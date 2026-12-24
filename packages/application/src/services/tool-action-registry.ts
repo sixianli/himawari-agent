@@ -49,7 +49,8 @@ export interface ToolActionRow {
   readonly ownerPresenceRequired: boolean;
   readonly standingRuleChange: boolean;
   readonly himawariSideOnly?: true;
-  readonly outsideEffectUnknown?: true;
+  readonly outsideEffect?: "judged" | "certain";
+  readonly asksWithCard?: true;
   readonly resultOrigin: ToolContentOrigin;
   readonly mayFollowExternalContent: boolean;
   readonly authorization: ToolAuthorizationPath;
@@ -114,7 +115,7 @@ function assertRow(row: ToolActionRow, options: ToolActionRegistryOptions): void
       row.disclosure !== "none" ||
       row.ownerPresenceRequired ||
       row.standingRuleChange ||
-      row.outsideEffectUnknown ||
+      row.outsideEffect !== undefined ||
       row.family === "device_action")
   )
     fail("标成只改 Himawari 自己这边，却会往外发、改规则、碰设备、要本人在场或撤不回");

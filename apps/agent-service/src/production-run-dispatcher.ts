@@ -210,7 +210,7 @@ export class ProductionRunDispatcher {
   #inFlight = new Set<Promise<unknown>>();
   #pumpInFlight: Promise<ProductionRunDispatchPumpResult> | undefined;
   #fillInFlight: Promise<ProductionRunDispatchPumpResult> | undefined;
-  #executing = new Set<Promise<ExecutionOutcome>>();
+  #inRoom = new Map<Promise<ExecutionOutcome>, RunDispatchCandidate["runId"]>();
   #executionFailure: unknown;
   #claimChain: Promise<void> = Promise.resolve();
   #recoverInFlight: Promise<number> | undefined;
@@ -438,12 +438,13 @@ export class ProductionRunDispatcher {
     recovery: PreparedToolResultRecovery | undefined,
     lease: RunExecutionLease,
     detached: boolean,
+    needsRoom: boolean,
   ): Promise<ExecutionOutcome> {
     const task = this.executeClaimed(candidate, recovery, lease);
-    this.#executing.add(task);
+    if (needsRoom) this.#inRoom.set(task, candidate.runId);
     this.#inFlight.add(task);
     const finish = () => {
-      this.#executing.delete(task);
+      this.#inRoom.delete(task);
       this.#inFlight.delete(task);
       this.#options.onCapacityFreed?.();
     };
@@ -475,16 +476,11 @@ export class ProductionRunDispatcher {
     await this.#options.background?.recover();
 
     if (!this.isAccepting()) return empty(reconciled);
-    const freeSlots = limit - this.#executing.size;
-    if (freeSlots <= 0) return empty(reconciled);
-    const candidates = await this.#options.dispatch.listClaimable({
-      now: this.#options.clock.now(),
-      limit: freeSlots,
-    });
+    const candidates = await this.claimable(limit);
     let claimed = 0;
     let conflicts = 0;
     const launched: Promise<ExecutionOutcome>[] = [];
-    for (const candidate of candidates) {
+    for (const { candidate, needsRoom } of candidates) {
       if (!this.isAccepting()) break;
       if (this.#setAside.has(candidate.runId)) continue;
       let recovery: PreparedToolResultRecovery | undefined;
@@ -529,9 +525,25 @@ export class ProductionRunDispatcher {
         continue;
       }
       claimed += 1;
-      launched.push(this.launchExecution(candidate, recovery, lease, detached));
+      launched.push(this.launchExecution(candidate, recovery, lease, detached, needsRoom));
     }
     return { checkedAt, reconciled, claimed, conflicts, launched };
+  }
+
+  private async claimable(limit: number) {
+    const { dispatch, clock } = this.#options;
+    const now = clock.now();
+    const inRoom = [...this.#inRoom.values()];
+    const madeWay = inRoom.length === 0 ? [] : await dispatch.listSetAside({ runIds: inRoom });
+    const freeSlots = limit - (inRoom.length - madeWay.length);
+    const [free, queued] = await Promise.all([
+      dispatch.listClaimable({ now, limit, needsRoom: false }),
+      freeSlots <= 0 ? [] : dispatch.listClaimable({ now, limit: freeSlots, needsRoom: true }),
+    ]);
+    return [
+      ...free.map((candidate) => ({ candidate, needsRoom: false })),
+      ...queued.map((candidate) => ({ candidate, needsRoom: true })),
+    ];
   }
 
   private async executeClaimed(

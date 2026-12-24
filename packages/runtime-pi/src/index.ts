@@ -43,6 +43,7 @@ export {
 } from "./model-output-budget.js";
 export { getPiModelPresentation } from "./model-presentation.js";
 export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
+export { type JudgmentUsage, PiJudge, type PiJudgeOptions } from "./pi-judge.js";
 export {
   type PiModelPayloadBoundary,
   PiModelTransport,
@@ -58,15 +59,33 @@ export {
   type CacheWarmOutcome,
   type IdleCompactionInput,
   type IdleCompactionOutcome,
+  type ModelResponse,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
   type PiModelBinding,
   type PiModelBindingPort,
+  type PiModelFallback,
   type PiRuntimeResourcePort,
   type RuntimeToolCallProgress,
 } from "./pi-runtime-adapter.js";
 export { inspectPiToolBatch } from "./pi-tool-batch-continuation.js";
+export {
+  boundPictureModel,
+  type PictureModel,
+  PiPictureGlance,
+  type PiPictureGlanceOptions,
+} from "./picture-glance.js";
 export { preparePiFileMutation } from "./prepare-file-mutation.js";
+export { type ProviderResponse, readProviderResponse } from "./provider-response-observation.js";
+export {
+  REMOTE_PI_TOOL_CAPABILITY_PREFIX,
+  type RemotePi,
+  type RemotePiChunk,
+  type RemotePiPrompt,
+  RemotePiRuntime,
+  type RemotePiRuntimeDependencies,
+  type RemotePiToolResult,
+} from "./remote-pi-runtime.js";
 export { executeSandboxedPiCodingTool } from "./sandboxed-coding-executor.js";
 export {
   loadPiSkillDirectory,

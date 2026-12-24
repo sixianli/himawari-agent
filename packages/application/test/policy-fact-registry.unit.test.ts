@@ -174,6 +174,25 @@ describe("action gate", () => {
     ).toBeNull();
   });
 
+  it("[ADR-0382] mail that only goes to the owner is sent without asking, unless a mail from outside started it", () => {
+    const base = {
+      ...intent(runtimePolicyFacts([POLICY_FACT_CODES.contextExternalContent])),
+      finalRisk: "HIGH" as const,
+      reversible: false,
+      disclosure: "same_owner" as const,
+      targets: [{ type: "owner-mail-send", ref: "owner" }],
+    };
+    const decided = (
+      overrides: Partial<typeof base> | { readonly disclosure: "named_recipients" },
+      source: "user_message" | "schedule" | "external_event" = "user_message",
+    ) => decideActionRules(judge, actionGateFacts({ ...base, ...overrides }, source)).outcome;
+    expect(decided({})).toBe("allow_preauthorized");
+    expect(decided({}, "schedule")).toBe("allow_preauthorized");
+    expect(decided({}, "external_event")).toBe("ask_owner");
+    expect(decided({ disclosure: "named_recipients" })).toBe("ask_owner");
+    expect(decided({ targets: [{ type: "owner-app", ref: "owner" }] })).toBe("ask_owner");
+  });
+
   it("[ADR-0285] asks the owner instead of refusing a background action once external content is in context, and lets Himawari-side changes through", () => {
     for (const [source, code] of [
       ["schedule", POLICY_FACT_CODES.runSourceSchedule],
@@ -233,6 +252,38 @@ describe("action gate", () => {
         outsideEffectUnknown,
       ]),
     ).toBe("ask_owner");
+  });
+
+  it("[ADR-0383] lets a step known to leave nothing behind go ahead after outside pages were read, whoever started the run, and never when it may leave something behind or cannot be undone", () => {
+    const { contextExternalContent, outsideEffectNone, outsideEffectUnknown } = POLICY_FACT_CODES;
+    const sources = [
+      ["user_message", POLICY_FACT_CODES.runSourceUserMessage],
+      ["schedule", POLICY_FACT_CODES.runSourceSchedule],
+      ["external_event", POLICY_FACT_CODES.runSourceExternalEvent],
+    ] as const;
+    for (const [source, code] of sources) {
+      const decide = (
+        codes: Parameters<typeof runtimePolicyFacts>[0],
+        more: Partial<ReturnType<typeof intent>> = {},
+      ) =>
+        decideActionRules(
+          judge,
+          actionGateFacts({ ...intent(runtimePolicyFacts([code, ...codes])), ...more }, source),
+        ).outcome;
+      expect(decide([contextExternalContent, outsideEffectNone]), source).toBe(
+        "allow_preauthorized",
+      );
+      expect(decide([contextExternalContent]), source).toBe("ask_owner");
+      expect(decide([contextExternalContent, outsideEffectUnknown]), source).toBe("ask_owner");
+      expect(
+        decide([contextExternalContent, outsideEffectNone], { reversible: false }),
+        source,
+      ).toBe("ask_owner");
+      expect(
+        decide([contextExternalContent, outsideEffectNone, POLICY_FACT_CODES.standingRuleChange]),
+        source,
+      ).toBe("ask_owner");
+    }
   });
 
   it("[ADR-0257] takes the strictest outcome when several action rules hit", () => {
@@ -380,8 +431,7 @@ describe("tool action registry", () => {
       1,
     );
     expect(
-      () =>
-        new ToolActionRegistry([{ ...row, himawariSideOnly: true, outsideEffectUnknown: true }]),
+      () => new ToolActionRegistry([{ ...row, himawariSideOnly: true, outsideEffect: "judged" }]),
     ).toThrow(ToolActionRegistryError);
   });
 

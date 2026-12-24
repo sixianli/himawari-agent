@@ -6,12 +6,14 @@ import {
   checkConcurrency,
   FAILED_OUTPUT_BUDGET,
   prefixedLines,
+  RUNS_AFTER_THE_REST,
   runAllChecks,
   runStep,
   STEP_TAIL_BYTES,
   slowestSteps,
   stepEnvironment,
   stepNames,
+  withoutSteps,
 } from "../../scripts/run-all-checks.mjs";
 
 const numbered = (count) => Array.from({ length: count }, (_, index) => `line ${index + 1}`);
@@ -143,6 +145,31 @@ describe("npm run check", () => {
       "CHECK_FAILED quick exit=1",
       "CHECK_FAILED last exit=1",
     ]);
+  });
+
+  it("starts the step that undoes changes only after every other step ended, and gives it the machine alone", async () => {
+    const events = [];
+    let running = 0;
+    const names = ["lint", "check:core-change-tests", "typecheck", "check:security-review"];
+    const lines = [];
+    const status = await runAllChecks(
+      names,
+      async (name, { alone }) => {
+        running += 1;
+        events.push([name, alone, running]);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        running -= 1;
+        return { status: 1, output: "" };
+      },
+      (line) => lines.push(line),
+      { concurrency: 3, afterTheRest: RUNS_AFTER_THE_REST },
+    );
+    expect(status).toBe(1);
+    expect(events.at(-1)).toEqual(["check:core-change-tests", true, 1]);
+    expect(events.slice(0, -1).every(([, alone]) => !alone)).toBe(true);
+    expect(lines.slice(0, 4)).toEqual(names.map((name) => `CHECK_FAILED ${name} exit=1`));
+    for (const name of RUNS_AFTER_THE_REST)
+      expect(stepNames(manifest.scripts["check:steps"])).toContain(name);
   });
 
   it.each([
@@ -282,6 +309,18 @@ describe("npm run check", () => {
     );
     expect(names).toContain("check:docs-links");
     for (const name of names) expect(manifest.scripts[name], name).toBeTypeOf("string");
+  });
+
+  it("leaves out a step that another job runs, and keeps every other one", () => {
+    const names = stepNames(manifest.scripts["check:steps"]);
+    const kept = withoutSteps(names, ["--except", "check:core-change-tests"]);
+    expect(names.filter((name) => !kept.includes(name))).toEqual(["check:core-change-tests"]);
+    expect(withoutSteps(names, [])).toEqual(names);
+  });
+
+  it("REVERSE: refuses to leave out a step that does not exist, or to guess an unknown option", () => {
+    for (const args of [["--except"], ["--except", "check:typo"], ["check:core-change-tests"]])
+      expect(() => withoutSteps(["lint"], args)).toThrow("CHECK_ARGUMENT_UNKNOWN");
   });
 
   it("refuses a step that is not a plain npm script", () => {

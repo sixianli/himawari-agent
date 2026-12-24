@@ -62,6 +62,18 @@
 ----
 本轮请求时间：⟦localTime⟧（用户时区 ⟦timeZone⟧），⟦weekday⟧。系统给你的时间都已换成这个时区并写明时差；“今天”“今早”“昨晚”按这个时区的当地日期算。网页等外来内容里的时间，按它自己写的时区换算。
 
+== tools.owner-tell ==
+用途：user_tell 工具的描述：一轮做到一半要停下来等用户之前，先把已经有的结果原样送到用户眼前（ADR 0397 决定 3）
+位置：tools　输出：free-text
+----
+事情还没做完、马上要停下来等用户的时候，先把已经有的结果告诉用户。text 里的字会立刻原样显示给用户，也会留在这一轮最后的回答里。只在一种时候用：接下来的一步要用户点头、接手或登录，而前面做完的步骤里有结果还没说。先说结果，成的、没成的都说，再用一句话说接下来要用户做什么；和那一步放在同一次回复里一起发出，这个排在前面。没有新结果就不要用，平时每一步不用逐条报告。这一轮是被系统送来的事叫醒、最后写的文字用户看不到时，不用它，用 user_notify。
+
+== tools.owner-tell.text ==
+用途：user_tell 工具的 text 参数说明
+位置：tools　输出：free-text
+----
+对用户说的话，用回答用户的语言写成完整的句子。
+
 == tools.policy-blocked.file-authorization ==
 用途：没有可用的目录授权时（FILE_READ_AUTHORIZATION_UNAVAILABLE）返回给模型的说明
 位置：tool-result　输出：free-text
@@ -92,11 +104,23 @@
 ----
 工具未执行：产品策略不允许本轮执行这项操作。不要重试，也不要换个工具做同一件事；告诉用户这一步没有做成。
 
+== tools.policy-blocked.owner-tell-quiet-run ==
+用途：在用户看不到最后回答的那种轮次里调用 user_tell 时的结果：改用 user_notify
+位置：tool-result　输出：free-text
+----
+这些话没有显示给用户：这一轮是系统送来的事叫醒的，要对用户说话，用 user_notify。
+
 == tools.policy-blocked.reminder ==
 用途：产品策略拦下提醒工具时（REMINDER_OWNER_SCOPE）返回给模型的说明
 位置：tool-result　输出：free-text
 ----
 工具未执行：本轮不能设置或修改提醒。不要重试这个工具；告诉用户提醒没设成，把事项和时间写在回答里，请用户到提醒页新建。
+
+== tools.policy-blocked.talk-only-run ==
+用途：在只补说结果、不重做任何一步的那种轮次里调用工具时的结果
+位置：tool-result　输出：free-text
+----
+没有执行：这一轮只把已经有的结果告诉用户，不重做任何一步，也不接着往下做。直接写回答，要不要接着做由用户决定。
 
 == tools.policy-blocked.task-management ==
 用途：产品策略拦下后台任务管理工具时（TASK_RESOURCE_AUTHORITY_REQUIRED）返回给模型的说明
@@ -104,11 +128,23 @@
 ----
 工具未执行：本轮不能管理后台任务，没有可用的任务授权。不要重试这个工具；告诉用户这一步现在做不了。
 
+== tools.result.owner-tell.done ==
+用途：user_tell 的结果：这些话用户已经看到，最后的回答不用再说一遍
+位置：tool-result　输出：free-text
+----
+已经显示给用户，并会留在这一轮最后的回答里，后面不用再说一遍。
+
 == tools.result.tool-search.loaded ==
 用途：tool_search 搜到并加载了工具时结果的开头一句，后面每行一个工具名和一句话用途
 位置：tool-result　输出：free-text
 ----
 已加载下面这些工具，从你的下一步起可以直接调用：
+
+== tools.result.tool-search.loaded-on-call ==
+用途：模型没先搜就直接叫了按需加载的工具时的结果：程序当场替它加载，让它下一步带参数再叫
+位置：tool-result　输出：free-text
+----
+这个工具刚才还没有加载，所以这一次没有执行。现在已经加载好了：看清它的参数，下一步直接再调用一次，不用搜。
 
 == tools.result.tool-search.none ==
 用途：tool_search 没搜到任何还没加载的工具时的结果

@@ -50,8 +50,8 @@ enum ChatRow: Identifiable, Equatable {
         case let .message(message): Self.id(ofMessage: message.messageId)
         case let .process(runId, _, _, _, _): Self.id(ofProcess: runId)
         case .streaming: "streaming"
-        case let .queued(item): Self.id(ofMessage: item.id)
-        case let .sent(message): Self.id(ofMessage: message.messageId)
+        case let .queued(item): Self.id(ofMessage: item.message.listedId)
+        case let .sent(message): Self.id(ofMessage: message.listedId)
         case .awaiting: "awaiting"
         case let .approvals(runId): "approvals:\(runId)"
         }
@@ -92,6 +92,7 @@ struct ChatRowModel: Equatable {
     let hasSteps: Bool
     var optionsAnswered = false
     var selecting = false
+    var substitution: ModelSubstitution? = nil
 }
 
 struct BubbleQuote: Equatable {
@@ -162,8 +163,8 @@ extension ChatStore {
         let index = transcriptIndex(in: threadId)
         let spots = approvalSpots(for: approvals, in: threadId, index: index)
         var shown = Set<String>()
-        let sent = acceptedMessages(in: threadId).filter { index.message($0.messageId) == nil && shown.insert($0.messageId).inserted }
-        let queued = queuedMessages(in: threadId).filter { index.message($0.id) == nil && shown.insert($0.id).inserted }
+        let sent = acceptedMessages(in: threadId).filter { index.message($0.listedId) == nil && shown.insert($0.listedId).inserted }
+        let queued = queuedMessages(in: threadId).filter { index.message($0.message.listedId) == nil && shown.insert($0.message.listedId).inserted }
 
         var rows = queued.reversed().map(ChatRow.queued)
         if showsStreaming(in: threadId) { rows.append(.streaming) }
@@ -189,10 +190,12 @@ extension ChatStore {
             var quote: BubbleQuote?
             var hasSteps = false
             var online = true
+            var substitution: ModelSubstitution?
             switch row {
             case let .message(message):
                 text = texts[message.contentRef]
                 hasSteps = finishedSteps(of: message, in: threadId) != nil
+                if message.role == .agent { substitution = message.runId.flatMap { modelSubstitution(for: $0, in: threadId) } }
                 if message.role == .owner, message.chosenFrom == nil { quote = self.quote(inside: text, in: threadId) }
             case let .queued(item):
                 quote = self.quote(inside: item.message.text, in: threadId)
@@ -214,7 +217,8 @@ extension ChatStore {
                 online: online,
                 hasSteps: hasSteps,
                 optionsAnswered: messageId.map(answered.contains) ?? false,
-                selecting: messageId != nil && messageId == look.selecting
+                selecting: messageId != nil && messageId == look.selecting,
+                substitution: substitution
             )
         }
     }

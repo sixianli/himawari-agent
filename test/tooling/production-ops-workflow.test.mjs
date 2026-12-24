@@ -52,6 +52,7 @@ exit "$code"
         PROD_HOST: "example.invalid",
         HEALTHCHECK_URL: "https://example.invalid/ping",
         TESTFLIGHT_DAILY_TOKEN: "unused",
+        HIMAWARI_PROJECTS_APP_KEY: "unused",
         OPS_BUSY_ATTEMPTS: String(attempts),
         OPS_BUSY_WAIT_SECONDS: "0",
         GITHUB_STEP_SUMMARY: path.join(directory, "summary"),
@@ -102,5 +103,11 @@ describe("every action the workflow offers can be run", () => {
       env: { PATH: process.env.PATH, HIMAWARI_OPS_PUBLIC_KEY: "" },
     });
     expect(onTheHost.stderr).toContain("OPS_REFUSED KEY_MISSING");
+  });
+
+  it("[ADR-0392] walks the browser every day without anyone starting it", () => {
+    expect(workflow.on.schedule).toHaveLength(1);
+    expect(step.env.ACTION).toMatch(/inputs\.action \|\| 'browser-walk'/u);
+    expect(actions).toContain("browser-walk");
   });
 });

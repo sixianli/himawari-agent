@@ -29,6 +29,7 @@ import {
   ProductThreadGatewayAdapter,
   ReadOnlyDeviceActionAuthorization,
   RecentAuthenticationGuard,
+  RunAccountReader,
   ThreadCommandService,
   ThreadDeletionCoordinationService,
   ThreadExecutionProjection,
@@ -58,12 +59,8 @@ import {
   QueryPrefetch,
   type QueryPrefetchLimits,
 } from "@himawari-agent/memory-engine";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   ActionHoldHub,
   BrowserTextPayloadReader,
@@ -73,6 +70,7 @@ import {
   type DeviceConnectionsPort,
   DeviceNotificationHub,
   DevicePresence,
+  type DeviceProgramPort,
   DevicePushService,
   DeviceSignInService,
   displaySetupCode,
@@ -98,6 +96,10 @@ import {
 import type { FastifyInstance } from "fastify";
 import { expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
+import {
+  ModelAvailability,
+  type ModelProbe,
+} from "../../apps/agent-service/src/model-availability.ts";
 import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.ts";
 import {
   deviceBrowser,
@@ -110,7 +112,6 @@ import {
 } from "../../apps/agent-service/src/production-device-chat-models.ts";
 import { ProductionDeviceControl } from "../../apps/agent-service/src/production-device-control.ts";
 import { ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
-import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import {
   ProductionHttpPayloadAdmission,
   ProductionThreadGatewayAccessPolicy,
@@ -121,7 +122,9 @@ import type {
   MacChromeIdentity,
 } from "../../apps/agent-service/src/production-mac-chrome.js";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { ProductionOwnerPreferencesControl } from "../../apps/agent-service/src/production-owner-preferences-control.ts";
 import { ProductionSensitiveInterceptionsControl } from "../../apps/agent-service/src/production-sensitive-interceptions-control.ts";
+import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import { ProductionWebPushControl } from "../../apps/agent-service/src/production-web-push-control.ts";
 
 export const ownerId = createOwnerId("owner-device-api");
@@ -157,6 +160,7 @@ export interface Harness {
   readonly clock: ManualClock;
   readonly webHeaders: () => Promise<Record<string, string>>;
   readonly threadGateway: AgentThreadGatewayService;
+  readonly gatewayV2: ReturnType<typeof createProductionApprovalGateway>;
   readonly configuration: { current: DeviceConfiguration };
   readonly ownerActive: { current: boolean };
   readonly webAuthentication: GatewayAuthenticationContext;
@@ -198,6 +202,7 @@ export interface Harness {
   readonly vault: VaultService;
   readonly vaultNotified: string[];
   readonly holds: ActionHoldHub;
+  readonly modelAvailability: ModelAvailability | undefined;
 }
 
 export async function harness(
@@ -256,12 +261,17 @@ export async function harness(
     }) => DeviceChatFiles;
     readonly browserComputers?: Parameters<typeof deviceBrowserLive>[0]["computers"];
     readonly browserControl?: Parameters<typeof deviceBrowserLive>[0]["control"];
+    readonly browserShownSession?: Parameters<typeof deviceBrowserLive>[0]["shownSession"];
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
+    readonly program?: (repository: SqliteProductStateRepository) => DeviceProgramPort;
     readonly browserOwnerOnMac?: () => boolean;
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
+      readonly owners?: Readonly<Record<string, string>>;
+      readonly probe?: ModelProbe;
+      readonly recheckWaitMs?: number;
     };
   } = {},
 ): Promise<Harness> {
@@ -269,8 +279,7 @@ export async function harness(
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-device-api-"));
   temporaryDirectories.push(stateRoot);
   const databasePath = path.join(stateRoot, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -314,6 +323,26 @@ export async function harness(
     minimumFreeBytes: 0,
     now: () => clock.now(),
   });
+  const chatModelOptions = options.chatModels;
+  const modelAvailability = chatModelOptions
+    ? new ModelAvailability({
+        scope: { ownerId, agentId },
+        store: repository.modelAvailability(),
+        catalog: () =>
+          chatModelOptions.catalog.map((entry) => ({
+            ref: entry.ref,
+            provider: chatModelOptions.owners?.[entry.ref] ?? null,
+          })),
+        probe: chatModelOptions.probe ?? (async () => undefined),
+        now: () => clock.now(),
+        redact: (text) => text,
+        onChanged: () => undefined,
+        onFailure: (error) => {
+          throw error;
+        },
+      })
+    : undefined;
+  await modelAvailability?.load();
   const vaultNotified: string[] = [];
   const vault = new VaultService({
     store: repository.vault(),
@@ -400,6 +429,13 @@ export async function harness(
     protector,
     ...(options.live ? { live: options.live } : {}),
   });
+  const accounts = new RunAccountReader({
+    ownerId,
+    agentId,
+    trace: repository.traceStore(),
+    payloads: repository.payloadStore(ownerId, agentId),
+    protector,
+  });
   const threadGateway = new AgentThreadGatewayService({
     access: new ProductionThreadGatewayAccessPolicy({ ownerId, agentId, sessions }),
     ...(() => {
@@ -425,6 +461,7 @@ export async function harness(
             }
           : {}),
         waitForEvents: async () => new Promise((resolve) => setTimeout(resolve, 20)),
+        saidWords: async (runId) => (await accounts.read(runId)).answered,
         ...(options.live ? { live: options.live } : {}),
         ...(options.messageFiles ? { messageFiles: options.messageFiles({ repository }) } : {}),
         ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
@@ -498,6 +535,11 @@ export async function harness(
     ...(options.actionControl
       ? { actionControl: options.actionControl({ repository, clock }) }
       : {}),
+    ownerPreferencesControl: new ProductionOwnerPreferencesControl({
+      configuration: { ownerId, agentId },
+      store: repository.ownerPreferences(),
+      clock,
+    }),
     sensitiveInterceptionsControl: new ProductionSensitiveInterceptionsControl({
       configuration: { ownerId, agentId },
       store: repository.sensitiveInterceptions(),
@@ -701,6 +743,7 @@ export async function harness(
               computers: options.browserComputers,
               control: options.browserControl ?? { limitMs: 600_000, warnMs: 60_000 },
               ...(options.browserOwnerOnMac ? { ownerOnMac: options.browserOwnerOnMac } : {}),
+              ...(options.browserShownSession ? { shownSession: options.browserShownSession } : {}),
             }),
           }
         : {}),
@@ -710,6 +753,7 @@ export async function harness(
               (options.macChrome as MacChromeBridge).open(identity),
           }
         : {}),
+      ...(options.program ? { program: options.program(repository) } : {}),
       readExecutionImage: ({ authentication, threadId, runId, sequence }) => {
         if (authentication.ownerId !== ownerId) throw new Error("EXECUTION_IMAGE_SCOPE_MISMATCH");
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
@@ -719,7 +763,6 @@ export async function harness(
       audit: repository.auditLedger(),
       push: new DevicePushService({
         store: repository.applePush(),
-        reactions: repository.webPush(),
         configuration: () => options.applePush,
         now,
         onPresence: (deviceId, visible) => presence.push({ deviceId, visible }),
@@ -813,14 +856,18 @@ export async function harness(
         if (!options.chatModels) return {};
         const models = options.chatModels;
         const port = deviceChatModels({
-          catalog: models.catalog,
+          ...(modelAvailability ? { availability: modelAvailability } : {}),
+          ...(models.recheckWaitMs === undefined ? {} : { recheckWaitMs: models.recheckWaitMs }),
+          catalog: { entries: () => models.catalog },
           configuration: {
             ownerId,
             agentId,
-            modelDescriptors: models.catalog.map((entry) => ({
-              ref: entry.ref,
-              role: entry.ref === models.primaryRef ? "primary" : "specialist",
-            })) as unknown as Parameters<
+            modelDescriptors: models.catalog
+              .toSorted(
+                (one, other) =>
+                  Number(other.ref === models.primaryRef) - Number(one.ref === models.primaryRef),
+              )
+              .map(({ ref }) => ({ ref, role: "primary" })) as unknown as Parameters<
               typeof deviceChatModels
             >[0]["configuration"]["modelDescriptors"],
           },
@@ -848,12 +895,14 @@ export async function harness(
   options.beforeReady?.(app);
   await app.ready();
   return {
+    modelAvailability,
     origin: publicOrigin,
     app,
     repository,
     clock,
     configuration,
     ownerActive,
+    gatewayV2,
     webAuthentication,
     ownerIdentity: identityState,
     warnings,

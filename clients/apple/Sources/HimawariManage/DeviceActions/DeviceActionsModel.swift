@@ -130,7 +130,7 @@ public final class DeviceActionsModel {
             pending = listed.filter { !answered.contains($0.id) }
             approvalsAvailable = true
             pendingRead.finish(true)
-        } catch DeviceAPIError.server(let status, _, _, _) where status == 404 || status == 503 {
+        } catch DeviceAPIError.server(let status, _, _) where status == 404 || status == 503 {
             approvalsAvailable = false
             pendingRead.finish(status == 404)
         } catch {

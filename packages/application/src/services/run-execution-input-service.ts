@@ -46,6 +46,7 @@ interface FrozenRunInput {
     readonly ref: string;
     readonly dataClassification: RunExecutionSource["dataClassification"];
   };
+  readonly memoryQueryText?: string;
 }
 
 export const PHONE_VOICE_SOURCE_ATTRIBUTE = 'source="phone-voice"';
@@ -66,10 +67,29 @@ export function ownerMessagesPrompt(
   return blocks.join("\n\n");
 }
 
+const OWNER_MESSAGE_ID = /<owner-message id="([^"]+)"/gu;
+
+export function ownerMessageIdsIn(messages: readonly unknown[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const read = (text: unknown) => {
+    if (typeof text !== "string") return;
+    for (const [, id] of text.matchAll(OWNER_MESSAGE_ID)) if (id !== undefined) ids.add(id);
+  };
+  for (const message of messages) {
+    const { role, content } = (message ?? {}) as { role?: unknown; content?: unknown };
+    if (role !== "user" && role !== "custom") continue;
+    if (Array.isArray(content))
+      for (const part of content) read((part as { text?: unknown } | null)?.text);
+    else read(content);
+  }
+  return ids;
+}
+
 const OPERATION_KEY = runArtifactKey("run-execution-input", "v1");
 
 export interface RunExecutionInputServiceOptions {
   readonly roundMs: number;
+  readonly runsUntilDone?: (source: RunExecutionSource) => Promise<boolean>;
   readonly source: RunExecutionSourcePort;
   readonly artifacts: RunPayloadArtifactPort;
   readonly payloads: Pick<PayloadStorePort, "get"> & Partial<Pick<PayloadStorePort, "put">>;
@@ -79,6 +99,7 @@ export interface RunExecutionInputServiceOptions {
   readonly ids: IdGeneratorPort;
   readonly dispatch: Pick<RunDispatchPort, "assertHeld">;
   readonly policy: (source: RunExecutionSource) => Promise<RunExecutionPolicy>;
+  readonly searchText?: (source: RunExecutionSource) => string | undefined;
 }
 
 function invalid(message: string): never {
@@ -184,7 +205,7 @@ export class RunExecutionInputService {
       ...scope,
       authority,
       executionLease: claimFromRunExecutionLease(lease),
-      roundMs: this.#options.roundMs,
+      ...((await this.#options.runsUntilDone?.(source)) ? {} : { roundMs: this.#options.roundMs }),
       context: {
         ...scope,
         executionLease: claimFromRunExecutionLease(lease),
@@ -200,6 +221,9 @@ export class RunExecutionInputService {
         policies: policy.policies,
         ...(policy.answerLocalePolicy ? { answerLocalePolicy: policy.answerLocalePolicy } : {}),
         memoryQueryRef: promptRef,
+        ...(frozen.memoryQueryText === undefined
+          ? {}
+          : { memoryQueryText: frozen.memoryQueryText }),
         memoryQueryTerms: [],
         memoryLimit: policy.memoryLimit,
         capabilities: policy.capabilities,
@@ -263,20 +287,22 @@ export class RunExecutionInputService {
     const deadlineAt = new Date(Date.parse(startedAt) + this.#options.roundMs).toISOString();
     const policy = await this.#options.policy(source);
     assertPolicy(policy);
-    const foldedPrompt = await this.#foldedMessages(source);
+    const folded = await this.#foldedMessages(source);
+    const memoryQueryText = folded?.ownerWords ?? this.#options.searchText?.(source);
     const frozen: FrozenRunInput = {
       version: "run-execution-input.v2",
       startedAt,
       deadlineAt,
       source,
       policy,
-      ...(foldedPrompt ? { foldedPrompt } : {}),
+      ...(folded ? { foldedPrompt: folded.prompt } : {}),
+      ...(memoryQueryText?.trim() ? { memoryQueryText } : {}),
     };
     const payload = await this.#options.protector.protect({
       ownerId: source.ownerId,
       agentId: source.agentId,
       ref: this.#options.ids.next("run-input"),
-      dataClassification: source.dataClassification,
+      dataClassification: folded?.prompt.dataClassification ?? source.dataClassification,
       contentType: "application/json",
       plaintext: new TextEncoder().encode(JSON.stringify(frozen)),
       createdAt: this.#options.clock.now(),
@@ -285,9 +311,13 @@ export class RunExecutionInputService {
     return this.#freeze(source);
   }
 
-  async #foldedMessages(
-    source: RunExecutionSource,
-  ): Promise<FrozenRunInput["foldedPrompt"] | undefined> {
+  async #foldedMessages(source: RunExecutionSource): Promise<
+    | {
+        readonly prompt: NonNullable<FrozenRunInput["foldedPrompt"]>;
+        readonly ownerWords: string;
+      }
+    | undefined
+  > {
     const { folds, payloads, protector, clock } = this.#options;
     if (!folds || !payloads.put || source.sourceType !== "user_message" || !source.threadId)
       return undefined;
@@ -337,6 +367,9 @@ export class RunExecutionInputService {
           createdAt: clock.now(),
         }),
       );
-    return { ref, dataClassification };
+    return {
+      prompt: { ref, dataClassification },
+      ownerWords: parts.map(({ text: words }) => words).join("\n\n"),
+    };
   }
 }

@@ -67,6 +67,11 @@ describe("iPhone 检查里 App 自己闪退要点名", () => {
     expect(look(reportFrom(change)).status).toBe(0);
   });
 
+  it("看单元测试时只算装着自家测试的 xctest 进程，App 和别家的测试都不算", () => {
+    expect(look(recorded, "--unit-tests").status).toBe(0);
+    expect(look(reportFrom({ app_name: "xctest" }), "--unit-tests").status).toBe(0);
+  });
+
   it("只算测试开始以后的闪退", () => {
     expect(look(recorded, "--since", "2026-12-21T23:39:00Z").status).toBe(1);
     expect(look(recorded, "--since", "2026-12-21T23:40:00Z").status).toBe(0);
@@ -96,7 +101,7 @@ describe("iPhone 检查里 App 自己闪退要点名", () => {
       return at < 0 ? [] : [{ step: steps[at], after: steps.slice(at + 1) }];
     });
 
-    expect(suites).toHaveLength(3);
+    expect(suites).toHaveLength(2);
     for (const { step, after } of suites) {
       const [, out] = /--out "([^"]+)"/u.exec(step.run);
       const folder = path.posix.basename(out);

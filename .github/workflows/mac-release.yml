@@ -1,11 +1,12 @@
 name: Mac release
+run-name: ${{ inputs.mode == 'nightly' && '每晚准点触发' || '' }}
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: build 重新出包；check 只查存起来的那次公证，通过就发布
+        description: build 重新出包；check 只查存起来的那次公证，通过就发布；nightly 由生产机每天 00:30（东京时间）触发，App 没改就不出
         type: choice
-        options: [build, check]
+        options: [build, check, nightly]
         default: build
   schedule:
     - cron: "0 18 * * *"
@@ -23,7 +24,7 @@ env:
 jobs:
   changes:
     name: mac-release/changes
-    if: ${{ github.event.schedule == '0 18 * * *' && github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' }}
+    if: ${{ (inputs.mode == 'nightly' || github.event.schedule == '0 18 * * *') && github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -43,7 +44,7 @@ jobs:
   publish:
     name: mac-release/publish
     needs: changes
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' && (github.event_name == 'workflow_dispatch' && inputs.mode != 'check' || github.event.schedule == '0 18 * * *' && needs.changes.outputs.client == 'true') }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' && (inputs.mode == 'build' || (inputs.mode == 'nightly' || github.event.schedule == '0 18 * * *') && needs.changes.outputs.client == 'true') }}
     runs-on: macos-26
     timeout-minutes: 90
     environment: testflight

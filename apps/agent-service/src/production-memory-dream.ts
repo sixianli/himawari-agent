@@ -826,7 +826,6 @@ export class ProductionMemoryDream {
     const output = await this.#output(plan, batch, settings);
     const table = placeholderTable(plan.prompt, await this.#options.externalTag(), {
       trusted: TRUSTED_PROMPT_TEXTS,
-      jsonEmbedded: true,
     });
     const parsed = parseDream({
       output: output.text,

@@ -193,18 +193,60 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var writtenBytes: Int? = nil
     public var writingFile: String? = nil
     public var input: String? = nil
+    public var tool: String? = nil
     public var output: String? = nil
     public var imageSequence: Int? = nil
     public var browser: BrowserProfile? = nil
+    public var place: BrowserPlace? = nil
+    public var titleOnOwnerMac: String? = nil
+
+    public var isOnOwnerMac: Bool { place == .ownerMac }
+
+    public var watchableBrowser: BrowserProfile? {
+        switch (browser, place) {
+        case (_, .ownerMac), (.owner, nil): nil
+        case (let browser, _): browser
+        }
+    }
+}
+
+public enum BrowserPlace: String, Sendable, Equatable {
+    case ownerMac = "mac_chrome"
+    case ownComputer = "own_computer"
+
+    static let recordPrefix = "runtime.tool_place."
+    static let titleRecordName = "runtime.tool_title.mac_chrome"
+
+    public var recordName: String { Self.recordPrefix + rawValue }
 }
 
 public struct RunFailure: Sendable, Equatable {
+    public struct Refusal: Sendable, Equatable, Decodable {
+        public let provider: String
+        public let reason: ModelRefusal
+        public let httpStatus: Int
+        public let detail: String
+        public let defaultAlsoRefused: Bool
+
+        public init(provider: String, reason: ModelRefusal, httpStatus: Int, detail: String, defaultAlsoRefused: Bool) {
+            self.provider = provider
+            self.reason = reason
+            self.httpStatus = httpStatus
+            self.detail = detail
+            self.defaultAlsoRefused = defaultAlsoRefused
+        }
+
+        public var link: URL? { ModelRefusal.link(in: detail) }
+    }
+
     public let code: String
     public let retried: Bool
+    public let refusal: Refusal?
 
-    public init(code: String, retried: Bool) {
+    public init(code: String, retried: Bool, refusal: Refusal? = nil) {
         self.code = code
         self.retried = retried
+        self.refusal = refusal
     }
 
     public static let recordName = "runtime.failed"
@@ -214,7 +256,41 @@ public struct RunFailure: Sendable, Equatable {
             .filter { $0.kind == .status && $0.name == recordName && $0.phase == .failed }
             .sorted { $0.sequence < $1.sequence }
         guard let last = failures.last else { return nil }
-        return RunFailure(code: last.text, retried: failures.count > 1)
+        let refusal = last.output
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode(Refusal.self, from: $0) }
+        return RunFailure(code: last.text, retried: failures.count > 1, refusal: refusal)
+    }
+}
+
+public struct ModelSubstitution: Sendable, Equatable, Decodable {
+    public let chosenModelRef: String
+    public let chosenModelName: String
+    public let modelRef: String
+    public let modelName: String
+    public let provider: String
+    public let reason: ModelRefusal
+    public let httpStatus: Int
+
+    public init(chosenModelRef: String, chosenModelName: String, modelRef: String, modelName: String, provider: String, reason: ModelRefusal, httpStatus: Int) {
+        self.chosenModelRef = chosenModelRef
+        self.chosenModelName = chosenModelName
+        self.modelRef = modelRef
+        self.modelName = modelName
+        self.provider = provider
+        self.reason = reason
+        self.httpStatus = httpStatus
+    }
+
+    public static let recordName = "runtime.model_substituted"
+
+    public static func last(in records: [ExecutionRecord]) -> ModelSubstitution? {
+        records
+            .filter { $0.kind == .status && $0.name == recordName }
+            .sorted { $0.sequence < $1.sequence }
+            .last
+            .flatMap { $0.text.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode(ModelSubstitution.self, from: $0) }
     }
 }
 
@@ -252,6 +328,14 @@ public enum ProcessLine: Sendable, Equatable {
         return modelActivity(of: latest)
     }
 
+    public var watchableBrowser: BrowserProfile? {
+        switch self {
+        case let .working(current, _): current.phase == .started ? current.watchableBrowser : nil
+        case let .waiting(step): step.watchableBrowser
+        default: nil
+        }
+    }
+
     public static func startedAt(records: [ExecutionRecord]) -> Date? {
         records.map(\.occurredAt).min()
     }
@@ -269,6 +353,16 @@ public enum ProcessLine: Sendable, Equatable {
         var images: [String: Int] = [:]
         for record in records where record.kind == .status && record.name == imageRecordName {
             images[record.itemId] = max(images[record.itemId] ?? 0, record.sequence)
+        }
+        var places: [String: (sequence: Int, place: BrowserPlace)] = [:]
+        var macTitles: [String: String] = [:]
+        for record in records where record.kind == .status {
+            if record.name == BrowserPlace.titleRecordName { macTitles[record.itemId] = Self.present(record.text) }
+            guard record.name.hasPrefix(BrowserPlace.recordPrefix),
+                  let place = BrowserPlace(rawValue: String(record.name.dropFirst(BrowserPlace.recordPrefix.count))),
+                  (places[record.itemId]?.sequence ?? 0) <= record.sequence
+            else { continue }
+            places[record.itemId] = (record.sequence, place)
         }
         for record in records.sorted(by: { $0.sequence < $1.sequence }) where record.kind == .tool || record.kind == .unrecognized {
             if latest[record.itemId] == nil {
@@ -304,9 +398,12 @@ public enum ProcessLine: Sendable, Equatable {
                 writtenBytes: bytes,
                 writingFile: bytes == nil || last.name != Self.writeToolName ? nil : Self.fileName(input: last.input),
                 input: last.input,
+                tool: last.kind == .tool ? last.name : nil,
                 output: last.output,
                 imageSequence: images[itemId],
-                browser: last.name == Self.browserToolName ? Self.browserProfile(input: last.input) : nil
+                browser: last.name == Self.browserToolName ? Self.browserProfile(input: last.input) : nil,
+                place: places[itemId]?.place,
+                titleOnOwnerMac: macTitles[itemId]
             )
         }
     }
@@ -356,7 +453,7 @@ public enum ProcessLine: Sendable, Equatable {
         if let latest = sorted.last, latest.phase == .waiting, latest.kind == .tool || latest.kind == .status {
             let step = (latest.kind == .tool ? steps.first(where: { $0.id == latest.itemId }) : steps.last)
                 ?? ProcessStep(id: latest.itemId, title: Self.present(latest.activity) ?? "", icon: ProcessIcon.chosen(latest.activityIcon), phase: .waiting, startedAt: latest.occurredAt, endedAt: latest.occurredAt)
-            return .waiting(ProcessStep(id: step.id, title: step.title, icon: step.icon, phase: .waiting, startedAt: step.startedAt, endedAt: latest.occurredAt, browser: step.browser))
+            return .waiting(ProcessStep(id: step.id, title: step.title, icon: step.icon, phase: .waiting, startedAt: step.startedAt, endedAt: latest.occurredAt, browser: step.browser, place: step.place, titleOnOwnerMac: step.titleOnOwnerMac))
         }
         if runStatus == "awaiting_approval" {
             let at = sorted.last?.occurredAt ?? Date()
@@ -402,6 +499,11 @@ public extension ProcessLine {
     public var showsInTranscript: Bool {
         if case .finished = self { return false }
         return true
+    }
+
+    public var stoppedInBrowser: ProcessStep? {
+        guard case let .stopped(steps, _) = self, let last = steps.last, last.browser != nil, !last.title.isEmpty else { return nil }
+        return last
     }
 
     public var finishedSteps: [ProcessStep]? {

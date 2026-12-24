@@ -189,6 +189,12 @@ export function readSnapshot(
           `SELECT key, period_start, device_id, used
           FROM limit_usage WHERE ${scoped} ORDER BY period_start, key, device_id`,
         ),
+        healthFallbackDays: all(
+          `SELECT d.day, d.figures, f.as_of_ms
+          FROM health_fallback_days d
+          LEFT JOIN health_fallback f ON f.owner_id = d.owner_id AND f.agent_id = d.agent_id
+          WHERE d.owner_id = @ownerId AND d.agent_id = @agentId ORDER BY d.day`,
+        ),
         deviceAbilities: all(
           `SELECT device_id, action, choice, updated_at
           FROM device_ability_choices WHERE ${scoped} ORDER BY device_id, action`,

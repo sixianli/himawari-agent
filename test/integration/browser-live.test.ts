@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { DEVICE_BROWSER_LIVE_MESSAGE_BYTES } from "../../packages/platform-node/src/device-browser-live.js";
+import { signInThroughTheLiveView } from "../../scripts/evals/owner-at-hand.ts";
 import { CALL_MS, liveOnThisMachine } from "../fixtures/browser-tool-harness.ts";
 import {
   createThread,
@@ -55,6 +56,36 @@ body { margin: 0 }
 <input id="papers" type="file" onchange="document.title = this.files[0].name + ':' + this.files[0].size">
 </body></html>`;
 
+const SLIDE_URL = "http://live-test.invalid/slide";
+const SLIDE_PAGE = `<!doctype html><html><head><title>slide</title><style>
+body { margin: 0 }
+#box { position: fixed; top: 100px; left: 0; width: 80px; height: 80px; background: #4e6ef2 }
+#go { position: fixed; top: 300px; left: 100px; width: 300px; height: 60px }
+</style></head><body>
+<div id="box"></div>
+<button id="go">slide</button>
+<script>
+document.getElementById("go").addEventListener("click", () => {
+  let left = 0;
+  const step = () => {
+    left += 10;
+    document.getElementById("box").style.left = left + "px";
+    if (left < 500) requestAnimationFrame(step);
+    else document.title = "slid";
+  };
+  step();
+});
+</script>
+</body></html>`;
+
+const LOOKS = 30;
+
+const LOGIN_URL = "http://live-test.invalid/login";
+const LOGIN_PAGE = `<!doctype html><html><head><title>login</title></head><body>
+<a href="/">home</a><button type="button">language</button>
+<form action="/secure"><input name="name"><input name="word" type="password"><button>Login</button></form>
+</body></html>`;
+
 const browser = new LiveBrowser();
 const act = browser.act.bind(browser);
 const titleBecomes = browser.titleBecomes.bind(browser);
@@ -64,6 +95,8 @@ beforeAll(
     browser.start((request, response) => {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       if (request.url?.endsWith("/papers")) response.end(PAPERS_PAGE);
+      else if (request.url?.endsWith("/slide")) response.end(SLIDE_PAGE);
+      else if (request.url?.endsWith("/login")) response.end(LOGIN_PAGE);
       else response.end(request.url?.endsWith("/drag") ? DRAG_PAGE : PAGE);
     }),
   CALL_MS,
@@ -79,6 +112,24 @@ describe("watching and taking over the browser", () => {
       const ended = await live.next((message) => message.type === "end");
       expect(ended.reason).toBe("BROWSER_NO_PAGE");
       await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0392] shows the picture although the page moves to another site the moment the phone looks",
+    async () => {
+      const ends: unknown[] = [];
+      await act({ action: "open", url: PAGE_URL });
+      for (let look = 0; look < LOOKS; look += 1) {
+        const opening = act({ action: "open", url: `http://site-${look}.invalid/` });
+        const view = browser.watch();
+        const first = await view.next(({ type }) => type === "frame" || type === "end");
+        if (first.type === "end") ends.push(first.reason);
+        await opening;
+        await view.close();
+      }
+      expect(ends).toEqual([]);
     },
     CALL_MS,
   );
@@ -279,6 +330,30 @@ describe("watching and taking over the browser", () => {
   );
 
   it(
+    "ends on what the page looks like now when the page moved faster than the phone could take pictures",
+    async () => {
+      const opened = (await act({ action: "open", url: SLIDE_URL })) as { text?: string };
+      const ref = /\[(e\d+) button/u.exec(opened.text ?? "")?.[1] ?? "";
+      const live = browser.watch();
+      await live.next((message) => message.type === "ready");
+      const before = await live.frame();
+
+      expect(await act({ action: "click", ref })).toMatchObject({ ok: true });
+      expect(await titleBecomes("slid")).toBe("slid");
+      const shown = await live.picturesUntilStill();
+
+      const lookingNow = browser.watch();
+      const now = await lookingNow.frame();
+      expect(now.data).not.toBe(before.data);
+      expect(shown.at(-1)?.data === now.data).toBe(true);
+
+      await lookingNow.close();
+      await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
     "shows the owner the spot Himawari pointed at, passes their held finger through as a mouse drag without changing the page's size, tells the phone when a text box has focus, and lets go of a drag left held when control ends",
     async () => {
       const opened = (await act({ action: "open", url: DRAG_URL })) as { text?: string };
@@ -430,6 +505,23 @@ describe("watching the browser from the owner's signed-in app", () => {
     await new Promise((resolve) => socket.once("open", resolve));
     return { socket, next };
   };
+
+  it(
+    "[eval] the stand-in owner of the browser errands evaluation types the account into its own boxes and gives the browser back",
+    async () => {
+      await act({ action: "open", url: LOGIN_URL });
+      await signInThroughTheLiveView(connect(signedHeaders(), livePath(threadId), query), {
+        name: "owner",
+        word: "pass",
+        signedInUrl: /\/secure\?name=owner&word=pass$/u,
+      });
+      expect(await act({ action: "read" })).toMatchObject({
+        ok: true,
+        page: { url: "http://live-test.invalid/secure?name=owner&word=pass" },
+      });
+    },
+    CALL_MS,
+  );
 
   it(
     "carries a photo the owner picked on the phone into the page, in parts that fit the connection",

@@ -49,7 +49,7 @@ verified_at: "beb5effee578a7074cb9d57f1f225a89f5269b40"
 
 - 格式 `himawari.chat-export.v1`，和记忆导出并列、互不改动：`data/threads.jsonl`（一个对话一行，消息嵌在里面）、每个对话一个给人读的 Markdown 文件、索引 `CHATS.md`。
 - 进行中、已归档、回收站里的对话都导出；附件只导出清单（名字、大小、类型），不带文件本体。
-- 命令行 `himawari data export-chats` 和其他数据命令一样默认要求服务已停；加 `--live` 时只读打开数据库，不用停服务。`--live` 只对 `export-chats` 生效，用在运维动作 `eval-chats` 上：评测从真实对话挑题时，导出结果在生产机上用 `scripts/operations/eval-export.pub.pem` 加密后才传出，见 `scripts/operations/production-ops.sh`。
+- 命令行 `himawari data export-chats` 和其他数据命令一样默认要求服务已停；加 `--live` 时只读打开数据库，不用停服务。`--live` 只对 `export-chats` 和 `export-browser-use` 生效。`export-browser-use` 只读最近一段时间浏览器的用法（开过哪些网站、你当时说的话、有没有打开），给[浏览器走查](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md#implementation-notes)取考题，结果不出生产机，要传出的部分先加密。`export-chats --live` 用在运维动作 `eval-chats` 上：评测从真实对话挑题时，导出结果在生产机上用 `scripts/operations/eval-export.pub.pem` 加密后才传出，见 `scripts/operations/production-ops.sh`。
 
 <a id="secrets"></a>
 

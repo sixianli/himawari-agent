@@ -7,9 +7,9 @@ import {
   type SqliteBackgroundCheckpoint,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
 const OWNER_ID = createOwnerId("owner-background-checkpoint");
 const AGENT_ID = createAgentId("agent-background-checkpoint");

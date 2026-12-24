@@ -15,6 +15,7 @@
 "approval.partlyUnread" = "一部を読み込めませんでした";
 "approval.confirm" = "承認";
 "approval.why" = "確認する理由";
+"approval.fields" = "ページに入力する内容";
 "approval.why.rule" = "ルール：%@";
 "approval.why.noRule" = "自分で行ってよいルールがまだありません";
 "approval.from" = "どこから";

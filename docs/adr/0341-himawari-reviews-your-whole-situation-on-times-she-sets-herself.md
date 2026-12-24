@@ -6,7 +6,6 @@ approved_version: "ac5129d1d123"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrAxnHHdADNJyZ3d99u3Zxzp"
 approved_at: "2026-12-17T02:08:48Z"
 approved_choice: "同意"
-implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0319-proactive-proposals-and-conditional-tasks.md, docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md"

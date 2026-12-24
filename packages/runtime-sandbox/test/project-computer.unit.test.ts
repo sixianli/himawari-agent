@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterEach, describe, expect, it } from "vitest";
-import { openNetworkEgress } from "../src/network-egress.ts";
 import { parseUserComputerConfig } from "../src/user-computer/config.ts";
+import { openEgressAuthority } from "../src/user-computer/egress-authority.ts";
 import {
   computerKey,
   computerOwnerKey,
@@ -22,6 +22,7 @@ import {
 } from "../src/user-computer/project-line.ts";
 import { projectSubnets } from "../src/user-computer/project-network.ts";
 import { projectRelay } from "../src/user-computer/project-relay.ts";
+import { openReviewedEgress } from "../src/user-computer/reviewed-egress.ts";
 
 const MIB = 1024 * 1024;
 const LINE = { ownerId: "owner-1", project: "shop", line: "one" };
@@ -73,7 +74,7 @@ const projectSettings = {
     sharedMemoryBytes: MIB,
   },
   disk: { sizeBytes: 1024 * MIB, startBytes: 256 * MIB, reserveBytes: 0 },
-  network: { pool: "10.231.0.0/16", proxyPort: 3128 },
+  network: { pool: "10.231.0.0/16", proxyPort: 3128, reviewWaitMs: 1000 },
   relaySocket: "/run/himawari/project-models.sock",
   keepAfterUseMs: 1000,
 };
@@ -97,7 +98,10 @@ describe("项目电脑的配置和请求", () => {
   });
 
   it.each([
-    ["网段不是内网", { ...projectSettings, network: { pool: "8.8.0.0/16", proxyPort: 3128 } }],
+    [
+      "网段不是内网",
+      { ...projectSettings, network: { pool: "8.8.0.0/16", proxyPort: 3128, reviewWaitMs: 1000 } },
+    ],
     ["镜像没锁摘要", { ...projectSettings, image: { reference: null, digest: "latest" } }],
     ["多出字段", { ...projectSettings, privileged: true }],
     ["套接字是相对路径", { ...projectSettings, relaySocket: "models.sock" }],
@@ -107,7 +111,7 @@ describe("项目电脑的配置和请求", () => {
     );
   });
 
-  it("项目电脑不能和浏览器、草稿、程序目录混用，也不能只放行几个网站；没配置就直接拒绝", async () => {
+  it("项目电脑不能和浏览器、草稿、程序目录混用，也不能只放行几个网站、换掉出口的证书；没配置就直接拒绝", async () => {
     const state = await directory();
     const manager = new UserComputerManager(
       parseUserComputerConfig(computerConfig(state, projectSettings)),
@@ -120,6 +124,8 @@ describe("项目电脑的配置和请求", () => {
       { draft: "run-1" },
       { runtime: "/opt/himawari/releases/x" },
       { project: { project: " ", line: "one" } },
+      { env: { SSL_CERT_FILE: "/srv/work/mine.pem" } },
+      { env: { NODE_EXTRA_CA_CERTS: "/srv/work/mine.pem" } },
     ])
       await expect(manager.exec(call(change))).rejects.toMatchObject({
         code: "COMPUTER_REQUEST_INVALID",
@@ -193,11 +199,16 @@ describe("开项目电脑要不要等内存", () => {
 describe("模型请求从出口转给 Himawari", () => {
   async function egress(socketPath: string) {
     let active = 0;
-    const proxy = await openNetworkEgress(
-      () => true,
-      async () => {},
-      { host: "127.0.0.1", port: 0, token: "a".repeat(64) },
-      projectRelay({
+    const { authority } = await openEgressAuthority(await directory(), Date.now());
+    const proxy = await openReviewedEgress({
+      host: "127.0.0.1",
+      port: 0,
+      token: "a".repeat(64),
+      line: LINE,
+      authority,
+      allows: () => false,
+      review: async () => ({ action: "deny", reason: "NOT_JUDGED" }),
+      relay: projectRelay({
         line: LINE,
         socketPath,
         onRequest: () => {
@@ -207,9 +218,9 @@ describe("模型请求从出口转给 Himawari", () => {
           };
         },
       }),
-    );
+    });
     cleanups.push(() => proxy.close());
-    const endpoint = new URL(proxy.parentProxy.http);
+    const endpoint = new URL(proxy.proxyUrl);
     const send = (headers: Record<string, string>, authorized = true) =>
       new Promise<{ status: number; body: string; headers: IncomingHttpHeaders }>(
         (resolve, reject) => {

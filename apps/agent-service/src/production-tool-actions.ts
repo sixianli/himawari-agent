@@ -13,6 +13,7 @@ import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import {
   RUNTIME_CONTEXT_EXECUTOR,
+  OWNER_TELL_CAPABILITY_REF,
   TOOL_RESULT_RECALL_CAPABILITY_REF,
   TOOL_SEARCH_CAPABILITY_REF,
 } from "./production-context-recall.js";
@@ -42,6 +43,7 @@ import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
 } from "./production-perception-tools.js";
+import { PROJECT_CAPABILITY_REF } from "./production-project-work.js";
 import { RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF } from "./production-proposals.js";
 import {
   REMINDER_CANCEL_CAPABILITY_REF,
@@ -61,6 +63,7 @@ import { THREAD_TASK_CAPABILITY_PREFIX } from "./production-thread-tasks.js";
 import { VAULT_LIST_CAPABILITY_REF } from "./production-vault-tools.js";
 
 export const BUILT_IN_CAPABILITY_VERSION = "1.0.0";
+export const WEB_SEND_CAPABILITY_REF = "web.send";
 
 const ALL_CLASSIFICATIONS: readonly DataClassification[] = Object.freeze([...DATA_CLASSIFICATIONS]);
 
@@ -223,6 +226,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     executor: "coding_workflow",
     deduplication: "coding_intent",
     detail: detail({ zh: "打开网页", en: "Open web page", ja: "ウェブページを開く" }, "url"),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "web_send",
+    family: "web",
+    capabilityRef: WEB_SEND_CAPABILITY_REF,
+    operation: "send",
+    sideEffect: "none",
+    undo: "not_listed",
+    targetType: "web",
+    resultOrigin: "external",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "把内容发给网站",
+      en: "Send content to a website",
+      ja: "サイトに内容を送る",
+    }),
   },
   {
     ...GOVERNED_DEFAULTS,
@@ -417,6 +437,17 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       en: "Record your answer to a proposal",
       ja: "提案への返事を記録する",
     }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "project_manage",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: PROJECT_CAPABILITY_REF,
+    operation: "manage",
+    targetType: "owner-project",
+    standingRuleChange: false,
+    detail: detail({ zh: "管理项目", en: "Manage a project", ja: "プロジェクトを管理" }, "project"),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
@@ -780,6 +811,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   },
   {
     ...READ_DEFAULTS,
+    tool: "user_tell",
+    family: "builtin",
+    capabilityRef: OWNER_TELL_CAPABILITY_REF,
+    operation: "write",
+    targetType: "conversation-context",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: RUNTIME_CONTEXT_EXECUTOR,
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "先告诉你已有的结果",
+      en: "Tell you the results so far",
+      ja: "ここまでの結果を伝える",
+    }),
+  },
+  {
+    ...READ_DEFAULTS,
     tool: "tool_search",
     family: "builtin",
     capabilityRef: TOOL_SEARCH_CAPABILITY_REF,
@@ -968,7 +1016,7 @@ export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
 }
 
 export function ownerBrowserStepRow(row: ToolActionRow): ToolActionRow {
-  return { ...row, outsideEffectUnknown: true };
+  return { ...row, outsideEffect: "judged", asksWithCard: true };
 }
 
 export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
@@ -987,10 +1035,25 @@ export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
 
 export function browserStepRow(
   row: ToolActionRow,
-  step: { readonly isPublic: boolean } | undefined,
+  step: { readonly isPublic: boolean; readonly givesFile: boolean } | undefined,
 ): ToolActionRow {
   if (!step) return row;
-  return step.isPublic ? publicBrowserRow(row) : ownerBrowserStepRow(row);
+  const stepRow = step.isPublic ? publicBrowserRow(row) : ownerBrowserStepRow(row);
+  if (!step.givesFile) return stepRow;
+  const { asksWithCard: _, ...withoutCard } = stepRow;
+  return { ...withoutCard, outsideEffect: "certain" };
+}
+
+export function browserCardRow(row: ToolActionRow, isPublic: boolean): ToolActionRow {
+  return {
+    ...row,
+    ...(isPublic ? { reversible: true, sideEffect: "none" as const } : {}),
+    detail: detail({
+      zh: "在网页上填写并提交",
+      en: "Fill in and submit a page",
+      ja: "ページに記入して送信する",
+    }),
+  };
 }
 
 export function productionToolActionRegistry(

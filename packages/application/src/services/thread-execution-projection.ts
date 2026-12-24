@@ -6,7 +6,11 @@ import {
   createThreadId,
   storedClassification,
 } from "@himawari-agent/domain";
-import { processStep, type ThreadExecutionRecord } from "@himawari-agent/gateway-contracts";
+import {
+  processStep,
+  processStepOnOwnerMac,
+  type ThreadExecutionRecord,
+} from "@himawari-agent/gateway-contracts";
 import {
   PROCESS_ACTIVITY_FALLBACK_ICON,
   PROCESS_ACTIVITY_ICONS,
@@ -40,6 +44,12 @@ import {
   splitRecallCitations,
   withoutPendingRecallCitation,
 } from "./recall-citations.js";
+import {
+  isOwnerTellCall,
+  OWNER_TELL_TOOL_NAME,
+  RESULTS_NOT_TOLD,
+  saidInMessage,
+} from "./run-account.js";
 import { runLogTool } from "./run-log-tool.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 import {
@@ -47,6 +57,7 @@ import {
   readThreadExecutionResources,
 } from "./thread-execution-resources.js";
 import { projectThreadExecutionState, SAFE_TOOL_REASON_CODES } from "./thread-execution-state.js";
+import { isToolPlaceEvent, OWNER_MAC_TITLE_RECORD_NAME } from "./tool-place.js";
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -58,6 +69,19 @@ function text(value: unknown): string {
     ? value.length > 65536
       ? `${value.slice(0, 65500)}\n[… truncated]`
       : value
+    : "";
+}
+function modelRefusal(value: unknown): string {
+  const refusal = object(value);
+  const httpStatus = refusal["httpStatus"];
+  return typeof httpStatus === "number"
+    ? JSON.stringify({
+        provider: text(refusal["provider"]),
+        reason: text(refusal["reason"]),
+        httpStatus,
+        detail: text(refusal["detail"]),
+        defaultAlsoRefused: refusal["defaultAlsoRefused"] === true,
+      })
     : "";
 }
 function oneLine(value: string): string {
@@ -93,7 +117,7 @@ export function modelToolActivity(
   };
 }
 
-function toolActivity(
+export function shownToolActivity(
   value: unknown,
   toolName: string,
   locale: string,
@@ -119,6 +143,23 @@ function toolActivity(
     activity: said.text ?? processStep(toolName, locale, object(value))?.text ?? toolName,
     activityIcon: said.icon,
   };
+}
+
+function toldFirstStep(toolName: string, locale: string) {
+  const step = processStep(OWNER_TELL_TOOL_NAME, locale);
+  return {
+    kind: "tool" as const,
+    phase: "completed" as const,
+    name: toolName,
+    activity: step?.text ?? "",
+    activityIcon: step?.icon ?? "",
+  };
+}
+
+function ownTitleOnOwnerMac(value: unknown, toolName: string, locale: string): string | undefined {
+  return modelToolActivity(value, toolName).text
+    ? undefined
+    : processStepOnOwnerMac(toolName, locale, object(value));
 }
 
 export const DEVICE_VOICE_TIMING_EVENT = "device.voice_timing";
@@ -292,6 +333,14 @@ export class ThreadExecutionProjection {
         });
         continue;
       }
+      if (isToolPlaceEvent(event.eventType) && event.causationId) {
+        records.push({
+          ...base,
+          itemId: executionToolItemId(event.causationId),
+          phase: "updated",
+        });
+        continue;
+      }
       try {
         const envelope = object(await this.readPayload(event, event.payloadRef));
         const broughtMemories =
@@ -356,6 +405,15 @@ export class ThreadExecutionProjection {
             isError: result["isError"],
           });
           const itemId = identifier(envelope["toolCallId"], event.id);
+          if (result["toolName"] === OWNER_TELL_TOOL_NAME) continue;
+          if (judged.errorCode === RESULTS_NOT_TOLD) {
+            records.push({
+              ...base,
+              itemId,
+              ...toldFirstStep(text(result["toolName"]), thread.answerLocale),
+            });
+            continue;
+          }
           if (judged.outcome === "unresolved" || judged.outcome === "not_dispatched")
             records.push({
               ...base,
@@ -407,15 +465,20 @@ export class ThreadExecutionProjection {
             name: text(message["model"]),
             text: text(
               envelope["phase"] === "ended"
-                ? splitRecallCitations(visibleText(message["content"])).answer
-                : withoutPendingRecallCitation(visibleText(message["content"])),
+                ? splitRecallCitations(saidInMessage(message["content"])).answer
+                : withoutPendingRecallCitation(saidInMessage(message["content"])),
             ),
           });
           const content = Array.isArray(message["content"]) ? message["content"] : [];
           if (envelope["phase"] === "ended") {
             for (const [index, part] of content.entries()) {
               const call = object(part);
-              if (call["type"] !== "toolCall" || typeof call["id"] !== "string") continue;
+              if (
+                call["type"] !== "toolCall" ||
+                typeof call["id"] !== "string" ||
+                isOwnerTellCall(call)
+              )
+                continue;
               records.push({
                 ...base,
                 id: `${event.id}:call:${index}`,
@@ -423,7 +486,7 @@ export class ThreadExecutionProjection {
                 kind: "tool",
                 phase: "updated",
                 name: text(call["name"]),
-                ...toolActivity(call["arguments"], text(call["name"]), thread.answerLocale),
+                ...shownToolActivity(call["arguments"], text(call["name"]), thread.answerLocale),
               });
             }
           } else {
@@ -433,6 +496,7 @@ export class ThreadExecutionProjection {
               if (
                 call["type"] !== "toolCall" ||
                 typeof call["id"] !== "string" ||
+                isOwnerTellCall(call) ||
                 !(
                   Number.isSafeInteger(streaming["bytes"]) ||
                   Number.isSafeInteger(streaming["lines"])
@@ -447,7 +511,7 @@ export class ThreadExecutionProjection {
                 kind: "tool",
                 phase: "updated",
                 name: text(call["name"]),
-                ...toolActivity(call["arguments"], text(call["name"]), thread.answerLocale),
+                ...shownToolActivity(call["arguments"], text(call["name"]), thread.answerLocale),
               });
               records.push({
                 ...base,
@@ -549,6 +613,15 @@ export class ThreadExecutionProjection {
           const productError = judged.errorCode;
           const productOutcome = judged.productOutcome;
           const failed = judged.outcome !== "succeeded";
+          if (tool.toolName === OWNER_TELL_TOOL_NAME) continue;
+          if (ended && productError === RESULTS_NOT_TOLD) {
+            records.push({
+              ...base,
+              itemId: identifier(tool.toolCallId, event.id),
+              ...toldFirstStep(tool.toolName, thread.answerLocale),
+            });
+            continue;
+          }
           const lifecycle = !ended
             ? "preparing"
             : judged.outcome === "unresolved" || judged.outcome === "not_dispatched"
@@ -595,6 +668,18 @@ export class ThreadExecutionProjection {
               phase: "updated",
               name: TOOL_IMAGE_RECORD_NAME,
             });
+          const titleOnOwnerMac = ended
+            ? undefined
+            : ownTitleOnOwnerMac(tool.arguments, tool.toolName, thread.answerLocale);
+          if (titleOnOwnerMac)
+            records.push({
+              ...base,
+              id: `${event.id}:title:mac`,
+              itemId: identifier(tool.toolCallId, event.id),
+              phase: "updated",
+              name: OWNER_MAC_TITLE_RECORD_NAME,
+              text: titleOnOwnerMac,
+            });
           records.push({
             ...base,
             itemId: identifier(tool.toolCallId, event.id),
@@ -603,11 +688,26 @@ export class ThreadExecutionProjection {
             name: tool.toolName || text(envelope["capabilityRef"]),
             ...(ended
               ? {}
-              : toolActivity(
+              : shownToolActivity(
                   tool.arguments,
                   tool.toolName || text(envelope["capabilityRef"]),
                   thread.answerLocale,
                 )),
+          });
+        } else if (event.eventType === "runtime.model_substituted") {
+          const httpStatus = envelope["httpStatus"];
+          records.push({
+            ...base,
+            phase: "updated",
+            text: JSON.stringify({
+              chosenModelRef: text(envelope["chosenModelRef"]),
+              chosenModelName: text(envelope["chosenModelName"]),
+              modelRef: text(envelope["modelRef"]),
+              modelName: text(envelope["modelName"]),
+              provider: text(envelope["provider"]),
+              reason: text(envelope["reason"]),
+              httpStatus: typeof httpStatus === "number" ? httpStatus : 0,
+            }),
           });
         } else if (
           [
@@ -642,6 +742,9 @@ export class ThreadExecutionProjection {
                     text: [
                       "PI_MODEL_RATE_LIMITED",
                       "PI_MODEL_AUTH_FAILED",
+                      "PI_MODEL_KEY_REJECTED",
+                      "PI_MODEL_REFUSED",
+                      "PI_MODEL_GONE",
                       "PI_MODEL_UNAVAILABLE",
                       "PI_MODEL_QUOTA_EXCEEDED",
                       "PI_CONTEXT_WINDOW_EXHAUSTED",
@@ -652,6 +755,7 @@ export class ThreadExecutionProjection {
                     ].includes(text(envelope["errorCode"]))
                       ? text(envelope["errorCode"])
                       : "RUNTIME_EXECUTION_FAILED",
+                    output: modelRefusal(envelope["refusal"]),
                   }
                 : {}),
           });
@@ -686,7 +790,7 @@ export class ThreadExecutionProjection {
           phase: "updated",
           name: call.name,
           text: "",
-          ...toolActivity(call.arguments, call.name, thread.answerLocale),
+          ...shownToolActivity(call.arguments, call.name, thread.answerLocale),
         });
         records.push({
           ...live,

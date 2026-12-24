@@ -421,6 +421,11 @@ export async function buildPortableExport(options: ExportOptions): Promise<Expor
       deviceId: str(row["device_id"]) === "" ? null : str(row["device_id"]),
       used: num(row["used"]),
     })),
+    healthFallbackDays: snapshot.perception.healthFallbackDays.map((row) => ({
+      day: str(row["day"]),
+      asOf: row["as_of_ms"] === null ? null : instant(row["as_of_ms"]),
+      figures: stored(row["figures"]),
+    })),
     deviceAbilities: snapshot.perception.deviceAbilities.map((row) => ({
       deviceId: str(row["device_id"]),
       action: str(row["action"]),

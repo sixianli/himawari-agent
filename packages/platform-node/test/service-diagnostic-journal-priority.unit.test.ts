@@ -18,9 +18,9 @@ import {
 } from "../src/service-runtime.js";
 
 const REPOSITORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-const SWITCH_READBACK = path.join(
+const HANDOVER = path.join(
   REPOSITORY,
-  "scripts/delivery-mode/packet-template/systemd/S7-switch-start-readback.py",
+  "scripts/delivery-mode/packet-template/systemd/S7-handover.py",
 );
 
 const STARTUP_READBACK = path.join(
@@ -96,10 +96,9 @@ describe("[I-261215-mizb] a background failure is an error in the journal, not a
   });
 
   it("calls the same events failures as both startup readbacks that stop a deploy", () => {
-    const source = readFileSync(SWITCH_READBACK, "utf8");
-    const tuple = /^STARTUP_FAILURE_TERMS = \(([^)]*)\)$/mu.exec(source)?.[1] ?? "";
-    const nonFatal =
-      /^STARTUP_NON_FATAL_EVENTS = frozenset\(\{([^}]*)\}\)$/mu.exec(source)?.[1] ?? "";
+    const source = readFileSync(HANDOVER, "utf8");
+    const tuple = /^FAILURE_TERMS = \(([^)]*)\)$/mu.exec(source)?.[1] ?? "";
+    const nonFatal = /^NON_FATAL_EVENTS = frozenset\(\{([^}]*)\}\)$/mu.exec(source)?.[1] ?? "";
     const strings = (text: string) => [...text.matchAll(/'([^']+)'/gu)].map(([, value]) => value);
     expect(strings(tuple)).toEqual([...FAILURE_EVENT_TERMS]);
     expect(strings(nonFatal).sort()).toEqual([...NON_FATAL_FAILURE_EVENTS].sort());

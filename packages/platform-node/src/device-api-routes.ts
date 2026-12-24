@@ -17,6 +17,7 @@ import {
   type DeviceConfiguration,
   decideVoiceCommand,
   type GatewayAuthenticationContext,
+  type HealthFallbackStatus,
   isVoiceScore,
   type PairedDevice,
   type PairedDeviceScope,
@@ -67,6 +68,7 @@ import {
   type DevicePresence,
   withDeviceNotifications,
 } from "./device-notification-hub.js";
+import type { DeviceProgramPort } from "./device-program.js";
 import { DEVICE_PUSH_ERROR_CODES, DevicePushError, type DevicePushPort } from "./device-push.js";
 import type { DeviceSignedRequest } from "./device-request-signature.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
@@ -114,13 +116,14 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "passkeys/options", signed: true },
   { method: "POST", path: "passkeys/finish", signed: true },
   { method: "GET", path: "config", signed: true },
+  { method: "GET", path: "models", signed: true },
+  { method: "POST", path: "models/recheck", signed: true },
   { method: "GET", path: "stream", signed: true },
   { method: "POST", path: "messages", signed: true },
   { method: "POST", path: "utterances/partial", signed: true },
   { method: "GET", path: "threads", signed: true },
   { method: "POST", path: "approvals/challenge", signed: true },
   { method: "POST", path: "approvals/respond", signed: true },
-  { method: "POST", path: "feedback", signed: true },
   { method: "POST", path: "push/register", signed: true },
   { method: "POST", path: "companions", signed: true },
   { method: "POST", path: "gateway", signed: true },
@@ -137,6 +140,9 @@ export const DEVICE_API_ROUTES = Object.freeze([
     signed: true,
   },
   { method: "GET", path: "threads/{threadId}/browser/live", signed: true },
+  { method: "GET", path: "threads/{threadId}/program", signed: true },
+  { method: "POST", path: "threads/{threadId}/program/open", signed: true },
+  { method: "GET", path: "threads/{threadId}/program/connection", signed: true },
   { method: "POST", path: "payloads/text", signed: true },
   { method: "POST", path: "attachments", signed: true },
   { method: "POST", path: "files/begin", signed: true },
@@ -149,6 +155,8 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "perception/media", signed: false, uploadPurpose: "media" },
   { method: "POST", path: "track", signed: true, uploadPurpose: "track" },
   { method: "POST", path: "mirror", signed: true },
+  { method: "POST", path: "health/fallback", signed: true },
+  { method: "POST", path: "health/fallback/delete", signed: true },
   { method: "GET", path: "usage", signed: true },
   { method: "GET", path: "perception/deletions", signed: true },
   { method: "GET", path: "data-export/archive", signed: true },
@@ -456,6 +464,7 @@ export interface DeviceApiRouteOptions {
   readonly perception?: PerceptionService;
   readonly vault?: (scope: PairedDeviceScope) => VaultService | undefined;
   readonly browser?: (scope: PairedDeviceScope) => DeviceBrowserPort | undefined;
+  readonly program?: Pick<DeviceProgramPort, "look" | "open">;
   readonly chromeTokens?: DeviceBrowserChromeTokens;
   readonly actions?: {
     readonly service: (scope: PairedDeviceScope) => DeviceActionService | undefined;
@@ -644,6 +653,15 @@ export interface DeviceChatModel {
   readonly automatic?: boolean;
   readonly price?: { readonly input: number; readonly output: number };
   readonly priceTier?: "low" | "mid" | "high";
+  readonly unavailable?: DeviceChatModelUnavailable;
+}
+
+export interface DeviceChatModelUnavailable {
+  readonly provider: string;
+  readonly httpStatus: number;
+  readonly detail: string;
+  readonly foundAt: string;
+  readonly checkedAt: string;
 }
 
 export interface DeviceChatModels {
@@ -658,6 +676,8 @@ export interface DeviceModelChoice {
 
 export interface DeviceChatModelPort {
   readonly list: () => DeviceChatModels;
+  readonly refresh: () => Promise<DeviceChatModels>;
+  readonly recheck: (modelRef: string) => Promise<DeviceChatModels>;
   readonly ownerChoice: (scope: PairedDeviceScope) => Promise<DeviceModelChoice | null>;
 }
 
@@ -786,7 +806,7 @@ export async function presentDevicePerception(
       enabled: status.senses.includes(sense),
     })),
     retentionDays: service.retentionDays(settings),
-    health: service.healthCollection(),
+    healthFallbackDays: service.healthFallbackDays(),
     deletionRevision: (await service.deletionFeed(scope, Number.MAX_SAFE_INTEGER)).revision,
     usageLimits: usage.limits.map(({ key, unit, limit, onReach, state }) => ({
       key,
@@ -1194,6 +1214,26 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         });
       });
 
+      device.get("/models", async (request, reply) => {
+        await authenticate(request);
+        if (!options.chatModels) return options.rejectNotAllowed();
+        return options.sendJson(reply, 200, await options.chatModels.refresh());
+      });
+
+      device.post("/models/recheck", async (request, reply) => {
+        await authenticate(request);
+        if (!options.chatModels) return options.rejectNotAllowed();
+        const body = json(request);
+        only(body, ["modelRef"]);
+        if (typeof body["modelRef"] !== "string" || body["modelRef"].length > 200)
+          options.rejectBody(400);
+        return options.sendJson(
+          reply,
+          200,
+          await options.chatModels.recheck(body["modelRef"] as string),
+        );
+      });
+
       const perception = (): PerceptionService => options.perception ?? options.rejectNotAllowed();
       const only = (body: Record<string, unknown>, keys: readonly string[]) => {
         if (Object.keys(body).some((key) => !keys.includes(key))) options.rejectBody(400);
@@ -1310,6 +1350,35 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
             deviceId: authenticated.device.id,
             body: json(request),
           }),
+        );
+      });
+
+      const healthFallbackView = (status: HealthFallbackStatus) => ({
+        switchedOn: status.switchedOn,
+        asOf: status.asOfMs === null ? null : new Date(status.asOfMs).toISOString(),
+      });
+
+      device.post("/health/fallback", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        return options.sendJson(
+          reply,
+          200,
+          healthFallbackView(
+            await perception().saveHealthFallback({
+              scope: scope(authenticated.authentication),
+              body: json(request),
+            }),
+          ),
+        );
+      });
+
+      device.post("/health/fallback/delete", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        only(json(request), []);
+        return options.sendJson(
+          reply,
+          200,
+          await perception().deleteHealthFallback(scope(authenticated.authentication)),
         );
       });
 
@@ -1971,6 +2040,15 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         );
       });
 
+      device.post("/threads/*", async (request, reply) => {
+        const { authentication } = await authenticate(request);
+        const threadId = threadIdOf(request);
+        const { program } = options;
+        if (!program) return options.rejectNotAllowed();
+        if (Object.keys(json(request)).length > 0) options.rejectBody(400);
+        return options.sendJson(reply, 200, await program.open({ authentication, threadId }));
+      });
+
       device.get("/threads/*", async (request, reply) => {
         const authenticated = await authenticate(request);
         const { authentication } = authenticated;
@@ -1982,6 +2060,15 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           return options.sendJson(reply.header("upgrade", "websocket"), 426, {
             error: "DEVICE_BROWSER_LIVE_NEEDS_WEBSOCKET",
           });
+        if (segments.length === 3 && segments[1] === "program")
+          return options.sendJson(reply.header("upgrade", "websocket"), 426, {
+            error: "DEVICE_PROGRAM_NEEDS_WEBSOCKET",
+          });
+        if (segments.length === 2 && segments[1] === "program") {
+          const { program } = options;
+          if (!program) return options.rejectNotAllowed();
+          return options.sendJson(reply, 200, await program.look({ authentication, threadId }));
+        }
         if (segments.length === 2 && segments[1] === "execution-stream") {
           if (!options.streamExecution) return options.rejectNotAllowed();
           const configuration = options.configuration();
@@ -2434,18 +2521,6 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
           await pushPort().register({
             scope: scope(authenticated.authentication),
             device: authenticated.device,
-            body: json(request),
-          }),
-        );
-      });
-
-      device.post("/feedback", async (request, reply) => {
-        const authenticated = await authenticate(request);
-        return options.sendJson(
-          reply,
-          200,
-          await pushPort().feedback({
-            scope: scope(authenticated.authentication),
             body: json(request),
           }),
         );

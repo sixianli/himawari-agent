@@ -54,6 +54,14 @@ import Testing
         #expect(snapshot.holdChoices == [0, 5, 10, 20, 30])
     }
 
+    @Test func anUndoThatBrokeOffCanBeTappedAgainAndOneThatCannotGoThroughHasNoButton() {
+        func entry(_ undo: DoneAction.Undo) -> DoneAction {
+            DoneAction(entryId: "a", threadId: "t", tool: "memory_update", detail: DoneAction.Detail(zh: "改一条记忆", en: "Update a memory", ja: "記憶を更新"), state: .done, undo: undo, createdAt: Date(timeIntervalSince1970: 0))
+        }
+        #expect([DoneAction.Undo.available, .failed].allSatisfy { entry($0).canUndo })
+        #expect([DoneAction.Undo.changed, .gone, .undoing, .undone, .none].allSatisfy { !entry($0).canUndo })
+    }
+
     @Test func countsOnlyWhatCanStillBeUndoneTriedOrStopped() throws {
         let snapshot = try DoneActionsSnapshot.decode(Data(Self.snapshot.utf8))
         #expect(DoneActionList.undoableCount(snapshot.entries) == 3)

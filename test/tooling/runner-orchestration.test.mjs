@@ -219,6 +219,12 @@ vi.mock("../../scripts/ci/test.mjs", () => ({
         id,
         counts: counts(),
       })),
+      slowestCases: projects.map((project) => ({
+        project,
+        milliseconds: 4000,
+        file: `${project}.test.ts`,
+        title: "slow",
+      })),
       reports: [{ path: report, kind: "json" }],
     };
   },
@@ -269,7 +275,9 @@ vi.mock("../../scripts/ci/check-security.mjs", () => ({
 import { createContext } from "../../scripts/ci/context.mjs";
 import { repositoryRoot, sha256 } from "../../scripts/ci/contracts.mjs";
 import { startHostLoad } from "../../scripts/ci/host-load.mjs";
-import { runCheck } from "../../scripts/ci/run.mjs";
+import { runCheck, slowestCaseLines } from "../../scripts/ci/run.mjs";
+
+const matrixKey = process.platform === "darwin" ? "macos-arm64" : "linux-x64";
 
 let context;
 beforeEach(() => {
@@ -399,7 +407,7 @@ describe("共享runner的调度、来源和失败传播", () => {
     const result = await run("tests", { coverage: undefined, artifact: undefined });
     expect(result.status).toBe("passed");
     expect(state.calls).toEqual([]);
-    expect(result.projects.map(({ id }) => id)).toEqual(["unit", "contracts", "e2e", "pi-compat"]);
+    expect(result.projects.map(({ id }) => id)).toEqual(["unit", "contracts", "pi-compat"]);
     expect(state.testedArtifact).toBeUndefined();
     expect(state.shard).toBeUndefined();
     expect(result.artifacts).toEqual([]);
@@ -408,6 +416,10 @@ describe("共享runner的调度、来源和失败传播", () => {
     ).outputs;
     for (const kind of declared)
       expect([kind, result.reports.some((entry) => entry.kind === kind)]).toEqual([kind, true]);
+    const details = JSON.parse(
+      readFileSync(path.join(state.root, ".ci-output/tests/details.json"), "utf8"),
+    );
+    expect(slowestCaseLines(details)[0]).toBe("CI_TEST_SLOWEST unit 4000ms unit.test.ts::slow");
   });
   it("[ADR-0373] 一片集成测试在自己机器上打包再测，不等别的作业的构建包", async () => {
     const options = { coverage: undefined, artifact: undefined, matrixKey: "integration-2" };
@@ -500,22 +512,22 @@ describe("共享runner的调度、来源和失败传播", () => {
     },
   );
   it.each(["failed", "passed", "missing", "malformed"])(
-    "覆盖率进程失败时保留实际测试计数与退出码，e2e 和 pi-compat 照常执行：%s",
+    "覆盖率进程失败时保留实际测试计数与退出码，pi-compat 照常执行：%s",
     async (report) => {
       state.testReportFailure = report;
       const result = await run("tests");
       expect(result).toMatchObject({ status: "failed", exitCode: 7 });
       expect(result.counts).toEqual(
         report === "failed"
-          ? { files: 5, executed: 8, passed: 5, failed: 3, skipped: 0 }
+          ? { files: 4, executed: 7, passed: 4, failed: 3, skipped: 0 }
           : report === "passed"
-            ? { files: 5, executed: 5, passed: 5, failed: 0, skipped: 0 }
-            : { files: 2, executed: 2, passed: 2, failed: 0, skipped: 0 },
+            ? { files: 4, executed: 4, passed: 4, failed: 0, skipped: 0 }
+            : { files: 1, executed: 1, passed: 1, failed: 0, skipped: 0 },
       );
       expect(result.projects.map(({ id }) => id)).toEqual(
         ["failed", "passed"].includes(report)
-          ? ["unit", "contracts", "integration", "e2e", "pi-compat"]
-          : ["e2e", "pi-compat"],
+          ? ["unit", "contracts", "integration", "pi-compat"]
+          : ["pi-compat"],
       );
       expect(state.calls.map(({ name }) => name)).toEqual(["coverage-snapshot", "coverage"]);
       const details = JSON.parse(
@@ -530,7 +542,7 @@ describe("共享runner的调度、来源和失败传播", () => {
         ).toBe(true);
     },
   );
-  it("覆盖率通过而 e2e、pi-compat 进程非零时记为测试失败并保留它的退出码", async () => {
+  it("覆盖率通过而 pi-compat 进程非零时记为测试失败并保留它的退出码", async () => {
     state.pipelineExitCode = 3;
     const result = await run("tests");
     expect(result).toMatchObject({ status: "failed", exitCode: 3 });
@@ -538,15 +550,14 @@ describe("共享runner的调度、来源和失败传播", () => {
       "unit",
       "contracts",
       "integration",
-      "e2e",
       "pi-compat",
     ]);
     const details = JSON.parse(
       readFileSync(path.join(state.root, ".ci-output/tests/details.json"), "utf8"),
     );
-    expect(details.failures).toContain("CI_TEST_INCOMPLETE:e2e,pi-compat");
+    expect(details.failures).toContain("CI_TEST_INCOMPLETE:pi-compat");
   });
-  it("只有覆盖率比较失败而 e2e、pi-compat 进程非零时保留 e2e、pi-compat 的退出码", async () => {
+  it("只有覆盖率比较失败而 pi-compat 进程非零时保留 pi-compat 的退出码", async () => {
     const released = () => ({ promise: Promise.resolve(), resolve: () => {} });
     state.parallel = {
       started: false,
@@ -562,10 +573,10 @@ describe("共享runner的调度、来源和失败传播", () => {
       readFileSync(path.join(state.root, ".ci-output/tests/details.json"), "utf8"),
     );
     expect(details.failures).toEqual(
-      expect.arrayContaining(["CI_COMPARISON_FIXTURE_FAILED", "CI_TEST_INCOMPLETE:e2e,pi-compat"]),
+      expect.arrayContaining(["CI_COMPARISON_FIXTURE_FAILED", "CI_TEST_INCOMPLETE:pi-compat"]),
     );
   });
-  it("覆盖率进程和 e2e、pi-compat 都失败时保留覆盖率进程的退出码", async () => {
+  it("覆盖率进程和 pi-compat 都失败时保留覆盖率进程的退出码", async () => {
     state.testReportFailure = "failed";
     state.pipelineExitCode = 3;
     const result = await run("tests");
@@ -574,7 +585,7 @@ describe("共享runner的调度、来源和失败传播", () => {
       readFileSync(path.join(state.root, ".ci-output/tests/details.json"), "utf8"),
     );
     expect(details.failures).toEqual(
-      expect.arrayContaining(["CI_COMMAND_FAILED:coverage", "CI_TEST_INCOMPLETE:e2e,pi-compat"]),
+      expect.arrayContaining(["CI_COMMAND_FAILED:coverage", "CI_TEST_INCOMPLETE:pi-compat"]),
     );
   });
   it("static 先核对政策和工具锁，再跑原有检查和 actionlint；子进程不继承凭据", async () => {
@@ -593,7 +604,14 @@ describe("共享runner的调度、来源和失败传播", () => {
       "actionlint",
       "diff",
     ]);
-    const [policy, , , actionlint] = state.calls;
+    const [policy, , check, actionlint] = state.calls;
+    expect(check.args.slice(1)).toEqual([
+      "run",
+      "check",
+      "--",
+      "--except",
+      "check:core-change-tests",
+    ]);
     expect(policy.args).toEqual(["scripts/ci/check-policy.mjs", "--base", context.baseSha]);
     expect(policy.env).not.toHaveProperty("OPENAI_API_KEY");
     expect(policy.env.HOME).toContain(".ci-output");
@@ -611,8 +629,7 @@ describe("共享runner的调度、来源和失败传播", () => {
   });
   it("构建和清理双失败保留脱敏子原因与暂停报告", async () => {
     state.failBuildAndCleanup = true;
-    const platform = process.platform === "darwin" ? "macos-arm64" : "linux-x64";
-    const result = await run("build", { matrixKey: platform });
+    const result = await run("build", { matrixKey });
     expect(result.status).toBe("infrastructure_failed");
     const details = JSON.parse(
       readFileSync(path.join(state.root, ".ci-output/build/details.json"), "utf8"),
@@ -634,7 +651,6 @@ describe("共享runner的调度、来源和失败传播", () => {
       "unit",
       "contracts",
       "integration",
-      "e2e",
       "pi-compat",
     ]);
     expect(state.calls.map((entry) => entry.name)).toEqual([
@@ -788,10 +804,32 @@ describe("共享runner的调度、来源和失败传播", () => {
     expect(state.calls).toEqual([]);
     expect(existsSync(path.join(state.root, ".ci-output", checkId))).toBe(false);
   });
+  it("static 不跑的那一步由 build 打完包后跑，它红了 build 就红", async () => {
+    expect(await run("build", { matrixKey })).toMatchObject({ status: "passed" });
+    expect(state.calls.map(({ name, args }) => [name, args.slice(1)])).toEqual([
+      ["core-change-tests", ["run", "check:core-change-tests"]],
+    ]);
+    state.fail = "core-change-tests";
+    expect(await run("build", { matrixKey, output: ".ci-output/build-red" })).toMatchObject({
+      status: "failed",
+      exitCode: 7,
+    });
+  });
+  it("打包失败时仍跑完撤回测试，两边的失败一次都看得到", async () => {
+    state.failBuildAndCleanup = true;
+    state.fail = "core-change-tests";
+    expect((await run("build", { matrixKey })).status).not.toBe("passed");
+    const details = JSON.parse(
+      readFileSync(path.join(state.root, ".ci-output/build/details.json"), "utf8"),
+    );
+    expect(details.failures).toEqual(
+      expect.arrayContaining(["primary build failure", "CI_COMMAND_FAILED:core-change-tests"]),
+    );
+  });
   it("子执行器报告用例通过但进程非零时仍失败并保留报告", async () => {
     state.pipelineExitCode = 7;
     const result = await run("build", {
-      matrixKey: process.platform === "darwin" ? "macos-arm64" : "linux-x64",
+      matrixKey,
     });
     expect(result).toMatchObject({ status: "failed", exitCode: 7 });
     expect(result.counts.failed).toBe(0);
@@ -820,7 +858,7 @@ describe("共享runner的调度、来源和失败传播", () => {
     expect(
       (
         await run("build", {
-          matrixKey: process.platform === "darwin" ? "macos-arm64" : "linux-x64",
+          matrixKey,
         })
       ).status,
     ).not.toBe("passed");

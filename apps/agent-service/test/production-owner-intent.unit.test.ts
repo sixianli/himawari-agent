@@ -1,6 +1,6 @@
 import type { RunExecutionSource } from "@himawari-agent/application";
 import { expect, it } from "vitest";
-import { collectOwnerWords } from "../src/production-owner-intent.js";
+import { collectOwnerWords, readOutboundContext } from "../src/production-owner-intent.js";
 
 interface Message {
   readonly id: string;
@@ -154,4 +154,29 @@ it("counts the owner messages folded into the Run as the owner's own words, and 
     "再帮我设个明早 7 点的闹钟",
   ]);
   expect(await collectOwnerWords(dependencies(messages), source(1))).toEqual(["帮我看看这个网页"]);
+});
+
+it("[ADR-0376] tells the owner's own words apart from a job description Himawari wrote, and never takes an outside event as either", async () => {
+  const messages = [
+    message(1, "帮我查大阪天气"),
+    message(2, "分身的活：查大阪天气", { internal: true }),
+  ];
+  const deps = dependencies(messages);
+  expect(await readOutboundContext(deps, source(1))).toEqual({
+    ownerWords: ["帮我查大阪天气"],
+    task: null,
+  });
+  expect(await readOutboundContext(deps, source(2))).toEqual({
+    ownerWords: ["帮我查大阪天气"],
+    task: "分身的活：查大阪天气",
+  });
+  const from = (sourceType: string) => ({ ...source(2), sourceType }) as never;
+  expect(await readOutboundContext(deps, from("schedule"))).toEqual({
+    ownerWords: [],
+    task: "分身的活：查大阪天气",
+  });
+  expect(await readOutboundContext(deps, from("external_event"))).toEqual({
+    ownerWords: [],
+    task: null,
+  });
 });

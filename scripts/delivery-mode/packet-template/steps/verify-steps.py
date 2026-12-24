@@ -52,22 +52,16 @@ def rejects(code, function):
     raise AssertionError('accepted; expected ' + code)
 
 
-APPROVED = sorted(steps.MAINTENANCE_ACTIONS | {'S1_COPY_CHECK', 'S2_STOP', 'S2_INSPECT', 'S6_COMPUTER_CHECK', 'S7_HANDOVER', 'S7_SWITCH_START', 'S9_RAW_CONTROL51'})
+APPROVED = ['S1_COPY_CHECK', 'S6_COMPUTER_CHECK', 'S7_HANDOVER']
 for action in APPROVED:
     def mapped(action=action):
         argv = steps.command_for(action)
         assert argv and all(isinstance(value, str) and value for value in argv)
-        if action == 'S2_INSPECT':
-            assert argv[-1] == '--inspect-only'
-        if action == 'S2_STOP':
-            assert argv[-1].endswith('systemd/S2-stop-and-inspect.py')
-        if action in steps.MAINTENANCE_ACTIONS:
-            assert argv[-1] == action and argv[0] == '/usr/sbin/runuser'
         for value in argv:
             if value.startswith('/opt/himawari/operations/') or value.startswith('/var/tmp/'):
                 assert value.startswith(str(common.OPERATIONS) + '/') or value.startswith(str(common.STAGE) + '/'), value
     case('step runner maps ' + action, mapped)
-for action in ['S1', 'S2', 'S3_BACKUP49', 'S3_COPY49', 'S3_COPY50', 'S7_MIGRATE51', 'S9_RAW_RESTORE50', 'S9_RAW_CONTROL50', 'S4_MIGRATE50_COPY50', 'S5_ADMIN_CLEANUP', 'S5_RENEW_WORKSPACE_GRANT', 'S6_PREPARE_SNAPSHOT', 'S5_CREATE_WORKSPACE', 'S5_GRANT_WORKSPACE', 's7_catalog_upgrade', 'S7_CATALOG_UPGRADE', 'S6_ACCEPTANCE', 'S6_SIGN', 'S6_RUNTIME_PROTECTION', 'S7_MIGRATE50', 'S9_SIDECAR_TIDY50', 'S9_RAW_RESTORE49', 'S9_RAW_CONTROL49', 'S9_RESTORE50', 'PUBLISH_REVISION02', 'TRANSPORT_REVISION02', 'S10', 'S6_READ', 'S7_DB_STATUS', 'S8_READBACK', 'S9_TRANSPORT_PREFLIGHT', 'S9_TRANSPORT_APPLY', 'S7_SWITCH_START;echo unsafe']:
+for action in ['S1', 'S2', 'S2_STOP', 'S2_INSPECT', 'S3_COPY51', 'S7_CONFIG_APPLY', 'S7_SWITCH_START', 'S9_SIDECAR_TIDY', 'S9_RAW_RESTORE51', 'S9_RAW_CONTROL51', 'S3_BACKUP49', 'S3_COPY49', 'S3_COPY50', 'S7_MIGRATE51', 'S9_RAW_RESTORE50', 'S9_RAW_CONTROL50', 'S4_MIGRATE50_COPY50', 'S5_ADMIN_CLEANUP', 'S5_RENEW_WORKSPACE_GRANT', 'S6_PREPARE_SNAPSHOT', 'S5_CREATE_WORKSPACE', 'S5_GRANT_WORKSPACE', 's7_catalog_upgrade', 'S7_CATALOG_UPGRADE', 'S6_ACCEPTANCE', 'S6_SIGN', 'S6_RUNTIME_PROTECTION', 'S7_MIGRATE50', 'S9_SIDECAR_TIDY50', 'S9_RAW_RESTORE49', 'S9_RAW_CONTROL49', 'S9_RESTORE50', 'PUBLISH_REVISION02', 'TRANSPORT_REVISION02', 'S10', 'S6_READ', 'S7_DB_STATUS', 'S8_READBACK', 'S9_TRANSPORT_PREFLIGHT', 'S9_TRANSPORT_APPLY', 'S7_SWITCH_START;echo unsafe']:
     case('step runner refuses unapproved action ' + action, lambda action=action: rejects('__PKT_LABEL_UPPER___STEP_ACTION_INVALID', lambda: steps.command_for(action)))
 
 
@@ -116,25 +110,25 @@ with tempfile.TemporaryDirectory(prefix='steps-', dir=scratch) as temporary:
         return json.loads(receipts[0].read_text())
 
     def step_wrapper():
-        run = wrapper('S2_INSPECT')
+        run = wrapper('S6_COMPUTER_CHECK')
         assert run.returncode == 17, run.stderr
         argv = json.loads(record.read_text())
         assert argv[:9] == ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4', 'root@__PKT_ADDRESS__']
         remote = argv[-1]
         assert freeze in remote and '/var/tmp/himawari-__PKT_LABEL__-__PKT_DATE_COMPACT__/packet/freeze-manifest.json' in remote
         assert '/opt/himawari/operations/__PKT_LABEL__-__PKT_DATE_COMPACT__/steps/run-step.py' in remote
-        assert '--approved-r2l13-__PKT_LABEL__-step S2_INSPECT ' + freeze in remote
+        assert '--approved-r2l13-__PKT_LABEL__-step S6_COMPUTER_CHECK ' + freeze in remote
         assert 'test "$(hostname)" = __PKT_HOSTNAME__' in remote and 'test "$(id -u)" = 0' in remote
         assert sha((packet / 'steps/run-step.py').read_bytes()) in remote
         assert captured.read_bytes() == b''
-        receipt = receipt_for('S2_INSPECT')
+        receipt = receipt_for('S6_COMPUTER_CHECK')
         assert receipt['exitCode'] == 17 and receipt['entry'] == 'steps/run-step.py' and Path(receipt['console']).read_text().endswith('exit=17\n')
     case('step wrapper keeps the failed SSH exit and sends exact freeze and entry SHA guards', step_wrapper, externalBoundary='fixture SSH executable only; no network')
 
     def remote_step_entry():
         assert steps.ENTRY == common.OPERATIONS / 'steps' / 'run-step.py', steps.ENTRY
         assert steps.ENTRY.parent != common.OPERATIONS / 'revision', steps.ENTRY.parent
-        run = wrapper('S2_INSPECT')
+        run = wrapper('S6_COMPUTER_CHECK')
         assert run.returncode == 17, run.stderr
         remote = json.loads(record.read_text())[-1]
         assert str(steps.ENTRY) in remote, remote
@@ -400,7 +394,7 @@ with tempfile.TemporaryDirectory(prefix='steps-', dir=scratch) as temporary:
     def local_tamper():
         (packet / 'steps/run-step.py').write_text((packet / 'steps/run-step.py').read_text() + '\n')
         before = sorted(logs.glob('*.json'))
-        run = wrapper('S2_INSPECT')
+        run = wrapper('S6_COMPUTER_CHECK')
         assert run.returncode != 0 and '__PKT_LABEL_UPPER___PACKET_FROZEN_BYTES_CHANGED' in run.stderr, run.stderr
         assert sorted(logs.glob('*.json')) == before
     case('wrapper refuses to contact the host when local frozen bytes changed', local_tamper)

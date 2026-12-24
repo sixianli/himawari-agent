@@ -1,7 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { pathTableFile, rehearsalScope } from "./deploy-rehearsal-scope.mjs";
+import {
+  generatedCommitMessage,
+  generatedCommitSubject,
+  generatedFromLogs,
+  loadGenerators,
+} from "./generated-files.mjs";
 
 export const queueLabel = "merge-queue";
 export const failedLabel = "merge-queue-failed";
@@ -10,6 +18,8 @@ export const candidatePrefix = "mq/";
 export const queueGateFiles = [
   ".github/workflows/merge-queue.yml",
   "scripts/ci/merge-queue.mjs",
+  "scripts/ci/generated-files.mjs",
+  "ci/generated-files.json",
   "ci/policy.json",
   "ci/policy.schema.json",
   "scripts/ci/check-policy.mjs",
@@ -61,6 +71,7 @@ export const requiredContexts = [
   },
 ];
 export const undecidedLimit = 3;
+export const regenerationLimit = 3;
 
 const runOf = (check) => Number(/\/actions\/runs\/(\d+)\//u.exec(check.details_url ?? "")?.[1]);
 
@@ -73,13 +84,17 @@ export function draftRounds(checks) {
   );
 }
 
-export function newestSuiteCheck(checks, name) {
-  const newer = (a, b) => (b.check_suite?.id ?? 0) - (a.check_suite?.id ?? 0) || b.id - a.id;
-  return checks.filter((check) => check.name === name).sort(newer)[0];
-}
+const newestOf = (list, key) => list.reduce((a, b) => (key(b) > key(a) ? b : a));
 
-const passesOnGithub = (check) =>
-  check.status !== "completed" || ["success", "skipped", "neutral"].includes(check.conclusion);
+export function hidingRound(checks, name, rounds) {
+  if (rounds.length === 0) return null;
+  const newest = newestOf(rounds, (round) => round.check_suite_id);
+  if (newest.status !== "completed") return null;
+  const seen = checks.filter((check) => check.name === name && runOf(check) === newest.id);
+  if (seen.length === 0) return newest;
+  const { conclusion } = newestOf(seen, (check) => check.id);
+  return ["success", "skipped", "neutral"].includes(conclusion) ? null : newest;
+}
 
 export function supersededByNewerRun(check, run) {
   if (!run || run.status === "completed") return false;
@@ -88,7 +103,17 @@ export function supersededByNewerRun(check, run) {
     Date.parse(check.completed_at) >= Date.parse(run.run_started_at ?? run.created_at)
   );
 }
-const workflowFile = "ci.yml";
+const candidateRounds = [
+  { workflow: "ci.yml", judge: requiredJobName, inputs: (base) => ({ base_sha: base }) },
+  {
+    workflow: "deploy-rehearsal.yml",
+    judge: "deploy-rehearsal/old-to-new",
+    inputs: (base) => ({ old: base }),
+    onlyWhenDeployChanges: true,
+  },
+];
+const roundsOf = ({ rehearse = false }) =>
+  candidateRounds.filter(({ onlyWhenDeployChanges }) => rehearse || !onlyWhenDeployChanges);
 const shaPattern = /^[a-f0-9]{40}$/u;
 const botIdentity = {
   GIT_AUTHOR_NAME: "himawari-merge-queue",
@@ -133,6 +158,7 @@ export function validateState(value) {
         isSha(candidate.base) &&
         typeof candidate.createdAt === "string" &&
         typeof candidate.fromGroup === "boolean" &&
+        ["boolean", "undefined"].includes(typeof candidate.rehearse) &&
         (candidate.runId === null || isPositive(candidate.runId)) &&
         Array.isArray(candidate.prs) &&
         candidate.prs.length > 0 &&
@@ -158,13 +184,13 @@ const GIT_RETRY_WAITS_MS = [5000, 10000, 20000];
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 export function createRepo({ cwd, remote = "origin", env = process.env, sleep = sleepSync }) {
-  const run = (args, { allowFail = false, input, dir = cwd } = {}) => {
+  const run = (args, { allowFail = false, input, dir = cwd, variables = {} } = {}) => {
     const once = () =>
       spawnSync("git", args, {
         cwd: dir,
         encoding: "utf8",
         input,
-        env: { ...env, ...botIdentity, GIT_TERMINAL_PROMPT: "0" },
+        env: { ...env, ...botIdentity, ...variables, GIT_TERMINAL_PROMPT: "0" },
         maxBuffer: 64 * 1024 * 1024,
       });
     let result = once();
@@ -193,14 +219,20 @@ export function createRepo({ cwd, remote = "origin", env = process.env, sleep = 
     const [tree, ...files] = attempt.stdout.split("\0").filter(Boolean);
     return attempt.status === 0 ? { tree } : { conflicts: [...new Set(files)] };
   };
+  const changedFiles = (base, head) =>
+    run(["diff", "--name-only", "--no-renames", "-z", `${base}...${head}`])
+      .split("\0")
+      .filter(Boolean);
   return {
     fetchMain: () => fetchRef("refs/heads/main", "refs/mq/main"),
     fetchPull: (number) => fetchRef(`refs/pull/${number}/head`, `refs/mq/pull/${number}`),
     deliveryMode: () => run(["show", "refs/mq/main:DELIVERY_MODE"]).trim(),
-    changedFiles: (base, head) =>
-      run(["diff", "--name-only", "--no-renames", "-z", `${base}...${head}`])
-        .split("\0")
-        .filter(Boolean),
+    changedFiles,
+    changesDeploy: (base, head) =>
+      rehearsalScope(
+        changedFiles(base, head),
+        JSON.parse(run(["show", `${base}:${pathTableFile}`])),
+      ).run,
     mergeBase: (a, b) => run(["merge-base", a, b]),
     tree: (commit) => run(["rev-parse", `${commit}^{tree}`]),
     parents: (commit) => run(["show", "-s", "--format=%P", commit]).split(" ").filter(Boolean),
@@ -222,6 +254,39 @@ export function createRepo({ cwd, remote = "origin", env = process.env, sleep = 
       }
       return { sha, merged, conflicts };
     },
+    fetchCandidate: (branch) => fetchRef(`refs/heads/${branch}`, "refs/mq/candidate"),
+    timesRegenerated: (base, head) =>
+      run(["log", "--format=%s", `${base}..${head}`])
+        .split("\n")
+        .filter((subject) => subject === generatedCommitSubject).length,
+    commitFiles(tested, files, parents, message) {
+      const dir = mkdtempSync(path.join(tmpdir(), "mq-generated-"));
+      const variables = { GIT_INDEX_FILE: path.join(dir, "index") };
+      try {
+        run(["read-tree", tested], { variables });
+        for (const [file, content] of files) {
+          const change =
+            content === null
+              ? ["--force-remove", "--", file]
+              : [
+                  "--add",
+                  "--cacheinfo",
+                  `100644,${run(["hash-object", "-w", "--stdin"], { input: content })},${file}`,
+                ];
+          run(["update-index", ...change], { variables });
+        }
+        const tree = run(["write-tree"], { variables });
+        if (tree === run(["rev-parse", `${tested}^{tree}`])) return null;
+        return run(["commit-tree", tree, ...parents.flatMap((parent) => ["-p", parent])], {
+          input: message,
+        });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    pushToPull: (sha, ref) =>
+      run(["push", "--quiet", remote, `${sha}:refs/heads/${ref}`], { allowFail: true }).status ===
+      0,
     candidateBranches: () =>
       run(["ls-remote", "--heads", remote, `refs/heads/${candidatePrefix}*`])
         .split("\n")
@@ -317,6 +382,17 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
     }
   };
   const get = (route) => retrying(async () => (await call("GET", route)).data);
+  const text = (route) =>
+    retrying(async () => {
+      const response = await request(`https://api.github.com/repos/${repository}${route}`, {
+        headers: { Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" },
+      });
+      if (!response.ok)
+        throw Object.assign(new Error(`MQ_GITHUB_${response.status} GET ${route}`), {
+          status: response.status,
+        });
+      return response.text();
+    });
   const send = (method, route, body, options) => retrying(() => call(method, route, body, options));
   return {
     repository,
@@ -359,19 +435,17 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         if (named.length === 0 && optional && !runs.some((run) => run.name === entryJob))
           return { name, state: "success", note: `no ${entryJob} run on this commit` };
         if (named.length === 0) return { name, state: optional ? "pending" : "missing" };
-        const newest = (list) => list.reduce((a, b) => (b.id > a.id ? b : a));
         const decided = named.filter(
           (run) => run.status === "completed" && !["skipped", "cancelled"].includes(run.conclusion),
         );
-        const last = newest(named);
-        const latest = last.conclusion === "skipped" && decided.length > 0 ? newest(decided) : last;
+        const byId = (run) => run.id;
+        const last = newestOf(named, byId);
+        const latest =
+          last.conclusion === "skipped" && decided.length > 0 ? newestOf(decided, byId) : last;
         if (latest.status !== "completed") return { name, state: "pending", url: latest.html_url };
         const passed =
           latest.conclusion === "success" || (passOnSkipped && latest.conclusion === "skipped");
         deciding.set(name, latest);
-        const seen = newestSuiteCheck(runs, name);
-        if (passed && !passesOnGithub(seen))
-          return { name, state: "failure", url: seen.html_url, hidden: true };
         return { name, state: passed ? "success" : "failure", url: latest.html_url };
       });
       const failing = states.some((entry) => entry.state === "failure");
@@ -381,12 +455,18 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       );
       return states.map((entry, index) => {
         const check = deciding.get(entry.name);
-        const file = `.github/workflows/${requiredContexts[index].workflow}`;
-        const newest = started
-          .filter((run) => run.path === file && run.head_sha === sha && !drafts.has(run.id))
-          .reduce((a, b) => (a && a.id > b.id ? a : b), null);
-        return check && supersededByNewerRun(check, newest)
-          ? { name: entry.name, state: "pending", url: newest.html_url }
+        if (!check) return entry;
+        const { workflow } = requiredContexts[index];
+        const rounds = started.filter(
+          (run) => run.path === `.github/workflows/${workflow}` && run.head_sha === sha,
+        );
+        const real = rounds.filter((run) => !drafts.has(run.id));
+        const newest = real.length > 0 ? newestOf(real, (run) => run.id) : null;
+        if (supersededByNewerRun(check, newest))
+          return { name: entry.name, state: "pending", url: newest.html_url };
+        const hiding = entry.state === "success" && hidingRound(runs, entry.name, rounds);
+        return hiding
+          ? { name: entry.name, state: "failure", url: hiding.html_url, hidden: true }
           : entry;
       });
     },
@@ -407,22 +487,19 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       }
       return false;
     },
-    async dispatch(branch, baseSha) {
-      await send("POST", `/actions/workflows/${workflowFile}/dispatches`, {
-        ref: branch,
-        inputs: { base_sha: baseSha },
-      });
+    async dispatch(branch, workflow, inputs) {
+      await send("POST", `/actions/workflows/${workflow}/dispatches`, { ref: branch, inputs });
     },
-    async findRun(branch, sha) {
+    async findRun(branch, sha, workflow) {
       const data = await get(
-        `/actions/workflows/${workflowFile}/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&per_page=20`,
+        `/actions/workflows/${workflow}/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&per_page=20`,
       );
       const runs = (data.workflow_runs ?? []).filter(
         (run) =>
           run.head_branch === branch &&
           run.head_sha === sha &&
           run.event === "workflow_dispatch" &&
-          run.path === `.github/workflows/${workflowFile}` &&
+          run.path === `.github/workflows/${workflow}` &&
           run.repository?.full_name === repository,
       );
       if (runs.length === 0) return null;
@@ -435,9 +512,9 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
         url: run.html_url,
       };
     },
-    async requiredJobConclusion(run) {
+    async jobConclusion(run, name) {
       const data = await get(`/actions/runs/${run.id}/attempts/${run.attempt}/jobs?per_page=100`);
-      const jobs = (data.jobs ?? []).filter((job) => job.name === requiredJobName);
+      const jobs = (data.jobs ?? []).filter((job) => job.name === name);
       return jobs.length === 1 && jobs[0].status === "completed" ? jobs[0].conclusion : null;
     },
     async failedJobs(run) {
@@ -445,6 +522,14 @@ export function createGithub({ token, repository, request = fetch, sleep }) {
       return (data.jobs ?? [])
         .filter((job) => job.conclusion === "failure" && job.name !== requiredJobName)
         .map((job) => ({ name: job.name, url: job.html_url }));
+    },
+    async failedLogs(run) {
+      const data = await get(`/actions/runs/${run.id}/attempts/${run.attempt}/jobs?per_page=100`);
+      return Promise.all(
+        (data.jobs ?? [])
+          .filter((job) => job.conclusion === "failure" && job.name !== requiredJobName)
+          .map((job) => text(`/actions/jobs/${job.id}/logs`)),
+      );
     },
     async refusalEvidence(number, head) {
       const pull = await get(`/pulls/${number}`);
@@ -543,7 +628,7 @@ const withHiddenRound = (entry) =>
   entry.hidden
     ? {
         ...entry,
-        url: `${entry.url}；真正那一轮已经过了，但同一个提交上更晚建的另一轮是红的，多半是草稿那一轮。GitHub 只认最晚建的，进了候选也会被它拒绝合并。合一次最新 main 再推，换一个提交就好`,
+        url: `${entry.url}；真正那一轮已经过了，但 GitHub 只认同一个提交上最晚建的那一轮，而那一轮里这一项是红的，或者根本没有，多半是草稿那一轮。放进候选跑完也会被 GitHub 拒绝合并，在这个提交上重跑或手动触发都没有用。合一次最新 main 再推，换一个提交就好`,
       }
     : entry;
 
@@ -575,6 +660,7 @@ export async function processQueue({
   repo,
   runTag,
   resume = false,
+  generators = loadGenerators(),
   now = () => Date.now(),
   log = () => {},
 }) {
@@ -582,6 +668,7 @@ export async function processQueue({
   const original = JSON.stringify(loaded.state);
   let state = loaded.state;
   const at = () => new Date(now()).toISOString();
+  const handedBack = new Set();
 
   const eject = async (number, reason) => {
     log(`MQ_EJECT #${number} ${reason.split("\n")[0]}`);
@@ -614,12 +701,20 @@ export async function processQueue({
   const remainingGroups = (candidate) =>
     candidate.fromGroup ? state.groups.slice(1) : state.groups;
 
-  const mergeCandidate = async (candidate, run, main) => {
-    if (main !== candidate.base) return drop("main-moved");
+  const pullChangedSince = async (candidate) => {
     for (const pr of candidate.prs) {
       const live = await github.pull(pr.number);
       const problem = livePrProblem(live, github.repository, pr.head) ?? (live.draft && "draft");
-      if (problem) return drop(`pr-${problem} #${pr.number}`);
+      if (problem) return `pr-${problem} #${pr.number}`;
+    }
+    return null;
+  };
+
+  const mergeCandidate = async (candidate, run, main) => {
+    if (main !== candidate.base) return drop("main-moved");
+    const changed = await pullChangedSince(candidate);
+    if (changed) return drop(changed);
+    for (const pr of candidate.prs) {
       const waiting = blockingChecks(await github.requiredStates(pr.head));
       if (waiting.length > 0)
         return drop(`checks-not-green #${pr.number} ${describeChecks(waiting)}`);
@@ -673,6 +768,44 @@ export async function processQueue({
     state = { ...state, candidate: null, groups: remainingGroups(candidate) };
   };
 
+  const regeneratedFiles = async (run) => {
+    try {
+      return generatedFromLogs(await github.failedLogs(run), generators);
+    } catch (error) {
+      if (!String(error?.message).startsWith("GENERATED_FILES_")) throw error;
+      log(`MQ_GENERATED_REFUSED ${error.message}`);
+      return new Map();
+    }
+  };
+
+  const regenerate = async (candidate, run) => {
+    if (candidate.prs.length > 1) return false;
+    const [pr] = candidate.prs;
+    const files = await regeneratedFiles(run);
+    if (files.size === 0) return false;
+    const live = await github.pull(pr.number);
+    if (livePrProblem(live, github.repository, pr.head)) return false;
+    if (repo.timesRegenerated(candidate.base, repo.fetchPull(pr.number)) >= regenerationLimit)
+      return false;
+    if (repo.fetchCandidate(candidate.branch) !== candidate.sha) return false;
+    const sha = repo.commitFiles(
+      candidate.sha,
+      files,
+      [pr.head, candidate.base],
+      generatedCommitMessage(files),
+    );
+    if (!sha || !repo.pushToPull(sha, live.head.ref)) return false;
+    handedBack.add(pr.number);
+    repo.deleteBranch(candidate.branch);
+    state = { ...state, candidate: null, groups: remainingGroups(candidate) };
+    log(`MQ_GENERATED #${pr.number} ${sha} files=${[...files.keys()].join(",")}`);
+    await github.comment(
+      pr.number,
+      `和最新 main 合在一起以后，这几个自动生成的文件过期了：${[...files.keys()].map((file) => `\`${file}\``).join("、")}。合并队列已经把最新 main 合进来、换成重新生成的内容，推到了这个分支（${sha}）。不用做什么：它的检查通过后会自动再排队。要接着改这个分支，先把它拉下来。`,
+    );
+    return true;
+  };
+
   const failCandidate = async (candidate, run) => {
     repo.deleteBranch(candidate.branch);
     const rest = remainingGroups(candidate);
@@ -689,33 +822,68 @@ export async function processQueue({
   const advance = async () => {
     const candidate = state.candidate;
     const main = repo.fetchMain();
-    const run = await github.findRun(candidate.branch, candidate.sha);
-    if (!run) {
+    const runs = [];
+    for (const { workflow } of roundsOf(candidate))
+      runs.push(await github.findRun(candidate.branch, candidate.sha, workflow));
+    if (runs.includes(null)) {
       if (now() - Date.parse(candidate.createdAt) > runGraceMs) undecidedDrop("run-missing");
       else log(`MQ_WAIT_RUN ${candidate.branch}`);
       return;
     }
-    state = { ...state, candidate: { ...candidate, runId: run.id } };
-    if (run.status !== "completed") {
-      if (main !== candidate.base) {
-        await github.cancel(run.id);
-        return drop("main-moved");
+    const [ci] = runs;
+    state = { ...state, candidate: { ...candidate, runId: ci.id } };
+    const running = runs.filter((run) => run.status !== "completed");
+    const stopRunning = async () => {
+      for (const run of running) await github.cancel(run.id);
+    };
+    const judged = [];
+    for (const [index, { judge }] of roundsOf(candidate).entries()) {
+      const run = runs[index];
+      if (!running.includes(run))
+        judged.push({ run, verdict: await github.jobConclusion(run, judge) });
+    }
+    const ended = (conclusion) =>
+      judged.filter(({ run, verdict }) => run.conclusion === conclusion && verdict === conclusion);
+    const [failed] = ended("failure");
+    if (failed) {
+      await stopRunning();
+      state = { ...state, undecided: 0 };
+      if (failed.run === ci && main === candidate.base && (await regenerate(state.candidate, ci)))
+        return;
+      return failCandidate(state.candidate, failed.run);
+    }
+    if (running.length > 0) {
+      const urls = running.map((run) => run.url).join(" ");
+      const outdated = main === candidate.base ? await pullChangedSince(candidate) : "main-moved";
+      if (outdated) {
+        await stopRunning();
+        return drop(outdated);
       }
       if (now() - Date.parse(candidate.createdAt) > candidateTimeoutMs) {
-        await github.cancel(run.id);
-        return undecidedDrop(`timeout ${run.url}`);
+        await stopRunning();
+        return undecidedDrop(`timeout ${urls}`);
       }
-      log(`MQ_WAIT_RUN ${candidate.branch} ${run.url}`);
+      if (candidate.prs.length > 1) {
+        for (const run of running) {
+          const failedJobs = await github.failedJobs(run);
+          if (failedJobs.length === 0) continue;
+          log(`MQ_FAILED_EARLY ${run.url} ${failedJobs.map((job) => job.name).join(",")}`);
+          await stopRunning();
+          state = { ...state, undecided: 0 };
+          return failCandidate(state.candidate, run);
+        }
+      }
+      log(`MQ_WAIT_RUN ${candidate.branch} ${urls}`);
       return;
     }
-    const required = await github.requiredJobConclusion(run);
-    const passed = run.conclusion === "success" && required === "success";
-    const failed = run.conclusion === "failure" && required === "failure";
-    if (!passed && !failed)
-      return undecidedDrop(`ci-not-judged run=${run.conclusion} required=${required} ${run.url}`);
+    const passed = ended("success");
+    const unclear = judged.find((round) => !passed.includes(round));
+    if (unclear)
+      return undecidedDrop(
+        `ci-not-judged run=${unclear.run.conclusion} required=${unclear.verdict} ${unclear.run.url}`,
+      );
     state = { ...state, undecided: 0 };
-    if (passed) return mergeCandidate(state.candidate, run, main);
-    return failCandidate(state.candidate, run);
+    return mergeCandidate(state.candidate, ci, main);
   };
 
   const readiness = async (number, main) => {
@@ -746,7 +914,7 @@ export async function processQueue({
 
   const start = async () => {
     const main = repo.fetchMain();
-    const queued = await github.listQueued();
+    const queued = (await github.listQueued()).filter((number) => !handedBack.has(number));
     const queuedSet = new Set(queued);
     const groups = state.groups
       .map((group) => group.filter((n) => queuedSet.has(n)))
@@ -816,7 +984,9 @@ export async function processQueue({
         );
       return;
     }
-    await github.dispatch(branch, main);
+    const rehearse = repo.changesDeploy(main, built.sha);
+    for (const { workflow, inputs } of roundsOf({ rehearse }))
+      await github.dispatch(branch, workflow, inputs(main));
     state = {
       ...state,
       candidate: {
@@ -827,6 +997,7 @@ export async function processQueue({
         createdAt: at(),
         runId: null,
         fromGroup,
+        rehearse,
       },
     };
     log(`MQ_CANDIDATE ${branch} ${built.sha} prs=${built.merged.map((pr) => pr.number).join(",")}`);

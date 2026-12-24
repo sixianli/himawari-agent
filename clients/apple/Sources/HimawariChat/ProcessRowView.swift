@@ -79,32 +79,33 @@ public struct ProcessRowView: View {
         case let .working(current, setback):
             VStack(alignment: .leading, spacing: 12) {
                 if let setback {
-                    ProcessLineLabel(icon: .alertCircle, text: setback.title, tint: .hmMuted, shimmering: false)
+                    ProcessLineLabel(icon: .alertCircle, text: setback.said, tint: .hmMuted, shimmering: false)
                 }
                 if current.phase == .failed || current.phase == .unavailable {
-                    ProcessLineLabel(icon: .alertCircle, text: current.title, tint: .hmMuted, shimmering: false)
+                    ProcessLineLabel(icon: .alertCircle, text: current.said, tint: .hmMuted, shimmering: false)
                 } else if current.phase == .unrecognized {
-                    ProcessLineLabel(icon: .point, text: current.title, tint: .hmMuted, shimmering: false, since: since)
+                    ProcessLineLabel(icon: .point, text: current.said, tint: .hmMuted, shimmering: false, since: since)
                 } else {
-                    ProcessLineLabel(icon: Self.icon(current.icon), text: current.title, tint: .hmMuted, shimmering: true, breathing: true, since: since, writtenBytes: current.writtenBytes)
+                    ProcessLineLabel(icon: Self.icon(current.icon), text: current.said, tint: .hmMuted, shimmering: true, breathing: true, since: since, writtenBytes: current.writtenBytes)
                 }
             }
             .animation(.easeInOut(duration: 0.25), value: current.id)
         case let .waiting(step):
-            ProcessLineLabel(icon: .handStop, text: step.title.isEmpty ? L.text("process.waiting") : step.title, tint: .hmText, shimmering: false)
+            ProcessLineLabel(icon: .handStop, text: step.title.isEmpty ? L.text("process.waiting") : step.said, tint: .hmText, shimmering: false)
         case let .finished(steps, _):
             summary(icon: .check, text: L.format("process.didThings", steps.count), steps: steps)
         case let .stopped(steps, _):
-            summary(icon: .stop, text: L.text("process.stopped"), steps: steps)
+            summary(icon: .stop, text: line.stoppedInBrowser.map { L.format("process.stoppedAt", $0.said) } ?? L.text("process.stopped"), steps: steps)
         case let .failed(steps, _, failure):
-            summary(icon: .alertCircle, text: Self.failedText(failure), steps: steps)
+            summary(icon: .alertCircle, text: Self.failedText(failure), steps: steps, refusal: failure?.refusal)
         case let .unconfirmed(steps):
             summary(icon: .alertCircle, text: L.text(steps.isEmpty ? "process.unconfirmed" : "process.unconfirmedWithSteps"), steps: steps)
         }
     }
 
-    private func summary(icon: IconName, text: String, steps: [ProcessStep]) -> some View {
-        Button {
+    private func summary(icon: IconName, text: String, steps: [ProcessStep], refusal: RunFailure.Refusal? = nil) -> some View {
+        let opens = !steps.isEmpty || refusal != nil
+        return Button {
             showingSteps = true
         } label: {
             HStack(spacing: DesignTokens.ProcessRow.gap) {
@@ -112,7 +113,7 @@ public struct ProcessRowView: View {
                 Text(text)
                     .hmType(ProcessRowText.type)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if !steps.isEmpty {
+                if opens {
                     Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
                 }
             }
@@ -120,10 +121,10 @@ public struct ProcessRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .disabled(steps.isEmpty)
-        .accessibilityHint(Text(L.text("process.expand")))
+        .disabled(!opens)
+        .accessibilityHint(Text(L.text(steps.isEmpty ? "process.refusal.open" : "process.expand")))
         .sheet(isPresented: $showingSteps) {
-            ProcessStepsSheet(steps: steps) { showingSteps = false }
+            ProcessStepsSheet(steps: steps, refusal: refusal) { showingSteps = false }
                 .onAppear { Haptics.shared.report(.sheetSettled) }
                 .presentationDetents([.medium, .large])
                 .presentationCornerRadius(DesignTokens.Radius.sheetTop)
@@ -132,7 +133,8 @@ public struct ProcessRowView: View {
     }
 
     static let failureCodes: Set<String> = [
-        "PI_MODEL_RATE_LIMITED", "PI_MODEL_AUTH_FAILED", "PI_MODEL_UNAVAILABLE", "PI_MODEL_QUOTA_EXCEEDED",
+        "PI_MODEL_RATE_LIMITED", "PI_MODEL_AUTH_FAILED", "PI_MODEL_KEY_REJECTED", "PI_MODEL_REFUSED", "PI_MODEL_GONE",
+        "PI_MODEL_UNAVAILABLE", "PI_MODEL_QUOTA_EXCEEDED",
         "PI_CONTEXT_WINDOW_EXHAUSTED", "PI_MODEL_ERROR", "PI_TOOL_LOOP_DETECTED", "PI_FINAL_ANSWER_EMPTY",
         "PI_FINAL_ANSWER_INCOMPLETE",
     ]
@@ -140,8 +142,22 @@ public struct ProcessRowView: View {
     static func failedText(_ failure: RunFailure?) -> String {
         guard let failure else { return L.text("process.failed") }
         let code = failureCodes.contains(failure.code) ? failure.code : "OTHER"
-        let reason = L.text("process.failure.\(code)")
+        let reason = failure.refusal.map { refusedText($0) } ?? L.text("process.failure.\(code)")
         return L.format(failure.retried ? "process.failedRetried" : "process.failedBecause", reason)
+    }
+
+    static func refusedText(_ refusal: RunFailure.Refusal) -> String {
+        let reason = refusedReason(refusal)
+        return refusal.defaultAlsoRefused ? L.format("process.refusal.defaultAlso", reason) : reason
+    }
+
+    private static func refusedReason(_ refusal: RunFailure.Refusal) -> String {
+        switch refusal.reason {
+        case .keyRejected: L.format("process.refusal.keyRejected", refusal.provider)
+        case .quotaExceeded: L.format("process.refusal.quotaExceeded", refusal.provider)
+        case .refused: L.format("process.refusal.refused", refusal.provider)
+        case .gone: L.format("process.refusal.gone", refusal.provider)
+        }
     }
 
     static func icon(_ icon: ProcessIcon) -> IconName {
@@ -151,14 +167,35 @@ public struct ProcessRowView: View {
 
 struct ProcessStepsSheet: View {
     let steps: [ProcessStep]
+    var refusal: RunFailure.Refusal? = nil
     let close: () -> Void
 
     var body: some View {
         NavigationStack {
             GroupedPage {
+                if let refusal {
+                    if let link = refusal.link {
+                        Link(L.text("process.refusal.fix"), destination: link)
+                            .accessibilityIdentifier("chat.process.fix")
+                    } else if refusal.reason == .quotaExceeded {
+                        Text(L.format("process.refusal.topUp", refusal.provider))
+                            .foregroundStyle(Color.hmText)
+                            .accessibilityIdentifier("chat.process.topUp")
+                    }
+                    if !refusal.detail.isEmpty {
+                        Section {
+                            Text(refusal.detail)
+                                .foregroundStyle(Color.hmText)
+                                .textSelection(.enabled)
+                                .accessibilityIdentifier("chat.process.providerWords")
+                        } header: {
+                            Text(L.text("process.refusal.words")).foregroundStyle(Color.hmText)
+                        }
+                    }
+                }
                 ForEach(steps) { step in
                     Label {
-                        Text(step.title)
+                        Text(step.said)
                             .foregroundStyle(Color.hmText)
                     } icon: {
                         Icon(
@@ -169,7 +206,7 @@ struct ProcessStepsSheet: View {
                     }
                 }
             }
-            .systemSheetBar(Text(L.text("process.sheet.title")), close: close)
+            .systemSheetBar(Text(L.text(steps.isEmpty ? "process.refusal.title" : "process.sheet.title")), close: close)
         }
     }
 }
@@ -191,10 +228,10 @@ struct ProcessLineLabel: View {
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
             if since != nil || writtenBytes != nil {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    words(meta: ProcessProgress.meta(writtenBytes: writtenBytes, since: since, now: listClock ?? context.date))
+                    words(ending: ProcessProgress.ending(ProcessProgress.meta(writtenBytes: writtenBytes, since: since, now: listClock ?? context.date)))
                 }
             } else {
-                words(meta: nil)
+                words(ending: "")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -203,23 +240,13 @@ struct ProcessLineLabel: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func words(meta: String?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if shimmering {
-                ShimmerText(text: text)
-            } else {
-                Text(text)
-                    .hmType(ProcessRowText.type)
-                    .foregroundStyle(tint)
-            }
-            if let meta {
-                Text(verbatim: "· \(meta)")
-                    .hmType(ProcessRowText.type)
-                    .monospacedDigit()
-                    .foregroundStyle(Color.hmMuted)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
+    @ViewBuilder
+    private func words(ending: String) -> some View {
+        if shimmering {
+            ShimmerText(text: text, ending: ending)
+        } else {
+            (Text(text).foregroundStyle(tint) + Text(verbatim: ending).monospacedDigit().foregroundStyle(Color.hmMuted))
+                .hmType(ProcessRowText.type)
         }
     }
 }
@@ -235,6 +262,10 @@ public enum ProcessProgress {
             if seconds >= Int(DesignTokens.ProcessRow.elapsedAfterSeconds) { parts.append(clock(seconds)) }
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    static func ending(_ meta: String?) -> String {
+        meta.map { " · \($0)".replacingOccurrences(of: "· ", with: "·\u{00A0}") } ?? ""
     }
 
     public static func size(_ bytes: Int) -> String {
@@ -294,6 +325,7 @@ struct BreathingIcon: View {
 
 struct ShimmerText: View {
     let text: String
+    var ending = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.stillFrames) private var stillFrames
 
@@ -324,6 +356,7 @@ struct ShimmerText: View {
 
     private var label: Text {
         Text(text).hmText(DesignTokens.TypeScale.body)
+            + Text(verbatim: ending).hmText(DesignTokens.TypeScale.body).monospacedDigit().foregroundStyle(Color.hmMuted)
     }
 }
 

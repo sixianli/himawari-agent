@@ -102,19 +102,15 @@ describe("[P4-1] a suspended rule is not enforced anywhere", () => {
         kind: "rule_review",
         outcome: "suspended",
         ownerRating: null,
-        delivered: false,
       }),
     ).toBe("rule_review");
     for (const outcome of ["owner_adopted", "owner_confirmed", "owner_restored"])
-      expect(
-        calibrationGroup({ kind: "rule_review", outcome, ownerRating: null, delivered: false }),
-      ).toBeNull();
+      expect(calibrationGroup({ kind: "rule_review", outcome, ownerRating: null })).toBeNull();
     expect(
       calibrationGroup({
         kind: "memory_review",
         outcome: "flagged",
         ownerRating: null,
-        delivered: false,
       }),
     ).toBeNull();
   });

@@ -141,6 +141,7 @@ describe("ProductionBackgroundRuns", () => {
     });
     expect(h.notices[0]?.text).toContain("系统通知");
     expect(h.notices[0]?.text).toContain("Tests 42 passed");
+    expect(h.notices[0]?.text).toContain("还差的步骤能直接做的先做完，再用一两句话告诉用户结果");
     expect(h.notices[0]?.ref).toBe(h.finished[0]?.notice.contentRef);
     const outputRef = h.finished[0]?.outcomes[0]?.outputRef;
     expect(outputRef).toMatch(/^background-output:/);

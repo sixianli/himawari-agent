@@ -2,6 +2,8 @@ import type { DataClassification } from "./common.js";
 import type { OwnerRuleScope } from "./owner-rules.js";
 
 export type SubthreadStatus = "open" | "returned" | "stopped";
+export const SUBTHREAD_STARTERS = Object.freeze(["owner", "self"] as const);
+export type SubthreadStarter = (typeof SUBTHREAD_STARTERS)[number];
 
 const MAIN_LAYER = 1;
 
@@ -17,6 +19,11 @@ export const THREAD_TASK_STATUSES = Object.freeze([
 ] as const);
 
 export type ThreadTaskStatus = (typeof THREAD_TASK_STATUSES)[number];
+
+export interface SubthreadHandOver {
+  readonly outcome: string | null;
+  readonly silenceRef: string | null;
+}
 
 export interface SubthreadRecord {
   readonly threadId: string;
@@ -39,6 +46,8 @@ export interface SubthreadRecord {
   readonly budgetMicros: number | null;
   readonly budgetHitAt: string | null;
   readonly title: string | null;
+  readonly startedBy: SubthreadStarter;
+  readonly basisRef: string | null;
   readonly approvalRunId: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -228,6 +237,8 @@ export interface SubthreadStorePort {
       readonly openKey: string;
       readonly openedByRunId: string;
       readonly openedByToolCallId?: string;
+      readonly startedBy?: SubthreadStarter;
+      readonly basisRef?: string;
       readonly briefRef: string;
       readonly classification: DataClassification;
       readonly now: string;
@@ -251,6 +262,9 @@ export interface SubthreadStorePort {
   stopTree(
     input: OwnerRuleScope & { readonly threadId: string; readonly now: string },
   ): Promise<readonly SubthreadRecord[]>;
+  countAsOwners(
+    input: OwnerRuleScope & { readonly threadId: string; readonly now: string },
+  ): Promise<void>;
   reopen(
     input: OwnerRuleScope & { readonly threadId: string; readonly now: string },
   ): Promise<SubthreadRecord | undefined>;
@@ -296,6 +310,12 @@ export interface SubthreadStorePort {
   listQueued(
     input: OwnerRuleScope & { readonly parentThreadId: string },
   ): Promise<readonly string[]>;
+  listOwnUnread(
+    input: OwnerRuleScope & { readonly parentThreadId: string },
+  ): Promise<readonly SubthreadRecord[]>;
+  lastHandedToMain(
+    input: OwnerRuleScope & { readonly threadId: string },
+  ): Promise<SubthreadHandOver | undefined>;
   spentMicros(input: OwnerRuleScope & { readonly threadId: string }): Promise<number>;
   branchSpentMicros(input: OwnerRuleScope & { readonly threadId: string }): Promise<number>;
   listOrphans(input: OwnerRuleScope): Promise<readonly string[]>;

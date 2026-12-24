@@ -12,6 +12,8 @@ export const ACTION_RULE_IDS = Object.freeze({
   preauthorizeOwnerIntentConfirmed: "action_preauthorize_owner_intent_confirmed",
   preauthorizeHimawariSideAfterExternalContent:
     "action_preauthorize_himawari_side_after_external_content",
+  preauthorizeMailToOwner: "action_preauthorize_mail_to_owner",
+  preauthorizeNoOutsideEffect: "action_preauthorize_no_outside_effect",
 } as const);
 
 const OWNER_INTENT_CONFIRMED_EXPRESSION =
@@ -19,6 +21,11 @@ const OWNER_INTENT_CONFIRMED_EXPRESSION =
 
 const HIMAWARI_SIDE_EXPRESSION =
   '"himawari_side_only" in facts && action_kind == "CREATE_OR_UPDATE" && risk == "MEDIUM" && reversible == 1 && disclosure == "none" && recipient_count == 0 && !("owner_presence_required" in facts) && !("standing_rule_change" in facts)';
+
+const MAIL_TO_OWNER_EXPRESSION =
+  'target_type == "owner-mail-send" && action_kind == "CREATE_OR_UPDATE" && disclosure == "same_owner" && run_source != "external_event"';
+const NO_OUTSIDE_EFFECT_EXPRESSION =
+  '"outside_effect_none" in facts && action_kind == "CREATE_OR_UPDATE" && risk == "MEDIUM" && reversible == 1 && disclosure == "none" && recipient_count == 0 && !("outside_effect_unknown" in facts) && !("owner_presence_required" in facts) && !("standing_rule_change" in facts)';
 
 export const ACTION_RULE_OUTCOMES = Object.freeze([
   "allow_preauthorized",
@@ -82,6 +89,12 @@ function example(
   });
 }
 
+const MAIL_TO_OWNER = Object.freeze({
+  targets: [{ type: "owner-mail-send" }],
+  disclosure: "same_owner",
+  reversible: false,
+} satisfies Partial<ActionGateInput>);
+
 export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
   Object.freeze({
     id: ACTION_RULE_IDS.preauthorizeOwnerData,
@@ -130,15 +143,27 @@ export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
   }),
   Object.freeze({
     id: ACTION_RULE_IDS.askAfterExternalContent,
-    revision: 4,
+    revision: 6,
     gate: "action",
-    expression: `action_kind != "READ" && target_type != "managed-task" && "context_external_content" in facts && !(${OWNER_INTENT_CONFIRMED_EXPRESSION}) && !(${HIMAWARI_SIDE_EXPRESSION})`,
+    expression: `action_kind != "READ" && target_type != "managed-task" && "context_external_content" in facts && !(${OWNER_INTENT_CONFIRMED_EXPRESSION}) && !(${HIMAWARI_SIDE_EXPRESSION}) && !(${MAIL_TO_OWNER_EXPRESSION}) && !(${NO_OUTSIDE_EFFECT_EXPRESSION})`,
     outcome: "ask_owner",
     origin: "built_in",
     source:
-      "ADR 0257 决定 3、4；ADR 0285 决定 7：读过外来内容后，碰主人外面的账号设备、改规则、发出去、删、花钱先问，所有运行都一样",
+      "ADR 0257 决定 3、4；ADR 0285 决定 7：读过外来内容后，碰主人外面的账号设备、改规则、发出去、删、花钱先问，所有运行都一样；ADR 0383 决定 1：公开浏览器里没后果的一步不算",
     status: "active",
     examples: Object.freeze([
+      example(
+        false,
+        {
+          targets: [{ type: "owner-browser" }],
+          deterministicFacts: [
+            { code: "context_external_content" },
+            { code: "outside_effect_none" },
+            { code: "run_source_schedule" },
+          ],
+        },
+        "schedule",
+      ),
       example(
         true,
         {
@@ -423,6 +448,86 @@ export const BUILT_IN_ACTION_RULES: readonly RuleRecord[] = Object.freeze([
         deterministicFacts: [
           { code: "context_external_content" },
           { code: "himawari_side_only" },
+          { code: "run_source_user_message" },
+        ],
+      }),
+    ]),
+  }),
+  Object.freeze({
+    id: ACTION_RULE_IDS.preauthorizeMailToOwner,
+    revision: 1,
+    gate: "action",
+    expression: MAIL_TO_OWNER_EXPRESSION,
+    outcome: "allow_preauthorized",
+    origin: "built_in",
+    source:
+      "ADR 0382 决定 9：收件人全是主人验证过的邮箱，直接发；决定 6：来信引起的那一轮照旧先问，盗了主人邮箱的人不能靠写信把东西要走",
+    status: "active",
+    examples: Object.freeze([
+      example(true, MAIL_TO_OWNER),
+      example(true, MAIL_TO_OWNER, "schedule"),
+      example(true, {
+        ...MAIL_TO_OWNER,
+        deterministicFacts: [
+          { code: "context_external_content" },
+          { code: "run_source_user_message" },
+        ],
+      }),
+      example(false, MAIL_TO_OWNER, "external_event"),
+      example(false, { ...MAIL_TO_OWNER, disclosure: "named_recipients" }),
+      example(false, { ...MAIL_TO_OWNER, targets: [{ type: "owner-app" }] }),
+      example(false, { ...MAIL_TO_OWNER, actionKind: "DELETE" }),
+    ]),
+  }),
+  Object.freeze({
+    id: ACTION_RULE_IDS.preauthorizeNoOutsideEffect,
+    revision: 1,
+    gate: "action",
+    expression: `"context_external_content" in facts && ${NO_OUTSIDE_EFFECT_EXPRESSION}`,
+    outcome: "allow_preauthorized",
+    origin: "built_in",
+    source:
+      "ADR 0383 决定 1：公开浏览器只看这一步有没有后果，没有就直接做，不看读没读过外来网页、是不是主人明说的",
+    status: "active",
+    examples: Object.freeze([
+      example(true, {
+        targets: [{ type: "owner-browser" }],
+        deterministicFacts: [
+          { code: "context_external_content" },
+          { code: "outside_effect_none" },
+          { code: "run_source_user_message" },
+        ],
+      }),
+      example(false, {
+        deterministicFacts: [{ code: "outside_effect_none" }, { code: "run_source_user_message" }],
+      }),
+      example(false, {
+        deterministicFacts: [
+          { code: "context_external_content" },
+          { code: "run_source_user_message" },
+        ],
+      }),
+      example(false, {
+        deterministicFacts: [
+          { code: "context_external_content" },
+          { code: "outside_effect_none" },
+          { code: "outside_effect_unknown" },
+          { code: "run_source_user_message" },
+        ],
+      }),
+      example(false, {
+        deterministicFacts: [
+          { code: "context_external_content" },
+          { code: "outside_effect_none" },
+          { code: "run_source_user_message" },
+          { code: "standing_rule_change" },
+        ],
+      }),
+      example(false, {
+        reversible: false,
+        deterministicFacts: [
+          { code: "context_external_content" },
+          { code: "outside_effect_none" },
           { code: "run_source_user_message" },
         ],
       }),

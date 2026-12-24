@@ -143,6 +143,66 @@ export const CHAT_MEMORY_CHANGE_REMOVED = templatePrompt({
   ],
 });
 
+export const BACKGROUND_JOBS_HEADER = fixedPrompt({
+  id: "chat.turn.background-jobs-header",
+  purpose: "还在后台做的事的清单开头：说明它们自己会做完，别重做（ADR 0395 决定 5）",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "下面几件事让到了后台，自己接着做，做完结果会自己回到这个对话里。别重做，也别当成没做成；上文里它们没有结果的那一步，正在后台继续。用户问起时照这里说。",
+});
+
+export const BACKGROUND_JOB_WORKING = templatePrompt({
+  id: "chat.turn.background-job-working",
+  purpose: "后台清单里还在做的一件",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("- 还在做："), slot("question")],
+});
+
+export const BACKGROUND_JOB_WAITING = templatePrompt({
+  id: "chat.turn.background-job-waiting",
+  purpose: "后台清单里停下来等用户同意的一件",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("- 停在等用户同意那一步："), slot("question")],
+});
+
+export const BACKGROUND_JOB_FAILED = templatePrompt({
+  id: "chat.turn.background-job-failed",
+  purpose: "后台清单里没做成的一件",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("- 没做成，已经停了："), slot("question")],
+});
+
+export const BACKGROUND_JOB_WITHOUT_QUESTION = fixedPrompt({
+  id: "chat.turn.background-job-without-question",
+  purpose: "后台那件不是用户一句话引起的时候，代替原话的说法",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "（自动来的事，例如邮件或到点的提醒，不是用户说的话）",
+});
+
+export const BACKGROUND_JOB_RESULT = templatePrompt({
+  id: "chat.background-job-result",
+  purpose: "让到后台的事做完以后，把结果和用户当时的原话加在历史最后（ADR 0395 决定 7）",
+  usedBy: ["packages/application/src/services/context-projection-service.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  segments: [
+    text("<background_result>用户当时说："),
+    slot("question"),
+    text("\n这件事让到后台做，后来做完了，你已经把下面的结果告诉用户：\n"),
+    slot("result"),
+    text("</background_result>"),
+  ],
+});
+
 export const CHAT_TURN_ABORTED = fixedPrompt({
   id: "chat.turn-aborted",
   purpose: "上一轮被主人打断时追加的说明",
@@ -455,6 +515,20 @@ export const RECALLED_CONVERSATIONS_CLEARED = templatePrompt({
   ],
 });
 
+export const RECALLED_LINES_ALREADY_ATTACHED = templatePrompt({
+  id: "runtime.recalled-lines-already-attached.note",
+  purpose:
+    "自动找回的以前对话里，有几句前面几轮已经附过、还留在上下文里时，用这一行代替原话：写明在同一个对话的哪一段里（ADR 0361 决定 1）",
+  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("[这里的原话前面已经附过，在同一对话编号的“序号 "),
+    slot("sequence"),
+    text("”那段，不再重复]"),
+  ],
+});
+
 export const TOOL_RESULT_RECALL = fixedPrompt({
   id: "tools.tool-result-recall",
   purpose: "tool_result_get 工具的描述：按占位里的编号取回已清理的工具结果原文，太长的按段取",
@@ -462,6 +536,53 @@ export const TOOL_RESULT_RECALL = fixedPrompt({
   layer: "tools",
   output: "free-text",
   text: "取回本对话里一次工具结果的原文。上下文变长时，较早的工具结果会换成一行占位，占位里写着编号；一次结果太长时，上下文里只放第 1 段，末尾写着编号和共几段。需要细节（网页原文、搜索结果、文件内容）时，把编号填进 toolCallId；要看第几段就把段号填进 segment，不填是第 1 段。只读，不会重新执行那次工具。",
+});
+
+export const OWNER_TELL = fixedPrompt({
+  id: "tools.owner-tell",
+  purpose:
+    "user_tell 工具的描述：一轮做到一半要停下来等用户之前，先把已经有的结果原样送到用户眼前（ADR 0397 决定 3）",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "事情还没做完、马上要停下来等用户的时候，先把已经有的结果告诉用户。text 里的字会立刻原样显示给用户，也会留在这一轮最后的回答里。只在一种时候用：接下来的一步要用户点头、接手或登录，而前面做完的步骤里有结果还没说。先说结果，成的、没成的都说，再用一句话说接下来要用户做什么；和那一步放在同一次回复里一起发出，这个排在前面。没有新结果就不要用，平时每一步不用逐条报告。这一轮是被系统送来的事叫醒、最后写的文字用户看不到时，不用它，用 user_notify。",
+});
+
+export const OWNER_TELL_WORDS = fixedPrompt({
+  id: "tools.owner-tell.text",
+  purpose: "user_tell 工具的 text 参数说明",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "对用户说的话，用回答用户的语言写成完整的句子。",
+});
+
+export const OWNER_TELL_DONE = fixedPrompt({
+  id: "tools.result.owner-tell.done",
+  purpose: "user_tell 的结果：这些话用户已经看到，最后的回答不用再说一遍",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "已经显示给用户，并会留在这一轮最后的回答里，后面不用再说一遍。",
+});
+
+export const OWNER_TELL_QUIET_RUN = fixedPrompt({
+  id: "tools.policy-blocked.owner-tell-quiet-run",
+  purpose: "在用户看不到最后回答的那种轮次里调用 user_tell 时的结果：改用 user_notify",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这些话没有显示给用户：这一轮是系统送来的事叫醒的，要对用户说话，用 user_notify。",
+});
+
+export const OWNER_TELL_FIRST = fixedPrompt({
+  id: "tools.result.owner-tell-first",
+  purpose:
+    "要停下来等用户、但上次开口以后又有步骤做完还没说时，同意卡先不发，用这段话让模型先说结果再重新发起同一步（ADR 0397 决定 2）",
+  usedBy: ["packages/application/src/services/runtime-tool-authorization.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这一步还没有执行，也还没有去问用户。它会让你停下来等用户，可能要等几小时；而你上次对用户说话以后，又有步骤做完了，结果用户还不知道。现在先用 user_tell 告诉用户已经有的结果，成的、没成的都说，再说接下来要用户做什么；然后在同一次回复里，用同样的参数重新发起这一步。子线程里没有 user_tell，改用 main_thread_notify 告诉主对话。前面的步骤里确实没有用户想知道的，就直接重新发起这一步。",
 });
 
 export const TOOL_RESULT_TRUNCATED_NOTE = templatePrompt({
@@ -551,6 +672,15 @@ export const TOOL_SEARCH_LOADED = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "已加载下面这些工具，从你的下一步起可以直接调用：",
+});
+
+export const TOOL_SEARCH_LOADED_ON_CALL = fixedPrompt({
+  id: "tools.result.tool-search.loaded-on-call",
+  purpose: "模型没先搜就直接叫了按需加载的工具时的结果：程序当场替它加载，让它下一步带参数再叫",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这个工具刚才还没有加载，所以这一次没有执行。现在已经加载好了：看清它的参数，下一步直接再调用一次，不用搜。",
 });
 
 export const TOOL_SEARCH_NONE = fixedPrompt({

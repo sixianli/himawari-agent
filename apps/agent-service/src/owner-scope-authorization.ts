@@ -72,6 +72,7 @@ export interface OwnerScopeDecisionContext {
   readonly display?: () => Promise<ApprovalDisplayInput>;
   readonly handOver?: boolean;
   readonly alwaysAsk?: boolean;
+  readonly tellFirst?: () => boolean;
   readonly ownerChoice?: OwnerScopeAbilityChoice;
 }
 
@@ -90,6 +91,7 @@ export interface OwnerScopeCoveredStep {
 
 export interface OwnerScopeIntentExtras {
   readonly targets?: readonly { readonly type: string; readonly ref: string }[];
+  readonly disclosure?: "same_owner";
   readonly display?: () => Promise<ApprovalDisplayInput>;
   readonly step?: string;
   readonly covers?: readonly OwnerScopeCoveredStep[];
@@ -99,6 +101,8 @@ export interface OwnerScopeIntentExtras {
   readonly askUntil?: string;
   readonly onceOnly?: boolean;
   readonly ownerChoice?: OwnerScopeAbilityChoice;
+  readonly tellFirst?: () => boolean;
+  readonly alwaysAsk?: true;
 }
 
 export interface OwnerScopeHandOver {
@@ -300,6 +304,14 @@ function denied(reasonCode: string): PermissionDecision {
   return Object.freeze({ decision: "DENY", reasonCode, alternativesAllowed: false });
 }
 
+export const CARD_WANTED_REASON = "card_wanted";
+
+const CARD_WANTED_DECISION: PermissionDecision = Object.freeze({
+  decision: "DENY",
+  reasonCode: CARD_WANTED_REASON,
+  alternativesAllowed: true,
+});
+
 export class OwnerScopeAuthorization {
   readonly #options: OwnerScopeAuthorizationOptions;
   readonly #policy: ActionPolicyService;
@@ -359,10 +371,9 @@ export class OwnerScopeAuthorization {
         : new Date(Date.parse(askUntil)).toISOString();
     const inputDigest = digest(invocation.arguments);
     const idWith = (prefix: string) => intentIdFor(invocation, extras.step, prefix);
+    const alwaysAsk = extras.alwaysAsk === true || askUntil !== undefined;
     let id = idWith(
-      askUntil === undefined && !extras.onceOnly
-        ? APPROVAL_ALLOWANCE_INTENT_PREFIX
-        : ALWAYS_ASK_INTENT_PREFIX,
+      alwaysAsk || extras.onceOnly ? ALWAYS_ASK_INTENT_PREFIX : APPROVAL_ALLOWANCE_INTENT_PREFIX,
     );
     const externalSources = await this.#externalSources(invocation, source);
     const factCodes: PolicyFactCode[] = [RUN_SOURCE_FACT[source.sourceType]];
@@ -400,7 +411,7 @@ export class OwnerScopeAuthorization {
         requestedAt: now,
         expiresAt,
         actionKind: row.actionKind,
-        disclosure: row.disclosure,
+        disclosure: extras.disclosure ?? row.disclosure,
         recipients: [],
         credentialOrAccessChange: false,
         modelClassification: {
@@ -416,7 +427,7 @@ export class OwnerScopeAuthorization {
       };
     };
     let proposed = build(factCodes);
-    if (!handOver && askUntil === undefined) {
+    if (!handOver && !alwaysAsk) {
       const confirmation = await this.#options.ownerIntent?.confirm({
         intent: proposed,
         source,
@@ -426,7 +437,11 @@ export class OwnerScopeAuthorization {
         ...(extras.intentParameters ? { parameters: extras.intentParameters } : {}),
       });
       if (confirmation?.confirmed) factCodes.push(POLICY_FACT_CODES.ownerIntentConfirmed);
-      if (row.outsideEffectUnknown && !confirmation?.noOutsideEffect) {
+      const outsideEffect = confirmation?.outsideEffect ?? "not_judged";
+      if (row.asksWithCard && outsideEffect === "possible") return CARD_WANTED_DECISION;
+      if (row.outsideEffect && outsideEffect === "none")
+        factCodes.push(POLICY_FACT_CODES.outsideEffectNone);
+      else if (row.outsideEffect) {
         factCodes.push(POLICY_FACT_CODES.outsideEffectUnknown);
         id = idWith(ALWAYS_ASK_INTENT_PREFIX);
       }
@@ -453,7 +468,8 @@ export class OwnerScopeAuthorization {
       externalSources,
       ...(handOver ? { display: handOverDisplay(extras.display, handOver), handOver: true } : {}),
       ...(!handOver && extras.display ? { display: extras.display } : {}),
-      ...(askUntil === undefined ? {} : { alwaysAsk: true }),
+      ...(alwaysAsk ? { alwaysAsk } : {}),
+      ...(extras.tellFirst ? { tellFirst: extras.tellFirst } : {}),
       ...(extras.ownerChoice ? { ownerChoice: extras.ownerChoice } : {}),
     });
     if (extras.covers !== undefined) {
@@ -825,6 +841,7 @@ export class OwnerScopeAuthorization {
         : ownerChoice?.choice === "ask"
           ? { askedBecause: askedByOwnerChoice(ownerChoice) }
           : {}),
+      ...(context?.tellFirst ? { tellFirst: context.tellFirst } : {}),
       ...(signal ? { signal } : {}),
     });
     if (permission.decision !== "ALLOW") return { permission, basis: null };
@@ -851,6 +868,7 @@ export class OwnerScopeAuthorization {
       uiAvailable: true,
       approvalExpiresAt: intent.expiresAt,
       ...(context.display ? { display: context.display } : {}),
+      ...(context.tellFirst ? { tellFirst: context.tellFirst } : {}),
       ...(signal ? { signal } : {}),
     });
     if (permission.decision !== "ALLOW") return { permission, basis: null };

@@ -1,11 +1,18 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
+  chmodSync,
+  copyFileSync,
   existsSync,
+  linkSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
+  realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -14,6 +21,8 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { CORE_AREAS_FILE, readAreas } from "./check-pr-safety.mjs";
+import { integrationWorkerLimits, testWorkerCount } from "./ci/test-concurrency.mjs";
+import { pullRequestBase } from "./pull-request-base.mjs";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
@@ -93,9 +102,9 @@ export function pullBase(root, eventPath) {
     const base = pull.base?.sha;
     if (!/^[0-9a-f]{40}$/.test(base ?? ""))
       return { error: "CORE_CHANGE_TESTS_EVENT_BASE_MISSING" };
-    const mergeBase = gitMaybe(root, ["merge-base", base, "HEAD"]);
-    if (mergeBase === null) return { error: `CORE_CHANGE_TESTS_BASE_UNREACHABLE ${base}` };
-    return { base: mergeBase.trim() };
+    const compared = pullRequestBase(root, { baseSha: base, headSha: pull.head?.sha });
+    if (compared === null) return { error: `CORE_CHANGE_TESTS_BASE_UNREACHABLE ${base}` };
+    return { base: compared };
   }
   const mergeBase = gitMaybe(root, ["merge-base", "origin/main", "HEAD"]);
   if (mergeBase === null) return { skip: "no origin/main to compare with" };
@@ -119,7 +128,9 @@ function baseText(root, base, entry) {
 
 const OUTCOME_WEIGHT = { failed: 3, passed: 2 };
 
-export function testOutcomes(report, root) {
+export function testOutcomes(report, root, { asked = [], exitCode = 0 } = {}) {
+  if (exitCode !== 0 && report?.testResults?.length === 0)
+    return new Map(asked.map((file) => [`${file}::*`, "failed"]));
   const outcomes = new Map();
   const record = (key, status) => {
     const earlier = outcomes.get(key);
@@ -227,154 +238,338 @@ export function importGraph(root) {
   const closures = new Map();
   return (test) => {
     if (closures.has(test)) return closures.get(test);
-    const seen = new Set([test]);
-    const queue = [test];
-    while (queue.length > 0)
-      for (const next of direct(queue.pop()))
-        if (!seen.has(next)) {
-          seen.add(next);
-          queue.push(next);
-        }
-    closures.set(test, seen);
-    return seen;
+    const steps = new Map([[test, 0]]);
+    for (const [file, distance] of steps)
+      for (const next of direct(file)) if (!steps.has(next)) steps.set(next, distance + 1);
+    closures.set(test, steps);
+    return steps;
   };
 }
 
 const INTEGRATION_TESTS = "test/integration/";
 
-export function quickestFirst(files, sizeOf) {
-  const bySize = files
-    .map((file) => ({ file, size: sizeOf(file) }))
-    .sort((one, other) => one.size - other.size || (one.file < other.file ? -1 : 1))
-    .map(({ file }) => file);
-  const quick = bySize.filter((file) => !file.startsWith(INTEGRATION_TESTS));
-  const batches = [];
-  for (let start = 0, count = 1; start < quick.length; start += count, count *= 2)
-    batches.push(quick.slice(start, start + count));
-  const slow = bySize.filter((file) => file.startsWith(INTEGRATION_TESTS)).map((file) => [file]);
-  return [...batches, ...slow];
+const packageOf = (file) => file.split("/").slice(0, 2).join("/");
+
+const isSlow = (test) => test.startsWith(INTEGRATION_TESTS);
+
+const wordsOf = (file) =>
+  new Set(
+    path.posix
+      .basename(file)
+      .replace(/\..*$/, "")
+      .split(/[-_]/)
+      .map((word) => word.replace(/s$/, "")),
+  );
+
+export function sharedWords(tests, changed) {
+  const wanted = wordsOf(changed);
+  const words = new Map(tests.map((test) => [test, wordsOf(test)]));
+  const usedBy = (word) => tests.filter((test) => words.get(test).has(word)).length;
+  return new Map(
+    tests.map((test) => [
+      test,
+      [...words.get(test)]
+        .filter((word) => wanted.has(word))
+        .reduce((sum, word) => sum + 1 / usedBy(word), 0),
+    ]),
+  );
 }
 
-export function namePattern(names) {
-  const escaped = names.map((name) => name.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&"));
-  return `^(?:${escaped.join("|")})$`;
+export function likelihood(tests, changed, { caughtBefore, distanceOf, sizeOf }) {
+  const words = sharedWords(tests, changed);
+  return (test) => [
+    -words.get(test),
+    -(caughtBefore.get(test) ?? 0),
+    isSlow(test) ? 1 : 0,
+    packageOf(test) === packageOf(changed) ? 0 : 1,
+    distanceOf(test) ?? Number.POSITIVE_INFINITY,
+    sizeOf(test),
+  ];
+}
+
+const byRank = (one, other) => {
+  const position = one.rank.findIndex((value, index) => value !== other.rank[index]);
+  if (position < 0) return one.file < other.file ? -1 : 1;
+  return one.rank[position] - other.rank[position];
+};
+
+export function likeliestFirst(files, rankOf, { alone = isSlow } = {}) {
+  const ordered = files
+    .map((file) => ({ file, rank: rankOf(file) }))
+    .sort(byRank)
+    .map(({ file }) => file);
+  const runs = [];
+  let batch = [];
+  let count = 1;
+  const flush = () => {
+    if (batch.length > 0) runs.push(batch);
+    batch = [];
+  };
+  for (const file of ordered) {
+    if (alone(file)) {
+      flush();
+      runs.push([file]);
+      continue;
+    }
+    batch.push(file);
+    if (batch.length < count) continue;
+    flush();
+    count *= 2;
+  }
+  flush();
+  return runs;
+}
+
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&");
+const anyOf = (patterns) => `^(?:${patterns.join("|")})$`;
+
+export const namePattern = (names) => anyOf(names.map(escaped));
+
+const CASE = new Set(["it", "test"]);
+const SUITE = new Set(["describe", "suite"]);
+const FILLED_IN = /%[sdifjoOc#$%]|\$[\w.#]+/u;
+
+function calledFrom(call) {
+  let { expression } = call;
+  const through = [];
+  for (;;) {
+    if (ts.isPropertyAccessExpression(expression)) {
+      through.push(expression.name.text);
+      expression = expression.expression;
+    } else if (ts.isCallExpression(expression)) expression = expression.expression;
+    else if (ts.isTaggedTemplateExpression(expression)) expression = expression.tag;
+    else break;
+  }
+  return {
+    name: ts.isIdentifier(expression) ? expression.text : "",
+    perRow: through.includes("each") || through.includes("for"),
+  };
+}
+
+function titlePattern(title, perRow) {
+  const fixed = (text) =>
+    (perRow ? text.split(new RegExp(FILLED_IN, "gu")) : [text]).map(escaped).join(".*");
+  if (ts.isStringLiteralLike(title)) return fixed(title.text);
+  if (ts.isTemplateExpression(title))
+    return [title.head, ...title.templateSpans.map(({ literal }) => literal)]
+      .map(({ text }) => fixed(text))
+      .join(".*");
+  return ".*";
+}
+
+export function casesAt(text, fileName, lines) {
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.ESNext, true);
+  const lineOf = (position) => source.getLineAndCharacterOfPosition(position).line + 1;
+  const touched = (node) => {
+    const [first, last] = [lineOf(node.getStart(source)), lineOf(node.end)];
+    return lines.some(([from, to]) => from <= last && to >= first);
+  };
+  const found = [];
+  const visit = (node, suites) => {
+    if (ts.isCallExpression(node)) {
+      const { name, perRow } = calledFrom(node);
+      const body = node.arguments.length > 1 && node.arguments[0];
+      if (body && CASE.has(name)) {
+        if (touched(node)) found.push([...suites, titlePattern(body, perRow)].join(" "));
+        return;
+      }
+      if (body && SUITE.has(name)) {
+        const inside = [...suites, titlePattern(body, perRow)];
+        for (const argument of node.arguments.slice(1)) visit(argument, inside);
+        return;
+      }
+    }
+    ts.forEachChild(node, (child) => visit(child, suites));
+  };
+  visit(source, []);
+  return found;
+}
+
+export function changedLines(diff) {
+  return [...diff.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gmu)].map(([, start, count]) => {
+    const from = Number(start);
+    const length = count === undefined ? 1 : Number(count);
+    return length === 0 ? [from, from + 1] : [from, from + length - 1];
+  });
 }
 
 const fileOfKey = (key) => key.slice(0, key.indexOf("::"));
 const nameOfKey = (key) => key.slice(key.indexOf("::") + 2);
 
-export function judgeCoreChanges({
+function whyNotUndone(change, declared) {
+  if (declared.has(change.file))
+    return `CORE_CHANGE_DECLARED_REFACTOR ${change.file} ${declared.get(change.file)}`;
+  if (change.before !== null && sameCode(change.before, change.after, change.file))
+    return `CORE_CHANGE_SAME_CODE ${change.file}`;
+  return null;
+}
+
+export async function judgeCoreChanges({
   changes,
   tests,
   declared,
   runTests,
   swap,
+  lanes = [undefined],
   reaches = () => true,
   groups = (files) => [files],
+  changedCases = () => [],
+  isNew = () => false,
 }) {
-  const errors = [];
-  const notices = [];
+  const verdicts = changes.map(() => ({ errors: [], notices: [] }));
+  const report = () => ({
+    errors: [...new Set(verdicts.flatMap(({ errors }) => errors))],
+    notices: verdicts.flatMap(({ notices }) => notices),
+  });
   const pending = [];
-  for (const change of changes) {
-    if (declared.has(change.file)) {
-      notices.push(`CORE_CHANGE_DECLARED_REFACTOR ${change.file} ${declared.get(change.file)}`);
-      continue;
-    }
-    if (change.before !== null && sameCode(change.before, change.after, change.file)) {
-      notices.push(`CORE_CHANGE_SAME_CODE ${change.file}`);
-      continue;
-    }
-    pending.push(change);
+  for (const [position, change] of changes.entries()) {
+    const excuse = whyNotUndone(change, declared);
+    if (excuse) verdicts[position].notices.push(excuse);
+    else pending.push({ change, verdict: verdicts[position] });
   }
-  if (pending.length === 0) return { errors, notices };
+  if (pending.length === 0) return report();
   if (tests.length === 0) {
-    for (const change of pending) errors.push(`CORE_CHANGE_UNTESTED ${change.file} tests=none`);
-    return { errors, notices };
+    for (const { change, verdict } of pending)
+      verdict.errors.push(`CORE_CHANGE_UNTESTED ${change.file} tests=none`);
+    return report();
   }
-  const baselines = new Map();
-  const baselineOf = (files) => {
+  const wholeFiles = new Map();
+  const caseBaselines = new Map();
+  const caughtBefore = new Map();
+  const casesOf = (files) => files.flatMap((file) => changedCases(file));
+  const baselineOf = async (files, lane, { casesOnly = false } = {}) => {
+    const baselines = casesOnly ? caseBaselines : wholeFiles;
     const missing = files.filter((file) => !baselines.has(file));
     if (missing.length > 0) {
-      const outcomes = runTests(missing);
+      const outcomes = runTests(missing, {
+        lane,
+        ...(casesOnly ? { cases: casesOf(missing) } : {}),
+      });
       for (const file of missing)
-        baselines.set(file, new Map([...outcomes].filter(([key]) => fileOfKey(key) === file)));
+        baselines.set(
+          file,
+          Promise.resolve(outcomes).then(
+            (all) => new Map([...all].filter(([key]) => fileOfKey(key) === file)),
+          ),
+        );
     }
-    return new Map(files.flatMap((file) => [...baselines.get(file)]));
+    const known = await Promise.all(files.map((file) => baselines.get(file)));
+    return new Map(known.flatMap((outcomes) => [...outcomes]));
   };
-  const usefulAmong = (files) => {
-    const baseline = baselineOf(files);
+  const usefulAmong = async (files, lane) => {
+    const baseline = await baselineOf(files, lane);
     return files.filter(
       (file) =>
         baseline.get(`${file}::*`) !== "failed" &&
         [...baseline].some(([key, status]) => fileOfKey(key) === file && status === "passed"),
     );
   };
-  const passedBefore = (failures) => {
+  const passedBefore = async (failures, lane, options) => {
     const unloaded = failures.filter((key) => key.endsWith("::*")).map(fileOfKey);
     const named = failures.filter((key) => !key.endsWith("::*"));
-    const known = named.filter((key) => baselines.has(fileOfKey(key)));
-    const unknown = named.filter((key) => !baselines.has(fileOfKey(key)));
-    const caught = known.filter((key) => baselines.get(fileOfKey(key)).get(key) === "passed");
+    const known = named.filter((key) => wholeFiles.has(fileOfKey(key)));
+    const unknown = named.filter((key) => !wholeFiles.has(fileOfKey(key)));
+    const baseline = await baselineOf([...new Set(known.map(fileOfKey))], lane);
+    const caught = known.filter((key) => baseline.get(key) === "passed");
     if (unknown.length > 0) {
       const files = [...new Set(unknown.map(fileOfKey))];
-      const outcomes = runTests(files, { only: unknown.map(nameOfKey) });
+      const outcomes = await runTests(files, { only: unknown.map(nameOfKey), lane });
       caught.push(...unknown.filter((key) => outcomes.get(key) === "passed"));
     }
     if (caught.length > 0 || unloaded.length === 0) return caught;
-    return [...baselineOf(unloaded)]
+    return [...(await baselineOf(unloaded, lane, options))]
       .filter(([, status]) => status === "passed")
       .map(([key]) => key);
   };
-  const caughtBy = (change, candidates) => {
-    const reverted = new Map();
-    for (const group of groups(candidates)) {
-      const outcomes = swap(change, () => runTests(group, { stopAtFirstFailure: true }));
-      const failures = [...outcomes]
-        .filter(([key, status]) => status === "failed" && group.includes(fileOfKey(key)))
-        .map(([key]) => key);
-      if (failures.length > 0) {
-        const caught = passedBefore(failures);
+  const undoneRun = async (change, group, lane, { casesOnly = false } = {}) => {
+    const outcomes = await swap(
+      change,
+      () =>
+        runTests(group, {
+          stopAtFirstFailure: true,
+          lane,
+          ...(casesOnly ? { cases: casesOf(group) } : {}),
+        }),
+      lane,
+    );
+    const failures = [...outcomes]
+      .filter(([key, status]) => status === "failed" && group.includes(fileOfKey(key)))
+      .map(([key]) => key);
+    const caught = failures.length > 0 ? await passedBefore(failures, lane, { casesOnly }) : [];
+    return { outcomes, caught };
+  };
+  const caughtBy = async (change, candidates, lane) => {
+    const withCases = candidates.filter((file) => changedCases(file).length > 0);
+    if (withCases.length > 0)
+      for (const group of groups(withCases, change, caughtBefore, { casesOnly: true })) {
+        const { caught } = await undoneRun(change, group, lane, { casesOnly: true });
         if (caught.length > 0) return { caught, useful: true };
       }
+    const reverted = new Map();
+    const added = candidates.filter((file) => isNew(file));
+    const older = candidates.filter((file) => !added.includes(file));
+    const inTurn = [added, older].flatMap((files) =>
+      files.length > 0 ? groups(files, change, caughtBefore) : [],
+    );
+    for (const group of inTurn) {
+      const { outcomes, caught } = await undoneRun(change, group, lane);
+      if (caught.length > 0) return { caught, useful: true };
       for (const [key, status] of outcomes) reverted.set(key, status);
     }
-    const useful = usefulAmong(candidates);
+    const useful = await usefulAmong(candidates, lane);
     return {
-      caught: newlyFailing(baselineOf(candidates), reverted, useful),
+      caught: newlyFailing(await baselineOf(candidates, lane), reverted, useful),
       useful: useful.length > 0,
     };
   };
-  for (const change of pending) {
+  const judge = async ({ change, verdict }, lane) => {
     const related = tests.filter((test) => reaches(test, change.file));
     const others = tests.filter((test) => !related.includes(test));
-    let verdict = related.length > 0 ? caughtBy(change, related) : { caught: [], useful: false };
-    if (!verdict.useful && others.length > 0) verdict = caughtBy(change, others);
-    const { caught, useful } = verdict;
-    if (!useful) {
-      errors.push(`CORE_CHANGE_TESTS_NONE_PASS tests=${tests.join(",")}`);
-      return { errors, notices };
-    }
-    if (caught.length === 0)
-      errors.push(
+    let found =
+      related.length > 0 ? await caughtBy(change, related, lane) : { caught: [], useful: false };
+    if (!found.useful && others.length > 0) found = await caughtBy(change, others, lane);
+    const { caught, useful } = found;
+    if (!useful) verdict.errors.push(`CORE_CHANGE_TESTS_NONE_PASS tests=${tests.join(",")}`);
+    else if (caught.length === 0)
+      verdict.errors.push(
         `CORE_CHANGE_UNTESTED ${change.file} ${change.before === null ? "removed" : "reverted"}, yet every test this PR changed still passes`,
       );
-    else
-      notices.push(
+    else {
+      for (const file of new Set(caught.map(fileOfKey)))
+        caughtBefore.set(file, (caughtBefore.get(file) ?? 0) + 1);
+      verdict.notices.push(
         `CORE_CHANGE_CAUGHT ${change.file} by ${caught.slice(0, 3).join(" | ")}${caught.length > 3 ? ` (+${caught.length - 3})` : ""}`,
       );
-  }
-  return { errors, notices };
+    }
+  };
+  const waiting = pending.values();
+  await Promise.all(
+    lanes.map(async (lane) => {
+      for (const next of waiting) await judge(next, lane);
+    }),
+  );
+  return report();
 }
 
-function vitestRunner(root) {
-  return (tests, { stopAtFirstFailure = false, only } = {}) => {
+function run(executable, args, options) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(executable, args, options);
+    child.on("error", reject);
+    child.on("close", resolve);
+  });
+}
+
+function vitestRunner(workers) {
+  return async (tests, { stopAtFirstFailure = false, only, cases, lane }) => {
+    const pattern = only ? namePattern(only) : cases && anyOf(cases);
     const directory = mkdtempSync(path.join(os.tmpdir(), "core-change-tests-"));
     const output = path.join(directory, "report.json");
+    const started = performance.now();
     try {
-      spawnSync(
+      const exitCode = await run(
         process.execPath,
         [
-          path.join(root, "node_modules/vitest/vitest.mjs"),
+          path.join(lane, "node_modules/vitest/vitest.mjs"),
           "run",
           "--config",
           "vitest.workspace.ts",
@@ -382,39 +577,137 @@ function vitestRunner(root) {
           `--outputFile=${output}`,
           "--passWithNoTests",
           ...(stopAtFirstFailure ? ["--bail=1"] : []),
-          ...(only ? [`--testNamePattern=${namePattern(only)}`] : []),
+          ...(pattern ? [`--testNamePattern=${pattern}`] : []),
           ...tests,
         ],
-        { cwd: root, stdio: ["ignore", "ignore", "ignore"], env: process.env },
+        {
+          cwd: lane,
+          stdio: ["ignore", "ignore", "ignore"],
+          env: { ...process.env, VITEST_MAX_WORKERS: String(workers) },
+        },
       );
       if (!existsSync(output)) throw new Error("CORE_CHANGE_TESTS_REPORT_MISSING");
-      return testOutcomes(JSON.parse(readFileSync(output, "utf8")), root);
+      return testOutcomes(JSON.parse(readFileSync(output, "utf8")), lane, {
+        asked: tests,
+        exitCode,
+      });
     } finally {
       rmSync(directory, { recursive: true, force: true });
+      process.stdout.write(
+        `CORE_CHANGE_TESTS_RAN ${((performance.now() - started) / 1000).toFixed(1)}s copy=${path.basename(lane)} ${only ? "confirm" : stopAtFirstFailure ? "undone" : "baseline"}${cases ? "-changed-cases" : ""} ${tests.join(" ")}\n`,
+      );
     }
   };
 }
 
-function swapInFile(root) {
-  return (change, run) => {
-    const target = path.join(root, change.file);
-    const current = readFileSync(target);
-    const restore = () => writeFileSync(target, current);
-    process.once("SIGINT", restore);
-    process.once("SIGTERM", restore);
-    try {
-      if (change.before === null) rmSync(target);
-      else writeFileSync(target, change.before);
-      return run();
-    } finally {
-      restore();
-      process.removeListener("SIGINT", restore);
-      process.removeListener("SIGTERM", restore);
-    }
-  };
+async function swapInCopy(change, runChanged, lane) {
+  const target = path.join(lane, change.file);
+  const current = readFileSync(target);
+  const { mode } = statSync(target);
+  try {
+    if (change.before === null) rmSync(target);
+    else writeFileSync(target, change.before);
+    return await runChanged();
+  } finally {
+    writeFileSync(target, current);
+    chmodSync(target, mode);
+  }
 }
 
-export function checkCoreChangeTests({
+function linkTree(from, to) {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const source = path.join(from, entry.name);
+    const target = path.join(to, entry.name);
+    if (entry.isDirectory()) linkTree(source, target);
+    else if (entry.isSymbolicLink()) symlinkSync(readlinkSync(source), target);
+    else
+      try {
+        linkSync(source, target);
+      } catch (error) {
+        if (error.code !== "EXDEV" && error.code !== "EPERM") throw error;
+        copyFileSync(source, target);
+      }
+  }
+}
+
+function installedDependencies(root) {
+  return git(root, [
+    "ls-files",
+    "-z",
+    "--others",
+    "--ignored",
+    "--exclude-standard",
+    "--directory",
+    "--",
+    ":(glob)**/node_modules",
+  ])
+    .split("\0")
+    .map((entry) => entry.replace(/\/$/, ""))
+    .filter((entry) => path.basename(entry) === "node_modules");
+}
+
+export function openCopies(root, count) {
+  const parent = realpathSync(mkdtempSync(path.join(os.tmpdir(), "core-change-copies-")));
+  const quiet = ["-c", "core.hooksPath=/dev/null"];
+  const remove = () => {
+    rmSync(parent, { recursive: true, force: true });
+    gitMaybe(root, ["worktree", "prune"]);
+  };
+  const interrupted = () => process.exit(130);
+  process.once("exit", remove);
+  process.once("SIGINT", interrupted);
+  process.once("SIGTERM", interrupted);
+  const close = () => {
+    process.removeListener("exit", remove);
+    process.removeListener("SIGINT", interrupted);
+    process.removeListener("SIGTERM", interrupted);
+    remove();
+  };
+  try {
+    const dependencies = installedDependencies(root);
+    const edited = git(root, ["diff", "--name-only", "-z", "HEAD"]).split("\0").filter(Boolean);
+    const added = git(root, ["ls-files", "-z", "--others", "--exclude-standard"])
+      .split("\0")
+      .filter((file) => file && !dependencies.includes(file));
+    const copies = Array.from({ length: count }, (_, index) => {
+      const copy = path.join(parent, String(index + 1));
+      git(root, [...quiet, "worktree", "add", "--quiet", "--detach", copy, "HEAD"]);
+      for (const file of [...edited, ...added]) {
+        const target = path.join(copy, file);
+        rmSync(target, { recursive: true, force: true });
+        if (!existsSync(path.join(root, file))) continue;
+        mkdirSync(path.dirname(target), { recursive: true });
+        copyFileSync(path.join(root, file), target);
+      }
+      for (const directory of dependencies) {
+        const source = realpathSync(path.join(root, directory));
+        if (source === path.join(realpathSync(root), directory))
+          linkTree(source, path.join(copy, directory));
+        else symlinkSync(source, path.join(copy, directory));
+      }
+      return copy;
+    });
+    return { copies, close };
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+
+export function shareWorkers(changes, workers = ownWorkers()) {
+  const lanes = Math.min(changes, workers);
+  return { lanes, workersPerLane: Math.max(1, Math.floor(workers / Math.max(1, lanes))) };
+}
+
+function ownWorkers() {
+  const given = Number(process.env.VITEST_MAX_WORKERS);
+  return Number.isSafeInteger(given) && given > 0
+    ? given
+    : testWorkerCount({ fileParallelism: true, workerLimits: integrationWorkerLimits });
+}
+
+export async function checkCoreChangeTests({
   root = repositoryRoot,
   eventPath = process.env.GITHUB_EVENT_PATH ?? "",
   base: explicitBase,
@@ -437,20 +730,54 @@ export function checkCoreChangeTests({
     }));
   if (changes.length === 0)
     return { errors: [], notices: [`CORE_CHANGE_TESTS_NOT_CORE base=${base.slice(0, 12)}`] };
-  const tests = entries.map((entry) => entry.file).filter(isTestFile);
+  const changedTests = entries.filter((entry) => isTestFile(entry.file));
+  const tests = changedTests.map((entry) => entry.file);
+  const cases = new Map(
+    changedTests
+      .filter((entry) => entry.status !== "A")
+      .map(({ file, previous }) => [
+        file,
+        casesAt(
+          readFileSync(path.join(root, file), "utf8"),
+          file,
+          changedLines(
+            git(root, ["diff", "--unified=0", "--find-renames", base, "--", previous, file]),
+          ),
+        ),
+      ]),
+  );
   const messages = git(root, ["log", "--format=%B%x00", `${base}..HEAD`]).split("\0");
-  const result = judgeCoreChanges({
-    changes,
-    tests,
-    declared: declaredRefactors(messages),
-    runTests: vitestRunner(root),
-    reaches: (() => {
-      const closure = importGraph(root);
-      return (test, file) => closure(test).has(file);
-    })(),
-    swap: swapInFile(root),
-    groups: (files) => quickestFirst(files, (file) => statSync(path.join(root, file)).size),
-  });
+  const closure = importGraph(root);
+  const declared = declaredRefactors(messages);
+  const undone = changes.filter((change) => !whyNotUndone(change, declared));
+  const { lanes, workersPerLane } = shareWorkers(undone.length);
+  const { copies, close } = openCopies(root, tests.length === 0 ? 0 : lanes);
+  let result;
+  try {
+    result = await judgeCoreChanges({
+      changes,
+      tests,
+      declared,
+      lanes: copies,
+      runTests: vitestRunner(workersPerLane),
+      reaches: (test, file) => closure(test).has(file),
+      swap: swapInCopy,
+      changedCases: (test) => cases.get(test) ?? [],
+      isNew: (test) => !cases.has(test),
+      groups: (files, change, caughtBefore, { casesOnly = false } = {}) =>
+        likeliestFirst(
+          files,
+          likelihood(files, change.file, {
+            caughtBefore,
+            distanceOf: (test) => closure(test).get(change.file),
+            sizeOf: (test) => statSync(path.join(root, test)).size,
+          }),
+          casesOnly ? { alone: () => false } : {},
+        ),
+    });
+  } finally {
+    close();
+  }
   return {
     errors: result.errors,
     notices: [
@@ -467,7 +794,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.stderr.write(`CORE_CHANGE_TESTS_ARGUMENT_UNKNOWN ${args.join(" ")}\n`);
     process.exit(2);
   }
-  const { errors, notices } = checkCoreChangeTests({ base });
+  const { errors, notices } = await checkCoreChangeTests({ base });
   for (const notice of notices) process.stdout.write(`${notice}\n`);
   for (const error of errors) process.stderr.write(`${error}\n`);
   if (errors.some((error) => error.startsWith("CORE_CHANGE_UNTESTED")))

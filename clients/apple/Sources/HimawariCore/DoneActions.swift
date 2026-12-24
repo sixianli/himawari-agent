@@ -235,7 +235,7 @@ public struct DoneAction: Decodable, Sendable, Equatable, Identifiable {
 
     public var at: Date { settledAt ?? createdAt }
     public var shownTitle: String { title ?? detail.text(for: Locale.preferredLanguages) }
-    public var canUndo: Bool { undo == .available }
+    public var canUndo: Bool { undo == .available || undo == .failed }
     public var canTry: Bool { undo == .attempt }
     public var canWithdraw: Bool { undo == .withdrawable }
     public var counts: Bool { canUndo || canTry || canWithdraw }

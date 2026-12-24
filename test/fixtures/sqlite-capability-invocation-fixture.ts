@@ -1,6 +1,5 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
-import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import type {
   ApprovalRequest,
   CapabilityInvocationAuthority,
@@ -43,11 +42,12 @@ import {
   SqliteProductStateRepository,
   SqliteRunPayloadArtifactOperations,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import { copyMigratedDatabase } from "./sqlite-migrated-template.ts";
+import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 
 export const OWNER_ID = createOwnerId("owner-capability-invocation");
 

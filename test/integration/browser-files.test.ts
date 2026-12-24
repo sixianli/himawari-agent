@@ -231,3 +231,30 @@ it("[I-261220-qou7] reads a file this run just made, by the place Himawari knows
   ] as const)
     await expect(read(place)).rejects.toMatchObject({ code });
 });
+
+it("[I-261223-xkg9] never says a download was kept when another task just saved a file of that name", async () => {
+  const { files, machine, repository } = await filesOnThisMachine();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await mkdir(path.join(machine.workspace, "downloads"), { recursive: true });
+  await writeFile(path.join(machine.workspace, "downloads/bill.csv"), "theirs");
+  await expect(
+    files.save({
+      invocation: invocation("call-clash"),
+      name: "bill.csv",
+      bytes: new TextEncoder().encode("mine"),
+      saveCopy: unused,
+    }),
+  ).rejects.toMatchObject({ code: "FILE_CHANGED_BY_ANOTHER_TASK" });
+  expect(await readFile(path.join(machine.workspace, "downloads/bill.csv"), "utf8")).toBe("theirs");
+  expect(
+    await repository.threadArtifacts().list({
+      ...scope,
+      threadId: THREAD_ID,
+      kind: null,
+      latestOnly: true,
+      search: null,
+      before: null,
+      limit: 50,
+    }),
+  ).toMatchObject({ items: [] });
+});

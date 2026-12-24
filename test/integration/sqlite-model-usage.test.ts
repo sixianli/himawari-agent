@@ -5,13 +5,8 @@ import path from "node:path";
 import type { ModelUsageObservation } from "@himawari-agent/application";
 import type { ModelRequestShape } from "@himawari-agent/application/model-usage";
 import { createAgentId, createOwnerId, createRunId } from "@himawari-agent/domain";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-  schemaCatalog,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository, schemaCatalog } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -60,8 +55,7 @@ describe("[MU-1] model usage observations", () => {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-model-usage-"));
     directories.push(stateRoot);
     const databasePath = path.join(stateRoot, "product.sqlite");
-    const database = openQualifiedDatabase(databasePath);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(databasePath);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -115,8 +109,7 @@ describe("[MU-1] model usage observations", () => {
   it("[MU-2] tells a follow-up turn from the first turn of a thread by the thread's earlier runs", async () => {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-model-usage-turns-"));
     directories.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -337,8 +330,7 @@ describe("[MU-1] model usage observations", () => {
   it("[MU-3] compares each request with the thread's previous one, names why the cache missed and counts it under the running release", async () => {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-model-usage-shapes-"));
     directories.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -445,6 +437,7 @@ describe("[MU-1] model usage observations", () => {
         since: "2026-10-30T00:00:00.000Z",
         until: "2026-10-30T02:00:00.000Z",
         spendSince: "2026-10-30T00:00:00.000Z",
+        actionsSince: "2026-10-30T00:00:00.000Z",
       });
       expect(sample.releases).toEqual([
         { release: "2026-10-29-aaa111", startedAt: at(0) },

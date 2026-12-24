@@ -2,12 +2,8 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
-import {
-  applyMigrations,
-  LATEST_MIGRATION_SEQUENCE,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-} from "@himawari-agent/persistence-sqlite";
+import { LATEST_MIGRATION_SEQUENCE } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -42,8 +38,7 @@ export function newProtector(): EnvelopePayloadProtector {
 
 export async function openSide(suffix: string): Promise<Side> {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-data-export-"));
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
   const ownerId = createOwnerId(`owner-export-${suffix}`);
   const agentId = createAgentId(`agent-export-${suffix}`);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);

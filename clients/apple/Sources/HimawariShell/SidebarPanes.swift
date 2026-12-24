@@ -4,29 +4,33 @@ import HimawariDesign
 import HimawariManage
 import SwiftUI
 
+#if os(macOS)
 public struct MainChatPane: View {
     private let model: AppModel
     private let chat: ChatStore
+    private let doors: MainChatDoors
     @State private var lookup: MainThreadLookup
     @State private var lookupAttempt = 0
     @Environment(\.scenePhase) private var scenePhase
 
-    public init(model: AppModel, chat: ChatStore) {
+    public init(
+        model: AppModel,
+        chat: ChatStore,
+        openApprovals: @escaping () -> Void,
+        openMemoryBatch: @escaping @MainActor ([String]) -> Void,
+        openModels: @escaping @MainActor () -> Void,
+        openDoneActions: @escaping @MainActor () -> Void
+    ) {
         self.model = model
         self.chat = chat
+        doors = MainChatDoors(herPage: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, doneActions: openDoneActions)
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 
     public var body: some View {
         Group {
             if let mainThreadId = lookup.threadId {
-                ChatView(store: chat, threadId: mainThreadId)
-                    .environment(\.chatStopRun, stopRun)
-                    .environment(\.chatStopBackground, stopBackground)
-                    .environment(\.chatChooseOption, chooseOption)
-                    .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
-                    .environment(\.chatOwnerAwaited, (model.actions?.waitingCount ?? 0) > 0)
-                    .environment(\.chatAttachLimits, model.configuration?.attachments)
+                MainChat(model: model, chat: chat, actions: model.actions, threadId: mainThreadId, covered: false, doors: doors)
             } else {
                 MainThreadConnecting()
             }
@@ -38,25 +42,8 @@ public struct MainChatPane: View {
             if phase == .active { lookupAttempt += 1 }
         }
     }
-
-    private var stopRun: @MainActor @Sendable (String, ThreadRunSummary) async throws -> Void {
-        let stopper = ThreadRunStopper(api: model.api, confirmKey: model.confirmKey)
-        return { threadId, run in try await stopper.stop(threadId: threadId, run: run) }
-    }
-
-    private var stopBackground: @MainActor @Sendable (String, String?) async throws -> Void {
-        let stopper = BackgroundWorkStopper(api: model.api, confirmKey: model.confirmKey)
-        return { threadId, matter in try await stopper.stop(threadId: threadId, matter: matter) }
-    }
-
-    private var chooseOption: @MainActor @Sendable (String, ThreadMessage, MessageOptions.Item) async throws -> Void {
-        let chooser = ThreadOptionChooser(api: model.api, confirmKey: model.confirmKey)
-        return { threadId, message, item in
-            guard let options = message.options else { return }
-            try await chooser.choose(threadId: threadId, messageId: message.messageId, options: options, item: item)
-        }
-    }
 }
+#endif
 
 public struct HerSectionPane: View {
     private let model: AppModel
@@ -64,13 +51,17 @@ public struct HerSectionPane: View {
     private let workspace: HerWorkspace
     private let talk: (String) -> Void
     private let openChat: () -> Void
+    private let opensMemoryBatch: [String]?
+    private let opensModels: Bool
 
-    public init(model: AppModel, section: HerSection, workspace: HerWorkspace, talk: @escaping (String) -> Void, openChat: @escaping () -> Void) {
+    public init(model: AppModel, section: HerSection, workspace: HerWorkspace, talk: @escaping (String) -> Void, openChat: @escaping () -> Void, opensMemoryBatch: [String]? = nil, opensModels: Bool = false) {
         self.model = model
         self.section = section
         self.workspace = workspace
         self.talk = talk
         self.openChat = openChat
+        self.opensMemoryBatch = opensMemoryBatch
+        self.opensModels = opensModels
     }
 
     public var body: some View {
@@ -88,7 +79,9 @@ public struct HerSectionPane: View {
                     chat.reveal(messageId: messageId, in: threadId)
                     openChat()
                 }
-            }
+            },
+            opensMemoryBatch: opensMemoryBatch,
+            opensModels: opensModels
         )
         .id(section)
     }

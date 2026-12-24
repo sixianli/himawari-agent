@@ -2,12 +2,8 @@ import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { RuntimeHistoryReference, RuntimeRequest } from "@himawari-agent/application";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -35,8 +31,7 @@ let templateRoot: string;
 
 beforeAll(async () => {
   templateRoot = await mkdtemp(path.join(tmpdir(), "himawari-cache-keepalive-template-"));
-  const database = openQualifiedDatabase(path.join(templateRoot, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(path.join(templateRoot, "product.sqlite"));
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -247,6 +242,30 @@ describe("[ADR-0339-D3] keeping the main thread's cache warm between turns", () 
     expect(await store.active(scope)).toEqual([]);
     expect(due()).toEqual([]);
     expect(failures).toEqual([]);
+    await keepalive.stop();
+  });
+
+  it("[I-261216-3h52] tells the next turn the cache stays warm until one retention after the last replay", async () => {
+    const { create, request, fire } = await fixture([{ outcome: "warmed", costMicros: 400 }]);
+    const keepalive = create();
+    await keepalive.start();
+    await keepalive.remember(request(MAIN), snapshot());
+    expect(await keepalive.keptWarmUntil(request(MAIN))).toBe(Date.parse(minutesAfter(SENT, 60)));
+    await fire(minutesAfter(SENT, 54));
+    expect(await keepalive.keptWarmUntil(request(MAIN))).toBe(Date.parse(minutesAfter(SENT, 114)));
+    await keepalive.stop();
+  });
+
+  it("REVERSE: says nothing is kept warm once the keepalive stopped, or for a thread it never kept", async () => {
+    const { create, request, fire } = await fixture([
+      { outcome: "stop", reason: "not_read_from_cache", costMicros: 700 },
+    ]);
+    const keepalive = create();
+    await keepalive.start();
+    await keepalive.remember(request(MAIN), snapshot());
+    expect(await keepalive.keptWarmUntil(request("thread-other"))).toBeUndefined();
+    await fire(minutesAfter(SENT, 54));
+    expect(await keepalive.keptWarmUntil(request(MAIN))).toBeUndefined();
     await keepalive.stop();
   });
 

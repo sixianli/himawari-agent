@@ -23,6 +23,23 @@ struct PlaceTile: View {
     }
 }
 
+struct PlaceRow: View {
+    let place: SharedPlace
+    let side: CGFloat
+
+    var body: some View {
+        PictureBesideWords {
+            PlaceMap(place: place)
+                .frame(width: side, height: side)
+                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.attachRowTileRadius, style: .continuous))
+        } words: {
+            Text(L.text("place.title"))
+                .hmType(DesignTokens.TypeScale.caption)
+                .foregroundStyle(Color.hmText)
+        }
+    }
+}
+
 struct PlacePage: View {
     let place: SharedPlace
     @Environment(\.openURL) private var openURL
@@ -32,7 +49,6 @@ struct PlacePage: View {
             PlaceMap(place: place)
                 .aspectRatio(1, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous))
-                .accessibilityHidden(true)
             Text(L.text("place.title"))
                 .hmType(DesignTokens.TypeScale.body)
                 .fontWeight(.semibold)
@@ -74,6 +90,7 @@ struct PlaceMap: View {
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
         #else
         Color.hmFill
         #endif

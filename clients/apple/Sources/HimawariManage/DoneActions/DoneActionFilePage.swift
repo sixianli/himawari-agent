@@ -39,7 +39,7 @@ struct DoneActionFilePage: View {
         }
         .safeAreaInset(edge: .bottom) {
             if let entry = store.entry(entryId) {
-                undoBar(entry).pinnedBar("done-action.undo")
+                DoneActionUndoBar(store: store, entry: entry).pinnedBar("done-action.undo")
             }
         }
         .task(id: entryId) {
@@ -51,23 +51,42 @@ struct DoneActionFilePage: View {
         }
         .alert(M.doneActionChangeFailed, isPresented: Binding(get: { store.failedChange }, set: { store.failedChange = $0 })) {}
     }
+}
 
-    @ViewBuilder
-    private func undoBar(_ entry: DoneAction) -> some View {
+struct DoneActionUndoBar: View {
+    let store: DoneActionsStore
+    let entry: DoneAction
+    var hint: String? = nil
+
+    var body: some View {
         if entry.canUndo {
-            Button {
-                Task { await store.change(entry, .undo) }
-            } label: {
-                Text(M.doneActionFileUndo)
-                    .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
+            VStack(spacing: 4) {
+                if entry.undo == .failed {
+                    Text(M.doneActionState(entry))
+                        .font(.footnote)
+                        .foregroundStyle(Color.hmMuted)
+                        .accessibilityIdentifier("done-action-state")
+                }
+                Button {
+                    Task { await store.change(entry, .undo) }
+                } label: {
+                    Text(M.doneActionFileUndo)
+                        .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget)
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .disabled(store.working.contains(entry.entryId))
+                .accessibilityIdentifier("done-action-file-undo")
+                if let hint {
+                    Text(hint)
+                        .font(.footnote)
+                        .foregroundStyle(Color.hmMuted)
+                        .multilineTextAlignment(.center)
+                }
             }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule)
-            .disabled(store.working.contains(entry.entryId))
             .padding(.horizontal)
             .padding(.vertical, 8)
             .background(.bar)
-            .accessibilityIdentifier("done-action-file-undo")
         } else if entry.undo != .none {
             Text(M.doneActionState(entry))
                 .hmType(DesignTokens.TypeScale.body)

@@ -27,7 +27,7 @@ extension DeviceAPI: DeviceActionTransport {
             struct Body: Decodable { let state: String; let replayed: Bool }
             let body = try decode(Body.self, data)
             return .recorded(state: body.state, replayed: body.replayed)
-        } catch let DeviceAPIError.server(status, code, _, _) where status == 404 || status == 409 || status == 400 {
+        } catch let DeviceAPIError.server(status, code, _) where status == 404 || status == 409 || status == 400 {
             return .refused(status: status, code: code)
         }
     }
@@ -61,9 +61,9 @@ extension DeviceAPI: DeviceActionTransport {
             if confirm != nil { challenge = try await issueConfirmChallenge() }
             let data = try await http.send(DeviceRequest(method: "POST", path: "actions/undo", body: body, nonce: challenge, confirmSigner: confirm, confirmReason: confirm == nil ? nil : reason))
             return .recorded(state: try decode(Reply.self, data).state)
-        } catch let DeviceAPIError.server(status, _, _, _) where status == 404 {
+        } catch let DeviceAPIError.server(status, _, _) where status == 404 {
             return .notFound
-        } catch let DeviceAPIError.server(status, _, _, _) where status == 409 {
+        } catch let DeviceAPIError.server(status, _, _) where status == 409 {
             return .notUndoable
         }
     }
@@ -194,7 +194,7 @@ extension DeviceAPI: DeviceActionTransport {
             } else {
                 _ = try await gatewayCall("approval.respond", risk: approval.finalRisk, command: true, payload)
             }
-        } catch let DeviceAPIError.server(status, _, _, _) where status == 409 {
+        } catch let DeviceAPIError.server(status, _, _) where status == 409 {
             return .changed
         }
         guard let allowance else { return .recorded(status: payload.decision) }

@@ -123,12 +123,20 @@ const RULES = [
     pattern: /\b(?:foregroundStyle|foregroundColor)\(\s*\.(?:secondary|tertiary|quaternary)\b/u,
   },
   {
+    code: "chart-height-ignores-text-size",
+    pattern: /\.frame\(height:\s*(?:DesignTokens\.Size|DeveloperLayout)\.\w*[cC]hartHeight\b/u,
+  },
+  {
     code: "system-secondary-description",
     pattern: /\bdescription:\s*Text\((?!.*\.foregroundStyle\()/u,
   },
   {
     code: "system-secondary-section-title",
     pattern: /\bSection\((?!\s*(?:\)|\w+:))/u,
+  },
+  {
+    code: "pill-height-ignores-text-size",
+    pattern: /\.frame\([^)]*\bheight:\s*DesignTokens\.[\w.]*PillHeight\b/u,
   },
   {
     code: "fixed-font",
@@ -466,7 +474,7 @@ export function findForgetfulSwitches(source, file) {
     );
 }
 
-const COPIES = /\bUIPasteboard\.general\.string\s*=(?!=)/u;
+const COPIES = /\bUIPasteboard\.general\.string\s*=(?!=)|\bSystemCopy\.write\(/u;
 const SAYS_COPIED = /copied/iu;
 const LINES_AFTER_A_COPY = 8;
 
@@ -479,6 +487,37 @@ export function findSilentCopies(source, file) {
       ? []
       : [{ file, line: index + 1, code: "silent-copy", text: line.trim() }];
   });
+}
+
+const CHAT_SHELL_DIRECTORIES = ["Sources/HimawariShell", "Sources/HimawariMacUI"];
+const CHAT_ASSEMBLY = "Sources/HimawariShell/RootView.swift";
+const BUILDS_A_CHAT = /\bChatView\(/u;
+const DEBUG_ONLY = /^#if DEBUG\b/u;
+
+export function findChatAssembledElsewhere(source, file) {
+  if (file === CHAT_ASSEMBLY || DEBUG_ONLY.test(source)) return [];
+  return source
+    .split("\n")
+    .flatMap((line, index) =>
+      BUILDS_A_CHAT.test(line)
+        ? [{ file, line: index + 1, code: "chat-assembled-elsewhere", text: line.trim() }]
+        : [],
+    );
+}
+
+const COPY_BOTH_PLATFORMS = "Sources/HimawariDesign/SystemCopy.swift";
+const WRITES_THE_PASTEBOARD =
+  /\bUIPasteboard\.general\.(?:string|items|url|image)\s*=(?!=)|\bNSPasteboard\.general\.(?:clearContents|setString|writeObjects)\(/u;
+
+export function findPasteboardWrites(source, file) {
+  if (file === COPY_BOTH_PLATFORMS) return [];
+  return source
+    .split("\n")
+    .flatMap((line, index) =>
+      WRITES_THE_PASTEBOARD.test(line)
+        ? [{ file, line: index + 1, code: "copies-by-hand", text: line.trim() }]
+        : [],
+    );
 }
 
 const ONLY_A_BUZZ = /\.report\(\.taskFailed\)/u;
@@ -526,6 +565,36 @@ export function findEndlessPictures(source, file) {
         ? [{ file, line: index + 1, code: "keeps-every-picture", text: line.trim() }]
         : [],
     );
+}
+
+const SELF_SIZED_TILE = /\bFileTypeTile\(/u;
+const SQUEEZED = /\.frame\(\s*(?:width|height):/u;
+
+export function findSqueezedTiles(source, file) {
+  const lines = source.split("\n");
+  return lines.flatMap((line, index) =>
+    SELF_SIZED_TILE.test(line) && SQUEEZED.test(modifierChain(lines, index))
+      ? [{ file, line: index + 1, code: "squeezed-tile", text: line.trim() }]
+      : [],
+  );
+}
+
+export const PROJECT_FILE = "App/Himawari.xcodeproj/project.pbxproj";
+const APP_ICON_SETTING = /ASSETCATALOG_COMPILER_APPICON_NAME = /u;
+const ACCENT_SETTING = /ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;/u;
+
+export function findAppsWithoutAccent(project) {
+  return project
+    .split("isa = XCBuildConfiguration;")
+    .slice(1)
+    .map((rest) => rest.split("\n\t\t};")[0])
+    .filter((settings) => APP_ICON_SETTING.test(settings) && !ACCENT_SETTING.test(settings))
+    .map((settings) => ({
+      file: PROJECT_FILE,
+      line: 0,
+      code: "app-without-accent",
+      text: settings.match(/PRODUCT_NAME = ([^;]+);/u)?.[1] ?? "app target",
+    }));
 }
 
 export const CHAT_DIRECTORY = "Sources/HimawariChat";
@@ -773,11 +842,23 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
       const source = readFileSync(file, "utf8");
       const relative = path.relative(root, file);
       problems.push(...findMainThreadReads(source, relative));
-      problems.push(...findSilentCopies(source, relative));
+      if (relative !== COPY_BOTH_PLATFORMS) problems.push(...findSilentCopies(source, relative));
     }
   }
   for (const file of swiftFiles(path.join(root, CHAT_DIRECTORY))) {
     problems.push(...findChatListRebuilds(readFileSync(file, "utf8"), path.relative(root, file)));
+  }
+  for (const directory of CHAT_SHELL_DIRECTORIES) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      problems.push(
+        ...findChatAssembledElsewhere(readFileSync(file, "utf8"), path.relative(root, file)),
+      );
+    }
+  }
+  for (const directory of [...MAIN_THREAD_DIRECTORIES, "Sources/HimawariMacUI"]) {
+    for (const file of swiftFiles(path.join(root, directory))) {
+      problems.push(...findPasteboardWrites(readFileSync(file, "utf8"), path.relative(root, file)));
+    }
   }
   for (const directory of SWITCH_DIRECTORIES) {
     for (const file of swiftFiles(path.join(root, directory))) {
@@ -796,6 +877,7 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
       const source = readFileSync(file, "utf8");
       const relative = path.relative(root, file);
       problems.push(...findThemeViolations(source, relative));
+      problems.push(...findSqueezedTiles(source, relative));
       problems.push(...findStructureViolations(source, relative));
     }
   }
@@ -836,6 +918,8 @@ export function checkDesign(root = appleRoot, repo = repositoryRoot) {
   const baseline = existsSync(baselineFile) ? JSON.parse(readFileSync(baselineFile, "utf8")) : [];
   const swiftProblems = applyBaseline(problems.splice(0), baseline);
   problems.push(...swiftProblems);
+  const project = path.join(root, PROJECT_FILE);
+  if (existsSync(project)) problems.push(...findAppsWithoutAccent(readFileSync(project, "utf8")));
   const tokens = path.join(repo, TOKENS_SOURCE);
   const output = path.join(root, TOKENS_OUTPUT);
   let tokensChecked = false;
@@ -877,7 +961,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   if (problems.length) {
     process.stdout.write(
-      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) with .foregroundStyle(Color.hmDanger) for delete on a page (system red is only 3.57:1 on white), and set no .tint at the app root (the accent comes from AccentColor.colorset); no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; page-skeleton: every page under the main screen (ADR 0385) is GroupedPage(title) { Section { ... } } from HimawariDesign, which owns the list style, page color, row height and spacing, so do not write List, Form, ScrollView, .listStyle, a card or a minimum row height in the page; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; main-thread-read: reading a whole file, shrinking a picture or decoding one from base64 freezes the screen, do it in an @concurrent func or Task.detached and show ProgressView meanwhile; switch-forgets-tap: ServerSwitch(isOn:change:) shows what was tapped until the server answers and goes back when it failed, a Toggle with its own Binding jumps back first; silent-copy: say that it was copied (toast, copied label or Haptics .copied); only-a-buzz: a failure that only vibrates looks like nothing happened, say why next to .taskFailed; cut-short-timer: doing it again restarts .task(id:), and the old round wakes up at once and hides what the new round just showed, so guard !Task.isCancelled right after the sleep; keeps-every-picture: a dictionary of pictures grows until the system kills the app, keep them in ImageMemory; chat-list-rebuilt: the page around the chat list redraws on every key, so rows are built only inside ChatTranscript, which is followed by .equatable(), and closures the rows need go in through TranscriptDoors, because a new closure in .environment above the list redraws every bubble; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
+      'APPLE_DESIGN_FAILED page code must follow docs/ui-ux-design-guide.md#apple-clients: DesignTokens for colors and sizes, system buttons and navigation, Dynamic Type fonts, an accessible alternative for every gesture; regenerate tokens with clients/apple/scripts/make-design-tokens.mjs. no-theme-color: there is no theme color (ADR 0352), use Color.hmText for buttons and links, the default system Toggle, Button(role: .destructive) with .foregroundStyle(Color.hmDanger) for delete on a page (system red is only 3.57:1 on white), and set no .tint at the app root (the accent comes from AccentColor.colorset); app-without-accent: every app target sets ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor, without it filled buttons turn the system blue; no-measured-sheet: push a scrolling page instead of a sheet sized to its content, which cuts long text off; no-hand-drawn-button: use .buttonStyle(.glass), .prominentButton(), .bordered, a toolbar Button(role: .close) or a List row instead of drawing a Capsule or Circle behind a button or a tap-sized label; prominent-button: write .prominentButton() (.glass, .bordered, .secondary or .secondaryOn(fill)) instead of .buttonStyle(.glassProminent/.borderedProminent), so every filled button sets a label color that reads on its fill; drill-in-button: a row that opens the next page is NavigationLink(value:), which draws the system disclosure arrow; page-skeleton: every page under the main screen (ADR 0385) is GroupedPage(title) { Section { ... } } from HimawariDesign, which owns the list style, page color, row height and spacing, so do not write List, Form, ScrollView, .listStyle, a card or a minimum row height in the page; blind-pop: path.leave(page) closes only the page that asked, path.removeLast() closes whatever is on top by then or crashes on an empty path; empty-before-loaded: say there is nothing only after the phase of the store is loaded, show ProgressView while loading and LoadFailedState when it failed; closes-on-failure: do { try await …; close() } catch { show why }, try? await followed by close() hides that nothing was sent; main-thread-read: reading a whole file, shrinking a picture or decoding one from base64 freezes the screen, do it in an @concurrent func or Task.detached and show ProgressView meanwhile; switch-forgets-tap: ServerSwitch(isOn:change:) shows what was tapped until the server answers and goes back when it failed, a Toggle with its own Binding jumps back first; chat-assembled-elsewhere: iPhone and Mac share one chat page, MainChat in RootView.swift, so what is added there works on both; a second ChatView(...) in a shell misses it and the owner cannot approve or take over (I-261130-verc), so use MainChat with its own MainChatDoors; copies-by-hand: SystemCopy.write(text) copies on both iPhone and Mac, a pasteboard write behind #if os(iOS) said Copied on the Mac and copied nothing; silent-copy: say that it was copied (toast, copied label or Haptics .copied); only-a-buzz: a failure that only vibrates looks like nothing happened, say why next to .taskFailed; cut-short-timer: doing it again restarts .task(id:), and the old round wakes up at once and hides what the new round just showed, so guard !Task.isCancelled right after the sleep; keeps-every-picture: a dictionary of pictures grows until the system kills the app, keep them in ImageMemory; squeezed-tile: FileTypeTile keeps its own size, so a smaller .frame only makes it spill over what is around it, draw Icon(FileType.icon(forName:)) where a small one is needed; chat-list-rebuilt: the page around the chat list redraws on every key, so rows are built only inside ChatTranscript, which is followed by .equatable(), and closures the rows need go in through TranscriptDoors, because a new closure in .environment above the list redraws every bubble; fixed-font, color-literal, no-hand-drawn-button and no-theme-color can only be kept in the baseline for a demo scene or a developer tool ("only": "demo" or "developer-tool")\n',
     );
     process.exit(1);
   }

@@ -27,6 +27,7 @@ import {
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_MATERIAL_RULES,
   CONVERSATION_RECALL_TURN,
+  RECALLED_LINES_ALREADY_ATTACHED,
   REVIEW_BOARD_HEADER,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
@@ -73,7 +74,11 @@ afterEach(async () => {
 
 type Reply =
   | { readonly text: string }
-  | { readonly tool: string; readonly input: string }
+  | {
+      readonly tool: string;
+      readonly input: string;
+      readonly also?: readonly { readonly tool: string; readonly input: string }[];
+    }
   | { readonly status: number; readonly retryAfter?: string };
 
 async function readBody(incoming: IncomingMessage): Promise<string> {
@@ -85,24 +90,32 @@ async function readBody(incoming: IncomingMessage): Promise<string> {
 function messagesStream(index: number, answer: Exclude<Reply, { status: number }>): string {
   const event = (type: string, data: Record<string, unknown>) =>
     `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
-  const block =
+  const calls = "tool" in answer ? [answer, ...(answer.also ?? [])] : [];
+  const blocks =
     "tool" in answer
-      ? [
+      ? calls.flatMap(({ tool, input }, at) => [
           event("content_block_start", {
-            index: 0,
-            content_block: { type: "tool_use", id: `toolu_${index}`, name: answer.tool, input: {} },
+            index: at,
+            content_block: {
+              type: "tool_use",
+              id: at === 0 ? `toolu_${index}` : `toolu_${index}_${at}`,
+              name: tool,
+              input: {},
+            },
           }),
           event("content_block_delta", {
-            index: 0,
-            delta: { type: "input_json_delta", partial_json: answer.input },
+            index: at,
+            delta: { type: "input_json_delta", partial_json: input },
           }),
-        ]
+          event("content_block_stop", { index: at }),
+        ])
       : [
           event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
           event("content_block_delta", {
             index: 0,
             delta: { type: "text_delta", text: answer.text },
           }),
+          event("content_block_stop", { index: 0 }),
         ];
   return [
     event("message_start", {
@@ -116,8 +129,7 @@ function messagesStream(index: number, answer: Exclude<Reply, { status: number }
         usage: { input_tokens: PROMPT_TOKENS, output_tokens: 0 },
       },
     }),
-    ...block,
-    event("content_block_stop", { index: 0 }),
+    ...blocks,
     event("message_delta", {
       delta: { stop_reason: "tool" in answer ? "tool_use" : "end_turn" },
       usage: { output_tokens: 5 },
@@ -910,6 +922,20 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(findConversationBreak(bodies)).toBeNull();
   });
 
+  it("[I-261224-jhvy] masks a password sent after its label in the message before, append-only from the first request", async () => {
+    const turns = [
+      { prompt: "我的网银密码：", blocks: [ownerProfile] },
+      { prompt: PASSWORD, blocks: [ownerProfile] },
+      { prompt: "刚才那个密码有几位？", blocks: [ownerProfile] },
+    ];
+    const { bodies } = await conversation(turns, (index) => ({ text: `回答${index}` }));
+    expect(bodies).toHaveLength(3);
+    expect(bodies.join("")).not.toContain(PASSWORD);
+    expect(bodies[0]).toContain("我的网银密码：\\n</owner-message>");
+    expect(bodies[1]).toMatch(/<owner-message>\\n\[密码#[a-z]{8}\]\\n<\/owner-message>/u);
+    expect(findConversationBreak(bodies)).toBeNull();
+  });
+
   it("[SI-2] records a masked password once per request with the same identity, and sends the same bytes as without recording", async () => {
     const turns = [
       { prompt: `我的网银密码：${PASSWORD}，帮我记着`, blocks: [ownerProfile] },
@@ -1173,6 +1199,36 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       expect(last[4]).not.toContain(CHAT_MATERIAL_NOW_EMPTY.text);
       expect(last[5]).toContain("早点睡");
       expect(last[5]).toContain("交报告");
+    });
+
+    it("points at a recalled passage an earlier turn already brought and sends only the new one, each request continuing the one before", async () => {
+      const passage = (sequence: number, topic: string) =>
+        `${renderPrompt(CONVERSATION_RECALL_TURN, {
+          day: "2026-10-01",
+          conversationId: "thread-trip",
+          sequence: String(sequence),
+        })}\n用户：${topic}那天具体怎么安排，帮我把时间地点都写清楚\n你：${topic}安排在上午十点，车站东口集合`;
+      const found = (...passages: string[]) =>
+        material(
+          "conversation-recall",
+          "conversation-recall",
+          ["以前的原话：", ...passages].join("\n\n"),
+        );
+      const { bodies } = await conversation(
+        [
+          { prompt: "第一轮", blocks: [found(passage(5, "海南"))] },
+          { prompt: "第二轮", blocks: [found(passage(5, "海南"), passage(9, "京都"))] },
+          { prompt: "第三轮", blocks: [found(passage(9, "京都"), passage(13, "大阪"))] },
+        ],
+        (index) => ({ text: `回答${index}` }),
+        () => undefined,
+      );
+      expect(findConversationBreak(bodies)).toBeNull();
+      const whole = bodies.at(-1) ?? "";
+      for (const topic of ["海南", "京都", "大阪"])
+        expect(whole.split(`${topic}安排在上午十点`)).toHaveLength(2);
+      for (const sequence of ["5", "9"])
+        expect(whole).toContain(renderPrompt(RECALLED_LINES_ALREADY_ATTACHED, { sequence }));
     });
 
     it("REVERSE: a conversation frozen before the rule moved keeps the old preface and sends every item each turn", async () => {
@@ -1815,9 +1871,13 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     }
   }
 
-  const usageStore = (toolRuns: Record<string, number>) => ({
+  const usageStore = (
+    toolRuns: Record<string, number>,
+    calledSinceEarlierCompaction: readonly string[] = [],
+  ) => ({
     store: {
       record: async () => undefined,
+      toolsCalledSinceEarlierCompaction: async () => calledSinceEarlierCompaction,
       toolUsageStats: async () => ({
         runs: 100,
         modelCalls: 220,
@@ -1876,6 +1936,167 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       .map(({ content }) => JSON.stringify(content))
       .join("");
     expect(results).toContain("已加载下面这些工具");
+  });
+
+  const calledBeforeLoading = (
+    name: string,
+    nativeApi: "anthropic-messages" | null = "anthropic-messages",
+  ) =>
+    conversation(
+      THREE_TURNS,
+      (index) =>
+        index === 1
+          ? { tool: name, input: "{}" }
+          : index === 2
+            ? { tool: "calendar_read", input: JSON.stringify({ day: "2026-11-03" }) }
+            : { text: `回答${index}` },
+      () => undefined,
+      {
+        tools: new SearchableTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: usageStore({ reminder_create: 60 }),
+      },
+      true,
+      nativeApi ?? undefined,
+    );
+  const sentMessages = (body: string | undefined) =>
+    JSON.stringify(JSON.parse(body ?? "{}").messages);
+
+  it("[I-261223-cpcw] a tool called by name before it was loaded is loaded for the next step, and the model is told so instead of that it does not exist", async () => {
+    const { bodies, requestsPerTurn } = await calledBeforeLoading("calendar_read");
+    expect(requestsPerTurn).toEqual([1, 3, 1]);
+    expect(findConversationBreak(bodies)).toBeNull();
+    expect(bodies.map(toolChanges)).toEqual([
+      [],
+      [],
+      ["tool_addition:calendar_read"],
+      ["tool_addition:calendar_read"],
+      ["tool_addition:calendar_read"],
+    ]);
+    expect(sentMessages(bodies[2])).toContain("这一次没有执行");
+    expect(sentMessages(bodies.at(-1))).not.toContain("not found");
+  });
+
+  it("[I-261223-cpcw] tools called at once before they were loaded are all told they did not run, and none of them counts as failed", async () => {
+    const early = { tool: "calendar_read", input: "{}" };
+    const { bodies, turnEvents } = await conversation(
+      THREE_TURNS,
+      (index) =>
+        index === 1
+          ? { ...early, also: [early, early] }
+          : index === 2
+            ? { tool: "calendar_read", input: JSON.stringify({ day: "2026-11-03" }) }
+            : { text: `回答${index}` },
+      () => undefined,
+      {
+        tools: new SearchableTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: usageStore({ reminder_create: 60 }),
+      },
+      true,
+      "anthropic-messages",
+    );
+    expect(sentMessages(bodies[2]).split("这一次没有执行")).toHaveLength(4);
+    expect(sentMessages(bodies.at(-1))).not.toContain("not found");
+    expect(
+      (turnEvents[1] ?? []).flatMap((event) =>
+        event.type === "runtime.tool_result"
+          ? [[event.outcome.outcome, event.outcome.errorCode]]
+          : [],
+      ),
+    ).toEqual([
+      ["not_dispatched", "TOOL_NOT_LOADED"],
+      ["not_dispatched", "TOOL_NOT_LOADED"],
+      ["not_dispatched", "TOOL_NOT_LOADED"],
+      ["succeeded", ""],
+    ]);
+  });
+
+  it("[I-261223-cpcw] a tool this conversation called before the last compaction starts the new stretch in the opening list and runs on the first call", async () => {
+    const { bodies, requestsPerTurn, turnEvents } = await conversation(
+      THREE_TURNS,
+      (index) =>
+        index === 0
+          ? { tool: "calendar_read", input: JSON.stringify({ day: "2026-11-03" }) }
+          : { text: `回答${index}` },
+      () => undefined,
+      {
+        tools: new SearchableTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: usageStore({ reminder_create: 60 }, ["calendar_read", "no_longer_offered"]),
+      },
+      true,
+      "anthropic-messages",
+    );
+    expect(requestsPerTurn).toEqual([2, 1, 1]);
+    expect(requestTools(bodies[0] ?? "{}")).toContain("calendar_read");
+    expect(requestTools(bodies[0] ?? "{}")).not.toContain("no_longer_offered");
+    expect(sentMessages(bodies[1])).not.toContain("这一次没有执行");
+    expect(
+      (turnEvents[0] ?? []).flatMap((event) =>
+        event.type === "runtime.tool_result" ? [event.outcome.outcome] : [],
+      ),
+    ).toEqual(["succeeded"]);
+  });
+
+  it("[I-261223-cpcw] a tool every conversation it is offered to must call is in the opening list and runs on the first call, while other unused tools still wait to be loaded", async () => {
+    class HandBackTools extends SearchableTools {
+      override async listAuthorized() {
+        return [
+          ...(await super.listAuthorized()),
+          {
+            capabilityRef: "subthread.hand_back",
+            capabilityHandleRef: null,
+            name: "hand_back",
+            description: "把结果交回主对话。事情做完时用。",
+            parameters: {
+              type: "object",
+              properties: { conclusion: { type: "string" } },
+              required: ["conclusion"],
+              additionalProperties: false,
+            },
+            usedEveryRun: true as const,
+          },
+        ];
+      }
+    }
+    const { bodies, requestsPerTurn } = await conversation(
+      THREE_TURNS,
+      (index) =>
+        index === 0
+          ? { tool: "hand_back", input: JSON.stringify({ conclusion: "查完了" }) }
+          : { text: `回答${index}` },
+      () => undefined,
+      {
+        tools: new HandBackTools(),
+        promptBundles: new FrozenPromptBundles(),
+        usage: usageStore({ reminder_create: 60 }),
+      },
+      true,
+      "anthropic-messages",
+    );
+    expect(requestsPerTurn).toEqual([2, 1, 1]);
+    for (const body of bodies)
+      expect(requestTools(body)).toEqual([
+        "reminder_create",
+        "tool_search",
+        "hand_back",
+        "__pi_deferred_placeholder__",
+      ]);
+    expect(sentMessages(bodies[1])).not.toContain("这一次没有执行");
+    expect(sentMessages(bodies[1])).not.toContain("not found");
+  });
+
+  it("[I-261223-cpcw] on an interface that cannot take tool changes mid-conversation, a tool called before it was loaded joins the tool list from the next call", async () => {
+    const { bodies } = await calledBeforeLoading("calendar_read", null);
+    expect(
+      bodies.map((body) =>
+        (JSON.parse(body).tools as { function: { name: string } }[]).some(
+          ({ function: { name } }) => name === "calendar_read",
+        ),
+      ),
+    ).toEqual([false, false, true, true, true]);
+    expect(sentMessages(bodies[2])).toContain("这一次没有执行");
   });
 
   it("[ADR-0360] on an interface that cannot take tool changes mid-conversation, a found tool joins the tool list from the next call and stays there", async () => {
@@ -2070,12 +2291,14 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     );
     const rejections: { status: number; retryAfter: string | null; host: string | null }[] = [];
     const outcomes = await retryAdapter(server, {
-      onModelRequestRejected: (_request, rejection) =>
-        rejections.push({
-          status: rejection.status,
-          retryAfter: rejection.retryAfter,
-          host: rejection.host,
-        }),
+      onModelResponse: (_request, response) => {
+        if (response.status !== 200)
+          rejections.push({
+            status: response.status,
+            retryAfter: response.retryAfter,
+            host: response.host,
+          });
+      },
     }).runTurns();
     expect(outcomes).toEqual(["runtime.completed", "runtime.completed", "runtime.completed"]);
     expect(server.bodies).toHaveLength(4);
@@ -2736,5 +2959,51 @@ describe("[CACHE-DIAG] every model request records the shape the cache diagnosis
       ),
     ).toEqual({ cause: "compacted", missedTokens: 5000 });
     expect(requestShapeOf("not json")).toBeUndefined();
+  });
+});
+
+describe("[ADR-0376] web tools are told what the conversation already showed and sent", () => {
+  it("carries an address from an earlier turn's search result to the next turn's web call, and tells no other tool", async () => {
+    const shown = "https://weather.example/osaka";
+    const asked: { capabilityRef: string; shown: boolean | undefined; sent: number }[] = [];
+    class WebTools extends SearchTools {
+      override async execute(
+        invocation: { readonly capabilityRef: string },
+        options: Parameters<RuntimeToolPort["execute"]>[1] = {},
+      ) {
+        const { webHistory } = options;
+        asked.push({
+          capabilityRef: invocation.capabilityRef,
+          shown: webHistory?.shown(shown),
+          sent: webHistory?.sent().length ?? -1,
+        });
+        return { ...(await super.execute(invocation)), modelContent: `{"url":"${shown}"}` };
+      }
+
+      override async listAuthorized(): Promise<readonly RuntimeToolDescriptor[]> {
+        return (await super.listAuthorized()).map((descriptor) =>
+          descriptor.definition === undefined && descriptor.name === "web_search"
+            ? { ...descriptor, showsWebPages: true as const }
+            : descriptor,
+        );
+      }
+    }
+    await conversation(
+      THREE_TURNS,
+      (index, body) => {
+        const lastRole = (JSON.parse(body).messages as { role: string }[]).at(-1)?.role;
+        if (lastRole === "tool") return { text: `回答${index}` };
+        return index === 4
+          ? { tool: "reminder_create", input: JSON.stringify({ text: "带伞", due: "明天" }) }
+          : { tool: "web_search", input: JSON.stringify({ query: "天气" }) };
+      },
+      () => undefined,
+      { tools: new WebTools() },
+    );
+    expect(asked).toEqual([
+      { capabilityRef: "web-search", shown: false, sent: 0 },
+      { capabilityRef: "web-search", shown: true, sent: 1 },
+      { capabilityRef: "reminder.set", shown: undefined, sent: -1 },
+    ]);
   });
 });

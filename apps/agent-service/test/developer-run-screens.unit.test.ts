@@ -14,6 +14,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -181,6 +182,7 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
 async function developer() {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-run-"));
   directories.push(stateRoot);
+  await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
   const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
   database.pragma("foreign_keys = OFF");
@@ -325,9 +327,32 @@ describe("[ADR-0327] developer run, step and text screens", () => {
         open: { screen: "run", target: RUN },
       });
       const run = await read("run", RUN);
-      expect(run).toMatchObject({ title: "这一轮", range: null });
-      expect(run.blocks.slice(0, 2)).toEqual([
-        { kind: "text", label: "问题", body: QUESTION, style: "answer", mark: null },
+      expect(run).toMatchObject({ title: "回你的一轮", range: null });
+      expect(run.blocks.slice(0, 4)).toEqual([
+        {
+          kind: "text",
+          label: "你说的 · 12-14 10:00",
+          body: QUESTION,
+          style: "answer",
+          mark: null,
+        },
+        {
+          kind: "verdict",
+          judgement: "good",
+          title: "7.0 秒开口，用了 1 次工具",
+          detail: "一多半在等模型，花了不到 $0.01",
+        },
+        {
+          kind: "picker",
+          options: [
+            { label: "过程", selected: true, open: { screen: "run", target: RUN } },
+            {
+              label: "发给模型的内容",
+              selected: false,
+              open: { screen: "run", target: `${RUN}|sent` },
+            },
+          ],
+        },
         { kind: "text", label: "结果 · 完成", body: ANSWER, style: "answer", mark: null },
       ]);
       expect(block(run, "stack")).toMatchObject({
@@ -407,7 +432,26 @@ describe("[ADR-0327] developer run, step and text screens", () => {
         "95%",
         "1,100 token",
       ]);
-      const context = block(run, "context");
+      const sent = await read("run", `${RUN}|sent`);
+      expect(
+        block(sent, "card").rows.map(({ title, titleTone, value, open }) => [
+          title,
+          titleTone,
+          value,
+          open?.target,
+        ]),
+      ).toEqual([
+        ["模型 第 1 次", "ink", "1 万", `${RUN}|sent|3`],
+        ["模型 第 2 次", "sub", "1 万", `${RUN}|sent|5`],
+      ]);
+      expect(block(sent, "context").parts.map((part) => [part.name, part.mark])).toEqual([
+        ["工具定义", "hit"],
+        ["系统提示", "hit"],
+        ["以前的对话", "partial"],
+        ["这一轮附上的资料", "full"],
+        ["这一轮说的话", "full"],
+      ]);
+      const context = block(await read("run", `${RUN}|sent|5`), "context");
       expect(context.parts.map((part) => [part.name, part.mark])).toEqual([
         ["工具定义", "hit"],
         ["系统提示", "hit"],
@@ -430,7 +474,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
     const { read, close } = await developer();
     try {
       const tool = await read("step", `${RUN}|4`);
-      expect(tool.title).toBe("web_search");
+      expect(tool.title).toBe("联网搜索");
       expect(block(tool, "pairs").pairs).toEqual([
         { key: "类型", value: "工具调用", valueTone: "ink" },
         { key: "开始于", value: "第 3.0 秒", valueTone: "ink" },

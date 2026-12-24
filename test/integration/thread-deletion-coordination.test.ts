@@ -23,12 +23,11 @@ import {
   type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteGovernedDeletionAdapter,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -89,8 +88,7 @@ describe.each(["worker", "direct"] as const)(
       roots.push(stateRoot);
       await mkdir(path.join(stateRoot, "data"), { recursive: true, mode: 0o700 });
       const databasePath = path.join(stateRoot, "data", "product.sqlite");
-      const database = openQualifiedDatabase(databasePath);
-      applyMigrations(database, await loadBundledMigrations());
+      const database = await openMigratedDatabase(databasePath);
       database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
       database
         .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

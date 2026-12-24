@@ -1343,6 +1343,107 @@ describe("[iOS-9A] actions that need the owner in person", () => {
     await h.repository.close();
   });
 
+  it("[I-261222-b3b8] a device undo the device could not finish is offered again, and the second tap sends the device a new reverse action", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    await supports(h, client, ["calendar.update", "device_reminder.create"]);
+    await mirror(h, client, "calendar_event", [DENTIST]);
+    const { act } = setup(h);
+    await addRun(h, "run-1");
+    h.actions.authorization.current = ownerAllows(true);
+    const scope = { ownerId, agentId };
+    const ledger = h.repository.actionLedger();
+    const undo = new ActionUndoService({
+      scope,
+      ledger,
+      handlers: actionUndoHandlers({ devices: h.actions.service }),
+      output: async () => undefined,
+      clock: h.clock,
+    });
+    const finish = async (evidence: Record<string, unknown>) => {
+      const claimed = (await devicePost(h, client, "actions/claim", {})).body["actions"] as {
+        id: string;
+      }[];
+      await devicePost(h, client, "actions/result", {
+        id: claimed[0]?.id,
+        outcome: "succeeded",
+        readBack: true,
+        evidence,
+      });
+    };
+    const done = async (toolCallId: string) => {
+      const entry = await ledger.record({
+        ...scope,
+        id: `ledger:${toolCallId}`,
+        runId: "run-1",
+        toolCallId,
+        step: null,
+        threadId: "thread-device",
+        tool: "device_action",
+        capabilityRef: "device.action",
+        detail: { zh: "在设备上做事", en: "Act on a device", ja: "デバイスで操作する" },
+        title: null,
+        preview: null,
+        undo: "program",
+        createdAt: h.clock.now(),
+        state: "started",
+        basis: "approved",
+        basisRef: null,
+        holdUntil: null,
+      });
+      await ledger.settle({
+        ...scope,
+        runId: "run-1",
+        toolCallId,
+        state: "done",
+        errorCode: null,
+        at: h.clock.now(),
+      });
+      return entry.id;
+    };
+    await act(
+      "run-1",
+      { action: "calendar.update", arguments: { eventId: "evt-1", title: "新标题" } },
+      "call:update",
+    );
+    await finish({ before: { title: "牙医复诊" } });
+    const changed = await done("call:update");
+    const entry = await ledger.get({ ...scope, id: changed });
+    if (!entry) throw new Error("the device change is not in the ledger");
+    const claim = async () =>
+      (await devicePost(h, client, "actions/claim", {})).body["actions"] as {
+        id: string;
+        arguments: Record<string, unknown>;
+      }[];
+    expect(await undo.status(entry)).toEqual({ undo: "available", undoneAt: null });
+    expect(await undo.undo(changed)).toMatchObject({ kind: "pending" });
+    expect(await undo.status(entry)).toEqual({ undo: "undoing", undoneAt: null });
+    const [reverse] = await claim();
+    await devicePost(h, client, "actions/result", {
+      id: reverse?.id,
+      outcome: "failed",
+      readBack: false,
+      reason: "日历权限被关了",
+    });
+    expect(await undo.status(entry)).toEqual({ undo: "failed", undoneAt: null });
+
+    h.clock.advance(1000);
+    expect(await undo.undo(changed)).toMatchObject({ kind: "pending" });
+    const [again] = await claim();
+    expect(again?.id).not.toBe(reverse?.id);
+    expect(again).toMatchObject({ arguments: { eventId: "evt-1", title: "牙医复诊" } });
+    await devicePost(h, client, "actions/result", {
+      id: again?.id,
+      outcome: "succeeded",
+      readBack: true,
+      evidence: {},
+    });
+    expect((await undo.status(entry)).undo).toBe("undone");
+    expect(await undo.undo(changed)).toMatchObject({ kind: "settled", entry: { state: "done" } });
+    expect(await claim()).toEqual([]);
+    await h.repository.close();
+  });
+
   it("[undo] never offers an undo when the device kept no before-image, and hands an undo to the owner's approval", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
@@ -2391,7 +2492,12 @@ describe("Himawari reads the owner's calendar and contacts on the device and act
       confirm: false,
       usage: TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ.text,
     });
-    expect(Object.keys(health?.parameters ?? {})).toEqual(["from", "to"]);
+    expect(health?.parameters).toMatchObject({
+      from: { type: "string", required: true },
+      to: { type: "string", required: true },
+      kinds: { type: "string_list", required: false },
+      each: { type: "string", required: false, values: ["total", "day", "hour", "sample"] },
+    });
     const read = await act("run-1", {
       action: "health.read",
       arguments: { from: "2026-12-09T00:00", to: "2026-12-09T09:30" },

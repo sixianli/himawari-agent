@@ -15,11 +15,10 @@ import { Writable } from "node:stream";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
   acquireStateRootLock,
-  applyMigrations,
   LATEST_MIGRATION_SEQUENCE,
-  loadBundledMigrations,
   openQualifiedDatabase,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   CONFIGURATION_SCHEMA_VERSION,
   EnvelopePayloadProtector,
@@ -210,7 +209,139 @@ async function seedRunTrace(side: Side) {
     .run(side.ownerId, side.agentId, summary, at, at);
 }
 
-async function prepare(name: string, seed: boolean, seedChats = false, seedTrace = false) {
+async function seedBrowserUse(side: Side) {
+  await seedThread(side, "thread-browser", { messages: [] });
+  const uses = [
+    {
+      id: "run:opened",
+      at: "2026-12-20T09:00:00.000Z",
+      tool: "browser",
+      said: "打开那个水果网站看看",
+      history: [
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "c1",
+              name: "browser",
+              arguments: { action: "open", url: "https://fruit.example/" },
+            },
+          ],
+        },
+        {
+          role: "toolResult",
+          toolName: "browser",
+          content: [
+            {
+              type: "text",
+              text: '{"page":{"url":"https://www.fruit.example/ja","title":"果物"},"te',
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "run:secret",
+      at: "2026-12-20T10:00:00.000Z",
+      tool: "browser",
+      said: `密码是 ${SECRET_PASSWORD}`,
+      history: [],
+    },
+    {
+      id: "run:bash",
+      at: "2026-12-20T11:00:00.000Z",
+      tool: "bash",
+      said: "跑一下脚本",
+      history: [],
+    },
+    {
+      id: "run:before",
+      at: "2026-12-01T09:00:00.000Z",
+      tool: "browser",
+      said: "很久以前打开的",
+      history: [],
+    },
+  ];
+  for (const [index, use] of uses.entries()) {
+    const said = await putPayload(side, `payload-said-${index}`, use.said);
+    side.database
+      .prepare(
+        `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+          source_id, payload_ref, source_proof_ref, occurred_at)
+        VALUES (?, ?, ?, 'thread-browser', ?, 'user_message', 'fixture', ?, 'fixture-proof', ?)`,
+      )
+      .run(`trigger-${use.id}`, side.ownerId, side.agentId, `trigger-${use.id}`, said, use.at);
+    side.database
+      .prepare(
+        `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+          status, created_at, updated_at)
+        VALUES (?, ?, ?, 'thread-browser', 'session-browser', ?, 0, 'completed', ?, ?)`,
+      )
+      .run(use.id, side.ownerId, side.agentId, `trigger-${use.id}`, use.at, use.at);
+    side.database
+      .prepare(
+        `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+          content_ref, classification, committed_at, message_status, internal, run_id)
+        VALUES (?, ?, ?, 'thread-browser', 1, ?, 'owner', ?, 'private', ?, 'committed', 0, ?)`,
+      )
+      .run(`said-${index}`, side.ownerId, side.agentId, index + 1, said, use.at, use.id);
+    side.database
+      .prepare(
+        `INSERT INTO tool_call_observations (owner_id, agent_id, run_id, tool_call_id, tool,
+          outcome, duration_ms, occurred_at) VALUES (?, ?, ?, 'c1', ?, 'succeeded', 900, ?)`,
+      )
+      .run(side.ownerId, side.agentId, use.id, use.tool, use.at);
+    for (const [step, message] of use.history.entries()) {
+      const ref = await putPayload(side, `payload-step-${index}-${step}`, JSON.stringify(message));
+      side.database
+        .prepare(
+          `INSERT INTO run_payload_artifacts (owner_id, agent_id, run_id, purpose, operation_key,
+            payload_ref, content_digest, content_type, classification, created_at, history_sequence)
+          SELECT owner_id, agent_id, ?, 'runtime_history', ?, ref, content_digest,
+            'application/json', 'private', ?, ? FROM payloads WHERE ref = ?`,
+        )
+        .run(use.id, `message:${step}`, use.at, step + 1, ref);
+    }
+    for (const [step, envelope] of [
+      { role: "user" },
+      { role: "assistant", servedModel: "claude-2/first" },
+      { role: "assistant", servedModel: "claude-2/last" },
+      { role: "toolResult" },
+    ].entries()) {
+      const ref = await putPayload(
+        side,
+        `payload-trace-${index}-${step}`,
+        JSON.stringify({ ...envelope, phase: "ended" }),
+      );
+      side.database
+        .prepare(
+          `INSERT INTO trace_events (id, owner_id, agent_id, session_id, thread_id, run_id, sequence,
+            event_type, classification, payload_ref, occurred_at, recorded_at, record_json)
+          VALUES (?, ?, ?, 'session-browser', 'thread-browser', ?, ?, 'runtime.message', 'private',
+            ?, ?, ?, '{}')`,
+        )
+        .run(
+          `trace-${index}-${step}`,
+          side.ownerId,
+          side.agentId,
+          use.id,
+          step + 1,
+          ref,
+          use.at,
+          use.at,
+        );
+    }
+  }
+}
+
+async function prepare(
+  name: string,
+  seed: boolean,
+  seedChats = false,
+  seedTrace = false,
+  seedBrowser = false,
+) {
   const root = await mkdtemp(path.join(tmpdir(), `himawari-data-cli-${name}-`));
   roots.push(root);
   const stateRoot = path.join(root, "state");
@@ -218,8 +349,7 @@ async function prepare(name: string, seed: boolean, seedChats = false, seedTrace
   const secretDirectory = path.join(root, "secrets");
   await mkdir(secretDirectory, { mode: 0o700 });
   await writeFile(path.join(secretDirectory, "payload-kek.v1"), "11".repeat(32), { mode: 0o600 });
-  const database = openQualifiedDatabase(path.join(layout.data, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(path.join(layout.data, "product.sqlite"));
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -237,6 +367,7 @@ async function prepare(name: string, seed: boolean, seedChats = false, seedTrace
       directory: root,
     };
     if (seedTrace) await seedRunTrace(side);
+    if (seedBrowser) await seedBrowserUse(side);
     if (seedChats)
       await seedThread(side, "thread-cli", {
         title: "咖啡",
@@ -635,6 +766,52 @@ describe("data admin CLI", () => {
     expect(withoutSince.code).not.toBe(0);
     await expect(readdir(path.join(source.root, "a"))).rejects.toThrow();
     await expect(readdir(path.join(source.root, "b"))).rejects.toThrow();
+  });
+
+  it("[ADR-0392] export-browser-use --live lists what the owner said, the browser steps taken and the page they ended on, leaving out secrets, other tools and older runs", async () => {
+    const source = await prepare("browseruse", true, false, false, true);
+    const serviceLock = await acquireStateRootLock(path.join(source.root, "state"));
+    const base = [
+      "data",
+      "export-browser-use",
+      "--config",
+      source.configurationPath,
+      "--secret-dir",
+      source.secretDirectory,
+      "--operator",
+      "browser-walk",
+    ];
+    try {
+      const out = path.join(source.root, "browser-use");
+      const exported = await run([
+        ...base,
+        "--live",
+        "--since",
+        "2026-12-08T00:00:00Z",
+        "--out",
+        out,
+      ]);
+      expect(exported.code).toBe(0);
+      expect(JSON.parse(exported.lines.at(-1) ?? "{}")).toMatchObject({
+        counts: { uses: 1, withheld: 1, unreadable: 0 },
+      });
+      const text = await readFile(path.join(out, "browser-use.json"), "utf8");
+      expect(JSON.parse(text).uses).toEqual([
+        {
+          at: "2026-12-20T09:00:00.000Z",
+          said: "打开那个水果网站看看",
+          steps: [{ action: "open", url: "https://fruit.example/" }],
+          endedAt: "https://www.fruit.example/ja",
+          answeredBy: "claude-2/last",
+        },
+      ]);
+      expect(text).not.toContain(SECRET_PASSWORD);
+    } finally {
+      await serviceLock.release();
+    }
+    const refused = await run([...base, "--live", "--out", path.join(source.root, "a")]);
+    expect(refused.code).not.toBe(0);
+    await expect(readdir(path.join(source.root, "a"))).rejects.toThrow();
   });
 
   it("[EVAL-CHATS][reverse] --live is refused for anything but export-chats", async () => {

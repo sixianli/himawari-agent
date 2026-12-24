@@ -1,24 +1,29 @@
 #!/bin/bash
 set -euo pipefail
-[[ "$#" == 4 ]] || { echo "usage: sudo bash start-eval-computers.sh <node> <image digest> <socket group id> <work directory>" >&2; exit 64; }
+[[ "$#" == 5 ]] || { echo "usage: sudo bash start-eval-computers.sh <node> <image digest> <project image digest> <socket group id> <work directory>" >&2; exit 64; }
 [[ "$(id -u)" == 0 ]] || { echo "EVAL_COMPUTERS_NEEDS_ROOT" >&2; exit 77; }
 node_bin="$1"
 digest="$2"
-group_id="$3"
-work="$4"
+project_digest="$3"
+group_id="$4"
+work="$5"
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 settings="$repo/scripts/operations/computers/settings.json"
-[[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "EVAL_COMPUTERS_IMAGE_DIGEST_INVALID $digest" >&2; exit 2; }
-mkdir -p "$work/state" "$work/socket"
+for image in "$digest" "$project_digest"; do
+  [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "EVAL_COMPUTERS_IMAGE_DIGEST_INVALID $image" >&2; exit 2; }
+done
+mkdir -p "$work/state" "$work/socket" "$work/models"
 chmod 0700 "$work/state"
+chown "${SUDO_UID:-0}:$group_id" "$work/models"
+chmod 0750 "$work/models"
 config="$work/config.json"
 socket="$work/socket/computers.sock"
-/usr/bin/python3 -I - "$settings" "$digest" "$group_id" "$work/state" "$socket" "$config" <<'PY'
+/usr/bin/python3 -I - "$settings" "$digest" "$project_digest" "$group_id" "$work/state" "$socket" "$work/models/project-models.sock" "$config" <<'PY'
 import json
 import sys
 
-settings_path, digest, group_id, state, socket, out = sys.argv[1:7]
+settings_path, digest, project_digest, group_id, state, socket, relay, out = sys.argv[1:9]
 computer = json.load(open(settings_path))["computer"]
 config = {
     "schemaVersion": "user-computers.v1",
@@ -35,6 +40,11 @@ config = {
     "stopGraceSeconds": computer["stopGraceSeconds"],
     "beforeStop": computer["beforeStop"],
     "hostPaths": {"runtimeRoots": ["/tmp"], "seedRoots": ["/tmp"]},
+    "projects": {
+        "image": {"reference": None, "digest": project_digest},
+        "relaySocket": relay,
+        **computer["projects"],
+    },
 }
 with open(out, "w") as handle:
     json.dump(config, handle, indent=2)

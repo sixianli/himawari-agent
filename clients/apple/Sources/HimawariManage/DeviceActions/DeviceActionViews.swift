@@ -24,16 +24,69 @@ struct ApprovalCard: View {
             confirm: ConsentChoice(label: ApprovalWords.confirm(approval)) { respond(true, allowFor) }
         ) {
             Button(action: open) {
-                ConsentHeading(title: approval.title, lines: [approval.display?.bodyPreview].compactMap { $0 })
+                ConsentHeading(title: approval.title, lines: approval.display?.card == nil ? [approval.display?.bodyPreview].compactMap { $0 } : [])
             }
             .buttonStyle(.pressable)
             .accessibilityHint(Text(L.text("approval.open")))
         } extra: {
+            if let card = approval.display?.card { ApprovalCardFacts(card: card) }
             if approval.changesFile, let heldFiles {
                 HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
             }
             AllowancePicker(approval: approval, days: allowanceDays, selection: $allowFor)
         }
+    }
+}
+
+struct ApprovalCardFacts: View {
+    let card: PendingApproval.Card
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ApprovalRows(rows: card.rows)
+            ForEach(Array(card.warnings.enumerated()), id: \.offset) { _, warning in
+                Text(warning)
+                    .hmType(DesignTokens.TypeScale.secondary)
+                    .foregroundStyle(Color.hmCaution)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("approval.warning")
+            }
+        }
+    }
+}
+
+struct ApprovalRows: View {
+    let rows: [PendingApproval.Card.Row]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 16) {
+                        label(row)
+                        Spacer(minLength: 0)
+                        value(row).lineLimit(1)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        label(row)
+                        value(row).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func label(_ row: PendingApproval.Card.Row) -> some View {
+        Text(row.label)
+            .hmType(DesignTokens.TypeScale.secondary)
+            .foregroundStyle(Color.hmMuted)
+    }
+
+    private func value(_ row: PendingApproval.Card.Row) -> some View {
+        Text(row.value)
+            .hmType(DesignTokens.TypeScale.secondary)
+            .foregroundStyle(Color.hmText)
     }
 }
 
@@ -111,12 +164,12 @@ struct FailureNote: View {
 
 enum ApprovalWords {
     static func confirm(_ approval: PendingApproval) -> String {
-        let label = approval.confirmLabel?.localized() ?? ""
+        let label = approval.display?.card?.confirm ?? approval.confirmLabel?.localized() ?? ""
         return label.isEmpty ? L.text("approval.confirm") : label
     }
 
     static func decline(_ approval: PendingApproval) -> String {
-        let label = approval.declineLabel?.localized() ?? ""
+        let label = approval.display?.card?.decline ?? approval.declineLabel?.localized() ?? ""
         return label.isEmpty ? L.text("approval.deny") : label
     }
 }
@@ -335,6 +388,7 @@ public struct InlineApprovalCard: View {
         .task { await model.refresh() }
         .sheet(item: $detail) { approval in
             ApprovalDetailView(model: model, approval: approval, openThread: nil) { detail = nil }
+                .roomOnMac()
         }
     }
 
@@ -365,6 +419,7 @@ public struct BrowserSignInPresentation: ViewModifier {
         content.sheet(item: $approval) { shown in
             if let model, let signIn = shown.display?.handOver?.signIn {
                 BrowserSignInSheet(model: model, approval: shown, signIn: signIn) { approval = nil }
+                    .roomOnMac()
                     .onAppear { BrowserSignInTrace.logger.notice("shown approval=\(shown.id, privacy: .public)") }
             }
         }
@@ -475,7 +530,16 @@ public struct ApprovalDetailView: View {
                         .hmType(DesignTokens.TypeScale.caption)
                         .foregroundStyle(Color.hmMuted)
                 }
-                if let body {
+                if let card = approval.display?.card {
+                    ApprovalCardFacts(card: card)
+                    if !card.fields.isEmpty {
+                        RowSeparator()
+                        Text(L.text("approval.fields"))
+                            .hmType(DesignTokens.TypeScale.caption)
+                            .foregroundStyle(Color.hmMuted)
+                        ApprovalRows(rows: card.fields)
+                    }
+                } else if let body {
                     Text(body)
                         .hmType(DesignTokens.TypeScale.body)
                         .foregroundStyle(Color.hmText)

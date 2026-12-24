@@ -262,7 +262,7 @@ public final class AppModel {
             )
             let signedIn = try await attempt(SignInFlow(api: api, ceremony: passkeys), origin, device)
             guard signedIn.status == .active else { throw DeviceAPIError.invalidResponse }
-            let record = PairingRecord(origin: origin, deviceId: signedIn.id, status: .active, pairingNumber: "")
+            let record = PairingRecord(origin: origin, deviceId: signedIn.id, status: .active)
             try save(record)
             use(record)
             Haptics.shared.report(.pairingSucceeded)
@@ -323,6 +323,11 @@ public final class AppModel {
         self.store = store
     }
 
+    public func useDemoChat(_ chat: ChatStore, actions: DeviceActionsModel) {
+        self.chat = chat
+        self.actions = actions
+    }
+
     func useDemoSenses(_ senses: SensesModel, chat: ChatStore) {
         Self.connectRounds(senses, to: chat)
         self.senses = senses
@@ -365,6 +370,7 @@ public final class AppModel {
         senses?.suspend()
         senses = nil
         actions = nil
+        try? HandoverPhrases(store: vault.handoverStore()).forget()
         do {
             try (store ?? FileLocalStore.applicationSupport(named: "himawari-device")).retire()
             return true
@@ -390,7 +396,7 @@ public final class AppModel {
             let executor = DeviceActionExecutor(
                 transport: api,
                 journal: DeviceActionJournal(store: store),
-                handlers: AppleDeviceActions.handlers(),
+                handlers: AppleDeviceActions.handlers(healthIsOn: { SenseSwitches(store: store).state(.health).on }),
                 now: { [http = api.http] in http.correctedNow }
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store)

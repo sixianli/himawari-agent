@@ -95,7 +95,7 @@ entries.sort((a, b) => a.path.localeCompare(b.path));
 const list = path.join(output, "files.list");
 writeFileSync(list, entries.map((item) => item.path).join("\0") + "\0", { mode: 0o600, flag: "wx" });
 const archive = path.join(output, "node-modules.tar.gz");
-execFileSync("tar", ["--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "--hard-dereference", "--no-recursion", "-czf", archive, "-C", payload, "--null", "-T", list], { stdio: "pipe" });
+execFileSync("tar", ["--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "--hard-dereference", "--no-recursion", "--use-compress-program=gzip -1", "-cf", archive, "-C", payload, "--null", "-T", list], { stdio: "pipe" });
 const record = { schemaVersion: 2, scope: "whole-locked-node-modules", sourceHead: head, node: process.version, platform: `${process.platform}-${process.arch}`, packageLockSha256: hash(lockBytes), lockCheck: { method: "npm ls --all plus lock package identity readback", executable: process.execPath, args: npmArgs, exitCode: 0, outputSha256: hash(npmOutput) }, dependencyRoots, packages, entries, archive: { name: path.basename(archive), bytes: statSync(archive).size, sha256: hash(readFileSync(archive)) } };
 writeFileSync(path.join(output, "node-modules.json"), JSON.stringify(record, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 process.stdout.write(JSON.stringify({ output, scope: record.scope, packages: packages.length, entries: entries.length, lockCheckExitCode: 0, archive: record.archive }) + "\n");

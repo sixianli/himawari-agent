@@ -10,6 +10,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -53,8 +54,7 @@ describe("[WP-2] push outbox storage", () => {
   async function open() {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-web-push-"));
     directories.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -189,7 +189,7 @@ describe("[WP-2] push outbox storage", () => {
     }
   });
 
-  it("[WP-11] keeps one feedback row per delivered notification, first reaction wins, and outlives the outbox", async () => {
+  it("[WP-11] keeps the delivery record of a sent notification after the outbox row is pruned", async () => {
     const { stateRoot, repository, store } = await open();
     try {
       await store.enqueue({
@@ -218,50 +218,32 @@ describe("[WP-2] push outbox storage", () => {
       delivered("reminder:r1:x", "tag-r1", 2);
       delivered("run:r9:completed", "tag-r9", 1);
 
-      expect(
-        await store.recordReactions({
-          ...scope,
-          reactions: [
-            { tag: "tag-r1", reaction: "opened", occurredAt: T1 },
-            { tag: "tag-r1", reaction: "opened", occurredAt: T2 },
-            { tag: "tag-r9", reaction: "dismissed", occurredAt: "2026-10-26T11:00:00.000Z" },
-            { tag: "tag-r9", reaction: "opened", occurredAt: "2026-10-27T00:00:00.000Z" },
-            { tag: "tag-a2", reaction: "opened", occurredAt: T1 },
-            { tag: "unknown", reaction: "opened", occurredAt: T1 },
-          ],
-          now: T2,
-        }),
-      ).toBe(3);
       expect(await store.prune({ ...scope, expiredBefore: T2, limit: 200 })).toBe(3);
-      expect(await store.listFeedback({ ...scope, sentFrom: T0, limit: 50 })).toEqual([
-        {
-          sourceKey: "reminder:r1:x",
-          tag: "tag-r1",
-          kind: "reminder",
-          sourceRef: "reminder:r1:x",
-          threadId: null,
-          channel: "apns",
-          firstSentAt: T0,
-          devices: 2,
-          openedAt: T1,
-          dismissedAt: null,
-        },
-        {
-          sourceKey: "run:r9:completed",
-          tag: "tag-r9",
-          kind: "run",
-          sourceRef: "run:r9:completed",
-          threadId: "thread-9",
-          channel: "apns",
-          firstSentAt: T0,
-          devices: 1,
-          openedAt: T2,
-          dismissedAt: T0,
-        },
-      ]);
-      expect(await store.listFeedback({ ...scope, sentFrom: T1, limit: 50 })).toEqual([]);
       seed(stateRoot, (database) => {
         expect(database.prepare("SELECT count(*) FROM web_push_outbox").pluck().get()).toBe(0);
+        expect(
+          database
+            .prepare(
+              `SELECT source_key AS sourceKey, kind, thread_id AS threadId, first_sent_at AS sentAt,
+                 devices FROM web_push_feedback ORDER BY source_key`,
+            )
+            .all(),
+        ).toEqual([
+          {
+            sourceKey: "reminder:r1:x",
+            kind: "reminder",
+            threadId: null,
+            sentAt: T0,
+            devices: 2,
+          },
+          {
+            sourceKey: "run:r9:completed",
+            kind: "run",
+            threadId: "thread-9",
+            sentAt: T0,
+            devices: 1,
+          },
+        ]);
       });
     } finally {
       await repository.close();

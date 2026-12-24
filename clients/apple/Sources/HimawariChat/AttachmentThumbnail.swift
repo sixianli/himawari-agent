@@ -15,6 +15,10 @@ enum SentAttachment: Equatable {
         return photos + places + files
     }
 
+    var isPhoto: Bool {
+        if case .photo = self { true } else { false }
+    }
+
     var spokenKind: String {
         switch self {
         case .photo: L.text("chat.attachment.photo")
@@ -40,8 +44,10 @@ enum SentTiles {
         return max(0, (width - (count - 1) * DesignTokens.Chat.sentTileGap) / count)
     }
 
-    static func rows(count: Int) -> [[Int]] {
-        stride(from: 0, to: count, by: columns).map { start in Array(start..<min(start + columns, count)) }
+    static func rows(_ attachments: [SentAttachment], largeText: Bool) -> [[Int]] {
+        let tiled = largeText ? attachments.prefix(while: \.isPhoto).count : attachments.count
+        let grid = stride(from: 0, to: tiled, by: columns).map { start in Array(start..<min(start + columns, tiled)) }
+        return grid + (tiled..<attachments.count).map { [$0] }
     }
 }
 
@@ -53,17 +59,18 @@ struct SentAttachmentGrid: View {
     let attachments: [SentAttachment]
     let width: CGFloat
     @Environment(\.chatFileStatus) private var status
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var opened: OpenedAttachment?
     @State private var attempt = 0
 
     var body: some View {
         let side = SentTiles.side(forWidth: width)
         VStack(alignment: .trailing, spacing: DesignTokens.Chat.sentTileGap) {
-            ForEach(SentTiles.rows(count: attachments.count), id: \.self) { row in
+            ForEach(SentTiles.rows(attachments, largeText: typeSize.isAccessibilitySize), id: \.self) { row in
                 HStack(spacing: DesignTokens.Chat.sentTileGap) {
                     ForEach(row, id: \.self) { index in
                         TileButton { opened = OpenedAttachment(id: index) } label: {
-                            SentAttachmentTile(attachment: attachments[index], side: side, attempt: attempt)
+                            SentAttachmentTile(attachment: attachments[index], side: side, rowWidth: typeSize.isAccessibilitySize ? width : nil, attempt: attempt)
                         }
                         .accessibilityLabel(Text(attachments[index].spoken(at: index, of: attachments.count)))
                         .accessibilityValue(Text(spokenStatus(attachments[index])))
@@ -101,9 +108,39 @@ struct TileButton<Label: View>: View {
 struct SentAttachmentTile: View {
     let attachment: SentAttachment
     let side: CGFloat
+    var rowWidth: CGFloat?
     var attempt = 0
 
     var body: some View {
+        content
+            .background(Color.hmBubble)
+            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.sentTileRadius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.sentTileRadius, style: .continuous))
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let rowWidth, !attachment.isPhoto {
+            row
+                .padding(DesignTokens.Chat.sentPageGap)
+                .frame(width: rowWidth, alignment: .leading)
+                .frame(minHeight: side)
+        } else {
+            tile
+                .frame(width: side, height: side)
+        }
+    }
+
+    @ViewBuilder
+    private var row: some View {
+        switch attachment {
+        case .photo: EmptyView()
+        case let .place(place): PlaceRow(place: place, side: side)
+        case let .file(file): FileRow(attachment: file)
+        }
+    }
+
+    private var tile: some View {
         Group {
             switch attachment {
             case let .photo(photo):
@@ -115,10 +152,24 @@ struct SentAttachmentTile: View {
                 FileTile(attachment: file)
             }
         }
-        .frame(width: side, height: side)
-        .background(Color.hmBubble)
-        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.sentTileRadius, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.sentTileRadius, style: .continuous))
+    }
+}
+
+struct PictureBesideWords<Picture: View, Words: View>: View {
+    @ViewBuilder let picture: Picture
+    @ViewBuilder let words: Words
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: DesignTokens.Chat.sentPageGap) {
+                picture
+                words
+            }
+            VStack(alignment: .leading, spacing: DesignTokens.Chat.listGap) {
+                picture
+                words
+            }
+        }
     }
 }
 

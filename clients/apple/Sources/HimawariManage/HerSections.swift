@@ -10,6 +10,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
     case timers
     case passwords
     case noMoreAsking
+    case doneActions
     case about
     case developer
 
@@ -21,6 +22,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
         case .timers: .timers
         case .passwords: .passwords
         case .noMoreAsking: .noMoreAsking
+        case .doneActions: .doneActions
         case .about: .about
         case .developer: .developer
         }
@@ -44,6 +46,8 @@ public final class HerWorkspace {
     let memory: MemoryStore
     let quietHours: QuietHoursStore
     let timers: TimersStore
+    let doneActions: DoneActionsStore
+    let files: OwnerFilesStore
     let personal: PersonalStore
     let agents: AgentsStore
     let serverStatus: ServerStatusStore
@@ -62,7 +66,9 @@ public final class HerWorkspace {
         memory = MemoryStore(gateway: gateway)
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
-        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
+        doneActions = DoneActionsStore(gateway: gateway)
+        files = OwnerFilesStore(gateway: gateway, api: api)
+        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) })
         agents = AgentsStore(gateway: gateway)
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
@@ -85,6 +91,7 @@ public final class HerWorkspace {
         case .approvals: actions != nil
         case .notifications: quietHours.hours != nil
         case .timers: timers.phase != .unsupported
+        case .doneActions: doneActions.phase != .unsupported
         case .passwords: vaultCount != .unsupported && Self.vaultBuilt
         case .developer: developer.confirmed
         }
@@ -101,7 +108,7 @@ public final class HerWorkspace {
     private func countVault() async -> HerVaultCount {
         do {
             return .items(try await api.vaultSnapshot().items.count)
-        } catch DeviceAPIError.server(let status, _, _, _) where status == 404 {
+        } catch DeviceAPIError.server(let status, _, _) where status == 404 {
             return .unsupported
         } catch {
             return .unknown
@@ -122,7 +129,8 @@ public struct HerSectionView: View {
     private let removedThisDevice: () -> Void
     private let unsentMessages: () -> Int?
     private let messageOpener: DeveloperMessageOpener?
-    @State private var path: [HerPage.Page] = []
+    private let memoryOpening: MemoryRootView.Opening?
+    @State private var path: [HerPage.Page]
 
     public init(
         section: HerSection,
@@ -132,8 +140,12 @@ public struct HerSectionView: View {
         openChat: @escaping () -> Void,
         removedThisDevice: @escaping () -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
-        messageOpener: DeveloperMessageOpener? = nil
+        messageOpener: DeveloperMessageOpener? = nil,
+        opensMemoryBatch: [String]? = nil,
+        opensModels: Bool = false
     ) {
+        _path = State(initialValue: opensMemoryBatch != nil ? [.memory] : opensModels ? [.model] : [])
+        memoryOpening = opensMemoryBatch.map { .batch($0) }
         self.section = section
         self.workspace = workspace
         self.actions = actions
@@ -161,6 +173,7 @@ public struct HerSectionView: View {
         case .approvals:
             if let actions {
                 ApprovalsView(model: actions, openThread: { _ in openChat() }, close: openChat)
+                    .environment(\.heldFileStore, workspace.files)
             }
         case .personalization:
             PersonalizationPage(personal: workspace.personal)
@@ -174,13 +187,16 @@ public struct HerSectionView: View {
             #endif
         case .noMoreAsking:
             HerAllowancesPage(memory: workspace.memory, back: openChat)
+        case .doneActions:
+            DoneActionsPage(store: workspace.doneActions, files: workspace.files)
         case .about:
             AboutPage(server: workspace.server, status: workspace.serverStatus, showsChangelog: true, back: openChat)
         case .developer:
             DeveloperPage(
                 store: workspace.developer,
                 showsStatus: true,
-                messageOpener: messageOpener)
+                messageOpener: messageOpener,
+                push: { path.append(.developerScreen($0)) })
         }
     }
 
@@ -191,6 +207,8 @@ public struct HerSectionView: View {
             NamePage(store: workspace.personal) { path.leave(page) }
         case .model:
             ModelPage(store: workspace.personal) { path.leave(page) }
+        case .refusedModel(let ref):
+            RefusedModelPage(store: workspace.personal, modelRef: ref)
         case .appearance:
             AppearancePage()
         case .bubbleColor:
@@ -200,6 +218,7 @@ public struct HerSectionView: View {
         case .memory:
             MemoryRootView(
                 store: workspace.memory,
+                opening: memoryOpening,
                 rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
@@ -223,6 +242,12 @@ public struct HerSectionView: View {
             NotificationsPage(store: workspace.quietHours) { path.leave(page) }
         case .timer(let id):
             TimerDetailPage(store: workspace.timers, timerId: id) { path.leave(page) }
+        case .doneAction(let id):
+            DoneActionPage(store: workspace.doneActions, entryId: id)
+        case .doneActionBatch(let runId):
+            DoneActionBatchPage(store: workspace.doneActions, runId: runId)
+        case .doneActionFile(let id):
+            DoneActionFilePage(store: workspace.doneActions, files: workspace.files, entryId: id)
         case .device(let id):
             DevicePage(store: workspace.settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.leave(page) }
         case .serverStatus:
@@ -232,7 +257,7 @@ public struct HerSectionView: View {
         case .changelog:
             ChangelogPage()
         case .developerScreen(let route):
-            DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener)
+            DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener) { path.append(.developerScreen($0)) }
         default:
             EmptyView()
         }
