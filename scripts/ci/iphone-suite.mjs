@@ -1,5 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
@@ -420,6 +427,31 @@ function option(name) {
   return at > 0 ? process.argv[at + 1] : undefined;
 }
 
+export function suiteReport({ results, known, pullRequest = false }) {
+  const failed = failing(results);
+  const left = unfinished(results);
+  const lines = [
+    ...results
+      .filter((each) => each.state === "failed")
+      .map(
+        ({ unit, why }) =>
+          `IPHONE_SUITE_FAILED ${unit} ${why ?? ""}${known.has(unit) ? "（已知，等修）" : ""}`,
+      ),
+    ...left.map((unit) =>
+      pullRequest
+        ? `::notice title=ui-test-left-for-main::UI_TEST_LEFT_FOR_MAIN ${unit} 时间不够没跑，合并后的整套测试会跑`
+        : `IPHONE_SUITE_LEFT ${unit} 时间用完没跑完，换一台机器再跑`,
+    ),
+    `IPHONE_SUITE ran=${results.length - left.length} failed=${failed.length} left=${left.length} known=${failed.filter((unit) => known.has(unit)).length}`,
+  ];
+  const again = pullRequest ? failed : [...failed, ...left];
+  return {
+    lines,
+    failed: failed.length,
+    exitCode: again.every((unit) => known.has(unit)) ? 0 : 1,
+  };
+}
+
 async function main() {
   const units = JSON.parse(option("--units") ?? "[]");
   const known = new Set(JSON.parse(option("--known") ?? "[]"));
@@ -448,23 +480,14 @@ async function main() {
     ...(Number.isFinite(limitMs) ? { limitMs } : {}),
   });
   writeFileSync(path.join(out, "results.json"), `${JSON.stringify(results, null, 2)}\n`);
-  const failed = failing(results);
-  for (const result of results.filter((each) => each.state === "failed"))
-    process.stdout.write(
-      `IPHONE_SUITE_FAILED ${result.unit} ${result.why ?? ""}${known.has(result.unit) ? "（已知，等修）" : ""}\n`,
-    );
-  const left = unfinished(results);
-  for (const unit of left)
-    process.stdout.write(
-      until === undefined
-        ? `IPHONE_SUITE_LEFT ${unit} 时间用完没跑完，换一台机器再跑\n`
-        : `::notice title=ui-test-left-for-main::UI_TEST_LEFT_FOR_MAIN ${unit} 时间不够没跑，合并后的整套测试会跑\n`,
-    );
-  process.stdout.write(
-    `IPHONE_SUITE ran=${results.length - left.length} failed=${failed.length} left=${left.length} known=${failed.filter((unit) => known.has(unit)).length}\n`,
-  );
-  const again = until === undefined ? [...failed, ...left] : failed;
-  process.exitCode = again.every((unit) => known.has(unit)) ? 0 : 1;
+  const { lines, failed, exitCode } = suiteReport({
+    results,
+    known,
+    pullRequest: until !== undefined,
+  });
+  process.stdout.write(`${lines.join("\n")}\n`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `failed=${failed}\n`);
+  process.exitCode = exitCode;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main();

@@ -1564,7 +1564,11 @@ export class SqliteThreadOperations {
              t.source_type AS sourceType, u.turn_index AS turnIndex,
              EXISTS (SELECT 1 FROM run_coordination_checkpoints c WHERE c.run_id = r.id) AS started,
              EXISTS (SELECT 1 FROM run_execution_leases l WHERE l.run_id = r.id) AS leased,
-             EXISTS (SELECT 1 FROM approval_requests a WHERE a.run_id = r.id) AS waited
+             EXISTS (
+               SELECT 1 FROM approval_requests a
+               WHERE a.run_id = r.id
+                 AND json_extract(a.record_json, '$.policyAuthorization') IS NULL
+             ) AS waited
            FROM runs r
            JOIN triggers t ON t.id = r.trigger_id
            JOIN turns u ON u.run_id = r.id
