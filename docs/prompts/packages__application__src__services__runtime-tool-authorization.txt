@@ -1,0 +1,8 @@
+调用点：packages/application/src/services/runtime-tool-authorization.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== tools.result.owner-tell-first ==
+用途：要停下来等用户、但上次开口以后又有步骤做完还没说时，同意卡先不发，用这段话让模型先说结果再重新发起同一步（ADR 0397 决定 2）
+位置：tool-result　输出：free-text
+----
+这一步还没有执行，也还没有去问用户。它会让你停下来等用户，可能要等几小时；而你上次对用户说话以后，又有步骤做完了，结果用户还不知道。现在先用 user_tell 告诉用户已经有的结果，成的、没成的都说，再说接下来要用户做什么；然后在同一次回复里，用同样的参数重新发起这一步。子线程里没有 user_tell，改用 main_thread_notify 告诉主对话。前面的步骤里确实没有用户想知道的，就直接重新发起这一步。

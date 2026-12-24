@@ -43,7 +43,7 @@ const WALL_NOW = Date.now();
 const NOW = new Date(WALL_NOW + 30_000).toISOString();
 const EXPIRES_AT = new Date(WALL_NOW + 300_000).toISOString();
 const MAXIMUM_WAIT_MS = 10_000;
-const REVIEW_MODEL = "specialist";
+const REVIEW_MODEL = "review-model";
 const AUTHORITY = Object.freeze({
   product: Object.freeze({ deploymentId: DEPLOYMENT_ID, authorityEpoch: 1, fencingToken: 1 }),
   lease: Object.freeze({ leaseId: LEASE_ID, fencingToken: 1 }),
@@ -119,7 +119,7 @@ function reviewDescriptor(): ModelDescriptor {
     provider: "fixture",
     model: "review-fixture",
     version: "1",
-    routingClass: "specialist",
+    routingClass: "primary",
     priority: 1,
     disclosure: "trusted_remote",
     capabilities: ["text"],
@@ -162,18 +162,10 @@ function configuration(configured: boolean): ProductConfiguration {
     modelDescriptors: [
       generationDescriptor(),
       {
+        ...generationDescriptor(),
         ref: REVIEW_MODEL,
-        role: "specialist",
-        provider: "fixture",
         model: "review-fixture",
-        version: "1",
-        priority: 1,
         name: "fixture reviewer",
-        api: "typesafe-systemone",
-        disclosure: "trusted_remote",
-        secretRef: null,
-        capabilities: ["text"],
-        cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
       },
       {
         ref: "embedding",
