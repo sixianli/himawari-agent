@@ -2404,7 +2404,7 @@ checkpoint.run("run:c", null, "2026-12-10T00:36:00.000Z");`,
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toContain(
-      'OPS_AUTHORITY_LOST since="30 days ago" 2026-12-07T00:36:10.000Z|32100;',
+      'OPS_AUTHORITY_LOST since="30 days ago" 2026-12-07T00:36:10.000Z|32100|PRODUCTION_AUTHORITY_LOST;',
     );
     expect(child.stdout).toContain(
       'OPS_RUNS_CUT_SHORT [{"code":"EXECUTION_LEASE_RENEWAL_FAILED","status":"failed","n":2,"first":"2026-12-07T00:36:00.000Z","last":"2026-12-09T00:36:00.000Z"}]',
@@ -2706,6 +2706,7 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     "project-github-probe",
     "browser-errands",
     "browser-walk",
+    "speech-probe",
   ])(
     "does not start %s while a deploy, which restarts the computers service and walks the browser itself, holds the lock",
     async (action) => {
