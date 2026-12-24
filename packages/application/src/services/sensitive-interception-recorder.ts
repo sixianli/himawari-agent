@@ -1,6 +1,7 @@
 import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import type {
   SensitiveInterceptionObservation,
+  SensitiveInterceptionScope,
   SensitiveInterceptionStorePort,
 } from "../ports/sensitive-interceptions.js";
 import type { ModelEgressContext, ModelEgressSighting } from "./model-egress.js";
@@ -24,6 +25,10 @@ interface Pending {
   readonly at: string;
 }
 
+function scopeName({ ownerId, agentId }: SensitiveInterceptionScope): string {
+  return JSON.stringify([ownerId, agentId]);
+}
+
 export class SensitiveInterceptionRecorder {
   readonly #options: SensitiveInterceptionRecorderOptions;
   readonly #limit: number;
@@ -31,6 +36,7 @@ export class SensitiveInterceptionRecorder {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #writing: Promise<void> = Promise.resolve();
   #dropped = 0;
+  readonly #passwords = new Map<string, Promise<Set<string>>>();
 
   constructor(options: SensitiveInterceptionRecorderOptions) {
     this.#options = options;
@@ -61,11 +67,24 @@ export class SensitiveInterceptionRecorder {
     );
   };
 
+  readonly passwordsSeen = (scope: SensitiveInterceptionScope): Promise<ReadonlySet<string>> => {
+    const name = scopeName(scope);
+    const loaded = this.#passwords.get(name);
+    if (loaded !== undefined) return loaded;
+    const loading = this.#options.store
+      .passwordFingerprints({ ownerId: scope.ownerId, agentId: scope.agentId })
+      .then((stored) => new Set(stored));
+    this.#passwords.set(name, loading);
+    loading.catch(() => this.#passwords.delete(name));
+    return loading;
+  };
+
   observe(
     scope: { readonly ownerId: OwnerId; readonly agentId: AgentId },
     observations: readonly SensitiveInterceptionObservation[],
   ): void {
     if (observations.length === 0) return;
+    this.#rememberPasswords(scope, observations);
     let at: string;
     try {
       at = this.#options.now();
@@ -84,6 +103,20 @@ export class SensitiveInterceptionRecorder {
     } catch {
       return;
     }
+  }
+
+  #rememberPasswords(
+    scope: SensitiveInterceptionScope,
+    observations: readonly SensitiveInterceptionObservation[],
+  ): void {
+    const passwords = observations.filter(({ category }) => category === "password");
+    if (passwords.length === 0) return;
+    void this.passwordsSeen(scope).then(
+      (seen) => {
+        for (const { fingerprint } of passwords) (seen as Set<string>).add(fingerprint);
+      },
+      () => undefined,
+    );
   }
 
   flush(): Promise<void> {
@@ -110,7 +143,7 @@ export class SensitiveInterceptionRecorder {
       const batch = this.#queue.splice(0, WRITE_BATCH);
       const groups = new Map<string, Pending[]>();
       for (const item of batch) {
-        const key = JSON.stringify([item.ownerId, item.agentId]);
+        const key = scopeName(item);
         const group = groups.get(key);
         if (group) group.push(item);
         else groups.set(key, [item]);
@@ -128,9 +161,7 @@ export class SensitiveInterceptionRecorder {
         } catch (error) {
           try {
             this.#options.onWriteFailed?.(error);
-          } catch {
-            continue;
-          }
+          } catch {}
         }
       }
     }

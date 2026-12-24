@@ -23,10 +23,9 @@ public enum SenseItem: String, Codable, Sendable, CaseIterable, Identifiable {
     public var recordTypes: [String] {
         switch self {
         case .location: ["location.visit", "location.region"]
-        case .health: ["health.day", "health.sample"]
         case .photos: ["photo.asset", "photo.screenshot"]
         case .clipboard: ["clipboard.item"]
-        case .calendar, .contacts: []
+        case .calendar, .contacts, .health: []
         }
     }
 
