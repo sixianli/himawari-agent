@@ -7,6 +7,8 @@ export interface ProjectLineRecord {
   readonly requirementsRef: string | null;
   readonly checksThreadId: string | null;
   readonly reminders: number;
+  readonly repairsMain: boolean;
+  readonly afterThreadId: string | null;
   readonly createdAt: string;
 }
 
@@ -67,9 +69,14 @@ export interface ProjectStorePort {
       readonly projectId: string;
       readonly requirementsRef: string | null;
       readonly checksThreadId: string | null;
+      readonly repairsMain?: boolean;
+      readonly afterThreadId?: string;
       readonly now: string;
     },
   ): Promise<ProjectLineRecord>;
+  readBudget(
+    input: OwnerRuleScope & { readonly threadId: string },
+  ): Promise<{ readonly capMicros: number; readonly spentMicros: number } | undefined>;
   readLine(
     input: OwnerRuleScope & { readonly threadId: string },
   ): Promise<ProjectLineRecord | undefined>;

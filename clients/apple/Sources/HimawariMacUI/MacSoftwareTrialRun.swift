@@ -12,6 +12,7 @@ final class MacSoftwareTrialRun {
         case working(String)
         case waitingForPause(String)
         case done
+        case stopped
     }
 
     struct Problem: Error { let text: String }
@@ -23,6 +24,7 @@ final class MacSoftwareTrialRun {
     static let minutes = 30
     static let grantChecks = 900
     static let windowChecks = 40
+    static let smallestWindow = 100.0
     static let saveAttempts = 3
     static let repeatedSaves = 5
     static let checkPause = Duration.milliseconds(500)
@@ -56,10 +58,10 @@ final class MacSoftwareTrialRun {
             report.problem = String(describing: error)
         }
         await watch.end()
-        report.typing = .init(pressedOnKeyboard: watch.pressed, sentByTheTrial: watch.sent, arrivedInOurWindow: watch.arrived, repeats: watch.repeats, focusLosses: watch.losses, lost: watch.lost, window: watch.windowChanges)
+        report.typing = .init(pressedOnKeyboard: watch.pressed, sentByTheTrial: watch.sent, arrivedInOurWindow: watch.arrived, repeats: watch.repeats, pressedDuringMenus: report.typing.pressedDuringMenus, focusLosses: watch.losses, lost: watch.lost, window: watch.windowChanges)
         report.pointerMovedWithoutTheMouse = watch.pointerMovedAlone
         try? report.write(to: folder.appendingPathComponent("report.json"))
-        phase = .done
+        phase = report.problem == nil && report.steps.allSatisfy(\.passed) ? .done : .stopped
     }
 
     private func waitForGrants() async throws {
@@ -127,7 +129,11 @@ final class MacSoftwareTrialRun {
         let wasRunning = isRunning(app)
 
         let opened = try await driver.call("launch_app", ["bundle_id": .string(app), "urls": .array([.string(file.path)])])
-        guard let pid = opened.details["pid"]?.integer, let window = try await window(driver, pid: pid, titled: stem) else {
+        guard let pid = opened.details["pid"]?.integer else { throw Problem(text: "TextEdit did not open: \(opened.text)") }
+        defer {
+            if !wasRunning { NSRunningApplication(processIdentifier: pid_t(pid))?.terminate() }
+        }
+        guard let window = try await window(driver, pid: pid, titled: stem) else {
             throw Problem(text: "no TextEdit window for our file: \(opened.text)")
         }
         try await step(driver, app, "type into the text") {
@@ -155,12 +161,8 @@ final class MacSoftwareTrialRun {
             let now = try await self.text(driver, window).trimmingCharacters(in: .newlines)
             return (nil, now.count == before.count + Self.repeatedSaves)
         }
-        if wasRunning {
-            if let close = try await elements(driver, window).first(where: { $0.subrole == "AXCloseButton" })?.token {
-                _ = try await driver.call("click", Self.aim(window, close))
-            }
-        } else {
-            NSRunningApplication(processIdentifier: pid_t(pid))?.terminate()
+        if wasRunning, let close = try await elements(driver, window).first(where: { $0.subrole == "AXCloseButton" })?.token {
+            _ = try await driver.call("click", Self.aim(window, close))
         }
     }
 
@@ -249,8 +251,11 @@ final class MacSoftwareTrialRun {
 
     private func window(_ driver: MacDriver, pid: Int, titled title: String?) async throws -> MacWindow? {
         for _ in 0..<Self.windowChecks {
-            let windows = try await driver.call("list_windows", ["pid": .number(Double(pid))]).windows
-            if let found = windows.first(where: { window in title.map { window.title.contains($0) } ?? (window.frame.height > 100) }) { return found }
+            for window in try await driver.call("list_windows", ["pid": .number(Double(pid))]).windows where window.frame.height > Self.smallestWindow {
+                guard let title else { return window }
+                let answer = try await driver.call("get_window_state", Self.aim(window, nil, ["tree_format": .string("elements"), "include_screenshot": .bool(false), "max_elements": .number(1)]))
+                if answer.windowTitle?.contains(title) == true { return window }
+            }
             try await Task.sleep(for: Self.checkPause)
         }
         return nil
