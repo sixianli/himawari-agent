@@ -8,13 +8,17 @@ const result = {
   fileName: "himawari-export-2026-11-12.zip",
   sizeBytes: 22,
   sha256: "0".repeat(64),
+  messages: 0,
+  files: 0,
+  actions: 0,
   memories: 0,
   rules: 0,
   withheld: 0,
+  leftOut: 0,
   expiresAt: "2026-11-12T00:10:00.000Z",
 };
 
-const progress = { textsRead: 2, textsTotal: 5 };
+const progress = { textsRead: 2, textsTotal: 5, stage: "chats" };
 
 function rejects(message: Record<string, unknown>) {
   expect(() => gatewayV2MessageSchema.parse(message)).toThrow(ContractValidationError);
@@ -40,13 +44,21 @@ describe("data export gateway messages", () => {
     expect(gatewayV2MessageSchema.parse(snapshot({})).type).toBe("data.export.status.snapshot");
   });
 
+  it("asks for the latest export without an id, and carries no id only when there is none", () => {
+    gatewayV2MessageSchema.parse(fixture("query", "data.export.status.read", { exportId: null }));
+    const none = { state: "none", startedAt: null, finishedAt: null, result: null };
+    gatewayV2MessageSchema.parse(snapshot({ ...none, exportId: null }));
+    rejects(snapshot(none));
+    rejects(snapshot({ exportId: null }));
+  });
+
   it("accepts real progress while running", () => {
     gatewayV2MessageSchema.parse(snapshot({ state: "running", result: null, progress }));
     gatewayV2MessageSchema.parse(
       snapshot({
         state: "running",
         result: null,
-        progress: { textsRead: 5, textsTotal: 5 },
+        progress: { textsRead: 5, textsTotal: 5, stage: "memory" },
       }),
     );
   });
@@ -61,6 +73,10 @@ describe("data export gateway messages", () => {
     [
       "an unknown total",
       { state: "running", result: null, progress: { ...progress, textsTotal: null } },
+    ],
+    [
+      "an unknown stage",
+      { state: "running", result: null, progress: { ...progress, stage: "uploading" } },
     ],
     [
       "a percentage instead of counts",

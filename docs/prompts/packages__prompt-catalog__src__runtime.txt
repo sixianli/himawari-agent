@@ -1,0 +1,20 @@
+调用点：packages/prompt-catalog/src/runtime.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== time-zone.owner-local-time ==
+用途：说明旁边的时间是用户当地时间
+位置：background　输出：free-text
+----
+用户当地时间
+
+== time-zone.owner-local-time-unknown ==
+用途：还没有任何设备报过时区时，代替“用户当地时间”这句说明
+位置：background　输出：free-text
+----
+用户在哪个时区还不知道，这里的时间都按 UTC 给
+
+== time-zone.owner-unknown ==
+用途：还没有任何设备报过时区时，写在本来放用户时区名的地方
+位置：background　输出：free-text
+----
+还不知道，这里的时间都按 UTC 给

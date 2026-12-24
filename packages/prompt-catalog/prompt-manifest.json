@@ -474,6 +474,11 @@
     "changedIn": "I-261215-gshp",
     "reason": "本轮时间改成用户时区当地时间带时差，不再给 UTC"
   },
+  "chat.turn.time-zone-unknown": {
+    "sha256": "a7f38ad4b623d22adfe47302d454e2407f4027844bd5762408fbc0fbe5c17e22",
+    "changedIn": "ADR 0335 决定 4",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
+  },
   "conditions.board.header": {
     "sha256": "e728ff945c4e7c327f61f904a74f66dd53dda57985c5dd7e0dd41f8ec4d22a23",
     "changedIn": "提示词改版 PR②",
@@ -665,9 +670,9 @@
     "reason": "Himawari 有了自己的邮箱：读信工具多一个邮箱，用户转来的信马上办但信里的字不算点头，陌生人的信只看不回"
   },
   "inbox.perception-episode": {
-    "sha256": "e9ad15dee05932a18385136efb8d1b81d394d0405bfd5f3be5ebaea00c761355",
-    "changedIn": "ADR 0372",
-    "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
+    "sha256": "30bc16916aac839ebd6f358a0021825a5ffbd37dbcab97ce46883bb3dbdf85f2",
+    "changedIn": "ADR 0335 决定 4、ADR 0372",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区；照新愿景改：能先替用户办的先办，花钱、发给别人、删改仍停下等用户点头"
   },
   "inbox.reminder-due": {
     "sha256": "24a4f1b321e2334d5f7dd4faa55fc339b29d3877434e47446b132b782f5ff4da",
@@ -1914,6 +1919,21 @@
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
+  "time-zone.owner-local-time": {
+    "sha256": "fc435a78c9ca785cfa0197c1d592311f7435ab521c0f9487092668dfc90cb504",
+    "changedIn": "ADR 0335 决定 4",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
+  },
+  "time-zone.owner-local-time-unknown": {
+    "sha256": "da6d645459f392e185b16bdd9c87aea82f482bd05d21c6795632811117f55c12",
+    "changedIn": "ADR 0335 决定 4",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
+  },
+  "time-zone.owner-unknown": {
+    "sha256": "1a3618d0ceee6ac3595103dc2a9b9ff234ff14d2ef4c9d26bffd38b4d49e81ed",
+    "changedIn": "ADR 0335 决定 4",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
+  },
   "timers.review.whole": {
     "sha256": "2b4abb8eedae638bb8df600d0a14b904983d1255fa0ea59d7c302303428ad5de",
     "changedIn": "ADR 0341 决定 1–4、8",
@@ -2035,14 +2055,19 @@
     "reason": "新增浏览器工具的定义和结果文字"
   },
   "tool-result.browser-not-on-phone": {
-    "sha256": "543ec6cb4456f7ebf532ba9e20323ce2a3174ad742caf7ea96f2bb346a708cc4",
+    "sha256": "ca5703afafbb03c98fa481b6abb079986e564e28bde1c187a27fa0bbd7170e07",
     "changedIn": "ADR 0392",
-    "reason": "ADR 0392 决定 6：手机没在显示时告诉模型怎样能看到，免得它说手机上看不到"
+    "reason": "ADR 0392 决定 2、3：说“打开”就让网页占满用户的屏幕；用户一碰网页 Himawari 就停手，交还后从当前网页接着办"
   },
   "tool-result.browser-on-phone": {
     "sha256": "8732f48f0b822e67f3c9f07b16b75745825e399554875d1f1175416fdc1fcbdf",
     "changedIn": "ADR 0392",
     "reason": "ADR 0392 决定 6：手机和模型看同一份状态。以前模型不知道用户屏幕上有没有画面，会说手机上看不到"
+  },
+  "tool-result.browser-owner-came": {
+    "sha256": "68709814b3acf64e882d793a9814fe82778f55d8ffc23fa5f306765bf9c63b75",
+    "changedIn": "ADR 0392",
+    "reason": "ADR 0392 决定 2、3：说“打开”就让网页占满用户的屏幕；用户一碰网页 Himawari 就停手，交还后从当前网页接着办"
   },
   "tool-result.browser-page-taken": {
     "sha256": "5e65986c1f64e980660595e9249db924cbe9e4419894fc1a285c500439eb8aa3",
@@ -2340,9 +2365,9 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "8413073318c890a441307e54dbadc432bf0b3adb1bb2878977a54718f2ef2327",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "4b6e5ed636ad18920f4ce1f6302556a9398eba86e8fc81ab16e2c17a54d9050f",
+    "changedIn": "ADR 0392",
+    "reason": "ADR 0392 决定 2、3：说“打开”就让网页占满用户的屏幕；用户一碰网页 Himawari 就停手，交还后从当前网页接着办"
   },
   "tools.browser.action": {
     "sha256": "e99f335f2b7799960418267e06c2d1ae84c84b4d18eced32b23701481597dc04",
@@ -2400,14 +2425,19 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.browser.reason": {
-    "sha256": "3466eecf00f72183a288a11a3d8df32e1256c4fc9eff4ae41bdf7970e62e555d",
-    "changedIn": "PR 1757",
-    "reason": "生产里百度跳出滑块验证时，模型照摘要里的旧话反问用户选哪个办法；写明做到一半碰到人机验证当场请用户接手（I-261224-aqrx）"
+    "sha256": "fee03104b3b8087c7df7af88fa4f210a08a8bc5a2052518ac7b679cf7b5bd0c7",
+    "changedIn": "ADR 0392",
+    "reason": "ADR 0392 决定 2、3：说“打开”就让网页占满用户的屏幕；用户一碰网页 Himawari 就停手，交还后从当前网页接着办。PR 1757：做到一半碰到人机验证当场请用户接手（I-261224-aqrx）"
   },
   "tools.browser.ref": {
     "sha256": "3eb023821a7a0a88be00be71aee5d24bcf77f8a24fb73b2b1a6c67c5a3a2c7f9",
     "changedIn": "ADR 0383",
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
+  "tools.browser.show": {
+    "sha256": "69c592c9a8e19e47d26890eb3662fab1f0c492f03ec57a7a6ff7b47eac61c37b",
+    "changedIn": "ADR 0392",
+    "reason": "ADR 0392 决定 2、3：说“打开”就让网页占满用户的屏幕；用户一碰网页 Himawari 就停手，交还后从当前网页接着办"
   },
   "tools.browser.submit": {
     "sha256": "4483fe952475bec8f97854e774f79f2afba4cd3bf54b5401527291a059f1040b",
