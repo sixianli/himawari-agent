@@ -160,9 +160,12 @@ function exaPart(
   page: string,
   { offset = 0, maxCharacters = 20_000 }: { offset?: number; maxCharacters?: number },
 ) {
-  let end = Math.min(page.length, offset + maxCharacters);
-  while (Buffer.byteLength(exaHeader + page.slice(offset, end)) > partBytes - 160) end -= 1;
-  if (/[\uD800-\uDBFF]/.test(page[end - 1] ?? "")) end -= 1;
+  const wanted = page.slice(offset, offset + maxCharacters).replace(/[\uD800-\uDBFF]$/, "");
+  const room = partBytes - 160 - Buffer.byteLength(exaHeader);
+  const shownText = new TextDecoder().decode(Buffer.from(wanted).subarray(0, room), {
+    stream: true,
+  });
+  const end = Math.min(page.length, offset + shownText.length);
   if (offset > page.length)
     return `${exaHeader}[Offset ${offset} is past the end of this page, which has ${page.length} characters.]`;
   const next =
@@ -173,7 +176,7 @@ function exaPart(
     offset === 0 && end === page.length
       ? ""
       : `\n\n[Showing characters ${offset} to ${end}. ${next}]`;
-  return `${exaHeader}${page.slice(offset, end)}${shown}`;
+  return `${exaHeader}${shownText}${shown}`;
 }
 
 const exaInParts = (page: string, broken: (offset: number) => boolean = () => false) =>
