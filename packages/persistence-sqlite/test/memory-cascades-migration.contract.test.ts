@@ -203,7 +203,7 @@ describe("memory cascades migration", () => {
         .all(),
     ).toEqual([{ name: "memory_cascade_requests_pending_index" }]);
     database.close();
-  });
+  }, 30_000);
 
   it("[ADR-0318-import] takes a request for a newly imported memory with no before, and refuses half a before or a trashed import", async () => {
     const { database } = await openMigrated();

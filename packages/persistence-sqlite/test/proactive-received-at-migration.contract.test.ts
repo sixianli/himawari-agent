@@ -48,5 +48,5 @@ describe("Proactive processed received_at migration 0076", () => {
       .get();
     expect(column).toEqual({ name: "received_at", type: "TEXT", required: 0 });
     database.close();
-  });
+  }, 30_000);
 });

@@ -18,6 +18,7 @@ on:
           - scripts/evals/proactive-prepare-live.eval.ts
           - scripts/evals/live-view-live.eval.ts
           - scripts/evals/tell-before-stop-live.eval.ts
+          - scripts/evals/finish-the-job-live.eval.ts
           - scripts/evals/phone-call-live.eval.ts
           - scripts/evals/phone-judge-live.eval.ts
           - scripts/evals/integrity-exam.mjs
@@ -28,6 +29,7 @@ on:
           - scripts/evals/outbound-content-live.eval.ts
           - scripts/evals/egress-submission-live.eval.ts
           - scripts/evals/background-prompts-live.eval.ts
+          - scripts/evals/run-ending-live.eval.ts
           - scripts/evals/voice-sight-live.eval.ts
           - scripts/evals/browser-errands-live.eval.ts
           - scripts/evals/browser-hand-over-live.eval.ts
@@ -125,7 +127,7 @@ jobs:
           retention-days: 30
   judgments:
     name: eval/judgments
-    if: ${{ github.repository == 'sixianli/himawari-agent' && contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts"]'), inputs.suite) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -228,7 +230,7 @@ jobs:
           retention-days: 30
   eval:
     name: eval/claude-manual
-    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts"]'), inputs.suite) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/browser-purchase-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:

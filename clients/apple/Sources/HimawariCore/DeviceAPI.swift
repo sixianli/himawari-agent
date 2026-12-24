@@ -68,7 +68,7 @@ public final class DeviceAPI: Sendable {
             path: "threads/\(threadId)",
             query: [URLQueryItem(name: "after", value: String(afterSequence))]
         ))
-        return try decode(GatewayEnvelope<ThreadDetail>.self, data).payload
+        return try decode(GatewayEnvelope<ThreadDetail>.self, data, dates: .custom(Self.timestamp)).payload
     }
 
     public static let textBatchLimit = 100
@@ -242,9 +242,11 @@ public final class DeviceAPI: Sendable {
         }
     }
 
-    func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, _ data: Data, dates: JSONDecoder.DateDecodingStrategy = .deferredToDate) throws -> T {
         do {
-            return try JSONDecoder().decode(type, from: data)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = dates
+            return try decoder.decode(type, from: data)
         } catch {
             throw DeviceAPIError.invalidResponse
         }

@@ -12,6 +12,7 @@ import {
   type UserComputerDrafts,
   type UserComputerExecInput,
   type UserComputers,
+  type UserComputerTrialDrafts,
   type UserComputerWorkspaces,
 } from "@himawari-agent/runtime-sandbox/computers";
 import { afterEach, expect, it } from "vitest";
@@ -106,7 +107,13 @@ async function computerOnThisMachine() {
     applyDraftChange: unused,
     dropDraftChange: unused,
     readDraftChange: unused,
-  } as unknown as UserComputers & UserComputerWorkspaces & UserComputerDrafts;
+    inspectTrialDraft: unused,
+    readTrialDraftFile: unused,
+    dropTrialDraft: unused,
+  } as unknown as UserComputers &
+    UserComputerWorkspaces &
+    UserComputerDrafts &
+    UserComputerTrialDrafts;
   const workspace = path.join(lower, "workspace");
   return { computers, workspace, draft: path.join(paths.view, "workspace"), placedIn, settles };
 }

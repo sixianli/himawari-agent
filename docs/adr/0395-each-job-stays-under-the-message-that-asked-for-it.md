@@ -6,7 +6,7 @@ approved_version: "10f207f3f2d3"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDAMumWNaQSV9k2b4SwweYg"
 approved_at: "2026-12-23T07:39:11Z"
 approved_choice: "同意，照原型改"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md, docs/adr/0386-the-developer-pages-answer-one-decision-each.md"
@@ -27,6 +27,7 @@ verified_at: "b7dffbeefac7eef8dad1bf19f7e62009c82077e6"
 - [根因：为什么修过几次还会再出现](#root-cause)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation)
 - [两件同时动手，会不会互相弄坏](#side-by-side)
 - [会删掉的旧代码](#removed)
 - [和别的线程怎么分工](#other-threads)
@@ -149,6 +150,25 @@ flowchart LR
 9. **没做成的随时能在原处再试。** 不用你重打，也不多发一条一样的话。
 10. **等了多久、在等哪一件，当场记下。** 每一轮几点收到、几点真正开始、中间在等哪一件，服务器当场记，不事后推算。聊天里的“在排队”和开发者页都读这一份；开发者页把“排队”和“准备”分成两行，“准备”只算真正开始以后。因为别的活多等了 8 秒以上（读配置），自动记成事故，不等你来发现。
 
+<a id="implementation"></a>
+
+## 实现对照
+
+四步的代码都写完了；在生产上读回、在 iPhone 上照下面的表验收完，开头的 `implementation` 才改成做完。
+
+| 决定 | 状态 | 证明 |
+| --- | --- | --- |
+| 1 | 已做 | `test/integration/round-progress.test.ts`；`test/integration/subthreads.test.ts`「ties every subthread, and the round that reports back, to the message that asked for it」 |
+| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`（随机 300 种先后）；`clients/apple/Tests/HimawariCoreTests/ProcessLineTests.swift` 的 `theServersSixLinesReadBackAndOnlyWorkingCarriesAStartTime` |
+| 3 | 已做 | `test/integration/round-progress.test.ts`「says it is doing a failed step again, and REVERSE: not when the next step is a different one」 |
+| 4 | 已做。回答已经说完、只在整理较早的对话时来了新的一句，就放弃这次整理，先把回答存好再答新的一句 | `test/integration/side-by-side-rounds.test.ts`（随机 200 种先后）；`test/integration/owner-messages-inbox.test.ts`；`packages/runtime-pi/test/prompt-prefix.compat.test.ts` |
+| 5 | 已做 | `test/integration/subthreads.test.ts`「passes the owner's own words to the job in the background, now and again after a restart, once each」；工具是 `background_job_tell` |
+| 6 | 已做 | 文件由 I-261223-xkg9 的线程做：`test/qualification/draft-saves-qualification.ts`；网页由共用浏览器的线程做，每件事一个标签页 |
+| 7 | 已做 | `test/integration/side-by-side-rounds.test.ts`；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift` 的 `anAnswerToAnEarlierQuestionQuotesItAndTheAnswerRightBelowItsQuestionDoesNot` |
+| 8 | 已做 | `clients/apple/Tests/HimawariCoreTests/OngoingWorkTests.swift`；`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift` |
+| 9 | 已做 | `test/integration/round-progress.test.ts`「tries a failed round again under the same words, adds no message, and puts one round in its place」 |
+| 10 | 已做 | `scripts/operations/prep-time-gate.mjs`；`apps/agent-service/test/developer-run-screens.unit.test.ts`「[ADR-0395] shows the wait for an earlier job on its own line, names that job, and counts only what follows as preparing」。你发的话按 8 秒查；邮件这类后台来的事按 68 秒查，因为决定 4 让它们等满 1 分钟才让 |
+
 <a id="side-by-side"></a>
 
 ## 两件同时动手，会不会互相弄坏
@@ -175,8 +195,8 @@ flowchart LR
 | --- | --- | --- |
 | `Execution.swift` 的 `TranscriptLayout.entries` | 把没做完的轮接到最底下的循环，没做成、停了的单独分支 | 进度跟着那句话一起画 |
 | `Execution.swift` 的 `ProcessLine` | `startedAt`，从步骤记录推状态的那段，上一步没成时多出来的那一行 | 服务器给的一种样子 |
-| `ChatStore.swift` | 正在写的字“一个对话一份”，取最后一轮的 `latestProcessLine` | 每一轮各存各的 |
-| `ChatRows.swift` 的 `approvalSpots` | 找不到位置就放最底下 | 跟着那句话 |
+| `ChatStore.swift` | 正在写的字“一个对话一份”，取最后一轮的 [`latestProcessLine`](https://github.com/sixianli/himawari-agent/blob/b7dffbeefac7eef8dad1bf19f7e62009c82077e6/clients/apple/Sources/HimawariChat/ChatStore.swift) | 每一轮各存各的 |
+| [`ChatRows.swift` 的 `approvalSpots`](https://github.com/sixianli/himawari-agent/blob/b7dffbeefac7eef8dad1bf19f7e62009c82077e6/clients/apple/Sources/HimawariChat/ChatRows.swift) | 找不到位置就放最底下 | 跟着那句话 |
 | 开发者页 `run-spans.ts` 的“准备” | 从收到算到第一次问模型 | 从真正开始算；前面单独一行“排队” |
 | `sqlite-run-dispatch-operations.ts` 两处、`sqlite-thread-operations.ts` 的 `foldOwnerRuns` | 等同意、只剩后台命令、中间隔着一轮，三处各写一遍的例外 | 一个“已让到后台”的标记 |
 | `production-inbox-delivery.ts` 第 267 行和 `#ownerWaiting` | 有一轮没结束就退回去等 | 不算“已让到后台”的那轮 |

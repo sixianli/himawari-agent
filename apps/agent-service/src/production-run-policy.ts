@@ -3,7 +3,9 @@ import {
   ApplicationPortError,
   type CapabilityExecutionHandleStorePort,
   type ClockPort,
+  closestThinkingLevel,
   type DataClassification,
+  defaultThinkingLevel,
   type HostDirectoryGrant,
   hostDirectoryGrantStateKey,
   type IdGeneratorPort,
@@ -44,7 +46,7 @@ import {
   SUBTHREAD_IDENTITY,
 } from "@himawari-agent/prompt-catalog";
 import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
-import { type SkillCatalogEntry, skillIndexText } from "./production-skills.js";
+import type { MainModelChoice } from "./main-model.js";
 import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
 
 export function createProductionRunPolicy(options: {
@@ -54,6 +56,8 @@ export function createProductionRunPolicy(options: {
   readonly handles: Pick<CapabilityExecutionHandleStorePort, "listRunExecutionHandles">;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
+  readonly mainModel?: { forRun(): Promise<MainModelChoice> };
+  readonly thinkingLevelsOf?: (modelRef: string) => readonly string[];
   readonly workspaceRoot?: () => Promise<string | null>;
   readonly sandboxCommands?: () => Promise<SandboxCommandInventory>;
   readonly statusBoard?: (input: {
@@ -70,7 +74,11 @@ export function createProductionRunPolicy(options: {
   readonly unhandledBoard?: (threadId: string) => Promise<string | undefined>;
   readonly missedBoard?: (threadId: string) => Promise<string | undefined>;
   readonly reviewBoard?: (threadId: string) => Promise<string | undefined>;
-  readonly skills?: readonly SkillCatalogEntry[];
+  readonly owedBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly skillIndex?: (
+    contextWindow: number | undefined,
+    runId: RunExecutionSource["runId"],
+  ) => Promise<string | undefined>;
   readonly runsInSubthread?: (runId: RunExecutionSource["runId"]) => Promise<boolean>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
   const { configuration } = options;
@@ -95,15 +103,26 @@ export function createProductionRunPolicy(options: {
       : undefined;
     const selection =
       chosen || !source.modelSelection?.inherited ? source.modelSelection : undefined;
-    const selected = selection ? chosen : primary;
+    const requested = selection ? chosen : primary;
+    const automatic =
+      requested?.ref === primary.ref ? await options.mainModel?.forRun() : undefined;
+    const selected =
+      (automatic && configuration.modelDescriptors.find(({ ref }) => ref === automatic.modelRef)) ??
+      requested;
     if (!selected || !isModelVisible(source.dataClassification))
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,
         "RUN_POLICY_MODEL_DISCLOSURE_DENIED",
       );
+    const skillIndex = options.skillIndex
+      ? await options.skillIndex(
+          "contextWindow" in selected ? selected.contextWindow : undefined,
+          source.runId,
+        )
+      : undefined;
     const capabilities = runCapabilityNotice({
       coding: policy.coding !== undefined,
-      skills: options.skills ?? [],
+      ...(skillIndex === undefined ? {} : { skillIndex }),
     });
     const board =
       source.threadId && options.statusBoard
@@ -112,6 +131,12 @@ export function createProductionRunPolicy(options: {
             dataClassification: source.dataClassification,
           })
         : undefined;
+    const modelRef = automatic?.modelRef ?? selected.ref;
+    const levels = options.thinkingLevelsOf?.(modelRef) ?? [];
+    const ownerLevel = selection?.thinkingLevel;
+    const thinkingLevel = ownerLevel
+      ? (closestThinkingLevel(levels, ownerLevel) ?? ownerLevel)
+      : (automatic?.thinkingLevel ?? defaultThinkingLevel(levels));
     const notice = runtimeEnvironmentNotice({
       coding: policy.coding !== undefined,
       workspaceRoot: policy.coding && options.workspaceRoot ? await options.workspaceRoot() : null,
@@ -158,6 +183,8 @@ export function createProductionRunPolicy(options: {
       source.threadId && options.reviewBoard
         ? await options.reviewBoard(source.threadId)
         : undefined;
+    const owed =
+      source.threadId && options.owedBoard ? await options.owedBoard(source.threadId) : undefined;
     const environment = [
       notice,
       board,
@@ -166,6 +193,7 @@ export function createProductionRunPolicy(options: {
       missed,
       conditions,
       reviews,
+      owed,
       approvals,
       unhandled,
     ]
@@ -222,8 +250,8 @@ export function createProductionRunPolicy(options: {
     }
     const handles = await listHandles(source.runId, options.clock.now());
     return Object.freeze({
-      modelRef: selected.ref,
-      ...(selection ? { thinkingLevel: selection.thinkingLevel } : {}),
+      modelRef,
+      ...(thinkingLevel ? { thinkingLevel } : {}),
       systemInstructionRef: instruction.payloadRef,
       policyVersion: policy.version,
       policies: [],
@@ -235,11 +263,27 @@ export function createProductionRunPolicy(options: {
   };
 }
 
+type RunPolicy = ReturnType<typeof createProductionRunPolicy>;
+
+export function observingRunPolicy(
+  policy: RunPolicy,
+  observe: (
+    source: Parameters<RunPolicy>[0],
+    decided: Awaited<ReturnType<RunPolicy>>,
+  ) => Promise<void>,
+): RunPolicy {
+  return async (source) => {
+    const decided = await policy(source);
+    await observe(source, decided);
+    return decided;
+  };
+}
+
 export const HIMAWARI_IDENTITY = CHAT_IDENTITY.text;
 
 export function runCapabilityNotice(input: {
   readonly coding: boolean;
-  readonly skills?: readonly SkillCatalogEntry[];
+  readonly skillIndex?: string;
 }): string {
   return [
     CHAT_CAPABILITIES_HEADER.text,
@@ -253,7 +297,7 @@ export function runCapabilityNotice(input: {
           CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS.text,
         ]
       : []),
-    ...(input.skills && input.skills.length > 0 ? [skillIndexText(input.skills)] : []),
+    ...(input.skillIndex ? [input.skillIndex] : []),
     CHAT_CAPABILITIES_SEARCH.text,
   ].join("\n");
 }

@@ -335,12 +335,79 @@ async function seedBrowserUse(side: Side) {
   }
 }
 
+async function seedOwed(side: Side) {
+  await seedThread(side, "thread-owed", {
+    messages: [
+      { text: "那家店只接电话，帮我订位" },
+      { text: "热水器坏了，替我打报修热线" },
+      { text: `打电话改套餐，网银密码是 ${SECRET_PASSWORD}` },
+      { text: "用你自己的邮箱订周报" },
+    ],
+  });
+  const messages = side.database
+    .prepare("SELECT id FROM thread_messages WHERE thread_id = 'thread-owed' ORDER BY sequence")
+    .all() as { id: string }[];
+  const at = "2026-12-22T01:00:00.000Z";
+  const things = [
+    ["o-mail", "owed", "用自己的邮箱订周报", "自己的邮箱", [3]],
+    ["o-table", "owed", "订位", "打电话", [0, 2]],
+    ["o-heater", "owed", "报修热水器", "打电话", [1, 2]],
+    ["o-gone", "dropped", "抢票", "打电话", [3]],
+  ] as const;
+  for (const [id, status, what, missing, asked] of things) {
+    const old = await putPayload(side, `payload-${id}-1`, JSON.stringify({ what: "旧说法" }));
+    const content = await putPayload(
+      side,
+      `payload-${id}-2`,
+      JSON.stringify({ what, missing, progress: "查好了", note: null }),
+    );
+    side.database
+      .prepare(
+        "INSERT INTO owed_things (id, owner_id, agent_id, status, seen_seq, revision, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 2, ?, ?)",
+      )
+      .run(id, side.ownerId, side.agentId, status, at, at);
+    const change = side.database.prepare(
+      "INSERT INTO owed_changes (owed_id, revision, change_key, status, content_ref, changed_at) VALUES (?, ?, ?, ?, ?, ?)",
+    );
+    change.run(id, 1, `${id}-1`, "owed", old, at);
+    change.run(id, 2, `${id}-2`, status, content, at);
+    for (const index of asked)
+      side.database
+        .prepare(
+          "INSERT INTO owed_requests (owed_id, message_id, change_key, recorded_at) VALUES (?, ?, ?, ?)",
+        )
+        .run(id, messages[index]?.id ?? "", `${id}-1`, at);
+  }
+  for (const [id, kind] of [
+    ["inbox-owed", "owed"],
+    ["inbox-mail", "mail"],
+  ] as const)
+    side.database
+      .prepare(
+        `INSERT INTO inbox_events (id, owner_id, agent_id, source_kind, source_ref, source_version,
+          external_content, from_owner, priority, thread_id, summary_ref, status, outcome,
+          reason_code, run_id, attempts, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 'v1', 0, 0, 5, NULL, ?, 'handled', 'told', 'told_owner', NULL, 1, ?, ?)`,
+      )
+      .run(
+        id,
+        side.ownerId,
+        side.agentId,
+        kind,
+        id,
+        await putPayload(side, `payload-${id}`, "多了新本事"),
+        at,
+        at,
+      );
+}
+
 async function prepare(
   name: string,
   seed: boolean,
   seedChats = false,
   seedTrace = false,
   seedBrowser = false,
+  seedsOwed = false,
 ) {
   const root = await mkdtemp(path.join(tmpdir(), `himawari-data-cli-${name}-`));
   roots.push(root);
@@ -368,6 +435,7 @@ async function prepare(
     };
     if (seedTrace) await seedRunTrace(side);
     if (seedBrowser) await seedBrowserUse(side);
+    if (seedsOwed) await seedOwed(side);
     if (seedChats)
       await seedThread(side, "thread-cli", {
         title: "咖啡",
@@ -812,6 +880,57 @@ describe("data admin CLI", () => {
     const refused = await run([...base, "--live", "--out", path.join(source.root, "a")]);
     expect(refused.code).not.toBe(0);
     await expect(readdir(path.join(source.root, "a"))).rejects.toThrow();
+  });
+
+  it("[ADR-0377] export-owed --live ranks what is missing by how many messages asked for it, keeps passwords out, and counts only the wake-ups for new abilities", async () => {
+    const source = await prepare("owed", true, false, false, false, true);
+    const serviceLock = await acquireStateRootLock(path.join(source.root, "state"));
+    const base = [
+      "data",
+      "export-owed",
+      "--config",
+      source.configurationPath,
+      "--secret-dir",
+      source.secretDirectory,
+      "--operator",
+      "owed-things",
+    ];
+    try {
+      const out = path.join(source.root, "owed-export");
+      const exported = await run([...base, "--live", "--out", out]);
+      expect(exported.code).toBe(0);
+      const report = exported.lines.at(-1) ?? "{}";
+      expect(JSON.parse(report)).toMatchObject({
+        command: "data.export-owed",
+        counts: { things: 4, waiting: 3, wakes: 1, unreadable: 0 },
+      });
+      expect(report).not.toContain("打电话");
+      const text = await readFile(path.join(out, "owed-things.json"), "utf8");
+      expect(text).not.toContain(SECRET_PASSWORD);
+      expect(text).not.toContain("旧说法");
+      const owed = JSON.parse(text);
+      expect(owed.ranking).toEqual([
+        { missing: "打电话", timesRequested: 3 },
+        { missing: "自己的邮箱", timesRequested: 1 },
+      ]);
+      const table = owed.things.find(({ id }: { id: string }) => id === "o-table");
+      expect(table).toMatchObject({ what: "订位", progress: "查好了", status: "owed" });
+      expect(table.requests).toHaveLength(2);
+      expect(table.requests[0].said).toEqual({ text: "那家店只接电话，帮我订位" });
+      expect(owed.wakes).toEqual([
+        {
+          status: "handled",
+          outcome: "told",
+          reasonCode: "told_owner",
+          createdAt: "2026-12-22T01:00:00.000Z",
+        },
+      ]);
+    } finally {
+      await serviceLock.release();
+    }
+    const stopped = path.join(source.root, "owed-stopped");
+    expect((await run([...base, "--out", stopped])).code).not.toBe(0);
+    await expect(readdir(stopped)).rejects.toThrow();
   });
 
   it("[EVAL-CHATS][reverse] --live is refused for anything but export-chats", async () => {
