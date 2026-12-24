@@ -49,6 +49,9 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herModel = "next-10-her-model"
     case herModelRefused = "next-10-her-model-refused"
     case herTransfer = "next-10-her-transfer"
+    case herExport = "next-20-her-export"
+    case herExportReady = "next-20-her-export-ready"
+    case herExportFailed = "next-20-her-export-failed"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
     case herServerStatusModelDown = "next-10-her-server-status-model-down"
@@ -209,6 +212,12 @@ public struct ManageDemoView: View {
             her([.personalization, .model], personal: true, modelsRefused: true)
         case .herTransfer:
             her([.yourData, .importData])
+        case .herExport:
+            her([.yourData, .exportData])
+        case .herExportReady:
+            her([.yourData, .exportData], dataExport: .ready)
+        case .herExportFailed:
+            her([.yourData, .exportData], dataExport: .failed)
         case .herImportPreview:
             her([.yourData, .importData, .importPreview], memoryImport: ManageDemo.previewedImport())
         case .herServerStatus:
@@ -317,7 +326,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
@@ -327,7 +336,7 @@ public struct ManageDemoView: View {
             doneActions: doneActions,
             personal: personal ? ManageDemo.personalStore(refused: modelsRefused) : nil,
             files: fileStore ?? OwnerFilesStore(files: []),
-            gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground),
+            gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport),
             memoryImport: memoryImport,
             listening: DemoListening(),
             actions: .demo(),
@@ -625,8 +634,8 @@ enum ManageDemo {
         )
     }
 
-    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> ManageGateway {
-        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground), makeIdentifier: { UUID().uuidString })
+    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) -> ManageGateway {
+        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport), makeIdentifier: { UUID().uuidString })
     }
 
     static func manyMemories(_ count: Int) -> String {
@@ -767,6 +776,35 @@ private struct DemoDeviceDirectory: DeviceDirectory {
     func revoke(_ deviceId: String, expectedRevision: Int, confirmReason: String?) async throws {}
 }
 
+enum ManageDemoDataExport: Equatable, Sendable {
+    case none
+    case packing(reads: Int)
+    case ready
+    case failed
+
+    static let exportId = "data-export:AAAAAAAAAAAAAAAAAAAAAA"
+    static let packingReads = 3
+    static let sizeBytes = 12_582_912
+    static let sha256 = "cfadd44a103cbd6d5726fa07b27d7aad2f67ed3930ff96901c486a5beaf7e723"
+
+    var answer: String {
+        switch self {
+        case .none:
+            status("none", exportId: "null")
+        case .packing(let reads):
+            status("running", progress: #"{"stage":"files","textsRead":\#(reads * 100),"textsTotal":340}"#)
+        case .ready:
+            status("ready", result: #"{"fileName":"himawari-export-2026-12-22.zip","sizeBytes":\#(Self.sizeBytes),"sha256":"\#(Self.sha256)","messages":1280,"files":340,"actions":52,"memories":120,"rules":4,"withheld":2,"leftOut":1,"expiresAt":"2026-12-23T00:30:00.000Z"}"#)
+        case .failed:
+            status("failed", failure: #""DATA_EXPORT_DISK_FULL""#)
+        }
+    }
+
+    private func status(_ state: String, exportId: String = #""data-export:AAAAAAAAAAAAAAAAAAAAAA""#, progress: String = "null", result: String = "null", failure: String = "null") -> String {
+        #"{"payload":{"exportId":\#(exportId),"state":"\#(state)","startedAt":null,"finishedAt":null,"failureCode":\#(failure),"progress":\#(progress),"result":\#(result),"generatedAt":"2026-12-22T00:30:00.000Z"}}"#
+    }
+}
+
 private actor DemoTransport: DeviceTransport {
     let allowances: Bool
     let memoryCount: Int?
@@ -776,8 +814,9 @@ private actor DemoTransport: DeviceTransport {
     let developerMood: DeveloperDemo.Mood
     let skippedMessages: Bool
     let memoryBackground: ManageDemoMemoryBackground
+    private var dataExport: ManageDemoDataExport
 
-    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) {
+    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) {
         self.allowances = allowances
         self.memoryCount = memoryCount
         self.batches = batches
@@ -786,6 +825,22 @@ private actor DemoTransport: DeviceTransport {
         self.developerMood = developerMood
         self.skippedMessages = skippedMessages
         self.memoryBackground = memoryBackground
+        self.dataExport = dataExport
+    }
+
+    private func exportAnswer(_ type: String) -> String? {
+        switch type {
+        case "data.export.start": dataExport = .packing(reads: 0)
+        case "data.export.cancel": dataExport = .none
+        case "data.export.status.read":
+            let shown = dataExport
+            if case .packing(let reads) = shown {
+                dataExport = reads < ManageDemoDataExport.packingReads ? .packing(reads: reads + 1) : .ready
+            }
+            return shown.answer
+        default: return nil
+        }
+        return #"{"resultRef":"\#(ManageDemoDataExport.exportId)","replayed":false}"#
     }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -797,6 +852,9 @@ private actor DemoTransport: DeviceTransport {
         }
         let body = (try? JSONDecoder().decode([String: JSONValue].self, from: json)) ?? [:]
         guard case .string(let type)? = body["type"] else { return DeviceResponse(status: 200, body: Data("{}".utf8)) }
+        if let answer = await exportAnswer(type) {
+            return DeviceResponse(status: 200, body: Data(answer.utf8))
+        }
         if type == "developer.screen.read", !developer {
             return DeviceResponse(status: 501, body: Data(#"{"error":{"code":"PORT_OPERATION_NOT_INSTALLED"}}"#.utf8))
         }

@@ -4117,6 +4117,54 @@ it("puts the turn time and owner material in the last user turn and saves that t
   expect(JSON.stringify(projection.saved)).toContain("主人住在东京都北区");
 });
 
+it("[ADR-0335] tells the model the owner's time zone is not known yet instead of calling UTC theirs, and names the zone once a device reports it", async () => {
+  let reported: string | undefined;
+  const zone = {
+    known: () => reported !== undefined,
+    current: () => reported ?? "UTC",
+    at: () => reported ?? "UTC",
+  };
+  const ask = async () => {
+    const model = await createFauxModelFixture("Answer.");
+    const adapter = new PiAgentRuntimeAdapter({
+      egress: testModelEgress(),
+      projection: new RecordingProjection({
+        ...DEFAULT_CONTEXT,
+        prompt: {
+          id: "zone-question",
+          content: "明早八点叫我",
+          occurredAt: "2026-10-28T10:09:55.000Z",
+        },
+      }),
+      tools: new RecordingRuntimeTools(),
+      models: model.models,
+      cwd: process.cwd(),
+      timeZone: zone,
+      now: () => NOW,
+      admission: async (scope) => allowAdmission(scope),
+      logicalSlot: (r, n) => `${r.runId}:owner-time-zone:${n}`,
+    });
+    expect(
+      (await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }))).at(-1)?.type,
+    ).toBe("runtime.completed");
+    const context = model.observed[0] as {
+      messages: { content: { type: string; text?: string }[] }[];
+    };
+    return context.messages.at(-1)?.content[0]?.text ?? "";
+  };
+  const before = await ask();
+  expect(before).toContain(
+    "本轮请求时间：2026-10-28T10:09:55+00:00（UTC，还不知道用户在哪个时区），星期三。",
+  );
+  expect(before).not.toContain("用户时区 UTC");
+  reported = "Asia/Tokyo";
+  const after = await ask();
+  expect(after).toContain(
+    "本轮请求时间：2026-10-28T19:09:55+09:00（用户时区 Asia/Tokyo），星期三。",
+  );
+  expect(after).not.toContain("还不知道用户在哪个时区");
+});
+
 it("waits for cancelled native history persistence before acknowledging cancel", async () => {
   const model = await createFauxModelFixture("should not continue", {
     name: "restaurant_search",
