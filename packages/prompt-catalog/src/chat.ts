@@ -380,6 +380,16 @@ export const CHAT_OWNER_SPOKEN_TURN = fixedPrompt({
   text: "<spoken-turn>用户这一句是用嘴说的，你的回答会被手机一句一句念出来：先用一句简短的口语回应，再接着往下说；用平常说话的方式，不要写 Markdown 符号（星号、井号、反引号、表格线、列表符号），不要念网址，需要给网址、代码或长内容时只说一句“已经放在聊天记录里了”，内容照常写进回答里供用户之后看。</spoken-turn>",
 });
 
+export const CHAT_ROUND_TRIED_AGAIN = fixedPrompt({
+  id: "chat.round-tried-again",
+  purpose:
+    "主人点了“再试一次”，附在本轮用户消息末尾，让模型接着重做上次没做成的事，对外的动作先查有没有做过",
+  usedBy: ["packages/application/src/services/run-execution-input-service.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "<tried-again>这件事上次没做成就停了，用户点了“再试一次”，不是又说了一遍新的话。照原来的要求做完。上次可能已经做了一部分：发消息、下单、改外面的东西这类动作，先查一下有没有做过，做过的不要重复做。</tried-again>",
+});
+
 export const CHAT_TASK_BOUNDARY = fixedPrompt({
   id: "chat.task-boundary",
   purpose: "说明最后一条用户消息的结构，以及已取消的历史请求不要自动恢复",
