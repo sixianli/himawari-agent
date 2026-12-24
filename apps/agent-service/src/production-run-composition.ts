@@ -58,6 +58,7 @@ import {
   type ContextExternalContent,
   markRecalledExternalRecords,
 } from "./context-external-content.js";
+import type { MainModel } from "./main-model.js";
 import { watchModelCharge } from "./model-charge-watch.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { putPayloadOnce } from "./payload-once.js";
@@ -150,6 +151,7 @@ export interface ProductionRunCompositionOptions {
     admission: TrustedModelAdmissionGate,
   ) => Promise<string>;
   readonly onTitleFailure?: (error: unknown) => void;
+  readonly mainModel?: Pick<MainModel, "consider" | "afterCompaction">;
   readonly onCacheKeepaliveFailure?: (error: unknown) => void;
   readonly onIdleCompaction?: (observation: IdleCompactionObservation) => void;
   readonly memoryCapture?: {
@@ -159,8 +161,8 @@ export interface ProductionRunCompositionOptions {
       request: MemoryWorkRequest,
       prompt: string,
       admission: TrustedModelAdmissionGate,
-      purpose?: string,
-      call?: MemoryCaptureCall,
+      purpose: string,
+      call: MemoryCaptureCall,
     ) => Promise<string>;
     readonly episodes?: Pick<
       ProductionMemoryEpisodesOptions,
@@ -653,6 +655,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       cache: (input) => chatRuntime.cacheAfterCompaction(input),
       onOutcome: (observation) => options.onIdleCompaction?.(observation),
     },
+    ...(options.mainModel ? { mainModel: options.mainModel } : {}),
     onFailure: cacheKeepaliveFailure,
   });
   const observedEvents = options.runObservations

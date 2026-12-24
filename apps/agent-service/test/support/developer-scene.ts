@@ -413,7 +413,10 @@ export async function developerWorld(now: string) {
           title: `题目 ${entry.id}`,
           reason: null,
           kind: entry.kind ?? null,
+          ms: null,
+          usd: null,
         })),
+        exam: null,
       });
     };
 

@@ -43,6 +43,7 @@ import type {
   ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
+  ModelJobEventStorePort,
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
@@ -1547,6 +1548,13 @@ export class SqliteDurableAdapters {
       list: (input) => this.context.read("modelAvailability.list", input),
       record: (input) => this.context.write("modelAvailability.record", input),
       clear: (input) => this.context.write("modelAvailability.clear", input),
+    });
+  }
+
+  modelJobEvents(): ModelJobEventStorePort {
+    return Object.freeze<ModelJobEventStorePort>({
+      list: (input) => this.context.read("modelJobEvents.list", input),
+      append: (input) => this.context.write("modelJobEvents.append", input),
     });
   }
 
