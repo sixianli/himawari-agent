@@ -431,7 +431,7 @@ describe("[ADR-0375] memories go and come back with the round they came from", (
     await say("我住在横滨", "记下了");
     await save({ text: "住在横滨", quote: "我住在横滨" });
     const about = await say("我体检查出 zyxquartz 偏高", "注意休息");
-    await save({ text: "体检 zyxquartz 偏高", quote: "我体检查出 zyxquartz 偏高" });
+    const health = await save({ text: "体检 zyxquartz 偏高", quote: "我体检查出 zyxquartz 偏高" });
     expect(await deletion.preview([about])).toMatchObject({
       rounds: 1,
       memories: [{ text: "体检 zyxquartz 偏高" }],
@@ -444,8 +444,15 @@ describe("[ADR-0375] memories go and come back with the round they came from", (
         .memoryBook()
         .listInactive({ ...scope, trashedAfter: "2026-12-01T00:00:00.000Z", limit: 10 }),
     ).toEqual([]);
+    const emptiedByMemoryTrash = () =>
+      repository
+        .memoryBook()
+        .listExpiredTrash({ ...scope, trashedBefore: "2027-12-01T00:00:00.000Z", limit: 10 });
+    expect(await emptiedByMemoryTrash()).toEqual([]);
     await deletion.restore("deletion");
     expect(await remembered()).toEqual(["住在横滨", "体检 zyxquartz 偏高"].sort());
+    await call(MEMORY_FORGET_CAPABILITY_REF, { number: health });
+    expect(await emptiedByMemoryTrash()).toHaveLength(1);
     expect(await read(about)).toContain("zyxquartz");
   });
 
