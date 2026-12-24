@@ -15,6 +15,7 @@ import type {
   RunModelSelection,
   ThreadCreateInput,
   ThreadGatewayInboundMessage,
+  ThreadSkillNoticesPort,
 } from "@himawari-agent/application";
 import {
   AgentThreadGatewayService,
@@ -219,6 +220,7 @@ import {
 import { threadMessageFilesReader } from "./production-message-files.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
+import type { ProductionOwed } from "./production-owed.js";
 import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import type { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import { ProductionOwnerLetters } from "./production-owner-letters.js";
@@ -271,6 +273,10 @@ import {
   type OwnerSettingsGatewayPort,
   ProductionOwnerSettingsGateway,
 } from "./production-settings-gateway.js";
+import {
+  PRODUCTION_SKILL_OPERATIONS,
+  type ProductionSkillControl,
+} from "./production-skill-control.js";
 import { createProductionSpeech } from "./production-speech.js";
 import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
@@ -377,6 +383,8 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly heldFiles?: (approval: ApprovalRequest) => Promise<void>;
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
+  readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
+  readonly skillNotices?: ThreadSkillNoticesPort;
   readonly actionHolds?: ActionHoldHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly vault?: VaultService;
@@ -464,6 +472,7 @@ export interface ProductionHttpCompositionOptions {
       readonly subthreads?: ProductionSubthreads;
       readonly reminders?: ProductionReminderInbox;
       readonly reviews?: ProductionReviews;
+      readonly owed?: ProductionOwed;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<
@@ -843,6 +852,7 @@ function routeOptions(
   capabilityReactivationAvailable: boolean,
   timersAvailable: boolean,
   actionsAvailable: boolean,
+  skillsAvailable: boolean,
   mailboxAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
@@ -884,6 +894,7 @@ function routeOptions(
         ...PRODUCTION_PERCEPTION_OPERATIONS,
         ...(timersAvailable ? PRODUCTION_TIMER_OPERATIONS : []),
         ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
+        ...(skillsAvailable ? PRODUCTION_SKILL_OPERATIONS : []),
         ...(mailboxAvailable ? PRODUCTION_MAILBOX_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
@@ -1061,6 +1072,7 @@ export async function createProductionHttpComposition(
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
+    ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
     chatAppTitle,
     messageFiles,
     validateModelSelection: (selection, classification) => {
@@ -1345,6 +1357,12 @@ export async function createProductionHttpComposition(
     reviews.registerSource(inbox.inbox.sources);
     reviews.attach(inbox.inbox);
     reviews.start();
+  }
+  const owed = mainThreadInbox?.owed;
+  if (owed) {
+    owed.registerSource(inbox.inbox.sources);
+    owed.attach(inbox.inbox);
+    owed.start();
   }
   const chatApps =
     options.chatApps && mainThreadInbox
@@ -1899,6 +1917,7 @@ export async function createProductionHttpComposition(
       clock: { now: clock },
     }),
     ...(options.actionControl ? { actionControl: options.actionControl } : {}),
+    ...(options.skillControl ? { skillControl: options.skillControl } : {}),
     ...(ownMailbox
       ? {
           mailboxControl: new ProductionMailboxControl({
@@ -2101,6 +2120,7 @@ export async function createProductionHttpComposition(
       options.capabilityReactivation !== undefined,
       Boolean(options.inbox?.mainThread?.subthreads),
       Boolean(options.actionControl),
+      Boolean(options.skillControl),
       Boolean(ownMailbox),
     ),
     gatewayV2,

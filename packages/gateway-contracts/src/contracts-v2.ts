@@ -161,6 +161,13 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "actions.snapshot",
   "actions.change",
   "actions.hold.set",
+  "skills.read",
+  "skills.snapshot",
+  "skills.detail.read",
+  "skills.detail.snapshot",
+  "skills.diff.read",
+  "skills.diff.snapshot",
+  "skills.change",
   "server.status.read",
   "server.status.snapshot",
   "developer.screen.read",
@@ -1601,27 +1608,108 @@ const fileDiffLineSchema = object({
   newNumber: nullable(integer(1)),
   parts: array(object({ text: fileDiffTextSchema, changed: booleanValue })),
 });
+const fileDiffLineFields = {
+  kind: enumeration(FILE_DIFF_KINDS),
+  added: integer(0),
+  removed: integer(0),
+  beforeLineCount: integer(0),
+  afterLineCount: integer(0),
+  hunks: array(
+    object({
+      oldStart: integer(0),
+      oldLines: integer(0),
+      newStart: integer(0),
+      newLines: integer(0),
+      lines: array(fileDiffLineSchema),
+    }),
+  ),
+};
 const filesDiffSnapshotSchema = object({
   ...envelope("snapshot", "files.diff.snapshot"),
   payload: object({
     fileId: machineString,
     after: fileListItemSchema,
     before: nullable(fileListItemSchema),
-    kind: enumeration(FILE_DIFF_KINDS),
-    added: integer(0),
-    removed: integer(0),
-    beforeLineCount: integer(0),
-    afterLineCount: integer(0),
-    hunks: array(
+    ...fileDiffLineFields,
+    generatedAt: timestamp,
+  }),
+});
+export const SKILL_ORIGINS = ["owner", "bundled"] as const;
+export const SKILL_CHANGE_ACTIONS = ["enable", "disable", "restore", "delete"] as const;
+const skillItemFields = {
+  name: machineString,
+  title: codePointString(200),
+  description: codePointString(1024),
+  origin: enumeration(SKILL_ORIGINS),
+  enabled: booleanValue,
+  broken: booleanValue,
+  version: nullable(integer(1)),
+};
+const skillsQuerySchema = object({
+  ...envelope("query", "skills.read"),
+  payload: object({}),
+});
+const skillsSnapshotSchema = object({
+  ...envelope("snapshot", "skills.snapshot"),
+  payload: object({ skills: array(object(skillItemFields)), generatedAt: timestamp }),
+});
+const skillsDetailQuerySchema = object({
+  ...envelope("query", "skills.detail.read"),
+  payload: object({ name: machineString }),
+});
+const skillsDetailSnapshotSchema = object({
+  ...envelope("snapshot", "skills.detail.snapshot"),
+  payload: object({
+    ...skillItemFields,
+    hasBundled: booleanValue,
+    quotes: array(
+      object({ text: codePointString(2000, { allowLineBreaks: true }), saidAt: timestamp }),
+    ),
+    reads: integer(0),
+    lastReadAt: nullable(timestamp),
+    files: array(
       object({
-        oldStart: integer(0),
-        oldLines: integer(0),
-        newStart: integer(0),
-        newLines: integer(0),
-        lines: array(fileDiffLineSchema),
+        path: codePointString(512),
+        text: nullable(fileDiffTextSchema),
+        sizeBytes: integer(0),
+      }),
+    ),
+    versions: array(
+      object({
+        version: integer(1),
+        reason: nullable(codePointString(300, { allowLineBreaks: true })),
+        createdAt: timestamp,
+        current: booleanValue,
       }),
     ),
     generatedAt: timestamp,
+  }),
+});
+const skillsDiffQuerySchema = object({
+  ...envelope("query", "skills.diff.read"),
+  payload: object({ name: machineString, version: integer(1) }),
+});
+const skillsDiffSnapshotSchema = object({
+  ...envelope("snapshot", "skills.diff.snapshot"),
+  payload: object({
+    name: machineString,
+    version: integer(1),
+    files: array(
+      object({
+        path: codePointString(512),
+        text: nullable(fileDiffTextSchema),
+        ...fileDiffLineFields,
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const skillsChangeCommandSchema = object({
+  ...commandEnvelope("skills.change"),
+  payload: object({
+    name: machineString,
+    action: enumeration(SKILL_CHANGE_ACTIONS),
+    version: nullable(integer(1)),
   }),
 });
 export const FILE_HELD_CHANGE_KINDS = ["modified", "deleted"] as const;
@@ -3699,6 +3787,13 @@ const schemasByType = {
   "actions.snapshot": actionsSnapshotSchema,
   "actions.change": actionsChangeCommandSchema,
   "actions.hold.set": actionsHoldSetCommandSchema,
+  "skills.read": skillsQuerySchema,
+  "skills.snapshot": skillsSnapshotSchema,
+  "skills.detail.read": skillsDetailQuerySchema,
+  "skills.detail.snapshot": skillsDetailSnapshotSchema,
+  "skills.diff.read": skillsDiffQuerySchema,
+  "skills.diff.snapshot": skillsDiffSnapshotSchema,
+  "skills.change": skillsChangeCommandSchema,
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,
   "developer.screen.read": developerScreenQuerySchema,

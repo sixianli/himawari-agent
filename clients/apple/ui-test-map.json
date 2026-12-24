@@ -623,6 +623,24 @@
       ]
     },
     {
+      "feature": "技能：列表、详情、版本、看改动、换回、停用、删除，和聊天里“存成了技能”一行",
+      "scenes": [
+        "next-20-her-skills",
+        "next-20-her-skill",
+        "next-20-her-skill-bundled",
+        "next-20-her-skill-versions",
+        "next-20-her-skill-changes",
+        "next-20-chat-skill-saved"
+      ],
+      "checks": "列表分“你的”和“自带”，只有停用的那个写“已停用”；你的技能写学自哪几句话、读过几次；自带的没有删除、没有“换回自带的”、没有“用起来怎么样”；看改动能换回上一版，换回后提供的是另一版；删除先说不能恢复，删完回到列表、那一行没了；存了技能的回答下面有一行，普通回答没有（右上角加号和“在对话里改”会离开这一页去对话，演示里不验证）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheSkillsPageListsYoursAndBuiltInAndABuiltInOneCannotBeDeleted",
+        "HimawariUITests/SettingsPagesTests/testASkillShowsWhatAVersionChangedAndGoesBackToTheOneBefore",
+        "HimawariUITests/SettingsPagesTests/testDeletingASkillAsksFirstAndTakesItOffTheList",
+        "HimawariUITests/ChatOptionsTests/testAReplyThatSavedASkillSaysWhichOneAndAnOrdinaryReplyDoesNot"
+      ]
+    },
+    {
       "feature": "Himawari 的邮箱：地址、收到的信、发出的信、信末那一行、停用和重新启用",
       "scenes": [
         "next-20-mailbox",
