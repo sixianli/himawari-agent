@@ -47,7 +47,6 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
 import type { MainModelChoice } from "./main-model.js";
-import { type SkillCatalogEntry, skillIndexText } from "./production-skills.js";
 import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
 
 export function createProductionRunPolicy(options: {
@@ -75,7 +74,8 @@ export function createProductionRunPolicy(options: {
   readonly unhandledBoard?: (threadId: string) => Promise<string | undefined>;
   readonly missedBoard?: (threadId: string) => Promise<string | undefined>;
   readonly reviewBoard?: (threadId: string) => Promise<string | undefined>;
-  readonly skills?: readonly SkillCatalogEntry[];
+  readonly owedBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly skillIndex?: (contextWindow: number | undefined) => Promise<string | undefined>;
   readonly runsInSubthread?: (runId: RunExecutionSource["runId"]) => Promise<boolean>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
   const { configuration } = options;
@@ -113,9 +113,13 @@ export function createProductionRunPolicy(options: {
     const thinkingLevel = ownerLevel
       ? (closestThinkingLevel(levels, ownerLevel) ?? ownerLevel)
       : (automatic?.thinkingLevel ?? defaultThinkingLevel(levels));
+    const answering = configuration.modelDescriptors.find(({ ref }) => ref === modelRef);
+    const skillIndex = await options.skillIndex?.(
+      answering && "contextWindow" in answering ? answering.contextWindow : undefined,
+    );
     const capabilities = runCapabilityNotice({
       coding: policy.coding !== undefined,
-      skills: options.skills ?? [],
+      ...(skillIndex === undefined ? {} : { skillIndex }),
     });
     const board =
       source.threadId && options.statusBoard
@@ -170,6 +174,8 @@ export function createProductionRunPolicy(options: {
       source.threadId && options.reviewBoard
         ? await options.reviewBoard(source.threadId)
         : undefined;
+    const owed =
+      source.threadId && options.owedBoard ? await options.owedBoard(source.threadId) : undefined;
     const environment = [
       notice,
       board,
@@ -178,6 +184,7 @@ export function createProductionRunPolicy(options: {
       missed,
       conditions,
       reviews,
+      owed,
       approvals,
       unhandled,
     ]
@@ -247,11 +254,27 @@ export function createProductionRunPolicy(options: {
   };
 }
 
+type RunPolicy = ReturnType<typeof createProductionRunPolicy>;
+
+export function observingRunPolicy(
+  policy: RunPolicy,
+  observe: (
+    source: Parameters<RunPolicy>[0],
+    decided: Awaited<ReturnType<RunPolicy>>,
+  ) => Promise<void>,
+): RunPolicy {
+  return async (source) => {
+    const decided = await policy(source);
+    await observe(source, decided);
+    return decided;
+  };
+}
+
 export const HIMAWARI_IDENTITY = CHAT_IDENTITY.text;
 
 export function runCapabilityNotice(input: {
   readonly coding: boolean;
-  readonly skills?: readonly SkillCatalogEntry[];
+  readonly skillIndex?: string;
 }): string {
   return [
     CHAT_CAPABILITIES_HEADER.text,
@@ -265,7 +288,7 @@ export function runCapabilityNotice(input: {
           CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS.text,
         ]
       : []),
-    ...(input.skills && input.skills.length > 0 ? [skillIndexText(input.skills)] : []),
+    ...(input.skillIndex ? [input.skillIndex] : []),
     CHAT_CAPABILITIES_SEARCH.text,
   ].join("\n");
 }
