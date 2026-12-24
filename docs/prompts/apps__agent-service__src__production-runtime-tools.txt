@@ -128,6 +128,18 @@
 ----
 按钮没有放上，什么都没删。rounds 和 days 至少填一个；conversationId 和 sequence 要照抄 conversation_search 或 conversation_open 的结果，不要自己编；days 里写的那天要真的有聊天。查清楚再调用一次；找不到就告诉用户没找到，也可以请用户到“你的数据”里的“删除聊天”按天选。
 
+== tools.result.owed.not-offered ==
+用途：因为多了新本事被叫醒时，没先给选项就要开口，拒绝时给模型的说明
+位置：tools　输出：free-text
+----
+没有发出：这次是因为多了新本事叫醒你的，只有要问用户某件欠着的事还要不要时才开口。先用 reply_options_create 给每件能办的事做一个选项，在选项的 owed 里写明是哪件、靠哪样本事，成功后再发这条消息；没有真能办的就不发。
+
+== tools.result.owed.rejected ==
+用途：owed_record、owed_update 被拒绝时给模型的说明
+位置：tools　输出：free-text
+----
+没有记下：参数不对、编号不存在，引用的消息不是用户发的，或者缺了该写的原因、该引用的用户消息。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。
+
 == tools.result.review.rejected ==
 用途：review_schedule、missed_record 被拒绝时给模型的说明
 位置：tools　输出：free-text

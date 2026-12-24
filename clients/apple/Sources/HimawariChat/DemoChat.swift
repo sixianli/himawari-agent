@@ -653,6 +653,17 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func skillSaved() -> DemoChatState {
+        let start = todayAt(14, 48)
+        var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
+        reply["skillNotices"] = [["name": "expense-report", "title": "做报销表", "version": 1]]
+        return osaka(
+            messages: [message("m1", 1, role: "owner", at: start), reply],
+            runs: [("run:0a", "completed")],
+            texts: ["text:m1": "把刚才的做法存成技能", "text:m2": "存好了，下次做报销表就照这个来。"]
+        )
+    }
+
     public static func formatted() -> DemoChatState {
         let start = todayAt(14, 48)
         return osaka(

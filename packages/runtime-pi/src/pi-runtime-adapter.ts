@@ -192,6 +192,7 @@ import {
   runtimeEnvironmentAfterCompaction,
   splitRuntimeEnvironment,
 } from "./runtime-environment-block.js";
+import { skillChangesToAttach } from "./skill-changes.js";
 import {
   carriesToolActivity,
   processIconsSection,
@@ -1135,12 +1136,18 @@ function turnPrompt(
   const material = onlyChanged
     ? materialToAttach(blocks, projection.nativeHistory?.messages ?? [], timeZone)
     : blocks.map((block) => sentMaterial(block, timeZone));
+  const skills = skillChangesToAttach({
+    current: projection.systemInstruction,
+    frozen: systemPrompt,
+    messages: projection.nativeHistory?.messages ?? [],
+  });
   return [
     "<himawari-context>",
     ...(onlyChanged ? [] : [CHAT_TURN_CONTEXT_PREFACE.text]),
     turnTime(projection.prompt.occurredAt, zone),
     ...(snapshot ? [sentMaterial(snapshot, timeZone)] : []),
     ...material,
+    ...(skills === undefined ? [] : [skills]),
     ...(changes ? [sentMaterial(changes, timeZone)] : []),
     ...(environment ? [environment] : []),
     "</himawari-context>",
@@ -3634,6 +3641,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       agentId: request.agentId,
       since,
     });
+    const always = new Set(
+      descriptors
+        .filter((descriptor) => "alwaysResident" in descriptor && descriptor.alwaysResident)
+        .map(({ name }) => name),
+    );
     const usedEveryRun = new Set(
       descriptors
         .filter((descriptor) => "usedEveryRun" in descriptor && descriptor.usedEveryRun)
@@ -3654,6 +3666,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         .map((definition) => ({
           name: definition.name,
           tokens: approximateTokens(JSON.stringify(frozenToolText(definition))),
+          always: always.has(definition.name),
           ...(usedEveryRun.has(definition.name) ? { usedEveryRun: true as const } : {}),
         })),
       stats: usage,
