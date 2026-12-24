@@ -1783,7 +1783,7 @@ class BrowserSession {
       .picture(page, {
         format: "jpeg",
         quality: request.stepImageQuality,
-        timeout: request.navigationTimeoutMs,
+        timeout: request.actionTimeoutMs,
       })
       .catch(() => null);
     return data ? { ...result, stepImage: { mimeType: "image/jpeg", data } } : result;

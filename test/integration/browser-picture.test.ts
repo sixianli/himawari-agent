@@ -87,6 +87,14 @@ const TICKING_PAGE = `<!doctype html><html><head><meta name="viewport" content="
 <body style="font-size: 40px"><p id="clock">0</p><script>setInterval(() => { clock.textContent = Number(clock.textContent) + 1; }, 40)</script></body></html>`;
 const ROUND_TRIP_MS = 200;
 
+const HOPS = 40;
+const hopPage = (
+  left: number,
+) => `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>${left === 0 ? "arrived" : "on its way"}</title></head>
+<body style="font-size: 40px">${"<p>words words words</p>".repeat(100)}<script>
+if (${left} > 0) setTimeout(() => { location.href = "http://hop-${left % 7}.invalid/hop/${left - 1}"; }, ${130 + ((left * 37) % 150)});
+</script></body></html>`;
+
 const CHANGING_PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>changing</title></head>
 <body style="font-size: 40px; height: 100vh; margin: 0"><p id="clock">0</p><script>
 setInterval(() => { clock.textContent = Number(clock.textContent) + 1; }, 300);
@@ -146,6 +154,7 @@ beforeAll(
         response.end(
           framed ? framedSlider(slider) : slider === "late" ? LATE_PAGE : sliderPage(slider),
         );
+      else if (path.startsWith("/hop/")) response.end(hopPage(Number(path.slice(5))));
       else if (path === "/ticking") response.end(TICKING_PAGE);
       else if (path === "/changing") response.end(CHANGING_PAGE);
       else response.end(path === "/finger" ? FINGER_PAGE : LONG_PAGE);
@@ -267,6 +276,22 @@ describe("[ADR-0392] the page on the owner's screen", () => {
         .filter(({ at }) => at >= from);
       const together = apart.filter(({ after }) => after < ROUND_TRIP_MS);
       expect(together.length / apart.length).toBeGreaterThan(0.5);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261224-ugnp] still takes pictures after many pages gave way to the next one while their picture was taken",
+    async () => {
+      await act({ action: "open", url: "http://shape.invalid/", place: placeOf(PHONE) });
+      const live = browser.watch(PHONE_WATCH);
+      onTestFinished(() => live.close());
+      await live.next((message) => message.type === "ready");
+      const watching = framesFor(live, 30_000);
+      await act({ action: "open", url: `http://hop.invalid/hop/${HOPS}`, place: placeOf(PHONE) });
+      expect(await browser.titleBecomes("arrived")).toBe("arrived");
+      expect(await act({ action: "read", stepImageQuality: 50 })).toHaveProperty("stepImage");
+      await watching;
     },
     CALL_MS,
   );
