@@ -726,12 +726,13 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
   function chargeEachCallToItsBatch(
     world: Awaited<ReturnType<typeof fixture>>,
     claimedBy: () => string = () => AUTHORITY_LEASE_ID,
+    modelRef: string = (world.request as { modelRef: string }).modelRef,
   ) {
     const budget = world.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, AUTHORITY_LEASE);
     const models = auxiliaryModelComposition({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
-      modelRef: (world.request as { modelRef: string }).modelRef,
+      modelRef,
     });
     closers.push(() => models.composition.close());
     const call = async (
@@ -932,6 +933,39 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(world.cascadeRows()).toEqual([
       { outcome: "cascaded", status: "completed", attempts: 1, chargedAttempts: 0 },
     ]);
+  });
+
+  it("[I-261224-r512] follows a cascade with the model in use now when the model used before had refused it", async () => {
+    const world = await fixture();
+    await world.moveToTokyo();
+    const [batchId] = cascadeRequestIds(world);
+    if (!batchId) throw new Error("Expected a pending cascade");
+    await world.store.begin({
+      ...scope,
+      kind: "cascade",
+      id: batchId,
+      startedAt: NOW,
+      claimedBy: AUTHORITY_LEASE_ID,
+    });
+    const before = chargeEachCallToItsBatch(world);
+    before.models.fetch.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            type: "error",
+            error: { type: "invalid_request_error", message: "Your credit balance is too low" },
+          }),
+          { status: 400 },
+        ),
+    );
+    await expect(before.call(batchId, AUTHORITY_LEASE_ID)).rejects.toThrow(
+      "AI_GATEWAY_REQUEST_REJECTED",
+    );
+
+    const modelRef = "model-in-use-now";
+    const now = chargeEachCallToItsBatch(world, () => AUTHORITY_LEASE_ID, modelRef);
+    await now.call(batchId, AUTHORITY_LEASE_ID, { ...world.request, modelRef });
+    expect(now.models.fetch).toHaveBeenCalledTimes(1);
   });
 
   it("REVERSE [I-261217-6bjw] still stops one call slot of a batch after it was paid for the most times allowed", async () => {
