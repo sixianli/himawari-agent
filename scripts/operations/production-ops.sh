@@ -61,8 +61,31 @@ refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
+if [[ "$action" == masking-gap ]]; then
+  rules_at=""
+  IFS= read -r -t 2 rules_at || true
+  rules_at="${rules_at//[[:space:]]/}"
+  [[ "$rules_at" =~ ^[0-9a-f]{40}$ ]] || refuse MASKING_GAP_AT_INVALID "masking-gap needs at: the full commit whose masking rules to compare with" 64
+  git -C "$mirror" merge-base --is-ancestor "$rules_at" main 2> /dev/null || refuse MASKING_GAP_AT_INVALID "that commit is not on main" 64
+  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  modules="$(find "${serving:-$install_root/none}" -maxdepth 5 -type d -path '*/node_modules/@himawari-agent/sensitive-capture' 2> /dev/null | head -1)"
+  [[ -n "$modules" ]] || refuse MASKING_GAP_RELEASE_UNKNOWN "$unit_path names no release with its packages under $install_root/releases" 70
+  modules="${modules%/@himawari-agent/sensitive-capture}"
+  staging="$("$runuser_bin" -u "$service_account" -- mktemp -d)" || refuse MASKING_GAP_STAGING_FAILED "the service account could not make a temporary directory" 70
+  trap '"$runuser_bin" -u "$service_account" -- rm -rf "$staging"' EXIT
+  place() { git -C "$mirror" archive "$@" 2> /dev/null | "$runuser_bin" -u "$service_account" -- tar -x -C "$staging" 2> /dev/null; }
+  place main scripts/operations/masking-gap.mjs && place "$rules_at" packages/sensitive-capture/src packages/application/src/services/model-egress.ts \
+    || refuse MASKING_GAP_SOURCES_MISSING "the mirror lacks the script on main or the rules at that commit" 70
+  echo "OPS_MASKGAP_COMPARED rules_at=$rules_at serving=${serving##*/}"
+  cd /tmp && "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings "$staging/scripts/operations/masking-gap.mjs" "$modules" "$staging" "$staging/built" "$config" "$state_root/state/secrets" 2> /dev/null | grep -E '^OPS_MASKGAP_[A-Z]+ '
+  status="${PIPESTATUS[0]}"
+  [[ "$status" -eq 0 ]] || refuse MASKING_GAP_FAILED "the comparison exited $status" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == browser-compare || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore || "$action" == masking-gap ]] || refuse ACTION_INVALID "only masking-gap, request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, browser-compare, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == browser-compare || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, browser-compare, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -451,30 +474,6 @@ if [[ "$action" == eval-chats || "$action" == run-trace ]]; then
   echo "OPS_SEALED_BEGIN"
   gzip -c "$work/body" | base64 -w 76
   echo "OPS_SEALED_END bytes=$(wc -c < "$work/plain")"
-  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  exit 0
-fi
-
-if [[ "$action" == masking-gap ]]; then
-  rules_at=""
-  IFS= read -r -t 2 rules_at || true
-  rules_at="${rules_at//[[:space:]]/}"
-  [[ "$rules_at" =~ ^[0-9a-f]{40}$ ]] || refuse MASKING_GAP_AT_INVALID "masking-gap needs at: the full commit whose masking rules to compare with" 64
-  git -C "$mirror" merge-base --is-ancestor "$rules_at" main 2> /dev/null || refuse MASKING_GAP_AT_INVALID "that commit is not on main" 64
-  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
-  modules="$(find "${serving:-$install_root/none}" -maxdepth 5 -type d -path '*/node_modules/@himawari-agent/sensitive-capture' 2> /dev/null | head -1)"
-  [[ -n "$modules" ]] || refuse MASKING_GAP_RELEASE_UNKNOWN "$unit_path names no release with its packages under $install_root/releases" 70
-  modules="${modules%/@himawari-agent/sensitive-capture}"
-  staging="$("$runuser_bin" -u "$service_account" -- mktemp -d)" || refuse MASKING_GAP_STAGING_FAILED "the service account could not make a temporary directory" 70
-  trap '"$runuser_bin" -u "$service_account" -- rm -rf "$staging"' EXIT
-  place() { git -C "$mirror" archive "$@" 2> /dev/null | "$runuser_bin" -u "$service_account" -- tar -x -C "$staging" 2> /dev/null; }
-  place main scripts/operations/masking-gap.mjs && place "$rules_at" packages/sensitive-capture/src packages/application/src/services/model-egress.ts \
-    || refuse MASKING_GAP_SOURCES_MISSING "the mirror lacks the script on main or the rules at that commit" 70
-  echo "OPS_MASKGAP_COMPARED rules_at=$rules_at serving=${serving##*/}"
-  cd /tmp && "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings "$staging/scripts/operations/masking-gap.mjs" "$modules" "$staging" "$staging/built" "$config" "$state_root/state/secrets" 2> /dev/null | grep -E '^OPS_MASKGAP_[A-Z]+ '
-  status="${PIPESTATUS[0]}"
-  [[ "$status" -eq 0 ]] || refuse MASKING_GAP_FAILED "the comparison exited $status" 70
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
