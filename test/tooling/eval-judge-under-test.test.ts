@@ -83,6 +83,42 @@ it(
   },
 );
 
+it("同时问的几题排开发，不会一下子撞上套餐的限流", { timeout: 60_000 }, async () => {
+  const arrived: number[] = [];
+  const server = createServer(async (request, response) => {
+    arrived.push(performance.now());
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(answering(await text(request), first));
+  });
+  server.listen(0, AWAY_FROM_THE_GATEWAY);
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  vi.resetModules();
+  vi.stubEnv("EVAL_JUDGE_BASE_URL", `http://${AWAY_FROM_THE_GATEWAY}:${port}/v1`);
+  vi.stubEnv("EVAL_JUDGE_MODEL_COST", JUDGE_COST);
+  try {
+    const { judgeUnderTest } = await import("../../scripts/evals/judge-under-test.ts");
+    const { judge } = judgeUnderTest(["importDuplicate"], (price) =>
+      createEvalBudget({ capUsd: 1, price }),
+    );
+    await Promise.all(
+      Array.from({ length: 4 }, () =>
+        judge.judge({
+          kind: "importDuplicate",
+          instructions: "两条说的是不是同一件事？",
+          choices: ["same", "different"],
+          data: {},
+        }),
+      ),
+    );
+    expect(arrived).toHaveLength(4);
+    expect((arrived[3] as number) - (arrived[0] as number)).toBeGreaterThan(500);
+  } finally {
+    vi.unstubAllEnvs();
+    server.close();
+  }
+});
+
 const TRIED = JSON.stringify({
   modelRef: "magpie:jev/asked",
   minConfidence: 900,
@@ -167,7 +203,7 @@ it.concurrent.for([
   async (suite, { expect }) => {
     const { code, said, report } = await takeExam(suite, (body) => answering(body, first, 40_000), {
       EVAL_PROMPT: "memory.import-duplicate-question",
-      EVAL_CONFIRM_COST: "0.0103",
+      EVAL_CONFIRM_COST: "0.0303",
     });
     expect(said).toContain("上限");
     expect(code).not.toBe(0);

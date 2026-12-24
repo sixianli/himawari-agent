@@ -169,6 +169,7 @@ export class PiJudge implements JudgmentPort {
           }
         },
         maxRetries: RETRIES,
+        maxRetryDelayMs: timeoutMs,
         signal: signal === undefined ? tooLate : AbortSignal.any([signal, tooLate]),
       },
     );

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   type JudgmentKind,
   type JudgmentPort,
@@ -20,6 +21,7 @@ const STAND_IN = "http://127.0.0.1/v1";
 const API_KEY = process.env["EVAL_JUDGE_API_KEY"]?.trim() || "proxy-injected";
 const CONTEXT_WINDOW = 200_000;
 const MOST_ANSWER_TOKENS = 4_096;
+const BETWEEN_REQUESTS_MS = 200;
 const THRESHOLDS = [0, 700, 800, 900, 950];
 
 export interface JudgmentUnderTest {
@@ -51,6 +53,7 @@ interface Spending {
   readonly budget: EvalBudget;
   readonly price: EvalPrice;
   readonly waits: number[];
+  nextAt: number;
   over?: EvalBudgetExceeded;
 }
 
@@ -59,7 +62,10 @@ function planFetch(spending: Spending): typeof fetch {
   return async (input, init) => {
     const body = JSON.parse(String(init?.body)) as { model: string };
     body.model = body.model.slice(body.model.lastIndexOf("/") + 1);
-    const started = performance.now();
+    const now = performance.now();
+    const started = Math.max(now, spending.nextAt);
+    spending.nextAt = started + BETWEEN_REQUESTS_MS;
+    await sleep(started - now);
     const response = await budgetedFetch(
       budget,
       String(input).replace(STAND_IN, PLAN),
@@ -88,7 +94,7 @@ export function judgeUnderTest(
   const price = JSON.parse(process.env["EVAL_JUDGE_MODEL_COST"] ?? "null") as EvalPrice | null;
   if (price === null) throw new Error("EVAL_JUDGE_MODEL_COST_REQUIRED");
   const budget = budgetAt(price);
-  const spending: Spending = { budget, price, waits: [] };
+  const spending: Spending = { budget, price, waits: [], nextAt: 0 };
   const models = new ConfiguredPiModelBindingPort({
     descriptors: [
       {

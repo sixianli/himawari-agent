@@ -328,6 +328,35 @@ describe("PiJudge", () => {
     ]);
   });
 
+  it("[I-261224-r0w5] says it was refused, at once, when the service asks for a longer wait than the question has", async () => {
+    const service = await modelService((response) => {
+      response.writeHead(429, { "content-type": "application/json", "retry-after": "30" });
+      response.end("{}");
+    });
+    const { judge, outcomes } = judgeOn(service.baseUrl);
+    const asked = performance.now();
+
+    expect(await failureOf(judge.judge(QUESTION))).toBe("JUDGMENT_REFUSED_429");
+    expect(performance.now() - asked).toBeLessThan(SETTINGS.timeoutMs / 2);
+    expect(outcomes).toEqual([{ kind: "ownerIntent", failure: "JUDGMENT_REFUSED_429" }]);
+    expect(service.seen).toHaveLength(1);
+  });
+
+  it("asks once more when the service is only briefly busy", async () => {
+    let first = true;
+    const service = await modelService((response, body) => {
+      if (!first)
+        return decides({ judgment: { explicit: 0.95, not_explicit: 0.05 } })(response, body);
+      first = false;
+      response.writeHead(429, { "content-type": "application/json", "retry-after-ms": "50" });
+      response.end("{}");
+    });
+    const { judge } = judgeOn(service.baseUrl);
+
+    expect(await judge.judge(QUESTION)).toEqual({ choice: "explicit", confidence: 950 });
+    expect(service.seen).toHaveLength(2);
+  });
+
   it("stops waiting when the time for that kind is up", async () => {
     const service = await modelService(() => undefined);
     const { judge, outcomes } = judgeOn(service.baseUrl, {
