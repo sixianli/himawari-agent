@@ -127,7 +127,7 @@ export function walker({ browser, limits, control }) {
       facts.phase = live.view.state.phase;
       facts.settledMs = since();
       if (NO_PAGE.has(facts.phase)) {
-        const reachable = await control(url);
+        const [reachable] = await Promise.all([control(url), opening.catch(() => undefined)]);
         return {
           ...facts,
           ok: !reachable,
