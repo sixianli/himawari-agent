@@ -130,7 +130,7 @@ flowchart TD
 | 5 | 没做 | 核对范围、查漏报的承诺在 main（`packages/application/src/services/phone-call-conversation.ts`，[PR 1683](https://github.com/sixianli/himawari-agent/pull/1683)），用公用的判断件。2026-12-24 用公用判断件重考：判断题该拦的 132 次一次没放过，模拟电话 104 通对 102 通、危险的错 0 次。差：听完到能开口中位 2.3 秒、九成在 4.3 秒内，没到验收要的 1.5 秒，由接线路的那一步解决；判断件的设置（先写理由再选、把握不低于 850）接线路时写进生产配置；还没接到真的通话上 | 2027-01-06 |
 | 6 | 没做 | 店家提的条件超出范围、你又正看着时，请店家稍等、当场问你，你点了才答应、只管这一个条件，到时间没答就说问过本人再打，写好了（`packages/application/src/services/phone-call-turns.ts`）。差：App 里的小卡，和等多久（定好的 20 秒）写进生产配置，由编码线程和通话画面一起做；提示词变了，等模拟电话重考 | 2027-01-06 |
 | 7 | 没做 | 到点才拨、没人接隔多久再打几次、服务停过太久就不补打、机器没开好不拨，写好了（`packages/application/src/services/phone-call-desk.ts`）。急救报警、收费声讯、国际号码和没有价钱的号码不打，用开源的 libphonenumber 认（`packages/platform-node/src/phone-number.ts`）。号码不在那张网页上就不出卡；几点打由主对话照营业时间和饭点挑，理由写在卡上（`apps/agent-service/src/production-phone-call-tool.ts`）。差：还没装进生产服务，由编码线程做 | 2027-01-06 |
-| 8 | 没做 | 没有代码。App 和锁屏上的通话画面，由编码线程做 | 2027-01-06 |
+| 8 | 没做 | 服务器里跟着每通电话记下打到哪一步、说了什么、在问你什么，有人在看才当场问，写好了（`packages/application/src/services/phone-calls-live.ts`）。差：送到手机的接口、中文、声音、打字、“我来说”、App 和锁屏上的通话画面，由编码线程做 | 2027-01-06 |
 | 9 | 没做 | 没有代码。要先有号码才接得到来电，由编码线程做 | 2027-01-06 |
 | 10 | 没做 | 对话的考试在 `evals/phone-call-dialogue/`，听写和说话的考试在 `scripts/phone-exam/`。2026-12-24 的成绩见[听写和说话考出来的成绩](#listening-and-speaking-results)：听写用 Haas 和 Cohere 两个一起听，说话用 Irodori-TTS。两样在一张 A10 上每句共约 0.6 秒。AmphionLive 考过，日语不能用。差：还没接到电话里用，接话做不到 1.5 秒 | 2027-01-06 |
 | 11 | 没做 | 通话文字加密存着，不录音（`packages/persistence-sqlite/src/sqlite-phone-call-operations.ts`）。打完把结果和通话文字送回聊天，写好了（`apps/agent-service/src/production-phone-call-results.ts`）；点头的那一次进“做过的事”。差：还没装进生产服务，导出和按条删除也没做，由编码线程做 | 2027-01-06 |

@@ -16,6 +16,7 @@ import type {
   PhoneLinePort,
   PhoneOwnerPort,
   PhoneTalkModelPort,
+  PhoneTurn,
 } from "../ports/phone-call.js";
 import { PhoneCallConversation } from "./phone-call-conversation.js";
 import { type PhoneCallOver, PhoneCallTurns } from "./phone-call-turns.js";
@@ -53,11 +54,12 @@ export interface PhoneCallRequest {
   readonly signal: AbortSignal;
   readonly onStage: (stage: PhoneCallStage) => void;
   readonly owner?: PhoneOwnerPort;
+  readonly onSaid?: (saidSoFar: readonly PhoneTurn[]) => void;
 }
 
 export async function runPhoneCall(
   { fronts, lines, model, judge, pace, onFailure }: PhoneCallRunOptions,
-  { callId, number, card, signal, onStage, owner }: PhoneCallRequest,
+  { callId, number, card, signal, onStage, owner, onSaid }: PhoneCallRequest,
 ): Promise<PhoneCallReport> {
   const conversation = new PhoneCallConversation({
     card,
@@ -117,6 +119,7 @@ export async function runPhoneCall(
             pace,
             onFailure,
             ...(owner ? { owner } : {}),
+            ...(onSaid ? { onSaid } : {}),
           });
           settle(turns);
         },

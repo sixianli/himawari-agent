@@ -5,6 +5,7 @@ import type {
   PhoneOwnerQuestion,
   PhoneShopWords,
   PhoneSpoken,
+  PhoneTurn,
   PhoneVoicePort,
 } from "../ports/phone-call.js";
 import type {
@@ -25,6 +26,7 @@ export interface PhoneCallTurnsOptions {
   readonly voice: PhoneVoicePort;
   readonly pace: PhoneCallPace;
   readonly owner?: PhoneOwnerPort;
+  readonly onSaid?: (saidSoFar: readonly PhoneTurn[]) => void;
   readonly onFailure: (error: unknown) => void;
 }
 
@@ -43,6 +45,7 @@ interface Line {
   complete: boolean;
   ends: boolean;
   cut: Promise<void> | null;
+  shownAt: number | null;
 }
 
 type Timer = ReturnType<typeof setTimeout>;
@@ -73,6 +76,7 @@ export class PhoneCallTurns {
   #goodbyes = 0;
   #givingUp = false;
   #asking: AbortController | null = null;
+  #said: readonly PhoneTurn[] = [];
   #owed: "reply" | "goodbye" | null = null;
 
   constructor(options: PhoneCallTurnsOptions) {
@@ -115,6 +119,7 @@ export class PhoneCallTurns {
     const heard = words.trim() || (sure ? "" : PHONE_NOT_HEARD.text);
     if (heard) {
       this.#unanswered.push({ words: heard, sure });
+      this.#show([...this.#said, { speaker: "shop", words: heard }]);
       this.#askedStillThere = 0;
       if (this.#line?.spoken.length === 0) this.#drop(this.#line);
     }
@@ -215,6 +220,7 @@ export class PhoneCallTurns {
       complete: false,
       ends: false,
       cut: null,
+      shownAt: null,
     };
     this.#line = line;
     return line;
@@ -289,7 +295,7 @@ export class PhoneCallTurns {
     const noAnswer = new Promise<null>((resolve) => {
       signal.addEventListener("abort", () => resolve(null), { once: true });
     });
-    Promise.race([owner.ask(question, signal), noAnswer])
+    Promise.race([owner.ask(question, { mostMs: pace.ownerAnswersWithinMs, signal }), noAnswer])
       .catch((error: unknown) => {
         if (!signal.aborted) onFailure(error);
         return null;
@@ -317,6 +323,10 @@ export class PhoneCallTurns {
 
   #play(line: Line, words: string): void {
     line.spoken.push(this.#options.voice.say(words));
+    if (line.shownAt === null) {
+      line.shownAt = this.#said.length;
+      this.#show([...this.#said, { speaker: "himawari", words }]);
+    } else this.#showInstead(line.shownAt, `${this.#said[line.shownAt]?.words ?? ""}${words}`);
     const parts = line.spoken.length;
     Promise.all(line.spoken)
       .then((spoken) => {
@@ -325,6 +335,15 @@ export class PhoneCallTurns {
         else if (line.complete) this.#finished(line);
       })
       .catch((error: unknown) => this.#failed(error));
+  }
+
+  #show(said: readonly PhoneTurn[]): void {
+    this.#said = said;
+    this.#options.onSaid?.(said);
+  }
+
+  #showInstead(index: number, words: string): void {
+    this.#show(this.#said.map((turn, at) => (at === index ? { ...turn, words } : turn)));
   }
 
   #finished(line: Line): void {
@@ -369,6 +388,7 @@ export class PhoneCallTurns {
   async #recordCutOff(line: Line): Promise<void> {
     const spoken = await Promise.allSettled(line.spoken);
     const heard = spoken.map((one) => (one.status === "fulfilled" ? one.value.heard : "")).join("");
+    if (line.shownAt !== null) this.#showInstead(line.shownAt, heard);
     const { conversation } = this.#options;
     if (line.complete) {
       conversation.cutOff(heard);

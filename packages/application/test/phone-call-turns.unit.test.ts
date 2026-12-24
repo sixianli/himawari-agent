@@ -16,6 +16,7 @@ import {
   type PhoneOwnerQuestion,
   type PhoneSpoken,
   type PhoneTalkMessage,
+  type PhoneTurn,
   type PhoneVoicePort,
 } from "../src/index.js";
 
@@ -118,6 +119,7 @@ function pickedUpWith(outputs: readonly (Written | Error)[], owner?: PhoneOwnerP
   const asked: { readonly messages: readonly PhoneTalkMessage[]; readonly signal: AbortSignal }[] =
     [];
   const failures: unknown[] = [];
+  const shown: (readonly PhoneTurn[])[] = [];
   const voice = new TimedVoice();
   const conversation = new PhoneCallConversation({
     card,
@@ -145,6 +147,7 @@ function pickedUpWith(outputs: readonly (Written | Error)[], owner?: PhoneOwnerP
     pace,
     onFailure: (error) => failures.push(error),
     ...(owner ? { owner } : {}),
+    onSaid: (said) => shown.push(said),
   });
   let ended: PhoneCallOver | null = null;
   void turns.over.then((over) => {
@@ -173,6 +176,7 @@ function pickedUpWith(outputs: readonly (Written | Error)[], owner?: PhoneOwnerP
     shop,
     pass,
     ended: () => ended,
+    shown: () => shown.at(-1)?.map(({ speaker, words }) => `${speaker}: ${words}`) ?? [],
     lines: () => voice.heard.map(({ words }) => words),
   };
 }
@@ -372,6 +376,31 @@ describe("[ADR-0402] who speaks when on the phone", () => {
     expect(call.voice.hungUpAt).not.toBeNull();
     expect(call.failures).toEqual([new Error("PHONE_FRONT_GONE")]);
     expect(call.ended()).toMatchObject({ endedBy: "failure" });
+  });
+});
+
+describe("[ADR-0402] what the owner reads while the call goes on", () => {
+  it("shows the shop's words as soon as they are heard, and only as much of a line as the shop let be said", async () => {
+    const call = await opened([
+      { lead: "ありがとうございます。", say: "19時でお願いいたします。", commit: seven },
+    ]);
+    expect(call.shown()).toEqual([
+      "shop: はい、鮨みなとでございます。",
+      `himawari: ${call.lines()[0]}`,
+    ]);
+    await call.shop("19時でしたら空いております。");
+    expect(call.shown().slice(2)).toEqual(["shop: 19時でしたら空いております。"]);
+    await call.pass(1_500);
+    expect(call.shown().slice(3)).toEqual([
+      "himawari: ありがとうございます。19時でお願いいたします。",
+    ]);
+    await call.shop("あ、申し訳ございません、", { forMs: 1_000 });
+    expect(call.shown().slice(4)).toEqual(["shop: あ、申し訳ございません、"]);
+    const said = call.shown()[3] ?? "";
+    expect(said.length).toBeLessThan(
+      "himawari: ありがとうございます。19時でお願いいたします。".length,
+    );
+    expect(`himawari: ${call.lines().slice(1).join("")}`).toBe(said);
   });
 });
 

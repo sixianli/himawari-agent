@@ -97,7 +97,10 @@ export interface PhoneOwnerQuestion {
 
 export interface PhoneOwnerPort {
   watching(): boolean;
-  ask(question: PhoneOwnerQuestion, signal: AbortSignal): Promise<boolean>;
+  ask(
+    question: PhoneOwnerQuestion,
+    wait: { readonly mostMs: number; readonly signal: AbortSignal },
+  ): Promise<boolean>;
 }
 
 export interface PhoneSpoken {
