@@ -788,6 +788,36 @@ exit ${crash ? 65 : 0}
       expect(result.stdout).toMatch(/HimawariChatTests {2}AvatarDriver\.holdStill\(\)/u);
     });
 
+    it("系统抛异常让测试进程崩掉时，日志里有异常原话和抛出的位置，不只有“闪退”两个字（运行 51545497437）", () => {
+      const reason = "the exact words AppKit used for the exception";
+      const image = (name) => ({ name });
+      const crash = [
+        JSON.stringify({ bug_type: "309", app_name: "xctest" }),
+        JSON.stringify({
+          captureTime: new Date(Date.now() + 60_000).toISOString(),
+          exception: { type: "EXC_BREAKPOINT", signal: "SIGTRAP" },
+          faultingThread: 0,
+          usedImages: [image("AppKit"), image("HimawariMacUITests")],
+          lastExceptionBacktrace: [
+            { imageIndex: 0, symbol: "-[NSWindow whoThrewIt]" },
+            { imageIndex: 1, symbol: "ourOwnCaller()", sourceFile: "Card.swift", sourceLine: 7 },
+          ],
+          threads: [{ frames: [{ imageIndex: 0, symbol: "+[NSApplication _crashOnException:]" }] }],
+        }),
+      ].join("\n");
+      const log = [
+        "[General] An uncaught exception was raised",
+        `[General] ${reason}`,
+        ...Array.from({ length: 80 }, (_, line) => `later noise ${line}`),
+        "** TEST EXECUTE FAILED **",
+      ].join("\n");
+      const result = runScript({ log, crash });
+      expect(result.status).toBe(65);
+      expect(result.stdout).toContain(reason);
+      expect(result.stdout).toContain("AppKit  -[NSWindow whoThrewIt]");
+      expect(result.stdout).toContain("ourOwnCaller()  Card.swift:7");
+    });
+
     it("一条都没跑到不算通过", () => {
       const result = runScript({ log: "** TEST EXECUTE SUCCEEDED **" });
       expect(result.status).toBe(1);

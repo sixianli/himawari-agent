@@ -64,7 +64,12 @@ private struct MacScreen {
         self.host = host
     }
 
+    private func note(_ text: String) {
+        FileHandle.standardError.write(Data("UNIT_TEST_DETAIL \(text)\n".utf8))
+    }
+
     func close() {
+        note("closing the window with \(window.sheets.count) sheets")
         closeSheets()
         window.close()
     }
@@ -95,11 +100,27 @@ private struct MacScreen {
         window.sendEvent(release)
     }
 
+    func dangerPixels() -> Int {
+        guard let picture = cached(), let danger = NSColor(Color.hmDanger).usingColorSpace(.sRGB) else { return 0 }
+        var found = 0
+        for x in stride(from: 0, to: picture.pixelsWide, by: 2) {
+            for y in stride(from: 0, to: picture.pixelsHigh, by: 2) {
+                guard let color = picture.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                let away = abs(color.redComponent - danger.redComponent) + abs(color.greenComponent - danger.greenComponent) + abs(color.blueComponent - danger.blueComponent)
+                if away < 0.15 { found += 1 }
+            }
+        }
+        return found
+    }
+
     func clickUpwards(at columns: [CGFloat], keepingSheets: Bool, until reached: () -> Bool) async throws -> Bool {
         for column in columns {
             for y in stride(from: Self.composerTop, to: host.bounds.height, by: Self.clickEvery) {
                 if reached() { return true }
-                if !keepingSheets { closeSheets() }
+                if !keepingSheets, !window.sheets.isEmpty {
+                    note("closing \(window.sheets.count) sheets before clicking \(Int(column)),\(Int(y))")
+                    closeSheets()
+                }
                 try click(NSPoint(x: column, y: y))
                 try await Task.sleep(for: .milliseconds(20))
             }
@@ -197,6 +218,23 @@ private struct MacScreen {
         #expect(answered, "nowhere in the Mac chat can the waiting step be approved")
         #expect(server.answers.first == "apr_demo_opens_site approved")
         #expect(main.selection == .chat)
+    }
+
+    @Test func anAnswerThatDidNotGetThroughSaysSoInTheMacChatAndTheWindowStays() async throws {
+        let (main, server) = try mac(waiting: true)
+        let screen = MacScreen(MacDemo.mainWindow(main))
+        defer { screen.close() }
+        try await Task.sleep(for: .seconds(2))
+        let before = screen.dangerPixels()
+        let actions = try #require(main.app.actions)
+        let waiting = try #require(actions.pending.first)
+        let answered = await actions.respond(waiting, approved: true)
+        try await Task.sleep(for: .seconds(2))
+        #expect(!answered)
+        #expect(server.answers == ["apr_demo_opens_site approved"])
+        #expect(actions.notices[waiting.id]?.text == DeviceActionsText.notSent)
+        #expect(screen.dangerPixels() > before, "the Mac chat does not say the answer never got through")
+        #expect(screen.window.isVisible)
     }
 
     @Test func aMacChatWithNothingWaitingHasNothingToApprove() async throws {
