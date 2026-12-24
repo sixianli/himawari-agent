@@ -41,6 +41,7 @@ export class Sight {
   #shape;
   #himawariWaits = false;
   #changed;
+  #drawable;
   #opening = null;
   #over = null;
   #asking = false;
@@ -53,11 +54,12 @@ export class Sight {
   #timer = null;
   #waiting = new Set();
 
-  constructor({ currentPage, driver, shape, changed }) {
+  constructor({ currentPage, driver, shape, changed, drawable }) {
     this.#currentPage = currentPage;
     this.#driver = driver;
     this.#shape = shape;
     this.#changed = changed;
+    this.#drawable = drawable;
   }
 
   follow(page) {
@@ -230,7 +232,10 @@ export class Sight {
       return;
     }
     const telling = JSON.stringify([facts, this.#hands()]);
-    if (telling === this.#told) return;
+    if (telling === this.#told) {
+      if (this.picture) this.#drawable();
+      return;
+    }
     this.#told = telling;
     const before = this.#last.phase;
     if (before === "opening" && facts.phase !== "opening")

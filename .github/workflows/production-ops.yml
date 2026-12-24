@@ -52,12 +52,13 @@ on:
           - eval-record-key
           - inbox-requeue
           - request-shapes-restore
+          - masking-gap
       payload:
         description: 只给 eval-record 用：scripts/evals/round-transport.mjs seal 打出的成绩
         required: false
         type: string
       at:
-        description: 给 run-timeline、run-trace、tool-context 和 request-shapes-restore 用；tool-context 填一个 UTC 时间就只汇总从这一刻起的调用（例如上线后），不填是最近 30 天；request-shapes-restore 填快照编号或“编号:apply”；run-trace 必填，从这一刻起导出 3 小时内的轮。run-timeline 可不填。填一个 UTC 时间（例如 2026-12-07T00:00Z），就改为列出从这一刻起 3 小时内的每一轮（最多 40 轮），以及这段时间里子线程的开启和交回、要不要告诉用户的判定、待送达的结果、主对话和子线程每条消息落库的时间和大小、日志里每轮失败的事件名和错误码、模型网关回的 HTTP 状态码，都不含对话内容；不填就照旧列最近 24 小时最新 3 轮
+        description: 给 run-timeline、run-trace、tool-context、request-shapes-restore 和 masking-gap 用；masking-gap 只读把全部历史对话和记忆用 at 那个提交的遮盖规则和正在服务的规则各认一遍，只打印旧规则漏、新规则遮的条数、日期（日本时间）、在哪一方、属于哪种漏法，不含任何原文或片段，填要比较的旧规则所在的完整提交号；tool-context 填一个 UTC 时间就只汇总从这一刻起的调用（例如上线后），不填是最近 30 天；request-shapes-restore 填快照编号或“编号:apply”；run-trace 必填，从这一刻起导出 3 小时内的轮。run-timeline 可不填。填一个 UTC 时间（例如 2026-12-07T00:00Z），就改为列出从这一刻起 3 小时内的每一轮（最多 40 轮），以及这段时间里子线程的开启和交回、要不要告诉用户的判定、待送达的结果、主对话和子线程每条消息落库的时间和大小、日志里每轮失败的事件名和错误码、模型网关回的 HTTP 状态码，都不含对话内容；不填就照旧列最近 24 小时最新 3 轮
         required: false
         type: string
         default: ""
@@ -127,7 +128,7 @@ jobs:
             elif [ "$ACTION" = projects-github-key-install ]; then
               printf '%s\n' "$HIMAWARI_PROJECTS_APP_KEY" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
               status="${PIPESTATUS[1]}"
-            elif [ "$ACTION" = run-timeline ] || [ "$ACTION" = run-trace ] || [ "$ACTION" = request-shapes-restore ] || [ "$ACTION" = tool-context ]; then
+            elif [ "$ACTION" = run-timeline ] || [ "$ACTION" = run-trace ] || [ "$ACTION" = request-shapes-restore ] || [ "$ACTION" = tool-context ] || [ "$ACTION" = masking-gap ]; then
               printf '%s\n' "$TIMELINE_AT" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
               status="${PIPESTATUS[1]}"
             else
@@ -140,7 +141,7 @@ jobs:
             attempt=$((attempt + 1))
           done
           set -e
-          { echo '```'; grep -E '^OPS_(BUSY_WAIT|DB_|KEEPALIVE|FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|WEB|SEALED_END|SEALED_FAILED|TIMELINE|TREE|RULES|MEMTENT|TOOLCTX|BUDGET|EVAL|HEARTBEAT|TESTFLIGHT|COMPUTERS|PROBE|ERRAND |ERRANDS|WALK|ASK|OWN_USE|DRAFT|DEPLOY|BACKUP|PUSH|CONNECTION|CACHE_PROBE|RESTORE)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '```'; grep -E '^OPS_(BUSY_WAIT|DB_|KEEPALIVE|FROM|SERVICE|HOST|JOURNAL|RUNS|RESTARTED|REFUSED|DONE|CONFIG|OWNER|MODEL|WEB|SEALED_END|SEALED_FAILED|TIMELINE|TREE|RULES|MEMTENT|TOOLCTX|BUDGET|EVAL|HEARTBEAT|TESTFLIGHT|COMPUTERS|PROBE|ERRAND |ERRANDS|WALK|ASK|OWN_USE|DRAFT|DEPLOY|BACKUP|PUSH|CONNECTION|CACHE_PROBE|RESTORE|MASKGAP)' ops.log | cut -c1-2000 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
       - name: 清掉钥匙
         if: ${{ always() }}
