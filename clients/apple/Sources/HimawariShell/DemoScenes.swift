@@ -181,8 +181,9 @@ enum DemoScene: String, CaseIterable {
     case sensesDenied = "19-senses-5-denied"
     case sensesCalendarOff = "19-senses-7-calendar-off"
     case sensesHealth = "19-senses-8-health"
-    case sensesHealthSleepMissing = "19-senses-9-health-sleep-missing"
+    case sensesHealthOff = "19-senses-9-health-off"
     case sensesHealthUsed = "19-senses-10-health-used"
+    case sensesHealthPermission = "19-senses-11-health-system-prompt"
     case actionsDetail = "17-today-more-2-detail"
     case actionsDetailFace = "17-today-more-3-detail-face-id"
     case actionsApprovals = "17-today-more-1-approvals"
@@ -512,8 +513,10 @@ struct DemoSceneView: View {
             DemoSensesHost(scene: .calendarOff)
         case .sensesHealth:
             DemoSensesHost(scene: .health)
-        case .sensesHealthSleepMissing:
-            DemoSensesHost(scene: .healthSleepMissing)
+        case .sensesHealthOff:
+            DemoSensesHost(scene: .healthOff)
+        case .sensesHealthPermission:
+            DemoSensesHost(scene: .healthPermission)
         case .sensesHealthUsed:
             DemoHealthUsedHost()
         case .deletePerception:

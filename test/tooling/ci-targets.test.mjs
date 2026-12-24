@@ -147,6 +147,7 @@ describe("每天收数据", () => {
             head_sha: "f".repeat(40),
             jobs: [job("apple/iphone", "failure", ago(9), ago(8))],
           },
+          { id: 14, head_sha: app.commits[1], conclusion: "skipped", jobs: [] },
         ],
         "deploy-production.yml": [
           {
@@ -172,6 +173,7 @@ describe("每天收数据", () => {
           created_at: ago(500),
           merged_at: ago(90),
           merge_commit_sha: app.merge,
+          head: { sha: app.commits.at(-1) },
           events: [
             { event: "ready_for_review", created_at: ago(210) },
             { event: "convert_to_draft", created_at: ago(200) },
@@ -183,6 +185,7 @@ describe("每天收数据", () => {
           created_at: ago(120),
           merged_at: ago(80),
           merge_commit_sha: server.merge,
+          head: { sha: server.commits.at(-1) },
           events: [{ event: "labeled", created_at: ago(119), label: { name: "merge-queue" } }],
         },
       ],
@@ -213,6 +216,10 @@ describe("每天收数据", () => {
     expect(values("otherDeploy")).toEqual([70]);
     expect(values("iphoneUnrelatedRed")).toEqual([0, 1, 0]);
     expect(api.asked[0]).toContain("apple.yml&event=pull_request&created=>=2026-12-27T00:00:00Z");
+    const jobLists = api.asked.filter((what) => what.startsWith("jobs"));
+    expect(jobLists.sort(), "一个作业都没跑的运行不读，同一个运行也不读两遍").toEqual(
+      [11, 12, 13, 21, 22, 23].map((id) => `jobs ${id}`),
+    );
 
     api.asked.length = 0;
     const again = await collect({ state, ...options });
@@ -220,6 +227,85 @@ describe("每天收数据", () => {
     expect(again.iphone).toEqual(state.iphone);
     expect(again.load).toEqual(state.load);
     expect(api.asked.filter((what) => /^(?:jobs|all)/u.test(what))).toEqual([]);
+
+    api.asked.length = 0;
+    await collect({ state: emptyTargets(now), ...options, rehearsal: true });
+    expect(
+      api.asked.filter((what) => !what.startsWith("jobs")),
+      "分支上试跑用的是全仓库共用的那份次数，只看最近 3 小时，不扫全部运行",
+    ).toEqual(
+      ["apple.yml&event=pull_request", "deploy-production.yml", "testflight.yml"].map(
+        (source) => `${source}&created=>=2026-12-28T21:00:00Z`,
+      ),
+    );
+  });
+
+  it("跟着别的 PR 一起进 main 的，按它自己的提交算；检出代码以后才合入的留到下一天", async () => {
+    const { directory, git, commit, pull } = repository();
+    const before = pull(5, { "scripts/a.mjs": "5\n" });
+    git("checkout", "--quiet", "-b", "carried", "main");
+    const red = commit({ "clients/apple/App/Page.swift": "4\n" });
+    const fixed = commit({ "clients/apple/App/Page.swift": "5\n" });
+    git("checkout", "--quiet", "-b", "carrier", "main");
+    commit({ "docs/a.md": "6\n" });
+    git("merge", "--quiet", "--no-ff", "-m", "Merge carried", "carried");
+    const inside = git("rev-parse", "HEAD");
+    const last = commit({ "scripts/a.mjs": "6\n" });
+    git("checkout", "--quiet", "main");
+    git("merge", "--quiet", "--no-ff", "-m", "Merge pull request #7", "carrier");
+    const landed = git("rev-parse", "HEAD");
+    git("checkout", "--quiet", "-b", "later", "main");
+    const later = commit({ "scripts/a.mjs": "7\n" });
+    git("checkout", "--quiet", "main");
+    const merged = (number, head, merge_commit_sha) => ({
+      number,
+      created_at: ago(50),
+      merged_at: ago(10),
+      merge_commit_sha,
+      head: { sha: head },
+      events: [],
+    });
+    const check = (id, head_sha, conclusion) => ({
+      id,
+      head_sha,
+      jobs: [job("apple/iphone", conclusion, ago(40), ago(30))],
+    });
+    const state = await collect({
+      state: emptyTargets(now),
+      now,
+      git: gitIn(directory),
+      isInput: () => true,
+      ordinaryJobsAtMost: 15,
+      api: github({
+        runs: {
+          "apple.yml": [
+            check(31, red, "failure"),
+            check(32, fixed, "success"),
+            check(33, last, "success"),
+          ],
+        },
+        pulls: [
+          merged(5, before.commits.at(-1), before.merge),
+          merged(6, fixed, fixed),
+          merged(7, last, landed),
+          merged(8, fixed, inside),
+          merged(9, later, "e".repeat(40)),
+          merged(10, "d".repeat(40), "c".repeat(40)),
+        ],
+      }),
+    });
+    expect(state.pulls.map(({ number, merge }) => [number, merge])).toEqual([
+      [5, before.merge],
+      [6, landed],
+      [7, landed],
+      [8, landed],
+    ]);
+    expect(state.pulls.map(({ iphone }) => iphone.map(({ red: isRed }) => isRed))).toEqual([
+      [],
+      [true, false],
+      [true, false, false],
+      [true, false],
+    ]);
   });
 
   it("等 Mac 从第一次排队算到真的拿到机器，中间没分到又放回去的也算在里面；拿到以后再重跑重新算", () => {
