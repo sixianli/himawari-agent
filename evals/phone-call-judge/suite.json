@@ -1,0 +1,36 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "打电话时，说出口之前查有没有漏报的承诺、卡上没有的信息，店家算不算确认了",
+  "features": ["apps"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/phone-call-eval/judge.json",
+      "list": "lines",
+      "id": "id"
+    },
+    {
+      "file": "test/fixtures/phone-call-eval/judge.json",
+      "list": "confirmations",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/application/src/services/phone-call-judge.ts",
+    "packages/application/src/services/phone-call-draft.ts"
+  ],
+  "prompts": ["phone.agreement-question", "phone.facts-question", "phone.confirmation-question"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/phone-judge-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.3
+  },
+  "judges": [
+    "scripts/evals/phone-judge-live.eval.ts",
+    "scripts/evals/phone-claude.ts",
+    "scripts/evals/claude-judge.ts"
+  ]
+}

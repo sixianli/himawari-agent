@@ -440,14 +440,39 @@ describe("[ADR-0361-D4] old recalled conversations shrink together with old tool
     expect(shownText(sent(messages)[0])).toContain("甲原话");
   });
 
-  it("attaches a recall again when a different one came after it, since the older copy may be cleared", () => {
-    const messages = [
+  it("points at an older recall that is still there, and then keeps that one when older context is cleared", () => {
+    const history = [
       asked([recall("甲", 12_000)]),
       answered(50_000),
       asked([recall("乙", 12_000)]),
-      answered(60_000),
+      answered(110_000),
     ];
-    expect(materialToAttach([recall("甲", 12_000)], messages, TIME_ZONE)).toHaveLength(1);
+    const [again = ""] = materialToAttach([recall("甲", 12_000)], history, TIME_ZONE);
+    expect(again).not.toContain("甲原话");
+    const next = {
+      ...user("", clock + 61 * MINUTE),
+      content: [
+        {
+          type: "text",
+          text: `<himawari-context>\n${again}\n</himawari-context>\n\n<owner-message>\n再说一次\n</owner-message>`,
+        },
+      ],
+    };
+    const view = sent([...history, next]);
+    expect(shownText(view[0])).toContain("甲原话");
+    expect(shownText(view[2])).not.toContain("乙原话");
+    expect(shownText(view[4])).toContain("thread-甲-1");
+  });
+
+  it("REVERSE: attaches the passage whole again once the older recall has been cleared", () => {
+    const messages = [
+      asked([recall("甲", 12_000)]),
+      answered(110_000),
+      asked([recall("乙", 12_000)], clock + 61 * MINUTE),
+    ];
+    expect(shownText(sent(messages)[0])).not.toContain("甲原话");
+    const [again = ""] = materialToAttach([recall("甲", 12_000)], messages, TIME_ZONE);
+    expect(again).toContain("甲原话");
   });
 
   it("at the compaction line clears recalls and results in the order they came, down to the clearing line", () => {

@@ -11,8 +11,8 @@ superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0341-himawari-reviews-your-whole-situation-on-times-she-sets-herself.md"
 date: "2026-12-22"
 covers: "apps/agent-service/src/production-subthreads.ts, apps/agent-service/src/production-inbox-delivery.ts, packages/prompt-catalog/src/subthreads.ts, packages/prompt-catalog/src/inbox.ts, packages/persistence-sqlite/src/migrations/**, clients/apple/Sources/HimawariChat/BackgroundWorkView.swift"
-verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
-implementation: not_started
+verified_at: "b7dffbeefac7eef8dad1bf19f7e62009c82077e6"
+implementation: in_progress
 ---
 
 # ADR 0379：Himawari 自己想到的事，也能在后台先办好；不值得说的，办完不出声
@@ -27,6 +27,7 @@ implementation: not_started
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation)
 - [花多少钱](#cost)
 - [放弃的做法](#options)
 - [上线顺序和验收](#delivery-order)
@@ -102,6 +103,20 @@ Andy 12-22 12:32（日本时间）同意。当时问的是：
 6. **看得见，停得掉。** “后台在办”里标明“Himawari 想到的”，点进去看得到凭什么想到、停止按钮、办完为什么没来找你。
 7. **不设每天几件的上限。** 每件活照现有的“一件事最多花多少”设置，花到就停。
 
+<a id="implementation"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 记来源、核对原话已做：`test/integration/subthreads.test.ts`「[ADR-0379] REVERSE: background work said to be the owner's needs the owner's words, and Himawari's own needs what it is based on; otherwise nothing opens」；还差自动转后台时沿用原来那一轮的来源，那一步还没做出来，由 ADR 0369 的编码线程做自动转后台时一起接 | 2027-01-05 |
+| 2 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0379] opens background work for something Himawari thought of itself when a mail woke it, says what it is based on, and tells the subthread to stop before the last step」；整个项目（ADR 0366）要用户看过开工单、同意了才开，所以一律算用户交代的：`test/integration/project-lines.test.ts`「[ADR-0379] 项目要用户看过开工单、同意了才开，所以一律算用户交代的，做完一定交回」 | |
+| 3 | 已做 | 任务说明写明停在最后一步，授权程序没有改：`test/integration/subthreads.test.ts`「[ADR-0379] opens background work for something Himawari thought of itself when a mail woke it, says what it is based on, and tells the subthread to stop before the last step」 | |
+| 4 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0379] keeps quiet about its own work that turned out not to matter and writes down why, while the owner sees and is pushed nothing」；两种结果一起到：`test/integration/subthreads.test.ts`「[ADR-0379] answers the owner's own request on its own when both kinds of results arrive together」 | |
+| 5 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0379] shows the main conversation which background work it started itself and why, until the result has been looked at」；`test/integration/subthreads.test.ts`「[ADR-0379] counts its own work as the owner's from the moment the owner asks about it, everything below it included, and then always answers」 | |
+| 6 | 没做 | “后台在办”里标明来源、依据和没来找你的原因：代码写好了，还差在苹果机器上编译和截图，由本 ADR 的编码线程接着 PR 1586 另开 PR | 2027-01-05 |
+| 7 | 已做 | 没有加每天的件数上限；每件活花到设置的数就停：`test/integration/subthreads.test.ts`「[ADR-0320] sets one budget for the whole task when the first layer opens, read from the owner's setting each time」 | |
+
 <a id="cost"></a>
 
 ## 花多少钱
@@ -121,7 +136,7 @@ Andy 12-22 12:32（日本时间）同意。当时问的是：
 
 ## 上线顺序和验收
 
-1. 决定 1–5 一个 PR。先于 ADR 0369 的分身合并，分身还要先做对比，接在它后面改同一个工具说明。
+1. 决定 1–5 一个 PR。ADR 0369 也要改开子线程的工具说明（拆不拆看活的大小），接在它后面改。
 2. 决定 6 一个 PR，照上面的原型。
 
 - 正向：来信说航班改了，后台查好衔接、写好给酒店的草稿，然后只来说一次；准备到一半你问别的，马上回答，准备不丢。

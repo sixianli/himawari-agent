@@ -6,7 +6,7 @@ approved_version: "e9773c5dfbd4"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrFLTj9RXSKATDmFnJVUhkMY"
 approved_at: "2026-12-16T14:49:52Z"
 approved_choice: "同意(版本 e9773c5dfbd4)"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0294-building-on-pi.md, docs/adr/0297-how-model-calls-work.md"

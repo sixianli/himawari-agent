@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
+import { browserToolDescriptors } from "../src/production-browser-tools.js";
 import { managedTaskDescriptors } from "../src/production-managed-tasks.js";
 import { reminderSchedule } from "../src/production-memory-candidates.js";
 import { HIMAWARI_IDENTITY, runCapabilityNotice } from "../src/production-run-policy.js";
@@ -65,9 +66,7 @@ const FORBIDDEN_WORDS: readonly (readonly [
   ["筛掉", /筛掉/u],
 ];
 
-const FORBIDDEN_WORD_EXCEPTIONS: Readonly<Record<string, string>> = {
-  "review.typesafe-questions": "外部服务 TypeSafe 的英文问题，背后模型没核实，Andy 定暂不动",
-};
+const FORBIDDEN_WORD_EXCEPTIONS: Readonly<Record<string, string>> = {};
 
 const EMPHASIS_WORDS = ["必须", "一律", "务必", "严格", "MUST", "CRITICAL"];
 
@@ -560,6 +559,23 @@ function toolNamesIn(text: string): string[] {
 describe("[PROMPT-WORDING] the approval board names the waiting person as 用户", () => {
   it("tells the model to say it is waiting for 用户 to approve, not for 他", () => {
     expect(catalog.APPROVAL_BOARD_HEADER.text).toContain("用户问起时照实说在等用户点同意");
+  });
+
+  it("[ADR-0383] tells the model to change a waiting card with an action and a field the browser tool really takes", () => {
+    const told = /用 browser 的 (\w+) 发一张新卡，card 里 (\w+) 写 true/u.exec(
+      catalog.APPROVAL_BOARD_HEADER.text,
+    );
+    expect(told?.slice(1)).toEqual(["submit", "replaces"]);
+    expect(browserToolDescriptors()).toMatchObject([
+      {
+        parameters: {
+          properties: {
+            action: { enum: expect.arrayContaining(["submit"]) },
+            card: { properties: { replaces: { type: "boolean" } } },
+          },
+        },
+      },
+    ]);
   });
 });
 

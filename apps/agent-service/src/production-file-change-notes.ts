@@ -26,6 +26,15 @@ export function fileChangeNoteText(files: readonly ThreadArtifact[]): string {
   return `这一轮${created ? "新建" : "改"}了 ${files.length} 个文件，Himawari 没提：${names}`;
 }
 
+export function unsavedFilesNoteId(runId: string): string {
+  return `message:files-unsaved:${runId}`;
+}
+
+export function unsavedFilesNoteText(paths: readonly string[]): string {
+  const names = paths.map((path) => path.split("/").at(-1) || path).join("、");
+  return `这一轮最后对 ${paths.length} 个文件的改动没有存进去，因为别的任务先改了它们，没有盖掉：${names}`;
+}
+
 export class ProductionFileChangeNotes {
   readonly #scope: ThreadArtifactScope;
   readonly #store: Pick<ThreadArtifactStorePort, "list">;
@@ -99,8 +108,27 @@ export class ProductionFileChangeNotes {
   async tell(runId: string, threadId: string): Promise<number> {
     const files = await this.unsaid(runId, threadId);
     if (files.length === 0) return 0;
-    const messageId = fileChangeNoteId(runId);
-    const contentRef = `files-said:${runId}`;
+    await this.#post(runId, threadId, {
+      messageId: fileChangeNoteId(runId),
+      contentRef: `files-said:${runId}`,
+      text: fileChangeNoteText(files),
+    });
+    return files.length;
+  }
+
+  async tellUnsaved(runId: string, threadId: string, paths: readonly string[]): Promise<void> {
+    await this.#post(runId, threadId, {
+      messageId: unsavedFilesNoteId(runId),
+      contentRef: `files-unsaved:${runId}`,
+      text: unsavedFilesNoteText(paths),
+    });
+  }
+
+  async #post(
+    runId: string,
+    threadId: string,
+    { messageId, contentRef, text }: Readonly<Record<"messageId" | "contentRef" | "text", string>>,
+  ): Promise<void> {
     const dataClassification: DataClassification = "private";
     if (!(await this.#payloads.get(contentRef as never)))
       await this.#payloads.put(
@@ -110,7 +138,7 @@ export class ProductionFileChangeNotes {
           ref: contentRef,
           contentType: "text/plain",
           dataClassification,
-          plaintext: new TextEncoder().encode(fileChangeNoteText(files)),
+          plaintext: new TextEncoder().encode(text),
           createdAt: this.#now(),
         }),
       );
@@ -120,13 +148,12 @@ export class ProductionFileChangeNotes {
       threadId: threadId as Post["threadId"],
       runId: runId as Post["runId"],
       messageId: messageId as Post["messageId"],
-      idempotencyKey: `files-said:${runId}`,
+      idempotencyKey: contentRef,
       contentRef: contentRef as Post["contentRef"],
       dataClassification,
       resultRef: contentRef as Post["resultRef"],
       afterRunEnded: true,
       role: "system",
     });
-    return files.length;
   }
 }

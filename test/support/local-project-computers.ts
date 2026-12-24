@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, symlink } from "node:fs/promises";
+import { chmod, copyFile, mkdir, symlink } from "node:fs/promises";
 import {
   request as httpRequest,
   type IncomingMessage,
@@ -9,9 +9,17 @@ import {
 import { type AddressInfo, connect } from "node:net";
 import path from "node:path";
 import type { ProjectLine, UserComputers } from "@himawari-agent/runtime-sandbox/computers";
-import { encodeProjectLine, PROJECT_LINE_HEADER } from "@himawari-agent/runtime-sandbox/computers";
+import {
+  encodeProjectLine,
+  PROJECT_LINE_HEADER,
+  PROJECT_PROGRAM,
+} from "@himawari-agent/runtime-sandbox/computers";
 
 const piProgram = path.resolve("node_modules/@earendil-works/pi-coding-agent/dist/cli.js");
+
+const projectProgram = path.resolve(
+  "packages/runtime-sandbox/computer-image/project-tools/project-program.mjs",
+);
 
 export const listeningPort = (server: Server) => (server.address() as AddressInfo).port;
 
@@ -52,6 +60,9 @@ export function toProjectRelay(socketPath: string, line: ProjectLine) {
 export async function prepareLocalComputer(home: string): Promise<void> {
   await mkdir(path.join(home, "bin"), { recursive: true });
   await symlink(piProgram, path.join(home, "bin/pi"));
+  const program = path.join(home, "bin", PROJECT_PROGRAM);
+  await copyFile(projectProgram, program);
+  await chmod(program, 0o755);
 }
 
 export function localComputers(

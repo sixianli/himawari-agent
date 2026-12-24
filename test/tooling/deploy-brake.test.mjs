@@ -9,6 +9,9 @@ import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import { DEPLOY_JOB, DEPLOY_STEP } from "../../scripts/delivery-mode/deploy-brake.mjs";
 
 const script = path.join(repositoryRoot, "scripts/delivery-mode/deploy-brake.mjs");
+const brakeStep = parse(
+  readFileSync(path.join(repositoryRoot, ".github/workflows/deploy-production.yml"), "utf8"),
+).jobs.deploy.steps.find((step) => step.id === "brake");
 const servers = [];
 const directories = [];
 
@@ -39,8 +42,18 @@ function deployRun(id, deployStep) {
   };
 }
 
-async function github(runs, { broken = false } = {}) {
+async function github(runs, { broken = false, refusedFirst = 0 } = {}) {
+  let left = refusedFirst;
   const server = createServer((request, response) => {
+    if (left > 0) {
+      left -= 1;
+      response.writeHead(403, {
+        "x-ratelimit-remaining": "0",
+        "x-ratelimit-reset": String(Math.floor(Date.now() / 1000) + 1),
+      });
+      response.end(JSON.stringify({ message: "API rate limit exceeded for installation." }));
+      return;
+    }
     if (broken) {
       response.statusCode = 503;
       response.end("{}");
@@ -83,6 +96,8 @@ function brake(api) {
         GITHUB_OUTPUT: output,
         GITHUB_STEP_SUMMARY: summary,
         DEPLOY_WORKFLOW_FILE: "deploy-production.yml",
+        DEPLOY_BRAKE_RETRY_MS: "0 0 0",
+        GITHUB_LIMIT_WAIT_MINUTES: String(brakeStep.env.GITHUB_LIMIT_WAIT_MINUTES),
       },
     });
     let stdout = "";
@@ -172,6 +187,14 @@ describe("失败后自动上线刹车", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("DEPLOY_BRAKE_UNAVAILABLE");
     expect(result.output).toBe("");
+  });
+
+  it("[I-261223-zero] 读取次数用完时等到恢复再看上一次，不当成失败，也不当成没刹住", async () => {
+    const failedBefore = await brake(
+      await github([deployRun(259, "failure")], { refusedFirst: 1 }),
+    );
+    expect(failedBefore.stderr).toContain("DEPLOY_BRAKE_LIMIT_WAIT");
+    expect(failedBefore.output).toBe("braked=true\n");
   });
 
   it("工作流里的上线步骤名字和刹车认的名字一致，刹住时上线和放行两步都不跑", () => {

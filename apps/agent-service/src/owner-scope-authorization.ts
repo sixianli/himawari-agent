@@ -71,6 +71,7 @@ export interface OwnerScopeDecisionContext {
   readonly display?: () => Promise<ApprovalDisplayInput>;
   readonly handOver?: boolean;
   readonly alwaysAsk?: boolean;
+  readonly tellFirst?: () => boolean;
 }
 
 type IntentTarget = GovernedActionIntent["targets"][number];
@@ -91,6 +92,8 @@ export interface OwnerScopeIntentExtras {
   readonly handOver?: OwnerScopeHandOver;
   readonly intentParameters?: Readonly<Record<string, unknown>>;
   readonly askUntil?: string;
+  readonly tellFirst?: () => boolean;
+  readonly alwaysAsk?: true;
 }
 
 export interface OwnerScopeHandOver {
@@ -284,6 +287,14 @@ function deterministicFactCodes(
   ];
 }
 
+export const CARD_WANTED_REASON = "card_wanted";
+
+const CARD_WANTED_DECISION: PermissionDecision = Object.freeze({
+  decision: "DENY",
+  reasonCode: CARD_WANTED_REASON,
+  alternativesAllowed: true,
+});
+
 export class OwnerScopeAuthorization {
   readonly #options: OwnerScopeAuthorizationOptions;
   readonly #policy: ActionPolicyService;
@@ -336,15 +347,14 @@ export class OwnerScopeAuthorization {
           ).toISOString()
         : new Date(Date.parse(askUntil)).toISOString();
     const idWith = (prefix: string) => intentIdFor(invocation, extras.step, prefix);
-    let id = idWith(
-      askUntil === undefined ? APPROVAL_ALLOWANCE_INTENT_PREFIX : ALWAYS_ASK_INTENT_PREFIX,
-    );
+    const alwaysAsk = extras.alwaysAsk === true || askUntil !== undefined;
+    let id = idWith(alwaysAsk ? ALWAYS_ASK_INTENT_PREFIX : APPROVAL_ALLOWANCE_INTENT_PREFIX);
     const externalSources = await this.#externalSources(invocation, source);
     const factCodes = [...deterministicFactCodes(row, source, externalSources)];
     const build = (codes: readonly PolicyFactCode[]) =>
       this.#proposed({ invocation, row, source, extras, id, now, expiresAt }, codes);
     let proposed = build(factCodes);
-    if (!handOver && askUntil === undefined) {
+    if (!handOver && !alwaysAsk) {
       const confirmation = await this.#options.ownerIntent?.confirm({
         intent: proposed,
         source,
@@ -354,7 +364,11 @@ export class OwnerScopeAuthorization {
         ...(extras.intentParameters ? { parameters: extras.intentParameters } : {}),
       });
       if (confirmation?.confirmed) factCodes.push(POLICY_FACT_CODES.ownerIntentConfirmed);
-      if (row.outsideEffect && !confirmation?.noOutsideEffect) {
+      const outsideEffect = confirmation?.outsideEffect ?? "not_judged";
+      if (row.asksWithCard && outsideEffect === "possible") return CARD_WANTED_DECISION;
+      if (row.outsideEffect && outsideEffect === "none")
+        factCodes.push(POLICY_FACT_CODES.outsideEffectNone);
+      else if (row.outsideEffect) {
         factCodes.push(POLICY_FACT_CODES.outsideEffectUnknown);
         id = idWith(ALWAYS_ASK_INTENT_PREFIX);
       }
@@ -381,7 +395,8 @@ export class OwnerScopeAuthorization {
       externalSources,
       ...(handOver ? { display: handOverDisplay(extras.display, handOver), handOver: true } : {}),
       ...(!handOver && extras.display ? { display: extras.display } : {}),
-      ...(askUntil === undefined ? {} : { alwaysAsk: true }),
+      ...(alwaysAsk ? { alwaysAsk } : {}),
+      ...(extras.tellFirst ? { tellFirst: extras.tellFirst } : {}),
     });
     if (extras.covers !== undefined) {
       if (permission.decision === "ALLOW")
@@ -834,6 +849,7 @@ export class OwnerScopeAuthorization {
       ...(rule.outcome === "ask_owner" && rule.hit
         ? { askedBecause: askedBecause(rule.hit, context?.externalSources ?? []) }
         : {}),
+      ...(context?.tellFirst ? { tellFirst: context.tellFirst } : {}),
       ...(signal ? { signal } : {}),
     });
     if (permission.decision !== "ALLOW") return { permission, basis: null };
@@ -860,6 +876,7 @@ export class OwnerScopeAuthorization {
       uiAvailable: true,
       approvalExpiresAt: intent.expiresAt,
       ...(context.display ? { display: context.display } : {}),
+      ...(context.tellFirst ? { tellFirst: context.tellFirst } : {}),
       ...(signal ? { signal } : {}),
     });
     if (permission.decision !== "ALLOW") return { permission, basis: null };

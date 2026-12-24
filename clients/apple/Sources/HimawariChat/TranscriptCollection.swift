@@ -38,27 +38,22 @@ final class TranscriptCollectionView: UICollectionView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if fitRowsToWhatTheyDraw() { super.layoutSubviews() }
         if bounds.size != laidOutSize {
             laidOutSize = bounds.size
             sizeChanged()
         }
     }
-}
 
-final class RisingLayout: UICollectionViewCompositionalLayout {
-    var rising: Set<IndexPath> = []
-
-    override func initialLayoutAttributesForAppearingItem(at itemIndexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
-        guard rising.contains(itemIndexPath), let attributes = layoutAttributesForItem(at: itemIndexPath)?.copy() as? UICollectionViewLayoutAttributes else {
-            return super.initialLayoutAttributesForAppearingItem(at: itemIndexPath)
+    private func fitRowsToWhatTheyDraw() -> Bool {
+        guard let layout = collectionViewLayout as? TranscriptStackLayout else { return false }
+        var moved = false
+        for case let cell as TranscriptCell in visibleCells where cell.drewAnew {
+            cell.drewAnew = false
+            guard let key = cell.key, cell.bounds.width == bounds.width, abs(cell.drawnHeight - layout.stack.height(of: key)) > TranscriptStack.slack else { continue }
+            if layout.use(cell.measureAgain(), for: key) { moved = true }
         }
-        attributes.transform = CGAffineTransform(translationX: 0, y: attributes.size.height)
-        return attributes
-    }
-
-    override func finalizeCollectionViewUpdates() {
-        super.finalizeCollectionViewUpdates()
-        rising = []
+        return moved
     }
 }
 
@@ -115,10 +110,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     static let nearTopRatio: CGFloat = 1
 
     func makeView() -> TranscriptCollectionView {
-        let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(80))
-        let item = NSCollectionLayoutItem(layoutSize: size)
-        let group = NSCollectionLayoutGroup.vertical(layoutSize: size, subitems: [item])
-        let layout = RisingLayout(section: NSCollectionLayoutSection(group: group))
+        let layout = TranscriptStackLayout()
         let view = TranscriptCollectionView(frame: .zero, collectionViewLayout: layout)
         view.backgroundColor = .clear
         view.showsVerticalScrollIndicator = false
@@ -128,6 +120,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.topEdgeEffect.style = .soft
         view.delegate = self
         view.accessibilityIdentifier = "chat.transcript"
+        view.selfSizingInvalidation = .disabled
         let registration = UICollectionView.CellRegistration<TranscriptCell, String> { [weak self] cell, _, id in
             let started = CACurrentMediaTime()
             cell.heights = self?.heights
@@ -139,6 +132,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         source = UICollectionViewDiffableDataSource(collectionView: view) { collection, path, id in
             collection.dequeueConfiguredReusableCell(using: registration, for: path, item: id)
         }
+        layout.rows = { [weak self] in self?.source?.snapshot().itemIdentifiers ?? [] }
         view.sizeChanged = { [weak self] in self?.contentSizeChanged() }
         view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self, UITraitLegibilityWeight.self]) { [weak self] (_: TranscriptCollectionView, _: UITraitCollection) in
             self?.restyle()
@@ -147,6 +141,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             MainActor.assumeIsolated { self?.contentSizeChanged() }
         }
         self.view = view
+        #if DEBUG
+        RowHeightWatch.shared.watch(view) { [weak self] in
+            guard let self else { return "" }
+            return "settling=\(self.settling) pinned=\(self.pinned) touched=\(self.userTouched) landed=\(self.landed) gap=\(Int(self.latestOffset(in: view) - view.contentOffset.y)) rows=\(self.order.count) tail=\(self.order.suffix(4).joined(separator: ","))"
+        }
+        #endif
         return view
     }
 
@@ -156,6 +156,13 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         cell.backgroundConfiguration = .clear()
         cell.contentConfiguration = UIHostingConfiguration {
             ChatRowView(model: model, actions: actions)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak cell, weak list = self.view] height in
+                    guard let cell = cell as? TranscriptCell else { return }
+                    cell.drawnHeight = height
+                    cell.drewAnew = true
+                    list?.setNeedsLayout()
+                }
                 .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
                 .modifier(TimeRevealOffset(reveal: timeReveal))
                 .environment(\.openURL, environment.openURL)
@@ -232,12 +239,15 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
 
         if newOrder != order {
             let arriving = TranscriptArrivals.atTheEnd(from: order, to: newOrder)
+            #if DEBUG
+            RowHeightWatch.shared.note("rows -\(order.filter { !newOrder.contains($0) }.joined(separator: ",")) +\(newOrder.filter { !order.contains($0) }.joined(separator: ",")) arriving=\(arriving?.count ?? -1) settling=\(settling) pinned=\(stayPinned)")
+            #endif
             order = newOrder
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
             snapshot.appendSections([0])
             snapshot.appendItems(newOrder)
             snapshot.reconfigureItems(changed.filter(newOrder.contains))
-            if let arriving, landed, stayPinned, !reduceMotion, anchor == nil, let layout = view.collectionViewLayout as? RisingLayout {
+            if let arriving, landed, stayPinned, !reduceMotion, anchor == nil, let layout = view.collectionViewLayout as? TranscriptStackLayout {
                 layout.rising = Set(arriving.map { IndexPath(item: $0, section: 0) })
                 settling = true
                 UIView.animate(.smooth) {
@@ -346,6 +356,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
     private func redrawAll() {
         guard let view, let source, !order.isEmpty else { return }
         heights.removeAll()
+        (view.collectionViewLayout as? TranscriptStackLayout)?.doubtAll()
         var snapshot = source.snapshot()
         snapshot.reconfigureItems(snapshot.itemIdentifiers)
         source.apply(snapshot, animatingDifferences: false)
@@ -511,12 +522,24 @@ final class TranscriptCell: UICollectionViewCell {
     var heights: TranscriptHeights?
     var key: String?
     var model: ChatRowModel?
+    var drawnHeight: CGFloat = 0
+    var drewAnew = false
+    #if DEBUG
+    var fittings = 0
+    #endif
 
     override func layoutSubviews() {
         let started = CACurrentMediaTime()
         super.layoutSubviews()
         contentView.layoutIfNeeded()
         TranscriptCost.shared.laidOut(since: started)
+    }
+
+    func measureAgain() -> CGFloat {
+        if let key { heights?.forget(key) }
+        let attributes = UICollectionViewLayoutAttributes()
+        attributes.size = bounds.size
+        return preferredLayoutAttributesFitting(attributes).size.height
     }
 
     override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
@@ -526,8 +549,13 @@ final class TranscriptCell: UICollectionViewCell {
             attributes.size.height = height
             return attributes
         }
+        #if DEBUG
+        fittings += 1
+        #endif
         let started = CACurrentMediaTime()
-        let attributes = super.preferredLayoutAttributesFitting(layoutAttributes)
+        let attributes = layoutAttributes.copy() as? UICollectionViewLayoutAttributes ?? layoutAttributes
+        let wanted = contentView.systemLayoutSizeFitting(CGSize(width: layoutAttributes.size.width, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        attributes.size.height = wanted.height
         TranscriptCost.shared.sized(key, since: started)
         if let heights, let key, let model {
             heights.remember(attributes.size.height, of: key, model: model, fit: fit)

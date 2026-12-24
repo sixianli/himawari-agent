@@ -46,6 +46,13 @@ export interface RemotePi {
   kill(): Promise<void>;
 }
 
+export interface RemotePiToolResult {
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly result: unknown;
+  readonly isError: boolean;
+}
+
 export interface RemotePiContinuation {
   readonly version: "remote-pi.v1";
   readonly offset: number;
@@ -78,6 +85,7 @@ export interface RemotePiRuntimeDependencies {
     request: RuntimeRequest,
     progress: RuntimeToolCallProgress,
   ) => void;
+  readonly onToolResult?: (request: RuntimeRequest, result: RemotePiToolResult) => Promise<void>;
   readonly onRunEvent?: (event: RuntimeEvent) => Promise<void>;
   readonly onFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
   readonly now: () => string;
@@ -318,6 +326,13 @@ export class RemotePiRuntime implements AgentRuntimePort {
         if (line.length === 0) continue;
         const fresh = offset > start.from;
         for (const step of session.accept(decoder.decode(line))) {
+          if (step.kind === "tool" && step.phase === "ended")
+            await this.#dependencies.onToolResult?.(request, {
+              toolCallId: step.toolCallId,
+              toolName: step.toolName,
+              result: step.result,
+              isError: step.isError === true,
+            });
           if (!fresh) continue;
           const now = this.#dependencies.now();
           this.#show(request, step);

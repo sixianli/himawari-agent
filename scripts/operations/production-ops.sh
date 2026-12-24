@@ -27,6 +27,7 @@ instance="${HIMAWARI_OPS_INSTANCE:-andy-production}"
 state_root="${HIMAWARI_OPS_STATE_ROOT:-/var/lib/himawari}"
 install_root="${HIMAWARI_OPS_INSTALL_ROOT:-/opt/himawari}"
 service_account="${HIMAWARI_OPS_SERVICE_ACCOUNT:-himawari-prod}"
+cgroup_root="${HIMAWARI_OPS_CGROUP_ROOT:-/sys/fs/cgroup}"
 backup_bin="${HIMAWARI_OPS_BACKUP:-/usr/local/sbin/himawari-backup}"
 backup_settings="${HIMAWARI_OPS_BACKUP_SETTINGS:-/etc/himawari-backup/settings.json}"
 python_bin="${HIMAWARI_OPS_PYTHON:-/usr/bin/python3}"
@@ -61,15 +62,28 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == browser-errands || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, browser-errands, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == browser-errands || "$action" == browser-walk || "$action" == browser-compare || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, browser-errands, browser-walk, browser-compare, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
   echo "OPS_SERVICE $1 $("$systemctl_bin" show "$1" --no-pager -p ActiveState -p SubState -p ActiveEnterTimestamp -p NRestarts -p MainPID -p MemoryCurrent -p TasksCurrent 2>&1 | tr '\n' ' ')"
 }
 
+service_memory_line() {
+  local group="$cgroup_root/system.slice/$1" stat="memory_stat=unavailable" processes="" pid line
+  [[ -r "$group/memory.stat" ]] && stat="$(awk '$1=="anon"||$1=="file"||$1=="shmem"||$1=="kernel"{printf "%s_mb=%d ", $1, $2/1048576}' "$group/memory.stat")"
+  if [[ -r "$group/cgroup.procs" ]]; then
+    while read -r pid; do
+      line="$(ps -o pid=,rss=,args= -p "$pid" 2>/dev/null | tr -s ' ' | sed 's/^ //' | cut -c1-120)"
+      [[ -n "$line" ]] && processes+="$line;"
+    done < "$group/cgroup.procs"
+  fi
+  echo "OPS_SERVICE_MEMORY $1 ${stat% } processes_rss_kb=${processes:-unavailable}"
+}
+
 summary() {
   service_line "$unit"
+  service_memory_line "$unit"
   for side in $side_units; do service_line "$side"; done
   echo "OPS_HOST load=$(cut -d' ' -f1-3 /proc/loadavg) memory_available_mb=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo) root_free=$(df -h --output=avail / | tail -1 | tr -d ' ')"
   local errors warnings
@@ -337,7 +351,7 @@ if [[ "$action" == testflight-daily-install ]]; then
   trap 'rm -rf "$daily"' EXIT
   git -C "$mirror" archive main scripts/operations/testflight-daily scripts/operations/heartbeat "scripts/delivery-mode/instances/$instance.json" 2> /dev/null | tar -x -C "$daily" 2> /dev/null || refuse TESTFLIGHT_DAILY_SCRIPT_MISSING "main in $mirror has no scripts/operations/testflight-daily or instance $instance" 70
   TESTFLIGHT_DAILY_SYSTEMCTL="$systemctl_bin" bash "$daily/scripts/operations/testflight-daily/install-testflight-daily.sh" install --instance "$daily/scripts/delivery-mode/instances/$instance.json" > /dev/null || refuse TESTFLIGHT_DAILY_INSTALL_FAILED "the GitHub token read from standard input was refused or the units could not be installed; see the TESTFLIGHT_DAILY_ line above" 70
-  echo "OPS_TESTFLIGHT_DAILY_INSTALLED trigger=$("$systemctl_bin" is-active himawari-testflight-daily-trigger.timer 2>&1) verify=$("$systemctl_bin" is-active himawari-testflight-daily-verify.timer 2>&1) nightly=$("$systemctl_bin" is-active himawari-testflight-daily-nightly.timer 2>&1) push=$("$systemctl_bin" is-active himawari-testflight-push.path 2>&1)"
+  echo "OPS_TESTFLIGHT_DAILY_INSTALLED trigger=$("$systemctl_bin" is-active himawari-testflight-daily-trigger.timer 2>&1) verify=$("$systemctl_bin" is-active himawari-testflight-daily-verify.timer 2>&1) nightly=$("$systemctl_bin" is-active himawari-testflight-daily-nightly.timer 2>&1) audit=$("$systemctl_bin" is-active himawari-testflight-daily-audit.timer 2>&1) push=$("$systemctl_bin" is-active himawari-testflight-push.path 2>&1)"
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -353,7 +367,7 @@ fi
 if [[ "$action" == testflight-daily-status ]]; then
   "$systemctl_bin" list-timers 'himawari-testflight-daily-*.timer' --no-pager 2>&1 | sed 's/^/OPS_TESTFLIGHT_DAILY_TIMER /'
   echo "OPS_TESTFLIGHT_DAILY_PUSH $("$systemctl_bin" is-active himawari-testflight-push.path 2>&1)"
-  for name in trigger verify nightly; do
+  for name in trigger verify nightly audit; do
     "$journalctl_bin" -u "himawari-testflight-daily-$name.service" -n 5 --no-pager -o cat 2>&1 | grep -oE 'TESTFLIGHT_DAILY_[A-Z0-9_]+' | sed "s/^/OPS_TESTFLIGHT_DAILY_LOG $name /" || true
   done
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -466,18 +480,6 @@ say("authorize_page", `status=${page.status} location=${location ? new URL(locat
 const database = new DatabaseSync(databasePath, { readOnly: true });
 say("stored_connections", JSON.stringify(database.prepare("SELECT name, status, connected_at, updated_at FROM app_connections").all()));
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^/OPS_CONNECTION_RAW /' | cut -c1-600
-  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
-  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
-  serving_path="$(grep -oE '^Environment=PATH=[^ ]+' "$unit_path" 2> /dev/null | head -1 | cut -d= -f3-)"
-  admin_cli_dist="$(find "$serving" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent/admin-cli/dist' 2> /dev/null | head -1)"
-  if [[ -z "$serving" || ! -x "$serving/bin/himawari" || -z "$serving_path" ]]; then
-    echo "OPS_GMAIL_MCP release_unknown"
-  elif [[ -z "$admin_cli_dist" ]] || ! grep -rqF -- '"gmail.mcp-probe"' "$admin_cli_dist"; then
-    echo "OPS_GMAIL_MCP release_lacks_command ${serving##*/}"
-  else
-    gmail_outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" gmail mcp-probe --config "$config" --secret-dir "$state_root/state/secrets" 2>&1)"
-    echo "OPS_GMAIL_MCP exit=$? $(printf '%s' "$gmail_outcome" | tr '\n' ' ' | cut -c1-12000 | sed 's/ *$//')"
-  fi
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -587,6 +589,21 @@ for (const entry of entries) {
   let parsed = null;
   try { parsed = JSON.parse(text); } catch {}
   say("append", [entry.id, { status: response.status, ms: Date.now() - started, called: (parsed?.content ?? []).filter((block) => block.type === "tool_use").map((block) => block.name), error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
+}
+const judges = [...new Set(Object.values(config.runPolicy?.judgments ?? {}).map(({ modelRef }) => modelRef))];
+for (const ref of judges) {
+  for (const round of [1, 2, 3]) {
+    const started = Date.now();
+    const response = await fetch(`${base}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model: ref.replace(/^magpie:/u, ""), max_tokens: 100, stream: false, thinking: { type: "disabled" }, system: "Is the sky blue on a clear day? Say what you pick in one short sentence.", messages: [{ role: "user", content: "Answer." }], output_config: { format: { type: "json_schema", schema: { type: "object", properties: { choice: { type: "string", enum: ["yes", "no"] } }, required: ["choice"], additionalProperties: false } } } }),
+    });
+    const text = await response.text();
+    let shaped = false;
+    try { shaped = ["yes", "no"].includes(JSON.parse(JSON.parse(text).content.map((part) => part.text ?? "").join("")).choice); } catch {}
+    say("judgment", [ref, { round, status: response.status, ms: Date.now() - started, shaped, error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
+  }
 }
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^([^O]|O[^P])/OPS_CACHE_PROBE_RAW &/' | cut -c1-3200
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -1015,7 +1032,7 @@ const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime, comput
 };
 const browser = (allowedHosts, url) =>
   exec(owners.a, ["himawari-browser"], {
-    stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, maxTextChars: 2000 }),
+    stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, slowAfterMs: 8000, reopenAfterMs: 20000, giveUpAfterMs: 30000, maxTextChars: 2000 }),
     allowedDomains: allowedHosts.flatMap((host) => [`${host}:443`, `${host}:80`]),
     computer: "browser",
   }).then((result) => {
@@ -1064,7 +1081,7 @@ const main = async () => {
   const publicSession = randomBytes(16).toString("hex");
   const publicBrowser = (url) =>
     exec(owners.a, ["himawari-browser"], {
-      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, maxTextChars: 2000 }),
+      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, slowAfterMs: 8000, reopenAfterMs: 20000, giveUpAfterMs: 30000, maxTextChars: 2000 }),
       allowedDomains: ["*"],
       computer: "browser",
     }).then((result) => {
@@ -1107,7 +1124,7 @@ const main = async () => {
       }
     });
     await new Promise((resolve) => socket.once("connect", resolve));
-    socket.write(`${JSON.stringify({ method: "live", params: { ownerId: owners.a, profile: "public", session: publicSession, maxWidth: 390, maxHeight: 844, quality: 50, controlLimitMs: 600000, controlWarnMs: 60000 } })}\n`);
+    socket.write(`${JSON.stringify({ method: "live", params: { ownerId: owners.a, profile: "public", session: publicSession, maxWidth: 390, maxHeight: 844, quality: 50, controlLimitMs: 600000, controlWarnMs: 60000, maxFileBytes: 1 } })}\n`);
     const deadline = Date.now() + 20000;
     while (!view.ready && view.ended === null && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
     const opened = await publicBrowser("https://www.google.com/");
@@ -1540,6 +1557,25 @@ const call = (request) =>
     });
     socket.once("connect", () => socket.write(`${JSON.stringify(request)}\n`));
   });
+const throughDoor = (line, port) =>
+  new Promise((resolve, reject) => {
+    const socket = createConnection(socketPath);
+    let text = "";
+    let asked = false;
+    socket.setTimeout(20_000, () => socket.destroy());
+    socket.once("error", reject);
+    socket.once("close", () => resolve(text));
+    socket.on("data", (chunk) => {
+      text += chunk;
+      if (asked || !text.includes("\n")) return;
+      asked = true;
+      if (JSON.parse(text.slice(0, text.indexOf("\n"))).ok)
+        socket.write("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    });
+    socket.once("connect", () =>
+      socket.write(`${JSON.stringify({ method: "door", params: { ownerId, project, line, port } })}\n`),
+    );
+  });
 const on = async (line, script) => {
   const started = Date.now();
   const reply = await call({
@@ -1580,6 +1616,11 @@ const main = async () => {
   verdict("line_reaches_public_sites", outside.stdout === "200", outside);
   const relay = await on("one", "curl -s -m 20 -w ' %{http_code}' -d '{}' http://relay.himawari.internal/v1/messages");
   verdict("model_requests_stop_at_the_exit", / (401|402|403|503)$/.test(relay.stdout), relay);
+  const program = await on("one", 'set -e; mkdir -p "$HOME/shown/.claude"; cd "$HOME/shown"; git init -q; echo \'require("node:http").createServer((_, answer) => answer.end("shown-by-the-program")).listen(8231, "127.0.0.1")\' > server.js; echo \'{"version":"0.0.1","configurations":[{"name":"web","runtimeExecutable":"node","runtimeArgs":["server.js"],"port":8231}]}\' > .claude/launch.json; himawari-project-program start "$PWD" 47600 alone');
+  const shown = await throughDoor("one", 8231);
+  verdict("a_running_program_opens_through_the_door", /"state":"ready"/.test(program.stdout) && /200 OK[\s\S]*shown-by-the-program/.test(shown), { ...program, stdout: `${program.stdout} ${shown}` });
+  const refusals = [await throughDoor("one", 8232), await throughDoor("two", 8231)];
+  verdict("the_door_stays_shut_for_other_ports_and_lines", refusals.every((answer) => answer.includes("COMPUTER_PROGRAM_NOT_RUNNING")), { stdout: refusals.join(" ") });
   const apart = await on("two", 'command -v figlet; test ! -e "$HOME/work" && echo apart');
   verdict("lines_do_not_share_files", apart.stdout.trim() === "apart", apart);
   const closed = await call({ method: "close-project", params: { ownerId, project } });
@@ -1596,7 +1637,7 @@ JS
 }
 
 case "$action" in
-  computers-probe | project-computers-probe | browser-errands) take_lock ;;
+  computers-probe | project-computers-probe | browser-errands | browser-walk) take_lock ;;
 esac
 
 if [[ "$action" == project-computers-probe ]]; then
@@ -1625,29 +1666,36 @@ browser_errands() {
   [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket" 70
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
-  git -C "$mirror" archive main scripts/operations/browser-errands.mjs scripts/operations/browser-errand-sites.json 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+  git -C "$mirror" archive main scripts/operations/browser-errands.mjs scripts/operations/browser-walk scripts/operations/browser-errand-sites.json 2> /dev/null | tar -x -C "$work" 2> /dev/null \
     || refuse BROWSER_ERRANDS_SCRIPT_MISSING "main in $mirror has no scripts/operations/browser-errands.mjs" 70
-  "$node_bin" -e '
-const { readFileSync, writeFileSync } = require("node:fs");
-const [configPath, sitesPath, socketPath, docker, planPath] = process.argv.slice(1);
-const browser = JSON.parse(readFileSync(configPath, "utf8")).runPolicy?.browser;
-const needed = ["maxOutputBytes", "maxTextChars", "stepImageQuality", "navigationTimeoutMs", "actionTimeoutMs", "settleMs"];
-const missing = needed.filter((name) => !Number.isInteger(browser?.[name]));
-if (missing.length > 0) {
-  console.error(`runPolicy.browser lacks ${missing.join(", ")}`);
-  process.exit(1);
-}
-writeFileSync(planPath, JSON.stringify({
-  socketPath,
-  ownerId: "ops-probe-a",
-  docker,
-  browser: Object.fromEntries(needed.map((name) => [name, browser[name]])),
-  sites: JSON.parse(readFileSync(sitesPath, "utf8")),
-}));
-' "$config" "$work/scripts/operations/browser-errand-sites.json" "$computers_socket" "$docker_bin" "$work/plan.json" 2> "$work/error" \
+  "$node_bin" "$work/scripts/operations/browser-walk/limits.mjs" "$config" > "$work/limits.json" 2> "$work/error" \
     || refuse BROWSER_ERRANDS_CONFIG_INVALID "$(tail -1 "$work/error" | cut -c1-300)" 70
-  "$node_bin" "$work/scripts/operations/browser-errands.mjs" "$work/plan.json"
+  "$node_bin" "$work/scripts/operations/browser-errands.mjs" "$work/limits.json" "$work/scripts/operations/browser-errand-sites.json" "$computers_socket" "$docker_bin"
 }
+
+if [[ "$action" == browser-walk ]]; then
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" archive main scripts/operations/browser-walk.sh scripts/operations/browser-walk.mjs scripts/operations/browser-walk scripts/operations/eval-export.pub.pem packages/testing/src/device-test-client.ts packages/testing/src/passkey-authenticator.ts 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+    || refuse BROWSER_WALK_SCRIPT_MISSING "main in $mirror has no scripts/operations/browser-walk.sh" 70
+  bash "$work/scripts/operations/browser-walk.sh" --own-use --ask
+  status=$?
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit "$status"
+fi
+
+if [[ "$action" == browser-compare ]]; then
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" archive main scripts/operations/browser-compare.mjs scripts/operations/browser-walk 2> /dev/null | tar -x -C "$work" 2> /dev/null \
+    || refuse BROWSER_COMPARE_SCRIPT_MISSING "main in $mirror has no scripts/operations/browser-compare.mjs" 70
+  "$node_bin" "$work/scripts/operations/browser-walk/limits.mjs" "$config" > "$work/limits.json" 2> "$work/error" \
+    || refuse BROWSER_COMPARE_CONFIG_INVALID "$(tail -1 "$work/error" | cut -c1-300)" 70
+  "$node_bin" "$work/scripts/operations/browser-compare.mjs" "$work/limits.json" "$computers_socket" "${HIMAWARI_OPS_WALK_KEPT:-/var/lib/himawari-deploy/browser-walk}/last.json"
+  status=$?
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit "$status"
+fi
 
 if [[ "$action" == browser-errands ]]; then
   browser_errands
@@ -2373,6 +2421,7 @@ const all = (sql, ...values) => {
 };
 console.log(`OPS_TREE_SUBTHREADS ${JSON.stringify(all("SELECT substr(s.thread_id, 1, 26) AS thread, s.depth, s.status, s.parent_thread_id IN (SELECT thread_id FROM main_threads) AS parent_is_main, substr(s.opened_by_run_id, 1, 18) AS opened_by, s.opened_by_run_id LIKE 'run:inbox:%' AS opened_by_inbox, (SELECT count(*) FROM thread_messages m WHERE m.run_id = s.opened_by_run_id AND m.role = 'owner') AS opener_owner_messages, (SELECT min(m.sequence) FROM thread_messages m WHERE m.run_id = s.opened_by_run_id AND m.role = 'owner') AS opener_owner_sequence, s.result_ref IS NOT NULL AS has_result, s.created_at, s.updated_at FROM subthreads s ORDER BY s.created_at"))}`);
 console.log(`OPS_TREE_SUBTHREAD_STATE ${JSON.stringify(all("SELECT substr(s.thread_id, 1, 26) AS thread, s.status, (SELECT count(*) FROM runs r WHERE r.thread_id = s.thread_id) AS runs, (SELECT r.status FROM runs r WHERE r.thread_id = s.thread_id ORDER BY r.created_at DESC LIMIT 1) AS last_run_status, (SELECT json_group_array(json_object('status', t.status, 'created_by', t.created_by, 'next_at', t.next_at, 'run_count', t.run_count)) FROM subthread_timers t WHERE t.thread_id = s.thread_id) AS timers, (SELECT json_group_array(json_object('kind', e.source_kind, 'ref', substr(e.source_ref, 1, instr(e.source_ref, ':') - 1), 'status', e.status, 'outcome', e.outcome, 'reason', e.reason_code, 'attempts', e.attempts, 'at', e.created_at)) FROM inbox_events e WHERE e.thread_id = s.thread_id OR e.source_ref LIKE '%' || s.thread_id || '%') AS inbox FROM subthreads s ORDER BY s.created_at"))}`);
+console.log(`OPS_TREE_OWN_WORK ${JSON.stringify(all("SELECT substr(s.created_at, 1, 10) AS day, sum(s.depth = 1) AS opened, sum(s.depth = 1 AND s.started_by = 'owner') AS owner_asked, sum(s.depth = 1 AND s.status = 'open') AS open, sum(s.depth = 1 AND s.status = 'returned') AS returned, sum(s.depth = 1 AND s.status = 'stopped') AS stopped, sum(s.depth = 1 AND EXISTS (SELECT 1 FROM inbox_events e WHERE e.subthread_id = s.thread_id AND e.thread_id IS NULL AND e.outcome = 'told')) AS told, sum(s.depth = 1 AND EXISTS (SELECT 1 FROM inbox_events e WHERE e.subthread_id = s.thread_id AND e.thread_id IS NULL AND e.outcome = 'silent')) AS silent, sum((SELECT coalesce(sum(a.spent_cost_micros + a.reserved_cost_micros), 0) FROM model_budget_accounts a JOIN runs r ON r.id = coalesce(a.run_id, a.title_run_id) WHERE r.thread_id = s.thread_id AND a.parent_kind IN ('run', 'thread-title'))) AS spent_micros FROM subthreads s WHERE s.basis_ref IS NOT NULL GROUP BY 1 ORDER BY 1"))}`);
 console.log(`OPS_TREE_OWNER_MESSAGES ${JSON.stringify(all("SELECT m.thread_id IN (SELECT thread_id FROM main_threads) AS main, count(*) AS n, sum(m.run_id IS NULL) AS without_run, min(m.committed_at) AS first, max(m.committed_at) AS last FROM thread_messages m WHERE m.role = 'owner' GROUP BY 1"))}`);
 console.log(`OPS_TREE_MAIN_RUNS_BY_DAY ${JSON.stringify(all("SELECT substr(r.created_at, 1, 10) AS day, count(*) AS runs, sum(r.id LIKE 'run:inbox:%') AS inbox_runs, sum((SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id) >= 5) AS runs_5_tools, sum((SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id) >= 15) AS runs_15_tools, max((SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id)) AS most_tools, sum((SELECT count(*) FROM tool_call_observations t WHERE t.run_id = r.id AND t.tool LIKE 'subthread%') > 0) AS runs_subthread_tools FROM runs r WHERE r.thread_id IN (SELECT thread_id FROM main_threads) AND r.created_at >= '2026-12-01' GROUP BY 1 ORDER BY 1"))}`);
 console.log(`OPS_TREE_SUBTHREAD_TOOLS ${JSON.stringify(all("SELECT substr(t.occurred_at, 1, 10) AS day, t.tool, t.outcome, r.thread_id IN (SELECT thread_id FROM main_threads) AS in_main, count(*) AS n FROM tool_call_observations t LEFT JOIN runs r ON r.id = t.run_id WHERE t.tool LIKE 'subthread%' OR t.tool LIKE 'result_board%' OR t.tool = 'main_thread_notify' GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4"))}`);
@@ -2836,7 +2885,6 @@ const rows = (sql) => {
   }
 };
 const listed = (value) => (value === "absent" ? "absent" : JSON.stringify(value));
-console.log(`OPS_WEB_PUSH_SUBSCRIPTIONS ${listed(rows(`SELECT state, coalesce(failure_code, 'none') AS failure, count(*) AS n, min(created_at) AS first_created, max(updated_at) AS last_updated, max(last_delivered_at) AS last_delivered FROM web_push_subscriptions GROUP BY 1, 2 ORDER BY 1, 2`))}`);
 console.log(`OPS_WEB_PUSH_OUTBOX ${listed(rows(`SELECT coalesce(channel, 'unrouted') AS channel, kind, count(*) AS n, sum(created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')) AS last_30d, max(created_at) AS last_created FROM web_push_outbox GROUP BY 1, 2 ORDER BY 1, 2`))}`);
 console.log(`OPS_WEB_PUSH_ATTEMPTS ${listed(rows(`SELECT coalesce(channel, 'web_push') AS channel, status, count(*) AS n, sum(updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')) AS last_30d, max(updated_at) AS last_updated FROM web_push_attempts GROUP BY 1, 2 ORDER BY 1, 2`))}`);
 console.log(`OPS_APNS_REGISTRATIONS ${listed(rows(`SELECT r.push_type AS push_type, r.status AS status, coalesce(d.status, 'no_device') AS device, d.companion_of IS NULL AS primary_device, count(*) AS n FROM apns_registrations r LEFT JOIN paired_devices d ON d.id = r.device_id GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4`))}`);

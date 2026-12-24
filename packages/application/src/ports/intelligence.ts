@@ -75,10 +75,9 @@ export interface ModelDescriptor {
   readonly disclosure: ModelDisclosure;
   readonly capabilities: readonly string[];
   readonly secretRequirement: ModelSecretRequirement | null;
-  readonly providerRouting?: ModelProviderRouting;
 }
 
-export type ModelRoutingClass = "primary" | "specialist" | "local" | "fallback";
+export type ModelRoutingClass = "primary" | "local" | "fallback";
 
 export type ModelDisclosure = "local_only" | "trusted_remote" | "external_remote";
 
@@ -86,11 +85,6 @@ export interface ModelSecretRequirement {
   readonly secretRef: string;
   readonly secretVersion: string;
   readonly purpose: string;
-}
-
-export interface ModelProviderRouting {
-  readonly order: readonly string[];
-  readonly sort: "cost";
 }
 
 export interface ModelInvocationRequest {
@@ -294,7 +288,7 @@ export type RuntimeEvent =
       readonly type: "runtime.failed";
       readonly runId: RunId;
       readonly errorCode: string;
-      readonly stoppedAnswerRef?: PayloadRef;
+      readonly causeCode?: string;
       readonly occurredAt: string;
     };
 
@@ -462,7 +456,15 @@ export type RuntimeToolDescriptor =
   | RuntimeBuiltinReadDescriptor
   | RuntimeBuiltinCodingDescriptor
   | RuntimeToolResultRecallDescriptor
-  | RuntimeToolSearchDescriptor;
+  | RuntimeToolSearchDescriptor
+  | RuntimeOwnerTellDescriptor;
+
+export interface RuntimeOwnerTellDescriptor {
+  readonly definition: "owner-tell";
+  readonly name: "user_tell";
+  readonly capabilityRef: string;
+  readonly capabilityHandleRef: null;
+}
 
 export interface RuntimeToolSearchDescriptor {
   readonly definition: "tool-search";
@@ -504,11 +506,13 @@ export interface RuntimeCustomToolDescriptor {
   readonly executionMode?: "parallel";
   readonly handleBound?: true;
   readonly contextRetention?: "keep";
+  readonly showsWebPages?: true;
   readonly usedEveryRun?: true;
 }
 
 export interface RuntimeToolInvocation {
   readonly fileConflictOf?: string;
+  readonly toolBatchRef?: string;
   readonly context?: Pick<
     RuntimeRequest,
     "threadId" | "modelRef" | "executionLease" | "continuationRef"
@@ -576,7 +580,19 @@ export interface RuntimeSteerNote {
   readonly images?: readonly RuntimeProjectionImage[];
 }
 
+export interface RuntimeStepEnd {
+  take(): Promise<readonly RuntimeSteerNote[]>;
+  answering(now: boolean): void;
+  close(): void;
+}
+
+export interface RuntimeWebHistory {
+  shown(address: string): boolean;
+  sent(): readonly { readonly tool: string; readonly arguments: JsonObject }[];
+}
+
 export interface RuntimeToolPort {
+  followStepEnds?(runId: RunId): RuntimeStepEnd;
   subscribeSteer?(runId: RunId, listener: (note: RuntimeSteerNote) => boolean): () => void;
   subscribeBackground?(
     runId: RunId,
@@ -594,6 +610,10 @@ export interface RuntimeToolPort {
   preflight(invocation: RuntimeToolInvocation): Promise<RuntimeToolPreflightDecision>;
   execute(
     invocation: RuntimeToolInvocation,
-    options?: { readonly signal?: AbortSignal },
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly tellFirst?: boolean;
+      readonly webHistory?: RuntimeWebHistory;
+    },
   ): Promise<RuntimeToolExecutionResult>;
 }

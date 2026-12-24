@@ -13,6 +13,37 @@
   },
   "configTargets": {
     "operator": true,
+    "mailbox": {
+      "name": "himawari",
+      "domain": "siyi.win",
+      "incomingTokenSha256": "4ad6989d34607ccd4db0ccc8166041c2f00aebef49b666ebec07ea648e1cac82"
+    },
+    "judgments": {
+      "ownerIntent": {
+        "modelRef": "magpie:claude-2/claude-haiku-5-5",
+        "reasonFirst": true,
+        "minConfidence": 900,
+        "timeoutMs": 6000
+      },
+      "outsideEffect": {
+        "modelRef": "magpie:claude-2/claude-haiku-5-5",
+        "reasonFirst": true,
+        "minConfidence": 900,
+        "timeoutMs": 6000
+      },
+      "webRequest": {
+        "modelRef": "magpie:claude-2/claude-haiku-5-5",
+        "reasonFirst": true,
+        "minConfidence": 900,
+        "timeoutMs": 6000
+      },
+      "importDuplicate": {
+        "modelRef": "magpie:claude-2/claude-sonnet-5-5",
+        "reasonFirst": false,
+        "minConfidence": 700,
+        "timeoutMs": 30000
+      }
+    },
     "modelRef": "deepseek-primary",
     "contextWindow": 1000000,
     "maxTokens": 32768,
@@ -54,6 +85,9 @@
         "navigationTimeoutMs": 60000,
         "actionTimeoutMs": 5000,
         "settleMs": 500,
+        "slowAfterMs": 8000,
+        "reopenAfterMs": 20000,
+        "giveUpAfterMs": 30000,
         "handOver": {
           "waitSeconds": 600,
           "controlSeconds": 600,

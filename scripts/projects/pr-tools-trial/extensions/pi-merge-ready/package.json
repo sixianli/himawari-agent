@@ -1,7 +1,0 @@
-{
-  "name": "pr-tools-trial-pi-merge-ready",
-  "private": true,
-  "dependencies": {
-    "@robhowley/pi-merge-ready": "2.2.0"
-  }
-}

@@ -1,8 +1,7 @@
-import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { request as requestHttp, type ServerResponse } from "node:http";
-import { createServer as createHttpsServer } from "node:https";
+import { createServer, request as requestHttp, type ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,11 +11,8 @@ import {
   findClientCapability,
   requiredClientTier,
 } from "@himawari-agent/gateway-contracts";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-} from "@himawari-agent/persistence-sqlite";
+import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   generateSetupCode,
   initializeStateRoot,
@@ -37,6 +33,12 @@ import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
+import {
+  installLocalEmbeddingModel,
+  LOCAL_EMBEDDING_DIMENSIONS,
+  LOCAL_EMBEDDING_MODEL,
+  localEmbeddingDescriptor,
+} from "../../apps/agent-service/test/local-embedding.fixture.ts";
 import { isAgentRequest } from "../fixtures/agent-request.ts";
 import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
 import { readRequestBody } from "../fixtures/request-body.ts";
@@ -70,13 +72,15 @@ let stateRoot = "";
 let databasePath = "";
 let secretDirectory = "";
 let configurationPath = "";
-let caCertificatePath = "";
 let providerPort = 0;
-let provider: ReturnType<typeof createHttpsServer> | undefined;
+let provider: ReturnType<typeof createServer> | undefined;
 let providerAvailable = true;
-let dropEmbeddingConnections = false;
-let embeddingCostAvailable = true;
-let rejectEmbeddingsOverBudget = false;
+type EmbeddingFailure =
+  | "a failed computation"
+  | "a vector of the wrong length"
+  | "a stuck computation";
+let embeddingFailure: EmbeddingFailure | undefined;
+let releaseStuckEmbeddings: (() => void)[] = [];
 let embedByCharacters = false;
 let mainDiagnostics = "";
 const providerRequests: Array<{
@@ -101,7 +105,7 @@ const answerFailedRead = (response: ServerResponse) => () => {
 
 function characterVector(input: unknown, dimensions: number): number[] {
   const text =
-    (Array.isArray(input) ? String(input[0]) : String(input)).split("Query:").at(-1) ?? "";
+    (Array.isArray(input) ? String(input[0]) : String(input)).split("Query: ").at(-1) ?? "";
   const vector = Array<number>(dimensions).fill(0);
   for (const character of text) {
     const slot = createHash("sha256").update(character).digest().readUInt32BE(0) % dimensions;
@@ -117,83 +121,17 @@ type HttpResult = {
   readonly raw: string;
 };
 
-function runOpenSsl(arguments_: readonly string[]): void {
-  const result = spawnSync("openssl", arguments_, { encoding: "utf8" });
-  if (result.status !== 0) {
-    throw new Error(`openssl failed: ${result.stderr || result.stdout}`);
-  }
+function recoverEmbeddings() {
+  embeddingFailure = undefined;
+  for (const release of releaseStuckEmbeddings) release();
+  releaseStuckEmbeddings = [];
 }
 
-async function createLocalCertificate(root: string): Promise<{
-  readonly certificatePath: string;
-  readonly keyPath: string;
-  readonly caCertificatePath: string;
-}> {
-  const caKeyPath = path.join(root, "ca-key.pem");
-  const caPath = path.join(root, "ca.pem");
-  const leafKeyPath = path.join(root, "provider-key.pem");
-  const leafCsrPath = path.join(root, "provider.csr");
-  const leafPath = path.join(root, "provider.pem");
-  const extensionsPath = path.join(root, "provider.ext");
-  runOpenSsl([
-    "req",
-    "-x509",
-    "-newkey",
-    "rsa:2048",
-    "-nodes",
-    "-keyout",
-    caKeyPath,
-    "-out",
-    caPath,
-    "-days",
-    "1",
-    "-subj",
-    "/CN=Himawari production process test CA",
-    "-addext",
-    "basicConstraints=critical,CA:TRUE",
-    "-addext",
-    "keyUsage=critical,keyCertSign,cRLSign",
-  ]);
-  runOpenSsl([
-    "req",
-    "-newkey",
-    "rsa:2048",
-    "-nodes",
-    "-keyout",
-    leafKeyPath,
-    "-out",
-    leafCsrPath,
-    "-subj",
-    "/CN=127.0.0.1",
-  ]);
-  await writeFile(extensionsPath, "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n");
-  runOpenSsl([
-    "x509",
-    "-req",
-    "-in",
-    leafCsrPath,
-    "-CA",
-    caPath,
-    "-CAkey",
-    caKeyPath,
-    "-CAcreateserial",
-    "-out",
-    leafPath,
-    "-days",
-    "1",
-    "-sha256",
-    "-extfile",
-    extensionsPath,
-  ]);
-  await chmod(caKeyPath, 0o600);
-  await chmod(leafKeyPath, 0o600);
-  return { certificatePath: leafPath, keyPath: leafKeyPath, caCertificatePath: caPath };
-}
+const isEmbeddingCall = ({ path: route }: { readonly path: string }) => route === "/v1/embeddings";
+const isChatCall = ({ path: route }: { readonly path: string }) => route === "/v1/chat/completions";
 
-async function listenProvider(certificatePath: string, keyPath: string): Promise<void> {
-  const certificate = await readFile(certificatePath);
-  const key = await readFile(keyPath);
-  provider = createHttpsServer({ cert: certificate, key }, (request, response) => {
+async function listenProvider(): Promise<void> {
+  provider = createServer((request, response) => {
     const requestPath = request.url ?? "/";
     const capturedRequest = {
       path: requestPath,
@@ -207,26 +145,19 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
       return;
     }
     if (requestPath === "/v1/embeddings") {
-      if (dropEmbeddingConnections) {
-        request.socket.destroy();
-        return;
-      }
-      if (rejectEmbeddingsOverBudget) {
-        response.writeHead(402, { "content-type": "application/json" });
-        response.end(
-          JSON.stringify({
-            error: {
-              message: "User budget exceeded. Current spend: $3.16, limit: $3.00.",
-              type: "quota_for_entity_exceeded",
-            },
-          }),
-        );
+      if (embeddingFailure === "a failed computation") {
+        response.writeHead(500);
+        response.end();
         return;
       }
       void readRequestBody(request)
-        .then((body) => {
+        .then(async (body) => {
           const input = JSON.parse(body);
           capturedRequest.body = input;
+          if (embeddingFailure === "a stuck computation")
+            await new Promise<void>((resolve) => releaseStuckEmbeddings.push(resolve));
+          const dimensions =
+            embeddingFailure === "a vector of the wrong length" ? 8 : input.dimensions;
           response.writeHead(200, { "content-type": "application/json" });
           response.end(
             JSON.stringify({
@@ -237,22 +168,10 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
                   object: "embedding",
                   index: 0,
                   embedding: embedByCharacters
-                    ? characterVector(input.input, input.dimensions)
-                    : Array(input.dimensions).fill(0.1),
+                    ? characterVector(input.input, dimensions)
+                    : Array(dimensions).fill(0.1),
                 },
               ],
-              usage: { prompt_tokens: 8, total_tokens: 8 },
-              ...(embeddingCostAvailable
-                ? {
-                    providerMetadata: {
-                      gateway: {
-                        generationId: `embedding-${providerRequests.length}`,
-                        routing: { finalProvider: "deepinfra" },
-                        cost: "0.000033",
-                      },
-                    },
-                  }
-                : {}),
             }),
           );
         })
@@ -305,15 +224,7 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
               choices: [
                 {
                   index: 0,
-                  delta: {
-                    provider_metadata: {
-                      gateway: {
-                        generationId: `generation-${providerRequests.length}`,
-                        routing: { finalProvider: "morph" },
-                        cost: "0.000077",
-                      },
-                    },
-                  },
+                  delta: {},
                   finish_reason: "tool" in reply ? "tool_calls" : "stop",
                 },
               ],
@@ -321,13 +232,22 @@ async function listenProvider(certificatePath: string, keyPath: string): Promise
                 prompt_tokens: 10,
                 completion_tokens: 5,
                 total_tokens: 15,
-                cost: "0.000077",
               },
             })}\n\n`,
           );
           response.end("data: [DONE]\n\n");
         })
         .catch(answerFailedRead(response));
+      return;
+    }
+    if (requestPath === "/v1/models") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          object: "list",
+          data: [{ id: "deepseek-v4.1-flash", object: "model", context_window: 32768 }],
+        }),
+      );
       return;
     }
     response.writeHead(404);
@@ -581,7 +501,7 @@ async function waitForChildReady(
   });
 }
 
-async function startChild(caPath: string): Promise<{
+async function startChild(): Promise<{
   readonly child: ChildProcessWithoutNullStreams;
   readonly address: string;
 }> {
@@ -598,7 +518,6 @@ async function startChild(caPath: string): Promise<{
       HIMAWARI_TEST_AUTHORITY: JSON.stringify(authority),
       NODE_PATH: "",
       NODE_OPTIONS: "",
-      NODE_EXTRA_CA_CERTS: caPath,
     },
   });
   children.add(child);
@@ -643,10 +562,19 @@ async function stopChild(child: ChildProcessWithoutNullStreams): Promise<void> {
   children.delete(child);
 }
 
+async function productionBrowserSettings(): Promise<Record<string, unknown>> {
+  const instance = JSON.parse(
+    await readFile(
+      path.join(repositoryRoot, "scripts/delivery-mode/instances/andy-production.json"),
+      "utf8",
+    ),
+  );
+  return instance.configTargets.computers.browser;
+}
+
 async function initializeTestDatabase(): Promise<void> {
   databasePath = path.join((await initializeStateRoot(stateRoot)).data, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -674,13 +602,10 @@ beforeAll(async () => {
   cleanupRoots.push(stateRoot);
   secretDirectory = path.join(testRoot, "secrets");
   configurationPath = path.join(testRoot, "configuration.json");
-  caCertificatePath = path.join(testRoot, "ca.pem");
   await mkdir(secretDirectory, { mode: 0o700 });
   await writeFile(path.join(secretDirectory, "payload-kek.v1"), payloadKey, { mode: 0o600 });
   await writeFile(path.join(secretDirectory, "identity-csrf.v1"), searchKey, { mode: 0o600 });
-  const tls = await createLocalCertificate(testRoot);
-  caCertificatePath = tls.caCertificatePath;
-  await listenProvider(tls.certificatePath, tls.keyPath);
+  await listenProvider();
   await initializeTestDatabase();
   await writeFile(configurationPath, JSON.stringify(rawConfiguration()), { mode: 0o600 });
   await chmod(configurationPath, 0o600);
@@ -715,13 +640,8 @@ afterAll(async () => {
 }, PROCESS_CLEANUP_TIMEOUT_MS);
 
 describe("production HTTP composition over a real installed process", { timeout: 120_000 }, () => {
-  it("uses default TLS provider fetch, durable SQLite, and fail-closed routes across restart", async () => {
-    const untrustedProvider = await fetch(`https://127.0.0.1:${providerPort}/`).then(
-      () => false,
-      () => true,
-    );
-    expect(untrustedProvider).toBe(true);
-    let running = await startChild(caCertificatePath);
+  it("keeps durable SQLite and fail-closed routes across restart", async () => {
+    let running = await startChild();
     let appAddress = running.address;
     try {
       expect(new URL(appAddress).hostname).toBe("127.0.0.1");
@@ -826,7 +746,7 @@ describe("production HTTP composition over a real installed process", { timeout:
       providerAvailable = true;
 
       await stopChild(running.child);
-      running = await startChild(caCertificatePath);
+      running = await startChild();
       appAddress = running.address;
       const replay = await device.post("messages", submitMessage);
       expect(replay.status, replay.raw).toBe(200);
@@ -1016,10 +936,9 @@ async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
     waitForEvent,
     address: () => addresses.at(-1) as string,
     standBy: async (runPolicy: Readonly<Record<string, unknown>> = {}) => {
-      const configuration = path.join(testRoot, "configuration-next.json");
       const serving = JSON.parse(await readFile(configurationPath, "utf8"));
       await writeFile(
-        configuration,
+        configurationPath,
         JSON.stringify({
           ...serving,
           runtimeDirectory: path.join(stateRoot, "runtime", "next"),
@@ -1029,7 +948,7 @@ async function startSupervisedPair(tokenPath: string, env: NodeJS.ProcessEnv) {
       );
       await request("start-next", {
         prefix: await writeRelease("next"),
-        config: configuration,
+        config: configurationPath,
       });
       await waitForEvent("startup.step", { step: "standby" });
     },
@@ -1055,22 +974,23 @@ async function openInstalledMain(
   providerAvailable = true;
   const raw = rawConfiguration();
   const models = raw["modelDescriptors"] as Array<Record<string, unknown>>;
-  raw["modelDescriptors"] = models.map((model) => ({
-    ...model,
-    provider: "vercel-ai-gateway",
-    model:
-      model["role"] === "embedding" ? "alibaba/qwen3-embedding-8b" : "deepseek/deepseek-v4.1-flash",
-    cost:
-      model["role"] === "embedding"
-        ? { input: 0.01, output: 0, cacheRead: 0, cacheWrite: 0 }
-        : { input: 0.3, output: 2.4, cacheRead: 0.3, cacheWrite: 0.3 },
-    ...(model["role"] === "embedding"
-      ? { dimensions: 4096 }
-      : { providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" } }),
-    disclosure: "trusted_remote",
-    secretRef: "vercel-ai-gateway-api-key",
-  }));
-  raw["memory"] = { ...(raw["memory"] as Record<string, unknown>), dimensions: 4096 };
+  const [primary] = models;
+  raw["modelDescriptors"] = [
+    {
+      ...primary,
+      provider: "magpie",
+      model: "deepseek-v4.1-flash",
+      cost: { input: 0.3, output: 2.4, cacheRead: 0.3, cacheWrite: 0.3 },
+      baseUrl: `http://127.0.0.1:${providerPort}/v1`,
+      disclosure: "trusted_remote",
+      secretRef: "magpie-api-key",
+    },
+    localEmbeddingDescriptor(await installLocalEmbeddingModel(stateRoot)),
+  ];
+  raw["memory"] = {
+    ...(raw["memory"] as Record<string, unknown>),
+    dimensions: LOCAL_EMBEDDING_DIMENSIONS,
+  };
   raw["runPolicy"] = {
     ...options.runPolicy,
     version: "installed-policy-v1",
@@ -1125,20 +1045,16 @@ async function openInstalledMain(
   raw["secretReferences"] = [
     ...(raw["secretReferences"] as object[]),
     {
-      ref: "vercel-ai-gateway-api-key",
+      ref: "magpie-api-key",
       version: "v1",
       purpose: "model-provider-auth",
       scope: "agent",
     },
     { ref: "worker-process-token", version: "v1", purpose: "worker-auth", scope: "local-services" },
   ];
-  await writeFile(
-    path.join(secretDirectory, "vercel-ai-gateway-api-key.v1"),
-    "local-provider-fixture",
-    {
-      mode: 0o600,
-    },
-  );
+  await writeFile(path.join(secretDirectory, "magpie-api-key.v1"), "local-provider-fixture", {
+    mode: 0o600,
+  });
   await writeFile(configurationPath, JSON.stringify(raw), { mode: 0o600 });
   const layout = await initializeStateRoot(stateRoot);
   await writeAuthorityFile(layout, {
@@ -1172,11 +1088,10 @@ async function openInstalledMain(
     ...process.env,
     NODE_PATH: "",
     NODE_OPTIONS: "",
-    NODE_EXTRA_CA_CERTS: caCertificatePath,
     HIMAWARI_TEST_RUNTIME_ROOT: path.join(runtimePrefix, "lib/himawari-agent"),
     HIMAWARI_TEST_CONFIGURATION: configurationPath,
     HIMAWARI_TEST_SECRET_DIRECTORY: secretDirectory,
-    HIMAWARI_TEST_MODEL_URL: `https://127.0.0.1:${providerPort}/v1`,
+    HIMAWARI_TEST_MODEL_URL: `http://127.0.0.1:${providerPort}/v1`,
   };
   const start = async () => {
     const main = spawn(
@@ -1401,7 +1316,7 @@ function answerPlainly() {
   return { text: "安装后的持久回答" };
 }
 
-it("[R2-L5] executes authenticated HTTP requests and persists gateway costs after restart", async () => {
+it("[R2-L5] executes authenticated HTTP requests and persists what each model call cost after restart", async () => {
   chatReply = answerPlainly;
   const service = await openInstalledMain();
   await service.command("thread.create", "installed-main-create", {
@@ -1464,15 +1379,14 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     const ready = await httpRequest(service.running().address, "/health/ready");
     expect(ready.status).toBe(200);
     expect(ready.body).toMatchObject({ status: "ready" });
-    expect(providerRequests.some(({ path: route }) => route === "/v1/embeddings")).toBe(true);
-    expect(providerRequests.some(({ path: route }) => route === "/v1/chat/completions")).toBe(true);
+    expect(providerRequests.some(isEmbeddingCall)).toBe(true);
+    expect(providerRequests.some(isChatCall)).toBe(true);
     await expect
-      .poll(() => indexedTurns("thread-production-main").turns.length, { timeout: 30_000 })
-      .toBe(1);
-    expect(indexedTurns("thread-production-main")).toEqual({
-      turns: [{ firstSequence: expect.any(Number), embedded: 0 }],
-      chargedToTurns: 0,
-    });
+      .poll(() => indexedTurns("thread-production-main"), { timeout: 30_000 })
+      .toEqual({
+        turns: [{ firstSequence: expect.any(Number), embedded: 1 }],
+        chargedToTurns: 0,
+      });
     await expect
       .poll(
         () => {
@@ -1488,19 +1402,10 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
         { timeout: 30_000 },
       )
       .toBe(3);
-    const modelCalls = providerRequests.filter(({ path: route }) => route.startsWith("/v1/"));
-    for (const call of modelCalls) {
-      expect(call.body?.["model"]).toBe(
-        call.path === "/v1/embeddings"
-          ? "alibaba/qwen3-embedding-8b"
-          : "deepseek/deepseek-v4.1-flash",
-      );
-      if (call.path === "/v1/chat/completions") {
-        expect(call.body?.["providerOptions"]).toEqual({
-          gateway: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
-        });
-        expect(Number(call.body?.["max_tokens"])).toBeLessThanOrEqual(32768);
-      } else expect(call.body?.["dimensions"]).toBe(4096);
+    const chatCalls = providerRequests.filter(isChatCall);
+    for (const call of chatCalls) {
+      expect(call.body?.["model"]).toBe("deepseek-v4.1-flash");
+      expect(Number(call.body?.["max_tokens"])).toBeLessThanOrEqual(32768);
     }
     const billingDatabase = openQualifiedDatabase(databasePath);
     let billingBeforeRestart: ReturnType<typeof readRunBilling>;
@@ -1522,23 +1427,25 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
         expect.arrayContaining([
           expect.objectContaining({
             source: "embedding",
-            provider: "vercel-ai-gateway",
-            model: "alibaba/qwen3-embedding-8b",
+            provider: "local-onnx",
+            model: LOCAL_EMBEDDING_MODEL,
             status: "settled",
-            actualCostMicros: 33,
+            actualCostMicros: 0,
           }),
           ...["agent-stream", "model-port"].map((source) =>
             expect.objectContaining({
               source,
-              provider: "vercel-ai-gateway",
-              model: "deepseek/deepseek-v4.1-flash",
+              provider: "magpie",
+              model: "deepseek-v4.1-flash",
               status: "settled",
-              actualCostMicros: 77,
+              actualCostMicros: 15,
             }),
           ),
         ]),
       );
-      expect(modelCalls).toHaveLength(identities.length);
+      expect(chatCalls).toHaveLength(
+        identities.filter(({ source }) => source !== "embedding").length,
+      );
       expect(allocations).toHaveLength(identities.length);
       for (const identity of identities) {
         expect(
@@ -1573,7 +1480,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
       await writeFile(
         path.join(retained, "provider-model-requests.json"),
         JSON.stringify(
-          modelCalls.map(({ path, body }) => ({ path, body })),
+          chatCalls.map(({ path, body }) => ({ path, body })),
           null,
           2,
         ),
@@ -1581,9 +1488,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     } finally {
       billingDatabase.close();
     }
-    const requestsBeforeRestart = providerRequests.filter(({ path: route }) =>
-      route.startsWith("/v1/"),
-    ).length;
+    const chatCallsBeforeRestart = providerRequests.filter(isChatCall).length;
     await service.restart();
     const restored = await detail();
     expect(restored.body).toMatchObject({ payload: { runs: [{ status: "completed" }] } });
@@ -1603,9 +1508,7 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
     } finally {
       restoredDatabase.close();
     }
-    expect(providerRequests.filter(({ path: route }) => route.startsWith("/v1/")).length).toBe(
-      requestsBeforeRestart,
-    );
+    expect(providerRequests.filter(isChatCall).length).toBe(chatCallsBeforeRestart);
     await stopChild(service.running().worker);
     const unavailable = await httpRequest(service.running().address, "/health/ready");
     expect(unavailable.status).toBe(503);
@@ -1616,7 +1519,11 @@ it("[R2-L5] executes authenticated HTTP requests and persists gateway costs afte
   }
 }, 90_000);
 
-it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
+it.each<EmbeddingFailure>([
+  "a failed computation",
+  "a vector of the wrong length",
+  "a stuck computation",
+])(
   "[P3-2] answers with the memory found by keywords and writes one retrieval fallback record after %s",
   async (failure) => {
     const service = await openInstalledMain();
@@ -1664,13 +1571,9 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
       expect(degradeRows()).toEqual([]);
 
       chatReply = answerPlainly;
-      dropEmbeddingConnections = failure === "connection loss";
-      embeddingCostAvailable = failure !== "missing cost";
-      rejectEmbeddingsOverBudget = failure === "budget exceeded";
+      embeddingFailure = failure;
       mainDiagnostics = "";
-      const embeddingRequestsBefore = providerRequests.filter(
-        ({ path: route }) => route === "/v1/embeddings",
-      ).length;
+      const embeddingRequestsBefore = providerRequests.filter(isEmbeddingCall).length;
       const start = providerRequests.length;
       const recalled = await submitTurn(
         service,
@@ -1678,23 +1581,20 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
         "memory-fallback-recall",
         "我的牙医叫什么来着？",
       );
-      dropEmbeddingConnections = false;
-      embeddingCostAvailable = true;
-      rejectEmbeddingsOverBudget = false;
+      recoverEmbeddings();
       expect(recalled.run?.status).toBe("completed");
       await service.readAnswer(recalled.detail, recalled.runId);
-      expect(
-        providerRequests.filter(({ path: route }) => route === "/v1/embeddings").length,
-      ).toBeGreaterThan(embeddingRequestsBefore);
+      expect(providerRequests.filter(isEmbeddingCall).length).toBeGreaterThan(
+        embeddingRequestsBefore,
+      );
       const answered = agentRequests(start);
       expect(answered.length).toBeGreaterThan(0);
       expect(lastMessage(answered[0] as (typeof answered)[number])).toContain("樱井医生");
-      expect(mainDiagnostics).toContain('"event":"memory.embedding_failed"');
-      if (failure === "budget exceeded") {
-        expect(mainDiagnostics).toContain('"status":"402"');
-        expect(mainDiagnostics).toContain('"gatewayErrorType":"quota_for_entity_exceeded"');
-        expect(mainDiagnostics).toContain("User budget exceeded");
-      }
+      expect(mainDiagnostics).toContain(
+        failure === "a stuck computation"
+          ? '"event":"memory.embedding_skipped"'
+          : '"event":"memory.embedding_failed"',
+      );
       await expect.poll(() => degradeRows().length).toBeGreaterThan(0);
       expect(degradeRows()).toEqual([
         { outcome: "degraded", reasonCode: "vector_search_unavailable" },
@@ -1711,8 +1611,8 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
         await expect.poll(() => indexedTurns(threadId).turns.length, { timeout: 30_000 }).toBe(2);
         expect(indexedTurns(threadId)).toEqual({
           turns: [
-            { firstSequence: expect.any(Number), embedded: 0 },
-            { firstSequence: expect.any(Number), embedded: 0 },
+            { firstSequence: expect.any(Number), embedded: expect.any(Number) },
+            { firstSequence: expect.any(Number), embedded: expect.any(Number) },
           ],
           chargedToTurns: 0,
         });
@@ -1727,9 +1627,7 @@ it.each(["connection loss", "missing cost", "budget exceeded"] as const)(
       expect(service.running().main.exitCode).toBeNull();
     } finally {
       chatReply = undefined;
-      dropEmbeddingConnections = false;
-      embeddingCostAvailable = true;
-      rejectEmbeddingsOverBudget = false;
+      recoverEmbeddings();
       await service.stop();
     }
   },
@@ -2445,10 +2343,10 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
       const embedded = (from: number, to?: number) =>
         providerRequests
           .slice(from, to)
-          .filter(({ path: route }) => route === "/v1/embeddings")
+          .filter(isEmbeddingCall)
           .map(({ body }) => String(body?.["input"]))
           .filter((input) => input.includes("Query:"))
-          .map((input) => input.split("Query:").at(-1));
+          .map((input) => input.split("Query: ").at(-1));
       const request = agentRequests(afterPartial)[0];
       if (!request) throw new Error("AGENT_REQUEST_MISSING");
       return {
@@ -3011,8 +2909,14 @@ async function answerWhileTheReleaseChanges(input: {
   readonly beforeRetiring?: string;
   readonly whileRetiring?: string;
   readonly nextRunPolicy?: Readonly<Record<string, unknown>>;
+  readonly ownerWaitSeconds?: number;
 }) {
-  const service = await openInstalledMain({ supervised: true });
+  const service = await openInstalledMain({
+    supervised: true,
+    ...(input.ownerWaitSeconds === undefined
+      ? {}
+      : { runPolicy: { inbox: { ownerWaitSeconds: input.ownerWaitSeconds } } }),
+  });
   const pair = service.pair;
   if (!pair) throw new Error("SUPERVISED_PAIR_MISSING");
   const threadId = `thread-${input.name}`;
@@ -3041,11 +2945,7 @@ async function answerWhileTheReleaseChanges(input: {
     const runIds = [await say("say", input.say)];
     await expect.poll(() => sentencesSent, { timeout: 20_000, interval: 10 }).toBeGreaterThan(5);
     if (input.beforeRetiring !== undefined) {
-      const followUp = await say("before", input.beforeRetiring);
-      runIds.push(followUp);
-      await expect
-        .poll(() => ownerMessageOutcome(followUp), { timeout: 10_000, interval: 20 })
-        .toBe("steered");
+      runIds.push(await say("before", input.beforeRetiring));
     }
     const sentencesWhenRetired = sentencesSent;
     await pair.retire();
@@ -3089,23 +2989,6 @@ async function answerWhileTheReleaseChanges(input: {
   } finally {
     chatReply = undefined;
     await service.stop();
-  }
-}
-
-function ownerMessageOutcome(runId: string): string | undefined {
-  const database = openQualifiedDatabase(databasePath);
-  try {
-    return (
-      (
-        database
-          .prepare(
-            "SELECT entry.outcome FROM inbox_events entry JOIN thread_messages message ON message.id = entry.source_ref WHERE entry.source_kind = 'owner_message' AND message.run_id = ?",
-          )
-          .get(runId) as { outcome: string | null } | undefined
-      )?.outcome ?? undefined
-    );
-  } finally {
-    database.close();
   }
 }
 
@@ -3168,18 +3051,31 @@ it("[ADR-0351] a new release with one more tool still continues the round it too
   expect(outcome.answers).toEqual([`${said}\n\n都办好了。`]);
 }, 180_000);
 
-it("[ADR-0351] a message the owner adds during the round still reaches the model after the release change", async () => {
-  const outcome = await answerWhileTheReleaseChanges({
-    name: "handover-follow-up",
-    say: "提醒我三天后上午 9 点交房租，再详细说说你怎么安排的",
-    beforeRetiring: "再加一句：房租从 9 万涨到 10 万了",
-    replies: [reminderReply(longAnswer("先记下来，")), { text: "两件事都办好了。" }],
-  });
-  expect(outcome.sentencesWhenRetired).toBeLessThan(40);
-  expect(outcome.paused).toMatchObject({ paused: 1, unsettled: 0 });
-  expect(outcome.requests).toHaveLength(2);
-  expect(outcome.requests.at(-1)?.raw.split("房租从 9 万涨到 10 万了")).toHaveLength(2);
-}, 180_000);
+it.each([
+  { gets: "joins the round while it may still wait", ownerWaitSeconds: 60, requests: 2 },
+  { gets: "gets a round of its own once it waited long enough", ownerWaitSeconds: 1, requests: 3 },
+])(
+  "[ADR-0351] a message the owner adds during the round reaches the model once after the release change and $gets",
+  async ({ ownerWaitSeconds, requests }) => {
+    const added = "房租从 9 万涨到 10 万了";
+    const outcome = await answerWhileTheReleaseChanges({
+      name: `handover-follow-up-${ownerWaitSeconds}`,
+      say: "提醒我三天后上午 9 点交房租，再详细说说你怎么安排的",
+      beforeRetiring: `再加一句：${added}`,
+      replies: [
+        reminderReply(longAnswer("先记下来，")),
+        ...Array.from({ length: requests - 1 }, () => ({ text: "办好了。" })),
+      ],
+      ownerWaitSeconds,
+    });
+    expect(outcome.sentencesWhenRetired).toBeLessThan(40);
+    expect(outcome.paused).toMatchObject({ paused: 1, unsettled: 0 });
+    expect(outcome.requests).toHaveLength(requests);
+    const reached = outcome.requests.filter(({ raw }) => raw.includes(added));
+    expect(reached.map(({ raw }) => raw.split(added).length - 1)).toEqual([1]);
+  },
+  180_000,
+);
 
 it("[ADR-0351] the old release keeps answering the App while it finishes writing, and a message sent meanwhile is answered by the new release", async () => {
   const answer = longAnswer("回答，");
@@ -3207,16 +3103,7 @@ it("[I-261223-a0mi] the old release leaves by itself while the Mac's Chrome stay
         socketPath: path.join(testRoot, "computers.sock"),
         projectModelSocketPath: path.join(testRoot, "project-models.sock"),
       },
-      browser: {
-        maxOutputBytes: 8_388_608,
-        maxTextChars: 20_000,
-        responseReserveMs: 5_000,
-        stepImageQuality: 50,
-        navigationTimeoutMs: 60_000,
-        actionTimeoutMs: 5_000,
-        settleMs: 500,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
-      },
+      browser: await productionBrowserSettings(),
     },
   });
   const pair = service.pair;
@@ -3243,6 +3130,11 @@ it("[I-261223-a0mi] the old release leaves by itself while the Mac's Chrome stay
     expect(events).not.toContain("pair.retire_timeout");
     expect(events).not.toContain("service.stop_step_stuck");
     expect(events).toContain("service.stopped");
+    expect(pair.events.find(({ event }) => event === "http.closed")).toMatchObject({
+      webSockets: 1,
+      chromeSockets: 1,
+      cut: 0,
+    });
     expect(await closed).toBe(1012);
   } finally {
     await service.stop();

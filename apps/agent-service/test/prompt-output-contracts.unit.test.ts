@@ -44,8 +44,8 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseImportSplit: classification.parseImportSplit,
   parseCascade: cascade.parseCascade,
   parseDream: dream.parseDream,
-  parseImportDuplicateAnswers: application.parseImportDuplicateAnswers,
-  parseOwnerIntentDecision: application.parseOwnerIntentDecision,
+  parseJudgment: application.parseJudgment,
+  parseJudgmentOfEach: application.parseJudgmentOfEach,
   parseAutomaticReviewDecision: application.parseAutomaticReviewDecision,
   parseGeneratedQuestion: application.parseGeneratedQuestion,
   parseJudgeVerdict: application.parseJudgeVerdict,
@@ -53,6 +53,7 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parsePrereview: application.parsePrereview,
   parsePerceptionExtraction: application.parsePerceptionExtraction,
   parseRuleReviewAnswer: application.parseRuleReviewAnswer,
+  parsePhoneDraft: application.parsePhoneDraft,
 };
 
 describe("[PROMPT-CONTRACT] background prompts and the parsers that read their answers", () => {
@@ -69,11 +70,22 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
     expect(problems).toEqual([]);
     expect(structured.map(({ id }) => id).sort()).toEqual(
       [
+        "authorization.outbound-content-question",
         "authorization.outside-effect-question",
         "authorization.owner-intent-question",
+        "authorization.submission-plain-question",
+        "authorization.submission-ready-question",
+        "authorization.submission-same-question",
+        "authorization.submission-step-question",
+        "authorization.submission-unsaid-question",
+        "authorization.web-request-question",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
+        "judgment.answer",
+        "judgment.answer-each",
+        "judgment.answer-each-reason-first",
+        "judgment.answer-reason-first",
         "memory.cascade",
         "memory.cascade.imported",
         "memory.cascade.rules",
@@ -83,8 +95,11 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "memory.dream",
         "memory.import-duplicate-question",
         "memory.import.split",
+        "phone.agreement-question",
+        "phone.confirmation-question",
+        "phone.facts-question",
+        "phone.talk-rules",
         "review.prereview",
-        "review.typesafe-questions",
         "rule.review",
       ].sort(),
     );
