@@ -312,6 +312,7 @@ public struct HerPage: View {
             }
         }
         .task { await load() }
+        .rereadsOnReturn { await rereadSettings() }
         .sheet(isPresented: $deletionOpen) {
             perceptionDeletion?({ deletionOpen = false })
         }
@@ -506,6 +507,15 @@ public struct HerPage: View {
         memoryImport.reset()
         path.removeAll { $0 == .importPreview || $0 == .importPaste }
         Task { await memory.load() }
+    }
+
+    private func rereadSettings() async {
+        async let personalRead: Void = personal.load()
+        async let quietRead: Void = quietHours.load()
+        async let devicesRead: Void = settings.reread()
+        async let connectionsRead: Void = connections.load()
+        async let agentsRead: Void = agents.load()
+        _ = await (personalRead, quietRead, devicesRead, connectionsRead, agentsRead)
     }
 
     private func load() async {
