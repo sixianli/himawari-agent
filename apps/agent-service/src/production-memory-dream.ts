@@ -180,11 +180,12 @@ function wholeNumber(value: unknown): number | undefined {
 
 export function parseDream(input: {
   readonly output: string;
-  readonly numbers: ReadonlySet<number>;
-  readonly checks?: ReadonlySet<number>;
+  readonly memories: readonly Pick<DreamMemory, "number" | "check">[];
   readonly restore?: (text: string) => string;
 }): ParsedDream {
   const restore = input.restore ?? ((text: string) => text);
+  const numbers = new Set(input.memories.map(({ number }) => number));
+  const checks = new Set(input.memories.filter(({ check }) => check).map(({ number }) => number));
   const parsed = jsonObject(input.output) as { changes?: unknown } | undefined;
   if (!parsed || !Array.isArray(parsed.changes)) throw new Error("MEMORY_DREAM_RESPONSE_INVALID");
   const writes: DreamChange[] = [];
@@ -197,7 +198,7 @@ export function parseDream(input: {
     const action = change["action"];
     if (action === "void") {
       const number = wholeNumber(change["number"]);
-      if (number === undefined || !input.checks?.has(number)) {
+      if (number === undefined || !checks.has(number)) {
         invalid += 1;
         continue;
       }
@@ -211,8 +212,8 @@ export function parseDream(input: {
         number === undefined ||
         duplicateOf === undefined ||
         number === duplicateOf ||
-        !input.numbers.has(number) ||
-        !input.numbers.has(duplicateOf)
+        !numbers.has(number) ||
+        !numbers.has(duplicateOf)
       ) {
         invalid += 1;
         continue;
@@ -252,7 +253,7 @@ export function parseDream(input: {
           : undefined;
       if (
         number === undefined ||
-        !input.numbers.has(number) ||
+        !numbers.has(number) ||
         touched.has(number) ||
         basedOn?.some((value) => value === undefined || value === number) ||
         (!quote && basedOn === undefined)
@@ -347,8 +348,7 @@ interface DreamPlan {
   readonly from: MemoryChangeBatchPosition;
   readonly through: MemoryChangeBatchPosition;
   readonly owners: readonly OwnerText[];
-  readonly numbers: ReadonlySet<number>;
-  readonly checks: ReadonlySet<number>;
+  readonly memories: readonly DreamMemory[];
   readonly prompt: string;
 }
 
@@ -818,8 +818,7 @@ export class ProductionMemoryDream {
       from,
       through: { at: last.message.committedAt, messageId: last.message.id },
       owners,
-      numbers: new Set(list.map(({ number }) => number)),
-      checks: new Set(list.filter(({ check }) => check).map(({ number }) => number)),
+      memories: list,
       prompt: dreamPrompt({
         memories: list,
         messages: included.map(({ message, text }) => ({
@@ -885,8 +884,7 @@ export class ProductionMemoryDream {
     });
     const parsed = parseDream({
       output: output.text,
-      numbers: plan.numbers,
-      checks: plan.checks,
+      memories: plan.memories,
       restore: (text) => restorePlaceholders(text, table),
     });
     if (output.fresh) await this.#keep(plan, batch, output.text);

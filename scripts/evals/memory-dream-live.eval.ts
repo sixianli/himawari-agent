@@ -67,7 +67,7 @@ async function changesFor(
   try {
     const parsed = parseDream({
       output: raw,
-      numbers: new Set(item.memories.map(({ number }) => number)),
+      memories: item.memories,
     });
     return {
       changes: parsed.changes.flatMap((change) => applied(item, change) ?? []),
