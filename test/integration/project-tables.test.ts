@@ -5,6 +5,12 @@ import { openQualifiedDatabase, schemaCatalog } from "@himawari-agent/persistenc
 import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { expect, it } from "vitest";
 
+const ON_GITHUB = ["project_pulls", "project_repositories"];
+const portOf = (table: string) => {
+  if (ON_GITHUB.includes(table)) return "ProjectGithubStorePort";
+  return table.startsWith("project") ? "ProjectStorePort" : "AcceptanceStorePort";
+};
+
 it("[ADR-0366] 每一张项目和验收的表都登记了归谁管、怎么加密、怎么删", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-project-tables-"));
   const file = path.join(directory, "product.sqlite");
@@ -25,12 +31,14 @@ it("[ADR-0366] 每一张项目和验收的表都登记了归谁管、怎么加�
       "acceptance_runs",
       "project_lines",
       "project_orders",
+      "project_pulls",
+      "project_repositories",
       "project_versions",
       "projects",
     ]);
     for (const name of created)
       expect(schemaCatalog.find(({ table }) => table === name)).toMatchObject({
-        productPort: name.startsWith("project") ? "ProjectStorePort" : "AcceptanceStorePort",
+        productPort: portOf(name),
       });
   } finally {
     database.close();

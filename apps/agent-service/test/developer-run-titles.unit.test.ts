@@ -2,6 +2,7 @@ import { mailInboxSummary } from "@himawari-agent/application";
 import type { DeveloperRunFact } from "@himawari-agent/application/developer-metrics";
 import {
   ACTION_TRY_UNDO_EVENT,
+  DEVICE_LATE_READ_EVENT,
   INBOX_EVENTS_PREFACE,
   INBOX_SUBTHREAD_RESULTS_PREFACE,
   MEMORY_SAVED_EVENT,
@@ -114,6 +115,16 @@ describe("titles of background runs on the developer screens", () => {
         renderPrompt(ACTION_TRY_UNDO_EVENT, { title: "发了邮件", detail: "给老板", time: "09:00" }),
       ),
     ).toBe("你点了试着撤回：发了邮件");
+    expect(
+      titled(
+        "你自己在设备上读的结果，晚到了",
+        renderPrompt(DEVICE_LATE_READ_EVENT, {
+          action: "location.read",
+          at: "09:00",
+          result: '{"state":"done"}',
+        }),
+      ),
+    ).toBe("设备上读的结果晚到了");
   });
 
   it("keeps the topic when a long event was cut before the end of its template", () => {

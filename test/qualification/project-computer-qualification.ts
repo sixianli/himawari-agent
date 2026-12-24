@@ -310,6 +310,7 @@ projectDescribe("项目电脑（真实 Docker）", () => {
                 baseUrl: `http://127.0.0.1:${upstreamPort}/v1`,
                 secret: REAL_KEY,
                 signal: new AbortController().signal,
+                answered: () => undefined,
                 settle: async (outcome) => {
                   outcomes.push(outcome);
                 },

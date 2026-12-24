@@ -20,6 +20,11 @@ export const THREAD_TASK_STATUSES = Object.freeze([
 
 export type ThreadTaskStatus = (typeof THREAD_TASK_STATUSES)[number];
 
+export interface SubthreadHandOver {
+  readonly outcome: string | null;
+  readonly silenceRef: string | null;
+}
+
 export interface SubthreadRecord {
   readonly threadId: string;
   readonly parentThreadId: string;
@@ -308,6 +313,9 @@ export interface SubthreadStorePort {
   listOwnUnread(
     input: OwnerRuleScope & { readonly parentThreadId: string },
   ): Promise<readonly SubthreadRecord[]>;
+  lastHandedToMain(
+    input: OwnerRuleScope & { readonly threadId: string },
+  ): Promise<SubthreadHandOver | undefined>;
   spentMicros(input: OwnerRuleScope & { readonly threadId: string }): Promise<number>;
   branchSpentMicros(input: OwnerRuleScope & { readonly threadId: string }): Promise<number>;
   listOrphans(input: OwnerRuleScope): Promise<readonly string[]>;

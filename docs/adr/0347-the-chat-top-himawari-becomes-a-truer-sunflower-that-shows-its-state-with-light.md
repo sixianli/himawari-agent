@@ -11,7 +11,7 @@ superseded_by: ""
 amends: "docs/adr/0328-the-chat-top-shows-a-3d-himawari-that-moves-with-what-it-is-doing.md"
 date: "2026-12-17"
 covers: "clients/apple/Sources/HimawariDesign/Avatar/**, clients/apple/Tests/HimawariChatTests/AvatarTests.swift, docs/assets/apple-clients/2026-11-25-v4/tokens.json"
-verified_at: e03a8ad6751f13ddcfa56348079cc350039604d3
+verified_at: 9ee3c4f3ba6cf9f29ea4472f8c04e48dc007c1cb
 ---
 
 # ADR 0347：聊天顶部的 Himawari 改成更像向日葵、小圆放大、用光和白色小图标表达状态
@@ -23,6 +23,7 @@ verified_at: e03a8ad6751f13ddcfa56348079cc350039604d3
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [背景](#context)
+- [同意之后改掉的一处：在办事换成小蜜蜂](#working-is-a-bee)
 - [决定](#decision)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -53,6 +54,18 @@ verified_at: e03a8ad6751f13ddcfa56348079cc350039604d3
 ## 背景
 
 2026-12-17 17:21 JST Andy 说现在的形象“不够可爱、不够灵动、不够真实”，想要像“皮克斯动画里的人物”。另画的新造型两轮都被否（17:47“你就在现有的这一个的基础上进行优化修改吧”），之后在同一份原型上改了四轮（<https://claude.ai/artifact/4njYY9EfRXVatgWWryazWY>，左边是现在 App 里的样子，右边是改后）。20:36 Andy 定了最后几个选项：动效“不用图标，用光和花粉”，眼睛保持现在的珠子样式，眼珠用暖棕，脸外那一圈保持现在的厚度。20:55 Andy 改主意：小圆在手机上很小，只靠表情看不出是哪个状态，要在这一版上加回小图标，要求贴合状态的意思、尽量灵动、不要花哨的颜色，白色就好。20:58 又要求小圆和形象放大 30%。21:29～21:30 Andy 看了图标：“在听你”像 Wi-Fi，“在准备”的三个点看不懂，“在办事”的清单要换，铅笔要画得更像，“等你同意”不该是勾；这几个已按下面第 2 条换掉。
+
+<a id="working-is-a-bee"></a>
+
+## 同意之后改掉的一处：在办事换成小蜜蜂
+
+[决定](#decision)第 2 条里“在办事”那一项已经不算数，其余各项照旧。2026-12-22 Andy 嫌锤子丑，15:29 JST 看过第 5 版原型（<https://claude.ai/artifact/QEry8CqvirLkfkMQs6c1Qb>，版本 `1797920860-b94c`）后选了“就这版，素底”（确认卡 cmsg_01EE1hey9cboYNfwFnBv5dgrG8w6iTobw44nAWcYk36haE）。下面的“决定”一节保留他 2026-12-17 同意时的原文，因为那一节的版本号绑着那次同意；现在“在办事”是这样：
+
+- 右上角没有图标，花瓣不起波浪，也没有沿外圈跑的亮光；身后的光调暗，花缩小一点，给蜜蜂让出地方。
+- 一只小蜜蜂从花背后叼着东西飞出来，抛给花；下面的花瓣托住，花低头看，收下后笑，蜜蜂坐到花瓣上跟着蹦，再飞回花背后。一圈 7.4 秒，动作在 `clients/apple/Sources/HimawariDesign/Avatar/AvatarErrand.swift`，模型在 `clients/apple/Sources/HimawariDesign/Avatar/AvatarCourier.swift`。
+- 叼什么由当时真在用的工具定，不看模型写的那句话和它挑的图标：搜网页、打开网页、用浏览器是地球，读邮件是信封，写或改文件是纸，其他都是花粉球（`clients/apple/Sources/HimawariChat/ChatPuck.swift` 的 `AvatarCargo`）。换了工具，蜜蜂飞下一趟时才换，不在半空变。`test/tooling/apple-avatar-cargo.test.ts` 拿它和服务器的工具表对，新工具忘了配就报红。
+- 动作只说明在用哪类工具，不表示做到几成。
+- 减弱动态效果时停在蜜蜂叼着东西、花看着它的那一帧。
 
 <a id="decision"></a>
 
@@ -98,6 +111,7 @@ verified_at: e03a8ad6751f13ddcfa56348079cc350039604d3
 ## 后果
 
 - 每帧多画 42 片带叶脉的花瓣、13 片小叶、花盘、身后的光和至多 8 粒光点；照 0328 的帧率和贴图上限，真机耗电进 TestFlight 后再量。光和光点只在非空闲状态出现，空闲时和现在一样。
-- `AvatarPainter` 里的 `symbol(for:time:moodTime:side:)` 改画上面九个白色图标，`star(side:)` 删掉；`AvatarTests.swift` 里“睡觉带 Zzz”“做完了有星星”“空闲没有符号”的断言改成：睡觉时花瓣合起、连不上有图标、做完了身后有阳光、空闲没有光也没有图标、图标只用白色和描边色；“写回答时 3 秒内嘴开合至少 12 次”在改成临界阻尼后要重新确认，达不到就按原型的口型节奏调，不放宽门槛。
+- `AvatarPainter` 里的 `symbol(for:time:moodTime:side:)` 改画上面的白色图标（现在是八个，“在办事”的[换成了小蜜蜂](#working-is-a-bee)），`star(side:)` 删掉；`AvatarTests.swift` 里“睡觉带 Zzz”“做完了有星星”“空闲没有符号”的断言改成：睡觉时花瓣合起、连不上有图标、做完了身后有阳光、空闲没有光也没有图标、图标只用白色和描边色；“写回答时 3 秒内嘴开合至少 12 次”在改成临界阻尼后要重新确认，达不到就按原型的口型节奏调，不放宽门槛。
+- 蜜蜂只在“在办事”时才建模型、才画，比不带蜜蜂时最多多画四成的部件和三角形，`AvatarTests.swift` 有上限；真 iPhone 上的耗电和流畅度还没量，进 TestFlight 后看。
 - 读屏和小圆的点击行为不变（小圆的读屏名仍是“Himawari 的页面”）。
 - 小圆变大后，`clients/apple/Tests/Snapshots/` 下带小圆的界面截图（聊天、聊天状态、配对几页）要重新生成；`docs/ui-ux-design-guide.md` 第 63 条的“67 点”“100 点”改成 87 点、130 点。

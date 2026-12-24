@@ -2,9 +2,32 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { failureLines, slowestCaseLines, slowestStepsLine } from "../../scripts/ci/run.mjs";
+import {
+  commandSecondsLine,
+  failureLines,
+  slowestCaseLines,
+  slowestStepsLine,
+} from "../../scripts/ci/run.mjs";
 
 const result = (status) => ({ checkId: "tests", matrixKey: "integration-1", status });
+
+describe("commandSecondsLine", () => {
+  it("says how long each command took, so a job near its time limit shows which one to move", () => {
+    expect(
+      commandSecondsLine({
+        commands: [
+          { name: "check", durationMs: 241_400 },
+          { name: "core-change-tests", durationMs: 466_000 },
+        ],
+      }),
+    ).toEqual(["CI_COMMAND_SECONDS check=241s core-change-tests=466s"]);
+  });
+
+  it("REVERSE: prints nothing for a job that ran no command", () => {
+    expect(commandSecondsLine({ commands: [] })).toEqual([]);
+    expect(commandSecondsLine(null)).toEqual([]);
+  });
+});
 
 describe("检查没通过时把原因打进作业日志", () => {
   it("infrastructure_failed 时列出出错的命令和失败原因，不用再去翻已过期的缓存", () => {

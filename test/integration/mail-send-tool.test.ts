@@ -57,6 +57,7 @@ async function setup(
   },
   hold?: HoldOptions,
   withFiles = false,
+  ownerAddresses: readonly string[] = [],
 ) {
   const sent: ProactiveMailOutgoing[] = [];
   const launches: string[] = [];
@@ -208,6 +209,7 @@ async function setup(
               protector,
             })
           : undefined,
+        async () => ownerAddresses,
       ),
       messageOptions: {
         offer: async () => ({}),
@@ -316,6 +318,7 @@ async function setup(
     withdraw,
     clock,
     heldThreads,
+    externalContent,
   };
 }
 
@@ -535,6 +538,55 @@ it("[ADR-0285] with the hold set to 0, a letter that goes out on a standing yes 
   s.advance(1_000);
   expect((await s.tools.execute(s.call("call:taken-back", letter))).outcome).not.toBe("succeeded");
   expect(s.sent).toHaveLength(2);
+});
+
+const MINE = ["andy@gmail.com", "andy@work.example"];
+const toMyself = { ...letter, to: ["Andy@Gmail.com"], cc: ["andy@work.example"] };
+
+it("[ADR-0382] a letter that only goes to the owner's own mailboxes goes out without a card, and says why in what was done", async () => {
+  const s = await setup(undefined, undefined, false, MINE);
+  await s.externalContent.mark(RUN_ID, "browser_page");
+  expect((await s.tools.execute(s.call("call:mine", toMyself))).outcome).toBe("succeeded");
+  expect(s.sent).toEqual([{ ...toMyself, threadId: null }]);
+  expect(await s.entries()).toMatchObject([
+    { state: "done", basis: "rule", basisRef: "action_preauthorize_mail_to_owner" },
+  ]);
+});
+
+it("[ADR-0382] Himawari is told that a letter only to the owner goes out without a card, and that outside mail still asks", async () => {
+  const s = await setup(undefined, undefined, false, MINE);
+  const told = JSON.stringify(s.offered.find(({ name }) => name === "mail_send"));
+  expect(told).toContain("收件人和抄送全是用户自己连上的邮箱时不出卡");
+  expect(told).toContain("外面的事叫醒的那一轮除外");
+});
+
+it.each([
+  ["a stranger in copy", { ...toMyself, cc: ["andy@work.example", "tanaka@example.com"] }, MINE],
+  ["a look-alike address", { ...letter, to: ["andy@gmail.com.example"] }, MINE],
+  ["no mailbox known to be the owner's", toMyself, []],
+])("[ADR-0382] REVERSE: %s still asks first", async (_name, args, mine) => {
+  const s = await setup(undefined, undefined, false, mine);
+  expect((await s.tools.execute(s.call("call:others", args))).outcome).toBe("awaiting_approval");
+  expect(s.sent).toEqual([]);
+});
+
+it("[ADR-0382] a letter to the owner that goes out without a card can be taken back for a few seconds", async () => {
+  let s: Awaited<ReturnType<typeof setup>> | undefined;
+  s = await setup(
+    undefined,
+    {
+      seconds: 0,
+      whileWaiting: async () => {
+        const held = (await s?.entries())?.find(({ state }) => state === "started");
+        if (held) await s?.withdraw(held.id);
+      },
+    },
+    false,
+    MINE,
+  );
+  expect((await s.tools.execute(s.call("call:back", toMyself))).outcome).not.toBe("succeeded");
+  expect(await s.entries()).toMatchObject([{ state: "not_done", basis: "rule" }]);
+  expect(s.sent).toEqual([]);
 });
 
 it("[ADR-0322] REVERSE: a restart after the hold window ended does not send again, and the entry says the result is unknown", async () => {

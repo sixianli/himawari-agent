@@ -1,3 +1,4 @@
+import type { GithubAccess, GithubAccessOf } from "./github-egress.ts";
 import type { ProjectLine } from "./project-line.ts";
 
 export interface EgressSubmission {
@@ -27,9 +28,12 @@ export interface EgressReviewChannel {
   readonly closed: AbortSignal;
 }
 
+type Question = { readonly submission: EgressSubmission } | { readonly github: ProjectLine };
+
 interface Waiting {
-  readonly submission: EgressSubmission;
-  readonly settle: (verdict: EgressVerdict) => void;
+  readonly ownerId: string;
+  readonly question: Question;
+  readonly settle: (answer: unknown) => void;
 }
 
 const NOT_JUDGED: EgressVerdict = Object.freeze({ action: "deny", reason: "NOT_JUDGED" });
@@ -42,6 +46,20 @@ function verdictOf(value: unknown): EgressVerdict {
     : NOT_JUDGED;
 }
 
+function accessOf(value: unknown): GithubAccess | null | undefined {
+  if (value === null) return null;
+  const { repository, branchPrefix, token } = (value ?? {}) as Partial<
+    Record<keyof GithubAccess, unknown>
+  >;
+  return typeof repository === "string" &&
+    typeof branchPrefix === "string" &&
+    typeof token === "string" &&
+    branchPrefix !== "" &&
+    token !== ""
+    ? { repository, branchPrefix, token }
+    : undefined;
+}
+
 export class EgressReviewDesk {
   readonly #waitMs: number;
   readonly #waiting = new Map<number, Waiting>();
@@ -52,38 +70,48 @@ export class EgressReviewDesk {
     this.#waitMs = waitMs;
   }
 
-  readonly review: EgressReview = (submission, signal) =>
-    new Promise((resolve) => {
+  readonly review: EgressReview = async (submission, signal) =>
+    verdictOf(await this.#answer(submission.line.ownerId, { submission }, signal));
+
+  readonly githubAccess: GithubAccessOf = async (line, signal) => {
+    const access = accessOf(await this.#answer(line.ownerId, { github: line }, signal));
+    if (access === undefined) throw new Error("GITHUB_ACCESS_NOT_ANSWERED");
+    return access;
+  };
+
+  #answer(ownerId: string, question: Question, signal: AbortSignal): Promise<unknown> {
+    return new Promise((resolve) => {
       const id = this.#next++;
-      const settle = (verdict: EgressVerdict) => {
+      const settle = (answer: unknown) => {
         if (!this.#waiting.delete(id)) return;
         clearTimeout(timer);
         signal.removeEventListener("abort", giveUp);
-        resolve(verdict);
+        resolve(answer);
       };
-      const giveUp = () => settle(NOT_JUDGED);
+      const giveUp = () => settle(undefined);
       const timer = setTimeout(giveUp, this.#waitMs);
-      this.#waiting.set(id, { submission, settle });
+      this.#waiting.set(id, { ownerId, question, settle });
       signal.addEventListener("abort", giveUp, { once: true });
       if (signal.aborted) giveUp();
-      else this.#ask(id, submission);
+      else this.#ask(id);
     });
+  }
 
   attach(ownerId: string, channel: EgressReviewChannel): (message: unknown) => void {
     this.#reviewers.set(ownerId, [...(this.#reviewers.get(ownerId) ?? []), channel]);
     channel.closed.addEventListener("abort", () => this.#detach(ownerId, channel), { once: true });
     this.#askAgain(ownerId);
     return (message) => {
-      const answer = message as { readonly id?: unknown; readonly verdict?: unknown } | null;
+      const answer = message as { readonly id?: unknown; readonly answer?: unknown } | null;
       if (typeof answer?.id !== "number") return;
       const waiting = this.#waiting.get(answer.id);
-      if (waiting?.submission.line.ownerId === ownerId) waiting.settle(verdictOf(answer.verdict));
+      if (waiting?.ownerId === ownerId) waiting.settle(answer.answer);
     };
   }
 
   close(): void {
     for (const channel of [...this.#reviewers.values()].flat()) channel.close();
-    for (const { settle } of [...this.#waiting.values()]) settle(NOT_JUDGED);
+    for (const { settle } of [...this.#waiting.values()]) settle(undefined);
   }
 
   #detach(ownerId: string, channel: EgressReviewChannel): void {
@@ -97,14 +125,14 @@ export class EgressReviewDesk {
   }
 
   #askAgain(ownerId: string): void {
-    for (const [id, { submission }] of this.#waiting)
-      if (submission.line.ownerId === ownerId) this.#ask(id, submission);
+    for (const [id, waiting] of this.#waiting) if (waiting.ownerId === ownerId) this.#ask(id);
   }
 
-  #ask(id: number, submission: EgressSubmission): void {
+  #ask(id: number): void {
+    const { ownerId, question } = this.#waiting.get(id) as Waiting;
     this.#reviewers
-      .get(submission.line.ownerId)
+      .get(ownerId)
       ?.at(-1)
-      ?.write(`${JSON.stringify({ id, submission })}\n`);
+      ?.write(`${JSON.stringify({ id, ...question })}\n`);
   }
 }

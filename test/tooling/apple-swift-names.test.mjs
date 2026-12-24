@@ -131,6 +131,22 @@ const chartFile = (declaration) =>
 const chartPick =
   "struct DeveloperChartPick: ViewModifier {\n    let act: (CGPoint) -> Void\n    func body(content: Content) -> some View { content }\n}\n";
 
+it("fails the 2026-12-23 merge where one branch deleted a type size the other had just started using", () => {
+  const tokens = (sizes) =>
+    `public enum DesignTokens {\n    public enum TypeScale {\n${sizes}        public static let title1 = 34\n    }\n}\n`;
+  const merged = (sizes, size) => ({
+    "Sources/HimawariDesign/Generated/DesignTokens.swift": tokens(sizes),
+    "Sources/HimawariChat/BrowserSightDemo.swift": `let view = Text(words)\n    .hmType(DesignTokens.TypeScale.${size})\n`,
+  });
+  expect(found(merged("", "pairingNumber"))).toEqual([
+    "member Sources/HimawariChat/BrowserSightDemo.swift:2 DesignTokens.TypeScale.pairingNumber",
+  ]);
+  expect(found(merged("        public static let pairingNumber = 54\n", "pairingNumber"))).toEqual(
+    [],
+  );
+  expect(found(merged("", "title1"))).toEqual([]);
+});
+
 it("fails the 2026-12-23 commit that moved a chart to a new file and left the type it needs deleted", () => {
   const root = mkdtempSync(path.join(tmpdir(), "swift-names-"));
   const git = (...args) =>

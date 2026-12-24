@@ -19,7 +19,6 @@ import {
   webProviderChain,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
-import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
 import {
   CHAT_CAPABILITIES_HEADER,
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
@@ -44,6 +43,7 @@ import {
   renderPrompt,
   SUBTHREAD_IDENTITY,
 } from "@himawari-agent/prompt-catalog";
+import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
 import { type SkillCatalogEntry, skillIndexText } from "./production-skills.js";
 import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
 

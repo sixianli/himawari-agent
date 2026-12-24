@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   ContextFormationService,
   ContextProjectionService,
+  ownerMessagesPrompt,
   RuntimeHistoryService,
   type RuntimeProjection,
   SessionTraceRecorder,
@@ -241,7 +242,17 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
 
     const save = async (round: Round, message?: unknown) => {
       if (message) round.messages.push(message);
-      await history.save({
+      await new ContextProjectionService({
+        ...scope,
+        threads,
+        checkpoints: { read: async () => undefined },
+        payloads,
+        artifacts,
+        protector,
+        clock,
+        ids,
+        history,
+      }).captureHistory({
         runId: round.runId,
         dataClassification: "private",
         coveredRunIds: round.covered,
@@ -359,6 +370,24 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
       return setAside;
     };
 
+    const join = async (round: Round, head: Round) => {
+      const { folded } = await threads.foldOwnerRuns({
+        ...scope,
+        runId: head.runId,
+        folded: [round.runId],
+        limit: 10,
+        now: clock.now(),
+        whileRunning: true,
+      });
+      const [message] = folded;
+      if (!message) throw new Error("not joined");
+      round.status = "completed";
+      await save(head, {
+        role: "custom",
+        content: ownerMessagesPrompt([{ id: message.messageId, text: round.name }]),
+      });
+    };
+
     let steps = 0;
     const step = async (round: Round) => {
       steps += 1;
@@ -392,6 +421,7 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
       startable,
       startAll,
       waitFor,
+      join,
       step,
       finish,
       setStatus,
@@ -475,6 +505,44 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
     expect(next.sent?.at(-2)).toContain(`A${job.name}`);
     expect(next.projection?.contextBlocks.some(({ ref }) => ref === "background-jobs")).toBe(false);
   });
+
+  it.each([
+    ["answers it and ends", false],
+    ["is set aside for the next question and ends later", true],
+  ])(
+    "[I-261224-jfai] sends words added during a round once, when that round %s",
+    async (_, aside) => {
+      const chat = await conversation();
+      const timesSaid = (round: Round, words: Round) =>
+        (round.sent ?? []).filter(
+          (text) => text === words.name || text.includes(`\n${words.name}\n</owner-message>`),
+        ).length;
+      const job = await chat.ask();
+      await chat.startAll();
+      await chat.step(job);
+      const added = await chat.ask();
+      await chat.join(added, job);
+      await chat.step(job);
+      if (aside) {
+        const between = await chat.ask();
+        expect(await chat.waitFor(OWNER_WAIT_MS)).toEqual([job.runId]);
+        await chat.startAll();
+        expect(between.status).toBe("running");
+        expect(timesSaid(between, added)).toBe(1);
+        await chat.finish(between);
+        await chat.step(job);
+      }
+      await chat.finish(job);
+      for (let later = 0; later < 2; later += 1) {
+        const next = await chat.ask();
+        await chat.startAll();
+        expect(next.status).toBe("running");
+        expect(timesSaid(next, job)).toBe(1);
+        expect(timesSaid(next, added)).toBe(1);
+        await chat.finish(next);
+      }
+    },
+  );
 
   it("starts a new question at most 3 seconds after a job in one long step, and an outside event only after a minute", async () => {
     const chat = await conversation();

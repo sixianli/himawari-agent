@@ -217,6 +217,37 @@ describe("一条项目线从派活到交回（真的 Pi 程序、真的任务树
     await bench.until(async () => (await bench.mainMessages()).includes("补完了"));
   });
 
+  it.each([
+    {
+      name: "余额用完时回的 400 认成额度用完，连同模型和供应商原话交出去",
+      body: {
+        type: "error",
+        error: {
+          type: "invalid_request_error",
+          message: "Your credit balance is too low to access the Anthropic API.",
+        },
+      },
+      reason: "quota_exceeded",
+      code: "PI_MODEL_QUOTA_EXCEEDED",
+    },
+    {
+      name: "普通的 400 不当成额度用完",
+      body: { type: "error", error: { type: "invalid_request_error", message: "bad request" } },
+      reason: null,
+      code: "PI_MODEL_ERROR",
+    },
+  ])("[ADR-0363-D1] 项目线的模型请求被拒：$name", async ({ body, reason, code }) => {
+    bench.answer = () => ({ status: 400, body });
+    await bench.open({});
+    await bench.until(() => bench.failures.length > 0);
+    expect(bench.modelResponses[0]).toMatchObject({
+      modelRef: "magpie:project-model",
+      status: 400,
+      refusal: { reason, words: body.error.message },
+    });
+    expect(bench.failures[0]).toMatchObject({ code });
+  });
+
   it("模型那边一直出错：自己接着试两次，还不行就停下说没做完", async () => {
     bench.answer = () => ({ status: 400 });
     const line = await bench.open({});

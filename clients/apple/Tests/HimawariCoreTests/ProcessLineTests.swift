@@ -340,7 +340,7 @@ import Testing
         #expect(exchange.requests.first?.url?.absoluteString == "https://himawari.example.test/api/device/v1/threads/t1/runs/run:0a1b/execution?after=4")
     }
 
-    private func runFailure(_ sequence: Int, _ code: String, at second: TimeInterval) -> ExecutionRecord {
+    private func runFailure(_ sequence: Int, _ code: String, at second: TimeInterval, output: String? = nil) -> ExecutionRecord {
         ExecutionRecord(
             id: "f\(sequence)",
             sequence: sequence,
@@ -349,7 +349,8 @@ import Testing
             phase: .failed,
             name: RunFailure.recordName,
             text: code,
-            occurredAt: Date(timeIntervalSince1970: 1_800_000_000 + second)
+            occurredAt: Date(timeIntervalSince1970: 1_800_000_000 + second),
+            output: output
         )
     }
 
@@ -361,6 +362,24 @@ import Testing
             runStatus: "failed"
         )
         #expect(twice == .failed(steps: [], seconds: 3, failure: RunFailure(code: "PI_CONTEXT_WINDOW_EXHAUSTED", retried: true)))
+    }
+
+    @Test func aRefusedTurnCarriesTheProviderTheServersReasonAndItsOwnWords() throws {
+        let output = #"{"provider":"opencode-go","reason":"refused","httpStatus":403,"detail":"The subscription has ended.","defaultAlsoRefused":false}"#
+        let refused = ProcessLine.make(records: [runFailure(1, "PI_MODEL_REFUSED", at: 0, output: output)], runStatus: "failed")
+        let refusal = RunFailure.Refusal(provider: "opencode-go", reason: .refused, httpStatus: 403, detail: "The subscription has ended.", defaultAlsoRefused: false)
+        #expect(refused == .failed(steps: [], seconds: 0, failure: RunFailure(code: "PI_MODEL_REFUSED", retried: false, refusal: refusal)))
+
+        let quota = #"{"provider":"claude-2","reason":"quota_exceeded","httpStatus":400,"detail":"Your credit balance is too low to access the Anthropic API.","defaultAlsoRefused":true}"#
+        let failure = try #require(RunFailure.last(in: [runFailure(1, "PI_MODEL_QUOTA_EXCEEDED", at: 0, output: quota)]))
+        #expect(failure.refusal?.reason == .quotaExceeded)
+        #expect(failure.refusal?.defaultAlsoRefused == true)
+        #expect(failure.refusal?.link == nil)
+    }
+
+    @Test(arguments: [nil, "", "not json"] as [String?]) func aFailureWithoutProviderWordsClaimsNoRefusal(output: String?) {
+        let failed = ProcessLine.make(records: [runFailure(1, "PI_MODEL_ERROR", at: 0, output: output)], runStatus: "failed")
+        #expect(failed == .failed(steps: [], seconds: 0, failure: RunFailure(code: "PI_MODEL_ERROR", retried: false)))
     }
 
     @Test func aTurnThatRecoveredOnTheRetryShowsNoFailure() {

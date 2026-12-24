@@ -1,6 +1,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,10 @@ def load(name, filename):
 expect = load('rehearsal_expect', 'expect.py')
 TEMPLATE = HERE / 'packet-template/maintenance/production-shape-config-template.json'
 INSTANCE = HERE / 'instances/andy-production.json'
+
+
+def key_facts(path):
+    return subprocess.run(['openssl', 'pkey', '-in', str(path), '-noout', '-text'], check=True, capture_output=True, text=True).stdout
 
 
 def workflow_jobs():
@@ -113,6 +118,40 @@ class ExpectTest(unittest.TestCase):
                 if reference.get('purpose') == 'apple-push':
                     pem = (seed / config['stateRoot'].lstrip('/') / 'secrets' / (reference['ref'] + '.' + reference['version'])).read_text()
                     self.assertTrue(pem.startswith('-----BEGIN PRIVATE KEY-----'))
+
+    def test_the_seed_passes_an_earlier_packet_only_the_targets_it_knew(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            earlier = root / 'make-packet.py'
+            earlier.write_text('import json\ndef run_policy_target(target, app_connections=None):\n    return json.dumps({"kept": app_connections})\ndef secret_references_target(app_connections):\n    return "[]"\n')
+            instance = json.loads(INSTANCE.read_text())
+            instance['configTargets']['projectsGithub'] = {'appId': '7', 'secret': {'ref': 'projects-github', 'version': 'v1'}}
+            changed = root / 'instance.json'
+            changed.write_text(json.dumps(instance))
+            seed = root / 'seed'
+            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(changed), str(seed), str(earlier)], check=True, capture_output=True)
+            config = json.loads((seed / 'etc/himawari/config.json').read_text())
+            self.assertEqual(config['runPolicy']['kept'], instance['configTargets']['appConnections'])
+            again = root / 'again'
+            subprocess.run([sys.executable, '-I', str(REHEARSAL / 'make-seed.py'), str(TEMPLATE), str(changed), str(again), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True)
+            config = json.loads((again / 'etc/himawari/config.json').read_text())
+            self.assertEqual(config['runPolicy']['projectsGithub'], {'secretRef': 'projects-github', 'appId': '7'})
+            key = again / config['stateRoot'].lstrip('/') / 'secrets/projects-github.v1'
+            self.assertIn('modulus', key_facts(key))
+
+    def test_the_seed_holds_the_secrets_the_new_version_will_ask_for(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copytree(REPO / 'scripts', root / 'new/scripts')
+            instance = json.loads(INSTANCE.read_text())
+            instance['configTargets']['projectsGithub'] = {'appId': '7', 'secret': {'ref': 'projects-github', 'version': 'v1'}}
+            (root / 'new/scripts/delivery-mode/instances/andy-production.json').write_text(json.dumps(instance))
+            seed = root / 'seed'
+            subprocess.run([sys.executable, '-I', str(root / 'new/scripts/delivery-mode/rehearsal/make-seed.py'), str(TEMPLATE), str(INSTANCE), str(seed), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True)
+            config = json.loads((seed / 'etc/himawari/config.json').read_text())
+            self.assertNotIn('projects-github', [reference['ref'] for reference in config['secretReferences']])
+            key = seed / config['stateRoot'].lstrip('/') / 'secrets/projects-github.v1'
+            self.assertIn('modulus', key_facts(key))
 
     def test_the_magpie_catalog_lists_every_magpie_model_of_the_seed(self):
         import socket

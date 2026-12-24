@@ -199,6 +199,7 @@ extension M {
         case "MODEL_ROUTE_TIMEOUT": return text("模型路由 3 秒内没回应", ja: "モデルのルーターが 3 秒以内に応答しません", en: "The model router didn't answer within 3 seconds")
         case "MODEL_ROUTE_KEY_NOT_CONFIGURED", "MODEL_ROUTE_KEY_EMPTY": return text("没配模型路由的密钥", ja: "モデルのルーターの鍵が設定されていません", en: "No key set for the model router")
         case "MODEL_ROUTE_NOT_CONFIGURED": return text("没配模型路由", ja: "モデルのルーターが設定されていません", en: "No model router set up")
+        case "MODEL_SERVICE_QUOTA_EXCEEDED": return text("模型供应商说额度用完了，要去它那里充值或调高花费上限", ja: "モデルの提供元が枠を使い切ったと言っています。チャージするか利用上限を上げてください", en: "The model provider says the quota is used up. Add credit or raise the spend limit there")
         case "MODEL_SERVICE_REFUSED": return text("模型服务拒绝了请求", ja: "モデルサービスがリクエストを拒否しました", en: "The model service refused the request")
         default:
             if code.hasPrefix("MODEL_SERVICE_REFUSED_"), let status = Int(code.dropFirst("MODEL_SERVICE_REFUSED_".count)) {

@@ -377,6 +377,11 @@ final class DataTransferTests: XCTestCase {
         let alerted = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-30T03:27:00.000Z","alertedAt":"2026-11-30T03:32:00.000Z"}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         XCTAssertEqual(ServerStatusReport(alerted, now: now).services.first?.detail, M.statusReasonSince(M.statusModelRefused(403), since: moment, alerted: true))
 
+        let outOfCredit = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_QUOTA_EXCEEDED","since":"2026-11-30T03:27:00.000Z","alertedAt":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let outOfCreditReason = try XCTUnwrap(M.statusReason("MODEL_SERVICE_QUOTA_EXCEEDED"))
+        XCTAssertFalse(outOfCreditReason.contains("MODEL_SERVICE"))
+        XCTAssertEqual(ServerStatusReport(outOfCredit, now: now).services.first?.detail, M.statusReasonSince(outOfCreditReason, since: moment, alerted: false))
+
         let back = try decodeStatus(#"{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"model-provider","required":false,"status":"healthy","reasonCode":null,"since":null,"alertedAt":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         let good = ServerStatusReport(back, now: now)
         XCTAssertEqual(good.summary.level, .good)

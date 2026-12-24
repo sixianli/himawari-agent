@@ -1,10 +1,10 @@
 import {
-  HostFileReadService,
-  resolveHostFileReadPath,
   type ClockPort,
   type HostDirectoryGrant,
   type HostFilePlatformPort,
+  HostFileReadService,
   type ResolvedHostFileReadTarget,
+  resolveHostFileReadPath,
 } from "@himawari-agent/application";
 import { executeGovernedPiRead } from "@himawari-agent/runtime-pi";
 

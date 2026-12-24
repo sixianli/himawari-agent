@@ -286,6 +286,7 @@ describe("[ADR-0376] 电脑开出来的出口", () => {
       line: LINE,
       authority,
       review: judged(seen, "deny"),
+      github: async () => null,
       relay: { host: "models.example", handle: (_request, response) => response.end() },
     });
     cleanups.push(() => egress.close());

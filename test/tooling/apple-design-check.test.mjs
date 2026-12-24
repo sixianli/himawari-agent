@@ -144,6 +144,24 @@ it("rejects a list section header or footer left in the system grey, which fails
   }
 });
 
+it("rejects a chart whose height stays the same at every text size, where the axis labels end up on top of each other", () => {
+  const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
+  for (const line of [
+    ".frame(height: DesignTokens.Size.chartHeight)",
+    ".frame(height: DesignTokens.Size.barChartHeight)",
+    ".frame(height: DesignTokens.Size.budgetChartHeight)",
+    ".frame(height: DeveloperLayout.scatterChartHeight)",
+  ]) {
+    expect(codes(line)).toEqual(["chart-height-ignores-text-size"]);
+  }
+  for (const line of [
+    ".modifier(DeveloperChartHeight(height: DesignTokens.Size.chartHeight))",
+    ".frame(height: DeveloperLayout.tileSparkHeight)",
+  ]) {
+    expect(codes(line)).toEqual([]);
+  }
+});
+
 it("rejects a list section titled through its initializer, which the system draws at 3.29:1 on the light page (I-121)", () => {
   const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
   for (const line of [
@@ -161,6 +179,14 @@ it("rejects a list section titled through its initializer, which the system draw
   ]) {
     expect(codes(line)).toEqual([]);
   }
+});
+
+it("rejects a pill whose height stays the same when the text size goes up (I-121)", () => {
+  const codes = (line) => findViolations(line, "X.swift").map((v) => v.code);
+  expect(codes(".frame(height: DesignTokens.Avatar.backgroundPillHeight)")).toEqual([
+    "pill-height-ignores-text-size",
+  ]);
+  expect(codes(".frame(minHeight: DesignTokens.Avatar.backgroundPillHeight)")).toEqual([]);
 });
 
 it("rejects an empty page's explanation left in the system grey, which comes to about 3.4:1 on the light page", () => {

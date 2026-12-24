@@ -83,10 +83,13 @@ enum AvatarLook {
 }
 
 enum AvatarPainter {
+    static func context(width: Int, height: Int) -> CGContext? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    }
+
     static func context(side: Int, flipped: Bool = true) -> CGContext? {
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
+        guard let context = context(width: side, height: side) else { return nil }
         if flipped {
             context.translateBy(x: 0, y: CGFloat(side))
             context.scaleBy(x: 1, y: -1)
@@ -450,13 +453,12 @@ struct AvatarGlyph {
         case .listening: ear()
         case .preparing: hourglass()
         case .thinking: cloud()
-        case .working: hammer()
         case .answering: pencil()
         case .waiting: hand()
         case .finished: done()
         case .failed: alert()
         case .offline: noSignal()
-        case .idle: break
+        case .idle, .working: break
         }
     }
 
@@ -589,46 +591,6 @@ struct AvatarGlyph {
             }
         }
         context.restoreGState()
-    }
-
-    private func hammer() {
-        let cycle = (time / 1.15).truncatingRemainder(dividingBy: 1)
-        let swing: Double
-        if cycle < 0.6 {
-            swing = -0.55 * sin(cycle / 0.6 * Double.pi / 2)
-        } else if cycle < 0.72 {
-            swing = -0.55 + 1.55 * pow((cycle - 0.6) / 0.12, 2)
-        } else {
-            swing = 1 - 0.25 * sin((cycle - 0.72) / 0.28 * Double.pi)
-        }
-        context.saveGState()
-        context.translateBy(x: 64, y: 222)
-        context.rotate(by: CGFloat(0.55 + 0.5 * swing))
-        context.move(to: .zero)
-        context.addLine(to: CGPoint(x: 0, y: -116))
-        stroke(22)
-        rounded(8, -166, 50, 54, 10)
-        fill()
-        context.addRect(CGRect(x: -16, y: -158, width: 30, height: 38))
-        fill()
-        context.move(to: CGPoint(x: -14, y: -158))
-        context.addQuadCurve(to: CGPoint(x: -66, y: -124), control: CGPoint(x: -50, y: -160))
-        context.addLine(to: CGPoint(x: -52, y: -118))
-        context.addQuadCurve(to: CGPoint(x: -14, y: -136), control: CGPoint(x: -40, y: -138))
-        context.closePath()
-        fill()
-        context.restoreGState()
-        if cycle > 0.72, cycle < 0.92 {
-            let k = (cycle - 0.72) / 0.2
-            let hx = 64 + cos(1.05) * 34 + sin(1.05) * 135
-            let hy = 222 + sin(1.05) * 34 - cos(1.05) * 135 + 34
-            for angle in [-0.5, 0.15, 0.8] {
-                let r0 = 16 + 22 * k
-                context.move(to: CGPoint(x: hx + cos(angle) * r0, y: hy + sin(angle) * r0))
-                context.addLine(to: CGPoint(x: hx + cos(angle) * (r0 + 18), y: hy + sin(angle) * (r0 + 18)))
-                stroke(11, 1 - k)
-            }
-        }
     }
 
     private func pencil() {

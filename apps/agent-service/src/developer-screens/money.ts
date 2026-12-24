@@ -1,52 +1,139 @@
+import type { DeveloperSpendFact } from "@himawari-agent/application/developer-metrics";
 import type { DeveloperBlock } from "@himawari-agent/gateway-contracts";
-import { avoidableMicros, missShares } from "./cache-misses.js";
 import {
   daysInMonth,
-  isChat,
+  keepaliveSpend,
   localDays,
   monthStart,
-  runsIn,
+  runsAcross,
   type ScreenContext,
   spendIn,
   within,
 } from "./context.js";
-import { DAY_MS, dollars, localParts, row, stamp } from "./format.js";
-import { tokens } from "./run.js";
-import { noneRow } from "./runs.js";
+import { DAY_MS, dollars, localParts, percent, row, wholeDollars } from "./format.js";
+import { money, runRow } from "./runs.js";
+import {
+  columns,
+  dayName,
+  type Finding,
+  type Issue,
+  type Slot,
+  section,
+  slots,
+  thisRange,
+  verdict,
+} from "./say.js";
+import { compactedRuns } from "./speed.js";
 
 export const FORECAST_DAYS = 7;
 const TOP_RUNS = 5;
+const MONTH = "month";
 
-function sum(values: readonly number[]): number {
-  return values.reduce((total, value) => total + value, 0);
+type Payer = "mine" | "own" | "memory";
+
+function payer(spend: DeveloperSpendFact): Payer {
+  if (spend.source === null) return "memory";
+  return spend.source === "user_message" ? "mine" : "own";
 }
 
-function monthBlocks(context: ScreenContext): DeveloperBlock[] {
+const PAYERS = [
+  { key: "mine", swatch: "first", title: "回你的话", legend: "回你的话" },
+  { key: "own", swatch: "second", title: "它自己跑的", legend: "自己跑的" },
+  { key: "memory", swatch: "third", title: "整理记忆", legend: "整理记忆" },
+] as const;
+
+function paidBy(context: ScreenContext, from: number, to: number): Record<Payer, number> {
+  const totals = { mine: 0, own: 0, memory: 0 };
+  for (const spend of context.facts.spend)
+    if (spend.confirmed && within(spend.at, from, to)) totals[payer(spend)] += spend.costMicros;
+  return totals;
+}
+
+interface Month {
+  readonly length: number;
+  readonly days: readonly { readonly key: string; readonly start: number; readonly end: number }[];
+  readonly past: number;
+  readonly spent: number;
+  readonly actual: readonly { readonly day: number; readonly micros: number }[];
+  readonly forecast: number | null;
+  readonly cap: number;
+}
+
+function month(context: ScreenContext): Month {
   const start = monthStart(context.now, context.timeZone);
   const length = daysInMonth(context.now, context.timeZone);
   const days = localDays(start, start + length * DAY_MS, context.timeZone).slice(0, length);
   const today = localParts(context.now, context.timeZone).day;
   const past = days.filter((day) => day.key < today);
-  let total = 0;
+  let spent = 0;
   const actual = [{ day: 0, micros: 0 }];
   for (const [index, day] of past.entries()) {
-    total += spendIn(context, day.start, day.end);
-    actual.push({ day: index + 1, micros: Math.round(total) });
+    spent += spendIn(context, day.start, day.end);
+    actual.push({ day: index + 1, micros: Math.round(spent) });
   }
-  const yesterdayEnd = past.at(-1)?.end ?? start;
-  const perDay =
-    spendIn(context, yesterdayEnd - FORECAST_DAYS * DAY_MS, yesterdayEnd) / FORECAST_DAYS;
-  const end = Math.round(total + perDay * (length - past.length));
-  const cap = context.dailyBudgetMicros * length;
-  const red = end >= cap;
+  const end = past.at(-1)?.end ?? start;
+  const from = end - FORECAST_DAYS * DAY_MS;
+  const known = context.facts.spend.some((spend) => Date.parse(spend.at) < from + DAY_MS);
+  const perDay = spendIn(context, from, end) / FORECAST_DAYS;
+  return {
+    length,
+    days,
+    past: past.length,
+    spent,
+    actual,
+    forecast: known ? Math.round(spent + perDay * (length - past.length)) : null,
+    cap: context.dailyBudgetMicros * length,
+  };
+}
+
+export function moneyFinding(context: ScreenContext): Finding {
+  const { forecast, cap } = month(context);
+  const paid = paidBy(context, context.from, context.to);
+  const total = paid.mine + paid.own + paid.memory;
+  const facts = [
+    `上限 ${wholeDollars(cap)}`,
+    `${thisRange(context)}花了 ${dollars(total)}${
+      total > 0 ? `，${percent(paid.own / total)} 是它自己跑的` : ""
+    }`,
+  ].join("。");
+  if (forecast === null)
+    return {
+      judgement: "unsure",
+      title: "还看不出月底会花多少",
+      detail: `满 ${FORECAST_DAYS} 天才预计。${facts}`,
+      issues: [],
+    };
+  const over = forecast > cap;
+  const issues: Issue[] = over
+    ? [
+        {
+          level: "bad",
+          title: "月底会超过上限",
+          value: wholeDollars(forecast),
+          detail: `上限 ${wholeDollars(cap)}`,
+          open: { screen: "money", target: null },
+        },
+      ]
+    : [];
+  return {
+    judgement: over ? "bad" : "good",
+    title: `月底约 ${wholeDollars(forecast)}，${over ? "会超过" : "没超过"}上限`,
+    detail: facts,
+    issues,
+  };
+}
+
+function monthBlock(context: ScreenContext): DeveloperBlock[] {
+  const { length, days, past, spent, actual, forecast, cap } = month(context);
   const label = (day: { key: string } | undefined) => (day ? day.key.slice(5) : "");
+  const red = forecast !== null && forecast > cap;
   return [
     {
       kind: "headline",
       items: [
-        { value: dollars(total), valueTone: "ink", label: "本月到昨天", sub: null, subTone: "sub" },
+        { value: dollars(spent), valueTone: "ink", label: "本月到昨天", sub: null, subTone: "sub" },
         {
-          value: dollars(end),
+          value: forecast === null ? "—" : dollars(forecast),
           valueTone: red ? "red" : "sub",
           label: "月底预计",
           sub: null,
@@ -58,133 +145,165 @@ function monthBlocks(context: ScreenContext): DeveloperBlock[] {
       kind: "budget",
       days: length,
       actual,
-      forecast: [
-        { day: past.length, micros: Math.round(total) },
-        { day: length, micros: end },
-      ],
+      forecast:
+        forecast === null
+          ? []
+          : [
+              { day: past, micros: Math.round(spent) },
+              { day: length, micros: forecast },
+            ],
       capMicros: cap,
       capRed: red,
       labels: [
         { day: 0, label: label(days[0]) },
-        ...(past.length > 0 && past.length < length
-          ? [{ day: past.length, label: label(past.at(-1)) }]
-          : []),
+        ...(past > 0 && past < length ? [{ day: past, label: label(days[past - 1]) }] : []),
         { day: length, label: label(days.at(-1)) },
       ],
     },
   ];
 }
 
-export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
-  const spend = context.facts.spend.filter((entry) => within(entry.at, context.from, context.to));
-  const total = sum(spend.map((entry) => entry.costMicros));
-  const runs = runsIn(context);
-  const calls = context.facts.calls.filter((call) =>
-    within(call.occurredAt, context.from, context.to),
+function unconfirmed(context: ScreenContext): DeveloperSpendFact[] {
+  const start = monthStart(context.now, context.timeZone);
+  return context.facts.spend.filter(
+    (spend) => !spend.confirmed && within(spend.at, start, context.now + 1),
   );
-  const input = sum(calls.map((call) => call.inputTokens));
-  const cached = sum(calls.map((call) => call.cacheReadTokens));
-  const output = sum(calls.map((call) => call.outputTokens));
-  const byRun = new Map<string, number>();
-  for (const entry of spend)
-    if (entry.runId !== null)
-      byRun.set(entry.runId, (byRun.get(entry.runId) ?? 0) + entry.costMicros);
-  const runById = new Map(runs.map((run) => [run.id, run]));
-  const top = [...byRun.entries()]
-    .flatMap(([runId, micros]) => {
-      const run = runById.get(runId);
+}
+
+function total(spends: readonly DeveloperSpendFact[]): number {
+  return spends.reduce((sum, spend) => sum + spend.costMicros, 0);
+}
+
+function dailyBlock(
+  context: ScreenContext,
+  list: readonly Slot[],
+  day: Slot | undefined,
+): DeveloperBlock {
+  return columns({
+    title: day ? `${day.spoken} ${dollars(spendIn(context, day.start, day.end))}` : "花了多少",
+    hint: day ? "再点一下取消" : "点一根柱子，下面跟着变",
+    format: "usd",
+    slots: list,
+    selected: day?.key ?? null,
+    segments: (slot) => {
+      const paid = paidBy(context, slot.start, slot.end);
+      return PAYERS.map(({ key, swatch }) => ({ swatch, value: paid[key] }));
+    },
+    spoken: (slot) => dollars(spendIn(context, slot.start, slot.end)),
+    open: (slot) => ({ screen: "money", target: slot.key === day?.key ? null : slot.key }),
+    legend: PAYERS.map(({ swatch, legend }) => ({ swatch, label: legend })),
+  });
+}
+
+export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
+  const monthly = context.target === MONTH;
+  const list = slots(context);
+  const day = list.find((slot) => slot.key === context.target);
+  const [from, to] = day ? [day.start, day.end] : [context.from, context.to];
+  const paid = paidBy(context, from, to);
+  const most = Math.max(1, ...Object.values(paid));
+  const keptWarm = total(keepaliveSpend(context, from, to));
+  const when = day ? day.spoken : `${thisRange(context)}里`;
+  const costs = new Map<string, number>();
+  for (const spend of context.facts.spend)
+    if (spend.confirmed && spend.runId !== null && within(spend.at, from, to))
+      costs.set(spend.runId, (costs.get(spend.runId) ?? 0) + spend.costMicros);
+  const runs = new Map(runsAcross(context).map((run) => [run.id, run]));
+  const compacted = compactedRuns(context);
+  const top = [...costs.entries()]
+    .flatMap(([id, micros]) => {
+      const run = runs.get(id);
       return run ? [{ run, micros }] : [];
     })
     .sort((left, right) => right.micros - left.micros)
     .slice(0, TOP_RUNS);
-  const chat = sum(
-    spend.filter((entry) => entry.source === "user_message").map((entry) => entry.costMicros),
-  );
-  const automatic = sum(
-    spend
-      .filter((entry) => entry.source !== null && entry.source !== "user_message")
-      .map((entry) => entry.costMicros),
-  );
-  const background = total - chat - automatic;
-  const failed = sum(
-    [...byRun.entries()]
-      .filter(([runId]) => runById.get(runId)?.status === "failed")
-      .map(([, micros]) => micros),
-  );
-  const wasted = avoidableMicros(missShares(context));
-  const models = new Map<string, number>();
-  for (const entry of spend)
-    models.set(entry.model, (models.get(entry.model) ?? 0) + entry.costMicros);
+  const unsure = total(unconfirmed(context));
   return [
-    ...monthBlocks(context),
+    verdict(moneyFinding(context)),
     {
-      kind: "card",
-      rows: [
-        row({ title: "一共", value: dollars(total) }),
+      kind: "picker",
+      options: [
+        { label: "每天", selected: !monthly, open: { screen: "money", target: null } },
+        { label: "本月累计", selected: monthly, open: { screen: "money", target: MONTH } },
+      ],
+    },
+    ...(monthly ? monthBlock(context) : [dailyBlock(context, list, day)]),
+    ...section(
+      `${when}，谁花的`,
+      PAYERS.map(({ key, swatch, title }) =>
         row({
-          title: "每轮平均",
-          value: runs.length ? `$${(total / runs.length / 1e6).toFixed(3)}` : "—",
+          title,
+          value: money(paid[key]),
+          detail:
+            key === "own" && keptWarm > 0 ? `其中 ${dollars(keptWarm)} 是两轮之间续缓存` : null,
+          bar: { share: paid[key] / most, swatch },
+          open:
+            key === "memory" || day || paid[key] === 0
+              ? null
+              : { screen: "runs", target: `${key}|costliest` },
         }),
-      ],
-    },
-    { kind: "section", title: "token" },
-    {
-      kind: "card",
-      rows: [
-        row({ title: "输入", value: tokens(Math.max(0, input - cached)) }),
-        row({ title: "缓存输入", value: tokens(cached) }),
-        row({ title: "输出", value: tokens(output) }),
-      ],
-    },
-    { kind: "section", title: "谁触发的" },
-    {
-      kind: "card",
-      rows: [
-        row({ title: "你发起的对话", value: dollars(chat) }),
-        row({ title: "收件箱和定时自动跑的", value: dollars(automatic) }),
-        ...(background > 0 ? [row({ title: "后台整理记忆", value: dollars(background) })] : []),
-      ],
-    },
-    { kind: "section", title: "最贵的几轮" },
-    {
-      kind: "card",
-      rows: top.length
-        ? top.map(({ run, micros }) =>
-            row({
-              title: context.questions.get(run.id) ?? (isChat(run) ? "对话" : "收件箱"),
-              detail: [
-                stamp(Date.parse(run.createdAt), context.timeZone),
-                isChat(run) ? "你发起的" : "收件箱触发",
-                ...(run.status === "failed" ? ["失败"] : []),
-              ].join(" · "),
-              detailTone: run.status === "failed" ? "red" : "sub",
-              value: dollars(micros),
-              open: { screen: "run", target: run.id },
-            }),
-          )
-        : [noneRow()],
-    },
-    { kind: "section", title: "白花的钱" },
-    {
-      kind: "card",
-      rows: [
-        row({
-          title: "缓存可以避免的重算",
-          value: dollars(wasted),
-          valueTone: wasted > 0 ? "red" : "ink",
-          open: { screen: "cache", target: null },
+      ),
+    ),
+    ...section(
+      day ? `${day.spoken}最贵的几轮` : "最贵的几轮",
+      top.map(({ run, micros }) =>
+        runRow(context, run, {
+          value: money(micros),
+          tag: compacted.has(run.id) ? "中途压缩了以前的对话" : null,
+          bar: { share: micros / (top[0]?.micros || 1), swatch: "first" },
         }),
-        row({ title: "失败的轮次花掉的", detail: "失败了，钱已经花了", value: dollars(failed) }),
-      ],
-    },
-    { kind: "section", title: "按模型" },
+      ),
+    ),
     {
       kind: "card",
-      rows: models.size
-        ? [...models.entries()]
-            .sort((left, right) => right[1] - left[1])
-            .map(([model, micros]) => row({ title: model, value: dollars(micros) }))
-        : [noneRow()],
+      rows: [
+        ...(unsure > 0
+          ? [
+              row({
+                title: "没确认花没花",
+                value: dollars(unsure),
+                detail: "本月没收到用量回执的，按上限记，没算进上面",
+                open: { screen: "unconfirmed", target: null },
+              }),
+            ]
+          : []),
+        row({ title: "重算以前的内容", open: { screen: "cache", target: null } }),
+      ],
     },
+  ];
+}
+
+export function unconfirmedScreen(context: ScreenContext): DeveloperBlock[] {
+  const spends = unconfirmed(context);
+  const byDay = new Map<string, { micros: number; calls: number }>();
+  for (const spend of spends) {
+    const key = dayName(Date.parse(spend.at), context.timeZone);
+    const seen = byDay.get(key) ?? { micros: 0, calls: 0 };
+    byDay.set(key, { micros: seen.micros + spend.costMicros, calls: seen.calls + 1 });
+  }
+  const most = Math.max(1, ...[...byDay.values()].map((day) => day.micros));
+  return [
+    verdict(
+      spends.length
+        ? {
+            judgement: "unsure",
+            title: `${dollars(total(spends))} 是按上限记的，不算已花`,
+            detail: `本月 ${spends.length} 次调用没收到用量回执`,
+          }
+        : { judgement: "good", title: "本月每次调用都收到了用量回执", detail: null },
+    ),
+    ...section(
+      "哪几天",
+      [...byDay.entries()]
+        .sort((left, right) => right[1].micros - left[1].micros)
+        .map(([day, entry]) =>
+          row({
+            title: day,
+            value: dollars(entry.micros),
+            detail: `${entry.calls} 次调用`,
+            bar: { share: entry.micros / most, swatch: "third" },
+          }),
+        ),
+    ),
   ];
 }

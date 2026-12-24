@@ -1,152 +1,148 @@
 import type { DeveloperRunFact } from "@himawari-agent/application/developer-metrics";
-import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contracts";
+import type { DeveloperBlock } from "@himawari-agent/gateway-contracts";
+import { causeOf, NO_CODE } from "./causes.js";
 import {
-  isChat,
+  earlierContext,
   isHalted,
-  localDays,
-  runDurationMs,
+  runsAcross,
   runsIn,
   runVersion,
   type ScreenContext,
   within,
 } from "./context.js";
-import { row, seconds, stamp } from "./format.js";
+import { row } from "./format.js";
+import { newestFirst, noneRow, runRow } from "./runs.js";
+import {
+  columns,
+  earlierRange,
+  type Finding,
+  type Slot,
+  section,
+  slots,
+  thisRange,
+  verdict,
+} from "./say.js";
+import { toolErrorSections } from "./tool-errors.js";
 
-const MODEL = "模型调用";
-const TOOL = "工具调用";
-const SERVER = "服务器";
-const NO_CODE = "none";
-
-const CAUSES: Readonly<Record<string, { readonly name: string; readonly where: string }>> = {
-  PI_MODEL_RATE_LIMITED: { name: "模型服务限流（429）", where: MODEL },
-  PI_MODEL_QUOTA_EXCEEDED: { name: "模型服务额度用完（402）", where: MODEL },
-  PI_MODEL_AUTH_FAILED: { name: "模型服务不认密钥（401/403）", where: MODEL },
-  PI_MODEL_UNAVAILABLE: { name: "模型服务出错（5xx）", where: MODEL },
-  PI_MODEL_ERROR: { name: "模型服务报错", where: MODEL },
-  PI_CONTEXT_WINDOW_EXHAUSTED: { name: "上下文太长，模型没地方写回答", where: MODEL },
-  PI_FINAL_ANSWER_EMPTY: { name: "模型最后没写回答", where: MODEL },
-  RUNTIME_FINAL_ANSWER_INVALID: { name: "最后的回答不合格式", where: MODEL },
-  MODEL_ROUTE_UNAVAILABLE: { name: "没有能用的模型", where: MODEL },
-  PI_TOOL_LOOP_DETECTED: { name: "同一个工具绕圈调用", where: TOOL },
-  RUNTIME_TOOL_EXECUTION_UNRESOLVED: { name: "工具跑完没有结果", where: TOOL },
-  RUNTIME_TOOL_CHECKPOINT_FAILED: { name: "工具结果没存下", where: TOOL },
-  RUNTIME_KNOWN_RESULT_UNAVAILABLE: { name: "工具结果读不回来", where: TOOL },
-  RUNTIME_TOOL_RESULT_UNKNOWN: { name: "不知道工具办没办成", where: TOOL },
-  RUN_EXECUTION_DEADLINE_EXCEEDED: { name: "一步卡住，一直没有动静", where: SERVER },
-  RUNTIME_ATTEMPT_INTERRUPTED: { name: "跑到一半服务重启", where: SERVER },
-  PI_RUNTIME_DID_NOT_SETTLE: { name: "Agent 循环没有收尾", where: SERVER },
-  PI_RUNTIME_ERROR: { name: "Agent 循环出错", where: SERVER },
-  PI_UNKNOWN_EVENT_TYPE: { name: "Agent 循环收到不认识的事件", where: SERVER },
-  RUNTIME_COMPLETION_OUTPUT_MISSING: { name: "跑完了但回答丢了", where: SERVER },
-  WORKER_BUDGET_EXCEEDED: { name: "花费到了这一轮的上限", where: SERVER },
-  WORKER_PROGRESS_BUDGET_EXCEEDED: { name: "步数到了这一轮的上限", where: SERVER },
-  SANDBOX_ADMINISTRATOR_CONFIRMED_CLEANUP: { name: "工作区被手动清理", where: SERVER },
-};
-
-export function causeOf(code: string | null): {
-  readonly key: string;
-  readonly name: string;
-  readonly where: string;
-} {
-  if (code === null) return { key: NO_CODE, name: "没记下原因", where: "—" };
-  const known = CAUSES[code];
-  return known ? { key: code, ...known } : { key: code, name: code, where: "—" };
-}
+const NAMED_ROUNDS = 6;
 
 function failedIn(context: ScreenContext): DeveloperRunFact[] {
-  return runsIn(context)
-    .filter((run) => run.status === "failed")
-    .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  return newestFirst(runsIn(context).filter((run) => run.status === "failed"));
 }
 
-export function runFlags(run: DeveloperRunFact): string[] {
-  return [
-    ...(run.status === "failed" ? ["失败"] : []),
-    ...(isHalted(run) ? [run.denied > 0 ? "你拒绝" : "你叫停"] : []),
-    ...(run.toolFailures > 0 ? ["工具出错"] : []),
-  ];
+function byCause(failed: readonly DeveloperRunFact[]) {
+  const groups = new Map<string, DeveloperRunFact[]>();
+  for (const run of failed) {
+    const { key } = causeOf(run.failureCode);
+    groups.set(key, [...(groups.get(key) ?? []), run]);
+  }
+  return [...groups.values()]
+    .map((runs) => ({ cause: causeOf(runs[0]?.failureCode ?? null), runs }))
+    .sort((left, right) => right.runs.length - left.runs.length);
 }
 
-export function runTitle(context: ScreenContext, run: DeveloperRunFact): string {
-  return context.questions.get(run.id) ?? (isChat(run) ? "对话" : "收件箱");
+export function failedCount(context: ScreenContext): number {
+  return failedIn(context).length;
 }
 
-export function runRow(context: ScreenContext, run: DeveloperRunFact): DeveloperRow {
-  const flags = runFlags(run);
-  return row({
-    title: runTitle(context, run),
-    detail: [
-      stamp(Date.parse(run.createdAt), context.timeZone),
-      seconds(runDurationMs(run)),
-      `工具 ${run.toolCalls} 次`,
-      runVersion(context, run),
-    ].join(" · "),
-    value: flags.length ? flags.join("、") : null,
-    valueTone: run.status === "failed" ? "red" : "sub",
-    open: { screen: "run", target: run.id },
-  });
+export function failedFinding(context: ScreenContext): Finding {
+  const total = runsIn(context).length;
+  const failed = failedIn(context);
+  const before = earlierContext(context);
+  const earlier = before ? `${earlierRange(context)}失败过 ${failedIn(before).length} 轮` : null;
+  if (failed.length) {
+    const most = byCause(failed)[0];
+    const reason = most ? `最多的是“${most.cause.name}”，${most.runs.length} 轮` : null;
+    return {
+      judgement: "bad",
+      title: `${total} 轮里失败了 ${failed.length} 轮`,
+      detail: [reason, earlier].filter((part) => part !== null).join("。") || null,
+      issues: [
+        {
+          level: "bad",
+          title: "有轮次失败",
+          value: `${failed.length} 轮`,
+          detail: reason,
+          open: { screen: "failed", target: null },
+        },
+      ],
+    };
+  }
+  return total
+    ? {
+        judgement: "good",
+        title: `${thisRange(context)}没有一轮失败`,
+        detail: [`一共 ${total} 轮`, earlier].filter((part) => part !== null).join("。"),
+        issues: [],
+      }
+    : {
+        judgement: "unsure",
+        title: `还看不出来：${thisRange(context)}一轮都没有`,
+        detail: earlier,
+        issues: [],
+      };
 }
 
 export function failedScreen(context: ScreenContext): DeveloperBlock[] {
   const failed = failedIn(context);
-  const days = localDays(context.from, context.to, context.timeZone);
-  const perDay = days.map((day) => ({
-    label: day.key.slice(5),
-    value: failed.filter((run) => within(run.createdAt, day.start, day.end)).length,
-  }));
-  const groups = new Map<string, DeveloperRunFact[]>();
-  for (const run of failed) {
-    const key = causeOf(run.failureCode).key;
-    groups.set(key, [...(groups.get(key) ?? []), run]);
-  }
-  const causes = [...groups.entries()].sort((left, right) => right[1].length - left[1].length);
+  const across = runsAcross(context).filter((run) => run.status === "failed");
+  const on = (slot: Slot) => across.filter((run) => within(run.createdAt, slot.start, slot.end));
+  const list = slots(context);
+  const day = list.find((slot) => slot.key === context.target);
+  const causes = byCause(failed);
+  const mostRuns = causes[0]?.runs.length ?? 1;
+  const halted = runsIn(context).filter(isHalted).length;
   return [
-    {
-      kind: "headline",
-      items: [
-        {
-          value: `${failed.length} 轮`,
-          valueTone: failed.length ? "red" : "ink",
-          label: `失败 · 共 ${runsIn(context).length} 轮`,
-          sub: null,
-          subTone: "sub",
-        },
-      ],
-    },
-    {
-      kind: "bars",
-      bars: perDay,
-      maximum: Math.max(3, ...perDay.map((day) => day.value)),
-      redFrom: 1,
+    verdict(failedFinding(context)),
+    columns({
+      title: day ? `${day.spoken}失败 ${on(day).length} 轮` : "失败了几轮",
+      hint: day ? "再点一下取消" : "点一根柱子看是哪几轮",
       format: "count",
-    },
-    ...(causes.length
-      ? [
-          { kind: "section" as const, title: "按原因" },
-          {
-            kind: "card" as const,
-            rows: causes.map(([key, runs]) => {
-              const cause = causeOf(runs[0]?.failureCode ?? null);
-              return row({
+      slots: list,
+      selected: day?.key ?? null,
+      segments: (slot) => [{ swatch: "fail", value: on(slot).length }],
+      spoken: (slot) => `失败 ${on(slot).length} 轮`,
+      open: (slot) => ({ screen: "failed", target: slot.key === day?.key ? null : slot.key }),
+    }),
+    ...(day
+      ? section(
+          `${day.spoken}失败的`,
+          on(day).length
+            ? newestFirst(on(day)).map((run) =>
+                runRow(context, run, { tag: causeOf(run.failureCode).name }),
+              )
+            : [noneRow("这天没有失败")],
+        )
+      : [
+          ...section(
+            "按原因",
+            causes.map(({ cause, runs }) =>
+              row({
                 title: cause.name,
                 detail: cause.where,
                 value: `${runs.length} 轮`,
-                valueTone: "red",
-                open: { screen: "cause", target: key },
-              });
-            }),
-          },
-          { kind: "section" as const, title: "这几轮" },
-          {
-            kind: "card" as const,
-            rows: failed.slice(0, 6).map((run) =>
-              row({
-                title: stamp(Date.parse(run.createdAt), context.timeZone),
-                value: runVersion(context, run),
-                valueTone: "sub",
-                open: { screen: "run", target: run.id },
+                bar: { share: runs.length / mostRuns, swatch: "fail" },
+                open: { screen: "cause", target: cause.key },
               }),
             ),
+          ),
+          ...section(
+            "最近失败的",
+            failed.slice(0, NAMED_ROUNDS).map((run) => runRow(context, run)),
+          ),
+        ]),
+    ...toolErrorSections(context),
+    ...(halted
+      ? [
+          {
+            kind: "card" as const,
+            rows: [
+              row({
+                title: "你叫停或拒绝",
+                value: `${halted} 轮`,
+                open: { screen: "runs", target: "halted|newest" },
+              }),
+            ],
           },
         ]
       : []),
@@ -171,12 +167,10 @@ export function causeScreen(context: ScreenContext): DeveloperBlock[] {
         },
       ],
     },
-    { kind: "section", title: "这几轮 · 点进去看是哪一步" },
+    { kind: "section", title: "这几轮" },
     {
       kind: "card",
-      rows: runs.length
-        ? runs.map((run) => runRow(context, run))
-        : [row({ title: "这段时间没有", titleTone: "sub" })],
+      rows: runs.length ? runs.map((run) => runRow(context, run)) : [noneRow()],
     },
   ];
 }

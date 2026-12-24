@@ -15,6 +15,7 @@ import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import {
   contentBoundaries,
   loggableModelFailure,
+  type ModelResponse,
   messageProgress,
   modelFailureCode,
   type RuntimeToolCallProgress,
@@ -88,6 +89,7 @@ export interface RemotePiRuntimeDependencies {
   readonly onToolResult?: (request: RuntimeRequest, result: RemotePiToolResult) => Promise<void>;
   readonly onRunEvent?: (event: RuntimeEvent) => Promise<void>;
   readonly onFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
+  readonly lastModelResponse?: (request: RuntimeRequest) => ModelResponse | undefined;
   readonly now: () => string;
   readonly stopGraceMs: number;
   readonly quietMs?: number;
@@ -394,7 +396,10 @@ export class RemotePiRuntime implements AgentRuntimePort {
     if (active.failure) return this.#failed(request, active.failure);
     if (ending.kind === "stopped") return this.#cancelled(request);
     if (ending.kind === "failed") {
-      const code = modelFailureCode(ending.errorMessage);
+      const code = modelFailureCode(
+        ending.errorMessage,
+        this.#dependencies.lastModelResponse?.(request),
+      );
       this.#dependencies.onFailure?.(request, code, loggableModelFailure(ending.errorMessage));
       return this.#failed(request, code);
     }

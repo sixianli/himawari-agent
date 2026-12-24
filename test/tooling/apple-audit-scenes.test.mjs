@@ -112,6 +112,14 @@ describe("每晚全量审计按场景数分份，每份在作业时限内审得�
     ).toEqual([]);
   });
 
+  it("场景数不管加到多少，最大的那一份都审得完", () => {
+    const overTime = Array.from({ length: 1000 }, (_, index) => index + 1).filter((count) => {
+      const largest = Math.ceil(count / nightlyShards(count).length);
+      return largest * NIGHTLY_SECONDS_PER_SCENE > NIGHTLY_SHARD_AUDIT_MINUTES * 60;
+    });
+    expect(overTime).toEqual([]);
+  });
+
   it("写死三份时审不完：12-15 到 12-18 每晚 1/3、2/3 都跑满 60 分钟被取消", () => {
     expect(perShardMinutes(3)).toBeGreaterThan(NIGHTLY_SHARD_AUDIT_MINUTES);
   });

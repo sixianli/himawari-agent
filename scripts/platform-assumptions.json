@@ -43,7 +43,7 @@
     "test/tooling/policy.test.mjs": 1,
     "test/tooling/quality-local.test.mjs": 2,
     "test/tooling/quality-policy.test.mjs": 2,
-    "test/tooling/runner-orchestration.test.mjs": 3,
+    "test/tooling/runner-orchestration.test.mjs": 1,
     "test/tooling/toolchain-platforms.test.mjs": 16,
     "test/tooling/toolchain.test.mjs": 5
   },

@@ -1,10 +1,14 @@
 import { readFile } from "node:fs/promises";
 
+export const EVAL_QUESTION_KINDS = ["direct", "inferential", "unrelated"] as const;
+export type EvalQuestionKind = (typeof EVAL_QUESTION_KINDS)[number];
+
 export interface EvalQuestion {
   readonly id: string;
   readonly ok: boolean;
   readonly title: string | null;
   readonly reason: string | null;
+  readonly kind: EvalQuestionKind | null;
 }
 
 export interface EvalRound {
@@ -30,7 +34,13 @@ function question(value: unknown): EvalQuestion | null {
   const entry = value as Record<string, unknown>;
   const id = text(entry["id"]);
   if (id === null || typeof entry["ok"] !== "boolean") return null;
-  return { id, ok: entry["ok"], title: text(entry["title"]), reason: text(entry["reason"]) };
+  return {
+    id,
+    ok: entry["ok"],
+    title: text(entry["title"]),
+    reason: text(entry["reason"]),
+    kind: EVAL_QUESTION_KINDS.find((kind) => kind === entry["kind"]) ?? null,
+  };
 }
 
 export function parseEvalRound(line: string): EvalRound | null {

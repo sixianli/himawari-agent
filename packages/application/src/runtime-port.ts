@@ -50,6 +50,7 @@ export type {
   RuntimeContinuationPort,
   RuntimeEvent,
   RuntimeMessageProgress,
+  RuntimeModelRefusal,
   RuntimeProjection,
   RuntimeProjectionCompaction,
   RuntimeProjectionContent,
@@ -84,6 +85,7 @@ export {
 } from "./ports/judgment.js";
 export type { MemoryDates } from "./ports/memory-dates.js";
 export { memoryDateNote } from "./ports/memory-dates.js";
+export type { ModelRefusalReason } from "./ports/model-availability.js";
 export type {
   ModelInvocationAdmissionInput,
   ModelInvocationAdmissionPort,

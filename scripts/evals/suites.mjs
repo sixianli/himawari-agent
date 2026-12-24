@@ -503,7 +503,18 @@ export function questionSha256(question) {
 const SHA256 = /^[0-9a-f]{64}$/u;
 const RESULT_FIELDS = ["schema", "metric", "questions"];
 const METRIC_FIELDS = ["name", "value", "higherIsBetter"];
-const QUESTION_FIELDS = ["id", "sha256", "ok", "score", "trials", "passes", "title", "reason"];
+const QUESTION_FIELDS = [
+  "id",
+  "sha256",
+  "ok",
+  "score",
+  "trials",
+  "passes",
+  "title",
+  "reason",
+  "kind",
+];
+const QUESTION_KINDS = ["direct", "inferential", "unrelated"];
 const TITLE_LIMIT = 120;
 const REASON_LIMIT = 300;
 
@@ -584,6 +595,8 @@ export function resultProblems(result) {
       if (!isLine(question.reason, REASON_LIMIT))
         problems.push(`${where}.reason 必须是 1 到 ${REASON_LIMIT} 个字的一句话`);
     }
+    if (question.kind !== undefined && !QUESTION_KINDS.includes(question.kind))
+      problems.push(`${where}.kind 只能是 ${QUESTION_KINDS.join("、")}`);
     const hasTrials = question.trials !== undefined || question.passes !== undefined;
     if (
       hasTrials &&

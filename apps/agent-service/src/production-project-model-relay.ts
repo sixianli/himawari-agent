@@ -11,6 +11,7 @@ import {
   type ModelEgressExchange,
   ModelEgressRefusedError,
 } from "@himawari-agent/application/runtime-port";
+import { type ProviderResponse, readProviderResponse } from "@himawari-agent/runtime-pi";
 import {
   decodeProjectLine,
   PROJECT_LINE_HEADER,
@@ -47,6 +48,7 @@ export type ProjectModelAdmission =
       readonly baseUrl: string;
       readonly secret: string;
       readonly signal: AbortSignal;
+      answered(response: ProviderResponse): void;
       settle(outcome: ProjectModelOutcome): Promise<void>;
     }
   | {
@@ -250,9 +252,10 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
     );
     const requestText = JSON.stringify(sent);
     const sentBytes = Buffer.byteLength(requestText);
+    const address = `${admission.baseUrl.replace(/\/$/u, "")}/${endpoint}`;
     let upstream: Response;
     try {
-      upstream = await masked(`${admission.baseUrl.replace(/\/$/u, "")}/${endpoint}`, {
+      upstream = await masked(address, {
         method: "POST",
         headers: upstreamHeaders(request.headers, endpoint, admission.secret),
         body: requestText,
@@ -284,6 +287,12 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
         admission.secret,
         HIDDEN_KEY,
       );
+      admission.answered(
+        await readProviderResponse(
+          address,
+          new Response(detail || null, { status: upstream.status, headers: upstream.headers }),
+        ),
+      );
       await settle(
         upstream.ok ? estimated(sentBytes, 0) : { kind: "refused", httpStatus: upstream.status },
       );
@@ -291,6 +300,7 @@ export function createProjectModelRelay(options: ProjectModelRelayOptions) {
       response.end(detail);
       return;
     }
+    admission.answered(await readProviderResponse(address, upstream));
     response.writeHead(upstream.status, headers);
     const usage = new ProjectModelUsageReader(endpoint);
     const restorer =

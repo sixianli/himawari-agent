@@ -16,9 +16,14 @@ public enum MacDestination: Hashable, Sendable {
 @Observable
 public final class MacMainModel {
     public var selection: MacDestination? = .chat {
-        didSet { if selection != .her(.personalization) { openedMemoryBatch = nil } }
+        didSet {
+            guard selection != .her(.personalization) else { return }
+            openedMemoryBatch = nil
+            opensModels = false
+        }
     }
     private(set) var openedMemoryBatch: [String]?
+    private(set) var opensModels = false
     public private(set) var workspace: HerWorkspace?
     public private(set) var passkeys: PasskeyStore?
     @ObservationIgnored let app: AppModel
@@ -77,6 +82,11 @@ public final class MacMainModel {
 
     func openMemoryBatch(_ batchIds: [String]) {
         openedMemoryBatch = batchIds
+        selection = .her(.personalization)
+    }
+
+    func openModels() {
+        opensModels = true
         selection = .her(.personalization)
     }
 

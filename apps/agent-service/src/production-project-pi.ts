@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { RemotePi, RemotePiChunk, RemotePiPrompt } from "@himawari-agent/runtime-pi";
 import {
   ANY_PUBLIC_SITE,
+  GITHUB_PLACEHOLDER_TOKEN,
   PROJECT_RELAY_HOST,
   type ProjectLine,
   UserComputerError,
@@ -127,6 +128,7 @@ case "$command" in
         git clone -q --no-checkout "$HOME/work" "$folder.partial"
         git -C "$folder.partial" checkout -q --detach "$commit"
         git -C "$folder.partial" remote remove origin
+        git -C "$folder.partial" fetch -q "$HOME/work" "refs/remotes/origin/*:refs/remotes/origin/*"
         mv "$folder.partial" "$folder"
       fi
       printf '%s' "$extension" > "$state/acceptance.js"
@@ -140,7 +142,7 @@ case "$command" in
     rm -f "$live/pi.in"
     mkfifo "$live/pi.in"
     cd "$folder"
-    HIMAWARI_PROJECT_PI="$live" PI_SKIP_VERSION_CHECK=1 PI_CODING_AGENT_DIR="$agent" setsid pi --mode rpc "$@" \
+    HIMAWARI_PROJECT_PI="$live" PI_SKIP_VERSION_CHECK=1 GH_TOKEN='${GITHUB_PLACEHOLDER_TOKEN}' PI_CODING_AGENT_DIR="$agent" setsid pi --mode rpc "$@" \
       --provider ${PROVIDER} --model "$model" --thinking "$thinking" \
       --session-dir "$state/sessions" --session-id himawari \
       --append-system-prompt "$state/instructions.md" \

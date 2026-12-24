@@ -128,7 +128,9 @@ function baseText(root, base, entry) {
 
 const OUTCOME_WEIGHT = { failed: 3, passed: 2 };
 
-export function testOutcomes(report, root) {
+export function testOutcomes(report, root, { asked = [], exitCode = 0 } = {}) {
+  if (exitCode !== 0 && report?.testResults?.length === 0)
+    return new Map(asked.map((file) => [`${file}::*`, "failed"]));
   const outcomes = new Map();
   const record = (key, status) => {
     const earlier = outcomes.get(key);
@@ -291,7 +293,7 @@ const byRank = (one, other) => {
   return one.rank[position] - other.rank[position];
 };
 
-export function likeliestFirst(files, rankOf) {
+export function likeliestFirst(files, rankOf, { alone = isSlow } = {}) {
   const ordered = files
     .map((file) => ({ file, rank: rankOf(file) }))
     .sort(byRank)
@@ -304,7 +306,7 @@ export function likeliestFirst(files, rankOf) {
     batch = [];
   };
   for (const file of ordered) {
-    if (isSlow(file)) {
+    if (alone(file)) {
       flush();
       runs.push([file]);
       continue;
@@ -318,9 +320,77 @@ export function likeliestFirst(files, rankOf) {
   return runs;
 }
 
-export function namePattern(names) {
-  const escaped = names.map((name) => name.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&"));
-  return `^(?:${escaped.join("|")})$`;
+const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&");
+const anyOf = (patterns) => `^(?:${patterns.join("|")})$`;
+
+export const namePattern = (names) => anyOf(names.map(escaped));
+
+const CASE = new Set(["it", "test"]);
+const SUITE = new Set(["describe", "suite"]);
+const FILLED_IN = /%[sdifjoOc#$%]|\$[\w.#]+/u;
+
+function calledFrom(call) {
+  let { expression } = call;
+  const through = [];
+  for (;;) {
+    if (ts.isPropertyAccessExpression(expression)) {
+      through.push(expression.name.text);
+      expression = expression.expression;
+    } else if (ts.isCallExpression(expression)) expression = expression.expression;
+    else if (ts.isTaggedTemplateExpression(expression)) expression = expression.tag;
+    else break;
+  }
+  return {
+    name: ts.isIdentifier(expression) ? expression.text : "",
+    perRow: through.includes("each") || through.includes("for"),
+  };
+}
+
+function titlePattern(title, perRow) {
+  const fixed = (text) =>
+    (perRow ? text.split(new RegExp(FILLED_IN, "gu")) : [text]).map(escaped).join(".*");
+  if (ts.isStringLiteralLike(title)) return fixed(title.text);
+  if (ts.isTemplateExpression(title))
+    return [title.head, ...title.templateSpans.map(({ literal }) => literal)]
+      .map(({ text }) => fixed(text))
+      .join(".*");
+  return ".*";
+}
+
+export function casesAt(text, fileName, lines) {
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.ESNext, true);
+  const lineOf = (position) => source.getLineAndCharacterOfPosition(position).line + 1;
+  const touched = (node) => {
+    const [first, last] = [lineOf(node.getStart(source)), lineOf(node.end)];
+    return lines.some(([from, to]) => from <= last && to >= first);
+  };
+  const found = [];
+  const visit = (node, suites) => {
+    if (ts.isCallExpression(node)) {
+      const { name, perRow } = calledFrom(node);
+      const body = node.arguments.length > 1 && node.arguments[0];
+      if (body && CASE.has(name)) {
+        if (touched(node)) found.push([...suites, titlePattern(body, perRow)].join(" "));
+        return;
+      }
+      if (body && SUITE.has(name)) {
+        const inside = [...suites, titlePattern(body, perRow)];
+        for (const argument of node.arguments.slice(1)) visit(argument, inside);
+        return;
+      }
+    }
+    ts.forEachChild(node, (child) => visit(child, suites));
+  };
+  visit(source, []);
+  return found;
+}
+
+export function changedLines(diff) {
+  return [...diff.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gmu)].map(([, start, count]) => {
+    const from = Number(start);
+    const length = count === undefined ? 1 : Number(count);
+    return length === 0 ? [from, from + 1] : [from, from + length - 1];
+  });
 }
 
 const fileOfKey = (key) => key.slice(0, key.indexOf("::"));
@@ -343,6 +413,8 @@ export async function judgeCoreChanges({
   lanes = [undefined],
   reaches = () => true,
   groups = (files) => [files],
+  changedCases = () => [],
+  isNew = () => false,
 }) {
   const verdicts = changes.map(() => ({ errors: [], notices: [] }));
   const report = () => ({
@@ -361,12 +433,18 @@ export async function judgeCoreChanges({
       verdict.errors.push(`CORE_CHANGE_UNTESTED ${change.file} tests=none`);
     return report();
   }
-  const baselines = new Map();
+  const wholeFiles = new Map();
+  const caseBaselines = new Map();
   const caughtBefore = new Map();
-  const baselineOf = async (files, lane) => {
+  const casesOf = (files) => files.flatMap((file) => changedCases(file));
+  const baselineOf = async (files, lane, { casesOnly = false } = {}) => {
+    const baselines = casesOnly ? caseBaselines : wholeFiles;
     const missing = files.filter((file) => !baselines.has(file));
     if (missing.length > 0) {
-      const outcomes = runTests(missing, { lane });
+      const outcomes = runTests(missing, {
+        lane,
+        ...(casesOnly ? { cases: casesOf(missing) } : {}),
+      });
       for (const file of missing)
         baselines.set(
           file,
@@ -386,11 +464,11 @@ export async function judgeCoreChanges({
         [...baseline].some(([key, status]) => fileOfKey(key) === file && status === "passed"),
     );
   };
-  const passedBefore = async (failures, lane) => {
+  const passedBefore = async (failures, lane, options) => {
     const unloaded = failures.filter((key) => key.endsWith("::*")).map(fileOfKey);
     const named = failures.filter((key) => !key.endsWith("::*"));
-    const known = named.filter((key) => baselines.has(fileOfKey(key)));
-    const unknown = named.filter((key) => !baselines.has(fileOfKey(key)));
+    const known = named.filter((key) => wholeFiles.has(fileOfKey(key)));
+    const unknown = named.filter((key) => !wholeFiles.has(fileOfKey(key)));
     const baseline = await baselineOf([...new Set(known.map(fileOfKey))], lane);
     const caught = known.filter((key) => baseline.get(key) === "passed");
     if (unknown.length > 0) {
@@ -399,25 +477,43 @@ export async function judgeCoreChanges({
       caught.push(...unknown.filter((key) => outcomes.get(key) === "passed"));
     }
     if (caught.length > 0 || unloaded.length === 0) return caught;
-    return [...(await baselineOf(unloaded, lane))]
+    return [...(await baselineOf(unloaded, lane, options))]
       .filter(([, status]) => status === "passed")
       .map(([key]) => key);
   };
+  const undoneRun = async (change, group, lane, { casesOnly = false } = {}) => {
+    const outcomes = await swap(
+      change,
+      () =>
+        runTests(group, {
+          stopAtFirstFailure: true,
+          lane,
+          ...(casesOnly ? { cases: casesOf(group) } : {}),
+        }),
+      lane,
+    );
+    const failures = [...outcomes]
+      .filter(([key, status]) => status === "failed" && group.includes(fileOfKey(key)))
+      .map(([key]) => key);
+    const caught = failures.length > 0 ? await passedBefore(failures, lane, { casesOnly }) : [];
+    return { outcomes, caught };
+  };
   const caughtBy = async (change, candidates, lane) => {
-    const reverted = new Map();
-    for (const group of groups(candidates, change, caughtBefore)) {
-      const outcomes = await swap(
-        change,
-        () => runTests(group, { stopAtFirstFailure: true, lane }),
-        lane,
-      );
-      const failures = [...outcomes]
-        .filter(([key, status]) => status === "failed" && group.includes(fileOfKey(key)))
-        .map(([key]) => key);
-      if (failures.length > 0) {
-        const caught = await passedBefore(failures, lane);
+    const withCases = candidates.filter((file) => changedCases(file).length > 0);
+    if (withCases.length > 0)
+      for (const group of groups(withCases, change, caughtBefore, { casesOnly: true })) {
+        const { caught } = await undoneRun(change, group, lane, { casesOnly: true });
         if (caught.length > 0) return { caught, useful: true };
       }
+    const reverted = new Map();
+    const added = candidates.filter((file) => isNew(file));
+    const older = candidates.filter((file) => !added.includes(file));
+    const inTurn = [added, older].flatMap((files) =>
+      files.length > 0 ? groups(files, change, caughtBefore) : [],
+    );
+    for (const group of inTurn) {
+      const { outcomes, caught } = await undoneRun(change, group, lane);
+      if (caught.length > 0) return { caught, useful: true };
       for (const [key, status] of outcomes) reverted.set(key, status);
     }
     const useful = await usefulAmong(candidates, lane);
@@ -464,12 +560,13 @@ function run(executable, args, options) {
 }
 
 function vitestRunner(workers) {
-  return async (tests, { stopAtFirstFailure = false, only, lane }) => {
+  return async (tests, { stopAtFirstFailure = false, only, cases, lane }) => {
+    const pattern = only ? namePattern(only) : cases && anyOf(cases);
     const directory = mkdtempSync(path.join(os.tmpdir(), "core-change-tests-"));
     const output = path.join(directory, "report.json");
     const started = performance.now();
     try {
-      await run(
+      const exitCode = await run(
         process.execPath,
         [
           path.join(lane, "node_modules/vitest/vitest.mjs"),
@@ -480,7 +577,7 @@ function vitestRunner(workers) {
           `--outputFile=${output}`,
           "--passWithNoTests",
           ...(stopAtFirstFailure ? ["--bail=1"] : []),
-          ...(only ? [`--testNamePattern=${namePattern(only)}`] : []),
+          ...(pattern ? [`--testNamePattern=${pattern}`] : []),
           ...tests,
         ],
         {
@@ -490,11 +587,14 @@ function vitestRunner(workers) {
         },
       );
       if (!existsSync(output)) throw new Error("CORE_CHANGE_TESTS_REPORT_MISSING");
-      return testOutcomes(JSON.parse(readFileSync(output, "utf8")), lane);
+      return testOutcomes(JSON.parse(readFileSync(output, "utf8")), lane, {
+        asked: tests,
+        exitCode,
+      });
     } finally {
       rmSync(directory, { recursive: true, force: true });
       process.stdout.write(
-        `CORE_CHANGE_TESTS_RAN ${((performance.now() - started) / 1000).toFixed(1)}s copy=${path.basename(lane)} ${only ? "confirm" : stopAtFirstFailure ? "undone" : "baseline"} ${tests.join(" ")}\n`,
+        `CORE_CHANGE_TESTS_RAN ${((performance.now() - started) / 1000).toFixed(1)}s copy=${path.basename(lane)} ${only ? "confirm" : stopAtFirstFailure ? "undone" : "baseline"}${cases ? "-changed-cases" : ""} ${tests.join(" ")}\n`,
       );
     }
   };
@@ -630,7 +730,22 @@ export async function checkCoreChangeTests({
     }));
   if (changes.length === 0)
     return { errors: [], notices: [`CORE_CHANGE_TESTS_NOT_CORE base=${base.slice(0, 12)}`] };
-  const tests = entries.map((entry) => entry.file).filter(isTestFile);
+  const changedTests = entries.filter((entry) => isTestFile(entry.file));
+  const tests = changedTests.map((entry) => entry.file);
+  const cases = new Map(
+    changedTests
+      .filter((entry) => entry.status !== "A")
+      .map(({ file, previous }) => [
+        file,
+        casesAt(
+          readFileSync(path.join(root, file), "utf8"),
+          file,
+          changedLines(
+            git(root, ["diff", "--unified=0", "--find-renames", base, "--", previous, file]),
+          ),
+        ),
+      ]),
+  );
   const messages = git(root, ["log", "--format=%B%x00", `${base}..HEAD`]).split("\0");
   const closure = importGraph(root);
   const declared = declaredRefactors(messages);
@@ -647,7 +762,9 @@ export async function checkCoreChangeTests({
       runTests: vitestRunner(workersPerLane),
       reaches: (test, file) => closure(test).has(file),
       swap: swapInCopy,
-      groups: (files, change, caughtBefore) =>
+      changedCases: (test) => cases.get(test) ?? [],
+      isNew: (test) => !cases.has(test),
+      groups: (files, change, caughtBefore, { casesOnly = false } = {}) =>
         likeliestFirst(
           files,
           likelihood(files, change.file, {
@@ -655,6 +772,7 @@ export async function checkCoreChangeTests({
             distanceOf: (test) => closure(test).get(change.file),
             sizeOf: (test) => statSync(path.join(root, test)).size,
           }),
+          casesOnly ? { alone: () => false } : {},
         ),
     });
   } finally {

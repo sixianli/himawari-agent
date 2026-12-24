@@ -21,6 +21,7 @@ import {
   type RunExecutionLease,
   type RunExecutionLeaseClaim,
 } from "../ports/index.js";
+import { ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER } from "../ports/model-usage.js";
 import { isModelVisible, sameClassification } from "./model-visibility.js";
 
 const SOURCES = ["model-port", "agent-stream", "embedding"] as const;
@@ -232,8 +233,6 @@ function freezeClaim(input: RunExecutionLeaseClaim): RunExecutionLeaseClaim {
   }
   return Object.freeze({ ...input });
 }
-
-export const ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER = 2;
 
 function assertUsage(usage: ModelInvocationUsage): void {
   const inputTokens = safeNonNegativeInteger(usage.inputTokens, "usage.inputTokens");

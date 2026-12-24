@@ -1639,6 +1639,7 @@ export class UserComputerManager
       line,
       authority: (await this.egressAuthority()).authority,
       review: this.reviews.review,
+      github: this.reviews.githubAccess,
       relay: projectRelay({
         line,
         socketPath: this.projects.relaySocket,

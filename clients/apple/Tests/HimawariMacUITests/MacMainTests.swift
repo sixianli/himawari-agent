@@ -38,6 +38,18 @@ import Testing
         #expect(main.openedMemoryBatch == nil)
     }
 
+    @Test func theChatOpensTheModelPageAndLeavingItForgetsThat() {
+        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
+        main.selection = .her(.personalization)
+        #expect(!main.opensModels)
+        main.selection = .chat
+        main.openModels()
+        #expect(main.selection == .her(.personalization))
+        #expect(main.opensModels)
+        main.selection = .chat
+        #expect(!main.opensModels)
+    }
+
     @Test func aPageThatIsNotInTheSidebarStaysOpenWhenTheSidebarHasNothingSelected() {
         let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
         main.openDoneActions()

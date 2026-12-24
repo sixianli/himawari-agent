@@ -1,4 +1,5 @@
 import importlib.util
+import inspect
 import json
 import os
 import secrets
@@ -18,12 +19,15 @@ def secret_references(value):
             yield from secret_references(child)
 
 
-PEM_PRIVATE_KEY_PURPOSES = {'apple-push'}
+PEM_PRIVATE_KEY_KINDS = {
+    'apple-push': ['EC', '-pkeyopt', 'ec_paramgen_curve:P-256'],
+    'projects-github': ['RSA', '-pkeyopt', 'rsa_keygen_bits:2048'],
+}
 
 
 def secret_material(purpose):
-    if purpose in PEM_PRIVATE_KEY_PURPOSES:
-        return subprocess.run(['openssl', 'genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256'], check=True, capture_output=True, text=True).stdout
+    if purpose in PEM_PRIVATE_KEY_KINDS:
+        return subprocess.run(['openssl', 'genpkey', '-algorithm', *PEM_PRIVATE_KEY_KINDS[purpose]], check=True, capture_output=True, text=True).stdout
     return secrets.token_hex(32)
 
 
@@ -60,13 +64,37 @@ def with_magpie_primary(config, targets):
     return None
 
 
-def with_earlier_deploy_targets(config, targets, make_packet):
-    spec = importlib.util.spec_from_file_location('earlier_make_packet', make_packet)
+TARGETS_BY_PARAMETER = {
+    'target': 'computers',
+    'app_connections': 'appConnections',
+    'apple_push': 'applePush',
+    'operator': 'operator',
+    'projects_github': 'projectsGithub',
+}
+
+
+def with_targets_it_knows(build, targets):
+    return json.loads(build(**{name: targets.get(TARGETS_BY_PARAMETER[name]) for name in inspect.signature(build).parameters if name in TARGETS_BY_PARAMETER}))
+
+
+def packet_maker(path):
+    spec = importlib.util.spec_from_file_location('packet_maker', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    additions = json.loads(module.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator')))
+    return module
+
+
+def secrets_installed_before_this_deploy():
+    delivery = Path(__file__).resolve().parents[1]
+    targets = json.loads((delivery / 'instances/andy-production.json').read_text())['configTargets']
+    return with_targets_it_knows(packet_maker(delivery / 'make-packet.py').secret_references_target, targets)
+
+
+def with_earlier_deploy_targets(config, targets, make_packet):
+    module = packet_maker(make_packet)
+    additions = with_targets_it_knows(module.run_policy_target, targets)
     config.setdefault('runPolicy', {}).update(additions)
-    references = json.loads(module.secret_references_target(targets.get('appConnections'), targets.get('applePush')))
+    references = with_targets_it_knows(module.secret_references_target, targets)
     for reference in references:
         config['secretReferences'] = [*(entry for entry in config.get('secretReferences', []) if entry.get('ref') != reference['ref']), reference]
     return sorted(additions)
@@ -104,8 +132,9 @@ def main():
     state_root = config['stateRoot'].lstrip('/')
     secret_dir = seed / state_root / 'secrets'
     secret_dir.mkdir(parents=True, exist_ok=True)
-    names = sorted({ref + '.' + version for ref, version in [*secret_references(config), *secret_references(targets)]})
-    purposes = {entry['ref'] + '.' + entry['version']: entry.get('purpose') for entry in config.get('secretReferences', []) if isinstance(entry, dict) and 'ref' in entry and 'version' in entry}
+    arriving = secrets_installed_before_this_deploy() if len(sys.argv) == 5 else []
+    names = sorted({ref + '.' + version for ref, version in [*secret_references(config), *secret_references(targets), *secret_references(arriving)]})
+    purposes = {entry['ref'] + '.' + entry['version']: entry.get('purpose') for entry in [*arriving, *config.get('secretReferences', [])] if isinstance(entry, dict) and 'ref' in entry and 'version' in entry}
     for name in names:
         path = secret_dir / name
         path.write_text(secret_material(purposes.get(name)))
