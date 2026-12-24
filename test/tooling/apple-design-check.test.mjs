@@ -25,6 +25,7 @@ import {
   findStructureViolations,
   findSwallowedFailures,
   findThemeViolations,
+  findUncappedLoops,
   findViolations,
   findWebViolations,
   findWordlessFailures,
@@ -1044,6 +1045,25 @@ it("catches a notice that the second tap puts away at once", () => {
                 showingSteps = true
             }`;
   expect(findCutShortTimers(fixed, file)).toEqual([]);
+});
+
+it("catches a looping animation that asks for every frame the screen can draw", () => {
+  const file = "Sources/HimawariChat/ProcessRowView.swift";
+  const shipped = `            TimelineView(.animation) { context in
+                glyph
+            }
+            TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
+            TimelineView(.animation(paused: paused)) { context in`;
+  expect(findUncappedLoops(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["uncapped-loop", 1],
+    ["uncapped-loop", 4],
+    ["uncapped-loop", 5],
+  ]);
+  const fixed = `            TimelineView(.looping) { context in
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+            withAnimation(step.animation) { stage = step.stage }
+            case .idling: .animation(minimumInterval: SunflowerSeeds.idleFrameInterval)`;
+  expect(findUncappedLoops(fixed, file)).toEqual([]);
 });
 
 it("catches a switch that jumps back until the server answers", () => {

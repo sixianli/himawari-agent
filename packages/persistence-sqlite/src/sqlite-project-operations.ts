@@ -6,6 +6,7 @@ import type {
   ProjectStorePort,
   ProjectVersionRecord,
 } from "@himawari-agent/application";
+import { PUBLISHES_NOTHING_REQUIREMENT_ID } from "@himawari-agent/application/acceptance";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -14,12 +15,18 @@ type Scope = Input<"listEndedRuns">;
 
 const lineColumns = `line.thread_id AS threadId, line.project_id AS projectId,
   project.name AS projectName, line.requirements_ref AS requirementsRef,
-  line.checks_thread_id AS checksThreadId, line.reminders, line.created_at AS createdAt`;
+  line.checks_thread_id AS checksThreadId, line.reminders,
+  line.repairs_main AS repairsMain, line.after_thread_id AS afterThreadId,
+  line.created_at AS createdAt`;
 const versionColumns = `number, commit_id AS "commit", check_id AS checkId,
   line_thread_id AS lineThreadId, title_ref AS titleRef, back_to AS backTo,
   created_at AS createdAt`;
 
 const ENDED_RUNS_LIMIT = 100;
+
+type LineRow = Omit<ProjectLineRecord, "repairsMain"> & { readonly repairsMain: number };
+const lineRecord = (row: LineRow): ProjectLineRecord =>
+  Object.freeze({ ...row, repairsMain: row.repairsMain === 1 });
 
 export const PROJECT_LINE_RUN_SQL = `EXISTS (
   SELECT 1 FROM project_lines project_line
@@ -70,6 +77,8 @@ export class SqliteProjectOperations {
         return this.openLine(payload as Input<"openLine">);
       case "project.readLine":
         return this.readLine(payload as Input<"readLine">);
+      case "project.readBudget":
+        return this.readBudget(payload as Input<"readBudget">);
       case "project.resumeLine":
         return this.resumeLine(payload as Input<"resumeLine">);
       case "project.listEndedRuns":
@@ -156,24 +165,14 @@ export class SqliteProjectOperations {
          JOIN projects project ON project.id = line.project_id
          WHERE line.project_id = ? ORDER BY line.created_at, line.thread_id`,
       )
-      .all(row.id) as ProjectLineRecord[];
+      .all(row.id)
+      .map((line) => lineRecord(line as LineRow));
     const versions = this.database
       .prepare(
         `SELECT ${versionColumns} FROM project_versions WHERE project_id = ? ORDER BY number`,
       )
       .all(row.id) as ProjectVersionRecord[];
-    const spentMicros = this.database
-      .prepare(
-        `SELECT coalesce(sum(account.spent_cost_micros + account.reserved_cost_micros), 0)
-         FROM model_budget_accounts account
-         JOIN runs run ON run.owner_id = account.owner_id AND run.agent_id = account.agent_id
-           AND run.id = coalesce(account.run_id, account.title_run_id)
-         JOIN project_lines line ON line.thread_id = run.thread_id
-         WHERE account.owner_id = ? AND account.agent_id = ? AND line.project_id = ?
-           AND account.parent_kind IN ('run', 'thread-title')`,
-      )
-      .pluck()
-      .get(input.ownerId, input.agentId, row.id) as number;
+    const spentMicros = this.spentOn({ ...input, projectId: row.id });
     return Object.freeze({ ...row, order: order ?? null, lines, versions, spentMicros });
   }
 
@@ -205,9 +204,9 @@ export class SqliteProjectOperations {
         .prepare(
           `INSERT INTO project_lines (
              thread_id, project_id, owner_id, agent_id, requirements_ref, checks_thread_id,
-             created_at
+             repairs_main, after_thread_id, created_at
            )
-           SELECT ?, id, owner_id, agent_id, ?, ?, ? FROM projects
+           SELECT ?, id, owner_id, agent_id, ?, ?, ?, ?, ? FROM projects
            WHERE owner_id = ? AND agent_id = ? AND id = ?
            ON CONFLICT (thread_id) DO NOTHING`,
         )
@@ -215,6 +214,8 @@ export class SqliteProjectOperations {
           input.threadId,
           input.requirementsRef,
           input.checksThreadId,
+          Number(input.repairsMain ?? false),
+          input.afterThreadId ?? null,
           input.now,
           input.ownerId,
           input.agentId,
@@ -268,6 +269,15 @@ export class SqliteProjectOperations {
           .get(input.projectId) as ProjectVersionRecord | undefined;
       const before = latest();
       if (before?.commit === input.commit) return before;
+      const saved = this.database
+        .prepare(
+          `SELECT ${versionColumns} FROM project_versions
+           WHERE project_id = ? AND commit_id = ? AND check_id = ? AND back_to IS ?`,
+        )
+        .get(input.projectId, input.commit, input.checkId, input.backTo) as
+        | ProjectVersionRecord
+        | undefined;
+      if (saved) return saved;
       const passed = this.database
         .prepare(
           `SELECT 1 FROM acceptance_checks checked
@@ -278,6 +288,7 @@ export class SqliteProjectOperations {
                LEFT JOIN acceptance_results result ON result.check_id = requirement.check_id
                  AND result.requirement_id = requirement.requirement_id
                WHERE requirement.check_id = checked.id AND result.outcome IS NOT 'met'
+                 AND requirement.requirement_id <> @advisory
              )
              AND (checked.version = @commit OR EXISTS (
                SELECT 1 FROM project_versions back
@@ -292,6 +303,7 @@ export class SqliteProjectOperations {
           commit: input.commit,
           projectId: input.projectId,
           backTo: input.backTo,
+          advisory: PUBLISHES_NOTHING_REQUIREMENT_ID,
         });
       if (!passed) return this.fail("PORT_CONFLICT", "PROJECT_VERSION_NOT_ACCEPTED");
       this.database
@@ -322,8 +334,43 @@ export class SqliteProjectOperations {
          JOIN projects project ON project.id = line.project_id
          WHERE line.owner_id = ? AND line.agent_id = ? AND line.thread_id = ?`,
       )
-      .get(input.ownerId, input.agentId, input.threadId) as ProjectLineRecord | undefined;
-    return row && Object.freeze(row);
+      .get(input.ownerId, input.agentId, input.threadId) as LineRow | undefined;
+    return row && lineRecord(row);
+  }
+
+  private readBudget(
+    input: Input<"readBudget">,
+  ): { readonly capMicros: number; readonly spentMicros: number } | undefined {
+    const row = this.database
+      .prepare(
+        `SELECT line.project_id AS projectId,
+           placed.spent_before_micros + placed.budget_micros AS capMicros
+         FROM project_lines line JOIN project_orders placed ON placed.project_id = line.project_id
+         WHERE line.owner_id = @ownerId AND line.agent_id = @agentId AND line.thread_id = @threadId
+         ORDER BY placed.number DESC LIMIT 1`,
+      )
+      .get(input) as { readonly projectId: string; readonly capMicros: number } | undefined;
+    return (
+      row && {
+        capMicros: row.capMicros,
+        spentMicros: this.spentOn({ ...input, projectId: row.projectId }),
+      }
+    );
+  }
+
+  private spentOn(input: Scope & { readonly projectId: string }): number {
+    return this.database
+      .prepare(
+        `SELECT coalesce(sum(account.spent_cost_micros + account.reserved_cost_micros), 0)
+         FROM model_budget_accounts account
+         JOIN runs run ON run.owner_id = account.owner_id AND run.agent_id = account.agent_id
+           AND run.id = coalesce(account.run_id, account.title_run_id)
+         JOIN project_lines line ON line.thread_id = run.thread_id
+         WHERE account.owner_id = ? AND account.agent_id = ? AND line.project_id = ?
+           AND account.parent_kind IN ('run', 'thread-title')`,
+      )
+      .pluck()
+      .get(input.ownerId, input.agentId, input.projectId) as number;
   }
 
   private resumeLine(input: Input<"resumeLine">): void {

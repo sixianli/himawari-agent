@@ -269,6 +269,8 @@ export async function harness(
       readonly owners?: Readonly<Record<string, string>>;
       readonly probe?: ModelProbe;
       readonly recheckWaitMs?: number;
+      readonly catalogWaitMs?: number;
+      readonly refreshCatalog?: () => Promise<void>;
     };
   } = {},
 ): Promise<Harness> {
@@ -835,18 +837,24 @@ export async function harness(
         const port = deviceChatModels({
           ...(modelAvailability ? { availability: modelAvailability } : {}),
           ...(models.recheckWaitMs === undefined ? {} : { recheckWaitMs: models.recheckWaitMs }),
-          catalog: { entries: () => models.catalog },
+          ...(models.catalogWaitMs === undefined ? {} : { catalogWaitMs: models.catalogWaitMs }),
+          catalog: {
+            entries: () => models.catalog,
+            ...(models.refreshCatalog ? { refresh: models.refreshCatalog } : {}),
+          },
           configuration: {
             ownerId,
             agentId,
-            modelDescriptors: models.catalog
-              .toSorted(
-                (one, other) =>
-                  Number(other.ref === models.primaryRef) - Number(one.ref === models.primaryRef),
-              )
-              .map(({ ref }) => ({ ref, role: "primary" })) as unknown as Parameters<
-              typeof deviceChatModels
-            >[0]["configuration"]["modelDescriptors"],
+            get modelDescriptors() {
+              return models.catalog
+                .toSorted(
+                  (one, other) =>
+                    Number(other.ref === models.primaryRef) - Number(one.ref === models.primaryRef),
+                )
+                .map(({ ref }) => ({ ref, role: "primary" })) as unknown as Parameters<
+                typeof deviceChatModels
+              >[0]["configuration"]["modelDescriptors"];
+            },
           },
           preferences: repository.ownerPreferences(),
         });

@@ -22,6 +22,19 @@ const emptyInventory: SandboxExecutionRunInventory = {
 };
 const scope = { ownerId: "owner-watch", agentId: "agent-watch" };
 
+const readRoundFacts = async ({ runIds }: { readonly runIds: readonly string[] }) =>
+  runIds.map((runId) => ({
+    runId,
+    messageId: `message:${runId}`,
+    forMessageId: `message:${runId}`,
+    receivedAt: at(0),
+    startedAt: at(0),
+    claimedAt: at(0),
+    waitedForRunId: null,
+    setAside: false,
+    sourceKind: null,
+  }));
+
 describe("thread execution resource change instants", () => {
   it("returns the earliest recorded instant after now, at any depth", () => {
     const inventory = {
@@ -256,6 +269,7 @@ describe("product thread execution watch", () => {
     const adapter = new ProductThreadGatewayAdapter({
       repository: {
         read: async () => ({ id: "thread-watch", status: input.threadStatus ?? "active" }),
+        readRoundFacts,
         listRuns: async () =>
           input.runs().map((run) => ({
             ...run,
@@ -450,6 +464,7 @@ describe("product thread execution watch", () => {
     const adapter = new ProductThreadGatewayAdapter({
       repository: {
         read: async () => ({ id: "thread-watch", status: "active" }),
+        readRoundFacts,
         listRuns: async () => [
           {
             runId: createRunId("run-live"),
@@ -586,6 +601,7 @@ describe("product thread execution watch", () => {
     const adapter = new ProductThreadGatewayAdapter({
       repository: {
         read: async () => ({ id: "thread-watch", status: "active" }),
+        readRoundFacts,
         listRuns: async () => [
           {
             runId: createRunId("run-live"),
@@ -637,6 +653,7 @@ describe("product thread execution watch", () => {
     const adapter = new ProductThreadGatewayAdapter({
       repository: {
         read: async () => ({ id: "thread-watch", status: "active" }),
+        readRoundFacts,
         listRuns: async () => [
           {
             runId: createRunId("run-live"),

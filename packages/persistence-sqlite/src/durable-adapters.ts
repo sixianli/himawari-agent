@@ -279,6 +279,8 @@ export class SqliteDurableAdapters {
           "runDispatch.listSetAside",
           { ...scope, input },
         ),
+      noteWaitingFor: (input) =>
+        this.context.write<void>("runDispatch.noteWaitingFor", { ...scope, input }),
       listReconciliationRequired: (input) =>
         this.context.read<readonly RunReconciliationCandidate[]>(
           "runDispatch.listReconciliationRequired",
@@ -1144,6 +1146,7 @@ export class SqliteDurableAdapters {
       setReminders: (input) => this.context.write("project.setReminders", input),
       addVersion: (input) => this.context.write("project.addVersion", input),
       openLine: (input) => this.context.write("project.openLine", input),
+      readBudget: (input) => this.context.read("project.readBudget", input),
       readLine: (input) => this.context.read("project.readLine", input),
       resumeLine: (input) => this.context.write("project.resumeLine", input),
       listEndedRuns: (input) => this.context.read("project.listEndedRuns", input),
@@ -1157,6 +1160,12 @@ export class SqliteDurableAdapters {
       repository: (input) => this.context.read("projectGithub.repository", input),
       pulls: (input) => this.context.read("projectGithub.pulls", input),
       savePull: (input) => this.context.write("projectGithub.savePull", input),
+      setAutoMerge: (input) => this.context.write("projectGithub.setAutoMerge", input),
+      saveMerge: (input) => this.context.write("projectGithub.saveMerge", input),
+      dropMerge: (input) => this.context.write("projectGithub.dropMerge", input),
+      planLine: (input) => this.context.write("projectGithub.planLine", input),
+      plannedLines: (input) => this.context.read("projectGithub.plannedLines", input),
+      dropPlannedLine: (input) => this.context.write("projectGithub.dropPlannedLine", input),
       notify: (input) => this.context.write("projectGithub.notify", input),
       listDue: (input) => this.context.read("projectGithub.listDue", input),
     });
@@ -1781,10 +1790,15 @@ export class SqliteDurableAdapters {
       admitOwnerMessage: (input) => this.context.write("thread.admitOwnerMessage", { input }),
       readFoldedOwnerMessages: (input) =>
         this.context.read("thread.readFoldedOwnerMessages", input),
+      readRunOwnerMessages: (input) => this.context.read("thread.readRunOwnerMessages", input),
+      readCarriedOwnerWords: (input) => this.context.read("thread.readCarriedOwnerWords", input),
+      carryOwnerWords: (input) => this.context.write("thread.carryOwnerWords", { input }),
+      readRetryableQuestion: (input) => this.context.read("thread.readRetryableQuestion", input),
       unfoldOwnerRun: (input) => this.context.write("thread.unfoldOwnerRun", { input }),
       foldOwnerRuns: (input) => this.context.write("thread.foldOwnerRuns", { input }),
       setRunAside: (input) => this.context.write("thread.setRunAside", { input }),
       listSetAside: (input) => this.context.read("thread.listSetAside", { input }),
+      readRoundFacts: (query) => this.context.read("thread.readRoundFacts", { query }),
       makeWay: (input) => this.context.write("thread.makeWay", { input }),
       commitAssistantMessage: (input) =>
         this.context.write("thread.commitAssistantMessage", { input }),
@@ -1804,6 +1818,8 @@ export class SqliteDurableAdapters {
       readCommittedMessagesByIds: (query) =>
         this.context.read("thread.readCommittedMessagesByIds", { query }),
       listRunAnswers: (query) => this.context.read("thread.listRunAnswers", { query }),
+      listRoundsInBackground: (ownerId, agentId, threadId) =>
+        this.context.read("thread.listRoundsInBackground", { ownerId, agentId, threadId }),
       listRuns: (ownerId, agentId, threadId) =>
         this.context.read("thread.listRuns", { ownerId, agentId, threadId }),
       listGatewayEvents: (ownerId, agentId, afterCursor, limit) =>
