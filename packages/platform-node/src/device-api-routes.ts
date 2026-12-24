@@ -191,6 +191,8 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "vault/codes/decline", signed: true },
   { method: "GET", path: "browser/sites", signed: true },
   { method: "POST", path: "browser/sites/sign-out", signed: true },
+  { method: "GET", path: "browser/kept-sites", signed: true },
+  { method: "POST", path: "browser/kept-sites/clear", signed: true },
   { method: "POST", path: "browser/sign-in", signed: true },
   { method: "GET", path: "browser/chrome", signed: true },
   { method: "POST", path: "browser/chrome/token", signed: true },
@@ -398,10 +400,18 @@ export interface DeviceBrowserChromeStatus {
   readonly connectedAt: string | null;
 }
 
+export interface DeviceBrowserKeptSite {
+  readonly host: string;
+  readonly usedAt: string;
+}
+
 export interface DeviceBrowserPort {
   chrome(): DeviceBrowserChromeStatus;
   sites(): Promise<readonly DeviceBrowserSite[]>;
   signOut(host: string): Promise<readonly DeviceBrowserSite[]>;
+  keptSites(): Promise<readonly DeviceBrowserKeptSite[]>;
+  clearKeptSite(host: string): Promise<readonly DeviceBrowserKeptSite[]>;
+  clearAllKeptSites(): Promise<readonly DeviceBrowserKeptSite[]>;
   signIn(input: {
     readonly threadId: string;
     readonly values: Readonly<Record<string, string>>;
@@ -1908,6 +1918,28 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         if (typeof host !== "string" || !DEVICE_BROWSER_HOST.test(host)) options.rejectBody(400);
         return options.sendJson(reply, 200, {
           sites: await browser(authenticated).signOut(host as string),
+        });
+      });
+
+      device.get("/browser/kept-sites", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        if (rawQuery(request) !== "") options.rejectBody(400);
+        return options.sendJson(reply, 200, { sites: await browser(authenticated).keptSites() });
+      });
+
+      device.post("/browser/kept-sites/clear", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["host", "everything"]);
+        const { host, everything } = body;
+        if (everything === true && host === undefined)
+          return options.sendJson(reply, 200, {
+            sites: await browser(authenticated).clearAllKeptSites(),
+          });
+        if (everything !== undefined || typeof host !== "string" || !DEVICE_BROWSER_HOST.test(host))
+          options.rejectBody(400);
+        return options.sendJson(reply, 200, {
+          sites: await browser(authenticated).clearKeptSite(host as string),
         });
       });
 

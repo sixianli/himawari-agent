@@ -64,6 +64,32 @@ export interface UserComputers {
   exec(input: UserComputerExecInput): Promise<UserComputerExecResult>;
 }
 
+export interface UserComputerLiveOpening {
+  readonly url: string;
+  readonly run: string;
+  readonly task: string;
+  readonly place: {
+    readonly locale: string;
+    readonly timeZone: string;
+    readonly screen?:
+      | {
+          readonly width: number;
+          readonly height: number;
+          readonly scale: number;
+          readonly mobile: boolean;
+        }
+      | undefined;
+  };
+  readonly timeoutMs: number;
+  readonly navigationTimeoutMs: number;
+  readonly actionTimeoutMs: number;
+  readonly settleMs: number;
+  readonly slowAfterMs: number;
+  readonly reopenAfterMs: number;
+  readonly giveUpAfterMs: number;
+  readonly maxTextChars: number;
+}
+
 export interface UserComputerCommands {
   attach(input: UserComputerAttachInput): Promise<UserComputerExecResult>;
   stopCommand(input: UserComputerStopInput): Promise<void>;
@@ -73,6 +99,7 @@ export interface UserComputerLiveInput {
   readonly ownerId: string;
   readonly profile: "owner" | "public";
   readonly session?: string;
+  readonly open?: UserComputerLiveOpening;
   readonly maxWidth: number;
   readonly maxHeight: number;
   readonly quality: number;

@@ -20,6 +20,7 @@ import {
   INBOX_EVENTS_ASK_BATCH,
   INBOX_EVENTS_ASK_ONE,
   INBOX_EVENTS_PREFACE,
+  INBOX_HAND_OVER_PREFACE,
   INBOX_OWN_WORK_ASK,
   INBOX_OWN_WORK_SOURCE,
   INBOX_OWNER_MAIL_AGAIN,
@@ -35,6 +36,7 @@ import {
 } from "./context-external-content.js";
 import { putPayloadOnce } from "./payload-once.js";
 import { isApprovalAnswerEvent } from "./production-approval-answers.js";
+import { BROWSER_HAND_OVER_EVENT_KIND } from "./production-browser-hand-overs.js";
 import { DEVICE_LATE_READ_EVENT_KIND } from "./production-device-late-reads.js";
 import type { MakeWayAfter } from "./production-inbox-composition.js";
 import type {
@@ -152,6 +154,7 @@ type OwnWork = ReadonlyMap<string, { readonly basis: string }>;
 
 const ANSWERED_KINDS: readonly { readonly kind: string; readonly preface: string }[] = [
   { kind: SUBTHREAD_EVENT_KIND, preface: INBOX_SUBTHREAD_RESULTS_PREFACE.text },
+  { kind: BROWSER_HAND_OVER_EVENT_KIND, preface: INBOX_HAND_OVER_PREFACE.text },
   { kind: OWN_MAIL_OWNER_EVENT_KIND, preface: INBOX_OWNER_MAIL_PREFACE.text },
   { kind: DEVICE_LATE_READ_EVENT_KIND, preface: INBOX_DEVICE_LATE_READS_PREFACE.text },
   { kind: UNTOLD_RESULTS_EVENT_KIND, preface: INBOX_UNTOLD_RESULTS_PREFACE.text },
