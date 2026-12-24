@@ -265,6 +265,8 @@ describe("outside events in the main conversation", () => {
       payloads,
       protector,
       clock: { now },
+      answersInChatApp: async (runId) =>
+        (await repository.chatApps().appOfRun({ ...scope, runId })) !== null,
       messageExists,
     });
     const store = repository.inbox();

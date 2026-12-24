@@ -345,9 +345,9 @@
     "reason": "每轮只附新的和变了的资料：资料怎么读的说明移进系统提示；常驻资料变空时附一次作废提示"
   },
   "chat.task-boundary": {
-    "sha256": "43b8610436d5ab02baffea9b202a2fc65cb19dc5bc2ee331ed787d9bf1d9dc01",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "dec433fb6c49e1a945f65be94598f67a30039fc086dbc1eee513478037ac1930",
+    "changedIn": "ADR 0388",
+    "reason": "告诉模型哪些话是从 LINE、微信发来的：回答发回那边、转发的内容只当资料、点头只在 App"
   },
   "chat.tool-guidelines-header": {
     "sha256": "0ef890121f71aa2b318b6292159fa3401d79e46d3c0fdd45d1ab768cd3851628",

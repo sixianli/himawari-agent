@@ -10,6 +10,7 @@ import {
   ThreadCommandService,
 } from "@himawari-agent/application";
 import {
+  chatAppProof,
   createAgentId,
   createAuthorityLeaseId,
   createDeploymentId,
@@ -29,7 +30,11 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import { CHAT_OWNER_SPOKEN_TURN, CHAT_ROUND_TRIED_AGAIN } from "@himawari-agent/prompt-catalog";
+import {
+  CHAT_OWNER_SPOKEN_TURN,
+  CHAT_ROUND_TRIED_AGAIN,
+  CHAT_TASK_BOUNDARY,
+} from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyOwnerPolicyAuthorization } from "../../apps/agent-service/src/owner-policy-authorization.ts";
@@ -406,6 +411,53 @@ describe("the owner's messages go through the inbox", () => {
     ]);
     const run = await f.inputFor(first.message.runId as RunId);
     expect(run.text).toContain(`<owner-message id="${later.message.id}">\n二`);
+  });
+
+  it("[ADR-0388] answers what was asked in the App and in LINE one by one, and folds two from LINE", async () => {
+    const f = await fixture();
+    const fromLine = (id: string) => ({ sourceProofRef: chatAppProof("line", id) });
+    const app = await f.send("a", "在 App 里问的");
+    const line = await f.send("b", "在 LINE 里问的", fromLine("m1"));
+    const lineAgain = await f.send("c", "在 LINE 里接着问", fromLine("m2"));
+    await f.deliver();
+    await f.deliver();
+    expect(f.rows().map(({ outcome, runId }) => [outcome, runId])).toEqual([
+      ["answered", app.message.runId],
+      ["answered", line.message.runId],
+      ["folded", line.message.runId],
+    ]);
+    f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", app.message.runId);
+    const both = await f.inputFor(line.message.runId as RunId);
+    expect(both.text).toContain(
+      `<owner-message id="${line.message.id}" source="chat-app" app="line">\n在 LINE 里问的`,
+    );
+    expect(both.text).toContain(
+      `<owner-message id="${lineAgain.message.id}" source="chat-app" app="line">\n在 LINE 里接着问`,
+    );
+    expect(both.text).not.toContain("在 App 里问的");
+    const source =
+      /<owner-message id="[^"]+" (source="[^"]+")/u.exec(both.text ?? "")?.[1] ?? "none";
+    expect(CHAT_TASK_BOUNDARY.text).toContain(`<owner-message> 带 ${source} 的`);
+  });
+
+  it("REVERSE: a message from LINE is not slipped into an answer that goes to the App", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "帮我比较三家牙科诊所");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
+    const notes: unknown[] = [];
+    const stop = f.steering.subscribe(firstRun, (note) => {
+      notes.push(note);
+      return true;
+    });
+    const later = await f.send("b", "明天几点的飞机", {
+      sourceProofRef: chatAppProof("line", "m1"),
+    });
+    await f.deliver();
+    stop();
+    expect(notes).toEqual([]);
+    expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
   });
 
   it("[ADR-0285] steers a message sent while her answer runs into that run, once", async () => {
