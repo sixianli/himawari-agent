@@ -973,7 +973,9 @@
     "at": "2026-12-24T00:22:05.774Z",
     "macs": 2,
     "claim": "",
-    "runs": [],
+    "runs": [
+      "51511332178"
+    ],
     "tasks": [
       {
         "id": "build-1",
@@ -981,8 +983,8 @@
         "units": [
           "build"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "51511332178",
         "failures": 0,
         "results": null
       },
