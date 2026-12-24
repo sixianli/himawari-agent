@@ -4469,6 +4469,7 @@ export async function startTenantRuntime(
           ...(response.provider === null ? {} : { provider: response.provider }),
         });
       };
+      const { generateTitle } = modelComposition.composition;
       const projects =
         projectParts && projectModelSocketPath
           ? new ProductionProjects({
@@ -4508,7 +4509,6 @@ export async function startTenantRuntime(
               now: () => clock.now(),
             })
           : undefined;
-      const { generateTitle } = modelComposition.composition;
       runs = createProductionRunComposition({
         searchText: ({ runId }) => inboxSearchTexts.get(runId),
         ...(projects
@@ -4961,10 +4961,6 @@ export async function startTenantRuntime(
             }
           : {}),
         tools,
-        mainModel: {
-          consider: considerModels,
-          afterCompaction: (compactedOn) => mainModel.afterCompaction(compactedOn),
-        },
         policy: observingRunPolicy(
           createProductionRunPolicy({
             configuration,
@@ -5001,6 +4997,10 @@ export async function startTenantRuntime(
         clock,
         ids,
         instanceId: agentServiceBootId,
+        mainModel: {
+          consider: considerModels,
+          afterCompaction: (compactedOn) => mainModel.afterCompaction(compactedOn),
+        },
         cwd: configuration.stateRoot,
         agentDir: path.join(configuration.cacheDirectory, "pi-agent"),
         timeZone: ownerTimeZone,
