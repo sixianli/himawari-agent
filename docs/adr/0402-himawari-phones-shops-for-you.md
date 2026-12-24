@@ -133,7 +133,7 @@ flowchart TD
 | 8 | 没做 | 服务器里跟着每通电话记下打到哪一步、说了什么、在问你什么，有人在看才当场问，写好了（`packages/application/src/services/phone-calls-live.ts`）。差：送到手机的接口、中文、声音、打字、“我来说”、App 和锁屏上的通话画面，由编码线程做 | 2027-01-06 |
 | 9 | 没做 | 没有代码。要先有号码才接得到来电，由编码线程做 | 2027-01-06 |
 | 10 | 没做 | 对话的考试在 `evals/phone-call-dialogue/`，听写和说话的考试在 `scripts/phone-exam/`。2026-12-24 的成绩见[听写和说话考出来的成绩](#listening-and-speaking-results)：听写用 Haas 和 Cohere 两个一起听，说话用 Irodori-TTS。两样在一张 A10 上每句共约 0.6 秒。AmphionLive 考过，日语不能用。差：还没接到电话里用，接话做不到 1.5 秒 | 2027-01-06 |
-| 11 | 没做 | 通话文字加密存着，不录音（`packages/persistence-sqlite/src/sqlite-phone-call-operations.ts`）。打完把结果和通话文字送回聊天，写好了（`apps/agent-service/src/production-phone-call-results.ts`）；点头的那一次进“做过的事”。差：还没装进生产服务，导出和按条删除也没做，由编码线程做 | 2027-01-06 |
+| 11 | 没做 | 通话文字加密存着，不录音（`packages/persistence-sqlite/src/sqlite-phone-call-operations.ts`）。打完把结果和通话文字送回聊天，写好了（`apps/agent-service/src/production-phone-call-results.ts`）；点头的那一次进“做过的事”。通话文字、话费和不接 AI 电话的店都进“导出全部数据”的包（`apps/agent-service/src/data-pack/pack-phone-calls.ts`）。差：还没装进生产服务；按条删除，和删聊天一起删，等 ADR 0375 删聊天那部分合进来接上，由编码线程做 | 2027-01-06 |
 | 12 | 没做 | 话费按月算、上限能改、拨前算好会不会超，写好了（`packages/application/src/services/phone-call-desk.ts`）。差：显卡额度用完就不拨，等语音线程数用量的那套程序合并后接上；价钱等号码办下来写进生产配置，由编码线程做 | 2027-01-06 |
 | 13 | 没做 | 没有代码。“Himawari 的电话”这一页，由编码线程做 | 2027-01-06 |
 | 14 | 没做 | 没有代码。等真的能打电话以后，由编码线程接上 ADR 0377 | 2027-01-06 |

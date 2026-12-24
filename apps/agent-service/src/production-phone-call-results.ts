@@ -1,5 +1,6 @@
 import {
   ownerLocalTimestamp,
+  type PhoneCallCard,
   type PhoneCallFile,
   type PhoneCallOver,
   type PhoneCommitment,
@@ -49,31 +50,33 @@ function agreedText(agreed: PhoneCommitment): string {
   ].join("，");
 }
 
+export function phoneTryText({ report }: PhoneTry, card: PhoneCallCard): string {
+  if (!report.answered) return `结果：${NOT_ANSWERED[report.why]}`;
+  const { endedBy, result } = report.over;
+  const ended = ENDED[endedBy];
+  return [
+    `结果：${OUTCOMES[result.outcome]}`,
+    ...(result.agreed ? [`说好的内容：${agreedText(result.agreed)}`] : []),
+    ...(result.outcome === "booked" ? [`用的名字：${card.bookingName}`] : []),
+    ...(ended ? [`怎么结束的：${ended}`] : []),
+    "通话文字（听写的，可能有错字）：",
+    ...result.conversation.map(
+      ({ speaker, words }) => `${speaker === "shop" ? "店家" : "Himawari"}：${words}`,
+    ),
+  ].join("\n");
+}
+
 export function phoneCallResultText(
   { record, papers: { plan, tries } }: PhoneCallFile,
   timeZone: string,
 ): string {
   const last = tries.at(-1);
   if (!last) throw new Error("PHONE_CALL_NEVER_TRIED");
-  const { report } = last;
-  const head = [
+  return [
     `电话 ${record.id}，打给 ${plan.card.shop}`,
     `要办的事：${plan.purpose}`,
     `最后一次：${ownerLocalTimestamp(last.at, timeZone)}，一共 ${tries.length} 次`,
-  ];
-  if (!report.answered) return [...head, `结果：${NOT_ANSWERED[report.why]}`].join("\n");
-  const { endedBy, result } = report.over;
-  const ended = ENDED[endedBy];
-  return [
-    ...head,
-    `结果：${OUTCOMES[result.outcome]}`,
-    ...(result.agreed ? [`说好的内容：${agreedText(result.agreed)}`] : []),
-    ...(result.outcome === "booked" ? [`用的名字：${plan.card.bookingName}`] : []),
-    ...(ended ? [`怎么结束的：${ended}`] : []),
-    "通话文字（听写的，可能有错字）：",
-    ...result.conversation.map(
-      ({ speaker, words }) => `${speaker === "shop" ? "店家" : "Himawari"}：${words}`,
-    ),
+    phoneTryText(last, plan.card),
   ].join("\n");
 }
 
