@@ -71,11 +71,14 @@ class Credit(unittest.TestCase):
     def test_counts_the_whole_machine_for_the_longest_it_may_run(self):
         rates = {
             "gpu_hour_cost_l4": "0.80",
-            "gpu_hour_cost_a10": "1.10",
+            "gpu_hour_cost_a10g": "1.10",
             "cpu_hour_cost": "0.05",
             "mem_gib_hour_cost": "0.01",
         }
-        self.assertEqual(most_it_can_cost(rates, ["L4", "A10"], 1800), Decimal("0.68"))
+        prices = ["gpu_hour_cost_l4", "gpu_hour_cost_a10g"]
+        self.assertEqual(most_it_can_cost(rates, prices, 1800), Decimal("0.68"))
+        with self.assertRaisesRegex(SystemExit, "价目表里没有.*h100"):
+            most_it_can_cost(rates, ["gpu_hour_cost_h100"], 1800)
 
 
 if __name__ == "__main__":

@@ -66,7 +66,7 @@
   "gpu": {
     "app": "himawari-phone-exam",
     "volume": "himawari-phone-exam-models",
-    "kinds": ["L4", "A10"],
+    "kinds": { "L4": "gpu_hour_cost_l4", "A10": "gpu_hour_cost_a10g" },
     "monthlyCapUsd": 26,
     "waitForGpuSeconds": 600,
     "startupSeconds": 600,

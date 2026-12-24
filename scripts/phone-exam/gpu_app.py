@@ -77,7 +77,7 @@ def fetch_ear() -> None:
 
 @app.cls(
     image=mouth_image,
-    gpu=GPU["kinds"],
+    gpu=list(GPU["kinds"]),
     cpu=2,
     memory=16384,
     volumes={MODELS: models},
@@ -114,7 +114,7 @@ class Mouth:
 
 @app.cls(
     image=ear_image,
-    gpu=GPU["kinds"],
+    gpu=list(GPU["kinds"]),
     cpu=2,
     memory=16384,
     volumes={MODELS: models},

@@ -1,9 +1,12 @@
 from decimal import Decimal
 
 
-def most_it_can_cost(rates: dict, kinds: list[str], seconds: int) -> Decimal:
+def most_it_can_cost(rates: dict, prices: list[str], seconds: int) -> Decimal:
+    unknown = set(prices) - set(rates)
+    if unknown:
+        raise SystemExit(f"价目表里没有 {sorted(unknown)}，有的是 {sorted(rates)}，不开显卡")
     hourly = (
-        max(Decimal(rates[f"gpu_hour_cost_{kind.lower()}"]) for kind in kinds)
+        max(Decimal(rates[price]) for price in prices)
         + Decimal(rates["cpu_hour_cost"]) * 2
         + Decimal(rates["mem_gib_hour_cost"]) * 16
     )

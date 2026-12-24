@@ -18,7 +18,7 @@ def stop_if_it_would_cost() -> None:
     billing = modal.Workspace.from_context().billing
     month = billing.summary()
     seconds = GPU["mouthSeconds"] + GPU["earSeconds"] + 2 * GPU["startupSeconds"]
-    planned = most_it_can_cost(dict(billing.rates()), GPU["kinds"], seconds)
+    planned = most_it_can_cost(dict(billing.rates()), list(GPU["kinds"].values()), seconds)
     used, billed = Decimal(month.metered_cost), Decimal(month.billed_cost)
     print(f"本月已用 {used:.2f} 美元，自付 {billed:.2f}，这次最多 {planned:.2f}", flush=True)
     refused = refusal(used, planned, billed, Decimal(str(GPU["monthlyCapUsd"])))
