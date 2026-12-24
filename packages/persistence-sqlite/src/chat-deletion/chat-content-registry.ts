@@ -88,9 +88,10 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   ...all(
     `subthreads thread_tasks thread_checkpoint_jobs memory_generations thread_summaries
     thread_title_search_projection gateway_thread_snapshots thread_fork_lineage
-    condition_tasks project_lines`,
+    condition_tasks project_lines trials`,
     follows("threads"),
   ),
+  ...all("trial_actions trial_files trial_given_files", follows("trials")),
   ...all(
     `subthread_exchanges subthread_timers result_board_entries result_board_waits
     result_board_reads`,

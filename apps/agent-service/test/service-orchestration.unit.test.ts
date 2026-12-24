@@ -1077,6 +1077,11 @@ function web() {
     repository[key] = vi.fn(() => port);
   repository["memoryReminders"] = vi.fn(() => ({ ...port, listFloating: vi.fn(async () => []) }));
   repository["subthreads"] = vi.fn(() => ({ ...port, listActiveTimers: vi.fn(async () => []) }));
+  repository["trials"] = vi.fn(() => ({
+    ...port,
+    listUnfinished: vi.fn(async () => []),
+    expire: vi.fn(async () => 0),
+  }));
   repository["modelRouteAlerts"] = vi.fn(() => ({
     read: vi.fn(async () => ({ lastSuccessAt: null, outage: null })),
     alert: vi.fn(async () => null),

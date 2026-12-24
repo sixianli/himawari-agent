@@ -100,6 +100,7 @@ import type {
   ThreadRepositoryPort,
   ThreadSearchProjectionSourcePort,
   TraceStorePort,
+  TrialStorePort,
   VaultStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
@@ -732,6 +733,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownMailbox(): OwnMailboxStorePort {
     return this.durable.ownMailbox();
+  }
+
+  trials(): TrialStorePort {
+    return this.durable.trials();
   }
 
   missedRecords(): MissedRecordStorePort {
