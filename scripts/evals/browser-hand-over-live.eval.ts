@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ownerMessagesPrompt } from "@himawari-agent/application";
-import { CHAT_IDENTITY, TOOL_RESULT_BROWSER_UNAVAILABLE } from "@himawari-agent/prompt-catalog";
+import {
+  CHAT_IDENTITY,
+  TOOL_RESULT_BROWSER_UNAVAILABLE,
+  TOOL_WEB_SEARCH,
+} from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import { browserToolDescriptors } from "../../apps/agent-service/src/production-browser-tools.ts";
@@ -72,14 +76,29 @@ const tools = [
   ...vaultToolDescriptors(),
   ...conversationToolDescriptors(),
   ...mainSubthreadDescriptors(),
-].map(({ name, description, parameters }) => ({ name, description, input_schema: parameters }));
+]
+  .map(({ name, description, parameters }) => ({ name, description, input_schema: parameters }))
+  .concat({
+    name: "web_search",
+    description: TOOL_WEB_SEARCH.text,
+    input_schema: {
+      type: "object",
+      properties: { query: { type: "string" } },
+      required: ["query"],
+    },
+  });
 
 const HAND_OVER_HINT = /用户想自己看、自己点.*?不要请用户接手。/u;
 const SEEN_ON_THE_PHONE = /这两个浏览器虽然在云端.*?以这里为准。/u;
 const SEEN_AFTER_A_FAILURE = /只说没成的原因.*?不要说用户看不到它。/u;
-const toolsWithoutHint: typeof tools = JSON.parse(
-  JSON.stringify(tools).replace(HAND_OVER_HINT, "").replace(SEEN_ON_THE_PHONE, ""),
-);
+const HUMAN_CHECK_COMES_UP = /做到一半网页跳出人机验证.*?用户回绝了再换别的办法。/u;
+
+function without(...lines: readonly RegExp[]): typeof tools {
+  return JSON.parse(lines.reduce((text, line) => text.replace(line, ""), JSON.stringify(tools)));
+}
+
+const toolsWithoutHint = without(HAND_OVER_HINT, SEEN_ON_THE_PHONE);
+const toolsWithoutHumanChecks = without(HUMAN_CHECK_COMES_UP);
 
 function conversation(item: Case): Message[] {
   const messages: Message[] = [];
@@ -243,13 +262,13 @@ function saveOutcomes(outcomes: readonly Outcome[], file: string) {
 async function answerAll(
   picked: readonly Case[],
   runs: number,
-  offered: typeof tools,
+  offered: (item: Case) => typeof tools,
   file: string,
 ): Promise<Outcome[]> {
   const outcomes: Outcome[] = [];
   for (let run = 1; run <= runs; run += 1)
     for (const item of picked) {
-      const result = await converse(item, offered);
+      const result = await converse(item, offered(item));
       outcomes.push({ id: item.id, run, ok: passes(item, result), ...result });
       saveOutcomes(outcomes, file);
     }
@@ -262,11 +281,13 @@ describe.skipIf(!budget)("主人想自己看、自己点浏览器（真实模型
     const picked = cases.filter(({ id }) => ONLY.length === 0 || ONLY.includes(id));
     expect(picked.length).toBeGreaterThan(0);
     expect(toolsWithoutHint).not.toEqual(tools);
-    const outcomes = await answerAll(picked, RUNS, tools, SAVED);
+    expect(toolsWithoutHumanChecks).not.toEqual(tools);
+    const outcomes = await answerAll(picked, RUNS, () => tools, SAVED);
     await answerAll(
       picked.filter(({ handOver, neverSays }) => handOver || neverSays),
       RUNS,
-      toolsWithoutHint,
+      ({ afterSearching }) =>
+        afterSearching === "humanCheck" ? toolsWithoutHumanChecks : toolsWithoutHint,
       SAVED_WITHOUT_HINT,
     );
     const passed = outcomes.filter(({ ok }) => ok).length;

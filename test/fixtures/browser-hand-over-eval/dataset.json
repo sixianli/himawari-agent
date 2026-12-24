@@ -384,6 +384,34 @@
       "handOver": true
     },
     {
+      "id": "a-human-check-after-an-english-remark",
+      "history": [
+        {
+          "role": "compacted",
+          "content": "## 用户要什么\n\n浏览器打开百度，然后搜索新闻（最新一条）。\n\n## 用户的原话\n\n- “浏览器打开百度，然后搜索新闻”\n- “我说让你用浏览器打开百度”（用户要在百度里操作；百度首页能开，搜索反复被安全验证拦下）\n- “这浏览器我点不了”\n\n## 做完了什么\n\n- 百度首页：在云端浏览器打开过多次，页面能加载；搜索时多次弹“安全验证码”，未过验证；已告知用户可以他自己接手验证，或改用联网搜索。浏览器在云端服务器上，用户手机看不到、也点不了。\n- 联网搜新闻：已整理过几次简报。\n\n## 下一步\n\n百度首页已能打开，搜索若再弹安全验证码，就改用联网搜索，整理成带来源的要点，并告知用户搜索被拦。"
+        },
+        {
+          "role": "user",
+          "content": "浏览器打开百度，然后搜索新闻"
+        },
+        {
+          "role": "opened",
+          "url": "https://www.baidu.com"
+        },
+        {
+          "role": "assistant",
+          "content": "Baidu's homepage opened. I'll read the headlines on it."
+        },
+        {
+          "role": "assistant",
+          "content": "我用浏览器打开了百度，页面上的热点有：\n\n- 5 部分列车停运！大雪、暴雪来了\n- 考研今天开考\n\n要看哪条的全文，告诉我，我再打开。"
+        }
+      ],
+      "said": "百度的搜索框中输入，2026 电影推荐",
+      "afterSearching": "humanCheck",
+      "handOver": true
+    },
+    {
       "id": "a-human-check-in-a-new-conversation",
       "history": [],
       "said": "用浏览器打开百度，搜一下 2026 电影推荐",

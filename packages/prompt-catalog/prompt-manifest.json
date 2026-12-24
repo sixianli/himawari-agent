@@ -2135,9 +2135,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.browser.reason": {
-    "sha256": "f8b87900b45758b890a3fff2990ed46064e0111d1d59618c26c9ddbe039986b6",
-    "changedIn": "I-261222-2kpb",
-    "reason": "用户想自己看、自己点云端浏览器时用 hand_over 请用户在手机上接手；前面对话里说过手机上看不到、点不了的，改过来"
+    "sha256": "3466eecf00f72183a288a11a3d8df32e1256c4fc9eff4ae41bdf7970e62e555d",
+    "changedIn": "PR 1757",
+    "reason": "生产里百度跳出滑块验证时，模型照摘要里的旧话反问用户选哪个办法；写明做到一半碰到人机验证当场请用户接手（I-261224-aqrx）"
   },
   "tools.browser.ref": {
     "sha256": "3eb023821a7a0a88be00be71aee5d24bcf77f8a24fb73b2b1a6c67c5a3a2c7f9",

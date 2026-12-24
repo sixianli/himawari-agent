@@ -284,4 +284,15 @@ describe("browser tool in the owner's own computer", () => {
     expect(whole).toContain("用户在手机上的 Himawari 里都能看到实时画面");
     expect(whole).toContain("包括网页没打开、打开失败时，不要说用户在手机上看不到它");
   });
+
+  it("[I-261224-aqrx] tells the model to hand over at once when a page asks for a person in the middle of an errand", () => {
+    const reason = (
+      browserToolDescriptors()[0]?.parameters as {
+        readonly properties: { readonly reason: { readonly description: string } };
+      }
+    ).properties.reason.description;
+    expect(reason).toMatch(/不要请用户接手。做到一半网页跳出人机验证.*是例外：当场就用 hand_over/u);
+    expect(reason).toContain("不要先在对话里问要不要接手");
+    expect(reason).toContain("前面的对话或摘要写着改用别的办法的，也以这里为准");
+  });
 });
