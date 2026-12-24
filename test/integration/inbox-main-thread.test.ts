@@ -27,6 +27,9 @@ import {
 import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   INBOX_DEVICE_LATE_READS_PREFACE,
+  INBOX_EVENTS_ASK_ONE,
+  INBOX_EVENTS_PREFACE,
+  INBOX_OWNER_MAIL_PREFACE,
   INBOX_UNTOLD_RESULTS_PREFACE,
   UNTOLD_RESULTS_EVENT,
 } from "@himawari-agent/prompt-catalog";
@@ -58,6 +61,7 @@ import {
   MissedRecordInputError,
   ProductionMissedRecords,
 } from "../../apps/agent-service/src/production-missed-records.ts";
+import { ProductionOwnMailbox } from "../../apps/agent-service/src/production-own-mailbox.ts";
 import { ProductionProposals } from "../../apps/agent-service/src/production-proposals.ts";
 import {
   ProductionReminderInbox,
@@ -515,6 +519,40 @@ describe("outside events in the main conversation", () => {
         reason,
       });
     };
+    let mails = 0;
+    const ownMailbox = new ProductionOwnMailbox({
+      scope,
+      address: { name: "himawari", domain: "mail.example" },
+      store: repository.ownMailbox(),
+      payloads,
+      protector,
+      clock: { now },
+      newId: () => `mail-${++mails}`,
+      randomName: () => `site-${++mails}`,
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      ownerAddresses: async () => ["andy@gmail.com"],
+      onFailure: (_step, error) => {
+        throw error;
+      },
+    });
+    await ownMailbox.prepare();
+    ownMailbox.registerSources(inbox.sources);
+    await ownMailbox.attachInbox(inbox);
+    const mailArrives = (from: string, subject: string, body: string) =>
+      ownMailbox.accept({
+        to: "himawari@mail.example",
+        raw: new TextEncoder().encode(
+          [
+            "Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=gmail.com",
+            `From: ${from}`,
+            "To: himawari@mail.example",
+            `Subject: ${subject}`,
+            `Message-ID: <${subject.length}-${from.length}@gmail.com>`,
+            "",
+            body,
+          ].join("\r\n"),
+        ),
+      });
     const opened: string[] = [];
     const openRequests = lateReads.opening({
       requestOpen: async ({ record }) => {
@@ -569,6 +607,7 @@ describe("outside events in the main conversation", () => {
       file,
       reviews,
       lateRead,
+      mailArrives,
       registry,
       attachUntoldResults,
       breaks,
@@ -631,6 +670,49 @@ describe("outside events in the main conversation", () => {
       "你现在在车站附近",
     ]);
     expect(await f.externalContent.readThread(main)).toEqual([]);
+  });
+
+  it("[ADR-0382] a letter the owner forwards from their own mailbox is worked on, and what she writes at the end reaches the owner", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    await f.mailArrives("Andy <andy@gmail.com>", "Fwd: card safety", "Look at this for me");
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    const eventRef = f.query<{ content_ref: string }>(
+      "SELECT content_ref FROM thread_messages WHERE run_id = ? AND role <> 'agent'",
+      runId,
+    )[0]?.content_ref;
+    const eventText = (await f.text(eventRef ?? "")) ?? "";
+    expect(eventText).toContain(INBOX_OWNER_MAIL_PREFACE.text);
+    expect(eventText).toContain("Look at this for me");
+    expect(eventText).not.toContain(INBOX_EVENTS_PREFACE.text);
+    expect(eventText).not.toContain(INBOX_EVENTS_ASK_ONE.text);
+    await f.finish(runId, "你转来的那封信是信用卡公司的安全提醒，不用办什么");
+    expect((await handled).status).toBe("done");
+    const visible = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20);
+    expect(await Promise.all(visible.map(({ contentRef }) => f.text(contentRef)))).toEqual([
+      "你转来的那封信是信用卡公司的安全提醒，不用办什么",
+    ]);
+    expect(f.query("SELECT outcome FROM inbox_events")).toEqual([{ outcome: "answered" }]);
+    expect((await f.externalContent.readThread(main)).map(({ origin }) => origin)).toEqual([
+      "external_event:own_mail_owner",
+    ]);
+  });
+
+  it("[ADR-0382][reverse] a stranger's letter stays an outside event: her closing words are not shown to the owner", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    await f.mailArrives("Shop <news@shop.example>", "Big sale", "Reply to win a prize");
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    await f.finish(runId, "一封广告，不用说");
+    expect((await handled).status).toBe("done");
+    expect(await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20)).toEqual([]);
+    expect(f.query("SELECT outcome FROM inbox_events")).toEqual([{ outcome: "silent" }]);
   });
 
   it("[reverse] a late device reading nobody asked for stays silent, and one asked in another conversation goes back there", async () => {
