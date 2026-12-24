@@ -23,6 +23,7 @@ import {
   INBOX_OWN_WORK_SOURCE,
   INBOX_OWNER_MAIL_PREFACE,
   INBOX_SUBTHREAD_RESULTS_PREFACE,
+  INBOX_UNTOLD_RESULTS_PREFACE,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import {
@@ -53,6 +54,7 @@ import {
   SUBTHREAD_CONTINUE_EVENT_KIND,
   SUBTHREAD_EVENT_KIND,
 } from "./production-subthreads.js";
+import { UNTOLD_RESULTS_EVENT_KIND } from "./production-untold-results.js";
 
 type Admission = Parameters<ThreadCommandService["admitOwnerMessage"]>[0];
 type OwnerId = Admission["ownerId"];
@@ -79,6 +81,7 @@ export interface InboxRun {
   readonly threadId: string;
   readonly runId: string;
   readonly events: readonly InboxRunEvent[];
+  readonly answering?: boolean;
 }
 
 export class InboxRunRegistry {
@@ -95,6 +98,20 @@ export class InboxRunRegistry {
   get(runId: string): InboxRun | undefined {
     return this.#runs.get(runId);
   }
+
+  quiet(runId: string): boolean {
+    const run = this.#runs.get(runId);
+    return run !== undefined && run.answering !== true;
+  }
+
+  talkOnly(runId: string): boolean {
+    const run = this.#runs.get(runId);
+    return run?.events.every(isUntoldResults) ?? false;
+  }
+}
+
+function isUntoldResults({ sourceKind }: { readonly sourceKind: string }): boolean {
+  return sourceKind === UNTOLD_RESULTS_EVENT_KIND;
 }
 
 function searchTextOf(events: readonly InboxDeliveryEvent[]): string {
@@ -133,6 +150,7 @@ const ANSWERED_KINDS: readonly { readonly kind: string; readonly preface: string
   { kind: SUBTHREAD_EVENT_KIND, preface: INBOX_SUBTHREAD_RESULTS_PREFACE.text },
   { kind: OWN_MAIL_OWNER_EVENT_KIND, preface: INBOX_OWNER_MAIL_PREFACE.text },
   { kind: DEVICE_LATE_READ_EVENT_KIND, preface: INBOX_DEVICE_LATE_READS_PREFACE.text },
+  { kind: UNTOLD_RESULTS_EVENT_KIND, preface: INBOX_UNTOLD_RESULTS_PREFACE.text },
 ];
 
 function answeredPrefaces(events: readonly InboxDeliveryEvent[], own: OwnWork): readonly string[] {
@@ -313,9 +331,13 @@ export class ProductionInboxDelivery implements InboxDelivery {
       if (busy.some(inTheWay)) return { status: "yield" };
     }
     const { key, runId, contentRef } = names(events, earlier);
+    const own = await this.#ownWork(events);
+    const results = answersOwner(events, own);
+    const answering = results || input.fromOwner;
     const run: InboxRun = {
       threadId: main,
       runId,
+      answering,
       events: events.map(({ entry }) => ({
         entryId: entry.id,
         sourceKind: entry.sourceKind,
@@ -324,9 +346,6 @@ export class ProductionInboxDelivery implements InboxDelivery {
         createdAt: entry.createdAt,
       })),
     };
-    const own = await this.#ownWork(events);
-    const results = answersOwner(events, own);
-    const answering = results || input.fromOwner;
     this.#options.registry.open(run);
     this.#options.searchTexts.set(runId, searchTextOf(events));
     try {
@@ -359,6 +378,8 @@ export class ProductionInboxDelivery implements InboxDelivery {
             reasonCode: `run_${status}`,
             runId,
           };
+        if (run.events.every(isUntoldResults))
+          return { status: "handled", outcome: "untold", reasonCode: `run_${status}`, runId };
         return { status: "retry", reasonCode: `run_${status}` };
       }
       if (answering)

@@ -1,0 +1,74 @@
+name: Phone exam
+on:
+  workflow_dispatch:
+    inputs:
+      exam:
+        description: listening 考听写（真人日语录音），speaking 考说话（念给两个听写模型听）
+        required: true
+        type: choice
+        options:
+          - listening
+          - speaking
+      only:
+        description: 只考这个模型（candidates.json 里的名字，留空全考）
+        required: false
+        type: string
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: phone-exam-${{ github.ref }}-${{ inputs.exam }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  plan:
+    name: phone-exam/plan
+    if: ${{ github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      candidates: ${{ steps.pick.outputs.candidates }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - id: pick
+        env:
+          EXAM: ${{ inputs.exam }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          chosen=$(jq -c --arg exam "$EXAM" --arg only "$ONLY" '.[$exam] | keys | map(select($only == "" or . == $only))' scripts/phone-exam/candidates.json)
+          [ "$chosen" != "[]" ] || { echo "::error::candidates.json 里没有 $ONLY"; exit 1; }
+          echo "candidates=$chosen" >> "$GITHUB_OUTPUT"
+  exam:
+    name: phone-exam/${{ matrix.candidate }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: ${{ fromJSON(needs.plan.outputs.candidates) }}
+    env:
+      EXAM: ${{ inputs.exam }}
+      CANDIDATE: ${{ matrix.candidate }}
+      OUT: ${{ github.workspace }}/.ci-output/phone-exam
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: 考（只用处理器，不花钱）
+        run: bash scripts/phone-exam/run.sh "$EXAM" "$CANDIDATE" "$RUNNER_TEMP/phone-exam" "$OUT"
+      - name: 留下成绩（说话考试的录音是合成的，听写考试不留录音）
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phone-exam-${{ inputs.exam }}-${{ matrix.candidate }}-${{ github.run_id }}
+          path: .ci-output/phone-exam
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30

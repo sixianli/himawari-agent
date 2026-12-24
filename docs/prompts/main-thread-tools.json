@@ -1250,6 +1250,27 @@
   {
     "type": "function",
     "function": {
+      "name": "user_tell",
+      "description": "事情还没做完、马上要停下来等用户的时候，先把已经有的结果告诉用户。text 里的字会立刻原样显示给用户，也会留在这一轮最后的回答里。只在一种时候用：接下来的一步要用户点头、接手或登录，而前面做完的步骤里有结果还没说。先说结果，成的、没成的都说，再用一句话说接下来要用户做什么；和那一步放在同一次回复里一起发出，这个排在前面。没有新结果就不要用，平时每一步不用逐条报告。这一轮是被系统送来的事叫醒、最后写的文字用户看不到时，不用它，用 user_notify。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "对用户说的话，用回答用户的语言写成完整的句子。"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "conversation_search",
       "description": "搜用户和你以前对话里的原话。用户提到以前聊过的事、要找当时的原话或细节，或者记忆里查不到、要核对记忆出处时使用。query 写要找的内容，按意思和按字词都能找到；问到具体时间时填 from、to（YYYY-MM-DD，按用户所在时区）。返回按相关程度排好的几轮对话，每轮给出 conversationId、它在对话里的位置 sequence、日期和原话（太长的会截短）；一页放不下时给出 nextPage，需要时把它填进 page 再查。要看前后文或完整的原话，用 conversation_open。只查用户自己的对话，不会联网。",
       "parameters": {
