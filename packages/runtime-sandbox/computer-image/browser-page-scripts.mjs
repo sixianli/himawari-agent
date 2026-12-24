@@ -694,6 +694,27 @@ export function elementAt({ x, y }) {
   }
 }
 
+export function outFromUnder(element) {
+  const inTheOpen = () => {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    let shown = document.elementFromPoint(left + width / 2, top + height / 2);
+    while (shown?.shadowRoot && !element.contains(shown)) {
+      const inner = shown.shadowRoot.elementFromPoint(left + width / 2, top + height / 2);
+      if (!inner || inner === shown) break;
+      shown = inner;
+    }
+    return !!shown && (element.contains(shown) || shown.contains(element));
+  };
+  const { scrollX: x, scrollY: y } = window;
+  if (inTheOpen()) return true;
+  for (const block of ["center", "start", "end"]) {
+    element.scrollIntoView({ block, inline: "nearest", behavior: "instant" });
+    if (inTheOpen()) return true;
+  }
+  scrollTo({ left: x, top: y, behavior: "instant" });
+  return false;
+}
+
 export function seenPart() {
   const { width, height, offsetLeft, offsetTop } = visualViewport;
   return { width, height, x: offsetLeft, y: offsetTop };
