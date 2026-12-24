@@ -115,6 +115,24 @@ struct BrowserLiveReconnectTests {
         await watching.value
     }
 
+    @Test func takingOverFromTheCardUnderThePageGoesToTheSpotOnTheOpenConnection() async throws {
+        let open = ScriptedChannel([.ready(mode: .view, url: nil)], staysOpen: true)
+        let live = BrowserLiveModel(
+            opening: BrowserLiveOpening(threadId: "thread", runId: "run", browser: .public, takeOver: false),
+            connect: { _, _, _ in open },
+            handBack: nil
+        )
+        await live.takeOver(spot: "e3")
+        #expect(open.sent.isEmpty)
+        let watching = Task { await live.run(size: size) }
+        while open.sent.isEmpty { await Task.yield() }
+        #expect(open.sent == [.takeOver(spot: "e3")])
+        await live.takeOver(spot: "e5")
+        #expect(open.sent == [.takeOver(spot: "e3"), .takeOver(spot: "e5")])
+        watching.cancel()
+        await watching.value
+    }
+
     @Test func theServerSayingTheBrowserEndedIsFinalAndNotRetried() async {
         let connections = Connections([
             ScriptedChannel([.ended(reason: "BROWSER_NO_PAGE")]),
@@ -158,6 +176,19 @@ struct BrowserLiveReconnectTests {
         #expect(connections.opened.count == 2)
         #expect(connections.opened[0].sent.first == .control(.takeover))
         #expect(connections.opened[1].sent.first == .control(.takeover))
+    }
+
+    @Test("[I-261223-xkg9] the picture in the chat turns to the browser the next job uses, and stays connected while it is the same one")
+    func thePictureInTheChatFollowsTheBrowserInUse() {
+        func opening(_ runId: String, _ browser: BrowserProfile) -> BrowserLiveOpening {
+            BrowserLiveOpening(threadId: "thread", runId: runId, browser: browser, takeOver: false, waitsForBrowser: true)
+        }
+        let connect: BrowserLiveConnect = { _, _, _ in throw URLError(.notConnectedToInternet) }
+        let first = BrowserLiveModel.preview(of: opening("first", .public), keeping: nil, connect: connect)
+        #expect(BrowserLiveModel.preview(of: opening("second", .public), keeping: first, connect: connect) === first)
+        let signingIn = BrowserLiveModel.preview(of: opening("second", .owner), keeping: first, connect: connect)
+        #expect(signingIn !== first)
+        #expect(signingIn.opening.browser == .owner)
     }
 }
 
