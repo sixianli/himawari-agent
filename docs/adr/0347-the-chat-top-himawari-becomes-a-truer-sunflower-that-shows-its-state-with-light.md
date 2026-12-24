@@ -11,7 +11,7 @@ superseded_by: ""
 amends: "docs/adr/0328-the-chat-top-shows-a-3d-himawari-that-moves-with-what-it-is-doing.md"
 date: "2026-12-17"
 covers: "clients/apple/Sources/HimawariDesign/Avatar/**, clients/apple/Tests/HimawariChatTests/AvatarTests.swift, docs/assets/apple-clients/2026-11-25-v4/tokens.json"
-verified_at: bebfae851d9b05e2da117193de8edae6274519cf
+verified_at: 3f62d97ea30734cc48ad0378b7e070b44ef199f5
 ---
 
 # ADR 0347：聊天顶部的 Himawari 改成更像向日葵、小圆放大、用光和白色小图标表达状态
