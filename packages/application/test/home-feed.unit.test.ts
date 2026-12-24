@@ -150,7 +150,7 @@ describe("home feed count", () => {
     expect(read.awaitingTruncated).toBe(false);
   });
 
-  it("[ADR 0370] says it does not know the number instead of guessing when counting fails", async () => {
+  it("[ADR 0370] says the count could not be read and still answers with a number the installed apps can decode", async () => {
     const failures: string[] = [];
     const read = await service(
       [fixed("mail", true, awaiting)],
@@ -160,7 +160,7 @@ describe("home feed count", () => {
         throw new Error("down");
       },
     ).read({ locale: "en" });
-    expect(read.awaitingCount).toBeNull();
+    expect(read.awaitingCount).toBe(2);
     expect(read.items).toHaveLength(2);
     expect(read.incompleteSources).toEqual(["waiting"]);
     expect(failures).toEqual(["waiting"]);

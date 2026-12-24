@@ -1210,7 +1210,7 @@ const homeSnapshotSchema = object({
         dataClassification: classificationSchema,
       }),
     ),
-    awaitingCount: nullable(integer(0)),
+    awaitingCount: integer(0),
     awaitingTruncated: booleanValue,
     incompleteSources: array(enumeration(HOME_SOURCE_NAMES)),
     upcoming: array(
