@@ -87,13 +87,21 @@ describe("每晚全量审计按场景数分份，每份在作业时限内审得�
     String(entry.name ?? "").startsWith("apple/iphone-accessibility $"),
   );
   const scenes = auditSceneNames(read(DEMO_SCENES)).length;
-  const perShardMinutes = (shards) => (Math.ceil(scenes / shards) * NIGHTLY_SECONDS_PER_SCENE) / 60;
+  const perShardMinutes = (shards, count = scenes) =>
+    (Math.ceil(count / shards) * NIGHTLY_SECONDS_PER_SCENE) / 60;
 
   it("每份场景按慢机器的用时算也审得完，审计之外给开机、解包、上传留出至少 10 分钟", () => {
     const shards = nightlyShards(scenes);
     expect(perShardMinutes(shards.length)).toBeLessThanOrEqual(NIGHTLY_SHARD_AUDIT_MINUTES);
     expect(job["timeout-minutes"] - NIGHTLY_SHARD_AUDIT_MINUTES).toBeGreaterThanOrEqual(10);
     expect(shards[0]).toBe(`0/${shards.length}`);
+  });
+
+  it("[I-261218-y8qj] 场景数除不尽时多开一份，不让分到最多的那份超时：加第 199 个场景就超过 45 分钟", () => {
+    const tooLong = Array.from({ length: 600 }, (_, index) => index + 1).filter(
+      (count) => perShardMinutes(nightlyShards(count).length, count) > NIGHTLY_SHARD_AUDIT_MINUTES,
+    );
+    expect(tooLong).toEqual([]);
   });
 
   it("写死三份时审不完：12-15 到 12-18 每晚 1/3、2/3 都跑满 60 分钟被取消", () => {
