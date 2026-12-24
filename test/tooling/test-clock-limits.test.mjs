@@ -16,6 +16,16 @@ function run(sources, allowlist = {}) {
   return check(Object.keys(sources), (file) => sources[file], allowlist);
 }
 
+const STANDBY = "apps/agent-service/test/service-orchestration.unit.test.ts";
+const RED_WHEN_THE_DISK_WAS_SLOW = [
+  "  vi.useFakeTimers();",
+  "      for (let turn = 0; turn < 100 && !reached(); turn += 1) {",
+  "        await vi.advanceTimersByTimeAsync(50);",
+  "        await lstat(runtime);",
+  "      }",
+  "      expect(reached()).toBe(true);",
+].join("\n");
+
 describe("测试不许断言某一步在几秒内做完", () => {
   it("拦下在合并队列里误红、把别人的 PR 踢出去的那条写法", () => {
     expect(run({ [PAGE]: RED_IN_THE_MERGE_QUEUE })).toEqual([
@@ -45,6 +55,22 @@ describe("测试不许断言某一步在几秒内做完", () => {
         [PAGE]:
           "expect(Date.now() - started).toBeGreaterThan(500);\nexpect(rows.length).toBeLessThan(10);",
         "test/fixtures/browser-tool-harness.ts": RED_IN_THE_MERGE_QUEUE,
+      }),
+    ).toEqual([]);
+  });
+
+  it("[I-261222-pt1s] 拦下假时钟里数圈等文件、机器一忙就误红的那条写法", () => {
+    expect(run({ [STANDBY]: RED_WHEN_THE_DISK_WAS_SLOW })).toEqual([
+      `TEST_COUNTED_WAIT ${STANDBY} found=1`,
+    ]);
+  });
+
+  it("[I-261222-pt1s] 反向：等条件成立、固定做几遍、没用假时钟的数圈都不算", () => {
+    expect(
+      run({
+        [STANDBY]:
+          "vi.useFakeTimers();\nwhile (!reached()) await lstat(runtime);\nfor (let round = 0; round < 3; round += 1) {}",
+        [PAGE]: "for (let attempt = 0; attempt < 50 && !ready; attempt++) {}",
       }),
     ).toEqual([]);
   });

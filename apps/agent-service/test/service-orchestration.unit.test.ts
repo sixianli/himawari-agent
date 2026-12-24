@@ -242,6 +242,13 @@ function start() {
 async function settle() {
   await vi.advanceTimersByTimeAsync(0);
 }
+async function advanceUntil(reached: () => boolean, directory: string) {
+  while (!reached()) {
+    await vi.advanceTimersByTimeAsync(50);
+    await lstat(directory);
+  }
+}
+const serviceReady = () => stdout.includes('"service.ready"');
 beforeEach(() => {
   vi.resetAllMocks();
   vi.useFakeTimers();
@@ -491,10 +498,7 @@ describe("agent service startup ownership", () => {
       const leaseHeld = Object.assign(new Error("live lease"), { code: "PORT_CONFLICT" });
       lease.start.mockRejectedValueOnce(leaseHeld);
       start();
-      for (let step = 0; step < 100 && !stdout.includes('"service.ready"'); step += 1) {
-        await vi.advanceTimersByTimeAsync(50);
-        await lstat(runtime);
-      }
+      await advanceUntil(serviceReady, runtime);
       expect(boundary.open.mock.calls[0]?.[0]).toMatchObject({ standby: true });
       expect(repository.promote).toHaveBeenCalledTimes(3);
       expect(markerSeen).toEqual([true]);
@@ -553,19 +557,12 @@ describe("agent service startup ownership", () => {
     const letGo = () => {
       held = false;
     };
-    const until = async (reached: () => boolean) => {
-      for (let turn = 0; turn < 100 && !reached(); turn += 1) {
-        await vi.advanceTimersByTimeAsync(50);
-        await lstat(runtime);
-      }
-      expect(reached()).toBe(true);
-    };
+    const until = (reached: () => boolean) => advanceUntil(reached, runtime);
     const attemptsAgain = () => {
       const before = repository.promote.mock.calls.length;
       return until(() => repository.promote.mock.calls.length > before + 1);
     };
-    const serving = () => stdout.includes('"service.ready"');
-    return { ...f, embedding, warmed, refused, letGo, until, attemptsAgain, serving };
+    return { ...f, embedding, warmed, refused, letGo, until, attemptsAgain, serving: serviceReady };
   }
 
   it("[I-261213-lj31] the next release loads its embedding model while the running one still serves, says so only once a vector came out, and serves with that same model", async () => {
@@ -659,10 +656,7 @@ describe("agent service startup ownership", () => {
         { mode: 0o600 },
       );
       start();
-      for (let step = 0; step < 100 && !stdout.includes('"service.ready"'); step += 1) {
-        await vi.advanceTimersByTimeAsync(50);
-        await lstat(runtime);
-      }
+      await advanceUntil(serviceReady, runtime);
       const options = boundary.open.mock.calls[0]?.[0] as {
         readonly migrationRehearsal: () => Promise<unknown>;
         readonly onMigrated: (applied: readonly object[]) => void;
@@ -1237,10 +1231,7 @@ describe("web service composition and readiness", () => {
           }));
           const f = web();
           start();
-          for (let step = 0; step < 100 && !stdout.includes('"service.ready"'); step += 1) {
-            await vi.advanceTimersByTimeAsync(50);
-            await lstat(runtime);
-          }
+          await advanceUntil(serviceReady, runtime);
           expect(stdout).toContain('"service.ready"');
           if (handingOver)
             await writeFile(path.join(runtime, "agent-service.handover-stop"), "r2\n");
