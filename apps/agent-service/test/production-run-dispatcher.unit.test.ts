@@ -23,6 +23,7 @@ import {
   type ProductionRunInputFactory,
   ProductionRunUnknownResultError,
 } from "../src/production-run-dispatcher.js";
+import { fixedRunRoom } from "./fixed-run-room.js";
 
 const FIXTURE = createBeefRestaurantFixture();
 const IDENTITY = createApplicationServiceIdentityFactory();
@@ -288,7 +289,8 @@ function dispatcher(
     ...(options.executionLeaseRenewalIntervalMs === undefined
       ? {}
       : { executionLeaseRenewalIntervalMs: options.executionLeaseRenewalIntervalMs }),
-    maximumRunsPerPump: 4,
+    room: fixedRunRoom(4),
+    recoveryPageSize: 4,
     instanceId: "production-dispatch-test",
     nextExecutionLeaseId: () => EXECUTION_LEASE_ID,
     ...(options.prepareToolResultRecovery

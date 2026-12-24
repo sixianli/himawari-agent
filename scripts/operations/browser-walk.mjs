@@ -41,9 +41,18 @@ const browser = browserAt({
 });
 const walk = walker({ browser, limits, control: (url) => answersWithAPage(url, settings) });
 const visits = [];
+const timeIsUp = new Promise((resolve) => {
+  setTimeout(() => resolve(null), settings.walkWithinMs).unref();
+});
+
+async function twiceAtMost(url) {
+  const visit = await walk.visit(url);
+  return visit.ok ? visit : { ...(await walk.visit(url)), firstTry: visit.why };
+}
+
 for (const [at, { url, source }] of asked.entries()) {
-  let visit = await walk.visit(url);
-  if (!visit.ok) visit = { ...(await walk.visit(url)), firstTry: visit.why };
+  const visit = await Promise.race([twiceAtMost(url), timeIsUp]);
+  if (!visit) break;
   if (visit.empty && source === "popular") visit.ok = true;
   const result = { ...visit, source, passedBefore: passedBefore.has(url) };
   visits.push(result);
@@ -54,14 +63,24 @@ for (const [at, { url, source }] of asked.entries()) {
 }
 walk.leave();
 
+const unasked = asked.slice(visits.length).map(({ url }) => url);
+if (unasked.length > 0)
+  console.log(
+    `OPS_WALK_TIME_UP ${JSON.stringify({ ms: settings.walkWithinMs, unasked: unasked.length })}`,
+  );
 const result = verdict(visits);
 writeFileSync(detailsPath, JSON.stringify({ at: new Date().toISOString(), result, visits }));
 writeFileSync(
   lastPath,
   JSON.stringify({
     sites: asked,
-    passed: result.goBack ? last.passed : visits.filter(({ ok }) => ok).map(({ url }) => url),
+    passed: result.goBack
+      ? last.passed
+      : [
+          ...visits.filter(({ ok }) => ok).map(({ url }) => url),
+          ...unasked.filter((url) => passedBefore.has(url)),
+        ],
   }),
 );
 console.log(`OPS_WALK_RESULT ${JSON.stringify(result)}`);
-process.exitCode = result.goBack ? GO_BACK : result.failed > 0 ? 1 : 0;
+process.exit(result.goBack ? GO_BACK : result.failed > 0 || unasked.length > 0 ? 1 : 0);
