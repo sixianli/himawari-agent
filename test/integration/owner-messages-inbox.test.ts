@@ -240,7 +240,6 @@ describe("the owner's messages go through the inbox", () => {
         runId,
         expectedLeaseRevision: claimed.revision,
         executionLeaseId: createRunExecutionLeaseId(`execution-${runId}`),
-        at: clock.now(),
       });
       const service = new RunExecutionInputService({
         roundMs: 60_000,
