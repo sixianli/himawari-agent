@@ -694,6 +694,22 @@ export function elementAt({ x, y }) {
   }
 }
 
+export function seenPart() {
+  const { width, height, offsetLeft, offsetTop } = visualViewport;
+  return { width, height, x: offsetLeft, y: offsetTop };
+}
+
+export function scrolledBy() {
+  return { x: scrollX, y: scrollY };
+}
+
+export function upwards() {
+  const nodes = [];
+  for (let node = this; node; node = node.parentNode ?? node.host ?? node.defaultView)
+    nodes.push(node);
+  return nodes;
+}
+
 export function insideFrame(element) {
   const box = element.getBoundingClientRect();
   const style = getComputedStyle(element);
@@ -731,8 +747,21 @@ export function pickerOf(element) {
 }
 
 export function holdPickers(element) {
-  const held = { asked: null, undo: [] };
-  const stop = (event) => event.preventDefault();
+  const held = { asked: null, pressed: false, scrolls: false, moved: false, undo: [] };
+  const scrolls = () => {
+    held.scrolls = true;
+  };
+  addEventListener("pointercancel", scrolls, true);
+  held.undo.push(() => removeEventListener("pointercancel", scrolls, true));
+  const moved = () => {
+    held.moved = true;
+  };
+  addEventListener("scroll", moved, true);
+  held.undo.push(() => removeEventListener("scroll", moved, true));
+  const stop = (event) => {
+    held.pressed = true;
+    event.preventDefault();
+  };
   if (element)
     for (const type of ["mousedown", "click"]) {
       element.addEventListener(type, stop, { capture: true });
@@ -755,6 +784,22 @@ export function holdPickers(element) {
     });
   }
   return held;
+}
+
+export function scrollsThePage(held) {
+  return held.scrolls;
+}
+
+export function movedByNow(held) {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(held.moved)));
+  });
+}
+
+export function pressedAfterLifting(held) {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => setTimeout(() => resolve(held.pressed)));
+  });
 }
 
 export function releasePickers(held) {

@@ -31,6 +31,7 @@ import {
   modelUsagePurpose,
   modelVisibleClassifications,
   OwnerProfileService,
+  OwnerScreenBook,
   OwnerTimeZoneBook,
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
@@ -96,7 +97,9 @@ import {
   GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE,
   initializeStateRoot,
   JsonFileConfigurationPort,
+  LineChatApp,
   type LocalOnnxEmbeddingRuntime,
+  LocalSpeech,
   MacOsKeychainProviderSecretSource,
   MacOsKeychainSecretSource,
   NodeVaultCrypto,
@@ -1528,6 +1531,7 @@ export async function startTenantRuntime(
     ) {
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
     }
+    const ownerScreens = new OwnerScreenBook();
     const ownerTimeZone = await OwnerTimeZoneBook.open({
       store: activeRepository.ownerTimeZones(),
       scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
@@ -1562,7 +1566,7 @@ export async function startTenantRuntime(
           },
           agentServiceBootId,
         )
-        .currentExecutionLease?.({ runId, at: clock.now() });
+        .currentExecutionLease?.({ runId });
       if (!lease) throw new Error("AUTOMATIC_REVIEW_LEASE_UNAVAILABLE");
       return claimFromRunExecutionLease(lease);
     };
@@ -2727,6 +2731,12 @@ export async function startTenantRuntime(
         clock: { now: () => clock.now() },
         owed,
         messageExists: mainMessageExists,
+        answersInChatApp: async (runId) =>
+          (await requireValue(repository).chatApps().appOfRun({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            runId,
+          })) !== null,
       });
       const subthreadStore = repository.subthreads();
       const threadTasks: ProductionThreadTasks = new ProductionThreadTasks({
@@ -2941,6 +2951,7 @@ export async function startTenantRuntime(
         onTrouble: (trouble) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...trouble }),
         now: () => Date.parse(clock.now()),
+        screen: ownerScreens,
         timeZone: ownerTimeZone,
         acceptsImages: async (modelRef) => {
           const models = modelComposition?.composition.piModels;
@@ -3006,6 +3017,7 @@ export async function startTenantRuntime(
         mailRead: new ProductionMailRead(
           () => readEveryMailbox(proactive, ownMailbox),
           ownerTimeZone,
+          async (runId, mailIds) => ownMailbox?.opened(runId, mailIds),
         ),
         mailSend: new ProductionMailSend(
           () => sendFromEveryMailbox(proactive, ownMailSending),
@@ -4963,7 +4975,9 @@ export async function startTenantRuntime(
         },
         clock,
       });
+      const speech = new LocalSpeech({ stateRoot: configuration.stateRoot });
       http = await createProductionHttpComposition({
+        ownerScreens,
         ownerTimeZone,
         actionControl,
         skillControl: skills.control,
@@ -5025,6 +5039,21 @@ export async function startTenantRuntime(
         },
         ...(proactive ? { proactive } : {}),
         ...(appConnections ? { appConnections } : {}),
+        ...(protector
+          ? {
+              chatApps: {
+                adapters: [new LineChatApp()],
+                transcribe: (recording) => speech.transcribe(recording),
+                seal: createProactiveSeal({
+                  payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
+                  protector,
+                  ids,
+                }),
+                onDiagnostic: (event: Record<string, string>) =>
+                  writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
+              },
+            }
+          : {}),
         ...(ownMailbox && configuration.runPolicy?.mailbox
           ? {
               ownMailbox: {

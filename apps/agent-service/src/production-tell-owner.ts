@@ -99,6 +99,7 @@ export interface ProductionTellOwnerOptions {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly owed?: Pick<ProductionOwed, "mayTell">;
+  readonly answersInChatApp: (runId: string) => Promise<boolean>;
   readonly messageExists?: (threadId: string, messageId: string) => Promise<boolean>;
 }
 
@@ -181,7 +182,8 @@ export class ProductionTellOwner {
       now,
     });
     const only = targets.length === 1 ? targets[0] : undefined;
-    const pushSourceKey = push
+    const pushed = push && !(await this.#options.answersInChatApp(invocation.runId));
+    const pushSourceKey = pushed
       ? await herWordsPushKey({
           messageId,
           ...(only
@@ -217,8 +219,8 @@ export class ProductionTellOwner {
         agentId: agentId as Post["agentId"],
         scenario: event.sourceKind,
         decidedAt: now,
-        verdict: push ? "pushed" : "silent",
-        reasonCode: push ? SPOKEN_REASON_CODES.pushed : SPOKEN_REASON_CODES.inApp,
+        verdict: pushed ? "pushed" : "silent",
+        reasonCode: pushed ? SPOKEN_REASON_CODES.pushed : SPOKEN_REASON_CODES.inApp,
         subjectRef: event.entryId,
         runId: invocation.runId,
         messageId,
@@ -238,7 +240,7 @@ export class ProductionTellOwner {
     return {
       said: true,
       messageId,
-      pushed: push,
+      pushed,
       urgency,
       ...(proposalId ? { proposal: proposalId } : {}),
     };

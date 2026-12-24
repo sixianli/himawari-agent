@@ -168,6 +168,7 @@ export class ProductionOwnerSteering {
         id: message.messageId,
         text: await this.#text(message.contentRef),
         viaPhoneVoice: message.viaPhoneVoice === true,
+        ...(message.chatApp ? { chatApp: message.chatApp } : {}),
         viaTalk: message.viaTalk === true,
       });
     const images: AttachmentImage[] = [];

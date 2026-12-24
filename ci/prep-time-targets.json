@@ -3,6 +3,7 @@
   "countRoundsFrom": "2026-12-25T12:00:00Z",
   "windowHours": 72,
   "minimumRounds": 15,
+  "conversationWindowHours": 30,
   "groups": [
     {
       "name": "用户发的消息",

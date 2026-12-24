@@ -173,6 +173,7 @@ export function createProductionApprovalGateway(options: {
   readonly spokenControl?: Pick<ProductionSpokenDecisions, "query" | "execute">;
   readonly onApprovalResolved?: (approval: ApprovalRequest) => Promise<void>;
   readonly approvalOrigin?: (threadId: string) => Promise<ApprovalDisplayOrigin | null>;
+  readonly approvalChatApp?: (runId: string) => Promise<string | null>;
 }) {
   const { ownerId, agentId } = options.configuration;
   const { repository, clock } = options;
@@ -194,6 +195,7 @@ export function createProductionApprovalGateway(options: {
     ownerId,
     agentId,
     ...(options.approvalOrigin ? { approvalOrigin: options.approvalOrigin } : {}),
+    ...(options.approvalChatApp ? { approvalChatApp: options.approvalChatApp } : {}),
     authorization,
     capabilities,
     clock,
