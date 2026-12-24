@@ -162,6 +162,57 @@ describe("评测保护：程序列出哪些改动碰了评测", () => {
     expect(result.items[0]).toMatchObject({ needsProof: true, proof: null });
   });
 
+  describe("[I-261224-nqs2] 一个题文件登记了两份题单", () => {
+    const twoLists = {
+      queries: QUESTIONS.queries,
+      confirmations: [
+        { id: "c1", text: "店家说好" },
+        { id: "c2", text: "店家说等等" },
+      ],
+    };
+    const listed = (...lists) =>
+      suite({
+        questions: lists.map((list) => ({ file: "evals/recall/dataset.json", list, id: "id" })),
+      });
+    const onMain = () => {
+      const { root } = repository();
+      run(root, "checkout", "-q", "main");
+      write(root, {
+        "evals/recall/dataset.json": twoLists,
+        "evals/recall/suite.json": listed("queries", "confirmations"),
+      });
+      commit(root, "two lists on main");
+      run(root, "checkout", "-q", "change");
+      run(root, "merge", "-q", "--no-edit", "main");
+      return root;
+    };
+
+    it("没碰它们的 PR 一条也不列", () => {
+      const root = onMain();
+      write(root, { "packages/memory/index.ts": "export const x = 2;\n" });
+      expect(details(checkRefs(root, "main", commit(root, "product only")))).toEqual([]);
+    });
+
+    it("反过来：第二份里删一道题、第二份不再登记，照样列出来", () => {
+      const fewer = onMain();
+      write(fewer, {
+        "evals/recall/dataset.json": {
+          ...twoLists,
+          confirmations: twoLists.confirmations.slice(0, 1),
+        },
+      });
+      expect(details(checkRefs(fewer, "main", commit(fewer, "drop c2")))).toContain(
+        "evals/recall/dataset.json 删了题 c2",
+      );
+      const unlisted = onMain();
+      write(unlisted, { "evals/recall/suite.json": listed("queries") });
+      expect(details(checkRefs(unlisted, "main", commit(unlisted, "unlist")))).toEqual([
+        "evals/recall/dataset.json 删了题 c1",
+        "evals/recall/dataset.json 删了题 c2",
+      ]);
+    });
+  });
+
   it("删一道题、改一道题，按题号逐题指出", () => {
     const result = change({
       "evals/recall/dataset.json": { queries: [{ ...QUESTIONS.queries[0], expected: [] }] },
