@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ -n "${ROUND_RAW_LOG:-}" ] && [ ! -e "$RUNNER_TEMP/dragged-2" ]; then
-  pkill -x "Google Chrome" || true
-  node "$1/clients/apple/scripts/drag-probe/run.mjs" "$RUNNER_TEMP/round/drag" >"$RUNNER_TEMP/round/drag.log" 2>&1 &
-  probe=$!
-  ( sleep 150; kill "$probe" 2>/dev/null ) &
-  wait "$probe" || true
-  if grep -q VERDICT "$RUNNER_TEMP/round/drag.log"; then touch "$RUNNER_TEMP/dragged-2"; fi
-fi
-
 [ "$#" -eq 2 ] || { echo "usage: mac-app-and-unit-tests.sh <checkout> <derived data directory>" >&2; exit 2; }
 machine="$(uname -m)"
 workspace="$1/clients/apple/App/HimawariMac.xcworkspace"
@@ -55,7 +46,24 @@ log="$(mktemp)"
 started=$SECONDS
 since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 status=0
-xcodebuild test-without-building -xctestrun "$plan" -destination "platform=macOS,arch=$machine" -derivedDataPath "$2" >"$log" 2>&1 || status=$?
+limit="${HIMAWARI_UNIT_TEST_LIMIT_SECONDS:-600}"
+xcodebuild test-without-building -xctestrun "$plan" -destination "platform=macOS,arch=$machine" -derivedDataPath "$2" >"$log" 2>&1 &
+running=$!
+(
+  sleep "$limit"
+  echo "UNIT_TESTS_STUCK after ${limit}s; where each test process is standing:" >&2
+  for process in $(pgrep -x xctest); do
+    sample "$process" 3 -mayDie -file /dev/stdout 2>/dev/null | sed -n '/^Call graph/,/^Total number/p' | head -160 >&2 || true
+  done
+  pkill -9 -x xctest || true
+  kill "$running" || true
+) &
+watching=$!
+wait "$running" || status=$?
+waits="$(pgrep -P "$watching" || true)"
+kill "$watching" 2>/dev/null || true
+[ -z "$waits" ] || kill $waits 2>/dev/null || true
+wait "$watching" 2>/dev/null || true
 if [ "$status" -ne 0 ]; then
   grep -E "error:|failed|✘|\*\* TEST|^Restarting after" "$log" | head -200 || true
   grep -E "✘|^↳ |UNIT_TEST_DETAIL" "$log" | grep -vE "^↳ (Testing Library|Target Platform)" | head -400 || true

@@ -8,7 +8,7 @@ extension ChatSide {
     }
 
     public func showDemoFile(of store: ChatStore, in threadId: String) {
-        guard let file = store.messages(in: threadId).flatMap(\.files).last else { return }
+        guard let file = store.messages(in: threadId).flatMap(\.files).first else { return }
         open(.file(file))
     }
 

@@ -123,7 +123,7 @@ enum MacWindowDemo {
     private static func state(of shot: MacWindowShot.Chat) -> DemoChatState {
         switch shot {
         case .steps, .narrow, .narrowSteps: DemoChatFixtures.answered()
-        case .file: DemoChatFixtures.fileNote()
+        case .file: DemoChatFixtures.changedFile()
         case .background: DemoChatFixtures.backgroundWork()
         case .answering: DemoChatFixtures.answering()
         case .approval: DemoChatFixtures.opensSite()

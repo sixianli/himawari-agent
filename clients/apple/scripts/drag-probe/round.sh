@@ -32,8 +32,9 @@ git rev-parse HEAD >"$out/commit.txt"
 tests=0
 sed 's/^log="$(mktemp)"$/log="$ROUND_RAW_LOG"/' clients/apple/scripts/mac-app-and-unit-tests.sh >"$RUNNER_TEMP/tests-with-log.sh"
 rm -rf "$derived/Logs/Test"
-ROUND_RAW_LOG="$out/raw.log" bash "$RUNNER_TEMP/tests-with-log.sh" "$root" "$derived" >"$out/tests.log" 2>&1 || tests=$?
+HIMAWARI_UNIT_TEST_LIMIT_SECONDS=300 ROUND_RAW_LOG="$out/raw.log" bash "$RUNNER_TEMP/tests-with-log.sh" "$root" "$derived" >"$out/tests.log" 2>&1 || tests=$?
 grep -E "error:|✘|failed" "$out/tests.log" | sort -u | head -150 >"$out/errors.txt"
+cat "$out/tests.log" | grep -v "^$" | grep -vE "CoreData|picture cached" | cut -c1-300 | tail -250
 echo "ROUND_TESTS exit=$tests" | tee "$out/result.txt"
 app="$derived/Build/Products/Debug"
 if grep -q MAC_APP_BUILT "$out/tests.log"; then

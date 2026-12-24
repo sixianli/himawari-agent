@@ -43,26 +43,12 @@ jobs:
           persist-credentials: false
       - run: clients/apple/scripts/spotlight-off.sh
         if: ${{ inputs.scenes == 'drag-probe' }}
-      - name: 试把扩展文件夹拖进 Chrome
-        if: ${{ inputs.scenes == 'drag-probe' }}
-        continue-on-error: true
-        timeout-minutes: 6
-        run: node clients/apple/scripts/drag-probe/run.mjs "$RUNNER_TEMP/drag" 2>&1 | tee "$RUNNER_TEMP/drag.log"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ inputs.scenes == 'drag-probe' }}
-        with:
-          name: drag
-          path: |
-            ${{ runner.temp }}/drag
-            ${{ runner.temp }}/drag.log
-          if-no-files-found: ignore
-          retention-days: 7
       - name: 第 1 轮：编译、测试、截图
         if: ${{ inputs.scenes == 'drag-probe' }}
-        timeout-minutes: 30
+        timeout-minutes: 25
         run: bash clients/apple/scripts/drag-probe/round.sh 1
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ inputs.scenes == 'drag-probe' }}
+        if: ${{ !cancelled() && inputs.scenes == 'drag-probe' }}
         with:
           name: round-1
           path: ${{ runner.temp }}/round
@@ -70,10 +56,10 @@ jobs:
           retention-days: 7
       - name: 第 2 轮：编译、测试、截图
         if: ${{ inputs.scenes == 'drag-probe' }}
-        timeout-minutes: 30
+        timeout-minutes: 25
         run: bash clients/apple/scripts/drag-probe/round.sh 2
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ inputs.scenes == 'drag-probe' }}
+        if: ${{ !cancelled() && inputs.scenes == 'drag-probe' }}
         with:
           name: round-2
           path: ${{ runner.temp }}/round
@@ -81,10 +67,10 @@ jobs:
           retention-days: 7
       - name: 第 3 轮：编译、测试、截图
         if: ${{ inputs.scenes == 'drag-probe' }}
-        timeout-minutes: 30
+        timeout-minutes: 25
         run: bash clients/apple/scripts/drag-probe/round.sh 3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ inputs.scenes == 'drag-probe' }}
+        if: ${{ !cancelled() && inputs.scenes == 'drag-probe' }}
         with:
           name: round-3
           path: ${{ runner.temp }}/round
@@ -92,45 +78,12 @@ jobs:
           retention-days: 7
       - name: 第 4 轮：编译、测试、截图
         if: ${{ inputs.scenes == 'drag-probe' }}
-        timeout-minutes: 30
+        timeout-minutes: 25
         run: bash clients/apple/scripts/drag-probe/round.sh 4
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ inputs.scenes == 'drag-probe' }}
+        if: ${{ !cancelled() && inputs.scenes == 'drag-probe' }}
         with:
           name: round-4
-          path: ${{ runner.temp }}/round
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: 第 5 轮：编译、测试、截图
-        if: ${{ inputs.scenes == 'drag-probe' }}
-        timeout-minutes: 30
-        run: bash clients/apple/scripts/drag-probe/round.sh 5
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ inputs.scenes == 'drag-probe' }}
-        with:
-          name: round-5
-          path: ${{ runner.temp }}/round
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: 第 6 轮：编译、测试、截图
-        if: ${{ inputs.scenes == 'drag-probe' }}
-        timeout-minutes: 30
-        run: bash clients/apple/scripts/drag-probe/round.sh 6
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ inputs.scenes == 'drag-probe' }}
-        with:
-          name: round-6
-          path: ${{ runner.temp }}/round
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: 第 7 轮：编译、测试、截图
-        if: ${{ inputs.scenes == 'drag-probe' }}
-        timeout-minutes: 30
-        run: bash clients/apple/scripts/drag-probe/round.sh 7
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ inputs.scenes == 'drag-probe' }}
-        with:
-          name: round-7
           path: ${{ runner.temp }}/round
           if-no-files-found: ignore
           retention-days: 7
