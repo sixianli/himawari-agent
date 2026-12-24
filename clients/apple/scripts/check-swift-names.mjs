@@ -298,7 +298,8 @@ function typeBodies(code) {
 function describe(files) {
   const types = new Map();
   for (const { file, code } of files) {
-    for (const { kind, name, heading, start, open, end } of typeBodies(code)) {
+    const bodies = typeBodies(code);
+    for (const { kind, name, heading, start, open, end } of bodies) {
       const body = code.slice(open + 1, end);
       const shallow = bodyAtDepthOne(body);
       const inits = [];
@@ -319,6 +320,7 @@ function describe(files) {
         kind,
         file,
         nested: depthAt(code, start) > 0,
+        owner: bodies.findLast((outer) => outer.open < start && end < outer.end)?.name,
         inits,
         members,
         names: namesDeclaredIn(shallow),
@@ -553,6 +555,27 @@ function missingMembers({ file, code }, types) {
   return problems;
 }
 
+function missingNestedMembers({ file, code }, types) {
+  const renamed = renamedIn(code);
+  const problems = [];
+  for (const match of code.matchAll(/(?<![\w@.])([A-Z]\w*)\.([A-Z]\w*)\.`?(\w+)`?/gu)) {
+    const [, owner, name, member] = match;
+    const outer = renamed.has(owner) ? null : resolve(types, owner, file);
+    if (!outer?.members.has(name) || GIVEN_BY_SWIFT.has(member)) continue;
+    const parts = types.get(name) ?? [];
+    const declared = parts.filter((part) => part.kind !== "extension" && part.owner === owner);
+    if (
+      declared.length === 0 ||
+      declared.some(({ kind, parents }) => kind === "class" || parents.length > 0)
+    )
+      continue;
+    const known = parts.filter((part) => part.kind === "extension" || part.owner === owner);
+    if (known.some(({ members }) => members.has(member))) continue;
+    problems.push({ index: match.index, kind: "member", text: `${owner}.${name}.${member}` });
+  }
+  return problems;
+}
+
 const NAMES_A_TYPE =
   /\b(?:struct|class|actor|enum|protocol|typealias|associatedtype|macro|precedencegroup|import|let|var|func|case)\s+`?([A-Z]\w*)/gu;
 const GENERIC_NAMES =
@@ -623,6 +646,7 @@ function problemsIn(files) {
       ...namesOutOfScope(read, types, everywhere),
       ...wrongCalls(read, types),
       ...missingMembers(read, types),
+      ...missingNestedMembers(read, types),
     ].map(({ index, kind, text }) => ({
       file: read.file,
       line: read.code.slice(0, index).split("\n").length,

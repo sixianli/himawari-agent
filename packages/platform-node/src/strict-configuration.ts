@@ -10,6 +10,8 @@ import {
   type ApplePushConfiguration,
   type ApplePushEnvironment,
   type CacheAlertConfiguration,
+  DEVELOPER_JUDGEMENT_DEFAULTS,
+  type DeveloperJudgementConfiguration,
   type CapabilityDeploymentConfiguration,
   type ConfigurationPort,
   type ConfiguredCompletionsGenerationModelDescriptor,
@@ -1553,6 +1555,26 @@ function parseCacheAlert(value: unknown): CacheAlertConfiguration {
   });
 }
 
+function parseDeveloperJudgement(value: unknown): DeveloperJudgementConfiguration {
+  const field = "configuration.runPolicy.developerJudgement";
+  const input = record(value, field);
+  rejectUnknown(input, Object.keys(DEVELOPER_JUDGEMENT_DEFAULTS), field);
+  const limit = (key: keyof DeveloperJudgementConfiguration, minimum: number, maximum: number) =>
+    input[key] === undefined
+      ? DEVELOPER_JUDGEMENT_DEFAULTS[key]
+      : integer(input[key], `${field}.${key}`, minimum, maximum);
+  return Object.freeze({
+    minimumRounds: limit("minimumRounds", 1, 1000),
+    confidencePermille: limit("confidencePermille", 500, 999),
+    fastAnswerSeconds: limit("fastAnswerSeconds", 1, 600),
+    fastSharePermille: limit("fastSharePermille", 1, 1000),
+    silentReviews: limit("silentReviews", 1, 100),
+    repeatedFailures: limit("repeatedFailures", 1, 100),
+    repeatedFailureDays: limit("repeatedFailureDays", 1, 90),
+    followUpMinutes: limit("followUpMinutes", 1, 1440),
+  });
+}
+
 function parseFileDiff(value: unknown): FileDiffConfiguration {
   const field = "configuration.runPolicy.fileDiff";
   const input = record(value, field);
@@ -1584,6 +1606,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "requestTextRetentionDays",
       "machineSampleRetentionDays",
       "dailySpendBudgetMicros",
+      "developerJudgement",
       "memoryLimit",
       "fileRead",
       "coding",
@@ -1696,6 +1719,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
             365,
           ),
         }),
+    ...(input["developerJudgement"] === undefined
+      ? {}
+      : { developerJudgement: parseDeveloperJudgement(input["developerJudgement"]) }),
     ...(input["dailySpendBudgetMicros"] === undefined
       ? {}
       : {
