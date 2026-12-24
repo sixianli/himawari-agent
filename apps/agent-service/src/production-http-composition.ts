@@ -215,6 +215,7 @@ import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
 import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import type { ProductionOwnMailbox } from "./production-own-mailbox.js";
+import { ProductionOwnerLetters } from "./production-owner-letters.js";
 import {
   ProductionOwnerMessages,
   registerOwnerMessageSource,
@@ -1277,6 +1278,20 @@ export async function createProductionHttpComposition(
         checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
         ...(mainThreadInbox.reminders ? { reminders: mainThreadInbox.reminders } : {}),
         ...(ownerMessages ? { ownerMessages } : {}),
+        ...(options.ownMailbox
+          ? {
+              ownerLetters: new ProductionOwnerLetters({
+                ownerId,
+                agentId,
+                mailbox: () => options.ownMailbox?.mailbox,
+                commands: threadCommands,
+                push: repository.webPush(),
+                payloads: repository.payloadStore(ownerId, agentId),
+                protector: payloadProtector,
+                clock: { now: clock },
+              }),
+            }
+          : {}),
         wakeRuns: mainThreadInbox.wakeRuns,
       })
     : undefined;
