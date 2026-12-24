@@ -13,6 +13,7 @@ import { ONE_TAP_UNDO_CAPABILITY_REFS } from "./action-undo.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import {
+  OWNER_TELL_CAPABILITY_REF,
   RUNTIME_CONTEXT_EXECUTOR,
   TOOL_RESULT_RECALL_CAPABILITY_REF,
   TOOL_SEARCH_CAPABILITY_REF,
@@ -480,6 +481,21 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   },
   {
     ...OWNER_WRITE_DEFAULTS,
+    tool: "background_job_tell",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}background_job_tell`,
+    operation: "tell",
+    targetType: "owner-subthread",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "把你的话带给还在办的那件事",
+      en: "Pass your words to the job in progress",
+      ja: "進行中の作業にあなたの言葉を伝える",
+    }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
     tool: "subthread_stop",
     undo: "not_listed",
     himawariSideOnly: true,
@@ -792,6 +808,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       },
       "toolCallId",
     ),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "user_tell",
+    family: "builtin",
+    capabilityRef: OWNER_TELL_CAPABILITY_REF,
+    operation: "write",
+    targetType: "conversation-context",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: RUNTIME_CONTEXT_EXECUTOR,
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "先告诉你已有的结果",
+      en: "Tell you the results so far",
+      ja: "ここまでの結果を伝える",
+    }),
   },
   {
     ...READ_DEFAULTS,

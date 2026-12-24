@@ -20,32 +20,42 @@
     },
     "judgments": {
       "ownerIntent": {
-        "modelRef": "magpie:claude-2/claude-haiku-5-5",
-        "reasonFirst": true,
+        "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 900,
         "timeoutMs": 6000
       },
       "outsideEffect": {
-        "modelRef": "magpie:claude-2/claude-haiku-5-5",
-        "reasonFirst": true,
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 6000
+      },
+      "webRequest": {
+        "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 900,
         "timeoutMs": 6000
       },
       "importDuplicate": {
-        "modelRef": "magpie:claude-2/claude-sonnet-5-5",
-        "reasonFirst": false,
+        "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 700,
         "timeoutMs": 30000
       },
+      "outboundContent": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 8000
+      },
+      "browserSubmission": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 8000
+      },
       "memoryEvidence": {
-        "modelRef": "magpie:claude-2/claude-sonnet-5-5",
-        "reasonFirst": false,
+        "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 800,
         "timeoutMs": 8000
       },
       "standingRequest": {
-        "modelRef": "magpie:claude-2/claude-haiku-5-5",
-        "reasonFirst": true,
+        "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 900,
         "timeoutMs": 6000
       }
@@ -114,6 +124,13 @@
         "trustsReadOnlyLabels": true
       }
     ],
+    "projectsGithub": {
+      "appId": "6334477",
+      "secret": {
+        "ref": "projects-github",
+        "version": "v1"
+      }
+    },
     "applePush": {
       "teamId": "WS6PVS5YQP",
       "keyId": "BG737TB8TB",

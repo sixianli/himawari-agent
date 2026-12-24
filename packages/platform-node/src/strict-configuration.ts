@@ -23,9 +23,11 @@ import {
   DEFAULT_HOME_FEED,
   DEFAULT_REVIEW_PREREVIEW,
   DEFAULT_SEARCH_ASK,
+  DEVELOPER_JUDGEMENT_DEFAULTS,
   DEVICE_CONFIGURATION_DEFAULTS,
   DEVICE_HARD_LIMIT_KEYS,
   DEVICE_HARD_LIMITS,
+  type DeveloperJudgementConfiguration,
   type DeviceConfiguration,
   type DeviceHardLimitKey,
   type FileDiffConfiguration,
@@ -48,6 +50,7 @@ import {
   type PerceptionConfiguration,
   type ProactiveConfiguration,
   type ProductConfiguration,
+  type ProjectsGithubConfiguration,
   REAL_EVAL_MODES,
   REAL_EVAL_WEEKLY_CAP_MICROS_MAXIMUM,
   type RealEvalMode,
@@ -925,6 +928,7 @@ function parseAutomaticReview(
 }
 
 export const APPLE_PUSH_SECRET_PURPOSE = "apple-push";
+export const PROJECTS_GITHUB_SECRET_PURPOSE = "projects-github";
 export const GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE = "google-oauth-client";
 export const APP_CONNECTION_CLIENT_SECRET_PURPOSE = "app-connection-client";
 
@@ -1258,6 +1262,25 @@ function parseBrowserHandOver(
   });
 }
 
+const PROJECTS_GITHUB_REQUEST_TIMEOUT_SECONDS = 20;
+
+function parseProjectsGithub(value: unknown): ProjectsGithubConfiguration {
+  const field = "configuration.runPolicy.projectsGithub";
+  const input = record(value, field);
+  rejectUnknown(input, ["secretRef", "appId", "requestTimeoutSeconds"], field);
+  const appId = string(input["appId"], `${field}.appId`);
+  if (!/^[1-9][0-9]{0,18}$/u.test(appId))
+    throw invalid(`${field}.appId`, "must be the App ID GitHub shows on the App's settings page");
+  return Object.freeze({
+    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    appId,
+    requestTimeoutSeconds:
+      input["requestTimeoutSeconds"] === undefined
+        ? PROJECTS_GITHUB_REQUEST_TIMEOUT_SECONDS
+        : integer(input["requestTimeoutSeconds"], `${field}.requestTimeoutSeconds`, 1, 120),
+  });
+}
+
 function parseApplePush(value: unknown): ApplePushConfiguration {
   const field = "configuration.runPolicy.applePush";
   const input = record(value, field);
@@ -1508,10 +1531,9 @@ function parseJudgments(value: unknown): JudgmentsConfiguration {
 
 function parseJudgmentSettings(value: unknown, field: string): JudgmentSettings {
   const input = record(value, field);
-  rejectUnknown(input, ["modelRef", "reasonFirst", "minConfidence", "timeoutMs"], field);
+  rejectUnknown(input, ["modelRef", "minConfidence", "timeoutMs"], field);
   return Object.freeze({
     modelRef: safeReference(input["modelRef"], `${field}.modelRef`),
-    reasonFirst: boolean(input["reasonFirst"], `${field}.reasonFirst`),
     minConfidence: integer(
       input["minConfidence"],
       `${field}.minConfidence`,
@@ -1529,6 +1551,26 @@ function parseCacheAlert(value: unknown): CacheAlertConfiguration {
   return Object.freeze({
     floorPermille: integer(input["floorPermille"], `${field}.floorPermille`, 0, 1000),
     dropPermille: integer(input["dropPermille"], `${field}.dropPermille`, 0, 1000),
+  });
+}
+
+function parseDeveloperJudgement(value: unknown): DeveloperJudgementConfiguration {
+  const field = "configuration.runPolicy.developerJudgement";
+  const input = record(value, field);
+  rejectUnknown(input, Object.keys(DEVELOPER_JUDGEMENT_DEFAULTS), field);
+  const limit = (key: keyof DeveloperJudgementConfiguration, minimum: number, maximum: number) =>
+    input[key] === undefined
+      ? DEVELOPER_JUDGEMENT_DEFAULTS[key]
+      : integer(input[key], `${field}.${key}`, minimum, maximum);
+  return Object.freeze({
+    minimumRounds: limit("minimumRounds", 1, 1000),
+    confidencePermille: limit("confidencePermille", 500, 999),
+    fastAnswerSeconds: limit("fastAnswerSeconds", 1, 600),
+    fastSharePermille: limit("fastSharePermille", 1, 1000),
+    silentReviews: limit("silentReviews", 1, 100),
+    repeatedFailures: limit("repeatedFailures", 1, 100),
+    repeatedFailureDays: limit("repeatedFailureDays", 1, 90),
+    followUpMinutes: limit("followUpMinutes", 1, 1440),
   });
 }
 
@@ -1563,6 +1605,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "requestTextRetentionDays",
       "machineSampleRetentionDays",
       "dailySpendBudgetMicros",
+      "developerJudgement",
       "memoryLimit",
       "fileRead",
       "coding",
@@ -1570,6 +1613,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "publicFetch",
       "automaticReview",
       "applePush",
+      "projectsGithub",
       "device",
       "homeFeed",
       "searchAsk",
@@ -1613,6 +1657,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       ? {}
       : { automaticReview: parseAutomaticReview(input["automaticReview"]) }),
     ...(input["applePush"] === undefined ? {} : { applePush: parseApplePush(input["applePush"]) }),
+    ...(input["projectsGithub"] === undefined
+      ? {}
+      : { projectsGithub: parseProjectsGithub(input["projectsGithub"]) }),
     ...(input["device"] === undefined ? {} : { device: parseDevice(input["device"]) }),
     ...(input["homeFeed"] === undefined ? {} : { homeFeed: parseHomeFeed(input["homeFeed"]) }),
     ...(input["searchAsk"] === undefined ? {} : { searchAsk: parseSearchAsk(input["searchAsk"]) }),
@@ -1671,6 +1718,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
             365,
           ),
         }),
+    ...(input["developerJudgement"] === undefined
+      ? {}
+      : { developerJudgement: parseDeveloperJudgement(input["developerJudgement"]) }),
     ...(input["dailySpendBudgetMicros"] === undefined
       ? {}
       : {
@@ -1958,6 +2008,19 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       APPLE_PUSH_SECRET_PURPOSE,
       "configuration.runPolicy.applePush.secretRef",
     );
+  if (runPolicy?.projectsGithub) {
+    if (!runPolicy.userComputers?.projectModelSocketPath)
+      throw invalid(
+        "configuration.runPolicy.projectsGithub",
+        "requires configuration.runPolicy.userComputers.projectModelSocketPath, because the code is written in project computers",
+      );
+    assertIdentitySecretReference(
+      secretReferences,
+      runPolicy.projectsGithub.secretRef,
+      PROJECTS_GITHUB_SECRET_PURPOSE,
+      "configuration.runPolicy.projectsGithub.secretRef",
+    );
+  }
   for (const [index, connection] of (runPolicy?.appConnections ?? []).entries())
     if (connection.clientSecretRef !== undefined)
       assertIdentitySecretReference(

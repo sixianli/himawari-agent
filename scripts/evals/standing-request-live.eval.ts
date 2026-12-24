@@ -8,8 +8,8 @@ import {
 } from "@himawari-agent/application";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
-import { claudeJudge, passedAtEachThreshold } from "./claude-judge.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
+import { judgeUnderTest, passedAtEachThreshold } from "./judge-under-test.ts";
 import { questionSha256, RESULT_SCHEMA } from "./suites.mjs";
 
 const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "3"));
@@ -38,7 +38,7 @@ const { cases } = JSON.parse(
   readFileSync("test/fixtures/standing-request-eval/dataset.json", "utf8"),
 ) as { cases: Case[] };
 
-const tested = claudeJudge(["standingRequest"], (price) =>
+const tested = judgeUnderTest(["standingRequest"], (price) =>
   createEvalBudget({ capUsd: CAP_USD, price }),
 );
 

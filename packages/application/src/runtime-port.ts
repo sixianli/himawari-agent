@@ -50,6 +50,7 @@ export type {
   RuntimeContinuationPort,
   RuntimeEvent,
   RuntimeMessageProgress,
+  RuntimeModelRefusal,
   RuntimeProjection,
   RuntimeProjectionCompaction,
   RuntimeProjectionContent,
@@ -85,6 +86,7 @@ export {
 } from "./ports/judgment.js";
 export type { MemoryDates } from "./ports/memory-dates.js";
 export { memoryDateNote } from "./ports/memory-dates.js";
+export type { ModelRefusalReason } from "./ports/model-availability.js";
 export type {
   ModelInvocationAdmissionInput,
   ModelInvocationAdmissionPort,
@@ -127,6 +129,13 @@ export type {
   PayloadUnprotectionRequest,
 } from "./ports/observability.js";
 export type { OwnerTimeZoneReader } from "./ports/owner-time-zones.js";
+export {
+  type LivePicture,
+  type PictureGlance,
+  PictureGlanceFailure,
+  type PictureGlancePort,
+  type PictureGlanceRequest,
+} from "./ports/picture-glance.js";
 export { toolResultOutcome } from "./ports/run-observations.js";
 export type { ConversationHead } from "./ports/run-payload-artifacts.js";
 export type {
@@ -147,12 +156,7 @@ export {
   EGRESS_PLACEHOLDER_LEGEND,
   EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,
 } from "./services/egress-legend.js";
-export {
-  judgmentOfEachSchema,
-  judgmentSchema,
-  parseJudgment,
-  parseJudgmentOfEach,
-} from "./services/judgment-answer.js";
+export { parseJudgment } from "./services/judgment-answer.js";
 export {
   ModelEgress,
   type ModelEgressContext,
@@ -176,3 +180,12 @@ export {
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
 export { textHoldsQuote } from "./services/quoted-words.js";
+export {
+  isOwnerTellCall,
+  joinedWords,
+  OWNER_TELL_TOOL_NAME,
+  RESULTS_NOT_TOLD,
+  RunAccount,
+  type SaidWords,
+  saidInMessage,
+} from "./services/run-account.js";

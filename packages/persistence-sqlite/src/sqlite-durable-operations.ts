@@ -102,6 +102,7 @@ import { SqliteMemoryChangeBatchOperations } from "./sqlite-memory-change-batch-
 import { SqliteMemoryCheckupOperations } from "./sqlite-memory-checkup-operations.ts";
 import { SqliteMemoryOperations, type SqliteVectorEngine } from "./sqlite-memory-operations.ts";
 import { SqliteMemoryReminderOperations } from "./sqlite-memory-reminder-operations.ts";
+import { SqliteModelAvailabilityOperations } from "./sqlite-model-availability-operations.ts";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
@@ -118,6 +119,7 @@ import {
   SqliteProactiveOperations,
   type SqliteProactiveSource,
 } from "./sqlite-proactive-operations.ts";
+import { SqliteProjectGithubOperations } from "./sqlite-project-github-operations.ts";
 import { SqliteProjectOperations } from "./sqlite-project-operations.ts";
 import { SqliteRealEvalOperations } from "./sqlite-real-eval-operations.ts";
 import { SqliteReviewPrereviewOperations } from "./sqlite-review-prereview-operations.ts";
@@ -385,6 +387,7 @@ export class SqliteDurableOperations {
   private readonly ownMailbox: SqliteOwnMailboxOperations;
   private readonly mailAllowance: SqliteMailAllowanceOperations;
   private readonly projects: SqliteProjectOperations;
+  private readonly projectGithub: SqliteProjectGithubOperations;
   private readonly subthreads: SqliteSubthreadOperations;
   private readonly acceptance: SqliteAcceptanceOperations;
   private readonly correctionReview: SqliteCorrectionReviewOperations;
@@ -404,6 +407,7 @@ export class SqliteDurableOperations {
   private readonly developerMetrics: SqliteDeveloperMetricsOperations;
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
+  private readonly modelAvailability: SqliteModelAvailabilityOperations;
   private readonly modelRouteAlerts: SqliteModelRouteAlertOperations;
   private readonly ownerTimeZones: SqliteOwnerTimeZoneOperations;
   private readonly cacheKeepalive: SqliteCacheKeepaliveOperations;
@@ -499,6 +503,7 @@ export class SqliteDurableOperations {
     this.ownMailbox = new SqliteOwnMailboxOperations(database, fail, assertDiskHeadroom);
     this.mailAllowance = new SqliteMailAllowanceOperations(database, fail);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
+    this.projectGithub = new SqliteProjectGithubOperations(database, fail, assertDiskHeadroom);
     this.subthreads = new SqliteSubthreadOperations(database, fail, assertDiskHeadroom);
     this.acceptance = new SqliteAcceptanceOperations(database, fail, assertDiskHeadroom);
     this.correctionReview = new SqliteCorrectionReviewOperations(
@@ -543,6 +548,11 @@ export class SqliteDurableOperations {
     this.developerMetrics = new SqliteDeveloperMetricsOperations(database, fail);
     this.decisionLedger = new SqliteDecisionLedgerOperations(database, fail, assertDiskHeadroom);
     this.ownerPreferences = new SqliteOwnerPreferencesOperations(
+      database,
+      fail,
+      assertDiskHeadroom,
+    );
+    this.modelAvailability = new SqliteModelAvailabilityOperations(
       database,
       fail,
       assertDiskHeadroom,
@@ -753,6 +763,8 @@ export class SqliteDurableOperations {
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
     if (operation.startsWith("acceptance.")) return this.acceptance.execute(operation, payload);
+    if (operation.startsWith("projectGithub."))
+      return this.projectGithub.execute(operation, payload);
     if (operation.startsWith("project.")) return this.projects.execute(operation, payload);
     if (operation.startsWith("subthread.")) return this.subthreads.execute(operation, payload);
     if (operation.startsWith("memoryReview."))
@@ -761,6 +773,8 @@ export class SqliteDurableOperations {
       return this.decisionLedger.execute(operation, payload);
     if (operation.startsWith("ownerPreferences."))
       return this.ownerPreferences.execute(operation, payload);
+    if (operation.startsWith("modelAvailability."))
+      return this.modelAvailability.execute(operation, payload);
     if (operation.startsWith("modelRouteAlerts."))
       return this.modelRouteAlerts.execute(operation, payload);
     if (operation.startsWith("ownerTimeZones."))
@@ -1124,7 +1138,9 @@ export class SqliteDurableOperations {
 
   private executeRunDispatch(operation: string, payload: unknown): unknown {
     const rpc = runDispatchRpc(payload);
-    const dispatch = new SqliteRunDispatchOperations(this.database, rpc.scope, this.fail);
+    const dispatch = new SqliteRunDispatchOperations(this.database, rpc.scope, this.fail, (input) =>
+      this.thread.keepStoppedAnswerInTransaction(input),
+    );
     return dispatch.execute(operation, rpc.input);
   }
 

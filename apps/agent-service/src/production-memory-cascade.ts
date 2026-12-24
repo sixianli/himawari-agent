@@ -550,7 +550,6 @@ export class ProductionMemoryCascade {
     const output = await this.#output(plan, batch, settings);
     const table = placeholderTable(plan.prompt, await this.#options.externalTag(), {
       trusted: TRUSTED_PROMPT_TEXTS,
-      jsonEmbedded: true,
     });
     const derivedByNumber = new Map(plan.derived.map((item) => [item.number, item]));
     const relatedByNumber = new Map(plan.related.map((item) => [item.number, item]));

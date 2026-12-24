@@ -18,7 +18,6 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseCascade: cascade.parseCascade,
   parseDream: dream.parseDream,
   parseJudgment: application.parseJudgment,
-  parseJudgmentOfEach: application.parseJudgmentOfEach,
   parseAutomaticReviewDecision: application.parseAutomaticReviewDecision,
   parseGeneratedQuestion: application.parseGeneratedQuestion,
   parseJudgeVerdict: application.parseJudgeVerdict,
@@ -26,8 +25,6 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parsePrereview: application.parsePrereview,
   parsePerceptionExtraction: application.parsePerceptionExtraction,
   parsePhoneDraft: application.parsePhoneDraft,
-  readPhoneLineAnswer: application.readPhoneLineAnswer,
-  readPhoneConfirmationAnswer: application.readPhoneConfirmationAnswer,
 };
 
 describe("[PROMPT-CONTRACT] background prompts and the parsers that read their answers", () => {
@@ -56,13 +53,11 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.submission-same-question",
         "authorization.submission-step-question",
         "authorization.submission-unsaid-question",
+        "authorization.web-request-question",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
-        "judgment.answer",
-        "judgment.answer-each",
-        "judgment.answer-each-reason-first",
-        "judgment.answer-reason-first",
+        "judgment.one-of-several",
         "memory.cascade",
         "memory.cascade.imported",
         "perception.extract",
@@ -76,6 +71,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "phone.facts-question",
         "phone.talk-rules",
         "review.prereview",
+        "voice.sight-question",
       ].sort(),
     );
   });

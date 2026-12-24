@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import type {
   DeviceMirrorItem,
+  HealthFallback,
+  HealthFallbackDay,
+  HealthFallbackStatus,
   LimitUsageRow,
   PerceptionDayPage,
   PerceptionDayRow,
@@ -427,11 +430,7 @@ export class SqlitePerceptionOperations {
         episodeId,
         ownerId: input.ownerId,
         agentId: input.agentId,
-        excluded: JSON.stringify([
-          ...input.episodeAnchorTypes,
-          ...input.episodeBoundaryTypes,
-          ...input.episodeDetachedTypes,
-        ]),
+        excluded: JSON.stringify([...input.episodeAnchorTypes, ...input.episodeBoundaryTypes]),
       });
     this.recount([episodeId]);
   }
@@ -457,7 +456,6 @@ export class SqlitePerceptionOperations {
   ): string | null {
     const at = record.occurredAtMs;
     if ((input.episodeBoundaryTypes as readonly string[]).includes(record.type)) return null;
-    if ((input.episodeDetachedTypes as readonly string[]).includes(record.type)) return null;
     if (!(input.episodeAnchorTypes as readonly string[]).includes(record.type)) {
       const inside = this.database
         .prepare(
@@ -1411,6 +1409,101 @@ export class SqlitePerceptionOperations {
     );
   }
 
+  private pruneHealthFallback(scope: PerceptionScope, fromDay: string): number {
+    if (!/^\d{4}-\d{2}-\d{2}$/u.test(fromDay))
+      this.fail("PORT_INVALID_OPERATION", "Health fallback day is invalid");
+    const { changes } = this.database
+      .prepare("DELETE FROM health_fallback_days WHERE owner_id = ? AND agent_id = ? AND day < ?")
+      .run(scope.ownerId, scope.agentId, fromDay);
+    this.database
+      .prepare(
+        `UPDATE health_fallback SET as_of_ms = NULL
+          WHERE owner_id = @ownerId AND agent_id = @agentId AND as_of_ms IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM health_fallback_days
+                             WHERE owner_id = @ownerId AND agent_id = @agentId)`,
+      )
+      .run({ ownerId: scope.ownerId, agentId: scope.agentId });
+    return changes;
+  }
+
+  private healthFallbackStatus(scope: PerceptionScope): HealthFallbackStatus {
+    const row = this.database
+      .prepare(
+        `SELECT switched_on AS switchedOn, as_of_ms AS asOfMs FROM health_fallback
+          WHERE owner_id = ? AND agent_id = ?`,
+      )
+      .get(scope.ownerId, scope.agentId) as
+      | { switchedOn: number; asOfMs: number | null }
+      | undefined;
+    return Object.freeze({ switchedOn: row?.switchedOn !== 0, asOfMs: row?.asOfMs ?? null });
+  }
+
+  protected op_writeHealthFallback(input: Input<"writeHealthFallback">): HealthFallbackStatus {
+    this.assertDiskHeadroom();
+    this.time(input.now);
+    const day = this.database.prepare(
+      `INSERT INTO health_fallback_days (owner_id, agent_id, day, figures) VALUES (?, ?, ?, ?)
+       ON CONFLICT (owner_id, agent_id, day) DO UPDATE SET figures = excluded.figures`,
+    );
+    return this.database.transaction(() => {
+      this.database
+        .prepare(
+          `INSERT INTO health_fallback (owner_id, agent_id, switched_on, as_of_ms)
+           VALUES (@ownerId, @agentId, @switchedOn, @asOfMs)
+           ON CONFLICT (owner_id, agent_id) DO UPDATE SET
+             switched_on = excluded.switched_on,
+             as_of_ms = CASE WHEN excluded.as_of_ms IS NULL THEN as_of_ms
+                             ELSE MAX(COALESCE(as_of_ms, 0), excluded.as_of_ms) END`,
+        )
+        .run({
+          ownerId: input.ownerId,
+          agentId: input.agentId,
+          switchedOn: input.switchedOn ? 1 : 0,
+          asOfMs: input.asOfMs,
+        });
+      for (const entry of input.days)
+        day.run(input.ownerId, input.agentId, entry.day, JSON.stringify(entry.figures));
+      this.pruneHealthFallback(input, input.fromDay);
+      return this.healthFallbackStatus(input);
+    })();
+  }
+
+  protected op_readHealthFallback(input: Input<"readHealthFallback">): HealthFallback {
+    const rows = this.database
+      .prepare(
+        `SELECT day, figures FROM health_fallback_days
+          WHERE owner_id = ? AND agent_id = ? AND day BETWEEN ? AND ? AND figures <> '{}'
+          ORDER BY day DESC`,
+      )
+      .all(input.ownerId, input.agentId, input.fromDay, input.toDay) as {
+      day: string;
+      figures: string;
+    }[];
+    return Object.freeze({
+      ...this.healthFallbackStatus(input),
+      days: Object.freeze(
+        rows.map(({ day, figures }) =>
+          Object.freeze({
+            day,
+            figures: Object.freeze(JSON.parse(figures)) as HealthFallbackDay["figures"],
+          }),
+        ),
+      ),
+    });
+  }
+
+  protected op_deleteHealthFallback(input: Input<"deleteHealthFallback">) {
+    return this.database.transaction(() => {
+      const days = this.database
+        .prepare("DELETE FROM health_fallback_days WHERE owner_id = ? AND agent_id = ?")
+        .run(input.ownerId, input.agentId).changes;
+      this.database
+        .prepare("UPDATE health_fallback SET as_of_ms = NULL WHERE owner_id = ? AND agent_id = ?")
+        .run(input.ownerId, input.agentId);
+      return Object.freeze({ days });
+    })();
+  }
+
   protected op_prune(input: Input<"prune">) {
     const now = this.time(input.now);
     return this.database.transaction(() => {
@@ -1458,7 +1551,8 @@ export class SqlitePerceptionOperations {
             WHERE owner_id = ? AND agent_id = ? AND status = 'planned' AND expires_at <= ?`,
         )
         .run(input.ownerId, input.agentId, now);
-      return Object.freeze({ trackPoints, records, grants, media });
+      const healthDays = this.pruneHealthFallback(input, input.healthFromDay);
+      return Object.freeze({ trackPoints, records, grants, media, healthDays });
     })();
   }
 

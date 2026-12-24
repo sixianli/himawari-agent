@@ -1,4 +1,5 @@
 import {
+  type AgentId,
   createAgentId,
   createIdempotencyKey,
   createMessageId,
@@ -7,6 +8,7 @@ import {
   createSessionId,
   createThreadId,
   createTurnId,
+  type OwnerId,
   type ProductThread,
   type ProductThreadMessage,
 } from "@himawari-agent/domain";
@@ -14,6 +16,7 @@ import {
   type MessageFileV3,
   type MessageMemoryNoticeV3,
   type MessageOptionsV3,
+  type ThreadBackgroundRounds,
   type ThreadExecutionEventsSubscription,
   type ThreadExecutionStreamEvent,
   type ThreadGatewayCommand,
@@ -21,6 +24,7 @@ import {
   type ThreadGatewayQuery,
   type ThreadGatewayRequestResult,
   type ThreadGatewaySubscription,
+  type ThreadRoundProgress,
   threadGatewayMessageSchema,
 } from "@himawari-agent/gateway-contracts";
 import {
@@ -31,13 +35,18 @@ import {
   type ThreadGatewayReadModelPort,
   type ThreadMutationReceipt,
   type ThreadRepositoryPort,
+  type ThreadRunSummaryRecord,
 } from "../ports/index.js";
 import type { ClockPort } from "../ports/system.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
+import { splitRecallCitations } from "./recall-citations.js";
+import { roundProgress } from "./round-progress.js";
+import type { SaidWords } from "./run-account.js";
 import type { CancelCoordinatedRunInput } from "./run-coordinator.js";
 import { type ThreadCommandService, threadCommandFingerprint } from "./thread-command-service.js";
 import type { ThreadDeletionCoordinationService } from "./thread-deletion-coordination-service.js";
 import {
+  executionMessageItemId,
   executionToolItemId,
   isLiveExecutionRecord,
   type ThreadExecutionObservation,
@@ -121,6 +130,13 @@ export interface ProductThreadGatewayAdapterDependencies {
       records: readonly import("@himawari-agent/gateway-contracts").ThreadExecutionRecord[];
       nextSequence: number | null;
     }>;
+    progress?(input: {
+      ownerId: string;
+      agentId: string;
+      threadId: string;
+      answerLocale: string;
+      runs: readonly Pick<ThreadRunSummaryRecord, "runId" | "revision" | "status" | "background">[];
+    }): Promise<ReadonlyMap<string, ThreadRoundProgress>>;
     observeRun?(input: {
       ownerId: string;
       agentId: string;
@@ -136,6 +152,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   };
   readonly backgroundWork?: {
     read(): Promise<import("@himawari-agent/gateway-contracts").ThreadBackgroundWork>;
+    roundsInBackground(): Promise<BackgroundRounds>;
     taskTree?(runId: string): Promise<{
       readonly work: import("@himawari-agent/gateway-contracts").ThreadBackgroundWork;
       readonly runs: import("@himawari-agent/gateway-contracts").ThreadTaskTreeRuns;
@@ -172,7 +189,10 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly eventPollMilliseconds?: number;
   readonly executionPollMilliseconds?: number;
   readonly live?: Pick<ExecutionLiveFeed, "subscribe" | "current" | "toolContents">;
+  readonly saidWords?: (runId: ProductThreadRunId) => Promise<readonly SaidWords[]>;
 }
+
+type ProductThreadRunId = ReturnType<typeof createRunId>;
 
 interface PendingText {
   readonly runId: string;
@@ -181,6 +201,15 @@ interface PendingText {
   readonly offset: number;
   text: string;
   emittedAt?: string;
+}
+
+export interface BackgroundRounds {
+  readonly threadId: string | null;
+  readonly rounds: readonly {
+    readonly run: ThreadRunSummaryRecord;
+    readonly title: string | null;
+    readonly startedBy: ThreadBackgroundRounds[number]["startedBy"];
+  }[];
 }
 
 interface WatchedExecutionRun {
@@ -459,10 +488,13 @@ export class ProductThreadGatewayAdapter
             PORT_ERROR_CODES.NOT_AUTHORITATIVE,
             "THREAD_BACKGROUND_WORK_NOT_INSTALLED",
           );
-        const work = await this.#dependencies.backgroundWork.read();
+        const [work, rounds] = await Promise.all([
+          this.#dependencies.backgroundWork.read(),
+          this.#roundsInBackground(ownerId, agentId),
+        ]);
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.background_work_snapshot"),
-          payload: { work, generatedAt },
+          payload: { work, rounds, generatedAt },
         });
       }
       case "thread.task_tree": {
@@ -576,6 +608,7 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map<string, readonly MessageMemoryNoticeV3[]>();
+        const rounds = await this.#progress(ownerId, agentId, result.thread, result.runs);
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.detail_snapshot"),
           payload: {
@@ -596,10 +629,10 @@ export class ProductThreadGatewayAdapter
               files: files.get(message.id) ?? [],
               memoryNotices: memoryNotices.get(message.id) ?? [],
             })),
-            runs: result.runs.map(({ setAside: _setAside, ...run }) => ({
-              ...run,
-              runId: run.runId,
-            })),
+            runs: result.runs.flatMap(({ setAside: _setAside, ...run }) => {
+              const progress = rounds.get(run.runId);
+              return progress ? [{ ...run, progress }] : [];
+            }),
             nextSequence,
             snapshotRef,
             generatedAt,
@@ -736,6 +769,29 @@ export class ProductThreadGatewayAdapter
     }
   }
 
+  async #saidBefore(
+    listRuns: () => ReturnType<ThreadRepositoryPort["listRuns"]>,
+    writing: readonly { readonly runId: string; readonly itemId: string }[],
+  ): Promise<PendingText[]> {
+    const { saidWords } = this.#dependencies;
+    if (!saidWords) return [];
+    const said: PendingText[] = [];
+    for (const { runId, status } of await listRuns()) {
+      if (TERMINAL_RUN_STATUSES.has(status)) continue;
+      const words = (await saidWords(runId)).flatMap(({ timestamp, text }) => {
+        const { answer } = splitRecallCitations(text);
+        return answer
+          ? [{ runId, itemId: executionMessageItemId(runId, timestamp), offset: 0, text: answer }]
+          : [];
+      });
+      const shown = words.findIndex(({ itemId }) =>
+        writing.some((current) => current.runId === runId && current.itemId === itemId),
+      );
+      said.push(...(shown < 0 ? words : words.slice(0, shown)));
+    }
+    return said;
+  }
+
   async *watchExecution(input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly subscription: ThreadExecutionEventsSubscription;
@@ -777,7 +833,8 @@ export class ProductThreadGatewayAdapter
         else pendingTexts.push({ ...text });
       } else pendingTexts.push({ ...text });
     };
-    for (const current of live?.current(threadId) ?? [])
+    const writing = live?.current(threadId) ?? [];
+    for (const current of writing)
       queueText({ runId: current.runId, itemId: current.itemId, offset: 0, text: current.text });
     for (const current of live?.toolContents(threadId) ?? [])
       queueText({
@@ -860,6 +917,12 @@ export class ProductThreadGatewayAdapter
       return false;
     };
     try {
+      pendingTexts.unshift(
+        ...(await this.#saidBefore(
+          () => this.#dependencies.repository.listRuns(ownerId, agentId, threadId),
+          writing,
+        )),
+      );
       while (!input.signal?.aborted) {
         while (pendingTexts.length) {
           const text = pendingTexts.shift();
@@ -933,9 +996,16 @@ export class ProductThreadGatewayAdapter
             });
             const settled =
               terminal && !observation.resourcesPending && observation.nextChangeAt === null;
+            const waitsFor =
+              run.status === "accepted"
+                ? ((await this.#progress(ownerId, agentId, thread, [run])).get(run.runId)
+                    ?.waitedForRunId ?? null)
+                : null;
             const steps = threadCommandFingerprint({
               revision: run.revision,
               status: run.status,
+              setAside: run.setAside,
+              waitsFor,
               traceSequence: observation.traceSequence,
               checkpointRevision: observation.checkpointRevision,
               liveRevision: observation.liveRevision,
@@ -978,7 +1048,11 @@ export class ProductThreadGatewayAdapter
                   break;
                 from = page.nextSequence;
               }
+              const progress = (await this.#progress(ownerId, agentId, thread, [run])).get(
+                run.runId,
+              );
               if (input.signal?.aborted) return;
+              if (!progress) continue;
               yield message(
                 {
                   threadId,
@@ -988,6 +1062,7 @@ export class ProductThreadGatewayAdapter
                   afterSequence,
                   traceSequence: observation.traceSequence,
                   records,
+                  progress,
                   observedAt: this.#dependencies.clock.now(),
                 },
                 "thread.execution_records",
@@ -1017,6 +1092,70 @@ export class ProductThreadGatewayAdapter
       unsubscribe?.();
       input.signal?.removeEventListener("abort", onAbort);
     }
+  }
+
+  async #roundsInBackground(ownerId: OwnerId, agentId: AgentId): Promise<ThreadBackgroundRounds> {
+    const found = await this.#dependencies.backgroundWork?.roundsInBackground();
+    if (!found?.threadId || found.rounds.length === 0) return [];
+    const thread = await this.#dependencies.repository.read(
+      ownerId,
+      agentId,
+      createThreadId(found.threadId),
+    );
+    if (!thread) return [];
+    const progress = await this.#progress(
+      ownerId,
+      agentId,
+      thread,
+      found.rounds.map(({ run }) => run),
+    );
+    return found.rounds.flatMap(({ run, title, startedBy }) => {
+      const line = progress.get(run.runId);
+      return line
+        ? [
+            {
+              runId: run.runId,
+              threadId: thread.id,
+              revision: run.revision,
+              status: run.status,
+              title,
+              startedBy,
+              progress: { ...line, inBackground: true },
+            },
+          ]
+        : [];
+    });
+  }
+
+  async #progress(
+    ownerId: OwnerId,
+    agentId: AgentId,
+    thread: Pick<ProductThread, "id" | "answerLocale">,
+    runs: readonly Pick<ThreadRunSummaryRecord, "runId" | "revision" | "status" | "background">[],
+  ): Promise<ReadonlyMap<string, ThreadRoundProgress>> {
+    if (runs.length === 0) return new Map();
+    const { execution, repository } = this.#dependencies;
+    if (execution?.progress)
+      return execution.progress({
+        ownerId,
+        agentId,
+        threadId: thread.id,
+        answerLocale: thread.answerLocale,
+        runs,
+      });
+    const facts = await repository.readRoundFacts({
+      ownerId,
+      agentId,
+      runIds: runs.map(({ runId }) => runId),
+    });
+    return new Map(
+      runs.flatMap((run) => {
+        const fact = facts.find(({ runId }) => runId === run.runId);
+        return fact
+          ? [[run.runId, roundProgress(run, fact, [], thread.answerLocale)] as const]
+          : [];
+      }),
+    );
   }
 
   async #executeCommand(

@@ -492,8 +492,28 @@ def apple_push_target(target):
     return policy, [{'ref': secret['ref'], 'version': secret['version'], 'purpose': APPLE_PUSH_SECRET_PURPOSE, 'scope': APPLE_PUSH_SECRET_SCOPE}]
 
 
-def secret_references_target(app_connections, apple_push=None):
-    secrets = app_connections_target(app_connections)[1] + apple_push_target(apple_push)[1]
+PROJECTS_GITHUB_SECRET_PURPOSE = 'projects-github'
+PROJECTS_GITHUB_SECRET_SCOPE = 'agent'
+
+
+def projects_github_target(target):
+    if target is None:
+        return None, []
+    reference = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}')
+    secret = target.get('secret') if isinstance(target, dict) else None
+    valid = (
+        isinstance(target, dict) and set(target) == {'appId', 'secret'}
+        and isinstance(target['appId'], str) and re.fullmatch(r'[1-9][0-9]{0,18}', target['appId'])
+        and isinstance(secret, dict) and set(secret) == {'ref', 'version'}
+        and all(isinstance(secret[key], str) and reference.fullmatch(secret[key]) for key in ('ref', 'version'))
+    )
+    if not valid:
+        refuse('PACKET_PROJECTS_GITHUB_TARGET_INVALID', target)
+    return {'secretRef': secret['ref'], 'appId': target['appId']}, [{'ref': secret['ref'], 'version': secret['version'], 'purpose': PROJECTS_GITHUB_SECRET_PURPOSE, 'scope': PROJECTS_GITHUB_SECRET_SCOPE}]
+
+
+def secret_references_target(app_connections, apple_push=None, projects_github=None):
+    secrets = app_connections_target(app_connections)[1] + apple_push_target(apple_push)[1] + projects_github_target(projects_github)[1]
     if len({secret['ref'] for secret in secrets}) != len(secrets):
         refuse('PACKET_SECRET_REFERENCE_DUPLICATE', secrets)
     return json.dumps(secrets, separators=(',', ':'), ensure_ascii=False)
@@ -526,7 +546,6 @@ def mailbox_target(target):
 JUDGMENT_KINDS_SOURCE = REPO / 'packages/application/src/ports/judgment.ts'
 JUDGMENT_SETTINGS = {
     'modelRef': lambda value: isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}', value),
-    'reasonFirst': lambda value: type(value) is bool,
     'minConfidence': lambda value: type(value) is int and 0 <= value <= 1000,
     'timeoutMs': lambda value: type(value) is int and 500 <= value <= 60000,
 }
@@ -551,13 +570,14 @@ def judgments_target(target):
     return target
 
 
-def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None, judgments=None):
+def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None, judgments=None, projects_github=None):
     optional = {
         'appConnections': app_connections_target(app_connections)[0],
         'applePush': apple_push_target(apple_push)[0],
         'operator': operator_target(operator),
         'mailbox': mailbox_target(mailbox),
         'judgments': judgments_target(judgments),
+        'projectsGithub': projects_github_target(projects_github)[0],
     }
     additions = {**computers_target(target), **{key: value for key, value in optional.items() if value is not None}}
     return json.dumps(additions, separators=(',', ':'), ensure_ascii=False)
@@ -652,8 +672,8 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_PUBLIC_FETCH_BYTES': targets['publicFetchMaximumBytes'],
         'TARGET_EMBEDDING_JSON': embedding_target(targets.get('embedding')),
         'TARGET_SPEECH_JSON': speech_target(targets.get('speech')),
-        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments')),
-        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush')),
+        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments'), targets.get('projectsGithub')),
+        'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub')),
         'TARGET_HTTP_SOCKET_JSON': json.dumps((instance.get('door') or {}).get('socket')),
         'TARGET_RUNTIME_DIRECTORY_JSON': json.dumps('/var/lib/himawari/state/runtime/' + label + '-' + date.replace('-', '') if (instance.get('door') or {}).get('socket') else None),
         'STARTUP_READY_BUDGET_MS': startup_ready_budget(instance, git('show', commit + ':' + WORKER_SERVICE_MAIN)),

@@ -49,6 +49,7 @@ import type {
   MemoryReminderStorePort,
   MemoryReviewStorePort,
   MissedRecordStorePort,
+  ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
@@ -65,6 +66,7 @@ import type {
   ProactiveStorePort,
   ProductMemoryStatePort,
   ProductStateRepositoryPort,
+  ProjectGithubStorePort,
   ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
@@ -730,6 +732,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.acceptance();
   }
 
+  projectGithub(): ProjectGithubStorePort {
+    return this.durable.projectGithub();
+  }
+
   projects(): ProjectStorePort {
     return this.durable.projects();
   }
@@ -852,6 +858,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerTimeZones(): OwnerTimeZoneStorePort {
     return this.durable.ownerTimeZones();
+  }
+
+  modelAvailability(): ModelAvailabilityStorePort {
+    return this.durable.modelAvailability();
   }
 
   cacheKeepalive(): CacheKeepaliveStorePort {

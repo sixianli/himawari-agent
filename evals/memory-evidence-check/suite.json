@@ -16,13 +16,12 @@
     "packages/application/src/services/memory-evidence-judgment.ts",
     "packages/application/src/services/judgment-answer.ts",
     "packages/runtime-pi/src/pi-judge.ts",
-    "scripts/evals/claude-judge.ts"
+    "scripts/evals/judge-under-test.ts"
   ],
   "prompts": [
     "authorization.memory-meaning-question",
     "authorization.memory-store-file-question",
-    "authorization.memory-passage-question",
-    "judgment.answer"
+    "authorization.memory-passage-question"
   ],
   "judges": ["scripts/evals/memory-evidence-live.eval.ts"],
   "weekly": true,

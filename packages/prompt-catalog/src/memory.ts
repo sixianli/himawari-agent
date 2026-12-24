@@ -45,7 +45,7 @@ export const MEMORY_IMPORT_DUPLICATE_QUESTION = fixedPrompt({
   usedBy: ["packages/application/src/services/memory-import-duplicates.ts"],
   layer: "background",
   output: "structured-choice",
-  parser: "parseJudgmentOfEach",
+  parser: "parseJudgment",
   text: [
     "existing 是主人已经存下的记忆，每条有 id 和 text；candidates 是主人这次想导入的记忆，每条也有 id 和 text。",
     "这道题对 candidates 里的每一条各问一次：existing 里有没有说的是同一件事的记忆？有就选那条记忆的 id，没有就选 none。",
@@ -61,7 +61,7 @@ export const MEMORY_IMPORT_CONFLICT_QUESTION = fixedPrompt({
   usedBy: ["packages/application/src/services/memory-import-duplicates.ts"],
   layer: "background",
   output: "structured-choice",
-  parser: "parseJudgmentOfEach",
+  parser: "parseJudgment",
   text: [
     "existing 是主人亲口说过、已经存下的记忆，每条有 id 和 text；candidates 是主人发来的一份文件里写的，每条也有 id 和 text。",
     "这道题对 candidates 里的每一条各问一次：existing 里有没有和它对不上的记忆？有就选那条记忆的 id，没有就选 none。",

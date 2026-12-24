@@ -1,11 +1,10 @@
-import {
-  ACTION_RULE_IDS,
-  type ActionLedgerEntry,
-  type PayloadProtectorPort,
-  type PayloadStorePort,
-  type RunExecutionSourcePort,
-  type ThreadArtifactScope,
-  type ThreadArtifactStorePort,
+import type {
+  ActionLedgerEntry,
+  PayloadProtectorPort,
+  PayloadStorePort,
+  RunExecutionSourcePort,
+  ThreadArtifactScope,
+  ThreadArtifactStorePort,
 } from "@himawari-agent/application";
 import {
   ACTION_REMOVES_THING,
@@ -22,16 +21,7 @@ import {
 import { INBOX_EVENT_MESSAGE_PREFIX } from "./context-external-content.js";
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
 import { looksLikeCredential } from "./production-memory-classification.js";
-import {
-  MEMORY_FORGET_CAPABILITY_REF,
-  MEMORY_SAVE_CAPABILITY_REF,
-  MEMORY_UPDATE_CAPABILITY_REF,
-} from "./production-memory-write.js";
-
-export interface ActionEntryTarget {
-  readonly text: string;
-  readonly before: string | null;
-}
+import { projectMergeBasisNote } from "./project-merge-entry.js";
 
 export interface ActionEntrySource {
   readonly label: Wording;
@@ -50,9 +40,6 @@ export interface ActionEntryFile {
 
 export interface ActionEntryDetails {
   readonly runId: string;
-  readonly ask: string | null;
-  readonly target: ActionEntryTarget | null;
-  readonly basisNote: Wording | null;
   readonly file: ActionEntryFile | null;
   readonly name: Wording | null;
   readonly thing: ActionThing | null;
@@ -85,12 +72,6 @@ export const ACTION_TARGET_CHARACTERS = 2000;
 export const ACTION_FACT_LIMIT = 8;
 export const ACTION_FACT_CHARACTERS = 400;
 
-const MEMORY_ACTIONS: ReadonlySet<string> = new Set([
-  MEMORY_SAVE_CAPABILITY_REF,
-  MEMORY_UPDATE_CAPABILITY_REF,
-  MEMORY_FORGET_CAPABILITY_REF,
-]);
-
 const SOURCE_FALLBACK: Readonly<Record<string, Wording>> = {
   user_message: { zh: "你在对话里说", en: "You said in the chat", ja: "チャットであなたが言った" },
   schedule: { zh: "定时到点后", en: "When a timer went off", ja: "タイマーの時刻になって" },
@@ -114,41 +95,6 @@ const GRANTS: Readonly<Partial<Record<string, Wording>>> = {
     ja: "「もう聞かない」で許可したとおり",
   },
 };
-
-const BUILT_IN_RULE_NOTES: ReadonlyMap<string, Wording> = new Map([
-  [
-    ACTION_RULE_IDS.preauthorizeOwnerData,
-    {
-      zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。",
-      en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.",
-      ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。",
-    },
-  ],
-  [
-    ACTION_RULE_IDS.preauthorizeHimawariSideAfterExternalContent,
-    {
-      zh: "只动 Himawari 自己这边，能撤回，这类事默认直接做。",
-      en: "It only touches Himawari's own side and can be undone, so it is done without asking.",
-      ja: "Himawari 側だけを扱い、取り消せるため、確認せずに行います。",
-    },
-  ],
-  [
-    ACTION_RULE_IDS.preauthorizeOwnerIntentConfirmed,
-    {
-      zh: "是你明说要做的，能撤回，只动你自己的数据，核对过就直接做。",
-      en: "You asked for it, it can be undone and only touches your own data, so it was done once checked.",
-      ja: "あなたが頼んだことで、取り消せて、自分のデータだけなので、確認のうえ行いました。",
-    },
-  ],
-  [
-    ACTION_RULE_IDS.preauthorizeOwnTaskCancel,
-    {
-      zh: "停掉的是这一轮自己开的任务，可以重开，这类事默认直接做。",
-      en: "It stopped a task this round started itself, which can be restarted, so it is done without asking.",
-      ja: "このラウンドが自分で始めたタスクを止めただけで、再開できるため、確認せずに行います。",
-    },
-  ],
-]);
 
 function clipLines(text: string, limit: number): string {
   const characters = Array.from(
@@ -234,12 +180,6 @@ export class ActionEntryDescriber {
     const fromOwner = source?.sourceType === "user_message" && ask !== null;
     return {
       runId: entry.runId,
-      ask,
-      target:
-        read && MEMORY_ACTIONS.has(entry.capabilityRef)
-          ? { text: read.text.zh, before: read.before?.zh ?? null }
-          : null,
-      basisNote: this.#basisNote(entry),
       file,
       name: ACTION_THING_NAMES.get(entry.capabilityRef) ?? null,
       thing: thing ? { ...thing, live } : null,
@@ -337,12 +277,9 @@ export class ActionEntryDescriber {
   }
 
   #grant(entry: ActionLedgerEntry): Wording | null {
+    const merged = projectMergeBasisNote(entry);
+    if (merged) return merged;
     return entry.basis === null ? null : (GRANTS[entry.basis] ?? null);
-  }
-
-  #basisNote(entry: ActionLedgerEntry): Wording | null {
-    if (entry.basis !== "rule" || entry.basisRef === null) return null;
-    return BUILT_IN_RULE_NOTES.get(entry.basisRef) ?? null;
   }
 }
 
