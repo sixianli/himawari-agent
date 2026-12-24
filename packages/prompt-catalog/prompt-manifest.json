@@ -245,9 +245,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "6d2bb696b662bda6871627b505f83bdb3b9223fe89c506044d2fbba506fbcb63",
-    "changedIn": "ADR 0400",
-    "reason": "做事一节末尾加四句：走不通先换路；几种办法里有不用用户动手的就先做；交之前自己打开看过、跑过；小事拿不准选最合理的做完再说选了什么"
+    "sha256": "2c6ce99474c9411b013d43a610cff487d599df9053c60e28a04e156703cea815",
+    "changedIn": "",
+    "reason": ""
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -2470,9 +2470,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.open-subthread": {
-    "sha256": "fdc33185ac641a009bac483d40bf813faac305b7d15ffde1ab2643a4df361589",
-    "changedIn": "ADR 0379",
-    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
+    "sha256": "a1a7d291f5be35cc0b8007eb32470f66d5ad8e0b521a08b0ff3c5e2dc0d62b2a",
+    "changedIn": "ADR 0369",
+    "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
   },
   "tools.owner-tell": {
     "sha256": "003883c3c402e970fe5861093eb06e7a41ad9b71860e564e9d2f8a08edf2df8f",
