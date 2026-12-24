@@ -10,6 +10,11 @@ import {
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  createProductionModelEgress,
+  flushSensitiveInterceptions,
+  productionSensitiveInterceptionRecorder,
+} from "../../apps/agent-service/src/production-model-egress.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-sensitive-log");
@@ -110,6 +115,47 @@ describe("[SI-1] sensitive interception records", () => {
       count,
     };
   }
+
+  it("[I-261224-jhvy] still hides a password named before a restart when it comes back with no label near it", async () => {
+    const said = async (repository: SqliteProductStateRepository, content: string) => {
+      const egress = createProductionModelEgress(
+        {
+          secretReferences: [{ ref: "payload-key", version: "v1", purpose: "payload-encryption" }],
+        } as never,
+        { keys: { resolve: async () => new TextEncoder().encode("payload-key") } } as never,
+        productionSensitiveInterceptionRecorder(repository),
+      );
+      let sent = "";
+      const fetch = egress
+        .exchange({ ...scope, threadId: THREAD_ID, source: "chat", purpose: "chat" })
+        .wrapFetch(async (_input: string, init?: { method?: string; body?: unknown }) => {
+          sent = String(init?.body);
+        });
+      await fetch("https://gateway.invalid/v1/chat/completions", {
+        method: "POST",
+        body: JSON.stringify({ model: "m", messages: [{ role: "user", content }] }),
+      });
+      await flushSensitiveInterceptions(repository);
+      return JSON.parse(sent).messages[0].content as string;
+    };
+    const { repository, stateRoot, databasePath } = await open();
+    expect(await said(repository, "密码：hunter2abc9")).toMatch(/^密码：\[密码#[a-z]{8}\]$/u);
+    await repository.close();
+    const restarted = await SqliteProductStateRepository.open({
+      stateRoot,
+      databasePath,
+      minimumFreeBytes: 0,
+      now: () => T1,
+    });
+    try {
+      expect(await said(restarted, "再用 hunter2abc9 登录")).toMatch(
+        /^再用 \[密码#[a-z]{8}\] 登录$/u,
+      );
+      expect(await said(restarted, "再用 hunter3abc9 登录")).toBe("再用 hunter3abc9 登录");
+    } finally {
+      await restarted.close();
+    }
+  });
 
   it("[I-261224-jhvy] gives back each saved password fingerprint once, for that agent only", async () => {
     const { repository, store } = await open();
