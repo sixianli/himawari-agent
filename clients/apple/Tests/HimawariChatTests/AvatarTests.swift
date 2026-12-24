@@ -111,7 +111,7 @@ struct AvatarTests {
     }
 
     @Test func iconsUseOnlyWhiteAndTheirDarkOutline() throws {
-        for mood in AvatarMood.allCases where mood != .idle {
+        for mood in AvatarMood.allCases where mood.showsSymbol {
             for moment in [0.3, 1.1, 2.4] {
                 let image = try #require(AvatarPainter.symbol(for: mood, time: moment + 4, moodTime: moment, side: 128))
                 let bytes = pixels(image)
@@ -157,6 +157,115 @@ struct AvatarTests {
             context?.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         }
         return bytes
+    }
+
+    private func errands(_ motion: AvatarMotion, seconds: Double) -> [AvatarErrandPose?] {
+        (0 ..< Int(seconds * 30)).map { _ in motion.step(1.0 / 30).errand }
+    }
+
+    @Test func workingShowsABeeInsteadOfAnIcon() {
+        #expect(!AvatarMood.working.showsSymbol)
+        #expect(AvatarPainter.symbol(for: .working, time: 1, moodTime: 1, side: 64) == nil)
+        let motion = AvatarMotion(mood: .working, seed: 7)
+        #expect(errands(motion, seconds: 3).contains { ($0?.bee.position.z ?? -1) > 1 }, "no bee came out in front of the flower")
+        for mood in AvatarMood.allCases where mood != .working {
+            #expect(errands(AvatarMotion(mood: mood, seed: 7), seconds: 3).allSatisfy { $0 == nil }, "a bee flies during \(mood)")
+        }
+    }
+
+    @Test func theBeeGoesHomeWithinASecondOfTheWorkEnding() {
+        for worked in [0.5, 2.0, 3.6, 5.0] {
+            let motion = AvatarMotion(mood: .working, seed: 7)
+            #expect(errands(motion, seconds: worked).last.flatMap { $0 } != nil)
+            motion.set(.answering)
+            #expect(errands(motion, seconds: 1).last.flatMap { $0 } == nil, "the bee is still out a second after \(worked)s of work ended")
+        }
+    }
+
+    @Test func theBeeFliesWithoutJumping() {
+        let motion = AvatarMotion(mood: .working, seed: 7)
+        var places = errands(motion, seconds: 16).compactMap { $0?.bee.position }
+        motion.set(.thinking)
+        places += errands(motion, seconds: 1).compactMap { $0?.bee.position }
+        let steps = zip(places, places.dropFirst()).map { a, b in (((b - a) * (b - a)).sum()).squareRoot() }
+        #expect((steps.max() ?? 9) < 0.4, "the bee jumped \(steps.max() ?? 0) in one frame")
+    }
+
+    @Test func theBeeChangesWhatItCarriesOnItsNextTripNotInMidAir() {
+        let motion = AvatarMotion(mood: .working, seed: 7)
+        motion.carry(.web)
+        #expect(Set(errands(motion, seconds: 1).compactMap { $0?.gift?.cargo }) == [.web])
+        motion.carry(.mail)
+        #expect(Set(errands(motion, seconds: 3).compactMap { $0?.gift?.cargo }) == [.web], "what the bee carries turned into something else in mid-air")
+        let next = errands(motion, seconds: 7).compactMap { $0?.gift?.cargo }
+        #expect(next.last == .mail, "the bee never fetched what the new tool works on")
+    }
+
+    @Test func aStillFlowerShowsTheBeeHoldingWhatItFetched() throws {
+        for cargo in AvatarCargo.allCases {
+            let motion = AvatarMotion(mood: .working, seed: 7)
+            motion.carry(cargo)
+            let errand = try #require(motion.settled().errand)
+            #expect(errand.gift?.cargo == cargo)
+            #expect(errand.bee.position.z > 1, "the still bee is hidden behind the flower")
+        }
+        #expect(AvatarMotion(mood: .thinking, seed: 7).settled().errand == nil)
+    }
+
+    private func drawn(_ node: SCNNode) -> (nodes: Int, triangles: Int) {
+        guard !node.isHidden else { return (0, 0) }
+        let own = node.geometry.map { shape in (1, shape.elements.map(\.primitiveCount).reduce(0, +)) } ?? (0, 0)
+        return node.childNodes.map(drawn).reduce(own) { ($0.0 + $1.0, $0.1 + $1.1) }
+    }
+
+    @Test func theBeeCostsAtMostFortyPercentMoreToDrawAndNothingWhenItIsAway() {
+        let scene = AvatarScene(pixels: 108)
+        let motion = AvatarMotion(mood: .idle, seed: 7)
+        scene.apply(motion.step(1.0 / 30))
+        let before = drawn(scene.scene.rootNode)
+        for cargo in AvatarCargo.allCases {
+            motion.carry(cargo)
+            motion.set(.working)
+            var most = (nodes: 0, triangles: 0)
+            for _ in 0 ..< 240 {
+                scene.apply(motion.step(1.0 / 30))
+                let now = drawn(scene.scene.rootNode)
+                most = (max(most.nodes, now.nodes), max(most.triangles, now.triangles))
+            }
+            #expect(most.nodes > before.nodes, "no bee was drawn")
+            #expect(most.nodes <= before.nodes * 7 / 5, "\(cargo): \(most.nodes) shapes against \(before.nodes) without the bee")
+            #expect(most.triangles <= before.triangles * 7 / 5, "\(cargo): \(most.triangles) triangles against \(before.triangles) without the bee")
+            motion.set(.idle)
+            for _ in 0 ..< 90 { scene.apply(motion.step(1.0 / 30)) }
+            #expect(drawn(scene.scene.rootNode).nodes == before.nodes, "\(cargo): something is still drawn after the bee left")
+        }
+    }
+
+    @Test func workingRepaintsTheFaceInFewerThanHalfOfTheFrames() {
+        let scene = AvatarScene(pixels: 108)
+        let motion = AvatarMotion(mood: .working, seed: 7)
+        let frames = 60 * AvatarMotion.framesPerSecond
+        for _ in 0 ..< frames { scene.apply(motion.step(1.0 / Double(AvatarMotion.framesPerSecond))) }
+        #expect(scene.facePaints < frames / 2, "working repainted the face \(scene.facePaints) times in \(frames) frames")
+    }
+
+    @Test func theBeeCarriesWhatTheToolInUseWorksOn() {
+        let carried: (String?) -> AvatarCargo = { AvatarCargo.fetched(by: $0) }
+        #expect(["web_search", "web_fetch", "browser"].map(carried) == [.web, .web, .web])
+        #expect(carried("mail_read") == .mail)
+        #expect(["write", "edit", "workspace_file_apply"].map(carried) == [.file, .file, .file])
+        #expect(["memory_search", "bash", "read", "mail_send", "a_tool_added_later"].map(carried) == [.pollen, .pollen, .pollen, .pollen, .pollen])
+        #expect(carried(nil) == .pollen)
+    }
+
+    @Test func theChatHandsTheBeeTheToolThatIsRunningNow() {
+        let step: (String) -> ProcessStep = { tool in
+            ProcessStep(id: tool, title: "在网上搜大阪", icon: .chosen("world-search"), phase: .started, startedAt: .distantPast, endedAt: .distantPast, tool: tool)
+        }
+        #expect(AvatarCargo.chat(line: .working(current: step("mail_read"), setback: step("web_search"))) == .mail)
+        #expect(AvatarCargo.chat(line: .working(current: step("memory_search"), setback: nil)) == .pollen, "the bee followed the wording, not the tool")
+        #expect(AvatarCargo.chat(line: .thinking) == .pollen)
+        #expect(AvatarCargo.chat(line: nil) == .pollen)
     }
 
     @Test func theChatPicksTheMoodFromWhatIsHappening() {
@@ -256,6 +365,23 @@ struct AvatarPlaybackTests {
         #expect(try shapes(in: view) != idle, "a still flower kept showing the old mood")
     }
 
+    @Test func aStillFlowerShowsWhatTheBeeNowCarries() throws {
+        let (view, driver) = flower(.working)
+        AvatarPlayback.run(view, driver: driver, still: true, shown: true)
+        Self.draw(0 ..< 2, with: driver)
+        let pollen = try shapes(in: view)
+
+        driver.want(.working, carrying: .pollen)
+        AvatarPlayback.run(view, driver: driver, still: true, shown: true)
+        Self.draw(2 ..< 3, with: driver)
+        #expect(try shapes(in: view) == pollen, "a still flower changed although nothing changed")
+
+        driver.want(.working, carrying: .web)
+        AvatarPlayback.run(view, driver: driver, still: true, shown: true)
+        Self.draw(3 ..< 4, with: driver)
+        #expect(try shapes(in: view) != pollen, "a still flower kept showing the thing carried for the tool before")
+    }
+
     @Test func openingAndClosingPagesWhileTheFlowerIsDrawnDoesNotCrash() async throws {
         let (view, driver) = flower(.answering)
         let frames = FrameCount()
@@ -268,7 +394,7 @@ struct AvatarPlaybackTests {
         }
         var turn = 0
         while frames.drawn < enough || turn < enough {
-            driver.want(AvatarMood.allCases[turn % AvatarMood.allCases.count])
+            driver.want(AvatarMood.allCases[turn % AvatarMood.allCases.count], carrying: AvatarCargo.allCases[turn % AvatarCargo.allCases.count])
             AvatarPlayback.run(view, driver: driver, still: turn.isMultiple(of: 2), shown: true)
             turn += 1
             await Task.yield()
@@ -300,7 +426,7 @@ struct AvatarPlaybackTests {
 
     @Test func onScreenTheFlowerStopsWhenPagesCoverItAndMovesAgainWhenTheyClose() async throws {
         _ = NSApplication.shared
-        let host = NSHostingView(rootView: AvatarCanvas(mood: .thinking, still: false, pixels: 174))
+        let host = NSHostingView(rootView: AvatarCanvas(mood: .thinking, cargo: .pollen, still: false, pixels: 174))
         host.frame = NSRect(x: 0, y: 0, width: 87, height: 87)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -311,7 +437,7 @@ struct AvatarPlaybackTests {
         let view = try #require(surface(in: host))
 
         for _ in 0 ..< 3 {
-            host.rootView = AvatarCanvas(mood: .thinking, still: false, pixels: 174)
+            host.rootView = AvatarCanvas(mood: .thinking, cargo: .pollen, still: false, pixels: 174)
             var last = try shapes(in: view)
             var moves = 0
             let moving = try await waitUntil {
@@ -323,7 +449,7 @@ struct AvatarPlaybackTests {
             #expect(moving, "the flower on screen does not move")
             #expect(view.isPlaying)
 
-            host.rootView = AvatarCanvas(mood: .thinking, still: true, pixels: 174)
+            host.rootView = AvatarCanvas(mood: .thinking, cargo: .pollen, still: true, pixels: 174)
             let stopped = try await waitUntil { !view.isPlaying && !view.rendersContinuously }
             #expect(stopped, "a covered flower keeps being drawn")
         }
