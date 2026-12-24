@@ -21,6 +21,12 @@ public struct HerPage: View {
 
     enum Page: Hashable {
         case memory
+        case skills
+        case skill(String)
+        case skillText(String)
+        case skillFile(String, String)
+        case skillVersions(String)
+        case skillVersion(String, Int)
         case personalization
         case notifications
         case voice
@@ -51,7 +57,10 @@ public struct HerPage: View {
         case changelog
         case name
         case model
+        case refusedModels
         case refusedModel(String)
+        case modelJobs
+        case modelJob(String)
         case appearance
         case bubbleColor
         case chatText
@@ -72,6 +81,12 @@ public struct HerPage: View {
         var screen: String {
             switch self {
             case .memory: "memory"
+            case .skills: "skills"
+            case .skill: "skill"
+            case .skillText: "skill-text"
+            case .skillFile: "skill-file"
+            case .skillVersions: "skill-versions"
+            case .skillVersion: "skill-version"
             case .personalization: "personalization"
             case .notifications: "notifications"
             case .voice: "voice"
@@ -102,7 +117,10 @@ public struct HerPage: View {
             case .changelog: "changelog"
             case .name: "name"
             case .model: "model"
+            case .refusedModels: "refused-models"
             case .refusedModel: "refused-model"
+            case .modelJobs: "model-jobs"
+            case .modelJob: "model-job"
             case .appearance: "appearance"
             case .bubbleColor: "bubble-color"
             case .chatText: "chat-text"
@@ -125,6 +143,7 @@ public struct HerPage: View {
 
     @State private var settings: SettingsStore
     @State private var memory: MemoryStore
+    @State private var skills: SkillsStore
     @State private var quietHours: QuietHoursStore
     @State private var timers: TimersStore
     @State private var mailbox: MailboxStore
@@ -181,11 +200,20 @@ public struct HerPage: View {
         opensMemoryBatch: [String]? = nil,
         opensDataExport: Bool = false,
         opensModels: Bool = false,
+        opensSkill: String? = nil,
         opensDoneActions: Bool = false,
         tasks: (() -> AnyView)? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
-        _path = State(initialValue: opensDevices ? [.devices] : opensDataExport ? [.yourData, .exportData] : opensMemoryBatch != nil ? [.memory] : opensModels ? [.model] : opensDoneActions ? [.doneActions] : [])
+        let opened: [Page] =
+            if opensDevices { [.devices] }
+            else if opensDataExport { [.yourData, .exportData] }
+            else if opensMemoryBatch != nil { [.memory] }
+            else if opensModels { [.model] }
+            else if let opensSkill { [.skill(opensSkill)] }
+            else if opensDoneActions { [.doneActions] }
+            else { [] }
+        _path = State(initialValue: opened)
         self.highlightsDevice = highlightsDevice
         self.opensDataExport = opensDataExport
         memoryOpening = opensMemoryBatch.map { .batch($0) }
@@ -193,11 +221,12 @@ public struct HerPage: View {
         server = api.http.currentCredentials?.origin.absoluteString
         _settings = State(initialValue: SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey)))
         _memory = State(initialValue: MemoryStore(gateway: gateway))
+        _skills = State(initialValue: SkillsStore(gateway: gateway))
         _quietHours = State(initialValue: QuietHoursStore(gateway: gateway))
         _timers = State(initialValue: TimersStore(gateway: gateway))
         _mailbox = State(initialValue: MailboxStore(gateway: gateway))
         _doneActions = State(initialValue: DoneActionsStore(gateway: gateway))
-        _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }))
+        _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() }))
         _files = State(initialValue: OwnerFilesStore(gateway: gateway, api: api))
         _connections = State(initialValue: ConnectionsStore(gateway: gateway))
         _chatApps = State(initialValue: ChatAppsStore(gateway: gateway))
@@ -246,9 +275,10 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), messageOpener: DeveloperMessageOpener? = nil, path: [Page] = []) {
+    init(settings: SettingsStore, memory: MemoryStore, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), messageOpener: DeveloperMessageOpener? = nil, path: [Page] = []) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
+        _skills = State(initialValue: skills ?? SkillsStore(shelf: nil))
         _quietHours = State(initialValue: quietHours)
         _timers = State(initialValue: timers ?? TimersStore(timers: nil))
         _doneActions = State(initialValue: doneActions ?? DoneActionsStore(snapshot: nil))
@@ -386,7 +416,7 @@ public struct HerPage: View {
     private func destination(_ page: Page) -> some View {
         switch page {
         case .personalization:
-            PersonalizationPage(personal: personal)
+            PersonalizationPage(personal: personal, skills: skills)
         case .voice:
             if let listening {
                 VoicePage(listening: listening, openListening: openListening, openVoiceprint: openVoiceprint)
@@ -406,6 +436,8 @@ public struct HerPage: View {
                 rulesShownElsewhere: Set(quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion:
+            SkillPages(store: skills, page: page, talk: talk) { path.leave(page) }
         case .notifications:
             NotificationsPage(store: quietHours) { path.leave(page) }
         case .agent(let id):
@@ -484,9 +516,15 @@ public struct HerPage: View {
         case .name:
             NamePage(store: personal) { path.leave(page) }
         case .model:
-            ModelPage(store: personal) { path.leave(page) }
+            ModelPage(store: personal)
+        case .refusedModels:
+            RefusedModelsPage(store: personal)
         case .refusedModel(let ref):
             RefusedModelPage(store: personal, modelRef: ref)
+        case .modelJobs:
+            ModelJobsPage(store: personal)
+        case .modelJob(let job):
+            ModelJobPage(store: personal, job: job)
         case .appearance:
             AppearancePage()
         case .bubbleColor:
@@ -528,6 +566,7 @@ public struct HerPage: View {
     private func load() async {
         async let settingsLoaded: Void = settings.load()
         async let memoryLoaded: Void = memory.load()
+        async let skillsLoaded: Void = skills.load()
         async let quietLoaded: Void = quietHours.load()
         async let timersLoaded: Void = timers.load()
         async let mailboxLoaded: Void = mailbox.load()
@@ -539,6 +578,6 @@ public struct HerPage: View {
         async let developerLoaded: Void = developer.load()
         await actions?.refreshPermissions()
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
     }
 }

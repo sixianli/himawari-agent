@@ -819,12 +819,16 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         conversationId: string;
         sequence: number;
         day: string;
-        lines: { speaker: string; text: string; sequence: number }[];
+        lines: { message?: string; speaker: string; text: string; sequence: number }[];
       }[];
       expect(turns[0]).toMatchObject({ conversationId: TALK, sequence: 1, day: "2026-11-20" });
       expect(turns[0]?.lines.map(({ speaker, text }) => [speaker, text])).toEqual([
         ["用户", "下周三下午两点有一场电商公司的面试"],
         ["你", "记下了，祝面试顺利。"],
+      ]);
+      expect(turns[0]?.lines.map(({ message }) => message)).toEqual([
+        "message-thread-conversation-turns-talk-1",
+        undefined,
       ]);
       expect(found.output["nextPage"]).toBeUndefined();
       expect(found.output["note"]).toBeUndefined();
@@ -865,7 +869,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         [TALK, 11, "agent", "private", "2026-11-23T02:00:07.000Z", `面试${"当天".repeat(20)}`],
       ]);
       await resource.service.indexDue({ ...resource.scope, limit: 50 });
-      const { call } = conversationTools(resource, 400);
+      const { call } = conversationTools(resource, 460);
       type Turn = {
         sequence: number;
         truncated?: boolean;
@@ -874,7 +878,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       const pages: Turn[][] = [];
       for (let page = 1; ; page += 1) {
         const result = await call("conversation.search", { query: "面试", page });
-        expect([...JSON.stringify(result.output)].length).toBeLessThanOrEqual(400);
+        expect([...JSON.stringify(result.output)].length).toBeLessThanOrEqual(460);
         pages.push(result.output["turns"] as Turn[]);
         if (result.output["nextPage"] === undefined) break;
         expect(result.output["nextPage"]).toBe(page + 1);
@@ -900,7 +904,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       const seen: number[] = [];
       for (let sequence: number | null = 1; sequence !== null; ) {
         const opened = await call("conversation.open", { conversationId: TALK, sequence });
-        expect([...JSON.stringify(opened.output)].length).toBeLessThanOrEqual(400);
+        expect([...JSON.stringify(opened.output)].length).toBeLessThanOrEqual(460);
         const lines = opened.output["lines"] as { sequence: number }[];
         if (lines.length === 0) break;
         seen.push(...lines.map((line) => line.sequence));
@@ -915,7 +919,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
           sequence,
           direction: "earlier",
         });
-        expect([...JSON.stringify(opened.output)].length).toBeLessThanOrEqual(400);
+        expect([...JSON.stringify(opened.output)].length).toBeLessThanOrEqual(460);
         const lines = opened.output["lines"] as { sequence: number }[];
         back.unshift(...lines.map((line) => line.sequence));
         sequence = opened.output["earlierFrom"] as number | null;

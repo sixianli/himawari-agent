@@ -1155,6 +1155,29 @@ it("[iOS] reads the file diff limits from the run policy and rejects a partial o
   }
 });
 
+it("[ADR-0368] reads the skill limits from the run policy and rejects a partial or oversized one", () => {
+  const raw = config("/tmp/himawari-skills-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toBe(
+    undefined,
+  );
+  const skills = { indexWindowShare: 0.01, maximumFiles: 5, maximumBytes: 4096 };
+  raw["runPolicy"] = { ...policy, skills };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual(
+    skills,
+  );
+  for (const rejected of [
+    { ...skills, indexWindowShare: 0 },
+    { ...skills, indexWindowShare: 0.5 },
+    { indexWindowShare: 0.01 },
+    { ...skills, extra: 1 },
+  ]) {
+    raw["runPolicy"] = { ...policy, skills: rejected };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+  }
+});
+
 it("[DEV-budget] takes the developer page's daily spend budget as whole micro dollars", () => {
   const raw = config("/tmp/himawari-daily-spend-budget-config");
   const policy = { version: "policy-v1", memoryLimit: 10 };
@@ -2200,12 +2223,11 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.judgments;
   };
   const small = {
-    modelRef: "magpie:claude-2/claude-haiku-5-5",
-    reasonFirst: true,
+    modelRef: "magpie:jev/jev-1.16",
     minConfidence: 800,
     timeoutMs: 5000,
   };
-  const valid = { ownerIntent: small, outsideEffect: { ...small, reasonFirst: false } };
+  const valid = { ownerIntent: small, outsideEffect: { ...small, minConfidence: 900 } };
   expect(parse(undefined)).toBeUndefined();
   expect(parse({})).toEqual({});
   expect(parse(valid)).toEqual(valid);
@@ -2217,7 +2239,7 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     { stranger: small },
     { importDuplicate: withoutModel },
     { importDuplicate: { ...small, modelRef: "bad ref" } },
-    { importDuplicate: { ...small, reasonFirst: "yes" } },
+    { importDuplicate: { ...small, reasonFirst: true } },
     { importDuplicate: { ...small, minConfidence: 1001 } },
     { importDuplicate: { ...small, timeoutMs: 100 } },
     { importDuplicate: { ...small, secretRef: "secret:any" } },

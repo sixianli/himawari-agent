@@ -591,6 +591,106 @@ function wrongCalls({ file, code }, types) {
   return problems;
 }
 
+const CLOSURE_HEAD =
+  /^\{\s*(?:@\w+\s+)*(?:\[[^\]]*\]\s*)?(\([^()]*\)|\w+(?:\s*,\s*\w+)*)\s*(?:async\s*)?(?:throws\s*)?(?:->[^\n{]*?)?\s*\bin\b/u;
+
+function closureEntries(files) {
+  const entries = new Map();
+  for (const { code } of files) {
+    for (const match of code.matchAll(/@Entry\s+(?:\w+\s+)*var\s+(\w+)\s*:([^\n]*)/gu)) {
+      const [, name, type] = match;
+      for (let open = type.indexOf("("); open >= 0; open = type.indexOf("(", open + 1)) {
+        const close = matching(type, open);
+        if (!/^\s*(?:async\s+)?(?:throws\s+)?->/u.test(type.slice(close + 1))) continue;
+        entries.set(name, splitGenericSafe(type.slice(open + 1, close)).length);
+        break;
+      }
+    }
+  }
+  return entries;
+}
+
+function wrongClosures({ code }, entries) {
+  const problems = [];
+  for (const match of code.matchAll(/\.environment\(\s*\\\.(\w+)\s*(?:,\s*|\)\s*)(?=\{)/gu)) {
+    const wanted = entries.get(match[1]);
+    if (wanted === undefined) continue;
+    const head = CLOSURE_HEAD.exec(code.slice(match.index + match[0].length));
+    if (!head) continue;
+    const given = splitGenericSafe(head[1].replace(/^\(|\)$/gu, "")).length;
+    if (given === wanted) continue;
+    problems.push({
+      index: match.index,
+      kind: "closure",
+      text: `${match[1]} takes=${wanted} written=${given}`,
+    });
+  }
+  return problems;
+}
+
+const LIST_OF_ONE_TYPE = /^\[\s*(?:[A-Z]\w*\.)*([A-Z]\w*)\s*\]\??$/u;
+
+function listParameters(files) {
+  const wanted = new Map();
+  const remember = (callee, text) => {
+    for (const part of splitGenericSafe(text)) {
+      const named = /^(?:@\w+(?:\([^)]*\))?\s+)*`?(\w+)`?(?:\s+`?\w+`?)?\s*:\s*/u.exec(part);
+      if (!named) continue;
+      const type = part
+        .slice(named[0].length)
+        .split(/(?<![=!<>])=(?!=)/u)[0]
+        .trim();
+      const key = `${callee} ${named[1]}`;
+      wanted.set(key, [...(wanted.get(key) ?? []), LIST_OF_ONE_TYPE.exec(type)?.[1]]);
+    }
+  };
+  for (const { code } of files) {
+    for (const match of code.matchAll(/\bfunc\s+`?(\w+)`?\s*(?:<[^>(]*>)?\s*\(/gu)) {
+      const open = match.index + match[0].length - 1;
+      remember(match[1], code.slice(open + 1, matching(code, open)));
+    }
+    for (const { name, open, end } of typeBodies(code)) {
+      const body = code.slice(open + 1, end);
+      for (const init of bodyAtDepthOne(body).matchAll(/(?<![\w.])init[?!]?\s*\(/gu)) {
+        const opening = init.index + init[0].length - 1;
+        remember(name, body.slice(opening + 1, matching(body, opening)));
+      }
+    }
+  }
+  return wanted;
+}
+
+function isTuple(text) {
+  return (
+    text.startsWith("(") &&
+    matching(text, 0) === text.length - 1 &&
+    topLevelParts(text.slice(1, -1)).length > 1
+  );
+}
+
+function wrongElements({ file, code }, types, lists) {
+  const problems = [];
+  for (const match of code.matchAll(/(?<![\w@])`?(\w+)`?\(/gu)) {
+    if (DECLARES_IT.test(code.slice(Math.max(0, match.index - 24), match.index))) continue;
+    const open = match.index + match[0].length - 1;
+    for (const part of topLevelParts(code.slice(open + 1, matching(code, open)))) {
+      const written = /^`?(\w+)`?\s*:\s*(?=\[)/u.exec(part);
+      if (!written) continue;
+      const wanted = lists.get(`${match[1]} ${written[1]}`);
+      if (!wanted?.every((name) => name && resolve(types, name, file))) continue;
+      const list = part.slice(written[0].length);
+      if (matching(list, 0) !== list.length - 1) continue;
+      if (!topLevelParts(list.slice(1, -1)).some(isTuple)) continue;
+      problems.push({
+        index: match.index,
+        kind: "element",
+        text: `${match[1]}(${written[1]}:) takes=[${[...new Set(wanted)].join("|")}] written=[(…)]`,
+      });
+    }
+  }
+  return problems;
+}
+
 function missingMembers({ file, code }, types) {
   const renamed = renamedIn(code);
   const problems = [];
@@ -658,7 +758,55 @@ function typesGone(files, onceDeclared) {
   );
 }
 
-export function topLevelTypesInHistory(root = appleRoot, revision = "HEAD") {
+const ENUM_CASES_ADDED = /^\+[ \t]*(?:indirect\s+)?case\s+(?!let\b|var\b)(`?[a-z][^\n]*)$/gmu;
+const LEADING_DOT_NAME = /(?<![\w.)\]}?!>"`])\.`?([a-z]\w*)/gu;
+
+function enumCasesNamed(list) {
+  const parts = topLevelParts(list);
+  if (parts.some((part) => /^[^(]*:/u.test(part.replace(/\([^)]*\)/gu, "")))) return [];
+  return parts.flatMap((part) => /^`?([a-z]\w*)/u.exec(part)?.[1] ?? []);
+}
+
+function casesTakenIn(code, open) {
+  const body = code.slice(open + 1, matching(code, open));
+  const shallow = bodyAtDepthOne(body);
+  return [...shallow.matchAll(/\bcase\b/gu)].flatMap(({ index }) => {
+    const pattern = /^(?:(?!\bwhere\b)[^:=])*/u.exec(shallow.slice(index))[0];
+    return [...pattern.matchAll(LEADING_DOT_NAME)].map((match) => ({
+      index: open + 1 + index + match.index,
+      name: match[1],
+    }));
+  });
+}
+
+function casesGone(files, onceCases) {
+  const gone = new Set(onceCases);
+  const enums = files.flatMap(({ code }) =>
+    typeBodies(code)
+      .filter(({ kind }) => kind === "enum")
+      .map(({ open, end }) => new Set(enumCases(bodyAtDepthOne(code.slice(open + 1, end))))),
+  );
+  for (const cases of enums) for (const name of cases) gone.delete(name);
+  if (gone.size === 0) return [];
+  return files.flatMap(({ file, code }) =>
+    [...code.matchAll(/\bswitch\b[^\n{]*\{/gu)].flatMap((found) => {
+      const taken = casesTakenIn(code, found.index + found[0].length - 1);
+      const others = new Set(taken.map(({ name }) => name).filter((name) => !gone.has(name)));
+      if (others.size < 2 || !enums.some((cases) => [...others].every((name) => cases.has(name))))
+        return [];
+      return taken
+        .filter(({ name }) => gone.has(name))
+        .map(({ index, name }) => ({
+          file,
+          line: code.slice(0, index).split("\n").length,
+          kind: "case",
+          text: `.${name}`,
+        }));
+    }),
+  );
+}
+
+export function declaredInHistory(root = appleRoot, revision = "HEAD") {
   const changes = execFileSync(
     "git",
     [
@@ -678,12 +826,19 @@ export function topLevelTypesInHistory(root = appleRoot, revision = "HEAD") {
     ],
     { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 },
   );
-  return new Set([...changes.matchAll(DECLARED_AT_TOP_LEVEL)].map(([, name]) => name));
+  return {
+    onceDeclared: new Set([...changes.matchAll(DECLARED_AT_TOP_LEVEL)].map(([, name]) => name)),
+    onceCases: new Set(
+      [...changes.matchAll(ENUM_CASES_ADDED)].flatMap(([, list]) => enumCasesNamed(list)),
+    ),
+  };
 }
 
 function problemsIn(files) {
   const types = describe(files);
   const parts = [...types.values()].flat();
+  const entries = closureEntries(files);
+  const lists = listParameters(files);
   const everywhere = {
     everyone: new Set(
       parts.flatMap(({ kind, names, members }) =>
@@ -697,6 +852,8 @@ function problemsIn(files) {
       ...wrongPatterns(read, types),
       ...namesOutOfScope(read, types, everywhere),
       ...wrongCalls(read, types),
+      ...wrongClosures(read, entries),
+      ...wrongElements(read, types, lists),
       ...missingMembers(read, types),
       ...missingNestedMembers(read, types),
     ].map(({ index, kind, text }) => ({
@@ -708,10 +865,10 @@ function problemsIn(files) {
   );
 }
 
-export function findSwiftNameProblems(sources, { onceDeclared = [] } = {}) {
+export function findSwiftNameProblems(sources, { onceDeclared = [], onceCases = [] } = {}) {
   const read = sources.map(({ file, source }) => ({ file, code: codeOnly(source) }));
   const found = new Map(
-    typesGone(read, onceDeclared).map((problem) => [
+    [...typesGone(read, onceDeclared), ...casesGone(read, onceCases)].map((problem) => [
       `${problem.file}:${problem.line} ${problem.text}`,
       problem,
     ]),
@@ -735,16 +892,21 @@ export function appleSources(root = appleRoot) {
 
 const WHAT_IT_MEANS = {
   call: "这样的参数和它现在的声明对不上（多传、少传或改了名）",
+  closure:
+    "写在这里的闭包收的参数个数，和 @Entry 现在声明的不一样（多半是别的 PR 给它加了或减了一个）",
+  element:
+    "这个参数现在收的是一列我们自己的类型，这里写的还是一列圆括号（多半是别的 PR 把它从圆括号换成了那个类型）",
   member: "这个类型里现在没有这个名字",
   pattern: "这里拆开的个数和这个枚举项现在声明的不一样（多半是别的 PR 给它加了或减了一项）",
   gone: "这个类型以前在这里声明过，现在没有一处声明它（多半是搬家时只删没带走，或被别的 PR 删了；要是苹果也有同名的类型、这里用的是苹果的，把名字加进 APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER）",
+  case: "这个枚举项以前在这里声明过，现在没有一处声明它，这个 switch 别的项都还在（多半是别的 PR 删了它，合并时又带了回来）",
   scope: "这个名字在这个类型里看不见（可能挪走了，或属于另一个类型）",
 };
 
 function main(root) {
   const sources = appleSources(root);
-  const onceDeclared = topLevelTypesInHistory(root);
-  const problems = findSwiftNameProblems(sources, { onceDeclared });
+  const history = declaredInHistory(root);
+  const problems = findSwiftNameProblems(sources, history);
   for (const { file, line, kind, text } of problems)
     console.error(
       `SWIFT_NAMES_${kind.toUpperCase()} ${file}:${line} ${text} ${WHAT_IT_MEANS[kind]}`,
@@ -754,7 +916,7 @@ function main(root) {
       "SWIFT_NAMES_HELP 苹果代码在 Mac 上一定编不过。常见原因是合进来的另一个 PR 改了声明，git 不报冲突，或者搬家时删了旧的、没带到新文件（事故 I-112）；照现在的声明改用的地方",
     );
   console.log(
-    `SWIFT_NAMES ${problems.length === 0 ? "passed" : "failed"} files=${sources.length} once-declared=${onceDeclared.size} errors=${problems.length}`,
+    `SWIFT_NAMES ${problems.length === 0 ? "passed" : "failed"} files=${sources.length} once-declared=${history.onceDeclared.size} once-cases=${history.onceCases.size} errors=${problems.length}`,
   );
   if (problems.length > 0) process.exitCode = 1;
 }

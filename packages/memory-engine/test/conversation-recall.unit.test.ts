@@ -17,6 +17,7 @@ const LIMIT = conversationRecallTokens(1_000_000);
 
 function line(sequence: number, role: ConversationLine["role"], text: string): ConversationLine {
   return {
+    messageId: `message-${sequence}`,
     sequence,
     role,
     committedAt: new Date(Date.UTC(2026, 10, 1, 0, sequence)).toISOString(),

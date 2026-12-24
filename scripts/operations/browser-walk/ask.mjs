@@ -26,6 +26,8 @@ const leave = (code, name, why) => {
   process.exit(code);
 };
 
+if (settings.planProviders.length === 0)
+  leave(NOT_TODAY, "OPS_ASK_NOT_TODAY", "没跑，等 Andy 定钥匙");
 const model = use.uses.find(({ answeredBy }) => answeredBy)?.answeredBy ?? null;
 if (!paidByPlan(model, settings.planProviders))
   leave(NOT_TODAY, "OPS_ASK_NOT_TODAY", "his own conversation is not answered by a paid plan");
