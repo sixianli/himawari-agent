@@ -177,6 +177,7 @@ import { retrievalDegradeRecorder } from "./production-decision-ledger.js";
 import { productionDeviceActionAuthorization } from "./production-device-action-authorization.js";
 import { createProductionDeviceActions } from "./production-device-actions.js";
 import { ProductionDeviceLateReads } from "./production-device-late-reads.js";
+import { productionEgressReview } from "./production-egress-review.js";
 import { ProductionExecutionAdmissionHandler } from "./production-execution-admission-handler.js";
 import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { strictModeUnavailableTools } from "./production-execution-environment.js";
@@ -1079,6 +1080,11 @@ export async function startTenantRuntime(
       runtimeTimers.clear();
     },
     close: () => undefined,
+  });
+  const egressReviewing = new AbortController();
+  lifecycle.register({
+    name: "egress-review",
+    close: () => egressReviewing.abort(),
   });
   lifecycle.register({
     name: "reminder-inbox",
@@ -2811,6 +2817,13 @@ export async function startTenantRuntime(
         readLocale,
       });
       await browser?.restore().catch(() => undefined);
+      const computers = configuration.runPolicy?.userComputers;
+      if (computers)
+        new UserComputerClient(computers.socketPath).reviewEgress(
+          configuration.ownerId,
+          productionEgressReview(judge),
+          egressReviewing.signal,
+        );
       const browserFiles =
         browser && computer?.placeFile && fileReadServices.fileChanges
           ? new ProductionBrowserFiles({

@@ -98,3 +98,4 @@ export * from "./vault.js";
 export * from "./web.js";
 export * from "./web-providers.js";
 export * from "./web-push.js";
+export * from "./web-request-check.js";

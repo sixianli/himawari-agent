@@ -107,5 +107,6 @@ export * from "./vault-service.js";
 export * from "./voice-command.js";
 export * from "./web-capability-service.js";
 export * from "./web-push-gate.js";
+export * from "./web-request-judgment.js";
 export * from "./worker-delegation-service.js";
 export * from "./workspace-claims.js";
