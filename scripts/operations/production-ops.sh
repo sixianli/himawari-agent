@@ -90,7 +90,7 @@ if [[ "$action" == masking-gap ]]; then
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -437,7 +437,7 @@ if [[ "$action" == testflight-daily-status ]]; then
   exit 0
 fi
 
-if [[ "$action" == eval-chats || "$action" == run-trace ]]; then
+if [[ "$action" == eval-chats || "$action" == run-trace || "$action" == owed-things ]]; then
   trace_since=""
   if [[ "$action" == run-trace ]]; then
     IFS= read -r -t 2 trace_since || true
@@ -451,6 +451,7 @@ if [[ "$action" == eval-chats || "$action" == run-trace ]]; then
   [[ -n "$serving_path" ]] || refuse EVAL_CHATS_ENVIRONMENT_UNKNOWN "$unit_path sets no PATH" 70
   release_command="export-chats"
   [[ "$action" == run-trace ]] && release_command="export-run-trace"
+  [[ "$action" == owed-things ]] && release_command="export-owed"
   admin_cli_dist="$(find "$serving" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent/admin-cli/dist' 2> /dev/null | head -1)"
   [[ -n "$admin_cli_dist" ]] && grep -rqF -- "\"$release_command\"" "$admin_cli_dist" \
     || refuse RELEASE_LACKS_COMMAND "the serving release ${serving##*/} has no data $release_command yet; the ops script comes from main but the command runs from the serving release, so wait for the deploy that carries it" 70
@@ -461,6 +462,8 @@ if [[ "$action" == eval-chats || "$action" == run-trace ]]; then
   cleanup_staging() { "$runuser_bin" -u "$service_account" -- rm -rf "$staging"; }
   if [[ "$action" == run-trace ]]; then
     outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-run-trace --live --since "$trace_since" --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator run-trace 2>&1)"
+  elif [[ "$action" == owed-things ]]; then
+    outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-owed --live --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator owed-things 2>&1)"
   else
     outcome="$("$runuser_bin" -u "$service_account" -- env -i "PATH=$serving_path" "$serving/bin/himawari" data export-chats --live --allow-unsealed --config "$config" --secret-dir "$state_root/state/secrets" --out "$staging/chats" --operator eval-chats 2>&1)"
   fi
@@ -3495,6 +3498,24 @@ if [[ "$action" == developer-facts ]]; then
   developer_facts_report
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
+fi
+
+if [[ "$action" == developer-pages ]]; then
+  releases_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  serving="$(grep -oE "$releases_pattern" "$unit_path" 2> /dev/null | head -1)"
+  [[ -n "$serving" && -d "$serving" ]] || refuse DEVELOPER_PAGES_RELEASE_UNKNOWN "$unit_path names no release under $install_root/releases" 70
+  modules="$(find "$serving/" -maxdepth 6 -type d -path '*/node_modules/@himawari-agent' 2> /dev/null | head -1)"
+  [[ -n "$modules" ]] || refuse DEVELOPER_PAGES_RELEASE_INCOMPLETE "the serving release ${serving##*/} has no node_modules/@himawari-agent" 70
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  git -C "$mirror" show main:scripts/operations/developer-pages.mjs > "$work/developer-pages.mjs" 2> /dev/null && [[ -s "$work/developer-pages.mjs" ]] \
+    || refuse DEVELOPER_PAGES_SCRIPT_MISSING "main in $mirror has no scripts/operations/developer-pages.mjs" 70
+  chmod 0755 "$work" && chmod 0644 "$work/developer-pages.mjs"
+  echo "OPS_DEVPAGES_RELEASE ${serving##*/}"
+  "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings "$work/developer-pages.mjs" "$modules" "$database" "$config" 2>&1 | cut -c1-600
+  status="${PIPESTATUS[0]}"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit "$status"
 fi
 
 if [[ "$action" == tool-context ]]; then
