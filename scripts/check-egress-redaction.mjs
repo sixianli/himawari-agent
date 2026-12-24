@@ -16,6 +16,7 @@ export const REQUIRED_REDACTION_CALLS = Object.freeze([
   },
   { file: "packages/runtime-pi/src/pi-runtime-adapter.ts", required: "restoreModelStream(" },
   { file: "packages/runtime-pi/src/pi-model-transport.ts", required: "exchange.wrapFetch(" },
+  { file: "packages/runtime-pi/src/picture-glance.ts", required: "exchange.wrapFetch(" },
   { file: "packages/runtime-pi/src/pi-judge.ts", required: ".wrapFetch<FetchFunction>(" },
   { file: "packages/memory-engine/src/embedding.ts", required: "exchange.wrapFetch(" },
   {
@@ -75,6 +76,7 @@ export const EGRESS_PATTERNS = Object.freeze([
 export const ALLOWED_EGRESS_FILES = Object.freeze(
   new Map([
     ["packages/runtime-pi/src/pi-model-transport.ts", ["model stream call"]],
+    ["packages/runtime-pi/src/picture-glance.ts", ["model stream call"]],
     ["packages/runtime-pi/src/pi-judge.ts", ["model stream call"]],
     ["packages/memory-engine/src/embedding.ts", ["embeddings request"]],
     ["apps/agent-service/src/production-project-model-relay.ts", ["chat completions request"]],

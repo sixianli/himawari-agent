@@ -67,6 +67,12 @@ export {
 } from "./pi-runtime-adapter.js";
 export { inspectPiToolBatch } from "./pi-tool-batch-continuation.js";
 export {
+  boundPictureModel,
+  type PictureModel,
+  PiPictureGlance,
+  type PiPictureGlanceOptions,
+} from "./picture-glance.js";
+export {
   REMOTE_PI_TOOL_CAPABILITY_PREFIX,
   type RemotePi,
   type RemotePiChunk,
