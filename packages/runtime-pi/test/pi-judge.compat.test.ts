@@ -16,7 +16,12 @@ import {
   TRUSTED_PROMPT_TEXTS,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
-import { ConfiguredPiModelBindingPort, type JudgmentUsage, PiJudge } from "../src/index.js";
+import {
+  ConfiguredPiModelBindingPort,
+  type JudgmentUsage,
+  type ModelResponse,
+  PiJudge,
+} from "../src/index.js";
 import { testModelEgress } from "./helpers/model-egress.js";
 
 const HAIKU = "claude-2/claude-haiku-5-5";
@@ -111,10 +116,10 @@ function chatSays(text: string): Reply {
 }
 
 const refuses =
-  (status: number): Reply =>
+  (status: number, error = { type: "error", message: "no" }): Reply =>
   (response) => {
     response.writeHead(status, { "content-type": "application/json" });
-    response.end(JSON.stringify({ type: "error", error: { type: "error", message: "no" } }));
+    response.end(JSON.stringify({ type: "error", error }));
   };
 
 const SETTINGS = {
@@ -160,14 +165,16 @@ function judgeOn(
   closing.push(() => models.close());
   const outcomes: { kind: JudgmentKind; failure: string | null }[] = [];
   const usages: JudgmentUsage[] = [];
+  const responses: ModelResponse[] = [];
   const judge = new PiJudge({
     models,
     egress: testModelEgress(),
     judgments: options.judgments ?? { ownerIntent: SETTINGS, importDuplicate: SETTINGS },
     onOutcome: (kind, failure) => outcomes.push({ kind, failure: failure?.message ?? null }),
+    onResponse: (response) => responses.push(response),
     onUsage: (usage) => usages.push(usage),
   });
-  return { judge, outcomes, usages };
+  return { judge, outcomes, responses, usages };
 }
 
 const QUESTION: JudgmentQuestion<"explicit" | "not_explicit"> = {
@@ -339,6 +346,40 @@ describe("PiJudge", () => {
 
     expect(await failureOf(judge.judge(QUESTION))).toBe(code);
     expect(outcomes).toEqual([{ kind: "ownerIntent", failure: code }]);
+  });
+
+  it.each([
+    [
+      "a spent allowance",
+      refuses(400, {
+        type: "invalid_request_error",
+        message: "Your credit balance is too low to access the Anthropic API.",
+      }),
+      { status: 400, refusal: { reason: "quota_exceeded" } },
+    ],
+    [
+      "REVERSE: a badly written question, which says nothing about the model",
+      refuses(400, { type: "invalid_request_error", message: "messages: field required" }),
+      { status: 400, refusal: { reason: null } },
+    ],
+    [
+      "REVERSE: an answer",
+      claudeSays(JSON.stringify({ choice: "explicit", confidence: 95 })),
+      { status: 200, refusal: null },
+    ],
+  ])("[ADR-0363-D1] tells which model answered and how: %s", async (_name, reply, told) => {
+    const service = await modelService(reply);
+    const { judge, responses } = judgeOn(service.baseUrl);
+
+    await failureOf(judge.judge(QUESTION));
+
+    expect(responses).toEqual([
+      expect.objectContaining({
+        modelRef: `magpie:${HAIKU}`,
+        status: told.status,
+        refusal: told.refusal === null ? null : expect.objectContaining(told.refusal),
+      }),
+    ]);
   });
 
   it("REVERSE: a model that declines gives no answer, though the connection is well and the question still cost", async () => {

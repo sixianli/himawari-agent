@@ -437,6 +437,7 @@ describe("[MU-1] model usage observations", () => {
         since: "2026-10-30T00:00:00.000Z",
         until: "2026-10-30T02:00:00.000Z",
         spendSince: "2026-10-30T00:00:00.000Z",
+        actionsSince: "2026-10-30T00:00:00.000Z",
       });
       expect(sample.releases).toEqual([
         { release: "2026-10-29-aaa111", startedAt: at(0) },

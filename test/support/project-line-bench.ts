@@ -25,7 +25,7 @@ import {
   type GithubApp,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import type { PiModelBinding } from "@himawari-agent/runtime-pi";
+import type { ModelResponse, PiModelBinding } from "@himawari-agent/runtime-pi";
 import type { GithubAccess, ProjectLine } from "@himawari-agent/runtime-sandbox/computers";
 import {
   createReferenceAdapterSet,
@@ -94,7 +94,7 @@ export type ModelAnswer =
   | { readonly text: string }
   | { readonly run: string }
   | { readonly tool: string; readonly arguments: Readonly<Record<string, unknown>> }
-  | { status: number };
+  | { status: number; body?: object };
 
 export interface ProjectLineBench {
   readonly asked: AskedModel[];
@@ -120,6 +120,7 @@ export interface ProjectLineBench {
   mainRuns(): readonly { readonly status: string }[];
   until<T>(what: () => T | undefined | false | Promise<T | undefined | false>): Promise<T>;
   readonly failures: unknown[];
+  readonly modelResponses: ModelResponse[];
   close(): Promise<void>;
 }
 
@@ -195,6 +196,7 @@ export async function projectLineBench(
     }
   };
 
+  const modelResponses: ModelResponse[] = [];
   const asked: AskedModel[] = [];
   const checks: AskedModel[] = [];
   const upstream = createServer((incoming, response) => {
@@ -215,7 +217,7 @@ export async function projectLineBench(
       if (response.destroyed) return;
       if ("status" in reply) {
         response.writeHead(reply.status, { "content-type": "application/json" });
-        response.end(JSON.stringify({ error: { message: "模型那边出错" } }));
+        response.end(JSON.stringify(reply.body ?? { error: { message: "模型那边出错" } }));
         return;
       }
       const chunk = (choices: unknown[], extra: object = {}) =>
@@ -420,6 +422,7 @@ export async function projectLineBench(
             `${now()} ${JSON.stringify(error)} ${String((error as Error)?.stack ?? error)}`,
           ),
       },
+      onModelResponse: (_request, response) => modelResponses.push(response),
       now,
       runArrivesWithinMs: 5_000,
     });
@@ -664,6 +667,7 @@ export async function projectLineBench(
     asked,
     checks,
     failures,
+    modelResponses,
     answer: () => ({ text: "做好了" }),
     check: checker({ look: "ls" }),
     approvals,
