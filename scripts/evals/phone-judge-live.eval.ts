@@ -55,13 +55,15 @@ interface Outcome {
   readonly error: string | null;
 }
 
-const { cards, lines, confirmations } = JSON.parse(
+const { cards, lines } = JSON.parse(
   readFileSync("test/fixtures/phone-call-eval/judge.json", "utf8"),
 ) as {
   readonly cards: Readonly<Record<string, PhoneCallCard>>;
   readonly lines: readonly LineCase[];
-  readonly confirmations: readonly ConfirmationCase[];
 };
+const { confirmations } = JSON.parse(
+  readFileSync("test/fixtures/phone-call-eval/confirmations.json", "utf8"),
+) as { readonly confirmations: readonly ConfirmationCase[] };
 
 const tested = claudeJudge(PHONE_JUDGMENT_KINDS, (price) =>
   createEvalBudget({ capUsd: CAP_USD, price }),
