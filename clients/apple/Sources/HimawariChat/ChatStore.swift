@@ -510,6 +510,11 @@ public final class ChatStore {
         return readings.line(of: runId, records: executions[runId], status: run.status)
     }
 
+    func modelSubstitution(for runId: String, in threadId: String) -> ModelSubstitution? {
+        guard let run = run(runId, in: threadId) else { return nil }
+        return readings.substitution(of: runId, records: executions[runId], status: run.status)
+    }
+
     public func recalledConversations(for runId: String) -> [RecalledConversation] {
         guard let records = executions[runId] else { return [] }
         return readings.recalledConversations(of: runId, records: records)
