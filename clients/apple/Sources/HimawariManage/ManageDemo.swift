@@ -360,10 +360,8 @@ public enum ManageBench {
         NavigationStack { MemoryRootView(store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
     }
 
-    @ViewBuilder
     public static func partPage(_ part: PagePart, count: Int) -> some View {
-        let shown = BenchPart(part: part, store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count)))
-        if part == .column { shown } else { NavigationStack { shown } }
+        NavigationStack { BenchPart(part: part, store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
     }
 
     public static func modelPage(count: Int) -> some View {
@@ -391,11 +389,11 @@ public enum ManageBench {
 }
 
 public enum PagePart: Sendable {
-    case fresh
-    case bottom
     case drawer
+    case pulled
+    case phased
+    case switched
     case doors
-    case column
 }
 
 private struct BenchPart: View {
@@ -409,23 +407,34 @@ private struct BenchPart: View {
 
     @ViewBuilder var body: some View {
         switch part {
-        case .fresh: page
-        case .bottom: page.searchable(text: $query)
-        case .drawer: page.pageSearch(text: $query, prompt: M.searchPrompt)
+        case .drawer: shown { rows }
+        case .pulled: shown { rows }.scrollDismissesKeyboard(.interactively).refreshable { await store.load() }
+        case .phased: shown { phased }
+        case .switched:
+            shown {
+                rows
+                Section {
+                    ServerSwitch(isOn: true, change: { _ in }) { Text(M.rememberNew) }
+                }
+            }
         case .doors:
-            page
+            shown { rows }
+                .alert(M.actionFailed, isPresented: $fourth) {}
                 .navigationDestination(item: $first) { _ in EmptyView() }
                 .navigationDestination(item: $second) { _ in EmptyView() }
                 .navigationDestination(item: $third) { _ in EmptyView() }
                 .navigationDestination(isPresented: $fourth) { EmptyView() }
-        case .column:
-            rows.task { await store.load() }
         }
     }
 
-    private var page: some View {
-        GroupedPage(M.memoryTitle) { rows }
+    private func shown<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        GroupedPage(M.memoryTitle, content: content)
+            .pageSearch(text: $query, prompt: M.searchPrompt)
             .task { await store.load() }
+    }
+
+    @ViewBuilder private var phased: some View {
+        if store.phase == .loaded { rows } else { LoadingState().fillsPage() }
     }
 
     private var rows: some View {

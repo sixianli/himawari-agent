@@ -69,11 +69,11 @@ enum ScrollBench {
         case models
         case her
         case list
-        case fresh
-        case bottom
+        case pulled
+        case phased
         case drawer
         case doors
-        case column
+        case switched
     }
 
     enum IdleScene: String {
@@ -248,14 +248,11 @@ private struct SheetScrollBench: View {
         case .memory: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
         case .models: ManageBench.modelPage(count: ScrollBench.sheetModels)
         case .her: ManageBench.herPage { [work] in work.rounds }
-        case .fresh: ManageBench.partPage(.fresh, count: ScrollBench.sheetMemories)
-        case .bottom: ManageBench.partPage(.bottom, count: ScrollBench.sheetMemories)
+        case .pulled: ManageBench.partPage(.pulled, count: ScrollBench.sheetMemories)
+        case .phased: ManageBench.partPage(.phased, count: ScrollBench.sheetMemories)
         case .drawer: ManageBench.partPage(.drawer, count: ScrollBench.sheetMemories)
         case .doors: ManageBench.partPage(.doors, count: ScrollBench.sheetMemories)
-        case .column:
-            ScrollView {
-                VStack(alignment: .leading) { ManageBench.partPage(.column, count: ScrollBench.sheetMemories) }
-            }
+        case .switched: ManageBench.partPage(.switched, count: ScrollBench.sheetMemories)
         case .list:
             List(0..<ScrollBench.baselineRows, id: \.self) { row in
                 Text("Row \(row)")
