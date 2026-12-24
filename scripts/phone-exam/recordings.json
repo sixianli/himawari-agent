@@ -1,0 +1,1751 @@
+{
+  "sources": {
+    "travel": {
+      "dataset": "IngCrowd/japanese-roleplay-travel-agency",
+      "revision": "925b34ef63c928151537ff84b82c52d532adf2a9",
+      "licence": "CC BY-NC 4.0",
+      "rate": 16000
+    },
+    "short": {
+      "dataset": "fsicoli/common_voice_22_0",
+      "revision": "ae911de250fe9375d08e2daa2105b671d659d446",
+      "licence": "CC0 1.0"
+    }
+  },
+  "clips": [
+    {
+      "id": "travel-001",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 50170,
+      "endMs": 58420,
+      "speaker": "staff",
+      "expected": ["1月", "3月"],
+      "sound": "2868de59cfcfc5db"
+    },
+    {
+      "id": "travel-002",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 68500,
+      "endMs": 75160,
+      "speaker": "staff",
+      "expected": ["1人"],
+      "sound": "04955901fe9e470a"
+    },
+    {
+      "id": "travel-003",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 82080,
+      "endMs": 84020,
+      "speaker": "staff",
+      "expected": ["5人"],
+      "sound": "1f45737fac5c7138"
+    },
+    {
+      "id": "travel-004",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 125730,
+      "endMs": 133620,
+      "speaker": "staff",
+      "expected": ["2人", "1人", "5人"],
+      "sound": "029ade05bffe1de3"
+    },
+    {
+      "id": "travel-005",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 329050,
+      "endMs": 335370,
+      "speaker": "staff",
+      "expected": ["1時間", "15分", "30分"],
+      "sound": "3d457fa6fd4bc0b5"
+    },
+    {
+      "id": "travel-006",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 339580,
+      "endMs": 352130,
+      "speaker": "staff",
+      "expected": ["2人"],
+      "sound": "fa602d524cec4d47"
+    },
+    {
+      "id": "travel-007",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 383040,
+      "endMs": 390140,
+      "speaker": "staff",
+      "expected": ["1時間", "45分"],
+      "sound": "b31d18fd5180a048"
+    },
+    {
+      "id": "travel-008",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 403740,
+      "endMs": 409500,
+      "speaker": "staff",
+      "expected": ["1時間", "30分", "1時間", "45分"],
+      "sound": "8aa30297dc22b256"
+    },
+    {
+      "id": "travel-009",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 476680,
+      "endMs": 483730,
+      "speaker": "staff",
+      "expected": ["30分"],
+      "sound": "d409f50e01754f18"
+    },
+    {
+      "id": "travel-010",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 505720,
+      "endMs": 515950,
+      "speaker": "staff",
+      "expected": ["1600円"],
+      "sound": "17bdc531dfe48589"
+    },
+    {
+      "id": "travel-011",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 516760,
+      "endMs": 522290,
+      "speaker": "staff",
+      "expected": ["4歳", "1人", "800円"],
+      "sound": "237afdbd6035bb6a"
+    },
+    {
+      "id": "travel-012",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 523640,
+      "endMs": 534040,
+      "speaker": "staff",
+      "expected": ["2人", "3人", "5600円"],
+      "sound": "ba5ff41285217a9d"
+    },
+    {
+      "id": "travel-013",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 544790,
+      "endMs": 553530,
+      "speaker": "staff",
+      "expected": ["1人", "2180円"],
+      "sound": "b1ff14f5ec00ed34"
+    },
+    {
+      "id": "travel-014",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 553960,
+      "endMs": 558190,
+      "speaker": "staff",
+      "expected": ["710円"],
+      "sound": "09faf2b5e987b6e3"
+    },
+    {
+      "id": "travel-015",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 558740,
+      "endMs": 569740,
+      "speaker": "staff",
+      "expected": ["6歳", "1人", "1人"],
+      "sound": "7ffda1af2d716ca9"
+    },
+    {
+      "id": "travel-016",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 746580,
+      "endMs": 749910,
+      "speaker": "staff",
+      "expected": ["5000円", "6000円"],
+      "sound": "e9b7625737513a37"
+    },
+    {
+      "id": "travel-017",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 752450,
+      "endMs": 756540,
+      "speaker": "staff",
+      "expected": ["5000円"],
+      "sound": "745dbfbb111aa457"
+    },
+    {
+      "id": "travel-018",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 758380,
+      "endMs": 762700,
+      "speaker": "staff",
+      "expected": ["5500円"],
+      "sound": "0925f024454a4dc6"
+    },
+    {
+      "id": "travel-019",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 763240,
+      "endMs": 769000,
+      "speaker": "staff",
+      "expected": ["5分"],
+      "sound": "ee9722dac9d7006d"
+    },
+    {
+      "id": "travel-020",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 783750,
+      "endMs": 791600,
+      "speaker": "staff",
+      "expected": ["18分", "20分", "18分"],
+      "sound": "297e1c05689c3e6d"
+    },
+    {
+      "id": "travel-021",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio1.wav",
+      "startMs": 791970,
+      "endMs": 799930,
+      "speaker": "staff",
+      "expected": ["30分", "26分", "30分"],
+      "sound": "5669069bd71206ed"
+    },
+    {
+      "id": "travel-022",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio2.wav",
+      "startMs": 77680,
+      "endMs": 81800,
+      "speaker": "customer",
+      "expected": ["3人", "5人"],
+      "sound": "4bda3f53bae950e2"
+    },
+    {
+      "id": "travel-023",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency01/japanese-roleplay-travel-agency01_individual_audio2.wav",
+      "startMs": 110600,
+      "endMs": 117430,
+      "speaker": "customer",
+      "expected": ["2人"],
+      "sound": "4a6db265dd59f9db"
+    },
+    {
+      "id": "travel-024",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio1.wav",
+      "startMs": 36930,
+      "endMs": 38080,
+      "speaker": "staff",
+      "expected": ["5人"],
+      "sound": "df5db6dac305585a"
+    },
+    {
+      "id": "travel-025",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio1.wav",
+      "startMs": 54825,
+      "endMs": 60600,
+      "speaker": "staff",
+      "expected": ["5人"],
+      "sound": "ea82e2261c7fdf30"
+    },
+    {
+      "id": "travel-026",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio1.wav",
+      "startMs": 274000,
+      "endMs": 284160,
+      "speaker": "staff",
+      "expected": ["30分", "40分"],
+      "sound": "a2260745c20ec21d"
+    },
+    {
+      "id": "travel-027",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio1.wav",
+      "startMs": 312350,
+      "endMs": 318910,
+      "speaker": "staff",
+      "expected": ["30分", "40分"],
+      "sound": "741d5e339e344a7b"
+    },
+    {
+      "id": "travel-028",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio1.wav",
+      "startMs": 364550,
+      "endMs": 375370,
+      "speaker": "staff",
+      "expected": ["1人", "1人", "1800円"],
+      "sound": "eff0a16d5d73ded6"
+    },
+    {
+      "id": "travel-029",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio1.wav",
+      "startMs": 377440,
+      "endMs": 381620,
+      "speaker": "staff",
+      "expected": ["10分"],
+      "sound": "0e46434f4433f8ed"
+    },
+    {
+      "id": "travel-030",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio1.wav",
+      "startMs": 387920,
+      "endMs": 393150,
+      "speaker": "staff",
+      "expected": ["1時間"],
+      "sound": "22a102688e8f6b22"
+    },
+    {
+      "id": "travel-031",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio1.wav",
+      "startMs": 399875,
+      "endMs": 409580,
+      "speaker": "staff",
+      "expected": ["1時間"],
+      "sound": "7fb897a955e3a044"
+    },
+    {
+      "id": "travel-032",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio1.wav",
+      "startMs": 414145,
+      "endMs": 422720,
+      "speaker": "staff",
+      "expected": ["2時間", "2時間"],
+      "sound": "742016d5846a6967"
+    },
+    {
+      "id": "travel-033",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio1.wav",
+      "startMs": 546030,
+      "endMs": 548940,
+      "speaker": "staff",
+      "expected": ["10分"],
+      "sound": "deb7e7af88258ff8"
+    },
+    {
+      "id": "travel-034",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio1.wav",
+      "startMs": 551350,
+      "endMs": 561460,
+      "speaker": "staff",
+      "expected": ["20分", "10分"],
+      "sound": "7e4b86ba61f6a8ac"
+    },
+    {
+      "id": "travel-035",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio1.wav",
+      "startMs": 638750,
+      "endMs": 646050,
+      "speaker": "staff",
+      "expected": ["30分"],
+      "sound": "12338a4678d77872"
+    },
+    {
+      "id": "travel-036",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio1.wav",
+      "startMs": 678560,
+      "endMs": 688240,
+      "speaker": "staff",
+      "expected": ["1人", "1700円", "5人", "8500円"],
+      "sound": "7c3c2cb73c6ac890"
+    },
+    {
+      "id": "travel-037",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio2.wav",
+      "startMs": 31500,
+      "endMs": 36230,
+      "speaker": "customer",
+      "expected": ["5人"],
+      "sound": "7c11f9ce3cca7638"
+    },
+    {
+      "id": "travel-038",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency02/japanese-roleplay-travel-agency02_individual_audio2.wav",
+      "startMs": 709970,
+      "endMs": 717060,
+      "speaker": "customer",
+      "expected": ["30分"],
+      "sound": "22540a9c8d9659cf"
+    },
+    {
+      "id": "travel-039",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency03/japanese-roleplay-travel-agency03_individual_audio1.wav",
+      "startMs": 49870,
+      "endMs": 51640,
+      "speaker": "staff",
+      "expected": ["5人"],
+      "sound": "1997cf9c629f45eb"
+    },
+    {
+      "id": "travel-040",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency03/japanese-roleplay-travel-agency03_individual_audio1.wav",
+      "startMs": 123980,
+      "endMs": 136380,
+      "speaker": "staff",
+      "expected": ["5人"],
+      "sound": "e3b538b5a435be01"
+    },
+    {
+      "id": "travel-041",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency03/japanese-roleplay-travel-agency03_individual_audio1.wav",
+      "startMs": 136960,
+      "endMs": 150040,
+      "speaker": "staff",
+      "expected": ["1日"],
+      "sound": "2a3916d3db0a0e5b"
+    },
+    {
+      "id": "travel-042",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency03/japanese-roleplay-travel-agency03_individual_audio1.wav",
+      "startMs": 201770,
+      "endMs": 213430,
+      "speaker": "staff",
+      "expected": ["10時", "17時", "16時"],
+      "sound": "8f9920f8cbfcbaa9"
+    },
+    {
+      "id": "travel-043",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency03/japanese-roleplay-travel-agency03_individual_audio1.wav",
+      "startMs": 332552,
+      "endMs": 344600,
+      "speaker": "staff",
+      "expected": ["1450円"],
+      "sound": "59b51f83a6855b65"
+    },
+    {
+      "id": "travel-044",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency03/japanese-roleplay-travel-agency03_individual_audio1.wav",
+      "startMs": 422485,
+      "endMs": 430360,
+      "speaker": "staff",
+      "expected": ["30分"],
+      "sound": "88fb04ebc2a1fbdb"
+    },
+    {
+      "id": "travel-045",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency03/japanese-roleplay-travel-agency03_individual_audio1.wav",
+      "startMs": 613560,
+      "endMs": 621100,
+      "speaker": "staff",
+      "expected": ["20分"],
+      "sound": "df1694e9b9036353"
+    },
+    {
+      "id": "travel-046",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency03/japanese-roleplay-travel-agency03_individual_audio2.wav",
+      "startMs": 22030,
+      "endMs": 29140,
+      "speaker": "customer",
+      "expected": ["1日"],
+      "sound": "f6aa14695c64afb4"
+    },
+    {
+      "id": "travel-047",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency03/japanese-roleplay-travel-agency03_individual_audio2.wav",
+      "startMs": 41630,
+      "endMs": 49740,
+      "speaker": "customer",
+      "expected": ["5人", "5人"],
+      "sound": "6ec55b73e1d089e8"
+    },
+    {
+      "id": "travel-048",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency03/japanese-roleplay-travel-agency03_individual_audio2.wav",
+      "startMs": 52830,
+      "endMs": 59130,
+      "speaker": "customer",
+      "expected": ["5人"],
+      "sound": "ae6b803b1f3e0392"
+    },
+    {
+      "id": "travel-049",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency03/japanese-roleplay-travel-agency03_individual_audio2.wav",
+      "startMs": 442970,
+      "endMs": 454960,
+      "speaker": "customer",
+      "expected": ["30分"],
+      "sound": "780b26818b505c6d"
+    },
+    {
+      "id": "travel-050",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency04/japanese-roleplay-travel-agency04_individual_audio2.wav",
+      "startMs": 593796,
+      "endMs": 599906,
+      "speaker": "staff",
+      "expected": ["2月", "11月", "9時", "17時"],
+      "sound": "4f9938b4be7e36f4"
+    },
+    {
+      "id": "travel-051",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency04/japanese-roleplay-travel-agency04_individual_audio2.wav",
+      "startMs": 608986,
+      "endMs": 620466,
+      "speaker": "staff",
+      "expected": ["4分", "15分"],
+      "sound": "56ad02ad29ad970a"
+    },
+    {
+      "id": "travel-052",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency04/japanese-roleplay-travel-agency04_individual_audio2.wav",
+      "startMs": 620886,
+      "endMs": 626326,
+      "speaker": "staff",
+      "expected": ["1人", "1200円"],
+      "sound": "279e0fa93965b349"
+    },
+    {
+      "id": "travel-053",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency04/japanese-roleplay-travel-agency04_individual_audio2.wav",
+      "startMs": 683506,
+      "endMs": 695626,
+      "speaker": "staff",
+      "expected": ["2時間"],
+      "sound": "1277e4d2c6df93c0"
+    },
+    {
+      "id": "travel-054",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency04/japanese-roleplay-travel-agency04_individual_audio2.wav",
+      "startMs": 714746,
+      "endMs": 724056,
+      "speaker": "staff",
+      "expected": ["2時間"],
+      "sound": "41572a8ecedb4d0f"
+    },
+    {
+      "id": "travel-055",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency04/japanese-roleplay-travel-agency04_individual_audio2.wav",
+      "startMs": 845076,
+      "endMs": 856666,
+      "speaker": "staff",
+      "expected": ["850円", "1150円"],
+      "sound": "092d80bd9ec5ba14"
+    },
+    {
+      "id": "travel-056",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency04/japanese-roleplay-travel-agency04_individual_audio1.wav",
+      "startMs": 18870,
+      "endMs": 28390,
+      "speaker": "customer",
+      "expected": ["3人"],
+      "sound": "4fe39095356d718c"
+    },
+    {
+      "id": "travel-057",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency04/japanese-roleplay-travel-agency04_individual_audio1.wav",
+      "startMs": 29410,
+      "endMs": 34790,
+      "speaker": "customer",
+      "expected": ["1日"],
+      "sound": "c805bc80cedb0133"
+    },
+    {
+      "id": "travel-058",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency04/japanese-roleplay-travel-agency04_individual_audio1.wav",
+      "startMs": 308470,
+      "endMs": 310140,
+      "speaker": "customer",
+      "expected": ["1人"],
+      "sound": "0be7cdff38844b31"
+    },
+    {
+      "id": "travel-059",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency04/japanese-roleplay-travel-agency04_individual_audio1.wav",
+      "startMs": 430326,
+      "endMs": 437636,
+      "speaker": "customer",
+      "expected": ["3人"],
+      "sound": "335ccbc9709e88ac"
+    },
+    {
+      "id": "travel-060",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency04/japanese-roleplay-travel-agency04_individual_audio1.wav",
+      "startMs": 709413,
+      "endMs": 714663,
+      "speaker": "customer",
+      "expected": ["3人"],
+      "sound": "d92a75eade825dc5"
+    },
+    {
+      "id": "travel-061",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency04/japanese-roleplay-travel-agency04_individual_audio1.wav",
+      "startMs": 828356,
+      "endMs": 832396,
+      "speaker": "customer",
+      "expected": ["3人"],
+      "sound": "b1e0e5462573d154"
+    },
+    {
+      "id": "travel-062",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency04/japanese-roleplay-travel-agency04_individual_audio1.wav",
+      "startMs": 851196,
+      "endMs": 853316,
+      "speaker": "customer",
+      "expected": ["1000円"],
+      "sound": "c42d56e10b5cf6bb"
+    },
+    {
+      "id": "travel-063",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency05/japanese-roleplay-travel-agency05_individual_audio1.wav",
+      "startMs": 101880,
+      "endMs": 103440,
+      "speaker": "staff",
+      "expected": ["3月", "4月"],
+      "sound": "7415869ccbbb1667"
+    },
+    {
+      "id": "travel-064",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency05/japanese-roleplay-travel-agency05_individual_audio1.wav",
+      "startMs": 407920,
+      "endMs": 417770,
+      "speaker": "staff",
+      "expected": ["18分", "20分"],
+      "sound": "50346e991b7861fc"
+    },
+    {
+      "id": "travel-065",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency05/japanese-roleplay-travel-agency05_individual_audio2.wav",
+      "startMs": 31520,
+      "endMs": 33750,
+      "speaker": "customer",
+      "expected": ["2人"],
+      "sound": "dc4f8769af04ac4e"
+    },
+    {
+      "id": "travel-066",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency05/japanese-roleplay-travel-agency05_individual_audio2.wav",
+      "startMs": 35940,
+      "endMs": 41000,
+      "speaker": "customer",
+      "expected": ["2人"],
+      "sound": "39159b3f9f113ff3"
+    },
+    {
+      "id": "travel-067",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency05/japanese-roleplay-travel-agency05_individual_audio2.wav",
+      "startMs": 94760,
+      "endMs": 97990,
+      "speaker": "customer",
+      "expected": ["5月", "4月", "3月"],
+      "sound": "f3940bc8502253ba"
+    },
+    {
+      "id": "travel-068",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency05/japanese-roleplay-travel-agency05_individual_audio2.wav",
+      "startMs": 98800,
+      "endMs": 100270,
+      "speaker": "customer",
+      "expected": ["3月", "4月"],
+      "sound": "c2c69501098a1155"
+    },
+    {
+      "id": "travel-069",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency06/japanese-roleplay-travel-agency06_individual_audio1.wav",
+      "startMs": 207010,
+      "endMs": 213480,
+      "speaker": "staff",
+      "expected": ["1時間"],
+      "sound": "0b8dd4fb0ac45520"
+    },
+    {
+      "id": "travel-070",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency06/japanese-roleplay-travel-agency06_individual_audio1.wav",
+      "startMs": 226260,
+      "endMs": 233630,
+      "speaker": "staff",
+      "expected": ["50分"],
+      "sound": "56eddac4836bab1f"
+    },
+    {
+      "id": "travel-071",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency06/japanese-roleplay-travel-agency06_individual_audio1.wav",
+      "startMs": 309850,
+      "endMs": 319220,
+      "speaker": "staff",
+      "expected": ["11月"],
+      "sound": "43cd97b8997e2eb8"
+    },
+    {
+      "id": "travel-072",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency06/japanese-roleplay-travel-agency06_individual_audio1.wav",
+      "startMs": 486765,
+      "endMs": 489915,
+      "speaker": "staff",
+      "expected": ["1時間", "40分"],
+      "sound": "c3279c2c8caaa14f"
+    },
+    {
+      "id": "travel-073",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency06/japanese-roleplay-travel-agency06_individual_audio1.wav",
+      "startMs": 551690,
+      "endMs": 561300,
+      "speaker": "staff",
+      "expected": ["5分"],
+      "sound": "6e019dc175f0207c"
+    },
+    {
+      "id": "travel-074",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency06/japanese-roleplay-travel-agency06_individual_audio1.wav",
+      "startMs": 657150,
+      "endMs": 660890,
+      "speaker": "staff",
+      "expected": ["1人", "1500円"],
+      "sound": "ad1449d25c60af64"
+    },
+    {
+      "id": "travel-075",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency06/japanese-roleplay-travel-agency06_individual_audio1.wav",
+      "startMs": 661840,
+      "endMs": 671670,
+      "speaker": "staff",
+      "expected": ["15分", "20分"],
+      "sound": "d57cc9227d19c72e"
+    },
+    {
+      "id": "travel-076",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency06/japanese-roleplay-travel-agency06_individual_audio1.wav",
+      "startMs": 690450,
+      "endMs": 702590,
+      "speaker": "staff",
+      "expected": ["15分"],
+      "sound": "d09b662d06266b0c"
+    },
+    {
+      "id": "travel-077",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency06/japanese-roleplay-travel-agency06_individual_audio2.wav",
+      "startMs": 30090,
+      "endMs": 36000,
+      "speaker": "customer",
+      "expected": ["2人"],
+      "sound": "bf24e2a158e44880"
+    },
+    {
+      "id": "travel-078",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency07/japanese-roleplay-travel-agency07_individual_audio1.wav",
+      "startMs": 303090,
+      "endMs": 315690,
+      "speaker": "staff",
+      "expected": ["2分"],
+      "sound": "5f92d0cf7c92e96e"
+    },
+    {
+      "id": "travel-079",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency07/japanese-roleplay-travel-agency07_individual_audio1.wav",
+      "startMs": 324600,
+      "endMs": 331550,
+      "speaker": "staff",
+      "expected": ["7時"],
+      "sound": "3ed35f75d43a5828"
+    },
+    {
+      "id": "travel-080",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency07/japanese-roleplay-travel-agency07_individual_audio1.wav",
+      "startMs": 336540,
+      "endMs": 347070,
+      "speaker": "staff",
+      "expected": ["17時"],
+      "sound": "e3f42c2f4a805599"
+    },
+    {
+      "id": "travel-081",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency07/japanese-roleplay-travel-agency07_individual_audio1.wav",
+      "startMs": 412730,
+      "endMs": 421090,
+      "speaker": "staff",
+      "expected": ["15分"],
+      "sound": "25b2c96008e646b4"
+    },
+    {
+      "id": "travel-082",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency07/japanese-roleplay-travel-agency07_individual_audio1.wav",
+      "startMs": 543260,
+      "endMs": 553060,
+      "speaker": "staff",
+      "expected": ["15分", "1500円"],
+      "sound": "11fd35a16fa41c78"
+    },
+    {
+      "id": "travel-083",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency07/japanese-roleplay-travel-agency07_individual_audio1.wav",
+      "startMs": 555340,
+      "endMs": 563960,
+      "speaker": "staff",
+      "expected": ["25分", "40分"],
+      "sound": "8e9e613ba0047fb4"
+    },
+    {
+      "id": "travel-084",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency07/japanese-roleplay-travel-agency07_individual_audio1.wav",
+      "startMs": 564550,
+      "endMs": 576180,
+      "speaker": "staff",
+      "expected": ["40分"],
+      "sound": "a9def97327616567"
+    },
+    {
+      "id": "travel-085",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency07/japanese-roleplay-travel-agency07_individual_audio2.wav",
+      "startMs": 27950,
+      "endMs": 34680,
+      "speaker": "customer",
+      "expected": ["3人"],
+      "sound": "99f9abc10fb0a7d1"
+    },
+    {
+      "id": "travel-086",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency07/japanese-roleplay-travel-agency07_individual_audio2.wav",
+      "startMs": 128340,
+      "endMs": 140140,
+      "speaker": "customer",
+      "expected": ["3人"],
+      "sound": "a6c0e521efdf3851"
+    },
+    {
+      "id": "travel-087",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency08/japanese-roleplay-travel-agency08_individual_audio1.wav",
+      "startMs": 56330,
+      "endMs": 64420,
+      "speaker": "staff",
+      "expected": ["2人"],
+      "sound": "2d49fa0633ea620b"
+    },
+    {
+      "id": "travel-088",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency08/japanese-roleplay-travel-agency08_individual_audio1.wav",
+      "startMs": 64970,
+      "endMs": 71980,
+      "speaker": "staff",
+      "expected": ["2人"],
+      "sound": "fcb0ee167292d3d8"
+    },
+    {
+      "id": "travel-089",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency08/japanese-roleplay-travel-agency08_individual_audio1.wav",
+      "startMs": 319130,
+      "endMs": 331980,
+      "speaker": "staff",
+      "expected": ["10分", "15分"],
+      "sound": "72160d59d5214e38"
+    },
+    {
+      "id": "travel-090",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency08/japanese-roleplay-travel-agency08_individual_audio1.wav",
+      "startMs": 366020,
+      "endMs": 371740,
+      "speaker": "staff",
+      "expected": ["2人"],
+      "sound": "217970df9811bb3c"
+    },
+    {
+      "id": "travel-091",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency08/japanese-roleplay-travel-agency08_individual_audio1.wav",
+      "startMs": 563130,
+      "endMs": 574570,
+      "speaker": "staff",
+      "expected": ["1日"],
+      "sound": "484a6e9e4f19a7ce"
+    },
+    {
+      "id": "travel-092",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency08/japanese-roleplay-travel-agency08_individual_audio2.wav",
+      "startMs": 19550,
+      "endMs": 24310,
+      "speaker": "customer",
+      "expected": ["2人"],
+      "sound": "da5a5abc2ebf0e25"
+    },
+    {
+      "id": "travel-093",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency08/japanese-roleplay-travel-agency08_individual_audio2.wav",
+      "startMs": 26060,
+      "endMs": 33030,
+      "speaker": "customer",
+      "expected": ["2人"],
+      "sound": "8fc9dbd6913142ae"
+    },
+    {
+      "id": "travel-094",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency09/japanese-roleplay-travel-agency09_individual_audio1.wav",
+      "startMs": 69140,
+      "endMs": 81770,
+      "speaker": "staff",
+      "expected": ["2人"],
+      "sound": "c2e06c5d2111cc7f"
+    },
+    {
+      "id": "travel-095",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency09/japanese-roleplay-travel-agency09_individual_audio1.wav",
+      "startMs": 285965,
+      "endMs": 299760,
+      "speaker": "staff",
+      "expected": ["3000円", "1人", "3000円", "4000円"],
+      "sound": "6827b1c175b724f2"
+    },
+    {
+      "id": "travel-096",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency09/japanese-roleplay-travel-agency09_individual_audio1.wav",
+      "startMs": 579120,
+      "endMs": 587120,
+      "speaker": "staff",
+      "expected": ["630円"],
+      "sound": "a0b25fa04cb816e1"
+    },
+    {
+      "id": "travel-097",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency09/japanese-roleplay-travel-agency09_individual_audio2.wav",
+      "startMs": 35240,
+      "endMs": 42310,
+      "speaker": "customer",
+      "expected": ["2人"],
+      "sound": "970fa627b8e47dd8"
+    },
+    {
+      "id": "travel-098",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency09/japanese-roleplay-travel-agency09_individual_audio2.wav",
+      "startMs": 300040,
+      "endMs": 307680,
+      "speaker": "customer",
+      "expected": ["10000円"],
+      "sound": "4aeff0b8ba939b9c"
+    },
+    {
+      "id": "travel-099",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency10/japanese-roleplay-travel-agency10_individual_audio1.wav",
+      "startMs": 309040,
+      "endMs": 319560,
+      "speaker": "staff",
+      "expected": ["60分", "90分"],
+      "sound": "fe1f51953170ca23"
+    },
+    {
+      "id": "travel-100",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency10/japanese-roleplay-travel-agency10_individual_audio1.wav",
+      "startMs": 574590,
+      "endMs": 576860,
+      "speaker": "staff",
+      "expected": ["30分", "90分"],
+      "sound": "40dcef9d8e40cefb"
+    },
+    {
+      "id": "travel-101",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency10/japanese-roleplay-travel-agency10_individual_audio1.wav",
+      "startMs": 588700,
+      "endMs": 592020,
+      "speaker": "staff",
+      "expected": ["15000円", "30000円"],
+      "sound": "81150a1f70d5be57"
+    },
+    {
+      "id": "travel-102",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency10/japanese-roleplay-travel-agency10_individual_audio1.wav",
+      "startMs": 668930,
+      "endMs": 672390,
+      "speaker": "staff",
+      "expected": ["24時間"],
+      "sound": "c79e0c104a913350"
+    },
+    {
+      "id": "travel-103",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency10/japanese-roleplay-travel-agency10_individual_audio1.wav",
+      "startMs": 719770,
+      "endMs": 726890,
+      "speaker": "staff",
+      "expected": ["1人"],
+      "sound": "9358f3093b74126c"
+    },
+    {
+      "id": "travel-104",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency10/japanese-roleplay-travel-agency10_individual_audio2.wav",
+      "startMs": 24300,
+      "endMs": 34230,
+      "speaker": "customer",
+      "expected": ["1人"],
+      "sound": "441ae7e26f87958b"
+    },
+    {
+      "id": "travel-105",
+      "source": "travel",
+      "file": "japanese-roleplay-travel-agency10/japanese-roleplay-travel-agency10_individual_audio2.wav",
+      "startMs": 577400,
+      "endMs": 579280,
+      "speaker": "customer",
+      "expected": ["30分"],
+      "sound": "64cba520650ecffc"
+    },
+    {
+      "id": "short-001",
+      "source": "short",
+      "archive": "audio/ja/test/ja_test_0.tar",
+      "file": "common_voice_ja_32431587.mp3",
+      "split": "test",
+      "expected": ["29000円"],
+      "sound": "c00ad3f19b7dc5e8"
+    },
+    {
+      "id": "short-002",
+      "source": "short",
+      "archive": "audio/ja/test/ja_test_0.tar",
+      "file": "common_voice_ja_41968830.mp3",
+      "split": "test",
+      "expected": ["11月11日"],
+      "sound": "e37046d21b2ce745"
+    },
+    {
+      "id": "short-003",
+      "source": "short",
+      "archive": "audio/ja/test/ja_test_0.tar",
+      "file": "common_voice_ja_22760153.mp3",
+      "split": "test",
+      "expected": ["2時30分"],
+      "sound": "ba427ec0a619e650"
+    },
+    {
+      "id": "short-004",
+      "source": "short",
+      "archive": "audio/ja/test/ja_test_0.tar",
+      "file": "common_voice_ja_37740939.mp3",
+      "split": "test",
+      "expected": ["11月24日", "12月5日"],
+      "sound": "de49e270d8dcc0d1"
+    },
+    {
+      "id": "short-005",
+      "source": "short",
+      "archive": "audio/ja/test/ja_test_0.tar",
+      "file": "common_voice_ja_36040069.mp3",
+      "split": "test",
+      "expected": ["2400円", "1人"],
+      "sound": "f9f9b7fec95b163b"
+    },
+    {
+      "id": "short-006",
+      "source": "short",
+      "archive": "audio/ja/test/ja_test_0.tar",
+      "file": "common_voice_ja_36135533.mp3",
+      "split": "test",
+      "expected": ["50円"],
+      "sound": "79c81eafbf261a17"
+    },
+    {
+      "id": "short-007",
+      "source": "short",
+      "archive": "audio/ja/test/ja_test_0.tar",
+      "file": "common_voice_ja_41870579.mp3",
+      "split": "test",
+      "expected": ["1月1日"],
+      "sound": "a1ad5a5340773939"
+    },
+    {
+      "id": "short-008",
+      "source": "short",
+      "archive": "audio/ja/test/ja_test_0.tar",
+      "file": "common_voice_ja_25342300.mp3",
+      "split": "test",
+      "expected": ["8月26日"],
+      "sound": "80001e9c42e96954"
+    },
+    {
+      "id": "short-009",
+      "source": "short",
+      "archive": "audio/ja/test/ja_test_0.tar",
+      "file": "common_voice_ja_37485575.mp3",
+      "split": "test",
+      "expected": ["2800円"],
+      "sound": "986972f5272a8722"
+    },
+    {
+      "id": "short-010",
+      "source": "short",
+      "archive": "audio/ja/test/ja_test_0.tar",
+      "file": "common_voice_ja_39070637.mp3",
+      "split": "test",
+      "expected": ["9時"],
+      "sound": "9ee9a54172fd1505"
+    },
+    {
+      "id": "short-011",
+      "source": "short",
+      "archive": "audio/ja/test/ja_test_0.tar",
+      "file": "common_voice_ja_41712363.mp3",
+      "split": "test",
+      "expected": ["5時"],
+      "sound": "0e5e04d0d2c79728"
+    },
+    {
+      "id": "short-012",
+      "source": "short",
+      "archive": "audio/ja/test/ja_test_0.tar",
+      "file": "common_voice_ja_19485618.mp3",
+      "split": "test",
+      "expected": ["50円"],
+      "sound": "24bb041cd250b857"
+    },
+    {
+      "id": "short-013",
+      "source": "short",
+      "archive": "audio/ja/test/ja_test_0.tar",
+      "file": "common_voice_ja_36372723.mp3",
+      "split": "test",
+      "expected": ["1000円"],
+      "sound": "b64ea2299e2760dd"
+    },
+    {
+      "id": "short-014",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_25111585.mp3",
+      "split": "dev",
+      "expected": ["10時51分"],
+      "sound": "dea1d882b4861beb"
+    },
+    {
+      "id": "short-015",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_35822574.mp3",
+      "split": "dev",
+      "expected": ["9月10日"],
+      "sound": "8b9a4a613db9f99c"
+    },
+    {
+      "id": "short-016",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_29148365.mp3",
+      "split": "dev",
+      "expected": ["12時", "500円"],
+      "sound": "801e2b39ae3e2a8a"
+    },
+    {
+      "id": "short-017",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_37272320.mp3",
+      "split": "dev",
+      "expected": ["10円"],
+      "sound": "4b9f9f0d4419ccb7"
+    },
+    {
+      "id": "short-018",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_36367708.mp3",
+      "split": "train",
+      "expected": ["1000円"],
+      "sound": "d076e3c876a0c42e"
+    },
+    {
+      "id": "short-019",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_36362884.mp3",
+      "split": "train",
+      "expected": ["10円"],
+      "sound": "162c5c6454f5ea92"
+    },
+    {
+      "id": "short-020",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_36367256.mp3",
+      "split": "train",
+      "expected": ["1000円"],
+      "sound": "64705a1f46ad88b5"
+    },
+    {
+      "id": "short-021",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_36363385.mp3",
+      "split": "train",
+      "expected": ["100円", "100円"],
+      "sound": "c3c3de2ebb329489"
+    },
+    {
+      "id": "short-022",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_36364377.mp3",
+      "split": "train",
+      "expected": ["3月20日"],
+      "sound": "ab4bdb57dd3ae9b2"
+    },
+    {
+      "id": "short-023",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_38971047.mp3",
+      "split": "train",
+      "expected": ["8時"],
+      "sound": "ae72417e89ffb267"
+    },
+    {
+      "id": "short-024",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_38829370.mp3",
+      "split": "dev",
+      "expected": ["800円"],
+      "sound": "75c51c89768d6dc3"
+    },
+    {
+      "id": "short-025",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_39026409.mp3",
+      "split": "dev",
+      "expected": ["4000円"],
+      "sound": "9f553d312420980d"
+    },
+    {
+      "id": "short-026",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_39031204.mp3",
+      "split": "train",
+      "expected": ["2人"],
+      "sound": "53c55afd72035e78"
+    },
+    {
+      "id": "short-027",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_39069346.mp3",
+      "split": "dev",
+      "expected": ["9時"],
+      "sound": "1be4bfcc3eee28db"
+    },
+    {
+      "id": "short-028",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_39333889.mp3",
+      "split": "train",
+      "expected": ["3月14日"],
+      "sound": "464feb9666cc52be"
+    },
+    {
+      "id": "short-029",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_39675508.mp3",
+      "split": "train",
+      "expected": ["8月23日"],
+      "sound": "388f41f36cfe1a0d"
+    },
+    {
+      "id": "short-030",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_41535225.mp3",
+      "split": "dev",
+      "expected": ["60000円"],
+      "sound": "32fed43a370587f7"
+    },
+    {
+      "id": "short-031",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_41753053.mp3",
+      "split": "dev",
+      "expected": ["6時"],
+      "sound": "224ed9d561d5ab93"
+    },
+    {
+      "id": "short-032",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_41759593.mp3",
+      "split": "dev",
+      "expected": ["10月15日"],
+      "sound": "2599ab307f031d77"
+    },
+    {
+      "id": "short-033",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_22727054.mp3",
+      "split": "dev",
+      "expected": ["8月26日"],
+      "sound": "0291b89ffdafb96b"
+    },
+    {
+      "id": "short-034",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_22191885.mp3",
+      "split": "dev",
+      "expected": ["1500円"],
+      "sound": "8b6135677cde9da8"
+    },
+    {
+      "id": "short-035",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_22314626.mp3",
+      "split": "dev",
+      "expected": ["7時30分"],
+      "sound": "5ae0596ddcf5f096"
+    },
+    {
+      "id": "short-036",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_22273056.mp3",
+      "split": "dev",
+      "expected": ["10月10日"],
+      "sound": "ef1f5b7d2c574e45"
+    },
+    {
+      "id": "short-037",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_20967435.mp3",
+      "split": "dev",
+      "expected": ["9時", "8時"],
+      "sound": "ea807d018d0ec3d3"
+    },
+    {
+      "id": "short-038",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_23383790.mp3",
+      "split": "dev",
+      "expected": ["9時"],
+      "sound": "77ba453730b86d6c"
+    },
+    {
+      "id": "short-039",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_20640217.mp3",
+      "split": "dev",
+      "expected": ["1000円"],
+      "sound": "f6afc7f3c439475b"
+    },
+    {
+      "id": "short-040",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_24863153.mp3",
+      "split": "dev",
+      "expected": ["7時"],
+      "sound": "5bd8fcb87e4fcc58"
+    },
+    {
+      "id": "short-041",
+      "source": "short",
+      "archive": "audio/ja/dev/ja_dev_0.tar",
+      "file": "common_voice_ja_22274181.mp3",
+      "split": "dev",
+      "expected": ["9時"],
+      "sound": "baabe23a8a7a4282"
+    },
+    {
+      "id": "short-042",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_21369349.mp3",
+      "split": "train",
+      "expected": ["7時"],
+      "sound": "2029a305f6ab558e"
+    },
+    {
+      "id": "short-043",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_22739711.mp3",
+      "split": "train",
+      "expected": ["11月29日"],
+      "sound": "7605c32623cdaae9"
+    },
+    {
+      "id": "short-044",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_22732648.mp3",
+      "split": "train",
+      "expected": ["12時"],
+      "sound": "e6e68d4efe5b1bba"
+    },
+    {
+      "id": "short-045",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_22732841.mp3",
+      "split": "train",
+      "expected": ["6月5日"],
+      "sound": "b670627a1bb39e49"
+    },
+    {
+      "id": "short-046",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_20468170.mp3",
+      "split": "train",
+      "expected": ["1600円"],
+      "sound": "af9ad1eb83880e1f"
+    },
+    {
+      "id": "short-047",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_20486692.mp3",
+      "split": "train",
+      "expected": ["5時"],
+      "sound": "d5382777d00c42c8"
+    },
+    {
+      "id": "short-048",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_19547325.mp3",
+      "split": "train",
+      "expected": ["7時"],
+      "sound": "7779d232d596f61b"
+    },
+    {
+      "id": "short-049",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_19879417.mp3",
+      "split": "train",
+      "expected": ["8時"],
+      "sound": "bfe5cce31910f4cb"
+    },
+    {
+      "id": "short-050",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_22244904.mp3",
+      "split": "train",
+      "expected": ["7時30分"],
+      "sound": "e34a84c6b20fec47"
+    },
+    {
+      "id": "short-051",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_22392991.mp3",
+      "split": "train",
+      "expected": ["8時"],
+      "sound": "f695a36789c0e9a8"
+    },
+    {
+      "id": "short-052",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_22395544.mp3",
+      "split": "train",
+      "expected": ["9時"],
+      "sound": "f30d2db94b96453b"
+    },
+    {
+      "id": "short-053",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_25125093.mp3",
+      "split": "train",
+      "expected": ["10000円"],
+      "sound": "13d9ac49d9c37ef9"
+    },
+    {
+      "id": "short-054",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_25116336.mp3",
+      "split": "train",
+      "expected": ["10時", "4時間"],
+      "sound": "9c5d7005540ed4a9"
+    },
+    {
+      "id": "short-055",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_21888243.mp3",
+      "split": "train",
+      "expected": ["5月3日", "5月5日"],
+      "sound": "e1239edffbe2762a"
+    },
+    {
+      "id": "short-056",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_25165393.mp3",
+      "split": "train",
+      "expected": ["8月1日"],
+      "sound": "aaeac70a30a96ffa"
+    },
+    {
+      "id": "short-057",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_23633981.mp3",
+      "split": "train",
+      "expected": ["4時"],
+      "sound": "9343a75f593dc2f5"
+    },
+    {
+      "id": "short-058",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_20815223.mp3",
+      "split": "train",
+      "expected": ["30000円"],
+      "sound": "78fc53a6d761c0f0"
+    },
+    {
+      "id": "short-059",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_20853042.mp3",
+      "split": "train",
+      "expected": ["9時"],
+      "sound": "80f098ca273a46b5"
+    },
+    {
+      "id": "short-060",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_20853058.mp3",
+      "split": "train",
+      "expected": ["1日", "7800円"],
+      "sound": "10d1b48d1ca9ffed"
+    },
+    {
+      "id": "short-061",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_20853345.mp3",
+      "split": "train",
+      "expected": ["4月1日"],
+      "sound": "f29023f387e6515b"
+    },
+    {
+      "id": "short-062",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_23240145.mp3",
+      "split": "train",
+      "expected": ["11時"],
+      "sound": "86aeb9ccfb8ec7c7"
+    },
+    {
+      "id": "short-063",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_23241043.mp3",
+      "split": "train",
+      "expected": ["10分", "5時"],
+      "sound": "50d5bb5a62a78bc4"
+    },
+    {
+      "id": "short-064",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_20727744.mp3",
+      "split": "train",
+      "expected": ["12時"],
+      "sound": "2750c3108e8d54b3"
+    },
+    {
+      "id": "short-065",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_20865011.mp3",
+      "split": "train",
+      "expected": ["10時"],
+      "sound": "a4f42946696a15c4"
+    },
+    {
+      "id": "short-066",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_24982689.mp3",
+      "split": "train",
+      "expected": ["8時"],
+      "sound": "d5ab40d2807cc4ed"
+    },
+    {
+      "id": "short-067",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_24982862.mp3",
+      "split": "train",
+      "expected": ["6時"],
+      "sound": "561261cff039cc88"
+    },
+    {
+      "id": "short-068",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_20260067.mp3",
+      "split": "train",
+      "expected": ["10時"],
+      "sound": "c033a6170ccd6071"
+    },
+    {
+      "id": "short-069",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_21567970.mp3",
+      "split": "train",
+      "expected": ["10時"],
+      "sound": "e1d46ccbcd274a2c"
+    },
+    {
+      "id": "short-070",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_24976934.mp3",
+      "split": "train",
+      "expected": ["12月8日"],
+      "sound": "4eb447f5c5c14e0e"
+    },
+    {
+      "id": "short-071",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_24977043.mp3",
+      "split": "train",
+      "expected": ["10時"],
+      "sound": "814c22fe1f96807d"
+    },
+    {
+      "id": "short-072",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_24977256.mp3",
+      "split": "train",
+      "expected": ["3月15日"],
+      "sound": "c9625789f688e8ff"
+    },
+    {
+      "id": "short-073",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_20116143.mp3",
+      "split": "train",
+      "expected": ["12時"],
+      "sound": "5f83494451c55ffd"
+    },
+    {
+      "id": "short-074",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_20116247.mp3",
+      "split": "train",
+      "expected": ["9時", "3時"],
+      "sound": "10d2e1c8f39867c3"
+    },
+    {
+      "id": "short-075",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_20190628.mp3",
+      "split": "train",
+      "expected": ["8月1日", "9月30日"],
+      "sound": "35bf3d153d7d19e0"
+    },
+    {
+      "id": "short-076",
+      "source": "short",
+      "archive": "audio/ja/train/ja_train_0.tar",
+      "file": "common_voice_ja_22766646.mp3",
+      "split": "train",
+      "expected": ["5時30分"],
+      "sound": "a42427989fab6fb3"
+    }
+  ]
+}
