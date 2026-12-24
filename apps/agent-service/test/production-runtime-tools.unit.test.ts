@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { RunArtifactKey, RuntimeBackgroundCommandNotice } from "@himawari-agent/application";
 import {
   fixedTimeZone,
   type PayloadRef,
@@ -11,6 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   ProductionComputerToolInput,
   ProductionComputerToolResult,
+  ProductionComputerTools,
 } from "../src/production-computer-tools.js";
 import { OWNER_TELL_CAPABILITY_REF } from "../src/production-context-recall.js";
 import { ConversationToolInputError } from "../src/production-conversation-tools.js";
@@ -216,6 +218,7 @@ function hostOptions(f: ReturnType<typeof fixture>, execute: HostExecute) {
         modelIdentity: "model:openrouter:test",
         grant: hostGrant,
       }),
+      directoryGrant: async () => ({ revision: 1, grant: hostGrant }),
       authorize: vi.fn(async () => ({
         decision: "ALLOW" as const,
         basis: { type: "grant" as const, ref: "grant:test" },
@@ -797,6 +800,77 @@ it("[BG-8] gives a bash command its own 30-minute limit instead of the 5-minute 
   const read = { ...hostCodingCall(), executionDeadlineAt: "2026-09-06T00:05:00.000Z" };
   await tools.execute(read).catch(() => undefined);
   expect(deadlines.at(-1)).toBe("2026-09-06T00:05:00.000Z");
+});
+
+it("[ADR-0369] 换了进程以后，按存下的编号接回还在电脑里跑的命令，做完照常通知；反向：没存过的编号不认", async () => {
+  const f = fixture();
+  const attached: string[] = [];
+  const writableGrant = { ...hostGrant, operations: ["read", "create", "update"] as const };
+  const service = (computer: ProductionComputerTools) => {
+    const base = hostOptions(f, computer.execute);
+    return new ProductionRuntimeTools({
+      ...base,
+      coding: { ...base.coding, enabledTools: ["read", "bash"] as const },
+      backgroundCommands: { waitMs: 10, maximumMs: 1_800_000 },
+      assertAuthority: async () => undefined,
+      fileRead: {
+        ...base.fileRead,
+        computer,
+        binding: async () =>
+          computer.attach
+            ? undefined
+            : { ...(await base.fileRead.binding()), grant: writableGrant },
+        directoryGrant: async () => ({ revision: 1, grant: writableGrant }),
+        authorize: async () => ({
+          decision: "ALLOW" as const,
+          basis: { type: "grant" as const, ref: "grant:test" },
+          executionScope: {
+            capabilityRef: "coding",
+            operations: ["bash"],
+            exactResourceRef: null,
+            resourcePrefixes: [],
+            maxDataClassification: "private" as const,
+            sideEffects: ["none" as const],
+            maxCostMicrosPerUse: 0,
+            maxFrequency: { count: 1, intervalMs: null },
+          },
+        }),
+      },
+    });
+  };
+  const before = service({ execute: () => new Promise(() => undefined) });
+  await before.listAuthorized(invocation.runId);
+  const moved = await before.execute({
+    ...hostCodingCall(),
+    capabilityRef: "coding.bash",
+    arguments: { command: "npm test" },
+  });
+  expect(moved.modelContent).toContain("已转入后台继续运行");
+  const taskRefs = before.backgroundTaskRefs(invocation.runId);
+  expect(taskRefs).toHaveLength(1);
+
+  const after = service({
+    execute: async () => {
+      throw new Error("RUN_AGAIN");
+    },
+    attach: async ({ toolCallId }) => {
+      attached.push(toolCallId);
+      return { modelContent: "Tests 42 passed", isError: false, errorCode: null };
+    },
+  });
+  const notices: RuntimeBackgroundCommandNotice[] = [];
+  await after.resumeBackground(invocation.runId, ["background-command:没存过", ...taskRefs]);
+  await after.resumeBackground(invocation.runId, taskRefs);
+  after.subscribeBackground(invocation.runId, (notice) => {
+    notices.push(notice);
+    return true;
+  });
+  await vi.waitFor(() => expect(notices).toHaveLength(1));
+  expect(notices[0]).toMatchObject({ taskRef: taskRefs[0] });
+  expect(notices[0]?.modelContent).toContain("命令：npm test");
+  expect(notices[0]?.modelContent).toContain("Tests 42 passed");
+  expect(attached).toEqual([invocation.toolCallId]);
+  expect(after.backgroundTaskRefs(invocation.runId)).toEqual([]);
 });
 
 const OWNER_SCOPE_ALLOW = {

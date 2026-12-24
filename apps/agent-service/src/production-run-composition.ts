@@ -62,11 +62,20 @@ import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { putPayloadOnce } from "./payload-once.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import type { ProductionBackgroundCommands } from "./production-background-commands.js";
-import { ProductionBackgroundRuns } from "./production-background-runs.js";
+import {
+  BackgroundRoom,
+  type BackgroundRoomNotice,
+  type RunAtWork,
+} from "./production-background-room.js";
+import {
+  ProductionBackgroundRuns,
+  type ProductionBackgroundRunsOptions,
+} from "./production-background-runs.js";
 import {
   type IdleCompactionObservation,
   ProductionCacheKeepalive,
 } from "./production-cache-keepalive.js";
+import type { ProductionComputerTools } from "./production-computer-tools.js";
 import type { FailureSource } from "./production-failure-isolation.js";
 import {
   DEFAULT_MEMORY_BACKGROUND_SETTINGS,
@@ -197,6 +206,7 @@ export interface ProductionRunCompositionOptions {
   readonly conversationRecall?: ContextConversationRecallPort;
   readonly tools: RuntimeToolPort;
   readonly backgroundCommands?: ProductionBackgroundCommands;
+  readonly resumeBackgroundCommands?: ProductionBackgroundRunsOptions["resume"];
   readonly nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"];
   readonly live?: Pick<ExecutionLiveFeed, "assistantText" | "changed" | "toolProgress">;
   readonly modelUsage?: ModelUsageRecording;
@@ -207,6 +217,10 @@ export interface ProductionRunCompositionOptions {
   ) => void;
   readonly onModelResponse?: PiAgentRuntimeAdapterDependencies["onModelResponse"];
   readonly modelFallback?: PiAgentRuntimeAdapterDependencies["modelFallback"];
+  readonly computerRoom?: ProductionComputerTools["roomForMore"];
+  readonly failureWindowMs?: number;
+  readonly onBackgroundRoomNotice?: (notice: BackgroundRoomNotice) => void;
+  readonly onBackgroundRoomFailure?: (error: unknown) => void;
   readonly onCompactionSummaryRequest?: (
     request: RuntimeRequest,
     summary: { readonly sharedHead: boolean },
@@ -234,6 +248,7 @@ export interface ProductionRunCompositionOptions {
     "remote" | "runtime" | "lineOf" | "lastModelResponse" | "toolResult" | "runEnded"
   >;
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
+  readonly onRunAbandoned?: (runId: string) => void;
   readonly onRunFailed?: (runId: RuntimeRequest["runId"]) => void;
   readonly onEndingWordsFailure?: (runId: RuntimeRequest["runId"], error: unknown) => void;
   readonly onBackgroundFailure?: (runId: string, error: unknown) => void;
@@ -608,6 +623,25 @@ export function createProductionRunComposition(options: ProductionRunComposition
           }),
       }
     : {};
+  const { computerRoom } = options;
+  let loopRef: ProductionRunDispatchLoop | undefined;
+  const room = new BackgroundRoom({
+    nowMs: () => Date.parse(clock.now()),
+    peakWindowMs: options.failureWindowMs ?? configuration.deadlines.runMs,
+    ...(computerRoom
+      ? {
+          roomForMore: async (runs: readonly RunAtWork[]) => {
+            const lines = await Promise.all(
+              runs.map(({ threadId }) => options.projects?.lineOf(threadId)),
+            );
+            return computerRoom(runs.filter((_run, index) => lines[index] === undefined));
+          },
+        }
+      : {}),
+    onChanged: () => loopRef?.wakeup(),
+    ...(options.onBackgroundRoomNotice ? { onNotice: options.onBackgroundRoomNotice } : {}),
+    ...(options.onBackgroundRoomFailure ? { onFailure: options.onBackgroundRoomFailure } : {}),
+  });
   const chatRuntime: PiAgentRuntimeAdapter = new PiAgentRuntimeAdapter({
     egress: options.egress,
     ...observedEvents,
@@ -664,7 +698,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.onModelAdmissionFailed
       ? { onModelAdmissionFailed: options.onModelAdmissionFailed }
       : {}),
-    ...(options.onModelResponse ? { onModelResponse: options.onModelResponse } : {}),
+    onModelResponse: (request, response) => {
+      room.modelAnswered(response);
+      options.onModelResponse?.(request, response);
+    },
     ...(options.modelFallback ? { modelFallback: options.modelFallback } : {}),
     ...(options.modelUsage ? { usage: options.modelUsage } : {}),
   });
@@ -975,6 +1012,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         ownerId,
         agentId,
         commands: options.backgroundCommands,
+        ...(options.resumeBackgroundCommands ? { resume: options.resumeBackgroundCommands } : {}),
         dispatch,
         runs: runLifecycle,
         storeNotice: (input) =>
@@ -1092,8 +1130,8 @@ export function createProductionRunComposition(options: ProductionRunComposition
       return settled;
     },
     clock,
+    ...(options.onRunAbandoned ? { onAbandoned: options.onRunAbandoned } : {}),
   });
-  let loopRef: ProductionRunDispatchLoop | undefined;
   const dispatcher = new ProductionRunDispatcher({
     authority,
     dispatch,
@@ -1119,7 +1157,8 @@ export function createProductionRunComposition(options: ProductionRunComposition
     reconcile: (input) => thenSettleProjects(reconcile(input)),
     clock,
     executionLeaseDurationMs: 30_000,
-    maximumRunsPerPump: configuration.concurrency.totalRuns,
+    room,
+    recoveryPageSize: configuration.concurrency.totalRuns,
     onCapacityFreed: () => {
       loopRef?.wakeup();
     },
@@ -1144,6 +1183,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     runtime,
     coordinator,
     dispatcher,
+    room,
     loop,
     titles,
     roundTitleBackground,

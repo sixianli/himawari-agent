@@ -2205,4 +2205,97 @@ describe("outside events in the main conversation", () => {
     expect(text).not.toContain("这件事来了");
     expect(text).not.toContain("这一批事来了");
   });
+
+  const reviewRows = (f: Awaited<ReturnType<typeof fixture>>) =>
+    f.query<{ due_at: string; status: string; created_by_run_id: string | null }>(
+      "SELECT due_at, status, created_by_run_id FROM main_thread_reviews ORDER BY created_at, rowid",
+    );
+
+  const setReview = async (
+    f: Awaited<ReturnType<typeof fixture>>,
+    toolCallId: string,
+    at: string,
+    about?: string,
+  ) =>
+    (
+      (await f.reviews.run(
+        call(`run:${toolCallId}`, toolCallId, {
+          at,
+          basis: "晚上 9 点的飞机，出门前看一眼",
+          ...(about ? { about } : {}),
+        }),
+      )) as { value: { review: string } }
+    ).value.review;
+
+  it("[I-261224-dl9g] a review due together with the owner's letter runs on its own, and when it ends without setting the next one the reviews still go on", async () => {
+    const f = await fixture();
+    await setReview(f, "call-flight", "2026-11-25T09:30:00+09:00", "出发准备好了没有");
+    f.clock.value = "2026-11-25T00:30:00.000Z";
+    expect(await f.reviews.tick()).toBe(1);
+    await f.mailArrives("Andy <andy@gmail.com>", "Fwd: card safety", "Look at this for me");
+    const messages = [await eventMessage(f), await eventMessage(f)];
+    expect(messages.filter((text) => text.includes("来源：你给自己定的回顾到了"))).toHaveLength(1);
+    expect(messages.filter((text) => text.includes(INBOX_OWNER_MAIL_PREFACE.text))).toHaveLength(1);
+    expect(
+      messages.some(
+        (text) =>
+          text.includes("来源：你给自己定的回顾到了") &&
+          text.includes(INBOX_OWNER_MAIL_PREFACE.text),
+      ),
+    ).toBe(false);
+    expect(await f.reviews.tick()).toBe(1);
+    const again = await eventMessage(f);
+    expect(again).toContain(
+      "上一次回顾（定的时间：2026-11-25 09:30（Asia/Tokyo））过去以后没有定下一次",
+    );
+    expect(again).toContain("不是你定的");
+    expect(again).toContain("这次专门看：出发准备好了没有");
+    expect(reviewRows(f).map(({ created_by_run_id }) => created_by_run_id)).toEqual([
+      "run:call-flight",
+      null,
+    ]);
+  });
+
+  it("[I-261224-dl9g] waits for the review to finish, and when she misses it again keeps to the pace she set herself instead of waking her at once", async () => {
+    const f = await fixture();
+    await setReview(f, "call-first", "2026-11-25T17:00:00+09:00");
+    f.clock.value = "2026-11-25T08:00:00.000Z";
+    expect(await f.reviews.tick()).toBe(1);
+    expect(await f.reviews.tick()).toBe(0);
+    expect(reviewRows(f)).toHaveLength(1);
+    await eventMessage(f);
+    f.clock.value = "2026-11-25T08:05:00.000Z";
+    expect(await f.reviews.tick()).toBe(1);
+    await eventMessage(f);
+    expect(await f.reviews.tick()).toBe(0);
+    expect(await f.reviews.tick()).toBe(0);
+    expect(reviewRows(f).map(({ due_at, status }) => [due_at, status])).toEqual([
+      ["2026-11-25T08:00:00.000Z", "fired"],
+      ["2026-11-25T08:05:00.000Z", "fired"],
+      ["2026-11-25T16:05:00.000Z", "active"],
+    ]);
+    f.clock.value = "2026-11-25T16:05:00.000Z";
+    expect(await f.reviews.tick()).toBe(1);
+  });
+
+  it("[I-261224-dl9g][reverse] adds nothing when she set the next one, when the owner paused or cancelled the last one, or when there never was one", async () => {
+    const f = await fixture();
+    expect(await f.reviews.tick()).toBe(0);
+    expect(reviewRows(f)).toEqual([]);
+    await setReview(f, "call-first", "2026-11-25T09:30:00+09:00");
+    f.clock.value = "2026-11-25T00:30:00.000Z";
+    expect(await f.reviews.tick()).toBe(1);
+    const next = await setReview(f, "call-next", "2026-11-25T18:00:00+09:00");
+    await eventMessage(f);
+    expect(await f.reviews.tick()).toBe(0);
+    expect(reviewRows(f)).toHaveLength(2);
+    f.clock.value = "2026-11-25T00:40:00.000Z";
+    await f.reviews.change(next, "pause");
+    expect(await f.reviews.tick()).toBe(0);
+    expect(reviewRows(f)).toHaveLength(2);
+    f.clock.value = "2026-11-25T00:50:00.000Z";
+    await f.reviews.change(next, "cancel");
+    expect(await f.reviews.tick()).toBe(0);
+    expect(reviewRows(f).map(({ status }) => status)).toEqual(["fired", "cancelled"]);
+  });
 });

@@ -209,61 +209,114 @@ describe("ProductionBackgroundCommands", () => {
     expect(background.held(bash.runId)).toEqual([]);
   });
 
-  it("[ADR-0351] tells the round once that a running command is cut off by a release change", async () => {
-    const { background, receipt } = commands();
+  const resumed = (runId = bash.runId as string) => ({
+    taskRef: "background-command:0123456789abcdef01234567",
+    invocation: { ...bash, runId } as RuntimeToolInvocation,
+    commandRef: "label-1",
+    startedAt: Date.parse("2026-12-22T00:00:00.000Z"),
+    deadlineAt: Date.parse("2026-12-22T00:30:00.000Z"),
+  });
+
+  it("[ADR-0369] 换版本后接回的命令做完时，把结果照常告诉这一轮，只告诉一次", async () => {
+    const { background } = commands();
     const work = controlled();
     const notices: RuntimeBackgroundCommandNotice[] = [];
+    background.resume(resumed(), work.execute);
+    expect(background.held(bash.runId)).toEqual([
+      {
+        taskRef: resumed().taskRef,
+        startedAt: "2026-12-22T00:00:00.000Z",
+        deadlineAt: "2026-12-22T00:30:00.000Z",
+        commandRef: "label-1",
+      },
+    ]);
+    background.resume(resumed(), async () => {
+      throw new Error("FOLLOWED_TWICE");
+    });
     background.subscribe(bash.runId, (notice) => {
       notices.push(notice);
       return true;
     });
-    const taskRef = taskRefOf(await background.run(bash, undefined, work.execute, receipt));
-    background.interruptRun(bash.runId);
-    expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatchObject({ taskRef });
-    expect(notices[0]?.modelContent).toContain("npm test");
-    expect(notices[0]?.modelContent).toContain("命令被中断，结果没有拿到");
-    expect(notices[0]?.modelContent).toContain("不要假装知道结果");
-    expect(work.signal()?.aborted).toBe(true);
+    await vi.waitFor(() => expect(work.signal()).toBeDefined());
+    work.resolve(finished("Tests 42 passed"));
     await expect(background.settled(bash.runId)).resolves.toMatchObject([
-      { taskRef, outcome: "interrupted", delivered: true },
+      { outcome: "completed", delivered: true },
     ]);
     expect(notices).toHaveLength(1);
+    expect(notices[0]?.modelContent).toContain("命令：npm test");
+    expect(notices[0]?.modelContent).toContain("Tests 42 passed");
   });
 
-  it("[ADR-0351] REVERSE: says nothing about a command that already ended", async () => {
+  it("[ADR-0369] 接回的命令算已经在后台：它的结果不当成马上交给模型的，做完不留记录", async () => {
+    const before = commands();
+    await before.background.run(bash, undefined, controlled().execute, before.receipt);
+    const taskRef = before.background.held(bash.runId)[0]?.taskRef ?? "";
+    const { background } = commands();
+    const work = controlled();
+    background.resume({ ...resumed(), taskRef }, work.execute);
+    await vi.waitFor(() => expect(work.signal()).toBeDefined());
+    expect(background.movedToBackground(bash)).toBe(true);
+    expect(background.answerNow(bash)).toBe(false);
+    work.resolve(finished("late"));
+    await background.settled(bash.runId);
+    expect(background.movedToBackground(bash)).toBe(false);
+  });
+
+  it("[ADR-0369] 反向：接不回来就说命令被中断、结果没有拿到，不假装知道结果", async () => {
+    for (const follow of [
+      async () => undefined,
+      async () => {
+        throw new Error("COMPUTER_UNAVAILABLE");
+      },
+      async () => ({ ...finished("？"), outcome: "result_unknown" as const }),
+    ]) {
+      const { background } = commands();
+      const notices: RuntimeBackgroundCommandNotice[] = [];
+      background.subscribe(bash.runId, (notice) => {
+        notices.push(notice);
+        return true;
+      });
+      background.resume(resumed(), follow as () => Promise<undefined>);
+      await expect(background.settled(bash.runId)).resolves.toMatchObject([
+        { outcome: "interrupted", delivered: true },
+      ]);
+      expect(notices).toHaveLength(1);
+      expect(notices[0]?.modelContent).toContain("npm test");
+      expect(notices[0]?.modelContent).toContain("命令被中断，结果没有拿到");
+      expect(notices[0]?.modelContent).toContain("不要假装知道结果");
+    }
+  });
+
+  it("[ADR-0369] 接回的命令可以按要求停掉", async () => {
     const { background, receipt } = commands();
     const work = controlled();
-    const notices: RuntimeBackgroundCommandNotice[] = [];
-    background.subscribe(bash.runId, (notice) => {
-      notices.push(notice);
-      return true;
-    });
-    await background.run(bash, undefined, work.execute, receipt);
-    work.resolve(finished("exit 0"));
-    await background.settled(bash.runId);
-    background.interruptRun(bash.runId);
-    expect(notices).toHaveLength(1);
-    expect(notices[0]?.modelContent).toContain("exit 0");
+    background.resume(resumed(), work.execute);
+    await vi.waitFor(() => expect(work.signal()).toBeDefined());
+    await background.manage(manage("cancel", resumed().taskRef), receipt);
+    expect(work.signal()?.aborted).toBe(true);
+    await expect(background.settled(bash.runId)).resolves.toMatchObject([{ outcome: "stopped" }]);
   });
 
-  it("[ADR-0351] REVERSE: leaves the commands of another round running", async () => {
+  it("[ADR-0369] 交给别的进程以后，这边放手：不停命令，也不再报它的结果；别的轮照旧", async () => {
     const { background, receipt } = commands();
     const mine = controlled();
     const others = controlled();
     const otherRun = { ...bash, runId: "run-other" } as RuntimeToolInvocation;
     const notices: RuntimeBackgroundCommandNotice[] = [];
-    background.subscribe(otherRun.runId, (notice) => {
+    background.subscribe(bash.runId, (notice) => {
       notices.push(notice);
       return true;
     });
     await background.run(bash, undefined, mine.execute, receipt);
     await background.run(otherRun, undefined, others.execute, receipt);
-    background.interruptRun(bash.runId);
-    expect(mine.signal()?.aborted).toBe(true);
-    expect(others.signal()?.aborted).toBe(false);
+    const settled = background.settled(bash.runId);
+    background.leaveRun(bash.runId);
+    await expect(settled).resolves.toEqual([]);
+    expect(mine.signal()?.aborted).toBe(false);
+    mine.resolve(finished("exit 0"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(notices).toEqual([]);
     expect(background.running(otherRun.runId)).toBe(1);
-    expect(notices).toHaveLength(0);
     await background.stopRun(otherRun.runId);
   });
 

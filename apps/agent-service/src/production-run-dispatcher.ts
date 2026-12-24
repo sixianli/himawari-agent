@@ -22,6 +22,7 @@ import {
 } from "@himawari-agent/application";
 import { LeaseReplacedError, provesLeaseLost } from "./lease-loss.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
+import type { RunRoom } from "./production-background-room.js";
 import { type FailureSource, failOnEveryError } from "./production-failure-isolation.js";
 
 export const PRODUCTION_RUN_DISPATCH_ERROR_CODES = Object.freeze({
@@ -30,6 +31,8 @@ export const PRODUCTION_RUN_DISPATCH_ERROR_CODES = Object.freeze({
   NON_TERMINAL_RESULT: "PRODUCTION_RUN_DISPATCH_NON_TERMINAL_RESULT",
   UNKNOWN_RESULT: "PRODUCTION_RUN_DISPATCH_UNKNOWN_RESULT",
 } as const);
+
+const RUNS_LISTED_AT_ONCE = 100;
 
 export type ProductionRunDispatchErrorCode =
   (typeof PRODUCTION_RUN_DISPATCH_ERROR_CODES)[keyof typeof PRODUCTION_RUN_DISPATCH_ERROR_CODES];
@@ -91,7 +94,8 @@ export interface ProductionRunDispatcherOptions {
   readonly clock: ClockPort;
   readonly executionLeaseDurationMs: number;
   readonly executionLeaseRenewalIntervalMs?: number;
-  readonly maximumRunsPerPump: number;
+  readonly room: RunRoom;
+  readonly recoveryPageSize: number;
   readonly onCapacityFreed?: () => void;
   readonly instanceId?: string;
   readonly identity?: ApplicationServiceIdentityFactory;
@@ -225,7 +229,7 @@ export class ProductionRunDispatcher {
           Math.max(1, Math.floor(options.executionLeaseDurationMs / 2)),
         "executionLeaseRenewalIntervalMs",
       ),
-      maximumRunsPerPump: positiveInteger(options.maximumRunsPerPump, "maximumRunsPerPump"),
+      recoveryPageSize: positiveInteger(options.recoveryPageSize, "recoveryPageSize"),
       instanceId: options.instanceId ?? `agent-service:${randomUUID()}`,
       identity: options.identity ?? createApplicationServiceIdentityFactory(),
     });
@@ -252,9 +256,9 @@ export class ProductionRunDispatcher {
     return this.#accepting && this.#options.authority.isAccepting();
   }
 
-  pump(limit = this.#options.maximumRunsPerPump): Promise<ProductionRunDispatchPumpResult> {
+  pump(): Promise<ProductionRunDispatchPumpResult> {
     if (this.#pumpInFlight) return this.#pumpInFlight;
-    const operation = this.pumpInternal(limit);
+    const operation = this.pumpInternal();
     this.#pumpInFlight = operation;
     this.#inFlight.add(operation);
     const clear = () => {
@@ -265,7 +269,7 @@ export class ProductionRunDispatcher {
     return operation;
   }
 
-  recover(limit = this.#options.maximumRunsPerPump): Promise<number> {
+  recover(limit = this.#options.recoveryPageSize): Promise<number> {
     if (this.#recoverInFlight) return this.#recoverInFlight;
     const operation = this.recoverInternal(limit);
     this.#recoverInFlight = operation;
@@ -356,8 +360,8 @@ export class ProductionRunDispatcher {
     return { drained, inFlight: this.#inFlight.size };
   }
 
-  private async pumpInternal(limit: number): Promise<ProductionRunDispatchPumpResult> {
-    const filled = await this.claimAndLaunch(limit, false);
+  private async pumpInternal(): Promise<ProductionRunDispatchPumpResult> {
+    const filled = await this.claimAndLaunch(false);
     const outcomes = await Promise.all(filled.launched);
     let settled = 0;
     let unknown = 0;
@@ -377,9 +381,9 @@ export class ProductionRunDispatcher {
     });
   }
 
-  fill(limit = this.#options.maximumRunsPerPump): Promise<ProductionRunDispatchPumpResult> {
+  fill(): Promise<ProductionRunDispatchPumpResult> {
     if (this.#fillInFlight) return this.#fillInFlight;
-    const operation = this.fillInternal(limit);
+    const operation = this.fillInternal();
     this.#fillInFlight = operation;
     this.#inFlight.add(operation);
     const clear = () => {
@@ -390,13 +394,13 @@ export class ProductionRunDispatcher {
     return operation;
   }
 
-  private async fillInternal(limit: number): Promise<ProductionRunDispatchPumpResult> {
+  private async fillInternal(): Promise<ProductionRunDispatchPumpResult> {
     if (this.#executionFailure !== undefined) {
       const failure = this.#executionFailure;
       this.#executionFailure = undefined;
       throw failure;
     }
-    const filled = await this.claimAndLaunch(limit, true);
+    const filled = await this.claimAndLaunch(true);
     return Object.freeze({
       checkedAt: filled.checkedAt,
       reconciled: filled.reconciled,
@@ -407,8 +411,8 @@ export class ProductionRunDispatcher {
     });
   }
 
-  private claimAndLaunch(limit: number, detached: boolean): Promise<ClaimedBatch> {
-    const batch = this.#claimChain.then(() => this.claimAndLaunchInternal(limit, detached));
+  private claimAndLaunch(detached: boolean): Promise<ClaimedBatch> {
+    const batch = this.#claimChain.then(() => this.claimAndLaunchInternal(detached));
     this.#claimChain = batch.then(
       () => undefined,
       () => undefined,
@@ -419,16 +423,17 @@ export class ProductionRunDispatcher {
   private launchExecution(
     candidate: RunDispatchCandidate,
     lease: RunExecutionLease,
-    detached: boolean,
-    needsRoom: boolean,
+    { detached, needsRoom }: { readonly detached: boolean; readonly needsRoom: boolean },
   ): Promise<ExecutionOutcome> {
     const task = this.executeClaimed(candidate, lease);
+    this.#options.room.entered(candidate);
     if (needsRoom) this.#inRoom.set(task, candidate.runId);
     this.#inFlight.add(task);
     this.#executing.add(candidate.runId);
     const finish = () => {
       this.#executing.delete(candidate.runId);
       this.#inRoom.delete(task);
+      this.#options.room.left(candidate);
       this.#inFlight.delete(task);
       this.#options.onCapacityFreed?.();
     };
@@ -443,29 +448,69 @@ export class ProductionRunDispatcher {
     return task;
   }
 
-  private async claimAndLaunchInternal(limit: number, detached: boolean): Promise<ClaimedBatch> {
-    const checkedAt = this.#options.clock.now();
-    positiveInteger(limit, "limit");
-    const empty = (reconciled: number): ClaimedBatch => ({
+  private async claimAndLaunchInternal(detached: boolean): Promise<ClaimedBatch> {
+    const { authority, background, clock, dispatch, room } = this.#options;
+    const checkedAt = clock.now();
+    const nothing = (reconciled: number): ClaimedBatch => ({
       checkedAt,
       reconciled,
       claimed: 0,
       conflicts: 0,
       launched: [],
     });
-    if (!this.isAccepting()) return empty(0);
-    await this.#options.authority.assertActive();
+    if (!this.isAccepting()) return nothing(0);
+    await authority.assertActive();
 
-    const reconciled = await this.recover(limit);
-    await this.#options.background?.recover();
+    const reconciled = await this.recover();
+    await background?.recover();
 
-    if (!this.isAccepting()) return empty(reconciled);
-    const candidates = await this.claimable(limit);
-    let claimed = 0;
+    if (!this.isAccepting()) return nothing(reconciled);
+    const withOwnRoom = await this.launchClaimed(
+      await dispatch.listClaimable({
+        now: clock.now(),
+        limit: RUNS_LISTED_AT_ONCE,
+        needsRoom: false,
+      }),
+      { detached, needsRoom: false, atMost: RUNS_LISTED_AT_ONCE },
+    );
+    const waiting = (
+      await dispatch.listClaimable({
+        now: clock.now(),
+        limit: RUNS_LISTED_AT_ONCE,
+        needsRoom: true,
+      })
+    ).filter(({ runId }) => !this.handledHere(runId));
+    const takingRoom = await this.takingRoom();
+    const intoRoom = await this.launchClaimed(waiting, {
+      detached,
+      needsRoom: true,
+      atMost: room.more({ background: takingRoom.length, waiting: waiting.length }),
+    });
+    await this.noteWaitingForRoom(waiting, takingRoom);
+    return {
+      checkedAt,
+      reconciled,
+      claimed: withOwnRoom.launched.length + intoRoom.launched.length,
+      conflicts: withOwnRoom.conflicts + intoRoom.conflicts,
+      launched: [...withOwnRoom.launched, ...intoRoom.launched],
+    };
+  }
+
+  private async takingRoom(): Promise<readonly RunDispatchCandidate["runId"][]> {
+    const inRoom = [...this.#inRoom.values()];
+    if (inRoom.length === 0) return [];
+    const madeWay = await this.#options.dispatch.listSetAside({ runIds: inRoom });
+    return inRoom.filter((runId) => !madeWay.includes(runId));
+  }
+
+  private async launchClaimed(
+    candidates: readonly RunDispatchCandidate[],
+    mode: { readonly detached: boolean; readonly needsRoom: boolean; readonly atMost: number },
+  ): Promise<Pick<ClaimedBatch, "conflicts" | "launched">> {
     let conflicts = 0;
     const launched: Promise<ExecutionOutcome>[] = [];
-    for (const { candidate, needsRoom } of candidates) {
-      if (!this.isAccepting()) break;
+    for (const candidate of candidates) {
+      if (launched.length >= mode.atMost || !this.isAccepting()) break;
       if (this.handledHere(candidate.runId)) continue;
       const leaseId =
         this.#options.nextExecutionLeaseId?.({
@@ -498,43 +543,27 @@ export class ProductionRunDispatcher {
         this.#setAside.add(candidate.runId);
         continue;
       }
-      claimed += 1;
-      launched.push(this.launchExecution(candidate, lease, detached, needsRoom));
+      launched.push(this.launchExecution(candidate, lease, mode));
     }
-    return { checkedAt, reconciled, claimed, conflicts, launched };
-  }
-
-  private async claimable(limit: number) {
-    const { dispatch, clock } = this.#options;
-    const now = clock.now();
-    const inRoom = [...this.#inRoom.values()];
-    const madeWay = inRoom.length === 0 ? [] : await dispatch.listSetAside({ runIds: inRoom });
-    const freeSlots = limit - (inRoom.length - madeWay.length);
-    const [free, waiting] = await Promise.all([
-      dispatch.listClaimable({ now, limit, needsRoom: false }),
-      dispatch.listClaimable({ now, limit: Math.max(0, freeSlots) + limit, needsRoom: true }),
-    ]);
-    const queued = waiting.slice(0, Math.max(0, freeSlots));
-    await this.noteWaitingForRoom(waiting.slice(queued.length), inRoom, madeWay);
-    return [
-      ...free.map((candidate) => ({ candidate, needsRoom: false })),
-      ...queued.map((candidate) => ({ candidate, needsRoom: true })),
-    ];
+    return { conflicts, launched };
   }
 
   private async noteWaitingForRoom(
-    waiting: readonly RunDispatchCandidate[],
-    inRoom: readonly RunDispatchCandidate["runId"][],
-    madeWay: readonly RunDispatchCandidate["runId"][],
+    candidates: readonly RunDispatchCandidate[],
+    alreadyInRoom: readonly RunDispatchCandidate["runId"][],
   ): Promise<void> {
-    const taking = inRoom.find((runId) => !madeWay.includes(runId));
-    if (!taking) return;
+    const inRoom = [...this.#inRoom.values()];
+    const waitedForRunId = alreadyInRoom[0] ?? inRoom[0];
+    const waiting =
+      waitedForRunId === undefined || this.#options.room.shortage() === null
+        ? []
+        : candidates.filter(({ runId }) => !inRoom.includes(runId) && !this.#setAside.has(runId));
     const unnoted = waiting.filter(({ runId }) => !this.#waitingForRoom.has(runId));
     this.#waitingForRoom = new Set(waiting.map(({ runId }) => runId));
-    if (unnoted.length === 0) return;
+    if (waitedForRunId === undefined || unnoted.length === 0) return;
     await this.#options.dispatch.noteWaitingFor({
       runIds: unnoted.map(({ runId }) => runId),
-      waitedForRunId: taking,
+      waitedForRunId,
     });
   }
 

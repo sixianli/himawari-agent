@@ -14,7 +14,10 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { actionUndoHandlers, ONE_TAP_UNDO_CAPABILITY_REFS } from "../src/action-undo.js";
 import { undoEntryId } from "../src/action-undo-id.js";
-import { executeProductionCodingRequest } from "../src/production-coding-workflow.js";
+import {
+  executeProductionCodingRequest,
+  resumeProductionComputerCommand,
+} from "../src/production-coding-workflow.js";
 import {
   FILE_CHANGE_CAPABILITY_REF,
   ProductionFileChanges,
@@ -104,6 +107,7 @@ function fixture() {
   );
   const services: ProductionFileReadServices = {
     binding: async () => binding,
+    directoryGrant: async () => ({ revision: binding.revision, grant: binding.grant }),
     authorize,
     commitDispatch: vi.fn(async () => undefined),
   };
@@ -660,6 +664,124 @@ describe("工具在主人自己的电脑里跑", () => {
       errorCode: "COMPUTER_RESULT_UNKNOWN",
     });
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  type Computer = NonNullable<ProductionFileReadServices["computer"]>;
+  const bashCall = (f: ReturnType<typeof fixture>) => ({
+    ...f.call,
+    capabilityRef: "coding.bash",
+    arguments: { command: "npm test" },
+  });
+  const passed = { modelContent: "Tests 42 passed", isError: false, errorCode: null };
+
+  it("[ADR-0369] 发出去以后服务重启：按编号接回还在跑的命令，存下它的结果，不重做", async () => {
+    const f = fixture();
+    const execute = vi.fn<Computer["execute"]>();
+    const attach = vi.fn<NonNullable<Computer["attach"]>>(async () => passed);
+    const services = { ...f.services, authorize: allowRead(), computer: { execute, attach } };
+    f.values.set("computer-dispatched", { at: "2026-09-05T23:50:00.000Z" });
+    const call = bashCall(f);
+    const result = await executeProductionCodingRequest(call, "bash", services, f.ctx);
+    expect(result).toMatchObject({ outcome: "succeeded", modelContent: "Tests 42 passed" });
+    expect(attach.mock.calls[0]?.[0]).toMatchObject({
+      runId: call.runId,
+      toolCallId: call.toolCallId,
+      maximumOutputBytes: 4096,
+    });
+    expect(f.values.get("computer-result")).toMatchObject({
+      outcome: "succeeded",
+      executionTiming: { startedAt: "2026-09-05T23:50:00.000Z" },
+    });
+    expect(execute).not.toHaveBeenCalled();
+    await executeProductionCodingRequest(call, "bash", services, f.ctx);
+    expect(attach).toHaveBeenCalledTimes(1);
+  });
+
+  it("[ADR-0369] 反向：接不回来就说不知道有没有执行完", async () => {
+    const f = fixture();
+    const execute = vi.fn<Computer["execute"]>();
+    const attach = vi.fn<NonNullable<Computer["attach"]>>(async () => undefined);
+    const services = { ...f.services, authorize: allowRead(), computer: { execute, attach } };
+    f.values.set("computer-dispatched", { at: now });
+    expect(
+      await executeProductionCodingRequest(bashCall(f), "bash", services, f.ctx),
+    ).toMatchObject({ outcome: "result_unknown", errorCode: "COMPUTER_RESULT_UNKNOWN" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("[ADR-0369] 转后台的命令：这一轮停下来等同意时照样收结果；换了进程管就不收，留给新版本", async () => {
+    for (const ours of [true, false]) {
+      const f = fixture();
+      let running = true;
+      const execute = vi.fn<Computer["execute"]>(async () => {
+        running = false;
+        return passed;
+      });
+      const services = { ...f.services, authorize: allowRead(), computer: { execute } };
+      const { binding } = services;
+      services.binding = async (call) => {
+        if (!running) throw new Error("RUN_EXECUTION_LEASE_NOT_HELD");
+        return binding(call);
+      };
+      const result = executeProductionCodingRequest(bashCall(f), "bash", services, {
+        ...f.ctx,
+        assertActive: async () => {
+          if (!running) throw new Error("RUN_NOT_ACTIVE");
+        },
+        assertAuthority: async () => {
+          if (!ours) throw new Error("WORKER_AUTHORITY_WITHDRAWN");
+        },
+      });
+      if (ours) await expect(result).resolves.toMatchObject({ outcome: "succeeded" });
+      else await expect(result).rejects.toThrow("WORKER_AUTHORITY_WITHDRAWN");
+      expect(f.values.has("computer-dispatched")).toBe(true);
+      expect(f.values.has("computer-result")).toBe(ours);
+    }
+  });
+
+  it("[ADR-0369] 新版本接后台命令：发出去过的接回，做完的直接给结果；没发出去的和别的工具不碰", async () => {
+    const f = fixture();
+    const execute = vi.fn<Computer["execute"]>(async () => passed);
+    const attach = vi.fn<NonNullable<Computer["attach"]>>(async () => passed);
+    const services = { ...f.services, authorize: allowRead(), computer: { execute, attach } };
+    const call = bashCall(f);
+    expect(await resumeProductionComputerCommand(call, services, f.ctx)).toBeUndefined();
+    await executeProductionCodingRequest(call, "bash", services, f.ctx);
+    expect(await resumeProductionComputerCommand(call, services, f.ctx)).toMatchObject({
+      modelContent: "Tests 42 passed",
+    });
+    expect(attach).not.toHaveBeenCalled();
+    f.values.delete("computer-result");
+    services.binding = async () => {
+      throw new Error("RUN_EXECUTION_LEASE_NOT_HELD");
+    };
+    expect(await resumeProductionComputerCommand(call, services, f.ctx)).toMatchObject({
+      modelContent: "Tests 42 passed",
+    });
+    expect(attach).toHaveBeenCalledTimes(1);
+    f.values.delete("computer-result");
+    f.values.delete("computer-dispatched");
+    expect(await resumeProductionComputerCommand(call, services, f.ctx)).toBeUndefined();
+    expect(attach).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("[ADR-0369] 反向：目录授权撤掉后，不把接回的结果收进去", async () => {
+    const f = fixture();
+    const execute = vi.fn<Computer["execute"]>(async () => passed);
+    const attach = vi.fn<NonNullable<Computer["attach"]>>(async () => passed);
+    const services = { ...f.services, authorize: allowRead(), computer: { execute, attach } };
+    const call = bashCall(f);
+    await executeProductionCodingRequest(call, "bash", services, f.ctx);
+    f.values.delete("computer-result");
+    await expect(
+      resumeProductionComputerCommand(
+        call,
+        { ...services, directoryGrant: async () => undefined },
+        f.ctx,
+      ),
+    ).rejects.toThrow("CODING_CONTEXT_CHANGED");
+    expect(attach).not.toHaveBeenCalled();
   });
 
   it("电脑开不起来时如实报错", async () => {

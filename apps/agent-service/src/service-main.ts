@@ -926,6 +926,15 @@ export async function startTenantRuntime(
         event: "service.stop_step_stuck",
         ...step,
       }),
+    onFailed: ({ resource, phase, error }) =>
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "service.stop_step_failed",
+        resource,
+        phase,
+        code: stableErrorCode(error),
+        ...failureReasonField(error),
+      }),
   });
   let repository: SqliteProductStateRepository | undefined;
   let authorityLifecycle: ReturnType<typeof createProductionAuthorityLifecycle> | undefined;
@@ -1368,6 +1377,7 @@ export async function startTenantRuntime(
       });
     }
     const activeAuthorityLifecycle = authorityLifecycle;
+    const failureBudget = isolatedFailureBudget(configuration);
     const failureIsolation = new FailureIsolation({
       sharedResourcesHealthy: async () => {
         if (authorityLost) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
@@ -1376,7 +1386,8 @@ export async function startTenantRuntime(
         if (worker && !(await worker.checkReadiness()))
           throw new Error(AGENT_SERVICE_ERROR_CODES.WORKER_UNAVAILABLE);
       },
-      ...isolatedFailureBudget(configuration),
+      ...failureBudget,
+      mostRunsAtOnce: () => runs?.room.mostAtOnce() ?? 0,
       nowMs: () => Date.parse(productionClock().now()),
       onIsolated: (failure) =>
         writeServiceDiagnostic(errorOutput, {
@@ -2265,6 +2276,7 @@ export async function startTenantRuntime(
           create: (input) => requireValue(repository).mainThreadReviews().create(input),
           listDue: (input) => requireValue(repository).mainThreadReviews().listDue(input),
           listOpen: (input) => requireValue(repository).mainThreadReviews().listOpen(input),
+          readLapsed: (input) => requireValue(repository).mainThreadReviews().readLapsed(input),
           read: (input) => requireValue(repository).mainThreadReviews().read(input),
           change: (input) => requireValue(repository).mainThreadReviews().change(input),
         },
@@ -2673,6 +2685,7 @@ export async function startTenantRuntime(
         agentId: configuration.agentId,
         peer: () => peerBinding,
         authority: invocationAuthority,
+        assertAuthority: () => activeAuthority.assertActive(),
         assertRunActive: async (runId) => {
           await activeAuthority.assertActive();
           const run = await activeRepository
@@ -4008,7 +4021,13 @@ export async function startTenantRuntime(
           : {}),
         egress: modelEgress,
         live,
-        ...(tools.background ? { backgroundCommands: tools.background } : {}),
+        ...(tools.background
+          ? {
+              backgroundCommands: tools.background,
+              resumeBackgroundCommands: (runId, taskRefs) =>
+                tools.resumeBackground(runId, taskRefs),
+            }
+          : {}),
         nextRound: (finished) =>
           subthreads.nextRound(finished).catch((error: unknown) => {
             writeServiceDiagnostic(errorOutput, {
@@ -4068,6 +4087,21 @@ export async function startTenantRuntime(
           recheck: (modelRef) => availability.recheck([modelRef]),
         },
         onModelResponse: reportModelResponse,
+        ...(computer?.roomForMore ? { computerRoom: computer.roomForMore } : {}),
+        failureWindowMs: failureBudget.windowMs,
+        onBackgroundRoomNotice: ({ reason, ...counts }) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: reason === null ? "runs.room_available" : "runs.waiting_for_room",
+            ...(reason === null ? {} : { reason }),
+            ...counts,
+          }),
+        onBackgroundRoomFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "runs.room_unknown",
+            code: stableErrorCode(error),
+          }),
         onCompactionSummaryRequest: (request, summary) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4112,6 +4146,17 @@ export async function startTenantRuntime(
               }),
             );
         },
+        onRunAbandoned: (runId) =>
+          void computer
+            ?.stopRun?.({ ownerId: configuration.ownerId, runId })
+            .catch((error: unknown) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "computer.commands_stop_failed",
+                runId,
+                code: stableErrorCode(error),
+              }),
+            ),
         onRunTiming: (diagnostic) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",

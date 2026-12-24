@@ -40,6 +40,7 @@ export interface ProductionBackgroundRunsOptions {
   readonly ownerId: RunExecutionLease["ownerId"];
   readonly agentId: RunExecutionLease["agentId"];
   readonly commands: ProductionBackgroundCommands;
+  readonly resume?: (runId: RunId, taskRefs: readonly string[]) => Promise<void>;
   readonly dispatch: Pick<RunDispatchPort, "renew">;
   readonly runs: Pick<RunLifecyclePort, "finishBackgroundRun" | "listBackgroundRuns">;
   readonly storeNotice: (input: {
@@ -84,10 +85,16 @@ export class ProductionBackgroundRuns {
 
   adopt(lease: RunExecutionLease): void {
     if (this.#held.has(lease.runId)) return;
-    const work = this.#hold(lease)
-      .catch((error: unknown) => this.#options.onFailure?.(lease.runId, error))
-      .finally(() => this.#held.delete(lease.runId));
-    this.#held.set(lease.runId, work);
+    this.#keep(lease.runId, this.#hold(lease));
+  }
+
+  #keep(runId: RunId, work: Promise<void>): void {
+    this.#held.set(
+      runId,
+      work
+        .catch((error: unknown) => this.#options.onFailure?.(runId, error))
+        .finally(() => this.#held.delete(runId)),
+    );
   }
 
   async drain(): Promise<void> {
@@ -99,6 +106,11 @@ export class ProductionBackgroundRuns {
     let finished = 0;
     for (const record of records) {
       if (this.#held.has(record.runId) || record.leaseLive) continue;
+      const { resume } = this.#options;
+      if (resume && record.runStatus === "running") {
+        this.#keep(record.runId, this.#follow(record, resume));
+        continue;
+      }
       try {
         await this.#recoverOne(record);
         finished += 1;
@@ -109,8 +121,24 @@ export class ProductionBackgroundRuns {
     return finished;
   }
 
+  async #follow(
+    record: BackgroundRunRecord,
+    resume: NonNullable<ProductionBackgroundRunsOptions["resume"]>,
+  ): Promise<void> {
+    await resume(
+      record.runId,
+      record.holds.map(({ taskRef }) => taskRef),
+    );
+    await this.#options.commands.settled(record.runId);
+    await this.#finish(record.runId, this.#resultsOf(record), undefined);
+  }
+
   async #recoverOne(record: BackgroundRunRecord): Promise<void> {
-    const results = record.holds.map(
+    await this.#finish(record.runId, this.#resultsOf(record), undefined);
+  }
+
+  #resultsOf(record: BackgroundRunRecord): readonly BackgroundCommandResult[] {
+    return record.holds.map(
       (hold): BackgroundCommandResult =>
         this.#options.commands.result(hold.taskRef) ?? {
           taskRef: hold.taskRef,
@@ -122,7 +150,6 @@ export class ProductionBackgroundRuns {
           delivered: false,
         },
     );
-    await this.#finish(record.runId, results, undefined);
   }
 
   async #hold(lease: RunExecutionLease): Promise<void> {
@@ -147,10 +174,14 @@ export class ProductionBackgroundRuns {
           throw new LeaseReplacedError();
         current = renewed;
       })()
-        .catch((error: unknown) => {
+        .catch(async (error: unknown) => {
           if (!provesLeaseLost(error)) return;
           renewalFailure = error;
-          void this.#options.commands.stopRun(current.runId);
+          const stillOurs = await this.#options.assertActive().then(
+            () => true,
+            (refusal: unknown) => !provesLeaseLost(refusal),
+          );
+          if (!stillOurs) this.#options.commands.leaveRun(current.runId);
         })
         .finally(() => {
           renewing = undefined;

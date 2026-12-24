@@ -86,7 +86,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 ### 超时、后台命令和输出
 
 - 命令在电脑里按这次调用的截止时间限时，到点停掉整个命令；主人点停也会停掉它。不自动重跑，这一轮继续。
-- 命令前台最多等 `commandWaitMs`（默认 30 秒），还没结束就转为后台，模型拿到 `background-command:` 开头的编号。后台命令登记在 `run_background_holds` 表；`ProductionBackgroundRuns` 每 10 秒续一次租约；命令结束后用一轮系统通知把结果告诉模型；服务重启时没结束的记成 `interrupted`。
+- 命令前台最多等 `commandWaitMs`（默认 30 秒），还没结束就转为后台，模型拿到 `background-command:` 开头的编号。后台命令登记在 `run_background_holds` 表；`ProductionBackgroundRuns` 每 10 秒续一次租约；命令结束后用一轮系统通知把结果告诉模型；服务重启或换版本后按编号接回还在跑的命令，接不回来的才记成 `interrupted`（做法见 [ADR 0369 的实现说明](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md#implementation-notes)）。
 - 在工作区读写和跑命令的工具自己生成同意卡片（`production-coding-workflow.ts`），卡片有效期同样是“发起时刻 + `deadlines.approvalWaitMs`”，再不超过目录授权的到期时间，不再取本轮执行期限。真正动手时以这一步的执行期限为上限（从这一步开始时算起，一整轮时限）。执行期限顺延后会变，所以判断“是不是同一次工具调用”时不比执行期限（`executionIdentity`、`stableCall`），对话续接数据（`runtime-continuation-service.ts`）也不记执行期限。
 - 主进程退出后，再静默 100 毫秒就关掉标准输出，不等后台子进程；结果文字提示模型把长输出重定向到文件。
 
