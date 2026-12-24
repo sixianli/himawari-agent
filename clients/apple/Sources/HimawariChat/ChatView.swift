@@ -959,6 +959,10 @@ struct ChatRowView: View, @MainActor Equatable {
                 ForEach(message.memoryNotices) { notice in
                     MemoryNoticeLine(notice: notice)
                 }
+                if let substitution = model.substitution {
+                    ModelSubstitutionLine(substitution: substitution)
+                        .frame(maxWidth: model.herWidth, alignment: .leading)
+                }
                 if let options = message.options, !model.optionsAnswered {
                     MessageOptionsView(options: options, choose: actions.choose(message))
                         .transition(.opacity.combined(with: .move(edge: .top)))

@@ -208,6 +208,7 @@ struct MainShell: View {
             herPage: { herOpen = true },
             approvals: { openHer(.approvals(approvalId: nil)) },
             memoryBatch: { batchIds in openHer(.memoryBatch(batchIds)) },
+            models: { openHer(.models) },
             doneActions: { openHer(.doneActions) }
         )
     }
@@ -289,6 +290,7 @@ struct MainChatDoors {
     let herPage: (() -> Void)?
     let approvals: () -> Void
     let memoryBatch: @MainActor ([String]) -> Void
+    let models: @MainActor () -> Void
     let doneActions: @MainActor () -> Void
 }
 
@@ -324,6 +326,7 @@ struct MainChat: View {
             .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
+            .environment(\.chatOpensModels, doors.models)
             .environment(\.chatOpensDoneActions, doors.doneActions)
             .environment(\.chatAttachLimits, model.configuration?.attachments)
             .environment(\.chatStartsWithAttachments, launchAttachments)

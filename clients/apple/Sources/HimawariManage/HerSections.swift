@@ -68,7 +68,7 @@ public final class HerWorkspace {
         timers = TimersStore(gateway: gateway)
         doneActions = DoneActionsStore(gateway: gateway)
         files = OwnerFilesStore(gateway: gateway, api: api)
-        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
+        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) })
         agents = AgentsStore(gateway: gateway)
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
@@ -141,9 +141,10 @@ public struct HerSectionView: View {
         removedThisDevice: @escaping () -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
         messageOpener: DeveloperMessageOpener? = nil,
-        opensMemoryBatch: [String]? = nil
+        opensMemoryBatch: [String]? = nil,
+        opensModels: Bool = false
     ) {
-        _path = State(initialValue: opensMemoryBatch == nil ? [] : [.memory])
+        _path = State(initialValue: opensMemoryBatch != nil ? [.memory] : opensModels ? [.model] : [])
         memoryOpening = opensMemoryBatch.map { .batch($0) }
         self.section = section
         self.workspace = workspace
@@ -194,7 +195,8 @@ public struct HerSectionView: View {
             DeveloperPage(
                 store: workspace.developer,
                 showsStatus: true,
-                messageOpener: messageOpener)
+                messageOpener: messageOpener,
+                push: { path.append(.developerScreen($0)) })
         }
     }
 
@@ -205,6 +207,8 @@ public struct HerSectionView: View {
             NamePage(store: workspace.personal) { path.leave(page) }
         case .model:
             ModelPage(store: workspace.personal) { path.leave(page) }
+        case .refusedModel(let ref):
+            RefusedModelPage(store: workspace.personal, modelRef: ref)
         case .appearance:
             AppearancePage()
         case .bubbleColor:
@@ -253,7 +257,7 @@ public struct HerSectionView: View {
         case .changelog:
             ChangelogPage()
         case .developerScreen(let route):
-            DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener)
+            DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener) { path.append(.developerScreen($0)) }
         default:
             EmptyView()
         }

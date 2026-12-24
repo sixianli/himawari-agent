@@ -5,6 +5,7 @@ public struct HerOpening: Equatable, Sendable {
         case approvals(approvalId: String?)
         case devices(highlighted: String?)
         case memoryBatch([String])
+        case models
         case doneActions
     }
 
@@ -20,6 +21,7 @@ public struct HerOpening: Equatable, Sendable {
         case .approvals: .approvals
         case .devices: .devices
         case .memoryBatch: .memory
+        case .models: .model
         case .doneActions: .doneActions
         }
     }

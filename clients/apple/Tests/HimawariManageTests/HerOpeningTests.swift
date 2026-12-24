@@ -15,6 +15,7 @@ final class HerOpeningTests: XCTestCase {
         XCTAssertEqual(batch.page, .memory)
         XCTAssertEqual(batch.memoryOpening, .batch(["b1"]))
         XCTAssertEqual(HerOpening(.doneActions).page, .doneActions)
+        XCTAssertEqual(HerOpening(.models).page, .model)
     }
 
     func testTheSameNotificationTappedTwiceIsTwoOpenings() {
