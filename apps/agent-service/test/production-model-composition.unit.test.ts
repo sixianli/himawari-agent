@@ -35,6 +35,7 @@ import {
   testModelEgress,
 } from "@himawari-agent/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MainModelChoice } from "../src/main-model.js";
 import {
   createProductionLocalEmbeddingRuntime,
   createProductionMemoryCompositionFromConfiguration,
@@ -694,6 +695,58 @@ it("keeps a conversation on the model the owner chose, and falls back to the def
   await expect(
     policy({ ...source, modelSelection: { modelRef: "retired-model", thinkingLevel: "low" } }),
   ).rejects.toThrow("RUN_POLICY_MODEL_DISCLOSURE_DENIED");
+});
+
+it("[ADR-0396-D3] runs “自动” on the examined model at the examined effort, and REVERSE never touches a model the owner chose", async () => {
+  const adapters = createReferenceAdapterSet();
+  const base = selectedEmbeddingConfiguration(temporaryDirectory);
+  const primary = base.modelDescriptors.find(({ role }) => role === "primary");
+  if (!primary) throw new Error("PRIMARY_MISSING");
+  const configuration = {
+    ...base,
+    modelDescriptors: [
+      ...base.modelDescriptors,
+      { ...primary, ref: "model-chosen", role: "specialist" as const },
+    ] as typeof base.modelDescriptors,
+    runPolicy: { version: "policy-v1", memoryLimit: 10 },
+  };
+  let automatic: MainModelChoice = { modelRef: "model-examined", thinkingLevel: "medium" };
+  const policy = createProductionRunPolicy({
+    configuration,
+    mainModel: { forRun: async () => automatic },
+    artifacts: adapters.runPayloadArtifacts,
+    protector: adapters.payloadProtector,
+    handles: { listRunExecutionHandles: async () => [] },
+    clock: adapters.clock,
+    ids: adapters.ids,
+  });
+  const run = (modelSelection?: RunExecutionSource["modelSelection"]) =>
+    policy({
+      ownerId: configuration.ownerId,
+      agentId: configuration.agentId,
+      runId: "automatic-run" as RunExecutionSource["runId"],
+      sessionId: "automatic-session" as RunExecutionSource["sessionId"],
+      threadId: null,
+      triggerId: "automatic-trigger" as RunExecutionSource["triggerId"],
+      sourceType: "user_message",
+      sourceId: "owner-message",
+      payloadRef: "owner-content",
+      dataClassification: "private",
+      occurredAt: "2026-09-10T23:04:00.000Z",
+      ...(modelSelection ? { modelSelection } : {}),
+    });
+  const examined = { modelRef: "model-examined", thinkingLevel: "medium" };
+  expect(await run()).toMatchObject(examined);
+  expect(await run({ modelRef: "model-primary", thinkingLevel: "high" })).toMatchObject(examined);
+  expect(await run({ modelRef: "model-chosen", thinkingLevel: "high" })).toMatchObject({
+    modelRef: "model-chosen",
+    thinkingLevel: "high",
+  });
+  automatic = { modelRef: "model-primary" };
+  expect(await run({ modelRef: "model-primary", thinkingLevel: "high" })).toMatchObject({
+    modelRef: "model-primary",
+    thinkingLevel: "high",
+  });
 });
 
 it("[S1] gives a subthread run its own system prompt, and REVERSE keeps the main conversation's for every other run", async () => {

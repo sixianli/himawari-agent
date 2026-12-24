@@ -35,7 +35,7 @@ export interface ExaminableModel {
   readonly contextTokens: number;
 }
 
-function latestFullResults(
+export function fullResults(
   exam: ExamRequirement,
   results: readonly ExamResult[],
 ): readonly ExamResult[] {
@@ -84,7 +84,7 @@ export function bestExaminedModelForJob(
       .map(({ ref }) => ref),
   );
   return bestOf(
-    latestFullResults(needs.exam, results).filter(({ modelRef }) => able.has(modelRef)),
+    fullResults(needs.exam, results).filter(({ modelRef }) => able.has(modelRef)),
     needs.someoneWaits,
   );
 }
@@ -117,7 +117,7 @@ export function bestAffordableMainModel(
       .map(({ ref }) => ref),
   );
   return bestOf(
-    latestFullResults(exam, results).filter(({ modelRef }) => able.has(modelRef)),
+    fullResults(exam, results).filter(({ modelRef }) => able.has(modelRef)),
     true,
   );
 }

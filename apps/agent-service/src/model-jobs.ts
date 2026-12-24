@@ -3,12 +3,11 @@ import {
   type ExaminableModel,
   type ExamRequirement,
   type ExamResult,
-  type ModelJobEvent,
-  type ModelJobEventScope,
-  type ModelJobEventStorePort,
+  fullResults,
   stepsBackToMainModel,
 } from "@himawari-agent/application";
 import type { EvalExam, EvalQuestion, EvalRound } from "./developer-screens/eval-rounds.js";
+import type { ModelJobLog } from "./model-job-log.js";
 
 export const MODEL_JOB_NEEDS = Object.freeze({
   "thread-title": { suite: "background-thread-title", usesTools: false, someoneWaits: false },
@@ -35,20 +34,29 @@ export interface ModelJobAttempt {
   readonly check: (answer: string) => void | Promise<void>;
 }
 
+export interface ModelStanding {
+  readonly modelRef: string;
+  readonly thinkingLevel: string | null;
+  readonly passed: number;
+  readonly medianMs: number;
+}
+
 export interface ModelJobState {
   readonly job: ModelJob;
   readonly modelRef: string;
   readonly followsMain: boolean;
-  readonly exam: { readonly passed: number; readonly questions: number } | null;
   readonly since: string | null;
+  readonly exam: {
+    readonly questions: number;
+    readonly finishedAt: string;
+    readonly standings: readonly ModelStanding[];
+  } | null;
 }
 
 export interface ModelJobsOptions {
-  readonly scope: ModelJobEventScope;
-  readonly events: ModelJobEventStorePort;
+  readonly log: ModelJobLog;
   readonly rounds: () => Promise<readonly EvalRound[]>;
   readonly catalog: () => readonly ModelJobCatalogEntry[];
-  readonly now: () => string;
   readonly onFailure: (error: unknown) => void;
 }
 
@@ -130,8 +138,6 @@ export function examSittings(
 
 export class ModelJobs {
   readonly #options: ModelJobsOptions;
-  readonly #events: ModelJobEvent[] = [];
-  #loaded: Promise<void> | undefined;
 
   constructor(options: ModelJobsOptions) {
     this.#options = options;
@@ -139,19 +145,22 @@ export class ModelJobs {
 
   async run(attempt: ModelJobAttempt): Promise<string> {
     const { job, mainModelRef } = attempt;
-    const chosen = await this.#examinedChoice(job, attempt.materialTokens).catch((error) => {
-      this.#options.onFailure(error);
-      return null;
-    });
+    const chosen = await this.#examinedChoice(job, attempt.materialTokens).then(
+      ({ best }) => best,
+      (error) => {
+        this.#options.onFailure(error);
+        return null;
+      },
+    );
     const modelRef = chosen?.modelRef ?? mainModelRef;
-    await this.#noteAssignment(job, modelRef, chosen !== null);
+    await this.#noteAssignment(job, modelRef, chosen !== null).catch(this.#options.onFailure);
     const answer = await attempt.ask(modelRef, false);
     if (modelRef === mainModelRef) return answer;
     try {
       await attempt.check(answer);
       return answer;
     } catch {
-      await this.#append({ job, event: "rejected", modelRef });
+      await this.#options.log.append({ job, event: "rejected", modelRef, thinkingLevel: null });
       return attempt.ask(mainModelRef, true);
     }
   }
@@ -159,26 +168,25 @@ export class ModelJobs {
   async overview(mainModelRef: string): Promise<readonly ModelJobState[]> {
     return Promise.all(
       (Object.keys(MODEL_JOB_NEEDS) as ModelJob[]).map(async (job) => {
-        const chosen = await this.#examinedChoice(job, 0);
-        const modelRef = chosen?.modelRef ?? mainModelRef;
-        const assigned = this.#lastAssignment(job);
+        const { best, sat } = await this.#examinedChoice(job, 0);
+        const modelRef = best?.modelRef ?? mainModelRef;
+        const assigned = await this.#options.log.lastAssignment(job);
         return Object.freeze({
           job,
           modelRef,
-          followsMain: chosen === null,
-          exam: chosen ? { passed: chosen.passed, questions: chosen.questions } : null,
-          since: chosen && assigned?.modelRef === modelRef ? assigned.occurredAt : null,
+          followsMain: best === null,
+          since: best && assigned?.modelRef === modelRef ? assigned.occurredAt : null,
+          exam: best && sat ? examShown(sat.exam, sat.results, best) : null,
         });
       }),
     );
   }
 
-  async #examinedChoice(job: ModelJob, materialTokens: number): Promise<ExamResult | null> {
-    await this.#load();
+  async #examinedChoice(job: ModelJob, materialTokens: number) {
     const needs = MODEL_JOB_NEEDS[job];
     const catalog = this.#options.catalog();
     const sat = examSittings(needs.suite, await this.#options.rounds(), catalog);
-    if (!sat) return null;
+    if (!sat) return { best: null, sat: null };
     const best = bestExaminedModelForJob(
       {
         kind: job,
@@ -190,42 +198,35 @@ export class ModelJobs {
       catalog,
       sat.results,
     );
-    const rejectedAt = this.#events
-      .filter((entry) => entry.job === job && entry.event === "rejected")
-      .map(({ occurredAt }) => occurredAt);
-    return best && !stepsBackToMainModel(rejectedAt, best.finishedAt) ? best : null;
-  }
-
-  #lastAssignment(job: ModelJob): ModelJobEvent | undefined {
-    return this.#events.findLast((entry) => entry.job === job && entry.event === "assigned");
+    const rejectedAt = await this.#options.log.rejectedAt(job);
+    return {
+      best: best && !stepsBackToMainModel(rejectedAt, best.finishedAt) ? best : null,
+      sat,
+    };
   }
 
   async #noteAssignment(job: ModelJob, modelRef: string, examined: boolean): Promise<void> {
-    const last = this.#lastAssignment(job);
+    const last = await this.#options.log.lastAssignment(job);
     if (last ? last.modelRef !== modelRef : examined)
-      await this.#append({ job, event: "assigned", modelRef });
+      await this.#options.log.append({ job, event: "assigned", modelRef, thinkingLevel: null });
   }
+}
 
-  async #append(entry: Omit<ModelJobEvent, "occurredAt">): Promise<void> {
-    const event = Object.freeze({ ...entry, occurredAt: this.#options.now() });
-    this.#events.push(event);
-    try {
-      await this.#options.events.append({ ...this.#options.scope, ...event });
-    } catch (error) {
-      this.#options.onFailure(error);
-    }
-  }
-
-  #load(): Promise<void> {
-    this.#loaded ??= this.#options.events
-      .list(this.#options.scope)
-      .then((events) => {
-        this.#events.unshift(...events);
-      })
-      .catch((error: unknown) => {
-        this.#loaded = undefined;
-        throw error;
-      });
-    return this.#loaded;
-  }
+export function examShown(
+  exam: ExamRequirement,
+  results: readonly ExamResult[],
+  chosen: ExamResult,
+): NonNullable<ModelJobState["exam"]> {
+  const sameChoice = (one: ExamResult, other: ExamResult) =>
+    one.modelRef === other.modelRef && one.thinkingLevel === other.thinkingLevel;
+  const others = fullResults(exam, results)
+    .filter((result) => !sameChoice(result, chosen))
+    .sort((one, other) => other.passed - one.passed || one.medianMs - other.medianMs);
+  return Object.freeze({
+    questions: exam.questions,
+    finishedAt: chosen.finishedAt,
+    standings: [chosen, ...others].map(({ modelRef, thinkingLevel, passed, medianMs }) =>
+      Object.freeze({ modelRef, thinkingLevel, passed, medianMs }),
+    ),
+  });
 }

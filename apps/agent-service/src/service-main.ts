@@ -146,9 +146,12 @@ import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
+import { MainModel } from "./main-model.js";
 import { ModelAvailability } from "./model-availability.js";
+import { ModelJobLog } from "./model-job-log.js";
 import { ModelJobs } from "./model-jobs.js";
 import { ModelRouteMonitor } from "./model-route-monitor.js";
+import { readMonthEndSpend } from "./month-end-spend.js";
 import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
 import { OwnerScopeAuthorization, ownerActionHoldSeconds } from "./owner-scope-authorization.js";
@@ -1599,9 +1602,19 @@ export async function startTenantRuntime(
         }),
     });
     await availability.load();
-    const modelJobs = new ModelJobs({
-      scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
-      events: activeRepository.modelJobEvents(),
+    const modelJobsFailed = (error: unknown) =>
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "model_jobs.failed",
+        code: stableErrorCode(error),
+      });
+    const examined = {
+      log: new ModelJobLog({
+        scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+        events: activeRepository.modelJobEvents(),
+        now: () => clock.now(),
+        onFailure: modelJobsFailed,
+      }),
       rounds: () => readModelExams(path.join(configuration.stateRoot, "evals", "rounds.jsonl")),
       catalog: () =>
         configuration.modelDescriptors.flatMap((descriptor) =>
@@ -1617,14 +1630,24 @@ export async function startTenantRuntime(
                 },
               ],
         ),
-      now: () => clock.now(),
-      onFailure: (error) =>
-        writeServiceDiagnostic(errorOutput, {
-          component: "agent-service",
-          event: "model_jobs.failed",
-          code: stableErrorCode(error),
+      onFailure: modelJobsFailed,
+    };
+    const modelJobs = new ModelJobs(examined);
+    const automaticModelRef =
+      configuration.modelDescriptors.find(({ role }) => role === "primary")?.ref ?? "";
+    const mainModel = new MainModel({
+      ...examined,
+      automaticRef: () => automaticModelRef,
+      spend: () =>
+        readMonthEndSpend({
+          metrics: activeRepository.developerMetrics(),
+          configuration,
+          now: Date.parse(clock.now()),
+          timeZone: ownerTimeZone.current(),
         }),
+      historyStillCached: async () => (await runs?.cacheKeepalive.historyStillCached()) ?? true,
     });
+    void mainModel.consider();
     const observeModelResponse = (response: ModelResponse) => {
       void availability.observe(response);
     };
@@ -4715,10 +4738,12 @@ export async function startTenantRuntime(
                     const generation = configuration.modelDescriptors.filter(
                       (descriptor) => descriptor.role !== "embedding",
                     );
-                    return (
+                    const chosen =
                       generation.find((descriptor) => descriptor.ref === saved.modelRef) ??
-                      generation.find((descriptor) => descriptor.role === "primary")
-                    )?.ref;
+                      generation.find((descriptor) => descriptor.role === "primary");
+                    return chosen?.ref === automaticModelRef
+                      ? (await mainModel.current()).modelRef
+                      : chosen?.ref;
                   },
                   observe: (dependency) => health?.observe(dependency),
                   ...(applePush
@@ -4825,8 +4850,10 @@ export async function startTenantRuntime(
             }
           : {}),
         tools,
+        mainModel,
         policy: createProductionRunPolicy({
           configuration,
+          mainModel,
           artifacts,
           protector,
           handles: capabilities,

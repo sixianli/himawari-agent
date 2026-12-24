@@ -9,6 +9,7 @@ import {
   readEvalRounds,
   readModelExams,
 } from "../src/developer-screens/eval-rounds.js";
+import { ModelJobLog } from "../src/model-job-log.js";
 import { examSittings, type ModelJobCatalogEntry, ModelJobs } from "../src/model-jobs.js";
 
 const MAIN = "magpie:account/main";
@@ -69,13 +70,17 @@ function setup(
       return event;
     },
   };
+  const onFailure = (error: unknown) => failures.push(error);
   const jobs = new ModelJobs({
-    scope: { ownerId: "owner", agentId: "agent" },
-    events,
+    log: new ModelJobLog({
+      scope: { ownerId: "owner", agentId: "agent" },
+      events,
+      now: () => now,
+      onFailure,
+    }),
     rounds: async () => over.rounds ?? [round()],
     catalog: () => over.catalog ?? catalog,
-    now: () => now,
-    onFailure: (error) => failures.push(error),
+    onFailure,
   });
   const asked: [string, boolean][] = [];
   const title = (check: (answer: string) => void = () => {}) =>
@@ -109,6 +114,7 @@ describe("独立小活按考试成绩换模型", () => {
         job: "thread-title",
         event: "assigned",
         modelRef: SMALL,
+        thinkingLevel: null,
         occurredAt: "2026-12-27T00:00:00.000Z",
       },
     ]);
@@ -116,7 +122,11 @@ describe("独立小活按考试成绩换模型", () => {
       job: "thread-title",
       modelRef: SMALL,
       followsMain: false,
-      exam: { passed: 2, questions: 2 },
+      exam: {
+        questions: 2,
+        finishedAt: "2026-12-26T00:00:00.000Z",
+        standings: [{ modelRef: SMALL, thinkingLevel: "low", passed: 2, medianMs: 300 }],
+      },
       since: "2026-12-27T00:00:00.000Z",
     });
   });
@@ -205,13 +215,17 @@ describe("独立小活按考试成绩换模型", () => {
 
   it("成绩读不出来时照样用主对话的模型把活做完，并报出来", async () => {
     const failures: unknown[] = [];
+    const onFailure = (error: unknown) => failures.push(error);
     const jobs = new ModelJobs({
-      scope: { ownerId: "owner", agentId: "agent" },
-      events: { list: async () => [], append: async (event) => event },
+      log: new ModelJobLog({
+        scope: { ownerId: "owner", agentId: "agent" },
+        events: { list: async () => [], append: async (event) => event },
+        now: () => "2026-12-27T00:00:00.000Z",
+        onFailure,
+      }),
       rounds: () => Promise.reject(new Error("ROUNDS_UNREADABLE")),
       catalog: () => catalog,
-      now: () => "2026-12-27T00:00:00.000Z",
-      onFailure: (error) => failures.push(error),
+      onFailure,
     });
     const answer = await jobs.run({
       job: "memory-dream",

@@ -5,6 +5,7 @@ CREATE TABLE model_job_events (
   job TEXT NOT NULL CHECK (length(job) BETWEEN 1 AND 64),
   event TEXT NOT NULL CHECK (event IN ('assigned', 'rejected')),
   model_ref TEXT NOT NULL CHECK (length(model_ref) BETWEEN 1 AND 200),
+  thinking_level TEXT CHECK (thinking_level IS NULL OR length(thinking_level) BETWEEN 1 AND 16),
   occurred_at TEXT NOT NULL CHECK (length(trim(occurred_at)) > 0)
 ) STRICT;
 

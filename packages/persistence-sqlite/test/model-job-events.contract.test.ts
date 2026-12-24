@@ -45,9 +45,15 @@ describe("每种活换过谁、哪次交回来的不合格", () => {
       job: "thread-title",
       event: "assigned" as const,
       modelRef: "magpie:small",
+      thinkingLevel: "low" as const,
       occurredAt: LATER,
     };
-    const rejected = { ...assigned, event: "rejected" as const, occurredAt: FIRST };
+    const rejected = {
+      ...assigned,
+      event: "rejected" as const,
+      thinkingLevel: null,
+      occurredAt: FIRST,
+    };
     try {
       expect(await events.list(scope)).toEqual([]);
       expect(await events.append({ ...scope, ...assigned })).toEqual(assigned);
@@ -58,6 +64,7 @@ describe("每种活换过谁、哪次交回来的不合格", () => {
         { ...assigned, event: "praised" as never },
         { ...assigned, job: "" },
         { ...assigned, modelRef: "m".repeat(201) },
+        { ...assigned, thinkingLevel: "" as never },
         { ...assigned, occurredAt: "昨天" },
       ])
         await expect(events.append({ ...scope, ...wrong })).rejects.toMatchObject({

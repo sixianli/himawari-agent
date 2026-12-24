@@ -44,6 +44,7 @@ import {
   SUBTHREAD_IDENTITY,
 } from "@himawari-agent/prompt-catalog";
 import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
+import type { MainModelChoice } from "./main-model.js";
 import { type SkillCatalogEntry, skillIndexText } from "./production-skills.js";
 import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
 
@@ -54,6 +55,7 @@ export function createProductionRunPolicy(options: {
   readonly handles: Pick<CapabilityExecutionHandleStorePort, "listRunExecutionHandles">;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
+  readonly mainModel?: { forRun(): Promise<MainModelChoice> };
   readonly workspaceRoot?: () => Promise<string | null>;
   readonly sandboxCommands?: () => Promise<SandboxCommandInventory>;
   readonly statusBoard?: (input: {
@@ -101,6 +103,11 @@ export function createProductionRunPolicy(options: {
         PORT_ERROR_CODES.INVALID_OPERATION,
         "RUN_POLICY_MODEL_DISCLOSURE_DENIED",
       );
+    const automatic = selected.ref === primary.ref ? await options.mainModel?.forRun() : undefined;
+    const model: MainModelChoice =
+      automatic && automatic.modelRef !== primary.ref
+        ? automatic
+        : { ...selection, ...automatic, modelRef: selected.ref };
     const capabilities = runCapabilityNotice({
       coding: policy.coding !== undefined,
       skills: options.skills ?? [],
@@ -222,8 +229,8 @@ export function createProductionRunPolicy(options: {
     }
     const handles = await listHandles(source.runId, options.clock.now());
     return Object.freeze({
-      modelRef: selected.ref,
-      ...(selection ? { thinkingLevel: selection.thinkingLevel } : {}),
+      modelRef: model.modelRef,
+      ...(model.thinkingLevel ? { thinkingLevel: model.thinkingLevel } : {}),
       systemInstructionRef: instruction.payloadRef,
       policyVersion: policy.version,
       policies: [],
