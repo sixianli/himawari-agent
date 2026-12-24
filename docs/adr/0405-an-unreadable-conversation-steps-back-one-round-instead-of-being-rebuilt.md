@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "570d5cf001b3"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr5WSDx6zjVc2jFyssbN6FLh"
+approved_at: "2026-12-24T02:10:30Z"
+approved_choice: "同意，照 ADR 0405 改"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
@@ -67,6 +71,16 @@ ChatGPT 遇到这种情况怎么做，没有找到官方说明。这里和 Claud
 3. **服务方忙或断线，对话原样不动，再试一次。** 额度用完、钥匙失效不再试，直接说原因。
 4. **一份都读不回，才用问答原文重拼，而且限长。** 从新到旧装，最多装到聊天中途整理线的一半，不会一开口就触发整理；同时告诉模型更早的内容可以用查旧对话的工具去翻。
 5. **每次都留记录，并且会报警。** 记下是哪种原因、内部错误码、退了几轮。每天清晨读生产耗时的那道检查（`.github/workflows/prep-time.yml`）加一项：前一天出现过退一轮或重拼就报红，照事故处理。
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 编码 PR 接着这份方案开，由同一条线程做 | 2027-01-07 |
+| 2 | 没做 | 同上 | 2027-01-07 |
+| 3 | 没做 | 同上 | 2027-01-07 |
+| 4 | 没做 | 同上 | 2027-01-07 |
+| 5 | 没做 | 同上；早上的检查加在 `scripts/operations/prep-time-gate.mjs` | 2027-01-07 |
 
 <a id="options"></a>
 
