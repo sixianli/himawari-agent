@@ -22,6 +22,7 @@ import {
 import { INBOX_EVENT_MESSAGE_PREFIX } from "./context-external-content.js";
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
 import { looksLikeCredential } from "./production-memory-classification.js";
+import { projectMergeBasisNote } from "./project-merge-entry.js";
 
 export interface ActionEntrySource {
   readonly label: Wording;
@@ -292,6 +293,8 @@ export class ActionEntryDescriber {
   }
 
   async #grant(entry: ActionLedgerEntry): Promise<Wording | null> {
+    const merged = projectMergeBasisNote(entry);
+    if (merged) return merged;
     if (entry.basis === null) return null;
     const fixed = GRANTS[entry.basis];
     if (fixed) return fixed;

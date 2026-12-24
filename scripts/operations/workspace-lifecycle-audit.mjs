@@ -36,6 +36,7 @@ export const AUDIT_REVIEWED_MIGRATIONS = Object.freeze([
   "20261218013213",
   "20261222002343",
   "20261222034036",
+  "20261222052232",
   "20261223074750",
 ]);
 const sections = ["executions", "legacy", "queue", "environments"];

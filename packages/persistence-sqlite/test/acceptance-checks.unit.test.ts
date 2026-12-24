@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { PUBLISHES_NOTHING_REQUIREMENT_ID } from "@himawari-agent/application/acceptance";
 import { afterEach, describe, expect, it } from "vitest";
 import { openQualifiedDatabase, SqliteProductStateRepository } from "../src/index.ts";
 import { copyMigratedDatabase } from "./support/migrated-database.ts";
@@ -16,7 +17,7 @@ afterEach(async () => {
   );
 });
 
-async function opened() {
+async function opened(requirementIds: readonly string[] = ["add", "remove"]) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-acceptance-"));
   directories.push(stateRoot);
   await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
@@ -62,7 +63,7 @@ async function opened() {
     version: "commit-1",
     makerRunId: "maker",
     requirementsRef: "requirements",
-    requirementIds: ["add", "remove"],
+    requirementIds,
     now: T0,
   });
   const report = (
@@ -174,6 +175,26 @@ describe(
         });
       } finally {
         await repository.close();
+      }
+    });
+
+    it("still passes when the only thing left is a warning that merging publishes something, but not when a real requirement failed too", async () => {
+      for (const { add, passed } of [
+        { add: "met", passed: true },
+        { add: "unmet", passed: false },
+      ] as const) {
+        const { repository, store, report, finish } = await opened([
+          "add",
+          PUBLISHES_NOTHING_REQUIREMENT_ID,
+        ]);
+        try {
+          await store.addRun({ ...scope, id: "check-1", runId: "checker", now: T0 });
+          await report("add", add, ["call-1"]);
+          await report(PUBLISHES_NOTHING_REQUIREMENT_ID, "unmet", ["call-2"]);
+          expect(await finish()).toMatchObject({ check: { status: "finished", passed } });
+        } finally {
+          await repository.close();
+        }
       }
     });
 
