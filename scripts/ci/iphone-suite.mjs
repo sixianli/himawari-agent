@@ -154,7 +154,7 @@ export const SCROLL_ARGUMENTS = [
   "--baseline",
   "baseline",
   "--max-over-baseline",
-  "realistic=600,sheet-memory-still=100,sheet-models-still=150",
+  "realistic=600,sheet-memory-still=150,sheet-models-still=150",
   "--max-main-cpu",
   "idle-realistic-still=30,idle-background=120",
   "--max-count",

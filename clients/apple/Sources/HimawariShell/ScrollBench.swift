@@ -13,6 +13,7 @@ enum ScrollBench {
     static let startedFile = "himawari-scroll-bench.started"
     static let speed: CGFloat = 2400
     static let settleSeconds = 3.0
+    static let settleChecks = 15
 
     static let sheetMemories = 120
     static let sheetModels = 40
@@ -69,7 +70,6 @@ enum ScrollBench {
         case models
         case her
         case list
-        case loose
     }
 
     enum IdleScene: String {
@@ -214,20 +214,18 @@ private struct SheetScrollBench: View {
         }
         .environment(\.listClock, DemoChatFixtures.now)
         .sheet(isPresented: $open) {
-            if page == .loose {
+            StableContent(key: page) {
                 sheet.presentationDetents([.large])
-            } else {
-                StableContent(key: page) {
-                    sheet.presentationDetents([.large])
-                }
-                .equatable()
             }
+            .equatable()
         }
         .task {
             try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
             if overChat { _ = await ScrollDriver(speed: ScrollBench.speed).run() }
+            let buildsBeforeOpening = PageBuilds.total
             open = true
             let opening = await IdleDriver(seconds: ScrollBench.settleSeconds).run()
+            await settle(since: buildsBeforeOpening)
             let redrawing = parentRedraws
             let ticking = Task {
                 while redrawing, !Task.isCancelled {
@@ -243,9 +241,19 @@ private struct SheetScrollBench: View {
         }
     }
 
+    private func settle(since before: Int) async {
+        var seen = before
+        for _ in 0 ..< ScrollBench.settleChecks {
+            let now = PageBuilds.total
+            if now == seen, now > before || page == .list { return }
+            seen = now
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
     @ViewBuilder private var sheet: some View {
         switch page {
-        case .memory, .loose: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
+        case .memory: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
         case .models: ManageBench.modelPage(count: ScrollBench.sheetModels)
         case .her: ManageBench.herPage { [work] in work.rounds }
         case .list:
