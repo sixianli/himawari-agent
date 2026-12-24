@@ -75,7 +75,10 @@ export function createProductionRunPolicy(options: {
   readonly missedBoard?: (threadId: string) => Promise<string | undefined>;
   readonly reviewBoard?: (threadId: string) => Promise<string | undefined>;
   readonly owedBoard?: (threadId: string) => Promise<string | undefined>;
-  readonly skillIndex?: (contextWindow: number | undefined) => Promise<string | undefined>;
+  readonly skillIndex?: (
+    contextWindow: number | undefined,
+    runId: RunExecutionSource["runId"],
+  ) => Promise<string | undefined>;
   readonly runsInSubthread?: (runId: RunExecutionSource["runId"]) => Promise<boolean>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
   const { configuration } = options;
@@ -112,7 +115,10 @@ export function createProductionRunPolicy(options: {
         "RUN_POLICY_MODEL_DISCLOSURE_DENIED",
       );
     const skillIndex = options.skillIndex
-      ? await options.skillIndex("contextWindow" in selected ? selected.contextWindow : undefined)
+      ? await options.skillIndex(
+          "contextWindow" in selected ? selected.contextWindow : undefined,
+          source.runId,
+        )
       : undefined;
     const capabilities = runCapabilityNotice({
       coding: policy.coding !== undefined,
