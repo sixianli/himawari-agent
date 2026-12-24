@@ -621,6 +621,45 @@ for (const entry of entries) {
   try { parsed = JSON.parse(text); } catch {}
   say("append", [entry.id, { status: response.status, ms: Date.now() - started, called: (parsed?.content ?? []).filter((block) => block.type === "tool_use").map((block) => block.name), error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
 }
+const puzzle = "How many positive integers n below 200 make n*n + n + 41 composite? Answer with one number.";
+const levelBudgets = [2048, 16384];
+const levelShapes = (entry) => {
+  const levels = Array.isArray(entry.reasoning_levels) ? entry.reasoning_levels : [];
+  if (levels.length === 0) return [];
+  const chat = levels.map((level) => ["chat/completions", level, { reasoning_effort: level }]);
+  if (!(entry.native_endpoints ?? []).includes("/v1/messages")) return chat;
+  return [
+    ["messages", "disabled", { thinking: { type: "disabled" } }],
+    ...levelBudgets.map((budget) => ["messages", `budget_${budget}`, { thinking: { type: "enabled", budget_tokens: budget } }]),
+    ...levels.map((level) => ["messages", level, { thinking: { type: "adaptive" }, output_config: { effort: level } }]),
+    ...chat,
+  ];
+};
+const askAtLevel = async (entry, [path, asked, extra]) => {
+  const started = Date.now();
+  const session = randomUUID();
+  const headers = { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "x-magpie-session": session };
+  try {
+    const response = await fetch(`${base}/${path}`, {
+      method: "POST",
+      headers: { ...headers, ...(path === "messages" ? { "anthropic-version": "2023-06-01" } : {}) },
+      body: JSON.stringify({ model: entry.id, max_tokens: 20000, stream: false, messages: [{ role: "user", content: puzzle }], ...extra }),
+      signal: AbortSignal.timeout(180000),
+    });
+    const text = await response.text();
+    let parsed = null;
+    try { parsed = JSON.parse(text); } catch {}
+    const routed = await fetch(`${base}/magpie/route?session=${session}`, { headers }).then((answer) => answer.json()).catch(() => null);
+    const message = parsed?.choices?.[0]?.message;
+    const thought = message ? (message.reasoning_content ?? message.reasoning ?? "") : (parsed?.content ?? []).map((block) => block.thinking ?? "").join("");
+    say("level", [entry.id, path, asked, { status: response.status, ms: Date.now() - started, output: parsed?.usage?.output_tokens ?? parsed?.usage?.completion_tokens ?? null, thoughtCharacters: thought.length, sentEffort: routed?.route?.effort ?? null, sentModel: routed?.route?.model ?? null, error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
+  } catch (error) {
+    say("level", [entry.id, path, asked, { failed: error.name, ms: Date.now() - started }]);
+  }
+};
+await Promise.all(entries.map(async (entry) => {
+  for (const shape of levelShapes(entry)) await askAtLevel(entry, shape);
+}));
 const judges = [...new Set(Object.values(config.runPolicy?.judgments ?? {}).map(({ modelRef }) => modelRef))];
 for (const ref of judges) {
   for (const round of [1, 2, 3]) {
