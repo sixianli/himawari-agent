@@ -944,6 +944,20 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(none.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "ERR_HTTP")).firstMatch.exists, "a reason with no calls shows another reason's calls")
     }
 
+    func testTheEndingsPageNamesWhatStoppedShortAndStaysQuietWhenNothingDid() {
+        let app = DemoApp.launch("next-14-her-developer-endings")
+        let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
+        XCTAssertTrue(line("2 件没办到底就停了").waitForExistence(timeout: 10), "the endings page does not lead with how much stopped short")
+        XCTAssertTrue(app.descendants(matching: .any)["developer.verdict.bad"].firstMatch.exists, "two jobs that stopped short are not marked bad")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "没办到底")).firstMatch.tap()
+        XCTAssertTrue(line("差在：还有没试过的路就停了").waitForExistence(timeout: 10), "the jobs that stopped short do not say what was missing")
+        app.terminate()
+
+        let calm = DemoApp.launch("next-14-her-developer-endings-calm")
+        XCTAssertTrue(calm.descendants(matching: .any)["developer.verdict.good"].firstMatch.waitForExistence(timeout: 10), "a week with nothing left undone is not marked good")
+        XCTAssertFalse(calm.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "没办到底")).firstMatch.exists, "a week with nothing left undone still lists some")
+    }
+
     func testTheProactiveAndErrandPagesCountWhatReallyHappened() {
         let app = DemoApp.launch("next-14-her-developer-proactive")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
@@ -1002,7 +1016,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(entry, in: app), "an operator instance shows no developer entry")
         entry.tap()
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
-        XCTAssertTrue(line("6 件要看").waitForExistence(timeout: 10), "the developer page does not say how much needs a look")
+        XCTAssertTrue(line("7 件要看").waitForExistence(timeout: 10), "the developer page does not say how much needs a look")
         XCTAssertTrue(app.descendants(matching: .any)["developer.verdict.bad"].firstMatch.exists, "the developer page is not marked bad")
         XCTAssertEqual(app.buttons["developer.range"].firstMatch.value as? String, "7 天", "the developer page does not say its time range")
         let speed = app.buttons["developer.tile.ttft"].firstMatch
