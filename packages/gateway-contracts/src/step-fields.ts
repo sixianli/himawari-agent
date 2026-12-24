@@ -1,4 +1,4 @@
-import { currentStepToolName, type ProcessStepLocale, processStepLocale } from "./process-step.js";
+import { currentToolName, type ProcessStepLocale, processStepLocale } from "./process-step.js";
 
 type Words = Readonly<Record<ProcessStepLocale, string>>;
 
@@ -294,7 +294,7 @@ export function stepFields(input: {
   for (const [, key] of input.text.matchAll(KEY_IN_TEXT)) if (key) present.add(key);
   if (present.size === 0) return [];
   const locale = processStepLocale(input.locale);
-  const toolName = currentStepToolName(input.toolName);
+  const toolName = currentToolName(input.toolName);
   const own = TOOL_FIELD_WORDS[toolName] ?? {};
   const shared: Readonly<Record<string, Words>> =
     input.part === "input" ? { ...FIELD_WORDS, ...INPUT_WORDS } : FIELD_WORDS;

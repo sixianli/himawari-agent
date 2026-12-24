@@ -202,6 +202,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var outputFields: [JSONField] = []
     public var imageSequence: Int? = nil
     public var browser: BrowserProfile? = nil
+    public var showsPage: Bool
     public var place: BrowserPlace?
     public var titleOnOwnerMac: String?
 
@@ -221,6 +222,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
         outputFields: [JSONField] = [],
         imageSequence: Int? = nil,
         browser: BrowserProfile? = nil,
+        showsPage: Bool = false,
         place: BrowserPlace? = nil,
         titleOnOwnerMac: String? = nil
     ) {
@@ -239,16 +241,18 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
         self.outputFields = outputFields
         self.imageSequence = imageSequence
         self.browser = browser
+        self.showsPage = showsPage
         self.place = place
         self.titleOnOwnerMac = titleOnOwnerMac
     }
 
     public var isOnOwnerMac: Bool { place == .ownerMac }
 
-    public var watchableBrowser: BrowserProfile? {
+    public var hasPageOnHimawarisComputer: Bool {
         switch (browser, place) {
-        case (_, .ownerMac), (.owner, nil): nil
-        case (let browser, _): browser
+        case (nil, _), (_, .ownerMac): false
+        case (.owner, nil): phase == .completed || phase == .failed
+        case (.some, _): true
         }
     }
 }
@@ -371,12 +375,9 @@ public enum ProcessLine: Sendable, Equatable {
         return modelActivity(of: latest)
     }
 
-    public var watchableBrowser: BrowserProfile? {
-        switch self {
-        case let .working(current, _): current.phase == .started ? current.watchableBrowser : nil
-        case let .waiting(step): step.watchableBrowser
-        default: nil
-        }
+    public static func browserSteps(in records: [ExecutionRecord]) -> [ProcessStep] {
+        guard records.contains(where: { $0.name == browserToolName }) else { return [] }
+        return steps(from: records).filter(\.hasPageOnHimawarisComputer)
     }
 
     public static func startedAt(records: [ExecutionRecord]) -> Date? {
@@ -453,6 +454,7 @@ public enum ProcessLine: Sendable, Equatable {
                 outputFields: outputFields[itemId] ?? [],
                 imageSequence: images[itemId],
                 browser: last.name == Self.browserToolName ? Self.browserProfile(input: last.input) : nil,
+                showsPage: last.name == Self.browserToolName && Self.showsPage(input: last.input),
                 place: places[itemId]?.place,
                 titleOnOwnerMac: macTitles[itemId]
             )
@@ -469,6 +471,12 @@ public enum ProcessLine: Sendable, Equatable {
               let profile = BrowserProfile(rawValue: named)
         else { return .public }
         return profile
+    }
+
+    static func showsPage(input: String?) -> Bool {
+        struct Arguments: Decodable { let show: Bool? }
+        guard let data = input?.data(using: .utf8) else { return false }
+        return (try? JSONDecoder().decode(Arguments.self, from: data))?.show ?? false
     }
 
     static func fileName(input: String?) -> String? {
@@ -504,7 +512,7 @@ public enum ProcessLine: Sendable, Equatable {
         if let latest = sorted.last, latest.phase == .waiting, latest.kind == .tool || latest.kind == .status {
             let step = (latest.kind == .tool ? steps.first(where: { $0.id == latest.itemId }) : steps.last)
                 ?? ProcessStep(id: latest.itemId, title: Self.present(latest.activity) ?? "", icon: ProcessIcon.chosen(latest.activityIcon), phase: .waiting, startedAt: latest.occurredAt, endedAt: latest.occurredAt)
-            return .waiting(ProcessStep(id: step.id, title: step.title, icon: step.icon, phase: .waiting, startedAt: step.startedAt, endedAt: latest.occurredAt, browser: step.browser, place: step.place, titleOnOwnerMac: step.titleOnOwnerMac))
+            return .waiting(ProcessStep(id: step.id, title: step.title, icon: step.icon, phase: .waiting, startedAt: step.startedAt, endedAt: latest.occurredAt, browser: step.browser, showsPage: step.showsPage, place: step.place, titleOnOwnerMac: step.titleOnOwnerMac))
         }
         if runStatus == "awaiting_approval" {
             let at = sorted.last?.occurredAt ?? Date()

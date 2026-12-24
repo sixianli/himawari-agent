@@ -765,7 +765,7 @@ public enum DemoChatFixtures {
             "登上你的 smart-ex 账号",
             tool: ProcessLine.browserToolName,
             icon: "world",
-            input: #"{"action": "open", "browser": "owner", "url": "https://smart-ex.jp/"}"#,
+            input: #"{"action": "open", "browser": "owner", "show": true, "url": "https://smart-ex.jp/"}"#,
             place: .ownerMac
         )
     }

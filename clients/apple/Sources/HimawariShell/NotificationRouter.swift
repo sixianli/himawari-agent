@@ -60,7 +60,7 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
     nonisolated static func presentation(category: String, push: HimawariPush?, mainChatOnScreen: Bool) -> UNNotificationPresentationOptions {
         if ListenNotificationRouting.handles(category: category) { return [.banner, .sound] }
         guard let push else { return [.banner, .list, .sound] }
-        if [HimawariPush.approvalKind, HimawariPush.agentGrantKind, HimawariPush.vaultApprovalKind, HimawariPush.vaultCodeKind].contains(push.kind) || !mainChatOnScreen { return [.banner, .list, .sound] }
+        if [HimawariPush.approvalKind, HimawariPush.agentGrantKind, HimawariPush.vaultApprovalKind, HimawariPush.vaultCodeKind, HimawariPush.dataExportKind].contains(push.kind) || !mainChatOnScreen { return [.banner, .list, .sound] }
         return []
     }
 
@@ -126,6 +126,7 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
             if push.kind == HimawariPush.approvalKind { opening = Self.approvals(push) }
             if push.kind == HimawariPush.deviceSignedInKind { opening = HerOpening(.devices(highlighted: push.deviceId)) }
             if push.kind == HimawariPush.agentGrantKind { agentGrantRequested = true }
+            if push.kind == HimawariPush.dataExportKind { opening = HerOpening(.dataExport) }
             return
         }
         guard let transport else {

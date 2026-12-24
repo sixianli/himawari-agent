@@ -509,7 +509,7 @@ const PREVIOUS_TOOL_NAMES: Readonly<Record<string, string>> = {
   tool_result_recall: "tool_result_get",
 };
 
-export function currentStepToolName(toolName: string): string {
+export function currentToolName(toolName: string): string {
   return Object.hasOwn(PREVIOUS_TOOL_NAMES, toolName)
     ? (PREVIOUS_TOOL_NAMES[toolName] ?? toolName)
     : toolName;
@@ -517,7 +517,7 @@ export function currentStepToolName(toolName: string): string {
 
 function entryFor(toolName: string): ProcessStepEntry | undefined {
   if (Object.hasOwn(PROCESS_STEPS, toolName)) return PROCESS_STEPS[toolName];
-  const current = currentStepToolName(toolName);
+  const current = currentToolName(toolName);
   if (current !== toolName) return PROCESS_STEPS[current];
   const prefix = PROCESS_STEP_TOOL_PREFIXES.find(
     (candidate) => toolName.startsWith(candidate) && toolName !== candidate,

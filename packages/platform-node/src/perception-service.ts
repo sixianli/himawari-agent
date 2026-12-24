@@ -257,11 +257,11 @@ export class PerceptionService {
 
   async healthOverview(scope: PerceptionScope): Promise<HealthOverview> {
     const configuration = this.#options.configuration();
-    const day = this.#healthFromDay(this.#now());
+    const now = this.#now();
     const fallback = await this.#options.store.readHealthFallback({
       ...this.#scope(scope),
-      fromDay: day,
-      toDay: day,
+      fromDay: this.#healthFromDay(now),
+      toDay: ownerLocalDay(now.getTime(), this.#options.timeZone.current()),
     });
     return Object.freeze({
       fallback: Object.freeze({
@@ -269,6 +269,7 @@ export class PerceptionService {
         asOfMs: fallback.asOfMs,
         keptDays: configuration.healthFallbackDays,
       }),
+      days: fallback.days,
       uses: await this.#options.store.listUses({
         ...this.#scope(scope),
         sense: "body",

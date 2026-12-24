@@ -5,6 +5,7 @@ public struct HerOpening: Equatable, Sendable {
         case approvals(approvalId: String?)
         case devices(highlighted: String?)
         case memoryBatch([String])
+        case dataExport
         case models
         case doneActions
     }
@@ -16,13 +17,14 @@ public struct HerOpening: Equatable, Sendable {
         self.target = target
     }
 
-    var page: HerPage.Page {
+    var pages: [HerPage.Page] {
         switch target {
-        case .approvals: .approvals
-        case .devices: .devices
-        case .memoryBatch: .memory
-        case .models: .model
-        case .doneActions: .doneActions
+        case .approvals: [.approvals]
+        case .devices: [.devices]
+        case .memoryBatch: [.memory]
+        case .dataExport: [.yourData, .exportData]
+        case .models: [.model]
+        case .doneActions: [.doneActions]
         }
     }
 

@@ -779,6 +779,31 @@ const perceptionHealthQuerySchema = object({
   ...envelope("query", "perception.health.read"),
   payload: object({}),
 });
+const perceptionHealthForInstalledAppsShape = {
+  days: array(
+    object({
+      day: perceptionDaySchema,
+      recordIds: array(machineString),
+      asleepMinutes: nullable(integer(0, 1440)),
+      bedAt: nullable(timestamp),
+      wakeAt: nullable(timestamp),
+      steps: nullable(integer(0)),
+      restingHeartRate: nullable(integer(1, 300)),
+      workouts: array(
+        object({
+          recordId: machineString,
+          startAt: nullable(timestamp),
+          endAt: nullable(timestamp),
+          minutes: numberInRange(0, 1_000_000_000),
+          workoutType: nullable(boundedString(64)),
+        }),
+      ),
+    }),
+  ),
+  shownDays: integer(1),
+  latestDay: nullable(perceptionDaySchema),
+  sleepMissingDays: nullable(integer(1)),
+};
 const perceptionHealthSnapshotSchema = object({
   ...envelope("snapshot", "perception.health.snapshot"),
   payload: object({
@@ -787,6 +812,7 @@ const perceptionHealthSnapshotSchema = object({
       asOf: nullable(timestamp),
       keptDays: integer(1),
     }),
+    ...perceptionHealthForInstalledAppsShape,
     uses: array(
       object({
         runId: machineString,
@@ -1461,7 +1487,15 @@ const developerScreenSnapshotSchema = object({
   ...envelope("snapshot", "developer.screen.snapshot"),
   payload: developerScreenSnapshotPayloadSchema,
 });
-export const DATA_EXPORT_STATES = ["running", "ready", "failed", "cancelled", "expired"] as const;
+export const DATA_EXPORT_STATES = [
+  "none",
+  "running",
+  "ready",
+  "failed",
+  "cancelled",
+  "expired",
+] as const;
+export const DATA_EXPORT_STAGES = ["files", "chats", "actions", "memory", "finishing"] as const;
 const patternString = (pattern: RegExp, expected: string): Schema<string> => ({
   parse(input, path = "$") {
     if (typeof input !== "string" || !pattern.test(input))
@@ -1481,12 +1515,12 @@ const dataExportCancelCommandSchema = object({
 });
 const dataExportStatusQuerySchema = object({
   ...envelope("query", "data.export.status.read"),
-  payload: object({ exportId: dataExportIdSchema }),
+  payload: object({ exportId: nullable(dataExportIdSchema) }),
 });
 const dataExportStatusSnapshotObjectSchema = object({
   ...envelope("snapshot", "data.export.status.snapshot"),
   payload: object({
-    exportId: dataExportIdSchema,
+    exportId: nullable(dataExportIdSchema),
     state: enumeration(DATA_EXPORT_STATES),
     startedAt: nullable(timestamp),
     finishedAt: nullable(timestamp),
@@ -1495,6 +1529,7 @@ const dataExportStatusSnapshotObjectSchema = object({
       object({
         textsRead: integer(0),
         textsTotal: integer(0),
+        stage: enumeration(DATA_EXPORT_STAGES),
       }),
     ),
     result: nullable(
@@ -1502,9 +1537,13 @@ const dataExportStatusSnapshotObjectSchema = object({
         fileName: boundedString(128),
         sizeBytes: integer(1),
         sha256: patternString(/^[0-9a-f]{64}$/u, "expected a SHA-256 hex digest"),
+        messages: integer(0),
+        files: integer(0),
+        actions: integer(0),
         memories: integer(0),
         rules: integer(0),
         withheld: integer(0),
+        leftOut: integer(0),
         expiresAt: timestamp,
       }),
     ),
@@ -1516,6 +1555,11 @@ const dataExportStatusSnapshotSchema: Schema<
 > = {
   parse(input, path = "$") {
     const snapshot = dataExportStatusSnapshotObjectSchema.parse(input, path);
+    if ((snapshot.payload.exportId === null) !== (snapshot.payload.state === "none"))
+      throw new ContractValidationError(
+        `${path}.payload.exportId`,
+        "expected an export id exactly when there is an export",
+      );
     const progress = snapshot.payload.progress;
     if (progress) {
       if (snapshot.payload.state !== "running")

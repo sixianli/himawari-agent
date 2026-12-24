@@ -289,6 +289,7 @@ export interface HealthFallback extends HealthFallbackStatus {
 
 export interface HealthOverview {
   readonly fallback: HealthFallbackStatus & { readonly keptDays: number };
+  readonly days: readonly HealthFallbackDay[];
   readonly uses: readonly PerceptionUse[];
 }
 

@@ -45,6 +45,9 @@ struct NamePage: View {
             }
         }
         .onAppear { focused = true }
+        .onChange(of: store.name) { saved, fresh in
+            draft = PersonalStore.nameDraft(draft, saved: saved, fresh: fresh)
+        }
         .alert(M.actionFailed, isPresented: $failed) {}
     }
 
@@ -79,9 +82,8 @@ struct ModelPage: View {
     init(store: PersonalStore, back: @escaping () -> Void) {
         self.store = store
         self.back = back
-        let model = store.chosenModel
-        _modelRef = State(initialValue: model?.ref ?? "")
-        _thinkingLevel = State(initialValue: model.flatMap(store.thinkingLevel(for:)) ?? "")
+        _modelRef = State(initialValue: store.savedChoice.modelRef)
+        _thinkingLevel = State(initialValue: store.savedChoice.thinkingLevel)
     }
 
     var body: some View {
@@ -136,6 +138,11 @@ struct ModelPage: View {
                     Button(M.done, action: save)
                 }
             }
+        }
+        .onChange(of: store.savedChoice) { saved, fresh in
+            let shown = ModelChoice(modelRef: modelRef, thinkingLevel: thinkingLevel).following(saved: saved, fresh: fresh)
+            modelRef = shown.modelRef
+            thinkingLevel = shown.thinkingLevel
         }
         .onChange(of: modelRef) { _, _ in
             if let model = selected, !model.thinkingLevels.contains(thinkingLevel) {

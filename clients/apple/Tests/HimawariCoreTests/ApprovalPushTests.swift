@@ -69,6 +69,14 @@ final class FakeApprovalTransport: ApprovalPushTransport, @unchecked Sendable {
         #expect(HimawariPush(userInfo: ["himawari": ["v": 2, "kind": "approval", "actions": []]]) == nil)
     }
 
+    @Test func aFinishedDataExportPushSaysToOpenTheExportPage() throws {
+        let json = #"{"aps":{"alert":{"title":"你的数据打包好了","body":"24 小时内存到手机上，之后服务器上的这份会删掉。"},"category":"himawari.plain"},"himawari":{"v":1,"tag":"data-export:AAAAAAAAAAAAAAAAAAAAAA","kind":"data_export","navigate":"/data-export","actions":[]}}"#
+        let userInfo = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [AnyHashable: Any])
+        let push = try #require(HimawariPush(userInfo: userInfo))
+        #expect(push.kind == HimawariPush.dataExportKind)
+        #expect(push.actions.isEmpty)
+    }
+
     @Test func aNewDeviceSignInPushSaysWhichDeviceToShow() throws {
         let json = #"{"aps":{"alert":{"title":"新设备已登录","body":"MacBook Air"},"interruption-level":"active"},"himawari":{"v":1,"kind":"device_signed_in","deviceId":"dev_mac","navigate":"/devices"}}"#
         let userInfo = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [AnyHashable: Any])
