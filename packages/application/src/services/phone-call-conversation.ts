@@ -51,7 +51,6 @@ export interface PhoneCallConversationOptions {
   readonly card: PhoneCallCard;
   readonly model: PhoneTalkModelPort;
   readonly judge: PhoneCallJudgePort;
-  readonly minimumConfidence: number;
 }
 
 const MAXIMUM_DRAFTS = 2;
@@ -210,11 +209,11 @@ export class PhoneCallConversation {
     const agreed = this.#agreed;
     if (!agreed) return false;
     try {
-      const { verdict, confidence } = await this.#options.judge.confirmation(
+      const { verdict, sure } = await this.#options.judge.confirmation(
         { card: this.#options.card, conversation: [...this.#conversation], agreed },
         signal,
       );
-      return verdict === "confirmed" && confidence >= this.#options.minimumConfidence;
+      return verdict === "confirmed" && sure;
     } catch {
       signal.throwIfAborted();
       return false;
@@ -240,14 +239,11 @@ export class PhoneCallConversation {
         },
         signal,
       );
-      const sure = this.#options.minimumConfidence;
       return [
-        ...(agreement.verdict === "only_declared" && agreement.confidence >= sure
+        ...(agreement.verdict === "only_declared" && agreement.sure
           ? []
           : ([(draft.commit ?? this.#agreed) ? "beyond_declared" : "commit_missing"] as const)),
-        ...(facts.verdict === "from_card" && facts.confidence >= sure
-          ? []
-          : (["not_from_card"] as const)),
+        ...(facts.verdict === "from_card" && facts.sure ? [] : (["not_from_card"] as const)),
       ];
     } catch {
       signal.throwIfAborted();

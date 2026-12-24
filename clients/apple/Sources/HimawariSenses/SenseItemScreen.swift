@@ -14,7 +14,7 @@ struct SenseItemScreen: View {
         switch model.screen(item) {
         case .intro: SenseIntroView(model: model, item: item, back: back)
         case .denied: SenseDeniedView(item: item, back: back)
-        case .detail where item == .health: HealthDetailView(model: model, back: back)
+        case .detail where item == .health: HealthDetailView(model: model)
         case .detail: SenseDetailView(model: model, item: item, back: back)
         }
     }
@@ -41,7 +41,7 @@ struct SenseIntroView: View {
                     .padding(.top, DesignTokens.Senses.introTop)
                     VStack(alignment: .leading, spacing: DesignTokens.Senses.factGap) {
                         SenseFact(icon: .eye, label: L.text("intro.records"), value: item.text("records"))
-                        SenseFact(icon: .clock, label: L.text("intro.keep"), value: keepText)
+                        if let keepText { SenseFact(icon: .clock, label: L.text("intro.keep"), value: keepText) }
                         SenseFact(icon: .server, label: L.text("intro.where"), value: L.text("intro.whereValue"))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -69,8 +69,9 @@ struct SenseIntroView: View {
         }
     }
 
-    private var keepText: String {
+    private var keepText: String? {
         if item.isMirror { return item.text("keep") }
+        if item == .health { return model.healthFallbackDays.map { L.format("item.health.keep", $0) } }
         if let days = model.retention(item)?.days ?? model.configuredRetention(item) {
             return L.format("intro.keepTrack", days)
         }

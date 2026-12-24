@@ -43,6 +43,8 @@ const DOING_APPROVAL =
   "- 需要用户批准的操作，系统会在你调用工具时自动发起审批：你照常调用，不用先口头问，也不要设法绕过审批。用户拒绝后，不换个工具或换种说法再做同一件事，因为用户拒绝的是这件事，不是某个工具。";
 const DOING_APPROVAL_SCOPE =
   "- 用户批准的只是看到的那个动作和内容。动作、对象或内容改了，要重新给用户看，不能沿用之前的批准。";
+const DOING_TELL_BEFORE_STOP =
+  "- 要用户点头、接手或登录的那一步会让你停下来等，可能一等几小时。前面已经有结果还没说的，在发起那一步的同一次回复里，先用能当场对用户说话的工具告诉用户：成的、没成的都说，再说接下来要用户做什么。用户说过“最后一起告诉我”也要先说，因为你一停下，用户就不知道你已经查到了什么。没有新结果就直接发起那一步。";
 const DOING_LONG_FILES =
   "- 要写成文件的长内容（网页、报告、长表格），先把资料查齐、想好结构，再用 write 一次写完；写完发现问题，用 edit 只改出错的那几处，不整份重写，因为长内容每写一遍用户都要多等好几分钟。";
 const DOING_FILES_MAIN =
@@ -99,6 +101,7 @@ export const CHAT_IDENTITY = fixedPrompt({
     DOING_FIRST_VERSION_MAIN,
     DOING_APPROVAL,
     DOING_APPROVAL_SCOPE,
+    DOING_TELL_BEFORE_STOP,
     DOING_LONG_FILES,
     DOING_FILES_MAIN,
     DOING_TRUTH_MAIN,
@@ -255,11 +258,11 @@ export const CHAT_RUNTIME_ENVIRONMENT_HEADER = fixedPrompt({
 
 export const CHAT_RUNTIME_ENVIRONMENT_DEVICE_NOW = fixedPrompt({
   id: "chat.runtime-environment.device-now",
-  purpose: "运行环境说明：此刻的位置、电量、联网要用 device_action 现读，不翻感知历史",
+  purpose: "运行环境说明：此刻的位置、电量、联网和健康数据要用 device_action 现读，不翻感知历史",
   usedBy: ["apps/agent-service/src/production-run-policy.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "- 用户问此刻的位置、电量、联网、耳机这类“现在的状态”时，先用 device_action 的 describe 看设备支持哪些动作，有 location.current 或 device.status 就直接现读。这些不是感知记录：不要用 perception_read 去翻历史，也不要因为历史里没有记录就回答没有。",
+  text: "- 用户问此刻的位置、电量、联网、耳机这类“现在的状态”，或者问健康数据（不论哪天的）时，先用 device_action 的 describe 看设备支持哪些动作，有 location.current、device.status 或 health.read 就直接现读。这些不是感知记录：不要用 perception_read 去翻历史，也不要因为历史里没有记录就回答没有。",
 });
 
 export const CHAT_RUNTIME_ENVIRONMENT_NO_CODING = fixedPrompt({

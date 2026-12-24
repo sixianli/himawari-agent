@@ -1,9 +1,26 @@
+import { type JsonDocument, type JsonString, jsonDocuments } from "./json-text.js";
 import {
   MACHINE_SECRET_RULE_IDS,
   type MachineSecretRuleId,
   redactMachineSecrets,
   redactPrivateKeyFragments,
 } from "./machine-secrets.js";
+import {
+  answersPasswordLabel,
+  endsWithOpenPasswordLabel,
+  isPasswordFieldName,
+  isSecretShaped,
+  isShortSecretAnswer,
+  mentionsPassword,
+  NOT_A_PASSWORD_VALUE,
+  PASSWORD_KEYWORDS,
+  PASSWORD_WORD_KEYWORDS,
+  passwordLabelOnly,
+  passwordsOnLaterLines,
+  type SplitSecret,
+  secretShapedTokens,
+  VERIFICATION_CODE_KEYWORD,
+} from "./secret-labels.js";
 
 export const EGRESS_REDACTION_KINDS = Object.freeze([
   "machine-secret",
@@ -40,6 +57,7 @@ export const EGRESS_REDACTION_RULE_IDS = Object.freeze([
   "jp-my-number",
   "verification-code-keyword",
   "named-earlier",
+  "named-nearby",
 ] as const);
 
 export type EgressRedactionRuleId = (typeof EGRESS_REDACTION_RULE_IDS)[number];
@@ -61,6 +79,7 @@ export interface EgressRedactionOptions {
   readonly table?: Map<string, string>;
   readonly observe?: (sighting: EgressRedactionSighting) => void;
   readonly trusted?: readonly string[];
+  readonly nearby?: readonly SplitSecret[];
 }
 
 export const EGRESS_PLACEHOLDER_PATTERN = /\[(密码|验证码|证件号|银行卡 尾号\d{4})#([a-z]{8})\]/gu;
@@ -70,11 +89,6 @@ const KNOWN_VALUE_MINIMUM_LENGTH = 6;
 const MACHINE_SECRET_MARKER = "[MACHINE_SECRET_REDACTED]";
 const MACHINE_SECRET_PLACEHOLDER = "[密钥]";
 
-const PASSWORD_ASCII_KEYWORDS = "PIN\\s?码|PIN\\s?碼|password|passwd|pwd";
-const PASSWORD_NON_ASCII_KEYWORDS =
-  "密码|密碼|口令|安全码|安全碼|授权码|授權碼|パスワード|暗証番号|비밀번호|암호|비번";
-const PASSWORD_KEYWORDS = `${PASSWORD_NON_ASCII_KEYWORDS}|${PASSWORD_ASCII_KEYWORDS}`;
-
 const PASSWORD_VALUE = "[^\\s,，;；]";
 
 const PASSWORD_ASSIGNMENT = new RegExp(
@@ -83,29 +97,26 @@ const PASSWORD_ASSIGNMENT = new RegExp(
 );
 
 const PASSWORD_LOOSE_VALUE = "[^\\s,;\\[\\]\\u0080-\\u{10FFFF}]";
-const PASSWORD_LOOSE_KEYWORDS = `(?:(?<![A-Za-z0-9_])(?:${PASSWORD_ASCII_KEYWORDS})|(?:${PASSWORD_NON_ASCII_KEYWORDS}))`;
 const PASSWORD_LOOSE_VALUE_START = "[^\\s,;\\[\\]\\u0080-\\u{10FFFF}\"'(]";
 const PASSWORD_VALUE_OPENING = `["'(]*`;
 
 const PASSWORD_WORDED_ASSIGNMENT = new RegExp(
-  `(${PASSWORD_LOOSE_KEYWORDS}(?:[ \\t]*(?:改成|改为|改為|设为|設為|换成|換成|는|은)|[ \\t]+(?:is|are|was)\\b)[ \\t]*${PASSWORD_VALUE_OPENING})(?=${PASSWORD_LOOSE_VALUE}*\\d)(${PASSWORD_LOOSE_VALUE_START}${PASSWORD_LOOSE_VALUE}{3,})`,
+  `(${PASSWORD_WORD_KEYWORDS}(?:[ \\t]*(?:改成|改为|改為|设为|設為|换成|換成|는|은)|[ \\t]+(?:is|are|was)\\b)[ \\t]*${PASSWORD_VALUE_OPENING})(?=${PASSWORD_LOOSE_VALUE}*\\d)(${PASSWORD_LOOSE_VALUE_START}${PASSWORD_LOOSE_VALUE}{3,})`,
   "giu",
 );
 
 const PASSWORD_BARE_VALUE = new RegExp(
-  `(${PASSWORD_LOOSE_KEYWORDS}[ \\t]+${PASSWORD_VALUE_OPENING})(?=${PASSWORD_LOOSE_VALUE}*\\d)(${PASSWORD_LOOSE_VALUE_START}${PASSWORD_LOOSE_VALUE}{5,})`,
+  `(${PASSWORD_WORD_KEYWORDS}[ \\t]+${PASSWORD_VALUE_OPENING})(?=${PASSWORD_LOOSE_VALUE}*\\d)(${PASSWORD_LOOSE_VALUE_START}${PASSWORD_LOOSE_VALUE}{5,})`,
   "giu",
 );
 
+const CLOSING_TAG = /^<\/[A-Za-z][\w-]*>$/u;
+
 const PASSWORD_TRAILING_PUNCTUATION = /[.:)'"]+$/u;
 
-const NOT_A_PASSWORD_VALUE =
-  /^(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:[T.\d:+\-Z]*)|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|v?\d+(?:\.\d+)+|https?:\/\/\S*|\/\S*|\d?[<>]\S*)$/iu;
-
-const VERIFICATION_CODE_KEYWORD =
-  /(?:验证码|驗證碼|校验码|認証コード|確認コード|認証番号|ワンタイム|verification code|security code|login code|one[- ]time (?:pass)?(?:code|word)|passcode|\bOTP\b)/iu;
 const CODE_WINDOW = 40;
-const DIGIT_RUN = /(?<![\d])\d{4,8}(?![\d])/gu;
+const DIGIT_RUN = /(?<!\d|\\u)\d{4,8}(?!\d)/gu;
+const CODE_DIGITS = /^\d{4,8}$/u;
 
 const CARD_CANDIDATE = /(?<![\d])(?:\d[ -]?){12,18}\d(?![\d])/gu;
 
@@ -294,6 +305,7 @@ export function redactForEgress(
     ...(options.known === undefined ? {} : { known: new Map(options.known) }),
     ...(options.tag === undefined ? {} : { tag: () => "aaaaaaaa" }),
     ...(options.ruleset === undefined ? {} : { ruleset: options.ruleset }),
+    ...(options.nearby === undefined ? {} : { nearby: options.nearby }),
   }).text;
   if (restoredText(rehearsal, input, spans, filler) === undefined)
     return redactUntrusted(input, options);
@@ -322,147 +334,414 @@ function restoredText(
   return text.includes(filler) ? undefined : text;
 }
 
-function redactUntrusted(input: string, options: EgressRedactionOptions): EgressRedaction {
-  const counts = new Map<EgressRedactionKind, number>();
-  const { tag, known, table, observe } = options;
-  let text = input;
-  const see = (kind: EgressRedactionKind, ruleId: EgressRedactionRuleId, value: string): void => {
+const DEEPEST_NESTING = 4;
+const FIELDS_AFTER_LABEL = 6;
+const LONGEST_FIELD_NAME = 64;
+const LONGEST_PHRASE = 64;
+const PLAIN_PHRASE = /^[\x20-\x7e]+$/u;
+const DIGITS_ONLY = /^\d+$/u;
+const CREDENTIAL_FIELD = /api[_-]?key|access[_-]?token|refresh[_-]?token|secret/iu;
+const ESCAPED_CHARACTER = /\\u[0-9a-fA-F]{4}/u;
+const NEEDS_ESCAPING = /["\\]/u;
+const NAMING_FIELD = /^(?:id|ref|type|role|key|name|kind|href|url|src|path)$|(?:_id|Id|Ref)$/u;
+
+export const BASE64_DATA_URL =
+  /^data:[\w.+-]+\/[\w.+-]+(?:;[\w.+-]+=[\w.+-]+)*;base64,[A-Za-z0-9+/\r\n]*={0,2}$/u;
+
+interface Edit {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+}
+
+function edited(input: string, edits: readonly Edit[]): string {
+  let out = "";
+  let last = 0;
+  for (const { start, end, text } of edits) {
+    out += input.slice(last, start) + text;
+    last = end;
+  }
+  return out + input.slice(last);
+}
+
+function wholeValue(value: string): RegExp {
+  const before = /^\w/u.test(value) ? "(?<![A-Za-z0-9_])" : "";
+  const after = /\w$/u.test(value) ? "(?![A-Za-z0-9_])" : "";
+  return new RegExp(`${before}${escapeRegExp(value)}${after}`, "gu");
+}
+
+function placeholderKind(placeholder: string): "verification-code" | "password" {
+  return placeholder.startsWith("[验证码") ? "verification-code" : "password";
+}
+
+class Redactor {
+  readonly #options: EgressRedactionOptions;
+  readonly #counts = new Map<EgressRedactionKind, number>();
+  readonly #ruleset: number;
+
+  constructor(options: EgressRedactionOptions) {
+    this.#options = options;
+    this.#ruleset = options.ruleset ?? EGRESS_RULESET_CURRENT;
+  }
+
+  result(text: string): EgressRedaction {
+    const findings = EGRESS_REDACTION_KINDS.flatMap((kind) => {
+      const count = this.#counts.get(kind);
+      return count === undefined ? [] : [Object.freeze({ kind, count })];
+    });
+    return Object.freeze({ text, findings: Object.freeze(findings) });
+  }
+
+  text(input: string, nearby: readonly SplitSecret[] = [], depth = 0): string {
+    const documents =
+      depth < DEEPEST_NESTING && this.#mayHoldFields(input) ? jsonDocuments(input) : [];
+    const mark = TRUSTED_FILLERS.find((candidate) => !input.includes(candidate));
+    let text = input;
+    if (documents.length === 0 || mark === undefined)
+      text = this.#passwords(this.#machine(text), nearby);
+    else {
+      const stand = (index: number) => ` [${mark}${index}${mark}] `;
+      const outside = edited(
+        input,
+        documents.map(({ start, end }, index) => ({ start, end, text: stand(index) })),
+      );
+      text = this.#passwords(this.#machine(outside), nearby);
+      for (const [index, document] of documents.entries()) {
+        const held = this.#fields(input, document, nearby, depth, true);
+        text = text.replace(stand(index), () => held);
+      }
+      text = this.#machine(text);
+    }
+    return this.#earlier(this.#codes(this.#identifiers(text)));
+  }
+
+  fields(value: unknown): unknown {
+    if (typeof value === "string") return this.#field(value, [], 0);
+    const written = JSON.stringify(value) as string | undefined;
+    if (written === undefined) return value;
+    const [document] = jsonDocuments(written);
+    if (document === undefined) return value;
+    const masked = this.#fields(written, document, [], 0, false);
+    const whole = `${written.slice(0, document.start)}${masked}${written.slice(document.end)}`;
+    return whole === written ? value : (JSON.parse(whole) as unknown);
+  }
+
+  #mayHoldFields(input: string): boolean {
+    if (!input.includes('"')) return false;
+    if (
+      mentionsPassword(input) ||
+      VERIFICATION_CODE_KEYWORD.test(input) ||
+      CREDENTIAL_FIELD.test(input) ||
+      ESCAPED_CHARACTER.test(input)
+    )
+      return true;
+    for (const value of this.#options.known?.keys() ?? [])
+      if (NEEDS_ESCAPING.test(value)) return true;
+    return false;
+  }
+
+  #see(kind: EgressRedactionKind, ruleId: EgressRedactionRuleId, value: string): void {
+    const { observe } = this.#options;
     if (observe === undefined) return;
     try {
       observe(Object.freeze({ kind, ruleId, value }));
     } catch {
       return;
     }
-  };
+  }
 
-  const mask = (
+  #mask(
     kind: EgressPlaceholderKind,
     label: string,
     original: string,
     identity: string,
     rememberValue: boolean,
-  ): string => {
-    const placeholder = tag === undefined ? `[${label}]` : `[${label}#${tag(kind, identity)}]`;
-    if (tag !== undefined) {
-      if (table !== undefined && !table.has(placeholder)) table.set(placeholder, original);
-      if (
-        rememberValue &&
-        known !== undefined &&
-        original.length >= KNOWN_VALUE_MINIMUM_LENGTH &&
-        !known.has(original)
-      )
-        known.set(original, placeholder);
-    }
+  ): string {
+    const { tag, table, known } = this.#options;
+    if (tag === undefined) return `[${label}]`;
+    const placeholder = `[${label}#${tag(kind, identity)}]`;
+    if (table !== undefined && !table.has(placeholder)) table.set(placeholder, original);
+    if (
+      rememberValue &&
+      known !== undefined &&
+      original.length >= KNOWN_VALUE_MINIMUM_LENGTH &&
+      !known.has(original)
+    )
+      known.set(original, placeholder);
     return placeholder;
-  };
-
-  const machineMarkers = text.split(MACHINE_SECRET_MARKER).length - 1;
-  const seeMachine = (ruleId: MachineSecretRuleId, value: string) =>
-    see("machine-secret", ruleId, value);
-  text = redactMachineSecrets(redactPrivateKeyFragments(text, seeMachine), seeMachine);
-  const afterMachine = text.split(MACHINE_SECRET_MARKER).length - 1;
-  for (let index = machineMarkers; index < afterMachine; index += 1)
-    tally(counts, "machine-secret");
-  text = text.split(MACHINE_SECRET_MARKER).join(MACHINE_SECRET_PLACEHOLDER);
-
-  const maskPassword = (lead: string, value: string) => {
-    tally(counts, "password");
-    see("password", "password-keyword", value);
-    return `${lead}${mask("password", "密码", value, value, true)}`;
-  };
-  text = text.replace(PASSWORD_ASSIGNMENT, (_match, lead: string, value: string) =>
-    value === MACHINE_SECRET_PLACEHOLDER || value.startsWith("[")
-      ? `${lead}${value}`
-      : maskPassword(lead, value),
-  );
-  const ruleset = options.ruleset ?? EGRESS_RULESET_CURRENT;
-  const looserForms =
-    ruleset >= EGRESS_RULESET_FIRST_LOOSE_PASSWORDS
-      ? ([
-          [PASSWORD_WORDED_ASSIGNMENT, 4],
-          [PASSWORD_BARE_VALUE, 6],
-        ] as const)
-      : [];
-  for (const [looser, minimumLength] of looserForms)
-    text = text.replace(looser, (match, lead: string, raw: string) => {
-      const value = raw.replace(PASSWORD_TRAILING_PUNCTUATION, "");
-      if (value.length < minimumLength || !/\d/u.test(value) || NOT_A_PASSWORD_VALUE.test(value))
-        return match;
-      return `${maskPassword(lead, value)}${raw.slice(value.length)}`;
-    });
-
-  if (ruleset < EGRESS_RULESET_FIRST_KEEPS_IDENTIFIERS) {
-    text = text.replace(CN_ID_NUMBER, (match) => {
-      if (!cnIdChecksumValid(match)) return match;
-      tally(counts, "identity-number");
-      see("identity-number", "cn-identity-number", match.toUpperCase());
-      return mask("identity-number", "证件号", match, match.toUpperCase(), false);
-    });
-
-    text = text.replace(IBAN_CANDIDATE, (match) => {
-      if (!ibanValid(match)) return match;
-      tally(counts, "identity-number");
-      see("identity-number", "iban", match.replace(/ /gu, ""));
-      return mask("identity-number", "证件号", match, match.replace(/ /gu, ""), false);
-    });
-
-    text = text.replace(CARD_CANDIDATE, (match) => {
-      const digits = match.replace(/[ -]/gu, "");
-      if (digits.length < 13 || digits.length > 19) return match;
-      if (!plausibleCardNetwork(digits) || !luhnValid(digits)) return match;
-      tally(counts, "bank-card");
-      see("bank-card", "bank-card", digits);
-      return mask("bank-card", `银行卡 尾号${digits.slice(-4)}`, match, digits, false);
-    });
-
-    text = text.replace(JP_MY_NUMBER, (match, offset: number, whole: string) => {
-      const window = whole.slice(
-        Math.max(0, offset - CODE_WINDOW),
-        offset + match.length + CODE_WINDOW,
-      );
-      if (!JP_MY_NUMBER_KEYWORD.test(window) || !myNumberChecksumValid(match)) return match;
-      tally(counts, "identity-number");
-      see("identity-number", "jp-my-number", match);
-      return mask("identity-number", "证件号", match, match, false);
-    });
   }
 
-  const keptIdentifiers =
-    ruleset < EGRESS_RULESET_FIRST_KEEPS_IDENTIFIERS ? [] : identifierSpans(text);
-  text = text.replace(DIGIT_RUN, (match, offset: number, whole: string) => {
-    const end = offset + match.length;
-    if (keptIdentifiers.some(([start, stop]) => offset >= start && end <= stop)) return match;
-    const window = whole.slice(Math.max(0, offset - CODE_WINDOW), end + CODE_WINDOW);
-    if (!VERIFICATION_CODE_KEYWORD.test(window)) return match;
-    if (whole.slice(Math.max(0, offset - 2), offset) === "尾号") return match;
-    if (isFormattedNumberNeighbour(whole, offset, end)) return match;
-    if (looksLikeCalendarYear(whole, offset, end)) return match;
-    tally(counts, "verification-code");
-    see("verification-code", "verification-code-keyword", match);
-    return mask("verification-code", "验证码", match, match, true);
-  });
+  #maskPassword(ruleId: EgressRedactionRuleId, value: string): string {
+    tally(this.#counts, "password");
+    this.#see("password", ruleId, value);
+    const placeholder = this.#mask(
+      "password",
+      "密码",
+      value,
+      value,
+      ruleId === "password-keyword" || !DIGITS_ONLY.test(value),
+    );
+    for (const bare of secretShapedTokens(value)) {
+      if (bare === value) continue;
+      this.#see("password", ruleId, bare);
+      this.#mask("password", "密码", bare, bare, true);
+    }
+    return placeholder;
+  }
 
-  if (known !== undefined && known.size > 0) {
-    for (const [value, placeholder] of known) {
-      if (!text.includes(value)) continue;
-      const pattern = new RegExp(
-        `(?<![\\p{L}\\p{N}_])${escapeRegExp(value)}(?![\\p{L}\\p{N}_])`,
-        "gu",
+  #maskCode(ruleId: EgressRedactionRuleId, value: string): string {
+    tally(this.#counts, "verification-code");
+    this.#see("verification-code", ruleId, value);
+    return this.#mask("verification-code", "验证码", value, value, true);
+  }
+
+  #machine(input: string): string {
+    const marked = input.split(MACHINE_SECRET_MARKER).length - 1;
+    const see = (ruleId: MachineSecretRuleId, value: string) =>
+      this.#see("machine-secret", ruleId, value);
+    const text = redactMachineSecrets(redactPrivateKeyFragments(input, see), see);
+    const parts = text.split(MACHINE_SECRET_MARKER);
+    for (let index = marked; index < parts.length - 1; index += 1)
+      tally(this.#counts, "machine-secret");
+    return parts.join(MACHINE_SECRET_PLACEHOLDER);
+  }
+
+  #passwords(input: string, nearby: readonly SplitSecret[]): string {
+    let text = input;
+    for (const { kind, value } of [...nearby, ...passwordsOnLaterLines(text)])
+      text = text.replace(wholeValue(value), () =>
+        kind === "password"
+          ? this.#maskPassword("named-nearby", value)
+          : this.#maskCode("named-nearby", value),
       );
-      const kind = placeholder.startsWith("[验证码") ? "verification-code" : "password";
-      text = text.replace(pattern, () => {
-        tally(counts, kind);
-        see(kind, "named-earlier", value);
+    text = text.replace(PASSWORD_ASSIGNMENT, (_match, lead: string, value: string) =>
+      value === MACHINE_SECRET_PLACEHOLDER || value.startsWith("[") || CLOSING_TAG.test(value)
+        ? `${lead}${value}`
+        : `${lead}${this.#maskPassword("password-keyword", value)}`,
+    );
+    const looserForms =
+      this.#ruleset >= EGRESS_RULESET_FIRST_LOOSE_PASSWORDS
+        ? ([
+            [PASSWORD_WORDED_ASSIGNMENT, 4],
+            [PASSWORD_BARE_VALUE, 6],
+          ] as const)
+        : [];
+    for (const [looser, minimumLength] of looserForms)
+      text = text.replace(looser, (match, lead: string, raw: string) => {
+        const value = raw.replace(PASSWORD_TRAILING_PUNCTUATION, "");
+        if (value.length < minimumLength || !/\d/u.test(value) || NOT_A_PASSWORD_VALUE.test(value))
+          return match;
+        return `${lead}${this.#maskPassword("password-keyword", value)}${raw.slice(value.length)}`;
+      });
+    return text;
+  }
+
+  #identifiers(input: string): string {
+    if (this.#ruleset >= EGRESS_RULESET_FIRST_KEEPS_IDENTIFIERS) return input;
+    const identity = (ruleId: EgressRedactionRuleId, match: string, value: string) => {
+      tally(this.#counts, "identity-number");
+      this.#see("identity-number", ruleId, value);
+      return this.#mask("identity-number", "证件号", match, value, false);
+    };
+    return input
+      .replace(CN_ID_NUMBER, (match) =>
+        cnIdChecksumValid(match)
+          ? identity("cn-identity-number", match, match.toUpperCase())
+          : match,
+      )
+      .replace(IBAN_CANDIDATE, (match) =>
+        ibanValid(match) ? identity("iban", match, match.replace(/ /gu, "")) : match,
+      )
+      .replace(CARD_CANDIDATE, (match) => {
+        const digits = match.replace(/[ -]/gu, "");
+        if (digits.length < 13 || digits.length > 19) return match;
+        if (!plausibleCardNetwork(digits) || !luhnValid(digits)) return match;
+        tally(this.#counts, "bank-card");
+        this.#see("bank-card", "bank-card", digits);
+        return this.#mask("bank-card", `银行卡 尾号${digits.slice(-4)}`, match, digits, false);
+      })
+      .replace(JP_MY_NUMBER, (match, offset: number, whole: string) => {
+        const window = whole.slice(
+          Math.max(0, offset - CODE_WINDOW),
+          offset + match.length + CODE_WINDOW,
+        );
+        if (!JP_MY_NUMBER_KEYWORD.test(window) || !myNumberChecksumValid(match)) return match;
+        return identity("jp-my-number", match, match);
+      });
+  }
+
+  #codes(input: string): string {
+    if (!VERIFICATION_CODE_KEYWORD.test(input)) return input;
+    const kept =
+      this.#ruleset < EGRESS_RULESET_FIRST_KEEPS_IDENTIFIERS ? [] : identifierSpans(input);
+    return input.replace(DIGIT_RUN, (match, offset: number, whole: string) =>
+      isCodeAt(whole, offset, offset + match.length, kept)
+        ? this.#maskCode("verification-code-keyword", match)
+        : match,
+    );
+  }
+
+  #earlier(input: string): string {
+    let text = input;
+    for (const [value, placeholder] of this.#options.known ?? []) {
+      if (!text.includes(value)) continue;
+      const kind = placeholderKind(placeholder);
+      text = text.replace(wholeValue(value), () => {
+        tally(this.#counts, kind);
+        this.#see(kind, "named-earlier", value);
         return placeholder;
       });
     }
+    return text;
   }
 
-  const findings = EGRESS_REDACTION_KINDS.flatMap((kind) => {
-    const count = counts.get(kind);
-    return count === undefined ? [] : [Object.freeze({ kind, count })];
-  });
-  return Object.freeze({ text, findings: Object.freeze(findings) });
+  #field(value: string, nearby: readonly SplitSecret[], depth: number): string {
+    return BASE64_DATA_URL.test(value) && this.#machineFree(value)
+      ? value
+      : this.text(value, nearby, depth + 1);
+  }
+
+  #machineFree(value: string): boolean {
+    return redactMachineSecrets(value) === value;
+  }
+
+  #fields(
+    source: string,
+    document: JsonDocument,
+    nearby: readonly SplitSecret[],
+    depth: number,
+    readAround: boolean,
+  ): string {
+    const labels = labelledContainers(document.strings);
+    const waiting = new Map<string | null, number>();
+    const edits: Edit[] = [];
+    for (const field of document.strings) {
+      const { start, end, value, closed, key } = field;
+      const left = waiting.get(key) ?? 0;
+      const answers =
+        left === FIELDS_AFTER_LABEL
+          ? answersPasswordLabel(value.trim())
+          : left > 0 && isSecretShaped(value.trim());
+      if (left > 0) waiting.set(key, answers ? 0 : left - 1);
+      if (endsWithOpenPasswordLabel(value)) waiting.set(key, FIELDS_AFTER_LABEL);
+      const masked = this.#namedField(field)
+        ? this.#maskPassword("password-keyword", value)
+        : answers || answersContainerLabel(field, labels.get(field.container))
+          ? this.#maskPassword("named-nearby", value.trim())
+          : this.#credentialField(key, value)
+            ? MACHINE_SECRET_PLACEHOLDER
+            : key !== null && VERIFICATION_CODE_KEYWORD.test(key) && CODE_DIGITS.test(value)
+              ? this.#maskCode("verification-code-keyword", value)
+              : this.#field(value, nearby, depth);
+      if (masked === value) continue;
+      const literal = JSON.stringify(masked);
+      edits.push({ start, end, text: closed ? literal : literal.slice(0, -1) });
+    }
+    for (const { start, end, key } of document.numbers) {
+      const digits = source.slice(start, end);
+      if (key !== null && isPasswordFieldName(key) && /^\d{4,}$/u.test(digits))
+        edits.push({
+          start,
+          end,
+          text: JSON.stringify(this.#maskPassword("password-keyword", digits)),
+        });
+      else if (
+        CODE_DIGITS.test(digits) &&
+        ((key !== null && VERIFICATION_CODE_KEYWORD.test(key)) ||
+          (readAround && isCodeAt(source, start, end, [])))
+      )
+        edits.push({
+          start,
+          end,
+          text: JSON.stringify(this.#maskCode("verification-code-keyword", digits)),
+        });
+    }
+    edits.sort((one, other) => one.start - other.start);
+    const inside = edits.map((edit) => ({
+      ...edit,
+      start: edit.start - document.start,
+      end: edit.end - document.start,
+    }));
+    return edited(source.slice(document.start, document.end), inside);
+  }
+
+  #namedField({ key, value }: JsonString): boolean {
+    if (key === null || key.length > LONGEST_FIELD_NAME || !isPasswordFieldName(key)) return false;
+    if (answersPasswordLabel(value, 3)) return true;
+    return (
+      value.trim().length >= KNOWN_VALUE_MINIMUM_LENGTH &&
+      value.length <= LONGEST_PHRASE &&
+      PLAIN_PHRASE.test(value) &&
+      !value.startsWith("[") &&
+      !mentionsPassword(value) &&
+      !NOT_A_PASSWORD_VALUE.test(value)
+    );
+  }
+
+  #credentialField(key: string | null, value: string): boolean {
+    if (key === null || key.length > LONGEST_FIELD_NAME || !CREDENTIAL_FIELD.test(key))
+      return false;
+    const assignment = `${key}: ${value}`;
+    const text = this.#machineFree(value) ? redactMachineSecrets(assignment) : assignment;
+    if (!text.endsWith(MACHINE_SECRET_MARKER)) return false;
+    tally(this.#counts, "machine-secret");
+    this.#see("machine-secret", "credential-assignment", value);
+    return true;
+  }
+}
+
+type ContainerLabel = "word" | "phrase" | "open";
+
+function labelledContainers(
+  strings: readonly JsonString[],
+): ReadonlyMap<number, { readonly label: ContainerLabel; readonly start: number }> {
+  const labels = new Map<number, { readonly label: ContainerLabel; readonly start: number }>();
+  for (const { container, value, start } of strings) {
+    const label = passwordLabelOnly(value);
+    if (label !== undefined && !labels.has(container)) labels.set(container, { label, start });
+  }
+  return labels;
+}
+
+function answersContainerLabel(
+  { start, value, key, inArray }: JsonString,
+  labelled: { readonly label: ContainerLabel; readonly start: number } | undefined,
+): boolean {
+  if (labelled === undefined || labelled.start === start) return false;
+  const answer = value.trim();
+  if (inArray) return labelled.label === "word" && start > labelled.start && isSecretShaped(answer);
+  if (key !== null && NAMING_FIELD.test(key)) return false;
+  return labelled.label === "open" ? answersPasswordLabel(answer) : isSecretShaped(answer);
+}
+
+function isCodeAt(
+  whole: string,
+  start: number,
+  end: number,
+  kept: readonly (readonly [number, number])[],
+): boolean {
+  if (kept.some(([from, stop]) => start >= from && end <= stop)) return false;
+  const window = whole.slice(Math.max(0, start - CODE_WINDOW), end + CODE_WINDOW);
+  return (
+    VERIFICATION_CODE_KEYWORD.test(window) &&
+    whole.slice(Math.max(0, start - 2), start) !== "尾号" &&
+    !isFormattedNumberNeighbour(whole, start, end) &&
+    !looksLikeCalendarYear(whole, start, end)
+  );
+}
+
+function redactUntrusted(input: string, options: EgressRedactionOptions): EgressRedaction {
+  const redactor = new Redactor(options);
+  return redactor.result(redactor.text(input, options.nearby));
+}
+
+export function redactFields<Data>(
+  value: Data,
+  options: EgressRedactionOptions = {},
+): { readonly value: Data; readonly findings: readonly EgressRedactionFinding[] } {
+  const redactor = new Redactor(options);
+  const masked = redactor.fields(value) as Data;
+  return Object.freeze({ value: masked, findings: redactor.result("").findings });
 }
 
 export function findSensitiveValues(
@@ -584,6 +863,10 @@ export function locateMaskedValues(
 
 export function maskSensitiveText(input: string): string {
   return redactForEgress(input).text;
+}
+
+export function mayAnswerPasswordLabel(input: string): boolean {
+  return isShortSecretAnswer(maskSensitiveText(input));
 }
 
 function sequenceTag(index: number): string {

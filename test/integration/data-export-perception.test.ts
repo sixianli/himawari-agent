@@ -251,6 +251,25 @@ describe("data export: perception", () => {
     ).toHaveLength(1);
   });
 
+  it("[ADR-0380] exports the health copy one line a day, and nothing once it is deleted", async () => {
+    const source = await seeded();
+    const figures = {
+      stepCount: { value: 3120, unit: "count" },
+      highHeartRateEvent: { label: "有" },
+    };
+    source.database
+      .prepare(
+        "INSERT INTO health_fallback_days (owner_id, agent_id, day, figures) VALUES (?, ?, '2026-11-09', ?)",
+      )
+      .run(source.ownerId, source.agentId, JSON.stringify(figures));
+    const { files, manifest } = await exportOf(source);
+    const path = "data/health-fallback-days.jsonl";
+    expect(lines(files, path)).toEqual([{ day: "2026-11-09", asOf: null, figures }]);
+    expect(manifest.counts).toMatchObject({ healthFallbackDays: 1 });
+    source.database.prepare("DELETE FROM health_fallback_days").run();
+    expect(lines((await exportOf(source)).files, path)).toEqual([]);
+  });
+
   it("[P1-6][reverse] upload grants, raw media and deleted records appear in no exported file, and an empty store exports empty files", async () => {
     const source = await seeded();
     const { files, manifest } = await exportOf(source);

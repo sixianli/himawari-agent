@@ -1643,6 +1643,9 @@ export class SqliteDurableAdapters {
         this.context.write("perception.recordCommandUtterance", input),
       recordUse: (input) => this.context.write("perception.recordUse", input),
       listUses: (input) => this.context.read("perception.listUses", input),
+      writeHealthFallback: (input) => this.context.write("perception.writeHealthFallback", input),
+      readHealthFallback: (input) => this.context.read("perception.readHealthFallback", input),
+      deleteHealthFallback: (input) => this.context.write("perception.deleteHealthFallback", input),
     });
   }
 
@@ -1664,6 +1667,8 @@ export class SqliteDurableAdapters {
       record: (input) => this.context.write("sensitiveInterception.record", input),
       list: (input) => this.context.read("sensitiveInterception.list", input),
       summarize: (input) => this.context.read("sensitiveInterception.summarize", input),
+      passwordFingerprints: (input) =>
+        this.context.read("sensitiveInterception.passwordFingerprints", input),
       clear: (input) => this.context.write("sensitiveInterception.clear", input),
       threadOfRun: (input) => this.context.read("sensitiveInterception.threadOfRun", input),
     });

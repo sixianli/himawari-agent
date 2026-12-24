@@ -448,6 +448,7 @@ export async function use(
       if (!outcome) throw new Stopped(JSON.stringify(decision).slice(0, 300));
       return outcome;
     },
+    tellBeforeOwnerWait: () => undefined,
     markExternalContent: async () => {
       await externalContent.mark(invocation.runId, "browser_page");
     },

@@ -144,21 +144,6 @@ export const PERCEPTION_RECORD_TYPES = Object.freeze({
     latitude: optionalLatitude,
     longitude: optionalLongitude,
   }),
-  "health.day": recordType("body", "none", {
-    asleepMinutes: { kind: "integer", minimum: 0, maximum: 1440, optional: true },
-    bedAtMs: optionalMilliseconds,
-    wakeAtMs: optionalMilliseconds,
-    steps: { kind: "integer", minimum: 0, maximum: 1_000_000, optional: true },
-    restingHeartRate: { kind: "integer", minimum: 1, maximum: 300, optional: true },
-  }),
-  "health.sample": recordType("body", "none", {
-    subtype: oneOf("workout"),
-    value: { kind: "number", minimum: 0, maximum: 1_000_000_000 },
-    unit: text(16),
-    startMs: optionalMilliseconds,
-    endMs: optionalMilliseconds,
-    workoutType: optionalText(64),
-  }),
   "photo.asset": recordType("vision", "optional", {
     assetId: text(128),
     latitude: optionalLatitude,
@@ -277,34 +262,32 @@ export const PERCEPTION_EPISODE_BOUNDARY_TYPES: readonly PerceptionRecordType[] 
   "location.visit",
   "location.region",
 ]);
-export const PERCEPTION_EPISODE_DETACHED_TYPES: readonly PerceptionRecordType[] = Object.freeze(
-  PERCEPTION_RECORD_TYPE_NAMES.filter((type) => PERCEPTION_RECORD_TYPES[type].sense === "body"),
-);
 
-export interface HealthWorkoutView {
-  readonly recordId: string;
-  readonly startAtMs: number | null;
-  readonly endAtMs: number | null;
-  readonly minutes: number;
-  readonly workoutType: string | null;
+export const HEALTH_KIND_PATTERN = /^[A-Za-z][A-Za-z0-9]{0,63}$/u;
+export const HEALTH_FALLBACK_KINDS_MAXIMUM = 500;
+export const HEALTH_UNIT_MAXIMUM = 32;
+export const HEALTH_LABEL_MAXIMUM = 64;
+
+export type HealthFigure =
+  | { readonly value: number; readonly unit: string }
+  | { readonly label: string };
+
+export interface HealthFallbackDay {
+  readonly day: string;
+  readonly figures: Readonly<Record<string, HealthFigure>>;
 }
 
-export interface HealthDayView {
-  readonly day: string;
-  readonly recordIds: readonly string[];
-  readonly asleepMinutes: number | null;
-  readonly bedAtMs: number | null;
-  readonly wakeAtMs: number | null;
-  readonly steps: number | null;
-  readonly restingHeartRate: number | null;
-  readonly workouts: readonly HealthWorkoutView[];
+export interface HealthFallbackStatus {
+  readonly switchedOn: boolean;
+  readonly asOfMs: number | null;
+}
+
+export interface HealthFallback extends HealthFallbackStatus {
+  readonly days: readonly HealthFallbackDay[];
 }
 
 export interface HealthOverview {
-  readonly days: readonly HealthDayView[];
-  readonly shownDays: number;
-  readonly latestDay: string | null;
-  readonly sleepMissingDays: number | null;
+  readonly fallback: HealthFallbackStatus & { readonly keptDays: number };
   readonly uses: readonly PerceptionUse[];
 }
 
@@ -445,11 +428,8 @@ export interface PerceptionConfiguration {
   readonly actionReconnectSeconds: number;
   readonly actionRecentSeconds: number;
   readonly actionClaimBatch: number;
-  readonly healthBackfillDays: number;
-  readonly healthSettleHours: number;
-  readonly healthShownDays: number;
+  readonly healthFallbackDays: number;
   readonly healthShownUses: number;
-  readonly healthSleepMissingDays: number;
 }
 
 export const PERCEPTION_CONFIGURATION_DEFAULTS: PerceptionConfiguration = Object.freeze({
@@ -486,11 +466,8 @@ export const PERCEPTION_CONFIGURATION_DEFAULTS: PerceptionConfiguration = Object
   actionReconnectSeconds: 10,
   actionRecentSeconds: 60,
   actionClaimBatch: 20,
-  healthBackfillDays: 30,
-  healthSettleHours: 6,
-  healthShownDays: 30,
+  healthFallbackDays: 30,
   healthShownUses: 20,
-  healthSleepMissingDays: 2,
 });
 
 export const PERCEPTION_CONFIGURATION_RANGES: Readonly<
@@ -529,11 +506,8 @@ export const PERCEPTION_CONFIGURATION_RANGES: Readonly<
   actionReconnectSeconds: [0, 60],
   actionRecentSeconds: [0, 3600],
   actionClaimBatch: [1, 200],
-  healthBackfillDays: [1, 366],
-  healthSettleHours: [0, 48],
-  healthShownDays: [1, 366],
+  healthFallbackDays: [1, 366],
   healthShownUses: [1, 200],
-  healthSleepMissingDays: [1, 366],
 });
 
 export const PERCEPTION_RETENTION_KEYS = ["track", "surroundings"] as const;
@@ -839,6 +813,19 @@ export interface PerceptionStorePort {
       readonly limit: number;
     },
   ): Promise<readonly PerceptionUse[]>;
+  writeHealthFallback(
+    input: PerceptionScope & {
+      readonly now: string;
+      readonly switchedOn: boolean;
+      readonly asOfMs: number | null;
+      readonly days: readonly HealthFallbackDay[];
+      readonly fromDay: string;
+    },
+  ): Promise<HealthFallbackStatus>;
+  readHealthFallback(
+    input: PerceptionScope & { readonly fromDay: string; readonly toDay: string },
+  ): Promise<HealthFallback>;
+  deleteHealthFallback(input: PerceptionScope): Promise<{ readonly days: number }>;
   commandUtterances(
     input: PerceptionScope & { readonly utteranceIds: readonly string[] },
   ): Promise<readonly string[]>;
@@ -870,7 +857,6 @@ export interface PerceptionStorePort {
       readonly episodeMaximumMs: number;
       readonly episodeAnchorTypes: readonly PerceptionRecordType[];
       readonly episodeBoundaryTypes: readonly PerceptionRecordType[];
-      readonly episodeDetachedTypes: readonly PerceptionRecordType[];
     },
   ): Promise<PerceptionIngestResult>;
   listDay(
@@ -1019,12 +1005,14 @@ export interface PerceptionStorePort {
       readonly surroundingsBeforeMs: number;
       readonly surroundingsTypes: readonly PerceptionRecordType[];
       readonly mediaBefore: string;
+      readonly healthFromDay: string;
     },
   ): Promise<{
     readonly trackPoints: number;
     readonly records: number;
     readonly grants: number;
     readonly media: number;
+    readonly healthDays: number;
   }>;
   planDeletion(
     input: PerceptionScope & {

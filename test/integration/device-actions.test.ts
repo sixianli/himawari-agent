@@ -2450,7 +2450,12 @@ describe("Himawari reads the owner's calendar and contacts on the device and act
       confirm: false,
       usage: TOOL_RESULT_DEVICE_ACTION_USAGE_HEALTH_READ.text,
     });
-    expect(Object.keys(health?.parameters ?? {})).toEqual(["from", "to"]);
+    expect(health?.parameters).toMatchObject({
+      from: { type: "string", required: true },
+      to: { type: "string", required: true },
+      kinds: { type: "string_list", required: false },
+      each: { type: "string", required: false, values: ["total", "day", "hour", "sample"] },
+    });
     const read = await act("run-1", {
       action: "health.read",
       arguments: { from: "2026-12-09T00:00", to: "2026-12-09T09:30" },

@@ -394,9 +394,7 @@ export async function executeProductionCodingRequest(
     tool,
     arguments: args,
   });
-  const permission = display
-    ? await services.authorize(intent, ctx.signal, display)
-    : await services.authorize(intent, ctx.signal);
+  const permission = await services.authorize(intent, ctx.signal, display, ctx.tellFirst);
   timing.mark("authorize");
   if (permission.decision !== "ALLOW") {
     const result = runtimeToolAuthorizationResult(permission);

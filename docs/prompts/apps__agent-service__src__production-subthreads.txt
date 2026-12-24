@@ -34,6 +34,15 @@
 ----
 它的编程代理连着断了 ⟦times⟧ 次，已经停下，没有做完。电脑里的文件还在。先告诉用户没做完；要再试一次就用 project_manage 的 change 叫它接着做。
 
+== subthreads.approval-results ==
+用途：子线程停下等同意、停之前已经有结果时，接在“在等同意”后面的一段：它说过的结果，由主对话告诉用户（ADR 0397 决定 5）
+位置：last-user-message　输出：free-text
+运行时填入：results（下面用 ⟦名字⟧ 标出）
+----
+
+它停下之前写下的结果在下面。把用户还没听过的部分告诉用户，不要等它全部做完：
+⟦results⟧
+
 == subthreads.approval-waiting ==
 用途：子线程要做的一件事在等主人同意时发给主对话的那件事的正文
 位置：last-user-message　输出：free-text

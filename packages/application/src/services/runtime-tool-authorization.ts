@@ -1,4 +1,6 @@
+import { OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
 import type { PermissionDecision, RuntimeToolExecutionResult } from "../ports/index.js";
+import { RESULTS_NOT_TOLD } from "./run-account.js";
 
 export function runtimeToolAuthorizationResult(
   decision: Exclude<PermissionDecision, { decision: "ALLOW" }>,
@@ -17,6 +19,14 @@ export function runtimeToolAuthorizationResult(
       modelContent: "",
     };
   }
+  if (decision.reasonCode === RESULTS_NOT_TOLD)
+    return {
+      outcome: "failed",
+      resultRef: null,
+      errorCode: RESULTS_NOT_TOLD,
+      externalActionId: null,
+      modelContent: OWNER_TELL_FIRST.text,
+    };
   if (decision.automaticReview?.outcome === "alternative")
     return {
       outcome: "failed",

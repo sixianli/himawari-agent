@@ -1065,10 +1065,9 @@ describe("Mac 安装包每天凌晨出一次，客户端没改就不出", () => 
 describe("手动触发的 Mac 运行，同一分支新的一次取消旧的", () => {
   const read = (name) => readFileSync(path.join(repositoryRoot, ".github/workflows", name), "utf8");
   const all = Object.fromEntries(
-    ["apple.yml", "apple-screens.yml", "mac-release.yml", "testflight.yml"].map((name) => [
-      name,
-      read(name),
-    ]),
+    ["apple.yml", "apple-screens.yml", "mac-release.yml", "send-bench.yml", "testflight.yml"].map(
+      (name) => [name, read(name)],
+    ),
   );
   it("现有的苹果工作流都满足；只在 main 上出包的 Mac 安装包发布不要求取消", () => {
     expect(() => validateManualMacRunsSupersede(all)).not.toThrow();
@@ -1098,6 +1097,13 @@ describe("手动触发的 Mac 运行，同一分支新的一次取消旧的", ()
         workflow.concurrency.group = "apple-screens";
       },
     ],
+    [
+      "分支上每次运行各成一组",
+      "apple-screens.yml",
+      (workflow) => {
+        workflow.concurrency.group += githubExpression("github.run_id");
+      },
+    ],
   ])("拒绝%s", (_label, name, change) => {
     const workflow = parse(all[name]);
     change(workflow);
@@ -1105,6 +1111,23 @@ describe("手动触发的 Mac 运行，同一分支新的一次取消旧的", ()
       "MANUAL_MAC_RUN_SUPERSEDE",
     );
   });
+  it.each([
+    ["apple-screens.yml", { group: `apple-screens-${githubExpression("github.ref")}` }],
+    ["send-bench.yml", { group: `send-bench-${githubExpression("github.ref")}` }],
+    [
+      "apple.yml",
+      { "cancel-in-progress": githubExpression("github.event_name == 'workflow_dispatch'") },
+    ],
+  ])(
+    "[I-261224-u4be] 拒绝 %s 在 main 上让后触发的取消先触发的：main 是各个线程共用的",
+    (name, change) => {
+      const workflow = parse(all[name]);
+      Object.assign(workflow.concurrency, change);
+      expect(() => validateManualMacRunsSupersede({ [name]: stringify(workflow) })).toThrow(
+        "MANUAL_MAC_RUN_CANCELS_MAIN",
+      );
+    },
+  );
 });
 
 describe("示例场景截图工作流", () => {

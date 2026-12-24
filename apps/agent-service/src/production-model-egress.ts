@@ -84,6 +84,8 @@ export function createProductionModelEgress(
       return derived;
     },
     sign: (key, message) => new Uint8Array(createHmac("sha256", key).update(message).digest()),
-    ...(recorder === undefined ? {} : { report: recorder.reportEgress }),
+    ...(recorder === undefined
+      ? {}
+      : { report: recorder.reportEgress, passwordsSeen: recorder.passwordsSeen }),
   });
 }

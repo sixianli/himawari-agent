@@ -538,6 +538,53 @@ export const TOOL_RESULT_RECALL = fixedPrompt({
   text: "取回本对话里一次工具结果的原文。上下文变长时，较早的工具结果会换成一行占位，占位里写着编号；一次结果太长时，上下文里只放第 1 段，末尾写着编号和共几段。需要细节（网页原文、搜索结果、文件内容）时，把编号填进 toolCallId；要看第几段就把段号填进 segment，不填是第 1 段。只读，不会重新执行那次工具。",
 });
 
+export const OWNER_TELL = fixedPrompt({
+  id: "tools.owner-tell",
+  purpose:
+    "user_tell 工具的描述：一轮做到一半要停下来等用户之前，先把已经有的结果原样送到用户眼前（ADR 0397 决定 3）",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "事情还没做完、马上要停下来等用户的时候，先把已经有的结果告诉用户。text 里的字会立刻原样显示给用户，也会留在这一轮最后的回答里。只在一种时候用：接下来的一步要用户点头、接手或登录，而前面做完的步骤里有结果还没说。先说结果，成的、没成的都说，再用一句话说接下来要用户做什么；和那一步放在同一次回复里一起发出，这个排在前面。没有新结果就不要用，平时每一步不用逐条报告。这一轮是被系统送来的事叫醒、最后写的文字用户看不到时，不用它，用 user_notify。",
+});
+
+export const OWNER_TELL_WORDS = fixedPrompt({
+  id: "tools.owner-tell.text",
+  purpose: "user_tell 工具的 text 参数说明",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "对用户说的话，用回答用户的语言写成完整的句子。",
+});
+
+export const OWNER_TELL_DONE = fixedPrompt({
+  id: "tools.result.owner-tell.done",
+  purpose: "user_tell 的结果：这些话用户已经看到，最后的回答不用再说一遍",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "已经显示给用户，并会留在这一轮最后的回答里，后面不用再说一遍。",
+});
+
+export const OWNER_TELL_QUIET_RUN = fixedPrompt({
+  id: "tools.policy-blocked.owner-tell-quiet-run",
+  purpose: "在用户看不到最后回答的那种轮次里调用 user_tell 时的结果：改用 user_notify",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这些话没有显示给用户：这一轮是系统送来的事叫醒的，要对用户说话，用 user_notify。",
+});
+
+export const OWNER_TELL_FIRST = fixedPrompt({
+  id: "tools.result.owner-tell-first",
+  purpose:
+    "要停下来等用户、但上次开口以后又有步骤做完还没说时，同意卡先不发，用这段话让模型先说结果再重新发起同一步（ADR 0397 决定 2）",
+  usedBy: ["packages/application/src/services/runtime-tool-authorization.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "这一步还没有执行，也还没有去问用户。它会让你停下来等用户，可能要等几小时；而你上次对用户说话以后，又有步骤做完了，结果用户还不知道。现在先用 user_tell 告诉用户已经有的结果，成的、没成的都说，再说接下来要用户做什么；然后在同一次回复里，用同样的参数重新发起这一步。子线程里没有 user_tell，改用 main_thread_notify 告诉主对话。前面的步骤里确实没有用户想知道的，就直接重新发起这一步。",
+});
+
 export const TOOL_RESULT_TRUNCATED_NOTE = templatePrompt({
   id: "runtime.tool-result-truncated.note",
   purpose:

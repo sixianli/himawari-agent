@@ -45,6 +45,8 @@ const createIssue = (id: string, title: string) => ({
   arguments: { action: "call", app: "tracker", tool: "create_issue", arguments: { title } },
 });
 
+const tellOwner = (id: string, text: string) => ({ id, name: "user_tell", arguments: { text } });
+
 const messagesOf = (request: unknown) =>
   JSON.stringify((request as { readonly messages: unknown }).messages);
 
@@ -202,7 +204,8 @@ describe("a round that stopped to wait for the owner survives a new version taki
       const service = await open({
         toolBatches: [
           [createIssue("call-1", "first"), createIssue("call-2", "second")],
-          [createIssue("call-3", "third")],
+          [tellOwner("tell-1", "第一件开好了"), createIssue("call-2-again", "second")],
+          [tellOwner("tell-2", "第二件开好了"), createIssue("call-3", "third")],
         ],
         answers: ["三件都办好了"],
         tools: tracker.tools,

@@ -1129,7 +1129,9 @@ export class SqliteDurableOperations {
 
   private executeRunDispatch(operation: string, payload: unknown): unknown {
     const rpc = runDispatchRpc(payload);
-    const dispatch = new SqliteRunDispatchOperations(this.database, rpc.scope, this.fail);
+    const dispatch = new SqliteRunDispatchOperations(this.database, rpc.scope, this.fail, (input) =>
+      this.thread.keepStoppedAnswerInTransaction(input),
+    );
     return dispatch.execute(operation, rpc.input);
   }
 

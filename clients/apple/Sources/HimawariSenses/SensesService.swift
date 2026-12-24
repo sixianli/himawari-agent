@@ -1,5 +1,8 @@
 import Foundation
 import HimawariCore
+#if canImport(HealthKit)
+import HimawariHealth
+#endif
 
 public enum SenseOperation {
     public static let deleteRecords = "perception.records.delete"
@@ -20,6 +23,11 @@ public protocol SensesService: AnyObject {
     func status() async throws -> PerceptionStatusSnapshot
     func day(_ item: SenseItem) async throws -> PerceptionDaySnapshot
     func health() async throws -> HealthOverviewSnapshot
+    func readHealth(skipping skipped: Int, count: Int) async throws -> HealthPhoneReading
+    func shareHealth(_ reading: HealthPhoneReading) async
+    func switchOffHealth() async
+    var healthFallbackDays: Int? { get }
+    func deleteHealthFallback() async throws
     func setSense(_ sense: String, enabled: Bool, revision: Int, reason: String) async throws
     func refreshServer() async
     func setRetention(key: String, days: Int?, revision: Int, reason: String) async throws
@@ -30,6 +38,23 @@ public protocol SensesService: AnyObject {
     func mirrorCount(_ item: SenseItem) async -> Int?
     func clearMirror(_ item: SenseItem) async throws
     func retryWaiting() async
+}
+
+public struct HealthPhoneReading: Sendable, Equatable {
+    public let readAt: Date
+    public let days: [HealthDay]
+    public let hasEarlier: Bool
+
+    public init(readAt: Date, days: [HealthDay], hasEarlier: Bool) {
+        self.readAt = readAt
+        self.days = days
+        self.hasEarlier = hasEarlier
+    }
+}
+
+public enum HealthPhoneProblem: Error, Equatable {
+    case locked
+    case unreadable
 }
 
 public extension SensesService {
@@ -46,6 +71,7 @@ public protocol AlwaysCollecting: SenseCollector {
 public final class LiveSensesService: SensesService {
     private let gateway: SensesGateway
     private let sink: SenseSink
+    private let healthFallback: HealthFallbackSync
     private let deletions: PerceptionDeletionSync
     private let collectors: [SenseItem: SenseCollector]
     private let configuration: () -> DeviceConfiguration?
@@ -67,12 +93,14 @@ public final class LiveSensesService: SensesService {
         let queue = PerceptionQueue(store: store, transport: api)
         let problems = ReadProblems(transport: api)
         deletions = PerceptionDeletionSync(store: store, source: api, queue: queue, thisDevice: deviceId)
+        healthFallback = HealthFallbackSync(store: store, transport: api)
         sink = SenseSink(
             queue: queue,
             mirror: MirrorSync(store: store, transport: api),
             store: store,
             deletions: deletions,
             problems: problems,
+            healthFallback: healthFallback,
             configuration: configuration
         )
         collectors = SenseCollectors.all()
@@ -81,6 +109,8 @@ public final class LiveSensesService: SensesService {
         self.deviceId = deviceId
         self.operations = operations
     }
+
+    public var healthFallbackDays: Int? { configuration()?.perception?.healthFallbackDays }
 
     public var server: SenseServerView? { SenseServerView.from(configuration()) }
 
@@ -126,6 +156,39 @@ public final class LiveSensesService: SensesService {
 
     public func health() async throws -> HealthOverviewSnapshot {
         try await gateway.health()
+    }
+
+    public func readHealth(skipping skipped: Int, count: Int) async throws -> HealthPhoneReading {
+        #if canImport(HealthKit)
+        do {
+            let now = Date()
+            let days = try await HealthReader.shared.days(ending: now, count: count, skipping: skipped)
+            let earlier: Bool
+            if let oldest = days.last, let start = PerceptionTime.noon(oldest.day).map(Calendar.current.startOfDay(for:)) {
+                earlier = try await HealthReader.shared.hasAnything(before: start)
+            } else {
+                earlier = false
+            }
+            return HealthPhoneReading(readAt: now, days: days, hasEarlier: earlier)
+        } catch HealthReadError.locked {
+            throw HealthPhoneProblem.locked
+        }
+        #else
+        throw HealthPhoneProblem.unreadable
+        #endif
+    }
+
+    public func shareHealth(_ reading: HealthPhoneReading) async {
+        guard let kept = sink.healthFallbackDays else { return }
+        try? await healthFallback.save(Array(reading.days.prefix(kept)), readAt: reading.readAt)
+    }
+
+    public func switchOffHealth() async {
+        try? await healthFallback.tellSwitchedOff()
+    }
+
+    public func deleteHealthFallback() async throws {
+        try await healthFallback.delete()
     }
 
     public func setSense(_ sense: String, enabled: Bool, revision: Int, reason: String) async throws {
@@ -174,6 +237,7 @@ public final class LiveSensesService: SensesService {
 
     public func retryWaiting() async {
         await sink.retryWaiting()
+        await switchOffHealth()
     }
 }
 

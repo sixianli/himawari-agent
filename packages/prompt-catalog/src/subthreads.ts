@@ -417,6 +417,19 @@ export const SUBTHREAD_APPROVAL_WAITING = fixedPrompt({
   text: "它要做的一件事在等用户同意，同意卡片已经直接给用户看了，卡片上写的是程序按真实动作生成的内容。用户回答之前它不往下做，回答后它自己接着做。你不用转述卡片内容；觉得用户需要知道为什么要做这件事时，跟用户补一句就好。",
 });
 
+export const SUBTHREAD_APPROVAL_RESULTS = templatePrompt({
+  id: "subthreads.approval-results",
+  purpose:
+    "子线程停下等同意、停之前已经有结果时，接在“在等同意”后面的一段：它说过的结果，由主对话告诉用户（ADR 0397 决定 5）",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("\n它停下之前写下的结果在下面。把用户还没听过的部分告诉用户，不要等它全部做完：\n"),
+    slot("results"),
+  ],
+});
+
 export const TOOL_SCHEDULE_TASK = fixedPrompt({
   id: "tools.schedule-task",
   purpose:

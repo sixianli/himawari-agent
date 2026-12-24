@@ -25,7 +25,6 @@ import {
   removeDeviceHarnessDirectories,
 } from "../fixtures/device-api-harness.ts";
 import {
-  healthDay,
   ingest,
   perceptionScope,
   recordId,
@@ -455,6 +454,7 @@ describe("the health page lists the rounds that read health data", () => {
     confirm: false,
     parameters: { from: "string", to: "string" },
     readsSense: "body",
+    answersWithoutDevice: true,
   };
 
   function addMessage(
@@ -482,6 +482,17 @@ describe("the health page lists the rounds that read health data", () => {
           message.runId,
           internal,
         );
+    } finally {
+      database.close();
+    }
+  }
+
+  function supportHealth(h: Harness, deviceId: string) {
+    const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
+    try {
+      database
+        .prepare("UPDATE paired_devices SET supported_actions = ? WHERE id = ?")
+        .run(JSON.stringify(["health.read", "calendar.list_events"]), deviceId);
     } finally {
       database.close();
     }
@@ -515,10 +526,11 @@ describe("the health page lists the rounds that read health data", () => {
     return snapshot.payload;
   }
 
-  it("lists a round once with the owner's words when health records were shown, and not when only other records were", async () => {
+  it("lists a round once with the owner's words when the phone read health for it, and not when other records were shown", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
-    await ingest(h, client, [healthDay(h), page(h, "网页正文", 60)]);
+    await ingest(h, client, [page(h, "网页正文", 60)]);
+    supportHealth(h, client.deviceId);
     await addRun(h, "run-health", "user_message", "thread-a");
     await addRun(h, "run-proactive", "schedule", "thread-a");
     await addRun(h, "run-page", "user_message", "thread-b");
@@ -549,14 +561,24 @@ describe("the health page lists the rounds that read health data", () => {
       sequence: 4,
       role: "agent",
     });
-    const { read } = setup(h);
+    const { read, tools, call } = setup(h, {
+      actions: [HEALTH_READ, ...ACTIONS],
+      perform: () => undefined,
+    });
+    const readHealth = (runId: string) =>
+      tools.run(
+        call(runId, "device.action", {
+          action: "health.read",
+          arguments: { from: "2026-11-12T00:00", to: "2026-11-12T12:00" },
+        }),
+      );
 
-    expect((await read("run-health", DAY)).value.records).toHaveLength(2);
-    await read("run-health", { ...DAY, kinds: ["health.day"] });
+    await readHealth("run-health");
+    await readHealth("run-health");
     h.clock.advance(1000);
-    await read("run-proactive", { ...DAY, kinds: ["health.day"] });
-    expect((await read("run-page", { ...DAY, kinds: ["web.page"] })).value.records).toHaveLength(1);
-    await read("run-background", DAY);
+    await readHealth("run-proactive");
+    expect((await read("run-page", DAY)).value.records).toHaveLength(1);
+    await readHealth("run-background");
 
     const snapshot = await healthSnapshot(h);
     expect(snapshot.uses).toEqual([
@@ -580,14 +602,7 @@ describe("the health page lists the rounds that read health data", () => {
   it("lists a round when the phone read health for it, and not when the read failed or another action ran", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
-    const database = openQualifiedDatabase(path.join(h.stateRoot, "product.sqlite"));
-    try {
-      database
-        .prepare("UPDATE paired_devices SET supported_actions = ? WHERE id = ?")
-        .run(JSON.stringify(["health.read", "calendar.list_events"]), client.deviceId);
-    } finally {
-      database.close();
-    }
+    supportHealth(h, client.deviceId);
     await addRun(h, "run-read", "user_message", "thread-a");
     await addRun(h, "run-failed", "user_message", "thread-b");
     await addRun(h, "run-calendar", "user_message", "thread-c");

@@ -1,0 +1,27 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "停下来等用户之前，先把已经有的结果说出来；不用停下时不中途报告",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/tell-before-stop-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "scripts/evals/tell-before-stop-live.eval.ts",
+    "packages/application/src/services/run-account.ts"
+  ],
+  "prompts": ["chat.identity", "tools.owner-tell", "tools.result.owner-tell-first"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/tell-before-stop-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.4
+  },
+  "judges": ["scripts/evals/tell-before-stop-live.eval.ts"]
+}

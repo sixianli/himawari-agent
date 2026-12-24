@@ -10,7 +10,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0230-perception-records-and-memories-inferred-from-perception.md"
 date: "2026-12-22"
-covers: "clients/apple/Sources/HimawariSenses/HealthCollector.swift, clients/apple/Sources/HimawariSenses/HealthDetailView.swift, clients/apple/Sources/HimawariActions/HealthActions.swift, clients/apple/Sources/HimawariCore/HealthDays.swift, apps/agent-service/src/production-perception-tools.ts, packages/platform-node/src/perception-service.ts, packages/prompt-catalog/src/perception.ts"
+covers: "clients/apple/Sources/HimawariSenses/HealthCollector.swift, clients/apple/Sources/HimawariSenses/HealthDetailView.swift, clients/apple/Sources/HimawariActions/HealthActions.swift, clients/apple/Sources/HimawariCore/HealthDays.swift, clients/apple/Sources/HimawariCore/HealthFallback.swift, clients/apple/Sources/HimawariCore/HealthFigures.swift, clients/apple/Sources/HimawariHealth/HealthReader.swift, clients/apple/scripts/make-health-catalog.mjs, packages/persistence-sqlite/src/sqlite-perception-operations.ts, apps/agent-service/src/production-perception-tools.ts, packages/platform-node/src/perception-service.ts, packages/prompt-catalog/src/perception.ts"
 verified_at: "598b2ec9cdfc929f61814e18b0f889492e08c996"
 ---
 
@@ -59,9 +59,9 @@ flowchart LR
 
 代码行指 main 的 `598b2ec9`。
 
-1. **当天的数据要到第二天早上 6 点以后才有。** `HealthDays.due` 只取已经过完、又过了 `settleHours` 小时的日子；`packages/application/src/ports/perception.ts:475` 原文 `healthSettleHours: 6`。
+1. **当天的数据要到第二天早上 6 点以后才有。** [`HealthDays.due`](https://github.com/sixianli/himawari-agent/blob/598b2ec9cdfc929f61814e18b0f889492e08c996/clients/apple/Sources/HimawariCore/HealthDays.swift) 只取已经过完、又过了 [`settleHours`](https://github.com/sixianli/himawari-agent/blob/598b2ec9cdfc929f61814e18b0f889492e08c996/clients/apple/Sources/HimawariCore/HealthDays.swift) 小时的日子；`packages/application/src/ports/perception.ts:475` 原文 `healthSettleHours: 6`。
 2. **健康页不读手机。** `HealthDetailView` 显示的是服务器 `perception.health.read` 返回的每日摘要。
-3. **只向苹果要了四种。** `HealthCollector.sampleTypes` 和 `HealthPermission.readTypes` 都写着步数、静息心率、睡眠、锻炼。
+3. **只向苹果要了四种。** [`HealthCollector.sampleTypes`](https://github.com/sixianli/himawari-agent/blob/598b2ec9cdfc929f61814e18b0f889492e08c996/clients/apple/Sources/HimawariSenses/HealthCollector.swift) 和 [`HealthPermission.readTypes`](https://github.com/sixianli/himawari-agent/blob/598b2ec9cdfc929f61814e18b0f889492e08c996/clients/apple/Sources/HimawariActions/HealthActions.swift) 都写着步数、静息心率、睡眠、锻炼。
 4. **聊天里已经能当场读，但有两个入口。** 设备动作 `health.read` 当场读、读完不存；`perception_read` 也能翻出服务器上的旧摘要。用哪个由模型选，运行环境说明里“现在的状态要现读”那一句只提了位置、电量、联网、耳机，没有提健康。
 5. **手机锁着时可能读不到。** 苹果原文：“the device encrypts the HealthKit store when the user locks the device. As a result, your app may not be able to read data from the store when it runs in the background.”（[Protecting user privacy](https://developer.apple.com/documentation/healthkit/protecting-user-privacy)）。
 6. **苹果不告诉 App 你有没有关掉读取。** 关掉的种类看起来就是没有数据，所以界面只能说“没读到”。

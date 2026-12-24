@@ -18,6 +18,7 @@ public final class SenseSink {
     private let store: LocalStore
     private let deletions: PerceptionDeletionSync?
     private let problems: ReadProblems
+    public let healthFallback: HealthFallbackSync?
     private var flushing: Task<Void, Never>?
     private var retrying: Task<Void, Never>?
     private var waitingMirrors: [String: WaitingMirror] = [:]
@@ -28,12 +29,13 @@ public final class SenseSink {
         let forceFull: Bool
     }
 
-    public init(queue: PerceptionQueue, mirror: MirrorSync, store: LocalStore, deletions: PerceptionDeletionSync? = nil, problems: ReadProblems = ReadProblems(transport: nil), configuration: @escaping () -> DeviceConfiguration?) {
+    public init(queue: PerceptionQueue, mirror: MirrorSync, store: LocalStore, deletions: PerceptionDeletionSync? = nil, problems: ReadProblems = ReadProblems(transport: nil), healthFallback: HealthFallbackSync? = nil, configuration: @escaping () -> DeviceConfiguration?) {
         self.queue = queue
         self.mirror = mirror
         self.store = store
         self.deletions = deletions
         self.problems = problems
+        self.healthFallback = healthFallback
         self.configuration = configuration
     }
 
@@ -43,7 +45,10 @@ public final class SenseSink {
 
     public var localStore: LocalStore { store }
 
-    public var healthCollection: HealthCollection? { configuration()?.perception?.health }
+    public var healthFallbackDays: Int? {
+        guard let perception = configuration()?.perception, perception.state != "paused" else { return nil }
+        return perception.healthFallbackDays
+    }
 
     public func record(_ observation: SenseObservation, id: String? = nil, captureSource: String = SenseRecordBuilder.captureSource) {
         Task { await keep(observation, id: id, captureSource: captureSource) }

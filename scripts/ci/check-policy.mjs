@@ -650,6 +650,18 @@ export function validateManualMacRunsSupersede(workflows) {
         (cancel === true || String(cancel).includes("github.event_name == 'workflow_dispatch'")),
       `MANUAL_MAC_RUN_SUPERSEDE ${file}: a manual run on a branch must cancel the older run of the same branch (concurrency group by github.ref, cancel-in-progress)`,
     );
+    const ownGroupOnMain = githubExpression(
+      "github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || ''",
+    );
+    const group = String(workflow.concurrency.group);
+    assert(
+      !group.replace(ownGroupOnMain, "").includes("github.run_id"),
+      `MANUAL_MAC_RUN_SUPERSEDE ${file}: github.run_id in the concurrency group keeps the older run of a branch alive; only main may have it, written as ${ownGroupOnMain}`,
+    );
+    assert(
+      group.includes(ownGroupOnMain) || String(cancel).includes("github.ref != 'refs/heads/main'"),
+      `MANUAL_MAC_RUN_CANCELS_MAIN ${file}: every thread starts its runs of main on the same ref, so a newer one must not cancel an older one there (I-261224-u4be); add ${ownGroupOnMain} to the concurrency group`,
+    );
   }
 }
 

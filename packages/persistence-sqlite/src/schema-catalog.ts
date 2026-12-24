@@ -1539,6 +1539,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with the round, Owner or Agent deletion",
   ),
   entry(
+    "health_fallback",
+    "PerceptionStorePort",
+    "whether the health switch is on at the owner's iPhone and when that iPhone last read Health for the fallback",
+    "metadata_only",
+    "the time is cleared when the owner deletes the fallback; cascade with Owner or Agent deletion",
+  ),
+  entry(
+    "health_fallback_days",
+    "PerceptionStorePort",
+    "one row per day with one figure per kind of health data, used only while the iPhone cannot be read; a newer reading of the day replaces it",
+    "metadata_only",
+    "removed after the configured health fallback days or when the owner deletes the fallback; cascade with Owner or Agent deletion",
+  ),
+  entry(
     "perception_deletions",
     "PerceptionStorePort",
     "one row per request to delete perception records: the target, the plan counts, progress, the payload references still to remove and the receipt; never exported",

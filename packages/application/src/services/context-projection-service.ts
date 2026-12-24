@@ -45,6 +45,7 @@ import {
   modelVisibleCeiling,
   sameClassification,
 } from "./model-visibility.js";
+import type { RunEnding } from "./run-ending-words.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
 
 const REPLY_TAG = /^<reply to="([A-Za-z0-9_.:-]+)"\/>\n?/;
@@ -220,6 +221,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
 
   async captureStoppedAnswer(input: {
     readonly runId: RunId;
+    readonly ending?: RunEnding;
     readonly text: string;
     readonly dataClassification: DataClassification;
   }): Promise<PayloadRef> {
@@ -232,7 +234,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     return this.commitTextArtifact(
       input.runId,
       "final_answer",
-      runArtifactKey("stopped-answer", input.runId),
+      runArtifactKey(input.ending === "failed" ? "failed-answer" : "stopped-answer", input.runId),
       input.text,
       input.dataClassification,
     );

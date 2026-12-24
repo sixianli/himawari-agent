@@ -12,7 +12,7 @@
       "id": "id"
     },
     {
-      "file": "test/fixtures/phone-call-eval/judge.json",
+      "file": "test/fixtures/phone-call-eval/confirmations.json",
       "list": "confirmations",
       "id": "id"
     }
@@ -28,5 +28,9 @@
     "trials": 3,
     "budgetUsd": 0.3
   },
-  "judges": ["scripts/evals/phone-judge-live.eval.ts", "scripts/evals/phone-claude.ts"]
+  "judges": [
+    "scripts/evals/phone-judge-live.eval.ts",
+    "scripts/evals/phone-claude.ts",
+    "scripts/evals/claude-judge.ts"
+  ]
 }

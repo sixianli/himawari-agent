@@ -94,7 +94,7 @@ public struct PerceptionDeletionView: View {
                             episodeRow(row)
                         }
                     } header: {
-                        PerceptionDeletionHeader(text: PerceptionDeletionText.dayTitle(group.day, today: model.today))
+                        SenseListHeader(text: PerceptionDeletionText.dayTitle(group.day, today: model.today))
                     }
                 }
             }
@@ -214,7 +214,7 @@ struct PerceptionEpisodeDeletionView: View {
                         }
                     } header: {
                         if let episode = snapshot.episode {
-                            PerceptionDeletionHeader(text: PerceptionDeletionText.detail(episode))
+                            SenseListHeader(text: PerceptionDeletionText.detail(episode))
                         }
                     }
                     if model.canDelete, snapshot.episode != nil {
@@ -298,7 +298,7 @@ struct PerceptionDeletionRow: View {
     }
 }
 
-struct PerceptionDeletionHeader: View {
+struct SenseListHeader: View {
     let text: String
 
     var body: some View {
