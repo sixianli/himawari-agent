@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type {
   AdmitOwnerMessageInput,
+  CarryOwnerWordsInput,
   ClaimMainThreadInput,
   CommitAssistantMessageInput,
   FoldedOwnerMessage,
@@ -14,6 +15,7 @@ import type {
   ProductContextRunState,
   RequestThreadDeletionInput,
   ResolveThreadTaskInput,
+  RoundFactsQuery,
   RunExecutionSource,
   ScheduledJob,
   SetRunAsideInput,
@@ -60,7 +62,14 @@ import {
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { chatAppOfRun, openChatAppTurn } from "./chat-app-origin.ts";
+import {
+  carryOwnerWords,
+  readCarriedOwnerWords,
+  readRunOwnerMessages,
+} from "./sqlite-carried-words.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
+import { spokenThrough } from "./sqlite-message-voice.ts";
+import { noteRunRetried, retryableQuestion, TRIED_ROUNDS_SQL } from "./sqlite-round-retry.ts";
 import {
   listSetAside,
   makeWay,
@@ -68,14 +77,7 @@ import {
   setRunAside,
   setRunsWaitingForOwnerAside,
 } from "./sqlite-run-set-aside.ts";
-
-const PHONE_VOICE_PROOF_PREFIX = "device-voice:";
-const TALK_PROOF_PREFIX = "device-talk:";
-
-function chatAppField(proof: string | null): { readonly chatApp?: string } {
-  const chatApp = chatAppOfProof(proof);
-  return chatApp === undefined ? {} : { chatApp };
-}
+import { noteRunInTheWay, readRoundFacts } from "./sqlite-run-start.ts";
 
 interface ThreadRow {
   readonly id: string;
@@ -231,6 +233,29 @@ export function appendThreadGatewayEventInTransaction(
     );
 }
 
+const SHOWN_IN_CHAT_SQL = `(
+  NOT EXISTS (
+    SELECT 1 FROM triggers t JOIN thread_messages m ON m.id = t.source_id AND m.run_id = r.id
+    WHERE t.id = r.trigger_id AND m.internal = 1
+  )
+  OR EXISTS (SELECT 1 FROM run_retries again WHERE again.run_id = r.id)
+  OR (
+    r.status IN ('completed', 'failed', 'cancelled')
+    AND EXISTS (
+      SELECT 1 FROM thread_messages said
+      WHERE said.run_id = r.id AND said.owner_id = r.owner_id AND said.agent_id = r.agent_id
+        AND said.role = 'agent' AND said.internal = 0
+    )
+  )
+)`;
+
+const IN_BACKGROUND_SQL = `r.status NOT IN ('completed', 'failed', 'cancelled')
+  AND h.task_ref IS NULL
+  AND (
+    EXISTS (SELECT 1 FROM run_set_asides moved WHERE moved.run_id = r.id)
+    OR (r.status = 'awaiting_approval' AND NOT ${SHOWN_IN_CHAT_SQL})
+  )`;
+
 export class SqliteThreadOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -272,6 +297,27 @@ export class SqliteThreadOperations {
         const input = payload as { ownerId: OwnerId; agentId: AgentId; runId: RunId };
         return this.readFoldedOwnerMessages(input.ownerId, input.agentId, input.runId);
       }
+      case "thread.readRunOwnerMessages":
+        return readRunOwnerMessages(
+          this.database,
+          payload as { ownerId: OwnerId; agentId: AgentId; runId: RunId },
+        );
+      case "thread.readCarriedOwnerWords":
+        return readCarriedOwnerWords(
+          this.database,
+          payload as { ownerId: OwnerId; agentId: AgentId; runId: RunId },
+        );
+      case "thread.carryOwnerWords":
+        return this.database
+          .transaction(() =>
+            carryOwnerWords(this.database, (payload as { input: CarryOwnerWordsInput }).input),
+          )
+          .immediate();
+      case "thread.readRetryableQuestion":
+        return retryableQuestion(
+          this.database,
+          payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId; runId: RunId },
+        );
       case "thread.unfoldOwnerRun":
         return this.unfoldOwnerRun(
           (
@@ -284,6 +330,8 @@ export class SqliteThreadOperations {
         return this.setRunAside((payload as { input: SetRunAsideInput }).input);
       case "thread.listSetAside":
         return listSetAside(this.database, (payload as { input: SetAsideLookup }).input);
+      case "thread.readRoundFacts":
+        return readRoundFacts(this.database, (payload as { query: RoundFactsQuery }).query);
       case "thread.makeWay":
         return this.makeWay((payload as { input: MakeWayInput }).input);
       case "thread.foldOwnerRuns":
@@ -328,6 +376,10 @@ export class SqliteThreadOperations {
         );
       case "thread.listRunAnswers":
         return this.listRunAnswers((payload as { query: ThreadRunAnswersQuery }).query);
+      case "thread.listRoundsInBackground": {
+        const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
+        return this.listRuns(input.ownerId, input.agentId, input.threadId, IN_BACKGROUND_SQL);
+      }
       case "thread.listRuns": {
         const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
         return this.listRuns(input.ownerId, input.agentId, input.threadId);
@@ -1279,6 +1331,11 @@ export class SqliteThreadOperations {
         input.runId,
         sequence,
       );
+    noteRunInTheWay(this.database, {
+      ...input,
+      runId: input.runId as RunId,
+      turnIndex: sequence,
+    });
     this.database
       .prepare(
         `INSERT INTO thread_messages (
@@ -1426,6 +1483,11 @@ export class SqliteThreadOperations {
           input.runId,
           sequence,
         );
+      noteRunInTheWay(this.database, {
+        ...input,
+        runId: input.runId as RunId,
+        turnIndex: sequence,
+      });
       this.database
         .prepare(
           `INSERT INTO thread_messages (
@@ -1456,6 +1518,8 @@ export class SqliteThreadOperations {
           app: chatApp,
           now: input.occurredAt,
         });
+      if (input.retryOf !== undefined)
+        noteRunRetried(this.database, { ...input, retryOf: input.retryOf }, this.fail);
       if (input.inboxEntryId !== undefined)
         this.database
           .prepare(
@@ -1513,17 +1577,18 @@ export class SqliteThreadOperations {
   ): readonly FoldedOwnerMessage[] {
     const rows = this.database
       .prepare(
-        `SELECT f.folded_run_id AS runId, f.message_id AS messageId, f.position AS position,
+        `WITH RECURSIVE ${TRIED_ROUNDS_SQL}
+         SELECT f.folded_run_id AS runId, f.message_id AS messageId, f.position AS position,
           m.content_ref AS contentRef, m.classification AS dataClassification,
           (SELECT t.source_proof_ref FROM triggers t
             WHERE t.source_id = f.message_id AND t.source_type = 'user_message'
               AND t.owner_id = f.owner_id AND t.agent_id = f.agent_id) AS sourceProofRef
-         FROM run_message_folds f
+         FROM tried JOIN run_message_folds f ON f.run_id = tried.run_id
          JOIN thread_messages m ON m.id = f.message_id
-         WHERE f.run_id = ? AND f.owner_id = ? AND f.agent_id = ?
-         ORDER BY f.position`,
+         WHERE f.owner_id = @ownerId AND f.agent_id = @agentId
+         ORDER BY tried.steps_back DESC, f.position`,
       )
-      .all(runId, ownerId, agentId) as (Omit<
+      .all({ runId, ownerId, agentId }) as (Omit<
       FoldedOwnerMessage,
       "viaPhoneVoice" | "viaTalk" | "chatApp"
     > & {
@@ -1531,11 +1596,7 @@ export class SqliteThreadOperations {
     })[];
     return rows.map(({ sourceProofRef, ...message }) => ({
       ...message,
-      ...(sourceProofRef?.startsWith(PHONE_VOICE_PROOF_PREFIX)
-        ? { viaPhoneVoice: true as const }
-        : {}),
-      ...(sourceProofRef?.startsWith(TALK_PROOF_PREFIX) ? { viaTalk: true as const } : {}),
-      ...chatAppField(sourceProofRef),
+      ...spokenThrough(sourceProofRef),
     }));
   }
 
@@ -2157,8 +2218,10 @@ export class SqliteThreadOperations {
         r.session_id AS sessionId, r.thread_id AS threadId, r.trigger_id AS triggerId,
         t.source_type AS sourceType, t.source_id AS sourceId, t.payload_ref AS payloadRef,
         p.classification AS dataClassification, t.occurred_at AS occurredAt, r.model_selection_json AS modelSelectionJson,
-        t.source_proof_ref AS sourceProofRef
+        t.source_proof_ref AS sourceProofRef,
+        again.retry_of_run_id AS retryOf, again.message_id AS retriedMessageId
       FROM runs r
+      LEFT JOIN run_retries again ON again.run_id = r.id
       JOIN triggers t ON t.id = r.trigger_id AND t.owner_id = r.owner_id
         AND t.agent_id = r.agent_id AND t.thread_id IS r.thread_id
       JOIN payloads p ON p.ref = t.payload_ref AND p.owner_id = r.owner_id
@@ -2178,20 +2241,21 @@ export class SqliteThreadOperations {
         ))
     `)
       .get(input.runId, input.ownerId, input.agentId) as
-      | (Omit<RunExecutionSource, "viaPhoneVoice" | "viaTalk" | "chatApp"> & {
+      | (Omit<RunExecutionSource, "viaPhoneVoice" | "viaTalk" | "chatApp" | "retryOf"> & {
           modelSelectionJson: string | null;
           sourceProofRef: string;
+          retryOf: RunId | null;
+          retriedMessageId: MessageId | null;
         })
       | undefined;
     if (!row) return undefined;
-    const { modelSelectionJson, sourceProofRef, ...source } = row;
+    const { modelSelectionJson, sourceProofRef, retryOf, retriedMessageId, ...source } = row;
     return {
       ...source,
-      ...(sourceProofRef.startsWith(PHONE_VOICE_PROOF_PREFIX)
-        ? { viaPhoneVoice: true as const }
+      ...spokenThrough(sourceProofRef),
+      ...(retryOf && retriedMessageId
+        ? { retryOf: { runId: retryOf, messageId: retriedMessageId } }
         : {}),
-      ...(sourceProofRef.startsWith(TALK_PROOF_PREFIX) ? { viaTalk: true as const } : {}),
-      ...chatAppField(sourceProofRef),
       ...(modelSelectionJson ? { modelSelection: JSON.parse(modelSelectionJson) } : {}),
     };
   }
@@ -2340,6 +2404,7 @@ export class SqliteThreadOperations {
         LEFT JOIN thread_messages asked ON asked.id = COALESCE(
           (SELECT fold.message_id FROM run_message_folds fold WHERE fold.run_id = r.id
             ORDER BY fold.position DESC LIMIT 1),
+          (SELECT again.message_id FROM run_retries again WHERE again.run_id = r.id),
           (SELECT own.source_id FROM triggers own
             WHERE own.id = r.trigger_id AND own.source_type = 'user_message')
         )
@@ -2536,6 +2601,7 @@ export class SqliteThreadOperations {
     ownerId: OwnerId,
     agentId: AgentId,
     threadId: ThreadId,
+    which = SHOWN_IN_CHAT_SQL,
   ): readonly ThreadRunSummaryRecord[] {
     const rows = this.database
       .prepare(
@@ -2547,20 +2613,7 @@ export class SqliteThreadOperations {
         LEFT JOIN run_background_holds h ON h.run_id = r.id AND h.owner_id = r.owner_id
           AND h.agent_id = r.agent_id AND h.released_at IS NULL
         WHERE r.owner_id = ? AND r.agent_id = ? AND r.thread_id = ?
-          AND (
-            NOT EXISTS (
-              SELECT 1 FROM triggers t JOIN thread_messages m ON m.id = t.source_id AND m.run_id = r.id
-              WHERE t.id = r.trigger_id AND m.internal = 1
-            )
-            OR (
-              r.status IN ('completed', 'failed', 'cancelled')
-              AND EXISTS (
-                SELECT 1 FROM thread_messages said
-                WHERE said.run_id = r.id AND said.owner_id = r.owner_id AND said.agent_id = r.agent_id
-                  AND said.role = 'agent' AND said.internal = 0
-              )
-            )
-          )
+          AND ${which}
         GROUP BY r.id
         ORDER BY r.created_at, r.id`,
       )

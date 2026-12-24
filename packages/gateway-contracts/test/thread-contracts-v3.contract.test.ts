@@ -19,6 +19,7 @@ import {
   threadExecutionRecordSchema,
   threadExecutionStateSchema,
   threadGatewayMessageSchema,
+  threadRoundProgressSchema,
 } from "@himawari-agent/gateway-contracts";
 import { describe, expect, it } from "vitest";
 
@@ -33,6 +34,16 @@ const envelope = {
   scope,
   authority,
   actor,
+};
+
+const roundProgress = {
+  messageId: "message-s2",
+  forMessageId: "message-s2",
+  receivedAt: "2026-08-28T00:00:30.000Z",
+  startedAt: "2026-08-28T00:00:31.000Z",
+  waitedForRunId: null,
+  inBackground: true,
+  line: { kind: "done" },
 };
 
 describe("Thread Gateway v3 contracts", () => {
@@ -120,6 +131,35 @@ describe("Thread Gateway v3 contracts", () => {
       expect(() => threadExecutionEnvironmentSchema.parse({ ...environment, ...patch })).toThrow();
   });
 
+  it("[ADR-0395] knows six kinds of round lines, and only a working one carries a clock", () => {
+    const doing = {
+      activity: "step",
+      text: "打开第二个网站",
+      icon: "globe",
+      startedAt: "2026-08-28T00:00:40.000Z",
+      again: false,
+    };
+    for (const line of [
+      { kind: "queued" },
+      { kind: "working", doing },
+      { kind: "waiting" },
+      { kind: "failed", reasonCode: "PI_MODEL_RATE_LIMITED", triedAgain: true },
+      { kind: "stopped" },
+      { kind: "done" },
+    ])
+      expect(threadRoundProgressSchema.parse({ ...roundProgress, line }).line).toEqual(line);
+    for (const line of [
+      { kind: "thinking" },
+      { kind: "working" },
+      { kind: "working", doing: { ...doing, activity: "resting" } },
+      { kind: "waiting", startedAt: doing.startedAt },
+      { kind: "failed" },
+      {},
+      null,
+    ])
+      expect(() => threadRoundProgressSchema.parse({ ...roundProgress, line })).toThrow();
+  });
+
   it("[ADR-0285] describes background work by matter with each subthread's activity and visible to-dos", () => {
     const query = { ...envelope, kind: "query", type: "thread.background_work", payload: {} };
     expect(threadGatewayMessageSchema.parse(query)).toEqual(query);
@@ -130,6 +170,7 @@ describe("Thread Gateway v3 contracts", () => {
       subthreadId: "thread:subthread:abc",
       parentSubthreadId: null,
       openedByRunId: "run:owner-1",
+      forMessageId: "message:owner-1",
       openedByStepId: "tool:abc",
       layer: 2,
       waitingApproval: false,
@@ -165,13 +206,36 @@ describe("Thread Gateway v3 contracts", () => {
     };
     const work = { matters: [{ matter: "大阪出差", subthreads: [subthread] }] };
     expect(threadBackgroundWorkSchema.parse(work)).toEqual(work);
+    const round = {
+      runId: "run:owner-1",
+      threadId: "thread:main",
+      revision: 4,
+      status: "awaiting_approval",
+      title: "试五个网站",
+      startedBy: "owner",
+      progress: {
+        messageId: "message:owner-1",
+        forMessageId: "message:owner-1",
+        receivedAt: "2026-11-25T00:00:00.000Z",
+        startedAt: "2026-11-25T00:00:01.000Z",
+        waitedForRunId: null,
+        inBackground: true,
+        line: { kind: "waiting" },
+      },
+    };
     const snapshot = {
       ...envelope,
       kind: "snapshot",
       type: "thread.background_work_snapshot",
-      payload: { work, generatedAt: "2026-11-25T00:02:00.000Z" },
+      payload: { work, rounds: [round], generatedAt: "2026-11-25T00:02:00.000Z" },
     };
     expect(threadGatewayMessageSchema.parse(snapshot)).toEqual(snapshot);
+    expect(() =>
+      threadGatewayMessageSchema.parse({
+        ...snapshot,
+        payload: { ...snapshot.payload, rounds: [{ ...round, startedBy: "someone" }] },
+      }),
+    ).toThrow();
     const tree = {
       ...envelope,
       kind: "query",
@@ -606,6 +670,7 @@ describe("Thread Gateway v3 contracts", () => {
                   noticeRunId: null,
                 },
               ],
+              progress: roundProgress,
             },
           ],
           nextSequence: null,

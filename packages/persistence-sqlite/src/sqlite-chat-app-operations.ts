@@ -371,20 +371,28 @@ export class SqliteChatAppOperations {
   private copiesOfMessage(input: Input<"copiesOfMessage">): ChatAppMessageCopies | null {
     const message = this.database
       .prepare(
-        `SELECT content_ref AS contentRef, run_id AS runId FROM thread_messages
+        `SELECT content_ref AS contentRef FROM thread_messages
          WHERE id = ? AND owner_id = ? AND agent_id = ? AND role = 'owner'`,
       )
-      .get(input.messageId, input.ownerId, input.agentId) as
-      | { contentRef: string; runId: string | null }
-      | undefined;
+      .get(input.messageId, input.ownerId, input.agentId) as { contentRef: string } | undefined;
     if (!message) return null;
-    const runs = [
-      message.runId,
-      this.database
-        .prepare("SELECT run_id FROM run_message_folds WHERE folded_run_id = ?")
-        .pluck()
-        .get(message.runId) as string | undefined,
-    ].filter((runId): runId is string => typeof runId === "string");
+    const runs = this.database
+      .prepare(
+        `WITH RECURSIVE heard(run_id) AS (
+           SELECT run_id FROM thread_messages WHERE id = @messageId AND run_id IS NOT NULL
+           UNION
+           SELECT run_id FROM run_carried_words WHERE message_id = @messageId
+           UNION
+           SELECT fold.run_id FROM heard
+           JOIN run_message_folds fold ON fold.folded_run_id = heard.run_id
+           UNION
+           SELECT again.run_id FROM heard
+           JOIN run_retries again ON again.retry_of_run_id = heard.run_id
+         )
+         SELECT run_id FROM heard`,
+      )
+      .pluck()
+      .all({ messageId: input.messageId }) as string[];
     const history = this.database
       .prepare(
         `SELECT payload_ref FROM run_payload_artifacts

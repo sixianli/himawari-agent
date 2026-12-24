@@ -35,6 +35,9 @@ import { WITHDRAWN_TEXT } from "../../apps/agent-service/src/production-chat-app
 import { ProductionChatApps } from "../../apps/agent-service/src/production-chat-apps.ts";
 import { productionChatFiles } from "../../apps/agent-service/src/production-chat-files.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
+import { collectOwnerWords } from "../../apps/agent-service/src/production-owner-intent.ts";
+import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
+import { ProductionRoundRetry } from "../../apps/agent-service/src/production-round-retry.ts";
 import { schemaCatalog } from "../../packages/persistence-sqlite/src/schema-catalog.ts";
 import {
   LINE_CHANNEL_ID,
@@ -233,6 +236,20 @@ describe("asking Himawari from LINE", () => {
         database.close();
       }
     };
+    const setAside = (runId: string) => {
+      const database = openQualifiedDatabase(databasePath);
+      try {
+        database
+          .prepare(
+            `INSERT INTO run_set_asides
+              (run_id, owner_id, agent_id, thread_id, set_aside_at, reason, after_sequence)
+             VALUES (?, ?, ?, ?, ?, 'owner_spoke', 0)`,
+          )
+          .run(runId, ownerId, agentId, main, clock.now());
+      } finally {
+        database.close();
+      }
+    };
     const post = (events: readonly unknown[], secret?: string) =>
       app.inject({ method: "POST", url: WEBHOOK, ...line.signed(events, secret) });
     const event = (id: string, message: Record<string, unknown>, from = LINE_OWNER) => ({
@@ -353,8 +370,11 @@ describe("asking Himawari from LINE", () => {
       chatApps,
       read,
       payloads,
+      protector,
       main,
       threads,
+      commands,
+      setAside,
     };
   }
 
@@ -729,6 +749,92 @@ describe("asking Himawari from LINE", () => {
     expect(f.query("SELECT status FROM runs WHERE id = ?", runId)).toEqual([
       { status: "accepted" },
     ]);
+  });
+
+  it("[ADR-0388] words from LINE passed on to a background job still say so, count as nobody's order, and go when taken back", async () => {
+    const f = await fixture();
+    await f.paired();
+    await f.say("m1", "帮我找周六的寿司店");
+    const job = await f.admitted("m1");
+    f.setAside(job);
+    await f.say("m2", "改成周日");
+    const speaker = await f.admitted("m2");
+    const carried = await f.threads.carryOwnerWords({
+      ...scope,
+      fromRunId: speaker as never,
+      runId: job as never,
+      now: f.clock.now(),
+    });
+    expect(carried).toMatchObject({ state: "carried", words: [{ chatApp: "line" }] });
+    const steering = new ProductionOwnerSteering({
+      ...scope,
+      payloads: f.payloads,
+      protector: f.protector,
+      readCarried: (input) => f.threads.readCarriedOwnerWords(input),
+    });
+    const [note] = await steering.carriedNotes(job);
+    expect(note?.modelContent).toContain('source="chat-app" app="line">\n改成周日');
+    const source = await f.repository.runExecutionSource(ownerId, agentId).read(job as never);
+    if (!source) throw new Error("source missing");
+    expect(
+      await collectOwnerWords({ ...scope, threads: f.threads, readText: f.read }, source),
+    ).toEqual([]);
+    expect(
+      await collectOwnerWords(
+        { ...scope, threads: f.threads, readText: f.read },
+        { ...source, sourceType: "schedule" },
+      ),
+    ).toEqual([]);
+    const said = (await f.messages()).find(({ runId }) => runId === speaker);
+    const copies = await f.repository
+      .chatApps()
+      .copiesOfMessage({ ...scope, messageId: said?.id ?? "" });
+    expect([...(copies?.promptRefs ?? [])].sort()).toEqual(
+      [`fold-prompt:${job}`, `fold-prompt:${speaker}`].sort(),
+    );
+  });
+
+  it("[ADR-0388] a round from LINE tried again in the App keeps its outside mark and answers in LINE", async () => {
+    const f = await fixture();
+    await f.paired();
+    await f.say("m1", "周六有空吗");
+    const failed = await f.admitted("m1");
+    f.setRun(failed, "failed");
+    await f.closed(failed);
+    f.line.sent.length = 0;
+    const retry = new ProductionRoundRetry({
+      ...scope,
+      threads: f.threads,
+      commands: f.commands,
+      modelSelection: async () => null,
+      wakeRuns: () => undefined,
+      clock: f.clock,
+    });
+    await f.put("result:retry-line", "{}");
+    await retry.retry({
+      threadId: f.main,
+      runId: failed as never,
+      sessionId: "session-line" as never,
+      resultRef: "result:retry-line" as never,
+    });
+    const [again] = f.query<{ runId: string }>(
+      "SELECT run_id AS runId FROM run_retries WHERE retry_of_run_id = ?",
+      failed,
+    );
+    if (!again) throw new Error("retry missing");
+    const source = await f.repository
+      .runExecutionSource(ownerId, agentId)
+      .read(again.runId as never);
+    expect(source).toMatchObject({ chatApp: "line", retryOf: { runId: failed } });
+    expect(externalEventOrigin(source)).toBe("chat_app:line");
+    const asked = (await f.messages()).find(({ runId }) => runId === failed);
+    const copies = await f.repository
+      .chatApps()
+      .copiesOfMessage({ ...scope, messageId: asked?.id ?? "" });
+    expect(copies?.promptRefs).toContain(`fold-prompt:${again.runId}`);
+    await f.answer(again.runId, "有空");
+    await f.closed(again.runId);
+    expect(f.line.sent).toMatchObject([{ way: "push", to: LINE_OWNER, texts: ["有空"] }]);
   });
 
   it("[ADR-0388] leaves a group it is pulled into and keeps nothing from it", async () => {
