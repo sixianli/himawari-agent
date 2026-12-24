@@ -38,6 +38,8 @@ async function program(file: string, script: string) {
   await chmod(file, 0o755);
 }
 
+const quietDisk = { "mkfs.ext4": "exit 0", mount: "exit 0", fsfreeze: "exit 0" };
+
 async function restartedHost(extra: Readonly<Record<string, string>> = {}) {
   const state = await mkdtemp(path.join(tmpdir(), "project-host-"));
   cleanups.push(() => rm(state, { recursive: true, force: true }));
@@ -190,7 +192,6 @@ describe("[ADR-0366] 电脑管理重新启动以后的项目电脑", { timeout: 
   });
 
   it("[I-261225-8szz] 留作起点时，复制磁盘比等内存的时限久也照样复制完；复制被停掉时说清原因，不留半份", async () => {
-    const quietDisk = { "mkfs.ext4": "exit 0", mount: "exit 0", fsfreeze: "exit 0" };
     const copies = (state: string) =>
       readdir(path.join(state, "projects"), { recursive: true }).then((names) =>
         names.filter((name) => name.includes("disk.img")).map((name) => path.basename(name)),
@@ -208,4 +209,11 @@ describe("[ADR-0366] 电脑管理重新启动以后的项目电脑", { timeout: 
     });
     expect(await copies(stopped.state)).toEqual([]);
   });
+
+  it("[I-261225-8szz] 留作起点时，冻结磁盘卡住了按普通命令的时限报错，不会一直等下去", async () => {
+    const stuck = await restartedHost({ ...quietDisk, fsfreeze: "exec sleep 60" });
+    await expect(stuck.computers.keepProjectLine(LINE)).rejects.toMatchObject({
+      detail: expect.stringContaining("fsfreeze --freeze"),
+    });
+  }, 15_000);
 });
