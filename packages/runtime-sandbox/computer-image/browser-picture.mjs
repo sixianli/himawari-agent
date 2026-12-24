@@ -119,6 +119,8 @@ export class Picture {
 
   async resize(size) {
     this.#size = size;
+    clearTimeout(this.#timer);
+    this.#sharpened = true;
     void this.#cdp.send("Page.stopScreencast").catch(() => undefined);
     this.#waiting = null;
     this.#last = null;

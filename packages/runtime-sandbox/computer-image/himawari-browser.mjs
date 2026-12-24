@@ -696,6 +696,8 @@ function trace(event, fields = {}) {
   process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), event, ...fields })}\n`);
 }
 
+const NOTED_WHEN_DONE = new Set(["control", "frame", "shape", "tap", "down", "up"]);
+
 export async function traceTouch({ type, phase }, work, { stuckAfterMs, tell = trace }) {
   const started = Date.now();
   const action = phase ? `${type}.${phase}` : type;
@@ -704,7 +706,7 @@ export async function traceTouch({ type, phase }, work, { stuckAfterMs, tell = t
   const stuck = setTimeout(() => note("stuck"), stuckAfterMs);
   try {
     await work();
-    if (type === "tap" || phase === "down" || phase === "up") note("done");
+    if (NOTED_WHEN_DONE.has(phase ?? type)) note("done");
   } catch (error) {
     note("failed", { code: error?.code ?? /\((\w+\.\w+)\)/u.exec(error?.message)?.[1] ?? "" });
     throw error;
