@@ -5,6 +5,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import { recordReleaseStart } from "../src/production-release-start.js";
 
@@ -20,8 +21,9 @@ describe("[ADR-0327] the release the service starts on", () => {
   it("records the release directory once per change and nothing when the service runs outside a release", async () => {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-release-start-"));
     directories.push(stateRoot);
-    const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
     const databasePath = path.join(stateRoot, "product.sqlite");
+    await copyMigratedDatabase(databasePath);
+    const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
     const seed = openQualifiedDatabase(databasePath);
     seed.prepare("INSERT INTO owners (id, revision) VALUES ('o', 0)").run();
     seed.prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('a', 'o', 0)").run();
