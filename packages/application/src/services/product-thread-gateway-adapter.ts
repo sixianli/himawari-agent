@@ -17,6 +17,7 @@ import {
   type MessageLetterV3,
   type MessageMemoryNoticeV3,
   type MessageOptionsV3,
+  type MessageSkillNoticeV3,
   type ThreadBackgroundRounds,
   type ThreadExecutionEventsSubscription,
   type ThreadExecutionStreamEvent,
@@ -104,6 +105,14 @@ export interface ThreadLettersPort {
   }): Promise<ReadonlyMap<string, readonly MessageLetterV3[]>>;
 }
 
+export interface ThreadSkillNoticesPort {
+  notices(input: {
+    readonly ownerId: string;
+    readonly agentId: string;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly MessageSkillNoticeV3[]>>;
+}
+
 export interface ThreadMessageFilesPort {
   files(input: {
     readonly ownerId: ReturnType<typeof createOwnerId>;
@@ -119,6 +128,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly spokenMessages?: ThreadSpokenMessagesPort;
   readonly memoryNotices?: ThreadMemoryNoticesPort;
   readonly letters?: ThreadLettersPort;
+  readonly skillNotices?: ThreadSkillNoticesPort;
   readonly chatAppTitle?: (app: string) => string;
   readonly execution?: {
     readState?(input: {
@@ -624,6 +634,13 @@ export class ProductThreadGatewayAdapter
             })
           : new Map<string, readonly MessageMemoryNoticeV3[]>();
         const letters = await this.#dependencies.letters?.letters({ messages: result.messages });
+        const skillNotices = this.#dependencies.skillNotices
+          ? await this.#dependencies.skillNotices.notices({
+              ownerId,
+              agentId,
+              messages: result.messages,
+            })
+          : new Map<string, readonly MessageSkillNoticeV3[]>();
         const chatAppTitle = (app: string | undefined) =>
           app === undefined ? null : (this.#dependencies.chatAppTitle?.(app) ?? app);
         const rounds = await this.#progress(ownerId, agentId, result.thread, result.runs);
@@ -647,6 +664,7 @@ export class ProductThreadGatewayAdapter
               files: files.get(message.id) ?? [],
               memoryNotices: memoryNotices.get(message.id) ?? [],
               letters: letters?.get(message.id) ?? [],
+              skillNotices: skillNotices.get(message.id) ?? [],
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),
             })),

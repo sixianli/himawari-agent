@@ -403,6 +403,7 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var files: [MessageFile] = []
     public var memoryNotices: [MemoryNotice] = []
     public var letters: [MessageLetter] = []
+    public var skillNotices: [SkillNotice] = []
     public var fromChatApp: String? = nil
     public var sentToChatApp: String? = nil
     public var id: String { messageId }
@@ -416,6 +417,19 @@ public struct MessageLetter: Codable, Sendable, Equatable, Identifiable {
     public init(mailId: String, sender: MailboxMail.Sender) {
         self.mailId = mailId
         self.sender = sender
+    }
+}
+
+public struct SkillNotice: Codable, Sendable, Equatable, Identifiable {
+    public let name: String
+    public let title: String
+    public let version: Int
+    public var id: String { name }
+
+    public init(name: String, title: String, version: Int) {
+        self.name = name
+        self.title = title
+        self.version = version
     }
 }
 
@@ -495,6 +509,7 @@ extension ThreadMessage {
         files = (try? container.decodeIfPresent([MessageFile].self, forKey: .files)) ?? []
         memoryNotices = (try? container.decodeIfPresent([MemoryNotice].self, forKey: .memoryNotices)) ?? []
         letters = (try? container.decodeIfPresent([MessageLetter].self, forKey: .letters)) ?? []
+        skillNotices = (try? container.decodeIfPresent([SkillNotice].self, forKey: .skillNotices)) ?? []
         fromChatApp = try? container.decodeIfPresent(String.self, forKey: .fromChatApp)
         sentToChatApp = try? container.decodeIfPresent(String.self, forKey: .sentToChatApp)
     }

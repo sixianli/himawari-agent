@@ -1,5 +1,4 @@
 import HimawariCore
-import HimawariDesign
 import SwiftUI
 
 struct LettersLine: View {
@@ -7,17 +6,13 @@ struct LettersLine: View {
     @Environment(\.chatOpensLetters) private var open
 
     var body: some View {
-        Button { open?(letters) } label: {
-            Text(Self.summary(letters) + L.text("chat.memory.dot") + L.text("chat.memory.view"))
-                .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(Color.hmMuted)
-                .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.minTapTarget, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .disabled(open == nil)
-        .accessibilityLabel(Self.summary(letters))
-        .accessibilityHint(L.text("chat.memory.view"))
-        .accessibilityIdentifier("chat.letters")
+        NoticeLine(text: Self.summary(letters), open: action)
+            .accessibilityIdentifier("chat.letters")
+    }
+
+    private var action: (@MainActor () -> Void)? {
+        guard let open else { return nil }
+        return { open(letters) }
     }
 
     static func summary(_ letters: [MessageLetter]) -> String {

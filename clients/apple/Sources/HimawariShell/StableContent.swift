@@ -23,6 +23,7 @@ struct HerSheetKey: Equatable {
     let opensMemoryBatch: [String]?
     let opensDataExport: Bool
     let opensModels: Bool
+    let opensSkill: String?
     let opensDoneActions: Bool
     let threadId: String?
 }

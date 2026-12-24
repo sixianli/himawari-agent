@@ -5,13 +5,7 @@ import { ghApi, jobsWithoutMachine, SUITE_WORKFLOW } from "./capacity-retry.mjs"
 import { BUILD_UNIT } from "./iphone-suite.mjs";
 import { macQueue } from "./mac-queue.mjs";
 import { gh } from "./main-green.mjs";
-import {
-  changedFiles,
-  gitIn,
-  onlyDocumentsSince,
-  planRound,
-  suiteItselfChanged,
-} from "./main-iphone.mjs";
+import { changedFiles, gitIn, onlyDocumentsSince, planRound } from "./main-iphone.mjs";
 import { roundClaim } from "./main-iphone-claim.mjs";
 import {
   buildOf,
@@ -28,6 +22,12 @@ import {
 import { createStateStore } from "./main-iphone-state.mjs";
 
 const NIGHT_MS = 5 * 3600 * 1000;
+const DECIDES_RESULTS = [
+  /^\.github\/workflows\/main-iphone\.yml$/u,
+  /^scripts\/ci\/(?:iphone-suite|main-iphone|main-iphone-round)\.mjs$/u,
+];
+
+const decidesResults = (file) => DECIDES_RESULTS.some((pattern) => pattern.test(file));
 
 export const onlyPackagesGoFirst = (round, now) =>
   round.nightly && now - Date.parse(round.at) < NIGHT_MS;
@@ -35,7 +35,7 @@ export const onlyPackagesGoFirst = (round, now) =>
 export function wantsNewRound({ state, head, nightly, git }) {
   if (nightly) return true;
   return state.current
-    ? suiteItselfChanged(changedFiles(state.current.head, head, git))
+    ? changedFiles(state.current.head, head, git).some(decidesResults)
     : !onlyDocumentsSince(state, head, git);
 }
 

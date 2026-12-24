@@ -46,8 +46,10 @@ import type {
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
+  OwedStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerSkillStorePort,
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
@@ -87,6 +89,7 @@ import type {
   ThreadPromptBundleStorePort,
   ThreadRepositoryPort,
   TraceStorePort,
+  TrialStorePort,
   VaultStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
@@ -1231,6 +1234,21 @@ export class SqliteDurableAdapters {
     });
   }
 
+  ownerSkills(): OwnerSkillStorePort {
+    return Object.freeze<OwnerSkillStorePort>({
+      list: (input) => this.context.read("ownerSkill.list", input),
+      read: (input) => this.context.read("ownerSkill.read", input),
+      listVersions: (input) => this.context.read("ownerSkill.listVersions", input),
+      versionsOfRuns: (input) => this.context.read("ownerSkill.versionsOfRuns", input),
+      readVersion: (input) => this.context.read("ownerSkill.readVersion", input),
+      saveVersion: (input) => this.context.write("ownerSkill.saveVersion", input),
+      set: (input) => this.context.write("ownerSkill.set", input),
+      remove: (input) => this.context.write("ownerSkill.remove", input),
+      recordRead: (input) => this.context.write("ownerSkill.recordRead", input),
+      readCounts: (input) => this.context.read("ownerSkill.readCounts", input),
+    });
+  }
+
   mailAllowance(): MailAllowanceStorePort {
     return Object.freeze<MailAllowanceStorePort>({
       rememberFree: (input) => this.context.write("mailAllowance.rememberFree", input),
@@ -1265,10 +1283,49 @@ export class SqliteDurableAdapters {
     });
   }
 
+  trials(): TrialStorePort {
+    return Object.freeze<TrialStorePort>({
+      start: (input) => this.context.write("trial.start", input),
+      read: (input) => this.context.read("trial.read", input),
+      listUnfinished: (input) => this.context.read("trial.listUnfinished", input),
+      listBySubject: (input) => this.context.read("trial.listBySubject", input),
+      noteSkillRead: (input) => this.context.write("trial.noteSkillRead", input),
+      recordAction: (input) => this.context.write("trial.recordAction", input),
+      listActions: (input) => this.context.read("trial.listActions", input),
+      settle: (input) => this.context.write("trial.settle", input),
+      listFiles: (input) => this.context.read("trial.listFiles", input),
+      listGivenFiles: (input) => this.context.read("trial.listGivenFiles", input),
+      listRuns: (input) => this.context.read("trial.listRuns", input),
+      noteDraftDropped: (input) => this.context.write("trial.noteDraftDropped", input),
+      expire: (input) => this.context.write("trial.expire", input),
+    });
+  }
+
   missedRecords(): MissedRecordStorePort {
     return Object.freeze<MissedRecordStorePort>({
       create: (input) => this.context.write("mainThreadReview.missed.create", input),
       latest: (input) => this.context.read("mainThreadReview.missed.latest", input),
+    });
+  }
+
+  owed(): OwedStorePort {
+    return Object.freeze<OwedStorePort>({
+      syncAbilities: (input) => this.context.write("owed.syncAbilities", input),
+      record: (input) => this.context.write("owed.record", input),
+      change: (input) => this.context.write("owed.change", input),
+      undo: (input) => this.context.write("owed.undo", input),
+      readChange: (input) => this.context.read("owed.readChange", input),
+      read: (input) => this.context.read("owed.read", input),
+      list: (input) => this.context.read("owed.list", input),
+      requests: (input) => this.context.read("owed.requests", input),
+      asks: (input) => this.context.read("owed.asks", input),
+      ask: (input) => this.context.write("owed.ask", input),
+      askedInRun: (input) => this.context.read("owed.askedInRun", input),
+      releaseUnsaid: (input) => this.context.write("owed.releaseUnsaid", input),
+      chose: (input) => this.context.write("owed.chose", input),
+      markSeen: (input) => this.context.write("owed.markSeen", input),
+      readReview: (input) => this.context.read("owed.readReview", input),
+      noteReviewed: (input) => this.context.write("owed.noteReviewed", input),
     });
   }
 

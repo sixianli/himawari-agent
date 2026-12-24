@@ -69,6 +69,15 @@ final class ChatOptionsTests: XCTestCase {
         XCTAssertFalse(plain.buttons["chat.letters"].exists, "an answer written without a letter offers one")
     }
 
+    func testAReplyThatSavedASkillSaysWhichOneAndAnOrdinaryReplyDoesNot() {
+        let app = DemoApp.launch("next-20-chat-skill-saved")
+        XCTAssertTrue(app.buttons["存成了技能“做报销表”"].firstMatch.waitForExistence(timeout: 10), "the reply does not say which skill it saved")
+        app.terminate()
+        let plain = DemoApp.launch("04-chat")
+        XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
+        XCTAssertEqual(plain.buttons.matching(NSPredicate(format: "label CONTAINS %@", "技能")).count, 0, "an answer that saved no skill shows a skill line")
+    }
+
     func testMessagesFromLineSaySoAndTheCardSaysWhereItWasAskedAndAnOrdinaryChatDoesNot() {
         let app = DemoApp.launch("next-20-chat-from-line")
         XCTAssertTrue(app.staticTexts["来自 LINE"].firstMatch.waitForExistence(timeout: 10), "a message from LINE does not say where it came from")

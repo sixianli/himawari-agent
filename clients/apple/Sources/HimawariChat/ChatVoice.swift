@@ -40,6 +40,7 @@ extension EnvironmentValues {
     @Entry public var chatOpensMemoryBatch: (@MainActor (_ batchIds: [String]) -> Void)? = nil
     @Entry public var chatOpensLetters: (@MainActor (_ letters: [MessageLetter]) -> Void)? = nil
     @Entry public var chatOpensModels: (@MainActor () -> Void)? = nil
+    @Entry public var chatOpensSkill: (@MainActor @Sendable (_ name: String) -> Void)? = nil
     @Entry public var chatOpensDoneActions: (@MainActor () -> Void)? = nil
     @Entry public var chatLaunchOption: (@MainActor @Sendable (_ launch: String) async throws -> Void)? = nil
     @Entry public var chatChooseOption: (@MainActor @Sendable (_ threadId: String, _ message: ThreadMessage, _ item: MessageOptions.Item) async throws -> Void)? = nil

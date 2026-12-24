@@ -474,6 +474,13 @@ export const messageLetterV3Schema = object({
 });
 export type MessageLetterV3 = InferSchema<typeof messageLetterV3Schema>;
 
+export const messageSkillNoticeV3Schema = object({
+  name: machineString,
+  title: codePointString(200),
+  version: integer(1),
+});
+export type MessageSkillNoticeV3 = InferSchema<typeof messageSkillNoticeV3Schema>;
+
 export const threadMessageSummaryV3Schema = object({
   messageId: machineString,
   sequence: integer(1),
@@ -490,6 +497,7 @@ export const threadMessageSummaryV3Schema = object({
   files: array(messageFileV3Schema),
   memoryNotices: array(messageMemoryNoticeV3Schema),
   letters: array(messageLetterV3Schema),
+  skillNotices: array(messageSkillNoticeV3Schema),
   fromChatApp: nullable(boundedString(64)),
   sentToChatApp: nullable(boundedString(64)),
 });
