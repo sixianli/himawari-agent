@@ -35,6 +35,13 @@ it("has an entitlements file for both signing variants, the keychain-only one wi
   }
 });
 
+it("lets the app ask for health data in both variants, so the simulator tests reach the system permission page", () => {
+  for (const suffix of ["", ".keychain-only"]) {
+    const entitlements = readFileSync(path.join(app, `iOS/Himawari${suffix}.entitlements`), "utf8");
+    expect(entitlements).toMatch(/<key>com\.apple\.developer\.healthkit<\/key>\s*<true\/>/u);
+  }
+});
+
 it("defaults the signing variant to the full App Group build in every project-level configuration", () => {
   const defaults = [...project.matchAll(/HIMAWARI_ENTITLEMENTS_SUFFIX = ([^;]*);/gu)].map(
     (m) => m[1],
