@@ -104,6 +104,7 @@ import {
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_MATERIAL_RULES,
   CHAT_TURN_TIME,
+  CHAT_TURN_TIME_ZONE_UNKNOWN,
   OWNER_TELL,
   OWNER_TELL_DONE,
   OWNER_TELL_QUIET_RUN,
@@ -1069,6 +1070,15 @@ function localWeekday(occurredAt: string, timeZone: string): string {
   );
 }
 
+function turnTime(occurredAt: string, zone: OwnerTimeZoneReader): string {
+  const timeZone = zone.current();
+  const time = ownerLocalTimestamp(occurredAt, timeZone);
+  const weekday = localWeekday(occurredAt, timeZone);
+  return zone.known()
+    ? renderPrompt(CHAT_TURN_TIME, { timeZone, localTime: time, weekday })
+    : renderPrompt(CHAT_TURN_TIME_ZONE_UNKNOWN, { utcTime: time, weekday });
+}
+
 function environmentSending(systemPrompt: string, timeZone: string): RuntimeEnvironmentSending {
   return {
     timeZone,
@@ -1076,7 +1086,12 @@ function environmentSending(systemPrompt: string, timeZone: string): RuntimeEnvi
   };
 }
 
-function turnPrompt(projection: RuntimeProjection, timeZone: string, systemPrompt: string): string {
+function turnPrompt(
+  projection: RuntimeProjection,
+  zone: OwnerTimeZoneReader,
+  systemPrompt: string,
+): string {
+  const timeZone = zone.current();
   const { blocks: withoutEnvironment, environment } = splitRuntimeEnvironment(
     projection,
     environmentSending(systemPrompt, timeZone),
@@ -1092,11 +1107,7 @@ function turnPrompt(projection: RuntimeProjection, timeZone: string, systemPromp
   return [
     "<himawari-context>",
     ...(onlyChanged ? [] : [CHAT_TURN_CONTEXT_PREFACE.text]),
-    renderPrompt(CHAT_TURN_TIME, {
-      timeZone,
-      localTime: ownerLocalTimestamp(projection.prompt.occurredAt, timeZone),
-      weekday: localWeekday(projection.prompt.occurredAt, timeZone),
-    }),
+    turnTime(projection.prompt.occurredAt, zone),
     ...(snapshot ? [sentMaterial(snapshot, timeZone)] : []),
     ...material,
     ...(changes ? [sentMaterial(changes, timeZone)] : []),
@@ -2326,7 +2337,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const systemPrompt =
         bundle?.systemPrompt ??
         productSystemPrompt(projection.systemInstruction, descriptors.map(runToolDefinition));
-      const turn = turnPrompt(projection, timeZone, systemPrompt);
+      const turn = turnPrompt(projection, this.#dependencies.timeZone, systemPrompt);
       const head = frozenHead(
         systemPrompt,
         bundle
@@ -2744,8 +2755,22 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const toolCheckpoints = new Map<string, string>();
       let undelivered: readonly SteeredMessage[] = [];
       let steeredCount = 0;
+      const heardNotes = new Set<string>();
+      let caughtUpOnCarriedNotes = false;
+      const hearCarriedNotes = async (active: AgentSession | undefined): Promise<void> => {
+        if (!active || caughtUpOnCarriedNotes) return;
+        caughtUpOnCarriedNotes = true;
+        const notes = (await this.#dependencies.tools.carriedNotes?.(request.runId)) ?? [];
+        if (notes.length === 0) return;
+        for (const message of active.messages)
+          if (message.role === "custom") heardNotes.add(steeredMessageKey(message));
+        for (const note of notes) steer(active, followUpMessage(note));
+      };
       const steer = (session: AgentSession, message: SteeredMessage): boolean => {
+        const key = steeredMessageKey(message);
+        if (heardNotes.has(key)) return true;
         if (!(session.isStreaming || session.agent.state.isStreaming) || suspended) return false;
+        heardNotes.add(key);
         undelivered = [...undelivered, message];
         steeredCount += 1;
         steerIntoRound(session, message);
@@ -2805,6 +2830,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       };
       let loopSummaryAttempted = false;
       let compacting = false;
+      let answerSaid = false;
       const ownSummaryRequests = new WeakSet<object>();
       let keptRequest: KeptRequest | undefined;
       let lastRequest:
@@ -2836,8 +2862,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           if (replay) {
             const active = this.#activeSessions.get(request.runId);
             for (const message of continuation?.followUps ?? []) if (active) steer(active, message);
+            await hearCarriedNotes(active);
             return replay;
           }
+          await hearCarriedNotes(this.#activeSessions.get(request.runId));
           if (!context) return failedPiStream(model, PI_REQUEST_HEAD_DIVERGED);
           if (suspended || unknownTool)
             return failedPiStream(model, "Runtime tool reconciliation is required");
@@ -3109,9 +3137,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           const delivered = steeredMessageKey(event.message);
           undelivered = undelivered.filter((message) => steeredMessageKey(message) !== delivered);
         }
-        if (event.type === "compaction_start") compacting = true;
+        if (event.type === "message_start") answerSaid = false;
+        if (event.type === "message_end" && event.message.role === "assistant")
+          answerSaid =
+            event.message.stopReason === "stop" &&
+            !event.message.content.some(({ type }) => type === "toolCall");
+        if (event.type === "compaction_start") {
+          compacting = true;
+          if (answerSaid) stepEnds?.tidying(() => session.abortCompaction());
+        }
         if (event.type === "compaction_end") {
           compacting = false;
+          if (answerSaid) stepEnds?.tidying(null);
           if (event.result === undefined && !event.aborted && event.errorMessage)
             this.#dependencies.onModelStreamFailed?.(request, {
               code: "PI_COMPACTION_FAILED",
