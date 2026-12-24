@@ -2014,7 +2014,9 @@ for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('o
     expect(child.stdout).toMatch(
       /OPS_APP_SCROLL \{"platform":"ios","build":"510","source":"app","screen":"chat","n":2,"scroll_ms":10000,"hitch_ms":130,"ratio_p50":25,"ratio_max":25,/u,
     );
-    const worst = child.stdout.split("\n").filter((line) => line.startsWith("OPS_APP_SCROLL_WORST "));
+    const worst = child.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("OPS_APP_SCROLL_WORST "));
     expect(worst.map((line) => JSON.parse(line.slice("OPS_APP_SCROLL_WORST ".length)))).toEqual([
       {
         build: "510",
