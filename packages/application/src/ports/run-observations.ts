@@ -11,6 +11,7 @@ export interface ToolCallObservation {
   readonly toolCallId: string;
   readonly tool: string;
   readonly outcome: ToolCallOutcome;
+  readonly errorCode: string | null;
   readonly durationMs: number | null;
   readonly occurredAt: string;
 }
