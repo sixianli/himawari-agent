@@ -16,11 +16,11 @@
     "scripts/evals/run-ending-live.eval.ts",
     "packages/application/src/services/run-ending-judgment.ts",
     "packages/application/src/services/run-ending-review.ts",
-    "scripts/evals/claude-judge.ts",
+    "scripts/evals/judge-under-test.ts",
     "packages/runtime-pi/src/pi-judge.ts",
     "packages/application/src/services/judgment-answer.ts"
   ],
-  "prompts": ["run-ending.question", "run-ending.proof-question", "judgment.answer"],
+  "prompts": ["run-ending.question", "run-ending.proof-question"],
   "weekly": false,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/run-ending-live.eval.ts",

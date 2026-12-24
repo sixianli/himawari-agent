@@ -3,12 +3,13 @@ on:
   workflow_dispatch:
     inputs:
       exam:
-        description: listening 考听写（真人日语录音），speaking 考说话（念给两个听写模型听）
+        description: listening 考听写（真人日语录音），speaking 考说话（念给两个听写模型听），gpu 把选定的两个放到租的显卡上再考一遍（只用送的额度）
         required: true
         type: choice
         options:
           - listening
           - speaking
+          - gpu
       only:
         description: 只考这个模型（candidates.json 里的名字，留空全考）
         required: false
@@ -25,7 +26,7 @@ defaults:
 jobs:
   plan:
     name: phone-exam/plan
-    if: ${{ github.repository == 'sixianli/himawari-agent' }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.exam != 'gpu' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -68,6 +69,43 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: phone-exam-${{ inputs.exam }}-${{ matrix.candidate }}-${{ github.run_id }}
+          path: .ci-output/phone-exam
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+  gpu:
+    name: phone-exam/gpu
+    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.exam == 'gpu' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      OUT: ${{ github.workspace }}/.ci-output/phone-exam
+    steps:
+      - name: 没有 Modal 凭据就在这里停，有就去掉粘贴时带进来的空白
+        env:
+          PASTED_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          PASTED_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          keep() {
+            local clean
+            clean="$(printf '%s' "$2" | tr -d '[:space:]')"
+            [ -n "$clean" ] || { echo "::error::仓库还没有密钥 $1"; exit 1; }
+            echo "::add-mask::$clean"
+            echo "$1=$clean" >> "$GITHUB_ENV"
+          }
+          keep MODAL_TOKEN_ID "$PASTED_ID"
+          keep MODAL_TOKEN_SECRET "$PASTED_SECRET"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: 考（先查送的额度够不够，不够就不开显卡）
+        run: bash scripts/phone-exam/run.sh gpu chosen "$RUNNER_TEMP/phone-exam" "$OUT"
+      - name: 留下成绩（录音是合成的）
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phone-exam-gpu-${{ github.run_id }}
           path: .ci-output/phone-exam
           include-hidden-files: true
           if-no-files-found: warn

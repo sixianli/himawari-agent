@@ -307,8 +307,7 @@ describe("[ADR-0400] turning the check on", () => {
     const options = { configuration: { ownerId: "owner", agentId: "agent" } } as never;
     expect(productionRunEndings(options)).toBeUndefined();
     const settings = {
-      modelRef: "magpie:claude-2/judge",
-      reasonFirst: false,
+      modelRef: "magpie:jev/judge",
       minConfidence: 800,
       timeoutMs: 5_000,
     };

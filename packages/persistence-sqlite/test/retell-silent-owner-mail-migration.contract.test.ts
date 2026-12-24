@@ -64,7 +64,7 @@ describe("silent owner mail migration", () => {
       database,
       path.join(directory, "snapshot.sqlite"),
     );
-    applyMigrations(database, migrations, { snapshot });
+    applyMigrations(database, migrations.slice(0, sequence + 1), { snapshot });
 
     expect(
       database.prepare("SELECT id, told_at AS toldAt FROM own_mails ORDER BY id").all(),

@@ -14,8 +14,6 @@ export default defineConfig({
       "scripts/evals/proactive-live.eval.ts",
       "scripts/evals/proactive-prepare-live.eval.ts",
       "scripts/evals/tell-before-stop-live.eval.ts",
-      "scripts/evals/finish-the-job-live.eval.ts",
-      "scripts/evals/run-ending-live.eval.ts",
       "scripts/evals/memory-write-live.eval.ts",
       "scripts/evals/tool-use-live.eval.ts",
       "scripts/evals/task-tree-live.eval.ts",

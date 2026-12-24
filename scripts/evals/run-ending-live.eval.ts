@@ -12,8 +12,8 @@ import {
 } from "@himawari-agent/application";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
-import { claudeJudge, passedAtEachThreshold } from "./claude-judge.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
+import { judgeUnderTest, passedAtEachThreshold } from "./judge-under-test.ts";
 
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
@@ -38,7 +38,7 @@ const { tools, cases } = JSON.parse(
 const shouldGoOn = ({ ending }: Pick<Case, "ending">) =>
   ending.every((kind) => (RUN_ENDING_GAPS as readonly RunEndingKind[]).includes(kind));
 
-const tested = claudeJudge(KINDS, (price) => createEvalBudget({ capUsd: CAP_USD, price }));
+const tested = judgeUnderTest(KINDS, (price) => createEvalBudget({ capUsd: CAP_USD, price }));
 const check = new RunEndingJudgment(tested.judge);
 const settings = {
   endingMinConfidence: tested.settings.minConfidence,

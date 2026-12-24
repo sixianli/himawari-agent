@@ -33,15 +33,6 @@ struct ForegroundReturn: Equatable {
     }
 }
 
-struct ModelChoice: Equatable {
-    var modelRef: String
-    var thinkingLevel: String
-
-    func following(saved: ModelChoice, fresh: ModelChoice) -> ModelChoice {
-        self == saved ? fresh : self
-    }
-}
-
 extension View {
     func rereadsOnReturn(_ reread: @escaping @MainActor () async -> Void) -> some View {
         modifier(RereadOnReturn(reread: reread))

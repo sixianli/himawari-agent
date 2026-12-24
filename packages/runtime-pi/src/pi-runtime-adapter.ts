@@ -6,6 +6,7 @@ import type {
   AssistantMessageEvent,
   AssistantMessageEventStream,
   CacheRetention,
+  ClassifierModel,
   Context,
   Message,
   Model,
@@ -335,6 +336,15 @@ export interface ModelResponse extends ProviderResponse {
 
 export interface PiModelBindingPort {
   resolve(modelRef: string): Promise<PiModelBinding>;
+}
+
+export interface PiClassifierBinding {
+  readonly model: ClassifierModel<"typesafe-system-one">;
+  readonly resolveSecret: () => Promise<string>;
+}
+
+export interface PiClassifierBindingPort {
+  resolveClassifier(modelRef: string): Promise<PiClassifierBinding>;
 }
 
 export interface AuthorizedPiResources {
@@ -2496,6 +2506,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                   messageSequence: number;
                   toolProgress?: PiToolProgressState;
                   followUps?: readonly SteeredMessage[];
+                  backgroundTaskRefs?: readonly string[];
                 }
               | undefined);
       if (
@@ -2945,6 +2956,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         });
         if (!history || !("segmentId" in history))
           throw new Error("RUNTIME_CONTINUATION_HISTORY_UNAVAILABLE");
+        const backgroundTaskRefs =
+          this.#dependencies.tools.backgroundTaskRefs?.(request.runId) ?? [];
         const batch = capturePiToolBatch(
           active,
           invocation.toolCallId,
@@ -2962,6 +2975,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             messageSequence,
             toolProgress: toolProgress.snapshot(),
             ...(undelivered.length > 0 ? { followUps: undelivered } : {}),
+            ...(backgroundTaskRefs.length > 0 ? { backgroundTaskRefs } : {}),
           }),
         );
         toolCheckpoints.set(key, ref);
@@ -3018,6 +3032,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           if (replay) {
             const active = this.#activeSessions.get(request.runId);
             for (const message of continuation?.followUps ?? []) if (active) steer(active, message);
+            unsubscribeBackground ??= subscribeBackground();
             await hearCarriedNotes(active);
             return replay;
           }
@@ -3211,7 +3226,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             pauseForHandover: async (invocation) => {
               const allowed = () => this.#handoverRequested && !suspended && !unknownTool;
               if (!allowed()) return false;
-              this.#dependencies.tools.interruptBackground?.(request.runId);
               return stopAt(
                 invocation,
                 (continuationRef) => ({
@@ -3256,11 +3270,16 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         session.setActiveToolsByName([...activeNames]);
       restored = resumed ? restorePiToolBatch(session, resumed.batch) : undefined;
       this.#activeSessions.set(request.runId, session);
-      const unsubscribeBackground = this.#dependencies.tools.subscribeBackground?.(
-        request.runId,
-        (notice) => steer(session, backgroundCommandMessage(notice)),
-      );
-
+      const subscribeBackground = () =>
+        this.#dependencies.tools.subscribeBackground?.(request.runId, (notice) =>
+          steer(session, backgroundCommandMessage(notice)),
+        );
+      if (continuation?.backgroundTaskRefs?.length)
+        await this.#dependencies.tools.resumeBackground?.(
+          request.runId,
+          continuation.backgroundTaskRefs,
+        );
+      let unsubscribeBackground = restored ? undefined : subscribeBackground();
       const steerNote = (note: RuntimeSteerNote): boolean => steer(session, followUpMessage(note));
       const unsubscribeSteer = this.#dependencies.tools.subscribeSteer?.(request.runId, steerNote);
       const stepEnds = this.#dependencies.tools.followStepEnds?.(request.runId);
