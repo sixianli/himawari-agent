@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ownerMessagesPrompt } from "@himawari-agent/application";
@@ -18,16 +18,16 @@ import { budgetedFetch, createEvalBudget } from "./eval-budget.mjs";
 import { RESULT_SCHEMA } from "./suites.mjs";
 
 const DATASET = "test/fixtures/browser-hand-over-eval/dataset.json";
-const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://api.anthropic.com/v1";
+const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/anthropic/v1";
 const MODEL = process.env["EVAL_MODEL"]?.trim() ?? "";
 const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "3"));
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
-const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
+const API_KEY = process.env["EVAL_PLAN_API_KEY"]?.trim() || "proxy-injected";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/browser-hand-over";
 const RESULT_FILE = process.env["EVAL_RESULT"];
 const ONLY = (process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean);
 const MAX_STEPS = 6;
-const MAX_TOKENS = 3_000;
+const MAX_TOKENS = 8_000;
 const SEARCHES = ["type", "fill", "submit", "press", "click"];
 const CHINESE = /\p{Script=Han}/gu;
 const FOREIGN_WORD = /[A-Za-z]{2,}/gu;
@@ -181,7 +181,11 @@ function modelPrice() {
   };
 }
 
-async function ask(messages: readonly Message[], offered: typeof tools): Promise<Block[]> {
+async function ask(
+  messages: readonly Message[],
+  offered: typeof tools,
+  session: string,
+): Promise<Block[]> {
   if (!budget) throw new Error("EVAL_CONFIRM_COST_REQUIRED");
   const response = await budgetedFetch(budget, `${GATEWAY}/messages`, {
     method: "POST",
@@ -189,6 +193,7 @@ async function ask(messages: readonly Message[], offered: typeof tools): Promise
       "content-type": "application/json",
       "x-api-key": API_KEY,
       "anthropic-version": "2023-06-01",
+      "x-opencode-session": session,
     },
     body: JSON.stringify({
       model: MODEL,
@@ -209,11 +214,12 @@ async function ask(messages: readonly Message[], offered: typeof tools): Promise
 
 async function converse(item: Case, offered = tools) {
   const messages = conversation(item);
+  const session = `himawari-browser-hand-over-eval-${randomUUID()}`;
   const calls: { name: string; input: Record<string, unknown> }[] = [];
   const said: string[] = [];
   const searched = new Set<Case>();
   for (let step = 0; step < MAX_STEPS; step += 1) {
-    const blocks = await ask(messages, offered);
+    const blocks = await ask(messages, offered, session);
     said.push(...blocks.flatMap(({ type, text }) => (type === "text" && text ? [text] : [])));
     const asked = blocks.filter(({ type }) => type === "tool_use");
     calls.push(...asked.map(({ name, input }) => ({ name: name ?? "", input: input ?? {} })));

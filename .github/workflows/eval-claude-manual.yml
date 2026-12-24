@@ -147,6 +147,7 @@ jobs:
           EVAL_MODEL: ${{ inputs.model }}
           EVAL_MODEL_COST: ${{ inputs.cost }}
           EVAL_RUNS: ${{ inputs.runs }}
+          EVAL_PLAN_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
           EVAL_JUDGMENT: ${{ inputs.judgment }}
           EVAL_PROMPT: memory.import-duplicate-question
           ONLY: ${{ inputs.only }}
