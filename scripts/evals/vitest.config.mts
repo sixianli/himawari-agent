@@ -28,6 +28,7 @@ export default defineConfig({
       "scripts/evals/short-reply-live.eval.ts",
       "scripts/evals/whole-projects-live.eval.ts",
       "scripts/evals/browser-errands-live.eval.ts",
+      "scripts/evals/browser-hand-over-live.eval.ts",
     ],
     testTimeout: 3_600_000,
     fileParallelism: false,
