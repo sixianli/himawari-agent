@@ -236,7 +236,7 @@ import {
   PRODUCTION_PROACTIVE_OPERATIONS,
   type ProductionProactive,
 } from "./production-proactive.js";
-import { githubEvents, type ProjectGithub } from "./production-project-github.js";
+import type { ProjectGithub } from "./production-project-github.js";
 import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   ProductionQuietHoursControl,
@@ -381,7 +381,7 @@ export interface ProductionHttpCompositionOptions {
     | "shownSession"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
-  readonly projectGithub?: Pick<ProjectGithub, "receive">;
+  readonly projectGithub?: Pick<ProjectGithub, "onHeard" | "receive">;
   readonly projectProgram?: DeviceProgramPort;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
@@ -1295,7 +1295,10 @@ export async function createProductionHttpComposition(
   if (mainThreadInbox) {
     registerOwnerMessageSource(inbox.inbox.sources);
     const loop = inbox.loop;
-    if (loop) wakeInbox = () => loop.wake();
+    if (loop) {
+      wakeInbox = () => loop.wake();
+      options.projectGithub?.onHeard(wakeInbox);
+    }
   }
   const reminderInbox = mainThreadInbox?.reminders;
   if (reminderInbox) {
@@ -1983,7 +1986,7 @@ export async function createProductionHttpComposition(
     gatewayV2,
     files,
     ...(options.projectGithub
-      ? { githubEvents: githubEvents(options.projectGithub, () => wakeInbox()) }
+      ? { githubEvents: options.projectGithub.receive.bind(options.projectGithub) }
       : {}),
     devices: {
       service: pairedDevices,
