@@ -19,7 +19,6 @@ public struct MacDriverAnswer: Sendable, Equatable {
 public struct MacWindow: Sendable, Equatable {
     public let id: Int
     public let pid: Int
-    public let title: String
     public let frame: MacFrame
 
     public init?(_ value: DeviceActionValue) {
@@ -27,7 +26,6 @@ public struct MacWindow: Sendable, Equatable {
         let bounds = object["bounds"]?.object
         self.id = id
         self.pid = pid
-        title = object["title"]?.string ?? ""
         frame = MacFrame(x: bounds?["x"]?.number ?? 0, y: bounds?["y"]?.number ?? 0, width: bounds?["width"]?.number ?? 0, height: bounds?["height"]?.number ?? 0)
     }
 }
@@ -66,6 +64,7 @@ public struct MacElement: Sendable, Equatable {
 public extension MacDriverAnswer {
     var windows: [MacWindow] { items("windows").compactMap(MacWindow.init) }
     var elements: [MacElement] { items("elements").compactMap(MacElement.init) }
+    var windowTitle: String? { elements.first { $0.role == "AXWindow" }?.label }
 
     private func items(_ key: String) -> [DeviceActionValue] {
         guard case let .array(items)? = details[key] else { return [] }

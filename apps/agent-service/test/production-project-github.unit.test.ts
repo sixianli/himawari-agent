@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { GithubApp } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
-import { githubEvents, productionProjectGithub } from "../src/production-project-github.js";
+import { type ProjectGithub, productionProjectGithub } from "../src/production-project-github.js";
 
 const PEM = Buffer.from(
   generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({
@@ -52,11 +52,13 @@ const SETTINGS = { secretRef: "projects-github", appId: "4242", requestTimeoutSe
 
 describe("[ADR-0366] 启动时接上写项目用的 GitHub 身份", () => {
   it("用配置里登记的那把私钥认通知，认了就叫醒收件箱；反向：签名不对的不认、不叫醒", async () => {
-    const { github, notified } = await configured(SETTINGS);
+    const { github: made, notified } = await configured(SETTINGS);
+    const github = made as ProjectGithub;
     let woken = 0;
-    const events = githubEvents(github as NonNullable<typeof github>, () => {
+    github.onHeard(() => {
       woken += 1;
     });
+    const events = github.receive.bind(github);
     const body = Buffer.from(JSON.stringify({ repository: { full_name: "andy/ledger" } }));
     const same = new GithubApp({ appId: "4242", privateKey: PEM, requestTimeoutMs: 1 });
     const signed = (repository: string) =>

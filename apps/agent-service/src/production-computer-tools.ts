@@ -27,6 +27,7 @@ import {
   type UserComputers,
   type UserComputerWorkspaces,
 } from "@himawari-agent/runtime-sandbox/computers";
+import { createDataPackComputer, type DataPackComputer } from "./data-pack/pack-computer.js";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "./production-computer-place-script.js";
 import {
   COMPUTER_PLACE_SKILL_SCRIPT,
@@ -117,6 +118,7 @@ export interface ProductionComputerTools {
   placeSkill?(input: ProductionComputerPlaceSkillInput): Promise<string>;
   computerPath?(hostPath: string): string | null;
   readonly files?: ProductionComputerFiles;
+  dataPack?(ownerId: string): DataPackComputer;
 }
 
 export type ProductionDraftSettled = UserComputerDraftSettleResult;
@@ -466,6 +468,13 @@ export function createProductionComputerTools(options: {
   };
   return {
     files,
+    dataPack: (ownerId) =>
+      createDataPackComputer({
+        computers: options.computers,
+        ownerId,
+        workspace: COMPUTER_WORKSPACE,
+        now: Date.now,
+      }),
     computerPath(hostPath) {
       const root = options.runtimeRoot();
       let resolved = root;

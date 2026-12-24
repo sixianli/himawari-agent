@@ -30,6 +30,7 @@ import {
 } from "./production-settings-tools.js";
 import { SKILL_WRITE_CAPABILITY_REF } from "./production-skill-writer.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
+import { PROJECT_MERGE_CAPABILITY_REF } from "./project-merge-entry.js";
 
 export type Wording = Readonly<{ zh: string; en: string; ja: string }>;
 
@@ -111,6 +112,7 @@ export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
   [BROWSER_CAPABILITY_REF, { zh: "网页操作", en: "Web action", ja: "Web 操作" }],
   [SKILL_WRITE_CAPABILITY_REF, { zh: "技能", en: "Skill", ja: "スキル" }],
   [FILE_CHANGE_CAPABILITY_REF, { zh: "文件", en: "File", ja: "ファイル" }],
+  [PROJECT_MERGE_CAPABILITY_REF, { zh: "合进去的改动", en: "Merged change", ja: "取り込んだ変更" }],
 ]);
 
 export const ACTION_REMOVES_THING: ReadonlySet<string> = new Set([

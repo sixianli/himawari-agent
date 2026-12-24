@@ -8,6 +8,7 @@ import {
   MEMORY_SAVED_EVENT,
   OWED_ABILITY_EVENT,
   OWED_REVIEW_BACKFILL,
+  ownerLocalTimeForModel,
   PERCEPTION_EPISODE_EVENT,
   REMINDER_DUE_EVENT,
   REVIEW_DUE_EVENT,
@@ -17,6 +18,7 @@ import {
   SUBTHREAD_EVENT,
   TIME_ZONE_CHANGED_EVENT,
 } from "@himawari-agent/prompt-catalog";
+
 import { describe, expect, it } from "vitest";
 import { inboxEventTitles, runQuestion, runTopic } from "../src/developer-screens/run-titles.js";
 import { clip, INBOX_SUMMARY_CHARACTERS } from "../src/production-inbox.js";
@@ -106,17 +108,19 @@ describe("titles of background runs on the developer screens", () => {
     expect(
       titled("新存下的记忆", renderPrompt(MEMORY_SAVED_EVENT, { number: "42", time: "09:00" })),
     ).toBe("新存下的记忆：第 42 条");
-    expect(
-      titled(
-        "手机感知到的一段经历",
-        renderPrompt(PERCEPTION_EPISODE_EVENT, {
-          episodeId: "e1",
-          from: "09:00",
-          to: "10:00",
-          kinds: "位置",
-        }),
-      ),
-    ).toBe("手机感知：09:00 到 10:00");
+    for (const known of [true, false])
+      expect(
+        titled(
+          "手机感知到的一段经历",
+          renderPrompt(PERCEPTION_EPISODE_EVENT, {
+            episodeId: "e1",
+            from: "09:00",
+            to: "10:00",
+            timeNote: ownerLocalTimeForModel({ known: () => known }),
+            kinds: "位置",
+          }),
+        ),
+      ).toBe("手机感知：09:00 到 10:00");
     expect(
       titled(
         "用户手里设备的时区变了",

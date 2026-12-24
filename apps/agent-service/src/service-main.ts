@@ -2868,6 +2868,7 @@ export async function startTenantRuntime(
               computers: projectParts.computers,
               now: () => clock.now(),
             }),
+            ledger: repository.actionLedger(),
             payloads,
             protector,
             clock: { now: () => clock.now() },
