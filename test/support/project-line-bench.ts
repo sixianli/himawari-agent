@@ -133,7 +133,10 @@ export interface ProjectLineBench {
   send(text: string, doneWhen?: readonly string[]): Promise<unknown>;
   readonly approvals: readonly ProjectApproval[];
   onlineCall(args?: Record<string, unknown>, runId?: string): Promise<RuntimeToolInvocation>;
-  use(invocation: RuntimeToolInvocation): Promise<RuntimeToolExecutionResult>;
+  use(
+    invocation: RuntimeToolInvocation,
+    options?: { readonly tellFirst: boolean },
+  ): Promise<RuntimeToolExecutionResult>;
   online(args?: Record<string, unknown>): Promise<string>;
   cards(): Promise<readonly GovernedApprovalRequest[]>;
   answerCard(card: GovernedApprovalRequest, decision: "approved" | "denied"): Promise<void>;
@@ -814,9 +817,9 @@ export async function projectLineBench(
       } as never,
     };
   };
-  const use = async (invocation: RuntimeToolInvocation) => {
+  const use: ProjectLineBench["use"] = async (invocation, options = { tellFirst: false }) => {
     await live.tools.listAuthorized(invocation.runId, []);
-    const result = await live.tools.execute(invocation, {});
+    const result = await live.tools.execute(invocation, options);
     if (result.outcome === "succeeded") letChatAnswer();
     return result;
   };

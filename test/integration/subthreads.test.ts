@@ -39,6 +39,7 @@ import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-su
 import {
   PROCESS_ACTIVITY_FALLBACK_ICON,
   renderPrompt,
+  SUBTHREAD_APPROVAL_WAITING,
   SUBTHREAD_MESSAGES_PREFACE,
   SUBTHREAD_STOPPED_BY_OWNER,
   TOOL_ACTIVITY_ICON_PARAMETER_NAME,
@@ -218,6 +219,7 @@ describe("subthreads opened by the main conversation", () => {
       conversation: (runId) => subthreads.conversation(runId),
     });
     const reportedOrphans: string[] = [];
+    const saidBeforeStopping = new Map<string, readonly string[]>();
     const owner = new TravellingOwner();
     const subthreads: ProductionSubthreads = new ProductionSubthreads({
       timeZone: owner,
@@ -229,6 +231,9 @@ describe("subthreads opened by the main conversation", () => {
       tasks,
       externalContent,
       runSources,
+      account: async (runId) => ({
+        said: (saidBeforeStopping.get(runId) ?? []).map((text, timestamp) => ({ timestamp, text })),
+      }),
       threadOf: async (runId) => (await runSources.read(createRunId(runId)))?.threadId,
       payloads,
       protector,
@@ -657,6 +662,7 @@ describe("subthreads opened by the main conversation", () => {
       cancelFailures,
       stopped,
       setRunStatus,
+      saidBeforeStopping,
       steering,
       newWorker,
       setNow,
@@ -2953,6 +2959,41 @@ describe("subthreads opened by the main conversation", () => {
     await f.worker.claim();
     expect(f.query("SELECT approval_run_id FROM subthreads")).toEqual([{ approval_run_id: null }]);
     expect(continues()).toEqual([{ n: 1 }]);
+  });
+
+  it("[I-261223-74o2] hands the main conversation what a subthread already found each time it stops for the owner, and says nothing extra when it found nothing", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const first = await f.started(opened.subthread);
+    f.setRunStatus(first.runId, "awaiting_approval");
+    expect(await first.handled).toMatchObject({ status: "done", result: "handled" });
+    const events = async () =>
+      Promise.all(
+        f
+          .query<{ summary_ref: string }>(
+            "SELECT summary_ref FROM inbox_events WHERE source_ref LIKE 'approval:%' ORDER BY rowid",
+          )
+          .map(({ summary_ref }) => f.text(summary_ref)),
+      );
+    const stops = () =>
+      f.subthreads.awaitingApproval({ threadId: opened.subthread, runId: first.runId });
+    expect(await events()).toHaveLength(1);
+    expect((await events())[0]).toContain(SUBTHREAD_APPROVAL_WAITING.text);
+    expect((await events())[0]).not.toContain("它停下之前写下的结果");
+    await stops();
+    expect(await events()).toHaveLength(1);
+
+    f.saidBeforeStopping.set(first.runId, ["前两家没有票。"]);
+    await stops();
+    await stops();
+    expect(await events()).toHaveLength(2);
+    expect((await events())[1]).toContain("前两家没有票。");
+
+    f.saidBeforeStopping.set(first.runId, ["前两家没有票。", "第三家有票，要登录才能订。"]);
+    await stops();
+    expect(await events()).toHaveLength(3);
+    expect((await events())[2]).toContain("前两家没有票。\n\n第三家有票，要登录才能订。");
   });
 
   it("[ADR-0285] turns the owner's answer to an approval card into one inbox row, then carries the subthread on", async () => {

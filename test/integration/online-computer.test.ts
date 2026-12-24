@@ -2,6 +2,7 @@ import { access, readFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import { RESULTS_NOT_TOLD } from "@himawari-agent/application";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   heard,
@@ -243,6 +244,29 @@ describe("能上网的电脑从派活到收掉（真的 Pi 程序、真的任务
     expect(card?.display?.bodyPreview).toContain("主人体检结果不好");
     if (card) await bench.answerCard(card, "denied");
     expect(await bench.use(insisted)).toMatchObject({ outcome: "failed" });
+    expect(bench.query("SELECT 1 FROM projects")).toEqual([]);
+  });
+
+  it("还有查到的结果没告诉主人：弹卡之前先退回去说，说完再问", async () => {
+    await bench.putInWorkspace("合同.txt", "月租 9 万");
+    bench.carries = ({ outgoing }) => outgoing.content.includes("体检结果");
+    const carrying = { background: "主人体检结果不好" };
+    const briefRun = await bench.heldRun();
+    await bench.use(await bench.onlineCall(carrying, briefRun));
+    const asks = [
+      { args: { files: ["合同.txt"], sites: ["rent.example.com"] }, runId: await bench.heldRun() },
+      { args: carrying, runId: briefRun },
+    ];
+    for (const { args, runId } of asks)
+      expect(
+        await bench.use(await bench.onlineCall(args, runId), { tellFirst: true }),
+      ).toMatchObject({ outcome: "failed", errorCode: RESULTS_NOT_TOLD });
+    expect(await bench.cards()).toEqual([]);
+    for (const { args, runId } of asks)
+      expect(await bench.use(await bench.onlineCall(args, runId))).toMatchObject({
+        outcome: "awaiting_approval",
+      });
+    expect(await bench.cards()).toHaveLength(2);
     expect(bench.query("SELECT 1 FROM projects")).toEqual([]);
   });
 
