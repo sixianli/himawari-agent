@@ -275,9 +275,9 @@
     "reason": "花到上限以后再调用工具不执行，返回这句固定说明（ADR 0369 决定 5）"
   },
   "chat.runtime-environment.device-now": {
-    "sha256": "a9a28a05adf7e571cfecad574f3c1eab1e30e1ad470c2a63994711fb6314c7bb",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "4d3be74b99040730ba87c58ec9d14bb0e2e7b25b6c8987f1781d518d225265f2",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "chat.runtime-environment.fetch": {
     "sha256": "73974a08ac6df3a5261dd39a1c6ea5f947c37373d21b8d6b7ac93a3c24a97433",
@@ -2210,9 +2210,9 @@
     "reason": "条件任务说明直接写清 created_by 三个值的意思：PR 1376 删了 scheduled_task_create 对 self 的解释，这里原来指过去"
   },
   "tools.device-action": {
-    "sha256": "ae051ba87239e9cc8d8a1a84f7efbdfaad40e45f811df92a71fb968d0ea29b9d",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "4d14a189d45d72f7e11622fe1cfb2c59f64f2fd6baf54f5710ccc008f53bc509",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.device-action.action": {
     "sha256": "1c0a39432b9056d8e87471848502835a32a47a802feb20cc04613960800249ac",
@@ -2350,9 +2350,9 @@
     "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "tools.perception-read": {
-    "sha256": "e708612764ba069df94a80691312095cb4c70436c267be1320fa86c6d05ee3fa",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "bde8deed9f9b31a1e60a34796597f18f1a36c475a52fe4a5e700b5201c4187b6",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.perception-read.detail": {
     "sha256": "e48ec6bd6de645c7fe4c3e522dc0e344e69ca80a55226ba21599317426f2273d",
@@ -2680,9 +2680,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.health-read": {
-    "sha256": "dcbd0c36c3789c73a8baf7d6aaae202138b535613d4db6c5ea4d080c17a8ee48",
-    "changedIn": "健康页重做",
-    "reason": "新增 health.read：当场读 iPhone 健康细节、不存"
+    "sha256": "1c754ba3c45a6e1b3ffb908078510afa25d285648abda8831d31012b5e5cec2a",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.result.device-action.usage.home-control": {
     "sha256": "019ac8182fa7427aba5bd7784cb667e94d77cbfeb70389ea8baa002518976ff8",
@@ -2703,6 +2703,36 @@
     "sha256": "c22cdde8beb14daa8c158e308cde9f63623a2134cebd410cbb7a6afe84918090",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.result.health-read.fallback": {
+    "sha256": "1c14d309768d42c7c1f901b6280c67f2fe5195e28a970b56ece83cbec8941cf5",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.no-fallback": {
+    "sha256": "feaca8fa870d3b1b3f8ff423e8d87c388ba869337ec3638c6f925c18dfd6c5d5",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.switched-off": {
+    "sha256": "f373847f69ba9ccc06cdbe06e087084a6e0eefd65d2409eccdb2fa27c7583482",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.unreadable-failed": {
+    "sha256": "25c690c6ea0b75c53d069cad5b19ecb94b0a937148e2f075f64fe519de3fa8e6",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.unreadable-locked": {
+    "sha256": "19352f0cbc5b5418d5f12cfcdea7f387cd7c3c4270b5fe02736f345479855895",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.unreadable-offline": {
+    "sha256": "d541ddb42f3e6b8629a8bdf4efe5c940e2210327f755b01c1f39eb433f661074",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.result.mail-read.rejected": {
     "sha256": "2483d17f8d376af5a389b98b74c068119b99c7eee8985f7455088fc1fe1805bb",
@@ -2730,9 +2760,9 @@
     "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "tools.result.perception-read.empty": {
-    "sha256": "76fe0f7c7b57006bc3ec76c1eb73899932601000f78981f504e0a178e2a0895c",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "927e2d8d94b91dd5e3eb4fc5b0998769cb7a44511084d2e3c5ca090977816eb9",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.result.perception-read.hidden": {
     "sha256": "d0b2618448acf1ff40d7546a3cf2a4655d7eb31f9edcd9cedba3b47150cd513e",
@@ -2760,9 +2790,9 @@
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
   "tools.result.perception-read.unknown-kinds": {
-    "sha256": "294baa8c4aa5e03e4936868d437fcf7ff36d63be58f2c3ff0a8f6ebf37fb9091",
-    "changedIn": "I-130",
-    "reason": "新增 location.current、device.status 两个现读动作；perception_read 只列有客户端在产生的种类"
+    "sha256": "b4f4f04e5e696a8e6df032f9184c62d29501f672a51507e56cf37c3369c85030",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.result.project.rejected": {
     "sha256": "3aee718acdc0b558c37df4fad6240ec0ecd7266f8c31617d140bdabcb1de9d73",
@@ -3068,5 +3098,35 @@
     "sha256": "c625d0a7604c1c9fbdd5721c4ad6d0e1481c6612a656d5435b899010d4333968",
     "changedIn": "ADR 0319",
     "reason": "主人打“不该做”的原话和理由放进主对话最后一条消息，避免同类的话再说"
+  },
+  "view.asked": {
+    "sha256": "7ce551257e15cbfa9b9067d1f0e1cfa4846157034f85ccd442ad5099059f2ca3",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.before": {
+    "sha256": "1c87843a95981be982879fd2218016050f11430208216b2791fd909f830e5c13",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.eye": {
+    "sha256": "8c2fa377b2989cfd4245472f0adb9f82236965f5aa6ca579bc602830a5e03dd3",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.known": {
+    "sha256": "ee40f9790ec177d31df56dfc72f199d49b3d8950e0d102760500283493f4e173",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.think": {
+    "sha256": "06c7172930d14dfbfed49f88095a48dbb72891761c99f5203d77a314ad51c3e4",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "voice.sight-question": {
+    "sha256": "63b975de31da843db873485a13b4a33f5b6c54f1f8619c4a1486d30775eb594a",
+    "changedIn": "ADR 0401",
+    "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
   }
 }

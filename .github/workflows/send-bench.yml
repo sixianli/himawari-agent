@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: send-bench-${{ github.ref }}
+  group: send-bench-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 defaults:
   run:
