@@ -368,7 +368,7 @@ describe.skipIf(!(CAP_USD > 0))(
       const samples = allSamples.filter((_, index) => index % SHARDS === SHARD);
       const share =
         (openings.length + questionsIn(samples)) / (allOpenings.length + questionsIn(allSamples));
-      client = modelClient(CAP_USD * share);
+      client = modelClient(share > 0 ? CAP_USD * share : CAP_USD);
       let stopped: string | null = null;
       try {
         await inTurns(openings, QUESTIONS_AT_ONCE, async (question) => {
