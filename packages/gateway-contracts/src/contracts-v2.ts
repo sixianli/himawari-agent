@@ -3330,6 +3330,7 @@ const approvalDisplaySchema = object({
       threadTitle: nullable(approvalDisplayText(121)),
       task: nullable(approvalDisplayText(129)),
       subthread: nullable(approvalDisplayText(21)),
+      chatApp: nullable(approvalDisplayText(64)),
     }),
   ),
   card: nullable(

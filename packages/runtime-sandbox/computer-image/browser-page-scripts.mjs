@@ -737,6 +737,24 @@ export function upwards() {
   return nodes;
 }
 
+export function onceDrawn(limitMs) {
+  if (performance.getEntriesByType("paint").length > 0) return null;
+  const { domInteractive: readAt = 0 } = performance.getEntriesByType("navigation")[0] ?? {};
+  const left = readAt === 0 ? limitMs : readAt + limitMs - performance.now();
+  if (left <= 0) return null;
+  return new Promise((resolve) => {
+    const observer = new PerformanceObserver(() => {
+      observer.disconnect();
+      resolve(null);
+    });
+    observer.observe({ type: "paint", buffered: true });
+    setTimeout(() => {
+      observer.disconnect();
+      resolve(null);
+    }, left);
+  });
+}
+
 export function insideFrame(element) {
   const box = element.getBoundingClientRect();
   const style = getComputedStyle(element);

@@ -644,6 +644,8 @@ describe("Thread Gateway v3 contracts", () => {
                 },
               ],
               letters: [{ mailId: "own-mail:one", sender: "owner" }],
+              fromChatApp: "LINE",
+              sentToChatApp: null,
             },
           ],
           runs: [

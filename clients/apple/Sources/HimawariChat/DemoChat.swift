@@ -393,6 +393,27 @@ public enum DemoChatFixtures {
         )
     }
 
+    static let lineRunId = "run:line:demo-mail"
+
+    public static func fromLine() -> DemoChatState {
+        let start = todayAt(18, 20)
+        var asked = message("m1", 1, role: "owner", runId: "run:line:demo-invite", at: start)
+        var answered = message("m2", 2, role: "agent", runId: "run:line:demo-invite", at: start.addingTimeInterval(20))
+        var mail = message("m3", 3, role: "owner", runId: lineRunId, at: start.addingTimeInterval(120))
+        asked["fromChatApp"] = "LINE"
+        answered["sentToChatApp"] = "LINE"
+        mail["fromChatApp"] = "LINE"
+        return osaka(
+            messages: [asked, answered, mail],
+            runs: [("run:line:demo-invite", "completed"), (lineRunId, "awaiting_approval")],
+            texts: [
+                "text:m1": "周六 7 点，银座那家寿司，四个人，来不来？",
+                "text:m2": "你周六 6 点前都空着，7 点能去。从你家过去大约 25 分钟。要我记进日历吗？",
+                "text:m3": "给寿司店写信，订周六 7 点，四位",
+            ]
+        )
+    }
+
     public static let bookingRunId = "run:own:demo-booking"
 
     public static func booking() -> DemoChatState {
