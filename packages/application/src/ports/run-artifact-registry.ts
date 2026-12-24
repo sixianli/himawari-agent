@@ -275,7 +275,7 @@ export const RUN_ARTIFACT_KINDS = {
     purpose: "context",
     prefix: "context-external-content:",
     retention: "permanent",
-    reader: "线程或工作区级的外来内容标记，后面的轮次都读（context-external-content.ts）",
+    reader: "线程、工作区或一轮的外来内容标记，后面的轮次都读（context-external-content.ts）",
   },
   "model-release-call": {
     purpose: "context",

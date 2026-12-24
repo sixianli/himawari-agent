@@ -4,7 +4,7 @@ private struct GatewayEnvelopeOf<Payload: Decodable>: Decodable {
     let payload: Payload
 }
 
-private func gatewayPayload<Payload: Decodable>(_ type: Payload.Type, from data: Data) throws -> Payload {
+func gatewayPayload<Payload: Decodable>(_ type: Payload.Type, from data: Data) throws -> Payload {
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .custom(DeviceAPI.timestamp)
     return try decoder.decode(GatewayEnvelopeOf<Payload>.self, from: data).payload

@@ -96,6 +96,13 @@
       "benchmark": ["https://help.openai.com/en/articles/8590148-memory-faq"]
     },
     {
+      "id": "skills",
+      "group": "own",
+      "goal": "G2",
+      "why": "你教 Himawari 的做法和它自带的做法，紧跟在记忆下面；有技能才显示（ADR 0368 定内容，ADR 0385 决定 2 把入口从“个性化”挪到总页第一组）",
+      "benchmark": ["https://support.google.com/gemini/answer/17094296"]
+    },
+    {
       "id": "files",
       "group": "own",
       "goal": "G1",

@@ -278,3 +278,49 @@ struct Store {
     }),
   ).toHaveLength(1);
 });
+
+const demoScenes = (declared, taken) =>
+  `enum DemoScene: String {\n    case chat, her, herSkills\n${declared}}\nfunc hidden(_ scene: DemoScene) -> Bool {\n    switch scene {\n    case .chat: false\n    case .her, .herSkills${taken}: true\n    }\n}\n`;
+
+it("[I-112] fails the 2026-12-24 merge that brought back a scene another branch had deleted", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "swift-names-"));
+  const git = (...args) =>
+    execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...args]);
+  const write = (source) => writeFileSync(path.join(root, "Sources/DemoScenes.swift"), source);
+  const check = () => {
+    const { status, stderr } = spawnSync("node", [script, root], { encoding: "utf8" });
+    return { status, reported: stderr.match(/^SWIFT_NAMES_CASE \S+ \S+/gmu) };
+  };
+  const evals = '    case herDeveloperEvals = "next-14-her-developer-evals"\n';
+  try {
+    for (const directory of ["Sources", "App", "Tests"]) mkdirSync(path.join(root, directory));
+    git("init", "--quiet");
+    write(demoScenes(evals, ", .herDeveloperEvals"));
+    git("add", ".");
+    git("commit", "--quiet", "--message", "one");
+    expect(check()).toEqual({ status: 0, reported: null });
+
+    write(demoScenes("", ", .herDeveloperEvals"));
+    expect(check()).toEqual({
+      status: 1,
+      reported: ["SWIFT_NAMES_CASE Sources/DemoScenes.swift:7 .herDeveloperEvals"],
+    });
+
+    write(demoScenes("", ""));
+    expect(check()).toEqual({ status: 0, reported: null });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("leaves Apple's own cases alone when one shares its name with a case we once had", () => {
+  expect(
+    found(
+      {
+        "Sources/HimawariChat/Drag.swift":
+          "enum Upload { case changed, sent }\nfunc moved(_ touch: UIGestureRecognizer) {\n    switch touch.state {\n    case .began, .changed: grow()\n    case .ended: settle()\n    default: break\n    }\n}\nlet face = Font.system(size: 12, weight: .medium)\n",
+      },
+      { onceCases: ["began", "medium"] },
+    ).filter((problem) => problem.startsWith("case ")),
+  ).toEqual([]);
+});

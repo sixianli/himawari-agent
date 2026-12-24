@@ -34,6 +34,12 @@ public struct HerPage: View {
     enum Page: Hashable {
         case memory
         case settings
+        case skills
+        case skill(String)
+        case skillText(String)
+        case skillFile(String, String)
+        case skillVersions(String)
+        case skillVersion(String, Int)
         case personalization
         case notifications
         case voice
@@ -92,6 +98,12 @@ public struct HerPage: View {
             switch self {
             case .memory: "memory"
             case .settings: "settings"
+            case .skills: "skills"
+            case .skill: "skill"
+            case .skillText: "skill-text"
+            case .skillFile: "skill-file"
+            case .skillVersions: "skill-versions"
+            case .skillVersion: "skill-version"
             case .personalization: "personalization"
             case .notifications: "notifications"
             case .voice: "voice"
@@ -151,6 +163,7 @@ public struct HerPage: View {
 
     @State private var settings: SettingsStore
     @State private var memory: MemoryStore
+    @State private var skills: SkillsStore
     @State private var quietHours: QuietHoursStore
     @State private var timers: TimersStore
     @State private var mailbox: MailboxStore
@@ -212,6 +225,7 @@ public struct HerPage: View {
         server = api.http.currentCredentials?.origin.absoluteString
         _settings = State(initialValue: SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey)))
         _memory = State(initialValue: MemoryStore(gateway: gateway))
+        _skills = State(initialValue: SkillsStore(gateway: gateway))
         _quietHours = State(initialValue: QuietHoursStore(gateway: gateway))
         _timers = State(initialValue: TimersStore(gateway: gateway))
         _mailbox = State(initialValue: MailboxStore(gateway: gateway))
@@ -264,9 +278,10 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), tasks: AnyView? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, path: [Page] = [], opening: HerOpening? = nil) {
+    init(settings: SettingsStore, memory: MemoryStore, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), tasks: AnyView? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, path: [Page] = [], opening: HerOpening? = nil) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
+        _skills = State(initialValue: skills ?? SkillsStore(shelf: nil))
         _quietHours = State(initialValue: quietHours)
         _timers = State(initialValue: timers ?? TimersStore(timers: nil))
         _doneActions = State(initialValue: doneActions ?? DoneActionsStore(snapshot: nil))
@@ -407,6 +422,7 @@ public struct HerPage: View {
     private func page(_ entry: HerEntry) -> Page {
         switch entry {
         case .memory: .memory
+        case .skills: .skills
         case .settings: .settings
         case .files: .files
         case .tasks: .tasks
@@ -429,6 +445,7 @@ public struct HerPage: View {
     private func isAvailable(_ entry: HerEntry) -> Bool {
         switch entry {
         case .files: files.available
+        case .skills: !skills.skills.isEmpty
         case .tasks: tasks != nil
         case .memory, .settings, .personalization, .notifications, .noMoreAsking, .yourData, .devices, .about: true
         case .timers: timers.phase != .unsupported
@@ -469,6 +486,8 @@ public struct HerPage: View {
                 rulesShownElsewhere: Set(quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion:
+            SkillPages(store: skills, page: page, talk: talk) { path.leave(page) }
         case .notifications:
             NotificationsPage(store: quietHours) { path.leave(page) }
         case .agent(let id):
@@ -609,6 +628,7 @@ public struct HerPage: View {
     private func load() async {
         async let settingsLoaded: Void = settings.load()
         async let memoryLoaded: Void = memory.load()
+        async let skillsLoaded: Void = skills.load()
         async let quietLoaded: Void = quietHours.load()
         async let timersLoaded: Void = timers.load()
         async let mailboxLoaded: Void = mailbox.load()
@@ -620,6 +640,6 @@ public struct HerPage: View {
         async let developerLoaded: Void = developer.load()
         await actions?.refresh()
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
     }
 }

@@ -21,6 +21,7 @@ public enum IconName: String, CaseIterable, Sendable {
     case arrowUpRight = "arrow-up-right"
     case bell
     case bolt
+    case book
     case brain
     case brandSafari = "brand-safari"
     case brandSafariLarge = "brand-safari-large"
@@ -158,6 +159,7 @@ public enum IconName: String, CaseIterable, Sendable {
         case .arrowUpRight: "arrow.up.right"
         case .bell: "bell"
         case .bolt: "bolt"
+        case .book: "book"
         case .brain: "brain"
         case .brandSafari: "safari"
         case .brandSafariLarge: "safari"

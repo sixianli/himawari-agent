@@ -99,6 +99,10 @@ import {
   type ProductionServerStatusControl,
 } from "./production-server-status-control.js";
 import {
+  PRODUCTION_SKILL_OPERATIONS,
+  type ProductionSkillControl,
+} from "./production-skill-control.js";
+import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
   type ProductionSpokenDecisions,
 } from "./production-spoken-decisions.js";
@@ -170,6 +174,7 @@ export function createProductionApprovalGateway(options: {
   readonly timerControl?: Pick<ProductionTimerControl, "query" | "execute">;
   readonly mailboxControl?: Pick<ProductionMailboxControl, "query" | "execute">;
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
+  readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
   readonly spokenControl?: Pick<ProductionSpokenDecisions, "query" | "execute">;
   readonly onApprovalResolved?: (approval: ApprovalRequest) => Promise<void>;
   readonly approvalOrigin?: (threadId: string) => Promise<ApprovalDisplayOrigin | null>;
@@ -261,7 +266,10 @@ export function createProductionApprovalGateway(options: {
                                                           query,
                                                           context?.authentication,
                                                         )
-                                                      : searchAuthorization.query(query),
+                                                      : query.type.startsWith("skills.") &&
+                                                          options.skillControl
+                                                        ? options.skillControl.query(query)
+                                                        : searchAuthorization.query(query),
       async *subscribe({ authentication, signal }) {
         let previous: string | undefined;
         while (!signal?.aborted) {
@@ -397,6 +405,8 @@ export function createProductionApprovalGateway(options: {
           return options.mailboxControl.execute(command);
         if (command.type.startsWith("actions.") && options.actionControl)
           return options.actionControl.execute(command, authentication);
+        if (command.type.startsWith("skills.") && options.skillControl)
+          return options.skillControl.execute(command);
         if (command.type.startsWith("app.") && options.appReportControl)
           return options.appReportControl.execute(command);
         return searchAuthorization.set(command, options.executionAuthority());
@@ -449,6 +459,7 @@ export function createProductionApprovalGateway(options: {
       ...(options.timerControl ? PRODUCTION_TIMER_OPERATIONS : []),
       ...(options.mailboxControl ? PRODUCTION_MAILBOX_OPERATIONS : []),
       ...(options.actionControl ? PRODUCTION_ACTION_OPERATIONS : []),
+      ...(options.skillControl ? PRODUCTION_SKILL_OPERATIONS : []),
       ...(options.spokenControl ? PRODUCTION_SPOKEN_DECISION_OPERATIONS : []),
     ],
     reads,

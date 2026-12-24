@@ -197,6 +197,8 @@
 "chat.model.reason.quotaExceeded" = "支払いか枠切れ";
 "chat.model.reason.refused" = "利用拒否、よくあるのはプランの期限切れ";
 "chat.model.reason.gone" = "提供終了";
+"chat.skill.saved" = "スキル「%@」として保存しました";
+"chat.skill.changed" = "スキル「%@」を直しました（バージョン %d）";
 "process.file.writing" = "書いています";
 "process.file.open" = "書けた部分を開きます";
 "held.bar" = "%1$d 秒後に %2$d 件を送ります";

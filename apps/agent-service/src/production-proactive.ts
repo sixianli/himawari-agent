@@ -323,6 +323,10 @@ export class ProductionProactive {
     return this.#mail.searchMail(query, limit, signal, account, pageToken);
   }
 
+  mailAccounts() {
+    return this.#mail.accounts();
+  }
+
   async connectedMailAddresses(): Promise<readonly string[]> {
     return (await this.#mail.accounts())
       .filter(({ status }) => status === "connected")
