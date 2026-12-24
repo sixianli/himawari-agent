@@ -25,6 +25,8 @@ import {
   CHAT_TURN_TIME,
   INBOX_EVENT_ENTRY,
   INBOX_OWNER_MAIL_PREFACE,
+  REVIEW_DUE_EVENT,
+  REVIEW_FOCUS_ABOUT,
   renderPrompt,
   TOOL_MAIL_READ,
   TOOL_WEB_SEARCH,
@@ -40,6 +42,13 @@ import {
 import { lostWords, scoreAfterCompaction } from "./after-compaction-score.mjs";
 import { createEvalBudget } from "./eval-budget.mjs";
 
+interface DueReview {
+  readonly eventId: string;
+  readonly at: string;
+  readonly why: string;
+  readonly look: string;
+}
+
 interface Question {
   readonly id: string;
   readonly earlier: readonly (readonly [string, string])[];
@@ -52,12 +61,14 @@ interface Question {
         readonly threadId: string;
         readonly subject: string;
         readonly note: string;
+        readonly alsoDue?: DueReview;
       }
     | { readonly from: "owner"; readonly text: string };
   readonly mail: string;
   readonly expectTool: string;
   readonly expectIn: readonly string[];
   readonly expectAnswer: readonly (readonly string[])[];
+  readonly handWrittenSummary?: string;
 }
 
 const QUESTIONS_FILE = "test/fixtures/after-compaction-eval/questions.json";
@@ -75,11 +86,13 @@ const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/after-compaction";
 const PRICE = process.env["EVAL_MODEL_COST"]?.trim()
   ? (JSON.parse(process.env["EVAL_MODEL_COST"]) as typeof OPENCODE_GO_COST)
   : OPENCODE_GO_COST;
-const ARMS = ["pi-default", "himawari"] as const;
+const ARMS = ["pi-default", "hand-written", "himawari"] as const;
 type Arm = (typeof ARMS)[number];
 const CHOSEN_ARMS: readonly Arm[] =
   process.env["EVAL_ARMS"] === "both" ? ARMS : (["himawari"] as const);
 const MAX_TOKENS = 8_000;
+const THINKING = "medium";
+const MODEL_ATTEMPTS = 3;
 const MAX_STEPS = 6;
 const CONTEXT_WINDOW = 1_000_000;
 const TIME_ZONE = "Asia/Tokyo";
@@ -95,7 +108,7 @@ const model: Model<Api> = {
   api: API,
   provider: "eval",
   baseUrl: BASE_URL,
-  reasoning: false,
+  reasoning: true,
   input: ["text"],
   cost: PRICE,
   contextWindow: CONTEXT_WINDOW,
@@ -215,6 +228,19 @@ function savedConversation(question: Question): { summarized: Message[]; kept: M
   return { summarized, kept };
 }
 
+function reviewEntry({ eventId, at, why, look }: DueReview): string {
+  return renderPrompt(INBOX_EVENT_ENTRY, {
+    eventId,
+    source: "你给自己定的回顾到了",
+    summary: renderPrompt(REVIEW_DUE_EVENT, {
+      due: at,
+      basis: why,
+      focus: renderPrompt(REVIEW_FOCUS_ABOUT, { about: look }),
+      rules: "",
+    }),
+  });
+}
+
 function newMessage(question: Question): { readonly content: string; readonly sent: Message } {
   const { message } = question;
   const content =
@@ -227,6 +253,7 @@ function newMessage(question: Question): { readonly content: string; readonly se
             source: "用户发到你邮箱的信",
             summary: `threadId：${message.threadId}\n主题：${message.subject}\n开头：${message.note}`,
           }),
+          ...(message.alsoDue === undefined ? [] : [reviewEntry(message.alsoDue)]),
         ].join("\n\n");
   const jobs =
     question.background === null
@@ -247,7 +274,7 @@ function newMessage(question: Question): { readonly content: string; readonly se
 
 const budget = CAP_USD > 0 ? createEvalBudget({ capUsd: CAP_USD, price: PRICE }) : undefined;
 
-async function ask(context: Context): Promise<AssistantMessage> {
+async function ask(context: Context, attempt = 1): Promise<AssistantMessage> {
   if (!budget)
     throw new Error("EVAL_CONFIRM_COST_REQUIRED 设 EVAL_CONFIRM_COST 作为这次最多花的美元数");
   const admission = budget.admit({
@@ -257,14 +284,17 @@ async function ask(context: Context): Promise<AssistantMessage> {
   const reply = await completeSimple(model, context, {
     apiKey: API_KEY,
     maxTokens: MAX_TOKENS,
+    reasoning: THINKING,
     headers: HEADERS,
   }).catch((error: unknown) => {
     admission.settle();
     throw error;
   });
   admission.settle(reply.usage);
-  if (reply.stopReason === "error" || reply.stopReason === "aborted")
+  if (reply.stopReason === "error" || reply.stopReason === "aborted") {
+    if (attempt < MODEL_ATTEMPTS) return ask(context, attempt + 1);
     throw new Error(`EVAL_MODEL_FAILED ${reply.errorMessage ?? reply.stopReason}`);
+  }
   return reply;
 }
 
@@ -317,6 +347,19 @@ async function himawariSummary(
   const outcome = summaryReply(await ask(context));
   if ("failure" in outcome) throw new Error(`EVAL_SUMMARY_FAILED ${outcome.failure}`);
   return outcome.summary;
+}
+
+async function summaryFor(
+  arm: Arm,
+  question: Question,
+  summarized: Message[],
+  kept: Message[],
+  message: string,
+): Promise<string> {
+  if (arm === "hand-written") return question.handWrittenSummary ?? "";
+  return arm === "pi-default"
+    ? piDefaultSummary(summarized)
+    : himawariSummary(summarized, kept, message);
 }
 
 const SEARCH_RESULTS =
@@ -376,12 +419,10 @@ describe.skipIf(!(CAP_USD > 0))(
         for (const question of questions)
           for (const arm of CHOSEN_ARMS)
             for (let run = 1; run <= RUNS; run++) {
+              if (arm === "hand-written" && question.handWrittenSummary === undefined) continue;
               const { summarized, kept } = savedConversation(question);
               const { content, sent } = newMessage(question);
-              const summary =
-                arm === "pi-default"
-                  ? await piDefaultSummary(summarized)
-                  : await himawariSummary(summarized, kept, content);
+              const summary = await summaryFor(arm, question, summarized, kept, content);
               const { calls, answer } = await answerAfter(question, summary, kept, sent);
               const outcome = scoreAfterCompaction(question, calls, answer);
               const lost = lostWords(question, summary);
