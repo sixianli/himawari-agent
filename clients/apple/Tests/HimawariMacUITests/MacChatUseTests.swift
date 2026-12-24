@@ -94,5 +94,39 @@ import Testing
         #expect(!screen.drop([], at: Self.middle))
         #expect(chat.drafts.draft(in: Self.threadId).attachments.isEmpty)
     }
+
+    private func pasted(_ write: (NSPasteboard) -> Void) -> [Incoming] {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        write(board)
+        return Incoming.pasted(board)
+    }
+
+    @Test func aPastedPictureOrFileIsAttachedAndPastedWordsStayWords() {
+        let bytes = Data([1, 2, 3])
+        let picture = pasted { $0.setData(bytes, forType: .png) }
+        guard case .picture(bytes)? = picture.first else {
+            Issue.record("a pasted picture was not taken")
+            return
+        }
+        let url = URL(fileURLWithPath: "/tmp/quote.txt")
+        let file = pasted { $0.writeObjects([url as NSURL]) }
+        guard case .file(let taken)? = file.first else {
+            Issue.record("a pasted file was not taken")
+            return
+        }
+        #expect(taken.lastPathComponent == "quote.txt")
+        #expect(pasted { $0.setString("14:00", forType: .string) }.isEmpty)
+    }
+
+    @Test func theToolbarSaysWhatIsHappeningAndNothingOnceItIsDone() {
+        let step = ProcessStep(id: "s", title: "查车次", icon: .train, phase: .started, startedAt: .now, endedAt: .now)
+        #expect(ChatNow.status(.working(current: step, setback: nil)) == "查车次")
+        #expect(ChatNow.status(.thinking) != nil)
+        #expect(ChatNow.status(.finished(steps: [step], seconds: 3)) == nil)
+        #expect(ChatNow.status(.stopped(steps: [step], seconds: 3)) == nil)
+        #expect(ChatNow.status(store: .demo(DemoChatFixtures.answered()), threadId: DemoChatFixtures.osakaThreadId) == nil)
+    }
 }
 #endif

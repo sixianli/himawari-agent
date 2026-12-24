@@ -6,7 +6,6 @@ approved_version: "9e5135b30144"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrN43sGVD3as8NsKdn9PjU9Z"
 approved_at: "2026-12-23T06:22:10Z"
 approved_choice: "同意,扩展先用拖的"
-implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0258-each-apple-device-plays-to-its-strength.md"
@@ -116,21 +115,21 @@ Claude 的桌面 App 把几块内容并排放在一个窗口里，原话“Every
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 侧栏还是六项，设置还没有全部移走；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 2 | 没做 | 没有三栏和记住窗口大小；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 3 | 没做 | 主窗口还用手机的字号和尺寸；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 4 | 没做 | 形象还浮在字上面，工具栏里没有状态和“后台在办”；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 5 | 没做 | 没有右边栏；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 6 | 没做 | 缺指着消息出现的按钮、右键菜单、三种带附件的做法；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 7 | 没做 | 聊天已和 iPhone 共用一份拼装，同意卡、复制进剪贴板已由 PR 1647 接通；还差步骤进右边栏和带附件，线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 8 | 没做 | 六类清单还没有共用的三栏组件；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 9 | 没做 | 设置窗口还不是这七页；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 10 | 没做 | 菜单和快捷键还没有从侧栏的清单生成；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 11 | 没做 | 还没去掉左边的形象，底边没写能按的键；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 12 | 没做 | 还没有两步的小窗口；从自己的窗口拖进真的 Chrome 也还没试过，线程“照原型重做 Mac App 界面”先试再做 | 2027-01-06 |
-| 13 | 没做 | Andy 选先只用拖的，不上架商店；还差第 12 条做完、装扩展只剩拖这一种，线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 14 | 没做 | 主窗口还不是每一页都有截图，清单里少一张也不会失败；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
-| 15 | 没做 | PR 1647 已有一条测试查复制真的进系统剪贴板；还差步骤进右边栏、拖文件两条界面测试，和设计检查那一条；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 1 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「theSidebarHoldsWhatHimawariHasInOneOrder」；`clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「approvalsAreInTheSidebarOnlyWhileSomethingWaits」 |  |
+| 2 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacColumnsTests.swift`「theUsualWindowHasRoomForAllThree」；`clients/apple/Tests/HimawariMacUITests/MacColumnsTests.swift`「aNarrowingWindowPutsTheInspectorAwayFirstAndTheSidebarAfterIt」；窗口大小由系统的 `Window` 场景记住 |  |
+| 3 | 已做 | `test/tooling/apple-design-check.test.mjs`「refuses an iPhone text size that has no Mac size, and a Mac name nothing uses」；`clients/apple/Tests/HimawariChatTests/ComposerButtonsTests.swift`「onTheMacTheUsualRowIsTheHeightOfAMacTextFieldAndThePicturesKeepTheirSize」 |  |
+| 4 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「theToolbarSaysWhatIsHappeningAndNothingOnceItIsDone」 |  |
+| 5 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「clickingTheStepsOfAnAnswerOpensThemBesideTheChat」；`test/tooling/apple-design-check.test.mjs`「rejects the iPhone composer and the page that rises from below, as the first Mac chat had them」 |  |
+| 6 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「pressingCopyOnAnAnswerPutsThatAnswerOnThePasteboard」；`clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「aFileDroppedOnTheChatBecomesAnAttachmentOfTheDraft」；`clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「aPastedPictureOrFileIsAttachedAndPastedWordsStayWords」 |  |
+| 7 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「aCopyOnTheMacReachesTheSystemPasteboard」；`clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「clickingTheStepsOfAnAnswerOpensThemBesideTheChat」；`clients/apple/Tests/HimawariMacUITests/MacChatApprovalTests.swift`「aStepWaitingForTheOwnerCanBeApprovedRightInTheMacChat」 |  |
+| 8 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacColumnsTests.swift`「aListWithItsDetailHidesTheSidebarInTheNarrowestWindowUntilTheOwnerAsksForIt」；六页都用 `ListAndDetail` |  |
+| 9 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「everySettingsPageHasItsOwnTab」 |  |
+| 10 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「theMenuShowsTheGlobalShortcutOnTalk」；`clients/apple/Tests/HimawariMacUITests/MacMainTests.swift`「withoutASignedInChatThereIsNothingToGoTo」；`test/tooling/information-architecture-check.test.mjs`「fails on the first Mac sidebar, which had no files, tasks or done actions and said nothing about it」 |  |
+| 11 | 已做 | `clients/apple/Tests/HimawariChatTests/ChatExchangeTests.swift`「anAnswerToAnEarlierQuestionIsNotMistakenForThisOne」；`clients/apple/Tests/HimawariChatTests/ChatExchangeTests.swift`「theAnswerBeingWrittenShowsWhileItIsWritten」 |  |
+| 12 | 已做 | `clients/apple/Tests/HimawariMacUITests/FolderDragSourceTests.swift`「theDraggedFolderIsTheInstalledOneAndNotACopy」；2026-12-24 在真的 Chrome 上从 App 的窗口拖进扩展页装上过 |  |
+| 13 | 已做 | 只用拖的，不上架商店：`clients/apple/Tests/HimawariMacUITests/FolderDragSourceTests.swift`「theDraggedFolderIsTheInstalledOneAndNotACopy」 |  |
+| 14 | 已做 | `test/tooling/hosted-ci-setup.test.mjs`「改了 Mac 界面才截 Mac 窗口，用同一次编译的 App，截图留得下来（ADR 0394 决定 14）」 |  |
+| 15 | 已做 | `clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「pressingCopyOnAnAnswerPutsThatAnswerOnThePasteboard」；`clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「clickingTheStepsOfAnAnswerOpensThemBesideTheChat」；`clients/apple/Tests/HimawariMacUITests/MacChatUseTests.swift`「aFileDroppedOnTheChatBecomesAnAttachmentOfTheDraft」；`test/tooling/apple-design-check.test.mjs`「rejects the iPhone composer and the page that rises from below, as the first Mac chat had them」 |  |
 
 <a id="entries"></a>
 

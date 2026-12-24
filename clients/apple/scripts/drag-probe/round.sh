@@ -33,8 +33,8 @@ tests=0
 sed 's/^log="$(mktemp)"$/log="$ROUND_RAW_LOG"/' clients/apple/scripts/mac-app-and-unit-tests.sh >"$RUNNER_TEMP/tests-with-log.sh"
 rm -rf "$derived/Logs/Test"
 HIMAWARI_UNIT_TEST_LIMIT_SECONDS=300 ROUND_RAW_LOG="$out/raw.log" bash "$RUNNER_TEMP/tests-with-log.sh" "$root" "$derived" >"$out/tests.log" 2>&1 || tests=$?
-grep -E "error:|✘|failed" "$out/tests.log" | sort -u | head -150 >"$out/errors.txt"
-cat "$out/tests.log" | grep -v "^$" | grep -vE "CoreData|picture cached" | cut -c1-300 | tail -250
+grep -E "error:|✘|failed" "$out/tests.log" | sort -u >"$out/errors.txt"
+grep -vE "^$|CoreData|picture cached" "$out/tests.log" | cut -c1-300 | tail -250
 echo "ROUND_TESTS exit=$tests" | tee "$out/result.txt"
 app="$derived/Build/Products/Debug"
 if grep -q MAC_APP_BUILT "$out/tests.log"; then
@@ -54,7 +54,7 @@ change("clients/apple/Sources/HimawariChat/ChatView.swift", "        side.open(.
 change("clients/apple/Sources/HimawariChat/Mac/MacAttaching.swift", "                    let incoming = providers.compactMap(Incoming.init)\n", "                    let incoming: [Incoming] = []\n")
 P
   xcodebuild test -workspace clients/apple/App/HimawariMac.xcworkspace -scheme HimawariMac -configuration Debug -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath "$derived" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO -only-testing:HimawariMacUITests/MacChatUseTests >"$out/without.log" 2>&1
-  echo "ROUND_WITHOUT_THE_FIXES exit=$? (three tests must fail)" | tee -a "$out/result.txt"
+  echo "ROUND_WITHOUT_THE_FIXES exit=$?" | tee -a "$out/result.txt"
   grep -E "✘|✔|error:" "$out/without.log" | sort -u | head -60 >"$out/without.txt"
   git checkout -q -- clients/apple/Sources
   touch "$RUNNER_TEMP/proved"
