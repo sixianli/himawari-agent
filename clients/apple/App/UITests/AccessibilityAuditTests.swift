@@ -86,6 +86,7 @@ final class AccessibilityAuditTests: XCTestCase {
                 timed("measure-contrast") {
                     (found, unproven) = Self.droppingMeasuredContrast(found, app: app, scene: scene)
                 }
+                let standard = mode.name == "light" ? Self.pixels(of: app) : nil
                 found += try timed("audit-\(mode.name)") {
                     try Self.issues(mode.types.intersection(Self.textSizeTypes), scene: scene, mode: mode.name, app: app)
                 }
@@ -93,10 +94,11 @@ final class AccessibilityAuditTests: XCTestCase {
                 let shown = mode.name == "light" && found.contains(where: \.isUnplacedTextSize) ? Self.shownWords(in: app) : [:]
                 let treeBeforeReverify = app.debugDescription.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("Other,") }.joined(separator: " ⏎ ")
                 let sized = mode.name == "light" ? found.filter(\.isPlacedTextSize) : []
+                let systemBars = sized.isEmpty ? [] : Self.systemBars(of: app)
                 if mode.name == "light" { found.removeAll(where: \.isPlacedTextSize) }
                 found = timed("reverify-scroll") { Self.reverifiedAfterScrolling(found, unproven: unproven, scene: scene, mode: mode.name, app: app) }
                 if mode.name == "light" {
-                    found = timed("reverify-largest") { Self.reverifiedAtLargestText(found + sized, shown: shown, scene: scene) }
+                    found = timed("reverify-largest") { Self.reverifiedAtLargestText(found + sized, shown: shown, standard: standard, systemBars: systemBars, scene: scene) }
                     let doubtful = found.filter(\.isPlacedTextSize)
                     if !doubtful.isEmpty {
                         found.removeAll(where: \.isPlacedTextSize)
@@ -307,10 +309,18 @@ final class AccessibilityAuditTests: XCTestCase {
         kept.contains { $0.identity != nil || ($0.isUnplacedContrast && !unproven.isEmpty) }
     }
 
-    private static func reverifiedAtLargestText(_ initial: [AuditFinding], shown visible: [ElementIdentity: CGSize], scene: String) -> [AuditFinding] {
+    private static func reverifiedAtLargestText(
+        _ initial: [AuditFinding],
+        shown visible: [ElementIdentity: CGRect],
+        standard: ScreenPixels?,
+        systemBars: [CGRect],
+        scene: String
+    ) -> [AuditFinding] {
         let shown = initial.contains(where: \.isUnplacedTextSize) ? visible : [:]
-        let placed = Set(initial.filter { $0.isTextSize && $0.frame.height > 0 }.compactMap(\.identity))
-        let wanted = placed.union(shown.keys)
+        let placed = initial.filter { $0.isTextSize && $0.frame.height > 0 }.reduce(into: [ElementIdentity: CGRect]()) { frames, finding in
+            if let identity = finding.identity { frames[identity] = finding.frame }
+        }
+        let wanted = placed.merging(shown) { finding, _ in finding }
         guard !wanted.isEmpty else { return initial }
         let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
         defer { app.terminate() }
@@ -318,8 +328,18 @@ final class AccessibilityAuditTests: XCTestCase {
         let transcript = app.collectionViews["chat.transcript"]
         if transcript.exists { _ = waitUntilStill(transcript) }
         let largest = sizesInOneSweep(of: wanted, in: app, scene: scene)
+        func isReadable(_ identity: ElementIdentity, in frame: CGRect, type: String) -> Bool {
+            Self.isReadable(
+                identity,
+                from: frame.size,
+                to: largest.sizes[identity],
+                letters: LetterGrowth(standard: standard?.tallestMark(in: frame) ?? 0, largest: largest.letters[identity] ?? 0),
+                inSystemBar: systemBars.contains { $0.contains(frame) },
+                type: type
+            )
+        }
         let unproven = Dictionary(grouping: initial.filter(\.isUnplacedTextSize), by: \.key).keys.reduce(into: [AuditKey: [String]]()) { result, key in
-            result[key] = shown.filter { !isReadable($0.key, from: $0.value, to: largest[$0.key], type: key.type) }.map(\.key.name).sorted()
+            result[key] = shown.filter { !isReadable($0.key, in: $0.value, type: key.type) }.map(\.key.name).sorted()
         }
         for (key, words) in unproven.sorted(by: { $0.key < $1.key }) {
             let proven = !shown.isEmpty && words.isEmpty
@@ -328,8 +348,8 @@ final class AccessibilityAuditTests: XCTestCase {
         return initial.filter { finding in
             if finding.isUnplacedTextSize { return shown.isEmpty || !(unproven[finding.key] ?? [""]).isEmpty }
             guard finding.isTextSize, finding.frame.height > 0, let identity = finding.identity else { return true }
-            let readable = isReadable(identity, from: finding.frame.size, to: largest[identity], type: finding.key.type)
-            let after = largest[identity].map { "\(Int($0.width))x\(Int($0.height))" } ?? "(gone)"
+            let readable = isReadable(identity, in: finding.frame, type: finding.key.type)
+            let after = largest.sizes[identity].map { "\(Int($0.width))x\(Int($0.height))" } ?? "(gone)"
             print("A11Y_AUDIT_\(readable ? "SCALES" : "NOT_SCALED") \(finding.key) \(finding.element) -> \(after)")
             return !readable
         }
@@ -337,31 +357,53 @@ final class AccessibilityAuditTests: XCTestCase {
 
     private static let largestTextSweepSeconds: TimeInterval = 150
 
-    private static func isReadable(_ identity: ElementIdentity, from standard: CGSize, to largest: CGSize?, type: String) -> Bool {
+    private static func isReadable(
+        _ identity: ElementIdentity,
+        from standard: CGSize,
+        to largest: CGSize?,
+        letters: @autoclosure () -> LetterGrowth,
+        inSystemBar: Bool,
+        type: String
+    ) -> Bool {
         guard let largest else { return false }
         let growth = TextGrowth(standard: standard, largest: largest)
-        if type == "textClipped", identity.type == .staticText { return growth.showsEveryWord }
-        return growth.lettersGrew
+        if type == "textClipped" { return identity.type == .staticText ? growth.showsEveryWord : growth.lettersGrew }
+        if growth.lettersGrew || (inSystemBar && growth.grewAsFarAsASystemBarLets) { return true }
+        guard identity.type != .staticText else { return false }
+        let drawn = letters()
+        print("A11Y_AUDIT_LETTERS \(identity.name.prefix(40)) \(drawn.standard) -> \(drawn.largest) inSystemBar=\(inSystemBar)")
+        return drawn.grew || (inSystemBar && drawn.grewAsFarAsASystemBarLets)
     }
 
-    private static func shownWords(in app: XCUIApplication) -> [ElementIdentity: CGSize] {
+    private static func systemBars(of app: XCUIApplication) -> [CGRect] {
+        (app.navigationBars.allElementsBoundByIndex + app.toolbars.allElementsBoundByIndex).filter(\.exists).map(\.frame)
+    }
+
+    private static func shownWords(in app: XCUIApplication) -> [ElementIdentity: CGRect] {
         guard let root = try? app.snapshot() else { return [:] }
         let window = app.windows.firstMatch.frame
-        var result: [ElementIdentity: CGSize] = [:]
+        var result: [ElementIdentity: CGRect] = [:]
+        func isFilledByAPicture(_ node: XCUIElementSnapshot, _ button: CGRect) -> Bool {
+            node.children.contains { ($0.elementType == .image && picture($0.frame, fills: button)) || isFilledByAPicture($0, button) }
+        }
         func hasWords(_ node: XCUIElementSnapshot) -> Bool {
             node.children.contains { $0.elementType == .staticText || hasWords($0) }
         }
         func walk(_ node: XCUIElementSnapshot, insideBarTitled barTitle: String?) {
-            let holdsWords = node.elementType == .staticText || (node.elementType == .button && !hasWords(node))
+            let holdsWords = node.elementType == .staticText || (node.elementType == .button && !hasWords(node) && !isFilledByAPicture(node, node.frame))
             let drawnBySystem = barTitle.map { isDrawnBySystemBar(node.elementType, label: node.label, identifier: node.identifier, barTitle: $0) } ?? false
             if holdsWords, !drawnBySystem, saysSomething(node.label), node.frame.height > 0, node.frame.width > 0, window.intersects(node.frame) {
-                result[ElementIdentity(type: node.elementType, name: node.label)] = node.frame.size
+                result[ElementIdentity(type: node.elementType, name: node.label)] = node.frame
             }
             let title = node.elementType == .navigationBar ? node.identifier : barTitle
             for child in node.children { walk(child, insideBarTitled: title) }
         }
         walk(root, insideBarTitled: nil)
         return result
+    }
+
+    static func picture(_ picture: CGRect, fills button: CGRect) -> Bool {
+        picture.insetBy(dx: -1, dy: -1).contains(button)
     }
 
     static func saysSomething(_ words: String) -> Bool {
@@ -376,24 +418,40 @@ final class AccessibilityAuditTests: XCTestCase {
         }
     }
 
-    private static func sizesInOneSweep(of identities: Set<ElementIdentity>, in app: XCUIApplication, scene: String) -> [ElementIdentity: CGSize] {
+    private static func sizesInOneSweep(
+        of standard: [ElementIdentity: CGRect],
+        in app: XCUIApplication,
+        scene: String
+    ) -> (sizes: [ElementIdentity: CGSize], letters: [ElementIdentity: CGFloat]) {
         let start = Date()
         let window = app.windows.firstMatch.frame
-        var missing = identities
+        var missing = Set(standard.keys)
+        var unmeasured: Set<ElementIdentity> = []
         var found: [ElementIdentity: CGSize] = [:]
+        var letters: [ElementIdentity: CGFloat] = [:]
         var drags = 0
         let bounds = clearBounds(of: app)
         let strideIsLong = !app.collectionViews["chat.transcript"].firstMatch.exists && bounds.clear.height >= window.height / 2
         func look() -> [String] {
             guard let root = try? app.snapshot() else { return [] }
-            let present = sizes(of: missing, in: root, window: window)
+            let present = frames(of: missing, in: root, window: window).mapValues(\.size)
             found.merge(present) { first, _ in first }
             missing.subtract(present.keys)
+            unmeasured.formUnion(present.filter { identity, size in
+                identity.type != .staticText && !TextGrowth(standard: standard[identity]?.size ?? .zero, largest: size).lettersGrew
+            }.keys)
+            let whole = unmeasured.isEmpty ? [:] : frames(of: unmeasured, in: root, window: window).filter { _, frame in
+                bounds.clear.contains(frame) || bounds.bars.contains { $0.contains(frame) }
+            }
+            if !whole.isEmpty, let screen = pixels(of: app) {
+                letters.merge(whole.compactMapValues { screen.tallestMark(in: $0) }) { first, _ in first }
+                unmeasured.subtract(whole.keys)
+            }
             return placement(of: root)
         }
         var previous = look()
         for contentUp in [true, false] {
-            while !missing.isEmpty, Date().timeIntervalSince(start) < largestTextSweepSeconds {
+            while !(missing.isEmpty && unmeasured.isEmpty), Date().timeIntervalSince(start) < largestTextSweepSeconds {
                 if strideIsLong {
                     DemoApp.dragAlmostAScreen(app, within: bounds.clear, contentUp: contentUp)
                 } else {
@@ -406,8 +464,8 @@ final class AccessibilityAuditTests: XCTestCase {
                 previous = current
             }
         }
-        print("A11Y_AUDIT_SWEEP \(scene) wanted=\(identities.count) missing=\(missing.count) drags=\(drags) seconds=\(Int(Date().timeIntervalSince(start)))")
-        return found
+        print("A11Y_AUDIT_SWEEP \(scene) wanted=\(standard.count) missing=\(missing.count) unmeasured=\(unmeasured.count) drags=\(drags) seconds=\(Int(Date().timeIntervalSince(start)))")
+        return (found, letters)
     }
 
     private static func placement(of root: XCUIElementSnapshot) -> [String] {
@@ -422,17 +480,17 @@ final class AccessibilityAuditTests: XCTestCase {
         return result
     }
 
-    private static func sizes(of identities: Set<ElementIdentity>, in root: XCUIElementSnapshot, window: CGRect) -> [ElementIdentity: CGSize] {
-        var onScreen: [ElementIdentity: CGSize] = [:]
-        var offScreen: [ElementIdentity: CGSize] = [:]
+    private static func frames(of identities: Set<ElementIdentity>, in root: XCUIElementSnapshot, window: CGRect) -> [ElementIdentity: CGRect] {
+        var onScreen: [ElementIdentity: CGRect] = [:]
+        var offScreen: [ElementIdentity: CGRect] = [:]
         func walk(_ node: XCUIElementSnapshot) {
             for name in Set([node.identifier, node.label]) where !name.isEmpty {
                 let identity = ElementIdentity(type: node.elementType, name: name)
                 guard identities.contains(identity) else { continue }
                 if window.intersects(node.frame) {
-                    if onScreen[identity] == nil { onScreen[identity] = node.frame.size }
+                    if onScreen[identity] == nil { onScreen[identity] = node.frame }
                 } else if offScreen[identity] == nil {
-                    offScreen[identity] = node.frame.size
+                    offScreen[identity] = node.frame
                 }
             }
             for child in node.children { walk(child) }

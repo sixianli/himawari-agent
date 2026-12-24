@@ -36,6 +36,34 @@ extension AccessibilityAuditTests {
         XCTAssertFalse(growth(from: (0, 0), to: (40, 40)).lettersGrew, "text that was not on screen at the standard size proves nothing")
     }
 
+    func testWordsInASystemBarGrowAsFarAsTheBarLetsThem() {
+        let range = growth(from: (30, 20), to: (36, 25))
+        XCTAssertFalse(range.lettersGrew, "a system bar stops growing its words early, so the usual measure cannot judge them")
+        XCTAssertTrue(range.grewAsFarAsASystemBarLets, "the range at the top of the developer page did grow (run 51637163219)")
+        XCTAssertFalse(growth(from: (30, 20), to: (30, 20)).grewAsFarAsASystemBarLets, "words that never grow passed because they sit in a bar")
+        XCTAssertFalse(growth(from: (30, 20), to: (30, 40)).grewAsFarAsASystemBarLets, "a taller box around the same words passed for grown words")
+        XCTAssertFalse(growth(from: (0, 0), to: (36, 25)).grewAsFarAsASystemBarLets)
+    }
+
+    func testTheLettersOnAButtonAreMeasuredWhenItsPaddingHidesTheirGrowth() {
+        XCTAssertFalse(growth(from: (370, 64), to: (370, 81)).lettersGrew, "the frame alone proves nothing (run 51637163219, the button that opens LINE)")
+        XCTAssertTrue(LetterGrowth(standard: 15, largest: 45).grew)
+        XCTAssertFalse(LetterGrowth(standard: 15, largest: 15).grew, "letters that kept their size passed for grown ones")
+        XCTAssertFalse(LetterGrowth(standard: 0, largest: 45).grew, "letters that were never measured passed for grown ones")
+        XCTAssertFalse(LetterGrowth(standard: 15, largest: 18).grew)
+        XCTAssertTrue(LetterGrowth(standard: 15, largest: 18).grewAsFarAsASystemBarLets)
+        XCTAssertFalse(LetterGrowth(standard: 15, largest: 15).grewAsFarAsASystemBarLets)
+    }
+
+    func testAButtonFilledByAPictureHasNoWordsToGrow() {
+        func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+            CGRect(origin: CGPoint(x: x, y: y), size: CGSize(width: width, height: height))
+        }
+        let photo = box(72.3, 193.3, 74, 74)
+        XCTAssertTrue(Self.picture(box(60, 193.3, 98.7, 74), fills: photo), "a sent photo was taken for words that have to grow (run 51637163219, next-18-chat-attachments-10)")
+        XCTAssertFalse(Self.picture(box(80, 200, 19, 19), fills: photo), "an icon beside words excused the words from growing")
+    }
+
     func testOnlyWordsHaveToGrow() {
         XCTAssertFalse(Self.saysSomething("·"), "a separator was taken for text that has to grow (run 51481270127, next-8-background)")
         XCTAssertTrue(Self.saysSomething("· 等 2 件"))
