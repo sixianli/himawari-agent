@@ -58,7 +58,7 @@ final class MacSoftwareTrialRun {
             report.problem = String(describing: error)
         }
         await watch.end()
-        report.typing = .init(pressedOnKeyboard: watch.pressed, sentByTheTrial: watch.sent, arrivedInOurWindow: watch.arrived, repeats: watch.repeats, focusLosses: watch.losses, lost: watch.lost, window: watch.windowChanges)
+        report.typing = .init(pressedOnKeyboard: watch.pressed, sentByTheTrial: watch.sent, arrivedInOurWindow: watch.arrived, repeats: watch.repeats, pressedDuringMenus: report.typing.pressedDuringMenus, focusLosses: watch.losses, lost: watch.lost, window: watch.windowChanges)
         report.pointerMovedWithoutTheMouse = watch.pointerMovedAlone
         try? report.write(to: folder.appendingPathComponent("report.json"))
         phase = report.problem == nil && report.steps.allSatisfy(\.passed) ? .done : .stopped

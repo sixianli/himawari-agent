@@ -23,7 +23,7 @@ def problems(report, pictures):
     if sent == 0:
         found.append("nobody typed, so lost typing was not measured")
     elif typing["arrivedInOurWindow"] != sent:
-        found.append(f"typed {sent} keys, {typing['arrivedInOurWindow']} arrived")
+        found.append(f"typed {sent} keys, {typing['arrivedInOurWindow']} arrived; {typing['pressedDuringMenus']} were pressed while a menu command ran")
     for loss in typing["focusLosses"]:
         found.append(f"{loss['wentTo']} came to the front during {loss['during'] or 'the start'}")
     if report["pointerMovedWithoutTheMouse"]:

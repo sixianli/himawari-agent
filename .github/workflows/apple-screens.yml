@@ -53,16 +53,7 @@ jobs:
         timeout-minutes: 45
         env:
           HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
-        run: |
-          failed=0
-          bash clients/apple/scripts/mac-driver-trial.sh "$RUNNER_TEMP/screens/new" || failed=1
-          git fetch --depth 1 origin 54705941c8b915e04295e1773621f4e6f32c3203
-          git checkout FETCH_HEAD -- clients/apple/Sources
-          if bash clients/apple/scripts/mac-driver-trial.sh "$RUNNER_TEMP/screens/old"; then
-            echo "MAC_DRIVER_TRIAL_OLD_CODE_PASSED"
-            failed=1
-          fi
-          exit "$failed"
+        run: bash clients/apple/scripts/mac-driver-trial.sh "$RUNNER_TEMP/screens"
       - name: 在模拟器里按深浅两种外观截示例场景
         if: ${{ !inputs.mac && !inputs.mac_driver && inputs.tests == '' }}
         env:

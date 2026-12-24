@@ -127,6 +127,7 @@ describe("试引擎的结论", () => {
       sentByTheTrial: 40,
       arrivedInOurWindow: 40,
       repeats: 0,
+      pressedDuringMenus: 0,
       focusLosses: [],
     },
     pointerMovedWithoutTheMouse: false,
@@ -157,7 +158,11 @@ describe("试引擎的结论", () => {
       "a: type did not work",
     ],
     ["none", { steps: [] }, "no step ran"],
-    ["lost", { typing: { ...good.typing, arrivedInOurWindow: 39 } }, "typed 40 keys, 39 arrived"],
+    [
+      "lost",
+      { typing: { ...good.typing, arrivedInOurWindow: 39, pressedDuringMenus: 7 } },
+      "typed 40 keys, 39 arrived; 7 were pressed while a menu command ran",
+    ],
     ["silent", { typing: { ...good.typing, sentByTheTrial: 0 } }, "nobody typed"],
     [
       "front",
