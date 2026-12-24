@@ -113,10 +113,6 @@ export function handOverDisplay(
   };
 }
 
-export function isBrowserHandOverEvent(sourceKind: string): boolean {
-  return sourceKind === BROWSER_HAND_OVER_EVENT_KIND;
-}
-
 export function handOverOf(approval: ApprovalRequest): ApprovalHandOver | undefined {
   return (approval as GovernedApprovalRequest).display?.handOver;
 }

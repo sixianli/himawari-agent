@@ -22,6 +22,7 @@ import {
   INBOX_HAND_OVER_PREFACE,
   INBOX_OWN_WORK_ASK,
   INBOX_OWN_WORK_SOURCE,
+  INBOX_OWNER_MAIL_PREFACE,
   INBOX_SUBTHREAD_RESULTS_PREFACE,
   INBOX_UNTOLD_RESULTS_PREFACE,
   renderPrompt,
@@ -33,7 +34,7 @@ import {
 } from "./context-external-content.js";
 import { putPayloadOnce } from "./payload-once.js";
 import { isApprovalAnswerEvent } from "./production-approval-answers.js";
-import { isBrowserHandOverEvent } from "./production-browser-hand-overs.js";
+import { BROWSER_HAND_OVER_EVENT_KIND } from "./production-browser-hand-overs.js";
 import { DEVICE_LATE_READ_EVENT_KIND } from "./production-device-late-reads.js";
 import type { MakeWayAfter } from "./production-inbox-composition.js";
 import type {
@@ -42,6 +43,7 @@ import type {
   InboxDeliveryResult,
 } from "./production-inbox-worker.js";
 import type { ProductionMainThread } from "./production-main-thread.js";
+import { OWN_MAIL_OWNER_EVENT_KIND } from "./production-own-mailbox.js";
 import { isOwnerMessageEvent, type ProductionOwnerMessages } from "./production-owner-messages.js";
 import {
   isReminderEvent,
@@ -146,37 +148,26 @@ function names(events: readonly InboxDeliveryEvent[], earlier: RunId | undefined
 
 type OwnWork = ReadonlyMap<string, { readonly basis: string }>;
 
+const ANSWERED_KINDS: readonly { readonly kind: string; readonly preface: string }[] = [
+  { kind: SUBTHREAD_EVENT_KIND, preface: INBOX_SUBTHREAD_RESULTS_PREFACE.text },
+  { kind: BROWSER_HAND_OVER_EVENT_KIND, preface: INBOX_HAND_OVER_PREFACE.text },
+  { kind: OWN_MAIL_OWNER_EVENT_KIND, preface: INBOX_OWNER_MAIL_PREFACE.text },
+  { kind: DEVICE_LATE_READ_EVENT_KIND, preface: INBOX_DEVICE_LATE_READS_PREFACE.text },
+  { kind: UNTOLD_RESULTS_EVENT_KIND, preface: INBOX_UNTOLD_RESULTS_PREFACE.text },
+];
+
+function answeredPrefaces(events: readonly InboxDeliveryEvent[], own: OwnWork): readonly string[] {
+  const asked = new Set(
+    events.filter(({ entry }) => !own.has(entry.id)).map(({ entry }) => entry.sourceKind),
+  );
+  return ANSWERED_KINDS.filter(({ kind }) => asked.has(kind)).map(({ preface }) => preface);
+}
+
 export function answersOwner(
   events: readonly InboxDeliveryEvent[],
   own: OwnWork = new Map(),
 ): boolean {
-  return events.some(
-    ({ entry }) =>
-      (entry.sourceKind === SUBTHREAD_EVENT_KIND && !own.has(entry.id)) ||
-      isBrowserHandOverEvent(entry.sourceKind) ||
-      entry.sourceKind === UNTOLD_RESULTS_EVENT_KIND ||
-      isLateReadForOwner(entry),
-  );
-}
-
-function isLateReadForOwner({ sourceKind }: { readonly sourceKind: string }): boolean {
-  return sourceKind === DEVICE_LATE_READ_EVENT_KIND;
-}
-
-function eventsPreface(
-  events: readonly InboxDeliveryEvent[],
-  answering: boolean,
-  own: OwnWork,
-): string {
-  if (!answering) return INBOX_EVENTS_PREFACE.text;
-  const has = (matches: (sourceKind: string) => boolean) =>
-    events.some(({ entry }) => matches(entry.sourceKind));
-  if (events.some(({ entry }) => entry.sourceKind === SUBTHREAD_EVENT_KIND && !own.has(entry.id)))
-    return INBOX_SUBTHREAD_RESULTS_PREFACE.text;
-  if (has(isBrowserHandOverEvent)) return INBOX_HAND_OVER_PREFACE.text;
-  return events.some(({ entry }) => isLateReadForOwner(entry))
-    ? INBOX_DEVICE_LATE_READS_PREFACE.text
-    : INBOX_UNTOLD_RESULTS_PREFACE.text;
+  return answeredPrefaces(events, own).length > 0;
 }
 
 export function inboxEventsMessage(
@@ -195,7 +186,7 @@ export function inboxEventsMessage(
         ? INBOX_EVENTS_ASK_ONE.text
         : undefined;
   return [
-    eventsPreface(events, answering, own),
+    ...(answering ? answeredPrefaces(events, own) : [INBOX_EVENTS_PREFACE.text]),
     ...(ask ? [ask] : []),
     ...(own.size > 0 ? [INBOX_OWN_WORK_ASK.text] : []),
     ...events.map((event) => {

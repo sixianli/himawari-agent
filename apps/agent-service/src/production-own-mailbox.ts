@@ -13,10 +13,7 @@ import {
   windowMailBody,
 } from "@himawari-agent/application";
 import { hideMailLinks, parseRawMail, type RawMail } from "@himawari-agent/platform-node";
-import {
-  OWN_MAIL_FROM_OWNER_NOTE,
-  OWN_MAIL_FROM_STRANGER_NOTE,
-} from "@himawari-agent/prompt-catalog";
+import { OWN_MAIL_FROM_STRANGER_NOTE } from "@himawari-agent/prompt-catalog";
 import type { OwnMailAttachment, OwnMailFilePlacer } from "./own-mail-files.js";
 import { matchesMailQuery } from "./own-mail-query.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
@@ -32,6 +29,7 @@ export const OWN_MAILBOX_ACCOUNT = "himawari";
 export const OWN_MAIL_ID_PREFIX = "own-mail:";
 export const OWN_MAIL_EVENT_KIND = "own_mail";
 export const OWN_MAIL_OWNER_EVENT_KIND = "own_mail_owner";
+const OWNER_MAIL_ANSWERED_VERSION = "answered";
 const CONTENT_TYPE = "application/vnd.himawari.own-mail+json";
 const FILE_CONTENT_TYPE = "application/octet-stream";
 const SNIPPET_LIMIT = 200;
@@ -45,13 +43,13 @@ const UNDELIVERED_FROM = "发信服务";
 
 type Scope = Parameters<OwnMailboxStorePort["listAddresses"]>[0];
 
-interface StoredFile {
+export interface StoredFile {
   readonly filename: string;
   readonly mimeType: string;
   readonly size: number;
 }
 
-interface StoredMail {
+export interface StoredMail {
   readonly from: string;
   readonly fromAddress: string;
   readonly to: readonly string[];
@@ -220,11 +218,13 @@ export class ProductionOwnMailbox implements MailThreadReader {
     try {
       const shown = await this.#record(mail);
       const submitted = await this.#inbox.submit({
-        sourceKind: mail.sender === "owner" ? OWN_MAIL_OWNER_EVENT_KIND : OWN_MAIL_EVENT_KIND,
+        ...(mail.sender === "owner"
+          ? { sourceKind: OWN_MAIL_OWNER_EVENT_KIND, sourceVersion: OWNER_MAIL_ANSWERED_VERSION }
+          : { sourceKind: OWN_MAIL_EVENT_KIND, sourceVersion: mail.id }),
         sourceRef: mail.id,
-        sourceVersion: mail.id,
         externalContent: true,
         summary: [
+          ...(mail.sender === "other" ? [OWN_MAIL_FROM_STRANGER_NOTE.text] : []),
           `邮件 ${mail.id}（邮件串 ${mail.conversation}）`,
           `收件邮箱：${mail.address}${mail.site ? `（只给 ${mail.site} 用的地址）` : ""}`,
           `发件人：${shown.from}`,
@@ -234,8 +234,6 @@ export class ProductionOwnMailbox implements MailThreadReader {
             ? [`附件：${shown.attachments.map(({ filename }) => filename).join("、")}`]
             : []),
           `开头：${shown.snippet}`,
-          ...(mail.sender === "owner" ? [OWN_MAIL_FROM_OWNER_NOTE.text] : []),
-          ...(mail.sender === "other" ? [OWN_MAIL_FROM_STRANGER_NOTE.text] : []),
         ].join("\n"),
       });
       if (!submitted.accepted) throw new Error(submitted.reason);

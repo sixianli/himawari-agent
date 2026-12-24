@@ -513,13 +513,17 @@ async function nextWithAuthority<T>(
   }
 }
 
+function appCallTargets(access: AppCallAccess) {
+  return [
+    { type: "app", ref: access.app },
+    { type: "app-tool", ref: access.tool },
+  ];
+}
+
 function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtras {
   return {
     ...(step === undefined ? {} : { step }),
-    targets: [
-      { type: "app", ref: access.app },
-      { type: "app-tool", ref: access.tool },
-    ],
+    targets: appCallTargets(access),
     display: async () => ({
       displayTitle: `${access.title} · ${access.tool}`,
       bodyPreview: appCallPreview(access),
@@ -541,6 +545,7 @@ function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): Owne
     targets: rows.map(({ step }) => ({ type: "app-code-call", ref: step })),
     covers: rows.map(({ step, access }) => ({
       step,
+      targets: appCallTargets(access),
       title: `${access.title} · ${access.tool}`,
       preview: appCallPreview(access),
     })),
@@ -563,6 +568,7 @@ function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): Owne
 function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
   const { mail } = access;
   return {
+    ...(access.onlyToOwner ? { disclosure: "same_owner" as const } : {}),
     targets: [
       { type: "mail-account", ref: access.account },
       ...[...mail.to, ...mail.cc].map((ref) => ({ type: "mail-recipient", ref })),
@@ -797,7 +803,8 @@ export interface ProductionRuntimeToolsOptions {
   readonly runSessionId?: (runId: RuntimeRequest["runId"]) => Promise<string | undefined>;
   readonly toolActions?: ToolActionRegistry;
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
-  readonly ownerScope?: Pick<OwnerScopeAuthorization, "authorize">;
+  readonly ownerScope?: Pick<OwnerScopeAuthorization, "authorize"> &
+    Partial<Pick<OwnerScopeAuthorization, "coveredByAllowance">>;
   readonly ledger?: Pick<ActionLedgerStorePort, "settle">;
   readonly externalContent?: Pick<
     ContextExternalContent,
@@ -1248,7 +1255,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-vault" && this.#options.vault)
       return (invocation, gate) => this.#vault(invocation, gate);
     if (row.targetType === "owner-app" && this.#options.apps)
-      return (invocation, gate) => this.#app(invocation, gate);
+      return (invocation, gate) => this.#app(invocation, row, gate);
     if (row.targetType === "owner-browser" && this.#options.browser)
       return (invocation, _gate, gateFor, signal, tellFirst, webHistory) =>
         this.#browser(
@@ -1362,6 +1369,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
   async #app(
     invocation: RuntimeToolInvocation,
+    row: ToolActionRow,
     gate: OwnerScopeGate,
   ): Promise<RuntimeToolExecutionResult> {
     const apps = this.#options.apps;
@@ -1382,6 +1390,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   throw new AppToolError(ACTION_WITHDRAWN_ERROR_CODE, stopped.modelContent);
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
+              coveredByAllowance: async (access, step) =>
+                (await this.#options.ownerScope?.coveredByAllowance?.(invocation, row, {
+                  step,
+                  targets: appCallTargets(access),
+                })) ?? false,
               authorizeBatch: async (batch, rows) => {
                 if (!gate) reject();
                 const stopped = await gate(appBatchApproval(batch, rows));

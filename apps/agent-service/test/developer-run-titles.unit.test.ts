@@ -2,9 +2,11 @@ import { mailInboxSummary } from "@himawari-agent/application";
 import type { DeveloperRunFact } from "@himawari-agent/application/developer-metrics";
 import {
   ACTION_TRY_UNDO_EVENT,
+  DEVICE_LATE_READ_EVENT,
   INBOX_EVENTS_PREFACE,
   INBOX_SUBTHREAD_RESULTS_PREFACE,
   MEMORY_SAVED_EVENT,
+  ownerLocalTimeForModel,
   PERCEPTION_EPISODE_EVENT,
   REMINDER_DUE_EVENT,
   REVIEW_DUE_EVENT,
@@ -85,17 +87,19 @@ describe("titles of background runs on the developer screens", () => {
     expect(
       titled("新存下的记忆", renderPrompt(MEMORY_SAVED_EVENT, { number: "42", time: "09:00" })),
     ).toBe("新存下的记忆：第 42 条");
-    expect(
-      titled(
-        "手机感知到的一段经历",
-        renderPrompt(PERCEPTION_EPISODE_EVENT, {
-          episodeId: "e1",
-          from: "09:00",
-          to: "10:00",
-          kinds: "位置",
-        }),
-      ),
-    ).toBe("手机感知：09:00 到 10:00");
+    for (const known of [true, false])
+      expect(
+        titled(
+          "手机感知到的一段经历",
+          renderPrompt(PERCEPTION_EPISODE_EVENT, {
+            episodeId: "e1",
+            from: "09:00",
+            to: "10:00",
+            timeNote: ownerLocalTimeForModel({ known: () => known }),
+            kinds: "位置",
+          }),
+        ),
+      ).toBe("手机感知：09:00 到 10:00");
     expect(
       titled(
         "用户手里设备的时区变了",
@@ -114,6 +118,16 @@ describe("titles of background runs on the developer screens", () => {
         renderPrompt(ACTION_TRY_UNDO_EVENT, { title: "发了邮件", detail: "给老板", time: "09:00" }),
       ),
     ).toBe("你点了试着撤回：发了邮件");
+    expect(
+      titled(
+        "你自己在设备上读的结果，晚到了",
+        renderPrompt(DEVICE_LATE_READ_EVENT, {
+          action: "location.read",
+          at: "09:00",
+          result: '{"state":"done"}',
+        }),
+      ),
+    ).toBe("设备上读的结果晚到了");
   });
 
   it("keeps the topic when a long event was cut before the end of its template", () => {

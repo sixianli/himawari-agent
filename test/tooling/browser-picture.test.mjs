@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { Flight, Picture } from "../../packages/runtime-sandbox/computer-image/browser-picture.mjs";
+import { Shapes } from "../../packages/runtime-sandbox/computer-image/browser-shape.mjs";
 
 function sendOver({ roundTripMs, frameMs, everyMs, forMs }) {
   let now = 0;
@@ -59,6 +60,8 @@ class Screen extends EventEmitter {
 
 const PHONE = { width: 402, height: 552, scale: 3, mobile: true };
 
+const untouched = () => ({ ready: Promise.resolve(), release: () => undefined });
+
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("[ADR-0392] the phone changes how big it wants the picture", () => {
@@ -74,8 +77,9 @@ describe("[ADR-0392] the phone changes how big it wants the picture", () => {
       offer: ({ data }) => offered.push(data),
       sharp: async () => {
         looks += 1;
-        return "sharp";
+        return { data: "sharp", tookMs: 0 };
       },
+      finger: untouched,
     });
     await picture.start();
     screen.shows("first");
@@ -85,6 +89,41 @@ describe("[ADR-0392] the phone changes how big it wants the picture", () => {
     expect(looks).toBe(0);
     screen.shows("second");
     await expect.poll(() => offered).toEqual(["first", "second", "sharp"]);
+    picture.stop();
+  });
+});
+
+describe("[ADR-0392] a far away phone watches a page that keeps moving", () => {
+  it("gets nearly every picture Chromium draws once the first second is over", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "performance", "setTimeout", "clearTimeout"] });
+    onTestFinished(() => vi.useRealTimers());
+    const screen = new Screen();
+    let shown = 0;
+    const picture = new Picture(screen, {
+      size: { maxWidth: 1206, maxHeight: 1656, quality: 60 },
+      shape: () => PHONE,
+      flight: new Flight(),
+      document: () => "page",
+      offer: () => {
+        shown += 1;
+        setTimeout(() => picture.landed(), 200);
+        return true;
+      },
+      sharp: async () => null,
+      finger: untouched,
+    });
+    await picture.start();
+    const drawn = async (pictures) => {
+      const before = shown;
+      for (let each = 0; each < pictures; each += 1) {
+        picture.touched();
+        screen.shows(`picture ${shown} ${each}`);
+        await vi.advanceTimersByTimeAsync(40);
+      }
+      return shown - before;
+    };
+    await drawn(25);
+    expect(await drawn(100)).toBeGreaterThan(90);
     picture.stop();
   });
 });
@@ -100,6 +139,7 @@ describe("[I-261218-m2at] someone else takes a sharp picture of the same page", 
       document: () => "page",
       offer: ({ data, width, height }) => offered.push({ data, width, height }),
       sharp: async () => null,
+      finger: untouched,
     });
     await picture.start();
     screen.shows("while the other picture is taken", PHONE.scale);
@@ -108,5 +148,90 @@ describe("[I-261218-m2at] someone else takes a sharp picture of the same page", 
       { data: "while the other picture is taken", width: PHONE.width, height: PHONE.height },
     ]);
     picture.stop();
+  });
+});
+
+class Chromium {
+  measured = [];
+  taking = 0;
+  most = 0;
+
+  async newCDPSession() {
+    return this;
+  }
+
+  async detach() {}
+
+  async send(method, sent) {
+    if (method === "Browser.getVersion") return { userAgent: "computer" };
+    if (method === "Emulation.setDeviceMetricsOverride") this.measured.push(sent.width);
+    if (method === "Page.getLayoutMetrics")
+      return { cssVisualViewport: { clientWidth: 1280, clientHeight: 720, pageX: 0, pageY: 0 } };
+    if (method !== "Page.captureScreenshot") return {};
+    this.taking += 1;
+    this.most = Math.max(this.most, this.taking);
+    await pause(20);
+    this.taking -= 1;
+    return { data: "picture" };
+  }
+}
+
+describe("[I-261218-m2at] pictures of one page are taken one at a time", () => {
+  const wanted = { format: "jpeg", quality: 60, width: 1206, height: 1656 };
+  const shaped = (shape) => {
+    const chromium = new Chromium();
+    return { chromium, page: {}, shapes: new Shapes(chromium, shape, { phone: "phone" }) };
+  };
+
+  it("never overlaps the card's picture, the full screen's and Himawari's own", async () => {
+    for (const shape of [PHONE, { width: 1280, height: 720, scale: 2, mobile: false }]) {
+      const { chromium, page, shapes } = shaped(shape);
+      await Promise.all([
+        shapes.sharp(page, chromium, wanted),
+        shapes.sharp(page, chromium, wanted),
+        shapes.picture(page, { format: "png", timeout: 1_000 }),
+      ]);
+      expect(chromium.most).toBe(1);
+    }
+  });
+
+  it("takes pictures of two different pages at the same time", async () => {
+    const { chromium, page, shapes } = shaped(PHONE);
+    await Promise.all([shapes.sharp(page, chromium, wanted), shapes.sharp({}, chromium, wanted)]);
+    expect(chromium.most).toBe(2);
+  });
+
+  it("takes none while a finger is on the page, and goes on once it is lifted", async () => {
+    const { chromium, page, shapes } = shaped(PHONE);
+    const running = shapes.sharp(page, chromium, wanted);
+    const finger = shapes.finger(page);
+    await finger.ready;
+    expect(chromium.taking).toBe(0);
+    await running;
+    const next = shapes.sharp(page, chromium, wanted);
+    await pause(60);
+    expect(chromium.taking).toBe(0);
+    finger.release();
+    expect(await next).toMatchObject({ data: "picture" });
+  });
+
+  it("gives the page its new shape again when it changed while its picture was taken", async () => {
+    const { chromium, page, shapes } = shaped(PHONE);
+    const running = shapes.sharp(page, chromium, wanted);
+    await pause(5);
+    await shapes.wear(page, { width: 1280, height: 720, scale: 1, mobile: false });
+    await running;
+    expect(chromium.measured).toEqual([402, 1280, 1280]);
+  });
+
+  it("goes on with the next picture after one that failed", async () => {
+    const { chromium, page, shapes } = shaped(PHONE);
+    const gone = { send: () => Promise.reject(new Error("closed")) };
+    const desk = { width: 1280, height: 720, scale: 2, mobile: false };
+    await shapes.wear(page, desk);
+    const failed = shapes.sharp(page, gone, wanted);
+    const next = shapes.sharp(page, chromium, wanted);
+    await expect(failed).rejects.toThrow("closed");
+    expect(await next).toMatchObject({ data: "picture" });
   });
 });

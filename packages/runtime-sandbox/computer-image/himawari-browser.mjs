@@ -1488,6 +1488,10 @@ class BrowserSession {
     return this.#shapes.sharp(page, cdp, wanted);
   }
 
+  finger(page) {
+    return this.#shapes.finger(page);
+  }
+
   shapeOf(page) {
     return this.#shapes?.of(page) ?? DESKTOP;
   }
@@ -2871,6 +2875,7 @@ class LiveView {
       document: () => this.#session.sight.document,
       offer: (taken) => this.#offer(page, taken),
       sharp: (wanted) => this.#session.sharp(page, cdp, { format: "jpeg", ...wanted }),
+      finger: () => this.#session.finger(page),
     });
     this.#picture = picture;
     try {

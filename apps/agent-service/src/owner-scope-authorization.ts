@@ -54,7 +54,7 @@ import {
   type ExternalContentSource,
   externalEventOrigin,
 } from "./context-external-content.js";
-import type { OwnerAllowances } from "./owner-allowances.js";
+import { coveredCallTargets, type OwnerAllowances } from "./owner-allowances.js";
 import type { OwnerIntentGate } from "./owner-intent-gate.js";
 import { appendAuditRecord, applyOwnerPolicyAuthorization } from "./owner-policy-authorization.js";
 import { parameterFingerprint } from "./parameter-fingerprint.js";
@@ -75,14 +75,18 @@ export interface OwnerScopeDecisionContext {
   readonly tellFirst?: () => boolean;
 }
 
+type IntentTarget = GovernedActionIntent["targets"][number];
+
 export interface OwnerScopeCoveredStep {
   readonly step: string;
+  readonly targets: readonly IntentTarget[];
   readonly title: string | null;
   readonly preview: string | null;
 }
 
 export interface OwnerScopeIntentExtras {
   readonly targets?: readonly { readonly type: string; readonly ref: string }[];
+  readonly disclosure?: "same_owner";
   readonly display?: () => Promise<ApprovalDisplayInput>;
   readonly step?: string;
   readonly covers?: readonly OwnerScopeCoveredStep[];
@@ -258,6 +262,20 @@ function denied(reasonCode: string): PermissionDecision {
   return Object.freeze({ decision: "DENY", reasonCode, alternativesAllowed: false });
 }
 
+function deterministicFactCodes(
+  row: ToolActionRow,
+  source: RunExecutionSource,
+  externalSources: readonly string[],
+): readonly PolicyFactCode[] {
+  return [
+    RUN_SOURCE_FACT[source.sourceType],
+    ...(externalSources.length > 0 ? [POLICY_FACT_CODES.contextExternalContent] : []),
+    ...(row.ownerPresenceRequired ? [POLICY_FACT_CODES.ownerPresenceRequired] : []),
+    ...(row.standingRuleChange ? [POLICY_FACT_CODES.standingRuleChange] : []),
+    ...(row.himawariSideOnly ? [POLICY_FACT_CODES.himawariSideOnly] : []),
+  ];
+}
+
 export const CARD_WANTED_REASON = "card_wanted";
 
 const CARD_WANTED_DECISION: PermissionDecision = Object.freeze({
@@ -296,17 +314,11 @@ export class OwnerScopeAuthorization {
     extras: OwnerScopeIntentExtras = {},
   ): Promise<PermissionDecision> {
     signal?.throwIfAborted();
-    const { configuration, clock } = this.#options;
+    const { clock } = this.#options;
     if (row.authorization !== "owner_scope" || row.capabilityRef !== invocation.capabilityRef)
       return denied("tool_action_not_registered");
-    const source = await this.#options.source.read(invocation.runId);
-    if (
-      !source ||
-      source.runId !== invocation.runId ||
-      source.ownerId !== configuration.ownerId ||
-      source.agentId !== configuration.agentId
-    )
-      return denied("run_source_unavailable");
+    const source = await this.#ownedSource(invocation.runId);
+    if (!source) return denied("run_source_unavailable");
     const now = clock.now();
     const handOver = extras.handOver;
     const askUntil = handOver ? APPROVAL_HAND_OVER_UNTIL : extras.askUntil;
@@ -319,61 +331,13 @@ export class OwnerScopeAuthorization {
       askUntil === undefined
         ? new Date(Date.parse(now) + this.#options.intentLifetimeMs).toISOString()
         : new Date(Date.parse(askUntil)).toISOString();
-    const inputDigest = digest(invocation.arguments);
     const idWith = (prefix: string) => intentIdFor(invocation, extras.step, prefix);
     const alwaysAsk = extras.alwaysAsk === true || askUntil !== undefined;
     let id = idWith(alwaysAsk ? ALWAYS_ASK_INTENT_PREFIX : APPROVAL_ALLOWANCE_INTENT_PREFIX);
     const externalSources = await this.#externalSources(invocation, source);
-    const factCodes: PolicyFactCode[] = [RUN_SOURCE_FACT[source.sourceType]];
-    if (externalSources.length > 0) factCodes.push(POLICY_FACT_CODES.contextExternalContent);
-    if (row.ownerPresenceRequired) factCodes.push(POLICY_FACT_CODES.ownerPresenceRequired);
-    if (row.standingRuleChange) factCodes.push(POLICY_FACT_CODES.standingRuleChange);
-    if (row.himawariSideOnly) factCodes.push(POLICY_FACT_CODES.himawariSideOnly);
-    const threadId = invocation.context?.threadId ?? source.threadId ?? `run:${invocation.runId}`;
-    const build = (codes: readonly PolicyFactCode[]): GovernedActionIntent => {
-      const unrated: Omit<GovernedActionIntent, "finalRisk"> = {
-        contractVersion: "authorization.v2",
-        id,
-        ownerId: configuration.ownerId,
-        agentId: configuration.agentId,
-        runId: invocation.runId,
-        threadId,
-        capabilityRef: invocation.capabilityRef,
-        capabilityVersion: BUILT_IN_CAPABILITY_VERSION,
-        operation: row.operation,
-        resourceRef: id,
-        resourceRefs: [id],
-        targets: [
-          { type: row.targetType, ref: configuration.ownerId },
-          { type: "tool", ref: row.tool },
-          { type: "input-digest", ref: inputDigest },
-          ...(extras.targets ?? []),
-          ...(handOver ? [{ type: APPROVAL_HAND_OVER_TARGET, ref: handOver.browser }] : []),
-        ],
-        dataClassification: invocation.dataClassification,
-        sideEffect: row.sideEffect,
-        estimatedCostMicros: 0,
-        frequency: { count: 1, intervalMs: null },
-        idempotencyKey: id as GovernedActionIntent["idempotencyKey"],
-        reversible: row.reversible,
-        requestedAt: now,
-        expiresAt,
-        actionKind: row.actionKind,
-        disclosure: row.disclosure,
-        recipients: [],
-        credentialOrAccessChange: false,
-        modelClassification: {
-          actionKind: row.actionKind,
-          suggestedRisk: ACTION_KIND_RISK_BASELINE[row.actionKind],
-          reasonCode: "product_owner_scope",
-        },
-        deterministicFacts: runtimePolicyFacts(codes),
-      };
-      return {
-        ...unrated,
-        finalRisk: computeActionRisk({ ...unrated, finalRisk: "LOW" }),
-      };
-    };
+    const factCodes = [...deterministicFactCodes(row, source, externalSources)];
+    const build = (codes: readonly PolicyFactCode[]) =>
+      this.#proposed({ invocation, row, source, extras, id, now, expiresAt }, codes);
     let proposed = build(factCodes);
     if (!handOver && !alwaysAsk) {
       const confirmation = await this.#options.ownerIntent?.confirm({
@@ -428,6 +392,115 @@ export class OwnerScopeAuthorization {
     if (permission.decision === "ALLOW" && entry && !(await this.#held(entry, signal)))
       return withdrawnDecision();
     return permission;
+  }
+
+  async coveredByAllowance(
+    invocation: RuntimeToolInvocation,
+    row: ToolActionRow,
+    extras: Pick<OwnerScopeIntentExtras, "targets" | "step">,
+  ): Promise<boolean> {
+    const { allowances, clock } = this.#options;
+    if (!allowances || row.authorization !== "owner_scope" || row.outsideEffect) return false;
+    const source = await this.#ownedSource(invocation.runId);
+    if (!source) return false;
+    const now = clock.now();
+    const intent = this.#proposed(
+      {
+        invocation,
+        row,
+        source,
+        extras,
+        id: intentIdFor(invocation, extras.step),
+        now,
+        expiresAt: new Date(Date.parse(now) + this.#options.intentLifetimeMs).toISOString(),
+      },
+      deterministicFactCodes(row, source, await this.#externalSources(invocation, source)),
+    );
+    return (await allowances.match(intent)) !== undefined;
+  }
+
+  async #ownedSource(
+    runId: RuntimeToolInvocation["runId"],
+  ): Promise<RunExecutionSource | undefined> {
+    const { ownerId, agentId } = this.#options.configuration;
+    const source = await this.#options.source.read(runId);
+    return source?.runId === runId && source.ownerId === ownerId && source.agentId === agentId
+      ? source
+      : undefined;
+  }
+
+  #proposed(
+    input: {
+      readonly invocation: RuntimeToolInvocation;
+      readonly row: ToolActionRow;
+      readonly source: RunExecutionSource;
+      readonly extras: Pick<
+        OwnerScopeIntentExtras,
+        "targets" | "covers" | "handOver" | "disclosure"
+      >;
+      readonly id: string;
+      readonly now: string;
+      readonly expiresAt: string;
+    },
+    codes: readonly PolicyFactCode[],
+  ): GovernedActionIntent {
+    const { configuration } = this.#options;
+    const { invocation, row, source, extras, id, now, expiresAt } = input;
+    const toolTargets: readonly IntentTarget[] = [
+      { type: row.targetType, ref: configuration.ownerId },
+      { type: "tool", ref: row.tool },
+      { type: "input-digest", ref: digest(invocation.arguments) },
+    ];
+    const unrated: Omit<GovernedActionIntent, "finalRisk"> = {
+      contractVersion: "authorization.v2",
+      id,
+      ownerId: configuration.ownerId,
+      agentId: configuration.agentId,
+      runId: invocation.runId,
+      threadId: invocation.context?.threadId ?? source.threadId ?? `run:${invocation.runId}`,
+      capabilityRef: invocation.capabilityRef,
+      capabilityVersion: BUILT_IN_CAPABILITY_VERSION,
+      operation: row.operation,
+      resourceRef: id,
+      resourceRefs: [id],
+      targets: [
+        ...toolTargets,
+        ...(extras.targets ?? []),
+        ...(extras.handOver
+          ? [{ type: APPROVAL_HAND_OVER_TARGET, ref: extras.handOver.browser }]
+          : []),
+      ],
+      dataClassification: invocation.dataClassification,
+      sideEffect: row.sideEffect,
+      estimatedCostMicros: 0,
+      frequency: { count: 1, intervalMs: null },
+      idempotencyKey: id as GovernedActionIntent["idempotencyKey"],
+      reversible: row.reversible,
+      requestedAt: now,
+      expiresAt,
+      actionKind: row.actionKind,
+      disclosure: extras.disclosure ?? row.disclosure,
+      recipients: [],
+      credentialOrAccessChange: false,
+      modelClassification: {
+        actionKind: row.actionKind,
+        suggestedRisk: ACTION_KIND_RISK_BASELINE[row.actionKind],
+        reasonCode: "product_owner_scope",
+      },
+      deterministicFacts: runtimePolicyFacts(codes),
+    };
+    const intent: GovernedActionIntent = {
+      ...unrated,
+      finalRisk: computeActionRisk({ ...unrated, finalRisk: "LOW" }),
+    };
+    if (!extras.covers) return intent;
+    const covered = coveredCallTargets(
+      extras.covers.map(({ targets, title }) => ({
+        intent: { ...intent, targets: [...toolTargets, ...targets] },
+        title,
+      })),
+    );
+    return { ...intent, targets: [...intent.targets, ...covered] };
   }
 
   async #covered(

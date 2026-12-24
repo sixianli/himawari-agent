@@ -91,14 +91,14 @@ export class Picture {
   #movedAt = Number.NEGATIVE_INFINITY;
   #sharpened = true;
   #sharpening = false;
-  #sharpPicture = Promise.resolve();
-  #fingerDown = false;
+  #finger;
+  #touching = null;
   #sent = null;
   #quietUntil = Number.NEGATIVE_INFINITY;
   #timer = null;
   #stopped = false;
 
-  constructor(cdp, { size, shape, flight, document, offer, sharp }) {
+  constructor(cdp, { size, shape, flight, document, offer, sharp, finger }) {
     this.#cdp = cdp;
     this.#size = size;
     this.#shape = shape;
@@ -106,6 +106,7 @@ export class Picture {
     this.#document = document;
     this.#offer = offer;
     this.#sharp = sharp;
+    this.#finger = finger;
     cdp.on("Page.screencastFrame", (event) => this.#take(event));
   }
 
@@ -132,17 +133,20 @@ export class Picture {
   }
 
   async fingerDown() {
-    this.#fingerDown = true;
+    this.#touching?.release();
+    const touching = this.#finger();
+    this.#touching = touching;
     let timer;
     const longEnough = new Promise((resolve) => {
       timer = setTimeout(resolve, FINGER_WAITS_MS);
     });
-    await Promise.race([this.#sharpPicture, longEnough]);
+    await Promise.race([touching.ready, longEnough]);
     clearTimeout(timer);
   }
 
   fingerUp() {
-    this.#fingerDown = false;
+    this.#touching?.release();
+    this.#touching = null;
     if (this.#last && !this.#sharpened) this.#sharpenSoon();
   }
 
@@ -158,6 +162,8 @@ export class Picture {
 
   stop() {
     this.#stopped = true;
+    this.#touching?.release();
+    this.#touching = null;
     clearTimeout(this.#timer);
     this.#cdp.detach().catch(() => undefined);
   }
@@ -224,28 +230,26 @@ export class Picture {
 
   async #sharpen() {
     if (this.#stopped || this.#sharpening || this.#sharpened || this.#flight.full) return;
-    if (this.#fingerDown) return;
+    if (this.#touching) return;
     this.#sharpening = true;
     this.#sharpened = true;
     const { width, height } = this.#last;
     const { maxWidth, maxHeight, quality } = this.#size;
     const document = this.#document();
-    const startedAt = performance.now();
-    const taking = this.#sharp({
+    const taken = await this.#sharp({
       format: "jpeg",
       quality,
       width: Math.min(maxWidth, width * this.#shape().scale),
       height: maxHeight,
     }).catch(() => null);
-    this.#sharpPicture = taking;
-    const data = await taking;
-    const spent = performance.now() - startedAt;
+    const { data = null, tookMs = 0 } = taken ?? {};
+    const startedAt = performance.now() - tookMs;
     if (data && !this.#stopped && this.#movedAt < startedAt && document === this.#document()) {
       if (data === this.#sent) this.#quietUntil = performance.now() + AFTER_A_LOOK_MS;
       else this.#send({ data, width, height });
       this.#sent = data;
     }
-    await new Promise((resolve) => setTimeout(resolve, spent));
+    await new Promise((resolve) => setTimeout(resolve, tookMs));
     this.#sharpening = false;
     if (!this.#sharpened) this.#sharpenSoon();
   }

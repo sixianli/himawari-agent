@@ -1,5 +1,6 @@
 import Foundation
 import HimawariCore
+import SwiftUI
 import XCTest
 @testable import HimawariManage
 
@@ -7,6 +8,8 @@ private actor PreferencesServer: DeviceTransport {
     private(set) var sent: [[String: JSONValue]] = []
     private(set) var confirms: [String] = []
     private var revision = 4
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var holdsNextRead = false
     private var stored: [String: JSONValue] = [
         "name": .string("Andy"),
         "locale": .string("zh-CN"),
@@ -21,7 +24,31 @@ private actor PreferencesServer: DeviceTransport {
             return DeviceResponse(status: 201, body: Data(#"{"challenge":"c","expiresAt":"2026-11-26T00:00:30.000Z"}"#.utf8))
         }
         let body = try JSONDecoder().decode([String: JSONValue].self, from: json)
-        return try await answer(body, confirm: confirm)
+        let response = try await answer(body, confirm: confirm)
+        await waitIfHeld()
+        return response
+    }
+
+    func saveElsewhere(_ fields: [String: JSONValue]) {
+        stored.merge(fields) { _, new in new }
+        revision += 1
+    }
+
+    func holdNextRead() {
+        holdsNextRead = true
+    }
+
+    func releaseHeldRead() {
+        held.forEach { $0.resume() }
+        held = []
+    }
+
+    var isHoldingARead: Bool { !held.isEmpty }
+
+    private func waitIfHeld() async {
+        guard holdsNextRead else { return }
+        holdsNextRead = false
+        await withCheckedContinuation { held.append($0) }
     }
 
     private func answer(_ body: [String: JSONValue], confirm: ConfirmPrompt?) throws -> DeviceResponse {
@@ -44,6 +71,11 @@ private let models = ChatModels(defaultRef: "main", options: [
     ChatModel(ref: "main", name: "himawari-main", provider: "magpie", thinkingLevels: ["off", "low", "medium", "high"], automatic: true),
     ChatModel(ref: "flash", name: "DeepSeek V4.1 Flash", provider: "magpie", thinkingLevels: ["off", "high"]),
 ])
+
+private actor AskedRefs {
+    private(set) var refs: [String] = []
+    func add(_ ref: String) { refs.append(ref) }
+}
 
 @MainActor
 final class PersonalStoreTests: XCTestCase {
@@ -85,6 +117,56 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(personal.preferences?.revision, 5)
     }
 
+    func testReadingAgainShowsWhatAnotherDeviceSavedAndTheNextSaveKeepsIt() async throws {
+        let server = PreferencesServer()
+        let personal = store(server)
+        await personal.load()
+        await server.saveElsewhere(["name": .string("小安"), "modelRef": .string("flash"), "thinkingLevel": .string("high")])
+        await personal.load()
+        XCTAssertEqual(personal.name, "小安")
+        XCTAssertEqual(personal.savedChoice, ModelChoice(modelRef: "flash", thinkingLevel: "high"))
+        try await personal.setModel(try XCTUnwrap(models.options.first), thinkingLevel: "low", reason: "模型")
+        XCTAssertEqual(personal.name, "小安")
+        XCTAssertEqual(personal.preferences?.modelRef, "main")
+    }
+
+    func testAnOlderReadThatArrivesLateDoesNotReplaceTheNewerOne() async throws {
+        let server = PreferencesServer()
+        let personal = store(server)
+        await personal.load()
+        await server.holdNextRead()
+        let late = Task { await personal.load() }
+        while await !server.isHoldingARead { await Task.yield() }
+        try await personal.setName("小安", reason: "称呼")
+        await server.releaseHeldRead()
+        await late.value
+        XCTAssertEqual(personal.name, "小安")
+        XCTAssertEqual(personal.preferences?.revision, 5)
+    }
+
+    func testAnUntouchedDraftFollowsTheNewSettingAndAnEditedOneStays() {
+        XCTAssertEqual(PersonalStore.nameDraft("Andy", saved: "Andy", fresh: "小安"), "小安")
+        XCTAssertEqual(PersonalStore.nameDraft("Andy", saved: "Andy", fresh: nil), "")
+        XCTAssertEqual(PersonalStore.nameDraft("", saved: nil, fresh: "小安"), "小安")
+        XCTAssertEqual(PersonalStore.nameDraft("Andy L", saved: "Andy", fresh: "小安"), "Andy L")
+        let saved = ModelChoice(modelRef: "main", thinkingLevel: "medium")
+        let fresh = ModelChoice(modelRef: "flash", thinkingLevel: "high")
+        XCTAssertEqual(saved.following(saved: saved, fresh: fresh), fresh)
+        let picked = ModelChoice(modelRef: "main", thinkingLevel: "low")
+        XCTAssertEqual(picked.following(saved: saved, fresh: fresh), picked)
+    }
+
+    func testOnlyComingBackFromTheBackgroundReadsAgain() {
+        var foreground = ForegroundReturn()
+        XCTAssertFalse(foreground.returned(to: .active))
+        XCTAssertFalse(foreground.returned(to: .inactive))
+        XCTAssertFalse(foreground.returned(to: .active))
+        XCTAssertFalse(foreground.returned(to: .background))
+        XCTAssertFalse(foreground.returned(to: .inactive))
+        XCTAssertTrue(foreground.returned(to: .active))
+        XCTAssertFalse(foreground.returned(to: .active))
+    }
+
     func testClearingTheNameSavesNoName() async throws {
         let server = PreferencesServer()
         let personal = store(server)
@@ -119,6 +201,44 @@ final class PersonalStoreTests: XCTestCase {
         await none.load()
         XCTAssertFalse(none.canChooseModel)
         XCTAssertEqual(none.phase, .loaded)
+    }
+
+    func testRecheckReplacesTheListWithTheServersAnswerSoARecoveredModelLeavesTheRefusedGroup() async throws {
+        let refused = ChatModel.Unavailable(provider: "magpie", reason: .refused, httpStatus: 403, detail: "subscription has ended", foundAt: "2026-12-19T01:36:00Z", checkedAt: "2026-12-19T01:36:00Z")
+        let before = ChatModels(defaultRef: "main", options: [
+            models.options[0],
+            ChatModel(ref: "flash", name: "DeepSeek V4.1 Flash", provider: "magpie", thinkingLevels: ["off", "high"], unavailable: refused),
+        ])
+        let asked = AskedRefs()
+        let personal = PersonalStore(
+            gateway: ManageGateway(transport: PreferencesServer(), makeIdentifier: { "0123456789abcdef0123" }),
+            loadModels: { before },
+            refreshModels: { before },
+            recheckModel: { ref in
+                await asked.add(ref)
+                return models
+            }
+        )
+        await personal.load()
+        await personal.refreshModelList()
+        XCTAssertEqual(personal.models?.refusedByProvider.first?.models.map(\.ref), ["flash"])
+        let flash = try XCTUnwrap(personal.model("flash"))
+        await personal.recheck(flash)
+        let refs = await asked.refs
+        XCTAssertEqual(refs, ["flash"])
+        XCTAssertTrue(personal.models?.refusedByProvider.isEmpty ?? false)
+        XCTAssertTrue(personal.rechecking.isEmpty)
+    }
+
+    func testARecheckThatFailsToAnswerKeepsTheListItHad() async throws {
+        let personal = PersonalStore(
+            gateway: ManageGateway(transport: PreferencesServer(), makeIdentifier: { "0123456789abcdef0123" }),
+            loadModels: { models },
+            recheckModel: { _ in nil }
+        )
+        await personal.load()
+        await personal.recheck(try XCTUnwrap(personal.model("flash")))
+        XCTAssertEqual(personal.models, models)
     }
 
     func testANameLongerThanTheServerTakesIsCut() {

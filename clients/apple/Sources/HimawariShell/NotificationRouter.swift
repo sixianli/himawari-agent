@@ -16,6 +16,7 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
     var signedInDeviceId: String?
     var agentGrantRequested = false
     var vaultRequested = false
+    var dataExportRequested = false
 
     private static let approveAction = HimawariPush.ActionKind.approve.rawValue
     private static let denyAction = HimawariPush.ActionKind.deny.rawValue
@@ -56,7 +57,7 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
     nonisolated static func presentation(category: String, push: HimawariPush?, mainChatOnScreen: Bool) -> UNNotificationPresentationOptions {
         if ListenNotificationRouting.handles(category: category) { return [.banner, .sound] }
         guard let push else { return [.banner, .list, .sound] }
-        if [HimawariPush.approvalKind, HimawariPush.agentGrantKind, HimawariPush.vaultApprovalKind, HimawariPush.vaultCodeKind].contains(push.kind) || !mainChatOnScreen { return [.banner, .list, .sound] }
+        if [HimawariPush.approvalKind, HimawariPush.agentGrantKind, HimawariPush.vaultApprovalKind, HimawariPush.vaultCodeKind, HimawariPush.dataExportKind].contains(push.kind) || !mainChatOnScreen { return [.banner, .list, .sound] }
         return []
     }
 
@@ -123,6 +124,7 @@ public final class NotificationRouter: NSObject, UNUserNotificationCenterDelegat
                 devicesRequested = true
             }
             if push.kind == HimawariPush.agentGrantKind { agentGrantRequested = true }
+            if push.kind == HimawariPush.dataExportKind { dataExportRequested = true }
             return
         }
         guard let transport else {

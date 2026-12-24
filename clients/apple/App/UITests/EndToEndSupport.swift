@@ -147,6 +147,12 @@ struct EndToEndBackend: Sendable {
         try await call("GET", "background", query: [URLQueryItem(name: "text", value: text)])
     }
 
+    func renameOwnerOnAnotherDevice(to name: String) async throws {
+        struct Saved: Decodable { let name: String? }
+        let saved: Saved = try await call("POST", "owner-name", query: [URLQueryItem(name: "name", value: name)])
+        guard saved.name == name else { throw URLError(.cannotParseResponse) }
+    }
+
     func goOffline() async throws {
         struct State: Decodable { let online: Bool }
         let _: State = try await call("POST", "offline")

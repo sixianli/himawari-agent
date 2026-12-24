@@ -37,12 +37,16 @@ const objectOf = (
 });
 const timestamp: JsonSchema = text(20, 40);
 
-const ATTACHMENT_SCHEMA = objectOf({
-  name: text(0, 1024),
-  bytes: integer(),
-  kind: text(1, 32),
-  truncated: bool,
-});
+const ATTACHMENT_SCHEMA = objectOf(
+  {
+    name: text(0, 1024),
+    bytes: integer(),
+    kind: text(1, 32),
+    truncated: bool,
+    path: text(1, 1024),
+  },
+  ["path"],
+);
 
 const MESSAGE_SCHEMA = objectOf(
   {

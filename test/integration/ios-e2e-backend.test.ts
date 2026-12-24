@@ -924,6 +924,19 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     return listed.body.approvals.find((approval) => approval.id === id)?.status;
   }
 
+  it("a name changed on another device is what the phone reads next", async () => {
+    const readName = async () =>
+      (await device.read<{ name: string | null }>("v2", "owner.preferences.read")).name;
+    for (const name of ["Aoi", "小葵"]) {
+      const renamed = await control<{ name: string }>(
+        "POST",
+        `/owner-name?name=${encodeURIComponent(name)}`,
+      );
+      expect(renamed).toEqual({ status: 200, body: { name } });
+      expect(await readName()).toBe(name);
+    }
+  });
+
   it("waits for the owner's yes, then runs the same tool call and finishes with the sent answer", async () => {
     const text = `${APPROVAL_REQUEST} yes`;
     await device.send(threadId, text);

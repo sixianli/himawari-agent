@@ -428,12 +428,34 @@ describe("[IOS-4] push channels", () => {
     expect(context.failures).toEqual([]);
   });
 
+  it("[ADR-0363-D7] says the quota is used up when that is why the model service refuses", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    await context.applePush.announceModelRoute({
+      state: "down",
+      since: T0,
+      httpStatus: 400,
+      quotaExceeded: true,
+    });
+    const [alert] = context.apns.ofType("alert");
+    expect((alert?.json as { aps: { alert: { body: string } } }).aps.alert.body).toBe(
+      "模型供应商说额度用完了，要去它那里充值或调高花费上限，对话和记忆整理都会失败。恢复后会再通知你",
+    );
+  });
+
   it("tells the iPhone once when the model service starts refusing and once when it is back", async () => {
     const context = await setup({}, {}, {});
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
     context.setClock(T0);
-    await context.applePush.announceModelRoute({ state: "down", since: T0, httpStatus: 403 });
+    await context.applePush.announceModelRoute({
+      state: "down",
+      since: T0,
+      httpStatus: 403,
+      quotaExceeded: false,
+    });
     await context.applePush.announceModelRoute({
       state: "up",
       since: T0,
@@ -465,6 +487,45 @@ describe("[IOS-4] push channels", () => {
         body: "从第一次被拒到恢复，约 28 小时",
         kind: "model_route",
         state: "up",
+      },
+    ]);
+    expect(context.failures).toEqual([]);
+  });
+
+  it("tells the iPhone when the data export is ready or failed, even while Himawari is on screen, and tapping opens the export page", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.device(SECOND, "iphone");
+    context.setClock(T0);
+    await context.applePush.announceDataExport({ exportId: "data-export:one", state: "ready" });
+    await context.applePush.announceDataExport({ exportId: "data-export:two", state: "failed" });
+
+    const alerts = context.apns.ofType("alert");
+    expect(alerts.map((alert) => alert.headers["apns-collapse-id"])).toEqual([
+      "data-export:one",
+      "data-export:two",
+    ]);
+    expect(
+      alerts.map((alert) => {
+        const json = alert.json as {
+          aps: { alert: { title: string; body: string } };
+          himawari: { kind: string; navigate: string };
+        };
+        return { ...json.aps.alert, kind: json.himawari.kind, navigate: json.himawari.navigate };
+      }),
+    ).toEqual([
+      {
+        title: "你的数据打包好了",
+        body: "24 小时内存到手机上，之后服务器上的这份会删掉。",
+        kind: "data_export",
+        navigate: "/data-export",
+      },
+      {
+        title: "数据没有打包成功",
+        body: "点开可以再试一次。",
+        kind: "data_export",
+        navigate: "/data-export",
       },
     ]);
     expect(context.failures).toEqual([]);
@@ -1623,6 +1684,7 @@ describe("[IOS-4] push channels", () => {
       budgetMicros: 1_000,
       title: "订东京酒店",
       startedBy: "owner",
+      own: null,
       runs: [],
       exchanges: [],
       tasks: [
