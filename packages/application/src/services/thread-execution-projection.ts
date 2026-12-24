@@ -72,6 +72,19 @@ function text(value: unknown): string {
       : value
     : "";
 }
+function modelRefusal(value: unknown): string {
+  const refusal = object(value);
+  const httpStatus = refusal["httpStatus"];
+  return typeof httpStatus === "number"
+    ? JSON.stringify({
+        provider: text(refusal["provider"]),
+        reason: text(refusal["reason"]),
+        httpStatus,
+        detail: text(refusal["detail"]),
+        defaultAlsoRefused: refusal["defaultAlsoRefused"] === true,
+      })
+    : "";
+}
 function oneLine(value: string): string {
   return value
     .replace(/[\p{Cc}\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, " ")
@@ -749,6 +762,21 @@ export class ThreadExecutionProjection {
                   titles,
                 )),
           });
+        } else if (event.eventType === "runtime.model_substituted") {
+          const httpStatus = envelope["httpStatus"];
+          records.push({
+            ...base,
+            phase: "updated",
+            text: JSON.stringify({
+              chosenModelRef: text(envelope["chosenModelRef"]),
+              chosenModelName: text(envelope["chosenModelName"]),
+              modelRef: text(envelope["modelRef"]),
+              modelName: text(envelope["modelName"]),
+              provider: text(envelope["provider"]),
+              reason: text(envelope["reason"]),
+              httpStatus: typeof httpStatus === "number" ? httpStatus : 0,
+            }),
+          });
         } else if (
           [
             "runtime.model_started",
@@ -782,6 +810,9 @@ export class ThreadExecutionProjection {
                     text: [
                       "PI_MODEL_RATE_LIMITED",
                       "PI_MODEL_AUTH_FAILED",
+                      "PI_MODEL_KEY_REJECTED",
+                      "PI_MODEL_REFUSED",
+                      "PI_MODEL_GONE",
                       "PI_MODEL_UNAVAILABLE",
                       "PI_MODEL_QUOTA_EXCEEDED",
                       "PI_CONTEXT_WINDOW_EXHAUSTED",
@@ -792,6 +823,7 @@ export class ThreadExecutionProjection {
                     ].includes(text(envelope["errorCode"]))
                       ? text(envelope["errorCode"])
                       : "RUNTIME_EXECUTION_FAILED",
+                    output: modelRefusal(envelope["refusal"]),
                   }
                 : {}),
           });

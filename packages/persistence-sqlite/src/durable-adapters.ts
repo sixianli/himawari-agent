@@ -40,6 +40,7 @@ import type {
   MemoryReminderStorePort,
   MemoryReviewStorePort,
   MissedRecordStorePort,
+  ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
@@ -1455,6 +1456,14 @@ export class SqliteDurableAdapters {
       active: (input) => this.context.read("cacheKeepalive.active", input),
       warmed: (input) => this.context.write("cacheKeepalive.warmed", input),
       stop: (input) => this.context.write("cacheKeepalive.stop", input),
+    });
+  }
+
+  modelAvailability(): ModelAvailabilityStorePort {
+    return Object.freeze<ModelAvailabilityStorePort>({
+      list: (input) => this.context.read("modelAvailability.list", input),
+      record: (input) => this.context.write("modelAvailability.record", input),
+      clear: (input) => this.context.write("modelAvailability.clear", input),
     });
   }
 

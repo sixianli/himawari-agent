@@ -28,6 +28,29 @@ public enum HerLayout {
     public static let latestFilesLeading: CGFloat = 36
 }
 
+public enum DeveloperLayout {
+    public static let tileRadius: CGFloat = 26
+    public static let tileGap: CGFloat = 12
+    public static let tilePadding: CGFloat = 16
+    public static let tileSparkHeight: CGFloat = 44
+    public static let columnsChartHeight: CGFloat = 150
+    public static let columnWidth: CGFloat = 0.62
+    public static let columnRadius: CGFloat = 4
+    public static let columnStackGap: CGFloat = 2
+    public static let scatterChartHeight: CGFloat = 210
+    public static let dotSide: CGFloat = 9
+    public static let dotPickedSide: CGFloat = 14
+    public static let dotStroke: CGFloat = 2
+    public static let dotReach: CGFloat = 44
+    public static let legendDotStroke: CGFloat = 1.5
+    public static let shareBarHeight: CGFloat = 8
+    public static let shareBarMinimum: CGFloat = 2
+    public static let shareBarRadius: CGFloat = 4
+    public static let shareBarTop: CGFloat = 5
+    public static let lineWidth: CGFloat = 2
+    public static let faded: Double = 0.35
+}
+
 public enum ManageLayout {
     public enum DetailSheetShape {
         public static let cornerRadius: CGFloat = 36

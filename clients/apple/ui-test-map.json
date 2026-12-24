@@ -122,6 +122,30 @@
       ]
     },
     {
+      "feature": "选的模型被供应商拒绝时，这次自动改用默认模型回答，回答下写明原因和“换模型”（ADR 0363 第 6 条）",
+      "scenes": ["next-19-chat-model-substituted"],
+      "checks": "改用默认模型的回答下有“你选的 X 用不了（供应商：原因），这次改用 Y 回答”和“换模型”按钮；用选的模型正常回答的聊天没有这一行",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testARefusedChosenModelSaysThisAnswerUsedTheDefaultAndAWorkingOneSaysNothing"
+      ]
+    },
+    {
+      "feature": "这一轮被供应商拒绝没做成时，写出哪家供应商、什么原因，点开看供应商原话（ADR 0363 第 7 条）",
+      "scenes": ["next-19-chat-model-refused"],
+      "checks": "没做成那一行写“opencode-go 拒绝使用（常见是套餐到期或没开通）”，点开有供应商给的“去处理”链接和供应商原话，没有充值提示；不是供应商拒绝的失败不写供应商名字，也点不开",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testARefusedTurnNamesTheProviderAndOpensItsWordsAndAnotherFailureDoesNot"
+      ]
+    },
+    {
+      "feature": "供应商说额度用完时，写明额度用完、去哪充值；默认模型也用不了时一起说（ADR 0363 第 6、7 条）",
+      "scenes": ["next-19-chat-model-quota-used-up"],
+      "checks": "没做成那一行写“claude-2 说要付费或额度用完，默认模型也用不了”，点开有“去 claude-2 那里充值或调高花费上限，也可以等它发下一期额度”；供应商没给网址就没有“去处理”链接",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAUsedUpQuotaSaysSoAndWhereToFixItAndThatTheDefaultModelIsOutToo"
+      ]
+    },
+    {
       "feature": "你发的消息里的附件：照片、位置、文件排成同样大小的小方块，点开全屏左右滑看（ADR 0358）",
       "scenes": [
         "next-18-chat-attachments-2",
@@ -299,15 +323,17 @@
         "next-3-her-your-data",
         "next-6-her-about",
         "next-10-her-name",
-        "next-10-her-model"
+        "next-10-her-model",
+        "next-10-her-model-refused"
       ],
-      "checks": "Himawari 页最上面是形象，正在办事时形象在动手、空着时在歇着；默认字号下不用滑就能看到等你同意、记忆、照片和文件（连最近三样的预览）、任务（写正在做几件，没有在做的不写）、做过的事、定时提醒、设置、开发者；个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于都在“设置”里，评测、隐私、后台办事不再出现；Himawari 页、设置和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；各页在最大字号下能滑到最后一行（改名字、换模型等操作还没测）",
+      "checks": "Himawari 页最上面是形象，正在办事时形象在动手、空着时在歇着；默认字号下不用滑就能看到等你同意、记忆、照片和文件（连最近三样的预览）、任务（写正在做几件，没有在做的不写）、做过的事、定时提醒、设置、开发者；个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于都在“设置”里，评测、隐私、后台办事不再出现；Himawari 页、设置和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页把供应商拒绝的模型放进底部“暂时用不了”分组，写原因和“去处理”，点开看到供应商原话和“现在再查一次”，全部正常时没有这一组；各页在最大字号下能滑到最后一行（改名字、换模型等操作还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsItsEntriesAndNoOldOnes",
         "HimawariUITests/SettingsPagesTests/testTheSettingsPageHoldsTheRarelyChangedEntries",
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt",
+        "HimawariUITests/SettingsPagesTests/testRefusedModelsSitInTheirOwnGroupWithTheReasonAndOpenTheProvidersWords",
         "HimawariUITests/SettingsPagesTests/testTheAboutPageListsWhatChangedEachDayInPlainWords",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
@@ -448,21 +474,34 @@
         "next-14-her-developer-misscall",
         "next-14-her-developer-money",
         "next-14-her-developer-server",
-        "next-14-her-developer-evals",
-        "next-14-her-developer-feature"
+        "next-14-her-developer-calm",
+        "next-14-her-developer-ttft-few",
+        "next-14-her-developer-run-sent",
+        "next-14-her-developer-runs",
+        "next-14-her-developer-proactive",
+        "next-14-her-developer-errands",
+        "next-14-her-developer-jobs",
+        "next-14-her-developer-recall",
+        "next-14-her-developer-changes",
+        "next-14-her-developer-toolerror",
+        "next-14-her-developer-toolerror-none"
       ],
-      "checks": "运营者实例显示“开发者”入口，点进去是服务器算好的首页（时间范围、要处理和正常两组数、所有轮次），记忆整理页列出最近几次整理和跳过的消息（有跳过时每条可点、带箭头；没有时写“没有跳过的消息”），能打开服务器状态，没有“后台办事”；失败页有大数、每天柱、按原因和这几轮，点原因进专门页；首字时间页有大数、每轮一个点的散点图，点图选一段列出那段的轮次，“慢在哪”拿全部轮次和最慢 10% 比三段；所有轮次页的切换条只留选中那类的轮次；没有这个接口的实例不显示入口，“关于”里只有一行服务状态；每一页都在最大字号下能滑到最后一行；App 页有最新一版的滚动掉帧和目标、苹果每天交的掉帧曲线、按版本和上一版比（变差的那版才标红），卡死一行点进去按卡在哪列出，再点进去是主线程调用栈（系统库灰字、我们自己的代码带文件行号）；所有轮次每一行都能点进这一轮：问题、结果、用时拆成模型/工具/准备、瀑布图（等你批准画斜线、不算用时）、钱花在哪、上下文占用（每部分点开看每一项，再点看原文；“以前的对话”各项按大小排，“以前各轮附的资料”再点开按种类列出大小，点种类看原文）；瀑布图每一行点进这一步，模型调用有 token 和模型回的话，工具调用有输入和输出；缓存页有命中率和可以避免的重算两个数、每天命中率曲线、缓存能留多久（服务方回报的档位）、没命中的钱按原因分五行（缓存过期、发过的内容被改写、换了模型工具系统提示或设置、压缩请求没读到缓存、第一次发的新内容）、有保活时列保活花费，前四行有数的点进每一次，再点进去看和上一次从哪一段开始不一样、变了什么字（标红）；花费页有本月累计和月底预计对每月上限的图、最贵的几轮、白花的钱、按模型；工具页按工具列次数、一般用时和出错；你叫停或拒绝页列出这几轮；发给模型的内容页有每轮开头 token、最近一轮的上下文占用和最大的几轮；服务器页有在跑的版本、已合并没上线、可用时间和意外重启、上线记录（失败的上线单列，每一版点进这一版：上线时间、提交、评测退没退步、这一版期间的轮次）、机器资源五条曲线（CPU 带红色报警线）和其他依赖；模型服务页有调用出错率和服务商回第一个字两条曲线；评测页写几套比上一版退步、新错了哪几题，按功能分组每套一行，点进去按“这一版新错、时对时错、前几版弄坏的、一直错”列错的题；首页功能一组每个功能点进去是实际使用的几样数（每样点进去是这几轮）和它的评测",
+      "checks": "运营者实例显示“开发者”入口，点进去第一句直接说有几件要看，坏的每件一行、点进那一页；都正常时写“都正常，没有要看的”、一件都不列；四张小图各点进一页；“每一轮”“替你做的事”两组和服务器状态都点得开，没有“后台办事”，没有这个接口的实例不显示入口、“关于”里只有一行服务状态；右上角的时间按钮写着这一页实际的范围，能换档、能自定义，单独一轮、一步、一版没有这个按钮；快不快页点一个点在图下面出那一轮，轮数不到 20 写“还看不出来”、不标坏；花费页每天的柱子点一根，下面换成那天的、不多进一页，能换成本月累计对上限；出错页点一根柱子换成那天，按原因点进去；工具“执行出错”和“没动手就被拦下”分开写，按错误码列原因，点原因列出每一次和工具返回的报错原文第一行，没有就写“这段时间没有”；主动页写看了几件、开口几次、因为什么、回顾没开口；接应用办事页写办成几件、问过你几次、撤回没撤成；后台的活一件一行；记忆找得对不对按直接问、要联想、不相关三类写对几道；改动页写有没有让它变差；全部轮次能按谁的、按最新最慢最贵换；一轮里“过程”和“发给模型的内容”就地换，后者按哪一次、哪一部分看原文；记忆整理页列出最近几次和跳过的消息；App 页、卡死、缓存页、没命中的每一次、服务器和模型服务页照旧；每一页最大字号下能滑到最后一行",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus",
         "HimawariUITests/SettingsPagesTests/testTheDeveloperAppPageComparesBuildsAndOpensAHangDownToItsFrames",
-        "HimawariUITests/SettingsPagesTests/testARunPageShowsItsTimeWaterfallAndContextAndEachRowOpensItsStep",
+        "HimawariUITests/SettingsPagesTests/testARunPageShowsItsTimeAndWaterfallAndEachRowOpensItsStep",
+        "HimawariUITests/SettingsPagesTests/testWhatWasSentOpensPartByPart",
         "HimawariUITests/SettingsPagesTests/testEarlierMaterialListsEachKindAndOpensItsText",
         "HimawariUITests/SettingsPagesTests/testTheServerPageShowsReleasesAndMachineLoadAndOpensOneRelease",
-        "HimawariUITests/SettingsPagesTests/testTheEvalsPageNamesWhatWentBackAndASuiteSortsItsWrongQuestions",
-        "HimawariUITests/SettingsPagesTests/testAFeaturePageCountsRealUseAndOpensTheRunsBehindACount",
+        "HimawariUITests/SettingsPagesTests/testTheRecallPageSplitsQuestionsByKindAndOpensTheWrongOnes",
+        "HimawariUITests/SettingsPagesTests/testTheProactiveAndErrandPagesCountWhatReallyHappened",
+        "HimawariUITests/SettingsPagesTests/testTheFailedPageTellsFailedCallsFromBlockedOnesAndAReasonListsEachCall",
+        "HimawariUITests/SettingsPagesTests/testACalmDeveloperPageListsNothingAndTooFewRunsAreNotJudged",
+        "HimawariUITests/SettingsPagesTests/testARunSwitchesToWhatWasSentWithoutOpeningAnotherPage",
         "HimawariUITests/SettingsPagesTests/testTheCachePageSplitsMissedMoneyByCauseAndLeadsToEachMiss",
         "HimawariUITests/SettingsPagesTests/testACleanCachePageHasNothingToAvoidAndOpensNoCause",
-        "HimawariUITests/SettingsPagesTests/testTheMoneyPageDrawsTheMonthAgainstItsCapAndOpensTheCostliestRuns",
+        "HimawariUITests/SettingsPagesTests/testTheMoneyPageFollowsTheColumnYouTapAndDrawsTheMonthAgainstItsCap",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },

@@ -37,12 +37,23 @@ public final class PersonalStore {
     public private(set) var preferences: OwnerPreferences?
     public private(set) var models: ChatModels?
 
+    public private(set) var rechecking: Set<String> = []
+
     @ObservationIgnored private let gateway: ManageGateway
     @ObservationIgnored private let loadModels: @Sendable () async -> ChatModels?
+    @ObservationIgnored private let refreshModels: @Sendable () async -> ChatModels?
+    @ObservationIgnored private let recheckModel: @Sendable (String) async -> ChatModels?
 
-    public init(gateway: ManageGateway, loadModels: @escaping @Sendable () async -> ChatModels?) {
+    public init(
+        gateway: ManageGateway,
+        loadModels: @escaping @Sendable () async -> ChatModels?,
+        refreshModels: (@Sendable () async -> ChatModels?)? = nil,
+        recheckModel: (@Sendable (String) async -> ChatModels?)? = nil
+    ) {
         self.gateway = gateway
         self.loadModels = loadModels
+        self.refreshModels = refreshModels ?? loadModels
+        self.recheckModel = recheckModel ?? { _ in await loadModels() }
     }
 
     init(gateway: ManageGateway, preferences: OwnerPreferences, models: ChatModels?) {
@@ -51,6 +62,18 @@ public final class PersonalStore {
         self.models = models
         phase = .loaded
         loadModels = { models }
+        refreshModels = { models }
+        recheckModel = { _ in models }
+    }
+
+    public func refreshModelList() async {
+        if let fresh = await refreshModels() { models = fresh }
+    }
+
+    public func recheck(_ model: ChatModel) async {
+        guard rechecking.insert(model.ref).inserted else { return }
+        defer { rechecking.remove(model.ref) }
+        if let fresh = await recheckModel(model.ref) { models = fresh }
     }
 
     public func load() async {
@@ -71,6 +94,10 @@ public final class PersonalStore {
     public var canChooseModel: Bool {
         guard preferences != nil, let models, !models.options.isEmpty else { return false }
         return models.options.count > 1 || (chosenModel?.thinkingLevels.count ?? 0) > 1
+    }
+
+    public func model(_ ref: String) -> ChatModel? {
+        models?.options.first { $0.ref == ref }
     }
 
     public var chosenModel: ChatModel? {

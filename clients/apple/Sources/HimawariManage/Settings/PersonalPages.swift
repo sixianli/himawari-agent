@@ -88,7 +88,7 @@ struct ModelPage: View {
         GroupedPage(M.modelTitle) {
             if let models = store.models {
                 Section {
-                    ForEach(models.options) { model in
+                    ForEach(models.usable) { model in
                         CheckmarkRow(selected: model.ref == modelRef) {
                             modelRef = model.ref
                         } label: {
@@ -112,8 +112,22 @@ struct ModelPage: View {
                         Text(M.thinkingTitle).foregroundStyle(Color.hmMuted)
                     }
                 }
+                let refused = models.refusedByProvider
+                if !refused.isEmpty {
+                    Section {
+                        ForEach(refused, id: \.provider) { group in
+                            RefusedProviderRow(provider: group.provider, models: group.models)
+                            RefusedModelsDisclosure(models: group.models)
+                        }
+                    } header: {
+                        Text(M.refusedTitle).foregroundStyle(Color.hmText)
+                    } footer: {
+                        Text(M.refusedFooter).foregroundStyle(Color.hmText)
+                    }
+                }
             }
         }
+        .task { await store.refreshModelList() }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if saving {
@@ -198,5 +212,123 @@ struct ModelChoiceLabel: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct RefusedProviderRow: View {
+    let provider: String
+    let models: [ChatModel]
+
+    private var latest: ChatModel.Unavailable? {
+        models.compactMap(\.unavailable).max { ($0.foundDate ?? .distantPast) < ($1.foundDate ?? .distantPast) }
+    }
+
+    private var lastChecked: Date? {
+        models.compactMap { $0.unavailable?.checkedDate }.max()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(provider).font(.headline)
+            if let refused = latest {
+                Text([M.refusalReason(refused.reason), refused.foundDate.map(M.refusedAt)].compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote)
+                    .foregroundStyle(Color.hmText)
+                if let checked = lastChecked {
+                    Text(M.lastChecked(checked))
+                        .font(.footnote)
+                        .foregroundStyle(Color.hmText)
+                }
+                if let link = refused.link {
+                    Link(M.fixAtProvider, destination: link)
+                        .padding(.top, 2)
+                } else if refused.reason == .quotaExceeded {
+                    Text(M.topUpAtProvider(provider))
+                        .font(.footnote)
+                        .foregroundStyle(Color.hmText)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+struct RefusedModelsDisclosure: View {
+    let models: [ChatModel]
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(M.refusedModels(models.count), isExpanded: $expanded) {
+            ForEach(models) { model in
+                NavigationLink(value: HerPage.Page.refusedModel(model.ref)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(M.modelName(model)).foregroundStyle(Color.hmMuted)
+                        Text(M.refusedTitle).font(.footnote).foregroundStyle(Color.hmMuted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("model.refused.\(model.ref)")
+            }
+        }
+    }
+}
+
+struct RefusedModelPage: View {
+    let store: PersonalStore
+    let modelRef: String
+
+    var body: some View {
+        GroupedPage(store.model(modelRef).map(M.modelName) ?? "") {
+            if let model = store.model(modelRef) {
+                if let refused = model.unavailable {
+                    Section {
+                        LabeledContent(M.refusedStatus) {
+                            Text(M.refusedStatusValue(refused)).foregroundStyle(Color.hmMuted)
+                        }
+                        if let found = refused.foundDate {
+                            LabeledContent(M.refusedFound) {
+                                Text(M.clockTime(found)).foregroundStyle(Color.hmMuted)
+                            }
+                        }
+                        LabeledContent(M.refusedChecked) {
+                            if store.rechecking.contains(modelRef) {
+                                Text(M.refusedChecking).foregroundStyle(Color.hmMuted)
+                            } else if let checked = refused.checkedDate {
+                                Text(M.clockTime(checked)).foregroundStyle(Color.hmMuted)
+                            }
+                        }
+                    }
+                    if !refused.detail.isEmpty {
+                        Section {
+                            Text(refused.detail)
+                                .font(.footnote)
+                                .textSelection(.enabled)
+                        } header: {
+                            Text(M.providerWords).foregroundStyle(Color.hmText)
+                        }
+                    }
+                } else {
+                    Section {
+                        Label(M.modelName(model), systemImage: "checkmark.circle")
+                    }
+                }
+                Section {
+                    Button {
+                        Task { await store.recheck(model) }
+                    } label: {
+                        HStack {
+                            Text(M.recheckNow)
+                            if store.rechecking.contains(modelRef) {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(store.rechecking.contains(modelRef) || model.unavailable == nil)
+                    .accessibilityIdentifier("model.refused.recheck")
+                }
+            }
+        }
     }
 }

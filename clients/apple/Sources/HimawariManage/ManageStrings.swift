@@ -154,6 +154,65 @@ enum M {
     static var priceNote: String {
         text("价格是 Magpie 标价（美元 / 百万 token）；便宜、适中、较贵按“输入价 + 输出价”把有标价的模型平分三档。套餐内不另外扣费。", ja: "価格は Magpie の定価（米ドル / 100 万トークン）。安い・中程度・高めは「入力 + 出力」で定価のあるモデルを三等分。プラン内なら追加料金はかかりません。", en: "Magpie list prices (USD per million tokens). Cheap, Mid and Pricey split priced models into thirds by input plus output price. No extra cost inside a paid plan.")
     }
+    static var refusedTitle: String { text("暂时用不了", ja: "いまは使えない", en: "Unavailable for now") }
+    static func refusalReason(_ refusal: ModelRefusal) -> String {
+        switch refusal {
+        case .keyRejected: text("供应商不认这个密钥", ja: "提供元がこのキーを受け付けません", en: "The provider doesn't accept this key")
+        case .quotaExceeded: text("要付费或额度用完了", ja: "支払いが必要か、枠を使い切りました", en: "Payment is needed or the quota is used up")
+        case .refused: text("供应商拒绝使用（常见是套餐到期或没开通）", ja: "提供元が利用を拒否（よくあるのはプランの期限切れか未契約）", en: "The provider refused (often an ended or missing plan)")
+        case .gone: text("供应商已不再提供这个模型", ja: "提供元がこのモデルの提供をやめました", en: "The provider no longer offers this model")
+        }
+    }
+    static func refusalShort(_ refusal: ModelRefusal) -> String {
+        switch refusal {
+        case .keyRejected: text("密钥不对", ja: "キーが無効", en: "key rejected")
+        case .quotaExceeded: text("要付费或额度用完", ja: "支払いか枠切れ", en: "payment or quota")
+        case .refused: text("拒绝使用", ja: "利用拒否", en: "refused")
+        case .gone: text("模型已下架", ja: "提供終了", en: "model gone")
+        }
+    }
+    static func refusedAt(_ date: Date) -> String {
+        let time = date.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute().locale(locale))
+        return text("\(time) 发现", ja: "\(time) に確認", en: "Found \(time)")
+    }
+    static func lastChecked(_ date: Date) -> String {
+        let time = date.formatted(.dateTime.hour().minute().locale(locale))
+        return text("上次复查 \(time) · 还是不行", ja: "前回の確認 \(time)・まだ使えません", en: "Last checked \(time) · still refused")
+    }
+    static func topUpAtProvider(_ provider: String) -> String {
+        text(
+            "去 \(provider) 那里充值或调高花费上限，也可以等它发下一期额度。",
+            ja: "\(provider) でチャージするか利用上限を上げてください。次の枠が付与されるのを待っても大丈夫です。",
+            en: "Add credit or raise the spend limit at \(provider), or wait for its next allowance."
+        )
+    }
+    static var fixAtProvider: String { text("去处理", ja: "対処する", en: "Fix it") }
+    static func refusedModels(_ count: Int) -> String {
+        text("\(count) 个模型", ja: "\(count) 個のモデル", en: count == 1 ? "1 model" : "\(count) models")
+    }
+    static var refusedFooter: String {
+        text(
+            "处理好以后不用做别的：下次打开这一页或下次请求成功，它们会自己回到上面。",
+            ja: "対処したら何もしなくて大丈夫です。次にこの画面を開くか、次のリクエストが成功すると上に戻ります。",
+            en: "Nothing else to do once it's fixed: they move back up the next time you open this page or a request succeeds."
+        )
+    }
+    static var refusedStatus: String { text("状态", ja: "状態", en: "Status") }
+    static func refusedStatusValue(_ refused: ChatModel.Unavailable) -> String {
+        text(
+            "用不了 · \(refused.provider) \(refusalShort(refused.reason))（\(refused.httpStatus)）",
+            ja: "使えません・\(refused.provider) \(refusalShort(refused.reason))（\(refused.httpStatus)）",
+            en: "Unavailable · \(refused.provider) \(refusalShort(refused.reason)) (\(refused.httpStatus))"
+        )
+    }
+    static var refusedFound: String { text("发现", ja: "確認", en: "Found") }
+    static var refusedChecked: String { text("上次复查", ja: "前回の確認", en: "Last checked") }
+    static var refusedChecking: String { text("正在查…", ja: "確認中…", en: "Checking…") }
+    static var providerWords: String { text("供应商原话", ja: "提供元の原文", en: "Provider's words") }
+    static var recheckNow: String { text("现在再查一次", ja: "いまもう一度確認", en: "Check again now") }
+    static func clockTime(_ date: Date) -> String {
+        date.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute().locale(locale))
+    }
     static var thinkingTitle: String { text("思考深度", ja: "考える深さ", en: "Thinking depth") }
     static func thinkingLevel(_ level: String) -> String {
         switch level {
