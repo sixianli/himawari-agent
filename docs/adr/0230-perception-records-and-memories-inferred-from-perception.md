@@ -4,7 +4,7 @@ document_type: adr
 decision_status: accepted
 supersedes: ""
 superseded_by: ""
-amended_by: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md"
+amended_by: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0380-health-is-read-from-the-phone-when-needed-and-the-server-keeps-only-a-fallback.md"
 amends: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0179-keep-low-confidence-memory-candidates-as-tentative.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0106-proactive-loop-v1-gmail-read-only.md"
 date: "2026-11-11"
 covers: "apps/agent-service/src/production-memory-candidates.ts, packages/application/src/ports/proactive-checks.ts, packages/gateway-contracts/src/contracts.ts, packages/persistence-sqlite/src/data-export/schemas.ts, packages/persistence-sqlite/src/migrations/0062_proactive_checks.sql, packages/persistence-sqlite/src/sqlite-governed-deletion.ts, packages/persistence-sqlite/src/sqlite-proactive-operations.ts"
@@ -87,6 +87,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 依据的原则和取舍：感知服务原则 5、6 和“主动性与效率”；它和“记忆可靠性”冲突时记忆可靠性优先，所以只有主人亲口说、原话核对得上、把握高的才直接成为正式记忆，其余只当线索；它和“边界与可逆性”冲突时边界优先，所以别人写的内容在代码层就不能产生动作，自动做的每件事都能一键撤销并留记录。每种感官加深的是记忆图谱（知道得更多、更准）和决策记录（每次记不记、提不提都有据可查），符合前提 4。
 
 1. **感知到的东西存成“感知记录”，放在自己的表里。** 每条带类型、时间、来源设备、把握程度、原始依据。它不是对话消息，也不进运行来源类型那个枚举（前提 7）。“观察”一词当时已经被决策记录的“观察期”占用（观察期已删），不用。
+   - 健康数据不在其中：要用时当场从手机读，服务器只在另一张表里留最近 30 天、每天每种一个数，读不到手机时才用（[ADR 0380](0380-health-is-read-from-the-phone-when-needed-and-the-server-keeps-only-a-fallback.md) 改写）。
 2. **感知记录不拼进对话。** 它只进两条后台路径：抽取记忆、系统主动提醒的检查。对话里需要当下情况时，模型调用一个固定存在的工具 `perception_read` 去读；读到的结果是追加在后面的工具结果，不改变任何已经发给模型的请求开头（前提 11）。工具默认返回简短摘要和出处编号，不整段倒原文。
 3. **每条感知记录入库时就带“主人本人说的”或“其他”的标记，界线写在代码里。**
    - “主人本人说的”：声纹认出是主人的话。认人的错认率在评测里达标之前，所有听到的话一律标“其他”。
