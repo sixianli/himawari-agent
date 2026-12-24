@@ -2679,6 +2679,14 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      const steering = new ProductionOwnerSteering({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        payloads,
+        protector,
+        readCarried: (input) =>
+          requireValue(repository).threadRepository().readCarriedOwnerWords(input),
+      });
       const subthreads: ProductionSubthreads = new ProductionSubthreads({
         account: (runId) => accounts.read(runId as never),
         ownerId: configuration.ownerId,
@@ -2698,7 +2706,10 @@ export async function startTenantRuntime(
         store: subthreadStore,
         tasks: threadTasks,
         externalContent,
-        runSources,
+        ownerWords: {
+          passOn: (runId, words) => steering.passOn(runId, words),
+          wakeRuns: () => runs?.loop.wakeup(),
+        },
         threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
         payloads,
         protector,
@@ -2793,12 +2804,6 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       )();
-      const steering = new ProductionOwnerSteering({
-        ownerId: configuration.ownerId,
-        agentId: configuration.agentId,
-        payloads,
-        protector,
-      });
       const appCode = configuredAppCode(configuration);
       const macChrome = configuration.runPolicy?.browser
         ? new MacChromeBridge({

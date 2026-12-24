@@ -16,6 +16,7 @@ import {
   refOf,
 } from "../fixtures/browser-tool-harness.ts";
 import { Live, WATCH } from "../fixtures/live-browser.ts";
+import { randomFrom } from "../fixtures/random-from.ts";
 
 installBrowserToolHarness();
 
@@ -197,6 +198,44 @@ describe("[I-261223-xkg9] two jobs of one conversation in the browser Himawari s
       tools = newTools();
       expect(urlOf(await earlier.use({ action: "read" }))).toBe(`${SITE}/camera`);
       expect(urlOf(await later.use({ action: "read" }))).toBe(`${SITE}/mail`);
+    },
+    CALL_MS,
+  );
+
+  it.each([1, 2, 3])(
+    "[I-261223-ow8q] keeps two rounds that go on at once in their own pages, in random orders (seed %i)",
+    async (seed) => {
+      const random = randomFrom(seed);
+      const bought: string[] = [];
+      const jobs = ["earlier", "later"].map((name) => ({
+        name,
+        ...job(name),
+        page: "",
+        button: "",
+      }));
+      const move = async (own: (typeof jobs)[number], at: number) => {
+        const roll = random();
+        if (own.page === "" || roll < 0.3) {
+          own.page = `${own.name}-${at}`;
+          own.button = buttonOf(await own.use(open(own.page)));
+          return;
+        }
+        const clicking = roll < 0.65;
+        if (clicking) bought.push(own.page);
+        const seen = await own.use(
+          clicking ? { action: "click", ref: own.button } : { action: "read" },
+        );
+        expect(urlOf(seen)).toBe(`${SITE}/${own.page}`);
+      };
+      for (let at = 0; at < 10; at += 1) {
+        const [first, second] = random() < 0.5 ? jobs : [...jobs].reverse();
+        if (!first || !second) throw new Error("two jobs expected");
+        if (random() < 0.6) await Promise.all([move(first, at), move(second, at)]);
+        else await move(first, at);
+        if (random() < 0.15) tools = newTools();
+      }
+      await expect.poll(() => [...clicks].sort()).toEqual([...bought].sort());
+      for (const own of jobs) own.finish();
     },
     CALL_MS,
   );
