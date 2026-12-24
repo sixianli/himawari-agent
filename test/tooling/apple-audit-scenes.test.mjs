@@ -96,6 +96,22 @@ describe("每晚全量审计按场景数分份，每份在作业时限内审得�
     expect(shards[0]).toBe(`0/${shards.length}`);
   });
 
+  it("场景不能对半拆，所以份数按每份装得下的整数个场景算：从 1 个到 600 个都不超时，也不多开一份", () => {
+    const minutes = (count, shards) => (Math.ceil(count / shards) * NIGHTLY_SECONDS_PER_SCENE) / 60;
+    const counts = Array.from({ length: 600 }, (_, index) => index + 1);
+    expect(
+      counts.filter(
+        (count) => minutes(count, nightlyShards(count).length) > NIGHTLY_SHARD_AUDIT_MINUTES,
+      ),
+    ).toEqual([]);
+    expect(
+      counts.filter((count) => {
+        const shards = nightlyShards(count).length;
+        return shards > 1 && minutes(count, shards - 1) <= NIGHTLY_SHARD_AUDIT_MINUTES;
+      }),
+    ).toEqual([]);
+  });
+
   it("写死三份时审不完：12-15 到 12-18 每晚 1/3、2/3 都跑满 60 分钟被取消", () => {
     expect(perShardMinutes(3)).toBeGreaterThan(NIGHTLY_SHARD_AUDIT_MINUTES);
   });
