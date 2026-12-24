@@ -1,4 +1,5 @@
 import {
+  copyFile,
   lstat,
   mkdir,
   mkdtemp,
@@ -19,8 +20,31 @@ import {
   loadBundledMigrations,
   openQualifiedDatabase,
 } from "@himawari-agent/persistence-sqlite";
-import { expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { runAdminCli } from "../src/index.js";
+
+let olderDatabases: string;
+let oneMigrationBehind: string;
+let atSequence29: string;
+
+beforeAll(async () => {
+  olderDatabases = await realpath(await mkdtemp(path.join(tmpdir(), "himawari-older-databases-")));
+  oneMigrationBehind = path.join(olderDatabases, "one-behind.sqlite");
+  atSequence29 = path.join(olderDatabases, "sequence-29.sqlite");
+  const migrations = await loadBundledMigrations();
+  for (const [file, count] of [
+    [oneMigrationBehind, migrations.length - 1],
+    [atSequence29, 29],
+  ] as const) {
+    const database = openQualifiedDatabase(file);
+    applyMigrations(database, migrations.slice(0, count));
+    database.close();
+  }
+});
+
+afterAll(async () => {
+  await rm(olderDatabases, { recursive: true, force: true });
+});
 
 async function deployment(root: string) {
   const config = JSON.parse(
@@ -71,9 +95,7 @@ it("[ADR 0351] opens the database the way the service does and reports what it f
   try {
     const { config, stateRoot, input, databasePath } = await deployment(root);
     const migrations = await loadBundledMigrations();
-    const db = openQualifiedDatabase(databasePath);
-    applyMigrations(db, migrations.slice(0, -1));
-    db.close();
+    await copyFile(oneMigrationBehind, databasePath);
     const check = () => cli("db", "open-check", "--config", input);
     expect(await check()).toMatchObject({ code: 1, error: "SQLITE_MIGRATION_SNAPSHOT_REQUIRED" });
 
@@ -120,8 +142,8 @@ it("upgrades an existing database with a private verified pre-migration snapshot
   try {
     const { stateRoot, input, databasePath } = await deployment(root);
     const migrations = await loadBundledMigrations();
+    await copyFile(atSequence29, databasePath);
     const db = openQualifiedDatabase(databasePath);
-    applyMigrations(db, migrations.slice(0, 29));
     db.prepare("INSERT INTO owners (id, revision) VALUES (?, ?)").run("existing-owner", 7);
     db.close();
     let output = "",
