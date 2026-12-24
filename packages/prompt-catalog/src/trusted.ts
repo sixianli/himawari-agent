@@ -21,6 +21,8 @@ import * as settings from "./settings.js";
 import * as sitePost from "./site-post.js";
 import * as subthreads from "./subthreads.js";
 import * as tools from "./tools.js";
+import * as view from "./view.js";
+import * as voice from "./voice.js";
 
 export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
   [
@@ -28,6 +30,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     activity,
     apps,
     authorization,
+    voice,
     background,
     chat,
     evaluation,
@@ -46,5 +49,6 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     sitePost,
     subthreads,
     tools,
+    view,
   ].flatMap((module) => Object.values(module)),
 );

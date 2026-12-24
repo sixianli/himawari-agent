@@ -103,6 +103,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "rule.review",
         "run-ending.proof-question",
         "run-ending.question",
+        "voice.sight-question",
       ].sort(),
     );
   });
