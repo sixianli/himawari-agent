@@ -765,12 +765,24 @@ export function pickerOf(element) {
 }
 
 export function holdPickers(element) {
-  const held = { asked: null, pressed: false, scrolls: false, moved: false, undo: [] };
+  const held = {
+    asked: null,
+    felt: false,
+    pressed: false,
+    scrolls: false,
+    moved: false,
+    undo: [],
+  };
   const scrolls = () => {
     held.scrolls = true;
   };
   addEventListener("pointercancel", scrolls, true);
   held.undo.push(() => removeEventListener("pointercancel", scrolls, true));
+  const felt = () => {
+    held.felt = true;
+  };
+  addEventListener("pointerdown", felt, true);
+  held.undo.push(() => removeEventListener("pointerdown", felt, true));
   const moved = () => {
     held.moved = true;
   };
@@ -806,6 +818,14 @@ export function holdPickers(element) {
 
 export function scrollsThePage(held) {
   return held.scrolls;
+}
+
+export function feltWithin(held, limitMs) {
+  if (held.felt) return true;
+  return new Promise((resolve) => {
+    addEventListener("pointerdown", () => resolve(true), { capture: true, once: true });
+    setTimeout(() => resolve(held.felt), limitMs);
+  });
 }
 
 export function movedByNow(held) {

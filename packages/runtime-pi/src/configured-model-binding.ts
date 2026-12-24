@@ -21,6 +21,7 @@ import type {
 } from "./pi-runtime-adapter.js";
 
 const PI_CLAUDE_PROVIDER = "anthropic";
+const THINKING_OFF_EFFORT = "none";
 
 const MODEL_THINKING_LEVEL_MAPS: Readonly<Record<string, ThinkingLevelMap>> = Object.freeze({
   "deepseek/deepseek-v4.1-flash": Object.freeze({
@@ -39,16 +40,30 @@ function advertisedThinkingLevelMap(levels: readonly string[]): ThinkingLevelMap
   return map;
 }
 
-function thinkingLevelMap(descriptor: ConfiguredPiModelDescriptor): ThinkingLevelMap | undefined {
+function offLevelFor(
+  descriptor: ConfiguredPiModelDescriptor,
+  published: Model<Api> | undefined,
+): string | null {
+  if (descriptor.reasoningRequired) return null;
+  if (descriptor.thinkingLevels?.includes("off")) return THINKING_OFF_EFFORT;
+  const protocol = descriptor.nativeApi ?? descriptor.api;
+  const publishedOff = published?.api === protocol ? published.thinkingLevelMap?.off : undefined;
+  if (protocol === "anthropic-messages") return publishedOff === null ? null : THINKING_OFF_EFFORT;
+  return publishedOff ?? null;
+}
+
+function thinkingLevelMap(
+  descriptor: ConfiguredPiModelDescriptor,
+  published: Model<Api> | undefined,
+): ThinkingLevelMap | undefined {
   if (!descriptor.reasoning) return undefined;
-  const map: ThinkingLevelMap = {
+  return {
     ...MODEL_THINKING_LEVEL_MAPS[descriptor.model],
     ...(descriptor.thinkingLevels === undefined
       ? {}
       : advertisedThinkingLevelMap(descriptor.thinkingLevels)),
-    ...(descriptor.reasoningRequired ? { off: null } : {}),
+    off: offLevelFor(descriptor, published),
   };
-  return Object.keys(map).length === 0 ? undefined : map;
 }
 
 export interface PiModelCost {
@@ -223,25 +238,79 @@ function messagesOrigin(baseUrl: string): string {
   return baseUrl.replace(/\/+$/u, "").replace(/\/v1$/u, "");
 }
 
-type BuiltInClaude = (vendorModel: string) => Model<Api> | undefined;
+type PublishedModel = (descriptor: ConfiguredPiModelDescriptor) => Model<Api> | undefined;
 
 function vendorModelOf(descriptor: ConfiguredPiModelDescriptor): string {
   return descriptor.model.slice(descriptor.model.indexOf("/") + 1);
 }
 
-function thinkingModeOf(builtIn: Model<Api> | undefined): { forceAdaptiveThinking?: true } {
-  return (builtIn?.compat as { readonly forceAdaptiveThinking?: unknown } | undefined)
-    ?.forceAdaptiveThinking === true
-    ? { forceAdaptiveThinking: true }
-    : {};
+interface ClaudeRequestTraits {
+  readonly forceAdaptiveThinking?: boolean;
+  readonly supportsTemperature?: boolean;
+}
+
+function requestTraitsOf(builtIn: Model<Api> | undefined): ClaudeRequestTraits {
+  const compat = (builtIn?.compat ?? {}) as ClaudeRequestTraits;
+  return {
+    ...(compat.forceAdaptiveThinking === undefined
+      ? {}
+      : { forceAdaptiveThinking: compat.forceAdaptiveThinking }),
+    ...(compat.supportsTemperature === undefined
+      ? {}
+      : { supportsTemperature: compat.supportsTemperature }),
+  };
+}
+
+const CLAUDE_RELEASE = /^(claude-[a-z]+)-(\d+)(?:-(\d{1,2}))?$/u;
+
+export function builtInClaudeFor(
+  vendorModel: string,
+  known: readonly Model<Api>[],
+): Model<Api> | undefined {
+  const exact = known.find(({ id }) => id === vendorModel);
+  if (exact !== undefined) return exact;
+  const family = CLAUDE_RELEASE.exec(vendorModel)?.[1];
+  if (family === undefined) return undefined;
+  return known
+    .flatMap((model) => {
+      const release = CLAUDE_RELEASE.exec(model.id);
+      return release?.[1] === family
+        ? [{ model, order: Number(release[2]) * 100 + Number(release[3] ?? 0) }]
+        : [];
+    })
+    .sort((left, right) => right.order - left.order)[0]?.model;
+}
+
+function publishedModelIn(runtime: ModelRuntime): PublishedModel {
+  return (descriptor) => {
+    const vendorModel = vendorModelOf(descriptor);
+    const gateway = descriptor.model.slice(0, descriptor.model.indexOf("/"));
+    return (
+      runtime.getModel(gateway, vendorModel) ??
+      (vendorModel.startsWith("claude-")
+        ? builtInClaudeFor(vendorModel, runtime.getModels(PI_CLAUDE_PROVIDER))
+        : undefined)
+    );
+  };
+}
+
+function takesNamedLevels(
+  descriptor: ConfiguredPiModelDescriptor,
+  published: Model<Api> | undefined,
+): boolean {
+  return (
+    published?.api !== "anthropic-messages" &&
+    (descriptor.thinkingLevels ?? []).some((level) => level !== "off")
+  );
 }
 
 function providerModel(
   descriptor: ConfiguredPiModelDescriptor,
   baseUrl: string,
-  builtInClaude: BuiltInClaude,
+  publishedModel: PublishedModel,
 ): Model<Api> {
-  const levelMap = thinkingLevelMap(descriptor);
+  const published = publishedModel(descriptor);
+  const levelMap = thinkingLevelMap(descriptor, published);
   const common = {
     id: descriptor.model,
     name: descriptor.name,
@@ -259,7 +328,8 @@ function providerModel(
       api: "anthropic-messages",
       baseUrl: messagesOrigin(baseUrl),
       compat: {
-        ...thinkingModeOf(builtInClaude(vendorModelOf(descriptor))),
+        ...(takesNamedLevels(descriptor, published) ? { forceAdaptiveThinking: true } : {}),
+        ...requestTraitsOf(published),
         supportsLongCacheRetention: true,
         supportsMidConvoSystemMessages: true,
         supportsMidConvoToolChanges: true,
@@ -271,6 +341,7 @@ function providerModel(
     baseUrl,
     compat: {
       maxTokensField: "max_tokens",
+      supportsDeveloperRole: true,
       supportsUsageInStreaming: true,
       supportsStrictMode: descriptor.capabilities.includes("structured_outputs"),
       sendSessionAffinityHeaders: true,
@@ -426,9 +497,7 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort, PiClass
           baseUrl,
           auth: { apiKey: hostAuth },
           models: descriptors.map((descriptor) =>
-            providerModel(descriptor, baseUrl, (vendorModel) =>
-              runtime.getModel(PI_CLAUDE_PROVIDER, vendorModel),
-            ),
+            providerModel(descriptor, baseUrl, publishedModelIn(runtime)),
           ),
           api: {
             "openai-completions": openAICompletionsApi(),
