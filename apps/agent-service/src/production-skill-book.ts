@@ -208,14 +208,20 @@ export class ProductionSkillBook {
     return (await this.list()).filter(({ enabled, broken }) => enabled && !broken);
   }
 
-  async indexText(contextWindow: number | undefined): Promise<string | undefined> {
-    const skills = await this.usable();
-    if (skills.length === 0) return undefined;
-    const entries: readonly SkillIndexEntry[] = skills.map(({ name, description, version }) => ({
-      name,
-      description,
-      version,
-    }));
+  async indexText(
+    contextWindow: number | undefined,
+    trial?: {
+      readonly name: string | null;
+      readonly skill: Pick<SkillIndexEntry, "name" | "description"> | null;
+    },
+  ): Promise<string | undefined> {
+    const tried = trial?.skill;
+    const skills = (await this.usable()).filter(({ name }) => name !== trial?.name);
+    const entries: readonly SkillIndexEntry[] = [
+      ...skills.map(({ name, description, version }) => ({ name, description, version })),
+      ...(tried ? [{ name: tried.name, description: tried.description, version: null }] : []),
+    ].sort((left, right) => (left.name < right.name ? -1 : 1));
+    if (entries.length === 0) return undefined;
     const whole = skillIndexText(entries);
     if (contextWindow === undefined) return whole;
     const lastChange = skills.reduce<string | null>(
@@ -225,7 +231,7 @@ export class ProductionSkillBook {
     );
     const budget = (recentlyRead: readonly string[]) => ({
       tokens: Math.floor(contextWindow * this.#options.indexWindowShare),
-      recentlyRead,
+      recentlyRead: [...(tried ? [tried.name] : []), ...recentlyRead],
     });
     if (skillIndexText(entries, budget([])) === whole) return whole;
     const reads = await this.#options.store.readCounts({ ...this.scope, before: lastChange });
