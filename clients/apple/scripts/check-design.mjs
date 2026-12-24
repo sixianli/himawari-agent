@@ -135,6 +135,10 @@ const RULES = [
     pattern: /\bSection\((?!\s*(?:\)|\w+:))/u,
   },
   {
+    code: "pill-height-ignores-text-size",
+    pattern: /\.frame\([^)]*\bheight:\s*DesignTokens\.[\w.]*PillHeight\b/u,
+  },
+  {
     code: "fixed-font",
     pattern: /\.font\(\s*(?:Font)?\.(?:system\(\s*size:|rounded\(\s*\d)/u,
   },

@@ -193,6 +193,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var writtenBytes: Int? = nil
     public var writingFile: String? = nil
     public var input: String? = nil
+    public var tool: String? = nil
     public var output: String? = nil
     public var imageSequence: Int? = nil
     public var browser: BrowserProfile? = nil
@@ -397,6 +398,7 @@ public enum ProcessLine: Sendable, Equatable {
                 writtenBytes: bytes,
                 writingFile: bytes == nil || last.name != Self.writeToolName ? nil : Self.fileName(input: last.input),
                 input: last.input,
+                tool: last.kind == .tool ? last.name : nil,
                 output: last.output,
                 imageSequence: images[itemId],
                 browser: last.name == Self.browserToolName ? Self.browserProfile(input: last.input) : nil,

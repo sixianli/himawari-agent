@@ -1644,6 +1644,7 @@ describe("[IOS-4] push channels", () => {
       budgetMicros: 1_000,
       title: "订东京酒店",
       startedBy: "owner",
+      own: null,
       runs: [],
       exchanges: [],
       tasks: [
