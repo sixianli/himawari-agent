@@ -67,7 +67,9 @@ export class ProductionRunEndingContext {
     if (task) return task.handedOver ? undefined : this.#assigned(source, task);
     const inbox = this.#options.inboxRuns.get(source.runId);
     if (inbox) {
-      const reported = await this.#options.subthreads.tasksReportedIn(inbox.events);
+      const reported = (await this.#options.subthreads.tasksReportedIn(inbox.events)).filter(
+        ({ startedBy }) => startedBy === "owner",
+      );
       return {
         before: [],
         ask: reported.map(({ brief }) => clipped(brief)),
