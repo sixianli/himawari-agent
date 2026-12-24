@@ -581,7 +581,6 @@ export function createProductionRunComposition(options: ProductionRunComposition
         runId: request.runId,
         executionLeaseId: request.executionLease.executionLeaseId,
         expectedLeaseRevision: request.executionLease.expectedLeaseRevision,
-        at: clock.now(),
       });
       const current = await repository.runLifecycle(ownerId, agentId, fence).readRun(request.runId);
       if (!current || current.run.status !== "running") throw new Error("RUNTIME_RUN_NOT_ACTIVE");
