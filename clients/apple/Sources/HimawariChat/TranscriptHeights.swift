@@ -48,7 +48,7 @@ final class TranscriptHeights {
             true
         case let .process(_, line, _, since, _):
             if case .waiting = line { false } else { since == nil }
-        case .streaming, .awaiting, .approvals, .caption:
+        case .streaming, .awaiting, .approvals, .browser, .caption:
             false
         }
     }
