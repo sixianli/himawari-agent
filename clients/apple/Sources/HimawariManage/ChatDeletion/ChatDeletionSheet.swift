@@ -179,16 +179,36 @@ private struct ChatDeletionChoice: View {
     @State private var expanded = false
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Text(line)
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(alignment: .top, spacing: SL.rowGap) {
+            Button {
+                expanded.toggle()
+            } label: {
+                VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                    HStack(spacing: SL.rowTextGap) {
+                        Text(title).foregroundStyle(Color.hmText)
+                        Icon(.chevronDown, size: DesignTokens.IconSize.chevron)
+                            .foregroundStyle(Color.hmMuted)
+                            .rotationEffect(expanded ? .degrees(180) : .zero)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: DesignTokens.Size.minTapTarget)
+                    if expanded {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                            Text(line)
+                                .hmType(DesignTokens.TypeScale.caption)
+                                .foregroundStyle(Color.hmMuted)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-        } label: {
+            .buttonStyle(.pressable)
+            .accessibilityValue(Text(expanded ? M.developerExpanded : M.developerCollapsed))
+            .accessibilityIdentifier("chat.deletion.lines")
             Toggle(title, isOn: $isOn)
-                .foregroundStyle(Color.hmText)
+                .labelsHidden()
+                .frame(minHeight: DesignTokens.Size.minTapTarget)
         }
     }
 }
