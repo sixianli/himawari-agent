@@ -3,33 +3,12 @@ import {
   type EgressPlaceholderKind,
   redactForEgress,
 } from "./redaction.js";
+import { secretShapedTokens } from "./secret-labels.js";
 
 export type PlaceholderTable = ReadonlyMap<string, string>;
 
 export interface PlaceholderTableOptions {
   readonly trusted?: readonly string[];
-  readonly jsonEmbedded?: boolean;
-}
-
-function jsonStringContent(value: string): string {
-  let escaped = false;
-  for (let index = 0; index < value.length; index += 1) {
-    const character = value[index];
-    if (escaped) escaped = false;
-    else if (character === "\\") escaped = true;
-    else if (character === '"') return value.slice(0, index);
-  }
-  return value;
-}
-
-function decodedJsonString(value: string): string {
-  const content = jsonStringContent(value);
-  try {
-    const decoded: unknown = JSON.parse(`"${content}"`);
-    return typeof decoded === "string" ? decoded : content;
-  } catch {
-    return content;
-  }
 }
 
 export function placeholderTable(
@@ -38,14 +17,15 @@ export function placeholderTable(
   options: PlaceholderTableOptions = {},
 ): PlaceholderTable {
   const table = new Map<string, string>();
-  redactForEgress(source, {
+  const masked = redactForEgress(source, {
     known: new Map<string, string>(),
     tag,
     table,
     ...(options.trusted === undefined ? {} : { trusted: options.trusted }),
   });
-  if (options.jsonEmbedded !== true) return table;
-  return new Map([...table].map(([placeholder, value]) => [placeholder, decodedJsonString(value)]));
+  for (const token of secretShapedTokens(masked.text))
+    table.set(`[密码#${tag("password", token)}]`, token);
+  return table;
 }
 
 export function restorePlaceholders(text: string, table: PlaceholderTable): string {
