@@ -62,6 +62,7 @@ refuse() {
   exit "${3:-64}"
 }
 if [[ "$action" == masking-gap ]]; then
+  [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
   rules_at=""
   IFS= read -r -t 2 rules_at || true
   rules_at="${rules_at//[[:space:]]/}"
