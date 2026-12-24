@@ -9,7 +9,12 @@ import {
   type OracleMail,
   type OracleMailOutcome,
 } from "@himawari-agent/platform-node";
-import type { MailNotSendable, MailSender, MailSendOutcome } from "./production-mail-send.js";
+import {
+  goesOnlyTo,
+  type MailNotSendable,
+  type MailSender,
+  type MailSendOutcome,
+} from "./production-mail-send.js";
 import {
   isOwnMailId,
   OWN_MAIL_ID_PREFIX,
@@ -99,13 +104,6 @@ export class ProductionOwnMailSending implements MailSender {
     if (!this.#options.service) return null;
     const onBehalfOf = await this.#onBehalfOf();
     return { onBehalfOf, line: lastLine(language, onBehalfOf) };
-  }
-
-  async #onlyToOwner(mail: ProactiveMailOutgoing): Promise<boolean> {
-    const owned = new Set(
-      (await this.#options.mailbox.ownerAddresses()).map((address) => address.toLowerCase()),
-    );
-    return [...mail.to, ...mail.cc].every((address) => owned.has(address.toLowerCase()));
   }
 
   async #refusal(
@@ -209,7 +207,7 @@ export class ProductionOwnMailSending implements MailSender {
     const { mailbox, service } = this.#options;
     if (!service) return { kind: "sending_off" as const };
     if (await mailbox.paused()) return { kind: "mailbox_off" as const };
-    const ready = (await this.#onlyToOwner(mail))
+    const ready = goesOnlyTo(await mailbox.ownerAddresses(), mail)
       ? mail
       : {
           ...mail,
