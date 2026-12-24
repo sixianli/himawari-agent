@@ -1119,6 +1119,7 @@ function web() {
   boundary.runs.mockReturnValue(runs);
   const http = {
     app: { addHook: vi.fn(), server: { address: () => ({ port: mockListenPort }) } },
+    perception: { reserveModelCost: vi.fn(), prune: vi.fn(async () => undefined) },
     listen: vi.fn(async () => {
       boundary.events.push("http.listen");
       return `http://127.0.0.1:${mockListenPort}`;
@@ -1293,6 +1294,23 @@ describe("web service composition and readiness", () => {
     expect(await exit).toBe(0);
     expect(f.runs.loop.stop).toHaveBeenCalledOnce();
     expect(repository.close).toHaveBeenCalledOnce();
+  });
+
+  it("[ADR 0380] clears expired health copies at start and every hour, survives a failed clear, and stops with the service", async () => {
+    const f = web();
+    f.http.perception.prune.mockRejectedValueOnce(new Error("PRUNE_FIXTURE_FAILED"));
+    start();
+    await settle();
+    expect(stdout).toContain('"event":"service.ready"');
+    expect(f.http.perception.prune).toHaveBeenCalledTimes(1);
+    expect(stderr).toContain('"event":"perception.prune_failed"');
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(f.http.perception.prune).toHaveBeenCalledTimes(2);
+    signal?.();
+    await settle();
+    expect(await exit).toBe(0);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(f.http.perception.prune).toHaveBeenCalledTimes(2);
   });
 
   it.each(["linux", "darwin"])(

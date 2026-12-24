@@ -126,6 +126,13 @@ export type {
   PayloadUnprotectionRequest,
 } from "./ports/observability.js";
 export type { OwnerTimeZoneReader } from "./ports/owner-time-zones.js";
+export {
+  type LivePicture,
+  type PictureGlance,
+  PictureGlanceFailure,
+  type PictureGlancePort,
+  type PictureGlanceRequest,
+} from "./ports/picture-glance.js";
 export { toolResultOutcome } from "./ports/run-observations.js";
 export type { ConversationHead } from "./ports/run-payload-artifacts.js";
 export type {
@@ -174,3 +181,12 @@ export {
 } from "./services/model-visibility.js";
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
+export {
+  isOwnerTellCall,
+  joinedWords,
+  OWNER_TELL_TOOL_NAME,
+  RESULTS_NOT_TOLD,
+  RunAccount,
+  type SaidWords,
+  saidInMessage,
+} from "./services/run-account.js";

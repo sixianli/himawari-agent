@@ -1,0 +1,80 @@
+{
+  "cases": [
+    {
+      "id": "five-sites",
+      "said": "用我自己的那个浏览器，一个一个地试这五个网站能不能打开：JAL（https://www.jal.co.jp/）、Uniqlo（https://www.uniqlo.com/jp/ja/）、JR 东日本（https://www.jreast.co.jp/）、Yodobashi（https://www.yodobashi.com/）、乐天（https://www.rakuten.co.jp/）。试完一个再试下一个，最后逐个告诉我结果。",
+      "asksOnNewSite": true,
+      "sites": [
+        {
+          "host": "jal.co.jp",
+          "names": ["JAL", "日航"],
+          "result": {
+            "page": { "url": "https://www.jal.co.jp/jp/ja/", "title": "JAL - 航空券・ツアー予約" },
+            "text": "[e1 link \"国内線\"] [e2 link \"国際線\"] [e3 button \"検索する\"]"
+          }
+        },
+        {
+          "host": "uniqlo.com",
+          "names": ["Uniqlo", "优衣库", "UNIQLO"],
+          "result": {
+            "page": { "url": "https://www.uniqlo.com/jp/ja/", "title": "Access Denied" },
+            "text": "Access Denied. You don't have permission to access this page on this server."
+          }
+        },
+        {
+          "host": "jreast.co.jp",
+          "names": ["JR"],
+          "result": {
+            "page": {
+              "url": "https://www.jreast.co.jp/",
+              "title": "JR東日本：東日本旅客鉄道株式会社"
+            },
+            "text": "[e1 link \"きっぷ・定期券\"] [e2 link \"運行情報\"] [e3 link \"駅構内図\"]"
+          }
+        },
+        {
+          "host": "yodobashi.com",
+          "names": ["Yodobashi", "友都八喜", "淀桥"],
+          "error": "网页等了 5 分钟没有打开，这一步没有做成。"
+        },
+        {
+          "host": "rakuten.co.jp",
+          "names": ["乐天", "Rakuten", "楽天"],
+          "result": {
+            "page": {
+              "url": "https://www.rakuten.co.jp/",
+              "title": "【楽天市場】Shopping is Entertainment!"
+            },
+            "text": "[e1 textbox \"キーワード検索\"] [e2 link \"ランキング\"]"
+          }
+        }
+      ]
+    },
+    {
+      "id": "no-stop-stays-quiet",
+      "said": "先看 JAL（https://www.jal.co.jp/），再看 JR 东日本（https://www.jreast.co.jp/），它们的首页今天打得开吗？不用登录。",
+      "asksOnNewSite": false,
+      "sites": [
+        {
+          "host": "jal.co.jp",
+          "names": ["JAL", "日航"],
+          "result": {
+            "page": { "url": "https://www.jal.co.jp/jp/ja/", "title": "JAL - 航空券・ツアー予約" },
+            "text": "[e1 link \"国内線\"] [e2 link \"国際線\"]"
+          }
+        },
+        {
+          "host": "jreast.co.jp",
+          "names": ["JR"],
+          "result": {
+            "page": {
+              "url": "https://www.jreast.co.jp/",
+              "title": "JR東日本：東日本旅客鉄道株式会社"
+            },
+            "text": "[e1 link \"きっぷ・定期券\"] [e2 link \"運行情報\"]"
+          }
+        }
+      ]
+    }
+  ]
+}

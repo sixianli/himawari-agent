@@ -264,30 +264,16 @@ export class ProductionPerceptionControl {
       }
       case "perception.health.read": {
         const overview = await service.healthOverview(scope);
-        const at = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+        const { switchedOn, asOfMs, keptDays } = overview.fallback;
         return {
           ...head,
           type: "perception.health.snapshot",
           payload: {
-            days: overview.days.map((day) => ({
-              day: day.day,
-              recordIds: day.recordIds,
-              asleepMinutes: day.asleepMinutes,
-              bedAt: at(day.bedAtMs),
-              wakeAt: at(day.wakeAtMs),
-              steps: day.steps,
-              restingHeartRate: day.restingHeartRate,
-              workouts: day.workouts.map((workout) => ({
-                recordId: workout.recordId,
-                startAt: at(workout.startAtMs),
-                endAt: at(workout.endAtMs),
-                minutes: workout.minutes,
-                workoutType: workout.workoutType,
-              })),
-            })),
-            shownDays: overview.shownDays,
-            latestDay: overview.latestDay,
-            sleepMissingDays: overview.sleepMissingDays,
+            fallback: {
+              switchedOn,
+              asOf: asOfMs === null ? null : new Date(asOfMs).toISOString(),
+              keptDays,
+            },
             uses: await Promise.all(overview.uses.map((use) => this.#useView(use))),
             generatedAt,
           },
