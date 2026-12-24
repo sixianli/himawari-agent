@@ -371,6 +371,10 @@ public enum ManageBench {
         }
     }
 
+    public static func partPage(_ part: PagePart, count: Int) -> some View {
+        NavigationStack { BenchPart(part: part, store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
+    }
+
     public static func modelPage(count: Int) -> some View {
         NavigationStack { ModelPage(store: benchModelStore(count: count)) {} }
     }
@@ -404,6 +408,117 @@ public enum RowStyle: Sendable {
     case chevron
     case labeled
     case whole
+}
+
+public enum PagePart: Sendable {
+    case fresh
+    case searched
+    case old
+}
+
+private struct BenchPart: View {
+    let part: PagePart
+    let store: MemoryStore
+    @State private var query = ""
+
+    @ViewBuilder var body: some View {
+        switch part {
+        case .fresh: page
+        case .searched: page.searchable(text: $query)
+        case .old:
+            GroupedPage(M.memoryTitle) {
+                OldRememberedList(store: store, rulesShownElsewhere: [], openRule: { _ in }, open: { _ in })
+            }
+            .task { await store.load() }
+        }
+    }
+
+    private var page: some View {
+        GroupedPage(M.memoryTitle) {
+            RememberedList(store: store, rulesShownElsewhere: [], openRule: { _ in }, open: { _ in })
+        }
+        .task { await store.load() }
+    }
+}
+
+private struct OldRememberedList: View {
+    let store: MemoryStore
+    let rulesShownElsewhere: Set<String>
+    let openRule: (RuleSummary) -> Void
+    let open: (MemoryItem) -> Void
+
+    var body: some View {
+        let groups = store.groups(categoryLabel: M.category, rulesShownElsewhere: rulesShownElsewhere)
+        ForEach(groups) { group in
+            Section {
+                ForEach(group.items) { OldEntryRow(entry: $0, store: store, openRule: openRule, open: open) }
+            } header: {
+                Text(group.label).foregroundStyle(Color.hmMuted)
+            }
+        }
+    }
+}
+
+private struct OldEntryRow: View {
+    let entry: MemoryEntry
+    let store: MemoryStore
+    let openRule: (RuleSummary) -> Void
+    let open: (MemoryItem) -> Void
+
+    var body: some View {
+        switch entry {
+        case .memory(let item):
+            OldRow(text: item.text, detail: detail(store.provenance(item))) { open(item) }
+        case .rule(let rule):
+            OldRow(text: rule.summary, detail: M.ruleState(rule)) { openRule(rule) }
+        }
+    }
+
+    private func detail(_ provenance: MemoryProvenance) -> String {
+        switch provenance {
+        case .inferred: M.inferred
+        case .imported(let source): M.imported(source)
+        case .toldBy(let date): M.toldBy(date.map(M.shortDate))
+        }
+    }
+}
+
+private struct OldRow: View {
+    private static let shownLines = 3
+
+    let text: String
+    var detail: String? = nil
+    var value: String? = nil
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        if let action {
+            Button(action: action) { label }
+        } else {
+            label
+        }
+    }
+
+    private var label: some View {
+        HStack(spacing: SL.rowGap) {
+            LabeledContent {
+                if let value {
+                    Text(value).foregroundStyle(Color.hmMuted)
+                }
+            } label: {
+                Text(text)
+                    .foregroundStyle(Color.hmText)
+                    .lineLimit(Self.shownLines)
+                if let detail {
+                    Text(detail).foregroundStyle(Color.hmMuted)
+                }
+            }
+            if action != nil {
+                RowChevron()
+            }
+        }
+        .contentShape(Rectangle())
+    }
 }
 
 private struct BenchMemories: Decodable {

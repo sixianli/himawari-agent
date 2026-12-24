@@ -8,6 +8,7 @@ import UIKit
 
 enum ScrollBench {
     static let argument = "-HimawariScrollBench"
+    static let secondsKey = "HimawariScrollSeconds"
     static let resultFile = "himawari-scroll-bench.json"
     static let startedFile = "himawari-scroll-bench.started"
     static let speed: CGFloat = 2400
@@ -76,6 +77,9 @@ enum ScrollBench {
         case chevron
         case labeled
         case whole
+        case fresh
+        case searched
+        case old
     }
 
     enum IdleScene: String {
@@ -256,6 +260,9 @@ private struct SheetScrollBench: View {
         case .chevron: ManageBench.rowsPage(.chevron, count: ScrollBench.sheetMemories)
         case .labeled: ManageBench.rowsPage(.labeled, count: ScrollBench.sheetMemories)
         case .whole: ManageBench.rowsPage(.whole, count: ScrollBench.sheetMemories)
+        case .fresh: ManageBench.partPage(.fresh, count: ScrollBench.sheetMemories)
+        case .searched: ManageBench.partPage(.searched, count: ScrollBench.sheetMemories)
+        case .old: ManageBench.partPage(.old, count: ScrollBench.sheetMemories)
         case .list:
             List(0..<ScrollBench.baselineRows, id: \.self) { row in
                 Text("Row \(row)")
@@ -429,7 +436,7 @@ final class ScrollDriver: NSObject {
     private var finish: CheckedContinuation<ScrollReport, Never>?
     private var started: CFTimeInterval = 0
     private static let limitSeconds: CFTimeInterval = 60
-    static let minimumSeconds: CFTimeInterval = 6
+    static let minimumSeconds = max(6, UserDefaults.standard.double(forKey: ScrollBench.secondsKey))
 
     init(speed: CGFloat, inSheet: Bool = false) {
         self.speed = speed

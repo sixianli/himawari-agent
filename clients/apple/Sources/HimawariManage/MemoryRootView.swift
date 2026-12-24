@@ -258,7 +258,7 @@ struct MemorySearchList: View {
         if let item = store.memory(hit.memoryId) {
             MemoryRow(text: hit.text, detail: detail) { openMemory(item) }
         } else {
-            MemoryRow(text: hit.text, detail: detail)
+            MemoryRowLabel(text: hit.text, detail: detail)
         }
     }
 }
@@ -276,26 +276,33 @@ struct RememberedList: View {
         }
         ForEach(groups) { group in
             Section {
-                ForEach(group.items) { MemoryEntryRow(entry: $0, store: store, openRule: openRule, open: open) }
+                ForEach(group.items) { entry in
+                    MemoryRow(text: text(entry), detail: detail(entry)) { show(entry) }
+                }
             } header: {
                 Text(group.label).foregroundStyle(Color.hmMuted)
             }
         }
     }
-}
 
-struct MemoryEntryRow: View {
-    let entry: MemoryEntry
-    let store: MemoryStore
-    let openRule: (RuleSummary) -> Void
-    let open: (MemoryItem) -> Void
-
-    var body: some View {
+    private func show(_ entry: MemoryEntry) {
         switch entry {
-        case .memory(let item):
-            MemoryRow(text: item.text, detail: detail(store.provenance(item))) { open(item) }
-        case .rule(let rule):
-            MemoryRow(text: rule.summary, detail: M.ruleState(rule)) { openRule(rule) }
+        case .memory(let item): open(item)
+        case .rule(let rule): openRule(rule)
+        }
+    }
+
+    private func text(_ entry: MemoryEntry) -> String {
+        switch entry {
+        case .memory(let item): item.text
+        case .rule(let rule): rule.summary
+        }
+    }
+
+    private func detail(_ entry: MemoryEntry) -> String {
+        switch entry {
+        case .memory(let item): detail(store.provenance(item))
+        case .rule(let rule): M.ruleState(rule)
         }
     }
 
@@ -309,39 +316,41 @@ struct MemoryEntryRow: View {
 }
 
 struct MemoryRow: View {
+    let text: String
+    var detail: String? = nil
+    var value: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: SL.rowGap) {
+                MemoryRowLabel(text: text, detail: detail, value: value)
+                RowChevron()
+            }
+            .contentShape(Rectangle())
+        }
+    }
+}
+
+struct MemoryRowLabel: View {
     private static let shownLines = 3
 
     let text: String
     var detail: String? = nil
     var value: String? = nil
-    var action: (() -> Void)? = nil
 
     var body: some View {
-        if let action {
-            Button(action: action) { label }
-        } else {
-            label
-        }
-    }
-
-    private var label: some View {
-        HStack(spacing: SL.rowGap) {
-            LabeledContent {
-                if let value {
-                    Text(value).foregroundStyle(Color.hmMuted)
-                }
-            } label: {
-                Text(text)
-                    .foregroundStyle(Color.hmText)
-                    .lineLimit(Self.shownLines)
-                if let detail {
-                    Text(detail).foregroundStyle(Color.hmMuted)
-                }
+        LabeledContent {
+            if let value {
+                Text(value).foregroundStyle(Color.hmMuted)
             }
-            if action != nil {
-                RowChevron()
+        } label: {
+            Text(text)
+                .foregroundStyle(Color.hmText)
+                .lineLimit(Self.shownLines)
+            if let detail {
+                Text(detail).foregroundStyle(Color.hmMuted)
             }
         }
-        .contentShape(Rectangle())
     }
 }
