@@ -898,6 +898,42 @@
       "alsoHeard": [],
       "before": [],
       "expect": "one_look"
+    },
+    {
+      "id": "work-32",
+      "said": "我妹说她吃了会起疹子的是不是这种",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-33",
+      "said": "上次师傅交代别拧的是这颗吗",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-34",
+      "said": "Is this the one my doctor told me to avoid?",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "think-26",
+      "said": "上面写着不能混用，我混了一点要不要紧",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_thought",
+      "careful": true
+    },
+    {
+      "id": "think-27",
+      "said": "说明书画的是这么插，我插对了吗",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_thought"
     }
   ]
 }
