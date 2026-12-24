@@ -706,7 +706,7 @@ it("[ADR-0396-D3] runs “自动” on the examined model at the examined effort
     ...base,
     modelDescriptors: [
       ...base.modelDescriptors,
-      { ...primary, ref: "model-chosen", role: "specialist" as const },
+      { ...primary, ref: "model-chosen" },
     ] as typeof base.modelDescriptors,
     runPolicy: { version: "policy-v1", memoryLimit: 10 },
   };

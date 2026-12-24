@@ -1610,9 +1610,7 @@ export async function startTenantRuntime(
         code: stableErrorCode(error),
       });
     const conversationModels = () =>
-      configuration.modelDescriptors.filter(
-        (descriptor) => descriptor.role !== "embedding" && descriptor.api === "openai-completions",
-      );
+      configuration.modelDescriptors.filter((descriptor) => descriptor.role === "primary");
     const examinable = ({ ref, model }: { readonly ref: string; readonly model: string }) => ({
       ref,
       model,
