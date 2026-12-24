@@ -564,13 +564,20 @@ public struct ChatView: View {
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
                 ChatPuck(mood: avatarMood, open: openHerPage)
                     .background { CircleHalo(inner: puckSide / 2, outer: puckSide / 2 + DesignTokens.Chat.puckContentGap) }
-                if store.offlineShown {
-                    ConnectionCapsule.reconnecting
-                        .transition(reduceMotion ? .identity : .opacity)
-                }
-                if let work = store.shownBackgroundWork {
-                    BackgroundWorkCapsule(work: work) { backgroundOpen = true }
-                        .transition(reduceMotion ? .identity : .opacity)
+                if store.offlineShown || store.shownBackgroundWork != nil {
+                    VStack(spacing: DesignTokens.Chat.puckBannerGap) {
+                        if store.offlineShown {
+                            ConnectionCapsule.reconnecting
+                                .transition(reduceMotion ? .identity : .opacity)
+                        }
+                        if let work = store.shownBackgroundWork {
+                            BackgroundWorkCapsule(work: work) { backgroundOpen = true }
+                                .transition(reduceMotion ? .identity : .opacity)
+                        }
+                    }
+                    .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptState.pillsHeight = $0 }
+                    .transition(reduceMotion ? .identity : .opacity)
                 }
             }
         }

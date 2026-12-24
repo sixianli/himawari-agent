@@ -93,11 +93,10 @@ final class AccessibilityAuditTests: XCTestCase {
                     try Self.issues(mode.types.intersection(Self.textSizeTypes), scene: scene, mode: mode.name, app: app)
                 }
                 if app.collectionViews["chat.transcript"].exists { Self.printChatState(app, scene: scene, when: "after-audit-\(mode.name)") }
-                let standardHeights = mode.name == "light" && found.contains(where: { $0.key.type == "dynamicType" && $0.identity == nil }) ? Self.heights(in: app) : nil
+                let shown = mode.name == "light" && found.contains(where: \.isUnplacedTextSize) ? Self.shownWords(in: app) : [:]
                 let treeBeforeReverify = app.debugDescription.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("Other,") }.joined(separator: " ⏎ ")
                 found = timed("reverify-scroll") { Self.reverifiedAfterScrolling(found, unproven: unproven, scene: scene, mode: mode.name, app: app) }
-                if mode.name == "light" { found = timed("reverify-largest") { Self.reverifiedAtLargestText(found, scene: scene) } }
-                if let standardHeights { Self.reportFixedSizes(standardHeights, scene: scene) }
+                if mode.name == "light" { found = timed("reverify-largest") { Self.reverifiedAtLargestText(found, shown: shown, scene: scene) } }
                 if found.contains(where: { $0.element == "(no element)" }) {
                     print("A11Y_AUDIT_TREE \(scene)|\(mode.name) \(treeBeforeReverify.prefix(9000))")
                 }
@@ -223,13 +222,22 @@ final class AccessibilityAuditTests: XCTestCase {
         var unproven = startUnproven
         guard isWaiting(kept, unproven: unproven) else { return kept }
         var previous = app.windows.firstMatch.screenshot().pngRepresentation
-        for _ in 0..<maxScrollPasses {
-            guard isWaiting(kept, unproven: unproven) else { break }
-            DemoApp.drag(app, contentUp: true)
-            Thread.sleep(forTimeInterval: 0.6)
-            let current = app.windows.firstMatch.screenshot().pngRepresentation
-            if current == previous { break }
-            previous = current
+        var contentUp = !startsUnderTheTopBar(Set(kept.compactMap(\.identity)).union(unproven), in: app)
+        var passes = 0
+        while isWaiting(kept, unproven: unproven) {
+            let before = previous
+            if passes < maxScrollPasses {
+                DemoApp.drag(app, contentUp: contentUp)
+                Thread.sleep(forTimeInterval: 0.6)
+                previous = app.windows.firstMatch.screenshot().pngRepresentation
+                passes += 1
+            }
+            if previous == before {
+                guard !contentUp else { break }
+                contentUp = true
+                passes = 0
+                continue
+            }
             let bounds = clearBounds(of: app)
             let waitingContrast = Set(kept.filter { $0.key.type == "contrast" }.compactMap(\.identity))
             if !waitingContrast.isEmpty || !unproven.isEmpty {
@@ -261,91 +269,123 @@ final class AccessibilityAuditTests: XCTestCase {
         return kept
     }
 
+    private static func startsUnderTheTopBar(_ wanted: Set<ElementIdentity>, in app: XCUIApplication) -> Bool {
+        let top = clearBounds(of: app).clear.minY
+        return texts(in: app).contains { text in
+            text.frame.minY < top && wanted.contains { $0.type == text.type && ($0.name == text.label || $0.name == text.identifier) }
+        }
+    }
+
     private static func isWaiting(_ kept: [AuditFinding], unproven: Set<ElementIdentity>) -> Bool {
         kept.contains { $0.identity != nil || ($0.isUnplacedContrast && !unproven.isEmpty) }
     }
 
-    private static func reverifiedAtLargestText(_ initial: [AuditFinding], scene: String) -> [AuditFinding] {
-        let pending = initial
-            .filter { ($0.key.type == "dynamicType" || $0.key.type == "textClipped") && $0.identity != nil && $0.standardHeight > 0 }
-            .sorted { $0.standardTop < $1.standardTop }
-        guard !pending.isEmpty else { return initial }
+    private static func reverifiedAtLargestText(_ initial: [AuditFinding], shown visible: [ElementIdentity: CGSize], scene: String) -> [AuditFinding] {
+        let shown = initial.contains(where: \.isUnplacedTextSize) ? visible : [:]
+        let placed = Set(initial.filter { $0.isTextSize && $0.frame.height > 0 }.compactMap(\.identity))
+        let wanted = placed.union(shown.keys)
+        guard !wanted.isEmpty else { return initial }
         let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
         defer { app.terminate() }
         Thread.sleep(forTimeInterval: 1)
-        let largest = heightsInOneSweep(of: Set(pending.compactMap(\.identity)), in: app, scene: scene)
-        var grew: Set<String> = []
-        for finding in pending {
-            if let height = finding.identity.flatMap({ largest[$0] }), height >= finding.standardHeight * largestTextGrowth {
-                grew.insert(finding.element)
-                print("A11Y_AUDIT_SCALES \(scene) \(finding.element) -> \(Int(height))")
-            } else {
-                print("A11Y_AUDIT_NOT_SCALED \(scene) \(finding.element)")
-            }
+        let transcript = app.collectionViews["chat.transcript"]
+        if transcript.exists { _ = waitUntilStill(transcript) }
+        let largest = sizesInOneSweep(of: wanted, in: app, scene: scene)
+        let unproven = Dictionary(grouping: initial.filter(\.isUnplacedTextSize), by: \.key).keys.reduce(into: [AuditKey: [String]]()) { result, key in
+            result[key] = shown.filter { !isReadable($0.key, from: $0.value, to: largest[$0.key], type: key.type) }.map(\.key.name).sorted()
         }
-        return initial.filter { !grew.contains($0.element) }
+        for (key, words) in unproven.sorted(by: { $0.key < $1.key }) {
+            let proven = !shown.isEmpty && words.isEmpty
+            print("A11Y_AUDIT_UNPLACED_TEXT \(key) proven=\(proven) shown=\(shown.count) unproven=\(words.joined(separator: " | ").prefix(400))")
+        }
+        return initial.filter { finding in
+            if finding.isUnplacedTextSize { return shown.isEmpty || !(unproven[finding.key] ?? [""]).isEmpty }
+            guard finding.isTextSize, finding.frame.height > 0, let identity = finding.identity else { return true }
+            let readable = isReadable(identity, from: finding.frame.size, to: largest[identity], type: finding.key.type)
+            let after = largest[identity].map { "\(Int($0.width))x\(Int($0.height))" } ?? "(gone)"
+            print("A11Y_AUDIT_\(readable ? "SCALES" : "NOT_SCALED") \(finding.key) \(finding.element) -> \(after)")
+            return !readable
+        }
     }
 
-    private static let largestTextGrowth: CGFloat = 1.3
     private static let largestTextSweepSeconds: TimeInterval = 150
 
-    private static func heights(in app: XCUIApplication) -> [String: CGFloat] {
-        var result: [String: CGFloat] = [:]
-        for type in [XCUIElement.ElementType.staticText, .button, .textField, .textView] {
-            for element in app.descendants(matching: type).allElementsBoundByIndex where element.exists && !element.label.isEmpty {
-                result["\(type.rawValue):\(element.label)"] = element.frame.height
-            }
+    private static func isReadable(_ identity: ElementIdentity, from standard: CGSize, to largest: CGSize?, type: String) -> Bool {
+        guard let largest else { return false }
+        let growth = TextGrowth(standard: standard, largest: largest)
+        if type == "textClipped", identity.type == .staticText { return growth.showsEveryWord }
+        return growth.lettersGrew
+    }
+
+    private static func shownWords(in app: XCUIApplication) -> [ElementIdentity: CGSize] {
+        guard let root = try? app.snapshot() else { return [:] }
+        let window = app.windows.firstMatch.frame
+        var result: [ElementIdentity: CGSize] = [:]
+        func hasWords(_ node: XCUIElementSnapshot) -> Bool {
+            node.children.contains { $0.elementType == .staticText || hasWords($0) }
         }
+        func walk(_ node: XCUIElementSnapshot) {
+            let holdsWords = node.elementType == .staticText || (node.elementType == .button && !hasWords(node))
+            if holdsWords, !node.label.isEmpty, node.frame.height > 0, node.frame.width > 0, window.intersects(node.frame) {
+                result[ElementIdentity(type: node.elementType, name: node.label)] = node.frame.size
+            }
+            for child in node.children { walk(child) }
+        }
+        walk(root)
         return result
     }
 
-    private static func reportFixedSizes(_ standard: [String: CGFloat], scene: String) {
-        let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
-        defer { app.terminate() }
-        Thread.sleep(forTimeInterval: 1)
-        let largest = heights(in: app)
-        for (key, before) in standard.sorted(by: { $0.key < $1.key }) {
-            guard let after = largest[key] else { print("A11Y_AUDIT_SIZES \(scene) \(key) \(Int(before)) -> (gone)"); continue }
-            print("A11Y_AUDIT_SIZES \(scene) \(key) \(Int(before)) -> \(Int(after))\(after < before * 1.15 ? " FIXED" : "")")
-        }
-    }
-
-    private static func heightsInOneSweep(of identities: Set<ElementIdentity>, in app: XCUIApplication, scene: String) -> [ElementIdentity: CGFloat] {
+    private static func sizesInOneSweep(of identities: Set<ElementIdentity>, in app: XCUIApplication, scene: String) -> [ElementIdentity: CGSize] {
         let start = Date()
         let window = app.windows.firstMatch.frame
         var missing = identities
-        var found: [ElementIdentity: CGFloat] = [:]
-        var previous = app.windows.firstMatch.screenshot().pngRepresentation
+        var found: [ElementIdentity: CGSize] = [:]
         var drags = 0
-        while true {
-            if let root = try? app.snapshot() {
-                let present = heights(of: missing, in: root, window: window)
-                found.merge(present) { first, _ in first }
-                missing.subtract(present.keys)
+        func look() -> [String] {
+            guard let root = try? app.snapshot() else { return [] }
+            let present = sizes(of: missing, in: root, window: window)
+            found.merge(present) { first, _ in first }
+            missing.subtract(present.keys)
+            return placement(of: root)
+        }
+        var previous = look()
+        for contentUp in [true, false] {
+            while !missing.isEmpty, Date().timeIntervalSince(start) < largestTextSweepSeconds {
+                DemoApp.drag(app, contentUp: contentUp)
+                Thread.sleep(forTimeInterval: 0.6)
+                drags += 1
+                let current = look()
+                if current == previous { break }
+                previous = current
             }
-            guard !missing.isEmpty, Date().timeIntervalSince(start) < largestTextSweepSeconds else { break }
-            DemoApp.drag(app, contentUp: true)
-            Thread.sleep(forTimeInterval: 0.6)
-            drags += 1
-            let current = app.windows.firstMatch.screenshot().pngRepresentation
-            if current == previous { break }
-            previous = current
         }
         print("A11Y_AUDIT_SWEEP \(scene) wanted=\(identities.count) missing=\(missing.count) drags=\(drags) seconds=\(Int(Date().timeIntervalSince(start)))")
         return found
     }
 
-    private static func heights(of identities: Set<ElementIdentity>, in root: XCUIElementSnapshot, window: CGRect) -> [ElementIdentity: CGFloat] {
-        var onScreen: [ElementIdentity: CGFloat] = [:]
-        var offScreen: [ElementIdentity: CGFloat] = [:]
+    private static func placement(of root: XCUIElementSnapshot) -> [String] {
+        var result: [String] = []
+        func walk(_ node: XCUIElementSnapshot) {
+            if !node.label.isEmpty || !node.identifier.isEmpty {
+                result.append("\(node.elementType.rawValue):\(node.identifier):\(node.label)@\(Int(node.frame.minX)),\(Int(node.frame.minY))")
+            }
+            for child in node.children { walk(child) }
+        }
+        walk(root)
+        return result
+    }
+
+    private static func sizes(of identities: Set<ElementIdentity>, in root: XCUIElementSnapshot, window: CGRect) -> [ElementIdentity: CGSize] {
+        var onScreen: [ElementIdentity: CGSize] = [:]
+        var offScreen: [ElementIdentity: CGSize] = [:]
         func walk(_ node: XCUIElementSnapshot) {
             for name in Set([node.identifier, node.label]) where !name.isEmpty {
                 let identity = ElementIdentity(type: node.elementType, name: name)
                 guard identities.contains(identity) else { continue }
                 if window.intersects(node.frame) {
-                    if onScreen[identity] == nil { onScreen[identity] = node.frame.height }
+                    if onScreen[identity] == nil { onScreen[identity] = node.frame.size }
                 } else if offScreen[identity] == nil {
-                    offScreen[identity] = node.frame.height
+                    offScreen[identity] = node.frame.size
                 }
             }
             for child in node.children { walk(child) }
@@ -590,16 +630,12 @@ struct AuditFinding {
     let element: String
     let detail: String
     let identity: ElementIdentity?
-    let standardHeight: CGFloat
-    let standardTop: CGFloat
     let frame: CGRect
     let type: XCUIAccessibilityAuditType
 
     init(scene: String, mode: String, issue: XCUIAccessibilityAuditIssue) {
         frame = issue.element?.frame ?? .zero
         type = issue.auditType
-        standardHeight = issue.element?.frame.height ?? 0
-        standardTop = issue.element?.frame.minY ?? 0
         identity = issue.element.flatMap { element -> ElementIdentity? in
             guard let name = [element.identifier, element.label].first(where: { !$0.isEmpty }) else { return nil }
             return ElementIdentity(type: element.elementType, name: name)
@@ -614,8 +650,6 @@ struct AuditFinding {
     }
 
     init(scene: String, mode: String, failure: Error) {
-        standardHeight = 0
-        standardTop = 0
         frame = .zero
         type = []
         identity = nil
@@ -625,6 +659,8 @@ struct AuditFinding {
     }
 
     var isUnplacedContrast: Bool { identity == nil && key.type == "contrast" }
+    var isTextSize: Bool { key.type == "dynamicType" || key.type == "textClipped" }
+    var isUnplacedTextSize: Bool { identity == nil && isTextSize }
 
     var json: [String: String] {
         ["scene": key.scene, "mode": key.mode, "type": key.type, "element": element, "detail": detail]

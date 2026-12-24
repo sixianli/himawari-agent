@@ -25,6 +25,24 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertTrue(pill.isHittable, "the capsule is gone after closing background work")
     }
 
+    func testTheCapsuleStillSaysItsWordsAtTheLargestTextSize() {
+        func words(in app: XCUIApplication) -> (task: CGRect, warning: CGRect, pill: CGRect) {
+            defer { app.terminate() }
+            let pill = capsule(in: app)
+            XCTAssertTrue(pill.waitForExistence(timeout: 10), "the chat does not show the background work capsule")
+            let task = app.staticTexts["在查三家的托运行李额"].firstMatch
+            let warning = app.staticTexts[SourceText.zh(module, "background.capsule.over").replacingOccurrences(of: "%d", with: "1")].firstMatch
+            XCTAssertTrue(task.exists && warning.exists, "the capsule does not show the task and the budget warning")
+            return (task.frame, warning.frame, pill.frame)
+        }
+        let usual = words(in: DemoApp.launch("next-8-background"))
+        let largest = words(in: DemoApp.launch("next-8-background", textSize: DemoApp.largestText))
+        for (name, before, after) in [("task", usual.task, largest.task), ("budget warning", usual.warning, largest.warning)] {
+            XCTAssertTrue(TextGrowth(standard: before.size, largest: after.size).showsEveryWord, "the \(name) is cut off at the largest text size: \(before.size) became \(after.size)")
+            XCTAssertTrue(largest.pill.contains(after), "the \(name) sticks out of the capsule at the largest text size: \(after) in \(largest.pill)")
+        }
+    }
+
     func testEverySubthreadInBackgroundWorkOpensAPageYouCanGoBackFrom() throws {
         let app = DemoApp.launch("next-8-background-sheet")
         let page = app.collectionViews.firstMatch
