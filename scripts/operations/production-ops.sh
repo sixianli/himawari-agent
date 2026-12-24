@@ -94,7 +94,7 @@ summary() {
   events="$("$journalctl_bin" -u "$unit" --since "$window" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"[a-z_.]+"|"code":"[A-Z0-9_]+"|"reasonCode":"[A-Z0-9_]+"|"lastDrop":"[A-Za-z]+"' | sort | uniq -c | sort -rn | head -40 | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_JOURNAL_NAMES ${events:-none}"
   local authority_lost
-  authority_lost="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"authority.lost"' | sed -nE 's/.*"timestamp":"([^"]+)".*"msSinceLastRenewal":([0-9]+).*/\1|\2/p' | tr '\n' ';')"
+  authority_lost="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"authority.lost"' | sed -nE 's/.*"timestamp":"([^"]+)".*"code":"([A-Z0-9_]+)".*"msSinceLastRenewal":([0-9]+).*/\1|\3|\2/p' | tr '\n' ';')"
   echo "OPS_AUTHORITY_LOST since=\"30 days ago\" ${authority_lost:-none}"
   local episode_failures
   episode_failures="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-episode.failed"' | grep -oE '"timestamp":"[0-9]{4}-[0-9]{2}-[0-9]{2}|"code":"[A-Z0-9_]+"' | paste -d' ' - - | sed -E 's/"timestamp":"//; s/"code":"([A-Z0-9_]+)"/\1/' | sort | uniq -c | awk '{print $2 "/" $3 "=" $1}' | tr '\n' ' ')"
