@@ -1384,10 +1384,6 @@ class BrowserSession {
     return this.#shapes?.of(page) ?? DESKTOP;
   }
 
-  scaleOf(page) {
-    return this.#shapes?.of(page).scale ?? 1;
-  }
-
   async unlessLeaving(work, limitMs) {
     const navigations = this.#navigations;
     const main = this.page().mainFrame();
@@ -2786,7 +2782,7 @@ class LiveView {
     this.#cdp = cdp;
     const picture = new Picture(cdp, {
       size: this.#frame,
-      scale: this.#session.scaleOf(page),
+      shape: () => this.#session.shapeOf(page),
       flight: this.#flight,
       document: () => this.#session.sight.document,
       offer: (taken) => this.#offer(page, taken),

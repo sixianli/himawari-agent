@@ -77,6 +77,9 @@ const framedSlider = (
 <iframe src="http://check.elsewhere/slider-${listensTo}" style="border: 0; display: block; margin-top: ${FRAME_TOP}px; width: ${PAGE_MADE_FOR_A_COMPUTER}px; height: 720px"></iframe>
 <script>addEventListener("message", ({ data }) => { document.title = data; });</script></body></html>`;
 
+const TICKING_PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>ticking</title></head>
+<body style="font-size: 40px"><p id="clock">0</p><script>setInterval(() => { clock.textContent = Number(clock.textContent) + 1; }, 40)</script></body></html>`;
+
 const browser = new LiveBrowser();
 const act = browser.act.bind(browser);
 
@@ -123,6 +126,7 @@ beforeAll(
       const [, framed, slider] = /\/(framed-)?slider-(\w+)$/u.exec(path) ?? [];
       if (path === "/wide-form") response.end(WIDE_FORM);
       else if (slider) response.end(framed ? framedSlider(slider) : sliderPage(slider));
+      else if (path === "/ticking") response.end(TICKING_PAGE);
       else response.end(path === "/finger" ? FINGER_PAGE : LONG_PAGE);
     }),
   CALL_MS,
@@ -175,6 +179,28 @@ describe("[ADR-0392] the page on the owner's screen", () => {
       ).toMatchObject({ ok: true });
       expect((await framesFor(live, 1_500)).at(-1)?.width).toBe(1206);
       await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "tells the full screen how big the page is while the card in the chat still takes its sharp picture",
+    async () => {
+      await act({ action: "open", url: "http://shape.invalid/ticking", place: placeOf(PHONE) });
+      const { width, height } = PHONE;
+      const sizes = new Set<string>();
+      const card = browser.watch({ ...PHONE_WATCH, maxWidth: 1134 });
+      await card.next((message) => message.type === "ready");
+      const watching = framesFor(card, 4_000);
+      for (let round = 0; round < 8; round += 1) {
+        const full = browser.watch(PHONE_WATCH);
+        const frame = await full.frame();
+        sizes.add(`${frame.width}x${frame.height}`);
+        await full.close();
+      }
+      await watching;
+      await card.close();
+      expect([...sizes]).toEqual([`${width}x${height}`]);
     },
     CALL_MS,
   );

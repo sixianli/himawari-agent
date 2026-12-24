@@ -48,14 +48,16 @@ class Screen extends EventEmitter {
 
   async detach() {}
 
-  shows(data) {
+  shows(data, times = 1) {
     this.emit("Page.screencastFrame", {
       data,
       sessionId: 1,
-      metadata: { deviceWidth: 402, deviceHeight: 552, scrollOffsetY: 0 },
+      metadata: { deviceWidth: 402 * times, deviceHeight: 552 * times, scrollOffsetY: 0 },
     });
   }
 }
+
+const PHONE = { width: 402, height: 552, scale: 3, mobile: true };
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -66,7 +68,7 @@ describe("[ADR-0392] the phone changes how big it wants the picture", () => {
     let looks = 0;
     const picture = new Picture(screen, {
       size: { maxWidth: 1206, maxHeight: 1656, quality: 60 },
-      scale: 3,
+      shape: () => PHONE,
       flight: new Flight(),
       document: () => "page",
       offer: ({ data }) => offered.push(data),
@@ -83,6 +85,28 @@ describe("[ADR-0392] the phone changes how big it wants the picture", () => {
     expect(looks).toBe(0);
     screen.shows("second");
     await expect.poll(() => offered).toEqual(["first", "second", "sharp"]);
+    picture.stop();
+  });
+});
+
+describe("[I-261218-m2at] someone else takes a sharp picture of the same page", () => {
+  it("still tells the phone how big the page is, not how big the picture being taken is", async () => {
+    const screen = new Screen();
+    const offered = [];
+    const picture = new Picture(screen, {
+      size: { maxWidth: 1206, maxHeight: 1656, quality: 60 },
+      shape: () => PHONE,
+      flight: new Flight(),
+      document: () => "page",
+      offer: ({ data, width, height }) => offered.push({ data, width, height }),
+      sharp: async () => null,
+    });
+    await picture.start();
+    screen.shows("while the other picture is taken", PHONE.scale);
+    screen.shows("again", PHONE.scale);
+    expect(offered).toEqual([
+      { data: "while the other picture is taken", width: PHONE.width, height: PHONE.height },
+    ]);
     picture.stop();
   });
 });
