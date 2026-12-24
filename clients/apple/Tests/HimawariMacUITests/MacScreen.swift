@@ -90,13 +90,20 @@ struct MacScreen {
 
     func drop(_ files: [URL], at point: NSPoint) -> Bool {
         let drag = FilesBeingDragged(files, over: window, at: point)
-        var target = host.hitTest(host.convert(point, from: nil)) ?? host
-        while target.registeredDraggedTypes.isEmpty, let outer = target.superview { target = outer }
-        guard !target.draggingEntered(drag).isEmpty else { return false }
-        guard !target.draggingUpdated(drag).isEmpty, target.prepareForDragOperation(drag) else { return false }
-        let taken = target.performDragOperation(drag)
-        target.concludeDragOperation(drag)
-        return taken
+        for target in dropTargets(under: point, in: host) {
+            guard !target.draggingEntered(drag).isEmpty else { continue }
+            guard !target.draggingUpdated(drag).isEmpty, target.prepareForDragOperation(drag) else { return false }
+            let taken = target.performDragOperation(drag)
+            target.concludeDragOperation(drag)
+            return taken
+        }
+        return false
+    }
+
+    private func dropTargets(under point: NSPoint, in view: NSView) -> [NSView] {
+        guard !view.isHidden, view.bounds.contains(view.convert(point, from: nil)) else { return [] }
+        let inside = view.subviews.reversed().flatMap { dropTargets(under: point, in: $0) }
+        return view.registeredDraggedTypes.isEmpty ? inside : inside + [view]
     }
 
     func wait(seconds: Double = 30, _ reached: () throws -> Bool) async throws -> Bool {
@@ -112,7 +119,7 @@ struct MacScreen {
         print("UNIT_TEST_DETAIL window size=\(host.bounds.size) visible=\(window.isVisible) key=\(window.isKeyWindow) seen=\(window.occlusionState.contains(.visible)) sheets=\(window.sheets.count)")
         describe(host, depth: 0)
         for y in stride(from: Self.composerTop, to: host.bounds.height, by: 60) {
-            let hit = host.hitTest(NSPoint(x: host.bounds.width * 0.8, y: y)).map { String(describing: type(of: $0)) } ?? "nothing"
+            let hit = host.hitTest(NSPoint(x: host.bounds.width * 0.33, y: y)).map { String(describing: type(of: $0)) } ?? "nothing"
             print("UNIT_TEST_DETAIL hit y=\(Int(y)) \(hit)")
         }
         for name in names(under: host, depth: 0).prefix(60) { print("UNIT_TEST_DETAIL named \(name)") }
@@ -142,9 +149,9 @@ struct MacScreen {
     }
 
     private func describe(_ view: NSView, depth: Int) {
-        guard depth < 12 else { return }
+        guard depth < 40 else { return }
         let frame = view.frame
-        print("UNIT_TEST_DETAIL view \(String(repeating: "  ", count: depth))\(String(describing: type(of: view)).prefix(60)) \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))\(view.isHidden ? " hidden" : "")")
+        print("UNIT_TEST_DETAIL view \(String(repeating: "  ", count: depth))\(String(describing: type(of: view)).prefix(60)) \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))\(view.isHidden ? " hidden" : "")\(view.registeredDraggedTypes.isEmpty ? "" : " takes drops")\((view as? NSClipView).map { " from \(Int($0.bounds.minY))" } ?? "")")
         for child in view.subviews { describe(child, depth: depth + 1) }
     }
 

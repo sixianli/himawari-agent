@@ -38,6 +38,7 @@ struct ComposerButtonsTests {
 }
 
 struct ComposerMetricsTests {
+    #if os(iOS)
     @Test func atTheUsualTextSizeTheRowIsFortyFourPointsAndEveryButtonCanBeTouched() {
         let usual = ComposerMetrics(textScale: 1)
         #expect(usual.row == 44)
@@ -45,6 +46,15 @@ struct ComposerMetricsTests {
         #expect(usual.target == 44)
         #expect(usual.tile == DesignTokens.Chat.inputTile)
     }
+    #else
+    @Test func onTheMacTheUsualRowIsTheHeightOfAMacTextFieldAndThePicturesKeepTheirSize() {
+        let usual = ComposerMetrics(textScale: 1)
+        #expect((36...40).contains(usual.row))
+        #expect(usual.target == usual.row)
+        #expect(usual.target >= DesignTokens.Size.minTapTarget)
+        #expect(usual.tile == DesignTokens.Chat.inputTile)
+    }
+    #endif
 
     @Test func largerTextGrowsTheButtonsUpToTheirLimitAndTheyNeverShrinkBelowTheTouchSize() {
         for scale in [0.8, 1, 1.3, 2, 3.2] {

@@ -42,12 +42,24 @@ struct ComposerMetrics: Equatable {
     let tile: CGFloat
 
     init(textScale: CGFloat) {
-        let body = DesignTokens.TypeScale.body
-        line = (body.lineHeight ?? body.size) * textScale
-        row = max(DesignTokens.Size.minTapTarget, line + 2 * DesignTokens.Chat.inputTextInset)
-        dot = min(DesignTokens.Chat.inputDotMax, row - 2 * DesignTokens.Chat.inputDotInset)
+        line = Self.line(textScale)
+        row = Self.row(textScale)
+        dot = Self.dot(textScale)
         target = dot + 2 * DesignTokens.Chat.inputDotInset
         icon = dot * DesignTokens.Chat.inputIconShare
-        tile = DesignTokens.Chat.inputTile * dot / (DesignTokens.Size.minTapTarget - 2 * DesignTokens.Chat.inputDotInset)
+        tile = DesignTokens.Chat.inputTile * dot / Self.dot(1)
+    }
+
+    private static func line(_ textScale: CGFloat) -> CGFloat {
+        let body = DesignTokens.TypeScale.body
+        return (body.lineHeight ?? body.size) * textScale
+    }
+
+    private static func row(_ textScale: CGFloat) -> CGFloat {
+        max(DesignTokens.Size.minTapTarget, line(textScale) + 2 * DesignTokens.Chat.inputTextInset)
+    }
+
+    private static func dot(_ textScale: CGFloat) -> CGFloat {
+        min(DesignTokens.Chat.inputDotMax, row(textScale) - 2 * DesignTokens.Chat.inputDotInset)
     }
 }

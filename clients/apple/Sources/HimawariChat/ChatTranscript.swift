@@ -188,7 +188,7 @@ struct TranscriptStage: View {
     private var scroll: some View {
         ScrollView {
             VStack(spacing: 0) {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(models, id: \.row.id) { model in
                         ChatRowView(model: model, actions: actions)
                             .equatable()
