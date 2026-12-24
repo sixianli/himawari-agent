@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   ApplicationPortError,
   type ModelBudgetActiveParent,
@@ -12,6 +13,14 @@ import {
 import type { TrustedModelAdmissionGate } from "@himawari-agent/platform-node";
 
 const MAXIMUM_PAID_TRIES_PER_CALL = 32;
+
+function operationKeyOf(input: ModelInvocationAdmissionInput): string {
+  const chargedAs = createHash("sha256")
+    .update(JSON.stringify([input.modelRef, input.dataClassification, input.estimatedCostMicros]))
+    .digest("hex")
+    .slice(0, 16);
+  return `${input.logicalSlot}:${input.ordinal}:${chargedAs}`;
+}
 
 function refusedFreeOfCharge(allocation: ModelBudgetAllocation): boolean {
   return allocation.status === "settled" && allocation.actualCostMicros === 0;
@@ -56,7 +65,7 @@ export function backgroundModelAdmission(
     }),
     async begin(input: ModelInvocationAdmissionInput) {
       await options.assertActive();
-      const base = `${input.logicalSlot}:${input.ordinal}`;
+      const base = operationKeyOf(input);
       let identity = { parent, operationKey: base };
       const reserve = () =>
         options.budget.reserve({

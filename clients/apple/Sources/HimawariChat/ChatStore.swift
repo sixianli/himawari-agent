@@ -363,6 +363,27 @@ public final class ChatStore {
         details[threadId]?.runs.stoppable
     }
 
+    public var serverNow: Date { api.http.correctedNow }
+
+    public struct BrowserUse: Equatable, Sendable {
+        public let runId: String
+        public let browser: BrowserProfile
+    }
+
+    public func latestBrowserUse(in threadId: String) -> BrowserUse? {
+        for run in details[threadId]?.runs.reversed() ?? [] {
+            if let browser = ProcessLine.browserSteps(in: executions[run.runId] ?? []).last?.browser {
+                return BrowserUse(runId: run.runId, browser: browser)
+            }
+        }
+        return nil
+    }
+
+    public func pageToShow(in threadId: String, since: Date) -> ProcessStep? {
+        guard let run = details[threadId]?.runs.last else { return nil }
+        return ProcessLine.browserSteps(in: executions[run.runId] ?? []).last { $0.showsPage && $0.startedAt >= since }
+    }
+
     public func browserLiveStanding(in threadId: String) -> BrowserLiveStanding {
         BrowserLiveStanding(runs: details[threadId]?.runs ?? [], answering: isAnswering(in: threadId)) { runId in
             if case .waiting = processLine(for: runId, in: threadId) { true } else { false }
