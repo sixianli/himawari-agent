@@ -23,7 +23,6 @@ import {
   prepareComputerDisk,
   removeComputerDisk,
 } from "./disk.ts";
-import { connectToProgram, join } from "./door.ts";
 import {
   allocatedBytes,
   decideDiskRoom,
@@ -31,6 +30,7 @@ import {
   hostFreeDiskBytes,
   returnFreedSpace,
 } from "./disk-room.ts";
+import { connectToProgram, join } from "./door.ts";
 import {
   applyPendingChange,
   type DraftPaths,
@@ -57,6 +57,14 @@ import {
   normalizeAllowedDomains,
   openComputerEgress,
 } from "./egress.ts";
+import {
+  type EgressAuthority,
+  INSTALL_TRUST_SCRIPT,
+  openEgressAuthority,
+  TRUST_ENVIRONMENT,
+  TRUST_MOUNT,
+} from "./egress-authority.ts";
+import { type EgressReviewChannel, EgressReviewDesk } from "./egress-review.ts";
 import type { ComputerFirewall } from "./firewall.ts";
 import { computerMemoryBytes, decideAdmission, hostAvailableMemoryBytes } from "./memory.ts";
 import {
@@ -123,6 +131,7 @@ const RESERVED_VARIABLES = new Set([
   "ALL_PROXY",
   "all_proxy",
   "NODE_USE_ENV_PROXY",
+  ...Object.keys(TRUST_ENVIRONMENT),
 ]);
 const CAPABILITIES = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "SETUID", "SETGID", "KILL"];
 const CPU_SHARES_BELOW_SERVICES = 512;
@@ -136,7 +145,7 @@ const DIRECT_ENVIRONMENT = Object.freeze({
   NO_PROXY: LOCAL_ADDRESSES,
   no_proxy: LOCAL_ADDRESSES,
 });
-const LINE_ENVIRONMENT = Object.freeze({ NODE_USE_ENV_PROXY: "1" });
+const LINE_ENVIRONMENT = Object.freeze({ ...TRUST_ENVIRONMENT, NODE_USE_ENV_PROXY: "1" });
 const LIVE_PROFILES = new Set(["owner", "public", "himawari"]);
 
 async function dropHostReservedEntries(workspace: string): Promise<void> {
@@ -328,6 +337,8 @@ export class UserComputerManager
   private readonly freeDiskBytes: () => Promise<number>;
   private lineDiskBytes: ReadonlyMap<string, number> = new Map();
   private readonly entries = new Map<string, Entry>();
+  private readonly reviews: EgressReviewDesk;
+  private authority: Promise<EgressAuthority> | null = null;
   private admission: Promise<unknown> = Promise.resolve();
   private systems: Promise<unknown> = Promise.resolve();
   private idleTimer: NodeJS.Timeout | null = null;
@@ -336,6 +347,7 @@ export class UserComputerManager
 
   constructor(config: UserComputerConfig, options: UserComputerManagerOptions = {}) {
     this.config = config;
+    this.reviews = new EgressReviewDesk(config.projects?.network.reviewWaitMs ?? 0);
     this.docker = dockerCli(
       config.docker.executable,
       config.docker.host ? ["--host", config.docker.host] : [],
@@ -372,6 +384,7 @@ export class UserComputerManager
 
   async close(): Promise<void> {
     this.closed = true;
+    this.reviews.close();
     if (this.idleTimer) clearInterval(this.idleTimer);
     this.idleTimer = null;
     await this.idleCheck;
@@ -936,6 +949,7 @@ export class UserComputerManager
           computerNames(key).network,
           project.line,
         );
+        await this.installTrust(key, entry, container.Id);
         await this.ensureEgress(key, entry, gateway, subnet, project.line);
       });
       resumed.push(key);
@@ -1130,9 +1144,13 @@ export class UserComputerManager
         system,
         timeoutMs: this.config.commandTimeoutMs,
       });
+      const { trustDirectory } = await this.egressAuthority();
       return {
         home: projectHome(disk),
-        profile: this.projectProfile(state.image, mounts),
+        profile: this.projectProfile(state.image, [
+          ...mounts,
+          { source: trustDirectory, target: TRUST_MOUNT, readOnly: true },
+        ]),
       } satisfies PreparedLine;
     } catch (cause) {
       if (cause instanceof UserComputerError) throw cause;
@@ -1545,6 +1563,7 @@ export class UserComputerManager
       if (started.exitCode !== 0)
         throw new UserComputerError("COMPUTER_START_FAILED", started.stderr.trim().slice(0, 500));
       await this.writeState(ownerKey, { lastStartedAt: new Date(this.now()) });
+      if (target.line) await this.installTrust(ownerKey, entry, container.Id);
     }
     await this.ensureEgress(
       target.networkKey,
@@ -1579,12 +1598,47 @@ export class UserComputerManager
     if (line) entry.egress.allowlist.open([ANY_PUBLIC_SITE]);
   }
 
+  private egressAuthority(): Promise<EgressAuthority> {
+    this.authority ??= openEgressAuthority(this.config.stateDirectory, this.now()).catch(
+      (cause: unknown) => {
+        this.authority = null;
+        throw cause;
+      },
+    );
+    return this.authority;
+  }
+
+  private async installTrust(ownerKey: string, entry: Entry, containerId: string): Promise<void> {
+    const installed = await this.command([
+      "exec",
+      "--user",
+      "0",
+      containerId,
+      "sh",
+      "-c",
+      INSTALL_TRUST_SCRIPT,
+    ]);
+    if (installed.exitCode === 0) return;
+    await this.stopComputer(ownerKey, entry);
+    throw new UserComputerError(
+      "COMPUTER_START_FAILED",
+      `出口的证书没装进去：${installed.stderr.trim().slice(0, 300)}`,
+    );
+  }
+
+  reviewEgress(ownerId: string, channel: EgressReviewChannel): (message: unknown) => void {
+    return this.reviews.attach(ownerId, channel);
+  }
+
   private async projectEgress(key: string, entry: Entry, line: ProjectLine) {
     const token = (await this.readState(key))?.project?.egressToken;
     if (!token) throw new UserComputerError("COMPUTER_START_FAILED", "项目电脑没有出口凭据");
     return {
       port: this.projects.network.proxyPort,
       token,
+      line,
+      authority: (await this.egressAuthority()).authority,
+      review: this.reviews.review,
       relay: projectRelay({
         line,
         socketPath: this.projects.relaySocket,
@@ -1763,7 +1817,7 @@ export class UserComputerManager
       `type=bind,source=${home},target=${COMPUTER_HOME}`,
       ...profile.mounts.flatMap((mount) => [
         "--mount",
-        `type=bind,source=${mount.source},target=${mount.target}`,
+        `type=bind,source=${mount.source},target=${mount.target}${mount.readOnly ? ",readonly" : ""}`,
       ]),
       ...(runtime
         ? [

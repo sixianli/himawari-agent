@@ -56,7 +56,7 @@
         "startBytes": 4294967296,
         "reserveBytes": 21474836480
       },
-      "network": { "pool": "10.231.0.0/16", "proxyPort": 3128 },
+      "network": { "pool": "10.231.0.0/16", "proxyPort": 3128, "reviewWaitMs": 30000 },
       "keepAfterUseMs": 120000
     }
   }

@@ -79,6 +79,11 @@
     "changedIn": "ADR 0383",
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
+  "authorization.web-request-question": {
+    "sha256": "7bb3fcb7be3bcee9a34a2d45036268a970a3a442f03473d7c823e69e4a73d6e5",
+    "changedIn": "ADR 0376 决定 6",
+    "reason": "能上网的电脑里的程序要提交内容时，先看会不会在对方那里留下东西；查询和拉取直接过，其余拦下交回主对话问用户"
+  },
   "background.done.command": {
     "sha256": "6b2b940c870807839122907dea98ccb0c6fe05f65ade487ff2c620de3e86cb82",
     "changedIn": "ADR 0161",

@@ -83,6 +83,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.submission-sign-up-unsaid-question",
         "authorization.submission-step-question",
         "authorization.submission-unsaid-question",
+        "authorization.web-request-question",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
