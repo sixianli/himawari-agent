@@ -714,6 +714,11 @@
     "changedIn": "ADR 0341 决定 1–4、8",
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
+  "inbox.review-due.carried-on-basis": {
+    "sha256": "231075e00607953b6b30a367e171cec7514bebdb047b0a54bf909df1554385e2",
+    "changedIn": "事故 I-261224-dl9g",
+    "reason": "回顾跑完没有定下一次、用户也没撤销时由程序补一次，如实告诉它这一次是系统补的、上一次要看的事可能没看完"
+  },
   "inbox.review-due.launch-basis": {
     "sha256": "c634810c4560f2225b89dda82ddfd47dcfd9a5f22b8a04ed941eaa2c76c55cd8",
     "changedIn": "ADR 0341 决定 1–4、8",
