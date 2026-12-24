@@ -36,6 +36,7 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.task.resolve",
   "thread.option.choose",
   "thread.background.stop",
+  "thread.run.retry",
   "thread.deletion_impact",
   "thread.events",
   "thread.execution_events",
@@ -109,6 +110,7 @@ const threadCommandTypeSchema = enumeration([
   "thread.task.resolve",
   "thread.option.choose",
   "thread.background.stop",
+  "thread.run.retry",
 ]);
 const runStatusSchema = enumeration([
   "accepted",
@@ -212,6 +214,15 @@ const cancelThreadRunSchema = object({
     threadId: machineString,
     runId: machineString,
     expectedRunRevision: integer(1),
+    resultRef: machineString,
+  }),
+});
+
+const retryThreadRunSchema = object({
+  ...commandEnvelope("thread.run.retry"),
+  payload: object({
+    threadId: machineString,
+    runId: machineString,
     resultRef: machineString,
   }),
 });
@@ -457,6 +468,13 @@ export const messageMemoryNoticeV3Schema = object({
 });
 export type MessageMemoryNoticeV3 = InferSchema<typeof messageMemoryNoticeV3Schema>;
 
+export const messageSkillNoticeV3Schema = object({
+  name: machineString,
+  title: codePointString(200),
+  version: integer(1),
+});
+export type MessageSkillNoticeV3 = InferSchema<typeof messageSkillNoticeV3Schema>;
+
 export const threadMessageSummaryV3Schema = object({
   messageId: machineString,
   sequence: integer(1),
@@ -472,6 +490,7 @@ export const threadMessageSummaryV3Schema = object({
   spoken: booleanValue,
   files: array(messageFileV3Schema),
   memoryNotices: array(messageMemoryNoticeV3Schema),
+  skillNotices: array(messageSkillNoticeV3Schema),
   fromChatApp: nullable(boundedString(64)),
   sentToChatApp: nullable(boundedString(64)),
 });
@@ -1048,6 +1067,7 @@ const schemasByType = {
   "thread.task.resolve": resolveThreadTaskV3CommandSchema,
   "thread.option.choose": chooseThreadOptionV3CommandSchema,
   "thread.background.stop": stopBackgroundWorkV3CommandSchema,
+  "thread.run.retry": retryThreadRunSchema,
   "thread.deletion_impact": threadDeletionImpactV3QuerySchema,
   "thread.events": threadEventsV3SubscriptionSchema,
   "thread.execution_events": threadExecutionEventsSubscriptionSchema,

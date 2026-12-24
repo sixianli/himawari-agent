@@ -39,6 +39,8 @@ interface Errand {
   readonly entries: readonly DeveloperActionFact[];
 }
 
+const UNKNOWN_RESULT = "不知道办没办成";
+
 function failedToDo(action: DeveloperActionFact): boolean {
   return (
     (action.state === "not_done" || action.state === "unknown") &&
@@ -97,11 +99,22 @@ function why(action: DeveloperActionFact): string | null {
   return FAILURES[action.errorCode ?? ""] ?? null;
 }
 
-function failureText(errand: Errand): string {
-  return [
-    ...(errand.failed.length ? [`没办成 ${errand.failed.length} 次`] : []),
-    ...(errand.undoFailed.length ? [`撤回没撤成 ${errand.undoFailed.length} 次`] : []),
-  ].join("，");
+function failureCounts(list: readonly Errand[]): (readonly [name: string, count: number])[] {
+  const failed = list.flatMap((errand) => errand.failed);
+  const unknown = failed.filter((action) => action.state === "unknown").length;
+  const undoFailed = list.reduce((sum, errand) => sum + errand.undoFailed.length, 0);
+  const counts = [
+    ["没办成", failed.length - unknown],
+    [UNKNOWN_RESULT, unknown],
+    ["撤回没撤成", undoFailed],
+  ] as const;
+  return counts.filter(([, count]) => count > 0);
+}
+
+function failureText(list: readonly Errand[]): string {
+  return failureCounts(list)
+    .map(([name, count]) => `${name} ${count} 次`)
+    .join("，");
 }
 
 function lastFailure(context: ScreenContext, errand: Errand): string | null {
@@ -132,10 +145,9 @@ export function errandIssues(context: ScreenContext): Issue[] {
     })),
     ...repeatedErrands(context).map((errand) => ({
       level: "bad" as const,
-      title: `${errand.name}${[
-        ...(errand.failed.length ? ["没办成"] : []),
-        ...(errand.undoFailed.length ? ["撤回没撤成"] : []),
-      ].join("、")}`,
+      title: `${errand.name}${failureCounts([errand])
+        .map(([name]) => name)
+        .join("、")}`,
       value: `${errand.failed.length + errand.undoFailed.length} 次`,
       detail: lastFailure(context, errand),
       open: { screen: "errand", target: errand.name } as const,
@@ -160,10 +172,7 @@ export function errandsFinding(context: ScreenContext): Finding {
   const done = list.reduce((sum, errand) => sum + errand.done.length, 0);
   const asked = list.reduce((sum, errand) => sum + errand.asked, 0);
   const agreed = list.reduce((sum, errand) => sum + errand.agreed, 0);
-  const failed = list.reduce(
-    (sum, errand) => sum + errand.failed.length + errand.undoFailed.length,
-    0,
-  );
+  const failures = failureText(list);
   const facts = [
     `${thisRange(context)}办成 ${done} 件`,
     asked === 0
@@ -177,14 +186,14 @@ export function errandsFinding(context: ScreenContext): Finding {
   if (worst)
     return {
       judgement: "bad",
-      title: `${worst.name}：${failureText(worst)}`,
+      title: `${worst.name}：${failureText([worst])}`,
       detail: facts,
       issues,
     };
-  if (failed)
+  if (failures)
     return {
       judgement: "unsure",
-      title: `有 ${failed} 次没办成，还看不出是不是老毛病`,
+      title: `${failures}，还看不出是不是老毛病`,
       detail: `${facts}。同一类事 ${context.judgement.repeatedFailureDays} 天里满 ${context.judgement.repeatedFailures} 次才算`,
       issues,
     };
@@ -244,13 +253,15 @@ export function errandsScreen(context: ScreenContext): DeveloperBlock[] {
       ),
     ),
     ...section(
-      "没办成",
+      troubled.some((errand) => errand.failed.some((action) => action.state === "unknown"))
+        ? `没办成，或${UNKNOWN_RESULT}`
+        : "没办成",
       troubled.map((errand) =>
         row({
           title: errand.name,
           value: `${errand.failed.length + errand.undoFailed.length} 次`,
           valueTone: repeated(context, [...errand.failed, ...errand.undoFailed]) ? "red" : "ink",
-          detail: failureText(errand),
+          detail: failureText([errand]),
           open: { screen: "errand", target: errand.name },
         }),
       ),
@@ -277,7 +288,7 @@ function entryRow(context: ScreenContext, action: DeveloperActionFact): Develope
   const reason = why(action);
   const state = failed
     ? action.state === "unknown"
-      ? "不知道办没办成"
+      ? UNKNOWN_RESULT
       : undo
         ? "没撤成"
         : "没办成"

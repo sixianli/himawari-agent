@@ -12,6 +12,7 @@ import {
   readdir,
   readFile,
   readlink,
+  realpath,
   rename,
   rm,
   rmdir,
@@ -32,6 +33,8 @@ import type {
   UserComputerDraftNewsInput,
   UserComputerDraftReport,
   UserComputerDraftSettleResult,
+  UserComputerTrialDraftChange,
+  UserComputerTrialDraftChanges,
 } from "./types.ts";
 import { UNSAVED_COPIES_DIRECTORY } from "./types.ts";
 
@@ -698,6 +701,80 @@ async function settle(input: DraftSettlement): Promise<UserComputerDraftSettleRe
   return result;
 }
 
+interface DraftInspection {
+  readonly lower: string;
+  readonly paths: DraftPaths;
+  readonly report: UserComputerDraftReport;
+}
+
+export async function inspectDraft(input: DraftInspection): Promise<UserComputerTrialDraftChanges> {
+  return inRealFileQueue(input.paths, () => inspect(input));
+}
+
+async function inspect(input: DraftInspection): Promise<UserComputerTrialDraftChanges> {
+  const { lower, paths, report } = input;
+  const state = await readState(paths);
+  if (!state) return { changes: [], truncated: false };
+  const draft = openDraftState(lower, paths, state);
+  const managed = managedByPrograms(report);
+  const shown = shownPath(report);
+  const prefix = scopePrefix(report);
+  const changes: UserComputerTrialDraftChange[] = [];
+  let truncated = false;
+  const note = (relative: string, change: Omit<UserComputerTrialDraftChange, "path">) => {
+    if (!relative.startsWith(prefix) || managed(relative)) return;
+    if (changes.length >= report.limit) truncated = true;
+    else changes.push({ path: shown(relative), ...change });
+  };
+  const gone = async (relative: string): Promise<void> => {
+    const target = path.join(lower, relative);
+    const info = await entry(target);
+    if (!info) return;
+    if (info.isDirectory()) {
+      for (const name of [...(await names(target))].sort())
+        await gone(path.posix.join(relative, name));
+      return;
+    }
+    if (draft.behind[relative] !== undefined && !(await hasUnsavedChange(draft, relative))) return;
+    note(relative, { kind: "deleted", sha256: null, sizeBytes: Number(info.size) });
+  };
+  const written = async (relative: string, info: BigIntStats): Promise<void> => {
+    if (!(await hasUnsavedChange(draft, relative))) return;
+    const existing = await entry(path.join(lower, relative));
+    if (existing?.isDirectory()) await gone(relative);
+    const replaces = existing !== null && !existing.isDirectory();
+    const sha256 = await hashUnder(path.join(paths.upper, relative), info, report.hashLimitBytes);
+    if (
+      replaces &&
+      sha256 !== null &&
+      sha256 === (await hashUnder(path.join(lower, relative), existing, report.hashLimitBytes))
+    )
+      return;
+    note(relative, {
+      kind: replaces ? "modified" : "created",
+      sha256,
+      sizeBytes: Number(info.size),
+    });
+  };
+  const walk = async (relative: string): Promise<void> => {
+    const seen = await names(path.join(paths.view, relative));
+    for (const name of [...(await names(path.join(lower, relative)))].sort())
+      if (!seen.has(name)) await gone(path.posix.join(relative, name));
+    for (const name of [...(await names(path.join(paths.upper, relative)))].sort()) {
+      const child = path.posix.join(relative, name);
+      const info = await entry(path.join(paths.upper, child));
+      if (!info || isWhiteout(info)) continue;
+      if (info.isDirectory()) {
+        const existing = await entry(path.join(lower, child));
+        if (existing && !existing.isDirectory()) await gone(child);
+        await walk(child);
+      } else if (info.isFile() || info.isSymbolicLink()) await written(child, info);
+    }
+  };
+  await walk("");
+  return { changes, truncated };
+}
+
 export async function hasPendingChanges(paths: DraftPaths): Promise<boolean> {
   return Object.keys((await readState(paths))?.pending ?? {}).length > 0;
 }
@@ -841,16 +918,38 @@ export async function readPendingFile(input: {
   const relative = pendingPath(input.scope, input.path);
   const change = (await readState(input.paths))?.pending?.[relative];
   if (!change || change.kind !== "modified") return { content: null, truncated: false };
-  const source = path.join(input.paths.upper, relative);
+  return readUpperFile(input.paths, relative, input.maxBytes);
+}
+
+async function readUpperFile(
+  paths: DraftPaths,
+  relative: string,
+  maxBytes: number,
+): Promise<UserComputerDraftFile> {
+  const source = path.join(paths.upper, relative);
   const info = await entry(source);
   if (!info?.isFile()) return { content: null, truncated: false };
   const handle = await open(source, "r");
   try {
-    const length = Math.min(Number(info.size), input.maxBytes);
+    const length = Math.min(Number(info.size), maxBytes);
     const buffer = Buffer.alloc(length);
     await handle.read(buffer, 0, length, 0);
-    return { content: buffer.toString("base64"), truncated: Number(info.size) > input.maxBytes };
+    return { content: buffer.toString("base64"), truncated: Number(info.size) > maxBytes };
   } finally {
     await handle.close();
   }
+}
+
+export async function readDraftFile(input: {
+  readonly paths: DraftPaths;
+  readonly scope: string;
+  readonly path: string;
+  readonly maxBytes: number;
+}): Promise<UserComputerDraftFile> {
+  const relative = pendingPath(input.scope, input.path);
+  const root = await realpath(input.paths.upper);
+  const holder = await realpath(path.dirname(path.join(root, relative))).catch(() => null);
+  if (holder !== path.dirname(path.join(root, relative)))
+    return { content: null, truncated: false };
+  return readUpperFile(input.paths, relative, input.maxBytes);
 }

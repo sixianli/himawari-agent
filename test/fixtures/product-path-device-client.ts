@@ -291,6 +291,26 @@ export class ProductPathDevice {
     return response.json<T>();
   }
 
+  async chooseModel(modelRef: string, thinkingLevel: string | null): Promise<void> {
+    const current = await this.read<Record<string, unknown> & { revision: number }>(
+      "v2",
+      "owner.preferences.read",
+    );
+    await this.command(
+      "owner.preferences.set",
+      {
+        name: current["name"] ?? null,
+        locale: current["locale"] ?? null,
+        accent: current["accent"] ?? null,
+        theme: current["theme"] ?? null,
+        modelRef,
+        thinkingLevel,
+        expectedRevision: current.revision,
+      },
+      "medium",
+    );
+  }
+
   async mainThread(): Promise<ThreadDetail> {
     const main = await this.read<{ thread: { threadId: string } }>("thread-v3", "thread.main");
     return this.thread(main.thread.threadId);

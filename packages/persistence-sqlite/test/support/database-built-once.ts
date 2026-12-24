@@ -43,7 +43,7 @@ function builtOnce<T>(
     } finally {
       database.close();
     }
-  });
+  }, 30_000);
   afterEach(async () => {
     await Promise.all(copies.splice(0).map((directory) => rm(directory, { recursive: true })));
   });

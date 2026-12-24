@@ -441,6 +441,11 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       ["primary", "andy@example.com", true],
       ["work1", "andy@work.example", false],
     ]);
+    const canRead = async () =>
+      (await h.proactive.mailAccounts())
+        .filter(({ status }) => status === "connected")
+        .map(({ email }) => email);
+    expect(await canRead()).toEqual(["andy@example.com", "andy@work.example"]);
     await h.command("proactive.account.set_default", { source: "gmail", accountKey: "work1" });
     expect(await accounts()).toEqual([
       ["work1", "andy@work.example", true],
@@ -460,6 +465,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     const revoke = h.google.calls.find(({ url }) => url === "https://oauth2.googleapis.com/revoke");
     expect(new URLSearchParams(revoke?.body).get("token")).toBe("refresh-work");
     expect(await accounts()).toEqual([["primary", "andy@example.com", true]]);
+    expect(await canRead()).toEqual(["andy@example.com"]);
     expect((await h.overview()).connection).toMatchObject({
       status: "connected",
       account: "andy@example.com",

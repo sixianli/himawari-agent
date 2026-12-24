@@ -183,7 +183,7 @@ export async function budgetedFetch(budget, url, init, options = {}) {
   }
   const admission = budget.admit({
     requestBytes: Buffer.byteLength(body),
-    maxOutputTokens: parsed.max_tokens ?? parsed.max_completion_tokens,
+    maxOutputTokens: options.maxOutputTokens ?? parsed.max_tokens ?? parsed.max_completion_tokens,
     ...(options.price ? { price: options.price } : {}),
   });
   let response;

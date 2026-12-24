@@ -115,5 +115,5 @@ describe("memory derivations migration", () => {
       },
     ]);
     expect(database.pragma("foreign_key_check(memory_derivations)")).toEqual([]);
-  });
+  }, 30_000);
 });

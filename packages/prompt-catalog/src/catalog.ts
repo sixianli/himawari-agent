@@ -10,6 +10,7 @@ import * as filesEntries from "./files.js";
 import * as inboxEntries from "./inbox.js";
 import * as judgmentEntries from "./judgment.js";
 import * as memoryEntries from "./memory.js";
+import * as owedEntries from "./owed.js";
 import * as perceptionEntries from "./perception.js";
 import * as phoneEntries from "./phone.js";
 import * as proactiveEntries from "./proactive.js";
@@ -18,8 +19,10 @@ import * as reviewEntries from "./review.js";
 import * as runtimeEntries from "./runtime.js";
 import * as settingsEntries from "./settings.js";
 import * as sitePostEntries from "./site-post.js";
+import * as skillsEntries from "./skills.js";
 import * as subthreadsEntries from "./subthreads.js";
 import * as toolsEntries from "./tools.js";
+import * as trialsEntries from "./trials.js";
 import * as viewEntries from "./view.js";
 import * as voiceEntries from "./voice.js";
 
@@ -48,6 +51,7 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(inboxEntries),
         ...Object.values(judgmentEntries),
         ...Object.values(memoryEntries),
+        ...Object.values(owedEntries),
         ...Object.values(perceptionEntries),
         ...Object.values(phoneEntries),
         ...Object.values(proactiveEntries),
@@ -56,8 +60,10 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(runtimeEntries),
         ...Object.values(settingsEntries),
         ...Object.values(sitePostEntries),
+        ...Object.values(skillsEntries),
         ...Object.values(subthreadsEntries),
         ...Object.values(toolsEntries),
+        ...Object.values(trialsEntries),
         ...Object.values(viewEntries),
       ] as unknown[]
     )
