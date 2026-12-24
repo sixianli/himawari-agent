@@ -368,7 +368,7 @@
       "checks": "还没打包时只有“导出”、没有“存到文件”，写明不含密码和密钥；点“导出”先看到正在打包，打好后列出包里有什么、能存到文件；点“现在就从服务器删掉”回到开头、不能再存；点“存到文件”下载完问存到哪，取消后还能再存；失败时写明原因、能再点一次，不给文件",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testExportingPacksEverythingThenOffersToSaveItOrDeleteItFromTheServer",
-        "HimawariUITests/SettingsPagesTests/testSavingAPackageDownloadsItAndAsksWhereToPutIt",
+        "HimawariUITests/SettingsPagesTests/testSavingAPackageDownloadsItAndPutsItWhereTheOwnerChooses",
         "HimawariUITests/SettingsPagesTests/testAFailedExportSaysWhyAndCanStartAgain"
       ]
     },

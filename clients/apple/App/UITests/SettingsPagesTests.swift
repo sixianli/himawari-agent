@@ -66,15 +66,18 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(save.exists, "a deleted package can still be saved")
     }
 
-    func testSavingAPackageDownloadsItAndAsksWhereToPutIt() throws {
+    func testSavingAPackageDownloadsItAndPutsItWhereTheOwnerChooses() throws {
         let app = DemoApp.launch("next-20-her-export-ready")
         let save = app.buttons["存到文件"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 10), "a finished package cannot be saved")
+        XCTAssertFalse(app.staticTexts["已存到文件"].exists, "the page says saved before anything was saved")
         save.tap()
-        let cancel = app.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["取消", "Cancel"])).firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 20), "saving does not ask where to put the file")
-        cancel.tap()
-        XCTAssertTrue(save.waitForExistence(timeout: 5), "cancelling the save leaves no way to save")
+        let place = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].firstMatch
+        XCTAssertTrue(place.waitForExistence(timeout: 20), "saving does not ask where to put the file")
+        let confirm = place.buttons.matching(NSPredicate(format: "label IN %@", ["保存", "存储", "Save"])).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the chosen place has no save button")
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["已存到文件"].firstMatch.waitForExistence(timeout: 20), "the page does not say the file was saved")
     }
 
     func testAFailedExportSaysWhyAndCanStartAgain() throws {
