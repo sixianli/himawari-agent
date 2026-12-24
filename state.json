@@ -755,7 +755,8 @@
     "51549961788",
     "51549965665",
     "51554058567",
-    "51554055188"
+    "51554055188",
+    "51583857701"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -1136,8 +1137,8 @@
           "ui:HimawariUITests/SensesPageTests/testTheCalendarSwitchTurnsOnWhenTheSystemAlreadyAllowsCalendar",
           "ui:HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone"
         ],
-        "state": "running",
-        "run": "51583857701",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
