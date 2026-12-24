@@ -912,10 +912,11 @@
     {
       "feature": "长对话里跟到最新和看历史不跳：发完马上开始回答、收起键盘后回答结尾仍在输入框上方；往上看旧消息时后面来新消息，正在看的那行不动",
       "scenes": ["next-17-chat-live-long", "next-17-chat-arrivals"],
-      "checks": "120 条的对话里发一条、回答 80 毫秒后就开始写、同时点空白收起键盘，写完后第 24 步整行在输入框上方；120 条的对话往上翻三屏，之后 5 秒里每 2 秒来一条新回答，屏幕中间那行字上下移动不超过 2 点",
+      "checks": "120 条的对话里发一条、回答 80 毫秒后就开始写、同时点空白收起键盘，写完后第 24 步整行在输入框上方；120 条的对话往上翻三屏，之后 5 秒里每 2 秒来一条新回答，屏幕中间那行字上下移动不超过 2 点；同一个长对话快速往上滑 14 次、再往下滑 14 次，每条消息只许量一次高度（滑动不掉帧），有一条量了两次以上就算失败，量到的消息不到 40 条也算失败",
       "tests": [
         "HimawariUITests/ChatComposerTests/testInALongChatTheAnswerThatStartsRightAfterSendingEndsInViewAfterTheKeyboardCloses",
-        "HimawariUITests/ChatComposerTests/testReadingEarlierMessagesStaysStillWhileNewMessagesArrive"
+        "HimawariUITests/ChatComposerTests/testReadingEarlierMessagesStaysStillWhileNewMessagesArrive",
+        "HimawariUITests/ChatRowHeightTests/testScrollingThroughALongChatMeasuresEachRowOnce"
       ]
     },
     {

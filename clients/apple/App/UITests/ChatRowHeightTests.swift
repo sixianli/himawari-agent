@@ -17,6 +17,21 @@ final class ChatRowHeightTests: XCTestCase {
         }
     }
 
+    func testScrollingThroughALongChatMeasuresEachRowOnce() {
+        let app = DemoApp.launch("next-17-chat-live-long", arguments: ["-himawari.chat.heights", "1"])
+        let list = app.collectionViews["chat.transcript"].firstMatch
+        let probe = app.descendants(matching: .any)["chat.transcript.heights"].firstMatch
+        XCTAssertTrue(probe.waitForExistence(timeout: 15), "the chat does not report its row heights")
+        for _ in 0..<14 { list.swipeDown(velocity: .fast) }
+        for _ in 0..<14 { list.swipeUp(velocity: .fast) }
+        Thread.sleep(forTimeInterval: 1)
+        let report = (probe.value as? String) ?? ""
+        print("UI_ROW_MEASURES \(report.replacingOccurrences(of: "\n", with: " | "))")
+        let measured = report.components(separatedBy: "rowsMeasured=").last.flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
+        XCTAssertGreaterThan(measured, 40, "too few rows came into view to say anything: \(report.prefix(300))")
+        XCTAssertTrue(report.contains("again=[]"), "a row was measured more than once in one pass up and down: \(report.prefix(6000))")
+    }
+
     private func rounds(_ name: String, disturb: (XCUIApplication, Int) -> Void) {
         let app = DemoApp.launch("motion-chat-rounds", arguments: ["-himawari.chat.heights", "1"])
         let probe = app.descendants(matching: .any)["chat.transcript.heights"].firstMatch

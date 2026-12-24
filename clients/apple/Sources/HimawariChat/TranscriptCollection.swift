@@ -51,7 +51,14 @@ final class TranscriptCollectionView: UICollectionView {
         for case let cell as TranscriptCell in visibleCells where cell.drewAnew {
             cell.drewAnew = false
             guard let key = cell.key, cell.bounds.width == bounds.width, abs(cell.drawnHeight - layout.stack.height(of: key)) > TranscriptStack.slack else { continue }
-            if layout.use(cell.measureAgain(), for: key) { moved = true }
+            #if DEBUG
+            let planned = layout.stack.height(of: key)
+            #endif
+            let measured = cell.measureAgain()
+            #if DEBUG
+            RowHeightWatch.shared.note("again \(key) drawn=\(cell.drawnHeight) planned=\(planned) fitted=\(measured)")
+            #endif
+            if layout.use(measured, for: key) { moved = true }
         }
         return moved
     }
@@ -432,6 +439,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             scrollView.contentOffset = shown
         }
         ScrollHitchMeter.shared.began(Self.screen)
+        #if DEBUG
+        RowHeightWatch.shared.draggingBegan()
+        #endif
         AnswerPainter.moving = true
         userTouched = true
         userHasScrolled = true
@@ -491,6 +501,10 @@ public final class TranscriptCost {
         counted[key] = times
         sizingsByRow = counted
         mostSizingsOfOneRow = max(mostSizingsOfOneRow, times)
+    }
+
+    var sizingsOfRows: [String: Int] {
+        sizingsByRow ?? [:]
     }
 
     public func countSizingsPerRow() {

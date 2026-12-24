@@ -24,6 +24,7 @@ final class RowHeightWatch: NSObject {
     @ObservationIgnored private var frames = 0
     @ObservationIgnored private var changes = 0
     @ObservationIgnored private var worst: [String: Double] = [:]
+    @ObservationIgnored private var dragged = false
 
     private struct Episode {
         let since: CFTimeInterval
@@ -52,6 +53,12 @@ final class RowHeightWatch: NSObject {
         changes += 1
         notes.append("\(now) \(text)")
         if notes.count > 12 { notes.removeFirst() }
+    }
+
+    func draggingBegan() {
+        guard Self.enabled, !dragged else { return }
+        dragged = true
+        TranscriptCost.shared.countSizingsPerRow()
     }
 
     @objc private func look() {
@@ -102,7 +109,9 @@ final class RowHeightWatch: NSObject {
 
     private func publish() {
         let kinds = worst.sorted { $0.key < $1.key }.map { "\($0.key)=\(String(format: "%.2f", $0.value))s" }.joined(separator: " ")
-        let next = "frames=\(frames) changes=\(changes) open=\(open.count) worst[\(kinds)] episodes=\(lines.count)\n" + lines.suffix(60).joined(separator: "\n")
+        let measured = TranscriptCost.shared.sizingsOfRows
+        let again = measured.filter { $0.value > 1 }.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")
+        let next = "frames=\(frames) changes=\(changes) open=\(open.count) worst[\(kinds)] episodes=\(lines.count) rowsMeasured=\(measured.count) again=[\(again)]\n" + (lines + notes.filter { $0.contains(" again ") }).suffix(60).joined(separator: "\n")
         if next != summary { summary = next }
     }
 
