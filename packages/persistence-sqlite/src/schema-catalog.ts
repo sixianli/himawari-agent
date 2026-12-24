@@ -1070,6 +1070,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its project",
   ),
   entry(
+    "project_pulls",
+    "ProjectGithubStorePort",
+    "one row per pull request a line of a project opened on GitHub: its number, state, head commit, whether its checks are running, passed, failed or never got a machine, a reference to the encrypted names and results of its checks, how far comments were read, the run whose result waits for the checks, and when GitHub last sent news or it was last looked at",
+    "metadata_only",
+    "cascade with the line that opened it",
+  ),
+  entry(
+    "project_repositories",
+    "ProjectGithubStorePort",
+    "one row per project kept on GitHub: the repository name, its default branch, whether Himawari created it and since when; credentials are never stored here",
+    "metadata_only",
+    "cascade with its project",
+  ),
+  entry(
     "project_versions",
     "ProjectStorePort",
     "one row per saved version of a project: its number, commit id, the finished check that accepted it, a reference to its encrypted title and, for a restore, the version it went back to",
