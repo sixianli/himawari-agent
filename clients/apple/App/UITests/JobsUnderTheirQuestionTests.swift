@@ -84,14 +84,14 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
         pill.tap()
         XCTAssertTrue(app.navigationBars[SourceText.zh(module, "background.title")].waitForExistence(timeout: 5), "tapping the strip opened nothing")
         attachScreenshot("every job on one page", app: app)
-        let hotel = app.buttons.matching(identifier: "background.job.title").matching(NSPredicate(format: "label CONTAINS %@", "羽田附近")).firstMatch
-        XCTAssertTrue(hotel.waitForExistence(timeout: 5), "the hotel job is not listed")
-        let page = app.collectionViews.firstMatch
+        let page = app.collectionViews.containing(.button, identifier: "background.job.title").firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 5), "the page lists no job")
         let stops = page.buttons.matching(identifier: "background.job.stop")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(stops.firstMatch, in: app), "no job can be stopped")
         stops.firstMatch.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !page.buttons.matching(NSPredicate(format: "label CONTAINS %@", self.oldQuestion)).firstMatch.exists }, "the stopped job is still listed")
-        XCTAssertTrue(hotel.exists, "stopping one job took another one away")
+        let hotel = page.buttons.matching(identifier: "background.job.title").matching(NSPredicate(format: "label CONTAINS %@", "羽田附近")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(hotel, in: app), "stopping one job took another one away")
         hotel.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !app.navigationBars[SourceText.zh(self.module, "background.title")].exists }, "tapping a job's words did not go back to the chat")
         XCTAssertTrue(labelled(SourceText.zh(module, "process.stopped"), in: app).waitForExistence(timeout: 5), "the stopped job does not say so under its question")
