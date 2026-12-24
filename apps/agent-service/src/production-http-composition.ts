@@ -5,13 +5,17 @@ import { fileURLToPath } from "node:url";
 import type {
   CancelCoordinatedRunInput,
   CapabilityReactivationVerifierPort,
+  ChatAppAdapter,
   DurableMemoryService,
   MemoryExtractionAuditRecord,
   OwnerScreenBook,
   OwnerTimeZoneBook,
   PayloadProtectionRequest,
+  ProactiveSealPort,
+  RunModelSelection,
   ThreadCreateInput,
   ThreadGatewayInboundMessage,
+  ThreadSkillNoticesPort,
 } from "@himawari-agent/application";
 import {
   AgentThreadGatewayService,
@@ -137,6 +141,7 @@ import {
   deviceBrowserLive,
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
+import { ProductionChatApps, type ProductionChatAppsOptions } from "./production-chat-apps.js";
 import { productionChatFiles } from "./production-chat-files.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import {
@@ -214,8 +219,10 @@ import {
 import { threadMessageFilesReader } from "./production-message-files.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
+import type { ProductionOwed } from "./production-owed.js";
 import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import type { ProductionOwnMailbox } from "./production-own-mailbox.js";
+import { ProductionOwnerLetters } from "./production-owner-letters.js";
 import {
   ProductionOwnerMessages,
   registerOwnerMessageSource,
@@ -244,6 +251,7 @@ import {
 } from "./production-quiet-hours-control.js";
 import type { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import type { ProductionReviews } from "./production-reviews.js";
+import { ProductionRoundRetry } from "./production-round-retry.js";
 import { configuredWorkspaceGrant } from "./production-run-policy.js";
 import {
   PRODUCTION_SEARCH_OPERATIONS,
@@ -265,6 +273,10 @@ import {
   type OwnerSettingsGatewayPort,
   ProductionOwnerSettingsGateway,
 } from "./production-settings-gateway.js";
+import {
+  PRODUCTION_SKILL_OPERATIONS,
+  type ProductionSkillControl,
+} from "./production-skill-control.js";
 import { createProductionSpeech } from "./production-speech.js";
 import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
@@ -371,6 +383,8 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly heldFiles?: (approval: ApprovalRequest) => Promise<void>;
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
+  readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
+  readonly skillNotices?: ThreadSkillNoticesPort;
   readonly actionHolds?: ActionHoldHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly vault?: VaultService;
@@ -437,6 +451,12 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly proactive?: ProductionProactive;
   readonly appConnections?: ProductionAppConnections;
+  readonly chatApps?: {
+    readonly adapters: readonly ChatAppAdapter[];
+    readonly transcribe: ProductionChatAppsOptions["attachments"]["transcribe"];
+    readonly seal: ProactiveSealPort;
+    readonly onDiagnostic: ProductionChatAppsOptions["onDiagnostic"];
+  };
   readonly ownMailbox?: {
     readonly mailbox: ProductionOwnMailbox;
     readonly sending?: Pick<ProductionOwnMailSending, "signature">;
@@ -451,6 +471,7 @@ export interface ProductionHttpCompositionOptions {
       readonly subthreads?: ProductionSubthreads;
       readonly reminders?: ProductionReminderInbox;
       readonly reviews?: ProductionReviews;
+      readonly owed?: ProductionOwed;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<
@@ -830,6 +851,7 @@ function routeOptions(
   capabilityReactivationAvailable: boolean,
   timersAvailable: boolean,
   actionsAvailable: boolean,
+  skillsAvailable: boolean,
   mailboxAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
@@ -871,6 +893,7 @@ function routeOptions(
         ...PRODUCTION_PERCEPTION_OPERATIONS,
         ...(timersAvailable ? PRODUCTION_TIMER_OPERATIONS : []),
         ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
+        ...(skillsAvailable ? PRODUCTION_SKILL_OPERATIONS : []),
         ...(mailboxAvailable ? PRODUCTION_MAILBOX_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
@@ -982,6 +1005,16 @@ export async function createProductionHttpComposition(
     authority: () => authorityForConfiguration(configuration, options.authority()),
     ...(options.inbox?.mainThread ? { ownerInbox: { queued: () => wakeInbox() } } : {}),
   });
+  const roundRetry = new ProductionRoundRetry({
+    ownerId,
+    agentId,
+    threads,
+    commands: threadCommands,
+    modelSelection: async () =>
+      ((await deviceModels?.ownerChoice({ ownerId, agentId })) as RunModelSelection | null) ?? null,
+    wakeRuns: () => options.inbox?.mainThread?.wakeRuns(),
+    clock: { now: clock },
+  });
   const threadDeletion = new ThreadDeletionCoordinationService({
     repository: threads,
     clock: { now: clock },
@@ -1022,6 +1055,9 @@ export async function createProductionHttpComposition(
       digest: (bytes) => createHash("sha256").update(bytes).digest("hex"),
     },
   });
+  const messageFiles = threadMessageFilesReader(repository.threadArtifacts(), threads);
+  const chatAppTitle = (app: string) =>
+    options.chatApps?.adapters.find(({ name }) => name === app)?.title ?? app;
   const accounts = new RunAccountReader({
     ownerId,
     agentId,
@@ -1045,7 +1081,9 @@ export async function createProductionHttpComposition(
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
-    messageFiles: threadMessageFilesReader(repository.threadArtifacts(), threads),
+    ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
+    chatAppTitle,
+    messageFiles,
     validateModelSelection: (selection, classification) => {
       const model = options.modelCatalog
         ?.entries()
@@ -1111,6 +1149,7 @@ export async function createProductionHttpComposition(
           },
         }
       : {}),
+    retryRun: (input) => roundRetry.retry(input),
     repository: threads,
     commands: threadCommands,
     queries: new ThreadQueryService(threads),
@@ -1280,6 +1319,20 @@ export async function createProductionHttpComposition(
         checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
         ...(mainThreadInbox.reminders ? { reminders: mainThreadInbox.reminders } : {}),
         ...(ownerMessages ? { ownerMessages } : {}),
+        ...(options.ownMailbox
+          ? {
+              ownerLetters: new ProductionOwnerLetters({
+                ownerId,
+                agentId,
+                mailbox: () => options.ownMailbox?.mailbox,
+                commands: threadCommands,
+                push: repository.webPush(),
+                payloads: repository.payloadStore(ownerId, agentId),
+                protector: payloadProtector,
+                clock: { now: clock },
+              }),
+            }
+          : {}),
         wakeRuns: mainThreadInbox.wakeRuns,
       })
     : undefined;
@@ -1315,6 +1368,65 @@ export async function createProductionHttpComposition(
     reviews.attach(inbox.inbox);
     reviews.start();
   }
+  const owed = mainThreadInbox?.owed;
+  if (owed) {
+    owed.registerSource(inbox.inbox.sources);
+    owed.attach(inbox.inbox);
+    owed.start();
+  }
+  const chatApps =
+    options.chatApps && mainThreadInbox
+      ? new ProductionChatApps({
+          scope: { ownerId, agentId },
+          adapters: options.chatApps.adapters,
+          publicOrigin: configuration.publicOrigin,
+          store: repository.chatApps(),
+          seal: options.chatApps.seal,
+          payloads: repository.payloadStore(ownerId, agentId),
+          protector: payloadProtector,
+          push: repository.webPush(),
+          attachments: {
+            files: chatFiles,
+            fileBytes: () => deviceConfiguration.limits["device.upload.file_bytes"],
+            transcribe: options.chatApps.transcribe,
+          },
+          intake: {
+            threads,
+            mainThread: () => mainThread.ensure(),
+            commands: threadCommands,
+            ownerChoice: async () =>
+              ((await deviceModels?.ownerChoice?.({ ownerId, agentId })) ??
+                null) as RunModelSelection | null,
+            admitted: () => searchIndexer.kick(),
+          },
+          replies: {
+            fileNames: async (turn, answer) =>
+              (
+                (
+                  await messageFiles.files({
+                    ownerId,
+                    agentId,
+                    threadId: turn.threadId,
+                    messages: await threads.readCommittedMessagesByIds({
+                      ownerId,
+                      agentId,
+                      threadId: turn.threadId as never,
+                      messageIds: [answer.messageId as never],
+                    }),
+                  })
+                ).get(answer.messageId) ?? []
+              ).map(({ name }) => name),
+            approvals: async (runId) =>
+              (
+                await repository
+                  .authorizationStore()
+                  .listApprovals(ownerId, agentId, { status: "pending" })
+              ).filter((approval) => approval.runId === runId),
+          },
+          now: clock,
+          onDiagnostic: options.chatApps.onDiagnostic,
+        })
+      : undefined;
   const approvalRuns = repository.runLifecycle(ownerId, agentId, authority);
   const approvalAnswers = mainThreadInbox
     ? new ProductionApprovalAnswers({
@@ -1774,6 +1886,10 @@ export async function createProductionHttpComposition(
           },
         }
       : {}),
+    approvalChatApp: async (runId) => {
+      const app = await repository.chatApps().appOfRun({ ownerId, agentId, runId });
+      return app === null ? null : chatAppTitle(app);
+    },
     ...(options.executionAuthority ? { executionAuthority: options.executionAuthority } : {}),
     ...(memoryControl ? { memoryControl } : {}),
     webPushControl: new ProductionWebPushControl({
@@ -1811,6 +1927,7 @@ export async function createProductionHttpComposition(
       clock: { now: clock },
     }),
     ...(options.actionControl ? { actionControl: options.actionControl } : {}),
+    ...(options.skillControl ? { skillControl: options.skillControl } : {}),
     ...(ownMailbox
       ? {
           mailboxControl: new ProductionMailboxControl({
@@ -2013,6 +2130,7 @@ export async function createProductionHttpComposition(
       options.capabilityReactivation !== undefined,
       Boolean(options.inbox?.mainThread?.subthreads),
       Boolean(options.actionControl),
+      Boolean(options.skillControl),
       Boolean(ownMailbox),
     ),
     gatewayV2,
@@ -2141,6 +2259,14 @@ export async function createProductionHttpComposition(
                 : undefined,
           }
         : {}),
+      ...(chatApps
+        ? {
+            chatApps: (scope: PairedDeviceScope) =>
+              scope.ownerId === ownerId && scope.agentId === agentId
+                ? chatApps.devicePort()
+                : undefined,
+          }
+        : {}),
       voiceGates: () => DEFAULT_VOICE_GATES,
       ...(speech ? { speech } : {}),
       ...(options.queryPrefetch
@@ -2152,6 +2278,7 @@ export async function createProductionHttpComposition(
   });
   if (options.appConnections) registerAppConnectionRoutes(app, options.appConnections);
   if (options.proactive) registerProactiveRoutes(app, options.proactive);
+  chatApps?.registerWebhook(app);
   if (options.ownMailbox)
     registerIncomingMailRoute(app, {
       tokenSha256: options.ownMailbox.incomingTokenSha256,
@@ -2214,6 +2341,7 @@ export async function createProductionHttpComposition(
         await ensureMainThread();
         inbox.loop?.start();
         memoryInbox?.start();
+        chatApps?.start();
         threadDeletionRetry.start();
         dataExportJobs.resume();
         return address;
@@ -2231,6 +2359,7 @@ export async function createProductionHttpComposition(
       await ensureMainThread();
       inbox.loop?.start();
       memoryInbox?.start();
+      chatApps?.start();
       threadDeletionRetry.start();
       dataExportJobs.resume();
       return unixSocketPath;
@@ -2241,7 +2370,7 @@ export async function createProductionHttpComposition(
       app.server.close();
       const stopped = await Promise.allSettled([
         app.close(),
-        stopInbox(),
+        Promise.resolve(chatApps?.stop()).finally(stopInbox),
         threadDeletionRetry.stop(),
         dataExportJobs.close(),
       ]);

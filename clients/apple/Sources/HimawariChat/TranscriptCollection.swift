@@ -50,8 +50,12 @@ final class TranscriptCollectionView: UICollectionView {
         var moved = false
         for case let cell as TranscriptCell in visibleCells where cell.drewAnew {
             cell.drewAnew = false
-            guard let key = cell.key, cell.bounds.width == bounds.width, abs(cell.drawnHeight - layout.stack.height(of: key)) > TranscriptStack.slack else { continue }
-            if layout.use(cell.measureAgain(), for: key) { moved = true }
+            guard cell.bounds.width == bounds.width, let id = cell.key, let height = layout.stack.correction(for: id, drawn: cell.drawn) else { continue }
+            #if DEBUG
+            RowHeightWatch.shared.corrected(id, from: layout.stack.height(of: id), to: height)
+            #endif
+            cell.rememberDrawn(height)
+            if layout.use(height, for: id) { moved = true }
         }
         return moved
     }
@@ -158,10 +162,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             ChatRowView(model: model, actions: actions)
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak cell, weak list = self.view] height in
-                    guard let cell = cell as? TranscriptCell else { return }
-                    cell.drawnHeight = height
+                    guard let cell = cell as? TranscriptCell, let list else { return }
+                    let drawn = DrawnRow(id: id, height: height.roundedUp(to: list.traitCollection.displayScale))
+                    cell.drawn = drawn
+                    guard let layout = list.collectionViewLayout as? TranscriptStackLayout, cell.key == id, layout.stack.correction(for: id, drawn: drawn) != nil else { return }
                     cell.drewAnew = true
-                    list?.setNeedsLayout()
+                    list.setNeedsLayout()
                 }
                 .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
                 .modifier(TimeRevealOffset(reveal: timeReveal))
@@ -432,6 +438,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
             scrollView.contentOffset = shown
         }
         ScrollHitchMeter.shared.began(Self.screen)
+        #if DEBUG
+        RowHeightWatch.shared.draggingBegan()
+        #endif
         AnswerPainter.moving = true
         userTouched = true
         userHasScrolled = true
@@ -493,6 +502,10 @@ public final class TranscriptCost {
         mostSizingsOfOneRow = max(mostSizingsOfOneRow, times)
     }
 
+    var sizingsOfRows: [String: Int] {
+        sizingsByRow ?? [:]
+    }
+
     public func countSizingsPerRow() {
         sizingsByRow = [:]
         mostSizingsOfOneRow = 0
@@ -522,7 +535,7 @@ final class TranscriptCell: UICollectionViewCell {
     var heights: TranscriptHeights?
     var key: String?
     var model: ChatRowModel?
-    var drawnHeight: CGFloat = 0
+    var drawn: DrawnRow?
     var drewAnew = false
     #if DEBUG
     var fittings = 0
@@ -535,11 +548,9 @@ final class TranscriptCell: UICollectionViewCell {
         TranscriptCost.shared.laidOut(since: started)
     }
 
-    func measureAgain() -> CGFloat {
-        if let key { heights?.forget(key) }
-        let attributes = UICollectionViewLayoutAttributes()
-        attributes.size = bounds.size
-        return preferredLayoutAttributesFitting(attributes).size.height
+    func rememberDrawn(_ height: CGFloat) {
+        guard let heights, let key, let model else { return }
+        heights.remember(height, of: key, model: model, fit: TranscriptHeights.Fit(width: bounds.width, traits: traitCollection))
     }
 
     override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {

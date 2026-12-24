@@ -2,6 +2,7 @@ import XCTest
 
 @MainActor
 final class ApprovalsTests: XCTestCase {
+    private static let readableContrast = 3.0
     private let module = "HimawariManage"
     private let agentCardTitle = "Claude Code 送来 3 条记忆"
     private let projectAsk = "Claude Code 想放一个项目的笔记进来"
@@ -66,6 +67,7 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[SourceText.zh(module, "approval.unread")].firstMatch.waitForExistence(timeout: 10), "the page does not say that it could not be read")
         XCTAssertTrue(retry.exists, "there is no way to try again")
         XCTAssertFalse(app.staticTexts[SourceText.zh(module, "approval.empty")].exists, "a list that was not read is called empty")
+        XCTAssertFalse(waitingSegment(in: app).exists, "a list that was not read shows how many wait")
         handledSegment(in: app).tap()
         XCTAssertTrue(retry.waitForExistence(timeout: 5), "the handled list does not say that it could not be read")
         XCTAssertFalse(app.staticTexts[SourceText.zh(module, "approval.handled.empty")].exists, "a handled list that was not read is called empty")
@@ -191,9 +193,42 @@ final class ApprovalsTests: XCTestCase {
         for (scene, last) in [("next-15-her-waiting", "放进来"), ("next-15-her-agent-memories", "撤销这批"), ("next-15-her-agent", "agent-revoke")] {
             let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
             let row = app.buttons.matching(NSPredicate(format: "label == %@ OR identifier == %@", last, last)).firstMatch
-            XCTAssertTrue(row.waitForExistence(timeout: 10), "\(scene) does not show “\(last)”")
+            XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), "\(scene) did not open its page")
             XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app, swipes: 20), "\(scene) can't be scrolled to “\(last)” at the largest text size")
         }
+    }
+
+    func testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize() {
+        let pairs = [
+            ("next-19-chat-held-file", "同意删除", "不要"),
+            ("17-today-more-2-detail", "定好", SourceText.zh(module, "approval.deny")),
+            ("next-20-chat-hand-over-live", "handOver.takeOver", "handOver.decline"),
+        ]
+        for (scene, main, other) in pairs {
+            let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
+            let (yes, no) = (answer(main, in: app), answer(other, in: app))
+            XCTAssertTrue(yes.waitForExistence(timeout: 10) && no.exists, "\(scene) does not show both answers")
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(no, in: app, swipes: 20), "\(scene): “\(other)” can't be scrolled into view")
+            attachScreenshot("\(scene) answers at the largest text size", app: app)
+            let window = app.windows.firstMatch.frame
+            XCTAssertLessThanOrEqual(yes.frame.maxY, no.frame.minY, "\(scene): the two answers share a row: \(yes.frame) \(no.frame)")
+            for button in [yes, no] {
+                XCTAssertGreaterThan(button.frame.width, window.width * 0.7, "\(scene): “\(button.label)” does not take the whole row: \(button.frame)")
+            }
+            app.terminate()
+        }
+    }
+
+    func testTheTwoAnswersShareARowAtTheStandardTextSize() {
+        let app = DemoApp.launch("next-19-chat-held-file")
+        let (yes, no) = (answer("同意删除", in: app), answer("不要", in: app))
+        XCTAssertTrue(yes.waitForExistence(timeout: 10) && no.exists, "the card does not show both answers")
+        XCTAssertEqual(yes.frame.midY, no.frame.midY, accuracy: 1, "the two answers do not share a row: \(yes.frame) \(no.frame)")
+        XCTAssertLessThanOrEqual(no.frame.maxX, yes.frame.minX, "agreeing is not on the right: \(yes.frame) \(no.frame)")
+    }
+
+    private func answer(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@ OR identifier == %@", name, name)).firstMatch
     }
 
     func testPressingTheLoginButtonWhileTheLivePictureChangesOpensTheLoginForm() {
@@ -212,6 +247,34 @@ final class ApprovalsTests: XCTestCase {
         let signIn = app.buttons["handOver.signIn"].firstMatch
         XCTAssertTrue(signIn.waitForExistence(timeout: 10), "the chat shows no hand-over card offering to type the login")
         XCTAssertTrue(onePress(on: signIn, opens: app.textFields["browserSignIn.username"].firstMatch), "the step left waiting under the finger and the press was lost")
+    }
+
+    func testTheMainButtonStaysReadableWhileTheLoginFormIsStillEmpty() {
+        for appearance in ["light", "dark"] {
+            let app = DemoApp.launch("next-20-chat-hand-over-live", appearance: appearance)
+            let fill = app.buttons["browserSignIn.fill"].firstMatch
+            XCTAssertTrue(DemoApp.tap(app.buttons["handOver.signIn"].firstMatch, until: fill), "\(appearance): the login form did not open")
+            XCTAssertFalse(fill.isEnabled, "\(appearance): the login form can be sent before anything was typed")
+            XCTAssertTrue(waitUntilStill(fill), "\(appearance): the login form kept moving")
+            attachScreenshot("login form with its main button off, \(appearance)", app: app)
+            let window = app.windows.firstMatch
+            let label = fill.frame.insetBy(dx: fill.frame.height / 2, dy: fill.frame.height / 6)
+            XCTAssertTrue(window.frame.contains(label), "\(appearance): the main button is off the screen: \(fill.frame)")
+            let pixels = window.screenshot().image.cgImage.flatMap { ScreenPixels($0, pointWidth: window.frame.width) }
+            let contrast = pixels?.weakestMark(in: label, ignoringEdges: true) ?? 1
+            print("UI_TEST_DETAIL main button off \(appearance) contrast=\(contrast)")
+            XCTAssertGreaterThanOrEqual(contrast, Self.readableContrast, "\(appearance): the words on the main button cannot be read while it is off")
+            app.terminate()
+        }
+    }
+
+    private func waitUntilStill(_ element: XCUIElement) -> Bool {
+        var last = element.frame
+        return DemoApp.waitUntil(timeout: 5) {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            defer { last = element.frame }
+            return element.frame == last
+        }
     }
 
     func testPressingTakeOverWhileTheLivePictureChangesOpensTheLiveBrowser() {

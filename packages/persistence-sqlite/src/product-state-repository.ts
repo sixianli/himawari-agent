@@ -19,6 +19,7 @@ import type {
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
   CapabilityRegistryStorePort,
+  ChatAppStorePort,
   ClockPort,
   CommandResultLookup,
   CommandResultRecord,
@@ -55,8 +56,10 @@ import type {
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
+  OwedStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerSkillStorePort,
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
@@ -493,7 +496,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   }
 
   commitStateAndEvents(input: CommitStateAndEventsInput): Promise<CommitStateAndEventsResult> {
-    return this.writeRequest("commit", { input, now: this.now() });
+    return this.writeRequest("commit", { input });
   }
 
   authorityLeasePort(clock: ClockPort): AuthorityLeasePort {
@@ -714,6 +717,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.mainThreadReviews();
   }
 
+  ownerSkills(): OwnerSkillStorePort {
+    return this.durable.ownerSkills();
+  }
+
   mailAllowance(): MailAllowanceStorePort {
     return this.durable.mailAllowance();
   }
@@ -724,6 +731,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   missedRecords(): MissedRecordStorePort {
     return this.durable.missedRecords();
+  }
+
+  owed(): OwedStorePort {
+    return this.durable.owed();
   }
 
   inbox(): InboxStorePort {
@@ -832,6 +843,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   appConnections(): AppConnectionStorePort {
     return this.durable.appConnections();
+  }
+
+  chatApps(): ChatAppStorePort {
+    return this.durable.chatApps();
   }
 
   pendingAuthorizations(): PendingAuthorizationStorePort {

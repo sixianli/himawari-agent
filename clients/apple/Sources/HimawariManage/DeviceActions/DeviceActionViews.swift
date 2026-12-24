@@ -24,7 +24,11 @@ struct ApprovalCard: View {
             confirm: ConsentChoice(label: ApprovalWords.confirm(approval)) { respond(true, allowFor) }
         ) {
             Button(action: open) {
-                ConsentHeading(title: approval.title, lines: approval.display?.card == nil ? [approval.display?.bodyPreview].compactMap { $0 } : [])
+                ConsentHeading(
+                    title: approval.title,
+                    lines: approval.display?.card == nil ? [approval.display?.bodyPreview].compactMap { $0 } : [],
+                    origin: approval.display?.origin?.chatApp.map { L.format("approval.asked.in", $0) }
+                )
             }
             .buttonStyle(.pressable)
             .accessibilityHint(Text(L.text("approval.open")))
@@ -119,7 +123,7 @@ struct HandOverCard: View {
                         .buttonSizing(.flexible)
                         .accessibilityIdentifier("handOver.signIn")
                 }
-                HStack(spacing: 10) {
+                ButtonPair(mainSide: .leading) {
                     Group {
                         if signIn == nil {
                             Button(L.text("handOver.takeOver"), action: takeOver)
@@ -129,13 +133,10 @@ struct HandOverCard: View {
                                 .buttonStyle(.glass)
                         }
                     }
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
                     .accessibilityIdentifier("handOver.takeOver")
+                } other: {
                     Button(L.text("handOver.decline"), action: decline)
                         .buttonStyle(.glass)
-                        .controlSize(.large)
-                        .buttonSizing(.flexible)
                         .accessibilityIdentifier("handOver.decline")
                 }
             }
@@ -232,7 +233,7 @@ public struct ApprovalsView: View {
             NavigationHeader(title: Text(L.text("approval.title")), back: close)
             SegmentPicker(
                 selection: $segment,
-                options: [(0, L.format("approval.segment.pending", model.waitingCount)), (1, L.text("approval.segment.handled"))]
+                options: [(0, model.knownWaitingCount.map { L.format("approval.segment.pending", $0) } ?? L.text("approval.title")), (1, L.text("approval.segment.handled"))]
             )
             .padding(.horizontal, 16)
             ScrollView {
@@ -484,22 +485,14 @@ public struct ApprovalDetailView: View {
                     if approval.display?.handOver == nil {
                         AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
                     }
-                    HStack(spacing: 8) {
-                        Button(ApprovalWords.decline(approval)) { decide(false) }
-                            .buttonStyle(.glass)
-                            .controlSize(.large)
-                            .buttonSizing(.flexible)
+                    ButtonPair {
                         if let handOver = approval.display?.handOver {
-                            Button(L.text("handOver.takeOver")) { takeOver(handOver) }
-                                .prominentButton()
-                                .controlSize(.large)
-                                .buttonSizing(.flexible)
+                            Button(L.text("handOver.takeOver")) { takeOver(handOver) }.prominentButton()
                         } else {
-                            Button(ApprovalWords.confirm(approval)) { decide(true) }
-                                .prominentButton()
-                                .controlSize(.large)
-                                .buttonSizing(.flexible)
+                            Button(ApprovalWords.confirm(approval)) { decide(true) }.prominentButton()
                         }
+                    } other: {
+                        Button(ApprovalWords.decline(approval)) { decide(false) }.buttonStyle(.glass)
                     }
                 }
                 .disabled(model.busy.contains(approval.id))
@@ -562,6 +555,7 @@ public struct ApprovalDetailView: View {
             origin.threadTitle.map { L.format("approval.from.thread", $0) } ?? L.text("approval.from.unnamed"),
             origin.task.map { L.format("approval.from.task", $0) },
             origin.subthread.map { L.format("approval.from.subthread", $0) },
+            origin.chatApp.map { L.format("approval.asked.in", $0) },
         ].compactMap { $0 }.joined(separator: " · ")
         if let openThread {
             Button { openThread(origin.threadId) } label: {

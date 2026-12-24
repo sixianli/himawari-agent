@@ -10,6 +10,7 @@ private actor PreferencesServer: DeviceTransport {
     private var revision = 4
     private var held: [CheckedContinuation<Void, Never>] = []
     private var holdsNextRead = false
+    private var refusesSaves = false
     private var stored: [String: JSONValue] = [
         "name": .string("Andy"),
         "locale": .string("zh-CN"),
@@ -38,6 +39,10 @@ private actor PreferencesServer: DeviceTransport {
         holdsNextRead = true
     }
 
+    func refuseSaves() {
+        refusesSaves = true
+    }
+
     func releaseHeldRead() {
         held.forEach { $0.resume() }
         held = []
@@ -55,6 +60,7 @@ private actor PreferencesServer: DeviceTransport {
         sent.append(body)
         if let confirm { confirms.append(confirm.reason) }
         if body["type"] == .string("owner.preferences.set"), case .object(var fields)? = body["payload"] {
+            guard !refusesSaves else { return DeviceResponse(status: 409, body: Data(#"{"error":{"code":"REVISION_CONFLICT"}}"#.utf8)) }
             fields.removeValue(forKey: "expectedRevision")
             stored = fields
             revision += 1
@@ -92,7 +98,7 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(personal.phase, .loaded)
         XCTAssertEqual(personal.name, "Andy")
         XCTAssertEqual(personal.chosenModel?.ref, "main")
-        XCTAssertEqual(personal.chosenModel.flatMap(personal.thinkingLevel(for:)), "medium")
+        XCTAssertEqual(personal.choice, ModelChoice(modelRef: "main", thinkingLevel: nil))
         XCTAssertTrue(personal.canChooseModel)
     }
 
@@ -125,7 +131,7 @@ final class PersonalStoreTests: XCTestCase {
         await personal.load()
         XCTAssertEqual(personal.name, "小安")
         XCTAssertEqual(personal.savedChoice, ModelChoice(modelRef: "flash", thinkingLevel: "high"))
-        try await personal.setModel(try XCTUnwrap(models.options.first), thinkingLevel: "low", reason: "模型")
+        try await personal.choose(try XCTUnwrap(models.options.first))
         XCTAssertEqual(personal.name, "小安")
         XCTAssertEqual(personal.preferences?.modelRef, "main")
     }
@@ -149,11 +155,6 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(PersonalStore.nameDraft("Andy", saved: "Andy", fresh: nil), "")
         XCTAssertEqual(PersonalStore.nameDraft("", saved: nil, fresh: "小安"), "小安")
         XCTAssertEqual(PersonalStore.nameDraft("Andy L", saved: "Andy", fresh: "小安"), "Andy L")
-        let saved = ModelChoice(modelRef: "main", thinkingLevel: "medium")
-        let fresh = ModelChoice(modelRef: "flash", thinkingLevel: "high")
-        XCTAssertEqual(saved.following(saved: saved, fresh: fresh), fresh)
-        let picked = ModelChoice(modelRef: "main", thinkingLevel: "low")
-        XCTAssertEqual(picked.following(saved: saved, fresh: fresh), picked)
     }
 
     func testOnlyComingBackFromTheBackgroundReadsAgain() {
@@ -175,19 +176,77 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertNil(personal.name)
     }
 
-    func testChoosingAModelSavesItWithADepthThatModelHas() async throws {
+    private func savedChoices(_ server: PreferencesServer) async -> [[JSONValue?]] {
+        await server.sent.compactMap { command in
+            guard command["type"] == .string("owner.preferences.set"), case .object(let fields)? = command["payload"] else { return nil }
+            return [fields["modelRef"], fields["thinkingLevel"], fields["name"]]
+        }
+    }
+
+    func testChoosingAModelKeepsTheStrengthOrTakesTheClosestOneItHas() async throws {
         let server = PreferencesServer()
         let personal = store(server)
         await personal.load()
-        let flash = try XCTUnwrap(models.options.last)
-        try await personal.setModel(flash, thinkingLevel: "medium", reason: "她用的模型")
-        let command = await server.sent.first { $0["type"] == .string("owner.preferences.set") }
-        guard case .object(let fields)? = command?["payload"] else { return XCTFail("no command") }
-        XCTAssertEqual(fields["modelRef"], .string("flash"))
-        XCTAssertEqual(fields["thinkingLevel"], .string("high"))
-        XCTAssertEqual(fields["name"], .string("Andy"))
-        XCTAssertEqual(personal.chosenModel?.ref, "flash")
-        XCTAssertEqual(personal.chosenModel.flatMap(personal.thinkingLevel(for:)), "high")
+        let main = try XCTUnwrap(personal.model("main"))
+        let flash = try XCTUnwrap(personal.model("flash"))
+        try await personal.choose(flash)
+        try await personal.choose(main)
+        try await personal.chooseThinkingLevel("medium")
+        try await personal.choose(flash)
+        let saved = await savedChoices(server)
+        XCTAssertEqual(saved, [
+            [.string("flash"), .null, .string("Andy")],
+            [.string("main"), .null, .string("Andy")],
+            [.string("main"), .string("medium"), .string("Andy")],
+            [.string("flash"), .string("off"), .string("Andy")],
+        ])
+        XCTAssertEqual(personal.choice, ModelChoice(modelRef: "flash", thinkingLevel: "off"))
+        try await personal.chooseThinkingLevel(nil)
+        XCTAssertEqual(personal.choice, ModelChoice(modelRef: "flash", thinkingLevel: nil))
+    }
+
+    func testTappingTheModelAndStrengthAlreadyInUseSavesNothing() async throws {
+        let server = PreferencesServer()
+        let personal = store(server)
+        await personal.load()
+        let flash = try XCTUnwrap(personal.model("flash"))
+        try await personal.choose(flash)
+        try await personal.choose(flash)
+        try await personal.chooseThinkingLevel(nil)
+        let saved = await savedChoices(server)
+        XCTAssertEqual(saved.count, 1)
+    }
+
+    func testTheLastTapWinsWhileAnEarlierOneIsStillBeingSaved() async throws {
+        let server = PreferencesServer()
+        let personal = store(server)
+        await personal.load()
+        let flash = try XCTUnwrap(personal.model("flash"))
+        await server.holdNextRead()
+        let first = Task { try await personal.choose(flash) }
+        while await !server.isHoldingARead { await Task.yield() }
+        XCTAssertEqual(personal.choice.modelRef, "flash")
+        try await personal.chooseThinkingLevel("high")
+        try await personal.chooseThinkingLevel("off")
+        XCTAssertEqual(personal.choice, ModelChoice(modelRef: "flash", thinkingLevel: "off"))
+        await server.releaseHeldRead()
+        try await first.value
+        let saved = await savedChoices(server)
+        XCTAssertEqual(saved.map { $0[1] }, [.null, .string("off")])
+        XCTAssertEqual(personal.choice, ModelChoice(modelRef: "flash", thinkingLevel: "off"))
+        XCTAssertNil(personal.choosing)
+    }
+
+    func testAChoiceTheServerRefusesGoesBackToTheSavedOne() async throws {
+        let server = PreferencesServer()
+        let personal = store(server)
+        await personal.load()
+        await server.refuseSaves()
+        do {
+            try await personal.choose(try XCTUnwrap(personal.model("flash")))
+            XCTFail("a refused save was reported as saved")
+        } catch {}
+        XCTAssertEqual(personal.choice, ModelChoice(modelRef: "main", thinkingLevel: nil))
     }
 
     func testNoModelRowWhenTheServerOffersNothingToChoose() async {
@@ -228,6 +287,23 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(refs, ["flash"])
         XCTAssertTrue(personal.models?.refusedByProvider.isEmpty ?? false)
         XCTAssertTrue(personal.rechecking.isEmpty)
+    }
+
+    func testTheChatModelIsTheOneBehindAutomaticUntilTheOwnerPicksOne() async throws {
+        let answer = Data(#"{"automatic":{"name":"Sonnet 5.5","thinkingLevel":null,"hardMessagesThinkMore":true,"since":null,"examined":false},"jobs":[{"job":"thread-title","name":"Haiku 5.5","exam":{"questions":8,"finishedAt":"2027-01-05T03:00:00.000Z","reason":"as_right_and_cheaper","standings":[{"name":"Haiku 5.5","passed":8,"medianMs":600}]}},{"job":"acceptance","name":null,"exam":null}]}"#.utf8)
+        let jobs = try JSONDecoder().decode(ModelJobs.self, from: answer)
+        let personal = PersonalStore(
+            gateway: ManageGateway(transport: PreferencesServer(), makeIdentifier: { "0123456789abcdef0123" }),
+            loadModels: { models },
+            loadModelJobs: { jobs }
+        )
+        await personal.load()
+        XCTAssertEqual(personal.chatModelName, "Sonnet 5.5")
+        XCTAssertEqual(personal.modelJob("thread-title")?.exam?.standings.first?.passed, 8)
+        XCTAssertNil(personal.modelJob("acceptance")?.exam)
+        XCTAssertNil(personal.modelJob("unknown"))
+        try await personal.choose(try XCTUnwrap(personal.model("flash")))
+        XCTAssertEqual(personal.chatModelName, "DeepSeek V4.1 Flash")
     }
 
     func testARecheckThatFailsToAnswerKeepsTheListItHad() async throws {

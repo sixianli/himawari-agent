@@ -20,15 +20,10 @@ struct ConsentCard<Heading: View, Extra: View>: View {
             heading
             extra
             if let notice { FailureNote(notice) }
-            HStack(spacing: 8) {
-                Button(decline.label, action: decline.action)
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
-                Button(confirm.label, action: confirm.action)
-                    .prominentButton()
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
+            ButtonPair {
+                Button(confirm.label, action: confirm.action).prominentButton()
+            } other: {
+                Button(decline.label, action: decline.action).buttonStyle(.glass)
             }
             .disabled(busy)
         }
@@ -39,6 +34,7 @@ struct ConsentCard<Heading: View, Extra: View>: View {
 struct ConsentHeading: View {
     let title: String
     let lines: [String]
+    var origin: String? = nil
     var opens = true
 
     var body: some View {
@@ -54,6 +50,11 @@ struct ConsentHeading: View {
                         .foregroundStyle(Color.hmMuted)
                         .lineLimit(opens ? 2 : nil)
                         .multilineTextAlignment(.leading)
+                }
+                if let origin {
+                    Text(origin)
+                        .hmType(DesignTokens.TypeScale.caption)
+                        .foregroundStyle(Color.hmMuted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

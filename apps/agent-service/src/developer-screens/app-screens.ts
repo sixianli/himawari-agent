@@ -14,6 +14,7 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   gmail: "Gmail",
   app: "应用连接",
   "add-app": "添加应用",
+  "chat-app": "聊天软件",
   devices: "设备",
   device: "一台设备",
   approvals: "等你同意",
@@ -26,7 +27,10 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   changelog: "更新内容",
   name: "你的称呼",
   model: "模型",
+  "refused-models": "暂时用不了的模型",
   "refused-model": "暂时用不了的模型详情",
+  "model-jobs": "哪种活用哪个模型",
+  "model-job": "一种活的考试成绩",
   appearance: "外观",
   "bubble-color": "气泡颜色",
   "chat-text": "聊天文字",
@@ -53,6 +57,12 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   "done-action": "做过的一件事",
   "done-action-batch": "一次交代做过的事",
   "done-action-file": "做过的事里改过的文件",
+  skills: "技能",
+  skill: "一个技能",
+  "skill-text": "技能全文",
+  "skill-file": "技能带的文件",
+  "skill-versions": "技能的版本",
+  "skill-version": "技能的一版改动",
 });
 
 export function appScreenName(screen: string | null): string {

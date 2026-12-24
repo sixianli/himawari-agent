@@ -20,6 +20,7 @@ export const REVIEW_DUE_EVENT = templatePrompt({
     text(
       "\n有用户现在该知道、该拿主意、或你有把握能替他办的，先把能做的准备做完（查清楚、写好草稿、你自己这边能撤回的先做），再用 user_notify 说，带上为什么现在说，下一步用 reply_options_create 做成点一下就办；没有就不出声，最后写一句你这次看了什么、为什么不说。宁可闭嘴：拿不准、不要紧的不出声。\n这次专门看的每件事都要有个结果：现在说，现在先替用户办（要查很多、跑很多步的，用 subthread_open 开到后台办，started_by 填 self，办好了会再叫你来决定说不说），或者确认用户已经办好、说过不用管。没查过就推到下一次不算结果，没有新邮件、新消息也不算结果：要看这件事现在有没有着落、再晚一点用户还来不来得及办。用户只说其中一件不用管的，别的照样看。只有晚一点说对用户更好、而且到那时用户还来得及办，才推到下一次，并写明为什么。\n结束前用 review_schedule 定下一次回顾，定在什么时候、看什么，按接下来的安排判断；正在跟的事各自定在该看的时刻。",
     ),
+    slot("owed"),
     slot("rules"),
   ],
 });
@@ -64,6 +65,20 @@ export const REVIEW_LAUNCH_BASIS = fixedPrompt({
   layer: "last-user-message",
   output: "free-text",
   text: "这是回顾功能上线后的第一次回顾，是系统交的，不是你定的",
+});
+
+export const REVIEW_CARRIED_ON_BASIS = templatePrompt({
+  id: "inbox.review-due.carried-on-basis",
+  purpose:
+    "上一次回顾结束后一个回顾都没排、用户也没有撤销时，程序补上的那一次，代替“为什么定这个时刻”的一句",
+  usedBy: [REVIEWS],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("上一次回顾（定的时间："),
+    slot("last"),
+    text("）过去以后没有定下一次，那次要看的事也可能没看完，所以系统补上这一次，不是你定的"),
+  ],
 });
 
 export const REVIEW_TASK_WHOLE = fixedPrompt({

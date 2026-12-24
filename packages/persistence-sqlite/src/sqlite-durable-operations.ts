@@ -83,6 +83,7 @@ import {
 import { SqliteAutomaticActionReview } from "./sqlite-automatic-action-review.ts";
 import { SqliteCacheKeepaliveOperations } from "./sqlite-cache-keepalive-operations.ts";
 import { SqliteCapabilityInvocationOperations } from "./sqlite-capability-invocation-operations.ts";
+import { SqliteChatAppOperations } from "./sqlite-chat-app-operations.ts";
 import { SqliteConversationTurnOperations } from "./sqlite-conversation-turn-operations.ts";
 import { SqliteCorrectionReviewOperations } from "./sqlite-correction-review-operations.ts";
 import { SqliteDecisionLedgerOperations } from "./sqlite-decision-ledger-operations.ts";
@@ -110,8 +111,10 @@ import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-op
 import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
 import { SqliteOwnMailboxOperations } from "./sqlite-own-mailbox-operations.ts";
+import { SqliteOwedOperations } from "./sqlite-owed-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
+import { SqliteOwnerSkillOperations } from "./sqlite-owner-skill-operations.ts";
 import { SqliteOwnerTimeZoneOperations } from "./sqlite-owner-time-zone-operations.ts";
 import { SqlitePairedDeviceOperations } from "./sqlite-paired-device-operations.ts";
 import { SqlitePendingAuthorizationOperations } from "./sqlite-pending-authorization-operations.ts";
@@ -385,8 +388,10 @@ export class SqliteDurableOperations {
   private readonly ownerRules: SqliteOwnerRuleOperations;
   private readonly inbox: SqliteInboxOperations;
   private readonly mainThreadReviews: SqliteMainThreadReviewOperations;
+  private readonly ownerSkills: SqliteOwnerSkillOperations;
   private readonly ownMailbox: SqliteOwnMailboxOperations;
   private readonly mailAllowance: SqliteMailAllowanceOperations;
+  private readonly owed: SqliteOwedOperations;
   private readonly projects: SqliteProjectOperations;
   private readonly projectGithub: SqliteProjectGithubOperations;
   private readonly subthreads: SqliteSubthreadOperations;
@@ -403,6 +408,7 @@ export class SqliteDurableOperations {
   private readonly mcpMemorySync: SqliteMcpMemorySyncOperations;
   private readonly proactive: SqliteProactiveOperations;
   private readonly appConnections: SqliteAppConnectionOperations;
+  private readonly chatApps: SqliteChatAppOperations;
   private readonly pendingAuthorizations: SqlitePendingAuthorizationOperations;
   private readonly actionLedger: SqliteActionLedgerOperations;
   private readonly developerMetrics: SqliteDeveloperMetricsOperations;
@@ -496,6 +502,7 @@ export class SqliteDurableOperations {
     this.memoryReminders = new SqliteMemoryReminderOperations(database, fail, assertDiskHeadroom);
     this.ownerRules = new SqliteOwnerRuleOperations(database, fail, assertDiskHeadroom);
     this.inbox = new SqliteInboxOperations(database, fail, assertDiskHeadroom);
+    this.ownerSkills = new SqliteOwnerSkillOperations(database, fail, assertDiskHeadroom);
     this.mainThreadReviews = new SqliteMainThreadReviewOperations(
       database,
       fail,
@@ -503,6 +510,7 @@ export class SqliteDurableOperations {
     );
     this.ownMailbox = new SqliteOwnMailboxOperations(database, fail, assertDiskHeadroom);
     this.mailAllowance = new SqliteMailAllowanceOperations(database, fail);
+    this.owed = new SqliteOwedOperations(database, fail, assertDiskHeadroom);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
     this.projectGithub = new SqliteProjectGithubOperations(database, fail, assertDiskHeadroom);
     this.subthreads = new SqliteSubthreadOperations(database, fail, assertDiskHeadroom);
@@ -540,6 +548,7 @@ export class SqliteDurableOperations {
       proactiveSources,
     );
     this.appConnections = new SqliteAppConnectionOperations(database, fail, assertDiskHeadroom);
+    this.chatApps = new SqliteChatAppOperations(database, fail, assertDiskHeadroom);
     this.pendingAuthorizations = new SqlitePendingAuthorizationOperations(
       database,
       fail,
@@ -749,6 +758,7 @@ export class SqliteDurableOperations {
     if (operation.startsWith("mcpMemorySync."))
       return this.mcpMemorySync.execute(operation, payload);
     if (operation.startsWith("proactive.")) return this.proactive.execute(operation, payload);
+    if (operation.startsWith("chatApps.")) return this.chatApps.execute(operation, payload);
     if (operation.startsWith("appConnections."))
       return this.appConnections.execute(operation, payload);
     if (operation.startsWith("pendingAuthorizations."))
@@ -758,11 +768,13 @@ export class SqliteDurableOperations {
       return this.developerMetrics.execute(operation, payload);
     if (operation.startsWith("ownerRule.")) return this.ownerRules.execute(operation, payload);
     if (operation.startsWith("inbox.")) return this.inbox.execute(operation, payload);
+    if (operation.startsWith("ownerSkill.")) return this.ownerSkills.execute(operation, payload);
     if (operation.startsWith("mailAllowance."))
       return this.mailAllowance.execute(operation, payload);
     if (operation.startsWith("ownMailbox.")) return this.ownMailbox.execute(operation, payload);
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
+    if (operation.startsWith("owed.")) return this.owed.execute(operation, payload);
     if (operation.startsWith("acceptance.")) return this.acceptance.execute(operation, payload);
     if (operation.startsWith("projectGithub."))
       return this.projectGithub.execute(operation, payload);
@@ -1150,14 +1162,14 @@ export class SqliteDurableOperations {
     now: string,
   ): SqliteStartupRecovery {
     const transaction = this.database.transaction(() => {
-      this.assertCurrentRecoveryAuthority(scope, now);
+      this.assertCurrentRecoveryAuthority(scope);
       this.assertDiskHeadroom();
       return this.recoverStartupInTransaction(now);
     });
     return transaction.immediate();
   }
 
-  private assertCurrentRecoveryAuthority(scope: SqliteRecoveryAuthorityScope, now: string): void {
+  private assertCurrentRecoveryAuthority(scope: SqliteRecoveryAuthorityScope): void {
     if (scope.authority.fencingToken !== scope.authorityLease.fencingToken) {
       this.fail("PORT_NOT_AUTHORITATIVE", "Startup recovery authority fences do not match", {
         deploymentId: scope.authority.deploymentId,
@@ -1176,7 +1188,6 @@ export class SqliteDurableOperations {
           authority_leases.deployment_id AS leaseDeploymentId,
           authority_leases.authority_epoch AS leaseAuthorityEpoch,
           authority_leases.fencing_token AS leaseFencingToken,
-          authority_leases.expires_at AS leaseExpiresAt,
           authority_leases.released_at AS leaseReleasedAt
         FROM deployments
         JOIN authority_leases ON authority_leases.deployment_id = deployments.id
@@ -1194,7 +1205,6 @@ export class SqliteDurableOperations {
           readonly leaseDeploymentId: string;
           readonly leaseAuthorityEpoch: number;
           readonly leaseFencingToken: number;
-          readonly leaseExpiresAt: string;
           readonly leaseReleasedAt: string | null;
         }
       | undefined;
@@ -1210,8 +1220,7 @@ export class SqliteDurableOperations {
       current.leaseDeploymentId !== scope.authority.deploymentId ||
       current.leaseAuthorityEpoch !== scope.authority.authorityEpoch ||
       current.leaseFencingToken !== scope.authorityLease.fencingToken ||
-      current.leaseReleasedAt !== null ||
-      current.leaseExpiresAt <= now
+      current.leaseReleasedAt !== null
     ) {
       this.fail("PORT_NOT_AUTHORITATIVE", "Startup recovery authority is not current", {
         deploymentId: scope.authority.deploymentId,

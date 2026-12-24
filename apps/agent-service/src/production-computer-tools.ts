@@ -18,17 +18,24 @@ import {
   COMPUTER_RUNTIME,
   COMPUTER_WORKSPACE,
   UserComputerClient,
+  type UserComputerCommands,
   type UserComputerDraftApplyResult,
   type UserComputerDraftHold,
   type UserComputerDraftNewsItem,
   type UserComputerDraftSettleResult,
   type UserComputerDrafts,
   UserComputerError,
+  type UserComputerExecResult,
+  type UserComputerRoom,
   type UserComputers,
   type UserComputerWorkspaces,
 } from "@himawari-agent/runtime-sandbox/computers";
 import { createDataPackComputer, type DataPackComputer } from "./data-pack/pack-computer.js";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "./production-computer-place-script.js";
+import {
+  COMPUTER_PLACE_SKILL_SCRIPT,
+  COMPUTER_SKILLS_DIRECTORY,
+} from "./production-computer-skill-script.js";
 import {
   THREAD_ARTIFACT_COPY_LIMIT_BYTES,
   THREAD_ARTIFACT_SKIPPED_DIRECTORIES,
@@ -62,6 +69,11 @@ export interface ProductionComputerToolInput {
   readonly deadlineAt: string;
   readonly signal?: AbortSignal;
 }
+
+export type ProductionComputerAttachInput = Pick<
+  ProductionComputerToolInput,
+  "ownerId" | "runId" | "toolCallId" | "maximumOutputBytes" | "deadlineAt" | "signal"
+>;
 
 export interface ProductionComputerToolResult {
   readonly modelContent: string;
@@ -98,10 +110,31 @@ export interface ProductionComputerPlacedFile {
   readonly text?: string;
 }
 
+export interface ProductionComputerPlaceSkillInput {
+  readonly ownerId: string;
+  readonly runId: string;
+  readonly grant: HostDirectoryGrant;
+  readonly name: string;
+  readonly digest: string;
+  readonly files: readonly { readonly path: string; readonly bytes: Uint8Array }[];
+  readonly deadlineAt: string;
+}
+
 export interface ProductionComputerTools {
   execute(input: ProductionComputerToolInput): Promise<ProductionComputerToolResult>;
+  attach?(input: ProductionComputerAttachInput): Promise<ProductionComputerToolResult | undefined>;
+  stopRun?(input: { readonly ownerId: string; readonly runId: string }): Promise<void>;
   placeFile?(input: ProductionComputerPlaceInput): Promise<ProductionComputerPlacedFile>;
+  placeSkill?(input: ProductionComputerPlaceSkillInput): Promise<string>;
+  removePlacedFiles?(input: {
+    readonly ownerId: string;
+    readonly paths: readonly string[];
+    readonly deadlineAt: string;
+  }): Promise<void>;
   computerPath?(hostPath: string): string | null;
+  roomForMore?(
+    runs: readonly { readonly ownerId: string; readonly runId: string }[],
+  ): Promise<number>;
   readonly files?: ProductionComputerFiles;
   dataPack?(ownerId: string): DataPackComputer;
 }
@@ -175,6 +208,7 @@ export const DRAFT_RUN_END_CALL = DRAFT_CLOSE_SETTLE_ID;
 
 const PLACE_CHUNK_BYTES = 4 * 1024 * 1024;
 const PLACE_CARD_SHARE = 4;
+const SKILL_DIGEST_CHARACTERS = 12;
 const PLACE_OUTPUT_BYTES_PER_TOKEN = 12;
 const PLACE_OUTPUT_OVERHEAD_BYTES = 64 * 1024;
 
@@ -233,6 +267,33 @@ function computerFailure(error: unknown): ProductionComputerToolResult {
     modelContent: "工具没有在你的电脑里执行：COMPUTER_UNAVAILABLE",
     isError: true,
     errorCode: "COMPUTER_UNAVAILABLE",
+  };
+}
+
+function computerToolResult(executed: UserComputerExecResult): ProductionComputerToolResult {
+  const output = new TextDecoder().decode(executed.stdout);
+  if (executed.truncated)
+    return {
+      modelContent: "PI_RESULT_OUTPUT_LIMIT",
+      isError: true,
+      errorCode: "PI_RESULT_OUTPUT_LIMIT",
+    };
+  let parsed: { readonly isError?: unknown } | null = null;
+  try {
+    parsed = JSON.parse(output) as { readonly isError?: unknown };
+  } catch {
+    parsed = null;
+  }
+  if (!parsed || typeof parsed.isError !== "boolean")
+    return {
+      modelContent: "工具在你的电脑里没有返回结果：PI_RUNNER_EXECUTION_FAILED",
+      isError: true,
+      errorCode: "PI_RUNNER_EXECUTION_FAILED",
+    };
+  return {
+    modelContent: output,
+    isError: parsed.isError,
+    errorCode: parsed.isError ? "COMPUTER_TOOL_FAILED" : null,
   };
 }
 
@@ -433,10 +494,17 @@ export function computerRuntimePath(runtimeRoot: string, hostPath: string): stri
 }
 
 export function createProductionComputerTools(options: {
-  readonly computers: UserComputers & UserComputerWorkspaces & UserComputerDrafts;
+  readonly computers: UserComputers &
+    UserComputerWorkspaces &
+    UserComputerDrafts &
+    Partial<UserComputerCommands & UserComputerRoom>;
   readonly runtimeRoot: () => string;
 }): ProductionComputerTools {
   const files = createProductionComputerFiles({ computers: options.computers });
+  const { computers } = options;
+  const attach = computers.attach?.bind(computers);
+  const stopCommand = computers.stopCommand?.bind(computers);
+  const roomForMore = computers.roomForMore?.bind(computers);
   const seeded = new Map<string, Promise<void>>();
   const seed = (ownerId: string, grant: HostDirectoryGrant) => {
     const key = `${ownerId}\0${grant.id}`;
@@ -468,6 +536,17 @@ export function createProductionComputerTools(options: {
         resolved = root;
       }
       return computerRuntimePath(resolved, hostPath);
+    },
+    async removePlacedFiles(input) {
+      const removed = await options.computers.exec({
+        ownerId: input.ownerId,
+        argv: ["rm", "-f", "--", ...input.paths],
+        cwd: COMPUTER_WORKSPACE,
+        allowedDomains: [],
+        deadlineAt: input.deadlineAt,
+        maxOutputBytes: 4096,
+      });
+      if (removed.exitCode !== 0) throw placeFailure(removed.stderr);
     },
     async placeFile(input) {
       await seed(input.ownerId, input.grant);
@@ -521,6 +600,33 @@ export function createProductionComputerTools(options: {
       if (placed.exitCode !== 0 || placed.truncated) throw placeFailure(placed.stderr);
       return JSON.parse(new TextDecoder().decode(placed.stdout)) as ProductionComputerPlacedFile;
     },
+    async placeSkill(input) {
+      await seed(input.ownerId, input.grant);
+      const target = path.posix.join(
+        COMPUTER_SKILLS_DIRECTORY,
+        `${input.name}-${input.digest.slice(0, SKILL_DIGEST_CHARACTERS)}`,
+      );
+      const placed = await options.computers.exec({
+        ownerId: input.ownerId,
+        draft: input.runId,
+        argv: ["python3", "-I", "-c", COMPUTER_PLACE_SKILL_SCRIPT, target],
+        stdin: new TextEncoder().encode(
+          JSON.stringify({
+            files: input.files.map((file) => ({
+              path: file.path,
+              base64: Buffer.from(file.bytes).toString("base64"),
+            })),
+          }),
+        ),
+        cwd: COMPUTER_WORKSPACE,
+        allowedDomains: [],
+        deadlineAt: input.deadlineAt,
+        maxOutputBytes: 4096,
+        runtime: options.runtimeRoot(),
+      });
+      if (placed.exitCode !== 0) throw placeFailure(placed.stderr);
+      return target;
+    },
     async execute(input) {
       try {
         await seed(input.ownerId, input.grant);
@@ -559,11 +665,11 @@ export function createProductionComputerTools(options: {
             JSON.stringify(runnerInput),
           ]
         : ["node", PI_CONTAINER_RUNNER_PATH, JSON.stringify(runnerInput)];
-      let executed: Awaited<ReturnType<UserComputers["exec"]>>;
       try {
-        executed = await options.computers.exec({
+        const executed = await options.computers.exec({
           ownerId: input.ownerId,
           draft: input.runId,
+          ...(input.tool === "bash" ? { keep: input.toolCallId } : {}),
           ...(input.heard?.length ? { draftHeard: input.heard } : {}),
           argv,
           cwd: COMPUTER_WORKSPACE,
@@ -573,34 +679,50 @@ export function createProductionComputerTools(options: {
           runtime: options.runtimeRoot(),
           ...(input.signal ? { signal: input.signal } : {}),
         });
+        return computerToolResult(executed);
       } catch (error) {
         return computerFailure(error);
       }
-      const output = new TextDecoder().decode(executed.stdout);
-      if (executed.truncated)
-        return {
-          modelContent: "PI_RESULT_OUTPUT_LIMIT",
-          isError: true,
-          errorCode: "PI_RESULT_OUTPUT_LIMIT",
-        };
-      let parsed: { readonly isError?: unknown } | null = null;
-      try {
-        parsed = JSON.parse(output) as { readonly isError?: unknown };
-      } catch {
-        parsed = null;
-      }
-      if (!parsed || typeof parsed.isError !== "boolean")
-        return {
-          modelContent: "工具在你的电脑里没有返回结果：PI_RUNNER_EXECUTION_FAILED",
-          isError: true,
-          errorCode: "PI_RUNNER_EXECUTION_FAILED",
-        };
-      return {
-        modelContent: output,
-        isError: parsed.isError,
-        errorCode: parsed.isError ? "COMPUTER_TOOL_FAILED" : null,
-      };
     },
+    ...(attach
+      ? {
+          attach: async (input: ProductionComputerAttachInput) => {
+            try {
+              return computerToolResult(
+                await attach({
+                  ownerId: input.ownerId,
+                  draft: input.runId,
+                  keep: input.toolCallId,
+                  deadlineAt: input.deadlineAt,
+                  maxOutputBytes: input.maximumOutputBytes,
+                  ...(input.signal ? { signal: input.signal } : {}),
+                }),
+              );
+            } catch (error) {
+              if (error instanceof UserComputerError) return undefined;
+              throw error;
+            }
+          },
+        }
+      : {}),
+    ...(stopCommand
+      ? {
+          stopRun: ({ ownerId, runId }: { readonly ownerId: string; readonly runId: string }) =>
+            stopCommand({ ownerId, draft: runId }),
+        }
+      : {}),
+    ...(roomForMore
+      ? {
+          roomForMore: async (
+            runs: readonly { readonly ownerId: string; readonly runId: string }[],
+          ) =>
+            (
+              await roomForMore({
+                drafts: runs.map(({ ownerId, runId }) => ({ ownerId, draft: runId })),
+              })
+            ).more,
+        }
+      : {}),
   };
 }
 

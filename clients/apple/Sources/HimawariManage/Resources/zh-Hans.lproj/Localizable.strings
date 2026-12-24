@@ -23,6 +23,7 @@
 "approval.from.unnamed" = "一个还没起名的对话";
 "approval.from.task" = "后台任务“%@”";
 "approval.from.subthread" = "子线程“%@”";
+"approval.asked.in" = "你在 %@ 里要的";
 "approval.status.approved" = "你点了同意";
 "approval.status.denied" = "你点了不用";
 "approval.status.expired" = "你一直没定，过期了，没做";

@@ -11,6 +11,7 @@ import {
   findChatListRebuilds,
   findContrastProblems,
   findCutShortTimers,
+  findDisabledLabelProblems,
   findDrillInViolations,
   findEmptyStateViolations,
   findEndlessPictures,
@@ -22,6 +23,7 @@ import {
   findPasteboardWrites,
   findPronounViolations,
   findSilentCopies,
+  findSqueezedButtons,
   findSqueezedTiles,
   findStructureViolations,
   findSwallowedFailures,
@@ -162,6 +164,33 @@ it("rejects a chart whose height stays the same at every text size, where the ax
   ]) {
     expect(codes(line)).toEqual([]);
   }
+});
+
+it("rejects a main button whose words keep the color for the filled state while it is off, 1.11:1 in dark mode (I-261223-2jsi)", async () => {
+  const tokens = JSON.parse(
+    await readFile("docs/assets/apple-clients/2026-11-25-v4/tokens.json", "utf8"),
+  );
+  const codes = (source) => findDisabledLabelProblems(source, tokens).map((v) => v.code);
+  const fixed = [
+    "        foregroundStyle(Color.hmOnText)",
+    "            buttonStyle(.borderedProminent).tint(Color.hmFill).foregroundStyle(Color.hmText)",
+  ].join("\n");
+  expect(codes(fixed)).toEqual([
+    "label-ignores-disabled",
+    "label-ignores-disabled",
+    "label-ignores-disabled",
+  ]);
+  const follows = (color) => `content.foregroundStyle(isEnabled ? enabled : Color.${color})`;
+  expect(new Set(codes(follows("hmOnText")))).toEqual(new Set(["disabled-label-contrast"]));
+  expect(
+    findDisabledLabelProblems(follows("hmOnText"), tokens)
+      .map((v) => v.text)
+      .filter((text) => text.includes("over systemGroupedBackground ")),
+  ).toEqual([
+    "light onText on a disabled button over systemGroupedBackground 1.30:1 < 4.5:1",
+    "dark onText on a disabled button over systemGroupedBackground 1.11:1 < 4.5:1",
+  ]);
+  expect(codes(follows("hmMuted"))).toEqual([]);
 });
 
 it("rejects a list section titled through its initializer, which the system draws at 3.29:1 on the light page (I-121)", () => {
@@ -1017,6 +1046,36 @@ it("catches a hidden scroller that a mouse brings back next to lazy rows", () =>
         }
         .scrollIndicators(.hidden)`;
   expect(findReturningScrollers(fixedRows, file)).toEqual([]);
+});
+
+it("catches two wide buttons that share one row at every text size", () => {
+  const file = "Sources/HimawariManage/Waiting/WaitingCards.swift";
+  const shipped = `            HStack(spacing: 8) {
+                Button(decline.label, action: decline.action)
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
+                Button(confirm.label, action: confirm.action)
+                    .prominentButton()
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
+            }`;
+  expect(findSqueezedButtons(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["squeezed-buttons", 1],
+  ]);
+  const paired = `            ButtonPair {
+                Button(confirm.label, action: confirm.action).prominentButton()
+            } other: {
+                Button(decline.label, action: decline.action).buttonStyle(.glass)
+            }`;
+  expect(findSqueezedButtons(paired, file)).toEqual([]);
+  expect(findSqueezedButtons(shipped.replace("HStack(spacing: 8)", "VStack"), file)).toEqual([]);
+  const oneWide = `            HStack(spacing: 8) {
+                Image(systemName: "bell")
+                Button("好") {}
+                    .buttonSizing(.flexible)
+            }`;
+  expect(findSqueezedButtons(oneWide, file)).toEqual([]);
 });
 
 it("catches a notice that the second tap puts away at once", () => {

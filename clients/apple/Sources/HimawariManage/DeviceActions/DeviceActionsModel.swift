@@ -95,6 +95,7 @@ public final class DeviceActionsModel {
     }
 
     public var waitingCount: Int { waiting.count ?? pending.count }
+    var knownWaitingCount: Int? { waiting.count ?? (pendingPhase == .loaded ? pending.count : nil) }
 
     public var runsToShow: Set<String> { Set(pending.map(\.intent.runId) + notices.values.map(\.runId)) }
 

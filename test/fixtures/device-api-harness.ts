@@ -67,6 +67,7 @@ import {
   BrowserTextPayloadReader,
   buildHttpGatewayServer,
   DeviceActionHub,
+  type DeviceChatAppsPort,
   type DeviceChatFiles,
   type DeviceConnectionsPort,
   DeviceNotificationHub,
@@ -215,6 +216,7 @@ export async function harness(
     readonly revokeHookFails?: "prepare" | "wipe";
     readonly withoutNotifications?: boolean;
     readonly connections?: DeviceConnectionsPort;
+    readonly chatApps?: DeviceChatAppsPort;
     readonly indexTermLimit?: number;
     readonly indexReadText?: (
       contentRef: string,
@@ -812,6 +814,12 @@ export async function harness(
               scope.ownerId === ownerId && scope.agentId === agentId
                 ? options.connections
                 : undefined,
+          }
+        : {}),
+      ...(options.chatApps
+        ? {
+            chatApps: (scope) =>
+              scope.ownerId === ownerId && scope.agentId === agentId ? options.chatApps : undefined,
           }
         : {}),
       actions: {

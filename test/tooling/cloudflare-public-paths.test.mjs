@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +13,26 @@ const realConfig = path.resolve(
   import.meta.dirname,
   "../../scripts/delivery-mode/cloudflare-public-paths.json",
 );
+const repositoryRoot = path.resolve(import.meta.dirname, "../..");
+const serverSources = ["apps/agent-service/src/**/*.ts", "packages/platform-node/src/**/*.ts"];
+const pathsOnOtherServers = ["/api/v1/services/aigc/multimodal-generation/generation"];
+
+function pathsTheServerAnswers() {
+  const sources = globSync(serverSources, { cwd: repositoryRoot })
+    .map((file) => readFileSync(path.join(repositoryRoot, file), "utf8"))
+    .join("\n");
+  const found = [...sources.matchAll(/["'`](\/(?:api|\.well-known)\/[^"'`$?]+)/gu)];
+  return [...new Set(found.map(([, entry]) => entry))].filter(
+    (entry) => !pathsOnOtherServers.includes(entry),
+  );
+}
+
+function shutOut(answered, opened) {
+  return answered.filter(
+    (entry) => !opened.some((open) => entry === open || entry.startsWith(`${open}/`)),
+  );
+}
+
 const account = "0123456789abcdef0123456789abcdef";
 const host = "himawari.example.test";
 const cleanups = [];
@@ -315,5 +335,19 @@ describe("Cloudflare Access public paths", () => {
     for (const entry of config.paths) {
       expect(entry).toMatch(/^\/[^?#*\s]+$/);
     }
+  });
+
+  it("[I-261224-5qkv] every path the server answers from outside is opened, so nobody is turned away at the gate", () => {
+    const { paths } = JSON.parse(readFileSync(realConfig, "utf8"));
+    const answered = pathsTheServerAnswers();
+    expect(answered).toContain("/api/github/events");
+    expect(shutOut(answered, paths)).toEqual([]);
+    expect(paths.filter((entry) => !answered.includes(entry))).toEqual([]);
+    expect(
+      shutOut(
+        answered,
+        paths.filter((entry) => entry !== "/api/github/events"),
+      ),
+    ).toEqual(["/api/github/events"]);
   });
 });
