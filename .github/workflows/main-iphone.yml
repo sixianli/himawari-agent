@@ -1,16 +1,22 @@
 name: Main iPhone suite
-run-name: ${{ inputs.nightly && '每晚准点触发' || '' }}
+run-name: ${{ (inputs.nightly || inputs.audit) && '每晚准点触发' || '' }}
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "0 18 * * *"
   workflow_dispatch:
     inputs:
       nightly:
         description: 生产机每天 00:30（东京时间）带上它：从头测一整轮最新的 main，只给出包让 Mac
         type: boolean
         default: false
+      audit:
+        description: 生产机每天 02:45（东京时间）带上它：开一轮无障碍审计和滚动测速，没分到 Mac 的份放回去接着领
+        type: boolean
+        default: false
       only:
-        description: 在别的分支上演练时填，只跑名字里带这个词的测试；main 上不看
+        description: 在别的分支上演练时填，只跑名字里带这个词的测试、只审名字里带这个词的页面；main 上不看
         type: string
         default: ""
 permissions:
@@ -40,8 +46,10 @@ jobs:
       known: ${{ steps.pick.outputs.known }}
       build_run: ${{ steps.pick.outputs.build_run }}
       search: ${{ steps.pick.outputs.search }}
+      conclude: ${{ steps.pick.outputs.conclude }}
     env:
       NIGHTLY: ${{ inputs.nightly }}
+      AUDIT: ${{ inputs.audit || github.event_name == 'schedule' }}
       ONLY: ${{ github.ref != 'refs/heads/main' && inputs.only || '' }}
     steps:
       - name: 换取合并队列 App 的令牌，进度记在 `main-iphone-state` 分支上，几次运行抢着领也不会领重
@@ -212,9 +220,121 @@ jobs:
           retention-days: 7
           overwrite: true
           if-no-files-found: ignore
+  audit:
+    name: main-iphone/audit
+    needs: pick
+    if: ${{ needs.pick.outputs.kind == 'audit' }}
+    runs-on: macos-26
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+    env:
+      UNITS: ${{ needs.pick.outputs.units }}
+      ONLY: ${{ github.ref != 'refs/heads/main' && inputs.only || '' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ needs.pick.outputs.head }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 关掉 Spotlight 索引，让一台最新系统的 iPhone 模拟器先开机
+        id: simulator
+        run: clients/apple/scripts/ready-simulator.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: suite-build
+          path: ${{ runner.temp }}
+          run-id: ${{ needs.pick.outputs.build_run }}
+          github-token: ${{ github.token }}
+      - name: 解开编好的 App，等模拟器开完机、机器安静下来（事故 I-261130-ltnr）
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: clients/apple/scripts/suite-machine.sh "$UDID" "$RUNNER_TEMP/suite-build.tgz" "$RUNNER_TEMP/dd"
+      - name: 每个示例场景跑苹果的无障碍审计（浅色全部审计项，深色对比度），10 个场景一批，一批卡住或崩掉不丢别的批的结果
+        id: audit
+        timeout-minutes: 50
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          unit="$(jq -r '.[0]' <<< "$UNITS")"
+          node scripts/ci/apple-audit-chunks.mjs --shard "${unit#audit:}" "$ONLY" > accessibility-audit-chunks.txt
+          echo "unit=$unit" >> "$GITHUB_OUTPUT"
+          clients/apple/scripts/audit-scenes.sh "$RUNNER_TEMP/dd" "$UDID" accessibility-audit-chunks.txt
+      - name: 写下这一份的结果：超出登记表的页面、没审完的页面和最慢的页面
+        if: ${{ !cancelled() && steps.audit.outputs.unit != '' }}
+        env:
+          UNIT: ${{ steps.audit.outputs.unit }}
+        run: node scripts/ci/apple-audit-chunks.mjs --report accessibility-audit.log accessibility-audit-chunks.txt "$UNIT" "$RUNNER_TEMP/results.json"
+      - name: 保存这一份的结果
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: results
+          path: ${{ runner.temp }}/results.json
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: ignore
+      - name: 列出这次审计发现的问题和失败原因
+        if: ${{ failure() }}
+        run: |
+          grep -E 'A11Y_AUDIT_' accessibility-audit.log | sort -u || true
+          clients/apple/scripts/audit-failures.sh
+      - name: 红了就保存测试结果包
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: failure-${{ needs.pick.outputs.task }}
+          path: accessibility-audit-*.xcresult
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: ignore
+  scroll:
+    name: main-iphone/scroll
+    needs: pick
+    if: ${{ needs.pick.outputs.kind == 'scroll' }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ needs.pick.outputs.head }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 关掉 Spotlight 索引，编译期间它会抢 CPU（事故 I-261130-ltnr）
+        run: clients/apple/scripts/spotlight-off.sh
+      - name: 编译开了优化的调试版 iPhone App（模拟器）
+        run: clients/apple/scripts/scroll-build.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/dd"
+      - name: 长对话上下滚动，量掉帧
+        run: >-
+          bash clients/apple/scripts/scroll-bench.sh
+          --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
+          --loads all
+          --runs 2
+          --max-worst-ms 2000
+          --profile realistic
+          --out "$RUNNER_TEMP/scroll-bench"
+      - name: 核对健康数据的种类清单和这台机器的苹果开发包；苹果加了种类时在这里红，不拦别的 PR
+        if: ${{ !cancelled() }}
+        run: node clients/apple/scripts/make-health-catalog.mjs --check
+      - name: 保存测速结果
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scroll-bench
+          path: |
+            ${{ runner.temp }}/scroll-bench/*.json
+            ${{ runner.temp }}/scroll-bench/*.txt
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: ignore
   record:
     name: main-iphone/record
-    needs: [pick, build, tests, locate]
+    needs: [pick, build, tests, locate, audit, scroll]
     if: ${{ always() && needs.pick.outputs.task != '' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -229,7 +349,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       KIND: ${{ needs.pick.outputs.kind }}
       TASK: ${{ needs.pick.outputs.task }}
-      BUILD_RESULT: ${{ needs.build.result }}
+      JOB_RESULT: ${{ needs.pick.outputs.kind == 'scroll' && needs.scroll.result || needs.build.result }}
     steps:
       - name: 换取合并队列 App 的令牌，进度记在 `main-iphone-state` 分支上，撤回也用它推分支和开 PR，这样撤回的 PR 会自己跑检查
         id: app
@@ -245,7 +365,7 @@ jobs:
         with:
           node-version: 22.22.3
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        if: ${{ needs.pick.outputs.kind == 'tests' || needs.pick.outputs.kind == 'locate' }}
+        if: ${{ contains(fromJSON('["tests", "locate", "audit"]'), needs.pick.outputs.kind) }}
         with:
           path: ${{ runner.temp }}/results
           pattern: results
@@ -256,10 +376,15 @@ jobs:
         run: node scripts/ci/main-iphone-turns.mjs record "$RUNNER_TEMP/results"
       - name: 全跑完了就下结论：全绿、时好时坏还是真坏；真坏且只改了 App 的自动开撤回 PR，并在弄坏它的 PR 上留言
         id: settle
-        if: ${{ needs.pick.outputs.kind == 'conclude' || steps.record.outputs.conclude == 'true' }}
+        if: ${{ needs.pick.outputs.conclude == 'suite' || steps.record.outputs.conclude == 'suite' }}
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: node scripts/ci/main-iphone-settle.mjs
+      - name: 审计和测速都有结果了，把上次测全以后新出现的问题留言给改了那一页的 PR；只报告，不撤回
+        if: ${{ needs.pick.outputs.conclude == 'audit' || steps.record.outputs.conclude == 'audit' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: node scripts/ci/main-iphone-audit.mjs
       - name: 还有没跑的份、又没有人在等 Mac，就接着跑；这一轮完了、期间又有合并，就测最新的
         if: ${{ !cancelled() }}
         run: node scripts/ci/main-iphone-turns.mjs continue after-round
