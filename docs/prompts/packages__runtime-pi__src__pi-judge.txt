@@ -1,26 +1,9 @@
 调用点：packages/runtime-pi/src/pi-judge.ts
 这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
 
-== judgment.answer ==
-用途：小模型做选择题时，接在题目说明后面，说明选哪一项、多有把握怎么填
+== judgment.one-of-several ==
+用途：一次问好几条时，每条单独是一道题；接在题目说明后面，写明这一道问的是哪一条
 位置：background　输出：structured-choice　解析：parseJudgment
+运行时填入：id（下面用 ⟦名字⟧ 标出）
 ----
-choice 填你选的那一项；confidence 填 0 到 100 的整数，表示这一项对的可能性有多大：照题目的说明能直接判定、别的选项说不通，填 95 以上；别的选项也说得通，填 80 以下；几项差不多，填 60 以下。
-
-== judgment.answer-each ==
-用途：一次问好几条时，说明每条各答一次、答案怎么对上是哪一条
-位置：background　输出：structured-choice　解析：parseJudgmentOfEach
-----
-answers 里每一条各答一次，id 照抄那一条的 id；choice 填你给这一条选的那一项；confidence 填 0 到 100 的整数，表示这一项对的可能性有多大：照题目的说明能直接判定、别的选项说不通，填 95 以上；别的选项也说得通，填 80 以下；几项差不多，填 60 以下。
-
-== judgment.answer-each-reason-first ==
-用途：一次问好几条、又要先写理由再选时用
-位置：background　输出：structured-choice　解析：parseJudgmentOfEach
-----
-answers 里每一条各答一次，id 照抄那一条的 id；reason 先用一两句话对照题目里的条件逐条核对；choice 填你给这一条选的那一项；confidence 填 0 到 100 的整数，表示这一项对的可能性有多大：照题目的说明能直接判定、别的选项说不通，填 95 以上；别的选项也说得通，填 80 以下；几项差不多，填 60 以下。
-
-== judgment.answer-reason-first ==
-用途：难一点的选择题：先写一两句理由再选，考试里比直接选更准
-位置：background　输出：structured-choice　解析：parseJudgment
-----
-reason 先用一两句话对照题目里的条件逐条核对；choice 填你选的那一项；confidence 填 0 到 100 的整数，表示这一项对的可能性有多大：照题目的说明能直接判定、别的选项说不通，填 95 以上；别的选项也说得通，填 80 以下；几项差不多，填 60 以下。
+这一道只答 id 是 ⟦id⟧ 的那一条。

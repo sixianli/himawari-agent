@@ -21,7 +21,7 @@ import {
   PICTURE_KNOWN,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
-import { pricedCostMicros, thinkingOff } from "./pi-model-transport.js";
+import { leastThinkingWithin, pricedCostMicros } from "./pi-model-transport.js";
 import type { PiModelBinding } from "./pi-runtime-adapter.js";
 
 export interface PictureModel {
@@ -39,7 +39,7 @@ export function boundPictureModel(binding: PiModelBinding): PictureModel {
     stream: (context, streamOptions) =>
       modelRuntime.stream(model, context, {
         ...streamOptions,
-        ...thinkingOff(model.api),
+        ...leastThinkingWithin(model, streamOptions.maxTokens ?? model.maxTokens),
       }) as AssistantMessageEventStream,
   };
 }

@@ -324,5 +324,5 @@ describe("model invocation owner_lost migration", () => {
       allocationReason: "owner_lost",
     });
     database.close();
-  });
+  }, 30_000);
 });

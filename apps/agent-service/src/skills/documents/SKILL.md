@@ -1,6 +1,8 @@
 ---
 name: documents
 description: 做 Word、Excel、PDF 文档或读 PDF 时使用：库和中日文字体已装好，给出命令、A4 模板和检查脚本。
+metadata:
+  himawari-title: 做文档
 ---
 
 # 做文档：Word、Excel、PDF

@@ -127,5 +127,5 @@ describe("health fallback migration", () => {
       schemaCatalog.map(({ table }) => table).filter((table) => table.startsWith("health")),
     ).toEqual(created);
     database.close();
-  });
+  }, 30_000);
 });

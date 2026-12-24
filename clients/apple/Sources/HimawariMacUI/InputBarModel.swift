@@ -219,9 +219,8 @@ final class InputBarModel {
     }
 
     var runningProcess: ProcessLine? {
-        guard let threadId, let chat = chat() else { return nil }
-        guard let run = chat.details[threadId]?.runs.last(where: { !ProcessLine.terminalRunStatuses.contains($0.status) }) else { return nil }
-        return chat.processLine(for: run.runId, in: threadId)
+        guard let threadId, let line = chat()?.newestLine(in: threadId), line.isUnderWay else { return nil }
+        return line
     }
 
     var queuedOffline: Bool {

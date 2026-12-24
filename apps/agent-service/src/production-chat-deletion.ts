@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   ApplicationPortError,
   type AttachedFileEvidence,
@@ -23,12 +24,19 @@ import {
   type ProductMemoryStatePort,
   planFileDeletion,
   planMemoryDeletion,
+  type RemovedSkillQuotes,
+  type RewrittenSkillEvidence,
+  type SkillDeletionPlan,
+  type SkillVersionEvidence,
   type ThreadCreateInput,
+  withoutSkillQuotes,
+  withSkillQuotes,
 } from "@himawari-agent/application";
 import type { ChatDeletionList } from "./chat-deletion-list-file.js";
 import { type ProductionChatFiles, placedPathsOfCard } from "./production-chat-files.js";
 import type { ProductionComputerTrash } from "./production-computer-tools.js";
 import { quoteFromOwnerMessage } from "./production-memory-candidates.js";
+import { parseSkillEvidence, type SkillEvidence } from "./production-skill-book.js";
 import { uploadedArtifact, uploadedFiles } from "./production-uploaded-files.js";
 
 export const CHAT_TRASH_RETENTION_DAYS = 7;
@@ -285,15 +293,17 @@ export class ProductionChatDeletion {
   ): Promise<void> {
     const { deletionId, messageIds, copyRefs, forgetMemories, deleteFiles } = input;
     const { evidence, plan, files, filePlan, uploadRefs } = await this.#plan(messageIds, input);
+    const requestedAt = times?.requestedAt ?? this.#options.clock.now();
+    const { skills, skillEvidence } = await this.#withoutQuotes(evidence, requestedAt);
     const selection = {
       ...this.#scope(),
       messageIds,
       copyRefs,
       memories: plan,
       files: filePlan,
+      skills,
     };
     const { bundle, digest } = await this.#options.store.collect(selection);
-    const requestedAt = times?.requestedAt ?? this.#options.clock.now();
     await this.#options.uploads.forget(uploadRefs);
     await this.#options.store.trash({
       ...selection,
@@ -305,10 +315,65 @@ export class ProductionChatDeletion {
       fileCount: files.length,
       digest,
       bundle: await this.#seal(`chat-deletion:${deletionId}`, bundle, requestedAt),
+      skillEvidence,
       emptyPayload: await this.#seal(EMPTY_REF, "", requestedAt),
       requestedAt,
       purgeAt: times?.purgeAt ?? new Date(Date.parse(requestedAt) + RETENTION_MS).toISOString(),
     });
+  }
+
+  async #withoutQuotes(
+    { scope, skills: versions }: ChatDeletionEvidence,
+    at: string,
+  ): Promise<{
+    readonly skills: SkillDeletionPlan;
+    readonly skillEvidence: readonly RewrittenSkillEvidence[];
+  }> {
+    const messageIds = new Set(scope.messageIds);
+    const removed: RemovedSkillQuotes[] = [];
+    const skillEvidence: RewrittenSkillEvidence[] = [];
+    for (const version of versions) {
+      const evidence = await this.#skillEvidence(version);
+      const { quotes, kept } = withoutSkillQuotes(evidence?.quotes ?? [], messageIds);
+      if (!evidence || quotes.length === 0) continue;
+      removed.push({ skillId: version.skillId, version: version.version, quotes });
+      skillEvidence.push(await this.#rewritten(version, { ...evidence, quotes: kept }, at));
+    }
+    return { skills: { versions, removed }, skillEvidence };
+  }
+
+  async #withQuotes(bundle: string, at: string): Promise<readonly RewrittenSkillEvidence[]> {
+    const { skills } = JSON.parse(bundle) as { readonly skills: SkillDeletionPlan["removed"] };
+    if (skills.length === 0) return [];
+    const versions = await this.#options.store.skillEvidence({ ...this.#scope(), since: null });
+    const skillEvidence: RewrittenSkillEvidence[] = [];
+    for (const { skillId, version, quotes } of skills) {
+      const current = versions.find((each) => each.skillId === skillId && each.version === version);
+      const evidence = current && (await this.#skillEvidence(current));
+      if (current && evidence)
+        skillEvidence.push(
+          await this.#rewritten(
+            current,
+            { ...evidence, quotes: withSkillQuotes(evidence.quotes, quotes) },
+            at,
+          ),
+        );
+    }
+    return skillEvidence;
+  }
+
+  async #skillEvidence({ evidenceRef }: SkillVersionEvidence): Promise<SkillEvidence | undefined> {
+    const stored = await this.#read(evidenceRef);
+    return stored === undefined ? undefined : parseSkillEvidence(stored);
+  }
+
+  async #rewritten(
+    version: SkillVersionEvidence,
+    evidence: SkillEvidence,
+    at: string,
+  ): Promise<RewrittenSkillEvidence> {
+    const ref = `skill-evidence:${randomUUID()}`;
+    return { ...version, payload: await this.#seal(ref, JSON.stringify(evidence), at) };
   }
 
   async #stopRounds(
@@ -363,12 +428,14 @@ export class ProductionChatDeletion {
     await this.settleMemories();
     const bundle = record.bundleRef === null ? undefined : await this.#read(record.bundleRef);
     if (bundle === undefined) throw deletionFailure("CHAT_DELETION_NOT_IN_TRASH");
+    const settledAt = this.#options.clock.now();
     const restored = await this.#options.store.restore({
       ...scope,
       deletionId,
       authority: this.#options.authority(),
       bundle,
-      settledAt: this.#options.clock.now(),
+      skillEvidence: await this.#withQuotes(bundle, settledAt),
+      settledAt,
     });
     await this.#settle();
     return restored;

@@ -543,6 +543,7 @@ export interface RuntimeCustomToolDescriptor {
   readonly parameters: JsonObject;
   readonly executionMode?: "parallel";
   readonly handleBound?: true;
+  readonly alwaysResident?: true;
   readonly contextRetention?: "keep";
   readonly showsWebPages?: true;
   readonly usedEveryRun?: true;

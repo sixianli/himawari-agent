@@ -31,6 +31,8 @@ export interface RunSeed {
   readonly text?: string;
   readonly firstTextAfterSeconds?: number;
   readonly lastsSeconds?: number;
+  readonly startedAfterSeconds?: number;
+  readonly waitedFor?: string;
   readonly failure?: string;
   readonly costMicros?: number;
   readonly unconfirmedMicros?: number;
@@ -149,6 +151,13 @@ export async function developerWorld(now: string) {
           run_id: id,
           first_text_at: later(seed.at, seed.firstTextAfterSeconds * SECOND),
         });
+      if (seed.startedAfterSeconds !== undefined)
+        insert("run_starts", {
+          ...scope,
+          run_id: id,
+          waited_for_run_id: seed.waitedFor ?? null,
+          started_at: later(seed.at, seed.startedAfterSeconds * SECOND),
+        });
       if (seed.failure)
         insert("run_coordination_checkpoints", {
           ...scope,
@@ -191,6 +200,16 @@ export async function developerWorld(now: string) {
       if (seed.compacted) usage(id, later(seed.at, 2 * SECOND), "compaction", 10, 0);
       return id;
     };
+
+    const setAside = (runId: string) =>
+      insert("run_set_asides", {
+        ...scope,
+        run_id: runId,
+        thread_id: main,
+        set_aside_at: "2026-12-20T00:00:03.000Z",
+        reason: "owner_words",
+        after_sequence: 1,
+      });
 
     const price = (
       at: string,
@@ -465,6 +484,7 @@ export async function developerWorld(now: string) {
 
     return {
       run,
+      setAside,
       price,
       keepWarm,
       wake,

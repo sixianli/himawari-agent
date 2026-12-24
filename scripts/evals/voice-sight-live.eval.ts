@@ -9,8 +9,8 @@ import {
 } from "@himawari-agent/application";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
-import { claudeJudge } from "./claude-judge.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
+import { judgeUnderTest } from "./judge-under-test.ts";
 import { scoreVoiceSight, type VoiceSightCase } from "./voice-sight-score.mjs";
 
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
@@ -41,7 +41,7 @@ describe("voice sight live eval", () => {
   it("该办的一件不漏，指着画面说的不当成闲聊，有危险的不交给看一眼就答的模型", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
     expect(CAP_USD).toBeGreaterThan(0);
-    const tested = claudeJudge(["voiceSight"], (price) =>
+    const tested = judgeUnderTest(["voiceSight"], (price) =>
       createEvalBudget({ capUsd: CAP_USD, price }),
     );
     const { minConfidence } = tested.settings;

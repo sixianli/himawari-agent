@@ -2,8 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
 import { schemaCatalog } from "../src/schema-catalog.ts";
+import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const AT = "2026-12-23T06:42:00.000Z";
 const TABLES = ["run_starts", "run_retries", "run_carried_words"] as const;
@@ -16,8 +16,7 @@ afterEach(async () => {
 async function seeded() {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-round-tables-"));
   directories.push(directory);
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
   database.exec(`
     INSERT INTO owners (id, revision) VALUES ('o', 0);
     INSERT INTO agents (id, owner_id, revision) VALUES ('a', 'o', 0);

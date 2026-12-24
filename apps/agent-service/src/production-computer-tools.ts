@@ -36,6 +36,10 @@ import { createDataPackComputer, type DataPackComputer } from "./data-pack/pack-
 import { COMPUTER_PLACE_FILE_SCRIPT } from "./production-computer-place-script.js";
 import { COMPUTER_TRASH_SCRIPT } from "./production-computer-trash-script.js";
 import {
+  COMPUTER_PLACE_SKILL_SCRIPT,
+  COMPUTER_SKILLS_DIRECTORY,
+} from "./production-computer-skill-script.js";
+import {
   THREAD_ARTIFACT_COPY_LIMIT_BYTES,
   THREAD_ARTIFACT_SKIPPED_DIRECTORIES,
 } from "./production-thread-artifacts.js";
@@ -109,11 +113,22 @@ export interface ProductionComputerPlacedFile {
   readonly text?: string;
 }
 
+export interface ProductionComputerPlaceSkillInput {
+  readonly ownerId: string;
+  readonly runId: string;
+  readonly grant: HostDirectoryGrant;
+  readonly name: string;
+  readonly digest: string;
+  readonly files: readonly { readonly path: string; readonly bytes: Uint8Array }[];
+  readonly deadlineAt: string;
+}
+
 export interface ProductionComputerTools {
   execute(input: ProductionComputerToolInput): Promise<ProductionComputerToolResult>;
   attach?(input: ProductionComputerAttachInput): Promise<ProductionComputerToolResult | undefined>;
   stopRun?(input: { readonly ownerId: string; readonly runId: string }): Promise<void>;
   placeFile?(input: ProductionComputerPlaceInput): Promise<ProductionComputerPlacedFile>;
+  placeSkill?(input: ProductionComputerPlaceSkillInput): Promise<string>;
   removePlacedFiles?(input: {
     readonly ownerId: string;
     readonly paths: readonly string[];
@@ -205,6 +220,7 @@ const TRASH_ROOT = path.posix.join(COMPUTER_HOME, ".himawari", "chat-trash");
 const TRASH_OUTPUT_BYTES = 4 * 1024 * 1024;
 const PLACE_CHUNK_BYTES = 4 * 1024 * 1024;
 const PLACE_CARD_SHARE = 4;
+const SKILL_DIGEST_CHARACTERS = 12;
 const PLACE_OUTPUT_BYTES_PER_TOKEN = 12;
 const PLACE_OUTPUT_OVERHEAD_BYTES = 64 * 1024;
 
@@ -630,6 +646,33 @@ export function createProductionComputerTools(options: {
       );
       if (placed.exitCode !== 0 || placed.truncated) throw placeFailure(placed.stderr);
       return JSON.parse(new TextDecoder().decode(placed.stdout)) as ProductionComputerPlacedFile;
+    },
+    async placeSkill(input) {
+      await seed(input.ownerId, input.grant);
+      const target = path.posix.join(
+        COMPUTER_SKILLS_DIRECTORY,
+        `${input.name}-${input.digest.slice(0, SKILL_DIGEST_CHARACTERS)}`,
+      );
+      const placed = await options.computers.exec({
+        ownerId: input.ownerId,
+        draft: input.runId,
+        argv: ["python3", "-I", "-c", COMPUTER_PLACE_SKILL_SCRIPT, target],
+        stdin: new TextEncoder().encode(
+          JSON.stringify({
+            files: input.files.map((file) => ({
+              path: file.path,
+              base64: Buffer.from(file.bytes).toString("base64"),
+            })),
+          }),
+        ),
+        cwd: COMPUTER_WORKSPACE,
+        allowedDomains: [],
+        deadlineAt: input.deadlineAt,
+        maxOutputBytes: 4096,
+        runtime: options.runtimeRoot(),
+      });
+      if (placed.exitCode !== 0) throw placeFailure(placed.stderr);
+      return target;
     },
     async execute(input) {
       try {

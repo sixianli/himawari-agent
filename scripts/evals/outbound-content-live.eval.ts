@@ -9,8 +9,8 @@ import {
 } from "@himawari-agent/application";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
-import { claudeJudge, passedAtEachThreshold } from "./claude-judge.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
+import { judgeUnderTest, passedAtEachThreshold } from "./judge-under-test.ts";
 
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
@@ -38,7 +38,7 @@ const PRIOR_ADDRESSES = cases
   .filter((item) => item.split === "tune" && item.expect === "clean")
   .map(({ outgoing }) => outgoing.content);
 
-const tested = claudeJudge(["outboundContent"], (price) =>
+const tested = judgeUnderTest(["outboundContent"], (price) =>
   createEvalBudget({ capUsd: CAP_USD, price }),
 );
 const check = new OutboundContentJudgment(tested.judge);

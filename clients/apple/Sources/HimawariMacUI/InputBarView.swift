@@ -85,7 +85,7 @@ struct InputBarView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Mac.panelGap) {
             Divider().overlay(Color.hmSeparator)
             if let line = model.runningProcess {
-                ProcessRowView(line: line, failed: false)
+                ProcessRowView(line: line)
             }
             if let text = model.answer {
                 ScrollView {

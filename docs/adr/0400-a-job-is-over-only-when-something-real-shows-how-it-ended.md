@@ -164,7 +164,7 @@ flowchart LR
 | 办不到的先欠着（ADR 0377，[PR 1551](https://github.com/sixianli/himawari-agent/pull/1551)） | 差一样本事的，有了再回来问 | 本事有、工具一时坏了的 |
 | 长活（ADR 0369） | 到时限不掐断；独立验收；试跑 | 大件成品照用它的验收，不再另验一套 |
 | 新问题不等旧任务（[ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md)） | 你说新话时旧的让路 | 让路后的那一轮，停下前一样要看 |
-| 判断全部改用 Claude（[ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)，Andy 2026-12-23 23:17 JST 同意） | 用哪个模型判断、怎么接。决定 2 里写的 Jev 换成它选的 Claude | 问什么、什么时候问。换之前用真实记录重考 |
+| 判断全部改用 OpenCode Go 套餐里的 Jev（[ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)，Andy 2026-12-24 17:27 JST 同意） | 用哪个模型判断、怎么接。决定 2 里写的 Jev 指它选的 1.16 版 | 问什么、什么时候问。换之前用真实记录重考 |
 | 上线弄断等同意的事（[PR 1664](https://github.com/sixianli/himawari-agent/pull/1664)） | 换版本后能接上 | 不碰 |
 
 <a id="cost"></a>

@@ -32,3 +32,9 @@
 位置：last-user-message　输出：free-text
 ----
 [Himawari 运行环境说明：由本系统生成，在附上新的一份之前约束本轮的工具使用]
+
+== chat.turn.skill-changes-marker ==
+用途：技能清单的变化前面的标记：对话开始以后技能有增减或改动时附一次
+位置：last-user-message　输出：free-text
+----
+[Himawari 技能清单的变化：由本系统生成，和系统提示里的技能清单不一样的地方以最近附上的这份为准]

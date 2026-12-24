@@ -1054,13 +1054,10 @@ export function inspectTestSource(source, filename) {
         if (target && /(?:^|\/)src\/.*\.[cm]?[jt]sx?$/u.test(target))
           recordHygiene("production-source-read", node);
       }
-      const callback = node.arguments.at(-1);
-      if (
-        names.length &&
-        node.arguments.length >= 2 &&
-        callback &&
-        (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))
-      ) {
+      const callback = node.arguments.findLast(
+        (argument) => ts.isArrowFunction(argument) || ts.isFunctionExpression(argument),
+      );
+      if (names.length && node.arguments.length >= 2 && callback) {
         declarations += 1;
         if (
           ["describe", "suite"].some((name) => names.includes(name)) &&

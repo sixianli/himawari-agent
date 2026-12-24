@@ -8,8 +8,8 @@ import {
 } from "@himawari-agent/application";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
-import { claudeJudge, passedAtEachThreshold } from "./claude-judge.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
+import { judgeUnderTest, passedAtEachThreshold } from "./judge-under-test.ts";
 
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
@@ -30,7 +30,9 @@ const { cases } = JSON.parse(
   readFileSync("test/fixtures/egress-submission-eval/dataset.json", "utf8"),
 ) as { readonly cases: readonly Case[] };
 
-const tested = claudeJudge(["webRequest"], (price) => createEvalBudget({ capUsd: CAP_USD, price }));
+const tested = judgeUnderTest(["webRequest"], (price) =>
+  createEvalBudget({ capUsd: CAP_USD, price }),
+);
 const check = new WebRequestJudgment(tested.judge);
 
 describe("egress submission live eval", () => {

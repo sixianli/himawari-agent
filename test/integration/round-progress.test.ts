@@ -32,6 +32,7 @@ import {
 } from "@himawari-agent/platform-node";
 import { ManualClock } from "@himawari-agent/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ProductionRoundRetry } from "../../apps/agent-service/src/production-round-retry.ts";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -236,8 +237,12 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
         payloads: () => payloads,
         protector,
       });
-    const gateway = (execution: ThreadExecutionProjection) =>
+    const gateway = (
+      execution: ThreadExecutionProjection,
+      retryRun?: ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]["retryRun"],
+    ) =>
       new ProductThreadGatewayAdapter({
+        ...(retryRun ? { retryRun } : {}),
         repository: threads,
         commands,
         queries: new ThreadQueryService(threads),
@@ -571,6 +576,75 @@ describe("[ADR-0395] every round tells which message it is for, when it really s
       if (lines.length === 2) abort.abort();
     }
     expect(lines).toEqual(["working", "queued"]);
+  });
+
+  it("[ADR-0395] tries a failed round again under the same words, adds no message, and puts one round in its place", async () => {
+    const f = await chat();
+    const said = await f.ask("看看明天的天气");
+    await f.claim(said.runId);
+    clock.advance(5_000);
+    await f.record(said.runId, "run.failed", { reasonCode: "MODEL_UNAVAILABLE" });
+    f.setStatus(said.runId, "failed");
+    const messages = async () =>
+      (await f.threads.listMessages(ownerId, agentId, f.threadId, 0, 50)).map(({ id }) => id);
+    expect(await messages()).toEqual([said.messageId]);
+
+    let woken = 0;
+    const execution = f.projection();
+    const again = new ProductionRoundRetry({
+      ownerId,
+      agentId,
+      threads: f.threads,
+      commands: f.commands,
+      modelSelection: async () => null,
+      wakeRuns: () => {
+        woken += 1;
+      },
+      clock,
+    });
+    const gateway = f.gateway(execution, (input) => again.retry(input));
+    const pressed = await f.put("thread-action:retry");
+    const press = (runId: RunId, times: number) =>
+      gateway.execute({
+        authentication: f.authentication,
+        command: f.envelope(
+          "command",
+          "thread.run.retry",
+          { threadId: f.threadId, runId, resultRef: pressed },
+          { messageId: `retry-press-${times}`, idempotencyKey: `retry-press-${times}` },
+        ) as never,
+      });
+    await press(said.runId, 1);
+    expect(woken).toBe(1);
+    expect(await messages()).toEqual([said.messageId]);
+    const [retried] = control
+      .prepare("SELECT run_id AS runId FROM run_retries WHERE retry_of_run_id = ?")
+      .all(said.runId) as { runId: RunId }[];
+    if (!retried) throw new Error("no round took its place");
+    expect(await f.progressOf(retried.runId, execution)).toMatchObject({
+      messageId: said.messageId,
+      forMessageId: said.messageId,
+      receivedAt: atSecond(5),
+      startedAt: null,
+      line: { kind: "working", doing: { activity: "preparing" } },
+    });
+    expect(await f.progressOf(said.runId, execution)).toMatchObject({
+      messageId: null,
+      forMessageId: null,
+    });
+
+    await expect(press(said.runId, 2)).resolves.toMatchObject({ kind: "conflict" });
+    expect(control.prepare("SELECT COUNT(*) AS total FROM run_retries").get()).toEqual({
+      total: 1,
+    });
+    f.setStatus(retried.runId, "failed");
+    await press(retried.runId, 3);
+    expect(control.prepare("SELECT DISTINCT message_id AS id FROM run_retries").all()).toEqual([
+      { id: said.messageId },
+    ]);
+    expect(control.prepare("SELECT COUNT(*) AS total FROM run_retries").get()).toEqual({
+      total: 2,
+    });
   });
 
   it("REVERSE: [ADR-0395] a round that is still going, finished or was stopped is not tried again, one whose result nobody knows is", async () => {

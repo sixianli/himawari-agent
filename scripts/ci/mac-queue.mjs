@@ -44,8 +44,8 @@ export async function macQueue({ repo, onlyPackages, api = ghApi }) {
       waiting.push(run.id);
   return {
     waiting,
-    suiteRunsNotStarted: runs.filter(
-      (run) => workflowOf(run) === SUITE_WORKFLOW && run.status === "queued",
-    ).length,
+    queuedSuiteRuns: runs
+      .filter((run) => workflowOf(run) === SUITE_WORKFLOW && run.status === "queued")
+      .map(({ id }) => String(id)),
   };
 }

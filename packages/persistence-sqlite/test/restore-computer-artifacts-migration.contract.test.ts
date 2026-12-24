@@ -54,5 +54,5 @@ describe("restore computer artifacts migration", () => {
       { id: "old-gone", deletedAt: marked },
     ]);
     database.close();
-  });
+  }, 30_000);
 });

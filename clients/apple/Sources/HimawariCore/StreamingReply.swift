@@ -42,7 +42,7 @@ public struct StreamingReply: Sendable, Equatable {
 public extension StreamingReply {
     func isSettled(in detail: ThreadDetail?) -> Bool {
         guard let run = detail?.runs.first(where: { $0.runId == runId }) else { return false }
-        return ProcessLine.terminalRunStatuses.contains(run.status)
+        return run.hasEnded
     }
 
     func isShown(in detail: ThreadDetail?) -> Bool {

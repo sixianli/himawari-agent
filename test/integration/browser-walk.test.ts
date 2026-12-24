@@ -29,6 +29,7 @@ const PAGES: Readonly<Record<string, string>> = {
   "links.invalid": `<title>l</title><a href="http://search.invalid/">elsewhere</a><p>${WORDS}</p>`,
   "poster.invalid": `<title>p</title><p>${WORDS}</p>`,
   "covered.invalid": `<title>c</title><input aria-label="Search"><p>${WORDS}</p><div style="position:fixed;inset:0;background:#8888">sign in first</div>`,
+  "banner.invalid": `<meta name="viewport" content="width=device-width"><title>b</title><div style="height:560px"></div><input aria-label="Search"><p style="height:1500px">${WORDS}</p><div style="position:fixed;left:0;right:0;bottom:0;height:65%;background:#8888">may we use cookies</div>`,
   "slow.invalid": `<title>h</title><a href="http://late.invalid/">elsewhere</a><p>${WORDS}</p>`,
   "white.invalid": "<title>w</title><body></body>",
 };
@@ -184,6 +185,15 @@ describe("the walk that uses the browser the way the phone does", () => {
         tapsAreLost = false;
       });
       expect(slow).toMatchObject({ ok: true, phase: "shown", touch: "untried" });
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261224-ugnp] brings the field it asks the owner to touch out from under a banner",
+    async () => {
+      const [banner] = await visits("banner.invalid");
+      expect(banner).toMatchObject({ ok: true, phase: "shown", touch: "typed" });
     },
     CALL_MS,
   );

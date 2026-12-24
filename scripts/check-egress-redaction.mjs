@@ -73,6 +73,7 @@ export const SENSITIVE_RULE_SIGNATURES = Object.freeze([
 
 export const EGRESS_PATTERNS = Object.freeze([
   { name: "model stream call", pattern: /\bmodelRuntime\.stream\(/u },
+  { name: "classifier call", pattern: /pi-ai\/api\/(?:typesafe-system-one|openai-decisions)/u },
   { name: "embeddings request", pattern: /\/embeddings`|\/embeddings["']/u },
   { name: "chat completions request", pattern: /\/chat\/completions["'`]/u },
 ]);
@@ -81,7 +82,7 @@ export const ALLOWED_EGRESS_FILES = Object.freeze(
   new Map([
     ["packages/runtime-pi/src/pi-model-transport.ts", ["model stream call"]],
     ["packages/runtime-pi/src/picture-glance.ts", ["model stream call"]],
-    ["packages/runtime-pi/src/pi-judge.ts", ["model stream call"]],
+    ["packages/runtime-pi/src/pi-judge.ts", ["classifier call"]],
     ["packages/memory-engine/src/embedding.ts", ["embeddings request"]],
     ["apps/agent-service/src/production-project-model-relay.ts", ["chat completions request"]],
     ["packages/platform-node/src/local-onnx-embedding.ts", ["embeddings request"]],

@@ -768,3 +768,108 @@ describe("[ADR-0375] choosing whole days", () => {
     expect(left()).toEqual(["owner-3", "agent-3"]);
   });
 });
+
+describe("[ADR-0375] the owner's words a skill was written from", () => {
+  const quoteOf = (messageId: string, text: string) => ({
+    text,
+    messageId,
+    runId: null,
+    saidAt: now,
+  });
+
+  async function learn(quotes: readonly ReturnType<typeof quoteOf>[]) {
+    now = new Date(Date.parse(now) + 1_000).toISOString();
+    const evidence = {
+      reason: "周报每周都要写",
+      quotes,
+      externalOrigins: [],
+      before: null,
+    };
+    for (const [ref, text] of [
+      ["skill-content", "先列本周做完的事"],
+      ["skill-evidence", JSON.stringify(evidence)],
+    ] as const)
+      await payloads().put(
+        await protector.protect({
+          ...scope,
+          ref,
+          contentType: "application/json",
+          dataClassification: "private",
+          plaintext: new TextEncoder().encode(text),
+          createdAt: now,
+        }),
+      );
+    sql((connection) => {
+      connection
+        .prepare(
+          `INSERT INTO owner_skills (id, owner_id, agent_id, name, enabled, revision, created_at,
+            updated_at) VALUES ('skill', ?, ?, 'weekly-report', 1, 1, ?, ?)`,
+        )
+        .run(OWNER_ID, AGENT_ID, now, now);
+      connection
+        .prepare(
+          `INSERT INTO owner_skill_versions (skill_id, version, content_ref, digest, source,
+            evidence_ref, run_id, tool_call_id, created_at)
+          VALUES ('skill', 1, 'skill-content', ?, 'owner_asked', 'skill-evidence', 'run-learn', 'call', ?)`,
+        )
+        .run("0".repeat(64), now);
+    });
+    return evidence;
+  }
+
+  const evidenceNow = async () => {
+    const ref = sql((connection) =>
+      connection.prepare("SELECT evidence_ref FROM owner_skill_versions").pluck().get(),
+    ) as string;
+    return JSON.parse((await read(ref)) ?? "null");
+  };
+
+  const removeAs = (deletionId: string, messageId: string) =>
+    deletion.delete({
+      deletionId,
+      messageIds: [messageId],
+      forgetMemories: true,
+      deleteFiles: true,
+    });
+
+  it("go with the round and come back with it, and the skill stays", async () => {
+    const kept = await say("周报用三段写", "好");
+    const gone = await say("周报里别提 zyxquartz", "好");
+    const evidence = await learn([
+      quoteOf(gone, "别提 zyxquartz"),
+      quoteOf(kept, "用三段写"),
+      quoteOf(gone, "周报里"),
+    ]);
+    await remove(gone);
+    expect(await evidenceNow()).toEqual({ ...evidence, quotes: [evidence.quotes[1]] });
+    expect(await read("skill-evidence")).toBeUndefined();
+    await deletion.restore("deletion");
+    expect(await evidenceNow()).toEqual(evidence);
+    await removeAs("again", gone);
+    await deletion.purge("again");
+    expect(await everywhere("zyxquartz")).toEqual([]);
+    expect(await read("skill-content")).toBe("先列本周做完的事");
+  });
+
+  it("come back only for the round that was put back", async () => {
+    const first = await say("周报里别提 zyxquartz", "好");
+    const second = await say("周报发给 qwvbarium", "好");
+    const evidence = await learn([quoteOf(first, "zyxquartz"), quoteOf(second, "qwvbarium")]);
+    await removeAs("first", first);
+    await removeAs("second", second);
+    expect((await evidenceNow()).quotes).toEqual([]);
+    await deletion.restore("first");
+    expect((await evidenceNow()).quotes).toEqual([evidence.quotes[0]]);
+    await deletion.restore("second");
+    expect((await evidenceNow()).quotes).toHaveLength(2);
+    expect((await evidenceNow()).quotes).toEqual(expect.arrayContaining([...evidence.quotes]));
+  });
+
+  it("do not stop the round from coming back when the skill was deleted meanwhile", async () => {
+    const message = await say("周报里别提 zyxquartz", "好");
+    await learn([quoteOf(message, "zyxquartz")]);
+    await remove(message);
+    sql((connection) => connection.prepare("DELETE FROM owner_skills").run());
+    await expect(deletion.restore("deletion")).resolves.toMatchObject({ state: "restored" });
+  });
+});

@@ -63,10 +63,10 @@ public enum BubbleLayout {
                 gap = .underItsStep
             } else if entry.speaker == nil {
                 gap = lastSpeaker == .her ? .aroundStep : .newSpeaker
-            } else if entries[index - 1].speaker == nil {
+            } else if entries[index - 1].speaker == nil, entry.speaker != .owner {
                 gap = .aroundStep
             } else {
-                gap = entry.speaker == lastSpeaker ? .inGroup : .newSpeaker
+                gap = entry.speaker == entries[index - 1].speaker ? .inGroup : .newSpeaker
             }
             if let speaker = entry.speaker {
                 lastSpeaker = speaker
@@ -82,11 +82,7 @@ public enum BubbleLayout {
         for (index, entry) in entries.enumerated() {
             guard entry.speaker != nil, let at = entry.at else { continue }
             let startsSection = previousAt.map { at.timeIntervalSince($0) >= timeGap || !calendar.isDate(at, inSameDayAs: $0) } ?? true
-            if startsSection {
-                var anchor = index
-                while anchor > 0, entries[anchor - 1].speaker == nil { anchor -= 1 }
-                times[anchor] = at
-            }
+            if startsSection { times[index] = at }
             previousAt = at
         }
         return times

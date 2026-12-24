@@ -573,6 +573,8 @@ function vitestRunner(workers) {
           "run",
           "--config",
           "vitest.workspace.ts",
+          "--experimental.fsModuleCache",
+          `--experimental.fsModuleCachePath=${lane}-translated`,
           "--reporter=json",
           `--outputFile=${output}`,
           "--passWithNoTests",

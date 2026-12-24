@@ -38,6 +38,7 @@ extension M {
             text("聊天", ja: "聊天（チャット）", en: "聊天 (chats)"),
             text("照片和文件", ja: "照片和文件（写真とファイル）", en: "照片和文件 (photos and files)"),
             text("做过的事", ja: "做过的事（やったこと）", en: "做过的事 (things done)"),
+            text("技能", ja: "技能（スキル）", en: "技能 (skills)"),
             text("Himawari 的邮箱", ja: "Himawari 的邮箱（Himawari のメール）", en: "Himawari 的邮箱 (Himawari's mail)"),
             text("记忆和规则", ja: "记忆和规则（記憶とルール）", en: "记忆和规则 (memories and rules)"),
             text("没放进去的", ja: "没放进去的（入れなかったもの）", en: "没放进去的 (left out)"),

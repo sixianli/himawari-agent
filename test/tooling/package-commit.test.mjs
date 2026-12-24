@@ -17,6 +17,7 @@ const now = Date.parse("2026-12-23T20:30:00Z");
 const hoursAgo = (hours) => new Date(now - hours * 3_600_000).toISOString();
 let directory;
 let commits;
+let commit;
 beforeEach(() => {
   directory = mkdtempSync(path.join(tmpdir(), "package-commit-"));
   const git = (...args) =>
@@ -28,7 +29,7 @@ beforeEach(() => {
   git("init", "--quiet", "-b", "main");
   git("config", "user.name", "t");
   git("config", "user.email", "t@example.com");
-  const commit = (file, text) => {
+  commit = (file, text) => {
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
     writeFileSync(path.join(directory, file), text);
     git("add", "-A");
@@ -122,6 +123,22 @@ describe("这次出哪个提交（ADR 0373 决定 4）", () => {
       why: "newest-green",
     });
     expect(await choose({ rounds: [red] })).toMatchObject({ commit: "head" });
+  });
+
+  it.each([
+    ["界面测试", "clients/apple/App/UITests/PageTests.swift", false],
+    ["单元测试", "clients/apple/Tests/HimawariCoreTests/PageTests.swift", false],
+    ["检查脚本", "clients/apple/scripts/check-changelog-fragments.mjs", false],
+    ["端到端测试的后端", "test/ios-e2e/backend.ts", false],
+    ["App 的代码", "clients/apple/Sources/HimawariChat/Page.swift", true],
+    ["名字是中文的 App 文件", "clients/apple/Sources/HimawariChat/Resources/向日葵.json", true],
+    ["App 的工程文件", "clients/apple/App/Himawari.xcodeproj/project.pbxproj", true],
+    ["App 用的外部代码的版本", "clients/apple/Package.resolved", true],
+  ])("上一个包之后只改了%s：每日包出不出跟着它进不进安装包", async (_name, file, client) => {
+    commit("clients/apple/App/Himawari.xcodeproj/project.pbxproj", "1");
+    commits.packaged = commit("clients/apple/Package.swift", "let package = Package()");
+    commits.head = commit(file, "2");
+    expect(await choose({ packaged: "packaged" })).toMatchObject({ client });
   });
 
   it("最新的 main 和全绿的那次只差文档，就出最新的", async () => {

@@ -21,11 +21,12 @@ import {
   PROJECT_PI_INSTRUCTIONS,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
-import type {
-  ModelResponse,
-  PiModelBinding,
-  PiModelBindingPort,
-  RemotePiToolResult,
+import {
+  leastThinkingLevel,
+  type ModelResponse,
+  type PiModelBinding,
+  type PiModelBindingPort,
+  type RemotePiToolResult,
 } from "@himawari-agent/runtime-pi";
 import type { ProjectLine, UserComputers } from "@himawari-agent/runtime-sandbox/computers";
 import type { AcceptanceEvidence, ProductionAcceptance } from "./production-acceptance.js";
@@ -234,7 +235,7 @@ export class ProductionProjects {
       {
         ...(check ? { check } : {}),
         model: projectPiModel(binding),
-        thinkingLevel: request.thinkingLevel ?? "off",
+        thinkingLevel: request.thinkingLevel ?? leastThinkingLevel(binding.model),
         instructions: `${(check ? PROJECT_CHECK_INSTRUCTIONS : PROJECT_PI_INSTRUCTIONS).text}\n\n${EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE}`,
       },
     );
@@ -267,12 +268,18 @@ export class ProductionProjects {
     const over = (request: RuntimeRequest) => this.#lineOver(request);
     const isLine = async (request: RuntimeRequest) =>
       (await this.lineOf(request.threadId)) !== undefined;
+    const { models } = this.#options;
     return {
-      async *run(request) {
-        if (!(await isLine(request))) {
-          yield* chat.run(request);
+      async *run(asked) {
+        if (!(await isLine(asked))) {
+          yield* chat.run(asked);
           return;
         }
+        const request: RuntimeRequest = {
+          ...asked,
+          thinkingLevel:
+            asked.thinkingLevel ?? leastThinkingLevel((await models.resolve(asked.modelRef)).model),
+        };
         lines.add(request.runId);
         try {
           for await (const event of remote.run(request)) {

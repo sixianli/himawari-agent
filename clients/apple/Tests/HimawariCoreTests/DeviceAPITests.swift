@@ -179,7 +179,7 @@ import Testing
             RecalledConversation(day: "2026-11-18", conversationId: "thread-books", sequence: 1, preview: "推荐一本好看的科幻小说"),
             RecalledConversation(day: "2026-11-20", conversationId: "thread-trip", sequence: 4, preview: "下周去京都", files: [.init(name: "行程.png", kind: "image")]),
         ])
-        #expect(ProcessLine.steps(from: decoded).map(\.id) == ["c3"])
+        #expect(ProcessStep.all(in: decoded).map(\.id) == ["c3"])
         let withoutRecall = Array(decoded.filter { $0.name != "conversation.recall" })
         #expect(RecalledConversation.used(in: withoutRecall).isEmpty)
         let older = ExecutionRecord(id: "r1", sequence: 1, itemId: "i1", kind: .tool, phase: .completed, name: "search", occurredAt: Date(timeIntervalSince1970: 0))

@@ -400,6 +400,25 @@ describe("有人在等 Mac 就让（ADR 0373 决定 2）", () => {
     expect(await at.next()).toBe("started 1, already on their way 1");
   });
 
+  it("[I-261225-53to] 已经领了一份、还在排队等 Mac 的运行只算一次，第二台 Mac 照样派：12-25 01:52 两份前后脚跑完，只接着开了一份", async () => {
+    const at = world({ parts: [[a], [b], [c], [d]] });
+    await built(at);
+    const [one, two] = [await at.take(), await at.take()];
+    await at.finish(two, passed([b]));
+    at.lose(two, { conclusion: "success" });
+    expect(await at.next()).toBe("started 1, already on their way 0");
+    const three = await at.take();
+    expect(three.id).toBe("part-3");
+    at.add(Number(three.run), SUITE_WORKFLOW, [at.mac("main-iphone/tests", "queued")], {
+      status: "queued",
+      event: "workflow_dispatch",
+    });
+    await at.finish(one, passed([a]));
+    at.lose(one, { conclusion: "success" });
+    expect(await at.next()).toBe("started 1, already on their way 0");
+    expect((await at.take()).id).toBe("part-4");
+  });
+
   it("夜里那轮不让 PR 检查，只让出包；过了出包的点就和白天一样", async () => {
     const at = world({ parts: [[a], [b], [c]] });
     const build = await at.take({ nightly: true });
@@ -451,6 +470,23 @@ describe("什么时候开新的一轮", () => {
     expect(await at.take({ head: suite })).toMatchObject({ id: "build-1" });
     expect(at.plans).toHaveLength(2);
     expect(at.state().rounds.at(-1)).toMatchObject({ sha: at.head, state: "undecided" });
+  });
+
+  it.each([
+    "main-iphone-turns.mjs",
+    "main-iphone-claim.mjs",
+    "main-iphone-locate.mjs",
+    "main-iphone-settle.mjs",
+    "main-iphone-state.mjs",
+    "mac-queue.mjs",
+  ])("只改了派机器、认领、定位或登记的 %s，测到一半的这轮接着测，测完的份不作废", async (file) => {
+    const at = world({ parts: [[a], [b]] });
+    await built(at);
+    await at.finish(await at.take(), passed([a]));
+    const newer = at.commit(`scripts/ci/${file}`, "2");
+    expect(await at.take({ head: newer })).toMatchObject({ id: "part-2" });
+    expect(at.round().head).toBe(at.head);
+    expect(at.plans).toHaveLength(1);
   });
 
   it("每晚那次总是从头开一轮，旧的那轮还在跑的份交回来也不算进新的一轮", async () => {

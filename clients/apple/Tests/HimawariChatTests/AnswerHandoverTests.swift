@@ -103,7 +103,7 @@ struct AnswerHandoverTests {
         let chat = try chat(server)
         chat.texts["text:q1"] = "帮我排一下"
         chat.details["t"] = try detail("running", messages: [asked])
-        chat.streaming["t"] = try written(answer)
+        chat.streaming["t"] = [try written(answer)]
         #expect(chat.showsStreaming(in: "t"))
 
         chat.details["t"] = try detail("completed", messages: [asked])
@@ -130,7 +130,7 @@ struct AnswerHandoverTests {
         let chat = try chat(server)
         chat.texts["text:q1"] = "帮我排一下"
         chat.details["t"] = try detail("running", messages: [asked])
-        chat.streaming["t"] = try written(answer)
+        chat.streaming["t"] = [try written(answer)]
 
         let first = Task { await chat.load("t") }
         await server.untilTextsAreAsked()

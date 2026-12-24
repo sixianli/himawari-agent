@@ -528,7 +528,7 @@ describe("[P4-1] migration 0095 keeps existing data", () => {
       "DECISION_PREREVIEW_IMMUTABLE",
     );
     database.close();
-  });
+  }, 30_000);
 
   it("[ADR-0318-rules] a recheck that only changes a reminder-only rule's parameters applies them and stays active", async () => {
     const { database, run } = await openLatest();

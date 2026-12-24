@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   type JudgmentKind,
   type JudgmentPort,
@@ -15,11 +16,12 @@ import {
 } from "./eval-budget.mjs";
 
 const PRODUCTION = "scripts/delivery-mode/instances/andy-production.json";
-const ANTHROPIC = process.env["EVAL_BASE_URL"] ?? "https://api.anthropic.com/v1";
+const PLAN = process.env["EVAL_JUDGE_BASE_URL"] ?? "https://opencode.ai/inference/go/systemone/v1";
 const STAND_IN = "http://127.0.0.1/v1";
-const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
+const API_KEY = process.env["EVAL_JUDGE_API_KEY"]?.trim() || "proxy-injected";
 const CONTEXT_WINDOW = 200_000;
-const MAXIMUM_OUTPUT_TOKENS = 32_768;
+const MOST_ANSWER_TOKENS = 4_096;
+const BETWEEN_REQUESTS_MS = 200;
 const THRESHOLDS = [0, 700, 800, 900, 950];
 
 export interface JudgmentUnderTest {
@@ -36,72 +38,49 @@ function settingsUnderTest(kind: JudgmentKind): JudgmentSettings {
   };
   const production = configTargets.judgments[kind];
   const tried = JSON.parse(process.env["EVAL_JUDGMENT"] || "{}") as Partial<JudgmentSettings>;
-  const model = process.env["EVAL_MODEL"];
-  const { modelRef, reasonFirst, minConfidence, timeoutMs } = {
+  const model = process.env["EVAL_JUDGE_MODEL"];
+  const { modelRef, minConfidence, timeoutMs } = {
     ...production,
     ...tried,
-    ...(model ? { modelRef: `magpie:claude-2/${model}` } : {}),
+    ...(model ? { modelRef: `magpie:jev/${model}` } : {}),
   };
-  if (
-    modelRef === undefined ||
-    reasonFirst === undefined ||
-    minConfidence === undefined ||
-    timeoutMs === undefined
-  )
+  if (modelRef === undefined || minConfidence === undefined || timeoutMs === undefined)
     throw new Error(`EVAL_JUDGMENT_NOT_CONFIGURED ${kind}`);
-  return { modelRef, reasonFirst, minConfidence, timeoutMs };
+  return { modelRef, minConfidence, timeoutMs };
 }
 
 interface Spending {
   readonly budget: EvalBudget;
   readonly price: EvalPrice;
   readonly waits: number[];
+  nextAt: number;
   over?: EvalBudgetExceeded;
 }
 
-interface AskedBody {
-  thinking?: { type?: string };
-  system?: string | readonly Readonly<Record<string, unknown>>[];
-}
-
-function payForTheQuestionOnce({ system }: AskedBody): NonNullable<AskedBody["system"]> {
-  const blocks = typeof system === "string" ? [{ type: "text", text: system }] : (system ?? []);
-  return blocks.map((block, index) =>
-    index === blocks.length - 1 ? { ...block, cache_control: { type: "ephemeral" } } : block,
-  );
-}
-
-function anthropicFetch(spending: Spending): typeof fetch {
+function planFetch(spending: Spending): typeof fetch {
   const { budget, price, waits } = spending;
-  let thinkingOff = "disabled";
   return async (input, init) => {
-    const send = async (off: string) => {
-      const body = JSON.parse(String(init?.body)) as AskedBody;
-      body.system = payForTheQuestionOnce(body);
-      if (body.thinking?.type === "disabled") body.thinking = { type: off };
-      const started = performance.now();
-      const response = await budgetedFetch(
-        budget,
-        String(input).replace(STAND_IN, ANTHROPIC),
-        { ...init, body: JSON.stringify(body) },
-        { price },
-      ).catch((error: Error) => {
-        if (error instanceof EvalBudgetExceeded) spending.over = error;
-        throw error;
-      });
-      if (response.ok) waits.push(Math.round(performance.now() - started));
-      return response;
-    };
-    const tried = thinkingOff;
-    const first = await send(tried);
-    if (tried !== "disabled" || first.status !== 400) return first;
-    if (!/thinking/u.test(await first.clone().text())) return first;
-    thinkingOff = "between_tools";
-    return send(thinkingOff);
+    const body = JSON.parse(String(init?.body)) as { model: string };
+    body.model = body.model.slice(body.model.lastIndexOf("/") + 1);
+    const now = performance.now();
+    const started = Math.max(now, spending.nextAt);
+    spending.nextAt = started + BETWEEN_REQUESTS_MS;
+    await sleep(started - now);
+    const response = await budgetedFetch(
+      budget,
+      String(input).replace(STAND_IN, PLAN),
+      { ...init, body: JSON.stringify(body) },
+      { price, maxOutputTokens: MOST_ANSWER_TOKENS },
+    ).catch((error: Error) => {
+      if (error instanceof EvalBudgetExceeded) spending.over = error;
+      throw error;
+    });
+    if (response.ok) waits.push(Math.round(performance.now() - started));
+    return response;
   };
 }
 
-export function claudeJudge(
+export function judgeUnderTest(
   kinds: readonly JudgmentKind[],
   budgetAt: (price: EvalPrice) => EvalBudget,
 ): JudgmentUnderTest {
@@ -112,10 +91,10 @@ export function claudeJudge(
   const [modelRef] = refs;
   if (refs.size !== 1 || modelRef === undefined) throw new Error("EVAL_ONE_MODEL_AT_A_TIME");
   const model = modelRef.slice(modelRef.lastIndexOf("/") + 1);
-  const price = JSON.parse(process.env["EVAL_MODEL_COST"] ?? "null") as EvalPrice | null;
-  if (price === null) throw new Error("EVAL_MODEL_COST_REQUIRED");
+  const price = JSON.parse(process.env["EVAL_JUDGE_MODEL_COST"] ?? "null") as EvalPrice | null;
+  if (price === null) throw new Error("EVAL_JUDGE_MODEL_COST_REQUIRED");
   const budget = budgetAt(price);
-  const spending: Spending = { budget, price, waits: [] };
+  const spending: Spending = { budget, price, waits: [], nextAt: 0 };
   const models = new ConfiguredPiModelBindingPort({
     descriptors: [
       {
@@ -127,14 +106,12 @@ export function claudeJudge(
         version: "v1",
         name: model,
         api: "openai-completions",
-        nativeApi: "anthropic-messages",
         baseUrl: STAND_IN,
-        reasoning: true,
-        thinkingLevels: ["low", "medium", "high"],
+        reasoning: false,
         input: ["text"],
         cost: price,
         contextWindow: CONTEXT_WINDOW,
-        maxTokens: MAXIMUM_OUTPUT_TOKENS,
+        maxTokens: MOST_ANSWER_TOKENS,
         capabilities: ["text"],
         disclosure: "external_remote",
         secretRequirement: {
@@ -160,7 +137,7 @@ export function claudeJudge(
         sign: (key, message) => Uint8Array.from([...key, ...new TextEncoder().encode(message)]),
       }),
       judgments,
-      fetch: anthropicFetch(spending),
+      fetch: planFetch(spending),
     }),
     described: () => {
       const sorted = spending.waits.toSorted((left, right) => left - right);

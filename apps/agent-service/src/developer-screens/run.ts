@@ -54,6 +54,7 @@ export const MATERIALS: Readonly<Record<string, string>> = {
   time: "时间",
   "memory-snapshot": "记忆清单",
   "memory-changes": "记忆变化",
+  "skill-changes": "技能的变化",
   memory: "找到的记忆",
   "owner-rules": "你定的规则",
   "owner-profile": "用户概况",
@@ -80,6 +81,7 @@ const RESULTS: Readonly<Record<string, string>> = {
 const SWATCH: Readonly<Record<Span["kind"], Swatch>> = {
   model: "model",
   tool: "tool",
+  queue: "wait",
   prep: "prep",
   wait: "wait",
 };
@@ -388,8 +390,6 @@ export function contextBlock(
   ];
 }
 
-const PART_NAMES = { tool: "用工具", prep: "排队和准备" } as const;
-
 function resultLabel(input: RunScreenInput): { label: string; body: string } {
   const status = input.fact?.status ?? "";
   if (input.view.active) return { label: "结果 · 还在跑", body: input.answer ?? "—" };
@@ -408,9 +408,17 @@ function split(input: RunScreenInput) {
       .filter((span) => span.kind === kind)
       .reduce((sum, span) => sum + spanMs(span, input.view), 0);
   return [
-    { swatch: "model" as const, name: "模型", ms: of("model") },
-    { swatch: "tool" as const, name: "工具", ms: of("tool") },
-    { swatch: "prep" as const, name: "准备", ms: of("prep") },
+    { swatch: "model" as const, name: "模型", mostly: "等模型", ms: of("model") },
+    { swatch: "tool" as const, name: "工具", mostly: "用工具", ms: of("tool") },
+    {
+      swatch: "prep" as const,
+      name: "准备",
+      mostly: input.view.detail.startedAt === null ? "排队和准备" : "准备",
+      ms: of("prep"),
+    },
+    ...(input.view.detail.waitedFor
+      ? [{ swatch: "wait" as const, name: "排队", mostly: "排队", ms: of("queue") }]
+      : []),
   ];
 }
 
@@ -426,9 +434,10 @@ function mostly(input: RunScreenInput): string | null {
   const compacting = input.view.spans
     .filter((span) => span.call?.purpose === "compaction")
     .reduce((sum, span) => sum + spanMs(span, input.view), 0);
-  const parts = split(input).map(({ swatch, ms }) =>
-    swatch === "model" ? { name: "等模型", ms: ms - compacting } : { name: PART_NAMES[swatch], ms },
-  );
+  const parts = split(input).map(({ swatch, mostly: name, ms }) => ({
+    name,
+    ms: swatch === "model" ? ms - compacting : ms,
+  }));
   const most = [...parts, { name: "压缩以前的对话", ms: compacting }].sort(
     (left, right) => right.ms - left.ms,
   )[0];
@@ -688,7 +697,9 @@ export function stepScreen(context: ScreenContext): DeveloperBlock[] {
             ? "工具调用"
             : span.kind === "wait"
               ? "等你批准"
-              : "准备",
+              : span.kind === "queue"
+                ? "排队"
+                : "准备",
       valueTone: "ink",
     },
     { key: "开始于", value: `第 ${duration(activeAt(runView, span.start))}`, valueTone: "ink" },
@@ -697,6 +708,9 @@ export function stepScreen(context: ScreenContext): DeveloperBlock[] {
       value: duration(span.kind === "wait" ? span.end - span.start : spanMs(span, runView)),
       valueTone: "ink",
     },
+    ...(span.kind === "queue" && span.sub
+      ? [{ key: "原因", value: span.sub, valueTone: "ink" as const }]
+      : []),
   ];
   const call = span.call;
   if (call) {

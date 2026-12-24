@@ -19,6 +19,7 @@ export type ChatContentHandling =
   | { readonly handling: "rebuilt"; readonly from: "messages" | "memories" }
   | { readonly handling: "with-memory" }
   | { readonly handling: "with-files" }
+  | { readonly handling: "with-skill" }
   | { readonly handling: "kept"; readonly because: KeptReason };
 
 export type KeptReason =
@@ -68,7 +69,10 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   run_coordination_worker_results: follows("run_coordination_checkpoints"),
   run_message_folds: follows("thread_messages"),
   message_urgency: follows("thread_messages"),
-  ...all("run_retries run_carried_words chat_app_messages", follows("thread_messages")),
+  ...all(
+    "run_retries run_carried_words chat_app_messages owed_requests",
+    follows("thread_messages"),
+  ),
   thread_search_projection: follows("thread_messages"),
   ...all(
     `sandbox_jobs sandbox_execution_records execution_environment_calls`,
@@ -150,11 +154,13 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     { handling: "with-memory" },
   ),
   thread_artifacts: { handling: "with-files" },
+  owner_skill_versions: { handling: "with-skill" },
   model_request_texts: { handling: "kept", because: "sent-prompt-parts" },
   thread_prompt_bundles: { handling: "kept", because: "sent-prompt-parts" },
   ...kept(
     "done-for-the-owner",
-    "scheduled_jobs projects project_repositories project_orders own_mails own_mail_files",
+    `scheduled_jobs projects project_repositories project_orders own_mails own_mail_files
+    owner_skills owed_things owed_changes`,
   ),
   ...kept(
     "deletion-record",
@@ -169,7 +175,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     capability_handles authorization_reservations authorization_usage
     governance_mutation_receipts command_results job_occurrences deletion_tombstones
     recovery_points backup_restore_markers storage_health_samples service_heartbeats
-    service_processes service_release_starts machine_samples app_reports app_scroll_hitches
+    service_processes service_release_starts skill_reads abilities owed_asks owed_reviews machine_samples app_reports app_scroll_hitches
     ledger_observation_start ledger_observation_checks observation_events real_eval_runs
     limit_usage own_mail_months own_mail_submissions own_mail_reads chat_app_turns chat_app_deliveries memory_number_counters sensitive_interceptions web_push_outbox web_push_attempts
     web_push_feedback web_push_cursors background_work_activities notification_action_tokens
@@ -218,6 +224,6 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     "fixed-lists",
     `decision_ledger_kinds decision_ledger_outcomes memory_change_batch_kinds
     memory_change_batch_rule_actions memory_change_flag_kinds model_usage_purposes
-    paired_device_kinds paired_device_release_channels thread_artifact_sources`,
+    owner_skill_sources paired_device_kinds paired_device_release_channels thread_artifact_sources`,
   ),
 });

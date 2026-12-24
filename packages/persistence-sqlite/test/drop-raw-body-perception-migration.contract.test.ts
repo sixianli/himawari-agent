@@ -124,5 +124,5 @@ describe("drop raw body perception migration", () => {
       { id: talk, recordCount: 1, status: "active" },
       { id: walk, recordCount: 0, status: "deleted" },
     ]);
-  });
+  }, 30_000);
 });

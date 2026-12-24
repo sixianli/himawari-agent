@@ -6,6 +6,7 @@ import type {
   AssistantMessageEvent,
   AssistantMessageEventStream,
   CacheRetention,
+  ClassifierModel,
   Context,
   Message,
   Model,
@@ -161,6 +162,7 @@ import { createPiOperationsFromGovernedHostPort } from "./governed-host-operatio
 import { lastSummaryId } from "./history-kept-since.js";
 import { planIdleCompaction, requestAfterCompaction } from "./idle-compaction.js";
 import { memorySnapshotAfterCompaction, splitMemorySnapshot } from "./memory-snapshot-block.js";
+import { leastThinkingLevel } from "./model-presentation.js";
 import { himawariBuiltinToolText } from "./pi-builtin-tool-text.js";
 import { nativeHistoryMessages } from "./pi-native-history.js";
 import {
@@ -191,6 +193,7 @@ import {
   runtimeEnvironmentAfterCompaction,
   splitRuntimeEnvironment,
 } from "./runtime-environment-block.js";
+import { skillChangesToAttach } from "./skill-changes.js";
 import {
   carriesToolActivity,
   processIconsSection,
@@ -332,6 +335,15 @@ export interface ModelResponse extends ProviderResponse {
 
 export interface PiModelBindingPort {
   resolve(modelRef: string): Promise<PiModelBinding>;
+}
+
+export interface PiClassifierBinding {
+  readonly model: ClassifierModel<"typesafe-system-one">;
+  readonly resolveSecret: () => Promise<string>;
+}
+
+export interface PiClassifierBindingPort {
+  resolveClassifier(modelRef: string): Promise<PiClassifierBinding>;
 }
 
 export interface AuthorizedPiResources {
@@ -1125,12 +1137,18 @@ function turnPrompt(
   const material = onlyChanged
     ? materialToAttach(blocks, projection.nativeHistory?.messages ?? [], timeZone)
     : blocks.map((block) => sentMaterial(block, timeZone));
+  const skills = skillChangesToAttach({
+    current: projection.systemInstruction,
+    frozen: systemPrompt,
+    messages: projection.nativeHistory?.messages ?? [],
+  });
   return [
     "<himawari-context>",
     ...(onlyChanged ? [] : [CHAT_TURN_CONTEXT_PREFACE.text]),
     turnTime(projection.prompt.occurredAt, zone),
     ...(snapshot ? [sentMaterial(snapshot, timeZone)] : []),
     ...material,
+    ...(skills === undefined ? [] : [skills]),
     ...(changes ? [sentMaterial(changes, timeZone)] : []),
     ...(environment ? [environment] : []),
     "</himawari-context>",
@@ -2289,8 +2307,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         startOn === undefined
           ? {
               ...request,
-              thinkingLevel:
-                request.thinkingLevel ?? getSupportedThinkingLevels(binding.model)[0] ?? "off",
+              thinkingLevel: request.thinkingLevel ?? leastThinkingLevel(binding.model),
             }
           : {
               ...request,
@@ -3624,6 +3641,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       agentId: request.agentId,
       since,
     });
+    const always = new Set(
+      descriptors
+        .filter((descriptor) => "alwaysResident" in descriptor && descriptor.alwaysResident)
+        .map(({ name }) => name),
+    );
     const usedEveryRun = new Set(
       descriptors
         .filter((descriptor) => "usedEveryRun" in descriptor && descriptor.usedEveryRun)
@@ -3644,6 +3666,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         .map((definition) => ({
           name: definition.name,
           tokens: approximateTokens(JSON.stringify(frozenToolText(definition))),
+          always: always.has(definition.name),
           ...(usedEveryRun.has(definition.name) ? { usedEveryRun: true as const } : {}),
         })),
       stats: usage,

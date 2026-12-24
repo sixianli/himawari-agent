@@ -54,13 +54,27 @@ describe("vitest 里没人接的错误必须出现在日志里", () => {
     expect(run.output).toContain("fixture.test.mjs");
   }, 60_000);
 
+  it("一组测试在准备阶段就失败时，日志里写着是哪一组、为什么", () => {
+    const run = runVitest(`
+      import { beforeAll, describe, expect, it } from "vitest";
+      describe("needs a server", () => {
+        beforeAll(() => { throw new Error("the port was taken"); });
+        it("asks it", () => expect(1).toBe(1));
+      });
+    `);
+    expect(run.status).toBe(1);
+    expect(run.report.testResults[0]).toMatchObject({ status: "failed", message: "" });
+    expect(run.output).toContain("CI_SETUP_ERROR fixture.test.mjs > needs a server");
+    expect(run.output).toContain("the port was taken");
+  }, 60_000);
+
   it("没有没人接的错误时什么都不多打", () => {
     const run = runVitest(`
       import { expect, it } from "vitest";
       it("passes", () => expect(1).toBe(1));
     `);
     expect(run.status).toBe(0);
-    expect(run.output).not.toContain("CI_UNHANDLED_ERROR");
+    expect(run.output).not.toMatch(/CI_UNHANDLED_ERROR|CI_SETUP_ERROR/u);
   }, 60_000);
 
   it("CI 里每一处起 vitest 的地方都带着这个报告器", () => {

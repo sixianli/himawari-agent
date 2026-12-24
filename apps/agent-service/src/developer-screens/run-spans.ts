@@ -43,7 +43,7 @@ const APPROVALS: Readonly<Record<string, string>> = {
   pending: "还在等你",
 };
 
-export type SpanKind = "prep" | "model" | "tool" | "wait";
+export type SpanKind = "queue" | "prep" | "model" | "tool" | "wait";
 
 export interface Span {
   readonly index: number;
@@ -159,7 +159,12 @@ function callSub(
   return call.endedAt === null && active ? "进行中" : null;
 }
 
-export function runView(detail: DeveloperRunDetail, status: string, now: number): RunView {
+export function runView(
+  detail: DeveloperRunDetail,
+  status: string,
+  now: number,
+  waitedForWords: string | null = null,
+): RunView {
   const created = Date.parse(detail.createdAt);
   const active = ACTIVE_RUN_STATUSES.has(status);
   const end = Math.max(created, active ? now : Date.parse(detail.updatedAt));
@@ -176,24 +181,44 @@ export function runView(detail: DeveloperRunDetail, status: string, now: number)
   ).filter(([start, stop]) => stop > start);
   const firstCall = calls[0];
   const draft: Omit<Span, "index" | "children">[] = [];
-  const prepEnd = firstCall ? at(firstCall.startedAt, end) : end;
-  draft.push({
-    kind: "prep",
-    name: "准备",
-    sub: null,
-    depth: 0,
-    start: created,
-    end: prepEnd,
-    failed: false,
-    waits: [],
-    firstChunk: null,
-    call: null,
-    chatNumber: null,
-    tool: null,
-    output: null,
-    input: null,
-    result: null,
-  });
+  const started = detail.waitedFor === null ? created : at(detail.startedAt, end);
+  const prepEnd = Math.max(started, firstCall ? at(firstCall.startedAt, end) : end);
+  if (detail.waitedFor)
+    draft.push({
+      kind: "queue",
+      name: "排队",
+      sub: waitedForWords === null ? "在等前面一件" : `在等“${waitedForWords}”`,
+      depth: 0,
+      start: created,
+      end: started,
+      failed: false,
+      waits: [],
+      firstChunk: null,
+      call: null,
+      chatNumber: null,
+      tool: null,
+      output: null,
+      input: null,
+      result: null,
+    });
+  if (detail.waitedFor === null || detail.startedAt !== null)
+    draft.push({
+      kind: "prep",
+      name: "准备",
+      sub: null,
+      depth: 0,
+      start: started,
+      end: prepEnd,
+      failed: false,
+      waits: [],
+      firstChunk: null,
+      call: null,
+      chatNumber: null,
+      tool: null,
+      output: null,
+      input: null,
+      result: null,
+    });
   const eventAt = (type: string) => {
     const found = detail.events.find((event) => event.eventType === type);
     return found ? at(found.occurredAt, created) : null;
@@ -319,9 +344,10 @@ export function runView(detail: DeveloperRunDetail, status: string, now: number)
     index,
     children: [],
   }));
-  const prep = spans[0];
+  const prepAt = spans.findIndex((span) => span.kind === "prep");
+  const prep = spans[prepAt];
   if (prep)
-    spans[0] = {
+    spans[prepAt] = {
       ...prep,
       children: spans.filter((span) => span.depth === 1).map((span) => span.index),
     };
