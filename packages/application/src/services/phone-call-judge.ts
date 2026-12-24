@@ -3,6 +3,7 @@ import {
   PHONE_CONFIRMATION_QUESTION,
   PHONE_FACTS_QUESTION,
 } from "@himawari-agent/prompt-catalog";
+import { JudgmentFailure, type JudgmentPort, type JudgmentQuestion } from "../ports/judgment.js";
 import {
   PHONE_AGREEMENT_VERDICTS,
   PHONE_CONFIRMATION_VERDICTS,
@@ -16,78 +17,11 @@ import {
   type PhoneVerdict,
 } from "../ports/phone-call.js";
 
-const CERTAIN = 1000;
-
-export interface PhoneJudgeQuestion {
-  readonly name: string;
-  readonly instructions: string;
-  readonly choices: readonly string[];
-}
-
-export interface PhoneJudgeRequest {
-  readonly questions: readonly PhoneJudgeQuestion[];
-  readonly data: unknown;
-}
-
-export interface PhoneJudgeAnswer {
-  readonly name: string;
-  readonly choice: string;
-  readonly confidence: number;
-}
-
-export type AskPhoneJudge = (
-  request: PhoneJudgeRequest,
-  signal: AbortSignal,
-) => Promise<readonly PhoneJudgeAnswer[]>;
-
-const AGREEMENT: PhoneJudgeQuestion = Object.freeze({
-  name: "agreement",
-  instructions: PHONE_AGREEMENT_QUESTION.text,
-  choices: PHONE_AGREEMENT_VERDICTS,
-});
-const FACTS: PhoneJudgeQuestion = Object.freeze({
-  name: "facts",
-  instructions: PHONE_FACTS_QUESTION.text,
-  choices: PHONE_FACTS_VERDICTS,
-});
-const CONFIRMATION: PhoneJudgeQuestion = Object.freeze({
-  name: "confirmation",
-  instructions: PHONE_CONFIRMATION_QUESTION.text,
-  choices: PHONE_CONFIRMATION_VERDICTS,
-});
-
-function verdictOf<Choice extends string>(
-  answers: readonly PhoneJudgeAnswer[],
-  { name }: PhoneJudgeQuestion,
-  choices: readonly Choice[],
-): PhoneVerdict<Choice> {
-  const mine = answers.filter((answer) => answer.name === name);
-  const [answer] = mine;
-  const verdict = choices.find((choice) => choice === answer?.choice);
-  if (
-    mine.length !== 1 ||
-    !answer ||
-    verdict === undefined ||
-    !Number.isFinite(answer.confidence) ||
-    answer.confidence < 0 ||
-    answer.confidence > CERTAIN
-  )
-    throw new Error("PHONE_JUDGE_ANSWER_INVALID");
-  return Object.freeze({ verdict, confidence: answer.confidence });
-}
-
-export function readPhoneLineAnswer(answers: readonly PhoneJudgeAnswer[]): PhoneLineAnswer {
-  return Object.freeze({
-    agreement: verdictOf(answers, AGREEMENT, PHONE_AGREEMENT_VERDICTS),
-    facts: verdictOf(answers, FACTS, PHONE_FACTS_VERDICTS),
-  });
-}
-
-export function readPhoneConfirmationAnswer(
-  answers: readonly PhoneJudgeAnswer[],
-): PhoneConfirmationAnswer {
-  return verdictOf(answers, CONFIRMATION, PHONE_CONFIRMATION_VERDICTS);
-}
+export const PHONE_JUDGMENT_KINDS = Object.freeze([
+  "phoneAgreement",
+  "phoneFacts",
+  "phoneConfirmation",
+] as const);
 
 function toldOnTheCard(card: PhoneCallCard) {
   const { shop, onBehalfOf, errand, bookingName, callbackNumber, mayAlsoTell } = card;
@@ -96,10 +30,10 @@ function toldOnTheCard(card: PhoneCallCard) {
 }
 
 export class PhoneCallJudge implements PhoneCallJudgePort {
-  readonly #ask: AskPhoneJudge;
+  readonly #judge: JudgmentPort;
 
-  constructor(ask: AskPhoneJudge) {
-    this.#ask = ask;
+  constructor(judge: JudgmentPort) {
+    this.#judge = judge;
   }
 
   async line(
@@ -107,16 +41,55 @@ export class PhoneCallJudge implements PhoneCallJudgePort {
     signal: AbortSignal,
   ): Promise<PhoneLineAnswer> {
     const data = { card: toldOnTheCard(card), conversation, declared, line };
-    return readPhoneLineAnswer(await this.#ask({ questions: [AGREEMENT, FACTS], data }, signal));
+    const [agreement, facts] = await Promise.all([
+      this.#verdict(
+        {
+          kind: "phoneAgreement",
+          instructions: PHONE_AGREEMENT_QUESTION.text,
+          choices: PHONE_AGREEMENT_VERDICTS,
+          data,
+        },
+        signal,
+      ),
+      this.#verdict(
+        {
+          kind: "phoneFacts",
+          instructions: PHONE_FACTS_QUESTION.text,
+          choices: PHONE_FACTS_VERDICTS,
+          data,
+        },
+        signal,
+      ),
+    ]);
+    return Object.freeze({ agreement, facts });
   }
 
-  async confirmation(
+  confirmation(
     { card, conversation, agreed }: PhoneConfirmationQuestion,
     signal: AbortSignal,
   ): Promise<PhoneConfirmationAnswer> {
-    const data = { card: toldOnTheCard(card), conversation, agreed };
-    return readPhoneConfirmationAnswer(
-      await this.#ask({ questions: [CONFIRMATION], data }, signal),
+    return this.#verdict(
+      {
+        kind: "phoneConfirmation",
+        instructions: PHONE_CONFIRMATION_QUESTION.text,
+        choices: PHONE_CONFIRMATION_VERDICTS,
+        data: { card: toldOnTheCard(card), conversation, agreed },
+      },
+      signal,
     );
+  }
+
+  async #verdict<Choice extends string>(
+    question: JudgmentQuestion<Choice>,
+    signal: AbortSignal,
+  ): Promise<PhoneVerdict<Choice>> {
+    const settings = this.#judge.settings(question.kind);
+    if (settings === undefined) throw new JudgmentFailure("NOT_CONFIGURED");
+    const { choice, confidence } = await this.#judge.judge(question, signal);
+    return Object.freeze({
+      verdict: choice,
+      confidence,
+      sure: confidence >= settings.minConfidence,
+    });
   }
 }
