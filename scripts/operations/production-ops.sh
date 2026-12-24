@@ -89,7 +89,7 @@ if [[ "$action" == masking-gap ]]; then
   exit 0
 fi
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -639,6 +639,28 @@ for (const beta of [true, false]) {
   if (!call) continue;
   await inline(`${tag}_after`, nonce, [...added, { role: "assistant", content: [call] }, { role: "user", content: [{ type: "tool_result", tool_use_id: call.id, content: "a yellow flower", cache_control: hour }] }], beta);
 }
+const effortBetas = "mid-conversation-output-config-2026-07-01,thinking-binding-controls-2026-08-01";
+const level = (effort) => ({ role: "system", content: [], output_config: { effort } });
+const effortTurn = async (variant, nonce, messages, top) => {
+  const started = Date.now();
+  const response = await fetch(`${base}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01", "anthropic-beta": effortBetas },
+    body: JSON.stringify({ model: messagesModel, max_tokens: 64, stream: false, thinking: { type: "adaptive", display: "summarized", block_binding: { prefix_mismatch_behavior: "drop_block" } }, output_config: { effort: top }, system: [{ type: "text", text: `probe ${nonce} ${filler}`, cache_control: hour }], messages }),
+  });
+  const text = await response.text();
+  let parsed = null;
+  try { parsed = JSON.parse(text); } catch {}
+  say(variant, { status: response.status, ms: Date.now() - started, usage: parsed?.usage ?? null, error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 400) });
+};
+const opened = { role: "user", content: [{ type: "text", text: "Reply with OK." }] };
+const marked = randomUUID();
+await effortTurn("effort_message_low", marked, [last("Reply with OK."), level("low")], "low");
+await effortTurn("effort_message_raised", marked, [last("Reply with OK."), level("medium")], "low");
+await effortTurn("effort_message_next_turn", marked, [opened, level("low"), { role: "assistant", content: "OK" }, last("Reply with OK again."), level("medium")], "low");
+const whole = randomUUID();
+await effortTurn("effort_request_low", whole, [last("Reply with OK.")], "low");
+await effortTurn("effort_request_raised", whole, [last("Reply with OK.")], "medium");
 for (const entry of entries) {
   if (entry.id === messagesModel || !(entry.native_endpoints ?? []).includes("/v1/messages")) continue;
   const started = Date.now();
@@ -692,6 +714,65 @@ await Promise.all(entries.map(async (entry) => {
   for (const shape of levelShapes(entry)) await askAtLevel(entry, shape);
 }));
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^([^O]|O[^P])/OPS_CACHE_PROBE_RAW &/' | cut -c1-3200
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == gateway-models ]]; then
+  [[ -x "$node_bin" && -f "$database" ]] || refuse GATEWAY_MODELS_UNAVAILABLE "$node_bin or $database is missing" 70
+  gateway_wanted=""
+  IFS= read -r -t 2 gateway_wanted || true
+  gateway_wanted="$(tr -s ' ,' '  ' <<< "$gateway_wanted" | sed -E 's/^ | $//g')"
+  [[ -z "$gateway_wanted" || "$gateway_wanted" =~ ^[A-Za-z0-9][A-Za-z0-9._/:-]{0,127}(\ [A-Za-z0-9][A-Za-z0-9._/:-]{0,127}){0,19}$ ]] || refuse GATEWAY_MODELS_INPUT_INVALID "give nothing to look, or up to 20 model ids to offer, separated by spaces" 64
+  gateway_bin="${HIMAWARI_OPS_MAGPIE:-$("$systemctl_bin" show magpie.service --no-pager -p ExecStart 2> /dev/null | grep -oE 'path=[^ ;]+' | head -1 | cut -d= -f2-)}"
+  [[ -x "$gateway_bin" ]] || refuse GATEWAY_MODELS_UNAVAILABLE "magpie.service names no program that runs" 70
+  gateway_user="$("$systemctl_bin" show magpie.service --no-pager -p User 2> /dev/null | sed -n 's/^User=//p' | head -1)"
+  gateway_user="${gateway_user:-root}"
+  gateway_home="${HIMAWARI_OPS_MAGPIE_HOME:-$(getent passwd "$gateway_user" | cut -d: -f6)}"
+  [[ -z "$gateway_wanted" ]] || take_lock
+  (cd /tmp && "$node_bin" --no-warnings - "$database" "$gateway_home" "$runuser_bin" "$gateway_user" "$gateway_bin" "$gateway_wanted" <<'JS'
+const { spawnSync } = require("node:child_process");
+const { readFileSync } = require("node:fs");
+const { DatabaseSync } = require("node:sqlite");
+const [database, home, runuser, user, magpie, wantedText] = process.argv.slice(2);
+const say = (name, value) => console.log(`OPS_MODEL_GATEWAY ${name} ${typeof value === "string" ? value : JSON.stringify(value)}`);
+const refuse = (code, detail) => {
+  console.error(`OPS_REFUSED ${code}: ${detail}`);
+  process.exit(70);
+};
+const chosen = new DatabaseSync(database, { readOnly: true }).prepare("SELECT model_ref FROM owner_preferences LIMIT 1").get()?.model_ref ?? "";
+const provider = /^magpie:([A-Za-z0-9._-]+)\//u.exec(chosen)?.[1];
+if (!provider || provider === "group") refuse("GATEWAY_MODELS_PROVIDER_UNKNOWN", "the model in use names no provider");
+const run = (...args) => {
+  const child = spawnSync(runuser, ["-u", user, "--", "env", "-i", `HOME=${home}`, "PATH=/usr/bin:/bin", "DO_NOT_TRACK=1", "MAGPIE_NO_STATS=1", magpie, "provider", ...args], { encoding: "utf8", timeout: 120000 });
+  if (child.status !== 0) refuse("GATEWAY_MODELS_COMMAND_FAILED", `magpie provider ${args[0]} exit=${child.status}`);
+};
+const read = () => {
+  const entry = JSON.parse(readFileSync(`${home}/.config/magpie/providers.json`, "utf8")).providers.find(({ id }) => id === provider);
+  if (!entry) refuse("GATEWAY_MODELS_PROVIDER_UNKNOWN", "the gateway does not have the provider of the model in use");
+  const listed = JSON.parse(readFileSync(`${home}/.cache/magpie/models/${provider}.json`, "utf8")).models.map(({ ID }) => ID);
+  return { listed, offered: entry.models ?? listed, refreshEvery: entry.refreshEvery ?? null, autoInclude: entry.autoInclude ?? [] };
+};
+const report = (stage, { listed, offered, refreshEvery, autoInclude }) => {
+  say(stage, { provider, offered, notOffered: listed.filter((id) => !offered.includes(id)), refreshEvery, autoInclude });
+};
+run("models", provider);
+const before = read();
+report("now", before);
+const wanted = wantedText.split(" ").filter(Boolean);
+if (wanted.length === 0) process.exit(0);
+const unknown = wanted.filter((id) => !before.listed.includes(id));
+if (unknown.length > 0) refuse("GATEWAY_MODELS_NOT_LISTED", `${provider} does not list ${unknown.join(" ")}`);
+const expected = [...new Set([...before.offered, ...wanted])];
+run("auto-include", provider, "*");
+run("refresh-every", provider, "1d");
+run("models", provider, ...expected);
+const after = read();
+report("changed", after);
+const same = after.offered.length === expected.length && expected.every((id) => after.offered.includes(id));
+if (!same || after.refreshEvery !== "1d" || after.autoInclude.join() !== "*") refuse("GATEWAY_MODELS_NOT_APPLIED", "the gateway's settings are not what was asked; see the line above");
+JS
+  ) || exit 70
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
