@@ -948,6 +948,15 @@ describe("CI policy contract", () => {
     expect(inspectTestSource(source, "a.test.ts").modifiers).toEqual([]);
     expect(inspectTestSource(source, "a.test.ts").declarations).toBe(1);
   });
+
+  it("counts a test that ends with its own time limit, so a file of such tests is not refused as empty", () => {
+    const source = `it("a", async () => { expect(1).toBe(1); }, 30_000); it.each([1])("b %i", function () { expect(1).toBe(1); }, 30_000);`;
+    expect(inspectTestSource(source, "a.test.ts").declarations).toBe(2);
+    expect(inspectTestSource(`describe("a", () => {}, 30_000);`, "a.test.ts").emptySuites).toEqual([
+      1,
+    ]);
+    expect(inspectTestSource(`it("a", { timeout: 30_000 });`, "a.test.ts").declarations).toBe(0);
+  });
   it("resolves lexical bindings so local report objects do not become Vitest globals", () => {
     const source =
       "import { it, test } from 'vitest'; it('report', () => { const test = { artifacts: [{}], only: 'metadata' }; inspect(test.artifacts[0], test.only); });";
