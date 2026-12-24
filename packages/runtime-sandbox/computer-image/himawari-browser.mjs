@@ -18,6 +18,8 @@ import {
   offsetAround,
   onElement,
   movedByNow,
+  onceDrawn,
+  feltWithin,
   pickerOf,
   pressedAfterLifting,
   releasePickers,
@@ -70,6 +72,9 @@ const POP_UP_NOTICE_LIMIT = 8;
 const DOWNLOADS_FOLDER = "himawari-downloads";
 const ATTACH_WITHIN_MS = 5_000;
 const ATTACH_AGAIN_MS = 50;
+const DRAWN_WITHIN_MS = 2_000;
+const FELT_WITHIN_MS = 100;
+const PRESSES_AGAIN = 3;
 const DOWNLOAD_LOOK_MS = 100;
 const DOWNLOAD_ID_PATTERN = /^w[1-9][0-9]{0,5}$/;
 const UPLOADS_FOLDER = "himawari-uploads";
@@ -1218,6 +1223,9 @@ class BrowserSession {
       trace("state", { phase: state.phase, before, ms: state.ms, attempt: state.attempt });
       for (const watcher of this.#watchers) watcher.tell(state);
     },
+    drawable: () => {
+      for (const watcher of this.#watchers) watcher.showKept();
+    },
   });
 
   get sight() {
@@ -1382,6 +1390,10 @@ class BrowserSession {
 
   finger(page) {
     return this.#shapes.finger(page);
+  }
+
+  redraw(page, cdp) {
+    return this.#shapes.redraw(page, cdp);
   }
 
   shapeOf(page) {
@@ -1702,7 +1714,7 @@ class BrowserSession {
       .picture(page, {
         format: "jpeg",
         quality: request.stepImageQuality,
-        timeout: request.navigationTimeoutMs,
+        timeout: request.actionTimeoutMs,
       })
       .catch(() => null);
     return data ? { ...result, stepImage: { mimeType: "image/jpeg", data } } : result;
@@ -2489,23 +2501,33 @@ class LiveView {
   tell(state) {
     this.#send({ type: "state", state });
     if (!this.#session.sight.picture) this.#showing = false;
-    else if (this.#kept) this.#show(this.#kept);
+    else this.showKept();
   }
 
-  #show({ document, message }) {
+  showKept() {
+    if (!this.#kept) return;
+    const { document, message, drawing } = this.#kept;
+    const { sight } = this.#session;
+    if (document === sight.document && !sight.drew(drawing)) {
+      this.#picture?.again();
+      return;
+    }
     this.#kept = null;
-    if (document !== this.#session.sight.document) return;
+    if (document !== sight.document) return;
     this.#send(message);
     this.#flight.sent();
   }
 
-  #offer(page, picture) {
+  #offer(page, picture, drawing) {
     const { sight } = this.#session;
     const { document } = sight;
     const message = { type: "frame", mimeType: "image/jpeg", ...picture, url: page.url() };
-    this.#kept = sight.picture ? null : { document, message };
-    if (sight.picture) this.#send(message);
-    return sight.picture;
+    const { picture: shown } = sight;
+    const sure = shown && sight.drew(drawing);
+    this.#kept = sure ? null : { document, message, drawing };
+    if (sure) this.#send(message);
+    else if (shown) this.#picture?.again();
+    return sure;
   }
 
   feed(chunk) {
@@ -2789,7 +2811,7 @@ class LiveView {
       shape: () => this.#session.shapeOf(page),
       flight: this.#flight,
       document: () => this.#session.sight.document,
-      offer: (taken) => this.#offer(page, taken),
+      offer: (taken, drawing) => this.#offer(page, taken, drawing),
       sharp: (wanted) => this.#session.sharp(page, cdp, { format: "jpeg", ...wanted }),
       finger: () => this.#session.finger(page),
     });
@@ -2929,6 +2951,8 @@ class LiveView {
       const held = this.#answers ? await this.#held(x, y) : null;
       this.#pressed = { hand, x, y, held, from: { x, y } };
       await hand.down(x, y);
+      for (let again = 0; again < PRESSES_AGAIN && (await this.#pressLost(held)); again += 1)
+        await this.#pressAgain(hand, x, y);
       return;
     }
     if (!this.#pressed) return;
@@ -2950,6 +2974,24 @@ class LiveView {
         )
       : null;
     if (!(await picking)) this.#reportFocus(cdp);
+  }
+
+  async #pressLost(held) {
+    if (!held?.framed || !this.#pressed) return false;
+    const feeling = held.hold.evaluate(feltWithin, FELT_WITHIN_MS).catch(() => null);
+    return (await this.#session.unlessLeaving(feeling, this.#control.limitMs)) === false;
+  }
+
+  async #pressAgain(hand, x, y) {
+    const page = this.#page;
+    trace("live.press_lost");
+    await hand.letGo(x, y);
+    this.#picture?.fingerUp();
+    const redrawing = this.#session.redraw(page, this.#cdp).catch(() => undefined);
+    await this.#session.unlessLeaving(redrawing, this.#control.limitMs);
+    if (!this.#pressed || page !== this.#page) return;
+    await this.#picture?.fingerDown();
+    await hand.down(x, y);
   }
 
   async #handMovingTo(cdp, x, y) {
@@ -2993,6 +3035,7 @@ class LiveView {
 
   async #holdPicker(x, y) {
     let frame = this.#page.mainFrame();
+    await frame.evaluate(onceDrawn, DRAWN_WITHIN_MS);
     const seen = await frame.evaluate(seenPart);
     const scrolled = await frame.evaluate(scrolledBy);
     const offset = { x: -seen.x, y: -seen.y };
@@ -3005,6 +3048,7 @@ class LiveView {
         offset.x += corner.x;
         offset.y += corner.y;
         frame = inner;
+        await frame.evaluate(onceDrawn, DRAWN_WITHIN_MS);
         continue;
       }
       const picker = element && (await element.evaluate(pickerOf)) ? element : null;
@@ -3012,6 +3056,7 @@ class LiveView {
         () => false,
       );
       return {
+        framed: frame !== this.#page.mainFrame(),
         picker,
         offset,
         byMouse,

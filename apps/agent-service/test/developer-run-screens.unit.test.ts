@@ -185,7 +185,10 @@ interface Sent {
   readonly toolLoading?: ModelToolLoading;
 }
 
-async function developer({ prefix, steps, toolLoading }: Sent = { prefix: PREFIX, steps: STEPS }) {
+async function developer(
+  before: (database: ReturnType<typeof openQualifiedDatabase>) => void = () => undefined,
+  { prefix, steps, toolLoading }: Sent = { prefix: PREFIX, steps: STEPS },
+) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-run-"));
   directories.push(stateRoot);
   await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
@@ -196,6 +199,7 @@ async function developer({ prefix, steps, toolLoading }: Sent = { prefix: PREFIX
     database.prepare("INSERT INTO owners (id, revision) VALUES ('o', 0)").run();
     database.prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('a', 'o', 0)").run();
     seed(database);
+    before(database);
   } finally {
     database.close();
   }
@@ -593,7 +597,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
       name: "calendar_read",
       text: '{"name":"calendar_read"}'.repeat(12),
     };
-    const { read, close } = await developer({
+    const { read, close } = await developer(undefined, {
       prefix: [...RESIDENT, definition("__pi_deferred_placeholder__", 1), ...CONVERSATION],
       steps: [...STEPS, appended],
       toolLoading: {
@@ -632,7 +636,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
   });
 
   it("[ADR-0360] for a model whose tool list has to be rewritten, the tools this generation loaded are counted apart and leave the loadable list", async () => {
-    const { read, close } = await developer({
+    const { read, close } = await developer(undefined, {
       prefix: [...RESIDENT, definition("calendar_read", 12), ...CONVERSATION],
       steps: STEPS,
       toolLoading: {
@@ -716,6 +720,74 @@ describe("[ADR-0327] developer run, step and text screens", () => {
       await close();
     }
   }, 30_000);
+
+  it("[ADR-0395] shows the wait for an earlier job on its own line, names that job, and counts only what follows as preparing", async () => {
+    const { read, close } = await developer((database) => {
+      database
+        .prepare(
+          `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+             source_id, payload_ref, source_proof_ref, occurred_at)
+           VALUES ('t-report', 'o', 'a', 'th', 'k-report', 'user_message', 'question',
+             'question-ref', 'proof', ?)`,
+        )
+        .run(at(-60_000));
+      database
+        .prepare(
+          `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+             status, created_at, updated_at)
+           VALUES ('run:report', 'o', 'a', 'th', 'session', 't-report', 0, 'running', ?, ?)`,
+        )
+        .run(at(-60_000), at(0));
+      database
+        .prepare(
+          `INSERT INTO run_starts (run_id, owner_id, agent_id, waited_for_run_id, started_at)
+           VALUES (?, 'o', 'a', 'run:report', ?)`,
+        )
+        .run(RUN, at(700));
+    });
+    try {
+      const run = await read("run", RUN);
+      const rows = block(run, "waterfall").rows;
+      expect(rows.slice(0, 2).map(({ name, sub, label }) => ({ name, sub, label }))).toEqual([
+        { name: "排队", sub: "在等“明天适合去镰仓吗？”", label: "700 毫秒" },
+        { name: "准备", sub: null, label: "300 毫秒" },
+      ]);
+      const legend = block(run, "stack").legend;
+      expect(legend).toContainEqual({ swatch: "wait", label: "排队 700 毫秒" });
+      expect(legend).toContainEqual({ swatch: "prep", label: "准备 300 毫秒" });
+      const step = await read("step", `${RUN}|0`);
+      expect(step.title).toBe("排队");
+      expect(block(step, "pairs").pairs).toContainEqual({
+        key: "原因",
+        value: "在等“明天适合去镰仓吗？”",
+        valueTone: "ink",
+      });
+    } finally {
+      await close();
+    }
+  });
+
+  it("REVERSE: [ADR-0395] shows no line for waiting when the run started at once", async () => {
+    const { read, close } = await developer((database) => {
+      database
+        .prepare(
+          `INSERT INTO run_starts (run_id, owner_id, agent_id, waited_for_run_id, started_at)
+           VALUES (?, 'o', 'a', NULL, ?)`,
+        )
+        .run(RUN, at(20));
+    });
+    try {
+      const run = await read("run", RUN);
+      expect(block(run, "waterfall").rows.map((row) => row.name)).not.toContain("排队");
+      expect(block(run, "stack").legend.map((entry) => entry.label)).toEqual([
+        "模型 5.0 秒",
+        "工具 1.5 秒",
+        "准备 1.0 秒",
+      ]);
+    } finally {
+      await close();
+    }
+  });
 
   it("says the run is gone instead of failing when the run is not recorded", async () => {
     const { read, close } = await developer();

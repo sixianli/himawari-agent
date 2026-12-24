@@ -3,6 +3,7 @@ export {
   cacheKeepaliveDelayMs,
   cacheKeepaliveLateAfterMs,
 } from "./cache-keepalive.js";
+export { type ShrunkChatImage, shrinkChatImage } from "./chat-image.js";
 export {
   compactionTriggerTokens,
   idleCompactionTokens,
@@ -41,7 +42,7 @@ export {
   type PiResultOutputFitter,
   truncationMetadata,
 } from "./model-output-budget.js";
-export { getPiModelPresentation } from "./model-presentation.js";
+export { getPiModelPresentation, leastThinkingLevel } from "./model-presentation.js";
 export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
 export { type JudgmentUsage, PiJudge, type PiJudgeOptions } from "./pi-judge.js";
 export {
@@ -62,6 +63,8 @@ export {
   type ModelResponse,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
+  type PiClassifierBinding,
+  type PiClassifierBindingPort,
   type PiModelBinding,
   type PiModelBindingPort,
   type PiModelFallback,

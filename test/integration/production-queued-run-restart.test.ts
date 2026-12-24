@@ -279,6 +279,7 @@ it.each([{ coding: false, scenario: "resume" }])(
       });
       const fileRead = {
         binding: async () => f.fileBinding,
+        directoryGrant: async () => f.fileBinding,
         commitDispatch: async () => undefined,
         issue: async (input: Parameters<typeof handles.issue>[0]) => {
           issueCount++;
@@ -496,7 +497,6 @@ it.each([{ coding: false, scenario: "resume" }])(
         runId,
         executionLeaseId: f.call.context.executionLease.executionLeaseId,
         expectedLeaseRevision: f.call.context.executionLease.expectedLeaseRevision,
-        at: T1,
       });
       const input = await first.input.create({
         lease: originalLease,
@@ -757,7 +757,6 @@ it.each([{ coding: false, scenario: "resume" }])(
           runId,
           executionLeaseId: input.executionLease.executionLeaseId,
           expectedLeaseRevision: input.executionLease.expectedLeaseRevision,
-          at: T1,
         }),
       ).rejects.toThrow();
       if (scenario === "revoked") {

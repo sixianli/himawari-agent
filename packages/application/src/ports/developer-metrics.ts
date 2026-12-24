@@ -108,6 +108,8 @@ export interface DeveloperRunFact {
   readonly status: string;
   readonly source: string;
   readonly firstTextAt: string | null;
+  readonly startedAt: string | null;
+  readonly waitedForOthers: boolean;
   readonly toolCalls: number;
   readonly toolFailures: number;
   readonly stopped: boolean;
@@ -392,6 +394,8 @@ export interface DeveloperRunEvent {
 export interface DeveloperRunDetail {
   readonly id: string;
   readonly createdAt: string;
+  readonly startedAt: string | null;
+  readonly waitedFor: { readonly runId: string; readonly wordsRef: string | null } | null;
   readonly updatedAt: string;
   readonly answerRef: string | null;
   readonly calls: readonly DeveloperRunCall[];

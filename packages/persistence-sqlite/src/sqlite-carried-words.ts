@@ -63,7 +63,7 @@ export function readCarriedOwnerWords(
       WHERE c.owner_id = @ownerId AND c.agent_id = @agentId
       ORDER BY tried.steps_back DESC, c.position`,
     )
-    .all(input) as (Omit<FoldedOwnerMessage, "viaPhoneVoice" | "viaTalk"> & {
+    .all(input) as (Omit<FoldedOwnerMessage, "viaPhoneVoice" | "viaTalk" | "chatApp"> & {
     readonly sourceProofRef: string | null;
   })[];
   return Object.freeze(

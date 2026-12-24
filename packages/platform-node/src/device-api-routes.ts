@@ -7,6 +7,8 @@ import {
   type AgentThreadGatewayPort,
   ApplicationPortError,
   type AuditLedgerPort,
+  type ChatAppConnectionStatus,
+  type ChatAppField,
   DEVICE_ACTION_ID_PATTERN,
   DEVICE_ACTION_OPEN_STATES,
   DEVICE_ACTION_RECORD_STATES,
@@ -41,6 +43,7 @@ import {
   type VoiceGates,
   type VoiceTrigger,
 } from "@himawari-agent/application";
+import { CHAT_APP_NAME } from "@himawari-agent/domain";
 import {
   CHAT_ATTACHMENTS_PER_MESSAGE,
   CHAT_IMAGE_DATA_URL,
@@ -199,6 +202,10 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "connections/disconnect", signed: true },
   { method: "POST", path: "connections/add", signed: true },
   { method: "POST", path: "connections/remove", signed: true },
+  { method: "POST", path: "chat-apps/list", signed: true },
+  { method: "POST", path: "chat-apps/read", signed: true },
+  { method: "POST", path: "chat-apps/connect", signed: true },
+  { method: "POST", path: "chat-apps/disconnect", signed: true },
 ] as const);
 
 export const DEVICE_UPLOAD_GRANT_HEADER = "himawari-upload-grant" as const;
@@ -427,6 +434,39 @@ export interface DeviceConnectionsPort {
   remove(input: { readonly connection: string }): Promise<boolean | undefined>;
 }
 
+export interface DeviceChatApp {
+  readonly name: string;
+  readonly title: string;
+  readonly status: "not_connected" | ChatAppConnectionStatus;
+}
+
+export interface DeviceChatAppDetail extends DeviceChatApp {
+  readonly fields: readonly ChatAppField[];
+  readonly setupUrl: string;
+  readonly pairing?: { readonly message: string; readonly expiresAt: string };
+  readonly openUrl?: string;
+  readonly receiving?: boolean;
+  readonly messagesLeft?: number;
+}
+
+export type DeviceChatAppConnectOutcome =
+  | { readonly outcome: "started"; readonly app: DeviceChatAppDetail }
+  | { readonly outcome: "refused_credentials" | "unreachable" };
+
+export interface DeviceChatAppsPort {
+  list(): Promise<readonly DeviceChatApp[]>;
+  detail(app: string, signal: AbortSignal): Promise<DeviceChatAppDetail | undefined>;
+  connect(
+    app: string,
+    fields: Readonly<Record<string, string>>,
+    signal: AbortSignal,
+  ): Promise<DeviceChatAppConnectOutcome | undefined>;
+  disconnect(app: string, signal: AbortSignal): Promise<boolean | undefined>;
+}
+
+const CHAT_APP_FIELD_NAME = /^[A-Za-z][A-Za-z0-9]{0,31}$/u;
+const CHAT_APP_FIELD_CHARACTERS = 512;
+const CHAT_APP_FIELDS_MAXIMUM = 8;
 const CALLBACK_SCHEME_PATTERN = /^[a-z][a-z0-9+-]*(?:\.[a-z0-9+-]+)+$/u;
 const CALLBACK_SCHEME_MAXIMUM_LENGTH = 128;
 const CONNECTION_NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/u;
@@ -467,6 +507,7 @@ export interface DeviceApiRouteOptions {
   readonly home?: DeviceHomePort;
   readonly signIn?: DeviceSignInService;
   readonly connections?: (scope: PairedDeviceScope) => DeviceConnectionsPort | undefined;
+  readonly chatApps?: (scope: PairedDeviceScope) => DeviceChatAppsPort | undefined;
   readonly publicOrigin: URL;
   readonly devices: PairedDeviceService;
   readonly configuration: () => DeviceConfiguration;
@@ -1991,6 +2032,78 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         const outcome = await connections(authenticated).remove({ connection });
         if (outcome === undefined) return options.rejectNotAllowed();
         return options.sendJson(reply, 200, { removed: outcome });
+      });
+
+      const chatApps = (authenticated: AuthenticatedDeviceRequest): DeviceChatAppsPort =>
+        options.chatApps?.(scope(authenticated.authentication)) ?? options.rejectNotAllowed();
+      const chatAppName = (value: unknown): string => {
+        if (typeof value !== "string" || !CHAT_APP_NAME.test(value)) options.rejectBody(400);
+        return value as string;
+      };
+      const requestSignal = (reply: FastifyReply): AbortSignal => {
+        const controller = new AbortController();
+        reply.raw.once("close", () => controller.abort());
+        return controller.signal;
+      };
+
+      device.post("/chat-apps/list", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        only(json(request), []);
+        return options.sendJson(reply, 200, { apps: await chatApps(authenticated).list() });
+      });
+
+      device.post("/chat-apps/read", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["app"]);
+        const detail = await chatApps(authenticated).detail(
+          chatAppName(body["app"]),
+          requestSignal(reply),
+        );
+        if (detail === undefined) return options.rejectNotAllowed();
+        return options.sendJson(reply, 200, { app: detail });
+      });
+
+      device.post("/chat-apps/connect", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["app", "fields"]);
+        const app = chatAppName(body["app"]);
+        const given = body["fields"];
+        if (given === null || typeof given !== "object" || Array.isArray(given))
+          options.rejectBody(400);
+        const fields = Object.entries(given as Record<string, unknown>);
+        if (
+          fields.length > CHAT_APP_FIELDS_MAXIMUM ||
+          fields.some(
+            ([name, value]) =>
+              !CHAT_APP_FIELD_NAME.test(name) ||
+              typeof value !== "string" ||
+              value.length > CHAT_APP_FIELD_CHARACTERS,
+          )
+        )
+          options.rejectBody(400);
+        if (!authenticated.confirmed)
+          return options.sendJson(reply, 403, { code: "DEVICE_OWNER_PRESENCE_REQUIRED" });
+        const outcome = await chatApps(authenticated).connect(
+          app,
+          Object.fromEntries(fields) as Record<string, string>,
+          requestSignal(reply),
+        );
+        if (outcome === undefined) return options.rejectNotAllowed();
+        return options.sendJson(reply, 200, outcome);
+      });
+
+      device.post("/chat-apps/disconnect", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["app"]);
+        const disconnected = await chatApps(authenticated).disconnect(
+          chatAppName(body["app"]),
+          requestSignal(reply),
+        );
+        if (disconnected === undefined) return options.rejectNotAllowed();
+        return options.sendJson(reply, 200, { disconnected });
       });
 
       device.get("/actions/policy", async (request, reply) => {

@@ -55,6 +55,9 @@ export type CodingBinding =
   | (Omit<FileReadBinding, "grant"> & { readonly grant: null });
 export interface ProductionFileReadServices {
   binding(call: RuntimeToolInvocation): Promise<CodingBinding | undefined>;
+  directoryGrant(
+    granted: Pick<HostDirectoryGrant, "id" | "hostId">,
+  ): Promise<{ readonly revision: number; readonly grant: HostDirectoryGrant } | undefined>;
   authorize(
     intent: GovernedActionIntent,
     signal?: AbortSignal,
@@ -101,6 +104,7 @@ export interface FileReadExecutionContext {
   movedToBackground?(): boolean;
   answerNow?(): boolean;
   assertActive(): Promise<void>;
+  assertAuthority?(): Promise<void>;
   load(key: string): Promise<unknown | undefined>;
   save(key: string, value: unknown): Promise<{ readonly ref: string; readonly value: unknown }>;
   saveCopy?(key: string, bytes: Uint8Array, contentType: string): Promise<{ readonly ref: string }>;

@@ -25,6 +25,7 @@ import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-su
 import { ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
+import { fixedRunRoom } from "../../apps/agent-service/test/fixed-run-room.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 describe.each(["worker", "direct"] as const)(
@@ -204,7 +205,8 @@ describe.each(["worker", "direct"] as const)(
         reconcile: async () => undefined,
         clock,
         executionLeaseDurationMs: 60_000,
-        maximumRunsPerPump: 3,
+        room: fixedRunRoom(3),
+        recoveryPageSize: 3,
         instanceId: "concurrent-dispatch",
       });
 
@@ -281,7 +283,8 @@ describe.each(["worker", "direct"] as const)(
         reconcile: async () => undefined,
         clock,
         executionLeaseDurationMs: 60_000,
-        maximumRunsPerPump: 2,
+        room: fixedRunRoom(2),
+        recoveryPageSize: 2,
         instanceId: "concurrent-dispatch",
       });
 

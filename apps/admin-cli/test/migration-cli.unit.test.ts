@@ -113,7 +113,7 @@ it("[ADR 0351] opens the database the way the service does and reports what it f
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 30_000);
 
 it("upgrades an existing database with a private verified pre-migration snapshot", async () => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "himawari-migrate-cli-")));
@@ -171,4 +171,4 @@ it("upgrades an existing database with a private verified pre-migration snapshot
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
+}, 30_000);

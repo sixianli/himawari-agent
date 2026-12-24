@@ -710,6 +710,24 @@ export function upwards() {
   return nodes;
 }
 
+export function onceDrawn(limitMs) {
+  if (performance.getEntriesByType("paint").length > 0) return null;
+  const { domInteractive: readAt = 0 } = performance.getEntriesByType("navigation")[0] ?? {};
+  const left = readAt === 0 ? limitMs : readAt + limitMs - performance.now();
+  if (left <= 0) return null;
+  return new Promise((resolve) => {
+    const observer = new PerformanceObserver(() => {
+      observer.disconnect();
+      resolve(null);
+    });
+    observer.observe({ type: "paint", buffered: true });
+    setTimeout(() => {
+      observer.disconnect();
+      resolve(null);
+    }, left);
+  });
+}
+
 export function insideFrame(element) {
   const box = element.getBoundingClientRect();
   const style = getComputedStyle(element);
@@ -747,12 +765,24 @@ export function pickerOf(element) {
 }
 
 export function holdPickers(element) {
-  const held = { asked: null, pressed: false, scrolls: false, moved: false, undo: [] };
+  const held = {
+    asked: null,
+    felt: false,
+    pressed: false,
+    scrolls: false,
+    moved: false,
+    undo: [],
+  };
   const scrolls = () => {
     held.scrolls = true;
   };
   addEventListener("pointercancel", scrolls, true);
   held.undo.push(() => removeEventListener("pointercancel", scrolls, true));
+  const felt = () => {
+    held.felt = true;
+  };
+  addEventListener("pointerdown", felt, true);
+  held.undo.push(() => removeEventListener("pointerdown", felt, true));
   const moved = () => {
     held.moved = true;
   };
@@ -788,6 +818,14 @@ export function holdPickers(element) {
 
 export function scrollsThePage(held) {
   return held.scrolls;
+}
+
+export function feltWithin(held, limitMs) {
+  if (held.felt) return true;
+  return new Promise((resolve) => {
+    addEventListener("pointerdown", () => resolve(true), { capture: true, once: true });
+    setTimeout(() => resolve(held.felt), limitMs);
+  });
 }
 
 export function movedByNow(held) {

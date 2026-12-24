@@ -38,13 +38,13 @@ import {
 } from "../../test/integration/fixtures/openrouter-live-configuration.ts";
 import { relayReasoningJudge } from "../../test/integration/tool-use/judge.ts";
 import { loadJudgeCalibration } from "../../test/integration/tool-use/questions.ts";
-import { claudeJudge, type JudgmentUnderTest } from "./claude-judge.ts";
 import {
   budgetedFetch,
   createEvalBudget,
   type EvalBudget,
   unlessOverBudget,
 } from "./eval-budget.mjs";
+import { type JudgmentUnderTest, judgeUnderTest } from "./judge-under-test.ts";
 
 const QUESTIONS_FILE = "test/fixtures/background-prompts-eval/questions.json";
 const CHAT_BASE = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1";
@@ -85,7 +85,7 @@ function budget(): EvalBudget {
 const spentUsd = () => budget().spentUsd;
 let duplicateJudge: JudgmentUnderTest | undefined;
 function importDuplicateJudge(): JudgmentUnderTest {
-  duplicateJudge ??= claudeJudge(["importDuplicate"], () => budget());
+  duplicateJudge ??= judgeUnderTest(["importDuplicate"], () => budget());
   return duplicateJudge;
 }
 
