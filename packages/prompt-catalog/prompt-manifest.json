@@ -224,6 +224,11 @@
     "changedIn": "ADR 0360",
     "reason": "工具按需加载：找工具 tool_search 的中文说明、结果和系统提示里按需工具一节"
   },
+  "chat.earlier-talk-left-out": {
+    "sha256": "1b00d5c1c52556cc214bd452ef30092295b12a63d800306d8659a7b7faac208f",
+    "changedIn": "ADR 0405",
+    "reason": "一份完整对话都读不回时，只装最近的问答原文；告诉模型更早的内容没附上、用哪两个工具去翻"
+  },
   "chat.egress-legend": {
     "sha256": "0bca5caaface39b9faf55350674a53f5856fc18ed7415ccbc3cec92393c6965b",
     "changedIn": "提示词改版 PR②",
@@ -245,9 +250,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "15ed59b224c39130bb27853b8f62bcf8c1efe47b399be264aee0bc6720da1645",
+    "sha256": "cf622b8666167da4d685b0e831c34bfff94b4c32885624f7bccaa472dd24fdeb",
     "changedIn": "ADR 0369",
-    "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
+    "reason": "一件长活不管多久，只要前后相连，主对话自己做到底，不再交给从空白开始的子线程"
   },
   "chat.mentions": {
     "sha256": "e88a4b5d6d90f0987ba88f5ccde9ef990e6bf5dd4114ccc5d90a100a64faa10b",
@@ -345,9 +350,9 @@
     "reason": "每轮只附新的和变了的资料：资料怎么读的说明移进系统提示；常驻资料变空时附一次作废提示"
   },
   "chat.task-boundary": {
-    "sha256": "43b8610436d5ab02baffea9b202a2fc65cb19dc5bc2ee331ed787d9bf1d9dc01",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "dec433fb6c49e1a945f65be94598f67a30039fc086dbc1eee513478037ac1930",
+    "changedIn": "ADR 0388",
+    "reason": "告诉模型哪些话是从 LINE、微信发来的：回答发回那边、转发的内容只当资料、点头只在 App"
   },
   "chat.tool-guidelines-header": {
     "sha256": "0ef890121f71aa2b318b6292159fa3401d79e46d3c0fdd45d1ab768cd3851628",
@@ -624,6 +629,11 @@
     "changedIn": "ADR 0285",
     "reason": "Always On 第 1 步：外来的事进主对话（内部的系统消息、最后写的话主人看不到），她用 tell_owner 开口并自己决定推不推"
   },
+  "inbox.events.owner-mail.again": {
+    "sha256": "f5cd8787a436f2673e0075932fbc27c6471f73c9940bdd4856b725c5f0ce25ec",
+    "changedIn": "ADR 0382",
+    "reason": "转来的信那一轮答成了用户别的问题（I-261223-bvaa 第 2 次）：写明这一轮只办列出的事，没读过的信再交回来时先打开读"
+  },
   "inbox.events.preface": {
     "sha256": "2c8da35ecb91f4ecade3654c6baea0c8e3542249a8d39a95f3d2c383bcc6a9ff",
     "changedIn": "ADR 0379",
@@ -635,9 +645,9 @@
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
   "inbox.events.preface.owner-mail": {
-    "sha256": "18ccd19374cffebcc4243bbe485d7753830abb2266535238a9dd809faa8da570",
+    "sha256": "4e314c2a268339734b0b073225b6faf6a4d5b86164981a330c4b65899f03ae91",
     "changedIn": "ADR 0382",
-    "reason": "用户转来的信办完直接把结果写给用户看；别人来信的提醒放到最前面，不会被截掉"
+    "reason": "转来的信那一轮答成了用户别的问题（I-261223-bvaa 第 2 次）：写明这一轮只办列出的事，没读过的信再交回来时先打开读"
   },
   "inbox.events.preface.subthread-results": {
     "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",
@@ -2600,9 +2610,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.open-subthread": {
-    "sha256": "a1a7d291f5be35cc0b8007eb32470f66d5ad8e0b521a08b0ff3c5e2dc0d62b2a",
+    "sha256": "78bd6f1c2203880f46d7e73df42ed6c50b2a9fd419ff5550138534cddf2c2376",
     "changedIn": "ADR 0369",
-    "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
+    "reason": "一件长活不管多久，只要前后相连，主对话自己做到底，不再交给从空白开始的子线程"
   },
   "tools.owner-tell": {
     "sha256": "003883c3c402e970fe5861093eb06e7a41ad9b71860e564e9d2f8a08edf2df8f",

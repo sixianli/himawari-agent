@@ -289,6 +289,8 @@
 "chat.file.changes.spoken" = "「%@」の変更";
 "chat.file.changes.counted" = "「%@」の変更、%@ 行追加、%@ 行削除";
 "chat.file.changes.close" = "閉じる";
+"chat.from.app" = "%@ から";
+"chat.sent.to.app" = "%@ に返信済み";
 "chat.fileNote.label" = "システムからの補足";
 "chat.fileNote.changed" = "この回で %d 個のファイルを変更しましたが、Himawari は触れていません";
 "chat.fileNote.created" = "この回で %d 個のファイルを作成しましたが、Himawari は触れていません";

@@ -276,6 +276,10 @@ export class SqliteWebPushOperations {
              AND (runs.answer_visible = 1 OR NOT EXISTS (SELECT 1 FROM triggers trigger
                JOIN thread_messages source ON source.id = trigger.source_id
                WHERE trigger.id = runs.trigger_id AND source.internal = 1))
+             AND NOT EXISTS (SELECT 1 FROM chat_app_turns answered_there
+               WHERE answered_there.run_id = runs.id
+                 AND (runs.status != 'failed' OR EXISTS (SELECT 1 FROM chat_app_messages asked
+                   WHERE asked.run_id = runs.id)))
              AND NOT EXISTS (SELECT 1 FROM run_background_holds hold
                WHERE hold.owner_id = runs.owner_id AND hold.agent_id = runs.agent_id
                  AND hold.run_id = runs.id)

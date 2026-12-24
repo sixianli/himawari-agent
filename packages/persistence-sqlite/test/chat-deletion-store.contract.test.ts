@@ -724,6 +724,39 @@ describe("[ADR-0375] deleting a round", () => {
     expect(placesHolding("umbrella")).not.toEqual([]);
   });
 
+  it("takes what a message from another chat app left behind, and puts it back", () => {
+    insert("chat_app_messages", {
+      app: "line",
+      external_id: "external-1",
+      status: "admitted",
+      content_ref: payload("p-from-line", `line ${WORD}`),
+      message_id: "message-gone-owner",
+      run_id: "run-gone",
+      received_at: AT,
+      updated_at: AT,
+    });
+    const left = () => ({
+      messages: database.prepare("SELECT external_id FROM chat_app_messages").pluck().all(),
+      text: database
+        .prepare("SELECT lifecycle_state FROM payloads WHERE ref = 'p-from-line'")
+        .pluck()
+        .get(),
+    });
+    const { bundle } = trash(["message-gone-owner"]);
+    expect(left()).toEqual({ messages: [], text: "trashed" });
+    store.restore({
+      ...SCOPE,
+      deletionId: "deletion-1",
+      bundle,
+      authority: AUTHORITY,
+      settledAt: LATER,
+    });
+    expect(left()).toEqual({ messages: ["external-1"], text: "active" });
+    trash(["message-gone-owner"], "deletion-2");
+    store.purge({ ...SCOPE, deletionId: "deletion-2", settledAt: PURGE });
+    expect(left()).toEqual({ messages: [], text: undefined });
+  });
+
   it("takes the whole round when only the message that brought a task's result back is chosen", () => {
     round("result", "t", 7, WORD);
     insert("inbox_events", {

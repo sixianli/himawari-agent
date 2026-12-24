@@ -19,6 +19,7 @@ import type {
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
   CapabilityRegistryStorePort,
+  ChatAppStorePort,
   ChatDeletionStorePort,
   ClockPort,
   CommandResultLookup,
@@ -494,7 +495,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   }
 
   commitStateAndEvents(input: CommitStateAndEventsInput): Promise<CommitStateAndEventsResult> {
-    return this.writeRequest("commit", { input, now: this.now() });
+    return this.writeRequest("commit", { input });
   }
 
   authorityLeasePort(clock: ClockPort): AuthorityLeasePort {
@@ -837,6 +838,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   appConnections(): AppConnectionStorePort {
     return this.durable.appConnections();
+  }
+
+  chatApps(): ChatAppStorePort {
+    return this.durable.chatApps();
   }
 
   pendingAuthorizations(): PendingAuthorizationStorePort {
