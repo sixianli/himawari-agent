@@ -1200,7 +1200,8 @@ export async function startE2eBackend(
     onRunSettled: (runId, status) => browser.runSettled(runId, status),
     onFailure: (failure) => {
       failures.push(failure);
-      process.stderr.write(`IOS_E2E_RUN_FAILURE ${JSON.stringify(failure)}\n`);
+      const reason = failure.error instanceof Error ? failure.error.message : "";
+      process.stderr.write(`IOS_E2E_RUN_FAILURE ${JSON.stringify({ ...failure, reason })}\n`);
     },
   });
   stoppable = runs;
