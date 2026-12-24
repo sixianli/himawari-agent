@@ -591,6 +591,43 @@ function wrongCalls({ file, code }, types) {
   return problems;
 }
 
+const CLOSURE_HEAD =
+  /^\{\s*(?:@\w+\s+)*(?:\[[^\]]*\]\s*)?(\([^()]*\)|\w+(?:\s*,\s*\w+)*)\s*(?:async\s*)?(?:throws\s*)?(?:->[^\n{]*?)?\s*\bin\b/u;
+
+function closureEntries(files) {
+  const entries = new Map();
+  for (const { code } of files) {
+    for (const match of code.matchAll(/@Entry\s+(?:\w+\s+)*var\s+(\w+)\s*:([^\n]*)/gu)) {
+      const [, name, type] = match;
+      for (let open = type.indexOf("("); open >= 0; open = type.indexOf("(", open + 1)) {
+        const close = matching(type, open);
+        if (!/^\s*(?:async\s+)?(?:throws\s+)?->/u.test(type.slice(close + 1))) continue;
+        entries.set(name, splitGenericSafe(type.slice(open + 1, close)).length);
+        break;
+      }
+    }
+  }
+  return entries;
+}
+
+function wrongClosures({ code }, entries) {
+  const problems = [];
+  for (const match of code.matchAll(/\.environment\(\s*\\\.(\w+)\s*(?:,\s*|\)\s*)(?=\{)/gu)) {
+    const wanted = entries.get(match[1]);
+    if (wanted === undefined) continue;
+    const head = CLOSURE_HEAD.exec(code.slice(match.index + match[0].length));
+    if (!head) continue;
+    const given = splitGenericSafe(head[1].replace(/^\(|\)$/gu, "")).length;
+    if (given === wanted) continue;
+    problems.push({
+      index: match.index,
+      kind: "closure",
+      text: `${match[1]} takes=${wanted} written=${given}`,
+    });
+  }
+  return problems;
+}
+
 function missingMembers({ file, code }, types) {
   const renamed = renamedIn(code);
   const problems = [];
@@ -684,6 +721,7 @@ export function topLevelTypesInHistory(root = appleRoot, revision = "HEAD") {
 function problemsIn(files) {
   const types = describe(files);
   const parts = [...types.values()].flat();
+  const entries = closureEntries(files);
   const everywhere = {
     everyone: new Set(
       parts.flatMap(({ kind, names, members }) =>
@@ -697,6 +735,7 @@ function problemsIn(files) {
       ...wrongPatterns(read, types),
       ...namesOutOfScope(read, types, everywhere),
       ...wrongCalls(read, types),
+      ...wrongClosures(read, entries),
       ...missingMembers(read, types),
       ...missingNestedMembers(read, types),
     ].map(({ index, kind, text }) => ({
@@ -735,6 +774,8 @@ export function appleSources(root = appleRoot) {
 
 const WHAT_IT_MEANS = {
   call: "这样的参数和它现在的声明对不上（多传、少传或改了名）",
+  closure:
+    "写在这里的闭包收的参数个数，和 @Entry 现在声明的不一样（多半是别的 PR 给它加了或减了一个）",
   member: "这个类型里现在没有这个名字",
   pattern: "这里拆开的个数和这个枚举项现在声明的不一样（多半是别的 PR 给它加了或减了一项）",
   gone: "这个类型以前在这里声明过，现在没有一处声明它（多半是搬家时只删没带走，或被别的 PR 删了；要是苹果也有同名的类型、这里用的是苹果的，把名字加进 APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER）",

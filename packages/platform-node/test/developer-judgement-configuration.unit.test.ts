@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DEVELOPER_JUDGEMENT_DEFAULTS } from "@himawari-agent/application";
 import { expect, it } from "vitest";
 import { CONFIGURATION_SCHEMA_VERSION, parseProductConfiguration } from "../src/index.js";
 
@@ -84,7 +86,17 @@ it("[ADR-0386] reads the developer page thresholds from the run policy and fills
     repeatedFailures: 2,
     repeatedFailureDays: 7,
     followUpMinutes: 60,
+    waitedForOthersSeconds: 8,
   });
+});
+
+it("[ADR-0395] calls the owner's message late at the same number of seconds as the check that runs on production", () => {
+  const { groups } = JSON.parse(
+    readFileSync(new URL("../../../ci/prep-time-targets.json", import.meta.url), "utf8"),
+  ) as { groups: { idPrefix: string; waitedForOthersMs: number }[] };
+  expect(groups.find((group) => group.idPrefix === "run:")?.waitedForOthersMs).toBe(
+    DEVELOPER_JUDGEMENT_DEFAULTS.waitedForOthersSeconds * 1000,
+  );
 });
 
 it.each([
