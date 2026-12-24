@@ -1827,6 +1827,17 @@ it("retries an auxiliary text call once when the model answers with a tool call 
     expect(begin).toHaveBeenLastCalledWith(
       expect.objectContaining({ logicalSlot: "thread-title:run:title-retry:retry" }),
     );
+    expect(
+      await composition.generateTitle?.(
+        request as never,
+        "Generate a short title",
+        gate as never,
+        true,
+      ),
+    ).toBe("日本今日头条");
+    expect(begin).toHaveBeenLastCalledWith(
+      expect.objectContaining({ logicalSlot: "thread-title:run:title-retry:main-model" }),
+    );
   } finally {
     await composition.close();
   }

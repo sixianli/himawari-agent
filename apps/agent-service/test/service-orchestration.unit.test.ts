@@ -1212,6 +1212,23 @@ describe("web service composition and readiness", () => {
       await rm(stateRoot, { recursive: true, force: true });
     }
   });
+  it("[ADR-0396] asks the conversation's model for a title while no model has sat the title exam", async () => {
+    const f = web();
+    const answered = '{"title":"周末去镰仓"}';
+    f.model.composition.generateTitle.mockResolvedValue(answered);
+    start();
+    await settle();
+    const request = { runId: "run:titled", modelRef: "primary" } as never;
+    const gate = {} as never;
+    const generateTitle = boundary.runs.mock.calls[0]?.[0].generateTitle;
+    await expect(generateTitle?.(request, "起个标题", gate)).resolves.toBe(answered);
+    expect(f.model.composition.generateTitle.mock.calls).toEqual([
+      [request, "起个标题", gate, false],
+    ]);
+    signal?.();
+    await settle();
+    expect(await exit).toBe(0);
+  });
   it("binds the default model admission to the Run boot lease consumer", async () => {
     const f = web();
     const gate = {
