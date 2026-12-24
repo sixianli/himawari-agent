@@ -2178,8 +2178,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         startOn === undefined
           ? {
               ...request,
-              thinkingLevel:
-                request.thinkingLevel ?? leastThinkingLevel(binding.model),
+              thinkingLevel: request.thinkingLevel ?? leastThinkingLevel(binding.model),
             }
           : {
               ...request,
