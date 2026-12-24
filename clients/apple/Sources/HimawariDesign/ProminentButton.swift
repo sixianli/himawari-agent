@@ -7,13 +7,26 @@ public enum ProminentButtonKind {
     case secondaryOn(Color)
 }
 
+private struct ButtonLabelColor: ViewModifier {
+    let enabled: Color
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(isEnabled ? enabled : Color.hmMuted)
+    }
+}
+
 private extension View {
     func labelOnTextFill() -> some View {
         #if os(macOS)
         self
         #else
-        foregroundStyle(Color.hmOnText)
+        labelColor(.hmOnText)
         #endif
+    }
+
+    func labelColor(_ enabled: Color) -> some View {
+        modifier(ButtonLabelColor(enabled: enabled))
     }
 }
 
@@ -26,9 +39,9 @@ public extension View {
         case .bordered:
             buttonStyle(.borderedProminent).tint(Color.hmText).labelOnTextFill()
         case .secondary:
-            buttonStyle(.borderedProminent).tint(Color.hmFill).foregroundStyle(Color.hmText)
+            buttonStyle(.borderedProminent).tint(Color.hmFill).labelColor(.hmText)
         case let .secondaryOn(fill):
-            buttonStyle(.borderedProminent).tint(fill).foregroundStyle(Color.hmText)
+            buttonStyle(.borderedProminent).tint(fill).labelColor(.hmText)
         }
     }
 }
