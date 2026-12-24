@@ -101,6 +101,7 @@ const BUILT_IN_RULES: ReadonlySet<string> = new Set([
   ACTION_RULE_IDS.preauthorizeOwnerData,
   ACTION_RULE_IDS.preauthorizeHimawariSideAfterExternalContent,
   ACTION_RULE_IDS.preauthorizeOwnerIntentConfirmed,
+  ACTION_RULE_IDS.preauthorizeMailToOwner,
   ACTION_RULE_IDS.preauthorizeOwnTaskCancel,
 ]);
 
