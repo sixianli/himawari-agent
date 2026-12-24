@@ -68,6 +68,7 @@
 "input.fileTooLarge" = "This file is %@, over the %@ limit for one file, so it can't be sent";
 "input.unreadable" = "Couldn't read this file. It may have been moved or deleted";
 "settings.chrome" = "Chrome";
+"settings.chrome.extension" = "Himawari for Chrome";
 "settings.chrome.noChrome" = "Chrome isn't installed on this Mac";
 "settings.chrome.notInstalled" = "Not installed";
 "settings.chrome.connected" = "Installed · Connected";
@@ -99,6 +100,7 @@
 "guide.chrome.title" = "Add to Chrome in two steps";
 "guide.chrome.step1" = "Turn on “Developer mode” at the top right";
 "guide.chrome.step1.detail" = "It's on the Chrome page to the left";
+"guide.chrome.switch" = "Developer mode";
 "guide.chrome.step2" = "Drag this onto the page to the left";
 "guide.chrome.step2.detail" = "No need to find a folder. Hold it, drag it over and let go";
 "guide.chrome.extension" = "Himawari Extension";

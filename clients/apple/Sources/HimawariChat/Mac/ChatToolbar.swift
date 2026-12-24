@@ -15,7 +15,8 @@ struct ChatToolbar: ToolbarContent {
         }
         .sharedBackgroundVisibility(.hidden)
         if let work = store.shownBackgroundWork {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarSpacer(.flexible)
+            ToolbarItem {
                 Button(action: toggleBackground) {
                     Label {
                         Text(L.format("background.toolbar", work.openMatterCount))

@@ -8,7 +8,7 @@ import Testing
 
 @MainActor
 struct MacScreen {
-    static let composerTop: CGFloat = 100
+    static let composerTop: CGFloat = 66
     static let clickEvery: CGFloat = 9
 
     let window: NSWindow

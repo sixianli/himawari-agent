@@ -51,11 +51,18 @@ struct MacMemoryPage: View {
         .toolbar {
             if let overview = store.overview {
                 ToolbarItem(placement: .primaryAction) {
-                    ServerSwitch(isOn: !overview.capturePaused, change: setRemembering) {
+                    HStack(spacing: DesignTokens.Mac.toolbarGap) {
                         Text(M.rememberNew)
+                            .hmType(DesignTokens.TypeScale.body)
+                            .accessibilityHidden(true)
+                        ServerSwitch(isOn: !overview.capturePaused, change: setRemembering) {
+                            Text(M.rememberNew)
+                        }
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .labelsHidden()
                     }
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
+                    .padding(.horizontal, DesignTokens.Mac.listPadding)
                 }
             }
         }

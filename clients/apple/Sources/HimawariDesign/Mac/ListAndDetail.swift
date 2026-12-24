@@ -42,24 +42,24 @@ public struct ListAndDetail<ID: Hashable, Rows: View, Detail: View, Nothing: Vie
 
     private func list(_ shown: ID) -> some View {
         ScrollViewReader { reader in
-            List { rows }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .environment(\.defaultMinListRowHeight, DesignTokens.Size.minTapTarget)
-                .environment(\.listChoice, ListChoice(current: AnyHashable(shown)) { id in
-                    guard let id = id.base as? ID else { return }
-                    selection = id
-                    listFocused = true
-                })
-                .focusable()
-                .focused($listFocused)
-                .focusEffectDisabled()
-                .onKeyPress(keys: [.upArrow, .downArrow]) { press in
-                    guard let next = ListChoice.neighbour(of: shown, in: ids, down: press.key == .downArrow) else { return .ignored }
-                    selection = next
-                    reader.scrollTo(AnyHashable(next))
-                    return .handled
-                }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: DesignTokens.Mac.listRowGap) { rows }
+                    .padding(DesignTokens.Mac.listPadding)
+            }
+            .environment(\.listChoice, ListChoice(current: AnyHashable(shown)) { id in
+                guard let id = id.base as? ID else { return }
+                selection = id
+                listFocused = true
+            })
+            .focusable()
+            .focused($listFocused)
+            .focusEffectDisabled()
+            .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                guard let next = ListChoice.neighbour(of: shown, in: ids, down: press.key == .downArrow) else { return .ignored }
+                selection = next
+                reader.scrollTo(AnyHashable(next))
+                return .handled
+            }
         }
         .frame(width: DesignTokens.Mac.listWidth)
     }
@@ -103,7 +103,6 @@ public struct ListedRow<ID: Hashable, Content: View>: View {
         }
         .buttonStyle(ListedRowStyle(selected: selected))
         .id(AnyHashable(id))
-        .listRowSeparator(.hidden)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -166,6 +165,9 @@ public struct ListedHeader: View {
             .hmType(DesignTokens.TypeScale.groupLabel)
             .foregroundStyle(Color.hmMuted)
             .padding(.horizontal, DesignTokens.Size.rowGap)
+            .padding(.top, DesignTokens.Mac.listHeaderTop)
+            .padding(.bottom, DesignTokens.Mac.listHeaderBottom)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

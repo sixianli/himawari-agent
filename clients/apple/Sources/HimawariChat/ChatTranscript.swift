@@ -199,7 +199,7 @@ struct TranscriptStage: View {
                 .padding(.horizontal, DesignTokens.Mac.chatPaddingX)
                 .frame(maxWidth: .infinity)
                 .padding(.top, DesignTokens.Mac.detailPaddingTop)
-                .padding(.bottom, state.bottomInset)
+                .padding(.bottom, state.bottomInset + DesignTokens.Mac.hoverRoom)
                 Color.clear
                     .frame(height: .zero)
                     .id(Self.end)

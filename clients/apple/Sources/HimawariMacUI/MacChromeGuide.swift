@@ -28,14 +28,20 @@ struct MacChromeGuide: View {
             Button(role: .close, action: close)
                 .buttonBorderShape(.circle)
         }
-        step(.number1, L.text("guide.chrome.step1"), L.text("guide.chrome.step1.detail"))
-        VStack(alignment: .leading, spacing: DesignTokens.Mac.guideStepGap) {
-            step(.number2, L.text("guide.chrome.step2"), L.text("guide.chrome.step2.detail"))
-            if let folder = chrome.extensionFolder { ExtensionChip(folder: folder) }
+        step(1, L.text("guide.chrome.step1"), L.text("guide.chrome.step1.detail")) {
+            ChromeSwitchPicture()
         }
-        Button(L.text("guide.chrome.reveal")) { chrome.revealExtension() }
+        step(2, L.text("guide.chrome.step2"), L.text("guide.chrome.step2.detail")) {
+            if let folder = chrome.extensionFolder { ExtensionChip(folder: folder) }
+            Button { chrome.revealExtension() } label: {
+                Text(L.text("guide.chrome.reveal"))
+                    .hmType(DesignTokens.TypeScale.secondary)
+                    .foregroundStyle(Color.hmMuted)
+                    .underline()
+            }
             .buttonStyle(.link)
             .accessibilityIdentifier("guide.chrome.reveal")
+        }
     }
 
     @ViewBuilder
@@ -51,6 +57,7 @@ struct MacChromeGuide: View {
         HStack {
             Spacer()
             Button(L.text("guide.chrome.finish"), action: close)
+                .prominentButton()
                 .keyboardShortcut(.defaultAction)
         }
     }
@@ -62,20 +69,60 @@ struct MacChromeGuide: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func step(_ number: IconName, _ title: String, _ detail: String) -> some View {
+    private func step(_ number: Int, _ title: String, _ detail: String, @ViewBuilder below: () -> some View) -> some View {
         HStack(alignment: .top, spacing: DesignTokens.Mac.guideStepGap) {
-            Icon(number, size: DesignTokens.Mac.guideStep).foregroundStyle(Color.hmText)
-            VStack(alignment: .leading, spacing: DesignTokens.Mac.guideTextGap) {
-                Text(title)
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmText)
-                Text(detail)
-                    .hmType(DesignTokens.TypeScale.secondary)
-                    .foregroundStyle(Color.hmMuted)
+            Text(number, format: .number)
+                .hmType(DesignTokens.TypeScale.groupLabel)
+                .foregroundStyle(Color.hmText)
+                .frame(width: DesignTokens.Mac.guideStep, height: DesignTokens.Mac.guideStep)
+                .background(Color.hmFillStrong, in: .circle)
+            VStack(alignment: .leading, spacing: DesignTokens.Mac.guideStepGap) {
+                VStack(alignment: .leading, spacing: DesignTokens.Mac.guideTextGap) {
+                    Text(title)
+                        .hmType(DesignTokens.TypeScale.macToolbarTitle)
+                        .foregroundStyle(Color.hmText)
+                    Text(detail)
+                        .hmType(DesignTokens.TypeScale.body)
+                        .foregroundStyle(Color.hmMuted)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+                below()
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
-        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ChromeSwitchPicture: View {
+    var body: some View {
+        HStack(spacing: DesignTokens.Mac.guideStepGap) {
+            Spacer()
+            Text(L.text("guide.chrome.switch"))
+                .hmType(DesignTokens.TypeScale.secondary)
+                .foregroundStyle(Color.hmText)
+            Capsule()
+                .fill(Color.hmFillStrong)
+                .frame(width: DesignTokens.Mac.guideSwitchWidth, height: DesignTokens.Mac.guideSwitchHeight)
+                .overlay(alignment: .leading) {
+                    Circle()
+                        .fill(Color.hmPageCard)
+                        .padding(DesignTokens.Mac.guideSwitchInset)
+                }
+        }
+        .guideCard()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private extension View {
+    func guideCard() -> some View {
+        let shape = RoundedRectangle(cornerRadius: DesignTokens.Mac.guideChipRadius, style: .continuous)
+        return padding(.horizontal, DesignTokens.Mac.guideChipPaddingX)
+            .padding(.vertical, DesignTokens.Mac.guideChipPaddingY)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.hmPageCard, in: shape)
+            .overlay { shape.strokeBorder(Color.hmSeparator) }
     }
 }
 
@@ -87,13 +134,10 @@ private struct ExtensionChip: View {
             SunflowerMark()
                 .frame(width: DesignTokens.Mac.guideChipIcon, height: DesignTokens.Mac.guideChipIcon)
                 .accessibilityHidden(true)
-            Text(L.text("guide.chrome.extension")).hmType(DesignTokens.TypeScale.body)
+            Text(L.text("guide.chrome.extension")).hmType(DesignTokens.TypeScale.macToolbarTitle)
         }
         .foregroundStyle(Color.hmText)
-        .padding(.horizontal, DesignTokens.Mac.guideChipPaddingX)
-        .padding(.vertical, DesignTokens.Mac.guideChipPaddingY)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.hmFill, in: .rect(cornerRadius: DesignTokens.Mac.guideChipRadius, style: .continuous))
+        .guideCard()
         .contentShape(.rect(cornerRadius: DesignTokens.Mac.guideChipRadius, style: .continuous))
         .overlay { FolderDragSource(folder: folder).accessibilityHidden(true) }
         .accessibilityElement(children: .combine)

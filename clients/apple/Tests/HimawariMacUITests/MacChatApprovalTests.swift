@@ -100,11 +100,5 @@ private final class AnswerRecordingServer: HTTPExchange, @unchecked Sendable {
         _ = try await screen.clickUpwards(at: MacScreen.chatColumns(Self.confirm, from: 0, width: width), keepingSheets: false) { false }
         #expect(server.answers.isEmpty)
     }
-
-    @Test func aCopyOnTheMacReachesTheSystemPasteboard() {
-        SystemCopy.write("before")
-        SystemCopy.write("let answer = 42")
-        #expect(NSPasteboard.general.string(forType: .string) == "let answer = 42")
-    }
 }
 #endif

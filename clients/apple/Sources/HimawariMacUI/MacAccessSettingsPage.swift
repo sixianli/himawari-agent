@@ -11,10 +11,14 @@ struct MacAccessSettingsPage: View {
 
     var body: some View {
         GroupedPage {
-            Section { ChromeRow(chrome: chrome) }
+            Section {
+                ChromeRow(chrome: chrome)
+            } header: {
+                header("settings.chrome")
+            }
             Section {
                 ForEach(store.settings.folders) { FolderRow(store: store, grant: $0) }
-                Button(L.text("settings.folder.add"), action: addFolders)
+                AddRow(title: L.text("settings.folder.add"), add: addFolders)
             } header: {
                 header("settings.folders")
             }
@@ -24,7 +28,7 @@ struct MacAccessSettingsPage: View {
                         RemoveButton(name: app.name) { store.removeApp(app.bundleId) }
                     }
                 }
-                Button(L.text("settings.apps.add"), action: addApps)
+                AddRow(title: L.text("settings.apps.add"), add: addApps)
             } header: {
                 header("settings.apps")
             }
@@ -61,6 +65,22 @@ struct MacAccessSettingsPage: View {
         panel.directoryURL = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first
         guard panel.runModal() == .OK else { return }
         store.addApps(panel.urls)
+    }
+}
+
+private struct AddRow: View {
+    let title: String
+    let add: () -> Void
+
+    var body: some View {
+        Button(action: add) {
+            Label {
+                Text(title)
+            } icon: {
+                Icon(.plus, size: DesignTokens.Mac.settingsIcon)
+            }
+        }
+        .rowButton()
     }
 }
 
@@ -109,18 +129,29 @@ private struct ChromeRow: View {
     let chrome: MacChromeModel
 
     var body: some View {
-        LabeledContent {
+        HStack(spacing: DesignTokens.Size.rowGap) {
+            Icon(.world, size: DesignTokens.Mac.settingsIcon)
+                .foregroundStyle(Color.hmText)
+            VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
+                Text(L.text("settings.chrome.extension"))
+                Text(L.text("settings.chrome.why"))
+                    .hmType(DesignTokens.TypeScale.secondary)
+                    .foregroundStyle(Color.hmMuted)
+                if chrome.installFailed {
+                    Text(L.text("settings.chrome.failed"))
+                        .hmType(DesignTokens.TypeScale.secondary)
+                        .foregroundStyle(Color.hmDanger)
+                }
+            }
+            Spacer(minLength: DesignTokens.Size.rowGap)
             if chrome.state == .notInstalled {
                 Button(L.text("settings.chrome.install")) { chrome.startInstall() }
+                    .prominentButton()
                     .accessibilityIdentifier("settings.chrome.install")
             } else {
-                Text(L.text(Self.line(chrome.state))).foregroundStyle(Color.hmMuted)
-            }
-        } label: {
-            Text(L.text("settings.chrome"))
-            Text(L.text("settings.chrome.why")).foregroundStyle(Color.hmMuted)
-            if chrome.installFailed {
-                Text(L.text("settings.chrome.failed")).foregroundStyle(Color.hmDanger)
+                Text(L.text(Self.line(chrome.state)))
+                    .foregroundStyle(Color.hmMuted)
+                    .multilineTextAlignment(.trailing)
             }
         }
     }
@@ -162,14 +193,12 @@ struct SeesMessagesRow: View {
     var body: some View {
         Toggle(isOn: Binding(get: { store.settings.seesMessages }, set: { store.setSeesMessages($0) })) {
             Text(L.text("settings.sees.messages"))
-            if store.settings.seesMessages {
-                if needsAccess {
-                    Text(L.text("settings.sees.needsFullDisk")).foregroundStyle(Color.hmDanger)
-                } else if let problem = store.messagesProblem {
-                    Text(Self.text(for: problem)).foregroundStyle(Color.hmDanger)
-                } else {
-                    Text(L.text("settings.sees.messages.fromNow")).foregroundStyle(Color.hmMuted)
-                }
+            if needsAccess {
+                Text(L.text("settings.sees.needsFullDisk")).foregroundStyle(Color.hmDanger)
+            } else if store.settings.seesMessages, let problem = store.messagesProblem {
+                Text(Self.text(for: problem)).foregroundStyle(Color.hmDanger)
+            } else {
+                Text(L.text("settings.sees.messages.fromNow")).foregroundStyle(Color.hmMuted)
             }
         }
         if needsAccess {

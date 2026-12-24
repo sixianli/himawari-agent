@@ -79,7 +79,6 @@ struct MacMailboxPage: View {
             if listing.more != nil {
                 Button(M.doneActionsLoadMore) { Task { await store.loadMoreMails(direction) } }
                     .disabled(listing.loadingMore)
-                    .listRowSeparator(.hidden)
             }
         } header: {
             ListedHeader(M.mailboxList(direction))
@@ -96,10 +95,8 @@ struct MacMailboxPage: View {
                 .hmType(DesignTokens.TypeScale.secondary)
                 .foregroundStyle(Color.hmMuted)
                 .padding(.horizontal, DesignTokens.Size.rowGap)
-                .listRowSeparator(.hidden)
         case .failed, .unsupported:
             Button(M.mailboxLoadFailed) { Task { await store.loadMails(direction) } }
-                .listRowSeparator(.hidden)
         }
     }
 

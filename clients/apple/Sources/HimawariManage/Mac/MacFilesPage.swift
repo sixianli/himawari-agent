@@ -67,7 +67,7 @@ struct MacFilesPage: View {
                     ListedHeader(SystemDate.day(group.date))
                 }
             }
-            more.listRowSeparator(.hidden)
+            more
         } detail: { id in
             if let versionsOf, versionsOf.fileId == id {
                 versions(of: versionsOf)
@@ -138,7 +138,11 @@ struct MacFilesPage: View {
                 }
             }
             .frame(width: DesignTokens.Mac.listThumbnail, height: DesignTokens.Mac.listThumbnail)
+            .background(Color.hmFill)
             .clipShape(.rect(cornerRadius: DesignTokens.Chat.fileTileRadius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: DesignTokens.Chat.fileTileRadius, style: .continuous).strokeBorder(Color.hmSeparator)
+            }
             ListedTitle(
                 file.shownName,
                 detail: [M.fileKind(file), file.version > 1 ? M.fileVersion(file.version) : nil, file.deleted ? M.filesDeleted : nil].compactMap { $0 }.joined(separator: " · "),

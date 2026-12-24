@@ -68,6 +68,7 @@
 "input.fileTooLarge" = "このファイルは %@ で、1 ファイルの上限 %@ を超えているため送れません";
 "input.unreadable" = "このファイルを読めません。移動または削除された可能性があります";
 "settings.chrome" = "Chrome";
+"settings.chrome.extension" = "Himawari の Chrome 拡張機能";
 "settings.chrome.noChrome" = "この Mac に Chrome がありません";
 "settings.chrome.notInstalled" = "未インストール";
 "settings.chrome.connected" = "インストール済み · 接続中";
@@ -99,6 +100,7 @@
 "guide.chrome.title" = "2 ステップで Chrome に追加";
 "guide.chrome.step1" = "右上の「デベロッパー モード」をオンにする";
 "guide.chrome.step1.detail" = "左側の Chrome のページにあります。英語版では Developer mode と表示されます";
+"guide.chrome.switch" = "デベロッパー モード";
 "guide.chrome.step2" = "これを左側のページにドラッグする";
 "guide.chrome.step2.detail" = "フォルダを探す必要はありません。押したまま移動して離します";
 "guide.chrome.extension" = "Himawari 拡張機能";

@@ -24,7 +24,6 @@ struct MacDoneActionsPage: View {
             }
             if store.more {
                 Button(M.doneActionsLoadMore) { Task { await store.loadMore() } }
-                    .listRowSeparator(.hidden)
             }
         } detail: { id in
             switch groups.flatMap(\.rows).first(where: { $0.id == id }) {

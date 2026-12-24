@@ -50,7 +50,8 @@ struct MacMainView: View {
     private var sidebar: some View {
         List(selection: Binding(get: { main.selection }, set: { if let chosen = $0 { main.selection = chosen } })) {
             row(.chat)
-            ForEach(main.herGroups, id: \.self) { sections in
+            ForEach(main.herGroups.joined().filter { $0.group == .waiting }, id: \.self) { row(.her($0)) }
+            ForEach(main.herGroups.filter { $0.first?.group != .waiting }, id: \.self) { sections in
                 Section {
                     ForEach(sections, id: \.self) { row(.her($0)) }
                 } header: {

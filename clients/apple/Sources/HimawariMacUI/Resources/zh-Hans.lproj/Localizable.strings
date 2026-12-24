@@ -68,6 +68,7 @@
 "input.fileTooLarge" = "这个文件 %@，超过单个文件上限 %@，发不了";
 "input.unreadable" = "这个文件读不了，可能已经被移走或删掉";
 "settings.chrome" = "Chrome";
+"settings.chrome.extension" = "Himawari 的 Chrome 扩展";
 "settings.chrome.noChrome" = "这台 Mac 没装 Chrome";
 "settings.chrome.notInstalled" = "还没装";
 "settings.chrome.connected" = "已装 · 连着";
@@ -99,6 +100,7 @@
 "guide.chrome.title" = "装到 Chrome，两步";
 "guide.chrome.step1" = "打开右上角的“开发者模式”";
 "guide.chrome.step1.detail" = "在左边 Chrome 那一页，英文版写着 Developer mode";
+"guide.chrome.switch" = "开发者模式";
 "guide.chrome.step2" = "把这个拖到左边那一页";
 "guide.chrome.step2.detail" = "不用找文件夹，按住它拖过去松手";
 "guide.chrome.extension" = "Himawari 扩展";

@@ -424,12 +424,16 @@ public enum DesignTokens {
         public static let guideRadius: CGFloat = 16
         public static let guideStep: CGFloat = 22
         public static let guideStepGap: CGFloat = 10
+        public static let guideSwitchHeight: CGFloat = 17
+        public static let guideSwitchInset: CGFloat = 2
+        public static let guideSwitchWidth: CGFloat = 30
         public static let guideTextGap: CGFloat = 3
         public static let guideWidth: CGFloat = 350
         public static let hoverGap: CGFloat = 2
         public static let hoverPaddingX: CGFloat = 8
         public static let hoverPaddingY: CGFloat = 3
         public static let hoverRadius: CGFloat = 9
+        public static let hoverRoom: CGFloat = 26
         public static let inputAnswerMaxHeight: CGFloat = 320
         public static let inputAnswerPaddingY: CGFloat = 14
         public static let inputBarRadius: CGFloat = 20
@@ -452,7 +456,10 @@ public enum DesignTokens {
         public static let keyPaddingY: CGFloat = 1
         public static let keyRadius: CGFloat = 5
         public static let listAndDetailMinWidth: CGFloat = 540
+        public static let listHeaderBottom: CGFloat = 5
+        public static let listHeaderTop: CGFloat = 14
         public static let listMinWidth: CGFloat = 240
+        public static let listPadding: CGFloat = 8
         public static let listRowGap: CGFloat = 1
         public static let listRowPaddingY: CGFloat = 4
         public static let listThumbnail: CGFloat = 32

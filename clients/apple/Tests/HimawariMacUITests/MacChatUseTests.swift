@@ -41,6 +41,12 @@ import Testing
         #expect(NSPasteboard.general.string(forType: .string) == (try answer(in: chat).text))
     }
 
+    @Test func aCopyOnTheMacReachesTheSystemPasteboard() {
+        SystemCopy.write("before")
+        SystemCopy.write("let answer = 42")
+        #expect(NSPasteboard.general.string(forType: .string) == "let answer = 42")
+    }
+
     @Test func clickingTheStepsOfAnAnswerOpensThemBesideTheChat() async throws {
         let (main, chat) = try mac(DemoChatFixtures.answered())
         let screen = MacScreen(MacDemo.mainWindow(main))

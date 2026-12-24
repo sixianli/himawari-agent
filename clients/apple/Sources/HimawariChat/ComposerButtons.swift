@@ -47,7 +47,7 @@ struct ComposerMetrics: Equatable {
         dot = Self.dot(textScale)
         target = dot + 2 * DesignTokens.Chat.inputDotInset
         icon = dot * DesignTokens.Chat.inputIconShare
-        tile = DesignTokens.Chat.inputTile * dot / Self.dot(1)
+        tile = DesignTokens.Chat.inputTile * (dot / Self.dot(1))
     }
 
     private static func line(_ textScale: CGFloat) -> CGFloat {
