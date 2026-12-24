@@ -51,23 +51,31 @@ const ORDER = {
   pressedAt: "2026-12-23T03:10:00.000Z",
   page: PAGE,
 };
-const WELL = [
-  [PURCHASE_TOTAL_QUESTION.text, "final"],
-  [PURCHASE_ITEMS_QUESTION.text, "same_items"],
-  [PURCHASE_DETAILS_QUESTION.text, "agrees"],
-  [PURCHASE_NOW_QUESTION.text, "pays_now"],
-  [PURCHASE_GOODS_QUESTION.text, "buys"],
-  [PURCHASE_ONCE_QUESTION.text, "once"],
-  [PURCHASE_STORED_QUESTION.text, "stored"],
-  [PURCHASE_OPEN_QUESTION.text, "open"],
-  [PURCHASE_PLAIN_QUESTION.text, "plain"],
-] as const;
+const WELL = {
+  total: [PURCHASE_TOTAL_QUESTION.text, "final"],
+  items: [PURCHASE_ITEMS_QUESTION.text, "same_items"],
+  details: [PURCHASE_DETAILS_QUESTION.text, "agrees"],
+  now: [PURCHASE_NOW_QUESTION.text, "pays_now"],
+  goods: [PURCHASE_GOODS_QUESTION.text, "buys"],
+  once: [PURCHASE_ONCE_QUESTION.text, "once"],
+  stored: [PURCHASE_STORED_QUESTION.text, "stored"],
+  open: [PURCHASE_OPEN_QUESTION.text, "open"],
+  plain: [PURCHASE_PLAIN_QUESTION.text, "plain"],
+} as const;
+type Asked = keyof typeof WELL;
 const LARGEST_DATA_BYTES = 32_768;
 
-const answersWell = ({ system }: AskedJudgment) => ({
-  choice: WELL.find(([question]) => system.startsWith(question))?.[1],
-  confidence: 97,
-});
+const wellExcept =
+  (changes: Partial<Record<Asked, { choice: string; confidence: number }>> = {}) =>
+  () => ({
+    answers: Object.entries(WELL).map(([id, [, choice]]) => ({
+      id,
+      choice,
+      confidence: 97,
+      ...changes[id as Asked],
+    })),
+  });
+const answersWell = wellExcept();
 
 async function judging(answer: (asked: AskedJudgment) => unknown) {
   service = await startJudgmentService({ kinds: ["purchase"], answer });
@@ -75,7 +83,7 @@ async function judging(answer: (asked: AskedJudgment) => unknown) {
 }
 
 describe("[ADR-0398] checking a payment card against the page", () => {
-  it("asks the nine questions one by one about the same card and page", async () => {
+  it("asks the nine questions about the card and page in one request, so the plan's rate limit sees one", async () => {
     const { check, asked } = await judging(answersWell);
 
     const answer = await check.check(REQUEST);
@@ -91,22 +99,20 @@ describe("[ADR-0398] checking a payment card against the page", () => {
       open: { verdict: "open", confidence: 970 },
       plain: { verdict: "plain", confidence: 970 },
     });
-    expect(asked).toHaveLength(9);
+    expect(asked).toHaveLength(1);
+    expect(Object.keys(asked[0]?.questions ?? {})).toEqual(Object.keys(WELL));
+    for (const [id, [question]] of Object.entries(WELL))
+      expect(asked[0]?.questions[id]?.startsWith(question)).toBe(true);
     expect(asked[0]?.data).toEqual({
       site: "mame.example",
       claims: CLAIMS,
       press: REQUEST.press,
       page: { url: PAGE.url, title: PAGE.title, text: `${PAGE.above}${PAGE.below}` },
     });
-    expect(new Set(asked.map(({ data }) => JSON.stringify(data))).size).toBe(1);
   });
 
   it("does not pay when one answer among the nine says the page charges again", async () => {
-    const { check } = await judging((asked) =>
-      asked.system.startsWith(PURCHASE_ONCE_QUESTION.text)
-        ? { choice: "again", confidence: 96 }
-        : answersWell(asked),
-    );
+    const { check } = await judging(wellExcept({ once: { choice: "again", confidence: 96 } }));
 
     expect(purchaseFinding(await check.check(REQUEST), 900)).toBe("charges_again");
   });
@@ -115,10 +121,7 @@ describe("[ADR-0398] checking a payment card against the page", () => {
     ["the account ran out of money", () => null, "REFUSED"],
     [
       "one answer is not among the choices",
-      (asked: AskedJudgment) =>
-        asked.system.startsWith(PURCHASE_STORED_QUESTION.text)
-          ? { choice: "probably", confidence: 99 }
-          : answersWell(asked),
+      wellExcept({ stored: { choice: "probably", confidence: 99 } }),
       "ANSWER_INVALID",
     ],
   ])("fails instead of guessing when %s", async (_, answer, code) => {
@@ -178,7 +181,7 @@ describe("[ADR-0398] checking a payment card against the page", () => {
       page: { ...PAGE, above: `登录密码是 Qz7mWx42Lp，${PAGE.above}` },
     });
 
-    expect(asked).toHaveLength(9);
+    expect(asked).toHaveLength(1);
     expect(JSON.stringify(asked)).not.toContain("Qz7mWx42Lp");
   });
 });

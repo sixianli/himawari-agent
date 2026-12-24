@@ -76,6 +76,9 @@ export type {
 } from "./ports/intelligence.js";
 export {
   type JudgmentAnswer,
+  type JudgmentAnswers,
+  type JudgmentAsk,
+  type JudgmentChoices,
   JudgmentFailure,
   type JudgmentFailureCode,
   type JudgmentKind,
@@ -83,6 +86,7 @@ export {
   type JudgmentPort,
   type JudgmentQuestion,
   type JudgmentSettings,
+  type JudgmentTogether,
   type JudgmentsConfiguration,
 } from "./ports/judgment.js";
 export type { MemoryDates } from "./ports/memory-dates.js";

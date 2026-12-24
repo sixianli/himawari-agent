@@ -11,7 +11,12 @@ import {
   PURCHASE_TERMS_QUESTION,
   PURCHASE_TOTAL_QUESTION,
 } from "@himawari-agent/prompt-catalog";
-import type { JudgmentPort, JudgmentQuestion } from "../ports/judgment.js";
+import type {
+  JudgmentAnswer,
+  JudgmentAsk,
+  JudgmentPort,
+  JudgmentQuestion,
+} from "../ports/judgment.js";
 import {
   type CheckedPage,
   type CheckedVerdict,
@@ -66,18 +71,17 @@ export function purchaseFinding(
   return stops ? stops[1] : "go";
 }
 
-const INSTRUCTIONS: Readonly<Record<PurchaseQuestion, string>> = Object.freeze({
-  total: PURCHASE_TOTAL_QUESTION.text,
-  items: PURCHASE_ITEMS_QUESTION.text,
-  details: PURCHASE_DETAILS_QUESTION.text,
-  now: PURCHASE_NOW_QUESTION.text,
-  goods: PURCHASE_GOODS_QUESTION.text,
-  once: PURCHASE_ONCE_QUESTION.text,
-  stored: PURCHASE_STORED_QUESTION.text,
-  open: PURCHASE_OPEN_QUESTION.text,
-  plain: PURCHASE_PLAIN_QUESTION.text,
-});
-const QUESTIONS = Object.freeze(Object.keys(PURCHASE_VERDICTS) as readonly PurchaseQuestion[]);
+const ASKS = Object.freeze({
+  total: { instructions: PURCHASE_TOTAL_QUESTION.text, choices: PURCHASE_VERDICTS.total },
+  items: { instructions: PURCHASE_ITEMS_QUESTION.text, choices: PURCHASE_VERDICTS.items },
+  details: { instructions: PURCHASE_DETAILS_QUESTION.text, choices: PURCHASE_VERDICTS.details },
+  now: { instructions: PURCHASE_NOW_QUESTION.text, choices: PURCHASE_VERDICTS.now },
+  goods: { instructions: PURCHASE_GOODS_QUESTION.text, choices: PURCHASE_VERDICTS.goods },
+  once: { instructions: PURCHASE_ONCE_QUESTION.text, choices: PURCHASE_VERDICTS.once },
+  stored: { instructions: PURCHASE_STORED_QUESTION.text, choices: PURCHASE_VERDICTS.stored },
+  open: { instructions: PURCHASE_OPEN_QUESTION.text, choices: PURCHASE_VERDICTS.open },
+  plain: { instructions: PURCHASE_PLAIN_QUESTION.text, choices: PURCHASE_VERDICTS.plain },
+} satisfies Record<PurchaseQuestion, JudgmentAsk>);
 
 type JudgmentData = JudgmentQuestion["data"];
 
@@ -86,6 +90,12 @@ const withPage = (facts: JudgmentData, page: CheckedPage): JudgmentData =>
     ...facts,
     page: { url: page.url, title: page.title, text },
   }));
+
+const checked = <Verdict extends string>({
+  choice,
+  confidence,
+}: JudgmentAnswer<Verdict>): CheckedVerdict<Verdict> =>
+  Object.freeze({ verdict: choice, confidence });
 
 export class PurchaseJudgment implements PurchaseCheckPort {
   readonly #judge: JudgmentPort;
@@ -100,11 +110,9 @@ export class PurchaseJudgment implements PurchaseCheckPort {
     data: JudgmentData,
     signal: AbortSignal | undefined,
   ): Promise<CheckedVerdict<Verdict>> {
-    const { choice, confidence } = await this.#judge.judge(
-      { kind: "purchase", instructions, choices, data },
-      signal,
+    return checked(
+      await this.#judge.judge({ kind: "purchase", instructions, choices, data }, signal),
     );
-    return Object.freeze({ verdict: choice, confidence });
   }
 
   async check(
@@ -112,13 +120,18 @@ export class PurchaseJudgment implements PurchaseCheckPort {
     signal?: AbortSignal,
   ): Promise<PurchaseCheckAnswer> {
     const data = withPage(facts, page);
-    const answers = await Promise.all(
-      QUESTIONS.map(async (question) => [
-        question,
-        await this.#ask<string>(INSTRUCTIONS[question], PURCHASE_VERDICTS[question], data, signal),
-      ]),
-    );
-    return Object.freeze(Object.fromEntries(answers)) as PurchaseCheckAnswer;
+    const answers = await this.#judge.judgeTogether({ kind: "purchase", asks: ASKS, data }, signal);
+    return Object.freeze({
+      total: checked(answers.total),
+      items: checked(answers.items),
+      details: checked(answers.details),
+      now: checked(answers.now),
+      goods: checked(answers.goods),
+      once: checked(answers.once),
+      stored: checked(answers.stored),
+      open: checked(answers.open),
+      plain: checked(answers.plain),
+    });
   }
 
   async terms(
