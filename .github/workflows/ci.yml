@@ -459,6 +459,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/adr-number-claims.mjs; fi
+      - name: 手机上装着的 TestFlight 包还在用的返回格式不许删或改（I-261224-a864）
+        if: ${{ steps.entry.outputs.draft != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-shipped-app-contracts.mjs
       - name: 算出本周的缓存周号
         if: ${{ steps.entry.outputs.draft != 'true' }}
         id: week

@@ -150,7 +150,7 @@ class HandoverScriptTest(RenderedPacket):
         source = path.read_text()
         compile(source, str(path), 'exec')
         names = {'fail', 'generation_view', 'leaving_view', 'standing_by', 'warmed_up', 'serving'}
-        constants = {'STANDBY_STEPS', 'WARM_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS'}
+        constants = {'STANDBY_STEPS', 'WARM_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS', 'CONNECTED_STEP', 'OWN_FAILURE_EVENTS'}
         nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in names or isinstance(node, ast.Assign) and {target.id for target in node.targets if isinstance(target, ast.Name)} & constants]
         namespace = {'json': json}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
@@ -272,6 +272,17 @@ class HandoverScriptTest(RenderedPacket):
         service = (HERE.parent.parent / 'apps/agent-service/src/service-main.ts').read_text()
         for event in ('runs.handover_settling', 'http.closed', 'service.stop_step_stuck'):
             self.assertIn('event: "' + event + '"', service)
+
+    def test_a_background_job_failing_once_the_new_release_runs_does_not_roll_the_deploy_back(self):
+        title = {'component': 'agent-service', 'event': 'thread-title.failed', 'code': 'PORT_CONFLICT'}
+        connected = (44, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'worker-connected'})
+        view, _ = self.takeover_wait(connected, (45, 202, title), ready_at=50)
+        self.assertEqual((view['ready'], view['failures'], view['backgroundFailures']), ({'agent', 'worker'}, [], [title]))
+        with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*thread-title.failed'):
+            self.takeover_wait((43, 202, title), connected, ready_at=50)
+        for event in ('service.failed', 'runtime.failed', 'authority.lost', 'sandbox_runtime.content_audit_failed'):
+            with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*' + event):
+                self.takeover_wait(connected, (45, 202, {'component': 'agent-service', 'event': event}), ready_at=50)
 
     def takeover_wait(self, *leaving_events, ready_at):
         handover = self.handover()
@@ -2430,9 +2441,10 @@ class MaintenanceImportsTest(unittest.TestCase):
 
 class StartupFailureEventTest(unittest.TestCase):
     RELATIVE = 'systemd/S7-handover.py'
+    ASSIGNMENTS = {'FAILURE_TERMS', 'NON_FATAL_EVENTS', 'CONNECTED_STEP', 'OWN_FAILURE_EVENTS'}
 
     def failures(self, *messages):
-        namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, {'generation_view'}, assignments={'FAILURE_TERMS', 'NON_FATAL_EVENTS'}), {})
+        namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, {'generation_view'}, assignments=self.ASSIGNMENTS), {})
         started = [{'component': 'pair-supervisor', 'event': 'pair.next_started', 'requestId': 'r1', 'generation': 'new'}, {'component': 'pair-supervisor', 'event': 'pair.child_spawned', 'generation': 'new', 'name': 'agent', 'pid': 201}]
         entries = [({'_PID': '201', '__REALTIME_TIMESTAMP': '1'}, message) for message in [*started, *messages]]
         return namespace['generation_view'](entries, 'r1')['failures']
@@ -2457,13 +2469,25 @@ class StartupFailureEventTest(unittest.TestCase):
 
     def test_the_readback_ignores_the_same_diagnostics_as_the_handover(self):
         readback = (PACKET_TEMPLATE / 'systemd/S7-startup-readback.mjs').read_text()
-        listed = set(json.loads(re.search(r'const nonFatal = new Set\((\[[^\]]*\])\);', readback).group(1)))
+        listed = {name: set(json.loads(re.search(r'const ' + name + r' = new Set\((\[[^\]]*\])\);', readback).group(1))) for name in ('nonFatal', 'ownFailures')}
         terms = re.search(r'/\(\?:([a-z_|]+)\)/i\.test', readback).group(1).split('|')
-        namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, set(), assignments={'FAILURE_TERMS', 'NON_FATAL_EVENTS'}), {})
-        self.assertEqual((listed, terms), (set(namespace['NON_FATAL_EVENTS']), list(namespace['FAILURE_TERMS'])))
+        step = re.search(r'item\.event === "startup\.step" && item\.step === "([a-z-]+)"', readback).group(1)
+        namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, set(), assignments=self.ASSIGNMENTS), {})
+        self.assertEqual((listed, terms, step), ({'nonFatal': set(namespace['NON_FATAL_EVENTS']), 'ownFailures': set(namespace['OWN_FAILURE_EVENTS'])}, list(namespace['FAILURE_TERMS']), namespace['CONNECTED_STEP']))
         self.assertIn('assert.deepEqual(startupFailureEvents(records), [], ', readback)
         fixtures = subprocess.run([shutil.which('node'), str(PACKET_TEMPLATE / 'systemd' / 'verify-startup-failure-events-fixtures.mjs')], capture_output=True, text=True, check=False)
         self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
+
+    def test_the_service_connects_its_worker_before_any_background_work_and_names_its_own_failures(self):
+        namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, set(), assignments=self.ASSIGNMENTS), {})
+        service = (HERE.parent.parent / 'apps/agent-service/src/service-main.ts').read_text()
+        marker = 'writeStartupStep(output, "' + namespace['CONNECTED_STEP'] + '")'
+        self.assertEqual(service.count(marker), 1)
+        for start in ('proactive?.start()', 'webPush?.start()', 'runs.loop.start()', 'runs.memoryBackground?.start()', 'runs.roundTitleBackground?.start()'):
+            self.assertGreater(service.index(start), service.index(marker), start)
+        audit = (HERE.parent.parent / 'packages/platform-node/src/capabilities/protected-runtime.ts').read_text()
+        for event in namespace['OWN_FAILURE_EVENTS']:
+            self.assertIn('"' + event + '"', service + audit)
 
 
 class ProductionStartupBudgetTest(unittest.TestCase):
@@ -2485,8 +2509,8 @@ class HandoverTimingTest(unittest.TestCase):
             return namespace['handover_timing'](path)
 
     def test_the_deploy_log_shows_where_a_handover_spent_its_time(self):
-        receipt = {'passed': True, 'receipt': '/x', 'standby': {'generation': 'g', 'pids': {'agent': 1}, 'steps': {'agent': ['standby']}, 'seconds': 2.1}, 'snapshot': {'seconds': 4.5, 'path': '/var/lib/x'}, 'takeover': {'seconds': 1.8, 'oldReleaseAskedToLeaveToNewReadyMs': 1650}, 'observation': {'healthy': True, 'seconds': 30.2, 'checks': 50}, 'oldReleaseStillServing': False}
-        self.assertEqual(self.timing('noise\n' + json.dumps(receipt) + '\n'), {'standbySeconds': 2.1, 'snapshot': {'seconds': 4.5}, 'takeover': {'seconds': 1.8, 'oldReleaseAskedToLeaveToNewReadyMs': 1650}, 'observationSeconds': 30.2, 'oldReleaseStillServing': False})
+        receipt = {'passed': True, 'receipt': '/x', 'standby': {'generation': 'g', 'pids': {'agent': 1}, 'steps': {'agent': ['standby']}, 'seconds': 2.1}, 'snapshot': {'seconds': 4.5, 'path': '/var/lib/x'}, 'takeover': {'seconds': 1.8, 'oldReleaseAskedToLeaveToNewReadyMs': 1650}, 'observation': {'healthy': True, 'seconds': 30.2, 'checks': 50}, 'backgroundFailures': [{'event': 'thread-title.failed', 'code': 'PORT_CONFLICT'}], 'oldReleaseStillServing': False}
+        self.assertEqual(self.timing('noise\n' + json.dumps(receipt) + '\n'), {'standbySeconds': 2.1, 'snapshot': {'seconds': 4.5}, 'takeover': {'seconds': 1.8, 'oldReleaseAskedToLeaveToNewReadyMs': 1650}, 'observationSeconds': 30.2, 'backgroundFailures': [{'event': 'thread-title.failed', 'code': 'PORT_CONFLICT'}], 'oldReleaseStillServing': False})
 
     def test_a_handover_that_printed_no_receipt_prints_no_timing(self):
         self.assertIsNone(self.timing('not json\n'))

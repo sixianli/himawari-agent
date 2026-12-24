@@ -94,6 +94,39 @@ describe("perception gateway operations", () => {
     expect(saved.fallback).toEqual({ switchedOn: true, asOf: h.clock.now(), keptDays: kept });
   });
 
+  it("[I-261224-a864] still answers the TestFlight build on the owner's phone with day summaries, taken from the kept copy", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    const empty = await read(h, "perception.health.read", "perception.health.snapshot");
+    expect(empty).toMatchObject({ days: [], latestDay: null, sleepMissingDays: null });
+
+    await saveHealth(h, client, [
+      { day: "2026-11-12", figures: { bodyMass: { value: 60, unit: "kg" } } },
+      {
+        day: "2026-11-11",
+        figures: {
+          sleepAnalysis: { value: 421.4, unit: "min" },
+          stepCount: { value: 3120, unit: "count" },
+          restingHeartRate: { value: 58.6, unit: "count/min" },
+        },
+      },
+      {
+        day: "2026-11-10",
+        figures: {
+          sleepAnalysis: { value: 7, unit: "hr" },
+          stepCount: { value: 9, unit: "count" },
+        },
+      },
+    ]);
+    const overview = await read(h, "perception.health.read", "perception.health.snapshot");
+    const without = { recordIds: [], bedAt: null, wakeAt: null, workouts: [] };
+    expect(overview.days).toEqual([
+      { ...without, day: "2026-11-11", asleepMinutes: 421, steps: 3120, restingHeartRate: 59 },
+      { ...without, day: "2026-11-10", asleepMinutes: null, steps: 9, restingHeartRate: null },
+    ]);
+    expect(overview).toMatchObject({ latestDay: "2026-11-11", shownDays: 30 });
+  });
+
   it("reports status with the count the day list returns, and both drop when a row is removed", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
