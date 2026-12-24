@@ -279,10 +279,8 @@ export const NIGHTLY_SECONDS_PER_SCENE = 80;
 export const NIGHTLY_SHARD_AUDIT_MINUTES = 45;
 
 export function nightlyShards(sceneCount) {
-  const count = Math.max(
-    1,
-    Math.ceil((sceneCount * NIGHTLY_SECONDS_PER_SCENE) / (NIGHTLY_SHARD_AUDIT_MINUTES * 60)),
-  );
+  const scenesPerShard = Math.floor((NIGHTLY_SHARD_AUDIT_MINUTES * 60) / NIGHTLY_SECONDS_PER_SCENE);
+  const count = Math.max(1, Math.ceil(sceneCount / scenesPerShard));
   return Array.from({ length: count }, (_, index) => `${index}/${count}`);
 }
 
