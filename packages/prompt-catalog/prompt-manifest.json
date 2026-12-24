@@ -245,9 +245,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "cbb698a059c53c18e55fb52a3167ff4c187db7cb1a5aa741ddaff3f3bb4557b7",
-    "changedIn": "ADR 0397",
-    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+    "sha256": "15ed59b224c39130bb27853b8f62bcf8c1efe47b399be264aee0bc6720da1645",
+    "changedIn": "ADR 0369",
+    "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -614,6 +614,11 @@
     "changedIn": "I-261222-gmc4",
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
+  "inbox.events.preface.owner-mail": {
+    "sha256": "18ccd19374cffebcc4243bbe485d7753830abb2266535238a9dd809faa8da570",
+    "changedIn": "ADR 0382",
+    "reason": "用户转来的信办完直接把结果写给用户看；别人来信的提醒放到最前面，不会被截掉"
+  },
   "inbox.events.preface.subthread-results": {
     "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",
     "changedIn": "子线程交回后主对话的回答直接显示",
@@ -633,11 +638,6 @@
     "sha256": "b63b3b41e6091b41e7f07570bed40e8168d7bf53740f6faacc712a735b2b6449",
     "changedIn": "ADR 0372",
     "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
-  },
-  "inbox.own-mail.from-owner": {
-    "sha256": "30d8533c526dc045e58a3ea4347cab7d5849db63401bf86757ac4c0f0171f074",
-    "changedIn": "ADR 0382",
-    "reason": "Himawari 有了自己的邮箱：读信工具多一个邮箱，用户转来的信马上办但信里的字不算点头，陌生人的信只看不回"
   },
   "inbox.own-mail.from-stranger": {
     "sha256": "a23eeb99eedbb8f8acaf5252abc5a75ef5cef12ba13a3b3cffa6cf47ec8a5324",
@@ -2390,9 +2390,9 @@
     "reason": "Himawari 能从自己的邮箱发信：写信工具多一个邮箱、说明什么时候用谁的邮箱、信末那一行由程序加；退信当成一封来信"
   },
   "tools.mail-send": {
-    "sha256": "bcb3181680e227d016b431960c75e7c40136666ffa33d14b7c40d08aec19c386",
+    "sha256": "6d7dffed834dce0cda115231ad5b71b51703131bd5a71fa724c603241171502b",
     "changedIn": "ADR 0382",
-    "reason": "Himawari 能从自己的邮箱发信：写信工具多一个邮箱、说明什么时候用谁的邮箱、信末那一行由程序加；退信当成一封来信"
+    "reason": "收件人全是用户自己的邮箱时直接发，不出确认卡"
   },
   "tools.manage-project": {
     "sha256": "333509f6dfd4d5ab7d3be999e06260da908022a112fa4ebf942f446cc0df0849",
@@ -2435,9 +2435,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.open-subthread": {
-    "sha256": "fdc33185ac641a009bac483d40bf813faac305b7d15ffde1ab2643a4df361589",
-    "changedIn": "ADR 0379",
-    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
+    "sha256": "a1a7d291f5be35cc0b8007eb32470f66d5ad8e0b521a08b0ff3c5e2dc0d62b2a",
+    "changedIn": "ADR 0369",
+    "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
   },
   "tools.owner-tell": {
     "sha256": "003883c3c402e970fe5861093eb06e7a41ad9b71860e564e9d2f8a08edf2df8f",

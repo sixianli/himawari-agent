@@ -544,6 +544,49 @@ describe("iPhone end-to-end backend", () => {
     ]);
   }, 120_000);
 
+  it("sends each message loaded into a long conversation to the model once, however many rounds follow", async () => {
+    const device = await signIn();
+    const seeded = await call(`${backend.controlOrigin}/seed?count=4`, { method: "POST" });
+    expect(seeded.status, seeded.text).toBe(200);
+    const { messages: total } = JSON.parse(seeded.text) as { messages: number };
+    const labels = [3, 2, 1, 0].map((back) => `seed ${total - back}`);
+    for (const round of [1, 2, 3]) {
+      const text = `long round ${round}`;
+      const thread = await mainThread(device);
+      const message = signed(device, "POST", "/api/device/v1/messages", {
+        messageId: `device-message-seed-once-${round}`,
+        threadId: thread.threadId,
+        expectedRevision: thread.revision,
+        text,
+      });
+      const sent = await call(message.url, message.init);
+      expect(sent.status, sent.text).toBe(200);
+      await expect
+        .poll(
+          async () => {
+            const detail = signed(
+              device,
+              "GET",
+              `/api/device/v1/threads/${thread.threadId}?after=${total - 1}`,
+            );
+            const { payload } = JSON.parse((await call(detail.url, detail.init)).text) as {
+              payload: { messages: { role: string }[]; runs: { status: string }[] };
+            };
+            return [payload.messages.at(-1)?.role, payload.runs.at(-1)?.status];
+          },
+          { timeout: 60_000, interval: 200 },
+        )
+        .toEqual(["agent", "completed"]);
+      const { texts } = JSON.parse((await call(`${backend.controlOrigin}/last-request`)).text) as {
+        texts: string[];
+      };
+      expect(texts.at(-1)).toContain(text);
+      expect(
+        labels.map((label) => texts.filter((sentText) => sentText.startsWith(label)).length),
+      ).toEqual([1, 1, 1, 1]);
+    }
+  }, 120_000);
+
   it("shows the steps of rounds that sensitive content was brought into", async () => {
     const device = await signIn();
     const seeded = await call(`${backend.controlOrigin}/seed?count=2&answers=sensitive`, {
