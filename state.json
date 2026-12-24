@@ -228,6 +228,17 @@
       "red": [],
       "flaky": [],
       "unrun": 210
+    },
+    {
+      "sha": "c2b32a7f219e367ab840d2b0aee17e5b4f2f465a",
+      "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
+      "state": "undecided",
+      "at": "2026-12-24T20:13:02.289Z",
+      "startedAt": "2026-12-24T19:06:14.512Z",
+      "units": 219,
+      "red": [],
+      "flaky": [],
+      "unrun": 219
     }
   ],
   "seconds": {
@@ -801,7 +812,7 @@
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
-    "head": "c2b32a7f219e367ab840d2b0aee17e5b4f2f465a",
+    "head": "5f098e462fb4c5d0f6eed786a6d92d461dabd8ef",
     "units": [
       "ui:HimawariUITests/ApprovalsTests/testTheListSwitchesBetweenWaitingAndHandled",
       "ui:HimawariUITests/ApprovalsTests/testOpeningARequestShowsWhyHimawariIsAsking",
@@ -1049,9 +1060,9 @@
       "e2e:HimawariUITests/EndToEndTests/testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut",
       "e2e:HimawariUITests/EndToEndTests/testWhatABackgroundRoundWritesStaysOutOfTheMainConversation"
     ],
-    "id": "51649574191",
+    "id": "51659335054",
     "nightly": false,
-    "at": "2026-12-24T19:06:14.512Z",
+    "at": "2026-12-24T20:13:02.289Z",
     "macs": 2,
     "claim": "",
     "runs": [],
@@ -1367,9 +1378,6 @@
         "results": null
       }
     ],
-    "replacedRuns": [
-      "51646631266",
-      "51648613936"
-    ]
+    "replacedRuns": []
   }
 }
