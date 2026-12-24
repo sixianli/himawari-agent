@@ -510,6 +510,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(other.isSelected, "a model that was not chosen is marked as chosen")
         XCTAssertTrue(app.staticTexts["opencode-go"].exists, "models are not grouped under their provider")
         XCTAssertFalse(app.navigationBars.buttons["完成"].exists, "choosing a model still needs a second tap on 完成")
+        attachScreenshot("model-page", app: app)
 
         let strength = app.buttons["model.thinking"]
         XCTAssertTrue(strength.waitForExistence(timeout: 5), "推理强度 is not on the model page")
@@ -519,6 +520,7 @@ final class SettingsPagesTests: XCTestCase {
         }
         XCTAssertFalse(app.buttons["标准"].exists, "the strength menu offers a level this model does not have")
         XCTAssertFalse(app.buttons["关闭"].exists, "the strength menu offers to turn off thinking this model cannot turn off")
+        attachScreenshot("model-strength-menu", app: app)
         app.buttons["最高"].tap()
 
         other.tap()
@@ -532,6 +534,7 @@ final class SettingsPagesTests: XCTestCase {
         for _ in 0..<3 where !cannot.exists { app.collectionViews.firstMatch.swipeDown() }
         XCTAssertTrue(cannot.waitForExistence(timeout: 5), "a model whose strength cannot be set does not say so")
         XCTAssertFalse(strength.exists, "a model whose strength cannot be set still offers the menu")
+        attachScreenshot("model-strength-fixed", app: app)
     }
 
     func testSearchFindsModelsByNameOrProviderAndSaysWhenNothingMatches() throws {
@@ -544,9 +547,11 @@ final class SettingsPagesTests: XCTestCase {
         let match = modelRow(app, "GLM 5.3 Flash")
         XCTAssertTrue(app.waitFor(5) { match.exists && !self.modelRow(app, "DeepSeek V4.1 Flash").exists }, "searching glm53 does not leave only GLM 5.3 Flash")
         XCTAssertFalse(app.staticTexts["没有找到“glm53”"].exists, "a search with a match says nothing was found")
+        attachScreenshot("model-search-found", app: app)
         field.typeText("x")
         XCTAssertTrue(app.staticTexts["没有找到“glm53x”"].waitForExistence(timeout: 5), "a search without a match does not say so")
         XCTAssertFalse(match.exists, "a search without a match still lists a model")
+        attachScreenshot("model-search-nothing", app: app)
         field.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertTrue(match.waitForExistence(timeout: 5))
         match.tap()
@@ -568,11 +573,13 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(entry.waitForExistence(timeout: 5), "refused models have no unavailable row")
         XCTAssertTrue(entry.label.contains("2"), "the unavailable row does not say how many: \(entry.label)")
         XCTAssertFalse(modelRow(app, "Kimi K3").exists, "a refused model is offered as a choice")
+        attachScreenshot("model-page-with-refused", app: app)
         entry.tap()
         XCTAssertTrue(app.navigationBars["暂时用不了"].waitForExistence(timeout: 5), "the unavailable row opens no page")
         XCTAssertTrue(app.staticTexts["opencode-go"].exists, "the unavailable page does not name the provider")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "供应商拒绝使用")).firstMatch.exists, "the unavailable page does not say why")
         XCTAssertTrue(app.links["去供应商那里处理"].exists || app.buttons["去供应商那里处理"].exists, "the provider's own link is not offered")
+        attachScreenshot("model-refused-list", app: app)
         app.buttons["model.refused.opencode-go/kimi-k3"].tap()
         XCTAssertTrue(app.buttons["model.refused.recheck"].waitForExistence(timeout: 5), "tapping a refused model does not open its detail with a recheck button")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "subscription has ended")).firstMatch.exists, "the detail does not show the provider's own words")
@@ -591,6 +598,7 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(untested.navigationBars["哪种活用哪个模型"].waitForExistence(timeout: 5), "点不开“哪种活用哪个模型”")
         XCTAssertTrue(text(untested, "还没考，跟聊天用同一个").waitForExistence(timeout: 5), "没考过的活没写还没考")
         XCTAssertFalse(text(untested, "道题答对").exists, "没考过的活显示了成绩")
+        attachScreenshot("model-jobs", app: untested)
         untested.terminate()
 
         let examined = DemoApp.launch("next-22-her-model-jobs")
