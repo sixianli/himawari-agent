@@ -321,6 +321,12 @@ async function startEmbedder(stateRoot: string, artifactSha256: string) {
   return { embedder, runtime, minimumSimilarity: profile.chatMinimumSimilarity };
 }
 
+function expectComplete(sample: BenchmarkSample, stores: readonly IngestedStore[]): void {
+  const failures = stores.flatMap((store) => store.failures);
+  if (failures.length > 0)
+    throw new Error(`EVAL_STORE_INCOMPLETE ${sample.id} ${failures.length} ${failures[0]}`);
+}
+
 function totalsOf(rows: readonly Row[], sets: readonly Row["set"][]) {
   return Object.fromEntries(
     ARM_NAMES.map((arm) => {
@@ -393,10 +399,12 @@ describe.skipIf(!(CAP_USD > 0))(
                 ),
               );
               try {
+                expectComplete(sample, stores);
                 await inTurns(sample.questions, QUESTIONS_AT_ONCE, async (question) => {
                   for (const arm of ARM_NAMES)
                     record(await answerBenchmark(sample, question, stores, arm));
                 });
+                expectComplete(sample, stores);
               } finally {
                 await Promise.all(stores.map((store) => store.close()));
               }
