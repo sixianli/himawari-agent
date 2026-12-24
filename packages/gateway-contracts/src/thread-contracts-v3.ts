@@ -191,7 +191,9 @@ export const submitConfiguredThreadMessageSchema = object({
   ...commandEnvelope("thread.message.submit_configured"),
   payload: object({
     modelRef: modelRefString,
-    thinkingLevel: enumeration(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
+    thinkingLevel: nullable(
+      enumeration(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
+    ),
     threadId: machineString,
     expectedRevision: integer(1),
     messageId: machineString,

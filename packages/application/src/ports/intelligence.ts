@@ -253,6 +253,7 @@ export type RuntimeEvent =
       readonly servedModel?: string;
       readonly toolCallId?: string;
       readonly toolEndedAt?: string;
+      readonly unshown?: true;
       readonly occurredAt: string;
     }
   | {

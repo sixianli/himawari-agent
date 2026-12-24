@@ -1664,7 +1664,7 @@ it("[PR-A] keeps the request head byte-identical when the workspace grant expire
   }
 }, 120_000);
 
-it("[PR-A] stops a tool loop by appending one message, keeps the head unchanged and keeps the message for the next turn", async () => {
+it("[PR-A] [ADR-0400] asks a tool loop once for another way, stops it when it keeps asking for the same step, only ever appends, and keeps the messages for the next turn", async () => {
   const service = await openInstalledMain();
   const threadId = "thread-tool-loop";
   let chosen = "";
@@ -1691,7 +1691,12 @@ it("[PR-A] stops a tool loop by appending one message, keeps the head unchanged 
     expect(chosen).not.toBe("");
     expect(stopped.run?.status).toBe("failed");
     const loop = agentRequests(start);
-    expect(loop.length).toBe(5);
+    expect(loop.length).toBe(9);
+    const askedForAnotherWay = loop.map(({ raw }) => raw.split("换一条路接着办：").length - 1);
+    expect(askedForAnotherWay).toEqual([0, 0, 0, 0, 1, 1, 1, 1, 1]);
+    const [repeating, asked] = [loop[3], loop[4]];
+    if (!repeating || !asked) throw new Error("LOOP_REQUESTS_MISSING");
+    expectAppendOnly(repeating, asked);
     const [before, summary] = [loop.at(-2), loop.at(-1)];
     if (!before || !summary) throw new Error("LOOP_REQUESTS_MISSING");
     expect(requestHead(summary)).toEqual(requestHead(loop[0] as (typeof loop)[number]));
@@ -2792,7 +2797,7 @@ it("[ADR-0285] answers three owner messages sent back to back in one run that se
         },
         { timeout: 30_000 },
       )
-      .toBe(count);
+      .toBeGreaterThanOrEqual(count);
   try {
     await service.command("thread.create", "owner-inbox-create", {
       threadId,

@@ -23,6 +23,7 @@ import {
   type ProductConfiguration,
   RunAccountReader,
   RunCoordinator,
+  type RunEndingReviewPort,
   RunEndingWords,
   RunExecutionInputService,
   type RunExecutionPolicy,
@@ -57,6 +58,7 @@ import {
   type ContextExternalContent,
   markRecalledExternalRecords,
 } from "./context-external-content.js";
+import type { MainModel } from "./main-model.js";
 import { watchModelCharge } from "./model-charge-watch.js";
 import type { ModelRouteMonitor } from "./model-route-monitor.js";
 import { putPayloadOnce } from "./payload-once.js";
@@ -142,12 +144,14 @@ export interface ProductionRunCompositionOptions {
   readonly modelOutage?: ModelOutageBreaker;
   readonly externalContent?: Pick<ContextExternalContent, "mark" | "markRunSource" | "read">;
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
+  readonly endings?: RunEndingReviewPort;
   readonly generateTitle?: (
     request: MemoryWorkRequest,
     prompt: string,
     admission: TrustedModelAdmissionGate,
   ) => Promise<string>;
   readonly onTitleFailure?: (error: unknown) => void;
+  readonly mainModel?: Pick<MainModel, "consider" | "afterCompaction">;
   readonly onCacheKeepaliveFailure?: (error: unknown) => void;
   readonly onIdleCompaction?: (observation: IdleCompactionObservation) => void;
   readonly memoryCapture?: {
@@ -157,8 +161,8 @@ export interface ProductionRunCompositionOptions {
       request: MemoryWorkRequest,
       prompt: string,
       admission: TrustedModelAdmissionGate,
-      purpose?: string,
-      call?: MemoryCaptureCall,
+      purpose: string,
+      call: MemoryCaptureCall,
     ) => Promise<string>;
     readonly episodes?: Pick<
       ProductionMemoryEpisodesOptions,
@@ -588,6 +592,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
       cache: (input) => chatRuntime.cacheAfterCompaction(input),
       onOutcome: (observation) => options.onIdleCompaction?.(observation),
     },
+    ...(options.mainModel ? { mainModel: options.mainModel } : {}),
     onFailure: cacheKeepaliveFailure,
   });
   const observedEvents = options.runObservations
@@ -651,6 +656,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(promptBundles ? { promptBundles } : {}),
     ...(options.onHandleTools ? { onHandleTools: options.onHandleTools } : {}),
     account: (runId) => accounts.read(runId),
+    ...(options.endings ? { endings: options.endings } : {}),
     tools: timings.methods(
       options.tools,
       {

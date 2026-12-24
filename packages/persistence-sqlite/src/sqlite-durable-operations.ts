@@ -106,6 +106,7 @@ import { SqliteMemoryReminderOperations } from "./sqlite-memory-reminder-operati
 import { SqliteModelAvailabilityOperations } from "./sqlite-model-availability-operations.ts";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
+import { SqliteModelJobEventOperations } from "./sqlite-model-job-event-operations.ts";
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
 import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
@@ -416,6 +417,7 @@ export class SqliteDurableOperations {
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
   private readonly modelAvailability: SqliteModelAvailabilityOperations;
+  private readonly modelJobEvents: SqliteModelJobEventOperations;
   private readonly modelRouteAlerts: SqliteModelRouteAlertOperations;
   private readonly ownerTimeZones: SqliteOwnerTimeZoneOperations;
   private readonly cacheKeepalive: SqliteCacheKeepaliveOperations;
@@ -569,6 +571,7 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
+    this.modelJobEvents = new SqliteModelJobEventOperations(database, fail, assertDiskHeadroom);
     this.modelRouteAlerts = new SqliteModelRouteAlertOperations(database, fail, assertDiskHeadroom);
     this.ownerTimeZones = new SqliteOwnerTimeZoneOperations(database, fail, assertDiskHeadroom);
     this.cacheKeepalive = new SqliteCacheKeepaliveOperations(database, fail, assertDiskHeadroom);
@@ -789,6 +792,8 @@ export class SqliteDurableOperations {
       return this.decisionLedger.execute(operation, payload);
     if (operation.startsWith("ownerPreferences."))
       return this.ownerPreferences.execute(operation, payload);
+    if (operation.startsWith("modelJobEvents."))
+      return this.modelJobEvents.execute(operation, payload);
     if (operation.startsWith("modelAvailability."))
       return this.modelAvailability.execute(operation, payload);
     if (operation.startsWith("modelRouteAlerts."))

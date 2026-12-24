@@ -183,7 +183,7 @@ export interface ProductThreadGatewayAdapterDependencies {
     readonly resultRef: ThreadMutationReceipt["resultRef"];
   }) => ReturnType<ThreadCommandService["admitOwnerMessage"]>;
   readonly validateModelSelection?: (
-    selection: { modelRef: string; thinkingLevel: string },
+    selection: { modelRef: string; thinkingLevel: string | null },
     classification: string,
   ) => void;
   readonly cancelRun?: (

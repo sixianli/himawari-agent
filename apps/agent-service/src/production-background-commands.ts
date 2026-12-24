@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { OwnerTimeZoneReader } from "@himawari-agent/application";
+import type { OwnerTimeZoneReader, RunEndingWait } from "@himawari-agent/application";
 import {
   ownerLocalTimestamp,
   type RunBackgroundHold,
@@ -346,6 +346,12 @@ export class ProductionBackgroundCommands {
     for (const task of this.#commands.values())
       if (task.runId === runId && task.state === "running") count++;
     return count;
+  }
+
+  waitingFor(threadId: string): readonly RunEndingWait[] {
+    return [...this.#commands.values()]
+      .filter((task) => task.threadId === threadId && task.state === "running")
+      .map(({ command }) => ({ kind: "command", title: command }));
   }
 
   held(runId: string): readonly RunBackgroundHold[] {

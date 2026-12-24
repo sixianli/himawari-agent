@@ -426,6 +426,10 @@ export interface BrowserHandOverConfiguration {
   readonly warnSeconds: number;
 }
 
+export interface RunEndingsConfiguration {
+  readonly goOn: boolean;
+}
+
 export interface ProjectsGithubConfiguration {
   readonly secretRef: string;
   readonly appId: string;
@@ -439,6 +443,7 @@ export interface RunPolicyConfiguration {
   readonly approvalBodyPreviewCharacters?: number;
   readonly toolRefusals?: ToolRefusalConfiguration;
   readonly judgments?: JudgmentsConfiguration;
+  readonly runEndings?: RunEndingsConfiguration;
   readonly realEval?: RealEvalConfiguration;
   readonly importDuplicates?: ImportDuplicateTuning;
   readonly applePush?: ApplePushConfiguration;
