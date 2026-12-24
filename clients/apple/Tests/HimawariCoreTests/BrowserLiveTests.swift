@@ -97,17 +97,17 @@ import Testing
             ExecutionRecord(id: "b", sequence: 2, itemId: "call-2", kind: .tool, phase: .started, name: "browser", occurredAt: at, input: #"{"action":"open","url":"https://example.com"}"#),
             ExecutionRecord(id: "c", sequence: 3, itemId: "call-3", kind: .tool, phase: .started, name: "web_search", occurredAt: at, input: #"{"browser":"owner"}"#),
         ]
-        #expect(ProcessLine.steps(from: records).map(\.browser) == [.owner, .public, nil])
+        #expect(ProcessStep.all(in: records).map(\.browser) == [.owner, .public, nil])
         let here = ExecutionRecord(id: "d", sequence: 4, itemId: "call-1", kind: .status, phase: .updated, name: BrowserPlace.ownComputer.recordName, occurredAt: at)
-        #expect(ProcessLine.browserSteps(in: records + [here]).map(\.id) == ["call-1", "call-2"])
-        #expect(ProcessLine.browserSteps(in: records).map(\.id) == ["call-2"])
-        #expect(ProcessLine.browserSteps(in: [records[2]]).isEmpty)
+        #expect(ProcessStep.inBrowser(records + [here]).map(\.id) == ["call-1", "call-2"])
+        #expect(ProcessStep.inBrowser(records).map(\.id) == ["call-2"])
+        #expect(ProcessStep.inBrowser([records[2]]).isEmpty)
     }
 
     @Test func aPageIsPutInFrontOfTheOwnerOnlyWhenHimawariOpenedItForThemToSee() {
         func shows(_ input: String, by name: String = "browser") -> Bool? {
             let record = ExecutionRecord(id: "a", sequence: 1, itemId: "call", kind: .tool, phase: .started, name: name, occurredAt: Date(timeIntervalSince1970: 1_800_000_000), input: input)
-            return ProcessLine.steps(from: [record]).first?.showsPage
+            return ProcessStep.all(in: [record]).first?.showsPage
         }
         #expect(shows(#"{"action":"open","url":"https://www.baidu.com","show":true}"#) == true)
         #expect(shows(#"{"action":"open","url":"https://www.baidu.com"}"#) == false)

@@ -49,6 +49,7 @@ import {
   RecentAuthenticationGuard,
   RunAccountReader,
   type RunLifecyclePort,
+  type RunModelSelection,
   readThreadExecutionEnvironment,
   type SessionDeviceStatePort,
   ThreadCommandService,
@@ -245,6 +246,7 @@ import {
 } from "./production-quiet-hours-control.js";
 import type { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import type { ProductionReviews } from "./production-reviews.js";
+import { ProductionRoundRetry } from "./production-round-retry.js";
 import { configuredWorkspaceGrant } from "./production-run-policy.js";
 import {
   PRODUCTION_SEARCH_OPERATIONS,
@@ -987,6 +989,16 @@ export async function createProductionHttpComposition(
     authority: () => authorityForConfiguration(configuration, options.authority()),
     ...(options.inbox?.mainThread ? { ownerInbox: { queued: () => wakeInbox() } } : {}),
   });
+  const roundRetry = new ProductionRoundRetry({
+    ownerId,
+    agentId,
+    threads,
+    commands: threadCommands,
+    modelSelection: async () =>
+      ((await deviceModels?.ownerChoice({ ownerId, agentId })) as RunModelSelection | null) ?? null,
+    wakeRuns: () => options.inbox?.mainThread?.wakeRuns(),
+    clock: { now: clock },
+  });
   const threadDeletion = new ThreadDeletionCoordinationService({
     repository: threads,
     clock: { now: clock },
@@ -1116,6 +1128,7 @@ export async function createProductionHttpComposition(
           },
         }
       : {}),
+    retryRun: (input) => roundRetry.retry(input),
     repository: threads,
     commands: threadCommands,
     queries: new ThreadQueryService(threads),
