@@ -13,9 +13,10 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  casesAt,
+  changedLines,
   checkCoreChangeTests,
   declaredRefactors,
-  expectsMore,
   importGraph,
   isCoreSource,
   judgeCoreChanges,
@@ -164,6 +165,22 @@ describe("testOutcomes", () => {
       "/repo",
     );
     expect([...outcomes]).toEqual([["t/a.test.ts::a works", "failed"]]);
+  });
+});
+
+describe("testOutcomes when vitest itself cannot start", () => {
+  const asked = ["a.test.ts", "b.test.ts"];
+
+  it("marks every file it was asked to run as unable to load", () => {
+    const outcomes = testOutcomes({ testResults: [] }, "/repo", { asked, exitCode: 1 });
+    expect([...outcomes]).toEqual([
+      ["a.test.ts::*", "failed"],
+      ["b.test.ts::*", "failed"],
+    ]);
+  });
+
+  it("REVERSE: a run that simply found no test to run marks nothing", () => {
+    expect([...testOutcomes({ testResults: [] }, "/repo", { asked, exitCode: 0 })]).toEqual([]);
   });
 });
 
@@ -398,21 +415,6 @@ describe("judgeCoreChanges order", () => {
     ]);
   });
 
-  it("asks one quick test, not all of them, when nothing can even start without the new file (the 12 minute PR 1740 case)", async () => {
-    const { errors, notices, runs } = await judge({ before: allPass, after: new Map() });
-    expect(errors).toEqual([]);
-    expect(notices).toEqual([`CORE_CHANGE_CAUGHT src/x.ts by ${quick}::q`]);
-    expect(runs).toEqual([
-      ["undone", [quick], "stop"],
-      ["before", [quick], ""],
-    ]);
-  });
-
-  it("REVERSE: tests that could not start before either are no evidence", async () => {
-    const { errors } = await judge({ before: new Map(), after: new Map() });
-    expect(errors).toEqual([expect.stringContaining("CORE_CHANGE_TESTS_NONE_PASS")]);
-  });
-
   it("goes on to the integration files from the smallest up when the quick tests stay green", async () => {
     const { errors, runs } = await judge({
       before: allPass,
@@ -482,7 +484,7 @@ describe("judgeCoreChanges order", () => {
     const near = "packages/store/test/adapters.unit.test.ts";
     const far = "apps/service/test/pages.unit.test.ts";
     const integration = "test/integration/chat.test.ts";
-    const order = (caughtBefore = new Map(), untouchedExpectations = []) => {
+    const order = (caughtBefore = new Map()) => {
       const files = [integration, far, near, named];
       const distances = new Map([
         [named, 5],
@@ -494,7 +496,6 @@ describe("judgeCoreChanges order", () => {
         caughtBefore,
         distanceOf: (file) => distances.get(file),
         sizeOf: () => 1,
-        expectsMoreIn: (file) => !untouchedExpectations.includes(file),
       });
       return likeliestFirst(files, rank).flat();
     };
@@ -506,19 +507,6 @@ describe("judgeCoreChanges order", () => {
     it("moves a test that already caught another file of this PR ahead of the ones that caught nothing", () => {
       expect(order(new Map([[integration, 2]]))).toEqual([named, integration, near, far]);
     });
-
-    it("leaves a test whose edit expects nothing new for last, even the one named after the changed file (PR 1740)", () => {
-      expect(order(new Map(), [named])).toEqual([near, far, integration, named]);
-    });
-
-    it("sees a new or changed expectation in an edit, and REVERSE: not in wiring or in a removed one", () => {
-      expect(expectsMore("+++ b/x.test.ts\n+    expect(value).toBe(2);")).toBe(true);
-      expect(expectsMore('+++ b/x.test.ts\n+  it.each([1])("adds", () => {')).toBe(true);
-      expect(expectsMore("+++ b/x.test.ts\n+      note: (input) => dispatch.note(input),")).toBe(
-        false,
-      );
-      expect(expectsMore("+++ b/it(x).test.ts\n-    expect(value).toBe(1);")).toBe(false);
-    });
   });
 
   it("escapes a test name so that only that test is run again", () => {
@@ -527,6 +515,60 @@ describe("judgeCoreChanges order", () => {
     expect(pattern.test("a|b")).toBe(true);
     expect(pattern.test("a")).toBe(false);
     expect(pattern.test("adds (1+1) [fast]? twice")).toBe(false);
+  });
+});
+
+describe("casesAt", () => {
+  const text = `import { describe, expect, it } from "vitest";
+const helper = () => 1;
+describe("store (v2)", () => {
+  it("keeps a row", () => {
+    expect(helper()).toBe(1);
+  });
+  it.each([1, 2])("reads row %s of $name", (row) => {
+    expect(row).toBeGreaterThan(0);
+  });
+  it(\`drops \${helper()} rows\`, () => {
+    expect(helper()).toBe(1);
+  });
+});
+it("stands alone", { timeout: 5 }, () => {});
+`;
+  const at = (...lines) => casesAt(text, "store.test.ts", lines);
+
+  it("names the cases that hold a changed line, with whatever the title fills in left open", () => {
+    expect(at([5, 5])).toEqual(["store \\(v2\\) keeps a row"]);
+    expect(at([8, 11], [14, 14])).toEqual([
+      "store \\(v2\\) reads row .* of .*",
+      "store \\(v2\\) drops .* rows",
+      "stands alone",
+    ]);
+  });
+
+  it("REVERSE: a changed line outside every case names none, so whole files decide", () => {
+    expect(at([1, 3], [13, 13])).toEqual([]);
+  });
+
+  it("reads the changed lines from a diff, and takes a deletion as a change of the lines around it", () => {
+    const diff = `diff --git a/a.test.ts b/a.test.ts
+--- a/a.test.ts
++++ b/a.test.ts
+@@ -3 +3,2 @@ describe
+-  old
++  new
++  more
+@@ -9,2 +10,0 @@
+-  gone
+-  gone
+@@ -20 +19 @@
+-  a
++  b
+`;
+    expect(changedLines(diff)).toEqual([
+      [3, 4],
+      [10, 11],
+      [19, 19],
+    ]);
   });
 });
 
@@ -607,7 +649,10 @@ describe("judgeCoreChanges side by side", () => {
 
 describe("checkCoreChangeTests on a real repository", () => {
   const repositoryRoot = path.resolve(import.meta.dirname, "../..");
-  const scenario = async (quickTest, { edited = {}, programs = {} } = {}) => {
+  const scenario = async (
+    quickTest,
+    { existing = {}, later = {}, edited = {}, programs = {} } = {},
+  ) => {
     const root = mkdtempSync(path.join(os.tmpdir(), "core-change-real-"));
     const put = (file, text) => {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -625,6 +670,7 @@ describe("checkCoreChangeTests on a real repository", () => {
       put("vitest.workspace.ts", "export default { test: { include: ['**/*.test.ts'] } };\n");
       put("ci/core-areas.json", JSON.stringify({ areas: [{ name: "a", paths: ["packages/a/"] }] }));
       put("packages/a/src/x.ts", "export const x = 1;\n");
+      for (const [file, text] of Object.entries(existing)) put(file, text(root));
       git("init", "-q");
       git("add", "-A");
       git("commit", "-q", "-m", "before");
@@ -632,6 +678,7 @@ describe("checkCoreChangeTests on a real repository", () => {
       put("packages/a/src/x.ts", "export const x = 2;\n");
       const seen = path.join(root, "seen");
       put("packages/a/test/x.unit.test.ts", quickTest(root, seen));
+      for (const [file, text] of Object.entries(later)) put(file, text(root));
       for (const [file, text] of Object.entries(programs)) {
         put(file, text);
         chmodSync(path.join(root, file), 0o755);
@@ -688,6 +735,97 @@ describe("x (v2)", () => {
     ]);
     expect(slowRan).toBe(true);
     expect(clean).toBe(true);
+  });
+
+  it("stops at the first test file when undoing the change keeps vitest from starting (the PR 1470 case)", async () => {
+    const { errors, notices, slowRan } = await scenario(quickTest("toBeGreaterThan(0)"), {
+      programs: {
+        "vitest.workspace.ts":
+          "export default { test: { globalSetup: ['./setup.ts'], include: ['**/*.test.ts'] } };\n",
+        "setup.ts":
+          "import { x } from './packages/a/src/x.ts';\nexport default () => { if (x !== 2) throw new Error('old code'); };\n",
+      },
+    });
+    expect(errors).toEqual([]);
+    expect(notices).toContain(
+      "CORE_CHANGE_CAUGHT packages/a/src/x.ts by packages/a/test/x.unit.test.ts::x (v2) is what callers expect",
+    );
+    expect(slowRan).toBe(false);
+  });
+
+  const bigTest =
+    ({ old, added = "" }) =>
+    (root) =>
+      `import { writeFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { x } from "../../packages/a/src/x.js";
+describe("big", () => {
+  it("was here before", () => {
+    writeFileSync(${JSON.stringify(path.join(root, "seen"))}, "old case ran");
+    expect(x).${old};
+  });
+${added}});
+`;
+  const bigFile = "test/integration/big.test.ts";
+  const addedCase = (expected) => `  it("is new", () => expect(x).${expected});\n`;
+
+  it("runs only the cases this PR added to a big test file when they already notice the undone change (the PR 1551 case)", async () => {
+    const old = "toBeGreaterThan(0)";
+    const { errors, notices, seen, slowRan } = await scenario(quickTest("toBeGreaterThan(0)"), {
+      existing: { [bigFile]: bigTest({ old }) },
+      later: { [bigFile]: bigTest({ old, added: addedCase("toBe(2)") }) },
+    });
+    expect(errors).toEqual([]);
+    expect(notices).toContain(
+      "CORE_CHANGE_CAUGHT packages/a/src/x.ts by test/integration/big.test.ts::big is new",
+    );
+    expect(seen).toEqual([]);
+    expect(slowRan).toBe(false);
+  });
+
+  it("runs the test files this PR added before a whole older file, however likely that older file looks", async () => {
+    const old = "toBeGreaterThan(0)";
+    const likely = "test/integration/x.test.ts";
+    const { errors, notices, seen } = await scenario(quickTest("toBeGreaterThan(0)"), {
+      existing: { [likely]: bigTest({ old }) },
+      later: {
+        [likely]: bigTest({ old, added: addedCase("toBeGreaterThan(0)") }),
+        "packages/b/test/other.unit.test.ts": () =>
+          `import { expect, it } from "vitest";
+import { x } from "../../a/src/x.js";
+it("notices", () => expect(x).toBe(2));
+`,
+      },
+    });
+    expect(errors).toEqual([]);
+    expect(notices).toContain(
+      "CORE_CHANGE_CAUGHT packages/a/src/x.ts by packages/b/test/other.unit.test.ts::notices",
+    );
+    expect(seen).toEqual([]);
+  });
+
+  it("REVERSE: goes on to whole files when the added cases do not notice, so an older case in the same file still counts", async () => {
+    const old = "not.toBe(1)";
+    const { errors, notices, seen } = await scenario(quickTest("toBeGreaterThan(0)"), {
+      existing: { [bigFile]: bigTest({ old }) },
+      later: { [bigFile]: bigTest({ old, added: addedCase("toBeGreaterThan(0)") }) },
+    });
+    expect(errors).toEqual([]);
+    expect(notices).toContain(
+      "CORE_CHANGE_CAUGHT packages/a/src/x.ts by test/integration/big.test.ts::big was here before",
+    );
+    expect(seen).toEqual(["old case ran"]);
+  });
+
+  it("REVERSE: still reports the change as untested when neither the added cases nor the rest notice", async () => {
+    const old = "toBeGreaterThan(0)";
+    const { errors } = await scenario(quickTest("toBeGreaterThan(0)"), {
+      existing: { [bigFile]: bigTest({ old }) },
+      later: { [bigFile]: bigTest({ old, added: addedCase("toBeGreaterThan(0)") }) },
+    });
+    expect(errors).toEqual([
+      "CORE_CHANGE_UNTESTED packages/a/src/x.ts reverted, yet every test this PR changed still passes",
+    ]);
   });
 
   it("undoes the change in a copy, so checks running at the same time never read the old code", async () => {
