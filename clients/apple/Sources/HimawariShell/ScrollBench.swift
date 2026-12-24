@@ -69,13 +69,6 @@ enum ScrollBench {
         case models
         case her
         case list
-        case one
-        case two
-        case button
-        case labeled
-        case lean
-        case whole
-        case link
     }
 
     enum IdleScene: String {
@@ -228,7 +221,6 @@ private struct SheetScrollBench: View {
         .task {
             try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
             if overChat { _ = await ScrollDriver(speed: ScrollBench.speed).run() }
-            let avatar = page == .her ? [0, 1].map { _ in AvatarBench.buildMilliseconds(pixels: 228) } : []
             open = true
             let opening = await IdleDriver(seconds: ScrollBench.settleSeconds).run()
             let redrawing = parentRedraws
@@ -241,7 +233,6 @@ private struct SheetScrollBench: View {
             }
             var report = await ScrollDriver(speed: ScrollBench.speed, inSheet: true).run()
             report.opening = opening.up
-            report.avatarBuild = avatar
             ticking.cancel()
             ScrollBench.write(report, load: label)
         }
@@ -252,13 +243,6 @@ private struct SheetScrollBench: View {
         case .memory: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
         case .models: ManageBench.modelPage(count: ScrollBench.sheetModels)
         case .her: ManageBench.herPage { [work] in work.rounds }
-        case .one: ManageBench.rowsPage(.one, count: ScrollBench.sheetMemories)
-        case .two: ManageBench.rowsPage(.two, count: ScrollBench.sheetMemories)
-        case .button: ManageBench.rowsPage(.button, count: ScrollBench.sheetMemories)
-        case .labeled: ManageBench.rowsPage(.labeled, count: ScrollBench.sheetMemories)
-        case .lean: ManageBench.rowsPage(.lean, count: ScrollBench.sheetMemories)
-        case .whole: ManageBench.rowsPage(.whole, count: ScrollBench.sheetMemories)
-        case .link: ManageBench.rowsPage(.link, count: ScrollBench.sheetMemories)
         case .list:
             List(0..<ScrollBench.baselineRows, id: \.self) { row in
                 Text("Row \(row)")
@@ -334,7 +318,9 @@ struct CPUSpan {
     var longestLayoutSeconds: Double = 0
     var answerLayoutsBuilt = 0
     var mostSizingsOfOneRow = 0
+    var pageBuilds = 0
     private var answerLayoutsAtStart = 0
+    private var pageBuildsAtStart = 0
     private var started: (main: Double, process: Double, wall: CFTimeInterval)?
     private var cellsAtStart: (sizing: Double, sizings: Int, configure: Double, configures: Int, layout: Double)?
 
@@ -345,6 +331,7 @@ struct CPUSpan {
         cost.resetLongest()
         cost.countSizingsPerRow()
         answerLayoutsAtStart = cost.answerLayoutsBuiltWhileShowing
+        pageBuildsAtStart = PageBuilds.total
         started = (CPUClock.mainThread(), CPUClock.process(), CACurrentMediaTime())
     }
 
@@ -355,6 +342,7 @@ struct CPUSpan {
         processSeconds = CPUClock.process() - started.process
         wallSeconds = CACurrentMediaTime() - started.wall
         self.started = nil
+        pageBuilds = PageBuilds.total - pageBuildsAtStart
         if let cellsAtStart {
             let cost = TranscriptCost.shared
             sizingSeconds = cost.sizingSeconds - cellsAtStart.sizing
@@ -381,6 +369,7 @@ struct CPUSpan {
             "answerLayoutsBuiltWhileShowing": answerLayoutsBuilt,
             "mostSizingsOfOneRow": mostSizingsOfOneRow,
             "cellLayoutMsPerS": per(layoutSeconds),
+            "pageBuilds": pageBuilds,
             "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
         ]
     }
@@ -395,7 +384,6 @@ struct ScrollReport {
     var contentHeight: CGFloat = 0
     var problem: String?
     var opening: FrameLog?
-    var avatarBuild: [Double] = []
 
     func json(load: String) -> [String: Any] {
         var all = FrameLog()
@@ -419,7 +407,6 @@ struct ScrollReport {
         ]
         if let problem { object["problem"] = problem }
         if let opening { object["opening"] = opening.json }
-        if !avatarBuild.isEmpty { object["avatarBuildMs"] = avatarBuild }
         return object
     }
 }

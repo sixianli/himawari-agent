@@ -409,10 +409,6 @@ public enum ManageBench {
         NavigationStack { MemoryRootView(store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
     }
 
-    public static func rowsPage(_ style: RowStyle, count: Int) -> some View {
-        NavigationStack { BenchRows(style: style, store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
-    }
-
     public static func modelPage(count: Int) -> some View {
         NavigationStack { ModelPage(store: benchModelStore(count: count)) {} }
     }
@@ -434,62 +430,6 @@ public enum ManageBench {
 
     public static func herPage(busy: @escaping @MainActor @Sendable () -> Int) -> some View {
         ManageDemoView(.her, doing: HerNow(mood: { busy().isMultiple(of: 2) ? .thinking : .working }, runningRounds: busy))
-    }
-}
-
-public enum RowStyle: Sendable {
-    case one
-    case two
-    case button
-    case labeled
-    case lean
-    case whole
-    case link
-}
-
-private struct BenchRow: View {
-    let text: String
-    let detail: String
-    let style: RowStyle
-
-    @ViewBuilder var body: some View {
-        switch style {
-        case .one: Text(text).lineLimit(3)
-        case .two: pair
-        case .button: Button {} label: { pair }
-        case .labeled: Button {} label: { MemoryRowLabel(text: text, detail: detail) }
-        case .lean:
-            Button {} label: {
-                HStack {
-                    pair.frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.right").foregroundStyle(Color.hmMuted)
-                }
-            }
-        case .whole: MemoryRow(text: text, detail: detail) {}
-        case .link: NavigationLink(value: text) { pair }
-        }
-    }
-
-    private var pair: some View {
-        VStack(alignment: .leading) {
-            Text(text).foregroundStyle(Color.hmText).lineLimit(3)
-            Text(detail).font(.subheadline).foregroundStyle(Color.hmMuted)
-        }
-    }
-}
-
-private struct BenchRows: View {
-    let style: RowStyle
-    let store: MemoryStore
-
-    var body: some View {
-        GroupedPage(M.memoryTitle) {
-            Section {
-                ForEach(store.overview?.memories ?? [], id: \.memoryId) { BenchRow(text: $0.text, detail: M.inferred, style: style) }
-            }
-        }
-        .navigationDestination(for: String.self) { Text($0) }
-        .task { await store.load() }
     }
 }
 

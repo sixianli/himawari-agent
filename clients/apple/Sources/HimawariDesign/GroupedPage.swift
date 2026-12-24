@@ -12,6 +12,9 @@ public struct GroupedPage<Content: View>: View {
     }
 
     public var body: some View {
+        #if DEBUG
+        let _ = PageBuilds.add()
+        #endif
         List { content }
             #if os(iOS)
             .listStyle(.insetGrouped)
@@ -25,6 +28,15 @@ public struct GroupedPage<Content: View>: View {
             .modifier(PageTitle(title: title))
     }
 }
+
+#if DEBUG
+@MainActor
+public enum PageBuilds {
+    public private(set) static var total = 0
+
+    static func add() { total += 1 }
+}
+#endif
 
 public struct ReadingPage<Content: View>: View {
     private let content: Content
