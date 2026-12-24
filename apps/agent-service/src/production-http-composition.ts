@@ -484,7 +484,7 @@ export interface ProductionHttpComposition {
   readonly payloadAdmission: HttpGatewayPayloadAdmissionPort;
   readonly health: RuntimeHealthModel;
   readonly home: Pick<ProductionHomeControl, "awaitingCount">;
-  readonly perception: Pick<PerceptionService, "reserveModelCost">;
+  readonly perception: Pick<PerceptionService, "reserveModelCost" | "prune">;
   readonly ownerSettings: OwnerSettingsGatewayPort;
   listen(): Promise<string>;
   stopInbox(): Promise<void>;
