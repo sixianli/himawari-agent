@@ -77,7 +77,7 @@ const projectEvents = {
 };
 export const chromiumInstall =
   ".ci-output/tools/bin/node node_modules/playwright/cli.js install chromium";
-const chromiumChecks = ["static", "tests", "tooling"];
+const chromiumChecks = ["build", "tests", "tooling"];
 
 export function validatePolicy(policy) {
   validateRecord("CheckPolicy", policy);
