@@ -20,6 +20,7 @@ enum ChatRow: Identifiable, Equatable {
     case sent(OutgoingMessage)
     case awaiting(messageId: String)
     case approvals(runId: String, under: String)
+    case browser(runId: String, browser: BrowserProfile)
 
     static let lone = BubblePlacement(timeAbove: nil, gapAbove: .newSpeaker)
 
@@ -73,6 +74,7 @@ enum ChatRow: Identifiable, Equatable {
         case let .sent(message): Self.id(ofMessage: message.listedId)
         case let .awaiting(messageId): Self.id(ofJob: messageId)
         case let .approvals(runId, _): "approvals:\(runId)"
+        case let .browser(runId, _): "browser:\(runId)"
         }
     }
 
@@ -85,7 +87,7 @@ enum ChatRow: Identifiable, Equatable {
             case .system: .other
             }
             return BubbleEntry(id: id, speaker: speaker, at: BubbleDates.date(message.committedAt))
-        case .job, .awaiting:
+        case .job, .awaiting, .browser:
             return .step(id: id)
         case let .approvals(_, above):
             return .card(id: id, ofStep: above)
@@ -158,25 +160,32 @@ struct ApprovalCards: Equatable {
     var shown = true
 }
 
+private struct BrowserSpot {
+    let position: Int
+    let underItsStep: Bool
+    let row: ChatRow
+}
+
 extension ChatStore {
     func isEmptyChat(_ threadId: String) -> Bool {
         transcriptIndex(in: threadId).entries.isEmpty && queuedMessages(in: threadId).isEmpty && !showsStreaming(in: threadId)
     }
 
-    func rowPage(in threadId: String, approvals: ApprovalCards, limit: Int) -> ChatRowPage {
-        let rows = newestRows(in: threadId, approvals: approvals) { $0.count > limit }
+    func rowPage(in threadId: String, approvals: ApprovalCards, closedBrowsers: Set<String> = [], limit: Int) -> ChatRowPage {
+        let rows = newestRows(in: threadId, approvals: approvals, closedBrowsers: closedBrowsers) { $0.count > limit }
         return ChatRowPage(rows: rows.prefix(limit).reversed(), hidesOlder: rows.count > limit)
     }
 
-    func rowsFromEnd(ofMessage messageId: String, in threadId: String, approvals: ApprovalCards) -> Int? {
+    func rowsFromEnd(ofMessage messageId: String, in threadId: String, approvals: ApprovalCards, closedBrowsers: Set<String> = []) -> Int? {
         let wanted = ChatRow.id(ofMessage: messageId)
-        let rows = newestRows(in: threadId, approvals: approvals) { $0.last?.id == wanted }
+        let rows = newestRows(in: threadId, approvals: approvals, closedBrowsers: closedBrowsers) { $0.last?.id == wanted }
         return rows.lastIndex { $0.id == wanted }.map { $0 + 1 }
     }
 
-    private func newestRows(in threadId: String, approvals: ApprovalCards, until enough: ([ChatRow]) -> Bool) -> [ChatRow] {
+    private func newestRows(in threadId: String, approvals: ApprovalCards, closedBrowsers: Set<String>, until enough: ([ChatRow]) -> Bool) -> [ChatRow] {
         let index = transcriptIndex(in: threadId)
         let cards = approvalPlaces(for: approvals, in: threadId, index: index)
+        let browser = browserSpot(closed: closedBrowsers, in: threadId, index: index)
         var shown = Set<String>()
         let sent = acceptedMessages(in: threadId).filter { index.message($0.listedId) == nil && shown.insert($0.listedId).inserted }
         let queued = queuedMessages(in: threadId).filter { index.message($0.message.listedId) == nil && shown.insert($0.message.listedId).inserted }
@@ -195,7 +204,9 @@ extension ChatStore {
             }
             guard let row else { continue }
             rows += (cards[position] ?? []).reversed().map { .approvals(runId: $0, under: row.id) }
+            if let browser, browser.position == position, browser.underItsStep { rows.append(browser.row) }
             rows.append(row)
+            if let browser, browser.position == position, !browser.underItsStep { rows.append(browser.row) }
         }
         return rows
     }
@@ -224,7 +235,7 @@ extension ChatStore {
                 quote = self.quote(inside: message.text, in: threadId)
             case let .streaming(runId):
                 quote = self.quote(ofAnswerBy: runId, in: threadId)
-            case .job, .awaiting, .approvals:
+            case .job, .awaiting, .approvals, .browser:
                 break
             }
             let messageId = row.messageId
@@ -293,6 +304,18 @@ extension ChatStore {
             refusal: line.isFailed ? refusal(ofRun: round.runId, in: threadId) : nil,
             resultId: round.resultId
         )
+    }
+
+    private func browserSpot(closed: Set<String>, in threadId: String, index: TranscriptIndex) -> BrowserSpot? {
+        guard let use = latestBrowserUse(in: threadId), !closed.contains(use.runId) else { return nil }
+        let row = ChatRow.browser(runId: use.runId, browser: use.browser)
+        for (position, entry) in index.entries.enumerated() {
+            if case let .process(round) = entry, round.runId == use.runId, let job = jobRow(round, in: threadId), job.line != .done {
+                return BrowserSpot(position: position, underItsStep: true, row: row)
+            }
+        }
+        let answer = index.entries.firstIndex { if case let .message(message) = $0 { message.role == .agent && message.runId == use.runId } else { false } }
+        return answer.map { BrowserSpot(position: $0, underItsStep: false, row: row) }
     }
 
     private func approvalPlaces(for approvals: ApprovalCards, in threadId: String, index: TranscriptIndex) -> [Int: [String]] {

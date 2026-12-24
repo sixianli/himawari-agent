@@ -213,6 +213,7 @@ enum DemoScene: String, CaseIterable {
     case browserUnanswered = "next-21-browser-unanswered"
     case browserRefused = "next-21-browser-refused"
     case browserSlider = "next-21-browser-slider"
+    case browserWorking = "next-22-browser-working"
     case chatOnYourMac = "next-22-chat-on-your-mac"
     case chatOrdinaryStep = "next-22-chat-ordinary-step"
     case jobsWaiting = "next-23-jobs-waiting"
@@ -525,6 +526,8 @@ struct DemoSceneView: View {
             BrowserSightDemo.view(.refused)
         case .browserSlider:
             BrowserSliderDemo.view()
+        case .browserWorking:
+            BrowserSightDemo.view(.working)
         case .handoverTyping:
             HandoverDemo.sheet(.typing)
         case .handoverTooMany:

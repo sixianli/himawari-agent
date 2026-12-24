@@ -199,15 +199,17 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var output: String? = nil
     public var imageSequence: Int? = nil
     public var browser: BrowserProfile? = nil
+    public var showsPage = false
     public var place: BrowserPlace? = nil
     public var titleOnOwnerMac: String? = nil
 
     public var isOnOwnerMac: Bool { place == .ownerMac }
 
-    public var watchableBrowser: BrowserProfile? {
+    public var hasPageOnHimawarisComputer: Bool {
         switch (browser, place) {
-        case (_, .ownerMac), (.owner, nil): nil
-        case (let browser, _): browser
+        case (nil, _), (_, .ownerMac): false
+        case (.owner, nil): phase == .completed || phase == .failed
+        case (.some, _): true
         }
     }
 }
@@ -256,6 +258,11 @@ public struct ModelSubstitution: Sendable, Equatable, Decodable {
 public extension ProcessStep {
     static let writingRecordName = "runtime.tool_call.writing"
     static let imageRecordName = "runtime.tool_image"
+
+    static func inBrowser(_ records: [ExecutionRecord]) -> [ProcessStep] {
+        guard records.contains(where: { $0.name == browserToolName }) else { return [] }
+        return all(in: records).filter(\.hasPageOnHimawarisComputer)
+    }
 
     static func all(in records: [ExecutionRecord]) -> [ProcessStep] {
         var order: [String] = []
@@ -319,6 +326,7 @@ public extension ProcessStep {
                 output: last.output,
                 imageSequence: images[itemId],
                 browser: last.name == Self.browserToolName ? Self.browserProfile(input: last.input) : nil,
+                showsPage: last.name == Self.browserToolName && Self.showsPage(input: last.input),
                 place: places[itemId]?.place,
                 titleOnOwnerMac: macTitles[itemId]
             )
@@ -335,6 +343,12 @@ public extension ProcessStep {
               let profile = BrowserProfile(rawValue: named)
         else { return .public }
         return profile
+    }
+
+    internal static func showsPage(input: String?) -> Bool {
+        struct Arguments: Decodable { let show: Bool? }
+        guard let data = input?.data(using: .utf8) else { return false }
+        return (try? JSONDecoder().decode(Arguments.self, from: data))?.show ?? false
     }
 
     internal static func fileName(input: String?) -> String? {
