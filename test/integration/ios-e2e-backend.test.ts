@@ -30,6 +30,12 @@ import {
   BROWSE_ACTIVITY,
   BROWSE_PAGE_JPEG,
   BROWSE_REQUEST,
+  ERRAND_BROKEN,
+  ERRAND_DONE,
+  ERRAND_FOUND,
+  ERRAND_REQUEST,
+  ERRAND_SILENT,
+  ERRAND_STUBBORN,
   FILE_BODY,
   FILE_REQUEST,
   FILL_REQUEST,
@@ -538,6 +544,49 @@ describe("iPhone end-to-end backend", () => {
     ]);
   }, 120_000);
 
+  it("sends each message loaded into a long conversation to the model once, however many rounds follow", async () => {
+    const device = await signIn();
+    const seeded = await call(`${backend.controlOrigin}/seed?count=4`, { method: "POST" });
+    expect(seeded.status, seeded.text).toBe(200);
+    const { messages: total } = JSON.parse(seeded.text) as { messages: number };
+    const labels = [3, 2, 1, 0].map((back) => `seed ${total - back}`);
+    for (const round of [1, 2, 3]) {
+      const text = `long round ${round}`;
+      const thread = await mainThread(device);
+      const message = signed(device, "POST", "/api/device/v1/messages", {
+        messageId: `device-message-seed-once-${round}`,
+        threadId: thread.threadId,
+        expectedRevision: thread.revision,
+        text,
+      });
+      const sent = await call(message.url, message.init);
+      expect(sent.status, sent.text).toBe(200);
+      await expect
+        .poll(
+          async () => {
+            const detail = signed(
+              device,
+              "GET",
+              `/api/device/v1/threads/${thread.threadId}?after=${total - 1}`,
+            );
+            const { payload } = JSON.parse((await call(detail.url, detail.init)).text) as {
+              payload: { messages: { role: string }[]; runs: { status: string }[] };
+            };
+            return [payload.messages.at(-1)?.role, payload.runs.at(-1)?.status];
+          },
+          { timeout: 60_000, interval: 200 },
+        )
+        .toEqual(["agent", "completed"]);
+      const { texts } = JSON.parse((await call(`${backend.controlOrigin}/last-request`)).text) as {
+        texts: string[];
+      };
+      expect(texts.at(-1)).toContain(text);
+      expect(
+        labels.map((label) => texts.filter((sentText) => sentText.startsWith(label)).length),
+      ).toEqual([1, 1, 1, 1]);
+    }
+  }, 120_000);
+
   it("shows the steps of rounds that sensitive content was brought into", async () => {
     const device = await signIn();
     const seeded = await call(`${backend.controlOrigin}/seed?count=2&answers=sensitive`, {
@@ -851,9 +900,11 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     };
   }
 
-  async function pendingFor(runId: string) {
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      const found = (await device.approvals()).find((approval) => approval.intent.runId === runId);
+  async function pendingFor(runId: string, answered?: string) {
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      const found = (await device.approvals()).find(
+        (approval) => approval.intent.runId === runId && approval.approvalRequestId !== answered,
+      );
       if (found) return found;
       await delay(100);
     }
@@ -893,6 +944,95 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(answerOf(done).text).toContain(NOT_SENT);
     expect(answerOf(done).text).not.toContain(SENT);
     expect(await approvalStatus(approval.approvalRequestId)).toBe("denied");
+  }, 120_000);
+
+  async function wordsOnOpening(runId: string) {
+    const items = new Map<string, string>();
+    let last = Date.now();
+    const stream = device.stream(({ event, data }) => {
+      if (event !== "thread.execution_text") return;
+      const { payload } = JSON.parse(data) as {
+        payload: { runId: string; itemId: string; offset: number; text: string };
+      };
+      if (payload.runId !== runId) return;
+      items.set(
+        payload.itemId,
+        (items.get(payload.itemId) ?? "").slice(0, payload.offset) + payload.text,
+      );
+      last = Date.now();
+    }, `threads/${threadId}/execution-stream`);
+    expect(await stream.opened).toBe(200);
+    while (Date.now() - last < 1_500) await delay(100);
+    stream.close();
+    return [...items.values()].join("\n\n");
+  }
+
+  it("keeps what it already found on screen at every stop for the owner, and in the answer after the yes", async () => {
+    const text = `${ERRAND_REQUEST} 边做边说`;
+    const [first, second, third] = ERRAND_FOUND;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    expect.soft(await wordsOnOpening(waiting.run.runId)).toBe(`${first}${second}`);
+    const one = await pendingFor(waiting.run.runId);
+    await device.approve(one);
+    const two = await pendingFor(waiting.run.runId, one.approvalRequestId);
+    await runOf(text, (status) => status === "awaiting_approval");
+    expect.soft(await wordsOnOpening(waiting.run.runId)).toBe(`${first}${second}\n\n${third}`);
+    await device.approve(two);
+    const done = await runOf(text, (status) => status === "completed");
+    expect.soft(answerOf(done).text).toBe(`${first}${second}\n\n${third}\n\n${ERRAND_DONE}`);
+  }, 120_000);
+
+  it("makes a model that keeps quiet say what it found before it stops for the owner", async () => {
+    const text = `${ERRAND_REQUEST} ${ERRAND_SILENT}`;
+    const [first, second, third] = ERRAND_FOUND;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    expect.soft(await wordsOnOpening(waiting.run.runId)).toBe(`${first}${second}`);
+    const one = await pendingFor(waiting.run.runId);
+    await device.approve(one);
+    const two = await pendingFor(waiting.run.runId, one.approvalRequestId);
+    await runOf(text, (status) => status === "awaiting_approval");
+    expect.soft(await wordsOnOpening(waiting.run.runId)).toBe(`${first}${second}\n\n${third}`);
+    await device.approve(two);
+    const done = await runOf(text, (status) => status === "completed");
+    expect.soft(answerOf(done).text).toBe(`${first}${second}\n\n${third}\n\n${ERRAND_DONE}`);
+  }, 120_000);
+
+  it("[reverse] still shows the card when the model says nothing even after the one reminder", async () => {
+    const text = `${ERRAND_REQUEST} ${ERRAND_STUBBORN}`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    expect(await wordsOnOpening(waiting.run.runId)).toBe("");
+    const one = await pendingFor(waiting.run.runId);
+    await device.approve(one);
+    await device.approve(await pendingFor(waiting.run.runId, one.approvalRequestId));
+    await runOf(text, (status) => status === "completed");
+  }, 120_000);
+
+  it("keeps what it already told the owner when the owner stops it while it waits, and adds nothing", async () => {
+    const text = `${ERRAND_REQUEST} 边做边说，停下`;
+    const [first, second] = ERRAND_FOUND;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    await device.stop(threadId, waiting.run);
+    const stopped = await runOf(text, (status) => status === "cancelled");
+    expect(answerOf(stopped).text).toBe(`${first}${second}`);
+  }, 120_000);
+
+  it("keeps what it already told the owner when the run breaks after the yes and the model is gone", async () => {
+    const text = `${ERRAND_REQUEST} ${ERRAND_BROKEN}`;
+    const [first, second, third] = ERRAND_FOUND;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const one = await pendingFor(waiting.run.runId);
+    await device.approve(one);
+    const two = await pendingFor(waiting.run.runId, one.approvalRequestId);
+    await device.approve(two);
+    const broken = await runOf(text, (status) => status === "failed");
+    expect(answerOf(broken).text).toBe(
+      `${first}${second}\n\n${third}\n\n这件事做到这里出错，停下了。已经做完：${TOOL_ACTIVITY}、打开网站。`,
+    );
   }, 120_000);
 
   it("[ADR-0383] stopping while a card waits takes the card back, so a later yes can no longer send anything", async () => {

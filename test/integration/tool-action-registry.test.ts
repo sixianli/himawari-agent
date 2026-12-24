@@ -11,6 +11,7 @@ import {
   JudgmentFailure,
   type OwnerIntentCheckRequest,
   PORT_ERROR_CODES,
+  RESULTS_NOT_TOLD,
   type RuleRecord,
   type RunExecutionSource,
   type RunExecutionSourcePort,
@@ -1113,6 +1114,11 @@ it("[ADR-0257] lets the owner switch a just-do-it built-in rule to ask every tim
         askFirst: false,
       },
       {
+        ruleId: ACTION_RULE_IDS.preauthorizeMailToOwner,
+        outcome: "allow_preauthorized",
+        askFirst: false,
+      },
+      {
         ruleId: ACTION_RULE_IDS.preauthorizeNoOutsideEffect,
         outcome: "allow_preauthorized",
         askFirst: false,
@@ -1555,6 +1561,16 @@ it("[ADR-0330] asks the owner to take over the browser on a card every time, eve
     );
     expect(confirmed.decision).toBe("ALLOW");
     const calls = check.mock.calls.length;
+    const cards = (await s.approvals()).length;
+    const untold = await s.ownerScope.authorize(
+      invocation("call:hand-over-untold"),
+      handOverRow,
+      freeze,
+      undefined,
+      { display, handOver: { browser: "owner", waitMs: 30_000 }, tellFirst: () => true },
+    );
+    expect(untold).toMatchObject({ decision: "DENY", reasonCode: RESULTS_NOT_TOLD });
+    expect(await s.approvals()).toHaveLength(cards);
     const asked = await s.ownerScope.authorize(
       invocation("call:hand-over-card"),
       handOverRow,
