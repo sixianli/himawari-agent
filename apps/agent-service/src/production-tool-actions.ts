@@ -13,6 +13,7 @@ import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import {
   RUNTIME_CONTEXT_EXECUTOR,
+  OWNER_TELL_CAPABILITY_REF,
   TOOL_RESULT_RECALL_CAPABILITY_REF,
   TOOL_SEARCH_CAPABILITY_REF,
 } from "./production-context-recall.js";
@@ -869,6 +870,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       },
       "toolCallId",
     ),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "user_tell",
+    family: "builtin",
+    capabilityRef: OWNER_TELL_CAPABILITY_REF,
+    operation: "write",
+    targetType: "conversation-context",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: RUNTIME_CONTEXT_EXECUTOR,
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "先告诉你已有的结果",
+      en: "Tell you the results so far",
+      ja: "ここまでの結果を伝える",
+    }),
   },
   {
     ...READ_DEFAULTS,

@@ -203,6 +203,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "发邮件", en: "Sending email", ja: "メール送信" },
     plain("subject", { "zh-CN": "发邮件：{}", en: "Sending email: {}", ja: "メール送信：{}" }),
   ),
+  user_tell: entry("message-2", {
+    "zh-CN": "先告诉你已有的结果",
+    en: "Telling you the results so far",
+    ja: "ここまでの結果を先に伝える",
+  }),
   user_notify: entry("message-2", {
     "zh-CN": "给你发消息",
     en: "Messaging you",
@@ -518,7 +523,7 @@ export const PROCESS_STEP_ICONS_USED: readonly string[] = Object.freeze([
   ...new Set(Object.values(PROCESS_STEPS).map(({ icon }) => icon)),
 ]);
 
-function stepLocale(locale: string): ProcessStepLocale {
+export function processStepLocale(locale: string): ProcessStepLocale {
   return (PROCESS_STEP_LOCALES as readonly string[]).includes(locale)
     ? (locale as ProcessStepLocale)
     : "zh-CN";
@@ -607,7 +612,7 @@ export function processStep(
 ): { readonly text: string; readonly icon: string } | undefined {
   const step = stepFor(toolName, input);
   if (!step) return undefined;
-  const words = stepLocale(locale);
+  const words = processStepLocale(locale);
   const named = step.about ? mention(input[step.about.field], step.about.shape) : "";
   return {
     text: step.about && named ? step.about.text[words].replace("{}", named) : step.text[words],
@@ -622,5 +627,5 @@ export function processStepOnOwnerMac(
 ): string | undefined {
   const about = stepFor(toolName, input)?.about;
   const named = about?.onOwnerMac ? mention(input[about.field], about.shape) : "";
-  return named ? about?.onOwnerMac?.[stepLocale(locale)].replace("{}", named) : undefined;
+  return named ? about?.onOwnerMac?.[processStepLocale(locale)].replace("{}", named) : undefined;
 }
