@@ -190,7 +190,10 @@ async function liveConfiguration() {
     runPolicy: {
       version: "owner-policy-v1",
       memoryLimit: 5,
-      userComputers: { socketPath: "/run/himawari-computers/computers.sock" },
+      userComputers: {
+        socketPath: "/run/himawari-computers/computers.sock",
+        projectModelSocketPath: "/run/himawari-of-the-owner/project-model.sock",
+      },
       browser: LIMITS,
       judgments: {
         outboundContent: {

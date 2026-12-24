@@ -5,12 +5,12 @@ export const JUDGMENT_KINDS = Object.freeze([
   "outboundContent",
   "webRequest",
   "importDuplicate",
+  "standingRequest",
   "voiceSight",
   "phoneAgreement",
   "phoneFacts",
   "phoneConfirmation",
   "memoryEvidence",
-  "standingRequest",
 ] as const);
 export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
 

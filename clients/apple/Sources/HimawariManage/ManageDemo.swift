@@ -48,7 +48,15 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
     case herModelRefused = "next-10-her-model-refused"
+    case herModelAutomatic = "next-22-her-model-automatic"
+    case herModelRefusedList = "next-22-her-model-refused-list"
+    case herModelJobs = "next-22-her-model-jobs"
+    case herModelJobsUnexamined = "next-22-her-model-jobs-unexamined"
+    case herModelJob = "next-22-her-model-job"
     case herTransfer = "next-10-her-transfer"
+    case herExport = "next-20-her-export"
+    case herExportReady = "next-20-her-export-ready"
+    case herExportFailed = "next-20-her-export-failed"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
     case herServerStatusModelDown = "next-10-her-server-status-model-down"
@@ -69,6 +77,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDeveloperMissCall = "next-14-her-developer-misscall"
     case herDeveloperMoney = "next-14-her-developer-money"
     case herDeveloperServer = "next-14-her-developer-server"
+    case herChatApp = "next-20-her-chat-app"
+    case herChatAppSetup = "next-20-her-chat-app-setup"
     case herDeveloperCalm = "next-14-her-developer-calm"
     case herDeveloperFirstTextFew = "next-14-her-developer-ttft-few"
     case herDeveloperRunSent = "next-14-her-developer-run-sent"
@@ -139,6 +149,10 @@ public struct ManageDemoView: View {
             her([.voice])
         case .herDataAndApps:
             her([.dataAndApps])
+        case .herChatApp:
+            her([.dataAndApps, .chatApp(ChatAppsStore.demoName)], chatApps: .demoConnected())
+        case .herChatAppSetup:
+            her([.dataAndApps, .chatApp(ChatAppsStore.demoName)])
         case .herYourData:
             her([.yourData])
         case .herDevices:
@@ -207,8 +221,24 @@ public struct ManageDemoView: View {
             her([.personalization, .model], personal: true)
         case .herModelRefused:
             her([.personalization, .model], personal: true, modelsRefused: true)
+        case .herModelAutomatic:
+            her([.personalization, .model], store: ManageDemo.personalStore(jobs: ManageDemo.unexaminedJobs))
+        case .herModelRefusedList:
+            her([.personalization, .model, .refusedModels], personal: true, modelsRefused: true)
+        case .herModelJobs:
+            her([.personalization, .model, .modelJobs], store: ManageDemo.personalStore(jobs: ManageDemo.examinedJobs))
+        case .herModelJobsUnexamined:
+            her([.personalization, .model, .modelJobs], store: ManageDemo.personalStore(jobs: ManageDemo.unexaminedJobs))
+        case .herModelJob:
+            her([.personalization, .model, .modelJobs, .modelJob("thread-title")], store: ManageDemo.personalStore(jobs: ManageDemo.examinedJobs))
         case .herTransfer:
             her([.yourData, .importData])
+        case .herExport:
+            her([.yourData, .exportData])
+        case .herExportReady:
+            her([.yourData, .exportData], dataExport: .ready)
+        case .herExportFailed:
+            her([.yourData, .exportData], dataExport: .failed)
         case .herImportPreview:
             her([.yourData, .importData, .importPreview], memoryImport: ManageDemo.previewedImport())
         case .herServerStatus:
@@ -317,7 +347,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
@@ -325,9 +355,10 @@ public struct ManageDemoView: View {
             timers: timers,
             mailbox: mailbox,
             doneActions: doneActions,
-            personal: personal ? ManageDemo.personalStore(refused: modelsRefused) : nil,
+            chatApps: chatApps,
+            personal: store ?? (personal ? ManageDemo.personalStore(refused: modelsRefused) : nil),
             files: fileStore ?? OwnerFilesStore(files: []),
-            gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground),
+            gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport),
             memoryImport: memoryImport,
             listening: DemoListening(),
             actions: .demo(),
@@ -338,21 +369,50 @@ public struct ManageDemoView: View {
 }
 
 @MainActor
+extension ChatAppsStore {
+    static let demoName = "line"
+
+    private static func demo(_ status: String, openUrl: String? = nil, messagesLeft: Int? = nil) -> ChatAppsStore {
+        ChatAppsStore(
+            apps: [ChatApp(name: demoName, title: "LINE", status: status)],
+            details: [ChatAppDetail(
+                name: demoName,
+                title: "LINE",
+                status: status,
+                fields: [
+                    .init(name: "channelId", title: "Channel ID", secret: false),
+                    .init(name: "channelSecret", title: "Channel secret", secret: true),
+                ],
+                setupUrl: "https://entry.line.biz/form/entry/unverified",
+                openUrl: openUrl,
+                receiving: openUrl == nil ? nil : true,
+                messagesLeft: messagesLeft
+            )]
+        )
+    }
+
+    static func demoNotConnected() -> ChatAppsStore { demo("not_connected") }
+
+    static func demoConnected() -> ChatAppsStore {
+        demo("connected", openUrl: "https://line.me/R/oaMessage/%40himawari/", messagesLeft: 200)
+    }
+}
+
+@MainActor
 public enum ManageBench {
     public static func memoryPage(count: Int) -> some View {
         NavigationStack { MemoryRootView(store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
     }
 
     public static func modelPage(count: Int) -> some View {
-        NavigationStack { ModelPage(store: benchModelStore(count: count)) {} }
+        NavigationStack { ModelPage(store: benchModelStore(count: count)) }
     }
 
     private static func benchModelStore(count: Int) -> PersonalStore {
-        let tiers: [ChatModel.PriceTier] = [.low, .mid, .high]
         let options = (0..<count).map { index in
             ChatModel(
                 ref: "bench-\(index)", name: "Bench Model \(index) Flash", provider: "magpie", thinkingLevels: ["off", "high"],
-                price: .init(input: 0.15, output: 0.6), priceTier: tiers[index % tiers.count]
+                price: .init(input: 0.15, output: 0.6)
             )
         }
         return PersonalStore(
@@ -602,7 +662,29 @@ enum ManageDemo {
         SettingsStore(directory: DemoDeviceDirectory())
     }
 
-    @MainActor static func personalStore(refused: Bool = false) -> PersonalStore {
+    static let unexaminedJobs = ModelJobs(
+        automatic: .init(name: "GLM 5.3 Flash"),
+        jobs: ["thread-title", "episode-summary", "memory-dream", "memory-cascade", "acceptance", "research"].map { ModelJobs.Job(job: $0) }
+    )
+
+    static let examinedJobs = ModelJobs(
+        automatic: .init(name: "GLM 5.3 Flash"),
+        jobs: [
+            ModelJobs.Job(job: "thread-title", name: "DeepSeek V4.1 Flash", exam: .init(questions: 8, finishedAt: "2026-11-19T03:00:00.000Z", reason: "as_right_and_cheaper", standings: [
+                .init(name: "DeepSeek V4.1 Flash", passed: 8, medianMs: 620),
+                .init(name: "GLM 5.3 Flash", passed: 8, medianMs: 1_400),
+                .init(name: "MiniMax M3", passed: 5, medianMs: 2_100),
+            ])),
+            ModelJobs.Job(job: "memory-dream", name: "MiniMax M3", exam: .init(questions: 18, finishedAt: "2026-11-19T03:00:00.000Z", reason: "most_right", standings: [
+                .init(name: "MiniMax M3", passed: 18, medianMs: 12_300),
+                .init(name: "GLM 5.3 Flash", passed: 14, medianMs: 6_000),
+            ])),
+            ModelJobs.Job(job: "acceptance"),
+            ModelJobs.Job(job: "research"),
+        ]
+    )
+
+    @MainActor static func personalStore(refused: Bool = false, jobs: ModelJobs? = nil) -> PersonalStore {
         let ended = ChatModel.Unavailable(
             provider: "opencode-go", reason: .refused, httpStatus: 403,
             detail: "Your subscription has ended. Renew at https://opencode.ai/console to keep using these models.",
@@ -610,9 +692,9 @@ enum ManageDemo {
         )
         let listed = [
             ChatModel(ref: "magpie-main", name: "himawari-main", provider: "magpie", thinkingLevels: ["off", "low", "medium", "high"], automatic: true),
-            ChatModel(ref: "deepseek-flash", name: "DeepSeek V4.1 Flash", provider: "magpie", thinkingLevels: ["off", "high"], price: .init(input: 0.1, output: 0.4), priceTier: .low),
-            ChatModel(ref: "glm-flash", name: "GLM 5.3 Flash", provider: "magpie", thinkingLevels: ["off", "high"], price: .init(input: 0.2, output: 0.8), priceTier: .mid),
-            ChatModel(ref: "minimax", name: "MiniMax M3", provider: "magpie", thinkingLevels: ["off"], price: .init(input: 0.4, output: 1.6), priceTier: .high),
+            ChatModel(ref: "deepseek-flash", name: "DeepSeek V4.1 Flash", provider: "opencode-go", thinkingLevels: ["low", "high", "max"], price: .init(input: 0.15, output: 0.6)),
+            ChatModel(ref: "glm-flash", name: "GLM 5.3 Flash", provider: "opencode-go", thinkingLevels: ["low", "high"], price: .init(input: 0.15, output: 0.5)),
+            ChatModel(ref: "minimax", name: "MiniMax M3", provider: "minimax", thinkingLevels: ["off"], price: .init(input: 0.4, output: 1.6)),
         ]
         let refusedModels = [
             ChatModel(ref: "opencode-go/deepseek-v4-pro", name: "DeepSeek V4 Pro", provider: "opencode-go", thinkingLevels: ["off", "high"], unavailable: ended),
@@ -620,13 +702,16 @@ enum ManageDemo {
         ]
         return PersonalStore(
             gateway: gateway(),
-            preferences: OwnerPreferences(name: "Andy", modelRef: "deepseek-flash", thinkingLevel: "high", revision: 3),
-            models: ChatModels(defaultRef: "magpie-main", options: refused ? listed + refusedModels : listed)
+            preferences: jobs == nil
+                ? OwnerPreferences(name: "Andy", modelRef: "deepseek-flash", thinkingLevel: "high", revision: 3)
+                : OwnerPreferences(name: "Andy", modelRef: nil, thinkingLevel: nil, revision: 3),
+            models: ChatModels(defaultRef: "magpie-main", options: refused ? listed + refusedModels : listed),
+            modelJobs: jobs
         )
     }
 
-    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) -> ManageGateway {
-        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground), makeIdentifier: { UUID().uuidString })
+    static func gateway(allowances: Bool = true, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) -> ManageGateway {
+        ManageGateway(transport: DemoTransport(allowances: allowances, memoryCount: memoryCount, batches: batches, developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport), makeIdentifier: { UUID().uuidString })
     }
 
     static func manyMemories(_ count: Int) -> String {
@@ -767,6 +852,35 @@ private struct DemoDeviceDirectory: DeviceDirectory {
     func revoke(_ deviceId: String, expectedRevision: Int, confirmReason: String?) async throws {}
 }
 
+enum ManageDemoDataExport: Equatable, Sendable {
+    case none
+    case packing(reads: Int)
+    case ready
+    case failed
+
+    static let exportId = "data-export:AAAAAAAAAAAAAAAAAAAAAA"
+    static let packingReads = 3
+    static let sizeBytes = 12_582_912
+    static let sha256 = "cfadd44a103cbd6d5726fa07b27d7aad2f67ed3930ff96901c486a5beaf7e723"
+
+    var answer: String {
+        switch self {
+        case .none:
+            status("none", exportId: "null")
+        case .packing(let reads):
+            status("running", progress: #"{"stage":"files","textsRead":\#(reads * 100),"textsTotal":340}"#)
+        case .ready:
+            status("ready", result: #"{"fileName":"himawari-export-2026-12-22.zip","sizeBytes":\#(Self.sizeBytes),"sha256":"\#(Self.sha256)","messages":1280,"files":340,"actions":52,"memories":120,"rules":4,"withheld":2,"leftOut":1,"expiresAt":"2026-12-23T00:30:00.000Z"}"#)
+        case .failed:
+            status("failed", failure: #""DATA_EXPORT_DISK_FULL""#)
+        }
+    }
+
+    private func status(_ state: String, exportId: String = #""data-export:AAAAAAAAAAAAAAAAAAAAAA""#, progress: String = "null", result: String = "null", failure: String = "null") -> String {
+        #"{"payload":{"exportId":\#(exportId),"state":"\#(state)","startedAt":null,"finishedAt":null,"failureCode":\#(failure),"progress":\#(progress),"result":\#(result),"generatedAt":"2026-12-22T00:30:00.000Z"}}"#
+    }
+}
+
 private actor DemoTransport: DeviceTransport {
     let allowances: Bool
     let memoryCount: Int?
@@ -776,8 +890,10 @@ private actor DemoTransport: DeviceTransport {
     let developerMood: DeveloperDemo.Mood
     let skippedMessages: Bool
     let memoryBackground: ManageDemoMemoryBackground
+    private var dataExport: ManageDemoDataExport
+    private var savedPreferences: JSONValue?
 
-    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal) {
+    init(allowances: Bool, memoryCount: Int? = nil, batches: Bool = false, developer: Bool = true, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, dataExport: ManageDemoDataExport = .none) {
         self.allowances = allowances
         self.memoryCount = memoryCount
         self.batches = batches
@@ -786,6 +902,31 @@ private actor DemoTransport: DeviceTransport {
         self.developerMood = developerMood
         self.skippedMessages = skippedMessages
         self.memoryBackground = memoryBackground
+        self.dataExport = dataExport
+    }
+
+    private func exportAnswer(_ type: String) -> String? {
+        switch type {
+        case "data.export.start": dataExport = .packing(reads: 0)
+        case "data.export.cancel": dataExport = .none
+        case "data.export.status.read":
+            let shown = dataExport
+            if case .packing(let reads) = shown {
+                dataExport = reads < ManageDemoDataExport.packingReads ? .packing(reads: reads + 1) : .ready
+            }
+            return shown.answer
+        default: return nil
+        }
+        return #"{"resultRef":"\#(ManageDemoDataExport.exportId)","replayed":false}"#
+    }
+
+    private func preferencesAnswer(_ type: String, payload: JSONValue?) -> Data? {
+        if type == "owner.preferences.set", case .object(var fields)? = payload {
+            if case .number(let revision)? = fields.removeValue(forKey: "expectedRevision") { fields["revision"] = .number(revision + 1) }
+            savedPreferences = .object(fields)
+        }
+        guard type.hasPrefix("owner.preferences."), let savedPreferences else { return nil }
+        return try? JSONEncoder().encode(JSONValue.object(["payload": savedPreferences]))
     }
 
     nonisolated func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
@@ -797,6 +938,12 @@ private actor DemoTransport: DeviceTransport {
         }
         let body = (try? JSONDecoder().decode([String: JSONValue].self, from: json)) ?? [:]
         guard case .string(let type)? = body["type"] else { return DeviceResponse(status: 200, body: Data("{}".utf8)) }
+        if let answer = await exportAnswer(type) {
+            return DeviceResponse(status: 200, body: Data(answer.utf8))
+        }
+        if let answer = await preferencesAnswer(type, payload: body["payload"]) {
+            return DeviceResponse(status: 200, body: answer)
+        }
         if type == "developer.screen.read", !developer {
             return DeviceResponse(status: 501, body: Data(#"{"error":{"code":"PORT_OPERATION_NOT_INSTALLED"}}"#.utf8))
         }

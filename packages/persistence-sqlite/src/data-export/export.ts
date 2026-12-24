@@ -35,16 +35,16 @@ import {
   DATA_EXPORT_ERROR_CODES,
   DataExportError,
   type ExportScope,
+  type ExportTextDependencies,
   type ExportTextPolicy,
   type PortableCounts,
   type PortableFiles,
   type PortableManifest,
-  type PortableTextDependencies,
   SHORT_TEXT_OMISSION_LABEL,
   WITHHELD_PLACEHOLDER,
 } from "./types.js";
 
-export interface ExportOptions extends PortableTextDependencies {
+export interface ExportOptions extends ExportTextDependencies {
   readonly database: Database.Database;
   readonly scope: ExportScope;
   readonly migrationSequence: number;

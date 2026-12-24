@@ -400,6 +400,7 @@ export async function openToolUseWorld(input: {
     mailRead: new ProductionMailRead(
       () => testMailbox(input.mailbox),
       fixedTimeZone(input.timeZone),
+      async () => undefined,
     ),
     mailSend: new ProductionMailSend(
       () => ({

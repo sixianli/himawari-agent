@@ -128,12 +128,15 @@ describe("[ADR-0378] memories that were waiting to be confirmed get their real s
         ? new TextDecoder().decode(await protector.unprotect({ ...scope, payload }))
         : undefined;
     };
+    const direct = openQualifiedDatabase(databasePath);
+    closers.push(() => {
+      direct.close();
+    });
     let sequence = 0;
     const say = async (role: "owner" | "agent", text: string, committedAt: string) => {
       sequence += 1;
       const id = `message-${sequence}`;
       await put(id, text);
-      const direct = openQualifiedDatabase(databasePath);
       direct
         .prepare(
           `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
@@ -144,7 +147,6 @@ describe("[ADR-0378] memories that were waiting to be confirmed get their real s
       direct
         .prepare("UPDATE threads SET message_watermark = ? WHERE id = ?")
         .run(sequence, THREAD_ID);
-      direct.close();
     };
     await put("file-text", FILE);
     await say("owner", "帮我订周五去京都的新干线", at(5));

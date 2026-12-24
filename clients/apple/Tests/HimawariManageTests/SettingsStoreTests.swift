@@ -9,6 +9,9 @@ import XCTest
 private final class DirectoryServer: HTTPExchange, @unchecked Sendable {
     private let lock = NSLock()
     private(set) var requests: [URLRequest] = []
+    private var unreachable = false
+
+    func setReachable(_ reachable: Bool) { lock.withLock { unreachable = !reachable } }
 
     static let roster = #"""
     {"thisDeviceId":"dev_phone","devices":[
@@ -20,6 +23,7 @@ private final class DirectoryServer: HTTPExchange, @unchecked Sendable {
     """#
 
     func send(_ request: URLRequest) async throws -> HTTPExchangeResponse {
+        if lock.withLock({ unreachable }) { throw URLError(.notConnectedToInternet) }
         lock.withLock { requests.append(request) }
         switch request.url?.path {
         case "/api/device/v1/devices": return HTTPExchangeResponse(status: 200, body: Data(Self.roster.utf8))
@@ -112,6 +116,28 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(Array(server.paths.dropFirst()), ["/api/device/v1/devices/revoke"])
         XCTAssertEqual(try server.body(at: 1)["deviceId"] as? String, "dev_phone")
         XCTAssertFalse(try XCTUnwrap(server.signatureInput(at: 1)).contains("confirm=("))
+    }
+
+    func testReadingAgainOfflineKeepsTheDevicesAlreadyShown() async throws {
+        let server = DirectoryServer()
+        let settings = try store(server)
+        await settings.load()
+        server.setReachable(false)
+        await settings.reread()
+        XCTAssertEqual(settings.phase, .loaded)
+        XCTAssertEqual(settings.otherDevices.map(\.id), ["dev_mac", "dev_watch"])
+    }
+
+    func testReadingAgainAfterAFailedOpeningShowsTheDevices() async throws {
+        let server = DirectoryServer()
+        let settings = try store(server)
+        server.setReachable(false)
+        await settings.load()
+        XCTAssertEqual(settings.phase, .failed)
+        server.setReachable(true)
+        await settings.reread()
+        XCTAssertEqual(settings.phase, .loaded)
+        XCTAssertEqual(settings.thisDevice?.id, "dev_phone")
     }
 
     func testRenameSendsTrimmedNameAndRevision() async throws {

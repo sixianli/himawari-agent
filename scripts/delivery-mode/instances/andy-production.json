@@ -39,6 +39,11 @@
         "minConfidence": 700,
         "timeoutMs": 30000
       },
+      "standingRequest": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 900,
+        "timeoutMs": 6000
+      },
       "outboundContent": {
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 900,
@@ -53,11 +58,6 @@
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 800,
         "timeoutMs": 8000
-      },
-      "standingRequest": {
-        "modelRef": "magpie:jev/jev-1.16",
-        "minConfidence": 900,
-        "timeoutMs": 6000
       }
     },
     "modelRef": "deepseek-primary",

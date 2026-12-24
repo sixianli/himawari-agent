@@ -1,5 +1,11 @@
 {
+  "phone": {
+    "locale": "zh-CN",
+    "timeZone": "Asia/Tokyo",
+    "screen": { "width": 402, "height": 720, "scale": 3, "mobile": true }
+  },
   "usedWithinDays": 30,
+  "walkWithinMs": 420000,
   "usedSites": 6,
   "popularSites": 3,
   "popularAmongTop": 1000,

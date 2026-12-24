@@ -641,6 +641,8 @@ describe("Thread Gateway v3 contracts", () => {
                   stale: 0,
                 },
               ],
+              fromChatApp: "LINE",
+              sentToChatApp: null,
             },
           ],
           runs: [

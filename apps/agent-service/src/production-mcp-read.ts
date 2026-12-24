@@ -38,6 +38,7 @@ import {
   MCP_TOOL_START_HERE,
   MCP_TOOL_SYNC_MEMORIES,
   MCP_TOOL_TODAY_CONTEXT,
+  ownerTimeZoneForModel,
   renderPrompt,
   TOOL_RESULT_RECALL_INPUT_INVALID,
 } from "@himawari-agent/prompt-catalog";
@@ -189,6 +190,7 @@ const MCP_READ_SOURCE_NAMES: readonly McpReadSourceName[] = Object.freeze([
 export interface McpReadContext {
   readonly clock: ClockPort;
   readonly timeZone: string;
+  readonly timeZoneForModel: string;
   readonly requestTimeoutMs: number;
   readonly embedOutsideRun: McpReadSources["embedOutsideRun"];
   readonly onSummariesFailed: (error: unknown) => void;
@@ -1195,6 +1197,7 @@ export class ProductionMcpRead {
         context: {
           clock: this.#options.clock,
           timeZone: this.#options.timeZone.current(),
+          timeZoneForModel: ownerTimeZoneForModel(this.#options.timeZone),
           requestTimeoutMs: this.#options.requestTimeoutMs,
           embedOutsideRun: this.#options.sources.embedOutsideRun,
           onSummariesFailed: this.#options.onSummariesFailed,
@@ -1476,7 +1479,7 @@ async function todayContext({ trace, read, context }: McpReadRequest): Promise<T
   return {
     output: {
       today: localDay(now, context.timeZone),
-      timeZone: context.timeZone,
+      timeZone: context.timeZoneForModel,
       now,
       reminders: orderedReminders.map((reminder) => ({
         text: reminder.text,

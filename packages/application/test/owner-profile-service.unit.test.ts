@@ -12,6 +12,8 @@ import {
   memoryDateNote,
   memoryDatesOf,
   OwnerProfileService,
+  OwnerTimeZoneBook,
+  type OwnerTimeZoneReader,
   type ProductMemoryRecord,
 } from "../src/index.js";
 
@@ -721,6 +723,7 @@ describe("owner agenda", () => {
       readonly reminders?: readonly { memoryId: string; dueAt: string; id?: string }[];
       readonly agendaCharacterBudget?: number;
       readonly pins?: readonly (readonly [string, boolean])[];
+      readonly timeZone?: OwnerTimeZoneReader;
     } = {},
   ) => {
     const stored: { ref: string; text: string }[] = [];
@@ -731,7 +734,7 @@ describe("owner agenda", () => {
         stored.push({ ref, text });
       },
       digest: (text) => `digest-${text.length}-${text}`,
-      timeZone: fixedTimeZone("Asia/Tokyo"),
+      timeZone: options.timeZone ?? fixedTimeZone("Asia/Tokyo"),
       ...(options.pins
         ? {
             pins: {
@@ -796,6 +799,22 @@ describe("owner agenda", () => {
         "用户接下来 7 天的安排（时间为用户当地时间，Asia/Tokyo）：",
         "- 10/26周一：主人打算洗衣服晾衣服",
       ].join("\n"),
+    );
+  });
+
+  it("[ADR-0335] heads the agenda with the time zone not being known yet when no device has reported one, instead of calling UTC the owner's local time", async () => {
+    const timeZone = await OwnerTimeZoneBook.open({
+      store: {
+        changes: async () => [],
+        report: async () => ({ change: null, previous: null }),
+      },
+      scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+    });
+    const { text } = await agendaService([dated("memory-laundry", "2026-10-26")], {
+      timeZone,
+    }).agendaText();
+    expect(text.split("\n")[0]).toBe(
+      "用户接下来 7 天的安排（用户在哪个时区还不知道，这里的时间都按 UTC 给）：",
     );
   });
 

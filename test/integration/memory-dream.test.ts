@@ -6,6 +6,7 @@ import {
   fixedTimeZone,
   type MemoryEvidenceAnswer,
   type MemoryEvidenceQuestion,
+  type OwnerTimeZoneReader,
   type RuntimeRequest,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
@@ -27,6 +28,7 @@ import {
 } from "../../apps/agent-service/src/production-memory-dream.ts";
 import { memoryNoticesReader } from "../../apps/agent-service/src/production-memory-notices.ts";
 import { ProductionMemoryWriter } from "../../apps/agent-service/src/production-memory-write.ts";
+import { unreportedTimeZone } from "../fixtures/unreported-time-zone.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-memory-dream");
@@ -56,7 +58,10 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
-  async function fixture(settings: Partial<DreamSettings> = {}) {
+  async function fixture(
+    settings: Partial<DreamSettings> = {},
+    timeZone: OwnerTimeZoneReader = fixedTimeZone(TIME_ZONE),
+  ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-memory-dream-"));
     directories.push(stateRoot);
     const databasePath = path.join(stateRoot, "product.sqlite");
@@ -171,7 +176,7 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       payloads,
       protector,
       clock,
-      timeZone: fixedTimeZone(TIME_ZONE),
+      timeZone,
       assertActive: async () => {},
       claimant: () => "lease:memory-dream-fixture",
       externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
@@ -283,8 +288,8 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     };
   }
 
-  async function withOldMemories() {
-    const world = await fixture();
+  async function withOldMemories(timeZone?: OwnerTimeZoneReader) {
+    const world = await fixture({}, timeZone);
     await world.addMessage("owner", OLD_WORDS, EARLIER);
     const seed = {
       runId: "run-seed",
@@ -541,6 +546,17 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       world.prompts.filter((prompt) => prompt.includes(NEW_WORDS) && prompt.includes(later)),
     ).toEqual([]);
     expect(world.prompts.at(-1)).toContain(later);
+  });
+
+  it("[ADR-0335] says the owner's time zone is not known yet when no device has reported one, and names it when one has", async () => {
+    const lastWords = async (timeZone?: OwnerTimeZoneReader) => {
+      const world = await withOldMemories(timeZone);
+      await world.dream.runDue(world.request);
+      return world.prompts.at(-1) ?? "";
+    };
+    const unknown = await lastWords(await unreportedTimeZone(scope));
+    expect(unknown).toContain("（主人所在时区 还不知道，这里的时间都按 UTC 给）");
+    expect(await lastWords()).toContain(`（主人所在时区 ${TIME_ZONE}）`);
   });
 
   it("keeps a dream waiting through a long outage of refused model calls, then dreams the same messages once the model answers", async () => {

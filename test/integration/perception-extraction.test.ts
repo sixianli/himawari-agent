@@ -34,6 +34,7 @@ import {
   removeDeviceHarnessDirectories,
 } from "../fixtures/device-api-harness.ts";
 import { ingest, perceptionScope, utterance } from "../fixtures/perception-test-client.ts";
+import { unreportedTimeZone } from "../fixtures/unreported-time-zone.ts";
 
 afterEach(removeDeviceHarnessDirectories);
 
@@ -59,8 +60,13 @@ interface Scripted {
   estimateMicros: number;
 }
 
-async function setup(options: { readonly withGeneration?: boolean } = {}) {
+async function setup(
+  options: { readonly withGeneration?: boolean; readonly withoutTimeZone?: boolean } = {},
+) {
   const h = await harness();
+  const timeZone = options.withoutTimeZone
+    ? await unreportedTimeZone(perceptionScope)
+    : fixedTimeZone("Asia/Tokyo");
   const client = await pairAndConfirm(h);
   h.voiceGates.current = ownerSpokenAt(800);
   if (options.withGeneration !== false) {
@@ -122,7 +128,7 @@ async function setup(options: { readonly withGeneration?: boolean } = {}) {
     payloads,
     protector: h.protector,
     clock: h.clock,
-    timeZone: fixedTimeZone("Asia/Tokyo"),
+    timeZone,
   });
   const scripted: Scripted = { prompts: [], replies: [], costMicros: 120, estimateMicros: 200 };
   const model: PerceptionExtractionModel = {
@@ -147,7 +153,7 @@ async function setup(options: { readonly withGeneration?: boolean } = {}) {
   const episodes = new ProductionPerceptionInbox({
     scope: perceptionScope,
     store: h.repository.perception(),
-    timeZone: fixedTimeZone("Asia/Tokyo"),
+    timeZone,
     clock: h.clock,
   });
   episodes.registerSource(inbox.sources);
@@ -171,7 +177,7 @@ async function setup(options: { readonly withGeneration?: boolean } = {}) {
     tag: async () => sequentialPlaceholderTag(),
     configuration: () => configuration.current,
     deviceConfiguration: () => h.configuration.current,
-    timeZone: fixedTimeZone("Asia/Tokyo"),
+    timeZone,
     clock: h.clock,
   });
   const closeEpisode = () =>
@@ -693,6 +699,32 @@ describe("[ADR-0285] a finished episode goes to the main conversation's inbox", 
     s.scripted.replies.push(reply({}));
     await s.service.runOnce();
     expect(s.inboxRows()).toHaveLength(1);
+  });
+
+  const spokenEpisode = async (withoutTimeZone: boolean) => {
+    const s = await setup({ withoutTimeZone });
+    await ingest(s.h, s.client, [owner(s.h, "我不吃香菜，以后点菜都别放")]);
+    s.closeEpisode();
+    s.scripted.replies.push(reply({}));
+    await s.service.runOnce();
+    return {
+      event: (await s.h.readText(s.inboxRows()[0]?.summaryRef ?? "")) ?? "",
+      prompt: s.scripted.prompts[0] ?? "",
+    };
+  };
+
+  it("[ADR-0335] says the owner's time zone is not known yet, in the inbox event and to the extraction model, before a device reports one", async () => {
+    const unknown = await spokenEpisode(true);
+    expect(unknown.event).toContain("（用户在哪个时区还不知道，这里的时间都按 UTC 给）");
+    expect(unknown.event).not.toContain("用户当地时间");
+    expect(unknown.prompt.endsWith("用户在哪个时区还不知道，这里的时间都按 UTC 给")).toBe(true);
+  });
+
+  it("[ADR-0335] REVERSE: gives the owner's local time, and never calls the time zone unknown, once a device has reported one", async () => {
+    const known = await spokenEpisode(false);
+    expect(known.event).toContain("（用户当地时间）");
+    expect(known.prompt).not.toBe("");
+    expect(known.prompt).not.toContain("用户在哪个时区还不知道");
   });
 
   it("REVERSE: while perception is paused, no episode enters the inbox", async () => {

@@ -20,6 +20,7 @@ import {
   MEMORY_CASCADE,
   MEMORY_CASCADE_IMPORTED,
   MEMORY_CASCADE_NOW,
+  ownerTimeZoneForModel,
   renderPrompt,
   TRUSTED_PROMPT_TEXTS,
 } from "@himawari-agent/prompt-catalog";
@@ -347,10 +348,6 @@ export class ProductionMemoryCascade {
     });
   }
 
-  #timeZone(): string {
-    return this.#options.timeZone.current();
-  }
-
   async #readText(request: MemoryWorkRequest, ref: string): Promise<string | undefined> {
     const payload = await this.#options.payloads.get(ref);
     if (!payload || payload.contentType !== "text/plain") return undefined;
@@ -490,7 +487,7 @@ export class ProductionMemoryCascade {
         derived: derived.map(({ number, text, viaNumber }) => ({ number, text, from: viaNumber })),
         related: related.map(({ number, text }) => ({ number, text })),
         now: this.#options.clock.now(),
-        timeZone: this.#timeZone(),
+        timeZone: ownerTimeZoneForModel(this.#options.timeZone),
       }),
     };
   }

@@ -128,6 +128,6 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 
 上线顺序第 3 步（服务端删旧字段）：
 
-8. 快照每一条不再带 `ask`、`target`、`basisNote`：`action-entry-details.ts` 删了这三项和只给它们用的内置规则说明文字，内置授权规则只留编号表，用来让 `grant` 在这种情况下不给话；网关契约和样例同步删掉。旧版 App 用 `decodeIfPresent` 读这三项，少了不会解码失败。
+8. 快照每一条不再带 `ask`、`target`、`basisNote`：`action-entry-details.ts` 删了这三项和只给它们用的内置规则说明文字，内置授权规则放行时 `grant` 不给话（ADR 0374 之后不再有用户立的执行规则，编号表也随之删掉）；网关契约和样例同步删掉。旧版 App 用 `decodeIfPresent` 读这三项，少了不会解码失败。
 
 验证（第 3 步）：`test/integration/action-undo.test.ts` 的 `[I-261216-fy47]` 一条改成断言记忆几条的 `thing`、`reason` 为主人原话、内置规则放行时 `grant` 为空，并且快照里没有这三项旧字段。
