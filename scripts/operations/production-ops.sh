@@ -62,7 +62,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == browser-compare || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, browser-compare, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -93,6 +93,9 @@ summary() {
   local events
   events="$("$journalctl_bin" -u "$unit" --since "$window" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"[a-z_.]+"|"code":"[A-Z0-9_]+"|"reasonCode":"[A-Z0-9_]+"|"lastDrop":"[A-Za-z]+"' | sort | uniq -c | sort -rn | head -40 | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_JOURNAL_NAMES ${events:-none}"
+  local authority_lost
+  authority_lost="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"authority.lost"' | sed -nE 's/.*"timestamp":"([^"]+)".*"msSinceLastRenewal":([0-9]+).*/\1|\2/p' | tr '\n' ';')"
+  echo "OPS_AUTHORITY_LOST since=\"30 days ago\" ${authority_lost:-none}"
   local episode_failures
   episode_failures="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-episode.failed"' | grep -oE '"timestamp":"[0-9]{4}-[0-9]{2}-[0-9]{2}|"code":"[A-Z0-9_]+"' | paste -d' ' - - | sed -E 's/"timestamp":"//; s/"code":"([A-Z0-9_]+)"/\1/' | sort | uniq -c | awk '{print $2 "/" $3 "=" $1}' | tr '\n' ' ')"
   echo "OPS_MEMORY_EPISODE_FAILURES since=\"30 days ago\" ${episode_failures:-none}"
@@ -119,6 +122,7 @@ const terminal = ["completed", "failed", "cancelled"];
 console.log(`OPS_RUNS_BY_STATUS ${JSON.stringify(all("SELECT status, count(*) AS n FROM runs GROUP BY status ORDER BY status"))}`);
 console.log(`OPS_RUNS_OPEN ${JSON.stringify(all("SELECT id, thread_id, status, created_at, updated_at FROM runs WHERE status NOT IN (?, ?, ?) ORDER BY created_at", ...terminal))}`);
 console.log(`OPS_RUNS_RECENT ${JSON.stringify(all("SELECT id, thread_id, status, created_at, updated_at FROM runs WHERE created_at > ? ORDER BY created_at", since))}`);
+console.log(`OPS_RUNS_CUT_SHORT ${JSON.stringify(all("SELECT c.diagnostic_code AS code, r.status, count(*) AS n, min(c.updated_at) AS first, max(c.updated_at) AS last FROM run_coordination_checkpoints c JOIN runs r ON r.id = c.run_id WHERE c.diagnostic_code IS NOT NULL GROUP BY 1, 2 ORDER BY 1, 2"))}`);
 console.log(`OPS_RUNS_SUBTHREADS ${JSON.stringify(all("SELECT status, count(*) AS n, min(created_at) AS first, max(created_at) AS last FROM subthreads GROUP BY status"))}`);
 console.log(`OPS_MESSAGES_BY_THREAD ${JSON.stringify(all("SELECT m.thread_id AS thread, count(*) AS messages, sum(m.role = 'owner') AS owner_messages, sum(coalesce(length(p.ciphertext), 0)) AS bytes, max(coalesce(length(p.ciphertext), 0)) AS max_bytes, sum(coalesce(length(p.ciphertext), 0) > 4000) AS over_4k FROM thread_messages m JOIN payloads p ON p.ref = m.content_ref GROUP BY m.thread_id ORDER BY messages DESC LIMIT 5"))}`);
 const dreams = all("SELECT b.id, b.status, b.attempts, b.error_code, b.started_at, b.finished_at, b.source_through_at, b.undone_at, (SELECT count(*) FROM memory_change_batch_items i WHERE i.batch_id = b.id AND i.action = 'created') AS created, (SELECT count(*) FROM memory_change_batch_items i WHERE i.batch_id = b.id AND i.action = 'updated') AS updated, (SELECT count(*) FROM memory_change_batch_items i WHERE i.batch_id = b.id AND i.action = 'trashed') AS trashed FROM memory_change_batches b WHERE b.kind = 'dream' ORDER BY b.started_at DESC LIMIT 5");
@@ -1727,19 +1731,6 @@ if [[ "$action" == browser-walk ]]; then
   git -C "$mirror" archive main scripts/operations/browser-walk.sh scripts/operations/browser-walk.mjs scripts/operations/browser-walk scripts/operations/eval-export.pub.pem packages/testing/src/device-test-client.ts packages/testing/src/passkey-authenticator.ts 2> /dev/null | tar -x -C "$work" 2> /dev/null \
     || refuse BROWSER_WALK_SCRIPT_MISSING "main in $mirror has no scripts/operations/browser-walk.sh" 70
   bash "$work/scripts/operations/browser-walk.sh" --own-use --ask
-  status=$?
-  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  exit "$status"
-fi
-
-if [[ "$action" == browser-compare ]]; then
-  work="$(mktemp -d)"
-  trap 'rm -rf "$work"' EXIT
-  git -C "$mirror" archive main scripts/operations/browser-compare.mjs scripts/operations/browser-walk 2> /dev/null | tar -x -C "$work" 2> /dev/null \
-    || refuse BROWSER_COMPARE_SCRIPT_MISSING "main in $mirror has no scripts/operations/browser-compare.mjs" 70
-  "$node_bin" "$work/scripts/operations/browser-walk/limits.mjs" "$config" > "$work/limits.json" 2> "$work/error" \
-    || refuse BROWSER_COMPARE_CONFIG_INVALID "$(tail -1 "$work/error" | cut -c1-300)" 70
-  "$node_bin" "$work/scripts/operations/browser-compare.mjs" "$work/limits.json" "$computers_socket" "${HIMAWARI_OPS_WALK_KEPT:-/var/lib/himawari-deploy/browser-walk}/last.json"
   status=$?
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit "$status"

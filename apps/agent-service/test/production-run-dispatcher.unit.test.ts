@@ -16,7 +16,7 @@ import {
   RunHandoverPausedError,
 } from "@himawari-agent/application";
 import { createBeefRestaurantFixture, createV02Fixture } from "@himawari-agent/testing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FailureIsolation, type FailureSource } from "../src/production-failure-isolation.js";
 import {
   ProductionRunDispatcher,
@@ -521,9 +521,9 @@ describe("ProductionRunDispatcher", () => {
     expect(dispatch.renewals[0]?.expiresAt).toBe("2026-09-05T00:00:00.100Z");
   });
 
-  it("interrupts the claimed attempt once when renewal fails and reconciles as unknown", async () => {
+  it("interrupts the claimed attempt once when its lease was taken and reconciles as unknown", async () => {
     const dispatch = new DispatchFixture([candidate()]);
-    dispatch.renewError = new Error("LEASE_RENEWAL_FAILED");
+    dispatch.renewError = new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "LEASE_TAKEN");
     const interruptions: string[] = [];
     const reconciled: string[] = [];
     let executions = 0;
@@ -562,9 +562,51 @@ describe("ProductionRunDispatcher", () => {
     expect(reconciled).toEqual(["EXECUTION_LEASE_RENEWAL_FAILED"]);
   });
 
-  it("does not start the coordinator after renewal fails while input is waiting", async () => {
+  it.each([
+    ["the connection to the database broke", new Error("SQLITE_IOERR")],
+    [
+      "another process held the database",
+      new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "busy", { sqliteCode: "SQLITE_BUSY" }),
+    ],
+  ])("keeps the job and renews again when %s", async (_reason, error) => {
     const dispatch = new DispatchFixture([candidate()]);
-    dispatch.renewError = new Error("LEASE_RENEWAL_FAILED");
+    dispatch.renewError = error;
+    const interruptions: string[] = [];
+    let releaseExecution!: () => void;
+    const executionReleased = new Promise<void>((resolve) => {
+      releaseExecution = resolve;
+    });
+    const service = dispatcher(
+      dispatch,
+      {
+        execute: async () => {
+          await executionReleased;
+          return result("completed");
+        },
+        interruptExecution: async ({ reasonCode }) => {
+          interruptions.push(reasonCode);
+          return undefined;
+        },
+      },
+      async () => {
+        throw new Error("a job that still holds its lease must not be reconciled");
+      },
+      { executionLeaseDurationMs: 100, executionLeaseRenewalIntervalMs: 5 },
+    );
+
+    const operation = service.pump();
+    await dispatch.renewAttempted;
+    dispatch.renewError = undefined;
+    await vi.waitFor(() => expect(dispatch.renewals.length).toBeGreaterThan(1));
+    releaseExecution();
+
+    await expect(operation).resolves.toMatchObject({ claimed: 1, settled: 1, unknown: 0 });
+    expect(interruptions).toEqual([]);
+  });
+
+  it("does not start the coordinator after its lease was taken while input is waiting", async () => {
+    const dispatch = new DispatchFixture([candidate()]);
+    dispatch.renewError = new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "LEASE_TAKEN");
     const interruptions: string[] = [];
     let executions = 0;
     let inputStarted!: () => void;

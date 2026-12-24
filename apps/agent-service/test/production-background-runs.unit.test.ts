@@ -5,8 +5,12 @@ import type {
   RuntimeToolExecutionResult,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
-import { fixedTimeZone } from "@himawari-agent/application";
+import { ApplicationPortError, fixedTimeZone, PORT_ERROR_CODES } from "@himawari-agent/application";
 import { describe, expect, it, vi } from "vitest";
+import {
+  PRODUCTION_AUTHORITY_LIFECYCLE_ERROR_CODES,
+  ProductionAuthorityLifecycleError,
+} from "../src/production-authority-lifecycle.js";
 import { ProductionBackgroundCommands } from "../src/production-background-commands.js";
 import { ProductionBackgroundRuns } from "../src/production-background-runs.js";
 
@@ -212,7 +216,7 @@ describe("ProductionBackgroundRuns", () => {
   it("[ADR-0369] 只是租约断了、这个进程还管着：命令照跑，做完后照实报结果", async () => {
     const records: BackgroundRunRecord[] = [];
     const h = harness(records, async () => undefined);
-    h.renew.mockRejectedValue(new Error("lease gone"));
+    h.renew.mockRejectedValue(new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "lease gone"));
     const command = controlled();
     const moved = await h.commands.run(bash, undefined, command.execute, h.receipt);
     const taskRef = moved.modelContent.match(/background-command:[0-9a-f]{24}/)?.[0] ?? "";
@@ -234,7 +238,12 @@ describe("ProductionBackgroundRuns", () => {
 
   it("[ADR-0369] 已经由别的进程接手：放手不停命令，也不抢着写结果", async () => {
     const h = harness();
-    h.assertActive.mockRejectedValue(new Error("WORKER_AUTHORITY_WITHDRAWN"));
+    h.assertActive.mockRejectedValue(
+      new ProductionAuthorityLifecycleError(
+        PRODUCTION_AUTHORITY_LIFECYCLE_ERROR_CODES.LOST,
+        "another process took over",
+      ),
+    );
     const command = controlled();
     await h.commands.run(bash, undefined, command.execute, h.receipt);
     h.runs.adopt(lease);
@@ -285,6 +294,20 @@ describe("ProductionBackgroundRuns", () => {
       expect.objectContaining({ taskRef, outcome: "interrupted" }),
     ]);
     expect(h.notices[0]?.text).toContain("重启");
+  });
+
+  it("keeps the command running when one renewal could not reach the database", async () => {
+    const h = harness();
+    h.renew.mockRejectedValueOnce(new Error("SQLITE_IOERR"));
+    const command = controlled();
+    await h.commands.run(bash, undefined, command.execute, h.receipt);
+    h.runs.adopt(lease);
+    await vi.waitFor(() => expect(h.renew.mock.calls.length).toBeGreaterThan(1));
+    expect(h.failures).toEqual([]);
+    expect(h.runs.holding(runId)).toBe(true);
+    await h.commands.stopRun(runId);
+    await h.runs.drain();
+    expect(h.finished).toHaveLength(1);
   });
 
   it("[BG-4] marks commands interrupted after a restart and finishes without a lease", async () => {

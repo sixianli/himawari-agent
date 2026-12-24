@@ -289,6 +289,111 @@ export interface UserComputerManagerOptions {
   readonly firewall?: ComputerFirewall;
 }
 
+function assertNames(
+  input: UserComputerStopInput,
+  names: readonly (keyof UserComputerCommandRef)[],
+): void {
+  for (const name of names) {
+    const value = input[name];
+    if (typeof value !== "string" || value === "" || value.includes("\0"))
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
+  }
+}
+
+function commandId(input: UserComputerCommandRef): string {
+  assertNames(input, ["ownerId", "draft", "keep"]);
+  return keptCommandId(input.ownerId, input.draft, input.keep);
+}
+
+function assertOutputLimit(maxOutputBytes: number): void {
+  if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes <= 0)
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "maxOutputBytes");
+}
+
+function deadlineOf(value: string): number {
+  const deadlineMs = Date.parse(value);
+  if (!Number.isFinite(deadlineMs))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "deadlineAt");
+  return deadlineMs;
+}
+
+export function execRequest(
+  input: UserComputerExecInput,
+  { now, projects }: { readonly now: number; readonly projects: boolean },
+) {
+  if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
+  if (
+    !Array.isArray(input.argv) ||
+    input.argv.length === 0 ||
+    input.argv.some((part) => typeof part !== "string" || part.includes("\0"))
+  )
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "argv");
+  assertOutputLimit(input.maxOutputBytes);
+  if (input.cwd !== undefined && (!input.cwd.startsWith("/") || input.cwd.includes("\0")))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "cwd");
+  if (input.computer !== undefined && !USER_COMPUTER_KINDS.includes(input.computer))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "computer");
+  if (
+    input.draft !== undefined &&
+    (typeof input.draft !== "string" ||
+      input.draft === "" ||
+      input.draft.includes("\0") ||
+      input.computer === "browser")
+  )
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draft");
+  if (input.keep !== undefined && (input.draft === undefined || input.stdin !== undefined))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "keep");
+  const keptId =
+    input.keep === undefined || input.draft === undefined
+      ? null
+      : commandId({ ownerId: input.ownerId, draft: input.draft, keep: input.keep });
+  if (input.draftHeard !== undefined && (input.draft === undefined || !listsNews(input.draftHeard)))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draftHeard");
+  if (
+    input.computer === "browser" &&
+    (input.argv.length !== 1 ||
+      input.argv[0] !== BROWSER_PROGRAM ||
+      input.cwd !== undefined ||
+      input.env !== undefined ||
+      input.runtime !== undefined)
+  )
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "browser");
+  for (const [name, value] of Object.entries(input.env ?? {}))
+    if (
+      !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ||
+      RESERVED_VARIABLES.has(name) ||
+      value.includes("\0")
+    )
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", `env.${name}`);
+  const deadlineMs = deadlineOf(input.deadlineAt);
+  if (deadlineMs - now < 1000) throw new UserComputerError("COMPUTER_DEADLINE_PASSED");
+  let targets: readonly string[];
+  try {
+    targets = normalizeAllowedDomains(input.allowedDomains);
+  } catch (error) {
+    throw new UserComputerError(
+      "COMPUTER_REQUEST_INVALID",
+      error instanceof Error ? error.message : "allowedDomains",
+    );
+  }
+  if (input.project !== undefined) {
+    if (!projects)
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "这台机器没有配置项目电脑");
+    if (
+      !isProjectLine({ ownerId: input.ownerId, ...input.project }) ||
+      input.computer !== undefined ||
+      input.draft !== undefined ||
+      input.runtime !== undefined
+    )
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "project");
+    if (targets.length !== 1 || targets[0] !== ANY_PUBLIC_SITE)
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
+  } else if (targets.includes(ANY_PUBLIC_SITE) && input.computer !== "browser")
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
+  return { deadlineMs, targets, keptId };
+}
+
 export function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLiveInput, "ownerId"> {
   if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
@@ -427,7 +532,10 @@ export class UserComputerManager
 
   async exec(input: UserComputerExecInput): Promise<UserComputerExecResult> {
     if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
-    const request = this.validate(input);
+    const request = execRequest(input, {
+      now: this.now(),
+      projects: this.config.projects !== undefined,
+    });
     if (request.keptId === null) return this.execute(input, request);
     return this.followCommand(request.keptId, input.signal, (signal) =>
       this.execute({ ...input, signal }, request),
@@ -436,7 +544,7 @@ export class UserComputerManager
 
   private async execute(
     input: UserComputerExecInput,
-    request: ReturnType<UserComputerManager["validate"]>,
+    request: ReturnType<typeof execRequest>,
   ): Promise<UserComputerExecResult> {
     const runtime =
       input.runtime === undefined
@@ -489,9 +597,9 @@ export class UserComputerManager
 
   async attach(input: UserComputerAttachInput): Promise<UserComputerExecResult> {
     if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
-    const id = this.commandId(input);
-    const deadlineMs = Math.max(this.deadline(input.deadlineAt), this.now());
-    this.assertOutputLimit(input.maxOutputBytes);
+    const id = commandId(input);
+    const deadlineMs = Math.max(deadlineOf(input.deadlineAt), this.now());
+    assertOutputLimit(input.maxOutputBytes);
     const key = computerDraftKey(input.ownerId, input.draft);
     const entry = this.entry(key);
     entry.activeCalls++;
@@ -524,9 +632,9 @@ export class UserComputerManager
 
   async stopCommand(input: UserComputerStopInput): Promise<void> {
     if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
-    this.assertNames(input, ["ownerId", "draft"]);
+    assertNames(input, ["ownerId", "draft"]);
     const { ownerId, draft, keep } = input;
-    const known = keep === undefined ? [] : [this.commandId({ ownerId, draft, keep })];
+    const known = keep === undefined ? [] : [commandId({ ownerId, draft, keep })];
     for (const id of known) this.dropFollowers(id);
     const container = await this.inspect(computerNames(computerDraftKey(ownerId, draft)).container);
     if (!container?.State.Running) return;
@@ -580,22 +688,6 @@ export class UserComputerManager
     } finally {
       followers.delete(stopped);
       if (followers.size === 0) this.followers.delete(id);
-    }
-  }
-
-  private commandId(input: UserComputerCommandRef): string {
-    this.assertNames(input, ["ownerId", "draft", "keep"]);
-    return keptCommandId(input.ownerId, input.draft, input.keep);
-  }
-
-  private assertNames(
-    input: UserComputerStopInput,
-    names: readonly (keyof UserComputerCommandRef)[],
-  ): void {
-    for (const name of names) {
-      const value = input[name];
-      if (typeof value !== "string" || value === "" || value.includes("\0"))
-        throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
     }
   }
 
@@ -1473,95 +1565,6 @@ export class UserComputerManager
     });
     await this.idleCheck;
     return stopped;
-  }
-
-  private validate(input: UserComputerExecInput) {
-    if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
-    if (
-      !Array.isArray(input.argv) ||
-      input.argv.length === 0 ||
-      input.argv.some((part) => typeof part !== "string" || part.includes("\0"))
-    )
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "argv");
-    this.assertOutputLimit(input.maxOutputBytes);
-    if (input.cwd !== undefined && (!input.cwd.startsWith("/") || input.cwd.includes("\0")))
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "cwd");
-    if (input.computer !== undefined && !USER_COMPUTER_KINDS.includes(input.computer))
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "computer");
-    if (
-      input.draft !== undefined &&
-      (typeof input.draft !== "string" ||
-        input.draft === "" ||
-        input.draft.includes("\0") ||
-        input.computer === "browser")
-    )
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draft");
-    if (input.keep !== undefined && (input.draft === undefined || input.stdin !== undefined))
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "keep");
-    const keptId =
-      input.keep === undefined || input.draft === undefined
-        ? null
-        : this.commandId({ ownerId: input.ownerId, draft: input.draft, keep: input.keep });
-    if (
-      input.draftHeard !== undefined &&
-      (input.draft === undefined || !listsNews(input.draftHeard))
-    )
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draftHeard");
-    if (
-      input.computer === "browser" &&
-      (input.argv.length !== 1 ||
-        input.argv[0] !== BROWSER_PROGRAM ||
-        input.cwd !== undefined ||
-        input.env !== undefined ||
-        input.runtime !== undefined)
-    )
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "browser");
-    for (const [name, value] of Object.entries(input.env ?? {}))
-      if (
-        !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ||
-        RESERVED_VARIABLES.has(name) ||
-        value.includes("\0")
-      )
-        throw new UserComputerError("COMPUTER_REQUEST_INVALID", `env.${name}`);
-    const deadlineMs = this.deadline(input.deadlineAt);
-    if (deadlineMs - this.now() < 1000) throw new UserComputerError("COMPUTER_DEADLINE_PASSED");
-    let targets: readonly string[];
-    try {
-      targets = normalizeAllowedDomains(input.allowedDomains);
-    } catch (error) {
-      throw new UserComputerError(
-        "COMPUTER_REQUEST_INVALID",
-        error instanceof Error ? error.message : "allowedDomains",
-      );
-    }
-    if (input.project !== undefined) {
-      if (!this.config.projects)
-        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "这台机器没有配置项目电脑");
-      if (
-        !isProjectLine({ ownerId: input.ownerId, ...input.project }) ||
-        input.computer !== undefined ||
-        input.draft !== undefined ||
-        input.runtime !== undefined
-      )
-        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "project");
-      if (targets.length !== 1 || targets[0] !== ANY_PUBLIC_SITE)
-        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
-    } else if (targets.includes(ANY_PUBLIC_SITE) && input.computer !== "browser")
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
-    return { deadlineMs, targets, keptId };
-  }
-
-  private deadline(value: string): number {
-    const deadlineMs = Date.parse(value);
-    if (!Number.isFinite(deadlineMs))
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "deadlineAt");
-    return deadlineMs;
-  }
-
-  private assertOutputLimit(maxOutputBytes: number): void {
-    if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes <= 0)
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "maxOutputBytes");
   }
 
   private entry(ownerKey: string): Entry {

@@ -23,6 +23,7 @@ import {
   BACKGROUND_OUTCOME_TIMED_OUT,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
+import { LeaseReplacedError, provesLeaseLost } from "./lease-loss.js";
 import type {
   BackgroundCommandResult,
   ProductionBackgroundCommands,
@@ -180,14 +181,15 @@ export class ProductionBackgroundRuns {
           ).toISOString(),
         });
         if (renewed.releasedAt !== null || renewed.executionLeaseId !== current.executionLeaseId)
-          throw new Error("BACKGROUND_RUN_LEASE_LOST");
+          throw new LeaseReplacedError();
         current = renewed;
       })()
         .catch(async (error: unknown) => {
+          if (!provesLeaseLost(error)) return;
           renewalFailure = error;
           const stillOurs = await this.#options.assertActive().then(
             () => true,
-            () => false,
+            (refusal: unknown) => !provesLeaseLost(refusal),
           );
           if (!stillOurs) this.#options.commands.leaveRun(current.runId);
         })

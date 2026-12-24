@@ -23,7 +23,11 @@ import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { validateLiveRequest } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
-import { liveRequest } from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
+import {
+  execRequest,
+  liveRequest,
+} from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
+import { browserAt, ITS_PICTURE } from "../../scripts/operations/browser-walk/browser-at.mjs";
 
 const operations = path.resolve(import.meta.dirname, "../../scripts/operations");
 const script = path.join(operations, "production-ops.sh");
@@ -2361,6 +2365,52 @@ for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('o
     expect(existsSync(history)).toBe(false);
   });
 
+  it("says when the service lost authority and why Runs were cut short, without message text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE runs (id TEXT, status TEXT)");
+db.exec("CREATE TABLE run_coordination_checkpoints (run_id TEXT, diagnostic_code TEXT, updated_at TEXT)");
+const run = db.prepare("INSERT INTO runs VALUES (?, ?)");
+const checkpoint = db.prepare("INSERT INTO run_coordination_checkpoints VALUES (?, ?, ?)");
+run.run("run:a", "failed");
+run.run("run:b", "failed");
+run.run("run:c", "completed");
+checkpoint.run("run:a", "EXECUTION_LEASE_RENEWAL_FAILED", "2026-12-07T00:36:00.000Z");
+checkpoint.run("run:b", "EXECUTION_LEASE_RENEWAL_FAILED", "2026-12-09T00:36:00.000Z");
+checkpoint.run("run:c", null, "2026-12-10T00:36:00.000Z");`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const journal = path.join(directory, "journal");
+    writeFileSync(
+      journal,
+      `#!/bin/bash\necho '{"timestamp":"2026-12-07T00:36:10.000Z","component":"agent-service","event":"authority.lost","code":"PRODUCTION_AUTHORITY_LOST","msSinceLastRenewal":32100,"leaseDurationMs":30000}'\necho 'should-not-print'\n`,
+    );
+    chmodSync(journal, 0o755);
+    const { child } = run("diagnose", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_JOURNALCTL: journal,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_AUTHORITY_LOST since="30 days ago" 2026-12-07T00:36:10.000Z|32100;',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RUNS_CUT_SHORT [{"code":"EXECUTION_LEASE_RENEWAL_FAILED","status":"failed","n":2,"first":"2026-12-07T00:36:00.000Z","last":"2026-12-09T00:36:00.000Z"}]',
+    );
+    expect(child.stdout).not.toContain("should-not-print");
+  });
+
   it("counts day summaries, how far each thread is behind, summary failures by day and code and background memory failures by day, work and code, without message text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
@@ -4633,9 +4683,33 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
         publicSession: "a".repeat(32),
         session: "a".repeat(32),
         browser: { stepImageQuality: 50 },
+        ITS_PICTURE,
       });
       expect(() => validateLiveRequest(liveRequest(request)), file).not.toThrow();
     }
+  });
+
+  it("[I-261223-s1b6] the walk asks the browser's computer to run only what that computer accepts", async () => {
+    const socketPath = path.join(temporary(), "computers.sock");
+    const asked = [];
+    const computers = createServer((socket) =>
+      socket.once("data", (chunk) => {
+        asked.push(JSON.parse(chunk.toString("utf8")).params);
+        const stdout = Buffer.from(JSON.stringify({ ok: true })).toString("base64");
+        socket.write(`${JSON.stringify({ ok: true, result: { stdout } })}\n`);
+      }),
+    );
+    await new Promise((resolve) => computers.listen(socketPath, resolve));
+    const browser = { navigationTimeoutMs: 15_000, actionTimeoutMs: 3_000, maxOutputBytes: 1_024 };
+    const session = "a".repeat(32);
+    await browserAt({ socketPath, ownerId: "owner-a", browser, session }).exec({ action: "read" });
+    await new Promise((resolve) => computers.close(resolve));
+    const accepts = (request) => execRequest(request, { now: Date.now(), projects: false });
+    expect(asked).toHaveLength(1);
+    expect(() => accepts(asked[0])).not.toThrow();
+    expect(() => accepts({ ...asked[0], argv: ["sh", "-c", "true"] })).toThrow(
+      "COMPUTER_REQUEST_INVALID",
+    );
   });
 
   it("every shell step of the production-ops workflow is valid bash", () => {

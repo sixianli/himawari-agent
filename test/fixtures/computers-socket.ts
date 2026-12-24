@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import type { Server } from "node:net";
+import { execRequest } from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
 import { serveUserComputers } from "../../packages/runtime-sandbox/src/user-computer/protocol.ts";
 import { type ComputerOnThisMachine, chromiumEnv, PROGRAM } from "./browser-tool-harness.ts";
 
@@ -20,7 +21,10 @@ export function serveThisComputer(
 ): Promise<Server> {
   return serveUserComputers(
     {
-      exec: (input: Parameters<ComputerOnThisMachine["exec"]>[0]) => computer.exec(input),
+      exec: async (input: Parameters<ComputerOnThisMachine["exec"]>[0]) => {
+        execRequest(input, { now: Date.now(), projects: false });
+        return computer.exec(input);
+      },
       live: async (
         { ownerId: _owner, ...first }: Record<string, unknown>,
         stream: NodeJS.ReadWriteStream,
