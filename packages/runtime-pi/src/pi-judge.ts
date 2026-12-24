@@ -28,7 +28,7 @@ import {
   JUDGMENT_ANSWER_EACH_REASON_FIRST,
   JUDGMENT_ANSWER_REASON_FIRST,
 } from "@himawari-agent/prompt-catalog";
-import { leastThinking } from "./pi-model-transport.js";
+import { leastThinkingWithin } from "./pi-model-transport.js";
 import type { ModelResponse, PiModelBinding, PiModelBindingPort } from "./pi-runtime-adapter.js";
 import { observeProviderResponses } from "./provider-response-observation.js";
 
@@ -36,7 +36,6 @@ const RETRIES = 1;
 const CHOICE_TOKENS = 100;
 const REASON_TOKENS = 900;
 const EACH_REASON_TOKENS = 300;
-const THINKING_TOKENS = 4_096;
 
 export interface JudgmentUsage {
   readonly provider: string;
@@ -73,8 +72,7 @@ function answerFormat(
   { schema, maxTokens }: Pick<Asked, "schema" | "maxTokens">,
 ): Payload {
   const { api } = model;
-  const least = leastThinking(model);
-  const thinks = least["thinkingEnabled"] === true;
+  const least = leastThinkingWithin(model, maxTokens);
   const shape = (payload: Payload): Payload =>
     api === "anthropic-messages"
       ? {
@@ -94,7 +92,6 @@ function answerFormat(
   const before = least["onPayload"] as ((payload: Payload) => Payload) | undefined;
   return {
     ...least,
-    maxTokens: Math.min(maxTokens + (thinks ? THINKING_TOKENS : 0), model.maxTokens),
     onPayload: (payload: Payload) => shape(before === undefined ? payload : before(payload)),
   };
 }

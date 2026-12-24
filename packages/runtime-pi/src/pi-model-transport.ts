@@ -135,18 +135,35 @@ export interface PiModelTransportObservation {
   readonly costMicros: number;
 }
 
+const THINKING_TOKENS = 4_096;
+
 export function leastThinking(model: Model<Api>): Record<string, unknown> {
   if (model.api === "anthropic-messages") {
     const least = leastThinkingLevel(model);
     return least === "off"
       ? { thinkingEnabled: false }
-      : { thinkingEnabled: true, effort: model.thinkingLevelMap?.[least] ?? least };
+      : {
+          thinkingEnabled: true,
+          effort: model.thinkingLevelMap?.[least] ?? (least === "minimal" ? "low" : least),
+        };
   }
   return {
     onPayload: (payload: unknown) => ({
       ...(payload as Record<string, unknown>),
       reasoning_effort: "none",
     }),
+  };
+}
+
+export function leastThinkingWithin(
+  model: Model<Api>,
+  answerTokens: number,
+): Record<string, unknown> & { readonly maxTokens: number } {
+  const least = leastThinking(model);
+  const thinks = least["thinkingEnabled"] === true;
+  return {
+    ...least,
+    maxTokens: Math.min(answerTokens + (thinks ? THINKING_TOKENS : 0), model.maxTokens),
   };
 }
 
