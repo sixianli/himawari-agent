@@ -775,7 +775,8 @@
     "51617037321",
     "51620389521",
     "51620392950",
-    "51623095581"
+    "51623095581",
+    "51623072329"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -1060,10 +1061,36 @@
           "ui:HimawariUITests/ChatAttachmentsTests/testAMessageWithoutAttachmentsShowsNoTiles",
           "ui:HimawariUITests/SignInTests/testTheServerSheetClosesWithCancel"
         ],
-        "state": "running",
+        "state": "done",
         "run": "51623072329",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize",
+            "state": "passed",
+            "seconds": 1222.696
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatOptionsTests/testPickingAnOptionFoldsAllTheOptionsAway",
+            "state": "passed",
+            "seconds": 13.843
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected",
+            "state": "passed",
+            "seconds": 9.912
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatAttachmentsTests/testAMessageWithoutAttachmentsShowsNoTiles",
+            "state": "passed",
+            "seconds": 25.909
+          },
+          {
+            "unit": "ui:HimawariUITests/SignInTests/testTheServerSheetClosesWithCancel",
+            "state": "passed",
+            "seconds": 9.537
+          }
+        ]
       },
       {
         "id": "part-2",
