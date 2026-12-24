@@ -99,6 +99,7 @@ export * from "./thread-artifacts.js";
 export * from "./thread-prompt-bundles.js";
 export * from "./thread-search-projection.js";
 export * from "./threads.js";
+export * from "./trials.js";
 export * from "./unit-of-work.js";
 export * from "./usage-limits.js";
 export * from "./vault.js";

@@ -22,6 +22,7 @@ import * as sitePost from "./site-post.js";
 import * as skills from "./skills.js";
 import * as subthreads from "./subthreads.js";
 import * as tools from "./tools.js";
+import * as trials from "./trials.js";
 import * as view from "./view.js";
 import * as voice from "./voice.js";
 
@@ -51,6 +52,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     skills,
     subthreads,
     tools,
+    trials,
     view,
   ].flatMap((module) => Object.values(module)),
 );

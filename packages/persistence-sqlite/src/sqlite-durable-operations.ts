@@ -138,6 +138,7 @@ import { SqliteSubthreadOperations } from "./sqlite-subthread-operations.ts";
 import { SqliteThreadArtifactOperations } from "./sqlite-thread-artifact-operations.ts";
 import { SqliteThreadOperations } from "./sqlite-thread-operations.ts";
 import { SqliteThreadPromptBundleOperations } from "./sqlite-thread-prompt-bundle-operations.ts";
+import { SqliteTrialOperations } from "./sqlite-trial-operations.ts";
 import { SqliteVaultOperations } from "./sqlite-vault-operations.ts";
 import { SqliteWebPushOperations } from "./sqlite-web-push-operations.ts";
 
@@ -397,6 +398,7 @@ export class SqliteDurableOperations {
   private readonly projectGithub: SqliteProjectGithubOperations;
   private readonly subthreads: SqliteSubthreadOperations;
   private readonly acceptance: SqliteAcceptanceOperations;
+  private readonly trials: SqliteTrialOperations;
   private readonly correctionReview: SqliteCorrectionReviewOperations;
   private readonly memoryCaptureBacklog: SqliteMemoryCaptureBacklogOperations;
   private readonly memoryCheckup: SqliteMemoryCheckupOperations;
@@ -504,6 +506,7 @@ export class SqliteDurableOperations {
     this.ownerRules = new SqliteOwnerRuleOperations(database, fail, assertDiskHeadroom);
     this.inbox = new SqliteInboxOperations(database, fail, assertDiskHeadroom);
     this.ownerSkills = new SqliteOwnerSkillOperations(database, fail, assertDiskHeadroom);
+    this.trials = new SqliteTrialOperations(database, fail, assertDiskHeadroom);
     this.mainThreadReviews = new SqliteMainThreadReviewOperations(
       database,
       fail,
@@ -775,6 +778,7 @@ export class SqliteDurableOperations {
       return this.mailAllowance.execute(operation, payload);
     if (operation.startsWith("ownMailbox.")) return this.ownMailbox.execute(operation, payload);
     if (operation.startsWith("phoneCalls.")) return this.phoneCalls.execute(operation, payload);
+    if (operation.startsWith("trial.")) return this.trials.execute(operation, payload);
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
     if (operation.startsWith("owed.")) return this.owed.execute(operation, payload);
