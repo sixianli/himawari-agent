@@ -14,10 +14,6 @@ enum DeveloperFormat {
         }
     }
 
-    static func unbroken(_ text: String) -> String {
-        text.replacingOccurrences(of: "$", with: "$\u{2060}")
-    }
-
     private static let stampFormat: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")

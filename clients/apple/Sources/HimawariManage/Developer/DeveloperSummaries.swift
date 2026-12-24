@@ -4,6 +4,13 @@ import SwiftUI
 
 struct DeveloperVerdictView: View {
     let verdict: DeveloperVerdict
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var layout: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SL.rowTextGap))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: SL.rowGap))
+    }
 
     private var icon: IconName {
         switch verdict.judgement {
@@ -22,12 +29,12 @@ struct DeveloperVerdictView: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: SL.rowGap) {
+        layout {
             RowIcon(icon, statusColor: tint)
             VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                Text(DeveloperFormat.unbroken(verdict.title)).font(.headline).foregroundStyle(Color.hmText)
+                Text(verdict.title).font(.headline).foregroundStyle(Color.hmText)
                 if let detail = verdict.detail {
-                    Text(DeveloperFormat.unbroken(detail)).font(.footnote).foregroundStyle(Color.hmMuted)
+                    Text(detail).font(.footnote).foregroundStyle(Color.hmMuted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

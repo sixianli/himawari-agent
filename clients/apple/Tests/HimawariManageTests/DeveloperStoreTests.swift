@@ -160,11 +160,6 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(DeveloperFormat.text(3, "count"), "3")
     }
 
-    func testAnAmountStaysOnOneLineWithItsDollarSign() {
-        XCTAssertEqual(DeveloperFormat.unbroken("月底约 $60，上限 $155"), "月底约 $\u{2060}60，上限 $\u{2060}155")
-        XCTAssertEqual(DeveloperFormat.unbroken("89 轮里失败了 1 轮"), "89 轮里失败了 1 轮")
-    }
-
     func testAJudgementTheAppDoesNotKnowIsNotShownAsGoodOrBad() throws {
         let json = #"{"judgement":"terrible","title":"新的说法","detail":null}"#
         XCTAssertEqual(try JSONDecoder().decode(DeveloperVerdict.self, from: Data(json.utf8)).judgement, .unsure)
