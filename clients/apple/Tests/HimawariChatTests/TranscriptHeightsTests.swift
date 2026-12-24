@@ -15,19 +15,19 @@ struct TranscriptHeightsTests {
 
     @Test func aRowWhoseLookIsFixedByItsModelIsMeasuredOnceForTheSameWidth() {
         let heights = TranscriptHeights()
-        let finished = model(.process(runId: "run-1", line: .finished(steps: [], seconds: 3), failed: false, since: nil, resendable: false))
+        let finished = model(.job(JobRow(messageId: "m-1", runId: "run-1", line: .done)))
         heights.remember(48, of: "row-1", model: finished, fit: fit(390))
         #expect(heights.height(of: "row-1", model: finished, fit: fit(390)) == 48)
         #expect(heights.height(of: "row-1", model: finished, fit: fit(400)) == nil)
-        #expect(heights.height(of: "row-1", model: model(.process(runId: "run-1", line: .finished(steps: [], seconds: 4), failed: false, since: nil, resendable: false)), fit: fit(390)) == nil)
+        #expect(heights.height(of: "row-1", model: model(.job(JobRow(messageId: "m-1", runId: "run-1", line: .stopped))), fit: fit(390)) == nil)
         heights.removeAll()
         #expect(heights.height(of: "row-1", model: finished, fit: fit(390)) == nil)
     }
 
     @Test func rowsThatGrowWithoutTheirModelChangingAreAlwaysMeasuredAgain() {
         let heights = TranscriptHeights()
-        let running = ChatRow.process(runId: "run-2", line: .finished(steps: [], seconds: 3), failed: false, since: Date(timeIntervalSince1970: 0), resendable: false)
-        for row in [ChatRow.streaming, .awaiting, running] {
+        let running = ProcessLine.working(ProcessLine.Doing(activity: .step, text: "正在查", startedAt: Date(timeIntervalSince1970: 0)))
+        for row in [ChatRow.streaming(runId: "run-2"), .awaiting(messageId: "m-2"), .job(JobRow(messageId: "m-2", runId: "run-2", line: running)), .job(JobRow(messageId: "m-2", runId: "run-2", line: .queued)), .job(JobRow(messageId: "m-2", runId: "run-2", line: .waiting))] {
             let growing = model(row)
             heights.remember(80, of: "row", model: growing, fit: fit(390))
             #expect(heights.height(of: "row", model: growing, fit: fit(390)) == nil)
@@ -36,7 +36,7 @@ struct TranscriptHeightsTests {
 
     @Test func aRememberedHeightIsNotReusedOnceTheTextSizeOrBoldTextChanges() {
         let heights = TranscriptHeights()
-        let finished = model(.process(runId: "run-3", line: .finished(steps: [], seconds: 3), failed: false, since: nil, resendable: false))
+        let finished = model(.job(JobRow(messageId: "m-3", runId: "run-3", line: .done)))
         heights.remember(48, of: "row", model: finished, fit: fit(390))
         #expect(heights.height(of: "row", model: finished, fit: fit(390)) == 48)
         #expect(heights.height(of: "row", model: finished, fit: fit(390, "accessibility")) == nil)

@@ -8,8 +8,16 @@ function describe(error) {
   return `${text.trim()}${cause}`.slice(0, LIMIT);
 }
 
+function* setupErrors(testModules) {
+  for (const testModule of testModules)
+    for (const suite of testModule.children.allSuites())
+      for (const error of suite.errors())
+        yield `CI_SETUP_ERROR ${testModule.relativeModuleId} > ${suite.fullName}\n${describe(error)}`;
+}
+
 export default class UnhandledErrorsReporter {
-  onTestRunEnd(_testModules, unhandledErrors) {
+  onTestRunEnd(testModules, unhandledErrors) {
+    for (const line of setupErrors(testModules)) process.stderr.write(`${line}\n`);
     if (!unhandledErrors || unhandledErrors.length === 0) return;
     const lines = [`CI_UNHANDLED_ERRORS count=${unhandledErrors.length}`];
     unhandledErrors.forEach((error, index) => {

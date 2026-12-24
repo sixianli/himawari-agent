@@ -11,14 +11,16 @@ import {
   describedIn,
   describeVaultTarget,
   elementAt,
+  feltWithin,
   focusedRef,
   holdPickers,
   insideFrame,
   isPlainLink,
-  offsetAround,
-  onElement,
   movedByNow,
+  offsetAround,
   onceDrawn,
+  onElement,
+  outFromUnder,
   pickerOf,
   pressedAfterLifting,
   releasePickers,
@@ -72,6 +74,8 @@ const DOWNLOADS_FOLDER = "himawari-downloads";
 const ATTACH_WITHIN_MS = 5_000;
 const ATTACH_AGAIN_MS = 50;
 const DRAWN_WITHIN_MS = 2_000;
+const FELT_WITHIN_MS = 100;
+const PRESSES_AGAIN = 3;
 const DOWNLOAD_LOOK_MS = 100;
 const DOWNLOAD_ID_PATTERN = /^w[1-9][0-9]{0,5}$/;
 const UPLOADS_FOLDER = "himawari-uploads";
@@ -1389,6 +1393,10 @@ class BrowserSession {
     return this.#shapes.finger(page);
   }
 
+  redraw(page, cdp) {
+    return this.#shapes.redraw(page, cdp);
+  }
+
   shapeOf(page) {
     return this.#shapes?.of(page) ?? DESKTOP;
   }
@@ -1483,6 +1491,9 @@ class BrowserSession {
     );
     if (!target) return null;
     await target.scrollIntoViewIfNeeded({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => undefined);
+    await target
+      .evaluate(outFromUnder, undefined, { timeout: LIVE_SPOT_TIMEOUT_MS })
+      .catch(() => undefined);
     const box = await target.boundingBox({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => null);
     const view = await page.evaluate(seenPart).catch(() => null);
     return box && view ? { box, view } : null;
@@ -2944,6 +2955,8 @@ class LiveView {
       const held = this.#answers ? await this.#held(x, y) : null;
       this.#pressed = { hand, x, y, held, from: { x, y } };
       await hand.down(x, y);
+      for (let again = 0; again < PRESSES_AGAIN && (await this.#pressLost(held)); again += 1)
+        await this.#pressAgain(hand, x, y);
       return;
     }
     if (!this.#pressed) return;
@@ -2965,6 +2978,24 @@ class LiveView {
         )
       : null;
     if (!(await picking)) this.#reportFocus(cdp);
+  }
+
+  async #pressLost(held) {
+    if (!held?.framed || !this.#pressed) return false;
+    const feeling = held.hold.evaluate(feltWithin, FELT_WITHIN_MS).catch(() => null);
+    return (await this.#session.unlessLeaving(feeling, this.#control.limitMs)) === false;
+  }
+
+  async #pressAgain(hand, x, y) {
+    const page = this.#page;
+    trace("live.press_lost");
+    await hand.letGo(x, y);
+    this.#picture?.fingerUp();
+    const redrawing = this.#session.redraw(page, this.#cdp).catch(() => undefined);
+    await this.#session.unlessLeaving(redrawing, this.#control.limitMs);
+    if (!this.#pressed || page !== this.#page) return;
+    await this.#picture?.fingerDown();
+    await hand.down(x, y);
   }
 
   async #handMovingTo(cdp, x, y) {
@@ -3029,6 +3060,7 @@ class LiveView {
         () => false,
       );
       return {
+        framed: frame !== this.#page.mainFrame(),
         picker,
         offset,
         byMouse,
