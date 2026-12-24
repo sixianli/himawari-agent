@@ -287,10 +287,11 @@ describe("[ADR-0403] whether the card the owner sees matches the page", () => {
   it("tells the model when letting it through is settled and what to choose when it cannot tell", async () => {
     service = await submission((asked) => ({ choice: goodChoice(asked), confidence: 97 }));
 
-    await new SubmissionJudgment(service.judge).check(request);
+    const { judge, asked: questions } = service;
+    await new SubmissionJudgment(judge).check(request);
 
     const asking = (choice: string) =>
-      service.asked.find((asked) => goodChoice(asked) === choice)?.system;
+      questions.find((asked) => goodChoice(asked) === choice)?.system;
     for (const [settled, unsure] of [
       ["same", "different"],
       ["nothing", "something"],
