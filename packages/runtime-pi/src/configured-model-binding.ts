@@ -39,14 +39,17 @@ function advertisedThinkingLevelMap(levels: readonly string[]): ThinkingLevelMap
   return map;
 }
 
-function thinkingLevelMap(descriptor: ConfiguredPiModelDescriptor): ThinkingLevelMap | undefined {
+function thinkingLevelMap(
+  descriptor: ConfiguredPiModelDescriptor,
+  alwaysThinks: boolean,
+): ThinkingLevelMap | undefined {
   if (!descriptor.reasoning) return undefined;
   const map: ThinkingLevelMap = {
     ...MODEL_THINKING_LEVEL_MAPS[descriptor.model],
     ...(descriptor.thinkingLevels === undefined
       ? {}
       : advertisedThinkingLevelMap(descriptor.thinkingLevels)),
-    ...(descriptor.reasoningRequired ? { off: null } : {}),
+    ...(descriptor.reasoningRequired || alwaysThinks ? { off: null } : {}),
   };
   return Object.keys(map).length === 0 ? undefined : map;
 }
@@ -229,11 +232,41 @@ function vendorModelOf(descriptor: ConfiguredPiModelDescriptor): string {
   return descriptor.model.slice(descriptor.model.indexOf("/") + 1);
 }
 
-function thinkingModeOf(builtIn: Model<Api> | undefined): { forceAdaptiveThinking?: true } {
-  return (builtIn?.compat as { readonly forceAdaptiveThinking?: unknown } | undefined)
-    ?.forceAdaptiveThinking === true
-    ? { forceAdaptiveThinking: true }
-    : {};
+interface ClaudeRequestTraits {
+  readonly forceAdaptiveThinking?: boolean;
+  readonly supportsTemperature?: boolean;
+}
+
+function requestTraitsOf(builtIn: Model<Api> | undefined): ClaudeRequestTraits {
+  const compat = (builtIn?.compat ?? {}) as ClaudeRequestTraits;
+  return {
+    ...(compat.forceAdaptiveThinking === undefined
+      ? {}
+      : { forceAdaptiveThinking: compat.forceAdaptiveThinking }),
+    ...(compat.supportsTemperature === undefined
+      ? {}
+      : { supportsTemperature: compat.supportsTemperature }),
+  };
+}
+
+const CLAUDE_RELEASE = /^(claude-[a-z]+)-(\d+)(?:-(\d{1,2}))?$/u;
+
+export function builtInClaudeFor(
+  vendorModel: string,
+  known: readonly Model<Api>[],
+): Model<Api> | undefined {
+  const exact = known.find(({ id }) => id === vendorModel);
+  if (exact !== undefined) return exact;
+  const family = CLAUDE_RELEASE.exec(vendorModel)?.[1];
+  if (family === undefined) return undefined;
+  return known
+    .flatMap((model) => {
+      const release = CLAUDE_RELEASE.exec(model.id);
+      return release?.[1] === family
+        ? [{ model, order: Number(release[2]) * 100 + Number(release[3] ?? 0) }]
+        : [];
+    })
+    .sort((left, right) => right.order - left.order)[0]?.model;
 }
 
 function providerModel(
@@ -241,7 +274,11 @@ function providerModel(
   baseUrl: string,
   builtInClaude: BuiltInClaude,
 ): Model<Api> {
-  const levelMap = thinkingLevelMap(descriptor);
+  const builtIn =
+    descriptor.nativeApi === "anthropic-messages"
+      ? builtInClaude(vendorModelOf(descriptor))
+      : undefined;
+  const levelMap = thinkingLevelMap(descriptor, builtIn?.thinkingLevelMap?.off === null);
   const common = {
     id: descriptor.model,
     name: descriptor.name,
@@ -259,7 +296,7 @@ function providerModel(
       api: "anthropic-messages",
       baseUrl: messagesOrigin(baseUrl),
       compat: {
-        ...thinkingModeOf(builtInClaude(vendorModelOf(descriptor))),
+        ...requestTraitsOf(builtIn),
         supportsLongCacheRetention: true,
         supportsMidConvoSystemMessages: true,
         supportsMidConvoToolChanges: true,
@@ -271,6 +308,7 @@ function providerModel(
     baseUrl,
     compat: {
       maxTokensField: "max_tokens",
+      supportsDeveloperRole: true,
       supportsUsageInStreaming: true,
       supportsStrictMode: descriptor.capabilities.includes("structured_outputs"),
       sendSessionAffinityHeaders: true,
@@ -427,7 +465,7 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort, PiClass
           auth: { apiKey: hostAuth },
           models: descriptors.map((descriptor) =>
             providerModel(descriptor, baseUrl, (vendorModel) =>
-              runtime.getModel(PI_CLAUDE_PROVIDER, vendorModel),
+              builtInClaudeFor(vendorModel, runtime.getModels(PI_CLAUDE_PROVIDER)),
             ),
           ),
           api: {

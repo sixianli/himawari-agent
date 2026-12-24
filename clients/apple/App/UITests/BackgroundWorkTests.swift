@@ -16,29 +16,30 @@ final class BackgroundWorkTests: XCTestCase {
         let app = DemoApp.launch("next-8-background")
         let pill = capsule(in: app)
         XCTAssertTrue(pill.waitForExistence(timeout: 10), "the chat does not show the background work capsule")
-        XCTAssertTrue(pill.label.contains("在查三家的托运行李额"), "the capsule does not say what the most recently active subthread is doing: \(pill.label)")
+        XCTAssertTrue(pill.label.contains(SourceText.zh(module, "background.waiting").replacingOccurrences(of: "%d", with: "1")), "the capsule does not say one job waits for the owner: \(pill.label)")
+        XCTAssertTrue(pill.label.contains(SourceText.zh(module, "background.waiting.all").replacingOccurrences(of: "%d", with: "2")), "the capsule does not say how many jobs are going: \(pill.label)")
         pill.tap()
         let title = app.navigationBars[SourceText.zh(module, "background.title")]
         XCTAssertTrue(title.waitForExistence(timeout: 5), "tapping the capsule did not open background work")
-        app.buttons[SourceText.zh(module, "process.sheet.close")].firstMatch.tap()
+        app.buttons["关闭"].firstMatch.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !title.exists }, "the close button did not close background work")
         XCTAssertTrue(pill.isHittable, "the capsule is gone after closing background work")
     }
 
     func testTheCapsuleStillSaysItsWordsAtTheLargestTextSize() {
-        func words(in app: XCUIApplication) -> (task: CGRect, count: CGRect, warning: CGRect, pill: CGRect) {
+        func words(in app: XCUIApplication) -> (waiting: CGRect, all: CGRect, warning: CGRect, pill: CGRect) {
             defer { app.terminate() }
             let pill = capsule(in: app)
             XCTAssertTrue(pill.waitForExistence(timeout: 10), "the chat does not show the background work capsule")
-            let task = app.staticTexts["在查三家的托运行李额"].firstMatch
+            let waiting = app.staticTexts[SourceText.zh(module, "background.waiting").replacingOccurrences(of: "%d", with: "1")].firstMatch
+            let all = app.staticTexts[SourceText.zh(module, "background.waiting.all").replacingOccurrences(of: "%d", with: "2")].firstMatch
             let warning = app.staticTexts[SourceText.zh(module, "background.capsule.over").replacingOccurrences(of: "%d", with: "1")].firstMatch
-            let count = app.staticTexts[SourceText.zh(module, "background.capsule.andMore").replacingOccurrences(of: "%d", with: "2")].firstMatch
-            XCTAssertTrue(task.exists && count.exists && warning.exists, "the capsule does not show the task, how many tasks there are and the budget warning")
-            return (task.frame, count.frame, warning.frame, pill.frame)
+            XCTAssertTrue(waiting.exists && all.exists && warning.exists, "the capsule does not show what waits for the owner, how many jobs are going and the budget warning")
+            return (waiting.frame, all.frame, warning.frame, pill.frame)
         }
         let usual = words(in: DemoApp.launch("next-8-background"))
         let largest = words(in: DemoApp.launch("next-8-background", textSize: DemoApp.largestText))
-        for (name, before, after) in [("task", usual.task, largest.task), ("number of tasks", usual.count, largest.count), ("budget warning", usual.warning, largest.warning)] {
+        for (name, before, after) in [("jobs waiting for the owner", usual.waiting, largest.waiting), ("number of jobs", usual.all, largest.all), ("budget warning", usual.warning, largest.warning)] {
             XCTAssertTrue(TextGrowth(standard: before.size, largest: after.size).showsEveryWord, "the \(name) is cut off at the largest text size: \(before.size) became \(after.size)")
             XCTAssertTrue(largest.pill.contains(after), "the \(name) sticks out of the capsule at the largest text size: \(after) in \(largest.pill)")
         }
@@ -49,7 +50,7 @@ final class BackgroundWorkTests: XCTestCase {
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "background work is not a system list")
         Thread.sleep(forTimeInterval: 1)
-        try DemoApp.openEveryRow(in: page, of: app, named: "background work", atLeast: 5)
+        try DemoApp.openEveryRow(in: page, of: app, named: "background work", atLeast: 5, leavingAlone: [SourceText.zh(module, "background.stopJob")])
     }
 
     func testSwipingLeftStopsASubthreadAndEverythingBelowItButNotTheOneAbove() {

@@ -66,7 +66,7 @@ function contradictions(text: {
 }
 
 describe("[PROMPT-PI-TEXT] Himawari replaces only the Pi built-in tool text that contradicts it (ADR 0166)", () => {
-  it("C10: the Pi text we replace is still the Pi 1.5.0 original; a Pi upgrade that changes it fails here", () => {
+  it("C10: the Pi text we replace is still the Pi 1.11.0 original; a Pi upgrade that changes it fails here", () => {
     expect(piTextDrift(piOriginalText())).toEqual([]);
   });
 
