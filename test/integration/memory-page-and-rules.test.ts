@@ -21,6 +21,7 @@ import {
   gatewayV2MessageSchema,
   MEMORY_SOURCE_REF_MAX_LENGTH,
   memorySourceState,
+  RETIRED_OWNER_RULE_ACTIONS,
 } from "@himawari-agent/gateway-contracts";
 import {
   openQualifiedDatabase,
@@ -1797,7 +1798,7 @@ describe("memory page, reminders and rules", () => {
 
   it("[ADR-0370] the rule command no longer takes the per-rule ask-every-time switch", async () => {
     const context = await setup("请记住，我最喜欢的颜色是蓝色。");
-    for (const action of ["ask_first", "allow_directly", "future_action"])
+    for (const action of [...RETIRED_OWNER_RULE_ACTIONS, "future_action"])
       await expect(
         command(
           context.control,

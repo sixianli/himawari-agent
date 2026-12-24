@@ -2886,6 +2886,7 @@ const memoryReminderCreateCommandSchema = object({
   }),
 });
 export const OWNER_RULE_ACTIONS = ["undo", "confirm", "reconfirm"] as const;
+export const RETIRED_OWNER_RULE_ACTIONS = ["ask_first", "allow_directly"] as const;
 export const MEMORY_SEARCH_RESULT_KINDS = ["memory", "rule"] as const;
 const memorySearchQuerySchema = object({
   ...envelope("query", "memory.search.read"),
@@ -2955,7 +2956,7 @@ const memoryRuleRespondCommandSchema = object({
   ...commandEnvelope("memory.rule.respond"),
   payload: object({
     target: machineString,
-    action: enumeration(OWNER_RULE_ACTIONS),
+    action: enumeration([...OWNER_RULE_ACTIONS, ...RETIRED_OWNER_RULE_ACTIONS]),
   }),
 });
 export const MEMORY_REVIEW_REASONS = [
