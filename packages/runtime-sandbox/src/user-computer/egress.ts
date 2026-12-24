@@ -3,6 +3,7 @@ import type { MitmCA } from "@anthropic-ai/sandbox-runtime/dist/sandbox/mitm-ca.
 import { openNetworkEgress } from "../network-egress.ts";
 import type { EgressReview } from "./egress-review.ts";
 import type { ComputerFirewall } from "./firewall.ts";
+import type { GithubAccessOf } from "./github-egress.ts";
 import type { ProjectLine } from "./project-line.ts";
 import { type EgressRelay, openReviewedEgress } from "./reviewed-egress.ts";
 import { ANY_PUBLIC_SITE } from "./types.ts";
@@ -65,6 +66,7 @@ export interface ComputerEgressIdentity {
   readonly line: ProjectLine;
   readonly authority: MitmCA;
   readonly review: EgressReview;
+  readonly github: GithubAccessOf;
   readonly relay: EgressRelay;
 }
 

@@ -1308,6 +1308,25 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(switched['secretReferences'], [*(original.get('secretReferences') or []), self.APPLE_PUSH_SECRET])
         self.assert_maintenance_fixtures_pass(packet)
 
+    PROJECTS_GITHUB_TARGET = {'appId': '4242', 'secret': {'ref': 'projects-github', 'version': 'v1'}}
+    PROJECTS_GITHUB_SECRET = {'ref': 'projects-github', 'version': 'v1', 'purpose': 'projects-github', 'scope': 'agent'}
+
+    def test_a_projects_github_target_adds_only_the_app_id_and_its_secret_reference(self):
+        additions = json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET, projects_github=self.PROJECTS_GITHUB_TARGET))
+        self.assertEqual(additions['projectsGithub'], {'secretRef': 'projects-github', 'appId': '4242'})
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, projects_github=self.PROJECTS_GITHUB_TARGET)), {'projectsGithub': additions['projectsGithub']})
+        self.assertNotIn('projectsGithub', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET)))
+        self.assertEqual(json.loads(packet_maker.secret_references_target(None, self.APPLE_PUSH_TARGET, self.PROJECTS_GITHUB_TARGET)), [self.APPLE_PUSH_SECRET, self.PROJECTS_GITHUB_SECRET])
+
+    def test_a_projects_github_target_outside_the_supported_shape_is_refused(self):
+        valid = self.PROJECTS_GITHUB_TARGET
+        for candidate in (
+            {}, 'github', {**valid, 'appId': 4242}, {**valid, 'appId': '0'}, {**valid, 'appId': 'Iv23ct'}, {**valid, 'secret': 'inline-key'},
+            {**valid, 'secret': {'ref': '../x', 'version': 'v1'}}, {**valid, 'privateKey': 'x'}, {'appId': '4242'},
+        ):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_PROJECTS_GITHUB_TARGET_INVALID'):
+                packet_maker.run_policy_target(None, projects_github=candidate)
+
     def test_an_apple_push_target_outside_the_supported_shape_is_refused(self):
         valid = self.APPLE_PUSH_TARGET
         for candidate in (
@@ -2512,9 +2531,9 @@ class MaintenanceProductionTargetsTest(RenderedPacket):
         targets = INSTANCE['configTargets']
         self.assertTrue(targets.get('speech') and targets.get('computers') and targets.get('appConnections') and targets.get('applePush'))
         packet = self.render(TARGET_SPEECH_JSON=packet_maker.speech_target(targets.get('speech')),
-                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), mailbox=targets.get('mailbox'), judgments=targets.get('judgments'), run_endings=targets.get('runEndings')),
-                             TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush')))
-        self.assertEqual({secret['purpose'] for secret in json.loads(packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush')))}, {'app-connection-client', 'apple-push'})
+                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), mailbox=targets.get('mailbox'), judgments=targets.get('judgments'), projects_github=targets.get('projectsGithub'), run_endings=targets.get('runEndings')),
+                             TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub')))
+        self.assertEqual({secret['purpose'] for secret in json.loads(packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub')))}, {'app-connection-client', 'apple-push'})
         self.assert_maintenance_fixtures_pass(packet)
 
 
