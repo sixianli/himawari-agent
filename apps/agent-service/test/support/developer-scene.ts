@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fixedTimeZone } from "@himawari-agent/application";
+import { fixedTimeZone, VoiceCredit } from "@himawari-agent/application";
 import {
   type DeveloperBlock,
   type DeveloperRow,
@@ -19,6 +19,7 @@ import {
   contextLimitsOf,
   ProductionDeveloperControl,
 } from "../../src/production-developer-control.js";
+import { voiceUsageOf } from "../../src/production-voice-calls.js";
 
 const MINUTE = 60_000;
 const SECOND = 1_000;
@@ -60,7 +61,7 @@ export async function developerWorld(now: string) {
   };
   let scenes = 0;
 
-  const scene = () => {
+  const scene = (options: { readonly voiceCreditMicros?: number } = {}) => {
     scenes += 1;
     const owner = `o${scenes}`;
     const agent = `a${scenes}`;
@@ -80,6 +81,14 @@ export async function developerWorld(now: string) {
     };
     insert("owners", { id: owner, revision: 0 });
     insert("agents", { id: agent, owner_id: owner, revision: 0 });
+    insert("threads", {
+      ...scope,
+      id: main,
+      revision: 0,
+      status: "open",
+      created_at: "2026-10-01T00:00:00.000Z",
+      updated_at: "2026-10-01T00:00:00.000Z",
+    });
     insert("main_threads", { ...scope, thread_id: main, created_at: "2026-10-01T00:00:00.000Z" });
     const later = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
 
@@ -397,6 +406,40 @@ export async function developerWorld(now: string) {
       });
     };
 
+    const voiceScope = { ownerId: owner as never, agentId: agent as never };
+    const voiceCalls = repository.voiceCalls();
+    const talk = async (seed: {
+      readonly at: string;
+      readonly seconds: number;
+      readonly hourlyMicros: number;
+    }) => {
+      const callId = `${owner}-call-${seed.at}`;
+      const call = { ...voiceScope, callId };
+      await voiceCalls.asked({ ...call, threadId: main as never, askedAt: seed.at });
+      await voiceCalls.ready({
+        ...call,
+        readyAt: seed.at,
+        hourlyMicros: seed.hourlyMicros,
+        idleSeconds: 0,
+      });
+      await voiceCalls.ended({
+        ...call,
+        endedAt: new Date(Date.parse(seed.at) + seed.seconds * SECOND).toISOString(),
+        reason: "owner",
+      });
+    };
+    const credit = new VoiceCredit({
+      scope: voiceScope,
+      store: voiceCalls,
+      host: { spending: async () => ({ meteredMicros: 0, billedMicros: 0 }) },
+      creditMicros: options.voiceCreditMicros ?? 1,
+      copies: 1,
+      clock: { now: () => now },
+      onMeterFailed: (error) => {
+        throw error;
+      },
+    });
+
     const control = new ProductionDeveloperControl({
       ownerId: owner,
       agentId: agent,
@@ -407,6 +450,9 @@ export async function developerWorld(now: string) {
       clock: { now: () => now },
       question: async (ref) => texts.get(ref) ?? null,
       contextLimits: contextLimitsOf([]),
+      ...(options.voiceCreditMicros === undefined
+        ? {}
+        : { voiceUsage: async () => voiceUsageOf(await credit.state(await credit.spending())) }),
     });
 
     const read = async (
@@ -466,6 +512,7 @@ export async function developerWorld(now: string) {
       run,
       price,
       keepWarm,
+      talk,
       wake,
       nextReview,
       action,

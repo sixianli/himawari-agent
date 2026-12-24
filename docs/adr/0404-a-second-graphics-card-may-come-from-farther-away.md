@@ -70,9 +70,9 @@ verified_at: "7b00f4c11"
 | --- | --- | --- | --- |
 | 1 | 已做 | `scripts/voice-front/front.json` 列着亚洲和远处两种显卡，`scripts/voice-front/front_app.py` 各租一台；`scripts/voice-front/test_voice_front.py`「test_only_the_first_place_is_near_and_the_other_may_go_far」 |  |
 | 2 | 已做 | `test/integration/device-voice-call.test.ts`「[ADR-0404] a near graphics card and a far one」七条：先等亚洲、到时用远处、亚洲开不了就不等、远处先走了还能用亚洲、挂断时两台都不留、没人要的那台开完自己走、一直开不起来才掐断 |  |
-| 3 | 没做 | 12-24 15:00～19:00 量，由语音线程做 | 2027-01-06 |
-| 4 | 没做 | 量完记下实际用了多少，由语音线程做 | 2027-01-06 |
-| 5 | 没做 | 看第 3 条的结果，由语音线程做 | 2027-01-06 |
+| 3 | 已做 | 12-24 15:19～18:39 隔 14 分钟量 15 次，全在 20 秒内，中位 12 秒，6 次用了美国或欧洲的显卡（[运行 51522829286](https://github.com/sixianli/himawari-agent/actions/runs/51522829286)）；只走远处的 10 通：插话过，接话中位 1.61 秒，比线慢 0.11 秒（[运行 51364106285](https://github.com/sixianli/himawari-agent/actions/runs/51364106285)）。`scripts/voice-front/test_voice_front.py`「test_connect_needs_nine_of_ten_within_the_limit」 |  |
+| 4 | 已做 | 补量一共用了约 5.2 美元送的额度，没到 7 美元；到 12-24 18:40 本月用了 15.22 美元，自付 0（Modal 记账，运行 51522829286）；`scripts/voice-front/test_voice_front.py`「test_a_run_that_could_pass_the_free_credit_is_refused」 |  |
+| 5 | 没做 | 接通过了；远处的接话慢 0.11 秒没过，已带数据问 Andy，等他定，由语音线程做 | 2027-01-06 |
 
 <a id="options"></a>
 

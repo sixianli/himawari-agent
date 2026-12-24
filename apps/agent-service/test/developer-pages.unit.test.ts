@@ -396,6 +396,42 @@ describe("[ADR-0386] 花费", () => {
     });
   });
 
+  it("[ADR-0365-D9] 语音通话写这个月说了多久、还剩多久；没说过、用完了、点了某一天各有各的写法", async () => {
+    const HOURLY = 3_000_000;
+    const voiceRows = async (scene: DeveloperScene, target: string | null = null) =>
+      shown(rowsUnder(await scene.read("money", target), "语音通话"));
+
+    const silent = world.scene({ voiceCreditMicros: 30_000_000 });
+    expect(await voiceRows(silent)).toEqual([["这个月说了", "还没说过", null]]);
+
+    const some = world.scene({ voiceCreditMicros: 30_000_000 });
+    await some.talk({ at: "2026-11-30T12:00:00.000Z", seconds: 3600, hourlyMicros: HOURLY });
+    await some.talk({ at: "2026-12-10T12:00:00.000Z", seconds: 3600, hourlyMicros: HOURLY });
+    await some.talk({ at: "2026-12-20T12:00:00.000Z", seconds: 1470, hourlyMicros: HOURLY });
+    expect(await voiceRows(some)).toEqual([
+      ["这个月说了", "1 小时 24 分", null],
+      ["还剩", "约 8 小时", "只用送的 30 美元，1 月 1 日重新算"],
+    ]);
+    expect(await voiceRows(some, "month")).toHaveLength(2);
+    const groups = async (scene: DeveloperScene, target: string | null = null) =>
+      blocksOf(await scene.read("money", target), "section").map((block) => block.title);
+    expect(await groups(some)).toContain("语音通话");
+    expect(await groups(some, "2026-12-20")).not.toContain("语音通话");
+
+    const little = world.scene({ voiceCreditMicros: 30_000_000 });
+    await little.talk({ at: "2026-12-10T00:00:00.000Z", seconds: 34_500, hourlyMicros: HOURLY });
+    expect((await voiceRows(little))[1]?.slice(0, 2)).toEqual(["还剩", "约 20 分钟"]);
+
+    const none = world.scene({ voiceCreditMicros: 30_000_000 });
+    await none.talk({ at: "2026-12-10T00:00:00.000Z", seconds: 36_000, hourlyMicros: HOURLY });
+    expect(await voiceRows(none)).toEqual([
+      ["这个月说了", "10 小时", null],
+      ["还剩", "用完了", "1 月 1 日重新算，打字和听写照常"],
+    ]);
+
+    expect(await groups(world.scene())).not.toContain("语音通话");
+  });
+
   it("两轮之间续缓存花的钱算进“它自己跑的”和月底预计，花费页和缓存页是同一个数", async () => {
     const scene = world.scene();
     scene.price("2026-12-01T00:00:00.000Z", { input: 9, output: 9, read: 9, write: 9 });

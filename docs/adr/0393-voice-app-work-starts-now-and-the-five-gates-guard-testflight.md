@@ -76,11 +76,11 @@ verified_at: "05367fb19"
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 没做 | 服务器和 iPhone 的界面都写好了；还差在 Mac 上跑过、和原型逐屏比，由语音线程做 | 2027-01-06 |
-| 2 | 没做 | 还差接通和中文两项过线，由语音线程重新量（中文用题集 `voice-hearing`，让主对话真正用的模型读两份听写）；没全过就不出 TestFlight | 2027-01-06 |
+| 2 | 没做 | 接通和中文都量过线了；还差走远处显卡时的接话（中位 1.61 秒，线是 1.5 秒），等 Andy 定，由语音线程做；没全过就不出 TestFlight | 2027-01-06 |
 | 3 | 没做 | 不抢话的设置已写在 `scripts/voice-front/front.json`；还差在生产打开语音时用上，由语音线程做 | 2027-01-06 |
 | 4 | 已做 | `packages/application/test/voice-call.unit.test.ts`「[ADR-0365-D6] uses what the front heard when the phone's transcript never arrives」；`test/integration/owner-messages-inbox.test.ts`「[ADR-0365] gives the brain both dictations and what the call already said」 |  |
-| 5 | 没做 | 两处提速已写好：存快照前把不用的显存还回去（`scripts/voice-front/front_server.py`），每通电话同时开两台、先好的那台接、另一台马上关（`packages/platform-node/src/dialed-voice-front.ts`）；还差隔开至少 15 次重新量，由语音线程做 | 2027-01-06 |
-| 6 | 没做 | 超过送的额度就不开机已做；还差补量这一次，量完记下实际用了多少，由语音线程做 | 2027-01-06 |
+| 5 | 没做 | 两处提速已写好：存快照前把不用的显存还回去（`scripts/voice-front/front_server.py`），每通电话同时开两台、先好的那台接、另一台马上关（`packages/platform-node/src/dialed-voice-front.ts`）；隔开量了 15 次，全在 20 秒内（数据在 [ADR 0404](0404-a-second-graphics-card-may-come-from-farther-away.md)）；还差上线后真打通一次，由语音线程做 | 2027-01-06 |
+| 6 | 没做 | 超过送的额度就不开机已做；补量用了约 5.2 美元送的额度，自付 0（上限后来由 [ADR 0404](0404-a-second-graphics-card-may-come-from-farther-away.md) 改成 7 美元）；还差上线后用真通话核对一次，由语音线程做 | 2027-01-06 |
 
 <a id="options"></a>
 

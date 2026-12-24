@@ -18,6 +18,7 @@ import {
   type VoiceFrontPort,
   type VoiceMachine,
   type VoicePhone,
+  type VoiceSpending,
   type VoiceTranscriptPort,
   type VoiceTurnJudgePort,
 } from "@himawari-agent/application";
@@ -92,6 +93,17 @@ function endedLine(reason: VoiceCallEndReason): DeviceVoiceCallLine {
   };
 }
 
+export function voiceUsageOf(state: VoiceCreditState): VoiceUsage {
+  return {
+    spokenSeconds: state.spokenSeconds,
+    leftSeconds: state.leftSeconds,
+    usedMicros: state.usedMicros,
+    creditMicros: state.creditMicros,
+    usedUp: state.usedUp,
+    resetsAt: state.nextMonthStart,
+  };
+}
+
 export class ProductionVoiceCalls {
   readonly #options: ProductionVoiceCallsOptions;
   readonly #credit: VoiceCredit;
@@ -127,15 +139,15 @@ export class ProductionVoiceCalls {
 
   async usage(authentication: GatewayAuthenticationContext): Promise<VoiceUsage> {
     this.#mustBeOwner(authentication);
-    const state = await this.#credit.state(await this.#credit.spending());
-    return {
-      spokenSeconds: state.spokenSeconds,
-      leftSeconds: state.leftSeconds,
-      usedMicros: state.usedMicros,
-      creditMicros: state.creditMicros,
-      usedUp: state.usedUp,
-      resetsAt: state.nextMonthStart,
-    };
+    return this.month();
+  }
+
+  async month(): Promise<VoiceUsage> {
+    return voiceUsageOf(await this.#credit.state(await this.#spendingSoon()));
+  }
+
+  #spendingSoon(): Promise<VoiceSpending | null> {
+    return Promise.race([this.#credit.spending(), delay(SPENDING_WAIT_MS, null)]);
   }
 
   async close(): Promise<void> {
@@ -243,7 +255,7 @@ export class ProductionVoiceCalls {
           this.#fronts.open(id, {
             ...handlers,
             onGone: (reason) =>
-              void Promise.race([this.#credit.spending(), delay(SPENDING_WAIT_MS, null)])
+              void this.#spendingSoon()
                 .then((spending) => this.#credit.state(spending))
                 .then(({ usedUp }) => handlers.onGone(usedUp ? "credit" : reason))
                 .catch((error: unknown) => {

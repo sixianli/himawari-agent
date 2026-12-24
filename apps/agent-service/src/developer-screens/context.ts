@@ -10,6 +10,7 @@ import type {
   DeveloperSpendFact,
 } from "@himawari-agent/application/developer-metrics";
 import { CACHE_KEEPALIVE_SPEND } from "@himawari-agent/application/developer-metrics";
+import type { VoiceUsage } from "@himawari-agent/gateway-contracts";
 import type { MissCallInput } from "./cache.js";
 import type { FrameResolver } from "./call-stack.js";
 import type { EvalRound } from "./eval-rounds.js";
@@ -50,6 +51,7 @@ export interface ScreenContext {
   readonly toolErrors: ReadonlyMap<string, ToolErrorText>;
   readonly evalRounds: readonly EvalRound[];
   readonly machine: DeveloperMachine | null;
+  readonly voice: VoiceUsage | null;
 }
 
 export interface LocalDay {

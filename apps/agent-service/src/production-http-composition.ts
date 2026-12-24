@@ -1943,6 +1943,7 @@ export async function createProductionHttpComposition(
               payloads: memoryPayloads,
               protector: payloadProtector,
             }),
+            ...(voice ? { voiceUsage: () => voice.calls.month() } : {}),
             contextLimits: contextLimitsOf(
               configuration.modelDescriptors.map((descriptor) => ({
                 provider: descriptor.provider,
