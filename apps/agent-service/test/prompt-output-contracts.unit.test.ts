@@ -54,8 +54,6 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parsePerceptionExtraction: application.parsePerceptionExtraction,
   parseRuleReviewAnswer: application.parseRuleReviewAnswer,
   parsePhoneDraft: application.parsePhoneDraft,
-  readPhoneLineAnswer: application.readPhoneLineAnswer,
-  readPhoneConfirmationAnswer: application.readPhoneConfirmationAnswer,
 };
 
 describe("[PROMPT-CONTRACT] background prompts and the parsers that read their answers", () => {
@@ -80,6 +78,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.submission-same-question",
         "authorization.submission-step-question",
         "authorization.submission-unsaid-question",
+        "authorization.web-request-question",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
@@ -102,6 +101,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "phone.talk-rules",
         "review.prereview",
         "rule.review",
+        "voice.sight-question",
       ].sort(),
     );
   });

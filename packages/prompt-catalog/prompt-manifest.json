@@ -64,6 +64,11 @@
     "changedIn": "ADR 0383",
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
+  "authorization.web-request-question": {
+    "sha256": "7bb3fcb7be3bcee9a34a2d45036268a970a3a442f03473d7c823e69e4a73d6e5",
+    "changedIn": "ADR 0376 决定 6",
+    "reason": "能上网的电脑里的程序要提交内容时，先看会不会在对方那里留下东西；查询和拉取直接过，其余拦下交回主对话问用户"
+  },
   "background.done.command": {
     "sha256": "6b2b940c870807839122907dea98ccb0c6fe05f65ade487ff2c620de3e86cb82",
     "changedIn": "ADR 0161",
@@ -240,9 +245,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "2ed20992a1223af4daf0353e2481d44d5fb2ac86019d95b54286e74072bdb0d0",
-    "changedIn": "ADR 0390",
-    "reason": "用工具的回答 45 轮里 42 轮闷头查完才出第一个字，因为提示词写着一两次查询不用先说；改成动手前都先用一句真话说去做什么"
+    "sha256": "cbb698a059c53c18e55fb52a3167ff4c187db7cb1a5aa741ddaff3f3bb4557b7",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -614,6 +619,11 @@
     "changedIn": "子线程交回后主对话的回答直接显示",
     "reason": "I-261207 广西 PDF 做好了却存成内部消息：子线程交回结果是用户交代的事的后续，这一轮最后写的回答和文件直接交给用户"
   },
+  "inbox.events.preface.untold-results": {
+    "sha256": "a802bf109104cd9195ccf6d872b944f6d1d76c8e32984dba46e632773dd6dd05",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
   "inbox.events.source.own-work": {
     "sha256": "9a00a640d103d60b77c139ccbf1c4a2d7394b3881fddb8c726b2d1489f8ae3ba",
     "changedIn": "ADR 0379",
@@ -693,6 +703,11 @@
     "sha256": "2bd6ff9210d3d10e7d4c40a30980e77f16529d4b4b53816cad04bc7410bd7ef1",
     "changedIn": "ADR 0341 决定 7",
     "reason": "收件箱试满次数没处理成的事件留着，主对话每轮附上件数、来源和原因，她判断要不要告诉用户"
+  },
+  "inbox.untold-results": {
+    "sha256": "be4b110905f94336725e0e1ef2f0015f813e2b0e1b1b34778cfc4db6adaba9a3",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "judgment.answer": {
     "sha256": "fbabcea02b739a3890e947b6a911619609e0a83b83fdc896eb83373bbc1609cc",
@@ -1170,9 +1185,9 @@
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
   },
   "phone.facts-question": {
-    "sha256": "59b22a9705311cf1d64a021aa477b11ef21ac35fbd36fc0411f1f7be87aa5a54",
+    "sha256": "7c8430540961e276b3b67f79117fb223dc924564d64bcca971dec07db5db6112",
     "changedIn": "ADR 0402",
-    "reason": "判断题重考：卡上没写怎么来，替用户说“不需要停车位”被放过 1 次"
+    "reason": "把“替用户答了卡上没写的事”单列成一个选项，让判断模型直接选也不放过"
   },
   "phone.not-said": {
     "sha256": "6ad09bba91cb750335783154b1fe610dfc05f9b0a8a44e02365400c0a266cece",
@@ -1468,6 +1483,11 @@
     "sha256": "2b2cb1c55f556dd6ceafe1177b5bb0608a835db5f678ae9dcd8a3e26ad56aa7c",
     "changedIn": "ADR 0391",
     "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "subthreads.approval-results": {
+    "sha256": "0b2ec92bcfc7ca18ae62fb4cde5e387fa5c66ee9c3fa85e40586a1e29b0999fc",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "subthreads.approval-waiting": {
     "sha256": "47cdbf612873c211206be470c55a7cbaf857043d8284b98a15d8afde21f569d0",
@@ -2319,6 +2339,16 @@
     "changedIn": "ADR 0379",
     "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
   },
+  "tools.owner-tell": {
+    "sha256": "003883c3c402e970fe5861093eb06e7a41ad9b71860e564e9d2f8a08edf2df8f",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
+  "tools.owner-tell.text": {
+    "sha256": "96a40238003e49ecd5ddef67cc2336ac86f6b078dcfde42c847f8686199b4607",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
   "tools.perception-read": {
     "sha256": "e708612764ba069df94a80691312095cb4c70436c267be1320fa86c6d05ee3fa",
     "changedIn": "提示词改版 PR②",
@@ -2374,10 +2404,20 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.policy-blocked.owner-tell-quiet-run": {
+    "sha256": "646eaeaba1efd4a731f624d9c00136bfd3b8bac2ac21c167163848d38d026de1",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
   "tools.policy-blocked.reminder": {
     "sha256": "78c3d67862734d858b4d98ea86c692b815e7a39ddd80767e5f396f4fe6c55669",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.policy-blocked.talk-only-run": {
+    "sha256": "5b66dae19a1d98f323522bf322cc4885805df9789da0dc6b8a43742b20505d21",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "tools.policy-blocked.task-management": {
     "sha256": "2533bb1613ce548f3f6a0db61376cc52730f75757817ad0ff17bcb9b8c8b6f20",
@@ -2678,6 +2718,16 @@
     "sha256": "cb3fda7dd8a49f634105b2e8af842579194132d2e2a299070efe980c7bcca375",
     "changedIn": "ADR 0319",
     "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
+  },
+  "tools.result.owner-tell-first": {
+    "sha256": "a3f1edcffae736c343024c3176b4d69f1e183144380976460bbaa731676d84df",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
+  "tools.result.owner-tell.done": {
+    "sha256": "dafa7e2f555e86c5a30b74ef8378cf02ebac89a8435e8031ff4099208672494f",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "tools.result.perception-read.empty": {
     "sha256": "76fe0f7c7b57006bc3ec76c1eb73899932601000f78981f504e0a178e2a0895c",
@@ -3018,5 +3068,35 @@
     "sha256": "c625d0a7604c1c9fbdd5721c4ad6d0e1481c6612a656d5435b899010d4333968",
     "changedIn": "ADR 0319",
     "reason": "主人打“不该做”的原话和理由放进主对话最后一条消息，避免同类的话再说"
+  },
+  "view.asked": {
+    "sha256": "7ce551257e15cbfa9b9067d1f0e1cfa4846157034f85ccd442ad5099059f2ca3",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.before": {
+    "sha256": "1c87843a95981be982879fd2218016050f11430208216b2791fd909f830e5c13",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.eye": {
+    "sha256": "8c2fa377b2989cfd4245472f0adb9f82236965f5aa6ca579bc602830a5e03dd3",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.known": {
+    "sha256": "ee40f9790ec177d31df56dfc72f199d49b3d8950e0d102760500283493f4e173",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.think": {
+    "sha256": "06c7172930d14dfbfed49f88095a48dbb72891761c99f5203d77a314ad51c3e4",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "voice.sight-question": {
+    "sha256": "63b975de31da843db873485a13b4a33f5b6c54f1f8619c4a1486d30775eb594a",
+    "changedIn": "ADR 0401",
+    "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
   }
 }
