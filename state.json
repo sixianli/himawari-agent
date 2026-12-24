@@ -781,7 +781,8 @@
     "51629974524",
     "51631114241",
     "51634307320",
-    "51634357309"
+    "51634357309",
+    "51638948778"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -1249,8 +1250,8 @@
           "ui:HimawariUITests/SensesPageTests/testTheCalendarSwitchTurnsOnWhenTheSystemAlreadyAllowsCalendar",
           "ui:HimawariUITests/PhotoUploadTests/testAChatWithoutAPhotoOnItsWayShowsNoUploadLine"
         ],
-        "state": "running",
-        "run": "51638948778",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
