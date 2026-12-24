@@ -576,8 +576,17 @@ function startupReadbackTreatsAsFailure(): (event: string) => boolean {
   expect(end).toBeGreaterThan(start);
   const startupFailureEvents = new Function(
     `${readback.slice(start, end + 2)}\nreturn startupFailureEvents;`,
-  )() as (records: readonly { event: string }[]) => string[];
-  return (event) => startupFailureEvents([{ event }]).includes(event);
+  )() as (
+    entries: readonly { pid: string; message: { event: string; step?: string } }[],
+  ) => string[];
+  const connected = { pid: "201", message: { event: "startup.step", step: "worker-connected" } };
+  return (event) => {
+    const reported = { pid: "201", message: { event } };
+    const beforeReady = startupFailureEvents([reported]).includes(event);
+    const afterReady = startupFailureEvents([connected, reported]).includes(event);
+    expect(afterReady).toBe(beforeReady);
+    return beforeReady;
+  };
 }
 
 it("the deploy start-up readback treats failed and retryable deferred audits as failures, completed ones not", () => {

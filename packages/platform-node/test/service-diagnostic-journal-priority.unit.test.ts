@@ -103,7 +103,7 @@ describe("[I-261215-mizb] a background failure is an error in the journal, not a
     expect(strings(tuple)).toEqual([...FAILURE_EVENT_TERMS]);
     expect(strings(nonFatal).sort()).toEqual([...NON_FATAL_FAILURE_EVENTS].sort());
     const startup = readFileSync(STARTUP_READBACK, "utf8");
-    const pattern = /\/\(\?:([^)]*)\)\/i\.test\(String\(item\.event\)\)/u.exec(startup)?.[1] ?? "";
+    const pattern = /\/\(\?:([^)]*)\)\/i\.test\(event\)/u.exec(startup)?.[1] ?? "";
     const startupNonFatal = /const nonFatal = new Set\(\[([^\]]*)\]\)/u.exec(startup)?.[1] ?? "";
     expect(pattern.split("|")).toEqual([...FAILURE_EVENT_TERMS]);
     expect([...startupNonFatal.matchAll(/"([^"]+)"/gu)].map(([, value]) => value).sort()).toEqual(
