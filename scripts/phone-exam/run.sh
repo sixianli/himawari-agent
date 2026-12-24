@@ -46,7 +46,7 @@ if [ "$exam" = front ]; then
   front="$here/../phone-front"
   python3 -m venv "$work/front"
   read -ra packages <<<"$(pick '.tools + " " + .gpu.packages') websockets"
-  "$work/front/bin/pip" install --quiet "${packages[@]}" "$(jq -er .packages "$front/phone-front.json")"
+  "$work/front/bin/pip" install --quiet "${packages[@]/#soundfile==*/soundfile}" "$(jq -er .packages "$front/phone-front.json")"
   PYTHONPATH="$here" "$work/front/bin/python" "$front/measure.py" --clips "$work/clips" --out "$out"
   exit
 fi
