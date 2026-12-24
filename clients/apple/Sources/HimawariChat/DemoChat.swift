@@ -1108,8 +1108,9 @@ public extension DemoChatFixtures {
         }
         var state = osaka(messages: messages, runs: runs, texts: texts)
         state.executions[sitesRunId] = [
-            ExecutionRecord(id: "sites-1", sequence: 1, itemId: "jal", kind: .tool, phase: .started, name: ProcessStep.browserToolName, occurredAt: asked, activity: "打开 jal.co.jp", activityIcon: "world-search"),
-            ExecutionRecord(id: "sites-2", sequence: 2, itemId: "jal", kind: .tool, phase: .completed, name: ProcessStep.browserToolName, occurredAt: asked.addingTimeInterval(9)),
+            ExecutionRecord(id: "sites-1", sequence: 1, itemId: "jal", kind: .tool, phase: .started, name: ProcessStep.browserToolName, occurredAt: asked, activity: "打开 jal.co.jp", activityIcon: "world-search", input: #"{"action": "open", "browser": "owner", "url": "https://www.jal.co.jp/"}"#),
+            ExecutionRecord(id: "sites-2", sequence: 2, itemId: "jal", kind: .status, phase: .updated, name: BrowserPlace.ownerMac.recordName, occurredAt: asked),
+            ExecutionRecord(id: "sites-3", sequence: 3, itemId: "jal", kind: .tool, phase: .completed, name: ProcessStep.browserToolName, occurredAt: asked.addingTimeInterval(9)),
         ]
         state.backgroundWork = BackgroundWork(matters: [], rounds: runs.filter { $0.inBackground }.compactMap { run in
             let summary = run.summary()
