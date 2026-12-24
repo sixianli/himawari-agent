@@ -207,6 +207,14 @@ interface ExecutionAttempt {
   readonly cancelledWorkerRunIds: Set<string>;
 }
 
+function executionAuthority(lease: ExecuteCoordinatedRunInput["executionLease"]) {
+  return {
+    deploymentId: lease.deploymentId,
+    authorityEpoch: lease.authorityEpoch,
+    fencingToken: lease.fencingToken,
+  };
+}
+
 function withoutHandoverPause(checkpoint: RunCheckpoint): RunCheckpoint {
   const { handoverPause: _handoverPause, ...rest } = checkpoint;
   return rest;
@@ -1237,11 +1245,7 @@ export class RunCoordinator {
               toolCallId: event.toolCallId,
               traceEventId: recorded.event.id,
               pausedAt: event.occurredAt,
-              authority: {
-                deploymentId: input.executionLease.deploymentId,
-                authorityEpoch: input.executionLease.authorityEpoch,
-                fencingToken: input.executionLease.fencingToken,
-              },
+              authority: executionAuthority(input.executionLease),
             },
           });
           break;
@@ -1259,6 +1263,7 @@ export class RunCoordinator {
               version: "runtime-suspension.v1",
               continuationRef: event.continuationRef,
               approval: event.approval,
+              authority: executionAuthority(input.executionLease),
               suspendedAt: new Date(this.executionNow()).toISOString(),
               pausedMs: approvalPauseMs(
                 storedCheckpoint.checkpoint,

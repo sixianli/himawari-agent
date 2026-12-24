@@ -131,6 +131,18 @@ function builtInIdentityConfiguration(configuration) {
   });
 }
 
+function withoutUnusedModelSecrets(configuration) {
+  if (!Array.isArray(configuration.secretReferences)) return;
+  const used = new Set();
+  const collect = (value) => {
+    if (typeof value === "string") used.add(value);
+    else if (value && typeof value === "object") Object.values(value).forEach(collect);
+  };
+  const { secretReferences, ...rest } = configuration;
+  collect(rest);
+  configuration.secretReferences = secretReferences.filter((entry) => entry?.purpose !== "model-provider" || used.has(entry.ref));
+}
+
 export function staticRootConfiguration(original) {
   assert(original.http && typeof original.http === "object" && (original.http.staticRoot ?? oldStaticRoot) === oldStaticRoot, "__PKT_LABEL_UPPER___MAINTENANCE_ORIGINAL_STATIC_ROOT_CHANGED");
   const models = Array.isArray(original.modelDescriptors) ? original.modelDescriptors.filter((entry) => entry?.ref === approvedModelRef) : [];
@@ -154,6 +166,7 @@ export function staticRootConfiguration(original) {
   }
   if (approvedRuntimeDirectory !== null) configuration.runtimeDirectory = approvedRuntimeDirectory;
   for (const secret of approvedSecretReferences) configuration.secretReferences = [...(configuration.secretReferences ?? []).filter((entry) => entry?.ref !== secret.ref), structuredClone(secret)];
+  withoutUnusedModelSecrets(configuration);
   return configuration;
 }
 

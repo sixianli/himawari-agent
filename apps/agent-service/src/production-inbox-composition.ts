@@ -18,6 +18,21 @@ export function inboxRetrySettings(configuration: ProductConfiguration): RetryBa
   });
 }
 
+export interface MakeWayAfter {
+  readonly ownerWaitMs: number;
+  readonly reminderWaitMs: number;
+  readonly eventWaitMs: number;
+}
+
+export function makeWayAfter(configuration: ProductConfiguration): MakeWayAfter {
+  const policy = configuration.runPolicy?.inbox ?? {};
+  return Object.freeze({
+    ownerWaitMs: (policy.ownerWaitSeconds ?? INBOX_LOOP_DEFAULTS.ownerWaitSeconds) * 1000,
+    reminderWaitMs: (policy.reminderWaitSeconds ?? INBOX_LOOP_DEFAULTS.reminderWaitSeconds) * 1000,
+    eventWaitMs: (policy.eventWaitSeconds ?? INBOX_LOOP_DEFAULTS.eventWaitSeconds) * 1000,
+  });
+}
+
 export function inboxApprovalWaitMs(configuration: ProductConfiguration): number {
   return (
     (configuration.runPolicy?.inbox?.runTimeoutMinutes ?? INBOX_LOOP_DEFAULTS.runTimeoutMinutes) *
@@ -49,6 +64,9 @@ export function productionInbox(options: {
     eventsPerRun,
     firstRetrySeconds: _firstRetrySeconds,
     longestRetryMinutes: _longestRetryMinutes,
+    ownerWaitSeconds: _ownerWaitSeconds,
+    reminderWaitSeconds: _reminderWaitSeconds,
+    eventWaitSeconds: _eventWaitSeconds,
     ...limits
   } = policy;
   const retry = inboxRetrySettings(configuration);

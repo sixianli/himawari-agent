@@ -9,11 +9,8 @@ import {
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { MEMORY_EXTERNAL_CATEGORY_NAMES, machineString } from "@himawari-agent/gateway-contracts";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-} from "@himawari-agent/persistence-sqlite";
+import type { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { EXTERNAL_PROPOSAL_CATEGORIES as WRITER_CATEGORIES } from "../../apps/agent-service/src/production-mcp-memory-writer.ts";
@@ -59,8 +56,7 @@ describe("[P5-C][check] one list of external memory categories, one set of keys"
   async function database() {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-sync-check-"));
     directories.push(directory);
-    const db = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-    applyMigrations(db, await loadBundledMigrations());
+    const db = await openMigratedDatabase(path.join(directory, "product.sqlite"));
     db.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     db.prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)").run(
       AGENT_ID,

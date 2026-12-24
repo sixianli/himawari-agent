@@ -2,13 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  schemaCatalog,
-} from "../src/index.ts";
+import { schemaCatalog } from "../src/index.ts";
+import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const temporaryDirectories: string[] = [];
 
@@ -43,9 +38,8 @@ describe("SQLite product schema contract", () => {
   it("[ADR-0319] catalogs the condition task table the migrations create, with its text kept in payloads", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-condition-"));
     temporaryDirectories.push(directory);
-    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
     try {
-      applyMigrations(database, await loadBundledMigrations());
       const created = database
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'condition_tasks'")
         .all();
@@ -62,9 +56,8 @@ describe("SQLite product schema contract", () => {
   it("[I-261212-hijf] describes the inbox's counted failures, its retry time and that a failed event keeps its summary", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-inbox-"));
     temporaryDirectories.push(directory);
-    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
     try {
-      applyMigrations(database, await loadBundledMigrations());
       const columns = database
         .prepare(
           "SELECT name FROM pragma_table_info('inbox_events') WHERE name IN ('failures', 'not_before') ORDER BY name",
@@ -83,9 +76,8 @@ describe("SQLite product schema contract", () => {
   it("[ADR-0341] catalogs the review and missed-record tables the migrations create, with their text kept in payloads", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-review-"));
     temporaryDirectories.push(directory);
-    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
     try {
-      applyMigrations(database, await loadBundledMigrations());
       const created = database
         .prepare(
           "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('main_thread_reviews', 'missed_records') ORDER BY name",
@@ -108,10 +100,9 @@ describe("SQLite product schema contract", () => {
   it("catalogues exactly the tables the migrations leave behind, so a dropped table leaves the catalogue too", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-tables-"));
     temporaryDirectories.push(directory);
-    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
     let tables: string[];
     try {
-      applyMigrations(database, await loadBundledMigrations());
       tables = (
         database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as {
           name: string;
@@ -131,9 +122,8 @@ describe("SQLite product schema contract", () => {
   it("catalogues where each sense was used as metadata that leaves with its round", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-uses-"));
     temporaryDirectories.push(directory);
-    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
     try {
-      applyMigrations(database, await loadBundledMigrations());
       const keys = database.prepare("PRAGMA foreign_key_list(perception_uses)").all() as {
         table: string;
         on_delete: string;
@@ -164,8 +154,7 @@ describe("SQLite product schema contract", () => {
   it("enforces command idempotency, authority fence, outbox, Payload ownership and tombstones", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-sqlite-schema-"));
     temporaryDirectories.push(directory);
-    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
 
     database.prepare("INSERT INTO owners (id, revision) VALUES ('owner-01', 0)").run();
     database

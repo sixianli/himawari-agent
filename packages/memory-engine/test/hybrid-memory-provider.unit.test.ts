@@ -3,7 +3,7 @@ import {
   type MemoryIndexDocument,
   type MemoryIndexStorePort,
   type ProductMemoryRecord,
-  QWEN3_EMBEDDING_8B_PROFILE,
+  QWEN3_EMBEDDING_0_6B_INT8_PROFILE,
 } from "@himawari-agent/application";
 import type { AgentId, MemoryId, OwnerId } from "@himawari-agent/domain";
 import { describe, expect, it, vi } from "vitest";
@@ -15,7 +15,7 @@ const ownerId = "owner-01" as OwnerId;
 const agentId = "agent-01" as AgentId;
 const now = "2026-10-25T00:00:00.000Z";
 const FIXTURE_PROFILE: EmbeddingProfile = {
-  ...QWEN3_EMBEDDING_8B_PROFILE,
+  ...QWEN3_EMBEDDING_0_6B_INT8_PROFILE,
   model: "fixture-embedding",
   dimensions: [3],
 };
@@ -302,7 +302,7 @@ describe("hybrid Memory provider relevance cutoff", () => {
   });
 });
 
-describe("Gateway embedder", () => {
+describe("Egress embedder", () => {
   it("redacts sensitive values before the text leaves for the embedding provider", async () => {
     const fetch = vi.fn(
       async () =>
@@ -316,11 +316,10 @@ describe("Gateway embedder", () => {
     );
     const client = new EgressEmbedder({
       egress: testModelEgress(),
-      baseUrl: "https://gateway.invalid/v1",
+      baseUrl: "http://embedding.invalid/v1",
       profile: FIXTURE_PROFILE,
       identity: "fixture-embedding#test",
       dimensions: 3,
-      apiKey: async () => "fixture-value",
       fetch,
     });
     client.bindBoundary((_request, send) => send({ timeoutMs: 50 }), 1000);
@@ -339,11 +338,10 @@ describe("Gateway embedder", () => {
     const fetch = vi.fn();
     const client = new EgressEmbedder({
       egress: testModelEgress(),
-      baseUrl: "https://gateway.invalid/v1",
+      baseUrl: "http://embedding.invalid/v1",
       profile: FIXTURE_PROFILE,
       identity: "fixture-embedding#test",
       dimensions: 3,
-      apiKey: async () => "fixture-value",
       fetch,
     });
     await expect(client.embedDocument("你好")).rejects.toThrow("EMBEDDING_BOUNDARY_REQUIRED");
@@ -363,11 +361,10 @@ describe("Gateway embedder", () => {
     );
     const client = new EgressEmbedder({
       egress: testModelEgress(),
-      baseUrl: "https://gateway.invalid/v1/",
+      baseUrl: "http://embedding.invalid/v1/",
       profile: FIXTURE_PROFILE,
       identity: "fixture-embedding#test",
       dimensions: 3,
-      apiKey: async () => "fixture-value",
       fetch,
     });
     const boundary = vi.fn((_request, send) => send({ timeoutMs: 50 }));
@@ -387,7 +384,7 @@ describe("Gateway embedder", () => {
       expect.any(Function),
     );
     expect(fetch).toHaveBeenCalledWith(
-      "https://gateway.invalid/v1/embeddings",
+      "http://embedding.invalid/v1/embeddings",
       expect.objectContaining({ method: "POST" }),
     );
   });
@@ -398,11 +395,10 @@ describe("Gateway embedder", () => {
     const bodies: unknown[] = [];
     const client = new EgressEmbedder({
       egress: testModelEgress(),
-      baseUrl: "https://gateway.invalid/v1",
+      baseUrl: "http://embedding.invalid/v1",
       profile: FIXTURE_PROFILE,
       identity: "fixture-embedding#test",
       dimensions: 3,
-      apiKey: async () => "fixture-value",
       fetch: async (_input, init) => {
         bodies.push(JSON.parse(String(init?.body)));
         return new Response(
@@ -434,11 +430,10 @@ describe("Gateway embedder", () => {
   it("rejects a base64 vector whose length does not match the dimensions", async () => {
     const client = new EgressEmbedder({
       egress: testModelEgress(),
-      baseUrl: "https://gateway.invalid/v1",
+      baseUrl: "http://embedding.invalid/v1",
       profile: FIXTURE_PROFILE,
       identity: "fixture-embedding#test",
       dimensions: 3,
-      apiKey: async () => "fixture-value",
       fetch: async () =>
         new Response(
           JSON.stringify({
@@ -460,25 +455,23 @@ describe("Gateway embedder", () => {
   it("reports a provider HTTP failure", async () => {
     const client = new EgressEmbedder({
       egress: testModelEgress(),
-      baseUrl: "https://gateway.invalid/v1",
+      baseUrl: "http://embedding.invalid/v1",
       profile: FIXTURE_PROFILE,
       identity: "fixture-embedding#test",
       dimensions: 3,
-      apiKey: async () => "fixture-value",
       fetch: async () => new Response("{}", { status: 503 }),
     });
     client.bindBoundary((_request, send) => send(), 1000);
     await expect(client.embedDocument("你好")).rejects.toThrow("EMBEDDING_HTTP_FAILURE");
   });
 
-  it("keeps the gateway's refusal reason when a budget rejects the request", async () => {
+  it("keeps the server's refusal reason when a budget rejects the request", async () => {
     const client = new EgressEmbedder({
       egress: testModelEgress(),
-      baseUrl: "https://gateway.invalid/v1",
+      baseUrl: "http://embedding.invalid/v1",
       profile: FIXTURE_PROFILE,
       identity: "fixture-embedding#test",
       dimensions: 3,
-      apiKey: async () => "fixture-value",
       fetch: async () =>
         new Response(
           JSON.stringify({

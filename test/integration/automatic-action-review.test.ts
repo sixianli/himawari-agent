@@ -1,31 +1,31 @@
-import { TrustedModelProviderAdapter } from "@himawari-agent/platform-node";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import {
-  actionIntentFingerprint,
   AutomaticActionReviewService,
-  ThreadExecutionProjection,
-  ModelActionReviewer,
-  ModelInvocationAdmissionService,
-  type ModelDescriptor,
-  claimFromRunExecutionLease,
   type AutomaticReviewDecision,
   type AutomaticReviewRequest,
+  actionIntentFingerprint,
+  claimFromRunExecutionLease,
   type GovernedActionIntent,
+  ModelActionReviewer,
+  type ModelDescriptor,
+  ModelInvocationAdmissionService,
+  ThreadExecutionProjection,
 } from "@himawari-agent/application";
 import { createRunExecutionLeaseId } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { TrustedModelProviderAdapter } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  OWNER_ID,
   AGENT_ID,
+  grantApproval,
+  OWNER_ID,
+  openRepository,
   RUN_ID,
   SERVICE_AUTHORITY,
-  grantApproval,
-  openRepository,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -486,7 +486,7 @@ it.each(["approve", "deny", "cancelled", "cancelled-with-usage"] as const)(
       provider: "fixture",
       model: "review-fixture",
       version: "1",
-      routingClass: "specialist",
+      routingClass: "primary",
       priority: 1,
       disclosure: "trusted_remote",
       capabilities: ["text"],

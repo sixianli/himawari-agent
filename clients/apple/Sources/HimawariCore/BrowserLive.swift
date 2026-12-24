@@ -66,6 +66,7 @@ public struct BrowserLiveBox: Sendable, Equatable {
 public enum BrowserLiveEvent: Sendable, Equatable {
     case ready(mode: BrowserLiveMode, url: String?)
     case frame(BrowserLiveFrame)
+    case sight(BrowserSight)
     case spot(BrowserLiveBox)
     case focus(editable: Bool, box: BrowserLiveBox?)
     case control(mode: BrowserLiveMode, secondsLeft: Int?, reason: String?)
@@ -88,6 +89,8 @@ public enum BrowserLiveEvent: Sendable, Equatable {
                   let width = object["width"] as? Int, let height = object["height"] as? Int, width > 0, height > 0
             else { return nil }
             return .frame(BrowserLiveFrame(image: image, width: width, height: height, url: object["url"] as? String ?? ""))
+        case "state":
+            return BrowserSight.decode(object["state"]).map(BrowserLiveEvent.sight)
         case "control":
             guard let mode = (object["mode"] as? String).flatMap(BrowserLiveMode.init(rawValue:)) else { return nil }
             return .control(mode: mode, secondsLeft: object["secondsLeft"] as? Int, reason: object["reason"] as? String)
@@ -153,6 +156,7 @@ public enum BrowserLivePress: String, Sendable, Equatable {
 
 public enum BrowserLiveCommand: Sendable, Equatable {
     case ack
+    case openAgain
     case control(BrowserLiveMode)
     case takeOver(spot: String)
     case tap(x: Double, y: Double)
@@ -171,6 +175,8 @@ public enum BrowserLiveCommand: Sendable, Equatable {
         switch self {
         case .ack:
             object = ["type": "ack"]
+        case .openAgain:
+            object = ["type": "again"]
         case let .control(mode):
             object = mode == .takeover ? ["type": "control", "mode": mode.rawValue, "asks": true] : ["type": "control", "mode": mode.rawValue]
         case let .takeOver(spot):

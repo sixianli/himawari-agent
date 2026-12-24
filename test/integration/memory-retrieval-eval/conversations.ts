@@ -9,7 +9,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
-import { copyMigratedDatabase } from "../../fixtures/sqlite-migrated-template.ts";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   currentCommit,
   evaluationEmbedder,

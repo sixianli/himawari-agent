@@ -66,7 +66,7 @@ if (group === "container" && verb === "start") {
   process.exit(0);
 }
 if (group === "exec" && verb === "--interactive") {
-  process.stdout.write("ran");
+  process.stdout.write(args.includes("env") ? JSON.stringify(process.env) : "ran");
   process.exit(0);
 }
 process.exit(0);
@@ -143,6 +143,17 @@ describe("电脑和旁边的服务抢处理器时", () => {
     const { CpuShares } = await readContainer();
     expect(CpuShares).toBeGreaterThan(0);
     expect(CpuShares).toBeLessThan(DOCKER_DEFAULT_CPU_SHARES);
+  }, 20_000);
+});
+
+describe("电脑里的命令访问自己开的本机服务时", () => {
+  it("[I-COMPUTER-HOME] 本机地址不走出网代理，别的地址照走", async () => {
+    const { manager } = await setup();
+    const result = await manager.exec({ ...call(), argv: ["env"] });
+    const environment = JSON.parse(new TextDecoder().decode(result.stdout)) as NodeJS.ProcessEnv;
+    expect(environment["HTTPS_PROXY"]).toMatch(/^http:/);
+    for (const name of ["NO_PROXY", "no_proxy"])
+      expect(environment[name]?.split(",")).toEqual(["localhost", "127.0.0.1", "::1"]);
   }, 20_000);
 });
 

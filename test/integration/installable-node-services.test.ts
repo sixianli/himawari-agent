@@ -15,11 +15,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-} from "@himawari-agent/persistence-sqlite";
+import { loadBundledMigrations, openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { initializeStateRoot, writeAuthorityFile } from "@himawari-agent/platform-node";
 import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -244,8 +241,7 @@ beforeAll(async () => {
     fencingToken: 1,
     transferId: null,
   });
-  const database = openQualifiedDatabase(path.join(layout.data, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(path.join(layout.data, "product.sqlite"));
   database
     .prepare("INSERT INTO owners (id, revision) VALUES ('owner-service-integration', 0)")
     .run();

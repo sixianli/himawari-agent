@@ -4,12 +4,10 @@ import path from "node:path";
 import type { SensitiveInterceptionObservation } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
 import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
   SqliteGovernedDeletionAdapter,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -53,8 +51,7 @@ describe("[SI-1] sensitive interception records", () => {
     roots.push(stateRoot);
     await mkdir(path.join(stateRoot, "data"), { recursive: true });
     const databasePath = path.join(stateRoot, "data", "product.sqlite");
-    const database = openQualifiedDatabase(databasePath);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(databasePath);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     for (const agent of [AGENT_ID, OTHER_AGENT_ID])
       database

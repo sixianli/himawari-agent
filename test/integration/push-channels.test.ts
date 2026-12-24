@@ -21,11 +21,10 @@ import {
 } from "@himawari-agent/domain";
 import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   createApplePushSender,
   type DeviceNotificationFrame,
@@ -86,8 +85,7 @@ describe("[IOS-4] push channels", () => {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-push-channels-"));
     directories.push(stateRoot);
     const file = path.join(stateRoot, "product.sqlite");
-    const database = openQualifiedDatabase(file);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(file);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -1662,6 +1660,7 @@ describe("[IOS-4] push channels", () => {
       spentMicros: 0,
       budgetMicros: 1_000,
       title: "订东京酒店",
+      startedBy: "owner",
       runs: [],
       exchanges: [],
       tasks: [
@@ -1710,6 +1709,33 @@ describe("[IOS-4] push channels", () => {
         });
       return { context, starter, report, activity: () => context.apns.ofType("liveactivity") };
     };
+
+    it("[ADR-0379] keeps Himawari's own preparation off the lock screen until the owner asks about it", async () => {
+      const rows = {
+        current: work(
+          subthread({ startedBy: "self" }),
+          subthread({ subthreadId: "sub-2", title: "查签证" }),
+        ),
+      };
+      const { context, activity } = await prepare(rows);
+      context.setClock(T0);
+      await context.push.tick();
+      context.setClock(at(T0, 31));
+      await context.push.tick();
+      expect(
+        activity().map(({ json }) => (json["aps"] as Record<string, unknown>)["attributes"]),
+      ).toMatchObject([{ subthreadId: "sub-2" }]);
+
+      rows.current = work(
+        subthread({ startedBy: "owner" }),
+        subthread({ subthreadId: "sub-2", title: "查签证" }),
+      );
+      context.setClock(at(T0, 40));
+      await context.push.tick();
+      expect(
+        activity().map(({ json }) => (json["aps"] as Record<string, unknown>)["attributes"]),
+      ).toMatchObject([{ subthreadId: "sub-2" }, { subthreadId: "sub-1" }]);
+    });
 
     it("starts once after the work has gone on long enough, follows each step, and ends when it is finished", async () => {
       const rows = { current: work(subthread()) };

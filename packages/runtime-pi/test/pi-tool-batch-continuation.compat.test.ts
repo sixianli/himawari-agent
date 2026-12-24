@@ -7,8 +7,8 @@ import {
   SettingsManager,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import { describe, expect, it } from "vitest";
 import type { ConversationHead } from "@himawari-agent/application/runtime-port";
+import { describe, expect, it } from "vitest";
 import {
   capturePiToolBatch,
   type PiToolBatchContinuation,

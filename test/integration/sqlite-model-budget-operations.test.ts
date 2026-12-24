@@ -27,17 +27,22 @@ import {
   type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import {
-  applyMigrations,
   loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
   type SqliteRecoveryAuthorityScope,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createProductionRunMemory,
   embeddingAdmissionDescriptor,
 } from "../../apps/agent-service/src/production-run-memory.ts";
+import {
+  LOCAL_EMBEDDING_MODEL,
+  localEmbeddingDescriptor,
+  localEmbeddingResponse,
+} from "../../apps/agent-service/test/local-embedding.fixture.js";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-model-budget");
@@ -158,8 +163,7 @@ async function fixture(triggerClassification = "private") {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-model-budget-"));
   temporaryDirectories.push(directory);
   const databasePath = path.join(directory, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -1518,19 +1522,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           deadlines: { providerRequestMs: 30_000 },
           memory: { dimensions: 4 },
           secretReferences: [],
-          modelDescriptors: [
-            {
-              ref: "model-embedding",
-              role: "embedding",
-              provider: "vercel-ai-gateway",
-              model: "alibaba/qwen3-embedding-8b",
-              version: "catalog-2026-10-06",
-              capabilities: ["embedding"],
-              cost: { input: 0.01, output: 0, cacheRead: 0, cacheWrite: 0 },
-              disclosure: "trusted_remote",
-              secretRef: "vercel-ai-gateway-api-key",
-            },
-          ],
+          modelDescriptors: [{ ...localEmbeddingDescriptor(), dimensions: 4 }],
         } as never;
         const embedding = embeddingAdmissionDescriptor(configuration);
         const primary: ModelInvocationAdmissionDescriptor = {
@@ -1566,18 +1558,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             return new Promise<never>((_resolve, reject) =>
               options.signal?.addEventListener("abort", () => reject(options.signal?.reason)),
             );
-          return {
-            data: [{ index: 0, embedding: [0.1, 0.2, 0.3, 0.4] }],
-            model: "alibaba/qwen3-embedding-8b",
-            providerMetadata: {
-              gateway: {
-                cost: "0.00000019",
-                generationId: "retry-generation",
-                routing: { finalProvider: "deepinfra" },
-              },
-            },
-            usage: { prompt_tokens: 8, total_tokens: 8 },
-          };
+          return localEmbeddingResponse([0.1, 0.2, 0.3, 0.4]);
         };
         const memory = createProductionRunMemory({
           configuration,
@@ -1609,7 +1590,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
               await boundary(
                 {
                   identity: "fixture",
-                  model: "alibaba/qwen3-embedding-8b",
+                  model: LOCAL_EMBEDDING_MODEL,
                   input: "query",
                   dimensions: 4,
                 },
@@ -1636,14 +1617,10 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         const snapshot = await budget.read({ parent: { kind: "run", runId: RUN_ID }, limit: 10 });
         expect(snapshot?.account.status).toBe("active");
         expect(
-          snapshot?.allocations.map(({ status, actualCostMicros }) => [status, actualCostMicros]),
-        ).toEqual(
-          expect.arrayContaining([
-            ["settled", embedding.estimatedCostMicros],
-            ["settled", 1],
-            ["reserved", null],
-          ]),
-        );
+          snapshot?.allocations
+            .map(({ status, actualCostMicros }) => `${status}:${actualCostMicros}`)
+            .toSorted(),
+        ).toEqual(["reserved:null", "settled:0", "settled:0"]);
       } finally {
         await resource.repository.close();
       }
@@ -1809,15 +1786,16 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
   }
 
   describe("SQLite durable model invocation identities", () => {
-    it.each([77, undefined])(
-      "[R2-L5] retains gateway fee %s and its budget allocation across reopen without another admission",
-      async (reportedCostMicros) => {
+    it.each(["settled", "unknown"] as const)(
+      "[R2-L5] retains a %s call and its budget allocation across reopen without another admission",
+      async (outcome) => {
+        const actualCostMicros = outcome === "settled" ? 17 : null;
         const state = await identityFixture();
         try {
           const descriptor: ModelInvocationAdmissionDescriptor = {
-            ref: "gateway-primary",
-            provider: "vercel-ai-gateway",
-            model: "deepseek/deepseek-v4.1-flash",
+            ref: "magpie-primary",
+            provider: "magpie",
+            model: "deepseek-v4.1-flash",
             version: "catalog-2026-10-06",
             routingClass: "primary",
             priority: 1,
@@ -1833,7 +1811,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             model: descriptor.model,
             modelVersion: descriptor.version,
             dataClassification: "private" as const,
-            logicalSlot: "gateway-persisted-slot",
+            logicalSlot: "magpie-persisted-slot",
             source: "agent-stream" as const,
             ordinal: 1,
             estimatedCostMicros: descriptor.estimatedCostMicros,
@@ -1850,21 +1828,16 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             registry: [descriptor],
           });
           const first = await admission.begin(request);
-          if (first.disposition !== "fresh") throw new Error("Expected fresh gateway admission");
+          if (first.disposition !== "fresh") throw new Error("Expected fresh model admission");
           await first.permit.markStarted();
           const usage = {
             inputTokens: 12,
             outputTokens: 4,
             cacheReadTokens: 2,
             cacheWriteTokens: 3,
-            ...(reportedCostMicros === undefined ? {} : { reportedCostMicros }),
           };
-          if (reportedCostMicros === undefined) {
-            await expect(first.permit.settle(usage)).rejects.toMatchObject({
-              code: "PORT_INVALID_OPERATION",
-            });
-            await first.permit.markUnknown("provider_unresolved");
-          } else {
+          if (outcome === "unknown") await first.permit.markUnknown("provider_unresolved");
+          else {
             await first.permit.settle(usage);
             await first.permit.settle(usage);
           }
@@ -1893,19 +1866,19 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
               provider: descriptor.provider,
               model: descriptor.model,
               sequence: 1,
-              status: reportedCostMicros === undefined ? "unknown" : "settled",
-              actualCostMicros: reportedCostMicros ?? null,
+              status: outcome,
+              actualCostMicros,
             });
             const budget = reopened.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, authorityLease);
             const snapshot = await budget.read({
               parent: { kind: "run", runId: RUN_ID },
               limit: 10,
             });
-            expect(snapshot?.account.spentCostMicros).toBe(reportedCostMicros ?? 0);
+            expect(snapshot?.account.spentCostMicros).toBe(actualCostMicros ?? 0);
             expect(snapshot?.allocations).toHaveLength(1);
             expect(snapshot?.allocations[0]).toMatchObject({
-              status: reportedCostMicros === undefined ? "unknown" : "settled",
-              actualCostMicros: reportedCostMicros ?? null,
+              status: outcome,
+              actualCostMicros,
               estimatedCostMicros: 100,
             });
             const replay = await identities.begin({

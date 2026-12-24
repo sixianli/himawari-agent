@@ -5,12 +5,17 @@ import {
   TOOL_RESULT_RECALL_NOT_FOUND,
 } from "@himawari-agent/prompt-catalog";
 import { namesRememberedValue } from "@himawari-agent/sensitive-capture";
+import { CLEARED_IN_HISTORY, clearedBefore } from "./cleared-in-history.js";
 import { approximateTokens } from "./compaction-prefix.js";
 import { summaryPoint } from "./history-kept-since.js";
 import { TOOL_RESULT_RECALL_TOOL_NAME, toolResultSegment } from "./tool-result-segments.js";
-import { clearRecalledConversations, recalledConversations } from "./turn-material.js";
+import {
+  clearRecalledConversations,
+  type RecalledConversations,
+  recalledConversations,
+} from "./turn-material.js";
 
-export { TOOL_RESULT_RECALL_TOOL_NAME };
+export { CLEARED_IN_HISTORY, TOOL_RESULT_RECALL_TOOL_NAME };
 
 export interface ToolResultClearingSettings {
   readonly triggerTokens: number;
@@ -147,6 +152,7 @@ interface Clearable {
   readonly turn: number;
   readonly saves: () => number;
   readonly texts: () => readonly string[];
+  readonly recalled?: RecalledConversations | undefined;
   namesSecret?: boolean;
 }
 
@@ -154,12 +160,6 @@ export interface ContextClearing {
   readonly cleared: ReadonlySet<string>;
   readonly newlyCleared: ReadonlySet<string>;
   readonly sentTokens: number | undefined;
-}
-
-export const CLEARED_IN_HISTORY = "himawariClearedAt";
-
-function clearedBefore(message: ClearableMessage): boolean {
-  return typeof (message as Record<string, unknown>)[CLEARED_IN_HISTORY] === "number";
 }
 
 function recallKey(index: number): string {
@@ -240,6 +240,7 @@ export function contextClearing(
           saves: () =>
             approximateTokens(recalled?.sent ?? "") - approximateTokens(recalled?.note ?? ""),
           texts: () => [recalled?.sent ?? ""],
+          recalled,
         };
     const before = clearedBefore(message);
     if (before) cleared.add(item.key);
@@ -252,8 +253,11 @@ export function contextClearing(
   const estimate = () => (measured ?? 0) + sinceMeasured - clearedSinceMeasured;
   const sentTokens = measured === undefined ? undefined : estimate();
   if (measured === undefined) return { cleared, newlyCleared, sentTokens };
+  const pointedAt = new Set(latestRecall?.recalled?.pointsAt);
+  const latestRecallNeeds = (item: Clearable) =>
+    item === latestRecall || item.recalled?.turns.some((turn) => pointedAt.has(turn)) === true;
   const eligible = (item: Clearable) => {
-    if (cleared.has(item.key) || item === latestRecall) return false;
+    if (cleared.has(item.key) || latestRecallNeeds(item)) return false;
     if (item.toolName === undefined && item.saves() <= 0) return false;
     if (item.toolName !== undefined && settings.keepToolNames.has(item.toolName)) return false;
     item.namesSecret ??= item.texts().some(namesRememberedValue);

@@ -1,0 +1,118 @@
+{
+  "decidedIn": "docs/adr/0373-the-full-iphone-suite-runs-after-merge-and-packages-no-longer-wait-for-it.md",
+  "preMergeMinutes": {
+    "linux": 12,
+    "mac": 30,
+    "longer": [
+      {
+        "workflow": "deploy-rehearsal.yml",
+        "job": "rehearse",
+        "minutes": 30,
+        "why": "上线演练在合并候选上跑，PR 上只有改了演练本身时才跑；2026-12-18 到 12-22 的 75 次里中位数 18.2 分钟、最长 20.8 分钟"
+      },
+      {
+        "workflow": "deploy-rehearsal.yml",
+        "job": "replay",
+        "minutes": 45,
+        "why": "只在改到演练本身时重放几次真实的上线失败；同一段时间 5 次里最长 36.1 分钟"
+      }
+    ]
+  },
+  "weekly": {
+    "windowDays": 7,
+    "reachBackDays": 28,
+    "ordinaryJobsAtMost": 15,
+    "targets": [
+      {
+        "id": "app-merge-median",
+        "label": "要占 Mac 的改动，从准备合并到合入，中位数",
+        "series": "appMerge",
+        "measure": "median",
+        "atMost": 45,
+        "unit": "分钟",
+        "samples": 20
+      },
+      {
+        "id": "app-merge-p90",
+        "label": "要占 Mac 的改动，从准备合并到合入，九成在多久以内",
+        "series": "appMerge",
+        "measure": "p90",
+        "atMost": 75,
+        "unit": "分钟",
+        "samples": 20
+      },
+      {
+        "id": "other-merge-median",
+        "label": "其他改动，从准备合并到合入，中位数",
+        "series": "otherMerge",
+        "measure": "median",
+        "atMost": 35,
+        "unit": "分钟",
+        "samples": 20
+      },
+      {
+        "id": "other-deploy-median",
+        "label": "其他改动，从准备合并到上线，中位数",
+        "series": "otherDeploy",
+        "measure": "median",
+        "atMost": 45,
+        "unit": "分钟",
+        "samples": 20
+      },
+      {
+        "id": "package-median",
+        "label": "出包，从拿到 Mac 到手机能装，中位数",
+        "series": "packageMinutes",
+        "measure": "median",
+        "atMost": 15,
+        "unit": "分钟",
+        "samples": 10
+      },
+      {
+        "id": "package-failed",
+        "label": "出包失败的比例",
+        "series": "packageFailed",
+        "measure": "share",
+        "atMost": 0.1,
+        "unit": "比例",
+        "samples": 10
+      },
+      {
+        "id": "iphone-unrelated-red",
+        "label": "PR 上的 iPhone 检查因为和 PR 无关的原因变红的比例",
+        "series": "iphoneUnrelatedRed",
+        "measure": "share",
+        "atMost": 0.05,
+        "unit": "比例",
+        "samples": 20
+      },
+      {
+        "id": "mac-wait-median",
+        "label": "PR 检查等 Mac，中位数",
+        "series": "macWait",
+        "measure": "median",
+        "atMost": 10,
+        "unit": "分钟",
+        "samples": 20
+      },
+      {
+        "id": "mac-wait-p90",
+        "label": "PR 检查等 Mac，九成在多久以内",
+        "series": "macWait",
+        "measure": "p90",
+        "atMost": 35,
+        "unit": "分钟",
+        "samples": 20
+      },
+      {
+        "id": "ordinary-jobs-crowd-macs",
+        "label": "有作业在等 Mac 时，普通作业太多、把 Mac 挤掉的时间",
+        "series": "ordinaryCrowded",
+        "measure": "share",
+        "atMost": 0.1,
+        "unit": "比例",
+        "samples": 5
+      }
+    ]
+  }
+}

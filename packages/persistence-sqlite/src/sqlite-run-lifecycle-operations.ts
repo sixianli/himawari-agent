@@ -44,6 +44,7 @@ import {
   RUN_COMPLETION_RECOVERY_SQL,
   RUN_RESOURCES_RELEASED_SQL,
 } from "./sqlite-run-resource-guard.ts";
+import { setRunAside } from "./sqlite-run-set-aside.ts";
 import {
   appendThreadGatewayEventInTransaction,
   type SqliteThreadOperations,
@@ -902,6 +903,14 @@ export class SqliteRunLifecycleOperations {
                 now,
                 hold.commandRef ?? null,
               );
+          if ((input.background?.holds.length ?? 0) > 0)
+            setRunAside(this.database, {
+              ownerId: input.ownerId,
+              agentId: input.agentId,
+              runId: input.runId,
+              reason: "background_command",
+              now,
+            });
         } else {
           this.database
             .prepare(

@@ -34,6 +34,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { DeterministicPayloadProtector, testModelEgress } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionConversationRecall } from "../../apps/agent-service/src/production-conversation-recall.ts";
@@ -41,7 +42,6 @@ import {
   createProductionRunMemory,
   embeddingAdmissionDescriptor,
 } from "../../apps/agent-service/src/production-run-memory.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-automatic-embedding");

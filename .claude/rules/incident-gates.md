@@ -3,6 +3,11 @@
 
 每个事故都以一道自动检查结束；同一个错误出现两次（次数界限是 `scripts/check-incident-gates.mjs` 的 `REPEAT_LIMIT`），继续做这件事之前先上硬门槛：会自己运行、失败就拦下的测试、`npm run check` 的一步、钩子或 CI 检查。文档、记忆和提醒都不算门槛。提交说明里的事故行、`Premise:`、`Incident-run:` 认领、PR 的“## 复盘”和“## 安全依据”、核心目录的测试要求，都由提交钩子和 CI 检查，报错信息写了怎么补。
 
+<a id="where-a-new-gate-goes"></a>
+## 新门槛放哪里
+
+先放在 Linux 检查或合并后的测试里；要放进合并前的 Mac 作业，在提交说明里证明只有那里拦得住。合并前每个作业最多跑多久由 `npm run check:ci-policy` 按 `ci/speed-budgets.json` 拦，超了就拆开或挪走，不调大（ADR 0373）。
+
 <a id="when-a-thread-starts"></a>
 ## 开工时
 

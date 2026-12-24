@@ -17,8 +17,6 @@ import {
 } from "@himawari-agent/domain";
 import { type Embedder, HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
@@ -35,6 +33,7 @@ import {
   ProductionMemoryWriter,
   ProductionMemoryWriteTools,
 } from "../../apps/agent-service/src/production-memory-write.ts";
+import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
 const OWNER_ID = createOwnerId("owner-chat-deletion");
 const AGENT_ID = createAgentId("agent-chat-deletion");
@@ -193,9 +192,8 @@ beforeEach(async () => {
   now = "2026-12-22T00:00:00.000Z";
   rounds = 0;
   stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-chat-deletion-memories-"));
-  const migrations = await loadBundledMigrations();
+  await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   sql((connection) => {
-    applyMigrations(connection, migrations);
     connection.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     connection
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

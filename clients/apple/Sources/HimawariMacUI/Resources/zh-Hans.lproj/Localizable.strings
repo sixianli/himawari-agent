@@ -99,3 +99,11 @@
 "move.moving" = "正在把 Himawari 移到“应用程序”…";
 "move.failed" = "没能把 Himawari 移到“应用程序”";
 "move.failed.detail" = "请退出 Himawari，在“访达”里把它拖进 %@，再从那里打开。";
+"trial.title" = "Himawari 试用";
+"trial.ready" = "Himawari 会在文本编辑里写字、在计算器里按按钮。点“开始”，然后一直在这里打字，直到写着做完了。";
+"trial.waiting" = "等你允许 Himawari 控制“%@”";
+"trial.working" = "正在用“%@”，你继续在这里打字";
+"trial.pause" = "要在“%@”里存盘了，停手几秒";
+"trial.done" = "做完了，结果已经记下。可以关掉这个窗口";
+"trial.typeHere" = "在这里打字";
+"trial.start" = "开始";

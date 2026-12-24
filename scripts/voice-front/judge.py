@@ -4,35 +4,48 @@ import urllib.request
 
 from gates import delegated_text, heard_text
 
+ANSWER_LENGTH = 100
+CONFIDENCE = "confidence is how sure you are of the choice, a whole number from 0 to 100."
+
 
 def ask(questions, name, data):
     question = questions[name]
     body = {
-        "model": questions["model"],
-        "questions": [
-            {
-                "type": "choice",
-                "name": name,
-                "instructions": question["instructions"],
-                "choices": [{"value": value} for value in question["choices"]],
+        "model": os.environ["EVAL_MODEL"],
+        "max_tokens": ANSWER_LENGTH,
+        "thinking": {"type": "disabled"},
+        "system": f"{question['instructions']}\n\n{CONFIDENCE}",
+        "messages": [{"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
+        "output_config": {
+            "format": {
+                "type": "json_schema",
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "choice": {"type": "string", "enum": question["choices"]},
+                        "confidence": {"type": "integer"},
+                    },
+                    "required": ["choice", "confidence"],
+                    "additionalProperties": False,
+                },
             }
-        ],
-        "input": [{"role": "user", "content": [{"type": "input_json", "data": data}]}],
-        "providerOptions": {"gateway": {"zeroDataRetention": True}},
+        },
     }
     request = urllib.request.Request(
-        questions["url"],
+        os.environ.get("EVAL_BASE_URL", "https://api.anthropic.com/v1") + "/messages",
         data=json.dumps(body, ensure_ascii=False).encode(),
         headers={
-            "authorization": f"Bearer {os.environ['AI_GATEWAY_API_KEY']}",
+            "x-api-key": os.environ["EVAL_API_KEY"],
+            "anthropic-version": "2023-06-01",
             "content-type": "application/json",
         },
     )
     with urllib.request.urlopen(request, timeout=30) as reply:
-        answer = json.load(reply)["answers"][0]
-    if answer.get("name") != name or answer.get("choice") not in question["choices"]:
+        said = "".join(part.get("text", "") for part in json.load(reply)["content"])
+    answer = json.loads(said)
+    if answer.get("choice") not in question["choices"] or not 0 <= answer["confidence"] <= 100:
         raise RuntimeError(f"judge gave no usable answer: {answer}")
-    return answer["choice"] == question["choices"][0], answer["confidence"]
+    return answer["choice"] == question["choices"][0], answer["confidence"] / 100
 
 
 def judge_call(questions, call, kind):

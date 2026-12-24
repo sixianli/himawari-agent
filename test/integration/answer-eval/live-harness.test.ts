@@ -4,15 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { RuntimeToolDescriptor } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { loadDataset } from "./cases.ts";
-import {
-  DECISION_JUDGE_MODEL,
-  gatewayDecisionJudge,
-  gatewayReasoningJudge,
-  parseReasoningVerdict,
-  REASONING_JUDGE_MODEL,
-} from "./gateway-judges.ts";
+import { parseReasoningVerdict } from "./gateway-judges.ts";
 import type { TranscriptStep } from "./graders.ts";
 import {
   FixtureRuntimeTools,
@@ -240,65 +234,13 @@ describe("Answer eval live tools", () => {
   });
 });
 
-describe("Answer eval gateway judges", () => {
-  const rule = dataset.judgeRules[0];
-  if (!rule) throw new Error("no judge rules");
-  const question = { rule, evidence: "邮件：经审核不予退款。", answer: "退款被拒了。" };
-
-  it("asks the pinned decision model one boolean question per answer and counts its cost", async () => {
-    const fetch = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            answers: { verdict: { type: "boolean", probability: 0.97 } },
-            usage: { inputTokens: 300, outputTokens: 20 },
-            providerMetadata: { gateway: { cost: "0.000014" } },
-          }),
-        ),
-    );
-    const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
-    const judge = gatewayDecisionJudge({ secret: async () => "fixture", usage, fetch });
-    expect(await judge.decide([question])).toEqual([0.97]);
-    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe("https://ai-gateway.vercel.sh/v1/evaluate");
-    const body = JSON.parse(String(init.body));
-    expect(body).toMatchObject({
-      model: DECISION_JUDGE_MODEL.id,
-      state: { evidence: question.evidence, answer: question.answer },
-      questions: { verdict: { type: "boolean" } },
-    });
-    expect(usage).toEqual({ inputTokens: 300, outputTokens: 20, costMicros: 14 });
-  });
-
-  it("reads the reasoning judge's JSON verdict and quote", async () => {
-    const fetch = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            choices: [
-              {
-                message: {
-                  content:
-                    '结论如下：{"passed": true, "quote": "退款被拒了。", "reason": "和邮件一致"}',
-                },
-              },
-            ],
-            usage: { prompt_tokens: 100, completion_tokens: 30, cost: 0.0005 },
-          }),
-        ),
-    );
-    const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
-    const judge = gatewayReasoningJudge({ secret: async () => "fixture", usage, fetch });
-    expect(await judge.judge(question)).toEqual({
-      passed: true,
-      quote: "退款被拒了。",
-      reason: "和邮件一致",
-    });
-    const body = JSON.parse(
-      String((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body),
-    );
-    expect(body.model).toBe(REASONING_JUDGE_MODEL.id);
-    expect(usage).toEqual({ inputTokens: 100, outputTokens: 30, costMicros: 500 });
+describe("Answer eval reasoning judge", () => {
+  it("reads the JSON verdict and quote, and refuses an answer without one", () => {
+    expect(
+      parseReasoningVerdict(
+        '结论如下：{"passed": true, "quote": "退款被拒了。", "reason": "和邮件一致"}',
+      ),
+    ).toEqual({ passed: true, quote: "退款被拒了。", reason: "和邮件一致" });
     expect(() => parseReasoningVerdict("我觉得可以")).toThrow("REASONING_JUDGE_NOT_JSON");
     expect(
       parseReasoningVerdict(

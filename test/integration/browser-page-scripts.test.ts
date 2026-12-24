@@ -2,10 +2,11 @@ import { type Browser, chromium, type Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromiumExecutable } from "../fixtures/browser-tool-harness.ts";
 
-const { onElement, snapshotScript } = (await import(
+const { focusedRef, onElement, snapshotScript } = (await import(
   new URL("../../packages/runtime-sandbox/computer-image/browser-page-scripts.mjs", import.meta.url)
     .href
 )) as {
+  readonly focusedRef: (input: { attribute: string }) => unknown;
   readonly onElement: (input: unknown) => unknown;
   readonly snapshotScript: (input: { attribute: string; prefix: string }) => string;
 };
@@ -27,8 +28,10 @@ afterAll(async () => {
 async function show(body: string): Promise<string> {
   page = await browser.newPage();
   await page.setContent(`<!doctype html><title>page</title>${body}`);
-  return page.evaluate(snapshotScript, { attribute: ATTRIBUTE, prefix: "" });
+  return readAgain();
 }
+
+const readAgain = () => page.evaluate(snapshotScript, { attribute: ATTRIBUTE, prefix: "" });
 
 function refIn(text: string, label: string): string {
   const found = new RegExp(`\\[(e\\d+) [a-z]+ "${label}"`, "u").exec(text)?.[1];
@@ -105,6 +108,51 @@ describe("the steps Himawari's Chrome extension does inside the owner's page", (
         expect(await on(refIn(text, name), "press")).toEqual({ behind: true });
         expect(await on(refIn(text, name), "inTheWay")).toEqual({ behind: true });
       }
+    },
+    RUN_MS,
+  );
+
+  it(
+    "[ADR-0383] a thing keeps its number while the page is read again, and a new thing never takes a used one",
+    async () => {
+      const text = await show(`
+        <button id="going">Going</button><button>Staying</button>`);
+      const going = refIn(text, "Going");
+      const staying = refIn(text, "Staying");
+      await page.evaluate(
+        "going.remove(); document.body.insertAdjacentHTML('afterbegin', '<button>New</button>')",
+      );
+      const again = await readAgain();
+      expect(refIn(again, "Staying")).toBe(staying);
+      expect([going, staying]).not.toContain(refIn(again, "New"));
+      expect(await on(going, "press")).toEqual({ missing: true });
+    },
+    RUN_MS,
+  );
+
+  it(
+    "[ADR-0383] a box is ticked only when it has to change, and a field the page emptied is noticed",
+    async () => {
+      const text = await show(`
+        <label><input type="checkbox">Window seat</label><label>Name <input id="name"></label>`);
+      const seat = refIn(text, "Window seat");
+      expect(await on(seat, "tick", { checked: false })).toEqual({ done: true });
+      expect(await on(seat, "tick", { checked: true })).toEqual({});
+      expect(await on(seat, "holds", { checked: true })).toEqual({
+        lost: expect.stringContaining("not ticked"),
+      });
+      const { x, y } = (await on(seat, "point")) as { x: number; y: number };
+      await page.mouse.click(x, y);
+      expect(await on(seat, "holds", { checked: true })).toEqual({});
+      const name = refIn(text, "Name");
+      await on(name, "focus");
+      expect(await page.evaluate(focusedRef, { attribute: ATTRIBUTE })).toEqual({ ref: name });
+      await page.keyboard.insertText("Taro");
+      expect(await on(name, "holds", { text: "Taro" })).toEqual({});
+      await page.evaluate("document.querySelector('#name').value = ''");
+      expect(await on(name, "holds", { text: "Taro" })).toEqual({
+        lost: expect.stringContaining("empty"),
+      });
     },
     RUN_MS,
   );

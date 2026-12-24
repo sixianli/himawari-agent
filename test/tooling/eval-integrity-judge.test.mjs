@@ -10,12 +10,14 @@ import {
   decide,
   judgeAttempt,
   noticeBody,
+  openPulls,
   RED_LIMIT,
   reviewPacket,
   runJudgements,
   runOnGitHub,
   SELF_FILES,
   STATUS_CONTEXT,
+  sweep,
   verdictBody,
 } from "../../scripts/evals/integrity.mjs";
 import {
@@ -650,6 +652,172 @@ describe("评测裁判：在 PR 上走一遍", () => {
     });
     expect(await runJudgements(tasks, { parallel: 1, deadline: 15, now: () => clock })).toBe(1);
     expect(done).toEqual([1, 2]);
+  });
+});
+
+describe("评测保护：巡检少问 GitHub", () => {
+  const CLEAN = [100, 101, 102];
+  const TOUCHING = [200, 201];
+  const NUMBERS = [...CLEAN, ...TOUCHING];
+  const change = (number) =>
+    TOUCHING.includes(number)
+      ? { "scripts/recall/score.mjs": SCORE.replace(">=", `>= ${number} +`) }
+      : { [`docs/${number}.md`]: `${number}\n` };
+
+  const remote = () => {
+    const root = repository();
+    run(root, "remote", "add", "origin", root);
+    const push = (number, files) => {
+      run(root, "checkout", "-q", "--detach", "main");
+      write(root, files);
+      const sha = commit(root, `pr ${number}`);
+      run(root, "update-ref", `refs/pull/${number}/head`, sha);
+      return sha;
+    };
+    const heads = new Map(NUMBERS.map((number) => [number, push(number, change(number))]));
+    const statuses = new Map();
+    const comments = new Map(NUMBERS.map((number) => [number, []]));
+    const requests = [];
+    const extra = [
+      { number: 300, isDraft: true, isCrossRepository: false, headRef: null },
+      { number: 301, isDraft: false, isCrossRepository: true, headRef: null },
+    ];
+    const listed = () => [
+      ...NUMBERS.map((number) => {
+        const oid = heads.get(number);
+        const latest = statuses.get(oid)?.[0];
+        return {
+          number,
+          isDraft: false,
+          isCrossRepository: false,
+          headRef: {
+            target: {
+              oid,
+              status: latest
+                ? {
+                    context: {
+                      state: latest.state.toUpperCase(),
+                      description: latest.description,
+                    },
+                  }
+                : null,
+            },
+          },
+        };
+      }),
+      ...extra,
+    ];
+    let pageSize = 100;
+    const api = async (method, url, body) => {
+      requests.push(`${method} ${url}`);
+      if (url === "/graphql") {
+        const from = Number(body.variables.after ?? 0);
+        const nodes = listed();
+        return {
+          data: {
+            repository: {
+              owner: { login: "sixianli" },
+              pullRequests: {
+                nodes: nodes.slice(from, from + pageSize),
+                pageInfo: {
+                  hasNextPage: from + pageSize < nodes.length,
+                  endCursor: String(from + pageSize),
+                },
+              },
+            },
+          },
+        };
+      }
+      const [, sha] = /\/(?:commits|statuses)\/([0-9a-f]{40})/u.exec(url) ?? [];
+      const number = Number(/\/(?:pulls|issues)\/(\d+)/u.exec(url)?.[1]);
+      if (method === "GET" && sha) return statuses.get(sha) ?? [];
+      if (sha) {
+        const status = { ...body, created_at: "2026-12-22T00:00:00Z" };
+        statuses.set(sha, [status, ...(statuses.get(sha) ?? [])]);
+        return status;
+      }
+      if (method === "GET" && url.includes("/comments")) return [...comments.get(number)];
+      if (method === "GET")
+        return {
+          head: { sha: run(root, "rev-parse", `refs/pull/${number}/head`) },
+          base: { repo: { owner: { login: "sixianli" } } },
+        };
+      const comment = bot(body.body);
+      comments.get(number).push(comment);
+      return comment;
+    };
+    const scan = async () => {
+      requests.length = 0;
+      const failed = await sweep({
+        root,
+        repository: "o/r",
+        baseRef: "main",
+        api,
+        judge: { ready: true, run: async () => ({ red: false, passes: [answer(), answer()] }) },
+      });
+      return { failed, requests: [...requests] };
+    };
+    const state = (number) => statuses.get(heads.get(number))?.[0]?.state;
+    return {
+      heads,
+      statuses,
+      push,
+      scan,
+      state,
+      pages: (size) => {
+        pageSize = size;
+      },
+    };
+  };
+
+  it("[I-261223-tg08] 什么都没变的一遍：列表一次问到所有 PR，只有碰了评测的再各读一次评论", async () => {
+    const hub = remote();
+    expect((await hub.scan()).failed).toBe(0);
+    for (const number of NUMBERS) expect([number, hub.state(number)]).toEqual([number, "success"]);
+    const again = await hub.scan();
+    expect(again.failed).toBe(0);
+    expect(again.requests).toEqual([
+      "POST /graphql",
+      ...TOUCHING.map((number) => `GET /repos/o/r/issues/${number}/comments?per_page=100&page=1`),
+    ]);
+  });
+
+  it("状态被别的写成不一样的，下一遍照样改回来", async () => {
+    const hub = remote();
+    await hub.scan();
+    const sha = hub.heads.get(TOUCHING[0]);
+    hub.statuses.set(sha, [
+      { context: STATUS_CONTEXT, state: "failure", description: "别人写的" },
+      ...hub.statuses.get(sha),
+    ]);
+    await hub.scan();
+    expect(hub.state(TOUCHING[0])).toBe("success");
+  });
+
+  it("列表读完以后 PR 又推了新提交：按新提交重读这一个，结论写在新提交上", async () => {
+    const hub = remote();
+    await hub.scan();
+    const moved = hub.push(CLEAN[0], { "docs/moved.md": "new\n" });
+    const { failed, requests } = await hub.scan();
+    expect(failed).toBe(0);
+    expect(hub.statuses.get(moved)[0].state).toBe("success");
+    expect(requests).toContain(`GET /repos/o/r/pulls/${CLEAN[0]}`);
+    expect(requests).not.toContain(`GET /repos/o/r/pulls/${CLEAN[1]}`);
+  });
+
+  it("列表分页读全；草稿和别的仓库来的 PR 不查；列表读不到就报错，不当成没有 PR", async () => {
+    const hub = remote();
+    hub.pages(2);
+    const { requests } = await hub.scan();
+    expect(requests.filter((request) => request === "POST /graphql")).toHaveLength(4);
+    for (const number of NUMBERS) expect([number, hub.state(number)]).toEqual([number, "success"]);
+    expect(requests.join("\n")).not.toMatch(/\/30[01]\b/u);
+    await expect(
+      openPulls(async () => ({ errors: [{ type: "RATE_LIMITED" }] }), "o/r"),
+    ).rejects.toThrow("RATE_LIMITED");
+    await expect(openPulls(async () => ({ data: { repository: null } }), "o/r")).rejects.toThrow(
+      "/graphql",
+    );
   });
 });
 

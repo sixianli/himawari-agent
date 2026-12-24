@@ -83,12 +83,32 @@ async function stableRead(filename) {
   }
 }
 
-function git(args) {
-  return execFileSync("/usr/bin/git", ["--no-pager", "-C", source, ...args], { encoding: null, maxBuffer: 64 * 1024 * 1024, env: { PATH: "/usr/bin:/bin", HOME: "__BUILDER_HOME__", LANG: "C.UTF-8", GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" }, stdio: ["ignore", "pipe", "pipe"] });
+function git(args, input) {
+  return execFileSync("/usr/bin/git", ["--no-pager", "-C", source, ...args], { encoding: null, input, maxBuffer: 2 * 1024 * 1024 * 1024, env: { PATH: "/usr/bin:/bin", HOME: "__BUILDER_HOME__", LANG: "C.UTF-8", GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" }, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
+}
+
+const revisionBytes = new Map();
+
+function readFromRevision(relatives) {
+  const wanted = relatives.filter((relative) => !revisionBytes.has(relativePath(relative)));
+  if (wanted.length === 0) return;
+  require(wanted.every((relative) => !relative.includes("\n")), "BUILD_CAPTURE_RELATIVE_PATH_INVALID:newline");
+  const output = git(["cat-file", "--batch"], wanted.map((relative) => revision + ":" + relative + "\n").join(""));
+  let offset = 0;
+  for (const relative of wanted) {
+    const end = output.indexOf(10, offset);
+    const [, type, size] = output.subarray(offset, end).toString("utf8").split(" ");
+    require(type === "blob" && /^[0-9]+$/u.test(size), "BUILD_CAPTURE_GIT_BLOB_MISSING:" + relative);
+    offset = end + 1 + Number(size);
+    revisionBytes.set(relative, output.subarray(end + 1, offset));
+    offset += 1;
+  }
+  require(offset === output.length, "BUILD_CAPTURE_GIT_BATCH_LENGTH_DIFFERENT");
 }
 
 function blob(relative) {
-  return git(["cat-file", "blob", revision + ":" + relativePath(relative)]);
+  readFromRevision([relative]);
+  return revisionBytes.get(relative);
 }
 
 async function matchingGitFile(relative) {
@@ -145,6 +165,7 @@ try {
   report.stage = "input-records";
   const selectionBefore = await selectedInputs(relativeModuleClosure);
   report.selectionBefore = selectionBefore;
+  readFromRevision(selectionBefore.inputs);
   for (const relative of selectionBefore.inputs) {
     const value = await matchingGitFile(relative);
     report.records.push({ path: relative, sha256: value.proof.sha256, mode: value.proof.before.mode });

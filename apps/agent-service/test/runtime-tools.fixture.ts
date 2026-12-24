@@ -22,6 +22,7 @@ import {
   type ProductionRuntimeToolsOptions,
 } from "../src/production-runtime-tools.js";
 import { createProductionWorkerParentBindingRegistry } from "../src/production-worker-parent-binding-registry.js";
+import { outboundContentGate } from "./outbound-content.fixture.js";
 
 export const identities = createBeefRestaurantFixture();
 const deploymentId = createV02Fixture().scope.authority.deploymentId;
@@ -167,6 +168,7 @@ export function runtimeToolFixture(wallTime = 1000) {
   const receipts = new Map<string, FrozenCapabilityInvocationReceipt>();
   const options: ProductionRuntimeToolsOptions = {
     timeZone: fixedTimeZone("UTC"),
+    outboundContent: outboundContentGate(),
     ownerId: handle.ownerId,
     agentId: handle.agentId,
     capabilities: { get: async () => capability, getExecutionHandle: async () => handle },

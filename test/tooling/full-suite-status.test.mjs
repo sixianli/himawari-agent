@@ -4,7 +4,6 @@ import {
   NOTES_LIMIT,
   notesWithStatus,
   readableStatus,
-  SUITE_WORKFLOW,
   statusLine,
 } from "../../scripts/ci/full-suite-status.mjs";
 
@@ -19,11 +18,11 @@ const round = (sha, state, red = []) => ({
 });
 const typing = "ui:HimawariUITests/ChatComposerTests/testTypingBringsUpTheSendButton";
 
-const ask = (sha, { rounds = [], changed = {}, runs = [] } = {}) =>
+const ask = (sha, { rounds = [], changed = {}, current = null } = {}) =>
   fullSuiteStatus({
     repo: "o/r",
     sha,
-    load: () => ({ state: { rounds } }),
+    load: () => ({ state: { rounds, current } }),
     git: ([command, ...args]) => {
       if (command === "merge-base")
         return { status: commits.indexOf(args[1]) <= commits.indexOf(args[2]) ? 0 : 1 };
@@ -32,12 +31,6 @@ const ask = (sha, { rounds = [], changed = {}, runs = [] } = {}) =>
         .slice(Math.min(from, to) + 1, Math.max(from, to) + 1)
         .flatMap((each) => changed[each] ?? ["packages/domain/src/index.ts"])
         .join("\n");
-    },
-    readJson: async (endpoint) => {
-      expect(endpoint).toBe(
-        `repos/o/r/actions/workflows/${SUITE_WORKFLOW}/runs?branch=main&per_page=30`,
-      );
-      return { workflow_runs: runs };
     },
     isInput: () => true,
   });
@@ -75,14 +68,14 @@ describe("整套 iPhone 测试在某个提交上的结果", () => {
     expect((await ask(second, { rounds: [round(second, "undecided")] })).state).toBe("missing");
   });
 
-  it("正在跑或在排队的那轮包含这个提交，就写正在跑；只包含更早的提交不算", async () => {
-    const run = (sha, status) => ({ status, head_sha: sha, html_url: url(sha[0]) });
-    expect(await ask(second, { runs: [run(fourth, "queued")] })).toEqual({
+  it("还没收尾的那轮包含这个提交，就写正在跑（包括在给别人让 Mac 的时候）；只包含更早的提交不算", async () => {
+    const current = (head) => ({ id: "7", head });
+    expect(await ask(second, { current: current(fourth) })).toEqual({
       state: "running",
-      url: url("d"),
+      url: "https://github.com/o/r/actions/runs/7",
     });
-    expect((await ask(third, { runs: [run(second, "in_progress")] })).state).toBe("missing");
-    expect((await ask(second, { runs: [run(second, "completed")] })).state).toBe("missing");
+    expect((await ask(third, { current: current(second) })).state).toBe("missing");
+    expect((await ask(second)).state).toBe("missing");
   });
 
   it("一次都没跑过就写没跑过；读不到就写没读到，不拦出包也不写成已通过", async () => {

@@ -318,14 +318,17 @@ describe("iPhone 工作流", () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
-  it("没有改到界面测试时不开模拟器；改到了才开，等机器安静下来再跑，时间不够的留给合并后", () => {
+  it("没有改到界面测试、也没有页面要截图时不开模拟器；改到了界面测试才等机器安静下来再跑，时间不够的留给合并后", () => {
     const steps = workflow.jobs.iphone.steps;
     const run = (text) => steps.find((each) => String(each.run).includes(text));
     expect(step("units").run).toContain('apple-ui-tests.mjs "$PR_BASE" "$GITHUB_SHA"');
     expect(workflow.jobs.iphone.env.UNITS).toBe(
       githubExpression("needs.changes.outputs.units || '[]'"),
     );
-    for (const text of ["ready-simulator.sh", "suite-machine.sh", "iphone-suite.mjs"])
+    expect(run("ready-simulator.sh").if).toBe(
+      githubExpression("env.UNITS != '[]' || env.SCENES != ''"),
+    );
+    for (const text of ["suite-machine.sh", "iphone-suite.mjs"])
       expect(run(text).if).toBe(githubExpression("env.UNITS != '[]'"));
     expect(run("iphone-suite.mjs").run).toContain('--pull-request-until "$TESTS_UNTIL"');
     for (const text of ["mac-app-and-unit-tests.sh", "suite-build.sh"])
@@ -839,8 +842,7 @@ describe("跑 iPhone 端到端的作业", () => {
     expect(jobs.map(([name]) => name).sort()).toEqual([
       "apple-screens.yml#screens",
       "apple.yml#iphone",
-      "main-iphone.yml#parts",
-      "main-iphone.yml#rerun",
+      "main-iphone.yml#tests",
     ]);
     for (const [name, steps] of jobs) {
       const install = steps.findIndex((step) =>
@@ -1138,5 +1140,50 @@ describe("示例场景截图工作流", () => {
     expect(steps[shots].if).toContain("!cancelled()");
     expect(steps[shots].if).not.toContain("failure()");
     expect(steps.findIndex((step) => step.with?.name === "apple-screens")).toBeGreaterThan(shots);
+  });
+});
+
+describe("能手动触发的检查", () => {
+  const folder = path.join(repositoryRoot, ".github/workflows");
+  const manual = Object.fromEntries(
+    readdirSync(folder)
+      .filter((name) => /\.ya?ml$/u.test(name))
+      .map((name) => [name, parse(readFileSync(path.join(folder, name), "utf8"))])
+      .filter(([, workflow]) => Object.hasOwn(workflow.on ?? {}, "workflow_dispatch")),
+  );
+  const missingBase = (workflows) =>
+    Object.entries(workflows).flatMap(([name, workflow]) =>
+      Object.entries(workflow.jobs).flatMap(([id, job]) =>
+        (job.steps ?? []).flatMap((step) =>
+          [
+            ...String(step.run ?? "").matchAll(
+              /scripts\/ci\/(?:run|quality|required)\.mjs [^\n]*?--base "([^"]*)"/gu,
+            ),
+          ]
+            .filter(([, base]) => {
+              if (base === "$GITHUB_SHA") return false;
+              const named = /^\$([A-Z_]+)$/u.exec(base)?.[1];
+              const value = { ...workflow.env, ...job.env, ...step.env }[named] ?? "";
+              return !(
+                value.includes("inputs.base_sha") && workflow.on.workflow_dispatch?.inputs?.base_sha
+              );
+            })
+            .map(() => `${name} ${id}`),
+        ),
+      ),
+    );
+  it("都说得出和哪个提交比，不会一触发就停在 CI_COMMIT_ID_REQUIRED（事故 I-261222-nwqv）", () => {
+    expect(Object.keys(manual)).toEqual(
+      expect.arrayContaining(["ci.yml", "quality.yml", "release-acceptance.yml"]),
+    );
+    expect(missingBase(manual)).toEqual([]);
+  });
+  it("把起点改回空的就拦下", () => {
+    const broken = structuredClone(manual["release-acceptance.yml"]);
+    const build = broken.jobs.run.steps.find((step) => step.run?.includes("scripts/ci/run.mjs"));
+    build.run = build.run.replace('--base "$GITHUB_SHA"', '--base ""');
+    expect(missingBase({ "release-acceptance.yml": broken })).toEqual([
+      "release-acceptance.yml run",
+    ]);
   });
 });

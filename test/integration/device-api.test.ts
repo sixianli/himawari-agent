@@ -11,11 +11,8 @@ import {
   RecentAuthenticationGuard,
 } from "@himawari-agent/application";
 import { createSessionId } from "@himawari-agent/domain";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-} from "@himawari-agent/persistence-sqlite";
+import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   DEVICE_PAYLOAD_TEXT_RESPONSE_BYTES,
   EnvelopePayloadProtector,
@@ -1340,8 +1337,7 @@ describe("[P1-1] device kinds in the database", () => {
   it("keeps the kind and release channel lists equal to the program and refuses unregistered values", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-device-kinds-"));
     try {
-      const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-      applyMigrations(database, await loadBundledMigrations());
+      const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
       const column = (sql: string) =>
         (database.prepare(sql).all() as Record<string, string>[]).map(
           (row) => Object.values(row)[0],

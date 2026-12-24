@@ -56,6 +56,7 @@ it("[I-126] the background work and task tree snapshots let every prose field sp
             spentMicros: 0,
             budgetMicros: 1,
             title: "查第一家",
+            startedBy: "owner",
             runs: [],
             exchanges: [{ direction: "to_subthread", kind: "brief", text: lines, at }],
             tasks: [{ number: 1, status: "in_progress", subject: lines, activeForm: lines }],

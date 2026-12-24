@@ -9,11 +9,6 @@ import HimawariShell
 import SwiftUI
 import Testing
 
-private final class FrontWindow: NSWindow {
-    override var canBecomeKey: Bool { true }
-    override var isKeyWindow: Bool { true }
-}
-
 private final class AnswerRecordingServer: HTTPExchange, @unchecked Sendable {
     private struct Envelope: Decodable {
         struct Payload: Decodable {
@@ -60,8 +55,7 @@ private struct MacScreen {
         _ = NSApplication.shared.setActivationPolicy(.accessory)
         let host = NSHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        let window = FrontWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
+        let window = MacDemoWindow(contentRect: host.frame, styleMask: [.titled])
         window.contentView = host
         window.orderFrontRegardless()
         window.makeKey()

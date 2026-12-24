@@ -443,7 +443,7 @@ describe("product runtime event and tool contracts", () => {
     const originalId = model.id;
     const originalProvider = model.provider;
     model.contextWindow = 1_000_000;
-    model.provider = "vercel-ai-gateway";
+    model.provider = "magpie";
     model.id = "deepseek/deepseek-v4.1-flash";
     let reserve: number | undefined;
     try {
@@ -542,6 +542,23 @@ describe("product runtime event and tool contracts", () => {
       },
     });
   });
+  it.each([
+    ["RUNTIME_CONTINUATION_REQUEST_MISMATCH", "RUNTIME_CONTINUATION_REQUEST_MISMATCH"],
+    ["secret detail the owner typed", "Error"],
+  ])(
+    "records which internal check failed, and never the message itself: %s",
+    async (message, causeCode) => {
+      const f = fixture(() => undefined);
+      f.dependencies.projection.resolveProjection = async () => {
+        throw new Error(message);
+      };
+      expect((await f.run()).at(-1)).toMatchObject({
+        type: "runtime.failed",
+        errorCode: "PI_RUNTIME_ERROR",
+        causeCode,
+      });
+    },
+  );
   it("retains uncertain execution instead of claiming failed side effects never occurred", async () => {
     const f = fixture(async (emit, options) => {
       const tool = options.customTools?.[0];

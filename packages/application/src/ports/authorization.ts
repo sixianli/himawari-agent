@@ -209,12 +209,26 @@ export interface ApprovalHandOver {
   };
 }
 
+export interface ApprovalCardRow {
+  readonly label: string;
+  readonly value: string;
+}
+
+export interface ApprovalCard {
+  readonly rows: readonly ApprovalCardRow[];
+  readonly warnings: readonly string[];
+  readonly fields: readonly ApprovalCardRow[];
+  readonly confirm: string;
+  readonly decline: string;
+}
+
 export interface ApprovalDisplay {
   readonly displayTitle: string | null;
   readonly bodyPreview: string | null;
   readonly askedBecause: ApprovalAskedBecause;
   readonly origin: ApprovalDisplayOrigin | null;
   readonly handOver?: ApprovalHandOver;
+  readonly card?: ApprovalCard;
 }
 
 export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause">;

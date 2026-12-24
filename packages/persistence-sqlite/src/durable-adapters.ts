@@ -1,4 +1,5 @@
 import type {
+  AcceptanceStorePort,
   ActionLedgerStorePort,
   AppConnectionStorePort,
   ApplePushStorePort,
@@ -271,6 +272,11 @@ export class SqliteDurableAdapters {
           ...scope,
           input,
         }),
+      listSetAside: (input) =>
+        this.context.read<Awaited<ReturnType<RunDispatchPort["listSetAside"]>>>(
+          "runDispatch.listSetAside",
+          { ...scope, input },
+        ),
       listReconciliationRequired: (input) =>
         this.context.read<readonly RunReconciliationCandidate[]>(
           "runDispatch.listReconciliationRequired",
@@ -1113,8 +1119,25 @@ export class SqliteDurableAdapters {
     });
   }
 
+  acceptance(): AcceptanceStorePort {
+    return Object.freeze<AcceptanceStorePort>({
+      begin: (input) => this.context.write("acceptance.begin", input),
+      addRun: (input) => this.context.write("acceptance.addRun", input),
+      report: (input) => this.context.write("acceptance.report", input),
+      finish: (input) => this.context.write("acceptance.finish", input),
+      read: (input) => this.context.read("acceptance.read", input),
+      list: (input) => this.context.read("acceptance.list", input),
+    });
+  }
+
   projects(): ProjectStorePort {
     return Object.freeze<ProjectStorePort>({
+      placeOrder: (input) => this.context.write("project.placeOrder", input),
+      read: (input) => this.context.read("project.read", input),
+      list: (input) => this.context.read("project.list", input),
+      setRequirements: (input) => this.context.write("project.setRequirements", input),
+      setReminders: (input) => this.context.write("project.setReminders", input),
+      addVersion: (input) => this.context.write("project.addVersion", input),
       openLine: (input) => this.context.write("project.openLine", input),
       readLine: (input) => this.context.read("project.readLine", input),
       resumeLine: (input) => this.context.write("project.resumeLine", input),
@@ -1131,6 +1154,7 @@ export class SqliteDurableAdapters {
       list: (input) => this.context.read("subthread.list", input),
       settle: (input) => this.context.write("subthread.settle", input),
       stopTree: (input) => this.context.write("subthread.stopTree", input),
+      countAsOwners: (input) => this.context.write("subthread.countAsOwners", input),
       reopen: (input) => this.context.write("subthread.reopen", input),
       branchSpentMicros: (input) => this.context.read("subthread.branchSpentMicros", input),
       listOrphans: (input) => this.context.read("subthread.listOrphans", input),
@@ -1146,6 +1170,7 @@ export class SqliteDurableAdapters {
       noteActivity: (input) => this.context.write("subthread.noteActivity", input),
       listWaiting: (input) => this.context.read("subthread.listWaiting", input),
       listQueued: (input) => this.context.read("subthread.listQueued", input),
+      listOwnUnread: (input) => this.context.read("subthread.listOwnUnread", input),
       spentMicros: (input) => this.context.read("subthread.spentMicros", input),
       listExchanges: (input) => this.context.read("subthread.listExchanges", input),
       recordExchange: (input) => this.context.write("subthread.recordExchange", input),
@@ -1456,6 +1481,8 @@ export class SqliteDurableAdapters {
       record: (input) => this.context.write("modelUsage.record", input),
       isFollowUpTurn: (input) => this.context.read("modelUsage.isFollowUpTurn", input),
       toolUsageStats: (input) => this.context.read("modelUsage.toolUsageStats", input),
+      toolsCalledSinceEarlierCompaction: (input) =>
+        this.context.read("modelUsage.toolsCalledSinceEarlierCompaction", input),
     });
   }
 
@@ -1734,6 +1761,9 @@ export class SqliteDurableAdapters {
         this.context.read("thread.readFoldedOwnerMessages", input),
       unfoldOwnerRun: (input) => this.context.write("thread.unfoldOwnerRun", { input }),
       foldOwnerRuns: (input) => this.context.write("thread.foldOwnerRuns", { input }),
+      setRunAside: (input) => this.context.write("thread.setRunAside", { input }),
+      listSetAside: (input) => this.context.read("thread.listSetAside", { input }),
+      makeWay: (input) => this.context.write("thread.makeWay", { input }),
       commitAssistantMessage: (input) =>
         this.context.write("thread.commitAssistantMessage", { input }),
       fork: (input) => this.context.write("thread.fork", { input }),

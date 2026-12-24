@@ -338,19 +338,47 @@ describe("全部导出的压缩包", () => {
     expect(text("没放进去的.md")).toContain("2026-12-20 的一封信");
   });
 
-  it("[P1-6] 项目清单写明每个项目分了哪几件事，名字里的密码遮掉", async () => {
+  it("[P1-6] 项目清单写明目标、要求、每一版和分出去的事，验收的那条线不算，密码遮掉", async () => {
     const side = await seededSide("pack-projects");
-    await seedThread(side, "thread-a", { title: null, messages: [{ text: "做个网站" }] });
-    await seedThread(side, "thread-b", { title: null, messages: [{ text: "写首页" }] });
-    seedProject(side, `网站 ${SECRET_API_KEY}`, [{ threadId: "thread-b", matter: "写首页" }]);
+    for (const thread of ["thread-a", "thread-b", "thread-c"])
+      await seedThread(side, thread, { title: null, messages: [{ text: "做个网站" }] });
+    await seedProject(
+      side,
+      "网站",
+      [
+        { threadId: "thread-b", matter: "写首页" },
+        { threadId: "thread-c", matter: "照要求检查首页", checks: "thread-b" },
+      ],
+      {
+        goal: "让朋友能看到照片",
+        background: `后台密码 ${SECRET_API_KEY}`,
+        avoid: "",
+        requirements: ["手机上打得开"],
+      },
+      "首页能打开了",
+    );
     const { text, summary } = await pack(side);
-    expect(text("做过的事/项目.md")).toContain("网站");
-    expect(text("做过的事/项目.md")).toContain("- 写首页（交了）");
-    expect(text("做过的事/项目.md")).not.toContain(SECRET_API_KEY);
+    const shown = text("做过的事/项目.md");
+    for (const line of [
+      "## 网站",
+      "目标：让朋友能看到照片",
+      "- 手机上打得开",
+      "- 第 1 版 · 首页能打开了 · ",
+      "- 写首页（交了）",
+    ])
+      expect(shown).toContain(line);
+    expect(shown).not.toContain("照要求检查首页");
+    expect(shown).not.toContain("不要做的");
+    expect(shown).not.toContain(SECRET_API_KEY);
     expect(JSON.parse(text("做过的事/data/projects.jsonl"))).toMatchObject({
+      orders: [{ number: 1, requirements: ["手机上打得开"] }],
+      versions: [{ number: 1, title: "首页能打开了" }],
       lines: [{ matter: "写首页", status: "returned" }],
     });
-    expect(summary.withheld).toBe(1);
+    expect(summary).toMatchObject({ withheld: 1, leftOut: 0 });
+    side.database.prepare("UPDATE project_orders SET content_ref = 'lost'").run();
+    rmSync(path.join(side.directory, "pack.zip"));
+    expect((await pack(side)).text("没放进去的.md")).toContain("项目“网站”的第 1 份开工单");
   });
 
   it("[P1-6] 服务器空间不够时不开始写，也不留半个包", async () => {

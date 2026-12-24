@@ -1,26 +1,26 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { readThreadExecutionResources } from "../../packages/application/src/services/thread-execution-resources.js";
-import { projectThreadExecutionState } from "../../packages/application/src/services/thread-execution-state.js";
+import {
+  type SandboxExecutionRecord,
+  type SandboxExecutionRunInventory,
+  ThreadExecutionProjection,
+} from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
 import {
   sandboxExecutionFactsSchema,
   sandboxExecutionReservationSchema,
 } from "@himawari-agent/execution-contracts";
+import { describe, expect, it } from "vitest";
+import { readThreadExecutionResources } from "../../packages/application/src/services/thread-execution-resources.js";
+import { projectThreadExecutionState } from "../../packages/application/src/services/thread-execution-state.js";
 import { sandboxV2Admission, sandboxV2Call } from "../fixtures/sandbox-execution-v2-fixture.ts";
 import {
-  openSandboxJournal,
-  OWNER_ID,
   AGENT_ID,
+  OWNER_ID,
+  openSandboxJournal,
+  SERVICE_AUTHORITY,
   T1,
   T2,
-  SERVICE_AUTHORITY,
 } from "../fixtures/sqlite-capability-invocation-fixture.ts";
-import {
-  ThreadExecutionProjection,
-  type SandboxExecutionRecord,
-  type SandboxExecutionRunInventory,
-} from "@himawari-agent/application";
 
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
@@ -73,6 +73,7 @@ it("keeps a currently observed execution active until its missing result becomes
       updatedAt: T1,
       background: null,
       backgroundCommands: [],
+      setAside: false,
     };
     expect(projectThreadExecutionState(run, [], true, running)).toMatchObject({
       displayPhase: "preparing",
@@ -461,6 +462,7 @@ describe("task environment execution display", () => {
             updatedAt: T1,
             background: null,
             backgroundCommands: [],
+            setAside: false,
           },
           [],
           true,

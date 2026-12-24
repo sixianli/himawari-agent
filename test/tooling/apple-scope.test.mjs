@@ -440,6 +440,39 @@ describe("同一个 PR 上次通过的运行测过的提交之后没再碰 App �
     expect(asked[0]).toContain("branch=b");
     expect(await findPullRequestCovered({ repo: "o/r", branch: "", runId: "9" })).toBeNull();
   });
+  it("没分到 Mac、重排几次才绿的运行：GitHub 重排时复制出来的 apple/changes 不带注解，要认第一次尝试留下的标记", async () => {
+    const run = { id: 51372105469, head_branch: "b", created_at: "2026-12-23T15:42:46Z" };
+    const attempt = (number, scope, iphone, conclusion) => [
+      { ...job("apple/changes", "success", scope), run_attempt: number },
+      { ...job("apple/iphone", conclusion, iphone), run_attempt: number },
+    ];
+    const last = attempt(3, 158749290247, 158749288417, "success");
+    const every = [
+      ...attempt(1, 158719753056, 158723825483, "cancelled"),
+      ...attempt(2, 158737430777, 158737428388, "cancelled"),
+      ...last,
+    ];
+    const tested = "3bd766fa837e0976f9be96687e0bcd4110b5baae";
+    const notes = {
+      158719753056: [
+        { title: "", message: "Node.js 20 is deprecated." },
+        { title: TESTED_TITLE, message: `APPLE_TESTED ${tested}` },
+      ],
+    };
+    expect(
+      await findPullRequestCovered({
+        repo: "o/r",
+        branch: "b",
+        runId: "51386678524",
+        getJson: async () => ({ workflow_runs: [run] }),
+        getPages: async (endpoint, pick) => {
+          const copy = endpoint.match(/check-runs\/(\d+)\//u);
+          if (copy) return pick(notes[copy[1]] ?? []);
+          return pick({ jobs: endpoint.includes("filter=all") ? every : last });
+        },
+      }),
+    ).toEqual({ runId: "51372105469", tested });
+  });
   const app = ["clients/apple/Sources/HimawariChat/ChatView.swift"];
   const scopeAfter = (since, covered = async () => ({ runId: "6", tested: sha("6") })) =>
     pullRequestScope({

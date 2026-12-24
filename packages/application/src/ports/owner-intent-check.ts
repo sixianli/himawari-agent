@@ -10,6 +10,7 @@ export interface OutsideEffectAnswer {
 }
 
 export interface OwnerIntentCheckRequest {
+  readonly now: string;
   readonly ownerWords: readonly string[];
   readonly action: {
     readonly tool: string;
@@ -21,7 +22,7 @@ export interface OwnerIntentCheckRequest {
 }
 
 export interface OwnerIntentCheckPort {
-  check(request: OwnerIntentCheckRequest, signal: AbortSignal): Promise<unknown>;
+  check(request: OwnerIntentCheckRequest, signal?: AbortSignal): Promise<unknown>;
 }
 
 export interface OwnerIntentAnswer {

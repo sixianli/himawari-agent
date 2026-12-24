@@ -85,12 +85,14 @@ export interface ReleasedVaultSecrets {
 export type VaultCodeOutcome =
   | { readonly kind: "answered"; readonly code: string }
   | { readonly kind: "declined" }
-  | { readonly kind: "expired" };
+  | { readonly kind: "expired" }
+  | { readonly kind: "ask_again" };
 
 export type VaultReleaseOutcome =
   | { readonly kind: "approved"; readonly secrets: ReleasedVaultSecrets }
   | { readonly kind: "denied" }
-  | { readonly kind: "expired" };
+  | { readonly kind: "expired" }
+  | { readonly kind: "ask_again" };
 
 export interface VaultServiceOptions {
   readonly store: VaultStorePort;
@@ -109,6 +111,7 @@ interface CodeWaiter {
 
 interface Waiter {
   readonly scope: VaultScope;
+  readonly nonce: string;
   readonly ephemeral: VaultEphemeralKey;
   readonly resolve: (outcome: VaultReleaseOutcome) => void;
   readonly timer: { cancel(): void };
@@ -217,6 +220,7 @@ export class VaultService {
   readonly #options: VaultServiceOptions;
   readonly #waiters = new Map<string, Waiter>();
   readonly #codes = new Map<string, CodeWaiter>();
+  #handingOver = false;
 
   constructor(options: VaultServiceOptions) {
     this.#options = options;
@@ -309,6 +313,7 @@ export class VaultService {
       readonly background: boolean;
     },
   ): Promise<VaultReleaseOutcome> {
+    if (this.#handingOver) return { kind: "ask_again" };
     const scope: VaultScope = { ownerId: input.ownerId, agentId: input.agentId };
     const origin = vaultOrigin(input.origin) ?? invalid();
     if (input.itemIds.length === 0 || input.itemIds.length > VAULT_LIMITS.itemsPerRequest)
@@ -359,13 +364,29 @@ export class VaultService {
       const timer = this.#timer(() => {
         void this.#expire(scope, id, nonce);
       }, VAULT_LIMITS.requestTtlSeconds * 1000);
-      this.#waiters.set(id, { scope, ephemeral, resolve, timer });
+      this.#waiters.set(id, { scope, nonce, ephemeral, resolve, timer });
     });
-    await this.#options.notifier.approvalNeeded({ ...scope, requestId: id, expiresAt });
+    if (this.#handingOver) await this.#expire(scope, id, nonce, { kind: "ask_again" });
+    else await this.#options.notifier.approvalNeeded({ ...scope, requestId: id, expiresAt });
     return outcome;
   }
 
-  async #expire(scope: VaultScope, id: string, nonce: string): Promise<void> {
+  async handOver(): Promise<void> {
+    this.#handingOver = true;
+    for (const id of [...this.#codes.keys()]) this.#settleCode(id, { kind: "ask_again" });
+    await Promise.all(
+      [...this.#waiters].map(([id, { scope, nonce }]) =>
+        this.#expire(scope, id, nonce, { kind: "ask_again" }),
+      ),
+    );
+  }
+
+  async #expire(
+    scope: VaultScope,
+    id: string,
+    nonce: string,
+    outcome: VaultReleaseOutcome = { kind: "expired" },
+  ): Promise<void> {
     if (!this.#waiters.has(id)) return;
     const closed = await this.#options.store
       .decideRequest({
@@ -381,7 +402,7 @@ export class VaultService {
         (record) => record !== null,
         () => true,
       );
-    if (closed) this.#settle(id, { kind: "expired" });
+    if (closed) this.#settle(id, outcome);
   }
 
   async #expireOverdue(scope: VaultScope): Promise<void> {
@@ -598,6 +619,7 @@ export class VaultService {
       readonly purpose: string;
     },
   ): Promise<VaultCodeOutcome> {
+    if (this.#handingOver) return { kind: "ask_again" };
     const scope: VaultScope = { ownerId: input.ownerId, agentId: input.agentId };
     const origin = vaultOrigin(input.origin) ?? invalid();
     const purpose = [...input.purpose.trim()].slice(0, VAULT_LIMITS.purposeCharacters).join("");

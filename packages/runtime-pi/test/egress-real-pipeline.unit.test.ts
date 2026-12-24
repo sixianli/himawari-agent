@@ -2,8 +2,8 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AssistantMessageEvent, Context } from "@earendil-works/pi-ai";
 import { afterEach, expect, it } from "vitest";
-import { ConfiguredPiModelBindingPort, type ConfiguredPiModelDescriptor } from "../src/index.js";
 import { restoreModelStream, withPlaceholderLegend } from "../src/egress-context.js";
+import { ConfiguredPiModelBindingPort, type ConfiguredPiModelDescriptor } from "../src/index.js";
 import { testModelEgress } from "./helpers/model-egress.js";
 
 const KEY = ["loopback", "fixture", "key"].join("-");

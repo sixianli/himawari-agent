@@ -17,11 +17,10 @@ import {
   type ProductAuthorityFence,
 } from "@himawari-agent/domain";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { ScopedThreadSearchTokenizer, ThreadSearchProjector } from "@himawari-agent/platform-node";
 import { ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -51,8 +50,7 @@ describe.each(["worker", "direct"] as const)("thread-lifecycle through %s", (exe
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-thread-lifecycle-"));
     temporaryDirectories.push(stateRoot);
     const databasePath = path.join(stateRoot, "product.sqlite");
-    const database = openQualifiedDatabase(databasePath);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(databasePath);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

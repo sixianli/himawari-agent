@@ -517,7 +517,7 @@ export class SqliteRunPayloadArtifactOperations {
           SELECT id, parent_segment_id, parent_length, ? FROM conversation_segments
           WHERE id = ? AND owner_id = ? AND agent_id = ?
           UNION ALL
-          SELECT s.id, s.parent_segment_id, s.parent_length, c.parent_length
+          SELECT s.id, s.parent_segment_id, s.parent_length, min(c.upto, c.parent_length)
           FROM conversation_segments s JOIN chain c ON s.id = c.parent
         )
         SELECT i.position, i.message_run_id AS messageRunId, i.operation_key AS operationKey,

@@ -40,11 +40,11 @@
     {
       "ref": "deepseek-primary",
       "role": "primary",
-      "provider": "vercel-ai-gateway",
-      "model": "deepseek/deepseek-v4.1-flash",
-      "version": "gateway-deepseek-v4.1-flash-20261007",
+      "provider": "magpie",
+      "model": "group/himawari-main",
+      "version": "magpie-group-himawari-main",
       "disclosure": "external_remote",
-      "secretRef": "vercel-gateway",
+      "secretRef": "magpie-key",
       "capabilities": [
         "text"
       ],
@@ -55,7 +55,7 @@
         "cacheWrite": 0.45
       },
       "priority": 1,
-      "name": "DeepSeek V4.1 Flash",
+      "name": "Himawari",
       "api": "openai-completions",
       "reasoning": true,
       "reasoningRequired": false,
@@ -65,44 +65,38 @@
       ],
       "contextWindow": 1000000,
       "maxTokens": 32768,
-      "providerRouting": {
-        "order": [
-          "runware",
-          "deepinfra",
-          "morph"
-        ],
-        "sort": "cost"
-      }
+      "baseUrl": "http://127.0.0.1:8317/v1"
     },
     {
-      "ref": "qwen-embedding",
+      "ref": "local-embedding",
       "role": "embedding",
-      "provider": "vercel-ai-gateway",
-      "model": "alibaba/qwen3-embedding-8b",
-      "version": "gateway-qwen3-embedding-8b-20261006",
-      "disclosure": "external_remote",
-      "secretRef": "vercel-gateway",
+      "provider": "local-onnx",
+      "model": "jina-embeddings-v5-text-small-retrieval-int8",
+      "version": "onnx-int8-v1",
+      "disclosure": "local_only",
+      "secretRef": null,
       "capabilities": [
         "embedding"
       ],
       "cost": {
-        "input": 0.01,
+        "input": 0,
         "output": 0,
-        "cacheRead": 0.01,
-        "cacheWrite": 0.01
+        "cacheRead": 0,
+        "cacheWrite": 0
       },
-      "dimensions": 4096
+      "dimensions": 1024,
+      "artifactSha256": "dcf55698530d735cf4ab00ddd4406e88ff74b09de204a6a4c1e2c7078e753366"
     }
   ],
   "memory": {
     "version": "3.3.1",
     "storagePath": "/var/lib/himawari/state/data/memory",
-    "dimensions": 4096
+    "dimensions": 1024
   },
   "repositoryAllowlistRefs": [],
   "secretReferences": [
     {
-      "ref": "vercel-gateway",
+      "ref": "magpie-key",
       "version": "v1",
       "purpose": "model-provider",
       "scope": "himawari-prod-deployment"

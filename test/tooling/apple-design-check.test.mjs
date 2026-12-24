@@ -6,6 +6,7 @@ import {
   applyBaseline,
   checkDesign,
   contrastRatio,
+  findAppsWithoutAccent,
   findChatAssembledElsewhere,
   findChatListRebuilds,
   findContrastProblems,
@@ -14,10 +15,10 @@ import {
   findEmptyStateViolations,
   findEndlessPictures,
   findFontViolations,
-  findPageSkeletonViolations,
-  findPasteboardWrites,
   findForgetfulSwitches,
   findMainThreadReads,
+  findPageSkeletonViolations,
+  findPasteboardWrites,
   findPronounViolations,
   findSilentCopies,
   findSqueezedTiles,
@@ -26,8 +27,8 @@ import {
   findThemeViolations,
   findViolations,
   findWebViolations,
-  TEXT_CONTRAST,
   findWordlessFailures,
+  TEXT_CONTRAST,
 } from "../../clients/apple/scripts/check-design.mjs";
 import {
   generate,
@@ -41,6 +42,21 @@ async function writeAccent(apple, tokens) {
   await mkdir(folder, { recursive: true });
   await writeFile(path.join(folder, "Contents.json"), generateAccentColor(tokens));
 }
+
+it("catches an app target without the accent color, which turned the Mac buttons blue", () => {
+  const target = (name, accent) =>
+    `isa = XCBuildConfiguration;\n\t\t\tbuildSettings = {\n\t\t\t\tASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;\n${accent}\t\t\t\tPRODUCT_NAME = ${name};\n\t\t\t};\n\t\t};\n`;
+  const accent = "\t\t\t\tASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;\n";
+  expect(
+    findAppsWithoutAccent(target("Himawari", accent) + target("HimawariMac", "")).map((v) => [
+      v.code,
+      v.text,
+    ]),
+  ).toEqual([["app-without-accent", "HimawariMac"]]);
+  expect(findAppsWithoutAccent(target("Himawari", accent) + target("HimawariMac", accent))).toEqual(
+    [],
+  );
+});
 
 it("rejects color literals in page code", () => {
   for (const line of [

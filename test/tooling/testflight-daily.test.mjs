@@ -86,7 +86,15 @@ describe("要占 Mac 的定时工作不能压在白天（I-261205-eiit 第 3 次
       .filter(([, workflow]) => workflow.on?.schedule && usesMac(workflow))
       .map(([name]) => name);
     expect(scheduled.length).toBeGreaterThan(0);
-    expect(started.map(([name]) => name).sort()).toEqual(scheduled.sort());
+    expect(started.map(([name]) => name)).toEqual(expect.arrayContaining(scheduled));
+  });
+  it("00:30 先从头测一整轮整套 iPhone 测试，审计另外错开，不和它抢 Mac（ADR 0373 决定 2）", () => {
+    expect(started.map(([name]) => name)).toEqual([
+      "main-iphone.yml",
+      "mac-release.yml",
+      "apple.yml",
+    ]);
+    expect(started[0][1]).toEqual({ nightly: "true" });
   });
   it("生产机带的参数，那些工作流都认得，而且认得出这是每晚那次", () => {
     for (const [name, inputs] of started) {
@@ -104,7 +112,7 @@ describe("要占 Mac 的定时工作不能压在白天（I-261205-eiit 第 3 次
 });
 
 describe("install-testflight-daily.sh", () => {
-  it("令牌只放在 root 才能读的文件里，装四个准点定时器：05:30 触发、07:50 自查、00:30 Mac 安装包、02:45 审计和滚动测速（JST）", () => {
+  it("令牌只放在 root 才能读的文件里，装四个准点定时器：05:30 触发、07:50 自查、00:30 整套 iPhone 测试和 Mac 安装包、02:45 审计和滚动测速（JST）", () => {
     const { prefix, result } = install(`${token}\n`);
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);

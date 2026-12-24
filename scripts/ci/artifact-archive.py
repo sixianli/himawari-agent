@@ -11,6 +11,7 @@ import tarfile
 import tempfile
 
 
+FASTEST_GZIP = 1
 MAX_EXTRACT_BYTES = 2 * 1024 * 1024 * 1024 + 256 * 1024 * 1024
 
 
@@ -26,7 +27,7 @@ def safe_name(name):
 def create(source, archive):
     source = source.resolve(strict=True)
     with open(archive, "xb") as output:
-        with gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=0) as zipped:
+        with gzip.GzipFile(filename="", mode="wb", compresslevel=FASTEST_GZIP, fileobj=output, mtime=0) as zipped:
             with tarfile.open(mode="w|", fileobj=zipped, format=tarfile.PAX_FORMAT) as tar:
                 for filename in sorted(source.rglob("*")):
                     if filename.is_symlink():

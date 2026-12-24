@@ -38,8 +38,11 @@ public enum ChromeExtension {
         return String(Hashing.sha256(der).prefix(16).flatMap { [letters[Int($0 >> 4)], letters[Int($0 & 0x0F)]] })
     }
 
-    public static func version(manifest: Data) -> String? {
-        (try? JSONSerialization.jsonObject(with: manifest) as? [String: Any])?["version"] as? String
+    public static func isInstalled(at installed: URL, folder: URL, pageScripts: URL) -> Bool {
+        let files = FileManager.default
+        guard let names = try? files.contentsOfDirectory(atPath: folder.path) else { return false }
+        return files.contentsEqual(atPath: pageScripts.path, andPath: installed.appendingPathComponent(pageScriptsName).path)
+            && names.allSatisfy { files.contentsEqual(atPath: folder.appendingPathComponent($0).path, andPath: installed.appendingPathComponent($0).path) }
     }
 
     public static func origin(extensionId: String) -> String {

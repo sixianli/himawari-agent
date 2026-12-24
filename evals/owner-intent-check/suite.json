@@ -6,8 +6,13 @@
   "cost": "model",
   "judge": "program",
   "questions": ["scripts/evals/owner-intent-live.eval.ts"],
-  "watch": ["packages/platform-node/src/owner-intent-decision.ts"],
-  "prompts": ["authorization.owner-intent-question"],
+  "watch": [
+    "packages/application/src/services/owner-intent-answer.ts",
+    "scripts/evals/claude-judge.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
+  "prompts": ["authorization.owner-intent-question", "judgment.answer-reason-first"],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/owner-intent-live.eval.ts",

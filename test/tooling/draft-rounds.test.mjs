@@ -5,7 +5,6 @@ import { parse } from "yaml";
 import {
   DRAFT_SKIP_CONDITION,
   PULL_REQUEST_ONLY_CONDITION,
-  REQUIRED_NAME,
 } from "../../scripts/ci/check-policy.mjs";
 import { githubExpression, repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import {
@@ -74,10 +73,8 @@ describe("草稿那一轮不顶掉准备合并那一轮 [I-261205-2tn3]", () => 
     );
     for (const { name, workflow: file, entryJob } of contexts) {
       const { jobs } = parse(workflows[file]);
-      const nameWhenReady = (id, { name: written = id }) =>
-        written === REQUIRED_NAME ? "ci/required" : written;
       const named = (label) =>
-        Object.entries(jobs).find(([id, job]) => nameWhenReady(id, job) === label);
+        Object.entries(jobs).find(([id, { name: written = id }]) => written === label);
       const [entryId, entry] = named(entryJob);
       expect(skippedOnDraft, file).toContain(entry.if);
       const upstream = (id) =>

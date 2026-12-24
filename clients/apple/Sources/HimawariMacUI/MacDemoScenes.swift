@@ -22,10 +22,16 @@ enum MacDemoScene: String, CaseIterable {
     case pairing = "mac-7-pairing"
     case chatApproval = "mac-8-chat-approval"
     case chatNothingToApprove = "mac-8b-chat-nothing-to-approve"
+    case chatApprovalBehind = "mac-8c-chat-approval-behind-another-window"
 
-    var scrolls: Bool { self == .chatApproval || self == .chatNothingToApprove }
+    var inFront: Bool { self != .chatApprovalBehind }
 
-    var settles: TimeInterval { scrolls ? 3 : 0.4 }
+    var settles: TimeInterval {
+        switch self {
+        case .chatApproval, .chatNothingToApprove, .chatApprovalBehind: 3
+        default: 0.4
+        }
+    }
 
     static let argument = "-HimawariMacDemo"
 
@@ -34,6 +40,16 @@ enum MacDemoScene: String, CaseIterable {
         guard let index = arguments.firstIndex(of: argument), arguments.indices.contains(index + 1) else { return nil }
         return URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
     }
+}
+
+final class MacDemoWindow: NSWindow {
+    init(contentRect: NSRect, styleMask: NSWindow.StyleMask) {
+        super.init(contentRect: contentRect, styleMask: styleMask, backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
 }
 
 @MainActor
@@ -145,8 +161,8 @@ enum MacDemo {
             return AnyView(MacSettingsView(store: store, chrome: chrome, shortcutState: shortcut, scrolls: false))
         case .pairing:
             return AnyView(MacSignInWindow(model: app))
-        case .chatApproval, .chatNothingToApprove:
-            return chatWindow(waiting: scene == .chatApproval)
+        case .chatApproval, .chatNothingToApprove, .chatApprovalBehind:
+            return chatWindow(waiting: scene != .chatNothingToApprove)
         }
     }
 
@@ -159,7 +175,23 @@ enum MacDemo {
         return camera.terminationStatus == 0 && FileManager.default.fileExists(atPath: picture.path)
     }
 
+    private static func draw(_ host: NSView, to picture: URL) {
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: picture)
+    }
+
+    private static func live(for seconds: TimeInterval) {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            guard let event = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) else { continue }
+            NSApp.sendEvent(event)
+        }
+    }
+
     static func record(into folder: URL) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             NSApp.appearance = NSAppearance(named: appearance)
@@ -168,19 +200,21 @@ enum MacDemo {
                     .padding(DesignTokens.Mac.panelPadding * 2)
                     .background(Color.hmGlow))
                 let size = host.fittingSize
-                let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+                let window = MacDemoWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless])
                 window.appearance = NSAppearance(named: appearance)
                 window.contentView = host
                 host.layoutSubtreeIfNeeded()
                 window.makeFirstResponder(nil)
-                if scene.scrolls { window.orderFrontRegardless() }
-                RunLoop.main.run(until: Date().addingTimeInterval(scene.settles))
+                window.makeKeyAndOrderFront(nil)
+                let other = MacDemoWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled])
+                if !scene.inFront { other.makeKeyAndOrderFront(nil) }
+                live(for: scene.settles)
                 let picture = folder.appendingPathComponent("\(scene.rawValue)-\(suffix).png")
-                defer { window.orderOut(nil) }
-                if scene.scrolls, photograph(window, to: picture) { continue }
-                guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-                try? bitmap.representation(using: .png, properties: [:])?.write(to: picture)
+                let onScreen = photograph(window, to: picture)
+                print("MAC_SCENE \(scene.rawValue)-\(suffix) app=\(NSApp.isActive) front=\(window.isKeyWindow) photographed=\(onScreen)")
+                if !onScreen { draw(host, to: picture) }
+                other.orderOut(nil)
+                window.orderOut(nil)
             }
         }
     }

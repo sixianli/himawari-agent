@@ -180,7 +180,7 @@ class LocalEmbeddingArtifactPreflightTest(unittest.TestCase):
             target = {'provider': 'local-onnx', 'model': self.MODEL, 'artifactSha256': 'f' * 64, 'dimensions': 1024}
             (packet / 'packet-parameters.json').write_text(json.dumps({'TARGET_EMBEDDING_JSON': json.dumps(target)}))
             self.assertEqual(preflight.local_embedding_target(packet), target)
-            (packet / 'packet-parameters.json').write_text(json.dumps({'TARGET_EMBEDDING_JSON': json.dumps({**target, 'provider': 'vercel-ai-gateway'})}))
+            (packet / 'packet-parameters.json').write_text(json.dumps({'TARGET_EMBEDDING_JSON': json.dumps({**target, 'provider': 'other-provider'})}))
             self.assertIsNone(preflight.local_embedding_target(packet))
 
 

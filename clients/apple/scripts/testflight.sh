@@ -72,6 +72,26 @@ archive_and_upload() {
   export_and_upload
 }
 
+check_archive_version() {
+  local found
+  found="$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleVersion' "$archive/Info.plist")"
+  [ "$found" = "$HIMAWARI_BUILD_NUMBER" ] || {
+    echo "TESTFLIGHT_WRONG_BUILD expected $HIMAWARI_BUILD_NUMBER, archive holds $found" >&2
+    exit 1
+  }
+}
+
+upload_existing_archive() {
+  need APPLE_TEAM_ID
+  need HIMAWARI_BUILD_NUMBER
+  need ASC_ISSUER_ID
+  trap cleanup_key EXIT
+  check_entitlements
+  check_archive_version
+  write_key
+  export_and_upload
+}
+
 check_archive_kind() {
   local apps
   apps="$(ls "$archive/Products/Applications")"
@@ -138,5 +158,6 @@ PLIST
 case "${1:-}" in
   archive) mkdir -p "$work"; archive_app ;;
   upload) mkdir -p "$work"; archive_and_upload ;;
-  *) echo "usage: clients/apple/scripts/testflight.sh archive|upload" >&2; exit 2 ;;
+  upload-archive) mkdir -p "$work"; upload_existing_archive ;;
+  *) echo "usage: clients/apple/scripts/testflight.sh archive|upload|upload-archive" >&2; exit 2 ;;
 esac

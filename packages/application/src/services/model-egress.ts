@@ -76,6 +76,7 @@ function refuse(reason: string): never {
 
 export interface ModelEgressExchange {
   wrapFetch<F extends (input: never, init?: never) => Promise<unknown>>(base: F): F;
+  maskedFields<Data>(data: Data, part: SensitiveInterceptionPart): Promise<Data>;
   restore(text: string): string;
   streamingRestorer(): StreamingPlaceholderRestorer;
   readonly table: ReadonlyMap<string, string>;
@@ -256,6 +257,31 @@ class Exchange implements ModelEgressExchange {
     } catch {
       refuse("request body is not JSON");
     }
+    const { text, sightings } = await this.#masking();
+    const next = redactor(parsed, text);
+    this.#report(sightings);
+    if (next === parsed) return { input, init };
+    return {
+      input,
+      init: {
+        ...options,
+        body: JSON.stringify(next),
+        headers: withoutLength(options["headers"]),
+      },
+    };
+  }
+
+  async maskedFields<Data>(data: Data, part: SensitiveInterceptionPart): Promise<Data> {
+    const { text, sightings } = await this.#masking();
+    const masked = maskTree(data, text, true, part);
+    this.#report(sightings);
+    return masked as Data;
+  }
+
+  async #masking(): Promise<{
+    readonly text: TextRedactor;
+    readonly sightings: ReadonlyMap<string, ModelEgressSighting>;
+  }> {
     const key = await this.#options.key();
     const sightings = new Map<string, ModelEgressSighting>();
     const recording = this.#options.report !== undefined && this.#context !== undefined;
@@ -306,17 +332,7 @@ class Exchange implements ModelEgressExchange {
       }
       return result.text;
     };
-    const next = redactor(parsed, text);
-    this.#report(sightings);
-    if (next === parsed) return { input, init };
-    return {
-      input,
-      init: {
-        ...options,
-        body: JSON.stringify(next),
-        headers: withoutLength(options["headers"]),
-      },
-    };
+    return { text, sightings };
   }
 
   #redactorFor(path: string): ((body: unknown, text: TextRedactor) => unknown) | undefined {

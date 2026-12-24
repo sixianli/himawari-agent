@@ -12,7 +12,7 @@ import {
 
 const PRIMARY_REF = "model-gateway-primary";
 const SECRET = "fixture-provider-value";
-const ROUTING = { order: ["runware", "deepinfra", "morph"], sort: "cost" } as const;
+const BASE_URL = "http://127.0.0.1:3425/v1";
 
 function modelDescriptor(
   role: "primary",
@@ -22,7 +22,7 @@ function modelDescriptor(
     ref: PRIMARY_REF,
     routingClass: role,
     priority: 1,
-    provider: "vercel-ai-gateway",
+    provider: "magpie",
     model: "deepseek/deepseek-v4.1-flash",
     version: "catalog-2026-10-06",
     name: "DeepSeek V4.1 Flash",
@@ -35,11 +35,11 @@ function modelDescriptor(
     capabilities: ["text", "tool_calling", "structured_outputs"],
     disclosure: "external_remote",
     secretRequirement: {
-      secretRef: "ai-gateway-api-key",
+      secretRef: "magpie-api-key",
       secretVersion: "v1",
       purpose: "model-provider-auth",
     },
-    providerRouting: ROUTING,
+    baseUrl: BASE_URL,
     ...overrides,
   };
 }
@@ -93,55 +93,45 @@ class RecordingRuntime {
 describe("ConfiguredPiModelBindingPort", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  function gatewayDescriptor(): ConfiguredPiModelDescriptor {
-    return {
-      ...modelDescriptor("primary"),
-      provider: "vercel-ai-gateway",
-      model: "deepseek/deepseek-v4.1-flash",
-      name: "DeepSeek V4.1 Flash",
-      maxTokens: 32768,
-      providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
-    };
-  }
-
   it("[R2-L5] binds one primary DeepSeek model without a fallback or ambient key", async () => {
     const runtime = new RecordingRuntime();
     const binding = new ConfiguredPiModelBindingPort({
-      descriptors: [gatewayDescriptor()],
+      descriptors: [modelDescriptor("primary")],
       secretSource: { productionSuitable: true, resolve: async () => SECRET },
       runtimeFactory: { create: async () => runtime as unknown as PiModelRuntime },
     });
     const primary = await binding.resolve(PRIMARY_REF);
 
-    expect(primary.model).toBe(
-      runtime.models.get("vercel-ai-gateway:deepseek/deepseek-v4.1-flash"),
-    );
-    expect(runtime.registered[0]?.config["baseUrl"]).toBe("https://ai-gateway.vercel.sh/v1");
+    expect(primary.model).toBe(runtime.models.get("magpie:deepseek/deepseek-v4.1-flash"));
+    expect(runtime.registered[0]?.config["baseUrl"]).toBe("http://127.0.0.1:3425/v1");
     expect(runtime.registered[0]?.config["models"]).toHaveLength(1);
-    expect(primary.descriptor?.providerRouting).toEqual({
-      order: ["runware", "deepinfra", "morph"],
-      sort: "cost",
-    });
     expect(runtime.apiKeys).toHaveLength(0);
     expect(JSON.stringify(runtime.registered)).not.toContain(SECRET);
     await binding.close();
   });
 
-  it("[R2-L5] rejects a second text descriptor before Pi initialization", () => {
+  it("[R2-L5] rejects models behind two different addresses before Pi initialization", () => {
     expect(
       () =>
         new ConfiguredPiModelBindingPort({
-          descriptors: [gatewayDescriptor(), { ...gatewayDescriptor(), ref: "retired-fallback" }],
+          descriptors: [
+            modelDescriptor("primary"),
+            {
+              ...modelDescriptor("primary"),
+              ref: "another-address",
+              baseUrl: "http://127.0.0.1:4000/v1",
+            },
+          ],
           secretSource: { productionSuitable: true, resolve: async () => SECRET },
         }),
     ).toThrow("PI_MODEL_BINDING_REQUIRES_ONE_PRIMARY");
   });
 
-  it("[R2-L5] rejects output above the gateway model limit", () => {
+  it("[R2-L5] rejects output above the model limit", () => {
     expect(
       () =>
         new ConfiguredPiModelBindingPort({
-          descriptors: [{ ...gatewayDescriptor(), maxTokens: 32769 }],
+          descriptors: [{ ...modelDescriptor("primary"), maxTokens: 32769 }],
           secretSource: { productionSuitable: true, resolve: async () => SECRET },
         }),
     ).toThrow("maxTokens must not exceed 32768");
@@ -193,12 +183,9 @@ describe("ConfiguredPiModelBindingPort", () => {
         if (event.type === "done" || event.type === "error") break;
       }
     }
-    expect(payloads.map((payload) => (payload as Record<string, unknown>)["reasoning"])).toEqual([
-      { effort: "none" },
-      { effort: "low" },
-      { effort: "high" },
-      { effort: "max" },
-    ]);
+    expect(
+      payloads.map((payload) => (payload as Record<string, unknown>)["reasoning_effort"]),
+    ).toEqual([undefined, "low", "high", "max"]);
     await binding.close();
   });
 
@@ -225,16 +212,14 @@ describe("ConfiguredPiModelBindingPort", () => {
     expect(resolveSecret).not.toHaveBeenCalled();
 
     const primary = await binding.resolve(PRIMARY_REF);
-    expect(primary.model).toBe(
-      runtime.models.get("vercel-ai-gateway:deepseek/deepseek-v4.1-flash"),
-    );
+    expect(primary.model).toBe(runtime.models.get("magpie:deepseek/deepseek-v4.1-flash"));
     expect(await binding.resolve(PRIMARY_REF)).toMatchObject({ modelRuntime: runtime });
     expect(create).toHaveBeenCalledTimes(1);
     expect(resolveSecret).not.toHaveBeenCalled();
     if (!primary.resolveSecret) throw new Error("Expected deferred secret resolver");
     await expect(primary.resolveSecret()).resolves.toBe(SECRET);
     expect(resolveSecret).toHaveBeenCalledTimes(1);
-    expect(resolveSecret).toHaveBeenCalledWith("ai-gateway-api-key", "v1");
+    expect(resolveSecret).toHaveBeenCalledWith("magpie-api-key", "v1");
     expect(runtimeOptions[0]).toMatchObject({
       modelsPath: null,
       allowModelNetwork: false,
@@ -243,15 +228,12 @@ describe("ConfiguredPiModelBindingPort", () => {
     expect(runtimeOptions[0]).toHaveProperty("credentials");
     expect(JSON.stringify(runtimeOptions[0])).not.toContain(SECRET);
     expect(runtime.registered).toHaveLength(1);
-    expect(runtime.registered[0]?.providerId).toBe("vercel-ai-gateway");
+    expect(runtime.registered[0]?.providerId).toBe("magpie");
     expect(runtime.registered[0]?.config["models"]).toEqual([
       expect.objectContaining({ id: "deepseek/deepseek-v4.1-flash" }),
     ]);
     expect(runtime.registered[0]?.config["models"]).toHaveLength(1);
-    expect(binding.configuredDescriptors()[0]?.providerRouting).toEqual(ROUTING);
-    expect(
-      Reflect.set(binding.configuredDescriptors()[0]?.providerRouting?.order ?? [], "0", "other"),
-    ).toBe(false);
+    expect(Reflect.set(binding.configuredDescriptors()[0] ?? {}, "baseUrl", "other")).toBe(false);
     expect(JSON.stringify(binding.configuredDescriptors())).not.toContain(SECRET);
     expect(JSON.stringify(runtime.registered)).not.toContain(SECRET);
     expect(runtime.apiKeys).toEqual([]);
@@ -260,7 +242,7 @@ describe("ConfiguredPiModelBindingPort", () => {
     expect(runtime.removedProviders).toEqual([]);
   });
 
-  it("[R2-L5] rejects development secret sources and unsupported text models", () => {
+  it("[R2-L5] rejects development secret sources", () => {
     expect(
       () =>
         new ConfiguredPiModelBindingPort({
@@ -268,27 +250,16 @@ describe("ConfiguredPiModelBindingPort", () => {
           secretSource: { productionSuitable: false, resolve: async () => SECRET },
         }),
     ).toThrow("PI_UNSAFE_PROVIDER_SECRET_SOURCE");
-
-    expect(
-      () =>
-        new ConfiguredPiModelBindingPort({
-          descriptors: [modelDescriptor("primary", { model: "unsupported-text-model" })],
-          secretSource: { productionSuitable: true, resolve: async () => SECRET },
-        }),
-    ).toThrow("model is unsupported");
   });
 
-  it("binds a Magpie routing group on a loopback address without gateway routing", async () => {
+  it("binds a Magpie routing group on a loopback address", async () => {
     const runtime = new RecordingRuntime();
-    const { providerRouting: _routing, ...base } = modelDescriptor("primary");
     const binding = new ConfiguredPiModelBindingPort({
       descriptors: [
         {
-          ...base,
-          provider: "magpie",
+          ...modelDescriptor("primary"),
           model: "group/himawari-main",
           reasoning: true,
-          baseUrl: "http://127.0.0.1:3425/v1",
         },
       ],
       secretSource: { productionSuitable: true, resolve: async () => SECRET },
@@ -300,7 +271,6 @@ describe("ConfiguredPiModelBindingPort", () => {
     expect(primary.model).toBe(runtime.models.get("magpie:group/himawari-main"));
     expect(runtime.registered[0]?.providerId).toBe("magpie");
     expect(runtime.registered[0]?.config["baseUrl"]).toBe("http://127.0.0.1:3425/v1");
-    expect(primary.descriptor?.providerRouting).toBeUndefined();
     const registeredModel = (runtime.registered[0]?.config["models"] as unknown[])[0];
     expect(registeredModel).not.toHaveProperty("compat.thinkingFormat");
     expect(registeredModel).toHaveProperty("compat.sendSessionAffinityHeaders", true);
@@ -308,20 +278,19 @@ describe("ConfiguredPiModelBindingPort", () => {
   });
 
   it.each([
-    ["no base URL", {}, "baseUrl is required"],
+    ["no base URL", { baseUrl: undefined }, "baseUrl is required"],
     ["a remote base URL", { baseUrl: "https://example.com/v1" }, "loopback HTTP URL"],
-    [
-      "gateway routing",
-      { baseUrl: "http://127.0.0.1:3425/v1", providerRouting: ROUTING },
-      "providerRouting",
-    ],
+    ["another provider", { provider: "another-provider" }, "provider"],
   ] as const)("rejects a Magpie descriptor with %s", (_name, overrides, message) => {
-    const { providerRouting: _routing, ...base } = modelDescriptor("primary");
     expect(
       () =>
         new ConfiguredPiModelBindingPort({
           descriptors: [
-            { ...base, provider: "magpie", model: "group/himawari-main", ...overrides },
+            {
+              ...modelDescriptor("primary"),
+              model: "group/himawari-main",
+              ...overrides,
+            } as ConfiguredPiModelDescriptor,
           ],
           secretSource: { productionSuitable: true, resolve: async () => SECRET },
         }),
@@ -361,7 +330,7 @@ describe("ConfiguredPiModelBindingPort", () => {
     await binding.close();
   });
   it("[D4] declares host-managed auth to the real Pi runtime without reading or storing the secret", async () => {
-    vi.stubEnv("AI_GATEWAY_API_KEY", "ambient-environment-value");
+    vi.stubEnv("ANTHROPIC_API_KEY", "ambient-environment-value");
     const reads: string[] = [];
     const binding = new ConfiguredPiModelBindingPort({
       descriptors: descriptors(),
@@ -376,12 +345,12 @@ describe("ConfiguredPiModelBindingPort", () => {
     try {
       const primary = await binding.resolve(PRIMARY_REF);
       const runtime = primary.modelRuntime;
-      expect(runtime.hasConfiguredAuth("vercel-ai-gateway")).toBe(true);
-      expect(await runtime.checkAuth("vercel-ai-gateway")).toEqual({
+      expect(runtime.hasConfiguredAuth("magpie")).toBe(true);
+      expect(await runtime.checkAuth("magpie")).toEqual({
         type: "api_key",
         source: "himawari-host-secret",
       });
-      expect(primary.model.provider).toBe("vercel-ai-gateway");
+      expect(primary.model.provider).toBe("magpie");
       expect(await runtime.getAuth(primary.model)).toBeUndefined();
       expect((await runtime.getAuth(primary.model, { apiKey: SECRET }))?.auth.apiKey).toBe(SECRET);
       expect(await runtime.listCredentials()).toEqual([]);

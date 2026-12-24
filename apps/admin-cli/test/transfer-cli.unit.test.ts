@@ -2,11 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Writable } from "node:stream";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-} from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   CONFIGURATION_SCHEMA_VERSION,
   initializeStateRoot,
@@ -129,8 +125,7 @@ describe("authority-transfer admin CLI", () => {
       fencingToken: 5,
       transferId: null,
     });
-    const database = openQualifiedDatabase(path.join(sourceLayout.data, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(sourceLayout.data, "product.sqlite"));
     database.prepare("INSERT INTO owners (id, revision) VALUES ('owner-transfer-cli', 0)").run();
     database
       .prepare(

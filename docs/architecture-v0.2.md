@@ -121,7 +121,6 @@ admin-cli          → application、persistence-sqlite、platform-node
 
 这些设计已经定了，代码还在写，以对应 ADR 为准：
 
-- 去掉网页（[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)）：网页前端已删，App 已用通行密钥登录；还没收尾的有网页聊天的 [ADR 0295](adr/0295-web-chat-interface.md)，按 ADR 0309 在最后一步删。
 - 密码和密钥放进手机解锁的保险箱（[ADR 0288](adr/0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md)）。
 - 主对话的提示缓存保活和压缩改法（[ADR 0339](adr/0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md)），旧对话在你歇下来时才整理（[ADR 0387](adr/0387-the-main-thread-compacts-while-you-are-away-and-not-while-you-wait.md)）。
 - 苹果客户端各自发挥设备长处（[ADR 0247](adr/0247-apple-clients-are-fully-native-with-a-capability-table.md)、[ADR 0258](adr/0258-each-apple-device-plays-to-its-strength.md)），感知记录见 [ADR 0230](adr/0230-perception-records-and-memories-inferred-from-perception.md)。
@@ -141,5 +140,5 @@ admin-cli          → application、persistence-sqlite、platform-node
 - 规则手册：[ADR 0301](adr/0301-the-owners-rule-book.md)；决策记录和校准：[ADR 0302](adr/0302-decision-records-and-calibration.md)
 - 数据库读写和并发：[ADR 0306](adr/0306-database-access-and-concurrent-conversations.md)；导出：[ADR 0304](adr/0304-data-and-chat-export.md)；密钥识别：[ADR 0305](adr/0305-recognizing-and-masking-secrets.md)
 - 外部 agent：[ADR 0307](adr/0307-external-agents-and-the-memory-hub.md)；接应用：[ADR 0311](adr/0311-connecting-apps-through-remote-mcp.md)、[ADR 0312](adr/0312-add-any-mcp-app-by-url.md)
-- 客户端：[ADR 0229](adr/0229-native-apple-clients-and-device-api.md)、[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)、[ADR 0295](adr/0295-web-chat-interface.md)（网页，待删）
+- 客户端：[ADR 0229](adr/0229-native-apple-clients-and-device-api.md)、[ADR 0309](adr/0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md)
 - CI 和上线：[ADR 0292](adr/0292-how-ci-runs-now.md)、[ADR 0293](adr/0293-how-production-deploys-work.md)

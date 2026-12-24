@@ -30,7 +30,7 @@ jobs:
     name: deploy/production
     if: ${{ github.repository == 'sixianli/himawari-agent' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 120
+    timeout-minutes: 180
     environment: production
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -38,12 +38,23 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
+      - name: 换取合并队列 App 的令牌（它有自己的读取次数，不和别的工作流共用）
+        id: app
+        if: ${{ github.event_name == 'push' && vars.MERGE_QUEUE_APP_CLIENT_ID != '' }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.MERGE_QUEUE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MERGE_QUEUE_APP_PRIVATE_KEY }}
+          permission-actions: read
       - name: 确定要上线的提交
         id: target
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_COMMIT: ${{ inputs.commit }}
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_SPARE_TOKEN: ${{ github.token }}
+          GITHUB_LIMIT_WAIT_MINUTES: 61
         run: |
           fetch_main() {
             local wait out
@@ -131,7 +142,9 @@ jobs:
         id: brake
         if: ${{ steps.keys.outputs.ready == 'true' && github.event_name == 'push' }}
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          GITHUB_SPARE_TOKEN: ${{ github.token }}
+          GITHUB_LIMIT_WAIT_MINUTES: 61
           DEPLOY_WORKFLOW_FILE: deploy-production.yml
         run: node scripts/delivery-mode/deploy-brake.mjs
       - name: 让服务器自己出包、上线、读回验证（失败自动回滚）

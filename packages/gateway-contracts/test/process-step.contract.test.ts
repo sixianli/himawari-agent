@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { processStep, processStepWritesWholeFile } from "../src/process-step.js";
+import {
+  processStep,
+  processStepOnOwnerMac,
+  processStepWritesWholeFile,
+} from "../src/process-step.js";
 
 describe("[ICON-3] step text when the model gave none", () => {
   it.each([
@@ -73,5 +77,27 @@ describe("[ICON-7] steps saved under a tool's earlier name still read as that to
       processStep("subthread_open", "zh-CN", { title: "查天气" }),
     );
     expect(processStep("recall", "en")).toEqual(processStep("memory_search", "en"));
+  });
+});
+
+describe("[ICON-8] opening a page on the owner's own Mac says where, without the model's words", () => {
+  it.each([
+    ["zh-CN", "在你 Mac 上打开 smart-ex.jp"],
+    ["en", "Opening smart-ex.jp on your Mac"],
+    ["ja", "あなたの Mac で smart-ex.jp を開く"],
+  ])("names the site in %s", (locale, text) => {
+    const input = { action: "open", browser: "owner", url: "https://smart-ex.jp/login" };
+    expect(processStepOnOwnerMac("browser", locale, input)).toBe(text);
+  });
+
+  it("[reverse] has nothing to say for a click, a missing address or another tool", () => {
+    expect(processStepOnOwnerMac("browser", "zh-CN", { action: "click", ref: "e3" })).toBe(
+      undefined,
+    );
+    expect(processStepOnOwnerMac("browser", "zh-CN", { action: "open", url: "x" })).toBe(undefined);
+    expect(
+      processStepOnOwnerMac("browser", "zh-CN", { action: "hand_over", url: "https://a.jp" }),
+    ).toBe(undefined);
+    expect(processStepOnOwnerMac("web_fetch", "zh-CN", { url: "https://a.jp" })).toBe(undefined);
   });
 });

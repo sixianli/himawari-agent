@@ -16,6 +16,21 @@ import Testing
         #expect(BrowserLiveEvent.decode(Data(#"{"type":"something-new"}"#.utf8)) == nil)
     }
 
+    @Test func readsWhatTheBrowserSaysItIsDoingAndHowLongItHasWaited() {
+        func sight(_ state: String) -> BrowserSight? {
+            guard case let .sight(sight) = BrowserLiveEvent.decode(Data(#"{"type":"state","state":\#(state)}"#.utf8)) else { return nil }
+            return sight
+        }
+        #expect(sight(#"{"phase":"opening","site":"google.com","ms":9500,"attempt":2,"slowMs":8000,"driver":null}"#) == BrowserSight(phase: .opening, site: "google.com", waited: 9.5, attempt: 2, slowAfter: 8))
+        #expect(sight(#"{"phase":"failed","site":"nowhere.example","why":"no_such_site","ms":120,"attempt":1,"slowMs":8000,"driver":"himawari"}"#) == BrowserSight(phase: .failed, site: "nowhere.example", waited: 0.12, slowAfter: 8, why: "no_such_site"))
+        #expect(sight(#"{"phase":"shown","site":"a.example","loading":{"site":"b.example","ms":3000},"driver":"owner"}"#) == BrowserSight(phase: .shown, site: "a.example", loading: .init(site: "b.example", waited: 3)))
+        #expect(sight(#"{"phase":"refused","site":"jal.co.jp","status":403}"#)?.hasPicture == true)
+        #expect(sight(#"{"phase":"needs_you","site":"a.example"}"#)?.phase == .needsYou)
+        #expect(sight(#"{"phase":"unanswered","site":"a.example","ms":30000,"attempt":2}"#)?.hasPicture == false)
+        #expect(sight(#"{"phase":"something-new","site":"a.example"}"#) == nil)
+        #expect(sight(#""opening""#) == nil)
+    }
+
     @Test func readsWhereToZoomFromTheSpotHimawariPointedAtAndFromTheTextBoxThatHasFocus() {
         let box = BrowserLiveBox(x: 0.5, y: 0.25, width: 0.25, height: 0.125)
         #expect(BrowserLiveEvent.decode(Data(#"{"type":"spot","box":{"x":0.5,"y":0.25,"width":0.25,"height":0.125}}"#.utf8)) == .spot(box))
@@ -51,6 +66,7 @@ import Testing
             return keys.map { (found[$0] as? NSNumber)?.doubleValue }
         }
         #expect(try object(.ack)["type"] as? String == "ack")
+        #expect(try object(.openAgain) as NSDictionary == ["type": "again"])
         #expect(try object(.control(.takeover))["mode"] as? String == "takeover")
         #expect(try object(.tap(x: 0.5, y: 1.4))["type"] as? String == "tap")
         #expect(try numbers(.tap(x: 0.5, y: 1.4), ["x", "y"]) == [0.5, 1])

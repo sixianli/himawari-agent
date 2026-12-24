@@ -32,6 +32,7 @@ export interface ProjectSystem {
 export interface ProjectMount {
   readonly source: string;
   readonly target: string;
+  readonly readOnly?: true;
 }
 
 export type ProjectDocker = (

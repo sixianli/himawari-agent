@@ -101,7 +101,7 @@ describe("iPhone 检查里 App 自己闪退要点名", () => {
       return at < 0 ? [] : [{ step: steps[at], after: steps.slice(at + 1) }];
     });
 
-    expect(suites).toHaveLength(3);
+    expect(suites).toHaveLength(2);
     for (const { step, after } of suites) {
       const [, out] = /--out "([^"]+)"/u.exec(step.run);
       const folder = path.posix.basename(out);

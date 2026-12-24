@@ -21,10 +21,10 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 describe.each(["worker", "direct"] as const)(
@@ -96,9 +96,11 @@ describe.each(["worker", "direct"] as const)(
     async function admitConversations(
       commands: ThreadCommandService,
       count: number,
+      from: { readonly triggerSource?: "external_event"; readonly internal?: true } = {},
+      firstIndex = 0,
     ): Promise<RunId[]> {
       const runIds: RunId[] = [];
-      for (let index = 0; index < count; index += 1) {
+      for (let index = firstIndex; index < firstIndex + count; index += 1) {
         const created = await commands.create({
           ownerId,
           agentId,
@@ -116,6 +118,7 @@ describe.each(["worker", "direct"] as const)(
           sourceProofRef: "proof:owner",
           dataClassification: "private",
           resultRef: "payload-concurrent-dispatch",
+          ...from,
         });
         if (!admitted.message.runId) throw new Error("Thread admission did not create a Run");
         runIds.push(admitted.message.runId);
@@ -219,9 +222,10 @@ describe.each(["worker", "direct"] as const)(
       expect(runIds).toHaveLength(3);
     });
 
-    it("does not start more conversations than the limit and takes the waiting one when a slot frees", async () => {
+    it("[ADR-0395] starts background work up to the limit, takes the waiting one when a slot frees, and never holds back the owner's question", async () => {
       const { repository, commands } = await open();
-      const runIds = await admitConversations(commands, 3);
+      const background = { triggerSource: "external_event", internal: true } as const;
+      const runIds = await admitConversations(commands, 3, background);
       const dispatch = repository.runDispatch(
         ownerId,
         agentId,
@@ -285,6 +289,9 @@ describe.each(["worker", "direct"] as const)(
       await vi_waitFor(() => running.size === 2);
       expect((await dispatcher.fill()).claimed).toBe(0);
       expect(new Set(order).size).toBe(2);
+      const [question] = await admitConversations(commands, 1, {}, 3);
+      expect((await dispatcher.fill()).claimed).toBe(1);
+      await vi_waitFor(() => running.has(question as string));
       const first = order[0] as string;
 
       gates.get(first)?.();
@@ -295,9 +302,9 @@ describe.each(["worker", "direct"] as const)(
         });
         return claimedAfterFree > 0;
       });
-      await vi_waitFor(() => order.length === 3);
-      expect(new Set(order)).toEqual(new Set(runIds));
-      expect(peak).toBe(2);
+      await vi_waitFor(() => order.length === 4);
+      expect(new Set(order)).toEqual(new Set([...runIds, question]));
+      expect(peak).toBe(3);
 
       for (const release of gates.values()) release();
       await dispatcher.drain(10_000);

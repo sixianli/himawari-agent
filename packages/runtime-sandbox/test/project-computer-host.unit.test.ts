@@ -105,7 +105,7 @@ async function restartedHost() {
           startBytes: 256 * MIB,
           reserveBytes: Number.MAX_SAFE_INTEGER,
         },
-        network: { pool: "10.231.0.0/16", proxyPort },
+        network: { pool: "10.231.0.0/16", proxyPort, reviewWaitMs: 1000 },
         relaySocket,
         keepAfterUseMs: 1000,
       },
@@ -155,7 +155,7 @@ describe("[ADR-0366] 电脑管理重新启动以后的项目电脑", { timeout: 
           method: "POST",
           path: `http://${PROJECT_RELAY_HOST}/v1/messages`,
           headers: {
-            "Proxy-Authorization": `Basic ${Buffer.from(`job:${TOKEN}`).toString("base64")}`,
+            "Proxy-Authorization": `Basic ${Buffer.from(`srt:${TOKEN}`).toString("base64")}`,
           },
         },
         (response) => {

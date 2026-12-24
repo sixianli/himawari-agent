@@ -52,7 +52,9 @@ describe("round titles of the main conversation", () => {
     cleanups.push(() => rm(stateRoot, { recursive: true, force: true }));
     await mkdir(path.join(stateRoot, "data"));
     const databasePath = path.join(stateRoot, "data", "product.sqlite");
-    const { copyMigratedDatabase } = await import("../fixtures/sqlite-migrated-template.ts");
+    const { copyMigratedDatabase } = await import(
+      "@himawari-agent/persistence-sqlite/test-support"
+    );
     await copyMigratedDatabase(databasePath);
     const database = openQualifiedDatabase(databasePath);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);

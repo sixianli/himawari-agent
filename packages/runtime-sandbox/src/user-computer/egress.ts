@@ -1,6 +1,10 @@
 import { randomBytes } from "node:crypto";
-import { type EgressRelay, openNetworkEgress } from "../network-egress.ts";
+import type { MitmCA } from "@anthropic-ai/sandbox-runtime/dist/sandbox/mitm-ca.js";
+import { openNetworkEgress } from "../network-egress.ts";
+import type { EgressReview } from "./egress-review.ts";
 import type { ComputerFirewall } from "./firewall.ts";
+import type { ProjectLine } from "./project-line.ts";
+import { type EgressRelay, openReviewedEgress } from "./reviewed-egress.ts";
 import { ANY_PUBLIC_SITE } from "./types.ts";
 
 export { ANY_PUBLIC_SITE };
@@ -58,10 +62,22 @@ export interface ComputerEgress {
 export interface ComputerEgressIdentity {
   readonly port: number;
   readonly token: string;
+  readonly line: ProjectLine;
+  readonly authority: MitmCA;
+  readonly review: EgressReview;
   readonly relay: EgressRelay;
 }
 
 export const newEgressToken = () => randomBytes(32).toString("hex");
+
+async function unreadEgress(host: string, allows: (target: string) => boolean) {
+  const egress = await openNetworkEgress(allows, async () => {}, {
+    host,
+    port: 0,
+    token: newEgressToken(),
+  });
+  return { proxyUrl: egress.parentProxy.http, close: egress.close };
+}
 
 export async function openComputerEgress(
   host: string,
@@ -70,16 +86,14 @@ export async function openComputerEgress(
   fixed: ComputerEgressIdentity | null = null,
 ): Promise<ComputerEgress> {
   const allowlist = new CallAllowlist();
-  const egress = await openNetworkEgress(
-    (target) => allowlist.allows(target),
-    async () => {},
-    { host, port: fixed?.port ?? 0, token: fixed?.token ?? newEgressToken() },
-    fixed?.relay ?? null,
-  );
+  const allows = (target: string) => allowlist.allows(target);
+  const egress = fixed
+    ? await openReviewedEgress({ ...fixed, host, allows })
+    : await unreadEgress(host, allows);
   let release: (() => Promise<void>) | null = null;
   if (firewall) {
     try {
-      const port = Number(new URL(egress.parentProxy.http).port);
+      const port = Number(new URL(egress.proxyUrl).port);
       release = await firewall.allow({ subnet, gateway: host, port });
     } catch (cause) {
       await egress.close();
@@ -87,7 +101,7 @@ export async function openComputerEgress(
     }
   }
   return Object.freeze({
-    proxyUrl: egress.parentProxy.http,
+    proxyUrl: egress.proxyUrl,
     allowlist,
     close: async () => {
       await release?.();

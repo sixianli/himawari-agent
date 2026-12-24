@@ -1,0 +1,13 @@
+{
+  "usedWithinDays": 30,
+  "usedSites": 6,
+  "popularSites": 3,
+  "popularAmongTop": 1000,
+  "popularList": "https://tranco-list.eu/api/lists/date/latest",
+  "familyFilter": "https://family.cloudflare-dns.com/dns-query",
+  "answerWithinMs": 15000,
+  "planProviders": ["claude-2"],
+  "sentencesPerDay": 2,
+  "modelRequestsPerDay": 40,
+  "readyWithinMs": 90000
+}

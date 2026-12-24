@@ -1,3 +1,4 @@
+import type { ProductAuthorityFence } from "@himawari-agent/domain";
 import type {
   ClockPort,
   IdGeneratorPort,
@@ -8,6 +9,11 @@ import type {
   RuntimeRequest,
 } from "../ports/index.js";
 import { runArtifactKey } from "../ports/run-artifact-registry.js";
+import {
+  type CarriedRunAuthority,
+  carriedRunAuthorityKey,
+  parseRunAuthority,
+} from "./carried-run-authority.js";
 import { sameClassification } from "./model-visibility.js";
 
 interface RuntimeContinuationDependencies {
@@ -19,7 +25,7 @@ interface RuntimeContinuationDependencies {
   readonly authorizeAuthorityChange?: (
     request: RuntimeRequest,
     ref: string,
-    previousAuthority: unknown,
+    previousAuthority: ProductAuthorityFence,
   ) => Promise<boolean>;
   readonly assertActive: (request: RuntimeRequest) => Promise<void>;
 }
@@ -29,6 +35,38 @@ function canonical(value: unknown): string {
     item !== null && typeof item === "object" && !Array.isArray(item)
       ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b)))
       : item,
+  );
+}
+
+type ContinuationField = Exclude<keyof RuntimeRequest, "executionLease">;
+
+const RESUME_MUST_MATCH: Readonly<Record<ContinuationField, boolean>> = {
+  ownerId: true,
+  agentId: true,
+  runId: true,
+  sessionId: true,
+  threadId: true,
+  modelRef: true,
+  thinkingLevel: true,
+  systemInstructionRef: true,
+  contextEnvelopeRef: true,
+  workerResultRefs: true,
+  capabilityHandleRefs: true,
+  budget: true,
+  correlationId: true,
+  dataClassification: true,
+  historyFallback: true,
+  continuationRef: false,
+  knownToolResult: false,
+  executionDeadlineAt: false,
+  stepLimitMs: false,
+};
+
+function resumeIdentity(scope: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(RESUME_MUST_MATCH)
+      .filter(([, mustMatch]) => mustMatch)
+      .map(([field]) => [field, scope[field]]),
   );
 }
 
@@ -92,23 +130,46 @@ export class RuntimeContinuationService implements RuntimeContinuationPort {
     };
     if (!decoded.scope || typeof decoded.scope !== "object" || Array.isArray(decoded.scope))
       throw new Error("RUNTIME_CONTINUATION_CONTEXT_CHANGED");
-    const {
-      executionDeadlineAt: _savedDeadline,
-      stepLimitMs: _savedStepLimit,
-      ...savedScope
-    } = decoded.scope as Record<string, unknown>;
-    const currentScope = this.scope(request);
-    if (canonical(savedScope) !== canonical(currentScope)) {
-      const { authority: previousAuthority, ...previousSemantic } = savedScope;
-      const { authority: _currentAuthority, ...currentSemantic } = currentScope;
-      if (
-        canonical(previousSemantic) !== canonical(currentSemantic) ||
-        !(await this.dependencies.authorizeAuthorityChange?.(request, ref, previousAuthority))
-      )
-        throw new Error("RUNTIME_CONTINUATION_CONTEXT_CHANGED");
-    }
+    const { authority: savedAuthority, ...saved } = decoded.scope as Record<string, unknown>;
+    const { authority, ...current } = this.scope(request);
+    const previousAuthority = parseRunAuthority(savedAuthority);
+    const sameAuthority = canonical(savedAuthority) === canonical(authority);
+    if (
+      !previousAuthority ||
+      canonical(resumeIdentity(saved)) !== canonical(resumeIdentity(current)) ||
+      (!sameAuthority &&
+        !(await this.dependencies.authorizeAuthorityChange?.(request, ref, previousAuthority)))
+    )
+      throw new Error("RUNTIME_CONTINUATION_CONTEXT_CHANGED");
+    if (!sameAuthority)
+      await this.carry(request, { runId: request.runId, from: previousAuthority, to: authority });
     await this.dependencies.assertActive(request);
     return decoded.value;
+  }
+
+  private async carry(request: RuntimeRequest, record: CarriedRunAuthority): Promise<void> {
+    const operationKey = carriedRunAuthorityKey(record.to);
+    const carried = await this.dependencies.artifacts.lookup({
+      runId: request.runId,
+      purpose: "trace",
+      operationKey,
+    });
+    if (carried) return;
+    const payload = await this.dependencies.protector.protect({
+      ownerId: request.ownerId,
+      agentId: request.agentId,
+      ref: this.dependencies.ids.next("run-carried-authority"),
+      dataClassification: request.dataClassification,
+      contentType: "application/json",
+      plaintext: new TextEncoder().encode(JSON.stringify(record)),
+      createdAt: this.dependencies.clock.now(),
+    });
+    await this.dependencies.artifacts.commit({
+      runId: request.runId,
+      purpose: "trace",
+      operationKey,
+      payload,
+    });
   }
 
   private scope(request: RuntimeRequest) {

@@ -17,16 +17,11 @@ import {
   SqliteMigrationError,
   schemaCatalog,
 } from "../src/index.ts";
+import { databaseBuiltOnce, migratedDatabaseBuiltOnce } from "./support/database-built-once.ts";
+import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const temporaryDirectories: string[] = [];
 const CURRENT_SCHEMA_SEQUENCE = LATEST_MIGRATION_SEQUENCE;
-
-function sequencesAfter(applied: number): number[] {
-  return Array.from(
-    { length: CURRENT_SCHEMA_SEQUENCE - applied },
-    (_, index) => applied + 1 + index,
-  );
-}
 
 afterEach(async () => {
   await Promise.all(
@@ -53,6 +48,8 @@ function expectMigrationCode(action: () => unknown, code: string) {
     expect((error as SqliteMigrationError).code).toBe(code);
   }
 }
+
+const openCurrent = migratedDatabaseBuiltOnce("current-schema", () => loadBundledMigrations());
 
 describe("immutable SQLite migration engine", () => {
   it("creates the complete normalized schema with qualified pragmas and catalog coverage", async () => {
@@ -127,8 +124,8 @@ describe("immutable SQLite migration engine", () => {
       const beforeSnapshot = process.memoryUsage().arrayBuffers;
       const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
       expect(process.memoryUsage().arrayBuffers - beforeSnapshot).toBeLessThan(48 * 1024 * 1024);
-      expect(applyMigrations(database, migrations, { snapshot }).currentSequence).toBe(
-        CURRENT_SCHEMA_SEQUENCE,
+      expect(applyMigrations(database, migrations.slice(0, 2), { snapshot }).currentSequence).toBe(
+        2,
       );
     } finally {
       database.close();
@@ -167,9 +164,9 @@ describe("immutable SQLite migration engine", () => {
       applyMigrations(database, migrations.slice(0, 28));
       const before = readMigrationLedger(database);
       const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
-      expect(applyMigrations(database, migrations, { snapshot })).toEqual({
-        appliedSequences: sequencesAfter(28),
-        currentSequence: CURRENT_SCHEMA_SEQUENCE,
+      expect(applyMigrations(database, migrations.slice(0, 29), { snapshot })).toEqual({
+        appliedSequences: [29],
+        currentSequence: 29,
       });
       expect(readMigrationLedger(database).slice(0, 28)).toEqual(before);
       expect(database.pragma("foreign_key_check")).toEqual([]);
@@ -186,68 +183,8 @@ describe("immutable SQLite migration engine", () => {
     }
   });
 
-  it("migrates schema 39 without fabricating reservation stops and refuses the older writer", async () => {
-    const { databasePath, snapshotPath } = await temporaryDatabase();
-    const database = openQualifiedDatabase(databasePath);
-    try {
-      const migrations = await loadBundledMigrations();
-      applyMigrations(database, migrations.slice(0, 39));
-      const ledger = readMigrationLedger(database);
-      const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
-      expect(applyMigrations(database, migrations, { snapshot })).toEqual({
-        appliedSequences: sequencesAfter(39),
-        currentSequence: CURRENT_SCHEMA_SEQUENCE,
-      });
-      expect(readMigrationLedger(database).slice(0, 39)).toEqual(ledger);
-      expect(
-        database
-          .prepare(
-            "SELECT dflt_value FROM pragma_table_info('sandbox_execution_records') WHERE name='reservation_stopped_at'",
-          )
-          .pluck()
-          .get(),
-      ).toBeNull();
-      expectMigrationCode(
-        () => assertWritableSchema(database, 39),
-        SQLITE_MIGRATION_ERROR_CODES.WRITER_TOO_OLD,
-      );
-      expect(database.pragma("foreign_key_check")).toEqual([]);
-    } finally {
-      database.close();
-    }
-  });
-
-  it("migrates schema 40 without fabricating release receipts and refuses its writer", async () => {
-    const { databasePath, snapshotPath } = await temporaryDatabase();
-    const database = openQualifiedDatabase(databasePath);
-    try {
-      const migrations = await loadBundledMigrations();
-      applyMigrations(database, migrations.slice(0, 40));
-      const before = readMigrationLedger(database);
-      const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
-      expect(applyMigrations(database, migrations, { snapshot })).toEqual({
-        appliedSequences: sequencesAfter(40),
-        currentSequence: CURRENT_SCHEMA_SEQUENCE,
-      });
-      expect(readMigrationLedger(database).slice(0, 40)).toEqual(before);
-      expect(
-        database.prepare("SELECT count(*) FROM sandbox_reservation_release_receipts").pluck().get(),
-      ).toBe(0);
-      expectMigrationCode(
-        () => assertWritableSchema(database, 40),
-        SQLITE_MIGRATION_ERROR_CODES.WRITER_TOO_OLD,
-      );
-      expect(database.pragma("foreign_key_check")).toEqual([]);
-    } finally {
-      database.close();
-    }
-  });
-
   it("is idempotent after the schema is current", async () => {
-    const { databasePath } = await temporaryDatabase();
-    const database = openQualifiedDatabase(databasePath);
-    const migrations = await loadBundledMigrations();
-    applyMigrations(database, migrations);
+    const { database, built: migrations } = await openCurrent();
 
     expect(applyMigrations(database, migrations)).toEqual({
       appliedSequences: [],
@@ -258,9 +195,7 @@ describe("immutable SQLite migration engine", () => {
   });
 
   it("rejects definition gaps and modified historical SQL", async () => {
-    const { databasePath } = await temporaryDatabase();
-    const database = openQualifiedDatabase(databasePath);
-    const migrations = await loadBundledMigrations();
+    const { database, built: migrations } = await openCurrent();
     const secondMigration = migrations[1];
     if (!secondMigration) throw new Error("Expected a second bundled migration");
 
@@ -268,7 +203,6 @@ describe("immutable SQLite migration engine", () => {
       () => applyMigrations(database, [secondMigration]),
       SQLITE_MIGRATION_ERROR_CODES.DEFINITION_GAP,
     );
-    applyMigrations(database, migrations);
     const modified = migrations.map((migration, index) =>
       index === 0 ? { ...migration, sql: `${migration.sql}\n-- modified` } : migration,
     );
@@ -291,12 +225,9 @@ describe("immutable SQLite migration engine", () => {
   });
 
   it("rejects corrupted ledger rows, unknown newer schema and an old writer", async () => {
-    const { databasePath } = await temporaryDatabase();
-    const database = openQualifiedDatabase(databasePath);
-    const migrations = await loadBundledMigrations();
+    const { database, built: migrations } = await openCurrent();
     const firstMigration = migrations[0];
     if (!firstMigration) throw new Error("Expected a first bundled migration");
-    applyMigrations(database, migrations);
 
     database
       .prepare("UPDATE schema_migration_ledger SET digest = ? WHERE sequence = 1")
@@ -332,216 +263,153 @@ describe("immutable SQLite migration engine", () => {
     const { databasePath } = await temporaryDatabase();
     const first = openQualifiedDatabase(databasePath);
     const second = openQualifiedDatabase(databasePath);
-    const migrations = await loadBundledMigrations();
+    const migrations = (await loadBundledMigrations()).slice(0, 2);
 
     first.exec("BEGIN IMMEDIATE");
     second.pragma("busy_timeout = 1");
     expect(() => applyMigrations(second, migrations)).toThrow();
     first.exec("ROLLBACK");
 
-    expect(applyMigrations(second, migrations).currentSequence).toBe(CURRENT_SCHEMA_SEQUENCE);
+    expect(readMigrationLedger(first)).toEqual([]);
+    expect(applyMigrations(second, migrations).currentSequence).toBe(2);
     expect(second.pragma("foreign_key_check")).toEqual([]);
-    expect(readMigrationLedger(second)).toHaveLength(CURRENT_SCHEMA_SEQUENCE);
+    expect(readMigrationLedger(second)).toHaveLength(2);
 
     first.close();
     second.close();
   });
 });
 
-it("preserves schema 43 history and bars writers that cannot read queue authority bindings", async () => {
-  const { databasePath, snapshotPath } = await temporaryDatabase();
-  const database = openQualifiedDatabase(databasePath);
-  try {
-    const migrations = await loadBundledMigrations();
-    applyMigrations(database, migrations.slice(0, 43));
-    const history = readMigrationLedger(database);
-    const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
-    expect(applyMigrations(database, migrations, { snapshot })).toEqual({
-      appliedSequences: sequencesAfter(43),
-      currentSequence: CURRENT_SCHEMA_SEQUENCE,
-    });
-    expect(readMigrationLedger(database).slice(0, 43)).toEqual(history);
-    expect(
-      database.prepare("SELECT count(*) FROM sandbox_queue_authority_bindings").pluck().get(),
-    ).toBe(0);
-    expectMigrationCode(
-      () => assertWritableSchema(database, 43),
-      SQLITE_MIGRATION_ERROR_CODES.WRITER_TOO_OLD,
-    );
-    expect(() => assertWritableSchema(database, CURRENT_SCHEMA_SEQUENCE)).not.toThrow();
-    expect(database.pragma("foreign_key_check")).toEqual([]);
-  } finally {
-    database.close();
-  }
+const openSchema39 = databaseBuiltOnce("schema-39", async ({ database }) => {
+  applyMigrations(database, (await loadBundledMigrations()).slice(0, 39));
 });
-
-it("preserves schema 44 history and fences writers without queued Pi recovery", async () => {
-  const { databasePath, snapshotPath } = await temporaryDatabase();
-  const database = openQualifiedDatabase(databasePath);
-  try {
+const openSchema39UpgradedToLatest = databaseBuiltOnce(
+  "schema-39-upgraded-to-latest",
+  async ({ database, directory }) => {
     const migrations = await loadBundledMigrations();
-    applyMigrations(database, migrations.slice(0, 44));
-    const history = readMigrationLedger(database);
-    const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
-    expect(applyMigrations(database, migrations, { snapshot })).toEqual({
-      appliedSequences: sequencesAfter(44),
-      currentSequence: CURRENT_SCHEMA_SEQUENCE,
-    });
-    expect(readMigrationLedger(database).slice(0, 44)).toEqual(history);
+    applyMigrations(database, migrations.slice(0, 39));
+    const snapshot = await createVerifiedMigrationSnapshot(
+      database,
+      path.join(directory, "before-latest.sqlite"),
+    );
+    applyMigrations(database, migrations, { snapshot });
+  },
+);
+
+async function upgradeOneMigrationFrom(sequence: number) {
+  const migrations = await loadBundledMigrations();
+  const { database, directory } = await openSchema39();
+  const upgradeTo = async (target: number) => {
+    const snapshot = await createVerifiedMigrationSnapshot(
+      database,
+      path.join(directory, `before-${target}.sqlite`),
+    );
+    return applyMigrations(database, migrations.slice(0, target), { snapshot });
+  };
+  await upgradeTo(sequence);
+  const history = readMigrationLedger(database);
+  assertWritableSchema(database, sequence);
+  const newer = sequence + 1;
+  expect(await upgradeTo(newer)).toEqual({ appliedSequences: [newer], currentSequence: newer });
+  expect(readMigrationLedger(database).slice(0, sequence)).toEqual(history);
+  expect(
+    database
+      .prepare("SELECT value FROM schema_metadata WHERE key = 'current_sequence'")
+      .pluck()
+      .get(),
+  ).toBe(String(newer));
+  assertWritableSchema(database, newer);
+  expect(database.pragma("foreign_key_check")).toEqual([]);
+  const { database: latest } = await openSchema39UpgradedToLatest();
+  try {
     expectMigrationCode(
-      () => assertWritableSchema(database, 44),
+      () => assertWritableSchema(latest, sequence),
       SQLITE_MIGRATION_ERROR_CODES.WRITER_TOO_OLD,
     );
-    expect(() => assertWritableSchema(database, CURRENT_SCHEMA_SEQUENCE)).not.toThrow();
-    expect(database.pragma("foreign_key_check")).toEqual([]);
+    assertWritableSchema(latest, CURRENT_SCHEMA_SEQUENCE);
   } finally {
-    database.close();
+    latest.close();
   }
-});
+  return database;
+}
 
-it("preserves schema 45 history and fences writers without directory move claims", async () => {
-  const { databasePath, snapshotPath } = await temporaryDatabase();
-  const database = openQualifiedDatabase(databasePath);
-  try {
-    const migrations = await loadBundledMigrations();
-    applyMigrations(database, migrations.slice(0, 45));
-    const history = readMigrationLedger(database);
-    const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
-    expect(applyMigrations(database, migrations, { snapshot })).toEqual({
-      appliedSequences: sequencesAfter(45),
-      currentSequence: CURRENT_SCHEMA_SEQUENCE,
-    });
-    expect(readMigrationLedger(database).slice(0, 45)).toEqual(history);
-    expectMigrationCode(
-      () => assertWritableSchema(database, 45),
-      SQLITE_MIGRATION_ERROR_CODES.WRITER_TOO_OLD,
-    );
-    expect(() => assertWritableSchema(database, CURRENT_SCHEMA_SEQUENCE)).not.toThrow();
-    expect(database.pragma("foreign_key_check")).toEqual([]);
-  } finally {
-    database.close();
-  }
-});
+describe("schemas 39 to 49 upgrade one migration at a time", () => {
+  it("migrates schema 39 without fabricating reservation stops and refuses the older writer", async () => {
+    const database = await upgradeOneMigrationFrom(39);
+    try {
+      expect(
+        database
+          .prepare(
+            "SELECT dflt_value FROM pragma_table_info('sandbox_execution_records') WHERE name='reservation_stopped_at'",
+          )
+          .pluck()
+          .get(),
+      ).toBeNull();
+    } finally {
+      database.close();
+    }
+  });
 
-it("preserves schema 46 history and rejects writers that ignore copy authority and dependencies", async () => {
-  const { databasePath, snapshotPath } = await temporaryDatabase();
-  const database = openQualifiedDatabase(databasePath);
-  try {
-    const migrations = await loadBundledMigrations();
-    applyMigrations(database, migrations.slice(0, 46));
-    const history = readMigrationLedger(database);
-    const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
-    expect(applyMigrations(database, migrations, { snapshot })).toEqual({
-      appliedSequences: sequencesAfter(46),
-      currentSequence: CURRENT_SCHEMA_SEQUENCE,
-    });
-    expect(readMigrationLedger(database).slice(0, 46)).toEqual(history);
-    expectMigrationCode(
-      () => assertWritableSchema(database, 46),
-      SQLITE_MIGRATION_ERROR_CODES.WRITER_TOO_OLD,
-    );
-    expect(() => assertWritableSchema(database, CURRENT_SCHEMA_SEQUENCE)).not.toThrow();
-    expect(database.pragma("foreign_key_check")).toEqual([]);
-  } finally {
-    database.close();
-  }
-});
+  it("migrates schema 40 without fabricating release receipts and refuses its writer", async () => {
+    const database = await upgradeOneMigrationFrom(40);
+    try {
+      expect(
+        database.prepare("SELECT count(*) FROM sandbox_reservation_release_receipts").pluck().get(),
+      ).toBe(0);
+    } finally {
+      database.close();
+    }
+  });
 
-it("preserves schema 47 history and fences writers that cannot keep task environment leases", async () => {
-  const { databasePath, snapshotPath } = await temporaryDatabase();
-  const database = openQualifiedDatabase(databasePath);
-  try {
-    const migrations = await loadBundledMigrations();
-    applyMigrations(database, migrations.slice(0, 47));
-    const history = readMigrationLedger(database);
-    const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
-    expect(applyMigrations(database, migrations, { snapshot })).toEqual({
-      appliedSequences: sequencesAfter(47),
-      currentSequence: CURRENT_SCHEMA_SEQUENCE,
-    });
-    expect(readMigrationLedger(database).slice(0, 47)).toEqual(history);
-    expectMigrationCode(
-      () => assertWritableSchema(database, 47),
-      SQLITE_MIGRATION_ERROR_CODES.WRITER_TOO_OLD,
-    );
-    expect(() => assertWritableSchema(database, CURRENT_SCHEMA_SEQUENCE)).not.toThrow();
-    expect(database.pragma("foreign_key_check")).toEqual([]);
-  } finally {
-    database.close();
-  }
-});
+  it("preserves schema 43 history and bars writers that cannot read queue authority bindings", async () => {
+    const database = await upgradeOneMigrationFrom(43);
+    try {
+      expect(
+        database.prepare("SELECT count(*) FROM sandbox_queue_authority_bindings").pluck().get(),
+      ).toBe(0);
+    } finally {
+      database.close();
+    }
+  });
 
-it("preserves schema 48 history and fences writers that cannot read thread title budget accounts", async () => {
-  const { databasePath, snapshotPath } = await temporaryDatabase();
-  const database = openQualifiedDatabase(databasePath);
-  try {
-    const migrations = await loadBundledMigrations();
-    applyMigrations(database, migrations.slice(0, 48));
-    const history = readMigrationLedger(database);
-    const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
-    expect(applyMigrations(database, migrations, { snapshot })).toEqual({
-      appliedSequences: sequencesAfter(48),
-      currentSequence: CURRENT_SCHEMA_SEQUENCE,
-    });
-    expect(readMigrationLedger(database).slice(0, 48)).toEqual(history);
-    expectMigrationCode(
-      () => assertWritableSchema(database, 48),
-      SQLITE_MIGRATION_ERROR_CODES.WRITER_TOO_OLD,
-    );
-    expect(() => assertWritableSchema(database, CURRENT_SCHEMA_SEQUENCE)).not.toThrow();
-    expect(
-      database
-        .prepare("SELECT 1 FROM pragma_table_info('model_budget_accounts') WHERE name = ?")
-        .get("title_run_id"),
-    ).toEqual({ 1: 1 });
-    expect(database.pragma("foreign_key_check")).toEqual([]);
-  } finally {
-    database.close();
-  }
-});
+  it.each([
+    [44, "writers without queued Pi recovery"],
+    [45, "writers without directory move claims"],
+    [46, "writers that ignore copy authority and dependencies"],
+    [47, "writers that cannot keep task environment leases"],
+  ])("preserves schema %i history and fences %s", async (sequence) => {
+    (await upgradeOneMigrationFrom(sequence)).close();
+  });
 
-it("preserves schema 49 history and fences writers without administrator reservation receipts", async () => {
-  const { databasePath, snapshotPath } = await temporaryDatabase();
-  const database = openQualifiedDatabase(databasePath);
-  try {
-    const migrations = await loadBundledMigrations();
-    expect(applyMigrations(database, migrations.slice(0, 49))).toEqual({
-      appliedSequences: Array.from({ length: 49 }, (_, index) => index + 1),
-      currentSequence: 49,
-    });
-    const history = readMigrationLedger(database);
-    expect(() => assertWritableSchema(database, 49)).not.toThrow();
-    const snapshot = await createVerifiedMigrationSnapshot(database, snapshotPath);
-    expect(applyMigrations(database, migrations, { snapshot })).toEqual({
-      appliedSequences: sequencesAfter(49),
-      currentSequence: CURRENT_SCHEMA_SEQUENCE,
-    });
-    expect(readMigrationLedger(database).slice(0, 49)).toEqual(history);
-    expect(
-      database
-        .prepare("SELECT value FROM schema_metadata WHERE key = 'current_sequence'")
-        .pluck()
-        .get(),
-    ).toBe(String(CURRENT_SCHEMA_SEQUENCE));
-    expectMigrationCode(
-      () => assertWritableSchema(database, 49),
-      SQLITE_MIGRATION_ERROR_CODES.WRITER_TOO_OLD,
-    );
-    expect(() => assertWritableSchema(database, CURRENT_SCHEMA_SEQUENCE)).not.toThrow();
-    expect(
-      database.prepare("SELECT count(*) FROM sandbox_reservation_release_receipts").pluck().get(),
-    ).toBe(0);
-    expect(database.pragma("foreign_key_check")).toEqual([]);
-  } finally {
-    database.close();
-  }
+  it("preserves schema 48 history and fences writers that cannot read thread title budget accounts", async () => {
+    const database = await upgradeOneMigrationFrom(48);
+    try {
+      expect(
+        database
+          .prepare("SELECT 1 FROM pragma_table_info('model_budget_accounts') WHERE name = ?")
+          .get("title_run_id"),
+      ).toEqual({ 1: 1 });
+    } finally {
+      database.close();
+    }
+  });
+
+  it("preserves schema 49 history and fences writers without administrator reservation receipts", async () => {
+    const database = await upgradeOneMigrationFrom(49);
+    try {
+      expect(
+        database.prepare("SELECT count(*) FROM sandbox_reservation_release_receipts").pluck().get(),
+      ).toBe(0);
+    } finally {
+      database.close();
+    }
+  });
 });
 
 it("[ADR-0329] a new product database gives freed pages back to the disk without being rewritten", async () => {
   const { databasePath } = await temporaryDatabase();
-  const database = openQualifiedDatabase(databasePath);
+  const database = await openMigratedDatabase(databasePath);
   try {
-    applyMigrations(database, await loadBundledMigrations());
     const insert = database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)");
     database.transaction(() => {
       for (let index = 0; index < 300; index += 1)

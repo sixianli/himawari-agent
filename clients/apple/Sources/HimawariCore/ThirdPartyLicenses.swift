@@ -18,5 +18,6 @@ public enum ThirdPartyLicenses {
         ThirdPartyLicense(name: "Noto Serif SC", license: "OFL-1.1", repository: "https://github.com/notofonts/noto-cjk"),
         ThirdPartyLicense(name: "Noto Serif JP", license: "OFL-1.1", repository: "https://github.com/notofonts/noto-cjk"),
         ThirdPartyLicense(name: "Sparkle", license: "MIT", repository: "https://github.com/sparkle-project/Sparkle"),
+        ThirdPartyLicense(name: "cua-driver", license: "MIT", repository: "https://github.com/trycua/cua"),
     ]
 }

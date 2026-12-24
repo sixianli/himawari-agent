@@ -1,7 +1,12 @@
+import type { ToolUsageStats } from "@himawari-agent/application";
+import { NO_TOOL_USAGE } from "../../fixtures/tool-loading.ts";
 import type { AnswerCase, AnswerDataset } from "../answer-eval/cases.ts";
 import type { JudgeRule, ReasoningJudge } from "../answer-eval/judge.ts";
 import { liveConfiguration, runTrial, type TrialUsage } from "../answer-eval/live-harness.ts";
-import { createMagpieLiveConfiguration } from "../fixtures/openrouter-live-configuration.ts";
+import {
+  createMagpieLiveConfiguration,
+  type MagpieLiveModel,
+} from "../fixtures/openrouter-live-configuration.ts";
 import { gradeToolUse, type ToolUseVerdict } from "./grade.ts";
 import { proactiveMails, type ToolUseQuestion, type ToolUseQuestionFile } from "./questions.ts";
 import { openToolUseWorld, TOOL_USE_RUN_ID, type ToolUseWorld } from "./tools.ts";
@@ -57,6 +62,8 @@ export async function runToolUseTrial(input: {
   readonly trial: number;
   readonly root: string;
   readonly modelBaseUrl: string;
+  readonly model?: MagpieLiveModel;
+  readonly toolUsage?: ToolUsageStats;
   readonly secret: () => Promise<string>;
   readonly usage: TrialUsage;
   readonly overLimit: () => boolean;
@@ -74,8 +81,11 @@ export async function runToolUseTrial(input: {
       usage: input.usage,
       overLimit: input.overLimit,
       runId: TOOL_USE_RUN_ID,
+      toolUsage: input.toolUsage ?? NO_TOOL_USAGE,
       configuration: (stateRoot) =>
-        liveConfiguration(stateRoot, createMagpieLiveConfiguration(stateRoot, input.modelBaseUrl)),
+        liveConfiguration(
+          createMagpieLiveConfiguration(stateRoot, input.modelBaseUrl, input.model),
+        ),
       tools: async ({ configuration, workspaceRoot, steps, fixture }) => {
         world = await openToolUseWorld({
           configuration,

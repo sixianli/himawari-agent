@@ -219,6 +219,12 @@ vi.mock("../../scripts/ci/test.mjs", () => ({
         id,
         counts: counts(),
       })),
+      slowestCases: projects.map((project) => ({
+        project,
+        milliseconds: 4000,
+        file: `${project}.test.ts`,
+        title: "slow",
+      })),
       reports: [{ path: report, kind: "json" }],
     };
   },
@@ -269,7 +275,7 @@ vi.mock("../../scripts/ci/check-security.mjs", () => ({
 import { createContext } from "../../scripts/ci/context.mjs";
 import { repositoryRoot, sha256 } from "../../scripts/ci/contracts.mjs";
 import { startHostLoad } from "../../scripts/ci/host-load.mjs";
-import { runCheck } from "../../scripts/ci/run.mjs";
+import { runCheck, slowestCaseLines } from "../../scripts/ci/run.mjs";
 
 let context;
 beforeEach(() => {
@@ -408,6 +414,10 @@ describe("共享runner的调度、来源和失败传播", () => {
     ).outputs;
     for (const kind of declared)
       expect([kind, result.reports.some((entry) => entry.kind === kind)]).toEqual([kind, true]);
+    const details = JSON.parse(
+      readFileSync(path.join(state.root, ".ci-output/tests/details.json"), "utf8"),
+    );
+    expect(slowestCaseLines(details)[0]).toBe("CI_TEST_SLOWEST unit 4000ms unit.test.ts::slow");
   });
   it("[ADR-0373] 一片集成测试在自己机器上打包再测，不等别的作业的构建包", async () => {
     const options = { coverage: undefined, artifact: undefined, matrixKey: "integration-2" };

@@ -231,7 +231,7 @@ struct StepTreeRowLink: View {
             } label: {
                 StepRow(step: step, picture: picture(runId))
             }
-            .accessibilityLabel(Text("\(step.title), \(StepLook.took(step))"))
+            .accessibilityLabel(Text("\(step.said), \(StepLook.took(step))"))
             .accessibilityIdentifier("tasks.step")
         case let .subthread(subthread, last):
             NavigationLink {

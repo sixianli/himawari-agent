@@ -28,6 +28,7 @@ import {
   RestrictedSecretFileSource,
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
+import { BROWSER_USE_FILE, buildBrowserUseExport } from "./browser-use-export.js";
 import { buildRunTraceExport, RUN_TRACE_FILE } from "./run-trace-export.js";
 import { lockStoppedTarget } from "./stopped-target-lock.js";
 
@@ -43,6 +44,18 @@ const VALUE_OPTIONS = [
   "--since",
 ] as const;
 const FLAG_OPTIONS = ["--with-evidence", "--dry-run", "--allow-unsealed", "--live"] as const;
+const ACTIONS = [
+  "export",
+  "export-chats",
+  "export-run-trace",
+  "export-browser-use",
+  "inspect",
+  "import",
+] as const;
+const WINDOW_ACTIONS: readonly DataAction[] = ["export-run-trace", "export-browser-use"];
+const LIVE_ACTIONS: readonly DataAction[] = ["export-chats", ...WINDOW_ACTIONS];
+
+type DataAction = (typeof ACTIONS)[number];
 
 export const DATA_COMMAND_ERROR_CODES = Object.freeze({
   ARGUMENT_INVALID: "ADMIN_DATA_ARGUMENT_INVALID",
@@ -52,21 +65,14 @@ export const DATA_COMMAND_ERROR_CODES = Object.freeze({
 } as const);
 
 interface ParsedData {
-  readonly action: "export" | "export-chats" | "export-run-trace" | "inspect" | "import";
+  readonly action: DataAction;
   readonly values: Map<string, string>;
   readonly flags: Set<string>;
 }
 
 function parse(arguments_: readonly string[]): ParsedData {
-  const action = arguments_[1];
-  if (
-    arguments_[0] !== "data" ||
-    (action !== "export" &&
-      action !== "export-chats" &&
-      action !== "export-run-trace" &&
-      action !== "inspect" &&
-      action !== "import")
-  )
+  const action = ACTIONS.find((known) => known === arguments_[1]);
+  if (arguments_[0] !== "data" || action === undefined)
     throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
   const values = new Map<string, string>();
   const flags = new Set<string>();
@@ -90,9 +96,9 @@ function parse(arguments_: readonly string[]): ParsedData {
     values.set(name, value);
     index += 2;
   }
-  if (flags.has("--live") && action !== "export-chats" && action !== "export-run-trace")
+  if (flags.has("--live") && !LIVE_ACTIONS.includes(action))
     throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
-  if (action === "export-run-trace" && (!flags.has("--live") || !values.has("--since")))
+  if (WINDOW_ACTIONS.includes(action) && (!flags.has("--live") || !values.has("--since")))
     throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
   return { action, values, flags };
 }
@@ -278,6 +284,25 @@ export async function runDataCommand(
         return Object.freeze({
           outputSchemaVersion: 1,
           command: "data.export-run-trace",
+          operator,
+          out,
+          counts: result.counts,
+        });
+      }
+      if (action === "export-browser-use") {
+        const out = values.get("--out");
+        if (!out) throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
+        const result = await buildBrowserUseExport({
+          database,
+          scope,
+          protector,
+          policy: createDataExportTextPolicy(),
+          since: values.get("--since") ?? "",
+        });
+        await writePortableDirectory(out, new Map([[BROWSER_USE_FILE, result.file]]));
+        return Object.freeze({
+          outputSchemaVersion: 1,
+          command: "data.export-browser-use",
           operator,
           out,
           counts: result.counts,

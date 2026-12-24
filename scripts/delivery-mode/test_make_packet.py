@@ -149,7 +149,7 @@ class HandoverScriptTest(RenderedPacket):
         path = self.render() / 'systemd' / 'S7-handover.py'
         source = path.read_text()
         compile(source, str(path), 'exec')
-        names = {'fail', 'generation_view', 'standing_by', 'warmed_up', 'serving'}
+        names = {'fail', 'generation_view', 'leaving_view', 'standing_by', 'warmed_up', 'serving'}
         constants = {'STANDBY_STEPS', 'WARM_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS'}
         nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in names or isinstance(node, ast.Assign) and {target.id for target in node.targets if isinstance(target, ast.Name)} & constants]
         namespace = {'json': json}
@@ -249,6 +249,30 @@ class HandoverScriptTest(RenderedPacket):
         self.assertEqual([failure['event'] for failure in broken['failures']], ['pair.next_failed'])
         crashed = handover['generation_view'](self.standby_journal((4, 202, {'component': 'agent-service', 'event': 'startup.failed', 'code': 'X'})), 'r1')
         self.assertEqual([failure['event'] for failure in crashed['failures']], ['startup.failed'])
+
+    def test_the_deploy_log_says_how_the_old_release_left(self):
+        handover = self.handover()
+        clean = self.standby_journal(
+            (5, 100, self.supervisor('pair.retiring', requestId='r2', generation='old', current='new')),
+            (5, 100, self.supervisor('pair.child_stop_requested', name='agent', generation='old', pid=102)),
+            (5, 102, {'component': 'agent-service', 'event': 'runs.handover_settling', 'waitMs': 41000}),
+            (6, 102, {'component': 'agent-service', 'event': 'http.closed', 'connections': 7, 'requests': 2, 'webSockets': 1, 'chromeSockets': 1, 'waitedMs': 40, 'cut': 0}),
+            (6, 102, {'component': 'agent-service', 'event': 'service.stopped'}),
+            (7, 100, self.supervisor('pair.retired', generation='old', current='new')),
+        )
+        self.assertEqual(handover['leaving_view'](clean, 'new'), {'leftAfterMs': 2000, 'killed': False, 'settledForMs': 41000, 'connections': {'connections': 7, 'requests': 2, 'webSockets': 1, 'chromeSockets': 1, 'waitedMs': 40, 'cut': 0}, 'stuckSteps': []})
+        stuck = self.standby_journal(
+            (5, 100, self.supervisor('pair.retiring', requestId='r2', generation='old', current='new')),
+            (5, 100, self.supervisor('pair.child_stop_requested', name='agent', generation='old', pid=102)),
+            (25, 102, {'component': 'agent-service', 'event': 'service.stop_step_stuck', 'resource': 'http', 'phase': 'drain', 'waitedMs': 20000}),
+            (35, 100, self.supervisor('pair.retire_timeout', generation='old', timeoutMs=30000)),
+            (35, 100, self.supervisor('pair.retired', generation='old', current='new')),
+        )
+        self.assertEqual(handover['leaving_view'](stuck, 'new'), {'leftAfterMs': 30000, 'killed': True, 'settledForMs': None, 'connections': None, 'stuckSteps': ['http:drain']})
+        self.assertIsNone(handover['leaving_view'](self.standby_journal(), 'new'))
+        service = (HERE.parent.parent / 'apps/agent-service/src/service-main.ts').read_text()
+        for event in ('runs.handover_settling', 'http.closed', 'service.stop_step_stuck'):
+            self.assertIn('event: "' + event + '"', service)
 
     def takeover_wait(self, *leaving_events, ready_at):
         handover = self.handover()
@@ -1167,7 +1191,7 @@ class DerivedExpectationsTest(RenderedPacket):
         target = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'onnx-int8-v1', 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'd' * 64}
         packet = self.render(TARGET_EMBEDDING_JSON=packet_maker.embedding_target(target))
         original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
-        original['modelDescriptors'].append({'ref': 'qwen-embedding', 'role': 'embedding', 'provider': 'vercel-ai-gateway', 'model': 'alibaba/qwen3-embedding-8b', 'dimensions': 4096, 'secretRef': 'vercel-gateway'})
+        original['modelDescriptors'].append({'ref': 'earlier-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'qwen3-embedding-0.6b-int8', 'dimensions': 4096, 'secretRef': None})
         original['memory'] = {'adapter': 'mem0-oss', 'dimensions': 4096, 'minimumSimilarity': 0.6}
         original['runPolicy']['proactive'] = {'modelRef': 'deepseek-primary', 'memoryMinimumSimilarity': 0.45}
         switched = static_root_configuration(packet)(original)
@@ -1197,7 +1221,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assert_maintenance_fixtures_pass(packet)
         self.assertNotIn('speech', static_root_configuration(self.render())(copy.deepcopy(original)))
 
-    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'navigationTimeoutMs': 60000, 'actionTimeoutMs': 5000, 'settleMs': 500, 'handOver': {'waitSeconds': 600, 'controlSeconds': 600, 'warnSeconds': 60}}}
+    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'navigationTimeoutMs': 60000, 'actionTimeoutMs': 5000, 'settleMs': 500, 'slowAfterMs': 8000, 'reopenAfterMs': 20000, 'giveUpAfterMs': 30000, 'handOver': {'waitSeconds': 600, 'controlSeconds': 600, 'warnSeconds': 60}}}
 
     def test_a_computers_target_turns_on_user_computers_and_the_browser_only(self):
         additions = json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET))
@@ -1242,7 +1266,7 @@ class DerivedExpectationsTest(RenderedPacket):
             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, self.APP_CONNECTIONS_TARGET),
             TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(self.APP_CONNECTIONS_TARGET),
         )
-        model_secret = {'ref': 'vercel-gateway', 'version': 'v1', 'purpose': 'model-gateway', 'scope': 'deployment:one'}
+        model_secret = {'ref': 'identity-csrf', 'version': 'v1', 'purpose': 'thread-search', 'scope': 'deployment:one'}
         original = {**production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS']), 'secretReferences': [model_secret]}
         switched = static_root_configuration(packet)(copy.deepcopy(original))
         self.assertEqual(switched['runPolicy']['appConnections'], additions['appConnections'])
@@ -1332,6 +1356,46 @@ class DerivedExpectationsTest(RenderedPacket):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_MAILBOX_TARGET_INVALID'):
                 packet_maker.run_policy_target(None, mailbox=candidate)
 
+    JUDGMENT_SETTINGS = {'modelRef': 'magpie:claude-2/judge', 'reasonFirst': True, 'minConfidence': 800, 'timeoutMs': 8000}
+
+    def test_a_judgments_target_replaces_the_retired_owner_intent_check(self):
+        judgments = {'ownerIntent': self.JUDGMENT_SETTINGS, 'outsideEffect': {**self.JUDGMENT_SETTINGS, 'reasonFirst': False}}
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, judgments=judgments)), {'judgments': judgments})
+        self.assertNotIn('judgments', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET)))
+        packet = self.render(TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, judgments=judgments))
+        original = production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES'], TWELFTH['ORIGINAL_CONTEXT_WINDOW'], TWELFTH['ORIGINAL_MAX_TOKENS'])
+        original['runPolicy']['ownerIntentCheck'] = {'enabled': True}
+        original['runPolicy']['importDuplicates'] = {'model': 'm', 'secretRef': 's', 'yesAtLeastPermille': 900, 'noAtMostPermille': 100, 'requestTimeoutMs': 5000, 'pairsPerCall': 8}
+        switched = static_root_configuration(packet)(copy.deepcopy(original))
+        self.assertEqual(switched['runPolicy']['judgments'], judgments)
+        self.assertNotIn('ownerIntentCheck', switched['runPolicy'])
+        self.assertEqual(switched['runPolicy']['importDuplicates'], {'pairsPerCall': 8})
+
+    def test_a_judgments_target_outside_the_supported_shape_is_refused(self):
+        valid = self.JUDGMENT_SETTINGS
+        for candidate in (
+            {}, [], {'ownerIntent': valid}, {'outsideEffect': valid}, {'other': valid}, {'importDuplicate': None},
+            *({'importDuplicate': {**valid, **change}} for change in ({'modelRef': ''}, {'reasonFirst': 1}, {'minConfidence': 1001}, {'minConfidence': True}, {'timeoutMs': 499}, {'secretRef': 'x'})),
+            {'importDuplicate': {key: value for key, value in valid.items() if key != 'timeoutMs'}},
+        ):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENTS_TARGET_INVALID'):
+                packet_maker.run_policy_target(None, judgments=candidate)
+
+    def test_a_judgment_kind_added_to_the_service_is_accepted_without_touching_the_packet_maker(self):
+        declared = packet_maker.JUDGMENT_KINDS_SOURCE.read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory, 'judgment.ts')
+            with unittest.mock.patch.object(packet_maker, 'JUDGMENT_KINDS_SOURCE', source):
+                source.write_text(declared.replace('  "importDuplicate",\n', '  "importDuplicate",\n  "newKind",\n'))
+                target = {'newKind': self.JUDGMENT_SETTINGS}
+                self.assertEqual(packet_maker.judgments_target(target), target)
+                source.write_text(declared)
+                with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENTS_TARGET_INVALID'):
+                    packet_maker.judgments_target(target)
+                source.write_text('export const OTHER = [];')
+                with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENT_KINDS_UNREADABLE'):
+                    packet_maker.judgments_target(target)
+
     def test_a_speech_target_outside_the_supported_shape_is_refused(self):
         self.assertEqual(packet_maker.speech_target(None), 'null')
         self.assertEqual(json.loads(packet_maker.speech_target(self.SPEECH_TARGET)), self.SPEECH_TARGET)
@@ -1348,23 +1412,20 @@ class DerivedExpectationsTest(RenderedPacket):
 
     def test_p3_1_an_embedding_target_outside_the_local_policy_is_refused(self):
         valid = {'ref': 'local-embedding', 'role': 'embedding', 'provider': 'local-onnx', 'model': 'jina-embeddings-v5-text-small-retrieval-int8', 'version': 'v', 'disclosure': 'local_only', 'secretRef': None, 'capabilities': ['embedding'], 'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}, 'dimensions': 1024, 'artifactSha256': 'a' * 64}
-        gateway = {**{key: value for key, value in valid.items() if key != 'artifactSha256'}, 'provider': 'vercel-ai-gateway', 'model': 'alibaba/qwen3-embedding-8b', 'disclosure': 'external_remote', 'secretRef': 'vercel-gateway', 'dimensions': 4096}
         self.assertEqual(packet_maker.embedding_target(None), 'null')
         self.assertEqual(json.loads(packet_maker.embedding_target(valid)), valid)
-        self.assertEqual(json.loads(packet_maker.embedding_target(gateway)), gateway)
         missing_cost = {key: value for key, value in valid.items() if key != 'cost'}
         for candidate in (
-            {**valid, 'secretRef': 'vercel-gateway'}, {**valid, 'disclosure': 'external_remote'}, {**valid, 'artifactSha256': 'short'},
+            {**valid, 'secretRef': 'some-key'}, {**valid, 'provider': 'some-gateway'}, {key: value for key, value in valid.items() if key != 'artifactSha256'}, {**valid, 'disclosure': 'external_remote'}, {**valid, 'artifactSha256': 'short'},
             {**valid, 'artifactSha256': '0' * 64}, {**valid, 'role': 'primary'}, {**valid, 'dimensions': 0}, {**valid, 'dimensions': 768},
             {**valid, 'unknown': 1}, {**valid, 'model': "it's"}, {**valid, 'model': 'unknown-model'}, missing_cost,
             {**valid, 'cost': {**valid['cost'], 'input': 1}}, {**valid, 'capabilities': ['text']},
-            {**gateway, 'artifactSha256': 'a' * 64}, {**gateway, 'secretRef': None}, {**gateway, 'dimensions': 768},
             {**valid, 'artifactSha256': int('1' * 64)}, {**valid, 'version': 'has space'},
-            {**valid, 'capabilities': ['embedding', 3]}, {**gateway, 'cost': {**gateway['cost'], 'input': -1}}, {**gateway, 'cost': {**gateway['cost'], 'input': True}},
-            {**gateway, 'disclosure': 'public'}, {**gateway, 'secretRef': 'bad ref'},
+            {**valid, 'capabilities': ['embedding', 3]}, {**valid, 'cost': {**valid['cost'], 'input': -1}}, {**valid, 'cost': {**valid['cost'], 'input': True}},
+            {**valid, 'disclosure': 'public'}, {**valid, 'secretRef': 'bad ref'},
             {**valid, 'allowedDataClassifications': ['private', 'private']}, {**valid, 'capabilities': ['embedding', 'embedding']},
-            {**valid, 'capabilities': ['embedding', 'image input']}, {**gateway, 'cost': {**gateway['cost'], 'input': float('inf')}},
-            {**gateway, 'cost': {**gateway['cost'], 'input': 10 ** 400}}, {**valid, 'allowedDataClassifications': ['private', ['nested']]},
+            {**valid, 'capabilities': ['embedding', 'image input']}, {**valid, 'cost': {**valid['cost'], 'input': float('inf')}},
+            {**valid, 'cost': {**valid['cost'], 'input': 10 ** 400}}, {**valid, 'allowedDataClassifications': ['private', ['nested']]},
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_EMBEDDING_TARGET_INVALID'):
                 packet_maker.embedding_target(candidate)
@@ -1377,7 +1438,7 @@ class DerivedExpectationsTest(RenderedPacket):
             provider = re.search(r'provider: (\w+)', block)
             dims = re.search(r'dimensions: Object\.freeze\(\[([\d, ]+)\]\)', block)
             if model and provider and dims:
-                name = {'GATEWAY_EMBEDDING_PROVIDER': 'vercel-ai-gateway', 'LOCAL_ONNX_EMBEDDING_PROVIDER': 'local-onnx'}[provider.group(1)]
+                name = {'LOCAL_ONNX_EMBEDDING_PROVIDER': 'local-onnx'}[provider.group(1)]
                 found[(name, model.group(1))] = tuple(int(value) for value in dims.group(1).split(','))
         self.assertEqual(found, packet_maker.EMBEDDING_PROFILES)
 
@@ -2290,7 +2351,7 @@ class RetiredConfigurationTest(unittest.TestCase):
         retired = packet_maker.RETIRED_CONFIGURATION
         function = source[start:source.index('\n}\n', start) + 3].replace('export function', 'function').replace('__PKT_RETIRED_CONFIGURATION_JSON__', json.dumps(retired))
         self.assertNotIn('__PKT_', function)
-        aged = {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}}
+        aged = {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'importDuplicates': {'pairsPerCall': 8}, 'proactive': {'modelRef': 'm'}}}
         for path, keys in retired.items():
             section = aged
             for part in path.split('.'):
@@ -2307,7 +2368,7 @@ class RetiredConfigurationTest(unittest.TestCase):
         self.assertEqual(removed, [path + '.' + key for path, keys in retired.items() for key in keys])
         for known in ('runPolicy.museIntake', 'runPolicy.homeUrgency', 'runPolicy.proactive.demoInbox', 'runPolicy.proactive.backoffThreshold'):
             self.assertIn(known, removed)
-        self.assertEqual(configuration, {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'proactive': {'modelRef': 'm'}}})
+        self.assertEqual(configuration, {'http': {}, 'memory': {}, 'runPolicy': {'version': '1', 'inbox': {}, 'importDuplicates': {'pairsPerCall': 8}, 'proactive': {'modelRef': 'm'}}})
         self.assertEqual(untouched, {'runPolicy': {'version': '1'}})
 
     def test_I120_the_retired_field_list_is_written_once_and_rendered_into_the_packet(self):
@@ -2317,7 +2378,7 @@ class RetiredConfigurationTest(unittest.TestCase):
             self.assertEqual(source.count('__PKT_RETIRED_CONFIGURATION_JSON__'), 1)
             for keys in packet_maker.RETIRED_CONFIGURATION.values():
                 for key in keys:
-                    self.assertNotIn(key, source)
+                    self.assertNotIn('importDuplicates' if key in ('model', 'secretRef') else key, source)
         with tempfile.TemporaryDirectory() as directory:
             packet_maker.render(Path(directory), TWELFTH, only={'maintenance/maintenance-common.mjs'})
             rendered = json.dumps(packet_maker.RETIRED_CONFIGURATION, separators=(',', ':'))
@@ -2435,7 +2496,7 @@ class MaintenanceProductionTargetsTest(RenderedPacket):
         targets = INSTANCE['configTargets']
         self.assertTrue(targets.get('speech') and targets.get('computers') and targets.get('appConnections') and targets.get('applePush'))
         packet = self.render(TARGET_SPEECH_JSON=packet_maker.speech_target(targets.get('speech')),
-                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), mailbox=targets.get('mailbox')),
+                             TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), mailbox=targets.get('mailbox'), judgments=targets.get('judgments')),
                              TARGET_SECRET_REFERENCES_JSON=packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush')))
         self.assertEqual({secret['purpose'] for secret in json.loads(packet_maker.secret_references_target(targets.get('appConnections'), targets.get('applePush')))}, {'app-connection-client', 'apple-push'})
         self.assert_maintenance_fixtures_pass(packet)
@@ -2486,7 +2547,7 @@ class ComputerCheckAlwaysNamesNewReleaseTest(unittest.TestCase):
             finally:
                 server.close()
                 thread.join(5)
-        self.assertEqual(len(requests), 8, self.TAG)
+        self.assertEqual(len(requests), 9, self.TAG)
         self.assertEqual([request['params'].get('runtime') for request in requests], [str(runtime)] * len(requests), self.TAG)
 
 

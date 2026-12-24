@@ -3,7 +3,11 @@ import type {
   RuntimeRequest,
   RuntimeSteerNote,
 } from "@himawari-agent/application/runtime-port";
-import { type RemotePi, RemotePiRuntime } from "@himawari-agent/runtime-pi";
+import {
+  type RemotePi,
+  RemotePiRuntime,
+  type RemotePiToolResult,
+} from "@himawari-agent/runtime-pi";
 
 export interface RemotePiBench {
   readonly runtime: RemotePiRuntime;
@@ -16,7 +20,11 @@ const saved = new Map<string, unknown>();
 export function remotePiBench(
   remote: RemotePi,
   prompt: string,
-  limits: { readonly stopGraceMs?: number; readonly quietMs?: number } = {},
+  limits: {
+    readonly stopGraceMs?: number;
+    readonly quietMs?: number;
+    readonly onToolResult?: (request: RuntimeRequest, result: RemotePiToolResult) => Promise<void>;
+  } = {},
 ): RemotePiBench {
   let listener: ((note: RuntimeSteerNote) => boolean) | undefined;
   let notes = 0;

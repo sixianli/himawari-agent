@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
@@ -79,7 +80,7 @@ const exists = (file: string) =>
     () => true,
     () => false,
   );
-const pid = () => readFile(path.join(home, "live/pi.pid"), "utf8");
+const pid = () => readFile(path.join(home, "live/work/pi.pid"), "utf8");
 const lastUser = ({ messages }: Asked) =>
   JSON.stringify(messages.findLast(({ role }) => role === "user")?.content);
 const toolRan = ({ messages }: Asked) => messages.at(-1)?.role === "tool";
@@ -206,11 +207,45 @@ describe("遥控项目电脑里的官方 Pi（真的 Pi 程序）", { timeout: 6
     answer = () => ({ text: "好" });
     await collectRun(bench("第一件").runtime, runtimeRequest("run-1"));
     process.kill(Number(await pid()), "SIGKILL");
-    await writeFile(path.join(home, "live/pi.pid"), String(process.pid));
+    await writeFile(path.join(home, "live/work/pi.pid"), String(process.pid));
     const events = await collectRun(bench("第二件").runtime, runtimeRequest("run-2"));
     expect(names(events).at(-1)).toBe("completed");
     expect(JSON.stringify(asked.at(-1)?.messages)).toContain("第一件");
     expect(Number(await pid())).not.toBe(process.pid);
+  });
+
+  it("验收：做的人留在后台的程序在验之前停掉，端口让出来；反向：做的人的对话还能接着用", async () => {
+    const marker = randomUUID();
+    const port = async () => {
+      const [, served] =
+        /port (\d+)/u.exec(await readFile(path.join(home, "work/served.txt"), "utf8")) ?? [];
+      return Number(served);
+    };
+    const page = async () =>
+      fetch(`http://127.0.0.1:${await port()}/page`, { signal: AbortSignal.timeout(5000) }).then(
+        (response) => response.text(),
+        () => "nothing",
+      );
+    const commit =
+      "git init -q . && git -c user.name=a -c user.email=a@b commit -q --allow-empty -m one";
+    answer = (body) =>
+      toolRan(body)
+        ? { text: "做好了" }
+        : {
+            run: `${commit}; echo ${marker} > page; (setsid python3 -u -m http.server 0 --bind 127.0.0.1 >served.txt 2>&1 &); until grep -q port served.txt; do sleep 0.1; done`,
+          };
+    await collectRun(bench("写个网页").runtime, runtimeRequest("run-1"));
+    expect(await page()).toContain(marker);
+    answer = () => ({ text: "看过了" });
+    const checker = new ProjectPi({ computers, now: Date.now }, LINE, {
+      ...SETTINGS,
+      check: { name: "check-one", commit: "HEAD", extension: "export default () => {};" },
+    });
+    await collectRun(remotePiBench(checker, "验一下").runtime, runtimeRequest("run-2"));
+    expect(await page()).not.toContain(marker);
+    await collectRun(bench("再来").runtime, runtimeRequest("run-3"));
+    expect(JSON.stringify(asked.at(-1)?.messages)).toContain("写个网页");
+    await checker.kill();
   });
 
   it("反向：Pi 自己没了，写明失败，不一直等", async () => {

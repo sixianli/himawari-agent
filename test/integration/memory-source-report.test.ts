@@ -2,11 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { MEMORY_SOURCE_REF_MAX_LENGTH } from "@himawari-agent/gateway-contracts";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-} from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   countSources,
@@ -64,8 +60,7 @@ describe("[P1-1] memory source report", () => {
   it("counts each memory in exactly one source class, as the memory page does", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "himawari-memory-source-"));
     directories.push(root);
-    const database = openQualifiedDatabase(path.join(root, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(root, "product.sqlite"));
     database.prepare("INSERT INTO owners (id, revision) VALUES ('o', 0)").run();
     database.prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('a', 'o', 0)").run();
     for (const thread of ["t1", "t2", "t3", "t4"])

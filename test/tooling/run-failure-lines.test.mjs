@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { failureLines } from "../../scripts/ci/run.mjs";
+import { failureLines, slowestCaseLines, slowestStepsLine } from "../../scripts/ci/run.mjs";
 
 const result = (status) => ({ checkId: "tests", matrixKey: "integration-1", status });
 
@@ -28,5 +31,40 @@ describe("检查没通过时把原因打进作业日志", () => {
     expect(failureLines(result("failed"), null)).toEqual([
       "CI_CHECK_STATUS tests/integration-1 failed",
     ]);
+  });
+});
+
+describe("the slowest steps of the shared checks", () => {
+  it("are printed from the command log even when everything passed, and nothing is printed for other jobs", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "himawari-slowest-"));
+    try {
+      expect(slowestStepsLine(directory)).toEqual([]);
+      writeFileSync(
+        path.join(directory, "check.log"),
+        "[lint] CHECK_SLOWEST is not this line\nCHECK_ALL_PASSED 79 steps\nCHECK_SLOWEST steps=4 workers=1 check:rule-registry=99s\n",
+      );
+      expect(slowestStepsLine(directory)).toEqual([
+        "CHECK_SLOWEST steps=4 workers=1 check:rule-registry=99s",
+      ]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("每次都打出最慢的几条用例，离单条时限还有多远一眼看得到", () => {
+  it("一行一条，写明测试项目、用时、文件和用例名", () => {
+    expect(
+      slowestCaseLines({
+        slowestCases: [
+          { project: "unit", milliseconds: 4312, file: "a.unit.test.ts", title: "upgrades" },
+        ],
+      }),
+    ).toEqual(["CI_TEST_SLOWEST unit 4312ms a.unit.test.ts::upgrades"]);
+  });
+
+  it("没跑测试的检查和读不到详情时什么都不打", () => {
+    expect(slowestCaseLines({ slowestCases: [] })).toEqual([]);
+    expect(slowestCaseLines(null)).toEqual([]);
   });
 });

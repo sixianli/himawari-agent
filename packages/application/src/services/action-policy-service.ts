@@ -586,6 +586,21 @@ export class ActionPolicyService {
       bodyPreview: input.bodyPreview,
       origin: input.origin,
       askedBecause: Object.freeze(askedBecause ?? { kind: "no_rule_allows" as const }),
+      ...(input.card
+        ? {
+            card: Object.freeze({
+              rows: Object.freeze(
+                input.card.rows.map(({ label, value }) => Object.freeze({ label, value })),
+              ),
+              warnings: Object.freeze([...input.card.warnings]),
+              fields: Object.freeze(
+                input.card.fields.map(({ label, value }) => Object.freeze({ label, value })),
+              ),
+              confirm: input.card.confirm,
+              decline: input.card.decline,
+            }),
+          }
+        : {}),
       ...(input.handOver
         ? {
             handOver: Object.freeze({

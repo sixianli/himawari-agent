@@ -57,12 +57,8 @@ import {
   QueryPrefetch,
   type QueryPrefetchLimits,
 } from "@himawari-agent/memory-engine";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   AccountDeletion,
   ActionHoldHub,
@@ -73,6 +69,7 @@ import {
   type DeviceConnectionsPort,
   DeviceNotificationHub,
   DevicePresence,
+  type DeviceProgramPort,
   DevicePushService,
   DeviceSignInService,
   displaySetupCode,
@@ -260,8 +257,10 @@ export async function harness(
     }) => DeviceChatFiles;
     readonly browserComputers?: Parameters<typeof deviceBrowserLive>[0]["computers"];
     readonly browserControl?: Parameters<typeof deviceBrowserLive>[0]["control"];
+    readonly browserShownSession?: Parameters<typeof deviceBrowserLive>[0]["shownSession"];
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
+    readonly program?: (repository: SqliteProductStateRepository) => DeviceProgramPort;
     readonly browserOwnerOnMac?: () => boolean;
     readonly onAccountClosed?: () => void;
     readonly chatModels?: {
@@ -274,8 +273,7 @@ export async function harness(
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-device-api-"));
   temporaryDirectories.push(stateRoot);
   const databasePath = path.join(stateRoot, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -669,6 +667,7 @@ export async function harness(
               computers: options.browserComputers,
               control: options.browserControl ?? { limitMs: 600_000, warnMs: 60_000 },
               ...(options.browserOwnerOnMac ? { ownerOnMac: options.browserOwnerOnMac } : {}),
+              ...(options.browserShownSession ? { shownSession: options.browserShownSession } : {}),
             }),
           }
         : {}),
@@ -678,6 +677,7 @@ export async function harness(
               (options.macChrome as MacChromeBridge).open(identity),
           }
         : {}),
+      ...(options.program ? { program: options.program(repository) } : {}),
       readExecutionImage: ({ authentication, threadId, runId, sequence }) => {
         if (authentication.ownerId !== ownerId) throw new Error("EXECUTION_IMAGE_SCOPE_MISMATCH");
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
@@ -806,10 +806,12 @@ export async function harness(
           configuration: {
             ownerId,
             agentId,
-            modelDescriptors: models.catalog.map((entry) => ({
-              ref: entry.ref,
-              role: entry.ref === models.primaryRef ? "primary" : "specialist",
-            })) as unknown as Parameters<
+            modelDescriptors: models.catalog
+              .toSorted(
+                (one, other) =>
+                  Number(other.ref === models.primaryRef) - Number(one.ref === models.primaryRef),
+              )
+              .map(({ ref }) => ({ ref, role: "primary" })) as unknown as Parameters<
               typeof deviceChatModels
             >[0]["configuration"]["modelDescriptors"],
           },

@@ -7,12 +7,8 @@ import {
   MCP_OAUTH_UNBOUND_CLIENT_MAXIMUM,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
 import { newMcpConnectionId } from "../../apps/agent-service/src/production-mcp-connections.ts";
 
@@ -35,8 +31,7 @@ describe("[P5-B] MCP connection store through the SQLite worker", () => {
   async function setup() {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-mcp-connections-"));
     directories.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     for (const agentId of [AGENT_ID, OTHER_AGENT_ID])
       database

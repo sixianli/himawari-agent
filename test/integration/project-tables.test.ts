@@ -2,10 +2,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openQualifiedDatabase, schemaCatalog } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { expect, it } from "vitest";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
-it("[ADR-0366] 每一张项目的表都登记了归谁管、怎么加密、怎么删", async () => {
+it("[ADR-0366] 每一张项目和验收的表都登记了归谁管、怎么加密、怎么删", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-project-tables-"));
   const file = path.join(directory, "product.sqlite");
   await copyMigratedDatabase(file);
@@ -13,15 +13,24 @@ it("[ADR-0366] 每一张项目的表都登记了归谁管、怎么加密、怎�
   try {
     const created = database
       .prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB 'project*' ORDER BY name",
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND (name GLOB 'project*' OR name GLOB 'acceptance*') ORDER BY name",
       )
       .pluck()
       .all() as string[];
-    expect(created).toEqual(["project_lines", "projects"]);
+    expect(created).toEqual([
+      "acceptance_checks",
+      "acceptance_evidence",
+      "acceptance_requirements",
+      "acceptance_results",
+      "acceptance_runs",
+      "project_lines",
+      "project_orders",
+      "project_versions",
+      "projects",
+    ]);
     for (const name of created)
       expect(schemaCatalog.find(({ table }) => table === name)).toMatchObject({
-        productPort: "ProjectStorePort",
-        encryption: "metadata_only",
+        productPort: name.startsWith("project") ? "ProjectStorePort" : "AcceptanceStorePort",
       });
   } finally {
     database.close();

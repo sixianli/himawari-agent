@@ -50,6 +50,7 @@ export interface ToolActionRow {
   readonly standingRuleChange: boolean;
   readonly himawariSideOnly?: true;
   readonly outsideEffect?: "judged" | "certain";
+  readonly asksWithCard?: true;
   readonly resultOrigin: ToolContentOrigin;
   readonly mayFollowExternalContent: boolean;
   readonly authorization: ToolAuthorizationPath;

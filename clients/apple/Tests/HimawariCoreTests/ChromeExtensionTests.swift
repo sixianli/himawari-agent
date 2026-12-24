@@ -10,8 +10,35 @@ import Testing
     @Test func derivesTheExtensionIdChromeGivesTheUnpackedFolderFromItsKey() throws {
         let data = try Data(contentsOf: Self.manifest)
         #expect(ChromeExtension.extensionId(manifest: data) == "bjebjooiodoppljijdjilbfkmmpfamap")
-        #expect(ChromeExtension.version(manifest: data) != nil)
         #expect(ChromeExtension.extensionId(manifest: Data(#"{"name":"no key"}"#.utf8)) == nil)
+    }
+
+    @Test func aFolderInstalledByAnOlderAppIsOutOfDateAsSoonAsAnyShippedFileDiffers() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? files.removeItem(at: root) }
+        let shipped = root.appendingPathComponent("shipped", isDirectory: true)
+        let installed = root.appendingPathComponent("installed", isDirectory: true)
+        let scripts = root.appendingPathComponent(ChromeExtension.pageScriptsName)
+        func write(_ text: String, to file: URL) throws { try Data(text.utf8).write(to: file) }
+        for folder in [shipped, installed] {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            try write(#"{"version":"1.0.0"}"#, to: folder.appendingPathComponent("manifest.json"))
+            try write("new", to: folder.appendingPathComponent("worker.js"))
+        }
+        let installedScripts = installed.appendingPathComponent(ChromeExtension.pageScriptsName)
+        try write("read", to: scripts)
+        try write("read", to: installedScripts)
+        try write("left by Chrome", to: installed.appendingPathComponent(".DS_Store"))
+        func current() -> Bool { ChromeExtension.isInstalled(at: installed, folder: shipped, pageScripts: scripts) }
+        #expect(current())
+        try write("old", to: installed.appendingPathComponent("worker.js"))
+        #expect(!current())
+        try write("new", to: installed.appendingPathComponent("worker.js"))
+        try write("old", to: installedScripts)
+        #expect(!current())
+        try files.removeItem(at: installedScripts)
+        #expect(!current())
     }
 
     @Test func answersOnlyWhenChromeStartsItForThisExtension() {

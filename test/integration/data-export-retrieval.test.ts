@@ -8,12 +8,11 @@ import {
   buildPortableExport,
   importPortableExport,
   LATEST_MIGRATION_SEQUENCE,
-  openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createDataExportTextPolicy } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { newProtector, putPayload, type Side } from "./data-export-fixture.ts";
 import {
   type RetrievalOutcome,
@@ -77,9 +76,7 @@ async function stateRoot(): Promise<string> {
 }
 
 async function migrated(root: string, suffix: string): Promise<Side> {
-  const databasePath = path.join(root, "product.sqlite");
-  await copyMigratedDatabase(databasePath);
-  const database = openQualifiedDatabase(databasePath);
+  const database = await openMigratedDatabase(path.join(root, "product.sqlite"));
   const side = {
     database,
     ownerId: createOwnerId(`owner-retrieval-${suffix}`),

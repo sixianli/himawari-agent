@@ -4,7 +4,8 @@ import path from "node:path";
 import type Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RowBundleStore } from "../src/chat-deletion/row-bundle.ts";
-import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
+import { openQualifiedDatabase } from "../src/index.ts";
+import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const AT = "2026-12-22T00:00:00.000Z";
 let directory: string;
@@ -120,8 +121,8 @@ function dump() {
 
 beforeEach(async () => {
   directory = await mkdtemp(path.join(tmpdir(), "himawari-row-bundle-"));
+  await copyMigratedDatabase(path.join(directory, "product.sqlite"));
   database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
   insert("owners", { id: "o", revision: 0 });
   insert("agents", { id: "a", owner_id: "o", revision: 0 });
   payload("p-meta", "meta");

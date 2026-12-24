@@ -646,9 +646,6 @@ async function entriesOf(s: Awaited<ReturnType<typeof setup>>, threadId: string 
         state: string;
         title: string | null;
         runId: string;
-        ask: string | null;
-        target: { text: string; before: string | null } | null;
-        basisNote: { zh: string } | null;
       }[];
       holdSeconds: number;
     };
@@ -702,7 +699,7 @@ it("[ADR-0322] the list of what Himawari did shows each entry once with whether 
   }
 });
 
-it("[I-261216-fy47] each memory entry in the list says which memory it was, what it said before a change, what the owner asked, and why it needed no asking", async () => {
+it("[I-261216-fy47] each memory entry in the list says which memory it was, what it said before a change, what the owner asked, and adds no grant line when only a built-in rule let it through", async () => {
   const s = await setup();
   try {
     const saved = await s.run("memory.save", "call:describe-save", {
@@ -723,27 +720,36 @@ it("[I-261216-fy47] each memory entry in the list says which memory it was, what
       due: "2026-09-10T15:00",
     });
     const { entries } = await entriesOf(s);
-    const byId = new Map(entries.map((entry) => [entry.entryId, entry]));
-    const ask = OWNER_SAID;
+    const byId = new Map(
+      (entries as unknown as (DetailEntry & { runId: string })[]).map((entry) => [
+        entry.entryId,
+        entry,
+      ]),
+    );
+    const owner = { text: OWNER_SAID, owner: true };
     expect(byId.get(saved.entry.id)).toMatchObject({
       runId: RUN_ID,
-      ask,
-      target: { text: "2026年12月搬到东京", before: null },
+      reason: owner,
+      thing: { text: { zh: "2026年12月搬到东京" }, before: null },
     });
     expect(byId.get(updated.entry.id)).toMatchObject({
       runId: RUN_ID,
-      ask,
-      target: { text: "2027年1月搬到东京", before: "2026年12月搬到东京" },
+      reason: owner,
+      thing: { text: { zh: "2027年1月搬到东京" }, before: { zh: "2026年12月搬到东京" } },
     });
     expect(byId.get(forgotten.entry.id)).toMatchObject({
-      target: { text: "2027年1月搬到东京", before: null },
+      thing: { text: { zh: "2027年1月搬到东京" }, before: null },
     });
-    expect(byId.get(reminder.entry.id)).toMatchObject({ runId: RUN_ID, ask, target: null });
+    expect(byId.get(reminder.entry.id)).toMatchObject({ runId: RUN_ID, reason: owner });
+    for (const entry of [saved.entry, updated.entry, forgotten.entry, reminder.entry]) {
+      const listed = byId.get(entry.id);
+      expect(listed).not.toHaveProperty("ask");
+      expect(listed).not.toHaveProperty("target");
+      expect(listed).not.toHaveProperty("basisNote");
+    }
     for (const entry of [saved.entry, updated.entry, forgotten.entry]) {
       expect(entry).toMatchObject({ basis: "rule" });
-      expect(byId.get(entry.id)?.basisNote?.zh).toBe(
-        "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。",
-      );
+      expect(byId.get(entry.id)?.grant).toBeNull();
     }
   } finally {
     await s.close();

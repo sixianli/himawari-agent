@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AgentId, OwnerId } from "@himawari-agent/domain";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
 import { insertLedgerRow } from "../src/sqlite-decision-ledger-operations.ts";
+import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const directories: string[] = [];
 
@@ -24,8 +24,7 @@ const SUMMARY = {
 async function database() {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-ledger-summary-"));
   directories.push(directory);
-  const opened = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-  applyMigrations(opened, await loadBundledMigrations());
+  const opened = await openMigratedDatabase(path.join(directory, "product.sqlite"));
   opened.prepare("INSERT INTO owners (id, revision) VALUES ('o', 0)").run();
   opened.prepare("INSERT INTO agents (id, owner_id, revision) VALUES ('a', 'o', 0)").run();
   return opened;

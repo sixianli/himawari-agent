@@ -235,8 +235,12 @@ describe("Himawari asks the owner to take over the browser", () => {
         actionTimeoutMs: 5_000,
         timeZone: fixedTimeZone("Asia/Tokyo"),
         settleMs: 200,
+        slowAfterMs: 8_000,
+        reopenAfterMs: 20_000,
+        giveUpAfterMs: 30_000,
         maxDownloadBytes: 1024 * 1024,
         handOverWaitMs: 1_000,
+        runFinished: async () => false,
         acceptsImages: () => false,
         now: () => Date.now(),
       });

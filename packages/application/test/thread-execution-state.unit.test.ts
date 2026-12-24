@@ -18,6 +18,7 @@ const run: ThreadRunSummaryRecord = {
   updatedAt: at(1),
   background: null,
   backgroundCommands: [],
+  setAside: false,
 };
 const record = (
   sequence: number,

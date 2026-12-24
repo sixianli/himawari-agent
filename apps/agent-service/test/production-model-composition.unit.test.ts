@@ -11,16 +11,16 @@ import type {
 } from "@himawari-agent/application";
 import {
   ApplicationPortError,
+  JINA_V5_SMALL_INT8_PROFILE,
   ModelInvocationAdmissionService,
   PORT_ERROR_CODES,
 } from "@himawari-agent/application";
 import type { EmbeddingBoundary, EmbeddingResponse } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { parseProductConfiguration } from "@himawari-agent/platform-node";
 import { SUBTHREAD_IDENTITY } from "@himawari-agent/prompt-catalog";
 import type {
@@ -35,7 +35,10 @@ import {
   testModelEgress,
 } from "@himawari-agent/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createProductionMemoryCompositionFromConfiguration } from "../src/production-memory-composition.js";
+import {
+  createProductionLocalEmbeddingRuntime,
+  createProductionMemoryCompositionFromConfiguration,
+} from "../src/production-memory-composition.js";
 import {
   createProductionModelComposition,
   resolveConfiguredModelDescriptorSet,
@@ -57,6 +60,14 @@ import {
   runtimeEnvironmentNotice,
 } from "../src/production-run-policy.js";
 import { loadSkillCatalog, SKILLS_DIRECTORY } from "../src/production-skills.js";
+import {
+  embeddingLoaderFor,
+  installLocalEmbeddingModel,
+  LOCAL_EMBEDDING_DIMENSIONS,
+  LOCAL_EMBEDDING_MODEL,
+  localEmbeddingDescriptor,
+  localEmbeddingResponse,
+} from "./local-embedding.fixture.js";
 
 let temporaryDirectory: string;
 
@@ -69,8 +80,8 @@ afterEach(async () => {
 });
 
 const primaryModel: ConfiguredPiModelDescriptor = {
-  ref: "model-vercel-ai-gateway-primary",
-  provider: "vercel-ai-gateway",
+  ref: "model-magpie-primary",
+  provider: "magpie",
   model: "deepseek/deepseek-v4.1-flash",
   version: "catalog-2026-10-06",
   routingClass: "primary",
@@ -78,11 +89,11 @@ const primaryModel: ConfiguredPiModelDescriptor = {
   disclosure: "external_remote",
   capabilities: ["text", "tool_calling", "structured_outputs"],
   secretRequirement: {
-    secretRef: "vercel-ai-gateway-api-key",
+    secretRef: "magpie-api-key",
     secretVersion: "v1",
     purpose: "model-provider-auth",
   },
-  providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
+  baseUrl: "http://127.0.0.1:3425/v1",
   name: "DeepSeek V4.1 Flash",
   api: "openai-completions",
   reasoning: false,
@@ -144,7 +155,7 @@ function compositionOptions(
   return { options, resolve };
 }
 
-function selectedEmbeddingConfiguration(stateRoot: string) {
+function selectedEmbeddingConfiguration(stateRoot: string, artifactSha256?: string) {
   return parseProductConfiguration(
     {
       schemaVersion: "himawari.configuration.v1",
@@ -160,7 +171,7 @@ function selectedEmbeddingConfiguration(stateRoot: string) {
         {
           ref: "model-primary",
           role: "primary",
-          provider: "vercel-ai-gateway",
+          provider: "magpie",
           model: primaryModel.model,
           version: primaryModel.version,
           priority: primaryModel.priority,
@@ -172,32 +183,21 @@ function selectedEmbeddingConfiguration(stateRoot: string) {
           cost: { ...primaryModel.cost },
           contextWindow: primaryModel.contextWindow,
           maxTokens: primaryModel.maxTokens,
-          providerRouting: primaryModel.providerRouting,
+          baseUrl: "http://127.0.0.1:3425/v1",
           disclosure: "external_remote",
-          secretRef: "vercel-ai-gateway-api-key",
+          secretRef: "magpie-api-key",
         },
-        {
-          ref: "model-embedding",
-          role: "embedding",
-          provider: "vercel-ai-gateway",
-          model: "alibaba/qwen3-embedding-8b",
-          version: "catalog-2026-10-06",
-          capabilities: ["embedding"],
-          cost: { input: 0.01, output: 0, cacheRead: 0, cacheWrite: 0 },
-          dimensions: 4096,
-          disclosure: "external_remote",
-          secretRef: "vercel-ai-gateway-api-key",
-        },
+        localEmbeddingDescriptor(artifactSha256),
       ],
       memory: {
         version: "3.3.1",
         storagePath: `${stateRoot}/data/memory`,
-        dimensions: 4096,
+        dimensions: LOCAL_EMBEDDING_DIMENSIONS,
       },
       repositoryAllowlistRefs: [],
       secretReferences: [
         {
-          ref: "vercel-ai-gateway-api-key",
+          ref: "magpie-api-key",
           version: "v1",
           purpose: "model-provider-auth",
           scope: "model",
@@ -223,13 +223,11 @@ describe("production model composition", () => {
     expect(await composition.model.listAvailable()).toEqual(descriptors);
     expect(prepared.resolve).not.toHaveBeenCalled();
     const binding = await composition.piModels.resolve(primaryModel.ref);
-    expect(binding.model).toBe(
-      runtime.models.get("vercel-ai-gateway:deepseek/deepseek-v4.1-flash"),
-    );
+    expect(binding.model).toBe(runtime.models.get("magpie:deepseek/deepseek-v4.1-flash"));
     expect(prepared.resolve).not.toHaveBeenCalled();
     if (!binding.resolveSecret) throw new Error("Expected deferred provider secret resolver");
     await expect(binding.resolveSecret()).resolves.toBe("fixture-provider-value");
-    expect(prepared.resolve).toHaveBeenCalledWith("vercel-ai-gateway-api-key", "v1");
+    expect(prepared.resolve).toHaveBeenCalledWith("magpie-api-key", "v1");
     expect(prepared.resolve).toHaveBeenCalledTimes(1);
     expect(composition.transport).toBeDefined();
     expect(composition.payloadBoundary).toBeDefined();
@@ -285,7 +283,7 @@ describe("production model composition", () => {
           {
             ref: "model-primary",
             role: "primary",
-            provider: "vercel-ai-gateway",
+            provider: "magpie",
             model: primaryModel.model,
             version: primaryModel.version,
             priority: 1,
@@ -297,41 +295,24 @@ describe("production model composition", () => {
             cost: { ...primaryModel.cost },
             contextWindow: primaryModel.contextWindow,
             maxTokens: primaryModel.maxTokens,
-            providerRouting: primaryModel.providerRouting,
+            baseUrl: "http://127.0.0.1:3425/v1",
             disclosure: "external_remote",
-            secretRef: "vercel-ai-gateway-api-key",
+            secretRef: "magpie-api-key",
           },
-          {
-            ref: "model-embedding",
-            role: "embedding",
-            provider: "vercel-ai-gateway",
-            model: "alibaba/qwen3-embedding-8b",
-            version: "catalog-2026-10-06",
-            capabilities: ["embedding"],
-            cost: { input: 0.02, output: 0, cacheRead: 0, cacheWrite: 0 },
-            dimensions: 4096,
-            disclosure: "trusted_remote",
-            secretRef: "embedding-api-key",
-          },
+          localEmbeddingDescriptor(),
         ],
         memory: {
           version: "3.3.1",
           storagePath: `${stateRoot}/data/memory`,
-          dimensions: 4096,
+          dimensions: LOCAL_EMBEDDING_DIMENSIONS,
         },
         repositoryAllowlistRefs: [],
         secretReferences: [
           {
-            ref: "vercel-ai-gateway-api-key",
+            ref: "magpie-api-key",
             version: "v1",
             purpose: "model-provider-auth",
             scope: "model",
-          },
-          {
-            ref: "embedding-api-key",
-            version: "v2",
-            purpose: "embedding-provider-auth",
-            scope: "embedding",
           },
         ],
         concurrency: { totalRuns: 1, foregroundReserved: 1, perCategory: {} },
@@ -344,82 +325,30 @@ describe("production model composition", () => {
     expect(resolved.generation).toHaveLength(1);
     expect(resolved.generation[0]).toMatchObject({
       ref: "model-primary",
-      provider: "vercel-ai-gateway",
+      provider: "magpie",
       secretRequirement: {
-        secretRef: "vercel-ai-gateway-api-key",
+        secretRef: "magpie-api-key",
         secretVersion: "v1",
         purpose: "model-provider-auth",
       },
     });
-    expect(resolved.generation[0]?.providerRouting).toEqual(primaryModel.providerRouting);
     expect(resolved.embedding).toMatchObject({
       ref: "model-embedding",
-      provider: "vercel-ai-gateway",
-      model: "alibaba/qwen3-embedding-8b",
-      version: "catalog-2026-10-06",
-      dimensions: 4096,
-      secretRequirement: {
-        secretRef: "embedding-api-key",
-        secretVersion: "v2",
-        purpose: "embedding-provider-auth",
-      },
+      provider: "local-onnx",
+      model: LOCAL_EMBEDDING_MODEL,
+      version: "fixture-1",
+      dimensions: LOCAL_EMBEDDING_DIMENSIONS,
+      secretRequirement: null,
     });
     expect(resolved.embedding).not.toHaveProperty("input");
     expect(resolved.embedding).not.toHaveProperty("api");
   });
 
-  it("keeps a dedicated TypeSafe reviewer outside the single Pi generation route", () => {
-    const base = selectedEmbeddingConfiguration(temporaryDirectory);
-    const configuration = {
-      ...base,
-      modelDescriptors: [
-        ...base.modelDescriptors,
-        {
-          ref: "model-specialist",
-          role: "specialist" as const,
-          provider: "typesafe",
-          model: "jev-latest",
-          version: "review-config-1",
-          modelVersion: "jev-1.13.0",
-          priority: 3,
-          name: "JEV reviewer",
-          api: "typesafe-systemone" as const,
-          capabilities: ["text"],
-          cost: { input: 0.042, output: 0, cacheRead: 0, cacheWrite: 0 },
-          disclosure: "external_remote" as const,
-          secretRef: "typesafe-api-key",
-        },
-      ],
-      secretReferences: [
-        ...base.secretReferences,
-        { ref: "typesafe-api-key", version: "v1", purpose: "model-provider-auth", scope: "model" },
-      ],
-    };
-    const resolved = resolveConfiguredModelDescriptorSet(configuration);
-    expect(resolved.generation).toHaveLength(2);
-    expect(resolved.generation.map(({ routingClass }) => routingClass)).toEqual([
-      "primary",
-      "specialist",
-    ]);
-    expect(resolved.generation[1]).toMatchObject({
-      api: "typesafe-systemone",
-      model: "jev-latest",
-      version: "jev-1.13.0",
-      secretRequirement: { secretRef: "typesafe-api-key", secretVersion: "v1" },
-    });
-    const piRoutes = resolved.generation.filter(
-      (descriptor): descriptor is ConfiguredPiModelDescriptor =>
-        descriptor.api === "openai-completions",
-    );
-    expect(piRoutes).toHaveLength(1);
-  });
-
-  it("maps a Magpie primary to a loopback Pi route without gateway routing", () => {
-    const { providerRouting: _routing, ...primary } = primaryModel;
+  it("maps a Magpie primary to a loopback Pi route", () => {
     const configuration = {
       modelDescriptors: [
         {
-          ...primary,
+          ...primaryModel,
           role: "primary" as const,
           provider: "magpie",
           model: "group/himawari-main",
@@ -457,7 +386,6 @@ describe("production model composition", () => {
       model: "group/himawari-main",
       baseUrl: "http://127.0.0.1:3425/v1",
     });
-    expect(resolved.generation[0]).not.toHaveProperty("providerRouting");
   });
 
   it("fails closed instead of inventing a Pi route for an unregistered generation provider", () => {
@@ -487,32 +415,27 @@ describe("production model composition", () => {
     );
   });
 
-  it("[R2-L5] composes the selected 4096-dimensional Qwen embedding through the memory engine", async () => {
-    const configuration = selectedEmbeddingConfiguration(temporaryDirectory);
-    const resolvedSecrets: string[] = [];
+  it("[R2-L5] composes the configured local embedding through the memory engine without a credential", async () => {
+    const artifactSha256 = await installLocalEmbeddingModel(temporaryDirectory);
+    const configuration = selectedEmbeddingConfiguration(temporaryDirectory, artifactSha256);
+    const embedded: string[] = [];
     const composition = await createProductionMemoryCompositionFromConfiguration({
-      onVectorFailure: () => {},
+      onVectorFailure: (error) => {
+        throw error;
+      },
       egress: testModelEgress(),
       configuration,
-      secretSource: {
-        kind: "macos-keychain",
-        productionSuitable: true,
-        resolve: async (secretRef, secretVersion) => {
-          resolvedSecrets.push(`${secretRef}@${secretVersion}`);
-          return "fixture-provider-value";
-        },
-      },
       index: inMemoryMemoryIndex(),
-      fetch: async () =>
-        new Response(
-          JSON.stringify({
-            model: "alibaba/qwen3-embedding-8b",
-            data: [{ index: 0, embedding: Array.from({ length: 4096 }, () => 0.5) }],
-            usage: { prompt_tokens: 3, total_tokens: 3 },
-          }),
-        ),
+      localRuntime: createProductionLocalEmbeddingRuntime(
+        configuration,
+        embeddingLoaderFor((text) => {
+          embedded.push(text);
+          return Array.from({ length: LOCAL_EMBEDDING_DIMENSIONS }, () => 0.5);
+        }),
+      ),
     });
     composition.bindEmbeddingBoundary((_request, send) => send(), 1000);
+    await composition.localRuntime.start();
     await composition.projection.search({
       ownerId: configuration.ownerId,
       agentId: configuration.agentId,
@@ -521,23 +444,37 @@ describe("production model composition", () => {
     });
 
     expect(composition.descriptor).toMatchObject({
-      provider: "vercel-ai-gateway",
-      model: "alibaba/qwen3-embedding-8b",
-      version: "catalog-2026-10-06",
-      dimensions: 4096,
-      cost: { input: 0.01, output: 0, cacheRead: 0, cacheWrite: 0 },
+      provider: "local-onnx",
+      model: LOCAL_EMBEDDING_MODEL,
+      dimensions: LOCAL_EMBEDDING_DIMENSIONS,
     });
-    expect(resolvedSecrets).toEqual(["vercel-ai-gateway-api-key@v1"]);
+    expect(embedded).toEqual(["Query: 蓝色"]);
     await composition.close();
   });
 
+  it("refuses an embedding model that does not run on this machine", async () => {
+    const base = selectedEmbeddingConfiguration(temporaryDirectory);
+    const configuration = {
+      ...base,
+      modelDescriptors: base.modelDescriptors.map((descriptor) =>
+        descriptor.role === "embedding" ? { ...descriptor, provider: "elsewhere" } : descriptor,
+      ),
+    };
+    expect(() => createProductionLocalEmbeddingRuntime(configuration)).toThrow(
+      "MEMORY_EMBEDDING_PROVIDER_UNSUPPORTED",
+    );
+  });
+
   it("[I-23] brings no Memory when the closest one is below the relevance threshold", async () => {
-    const configuration = selectedEmbeddingConfiguration(temporaryDirectory);
+    const configuration = selectedEmbeddingConfiguration(
+      temporaryDirectory,
+      await installLocalEmbeddingModel(temporaryDirectory),
+    );
     const basis = (weights: Readonly<Record<number, number>>) =>
-      Array.from({ length: 4096 }, (_value, index) => weights[index] ?? 0);
+      Array.from({ length: LOCAL_EMBEDDING_DIMENSIONS }, (_value, index) => weights[index] ?? 0);
     const vectors: Readonly<Record<string, readonly number[]>> = {
       主人有一个前同事叫陪坤: basis({ 0: 1 }),
-      写到一个pdf文件: basis({ 0: 0.55, 2: Math.sqrt(1 - 0.55 ** 2) }),
+      写到一个pdf文件: basis({ 0: 0.25, 2: Math.sqrt(1 - 0.25 ** 2) }),
       陪坤是谁: basis({ 0: 0.9, 2: Math.sqrt(1 - 0.9 ** 2) }),
     };
     const memoryIndex = inMemoryMemoryIndex();
@@ -545,25 +482,17 @@ describe("production model composition", () => {
       onVectorFailure: () => {},
       egress: testModelEgress(),
       configuration,
-      secretSource: {
-        kind: "macos-keychain",
-        productionSuitable: true,
-        resolve: async () => "fixture-provider-value",
-      },
       index: memoryIndex,
-      fetch: async (_url, init) => {
-        const input = String(JSON.parse(String(init?.body))["input"]);
-        const key = Object.keys(vectors).find((text) => input.endsWith(text));
-        return new Response(
-          JSON.stringify({
-            model: "alibaba/qwen3-embedding-8b",
-            data: [{ index: 0, embedding: key ? vectors[key] : basis({ 3: 1 }) }],
-            usage: { prompt_tokens: 3, total_tokens: 3 },
-          }),
-        );
-      },
+      localRuntime: createProductionLocalEmbeddingRuntime(
+        configuration,
+        embeddingLoaderFor((input) => {
+          const key = Object.keys(vectors).find((text) => input.endsWith(text));
+          return (key === undefined ? undefined : vectors[key]) ?? basis({ 3: 1 });
+        }),
+      ),
     });
     composition.bindEmbeddingBoundary((_request, send) => send(), 1000);
+    await composition.localRuntime.start();
     const memoryId = "memory-former-colleague" as never;
     await composition.projection.upsert({
       memory: {
@@ -597,7 +526,9 @@ describe("production model composition", () => {
     expect((await search("陪坤是谁")).map(({ productMemoryId }) => productMemoryId)).toEqual([
       memoryId,
     ]);
-    expect(composition.projection.minimumSimilarity).toBe(0.6);
+    expect(composition.projection.minimumSimilarity).toBe(
+      JINA_V5_SMALL_INT8_PROFILE.chatMinimumSimilarity,
+    );
     await composition.close();
   });
 
@@ -612,11 +543,6 @@ describe("production model composition", () => {
       ),
     };
     const options = {
-      secretSource: {
-        kind: "macos-keychain" as const,
-        productionSuitable: true,
-        resolve: async () => "fixture-provider-value",
-      },
       index: inMemoryMemoryIndex(),
     };
     await expect(
@@ -1018,9 +944,9 @@ it("propagates Run cancellation and remaining deadline to embedding and retains 
           await boundary(
             {
               identity: "fixture",
-              model: "alibaba/qwen3-embedding-8b",
+              model: LOCAL_EMBEDDING_MODEL,
               input: "query",
-              dimensions: 4096,
+              dimensions: LOCAL_EMBEDDING_DIMENSIONS,
             },
             send,
           );
@@ -1125,9 +1051,9 @@ it("[P3-2] a memory tool search whose Run lost its execution lease while embeddi
           await boundary(
             {
               identity: "fixture",
-              model: "alibaba/qwen3-embedding-8b",
+              model: LOCAL_EMBEDDING_MODEL,
               input: "query",
-              dimensions: 4096,
+              dimensions: LOCAL_EMBEDDING_DIMENSIONS,
             },
             send,
           );
@@ -1209,9 +1135,9 @@ it("drops the automatic memory lookup for the turn when its embedding takes over
           await boundary(
             {
               identity: "fixture",
-              model: "alibaba/qwen3-embedding-8b",
+              model: LOCAL_EMBEDDING_MODEL,
               input: "query",
-              dimensions: 4096,
+              dimensions: LOCAL_EMBEDDING_DIMENSIONS,
             },
             send,
           );
@@ -1251,7 +1177,7 @@ it("drops the automatic memory lookup for the turn when its embedding takes over
   ]);
   expect(permits[0]?.markUnknown).not.toHaveBeenCalled();
   expect(permits[0]?.settle).toHaveBeenCalledWith(
-    expect.objectContaining({ reportedCostMicros: 164, outputTokens: 0 }),
+    expect.objectContaining({ reportedCostMicros: 0, outputTokens: 0 }),
   );
   expect(diagnostics).toEqual([
     { component: "agent-service", event: "memory.embedding_skipped", afterMs: "3000" },
@@ -1293,18 +1219,7 @@ it("gives a slow recall-tool embedding three seconds, then asks once more under 
     )
     .mockImplementationOnce(async (options?: { timeoutMs?: number }) => {
       expect(options?.timeoutMs).toBe(30_000);
-      return {
-        data: [{ index: 0, embedding: Array.from({ length: 4096 }, () => 0.1) }],
-        model: "alibaba/qwen3-embedding-8b",
-        providerMetadata: {
-          gateway: {
-            cost: "0.00000019",
-            generationId: "retry-generation",
-            routing: { finalProvider: "deepinfra" },
-          },
-        },
-        usage: { prompt_tokens: 8, total_tokens: 8 },
-      };
+      return localEmbeddingResponse();
     });
   const memory = createProductionRunMemory({
     configuration,
@@ -1320,9 +1235,9 @@ it("gives a slow recall-tool embedding three seconds, then asks once more under 
         await boundary(
           {
             identity: "fixture",
-            model: "alibaba/qwen3-embedding-8b",
+            model: LOCAL_EMBEDDING_MODEL,
             input: "query",
-            dimensions: 4096,
+            dimensions: LOCAL_EMBEDDING_DIMENSIONS,
           },
           send,
         );
@@ -1352,9 +1267,9 @@ it("gives a slow recall-tool embedding three seconds, then asks once more under 
         await boundary(
           {
             identity: "fixture",
-            model: "alibaba/qwen3-embedding-8b",
+            model: LOCAL_EMBEDDING_MODEL,
             input: "query",
-            dimensions: 4096,
+            dimensions: LOCAL_EMBEDDING_DIMENSIONS,
           },
           send,
         );
@@ -1370,7 +1285,7 @@ it("gives a slow recall-tool embedding three seconds, then asks once more under 
   expect(begin.mock.calls[1]?.[0].logicalSlot).toBe(`${firstSlot}:attempt:2`);
   expect(permits[0]?.markUnknown).not.toHaveBeenCalled();
   expect(permits[0]?.settle).toHaveBeenCalledWith(
-    expect.objectContaining({ reportedCostMicros: 164, outputTokens: 0 }),
+    expect.objectContaining({ reportedCostMicros: 0, outputTokens: 0 }),
   );
   expect(permits[1]?.settle).toHaveBeenCalledTimes(1);
   expect(diagnostics).toEqual([
@@ -1410,18 +1325,7 @@ it("retries only unstarted projection reservations and never repeats an uncertai
     assertActive: async () => {},
     now: () => "2026-09-06T00:00:00.000Z",
   });
-  const send = vi.fn(async () => ({
-    data: [{ index: 0, embedding: Array.from({ length: 4096 }, () => 0.1) }],
-    model: "alibaba/qwen3-embedding-8b",
-    providerMetadata: {
-      gateway: {
-        cost: "0.00000019",
-        generationId: "projection-generation",
-        routing: { finalProvider: "deepinfra" },
-      },
-    },
-    usage: { prompt_tokens: 8, total_tokens: 8 },
-  }));
+  const send = vi.fn(async () => localEmbeddingResponse());
   const project = () =>
     memory.project(
       {
@@ -1436,9 +1340,9 @@ it("retries only unstarted projection reservations and never repeats an uncertai
         await boundary(
           {
             identity: "fixture",
-            model: "alibaba/qwen3-embedding-8b",
+            model: LOCAL_EMBEDDING_MODEL,
             input: "memory",
-            dimensions: 4096,
+            dimensions: LOCAL_EMBEDDING_DIMENSIONS,
           },
           send,
         );
@@ -1496,16 +1400,14 @@ it.each([
       stream(_model: unknown, _context: unknown, options: Record<string, unknown>) {
         streamOptions.push(options);
         return (async function* () {
-          await (options["fetch"] as typeof fetch)(
-            "https://ai-gateway.vercel.sh/v1/chat/completions",
-          );
+          await (options["fetch"] as typeof fetch)("http://127.0.0.1:3425/v1/chat/completions");
           yield {
             type: "done",
             message: {
               role: "assistant",
               content: [{ type: "text", text: "日本今日头条" }],
               api: "openai-completions",
-              provider: "vercel-ai-gateway",
+              provider: "magpie",
               model: primaryModel.model,
               stopReason: reasoning && Number(options["maxTokens"]) < 512 ? "length" : "stop",
               timestamp: Date.now(),
@@ -1537,7 +1439,7 @@ it.each([
       fetch: vi.fn(
         async () =>
           new Response(
-            `data: ${JSON.stringify({ id: "generation:title", model: primaryModel.model, usage: { cost: 0.000001 }, choices: [{ index: 0, delta: { provider_metadata: { gateway: { generationId: "generation:title", routing: { finalProvider: "deepinfra" }, cost: 0.000001 } } } }] })}\n\ndata: [DONE]\n\n`,
+            `data: ${JSON.stringify({ id: "generation:title", model: primaryModel.model, choices: [] })}\n\ndata: [DONE]\n\n`,
             { headers: { "content-type": "text/event-stream" } },
           ),
       ),
@@ -1580,7 +1482,7 @@ it.each([
       );
       expect(permit.markStarted).toHaveBeenCalledTimes(1);
       expect(permit.settle).toHaveBeenCalledWith(
-        expect.objectContaining({ inputTokens: 30, outputTokens: 10, reportedCostMicros: 1 }),
+        expect.objectContaining({ inputTokens: 30, outputTokens: 10 }),
       );
       expect(permit.markUnknown).not.toHaveBeenCalled();
       expect(streamOptions[0]).toMatchObject({
@@ -1594,121 +1496,97 @@ it.each([
   },
 );
 
-it.each([
-  { provider: "magpie", thinkingOff: true, maxTokens: 1024 },
-  { provider: "vercel-ai-gateway", thinkingOff: false, maxTokens: 1024 },
-])(
-  "[I-35] asks Magpie for reasoning effort none on a title and still leaves room for thinking (%o)",
-  async ({ provider, thinkingOff, maxTokens }) => {
-    const adapters = createReferenceAdapterSet();
-    const payloads: unknown[] = [];
-    const streamOptions: Record<string, unknown>[] = [];
-    class TitleRuntime extends RecordingRuntime {
-      override getModel(providerId: string, modelId: string): unknown {
-        const value = super.getModel(providerId, modelId);
-        return value ? { ...(value as Record<string, unknown>), provider: providerId } : undefined;
-      }
-      stream(_model: unknown, _context: unknown, options: Record<string, unknown>) {
-        streamOptions.push(options);
-        const onPayload = options["onPayload"] as ((payload: unknown) => unknown) | undefined;
-        payloads.push(onPayload?.({ model: "m" }));
-        return (async function* () {
-          await (options["fetch"] as typeof fetch)(
-            "https://ai-gateway.vercel.sh/v1/chat/completions",
-          );
-          yield {
-            type: "done",
-            message: {
-              role: "assistant",
-              content: [{ type: "text", text: "日本今日头条" }],
-              api: "openai-completions",
-              provider,
-              model: primaryModel.model,
-              stopReason: "stop",
-              timestamp: Date.now(),
-              usage: {
-                input: 30,
-                output: 10,
-                cacheRead: 0,
-                cacheWrite: 0,
-                totalTokens: 40,
-                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.000001 },
-              },
+it("[I-35] asks Magpie for reasoning effort none on a title and still leaves room for thinking", async () => {
+  const adapters = createReferenceAdapterSet();
+  const payloads: unknown[] = [];
+  const streamOptions: Record<string, unknown>[] = [];
+  class TitleRuntime extends RecordingRuntime {
+    override getModel(providerId: string, modelId: string): unknown {
+      const value = super.getModel(providerId, modelId);
+      return value ? { ...(value as Record<string, unknown>), provider: providerId } : undefined;
+    }
+    stream(_model: unknown, _context: unknown, options: Record<string, unknown>) {
+      streamOptions.push(options);
+      const onPayload = options["onPayload"] as ((payload: unknown) => unknown) | undefined;
+      payloads.push(onPayload?.({ model: "m" }));
+      return (async function* () {
+        await (options["fetch"] as typeof fetch)("http://127.0.0.1:3425/v1/chat/completions");
+        yield {
+          type: "done",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: "日本今日头条" }],
+            api: "openai-completions",
+            provider: "magpie",
+            model: primaryModel.model,
+            stopReason: "stop",
+            timestamp: Date.now(),
+            usage: {
+              input: 30,
+              output: 10,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 40,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.000001 },
             },
-          };
-        })();
-      }
+          },
+        };
+      })();
     }
-    const permit: ModelInvocationPermit = {
-      assertActive: vi.fn(async () => {}),
-      markStarted: vi.fn(async () => {}),
-      releaseReserved: vi.fn(async () => {}),
-      settle: vi.fn(async () => {}),
-      settleRejected: vi.fn(async () => {}),
-      markUnknown: vi.fn(async () => {}),
-    };
-    const begin = vi.fn(async () => ({ disposition: "fresh", permit }));
-    const prepared = compositionOptions(adapters, {
-      runtimeFactory: { create: async () => new TitleRuntime() as unknown as PiModelRuntime },
-      fetch: vi.fn(
-        async () =>
-          new Response(
-            `data: ${JSON.stringify({ id: "generation:title", model: primaryModel.model, usage: { cost: 0.000001 }, choices: [{ index: 0, delta: { provider_metadata: { gateway: { generationId: "generation:title", routing: { finalProvider: "deepinfra" }, cost: 0.000001 } } } }] })}\n\ndata: [DONE]\n\n`,
-            { headers: { "content-type": "text/event-stream" } },
-          ),
-      ),
-    });
-    const composition = createProductionModelComposition({
-      ...prepared.options,
-      descriptors: prepared.options.descriptors.map((descriptor) => {
-        if (descriptor.api !== "openai-completions") return descriptor;
-        const { providerRouting: _routing, ...withoutRouting } = descriptor;
-        return provider === "magpie"
-          ? {
-              ...withoutRouting,
-              reasoning: true,
-              reasoningRequired: false,
-              provider,
-              baseUrl: "http://127.0.0.1:3425/v1",
-            }
-          : { ...descriptor, reasoning: true, reasoningRequired: false };
-      }),
-    });
-    try {
-      const request = {
-        ownerId: prepared.options.ownerId,
-        agentId: prepared.options.agentId,
-        runId: "run:title-thinking",
-        threadId: "thread:title-thinking",
-        modelRef: primaryModel.ref,
-        dataClassification: "private",
-        systemInstructionRef: "disclosure:title",
-        correlationId: "title:thinking",
-      };
-      const gate = {
-        context: { ownerId: request.ownerId, agentId: request.agentId, runId: request.runId },
-        begin,
-      };
-      expect(
-        await composition.generateTitle?.(
-          request as never,
-          "Generate a short title",
-          gate as never,
+  }
+  const permit: ModelInvocationPermit = {
+    assertActive: vi.fn(async () => {}),
+    markStarted: vi.fn(async () => {}),
+    releaseReserved: vi.fn(async () => {}),
+    settle: vi.fn(async () => {}),
+    settleRejected: vi.fn(async () => {}),
+    markUnknown: vi.fn(async () => {}),
+  };
+  const begin = vi.fn(async () => ({ disposition: "fresh", permit }));
+  const prepared = compositionOptions(adapters, {
+    runtimeFactory: { create: async () => new TitleRuntime() as unknown as PiModelRuntime },
+    fetch: vi.fn(
+      async () =>
+        new Response(
+          `data: ${JSON.stringify({ id: "generation:title", model: primaryModel.model, choices: [] })}\n\ndata: [DONE]\n\n`,
+          { headers: { "content-type": "text/event-stream" } },
         ),
-      ).toBe("日本今日头条");
-      expect(streamOptions[0]).toMatchObject({ maxTokens });
-      const rewritten = payloads[0] as Record<string, unknown> | undefined;
-      if (thinkingOff) {
-        expect(rewritten).toMatchObject({ reasoning_effort: "none" });
-        expect(rewritten?.["thinking"]).toBeUndefined();
-      } else {
-        expect(rewritten?.["reasoning_effort"]).toBeUndefined();
-      }
-    } finally {
-      await composition.close();
-    }
-  },
-);
+    ),
+  });
+  const composition = createProductionModelComposition({
+    ...prepared.options,
+    descriptors: prepared.options.descriptors.map((descriptor) => ({
+      ...descriptor,
+      reasoning: true,
+      reasoningRequired: false,
+    })),
+  });
+  try {
+    const request = {
+      ownerId: prepared.options.ownerId,
+      agentId: prepared.options.agentId,
+      runId: "run:title-thinking",
+      threadId: "thread:title-thinking",
+      modelRef: primaryModel.ref,
+      dataClassification: "private",
+      systemInstructionRef: "disclosure:title",
+      correlationId: "title:thinking",
+    };
+    const gate = {
+      context: { ownerId: request.ownerId, agentId: request.agentId, runId: request.runId },
+      begin,
+    };
+    expect(
+      await composition.generateTitle?.(request as never, "Generate a short title", gate as never),
+    ).toBe("日本今日头条");
+    expect(streamOptions[0]).toMatchObject({ maxTokens: 1024 });
+    const rewritten = payloads[0] as Record<string, unknown> | undefined;
+    expect(rewritten).toMatchObject({ reasoning_effort: "none" });
+    expect(rewritten?.["thinking"]).toBeUndefined();
+  } finally {
+    await composition.close();
+  }
+});
 
 it.each([
   { upstream: "reads only reasoning_effort none, as Magpie does for Claude", thinksTokens: 900 },
@@ -1735,9 +1613,7 @@ it.each([
         const budget = options["maxTokens"] as number;
         const truncated = !thinkingOff && budget <= thinksTokens;
         return (async function* () {
-          await (options["fetch"] as typeof fetch)(
-            "https://ai-gateway.vercel.sh/v1/chat/completions",
-          );
+          await (options["fetch"] as typeof fetch)("http://127.0.0.1:3425/v1/chat/completions");
           yield {
             type: "done",
             message: {
@@ -1775,26 +1651,18 @@ it.each([
       fetch: vi.fn(
         async () =>
           new Response(
-            `data: ${JSON.stringify({ id: "generation:title", model: primaryModel.model, usage: { cost: 0.000001 }, choices: [{ index: 0, delta: { provider_metadata: { gateway: { generationId: "generation:title", routing: { finalProvider: "deepinfra" }, cost: 0.000001 } } } }] })}\n\ndata: [DONE]\n\n`,
+            `data: ${JSON.stringify({ id: "generation:title", model: primaryModel.model, choices: [] })}\n\ndata: [DONE]\n\n`,
             { headers: { "content-type": "text/event-stream" } },
           ),
       ),
     });
     const composition = createProductionModelComposition({
       ...prepared.options,
-      descriptors: prepared.options.descriptors.map((descriptor) => {
-        if (descriptor.api !== "openai-completions") return descriptor;
-        const { providerRouting: _routing, ...withoutRouting } = descriptor;
-        return provider === "magpie"
-          ? {
-              ...withoutRouting,
-              reasoning: true,
-              reasoningRequired: false,
-              provider,
-              baseUrl: "http://127.0.0.1:3425/v1",
-            }
-          : { ...descriptor, reasoning: true, reasoningRequired: false };
-      }),
+      descriptors: prepared.options.descriptors.map((descriptor) => ({
+        ...descriptor,
+        reasoning: true,
+        reasoningRequired: false,
+      })),
     });
     try {
       const request = {
@@ -1837,9 +1705,7 @@ it("retries an auxiliary text call once when the model answers with a tool call 
       calls += 1;
       const first = calls === 1;
       return (async function* () {
-        await (options["fetch"] as typeof fetch)(
-          "https://ai-gateway.vercel.sh/v1/chat/completions",
-        );
+        await (options["fetch"] as typeof fetch)("http://127.0.0.1:3425/v1/chat/completions");
         yield {
           type: "done",
           message: {
@@ -1848,7 +1714,7 @@ it("retries an auxiliary text call once when the model answers with a tool call 
               ? [{ type: "toolCall", id: "call_1", name: "bash", arguments: {} }]
               : [{ type: "text", text: "日本今日头条" }],
             api: "openai-completions",
-            provider: "vercel-ai-gateway",
+            provider: "magpie",
             model: primaryModel.model,
             stopReason: first ? "toolUse" : "stop",
             timestamp: Date.now(),
@@ -1879,7 +1745,7 @@ it("retries an auxiliary text call once when the model answers with a tool call 
     fetch: vi.fn(
       async () =>
         new Response(
-          `data: ${JSON.stringify({ id: "generation:title", model: primaryModel.model, usage: { cost: 0.000001 }, choices: [{ index: 0, delta: { provider_metadata: { gateway: { generationId: "generation:title", routing: { finalProvider: "deepinfra" }, cost: 0.000001 } } } }] })}\n\ndata: [DONE]\n\n`,
+          `data: ${JSON.stringify({ id: "generation:title", model: primaryModel.model, choices: [] })}\n\ndata: [DONE]\n\n`,
           { headers: { "content-type": "text/event-stream" } },
         ),
     ),
@@ -1924,16 +1790,14 @@ it("[PG-12] judges mail through the selected Pi transport with its own invocatio
     stream(_model: unknown, _context: unknown, options: Record<string, unknown>) {
       streamOptions.push(options);
       return (async function* () {
-        await (options["fetch"] as typeof fetch)(
-          "https://ai-gateway.vercel.sh/v1/chat/completions",
-        );
+        await (options["fetch"] as typeof fetch)("http://127.0.0.1:3425/v1/chat/completions");
         yield {
           type: "done",
           message: {
             role: "assistant",
             content: [{ type: "text", text: '{"items":[]}' }],
             api: "openai-completions",
-            provider: "vercel-ai-gateway",
+            provider: "magpie",
             model: primaryModel.model,
             stopReason: "stop",
             timestamp: Date.now(),
@@ -1955,7 +1819,7 @@ it("[PG-12] judges mail through the selected Pi transport with its own invocatio
     fetch: vi.fn(
       async () =>
         new Response(
-          `data: ${JSON.stringify({ id: "generation:mail", model: primaryModel.model, usage: { cost: 0.000002 }, choices: [{ index: 0, delta: { provider_metadata: { gateway: { generationId: "generation:mail", routing: { finalProvider: "deepinfra" }, cost: 0.000002 } } } }] })}\n\ndata: [DONE]\n\n`,
+          `data: ${JSON.stringify({ id: "generation:mail", model: primaryModel.model, choices: [] })}\n\ndata: [DONE]\n\n`,
           { headers: { "content-type": "text/event-stream" } },
         ),
     ),
@@ -1999,7 +1863,7 @@ it("[PG-12] judges mail through the selected Pi transport with its own invocatio
       (await prepared.options.handles.inspectHandle(handleRef ?? ""))?.revokedAt,
     ).not.toBeNull();
     expect(output).toBe('{"items":[]}');
-    expect(costMicros).toBe(2);
+    expect(costMicros).toBe(138);
     expect(streamOptions[0]).toMatchObject({ maxTokens: 4096, timeoutMs: 60_000, maxRetries: 0 });
   } finally {
     await composition.close();
@@ -2079,9 +1943,9 @@ function embeddingAccountingFixture(mode: "query" | "projection", response: unkn
     return boundary(
       {
         identity: "fixture",
-        model: "alibaba/qwen3-embedding-8b",
+        model: LOCAL_EMBEDDING_MODEL,
         input: "memory",
-        dimensions: 4096,
+        dimensions: LOCAL_EMBEDDING_DIMENSIONS,
       },
       send,
     );
@@ -2135,28 +1999,9 @@ function embeddingAccountingFixture(mode: "query" | "projection", response: unkn
   };
 }
 
-function gatewayEmbeddingResponse(cost: unknown = "0.000077") {
-  return {
-    model: "alibaba/qwen3-embedding-8b",
-    data: [{ index: 0, embedding: Array.from({ length: 4096 }, () => 0.1) }],
-    usage: { prompt_tokens: 8, total_tokens: 8 },
-    providerMetadata: {
-      gateway: {
-        generationId: "embedding-generation",
-        routing: { finalProvider: "deepinfra" },
-        cost,
-      },
-    },
-  };
-}
-
 for (const mode of ["query", "projection"] as const) {
-  it.each([
-    [0, 0],
-    ["0.00000019", 1],
-    ["0.000077", 77],
-  ])("[R2-L5] settles embedding %s as %s actual micros for " + mode, async (cost, micros) => {
-    const fixture = embeddingAccountingFixture(mode, gatewayEmbeddingResponse(cost));
+  it(`[R2-L5] settles a local embedding at no cost for ${mode}`, async () => {
+    const fixture = embeddingAccountingFixture(mode, localEmbeddingResponse());
     await fixture.run();
     expect(fixture.send).toHaveBeenCalledTimes(1);
     expect(fixture.ledger.markStarted).toHaveBeenCalledTimes(1);
@@ -2167,88 +2012,42 @@ for (const mode of ["query", "projection"] as const) {
         outputTokens: 0,
         cacheReadTokens: 0,
         cacheWriteTokens: 0,
-        reportedCostMicros: micros,
+        reportedCostMicros: 0,
       });
     } else {
       expect(fixture.budget.settle).toHaveBeenCalledWith(
-        expect.objectContaining({ actualCostMicros: micros }),
+        expect.objectContaining({ actualCostMicros: 0 }),
       );
     }
   });
 
   it.each([
-    { name: "missing gateway", change: { providerMetadata: undefined } },
+    { name: "missing runtime", change: { providerMetadata: undefined } },
     {
-      name: "missing cost",
-      change: {
-        providerMetadata: {
-          gateway: { generationId: "generation", routing: { finalProvider: "deepinfra" } },
-        },
-      },
+      name: "another runtime",
+      change: { providerMetadata: { local: { runtime: "somewhere-else" } } },
     },
     {
-      name: "negative cost",
-      change: {
-        providerMetadata: {
-          gateway: {
-            generationId: "generation",
-            routing: { finalProvider: "deepinfra" },
-            cost: "-0.1",
-          },
-        },
-      },
+      name: "a price",
+      change: { usage: { prompt_tokens: 8, total_tokens: 8, cost: 0.0000771 } },
     },
-    {
-      name: "unsafe cost",
-      change: {
-        providerMetadata: {
-          gateway: {
-            generationId: "generation",
-            routing: { finalProvider: "deepinfra" },
-            cost: "9007199254.7409910001",
-          },
-        },
-      },
-    },
-    {
-      name: "boolean cost",
-      change: {
-        providerMetadata: {
-          gateway: {
-            generationId: "generation",
-            routing: { finalProvider: "deepinfra" },
-            cost: false,
-          },
-        },
-      },
-    },
-    {
-      name: "missing generation",
-      change: {
-        providerMetadata: { gateway: { routing: { finalProvider: "deepinfra" }, cost: "0.1" } },
-      },
-    },
-    {
-      name: "missing provider",
-      change: { providerMetadata: { gateway: { generationId: "generation", cost: "0.1" } } },
-    },
+    { name: "no price", change: { usage: { prompt_tokens: 8, total_tokens: 8 } } },
     { name: "model drift", change: { model: "another-embedding" } },
     { name: "conflicting token totals", change: { usage: { prompt_tokens: 8, total_tokens: 7 } } },
     { name: "missing total", change: { usage: { prompt_tokens: 8 } } },
     { name: "invalid total", change: { usage: { prompt_tokens: 8, total_tokens: Number.NaN } } },
-    {
-      name: "conflicting optional fee",
-      change: { usage: { prompt_tokens: 8, total_tokens: 8, cost: "0.0000771" } },
-    },
-    {
-      name: "invalid optional fee",
-      change: { usage: { prompt_tokens: 8, total_tokens: 8, cost: null } },
-    },
     { name: "missing vector", change: { data: [] } },
     { name: "wrong dimensions", change: { data: [{ index: 0, embedding: [0.1] }] } },
     {
       name: "nonfinite vector",
-      change: { data: [{ index: 0, embedding: Array.from({ length: 4096 }, () => Number.NaN) }] },
+      change: {
+        data: [
+          {
+            index: 0,
+            embedding: Array.from({ length: LOCAL_EMBEDDING_DIMENSIONS }, () => Number.NaN),
+          },
+        ],
+      },
     },
   ])(
     mode === "query"
@@ -2256,7 +2055,7 @@ for (const mode of ["query", "projection"] as const) {
       : "[R2-L5] retains unknown embedding $name for projection",
     async ({ change }) => {
       const fixture = embeddingAccountingFixture(mode, {
-        ...gatewayEmbeddingResponse(),
+        ...localEmbeddingResponse(),
         ...change,
       });
       await expect(fixture.run()).rejects.toThrow();
@@ -2277,10 +2076,10 @@ for (const mode of ["query", "projection"] as const) {
 }
 
 it("[R2-L5] retains unknown embedding when cancellation occurs before final settlement", async () => {
-  const fixture = embeddingAccountingFixture("query", gatewayEmbeddingResponse());
+  const fixture = embeddingAccountingFixture("query", localEmbeddingResponse());
   fixture.send.mockImplementation(async () => {
     fixture.controller.abort(new Error("RUN_CANCELLED"));
-    return gatewayEmbeddingResponse();
+    return localEmbeddingResponse();
   });
   await expect(fixture.run()).rejects.toThrow("RUN_CANCELLED");
   expect(fixture.permit.markUnknown).toHaveBeenCalledTimes(1);
@@ -2290,7 +2089,7 @@ it("[R2-L5] retains unknown embedding when cancellation occurs before final sett
 it.each(["cancel", "deadline"] as const)(
   "[R2-L5][P3-2] keeps a cancelled chat embedding unknown and settles a late one at the estimate when %s occurs during the final authority check",
   async (ending) => {
-    const fixture = embeddingAccountingFixture("query", gatewayEmbeddingResponse());
+    const fixture = embeddingAccountingFixture("query", localEmbeddingResponse());
     fixture.permit.assertActive
       .mockImplementationOnce(async () => undefined)
       .mockImplementationOnce(async () => {
@@ -2316,7 +2115,7 @@ it.each(["cancel", "deadline"] as const)(
 
 it("[P3-2] keeps the embedding error and marks the call unknown when settling a failed chat embedding fails", async () => {
   const fixture = embeddingAccountingFixture("query", {
-    ...gatewayEmbeddingResponse(),
+    ...localEmbeddingResponse(),
     data: [],
   });
   fixture.permit.settle.mockRejectedValueOnce(new Error("SETTLE_REFUSED"));
@@ -2335,7 +2134,7 @@ it("[P3-2] keeps the embedding error and marks the call unknown when settling a 
 
 it("[P3-2] keeps the embedding error when marking a failed projection embedding unknown fails", async () => {
   const fixture = embeddingAccountingFixture("projection", {
-    ...gatewayEmbeddingResponse(),
+    ...localEmbeddingResponse(),
     data: [],
   });
   fixture.budget.markUnknown.mockRejectedValueOnce(new Error("UNKNOWN_REFUSED"));
@@ -2352,7 +2151,7 @@ it("[P3-2] keeps the embedding error when marking a failed projection embedding 
 
 it("[P3-2] keeps the embedding error when both settling and marking a failed chat embedding unknown fail", async () => {
   const fixture = embeddingAccountingFixture("query", {
-    ...gatewayEmbeddingResponse(),
+    ...localEmbeddingResponse(),
     data: [],
   });
   fixture.permit.settle.mockRejectedValueOnce(new Error("SETTLE_REFUSED"));
@@ -2372,8 +2171,7 @@ async function sensitiveInterceptionRepository(ownerId: string, agentId: string)
   const stateRoot = path.join(temporaryDirectory, "sensitive-state");
   const databasePath = path.join(stateRoot, "data", "product.sqlite");
   await mkdir(path.dirname(databasePath), { recursive: true });
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   const at = "2026-11-06T00:00:00.000Z";
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   database
@@ -2436,17 +2234,17 @@ it("[SI-2] files what an action review masked under its run's conversation, even
       options: Record<string, unknown>,
     ) {
       return (async function* () {
-        await (options["fetch"] as typeof fetch)(
-          "https://ai-gateway.vercel.sh/v1/chat/completions",
-          { method: "POST", body: JSON.stringify({ messages: context.messages }) },
-        );
+        await (options["fetch"] as typeof fetch)("http://127.0.0.1:3425/v1/chat/completions", {
+          method: "POST",
+          body: JSON.stringify({ messages: context.messages }),
+        });
         yield {
           type: "done",
           message: {
             role: "assistant",
             content: [{ type: "text", text: "{}" }],
             api: "openai-completions",
-            provider: "vercel-ai-gateway",
+            provider: "magpie",
             model: primaryModel.model,
             stopReason: "stop",
             timestamp: Date.now(),
@@ -2495,7 +2293,7 @@ it("[SI-2] files what an action review masked under its run's conversation, even
     fetch: vi.fn(async (_input: unknown, init?: RequestInit) => {
       sent.push(typeof init?.body === "string" ? init.body : "");
       return new Response(
-        `data: ${JSON.stringify({ id: "generation:review", model: primaryModel.model, usage: { cost: 0.000001 }, choices: [{ index: 0, delta: { provider_metadata: { gateway: { generationId: "generation:review", routing: { finalProvider: "deepinfra" }, cost: 0.000001 } } } }] })}\n\ndata: [DONE]\n\n`,
+        `data: ${JSON.stringify({ id: "generation:review", model: primaryModel.model, choices: [] })}\n\ndata: [DONE]\n\n`,
         { headers: { "content-type": "text/event-stream" } },
       );
     }) as never,

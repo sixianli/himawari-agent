@@ -4,7 +4,7 @@ import path from "node:path";
 import { createRunId } from "@himawari-agent/domain";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { ANY_PUBLIC_SITE } from "@himawari-agent/runtime-sandbox/computers";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { BrowserToolError } from "../../apps/agent-service/src/production-browser-tools.js";
 import {
   approveThenUse,
@@ -16,16 +16,25 @@ import {
   installBrowserToolHarness,
   pendingCount,
   refOf,
+  stepFinding,
   use,
 } from "../fixtures/browser-tool-harness.ts";
 import { RUN_ID } from "../fixtures/sqlite-capability-invocation-fixture.js";
 
 installBrowserToolHarness();
 
+const NOT_JUDGED = stepFinding.of;
+const HARMLESS: typeof stepFinding.of = () => ({ confirmed: false, outsideEffect: "none" });
+
+afterEach(() => {
+  stepFinding.of = NOT_JUDGED;
+});
+
 describe("browser tool on real sites in the owner's own computer", () => {
   it(
     "searches a real site after the owner allows it, and keeps the site's cookies on the owner's disk across a restart",
     async () => {
+      stepFinding.of = HARMLESS;
       const opened = await approveThenUse(
         call("call:wiki-open", {
           action: "open",
@@ -80,6 +89,7 @@ describe("browser tool on real sites in the owner's own computer", () => {
   it(
     "refuses a link to a site the owner has not allowed: the proxy blocks it and the tool says which site",
     async () => {
+      stepFinding.of = HARMLESS;
       await approveThenUse(
         call("call:example-open", {
           action: "open",

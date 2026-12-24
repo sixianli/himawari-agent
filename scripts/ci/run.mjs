@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   statSync,
@@ -28,7 +29,7 @@ import {
 } from "./contracts.mjs";
 import { prepareCoverageComparison, retainComparisonEvidence } from "./coverage-comparison.mjs";
 import { coverageProjects, strategyDigest, validateCoveragePolicy } from "./coverage-model.mjs";
-import { execute, sumCounts, vitestCounts } from "./execute.mjs";
+import { execute, slowestCases, sumCounts, vitestCounts } from "./execute.mjs";
 import { startHostLoad } from "./host-load.mjs";
 import { isolatedEnvironment, verifyInstalledTools } from "./install-tools.mjs";
 import { signalTraceVariable } from "./kernel-evidence.mjs";
@@ -155,6 +156,7 @@ export async function runCheck({
   const details = {
     commands: [],
     failures: [],
+    slowestCases: [],
     scope: hosted ? "hosted-policy-member" : "local-platform-evidence",
   };
   const files = [];
@@ -277,7 +279,11 @@ export async function runCheck({
         files.push({ path: filename, kind: "json" }, { path: junit, kind: "junit" });
         let counts;
         await reportedTestCommand(`vitest-${id}`, args, id, () => {
-          counts = vitestCounts(readJson(filename));
+          const report = readJson(filename);
+          counts = vitestCounts(report);
+          details.slowestCases.push(
+            ...slowestCases(report).map((slow) => ({ project: id, ...slow })),
+          );
           result.projects.push({ id, counts });
           result.counts = sumCounts(result.projects);
         });
@@ -469,6 +475,7 @@ export async function runCheck({
           }),
         );
         result.projects.push(...outcome.projects);
+        details.slowestCases.push(...outcome.slowestCases);
         result.counts = sumCounts(result.projects);
         for (const report of outcome.reports) if (report.kind !== "artifact") files.push(report);
         if (outcome.exitCode !== 0) {
@@ -592,6 +599,22 @@ export function failureLines(result, details) {
   ].map((line) => redactText(line));
 }
 
+export function slowestStepsLine(directory) {
+  const log = path.join(directory, "check.log");
+  if (!existsSync(log)) return [];
+  return readFileSync(log, "utf8")
+    .split("\n")
+    .filter((line) => line.startsWith("CHECK_SLOWEST "))
+    .slice(-1)
+    .map((line) => redactText(line));
+}
+
+export function slowestCaseLines(details) {
+  return (details?.slowestCases ?? []).map(({ project, milliseconds, file, title }) =>
+    redactText(`CI_TEST_SLOWEST ${project} ${milliseconds}ms ${file}::${title}`),
+  );
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const args = parseArguments(argv, [
     "--check",
@@ -632,9 +655,15 @@ export async function main(argv = process.argv.slice(2)) {
   process.stdout.write(
     `${result.checkId}/${result.matrixKey}: ${result.status} (${result.counts.passed} passed, ${result.counts.failed} failed)\n`,
   );
-  const detailsPath = path.join(outputPath(args["--output"]), "details.json");
+  const directory = outputPath(args["--output"]);
+  const detailsPath = path.join(directory, "details.json");
   const details = existsSync(detailsPath) ? readJson(detailsPath) : null;
-  for (const line of failureLines(result, details)) process.stdout.write(`${line}\n`);
+  for (const line of [
+    ...slowestStepsLine(directory),
+    ...slowestCaseLines(details),
+    ...failureLines(result, details),
+  ])
+    process.stdout.write(`${line}\n`);
   process.exitCode = result.exitCode;
   return result;
 }
