@@ -2391,6 +2391,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
       .sort(),
   ).toEqual([
     "app_action",
+    "background_job_tell",
     "browser",
     "chat_deletion_offer",
     "condition_task_cancel",

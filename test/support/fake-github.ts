@@ -37,6 +37,10 @@ interface FakePull {
   readonly created_at: string;
   state: "open" | "closed";
   merged_at: string | null;
+  merged_by: { readonly login: string; readonly type: "User" | "Bot" } | null;
+  sha: string;
+  merge_commit_sha: string | null;
+  queued: boolean;
   readonly comments: FakeComment[];
 }
 
@@ -45,6 +49,9 @@ interface FakeRepository {
   readonly private: boolean;
   readonly directory: string;
   readonly pulls: FakePull[];
+  readonly madeByGithub: Set<string>;
+  mergeQueue: boolean;
+  refuseMerge: string | null;
   readonly hooks: { readonly id: number; config: Record<string, string>; events: string[] }[];
 }
 
@@ -52,12 +59,20 @@ export interface FakeGithub {
   readonly origin: string;
   readonly app: GithubApp;
   readonly requests: string[];
-  checks: (commit: string, repository: string) => readonly FakeCheck[];
+  checks: (
+    commit: string,
+    repository: string,
+  ) => readonly FakeCheck[] | Promise<readonly FakeCheck[]>;
   down: boolean;
+  notify: ((fullName: string) => Promise<unknown>) | undefined;
   repository(fullName: string): FakeRepository | undefined;
   add(fullName: string, files?: Readonly<Record<string, string>>): Promise<FakeRepository>;
   gitUrl(fullName: string): string;
   openPull(fullName: string): string;
+  git(fullName: string, ...args: string[]): Promise<string>;
+  mergeQueued(fullName: string, number: number): Promise<void>;
+  mergeByHand(fullName: string, number: number): Promise<void>;
+  files(fullName: string, commit: string): Promise<readonly string[]>;
   close(): Promise<void>;
 }
 
@@ -99,22 +114,155 @@ export async function fakeGithub(): Promise<FakeGithub> {
       "first",
     ]);
     await run("git", ["-C", seed, "push", "-q", directory, "main"]);
-    const repository = { fullName, private: true, directory, pulls: [], hooks: [] };
+    const repository = {
+      fullName,
+      private: true,
+      directory,
+      pulls: [],
+      hooks: [],
+      madeByGithub: new Set<string>(),
+      mergeQueue: false,
+      refuseMerge: null,
+    };
     repositories.set(fullName.toLowerCase(), repository);
     return repository;
   };
   const commitOf = async (repository: FakeRepository, ref: string) =>
     (await run("git", ["-C", repository.directory, "rev-parse", ref])).stdout.trim();
+  const inside = async (repository: FakeRepository, ...args: string[]) =>
+    (
+      await run("git", [
+        "-C",
+        repository.directory,
+        "-c",
+        "user.name=GitHub",
+        "-c",
+        "user.email=noreply@github.com",
+        ...args,
+      ])
+    ).stdout.trim();
+  const merged = async (repository: FakeRepository, onto: string, other: string) => {
+    const tree = await inside(repository, "merge-tree", "--write-tree", onto, other).catch(
+      () => null,
+    );
+    if (tree === null) return null;
+    const commit = await inside(
+      repository,
+      "commit-tree",
+      tree,
+      "-p",
+      onto,
+      "-p",
+      other,
+      "-m",
+      `Merge ${other.slice(0, 7)}`,
+    );
+    repository.madeByGithub.add(commit);
+    return commit;
+  };
+  const refresh = async (repository: FakeRepository, pull: FakePull) => {
+    if (pull.state === "open") pull.sha = await commitOf(repository, `refs/heads/${pull.head}`);
+  };
+  const change = async (
+    repository: FakeRepository,
+    pull: FakePull,
+    tail: string,
+    body: Record<string, unknown>,
+    by: FakePull["merged_by"] = { login: "himawari-projects[bot]", type: "Bot" },
+  ): Promise<readonly [status: number, body?: unknown]> => {
+    await refresh(repository, pull);
+    const main = await commitOf(repository, "refs/heads/main");
+    if (tail === "update-branch") {
+      if (body["expected_head_sha"] !== pull.sha) return [422, { message: "head moved" }];
+      const commit = await merged(repository, pull.sha, main);
+      if (commit === null) return [422, { message: "merge conflict" }];
+      await inside(repository, "update-ref", `refs/heads/${pull.head}`, commit);
+      return [202, {}];
+    }
+    if (repository.refuseMerge !== null) return [405, { message: repository.refuseMerge }];
+    if (body["sha"] !== pull.sha) return [409, { message: "Head branch was modified." }];
+    const commit = await merged(repository, main, pull.sha);
+    if (commit === null) return [405, { message: "Pull Request is not mergeable" }];
+    await inside(repository, "update-ref", "refs/heads/main", commit);
+    pull.state = "closed";
+    pull.merged_at = iso();
+    pull.merged_by = by;
+    pull.merge_commit_sha = commit;
+    return [200, { sha: commit, merged: true }];
+  };
+  const act = async (
+    repository: FakeRepository,
+    ...asked: Parameters<typeof change> extends [unknown, ...infer Rest] ? Rest : never
+  ): ReturnType<typeof change> => {
+    const answer = await change(repository, ...asked);
+    if (answer[0] < 300 && repository.hooks.length > 0)
+      setImmediate(() => void fake.notify?.(repository.fullName).catch(() => undefined));
+    return answer;
+  };
+  const about = async (
+    repository: FakeRepository,
+    rest: string,
+  ): Promise<readonly [status: number, body?: unknown] | undefined> => {
+    const [, from, to] = /^\/compare\/([^.]+)\.\.\.([^.]+)$/u.exec(rest) ?? [];
+    if (from && to) {
+      const count = async (range: string) =>
+        Number(await inside(repository, "rev-list", "--count", range));
+      const listed = await inside(
+        repository,
+        "log",
+        "--reverse",
+        "--format=%H %s",
+        `${from}..${to}`,
+      );
+      return [
+        200,
+        {
+          ahead_by: await count(`${from}..${to}`),
+          behind_by: await count(`${to}..${from}`),
+          commits: listed
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => ({ sha: line.slice(0, 40), commit: { message: line.slice(41) } })),
+        },
+      ];
+    }
+    const [, ref] = /^\/commits\/([^/]+)$/u.exec(rest) ?? [];
+    if (ref) {
+      const [sha = "", ...parents] = (
+        await inside(repository, "log", "-1", "--format=%H %P", ref)
+      ).split(" ");
+      const own = repository.madeByGithub.has(sha);
+      return [
+        200,
+        {
+          sha,
+          parents: parents.map((parent) => ({ sha: parent })),
+          committer: { login: own ? "web-flow" : "someone" },
+          commit: { verification: { verified: own } },
+        },
+      ];
+    }
+    if (rest === "/rules/branches/main")
+      return [200, repository.mergeQueue ? [{ type: "merge_queue" }] : []];
+    return undefined;
+  };
   const shown = async (repository: FakeRepository, pull: FakePull) => ({
     number: pull.number,
+    node_id: `${repository.fullName}#${pull.number}`,
+    merge_commit_sha: pull.merge_commit_sha,
+    mergeable:
+      pull.state === "open"
+        ? (await merged(repository, "refs/heads/main", `refs/heads/${pull.head}`)) !== null
+        : null,
     title: pull.title,
     state: pull.state,
     merged_at: pull.merged_at,
+    merged_by: pull.merged_by,
     created_at: pull.created_at,
     html_url: `https://github.com/${repository.fullName}/pull/${pull.number}`,
     head: {
       ref: pull.head,
-      sha: await commitOf(repository, `refs/heads/${pull.head}`),
+      sha: pull.sha,
       repo: { full_name: repository.fullName },
     },
     base: { ref: pull.base },
@@ -215,6 +363,17 @@ export async function fakeGithub(): Promise<FakeGithub> {
       await add(fullName);
       return [201, { full_name: fullName, default_branch: "main" }];
     }
+    if (target === "POST /graphql") {
+      const { pull: id, head } = body["variables"] as { pull: string; head?: string };
+      const [fullName = "", number] = id.split("#");
+      const pull = repositories
+        .get(fullName.toLowerCase())
+        ?.pulls.find((one) => String(one.number) === number);
+      if (!pull) return [200, { errors: [{ message: "not found" }] }];
+      if (head === undefined) return [200, { data: { node: { isInMergeQueue: pull.queued } } }];
+      pull.queued = true;
+      return [200, { data: { enqueuePullRequest: { mergeQueueEntry: { position: 1 } } } }];
+    }
     const [, owner, name, rest = ""] =
       /^\/repos\/([^/]+)\/([^/]+)(\/.*)?$/u.exec(url.pathname) ?? [];
     const repository = repositories.get(`${owner}/${name}`.toLowerCase());
@@ -230,27 +389,48 @@ export async function fakeGithub(): Promise<FakeGithub> {
       repository.hooks.push(hook);
       return [201, hook];
     }
+    if (rest === "/git/refs" && method === "POST") {
+      await inside(repository, "update-ref", String(body["ref"]), String(body["sha"]));
+      return [201, {}];
+    }
+    const [, gone] = /^\/git\/(refs\/heads\/.+)$/u.exec(rest) ?? [];
+    if (gone && method === "DELETE") {
+      await inside(repository, "update-ref", "-d", decodeURIComponent(gone));
+      return [204];
+    }
+    const found = method === "GET" ? await about(repository, rest) : undefined;
+    if (found) return found;
+    for (const one of repository.pulls) await refresh(repository, one);
     if (rest === "/pulls" && method === "GET")
       return [
         200,
         await Promise.all(repository.pulls.toReversed().map((pull) => shown(repository, pull))),
       ];
-    const [, kind, number, tail] = /^\/(pulls|issues)\/(\d+)(?:\/(\w+))?$/u.exec(rest) ?? [];
+    const [, kind, number, tail] = /^\/(pulls|issues)\/(\d+)(?:\/([\w-]+))?$/u.exec(rest) ?? [];
     const pull = repository.pulls.find((one) => String(one.number) === number);
     if (kind && !pull) return [404];
     if (pull) {
       if (tail === undefined) return [200, await shown(repository, pull)];
+      if (method === "PUT") return act(repository, pull, tail, body);
+      if (tail === "files")
+        return [
+          200,
+          (await inside(repository, "diff", "--name-only", `refs/heads/main...${pull.sha}`))
+            .split("\n")
+            .filter(Boolean)
+            .map((filename) => ({ filename })),
+        ];
       const since = url.searchParams.get("since");
       return [
         200,
         said(pull, tail === "reviews" ? "reviews" : (kind as "issues" | "pulls"), since),
       ];
     }
-    const [, about, id] =
+    const [, asked, id] =
       /^\/(actions\/jobs|check-runs)\/(\d+)(?:\/annotations)?$/u.exec(rest) ?? [];
     const check = ran[Number(id) - 1];
     if (check)
-      return about === "check-runs"
+      return asked === "check-runs"
         ? [200, check.neverStarted ? [{ message: check.neverStarted }] : []]
         : [
             200,
@@ -265,16 +445,16 @@ export async function fakeGithub(): Promise<FakeGithub> {
       : [
           200,
           {
-            check_runs: fake
-              .checks(commit, repository.fullName)
-              .map(({ neverStarted, ...shownCheck }) => ({
+            check_runs: (await fake.checks(commit, repository.fullName)).map(
+              ({ neverStarted, ...shownCheck }) => ({
                 id: ran.push({ ...shownCheck, ...(neverStarted ? { neverStarted } : {}) }),
                 app: { slug: "github-actions" },
                 status: "completed",
                 conclusion: neverStarted ? "failure" : "success",
                 html_url: `https://github.com/${repository.fullName}/actions/runs/1`,
                 ...shownCheck,
-              })),
+              }),
+            ),
           },
         ];
   };
@@ -292,17 +472,22 @@ export async function fakeGithub(): Promise<FakeGithub> {
         if (opened) {
           const repository = repositories.get(opened.toLowerCase());
           if (!repository) return [404];
+          const head = String(body["head"]);
+          const sha = await commitOf(repository, `refs/heads/${head}`);
           const pull: FakePull = {
             number: repository.pulls.length + 1,
-            head: String(body["head"]),
+            head,
             base: "main",
             title: String(body["title"]),
             created_at: iso(),
             state: "open",
             merged_at: null,
+            merged_by: null,
+            sha,
+            merge_commit_sha: null,
+            queued: false,
             comments: [],
           };
-          await commitOf(repository, `refs/heads/${pull.head}`);
           repository.pulls.push(pull);
           return [201, { number: pull.number }];
         }
@@ -335,10 +520,27 @@ export async function fakeGithub(): Promise<FakeGithub> {
     requests,
     checks: () => [{ name: "test" }],
     down: false,
+    notify: undefined,
     repository: (fullName) => repositories.get(fullName.toLowerCase()),
     add,
     gitUrl: (fullName) => `${origin}/git/${fullName}.git`,
     openPull: (fullName) => `${origin}/open/${fullName}`,
+    mergeQueued: async (fullName, number) => {
+      const repository = repositories.get(fullName.toLowerCase());
+      const pull = repository?.pulls.find((one) => one.number === number);
+      if (!repository || !pull?.queued) throw new Error("not in the merge queue");
+      await act(repository, pull, "merge", { sha: pull.sha });
+      pull.queued = false;
+    },
+    mergeByHand: async (fullName, number) => {
+      const repository = repositories.get(fullName.toLowerCase());
+      const pull = repository?.pulls.find((one) => one.number === number);
+      if (!repository || !pull) throw new Error("no such pull request");
+      await act(repository, pull, "merge", { sha: pull.sha }, { login: "andy", type: "User" });
+    },
+    git: (fullName, ...args) => inside(fake.repository(fullName) as FakeRepository, ...args),
+    files: async (fullName, commit) =>
+      (await fake.git(fullName, "ls-tree", "-r", "--name-only", commit)).split("\n"),
     close: async () => {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));

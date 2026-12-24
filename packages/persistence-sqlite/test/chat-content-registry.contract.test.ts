@@ -51,6 +51,16 @@ describe("[ADR-0375] every table says what happens to it when a round is deleted
     ]);
   });
 
+  it("stops an entry that looks for an owner a table does not name", () => {
+    const wrong: Record<string, ChatContentHandling> = {
+      ...CHAT_CONTENT_REGISTRY,
+      project_planned_lines: { handling: "taken", found: [{ column: "run_id", holds: "run" }] },
+    };
+    expect(chatContentRegistryProblems(database, wrong)).toEqual([
+      "project_planned_lines: run_id does not say whose row it is",
+    ]);
+  });
+
   it("stops a new column in a table whose rows stay but lose their words", () => {
     database.exec("ALTER TABLE inbox_events ADD COLUMN opening_words TEXT");
     try {

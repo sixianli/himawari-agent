@@ -858,9 +858,13 @@ export class ChatDeletionStore {
       message: scope.messageIds,
       "dispatched-thread": scope.dispatchedThreadIds,
     }[found.holds];
+    const owned =
+      found.ownerFrom === "run"
+        ? `${quoted(found.column)} IN (SELECT id FROM runs WHERE owner_id = ? AND agent_id = ?)`
+        : "owner_id = ? AND agent_id = ?";
     return {
       table,
-      where: `owner_id = ? AND agent_id = ?
+      where: `${owned}
         AND ${quoted(found.column)} IN (SELECT value FROM json_each(?))`,
       parameters: [input.ownerId, input.agentId, JSON.stringify(values)],
     };

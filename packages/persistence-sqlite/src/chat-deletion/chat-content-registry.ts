@@ -3,6 +3,7 @@ export type RoundKey = "run" | "message" | "dispatched-thread";
 export interface RoundColumn {
   readonly column: string;
   readonly holds: RoundKey;
+  readonly ownerFrom?: "run";
 }
 
 export type ChatContentHandling =
@@ -67,6 +68,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   run_coordination_worker_results: follows("run_coordination_checkpoints"),
   run_message_folds: follows("thread_messages"),
   message_urgency: follows("thread_messages"),
+  ...all("run_retries run_carried_words", follows("thread_messages")),
   thread_search_projection: follows("thread_messages"),
   ...all(
     `sandbox_jobs sandbox_execution_records execution_environment_calls`,
@@ -95,6 +97,8 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   thread_gateway_events: taken(dispatched()),
   thread_checkpoint_sources: follows("thread_checkpoint_jobs"),
   ...all("project_versions project_pulls", follows("project_lines")),
+  project_merges: follows("project_pulls"),
+  project_planned_lines: taken({ ...run(), ownerFrom: "run" }),
   acceptance_checks: taken(dispatched("subject_id")),
   ...all("acceptance_requirements acceptance_runs", follows("acceptance_checks")),
   acceptance_results: follows("acceptance_requirements"),
@@ -158,7 +162,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   ),
   ...kept(
     "ids-and-numbers",
-    `runs turns run_execution_leases run_log_expiries owner_run_stops perception_uses
+    `runs run_starts turns run_execution_leases run_log_expiries owner_run_stops perception_uses
     run_first_text_observations tool_call_observations model_unavailability model_budget_accounts
     model_budget_allocations model_invocation_identities model_invocation_rejections
     model_usage_observations model_request_shapes model_request_parts model_route_alerts
