@@ -2030,6 +2030,7 @@ export async function createProductionHttpComposition(
             ...(configuration.runPolicy?.developerJudgement
               ? { judgement: configuration.runPolicy.developerJudgement }
               : {}),
+            endingsGoOn: configuration.runPolicy?.runEndings?.goOn === true,
             ...(configuration.runPolicy?.dailySpendBudgetMicros === undefined
               ? {}
               : { dailySpendBudgetMicros: configuration.runPolicy.dailySpendBudgetMicros }),
