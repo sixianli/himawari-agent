@@ -82,6 +82,16 @@ struct ChatRowsTests {
         #expect(store.readings.worked == first + 1)
     }
 
+    @Test func onlyTheAnswerGivenByTheDefaultModelCarriesTheSubstitutionNote() throws {
+        let store = try store()
+        try talk(store, rounds: 3)
+        let note = #"{"chosenModelRef":"claude-2/sonnet","chosenModelName":"Sonnet","modelRef":"magpie-main","modelName":"himawari-main","provider":"claude-2","reason":"quota_exceeded","httpStatus":400}"#
+        store.executions["r1"]?.append(ExecutionRecord(id: "r1-3", sequence: 3, itemId: "r1-3", kind: .status, phase: .updated, name: ModelSubstitution.recordName, text: note, occurredAt: Date(timeIntervalSince1970: 1_797_000_003)))
+        let noted = draw(store, limit: screenful).filter { $0.substitution != nil }
+        #expect(noted.map(\.row.id) == ["message:a1"])
+        #expect(noted.first?.substitution?.reason == .quotaExceeded)
+    }
+
     @Test func aPageShowsTheNewestRowsAndSaysWhetherOlderOnesAreHidden() throws {
         let store = try store()
         try talk(store, rounds: 3)
@@ -174,6 +184,55 @@ struct ChatRowsTests {
 
     @Test func aWaitingRunGetsNoCardRowWhereTheChatCannotShowCards() throws {
         #expect(ids(try askingForALogin(.waiting), approvalRuns: ["r"], cardsShown: false) == ["message:q", "process:r"])
+    }
+
+    private func page(_ runId: String, _ sequence: Int, _ phase: ExecutionPhase) -> ExecutionRecord {
+        ExecutionRecord(id: "\(runId)-\(sequence)", sequence: sequence, itemId: "\(runId)-page", kind: .tool, phase: phase, name: ProcessLine.browserToolName, occurredAt: Date(timeIntervalSince1970: 1_797_000_000 + Double(sequence)), activity: "查车票", input: #"{"action":"open","browser":"public"}"#)
+    }
+
+    @Test func thePageSitsUnderTheStepWhileHimawariWorksAndAboveTheAnswerAfterwards() throws {
+        let store = try store()
+        try fill(store, messages: [message("q", 1, .owner, run: "r")], runs: [ThreadRunSummary(runId: "r", revision: 1, status: "running")])
+        store.executions["r"] = [step("r", 1, .started)]
+        #expect(ids(store) == ["message:q", "process:r"])
+        store.executions["r"]?.append(page("r", 2, .started))
+        #expect(ids(store) == ["message:q", "process:r", "browser:r"])
+        #expect(ids(store, approvalRuns: ["r"]) == ["message:q", "process:r", "browser:r", "approvals:r"])
+
+        let answered = try self.store()
+        try fill(answered, messages: [message("q", 1, .owner, run: "r"), message("a", 2, .agent, run: "r")], runs: [ThreadRunSummary(runId: "r", revision: 1, status: "completed")])
+        answered.executions["r"] = [page("r", 1, .started), page("r", 2, .completed)]
+        #expect(ids(answered) == ["message:q", "browser:r", "message:a"])
+    }
+
+    @Test func onlyTheLatestPageIsInTheChatAndAClosedOneIsGone() throws {
+        let store = try store()
+        try talk(store, rounds: 2)
+        store.executions["r0"] = [page("r0", 1, .completed)]
+        #expect(ids(store).filter { $0.hasPrefix("browser:") } == ["browser:r0"])
+        store.executions["r1"] = [page("r1", 1, .completed)]
+        #expect(ids(store).filter { $0.hasPrefix("browser:") } == ["browser:r1"])
+        let rows = store.rowPage(in: threadId, approvals: ApprovalCards(), closedBrowsers: ["r1"], limit: screenful).rows
+        #expect(rows.map(\.id).filter { $0.hasPrefix("browser:") }.isEmpty)
+    }
+
+    private func ownersPage(_ runId: String, on place: BrowserPlace?) -> [ExecutionRecord] {
+        let at = Date(timeIntervalSince1970: 1_797_000_001)
+        let step = ExecutionRecord(id: "\(runId)-1", sequence: 1, itemId: "\(runId)-page", kind: .tool, phase: .started, name: ProcessLine.browserToolName, occurredAt: at, activity: "登上账号", input: #"{"action":"open","browser":"owner","show":true}"#)
+        return [step] + [place].compactMap { $0 }.map {
+            ExecutionRecord(id: "\(runId)-2", sequence: 2, itemId: step.itemId, kind: .status, phase: .updated, name: $0.recordName, occurredAt: at)
+        }
+    }
+
+    @Test func aStepOnTheOwnersMacBringsNoPageAndTheSameStepOnHimawarisComputerDoes() throws {
+        let store = try store()
+        try fill(store, messages: [message("q", 1, .owner, run: "r")], runs: [ThreadRunSummary(runId: "r", revision: 1, status: "running")])
+        for (place, shown) in [(nil, false), (BrowserPlace.ownerMac, false), (BrowserPlace.ownComputer, true)] {
+            store.executions["r"] = ownersPage("r", on: place)
+            #expect(ids(store) == ["message:q", "process:r"] + (shown ? ["browser:r"] : []))
+            #expect((store.latestBrowserUse(in: threadId) != nil) == shown)
+            #expect((store.pageToShow(in: threadId, since: .distantPast) != nil) == shown)
+        }
     }
 
     @Test func aMessageTheServerAcceptedShowsThinkingUntilItsRunIsListed() throws {

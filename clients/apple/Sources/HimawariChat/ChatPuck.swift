@@ -53,11 +53,32 @@ extension ChatStore {
     }
 }
 
+extension AvatarCargo {
+    static func fetched(by tool: String?) -> AvatarCargo {
+        switch tool {
+        case "web_search", "web_fetch", "web_send", "browser":
+            return .web
+        case "mail_read":
+            return .mail
+        case "write", "edit", "workspace_file_apply":
+            return .file
+        default:
+            return .pollen
+        }
+    }
+
+    static func chat(line: ProcessLine?) -> AvatarCargo {
+        guard case let .working(step, _) = line else { return .pollen }
+        return fetched(by: step.tool)
+    }
+}
+
 struct ChatPuck: View {
     static let finishedFor: Duration = .seconds(4)
     static let failedFor: Duration = .seconds(6)
 
     let mood: AvatarMood
+    let cargo: AvatarCargo
     let open: (() -> Void)?
     var side: CGFloat?
     @State private var passing: AvatarMood?
@@ -78,7 +99,7 @@ struct ChatPuck: View {
                     .accessibilityAddTraits(.isHeader)
             }
         }
-        .accessibilityIdentifier("chat.avatar.\(shown.rawValue)")
+        .accessibilityIdentifier("chat.avatar.\(doing)")
         .onChange(of: mood) { _, next in
             passing = next.passes ? next : nil
         }
@@ -93,8 +114,12 @@ struct ChatPuck: View {
         mood.passes ? (passing ?? .idle) : mood
     }
 
+    private var doing: String {
+        shown == .working ? "\(shown.rawValue).\(cargo.rawValue)" : shown.rawValue
+    }
+
     private var disc: some View {
-        GlassAvatar(side: side ?? ownSide, mood: shown)
+        GlassAvatar(side: side ?? ownSide, mood: shown, cargo: cargo)
     }
 }
 

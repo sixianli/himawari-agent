@@ -42,6 +42,12 @@
         "reasonFirst": false,
         "minConfidence": 700,
         "timeoutMs": 30000
+      },
+      "outboundContent": {
+        "modelRef": "magpie:claude-2/claude-sonnet-5-5",
+        "reasonFirst": false,
+        "minConfidence": 900,
+        "timeoutMs": 8000
       }
     },
     "modelRef": "deepseek-primary",
@@ -108,6 +114,13 @@
         "trustsReadOnlyLabels": true
       }
     ],
+    "projectsGithub": {
+      "appId": "6334477",
+      "secret": {
+        "ref": "projects-github",
+        "version": "v1"
+      }
+    },
     "applePush": {
       "teamId": "WS6PVS5YQP",
       "keyId": "BG737TB8TB",

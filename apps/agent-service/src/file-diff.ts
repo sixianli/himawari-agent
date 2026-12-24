@@ -1,3 +1,4 @@
+import type { FileDiffConfiguration } from "@himawari-agent/application";
 import { diffWords, structuredPatch } from "diff";
 
 export type FileDiffLineChange = "context" | "added" | "removed";
@@ -95,22 +96,36 @@ export function laidOutJson(text: string): string | null {
 
 const isIndented = (text: string) => /\n[ \t]/u.test(text);
 
+interface ComparedFile {
+  readonly after: string;
+  readonly lines: FileLineDiff | null;
+}
+
+function comparedFile(
+  name: string,
+  before: string,
+  after: string,
+  options: { readonly timeoutMilliseconds: number },
+): ComparedFile {
+  if (/\.json$/iu.test(name) && ![before, after].every((side) => side === "" || isIndented(side))) {
+    const [beforeLaid, afterLaid] = [before, after].map((side) =>
+      side === "" ? "" : laidOutJson(side),
+    );
+    if (typeof beforeLaid === "string" && typeof afterLaid === "string") {
+      const lines = lineDiff(beforeLaid, afterLaid, options);
+      if (lines === null || lines.hunks.length > 0) return { after: afterLaid, lines };
+    }
+  }
+  return { after, lines: lineDiff(before, after, options) };
+}
+
 export function fileDiff(
   name: string,
   before: string,
   after: string,
   options: { readonly timeoutMilliseconds: number },
 ): FileLineDiff | null {
-  if (/\.json$/iu.test(name) && ![before, after].every((side) => side === "" || isIndented(side))) {
-    const [beforeLaid, afterLaid] = [before, after].map((side) =>
-      side === "" ? "" : laidOutJson(side),
-    );
-    if (typeof beforeLaid === "string" && typeof afterLaid === "string") {
-      const laid = lineDiff(beforeLaid, afterLaid, options);
-      if (laid === null || laid.hunks.length > 0) return laid;
-    }
-  }
-  return lineDiff(before, after, options);
+  return comparedFile(name, before, after, options).lines;
 }
 
 export function lineDiff(
@@ -186,4 +201,42 @@ export function lineDiff(
     afterLineCount: lineCount(after),
     hunks,
   };
+}
+
+export interface FileByteDiff extends FileLineDiff {
+  readonly kind: "lines" | "side_by_side" | "too_large" | "unavailable";
+  readonly afterText: string | null;
+}
+
+export async function fileByteDiff(
+  name: string,
+  limits: FileDiffConfiguration,
+  sizes: readonly number[],
+  read: () => Promise<readonly [Uint8Array | null, Uint8Array | null]>,
+): Promise<FileByteDiff> {
+  const empty = { added: 0, removed: 0, beforeLineCount: 0, afterLineCount: 0, hunks: [] };
+  const result = (
+    kind: FileByteDiff["kind"],
+    lines: FileLineDiff = empty,
+    afterText: string | null = null,
+  ) => ({ kind, afterText, ...lines });
+  if (sizes.some((size) => size > limits.maximumBytes)) return result("too_large");
+  const [afterBytes, beforeBytes] = await read().catch(() => [null, null] as const);
+  if (afterBytes === null || beforeBytes === null) return result("unavailable");
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let afterText: string;
+  let beforeText: string;
+  try {
+    afterText = decoder.decode(afterBytes);
+    beforeText = decoder.decode(beforeBytes);
+  } catch {
+    return result("side_by_side");
+  }
+  if (afterText.includes("\0") || beforeText.includes("\0")) return result("side_by_side");
+  const compared = comparedFile(name, beforeText, afterText, {
+    timeoutMilliseconds: limits.timeoutMilliseconds,
+  });
+  return compared.lines === null
+    ? result("too_large")
+    : result("lines", compared.lines, compared.after);
 }

@@ -23,7 +23,10 @@ import {
 } from "@himawari-agent/application/runtime-port";
 import {
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
+  CHAT_CAPABILITIES_SKILLS,
   CHAT_MATERIAL_NOW_EMPTY,
+  CHAT_SKILL_CHANGES_MARKER,
+  CHAT_SKILL_CHANGES_NONE,
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_MATERIAL_RULES,
   CONVERSATION_RECALL_TURN,
@@ -48,6 +51,7 @@ import {
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
 } from "../src/index.js";
+import { requestPartsOf } from "../src/request-parts.js";
 import { requestShapeOf } from "../src/request-shape-observation.js";
 import { allowAdmission, fixtureExecutionLease } from "./helpers/admission.js";
 import { testModelEgress } from "./helpers/model-egress.js";
@@ -922,6 +926,20 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(findConversationBreak(bodies)).toBeNull();
   });
 
+  it("[I-261224-jhvy] masks a password sent after its label in the message before, append-only from the first request", async () => {
+    const turns = [
+      { prompt: "我的网银密码：", blocks: [ownerProfile] },
+      { prompt: PASSWORD, blocks: [ownerProfile] },
+      { prompt: "刚才那个密码有几位？", blocks: [ownerProfile] },
+    ];
+    const { bodies } = await conversation(turns, (index) => ({ text: `回答${index}` }));
+    expect(bodies).toHaveLength(3);
+    expect(bodies.join("")).not.toContain(PASSWORD);
+    expect(bodies[0]).toContain("我的网银密码：\\n</owner-message>");
+    expect(bodies[1]).toMatch(/<owner-message>\\n\[密码#[a-z]{8}\]\\n<\/owner-message>/u);
+    expect(findConversationBreak(bodies)).toBeNull();
+  });
+
   it("[SI-2] records a masked password once per request with the same identity, and sends the same bytes as without recording", async () => {
     const turns = [
       { prompt: `我的网银密码：${PASSWORD}，帮我记着`, blocks: [ownerProfile] },
@@ -1299,6 +1317,63 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     ]);
   });
 
+  describe("[ADR-0368] a skill saved during a conversation leaves the request head alone", () => {
+    const instruction = (...lines: readonly string[]) =>
+      `你是 Himawari。\n${renderPrompt(CHAT_CAPABILITIES_SKILLS, { skills: lines.join("\n") })}\n- 联网搜索照常。`;
+    const documents = "  - documents：做文档时使用。";
+    const report = (version: number) => `  - expense-report（第 ${version} 版）：做报销表时使用。`;
+    const run = async (instructions: readonly string[]) => {
+      const { bodies } = await conversation(
+        instructions.map((systemInstruction, index) => ({
+          prompt: `第${index}轮`,
+          blocks: [ownerProfile],
+          systemInstruction,
+        })),
+        (index) => ({ text: `回答${index}` }),
+        () => undefined,
+        { promptBundles: new FrozenPromptBundles() },
+      );
+      return {
+        bodies,
+        last: bodies.map((body) =>
+          JSON.stringify((JSON.parse(body) as { messages: unknown[] }).messages.at(-1)),
+        ),
+      };
+    };
+
+    it("attaches the new skill once at the end, the next version once, and says once when it is gone", async () => {
+      const { bodies, last } = await run([
+        instruction(documents),
+        instruction(documents, report(1)),
+        instruction(documents, report(1)),
+        instruction(documents, report(2)),
+        instruction(documents),
+        instruction(documents),
+        instruction(report(2)),
+      ]);
+      expect(findConversationBreak(bodies)).toBeNull();
+      const marked = last.map((text) => (text ?? "").includes(CHAT_SKILL_CHANGES_MARKER.text));
+      expect(marked).toEqual([false, true, false, true, true, false, true]);
+      expect(last[1]).toContain(report(1));
+      expect(last[1]).not.toContain(documents);
+      expect(last[3]).toContain(report(2));
+      expect(last[4]).toContain(CHAT_SKILL_CHANGES_NONE.text);
+      expect(last[6]).toContain("不再列出的技能");
+      expect(last[6]).toContain("  - documents");
+      const materials = (body: string | undefined) =>
+        requestPartsOf(body ?? "")
+          ?.filter(({ section }) => section === "material")
+          .map(({ kind }) => kind);
+      expect(materials(bodies[1])).toContain("skill-changes");
+      expect(materials(bodies[2])).not.toContain("skill-changes");
+    });
+
+    it("REVERSE: an unchanged list attaches nothing", async () => {
+      const { last } = await run([instruction(documents), instruction(documents)]);
+      for (const text of last) expect(text).not.toContain(CHAT_SKILL_CHANGES_MARKER.text);
+    });
+  });
+
   it("[ADR-0321] marks the compaction point from the saved history, and keeps it until the next compaction", async () => {
     const bundles = new FrozenPromptBundles();
     await conversation(
@@ -1629,6 +1704,56 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(JSON.stringify(summary)).not.toContain("<conversation>");
     expect(purposes).toContain("compaction");
   });
+
+  it.each([
+    ["the owner answers back meanwhile", true],
+    ["REVERSE: nobody says anything", false],
+  ])(
+    "[ADR-0395] tidying the conversation after the answer never holds back a reply: %s",
+    async (_name, repliesMeanwhile) => {
+      let abandonTidying: (() => void) | null = null;
+      const seen: boolean[] = [];
+      class TidyingTools extends SearchTools {
+        followStepEnds() {
+          return {
+            take: async () => [],
+            answering: () => undefined,
+            tidying: (abandon: (() => void) | null) => {
+              abandonTidying = abandon;
+              seen.push(abandon !== null);
+            },
+            close: () => undefined,
+          };
+        }
+      }
+      const failures: string[] = [];
+      const { bodies, turnEvents } = await conversation(
+        [
+          { prompt: `第一问${"alpha bravo ".repeat(9000)}` },
+          { prompt: `第二问${"charlie delta ".repeat(8000)}` },
+        ],
+        (index, body) => {
+          PROMPT_TOKENS = index === 1 ? 90_000 : 30_000;
+          if (!body.includes("不要接着对话")) return { text: `回答${index}` };
+          if (repliesMeanwhile) abandonTidying?.();
+          return { text: "摘要：已聊过。" };
+        },
+        () => undefined,
+        {
+          promptBundles: new FrozenPromptBundles(),
+          tools: new TidyingTools(),
+          onModelStreamFailed: (_request, failure) => failures.push(failure.code),
+        },
+      );
+      expect(bodies.filter((body) => body.includes("不要接着对话"))).toHaveLength(1);
+      expect(seen).toEqual([true, false]);
+      expect(turnEvents[1]?.at(-1)).toMatchObject({ type: "runtime.completed" });
+      expect(turnEvents[1]?.some(({ type }) => type === "runtime.compaction_proposed")).toBe(
+        !repliesMeanwhile,
+      );
+      expect(failures).toEqual([]);
+    },
+  );
 
   it("[COMPACT-3] never runs a tool when the shared summary request comes back as a tool call, and reports the failed compaction", async () => {
     const executed: string[] = [];
@@ -2277,12 +2402,14 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     );
     const rejections: { status: number; retryAfter: string | null; host: string | null }[] = [];
     const outcomes = await retryAdapter(server, {
-      onModelRequestRejected: (_request, rejection) =>
-        rejections.push({
-          status: rejection.status,
-          retryAfter: rejection.retryAfter,
-          host: rejection.host,
-        }),
+      onModelResponse: (_request, response) => {
+        if (response.status !== 200)
+          rejections.push({
+            status: response.status,
+            retryAfter: response.retryAfter,
+            host: response.host,
+          });
+      },
     }).runTurns();
     expect(outcomes).toEqual(["runtime.completed", "runtime.completed", "runtime.completed"]);
     expect(server.bodies).toHaveLength(4);

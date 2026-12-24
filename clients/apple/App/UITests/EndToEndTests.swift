@@ -511,10 +511,40 @@ final class EndToEndTests: XCTestCase {
         }
     }
 
-    func testMemorySearchFieldTakesTyping() async throws {
+    func testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping() async throws {
+        let first = "A\(UUID().uuidString.prefix(6))"
+        let second = "B\(UUID().uuidString.prefix(6))"
+        try await backend.renameOwnerOnAnotherDevice(to: first)
         let himawariPage = AppStrings.text("chat.herPage")
         app.buttons[himawariPage].firstMatch.tap()
         XCTAssertTrue(app.navigationBars[himawariPage].waitForExistence(timeout: 10))
+        let settings = app.himawariPageList.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("settingsTitle"))
+        ).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "the Himawari page has no settings row")
+        settings.tap()
+        let personalization = app.collectionViews.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("personalizationTitle"))
+        ).firstMatch
+        XCTAssertTrue(personalization.waitForExistence(timeout: 10), "the settings page has no personalization row")
+        personalization.tap()
+        let name = app.collectionViews.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("nameRow"))
+        ).firstMatch
+        XCTAssertTrue(app.waitFor(10) { name.exists && name.label.contains(first) }, "the personalization page does not show the saved name")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10), "the app did not leave the screen")
+        try await backend.renameOwnerOnAnotherDevice(to: second)
+        app.activate()
+        XCTAssertTrue(
+            app.waitFor(15) { name.exists && name.label.contains(second) },
+            "after coming back, the open page still shows \"\(name.exists ? name.label : "no name row")\" instead of the name saved on another device"
+        )
+        for left in [AppStrings.manage("personalizationTitle"), AppStrings.manage("settingsTitle")] {
+            let bar = app.navigationBars[left]
+            XCTAssertTrue(bar.waitForExistence(timeout: 10), "the page \"\(left)\" is not open")
+            bar.buttons.firstMatch.tap()
+        }
         let memory = app.himawariPageList.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("memoryTitle"))
         ).firstMatch
@@ -596,7 +626,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(approvals.map(\.status), ["denied"], "the server did not record exactly one denied approval for this step")
     }
 
-    func testTakingOverFromTheHandOverCardZoomsToTheSliderLetsTheOwnerDragItAndHimawariGoesOnAfterGivingItBack() async throws {
+    func testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack() async throws {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))
         let text = "\(answers.handOverRequest) \(UUID().uuidString.prefix(6))"
@@ -618,11 +648,13 @@ final class EndToEndTests: XCTestCase {
         let page = app.descendants(matching: .any).matching(identifier: "browser.live.page").firstMatch
         guard page.waitForExistence(timeout: 60) else { return XCTFail("the live browser shows no page") }
         try await Task.sleep(for: .seconds(2))
-        attachScreenshot("the live browser zoomed to the slider Himawari pointed at", app: app)
+        attachScreenshot("the live browser with the slider Himawari pointed at", app: app)
         let approvalsWhileDriving = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvalsWhileDriving.map(\.status), ["pending"], "taking over approved the card before the owner gave the browser back")
-        let knob = page.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5))
-        let end = page.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+        let row = page.coordinate(withNormalizedOffset: .zero)
+        let width = try page.snapshot().frame.width
+        let knob = row.withOffset(CGVector(dx: width * 0.05 + 30, dy: 130))
+        let end = row.withOffset(CGVector(dx: width * 0.9, dy: 130))
         knob.press(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         try await Task.sleep(for: .seconds(2))
         attachScreenshot("the slider dragged across", app: app)
@@ -641,37 +673,38 @@ final class EndToEndTests: XCTestCase {
     }
 
     private func answerWhatThePageOpens(on page: XCUIElement) async throws {
-        let pointsPerPixel = try (page.snapshot().frame.width - 24) / 600
         func tapPage(atRow row: CGFloat) {
-            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: (row - 450) * pointsPerPixel)).tap()
+            page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: row)).tap()
         }
         let party = app.buttons[answers.bookingParty].firstMatch
         let done = app.buttons.matching(identifier: "browser.live.ask.done").firstMatch
-        tapPage(atRow: 200)
+        tapPage(atRow: 50)
         try await Task.sleep(for: .seconds(3))
         attachScreenshot("nothing opened after a tap on the page's plain text", app: app)
         XCTAssertFalse(party.exists || done.exists || app.alerts.firstMatch.exists, "a tap on plain text opened a menu, a calendar or an alert")
-        tapPage(atRow: 330)
-        guard party.waitForExistence(timeout: 20) else { return XCTFail("the page's drop-down did not open as a system menu") }
+        tapPage(atRow: 210)
+        guard party.waitForExistence(timeout: 20) else {
+            return XCTFail("the page's drop-down did not open as a system menu; fingers: \(page.value ?? "")")
+        }
         try await Task.sleep(for: .seconds(1))
         attachScreenshot("the page's drop-down as a system menu", app: app)
         party.tap()
         XCTAssertTrue(party.waitForNonExistence(timeout: 10), "the menu stayed after a choice")
         try await Task.sleep(for: .seconds(1))
-        tapPage(atRow: 530)
+        tapPage(atRow: 290)
         guard done.waitForExistence(timeout: 20) else { return XCTFail("the page's date box did not open the system calendar") }
         attachScreenshot("the page's date box as the system calendar", app: app)
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 10), "the calendar stayed after done")
-        tapPage(atRow: 610)
+        tapPage(atRow: 370)
         let library = app.buttons[AppStrings.text("browser.live.ask.library")].firstMatch
         guard library.waitForExistence(timeout: 20) else { return XCTFail("the page's file button did not offer the photo library") }
         XCTAssertTrue(app.buttons[AppStrings.text("browser.live.ask.files")].firstMatch.exists, "the page's file button did not offer Files")
         attachScreenshot("the page's file button as a system menu", app: app)
-        tapPage(atRow: 200)
+        tapPage(atRow: 50)
         XCTAssertTrue(library.waitForNonExistence(timeout: 10), "a tap outside did not close the file menu")
         try await Task.sleep(for: .seconds(1))
-        tapPage(atRow: 680)
+        tapPage(atRow: 450)
         let question = app.alerts.firstMatch
         guard question.waitForExistence(timeout: 20) else { return XCTFail("the page's confirm box did not open as a system alert") }
         XCTAssertTrue(question.staticTexts[answers.bookingQuestion].exists, "the alert does not show what the page asked, with the party and the day the owner chose")
@@ -817,14 +850,14 @@ final class EndToEndTests: XCTestCase {
         ).firstMatch
         guard passwords.waitForExistence(timeout: 10) else { return XCTFail("the settings page has no passwords row") }
         passwords.tap()
-        let site = app.texts(containing: answers.signedInHost).firstMatch
-        guard app.waitFor(20, { reveal(site) }) else {
+        let signOut = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "vault.browserSite.signOut", answers.signedInHost)).firstMatch
+        guard app.waitFor(20, { reveal(signOut) }) else {
             return XCTFail("the passwords page does not list the site the owner signed into in the cloud browser")
         }
         XCTAssertTrue(app.texts(containing: AppStrings.manage("browserSitesTitle")).firstMatch.exists, "the signed-in site is not under the browser sites heading")
         attachScreenshot("passwords page listing a site signed in to in the cloud browser", app: app)
-        app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "vault.browserSite.signOut", answers.signedInHost)).firstMatch.tap()
-        XCTAssertTrue(app.waitFor(30) { !app.texts(containing: answers.signedInHost).firstMatch.exists }, "signing out did not take the site off the passwords page")
+        signOut.tap()
+        XCTAssertTrue(app.waitFor(30) { !signOut.exists }, "signing out did not take the site off the passwords page")
     }
 
     private func agreeToSites(until target: XCUIElement) -> Bool {
@@ -1046,13 +1079,18 @@ final class EndToEndTests: XCTestCase {
 
     private func reveal(_ element: XCUIElement) -> Bool {
         if element.exists, element.isHittable { return true }
+        let openPage = app.buttons.matching(identifier: "browser.live.close").firstMatch
+        if openPage.exists {
+            openPage.tap()
+            return false
+        }
         if element.exists { app.swipeUp(velocity: .slow) }
         return false
     }
 
     private func dismissKeyboard() {
         if app.keyboards.firstMatch.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: heightFarthestFromButtons())).tap()
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.995, dy: heightFarthestFromButtons())).tap()
         }
         if !app.waitFor(3, { !app.keyboards.firstMatch.exists }) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
@@ -1062,7 +1100,30 @@ final class EndToEndTests: XCTestCase {
     }
 
     private func heightFarthestFromButtons() -> CGFloat {
-        guard let screen = try? app.snapshot(), screen.area.height > 0 else { return 0.3 }
+        guard let still = stillButtonLayout() else { return 0.3 }
+        let heights = stride(from: still.height * 0.2, to: still.bottom, by: 12)
+        let clearest = heights.max { room(around: $0, still.buttons, still.bottom) < room(around: $1, still.buttons, still.bottom) }
+        return (clearest ?? still.height * 0.3) / still.height
+    }
+
+    private func stillButtonLayout() -> ButtonLayout? {
+        var latest = buttonLayout()
+        _ = app.waitFor(5) {
+            let previous = latest
+            latest = buttonLayout()
+            return latest == previous
+        }
+        return latest
+    }
+
+    private struct ButtonLayout: Equatable {
+        let height: CGFloat
+        let bottom: CGFloat
+        let buttons: [CGRect]
+    }
+
+    private func buttonLayout() -> ButtonLayout? {
+        guard let screen = try? app.snapshot(), screen.area.height > 0 else { return nil }
         var buttons: [CGRect] = []
         var bottom = screen.area.maxY
         var pending: [XCUIElementSnapshot] = [screen]
@@ -1071,9 +1132,7 @@ final class EndToEndTests: XCTestCase {
             if element.elementType == .keyboard || element.identifier == "chat.input" { bottom = min(bottom, element.area.minY) }
             pending.append(contentsOf: element.children)
         }
-        let heights = stride(from: screen.area.height * 0.2, to: bottom, by: 12)
-        let clearest = heights.max { room(around: $0, buttons, bottom) < room(around: $1, buttons, bottom) }
-        return (clearest ?? screen.area.height * 0.3) / screen.area.height
+        return ButtonLayout(height: screen.area.height, bottom: bottom, buttons: buttons)
     }
 
     private func room(around height: CGFloat, _ buttons: [CGRect], _ bottom: CGFloat) -> CGFloat {

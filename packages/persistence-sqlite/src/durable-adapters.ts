@@ -40,13 +40,16 @@ import type {
   MemoryReminderStorePort,
   MemoryReviewStorePort,
   MissedRecordStorePort,
+  ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
+  OwedStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerSkillStorePort,
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
@@ -55,6 +58,7 @@ import type {
   PerceptionStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
+  ProjectGithubStorePort,
   ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
@@ -277,6 +281,8 @@ export class SqliteDurableAdapters {
           "runDispatch.listSetAside",
           { ...scope, input },
         ),
+      noteWaitingFor: (input) =>
+        this.context.write<void>("runDispatch.noteWaitingFor", { ...scope, input }),
       listReconciliationRequired: (input) =>
         this.context.read<readonly RunReconciliationCandidate[]>(
           "runDispatch.listReconciliationRequired",
@@ -1048,11 +1054,15 @@ export class SqliteDurableAdapters {
     return Object.freeze<ExternalMemoryProposalStorePort>({
       submit: (input) => this.context.write("externalMemoryProposal.submit", input),
       read: (input) => this.context.read("externalMemoryProposal.read", input),
+      readMany: (input) => this.context.read("externalMemoryProposal.readMany", input),
+      listWaiting: (input) => this.context.read("externalMemoryProposal.listWaiting", input),
       listPending: (input) => this.context.read("externalMemoryProposal.listPending", input),
       decide: (input) => this.context.write("externalMemoryProposal.decide", input),
       listBatch: (input) => this.context.read("externalMemoryProposal.listBatch", input),
       listBatches: (input) => this.context.read("externalMemoryProposal.listBatches", input),
-      reopenBatch: (input) => this.context.write("externalMemoryProposal.reopenBatch", input),
+      countSaved: (input) => this.context.read("externalMemoryProposal.countSaved", input),
+      listSaved: (input) => this.context.read("externalMemoryProposal.listSaved", input),
+      undoBatch: (input) => this.context.write("externalMemoryProposal.undoBatch", input),
       dropDiscardedText: (input) =>
         this.context.write("externalMemoryProposal.dropDiscardedText", input),
     });
@@ -1066,7 +1076,6 @@ export class SqliteDurableAdapters {
       replacedMemory: (input) => this.context.read("mcpMemorySync.replacedMemory", input),
       overview: (input) => this.context.read("mcpMemorySync.overview", input),
       decideProject: (input) => this.context.write("mcpMemorySync.decideProject", input),
-      decideNote: (input) => this.context.write("mcpMemorySync.decideNote", input),
       resolveAttention: (input) => this.context.write("mcpMemorySync.resolveAttention", input),
     });
   }
@@ -1139,10 +1148,28 @@ export class SqliteDurableAdapters {
       setReminders: (input) => this.context.write("project.setReminders", input),
       addVersion: (input) => this.context.write("project.addVersion", input),
       openLine: (input) => this.context.write("project.openLine", input),
+      readBudget: (input) => this.context.read("project.readBudget", input),
       readLine: (input) => this.context.read("project.readLine", input),
       resumeLine: (input) => this.context.write("project.resumeLine", input),
       listEndedRuns: (input) => this.context.read("project.listEndedRuns", input),
       markReported: (input) => this.context.write("project.markReported", input),
+    });
+  }
+
+  projectGithub(): ProjectGithubStorePort {
+    return Object.freeze<ProjectGithubStorePort>({
+      connect: (input) => this.context.write("projectGithub.connect", input),
+      repository: (input) => this.context.read("projectGithub.repository", input),
+      pulls: (input) => this.context.read("projectGithub.pulls", input),
+      savePull: (input) => this.context.write("projectGithub.savePull", input),
+      setAutoMerge: (input) => this.context.write("projectGithub.setAutoMerge", input),
+      saveMerge: (input) => this.context.write("projectGithub.saveMerge", input),
+      dropMerge: (input) => this.context.write("projectGithub.dropMerge", input),
+      planLine: (input) => this.context.write("projectGithub.planLine", input),
+      plannedLines: (input) => this.context.read("projectGithub.plannedLines", input),
+      dropPlannedLine: (input) => this.context.write("projectGithub.dropPlannedLine", input),
+      notify: (input) => this.context.write("projectGithub.notify", input),
+      listDue: (input) => this.context.read("projectGithub.listDue", input),
     });
   }
 
@@ -1171,6 +1198,7 @@ export class SqliteDurableAdapters {
       listWaiting: (input) => this.context.read("subthread.listWaiting", input),
       listQueued: (input) => this.context.read("subthread.listQueued", input),
       listOwnUnread: (input) => this.context.read("subthread.listOwnUnread", input),
+      lastHandedToMain: (input) => this.context.read("subthread.lastHandedToMain", input),
       spentMicros: (input) => this.context.read("subthread.spentMicros", input),
       listExchanges: (input) => this.context.read("subthread.listExchanges", input),
       recordExchange: (input) => this.context.write("subthread.recordExchange", input),
@@ -1204,6 +1232,21 @@ export class SqliteDurableAdapters {
       listOpen: (input) => this.context.read("mainThreadReview.listOpen", input),
       read: (input) => this.context.read("mainThreadReview.read", input),
       change: (input) => this.context.write("mainThreadReview.change", input),
+    });
+  }
+
+  ownerSkills(): OwnerSkillStorePort {
+    return Object.freeze<OwnerSkillStorePort>({
+      list: (input) => this.context.read("ownerSkill.list", input),
+      read: (input) => this.context.read("ownerSkill.read", input),
+      listVersions: (input) => this.context.read("ownerSkill.listVersions", input),
+      versionsOfRuns: (input) => this.context.read("ownerSkill.versionsOfRuns", input),
+      readVersion: (input) => this.context.read("ownerSkill.readVersion", input),
+      saveVersion: (input) => this.context.write("ownerSkill.saveVersion", input),
+      set: (input) => this.context.write("ownerSkill.set", input),
+      remove: (input) => this.context.write("ownerSkill.remove", input),
+      recordRead: (input) => this.context.write("ownerSkill.recordRead", input),
+      readCounts: (input) => this.context.read("ownerSkill.readCounts", input),
     });
   }
 
@@ -1241,6 +1284,27 @@ export class SqliteDurableAdapters {
     return Object.freeze<MissedRecordStorePort>({
       create: (input) => this.context.write("mainThreadReview.missed.create", input),
       latest: (input) => this.context.read("mainThreadReview.missed.latest", input),
+    });
+  }
+
+  owed(): OwedStorePort {
+    return Object.freeze<OwedStorePort>({
+      syncAbilities: (input) => this.context.write("owed.syncAbilities", input),
+      record: (input) => this.context.write("owed.record", input),
+      change: (input) => this.context.write("owed.change", input),
+      undo: (input) => this.context.write("owed.undo", input),
+      readChange: (input) => this.context.read("owed.readChange", input),
+      read: (input) => this.context.read("owed.read", input),
+      list: (input) => this.context.read("owed.list", input),
+      requests: (input) => this.context.read("owed.requests", input),
+      asks: (input) => this.context.read("owed.asks", input),
+      ask: (input) => this.context.write("owed.ask", input),
+      askedInRun: (input) => this.context.read("owed.askedInRun", input),
+      releaseUnsaid: (input) => this.context.write("owed.releaseUnsaid", input),
+      chose: (input) => this.context.write("owed.chose", input),
+      markSeen: (input) => this.context.write("owed.markSeen", input),
+      readReview: (input) => this.context.read("owed.readReview", input),
+      noteReviewed: (input) => this.context.write("owed.noteReviewed", input),
     });
   }
 
@@ -1439,6 +1503,14 @@ export class SqliteDurableAdapters {
       active: (input) => this.context.read("cacheKeepalive.active", input),
       warmed: (input) => this.context.write("cacheKeepalive.warmed", input),
       stop: (input) => this.context.write("cacheKeepalive.stop", input),
+    });
+  }
+
+  modelAvailability(): ModelAvailabilityStorePort {
+    return Object.freeze<ModelAvailabilityStorePort>({
+      list: (input) => this.context.read("modelAvailability.list", input),
+      record: (input) => this.context.write("modelAvailability.record", input),
+      clear: (input) => this.context.write("modelAvailability.clear", input),
     });
   }
 
@@ -1648,6 +1720,9 @@ export class SqliteDurableAdapters {
         this.context.write("perception.recordCommandUtterance", input),
       recordUse: (input) => this.context.write("perception.recordUse", input),
       listUses: (input) => this.context.read("perception.listUses", input),
+      writeHealthFallback: (input) => this.context.write("perception.writeHealthFallback", input),
+      readHealthFallback: (input) => this.context.read("perception.readHealthFallback", input),
+      deleteHealthFallback: (input) => this.context.write("perception.deleteHealthFallback", input),
     });
   }
 
@@ -1669,6 +1744,8 @@ export class SqliteDurableAdapters {
       record: (input) => this.context.write("sensitiveInterception.record", input),
       list: (input) => this.context.read("sensitiveInterception.list", input),
       summarize: (input) => this.context.read("sensitiveInterception.summarize", input),
+      passwordFingerprints: (input) =>
+        this.context.read("sensitiveInterception.passwordFingerprints", input),
       clear: (input) => this.context.write("sensitiveInterception.clear", input),
       threadOfRun: (input) => this.context.read("sensitiveInterception.threadOfRun", input),
     });
@@ -1751,10 +1828,15 @@ export class SqliteDurableAdapters {
       admitOwnerMessage: (input) => this.context.write("thread.admitOwnerMessage", { input }),
       readFoldedOwnerMessages: (input) =>
         this.context.read("thread.readFoldedOwnerMessages", input),
+      readRunOwnerMessages: (input) => this.context.read("thread.readRunOwnerMessages", input),
+      readCarriedOwnerWords: (input) => this.context.read("thread.readCarriedOwnerWords", input),
+      carryOwnerWords: (input) => this.context.write("thread.carryOwnerWords", { input }),
+      readRetryableQuestion: (input) => this.context.read("thread.readRetryableQuestion", input),
       unfoldOwnerRun: (input) => this.context.write("thread.unfoldOwnerRun", { input }),
       foldOwnerRuns: (input) => this.context.write("thread.foldOwnerRuns", { input }),
       setRunAside: (input) => this.context.write("thread.setRunAside", { input }),
       listSetAside: (input) => this.context.read("thread.listSetAside", { input }),
+      readRoundFacts: (query) => this.context.read("thread.readRoundFacts", { query }),
       makeWay: (input) => this.context.write("thread.makeWay", { input }),
       commitAssistantMessage: (input) =>
         this.context.write("thread.commitAssistantMessage", { input }),
@@ -1774,6 +1856,8 @@ export class SqliteDurableAdapters {
       readCommittedMessagesByIds: (query) =>
         this.context.read("thread.readCommittedMessagesByIds", { query }),
       listRunAnswers: (query) => this.context.read("thread.listRunAnswers", { query }),
+      listRoundsInBackground: (ownerId, agentId, threadId) =>
+        this.context.read("thread.listRoundsInBackground", { ownerId, agentId, threadId }),
       listRuns: (ownerId, agentId, threadId) =>
         this.context.read("thread.listRuns", { ownerId, agentId, threadId }),
       listGatewayEvents: (ownerId, agentId, afterCursor, limit) =>

@@ -1,4 +1,4 @@
-import { currentStepToolName, type ProcessStepLocale, processStepLocale } from "./process-step.js";
+import { currentToolName, type ProcessStepLocale, processStepLocale } from "./process-step.js";
 
 type Words = Readonly<Record<ProcessStepLocale, string>>;
 
@@ -68,6 +68,7 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = {
   account: words("邮箱账号", "Account", "アカウント"),
   attachments: words("附件", "Attachments", "添付"),
   files: words("文件", "Files", "ファイル"),
+  removeFiles: words("去掉的文件", "Files to Remove", "取り除くファイル"),
   file: words("文件", "File", "ファイル"),
   path: words("文件", "File", "ファイル"),
   paths: words("文件", "Files", "ファイル"),
@@ -123,6 +124,8 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = {
   project: words("项目", "Project", "プロジェクト"),
   purpose: words("为了什么", "Purpose", "目的"),
   reason: words("原因", "Reason", "理由"),
+  because: words("现在靠什么能办", "Possible Now With", "今できる理由"),
+  owed: words("欠着的事", "Owed", "持ち越したこと"),
   why: words("为什么做", "Why", "なぜしたか"),
   basis: words("依据", "Basis", "根拠"),
   basedOn: words("依据", "Based On", "根拠"),
@@ -163,6 +166,7 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = {
   cancelled: words("取消了", "Cancelled", "取消"),
   undone: words("撤回了", "Undone", "取り消し"),
   current: words("现在的", "Current", "現在"),
+  version: words("第几版", "Version", "バージョン"),
   versions: words("以前的说法", "Versions", "以前の内容"),
   includeHistory: words("也找以前的说法", "Include History", "以前の内容も含む"),
   includeCompleted: words("也列做完的", "Include Completed", "完了分も含む"),
@@ -294,7 +298,7 @@ export function stepFields(input: {
   for (const [, key] of input.text.matchAll(KEY_IN_TEXT)) if (key) present.add(key);
   if (present.size === 0) return [];
   const locale = processStepLocale(input.locale);
-  const toolName = currentStepToolName(input.toolName);
+  const toolName = currentToolName(input.toolName);
   const own = TOOL_FIELD_WORDS[toolName] ?? {};
   const shared: Readonly<Record<string, Words>> =
     input.part === "input" ? { ...FIELD_WORDS, ...INPUT_WORDS } : FIELD_WORDS;

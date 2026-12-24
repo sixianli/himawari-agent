@@ -124,6 +124,7 @@ struct SentAttachmentTile: View {
             row
                 .padding(DesignTokens.Chat.sentPageGap)
                 .frame(width: rowWidth, alignment: .leading)
+                .frame(minHeight: side)
         } else {
             tile
                 .frame(width: side, height: side)

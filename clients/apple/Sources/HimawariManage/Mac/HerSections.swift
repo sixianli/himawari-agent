@@ -6,6 +6,7 @@ import SwiftUI
 public enum HerSection: String, CaseIterable, Hashable, Sendable {
     case approvals
     case memory
+    case skills
     case files
     case tasks
     case doneActions
@@ -31,6 +32,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .approvals: nil
         case .memory: .memory
+        case .skills: .skills
         case .files: .files
         case .tasks: .tasks
         case .doneActions: .doneActions
@@ -117,7 +119,9 @@ public struct HerSectionView: View {
                 MacApprovalsPage(model: actions, openChat: doors.openChat)
             }
         case .memory:
-            MacMemoryPage(store: workspace.memory, rulesShownElsewhere: workspace.rulesShownInNotifications, opening: doors.memoryOpening, talk: doors.talk)
+            MacMemoryPage(store: workspace.memory, rulesShownElsewhere: workspace.rulesShownInNotifications, opening: doors.opening?.memoryOpening, talk: doors.talk)
+        case .skills:
+            MacSkillsPage(store: workspace.skills, opening: doors.opening, talk: doors.talk)
         case .files:
             MacFilesPage(store: workspace.files)
         case .tasks:
@@ -173,7 +177,15 @@ private struct HerPageStack<Root: View>: View {
     let doors: HerDoors
     let inSettings: Bool
     @ViewBuilder let root: (Binding<[HerPage.Page]>) -> Root
-    @State private var path: [HerPage.Page] = []
+    @State private var path: [HerPage.Page]
+
+    init(workspace: HerWorkspace, doors: HerDoors, inSettings: Bool, @ViewBuilder root: @escaping (Binding<[HerPage.Page]>) -> Root) {
+        self.workspace = workspace
+        self.doors = doors
+        self.inSettings = inSettings
+        self.root = root
+        _path = State(initialValue: inSettings ? doors.opening?.pages ?? [] : [])
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -184,6 +196,9 @@ private struct HerPageStack<Root: View>: View {
                 }
         }
         .environment(\.pageHeaderPlace, inSettings ? .settings : .window)
+        .onChange(of: doors.opening) { _, asked in
+            if inSettings, let asked { path = asked.pages }
+        }
         .environment(\.herInSidebar, true)
     }
 }

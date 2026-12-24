@@ -12,6 +12,9 @@ public struct GroupedPage<Content: View>: View {
     }
 
     public var body: some View {
+        #if DEBUG
+        let _ = PageBuilds.add()
+        #endif
         #if os(iOS)
         List { content }
             .listStyle(.insetGrouped)
@@ -29,6 +32,15 @@ public struct GroupedPage<Content: View>: View {
     }
 }
 
+#if DEBUG
+@MainActor
+public enum PageBuilds {
+    public private(set) static var total = 0
+
+    static func add() { total += 1 }
+}
+#endif
+
 public struct ReadingPage<Content: View>: View {
     private let content: Content
 
@@ -37,8 +49,16 @@ public struct ReadingPage<Content: View>: View {
     }
 
     public var body: some View {
-        ScrollView { content }
+        scroll
             .background(Color.hmPageCard.ignoresSafeArea())
+    }
+
+    private var scroll: some View {
+        #if os(macOS)
+        SteadyScroll { content }
+        #else
+        ScrollView { content }
+        #endif
     }
 }
 
@@ -61,6 +81,14 @@ private struct PageTitle: ViewModifier {
 }
 
 extension View {
+    public func pageSearch(text: Binding<String>, prompt: String) -> some View {
+        #if os(iOS)
+        searchable(text: text, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))
+        #else
+        searchable(text: text, prompt: Text(prompt))
+        #endif
+    }
+
     public func pageBackground() -> some View {
         background(Color.hmPage.ignoresSafeArea())
     }

@@ -90,6 +90,8 @@ struct MacMainView: View {
                 chat: chat,
                 openApprovals: { main.openApprovals() },
                 openMemoryBatch: { main.openMemoryBatch($0) },
+                openModels: { main.openModels() },
+                openSkill: { main.openSkill($0) },
                 openDoneActions: { main.openDoneActions() },
                 foundThread: { main.foundThread($0) }
             )
@@ -103,7 +105,7 @@ struct MacMainView: View {
                     doors: main.doors,
                     openChat: { main.selection = .chat }
                 )
-                .id([section.rawValue] + (main.openedMemoryBatch ?? []))
+                .id(section)
             }
         }
     }

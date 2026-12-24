@@ -445,6 +445,12 @@ export interface BrowserHandOverConfiguration {
   readonly warnSeconds: number;
 }
 
+export interface ProjectsGithubConfiguration {
+  readonly secretRef: string;
+  readonly appId: string;
+  readonly requestTimeoutSeconds: number;
+}
+
 export interface RunPolicyConfiguration {
   readonly userComputers?: UserComputersConfiguration;
   readonly browser?: BrowserConfiguration;
@@ -455,6 +461,7 @@ export interface RunPolicyConfiguration {
   readonly realEval?: RealEvalConfiguration;
   readonly importDuplicates?: ImportDuplicateTuning;
   readonly applePush?: ApplePushConfiguration;
+  readonly projectsGithub?: ProjectsGithubConfiguration;
   readonly device?: DeviceConfiguration;
   readonly homeFeed?: HomeFeedConfiguration;
   readonly searchAsk?: SearchAskConfiguration;
@@ -472,11 +479,47 @@ export interface RunPolicyConfiguration {
   readonly operator?: boolean;
   readonly cacheAlert?: CacheAlertConfiguration;
   readonly fileDiff?: FileDiffConfiguration;
+  readonly skills?: SkillsConfiguration;
   readonly requestTextRetentionDays?: number;
   readonly machineSampleRetentionDays?: number;
   readonly dailySpendBudgetMicros?: number;
+  readonly developerJudgement?: DeveloperJudgementConfiguration;
   readonly memoryLimit: number;
 }
+
+export interface SkillsConfiguration {
+  readonly indexWindowShare: number;
+  readonly maximumFiles: number;
+  readonly maximumBytes: number;
+}
+
+export const SKILLS_CONFIGURATION_DEFAULTS: SkillsConfiguration = Object.freeze({
+  indexWindowShare: 0.02,
+  maximumFiles: 40,
+  maximumBytes: 256 * 1024,
+});
+
+export interface DeveloperJudgementConfiguration {
+  readonly minimumRounds: number;
+  readonly confidencePermille: number;
+  readonly fastAnswerSeconds: number;
+  readonly fastSharePermille: number;
+  readonly silentReviews: number;
+  readonly repeatedFailures: number;
+  readonly repeatedFailureDays: number;
+  readonly followUpMinutes: number;
+}
+
+export const DEVELOPER_JUDGEMENT_DEFAULTS: DeveloperJudgementConfiguration = Object.freeze({
+  minimumRounds: 20,
+  confidencePermille: 950,
+  fastAnswerSeconds: 10,
+  fastSharePermille: 900,
+  silentReviews: 5,
+  repeatedFailures: 2,
+  repeatedFailureDays: 7,
+  followUpMinutes: 60,
+});
 
 export const FILE_DIFF_CONFIGURATION_DEFAULTS: FileDiffConfiguration = Object.freeze({
   maximumBytes: 1024 * 1024,

@@ -170,10 +170,7 @@ export class ProductionFileLabels implements MemoryBackgroundWork<"file-labels">
         files: asking.length,
       },
     );
-    const table = placeholderTable(prompt, tag, {
-      trusted: TRUSTED_PROMPT_TEXTS,
-      jsonEmbedded: true,
-    });
+    const table = placeholderTable(prompt, tag, { trusted: TRUSTED_PROMPT_TEXTS });
     const labels = parseFileLabels(
       generated,
       asking.map(({ file }) => file.artifact.id),

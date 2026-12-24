@@ -458,6 +458,13 @@ export const messageMemoryNoticeV3Schema = object({
 });
 export type MessageMemoryNoticeV3 = InferSchema<typeof messageMemoryNoticeV3Schema>;
 
+export const messageSkillNoticeV3Schema = object({
+  name: machineString,
+  title: codePointString(200),
+  version: integer(1),
+});
+export type MessageSkillNoticeV3 = InferSchema<typeof messageSkillNoticeV3Schema>;
+
 export const threadMessageSummaryV3Schema = object({
   messageId: machineString,
   sequence: integer(1),
@@ -473,7 +480,68 @@ export const threadMessageSummaryV3Schema = object({
   spoken: booleanValue,
   files: array(messageFileV3Schema),
   memoryNotices: array(messageMemoryNoticeV3Schema),
+  skillNotices: array(messageSkillNoticeV3Schema),
 });
+
+const displayText: Schema<string> = {
+  parse(value, path = "$") {
+    if (typeof value !== "string" || value.length > 65536)
+      throw new ContractValidationError(path, "expected bounded display text");
+    return value;
+  },
+};
+
+const roundLineSchemas = {
+  queued: object({ kind: literal("queued") }),
+  working: object({
+    kind: literal("working"),
+    doing: object({
+      activity: enumeration(["preparing", "thinking", "answering", "step"]),
+      text: nullable(displayText),
+      icon: displayText,
+      startedAt: timestamp,
+      again: booleanValue,
+    }),
+  }),
+  waiting: object({ kind: literal("waiting") }),
+  failed: object({
+    kind: literal("failed"),
+    reasonCode: machineString,
+    triedAgain: booleanValue,
+  }),
+  stopped: object({ kind: literal("stopped") }),
+  done: object({ kind: literal("done") }),
+};
+
+type RoundLine = {
+  [TKind in keyof typeof roundLineSchemas]: InferSchema<(typeof roundLineSchemas)[TKind]>;
+}[keyof typeof roundLineSchemas];
+
+const roundLineSchema: Schema<RoundLine> = {
+  describe: () => ({
+    anyOf: Object.values(roundLineSchemas).map((schema) => schema.describe?.()),
+  }),
+  parse(input, path = "$") {
+    const kind =
+      input !== null && typeof input === "object" && !Array.isArray(input)
+        ? (input as { kind?: unknown }).kind
+        : undefined;
+    if (typeof kind !== "string" || !Object.hasOwn(roundLineSchemas, kind))
+      throw new ContractValidationError(`${path}.kind`, "expected a known round line");
+    return roundLineSchemas[kind as keyof typeof roundLineSchemas].parse(input, path) as RoundLine;
+  },
+};
+
+export const threadRoundProgressSchema = object({
+  messageId: nullable(machineString),
+  forMessageId: nullable(machineString),
+  receivedAt: timestamp,
+  startedAt: nullable(timestamp),
+  waitedForRunId: nullable(machineString),
+  inBackground: booleanValue,
+  line: roundLineSchema,
+});
+export type ThreadRoundProgress = InferSchema<typeof threadRoundProgressSchema>;
 
 export const threadRunSummaryV3Schema = object({
   runId: machineString,
@@ -502,6 +570,7 @@ export const threadRunSummaryV3Schema = object({
       noticeRunId: nullable(machineString),
     }),
   ),
+  progress: threadRoundProgressSchema,
 });
 
 export const threadCollectionSnapshotV3Schema = object({
@@ -623,14 +692,6 @@ export const threadEventV3Schema = object({
   }),
 });
 
-const displayText: Schema<string> = {
-  parse(value, path = "$") {
-    if (typeof value !== "string" || value.length > 65536)
-      throw new ContractValidationError(path, "expected bounded display text");
-    return value;
-  },
-};
-
 export const threadExecutionChangedSchema = object({
   ...envelope("event", "thread.execution_changed"),
   payload: object({
@@ -705,6 +766,7 @@ export const threadExecutionRecordsSchema = object({
     afterSequence: integer(0),
     traceSequence: integer(0),
     records: array(threadExecutionRecordSchema),
+    progress: threadRoundProgressSchema,
     observedAt: timestamp,
   }),
 });
@@ -823,6 +885,7 @@ export const threadBackgroundWorkSchema = object({
           subthreadId: machineString,
           parentSubthreadId: nullable(machineString),
           openedByRunId: machineString,
+          forMessageId: nullable(machineString),
           openedByStepId: nullable(machineString),
           layer: integer(2),
           waitingApproval: booleanValue,
@@ -846,6 +909,13 @@ export const threadBackgroundWorkSchema = object({
           budgetMicros: integer(1),
           title: nullable(boundedString(20)),
           startedBy: enumeration(["owner", "self"]),
+          own: nullable(
+            object({
+              basis: nullable(codePointString(500, { allowLineBreaks: true })),
+              told: nullable(booleanValue),
+              reason: nullable(codePointString(2000, { allowLineBreaks: true })),
+            }),
+          ),
           runs: array(
             object({
               runId: machineString,
@@ -894,13 +964,29 @@ export const threadBackgroundWorkSchema = object({
   ),
 });
 export type ThreadBackgroundWork = InferSchema<typeof threadBackgroundWorkSchema>;
+export const threadBackgroundRoundsSchema = array(
+  object({
+    runId: machineString,
+    threadId: machineString,
+    revision: integer(1),
+    status: runStatusSchema,
+    title: nullable(boundedString(120)),
+    startedBy: enumeration(["owner", "self", "other"]),
+    progress: threadRoundProgressSchema,
+  }),
+);
+export type ThreadBackgroundRounds = InferSchema<typeof threadBackgroundRoundsSchema>;
 const threadBackgroundWorkQuerySchema = object({
   ...envelope("query", "thread.background_work"),
   payload: object({}),
 });
 const threadBackgroundWorkSnapshotSchema = object({
   ...envelope("snapshot", "thread.background_work_snapshot"),
-  payload: object({ work: threadBackgroundWorkSchema, generatedAt: timestamp }),
+  payload: object({
+    work: threadBackgroundWorkSchema,
+    rounds: threadBackgroundRoundsSchema,
+    generatedAt: timestamp,
+  }),
 });
 
 const threadTaskTreeQuerySchema = object({

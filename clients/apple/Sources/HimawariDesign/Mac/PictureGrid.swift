@@ -15,26 +15,27 @@ public struct PictureGrid<Group: Identifiable, Cells: View, Footer: View>: View 
     }
 
     public var body: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: DesignTokens.Mac.photoSide), spacing: PageLayout.photoGap)], alignment: .leading, spacing: PageLayout.photoGap) {
-                ForEach(groups) { group in
-                    Section {
-                        cells(group)
-                    } header: {
-                        Text(title(group))
-                            .hmType(DesignTokens.TypeScale.groupLabel)
-                            .foregroundStyle(Color.hmMuted)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, DesignTokens.Size.pagePaddingX)
-                            .padding(.bottom, DesignTokens.Mac.detailTitleGap)
-                            .accessibilityAddTraits(.isHeader)
+        SteadyScroll {
+            VStack(spacing: 0) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: DesignTokens.Mac.photoSide), spacing: PageLayout.photoGap)], alignment: .leading, spacing: PageLayout.photoGap) {
+                    ForEach(groups) { group in
+                        Section {
+                            cells(group)
+                        } header: {
+                            Text(title(group))
+                                .hmType(DesignTokens.TypeScale.groupLabel)
+                                .foregroundStyle(Color.hmMuted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.top, DesignTokens.Size.pagePaddingX)
+                                .padding(.bottom, DesignTokens.Mac.detailTitleGap)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                     }
                 }
+                footer
             }
-            footer
+            .padding([.horizontal, .bottom], DesignTokens.Size.pagePaddingX)
         }
-        .contentMargins(.horizontal, DesignTokens.Size.pagePaddingX, for: .scrollContent)
-        .contentMargins(.bottom, DesignTokens.Size.pagePaddingX, for: .scrollContent)
         .background(Color.hmBackground)
     }
 }

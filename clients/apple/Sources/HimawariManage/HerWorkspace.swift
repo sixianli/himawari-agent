@@ -14,6 +14,7 @@ public enum HerVaultCount: Equatable, Sendable {
 public final class HerWorkspace {
     let settings: SettingsStore
     let memory: MemoryStore
+    let skills: SkillsStore
     let quietHours: QuietHoursStore
     let timers: TimersStore
     let mailbox: MailboxStore
@@ -38,16 +39,17 @@ public final class HerWorkspace {
         server = api.http.currentCredentials?.origin.absoluteString
         settings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
         memory = MemoryStore(gateway: gateway)
+        skills = SkillsStore(gateway: gateway)
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
         mailbox = MailboxStore(gateway: gateway)
         doneActions = DoneActionsStore(gateway: gateway)
         files = OwnerFilesStore(gateway: gateway, api: api)
-        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
+        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) })
         connections = ConnectionsStore(gateway: gateway)
         agents = AgentsStore(gateway: gateway)
         gmail = GmailStore(gateway: gateway)
-        dataExport = DataExportStore(gateway: gateway, download: { try await api.dataExportArchive(exportId: $0) })
+        dataExport = DataExportStore(gateway: gateway, downloader: DataExportDownloader { try await api.dataExportPart(exportId: $0, offset: $1, length: $2) })
         memoryImport = MemoryImportStore(gateway: gateway)
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
@@ -81,6 +83,7 @@ public final class HerWorkspace {
     init(
         settings: SettingsStore,
         memory: MemoryStore,
+        skills: SkillsStore? = nil,
         quietHours: QuietHoursStore,
         gateway: ManageGateway = ManageGateway(transport: NoTransport()),
         timers: TimersStore? = nil,
@@ -97,6 +100,7 @@ public final class HerWorkspace {
     ) {
         self.settings = settings
         self.memory = memory
+        self.skills = skills ?? SkillsStore(shelf: nil)
         self.quietHours = quietHours
         self.timers = timers ?? TimersStore(timers: nil)
         self.mailbox = mailbox ?? MailboxStore(gateway: gateway)
@@ -107,7 +111,7 @@ public final class HerWorkspace {
         self.personal = personal ?? PersonalStore(gateway: gateway, loadModels: { nil })
         self.files = files ?? OwnerFilesStore(files: nil)
         self.memoryImport = memoryImport ?? MemoryImportStore(gateway: gateway)
-        dataExport = DataExportStore(gateway: gateway, download: { _ in Data() })
+        dataExport = DataExportStore(gateway: gateway, downloader: DataExportDownloader { _, _, length in Data(count: length) })
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
         passkeys = nil
@@ -119,6 +123,7 @@ public final class HerWorkspace {
     public func load() async {
         async let settingsLoaded: Void = settings.load()
         async let memoryLoaded: Void = memory.load()
+        async let skillsLoaded: Void = skills.load()
         async let quietLoaded: Void = quietHours.load()
         async let timersLoaded: Void = timers.load()
         async let mailboxLoaded: Void = mailbox.load()
@@ -129,7 +134,16 @@ public final class HerWorkspace {
         async let agentsLoaded: Void = agents.load()
         async let developerLoaded: Void = developer.load()
         await recountVault()
-        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, filesLoaded, personalLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, filesLoaded, personalLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+    }
+
+    public func rereadSettings() async {
+        async let personalRead: Void = personal.load()
+        async let quietRead: Void = quietHours.load()
+        async let devicesRead: Void = settings.reread()
+        async let connectionsRead: Void = connections.load()
+        async let agentsRead: Void = agents.load()
+        _ = await (personalRead, quietRead, devicesRead, connectionsRead, agentsRead)
     }
 
     func recountVault() async {
@@ -155,8 +169,7 @@ public struct HerDoors {
     let openChat: () -> Void
     let removedThisDevice: () -> Void
     let unsentMessages: () -> Int?
-    let highlightsDevice: String?
-    let memoryOpening: MemoryRootView.Opening?
+    let opening: HerOpening?
     let tasks: (() -> AnyView)?
     let messageOpener: DeveloperMessageOpener?
     var openDeletion: (() -> Void)?
@@ -171,8 +184,7 @@ public struct HerDoors {
         openChat: @escaping () -> Void,
         removedThisDevice: @escaping () -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
-        highlightsDevice: String? = nil,
-        opensMemoryBatch: [String]? = nil,
+        opening: HerOpening? = nil,
         tasks: (() -> AnyView)? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
@@ -185,8 +197,7 @@ public struct HerDoors {
         self.openChat = openChat
         self.removedThisDevice = removedThisDevice
         self.unsentMessages = unsentMessages
-        self.highlightsDevice = highlightsDevice
-        memoryOpening = opensMemoryBatch.map { .batch($0) }
+        self.opening = opening
         self.tasks = tasks
         self.messageOpener = messageOpener
     }
@@ -196,6 +207,7 @@ extension HerWorkspace {
     func isAvailable(_ entry: HerEntry, doors: HerDoors) -> Bool {
         switch entry {
         case .files: files.available
+        case .skills: !skills.skills.isEmpty
         case .tasks: doors.tasks != nil
         case .memory, .settings, .personalization, .notifications, .noMoreAsking, .yourData, .devices, .about: true
         case .timers: timers.phase != .unsupported

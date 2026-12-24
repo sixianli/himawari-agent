@@ -1114,6 +1114,11 @@ it("[ADR-0257] lets the owner switch a just-do-it built-in rule to ask every tim
         askFirst: false,
       },
       {
+        ruleId: ACTION_RULE_IDS.preauthorizeMailToOwner,
+        outcome: "allow_preauthorized",
+        askFirst: false,
+      },
+      {
         ruleId: ACTION_RULE_IDS.preauthorizeNoOutsideEffect,
         outcome: "allow_preauthorized",
         askFirst: false,
@@ -2597,6 +2602,8 @@ it("[ADR-0322] every one-tap undo in the registry has an undo handler, and a row
     devices: {} as never,
     settings: {} as never,
     files: {} as never,
+    owed: {} as never,
+    skills: {} as never,
   });
   expect(new Set(handlers.keys())).toEqual(ONE_TAP_UNDO_CAPABILITY_REFS);
   const oneTap = productionToolActionRegistry().rows.filter(({ undo }) => undo === "program");

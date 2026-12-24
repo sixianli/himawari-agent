@@ -62,6 +62,7 @@ extension HerEntry {
     var page: HerPage.Page {
         switch self {
         case .memory: .memory
+        case .skills: .skills
         case .settings: .settings
         case .files: .files
         case .tasks: .tasks

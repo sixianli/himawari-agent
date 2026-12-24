@@ -4,6 +4,7 @@ export {
   cacheKeepaliveLateAfterMs,
 } from "./cache-keepalive.js";
 export {
+  approximateTokens,
   compactionTriggerTokens,
   idleCompactionTokens,
   toolResultClearingTriggerTokens,
@@ -59,10 +60,12 @@ export {
   type CacheWarmOutcome,
   type IdleCompactionInput,
   type IdleCompactionOutcome,
+  type ModelResponse,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
   type PiModelBinding,
   type PiModelBindingPort,
+  type PiModelFallback,
   type PiRuntimeResourcePort,
   type RuntimeToolCallProgress,
 } from "./pi-runtime-adapter.js";
@@ -74,6 +77,7 @@ export {
   type PiPictureGlanceOptions,
 } from "./picture-glance.js";
 export { preparePiFileMutation } from "./prepare-file-mutation.js";
+export { type ProviderResponse, readProviderResponse } from "./provider-response-observation.js";
 export {
   REMOTE_PI_TOOL_CAPABILITY_PREFIX,
   type RemotePi,
@@ -88,4 +92,7 @@ export {
   loadPiSkillDirectory,
   type PiSkillDirectory,
   type PiSkillEntry,
+  type PiSkillText,
+  parsePiSkillText,
+  SKILL_TITLE_METADATA_KEY,
 } from "./skill-directory.js";

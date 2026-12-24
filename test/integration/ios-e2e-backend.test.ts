@@ -544,6 +544,49 @@ describe("iPhone end-to-end backend", () => {
     ]);
   }, 120_000);
 
+  it("sends each message loaded into a long conversation to the model once, however many rounds follow", async () => {
+    const device = await signIn();
+    const seeded = await call(`${backend.controlOrigin}/seed?count=4`, { method: "POST" });
+    expect(seeded.status, seeded.text).toBe(200);
+    const { messages: total } = JSON.parse(seeded.text) as { messages: number };
+    const labels = [3, 2, 1, 0].map((back) => `seed ${total - back}`);
+    for (const round of [1, 2, 3]) {
+      const text = `long round ${round}`;
+      const thread = await mainThread(device);
+      const message = signed(device, "POST", "/api/device/v1/messages", {
+        messageId: `device-message-seed-once-${round}`,
+        threadId: thread.threadId,
+        expectedRevision: thread.revision,
+        text,
+      });
+      const sent = await call(message.url, message.init);
+      expect(sent.status, sent.text).toBe(200);
+      await expect
+        .poll(
+          async () => {
+            const detail = signed(
+              device,
+              "GET",
+              `/api/device/v1/threads/${thread.threadId}?after=${total - 1}`,
+            );
+            const { payload } = JSON.parse((await call(detail.url, detail.init)).text) as {
+              payload: { messages: { role: string }[]; runs: { status: string }[] };
+            };
+            return [payload.messages.at(-1)?.role, payload.runs.at(-1)?.status];
+          },
+          { timeout: 60_000, interval: 200 },
+        )
+        .toEqual(["agent", "completed"]);
+      const { texts } = JSON.parse((await call(`${backend.controlOrigin}/last-request`)).text) as {
+        texts: string[];
+      };
+      expect(texts.at(-1)).toContain(text);
+      expect(
+        labels.map((label) => texts.filter((sentText) => sentText.startsWith(label)).length),
+      ).toEqual([1, 1, 1, 1]);
+    }
+  }, 120_000);
+
   it("shows the steps of rounds that sensitive content was brought into", async () => {
     const device = await signIn();
     const seeded = await call(`${backend.controlOrigin}/seed?count=2&answers=sensitive`, {
@@ -876,6 +919,19 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     return listed.body.approvals.find((approval) => approval.id === id)?.status;
   }
 
+  it("a name changed on another device is what the phone reads next", async () => {
+    const readName = async () =>
+      (await device.read<{ name: string | null }>("v2", "owner.preferences.read")).name;
+    for (const name of ["Aoi", "小葵"]) {
+      const renamed = await control<{ name: string }>(
+        "POST",
+        `/owner-name?name=${encodeURIComponent(name)}`,
+      );
+      expect(renamed).toEqual({ status: 200, body: { name } });
+      expect(await readName()).toBe(name);
+    }
+  });
+
   it("waits for the owner's yes, then runs the same tool call and finishes with the sent answer", async () => {
     const text = `${APPROVAL_REQUEST} yes`;
     await device.send(threadId, text);
@@ -1040,7 +1096,19 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     };
   }
 
+  const PHONE = { width: 402, height: 688, scale: 3, mobile: true };
+
+  async function holdThePhone() {
+    const told = await device.post("time-zone", {
+      timeZone: "Asia/Tokyo",
+      usedAt: new Date().toISOString(),
+      screen: PHONE,
+    });
+    expect(told.status).toBe(200);
+  }
+
   it("[ADR-0330] a hand-over card waits for the owner, who takes over the live browser at the spot Himawari pointed at, drags the slider and gives it back so Himawari goes on", async () => {
+    await holdThePhone();
     const text = `${HAND_OVER_REQUEST} 正向`;
     await device.send(threadId, text);
     const waiting = await runOf(text, (status) => status === "awaiting_approval");
@@ -1057,7 +1125,11 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     );
     const next = liveInbox(socket);
     await next("ready");
-    await next("frame");
+    const seen = await next("frame");
+    expect(Number(seen["height"]) / Number(seen["width"])).toBeCloseTo(
+      PHONE.height / PHONE.width,
+      1,
+    );
     socket.send(JSON.stringify({ type: "control", mode: "takeover", spot: spotRef }));
     await next("control", (message) => message["mode"] === "takeover");
     const spot = (await next("spot"))["box"] as {
@@ -1082,6 +1154,7 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
   }, 180_000);
 
   it("[ADR-0330] while the owner drives, the drop-down, the date box and the confirm box a page opens come to the phone to answer, and a tap on plain text brings nothing", async () => {
+    await holdThePhone();
     const text = `${HAND_OVER_REQUEST} 弹框`;
     await device.send(threadId, text);
     const waiting = await runOf(text, (status) => status === "awaiting_approval");
@@ -1099,23 +1172,23 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     await next("ready");
     await next("frame");
     const say = (message: Record<string, unknown>) => socket.send(JSON.stringify(message));
-    const tap = (y: number) => say({ type: "tap", x: 940 / 1280, y: y / 720 });
+    const tap = (y: number) => say({ type: "tap", x: 0.5, y: y / PHONE.height });
     say({ type: "control", mode: "takeover", asks: true, spot: approval.display?.handOver?.spot });
     await next("control", (message) => message["mode"] === "takeover");
     await next("spot");
-    tap(200);
+    tap(50);
     await next("focus");
     expect(asked).toEqual([]);
-    tap(330);
+    tap(210);
     const party = await next("ask");
     const options = party["options"] as { value: string; label: string }[];
     expect(options.map((option) => option.label)).toEqual(["请选择", "2 人", BOOKING_PARTY]);
     say({ type: "answer", id: party["id"], value: options[2]?.value });
-    tap(530);
+    tap(290);
     const day = await next("ask");
     expect(day).toMatchObject({ kind: "date", min: BOOKING_DAY, max: "2027-03-20" });
     say({ type: "answer", id: day["id"], value: BOOKING_DAY });
-    tap(680);
+    tap(450);
     const sure = await next("ask");
     expect(sure).toMatchObject({ kind: "confirm", message: BOOKING_QUESTION });
     say({ type: "answer", id: sure["id"], value: "" });
@@ -1343,6 +1416,25 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(
       signedOut.json<{ sites: { host: string }[] }>().sites.map((site) => site.host),
     ).not.toContain(host);
+  }, 240_000);
+
+  it("[I-261223-xkg9] the owner's typed login still counts for its own job when another job waiting for the owner ends in between", async () => {
+    const other = `${HAND_OVER_REQUEST} 另一件`;
+    await device.send(threadId, other);
+    const otherRun = await runOf(other, (status) => status === "awaiting_approval");
+    const otherCard = await pendingFor(otherRun.run.runId);
+    const text = `${APP_SIGN_IN_REQUEST} 两件同时`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const card = await handOverCardAfterSites(waiting.run.runId);
+    const login = (await control<{ username: string; password: string }>("GET", "/app-sign-in"))
+      .body;
+    expect((await device.post("browser/sign-in", { threadId, values: login })).status).toBe(200);
+    await device.approve(otherCard, "denied");
+    await runOf(other, (status) => status === "completed");
+    await device.approve(card);
+    const done = await runOf(text, (status) => status === "completed");
+    expect(answerOf(done).text).toContain(`${SIGNED_IN_FROM_APP}${APP_SIGN_IN_SITE}/secure`);
   }, 240_000);
 
   it("runs a background inbox round whose words never reach the main conversation", async () => {

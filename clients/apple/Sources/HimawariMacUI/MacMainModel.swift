@@ -36,17 +36,18 @@ enum MacBadge: Equatable {
 public final class MacMainModel {
     public var selection: MacDestination = .chat {
         didSet {
-            if selection != .her(.memory) { openedMemoryBatch = nil }
+            if let opening, selection != Self.place(of: opening) { self.opening = nil }
             settleColumns()
         }
     }
     var settingsTab: MacSettingsTab = .general
-    private(set) var openedMemoryBatch: [String]?
+    private(set) var opening: HerOpening?
     public private(set) var workspace: HerWorkspace?
     private(set) var columns = MacColumns()
     let side = ChatSide()
     private var foundThreadId: String?
     @ObservationIgnored let app: AppModel
+    @ObservationIgnored var showSettings: (MacSettingsTab) -> Void = { _ in }
     @ObservationIgnored private var workspaceOrigin: String?
 
     init(app: AppModel) {
@@ -68,7 +69,7 @@ public final class MacMainModel {
             threadId: mainThreadId,
             talk: { [weak self] in self?.talk($0) },
             openChat: { [weak self] in self?.selection = .chat },
-            opensMemoryBatch: openedMemoryBatch
+            opening: opening
         )
     }
 
@@ -155,12 +156,36 @@ public final class MacMainModel {
     }
 
     func openMemoryBatch(_ batchIds: [String]) {
-        selection = .her(.memory)
-        openedMemoryBatch = batchIds
+        open(.memoryBatch(batchIds))
+    }
+
+    func openSkill(_ name: String) {
+        open(.skill(name))
+    }
+
+    func openModels() {
+        opening = HerOpening(.models)
+        showSettings(.her(.personalization))
     }
 
     func openDoneActions() {
         selection = .her(.doneActions)
+    }
+
+    private func open(_ target: HerOpening.Target) {
+        let opening = HerOpening(target)
+        self.opening = opening
+        if let place = Self.place(of: opening) { selection = place }
+    }
+
+    private static func place(of opening: HerOpening) -> MacDestination? {
+        switch opening.target {
+        case .approvals: .her(.approvals)
+        case .memoryBatch: .her(.memory)
+        case .skill: .her(.skills)
+        case .doneActions: .her(.doneActions)
+        case .devices, .dataExport, .models: nil
+        }
     }
 
     func go(to destination: MacDestination) {

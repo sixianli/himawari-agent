@@ -1,0 +1,92 @@
+#if os(macOS)
+import AppKit
+import HimawariChat
+import HimawariCore
+@testable import HimawariDesign
+@testable import HimawariManage
+@testable import HimawariMacUI
+import SwiftUI
+import Synchronization
+import Testing
+
+private final class WaitingServer: DeviceTransport, Sendable {
+    private let decisions = Mutex<[JSONValue]>([])
+
+    var decided: [JSONValue] { decisions.withLock { $0 } }
+
+    func post(path: String, json: Data, nonce: String?, confirm: ConfirmPrompt?) async throws -> DeviceResponse {
+        guard path != ManageGateway.challengePath else {
+            return DeviceResponse(status: 200, body: Data(#"{"challenge":"nonce-1"}"#.utf8))
+        }
+        let body = try JSONDecoder().decode([String: JSONValue].self, from: json)
+        let payload: String
+        switch body["type"] {
+        case .string("waiting.read"):
+            payload = #"{"count":1,"agents":[],"projects":[{"connectionId":"c1","connectionName":"Claude Code","projectId":"p1","projectName":"博客","notes":2,"createdAt":"2026-12-22T01:00:00.000Z"}]}"#
+        case .string("waiting.handled.read"):
+            payload = #"{"batches":[],"projects":[]}"#
+        default:
+            if let decision = body["payload"] { decisions.withLock { $0.append(decision) } }
+            payload = "{}"
+        }
+        return DeviceResponse(status: 200, body: Data(#"{"payload":\#(payload)}"#.utf8))
+    }
+}
+
+@MainActor
+@Suite(.serialized) struct MacPageUseTests {
+    private static let detailLeft = DesignTokens.Mac.sidebarWidth + DesignTokens.Mac.listWidth + DesignTokens.Mac.detailPaddingX
+    private static let firstButton = [30, 50].map { detailLeft + $0 }
+
+    @Test func aSkillOpenedFromTheChatIsTheOneChangedInTheChat() async throws {
+        let chat = ChatStore.demo(DemoChatFixtures.answered())
+        let main = try MacDemo.signedInMac(chat: chat) { _, _ in .demo(empty: true) }
+        main.useDemo(.macDemo())
+        let skill = try #require(SkillShelf.demo().skills.first { $0.name == SkillShelf.documentsName })
+        main.openSkill(skill.name)
+        let screen = MacScreen(MacDemo.mainWindow(main))
+        defer { screen.close() }
+        let asked = try await screen.keepClicking(at: Self.firstButton, keepingSheets: false) { main.selection == .chat }
+        if !asked { screen.describe() }
+        try #require(asked, "nothing on the page of a skill leads back to the chat")
+        #expect(chat.drafts.draft(in: DemoChatFixtures.osakaThreadId).text == M.skillEditDraft(skill.title))
+    }
+
+    @Test func whatAnAgentSentIsAnsweredOnTheWaitingPageEvenWhenNoStepWaits() async throws {
+        let server = WaitingServer()
+        let actions = DeviceActionsModel(pending: [], handled: [], recent: [], policy: nil, permissions: [], waiting: WaitingStore(gateway: ManageGateway(transport: server)))
+        await actions.refresh()
+        let main = try MacDemo.signedInMac(chat: .demo(DemoChatFixtures.answered())) { _, _ in actions }
+        main.useDemo(.macDemo())
+        #expect(main.destinations.contains(.her(.approvals)))
+        main.openApprovals()
+        let screen = MacScreen(MacDemo.mainWindow(main))
+        defer { screen.close() }
+        let answered = try await screen.keepClicking(at: Self.firstButton, keepingSheets: false) { !server.decided.isEmpty }
+        if !answered { screen.describe() }
+        #expect(answered, "the badge counts what an agent sent, but the page has no way to answer it")
+        #expect(server.decided.first == .object(["connectionId": .string("c1"), "projectId": .string("p1"), "approve": .bool(true)]))
+    }
+
+    @Test func aListKeepsItsWidthWhileTheWindowGrowsPastItsRows() async throws {
+        let rows = (1...12).map { "第 \($0) 行，字多得要换成两行才放得下，窗口高一点它就全看得见" }
+        var widths: Set<CGFloat> = []
+        let screen = MacScreen(
+            ListAndDetail(rows, selection: .constant(nil)) {
+                ForEach(rows, id: \.self) { row in
+                    ListedRow(row) { ListedTitle(row) }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { widths.insert($0) }
+                }
+            } detail: { Text($0) } nothing: { EmptyView() }
+                .frame(minWidth: DesignTokens.Mac.listAndDetailMinWidth, minHeight: 200)
+        )
+        defer { screen.close() }
+        for height in stride(from: 300, through: 900, by: 20) {
+            screen.window.setContentSize(NSSize(width: DesignTokens.Mac.listAndDetailMinWidth, height: CGFloat(height)))
+            screen.host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        #expect(widths.count == 1, "the scroller came and went and the rows were \(widths) wide, which can go round until AppKit gives up")
+    }
+}
+#endif

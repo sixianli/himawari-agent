@@ -46,6 +46,7 @@ import {
   sameClassification,
 } from "./model-visibility.js";
 import type { RunEnding } from "./run-ending-words.js";
+import { ownerMessageIdsIn } from "./run-execution-input-service.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
 
 const REPLY_TAG = /^<reply to="([A-Za-z0-9_.:-]+)"\/>\n?/;
@@ -82,7 +83,10 @@ function withoutRuntimeHistory(envelope: ProductContextEnvelopeV1): ProductConte
 export interface ContextProjectionServiceDependencies {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
-  readonly threads: Pick<ThreadRepositoryPort, "readCommittedMessagesByIds">;
+  readonly threads: Pick<
+    ThreadRepositoryPort,
+    "readCommittedMessagesByIds" | "readFoldedOwnerMessages"
+  >;
   readonly checkpoints: Pick<RunCheckpointStore, "read">;
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly artifacts: RunPayloadArtifactPort;
@@ -188,7 +192,23 @@ export class ContextProjectionService implements RuntimeProjectionPort {
   }
 
   async captureHistory(input: Parameters<RuntimeHistoryService["save"]>[0]) {
-    return this.#history.save(input);
+    const joined = await this.#runsJoinedInto(input);
+    return this.#history.save(
+      joined.length === 0
+        ? input
+        : { ...input, coveredRunIds: [...(input.coveredRunIds ?? []), ...joined] },
+    );
+  }
+
+  async #runsJoinedInto({
+    runId,
+    messages,
+  }: Parameters<RuntimeHistoryService["save"]>[0]): Promise<readonly RunId[]> {
+    const said = ownerMessageIdsIn(messages);
+    if (said.size === 0) return [];
+    const { ownerId, agentId, threads } = this.#dependencies;
+    const folded = await threads.readFoldedOwnerMessages({ ownerId, agentId, runId });
+    return folded.flatMap((message) => (said.has(message.messageId) ? [message.runId] : []));
   }
 
   async loadHistory(...input: Parameters<RuntimeHistoryService["load"]>) {
@@ -542,6 +562,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     const lines = await Promise.all(
       setAsides.map(async ({ runState, question }) =>
         renderPrompt(BACKGROUND_JOB_LINES[backgroundJobState(runState.status)], {
+          job: runState.runId,
           question: await this.askedBefore(input, question),
         }),
       ),

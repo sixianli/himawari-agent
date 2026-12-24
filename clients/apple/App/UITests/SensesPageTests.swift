@@ -122,29 +122,46 @@ final class SensesPageTests: XCTestCase {
         XCTAssertFalse(app.alerts.firstMatch.exists, "turning the calendar switch on raised an alert")
     }
 
-    func testTheHealthPageListsOneLinePerDayThatOpensItsSleepAndActivity() {
+    func testTheHealthPageShowsTodayFromThePhoneThenEarlierDaysAndOnlyKindsWithData() {
         let app = DemoApp.launch("19-senses-8-health")
-        let known = app.staticTexts[SourceText.zh("HimawariSenses", "health.known")].firstMatch
-        XCTAssertTrue(known.waitForExistence(timeout: 10), "the health page has no list of what Himawari knows")
-        let latest = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "最近一次读到")).firstMatch
-        XCTAssertTrue(latest.exists, "the health switch does not say when it last read data")
-        let days = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "步"))
-        XCTAssertEqual(days.count, 4, "the health page does not show one line per demo day")
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "最近 ")).matching(NSPredicate(format: "label CONTAINS %@", "没读到睡眠")).firstMatch.exists, "the missing sleep hint shows although sleep was read every day")
-        XCTAssertTrue(DemoApp.tap(days.element(boundBy: 0), until: app.staticTexts[SourceText.zh("HimawariSenses", "health.bedAt")].firstMatch), "the day page shows no bedtime")
-        XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "health.steps")].firstMatch.exists, "the day page shows no steps")
-        XCTAssertTrue(app.staticTexts[SourceText.zh("HimawariSenses", "health.resting")].firstMatch.exists, "the day page shows no resting heart rate")
+        let steps = app.buttons["health.kind.stepCount"].firstMatch
+        XCTAssertTrue(steps.waitForExistence(timeout: 10), "the health page does not show today's steps")
+        XCTAssertTrue(steps.label.contains("3,204 步"), "today's steps are not shown as read: \(steps.label)")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "从这台 iPhone 读到")).firstMatch.exists || app.switches.matching(NSPredicate(format: "label CONTAINS %@", "从这台 iPhone 读到")).firstMatch.exists, "the page does not say when it read the phone")
+        XCTAssertFalse(app.buttons["health.kind.bodyMass"].firstMatch.exists, "a kind without data has a row")
+        XCTAssertTrue(DemoApp.tap(steps, until: app.staticTexts["最近 7 天，单位：步"].firstMatch), "the steps page has no week of bars with its unit")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(steps.waitForExistence(timeout: 5), "the steps page does not go back")
+        let day = app.buttons.matching(identifier: "health.day").firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(day, in: app), "there are no earlier days")
+        XCTAssertTrue(day.label.contains("睡"), "an earlier day does not sum up its sleep: \(day.label)")
+        XCTAssertTrue(DemoApp.tap(day, until: app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "静息心率")).firstMatch), "the day page does not list what was read that day")
     }
 
-    func testTheHealthPageWarnsWhenNoSleepWasReadForDaysAndOffersSettings() {
-        let app = DemoApp.launch("19-senses-9-health-sleep-missing")
-        let hint = app.staticTexts["最近 3 天没读到睡眠"].firstMatch
-        XCTAssertTrue(hint.waitForExistence(timeout: 10), "the health page does not say sleep has been missing for 3 days")
-        XCTAssertTrue(app.buttons[SourceText.zh("HimawariSenses", "health.openSettings")].firstMatch.exists, "the missing sleep hint has no way to open iPhone Settings")
-        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "步")).element(boundBy: 0)
-        XCTAssertTrue(first.exists, "the health page lists no days")
-        XCTAssertTrue(DemoApp.tap(first, until: app.staticTexts[SourceText.zh("HimawariSenses", "health.steps")].firstMatch), "the day page shows no steps")
-        XCTAssertFalse(app.staticTexts[SourceText.zh("HimawariSenses", "health.bedAt")].firstMatch.exists, "a day without sleep still shows a sleep section")
+    func testTheCopyForWhenThePhoneCannotBeReadSaysHowOldItIsAndCanBeDeleted() {
+        let app = DemoApp.launch("19-senses-9-health-off")
+        let copy = app.buttons["health.copy"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 10), "a switched off health page hides the copy that is still on the server")
+        XCTAssertTrue(copy.label.contains("已停在"), "the copy does not say it stopped being updated: \(copy.label)")
+        XCTAssertFalse(app.buttons["health.kind.stepCount"].firstMatch.exists, "a switched off health page still shows health numbers")
+        XCTAssertFalse(app.buttons["health.day"].firstMatch.exists, "a switched off health page still shows earlier days")
+        let remove = app.buttons["health.copyDelete"].firstMatch
+        XCTAssertTrue(DemoApp.tap(copy, until: remove), "the copy page cannot delete the copy")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "最近 30 天")).firstMatch.exists, "the copy page does not say how long it is kept")
+        let confirm = app.buttons[SourceText.zh("HimawariSenses", "detail.delete")].firstMatch
+        XCTAssertTrue(DemoApp.tap(remove, until: confirm), "deleting the copy does not ask first")
+        confirm.tap()
+        XCTAssertTrue(remove.waitForNonExistence(timeout: 5), "the copy is still there after deleting it")
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "a switched off health page still offers a copy that was deleted")
+    }
+
+    func testTheSystemAcceptsEveryKindInOnePermissionPage() {
+        let app = DemoApp.launch("19-senses-11-health-system-prompt")
+        let page = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "UIA.Health.")).firstMatch
+        let kinds = app.switches.element(boundBy: 5)
+        let opened = NSPredicate { _, _ in page.exists || kinds.exists }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: opened, evaluatedWith: nil)], timeout: 30), .completed, "the system health permission page did not open with its list of kinds")
+        XCTAssertEqual(app.state, .runningForeground, "asking for every kind closed the app")
     }
 
     func testTheHealthPageListsTheRoundsThatUsedHealthAndOnlyOpensOnesStillInTheConversation() {

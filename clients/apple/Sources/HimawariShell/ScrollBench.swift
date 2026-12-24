@@ -13,6 +13,7 @@ enum ScrollBench {
     static let startedFile = "himawari-scroll-bench.started"
     static let speed: CGFloat = 2400
     static let settleSeconds = 3.0
+    static let settleChecks = 15
 
     static let sheetMemories = 120
     static let sheetModels = 40
@@ -69,17 +70,6 @@ enum ScrollBench {
         case models
         case her
         case list
-        case one
-        case two
-        case limited
-        case button
-        case symbol
-        case chevron
-        case labeled
-        case whole
-        case fresh
-        case searched
-        case old
     }
 
     enum IdleScene: String {
@@ -224,15 +214,18 @@ private struct SheetScrollBench: View {
         }
         .environment(\.listClock, DemoChatFixtures.now)
         .sheet(isPresented: $open) {
-            StableContent(key: page) { sheet }
-                .equatable()
-                .presentationDetents([.large])
+            StableContent(key: page) {
+                sheet.presentationDetents([.large])
+            }
+            .equatable()
         }
         .task {
             try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
             if overChat { _ = await ScrollDriver(speed: ScrollBench.speed).run() }
+            let buildsBeforeOpening = PageBuilds.total
             open = true
-            try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
+            let opening = await IdleDriver(seconds: ScrollBench.settleSeconds).run()
+            await settle(since: buildsBeforeOpening)
             let redrawing = parentRedraws
             let ticking = Task {
                 while redrawing, !Task.isCancelled {
@@ -241,9 +234,20 @@ private struct SheetScrollBench: View {
                     work.rounds += 1
                 }
             }
-            let report = await ScrollDriver(speed: ScrollBench.speed, inSheet: true).run()
+            var report = await ScrollDriver(speed: ScrollBench.speed, inSheet: true).run()
+            report.opening = opening.up
             ticking.cancel()
             ScrollBench.write(report, load: label)
+        }
+    }
+
+    private func settle(since before: Int) async {
+        var seen = before
+        for _ in 0 ..< ScrollBench.settleChecks {
+            let now = PageBuilds.total
+            if now == seen, now > before || page == .list { return }
+            seen = now
+            try? await Task.sleep(for: .seconds(1))
         }
     }
 
@@ -252,17 +256,6 @@ private struct SheetScrollBench: View {
         case .memory: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
         case .models: ManageBench.modelPage(count: ScrollBench.sheetModels)
         case .her: ManageBench.herPage { [work] in work.rounds }
-        case .one: ManageBench.rowsPage(.one, count: ScrollBench.sheetMemories)
-        case .two: ManageBench.rowsPage(.two, count: ScrollBench.sheetMemories)
-        case .limited: ManageBench.rowsPage(.limited, count: ScrollBench.sheetMemories)
-        case .button: ManageBench.rowsPage(.button, count: ScrollBench.sheetMemories)
-        case .symbol: ManageBench.rowsPage(.symbol, count: ScrollBench.sheetMemories)
-        case .chevron: ManageBench.rowsPage(.chevron, count: ScrollBench.sheetMemories)
-        case .labeled: ManageBench.rowsPage(.labeled, count: ScrollBench.sheetMemories)
-        case .whole: ManageBench.rowsPage(.whole, count: ScrollBench.sheetMemories)
-        case .fresh: ManageBench.partPage(.fresh, count: ScrollBench.sheetMemories)
-        case .searched: ManageBench.partPage(.searched, count: ScrollBench.sheetMemories)
-        case .old: ManageBench.partPage(.old, count: ScrollBench.sheetMemories)
         case .list:
             List(0..<ScrollBench.baselineRows, id: \.self) { row in
                 Text("Row \(row)")
@@ -338,7 +331,9 @@ struct CPUSpan {
     var longestLayoutSeconds: Double = 0
     var answerLayoutsBuilt = 0
     var mostSizingsOfOneRow = 0
+    var pageBuilds = 0
     private var answerLayoutsAtStart = 0
+    private var pageBuildsAtStart = 0
     private var started: (main: Double, process: Double, wall: CFTimeInterval)?
     private var cellsAtStart: (sizing: Double, sizings: Int, configure: Double, configures: Int, layout: Double)?
 
@@ -349,6 +344,7 @@ struct CPUSpan {
         cost.resetLongest()
         cost.countSizingsPerRow()
         answerLayoutsAtStart = cost.answerLayoutsBuiltWhileShowing
+        pageBuildsAtStart = PageBuilds.total
         started = (CPUClock.mainThread(), CPUClock.process(), CACurrentMediaTime())
     }
 
@@ -359,6 +355,7 @@ struct CPUSpan {
         processSeconds = CPUClock.process() - started.process
         wallSeconds = CACurrentMediaTime() - started.wall
         self.started = nil
+        pageBuilds = PageBuilds.total - pageBuildsAtStart
         if let cellsAtStart {
             let cost = TranscriptCost.shared
             sizingSeconds = cost.sizingSeconds - cellsAtStart.sizing
@@ -385,6 +382,7 @@ struct CPUSpan {
             "answerLayoutsBuiltWhileShowing": answerLayoutsBuilt,
             "mostSizingsOfOneRow": mostSizingsOfOneRow,
             "cellLayoutMsPerS": per(layoutSeconds),
+            "pageBuilds": pageBuilds,
             "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
         ]
     }
@@ -398,6 +396,7 @@ struct ScrollReport {
     var reachedBottom = false
     var contentHeight: CGFloat = 0
     var problem: String?
+    var opening: FrameLog?
 
     func json(load: String) -> [String: Any] {
         var all = FrameLog()
@@ -420,6 +419,7 @@ struct ScrollReport {
             "cpu": cpu.json,
         ]
         if let problem { object["problem"] = problem }
+        if let opening { object["opening"] = opening.json }
         return object
     }
 }
@@ -430,7 +430,7 @@ final class ScrollDriver: NSObject {
     private let inSheet: Bool
     private var link: CADisplayLink?
     private weak var scrollView: UIScrollView?
-    private var last: CFTimeInterval?
+    private var pace = FramePace()
     private var goingUp = true
     private var report = ScrollReport()
     private var finish: CheckedContinuation<ScrollReport, Never>?
@@ -464,11 +464,9 @@ final class ScrollDriver: NSObject {
     @objc private func tick(_ link: CADisplayLink) {
         guard let scrollView else { return stop(problem: "scroll view went away") }
         let now = link.timestamp
-        let expected = link.targetTimestamp - link.timestamp
-        defer { last = now }
-        guard let last else { return }
-        let delta = now - last
-        if goingUp { report.up.add(delta, expected: expected) } else { report.down.add(delta, expected: expected) }
+        guard let frame = pace.tick(shown: now, due: link.targetTimestamp) else { return }
+        let delta = frame.interval
+        if goingUp { report.up.add(delta, expected: frame.promised) } else { report.down.add(delta, expected: frame.promised) }
         let top = -scrollView.adjustedContentInset.top
         let bottom = max(top, scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
         let step = speed * CGFloat(delta)
@@ -534,7 +532,7 @@ final class ScrollDriver: NSObject {
 final class IdleDriver: NSObject {
     private let seconds: CFTimeInterval
     private var link: CADisplayLink?
-    private var last: CFTimeInterval?
+    private var pace = FramePace()
     private var started: CFTimeInterval?
     private var report = ScrollReport()
     private var finish: CheckedContinuation<ScrollReport, Never>?
@@ -556,9 +554,8 @@ final class IdleDriver: NSObject {
 
     @objc private func tick(_ link: CADisplayLink) {
         let now = link.timestamp
-        defer { last = now }
         if started == nil { started = now }
-        if let last { report.up.add(now - last, expected: link.targetTimestamp - link.timestamp) }
+        if let frame = pace.tick(shown: now, due: link.targetTimestamp) { report.up.add(frame.interval, expected: frame.promised) }
         guard let started, now - started >= seconds else { return }
         report.cpu.stop()
         link.invalidate()

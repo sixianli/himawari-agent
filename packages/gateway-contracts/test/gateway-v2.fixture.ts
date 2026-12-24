@@ -27,6 +27,16 @@ export function fixture(
   };
 }
 
+const SKILL_ITEM = {
+  name: "expense-report",
+  title: "做报销表",
+  description: "做每月报销表时使用。",
+  origin: "owner",
+  enabled: true,
+  broken: false,
+  version: 2,
+} as const;
+
 export const governanceMessages = [
   fixture("query", "search.authorization.read", {}),
   fixture("command", "search.authorization.set", {
@@ -327,9 +337,13 @@ export const governanceMessages = [
       fileName: "himawari-export-2026-11-12.zip",
       sizeBytes: 2048,
       sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      messages: 120,
+      files: 9,
+      actions: 4,
       memories: 12,
       rules: 3,
       withheld: 1,
+      leftOut: 2,
       expiresAt: "2026-11-12T00:10:02.000Z",
     },
     generatedAt: "2026-11-12T00:00:03.000Z",
@@ -410,24 +424,17 @@ export const governanceMessages = [
   }),
   fixture("query", "perception.health.read", {}),
   fixture("snapshot", "perception.health.snapshot", {
+    fallback: { switchedOn: true, asOf: "2026-11-12T03:02:00.000Z", keptDays: 30 },
     days: [
       {
         day: "2026-11-11",
-        recordIds: ["perception:0123456789abcdefghij", "perception:0123456789abcdefghik"],
+        recordIds: [],
         asleepMinutes: 432,
-        bedAt: "2026-11-10T14:40:00.000Z",
-        wakeAt: "2026-11-10T22:10:00.000Z",
+        bedAt: null,
+        wakeAt: null,
         steps: 8123,
         restingHeartRate: 58,
-        workouts: [
-          {
-            recordId: "perception:0123456789abcdefghik",
-            startAt: "2026-11-11T09:00:00.000Z",
-            endAt: "2026-11-11T09:30:00.000Z",
-            minutes: 30,
-            workoutType: "running",
-          },
-        ],
+        workouts: [],
       },
     ],
     shownDays: 30,
@@ -705,6 +712,62 @@ export const governanceMessages = [
     action: "undo",
   }),
   fixture("command", "actions.hold.set", { seconds: 20 }),
+  fixture("query", "skills.read", {}),
+  fixture("snapshot", "skills.snapshot", {
+    skills: [SKILL_ITEM],
+    generatedAt: "2026-12-22T00:31:00.000Z",
+  }),
+  fixture("query", "skills.detail.read", { name: "expense-report" }),
+  fixture("snapshot", "skills.detail.snapshot", {
+    ...SKILL_ITEM,
+    hasBundled: false,
+    quotes: [{ text: "日期要用收据上的", saidAt: "2026-12-21T00:31:00.000Z" }],
+    reads: 4,
+    lastReadAt: "2026-12-21T09:00:00.000Z",
+    files: [
+      { path: "SKILL.md", text: "# 做报销表\n", sizeBytes: 17 },
+      { path: "logo.png", text: null, sizeBytes: 2048 },
+    ],
+    versions: [
+      { version: 2, reason: "分类算小计", createdAt: "2026-12-22T00:00:00.000Z", current: true },
+      { version: 1, reason: null, createdAt: "2026-12-21T00:31:00.000Z", current: false },
+    ],
+    generatedAt: "2026-12-22T00:31:00.000Z",
+  }),
+  fixture("query", "skills.diff.read", { name: "expense-report", version: 2 }),
+  fixture("snapshot", "skills.diff.snapshot", {
+    name: "expense-report",
+    version: 2,
+    files: [
+      {
+        path: "SKILL.md",
+        text: "日期照收据上的写。\n分类算小计",
+        kind: "lines",
+        added: 1,
+        removed: 0,
+        beforeLineCount: 1,
+        afterLineCount: 2,
+        hunks: [
+          {
+            oldStart: 1,
+            oldLines: 1,
+            newStart: 1,
+            newLines: 2,
+            lines: [
+              {
+                change: "added",
+                oldNumber: null,
+                newNumber: 2,
+                parts: [{ text: "分类算小计", changed: false }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    generatedAt: "2026-12-22T00:31:00.000Z",
+  }),
+  fixture("command", "skills.change", { name: "expense-report", action: "restore", version: 1 }),
   fixture("query", "server.status.read", {}),
   fixture("snapshot", "server.status.snapshot", {
     live: true,
@@ -807,9 +870,9 @@ export const governanceMessages = [
             detailTone: "sub",
             value: "2 / 46 轮",
             valueTone: "red",
-            compare: null,
             swatch: null,
-            spark: { values: [0, 1, null, 1], ticks: [0.5] },
+            icon: "history",
+            bar: null,
             open: { screen: "failed", target: null },
             reveal: null,
           },
@@ -1092,10 +1155,121 @@ export const governanceMessages = [
           failed: 0,
           rateLimited: 0,
         },
+        savedMemories: 2,
+        projects: [
+          {
+            projectId: "proj-0123456789abcdef01234567",
+            name: "示例项目",
+            approval: "approved",
+            notes: 4,
+          },
+        ],
       },
     ],
     window: { fromDay: "2026-11-06", toDay: "2026-11-12", days: 7 },
     limits: [{ key: "mcp.connections", value: 200, used: 1 }],
+    generatedAt: "2026-11-12T03:06:30.000Z",
+  }),
+  fixture("query", "mcp.connection.memories.read", {
+    connectionId: "conn-0123456789abcdef01234567",
+    after: { decidedAt: "2026-11-12T03:00:00.000Z", batchId: "external-batch-01", position: 1 },
+  }),
+  fixture("snapshot", "mcp.connection.memories.snapshot", {
+    connectionId: "conn-0123456789abcdef01234567",
+    items: [
+      {
+        memoryId: "memory-02",
+        text: "示例记忆二",
+        batchId: "external-batch-01",
+        batchSize: 2,
+        savedAt: "2026-11-12T03:00:00.000Z",
+      },
+    ],
+    next: null,
+    generatedAt: "2026-11-12T03:06:30.000Z",
+  }),
+  fixture("query", "waiting.read", {}),
+  fixture("snapshot", "waiting.snapshot", {
+    count: 2,
+    agents: [
+      {
+        connectionId: "conn-0123456789abcdef01234567",
+        name: "Claude Code",
+        total: 3,
+        through: 12,
+        previews: ["示例记忆一", "示例记忆二"],
+        receivedAt: "2026-11-12T03:00:00.000Z",
+      },
+    ],
+    projects: [
+      {
+        connectionId: "conn-0123456789abcdef01234567",
+        connectionName: "Claude Code",
+        projectId: "proj-0123456789abcdef01234567",
+        projectName: "示例项目",
+        notes: 4,
+        createdAt: "2026-11-12T03:00:00.000Z",
+      },
+    ],
+    generatedAt: "2026-11-12T03:06:30.000Z",
+  }),
+  fixture("query", "waiting.agent.read", {
+    connectionId: "conn-0123456789abcdef01234567",
+    after: 0,
+    through: null,
+  }),
+  fixture("snapshot", "waiting.agent.snapshot", {
+    connectionId: "conn-0123456789abcdef01234567",
+    name: "Claude Code",
+    total: 1,
+    through: 12,
+    items: [
+      {
+        proposalId: "external-proposal-01",
+        text: "示例记忆一",
+        receivedAt: "2026-11-12T03:00:00.000Z",
+      },
+    ],
+    next: null,
+    generatedAt: "2026-11-12T03:06:30.000Z",
+  }),
+  fixture("query", "waiting.handled.read", {}),
+  fixture("snapshot", "waiting.handled.snapshot", {
+    batches: [
+      {
+        batchId: "external-batch-01",
+        connectionId: "conn-0123456789abcdef01234567",
+        name: "Claude Code",
+        saved: 2,
+        declined: 1,
+        decidedAt: "2026-11-12T03:00:00.000Z",
+      },
+    ],
+    projects: [
+      {
+        connectionId: "conn-0123456789abcdef01234567",
+        connectionName: "Claude Code",
+        projectId: "proj-0123456789abcdef01234567",
+        projectName: null,
+        approval: "declined",
+        decidedAt: "2026-11-12T03:00:00.000Z",
+      },
+    ],
+    generatedAt: "2026-11-12T03:06:30.000Z",
+  }),
+  fixture("query", "waiting.batch.read", { batchId: "external-batch-01", after: 0 }),
+  fixture("snapshot", "waiting.batch.snapshot", {
+    batchId: "external-batch-01",
+    connectionId: "conn-0123456789abcdef01234567",
+    name: "Claude Code",
+    saved: 1,
+    declined: 1,
+    decidedAt: "2026-11-12T03:00:00.000Z",
+    items: [
+      { proposalId: "external-proposal-01", text: "示例记忆一", outcome: "saved" },
+      { proposalId: "external-proposal-02", text: null, outcome: "declined" },
+    ],
+    next: null,
     generatedAt: "2026-11-12T03:06:30.000Z",
   }),
   fixture("command", "mcp.connection.change", {
@@ -1484,6 +1658,7 @@ export const governanceMessages = [
         memoryId: "memory-01",
         revision: 1,
         text: "主人最喜欢的颜色是蓝色",
+        savedBy: "Claude Code",
         dataClassification: "private",
         inference: false,
         sourceThreadId: "thread-01",
@@ -1530,64 +1705,6 @@ export const governanceMessages = [
         ],
       },
     ],
-    externalProposals: {
-      total: 1,
-      items: [
-        {
-          proposalId: "external-proposal-01",
-          text: "主人每天早上只喝无糖的燕麦拿铁",
-          category: "preference",
-          dataClassification: "private",
-          client: "muse",
-          receivedAt: "2026-09-11T00:00:00.000Z",
-        },
-      ],
-      batches: [
-        {
-          batchId: "external-batch-01",
-          decidedAt: "2026-09-11T01:00:00.000Z",
-          committed: 2,
-          rejected: 1,
-        },
-      ],
-    },
-    mcpSync: {
-      entriesTotal: 1,
-      entries: [
-        {
-          entryId: "entry-0123456789abcdef01234567",
-          connectionName: "Muse",
-          projectName: "Himawari",
-          category: "project",
-          classification: "private",
-          state: "awaiting_project_approval",
-          version: 2,
-          text: "Himawari 的首页改成信息流",
-          previousText: "Himawari 的首页是仪表盘",
-          sourceDeleted: false,
-          lastSyncedAt: "2026-09-11T00:00:00.000Z",
-        },
-      ],
-      projects: [
-        {
-          connectionId: "conn-muse",
-          projectId: "proj-0123456789abcdef01234567",
-          connectionName: "Muse",
-          projectName: "Himawari",
-          approval: "pending",
-        },
-      ],
-      attention: [
-        {
-          attentionId: "attn-0123456789abcdef01234567",
-          connectionName: "Muse",
-          projectName: "Himawari",
-          heldEntries: 3,
-          baseline: 4,
-          createdAt: "2026-09-11T00:00:00.000Z",
-        },
-      ],
-    },
     changeBatches: [
       {
         batchId: "cascade:7",
@@ -1901,21 +2018,17 @@ export const governanceMessages = [
     text: "- 主人住在东京\n- 主人喜欢喝抹茶拿铁",
   }),
   fixture("command", "memory.external.respond", {
-    items: [
-      { proposalId: "external-proposal-01", decision: "keep", editedText: null },
-      { proposalId: "external-proposal-02", decision: "keep", editedText: "主人喜欢燕麦拿铁" },
-      { proposalId: "external-proposal-03", decision: "reject", editedText: null },
-    ],
+    connectionId: "conn-0123456789abcdef01234567",
+    through: 12,
+    total: 3,
+    keep: true,
+    except: ["external-proposal-03"],
   }),
-  fixture("command", "memory.external.undo", { batchId: "external-batch-01" }),
+  fixture("command", "memory.external.undo", { batchId: "external-batch-01", askAgain: true }),
   fixture("command", "memory.mcpSync.projectDecide", {
-    connectionId: "conn-muse",
+    connectionId: "conn-0123456789abcdef01234567",
     projectId: "proj-0123456789abcdef01234567",
-    decision: "approve",
-  }),
-  fixture("command", "memory.mcpSync.noteDecide", {
-    entryId: "entry-0123456789abcdef01234567",
-    decision: "confirm",
+    approve: true,
   }),
   fixture("command", "memory.mcpSync.attentionResolve", {
     attentionId: "attn-0123456789abcdef01234567",

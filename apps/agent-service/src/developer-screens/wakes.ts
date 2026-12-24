@@ -1,0 +1,101 @@
+import { MAIL_INBOX_SOURCE_KIND } from "@himawari-agent/application";
+import type { DeveloperWakeFact } from "@himawari-agent/application/developer-metrics";
+import { ACTION_TRY_UNDO_EVENT_KIND } from "../production-action-control.js";
+import { APPROVAL_ANSWER_EVENT_KIND } from "../production-approval-answers.js";
+import {
+  DEVICE_LATE_READ_EVENT_KIND,
+  DEVICE_LATE_READ_UNASKED_EVENT_KIND,
+} from "../production-device-late-reads.js";
+import { MEMORY_SAVED_EVENT_KIND } from "../production-memory-inbox.js";
+import { OWED_EVENT_KIND } from "../production-owed.js";
+import { OWN_MAIL_EVENT_KIND, OWN_MAIL_OWNER_EVENT_KIND } from "../production-own-mailbox.js";
+import { PERCEPTION_EPISODE_EVENT_KIND } from "../production-perception-inbox.js";
+import { REMINDER_EVENT_KIND } from "../production-reminder-inbox.js";
+import { REVIEW_EVENT_KIND } from "../production-reviews.js";
+import {
+  MAIN_NOTE_EVENT_KIND,
+  RESULT_BOARD_EVENT_KIND,
+  SUBTHREAD_CONTINUE_EVENT_KIND,
+  SUBTHREAD_EVENT_KIND,
+  TIMER_EVENT_KIND,
+} from "../production-subthreads.js";
+import { TIME_ZONE_CHANGED_EVENT_KIND } from "../production-time-zone-inbox.js";
+import { UNTOLD_RESULTS_EVENT_KIND } from "../production-untold-results.js";
+import { earlierContext, isChat, type ScreenContext, within } from "./context.js";
+import { HOUR_MS } from "./format.js";
+
+export const WAKE_NAMES: Readonly<Record<string, string>> = {
+  [MAIL_INBOX_SOURCE_KIND]: "来了邮件",
+  [OWN_MAIL_EVENT_KIND]: "它自己的邮箱来了信",
+  [OWN_MAIL_OWNER_EVENT_KIND]: "你发给它一封信",
+  [OWED_EVENT_KIND]: "欠着的事差的本事有了",
+  [REMINDER_EVENT_KIND]: "你定的事到点",
+  [REVIEW_EVENT_KIND]: "自己回顾",
+  [ACTION_TRY_UNDO_EVENT_KIND]: "你点了撤回",
+  [APPROVAL_ANSWER_EVENT_KIND]: "你答了它的请示",
+  [DEVICE_LATE_READ_EVENT_KIND]: "设备上读的结果晚到了",
+  [DEVICE_LATE_READ_UNASKED_EVENT_KIND]: "设备上读的结果晚到了",
+  [MEMORY_SAVED_EVENT_KIND]: "存下了新记忆",
+  [PERCEPTION_EPISODE_EVENT_KIND]: "听到或看到的事",
+  [TIME_ZONE_CHANGED_EVENT_KIND]: "你换了时区",
+  [SUBTHREAD_EVENT_KIND]: "后台的活有了结果",
+  [RESULT_BOARD_EVENT_KIND]: "后台的活有了结果",
+  [MAIN_NOTE_EVENT_KIND]: "后台的活留了话",
+  [SUBTHREAD_CONTINUE_EVENT_KIND]: "后台的活接着做",
+  [TIMER_EVENT_KIND]: "它定的时间到了",
+  [UNTOLD_RESULTS_EVENT_KIND]: "出错停下，补说已有的结果",
+};
+
+export const SPOKEN: ReadonlySet<string> = new Set([
+  "told",
+  "reminder_fallback",
+  "answered",
+  "proposed",
+]);
+
+export interface WakeRound {
+  readonly key: string;
+  readonly kind: string;
+  readonly runId: string | null;
+  readonly at: number;
+  readonly spoke: boolean;
+}
+
+export function wakeName(kind: string): string {
+  return WAKE_NAMES[kind] ?? "别的事";
+}
+
+export function mainWakes(context: ScreenContext): DeveloperWakeFact[] {
+  return context.facts.usage.wakes.filter((wake) =>
+    within(wake.createdAt, context.from, context.to),
+  );
+}
+
+export function wakeRounds(context: ScreenContext): WakeRound[] {
+  const rounds = new Map<string, WakeRound>();
+  for (const wake of mainWakes(context)) {
+    const key = wake.runId ?? wake.id;
+    const seen = rounds.get(key);
+    const spoke = SPOKEN.has(wake.outcome ?? "");
+    rounds.set(
+      key,
+      seen
+        ? { ...seen, spoke: seen.spoke || spoke }
+        : { key, kind: wake.kind, runId: wake.runId, at: Date.parse(wake.createdAt), spoke },
+    );
+  }
+  return [...rounds.values()];
+}
+
+export function wakeRoundsAcross(context: ScreenContext): WakeRound[] {
+  const before = earlierContext(context);
+  return [...(before ? wakeRounds(before) : []), ...wakeRounds(context)];
+}
+
+export function followedUp(context: ScreenContext, round: WakeRound): boolean {
+  const until = round.at + (context.judgement.followUpMinutes / 60) * HOUR_MS;
+  return context.facts.runs.some(
+    (run) =>
+      isChat(run) && Date.parse(run.createdAt) > round.at && Date.parse(run.createdAt) <= until,
+  );
+}

@@ -14,6 +14,7 @@ import {
   findDrillInViolations,
   findEmptyStateViolations,
   findEndlessPictures,
+  findReturningScrollers,
   findFontViolations,
   findForgetfulSwitches,
   findMainThreadReads,
@@ -26,6 +27,7 @@ import {
   findStructureViolations,
   findSwallowedFailures,
   findThemeViolations,
+  findUncappedLoops,
   findViolations,
   findWebViolations,
   findWordlessFailures,
@@ -146,6 +148,24 @@ it("rejects a list section header or footer left in the system grey, which fails
   }
 });
 
+it("rejects a chart whose height stays the same at every text size, where the axis labels end up on top of each other", () => {
+  const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
+  for (const line of [
+    ".frame(height: DesignTokens.Size.chartHeight)",
+    ".frame(height: DesignTokens.Size.barChartHeight)",
+    ".frame(height: DesignTokens.Size.budgetChartHeight)",
+    ".frame(height: DeveloperLayout.scatterChartHeight)",
+  ]) {
+    expect(codes(line)).toEqual(["chart-height-ignores-text-size"]);
+  }
+  for (const line of [
+    ".modifier(DeveloperChartHeight(height: DesignTokens.Size.chartHeight))",
+    ".frame(height: DeveloperLayout.tileSparkHeight)",
+  ]) {
+    expect(codes(line)).toEqual([]);
+  }
+});
+
 it("rejects a list section titled through its initializer, which the system draws at 3.29:1 on the light page (I-121)", () => {
   const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
   for (const line of [
@@ -163,6 +183,14 @@ it("rejects a list section titled through its initializer, which the system draw
   ]) {
     expect(codes(line)).toEqual([]);
   }
+});
+
+it("rejects a pill whose height stays the same when the text size goes up (I-121)", () => {
+  const codes = (line) => findViolations(line, "X.swift").map((v) => v.code);
+  expect(codes(".frame(height: DesignTokens.Avatar.backgroundPillHeight)")).toEqual([
+    "pill-height-ignores-text-size",
+  ]);
+  expect(codes(".frame(minHeight: DesignTokens.Avatar.backgroundPillHeight)")).toEqual([]);
 });
 
 it("rejects an empty page's explanation left in the system grey, which comes to about 3.4:1 on the light page", () => {
@@ -1028,6 +1056,40 @@ it("catches chat pictures that stay in memory for as long as the app runs", () =
   expect(findEndlessPictures(fixed, file)).toEqual([]);
 });
 
+it("catches a hidden scroller that a mouse brings back next to lazy rows", () => {
+  const file = "Sources/HimawariChat/ChatTranscript.swift";
+  const shipped = `        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) { rows }
+        }
+        .scrollIndicators(.hidden)
+        ScrollView(.vertical, showsIndicators: false) { other }`;
+  expect(findReturningScrollers(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["scroller-comes-back", 4],
+    ["scroller-comes-back", 5],
+  ]);
+  expect(
+    findReturningScrollers(
+      shipped.replace("(.hidden)", "(.never)").split("\n").slice(0, 4).join("\n"),
+      file,
+    ),
+  ).toEqual([]);
+  const fixedRows = `        ScrollView {
+            VStack(spacing: 0) { rows }
+        }
+        .scrollIndicators(.hidden)`;
+  expect(findReturningScrollers(fixedRows, file)).toEqual([]);
+  const macList = `            ScrollView {
+                LazyVStack(alignment: .leading) { rows }
+            }`;
+  const macFile = "Sources/HimawariDesign/Mac/ListAndDetail.swift";
+  expect(findReturningScrollers(macList, macFile).map((v) => [v.code, v.line])).toEqual([
+    ["scroller-comes-back", 1],
+  ]);
+  expect(findReturningScrollers(macList.replace("ScrollView", "SteadyScroll"), macFile)).toEqual(
+    [],
+  );
+});
+
 it("catches a notice that the second tap puts away at once", () => {
   const file = "Sources/HimawariChat/ChatView.swift";
   const shipped = `            .task(id: copiedCount) {
@@ -1056,6 +1118,25 @@ it("catches a notice that the second tap puts away at once", () => {
                 showingSteps = true
             }`;
   expect(findCutShortTimers(fixed, file)).toEqual([]);
+});
+
+it("catches a looping animation that asks for every frame the screen can draw", () => {
+  const file = "Sources/HimawariChat/ProcessRowView.swift";
+  const shipped = `            TimelineView(.animation) { context in
+                glyph
+            }
+            TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
+            TimelineView(.animation(paused: paused)) { context in`;
+  expect(findUncappedLoops(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["uncapped-loop", 1],
+    ["uncapped-loop", 4],
+    ["uncapped-loop", 5],
+  ]);
+  const fixed = `            TimelineView(.looping) { context in
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+            withAnimation(step.animation) { stage = step.stage }
+            case .idling: .animation(minimumInterval: SunflowerSeeds.idleFrameInterval)`;
+  expect(findUncappedLoops(fixed, file)).toEqual([]);
 });
 
 it("catches a switch that jumps back until the server answers", () => {

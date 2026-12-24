@@ -65,7 +65,7 @@ public struct MemoryRootView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await store.load() }
-        .searchable(text: $query, prompt: Text(M.searchPrompt))
+        .pageSearch(text: $query, prompt: M.searchPrompt)
         .task(id: Self.trimmed(query)) { await runSearch(Self.trimmed(query)) }
         .task {
             await store.load()
@@ -75,7 +75,7 @@ public struct MemoryRootView: View {
             }
         }
         .navigationDestination(item: $selected) { item in
-            memoryDetail(item) { selected = nil }
+            MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { selected = nil }
         }
         .navigationDestination(item: $selectedRule) { rule in
             RuleDetailPage(
@@ -88,7 +88,7 @@ public struct MemoryRootView: View {
                 openMemory: { id in ruleMemory = store.memory(id) }
             )
             .navigationDestination(item: $ruleMemory) { item in
-                memoryDetail(item) { ruleMemory = nil }
+                MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { ruleMemory = nil }
             }
         }
         .navigationDestination(item: $editing) { item in
@@ -103,31 +103,13 @@ public struct MemoryRootView: View {
                 .navigationDestination(item: $tidiedBatch) { batchIds in
                     MemoryBatchPage(store: store, batchIds: batchIds, openMemory: { tidiedMemory = store.memory($0) }) { tidiedBatch = nil }
                         .navigationDestination(item: $tidiedMemory) { item in
-                            memoryDetail(item) { tidiedMemory = nil }
+                            MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { tidiedMemory = nil }
                         }
                 }
         }
         .navigationDestination(item: $openBatch) { batchIds in
             MemoryBatchPage(store: store, batchIds: batchIds, openMemory: openMemory) { openBatch = nil }
         }
-    }
-
-    private func memoryDetail(_ item: MemoryItem, close: @escaping () -> Void) -> some View {
-        MemoryDetailPage(
-            store: store,
-            shown: item,
-            useVersion: { item, historyId in
-                Task {
-                    if await perform({ try await store.restoreVersion(item, historyId: historyId, reason: M.confirmRestoreVersion) }) { close() }
-                }
-            },
-            delete: { item in
-                Task {
-                    if await perform({ try await store.delete(item, reason: M.confirmDelete) }) { close() }
-                }
-            },
-            save: save
-        )
     }
 
     private func respond(_ rule: RuleSummary, _ action: String) {
@@ -206,7 +188,9 @@ public struct MemoryRootView: View {
                     MemoryRow(text: M.recentTidyUps) { tidyUpsOpen = true }
                 }
                 if !store.trashed.isEmpty {
-                    MemoryRow(text: M.trashTitle, value: M.memoryCount(store.trashed.count)) { trashOpen = true }
+                    Button { trashOpen = true } label: {
+                        SettingsRow(icon: nil, title: M.trashTitle, value: M.memoryCount(store.trashed.count), chevron: true)
+                    }
                 }
             }
         }
@@ -310,6 +294,7 @@ struct RememberedList: View {
         switch provenance {
         case .inferred: M.inferred
         case .imported(let source): M.imported(source)
+        case .savedBy(let agent): M.savedByAgent(agent)
         case .toldBy(let date): M.toldBy(date.map(M.shortDate))
         }
     }
@@ -318,13 +303,13 @@ struct RememberedList: View {
 struct MemoryRow: View {
     let text: String
     var detail: String? = nil
-    var value: String? = nil
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: SL.rowGap) {
-                MemoryRowLabel(text: text, detail: detail, value: value)
+                MemoryRowLabel(text: text, detail: detail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 RowChevron()
             }
             .contentShape(Rectangle())
@@ -338,19 +323,16 @@ struct MemoryRowLabel: View {
 
     let text: String
     var detail: String? = nil
-    var value: String? = nil
 
     var body: some View {
-        LabeledContent {
-            if let value {
-                Text(value).foregroundStyle(Color.hmMuted)
-            }
-        } label: {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
             Text(text)
                 .foregroundStyle(Color.hmText)
                 .lineLimit(Self.shownLines)
             if let detail {
-                Text(detail).foregroundStyle(Color.hmMuted)
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.hmMuted)
             }
         }
     }

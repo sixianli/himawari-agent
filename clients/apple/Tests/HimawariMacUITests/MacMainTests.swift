@@ -83,10 +83,41 @@ import Testing
         #expect(main.selection == .her(.approvals))
         main.openMemoryBatch(["batch-1", "batch-2"])
         #expect(main.selection == .her(.memory))
-        #expect(main.openedMemoryBatch == ["batch-1", "batch-2"])
+        #expect(main.opening?.target == .memoryBatch(["batch-1", "batch-2"]))
         main.openDoneActions()
         #expect(main.selection == .her(.doneActions))
-        #expect(main.openedMemoryBatch == nil)
+        #expect(main.opening == nil)
+    }
+
+    @Test func theChatOpensTheModelPageInSettingsAndNothingElse() {
+        let main = signedOut()
+        var shown: [MacSettingsTab] = []
+        main.showSettings = { shown.append($0) }
+        main.openModels()
+        #expect(shown == [.her(.personalization)])
+        #expect(main.opening?.target == .models)
+        #expect(main.selection == .chat)
+    }
+
+    @Test func theChatOpensOneSkillAndLeavingForgetsIt() throws {
+        let main = try signedIn()
+        main.openMemoryBatch(["batch-1"])
+        main.openSkill("expense-report")
+        #expect(main.selection == .her(.skills))
+        #expect(main.opening?.target == .skill("expense-report"))
+        main.openMemoryBatch(["batch-1"])
+        #expect(main.opening?.target == .memoryBatch(["batch-1"]))
+        main.selection = .chat
+        #expect(main.opening == nil)
+    }
+
+    @Test func skillsComeRightAfterTheMemoryAndOnlyWhenThereAreSome() throws {
+        let main = try signedIn()
+        let memory = try #require(main.destinations.firstIndex(of: .her(.memory)))
+        #expect(main.destinations[memory + 1] == .her(.skills))
+        main.useDemo(.macDemo(skills: false))
+        #expect(!main.destinations.contains(.her(.skills)))
+        #expect(main.destinations.contains(.her(.memory)))
     }
 
     @Test func stepsOpenedInANarrowWindowTakeTheSidebarsPlaceAndGiveItBack() throws {

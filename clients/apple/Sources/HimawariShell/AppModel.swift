@@ -136,6 +136,9 @@ public final class AppModel {
         PushBridge.sync = pushSync
         BackgroundWorkActivityTokens.watch(pushSync)
         NotificationRouter.shared.transport = api
+        NotificationRouter.shared.waitingCountChanged = { [weak self] in
+            Task { await self?.actions?.refresh() }
+        }
         #endif
         if restoring { restore() }
     }
@@ -344,6 +347,14 @@ public final class AppModel {
         }
     }
 
+    var badgeCount: Int? {
+        switch phase {
+        case .active: actions?.waiting.count
+        case .signingIn: nil
+        case .signedOut(let problem): problem == .keysUnreadable || problem == .storageUnavailable ? nil : 0
+        }
+    }
+
     public var unsentMessages: Int? {
         guard let local = try? store ?? FileLocalStore.applicationSupport(named: "himawari-device") else { return nil }
         return Outbox.unsentCount(in: local)
@@ -391,7 +402,7 @@ public final class AppModel {
             let executor = DeviceActionExecutor(
                 transport: api,
                 journal: DeviceActionJournal(store: store),
-                handlers: AppleDeviceActions.handlers(),
+                handlers: AppleDeviceActions.handlers(healthIsOn: { SenseSwitches(store: store).state(.health).on }),
                 now: { [http = api.http] in http.correctedNow }
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store)
@@ -412,7 +423,7 @@ public final class AppModel {
             }
             self.reports = reports
             startDiagnostics()
-            let timeZones = DeviceTimeZoneReporter(api: api, inForeground: { [weak self] in self?.foreground ?? false })
+            let timeZones = DeviceTimeZoneReporter(api: api, inForeground: { [weak self] in self?.foreground ?? false }, screen: { BrowserLivePlace.current })
             chat.onOwnerSent = { [weak timeZones] in timeZones?.ownerUsedNow() }
             timeZones.start()
             self.timeZones = timeZones

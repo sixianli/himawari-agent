@@ -46,6 +46,7 @@ export * from "./owner-day.js";
 export * from "./owner-intent-answer.js";
 export * from "./owner-profile-service.js";
 export * from "./owner-rule-replay.js";
+export * from "./owner-screen-book.js";
 export * from "./owner-time-zone-book.js";
 export * from "./perception-extraction.js";
 export * from "./permission-service.js";

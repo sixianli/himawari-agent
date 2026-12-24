@@ -42,7 +42,7 @@ public struct ListAndDetail<ID: Hashable, Rows: View, Detail: View, Nothing: Vie
 
     private func list(_ shown: ID) -> some View {
         ScrollViewReader { reader in
-            ScrollView {
+            SteadyScroll {
                 LazyVStack(alignment: .leading, spacing: DesignTokens.Mac.listRowGap) { rows }
                     .padding(DesignTokens.Mac.listPadding)
             }

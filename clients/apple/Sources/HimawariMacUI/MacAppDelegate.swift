@@ -46,6 +46,7 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
         let controller = MenuBarController(model: menu) { [main] in try await main.mainThread() }
         controller.openMain = { [weak self] in self?.showMainWindow() }
         controller.openSettingsWindow = { [weak self] in self?.showSettings() }
+        main.showSettings = { [weak self] in self?.showSettings($0) }
         controller.openAwaiting = { [weak self] in
             guard let self else { return }
             main.go(to: .her(.approvals))
@@ -74,6 +75,7 @@ public final class MacAppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationDidBecomeActive(_ notification: Notification) {
         menu.app.becameActive()
+        Task { await main.workspace?.rereadSettings() }
         menu.settings.refreshPermissions()
     }
 

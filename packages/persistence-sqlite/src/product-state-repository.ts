@@ -50,13 +50,16 @@ import type {
   MemoryReminderStorePort,
   MemoryReviewStorePort,
   MissedRecordStorePort,
+  ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
+  OwedStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerSkillStorePort,
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
@@ -66,6 +69,7 @@ import type {
   ProactiveStorePort,
   ProductMemoryStatePort,
   ProductStateRepositoryPort,
+  ProjectGithubStorePort,
   ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
@@ -713,6 +717,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.mainThreadReviews();
   }
 
+  ownerSkills(): OwnerSkillStorePort {
+    return this.durable.ownerSkills();
+  }
+
   mailAllowance(): MailAllowanceStorePort {
     return this.durable.mailAllowance();
   }
@@ -725,12 +733,20 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.missedRecords();
   }
 
+  owed(): OwedStorePort {
+    return this.durable.owed();
+  }
+
   inbox(): InboxStorePort {
     return this.durable.inbox();
   }
 
   acceptance(): AcceptanceStorePort {
     return this.durable.acceptance();
+  }
+
+  projectGithub(): ProjectGithubStorePort {
+    return this.durable.projectGithub();
   }
 
   projects(): ProjectStorePort {
@@ -859,6 +875,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerTimeZones(): OwnerTimeZoneStorePort {
     return this.durable.ownerTimeZones();
+  }
+
+  modelAvailability(): ModelAvailabilityStorePort {
+    return this.durable.modelAvailability();
   }
 
   cacheKeepalive(): CacheKeepaliveStorePort {

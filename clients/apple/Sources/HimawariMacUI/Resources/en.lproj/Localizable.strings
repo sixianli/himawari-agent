@@ -114,5 +114,6 @@
 "trial.working" = "Working in %@. Keep typing here";
 "trial.pause" = "About to save in %@. Stop typing for a few seconds";
 "trial.done" = "Done. The results are written down. You can close this window";
+"trial.stopped" = "It did not all work. What went wrong is written down. You can close this window";
 "trial.typeHere" = "Type here";
 "trial.start" = "Start";

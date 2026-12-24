@@ -1,6 +1,29 @@
 import HimawariDesign
 import SwiftUI
 
+public enum ReadPhase: Equatable, Sendable {
+    case loading
+    case loaded
+    case failed
+
+    func and(_ other: ReadPhase) -> ReadPhase {
+        if self == .failed || other == .failed { return .failed }
+        return self == .loaded && other == .loaded ? .loaded : .loading
+    }
+
+    mutating func finish(_ read: Bool) {
+        if read {
+            self = .loaded
+        } else if self != .loaded, !Task.isCancelled {
+            self = .failed
+        }
+    }
+
+    mutating func tryAgain() {
+        if self == .failed { self = .loading }
+    }
+}
+
 struct EmptyState: View {
     let title: String
     let systemImage: String

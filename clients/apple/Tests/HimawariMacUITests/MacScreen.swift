@@ -10,11 +10,14 @@ import Testing
 struct MacScreen {
     static let composerTop: CGFloat = 66
     static let clickEvery: CGFloat = 9
+    static let redderThanOthers = 80
+    static let greenLikeBlue = 50
 
     let window: NSWindow
     let host: NSView
 
     init(_ view: some View) {
+        AppKitException.tellBeforeCrashing()
         _ = NSApplication.shared.setActivationPolicy(.accessory)
         let host = NSHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
@@ -60,6 +63,34 @@ struct MacScreen {
         window.sendEvent(press)
         _ = NSApplication.shared.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true)
         window.sendEvent(release)
+    }
+
+    func redInk() throws -> Int {
+        let picture = try #require(contentOnScreen() ?? cached()?.cgImage)
+        let bytesPerPixel = 4
+        let canvas = try #require(CGContext(
+            data: nil,
+            width: picture.width,
+            height: picture.height,
+            bitsPerComponent: 8,
+            bytesPerRow: picture.width * bytesPerPixel,
+            space: try #require(CGColorSpace(name: CGColorSpace.sRGB)),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        canvas.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+        let bytes = try #require(canvas.data).assumingMemoryBound(to: UInt8.self)
+        return (0..<(picture.width * picture.height)).count { pixel in
+            let red = Int(bytes[pixel * bytesPerPixel])
+            let green = Int(bytes[pixel * bytesPerPixel + 1])
+            let blue = Int(bytes[pixel * bytesPerPixel + 2])
+            return red - max(green, blue) > Self.redderThanOthers && abs(green - blue) < Self.greenLikeBlue
+        }
+    }
+
+    private func contentOnScreen() -> CGImage? {
+        guard let whole = photographed()?.cgImage else { return nil }
+        let content = (CGFloat(whole.height) * host.bounds.height / window.frame.height).rounded(.down)
+        return whole.cropping(to: CGRect(x: 0, y: CGFloat(whole.height) - content, width: CGFloat(whole.width), height: content))
     }
 
     func clickUpwards(at columns: [CGFloat], keepingSheets: Bool, until reached: () -> Bool) async throws -> Bool {

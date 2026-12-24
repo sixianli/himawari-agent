@@ -27,6 +27,7 @@ import {
   MEMORY_CASCADE_IMPORTED,
   MEMORY_CASCADE_NOW,
   MEMORY_CASCADE_RULES,
+  ownerTimeZoneForModel,
   RULE_REVIEW_INSTRUCTIONS_HEADER,
   renderPrompt,
   TOOL_RULE_SET,
@@ -606,7 +607,7 @@ export class ProductionMemoryCascade {
           params: current.params,
         })),
         now: this.#options.clock.now(),
-        timeZone: this.#timeZone(),
+        timeZone: ownerTimeZoneForModel(this.#options.timeZone),
       }),
     };
   }
@@ -666,7 +667,6 @@ export class ProductionMemoryCascade {
     const output = await this.#output(plan, batch, settings);
     const table = placeholderTable(plan.prompt, await this.#options.externalTag(), {
       trusted: TRUSTED_PROMPT_TEXTS,
-      jsonEmbedded: true,
     });
     const derivedByNumber = new Map(plan.derived.map((item) => [item.number, item]));
     const relatedByNumber = new Map(plan.related.map((item) => [item.number, item]));

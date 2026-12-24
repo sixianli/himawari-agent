@@ -74,7 +74,7 @@ flowchart LR
 2. 别的对话“永久删除”在线上只改状态、删两张搜索表：你和 Himawari 翻不到了，但正文还在库里，由它记住的事也还记得。真正清正文的 `SqliteGovernedDeletionAdapter` 只有停服时的管理命令会调用。
 3. 现有清理不忘记忆：它只把出处标成“来源已删”，记忆照留。
 4. 能做到一起忘：主模型存记忆时，出处里带着那条消息的编号（`apps/agent-service/src/production-memory-write.ts` 的 `sourceRefs` 含 `ownerMessage`）。更早由后台抽取的没核实是否都有，对不上的靠保存的原话逐字找。
-5. App 只能导出记忆和规则：`clients/apple/Sources/HimawariManage/Transfer/DataTransferPage.swift`。聊天导出只有服务器命令，附件“不带文件本体”（[ADR 0304](0304-data-and-chat-export.md)）。压缩包整个放在内存里，上限 512 MB，10 分钟过期（`apps/agent-service/src/production-data-export.ts`）。
+5. App 只能导出记忆和规则：[那时的导出页](https://github.com/sixianli/himawari-agent/blob/2f0f9f248a3a71295db329d8919a2e182c27e8a9/clients/apple/Sources/HimawariManage/Transfer/DataTransferPage.swift)。聊天导出只有服务器命令，附件“不带文件本体”（[ADR 0304](0304-data-and-chat-export.md)）。压缩包整个放在内存里，上限 512 MB，10 分钟过期（`apps/agent-service/src/production-data-export.ts`）。
 6. 备份：每小时 24 份、每天 7 份、每周 4 份；上线前和手动的各留最近 5 份，按份数不按天数（`scripts/operations/backup/pins.json`）。
 7. “做过的事”只许追加、不许删（[ADR 0322](0322-one-list-of-what-himawari-did-and-how-to-undo.md) 决定 4）。
 8. 记忆的回收站已经是 7 天（`packages/gateway-contracts/src/contracts-v2.ts` 的 `MEMORY_TRASH_RETENTION_DAYS`）。

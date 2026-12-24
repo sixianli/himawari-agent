@@ -28,6 +28,12 @@ public struct HerPage: View {
     enum Page: Hashable {
         case memory
         case settings
+        case skills
+        case skill(String)
+        case skillText(String)
+        case skillFile(String, String)
+        case skillVersions(String)
+        case skillVersion(String, Int)
         case personalization
         case notifications
         case voice
@@ -36,12 +42,16 @@ public struct HerPage: View {
         case agent(String)
         case connectAgent
         case licenses
+        case agentMemories(String)
+        case memoryItem(String)
         case gmail
         case app(String)
         case addApp
         case devices
         case device(String)
         case approvals
+        case waitingAgent(WaitingAgent)
+        case handledBatch(HandledAgentBatch)
         case allowances
         case allowance(String)
         case timers
@@ -60,6 +70,7 @@ public struct HerPage: View {
         case changelog
         case name
         case model
+        case refusedModel(String)
         case appearance
         case bubbleColor
         case chatText
@@ -81,6 +92,12 @@ public struct HerPage: View {
             switch self {
             case .memory: "memory"
             case .settings: "settings"
+            case .skills: "skills"
+            case .skill: "skill"
+            case .skillText: "skill-text"
+            case .skillFile: "skill-file"
+            case .skillVersions: "skill-versions"
+            case .skillVersion: "skill-version"
             case .personalization: "personalization"
             case .notifications: "notifications"
             case .voice: "voice"
@@ -89,12 +106,16 @@ public struct HerPage: View {
             case .agent: "agent"
             case .connectAgent: "connect-agent"
             case .licenses: "licenses"
+            case .agentMemories: "agent-memories"
+            case .memoryItem: "memory-item"
             case .gmail: "gmail"
             case .app: "app"
             case .addApp: "add-app"
             case .devices: "devices"
             case .device: "device"
             case .approvals: "approvals"
+            case .waitingAgent: "waiting-agent"
+            case .handledBatch: "handled-batch"
             case .allowances: "allowances"
             case .allowance: "allowance"
             case .timers: "timers"
@@ -113,6 +134,7 @@ public struct HerPage: View {
             case .changelog: "changelog"
             case .name: "name"
             case .model: "model"
+            case .refusedModel: "refused-model"
             case .appearance: "appearance"
             case .bubbleColor: "bubble-color"
             case .chatText: "chat-text"
@@ -155,10 +177,7 @@ public struct HerPage: View {
         removedThisDevice: @escaping () -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
         passkeyCeremony: PasskeyCeremony? = nil,
-        opensDevices: Bool = false,
-        highlightsDevice: String? = nil,
-        opensMemoryBatch: [String]? = nil,
-        opensDoneActions: Bool = false,
+        opening: HerOpening? = nil,
         tasks: (() -> AnyView)? = nil,
         doing: HerNow? = nil,
         messageOpener: DeveloperMessageOpener? = nil
@@ -175,14 +194,13 @@ public struct HerPage: View {
                 openChat: close,
                 removedThisDevice: removedThisDevice,
                 unsentMessages: unsentMessages,
-                highlightsDevice: highlightsDevice,
-                opensMemoryBatch: opensMemoryBatch,
+                opening: opening,
                 tasks: tasks,
                 messageOpener: messageOpener
             ),
             perceptionDeletion: perceptionDeletion,
             doing: doing ?? .quiet,
-            path: opensDevices ? [.devices] : opensMemoryBatch != nil ? [.memory] : opensDoneActions ? [.doneActions] : [],
+            path: opening?.pages ?? [],
             close: close
         )
     }
@@ -242,8 +260,12 @@ public struct HerPage: View {
             }
         }
         .task { await load() }
+        .rereadsOnReturn { await workspace.rereadSettings() }
         .sheet(isPresented: $deletionOpen) {
             perceptionDeletion?({ deletionOpen = false })
+        }
+        .onChange(of: doors.opening) { _, asked in
+            if let asked { path = asked.pages }
         }
         .onChange(of: path.isEmpty) { _, atRoot in
             if atRoot { Task { await workspace.recountVault() } }
@@ -259,7 +281,7 @@ public struct HerPage: View {
 
     private func load() async {
         async let loaded: Void = workspace.load()
-        await doors.actions?.refreshPermissions()
+        await doors.actions?.refresh()
         await loaded
     }
 }

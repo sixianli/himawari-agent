@@ -37,10 +37,12 @@ struct HerDestination: View {
         case .memory:
             MemoryRootView(
                 store: workspace.memory,
-                opening: doors.memoryOpening,
+                opening: doors.opening?.memoryOpening,
                 rulesShownElsewhere: workspace.rulesShownInNotifications,
                 talk: doors.talk
             )
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion:
+            SkillPages(store: workspace.skills, page: page, talk: doors.talk) { path.leave(page) }
         case .notifications:
             NotificationsPage(store: workspace.quietHours) { path.leave(page) }
         case .agent(let id):
@@ -51,6 +53,10 @@ struct HerDestination: View {
             }
         case .licenses:
             LicensesPage()
+        case .agentMemories(let id):
+            AgentMemoriesPage(store: workspace.agents, agentId: id)
+        case .memoryItem(let id):
+            MemoryItemPage(store: workspace.memory, memoryId: id) { path.leave(page) }
         case .gmail:
             GmailPage(store: workspace.gmail, access: workspace.connections.connection(named: GmailStore.source)?.access) { await workspace.connections.load() }
                 .onDisappear { Task { await workspace.connections.load() } }
@@ -59,7 +65,7 @@ struct HerDestination: View {
         case .addApp:
             AddAppConnectionPage(store: workspace.connections, added: { path.replace(page, with: .app($0.name)) }) { path.leave(page) }
         case .devices:
-            HerDevicesPage(store: workspace.settings, passkeys: workspace.passkeys, unsentMessages: doors.unsentMessages, removedThisDevice: doors.removedThisDevice, highlighted: doors.highlightsDevice)
+            HerDevicesPage(store: workspace.settings, passkeys: workspace.passkeys, unsentMessages: doors.unsentMessages, removedThisDevice: doors.removedThisDevice, highlighted: doors.opening?.highlightedDevice)
         case .device(let id):
             DevicePage(store: workspace.settings, deviceId: id, actions: doors.actions, unsentMessages: doors.unsentMessages, removedThisDevice: doors.removedThisDevice) { path.leave(page) }
         case .allowances:
@@ -98,23 +104,22 @@ struct HerDestination: View {
             DeveloperPage(
                 store: workspace.developer,
                 showsStatus: true,
-                messageOpener: doors.messageOpener)
+                messageOpener: doors.messageOpener,
+                push: { path.append(.developerScreen($0)) })
         case .developerScreen(let route):
-            DeveloperPage(store: workspace.developer, route: route, messageOpener: doors.messageOpener)
+            DeveloperPage(store: workspace.developer, route: route, messageOpener: doors.messageOpener) { path.append(.developerScreen($0)) }
         case .serverStatus:
             ServerStatusPage(store: workspace.serverStatus, opensMemoryBackground: true) { path.leave(page) }
         case .memoryBackground:
             MemoryBackgroundPage(store: workspace.serverStatus) { path.leave(page) }
         case .exportData:
-            DataTransferPage(export: workspace.dataExport, importer: workspace.memoryImport, part: .export, openPaste: {}, openPreview: {}) { path.leave(page) }
+            DataExportPage(store: workspace.dataExport)
         case .importData:
-            DataTransferPage(
-                export: workspace.dataExport,
+            MemoryImportSourcePage(
                 importer: workspace.memoryImport,
-                part: .importing,
                 openPaste: { path.append(.importPaste) },
                 openPreview: { path.append(.importPreview) }
-            ) { path.leave(page) }
+            )
         case .importPaste:
             MemoryImportPastePage(store: workspace.memoryImport, openPreview: { path.append(.importPreview) }) { path.leave(page) }
         case .importPreview:
@@ -127,6 +132,8 @@ struct HerDestination: View {
             NamePage(store: workspace.personal) { path.leave(page) }
         case .model:
             ModelPage(store: workspace.personal) { path.leave(page) }
+        case .refusedModel(let ref):
+            RefusedModelPage(store: workspace.personal, modelRef: ref)
         case .appearance:
             AppearancePage()
         case .bubbleColor:
@@ -135,8 +142,16 @@ struct HerDestination: View {
             ChatTextPage()
         case .approvals:
             if let actions = doors.actions {
-                ApprovalsView(model: actions, openThread: { _ in doors.openChat() }) { path.leave(page) }
+                ApprovalsView(model: actions, opening: doors.opening, openThread: { _ in doors.openChat() }) { path.leave(page) }
                     .environment(\.heldFileStore, workspace.files)
+            }
+        case .waitingAgent(let agent):
+            if let actions = doors.actions {
+                WaitingAgentItemsPage(store: actions.waiting, agent: agent) { path.leave(page) }
+            }
+        case .handledBatch(let batch):
+            if let actions = doors.actions {
+                HandledBatchItemsPage(store: actions.waiting, batch: batch) { path.leave(page) }
             }
         case .permission(let id):
             if let actions = doors.actions {

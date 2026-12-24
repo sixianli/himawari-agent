@@ -1145,9 +1145,12 @@ describe("production HTTP composition", () => {
       expect(homeSnapshot.payload.awaitingCount).toBe(
         homeSnapshot.payload.items.filter(({ awaitsOwner }) => awaitsOwner).length,
       );
-      expect(await running.composition.home.awaitingCount()).toBe(
-        homeSnapshot.payload.awaitingCount,
-      );
+      expect(await running.composition.waiting.count()).toBe(homeSnapshot.payload.awaitingCount);
+      const waitingResponse = await v2(device, "waiting.read", {});
+      expect(waitingResponse.statusCode, waitingResponse.body).toBe(200);
+      const waitingSnapshot = gatewayV2MessageSchema.parseJson(waitingResponse.body);
+      if (waitingSnapshot.type !== "waiting.snapshot") throw new Error(waitingSnapshot.type);
+      expect(waitingSnapshot.payload.count).toBe(homeSnapshot.payload.awaitingCount);
       const exportStart = await v2(device, "data.export.start", {}, "data-export-settings-01");
       expect(exportStart.statusCode, exportStart.body).toBe(200);
       const exportId = (exportStart.json() as { resultRef: string }).resultRef;
@@ -1401,13 +1404,12 @@ describe("production HTTP composition", () => {
           to: NOW.getTime(),
         });
         expect(snapshot.payload.title).toBe("开发者");
-        const first = snapshot.payload.blocks[0];
-        expect(first?.kind === "card" ? first.rows.map((row) => row.title) : []).toEqual([
-          "App",
-          "服务器",
-          "模型服务",
-          "记忆整理",
-        ]);
+        expect(snapshot.payload.blocks[0]).toEqual({
+          kind: "verdict",
+          judgement: "unsure",
+          title: "还看不出来：这 7 天一轮都没有",
+          detail: null,
+        });
         const reversed = await screen(operatorSession, {
           from: NOW.getTime(),
           to: NOW.getTime() - 1,

@@ -37,12 +37,24 @@ public final class PersonalStore {
     public private(set) var preferences: OwnerPreferences?
     public private(set) var models: ChatModels?
 
+    public private(set) var rechecking: Set<String> = []
+
     @ObservationIgnored private let gateway: ManageGateway
     @ObservationIgnored private let loadModels: @Sendable () async -> ChatModels?
+    @ObservationIgnored private let refreshModels: @Sendable () async -> ChatModels?
+    @ObservationIgnored private let recheckModel: @Sendable (String) async -> ChatModels?
+    @ObservationIgnored private var reads = LatestRead()
 
-    public init(gateway: ManageGateway, loadModels: @escaping @Sendable () async -> ChatModels?) {
+    public init(
+        gateway: ManageGateway,
+        loadModels: @escaping @Sendable () async -> ChatModels?,
+        refreshModels: (@Sendable () async -> ChatModels?)? = nil,
+        recheckModel: (@Sendable (String) async -> ChatModels?)? = nil
+    ) {
         self.gateway = gateway
         self.loadModels = loadModels
+        self.refreshModels = refreshModels ?? loadModels
+        self.recheckModel = recheckModel ?? { _ in await loadModels() }
     }
 
     init(gateway: ManageGateway, preferences: OwnerPreferences, models: ChatModels?) {
@@ -51,13 +63,29 @@ public final class PersonalStore {
         self.models = models
         phase = .loaded
         loadModels = { models }
+        refreshModels = { models }
+        recheckModel = { _ in models }
+    }
+
+    public func refreshModelList() async {
+        if let fresh = await refreshModels() { models = fresh }
+    }
+
+    public func recheck(_ model: ChatModel) async {
+        guard rechecking.insert(model.ref).inserted else { return }
+        defer { rechecking.remove(model.ref) }
+        if let fresh = await recheckModel(model.ref) { models = fresh }
     }
 
     public func load() async {
+        let read = reads.start()
         async let listed = loadModels()
         do {
-            preferences = try await gateway.snapshot(.v2, "owner.preferences.read", as: OwnerPreferences.self)
-            phase = .loaded
+            let fresh = try await gateway.snapshot(.v2, "owner.preferences.read", as: OwnerPreferences.self)
+            if reads.accepts(read) {
+                preferences = fresh
+                phase = .loaded
+            }
         } catch {
             if preferences == nil { phase = .unavailable }
         }
@@ -73,6 +101,10 @@ public final class PersonalStore {
         return models.options.count > 1 || (chosenModel?.thinkingLevels.count ?? 0) > 1
     }
 
+    public func model(_ ref: String) -> ChatModel? {
+        models?.options.first { $0.ref == ref }
+    }
+
     public var chosenModel: ChatModel? {
         guard let models else { return nil }
         return models.options.first { $0.ref == preferences?.modelRef }
@@ -86,9 +118,18 @@ public final class PersonalStore {
         return model.defaultThinkingLevel
     }
 
+    var savedChoice: ModelChoice {
+        let model = chosenModel
+        return ModelChoice(modelRef: model?.ref ?? "", thinkingLevel: model.flatMap(thinkingLevel(for:)) ?? "")
+    }
+
     public static func cleanName(_ text: String) -> String? {
         let trimmed = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(nameLimit))
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func nameDraft(_ draft: String, saved: String?, fresh: String?) -> String {
+        cleanName(draft) == saved ? fresh ?? "" : draft
     }
 
     public func setName(_ text: String, reason: String) async throws {

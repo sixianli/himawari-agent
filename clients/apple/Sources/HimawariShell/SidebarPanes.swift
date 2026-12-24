@@ -19,13 +19,15 @@ public struct MainChatPane: View {
         chat: ChatStore,
         openApprovals: @escaping () -> Void,
         openMemoryBatch: @escaping @MainActor ([String]) -> Void,
+        openModels: @escaping @MainActor () -> Void,
+        openSkill: @escaping @MainActor @Sendable (String) -> Void,
         openDoneActions: @escaping @MainActor () -> Void,
         foundThread: @escaping (String) -> Void
     ) {
         self.model = model
         self.chat = chat
         self.foundThread = foundThread
-        doors = MainChatDoors(herPage: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, doneActions: openDoneActions)
+        doors = MainChatDoors(herPage: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, skill: openSkill, doneActions: openDoneActions)
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 
@@ -50,14 +52,14 @@ public struct MainChatPane: View {
 }
 
 extension AppModel {
-    public func macDoors(threadId: String?, talk: @escaping (String) -> Void, openChat: @escaping () -> Void, opensMemoryBatch: [String]? = nil) -> HerDoors {
+    public func macDoors(threadId: String?, talk: @escaping (String) -> Void, openChat: @escaping () -> Void, opening: HerOpening? = nil) -> HerDoors {
         HerDoors(
             actions: actions,
             talk: talk,
             openChat: openChat,
             removedThisDevice: { [self] in removedThisDevice() },
             unsentMessages: { [self] in unsentMessages },
-            opensMemoryBatch: opensMemoryBatch,
+            opening: opening,
             tasks: macTasks(threadId: threadId),
             messageOpener: { [weak chat] threadId, messageId in
                 guard let chat, chat.canReveal(messageId: messageId, in: threadId) else { return nil }

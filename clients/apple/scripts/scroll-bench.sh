@@ -86,7 +86,9 @@ bench() {
 IFS=',' read -r -a chosen <<< "$loads"
 for load in "${chosen[@]}"; do
   bench "$load" "$load-warmup" ""
-  for run in $(seq 1 "$runs"); do
+done
+for run in $(seq 1 "$runs"); do
+  for load in "${chosen[@]}"; do
     bench "$load" "$load-$run" ""
   done
 done

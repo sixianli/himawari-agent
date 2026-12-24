@@ -7,10 +7,12 @@ import type {
   CapabilityReactivationVerifierPort,
   DurableMemoryService,
   MemoryExtractionAuditRecord,
+  OwnerScreenBook,
   OwnerTimeZoneBook,
   PayloadProtectionRequest,
   ThreadCreateInput,
   ThreadGatewayInboundMessage,
+  ThreadSkillNoticesPort,
 } from "@himawari-agent/application";
 import {
   AgentThreadGatewayService,
@@ -145,10 +147,10 @@ import {
 import { productionChatFiles } from "./production-chat-files.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import {
-  DataExportJobs,
   deviceExportArchive,
   PRODUCTION_DATA_EXPORT_OPERATIONS,
   ProductionDataExportControl,
+  productionDataExportJobs,
 } from "./production-data-export.js";
 import {
   PRODUCTION_DECISION_EMAIL_OPERATIONS,
@@ -163,7 +165,10 @@ import {
   payloadTextReader,
   releaseHistoryReader,
 } from "./production-developer-control.js";
-import { deviceChatModels } from "./production-device-chat-models.js";
+import {
+  type DeviceChatModelAvailability,
+  deviceChatModels,
+} from "./production-device-chat-models.js";
 import {
   PRODUCTION_DEVICE_OPERATIONS,
   ProductionDeviceControl,
@@ -191,6 +196,7 @@ import {
 import { ProductionMainThread } from "./production-main-thread.js";
 import type { ProductionMcpAuthorization } from "./production-mcp-authorization.js";
 import { registerMcpAuthorizationRoutes } from "./production-mcp-authorization-routes.js";
+import { mcpAgentNames } from "./production-mcp-connections.js";
 import {
   PRODUCTION_MCP_CONNECTION_OPERATIONS,
   ProductionMcpConnectionsControl,
@@ -215,6 +221,7 @@ import {
 import { threadMessageFilesReader } from "./production-message-files.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
+import type { ProductionOwed } from "./production-owed.js";
 import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import type { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import {
@@ -238,6 +245,7 @@ import {
   PRODUCTION_PROACTIVE_OPERATIONS,
   type ProductionProactive,
 } from "./production-proactive.js";
+import type { ProjectGithub } from "./production-project-github.js";
 import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   ProductionQuietHoursControl,
@@ -265,6 +273,10 @@ import {
   type OwnerSettingsGatewayPort,
   ProductionOwnerSettingsGateway,
 } from "./production-settings-gateway.js";
+import {
+  PRODUCTION_SKILL_OPERATIONS,
+  type ProductionSkillControl,
+} from "./production-skill-control.js";
 import { createProductionSpeech } from "./production-speech.js";
 import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
@@ -283,6 +295,7 @@ import {
   ProductionTimerControl,
   type TimerReminders,
 } from "./production-timer-control.js";
+import { PRODUCTION_WAITING_OPERATIONS, ProductionWaitingControl } from "./production-waiting.js";
 import type { ProductionUntoldResults } from "./production-untold-results.js";
 import { cancellingWithCards } from "./production-waiting-cards.js";
 import { WebPushPresence } from "./production-web-push.js";
@@ -330,21 +343,26 @@ export interface ProductionHttpCompositionSecretSources {
 
 export interface ProductionHttpCompositionOptions {
   readonly ownerTimeZone: OwnerTimeZoneBook;
+  readonly ownerScreens?: OwnerScreenBook;
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly capabilityReactivation?: CapabilityReactivationVerifierPort;
   readonly listenUnixSocketPath?: string;
-  readonly computer?: Pick<ProductionComputerTools, "placeFile">;
-  readonly modelCatalog?: readonly {
-    ref: string;
-    model: string;
-    name: string;
-    provider: string;
-    thinkingLevels: readonly string[];
-    images: boolean;
-    automatic?: boolean;
-    price?: { input: number; output: number };
-    priceTier?: "low" | "mid" | "high";
-  }[];
+  readonly computer?: Pick<ProductionComputerTools, "placeFile" | "dataPack">;
+  readonly modelCatalog?: {
+    entries(): readonly {
+      ref: string;
+      model: string;
+      name: string;
+      provider: string;
+      thinkingLevels: readonly string[];
+      images: boolean;
+      automatic?: boolean;
+      price?: { input: number; output: number };
+      priceTier?: "low" | "mid" | "high";
+    }[];
+    refresh?(): Promise<void>;
+  };
+  readonly modelAvailability?: DeviceChatModelAvailability;
   readonly live?: Pick<
     ExecutionLiveFeed,
     "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
@@ -366,6 +384,8 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly heldFiles?: (approval: ApprovalRequest) => Promise<void>;
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
+  readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
+  readonly skillNotices?: ThreadSkillNoticesPort;
   readonly actionHolds?: ActionHoldHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly vault?: VaultService;
@@ -379,6 +399,7 @@ export interface ProductionHttpCompositionOptions {
     | "shownSession"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
+  readonly projectGithub?: Pick<ProjectGithub, "onHeard" | "receive">;
   readonly projectProgram?: DeviceProgramPort;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
@@ -447,11 +468,12 @@ export interface ProductionHttpCompositionOptions {
       readonly subthreads?: ProductionSubthreads;
       readonly reminders?: ProductionReminderInbox;
       readonly reviews?: ProductionReviews;
+      readonly owed?: ProductionOwed;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<
         ProductionOwnerSteering,
-        "listening" | "deliver" | "steer" | "offer" | "answering"
+        "listening" | "deliver" | "steer" | "offer" | "finishingAnswer"
       >;
       readonly wakeRuns: () => void;
     };
@@ -481,8 +503,8 @@ export interface ProductionHttpComposition {
   readonly payloadProtector: PayloadProtectorPort;
   readonly payloadAdmission: HttpGatewayPayloadAdmissionPort;
   readonly health: RuntimeHealthModel;
-  readonly home: Pick<ProductionHomeControl, "awaitingCount">;
-  readonly perception: Pick<PerceptionService, "reserveModelCost">;
+  readonly waiting: Pick<ProductionWaitingControl, "count">;
+  readonly perception: Pick<PerceptionService, "reserveModelCost" | "prune">;
   readonly ownerSettings: OwnerSettingsGatewayPort;
   listen(): Promise<string>;
   stopInbox(): Promise<void>;
@@ -837,6 +859,7 @@ function routeOptions(
   capabilityReactivationAvailable: boolean,
   timersAvailable: boolean,
   actionsAvailable: boolean,
+  skillsAvailable: boolean,
   mailboxAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
@@ -867,6 +890,7 @@ function routeOptions(
         ...(capabilityReactivationAvailable ? PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS : []),
         ...PRODUCTION_DEVICE_OPERATIONS,
         ...PRODUCTION_HOME_OPERATIONS,
+        ...PRODUCTION_WAITING_OPERATIONS,
         ...(searchAvailable ? PRODUCTION_SEARCH_OPERATIONS : []),
         ...(searchAvailable ? PRODUCTION_MEMORY_SEARCH_OPERATIONS : []),
         ...PRODUCTION_DATA_EXPORT_OPERATIONS,
@@ -877,6 +901,7 @@ function routeOptions(
         ...PRODUCTION_PERCEPTION_OPERATIONS,
         ...(timersAvailable ? PRODUCTION_TIMER_OPERATIONS : []),
         ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
+        ...(skillsAvailable ? PRODUCTION_SKILL_OPERATIONS : []),
         ...(mailboxAvailable ? PRODUCTION_MAILBOX_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
@@ -924,7 +949,7 @@ export async function createProductionHttpComposition(
   );
   const chatAttachments = Object.freeze({
     images:
-      options.modelCatalog?.find((entry) => entry.ref === chatModel?.ref)?.images ??
+      options.modelCatalog?.entries().find((entry) => entry.ref === chatModel?.ref)?.images ??
       chatModel?.input.includes("image") ??
       false,
   });
@@ -932,6 +957,7 @@ export async function createProductionHttpComposition(
     catalog: options.modelCatalog,
     configuration,
     preferences: repository.ownerPreferences(),
+    ...(options.modelAvailability ? { availability: options.modelAvailability } : {}),
   });
   const speech = createProductionSpeech(configuration, (ref, version) =>
     secretSources.provider.resolve(ref, version),
@@ -1040,6 +1066,7 @@ export async function createProductionHttpComposition(
       ? {
           backgroundWork: {
             read: () => backgroundWork.backgroundWork(),
+            roundsInBackground: () => backgroundWork.roundsInBackground(),
             taskTree: (runId: string) => backgroundWork.taskTree(runId),
             rounds: (runIds: readonly string[]) => backgroundWork.rounds(runIds),
             stop: (input: { readonly threadId: string; readonly matter: string | null }) =>
@@ -1050,9 +1077,12 @@ export async function createProductionHttpComposition(
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
+    ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
     messageFiles: threadMessageFilesReader(repository.threadArtifacts(), threads),
     validateModelSelection: (selection, classification) => {
-      const model = options.modelCatalog?.find((entry) => entry.ref === selection.modelRef);
+      const model = options.modelCatalog
+        ?.entries()
+        .find((entry) => entry.ref === selection.modelRef);
       const descriptor = configuration.modelDescriptors.find(
         (entry) => entry.ref === selection.modelRef && entry.role !== "embedding",
       );
@@ -1301,7 +1331,10 @@ export async function createProductionHttpComposition(
   if (mainThreadInbox) {
     registerOwnerMessageSource(inbox.inbox.sources);
     const loop = inbox.loop;
-    if (loop) wakeInbox = () => loop.wake();
+    if (loop) {
+      wakeInbox = () => loop.wake();
+      options.projectGithub?.onHeard(wakeInbox);
+    }
   }
   const reminderInbox = mainThreadInbox?.reminders;
   if (reminderInbox) {
@@ -1314,6 +1347,12 @@ export async function createProductionHttpComposition(
     reviews.registerSource(inbox.inbox.sources);
     reviews.attach(inbox.inbox);
     reviews.start();
+  }
+  const owed = mainThreadInbox?.owed;
+  if (owed) {
+    owed.registerSource(inbox.inbox.sources);
+    owed.attach(inbox.inbox);
+    owed.start();
   }
   const approvalRuns = repository.runLifecycle(ownerId, agentId, authority);
   const approvalAnswers = mainThreadInbox
@@ -1446,6 +1485,7 @@ export async function createProductionHttpComposition(
           : {}),
       })
     : undefined;
+  const agentNames = () => mcpAgentNames(repository.mcpConnections(), { ownerId, agentId });
   const memoryControl = options.memory
     ? new ProductionMemoryControl({
         configuration,
@@ -1498,7 +1538,7 @@ export async function createProductionHttpComposition(
         timeZone: options.ownerTimeZone,
         ...(options.memory.mcpSync ? { mcpSync: options.memory.mcpSync } : {}),
         ...(options.memory.externalProposals
-          ? { externalProposals: options.memory.externalProposals }
+          ? { externalProposals: options.memory.externalProposals, agentNames }
           : {}),
         ...(options.memory.classifier ? { classifier: options.memory.classifier } : {}),
         ...(options.memory.importDuplicates
@@ -1539,12 +1579,28 @@ export async function createProductionHttpComposition(
       if (pushType === "widgets") applePush?.requestWidgetRefresh();
     },
   });
+  const listApprovals = () =>
+    repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" });
+  const waiting = new ProductionWaitingControl({
+    configuration,
+    listApprovals,
+    ...(options.memory?.externalProposals && options.memory.mcpSync
+      ? {
+          agents: {
+            proposals: options.memory.externalProposals,
+            projects: options.memory.mcpSync,
+            names: agentNames,
+          },
+        }
+      : {}),
+    clock: { now: clock },
+  });
   const home = new ProductionHomeControl({
     settings: configuration.runPolicy?.homeFeed ?? DEFAULT_HOME_FEED,
     ...(options.proactive ? { proactive: options.proactive } : {}),
     ...(memoryControl ? { memory: memoryControl } : {}),
-    listApprovals: () =>
-      repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" }),
+    listApprovals,
+    waitingCount: () => waiting.count(),
     runThread: async (runId) =>
       (
         await repository
@@ -1660,12 +1716,19 @@ export async function createProductionHttpComposition(
     );
   };
   const perceptionSearchSettings = configuration.runPolicy?.searchAsk ?? DEFAULT_SEARCH_ASK;
-  const dataExportJobs = new DataExportJobs({
+  const dataPackComputer = options.computer?.dataPack?.(ownerId);
+  const dataExportJobs = productionDataExportJobs({
     ownerId,
     agentId,
+    stateRoot: configuration.stateRoot,
     databasePath: repository.databasePath,
     protector: payloadProtector,
+    payloads: () => repository.payloadStore(ownerId, agentId),
+    ...(dataPackComputer ? { computer: dataPackComputer } : {}),
     now: clock,
+    onFinished: (outcome) => {
+      void options.webPush?.applePush?.announceDataExport(outcome);
+    },
   });
   const perceptionConfiguration =
     configuration.runPolicy?.perception ?? PERCEPTION_CONFIGURATION_DEFAULTS;
@@ -1721,6 +1784,7 @@ export async function createProductionHttpComposition(
     repository,
     access: threadAccess,
     homeControl: home,
+    waitingControl: waiting,
     ...(searchControl ? { searchControl } : {}),
     ...(memorySearchControl ? { memorySearchControl } : {}),
     recentAuthentication,
@@ -1786,6 +1850,7 @@ export async function createProductionHttpComposition(
       clock: { now: clock },
     }),
     ...(options.actionControl ? { actionControl: options.actionControl } : {}),
+    ...(options.skillControl ? { skillControl: options.skillControl } : {}),
     ...(ownMailbox
       ? {
           mailboxControl: new ProductionMailboxControl({
@@ -1892,6 +1957,9 @@ export async function createProductionHttpComposition(
             ...(configuration.runPolicy?.cacheAlert
               ? { cacheAlert: configuration.runPolicy.cacheAlert }
               : {}),
+            ...(configuration.runPolicy?.developerJudgement
+              ? { judgement: configuration.runPolicy.developerJudgement }
+              : {}),
             ...(configuration.runPolicy?.dailySpendBudgetMicros === undefined
               ? {}
               : { dailySpendBudgetMicros: configuration.runPolicy.dailySpendBudgetMicros }),
@@ -1953,6 +2021,10 @@ export async function createProductionHttpComposition(
           mcpConnectionsControl: new ProductionMcpConnectionsControl({
             configuration,
             store: repository.mcpConnections(),
+            ...(options.memory?.externalProposals
+              ? { proposals: options.memory.externalProposals }
+              : {}),
+            ...(options.memory?.mcpSync ? { projects: options.memory.mcpSync } : {}),
             authorization: options.mcpRead.authorization,
             minute: (connectionId) =>
               options.mcpRead?.read.minuteUsage(connectionId) ?? {
@@ -1982,10 +2054,14 @@ export async function createProductionHttpComposition(
       options.capabilityReactivation !== undefined,
       Boolean(options.inbox?.mainThread?.subthreads),
       Boolean(options.actionControl),
+      Boolean(options.skillControl),
       Boolean(ownMailbox),
     ),
     gatewayV2,
     files,
+    ...(options.projectGithub
+      ? { githubEvents: options.projectGithub.receive.bind(options.projectGithub) }
+      : {}),
     devices: {
       service: pairedDevices,
       home: { resolveAction: (input) => home.resolveAction(input) },
@@ -2050,6 +2126,7 @@ export async function createProductionHttpComposition(
         : {}),
       perception,
       timeZones: options.ownerTimeZone,
+      ...(options.ownerScreens ? { screens: options.ownerScreens } : {}),
       ...(options.deviceNotifications
         ? {
             notifications: {
@@ -2154,7 +2231,7 @@ export async function createProductionHttpComposition(
     payloadProtector,
     payloadAdmission,
     health,
-    home,
+    waiting,
     perception,
     ownerSettings: new ProductionOwnerSettingsGateway({
       ownerId,
@@ -2180,6 +2257,7 @@ export async function createProductionHttpComposition(
         inbox.loop?.start();
         memoryInbox?.start();
         threadDeletionRetry.start();
+        dataExportJobs.resume();
         return address;
       }
       await prepareUnixSocketPath(unixSocketPath, { adoptExistingDirectory: false });
@@ -2196,6 +2274,7 @@ export async function createProductionHttpComposition(
       inbox.loop?.start();
       memoryInbox?.start();
       threadDeletionRetry.start();
+      dataExportJobs.resume();
       return unixSocketPath;
     },
     stopInbox,
@@ -2206,6 +2285,7 @@ export async function createProductionHttpComposition(
         app.close(),
         stopInbox(),
         threadDeletionRetry.stop(),
+        dataExportJobs.close(),
       ]);
       if (unixSocketPath !== undefined && unixSocketIdentity !== undefined) {
         const identity = unixSocketIdentity;

@@ -16,6 +16,14 @@ const MEASURED_IN_PLACE = new RegExp(
 );
 const MEASURED_BEFORE = new RegExp(String.raw`\bconst (\w+)(?:: \w+)? =\s*${CLOCK}\s*-`, "g");
 
+const REAL_MACHINE = "test/integration/";
+const FAST_ENOUGH =
+  /expect(?:\.soft)?\(\s*(?:perSecond|\w+PerSecond)\s*\)\s*\.\s*toBeGreaterThan(?:OrEqual)?\(/g;
+
+export function speedLimits(file, text) {
+  return file.startsWith(REAL_MACHINE) ? [...text.matchAll(FAST_ENOUGH)].length : 0;
+}
+
 export function clockLimits(text) {
   const names = new Set([...text.matchAll(MEASURED_BEFORE)].map((match) => match[1]));
   const named = [...names].reduce(
@@ -31,13 +39,41 @@ export function clockLimits(text) {
   return [...text.matchAll(MEASURED_IN_PLACE)].length + named;
 }
 
+const COUNTED_LOOP =
+  /for \(let (\w+) = 0; \1 < [\w.]+( && [^;]*)?; (?:\1 \+= 1|\1\+\+|\+\+\1)\)\s*/g;
+const TURN = /advanceTimers|setImmediate|Promise\.resolve\(\)/;
+const FILE_READ = /await (?:\w+\()?(?:lstat|stat|access|readFile)\(/;
+
+function loopBody(text, start) {
+  if (text[start] !== "{") return text.slice(start, text.indexOf(";", start) + 1);
+  let depth = 0;
+  for (let end = start; end < text.length; end += 1) {
+    if (text[end] === "{") depth += 1;
+    if (text[end] === "}") depth -= 1;
+    if (depth === 0) return text.slice(start, end + 1);
+  }
+  return text.slice(start);
+}
+
+export function turnCountWaits(text) {
+  return [...text.matchAll(COUNTED_LOOP)]
+    .filter((loop) => {
+      const body = loopBody(text, loop.index + loop[0].length);
+      return TURN.test(body) && (loop[2] !== undefined || FILE_READ.test(body));
+    })
+    .map((loop) => text.slice(0, loop.index).split("\n").length);
+}
+
 export function check(files, readSource, allowlist) {
+  const sources = files
+    .filter((file) => TEST_FILE.test(file) && file !== OWN_TEST)
+    .map((file) => [file, readSource(file)]);
   const found = new Map(
-    files
-      .filter((file) => TEST_FILE.test(file) && file !== OWN_TEST)
-      .map((file) => [file, clockLimits(readSource(file))]),
+    sources.map(([file, text]) => [file, clockLimits(text) + speedLimits(file, text)]),
   );
-  const problems = [];
+  const problems = sources.flatMap(([file, text]) =>
+    turnCountWaits(text).map((line) => `TEST_TURN_COUNT_WAIT ${file}:${line}`),
+  );
   for (const [file, count] of found) {
     const allowed = allowlist[file] ?? 0;
     if (count > allowed)
@@ -62,9 +98,14 @@ function main() {
   const problems = check(files, (file) => readFileSync(path.join(root, file), "utf8"), allowlist);
   if (problems.length > 0) {
     process.stderr.write(`${problems.join("\n")}\n`);
-    process.stderr.write(
-      `TEST_CLOCK_LIMIT_HELP 测试不许断言“某一步在几秒内做完”：机器一忙就误红，会把别人的 PR 踢出合并队列。要证明“没有干等”，就把那个等待设得比测试自己的时限还长，真的干等时测试自己会超时失败；或者核对只有没干等才会出现的结果。${ALLOWLIST_PATH} 里是还没改的旧写法，只许减少：改掉了就把数字改小或删掉那一行\n`,
-    );
+    if (problems.some((problem) => problem.startsWith("TEST_TURN_COUNT_WAIT")))
+      process.stderr.write(
+        "TEST_TURN_COUNT_WAIT_HELP 测试不许用“转够多少圈”来等真实的读写：假时钟一圈只要几十微秒，机器一忙，圈数用完时程序的文件还没写好，就误红。改成按真实时间等，写法见 apps/agent-service/test/service-orchestration.unit.test.ts 的 advanceUntil\n",
+      );
+    if (problems.some((problem) => problem.startsWith("TEST_CLOCK_LIMIT")))
+      process.stderr.write(
+        `TEST_CLOCK_LIMIT_HELP 测试不许断言“某一步在几秒内做完”或“每秒至少几次”：机器一忙就误红，会把别人的 PR 踢出合并队列。要证明“没有干等”，就把那个等待设得比测试自己的时限还长，真的干等时测试自己会超时失败；或者核对只有没干等才会出现的结果；要证明“够快”，用假的时钟单独测。${ALLOWLIST_PATH} 里是还没改的旧写法，只许减少：改掉了就把数字改小或删掉那一行\n`,
+      );
     process.exit(1);
   }
   process.stdout.write("TEST_CLOCK_LIMITS passed\n");

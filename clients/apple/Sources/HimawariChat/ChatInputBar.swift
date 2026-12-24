@@ -14,6 +14,7 @@ struct ChatInputBar: View {
     let answering: Bool
     var quote: BubbleQuote?
     var voice: (any ChatVoiceInput)?
+    var placeholder = L.text("chat.input.placeholder")
     var dictating = false
     var offline = false
     var openAttach: (() -> Void)?
@@ -43,7 +44,7 @@ struct ChatInputBar: View {
     }
 
     var field: some View {
-        TextField(L.text(offline ? "chat.offline" : "chat.input.placeholder"), text: $draft.text, axis: .vertical)
+        TextField(offline ? L.text("chat.offline") : placeholder, text: $draft.text, axis: .vertical)
             .chatType(DesignTokens.TypeScale.body, script: ChatScript.of(draft.text))
             .foregroundStyle(Color.hmText)
             .lineLimit(1...Int(DesignTokens.Chat.inputLines))
