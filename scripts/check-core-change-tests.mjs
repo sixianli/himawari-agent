@@ -414,6 +414,7 @@ export async function judgeCoreChanges({
   reaches = () => true,
   groups = (files) => [files],
   changedCases = () => [],
+  isNew = () => false,
 }) {
   const verdicts = changes.map(() => ({ errors: [], notices: [] }));
   const report = () => ({
@@ -505,7 +506,12 @@ export async function judgeCoreChanges({
         if (caught.length > 0) return { caught, useful: true };
       }
     const reverted = new Map();
-    for (const group of groups(candidates, change, caughtBefore)) {
+    const added = candidates.filter((file) => isNew(file));
+    const older = candidates.filter((file) => !added.includes(file));
+    const inTurn = [added, older].flatMap((files) =>
+      files.length > 0 ? groups(files, change, caughtBefore) : [],
+    );
+    for (const group of inTurn) {
       const { outcomes, caught } = await undoneRun(change, group, lane);
       if (caught.length > 0) return { caught, useful: true };
       for (const [key, status] of outcomes) reverted.set(key, status);
@@ -757,6 +763,7 @@ export async function checkCoreChangeTests({
       reaches: (test, file) => closure(test).has(file),
       swap: swapInCopy,
       changedCases: (test) => cases.get(test) ?? [],
+      isNew: (test) => !cases.has(test),
       groups: (files, change, caughtBefore, { casesOnly = false } = {}) =>
         likeliestFirst(
           files,

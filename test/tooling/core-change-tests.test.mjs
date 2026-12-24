@@ -783,6 +783,27 @@ ${added}});
     expect(slowRan).toBe(false);
   });
 
+  it("runs the test files this PR added before a whole older file, however likely that older file looks", async () => {
+    const old = "toBeGreaterThan(0)";
+    const likely = "test/integration/x.test.ts";
+    const { errors, notices, seen } = await scenario(quickTest("toBeGreaterThan(0)"), {
+      existing: { [likely]: bigTest({ old }) },
+      later: {
+        [likely]: bigTest({ old, added: addedCase("toBeGreaterThan(0)") }),
+        "packages/b/test/other.unit.test.ts": () =>
+          `import { expect, it } from "vitest";
+import { x } from "../../a/src/x.js";
+it("notices", () => expect(x).toBe(2));
+`,
+      },
+    });
+    expect(errors).toEqual([]);
+    expect(notices).toContain(
+      "CORE_CHANGE_CAUGHT packages/a/src/x.ts by packages/b/test/other.unit.test.ts::notices",
+    );
+    expect(seen).toEqual([]);
+  });
+
   it("REVERSE: goes on to whole files when the added cases do not notice, so an older case in the same file still counts", async () => {
     const old = "not.toBe(1)";
     const { errors, notices, seen } = await scenario(quickTest("toBeGreaterThan(0)"), {
