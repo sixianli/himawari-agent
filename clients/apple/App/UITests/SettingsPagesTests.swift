@@ -44,6 +44,35 @@ final class SettingsPagesTests: XCTestCase {
         }
     }
 
+    func testConnectingLineWaitsForBothValuesAndAConnectedOneShowsWhatIsLeft() throws {
+        let app = DemoApp.launch("next-3-her-data")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the data page has no list")
+        let row = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "LINE")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "the data page has no LINE row")
+        row.tap()
+        let open = app.buttons["打开 LINE"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the LINE page has no button that opens LINE")
+        XCTAssertFalse(open.isEnabled, "LINE can be opened before anything was pasted")
+        let channel = app.textFields["Channel ID"].firstMatch
+        channel.tap()
+        channel.typeText("2008887771")
+        XCTAssertFalse(open.isEnabled, "one of the two values is enough to go on")
+        let secret = app.secureTextFields["Channel secret"].firstMatch
+        secret.tap()
+        secret.typeText("a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1")
+        XCTAssertTrue(open.isEnabled, "both values are there and the button is still off")
+        XCTAssertFalse(app.buttons["断开"].exists, "an app that is not connected offers to disconnect")
+        app.terminate()
+
+        let connected = DemoApp.launch("next-20-her-chat-app")
+        XCTAssertTrue(connected.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "200 条", "200 条")).firstMatch.waitForExistence(timeout: 10), "the connected page does not say how many messages are left")
+        XCTAssertTrue(connected.buttons["打开对话"].firstMatch.exists, "the connected page cannot open the chat")
+        XCTAssertFalse(connected.secureTextFields.firstMatch.exists, "a connected app still asks for its secret")
+        connected.buttons["断开"].firstMatch.tap()
+        XCTAssertTrue(connected.staticTexts["断开 LINE"].firstMatch.waitForExistence(timeout: 5), "disconnecting does not ask first")
+    }
+
     func testExportingPacksEverythingThenOffersToSaveItOrDeleteItFromTheServer() throws {
         let app = DemoApp.launch("next-20-her-export")
         let start = app.buttons["导出"].firstMatch

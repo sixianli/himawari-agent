@@ -2365,6 +2365,52 @@ for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('o
     expect(existsSync(history)).toBe(false);
   });
 
+  it("says when the service lost authority and why Runs were cut short, without message text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE runs (id TEXT, status TEXT)");
+db.exec("CREATE TABLE run_coordination_checkpoints (run_id TEXT, diagnostic_code TEXT, updated_at TEXT)");
+const run = db.prepare("INSERT INTO runs VALUES (?, ?)");
+const checkpoint = db.prepare("INSERT INTO run_coordination_checkpoints VALUES (?, ?, ?)");
+run.run("run:a", "failed");
+run.run("run:b", "failed");
+run.run("run:c", "completed");
+checkpoint.run("run:a", "EXECUTION_LEASE_RENEWAL_FAILED", "2026-12-07T00:36:00.000Z");
+checkpoint.run("run:b", "EXECUTION_LEASE_RENEWAL_FAILED", "2026-12-09T00:36:00.000Z");
+checkpoint.run("run:c", null, "2026-12-10T00:36:00.000Z");`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const journal = path.join(directory, "journal");
+    writeFileSync(
+      journal,
+      `#!/bin/bash\necho '{"timestamp":"2026-12-07T00:36:10.000Z","component":"agent-service","event":"authority.lost","code":"PRODUCTION_AUTHORITY_LOST","msSinceLastRenewal":32100,"leaseDurationMs":30000}'\necho 'should-not-print'\n`,
+    );
+    chmodSync(journal, 0o755);
+    const { child } = run("diagnose", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_JOURNALCTL: journal,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_AUTHORITY_LOST since="30 days ago" 2026-12-07T00:36:10.000Z|32100;',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RUNS_CUT_SHORT [{"code":"EXECUTION_LEASE_RENEWAL_FAILED","status":"failed","n":2,"first":"2026-12-07T00:36:00.000Z","last":"2026-12-09T00:36:00.000Z"}]',
+    );
+    expect(child.stdout).not.toContain("should-not-print");
+  });
+
   it("counts day summaries, how far each thread is behind, summary failures by day and code and background memory failures by day, work and code, without message text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
@@ -3178,6 +3224,7 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     const judged = [];
     const shapes = [];
     const inline = [];
+    const leveled = [];
     const server = createHttpServer((request, response) => {
       const chunks = [];
       request.on("data", (chunk) => {
@@ -3199,14 +3246,51 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
                 {
                   id: "opencode-go/deepseek-v4.1-flash",
                   native_endpoints: ["/v1/chat/completions", "/v1/messages"],
+                  reasoning_levels: ["low", "max"],
                 },
+                { id: "group/himawari-main", reasoning_levels: ["high"] },
                 { id: "other/model", context_window: 1000 },
               ],
             }),
           );
           return;
         }
+        if (request.url.startsWith("/v1/magpie/route?session=")) {
+          const asked = leveled.find(({ session }) => request.url.endsWith(session));
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ route: { model: asked.model, effort: "high" } }));
+          return;
+        }
         const parsed = JSON.parse(body);
+        if (request.headers["x-magpie-session"] !== undefined) {
+          const { model, thinking, output_config, reasoning_effort } = parsed;
+          leveled.push({
+            session: request.headers["x-magpie-session"],
+            url: request.url,
+            model,
+            thinking,
+            output_config,
+            reasoning_effort,
+          });
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify(
+              request.url === "/v1/messages"
+                ? {
+                    content: [
+                      { type: "thinking", thinking: "12345" },
+                      { type: "text", text: "40" },
+                    ],
+                    usage: { output_tokens: 7 },
+                  }
+                : {
+                    choices: [{ message: { reasoning_content: "123", content: "40" } }],
+                    usage: { completion_tokens: 6 },
+                  },
+            ),
+          );
+          return;
+        }
         if (parsed.output_config !== undefined) {
           judged.push(parsed);
           response.setHeader("content-type", "application/json");
@@ -3461,6 +3545,35 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
       ),
     ).toHaveLength(3);
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
+    const askedOf = (wanted) =>
+      leveled
+        .filter(({ model }) => model === wanted)
+        .map(({ url, thinking, output_config, reasoning_effort }) => [
+          url,
+          thinking?.budget_tokens ?? thinking?.type ?? null,
+          output_config?.effort ?? reasoning_effort ?? null,
+        ]);
+    expect(askedOf("opencode-go/deepseek-v4.1-flash")).toEqual([
+      ["/v1/messages", "disabled", null],
+      ["/v1/messages", 2048, null],
+      ["/v1/messages", 16384, null],
+      ["/v1/messages", "adaptive", "low"],
+      ["/v1/messages", "adaptive", "max"],
+      ["/v1/chat/completions", null, "none"],
+      ["/v1/chat/completions", null, "low"],
+      ["/v1/chat/completions", null, "max"],
+    ]);
+    expect(askedOf("group/himawari-main")).toEqual([
+      ["/v1/chat/completions", null, "none"],
+      ["/v1/chat/completions", null, "high"],
+    ]);
+    expect(leveled).toHaveLength(10);
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE level \["opencode-go\/deepseek-v4\.1-flash","messages","max",\{"status":200,"ms":\d+,"output":7,"thoughtCharacters":5,"sentEffort":"high","sentModel":"opencode-go\/deepseek-v4\.1-flash"\}\]/u,
+    );
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE level \["group\/himawari-main","chat\/completions","high",\{"status":200,"ms":\d+,"output":6,"thoughtCharacters":3,/u,
+    );
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE shape_reasoning_effort_none \{"status":400.*Extra inputs are not permitted/u,
     );

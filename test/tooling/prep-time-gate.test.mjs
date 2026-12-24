@@ -114,6 +114,39 @@ describe("回答前准备时间的生产门槛", () => {
     expect(result.status).not.toBe(0);
   });
 
+  const recovered = (count, options) =>
+    rounds("run:", owner.medianMs, options).map((round, index) =>
+      index === 0 ? { ...round, conversation_recoveries: count } : round,
+    );
+
+  it("[ADR-0405] 前一天有一轮的对话读不回、退了一轮，就红，说清是哪一轮；不受别的上限何时生效影响", () => {
+    const result = gate(recovered(1), {
+      ...targets,
+      countRoundsFrom: new Date(Date.now() + HOUR_MS).toISOString(),
+    });
+    expect(result.output).toContain("CONVERSATION_STEPPED_BACK run:0");
+    expect(result.output).toContain("I-261223-y4bh");
+    expect(result.status).toBe(1);
+  });
+
+  it("[ADR-0405] REVERSE：没有退过、或者是更早以前退的，都不红", () => {
+    for (const phases of [
+      recovered(0),
+      recovered(1, { hoursAgo: targets.conversationWindowHours + 1 }),
+    ]) {
+      const result = gate(phases);
+      expect(result.output).toContain("CONVERSATION_OK");
+      expect(result.output).not.toContain("CONVERSATION_STEPPED_BACK");
+      expect(result.status).toBe(0);
+    }
+  });
+
+  it("没写往回看多久时报错，不当成没有退过", () => {
+    const result = gate(recovered(0), { ...targets, conversationWindowHours: undefined });
+    expect(result.output).toContain("CONVERSATION_WINDOW_INVALID");
+    expect(result.status).not.toBe(0);
+  });
+
   it("读不到任何一轮的分段耗时时红，不当成没有变慢", () => {
     const result = gate([]);
     expect(result.output).toContain("PREP_TIME_NO_PHASES");

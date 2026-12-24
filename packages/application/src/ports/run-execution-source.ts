@@ -31,6 +31,7 @@ export interface RunExecutionSource {
   readonly occurredAt: string;
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
+  readonly chatApp?: string;
   readonly retryOf?: { readonly runId: RunId; readonly messageId: MessageId };
 }
 

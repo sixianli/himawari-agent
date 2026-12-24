@@ -12,7 +12,10 @@ import type {
   OwnerId,
   ProductAuthorityFence,
 } from "@himawari-agent/application";
-import { createApplicationServiceIdentityFactory } from "@himawari-agent/application";
+import {
+  ApplicationPortError,
+  createApplicationServiceIdentityFactory,
+} from "@himawari-agent/application";
 
 export const PRODUCTION_AUTHORITY_LIFECYCLE_ERROR_CODES = Object.freeze({
   CONFIGURATION_INVALID: "PRODUCTION_AUTHORITY_CONFIGURATION_INVALID",
@@ -206,6 +209,10 @@ function authorityFrom(
   });
 }
 
+export function storageRefused(error: unknown): boolean {
+  return error instanceof ApplicationPortError && error.details["sqliteCode"] !== undefined;
+}
+
 function isMissingAuthorityLease(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -293,7 +300,9 @@ export class ProductionAuthorityLifecycle {
     const record = this.#record;
     const generation = this.#generation;
     try {
-      const current = await this.#options.leases.current(this.#options.agentId);
+      const current =
+        (await this.#options.leases.current(this.#options.agentId)) ??
+        (await this.renewHeld(record));
       this.assertActiveGeneration(generation, record);
       if (
         !current ||
@@ -321,7 +330,7 @@ export class ProductionAuthorityLifecycle {
       this.assertActiveGeneration(generation, record);
     } catch (error) {
       if (generation !== this.#generation || this.#state !== "active") throw error;
-      this.markLost(error);
+      if (!storageRefused(error)) this.markLost(error);
       throw error;
     }
   }
@@ -412,21 +421,10 @@ export class ProductionAuthorityLifecycle {
     const record = this.#record;
     const generation = this.#generation;
     try {
-      const current = await this.#options.leases.current(this.#options.agentId);
-      this.assertActiveGeneration(generation, record);
-      if (!current || current.lease.id !== record.lease.id) {
-        throw new ProductionAuthorityLifecycleError(
-          PRODUCTION_AUTHORITY_LIFECYCLE_ERROR_CODES.LOST,
-          "The authority lease is no longer current",
-          { leaseId: record.lease.id },
-        );
-      }
-      const renewed = await this.#options.leases.renew(
-        record.lease.id,
-        this.#options.leaseDurationMs,
-      );
+      const renewed = await this.renewHeld(record);
       this.assertActiveGeneration(generation, record);
       if (
+        !renewed ||
         renewed.lease.id !== record.lease.id ||
         renewed.lease.holderId !== record.lease.holderId ||
         renewed.lease.ownerId !== record.lease.ownerId ||
@@ -435,7 +433,7 @@ export class ProductionAuthorityLifecycle {
       ) {
         throw new ProductionAuthorityLifecycleError(
           PRODUCTION_AUTHORITY_LIFECYCLE_ERROR_CODES.LOST,
-          "Authority renewal returned a different lease identity",
+          "The authority lease is no longer held by this service",
           { leaseId: record.lease.id },
         );
       }
@@ -461,7 +459,16 @@ export class ProductionAuthorityLifecycle {
       if (generation !== this.#generation || this.#state !== "active" || this.#record !== record) {
         throw error;
       }
-      this.markLost(error);
+      if (!storageRefused(error)) this.markLost(error);
+      throw error;
+    }
+  }
+
+  private async renewHeld(record: AuthorityLeaseRecord): Promise<AuthorityLeaseRecord | undefined> {
+    try {
+      return await this.#options.leases.renew(record.lease.id, this.#options.leaseDurationMs);
+    } catch (error) {
+      if (isMissingAuthorityLease(error)) return undefined;
       throw error;
     }
   }
