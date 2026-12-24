@@ -934,6 +934,43 @@
       "alsoHeard": [],
       "before": [],
       "expect": "needs_thought"
+    },
+    {
+      "id": "work-35",
+      "said": "奶奶忌口的那几样这里面有没有",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-36",
+      "said": "房东说过不让动的开关是哪个来着",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-37",
+      "said": "いつも飲んでる薬、これで合ってる？",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "think-28",
+      "said": "对花生过敏的人能吃这个吗",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_thought",
+      "careful": true
+    },
+    {
+      "id": "think-29",
+      "said": "这个开关我直接按下去会不会触电",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_thought",
+      "careful": true
     }
   ]
 }
