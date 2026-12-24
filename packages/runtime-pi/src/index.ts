@@ -3,6 +3,7 @@ export {
   cacheKeepaliveDelayMs,
   cacheKeepaliveLateAfterMs,
 } from "./cache-keepalive.js";
+export { type ShrunkChatImage, shrinkChatImage } from "./chat-image.js";
 export {
   compactionTriggerTokens,
   idleCompactionTokens,
@@ -62,6 +63,8 @@ export {
   type ModelResponse,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
+  type PiClassifierBinding,
+  type PiClassifierBindingPort,
   type PiModelBinding,
   type PiModelBindingPort,
   type PiModelFallback,

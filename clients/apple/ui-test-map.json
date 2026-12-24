@@ -167,11 +167,12 @@
       ]
     },
     {
-      "feature": "聊天里请你接手的卡：手指按着按钮时，旁边的网页小图正在换画面，这一下也算数",
+      "feature": "聊天里请你接手的卡：手指按着按钮时，旁边的网页小图正在换画面，这一下也算数；登录表单没填完时，停用的主按钮上的字也看得清",
       "scenes": ["next-20-chat-hand-over-live"],
-      "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入账号密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；同样按“我来”和小图本身，浏览器画面打开",
+      "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入账号密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；同样按“我来”和小图本身，浏览器画面打开；浅色和深色各打开一次登录表单，什么都不填，按截图量停用的主按钮上的字和底，对比度至少 3:1",
       "tests": [
         "HimawariUITests/ApprovalsTests/testPressingTheLoginButtonWhileTheLivePictureChangesOpensTheLoginForm",
+        "HimawariUITests/ApprovalsTests/testTheMainButtonStaysReadableWhileTheLoginFormIsStillEmpty",
         "HimawariUITests/ApprovalsTests/testPressingTakeOverWhileTheLivePictureChangesOpensTheLiveBrowser",
         "HimawariUITests/ApprovalsTests/testPressingTheLivePictureWhileItChangesOpensTheLiveBrowser"
       ]
@@ -302,15 +303,23 @@
         "next-6-her-about",
         "next-10-her-name",
         "next-10-her-model",
-        "next-10-her-model-refused"
+        "next-10-her-model-refused",
+        "next-22-her-model-automatic",
+        "next-22-her-model-refused-list",
+        "next-22-her-model-jobs",
+        "next-22-her-model-jobs-unexamined",
+        "next-22-her-model-job"
       ],
-      "checks": "Himawari 页列出照片和文件、定时提醒、个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于，评测、隐私、设置、后台办事和旧组名都不再出现；Himawari 页和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页把供应商拒绝的模型放进底部“暂时用不了”分组，写原因和“去处理”，点开看到供应商原话和“现在再查一次”，全部正常时没有这一组；各页在最大字号下能滑到最后一行（改名字、换模型等操作还没测）",
+      "checks": "Himawari 页列出照片和文件、定时提醒、个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于，评测、隐私、设置、后台办事和旧组名都不再出现；Himawari 页和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页点一下就换模型、不用按完成，推理强度只列这个模型有的档位、换到没有这一档的模型用最接近的一档、不能设的写“这个模型不能设”，按模型名或供应商名能搜到、搜不到会说没有找到，供应商拒绝的模型收成一行“暂时用不了”、点开看到原因和供应商原话、全部正常时没有这一行；选了“自动”时写出现在用的是谁，“哪种活用哪个模型”里只有考过的活带成绩、能点开看每个模型答对几道，没考过的不带；各页在最大字号下能滑到最后一行（改名字还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsItsEntriesAndNoOldOnes",
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt",
-        "HimawariUITests/SettingsPagesTests/testRefusedModelsSitInTheirOwnGroupWithTheReasonAndOpenTheProvidersWords",
+        "HimawariUITests/SettingsPagesTests/testOneTapOnAModelPutsItToUseAndTheStrengthFollowsWhatThatModelHas",
+        "HimawariUITests/SettingsPagesTests/testSearchFindsModelsByNameOrProviderAndSaysWhenNothingMatches",
+        "HimawariUITests/SettingsPagesTests/testRefusedModelsAreOneRowThatOpensTheirReasonAndTheProvidersWords",
+        "HimawariUITests/SettingsPagesTests/testAutomaticNamesTheModelInUseAndOnlyExaminedJobsShowAScore",
         "HimawariUITests/SettingsPagesTests/testTheAboutPageListsWhatChangedEachDayInPlainWords",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
@@ -514,6 +523,15 @@
       "checks": "任务列表点进做过事的那一轮，列出每一步；点一步进去看到“交给工具的内容”和“得到的结果”，能回来；没用工具的那一轮没有步骤行",
       "tests": [
         "HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps"
+      ]
+    },
+    {
+      "feature": "在 LINE 里找 Himawari：连上、断开，主对话里写明哪句来自 LINE、哪句发回了 LINE，要点头的卡写明在哪里要的",
+      "scenes": ["next-20-her-chat-app", "next-20-her-chat-app-setup", "next-20-chat-from-line"],
+      "checks": "“数据和应用”里有 LINE 一行，点进去两样都贴了“打开 LINE”才能点，没连上时没有“断开”；连上的页面写着还能主动发 200 条、能打开对话、不再要密钥，点“断开”先问一次；从 LINE 来的两句都写“来自 LINE”，回答写“发回了 LINE”，要点头的卡写“你在 LINE 里要的”，没用过 LINE 的对话里一处都没有",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testConnectingLineWaitsForBothValuesAndAConnectedOneShowsWhatIsLeft",
+        "HimawariUITests/ChatOptionsTests/testMessagesFromLineSaySoAndTheCardSaysWhereItWasAskedAndAnOrdinaryChatDoesNot"
       ]
     },
     {

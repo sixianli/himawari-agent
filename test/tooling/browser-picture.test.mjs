@@ -151,16 +151,55 @@ describe("[I-261218-m2at] someone else takes a sharp picture of the same page", 
   });
 });
 
+describe("[I-261224-1qh9] nobody can tell whether a picture is of the page before", () => {
+  it.each([
+    ["phone", PHONE],
+    ["desk", { width: 1280, height: 720, scale: 1, mobile: false }],
+  ])("takes one on purpose, again if it was lost, on a %s", async (_name, shape) => {
+    const screen = new Screen();
+    const offered = [];
+    const looks = [null, { data: "on purpose", tookMs: 0 }];
+    const picture = new Picture(screen, {
+      size: { maxWidth: 1206, maxHeight: 1656, quality: 60 },
+      shape: () => shape,
+      flight: new Flight(),
+      document: () => "page",
+      offer: ({ data }, { asked }) => {
+        offered.push([data, asked]);
+        if (!asked) picture.again();
+        return asked;
+      },
+      sharp: async () => looks.shift(),
+      finger: untouched,
+    });
+    await picture.start();
+    screen.shows("nobody knows");
+    await expect
+      .poll(() => offered)
+      .toEqual([
+        ["nobody knows", false],
+        ["on purpose", true],
+      ]);
+    await pause(200);
+    expect(offered).toHaveLength(2);
+    picture.stop();
+  });
+});
+
 class Chromium {
   measured = [];
   taking = 0;
   most = 0;
+  silent = 0;
+  detached = 0;
 
   async newCDPSession() {
     return this;
   }
 
-  async detach() {}
+  async detach() {
+    this.detached += 1;
+  }
 
   async send(method, sent) {
     if (method === "Browser.getVersion") return { userAgent: "computer" };
@@ -168,6 +207,10 @@ class Chromium {
     if (method === "Page.getLayoutMetrics")
       return { cssVisualViewport: { clientWidth: 1280, clientHeight: 720, pageX: 0, pageY: 0 } };
     if (method !== "Page.captureScreenshot") return {};
+    if (this.silent > 0) {
+      this.silent -= 1;
+      return new Promise(() => undefined);
+    }
     this.taking += 1;
     this.most = Math.max(this.most, this.taking);
     await pause(20);
@@ -176,11 +219,17 @@ class Chromium {
   }
 }
 
+class Page extends EventEmitter {
+  mainFrame() {
+    return this;
+  }
+}
+
 describe("[I-261218-m2at] pictures of one page are taken one at a time", () => {
   const wanted = { format: "jpeg", quality: 60, width: 1206, height: 1656 };
   const shaped = (shape) => {
     const chromium = new Chromium();
-    return { chromium, page: {}, shapes: new Shapes(chromium, shape, { phone: "phone" }) };
+    return { chromium, page: new Page(), shapes: new Shapes(chromium, shape, { phone: "phone" }) };
   };
 
   it("never overlaps the card's picture, the full screen's and Himawari's own", async () => {
@@ -197,7 +246,10 @@ describe("[I-261218-m2at] pictures of one page are taken one at a time", () => {
 
   it("takes pictures of two different pages at the same time", async () => {
     const { chromium, page, shapes } = shaped(PHONE);
-    await Promise.all([shapes.sharp(page, chromium, wanted), shapes.sharp({}, chromium, wanted)]);
+    await Promise.all([
+      shapes.sharp(page, chromium, wanted),
+      shapes.sharp(new Page(), chromium, wanted),
+    ]);
     expect(chromium.most).toBe(2);
   });
 
@@ -233,5 +285,58 @@ describe("[I-261218-m2at] pictures of one page are taken one at a time", () => {
     const next = shapes.sharp(page, chromium, wanted);
     await expect(failed).rejects.toThrow("closed");
     expect(await next).toMatchObject({ data: "picture" });
+  });
+});
+
+describe("[I-261224-ugnp] a picture Chromium never answers", () => {
+  const wanted = { format: "jpeg", quality: 60, width: 1206, height: 1656 };
+  const silentOnce = () => {
+    const chromium = new Chromium();
+    chromium.silent = 1;
+    return { chromium, page: new Page(), shapes: new Shapes(chromium, PHONE, { phone: "phone" }) };
+  };
+
+  it("is given up once the page has gone on, and the next ones are taken", async () => {
+    const { chromium, page, shapes } = silentOnce();
+    const lost = shapes.sharp(page, chromium, wanted);
+    const next = shapes.sharp(page, chromium, wanted);
+    await pause(20);
+    page.emit("framenavigated", page);
+    await expect(lost).rejects.toThrow("BROWSER_PICTURE_LOST");
+    expect(chromium.detached).toBe(1);
+    expect(chromium.measured.at(-1)).toBe(PHONE.width);
+    expect(await next).toMatchObject({ data: "picture" });
+    expect(page.listenerCount("framenavigated")).toBe(0);
+  });
+
+  it("is taken once more when it was Himawari's own", async () => {
+    const { page, shapes } = silentOnce();
+    const own = shapes.picture(page, { format: "jpeg", timeout: 3_000 });
+    await pause(20);
+    page.emit("framenavigated", page);
+    expect(await own).toBe("picture");
+  });
+
+  it("does not hold up the next one when the page does not answer to being set right either", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => vi.useRealTimers());
+    const { chromium, page, shapes } = silentOnce();
+    chromium.silent = 0;
+    const next = shapes.sharp(page, chromium, wanted).catch(() => {
+      chromium.newCDPSession = async () => chromium;
+      return shapes.sharp(page, chromium, wanted);
+    });
+    chromium.newCDPSession = () => new Promise(() => undefined);
+    await vi.advanceTimersByTimeAsync(13_000);
+    expect(await next).toMatchObject({ data: "picture" });
+  });
+
+  it("is given up in the end though the page stayed", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => vi.useRealTimers());
+    const { chromium, page, shapes } = silentOnce();
+    const lost = shapes.sharp(page, chromium, wanted).catch(({ message }) => message);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(await lost).toBe("BROWSER_PICTURE_LOST");
   });
 });
