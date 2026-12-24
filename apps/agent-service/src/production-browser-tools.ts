@@ -6,6 +6,7 @@ import {
   type OutgoingContent,
   OWN_COMPUTER_PLACE,
   OWNER_MAC_PLACE,
+  type OwnerScreenBook,
   type OwnerTimeZoneReader,
   PORT_ERROR_CODES,
   type ProductConfiguration,
@@ -36,6 +37,7 @@ import {
   TOOL_BROWSER_PURPOSE,
   TOOL_BROWSER_REASON,
   TOOL_BROWSER_REF,
+  TOOL_BROWSER_SHOW,
   TOOL_BROWSER_SUBMIT,
   TOOL_BROWSER_TERMS,
   TOOL_BROWSER_TEXT,
@@ -61,6 +63,7 @@ import {
   TOOL_RESULT_BROWSER_NOT_ON_PHONE,
   TOOL_RESULT_BROWSER_ON_PHONE,
   TOOL_RESULT_BROWSER_PAGE_TAKEN,
+  TOOL_RESULT_BROWSER_OWNER_CAME,
   TOOL_RESULT_BROWSER_POP_UP,
   TOOL_RESULT_BROWSER_REFUSED,
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
@@ -152,8 +155,8 @@ const PUBLIC_READ_ACTIONS: readonly ModelAction[] = ["open", "read", "screenshot
 const BROWSER_PROFILES = ["public", "owner", "himawari"] as const;
 type BrowserProfile = (typeof BROWSER_PROFILES)[number];
 const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freeze({
-  open: ["action", "browser", "url", "hosts"],
-  read: ["action", "browser", "offset"],
+  open: ["action", "browser", "url", "hosts", "show"],
+  read: ["action", "browser", "offset", "show"],
   click: ["action", "browser", "ref", "file"],
   type: ["action", "browser", "ref", "text", "submit"],
   fill: ["action", "browser", "entries", "card"],
@@ -197,6 +200,7 @@ const DEFAULT_TOTP_PERIOD_SECONDS = 30;
 const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 const DEFAULT_PORTS = ["443", "80"] as const;
 const CLICK_NEEDS_APPROVAL = "BROWSER_CLICK_NEEDS_APPROVAL";
+const OWNER_IN_CONTROL = "BROWSER_USER_IN_CONTROL";
 const ELEMENT_CHARACTERS = 200;
 const LAST_PAGES_LIMIT = 64;
 const DETAIL_CHARACTERS = 1_500;
@@ -417,6 +421,7 @@ export interface ProductionBrowserToolsOptions {
   readonly now: () => number;
   readonly readLocale?: () => Promise<BrowserLocale | null>;
   readonly timeZone: Pick<OwnerTimeZoneReader, "current">;
+  readonly screen: Pick<OwnerScreenBook, "current">;
   readonly memory?: BrowserMemory;
   readonly vault?: BrowserVault;
   readonly ownMailbox?: () => BrowserOwnMailbox | undefined;
@@ -510,6 +515,7 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
             description: TOOL_BROWSER_CARD.text,
           },
           key: { type: "string", description: TOOL_BROWSER_KEY.text },
+          show: { type: "boolean", description: TOOL_BROWSER_SHOW.text },
           offset: { type: "integer", minimum: 0, description: TOOL_BROWSER_OFFSET.text },
           file: { type: "string", description: TOOL_BROWSER_FILE.text },
           hosts: {
@@ -713,6 +719,7 @@ const CARD_REFUSALS = Object.freeze({
 } as const);
 
 interface PendingSignIn {
+  readonly task: string;
   readonly runId: string;
   readonly toolCallId: string;
   readonly fields: Partial<Record<VaultFieldName, string>>;
@@ -1070,7 +1077,48 @@ export class ProductionBrowserTools {
   }
 
   run(invocation: RuntimeToolInvocation, hooks: BrowserToolHooks): Promise<BrowserToolResult> {
-    return this.#stopping.run(hooks.signal, () => this.#run(invocation, hooks));
+    return this.#stopping.run(hooks.signal, () =>
+      this.#run(invocation, hooks).catch((error: unknown) => {
+        if (
+          !(error instanceof BrowserToolError) ||
+          error.code !== OWNER_IN_CONTROL ||
+          invocation.arguments["action"] === "hand_over"
+        )
+          throw error;
+        return this.#afterOwner(invocation, error);
+      }),
+    );
+  }
+
+  async #afterOwner(
+    invocation: RuntimeToolInvocation,
+    refused: BrowserToolError,
+  ): Promise<BrowserToolResult> {
+    const target = await this.sessionOf(
+      invocation,
+      browserProfile(invocation, invocation.arguments["action"] as ModelAction),
+      false,
+    ).catch(() => {
+      throw refused;
+    });
+    const deadline = invocation.executionDeadlineAt as string;
+    const response = await this.#exec(
+      { action: "hand_back", ...targetFields(target), ...this.#limits(deadline) },
+      [],
+      deadline,
+    );
+    if (response.inControl || !response.page) throw refused;
+    const key = `${target.profile}:${target.session ?? ""}`;
+    this.#sites.set(key, siteOf(response.page.url)?.host ?? null);
+    this.#rememberPage(key, response.page, "");
+    return {
+      value: {
+        outcome: "handed_back",
+        operatedSeconds: response.operatedSeconds ?? 0,
+        page: response.page,
+        note: TOOL_RESULT_BROWSER_OWNER_CAME.text,
+      },
+    };
   }
 
   async #run(
@@ -1109,6 +1157,7 @@ export class ProductionBrowserTools {
     const request = { ...asked, ...targetFields(target) };
     let sites: readonly string[] = [];
     let extraPorts: readonly string[] = [];
+    if (args["show"] !== undefined && typeof args["show"] !== "boolean") throw invalid("show");
     if (action === "open") {
       const target = siteOf(args["url"]);
       if (!target) throw invalid("url");
@@ -1685,23 +1734,22 @@ export class ProductionBrowserTools {
     if (spot !== undefined && (typeof spot !== "string" || !REF.test(spot))) throw invalid("ref");
     if (sites.length === 0)
       throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
-    const key = taskOf(invocation);
-    const earlier = this.#signIns.get(key);
+    const { runId } = invocation;
+    const earlier = this.#signIns.get(runId);
     const resumed =
       earlier &&
-      earlier.runId === invocation.runId &&
       earlier.toolCallId === invocation.toolCallId &&
-      Date.parse(earlier.deadlineAt) > this.#options.now()
+      (earlier.state === "filled" || Date.parse(earlier.deadlineAt) > this.#options.now())
         ? earlier
         : null;
     const signIn =
       invocation.arguments["fields"] === undefined
         ? null
         : (resumed ?? (await this.#prepareSignIn(invocation, sites)));
-    if (signIn) this.#signIns.set(key, signIn);
-    else if (earlier) this.#signIns.delete(key);
+    this.#signIns.delete(runId);
+    if (signIn) this.#signIns.set(runId, signIn);
     return this.#awaitHandOver(invocation, target, reason.trim(), spot, signIn, hooks, () => {
-      if (signIn && this.#signIns.get(key) === signIn) this.#signIns.delete(key);
+      if (signIn && this.#signIns.get(runId) === signIn) this.#signIns.delete(runId);
     });
   }
 
@@ -1755,10 +1803,7 @@ export class ProductionBrowserTools {
       deadline,
     );
     if (response.inControl)
-      throw new BrowserToolError(
-        "BROWSER_USER_IN_CONTROL",
-        TOOL_RESULT_BROWSER_USER_IN_CONTROL.text,
-      );
+      throw new BrowserToolError(OWNER_IN_CONTROL, TOOL_RESULT_BROWSER_USER_IN_CONTROL.text);
     if (response.page) {
       const key = `${target.profile}:${target.session ?? ""}`;
       this.#sites.set(key, siteOf(response.page.url)?.host ?? null);
@@ -1809,6 +1854,7 @@ export class ProductionBrowserTools {
     const origin = vaultOrigin(checked.origin);
     if (!origin || !checked.pageVersion) throw vaultRefused("VAULT_PAGE_NOT_HTTPS");
     return {
+      task: taskOf(invocation),
       runId: invocation.runId,
       toolCallId: invocation.toolCallId,
       fields,
@@ -1821,14 +1867,21 @@ export class ProductionBrowserTools {
     };
   }
 
+  #waitingSignIn(task: string): PendingSignIn | undefined {
+    return [...this.#signIns.values()].findLast(
+      (signIn) =>
+        signIn.task === task &&
+        signIn.state === "waiting" &&
+        Date.parse(signIn.deadlineAt) > this.#options.now(),
+    );
+  }
+
   async signInFromApp(
     threadId: string,
     values: Readonly<Record<string, unknown>>,
   ): Promise<BrowserAppSignInResult> {
-    const pending = this.#signIns.get(threadId);
-    if (pending && Date.parse(pending.deadlineAt) <= this.#options.now())
-      this.#signIns.delete(threadId);
-    if (!pending || pending.state !== "waiting" || !this.#signIns.has(threadId))
+    const pending = this.#waitingSignIn(threadId);
+    if (!pending)
       throw new BrowserToolError(
         "BROWSER_SIGN_IN_NOT_PENDING",
         TOOL_RESULT_BROWSER_UNAVAILABLE.text,
@@ -2221,6 +2274,7 @@ export class ProductionBrowserTools {
   settled(runId: string, status: "completed" | "failed" | "cancelled"): void {
     this.#cards.settled(runId);
     this.#tabs.settled(runId);
+    this.#signIns.delete(runId);
     if (!this.#macRuns.delete(runId)) return;
     this.#options.macChrome?.release(runId, status === "completed");
   }
@@ -2288,6 +2342,7 @@ export class ProductionBrowserTools {
     const place = {
       locale: await this.#locale(),
       timeZone: this.#options.timeZone.current(),
+      screen: this.#options.screen.current(),
     };
     let result: BrowserComputerExecResult;
     try {
@@ -2400,7 +2455,7 @@ export class ProductionBrowserTools {
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_STEP_FAILED.text, detail, state);
     if (code === "BROWSER_OWNER_STOPPED")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_MAC_STOPPED.text);
-    if (code === "BROWSER_USER_IN_CONTROL")
+    if (code === OWNER_IN_CONTROL)
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_USER_IN_CONTROL.text);
     throw new BrowserToolError(code, TOOL_RESULT_BROWSER_UNAVAILABLE.text, detail, state);
   }
@@ -2414,6 +2469,7 @@ export function createConfiguredBrowserTools(
     | "now"
     | "readLocale"
     | "timeZone"
+    | "screen"
     | "vault"
     | "ownMailbox"
     | "macChrome"

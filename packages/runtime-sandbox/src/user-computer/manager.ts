@@ -264,6 +264,80 @@ export interface UserComputerManagerOptions {
   readonly firewall?: ComputerFirewall;
 }
 
+export function execRequest(
+  input: UserComputerExecInput,
+  { now, projects }: { readonly now: number; readonly projects: boolean },
+) {
+  if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
+  if (
+    !Array.isArray(input.argv) ||
+    input.argv.length === 0 ||
+    input.argv.some((part) => typeof part !== "string" || part.includes("\0"))
+  )
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "argv");
+  if (!Number.isSafeInteger(input.maxOutputBytes) || input.maxOutputBytes <= 0)
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "maxOutputBytes");
+  if (input.cwd !== undefined && (!input.cwd.startsWith("/") || input.cwd.includes("\0")))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "cwd");
+  if (input.computer !== undefined && !USER_COMPUTER_KINDS.includes(input.computer))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "computer");
+  if (
+    input.draft !== undefined &&
+    (typeof input.draft !== "string" ||
+      input.draft === "" ||
+      input.draft.includes("\0") ||
+      input.computer === "browser")
+  )
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draft");
+  if (input.draftHeard !== undefined && (input.draft === undefined || !listsNews(input.draftHeard)))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draftHeard");
+  if (
+    input.computer === "browser" &&
+    (input.argv.length !== 1 ||
+      input.argv[0] !== BROWSER_PROGRAM ||
+      input.cwd !== undefined ||
+      input.env !== undefined ||
+      input.runtime !== undefined)
+  )
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "browser");
+  for (const [name, value] of Object.entries(input.env ?? {}))
+    if (
+      !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ||
+      RESERVED_VARIABLES.has(name) ||
+      value.includes("\0")
+    )
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", `env.${name}`);
+  const deadlineMs = Date.parse(input.deadlineAt);
+  if (!Number.isFinite(deadlineMs))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "deadlineAt");
+  if (deadlineMs - now < 1000) throw new UserComputerError("COMPUTER_DEADLINE_PASSED");
+  let targets: readonly string[];
+  try {
+    targets = normalizeAllowedDomains(input.allowedDomains);
+  } catch (error) {
+    throw new UserComputerError(
+      "COMPUTER_REQUEST_INVALID",
+      error instanceof Error ? error.message : "allowedDomains",
+    );
+  }
+  if (input.project !== undefined) {
+    if (!projects)
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "这台机器没有配置项目电脑");
+    if (
+      !isProjectLine({ ownerId: input.ownerId, ...input.project }) ||
+      input.computer !== undefined ||
+      input.draft !== undefined ||
+      input.runtime !== undefined
+    )
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "project");
+    if (targets.length !== 1 || targets[0] !== ANY_PUBLIC_SITE)
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
+  } else if (targets.includes(ANY_PUBLIC_SITE) && input.computer !== "browser")
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
+  return { deadlineMs, targets };
+}
+
 export function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLiveInput, "ownerId"> {
   if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
@@ -399,7 +473,10 @@ export class UserComputerManager
 
   async exec(input: UserComputerExecInput): Promise<UserComputerExecResult> {
     if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
-    const request = this.validate(input);
+    const request = execRequest(input, {
+      now: this.now(),
+      projects: this.config.projects !== undefined,
+    });
     const runtime =
       input.runtime === undefined
         ? null
@@ -1319,80 +1396,6 @@ export class UserComputerManager
     });
     await this.idleCheck;
     return stopped;
-  }
-
-  private validate(input: UserComputerExecInput) {
-    if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
-    if (
-      !Array.isArray(input.argv) ||
-      input.argv.length === 0 ||
-      input.argv.some((part) => typeof part !== "string" || part.includes("\0"))
-    )
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "argv");
-    if (!Number.isSafeInteger(input.maxOutputBytes) || input.maxOutputBytes <= 0)
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "maxOutputBytes");
-    if (input.cwd !== undefined && (!input.cwd.startsWith("/") || input.cwd.includes("\0")))
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "cwd");
-    if (input.computer !== undefined && !USER_COMPUTER_KINDS.includes(input.computer))
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "computer");
-    if (
-      input.draft !== undefined &&
-      (typeof input.draft !== "string" ||
-        input.draft === "" ||
-        input.draft.includes("\0") ||
-        input.computer === "browser")
-    )
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draft");
-    if (
-      input.draftHeard !== undefined &&
-      (input.draft === undefined || !listsNews(input.draftHeard))
-    )
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draftHeard");
-    if (
-      input.computer === "browser" &&
-      (input.argv.length !== 1 ||
-        input.argv[0] !== BROWSER_PROGRAM ||
-        input.cwd !== undefined ||
-        input.env !== undefined ||
-        input.runtime !== undefined)
-    )
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "browser");
-    for (const [name, value] of Object.entries(input.env ?? {}))
-      if (
-        !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ||
-        RESERVED_VARIABLES.has(name) ||
-        value.includes("\0")
-      )
-        throw new UserComputerError("COMPUTER_REQUEST_INVALID", `env.${name}`);
-    const deadlineMs = Date.parse(input.deadlineAt);
-    if (!Number.isFinite(deadlineMs))
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "deadlineAt");
-    if (deadlineMs - this.now() < 1000) throw new UserComputerError("COMPUTER_DEADLINE_PASSED");
-    let targets: readonly string[];
-    try {
-      targets = normalizeAllowedDomains(input.allowedDomains);
-    } catch (error) {
-      throw new UserComputerError(
-        "COMPUTER_REQUEST_INVALID",
-        error instanceof Error ? error.message : "allowedDomains",
-      );
-    }
-    if (input.project !== undefined) {
-      if (!this.config.projects)
-        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "这台机器没有配置项目电脑");
-      if (
-        !isProjectLine({ ownerId: input.ownerId, ...input.project }) ||
-        input.computer !== undefined ||
-        input.draft !== undefined ||
-        input.runtime !== undefined
-      )
-        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "project");
-      if (targets.length !== 1 || targets[0] !== ANY_PUBLIC_SITE)
-        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
-    } else if (targets.includes(ANY_PUBLIC_SITE) && input.computer !== "browser")
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
-    return { deadlineMs, targets };
   }
 
   private entry(ownerKey: string): Entry {

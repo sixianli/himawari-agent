@@ -6,6 +6,7 @@ import { connect, createServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { dragsOnlyByMouse, handOn, MOUSE_TAKES_OVER_AFTER } from "./browser-hand.mjs";
 import {
   describedIn,
   describeVaultTarget,
@@ -19,13 +20,20 @@ import {
   isPlainLink,
   offsetAround,
   onElement,
+  movedByNow,
   pickerOf,
+  pressedAfterLifting,
   releasePickers,
+  scrolledBy,
+  scrollsThePage,
+  seenPart,
   snapshotScript,
   takesOneCharacter,
   textWindow,
 } from "./browser-page-scripts.mjs";
+import { Flight, MOVING_SCALE, Picture } from "./browser-picture.mjs";
 import { openProxyWithoutPassword } from "./browser-proxy.mjs";
+import { agentsOf, DESKTOP, deskFor, isShape, Shapes, touched } from "./browser-shape.mjs";
 import { failureReason, Sight } from "./browser-sight.mjs";
 
 const ACTIONS = new Set([
@@ -49,6 +57,7 @@ const ACTIONS = new Set([
   "upload",
 ]);
 const SITE_ACTIONS = new Set(["sites", "sign_out"]);
+const UNBROKEN_ACTIONS = new Set(["vault_check", "vault_fill"]);
 const SITE_STORAGE_TYPES =
   "cookies,local_storage,indexeddb,file_systems,service_workers,cache_storage";
 const HOST_PATTERN =
@@ -88,13 +97,14 @@ const LIVE_SIZE_RANGE = [64, 4096];
 const LIVE_TEXT_LIMIT = 4096;
 const LIVE_PRESS_PHASES = new Set(["down", "move", "up"]);
 const LIVE_SPOT_TIMEOUT_MS = 2000;
+const LIVE_STUCK_MS = 3_000;
 const LIVE_ANSWER_TIMEOUT_MS = 5000;
 const LIVE_ANSWER_LIMIT = 4096;
 const LIVE_FILES_LIMIT = 100;
 const LIVE_ASK_PATTERN = /^[a-f0-9-]{36}$/;
 const LIVE_FOCUS_SCRIPT = `(() => {
   const element = document.activeElement;
-  const view = { width: innerWidth, height: innerHeight };
+  const view = (${seenPart})();
   const editable = !!element && (element.isContentEditable || (element.tagName === "INPUT" && !["button", "checkbox", "color", "file", "hidden", "image", "radio", "range", "reset", "submit"].includes(element.type)) || element.tagName === "TEXTAREA");
   if (!editable) return { editable: false, view };
   const box = element.getBoundingClientRect();
@@ -111,7 +121,6 @@ const LIVE_KEYS = new Set([
   "ArrowRight",
 ]);
 const LIVE_MESSAGE_LIMIT = 64 * 1024;
-const PICTURES_ON_THEIR_WAY = 2;
 const LIVE_CONTROL_RANGE_MS = [1000, 3_600_000];
 const BLOCKED_ERRORS = [
   "net::ERR_TUNNEL_CONNECTION_FAILED",
@@ -171,12 +180,16 @@ class Navigations {
   #arrivals = [];
   #begun = [];
   #tabs = new Map();
+  #sentForms = new WeakSet();
   #context;
 
   constructor(context) {
     this.#context = context;
     context.on("request", (request) => {
       if (!request.isNavigationRequest()) return;
+      const frame = frameOf(request);
+      if (frame && request.method() === "GET") this.#sentForms.delete(frame);
+      else if (frame) this.#sentForms.add(frame);
       const from = request.redirectedFrom();
       const entry = { request, at: Date.now(), status: null, finished: false };
       const earlier = from ? this.#begun.findIndex((known) => known.request === from) : -1;
@@ -220,6 +233,10 @@ class Navigations {
 
   startOver() {
     this.#begun = [];
+  }
+
+  cameFromSentForm(page) {
+    return this.#sentForms.has(page.mainFrame());
   }
 
   begun(frame) {
@@ -687,6 +704,25 @@ function trace(event, fields = {}) {
   process.stderr.write(`${JSON.stringify({ at: new Date().toISOString(), event, ...fields })}\n`);
 }
 
+const NOTED_WHEN_DONE = new Set(["control", "frame", "shape", "tap", "down", "up"]);
+
+export async function traceTouch({ type, phase }, work, { stuckAfterMs, tell = trace }) {
+  const started = Date.now();
+  const action = phase ? `${type}.${phase}` : type;
+  const note = (step, more) =>
+    tell("live.touch", { action, step, ms: Date.now() - started, ...more });
+  const stuck = setTimeout(() => note("stuck"), stuckAfterMs);
+  try {
+    await work();
+    if (NOTED_WHEN_DONE.has(phase ?? type)) note("done");
+  } catch (error) {
+    note("failed", { code: error?.code ?? /\((\w+\.\w+)\)/u.exec(error?.message)?.[1] ?? "" });
+    throw error;
+  } finally {
+    clearTimeout(stuck);
+  }
+}
+
 async function timed(step, work) {
   const started = Date.now();
   try {
@@ -747,6 +783,7 @@ const CLOSED_PROXY = { server: "http://127.0.0.1:9" };
 
 function isPlace(place) {
   if (typeof place?.locale !== "string" || typeof place.timeZone !== "string") return false;
+  if (place.screen !== undefined && !isShape(place.screen)) return false;
   try {
     new Intl.DateTimeFormat(place.locale, { timeZone: place.timeZone });
     return true;
@@ -761,7 +798,10 @@ const launchAt = (place) => ({
     LC_CTYPE: "C.UTF-8",
     ...(place ? { LANGUAGE: place.locale, TZ: place.timeZone } : {}),
   },
-  args: place ? [`--accept-lang=${place.locale}`] : [],
+  args: [
+    `--force-device-scale-factor=${MOVING_SCALE}`,
+    ...(place ? [`--accept-lang=${place.locale}`] : []),
+  ],
 });
 
 const isFileName = (name) =>
@@ -1052,6 +1092,11 @@ export function validateLiveInput(message) {
     case "frame":
       validateLiveFrame(message);
       return message;
+    case "shape":
+      if (!isShape(message.screen)) throw new BrowserError("BROWSER_INPUT_INVALID", "screen");
+      if (typeof message.desk !== "boolean")
+        throw new BrowserError("BROWSER_INPUT_INVALID", "desk");
+      return message;
     case "tap":
       if (!share(message.x) || !share(message.y))
         throw new BrowserError("BROWSER_INPUT_INVALID", "point");
@@ -1171,6 +1216,8 @@ class BrowserSession {
   #context = null;
   #proxyKey = null;
   #relay = null;
+  #shapes = null;
+  #screen = DESKTOP;
   #navigations = null;
   #loading = null;
   #unfinished = null;
@@ -1189,6 +1236,8 @@ class BrowserSession {
   #controlledMs = 0;
   #released = [];
   #busy = Promise.resolve();
+  #touching = Promise.resolve();
+  #ownerCame = null;
   #watchers = new Set();
   #running = false;
   #interrupted = [];
@@ -1199,6 +1248,7 @@ class BrowserSession {
   #sight = new Sight({
     currentPage: () => this.openPage(),
     driver: () => (this.#controller ? "owner" : this.#running ? "himawari" : null),
+    shape: () => (this.#page && this.#shapes?.of(this.#page).mobile ? "phone" : "desk"),
     changed: (state, before) => {
       trace("state", { phase: state.phase, before, ms: state.ms, attempt: state.attempt });
       for (const watcher of this.#watchers) watcher.tell(state);
@@ -1241,7 +1291,9 @@ class BrowserSession {
     this.#keepsSecrets = keepsSecrets;
   }
 
-  async ensure(proxy, { place = this.#place, action }) {
+  async ensure(proxy, { place: { screen, ...wherever } = {}, action }) {
+    const place = wherever.locale ? wherever : this.#place;
+    if (screen && (action === "open" || !this.#context)) this.#screen = screen;
     const effective = proxy ?? CLOSED_PROXY;
     const key = JSON.stringify(effective);
     const moved = action === "open" && JSON.stringify(place) !== JSON.stringify(this.#place);
@@ -1259,6 +1311,7 @@ class BrowserSession {
     await openPdfsAsFiles(this.#directory);
     const executablePath = process.env["HIMAWARI_BROWSER_EXECUTABLE"] || undefined;
     if (effective.username) this.#relay = await openProxyWithoutPassword(effective);
+    const agents = await agentsOf(executablePath ?? chromium.executablePath());
     this.#context = await chromium.launchPersistentContext(this.#directory, {
       headless: true,
       acceptDownloads: true,
@@ -1269,6 +1322,7 @@ class BrowserSession {
       ...(executablePath ? { executablePath } : {}),
       chromiumSandbox: process.env["HIMAWARI_BROWSER_CHROMIUM_SANDBOX"] === "1",
       proxy: { server: this.#relay?.server ?? effective.server },
+      ...Shapes.options(this.#screen, agents),
       env,
       args: [
         "--proxy-bypass-list=<-loopback>",
@@ -1282,6 +1336,7 @@ class BrowserSession {
     context.once("close", () => {
       if (this.#context === context) void this.#stoppedByItself("browser.lost");
     });
+    this.#shapes = new Shapes(context, this.#screen, agents);
     this.#context.on("requestfailed", (request) => {
       const failure = request.failure()?.errorText ?? "";
       if (BLOCKED_ERRORS.some((code) => failure.includes(code))) this.#deny(request);
@@ -1306,6 +1361,7 @@ class BrowserSession {
     for (const page of this.#context.pages()) follow(page);
     this.#context.on("page", (page) => {
       follow(page);
+      void this.#shapes.followOpener(page).catch(() => undefined);
       this.#page = page;
       for (const watcher of this.#watchers) watcher.follow(page);
     });
@@ -1337,6 +1393,52 @@ class BrowserSession {
     await relay?.close();
   }
 
+  async reshape(screen, desk) {
+    const page = this.page();
+    if (!(await this.#shapes.wear(page, desk ? deskFor(screen) : screen))) return false;
+    this.#sight.look();
+    await this.#loadAgain(page);
+    return true;
+  }
+
+  #loadAgain(page) {
+    const options = { waitUntil: "commit" };
+    const loading = this.#navigations.cameFromSentForm(page)
+      ? page.goto(page.url(), options)
+      : page.reload(options);
+    return loading.catch(() => undefined);
+  }
+
+  touches(page) {
+    return this.#shapes ? touched(this.#shapes.of(page)) : false;
+  }
+
+  sharp(page, cdp, wanted) {
+    return this.#shapes.sharp(page, cdp, wanted);
+  }
+
+  finger(page) {
+    return this.#shapes.finger(page);
+  }
+
+  shapeOf(page) {
+    return this.#shapes?.of(page) ?? DESKTOP;
+  }
+
+  async unlessLeaving(work, limitMs) {
+    const navigations = this.#navigations;
+    const main = this.page().mainFrame();
+    let done = false;
+    const finished = work.finally(() => {
+      done = true;
+      navigations.look();
+    });
+    const leaving = navigations
+      .until(() => done || navigations.of(main).length > 0, limitMs)
+      .then(() => (done ? finished : null));
+    return Promise.race([finished, leaving]);
+  }
+
   watched() {
     return this.#watchers.size > 0;
   }
@@ -1359,8 +1461,21 @@ class BrowserSession {
     this.#controller = watcher;
     this.#sight.look();
     if (previous !== null && previous !== watcher) previous.yieldControl("taken_elsewhere");
-    await this.#busy;
+    await this.#stopForOwner();
     if (!watcher.answers) await this.#popUps?.leave("answered Cancel because the user took over");
+  }
+
+  async #stopForOwner() {
+    const come = this.#ownerCame;
+    if (come && !UNBROKEN_ACTIONS.has(come.action)) {
+      await Promise.race([
+        this.#busy,
+        this.#sight.until(() => this.#sight.picture, come.timeoutMs),
+      ]);
+      await this.#touching;
+      come.stop();
+    }
+    await this.#busy;
   }
 
   get popUp() {
@@ -1401,9 +1516,7 @@ class BrowserSession {
     if (!target) return null;
     await target.scrollIntoViewIfNeeded({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => undefined);
     const box = await target.boundingBox({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => null);
-    const view = await page
-      .evaluate(() => ({ width: innerWidth, height: innerHeight }))
-      .catch(() => null);
+    const view = await page.evaluate(seenPart).catch(() => null);
     return box && view ? { box, view } : null;
   }
 
@@ -1438,6 +1551,7 @@ class BrowserSession {
 
   async #handBack(request) {
     if (this.#controller !== null) {
+      this.#sight.holdHimawari(true);
       let timer;
       await Promise.race([
         new Promise((resolve) => this.#released.push(resolve)),
@@ -1447,6 +1561,7 @@ class BrowserSession {
         }),
       ]);
       clearTimeout(timer);
+      this.#sight.holdHimawari(false);
     }
     const inControl = this.#controller !== null;
     const running = inControl ? Date.now() - this.#controlStartedAt : 0;
@@ -1527,6 +1642,7 @@ class BrowserSession {
   }
 
   openAgain() {
+    if (this.#controller !== null) return this.#reload();
     if (this.#running || !this.#lastOpen) return false;
     const { request, proxy } = this.#lastOpen;
     this.#running = true;
@@ -1538,6 +1654,13 @@ class BrowserSession {
         this.#sight.look();
       });
     this.#busy = this.#reopening;
+    return true;
+  }
+
+  #reload() {
+    const page = this.openPage();
+    if (!page) return false;
+    void this.#loadAgain(page);
     return true;
   }
 
@@ -1638,15 +1761,14 @@ class BrowserSession {
     if (request.stepImageQuality === undefined) return result;
     const page = this.#page;
     if (!page || page.isClosed() || this.#popUps.open) return result;
-    const image = await page
-      .screenshot({
-        type: "jpeg",
+    const data = await this.#shapes
+      .picture(page, {
+        format: "jpeg",
         quality: request.stepImageQuality,
         timeout: request.navigationTimeoutMs,
       })
       .catch(() => null);
-    if (!image) return result;
-    return { ...result, stepImage: { mimeType: "image/jpeg", data: image.toString("base64") } };
+    return data ? { ...result, stepImage: { mimeType: "image/jpeg", data } } : result;
   }
 
   async #act(request, proxy) {
@@ -1677,17 +1799,25 @@ class BrowserSession {
     const work = asked ? this.#answer(request, asked) : this.#perform(request);
     if (asked && popUps.open === asked) return work;
     const opened = popUps.opened();
+    let stop;
+    const taken = new Promise((resolve) => {
+      stop = () => resolve("taken");
+    });
+    this.#ownerCame = { action: request.action, timeoutMs: request.timeoutMs, stop };
     const interrupted = await Promise.race([
       work.then(
         () => false,
         () => false,
       ),
       opened.met,
+      taken,
     ]);
     opened.stop();
+    this.#ownerCame = null;
     if (!interrupted) return work;
     this.#current = null;
     this.#sight.opened();
+    if (interrupted === "taken") throw new BrowserError("BROWSER_USER_IN_CONTROL");
     return this.#result(request, true);
   }
 
@@ -1732,6 +1862,7 @@ class BrowserSession {
     for (const [index, showWithinMs] of tries.entries()) {
       this.#page = page;
       await within(this.#sight.listens(page), request.settleMs);
+      await this.#shapes.wear(page, this.#screen);
       try {
         const go = (timeout) => page.goto(step.url, { waitUntil: "commit", timeout });
         await this.#navigate(page, step, go, showWithinMs);
@@ -1780,10 +1911,13 @@ class BrowserSession {
       const page = this.page();
       if (await this.#showsSecret(page, request))
         return { ...(await this.#result(request, false)), secretOnPage: true };
-      const image = await page.screenshot({ type: "png", timeout: request.navigationTimeoutMs });
+      const data = await this.#shapes.picture(page, {
+        format: "png",
+        timeout: request.navigationTimeoutMs,
+      });
       return {
         ...(await this.#result(request, false)),
-        screenshot: { mimeType: "image/png", data: image.toString("base64") },
+        screenshot: { mimeType: "image/png", data },
       };
     }
     if (request.action === "back") {
@@ -2143,7 +2277,9 @@ class BrowserSession {
       await within(this.#navigations.tabsWatched(page), request.actionTimeoutMs);
     const since = Date.now();
     try {
-      await act();
+      const touching = act();
+      this.#touching = touching.catch(() => undefined);
+      await touching;
       await this.#afterwards(page, request, since);
     } catch (error) {
       if (error instanceof BrowserError) throw error;
@@ -2396,11 +2532,12 @@ class LiveView {
   #frame;
   #cdp = null;
   #page = null;
-  #onTheirWay = 0;
-  #newest = null;
-  #size = null;
+  #picture = null;
+  #flight = new Flight();
+  #zoom = 1;
   #mode = "view";
   #pressed = null;
+  #focusAsked = 0;
   #pointed = null;
   #ended = false;
   #buffer = "";
@@ -2444,37 +2581,18 @@ class LiveView {
 
   #show({ document, message }) {
     this.#kept = null;
-    if (document === this.#session.sight.document) this.#sendPicture(message);
-  }
-
-  #sendPicture(message) {
-    this.#onTheirWay += 1;
+    if (document !== this.#session.sight.document) return;
     this.#send(message);
+    this.#flight.sent();
   }
 
-  #takePicture(picture) {
-    if (this.#onTheirWay >= PICTURES_ON_THEIR_WAY) {
-      this.#newest?.letGo();
-      this.#newest = picture;
-      return;
-    }
-    this.#sendPicture(picture.message);
-    picture.letGo();
-  }
-
-  #pictureArrived() {
-    this.#onTheirWay = Math.max(0, this.#onTheirWay - 1);
-    const newest = this.#newest;
-    this.#newest = null;
-    if (!newest) return;
-    if (this.#session.sight.picture) this.#show(newest);
-    else this.#kept = newest;
-    newest.letGo();
-  }
-
-  #startOver() {
-    this.#onTheirWay = 0;
-    this.#newest = null;
+  #offer(page, picture) {
+    const { sight } = this.#session;
+    const { document } = sight;
+    const message = { type: "frame", mimeType: "image/jpeg", ...picture, url: page.url() };
+    this.#kept = sight.picture ? null : { document, message };
+    if (sight.picture) this.#send(message);
+    return sight.picture;
   }
 
   feed(chunk) {
@@ -2497,7 +2615,9 @@ class LiveView {
     try {
       message = validateLiveInput(JSON.parse(line));
     } catch (error) {
-      this.#send({ type: "refused", reason: error.code ?? "BROWSER_INPUT_INVALID" });
+      const code = error.code ?? "BROWSER_INPUT_INVALID";
+      trace("live.refused", { code });
+      this.#send({ type: "refused", reason: code });
       return;
     }
     const seen = this.#popUpsSeen;
@@ -2510,7 +2630,8 @@ class LiveView {
       .then(() => {
         const pointsAt = message.type === "tap" || message.phase === "down";
         const covered = blocked || seen !== this.#popUpsSeen;
-        return pointsAt && covered ? undefined : this.#handle(message);
+        if (pointsAt && covered) return trace("live.refused", { code: "BROWSER_POP_UP" });
+        return traceTouch(message, () => this.#handle(message), { stuckAfterMs: LIVE_STUCK_MS });
       })
       .catch(() => undefined);
   }
@@ -2727,9 +2848,9 @@ class LiveView {
     this.#setAnswers(false);
     this.#ended = true;
     this.#session.unwatch(this);
-    const cdp = this.#cdp;
     this.#cdp = null;
-    if (cdp) cdp.detach().catch(() => undefined);
+    this.#picture?.stop();
+    this.#picture = null;
     if (!this.#socket.destroyed) this.#socket.end(`${JSON.stringify({ type: "end", reason })}\n`);
   }
 
@@ -2738,10 +2859,9 @@ class LiveView {
   }
 
   async #attach(page) {
-    const previous = this.#cdp;
+    this.#picture?.stop();
+    this.#picture = null;
     this.#cdp = null;
-    this.#startOver();
-    if (previous) await previous.detach().catch(() => undefined);
     if (page !== this.#page) this.#leftPage();
     this.#page = page;
     this.#listen(page);
@@ -2751,35 +2871,22 @@ class LiveView {
       return;
     }
     this.#cdp = cdp;
-    cdp.on("Page.screencastFrame", (event) => {
-      if (cdp !== this.#cdp) return;
-      const { sessionId } = event;
-      this.#size = { width: event.metadata.deviceWidth, height: event.metadata.deviceHeight };
-      const message = {
-        type: "frame",
-        mimeType: "image/jpeg",
-        data: event.data,
-        width: event.metadata.deviceWidth,
-        height: event.metadata.deviceHeight,
-        url: page.url(),
-      };
-      const { sight } = this.#session;
-      const picture = {
-        document: sight.document,
-        message,
-        letGo: () => {
-          cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined);
-        },
-      };
-      if (sight.picture) {
-        this.#kept = null;
-        this.#takePicture(picture);
-        return;
-      }
-      this.#kept = picture;
-      picture.letGo();
+    const picture = new Picture(cdp, {
+      size: this.#frame,
+      shape: () => this.#session.shapeOf(page),
+      flight: this.#flight,
+      document: () => this.#session.sight.document,
+      offer: (taken) => this.#offer(page, taken),
+      sharp: (wanted) => this.#session.sharp(page, cdp, { format: "jpeg", ...wanted }),
+      finger: () => this.#session.finger(page),
     });
-    await this.#showPictures(cdp);
+    this.#picture = picture;
+    try {
+      await picture.start();
+    } catch (error) {
+      await cdp.detach().catch(() => undefined);
+      throw error;
+    }
     page.on("framenavigated", (frame) => {
       if (frame === page.mainFrame() && cdp === this.#cdp) this.#leftPage();
     });
@@ -2789,14 +2896,6 @@ class LiveView {
       const next = this.#session.openPage();
       if (next) this.follow(next);
     });
-  }
-
-  #showPictures(cdp) {
-    const firstPicture = new Promise((resolve) => cdp.once("Page.screencastFrame", resolve));
-    return Promise.race([
-      cdp.send("Page.startScreencast", { format: "jpeg", ...this.#frame }),
-      firstPicture,
-    ]);
   }
 
   #leftPage() {
@@ -2811,7 +2910,8 @@ class LiveView {
     }
     if (message.type === "ack") {
       this.#showing = this.#session.sight.picture;
-      this.#pictureArrived();
+      if (this.#picture) this.#picture.landed();
+      else this.#flight.landed();
       return;
     }
     if (message.type === "frame") {
@@ -2820,11 +2920,7 @@ class LiveView {
         maxHeight: message.maxHeight,
         quality: message.quality,
       };
-      if (cdp) {
-        void cdp.send("Page.stopScreencast").catch(() => undefined);
-        this.#startOver();
-        await this.#showPictures(cdp);
-      }
+      await this.#picture?.resize(this.#frame);
       return;
     }
     if (message.type === "control") {
@@ -2848,27 +2944,38 @@ class LiveView {
       });
       if (message.mode === "takeover") {
         if (this.#answers) this.askPopUp();
-        if (message.spot) await this.#reportSpot(message.spot);
-        await this.#reportFocus(cdp);
+        if (message.spot) void this.#reportSpot(message.spot);
+        this.#reportFocus(cdp);
       }
       return;
     }
     if (this.#mode !== "takeover") {
+      trace("live.refused", { action: message.type, code: "BROWSER_NOT_IN_CONTROL" });
       this.#send({ type: "refused", reason: "BROWSER_NOT_IN_CONTROL" });
       return;
     }
     if (message.type === "answer") return this.#answer(message);
     if (message.type === "file") return this.#takeFile(message);
-    if (!cdp || !this.#size) return;
+    if (message.type === "shape") {
+      if (await this.#session.reshape(message.screen, message.desk))
+        await this.#attachOnceActive(this.#page);
+      return;
+    }
+    if (!cdp || !this.#picture) return;
+    this.#picture?.touched();
+    if (message.type === "tap" || message.phase === "down") await this.#picture?.fingerDown();
+    if (!this.#pressed) await this.#measureZoom(cdp);
     const x = (message.x ?? 0) * this.#size.width;
     const y = (message.y ?? 0) * this.#size.height;
     if (message.type === "tap") {
       await this.#press(cdp, "down", x, y);
       await this.#press(cdp, "up", x, y);
+      this.#picture?.fingerUp();
       return;
     }
     if (message.type === "press") {
       await this.#press(cdp, message.phase, x, y);
+      if (message.phase === "up") this.#picture?.fingerUp();
       return;
     }
     if (message.type === "scroll") {
@@ -2876,8 +2983,8 @@ class LiveView {
         type: "mouseWheel",
         x,
         y,
-        deltaX: message.dx * this.#size.width,
-        deltaY: message.dy * this.#size.height,
+        deltaX: message.dx * this.#session.shapeOf(this.#page).width,
+        deltaY: message.dy * this.#session.shapeOf(this.#page).height,
       });
       return;
     }
@@ -2886,56 +2993,96 @@ class LiveView {
       return;
     }
     await this.#page.keyboard.press(message.key);
-    await this.#reportFocus(cdp);
+    this.#reportFocus(cdp);
+  }
+
+  get #size() {
+    const { width, height } = this.#session.shapeOf(this.#page);
+    return { x: 0, y: 0, width: width / this.#zoom, height: height / this.#zoom };
+  }
+
+  async #measureZoom(cdp) {
+    const measuring = cdp.send("Page.getLayoutMetrics").catch(() => null);
+    const metrics = await this.#session.unlessLeaving(measuring, this.#control.limitMs);
+    if (metrics) this.#zoom = metrics.cssVisualViewport.scale || 1;
   }
 
   async #press(cdp, phase, x, y) {
     if (phase === "down") {
-      if (this.#pressed)
-        await this.#press(this.#pressed.cdp, "up", this.#pressed.x, this.#pressed.y);
-      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      if (this.#pressed) await this.#press(cdp, "up", this.#pressed.x, this.#pressed.y);
+      const hand = handOn(cdp, this.#session.touches(this.#page));
+      await hand.hover(x, y);
       this.#pointed = { x, y };
-      const held = this.#answers ? await this.#holdPicker(x, y).catch(() => null) : null;
-      this.#pressed = { cdp, x, y, held };
-      await cdp.send("Input.dispatchMouseEvent", {
-        type: "mousePressed",
-        x,
-        y,
-        button: "left",
-        buttons: 1,
-        clickCount: 1,
-      });
+      const held = this.#answers ? await this.#held(x, y) : null;
+      this.#pressed = { hand, x, y, held, from: { x, y } };
+      await hand.down(x, y);
       return;
     }
     if (!this.#pressed) return;
     if (phase === "move") {
-      this.#pressed = { ...this.#pressed, cdp, x, y };
-      await cdp.send("Input.dispatchMouseEvent", {
-        type: "mouseMoved",
-        x,
-        y,
-        button: "left",
-        buttons: 1,
-      });
+      const hand = await this.#handMovingTo(cdp, x, y);
+      if (!this.#pressed) return;
+      this.#pressed = { ...this.#pressed, hand, x, y, moved: true };
+      await hand.move(x, y);
       return;
     }
-    const { held } = this.#pressed;
+    const { hand, held, moved } = this.#pressed;
     this.#pressed = null;
-    await cdp.send("Input.dispatchMouseEvent", {
-      type: "mouseReleased",
-      x,
-      y,
-      button: "left",
-      buttons: 0,
-      clickCount: 1,
-    });
-    if (!(held && (await this.#openPicker(held, x, y).catch(() => false))))
-      await this.#reportFocus(cdp);
+    if (moved && held && (await this.#slides(held))) await hand.stopMoving(x, y);
+    await hand.up(x, y);
+    const picking = held
+      ? this.#session.unlessLeaving(
+          this.#openPicker(held, x, y).catch(() => false),
+          this.#control.limitMs,
+        )
+      : null;
+    if (!(await picking)) this.#reportFocus(cdp);
+  }
+
+  async #handMovingTo(cdp, x, y) {
+    const { hand, held, from, settled } = this.#pressed;
+    const far = Math.hypot(x - from.x, y - from.y) * this.#zoom;
+    if (settled || !held || far < MOUSE_TAKES_OVER_AFTER) return hand;
+    const byMouse =
+      this.#session.touches(this.#page) &&
+      (await this.#session.unlessLeaving(held.byMouse, this.#control.limitMs)) === true &&
+      (await this.#staysPut(held));
+    if (!this.#pressed) return hand;
+    this.#pressed.settled = true;
+    if (!byMouse) return hand;
+    await hand.letGo(x, y);
+    const mouse = handOn(cdp, false);
+    await mouse.down(from.x, from.y);
+    return mouse;
+  }
+
+  async #staysPut({ hold, scrolled }) {
+    const looking = Promise.all([
+      hold.evaluate(movedByNow),
+      this.#page.mainFrame().evaluate(scrolledBy),
+    ]).catch(() => null);
+    const [moved, now] = (await this.#session.unlessLeaving(looking, this.#control.limitMs)) ?? [];
+    return moved === false && now.x === scrolled.x && now.y === scrolled.y;
+  }
+
+  async #slides({ hold }) {
+    const scrolls = hold.evaluate(scrollsThePage).catch(() => null);
+    return (await this.#session.unlessLeaving(scrolls, this.#control.limitMs)) === false;
+  }
+
+  async #held(x, y) {
+    const holding = this.#holdPicker(x, y).catch(() => null);
+    const held = await this.#session.unlessLeaving(holding, this.#control.limitMs);
+    if (!held)
+      void holding.then((late) => late?.hold.evaluate(releasePickers).catch(() => undefined));
+    return held;
   }
 
   async #holdPicker(x, y) {
     let frame = this.#page.mainFrame();
-    const offset = { x: 0, y: 0 };
+    const seen = await frame.evaluate(seenPart);
+    const scrolled = await frame.evaluate(scrolledBy);
+    const offset = { x: -seen.x, y: -seen.y };
     for (;;) {
       const point = { x: x - offset.x, y: y - offset.y };
       const element = (await frame.evaluateHandle(elementAt, point)).asElement();
@@ -2948,39 +3095,60 @@ class LiveView {
         continue;
       }
       const picker = element && (await element.evaluate(pickerOf)) ? element : null;
-      return { picker, offset, hold: await frame.evaluateHandle(holdPickers, picker) };
+      const byMouse = this.#dragsByMouse(frame, point, { x: x + seen.x, y: y + seen.y }).catch(
+        () => false,
+      );
+      return {
+        picker,
+        offset,
+        byMouse,
+        scrolled,
+        hold: await frame.evaluateHandle(holdPickers, picker),
+      };
+    }
+  }
+
+  async #dragsByMouse(frame, inFrame, onPage) {
+    const context = this.#page.context();
+    const own =
+      frame === this.#page.mainFrame()
+        ? null
+        : await context.newCDPSession(frame).catch(() => null);
+    const at = own ? inFrame : onPage;
+    try {
+      const scrolled = await (own ? frame : this.#page.mainFrame()).evaluate(scrolledBy);
+      return await dragsOnlyByMouse(own ?? this.#cdp, {
+        x: Math.round(at.x + scrolled.x),
+        y: Math.round(at.y + scrolled.y),
+      });
+    } finally {
+      own?.detach().catch(() => undefined);
     }
   }
 
   async #openPicker({ picker, offset, hold }, x, y) {
+    const pressed = await hold.evaluate(pressedAfterLifting);
     const shown = (await hold.evaluateHandle(releasePickers)).asElement();
-    if (picker) await picker.evaluate((element) => element.focus({ preventScroll: true }));
+    if (picker && pressed)
+      await picker.evaluate((element) => element.focus({ preventScroll: true }));
     const element = shown ?? picker;
     const facts = await element?.evaluate(pickerOf);
     if (!facts || !this.#answers) return false;
     const { box } = facts;
     const lifted = { x: x - offset.x - box.x, y: y - offset.y - box.y };
     const onIt = lifted.x >= 0 && lifted.y >= 0 && lifted.x <= box.width && lifted.y <= box.height;
-    if (!shown && !onIt) return false;
+    if (!shown && !(pressed && onIt)) return false;
     this.#askPicker(element, facts, offset);
     return true;
   }
 
   #letGo() {
+    this.#picture?.fingerUp();
     const pressed = this.#pressed;
     if (!pressed) return;
     this.#pressed = null;
     pressed.held?.hold.evaluate(releasePickers).catch(() => undefined);
-    pressed.cdp
-      .send("Input.dispatchMouseEvent", {
-        type: "mouseReleased",
-        x: pressed.x,
-        y: pressed.y,
-        button: "left",
-        buttons: 0,
-        clickCount: 1,
-      })
-      .catch(() => undefined);
+    pressed.hand.letGo(pressed.x, pressed.y).catch(() => undefined);
   }
 
   async #reportSpot(ref) {
@@ -2991,28 +3159,32 @@ class LiveView {
 
   #share(box, size) {
     return {
-      x: box.x / size.width,
-      y: box.y / size.height,
+      x: (box.x - size.x) / size.width,
+      y: (box.y - size.y) / size.height,
       width: box.width / size.width,
       height: box.height / size.height,
     };
   }
 
-  async #reportFocus(cdp) {
-    const value = cdp
-      ? (
-          await cdp
-            .send("Runtime.evaluate", { expression: LIVE_FOCUS_SCRIPT, returnByValue: true })
-            .catch(() => null)
-        )?.result?.value
-      : await this.#session.focusState().catch(() => null);
-    if (!value || typeof value.editable !== "boolean") return;
-    const box = value.editable ? value.box : null;
-    this.#send({
-      type: "focus",
-      editable: value.editable,
-      ...(box ? { box: this.#share(box, value.view) } : {}),
-    });
+  #reportFocus(cdp) {
+    this.#focusAsked += 1;
+    const asked = this.#focusAsked;
+    const looking = cdp
+      ? cdp
+          .send("Runtime.evaluate", { expression: LIVE_FOCUS_SCRIPT, returnByValue: true })
+          .then(({ result }) => result?.value)
+      : this.#session.focusState();
+    looking
+      .then((value) => {
+        if (asked !== this.#focusAsked || typeof value?.editable !== "boolean") return;
+        const box = value.editable ? value.box : null;
+        this.#send({
+          type: "focus",
+          editable: value.editable,
+          ...(box ? { box: this.#share(box, value.view) } : {}),
+        });
+      })
+      .catch(() => undefined);
   }
 }
 

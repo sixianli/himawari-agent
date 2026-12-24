@@ -149,6 +149,24 @@ public struct BrowserLiveSize: Sendable, Equatable {
     }
 }
 
+public struct OwnerScreen: Codable, Sendable, Equatable {
+    public let width: Int
+    public let height: Int
+    public let scale: Double
+    public let mobile: Bool
+
+    public init(width: Double, height: Double, scale: Double, mobile: Bool) {
+        self.width = Self.side(width)
+        self.height = Self.side(height)
+        self.scale = min(max(scale, 1), 5)
+        self.mobile = mobile
+    }
+
+    private static func side(_ points: Double) -> Int {
+        Int(min(max(points, 200), 4096).rounded(.down))
+    }
+}
+
 public enum BrowserLivePress: String, Sendable, Equatable {
     case down
     case move
@@ -159,6 +177,7 @@ public enum BrowserLiveCommand: Sendable, Equatable {
     case ack
     case openAgain
     case control(BrowserLiveMode)
+    case shape(OwnerScreen, desk: Bool)
     case takeOver(spot: String)
     case tap(x: Double, y: Double)
     case press(BrowserLivePress, x: Double, y: Double)
@@ -180,6 +199,8 @@ public enum BrowserLiveCommand: Sendable, Equatable {
             object = ["type": "again"]
         case let .control(mode):
             object = mode == .takeover ? ["type": "control", "mode": mode.rawValue, "asks": true] : ["type": "control", "mode": mode.rawValue]
+        case let .shape(screen, desk):
+            object = ["type": "shape", "desk": desk, "screen": ["width": screen.width, "height": screen.height, "scale": screen.scale, "mobile": screen.mobile]]
         case let .takeOver(spot):
             object = ["type": "control", "mode": BrowserLiveMode.takeover.rawValue, "spot": spot, "asks": true]
         case let .tap(x, y):

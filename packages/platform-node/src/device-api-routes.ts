@@ -19,6 +19,8 @@ import {
   type GatewayAuthenticationContext,
   type HealthFallbackStatus,
   isVoiceScore,
+  type OwnerScreen,
+  type OwnerScreenBook,
   type PairedDevice,
   type PairedDeviceScope,
   PERCEPTION_RECORD_TYPES,
@@ -27,6 +29,7 @@ import {
   PERCEPTION_UTTERANCE_ID_PATTERN,
   PHONE_VOICE_PROOF_PREFIX,
   PORT_ERROR_CODES,
+  supportedScreen,
   supportedTimeZone,
   TALK_PROOF_PREFIX,
   type ThreadGatewayRequestMessage,
@@ -495,6 +498,7 @@ export interface DeviceApiRouteOptions {
     }): Promise<unknown>;
     current(): string;
   };
+  readonly screens?: Pick<OwnerScreenBook, "report">;
   readonly voiceGates?: () => VoiceGates;
   readonly prefetch?: UtterancePrefetchPort;
   readonly speech?: SpeechSynthesisPort;
@@ -1660,14 +1664,18 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         const body = json(request);
         const timeZone = body["timeZone"];
         const usedAt = body["usedAt"];
+        const screen = body["screen"];
         if (
-          Object.keys(body).some((key) => key !== "timeZone" && key !== "usedAt") ||
+          Object.keys(body).some((key) => !["screen", "timeZone", "usedAt"].includes(key)) ||
           !supportedTimeZone(timeZone) ||
+          (screen !== undefined && !supportedScreen(screen)) ||
           typeof usedAt !== "string" ||
           !ISO_MILLISECONDS.test(usedAt) ||
           !Number.isFinite(Date.parse(usedAt))
         )
           options.rejectBody(400);
+        if (screen !== undefined)
+          options.screens?.report({ screen: screen as OwnerScreen, usedAt: usedAt as string });
         await options.timeZones.report({
           deviceId: authenticated.device.id,
           timeZone: timeZone as string,
