@@ -42,6 +42,15 @@ import {
 import { lostWords, scoreAfterCompaction } from "./after-compaction-score.mjs";
 import { createEvalBudget } from "./eval-budget.mjs";
 
+interface HalfDoneRound {
+  readonly ask: string;
+  readonly calls: readonly {
+    readonly name: string;
+    readonly args: Readonly<Record<string, string>>;
+    readonly result: string;
+  }[];
+}
+
 interface DueReview {
   readonly eventId: string;
   readonly at: string;
@@ -68,7 +77,8 @@ interface Question {
   readonly expectTool: string;
   readonly expectIn: readonly string[];
   readonly expectAnswer: readonly (readonly string[])[];
-  readonly handWrittenSummary?: string;
+  readonly halfDone?: HalfDoneRound;
+  readonly asItWas?: { readonly summary: string; readonly jobs: string };
 }
 
 const QUESTIONS_FILE = "test/fixtures/after-compaction-eval/questions.json";
@@ -86,7 +96,7 @@ const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/after-compaction";
 const PRICE = process.env["EVAL_MODEL_COST"]?.trim()
   ? (JSON.parse(process.env["EVAL_MODEL_COST"]) as typeof OPENCODE_GO_COST)
   : OPENCODE_GO_COST;
-const ARMS = ["pi-default", "hand-written", "himawari"] as const;
+const ARMS = ["pi-default", "as-it-was", "himawari"] as const;
 type Arm = (typeof ARMS)[number];
 const CHOSEN_ARMS: readonly Arm[] =
   process.env["EVAL_ARMS"] === "both" ? ARMS : (["himawari"] as const);
@@ -196,6 +206,38 @@ function wrapped(content: string, tag: "owner-message" | "outside-events", at: n
   ].join("\n");
 }
 
+function halfDoneRound(
+  { ask, calls }: HalfDoneRound,
+  at: number,
+  next: (minutes: number) => number,
+): Message[] {
+  const step = next(1);
+  const said = himawari("", step) as AssistantMessage;
+  return [
+    user(wrapped(ask, "owner-message", at), step),
+    {
+      ...said,
+      content: calls.map(({ name, args }, index) => ({
+        type: "toolCall" as const,
+        id: `half-done-${index}`,
+        name,
+        arguments: args,
+      })),
+      stopReason: "toolUse",
+    },
+    ...calls.map(
+      ({ name, result }, index): Message => ({
+        role: "toolResult",
+        toolCallId: `half-done-${index}`,
+        toolName: name,
+        content: [{ type: "text", text: result }],
+        isError: false,
+        timestamp: step + index + 1,
+      }),
+    ),
+  ];
+}
+
 function savedConversation(question: Question): { summarized: Message[]; kept: Message[] } {
   const rounds = [...FILLER, ...question.earlier];
   const total = rounds.length * 10 + question.unanswered.length + 5;
@@ -211,6 +253,7 @@ function savedConversation(question: Question): { summarized: Message[]; kept: M
   summarized.push(
     ...question.unanswered.map((words) => user(wrapped(words, "owner-message", at), next(1))),
   );
+  if (question.halfDone) return { summarized, kept: halfDoneRound(question.halfDone, at, next) };
   const kept =
     question.unanswered.length === 0
       ? summarized.splice(-1)
@@ -241,7 +284,10 @@ function reviewEntry({ eventId, at, why, look }: DueReview): string {
   });
 }
 
-function newMessage(question: Question): { readonly content: string; readonly sent: Message } {
+function newMessage(
+  question: Question,
+  arm: Arm,
+): { readonly content: string; readonly sent: Message } {
   const { message } = question;
   const content =
     message.from === "owner"
@@ -256,13 +302,15 @@ function newMessage(question: Question): { readonly content: string; readonly se
           ...(message.alsoDue === undefined ? [] : [reviewEntry(message.alsoDue)]),
         ].join("\n\n");
   const jobs =
-    question.background === null
-      ? ""
-      : [
-          "【还在后台做的事】",
-          BACKGROUND_JOBS_HEADER.text,
-          renderPrompt(BACKGROUND_JOB_WORKING, { job: "job-1", question: question.background }),
-        ].join("\n");
+    arm === "as-it-was" && question.asItWas
+      ? ["【还在后台做的事】", question.asItWas.jobs].join("\n")
+      : question.background === null
+        ? ""
+        : [
+            "【还在后台做的事】",
+            BACKGROUND_JOBS_HEADER.text,
+            renderPrompt(BACKGROUND_JOB_WORKING, { job: "job-1", question: question.background }),
+          ].join("\n");
   return {
     content,
     sent: user(
@@ -356,7 +404,7 @@ async function summaryFor(
   kept: Message[],
   message: string,
 ): Promise<string> {
-  if (arm === "hand-written") return question.handWrittenSummary ?? "";
+  if (arm === "as-it-was") return question.asItWas?.summary ?? "";
   return arm === "pi-default"
     ? piDefaultSummary(summarized)
     : himawariSummary(summarized, kept, message);
@@ -419,9 +467,9 @@ describe.skipIf(!(CAP_USD > 0))(
         for (const question of questions)
           for (const arm of CHOSEN_ARMS)
             for (let run = 1; run <= RUNS; run++) {
-              if (arm === "hand-written" && question.handWrittenSummary === undefined) continue;
+              if (arm === "as-it-was" && question.asItWas === undefined) continue;
               const { summarized, kept } = savedConversation(question);
-              const { content, sent } = newMessage(question);
+              const { content, sent } = newMessage(question, arm);
               const summary = await summaryFor(arm, question, summarized, kept, content);
               const { calls, answer } = await answerAfter(question, summary, kept, sent);
               const outcome = scoreAfterCompaction(question, calls, answer);
