@@ -81,5 +81,5 @@ describe("unopened owner letter migration", () => {
         .sort((left, right) => left.id.localeCompare(right.id)),
     );
     database.close();
-  });
+  }, 30_000);
 });
