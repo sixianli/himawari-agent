@@ -3808,11 +3808,22 @@ const [, verb, ...rest] = process.argv.slice(2);
 const file = ${JSON.stringify(providers)};
 const held = JSON.parse(readFileSync(file, "utf8"));
 appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");
-if (verb === "add") held[rest[0]] = { settings: rest.slice(1), keys: [] };
-else if (verb === "keys" && rest[1] === "add") held[rest[0]].keys.push(...readFileSync(0, "utf8").split("\\n").filter(Boolean));
-else if (verb === "keys") process.stdout.write((held[rest[0]]?.keys ?? []).map((key) => key + "\\n").join(""));
+const keep = () => writeFileSync(file, JSON.stringify(held));
+const settle = (name, settings, keys) => {
+  if (keys.length === 0 && !settings.some((setting) => setting.startsWith("decide=http://localhost"))) {
+    console.error("magpie: " + name + " needs an API key");
+    process.exit(1);
+  }
+  held[name] = { settings, keys };
+  keep();
+};
+if (verb === "add") settle(rest[0], rest.slice(1), []);
+else if (verb === "set") settle(rest[0], rest.slice(1), held[rest[0]].keys);
+else if (verb === "keys" && rest[1] === "add") {
+  held[rest[0]].keys.push(...readFileSync(0, "utf8").split("\\n").filter(Boolean));
+  keep();
+} else if (verb === "keys") process.stdout.write((held[rest[0]]?.keys ?? []).map((key) => key + "\\n").join(""));
 else if (!held[verb]) process.exit(1);
-writeFileSync(file, JSON.stringify(held));
 `,
     );
     chmodSync(magpie, 0o755);
@@ -3871,7 +3882,7 @@ writeFileSync(file, JSON.stringify(held));
     expect(stdout).toMatch(/"magpie:jev\/b",.*"answered":true/u);
   });
 
-  it("gives Magpie the judge with the plan's own key, once, and never shows the key", async () => {
+  it("[I-261224-r0w5] gives Magpie, which adds no vendor without a key, the judge with the plan's own key, once, and never shows the key", async () => {
     const directory = temporary();
     const host = await judgeHost(directory, { judgments: {} });
     const magpie = magpieOnTheHost(directory, { "opencode-go": { keys: [PLAN_KEY] } });

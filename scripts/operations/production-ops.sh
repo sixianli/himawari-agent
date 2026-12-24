@@ -59,6 +59,7 @@ umount_bin="${HIMAWARI_OPS_UMOUNT:-umount}"
 judge_provider="${HIMAWARI_OPS_JUDGE_PROVIDER:-jev}"
 judge_plan="${HIMAWARI_OPS_JUDGE_PLAN:-opencode-go}"
 judge_url="${HIMAWARI_OPS_JUDGE_URL:-https://opencode.ai/inference/go/systemone/v1}"
+judge_keyless_url=http://localhost/
 
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
@@ -844,16 +845,18 @@ if [[ "$action" == judge-install ]]; then
   [[ -x "$magpie_bin" && -n "$magpie_home" ]] || refuse JUDGE_MAGPIE_MISSING "magpie.service names no program that can run" 70
   magpie() { "$runuser_bin" -u "${magpie_user:-root}" -- env -i "HOME=$magpie_home" $magpie_settings "$magpie_bin" "$@"; }
   held() { magpie provider keys "$1" < /dev/null 2> /dev/null | grep -c .; }
+  settle() { said="$(magpie provider "$@" < /dev/null 2>&1)" || refuse JUDGE_PROVIDER_NOT_SETTLED "$1 $judge_provider: $(tail -1 <<< "$said" | tr -cd '[:print:]' | cut -c1-200)" 70; }
+  [[ "$(held "$judge_plan")" != 0 ]] || refuse JUDGE_PLAN_KEY_MISSING "Magpie holds no key for $judge_plan" 70
   if magpie provider "$judge_provider" < /dev/null > /dev/null 2>&1; then
     echo "OPS_JUDGE_PROVIDER state=already_there"
   else
-    magpie provider add "$judge_provider" "decide=$judge_url" "models=$models" < /dev/null > /dev/null 2>&1 || refuse JUDGE_PROVIDER_NOT_ADDED "Magpie did not take $judge_provider" 70
+    settle add "$judge_provider" "decide=$judge_keyless_url" "models=$models"
     echo "OPS_JUDGE_PROVIDER state=added models=$models"
   fi
   if [[ "$(held "$judge_provider")" == 0 ]]; then
-    [[ "$(held "$judge_plan")" != 0 ]] || refuse JUDGE_PLAN_KEY_MISSING "Magpie holds no key for $judge_plan" 70
     magpie provider keys "$judge_plan" < /dev/null 2> /dev/null | magpie provider keys "$judge_provider" add - > /dev/null 2>&1 || refuse JUDGE_KEY_NOT_COPIED "the key of $judge_plan could not be given to $judge_provider" 70
   fi
+  settle set "$judge_provider" "decide=$judge_url" "models=$models"
   echo "OPS_JUDGE_PROVIDER keys=$(held "$judge_provider")"
   ask_judges "$refs" || refuse JUDGE_SILENT "a judge does not answer; see the OPS_JUDGE lines" 69
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
