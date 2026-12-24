@@ -274,6 +274,11 @@
     "changedIn": "ADR 0369",
     "reason": "花到上限以后再调用工具不执行，返回这句固定说明（ADR 0369 决定 5）"
   },
+  "chat.round-tried-again": {
+    "sha256": "2e770a4261398d36e8e6f4afe65502c0eaadac2be11985ff759385d7ee8e70b0",
+    "changedIn": "ADR 0395",
+    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
+  },
   "chat.runtime-environment.device-now": {
     "sha256": "4d3be74b99040730ba87c58ec9d14bb0e2e7b25b6c8987f1781d518d225265f2",
     "changedIn": "ADR 0380",
@@ -370,14 +375,14 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.turn.background-job-failed": {
-    "sha256": "b8c768879158d1fddf0f635b30e51709b13578529648b847d4805ade85ce931d",
+    "sha256": "83ca99600d693eb457ca9c4cba7491f7d1a72abb31175ada104d4d51286cd1d9",
     "changedIn": "ADR 0395",
-    "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
+    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.turn.background-job-waiting": {
-    "sha256": "7a375b9bc9a14da53845d215d617402fecbb5b7615b378be32b18f3732358ef5",
+    "sha256": "e295263baed97fb8195c9c2522c02d27b9dd9d92b94fe494d9b7f1b08a12aaeb",
     "changedIn": "ADR 0395",
-    "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
+    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.turn.background-job-without-question": {
     "sha256": "82e95619362f07bd534de0d0a1933e399dedc41d0dafda8c25186b6d8860d9e4",
@@ -385,14 +390,14 @@
     "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
   },
   "chat.turn.background-job-working": {
-    "sha256": "6ad92cff3efae76d01cac8761cc97fabf8e07a4550c4553fd2ef3495f9b6a12b",
+    "sha256": "25ba1441c871a5564d96d31beba04f9d81ffeaa3ac72c62f09a532a1b71d354f",
     "changedIn": "ADR 0395",
-    "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
+    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.turn.background-jobs-header": {
-    "sha256": "409e33c693474af453cb8965d57813808591c7eab0a8a46efbde897dd0d06e1a",
+    "sha256": "0827150300a76b3654c78faaabe6ed81af2b3bdd8a0d270d78eea90ee8c3dfc5",
     "changedIn": "ADR 0395",
-    "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
+    "reason": "用户说过“不要放到后台”时，开头写“让到了后台”会让新的一轮以为旧任务没人做，从头重做一遍（真模型运行 51450897750）；改成说清旧任务还在旁边做，这一轮只回应最新这句话"
   },
   "chat.turn.context-material-marker": {
     "sha256": "552c15e477a7e29a58b357ae9e037edc1240b2c1b417535da1b8b49a50ff105b",
@@ -438,6 +443,11 @@
     "sha256": "a10f54ca53b75e2c9386e66ccfbe3a9959620e4acb0124a58f2132b72ebbe347",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "chat.turn.owner-words-passed-on": {
+    "sha256": "3b156b35112a1b03301f2e65fd76f68bacdae6dbca512962965849f16e9ea70c",
+    "changedIn": "ADR 0395",
+    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.turn.runtime-environment-changes-marker": {
     "sha256": "633e250bcb3e549ac67de4424588f6e1a98bd0d449ba360728ecb3cd44723f4c",
@@ -2439,6 +2449,11 @@
     "changedIn": "ADR 0397",
     "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
+  "tools.pass-owner-words": {
+    "sha256": "4228071c32c2a2abd9668e7cadb2de9e0e62f37e079d9dd17f2c8d91868c14ef",
+    "changedIn": "ADR 0395",
+    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
+  },
   "tools.perception-read": {
     "sha256": "bde8deed9f9b31a1e60a34796597f18f1a36c475a52fe4a5e700b5201c4187b6",
     "changedIn": "ADR 0380",
@@ -2945,9 +2960,9 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.result.subthread.rejected": {
-    "sha256": "6231c5e39045ca1c4d3100646ca8a15d077de0d3e6c314d0d28d6131123ff0f2",
-    "changedIn": "ADR 0366",
-    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+    "sha256": "4571f83fc8870c4414713b002552ff3b531d8b1165811ab6898d27c70445bb9f",
+    "changedIn": "ADR 0395",
+    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "tools.result.tell-owner.rejected": {
     "sha256": "128fcd695a6548dba214077be57ec6d06e4b54163fddcfe6a2691c7d7191d57c",

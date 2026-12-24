@@ -25,11 +25,28 @@ const message = (sequence: number, text: string, overrides: Partial<Message> = {
   ...overrides,
 });
 
-function dependencies(messages: readonly Message[], files: Readonly<Record<string, string>> = {}) {
+function dependencies(
+  messages: readonly Message[],
+  later: readonly { readonly messageId: string; readonly came: "joined" | "passed_on" }[] = [],
+  files: Readonly<Record<string, string>> = {},
+) {
   return {
     ownerId: "owner:a" as never,
     agentId: "agent:a" as never,
     threads: {
+      readRunOwnerMessages: async ({ runId }: { runId: string }) =>
+        [
+          ...messages
+            .filter(
+              ({ id, role, status, internal }) =>
+                id === runId.replace("run:", "m") &&
+                role === "owner" &&
+                status === "committed" &&
+                internal !== true,
+            )
+            .map(({ id }) => ({ messageId: id, came: "asked" })),
+          ...later,
+        ] as never,
       readCommittedMessagesByIds: async ({ messageIds }: { messageIds: readonly string[] }) =>
         messages.filter(({ id }) => messageIds.includes(id)) as never,
       listMessages: async (_o: unknown, _a: unknown, _t: unknown, after: number, limit: number) =>
@@ -45,6 +62,7 @@ function dependencies(messages: readonly Message[], files: Readonly<Record<strin
 const source = (sequence: number): RunExecutionSource =>
   ({
     sourceType: "user_message",
+    runId: `run:${sequence}`,
     threadId: "thread:a",
     sourceId: `m${sequence}`,
     payloadRef: `ref:${sequence}`,
@@ -139,23 +157,58 @@ it("counts the owner messages folded into the Run as the owner's own words, and 
     message(3, "再帮我设个明早 7 点的闹钟"),
     message(4, "之后才说的话"),
   ];
-  const folded = [
-    { messageId: "m2", runId: "run:2" },
-    { messageId: "m3", runId: "run:3" },
-  ];
-  const deps = {
-    ...dependencies(messages),
-    threads: {
-      ...dependencies(messages).threads,
-      readFoldedOwnerMessages: async () => folded as never,
-    },
-  };
+  const deps = dependencies(messages, [
+    { messageId: "m2", came: "joined" },
+    { messageId: "m3", came: "joined" },
+  ]);
   expect(await collectOwnerWords(deps, source(1))).toEqual([
     "帮我看看这个网页",
     "查东京天气",
     "再帮我设个明早 7 点的闹钟",
   ]);
   expect(await collectOwnerWords(dependencies(messages), source(1))).toEqual(["帮我看看这个网页"]);
+});
+
+it("[ADR-0395] counts words passed on to a job in the background, and not what the owner said to others in between", async () => {
+  const messages = [
+    message(1, "订下周去大阪的酒店"),
+    message(2, "有什么新邮件吗？"),
+    message(3, "酒店改成下下周"),
+    message(4, "之后才说的话"),
+  ];
+  const deps = dependencies(messages, [{ messageId: "m3", came: "passed_on" }]);
+  expect(await collectOwnerWords(deps, source(1))).toEqual([
+    "订下周去大阪的酒店",
+    "酒店改成下下周",
+  ]);
+  expect(await collectOwnerWords(dependencies(messages), source(1))).toEqual([
+    "订下周去大阪的酒店",
+  ]);
+  expect(
+    await collectOwnerWords(deps, { ...source(9), sourceType: "external_event" } as never),
+  ).toEqual(["酒店改成下下周"]);
+});
+
+it("[ADR-0395] counts the owner's sentence when a round that failed is tried again", async () => {
+  const messages = [
+    message(1, "订下周去大阪的酒店"),
+    message(2, "订下周去大阪的酒店", { internal: true, contentRef: "ref:1" }),
+  ];
+  const base = dependencies(messages);
+  const again = {
+    ...base,
+    threads: {
+      ...base.threads,
+      readRunOwnerMessages: async () => [{ messageId: "m1", came: "asked" }] as never,
+    },
+  };
+  const retried = {
+    ...source(2),
+    payloadRef: "ref:1",
+    retryOf: { runId: "run:1", messageId: "m1" },
+  } as never;
+  expect(await collectOwnerWords(again, retried)).toEqual(["订下周去大阪的酒店"]);
+  expect((await readOutboundContext(again, retried)).task).toBeNull();
 });
 
 it("[ADR-0376] tells the owner's own words apart from a job description Himawari wrote, and never takes an outside event as either", async () => {
@@ -194,6 +247,7 @@ const attached = (ref: string) =>
 it("[I-261224-vj48] opens an address the owner handed over inside a file without asking, and still stops one the model wrote itself", async () => {
   const deps = dependencies(
     [message(1, `总结这个推文\n\n${attached("file:post")}`), message(2, "好的", { role: "agent" })],
+    [],
     { "file:post": `一条推文\n${POST}`, "file:other": "https://other.example/never-sent" },
   );
   const gate = new OutboundContentGate({
@@ -221,7 +275,7 @@ it("[I-261224-vj48] finds an address past the part of a long message that goes t
 });
 
 it("[I-261224-vj48] sends the words of an attached file to no judge", async () => {
-  const deps = dependencies([message(1, `看看\n\n${attached("file:diary")}`)], {
+  const deps = dependencies([message(1, `看看\n\n${attached("file:diary")}`)], [], {
     "file:diary": "日记：昨天去了医院",
   });
   const asked: unknown[] = [];

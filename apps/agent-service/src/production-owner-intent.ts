@@ -41,8 +41,10 @@ export interface ProductionOwnerIntentOptions {
   readonly audit: AuditLedgerPort;
   readonly authority: () => AuthorityFence;
   readonly clock: ClockPort;
-  readonly threads: Pick<ThreadRepositoryPort, "listMessages" | "readCommittedMessagesByIds"> &
-    Partial<Pick<ThreadRepositoryPort, "readFoldedOwnerMessages">>;
+  readonly threads: Pick<
+    ThreadRepositoryPort,
+    "listMessages" | "readCommittedMessagesByIds" | "readRunOwnerMessages"
+  >;
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: PayloadProtectorPort;
 }
@@ -50,8 +52,10 @@ export interface ProductionOwnerIntentOptions {
 export interface OwnerWordsDependencies {
   readonly ownerId: ProductConfiguration["ownerId"];
   readonly agentId: ProductConfiguration["agentId"];
-  readonly threads: Pick<ThreadRepositoryPort, "listMessages" | "readCommittedMessagesByIds"> &
-    Partial<Pick<ThreadRepositoryPort, "readFoldedOwnerMessages">>;
+  readonly threads: Pick<
+    ThreadRepositoryPort,
+    "listMessages" | "readCommittedMessagesByIds" | "readRunOwnerMessages"
+  >;
   readonly readText: (ref: string) => Promise<string | undefined>;
   readonly readFile?: (ref: string) => Promise<string | undefined>;
 }
@@ -98,9 +102,7 @@ export async function collectOwnerWords(
   source: RunExecutionSource,
 ): Promise<readonly string[]> {
   const current = await startingMessage(dependencies, source);
-  return current && current.internal !== true
-    ? wordsForJudge(await ownerMessagesUpTo(dependencies, source, current))
-    : [];
+  return wordsForJudge(await ownerMessagesUpTo(dependencies, source, current, 0));
 }
 
 export async function readOutboundContext(
@@ -108,11 +110,13 @@ export async function readOutboundContext(
   source: RunExecutionSource,
 ): Promise<OutboundContext> {
   const current = await startingMessage(dependencies, source);
-  const assigned = current ? current.internal === true : source.sourceType === "schedule";
+  const assigned = current
+    ? current.internal === true && !source.retryOf
+    : source.sourceType === "schedule";
   const task = assigned
     ? (await dependencies.readText(source.payloadRef).catch(() => undefined))?.trim()
     : undefined;
-  const messages = current ? await ownerMessagesUpTo(dependencies, source, current) : [];
+  const messages = await ownerMessagesUpTo(dependencies, source, current, current?.sequence ?? 0);
   const readFile = async (ref: string) =>
     (await dependencies.readFile?.(ref).catch(() => undefined)) ?? null;
   const given = await Promise.all(
@@ -128,36 +132,44 @@ export async function readOutboundContext(
 async function ownerMessagesUpTo(
   dependencies: OwnerWordsDependencies,
   source: RunExecutionSource,
-  current: StartingMessage,
+  current: StartingMessage | undefined,
+  assignedAt: number,
 ): Promise<readonly string[]> {
   const { ownerId, agentId, threads, readText } = dependencies;
-  const { threadId } = current;
-  const foldedIds = (
-    (await threads.readFoldedOwnerMessages?.({ ownerId, agentId, runId: source.runId })) ?? []
-  ).map(({ messageId }) => messageId);
-  const folded =
-    foldedIds.length === 0
-      ? []
-      : await threads.readCommittedMessagesByIds({
-          ownerId,
-          agentId,
-          threadId,
-          messageIds: foldedIds,
-        });
-  const lastSequence = Math.max(current.sequence, ...folded.map(({ sequence }) => sequence));
+  const { threadId } = source;
+  if (!threadId || (source.sourceType === "user_message" && !current)) return [];
+  const said = (
+    await threads.readRunOwnerMessages({ ownerId, agentId, runId: source.runId })
+  ).filter(({ came }) => came !== "asked" || current !== undefined);
+  if (said.length === 0 && assignedAt === 0) return [];
+  const heard = await threads.readCommittedMessagesByIds({
+    ownerId,
+    agentId,
+    threadId,
+    messageIds: said.map(({ messageId }) => messageId),
+  });
+  const passedOn = new Set<string>(
+    said.flatMap(({ messageId, came }) => (came === "passed_on" ? [messageId] : [])),
+  );
+  const lastSequence = Math.max(
+    assignedAt,
+    ...heard.filter(({ id }) => !passedOn.has(id)).map(({ sequence }) => sequence),
+  );
   const window = await threads.listMessages(
     ownerId,
     agentId,
     threadId,
-    Math.max(0, lastSequence - WINDOW_MESSAGES - folded.length),
-    WINDOW_MESSAGES + folded.length + 1,
+    Math.max(0, lastSequence - WINDOW_MESSAGES - said.length),
+    WINDOW_MESSAGES + said.length + 1,
   );
-  const messages = window
+  const messages = [
+    ...window.filter(({ sequence }) => sequence <= lastSequence),
+    ...heard.filter(({ id }) => passedOn.has(id)),
+  ]
     .filter(
       (message) =>
         message.role === "owner" &&
         message.status === "committed" &&
-        message.sequence <= lastSequence &&
         sendable(message.dataClassification),
     )
     .toSorted((left, right) => left.sequence - right.sequence)
