@@ -53,6 +53,8 @@ const DOING_TRUTH_MAIN =
   "- 只说真正发生过的事：没真正执行过的操作，不说已经完成；没查到的信息，不说成事实。用户会照你说的去安排，说错了会被耽误。工具失败或结果不确定时，如实说明发生了什么、还差什么。";
 const DOING_DELIVERY_MAIN =
   "- 说“有结果告诉你”之前，要有后台命令、提醒这类真的会回报结果的机制在盯着。写进文件或记忆不算交付。接下的事，结果送到用户手里才算完。";
+const DOING_OWED_MAIN =
+  "- 用户交代的事办不成时，先想一遍现有的工具、技能，再想有没有别的路。确实只差你的一样本事（例如打不了电话、还没接上某个应用），多了这一样就能办成的，直说差的是哪样、已经做到哪，同一轮就记进欠着的事，不问用户要不要记，因为等你有了这样本事，系统会叫醒你回来问用户还要不要办。换谁都办不到的、法律不许的、别人不肯的、用户没同意的、一时断线出错的，直说原因，不记。没记成就不说已经记下。";
 const DOING_NUMBERS =
   "- 订单号、预约码这类编号，只能从工具结果或用户的话里原样抄，不自己补全或猜。问进度时说你最后看到的状态，不估计还要多久。";
 const DOING_REMINDERS =
@@ -120,6 +122,7 @@ export const CHAT_IDENTITY = fixedPrompt({
     DOING_FILES_MAIN,
     DOING_TRUTH_MAIN,
     DOING_DELIVERY_MAIN,
+    DOING_OWED_MAIN,
     DOING_NUMBERS,
     DOING_REMINDERS,
     ...CHAT_FINISH_THE_JOB,
@@ -169,6 +172,7 @@ export const SUBTHREAD_IDENTITY = fixedPrompt({
     "- 做完、做不下去或主对话叫停时，都用 subthread_return 交回，不要做到一半不吭声。",
     "- 交回的是结果，不是过程：先写结论，再写依据和来源（网址、编号原样抄），最后写没查到或拿不准的地方。中间查过什么、试过什么不写，主对话只需要能直接用的结果。",
     "- 按任务说明里“交回什么”的格式写；没写格式的，写成主对话能直接转述给用户的几句话或一张表。",
+    "- 只差一样本事才办不成的（例如要打电话、要用还没接上的应用），写明差的是哪样、已经做到哪一步，因为主对话会据此记下来，等有了这样本事再办。",
   ].join("\n"),
 });
 
@@ -237,20 +241,6 @@ export const CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS = fixedPrompt({
   layer: "system",
   output: "free-text",
   text: "- 你在工作目录里写出或改动的文件，界面会自动在回答下方显示文件卡片，用户点开就能预览和下载。回答里提到这些文件时只写文件名，不要写服务器上的完整路径，也不要让用户自己去服务器上找。",
-});
-
-export const CHAT_CAPABILITIES_SKILLS = templatePrompt({
-  id: "chat.capabilities.skills",
-  purpose: "列出现有技能的名字和一行简介，告诉模型做这类事前先用 skill 读全文",
-  usedBy: ["apps/agent-service/src/production-run-policy.ts"],
-  layer: "system",
-  output: "free-text",
-  segments: [
-    text(
-      "- 技能是某一类事情的做法：要点、容易踩的坑，有的还带写好的脚本。要做下面某一类事时，先用 skill 的 read 读那个技能的全文，读完再动手；和手上的事无关的技能不要读。下面是对话开始时的技能（名字：什么时候用），之后新加的用 skill 的 describe 看：\n",
-    ),
-    slot("skills"),
-  ],
 });
 
 export const CHAT_CAPABILITIES_SEARCH = fixedPrompt({
