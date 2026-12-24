@@ -804,21 +804,36 @@ describe("共享runner的调度、来源和失败传播", () => {
     expect(state.calls).toEqual([]);
     expect(existsSync(path.join(state.root, ".ci-output", checkId))).toBe(false);
   });
-  it("static 不跑的那一步由 build 打完包后跑，它红了 build 就红", async () => {
-    expect(await run("build", { matrixKey })).toMatchObject({ status: "passed" });
+  it("PR 的 build 作业打完包后跑 static 略过的那一步，它红了 build 就红", async () => {
+    const coreChangeTests = "run";
+    expect(await run("build", { matrixKey, coreChangeTests })).toMatchObject({ status: "passed" });
     expect(state.calls.map(({ name, args }) => [name, args.slice(1)])).toEqual([
       ["core-change-tests", ["run", "check:core-change-tests"]],
     ]);
     state.fail = "core-change-tests";
-    expect(await run("build", { matrixKey, output: ".ci-output/build-red" })).toMatchObject({
-      status: "failed",
-      exitCode: 7,
-    });
+    expect(
+      await run("build", { matrixKey, coreChangeTests, output: ".ci-output/build-red" }),
+    ).toMatchObject({ status: "failed", exitCode: 7 });
+  });
+  it("[I-261204-84b4] 上线出包用的 build 只编译打包，一条检查命令都不跑（运行 51535958192）", async () => {
+    state.fail = "core-change-tests";
+    expect(await run("build", { matrixKey })).toMatchObject({ status: "passed" });
+    expect(state.calls).toEqual([]);
+  });
+  it.each([
+    ["static", "run"],
+    ["build", "always"],
+    ["build", true],
+  ])("撤回测试的开关只认 build 的 run：%s %s 不启动命令", async (checkId, coreChangeTests) => {
+    await expect(run(checkId, { coreChangeTests })).rejects.toThrow(
+      "CI_CORE_CHANGE_TESTS_OPTION_INVALID",
+    );
+    expect(state.calls).toEqual([]);
   });
   it("打包失败时仍跑完撤回测试，两边的失败一次都看得到", async () => {
     state.failBuildAndCleanup = true;
     state.fail = "core-change-tests";
-    expect((await run("build", { matrixKey })).status).not.toBe("passed");
+    expect((await run("build", { matrixKey, coreChangeTests: "run" })).status).not.toBe("passed");
     const details = JSON.parse(
       readFileSync(path.join(state.root, ".ci-output/build/details.json"), "utf8"),
     );

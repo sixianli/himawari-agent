@@ -21,6 +21,7 @@ import {
 import { INBOX_EVENT_MESSAGE_PREFIX } from "./context-external-content.js";
 import { FILE_CHANGE_CAPABILITY_REF } from "./production-file-changes.js";
 import { looksLikeCredential } from "./production-memory-classification.js";
+import { projectMergeBasisNote } from "./project-merge-entry.js";
 
 export interface ActionEntrySource {
   readonly label: Wording;
@@ -276,6 +277,8 @@ export class ActionEntryDescriber {
   }
 
   #grant(entry: ActionLedgerEntry): Wording | null {
+    const merged = projectMergeBasisNote(entry);
+    if (merged) return merged;
     return entry.basis === null ? null : (GRANTS[entry.basis] ?? null);
   }
 }

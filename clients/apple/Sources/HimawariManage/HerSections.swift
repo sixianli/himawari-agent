@@ -67,7 +67,7 @@ public final class HerWorkspace {
         timers = TimersStore(gateway: gateway)
         doneActions = DoneActionsStore(gateway: gateway)
         files = OwnerFilesStore(gateway: gateway, api: api)
-        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) })
+        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() })
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
     }
@@ -81,6 +81,13 @@ public final class HerWorkspace {
         async let developerLoaded: Void = developer.load()
         vaultCount = await countVault()
         _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, personalLoaded, developerLoaded)
+    }
+
+    public func rereadSettings() async {
+        async let personalRead: Void = personal.load()
+        async let quietRead: Void = quietHours.load()
+        async let devicesRead: Void = settings.reread()
+        _ = await (personalRead, quietRead, devicesRead)
     }
 
     public func isAvailable(_ section: HerSection, actions: DeviceActionsModel?) -> Bool {
@@ -204,9 +211,15 @@ public struct HerSectionView: View {
         case .name:
             NamePage(store: workspace.personal) { path.leave(page) }
         case .model:
-            ModelPage(store: workspace.personal) { path.leave(page) }
+            ModelPage(store: workspace.personal)
+        case .refusedModels:
+            RefusedModelsPage(store: workspace.personal)
         case .refusedModel(let ref):
             RefusedModelPage(store: workspace.personal, modelRef: ref)
+        case .modelJobs:
+            ModelJobsPage(store: workspace.personal)
+        case .modelJob(let job):
+            ModelJobPage(store: workspace.personal, job: job)
         case .appearance:
             AppearancePage()
         case .bubbleColor:

@@ -1,8 +1,8 @@
 import { createServer, type Server, type Socket } from "node:net";
 import {
+  type AttachRequest,
   type DoorRequest,
   type DraftChangeRequest,
-  type DraftChangeResult,
   type DraftNewsRequest,
   type DraftRequest,
   type EgressReviewRequest,
@@ -10,53 +10,62 @@ import {
   type ExecRequest,
   type LiveRequest,
   type ProjectRequest,
-  type ProjectResult,
   type Reply,
+  type RoomRequest,
   readLine,
   type SeedRequest,
+  type StopRequest,
 } from "./client.ts";
 import type { EgressReviewChannel } from "./egress-review.ts";
 import { eachLine } from "./line-stream.ts";
 import type { ProjectLine } from "./project-line.ts";
 import {
   USER_COMPUTER_REQUEST_BYTES,
+  type UserComputerCommands,
   type UserComputerDoors,
   type UserComputerDraftInput,
   type UserComputerDraftNewsInput,
   type UserComputerDraftPathInput,
-  type UserComputerDraftSettleResult,
   type UserComputerDrafts,
   UserComputerError,
+  type UserComputerExecResult,
   type UserComputerLiveViews,
   type UserComputerProjects,
+  type UserComputerRoom,
+  type UserComputerRoomInput,
   type UserComputerSeedInput,
-  type UserComputerSeedResult,
   type UserComputers,
   type UserComputerWorkspaces,
 } from "./types.ts";
+
+function encodeExecResult(result: UserComputerExecResult): EncodedExecResult {
+  return {
+    exitCode: result.exitCode,
+    stdout: Buffer.from(result.stdout).toString("base64"),
+    stderr: Buffer.from(result.stderr).toString("base64"),
+    truncated: result.truncated,
+  };
+}
 
 async function answer(
   computers: UserComputers &
     UserComputerWorkspaces &
     UserComputerDrafts &
-    Partial<UserComputerProjects>,
+    Partial<UserComputerCommands & UserComputerProjects & UserComputerRoom>,
   input: unknown,
   signal: AbortSignal,
-): Promise<
-  | EncodedExecResult
-  | UserComputerSeedResult
-  | UserComputerDraftSettleResult
-  | DraftChangeResult
-  | ProjectResult
-> {
+): Promise<Extract<Reply, { readonly ok: true }>["result"]> {
   if (!input || typeof input !== "object") throw new UserComputerError("COMPUTER_REQUEST_INVALID");
   const request = input as Partial<
     | ExecRequest
+    | AttachRequest
+    | StopRequest
     | SeedRequest
     | DraftRequest
     | DraftNewsRequest
     | DraftChangeRequest
     | ProjectRequest
+    | RoomRequest
   >;
   if (!request.params || typeof request.params !== "object")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "params");
@@ -76,12 +85,20 @@ async function answer(
     return computers.readDraftChange(
       request.params as UserComputerDraftPathInput & { readonly maxBytes: number },
     );
+  if (request.method === "attach" && computers.attach)
+    return encodeExecResult(await computers.attach(request.params as AttachRequest["params"]));
+  if (request.method === "stop" && computers.stopCommand) {
+    await computers.stopCommand(request.params as StopRequest["params"]);
+    return { stopped: true };
+  }
   if (request.method === "keep-line" && computers.keepProjectLine)
     return computers.keepProjectLine(request.params as ProjectLine);
   if (request.method === "close-line" && computers.closeProjectLine)
     return computers.closeProjectLine(request.params as ProjectLine);
   if (request.method === "close-project" && computers.closeProject)
     return computers.closeProject(request.params as ProjectLine);
+  if (request.method === "room" && computers.roomForMore)
+    return computers.roomForMore(request.params as UserComputerRoomInput);
   if (request.method === "seed") {
     const { ownerId, source } = request.params as Partial<UserComputerSeedInput>;
     if (typeof ownerId !== "string" || typeof source !== "string")
@@ -92,17 +109,13 @@ async function answer(
   const { stdin, ...rest } = request.params as ExecRequest["params"];
   if (stdin !== undefined && typeof stdin !== "string")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "stdin");
-  const result = await computers.exec({
-    ...rest,
-    ...(stdin === undefined ? {} : { stdin: new Uint8Array(Buffer.from(stdin, "base64")) }),
-    signal,
-  });
-  return {
-    exitCode: result.exitCode,
-    stdout: Buffer.from(result.stdout).toString("base64"),
-    stderr: Buffer.from(result.stderr).toString("base64"),
-    truncated: result.truncated,
-  };
+  return encodeExecResult(
+    await computers.exec({
+      ...rest,
+      ...(stdin === undefined ? {} : { stdin: new Uint8Array(Buffer.from(stdin, "base64")) }),
+      ...(rest.keep === undefined || !computers.stopCommand ? { signal } : {}),
+    }),
+  );
 }
 
 function failureOf(error: unknown) {
@@ -178,7 +191,14 @@ export function serveUserComputers(
   computers: UserComputers &
     UserComputerWorkspaces &
     UserComputerDrafts &
-    Partial<UserComputerLiveViews & UserComputerProjects & UserComputerDoors & EgressReviews>,
+    Partial<
+      UserComputerLiveViews &
+        UserComputerCommands &
+        UserComputerProjects &
+        UserComputerDoors &
+        EgressReviews &
+        UserComputerRoom
+    >,
   socketPath: string,
 ): Promise<Server> {
   const server = createServer((socket) => {

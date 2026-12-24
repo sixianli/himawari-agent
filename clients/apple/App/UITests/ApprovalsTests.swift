@@ -2,6 +2,7 @@ import XCTest
 
 @MainActor
 final class ApprovalsTests: XCTestCase {
+    private static let readableContrast = 3.0
     private let module = "HimawariManage"
 
     override func setUp() async throws {
@@ -49,6 +50,34 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(onePress(on: signIn, opens: app.textFields["browserSignIn.username"].firstMatch), "the step left waiting under the finger and the press was lost")
     }
 
+    func testTheMainButtonStaysReadableWhileTheLoginFormIsStillEmpty() {
+        for appearance in ["light", "dark"] {
+            let app = DemoApp.launch("next-20-chat-hand-over-live", appearance: appearance)
+            let fill = app.buttons["browserSignIn.fill"].firstMatch
+            XCTAssertTrue(DemoApp.tap(app.buttons["handOver.signIn"].firstMatch, until: fill), "\(appearance): the login form did not open")
+            XCTAssertFalse(fill.isEnabled, "\(appearance): the login form can be sent before anything was typed")
+            XCTAssertTrue(waitUntilStill(fill), "\(appearance): the login form kept moving")
+            attachScreenshot("login form with its main button off, \(appearance)", app: app)
+            let window = app.windows.firstMatch
+            let label = fill.frame.insetBy(dx: fill.frame.height / 2, dy: fill.frame.height / 6)
+            XCTAssertTrue(window.frame.contains(label), "\(appearance): the main button is off the screen: \(fill.frame)")
+            let pixels = window.screenshot().image.cgImage.flatMap { ScreenPixels($0, pointWidth: window.frame.width) }
+            let contrast = pixels?.weakestMark(in: label, ignoringEdges: true) ?? 1
+            print("UI_TEST_DETAIL main button off \(appearance) contrast=\(contrast)")
+            XCTAssertGreaterThanOrEqual(contrast, Self.readableContrast, "\(appearance): the words on the main button cannot be read while it is off")
+            app.terminate()
+        }
+    }
+
+    private func waitUntilStill(_ element: XCUIElement) -> Bool {
+        var last = element.frame
+        return DemoApp.waitUntil(timeout: 5) {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+            defer { last = element.frame }
+            return element.frame == last
+        }
+    }
+
     func testPressingTakeOverWhileTheLivePictureChangesOpensTheLiveBrowser() {
         let app = DemoApp.launch("next-20-chat-hand-over-live")
         openLiveBrowser(in: app, pressing: app.buttons["handOver.takeOver"].firstMatch)
@@ -57,18 +86,25 @@ final class ApprovalsTests: XCTestCase {
     func testPressingTheLivePictureWhileItChangesOpensTheLiveBrowser() {
         let app = DemoApp.launch("next-20-chat-hand-over-live")
         openLiveBrowser(in: app, pressing: app.buttons["browser.live.preview"].firstMatch)
-        XCTAssertTrue(app.buttons["browser.live.stop"].firstMatch.isHittable, "the picture offers no stop while Himawari waits for the owner")
-        XCTAssertTrue(app.descendants(matching: .any)["browser.live.watching"].firstMatch.label.contains(SourceText.zh("HimawariChat", "browser.live.waiting")), "the picture does not say Himawari is waiting for the owner")
-        XCTAssertTrue(app.buttons["handOver.takeOver"].firstMatch.exists, "the chat is gone while the picture is open")
+        XCTAssertTrue(app.buttons["chat.stop"].firstMatch.isHittable, "the page offers no stop while Himawari waits for the owner")
+        XCTAssertTrue(app.descendants(matching: .any)["browser.live.watching"].firstMatch.label.contains(SourceText.zh("HimawariChat", "browser.live.waiting")), "the page does not say Himawari is waiting for the owner")
+        attachScreenshot("the page above the card Himawari waits on", app: app)
+        let cards = app.buttons.matching(identifier: "handOver.takeOver")
+        XCTAssertTrue(cards.allElementsBoundByIndex.contains { $0.isHittable }, "the card Himawari is waiting on is not under the page")
+        XCTAssertTrue(app.buttons.matching(identifier: "handOver.signIn").allElementsBoundByIndex.contains { $0.isHittable }, "the page took away typing the login")
         let input = app.descendants(matching: .any)["chat.input"].firstMatch
         input.tap()
         input.typeText("13:00")
-        XCTAssertTrue(app.buttons["browser.live.stop"].firstMatch.isHittable, "typing to Himawari covers the picture's stop")
+        XCTAssertTrue(app.buttons["chat.stopBesideSend"].firstMatch.isHittable, "typing to Himawari took the stop away")
         XCTAssertTrue((input.value as? String)?.contains("13:00") == true, "the owner cannot type while watching the browser")
-        attachScreenshot("the browser picture above the chat while the owner types", app: app)
+        attachScreenshot("the page above the words the owner types", app: app)
+        let page = app.descendants(matching: .any)["browser.live.page"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 5), "the page the owner watches is not there to touch")
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["browser.live.driving"].firstMatch.waitForExistence(timeout: 5), "a finger on the page in the chat did not reach it")
         app.buttons["browser.live.close"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["browser.live.stop"].firstMatch.waitForNonExistence(timeout: 5), "putting the picture away left its stop button")
-        XCTAssertTrue((input.value as? String)?.contains("13:00") == true, "putting the picture away lost what the owner typed")
+        XCTAssertTrue(app.buttons["browser.live.close"].firstMatch.waitForNonExistence(timeout: 5), "putting the page away left it open")
+        XCTAssertTrue((input.value as? String)?.contains("13:00") == true, "putting the page away lost what the owner typed")
     }
 
     func testPressingTheWorkingRowWhileItsLivePictureAppearsOpensThisRoundsSteps() {

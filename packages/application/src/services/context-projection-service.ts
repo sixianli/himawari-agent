@@ -27,11 +27,13 @@ import type { PayloadProtectorPort, PayloadStorePort } from "../ports/observabil
 import { type RunArtifactKey, runArtifactKey } from "../ports/run-artifact-registry.js";
 import type { RunCheckpointStore } from "../ports/run-checkpoints.js";
 import type { RunPayloadArtifactPort } from "../ports/run-payload-artifacts.js";
+import type { RuntimeHistoryState } from "../ports/runtime-history.js";
 import type { ClockPort, IdGeneratorPort } from "../ports/system.js";
 import type { ThreadRepositoryPort } from "../ports/threads.js";
 import type {
   DataClassification,
   PayloadRef,
+  RuntimeHistoryRecovery,
   RuntimeProjection,
   RuntimeProjectionContextBlock,
   RuntimeProjectionMessage,
@@ -39,6 +41,7 @@ import type {
   RuntimeProjectionRequest,
 } from "../runtime-port.js";
 import { ATTACHMENT_TAG, expandAttachmentTags, IMAGE_CONTENT_TYPE } from "./attachment-tags.js";
+import { failureCause } from "./failure-cause.js";
 import {
   classificationRank,
   highestClassification,
@@ -75,9 +78,10 @@ function quotedWords(text: string): string {
   return plain.length > REPLY_QUOTE_LIMIT ? `${plain.slice(0, REPLY_QUOTE_LIMIT)}…` : plain;
 }
 
-function withoutRuntimeHistory(envelope: ProductContextEnvelopeV1): ProductContextEnvelopeV1 {
-  const { runtimeHistory, ...rest } = envelope;
-  return runtimeHistory ? rest : envelope;
+interface ChosenHistory {
+  readonly native?: RuntimeHistoryState;
+  readonly from?: NonNullable<ProductContextEnvelopeV1["runtimeHistory"]>;
+  readonly recovery?: RuntimeHistoryRecovery;
 }
 
 export interface ContextProjectionServiceDependencies {
@@ -85,7 +89,7 @@ export interface ContextProjectionServiceDependencies {
   readonly agentId: AgentId;
   readonly threads: Pick<
     ThreadRepositoryPort,
-    "readCommittedMessagesByIds" | "readFoldedOwnerMessages"
+    "readCommittedMessagesByIds" | "readFoldedOwnerMessages" | "readRuntimeHistoryBefore"
   >;
   readonly checkpoints: Pick<RunCheckpointStore, "read">;
   readonly payloads: Pick<PayloadStorePort, "get">;
@@ -107,16 +111,9 @@ export class ContextProjectionService implements RuntimeProjectionPort {
 
   async resolveProjection(input: RuntimeProjectionRequest): Promise<RuntimeProjection> {
     this.assertScope(input);
-    const read = await this.readEnvelope(input);
-    const envelope =
-      input.historyFallback === "thread_messages" ? withoutRuntimeHistory(read) : read;
-    const nativeHistory = envelope.runtimeHistory
-      ? await this.#history.loadPrepared(
-          input.runId,
-          envelope.runtimeHistory.reference,
-          modelVisibleCeiling(),
-        )
-      : undefined;
+    const envelope = await this.readEnvelope(input);
+    const chosen = await this.chooseHistory(input, envelope);
+    const nativeHistory = chosen.native;
     const attachmentClassifications: DataClassification[] = [];
     const attachments = { count: 0 };
     const history = await this.readHistory(
@@ -158,7 +155,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     const workerBlocks = await this.readWorkerResults(input);
     const answerLocale = envelope.systemPolicyRefs.find(({ kind }) => kind === "answer-locale");
     const contentClassification = highestClassification(input.dataClassification, [
-      ...(envelope.runtimeHistory ? [envelope.runtimeHistory.reference.dataClassification] : []),
+      ...(chosen.from ? [chosen.from.reference.dataClassification] : []),
       ...envelope.history.map(({ dataClassification }) => dataClassification),
       ...contextBlocks.map(({ dataClassification }) => dataClassification),
       ...workerBlocks.map(({ dataClassification }) => dataClassification),
@@ -176,9 +173,10 @@ export class ContextProjectionService implements RuntimeProjectionPort {
           ...envelope.history.flatMap((item) => (item.runState ? [item.runState.runId] : [])),
         ]),
       ],
-      ...(envelope.runtimeHistory?.runState.status === "cancelled"
-        ? { interruptedRunId: envelope.runtimeHistory.runState.runId }
+      ...(chosen.from?.runState.status === "cancelled"
+        ? { interruptedRunId: chosen.from.runState.runId }
         : {}),
+      ...(chosen.recovery ? { historyRecovery: chosen.recovery } : {}),
       history: Object.freeze(history.messages),
       prompt: Object.freeze({
         id: envelope.prompt.id,
@@ -369,6 +367,43 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       );
     }
     return value;
+  }
+
+  private async chooseHistory(
+    input: RuntimeProjectionRequest,
+    envelope: ProductContextEnvelopeV1,
+  ): Promise<ChosenHistory> {
+    let from = envelope.runtimeHistory;
+    if (!from) return {};
+    const reason = input.historyFallback === "previous_round" ? "refused" : "unreadable";
+    let refused = reason === "refused";
+    let causeCode: string | null = null;
+    let roundsBack = 0;
+    while (from) {
+      const { reference } = from;
+      const native = await this.#history
+        .loadPrepared(input.runId, reference, modelVisibleCeiling())
+        .catch((error: unknown) => {
+          causeCode ??= failureCause(error);
+          return undefined;
+        });
+      if (native && !refused)
+        return {
+          native,
+          from,
+          ...(roundsBack > 0
+            ? { recovery: { reason, causeCode, roundsBack, continuedFrom: "earlier_round" } }
+            : {}),
+        };
+      if (native) refused = false;
+      roundsBack += 1;
+      from = await this.#dependencies.threads.readRuntimeHistoryBefore(
+        input.ownerId,
+        input.agentId,
+        reference.runId,
+      );
+    }
+    return { recovery: { reason, causeCode, roundsBack, continuedFrom: "thread_messages" } };
   }
 
   private async readHistory(
@@ -562,6 +597,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     const lines = await Promise.all(
       setAsides.map(async ({ runState, question }) =>
         renderPrompt(BACKGROUND_JOB_LINES[backgroundJobState(runState.status)], {
+          job: runState.runId,
           question: await this.askedBefore(input, question),
         }),
       ),

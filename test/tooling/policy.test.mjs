@@ -336,7 +336,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
       "Vitest file selection differs from policy: integration",
     );
     const admitted = admitNewQualificationTests(accepted, policy, [existing]);
-    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(17);
+    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(18);
     expect(accepted.registeredTests.some((entry) => entry.path === added)).toBe(false);
   });
 
@@ -420,7 +420,7 @@ describe("[ci-retired-qualification] accepted policy drops only qualification te
 
 describe("CI policy contract", () => {
   it("accepts Vitest main and qualification projects only when they agree with policy", () => {
-    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(17);
+    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(18);
   });
   it.each([
     [
@@ -1228,6 +1228,16 @@ describe("[ADR-0373] 每套服务器测试只跑一次，所有作业同时开�
     expect(running("workflow_dispatch").sort()).toEqual(
       [...queueOnly, "static/default", "tests/others"].sort(),
     );
+  });
+
+  it("仓库里的 ci.yml 让 build 作业跑 static 略过的撤回测试，两边不会都不跑", () => {
+    const text = readFileSync(path.join(repositoryRoot, ".github/workflows/ci.yml"), "utf8");
+    const running = Object.entries(parse(text).jobs)
+      .filter(([, { steps }]) =>
+        steps.some(({ run }) => /run\.mjs --check .* --core-change-tests run$/u.test(run ?? "")),
+      )
+      .map(([id]) => id);
+    expect(running).toEqual(["build"]);
   });
 
   it("仓库里的 ci.yml 照策略写：PR 上不起集成测试，候选上起齐每一片", () => {

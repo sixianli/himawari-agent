@@ -30,6 +30,7 @@ import {
 } from "@himawari-agent/platform-node";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { randomFrom } from "../fixtures/random-from.ts";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -66,16 +67,6 @@ interface Round {
 function textOf(message: unknown): string {
   const { content } = message as { readonly content: string | readonly { text: string }[] };
   return typeof content === "string" ? content : (content[0]?.text ?? "");
-}
-
-function randomFrom(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
 }
 
 describe("[ADR-0395] an old job and new questions side by side in one conversation", () => {
@@ -261,6 +252,16 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
       });
     };
 
+    const loseConversationOf = (round: Round) => {
+      const { changes } = control
+        .prepare(
+          `DELETE FROM conversation_items WHERE (segment_id, position) IN
+            (SELECT segment_id, length FROM conversation_heads WHERE run_id = ?)`,
+        )
+        .run(round.runId);
+      if (changes !== 1) throw new Error("conversation not lost");
+    };
+
     const begin = async (round: Round) => {
       const trigger = {
         id: `trigger:${round.runId}`,
@@ -422,6 +423,7 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
       startAll,
       waitFor,
       join,
+      loseConversationOf,
       step,
       finish,
       setStatus,
@@ -493,7 +495,9 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
     await chat.startAll();
     expect(job.status).toBe("running");
     checkSent(chat, mail);
-    expect(mail.projection?.contextBlocks.at(-1)?.content).toContain(`还在做：${job.name}`);
+    expect(mail.projection?.contextBlocks.at(-1)?.content).toContain(
+      `还在做（编号 ${job.runId}）：${job.name}`,
+    );
     await chat.finish(mail);
     await chat.step(job);
     await chat.finish(job);
@@ -504,6 +508,32 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
     expect(next.sent?.at(-2)).toContain(`用户当时说：${job.name}`);
     expect(next.sent?.at(-2)).toContain(`A${job.name}`);
     expect(next.projection?.contextBlocks.some(({ ref }) => ref === "background-jobs")).toBe(false);
+  });
+
+  it("[ADR-0405] still sends words added during a round once, when that round's conversation cannot be read", async () => {
+    const chat = await conversation();
+    const first = await chat.ask();
+    await chat.startAll();
+    await chat.finish(first);
+    const job = await chat.ask();
+    await chat.startAll();
+    const added = await chat.ask();
+    await chat.join(added, job);
+    await chat.finish(job);
+    chat.loseConversationOf(job);
+    for (let later = 0; later < 2; later += 1) {
+      const next = await chat.ask();
+      await chat.startAll();
+      expect(next.projection?.historyRecovery?.roundsBack).toBe(later === 0 ? 1 : undefined);
+      for (const said of [first, job, added])
+        expect([
+          said.name,
+          (next.sent ?? []).filter(
+            (text) => text === said.name || text.includes(`\n${said.name}\n</owner-message>`),
+          ).length,
+        ]).toEqual([said.name, 1]);
+      await chat.finish(next);
+    }
   });
 
   it.each([

@@ -31,6 +31,7 @@ import {
   modelUsagePurpose,
   modelVisibleClassifications,
   OwnerProfileService,
+  OwnerScreenBook,
   OwnerTimeZoneBook,
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
@@ -95,7 +96,9 @@ import {
   GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE,
   initializeStateRoot,
   JsonFileConfigurationPort,
+  LineChatApp,
   type LocalOnnxEmbeddingRuntime,
+  LocalSpeech,
   MacOsKeychainProviderSecretSource,
   MacOsKeychainSecretSource,
   NodeVaultCrypto,
@@ -970,6 +973,15 @@ export async function startTenantRuntime(
         event: "service.stop_step_stuck",
         ...step,
       }),
+    onFailed: ({ resource, phase, error }) =>
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "service.stop_step_failed",
+        resource,
+        phase,
+        code: stableErrorCode(error),
+        ...failureReasonField(error),
+      }),
   });
   let repository: SqliteProductStateRepository | undefined;
   let authorityLifecycle: ReturnType<typeof createProductionAuthorityLifecycle> | undefined;
@@ -1455,6 +1467,7 @@ export async function startTenantRuntime(
       });
     }
     const activeAuthorityLifecycle = authorityLifecycle;
+    const failureBudget = isolatedFailureBudget(configuration);
     const failureIsolation = new FailureIsolation({
       sharedResourcesHealthy: async () => {
         if (authorityLost) throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_LOST);
@@ -1463,7 +1476,8 @@ export async function startTenantRuntime(
         if (worker && !(await worker.checkReadiness()))
           throw new Error(AGENT_SERVICE_ERROR_CODES.WORKER_UNAVAILABLE);
       },
-      ...isolatedFailureBudget(configuration),
+      ...failureBudget,
+      mostRunsAtOnce: () => runs?.room.mostAtOnce() ?? 0,
       nowMs: () => Date.parse(productionClock().now()),
       onIsolated: (failure) =>
         writeServiceDiagnostic(errorOutput, {
@@ -1511,6 +1525,7 @@ export async function startTenantRuntime(
     ) {
       throw new Error(AGENT_SERVICE_ERROR_CODES.AUTHORITY_MISMATCH);
     }
+    const ownerScreens = new OwnerScreenBook();
     const ownerTimeZone = await OwnerTimeZoneBook.open({
       store: activeRepository.ownerTimeZones(),
       scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
@@ -1545,7 +1560,7 @@ export async function startTenantRuntime(
           },
           agentServiceBootId,
         )
-        .currentExecutionLease?.({ runId, at: clock.now() });
+        .currentExecutionLease?.({ runId });
       if (!lease) throw new Error("AUTOMATIC_REVIEW_LEASE_UNAVAILABLE");
       return claimFromRunExecutionLease(lease);
     };
@@ -2567,6 +2582,7 @@ export async function startTenantRuntime(
           create: (input) => requireValue(repository).mainThreadReviews().create(input),
           listDue: (input) => requireValue(repository).mainThreadReviews().listDue(input),
           listOpen: (input) => requireValue(repository).mainThreadReviews().listOpen(input),
+          readLapsed: (input) => requireValue(repository).mainThreadReviews().readLapsed(input),
           read: (input) => requireValue(repository).mainThreadReviews().read(input),
           change: (input) => requireValue(repository).mainThreadReviews().change(input),
         },
@@ -2626,6 +2642,12 @@ export async function startTenantRuntime(
         protector,
         clock: { now: () => clock.now() },
         messageExists: mainMessageExists,
+        answersInChatApp: async (runId) =>
+          (await requireValue(repository).chatApps().appOfRun({
+            ownerId: configuration.ownerId,
+            agentId: configuration.agentId,
+            runId,
+          })) !== null,
       });
       const subthreadStore = repository.subthreads();
       const threadTasks: ProductionThreadTasks = new ProductionThreadTasks({
@@ -2665,6 +2687,14 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      const steering = new ProductionOwnerSteering({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        payloads,
+        protector,
+        readCarried: (input) =>
+          requireValue(repository).threadRepository().readCarriedOwnerWords(input),
+      });
       const subthreads: ProductionSubthreads = new ProductionSubthreads({
         account: (runId) => accounts.read(runId as never),
         ownerId: configuration.ownerId,
@@ -2684,7 +2714,10 @@ export async function startTenantRuntime(
         store: subthreadStore,
         tasks: threadTasks,
         externalContent,
-        runSources,
+        ownerWords: {
+          passOn: (runId, words) => steering.passOn(runId, words),
+          wakeRuns: () => runs?.loop.wakeup(),
+        },
         threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
         payloads,
         protector,
@@ -2756,6 +2789,7 @@ export async function startTenantRuntime(
               computers: projectParts.computers,
               now: () => clock.now(),
             }),
+            ledger: repository.actionLedger(),
             payloads,
             protector,
             clock: { now: () => clock.now() },
@@ -2778,12 +2812,6 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       )();
-      const steering = new ProductionOwnerSteering({
-        ownerId: configuration.ownerId,
-        agentId: configuration.agentId,
-        payloads,
-        protector,
-      });
       const appCode = configuredAppCode(configuration);
       const macChrome = configuration.runPolicy?.browser
         ? new MacChromeBridge({
@@ -2834,6 +2862,7 @@ export async function startTenantRuntime(
         onTrouble: (trouble) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...trouble }),
         now: () => Date.parse(clock.now()),
+        screen: ownerScreens,
         timeZone: ownerTimeZone,
         acceptsImages: async (modelRef) => {
           const models = modelComposition?.composition.piModels;
@@ -2898,6 +2927,7 @@ export async function startTenantRuntime(
         mailRead: new ProductionMailRead(
           () => readEveryMailbox(proactive, ownMailbox),
           ownerTimeZone,
+          async (runId, mailIds) => ownMailbox?.opened(runId, mailIds),
         ),
         mailSend: new ProductionMailSend(
           () => sendFromEveryMailbox(proactive, ownMailSending),
@@ -2974,6 +3004,7 @@ export async function startTenantRuntime(
         parents: parentBindings.writer,
         peer: () => peerBinding,
         authority: invocationAuthority,
+        assertAuthority: () => activeAuthority.assertActive(),
         assertRunActive: async (runId) => {
           await activeAuthority.assertActive();
           const run = await activeRepository
@@ -4248,7 +4279,13 @@ export async function startTenantRuntime(
           : {}),
         egress: modelEgress,
         live,
-        ...(tools.background ? { backgroundCommands: tools.background } : {}),
+        ...(tools.background
+          ? {
+              backgroundCommands: tools.background,
+              resumeBackgroundCommands: (runId, taskRefs) =>
+                tools.resumeBackground(runId, taskRefs),
+            }
+          : {}),
         nextRound: (finished) =>
           subthreads.nextRound(finished).catch((error: unknown) => {
             writeServiceDiagnostic(errorOutput, {
@@ -4308,6 +4345,21 @@ export async function startTenantRuntime(
           recheck: (modelRef) => availability.recheck([modelRef]),
         },
         onModelResponse: reportModelResponse,
+        ...(computer?.roomForMore ? { computerRoom: computer.roomForMore } : {}),
+        failureWindowMs: failureBudget.windowMs,
+        onBackgroundRoomNotice: ({ reason, ...counts }) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: reason === null ? "runs.room_available" : "runs.waiting_for_room",
+            ...(reason === null ? {} : { reason }),
+            ...counts,
+          }),
+        onBackgroundRoomFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "runs.room_unknown",
+            code: stableErrorCode(error),
+          }),
         onCompactionSummaryRequest: (request, summary) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4352,6 +4404,17 @@ export async function startTenantRuntime(
               }),
             );
         },
+        onRunAbandoned: (runId) =>
+          void computer
+            ?.stopRun?.({ ownerId: configuration.ownerId, runId })
+            .catch((error: unknown) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "computer.commands_stop_failed",
+                runId,
+                code: stableErrorCode(error),
+              }),
+            ),
         onRunTiming: (diagnostic) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4765,7 +4828,9 @@ export async function startTenantRuntime(
         },
         clock,
       });
+      const speech = new LocalSpeech({ stateRoot: configuration.stateRoot });
       http = await createProductionHttpComposition({
+        ownerScreens,
         ownerTimeZone,
         actionControl,
         ...(computer?.placeFile ? { computer } : {}),
@@ -4825,6 +4890,21 @@ export async function startTenantRuntime(
         },
         ...(proactive ? { proactive } : {}),
         ...(appConnections ? { appConnections } : {}),
+        ...(protector
+          ? {
+              chatApps: {
+                adapters: [new LineChatApp()],
+                transcribe: (recording) => speech.transcribe(recording),
+                seal: createProactiveSeal({
+                  payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),
+                  protector,
+                  ids,
+                }),
+                onDiagnostic: (event: Record<string, string>) =>
+                  writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
+              },
+            }
+          : {}),
         ...(ownMailbox && configuration.runPolicy?.mailbox
           ? {
               ownMailbox: {

@@ -1595,7 +1595,6 @@ describe("[R2-L4][prod-sandbox-D2-admin] offline reservation administration", ()
           runId: f.request.plan.identity.runId,
           expectedLeaseRevision: 1,
           executionLeaseId: "sandbox-lease",
-          at: T1,
         }),
       ).rejects.toBeInstanceOf(ApplicationPortError);
       expect(await dispatch.listClaimable({ now, limit: 100 })).toEqual([]);

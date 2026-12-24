@@ -114,6 +114,39 @@ describe("回答前准备时间的生产门槛", () => {
     expect(result.status).not.toBe(0);
   });
 
+  const recovered = (count, options) =>
+    rounds("run:", owner.medianMs, options).map((round, index) =>
+      index === 0 ? { ...round, conversation_recoveries: count } : round,
+    );
+
+  it("[ADR-0405] 前一天有一轮的对话读不回、退了一轮，就红，说清是哪一轮；不受别的上限何时生效影响", () => {
+    const result = gate(recovered(1), {
+      ...targets,
+      countRoundsFrom: new Date(Date.now() + HOUR_MS).toISOString(),
+    });
+    expect(result.output).toContain("CONVERSATION_STEPPED_BACK run:0");
+    expect(result.output).toContain("I-261223-y4bh");
+    expect(result.status).toBe(1);
+  });
+
+  it("[ADR-0405] REVERSE：没有退过、或者是更早以前退的，都不红", () => {
+    for (const phases of [
+      recovered(0),
+      recovered(1, { hoursAgo: targets.conversationWindowHours + 1 }),
+    ]) {
+      const result = gate(phases);
+      expect(result.output).toContain("CONVERSATION_OK");
+      expect(result.output).not.toContain("CONVERSATION_STEPPED_BACK");
+      expect(result.status).toBe(0);
+    }
+  });
+
+  it("没写往回看多久时报错，不当成没有退过", () => {
+    const result = gate(recovered(0), { ...targets, conversationWindowHours: undefined });
+    expect(result.output).toContain("CONVERSATION_WINDOW_INVALID");
+    expect(result.status).not.toBe(0);
+  });
+
   it("读不到任何一轮的分段耗时时红，不当成没有变慢", () => {
     const result = gate([]);
     expect(result.output).toContain("PREP_TIME_NO_PHASES");
@@ -150,6 +183,48 @@ describe("回答前准备时间的生产门槛", () => {
     expect(result.output).toContain("FIRST_WORDS_OK");
     expect(result.output).toContain("先开口：只有 0 轮");
     expect(result.status).toBe(0);
+  });
+
+  const queued = (
+    waited_ms,
+    { hoursAgo = 1, prep = owner.medianMs, waited_for = "run:job" } = {},
+  ) =>
+    rounds("run:", waited_ms + prep, { hoursAgo }).map((round, index) =>
+      index === 0 ? { ...round, waited_ms, waited_for } : { ...round, request_ms: prep },
+    );
+
+  it("[I-261223-ow8q] 12-23 那样因为旧任务等了 222.8 秒的一轮，一轮就红，说清哪一轮、在等谁、等了多久", () => {
+    const result = gate(queued(222_800));
+    expect(result.output).toContain("WAITED_TOO_LONG run:0");
+    expect(result.output).toContain("别的活 run:job 多等了 222800 毫秒（用户发的消息上限 8000）");
+    expect(result.output).toContain("I-261223-ow8q");
+    expect(result.output).toContain(`PREP_TIME_OK ${owner.name}：中位 ${owner.medianMs} 毫秒`);
+    expect(result.status).toBe(1);
+  });
+
+  it("REVERSE：等得不超过上限、没在等别的活、或者上限生效以前的，都不算等过头", () => {
+    for (const phases of [
+      queued(owner.waitedForOthersMs),
+      queued(222_800, { waited_for: null, prep: 0 }).map((round) => ({ ...round, request_ms: 1 })),
+      queued(222_800, { hoursAgo: targets.windowHours + 1 }),
+      queued(background.waitedForOthersMs).map((round) => ({
+        ...round,
+        id: round.id.replace("run:", "run:inbox:"),
+      })),
+    ]) {
+      const result = gate(phases);
+      expect(result.output).toContain("WAITED_OK");
+      expect(result.status).toBe(0);
+    }
+  });
+
+  it("没写等多久算过头时报错，不当成通过", () => {
+    const result = gate(rounds("run:", owner.medianMs), {
+      ...targets,
+      groups: [{ ...owner, waitedForOthersMs: undefined }],
+    });
+    expect(result.output).toContain("PREP_TIME_WAITED_LIMIT_INVALID");
+    expect(result.status).not.toBe(0);
   });
 
   it("真正的答案另外报，不拿第一句话充数", () => {

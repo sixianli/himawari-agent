@@ -282,6 +282,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Updating a subtask",
     ja: "サブタスクに追加指示",
   }),
+  background_job_tell: entry("affiliate", {
+    "zh-CN": "把你的话带给还在办的那件事",
+    en: "Passing your words to the job in progress",
+    ja: "進行中の作業にあなたの言葉を伝えています",
+  }),
   subthread_stop: entry("affiliate", {
     "zh-CN": "停下子任务",
     en: "Stopping a subtask",
@@ -487,10 +492,16 @@ const PREVIOUS_TOOL_NAMES: Readonly<Record<string, string>> = {
   tool_result_recall: "tool_result_get",
 };
 
+export function currentToolName(toolName: string): string {
+  return Object.hasOwn(PREVIOUS_TOOL_NAMES, toolName)
+    ? (PREVIOUS_TOOL_NAMES[toolName] ?? toolName)
+    : toolName;
+}
+
 function entryFor(toolName: string): ProcessStepEntry | undefined {
   if (Object.hasOwn(PROCESS_STEPS, toolName)) return PROCESS_STEPS[toolName];
-  if (Object.hasOwn(PREVIOUS_TOOL_NAMES, toolName))
-    return PROCESS_STEPS[PREVIOUS_TOOL_NAMES[toolName] ?? ""];
+  const current = currentToolName(toolName);
+  if (current !== toolName) return PROCESS_STEPS[current];
   const prefix = PROCESS_STEP_TOOL_PREFIXES.find(
     (candidate) => toolName.startsWith(candidate) && toolName !== candidate,
   );
@@ -552,4 +563,14 @@ export function processStepOnOwnerMac(
   const about = stepFor(toolName, input)?.about;
   const named = about?.onOwnerMac ? mention(input[about.field], about.shape) : "";
   return named ? about?.onOwnerMac?.[processStepLocale(locale)].replace("{}", named) : undefined;
+}
+
+const ON_OWNER_MAC: Words = {
+  "zh-CN": "{} · 在你 Mac 上",
+  en: "{} · on your Mac",
+  ja: "{} · あなたの Mac で",
+};
+
+export function stepTextOnOwnerMac(text: string, locale: string): string {
+  return ON_OWNER_MAC[processStepLocale(locale)].replace("{}", () => text);
 }

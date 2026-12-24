@@ -7,6 +7,7 @@ import {
   fixedTimeZone,
   type HostDirectoryGrant,
   type OwnerIntentCheckPort,
+  type OwnerScreenBook,
   type RuntimeToolDescriptor,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
@@ -164,6 +165,7 @@ function pageFor(url: string): string {
 export async function startE2eBrowser(
   clock: ClockPort,
   replaceWaitingCard: (replaced: ReplacedCard) => Promise<unknown>,
+  screen: Pick<OwnerScreenBook, "current">,
 ): Promise<E2eBrowser> {
   const browserEnv = chromiumEnv();
   const home = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-browser-"));
@@ -204,6 +206,7 @@ export async function startE2eBrowser(
     navigationTimeoutMs: 60_000,
     actionTimeoutMs: 5_000,
     timeZone: fixedTimeZone("Asia/Tokyo"),
+    screen,
     settleMs: 200,
     slowAfterMs: 8_000,
     reopenAfterMs: 20_000,

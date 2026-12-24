@@ -10,8 +10,6 @@ import {
   type ApplePushConfiguration,
   type ApplePushEnvironment,
   type CacheAlertConfiguration,
-  DEVELOPER_JUDGEMENT_DEFAULTS,
-  type DeveloperJudgementConfiguration,
   type CapabilityDeploymentConfiguration,
   type ConfigurationPort,
   type ConfiguredCompletionsGenerationModelDescriptor,
@@ -25,9 +23,11 @@ import {
   DEFAULT_HOME_FEED,
   DEFAULT_REVIEW_PREREVIEW,
   DEFAULT_SEARCH_ASK,
+  DEVELOPER_JUDGEMENT_DEFAULTS,
   DEVICE_CONFIGURATION_DEFAULTS,
   DEVICE_HARD_LIMIT_KEYS,
   DEVICE_HARD_LIMITS,
+  type DeveloperJudgementConfiguration,
   type DeviceConfiguration,
   type DeviceHardLimitKey,
   type FileDiffConfiguration,
@@ -1531,10 +1531,9 @@ function parseJudgments(value: unknown): JudgmentsConfiguration {
 
 function parseJudgmentSettings(value: unknown, field: string): JudgmentSettings {
   const input = record(value, field);
-  rejectUnknown(input, ["modelRef", "reasonFirst", "minConfidence", "timeoutMs"], field);
+  rejectUnknown(input, ["modelRef", "minConfidence", "timeoutMs"], field);
   return Object.freeze({
     modelRef: safeReference(input["modelRef"], `${field}.modelRef`),
-    reasonFirst: boolean(input["reasonFirst"], `${field}.reasonFirst`),
     minConfidence: integer(
       input["minConfidence"],
       `${field}.minConfidence`,
