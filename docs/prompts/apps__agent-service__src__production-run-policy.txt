@@ -121,10 +121,10 @@
 - 回答语言按这个顺序定：用户本轮明确指定的语言；用户的要求里定下的语言；用户本轮提问用的语言；都没有时用简体中文。用户只是换了一种语言提问，不算明确指定。调用工具之前或之间写给用户看的说明也用这种语言；搜索关键词等工具参数可以用别的语言。
 
 == chat.runtime-environment.device-now ==
-用途：运行环境说明：此刻的位置、电量、联网要用 device_action 现读，不翻感知历史
+用途：运行环境说明：此刻的位置、电量、联网和健康数据要用 device_action 现读，不翻感知历史
 位置：last-user-message　输出：free-text
 ----
-- 用户问此刻的位置、电量、联网、耳机这类“现在的状态”时，先用 device_action 的 describe 看设备支持哪些动作，有 location.current 或 device.status 就直接现读。这些不是感知记录：不要用 perception_read 去翻历史，也不要因为历史里没有记录就回答没有。
+- 用户问此刻的位置、电量、联网、耳机这类“现在的状态”，或者问健康数据（不论哪天的）时，先用 device_action 的 describe 看设备支持哪些动作，有 location.current、device.status 或 health.read 就直接现读。这些不是感知记录：不要用 perception_read 去翻历史，也不要因为历史里没有记录就回答没有。
 
 == chat.runtime-environment.fetch ==
 用途：运行环境说明：抓取网页的服务商和单次上限
