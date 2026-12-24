@@ -1245,6 +1245,41 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     }
   });
 
+  it("[ADR-0406-D2] counts a long answer by the opening it will show, so the same room holds more old turns, and REVERSE counted whole it holds fewer", async () => {
+    const resource = await fixture(RECALL_DIMENSIONS);
+    const topic = "周末带孩子去陶艺工作室做陶艺";
+    const answer = `${topic}，`.repeat(30);
+    resource.add(
+      Array.from({ length: 6 }, (_, index): Row[] => {
+        const day = `2026-11-${String(index + 1).padStart(2, "0")}`;
+        return [
+          [POTTERY, index * 2 + 1, "owner", "private", `${day}T03:00:00.000Z`, topic],
+          [POTTERY, index * 2 + 2, "agent", "private", `${day}T03:00:05.000Z`, answer],
+        ];
+      }).flat(),
+    );
+    try {
+      await resource.service.indexDue({ ...resource.scope, limit: 50 });
+      const heldBy = async (maximumTokens: number, answerOpeningTokens?: number) =>
+        (
+          await resource.service.recall({
+            ...resource.scope,
+            query: topic,
+            excludeThreadId: null,
+            allowedClassifications: [...ALL],
+            maximumTokens,
+            ...(answerOpeningTokens === undefined ? {} : { answerOpeningTokens }),
+          })
+        ).length;
+      const roomForThreeWhole = 3 * recalledTokens(answer);
+      expect(await heldBy(roomForThreeWhole, Number.POSITIVE_INFINITY)).toBe(3);
+      expect(await heldBy(roomForThreeWhole)).toBe(6);
+      expect(await heldBy(1)).toBe(1);
+    } finally {
+      await resource.repository.close();
+    }
+  });
+
   it("[自动原话] keeps the recalled words within the token budget worked out from the model window", async () => {
     const { resource, ask } = await recallFixture(CONVERSATION_RECALL_BUDGET_PROBE);
     try {
