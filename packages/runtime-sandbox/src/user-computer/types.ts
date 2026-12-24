@@ -190,6 +190,18 @@ export interface UserComputerDrafts {
   ): Promise<UserComputerDraftFile>;
 }
 
+export interface UserComputerRoomInput {
+  readonly drafts: readonly Pick<UserComputerDraftInput, "ownerId" | "draft">[];
+}
+
+export interface UserComputerRoomResult {
+  readonly more: number;
+}
+
+export interface UserComputerRoom {
+  roomForMore(input: UserComputerRoomInput): Promise<UserComputerRoomResult>;
+}
+
 export interface UserComputerProjects {
   keepProjectLine(line: ProjectLine): Promise<{ readonly kept: boolean }>;
   closeProjectLine(line: ProjectLine): Promise<{ readonly closed: boolean }>;

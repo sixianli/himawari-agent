@@ -77,7 +77,12 @@ import {
   startKeptCommand,
   watchKeptCommand,
 } from "./kept-commands.ts";
-import { computerMemoryBytes, decideAdmission, hostAvailableMemoryBytes } from "./memory.ts";
+import {
+  computerMemoryBytes,
+  computersThatFit,
+  decideAdmission,
+  hostAvailableMemoryBytes,
+} from "./memory.ts";
 import {
   copyDisk,
   copyFrozenDisk,
@@ -121,6 +126,9 @@ import {
   type UserComputerLiveStream,
   type UserComputerLiveViews,
   type UserComputerProjects,
+  type UserComputerRoom,
+  type UserComputerRoomInput,
+  type UserComputerRoomResult,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputerStatus,
@@ -345,7 +353,8 @@ export class UserComputerManager
     UserComputerDrafts,
     UserComputerCommands,
     UserComputerProjects,
-    UserComputerDoors
+    UserComputerDoors,
+    UserComputerRoom
 {
   private readonly config: UserComputerConfig;
   private readonly docker: DockerCommand;
@@ -1865,6 +1874,38 @@ export class UserComputerManager
     return promised;
   }
 
+  private async runningComputers(): Promise<readonly Inspected[]> {
+    return (await this.listComputers()).filter((container) => container.State.Running);
+  }
+
+  async roomForMore(input: UserComputerRoomInput): Promise<UserComputerRoomResult> {
+    if (!Array.isArray(input.drafts))
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "drafts");
+    const runs = new Set(
+      input.drafts.map(({ ownerId, draft }) => computerDraftKey(ownerId, draft)),
+    );
+    const running = await this.runningComputers();
+    const usedByBusy = new Map([...runs].map((key) => [key, 0]));
+    const usedByIdleBytes: number[] = [];
+    for (const container of running) {
+      const key = container.Config.Labels?.[LABEL] ?? "";
+      if (!key || isLineKey(key)) continue;
+      const used = (await computerMemoryBytes(container.Id)) ?? 0;
+      if (runs.has(key) || (this.entries.get(key)?.activeCalls ?? 0) > 0) usedByBusy.set(key, used);
+      else usedByIdleBytes.push(used);
+    }
+    return {
+      more: computersThatFit({
+        availableBytes: await this.availableMemoryBytes(),
+        reserveBytes: this.config.admission.reserveBytes,
+        promisedToLinesBytes: await this.promisedToLines(running),
+        computerLimitBytes: this.config.resources.memoryBytes,
+        usedByBusyBytes: [...usedByBusy.values()],
+        usedByIdleBytes,
+      }),
+    };
+  }
+
   private async admit(
     ownerKey: string,
     deadlineMs: number,
@@ -1879,7 +1920,7 @@ export class UserComputerManager
     try {
       const attempts = Math.ceil(this.config.admission.waitMs / this.config.admission.pollMs);
       for (let attempt = 0; ; attempt++) {
-        const started = (await this.listComputers()).filter((container) => container.State.Running);
+        const started = await this.runningComputers();
         const running = started
           .map((container) => container.Config.Labels?.[LABEL] ?? "")
           .filter((key) => key && key !== ownerKey)

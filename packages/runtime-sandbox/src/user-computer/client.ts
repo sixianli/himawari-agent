@@ -24,6 +24,9 @@ import {
   type UserComputerExecResult,
   type UserComputerLiveInput,
   type UserComputerProjects,
+  type UserComputerRoom,
+  type UserComputerRoomInput,
+  type UserComputerRoomResult,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputerStopInput,
@@ -84,6 +87,9 @@ export {
   type UserComputerLiveInput,
   type UserComputerProjectName,
   type UserComputerProjects,
+  type UserComputerRoom,
+  type UserComputerRoomInput,
+  type UserComputerRoomResult,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputerStopInput,
@@ -185,6 +191,11 @@ export type ProjectResult =
   | { readonly closed: boolean }
   | { readonly closed: number };
 
+export interface RoomRequest {
+  readonly method: "room";
+  readonly params: UserComputerRoomInput;
+}
+
 export interface EncodedExecResult {
   readonly exitCode: number;
   readonly stdout: string;
@@ -201,7 +212,8 @@ export type Reply =
         | UserComputerDraftSettleResult
         | DraftChangeResult
         | StopResult
-        | ProjectResult;
+        | ProjectResult
+        | UserComputerRoomResult;
     }
   | {
       readonly ok: false;
@@ -255,6 +267,7 @@ export function readLine(socket: Socket, limit: number): Promise<string> {
 
 const RECONNECT_WINDOW_MS = 60_000;
 const RECONNECT_INTERVAL_MS = 500;
+const ROOM_ANSWER_MS = 10_000;
 
 class ComputerConnectionLost extends UserComputerError {
   readonly sent: boolean;
@@ -292,7 +305,8 @@ export class UserComputerClient
     UserComputerWorkspaces,
     UserComputerDrafts,
     UserComputerCommands,
-    UserComputerProjects
+    UserComputerProjects,
+    UserComputerRoom
 {
   private readonly socketPath: string;
 
@@ -553,6 +567,13 @@ export class UserComputerClient
     };
   }
 
+  async roomForMore(input: UserComputerRoomInput): Promise<UserComputerRoomResult> {
+    return (await this.call(
+      { method: "room", params: input },
+      AbortSignal.timeout(ROOM_ANSWER_MS),
+    )) as UserComputerRoomResult;
+  }
+
   private call(
     request:
       | ExecRequest
@@ -562,7 +583,8 @@ export class UserComputerClient
       | DraftRequest
       | DraftNewsRequest
       | DraftChangeRequest
-      | ProjectRequest,
+      | ProjectRequest
+      | RoomRequest,
     signal?: AbortSignal,
   ): Promise<Extract<Reply, { readonly ok: true }>["result"]> {
     if (signal?.aborted) return Promise.reject(new UserComputerError("COMPUTER_CANCELLED"));

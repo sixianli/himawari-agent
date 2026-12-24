@@ -26,6 +26,7 @@ import {
   type UserComputerDrafts,
   UserComputerError,
   type UserComputerExecResult,
+  type UserComputerRoom,
   type UserComputers,
   type UserComputerWorkspaces,
 } from "@himawari-agent/runtime-sandbox/computers";
@@ -110,6 +111,9 @@ export interface ProductionComputerTools {
   stopRun?(input: { readonly ownerId: string; readonly runId: string }): Promise<void>;
   placeFile?(input: ProductionComputerPlaceInput): Promise<ProductionComputerPlacedFile>;
   computerPath?(hostPath: string): string | null;
+  roomForMore?(
+    runs: readonly { readonly ownerId: string; readonly runId: string }[],
+  ): Promise<number>;
   readonly files?: ProductionComputerFiles;
 }
 
@@ -470,13 +474,14 @@ export function createProductionComputerTools(options: {
   readonly computers: UserComputers &
     UserComputerWorkspaces &
     UserComputerDrafts &
-    Partial<UserComputerCommands>;
+    Partial<UserComputerCommands & UserComputerRoom>;
   readonly runtimeRoot: () => string;
 }): ProductionComputerTools {
   const files = createProductionComputerFiles({ computers: options.computers });
   const { computers } = options;
   const attach = computers.attach?.bind(computers);
   const stopCommand = computers.stopCommand?.bind(computers);
+  const roomForMore = computers.roomForMore?.bind(computers);
   const seeded = new Map<string, Promise<void>>();
   const seed = (ownerId: string, grant: HostDirectoryGrant) => {
     const key = `${ownerId}\0${grant.id}`;
@@ -636,6 +641,18 @@ export function createProductionComputerTools(options: {
       ? {
           stopRun: ({ ownerId, runId }: { readonly ownerId: string; readonly runId: string }) =>
             stopCommand({ ownerId, draft: runId }),
+        }
+      : {}),
+    ...(roomForMore
+      ? {
+          roomForMore: async (
+            runs: readonly { readonly ownerId: string; readonly runId: string }[],
+          ) =>
+            (
+              await roomForMore({
+                drafts: runs.map(({ ownerId, runId }) => ({ ownerId, draft: runId })),
+              })
+            ).more,
         }
       : {}),
   };
