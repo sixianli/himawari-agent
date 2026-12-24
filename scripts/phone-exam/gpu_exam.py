@@ -13,11 +13,10 @@ from recordings import fetch
 HERE = Path(__file__).resolve().parent
 
 
-def stop_if_it_would_cost() -> None:
+def stop_if_it_would_cost(kind: str, cpus: int, memory_gib: int, seconds: int) -> None:
     billing = modal.Workspace.from_context().billing
     month = billing.summary()
-    seconds = GPU["mouthSeconds"] + GPU["earSeconds"] + 2 * GPU["startupSeconds"]
-    planned = most_it_can_cost(dict(billing.rates()), GPU["kind"], seconds)
+    planned = most_it_can_cost(dict(billing.rates()), kind, cpus, memory_gib, seconds)
     used, billed = Decimal(month.metered_cost), Decimal(month.billed_cost)
     print(f"本月已用 {used:.2f} 美元，自付 {billed:.2f}，这次最多 {planned:.2f}", flush=True)
     refused = refusal(used, planned, billed, Decimal(str(GPU["monthlyCapUsd"])))
@@ -43,7 +42,8 @@ def main() -> None:
     options.add_argument("--clips", type=Path, required=True)
     options.add_argument("--out", type=Path, required=True)
     chosen = options.parse_args()
-    stop_if_it_would_cost()
+    seconds = GPU["mouthSeconds"] + GPU["earSeconds"] + 2 * GPU["startupSeconds"]
+    stop_if_it_would_cost(GPU["kind"], 2, 16, seconds)
     sentences = json.loads((HERE / "speaking.json").read_text(encoding="utf-8"))["sentences"]
     clips = list(phone_clips(chosen.clips, fetch(chosen.clips)))
     with modal.enable_output(), app.run():
