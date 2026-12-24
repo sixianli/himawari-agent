@@ -10,7 +10,6 @@ on:
           - listening
           - speaking
           - gpu
-          - amphion
       only:
         description: 只考这个模型（candidates.json 里的名字，留空全考）
         required: false
@@ -27,7 +26,7 @@ defaults:
 jobs:
   plan:
     name: phone-exam/plan
-    if: ${{ github.repository == 'sixianli/himawari-agent' && !contains(fromJSON('["gpu","amphion"]'), inputs.exam) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.exam != 'gpu' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -75,12 +74,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
   gpu:
-    name: phone-exam/${{ inputs.exam }}
-    if: ${{ github.repository == 'sixianli/himawari-agent' && contains(fromJSON('["gpu","amphion"]'), inputs.exam) }}
+    name: phone-exam/gpu
+    if: ${{ github.repository == 'sixianli/himawari-agent' && inputs.exam == 'gpu' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      EXAM: ${{ inputs.exam }}
       OUT: ${{ github.workspace }}/.ci-output/phone-exam
     steps:
       - name: 没有 Modal 凭据就在这里停，有就去掉粘贴时带进来的空白
@@ -102,12 +100,12 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - name: 考（先查送的额度够不够，不够就不开显卡）
-        run: bash scripts/phone-exam/run.sh "$EXAM" chosen "$RUNNER_TEMP/phone-exam" "$OUT"
+        run: bash scripts/phone-exam/run.sh gpu chosen "$RUNNER_TEMP/phone-exam" "$OUT"
       - name: 留下成绩（录音是合成的）
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: phone-exam-${{ inputs.exam }}-${{ github.run_id }}
+          name: phone-exam-gpu-${{ github.run_id }}
           path: .ci-output/phone-exam
           include-hidden-files: true
           if-no-files-found: warn

@@ -1,11 +1,11 @@
 from decimal import Decimal
 
 
-def most_it_can_cost(rates: dict, kind: str, cpus: int, memory_gib: int, seconds: int) -> Decimal:
+def most_it_can_cost(rates: dict, kind: str, seconds: int) -> Decimal:
     hourly = (
         Decimal(rates[f"gpu_hour_cost_{kind.lower()}"])
-        + Decimal(rates["cpu_hour_cost"]) * cpus
-        + Decimal(rates["mem_gib_hour_cost"]) * memory_gib
+        + Decimal(rates["cpu_hour_cost"]) * 2
+        + Decimal(rates["mem_gib_hour_cost"]) * 16
     )
     return hourly * seconds / 3600
 

@@ -42,16 +42,6 @@ if [ "$exam" = gpu ]; then
   exit
 fi
 
-if [ "$exam" = amphion ]; then
-  python3 -m venv "$work/gpu"
-  read -ra packages <<<"$(pick '.tools + " " + .gpu.packages')"
-  "$work/gpu/bin/pip" install --quiet "${packages[@]}"
-  model gpu .listening.haas "$work/haas"
-  "$work/gpu/bin/python" "$here/amphion_exam.py" --clips "$work/clips" \
-    --haas "$work/haas/$(pick .listening.haas.folder)" --out "$out"
-  exit
-fi
-
 read -ra packages <<<"$(pick ".$exam.\"$candidate\".packages")"
 python_with "$candidate" "${packages[@]}"
 model "$candidate" ".$exam.\"$candidate\"" "$work/model"
