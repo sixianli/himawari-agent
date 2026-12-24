@@ -695,11 +695,6 @@ export class RunCoordinator {
       if (activeHandoverPause(storedCheckpoint.checkpoint)) await this.waitForInterruption(attempt);
     }
 
-    if (
-      storedCheckpoint.checkpoint.phase === "awaiting_approval" ||
-      storedCheckpoint.checkpoint.phase === "reconciling_external_result"
-    )
-      await this.dependencies.background?.stop(input.runId);
     if (storedCheckpoint.checkpoint.phase === "awaiting_approval") {
       storedRun = await this.transition(
         input,
@@ -710,6 +705,7 @@ export class RunCoordinator {
       return this.result(storedRun, storedCheckpoint.checkpoint, resumed);
     }
     if (storedCheckpoint.checkpoint.phase === "reconciling_external_result") {
+      await this.dependencies.background?.stop(input.runId);
       this.assertExecutionActive(attempt);
       storedRun = await this.transition(input, storedRun, "reconciling_external_result");
       return this.result(storedRun, storedCheckpoint.checkpoint, resumed);
@@ -1016,8 +1012,9 @@ export class RunCoordinator {
     input: Pick<CancelCoordinatedRunInput, "runId" | "reasonCode">,
     runtimeReason: RuntimeCancelReason | null,
   ): Promise<void> {
-    const resources = this.dependencies.resources;
+    const { resources, background } = this.dependencies;
     const stops: (() => Promise<unknown>)[] = [
+      ...(background ? [() => background.stop(input.runId)] : []),
       ...(runtimeReason === null
         ? []
         : [() => this.dependencies.runtime.cancel(input.runId, runtimeReason)]),
