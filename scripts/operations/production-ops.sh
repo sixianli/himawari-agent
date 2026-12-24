@@ -3383,6 +3383,9 @@ console.log(`OPS_DEVELOPER_PURPOSE_TOKENS ${JSON.stringify(Object.fromEntries(pu
 console.log(`OPS_DEVELOPER_MEMORY_UNDO ${JSON.stringify(all("SELECT kind, count(*) AS batches, sum(undone_at IS NOT NULL) AS undone FROM memory_change_batches WHERE started_at >= ? GROUP BY kind", since))}`);
 for (const call of all("SELECT run_id, tool, outcome, duration_ms AS d, occurred_at AS t FROM tool_call_observations WHERE outcome <> 'succeeded' AND occurred_at >= ? ORDER BY occurred_at", since))
   console.log(`OPS_DEVELOPER_TOOL_NOT_SUCCEEDED ${JSON.stringify({ run: call.run_id.slice(0, 18), tool: call.tool, outcome: call.outcome, d: call.d, t: call.t })}`);
+console.log(`OPS_DEVELOPER_ENDINGS ${JSON.stringify(all("SELECT ending, first_gap AS gap, unchecked_reason AS unchecked, count(*) AS runs, sum(went_on) AS went_on, sum(would_go_on) AS would FROM run_ending_observations WHERE recorded_at >= ? GROUP BY 1, 2, 3 ORDER BY 1, 2, 3", since))}`);
+for (const row of all("SELECT run_id, ending, confidence, steps_succeeded AS ok, steps_failed AS bad, waiting, went_on, would_go_on AS would, first_gap AS gap, unchecked_reason AS unchecked, recorded_at AS t FROM run_ending_observations WHERE recorded_at >= ? AND ending <> 'chat' ORDER BY recorded_at", since))
+  console.log(`OPS_DEVELOPER_ENDING ${JSON.stringify({ run: row.run_id.slice(0, 18), ending: row.ending, confidence: row.confidence, ok: row.ok, bad: row.bad, waiting: row.waiting, went_on: row.went_on, would: row.would, gap: row.gap, unchecked: row.unchecked, t: row.t })}`);
 console.log(`OPS_DEVELOPER_OWNERS ${JSON.stringify(all("SELECT count(DISTINCT owner_id) AS owners FROM runs WHERE created_at >= ?", since))}`);
 JS
   ) 2>&1 | cut -c1-4000

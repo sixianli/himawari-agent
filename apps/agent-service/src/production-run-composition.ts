@@ -23,6 +23,7 @@ import {
   type ProductConfiguration,
   RunAccountReader,
   RunCoordinator,
+  type RunEndingReviewPort,
   RunEndingWords,
   RunExecutionInputService,
   type RunExecutionPolicy,
@@ -145,6 +146,7 @@ export interface ProductionRunCompositionOptions {
   readonly modelOutage?: ModelOutageBreaker;
   readonly externalContent?: Pick<ContextExternalContent, "mark" | "markRunSource" | "read">;
   readonly toolRefusalLimits?: ToolRefusalConfiguration;
+  readonly endings?: RunEndingReviewPort;
   readonly generateTitle?: (
     request: MemoryWorkRequest,
     prompt: string,
@@ -719,6 +721,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(promptBundles ? { promptBundles } : {}),
     ...(options.onHandleTools ? { onHandleTools: options.onHandleTools } : {}),
     account: (runId) => accounts.read(runId),
+    ...(options.endings ? { endings: options.endings } : {}),
     tools: timings.methods(
       options.tools,
       {

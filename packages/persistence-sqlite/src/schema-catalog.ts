@@ -1868,6 +1868,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent deletion",
   ),
   entry(
+    "run_ending_observations",
+    "RunObservationStorePort",
+    "one row per run whose ending was checked: how it stopped, how sure the check was, how many steps worked or failed, how many things were waiting, how often it was sent back to work and why the first time, or why it was not checked; no words",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
     "owner_preferences",
     "OwnerPreferencesStorePort",
     "one row per Agent: the name Himawari calls the owner, the page language, accent color, theme and last chosen model and thinking depth, with a revision, shared by every signed-in device",

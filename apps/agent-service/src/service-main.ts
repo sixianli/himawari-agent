@@ -328,6 +328,7 @@ import { ProductionReminderTools, ProductionReminderWriter } from "./production-
 import { ProductionReviews } from "./production-reviews.js";
 import { createProductionRunComposition } from "./production-run-composition.js";
 import { ProductionRunDispatchLoop } from "./production-run-dispatch-loop.js";
+import { productionRunEndings } from "./production-run-ending.js";
 import {
   createProductionRunMemory,
   embeddingAdmissionDescriptor,
@@ -4568,7 +4569,30 @@ export async function startTenantRuntime(
               now: () => clock.now(),
             })
           : undefined;
+      const endings = productionRunEndings({
+        configuration,
+        judge,
+        threads: repository.threadRepository(),
+        runs: repository.threadRepository(),
+        payloads,
+        protector: recallProtector,
+        source: runSources,
+        inboxRuns,
+        subthreads,
+        account: (runId) => accounts.read(runId),
+        reminders: async () => (await reminderWriter.list()).reminders,
+        commands: (threadId) => tools.background?.waitingFor(threadId) ?? [],
+        store: repository.runObservations(),
+        now: () => clock.now(),
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "run_ending.review_failed",
+            code: stableErrorCode(error),
+          }),
+      });
       runs = createProductionRunComposition({
+        ...(endings ? { endings } : {}),
         searchText: ({ runId }) => inboxSearchTexts.get(runId),
         ...(projects
           ? {

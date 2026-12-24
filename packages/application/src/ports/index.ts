@@ -84,6 +84,7 @@ export * from "./rule-review.js";
 export * from "./run-artifact-registry.js";
 export * from "./run-checkpoints.js";
 export * from "./run-dispatch.js";
+export * from "./run-endings.js";
 export * from "./run-execution-source.js";
 export * from "./run-lifecycle.js";
 export * from "./run-log-retention.js";
