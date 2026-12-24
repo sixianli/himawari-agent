@@ -25,9 +25,9 @@ struct DeveloperVerdictView: View {
         HStack(alignment: .top, spacing: SL.rowGap) {
             RowIcon(icon, statusColor: tint)
             VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                Text(verdict.title).font(.headline).foregroundStyle(Color.hmText)
+                Text(DeveloperFormat.unbroken(verdict.title)).font(.headline).foregroundStyle(Color.hmText)
                 if let detail = verdict.detail {
-                    Text(detail).font(.footnote).foregroundStyle(Color.hmMuted)
+                    Text(DeveloperFormat.unbroken(detail)).font(.footnote).foregroundStyle(Color.hmMuted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -44,14 +44,15 @@ struct DeveloperTilesView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var rows: [[DeveloperTile]] {
-        let width = typeSize.isAccessibilitySize ? 1 : 2
-        return stride(from: 0, to: tiles.count, by: width).map { Array(tiles[$0..<min($0 + width, tiles.count)]) }
+        stride(from: 0, to: tiles.count, by: perRow).map { Array(tiles[$0..<min($0 + perRow, tiles.count)]) }
     }
 
+    private var perRow: Int { typeSize.isAccessibilitySize ? 1 : 2 }
+
     var body: some View {
-        Grid(horizontalSpacing: DeveloperLayout.tileGap, verticalSpacing: DeveloperLayout.tileGap) {
+        VStack(spacing: DeveloperLayout.tileGap) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                GridRow {
+                HStack(alignment: .top, spacing: DeveloperLayout.tileGap) {
                     ForEach(Array(row.enumerated()), id: \.offset) { _, tile in
                         Button { push(tile.open) } label: { DeveloperTileView(tile: tile) }
                             .buttonStyle(DeveloperTileStyle())
@@ -61,7 +62,11 @@ struct DeveloperTilesView: View {
                             .accessibilityAddTraits(.isButton)
                             .accessibilityIdentifier("developer.tile.\(tile.open.screen)")
                     }
+                    ForEach(row.count..<perRow, id: \.self) { _ in
+                        Color.clear.frame(maxWidth: .infinity)
+                    }
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .outsideRowCard()
@@ -221,6 +226,7 @@ struct DeveloperColumnsView: View {
     private func slotLabel(_ slot: String?) -> some View {
         if let index = slot.flatMap(Int.init), columns.columns.indices.contains(index), let label = columns.columns[index].label {
             Text(label)
+                .fixedSize()
                 .fontWeight(columns.columns[index].selected ? .semibold : .regular)
                 .foregroundStyle(columns.columns[index].selected ? Color.hmText : Color.hmMuted)
         }
