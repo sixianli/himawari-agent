@@ -474,6 +474,7 @@ class Exchange implements ModelEgressExchange {
     if (path.endsWith("/responses")) return redactResponses;
     if (path.endsWith("/messages")) return redactAnthropicMessages;
     if (path.endsWith("/embeddings")) return redactEmbeddings;
+    if (path.endsWith("/systemone")) return redactSystemOne;
     return undefined;
   }
 }
@@ -703,6 +704,16 @@ function redactEmbeddings(body: unknown, redactor: TextRedactor): unknown {
       mapArray(input, (item) => redactor.text(item as string, "embedding_input")),
     );
   return refuse("embeddings input is not text");
+}
+
+function redactSystemOne(body: unknown, redactor: TextRedactor): unknown {
+  if (!isRecord(body) || body["state"] === undefined || !isRecord(body["questions"]))
+    return refuse("decision request has an unknown shape");
+  return withField(
+    withField(body, "state", redactor.fields(body["state"], "owner_message")),
+    "questions",
+    maskTree(body["questions"], redactor, "system"),
+  );
 }
 
 function redactedOrRefused(
