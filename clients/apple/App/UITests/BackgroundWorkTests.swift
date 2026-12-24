@@ -61,12 +61,6 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertTrue(own.waitForExistence(timeout: 10), "Himawari's own work is not listed")
         XCTAssertTrue(own.label.contains(himawari), "the row does not say Himawari thought of it: \(own.label)")
         attachScreenshot("background-own-list", app: app)
-        let asked = row("比较三家宠物保险", in: app)
-        XCTAssertTrue(DemoApp.scrollUntilOnScreen(asked, in: app), "the owner's own request is not listed")
-        XCTAssertTrue(asked.label.contains(owner), "the owner's own request is not marked as theirs: \(asked.label)")
-        XCTAssertFalse(asked.label.contains(himawari), "the owner's own request is marked as Himawari's idea")
-        attachScreenshot("background-asked-row", app: app)
-        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(own, in: app), "Himawari's own work is no longer listed")
         own.tap()
         let origin = app.descendants(matching: .any)["subthread.origin"].firstMatch
         XCTAssertTrue(origin.waitForExistence(timeout: 5), "the page does not say what the work is based on")
@@ -80,6 +74,11 @@ final class BackgroundWorkTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { self.row("看航班改了影响什么", in: app).label.contains(SourceText.zh(self.module, "background.tag.stopped")) }, "the stopped work does not show stopped in the list")
         attachScreenshot("background-own-stopped", app: app)
+        let asked = row("比较三家宠物保险", in: app)
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(asked, in: app), "the owner's own request is not listed")
+        XCTAssertTrue(asked.label.contains(owner), "the owner's own request is not marked as theirs: \(asked.label)")
+        XCTAssertFalse(asked.label.contains(himawari), "the owner's own request is marked as Himawari's idea")
+        attachScreenshot("background-asked-row", app: app)
     }
 
     func testFinishedOwnWorkSaysWhetherTheOwnerWasToldAndWhyNot() {
