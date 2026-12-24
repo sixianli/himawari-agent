@@ -152,10 +152,12 @@ struct MainShell: View {
             }
         }
         .sheet(isPresented: $herOpen) {
-            StableContent(key: herSheetKey) { herPage }
-                .equatable()
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+            StableContent(key: herSheetKey) {
+                herPage
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
+            .equatable()
         }
         #if os(iOS)
         .hmCover(isPresented: Binding(get: { listening?.recordingKitOpen ?? false }, set: { listening?.recordingKitOpen = $0 })) {

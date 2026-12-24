@@ -57,7 +57,7 @@ struct FilesPage: View {
                 }
             }
         }
-        .searchable(text: $store.search, prompt: M.filesSearch)
+        .pageSearch(text: $store.search, prompt: M.filesSearch)
         .refreshable { await store.load() }
         .task(id: store.query) {
             if searching { try? await Task.sleep(for: .milliseconds(300)) }

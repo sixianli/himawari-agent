@@ -224,9 +224,10 @@ private struct SheetScrollBench: View {
         }
         .environment(\.listClock, DemoChatFixtures.now)
         .sheet(isPresented: $open) {
-            StableContent(key: page) { sheet }
-                .equatable()
-                .presentationDetents([.large])
+            StableContent(key: page) {
+                sheet.presentationDetents([.large])
+            }
+            .equatable()
         }
         .task {
             try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))

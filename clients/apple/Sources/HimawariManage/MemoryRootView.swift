@@ -65,7 +65,7 @@ public struct MemoryRootView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await store.load() }
-        .searchable(text: $query, prompt: Text(M.searchPrompt))
+        .pageSearch(text: $query, prompt: M.searchPrompt)
         .task(id: Self.trimmed(query)) { await runSearch(Self.trimmed(query)) }
         .task {
             await store.load()

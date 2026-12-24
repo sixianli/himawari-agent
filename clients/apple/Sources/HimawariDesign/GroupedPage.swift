@@ -56,6 +56,14 @@ private struct PageTitle: ViewModifier {
 }
 
 extension View {
+    public func pageSearch(text: Binding<String>, prompt: String) -> some View {
+        #if os(iOS)
+        searchable(text: text, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))
+        #else
+        searchable(text: text, prompt: Text(prompt))
+        #endif
+    }
+
     public func pageBackground() -> some View {
         background(Color.hmPage.ignoresSafeArea())
     }
