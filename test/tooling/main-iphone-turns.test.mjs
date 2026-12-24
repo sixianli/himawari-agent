@@ -368,6 +368,31 @@ describe("有人在等 Mac 就让（ADR 0373 决定 2）", () => {
     expect((await at.take()).id).toBe("part-2");
   });
 
+  it("PR 检查还在判断要不要 Mac 时也先让：12-24 02:50 只差半分钟，编译先拿走了 Mac，滑块修复（运行 51398855328）还在排队", async () => {
+    const scope = (status) => ({
+      id: 158812586645,
+      name: "apple/changes",
+      labels: ["ubuntu-24.04-arm"],
+      status,
+      conclusion: status === "completed" ? "success" : null,
+    });
+    const waitingFor = async (...jobs) => {
+      const hub = github();
+      hub.add(51398855328, "apple.yml", jobs);
+      return (await macQueue({ repo: "o/r", onlyPackages: false, api: hub.api })).waiting;
+    };
+    const { mac } = github();
+    expect(await waitingFor(scope("queued"))).toEqual([51398855328]);
+    expect(await waitingFor(scope("in_progress"))).toEqual([51398855328]);
+    expect(await waitingFor(scope("completed"), mac("apple/iphone", "queued"))).toEqual([
+      51398855328,
+    ]);
+    expect(await waitingFor(scope("completed"), mac("apple/iphone", "in_progress"))).toEqual([]);
+    expect(
+      await waitingFor(scope("completed"), mac("apple/iphone", "completed", "skipped")),
+    ).toEqual([]);
+  });
+
   it("已经派出去、还没开始领的运行算在内，不重复派", async () => {
     const at = world({ parts: [[a], [b], [c]] });
     await built(at);

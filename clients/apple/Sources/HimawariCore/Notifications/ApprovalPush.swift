@@ -27,6 +27,7 @@ public struct HimawariPush: Sendable, Equatable {
     public let kind: String
     public let deviceId: String?
     public let actions: [Action]
+    public let approvalRequestId: String?
     public let vaultRequestId: String?
     public let vaultCodeRequestId: String?
 
@@ -37,6 +38,7 @@ public struct HimawariPush: Sendable, Equatable {
         else { return nil }
         self.kind = kind
         deviceId = body["deviceId"] as? String
+        approvalRequestId = body["approvalRequestId"] as? String
         vaultRequestId = body["vaultRequestId"] as? String
         vaultCodeRequestId = body["vaultCodeRequestId"] as? String
         actions = (body["actions"] as? [[String: Any]] ?? []).compactMap { entry in

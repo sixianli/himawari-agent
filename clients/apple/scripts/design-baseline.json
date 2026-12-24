@@ -260,8 +260,14 @@
   {
     "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
     "code": "page-skeleton",
-    "count": 9,
-    "why": "等同意页和确认页照 ADR 0370 的 PR 1514、1526 重写，它们合入后在 ADR 0385 的后续 PR 里换成 GroupedPage 并删掉这一条"
+    "count": 1,
+    "why": "这是聊天里“要你接手”的卡片，不是一页（等同意页和确认页已换成 GroupedPage）"
+  },
+  {
+    "file": "Sources/HimawariManage/Waiting/WaitingCards.swift",
+    "code": "page-skeleton",
+    "count": 1,
+    "why": "同意卡在聊天里是一张卡片，在等同意页里是 GroupedPage 的一组（ConsentPlace 分开两种）"
   },
   {
     "file": "Sources/HimawariManage/Developer/DeveloperPage.swift",
@@ -280,12 +286,6 @@
     "code": "pressable-button",
     "count": 1,
     "why": "照片和文件的缩略图当按钮（总页最近三样、照片网格共用），系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
-    "code": "empty-before-loaded",
-    "count": 2,
-    "why": "等你同意页正在 PR 1526 整页重写，读完才说“没有”由那个 PR 补上"
   },
   {
     "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",

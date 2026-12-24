@@ -12,8 +12,11 @@
 "approval.open" = "看内容";
 "approval.deny" = "不用";
 "approval.openList" = "在审批列表里看";
+"approval.unread" = "没读出来";
+"approval.partlyUnread" = "有一部分没读出来";
 "approval.confirm" = "同意";
 "approval.why" = "为什么问你";
+"approval.detail" = "要你同意";
 "approval.fields" = "要填进网页的内容";
 "approval.why.rule" = "规则：%@";
 "approval.why.noRule" = "还没有规则允许 Himawari 自己做";

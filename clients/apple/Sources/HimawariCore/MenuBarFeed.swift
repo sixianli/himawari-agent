@@ -31,7 +31,7 @@ public struct HomeItem: Codable, Sendable, Equatable, Identifiable {
 
 public struct HomeSnapshot: Codable, Sendable, Equatable {
     public let items: [HomeItem]
-    public let awaitingCount: Int
+    public let awaitingCount: Int?
     public let revision: String
 
     public var mostPressing: HomeItem? {
