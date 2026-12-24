@@ -566,49 +566,121 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(attempt.buttons["done-action-try"].exists, "the try button stays after handing it over")
     }
 
-    func testTheModelPageMarksOnlyTheChosenModelAndMovesTheMarkOnTap() throws {
-        let app = DemoApp.launch("next-10-her-model")
-        let page = app.collectionViews.firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 10), "the model page has no list")
-        func row(_ name: String) -> XCUIElement {
-            page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-        }
-        let saved = row("DeepSeek V4.1 Flash")
-        let other = row("GLM 5.3 Flash")
-        XCTAssertTrue(saved.waitForExistence(timeout: 5), "the model page has no row for the saved model")
-        XCTAssertTrue(other.exists, "the model page has no row for another model")
-        XCTAssertTrue(saved.isSelected, "the saved model is not marked as chosen")
-        XCTAssertFalse(other.isSelected, "a model that was not chosen is marked as chosen")
-        other.tap()
-        XCTAssertTrue(other.isSelected, "tapping a model did not mark it as chosen")
-        XCTAssertFalse(saved.isSelected, "the old model stayed marked after choosing another")
+    private func modelRow(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
     }
 
-    func testRefusedModelsSitInTheirOwnGroupWithTheReasonAndOpenTheProvidersWords() throws {
+    func testOneTapOnAModelPutsItToUseAndTheStrengthFollowsWhatThatModelHas() throws {
+        let app = DemoApp.launch("next-10-her-model")
+        let saved = modelRow(app, "DeepSeek V4.1 Flash")
+        let other = modelRow(app, "GLM 5.3 Flash")
+        XCTAssertTrue(saved.waitForExistence(timeout: 10), "the model page has no row for the saved model")
+        XCTAssertTrue(saved.isSelected, "the saved model is not marked as chosen")
+        XCTAssertFalse(other.isSelected, "a model that was not chosen is marked as chosen")
+        XCTAssertTrue(app.staticTexts["opencode-go"].exists, "models are not grouped under their provider")
+        XCTAssertFalse(app.navigationBars.buttons["完成"].exists, "choosing a model still needs a second tap on 完成")
+        attachScreenshot("model-page", app: app)
+
+        let strength = app.buttons["model.thinking"]
+        XCTAssertTrue(strength.waitForExistence(timeout: 5), "推理强度 is not on the model page")
+        strength.tap()
+        for level in ["自动", "低", "高", "最高"] {
+            XCTAssertTrue(app.buttons[level].waitForExistence(timeout: 5), "the strength menu lacks \(level)")
+        }
+        XCTAssertFalse(app.buttons["标准"].exists, "the strength menu offers a level this model does not have")
+        XCTAssertFalse(app.buttons["关闭"].exists, "the strength menu offers to turn off thinking this model cannot turn off")
+        attachScreenshot("model-strength-menu", app: app)
+        app.buttons["最高"].tap()
+
+        other.tap()
+        XCTAssertTrue(app.waitFor(5) { other.isSelected && !saved.isSelected }, "tapping a model did not move the mark to it")
+        XCTAssertTrue(app.waitFor(5) { strength.label.contains("高") && !strength.label.contains("最高") }, "a model without 最高 did not fall back to its closest level: \(strength.label)")
+
+        let fixed = modelRow(app, "MiniMax M3")
+        for _ in 0..<3 where !fixed.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        fixed.tap()
+        let cannot = app.descendants(matching: .any)["model.thinking.fixed"].firstMatch
+        for _ in 0..<3 where !cannot.exists { app.collectionViews.firstMatch.swipeDown() }
+        XCTAssertTrue(cannot.waitForExistence(timeout: 5), "a model whose strength cannot be set does not say so")
+        XCTAssertFalse(strength.exists, "a model whose strength cannot be set still offers the menu")
+        attachScreenshot("model-strength-fixed", app: app)
+    }
+
+    func testSearchFindsModelsByNameOrProviderAndSaysWhenNothingMatches() throws {
+        let app = DemoApp.launch("next-10-her-model")
+        XCTAssertTrue(modelRow(app, "DeepSeek V4.1 Flash").waitForExistence(timeout: 10), "the model page has no list")
+        let field = app.searchFields["搜索模型或供应商"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the model page has no search field")
+        field.tap()
+        field.typeText("glm53")
+        let match = modelRow(app, "GLM 5.3 Flash")
+        XCTAssertTrue(app.waitFor(5) { match.exists && !self.modelRow(app, "DeepSeek V4.1 Flash").exists }, "searching glm53 does not leave only GLM 5.3 Flash")
+        XCTAssertFalse(app.staticTexts["没有找到“glm53”"].exists, "a search with a match says nothing was found")
+        attachScreenshot("model-search-found", app: app)
+        field.typeText("x")
+        XCTAssertTrue(app.staticTexts["没有找到“glm53x”"].waitForExistence(timeout: 5), "a search without a match does not say so")
+        XCTAssertFalse(match.exists, "a search without a match still lists a model")
+        attachScreenshot("model-search-nothing", app: app)
+        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(match.waitForExistence(timeout: 5))
+        match.tap()
+        XCTAssertTrue(app.waitFor(5) { match.isSelected && self.modelRow(app, "DeepSeek V4.1 Flash").exists }, "choosing a search result did not put it to use and return to the whole list")
+    }
+
+    func testRefusedModelsAreOneRowThatOpensTheirReasonAndTheProvidersWords() throws {
         let plain = DemoApp.launch("next-10-her-model")
-        XCTAssertTrue(plain.collectionViews.firstMatch.waitForExistence(timeout: 10), "the model page has no list")
-        XCTAssertFalse(plain.staticTexts["暂时用不了"].exists, "a page where every model works shows the unavailable group")
+        XCTAssertTrue(modelRow(plain, "DeepSeek V4.1 Flash").waitForExistence(timeout: 10), "the model page has no list")
+        plain.collectionViews.firstMatch.swipeUp()
+        XCTAssertFalse(plain.buttons["model.refused"].exists, "a page where every model works shows the unavailable row")
+        plain.terminate()
 
         let app = DemoApp.launch("next-10-her-model-refused")
         let page = app.collectionViews.firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10), "the model page has no list")
-        let header = page.staticTexts["暂时用不了"]
-        for _ in 0..<4 where !header.isHittable { page.swipeUp() }
-        XCTAssertTrue(header.waitForExistence(timeout: 5), "refused models have no unavailable group")
-        XCTAssertTrue(page.staticTexts["opencode-go"].exists, "the unavailable group does not name the provider")
-        XCTAssertTrue(page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "供应商拒绝使用")).firstMatch.exists, "the unavailable group does not say why")
-        XCTAssertTrue(page.links["去处理"].exists || page.buttons["去处理"].exists, "the provider's own link is not offered")
-        XCTAssertFalse(page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Kimi K3")).firstMatch.exists, "a refused model is offered as a choice before its group is opened")
-
-        let disclosure = page.buttons["2 个模型"]
-        for _ in 0..<3 where !disclosure.isHittable { page.swipeUp() }
-        disclosure.tap()
-        let refusedRow = page.buttons["model.refused.opencode-go/kimi-k3"]
-        for _ in 0..<3 where !refusedRow.isHittable { page.swipeUp() }
-        XCTAssertTrue(refusedRow.waitForExistence(timeout: 5), "opening the group does not list its models")
-        refusedRow.tap()
+        let entry = app.buttons["model.refused"]
+        for _ in 0..<4 where !entry.isHittable { page.swipeUp() }
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "refused models have no unavailable row")
+        XCTAssertTrue(entry.label.contains("2"), "the unavailable row does not say how many: \(entry.label)")
+        XCTAssertFalse(modelRow(app, "Kimi K3").exists, "a refused model is offered as a choice")
+        attachScreenshot("model-page-with-refused", app: app)
+        entry.tap()
+        XCTAssertTrue(app.navigationBars["暂时用不了"].waitForExistence(timeout: 5), "the unavailable row opens no page")
+        XCTAssertTrue(app.staticTexts["opencode-go"].exists, "the unavailable page does not name the provider")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "供应商拒绝使用")).firstMatch.exists, "the unavailable page does not say why")
+        XCTAssertTrue(app.links["去供应商那里处理"].exists || app.buttons["去供应商那里处理"].exists, "the provider's own link is not offered")
+        attachScreenshot("model-refused-list", app: app)
+        app.buttons["model.refused.opencode-go/kimi-k3"].tap()
         XCTAssertTrue(app.buttons["model.refused.recheck"].waitForExistence(timeout: 5), "tapping a refused model does not open its detail with a recheck button")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "subscription has ended")).firstMatch.exists, "the detail does not show the provider's own words")
+    }
+
+    func testAutomaticNamesTheModelInUseAndOnlyExaminedJobsShowAScore() throws {
+        func text(_ app: XCUIApplication, _ start: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", start)).firstMatch
+        }
+        let untested = DemoApp.launch("next-22-her-model-automatic")
+        XCTAssertTrue(text(untested, "现在用 GLM 5.3 Flash").waitForExistence(timeout: 10), "自动没写出现在用的是谁")
+        let page = untested.collectionViews.firstMatch
+        let jobs = untested.buttons["model.jobs"]
+        for _ in 0..<4 where !jobs.isHittable { page.swipeUp() }
+        jobs.tap()
+        XCTAssertTrue(untested.navigationBars["哪种活用哪个模型"].waitForExistence(timeout: 5), "点不开“哪种活用哪个模型”")
+        XCTAssertTrue(text(untested, "还没考，跟聊天用同一个").waitForExistence(timeout: 5), "没考过的活没写还没考")
+        XCTAssertFalse(text(untested, "道题答对").exists, "没考过的活显示了成绩")
+        attachScreenshot("model-jobs", app: untested)
+        untested.terminate()
+
+        let examined = DemoApp.launch("next-22-her-model-jobs")
+        let title = examined.buttons["model.job.thread-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "考过的活点不开")
+        XCTAssertTrue(title.label.contains("8 道题答对 8 道"), "考过的活没写成绩：\(title.label)")
+        XCTAssertFalse(examined.buttons["model.job.acceptance"].exists, "没考过的活能点开")
+        title.tap()
+        let chosen = examined.descendants(matching: .any)["model.standing.0"].firstMatch
+        XCTAssertTrue(chosen.waitForExistence(timeout: 5), "成绩页没有列出考过的模型")
+        XCTAssertTrue(chosen.isSelected, "成绩页没标出选中的模型")
+        XCTAssertFalse(examined.descendants(matching: .any)["model.standing.1"].firstMatch.isSelected, "没选中的模型也打了勾")
+        XCTAssertTrue(text(examined, "换聊天用的模型重做一次").exists, "没写不合格时怎么办")
     }
 
     func testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt() throws {

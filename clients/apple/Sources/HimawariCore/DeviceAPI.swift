@@ -46,6 +46,10 @@ public final class DeviceAPI: Sendable {
         try decode(ChatModels.self, try await http.send(DeviceRequest(method: "GET", path: "models")))
     }
 
+    public func modelJobs() async throws -> ModelJobs {
+        try decode(ModelJobs.self, try await http.send(DeviceRequest(method: "GET", path: "models/jobs")))
+    }
+
     public func recheckModel(_ modelRef: String) async throws -> ChatModels {
         struct Body: Encodable { let modelRef: String }
         let body = try JSONEncoder().encode(Body(modelRef: modelRef))

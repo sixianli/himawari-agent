@@ -27,6 +27,7 @@ export async function walkOnTheHost(options: {
   readonly journal?: string;
   readonly arguments?: readonly string[];
   readonly release?: string;
+  readonly walkWithinMs?: number;
 }) {
   const { directory } = options;
   const code = path.join(directory, "code");
@@ -35,7 +36,8 @@ export async function walkOnTheHost(options: {
   const operations = path.join(code, "scripts/operations");
   const settingsPath = path.join(operations, "browser-walk", "settings.json");
   const settings = JSON.parse(await readFile(settingsPath, "utf8"));
-  await writeFile(settingsPath, JSON.stringify({ ...settings, popularList: options.popularList }));
+  const { popularList, walkWithinMs = settings.walkWithinMs } = options;
+  await writeFile(settingsPath, JSON.stringify({ ...settings, popularList, walkWithinMs }));
   const serving = path.join(directory, "opt", "releases", "2026-12-22-abcdef0");
   await rm(serving, { recursive: true, force: true });
   await mkdir(path.join(serving, "bin"), { recursive: true });

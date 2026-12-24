@@ -120,6 +120,13 @@ export const RUN_ARTIFACT_KINDS = {
     retention: "run_log",
     reader: SAME_RUN_TOOLS,
   },
+  "runtime-background-invocation": {
+    purpose: "trace",
+    prefix: "runtime-background-invocation:",
+    retention: "run_log",
+    reader: "换了版本或重启后按编号接回还在跑的后台命令（production-runtime-tools.ts）",
+    onlyWhileRunning: true,
+  },
   "runtime-background-management": {
     purpose: "trace",
     prefix: "runtime-background-management:",

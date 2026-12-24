@@ -355,6 +355,8 @@ final class AccessibilityAuditTests: XCTestCase {
         var missing = identities
         var found: [ElementIdentity: CGSize] = [:]
         var drags = 0
+        let bounds = clearBounds(of: app)
+        let strideIsLong = !app.collectionViews["chat.transcript"].firstMatch.exists && bounds.clear.height >= window.height / 2
         func look() -> [String] {
             guard let root = try? app.snapshot() else { return [] }
             let present = sizes(of: missing, in: root, window: window)
@@ -365,7 +367,11 @@ final class AccessibilityAuditTests: XCTestCase {
         var previous = look()
         for contentUp in [true, false] {
             while !missing.isEmpty, Date().timeIntervalSince(start) < largestTextSweepSeconds {
-                DemoApp.drag(app, contentUp: contentUp)
+                if strideIsLong {
+                    DemoApp.dragAlmostAScreen(app, within: bounds.clear, contentUp: contentUp)
+                } else {
+                    DemoApp.drag(app, contentUp: contentUp)
+                }
                 Thread.sleep(forTimeInterval: 0.6)
                 drags += 1
                 let current = look()

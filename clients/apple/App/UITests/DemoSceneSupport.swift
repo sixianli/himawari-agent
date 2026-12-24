@@ -164,6 +164,15 @@ enum DemoApp {
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
+    static func dragAlmostAScreen(_ app: XCUIApplication, within clear: CGRect, contentUp: Bool) {
+        func point(_ share: CGFloat) -> XCUICoordinate {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: clear.midX, dy: clear.minY + clear.height * share))
+        }
+        point(contentUp ? 0.85 : 0.1)
+            .press(forDuration: 0.05, thenDragTo: point(contentUp ? 0.1 : 0.85), withVelocity: .fast, thenHoldForDuration: 0.3)
+    }
+
     static func swipeBackFromTheLeftEdge(_ app: XCUIApplication) {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))

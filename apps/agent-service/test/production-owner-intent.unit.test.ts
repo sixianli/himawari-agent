@@ -1,5 +1,6 @@
 import type { RunExecutionSource } from "@himawari-agent/application";
 import { expect, it } from "vitest";
+import { OutboundContentGate } from "../src/outbound-content-gate.js";
 import { collectOwnerWords, readOutboundContext } from "../src/production-owner-intent.js";
 
 interface Message {
@@ -27,6 +28,7 @@ const message = (sequence: number, text: string, overrides: Partial<Message> = {
 function dependencies(
   messages: readonly Message[],
   later: readonly { readonly messageId: string; readonly came: "joined" | "passed_on" }[] = [],
+  files: Readonly<Record<string, string>> = {},
 ) {
   return {
     ownerId: "owner:a" as never,
@@ -53,6 +55,7 @@ function dependencies(
           .slice(0, limit) as never,
     },
     readText: async (ref: string) => messages.find(({ contentRef }) => contentRef === ref)?.text,
+    readFile: async (ref: string) => files[ref],
   };
 }
 
@@ -216,19 +219,81 @@ it("[ADR-0376] tells the owner's own words apart from a job description Himawari
   const deps = dependencies(messages);
   expect(await readOutboundContext(deps, source(1))).toEqual({
     ownerWords: ["帮我查大阪天气"],
+    given: ["帮我查大阪天气"],
     task: null,
   });
   expect(await readOutboundContext(deps, source(2))).toEqual({
     ownerWords: ["帮我查大阪天气"],
+    given: ["帮我查大阪天气"],
     task: "分身的活：查大阪天气",
   });
   const from = (sourceType: string) => ({ ...source(2), sourceType }) as never;
   expect(await readOutboundContext(deps, from("schedule"))).toEqual({
     ownerWords: [],
+    given: [],
     task: "分身的活：查大阪天气",
   });
   expect(await readOutboundContext(deps, from("external_event"))).toEqual({
     ownerWords: [],
+    given: [],
     task: null,
   });
+});
+
+const POST = "https://x.com/lena_sleep/status/1871234567890?s=46&t=Qz7mWx42LpAb";
+const attached = (ref: string) =>
+  `<file name="x.com" ref="${ref}" bytes="70" kind="text" original=""/>`;
+
+it("[I-261224-vj48] opens an address the owner handed over inside a file without asking, and still stops one the model wrote itself", async () => {
+  const deps = dependencies(
+    [message(1, `总结这个推文\n\n${attached("file:post")}`), message(2, "好的", { role: "agent" })],
+    [],
+    { "file:post": `一条推文\n${POST}`, "file:other": "https://other.example/never-sent" },
+  );
+  const gate = new OutboundContentGate({
+    context: () => readOutboundContext(deps, source(1)),
+    readLocale: async () => "zh-CN",
+  });
+  const judge = (content: string) =>
+    gate.judge({
+      runId: "run:a" as never,
+      outgoing: { kind: "web_address", to: new URL(content).hostname, content },
+    });
+  expect(await judge(POST)).toBe("clear");
+  expect(await judge(`${POST}&note=体检结果`)).toBe("carries");
+  expect(await judge("https://other.example/never-sent")).toBe("carries");
+});
+
+it("[I-261224-vj48] finds an address past the part of a long message that goes to the judge", async () => {
+  const deps = dependencies([message(1, `${"先说说背景。".repeat(400)}\n${POST}`)]);
+  const gate = new OutboundContentGate({
+    context: () => readOutboundContext(deps, source(1)),
+    readLocale: async () => "zh-CN",
+  });
+  const outgoing = { kind: "web_address", to: "x.com", content: POST } as const;
+  expect(await gate.judge({ runId: "run:a" as never, outgoing })).toBe("clear");
+});
+
+it("[I-261224-vj48] sends the words of an attached file to no judge", async () => {
+  const deps = dependencies([message(1, `看看\n\n${attached("file:diary")}`)], [], {
+    "file:diary": "日记：昨天去了医院",
+  });
+  const asked: unknown[] = [];
+  const gate = new OutboundContentGate({
+    judge: {
+      check: {
+        check: async (request) => {
+          asked.push(request);
+          return { verdict: "clean", confidence: 1000 };
+        },
+      },
+      minConfidence: 900,
+    },
+    context: () => readOutboundContext(deps, source(1)),
+    readLocale: async () => "zh-CN",
+  });
+  const outgoing = { kind: "web_address", to: "a.example", content: "https://a.example/" } as const;
+  expect(await gate.judge({ runId: "run:a" as never, outgoing })).toBe("clear");
+  expect(asked).toHaveLength(1);
+  expect(JSON.stringify(asked)).not.toContain("医院");
 });

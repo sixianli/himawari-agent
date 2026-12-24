@@ -41,8 +41,8 @@ class SpeechError extends Error {
   }
 }
 
-const THREADS = 2;
-const HOST_PRIORITY = 10;
+export const SPEECH_THREADS = 2;
+export const SPEECH_HOST_PRIORITY = 10;
 const DOWNLOAD_MS = 600_000;
 const TRANSCRIBE_MS = 300_000;
 
@@ -160,9 +160,13 @@ export class LocalSpeech {
         else reject(new SpeechError(reply?.code ?? "SPEECH_HOST_EXITED"));
       });
       try {
-        if (child.pid !== undefined) setPriority(child.pid, HOST_PRIORITY);
+        if (child.pid !== undefined) setPriority(child.pid, SPEECH_HOST_PRIORITY);
       } catch {}
-      child.send({ directory: this.#directory, threads: THREADS, file } satisfies SpeechRequest);
+      child.send({
+        directory: this.#directory,
+        threads: SPEECH_THREADS,
+        file,
+      } satisfies SpeechRequest);
     });
   }
 }

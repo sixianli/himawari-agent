@@ -10,7 +10,7 @@ export const VERIFICATION_CODE_KEYWORD =
 export const NOT_A_PASSWORD_VALUE =
   /^(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:[T.\d:+\-Z]*)|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|v?\d+(?:\.\d+)+|https?:\/\/\S*|\/\S*|\d?[<>]\S*)$/iu;
 
-const LABEL_SEPARATOR = "(?:[:：=＝]|是|为|為|は|는|은|\\bis)";
+const LABEL_SEPARATOR = "(?:[:：=＝]|(?:是|为|為|は|는|은|\\bis)(?:\\s*[:：=＝])?)";
 const LABEL_CLOSING = "[\"'“‘「*_`(（]*\\s*$";
 const PASSWORD_KEYWORD = new RegExp(PASSWORD_KEYWORDS, "iu");
 const OPEN_PASSWORD_LABEL = new RegExp(

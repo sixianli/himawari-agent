@@ -16,9 +16,16 @@ export interface StuckStopStep {
   readonly waitedMs: number;
 }
 
+export interface FailedStopStep {
+  readonly resource: string;
+  readonly phase: StuckStopStep["phase"];
+  readonly error: unknown;
+}
+
 export interface ProductionServiceLifecycleOptions {
   readonly stopLimitMs?: number;
   readonly onStuck?: (step: StuckStopStep) => void;
+  readonly onFailed?: (step: FailedStopStep) => void;
 }
 
 const STUCK = Symbol("stuck");
@@ -73,6 +80,7 @@ export class ProductionServiceLifecycle {
         try {
           await this.#step(resource, phase, deadline);
         } catch (error) {
+          this.#options.onFailed?.({ resource: resource.name, phase, error });
           failures.push(
             new Error(`SERVICE_RESOURCE_${phase.toUpperCase()}_FAILED:${resource.name}`, {
               cause: error,

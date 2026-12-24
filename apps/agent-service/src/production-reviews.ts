@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type {
   ClockPort,
+  LapsedMainThreadReviews,
   MainThreadReview,
   MainThreadReviewStorePort,
   OwnerTimeZoneReader,
@@ -15,6 +16,7 @@ import {
   REVIEW_BOARD_NONE,
   REVIEW_BOARD_PAUSED,
   REVIEW_BOARD_WHOLE,
+  REVIEW_CARRIED_ON_BASIS,
   REVIEW_DUE_EVENT,
   REVIEW_FOCUS_ABOUT,
   REVIEW_FOCUS_WHOLE,
@@ -129,6 +131,12 @@ function textArgument(value: unknown, limit: number): string {
   return trimmed;
 }
 
+function ownPaceMs(lapsed: LapsedMainThreadReviews): number {
+  const until = lapsed.lastOwnFiredAt ?? lapsed.last.firedAt ?? lapsed.last.dueAt;
+  const span = Date.parse(until) - Date.parse(lapsed.firstCreatedAt);
+  return Math.max(0, span) / Math.max(1, lapsed.ownCount);
+}
+
 export class ProductionReviews {
   readonly #options: ProductionReviewsOptions;
   #inbox: Pick<ProductionInbox, "submit"> | undefined;
@@ -201,6 +209,7 @@ export class ProductionReviews {
     const inbox = this.#inbox;
     if (!inbox) return 0;
     const now = this.#options.clock.now();
+    await this.#carryOn(now);
     const due = await this.#options.store.listDue({ ...this.#scope, now, limit: DUE_BATCH });
     let submitted = 0;
     for (const review of due) {
@@ -224,6 +233,33 @@ export class ProductionReviews {
       submitted += 1;
     }
     return submitted;
+  }
+
+  async #carryOn(now: string): Promise<void> {
+    const lapsed = await this.#options.store.readLapsed(this.#scope);
+    if (!lapsed) return;
+    const { last } = lapsed;
+    const lastWasCarriedOn = last.setBy === "himawari" && last.createdByRunId === null;
+    const nextAt = lastWasCarriedOn
+      ? Date.parse(last.firedAt ?? last.dueAt) + ownPaceMs(lapsed)
+      : Date.parse(now);
+    const key = digest(["carried-on", last.id]);
+    const basisRef = `review-basis:${key}`;
+    await this.#write(
+      basisRef,
+      renderPrompt(REVIEW_CARRIED_ON_BASIS, {
+        last: localTime(last.dueAt, this.#options.timeZone.current()),
+      }),
+    );
+    await this.#options.store.create({
+      ...this.#scope,
+      id: `${REVIEW_ID_PREFIX}${key}`,
+      dueAt: new Date(Math.max(Date.parse(now), nextAt)).toISOString(),
+      aboutRef: lastWasCarriedOn ? null : last.aboutRef,
+      basisRef,
+      createdByRunId: null,
+      now,
+    });
   }
 
   async #event(input: {

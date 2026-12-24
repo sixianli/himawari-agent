@@ -66,6 +66,25 @@ describe("failure isolation", () => {
     isolation.stop();
   });
 
+  it("[ADR-0369] one outage that fails everything running at once does not stop the service; one failure more does", async () => {
+    const isolated: number[] = [];
+    const isolation = new FailureIsolation({
+      sharedResourcesHealthy: async () => undefined,
+      maximumFailures: 4,
+      mostRunsAtOnce: () => 7,
+      windowMs: 60_000,
+      nowMs: () => 0,
+      onIsolated: ({ maximum }) => isolated.push(maximum),
+    });
+    for (let failed = 0; failed < 8; failed += 1)
+      await isolation.isolate(new Error("PROVIDER_DOWN"), "run_execution");
+    expect(isolated).toEqual(Array(8).fill(8));
+    await expect(
+      isolation.isolate(new Error("PROVIDER_DOWN"), "run_execution"),
+    ).rejects.toMatchObject({ code: "ISOLATED_FAILURE_BUDGET_EXHAUSTED" });
+    isolation.stop();
+  });
+
   it("derives the default budget from concurrency and the run deadline, and lets configuration override it", () => {
     expect(
       isolatedFailureBudget({
