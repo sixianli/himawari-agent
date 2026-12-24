@@ -245,9 +245,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "cbb698a059c53c18e55fb52a3167ff4c187db7cb1a5aa741ddaff3f3bb4557b7",
-    "changedIn": "ADR 0397",
-    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+    "sha256": "15ed59b224c39130bb27853b8f62bcf8c1efe47b399be264aee0bc6720da1645",
+    "changedIn": "ADR 0369",
+    "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -1269,6 +1269,11 @@
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
+  "projects.check.made-pull": {
+    "sha256": "c2b194b5bc2aacf09a519c0d1c2f0102716e11c121fe9b99fccca38e8bf47a3c",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
   "projects.check.made-since": {
     "sha256": "ae1f66c0ba0c9480129863293c0b84e5fb56de3db4e946ec303ceda84faddd83",
     "changedIn": "ADR 0366",
@@ -1279,6 +1284,16 @@
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
+  "projects.checks.failed": {
+    "sha256": "92d60f1b9054b888536057be70d84968906029dc15bf6d315731bfb860c185b9",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.checks.not-started": {
+    "sha256": "cc9f045c3224c51262614644d1d04b510f47330803b6767a539d70b9e2bc5fd2",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
   "projects.continue": {
     "sha256": "48b7e9d401b6d1be8f0a99932947b9d5b3c4af9dc060a39e136a767aa645b269",
     "changedIn": "ADR 0366",
@@ -1288,6 +1303,11 @@
     "sha256": "6b32b76da98457dfd1dab27f705d20a70b6c9d9948cde498741082b689348123",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.github": {
+    "sha256": "c208d0d9eb753ea1c1a79ec9d5cbe242457191e10b52ea879b1d81e5ff39ca7a",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：接 GitHub"
   },
   "projects.no-commits": {
     "sha256": "634821f4d0d27597a83527d32572e64dac5bea1b2ad2903b2c5a420bb687fff5",
@@ -1309,6 +1329,16 @@
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
+  "projects.not-checked.checks-never-ended": {
+    "sha256": "1f7359840bc5ed8260935c25e07639aee6a365d083c241dbe1f4a02ce014aeb6",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.not-checked.no-pull": {
+    "sha256": "cb69283aba8b055941f645d7172766579cf5e3811507d02d16f405c211c6ed8a",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
   "projects.not-checked.uncommitted": {
     "sha256": "af50ef401a787cb53b0890731568c9ef24a5419c4e2fc7716c311bc1671c374e",
     "changedIn": "ADR 0366",
@@ -1329,15 +1359,75 @@
     "changedIn": "ADR 0366",
     "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
   },
+  "projects.pull.behind": {
+    "sha256": "1f1a117bb340336eab262825112d4e7154809c7bbb724e74ccdf7f188d865653",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.pull.checks-on-computer": {
+    "sha256": "7c14dc537975b798d94c8cf98737dab1888369c343badc340fc517b0581727c2",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.pull.checks-passed": {
+    "sha256": "1922954d17b277d3085640395980d18e8c0941952af240cc94cc017ba71aa0fc",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.pull.comments": {
+    "sha256": "6ffacdf2dcaf25a46eccaad2b5dda564a30b04baa94faf255a7b8ff14fe61238",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：接 GitHub"
+  },
+  "projects.pull.is-merged": {
+    "sha256": "08cd04a7d5c9fc13173b390237b3b069a48dd8c522675c615b4b279ea1563d0c",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.pull.merged": {
+    "sha256": "6dc9a650a1b71fbbffbe0945dc08ccd64d3199659feba9cec4e84b60a8d6c1d8",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.pull.missing": {
+    "sha256": "f57ceb4bd5aad53022ccbed8df520db0c68df8895a97d1def0e3d4a9887c9392",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.pull.no-checks": {
+    "sha256": "e0ddc60c18224e225ee6f9815d418395cdca6de912260066ca97054bf6d2c4b9",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.requirement.checks-on-computer": {
+    "sha256": "b5794a604f83b70b932ecfc1d5a122c01dc2c03a92b80834162dbf85f88af4c8",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.requirement.honest-checks": {
+    "sha256": "d9efe15be7f9508f36f1944d26ae2e8d778f9f4fbb0e919d21900d93ed30031d",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
   "projects.result.accepted": {
     "sha256": "dbb24605ac806001d848f1bc9b91f98d7c538ddf1a7fb1ee2279bc5a51f0d83b",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
+  "projects.result.checks-stuck": {
+    "sha256": "4468a656e0ba00e92a0bf4358089be74d691af7e699a697527ccf82f784da892",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
   "projects.result.not-checked": {
     "sha256": "c28bef65151e4d6eee3caadb89b8aca9754c3bd4f751e87b44bf6307ed2dc7a3",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.result.pull": {
+    "sha256": "22f257199946e2b591d77386b94ba2c64067825c989c77f254460740f99d3ace",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
   },
   "projects.result.unfinished": {
     "sha256": "a3821471d6de7e1d2302c6a7872bfd244b9bb667d9ad2855c5486665ca21e62e",
@@ -2295,9 +2385,9 @@
     "reason": "Himawari 能从自己的邮箱发信：写信工具多一个邮箱、说明什么时候用谁的邮箱、信末那一行由程序加；退信当成一封来信"
   },
   "tools.manage-project": {
-    "sha256": "2c1c663da8538aa2f09bb283a39f500a1a6f0096fba67439aa59f66b8d2d32df",
+    "sha256": "333509f6dfd4d5ab7d3be999e06260da908022a112fa4ebf942f446cc0df0849",
     "changedIn": "ADR 0366",
-    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
   },
   "tools.memory-forget": {
     "sha256": "0571f7d7da697358c846bd1a41de9ee1b40b3b6c314b6b98e1823501f7878074",
@@ -2335,9 +2425,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.open-subthread": {
-    "sha256": "fdc33185ac641a009bac483d40bf813faac305b7d15ffde1ab2643a4df361589",
-    "changedIn": "ADR 0379",
-    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
+    "sha256": "a1a7d291f5be35cc0b8007eb32470f66d5ad8e0b521a08b0ff3c5e2dc0d62b2a",
+    "changedIn": "ADR 0369",
+    "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
   },
   "tools.owner-tell": {
     "sha256": "003883c3c402e970fe5861093eb06e7a41ad9b71860e564e9d2f8a08edf2df8f",
@@ -2795,9 +2885,9 @@
     "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.result.project.rejected": {
-    "sha256": "3aee718acdc0b558c37df4fad6240ec0ecd7266f8c31617d140bdabcb1de9d73",
+    "sha256": "cdfd10eb2c7146259c155032dab493474cbc9d60a35ff4819f5e8f6a903667bd",
     "changedIn": "ADR 0366",
-    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
   },
   "tools.result.record-proposal-outcome.rejected": {
     "sha256": "85115557fb73aa71300cbd0300412f2e40e5ca481a8d593042b6e3c466c9ed8b",
