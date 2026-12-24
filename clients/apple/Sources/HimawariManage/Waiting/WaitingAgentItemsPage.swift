@@ -44,18 +44,15 @@ struct WaitingAgentItemsPage: View {
     }
 
     private var answers: some View {
-        HStack(spacing: 8) {
-            Button(M.declineAllMemories) { answer(keep: false) }
-                .buttonStyle(.glass)
-                .controlSize(.large)
-                .buttonSizing(.flexible)
-                .accessibilityIdentifier("waiting-agent-decline-all")
+        ButtonPair {
             Button(M.saveSomeMemories(chosen)) { answer(keep: true) }
                 .prominentButton()
-                .controlSize(.large)
-                .buttonSizing(.flexible)
                 .disabled(chosen == 0)
                 .accessibilityIdentifier("waiting-agent-save")
+        } other: {
+            Button(M.declineAllMemories) { answer(keep: false) }
+                .buttonStyle(.glass)
+                .accessibilityIdentifier("waiting-agent-decline-all")
         }
         .disabled(store.busy.contains(agent.id))
         .padding(.horizontal)

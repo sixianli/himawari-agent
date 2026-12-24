@@ -7,6 +7,15 @@
   ],
   "features": [
     {
+      "feature": "同意卡、同意详情页、“请你点一下”卡：两个回答按钮在最大字号下上下排",
+      "scenes": [],
+      "checks": "字号调到最大时，两个按钮上下排、各占一整行，字不会挤成一字一行；平常字号下照旧左右并排，同意在右边",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize",
+        "HimawariUITests/ApprovalsTests/testTheTwoAnswersShareARowAtTheStandardTextSize"
+      ]
+    },
+    {
       "feature": "等你同意：别的 agent 送来的记忆和项目笔记（ADR 0370）",
       "scenes": ["next-15-her-waiting"],
       "checks": "一个 agent 送来的记忆是一张卡，点开逐条列出、默认全选、能去掉几条，按钮数字跟着变；存下后卡没了、“等你同意”的数字减一，“处理过的”里写存下几条、几条没要；点开能撤销，先问再撤，整张卡和数字都回来；项目笔记也是一张卡，点“放进来”后出现在“处理过的”；没有 agent 送东西时一张这样的卡都没有",

@@ -197,6 +197,39 @@ final class ApprovalsTests: XCTestCase {
         }
     }
 
+    func testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize() {
+        let pairs = [
+            ("next-19-chat-held-file", "同意删除", "不要"),
+            ("17-today-more-2-detail", "定好", SourceText.zh(module, "approval.deny")),
+            ("next-20-chat-hand-over-live", "handOver.takeOver", "handOver.decline"),
+        ]
+        for (scene, main, other) in pairs {
+            let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
+            let (yes, no) = (answer(main, in: app), answer(other, in: app))
+            XCTAssertTrue(yes.waitForExistence(timeout: 10) && no.exists, "\(scene) does not show both answers")
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(no, in: app, swipes: 20), "\(scene): “\(other)” can't be scrolled into view")
+            attachScreenshot("\(scene) answers at the largest text size", app: app)
+            let window = app.windows.firstMatch.frame
+            XCTAssertLessThanOrEqual(yes.frame.maxY, no.frame.minY, "\(scene): the two answers share a row: \(yes.frame) \(no.frame)")
+            for button in [yes, no] {
+                XCTAssertGreaterThan(button.frame.width, window.width * 0.7, "\(scene): “\(button.label)” does not take the whole row: \(button.frame)")
+            }
+            app.terminate()
+        }
+    }
+
+    func testTheTwoAnswersShareARowAtTheStandardTextSize() {
+        let app = DemoApp.launch("next-19-chat-held-file")
+        let (yes, no) = (answer("同意删除", in: app), answer("不要", in: app))
+        XCTAssertTrue(yes.waitForExistence(timeout: 10) && no.exists, "the card does not show both answers")
+        XCTAssertEqual(yes.frame.midY, no.frame.midY, accuracy: 1, "the two answers do not share a row: \(yes.frame) \(no.frame)")
+        XCTAssertLessThanOrEqual(no.frame.maxX, yes.frame.minX, "agreeing is not on the right: \(yes.frame) \(no.frame)")
+    }
+
+    private func answer(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@ OR identifier == %@", name, name)).firstMatch
+    }
+
     func testPressingTheLoginButtonWhileTheLivePictureChangesOpensTheLoginForm() {
         let app = DemoApp.launch("next-20-chat-hand-over-live")
         let signIn = app.buttons["handOver.signIn"].firstMatch

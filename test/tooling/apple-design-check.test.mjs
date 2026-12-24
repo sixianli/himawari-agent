@@ -23,6 +23,7 @@ import {
   findPasteboardWrites,
   findPronounViolations,
   findSilentCopies,
+  findSqueezedButtons,
   findSqueezedTiles,
   findStructureViolations,
   findSwallowedFailures,
@@ -1045,6 +1046,36 @@ it("catches a hidden scroller that a mouse brings back next to lazy rows", () =>
         }
         .scrollIndicators(.hidden)`;
   expect(findReturningScrollers(fixedRows, file)).toEqual([]);
+});
+
+it("catches two wide buttons that share one row at every text size", () => {
+  const file = "Sources/HimawariManage/Waiting/WaitingCards.swift";
+  const shipped = `            HStack(spacing: 8) {
+                Button(decline.label, action: decline.action)
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
+                Button(confirm.label, action: confirm.action)
+                    .prominentButton()
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
+            }`;
+  expect(findSqueezedButtons(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["squeezed-buttons", 1],
+  ]);
+  const paired = `            ButtonPair {
+                Button(confirm.label, action: confirm.action).prominentButton()
+            } other: {
+                Button(decline.label, action: decline.action).buttonStyle(.glass)
+            }`;
+  expect(findSqueezedButtons(paired, file)).toEqual([]);
+  expect(findSqueezedButtons(shipped.replace("HStack(spacing: 8)", "VStack"), file)).toEqual([]);
+  const oneWide = `            HStack(spacing: 8) {
+                Image(systemName: "bell")
+                Button("好") {}
+                    .buttonSizing(.flexible)
+            }`;
+  expect(findSqueezedButtons(oneWide, file)).toEqual([]);
 });
 
 it("catches a notice that the second tap puts away at once", () => {

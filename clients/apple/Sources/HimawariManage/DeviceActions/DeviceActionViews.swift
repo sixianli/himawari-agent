@@ -123,7 +123,7 @@ struct HandOverCard: View {
                         .buttonSizing(.flexible)
                         .accessibilityIdentifier("handOver.signIn")
                 }
-                HStack(spacing: 10) {
+                ButtonPair(mainSide: .leading) {
                     Group {
                         if signIn == nil {
                             Button(L.text("handOver.takeOver"), action: takeOver)
@@ -133,13 +133,10 @@ struct HandOverCard: View {
                                 .buttonStyle(.glass)
                         }
                     }
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
                     .accessibilityIdentifier("handOver.takeOver")
+                } other: {
                     Button(L.text("handOver.decline"), action: decline)
                         .buttonStyle(.glass)
-                        .controlSize(.large)
-                        .buttonSizing(.flexible)
                         .accessibilityIdentifier("handOver.decline")
                 }
             }
@@ -488,22 +485,14 @@ public struct ApprovalDetailView: View {
                     if approval.display?.handOver == nil {
                         AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
                     }
-                    HStack(spacing: 8) {
-                        Button(ApprovalWords.decline(approval)) { decide(false) }
-                            .buttonStyle(.glass)
-                            .controlSize(.large)
-                            .buttonSizing(.flexible)
+                    ButtonPair {
                         if let handOver = approval.display?.handOver {
-                            Button(L.text("handOver.takeOver")) { takeOver(handOver) }
-                                .prominentButton()
-                                .controlSize(.large)
-                                .buttonSizing(.flexible)
+                            Button(L.text("handOver.takeOver")) { takeOver(handOver) }.prominentButton()
                         } else {
-                            Button(ApprovalWords.confirm(approval)) { decide(true) }
-                                .prominentButton()
-                                .controlSize(.large)
-                                .buttonSizing(.flexible)
+                            Button(ApprovalWords.confirm(approval)) { decide(true) }.prominentButton()
                         }
+                    } other: {
+                        Button(ApprovalWords.decline(approval)) { decide(false) }.buttonStyle(.glass)
                     }
                 }
                 .disabled(model.busy.contains(approval.id))

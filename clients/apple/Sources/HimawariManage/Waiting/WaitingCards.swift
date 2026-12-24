@@ -20,15 +20,10 @@ struct ConsentCard<Heading: View, Extra: View>: View {
             heading
             extra
             if let notice { FailureNote(notice) }
-            HStack(spacing: 8) {
-                Button(decline.label, action: decline.action)
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
-                Button(confirm.label, action: confirm.action)
-                    .prominentButton()
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
+            ButtonPair {
+                Button(confirm.label, action: confirm.action).prominentButton()
+            } other: {
+                Button(decline.label, action: decline.action).buttonStyle(.glass)
             }
             .disabled(busy)
         }
