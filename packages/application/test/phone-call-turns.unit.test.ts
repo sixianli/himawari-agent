@@ -296,6 +296,16 @@ describe("[ADR-0402] who speaks when on the phone", () => {
     expect(call.ended()).toMatchObject({ endedBy: "himawari", result: { outcome: "ask_owner" } });
   });
 
+  it("asks again when the shop said something but no word was heard, and lets a noise pass", async () => {
+    const call = await opened([]);
+    await call.shop("", { forMs: 200 });
+    await call.pass(3_000);
+    expect(call.lines()).toHaveLength(1);
+    await call.shop("", { sure: false });
+    await call.pass(12_000);
+    expect(call.lines().slice(1)).toEqual([PHONE_SAY_AGAIN.text]);
+  });
+
   it("waits through a hold, asks whether anyone is there, and hangs up only after that stays unanswered", async () => {
     const call = await opened([]);
     await call.pass(19_000);
@@ -329,5 +339,27 @@ describe("[ADR-0402] who speaks when on the phone", () => {
     expect(call.lines()[1]).toBe(PHONE_ASK_OWNER_FIRST.text);
     expect(call.failures).toEqual([new Error("MODEL_DOWN")]);
     expect(call.ended()).toMatchObject({ endedBy: "himawari", result: { outcome: "ask_owner" } });
+  });
+
+  it("apologises and hangs up when the listening machine is gone in the middle of a line", async () => {
+    const call = await opened([{ say: "19時から2名、ハヤシでお願いいたします。", commit: seven }]);
+    await call.shop("19時でしたら空いております。");
+    await call.pass(1_500);
+    call.turns.shopTalking();
+    call.turns.giveUp();
+    await call.pass(10_000);
+    expect(call.lines()[1]).not.toBe("19時から2名、ハヤシでお願いいたします。");
+    expect(call.lines().at(-1)).toBe(PHONE_ASK_OWNER_FIRST.text);
+    expect(call.ended()).toMatchObject({ endedBy: "himawari", result: { outcome: "ask_owner" } });
+  });
+
+  it("hangs up at once when not even the apology can be spoken", async () => {
+    const call = await opened([]);
+    vi.spyOn(call.voice, "say").mockRejectedValue(new Error("PHONE_FRONT_GONE"));
+    call.turns.giveUp();
+    await call.pass(0);
+    expect(call.voice.hungUpAt).not.toBeNull();
+    expect(call.failures).toEqual([new Error("PHONE_FRONT_GONE")]);
+    expect(call.ended()).toMatchObject({ endedBy: "failure" });
   });
 });

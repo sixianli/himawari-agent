@@ -115,3 +115,30 @@ export interface PhoneCallPace {
   readonly asksStillThere: number;
   readonly lastWordsMs: number;
 }
+
+export type PhoneLineEnding = "hung_up" | "busy" | "no_answer" | "refused" | "failed";
+
+export interface PhonePlayed {
+  readonly part: number;
+  readonly whole: boolean;
+}
+
+export interface PhoneLineHandlers {
+  ringing(): void;
+  pickedUp(): void;
+  sound(pcm: Uint8Array): void;
+  ended(ending: PhoneLineEnding): void;
+}
+
+export interface PhoneLine {
+  play(pcm: Uint8Array): Promise<PhonePlayed>;
+  stop(): void;
+  hangUp(): void;
+}
+
+export interface PhoneLinePort {
+  dial(
+    call: { readonly callId: string; readonly number: string },
+    handlers: PhoneLineHandlers,
+  ): Promise<PhoneLine>;
+}

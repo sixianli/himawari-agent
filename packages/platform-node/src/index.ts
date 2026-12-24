@@ -1,6 +1,7 @@
 export * from "./action-hold-hub.js";
 export * from "./app-connections.js";
 export * from "./apple-push-sender.js";
+export * from "./asterisk-phone-line.js";
 export * from "./authenticated-uds-transport.js";
 export * from "./browser-text-payload-reader.js";
 export * from "./browser-thread-files.js";
@@ -37,6 +38,7 @@ export * from "./paired-device-service.js";
 export * from "./payload-protector.js";
 export * from "./payload-uds-transport.js";
 export * from "./perception-service.js";
+export * from "./phone-call-front.js";
 export * from "./public-web-egress.js";
 export * from "./raw-mail.js";
 export * from "./runtime-health.js";

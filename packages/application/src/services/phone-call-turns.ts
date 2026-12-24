@@ -1,4 +1,4 @@
-import type { PhoneLead } from "@himawari-agent/prompt-catalog";
+import { PHONE_NOT_HEARD, type PhoneLead } from "@himawari-agent/prompt-catalog";
 import type {
   PhoneCallPace,
   PhoneShopWords,
@@ -11,7 +11,7 @@ import type {
   PhonePreparedReply,
 } from "./phone-call-conversation.js";
 
-export type PhoneCallEnding = "himawari" | "shop" | "silence";
+export type PhoneCallEnding = "himawari" | "shop" | "silence" | "failure";
 
 export interface PhoneCallOver {
   readonly endedBy: PhoneCallEnding;
@@ -67,6 +67,7 @@ export class PhoneCallTurns {
   #saidAgain = 0;
   #askedStillThere = 0;
   #goodbyes = 0;
+  #givingUp = false;
 
   constructor(options: PhoneCallTurnsOptions) {
     this.#options = options;
@@ -105,7 +106,7 @@ export class PhoneCallTurns {
 
   shopWords({ words, sure }: PhoneShopWords): void {
     this.#transcribing = Math.max(0, this.#transcribing - 1);
-    const heard = words.trim();
+    const heard = words.trim() || (sure ? "" : PHONE_NOT_HEARD.text);
     if (heard) {
       this.#unanswered.push({ words: heard, sure });
       this.#askedStillThere = 0;
@@ -117,6 +118,21 @@ export class PhoneCallTurns {
 
   lineEnded(): void {
     this.#end("shop");
+  }
+
+  giveUp(): void {
+    if (this.#phase === "over" || this.#givingUp) return;
+    this.#givingUp = true;
+    this.#stopTimers();
+    this.#shopIsTalking = false;
+    this.#transcribing = 0;
+    const line = this.#line;
+    if (line?.ends) return;
+    if (line && line.spoken.length > 0) this.#cutOff(line);
+    else {
+      if (line) this.#drop(line);
+      this.#goOn();
+    }
   }
 
   #stopTimers(): void {
@@ -137,11 +153,25 @@ export class PhoneCallTurns {
 
   #goOn(): void {
     if (this.#phase === "over" || this.#shopIsTalking || this.#transcribing > 0) return;
+    if (this.#givingUp) {
+      if (!this.#line) this.#sayGoodbye();
+      return;
+    }
     if (!this.#line && this.#phase === "talking" && this.#unanswered.length > 0) this.#think();
     if (!this.#waited || this.#line?.cut) return;
     if (this.#line) this.#speak(this.#line);
     else if (this.#phase === "greeting") this.#open();
     else this.#listenForSilence();
+  }
+
+  #sayGoodbye(): void {
+    this.#phase = "talking";
+    const line = this.#newLine(this.#unanswered);
+    line.ready = () => ({
+      say: this.#options.conversation.leaveToOwner(joined(line.answers)),
+      end: true,
+    });
+    this.#speak(line);
   }
 
   #open(): void {
@@ -247,7 +277,7 @@ export class PhoneCallTurns {
         if (spoken.some(({ whole }) => !whole)) this.#cutOff(line);
         else if (line.complete) this.#finished(line);
       })
-      .catch(this.#options.onFailure);
+      .catch((error: unknown) => this.#failed(error));
   }
 
   #finished(line: Line): void {
@@ -266,6 +296,11 @@ export class PhoneCallTurns {
     this.#goOn();
   }
 
+  #failed(error: unknown): void {
+    this.#options.onFailure(error);
+    this.#end("failure");
+  }
+
   #drop(line: Line): void {
     line.stop.abort();
     if (this.#line === line) this.#line = null;
@@ -281,11 +316,12 @@ export class PhoneCallTurns {
         this.#line = null;
         this.#goOn();
       })
-      .catch(this.#options.onFailure);
+      .catch((error: unknown) => this.#failed(error));
   }
 
   async #recordCutOff(line: Line): Promise<void> {
-    const heard = (await Promise.all(line.spoken)).map((spoken) => spoken.heard).join("");
+    const spoken = await Promise.allSettled(line.spoken);
+    const heard = spoken.map((one) => (one.status === "fulfilled" ? one.value.heard : "")).join("");
     const { conversation } = this.#options;
     if (line.complete) {
       conversation.cutOff(heard);

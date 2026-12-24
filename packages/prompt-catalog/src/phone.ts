@@ -197,6 +197,15 @@ export const PHONE_SAY_AGAIN = fixedPrompt({
   text: "恐れ入ります、お電話が少し遠いようです。もう一度おっしゃっていただけますでしょうか。",
 });
 
+export const PHONE_NOT_HEARD = fixedPrompt({
+  id: "phone.not-heard",
+  purpose: "店家出了声、但一个字都没听写出来时，放在店家的话的位置，免得当成没人说话",
+  usedBy: ["packages/application/src/services/phone-call-turns.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  text: "（聞き取れない）",
+});
+
 export const PHONE_STILL_THERE = fixedPrompt({
   id: "phone.still-there",
   purpose: "店家很久没出声时，程序放的日语：问对方还在不在",

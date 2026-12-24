@@ -1229,6 +1229,11 @@
     "changedIn": "ADR 0402",
     "reason": "店家很久没出声时程序会问一句，模型要知道这句是程序问的"
   },
+  "phone.not-heard": {
+    "sha256": "dc181fe8ae9072e8624e852442e41d2cca687c2a2d33decfff9477318c5f957c",
+    "changedIn": "ADR 0402",
+    "reason": "店家说了话却一个字都没听出来时，要请对方再说，不能当成没人说话"
+  },
   "phone.not-said": {
     "sha256": "23889a3b5733f4cbcbeee6d2304d30e428388f63354241be1151ea2950a35249",
     "changedIn": "ADR 0402",

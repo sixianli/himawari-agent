@@ -235,7 +235,7 @@ export class PhoneCallConversation {
   }
 
   leaveToOwner(words: string, lead: PhoneLead | null = null): string {
-    this.#shopSaid(words);
+    if (words) this.#shopSaid(words);
     return this.#speak({ lead, say: PHONE_ASK_OWNER_FIRST.text, commit: null, end: "ask_owner" });
   }
 
