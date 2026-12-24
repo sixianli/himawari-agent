@@ -82,6 +82,7 @@ import {
 import { SqliteAutomaticActionReview } from "./sqlite-automatic-action-review.ts";
 import { SqliteCacheKeepaliveOperations } from "./sqlite-cache-keepalive-operations.ts";
 import { SqliteCapabilityInvocationOperations } from "./sqlite-capability-invocation-operations.ts";
+import { SqliteChatAppOperations } from "./sqlite-chat-app-operations.ts";
 import { SqliteConversationTurnOperations } from "./sqlite-conversation-turn-operations.ts";
 import { SqliteCorrectionReviewOperations } from "./sqlite-correction-review-operations.ts";
 import { SqliteDecisionLedgerOperations } from "./sqlite-decision-ledger-operations.ts";
@@ -406,6 +407,7 @@ export class SqliteDurableOperations {
   private readonly mcpMemorySync: SqliteMcpMemorySyncOperations;
   private readonly proactive: SqliteProactiveOperations;
   private readonly appConnections: SqliteAppConnectionOperations;
+  private readonly chatApps: SqliteChatAppOperations;
   private readonly pendingAuthorizations: SqlitePendingAuthorizationOperations;
   private readonly actionLedger: SqliteActionLedgerOperations;
   private readonly developerMetrics: SqliteDeveloperMetricsOperations;
@@ -545,6 +547,7 @@ export class SqliteDurableOperations {
       proactiveSources,
     );
     this.appConnections = new SqliteAppConnectionOperations(database, fail, assertDiskHeadroom);
+    this.chatApps = new SqliteChatAppOperations(database, fail, assertDiskHeadroom);
     this.pendingAuthorizations = new SqlitePendingAuthorizationOperations(
       database,
       fail,
@@ -754,6 +757,7 @@ export class SqliteDurableOperations {
     if (operation.startsWith("mcpMemorySync."))
       return this.mcpMemorySync.execute(operation, payload);
     if (operation.startsWith("proactive.")) return this.proactive.execute(operation, payload);
+    if (operation.startsWith("chatApps.")) return this.chatApps.execute(operation, payload);
     if (operation.startsWith("appConnections."))
       return this.appConnections.execute(operation, payload);
     if (operation.startsWith("pendingAuthorizations."))
@@ -1157,14 +1161,14 @@ export class SqliteDurableOperations {
     now: string,
   ): SqliteStartupRecovery {
     const transaction = this.database.transaction(() => {
-      this.assertCurrentRecoveryAuthority(scope, now);
+      this.assertCurrentRecoveryAuthority(scope);
       this.assertDiskHeadroom();
       return this.recoverStartupInTransaction(now);
     });
     return transaction.immediate();
   }
 
-  private assertCurrentRecoveryAuthority(scope: SqliteRecoveryAuthorityScope, now: string): void {
+  private assertCurrentRecoveryAuthority(scope: SqliteRecoveryAuthorityScope): void {
     if (scope.authority.fencingToken !== scope.authorityLease.fencingToken) {
       this.fail("PORT_NOT_AUTHORITATIVE", "Startup recovery authority fences do not match", {
         deploymentId: scope.authority.deploymentId,
@@ -1183,7 +1187,6 @@ export class SqliteDurableOperations {
           authority_leases.deployment_id AS leaseDeploymentId,
           authority_leases.authority_epoch AS leaseAuthorityEpoch,
           authority_leases.fencing_token AS leaseFencingToken,
-          authority_leases.expires_at AS leaseExpiresAt,
           authority_leases.released_at AS leaseReleasedAt
         FROM deployments
         JOIN authority_leases ON authority_leases.deployment_id = deployments.id
@@ -1201,7 +1204,6 @@ export class SqliteDurableOperations {
           readonly leaseDeploymentId: string;
           readonly leaseAuthorityEpoch: number;
           readonly leaseFencingToken: number;
-          readonly leaseExpiresAt: string;
           readonly leaseReleasedAt: string | null;
         }
       | undefined;
@@ -1217,8 +1219,7 @@ export class SqliteDurableOperations {
       current.leaseDeploymentId !== scope.authority.deploymentId ||
       current.leaseAuthorityEpoch !== scope.authority.authorityEpoch ||
       current.leaseFencingToken !== scope.authorityLease.fencingToken ||
-      current.leaseReleasedAt !== null ||
-      current.leaseExpiresAt <= now
+      current.leaseReleasedAt !== null
     ) {
       this.fail("PORT_NOT_AUTHORITATIVE", "Startup recovery authority is not current", {
         deploymentId: scope.authority.deploymentId,

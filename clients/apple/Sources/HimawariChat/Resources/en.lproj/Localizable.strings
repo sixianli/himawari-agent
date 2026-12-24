@@ -284,6 +284,8 @@
 "chat.file.changes.spoken" = "Changes to “%@”";
 "chat.file.changes.counted" = "Changes to “%@”, %@ lines added, %@ lines removed";
 "chat.file.changes.close" = "Close";
+"chat.from.app" = "From %@";
+"chat.sent.to.app" = "Sent to %@";
 "chat.fileNote.label" = "System note";
 "chat.fileNote.changed" = "This round changed %d files and Himawari didn’t mention it";
 "chat.fileNote.created" = "This round created %d files and Himawari didn’t mention it";
