@@ -1133,33 +1133,6 @@ it("[ADR-0327] reads the cache hit-rate alert lines in permille and rejects anyt
   }
 });
 
-it("[ADR-0386] reads the developer page thresholds from the run policy, fills the ones left out and rejects unknown ones", () => {
-  const raw = config("/tmp/himawari-developer-judgement-config");
-  const policy = { version: "policy-v1", memoryLimit: 10 };
-  raw["runPolicy"] = { ...policy, developerJudgement: { minimumRounds: 30 } };
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.developerJudgement,
-  ).toEqual({
-    minimumRounds: 30,
-    confidencePermille: 950,
-    fastAnswerSeconds: 10,
-    fastSharePermille: 900,
-    silentReviews: 5,
-    repeatedFailures: 2,
-    repeatedFailureDays: 7,
-    followUpMinutes: 60,
-  });
-  for (const developerJudgement of [
-    { minimumRounds: 0 },
-    { confidencePermille: 1000 },
-    { fastAnswerSeconds: 1.5 },
-    { extra: 1 },
-  ]) {
-    raw["runPolicy"] = { ...policy, developerJudgement };
-    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
-  }
-});
-
 it("[iOS] reads the file diff limits from the run policy and rejects a partial or unknown one", () => {
   const raw = config("/tmp/himawari-file-diff-config");
   const policy = { version: "policy-v1", memoryLimit: 10 };

@@ -196,7 +196,7 @@ function textOf(message: AssistantMessage): string {
     .join("");
 }
 
-function pricedCostMicros(
+export function pricedCostMicros(
   usage: AssistantMessage["usage"],
   pricing: ModelInvocationPricing | undefined,
 ): number | undefined {

@@ -69,6 +69,12 @@ export {
   type RuntimeToolCallProgress,
 } from "./pi-runtime-adapter.js";
 export { inspectPiToolBatch } from "./pi-tool-batch-continuation.js";
+export {
+  boundPictureModel,
+  type PictureModel,
+  PiPictureGlance,
+  type PiPictureGlanceOptions,
+} from "./picture-glance.js";
 export { preparePiFileMutation } from "./prepare-file-mutation.js";
 export { type ProviderResponse, readProviderResponse } from "./provider-response-observation.js";
 export {

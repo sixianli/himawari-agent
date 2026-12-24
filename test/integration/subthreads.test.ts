@@ -4324,6 +4324,23 @@ describe("subthreads opened by the main conversation", () => {
     return { run, backlog: () => work.backlog(scope) };
   };
 
+  it("[I-261224-jhvy] titles a round that may be only a password by its own words, without a model", async () => {
+    const f = await fixture({});
+    const main = await f.mainThread.ensure();
+    const said = await f.ownerSays("lone", "hunter2abc9");
+    await f.finish(main, said.runId);
+    const prompts: string[] = [];
+    const { run } = roundTitles(f, async (prompt) => {
+      prompts.push(prompt);
+      return "标题";
+    });
+    await run(said.runId);
+    expect(prompts).toEqual([]);
+    expect(await f.subthreads.rounds([said.runId])).toEqual([
+      { runId: said.runId, title: "hunter2abc9", subthreadCount: 0 },
+    ]);
+  });
+
   it("[ADR-0337] titles every main conversation round with the model, earlier rounds included, and counts each round's subthreads", async () => {
     const f = await fixture({});
     const main = await f.mainThread.ensure();

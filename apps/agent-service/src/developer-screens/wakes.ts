@@ -19,6 +19,7 @@ import {
   TIMER_EVENT_KIND,
 } from "../production-subthreads.js";
 import { TIME_ZONE_CHANGED_EVENT_KIND } from "../production-time-zone-inbox.js";
+import { UNTOLD_RESULTS_EVENT_KIND } from "../production-untold-results.js";
 import { earlierContext, isChat, type ScreenContext, within } from "./context.js";
 import { HOUR_MS } from "./format.js";
 
@@ -40,6 +41,7 @@ export const WAKE_NAMES: Readonly<Record<string, string>> = {
   [MAIN_NOTE_EVENT_KIND]: "后台的活留了话",
   [SUBTHREAD_CONTINUE_EVENT_KIND]: "后台的活接着做",
   [TIMER_EVENT_KIND]: "它定的时间到了",
+  [UNTOLD_RESULTS_EVENT_KIND]: "出错停下，补说已有的结果",
 };
 
 export const SPOKEN: ReadonlySet<string> = new Set([
