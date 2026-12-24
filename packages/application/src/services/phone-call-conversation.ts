@@ -5,7 +5,10 @@ import {
   PHONE_LEAD_ALREADY_SAID,
   PHONE_NO_ANSWER,
   PHONE_NOT_SAID,
+  PHONE_ONE_MOMENT,
   PHONE_OPENING,
+  PHONE_OWNER_SAID_NO,
+  PHONE_OWNER_SAID_YES,
   PHONE_READ_BACK,
   PHONE_REASON,
   PHONE_SAY_AGAIN,
@@ -25,6 +28,7 @@ import type {
   PhoneCallCard,
   PhoneCallJudgePort,
   PhoneCommitment,
+  PhoneOwnerQuestion,
   PhoneTalkMessage,
   PhoneTalkModelPort,
   PhoneTurn,
@@ -51,6 +55,7 @@ export interface PhoneReply {
   readonly end: boolean;
   readonly writtenBy: "model" | "program";
   readonly held: readonly PhoneHeldLine[];
+  readonly askOwner: PhoneOwnerQuestion | null;
 }
 
 export interface PhonePreparedReply {
@@ -68,6 +73,7 @@ export interface PhoneCallConversationOptions {
   readonly card: PhoneCallCard;
   readonly model: PhoneTalkModelPort;
   readonly judge: PhoneCallJudgePort;
+  readonly ownerIsWatching?: () => boolean;
 }
 
 const MAXIMUM_DRAFTS = 2;
@@ -120,8 +126,8 @@ export function phoneCardText(card: PhoneCallCard): string {
 }
 
 function spoken(draft: PhoneDraft): string {
-  const { lead, say, commit, end } = draft;
-  return JSON.stringify({ lead, say, commit, end });
+  const { lead, say, commit, offer, end } = draft;
+  return JSON.stringify({ lead, say, commit, offer, end });
 }
 
 function wholeLine({ lead, say }: PhoneDraft): string {
@@ -134,6 +140,7 @@ export class PhoneCallConversation {
   #conversation: PhoneTurn[] = [];
   #cutOffAfter: string | null = null;
   #agreed: PhoneCommitment | null = null;
+  #ownerAnswered: readonly { readonly offer: PhoneCommitment; readonly yes: boolean }[] = [];
   #readBack = false;
   #booked = false;
   #endedWith: PhoneEnding | null = null;
@@ -151,6 +158,7 @@ export class PhoneCallConversation {
       lead: null,
       say: renderPrompt(PHONE_OPENING, { onBehalfOf, openingRequest }),
       commit: null,
+      offer: null,
       end: null,
     });
   }
@@ -178,7 +186,7 @@ export class PhoneCallConversation {
     sayLeadNow: (lead: PhoneLead) => void = () => undefined,
   ): Promise<PhoneReply> {
     if (this.#conversation.length === 0) throw new Error("PHONE_CALL_NOT_OPEN");
-    this.#shopSaid(words);
+    if (words) this.#shopSaid(words);
     const confirming = this.#shopConfirmed(signal);
     void confirming.catch(() => undefined);
     const held: PhoneHeldLine[] = [];
@@ -222,26 +230,63 @@ export class PhoneCallConversation {
         );
       }
     }
-    if (!accepted) return this.#program({ ...this.#fallback(), lead }, held);
+    const line = accepted ?? { ...this.#fallback(held.at(-1)?.commit ?? null), lead };
+    if (this.#mayAskOwner(line)) return this.#askOwner(line.offer, lead, held);
+    if (!accepted) return this.#program(line, held);
     this.#agreeTo(accepted.commit);
     if (sentBackToConfirm) this.#readBack = true;
     this.#speak(accepted);
-    return { lead, say: accepted.say, end: accepted.end !== null, writtenBy: "model", held };
+    return {
+      lead,
+      say: accepted.say,
+      end: accepted.end !== null,
+      writtenBy: "model",
+      held,
+      askOwner: null,
+    };
+  }
+
+  ownerAnswered(offer: PhoneCommitment, yes: boolean): void {
+    this.#ownerAnswered = [...this.#ownerAnswered, { offer, yes }];
+    this.#messages.push({
+      role: "user",
+      content: yes
+        ? renderPrompt(PHONE_OWNER_SAID_YES, { offer: JSON.stringify(offer) })
+        : PHONE_OWNER_SAID_NO.text,
+    });
   }
 
   askAgain(words: string): string {
     this.#shopSaid(words);
-    return this.#speak({ lead: null, say: PHONE_SAY_AGAIN.text, commit: null, end: null });
+    return this.#speak({
+      lead: null,
+      say: PHONE_SAY_AGAIN.text,
+      commit: null,
+      offer: null,
+      end: null,
+    });
   }
 
   stillThere(): string {
     this.#messages.push({ role: "user", content: PHONE_NO_ANSWER.text });
-    return this.#speak({ lead: null, say: PHONE_STILL_THERE.text, commit: null, end: null });
+    return this.#speak({
+      lead: null,
+      say: PHONE_STILL_THERE.text,
+      commit: null,
+      offer: null,
+      end: null,
+    });
   }
 
   leaveToOwner(words: string, lead: PhoneLead | null = null): string {
     if (words) this.#shopSaid(words);
-    return this.#speak({ lead, say: PHONE_ASK_OWNER_FIRST.text, commit: null, end: "ask_owner" });
+    return this.#speak({
+      lead,
+      say: PHONE_ASK_OWNER_FIRST.text,
+      commit: null,
+      offer: null,
+      end: "ask_owner",
+    });
   }
 
   async lastWords(words: string, signal: AbortSignal): Promise<void> {
@@ -251,7 +296,7 @@ export class PhoneCallConversation {
 
   saidOnlyLead(words: string, lead: PhoneLead, heard: string): void {
     this.#shopSaid(words);
-    this.#speak({ lead, say: "", commit: null, end: null });
+    this.#speak({ lead, say: "", commit: null, offer: null, end: null });
     this.cutOff(heard);
   }
 
@@ -283,6 +328,7 @@ export class PhoneCallConversation {
     this.#conversation = [...other.#conversation];
     this.#cutOffAfter = other.#cutOffAfter;
     this.#agreed = other.#agreed;
+    this.#ownerAnswered = other.#ownerAnswered;
     this.#readBack = other.#readBack;
     this.#booked = other.#booked;
     this.#endedWith = other.#endedWith;
@@ -345,7 +391,7 @@ export class PhoneCallConversation {
   ): Promise<PhoneHoldReason[]> {
     if (!draft) return ["unreadable"];
     if (draft.commit) {
-      const outside = phoneScopeProblems(this.#options.card.mayAgreeTo, draft.commit);
+      const outside = this.#outside(draft.commit);
       if (outside.length > 0) return [...outside];
     }
     try {
@@ -370,6 +416,30 @@ export class PhoneCallConversation {
     }
   }
 
+  #outside(commitment: PhoneCommitment) {
+    const ownerAgrees = this.#ownerAnswered.some(
+      ({ offer, yes }) => yes && samePhoneCommitment(offer, commitment),
+    );
+    return ownerAgrees ? [] : phoneScopeProblems(this.#options.card.mayAgreeTo, commitment);
+  }
+
+  #mayAskOwner(line: PhoneDraft): line is PhoneDraft & { readonly offer: PhoneCommitment } {
+    const { offer, end } = line;
+    if (end !== "ask_owner" || !offer) return false;
+    if (this.#ownerAnswered.some((one) => samePhoneCommitment(one.offer, offer))) return false;
+    return this.#options.ownerIsWatching?.() ?? false;
+  }
+
+  #askOwner(
+    offer: PhoneCommitment,
+    lead: PhoneLead | null,
+    held: readonly PhoneHeldLine[],
+  ): PhoneReply {
+    const shopSaid = this.#conversation.findLast(({ speaker }) => speaker === "shop")?.words ?? "";
+    const line = { lead, say: PHONE_ONE_MOMENT.text, commit: null, offer: null, end: null };
+    return { ...this.#program(line, held), askOwner: { offer, shopSaid } };
+  }
+
   #readBackLine(agreed: PhoneCommitment): PhoneDraft {
     this.#readBack = true;
     return {
@@ -381,19 +451,29 @@ export class PhoneCallConversation {
         bookingName: this.#options.card.bookingName,
       }),
       commit: null,
+      offer: null,
       end: null,
     };
   }
 
-  #fallback(): PhoneDraft {
-    if (this.#booked) return { lead: null, say: PHONE_THANKS.text, commit: null, end: "done" };
+  #fallback(refused: PhoneCommitment | null): PhoneDraft {
+    const line = { lead: null, commit: null, offer: null };
+    if (this.#booked) return { ...line, say: PHONE_THANKS.text, end: "done" };
     if (this.#agreed && !this.#readBack) return this.#readBackLine(this.#agreed);
-    return { lead: null, say: PHONE_ASK_OWNER_FIRST.text, commit: null, end: "ask_owner" };
+    const offer = refused && this.#outside(refused).length > 0 ? refused : null;
+    return { ...line, say: PHONE_ASK_OWNER_FIRST.text, offer, end: "ask_owner" };
   }
 
   #program(line: PhoneDraft, held: readonly PhoneHeldLine[]): PhoneReply {
     this.#speak(line);
-    return { lead: line.lead, say: line.say, end: line.end !== null, writtenBy: "program", held };
+    return {
+      lead: line.lead,
+      say: line.say,
+      end: line.end !== null,
+      writtenBy: "program",
+      held,
+      askOwner: null,
+    };
   }
 
   #speak(line: PhoneDraft): string {

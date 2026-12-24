@@ -90,6 +90,16 @@ export interface PhoneCallJudgePort {
   ): Promise<PhoneConfirmationAnswer>;
 }
 
+export interface PhoneOwnerQuestion {
+  readonly offer: PhoneCommitment;
+  readonly shopSaid: string;
+}
+
+export interface PhoneOwnerPort {
+  watching(): boolean;
+  ask(question: PhoneOwnerQuestion, signal: AbortSignal): Promise<boolean>;
+}
+
 export interface PhoneSpoken {
   readonly heard: string;
   readonly whole: boolean;
@@ -113,6 +123,7 @@ export interface PhoneCallPace {
   readonly firstWordsMs: number;
   readonly silenceMs: number;
   readonly asksStillThere: number;
+  readonly ownerAnswersWithinMs: number;
   readonly lastWordsMs: number;
 }
 

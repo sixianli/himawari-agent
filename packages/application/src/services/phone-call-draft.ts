@@ -8,6 +8,7 @@ export interface PhoneDraft {
   readonly lead: PhoneLead | null;
   readonly say: string;
   readonly commit: PhoneCommitment | null;
+  readonly offer: PhoneCommitment | null;
   readonly end: PhoneEnding | null;
 }
 
@@ -71,7 +72,10 @@ export function parsePhoneDraft(output: string): PhoneDraft | undefined {
   if (typeof say !== "string" || (end === null && (raw["end"] ?? null) !== null)) return undefined;
   const line = say.trim();
   if (line.length === 0 || line.length > MAXIMUM_LINE_LENGTH) return undefined;
-  if (commit === null) return Object.freeze({ lead, say: line, commit: null, end });
+  const offer = end === "ask_owner" ? (parseCommitment(raw["offer"]) ?? null) : null;
+  if (commit === null) return Object.freeze({ lead, say: line, commit: null, offer, end });
   const commitment = parseCommitment(commit);
-  return commitment ? Object.freeze({ lead, say: line, commit: commitment, end }) : undefined;
+  return commitment
+    ? Object.freeze({ lead, say: line, commit: commitment, offer, end })
+    : undefined;
 }

@@ -1244,6 +1244,11 @@
     "changedIn": "ADR 0402",
     "reason": "听完到开口中位 2.3 秒：让模型先写一句固定的开头，马上放出去，趁这时写完并核对后半句"
   },
+  "phone.one-moment": {
+    "sha256": "27023bb377c60675bd06f4da04aafde39d2c95f6b1d1c4a7375986983d299661",
+    "changedIn": "ADR 0402",
+    "reason": "超出范围时先请店家稍等，当场问正在看的用户"
+  },
   "phone.opening": {
     "sha256": "1b81e9a9d9b86633c8ffa93bc9b2a17babc2cde5de1fc19b1920079e901128c4",
     "changedIn": "ADR 0402",
@@ -1253,6 +1258,16 @@
     "sha256": "d5a86163931025d1b3ee817982ae28e55e78181ca2f77891209f99c7ca31cb55",
     "changedIn": "ADR 0402",
     "reason": "卡上给第一句日语配中文意思，点头前能看懂"
+  },
+  "phone.owner-said-no": {
+    "sha256": "eb4b5ad4c0f3b3b0bfef5fb435992d776c6e74ddf1abbad627db326037d1cdc9",
+    "changedIn": "ADR 0402",
+    "reason": "用户当场点了不要，告诉模型回绝"
+  },
+  "phone.owner-said-yes": {
+    "sha256": "820535bae72a06509f28146fa18ba6566029eebbd83fcab730a3df28965fa6c4",
+    "changedIn": "ADR 0402",
+    "reason": "用户当场点了同意，只放行这一个条件"
   },
   "phone.read-back": {
     "sha256": "a1c8770f51ba33133d23f67f12245289adf6ace57782175e6d565b1b3f76859f",
@@ -1300,9 +1315,9 @@
     "reason": "店家很久没出声时不能一直干等，也不能直接挂断"
   },
   "phone.talk-rules": {
-    "sha256": "4f4c7c425d6d01c3444b49bf07709ae9029d13697e7ca9b51c0a472a876cebb2",
+    "sha256": "912398a8a5c3fd3945759eafc713d45828325d428ecba087c008cbe400af5f2a",
     "changedIn": "ADR 0402",
-    "reason": "店家说不接 AI 电话时，要和“满席”“问完了”分开记，以后不再替用户打给这家"
+    "reason": "店家提的条件超出范围时，把它单独写进 offer，好当场问用户；另外单独记下不接 AI 电话的店"
   },
   "phone.thanks": {
     "sha256": "b5549505d5383e9dbc328a4076cda8a3a49b05684d08d7d0cef1cef36230a7e2",

@@ -1,6 +1,8 @@
 import { PHONE_NOT_HEARD, type PhoneLead } from "@himawari-agent/prompt-catalog";
 import type {
   PhoneCallPace,
+  PhoneOwnerPort,
+  PhoneOwnerQuestion,
   PhoneShopWords,
   PhoneSpoken,
   PhoneVoicePort,
@@ -22,12 +24,14 @@ export interface PhoneCallTurnsOptions {
   readonly conversation: PhoneCallConversation;
   readonly voice: PhoneVoicePort;
   readonly pace: PhoneCallPace;
+  readonly owner?: PhoneOwnerPort;
   readonly onFailure: (error: unknown) => void;
 }
 
 interface ProgramLine {
   readonly say: string;
   readonly end: boolean;
+  readonly askOwner?: PhoneOwnerQuestion | null;
 }
 
 interface Line {
@@ -68,6 +72,8 @@ export class PhoneCallTurns {
   #askedStillThere = 0;
   #goodbyes = 0;
   #givingUp = false;
+  #asking: AbortController | null = null;
+  #owed: "reply" | "goodbye" | null = null;
 
   constructor(options: PhoneCallTurnsOptions) {
     this.#options = options;
@@ -123,6 +129,7 @@ export class PhoneCallTurns {
   giveUp(): void {
     if (this.#phase === "over" || this.#givingUp) return;
     this.#givingUp = true;
+    this.#stopAsking();
     this.#stopTimers();
     this.#shopIsTalking = false;
     this.#transcribing = 0;
@@ -157,7 +164,9 @@ export class PhoneCallTurns {
       if (!this.#line) this.#sayGoodbye();
       return;
     }
-    if (!this.#line && this.#phase === "talking" && this.#unanswered.length > 0) this.#think();
+    if (this.#asking) return;
+    const owesReply = this.#unanswered.length > 0 || this.#owed !== null;
+    if (!this.#line && this.#phase === "talking" && owesReply) this.#think();
     if (!this.#waited || this.#line?.cut) return;
     if (this.#line) this.#speak(this.#line);
     else if (this.#phase === "greeting") this.#open();
@@ -215,6 +224,10 @@ export class PhoneCallTurns {
     const { conversation, onFailure } = this.#options;
     const line = this.#newLine(this.#unanswered);
     const words = joined(line.answers);
+    if (this.#owed === "goodbye") {
+      line.ready = () => ({ say: conversation.leaveToOwner(words), end: true });
+      return;
+    }
     if (line.answers.some(({ sure }) => !sure)) {
       line.ready = () => this.#askAgain(words);
       return;
@@ -257,11 +270,45 @@ export class PhoneCallTurns {
     if (line.complete) return;
     if (line.lead && line.spoken.length === 0) this.#play(line, line.lead);
     if (!line.ready) return;
-    const { say, end } = line.ready();
+    const { say, end, askOwner } = line.ready();
     this.#forgetAnswered(line);
+    this.#owed = null;
     line.complete = true;
     line.ends = end;
     this.#play(line, say);
+    if (askOwner) this.#ask(askOwner);
+  }
+
+  #ask(question: PhoneOwnerQuestion): void {
+    const { owner, pace, conversation, onFailure } = this.#options;
+    if (!owner) throw new Error("PHONE_NOBODY_TO_ASK");
+    const asking = new AbortController();
+    this.#asking = asking;
+    const { signal } = asking;
+    const tooLate = setTimeout(() => asking.abort(), pace.ownerAnswersWithinMs);
+    const noAnswer = new Promise<null>((resolve) => {
+      signal.addEventListener("abort", () => resolve(null), { once: true });
+    });
+    Promise.race([owner.ask(question, signal), noAnswer])
+      .catch((error: unknown) => {
+        if (!signal.aborted) onFailure(error);
+        return null;
+      })
+      .then((yes) => {
+        clearTimeout(tooLate);
+        if (this.#asking !== asking) return;
+        this.#asking = null;
+        this.#owed = yes === null ? "goodbye" : "reply";
+        if (yes !== null) conversation.ownerAnswered(question.offer, yes);
+        this.#goOn();
+      })
+      .catch((error: unknown) => this.#failed(error));
+  }
+
+  #stopAsking(): void {
+    const asking = this.#asking;
+    this.#asking = null;
+    asking?.abort();
   }
 
   #forgetAnswered(line: Line): void {
@@ -336,6 +383,7 @@ export class PhoneCallTurns {
     if (this.#phase === "over") return;
     this.#phase = "over";
     this.#stopTimers();
+    this.#stopAsking();
     this.#wrapUp(endedBy)
       .catch(this.#options.onFailure)
       .finally(() => this.#finish({ endedBy, result: this.#options.conversation.result() }));

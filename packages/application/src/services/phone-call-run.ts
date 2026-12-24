@@ -1,6 +1,7 @@
 import {
   PHONE_ASK_OWNER_FIRST,
   PHONE_LEADS,
+  PHONE_ONE_MOMENT,
   PHONE_SAY_AGAIN,
   PHONE_STILL_THERE,
   PHONE_THANKS,
@@ -13,6 +14,7 @@ import type {
   PhoneLine,
   PhoneLineEnding,
   PhoneLinePort,
+  PhoneOwnerPort,
   PhoneTalkModelPort,
 } from "../ports/phone-call.js";
 import { PhoneCallConversation } from "./phone-call-conversation.js";
@@ -21,6 +23,7 @@ import { type PhoneCallOver, PhoneCallTurns } from "./phone-call-turns.js";
 const FIXED_PHRASES = Object.freeze([
   ...PHONE_LEADS,
   PHONE_ASK_OWNER_FIRST.text,
+  PHONE_ONE_MOMENT.text,
   PHONE_SAY_AGAIN.text,
   PHONE_STILL_THERE.text,
   PHONE_THANKS.text,
@@ -49,13 +52,19 @@ export interface PhoneCallRequest {
   readonly card: PhoneCallCard;
   readonly signal: AbortSignal;
   readonly onStage: (stage: PhoneCallStage) => void;
+  readonly owner?: PhoneOwnerPort;
 }
 
 export async function runPhoneCall(
   { fronts, lines, model, judge, pace, onFailure }: PhoneCallRunOptions,
-  { callId, number, card, signal, onStage }: PhoneCallRequest,
+  { callId, number, card, signal, onStage, owner }: PhoneCallRequest,
 ): Promise<PhoneCallReport> {
-  const conversation = new PhoneCallConversation({ card, model, judge });
+  const conversation = new PhoneCallConversation({
+    card,
+    model,
+    judge,
+    ownerIsWatching: () => owner?.watching() ?? false,
+  });
   let turns: PhoneCallTurns | null = null;
   let line: PhoneLine | null = null;
   let frontIsGone = false;
@@ -102,7 +111,13 @@ export async function runPhoneCall(
       {
         ringing: () => onStage("ringing"),
         pickedUp: () => {
-          turns = new PhoneCallTurns({ conversation, voice: front, pace, onFailure });
+          turns = new PhoneCallTurns({
+            conversation,
+            voice: front,
+            pace,
+            onFailure,
+            ...(owner ? { owner } : {}),
+          });
           settle(turns);
         },
         sound: (pcm) => {

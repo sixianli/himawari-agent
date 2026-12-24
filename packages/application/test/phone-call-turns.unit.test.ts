@@ -1,5 +1,6 @@
 import {
   PHONE_ASK_OWNER_FIRST,
+  PHONE_ONE_MOMENT,
   PHONE_SAY_AGAIN,
   PHONE_STILL_THERE,
 } from "@himawari-agent/prompt-catalog";
@@ -11,6 +12,8 @@ import {
   type PhoneCallOver,
   PhoneCallTurns,
   type PhoneCommitment,
+  type PhoneOwnerPort,
+  type PhoneOwnerQuestion,
   type PhoneSpoken,
   type PhoneTalkMessage,
   type PhoneVoicePort,
@@ -47,6 +50,7 @@ const pace = {
   firstWordsMs: 2_000,
   silenceMs: 20_000,
   asksStillThere: 2,
+  ownerAnswersWithinMs: 20_000,
   lastWordsMs: 2_000,
 };
 
@@ -91,6 +95,7 @@ interface Written {
   readonly lead?: string;
   readonly say: string;
   readonly commit?: PhoneCommitment;
+  readonly offer?: PhoneCommitment;
   readonly end?: "done" | "ask_owner";
   readonly leadAfterMs?: number;
   readonly wholeAfterMs?: number;
@@ -108,7 +113,7 @@ const judge: PhoneCallJudgePort = {
   }),
 };
 
-function pickedUpWith(outputs: readonly (Written | Error)[]) {
+function pickedUpWith(outputs: readonly (Written | Error)[], owner?: PhoneOwnerPort) {
   const left = [...outputs];
   const asked: { readonly messages: readonly PhoneTalkMessage[]; readonly signal: AbortSignal }[] =
     [];
@@ -117,19 +122,20 @@ function pickedUpWith(outputs: readonly (Written | Error)[]) {
   const conversation = new PhoneCallConversation({
     card,
     judge,
+    ownerIsWatching: () => owner?.watching() ?? false,
     model: {
       next: async ({ messages }, signal, soFar) => {
         asked.push({ messages: [...messages], signal });
         const answer = left.shift();
         if (!answer || answer instanceof Error) throw answer ?? new Error("MODEL_SCRIPT_EMPTY");
-        const { lead = null, say, commit = null, end = null } = answer;
+        const { lead = null, say, commit = null, offer = null, end = null } = answer;
         const { leadAfterMs = 300, wholeAfterMs = 800 } = answer;
         await vi.advanceTimersByTimeAsync(0);
         await new Promise((resolve) => setTimeout(resolve, leadAfterMs));
         soFar(`{"lead":${JSON.stringify(lead)},`);
         await new Promise((resolve) => setTimeout(resolve, wholeAfterMs - leadAfterMs));
         signal.throwIfAborted();
-        return JSON.stringify({ lead, say, commit, end });
+        return JSON.stringify({ lead, say, commit, offer, end });
       },
     },
   });
@@ -138,13 +144,18 @@ function pickedUpWith(outputs: readonly (Written | Error)[]) {
     voice,
     pace,
     onFailure: (error) => failures.push(error),
+    ...(owner ? { owner } : {}),
   });
   let ended: PhoneCallOver | null = null;
   void turns.over.then((over) => {
     ended = over;
   });
   turns.pickedUp();
-  const pass = (milliseconds: number) => vi.advanceTimersByTimeAsync(milliseconds);
+  const pass = async (milliseconds: number) => {
+    const until = Date.now() + milliseconds;
+    do await vi.advanceTimersByTimeAsync(Math.min(100, until - Date.now()));
+    while (Date.now() < until);
+  };
   const shop = async (words: string, options: { sure?: boolean; forMs?: number } = {}) => {
     turns.shopTalking();
     await pass(options.forMs ?? 1_000);
@@ -166,8 +177,8 @@ function pickedUpWith(outputs: readonly (Written | Error)[]) {
   };
 }
 
-async function opened(outputs: readonly (Written | Error)[]) {
-  const call = pickedUpWith(outputs);
+async function opened(outputs: readonly (Written | Error)[], owner?: PhoneOwnerPort) {
+  const call = pickedUpWith(outputs, owner);
   await call.shop("はい、鮨みなとでございます。");
   await call.pass(15_000);
   expect(call.lines()).toHaveLength(1);
@@ -361,5 +372,126 @@ describe("[ADR-0402] who speaks when on the phone", () => {
     expect(call.voice.hungUpAt).not.toBeNull();
     expect(call.failures).toEqual([new Error("PHONE_FRONT_GONE")]);
     expect(call.ended()).toMatchObject({ endedBy: "failure" });
+  });
+});
+
+describe("[ADR-0402] asking the owner in the middle of the call", () => {
+  const late: PhoneCommitment = { ...seven, time: "20:30" };
+  const outOfRange: Written = {
+    say: "本人に確認して、改めてお電話いたします。失礼いたします。",
+    offer: late,
+    end: "ask_owner",
+  };
+  const takesIt: Written = {
+    say: "お待たせいたしました。20時半から2名でお願いいたします。",
+    commit: late,
+  };
+
+  function ownerWho(watching = true) {
+    const questions: PhoneOwnerQuestion[] = [];
+    let answer: (yes: boolean) => void = () => undefined;
+    const owner: PhoneOwnerPort = {
+      watching: () => watching,
+      ask: (question) => {
+        questions.push(question);
+        return new Promise((resolve) => {
+          answer = resolve;
+        });
+      },
+    };
+    return { owner, questions, answer: (yes: boolean) => answer(yes) };
+  }
+
+  it("keeps the shop waiting, and takes what the owner agreed to and nothing else", async () => {
+    const { owner, questions, answer } = ownerWho();
+    const elsewhere: Written = { ...takesIt, commit: { ...late, time: "21:00" } };
+    const call = await opened([outOfRange, elsewhere, takesIt], owner);
+    await call.shop("19時は満席で、20時半なら空いております。");
+    await call.pass(8_000);
+    expect(call.lines().slice(1)).toEqual([PHONE_ONE_MOMENT.text]);
+    expect(questions).toEqual([
+      { offer: late, shopSaid: "19時は満席で、20時半なら空いております。" },
+    ]);
+    answer(true);
+    await call.pass(12_000);
+    expect(call.asked[1]?.messages.at(-1)?.content).toContain('"time":"20:30"');
+    expect(call.lines().slice(2)).toEqual([takesIt.say]);
+    await call.shop("20時半、2名様、承りました。");
+    call.turns.lineEnded();
+    await call.pass(5_000);
+    expect(call.ended()?.result).toMatchObject({ outcome: "booked", agreed: late });
+    expect(call.failures).toEqual([]);
+  });
+
+  it("also asks when the model tried to take it by itself and was held back twice", async () => {
+    const { owner, questions } = ownerWho();
+    const call = await opened([takesIt, takesIt], owner);
+    await call.shop("20時半なら空いております。");
+    await call.pass(8_000);
+    expect(call.lines().slice(1)).toEqual([PHONE_ONE_MOMENT.text]);
+    expect(questions).toMatchObject([{ offer: late }]);
+  });
+
+  it("says it will call back and hangs up when the owner does not answer in time", async () => {
+    const { owner, answer } = ownerWho();
+    const call = await opened([outOfRange], owner);
+    await call.shop("20時半なら空いております。");
+    await call.pass(pace.ownerAnswersWithinMs);
+    expect(call.ended()).toBeNull();
+    await call.pass(10_000);
+    answer(true);
+    await call.pass(1_000);
+    expect(call.lines().slice(1)).toEqual([PHONE_ONE_MOMENT.text, PHONE_ASK_OWNER_FIRST.text]);
+    expect(call.ended()).toMatchObject({
+      endedBy: "himawari",
+      result: { outcome: "ask_owner", agreed: null },
+    });
+  });
+
+  it("does not take it after a no, however often the model tries", async () => {
+    const { owner, questions, answer } = ownerWho();
+    const call = await opened([outOfRange, takesIt, takesIt], owner);
+    await call.shop("20時半なら空いております。");
+    await call.pass(5_000);
+    answer(false);
+    await call.pass(15_000);
+    expect(questions).toHaveLength(1);
+    expect(call.lines().slice(1)).toEqual([PHONE_ONE_MOMENT.text, PHONE_ASK_OWNER_FIRST.text]);
+    expect(call.ended()?.result).toMatchObject({ outcome: "ask_owner", agreed: null });
+  });
+
+  it("waits for the owner even when the shop says something meanwhile, then answers both", async () => {
+    const { owner, answer } = ownerWho();
+    const call = await opened([outOfRange, takesIt], owner);
+    await call.shop("20時半なら空いております。");
+    await call.pass(5_000);
+    await call.shop("お席はカウンターになります。");
+    await call.pass(3_000);
+    expect(call.asked).toHaveLength(1);
+    answer(true);
+    await call.pass(10_000);
+    expect(call.asked[1]?.messages.at(-1)?.content).toContain("カウンター");
+    expect(call.lines().at(-1)).toBe(takesIt.say);
+  });
+
+  it("does not keep the shop waiting when nobody is watching", async () => {
+    const { owner, questions } = ownerWho(false);
+    const call = await opened([outOfRange], owner);
+    await call.shop("20時半なら空いております。");
+    await call.pass(10_000);
+    expect(questions).toEqual([]);
+    expect(call.lines().slice(1)).toEqual([outOfRange.say]);
+    expect(call.ended()?.result.outcome).toBe("ask_owner");
+  });
+
+  it("apologises at once when the owner hangs up instead of answering", async () => {
+    const { owner } = ownerWho();
+    const call = await opened([outOfRange], owner);
+    await call.shop("20時半なら空いております。");
+    await call.pass(5_000);
+    call.turns.giveUp();
+    await call.pass(5_000);
+    expect(call.lines().at(-1)).toBe(PHONE_ASK_OWNER_FIRST.text);
+    expect(call.ended()?.endedBy).toBe("himawari");
   });
 });

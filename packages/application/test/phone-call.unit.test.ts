@@ -110,12 +110,14 @@ describe("[ADR-0402] what may be agreed on the phone", () => {
       lead: null,
       say: "はい。",
       commit: seven,
+      offer: null,
       end: null,
     });
     expect(parsePhoneDraft('{"say":"少々お待ちください。"}')).toEqual({
       lead: null,
       say: "少々お待ちください。",
       commit: null,
+      offer: null,
       end: null,
     });
     expect(parsePhoneDraft('{"say":"失礼いたします。","end":true}')).toBeUndefined();

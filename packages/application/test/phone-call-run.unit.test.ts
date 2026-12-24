@@ -28,6 +28,7 @@ const pace = {
   firstWordsMs: 0,
   silenceMs: 60_000,
   asksStillThere: 1,
+  ownerAnswersWithinMs: 20_000,
   lastWordsMs: 10,
 };
 
