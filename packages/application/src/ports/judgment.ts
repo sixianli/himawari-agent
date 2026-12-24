@@ -5,6 +5,7 @@ export const JUDGMENT_KINDS = Object.freeze([
   "outboundContent",
   "webRequest",
   "importDuplicate",
+  "voiceSight",
   "phoneAgreement",
   "phoneFacts",
   "phoneConfirmation",
