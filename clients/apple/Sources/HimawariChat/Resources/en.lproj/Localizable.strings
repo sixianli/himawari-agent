@@ -137,6 +137,12 @@
 "background.exchange.result" = "Result";
 "background.exchange.budget" = "Needs more budget";
 "background.exchange.resultBoard" = "Result board";
+"background.startedBy.owner" = "You asked";
+"background.startedBy.himawari" = "Himawari’s idea";
+"background.own.basis" = "Based on: %@";
+"background.own.result" = "Result";
+"background.own.told" = "Told you in the chat";
+"background.own.keptQuiet" = "Didn’t bother you";
 "background.readOnly" = "Read only. Talk to Himawari in the main chat and Himawari will pass it on.";
 "chat.bubble.her" = "Himawari said";
 "chat.bubble.owner" = "You said";
