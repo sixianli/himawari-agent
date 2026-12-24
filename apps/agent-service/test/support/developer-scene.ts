@@ -501,6 +501,7 @@ export async function developerWorld(now: string) {
 
   return {
     scene,
+    stateRoot,
     close: async () => {
       database.close();
       await repository.close();
