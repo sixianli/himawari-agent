@@ -6,6 +6,7 @@ import type {
   AssistantMessageEvent,
   AssistantMessageEventStream,
   CacheRetention,
+  ClassifierModel,
   Context,
   Message,
   Model,
@@ -161,6 +162,7 @@ import { createPiOperationsFromGovernedHostPort } from "./governed-host-operatio
 import { lastSummaryId } from "./history-kept-since.js";
 import { planIdleCompaction, requestAfterCompaction } from "./idle-compaction.js";
 import { memorySnapshotAfterCompaction, splitMemorySnapshot } from "./memory-snapshot-block.js";
+import { leastThinkingLevel } from "./model-presentation.js";
 import { himawariBuiltinToolText } from "./pi-builtin-tool-text.js";
 import { nativeHistoryMessages } from "./pi-native-history.js";
 import {
@@ -333,6 +335,15 @@ export interface ModelResponse extends ProviderResponse {
 
 export interface PiModelBindingPort {
   resolve(modelRef: string): Promise<PiModelBinding>;
+}
+
+export interface PiClassifierBinding {
+  readonly model: ClassifierModel<"typesafe-system-one">;
+  readonly resolveSecret: () => Promise<string>;
+}
+
+export interface PiClassifierBindingPort {
+  resolveClassifier(modelRef: string): Promise<PiClassifierBinding>;
 }
 
 export interface AuthorizedPiResources {
@@ -2296,8 +2307,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         startOn === undefined
           ? {
               ...request,
-              thinkingLevel:
-                request.thinkingLevel ?? getSupportedThinkingLevels(binding.model)[0] ?? "off",
+              thinkingLevel: request.thinkingLevel ?? leastThinkingLevel(binding.model),
             }
           : {
               ...request,

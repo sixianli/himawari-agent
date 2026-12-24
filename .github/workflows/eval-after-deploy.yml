@@ -125,3 +125,47 @@ jobs:
       - name: 清掉钥匙
         if: ${{ always() }}
         run: rm -rf ~/.ssh
+  judges:
+    name: judges/after-deploy
+    if: ${{ github.repository == 'sixianli/himawari-agent' && github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: production
+    steps:
+      - name: 装好 SSH 钥匙并固定服务器指纹
+        env:
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_HOST: ${{ vars.PROD_HOST }}
+          PROD_HOST_KEY: ${{ vars.PROD_HOST_KEY }}
+        run: |
+          [ -n "$PROD_SSH_KEY" ] && [ -n "$PROD_HOST" ] && [ -n "$PROD_HOST_KEY" ] || { echo "::error::production 环境缺部署钥匙"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$PROD_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s %s\n' "$PROD_HOST" "$PROD_HOST_KEY" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<CONFIG
+          Host *
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+          CONFIG
+          chmod 600 ~/.ssh/config
+      - name: 生产配置里每个做判断的模型各问一句，有一个答不上来就报红
+        env:
+          PROD_HOST: ${{ vars.PROD_HOST }}
+        run: |
+          for attempt in $(seq 30); do
+            set +e
+            ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops judge-check" < /dev/null 2>&1 | tee ops.log
+            status="${PIPESTATUS[0]}"
+            set -e
+            [ "$status" = 75 ] || break
+            echo "上线占着部署锁，60 秒后再试（第 $attempt 次）"
+            sleep 60
+          done
+          { echo '```'; grep -E '^OPS_(FROM|JUDGE|REFUSED|DONE)' ops.log | cut -c1-600 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: 清掉钥匙
+        if: ${{ always() }}
+        run: rm -rf ~/.ssh

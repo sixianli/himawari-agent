@@ -199,11 +199,13 @@ export class Shapes {
   sharp(page, cdp, wanted) {
     return this.#alone(page, async (shape) => {
       const startedAt = performance.now();
-      const data = shape.mobile
-        ? await takeWhatIsShown(await this.#session(page), wanted)
-        : await takePicture(cdp, wanted);
+      const data = await takeWhatIsShown(shape.mobile ? await this.#session(page) : cdp, wanted);
       return { data, tookMs: performance.now() - startedAt };
     });
+  }
+
+  redraw(page, cdp) {
+    return this.#alone(page, () => takeWhatIsShown(cdp, { format: "jpeg", quality: 1 }));
   }
 
   finger(page) {

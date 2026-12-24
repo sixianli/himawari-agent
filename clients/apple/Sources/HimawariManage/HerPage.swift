@@ -61,7 +61,10 @@ public struct HerPage: View {
         case changelog
         case name
         case model
+        case refusedModels
         case refusedModel(String)
+        case modelJobs
+        case modelJob(String)
         case appearance
         case bubbleColor
         case chatText
@@ -122,7 +125,10 @@ public struct HerPage: View {
             case .changelog: "changelog"
             case .name: "name"
             case .model: "model"
+            case .refusedModels: "refused-models"
             case .refusedModel: "refused-model"
+            case .modelJobs: "model-jobs"
+            case .modelJob: "model-job"
             case .appearance: "appearance"
             case .bubbleColor: "bubble-color"
             case .chatText: "chat-text"
@@ -210,7 +216,7 @@ public struct HerPage: View {
         _timers = State(initialValue: TimersStore(gateway: gateway))
         _mailbox = State(initialValue: MailboxStore(gateway: gateway))
         _doneActions = State(initialValue: DoneActionsStore(gateway: gateway))
-        _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }))
+        _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() }))
         _files = State(initialValue: OwnerFilesStore(gateway: gateway, api: api))
         _connections = State(initialValue: ConnectionsStore(gateway: gateway))
         _chatApps = State(initialValue: ChatAppsStore(gateway: gateway))
@@ -505,9 +511,15 @@ public struct HerPage: View {
         case .name:
             NamePage(store: personal) { path.leave(page) }
         case .model:
-            ModelPage(store: personal) { path.leave(page) }
+            ModelPage(store: personal)
+        case .refusedModels:
+            RefusedModelsPage(store: personal)
         case .refusedModel(let ref):
             RefusedModelPage(store: personal, modelRef: ref)
+        case .modelJobs:
+            ModelJobsPage(store: personal)
+        case .modelJob(let job):
+            ModelJobPage(store: personal, job: job)
         case .appearance:
             AppearancePage()
         case .bubbleColor:
