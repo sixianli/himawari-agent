@@ -89,6 +89,7 @@ import {
 import {
   copyDisk,
   copyFrozenDisk,
+  DISK_COPY_MS,
   dropUnusedProjectSystems,
   mountProjectSystem,
   type ProjectMount,
@@ -173,7 +174,6 @@ const BROWSER_STOP_SECONDS = 30;
 const LIVE_LINE_LIMIT = 64 * 1024;
 const DRAFT_KEY_MARK = "-draft-";
 const WATCH_LIMIT_MS = 86_400_000;
-const SYSTEM_COPY_MS = 10 * 60 * 1000;
 const LOCAL_ADDRESSES = "localhost,127.0.0.1,::1";
 const DIRECT_ENVIRONMENT = Object.freeze({
   NO_PROXY: LOCAL_ADDRESSES,
@@ -1327,7 +1327,7 @@ export class UserComputerManager
         mountpoint: disk.home,
         image: disk.image,
         target: base.disk,
-        timeoutMs: this.config.admission.waitMs,
+        freezeTimeoutMs: this.config.commandTimeoutMs,
       });
       await writeFile(
         base.state,
@@ -1414,7 +1414,7 @@ export class UserComputerManager
           image: image.digest,
           imageRef: this.imageRef(image),
           docker: (args, timeoutMs) => this.command(args, timeoutMs),
-          timeoutMs: SYSTEM_COPY_MS,
+          timeoutMs: DISK_COPY_MS,
         });
       });
     this.systems = work;
@@ -1485,7 +1485,7 @@ export class UserComputerManager
       await mkdir(path.dirname(files.image), { recursive: true, mode: 0o700 });
       if (base) {
         const partial = `${files.image}.base-partial`;
-        await copyDisk(this.baseFiles(baseKey).disk, partial, this.config.admission.waitMs);
+        await copyDisk(this.baseFiles(baseKey).disk, partial);
         await rename(partial, files.image);
       }
     }
