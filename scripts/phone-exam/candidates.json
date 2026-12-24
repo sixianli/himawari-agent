@@ -51,7 +51,8 @@
       "revision": "a18e2a2f21398e3b870af86110804d551a6d216c",
       "voice": "落ち着いてはっきり話す、受付のような丁寧な女性の声",
       "licence": "MIT",
-      "packages": "irodori-tts@git+https://github.com/Aratako/Irodori-TTS@671c62b078acc6477662488d12da8e5814029e45"
+      "packages": "dacvae@https://github.com/facebookresearch/dacvae/archive/414c20785fc3a28373073ea8ef7a1316eeeaca6e.tar.gz irodori-tts@https://github.com/Aratako/Irodori-TTS/archive/671c62b078acc6477662488d12da8e5814029e45.tar.gz",
+      "torch": "torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cpu"
     },
     "voxcpm": {
       "repository": "openbmb/VoxCPM2",
