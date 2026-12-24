@@ -274,7 +274,7 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(unconfirmed.buttons[retry].exists, "a round whose result is unconfirmed offers no \(retry)")
         unconfirmed.terminate()
         let failed = DemoApp.launch("16-chat-states-10-failed")
-        XCTAssertTrue(labelled(SourceText.zh("HimawariChat", "process.failed"), in: failed).waitForExistence(timeout: 10), "a round that failed before starting does not say it failed")
+        XCTAssertTrue(labelled(SourceText.zh("HimawariChat", "process.failure.PI_MODEL_UNAVAILABLE"), in: failed).waitForExistence(timeout: 10), "a round that failed before starting does not say why it failed")
         XCTAssertTrue(failed.buttons[retry].exists, "a round that failed before starting offers no \(retry)")
         failed.terminate()
         let answered = DemoApp.launch("04-chat")
@@ -343,9 +343,10 @@ final class ChatComposerTests: XCTestCase {
         attachScreenshot("provider words", app: app)
 
         let plain = DemoApp.launch("16-chat-states-10-failed")
-        let failed = plain.buttons.matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh("HimawariChat", "process.failed"))).firstMatch
+        let why = NSPredicate(format: "label CONTAINS %@", SourceText.zh("HimawariChat", "process.failure.PI_MODEL_UNAVAILABLE"))
+        let failed = plain.descendants(matching: .any).matching(why).firstMatch
         XCTAssertTrue(failed.waitForExistence(timeout: 10), "the plain failed turn did not open")
-        XCTAssertFalse(failed.isEnabled, "a failure without provider words or steps offers something to open")
+        XCTAssertFalse(plain.buttons.matching(why).firstMatch.exists, "a failure without provider words or steps offers something to open")
         XCTAssertFalse(failed.label.contains("opencode-go"), "a failure without a refusal names a provider: \(failed.label)")
     }
 

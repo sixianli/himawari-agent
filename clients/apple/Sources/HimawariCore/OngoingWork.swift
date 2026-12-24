@@ -1,0 +1,91 @@
+import Foundation
+
+public struct OngoingRound: Sendable, Equatable, Identifiable {
+    public let run: ThreadRunSummary
+    public let threadId: String
+    public let title: String?
+    public let progress: RoundProgress
+    public var id: String { run.runId }
+
+    init?(run: ThreadRunSummary, threadId: String, title: String?) {
+        guard let progress = run.progress, !run.hasEnded, progress.line.isUnderWay else { return nil }
+        self.run = run
+        self.threadId = threadId
+        self.title = title
+        self.progress = progress
+    }
+}
+
+public struct OngoingJob: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let question: String?
+    public let rounds: [OngoingRound]
+    public let matters: [BackgroundWork.Matter]
+
+    public var round: OngoingRound? {
+        rounds.last { $0.progress.line == .waiting } ?? rounds.last
+    }
+
+    public var title: String? {
+        rounds.lazy.compactMap(\.title).first ?? matters.first?.matter
+    }
+
+    public var waitingRuns: [String] {
+        let own = round.flatMap { $0.progress.line == .waiting ? $0.run.runId : nil }
+        let handedOut = matters.flatMap(\.subthreads)
+            .filter { $0.status == .open && $0.waitingApproval == true }
+            .compactMap { $0.runsNewestFirst.first?.runId }
+        return [own].compactMap { $0 } + handedOut
+    }
+
+    var startedAt: Date {
+        (rounds.map(\.progress.receivedAt) + matters.flatMap(\.subthreads).map(\.openedAt)).min() ?? .distantPast
+    }
+}
+
+public struct OngoingWork: Sendable, Equatable {
+    public enum Strip: Sendable, Equatable {
+        case waiting(Int, ofAll: Int?)
+        case working(Int)
+    }
+
+    public static let none = OngoingWork(work: nil, chat: [], threadId: "", latestQuestion: nil)
+
+    public let jobs: [OngoingJob]
+    public let strip: Strip?
+
+    public init(work: BackgroundWork?, chat: [ThreadRunSummary], threadId: String, latestQuestion: String?) {
+        let known = Set((work?.rounds ?? []).map(\.runId))
+        let listed = Dictionary(chat.filter { known.contains($0.runId) }.map { ($0.runId, $0) }, uniquingKeysWith: { first, _ in first })
+        let aside = (work?.rounds ?? []).map { OngoingRound(run: $0.run.following(listed[$0.runId]), threadId: $0.threadId, title: $0.title) }
+        let here = chat.filter { !known.contains($0.runId) }.map { OngoingRound(run: $0, threadId: threadId, title: nil) }
+        let rounds = (aside + here).compactMap { $0 }.sorted { $0.progress.receivedAt < $1.progress.receivedAt }
+
+        var roundsOf: [String: [OngoingRound]] = [:]
+        var mattersOf: [String: [BackgroundWork.Matter]] = [:]
+        var questions: [String: String] = [:]
+        for round in rounds {
+            let key = round.progress.forMessageId ?? round.id
+            if let question = round.progress.forMessageId { questions[key] = question }
+            roundsOf[key, default: []].append(round)
+        }
+        for matter in work?.matters ?? [] where matter.isOpen {
+            let question = matter.forMessageId
+            let key = question ?? matter.openedByRunIds.first { roundsOf[$0] != nil } ?? "matter:\(matter.id)"
+            if let question { questions[key] = question }
+            mattersOf[key, default: []].append(matter)
+        }
+        jobs = Set(roundsOf.keys).union(mattersOf.keys)
+            .map { OngoingJob(id: $0, question: questions[$0], rounds: roundsOf[$0] ?? [], matters: mattersOf[$0] ?? []) }
+            .sorted { ($0.startedAt, $0.id) < ($1.startedAt, $1.id) }
+        strip = Self.strip(jobs, latestQuestion: latestQuestion)
+    }
+
+    private static func strip(_ jobs: [OngoingJob], latestQuestion: String?) -> Strip? {
+        let behind = jobs.filter { $0.question == nil || $0.question != latestQuestion }.count
+        guard behind > 0 else { return nil }
+        let waiting = jobs.filter { !$0.waitingRuns.isEmpty }.count
+        guard waiting > 0 else { return .working(behind) }
+        return .waiting(waiting, ofAll: jobs.count > waiting ? jobs.count : nil)
+    }
+}

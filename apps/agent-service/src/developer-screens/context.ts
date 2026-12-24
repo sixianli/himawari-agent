@@ -91,6 +91,19 @@ export function firstTextMs(run: DeveloperRunFact): number | null {
   return run.firstTextAt === null ? null : Date.parse(run.firstTextAt) - Date.parse(run.createdAt);
 }
 
+export function waitedForOthersMs(run: DeveloperRunFact): number {
+  return run.waitedForOthers && run.startedAt !== null
+    ? Date.parse(run.startedAt) - Date.parse(run.createdAt)
+    : 0;
+}
+
+export function heldUpRuns(context: ScreenContext): DeveloperRunFact[] {
+  const limit = context.judgement.waitedForOthersSeconds * 1000;
+  return runsIn(context)
+    .filter((run) => isChat(run) && waitedForOthersMs(run) > limit)
+    .sort((left, right) => waitedForOthersMs(right) - waitedForOthersMs(left));
+}
+
 export function isHalted(run: DeveloperRunFact): boolean {
   return run.stopped || run.denied > 0 || (isChat(run) && run.status === "cancelled");
 }
