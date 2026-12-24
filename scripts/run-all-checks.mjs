@@ -44,6 +44,15 @@ export function stepNames(stepsCommand) {
   });
 }
 
+export function withoutSteps(names, args) {
+  if (args.length === 0) return names;
+  const [option, ...skipped] = args;
+  const unknown = skipped.filter((name) => !names.includes(name));
+  if (option !== "--except" || skipped.length === 0 || unknown.length > 0)
+    throw new Error(`CHECK_ARGUMENT_UNKNOWN ${args.join(" ")}`);
+  return names.filter((name) => !skipped.includes(name));
+}
+
 export function lastLines(text, count) {
   if (count <= 0) return [];
   const trimmed = text.replace(/\n+$/u, "");
@@ -131,7 +140,7 @@ export function runStep(
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const manifest = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
-  const names = stepNames(manifest.scripts["check:steps"]);
+  const names = withoutSteps(stepNames(manifest.scripts["check:steps"]), process.argv.slice(2));
   const npm = process.platform === "win32" ? "npm.cmd" : "npm";
   const concurrency = checkConcurrency();
   const env = stepEnvironment(concurrency);
