@@ -73,6 +73,7 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !stop.exists }, "the stop button stayed after stopping")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { self.row("看航班改了影响什么", in: app).label.contains(SourceText.zh(self.module, "background.tag.stopped")) }, "the stopped work does not show stopped in the list")
+        XCTAssertFalse(row("看航班改了影响什么", in: app).label.contains("正在写给酒店的信"), "the stopped work still says it is writing")
         attachScreenshot("background-own-stopped", app: app)
         let asked = row("比较三家宠物保险", in: app)
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(asked, in: app), "the owner's own request is not listed")

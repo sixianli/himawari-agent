@@ -380,6 +380,7 @@ public extension BackgroundWork.Subthread {
     }
 
     var currentDoing: String? {
+        guard status != .stopped else { return nil }
         if let said = Self.present(doing?.text) { return said }
         if let active = tasks.first(where: { $0.status == .inProgress }),
            let text = Self.present(active.activeForm) ?? Self.present(active.subject) {

@@ -230,6 +230,15 @@ import Testing
         #expect(sub.step?.total == 1)
     }
 
+    @Test func stoppedWorkNoLongerSaysItIsDoingSomething() {
+        let now = Date()
+        func sub(_ status: BackgroundWork.Subthread.Status) -> BackgroundWork.Subthread {
+            .init(subthreadId: "s", status: status, activity: .running, openedAt: now, updatedAt: now, budgetMicros: 1, tasks: [.init(number: 1, status: .inProgress, subject: "写信", activeForm: "正在写信")])
+        }
+        #expect(sub(.open).currentDoing == "正在写信")
+        #expect(sub(.stopped).currentDoing == nil)
+    }
+
     @Test func moneyIsMicroDollarsToTwoDecimals() {
         #expect(MicroDollars.dollars(500_000) == "0.50")
         #expect(MicroDollars.dollars(120_000) == "0.12")
