@@ -414,6 +414,7 @@ export async function developerWorld(now: string) {
           reason: null,
           kind: entry.kind ?? null,
         })),
+        exam: null,
       });
     };
 

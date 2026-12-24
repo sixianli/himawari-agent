@@ -55,6 +55,7 @@ export * from "./memory-review.js";
 export * from "./model-availability.js";
 export * from "./model-budget.js";
 export * from "./model-invocation.js";
+export * from "./model-job-events.js";
 export * from "./model-route-alerts.js";
 export * from "./model-usage.js";
 export * from "./observability.js";

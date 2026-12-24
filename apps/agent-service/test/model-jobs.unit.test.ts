@@ -1,0 +1,234 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { ModelJobEvent, ModelJobEventStorePort } from "@himawari-agent/application";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  type EvalRound,
+  parseEvalRound,
+  readEvalRounds,
+  readModelExams,
+} from "../src/developer-screens/eval-rounds.js";
+import { type ModelJobCatalogEntry, ModelJobs } from "../src/model-jobs.js";
+
+const MAIN = "magpie:account/main";
+const SMALL = "magpie:account/small";
+const directories: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
+});
+
+function round(over: Record<string, unknown> = {}): EvalRound {
+  const parsed = parseEvalRound(
+    JSON.stringify({
+      schema: "himawari-eval-round.v3",
+      suite: "background-thread-title",
+      commit: "a".repeat(40),
+      recordedAt: "2026-12-26T00:00:00.000Z",
+      questionsSha256: "now",
+      passed: true,
+      questions: [
+        { id: "q1", ok: true },
+        { id: "q2", ok: true },
+      ],
+      exam: {
+        model: "small",
+        thinkingLevel: "low",
+        questionsInSet: 2,
+        medianMs: 300,
+        usdPerQuestion: 0.001,
+      },
+      ...over,
+    }),
+  );
+  if (!parsed) throw new Error("ROUND_UNREADABLE");
+  return parsed;
+}
+
+const catalog: readonly ModelJobCatalogEntry[] = [MAIN, SMALL].map((ref) => ({
+  ref,
+  model: ref.slice("magpie:".length),
+  usable: true,
+  usesTools: true,
+  contextTokens: 100_000,
+}));
+
+function setup(
+  over: {
+    rounds?: readonly EvalRound[];
+    catalog?: readonly ModelJobCatalogEntry[];
+    stored?: ModelJobEvent[];
+  } = {},
+) {
+  const stored = over.stored ?? [];
+  const failures: unknown[] = [];
+  let now = "2026-12-27T00:00:00.000Z";
+  const events: ModelJobEventStorePort = {
+    list: async () => [...stored],
+    append: async ({ ownerId: _owner, agentId: _agent, ...event }) => {
+      stored.push(event);
+      return event;
+    },
+  };
+  const jobs = new ModelJobs({
+    scope: { ownerId: "owner", agentId: "agent" },
+    events,
+    rounds: async () => over.rounds ?? [round()],
+    catalog: () => over.catalog ?? catalog,
+    now: () => now,
+    onFailure: (error) => failures.push(error),
+  });
+  const asked: [string, boolean][] = [];
+  const title = (check: (answer: string) => void = () => {}) =>
+    jobs.run({
+      job: "thread-title",
+      mainModelRef: MAIN,
+      materialTokens: 100,
+      ask: async (modelRef, again) => {
+        asked.push([modelRef, again]);
+        return `${modelRef}${again ? " again" : ""}`;
+      },
+      check,
+    });
+  const at = (time: string) => {
+    now = time;
+  };
+  return { jobs, stored, failures, asked, title, at };
+}
+
+const refuse = () => {
+  throw new Error("THREAD_TITLE_RESPONSE_INVALID");
+};
+
+describe("独立小活按考试成绩换模型", () => {
+  it("考过的用考得好的那个，并记下从哪天起", async () => {
+    const { jobs, stored, title } = setup();
+    expect(await title()).toBe(SMALL);
+    await title();
+    expect(stored).toEqual([
+      {
+        job: "thread-title",
+        event: "assigned",
+        modelRef: SMALL,
+        occurredAt: "2026-12-27T00:00:00.000Z",
+      },
+    ]);
+    expect((await jobs.overview(MAIN))[0]).toEqual({
+      job: "thread-title",
+      modelRef: SMALL,
+      followsMain: false,
+      exam: { passed: 2, questions: 2 },
+      since: "2026-12-27T00:00:00.000Z",
+    });
+  });
+
+  it("没考过的活跟着主对话，不带成绩，也不记换过", async () => {
+    const { jobs, stored, asked, title } = setup({ rounds: [] });
+    expect(await title(refuse)).toBe(MAIN);
+    expect(asked).toEqual([[MAIN, false]]);
+    expect(stored).toEqual([]);
+    for (const state of await jobs.overview(MAIN))
+      expect(state).toMatchObject({ modelRef: MAIN, followsMain: true, exam: null, since: null });
+  });
+
+  it("只考了一半、或者题目后来改过，就还算没考过", async () => {
+    const half = round({ questions: [{ id: "q1", ok: true }] });
+    const newer = round({
+      questionsSha256: "changed",
+      recordedAt: "2026-12-26T01:00:00.000Z",
+      exam: {
+        model: "not-in-the-catalog",
+        thinkingLevel: null,
+        questionsInSet: 2,
+        medianMs: 1,
+        usdPerQuestion: 0,
+      },
+    });
+    for (const rounds of [[half], [round(), newer]])
+      expect(await setup({ rounds }).title()).toBe(MAIN);
+  });
+
+  it("交回来的不合格，换主对话的模型重做一次；一周两次就退回去，重新考过再换", async () => {
+    const rounds = [round()];
+    const { jobs, stored, asked, title, at } = setup({ rounds });
+    expect(await title(refuse)).toBe(`${MAIN} again`);
+    expect(await title()).toBe(SMALL);
+    at("2026-12-28T00:00:00.000Z");
+    expect(await title(refuse)).toBe(`${MAIN} again`);
+    expect(await title()).toBe(MAIN);
+    expect((await jobs.overview(MAIN))[0]).toMatchObject({ followsMain: true, exam: null });
+    expect(asked.at(-1)).toEqual([MAIN, false]);
+    expect(stored.map(({ event, modelRef }) => `${event} ${modelRef}`)).toEqual([
+      `assigned ${SMALL}`,
+      `rejected ${SMALL}`,
+      `rejected ${SMALL}`,
+      `assigned ${MAIN}`,
+    ]);
+
+    const restarted = setup({ rounds, stored });
+    expect(await restarted.title()).toBe(MAIN);
+    rounds.push(round({ recordedAt: "2026-12-29T00:00:00.000Z" }));
+    restarted.at("2026-12-29T01:00:00.000Z");
+    expect(await restarted.title()).toBe(SMALL);
+  });
+
+  it("模型商拒绝了它，当场退回主对话的模型", async () => {
+    const refused = catalog.map((entry) =>
+      entry.ref === SMALL ? { ...entry, usable: false } : entry,
+    );
+    expect(await setup({ catalog: refused }).title()).toBe(MAIN);
+  });
+
+  it("成绩读不出来时照样用主对话的模型把活做完，并报出来", async () => {
+    const failures: unknown[] = [];
+    const jobs = new ModelJobs({
+      scope: { ownerId: "owner", agentId: "agent" },
+      events: { list: async () => [], append: async (event) => event },
+      rounds: () => Promise.reject(new Error("ROUNDS_UNREADABLE")),
+      catalog: () => catalog,
+      now: () => "2026-12-27T00:00:00.000Z",
+      onFailure: (error) => failures.push(error),
+    });
+    const answer = await jobs.run({
+      job: "memory-dream",
+      mainModelRef: MAIN,
+      materialTokens: 1,
+      ask: async (modelRef) => modelRef,
+      check: () => {},
+    });
+    expect(answer).toBe(MAIN);
+    expect(failures).toEqual([new Error("ROUNDS_UNREADABLE")]);
+  });
+});
+
+describe("生产机上的成绩文件", () => {
+  it("同一个提交上几个模型的考试都读得到，平时每轮成绩里不混进考试", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "himawari-model-exams-"));
+    directories.push(directory);
+    const file = path.join(directory, "rounds.jsonl");
+    const line = (over: Record<string, unknown>) =>
+      JSON.stringify({
+        schema: "himawari-eval-round.v3",
+        suite: "background-thread-title",
+        commit: "a".repeat(40),
+        recordedAt: "2026-12-26T00:00:00.000Z",
+        questionsSha256: "now",
+        passed: true,
+        questions: [{ id: "q1", ok: true }],
+        ...over,
+      });
+    const exam = (model: string) => ({
+      exam: { model, thinkingLevel: null, questionsInSet: 1, medianMs: 1, usdPerQuestion: 0 },
+    });
+    await writeFile(
+      file,
+      [line({}), line(exam("one")), line(exam("two")), line({ exam: { model: "broken" } })].join(
+        "\n",
+      ),
+    );
+    expect((await readModelExams(file)).map((entry) => entry.exam?.model)).toEqual(["one", "two"]);
+    expect((await readEvalRounds(file)).map((entry) => entry.exam)).toEqual([null]);
+    expect(await readModelExams(path.join(directory, "missing.jsonl"))).toEqual([]);
+  });
+});

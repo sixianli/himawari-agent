@@ -124,6 +124,7 @@ import {
 } from "@himawari-agent/platform-node";
 import {
   admissionCostForConfiguredPiModel,
+  approximateTokens,
   createPiFilePreparationPool,
   getPiModelPresentation,
   type ModelResponse,
@@ -139,12 +140,14 @@ import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { COMMAND_SILENCE_CHECK_INTERVAL_MS, CommandSilenceWatch } from "./command-silence-watch.js";
 import { ContextExternalContent } from "./context-external-content.js";
+import { readModelExams } from "./developer-screens/eval-rounds.js";
 import { startEventLoopStallMonitor } from "./event-loop-stall-monitor.js";
 import { JUDGMENT_DEPENDENCY, JudgmentMonitor } from "./judgment-monitor.js";
 import { createLocalVectorCatchUp } from "./local-vector-catch-up.js";
 import { MAC_PRESENCE_WINDOW_SECONDS, MacPlacement } from "./mac-placement.js";
 import { readEveryMailbox, sendFromEveryMailbox } from "./mailboxes.js";
 import { ModelAvailability } from "./model-availability.js";
+import { ModelJobs } from "./model-jobs.js";
 import { ModelRouteMonitor } from "./model-route-monitor.js";
 import { ownMailFilePlacer } from "./own-mail-files.js";
 import { OwnerAllowances } from "./owner-allowances.js";
@@ -259,6 +262,7 @@ import { ProductionMessageOptions } from "./production-message-options.js";
 import { ProductionMissedRecords } from "./production-missed-records.js";
 import { ProductionModelCatalog } from "./production-model-catalog.js";
 import {
+  AGAIN_ON_MAIN_MODEL,
   createProductionModelCompositionFromConfiguration,
   type ProductionConfiguredModelComposition,
   type ProductionGenerationDescriptor,
@@ -337,6 +341,7 @@ import { loadSkillCatalog, ProductionSkillTools } from "./production-skills.js";
 import { ProductionSubthreads } from "./production-subthreads.js";
 import { ProductionTellOwner } from "./production-tell-owner.js";
 import { ProductionThreadTasks } from "./production-thread-tasks.js";
+import { parseThreadTitle } from "./production-thread-titles.js";
 import { followOwnerTimeZone } from "./production-time-zone-inbox.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
@@ -1594,6 +1599,32 @@ export async function startTenantRuntime(
         }),
     });
     await availability.load();
+    const modelJobs = new ModelJobs({
+      scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+      events: activeRepository.modelJobEvents(),
+      rounds: () => readModelExams(path.join(configuration.stateRoot, "evals", "rounds.jsonl")),
+      catalog: () =>
+        configuration.modelDescriptors.flatMap((descriptor) =>
+          descriptor.role === "embedding" || descriptor.api !== "openai-completions"
+            ? []
+            : [
+                {
+                  ref: descriptor.ref,
+                  model: descriptor.model,
+                  usable: availability.unavailable(descriptor.ref) === undefined,
+                  usesTools: true,
+                  contextTokens: descriptor.contextWindow,
+                },
+              ],
+        ),
+      now: () => clock.now(),
+      onFailure: (error) =>
+        writeServiceDiagnostic(errorOutput, {
+          component: "agent-service",
+          event: "model_jobs.failed",
+          code: stableErrorCode(error),
+        }),
+    });
     const observeModelResponse = (response: ModelResponse) => {
       void availability.observe(response);
     };
@@ -4343,6 +4374,7 @@ export async function startTenantRuntime(
               now: () => clock.now(),
             })
           : undefined;
+      const { generateTitle } = modelComposition.composition;
       runs = createProductionRunComposition({
         searchText: ({ runId }) => inboxSearchTexts.get(runId),
         ...(projects
@@ -4516,8 +4548,20 @@ export async function startTenantRuntime(
             generation: observation.generation ?? -1,
             handleTools: observation.handleTools,
           }),
-        ...(modelComposition.composition.generateTitle
-          ? { generateTitle: modelComposition.composition.generateTitle }
+        ...(generateTitle
+          ? {
+              generateTitle: (request, prompt, gate) =>
+                modelJobs.run({
+                  job: "thread-title",
+                  mainModelRef: request.modelRef,
+                  materialTokens: approximateTokens(prompt),
+                  ask: (modelRef, again) =>
+                    generateTitle({ ...request, modelRef }, prompt, gate, again),
+                  check: (answer) => {
+                    parseThreadTitle(answer);
+                  },
+                }),
+            }
           : {}),
         onIdleCompaction: (observation) =>
           writeServiceDiagnostic(errorOutput, {
@@ -4701,18 +4745,25 @@ export async function startTenantRuntime(
                     code: stableErrorCode(error),
                     ...siteField(error),
                   }),
-                generate: (request, prompt, gate, purpose = "memory-capture", call) => {
+                generate: (request, prompt, gate, purpose, call) => {
                   const generateText = modelComposition?.composition.generateText;
                   if (!generateText) throw new Error("MEMORY_CAPTURE_MODEL_UNAVAILABLE");
-                  return generateText(request, prompt, gate, {
-                    purpose: modelUsagePurpose(purpose),
-                    invocationId: call?.invocationId ?? `${purpose}:${request.runId}`,
-                    ...(call ? { retryToolCall: call.retryToolCall } : {}),
-                    maxOutputTokens: call?.maxOutputTokens ?? 1024,
-                    reasoningOutputTokens: 4096,
-                    disableThinking: true,
-                    requestTimeoutMs: call?.requestTimeoutMs ?? 45000,
-                    errorPrefix: "MEMORY_CAPTURE",
+                  return modelJobs.run({
+                    job: call.job,
+                    mainModelRef: request.modelRef,
+                    materialTokens: approximateTokens(prompt),
+                    check: call.check,
+                    ask: (modelRef, again) =>
+                      generateText({ ...request, modelRef }, prompt, gate, {
+                        purpose: modelUsagePurpose(purpose),
+                        invocationId: `${call.invocationId}${again ? AGAIN_ON_MAIN_MODEL : ""}`,
+                        retryToolCall: call.retryToolCall,
+                        maxOutputTokens: call.maxOutputTokens ?? 1024,
+                        reasoningOutputTokens: 4096,
+                        disableThinking: true,
+                        requestTimeoutMs: call.requestTimeoutMs ?? 45000,
+                        errorPrefix: "MEMORY_CAPTURE",
+                      }),
                   });
                 },
               },

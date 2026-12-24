@@ -5,6 +5,7 @@ export {
 } from "./cache-keepalive.js";
 export { type ShrunkChatImage, shrinkChatImage } from "./chat-image.js";
 export {
+  approximateTokens,
   compactionTriggerTokens,
   idleCompactionTokens,
   toolResultClearingTriggerTokens,

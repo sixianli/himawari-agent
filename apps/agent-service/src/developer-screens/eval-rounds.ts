@@ -11,6 +11,14 @@ export interface EvalQuestion {
   readonly kind: EvalQuestionKind | null;
 }
 
+export interface EvalExam {
+  readonly model: string;
+  readonly thinkingLevel: string | null;
+  readonly questionsInSet: number;
+  readonly medianMs: number;
+  readonly usdPerQuestion: number;
+}
+
 export interface EvalRound {
   readonly suite: string;
   readonly title: string | null;
@@ -20,6 +28,7 @@ export interface EvalRound {
   readonly questionsSha256: string;
   readonly passed: boolean;
   readonly questions: readonly EvalQuestion[] | null;
+  readonly exam: EvalExam | null;
 }
 
 const ROUND_SCHEMA = /^himawari-eval-round\.v[0-9]+$/u;
@@ -40,6 +49,32 @@ function question(value: unknown): EvalQuestion | null {
     title: text(entry["title"]),
     reason: text(entry["reason"]),
     kind: EVAL_QUESTION_KINDS.find((kind) => kind === entry["kind"]) ?? null,
+  };
+}
+
+function measured(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function examOf(value: unknown): EvalExam | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const entry = value as Record<string, unknown>;
+  const model = text(entry["model"]);
+  const { questionsInSet, medianMs, usdPerQuestion } = entry;
+  if (
+    model === null ||
+    !measured(questionsInSet) ||
+    questionsInSet === 0 ||
+    !measured(medianMs) ||
+    !measured(usdPerQuestion)
+  )
+    return null;
+  return {
+    model,
+    thinkingLevel: text(entry["thinkingLevel"]),
+    questionsInSet,
+    medianMs,
+    usdPerQuestion,
   };
 }
 
@@ -74,6 +109,8 @@ export function parseEvalRound(line: string): EvalRound | null {
   const questions = Array.isArray(round["questions"])
     ? round["questions"].map(question).filter((entry): entry is EvalQuestion => entry !== null)
     : null;
+  const exam = examOf(round["exam"]);
+  if (round["exam"] !== undefined && exam === null) return null;
   return {
     suite,
     title: text(round["title"]),
@@ -83,6 +120,7 @@ export function parseEvalRound(line: string): EvalRound | null {
     questionsSha256,
     passed: round["passed"],
     questions,
+    exam,
   };
 }
 
@@ -98,7 +136,7 @@ export function latestPerCommit(rounds: readonly EvalRound[]): EvalRound[] {
   );
 }
 
-export async function readEvalRounds(file: string): Promise<EvalRound[]> {
+async function recordedRounds(file: string): Promise<readonly EvalRound[]> {
   let content: string;
   try {
     content = await readFile(file, "utf8");
@@ -106,11 +144,17 @@ export async function readEvalRounds(file: string): Promise<EvalRound[]> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
-  return latestPerCommit(
-    content
-      .split("\n")
-      .filter((line) => line.trim().length > 0)
-      .map(parseEvalRound)
-      .filter((round): round is EvalRound => round !== null),
-  );
+  return content
+    .split("\n")
+    .filter((line) => line.trim().length > 0)
+    .map(parseEvalRound)
+    .filter((round): round is EvalRound => round !== null);
+}
+
+export async function readEvalRounds(file: string): Promise<EvalRound[]> {
+  return latestPerCommit((await recordedRounds(file)).filter(({ exam }) => exam === null));
+}
+
+export async function readModelExams(file: string): Promise<readonly EvalRound[]> {
+  return (await recordedRounds(file)).filter(({ exam }) => exam !== null);
 }

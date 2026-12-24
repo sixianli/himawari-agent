@@ -347,6 +347,10 @@ beforeEach(() => {
     repointForkPin: vi.fn(async () => false),
   }));
   repository["reclaimFreePages"] = vi.fn(async () => ({ reclaimed: 0, remaining: 0 }));
+  repository["modelJobEvents"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    append: vi.fn(async () => undefined),
+  }));
   repository["modelAvailability"] = vi.fn(() => ({
     list: vi.fn(async () => []),
     record: vi.fn(async () => undefined),
@@ -1077,6 +1081,10 @@ function web() {
     read: vi.fn(async () => ({ lastSuccessAt: null, outage: null })),
     alert: vi.fn(async () => null),
     recordAlert: vi.fn(),
+  }));
+  repository["modelJobEvents"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    append: vi.fn(async () => undefined),
   }));
   repository["modelAvailability"] = vi.fn(() => ({
     list: vi.fn(async () => []),

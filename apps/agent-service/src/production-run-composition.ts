@@ -159,8 +159,8 @@ export interface ProductionRunCompositionOptions {
       request: MemoryWorkRequest,
       prompt: string,
       admission: TrustedModelAdmissionGate,
-      purpose?: string,
-      call?: MemoryCaptureCall,
+      purpose: string,
+      call: MemoryCaptureCall,
     ) => Promise<string>;
     readonly episodes?: Pick<
       ProductionMemoryEpisodesOptions,
