@@ -54,6 +54,19 @@ final class ChatOptionsTests: XCTestCase {
         XCTAssertEqual(plain.buttons.matching(NSPredicate(format: "label CONTAINS %@", "条记忆")).count, 0, "an answer that changed no memory shows a memory line")
     }
 
+    func testMessagesFromLineSaySoAndTheCardSaysWhereItWasAskedAndAnOrdinaryChatDoesNot() {
+        let app = DemoApp.launch("next-20-chat-from-line")
+        XCTAssertTrue(app.staticTexts["来自 LINE"].firstMatch.waitForExistence(timeout: 10), "a message from LINE does not say where it came from")
+        XCTAssertEqual(app.staticTexts.matching(identifier: "来自 LINE").count, 2, "not every message from LINE says so")
+        XCTAssertTrue(app.staticTexts["发回了 LINE"].firstMatch.exists, "the answer sent to LINE does not say so")
+        let asked = NSPredicate(format: "label CONTAINS %@", "你在 LINE 里要的")
+        XCTAssertTrue(app.descendants(matching: .any).matching(asked).firstMatch.waitForExistence(timeout: 5), "the approval card does not say it was asked in LINE")
+        app.terminate()
+        let plain = DemoApp.launch("next-19-chat-held-file")
+        XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
+        XCTAssertEqual(plain.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "LINE")).count, 0, "a chat that never used LINE names it")
+    }
+
     func testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap() {
         let app = DemoApp.launch("next-16-chat-held")
         let bar = app.staticTexts["held-bar"]
