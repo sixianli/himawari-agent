@@ -19,6 +19,7 @@ struct AgentPage: View {
                     Picker(M.agentPushLabel, selection: binding(agent, \.pushPolicy) { try await store.change(agent, pushPolicy: $0) }) {
                         ForEach(AgentPushPolicy.allCases) { Text(M.agentPush($0)).tag($0) }
                     }
+                    .tint(Color.hmMuted)
                     ServerSwitch(isOn: agent.status == .paused) { paused in
                         await finish { try await store.change(agent, status: paused ? .paused : .active) }
                     } label: {

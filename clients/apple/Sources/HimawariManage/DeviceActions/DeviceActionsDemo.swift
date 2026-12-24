@@ -24,6 +24,10 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], recent: [], policy: nil, permissions: [])
     }
 
+    static func demoBooking() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.booking, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
     static func demoHandOver(runId: String) -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.handOver(runId: runId), handled: [], recent: [], policy: nil, permissions: [])
     }
@@ -76,6 +80,22 @@ enum DeviceActionsDemo {
                  "intentId":"always-ask:held","actionKind":"DELETE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["context_external_content","run_source_external_event"]},
        "confirmLabel":{"zh-CN":"同意删除","en":"Delete","ja":"削除する"},
        "declineLabel":{"zh-CN":"不要","en":"Don't","ja":"やめる"}}
+    ]
+    """)
+
+    static let booking: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_booking","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T09:11:00.000Z","expiresAt":"2026-12-23T09:11:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"提交这个预约？","bodyPreview":"餐厅：炭火焼肉 さくら","askedBecause":{"kind":"no_rule_allows"},
+                  "origin":{"threadId":"thread-device-0000000000000000000000000000000a","threadTitle":"周五去大阪"},
+                  "card":{"rows":[{"label":"餐厅","value":"炭火焼肉 さくら"},{"label":"时间","value":"12 月 29 日（二）18:30"},
+                                  {"label":"人数","value":"2 人，只订座，到店付钱"},{"label":"交出资料","value":"姓名、电话"},{"label":"网站","value":"sakura.example"}],
+                          "warnings":["提交后会顺带注册成这个网站的会员。"],
+                          "fields":[{"label":"お名前","value":"山田太郎"},{"label":"電話番号","value":"090-0000-0000"}],
+                          "confirm":"提交","decline":"先不提交"}},
+       "intent":{"capabilityRef":"owner.browser.public","operation":"submit","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-booking",
+                 "intentId":"always-ask:booking","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["outside_effect_unknown"]}}
     ]
     """)
 

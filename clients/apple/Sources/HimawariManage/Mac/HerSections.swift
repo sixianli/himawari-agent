@@ -10,6 +10,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
     case tasks
     case doneActions
     case timers
+    case mailbox
     case developer
 
     public enum Group: CaseIterable, Sendable {
@@ -34,6 +35,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
         case .tasks: .tasks
         case .doneActions: .doneActions
         case .timers: .timers
+        case .mailbox: .mailbox
         case .developer: .developer
         }
     }
@@ -124,6 +126,8 @@ public struct HerSectionView: View {
             MacDoneActionsPage(store: workspace.doneActions, files: workspace.files)
         case .timers:
             MacTimersPage(store: workspace.timers)
+        case .mailbox:
+            MacMailboxPage(store: workspace.mailbox)
         case .developer:
             HerPageStack(workspace: workspace, doors: doors, inSettings: false) { path in
                 HerDestination(page: .developer, workspace: workspace, doors: doors, path: path)

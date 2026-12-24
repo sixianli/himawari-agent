@@ -25,6 +25,7 @@ verified_at: 540d6298
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [入口放在哪](#entries)
 - [新写的文字](#new-text)
 - [放弃的做法](#options)
@@ -65,7 +66,7 @@ Claude 的桌面 App 把几块内容并排放在一个窗口里，原话“Every
 9. Chrome 扩展放在“资源库”里，访达默认不显示这个文件夹（`clients/apple/Sources/HimawariMacUI/MacChromeExtension.swift` 的 `installedFolder`）。Chrome 的扩展页打开开发者模式后，接受把整个文件夹拖进来：[Chromium 源码](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/browser/resources/extensions/drag_and_drop_handler.ts)里收到文件夹就按“加载未打包的扩展”处理（handleDirectoryDrop_）。
 10. 上架 Chrome 商店后，Mac App 能替你装好，你只在 Chrome 里点一次启用；macOS 上只认商店里的扩展，原话“the update_URL must point to the Chrome Web Store”（[Alternative installation](https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions)）。注册费 5 美元，来源是 [2020 年的官方博客](https://blog.chromium.org/2020/03/new-developer-dashboard-and.html)，现在的金额未核实。
 11. 二级页的内容、分组和名字照 ADR 0385，聊天输入框的按钮规则照 ADR 0384，开发者页照 ADR 0386，都已同意，这里不重定。
-12. 未核实：从自己的窗口拖文件夹进 Chrome，在真机上收不收，编码第一步先试；“现在”那一半是照代码画的，主窗口的真截图写这份时还在排队。
+12. 未核实：从自己的窗口拖文件夹进 Chrome，在真机上收不收，编码第一步先试；“现在”那一半是照代码画的，当时没有拍到主窗口的真截图。
 
 <a id="root-cause"></a>
 
@@ -108,6 +109,28 @@ Claude 的桌面 App 把几块内容并排放在一个窗口里，原话“Every
 
 14. **主窗口的每一页都要有截图。** `mac-ui-review.sh` 拍主窗口每一页、每个设置页，浅色深色各一张，从侧栏和设置的清单取页名，少一张就失败；改了 Mac 界面的 PR 必须跑，图交给做这个 PR 的线程看过再合。
 15. **点了没用会被测出来。** Mac 上加三条界面测试：复制后剪贴板里是那段字；点步骤，右边栏出现；拖进一个文件，输入框里出现附件。设计检查加一条：Mac 的页面用了手机尺寸或手机弹页就报错。三条测试和这条检查都要先在现在的代码上失败。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 侧栏还是六项，设置还没有全部移走；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 2 | 没做 | 没有三栏和记住窗口大小；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 3 | 没做 | 主窗口还用手机的字号和尺寸；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 4 | 没做 | 形象还浮在字上面，工具栏里没有状态和“后台在办”；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 5 | 没做 | 没有右边栏；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 6 | 没做 | 缺指着消息出现的按钮、右键菜单、三种带附件的做法；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 7 | 没做 | 聊天已和 iPhone 共用一份拼装，同意卡、复制进剪贴板已由 PR 1647 接通；还差步骤进右边栏和带附件，线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 8 | 没做 | 六类清单还没有共用的三栏组件；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 9 | 没做 | 设置窗口还不是这七页；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 10 | 没做 | 菜单和快捷键还没有从侧栏的清单生成；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 11 | 没做 | 还没去掉左边的形象，底边没写能按的键；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 12 | 没做 | 还没有两步的小窗口；从自己的窗口拖进真的 Chrome 也还没试过，线程“照原型重做 Mac App 界面”先试再做 | 2027-01-06 |
+| 13 | 没做 | Andy 选先只用拖的，不上架商店；还差第 12 条做完、装扩展只剩拖这一种，线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 14 | 没做 | 主窗口还不是每一页都有截图，清单里少一张也不会失败；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
+| 15 | 没做 | PR 1647 已有一条测试查复制真的进系统剪贴板；还差步骤进右边栏、拖文件两条界面测试，和设计检查那一条；线程“照原型重做 Mac App 界面”做 | 2027-01-06 |
 
 <a id="entries"></a>
 

@@ -59,6 +59,8 @@ implementation: in_progress
 
 ## 决定
 
+2026-12-21 起：查清为什么撤回一次都没用过之前，本 ADR 不再加功能（[ADR 0364](0364-adjust-seven-accepted-decisions-after-the-december-review.md) 决定 7）。
+
 本 ADR 依据愿景原则“边界与可逆性”优先于“主动性与效率”：多等几秒换来能反悔。
 
 <a id="record"></a>

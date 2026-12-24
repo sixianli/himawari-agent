@@ -69,13 +69,12 @@ struct MacChromeInstaller {
     }
 
     func refreshIfInstalled() {
-        guard FileManager.default.fileExists(atPath: installedFolder.path) else { return }
-        let installed = try? Data(contentsOf: installedFolder.appendingPathComponent("manifest.json"))
+        guard FileManager.default.fileExists(atPath: installedFolder.path), let bundledFolder, let bundledPageScripts else { return }
         let wanted = bundle.executablePath.flatMap { executable in
             extensionId.flatMap { try? ChromeExtension.hostManifest(executable: executable, extensionId: $0) }
         }
         let current = try? Data(contentsOf: hostManifest)
-        guard installed.flatMap(ChromeExtension.version(manifest:)) != bundledManifest.flatMap(ChromeExtension.version(manifest:)) || current != wanted else { return }
+        guard !ChromeExtension.isInstalled(at: installedFolder, folder: bundledFolder, pageScripts: bundledPageScripts) || current != wanted else { return }
         try? install()
     }
 

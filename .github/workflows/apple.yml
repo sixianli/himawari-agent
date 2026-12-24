@@ -17,7 +17,7 @@ on:
         default: all
         options: [all, scroll, audit]
       nightly:
-        description: 生产机每天 00:30（东京时间）带上它，当成每晚那次审计和测速；手动跑不用选
+        description: 生产机每天 02:45（东京时间）带上它，当成每晚那次审计和测速；手动跑不用选
         type: boolean
         default: false
       scenes:
@@ -62,6 +62,7 @@ jobs:
       client: ${{ steps.scope.outputs.client }}
       units: ${{ steps.units.outputs.units }}
       mac_windows: ${{ steps.units.outputs.mac_windows }}
+      scenes: ${{ steps.screens.outputs.scenes }}
       audit_shards: ${{ steps.audit-scenes.outputs.shards }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -97,6 +98,14 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$PR_BASE"
           node scripts/ci/apple-ui-tests.mjs "$PR_BASE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: 按改到的界面文件挑出要截图的示例场景，离改动最近的页面先截；挑不出来不算红（ADR 0373）
+        id: screens
+        timeout-minutes: 2
+        continue-on-error: true
+        if: ${{ github.event_name == 'pull_request' && steps.scope.outputs.client == 'true' }}
+        env:
+          PR_BASE: ${{ steps.pr-base.outputs.sha }}
+        run: node scripts/ci/apple-screens.mjs "$PR_BASE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - name: 每晚全量审计按场景数分几份，每份 45 分钟内审得完；手动运行可以指定场景
         id: audit-scenes
         if: ${{ github.event_name != 'pull_request' }}
@@ -114,6 +123,7 @@ jobs:
     timeout-minutes: 30
     env:
       UNITS: ${{ needs.changes.outputs.units || '[]' }}
+      SCENES: ${{ needs.changes.outputs.scenes || '' }}
     steps:
       - name: 记下什么时候必须收尾：作业 30 分钟就会被取消，提前 2 分钟停下来写结果
         timeout-minutes: 1
@@ -174,10 +184,10 @@ jobs:
           xcrun dsymutil "$binary" -o "$archive/dSYMs/Himawari.app.dSYM"
           python3 -I clients/apple/scripts/app-symbols.py "$archive" "$RUNNER_TEMP/app-symbols-check/out"
           python3 -I clients/apple/scripts/app-symbols.py check "$archive" "$RUNNER_TEMP/app-symbols-check/out"
-      - name: 有界面测试要跑时，全部编译完才让一台最新系统的 iPhone 模拟器开机：开机和编译挤在一起，编 Mac App 从 5 分钟拖到 12 分钟（运行 51071030924）
+      - name: 有界面测试要跑或有页面要截图时，全部编译完才让一台最新系统的 iPhone 模拟器开机：开机和编译挤在一起，编 Mac App 从 5 分钟拖到 12 分钟（运行 51071030924）
         timeout-minutes: 5
         id: simulator
-        if: ${{ env.UNITS != '[]' }}
+        if: ${{ env.UNITS != '[]' || env.SCENES != '' }}
         run: clients/apple/scripts/ready-simulator.sh
       - name: 等模拟器开完机、机器安静下来（事故 I-261130-ltnr）
         timeout-minutes: 10
@@ -193,6 +203,33 @@ jobs:
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: node scripts/ci/iphone-suite.mjs --units "$UNITS" --derived "$RUNNER_TEMP/dd" --simulator "$UDID" --out "$RUNNER_TEMP/suite" --pull-request-until "$TESTS_UNTIL"
+      - name: 用刚编好的 App 和已经开着的模拟器，给这个 PR 改到的页面截深浅两张；剩下的时间不够就少截或不截，截不出来不算红（ADR 0373）
+        id: screens
+        timeout-minutes: 8
+        continue-on-error: true
+        if: ${{ env.SCENES != '' }}
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          now="$(date +%s)"
+          until=$((now + 6 * 60))
+          if [ "$until" -gt "$TESTS_UNTIL" ]; then until="$TESTS_UNTIL"; fi
+          if [ $((until - now)) -lt 120 ]; then
+            echo "::notice title=apple-screens::没截图：这次检查只剩 $((until - now)) 秒；要看就手动跑 Apple screens，场景填 $SCENES"
+            exit 0
+          fi
+          clients/apple/scripts/ui-review.sh --only "$SCENES" --out "$RUNNER_TEMP/screens" --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app" --simulator "$UDID" --until "$until"
+      - name: 保存截图
+        timeout-minutes: 1
+        continue-on-error: true
+        if: ${{ env.SCENES != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: apple-screens
+          path: ${{ runner.temp }}/screens
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: ignore
       - name: 红了就保存测试结果包和日志
         timeout-minutes: 2
         if: ${{ failure() && steps.changed-tests.outcome == 'failure' }}

@@ -15,6 +15,7 @@ public enum DesignTokens {
         #else
         public static let bubbleOwner = PaletteToken(light: RGBA(red: 236 / 255, green: 233 / 255, blue: 226 / 255, alpha: 1), dark: RGBA(red: 51 / 255, green: 48 / 255, blue: 45 / 255, alpha: 1))
         #endif
+        public static let caution = PaletteToken(light: RGBA(red: 194 / 255, green: 65 / 255, blue: 12 / 255, alpha: 1), dark: RGBA(red: 255 / 255, green: 154 / 255, blue: 98 / 255, alpha: 1))
         public static let chartHistory = PaletteToken(light: RGBA(red: 242 / 255, green: 166 / 255, blue: 0 / 255, alpha: 1), dark: RGBA(red: 242 / 255, green: 166 / 255, blue: 0 / 255, alpha: 1))
         public static let chartMaterials = PaletteToken(light: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1), dark: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1))
         public static let chartMessage = PaletteToken(light: RGBA(red: 0 / 255, green: 138 / 255, blue: 23 / 255, alpha: 1), dark: RGBA(red: 0 / 255, green: 138 / 255, blue: 23 / 255, alpha: 1))
@@ -686,8 +687,12 @@ public enum DesignTokens {
         public static let liveActivityIslandTrailing: CGFloat = 52
         public static let liveActivityMark: CGFloat = 40
         public static let liveCalendarWidth: CGFloat = 320
+        public static let liveChatRoom: CGFloat = 140
         public static let liveDoubleTapZoom: CGFloat = 2.5
         public static let liveFrameRadius: CGFloat = 18
+        public static let liveHostRoom: CGFloat = 72
+        public static let livePageRatio: CGFloat = 0.5625
+        public static let livePageShare: CGFloat = 0.55
         public static let livePointsPerPagePixel: CGFloat = 2
         public static let liveQuality: CGFloat = 70
         public static let liveSpotPadding: CGFloat = 12

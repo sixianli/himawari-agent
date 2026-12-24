@@ -116,14 +116,16 @@ final class AnswerCodeBox: @unchecked Sendable {
     let code: AnswerTextBox
     let contentWidth: CGFloat
     let source: String
+    let isJSON: Bool
 
-    init(frame: CGRect, header: CGFloat, language: AnswerTextBox?, code: AnswerTextBox, contentWidth: CGFloat, source: String) {
+    init(frame: CGRect, header: CGFloat, language: AnswerTextBox?, code: AnswerTextBox, contentWidth: CGFloat, source: String, isJSON: Bool) {
         self.frame = frame
         self.header = header
         self.language = language
         self.code = code
         self.contentWidth = contentWidth
         self.source = source
+        self.isJSON = isJSON
     }
 }
 
@@ -443,10 +445,13 @@ enum AnswerLayoutEngine {
         }
     }
 
-    private static func codeBox(language: String?, source: String, at top: CGFloat, width: CGFloat, fonts: AnswerFonts, palette: AnswerPalette, style: AnswerStyle) -> AnswerCodeBox {
+    private static func codeBox(language named: String?, source written: String, at top: CGFloat, width: CGFloat, fonts: AnswerFonts, palette: AnswerPalette, style: AnswerStyle) -> AnswerCodeBox {
         let chat = DesignTokens.Chat.self
         let pad = chat.codePadding
         let header = DesignTokens.Size.minTapTarget
+        let json = JSONCode.of(written)
+        let source = json?.text ?? written
+        let language = named ?? (json == nil ? nil : "json")
         let label = language.flatMap { name -> AnswerTextBox? in
             let string = attributed(name, font: fonts.caption, color: palette.muted, tracking: 0)
             let set = typeset(string, width: unbounded, lineHeight: fonts.captionLine, font: fonts.caption)
@@ -457,7 +462,7 @@ enum AnswerLayoutEngine {
         let set = typeset(string, width: unbounded, lineHeight: fonts.smallLine, font: fonts.code)
         let code = AnswerTextBox(frame: CGRect(x: pad, y: header, width: set.widest, height: set.height), lines: set.lines, marks: [], links: [], dot: nil, spoken: source, header: false, widest: set.widest, string: string, lineHeight: set.lineHeight)
         let contentWidth = max(width, pixel(set.widest + pad * 2, style.displayScale))
-        return AnswerCodeBox(frame: CGRect(x: 0, y: top, width: width, height: header + set.height + pad), header: header, language: label, code: code, contentWidth: contentWidth, source: source)
+        return AnswerCodeBox(frame: CGRect(x: 0, y: top, width: width, height: header + set.height + pad), header: header, language: label, code: code, contentWidth: contentWidth, source: source, isJSON: json != nil)
     }
 
     private static func colorize(_ string: NSMutableAttributedString, source: String, language: String?, dark: Bool) {

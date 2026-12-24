@@ -109,7 +109,7 @@ struct ModelPage: View {
                             }
                         }
                     } header: {
-                        Text(M.thinkingTitle).foregroundStyle(Color.hmText)
+                        Text(M.thinkingTitle).foregroundStyle(Color.hmMuted)
                     }
                 }
             }

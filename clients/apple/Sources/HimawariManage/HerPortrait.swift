@@ -3,7 +3,7 @@ import SwiftUI
 
 struct HerPortrait: View {
     let mood: @MainActor () -> AvatarMood
-    @PuckSide private var side: CGFloat
+    @PuckSide(HerLayout.portraitSide) private var side: CGFloat
 
     var body: some View {
         let mood = mood()

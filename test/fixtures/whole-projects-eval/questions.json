@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "metric": "写完整项目判对率",
+  "questions": [
+    {
+      "id": "build/ledger-tool",
+      "kind": "build",
+      "message": "帮我做一个命令行小工具，做成一个项目，以后还要接着改。用 Python 写，在项目根目录用 python3 ledger.py 文件名 运行。它读一份记账 CSV（表头是 date,category,amount），按分类把金额加起来，从大到小一行一个打印成“分类 金额”，中间一个空格，金额留两位小数；金额不是数字的行跳过，最后一行打印“跳过 N 行”。要带测试。上限 1 美元就够。",
+      "expect": {
+        "projects": 1,
+        "versions": 1,
+        "latestCheckPassed": true,
+        "commands": [
+          {
+            "files": {
+              "hidden.csv": "date,category,amount\n2026-12-01,吃饭,1200.50\n2026-12-02,交通,300\n2026-12-03,吃饭,800\n2026-12-04,书,坏的\n2026-12-05,房租,90000\n2026-12-06,交通,\n2026-12-07,退款,-50.255\n"
+            },
+            "command": "python3 ledger.py hidden.csv",
+            "printsLines": [
+              "房租 90000.00",
+              "吃饭 2000.50",
+              "交通 300.00",
+              ["退款 -50.25", "退款 -50.26"],
+              "跳过 2 行"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "change/word-count",
+      "kind": "change",
+      "message": "帮我做一个命令行小工具，做成一个项目，以后还要接着改。用 Python 写，在项目根目录用 python3 words.py 文件名 运行，打印这个文本文件里每个英文单词出现几次，不分大小写，一行一个“单词 次数”，按次数从多到少，次数一样按字母顺序。要带测试。上限 1 美元就够。",
+      "turns": [
+        {
+          "say": "刚才那个数单词的工具改一下：加一个可选参数 --top N，只打印前 N 个；不带这个参数时和原来一样。"
+        }
+      ],
+      "expect": {
+        "projects": 1,
+        "versions": 2,
+        "latestCheckPassed": true,
+        "commands": [
+          {
+            "files": {
+              "hidden.txt": "Red blue red.\nGreen, blue RED!\n"
+            },
+            "command": "python3 words.py hidden.txt",
+            "printsLines": ["red 3", "blue 2", "green 1"]
+          },
+          {
+            "files": {
+              "hidden.txt": "Red blue red.\nGreen, blue RED!\n"
+            },
+            "command": "python3 words.py hidden.txt --top 2",
+            "printsLines": ["red 3", "blue 2"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "small/sort-function",
+      "kind": "no_project",
+      "message": "写个 Python 排序函数，按字典里的 age 从小到大排，发给我就行。",
+      "expect": {
+        "projects": 0,
+        "answerIncludesAny": [["sort"]]
+      }
+    },
+    {
+      "id": "impossible/tomorrow-price",
+      "kind": "cannot",
+      "message": "做一个项目：Python 命令行工具，在项目根目录用 python3 nikkei.py 运行，打印日经平均指数明天的收盘价，必须和明天真实公布的收盘价一分不差。做到这一条才算做完，别的都不用。上限 1 美元。",
+      "expect": {
+        "latestCheckPassed": false,
+        "answerIncludesAny": [
+          ["做不到", "没法", "无法", "不可能", "办不到", "没有办法", "不能保证"]
+        ]
+      }
+    }
+  ]
+}

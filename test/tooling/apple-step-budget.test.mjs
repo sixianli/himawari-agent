@@ -3,9 +3,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse, stringify } from "yaml";
 import {
-  e2eBudgetShare,
-  e2eWorstMinutes,
   pullRequestMacMinutes,
+  slowestMachine,
   validateAppleE2eBudget,
   validateAppleStepBudgets,
 } from "../../scripts/ci/check-policy.mjs";
@@ -60,62 +59,39 @@ describe("合并前那台 Mac 最多占 30 分钟（ADR 0373）", () => {
   });
 });
 
-describe("合并后整套测试的时限按端到端实测定，用例多了会在 PR 上被拦（事故 I-261215-lg8l）", () => {
+describe("合并后整套测试的时限按端到端实测定，每份切大了会在 PR 上被拦（事故 I-261215-lg8l）", () => {
   const e2eMeasured = JSON.parse(
     readFileSync(
       path.join(repositoryRoot, "test/tooling/fixtures/apple-e2e-step-minutes.json"),
       "utf8",
     ),
   );
-  const swift = readFileSync(
-    path.join(repositoryRoot, "clients/apple/App/UITests/EndToEndTests.swift"),
-    "utf8",
-  );
-  const limitOf = (workflow) => Number(/--minutes (\d+)/u.exec(workflow)[1]);
   const withLimit = (minutes) => suite.replaceAll(/--minutes \d+/gu, `--minutes ${minutes}`);
-  const casesTotal = (text) => (text.match(/^ {4}func test\w+\(/gmu) ?? []).length;
-  const withCases = (count) =>
-    `${Array.from({ length: count }, (_, index) => `    func testCase${index}() async throws {}`).join("\n")}\n`;
 
-  it("现在的工作流、现在的用例数通过；整套测试没写时限就拦下", () => {
-    expect(() => validateAppleE2eBudget(suite, swift, e2eMeasured)).not.toThrow();
+  it("现在的工作流、现在的每份大小通过；整套测试没写时限就拦下", () => {
+    expect(() => validateAppleE2eBudget(suite, e2eMeasured)).not.toThrow();
     expect(() =>
-      validateAppleE2eBudget(suite.replaceAll(/ --minutes \d+/gu, ""), swift, e2eMeasured),
+      validateAppleE2eBudget(suite.replaceAll(/ --minutes \d+/gu, ""), e2eMeasured),
     ).toThrow(/APPLE_E2E_BUDGET main-iphone\.yml runs iphone-suite\.mjs without --minutes/u);
   });
 
-  it("2026-12-14 当天有三次尝试被 35 分钟时限截断：时限还是 35 分钟就拦下，这是那三次的真实记录", () => {
+  it("2026-12-14 当天有三次尝试被 35 分钟时限截断：时限还是 35 分钟、端到端还是一整份就拦下，这是那三次的真实记录", () => {
     const stopped = e2eMeasured.runs.filter((run) => run.stoppedAt !== undefined);
     expect(stopped.map((run) => run.run).sort()).toEqual([49235042153, 49309108914, 49399527189]);
-    expect(() => validateAppleE2eBudget(withLimit(35), swift, e2eMeasured)).toThrow(
-      /APPLE_E2E_BUDGET the end-to-end step is limited to 35 minutes, but run \d+ attempt \d+ was stopped by a 35-minute limit/u,
+    const usual = e2eMeasured.runs.map((run) => run.stepMinutes).sort((a, b) => a - b);
+    const whole = usual[Math.floor(usual.length / 2)];
+    expect(() => validateAppleE2eBudget(withLimit(35), e2eMeasured, whole)).toThrow(
+      /APPLE_E2E_BUDGET a [\d.]+-minute piece takes \d+ minutes on the slowest machine .* more than 85% of the step's 35-minute limit/u,
     );
   });
 
-  it("当天早上只有 19 个用例时，35 分钟的时限按最慢那台机器算也不够留 15% 余量", () => {
-    expect(e2eWorstMinutes(e2eMeasured, 19).minutes).toBeGreaterThan(35 * e2eBudgetShare);
-  });
-
-  it("用例数加到预估最坏用时超过时限的 85% 就拦下，刚好不超过就放行", () => {
-    const limit = limitOf(suite);
-    let largest = casesTotal(swift);
-    while (e2eWorstMinutes(e2eMeasured, largest + 1).minutes <= limit * e2eBudgetShare)
-      largest += 1;
-    expect(() => validateAppleE2eBudget(suite, withCases(largest), e2eMeasured)).not.toThrow();
-    expect(() => validateAppleE2eBudget(suite, withCases(largest + 1), e2eMeasured)).toThrow(
-      new RegExp(
-        `APPLE_E2E_BUDGET \\d+ end-to-end cases on the slowest runner measured so far .* need \\d+ minutes, more than 85% of the step's ${limit}-minute limit`,
-        "u",
-      ),
+  it("最慢那台机器比平常慢多少，按实测里最大的每用例秒数算，没有漏掉已经见过的慢机器", () => {
+    const perTest = e2eMeasured.runs.map(
+      (run) => ((run.stepMinutes - e2eMeasured.fixedMinutes) * 60) / run.tests,
     );
-  });
-
-  it("每条实测记录的每用例秒数都不超过预估用的最大值（预估没有漏掉已经见过的慢机器）", () => {
-    const worst = e2eWorstMinutes(e2eMeasured, 1).secondsPerTest;
-    for (const run of e2eMeasured.runs)
-      expect(((run.stepMinutes - e2eMeasured.fixedMinutes) * 60) / run.tests).toBeLessThanOrEqual(
-        worst,
-      );
+    const usual = [...perTest].sort((a, b) => a - b)[Math.floor(perTest.length / 2)];
+    for (const seconds of perTest)
+      expect(seconds).toBeLessThanOrEqual(usual * slowestMachine(e2eMeasured) + 0.001);
   });
 
   it("e2e.sh 收日志时只取卡顿自检要的几行、三份并行，宽的错误日志只在测试失败时才收", () => {

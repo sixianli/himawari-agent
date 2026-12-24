@@ -92,6 +92,8 @@ public final class MacMainModel {
         case .her(.tasks):
             let running = app.chat?.openMatterCount ?? 0
             return running > 0 ? .words(L.format("sidebar.tasks.running", running)) : nil
+        case .her(.mailbox):
+            return workspace?.mailboxPausedWords.map(MacBadge.words)
         default:
             return nil
         }

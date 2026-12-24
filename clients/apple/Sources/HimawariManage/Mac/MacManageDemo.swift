@@ -10,6 +10,7 @@ extension HerWorkspace {
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
             gateway: ManageDemo.gateway(),
             timers: .demo(),
+            mailbox: .demo(),
             doneActions: .demo(),
             connections: ConnectionsDemo.store(),
             agents: ConnectionsDemo.agents(),

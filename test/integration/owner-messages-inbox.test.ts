@@ -20,6 +20,7 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -36,7 +37,6 @@ import {
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
 import { ProductionUploadedFiles } from "../../apps/agent-service/src/production-uploaded-files.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const ownerId = createOwnerId("owner-messages-inbox");
@@ -544,6 +544,13 @@ describe("the owner's messages go through the inbox", () => {
       f.clock.now(),
       f.clock.now(),
     );
+    await f.repository.threadRepository().setRunAside({
+      ownerId,
+      agentId,
+      runId: firstRun,
+      reason: "background_command",
+      now: f.clock.now(),
+    });
     const later = await f.send("b", "350 美元是多少日元");
     const delivered = f.deliver();
     const placed = await Promise.race([
@@ -556,6 +563,100 @@ describe("the owner's messages go through the inbox", () => {
     expect(placed).toBe("placed");
     expect(claimable).toEqual([later.message.runId]);
     expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+  });
+
+  it("[I-261223-ow8q] in the real order of 2026-12-23, starts the next question at once after the old job got its yes", async () => {
+    const f = await fixture();
+    const placedWithin = async (delivered: Promise<unknown>, milliseconds: number) =>
+      Promise.race([
+        delivered.then(() => true),
+        new Promise<false>((resolve) => setTimeout(() => resolve(false), milliseconds)),
+      ]);
+    const job = await f.send("job", "用浏览器依次试五个网站");
+    await f.deliver();
+    const jobRun = job.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", jobRun);
+    f.exec("UPDATE runs SET status = 'awaiting_approval' WHERE id = ?", jobRun);
+
+    const yen = await f.send("yen", "350 美元是多少日元");
+    await f.deliver();
+    expect(await f.claimable()).toEqual([yen.message.runId]);
+    f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", yen.message.runId);
+
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", jobRun);
+    const mail = await f.send("mail", "今早有啥新邮件");
+    const delivered = f.deliver();
+    const placed = await placedWithin(delivered, 1_000);
+    const claimable = await f.claimable();
+    f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", jobRun);
+    await delivered;
+    expect(placed).toBe(true);
+    expect(claimable).toEqual([mail.message.runId]);
+  });
+
+  describe("[ADR-0395] when the old job is in the middle of a step", () => {
+    async function inAStep() {
+      const f = await fixture();
+      const job = await f.send("job", "用浏览器依次试五个网站");
+      await f.deliver();
+      const jobRun = job.message.runId as RunId;
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", jobRun);
+      const step = f.steering.follow(jobRun);
+      const later = await f.send("later", "只要周六开门的");
+      let placed = false;
+      const delivered = f.deliver().then(() => {
+        placed = true;
+      });
+      const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+      await settle();
+      expect(placed).toBe(false);
+      const asides = () => f.query("SELECT run_id, reason FROM run_set_asides");
+      return { f, jobRun, step, later, delivered, settle, asides, placed: () => placed };
+    }
+
+    it("joins the same round when the step ends within 3 seconds", async () => {
+      const { f, jobRun, step, later, delivered, asides } = await inAStep();
+      f.clock.advance(2_999);
+      const notes = await step.take();
+      await delivered;
+      expect(notes.map(({ modelContent }) => modelContent)).toEqual([
+        `<owner-message id="${later.message.id}">\n只要周六开门的\n</owner-message>`,
+      ]);
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "steered", runId: jobRun });
+      expect(asides()).toEqual([]);
+    });
+
+    it("goes ahead on its own after 3 seconds, and the old job never sees it", async () => {
+      const { f, jobRun, step, later, delivered, asides } = await inAStep();
+      f.clock.advance(3_000);
+      await delivered;
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+      expect(asides()).toEqual([{ run_id: jobRun, reason: "owner_message" }]);
+      expect(await f.claimable()).toEqual([later.message.runId]);
+      expect(await step.take()).toEqual([]);
+      expect(await f.status(jobRun)).toBe("running");
+    });
+
+    it("waits past 3 seconds while the old round writes its answer, then joins it", async () => {
+      const { f, jobRun, step, delivered, settle, asides, placed } = await inAStep();
+      step.answering(true);
+      f.clock.advance(10_000);
+      await settle();
+      expect(placed()).toBe(false);
+      expect(asides()).toEqual([]);
+      expect(await step.take()).toHaveLength(1);
+      await delivered;
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "steered", runId: jobRun });
+    });
+
+    it("REVERSE: starts as the next round, with nothing set aside, when the old round ends first", async () => {
+      const { f, jobRun, step, later, delivered, asides } = await inAStep();
+      f.exec("UPDATE runs SET status = 'completed' WHERE id = ?", jobRun);
+      step.close();
+      await delivered;
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+      expect(asides()).toEqual([]);
+    });
   });
 
   it("REVERSE: a message alone is not folded and keeps its own words", async () => {

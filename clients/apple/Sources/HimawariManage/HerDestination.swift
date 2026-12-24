@@ -70,6 +70,18 @@ struct HerDestination: View {
             TimersPage(store: workspace.timers)
         case .timer(let id):
             TimerDetailPage(store: workspace.timers, timerId: id) { path.leave(page) }
+        case .mailbox:
+            MailboxPage(store: workspace.mailbox)
+        case .mailboxReceived:
+            MailboxListPage(store: workspace.mailbox, direction: .received)
+        case .mailboxSent:
+            MailboxListPage(store: workspace.mailbox, direction: .sent)
+        case .mailboxSignature:
+            MailboxSignaturePage(store: workspace.mailbox)
+        case .mailboxLetter(let id):
+            MailboxLetterPage(store: workspace.mailbox, mailId: id)
+        case .mailboxOwners:
+            MailboxOwnersPage(store: workspace.mailbox)
         case .doneActions:
             DoneActionsPage(store: workspace.doneActions, files: workspace.files)
         case .doneAction(let id):

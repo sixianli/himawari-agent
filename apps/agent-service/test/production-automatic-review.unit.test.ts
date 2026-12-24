@@ -14,18 +14,16 @@ import {
   ThreadCommandService,
 } from "@himawari-agent/application";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   EphemeralSecretPort,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
-
 import { createProductionAutomaticReview } from "../src/production-automatic-review.js";
 
 const OWNER_ID = "owner-review-wiring" as GovernedActionIntent["ownerId"];
@@ -206,9 +204,7 @@ function configuration(configured: boolean): ProductConfiguration {
 
 async function fixture() {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-review-wiring-"));
-  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-  const migrations = await loadBundledMigrations();
-  applyMigrations(database, migrations);
+  const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

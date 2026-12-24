@@ -46,6 +46,12 @@ public struct HerPage: View {
         case allowance(String)
         case timers
         case timer(String)
+        case mailbox
+        case mailboxReceived
+        case mailboxSent
+        case mailboxSignature
+        case mailboxLetter(String)
+        case mailboxOwners
         case doneActions
         case doneAction(String)
         case doneActionBatch(String)
@@ -93,6 +99,12 @@ public struct HerPage: View {
             case .allowance: "allowance"
             case .timers: "timers"
             case .timer: "timer"
+            case .mailbox: "mailbox"
+            case .mailboxReceived: "mailbox-received"
+            case .mailboxSent: "mailbox-sent"
+            case .mailboxSignature: "mailbox-signature"
+            case .mailboxLetter: "mailbox-letter"
+            case .mailboxOwners: "mailbox-owners"
             case .doneActions: "done-actions"
             case .doneAction: "done-action"
             case .doneActionBatch: "done-action-batch"
@@ -200,14 +212,23 @@ public struct HerPage: View {
                 if let actions = doors.actions, actions.waitingCount > 0 {
                     Section {
                         NavigationLink(value: Page.approvals) {
-                            HerLinkLabel(title: M.approvalsWaiting(actions.waitingCount), icon: .hourglass)
+                            HerLinkLabel(title: M.approvalsWaiting, icon: .hourglass, value: M.approvalsCount(actions.waitingCount))
                         }
                     }
                 }
                 HerEntryRows(groups: HerEntryGroup.onHerPage, workspace: workspace, doors: doors, doing: doing)
             }
             .navigationTitle(M.herPage)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(verbatim: " ").accessibilityHidden(true)
+                }
+            }
+            #else
             .toolbar(removing: .title)
+            #endif
             .refreshable { await load() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

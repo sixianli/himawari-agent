@@ -16,6 +16,7 @@ public final class HerWorkspace {
     let memory: MemoryStore
     let quietHours: QuietHoursStore
     let timers: TimersStore
+    let mailbox: MailboxStore
     let doneActions: DoneActionsStore
     let files: OwnerFilesStore
     let personal: PersonalStore
@@ -39,6 +40,7 @@ public final class HerWorkspace {
         memory = MemoryStore(gateway: gateway)
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
+        mailbox = MailboxStore(gateway: gateway)
         doneActions = DoneActionsStore(gateway: gateway)
         files = OwnerFilesStore(gateway: gateway, api: api)
         personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
@@ -82,6 +84,7 @@ public final class HerWorkspace {
         quietHours: QuietHoursStore,
         gateway: ManageGateway = ManageGateway(transport: NoTransport()),
         timers: TimersStore? = nil,
+        mailbox: MailboxStore? = nil,
         doneActions: DoneActionsStore? = nil,
         connections: ConnectionsStore? = nil,
         agents: AgentsStore? = nil,
@@ -96,6 +99,7 @@ public final class HerWorkspace {
         self.memory = memory
         self.quietHours = quietHours
         self.timers = timers ?? TimersStore(timers: nil)
+        self.mailbox = mailbox ?? MailboxStore(gateway: gateway)
         self.doneActions = doneActions ?? DoneActionsStore(snapshot: nil)
         self.connections = connections ?? ConnectionsStore(connections: nil)
         self.agents = agents ?? AgentsStore(agents: nil)
@@ -117,6 +121,7 @@ public final class HerWorkspace {
         async let memoryLoaded: Void = memory.load()
         async let quietLoaded: Void = quietHours.load()
         async let timersLoaded: Void = timers.load()
+        async let mailboxLoaded: Void = mailbox.load()
         async let doneActionsLoaded: Void = doneActions.load()
         async let filesLoaded: Void = files.loadLatest()
         async let personalLoaded: Void = personal.load()
@@ -124,11 +129,15 @@ public final class HerWorkspace {
         async let agentsLoaded: Void = agents.load()
         async let developerLoaded: Void = developer.load()
         await recountVault()
-        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, doneActionsLoaded, filesLoaded, personalLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, filesLoaded, personalLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
     }
 
     func recountVault() async {
         vaultCount = await countVault()
+    }
+
+    public var mailboxPausedWords: String? {
+        mailbox.mailbox?.paused == true ? M.mailboxPaused : nil
     }
 
     var rulesShownInNotifications: Set<String> {
@@ -190,6 +199,7 @@ extension HerWorkspace {
         case .tasks: doors.tasks != nil
         case .memory, .settings, .personalization, .notifications, .noMoreAsking, .yourData, .devices, .about: true
         case .timers: timers.phase != .unsupported
+        case .mailbox: mailbox.mailbox != nil
         case .doneActions: doneActions.phase != .unsupported
         case .voice: doors.listening != nil
         case .dataAndApps: connections.phase != .unavailable || agents.phase != .unavailable || doors.actions != nil || doors.senses != nil

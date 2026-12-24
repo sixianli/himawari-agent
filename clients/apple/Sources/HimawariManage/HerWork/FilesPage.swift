@@ -155,6 +155,7 @@ struct FilesPage: View {
             }
         }
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: isLast ? 0 : PageLayout.photoGap, trailing: 0))
+        .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
     }
 
@@ -168,7 +169,7 @@ struct FilesPage: View {
                 } else {
                     OwnerFilePicture(store: store, file: file)
                         .frame(width: PageLayout.fileThumbnail, height: PageLayout.fileThumbnail)
-                        .clipShape(RoundedRectangle(cornerRadius: PageLayout.fileThumbnailRadius, style: .continuous))
+                        .pictureEdge(radius: PageLayout.fileThumbnailRadius)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(file.shownName)

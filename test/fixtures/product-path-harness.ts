@@ -18,7 +18,6 @@ import {
   createServer as createHttpServer,
   type Server as HttpServer,
   type IncomingMessage,
-  request as requestHttp,
   type ServerResponse,
 } from "node:http";
 import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
@@ -28,12 +27,8 @@ import { fileURLToPath } from "node:url";
 import type { PayloadRecord } from "@himawari-agent/application";
 import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
 import { SANDBOX_RUNTIME_VERSION } from "@himawari-agent/execution-contracts";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   digestSandboxRuntime,
   EnvelopePayloadProtector,
@@ -49,6 +44,7 @@ import {
   type ProductionSubthreadsOptions,
 } from "../../apps/agent-service/src/production-subthreads.ts";
 import type { TaskTreeSummary } from "../../apps/agent-service/src/production-task-tree-summary.ts";
+import { frontDoor } from "./front-door.ts";
 import {
   buildProductPathConfiguration,
   PRODUCT_PATH_CODING_TOOLS,
@@ -326,6 +322,7 @@ async function prepareProductPathBash(testRoot: string, runtimeRoot: string, log
 
 export interface ProductPathInstallation {
   readonly ownerId: string;
+  readonly agentId: string;
   readonly origin: string;
   readonly frontPort: number;
   readonly workspace: string;
@@ -587,7 +584,10 @@ export async function installProductPath(options: {
     readonly keyFile: string;
     readonly model?: ProductPathPrimaryModel;
   };
-  readonly userComputers?: { readonly socketPath: string };
+  readonly userComputers?: {
+    readonly socketPath: string;
+    readonly projectModelSocketPath?: string;
+  };
 }): Promise<ProductPathInstallation> {
   if (options.realMagpie) assertLoopbackMagpieUrl(options.realMagpie.url);
   const testRoot = await realpath(await mkdtemp(productPathTemporaryPrefix()));
@@ -862,33 +862,11 @@ export async function installProductPath(options: {
       ? `http://127.0.0.1:${catalogPort}/v1`
       : undefined;
 
-  const front = createHttpsServer(
-    { cert: await readFile(certificates.front.cert), key: await readFile(certificates.front.key) },
-    (request, response) => {
-      const upstream = requestHttp(
-        {
-          host: "127.0.0.1",
-          port: appPort,
-          method: request.method,
-          path: request.url,
-          headers: request.headers,
-        },
-        (answer) => {
-          response.writeHead(answer.statusCode ?? 502, answer.headers);
-          answer.on("close", () => {
-            if (!answer.complete) response.destroy();
-          });
-          answer.pipe(response);
-        },
-      );
-      upstream.on("error", () => {
-        if (!response.headersSent) response.writeHead(502);
-        response.end();
-      });
-      response.on("close", () => upstream.destroy());
-      request.pipe(upstream);
-    },
-  );
+  const front = frontDoor({
+    cert: await readFile(certificates.front.cert),
+    key: await readFile(certificates.front.key),
+    appPort: () => appPort,
+  });
   const frontPort = await listen(front);
   const writeListenerPorts = () =>
     writeFile(
@@ -935,8 +913,7 @@ export async function installProductPath(options: {
 
   const layout = await initializeStateRoot(stateRoot);
   const databasePath = path.join(layout.data, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -1241,6 +1218,7 @@ export async function installProductPath(options: {
   await recordHostIdentity("installation-after", 0);
   return {
     ownerId,
+    agentId,
     origin: publicOrigin,
     frontPort,
     workspace,

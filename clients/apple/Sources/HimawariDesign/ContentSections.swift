@@ -76,41 +76,41 @@ public struct ContentSections<Words: View>: View {
         } header: {
             header(title)
         }
+        #if os(iOS)
+        .listSectionSpacing(.compact)
+        #endif
     }
 
     @ViewBuilder
     private func readable(_ json: JSONReading) -> some View {
         if !json.content.isEmpty {
-            Section {
+            block(offersBoth(json) ? nil : title, isCut: json.isCut && json.origin.isEmpty) {
                 ForEach(json.content) { JSONRowView(row: $0, open: true) }
-            } header: {
-                if !offersBoth(json) { header(title) }
-            } footer: {
-                if json.isCut, json.origin.isEmpty { cutNote }
             }
         }
         if !json.origin.isEmpty {
-            Section {
+            block(ContentText.text("origin"), isCut: json.isCut) {
                 ForEach(json.origin) { JSONRowView(row: $0, open: true) }
-            } header: {
-                header(ContentText.text("origin"))
-            } footer: {
-                if json.isCut { cutNote }
             }
         }
     }
 
     @ViewBuilder
     private func raw(_ json: JSONReading) -> some View {
-        Section {
+        block(json.isReadable ? nil : title, isCut: json.isCut) {
             JSONBranches(node: json.document, depth: 0)
-        } header: {
-            if !json.isReadable { header(title) }
-        } footer: {
-            if json.isCut { cutNote }
         }
         Section {
             CopyAllButton(document: json.document)
+        }
+    }
+
+    @ViewBuilder
+    private func block(_ title: String?, isCut: Bool, @ViewBuilder rows: () -> some View) -> some View {
+        if let title {
+            Section { rows() } header: { header(title) } footer: { if isCut { cutNote } }
+        } else {
+            Section { rows() } footer: { if isCut { cutNote } }
         }
     }
 
@@ -123,7 +123,6 @@ public struct ContentSections<Words: View>: View {
     private func header(_ title: String?) -> some View {
         if let title {
             Text(title)
-                .hmType(DesignTokens.TypeScale.caption)
                 .foregroundStyle(Color.hmMuted)
         }
     }

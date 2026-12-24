@@ -118,6 +118,10 @@ export class ProductionInbox {
     return () => this.#listeners.delete(listener);
   }
 
+  wake(): void {
+    this.#announce();
+  }
+
   #announce(): void {
     for (const listener of this.#listeners) {
       try {

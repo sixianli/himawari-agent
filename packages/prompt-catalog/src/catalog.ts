@@ -1,3 +1,4 @@
+import * as acceptanceEntries from "./acceptance.js";
 import * as activityEntries from "./activity.js";
 import * as appsEntries from "./apps.js";
 import * as authorizationEntries from "./authorization.js";
@@ -7,9 +8,11 @@ import type { PromptEntry } from "./entry.js";
 import * as evalEntries from "./eval.js";
 import * as filesEntries from "./files.js";
 import * as inboxEntries from "./inbox.js";
+import * as judgmentEntries from "./judgment.js";
 import * as memoryEntries from "./memory.js";
 import * as perceptionEntries from "./perception.js";
 import * as proactiveEntries from "./proactive.js";
+import * as projectsEntries from "./projects.js";
 import * as reviewEntries from "./review.js";
 import * as runtimeEntries from "./runtime.js";
 import * as settingsEntries from "./settings.js";
@@ -30,6 +33,7 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
   return Object.freeze(
     (
       [
+        ...Object.values(acceptanceEntries),
         ...Object.values(activityEntries),
         ...Object.values(appsEntries),
         ...Object.values(authorizationEntries),
@@ -38,9 +42,11 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(evalEntries),
         ...Object.values(filesEntries),
         ...Object.values(inboxEntries),
+        ...Object.values(judgmentEntries),
         ...Object.values(memoryEntries),
         ...Object.values(perceptionEntries),
         ...Object.values(proactiveEntries),
+        ...Object.values(projectsEntries),
         ...Object.values(reviewEntries),
         ...Object.values(runtimeEntries),
         ...Object.values(settingsEntries),

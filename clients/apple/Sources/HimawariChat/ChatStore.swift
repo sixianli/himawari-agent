@@ -366,6 +366,16 @@ public final class ChatStore {
             || isBusy(in: threadId)
     }
 
+    public func stoppableRun(in threadId: String) -> ThreadRunSummary? {
+        details[threadId]?.runs.stoppable
+    }
+
+    public func browserLiveStanding(in threadId: String) -> BrowserLiveStanding {
+        BrowserLiveStanding(runs: details[threadId]?.runs ?? [], answering: isAnswering(in: threadId)) { runId in
+            if case .waiting = processLine(for: runId, in: threadId) { true } else { false }
+        }
+    }
+
     public func workingRun(in threadId: String) -> ThreadRunSummary? {
         transcriptIndex(in: threadId).workingRun
     }

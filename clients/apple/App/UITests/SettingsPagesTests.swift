@@ -330,6 +330,86 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(any.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "加上第", "删掉第")).firstMatch.exists, "an image change shows line rows")
     }
 
+    func testHimawarisMailboxShowsItsAddressCopiesItAndTurnsOffAndOnAgain() throws {
+        let app = DemoApp.launch("next-20-mailbox")
+        XCTAssertTrue(app.staticTexts["mailbox-address"].waitForExistence(timeout: 10), "the mailbox page has no address")
+        XCTAssertEqual(app.staticTexts["mailbox-address"].label, "himawari@example.com")
+        XCTAssertTrue(app.buttons["mailbox-save-contact"].exists, "the mailbox page has no way to save the address to Contacts")
+        let copy = app.buttons["mailbox-copy"]
+        XCTAssertEqual(copy.label, "复制地址")
+        copy.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { copy.label == "复制好了" }, "copying the address says nothing")
+        let power = app.buttons["mailbox-power"]
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(power, in: app), "the mailbox page has no off button")
+        XCTAssertEqual(power.label, "停用邮箱")
+        XCTAssertFalse(app.staticTexts["停用以后不收也不发。以前的信都还在。"].exists, "a mailbox that is on says it is off")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "重新启用" }, "turning the mailbox off did not offer turning it on")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "停用邮箱" }, "turning the mailbox on again did not take")
+    }
+
+    func testTheHimawariPageSaysTheMailboxIsOffAndHidesItWhereThereIsNone() throws {
+        let off = DemoApp.launch("next-20-mailbox-off")
+        let row = off.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Himawari 的邮箱")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the Himawari page has no mailbox row")
+        XCTAssertTrue(row.label.contains("停用了"), "the row does not say the mailbox is off: \(row.label)")
+        off.terminate()
+
+        let none = DemoApp.launch("next-20-her-no-mailbox")
+        XCTAssertTrue(none.buttons["记忆"].waitForExistence(timeout: 10), "the Himawari page did not load")
+        XCTAssertFalse(none.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Himawari 的邮箱")).firstMatch.exists, "a server without a mailbox still shows the row")
+    }
+
+    func testReceivedMailSaysWhoEachIsFromAndOnlyTheOwnersIsCalledTheirs() throws {
+        let app = DemoApp.launch("next-20-mailbox-received")
+        let mine = app.buttons["mailbox-mail-mail-forwarded"]
+        XCTAssertTrue(mine.waitForExistence(timeout: 10), "the forwarded mail has no row")
+        XCTAssertTrue(mine.label.contains("你转来的"), "the forwarded mail is not called the owner's: \(mine.label)")
+        let stranger = app.buttons["mailbox-mail-mail-stranger"]
+        XCTAssertTrue(stranger.label.contains("不认识的人"), "the stranger's mail does not say so: \(stranger.label)")
+        XCTAssertFalse(stranger.label.contains("你转来的"), "a stranger's mail is called the owner's: \(stranger.label)")
+        mine.tap()
+        XCTAssertTrue(app.staticTexts["转发：山田的报价"].waitForExistence(timeout: 5), "the mail did not open")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["报价单.pdf"].firstMatch, in: app), "the mail does not list its attachment")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-20-mailbox-received-empty")
+        XCTAssertTrue(empty.staticTexts["还没有信"].waitForExistence(timeout: 10), "an empty mailbox says nothing")
+        XCTAssertFalse(empty.buttons["mailbox-mail-mail-forwarded"].exists, "an empty mailbox lists a mail")
+    }
+
+    func testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine() throws {
+        let app = DemoApp.launch("next-20-mailbox-sent")
+        let sent = app.buttons["mailbox-mail-mail-sent"]
+        XCTAssertTrue(sent.waitForExistence(timeout: 10), "the sent mail has no row")
+        XCTAssertTrue(sent.label.contains("salon@example.net"), "the row does not say who the mail went to: \(sent.label)")
+        XCTAssertFalse(app.buttons["mailbox-mail-mail-forwarded"].exists, "received mail is listed as sent")
+        sent.tap()
+        let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "我是 AI，替Andy办事。")).firstMatch
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { DemoApp.scrollUntilOnScreen(text, in: app) }, "the sent mail does not show its last line")
+    }
+
+    func testTheNameInTheLastLineChangesAndIsHiddenWhereNothingIsSent() throws {
+        let app = DemoApp.launch("next-20-mailbox-signature")
+        let line = app.staticTexts["mailbox-signature-line"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the page has no last line")
+        XCTAssertEqual(line.label, "我是 AI，替Andy办事。")
+        XCTAssertFalse(app.buttons["完成"].exists, "there is something to save before anything changed")
+        let name = app.textFields["mailbox-signature-name"]
+        name.tap()
+        name.typeText(" Li")
+        app.buttons["完成"].firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { line.label != "我是 AI，替Andy办事。" }, "the last line kept the old name")
+        XCTAssertTrue(line.label.contains("Li"), "the last line does not have the new name: \(line.label)")
+        app.terminate()
+
+        let receiveOnly = DemoApp.launch("next-20-mailbox-receive-only")
+        XCTAssertTrue(receiveOnly.buttons["收到的信"].waitForExistence(timeout: 10), "the mailbox page did not load")
+        XCTAssertFalse(receiveOnly.buttons["发出的信"].exists, "a mailbox that cannot send lists sent mail")
+        XCTAssertFalse(receiveOnly.buttons["信末那一行"].exists, "a mailbox that cannot send offers a last line")
+    }
+
     func testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays() throws {
         let app = DemoApp.launch("next-16-done-actions")
         let page = app.collectionViews.firstMatch

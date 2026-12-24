@@ -27,7 +27,7 @@ PLACEHOLDER = re.compile(r'__PKT_[A-Z0-9_]+?__')
 SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4']
 FIRST_INSTALL_LABEL = 'firstinstall'
 LABEL_SHAPE = re.compile(r'[a-z][a-z0-9]{2,39}')
-RETIRED_CONFIGURATION = {'http': ['previewOrigin', 'maximumStaticAssetBytes', 'sessionCookieName'], 'memory': ['adapter'], 'runPolicy': ['webPush', 'museIntake', 'homeUrgency', 'mcpRead', 'maxMemoryClassification', 'deliveryTiming', 'maxSelectedMemories', 'voiceAddressee', 'systemInstruction', 'timeZone'], 'runPolicy.proactive': ['demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity', 'perCheckCostMicros', 'bodyCharactersPerMail', 'bodyCharactersPerBatch', 'relatedMailsPerMail', 'relatedCharactersPerMail', 'relatedCharactersPerRelatedMail', 'relatedRequestsPerCheck', 'wholeThreadMailsPerMail', 'wholeThreadCharactersPerMail']}
+RETIRED_CONFIGURATION = {'http': ['previewOrigin', 'maximumStaticAssetBytes', 'sessionCookieName'], 'memory': ['adapter'], 'runPolicy': ['webPush', 'museIntake', 'homeUrgency', 'mcpRead', 'maxMemoryClassification', 'deliveryTiming', 'maxSelectedMemories', 'voiceAddressee', 'systemInstruction', 'timeZone', 'ownerIntentCheck'], 'runPolicy.importDuplicates': ['model', 'secretRef', 'yesAtLeastPermille', 'noAtMostPermille', 'requestTimeoutMs'], 'runPolicy.proactive': ['demoInbox', 'backoffThreshold', 'memoryMinimumSimilarity', 'perCheckCostMicros', 'bodyCharactersPerMail', 'bodyCharactersPerBatch', 'relatedMailsPerMail', 'relatedCharactersPerMail', 'relatedCharactersPerRelatedMail', 'relatedRequestsPerCheck', 'wholeThreadMailsPerMail', 'wholeThreadCharactersPerMail']}
 MIGRATIONS = 'packages/persistence-sqlite/src/migrations'
 MIGRATION_ENGINE = 'packages/persistence-sqlite/src/migration-engine.ts'
 MIGRATION_COMPARED_TABLES = ('capability_declarations', 'product_state_records', 'execution_environment_release_receipts')
@@ -425,7 +425,7 @@ def speech_target(target):
     return json.dumps(target, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
 
 
-BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'handOver'}
+BROWSER_TARGET_KEYS = {'maxOutputBytes', 'maxTextChars', 'responseReserveMs', 'stepImageQuality', 'navigationTimeoutMs', 'actionTimeoutMs', 'settleMs', 'slowAfterMs', 'reopenAfterMs', 'giveUpAfterMs', 'handOver'}
 BROWSER_HAND_OVER_KEYS = {'waitSeconds', 'controlSeconds', 'warnSeconds'}
 COMPUTERS_SETTINGS = REPO / 'scripts/operations/computers/settings.json'
 
@@ -508,19 +508,65 @@ def operator_target(target):
     return True
 
 
-def run_policy_target(target, app_connections=None, apple_push=None, operator=None):
-    connections = app_connections_target(app_connections)[0]
-    push = apple_push_target(apple_push)[0]
-    is_operator = operator_target(operator)
+MAILBOX_TARGET_SHAPE = {
+    'name': re.compile(r'[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?'),
+    'domain': re.compile(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}'),
+    'incomingTokenSha256': re.compile(r'[0-9a-f]{64}'),
+}
+
+
+def mailbox_target(target):
     if target is None:
-        additions = {}
-        if connections is not None:
-            additions['appConnections'] = connections
-        if push is not None:
-            additions['applePush'] = push
-        if is_operator:
-            additions['operator'] = True
-        return json.dumps(additions, separators=(',', ':'), ensure_ascii=False) if additions else '{}'
+        return None
+    sending = {} if not isinstance(target, dict) or 'sendingService' not in target else {'sendingService': target['sendingService']}
+    if not isinstance(target, dict) or set(target) - set(sending) != set(MAILBOX_TARGET_SHAPE) or sending.get('sendingService', 'oracle') != 'oracle' or not all(isinstance(target[key], str) and shape.fullmatch(target[key]) for key, shape in MAILBOX_TARGET_SHAPE.items()):
+        refuse('PACKET_MAILBOX_TARGET_INVALID', target)
+    return {**{key: target[key] for key in MAILBOX_TARGET_SHAPE}, **sending}
+
+
+JUDGMENT_KINDS_SOURCE = REPO / 'packages/application/src/ports/judgment.ts'
+JUDGMENT_SETTINGS = {
+    'modelRef': lambda value: isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}', value),
+    'reasonFirst': lambda value: type(value) is bool,
+    'minConfidence': lambda value: type(value) is int and 0 <= value <= 1000,
+    'timeoutMs': lambda value: type(value) is int and 500 <= value <= 60000,
+}
+
+
+def judgment_kinds():
+    declared = re.search(r'export const JUDGMENT_KINDS = Object\.freeze\(\[(.*?)\] as const\);', JUDGMENT_KINDS_SOURCE.read_text(), re.S)
+    kinds = re.findall(r'"([A-Za-z]+)"', declared.group(1)) if declared else []
+    if not kinds:
+        refuse('PACKET_JUDGMENT_KINDS_UNREADABLE', str(JUDGMENT_KINDS_SOURCE))
+    return frozenset(kinds)
+
+
+def judgments_target(target):
+    if target is None:
+        return None
+    if not isinstance(target, dict) or not target or not set(target) <= judgment_kinds() or ('ownerIntent' in target) != ('outsideEffect' in target):
+        refuse('PACKET_JUDGMENTS_TARGET_INVALID', target)
+    for kind, settings in target.items():
+        if not isinstance(settings, dict) or set(settings) != set(JUDGMENT_SETTINGS) or not all(accept(settings[key]) for key, accept in JUDGMENT_SETTINGS.items()):
+            refuse('PACKET_JUDGMENTS_TARGET_INVALID', {kind: settings})
+    return target
+
+
+def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None, judgments=None):
+    optional = {
+        'appConnections': app_connections_target(app_connections)[0],
+        'applePush': apple_push_target(apple_push)[0],
+        'operator': operator_target(operator),
+        'mailbox': mailbox_target(mailbox),
+        'judgments': judgments_target(judgments),
+    }
+    additions = {**computers_target(target), **{key: value for key, value in optional.items() if value is not None}}
+    return json.dumps(additions, separators=(',', ':'), ensure_ascii=False)
+
+
+def computers_target(target):
+    if target is None:
+        return {}
     if not isinstance(target, dict) or set(target) != {'browser'}:
         refuse('PACKET_COMPUTERS_TARGET_INVALID', target)
     browser = target['browser']
@@ -534,14 +580,7 @@ def run_policy_target(target, app_connections=None, apple_push=None, operator=No
     for socket_path in computers.values():
         if not isinstance(socket_path, str) or not socket_path.startswith('/'):
             refuse('PACKET_COMPUTERS_SOCKET_INVALID', socket_path)
-    additions = {'userComputers': computers, 'browser': {key: browser[key] for key in sorted(BROWSER_TARGET_KEYS)}}
-    if connections is not None:
-        additions['appConnections'] = connections
-    if push is not None:
-        additions['applePush'] = push
-    if is_operator:
-        additions['operator'] = True
-    return json.dumps(additions, separators=(',', ':'), ensure_ascii=False)
+    return {'userComputers': computers, 'browser': {key: browser[key] for key in sorted(BROWSER_TARGET_KEYS)}}
 
 
 def embedding_target(target):
@@ -619,7 +658,7 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_PUBLIC_FETCH_BYTES': targets['publicFetchMaximumBytes'],
         'TARGET_EMBEDDING_JSON': embedding_target(targets.get('embedding')),
         'TARGET_SPEECH_JSON': speech_target(targets.get('speech')),
-        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator')),
+        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments')),
         'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush')),
         'TARGET_HTTP_SOCKET_JSON': json.dumps((instance.get('door') or {}).get('socket')),
         'TARGET_RUNTIME_DIRECTORY_JSON': json.dumps('/var/lib/himawari/state/runtime/' + label + '-' + date.replace('-', '') if (instance.get('door') or {}).get('socket') else None),

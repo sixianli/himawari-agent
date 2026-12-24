@@ -6,12 +6,8 @@ import {
   type ProductConfiguration,
   ThreadCommandService,
 } from "@himawari-agent/application";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
@@ -39,9 +35,7 @@ afterEach(async () => {
 
 async function fixture() {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-workspace-auto-"));
-  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-  const migrations = await loadBundledMigrations();
-  applyMigrations(database, migrations);
+  const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

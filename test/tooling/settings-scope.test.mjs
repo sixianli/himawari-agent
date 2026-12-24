@@ -35,6 +35,19 @@ ALTER TABLE web_push_subscriptions ADD COLUMN notify_digest INTEGER;
     ]);
   });
 
+  it("REVERSE: a per-device table that a later migration drops is not checked", () => {
+    const root = fixture({
+      sql: `CREATE TABLE web_push_subscriptions (
+  id TEXT PRIMARY KEY,
+  endpoint TEXT NOT NULL,
+  notify_run INTEGER NOT NULL
+) STRICT;
+DROP TABLE web_push_subscriptions;
+`,
+    });
+    expect(checkSettingsScope({ root }).problems).toEqual([]);
+  });
+
   it("passes for an account-wide settings table", () => {
     const root = fixture({
       sql: `CREATE TABLE web_push_account_kinds (

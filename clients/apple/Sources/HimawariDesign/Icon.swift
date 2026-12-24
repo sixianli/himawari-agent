@@ -2,6 +2,8 @@ import Foundation
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
+#else
+import AppKit
 #endif
 
 public enum IconName: String, CaseIterable, Sendable {
@@ -295,6 +297,21 @@ extension Icon {
 }
 #endif
 
+public struct RowChevron: View {
+    public init() {}
+
+    public var body: some View {
+        Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+            .foregroundStyle(Self.color)
+    }
+
+    #if canImport(UIKit)
+    private static let color = Color(uiColor: .tertiaryLabel)
+    #else
+    private static let color = Color(nsColor: .tertiaryLabelColor)
+    #endif
+}
+
 public struct RowIcon: View {
     public static let size = DesignTokens.IconSize.listRow
 
@@ -391,6 +408,7 @@ public enum MenuGlyph: String, CaseIterable, Sendable {
     case select = "text.cursor"
     case why = "questionmark.circle"
     case steps = "list.bullet"
+    case unfold = "list.bullet.indent"
 
     public var symbol: Image { Image(systemName: rawValue) }
 }

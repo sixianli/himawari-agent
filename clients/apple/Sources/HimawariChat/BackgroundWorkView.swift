@@ -212,7 +212,7 @@ struct BackgroundWorkPage: View {
         if let icon = subthread.doingIcon { return ProcessRowView.icon(icon) }
         guard let run = subthread.runsNewestFirst.first,
               let step = ProcessLine.steps(from: store.executions[run.runId] ?? []).last
-        else { return .point }
+        else { return .subtask }
         return ProcessRowView.icon(step.icon)
     }
 }

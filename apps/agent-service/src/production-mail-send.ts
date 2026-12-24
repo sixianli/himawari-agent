@@ -5,6 +5,7 @@ import type {
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { TOOL_MAIL_SEND } from "@himawari-agent/prompt-catalog";
+import { OWN_MAILBOX_ACCOUNT } from "./production-own-mailbox.js";
 
 export const MAIL_SEND_CAPABILITY_REF = "owner.mail.send";
 const RECIPIENT_LIMIT = 10;
@@ -43,11 +44,25 @@ export type MailSendOutcome =
       readonly messageId: string;
       readonly threadId: string;
       readonly account: string;
+      readonly undeliverable?: readonly string[];
     }
   | {
       readonly kind: "not_connected" | "unsupported" | "needs_permission" | "failed";
     }
-  | { readonly kind: "unknown_account"; readonly available: readonly string[] };
+  | { readonly kind: "unknown_account"; readonly available: readonly string[] }
+  | MailNotSendable;
+
+export type MailNotSendable =
+  | {
+      readonly kind:
+        | "sending_off"
+        | "mailbox_off"
+        | "not_sent"
+        | "allowance_unknown"
+        | "maybe_sent";
+    }
+  | { readonly kind: "allowance_used"; readonly free: number; readonly again: string }
+  | { readonly kind: "mail_too_large"; readonly maximumBytes: number };
 
 export type MailSenderAccount =
   | { readonly kind: "account"; readonly email: string; readonly isDefault: boolean }
@@ -67,7 +82,12 @@ export interface MailAttachmentFiles {
 }
 
 export interface MailSender {
-  senderAccount(account?: string): Promise<MailSenderAccount>;
+  senderAccount(account?: string, threadId?: string | null): Promise<MailSenderAccount>;
+  prepareMail?(
+    mail: ProactiveMailOutgoing,
+    signal: AbortSignal,
+    account: string,
+  ): Promise<{ readonly kind: "ready"; readonly mail: ProactiveMailOutgoing } | MailNotSendable>;
   sendMail(
     mail: ProactiveMailOutgoing,
     signal: AbortSignal,
@@ -202,6 +222,7 @@ export function parseMailSendAccount(args: Readonly<Record<string, unknown>>): s
   if (account === undefined) return undefined;
   if (typeof account !== "string") throw new MailSendInputError();
   const address = account.trim();
+  if (address === OWN_MAILBOX_ACCOUNT) return address;
   if (address.length > ADDRESS_LIMIT || !ADDRESS.test(address)) throw new MailSendInputError();
   return address;
 }
@@ -223,6 +244,13 @@ export function parseMailSendAttachments(
   return [...seen];
 }
 
+function notSent(
+  outcome: Exclude<MailSendOutcome, { readonly kind: "sent" | "unknown_account" }>,
+): Record<string, unknown> {
+  const { kind, ...details } = outcome;
+  return { status: kind, ...details };
+}
+
 export class ProductionMailSend {
   readonly #sender: () => MailSender | undefined;
   readonly #files: MailAttachmentFiles | undefined;
@@ -241,7 +269,7 @@ export class ProductionMailSend {
     const requested = parseMailSendAccount(invocation.arguments);
     const sender = this.#sender();
     if (!sender) return { status: "unsupported" };
-    const from = await sender.senderAccount(requested);
+    const from = await sender.senderAccount(requested, parsed.threadId);
     if (from.kind === "unknown_account")
       return { status: "unknown_account", accounts: from.available };
     if (from.kind !== "account") return { status: from.kind };
@@ -259,11 +287,18 @@ export class ProductionMailSend {
       if ([...mailPreviewText(mail, "x".repeat(ADDRESS_LIMIT))].length > PREVIEW_LIMIT)
         throw new MailSendInputError();
     }
+    const ready = await sender.prepareMail?.(
+      mail,
+      AbortSignal.timeout(SEND_TIMEOUT_MS),
+      from.email,
+    );
+    if (ready && ready.kind !== "ready") return notSent(ready);
+    if (ready) mail = ready.mail;
     await hooks.authorize({ mail, account: from.email });
     const sent = await sender.sendMail(mail, AbortSignal.timeout(SEND_TIMEOUT_MS), from.email);
     if (sent.kind === "unknown_account")
       return { status: "unknown_account", accounts: sent.available };
-    if (sent.kind !== "sent") return { status: sent.kind };
+    if (sent.kind !== "sent") return notSent(sent);
     return {
       status: "sent",
       messageId: sent.messageId,
@@ -271,6 +306,9 @@ export class ProductionMailSend {
       from: sent.account,
       to: mail.to,
       subject: mail.subject,
+      ...(sent.undeliverable && sent.undeliverable.length > 0
+        ? { undeliverable: sent.undeliverable }
+        : {}),
       ...(paths.length > 0 ? { attachments: mail.attachments?.map((file) => file.name) } : {}),
     };
   }

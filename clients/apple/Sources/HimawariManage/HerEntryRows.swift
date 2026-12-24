@@ -50,6 +50,8 @@ struct HerEntryRows: View {
             return running > 0 ? M.tasksRunning(running) : nil
         case .timers:
             return workspace.timers.nextAt().map { M.dayAndTime($0, now: Date()) }
+        case .mailbox:
+            return workspace.mailboxPausedWords
         default:
             return nil
         }
@@ -65,6 +67,7 @@ extension HerEntry {
         case .tasks: .tasks
         case .doneActions: .doneActions
         case .timers: .timers
+        case .mailbox: .mailbox
         case .personalization: .personalization
         case .notifications: .notifications
         case .voice: .voice

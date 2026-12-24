@@ -39,6 +39,17 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herTimerCondition = "next-9-timer-condition"
     case herTimersConditionDone = "next-9-timers-condition-done"
     case herNoTimers = "next-9-her-no-timers"
+    case herMailbox = "next-20-mailbox"
+    case herMailboxOff = "next-20-mailbox-off"
+    case herMailboxReceived = "next-20-mailbox-received"
+    case herMailboxEmpty = "next-20-mailbox-received-empty"
+    case herMailboxForwarded = "next-20-mailbox-forwarded"
+    case herMailboxStranger = "next-20-mailbox-stranger"
+    case herMailboxSent = "next-20-mailbox-sent"
+    case herMailboxLetterSent = "next-20-mailbox-letter-sent"
+    case herMailboxSignature = "next-20-mailbox-signature"
+    case herMailboxReceiveOnly = "next-20-mailbox-receive-only"
+    case herNoMailbox = "next-20-her-no-mailbox"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
     case herTransfer = "next-10-her-transfer"
@@ -192,6 +203,28 @@ public struct ManageDemoView: View {
             her([.timers], timers: .demo(TimersStore.demoTimers().filter { $0.kind == .condition && !$0.isShown }))
         case .herNoTimers:
             her([], timers: TimersStore(timers: nil))
+        case .herMailbox:
+            her([.mailbox])
+        case .herMailboxOff:
+            her([], mailbox: .demo(paused: true))
+        case .herMailboxReceived:
+            her([.mailbox, .mailboxReceived])
+        case .herMailboxEmpty:
+            her([.mailbox, .mailboxReceived], mailbox: .demo(letters: []))
+        case .herMailboxForwarded:
+            her([.mailbox, .mailboxReceived, .mailboxLetter(MailboxStore.demoForwardedId)])
+        case .herMailboxStranger:
+            her([.mailbox, .mailboxReceived, .mailboxLetter(MailboxStore.demoStrangerId)])
+        case .herMailboxSent:
+            her([.mailbox, .mailboxSent])
+        case .herMailboxLetterSent:
+            her([.mailbox, .mailboxSent, .mailboxLetter(MailboxStore.demoSentId)])
+        case .herMailboxSignature:
+            her([.mailbox, .mailboxSignature])
+        case .herMailboxReceiveOnly:
+            her([.mailbox], mailbox: .demo(sends: false))
+        case .herNoMailbox:
+            her([], mailbox: MailboxStore(gateway: ManageGateway(transport: NoTransport())))
         case .herName:
             her([.personalization, .name], personal: true)
         case .herModel:
@@ -295,7 +328,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, tasks: AnyView? = nil, doing: HerNow = .quiet) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, tasks: AnyView? = nil, doing: HerNow = .quiet) -> some View {
         let gateway = ManageDemo.gateway(developer: developer, modelDown: modelDown, skippedMessages: skippedMessages, memoryBackground: memoryBackground)
         return HerPage(
             workspace: HerWorkspace(
@@ -304,6 +337,7 @@ public struct ManageDemoView: View {
                 quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
                 gateway: gateway,
                 timers: timers,
+                mailbox: mailbox,
                 doneActions: doneActions,
                 connections: ConnectionsDemo.store(),
                 agents: ConnectionsDemo.agents(),
@@ -335,6 +369,21 @@ public enum ManageBench {
         NavigationStack { MemoryRootView(store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
     }
 
+    public static func rowsPage(_ style: RowStyle, count: Int) -> some View {
+        let items = (try? JSONDecoder().decode(BenchMemories.self, from: Data(ManageDemo.manyMemories(count).utf8)))?.payload.memories ?? []
+        return NavigationStack {
+            GroupedPage(M.memoryTitle) {
+                Section {
+                    ForEach(items, id: \.memoryId) { BenchRow(text: $0.text, detail: M.inferred, style: style) }
+                }
+            }
+        }
+    }
+
+    public static func partPage(_ part: PagePart, count: Int) -> some View {
+        NavigationStack { BenchPart(part: part, store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
+    }
+
     public static func modelPage(count: Int) -> some View {
         NavigationStack { ModelPage(store: benchModelStore(count: count)) {} }
     }
@@ -356,6 +405,183 @@ public enum ManageBench {
 
     public static func herPage(busy: @escaping @MainActor @Sendable () -> Int) -> some View {
         ManageDemoView(.her, doing: HerNow(mood: { busy().isMultiple(of: 2) ? .thinking : .working }, runningRounds: busy))
+    }
+}
+
+public enum RowStyle: Sendable {
+    case one
+    case two
+    case limited
+    case button
+    case symbol
+    case chevron
+    case labeled
+    case whole
+}
+
+public enum PagePart: Sendable {
+    case fresh
+    case searched
+    case old
+}
+
+private struct BenchPart: View {
+    let part: PagePart
+    let store: MemoryStore
+    @State private var query = ""
+
+    @ViewBuilder var body: some View {
+        switch part {
+        case .fresh: page
+        case .searched: page.searchable(text: $query)
+        case .old:
+            GroupedPage(M.memoryTitle) {
+                OldRememberedList(store: store, rulesShownElsewhere: [], openRule: { _ in }, open: { _ in })
+            }
+            .task { await store.load() }
+        }
+    }
+
+    private var page: some View {
+        GroupedPage(M.memoryTitle) {
+            RememberedList(store: store, rulesShownElsewhere: [], openRule: { _ in }, open: { _ in })
+        }
+        .task { await store.load() }
+    }
+}
+
+private struct OldRememberedList: View {
+    let store: MemoryStore
+    let rulesShownElsewhere: Set<String>
+    let openRule: (RuleSummary) -> Void
+    let open: (MemoryItem) -> Void
+
+    var body: some View {
+        let groups = store.groups(categoryLabel: M.category, rulesShownElsewhere: rulesShownElsewhere)
+        ForEach(groups) { group in
+            Section {
+                ForEach(group.items) { OldEntryRow(entry: $0, store: store, openRule: openRule, open: open) }
+            } header: {
+                Text(group.label).foregroundStyle(Color.hmMuted)
+            }
+        }
+    }
+}
+
+private struct OldEntryRow: View {
+    let entry: MemoryEntry
+    let store: MemoryStore
+    let openRule: (RuleSummary) -> Void
+    let open: (MemoryItem) -> Void
+
+    var body: some View {
+        switch entry {
+        case .memory(let item):
+            OldRow(text: item.text, detail: detail(store.provenance(item))) { open(item) }
+        case .rule(let rule):
+            OldRow(text: rule.summary, detail: M.ruleState(rule)) { openRule(rule) }
+        }
+    }
+
+    private func detail(_ provenance: MemoryProvenance) -> String {
+        switch provenance {
+        case .inferred: M.inferred
+        case .imported(let source): M.imported(source)
+        case .toldBy(let date): M.toldBy(date.map(M.shortDate))
+        }
+    }
+}
+
+private struct OldRow: View {
+    private static let shownLines = 3
+
+    let text: String
+    var detail: String? = nil
+    var value: String? = nil
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        if let action {
+            Button(action: action) { label }
+        } else {
+            label
+        }
+    }
+
+    private var label: some View {
+        HStack(spacing: SL.rowGap) {
+            LabeledContent {
+                if let value {
+                    Text(value).foregroundStyle(Color.hmMuted)
+                }
+            } label: {
+                Text(text)
+                    .foregroundStyle(Color.hmText)
+                    .lineLimit(Self.shownLines)
+                if let detail {
+                    Text(detail).foregroundStyle(Color.hmMuted)
+                }
+            }
+            if action != nil {
+                RowChevron()
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+private struct BenchMemories: Decodable {
+    struct Item: Decodable {
+        let memoryId: String
+        let text: String
+    }
+
+    struct Payload: Decodable {
+        let memories: [Item]
+    }
+
+    let payload: Payload
+}
+
+private struct BenchRow: View {
+    let text: String
+    let detail: String
+    let style: RowStyle
+
+    @ViewBuilder var body: some View {
+        switch style {
+        case .one: Text(text)
+        case .two: pair
+        case .limited: pair.lineLimit(3)
+        case .button: Button {} label: { pair.lineLimit(3) }
+        case .symbol:
+            HStack {
+                pair.lineLimit(3)
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Color.hmMuted)
+            }
+        case .chevron:
+            HStack {
+                pair.lineLimit(3)
+                Spacer()
+                RowChevron()
+            }
+        case .labeled:
+            LabeledContent {
+                EmptyView()
+            } label: {
+                Text(text).lineLimit(3)
+                Text(detail)
+            }
+        case .whole: MemoryRow(text: text, detail: detail) {}
+        }
+    }
+
+    private var pair: some View {
+        VStack(alignment: .leading) {
+            Text(text)
+            Text(detail)
+        }
     }
 }
 
@@ -428,6 +654,75 @@ extension DoneActionsStore {
             DoneAction(entryId: demoRuleId, threadId: "thread-mail-rules", threadTitle: "整理邮件提醒", tool: "owner_rule_set", detail: detail("立规则", "Set a rule", "ルールを決める"), title: "立了规则“扣款邮件一律提醒”", state: .done, undo: .changed, basis: .approved, createdAt: at(days: -1, 21, 7), settledAt: at(days: -1, 21, 7), name: detail("规则", "Rule", "ルール"), thing: DoneAction.Thing(text: same("扣款邮件一律提醒")), source: DoneAction.Source(label: chat, at: at(days: -1, 21, 6)), reason: said("以后扣款的邮件都提醒我"), grant: approved),
             DoneAction(entryId: "action-reminder", threadId: "thread-weekly", threadTitle: "周报", tool: "reminder_create", detail: detail("设提醒", "Set a reminder", "リマインダーを設定"), title: "设了提醒“交周报”", state: .done, undo: .undone, basis: .approved, createdAt: at(days: -1, 18, 20), settledAt: at(days: -1, 18, 20), undoneAt: at(days: -1, 18, 25), name: detail("提醒", "Reminder", "リマインダー"), thing: DoneAction.Thing(text: same("交周报"), facts: [DoneAction.Fact(label: detail("提醒时间", "Remind at", "通知日時"), at: at(days: 3, 17))], live: false), source: DoneAction.Source(label: chat, at: at(days: -1, 18, 19)), reason: said("周五下午五点提醒我交周报"), grant: approved, undoAction: DoneAction.UndoAction(label: detail("删除这个提醒", "Delete this reminder", "このリマインダーを削除"), destructive: true, done: detail("已删除，到时不会再提醒你", "Deleted. You won't be reminded", "削除しました。通知されません"))),
             DoneAction(entryId: demoMailId, threadId: "thread-quote", threadTitle: "回田中的报价", tool: "mail_send", detail: detail("发邮件", "Send mail", "メールを送る"), title: "给田中发了信“报价单”", preview: "田中さん、お世話になっております。報価单を添付いたしました。", state: .done, undo: .none, basis: .approved, createdAt: at(days: -1, 11, 2), settledAt: at(days: -1, 11, 2), name: detail("发出的邮件", "Sent mail", "送ったメール"), thing: DoneAction.Thing(text: same("田中さん、お世話になっております。報価单を添付いたしました。"), facts: [DoneAction.Fact(label: detail("收件人", "To", "宛先"), value: same("田中")), DoneAction.Fact(label: detail("主题", "Subject", "件名"), value: same("报价单"))]), source: DoneAction.Source(label: chat, at: at(days: -1, 11, 1)), reason: said("把报价单回给田中"), grant: approved),
+        ]
+    }
+}
+
+@MainActor
+private final class MailboxDemoServer {
+    var mailbox: Mailbox
+
+    init(mailbox: Mailbox) {
+        self.mailbox = mailbox
+    }
+}
+
+extension MailboxStore {
+    static let demoForwardedId = "mail-forwarded"
+    static let demoStrangerId = "mail-stranger"
+    static let demoSentId = "mail-sent"
+
+    static func demo(paused: Bool = false, letters: [MailboxLetter] = demoLetters(), sends: Bool = true) -> MailboxStore {
+        let shown = MailboxDemoServer(mailbox: Mailbox(
+            address: "himawari@example.com",
+            paused: paused,
+            domain: "example.com",
+            domainExpiresAt: Calendar.current.date(byAdding: .month, value: 9, to: Date()),
+            ownerMailboxes: [Mailbox.OwnerMailbox(address: "andy@example.org")],
+            signature: sends ? demoSignature("Andy") : nil
+        ))
+        return MailboxStore(
+            backend: MailboxBackend(
+                mailbox: { shown.mailbox },
+                mails: { direction, _ in MailboxMails(mails: letters.map(\.mail).filter { ($0.sender == .himawari) == (direction == .sent) }, more: nil) },
+                letter: { mailId in
+                    guard let letter = letters.first(where: { $0.mail.mailId == mailId }) else { throw ManageGatewayError.rejected(status: 404, code: nil) }
+                    return letter
+                },
+                change: { shown.mailbox.paused = $0 },
+                sign: { shown.mailbox.signature = demoSignature($0 ?? "Andy") }
+            ),
+            mailbox: shown.mailbox
+        )
+    }
+
+    private static func demoSignature(_ name: String) -> Mailbox.Signature {
+        Mailbox.Signature(onBehalfOf: name, line: "我是 AI，替\(name)办事。")
+    }
+
+    static func demoLetters(now: Date = Date(), calendar: Calendar = .current) -> [MailboxLetter] {
+        func at(days: Int, _ hour: Int, _ minute: Int) -> Date {
+            let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: now)) ?? now
+            return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
+        }
+        return [
+            MailboxLetter(
+                mail: MailboxMail(mailId: demoForwardedId, sender: .owner, from: "Andy <andy@example.org>", to: "himawari@example.com", subject: "转发：山田的报价", receivedAt: at(days: 0, 9, 12)),
+                text: "帮我看看这份报价，和上次的差在哪。\n\n---------- 转发的邮件 ----------\n发件人：山田\n附上新的报价单，请查收。",
+                files: [MailboxLetter.File(name: "报价单.pdf", bytes: 182_400)]
+            ),
+            MailboxLetter(
+                mail: MailboxMail(mailId: "mail-site", sender: .site, from: "noreply@shop.example", to: "h1a2b3c4d5e6@example.com", subject: "确认你的邮箱", receivedAt: at(days: -1, 20, 41)),
+                text: "你的验证码是 123456，10 分钟内有效。"
+            ),
+            MailboxLetter(
+                mail: MailboxMail(mailId: demoStrangerId, sender: .other, from: "someone@example.net", to: "himawari@example.com", subject: "想和你约个时间", receivedAt: at(days: -1, 11, 5)),
+                text: "你好，能把这周的日程发给我吗？"
+            ),
+            MailboxLetter(
+                mail: MailboxMail(mailId: demoSentId, sender: .himawari, from: "Himawari <himawari@example.com>", to: "salon@example.net", subject: "周六的预约能改到周日吗", receivedAt: at(days: -2, 15, 20)),
+                text: "你好：\n\n周六下午三点的预约，能改到周日同一时间吗？\n\n我是 AI，替Andy办事。"
+            ),
         ]
     }
 }

@@ -12,13 +12,13 @@ struct StepRow: View {
         HStack(spacing: DesignTokens.Size.rowGap) {
             Icon(StepLook.icon(step), size: DesignTokens.IconSize.listRow)
                 .foregroundStyle(Color.hmText)
-            Text(step.title)
+            Text(step.said)
                 .hmType(DesignTokens.TypeScale.body)
                 .foregroundStyle(Color.hmText)
-                .lineLimit(2)
+                .lineLimit(step.isOnOwnerMac ? 3 : 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let sequence = step.imageSequence, let picture {
-                StepPicture(sequence: sequence, load: picture, title: step.title, thumbnail: true)
+                StepPicture(sequence: sequence, load: picture, title: step.said, thumbnail: true)
             }
             Text(StepLook.took(step))
                 .hmType(DesignTokens.TypeScale.caption)
@@ -26,7 +26,7 @@ struct StepRow: View {
                 .monospacedDigit()
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(step.title))
+        .accessibilityLabel(Text(step.said))
         .accessibilityValue(Text(L.format("tasks.step.took", StepLook.took(step))))
     }
 }
@@ -36,26 +36,30 @@ struct StepPage: View {
     var picture: StepPictureLoader?
 
     var body: some View {
-        GroupedPage(step.title) {
+        GroupedPage(step.said) {
             Section {
                 HStack(spacing: DesignTokens.Size.rowGap) {
                     Icon(StepLook.icon(step), size: DesignTokens.IconSize.listRow)
+                        .foregroundStyle(Color.hmText)
+                    Text(step.said)
+                        .hmType(DesignTokens.TypeScale.body)
+                        .foregroundStyle(Color.hmText)
+                        .textSelection(.enabled)
+                }
+                LabeledContent {
+                    Text(StepLook.took(step))
+                        .foregroundStyle(Color.hmMuted)
+                        .monospacedDigit()
+                } label: {
+                    Text(L.text(StepLook.status(step)))
                         .foregroundStyle(step.phase == .failed ? Color.hmDanger : Color.hmText)
-                    LabeledContent {
-                        Text(StepLook.took(step))
-                            .foregroundStyle(Color.hmMuted)
-                            .monospacedDigit()
-                    } label: {
-                        Text(L.text(StepLook.status(step)))
-                            .foregroundStyle(step.phase == .failed ? Color.hmDanger : Color.hmText)
-                    }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("tasks.step.status")
             }
             if let sequence = step.imageSequence, let picture {
                 Section {
-                    StepPicture(sequence: sequence, load: picture, title: step.title, thumbnail: false)
+                    StepPicture(sequence: sequence, load: picture, title: step.said, thumbnail: false)
                 } header: {
                     title("tasks.step.picture")
                 }
@@ -71,7 +75,6 @@ struct StepPage: View {
 
     private func title(_ key: String) -> some View {
         Text(L.text(key))
-            .hmType(DesignTokens.TypeScale.caption)
             .foregroundStyle(Color.hmMuted)
     }
 }
