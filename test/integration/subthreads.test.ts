@@ -1743,6 +1743,30 @@ describe("subthreads opened by the main conversation", () => {
     expect(await f.text(ledger[0]?.reason_ref ?? "")).toBe("好");
   });
 
+  it("[ADR-0379] tells the App what its own work is based on, and once it is done whether the owner was told or why not", async () => {
+    const f = await fixture();
+    const asked = await f.open();
+    await f.finish(await f.mainThread.ensure(), asked.runId);
+    await f.settle(await f.started(asked.subthread));
+    const own = await prepareFlight(f);
+    const shown = async (id: string) => {
+      const { matters } = await f.subthreads.backgroundWork();
+      const row = matters
+        .flatMap(({ subthreads }) => subthreads)
+        .find(({ subthreadId }) => subthreadId === id);
+      return { startedBy: row?.startedBy, own: row?.own };
+    };
+    expect(await shown(asked.subthread)).toEqual({ startedBy: "owner", own: null });
+    expect(await shown(own)).toEqual({
+      startedBy: "self",
+      own: { basis: FLIGHT_BASIS, told: null, reason: null },
+    });
+    await handBack(f, own, "没影响：酒店前台通宵");
+    expect((await shown(own)).own).toEqual({ basis: FLIGHT_BASIS, told: null, reason: null });
+    await f.settle(await f.started(await f.mainThread.ensure()));
+    expect((await shown(own)).own).toEqual({ basis: FLIGHT_BASIS, told: false, reason: "好" });
+  });
+
   it("[ADR-0379] lets the main conversation settle a question from its own work without showing anything to the owner", async () => {
     const f = await fixture();
     const subthread = await prepareFlight(f);
