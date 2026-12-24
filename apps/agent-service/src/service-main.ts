@@ -37,6 +37,7 @@ import {
   type ProductConfiguration,
   RemoteExecutionBackend,
   RuleReviewService,
+  RunAccountReader,
   RunLogRetentionService,
   type RuntimeRequest,
   type RuntimeToolInvocation,
@@ -277,6 +278,7 @@ import {
   proactiveRedirectUri,
   RULE_REVIEW_MAX_OUTPUT_TOKENS,
 } from "./production-proactive.js";
+import { githubAccessOf, productionProjectGithub } from "./production-project-github.js";
 import { serveProjectModelRelay } from "./production-project-model-relay.js";
 import { ProductionProjectProgram } from "./production-project-program.js";
 import { ProjectRepository } from "./production-project-repository.js";
@@ -324,6 +326,7 @@ import { followOwnerTimeZone } from "./production-time-zone-inbox.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
+import { ProductionUntoldResults } from "./production-untold-results.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import {
   type CancelRun,
@@ -376,6 +379,7 @@ export const AGENT_SERVICE_ERROR_CODES = Object.freeze({
 
 const AUTHORITY_LEASE_DURATION_MS = 30_000;
 const REQUEST_TEXT_SWEEP_INTERVAL_MS = 3_600_000;
+const PERCEPTION_PRUNE_INTERVAL_MS = 3_600_000;
 const PROJECT_MODEL_REQUEST_BYTES = 64 * 1024 * 1024;
 const RUN_LOG_SWEEP_INTERVAL_MS = 86_400_000;
 const FREE_PAGES_PER_RECLAIM = 2_048;
@@ -2558,7 +2562,26 @@ export async function startTenantRuntime(
           now: () => clock.now(),
         }),
       });
+      const accounts = new RunAccountReader({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        trace: repository.traceStore(),
+        payloads,
+        protector,
+      });
+      const untoldResults = new ProductionUntoldResults({
+        runs: runSources,
+        account: (runId) => accounts.read(runId),
+        onFailure: (runId, error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "untold_results.failed",
+            runId,
+            code: stableErrorCode(error),
+          }),
+      });
       const subthreads: ProductionSubthreads = new ProductionSubthreads({
+        account: (runId) => accounts.read(runId as never),
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
         mainThread: {
@@ -2620,8 +2643,24 @@ export async function startTenantRuntime(
             }),
           }
         : undefined;
+      const projectGithub = projectParts
+        ? await productionProjectGithub({
+            configuration,
+            store: repository.projectGithub(),
+            payloads,
+            protector,
+            clock: { now: () => clock.now() },
+            onFailure: (code, error) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "project.github_failed",
+                code: error === undefined ? code : stableErrorCode(error),
+              }),
+          })
+        : undefined;
       const projectWork = projectParts
         ? new ProductionProjectWork({
+            ...(projectGithub ? { github: projectGithub } : {}),
             ownerId: configuration.ownerId,
             agentId: configuration.agentId,
             store: repository.projects(),
@@ -2726,6 +2765,7 @@ export async function startTenantRuntime(
           configuration.ownerId,
           productionEgressReview(judge),
           egressReviewing.signal,
+          ...(projectGithub ? [githubAccessOf(projectGithub)] : []),
         );
       const browserFiles =
         browser && computer?.placeFile && fileReadServices.fileChanges
@@ -2762,6 +2802,8 @@ export async function startTenantRuntime(
         steering,
         memoryRecall,
         tellOwner,
+        quietRun: (runId) => inboxRuns.quiet(runId),
+        talkOnlyRun: (runId) => inboxRuns.talkOnly(runId),
         reviews: { schedule: reviews, missed: missedRecords },
         subthreads,
         ...(projectWork ? { projects: projectWork } : {}),
@@ -4245,6 +4287,14 @@ export async function startTenantRuntime(
             code: failure.code,
             message: failure.message,
           }),
+        onRunFailed: (runId) => void untoldResults.failed(runId),
+        onEndingWordsFailure: (runId, error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "run.ending_words_failed",
+            runId,
+            code: stableErrorCode(error),
+          }),
         onBackgroundFailure: (runId, error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4695,6 +4745,7 @@ export async function startTenantRuntime(
         ...(capabilityReactivation ? { capabilityReactivation } : {}),
         ...(input.listen?.kind === "unix" ? { listenUnixSocketPath: input.listen.path } : {}),
         live,
+        untoldResults,
         webPush: {
           presence: webPushPresence,
           ...(applePush ? { applePush } : {}),
@@ -4729,6 +4780,7 @@ export async function startTenantRuntime(
         ...(browser && macChrome ? { macChrome } : {}),
         ...(projects && projectParts
           ? {
+              ...(projectGithub ? { projectGithub } : {}),
               projectProgram: new ProductionProjectProgram({
                 ownerId: configuration.ownerId,
                 projects,
@@ -4929,6 +4981,21 @@ export async function startTenantRuntime(
           ? { memoryBackgroundStatus: runs.memoryBackgroundStatus }
           : {}),
       });
+      const { perception: prunedPerception } = http;
+      const prunePerception = () =>
+        void prunedPerception
+          .prune({ ownerId: configuration.ownerId, agentId: configuration.agentId })
+          .catch((error: unknown) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "perception.prune_failed",
+              code: stableErrorCode(error),
+            }),
+          );
+      prunePerception();
+      const perceptionPruneTimer = setInterval(prunePerception, PERCEPTION_PRUNE_INTERVAL_MS);
+      perceptionPruneTimer.unref();
+      runtimeTimers.add(perceptionPruneTimer);
       http.app.addHook("onRequest", async (request, reply) => {
         const requestPath = request.url.split("?", 1)[0] ?? "";
         if (requestPath === "/health/ready") {

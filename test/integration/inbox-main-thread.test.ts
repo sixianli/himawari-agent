@@ -30,6 +30,8 @@ import {
   INBOX_EVENTS_ASK_ONE,
   INBOX_EVENTS_PREFACE,
   INBOX_OWNER_MAIL_PREFACE,
+  INBOX_UNTOLD_RESULTS_PREFACE,
+  UNTOLD_RESULTS_EVENT,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -76,6 +78,7 @@ import {
   TellOwnerInputError,
   tellOwnerDescriptor,
 } from "../../apps/agent-service/src/production-tell-owner.ts";
+import { ProductionUntoldResults } from "../../apps/agent-service/src/production-untold-results.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -567,6 +570,27 @@ describe("outside events in the main conversation", () => {
         detail: {},
       });
     };
+    const brokenRuns = new Map<
+      string,
+      { threadId: string | null; sourceType: string; untold: boolean }
+    >();
+    const untoldResults = new ProductionUntoldResults({
+      runs: { read: async (runId) => brokenRuns.get(runId) as never },
+      account: async (runId) => ({ untold: brokenRuns.get(runId)?.untold ?? false }),
+      onFailure: (_runId, error) => {
+        throw error;
+      },
+    });
+    untoldResults.registerSources(inbox.sources);
+    const attachUntoldResults = () =>
+      untoldResults.attach({ inbox, mainThread: { read: async () => mainThread.ensure() } });
+    const breaks = (
+      runId: string,
+      run: { threadId: string | null; sourceType: string; untold: boolean },
+    ) => {
+      brokenRuns.set(runId, run);
+      return untoldResults.failed(createRunId(runId));
+    };
     const missed = new ProductionMissedRecords({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
@@ -584,6 +608,9 @@ describe("outside events in the main conversation", () => {
       reviews,
       lateRead,
       mailArrives,
+      registry,
+      attachUntoldResults,
+      breaks,
       askToOpen,
       opened,
       missed,
@@ -719,6 +746,70 @@ describe("outside events in the main conversation", () => {
     await f.finish(runId, "用不着说");
     expect((await handled).status).toBe("done");
     expect(await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20)).toEqual([]);
+  });
+
+  it("[I-261223-74o2] tells the owner once what a broken errand had already found, in a round that may only talk", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const errand = { threadId: main, sourceType: "user_message", untold: true };
+    await f.breaks("run-errand", errand);
+    expect(f.query("SELECT 1 FROM inbox_events")).toEqual([]);
+    await f.attachUntoldResults();
+    await f.breaks("run-errand", errand);
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    expect(claim.entries).toHaveLength(1);
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    expect(f.registry.talkOnly(runId)).toBe(true);
+    expect(f.registry.quiet(runId)).toBe(false);
+    const eventRef = f.query<{ content_ref: string }>(
+      "SELECT content_ref FROM thread_messages WHERE run_id = ? AND role <> 'agent'",
+      runId,
+    )[0]?.content_ref;
+    const eventText = (await f.text(eventRef ?? "")) ?? "";
+    expect(eventText).toContain(INBOX_UNTOLD_RESULTS_PREFACE.text);
+    expect(eventText).toContain(UNTOLD_RESULTS_EVENT.text);
+    await f.finish(runId, "前三个网站已经看完：都没货。剩下的要不要接着看？");
+    expect((await handled).status).toBe("done");
+    const visible = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20);
+    expect(await Promise.all(visible.map(({ contentRef }) => f.text(contentRef)))).toEqual([
+      "前三个网站已经看完：都没货。剩下的要不要接着看？",
+    ]);
+  });
+
+  it("[reverse] says nothing more when a broken run had nothing untold, was not the owner's, or was elsewhere, and does not retry a failed telling", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    await f.attachUntoldResults();
+    const errand = { threadId: main, sourceType: "user_message", untold: true };
+    await f.breaks("run-told", { ...errand, untold: false });
+    await f.breaks("run-own-review", { ...errand, sourceType: "external_event" });
+    await f.breaks("run-elsewhere", { ...errand, threadId: "another-conversation" });
+    await f.breaks("run-without-conversation", { ...errand, threadId: null });
+    expect(f.query("SELECT 1 FROM inbox_events")).toEqual([]);
+
+    await f.breaks("run-errand", errand);
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    f.failRun(runId);
+    expect(await handled).toMatchObject({ status: "done", result: "handled" });
+    expect(f.query("SELECT status, failures FROM inbox_events")).toEqual([
+      { status: "done", failures: 0 },
+    ]);
+    expect(await f.worker.claim()).toBeUndefined();
+
+    await f.mail("gmail:1", "一封普通邮件");
+    const mail = await f.worker.claim();
+    if (!mail) throw new Error("no mail claim");
+    const answered = f.worker.handle(mail);
+    const mailRun = await f.admitted();
+    expect(f.registry.talkOnly(mailRun)).toBe(false);
+    expect(f.registry.quiet(mailRun)).toBe(true);
+    await f.finish(mailRun, "用不着说");
+    expect((await answered).status).toBe("done");
   });
 
   it("starts the round as soon as an outside event is let in, with its outside mark already written", async () => {

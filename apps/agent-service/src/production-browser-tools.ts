@@ -373,6 +373,7 @@ export interface BrowserToolHooks {
     },
     display: () => Promise<ApprovalDisplayInput>,
   ) => Promise<BrowserHandOverOutcome>;
+  readonly tellBeforeOwnerWait: () => void;
   readonly markExternalContent: () => Promise<void>;
   readonly markPlace: (place: ToolPlace) => Promise<void>;
   readonly saveDownload: (download: {
@@ -1978,7 +1979,7 @@ export class ProductionBrowserTools {
   }
 
   async #vaultAction(step: CardStep): Promise<BrowserToolResult> {
-    const { invocation, action, target } = step;
+    const { invocation, action, target, hooks } = step;
     const vault = this.#options.vault;
     if (!vault) throw vaultRefused("VAULT_UNAVAILABLE");
     const args = invocation.arguments;
@@ -1990,6 +1991,7 @@ export class ProductionBrowserTools {
     const { origin, pageVersion } = await this.#vaultCheck(step, fields);
     const expected = { origin, pageVersion, submit };
     if (action === "ask_code") {
+      hooks.tellBeforeOwnerWait();
       let outcome: Awaited<ReturnType<BrowserVault["service"]["requestCode"]>>;
       try {
         outcome = await vault.service.requestCode({ ...vault.scope, origin, purpose });
@@ -2017,6 +2019,7 @@ export class ProductionBrowserTools {
     const heldCode = held ? currentTotp(held, Math.floor(this.#options.now() / 1000)) : null;
     if (onlyCode && heldCode !== null)
       return this.#vaultFill(step, { code: heldCode }, fields, expected);
+    hooks.tellBeforeOwnerWait();
     const secrets = await this.#released(() =>
       vault.service.requestRelease({
         ...vault.scope,

@@ -39,6 +39,7 @@ import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-su
 import {
   PROCESS_ACTIVITY_FALLBACK_ICON,
   renderPrompt,
+  SUBTHREAD_APPROVAL_WAITING,
   SUBTHREAD_MESSAGES_PREFACE,
   SUBTHREAD_STOPPED_BY_OWNER,
   TOOL_ACTIVITY_ICON_PARAMETER_NAME,
@@ -218,6 +219,7 @@ describe("subthreads opened by the main conversation", () => {
       conversation: (runId) => subthreads.conversation(runId),
     });
     const reportedOrphans: string[] = [];
+    const saidBeforeStopping = new Map<string, readonly string[]>();
     const owner = new TravellingOwner();
     const subthreads: ProductionSubthreads = new ProductionSubthreads({
       timeZone: owner,
@@ -229,6 +231,9 @@ describe("subthreads opened by the main conversation", () => {
       tasks,
       externalContent,
       runSources,
+      account: async (runId) => ({
+        said: (saidBeforeStopping.get(runId) ?? []).map((text, timestamp) => ({ timestamp, text })),
+      }),
       threadOf: async (runId) => (await runSources.read(createRunId(runId)))?.threadId,
       payloads,
       protector,
@@ -657,6 +662,7 @@ describe("subthreads opened by the main conversation", () => {
       cancelFailures,
       stopped,
       setRunStatus,
+      saidBeforeStopping,
       steering,
       newWorker,
       setNow,
@@ -684,7 +690,7 @@ describe("subthreads opened by the main conversation", () => {
     expect(describe(mainSubthreadDescriptors(), "subthread_send")).toContain("这一支还剩的预算");
   });
 
-  it("tells the main conversation to open one subthread per independent part and never asks it for message ids it cannot see", () => {
+  it("[ADR-0369] tells the main conversation to split by how big each part is, not by how many things were asked, and never asks it for message ids it cannot see", () => {
     const open = mainSubthreadDescriptors().find((tool) => tool.name === "subthread_open");
     const text = open && "description" in open ? open.description : "";
     const required = (open && "parameters" in open ? open.parameters : {}) as {
@@ -692,8 +698,18 @@ describe("subthreads opened by the main conversation", () => {
     };
     expect(required.required ?? []).not.toContain("owner_messages");
     expect(text).toContain("owner_messages 一般不填");
+    expect(text).toContain("几次查询、几步就能做完的，自己办，不开，哪怕一句话里有好几件");
+    expect(text).toContain("几样互不相干、每样都要查很多步的");
     expect(text).toContain("每一样开一个子线程同时做");
-    expect(HIMAWARI_IDENTITY).toContain("也每件开一个子线程同时去办");
+    expect(text).not.toContain("或者一句话里有几件互不依赖的事");
+    expect(HIMAWARI_IDENTITY).toContain("看每件事有多大，不看一句话里有几件");
+    expect(HIMAWARI_IDENTITY).toContain(
+      "几次查询、几步就能做完的都自己做，哪怕一句话里交代了好几件不同的事",
+    );
+    expect(HIMAWARI_IDENTITY).toContain(
+      "几样互不相干、每样都要查很多步的（例如分别查清几家保险公司的条款再比较，或者几个地区各自的近况），才每样开一个子线程同时去查",
+    );
+    expect(HIMAWARI_IDENTITY).not.toContain("哪怕每件都不难，也每件开一个子线程");
   });
 
   it("[ADR 0335] tells the model every field the scheduled task tool takes, and which hour moves with the owner", () => {
@@ -2932,6 +2948,41 @@ describe("subthreads opened by the main conversation", () => {
     expect(continues()).toEqual([{ n: 1 }]);
   });
 
+  it("[I-261223-74o2] hands the main conversation what a subthread already found each time it stops for the owner, and says nothing extra when it found nothing", async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const first = await f.started(opened.subthread);
+    f.setRunStatus(first.runId, "awaiting_approval");
+    expect(await first.handled).toMatchObject({ status: "done", result: "handled" });
+    const events = async () =>
+      Promise.all(
+        f
+          .query<{ summary_ref: string }>(
+            "SELECT summary_ref FROM inbox_events WHERE source_ref LIKE 'approval:%' ORDER BY rowid",
+          )
+          .map(({ summary_ref }) => f.text(summary_ref)),
+      );
+    const stops = () =>
+      f.subthreads.awaitingApproval({ threadId: opened.subthread, runId: first.runId });
+    expect(await events()).toHaveLength(1);
+    expect((await events())[0]).toContain(SUBTHREAD_APPROVAL_WAITING.text);
+    expect((await events())[0]).not.toContain("它停下之前写下的结果");
+    await stops();
+    expect(await events()).toHaveLength(1);
+
+    f.saidBeforeStopping.set(first.runId, ["前两家没有票。"]);
+    await stops();
+    await stops();
+    expect(await events()).toHaveLength(2);
+    expect((await events())[1]).toContain("前两家没有票。");
+
+    f.saidBeforeStopping.set(first.runId, ["前两家没有票。", "第三家有票，要登录才能订。"]);
+    await stops();
+    expect(await events()).toHaveLength(3);
+    expect((await events())[2]).toContain("前两家没有票。\n\n第三家有票，要登录才能订。");
+  });
+
   it("[ADR-0285] turns the owner's answer to an approval card into one inbox row, then carries the subthread on", async () => {
     const f = await fixture();
     const opened = await f.open();
@@ -4282,6 +4333,23 @@ describe("subthreads opened by the main conversation", () => {
     };
     return { run, backlog: () => work.backlog(scope) };
   };
+
+  it("[I-261224-jhvy] titles a round that may be only a password by its own words, without a model", async () => {
+    const f = await fixture({});
+    const main = await f.mainThread.ensure();
+    const said = await f.ownerSays("lone", "hunter2abc9");
+    await f.finish(main, said.runId);
+    const prompts: string[] = [];
+    const { run } = roundTitles(f, async (prompt) => {
+      prompts.push(prompt);
+      return "标题";
+    });
+    await run(said.runId);
+    expect(prompts).toEqual([]);
+    expect(await f.subthreads.rounds([said.runId])).toEqual([
+      { runId: said.runId, title: "hunter2abc9", subthreadCount: 0 },
+    ]);
+  });
 
   it("[ADR-0337] titles every main conversation round with the model, earlier rounds included, and counts each round's subthreads", async () => {
     const f = await fixture({});

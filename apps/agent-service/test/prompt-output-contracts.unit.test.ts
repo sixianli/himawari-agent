@@ -104,6 +104,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "phone.talk-rules",
         "review.prereview",
         "rule.review",
+        "voice.sight-question",
       ].sort(),
     );
   });

@@ -43,6 +43,7 @@ const finished = new Set<string>();
 
 const allow: BrowserToolHooks = {
   sendOut: async () => ({ approved: false }),
+  tellBeforeOwnerWait: () => undefined,
   markPlace: async () => undefined,
   refuseSecrets: async () => undefined,
   authorizeSites: async () => undefined,

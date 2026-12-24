@@ -11,6 +11,7 @@ import {
   JudgmentFailure,
   type OwnerIntentCheckRequest,
   PORT_ERROR_CODES,
+  RESULTS_NOT_TOLD,
   type RuleRecord,
   type RunExecutionSource,
   type RunExecutionSourcePort,
@@ -1560,6 +1561,16 @@ it("[ADR-0330] asks the owner to take over the browser on a card every time, eve
     );
     expect(confirmed.decision).toBe("ALLOW");
     const calls = check.mock.calls.length;
+    const cards = (await s.approvals()).length;
+    const untold = await s.ownerScope.authorize(
+      invocation("call:hand-over-untold"),
+      handOverRow,
+      freeze,
+      undefined,
+      { display, handOver: { browser: "owner", waitMs: 30_000 }, tellFirst: () => true },
+    );
+    expect(untold).toMatchObject({ decision: "DENY", reasonCode: RESULTS_NOT_TOLD });
+    expect(await s.approvals()).toHaveLength(cards);
     const asked = await s.ownerScope.authorize(
       invocation("call:hand-over-card"),
       handOverRow,

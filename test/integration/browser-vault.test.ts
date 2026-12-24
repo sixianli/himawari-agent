@@ -153,6 +153,7 @@ const hooks = {
   handOver: async (): Promise<never> => {
     throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");
   },
+  tellBeforeOwnerWait: () => undefined,
   markExternalContent: async () => undefined,
   markPlace: async () => undefined,
   saveDownload: async (): Promise<never> => {
@@ -184,6 +185,14 @@ async function rejection(promise: Promise<unknown>): Promise<BrowserToolError> {
   return error as BrowserToolError;
 }
 
+const RESULTS_NOT_TOLD_YET = new Error("RESULTS_NOT_TOLD_YET");
+const untold = {
+  ...hooks,
+  tellBeforeOwnerWait: () => {
+    throw RESULTS_NOT_TOLD_YET;
+  },
+};
+
 async function usage() {
   return (await service.usage(scope, loginId)).map(({ outcome }) => outcome);
 }
@@ -210,13 +219,16 @@ describe("browser signs in from the vault after one Face ID approval", () => {
       await service.applyDeviceChange(scope, login.change);
       loginId = login.id;
       const before = approvals.length;
-      const signed = await use({
+      const signIn = {
         action: "sign_in",
         item: loginId,
         fields: { username, password },
         submit: true,
         purpose: "登录测试站",
-      });
+      };
+      await expect(tools.run(call(signIn), untold)).rejects.toBe(RESULTS_NOT_TOLD_YET);
+      expect(approvals.length).toBe(before);
+      const signed = await use(signIn);
       expect(approvals.length).toBe(before + 1);
       expect(signed.page.url).toBe(`${SITE}/secure`);
       expect(signed.text).toMatch(/You logged into a secure area/u);
@@ -233,12 +245,17 @@ describe("browser signs in from the vault after one Face ID approval", () => {
       const opened = await use({ action: "open", url: `${SITE}/inputs` });
       const field = textboxRefs(opened.text)[0];
       const before = approvals.length;
-      const filled = await use({
-        action: "sign_in",
-        item: loginId,
-        fields: { code: field },
-        purpose: "填两步验证码",
-      });
+      const filled = (
+        await tools.run(
+          call({
+            action: "sign_in",
+            item: loginId,
+            fields: { code: field },
+            purpose: "填两步验证码",
+          }),
+          untold,
+        )
+      ).value as Awaited<ReturnType<typeof use>>;
       expect(approvals.length).toBe(before);
       expect(filled.filled).toEqual(["code"]);
       expect(filled.text).toContain("(value hidden");
@@ -333,11 +350,14 @@ describe("browser asks the owner for a code the vault does not hold", () => {
       const opened = await use({ action: "open", url: `${SITE}/inputs` });
       const field = textboxRefs(opened.text)[0] as string;
       answer = (request) => service.answerCode(scope, { requestId: request.id, code: "482 910" });
-      const filled = await use({
+      const askCode = {
         action: "ask_code",
         ref: field,
         purpose: "测试站发到你手机的短信验证码",
-      });
+      };
+      await expect(tools.run(call(askCode), untold)).rejects.toBe(RESULTS_NOT_TOLD_YET);
+      expect(codeRequests).toEqual([]);
+      const filled = await use(askCode);
       const request = codeRequests.at(-1);
       expect(request).toMatchObject({ origin: SITE, purpose: "测试站发到你手机的短信验证码" });
       expect(filled.filled).toEqual(["code"]);
