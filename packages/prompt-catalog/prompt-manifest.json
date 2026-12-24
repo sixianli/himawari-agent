@@ -240,9 +240,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "fa796b28398b0dedc4d94a0139325dc0243956f023639aae3d182cc109fcf197",
+    "sha256": "93e9ec151171b4e7e4aba353ae2e3652b63f4b4f8ab6b13597d7ee91fea540c5",
     "changedIn": "ADR 0369",
-    "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
+    "reason": "让路上线后，一件长活由主对话自己做到底，不再交给从空白开始的子线程"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -2325,9 +2325,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.open-subthread": {
-    "sha256": "a1a7d291f5be35cc0b8007eb32470f66d5ad8e0b521a08b0ff3c5e2dc0d62b2a",
+    "sha256": "78bd6f1c2203880f46d7e73df42ed6c50b2a9fd419ff5550138534cddf2c2376",
     "changedIn": "ADR 0369",
-    "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
+    "reason": "让路上线后，一件长活由主对话自己做到底，不再交给从空白开始的子线程"
   },
   "tools.pass-owner-words": {
     "sha256": "4228071c32c2a2abd9668e7cadb2de9e0e62f37e079d9dd17f2c8d91868c14ef",
