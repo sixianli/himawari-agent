@@ -71,7 +71,8 @@
     "startupSeconds": 600,
     "mouthSeconds": 300,
     "earSeconds": 600,
-    "packages": "modal==1.7.1"
+    "packages": "modal==1.7.1",
+    "clientNeeds": "protobuf==7.37.1"
   },
   "ear": {
     "repository": "sbintuitions/kana-whisper",

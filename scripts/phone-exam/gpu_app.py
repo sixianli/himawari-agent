@@ -16,7 +16,7 @@ models = modal.Volume.from_name(GPU["volume"], create_if_missing=True)
 app = modal.App(GPU["app"])
 
 
-def image_for(candidate: dict) -> modal.Image:
+def image_for(candidate: dict, engine: str) -> modal.Image:
     torch = candidate.get("torch", CANDIDATES["torch"]).split(" --")[0].split()
     return (
         modal.Image.debian_slim(python_version="3.12")
@@ -24,13 +24,15 @@ def image_for(candidate: dict) -> modal.Image:
         .pip_install(*torch)
         .pip_install(*CANDIDATES["tools"].split())
         .pip_install(*candidate["packages"].split())
+        .pip_install(GPU["clientNeeds"])
+        .run_commands(f"python -c 'import google.protobuf.internal.builder, {engine}'")
         .env({"HF_HOME": f"{MODELS}/hub"})
         .add_local_dir(HERE, "/root", ignore=["**/__pycache__", "**/*.sh"])
     )
 
 
-mouth_image = image_for(MOUTH)
-ear_image = image_for(EAR)
+mouth_image = image_for(MOUTH, "irodori_tts.inference_runtime")
+ear_image = image_for(EAR, "transformers")
 
 
 def folder_of(candidate: dict) -> Path:
