@@ -19,7 +19,7 @@ struct DemoHandOverChat: View {
         self.stepLeavesWaiting = stepLeavesWaiting
         let page = DemoLivePage()
         let chat = ChatStore.demo(DemoChatFixtures.handOver(runStatus: stepLeavesWaiting ? "running" : "awaiting_approval"))
-        chat.demoBrowserLive = { _, _, size in DemoLiveChannel(page: page, wholeScreen: size.quality == Int(DesignTokens.Chat.liveQuality)) }
+        chat.demoBrowserLive = { _, size in DemoLiveChannel(page: page, wholeScreen: size.quality == Int(DesignTokens.Chat.liveQuality)) }
         _page = State(initialValue: page)
         _chat = State(initialValue: chat)
     }
@@ -52,7 +52,7 @@ struct DemoBrowserStartsChat: View {
     init() {
         let page = DemoLivePage()
         let chat = ChatStore.demo(DemoChatFixtures.beforeTheBrowserStarts())
-        chat.demoBrowserLive = { _, _, _ in DemoLiveChannel(page: page) }
+        chat.demoBrowserLive = { _, _ in DemoLiveChannel(page: page) }
         _chat = State(initialValue: chat)
     }
 

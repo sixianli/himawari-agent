@@ -118,7 +118,7 @@ public struct ChatView: View {
             showLive(opening)
             return
         }
-        Task { await live.takeOver(spot: opening.spot) }
+        Task { await live.takeOver(spot: opening.spot, card: opening.card) }
     }
 
     @discardableResult
@@ -128,7 +128,7 @@ public struct ChatView: View {
             live = nil
             transcriptState.pictureOpen = false
         }
-        return Task { await closing.giveBack() }
+        return Task { await closing.putAway() }
     }
 
     private var pageAskedFor: ProcessStep? {
