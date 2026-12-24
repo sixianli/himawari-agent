@@ -33,7 +33,7 @@ private struct BreathingDot: View {
 
     var body: some View {
         if moving {
-            TimelineView(.animation) { context in
+            TimelineView(.looping) { context in
                 dot.opacity(BreathingIcon.opacity(at: context.date))
             }
         } else {
