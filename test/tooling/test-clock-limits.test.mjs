@@ -32,6 +32,14 @@ describe("测试不许断言某一步在几秒内做完", () => {
     ).toBe(1);
   });
 
+  it("[I-261222-fy6b] 真机器上数每秒几次、要求至少多少的也拦：候选机器只跑出 14 张和 11.5 张，把 1624 踢出队列两次", () => {
+    const red = "      expect(perSecond).toBeGreaterThan(15);";
+    expect(run({ "test/integration/browser-picture.test.ts": red })).toEqual([
+      "TEST_CLOCK_LIMIT test/integration/browser-picture.test.ts allowed=0 found=1",
+    ]);
+    expect(run({ "test/tooling/browser-picture.test.mjs": red })).toEqual([]);
+  });
+
   it("名单里的旧写法只许减少", () => {
     expect(run({ [PAGE]: RED_IN_THE_MERGE_QUEUE }, { [PAGE]: 1 })).toEqual([]);
     expect(run({ [PAGE]: "" }, { [PAGE]: 1 })).toEqual([

@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { Flight, Picture } from "../../packages/runtime-sandbox/computer-image/browser-picture.mjs";
 import { Shapes } from "../../packages/runtime-sandbox/computer-image/browser-shape.mjs";
 
@@ -89,6 +89,41 @@ describe("[ADR-0392] the phone changes how big it wants the picture", () => {
     expect(looks).toBe(0);
     screen.shows("second");
     await expect.poll(() => offered).toEqual(["first", "second", "sharp"]);
+    picture.stop();
+  });
+});
+
+describe("[ADR-0392] a far away phone watches a page that keeps moving", () => {
+  it("gets nearly every picture Chromium draws once the first second is over", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "performance", "setTimeout", "clearTimeout"] });
+    onTestFinished(() => vi.useRealTimers());
+    const screen = new Screen();
+    let shown = 0;
+    const picture = new Picture(screen, {
+      size: { maxWidth: 1206, maxHeight: 1656, quality: 60 },
+      shape: () => PHONE,
+      flight: new Flight(),
+      document: () => "page",
+      offer: () => {
+        shown += 1;
+        setTimeout(() => picture.landed(), 200);
+        return true;
+      },
+      sharp: async () => null,
+      finger: untouched,
+    });
+    await picture.start();
+    const drawn = async (pictures) => {
+      const before = shown;
+      for (let each = 0; each < pictures; each += 1) {
+        picture.touched();
+        screen.shows(`picture ${shown} ${each}`);
+        await vi.advanceTimersByTimeAsync(40);
+      }
+      return shown - before;
+    };
+    await drawn(25);
+    expect(await drawn(100)).toBeGreaterThan(90);
     picture.stop();
   });
 });
