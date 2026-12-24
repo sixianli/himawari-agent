@@ -53,6 +53,7 @@ describe("[ADR-0327] the release the service starts on", () => {
         since: "2026-12-01T00:00:00.000Z",
         until: "2026-12-08T00:00:00.000Z",
         spendSince: "2026-12-01T00:00:00.000Z",
+        actionsSince: "2026-12-01T00:00:00.000Z",
       });
       expect(sample.releases).toEqual([
         { release: "2026-12-06-abc1234", startedAt: "2026-12-06T01:00:00.000Z" },

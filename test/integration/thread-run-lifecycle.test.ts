@@ -660,6 +660,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       renew: (input) => dispatch.renew(input),
       release: (input) => dispatch.release(input),
       assertHeld: (input) => dispatch.assertHeld(input),
+      noteWaitingFor: (input) => dispatch.noteWaitingFor(input),
     });
     const input = async ({
       candidate,
@@ -3626,6 +3627,59 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       text: "PI_MODEL_RATE_LIMITED",
     });
     expect(JSON.stringify(failed)).not.toContain("PRIVATE_PROVIDER_DATA");
+    expect(failed.records.at(-1)?.output).toBe("");
+    await setup.trace.record({
+      ...scope,
+      eventType: "runtime.failed",
+      payload: {
+        errorCode: "PI_MODEL_REFUSED",
+        refusal: {
+          provider: "opencode-go",
+          reason: "refused",
+          httpStatus: 403,
+          detail: "The OpenCode Go subscription has ended.",
+          defaultAlsoRefused: true,
+        },
+      },
+    });
+    const refused = (await projection.read(query)).records.at(-1);
+    expect(refused).toMatchObject({ phase: "failed", text: "PI_MODEL_REFUSED" });
+    expect(JSON.parse(refused?.output ?? "")).toEqual({
+      provider: "opencode-go",
+      reason: "refused",
+      httpStatus: 403,
+      detail: "The OpenCode Go subscription has ended.",
+      defaultAlsoRefused: true,
+    });
+    await setup.trace.record({
+      ...scope,
+      eventType: "runtime.model_substituted",
+      payload: {
+        chosenModelRef: "magpie:opencode-go/deepseek-v4.1-flash",
+        chosenModelName: "DeepSeek V4.1 Flash",
+        modelRef: "magpie:group/himawari-main",
+        modelName: "自动",
+        provider: "opencode-go",
+        reason: "refused",
+        httpStatus: 403,
+        thinkingLevel: "medium",
+      },
+    });
+    const substituted = (await projection.read(query)).records.at(-1);
+    expect(substituted).toMatchObject({
+      kind: "status",
+      phase: "updated",
+      name: "runtime.model_substituted",
+    });
+    expect(JSON.parse(substituted?.text ?? "")).toEqual({
+      chosenModelRef: "magpie:opencode-go/deepseek-v4.1-flash",
+      chosenModelName: "DeepSeek V4.1 Flash",
+      modelRef: "magpie:group/himawari-main",
+      modelName: "自动",
+      provider: "opencode-go",
+      reason: "refused",
+      httpStatus: 403,
+    });
     const callOnlyRef = await capture("call-only", {
       role: "assistant",
       timestamp: 3,

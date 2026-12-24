@@ -40,6 +40,51 @@ final class ScrollHitchTallyTests: XCTestCase {
         XCTAssertTrue(tally.isEmpty)
     }
 
+    private func hitches(shown: [Double], due: [Double]) -> Int {
+        var pace = FramePace()
+        var tally = ScrollHitchTally()
+        for (shown, due) in zip(shown, due) {
+            guard let frame = pace.tick(shown: shown, due: due) else { continue }
+            tally.frame(screen: "chat", interval: frame.interval, expected: frame.promised, at: start.addingTimeInterval(shown))
+        }
+        return tally.drain().first?.hitchMs ?? -1
+    }
+
+    func testAScreenThatSpeedsUpWhileEveryFrameArrivesOnTimeHasNoHitch() {
+        XCTAssertEqual(hitches(shown: [0, frame * 2, frame * 4, frame * 5, frame * 6], due: [frame * 2, frame * 4, frame * 5, frame * 6, frame * 7]), 0)
+        XCTAssertEqual(hitches(shown: [0, frame, frame * 1.5, frame * 2], due: [frame, frame * 1.5, frame * 2, frame * 2.5]), 0)
+    }
+
+    func testAFrameThatArrivesLateIsAHitchEvenWhenTheScreenSlowsDownRightAfterIt() {
+        XCTAssertEqual(hitches(shown: [0, frame * 2, frame * 4], due: [frame, frame * 4, frame * 6]), Int((frame * 1000).rounded()))
+    }
+
+    func testTheFirstFrameHasNothingToBeComparedWith() {
+        var pace = FramePace()
+        XCTAssertNil(pace.tick(shown: 5, due: 5 + frame))
+        XCTAssertEqual(pace.tick(shown: 5 + frame, due: 5 + frame * 2)?.interval ?? 0, frame, accuracy: 0.000_001)
+    }
+
+    func testAScrollThatHitchedKeepsItsOwnTimeAndSmoothOnesAreAddedTogether() {
+        var tally = ScrollHitchTally()
+        func scroll(_ screen: String, at seconds: Double, hitch: Bool) {
+            tally.frame(screen: screen, interval: 1, expected: 1, at: start.addingTimeInterval(seconds))
+            tally.frame(screen: screen, interval: hitch ? 2 : 1, expected: 1, at: start.addingTimeInterval(seconds + (hitch ? 2 : 1)))
+            tally.stopped(screen)
+        }
+        scroll("chat", at: 10, hitch: false)
+        scroll("chat", at: 100, hitch: true)
+        tally.stopped("chat")
+        scroll("chat", at: 200, hitch: false)
+
+        XCTAssertEqual(tally.drain(), [
+            ScrollHitchSample(screen: "chat", periodStart: start.addingTimeInterval(99), periodEnd: start.addingTimeInterval(102), scrollMs: 3000, hitchMs: 1000),
+            ScrollHitchSample(screen: "chat", periodStart: start.addingTimeInterval(9), periodEnd: start.addingTimeInterval(201), scrollMs: 4000, hitchMs: 0),
+        ])
+        XCTAssertTrue(tally.isEmpty)
+        XCTAssertEqual(tally.drain(), [])
+    }
+
     func testTheRatioIsHitchMillisecondsPerScrollingSecond() {
         let sample = ScrollHitchSample(screen: "chat", periodStart: start, periodEnd: start, scrollMs: 4000, hitchMs: 30)
 

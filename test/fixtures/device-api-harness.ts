@@ -21,6 +21,7 @@ import {
   type ExecutionLiveFeed,
   type GatewayAuthenticationContext,
   type OwnerIdentityStatePort,
+  OwnerScreenBook,
   OwnerTimeZoneBook,
   type PayloadProtectorPort,
   PERCEPTION_CONFIGURATION_DEFAULTS,
@@ -95,6 +96,10 @@ import {
 import type { FastifyInstance } from "fastify";
 import { expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
+import {
+  ModelAvailability,
+  type ModelProbe,
+} from "../../apps/agent-service/src/model-availability.ts";
 import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.ts";
 import {
   deviceBrowser,
@@ -170,6 +175,7 @@ export interface Harness {
   readonly perception: PerceptionService;
   readonly perceptionConfiguration: { current: PerceptionConfiguration };
   readonly timeZone: OwnerTimeZoneBook;
+  readonly screens: OwnerScreenBook;
   readonly voiceGates: { current: VoiceGates };
   readonly prefetch: QueryPrefetch;
   readonly prefetchLimits: { current: QueryPrefetchLimits };
@@ -194,6 +200,7 @@ export interface Harness {
   readonly vault: VaultService;
   readonly vaultNotified: string[];
   readonly holds: ActionHoldHub;
+  readonly modelAvailability: ModelAvailability | undefined;
 }
 
 export async function harness(
@@ -260,6 +267,11 @@ export async function harness(
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
+      readonly owners?: Readonly<Record<string, string>>;
+      readonly probe?: ModelProbe;
+      readonly recheckWaitMs?: number;
+      readonly catalogWaitMs?: number;
+      readonly refreshCatalog?: () => Promise<void>;
     };
   } = {},
 ): Promise<Harness> {
@@ -311,6 +323,26 @@ export async function harness(
     minimumFreeBytes: 0,
     now: () => clock.now(),
   });
+  const chatModelOptions = options.chatModels;
+  const modelAvailability = chatModelOptions
+    ? new ModelAvailability({
+        scope: { ownerId, agentId },
+        store: repository.modelAvailability(),
+        catalog: () =>
+          chatModelOptions.catalog.map((entry) => ({
+            ref: entry.ref,
+            provider: chatModelOptions.owners?.[entry.ref] ?? null,
+          })),
+        probe: chatModelOptions.probe ?? (async () => undefined),
+        now: () => clock.now(),
+        redact: (text) => text,
+        onChanged: () => undefined,
+        onFailure: (error) => {
+          throw error;
+        },
+      })
+    : undefined;
+  await modelAvailability?.load();
   const vaultNotified: string[] = [];
   const vault = new VaultService({
     store: repository.vault(),
@@ -522,6 +554,7 @@ export async function harness(
   const perceptionConfiguration = {
     current: { ...PERCEPTION_CONFIGURATION_DEFAULTS, actionReconnectSeconds: 0 },
   };
+  const screens = new OwnerScreenBook();
   const timeZone = await OwnerTimeZoneBook.open({
     store: repository.ownerTimeZones(),
     scope: { ownerId, agentId },
@@ -653,6 +686,7 @@ export async function harness(
     },
     devices: {
       timeZones: timeZone,
+      screens,
       home: { resolveAction: (input) => home.resolveAction(input) },
       ...(options.browserComputers
         ? {
@@ -796,18 +830,26 @@ export async function harness(
         if (!options.chatModels) return {};
         const models = options.chatModels;
         const port = deviceChatModels({
-          catalog: models.catalog,
+          ...(modelAvailability ? { availability: modelAvailability } : {}),
+          ...(models.recheckWaitMs === undefined ? {} : { recheckWaitMs: models.recheckWaitMs }),
+          ...(models.catalogWaitMs === undefined ? {} : { catalogWaitMs: models.catalogWaitMs }),
+          catalog: {
+            entries: () => models.catalog,
+            ...(models.refreshCatalog ? { refresh: models.refreshCatalog } : {}),
+          },
           configuration: {
             ownerId,
             agentId,
-            modelDescriptors: models.catalog
-              .toSorted(
-                (one, other) =>
-                  Number(other.ref === models.primaryRef) - Number(one.ref === models.primaryRef),
-              )
-              .map(({ ref }) => ({ ref, role: "primary" })) as unknown as Parameters<
-              typeof deviceChatModels
-            >[0]["configuration"]["modelDescriptors"],
+            get modelDescriptors() {
+              return models.catalog
+                .toSorted(
+                  (one, other) =>
+                    Number(other.ref === models.primaryRef) - Number(one.ref === models.primaryRef),
+                )
+                .map(({ ref }) => ({ ref, role: "primary" })) as unknown as Parameters<
+                typeof deviceChatModels
+              >[0]["configuration"]["modelDescriptors"];
+            },
           },
           preferences: repository.ownerPreferences(),
         });
@@ -833,6 +875,7 @@ export async function harness(
   options.beforeReady?.(app);
   await app.ready();
   return {
+    modelAvailability,
     origin: publicOrigin,
     app,
     repository,
@@ -854,6 +897,7 @@ export async function harness(
     perception,
     perceptionConfiguration,
     timeZone,
+    screens,
     voiceGates,
     prefetch,
     prefetchLimits,

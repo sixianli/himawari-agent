@@ -1,5 +1,5 @@
 import { createIdempotencyKey, highestClassification } from "@himawari-agent/domain";
-import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
+import { CHAT_OWNER_SPOKEN_TURN, CHAT_ROUND_TRIED_AGAIN } from "@himawari-agent/prompt-catalog";
 import type {
   AuthorityFence,
   ClockPort,
@@ -65,6 +65,24 @@ export function ownerMessagesPrompt(
   );
   if (messages.some(({ viaTalk }) => viaTalk)) blocks.push(CHAT_OWNER_SPOKEN_TURN.text);
   return blocks.join("\n\n");
+}
+
+const OWNER_MESSAGE_ID = /<owner-message id="([^"]+)"/gu;
+
+export function ownerMessageIdsIn(messages: readonly unknown[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const read = (text: unknown) => {
+    if (typeof text !== "string") return;
+    for (const [, id] of text.matchAll(OWNER_MESSAGE_ID)) if (id !== undefined) ids.add(id);
+  };
+  for (const message of messages) {
+    const { role, content } = (message ?? {}) as { role?: unknown; content?: unknown };
+    if (role !== "user" && role !== "custom") continue;
+    if (Array.isArray(content))
+      for (const part of content) read((part as { text?: unknown } | null)?.text);
+    else read(content);
+  }
+  return ids;
 }
 
 const OPERATION_KEY = runArtifactKey("run-execution-input", "v1");
@@ -308,7 +326,8 @@ export class RunExecutionInputService {
       agentId: source.agentId,
       runId: source.runId,
     });
-    if (folded.length === 0 && !source.viaPhoneVoice && !source.viaTalk) return undefined;
+    if (folded.length === 0 && !source.viaPhoneVoice && !source.viaTalk && !source.retryOf)
+      return undefined;
     const read = async (ref: string) => {
       const payload = await payloads.get(ref as never);
       if (!payload) invalid("Folded owner message is unavailable");
@@ -318,7 +337,7 @@ export class RunExecutionInputService {
     };
     const parts = [
       {
-        id: source.sourceId,
+        id: source.retryOf?.messageId ?? source.sourceId,
         text: await read(source.payloadRef),
         viaPhoneVoice: source.viaPhoneVoice === true,
         viaTalk: source.viaTalk === true,
@@ -331,7 +350,10 @@ export class RunExecutionInputService {
         viaPhoneVoice: message.viaPhoneVoice === true,
         viaTalk: message.viaTalk === true,
       });
-    const text = ownerMessagesPrompt(parts);
+    const text = [
+      ownerMessagesPrompt(parts),
+      ...(source.retryOf ? [CHAT_ROUND_TRIED_AGAIN.text] : []),
+    ].join("\n\n");
     const dataClassification = highestClassification(
       source.dataClassification,
       folded.map(({ dataClassification }) => dataClassification),

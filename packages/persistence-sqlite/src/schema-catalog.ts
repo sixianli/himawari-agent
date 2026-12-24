@@ -377,6 +377,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its model invocation identity",
   ),
   entry(
+    "model_unavailability",
+    "ModelAvailabilityStorePort",
+    "one row per model a provider refused; deleted on the next accepted request",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
     "cache_keepalive_states",
     "CacheKeepaliveStorePort",
     "one row per conversation whose prompt cache Himawari keeps warm between turns: the model, the encrypted last request, how long the provider keeps the cache, when to resend it, what resending has cost and why it stopped",
@@ -1058,9 +1065,23 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "project_lines",
     "ProjectStorePort",
-    "one row per line of work in a project: the hidden conversation it belongs to, the project, the last ended run whose outcome was already handed back, a reference to the encrypted requirements of the round in progress, the line it checks when it is a checking line, and how often it was reminded; the code itself lives on the line's own project computer, not here",
+    "one row per line of work in a project: the hidden conversation it belongs to, the project, the last ended run whose outcome was already handed back, a reference to the encrypted requirements of the round in progress, the line it checks when it is a checking line, the line it builds on, how often it was reminded and whether it repairs a broken main branch; the code itself lives on the line's own project computer, not here",
     "metadata_only",
     "cascade with Owner, Agent, its conversation, its project or the line it checks",
+  ),
+  entry(
+    "project_merges",
+    "ProjectGithubStorePort",
+    "one row per accepted pull request of a project: whether it waits for the Owner, waits its turn or is merged, the commits that were accepted, brought up to date and merged, whether the main branch was checked afterwards, the version it became, and a reference to the encrypted result to hand back once merged",
+    "metadata_only",
+    "cascade with its pull request",
+  ),
+  entry(
+    "project_planned_lines",
+    "ProjectGithubStorePort",
+    "one row per line of work that waits for another line's pull request before it starts: the project, the line it builds on, the run that asked for it and a reference to its encrypted text",
+    "metadata_only",
+    "cascade with its project or the run that asked for it",
   ),
   entry(
     "project_orders",
@@ -1079,7 +1100,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "project_repositories",
     "ProjectGithubStorePort",
-    "one row per project kept on GitHub: the repository name, its default branch, whether Himawari created it and since when; credentials are never stored here",
+    "one row per project kept on GitHub: the repository name, its default branch, whether Himawari created it, whether accepted pull requests merge by themselves, and since when; credentials are never stored here",
     "metadata_only",
     "cascade with its project",
   ),
@@ -1320,6 +1341,27 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "one row per Run that moved to the background because something else had to come in; never removed, so the Run blocks nothing again; keeps where the main conversation's history stopped following it",
     "metadata_only",
     "cascade with Run or Thread deletion",
+  ),
+  entry(
+    "run_starts",
+    "ThreadRepositoryPort",
+    "one row per Run: which Run it waited for, noted when it had to wait, and when it was first claimed; the first claim is kept, later claims after an approval never move it",
+    "metadata_only",
+    "cascade with Run deletion",
+  ),
+  entry(
+    "run_retries",
+    "ThreadRepositoryPort",
+    "one row per Run started again after the Owner asked to retry a failed one: the Run it replaces and the Owner's message both answer; ids only",
+    "metadata_only",
+    "cascade with either Run or the message",
+  ),
+  entry(
+    "run_carried_words",
+    "ThreadRepositoryPort",
+    "one row per Owner message passed on to a Run working in the background: which Run was asked, which Run it was said in and its place in line; ids only, the text stays in the conversation",
+    "metadata_only",
+    "cascade with either Run or the message",
   ),
   entry(
     "run_background_holds",
@@ -1632,7 +1674,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "tool_call_observations",
     "RunObservationStorePort",
-    "one row per finished tool call: the tool name, whether it succeeded, failed, was never sent or ended unresolved, and how long it ran; no arguments or results",
+    "one row per finished tool call: the tool name, whether it succeeded, failed, was never sent or ended unresolved, the error code the tool returned, and how long it ran; no arguments or results",
     "metadata_only",
     "cascade with Owner or Agent deletion",
   ),

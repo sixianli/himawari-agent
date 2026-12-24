@@ -22,6 +22,7 @@ import {
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type {
+  ModelResponse,
   PiModelBinding,
   PiModelBindingPort,
   RemotePiToolResult,
@@ -59,6 +60,7 @@ export interface ProductionProjectsOptions {
     readonly onFailure: (error: unknown) => void;
   };
   readonly onWaiting?: (threadId: string, code: string) => void;
+  readonly onModelResponse: (request: RuntimeRequest, response: ModelResponse) => void;
   readonly onRunEnded: () => void;
   readonly now: () => string;
   readonly runArrivesWithinMs?: number;
@@ -76,6 +78,7 @@ interface WorkingLine {
   readonly binding: PiModelBinding;
   readonly calls: Set<ModelCall>;
   readonly doing: "making" | "checking";
+  lastResponse?: ModelResponse;
 }
 
 const ENDPOINT_APIS: Readonly<Record<ProjectModelEndpoint, string>> = Object.freeze({
@@ -235,6 +238,11 @@ export class ProductionProjects {
         instructions: `${(check ? PROJECT_CHECK_INSTRUCTIONS : PROJECT_PI_INSTRUCTIONS).text}\n\n${EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE}`,
       },
     );
+  }
+
+  lastModelResponse(request: RuntimeRequest): ModelResponse | undefined {
+    const working = this.#working.get(request.threadId as string);
+    return working?.request.runId === request.runId ? working.lastResponse : undefined;
   }
 
   async toolResult(request: RuntimeRequest, result: RemotePiToolResult): Promise<void> {
@@ -452,6 +460,10 @@ export class ProductionProjects {
         baseUrl: model.api === ENDPOINT_APIS.messages ? `${model.baseUrl}/v1` : model.baseUrl,
         secret,
         signal: call.stop.signal,
+        answered: (response) => {
+          working.lastResponse = { ...response, modelRef: descriptor.ref };
+          this.#options.onModelResponse(request, working.lastResponse);
+        },
         settle: async (outcome) => {
           try {
             if (outcome.kind === "refused" || outcome.kind === "unreached") {
