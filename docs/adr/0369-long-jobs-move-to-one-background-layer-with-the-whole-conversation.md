@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md"
 date: "2026-12-22"
-covers: "apps/agent-service/src/production-subthreads.ts, apps/agent-service/src/production-inbox-delivery.ts, packages/prompt-catalog/src/subthreads.ts, packages/application/src/services/run-coordinator.ts, packages/application/src/services/run-execution-input-service.ts, packages/runtime-pi/src/pi-runtime-adapter.ts"
+covers: "apps/agent-service/src/production-subthreads.ts, apps/agent-service/src/production-inbox-delivery.ts, packages/prompt-catalog/src/subthreads.ts, packages/application/src/services/run-coordinator.ts, packages/application/src/services/run-execution-input-service.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, apps/agent-service/src/production-background-room.ts"
 verified_at: "f84bec09d539f99169fd4319a51e42651a2c751e"
 ---
 
@@ -177,7 +177,24 @@ flowchart LR
   - 后台的活由收件箱（把任务、邮件、提醒这些事件交给一次运行去做的那一层）投递，它以前另有一道总时限：10 分钟没做完就取消这次运行，过一会儿从头重做，三次后放弃。这道总时限已经拿掉。配置键 `runPolicy.inbox.runTimeoutMinutes` 没有改名，现在只管一件事：主对话里的一次运行停下来等你同意，或者你点了同意以后它迟迟没有接着做，最多等多久。
   - 上线或重启停下服务时，收件箱以前也会取消正在做的运行，新版本从头再做一遍。现在不取消：事件表的 `run_id` 列一开始就记下是哪次运行在做，新版本拿到同一个事件时接着等那一次运行；它在没人等的时候已经做完了，就从交回结果那一步接上。
   - 判断一个事件是不是卡死，不再按时间猜本进程在不在做，只看它是不是正在本进程手里。
-- **第 1 到 4、6 到 9 条还没上线。** 第 4 条由 [ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 的编码线程做。分身的代码只在评测分支上（[PR 1626](https://github.com/sixianli/himawari-agent/pull/1626)），不进 main。
+  - 上线时正在跑的命令不再被停掉。以前命令挂在主程序和电脑服务的连接上，哪一头换版本它都会停，停下来等你同意时也会停。现在命令在电脑里自己跑，输出先写在电脑里（`packages/runtime-sandbox/src/user-computer/kept-commands.ts`），按“哪次运行、哪次调用”算出的编号找回来：
+    - 连接断了，主程序在 60 秒内反复重连，接上同一条命令，不重跑。
+    - 主程序换了版本，恢复点里带着后台命令的编号，新版本接回去；这一轮已经答完、只剩命令在跑的，新版本等旧租约到期（最多 30 秒）后接回去，等它做完再照常另起一轮告诉你。这 30 秒里命令照跑。
+    - 旧版本等到上限还没停到能交接的地方，或者主程序突然崩溃，那一轮没人接手；新版本照旧按中断处理它，同时停掉它的命令，不让命令没人管地跑到时限。
+    - 停下来等你同意时，命令接着跑，你点完以后模型会看到它的结果。
+    - 你叫停，或者命令到了自己的时限（现在 30 分钟），照旧真的停掉。
+    - 接不回来（例如电脑整台重启过）就说“命令被中断，结果没有拿到”，不猜结果。
+    - 三处限制：第一次带着这个改动上线时，旧版本没有存编号，那一次仍会说中断；换版本那一刻还在排队、没真正开始的命令也接不回来；电脑服务重启后，电脑访问外网用的代理会换地址，正在联网的命令会断网。现在电脑里的命令不能上网，碰不到最后一条，[ADR 0376](https://github.com/sixianli/himawari-agent/pull/1534) 让它能上网时要一起处理。
+- **第 6 条（同时做几件按当时算）已做。** 以前后台最多同时做 3 件，这个数写在生产配置里（`concurrency.totalRuns`），派活的程序（`apps/agent-service/src/production-run-dispatcher.ts`）照着它发。现在派活的程序不看这个数，有事在排队才问还能再做几件（`apps/agent-service/src/production-background-room.ts`），取下面两个数里小的：
+  - **机器还放得下几件。** 每件活都可能开一台自己的电脑，所以由管电脑的服务来答（`packages/runtime-sandbox/src/user-computer/memory.ts` 的 `computersThatFit`）：机器空着的内存，减去一直给系统留的那份，减去正在用的电脑以后还可能涨的部分，加上闲着的电脑收掉能还回来的，再除以一台电脑最多能用的内存。按上限算，不按刚开机要用的算：开机时要 512 MB，做起来能涨到 2 GB，几件一起涨会把内存占满，系统可能先停掉主程序。
+  - **模型还受得住几件。** 模型服务商没有说过“太多了”，就不限。说了（HTTP 429 或 529），就降到当时件数的一半，它写了等多久就等到那时；之后请求每成功一次加一点，慢慢加回去。这是网络拥塞控制用了几十年的办法，先慢慢加、出错就减半，Netflix 的 [concurrency-limits](https://github.com/Netflix/concurrency-limits) 也这样做。额度用完（不是一时太多）不算在内：那时程序会换别的模型接着做，不照它写的时间让后台一直等。
+  - **给主对话留一个位子。** 两个数都先减 1。你的话本来就不排队，留这一份是为了它要用电脑时有内存。
+  - **至少做一件。** 后台一件都没有时，不管内存和额度怎样，都先做一件，不会一直等下去。问不到管电脑的服务时，一次只做一件。
+  - **问的时候不耽误你的话。** 先派你的话，再算其余的；问电脑服务要一点时间，结果回来再派，读数最多用 5 秒。
+  - 一次外部故障会让正在做的几件一起失败。以前超过 4 次就停掉整个服务，现在这个上限跟着“最近一段时间里最多同时做过几件”走，免得件数多了以后，一次故障就把服务停掉。
+  - 排队的原因变了会记一条日志（`runs.waiting_for_room`，写明是内存、模型额度还是问不到电脑服务），用来在生产上核对。
+  - 配置里的 `concurrency.totalRuns` 还留着，只用来定一次恢复几件没做完的活，和上一条里失败次数的下限。
+- **第 1 到 4、7 到 9 条还没上线。** 第 4 条由 [ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 的编码线程做。分身的代码只在评测分支上（[PR 1626](https://github.com/sixianli/himawari-agent/pull/1626)），不进 main。
 
 <a id="options"></a>
 
