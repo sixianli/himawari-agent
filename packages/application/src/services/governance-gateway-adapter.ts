@@ -211,6 +211,7 @@ export interface GovernanceGatewayV2ReadModelDependencies {
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly approvalOrigin?: (threadId: string) => Promise<ApprovalDisplayOrigin | null>;
+  readonly approvalChatApp?: (runId: string) => Promise<string | null>;
 }
 
 export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
@@ -374,6 +375,9 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
     const origin =
       (approval.display && (await this.#dependencies.approvalOrigin?.(intent.threadId))) ||
       approval.display?.origin;
+    const chatApp = origin
+      ? ((await this.#dependencies.approvalChatApp?.(approval.runId)) ?? null)
+      : null;
     return parseSnapshot({
       ...this.#envelope(
         query,
@@ -412,6 +416,7 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     threadTitle: origin.threadTitle,
                     task: origin.task ?? null,
                     subthread: origin.subthread ?? null,
+                    chatApp,
                   }
                 : null,
               card: approval.display.card

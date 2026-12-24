@@ -93,6 +93,9 @@ summary() {
   local events
   events="$("$journalctl_bin" -u "$unit" --since "$window" --no-pager -q -o cat 2>/dev/null | grep -oE '"event":"[a-z_.]+"|"code":"[A-Z0-9_]+"|"reasonCode":"[A-Z0-9_]+"|"lastDrop":"[A-Za-z]+"' | sort | uniq -c | sort -rn | head -40 | awk '{print $2 "=" $1}' | tr '\n' ' ')"
   echo "OPS_JOURNAL_NAMES ${events:-none}"
+  local authority_lost
+  authority_lost="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"authority.lost"' | sed -nE 's/.*"timestamp":"([^"]+)".*"msSinceLastRenewal":([0-9]+).*/\1|\2/p' | tr '\n' ';')"
+  echo "OPS_AUTHORITY_LOST since=\"30 days ago\" ${authority_lost:-none}"
   local episode_failures
   episode_failures="$("$journalctl_bin" -u "$unit" --since "30 days ago" --no-pager -q -o cat 2>/dev/null | grep -F '"event":"memory-episode.failed"' | grep -oE '"timestamp":"[0-9]{4}-[0-9]{2}-[0-9]{2}|"code":"[A-Z0-9_]+"' | paste -d' ' - - | sed -E 's/"timestamp":"//; s/"code":"([A-Z0-9_]+)"/\1/' | sort | uniq -c | awk '{print $2 "/" $3 "=" $1}' | tr '\n' ' ')"
   echo "OPS_MEMORY_EPISODE_FAILURES since=\"30 days ago\" ${episode_failures:-none}"
@@ -119,6 +122,7 @@ const terminal = ["completed", "failed", "cancelled"];
 console.log(`OPS_RUNS_BY_STATUS ${JSON.stringify(all("SELECT status, count(*) AS n FROM runs GROUP BY status ORDER BY status"))}`);
 console.log(`OPS_RUNS_OPEN ${JSON.stringify(all("SELECT id, thread_id, status, created_at, updated_at FROM runs WHERE status NOT IN (?, ?, ?) ORDER BY created_at", ...terminal))}`);
 console.log(`OPS_RUNS_RECENT ${JSON.stringify(all("SELECT id, thread_id, status, created_at, updated_at FROM runs WHERE created_at > ? ORDER BY created_at", since))}`);
+console.log(`OPS_RUNS_CUT_SHORT ${JSON.stringify(all("SELECT c.diagnostic_code AS code, r.status, count(*) AS n, min(c.updated_at) AS first, max(c.updated_at) AS last FROM run_coordination_checkpoints c JOIN runs r ON r.id = c.run_id WHERE c.diagnostic_code IS NOT NULL GROUP BY 1, 2 ORDER BY 1, 2"))}`);
 console.log(`OPS_RUNS_SUBTHREADS ${JSON.stringify(all("SELECT status, count(*) AS n, min(created_at) AS first, max(created_at) AS last FROM subthreads GROUP BY status"))}`);
 console.log(`OPS_MESSAGES_BY_THREAD ${JSON.stringify(all("SELECT m.thread_id AS thread, count(*) AS messages, sum(m.role = 'owner') AS owner_messages, sum(coalesce(length(p.ciphertext), 0)) AS bytes, max(coalesce(length(p.ciphertext), 0)) AS max_bytes, sum(coalesce(length(p.ciphertext), 0) > 4000) AS over_4k FROM thread_messages m JOIN payloads p ON p.ref = m.content_ref GROUP BY m.thread_id ORDER BY messages DESC LIMIT 5"))}`);
 const dreams = all("SELECT b.id, b.status, b.attempts, b.error_code, b.started_at, b.finished_at, b.source_through_at, b.undone_at, (SELECT count(*) FROM memory_change_batch_items i WHERE i.batch_id = b.id AND i.action = 'created') AS created, (SELECT count(*) FROM memory_change_batch_items i WHERE i.batch_id = b.id AND i.action = 'updated') AS updated, (SELECT count(*) FROM memory_change_batch_items i WHERE i.batch_id = b.id AND i.action = 'trashed') AS trashed FROM memory_change_batches b WHERE b.kind = 'dream' ORDER BY b.started_at DESC LIMIT 5");
@@ -621,6 +625,45 @@ for (const entry of entries) {
   try { parsed = JSON.parse(text); } catch {}
   say("append", [entry.id, { status: response.status, ms: Date.now() - started, called: (parsed?.content ?? []).filter((block) => block.type === "tool_use").map((block) => block.name), error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
 }
+const puzzle = "How many positive integers n below 200 make n*n + n + 41 composite? Answer with one number.";
+const levelBudgets = [2048, 16384];
+const levelShapes = (entry) => {
+  const levels = Array.isArray(entry.reasoning_levels) ? entry.reasoning_levels : [];
+  if (levels.length === 0) return [];
+  const chat = ["none", ...levels].map((level) => ["chat/completions", level, { reasoning_effort: level }]);
+  if (!(entry.native_endpoints ?? []).includes("/v1/messages")) return chat;
+  return [
+    ["messages", "disabled", { thinking: { type: "disabled" } }],
+    ...levelBudgets.map((budget) => ["messages", `budget_${budget}`, { thinking: { type: "enabled", budget_tokens: budget } }]),
+    ...levels.map((level) => ["messages", level, { thinking: { type: "adaptive" }, output_config: { effort: level } }]),
+    ...chat,
+  ];
+};
+const askAtLevel = async (entry, [path, asked, extra]) => {
+  const started = Date.now();
+  const session = randomUUID();
+  const headers = { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "x-magpie-session": session };
+  try {
+    const response = await fetch(`${base}/${path}`, {
+      method: "POST",
+      headers: { ...headers, ...(path === "messages" ? { "anthropic-version": "2023-06-01" } : {}) },
+      body: JSON.stringify({ model: entry.id, max_tokens: 20000, stream: false, messages: [{ role: "user", content: puzzle }], ...extra }),
+      signal: AbortSignal.timeout(180000),
+    });
+    const text = await response.text();
+    let parsed = null;
+    try { parsed = JSON.parse(text); } catch {}
+    const routed = await fetch(`${base}/magpie/route?session=${session}`, { headers }).then((answer) => answer.json()).catch(() => null);
+    const message = parsed?.choices?.[0]?.message;
+    const thought = message ? (message.reasoning_content ?? message.reasoning ?? "") : (parsed?.content ?? []).map((block) => block.thinking ?? "").join("");
+    say("level", [entry.id, path, asked, { status: response.status, ms: Date.now() - started, output: parsed?.usage?.output_tokens ?? parsed?.usage?.completion_tokens ?? null, thoughtCharacters: thought.length, sentEffort: routed?.route?.effort ?? null, sentModel: routed?.route?.model ?? null, error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
+  } catch (error) {
+    say("level", [entry.id, path, asked, { failed: error.name, ms: Date.now() - started }]);
+  }
+};
+await Promise.all(entries.map(async (entry) => {
+  for (const shape of levelShapes(entry)) await askAtLevel(entry, shape);
+}));
 const judges = [...new Set(Object.values(config.runPolicy?.judgments ?? {}).map(({ modelRef }) => modelRef))];
 for (const ref of judges) {
   for (const round of [1, 2, 3]) {

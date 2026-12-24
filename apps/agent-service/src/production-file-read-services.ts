@@ -211,7 +211,6 @@ export function createProductionFileReadServices(options: {
           runId: call.runId,
           executionLeaseId: claim.executionLeaseId,
           expectedLeaseRevision: claim.expectedLeaseRevision,
-          at: clock.now(),
         });
       const source = await repository
         .runExecutionSource(configuration.ownerId, configuration.agentId)

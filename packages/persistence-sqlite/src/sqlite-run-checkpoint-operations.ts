@@ -290,7 +290,6 @@ export class SqliteRunCheckpointOperations {
           runId,
           expectedLeaseRevision: executionLease.expectedLeaseRevision,
           executionLeaseId: executionLease.executionLeaseId,
-          at: updatedAt,
         });
         const refs = [
           next.suspension?.continuationRef ?? null,
