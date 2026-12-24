@@ -15,6 +15,7 @@ import {
   BROWSER_HANDED_BACK_EVENT,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
+import type { ProductionBrowserTools } from "./production-browser-tools.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 
 export const BROWSER_HAND_OVER_EVENT_KIND = "browser_hand_over";
@@ -151,6 +152,19 @@ export function leftHandOvers(options: {
   };
 }
 
+export function handedBackTo(
+  store: Pick<AuthorizationStorePort, "getApproval">,
+  browser: Pick<ProductionBrowserTools, "handedBack">,
+): (runId: string, approvalId: string) => Promise<void> {
+  return async (runId, approvalId) => {
+    const approval = await store.getApproval(approvalId);
+    const handOver = approval && handOverOf(approval);
+    if (!handOver) return;
+    const { threadId, runId: leftBy } = (approval as GovernedApprovalRequest).intentSnapshot;
+    await browser.handedBack(runId, { threadId, runId: leftBy, url: handOver.url });
+  };
+}
+
 export interface ProductionBrowserHandOversOptions {
   readonly mainThread: { read(): Promise<string | undefined> };
   readonly openSubthread: (threadId: string) => Promise<boolean>;
@@ -202,7 +216,6 @@ export class ProductionBrowserHandOvers {
         {
           reason: display?.bodyPreview ?? "",
           leftAt: requestedAt,
-          browser: handOver.browser,
           url: handOver.url,
         },
       ),

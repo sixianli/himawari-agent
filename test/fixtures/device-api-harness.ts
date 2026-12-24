@@ -270,7 +270,7 @@ export async function harness(
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
     readonly program?: (repository: SqliteProductStateRepository) => DeviceProgramPort;
-    readonly browserOwnerOnMac?: () => boolean;
+    readonly browserOnMac?: Parameters<typeof deviceBrowserLive>[0]["onMac"];
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
@@ -714,7 +714,7 @@ export async function harness(
                   throw new Error("BROWSER_OPENING_AGAIN_NOT_CONFIGURED");
                 }),
               control: options.browserControl ?? { limitMs: 600_000, warnMs: 60_000 },
-              ...(options.browserOwnerOnMac ? { ownerOnMac: options.browserOwnerOnMac } : {}),
+              ...(options.browserOnMac ? { onMac: options.browserOnMac } : {}),
               ...(options.browserShownSession ? { shownSession: options.browserShownSession } : {}),
             }),
           }

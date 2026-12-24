@@ -136,6 +136,7 @@ import {
   BROWSER_SITE_TARGET,
   type BrowserStep,
   BrowserToolError,
+  browserSignInAsk,
   browserToolDescriptors,
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
@@ -285,6 +286,7 @@ import {
 import {
   browserCardRow,
   browserHandOverRow,
+  browserSignInRow,
   browserStepRow,
   productionToolActionRegistry,
   WEB_SEND_CAPABILITY_REF,
@@ -1309,7 +1311,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           invocation,
           (step) => gateFor?.(browserStepRow(row, step)),
           gateFor?.(browserHandOverRow(row)),
-          (isPublic) => gateFor?.(browserCardRow(row, isPublic)),
+          (signedIn) => gateFor?.(browserCardRow(row, signedIn)),
+          (onMac) => gateFor?.(browserSignInRow(row, onMac)),
           signal,
           tellFirst,
           webHistory,
@@ -1474,9 +1477,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
   async #browser(
     invocation: RuntimeToolInvocation,
-    gateForStep: (step: BrowserStep | undefined) => OwnerScopeGate,
+    gateForStep: (step: BrowserStep) => OwnerScopeGate,
     handOverGate: OwnerScopeGate,
-    cardGate: (isPublic: boolean) => OwnerScopeGate,
+    cardGate: (signedIn: boolean) => OwnerScopeGate,
+    signInGate: (onMac: boolean) => OwnerScopeGate,
     signal?: AbortSignal,
     tellFirst?: TellFirst,
     webHistory?: RuntimeWebHistory,
@@ -1494,8 +1498,18 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 if (this.#options.outboundContent.carriesSecret(outgoing))
                   throw new OwnerScopeStop(outboundRefusal("secret"));
               },
-              approveCard: async (site, isPublic, display) => {
-                const chosen = cardGate(isPublic);
+              useSignIn: async (signIn, display, parameters) => {
+                const chosen = signInGate(signIn.onMac);
+                if (!chosen) reject();
+                const stopped = await chosen({
+                  ...browserSignInAsk(signIn),
+                  display,
+                  intentParameters: parameters,
+                });
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              approveCard: async (site, signedIn, display) => {
+                const chosen = cardGate(signedIn);
                 if (!chosen) reject();
                 const stopped = await chosen({
                   alwaysAsk: true,
@@ -1511,7 +1525,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 const stopped = await chosen({
                   targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })),
                   display,
-                  ...(step ? { intentParameters: step.parameters } : {}),
+                  intentParameters: step.parameters,
                 });
                 if (stopped?.errorCode === CARD_WANTED_REASON) return "card_wanted";
                 if (stopped) throw new OwnerScopeStop(stopped);

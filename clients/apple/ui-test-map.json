@@ -598,7 +598,7 @@
     {
       "feature": "接手卡上“输入账号密码”：在手机上填，直接登进云端浏览器",
       "scenes": [],
-      "checks": "保险箱里没有的网站，Himawari 在你自己的浏览器登录页请你来时，卡片上有“输入账号密码”；填好点填入，回答说你在手机上填好了、页面到了登录后的地址，回答里没有你填的密码，也没打开实时画面，服务器记同意。反向：公共浏览器的接手卡没有这个按钮",
+      "checks": "保险箱里没有的网站，Himawari 停在登录页请你来时，卡片上有“输入账号密码”；填好点填入，回答说你在手机上填好了、页面到了登录后的地址，回答里没有你填的密码，也没打开实时画面，服务器记同意。反向：不是登录的接手卡没有这个按钮",
       "tests": [
         "HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
         "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack"
@@ -607,9 +607,9 @@
     {
       "feature": "Himawari 页“密码”：浏览器里登录着的网站，可以退出登录",
       "scenes": [],
-      "checks": "你接手在自己的云端浏览器里登录过的网站，出现在“密码”页“浏览器里登录着的网站”下；点“退出登录”后它从列表里消失",
+      "checks": "你在云端浏览器里登录过的网站（用卡片填的账号密码），出现在“密码”页“浏览器里登录着的网站”下；点“退出登录”后它从列表里消失",
       "tests": [
-        "HimawariUITests/EndToEndTests/testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut"
+        "HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver"
       ]
     },
     {

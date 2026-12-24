@@ -116,6 +116,12 @@ async function answerAsMagpie(request: IncomingMessage, response: ServerResponse
   }
   if (!body.stream) {
     response.setHeader("content-type", "application/json");
+    const questions = String(body.messages.at(-1)?.content);
+    if (questions.includes('"outbound_content"')) {
+      const content = JSON.stringify({ outbound_content: { choice: "clean", confidence: 0.97 } });
+      response.end(JSON.stringify({ choices: [{ message: { content } }] }));
+      return;
+    }
     response.end(
       JSON.stringify({
         choices: [{ message: { content: `\`\`\`${JSON.stringify(verdict)}\`\`\`` } }],
@@ -137,9 +143,7 @@ async function answerAsMagpie(request: IncomingMessage, response: ServerResponse
               name: "browser",
               arguments: JSON.stringify({
                 action: "open",
-                browser: "public",
                 url: "http://fruit.invalid/",
-                hosts: ["fruit.invalid"],
               }),
             },
           },
@@ -183,6 +187,7 @@ async function liveConfiguration() {
     secretReferences: [
       ...source.secretReferences,
       { ref: "magpie-key", version: "v1", purpose: "model-provider", scope: "agent" },
+      { ref: "metered-key", version: "v1", purpose: "model-provider", scope: "agent" },
       { ref: "payload-key", version: "v1", purpose: "payload-encryption", scope: "agent" },
       { ref: "identity-csrf", version: "v1", purpose: "thread-search", scope: "agent" },
       { ref: "apple-push", version: "v1", purpose: "apple-push", scope: "agent" },

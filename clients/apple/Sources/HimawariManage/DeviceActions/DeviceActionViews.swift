@@ -121,7 +121,7 @@ struct ApprovalRows: View {
 extension BrowserLiveOpening {
     init?(takingOver approval: PendingApproval) {
         guard let handOver = approval.display?.handOver else { return nil }
-        self.init(threadId: approval.intent.threadId, runId: approval.intent.runId, browser: handOver.browser, takeOver: true, spot: handOver.spot, card: approval.id)
+        self.init(threadId: approval.intent.threadId, runId: approval.intent.runId, takeOver: true, spot: handOver.spot, card: approval.id)
     }
 }
 

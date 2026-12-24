@@ -217,6 +217,19 @@ flowchart TD
 - **键盘弹出来时** 网页不缩小：盖住的部分用手指往上推就能看到，推到底再接着滚网页。
 - **测试。** 真 Chromium：`test/integration/browser-picture.test.ts`、`test/integration/browser-hand-over.test.ts`；App：`clients/apple/Tests/HimawariChatTests/BrowserLiveAnswerTests.swift`、`clients/apple/Tests/HimawariChatTests/BrowserPagePlacementTests.swift`、`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`、`clients/apple/App/UITests/BrowserSightTests.swift`、`clients/apple/App/UITests/ApprovalsTests.swift`。
 
+### 第 3 步：合成一个，一直热着
+
+- **一个浏览器（决定 1）。** 浏览器程序里只剩一个长期开着的 Chromium（`browser-place.mjs`），每个对话一个标签页，互不等待。工具说明里没有“选哪个浏览器”和“放行哪些网站”两个参数；旧对话里还按旧说明填的，程序不看。
+- **网站随便去，内网不行。** 浏览器那台电脑的出口一直开着，能连所有公网网站的网页端口，不再按每次调用开关；内网和本机地址照旧在出口代理里拒绝。跑命令的那台电脑还是一次一放行。
+- **旧资料搬过来。** 第一次启动时，把原来不登录的那个浏览器里的 cookie（网站存在浏览器里的小段数据）、网页存储和购物车搬进来，搬完读回核对。同一个网站两边都有时，用你登录过的那份。全部对上才删旧目录；有一样对不上，旧目录改名留着，你在“密码”页点“全部清掉”时才删。
+- **哪些网站算“你登录着”（决定 9）。** 看发生了什么，不看网站名单：你自己操作时网站新发了长期有效的登录 cookie，或者你往密码、验证码框里打了字，或者用保险箱、手机卡片填过账号，才算。只是你去过，不算。
+- **点了名就直接用，没点名问一次（决定 9）。** 网页落到你登录着的网站时，浏览器程序先不给内容，只报网站名；服务器让模型看你的原话，判断你有没有要用这个网站，有就直接接着做，没有就给你一张卡，同意后这一轮里不再问，卡上也能选以后几天或一直都行。定时任务、后台的活没有你的原话，一律先问。它请你来登录、你做完交还的那一次例外：交还就是让它接着办，那一轮里看你交还的那一页不再问。从别的网站的链接跳过去、网页里嵌着的你登录过的网站，也照这条办。
+- **一直热着（决定 8）。** 浏览器那台电脑闲置 3 天才关（`scripts/operations/computers/settings.json` 的 `browserStopAfterMs`），服务启动时先把它热好。每 10 秒看一次浏览器还答不答话，不答就关掉重启，把你正看着的网页放回来。
+- **标签页。** 闲置 15 分钟又没人看的标签页会收起，最近用的那个留着；内存剩不到 15% 时先收最久没用的。再回到那个对话时重新打开原来的网址。没有画面的 Chromium 冻不住标签页（实测），所以只能收起。
+- **Mac 的 Chrome。** 不再“连着就自动用”。模型在 `open` 上填 `where: "mac"` 才在你 Mac 上打开，仍按网站先出一张卡，你点了名也一样（ADR 0381 决定 6），答应过云端用某个网站不算答应了 Mac；Mac 连不上时照实说，不悄悄换成云端。
+- **“点了名”判得准不准。** 用生产的判断模型测了 42 道编的题，每道问两遍，84 次全对；其中 3 道答对了但把握没到生产门槛（“谷歌”对 accounts.google.com，两道“スマートEX”），这种会多问你一次。这是一次性的小测，没有做成长期题集。
+- **测试。** 真 Chromium：`test/integration/browser-one.test.ts`、`test/integration/browser-kept.test.ts`、`test/integration/browser-tool.test.ts`；规则：`test/integration/tool-action-registry.test.ts`；交还后接着办：`test/integration/browser-hand-over.test.ts`；真扩展：`test/integration/browser-mac-chrome.test.ts`。
+
 <a id="cost"></a>
 
 ## 费用

@@ -821,24 +821,6 @@ final class EndToEndTests: XCTestCase {
         let approvals = try await backend.approvals().filter { !before.contains($0.id) }
         XCTAssertEqual(approvals.last?.status, "approved", "the server did not record the hand-over as done after the login was filled")
         XCTAssertFalse(approvals.contains { $0.status == "denied" }, "filling the login from the phone recorded a declined step")
-    }
-
-    func testASiteSignedIntoByTakingOverShowsUnderPasswordsUntilTheOwnerSignsOut() async throws {
-        let text = "\(answers.ownerHandOverRequest) \(UUID().uuidString.prefix(6))"
-        send(text)
-        dismissKeyboard()
-        let takeOver = app.buttons.matching(identifier: "handOver.takeOver").firstMatch
-        guard agreeToSites(until: takeOver) else {
-            return XCTFail("no hand-over card after agreeing to open the page in the owner's browser")
-        }
-        takeOver.tap()
-        let giveBack = app.buttons.matching(identifier: "browser.live.giveBack").firstMatch
-        guard giveBack.waitForExistence(timeout: 60) else {
-            return XCTFail("taking over did not put the owner in control of the live browser")
-        }
-        giveBack.tap()
-        app.buttons.matching(identifier: "browser.live.close").firstMatch.tap()
-        XCTAssertTrue(app.waitFor(90) { app.texts(containing: "（\(text)）\(answers.ending)").firstMatch.exists }, "no new answer after giving the browser back")
         openPasswords()
         let signOut = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "vault.browserSite.signOut", answers.signedInHost)).firstMatch
         guard app.waitFor(20, { reveal(signOut) }) else {

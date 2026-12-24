@@ -32,7 +32,7 @@ struct ProcessProgressTests {
     }
 
     private func step(place: BrowserPlace?, ownTitle: String? = nil, title: String = "登上账号") -> ProcessStep {
-        ProcessStep(id: "s", title: title, icon: .point, phase: .started, startedAt: start, endedAt: start, browser: .owner, place: place, titleOnOwnerMac: ownTitle)
+        ProcessStep(id: "s", title: title, icon: .point, phase: .started, startedAt: start, endedAt: start, place: place, titleOnOwnerMac: ownTitle)
     }
 
     @Test func aStepOnTheOwnersMacSaysWhereAndAnyOtherStepKeepsItsWords() {
