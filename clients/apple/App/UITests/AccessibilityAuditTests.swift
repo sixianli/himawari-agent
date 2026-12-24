@@ -224,6 +224,9 @@ final class AccessibilityAuditTests: XCTestCase {
         var previous = app.windows.firstMatch.screenshot().pngRepresentation
         var contentUp = !startsUnderTheTopBar(Set(kept.compactMap(\.identity)).union(unproven), in: app)
         var passes = 0
+        var audited = 0
+        var skipped = 0
+        defer { print("A11Y_AUDIT_RECHECK \(scene)|\(mode) audited=\(audited) skipped=\(skipped)") }
         while isWaiting(kept, unproven: unproven) {
             let before = previous
             if passes < maxScrollPasses {
@@ -249,6 +252,12 @@ final class AccessibilityAuditTests: XCTestCase {
                 if finding.identity != nil, finding.key.type != "contrast" { types.formUnion(finding.type) }
             }
             guard !types.isEmpty else { continue }
+            let waiting = Set(kept.compactMap(\.identity))
+            guard waiting.contains(where: { isFullyOnScreen($0, in: app, bounds: bounds) }) else {
+                skipped += 1
+                continue
+            }
+            audited += 1
             var now: [AuditFinding] = []
             do {
                 now += try issues(types.subtracting(textSizeTypes), scene: scene, mode: mode, app: app)
@@ -257,7 +266,7 @@ final class AccessibilityAuditTests: XCTestCase {
                 print("A11Y_AUDIT_REVERIFY_UNFINISHED \(scene)|\(mode) \(error.localizedDescription)")
                 break
             }
-            let seen = Set(kept.compactMap(\.identity)).filter { isFullyOnScreen($0, in: app, bounds: bounds) }
+            let seen = waiting.filter { isFullyOnScreen($0, in: app, bounds: bounds) }
             kept.removeAll { finding in finding.key.type != "contrast" && (finding.identity.map { seen.contains($0) } ?? false) }
             kept += now.filter { finding in finding.identity.map { seen.contains($0) } ?? false }
         }
