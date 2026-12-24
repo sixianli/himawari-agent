@@ -37,11 +37,18 @@ import {
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionEntryDescriber } from "../../apps/agent-service/src/action-entry-details.ts";
+import { actionThingReaders } from "../../apps/agent-service/src/action-things.ts";
 import {
   ContextExternalContent,
   externalEventOrigin,
 } from "../../apps/agent-service/src/context-external-content.ts";
 import { ModelRouteMonitor } from "../../apps/agent-service/src/model-route-monitor.ts";
+import {
+  type Ability,
+  type AbilityAppConnections,
+  appAbilitySource,
+  ProductionAbilities,
+} from "../../apps/agent-service/src/production-abilities.ts";
 import { ProductionActionTryUndo } from "../../apps/agent-service/src/production-action-control.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
 import { ProductionBrowserHandOvers } from "../../apps/agent-service/src/production-browser-hand-overs.ts";
@@ -61,9 +68,19 @@ import {
   ProductionMemoryInbox,
 } from "../../apps/agent-service/src/production-memory-inbox.ts";
 import {
+  OfferOptionsInputError,
+  ProductionMessageOptions,
+} from "../../apps/agent-service/src/production-message-options.ts";
+import {
   MissedRecordInputError,
   ProductionMissedRecords,
 } from "../../apps/agent-service/src/production-missed-records.ts";
+import {
+  OWED_RECORD_CAPABILITY_REF,
+  OWED_UPDATE_CAPABILITY_REF,
+  OwedInputError,
+  ProductionOwed,
+} from "../../apps/agent-service/src/production-owed.ts";
 import { ProductionOwnMailbox } from "../../apps/agent-service/src/production-own-mailbox.ts";
 import { ProductionOwnerLetters } from "../../apps/agent-service/src/production-owner-letters.ts";
 import { ProductionProposals } from "../../apps/agent-service/src/production-proposals.ts";
@@ -82,6 +99,7 @@ import {
   TellOwnerInputError,
   tellOwnerDescriptor,
 } from "../../apps/agent-service/src/production-tell-owner.ts";
+import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import { ProductionUntoldResults } from "../../apps/agent-service/src/production-untold-results.ts";
 import { ModelOutageBreaker } from "../../apps/agent-service/src/retry-backoff.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -269,6 +287,61 @@ describe("outside events in the main conversation", () => {
       authority: () => ({ leaseId: LEASE_ID, fencingToken: 1 }) as never,
       clock: { now },
     });
+    const abilities: Ability[] = [
+      { key: "tool:web_search", label: "工具 web_search", definition: "v1" },
+    ];
+    const apps: {
+      list: Awaited<ReturnType<AbilityAppConnections["list"]>>[number][];
+      tools: Map<string, string[]>;
+    } = {
+      list: [],
+      tools: new Map(),
+    };
+    const owed = new ProductionOwed({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      store: repository.owed(),
+      abilities: new ProductionAbilities({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        store: repository.owed(),
+        sources: [
+          { name: "built-in", read: async () => abilities },
+          appAbilitySource({
+            connections: {
+              list: async () => apps.list,
+              tools: async (name) => {
+                const listed = apps.tools.get(name);
+                if (!listed) throw new Error("APP_UNREACHABLE");
+                return listed.map((tool) => ({ name: tool, description: "", inputSchema: {} }));
+              },
+            },
+            now: () => Date.parse(now()),
+          }),
+        ],
+        clock: { now },
+      }),
+      payloads,
+      protector,
+      clock: { now },
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      mainThread: { read: async () => mainThread.ensure() },
+    });
+    const messageOptions = new ProductionMessageOptions({
+      timeZone: fixedTimeZone("Asia/Tokyo"),
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      state: repository,
+      authority: () => ({ leaseId: LEASE_ID, fencingToken: 1 }) as never,
+      registry: productionToolActionRegistry(),
+      threads,
+      commands,
+      payloads,
+      protector,
+      clock: { now },
+      mainThread: { read: async () => mainThread.ensure() },
+      owed: () => owed,
+    });
     const tellOwner = new ProductionTellOwner({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
@@ -284,6 +357,7 @@ describe("outside events in the main conversation", () => {
       answersInChatApp: async (runId) =>
         (await repository.chatApps().appOfRun({ ...scope, runId })) !== null,
       messageExists,
+      owed,
     });
     const store = repository.inbox();
     const inbox = new ProductionInbox({ scope, store, payloads, protector, clock: { now } });
@@ -505,7 +579,10 @@ describe("outside events in the main conversation", () => {
       timeZone: fixedTimeZone("Asia/Tokyo"),
       mainThread: { read: async () => mainThread.ensure() },
       rules: async () => rules,
+      owed,
     });
+    owed.registerSource(inbox.sources);
+    owed.attach(inbox);
     reviews.registerSource(inbox.sources);
     reviews.attach(inbox);
     const readRuns = new Map<string, { threadId: string | null; sourceType: string }>();
@@ -648,6 +725,10 @@ describe("outside events in the main conversation", () => {
     return {
       file,
       reviews,
+      owed,
+      abilities,
+      apps,
+      messageOptions,
       lateRead,
       mailArrives,
       openMail,
@@ -941,10 +1022,10 @@ describe("outside events in the main conversation", () => {
     const runId = await f.admitted();
     await expect
       .poll(() => f.wokenWith, { timeout: 10_000 })
-      .toEqual([{ status: "accepted", outside: 1 }]);
+      .toEqual([{ status: "accepted", outside: 2 }]);
     await f.finish(runId, "不用说");
     await handled;
-    expect(f.wokenWith).toEqual([{ status: "accepted", outside: 1 }]);
+    expect(f.wokenWith).toEqual([{ status: "accepted", outside: 2 }]);
   });
 
   it("[ADR-0389] holds only what the event says as the text to look things up with, and only while the round runs", async () => {
@@ -2222,6 +2303,438 @@ describe("outside events in the main conversation", () => {
     );
     expect(text).not.toContain("这一批事来了");
     expect(text).not.toContain("只在真有新东西");
+  });
+
+  const ownerSays = async (f: Awaited<ReturnType<typeof fixture>>, key: string, words: string) => {
+    const main = await f.mainThread.ensure();
+    const thread = await f.threads.read(OWNER_ID, AGENT_ID, main);
+    await f.write(`owner-${key}`, words);
+    await f.commands.admitOwnerMessage({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      threadId: main,
+      expectedThreadRevision: thread?.revision ?? 0,
+      sessionId: createSessionId(`session-owner-${key}`),
+      idempotencyKey: `owner-${key}`,
+      contentRef: `owner-${key}` as never,
+      sourceProofRef: `owner-proof-${key}`,
+      dataClassification: "private",
+      resultRef: `owner-${key}` as never,
+      runId: createRunId(`run:owner-${key}`),
+    });
+    const said = f.query<{ id: string }>(
+      "SELECT id FROM thread_messages WHERE role = 'owner' AND content_ref = ?",
+      `owner-${key}`,
+    )[0]?.id;
+    if (!said) throw new Error("owner message missing");
+    f.failRun(createRunId(`run:owner-${key}`));
+    return said;
+  };
+  const owedCall = (
+    tool: "record" | "update",
+    toolCallId: string,
+    args: Record<string, unknown>,
+    runId = "run:owner-said",
+  ) =>
+    ({
+      runId,
+      toolCallId,
+      capabilityRef: `owner.owed.${tool}`,
+      capabilityHandleRef: null,
+      arguments: args,
+    }) as never;
+  const calendarOwed = async (f: Awaited<ReturnType<typeof fixture>>) => {
+    const said = await ownerSays(f, "notion", "把会议记录整理进我的 Notion");
+    const recorded = (await f.owed.run(
+      owedCall("record", "call-record", {
+        what: "把会议记录整理进 Notion",
+        missing: "连上 Notion",
+        progress: "会议记录已经整理好，在 meeting.md",
+        owner_messages: [said],
+      }),
+    )) as { value: { recorded: string; timesRequested: number } };
+    return { said, item: recorded.value.recorded, times: recorded.value.timesRequested };
+  };
+  const connectNotion = (f: Awaited<ReturnType<typeof fixture>>, tools?: string[]) => {
+    f.apps.list.push({
+      name: "notion",
+      title: "Notion",
+      status: "connected",
+      connectedAt: f.clock.value,
+    });
+    if (tools) f.apps.tools.set("notion", tools);
+  };
+  const wokenRun = async (f: Awaited<ReturnType<typeof fixture>>) => {
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    const text =
+      (await f.text(
+        f.query<{ content_ref: string }>(
+          "SELECT content_ref FROM thread_messages WHERE run_id = ? AND role <> 'agent'",
+          runId,
+        )[0]?.content_ref ?? "",
+      )) ?? "";
+    return { runId, handled, text };
+  };
+  const offerOwed = async (
+    f: Awaited<ReturnType<typeof fixture>>,
+    runId: string,
+    options: readonly Record<string, unknown>[],
+    toolCallId = "call-offer",
+  ) =>
+    (await f.messageOptions.offer({
+      runId,
+      toolCallId,
+      capabilityRef: "owner.options.offer",
+      capabilityHandleRef: null,
+      arguments: { options },
+      dataClassification: "private",
+      context: { threadId: await f.mainThread.ensure() },
+    } as never)) as { setId: string };
+  const tell = async (f: Awaited<ReturnType<typeof fixture>>, runId: string, words: string) =>
+    (await f.tellOwner.run({
+      runId,
+      toolCallId: "call-tell",
+      capabilityRef: "owner.tell",
+      capabilityHandleRef: null,
+      arguments: { text: words, push: true, urgency: "normal", reason: "欠着的事能办了" },
+    } as never)) as { messageId: string };
+  const chooseOption = async (
+    f: Awaited<ReturnType<typeof fixture>>,
+    messageId: string,
+    setId: string,
+    optionId: string,
+  ) =>
+    f.messageOptions.choose({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      threadId: await f.mainThread.ensure(),
+      messageId,
+      setId,
+      optionId,
+      idempotencyKey: `choose-${optionId}`,
+      authentication: {
+        subjectId: "owner",
+        ownerId: OWNER_ID,
+        deviceId: "device-phone",
+        authenticatedAt: START,
+        authenticationRef: "auth-phone",
+        sessionId: "session-phone",
+      },
+    });
+  const statusOf = (f: Awaited<ReturnType<typeof fixture>>, item: string) =>
+    f.query<{ status: string }>("SELECT status FROM owed_things WHERE id = ?", item)[0]?.status;
+
+  it("[ADR-0377] records what the owner asked for and an ability was missing for, wakes her once when a new ability appears, asks once and does it after the owner taps", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    expect(await f.owed.board(main)).toBeUndefined();
+    const { item, times } = await calendarOwed(f);
+    expect(times).toBe(1);
+    expect(await f.owed.board(main)).toContain(
+      `- ${item}：“把会议记录整理进 Notion”，差：“连上 Notion”，要过 1 次，最近一次 2026-11-25，做到哪了：“会议记录已经整理好，在 meeting.md”`,
+    );
+    expect(await f.owed.board("thread:subthread:x")).toBeUndefined();
+    expect(await f.owed.tick()).toBe(0);
+    connectNotion(f, ["create-pages", "bad\nname"]);
+    expect(await f.owed.tick()).toBe(1);
+    expect(await f.owed.tick()).toBe(0);
+    const woken = await wokenRun(f);
+    expect(woken.text).toContain("- app:notion：连上的应用 Notion");
+    expect(woken.text).toContain("- app:notion/create-pages：Notion 的 create-pages");
+    expect(woken.text).not.toContain("bad");
+    expect(woken.text).not.toContain("tool:web_search");
+    expect(woken.text).not.toContain("这件事来了");
+    expect(woken.text).toContain(item);
+    await expect(tell(f, woken.runId, "Notion 连上了")).rejects.toMatchObject({
+      code: "TELL_OWNER_OWED_NOT_OFFERED",
+    });
+    const { setId } = await offerOwed(f, woken.runId, [
+      { label: "整理进 Notion", owed: { item, because: "app:notion" } },
+    ]);
+    const { messageId } = await tell(
+      f,
+      woken.runId,
+      "你 11-25 要把会议记录整理进 Notion，现在连上了",
+    );
+    await f.finish(woken.runId, "问了用户");
+    expect(await woken.handled).toMatchObject({ result: "handled" });
+    expect(statusOf(f, item)).toBe("asked");
+    expect(await f.owed.tick()).toBe(0);
+    expect(statusOf(f, item)).toBe("asked");
+    expect(await f.owed.board(main)).toContain("已经因为 app:notion 问过用户，在等回话，不追问");
+    await chooseOption(f, messageId, setId, "o1");
+    expect(statusOf(f, item)).toBe("doing");
+    await f.owed.run(owedCall("update", "call-done", { item, status: "done" }));
+    expect(statusOf(f, item)).toBe("done");
+    expect(await f.owed.board(main)).toBeUndefined();
+  });
+
+  it("[ADR-0377] counts each message that asked once, and keeps one thing for the same request", async () => {
+    const f = await fixture();
+    const { item, said } = await calendarOwed(f);
+    const again = await ownerSays(f, "notion-again", "会议记录放 Notion 了吗");
+    const recorded = (await f.owed.run(
+      owedCall("record", "call-again", {
+        item,
+        what: "把会议记录整理进 Notion",
+        missing: "连上 Notion",
+        progress: "两份会议记录都整理好了",
+        owner_messages: [again, said],
+      }),
+    )) as { value: { recorded: string; timesRequested: number } };
+    expect(recorded.value).toMatchObject({ recorded: item, timesRequested: 2 });
+    expect(f.query("SELECT id FROM owed_things")).toEqual([{ id: item }]);
+    expect(await f.owed.board(await f.mainThread.ensure())).toContain("要过 2 次");
+  });
+
+  it("REVERSE: [ADR-0377] refuses a record that cites nobody, a made-up message, her own words, or a subthread brief", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const said = await ownerSays(f, "real", "订一家寿司店");
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle
+        .prepare(
+          `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+             content_ref, classification, committed_at, internal)
+           SELECT 'message:hers', owner_id, agent_id, thread_id, 0, 9001, 'agent', content_ref,
+             classification, committed_at, 0 FROM thread_messages WHERE id = ?`,
+        )
+        .run(said);
+      handle
+        .prepare(
+          `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+             content_ref, classification, committed_at, internal)
+           SELECT 'message:hidden', owner_id, agent_id, thread_id, 0, 9002, 'owner', content_ref,
+             classification, committed_at, 1 FROM thread_messages WHERE id = ?`,
+        )
+        .run(said);
+    } finally {
+      handle.close();
+    }
+    const wrong: readonly (readonly string[])[] = [
+      [],
+      ["message:nope"],
+      ["message:hers"],
+      ["message:hidden"],
+      [said, "message:hers"],
+    ];
+    for (const owner_messages of wrong)
+      await expect(
+        f.owed.run(
+          owedCall("record", `call-${owner_messages.join("+")}`, {
+            what: "订寿司",
+            missing: "打电话",
+            progress: "查到号码",
+            owner_messages,
+          }),
+        ),
+      ).rejects.toBeInstanceOf(OwedInputError);
+    expect(f.query("SELECT 1 FROM owed_things")).toEqual([]);
+    expect(await f.owed.board(main)).toBeUndefined();
+  });
+
+  it("REVERSE: [ADR-0377] a thing the owner dropped never wakes her or reaches her again, and dropping needs the owner's own message", async () => {
+    const f = await fixture();
+    const { item } = await calendarOwed(f);
+    await expect(
+      f.owed.run(owedCall("update", "call-drop-alone", { item, status: "dropped" })),
+    ).rejects.toMatchObject({ code: "OWED_OWNER_MESSAGE_REQUIRED" });
+    await expect(
+      f.owed.run(owedCall("update", "call-old", { item, status: "outdated" })),
+    ).rejects.toMatchObject({ code: "OWED_REASON_REQUIRED" });
+    const said = await ownerSays(f, "drop", "Notion 那件不要了");
+    await f.owed.run(
+      owedCall("update", "call-drop", { item, status: "dropped", owner_message: said }),
+    );
+    connectNotion(f, ["create-pages"]);
+    expect(await f.owed.tick()).toBe(0);
+    expect(f.query("SELECT 1 FROM inbox_events")).toEqual([]);
+    expect(await f.owed.board(await f.mainThread.ensure())).toBeUndefined();
+    const back = await ownerSays(f, "back", "Notion 那件还是要");
+    await f.owed.run(
+      owedCall("update", "call-back", { item, status: "owed", owner_message: back }),
+    );
+    expect(await f.owed.tick()).toBe(1);
+  });
+
+  it("REVERSE: [ADR-0377] an app that drops and reconnects, or a tool whose description changes, is not a new ability", async () => {
+    const f = await fixture();
+    connectNotion(f, ["create-pages"]);
+    await f.owed.tick();
+    await calendarOwed(f);
+    const [notion] = f.apps.list.splice(0, 1);
+    if (!notion) throw new Error("app missing");
+    expect(await f.owed.tick()).toBe(0);
+    f.apps.list.push({ ...notion, connectedAt: "2026-11-25T02:00:00.000Z" });
+    f.abilities.splice(0, 1, {
+      key: "tool:web_search",
+      label: "工具 web_search",
+      definition: "v2",
+    });
+    expect(await f.owed.tick()).toBe(0);
+    expect(f.query("SELECT 1 FROM inbox_events")).toEqual([]);
+  });
+
+  it("[ADR-0377] tools of an app listed later than the app itself do not wake her a second time", async () => {
+    const f = await fixture();
+    await calendarOwed(f);
+    connectNotion(f);
+    expect(await f.owed.tick()).toBe(1);
+    f.apps.tools.set("notion", ["create-pages"]);
+    f.clock.value = "2026-11-25T00:10:00.000Z";
+    expect(await f.owed.tick()).toBe(0);
+    expect(f.query("SELECT seq FROM abilities WHERE ability_key LIKE 'app:notion%'")).toHaveLength(
+      2,
+    );
+    expect(
+      f.query("SELECT DISTINCT seq FROM abilities WHERE ability_key LIKE 'app:notion%'"),
+    ).toHaveLength(1);
+  });
+
+  it("[ADR-0377] keeps owing a thing she was woken for but never asked about, and asks about it once per ability", async () => {
+    const f = await fixture();
+    const { item } = await calendarOwed(f);
+    connectNotion(f, ["create-pages"]);
+    await f.owed.tick();
+    const woken = await wokenRun(f);
+    await expect(
+      offerOwed(f, woken.runId, [{ label: "整理", owed: { item, because: "app:evernote" } }]),
+    ).rejects.toMatchObject({ code: "OWED_ABILITY_UNKNOWN" });
+    await expect(
+      offerOwed(f, woken.runId, [{ label: "整理", owed: { item: "nope", because: "app:notion" } }]),
+    ).rejects.toBeInstanceOf(OfferOptionsInputError);
+    await offerOwed(f, woken.runId, [{ label: "整理", owed: { item, because: "app:notion" } }]);
+    await f.finish(woken.runId, "想想还是没说");
+    await woken.handled;
+    expect(statusOf(f, item)).toBe("asked");
+    expect(await f.owed.tick()).toBe(0);
+    expect(statusOf(f, item)).toBe("owed");
+    f.abilities.push({ key: "skill:notion-notes", label: "技能 notion-notes", definition: "v1" });
+    expect(await f.owed.tick()).toBe(1);
+    const second = await wokenRun(f);
+    expect(second.text).toContain("skill:notion-notes");
+    expect(second.text).not.toContain("- app:notion：");
+    const { setId } = await offerOwed(f, second.runId, [
+      { label: "整理", owed: { item, because: "app:notion" } },
+    ]);
+    const { messageId } = await tell(f, second.runId, "现在能整理进 Notion 了");
+    await f.finish(second.runId, "问了");
+    await second.handled;
+    await chooseOption(f, messageId, setId, "dismiss");
+    expect(statusOf(f, item)).toBe("dropped");
+    const back = await ownerSays(f, "back", "Notion 那件还是要");
+    await f.owed.run(
+      owedCall("update", "call-back", { item, status: "owed", owner_message: back }),
+    );
+    await expect(
+      offerOwed(f, "run:owner-back", [{ label: "整理", owed: { item, because: "app:notion" } }]),
+    ).rejects.toMatchObject({ code: "OWED_ALREADY_ASKED" });
+  });
+
+  it("[ADR-0377] taking back a record, an extra request or a change restores what was there, and refuses once something newer happened", async () => {
+    const f = await fixture();
+    const { item } = await calendarOwed(f);
+    const again = await ownerSays(f, "again", "Notion 呢");
+    await f.owed.run(
+      owedCall("record", "call-again", {
+        item,
+        what: "把会议记录整理进 Notion",
+        missing: "Notion",
+        progress: "两份都好了",
+        owner_messages: [again],
+      }),
+    );
+    const takeBack = async (toolCallId: string) => {
+      const plan = await f.owed.planUndo("run:owner-said", toolCallId);
+      return typeof plan === "string" ? plan : `applied:${await plan.apply("undo:test")}`;
+    };
+    const asked = await f.owed.board(await f.mainThread.ensure());
+    expect(asked).toContain("要过 2 次");
+    expect(await takeBack("call-record")).toBe("changed");
+    expect(await f.owed.planUndo("run:owner-said", "call-again")).not.toBeTypeOf("string");
+    expect(await f.owed.board(await f.mainThread.ensure())).toBe(asked);
+    expect(await takeBack("call-again")).toBe("applied:undone");
+    expect(await takeBack("call-again")).toBe("undone");
+    const board = await f.owed.board(await f.mainThread.ensure());
+    expect(board).toContain("差：“连上 Notion”，要过 1 次");
+    await f.owed.run(owedCall("update", "call-progress", { item, status: "doing" }));
+    expect(await takeBack("call-progress")).toBe("applied:undone");
+    expect(statusOf(f, item)).toBe("owed");
+    expect(await takeBack("call-nothing")).toBe("gone");
+  });
+
+  it("[ADR-0356] what was done shows the owed thing itself, what is missing and what a change turned it from and into, as it stood then", async () => {
+    const f = await fixture();
+    const { item } = await calendarOwed(f);
+    const readers = actionThingReaders({ owed: f.owed });
+    const shown = (capabilityRef: string, toolCallId: string) =>
+      readers.get(capabilityRef)?.(
+        { runId: "run:owner-said", toolCallId } as never,
+        async () => ({}),
+      );
+    const recorded = await shown(OWED_RECORD_CAPABILITY_REF, "call-record");
+    expect(recorded).toMatchObject({
+      text: { zh: "把会议记录整理进 Notion" },
+      before: null,
+      live: null,
+      open: null,
+    });
+    expect(recorded?.facts.map(({ label, value }) => [label.zh, value?.zh])).toEqual([
+      ["差", "连上 Notion"],
+      ["做到哪了", "会议记录已经整理好，在 meeting.md"],
+    ]);
+    await f.owed.run(
+      owedCall("update", "call-late", { item, status: "outdated", note: "会已经开完了" }),
+    );
+    const late = await shown(OWED_UPDATE_CAPABILITY_REF, "call-late");
+    expect(late?.text).toEqual(recorded?.text);
+    expect(late?.facts.slice(0, 3).map(({ label, value }) => [label.zh, value?.zh])).toEqual([
+      ["原来", "欠着"],
+      ["改成", "过时了"],
+      ["为什么", "会已经开完了"],
+    ]);
+    await f.owed.run(
+      owedCall("update", "call-reword", { item, status: "owed", what: "只整理周一那份" }),
+    );
+    expect(await shown(OWED_UPDATE_CAPABILITY_REF, "call-reword")).toMatchObject({
+      text: { zh: "只整理周一那份" },
+      before: recorded?.text,
+    });
+    expect(await shown(OWED_UPDATE_CAPABILITY_REF, "call-late")).toEqual(late);
+    expect(await shown(OWED_UPDATE_CAPABILITY_REF, "call-nothing")).toBeUndefined();
+  });
+
+  it("[ADR-0377] the first review after the upgrade goes back over old conversations, later ones only since the last review, with changed abilities listed when something is still owed", async () => {
+    const f = await fixture();
+    const review = async (at: string, toolCallId: string) => {
+      await f.reviews.run(call("run:owner", toolCallId, { at, basis: "看一下整体" }));
+      f.clock.value = new Date(Date.parse(at)).toISOString();
+      expect(await f.reviews.tick()).toBe(1);
+      const woken = await wokenRun(f);
+      await f.finish(woken.runId, "看过了");
+      await woken.handled;
+      return woken.text;
+    };
+    const first = await review("2026-11-25T09:30:00+09:00", "call-first");
+    expect(first).toContain("这是你第一次带着欠着的事回顾");
+    expect(first).not.toContain("已经欠着的那几件");
+    await calendarOwed(f);
+    f.abilities.splice(0, 1, {
+      key: "tool:web_search",
+      label: "工具 web_search",
+      definition: "v2",
+    });
+    const second = await review("2026-11-25T10:30:00+09:00", "call-second");
+    expect(second).toContain("上次回顾（2026-11-25 09:30");
+    expect(second).not.toContain("这是你第一次带着欠着的事回顾");
+    expect(second).toContain("已经欠着的那几件");
+    expect(second).toContain("- tool:web_search：工具 web_search");
+    const third = await review("2026-11-25T11:30:00+09:00", "call-third");
+    expect(third).not.toContain("tool:web_search");
   });
 
   it("[ADR-0341] asks about a batch whether any one item in it matters, not whether the whole batch is worth a word", async () => {

@@ -20,7 +20,9 @@ import {
   draftNews,
   draftPaths,
   dropPendingChange,
+  inspectDraft,
   prepareDraftLayers,
+  readDraftFile,
   readPendingFile,
   refreshDraft,
   settleDraft,
@@ -857,5 +859,147 @@ describe("草稿经客户端、服务端和电脑管理收进真文件", () => {
     await expect(client.settleDraft(input("run-2", "step-1"))).rejects.toMatchObject({
       code: "COMPUTER_DRAFT_FAILED",
     });
+  }, 20_000);
+});
+
+describe("试跑的草稿只看不收", () => {
+  it("报出建了什么、改了什么、删了什么，真文件一个都不动", async () => {
+    const { lower, paths } = await layers();
+    await mirror(lower, paths, "workspace/plan.md", "old\n");
+    await mirror(lower, paths, "workspace/gone/a.txt", "a\n");
+    await mirror(lower, paths, "workspace/gone/b.txt", "bb\n");
+    await mirror(lower, paths, "workspace/same.txt", "same\n");
+    await edit(paths, "workspace/plan.md", "new plan\n");
+    await edit(paths, "workspace/out/report.md", "# report\n");
+    await edit(paths, "workspace/same.txt", "same\n");
+    await edit(paths, "workspace/gone", null);
+    await edit(paths, "workspace/node_modules/x/index.js", "x\n");
+    await edit(paths, ".bashrc", "alias x=y\n");
+
+    expect(await inspectDraft({ lower, paths, report: REPORT })).toEqual({
+      changes: [
+        { path: "gone/a.txt", kind: "deleted", sha256: null, sizeBytes: 2 },
+        { path: "gone/b.txt", kind: "deleted", sha256: null, sizeBytes: 3 },
+        { path: "out/report.md", kind: "created", sha256: sha("# report\n"), sizeBytes: 9 },
+        { path: "plan.md", kind: "modified", sha256: sha("new plan\n"), sizeBytes: 9 },
+      ],
+      truncated: false,
+    });
+    expect(await readFile(path.join(lower, "workspace/plan.md"), "utf8")).toBe("old\n");
+    expect(await readFile(path.join(lower, "workspace/gone/a.txt"), "utf8")).toBe("a\n");
+    expect(await stat(path.join(lower, "workspace/out")).catch(() => null)).toBeNull();
+    expect(await inspectDraft({ lower, paths, report: { ...REPORT, limit: 1 } })).toMatchObject({
+      changes: [{ path: "gone/a.txt" }],
+      truncated: true,
+    });
+  });
+
+  it("试跑期间别的任务建了文件又改了一遍，都不算成试跑改的；试跑自己写的、自己删的照样报", async () => {
+    const { lower, theirs } = await twoRounds({ "workspace/plan.md": "start\n" });
+    const drafts = path.dirname(theirs.paths.root);
+    const root = path.join(drafts, "trial");
+    const paths: DraftPaths = {
+      root,
+      upper: path.join(root, "upper"),
+      work: path.join(root, "work"),
+      view: path.join(root, "upper"),
+      state: path.join(root, "state.json"),
+    };
+    await prepareDraftLayers(paths, "2026-12-23T00:00:00.000Z");
+    await theirs.write("workspace/theirs.md", "first\n");
+    await theirs.settle();
+    await refreshDraft({ lower, paths, timeoutMs: 5_000, othersRunning: false });
+    expect(await readFile(path.join(paths.upper, "workspace/theirs.md"), "utf8")).toBe("first\n");
+    await theirs.write("workspace/theirs.md", "second\n");
+    await theirs.write("workspace/late.md", "late\n");
+    await theirs.settle();
+    await put(paths.upper, "workspace/report.md", "# report\n");
+
+    expect(await inspectDraft({ lower, paths, report: REPORT })).toEqual({
+      changes: [
+        { path: "plan.md", kind: "deleted", sha256: null, sizeBytes: 6 },
+        { path: "report.md", kind: "created", sha256: sha("# report\n"), sizeBytes: 9 },
+      ],
+      truncated: false,
+    });
+    expect(await readFile(path.join(lower, "workspace/theirs.md"), "utf8")).toBe("second\n");
+  });
+
+  it("读草稿里的文件不跟着链接走出草稿", async () => {
+    const { lower, paths } = await layers();
+    await edit(paths, "workspace/report.md", "0123456789");
+    await put(path.dirname(lower), "outside/secret.txt", "secret");
+    await symlink(
+      path.join(path.dirname(lower), "outside"),
+      path.join(paths.upper, "workspace/up"),
+    );
+    await symlink(
+      path.join(path.dirname(lower), "outside/secret.txt"),
+      path.join(paths.upper, "workspace/direct.txt"),
+    );
+    const read = (file: string, maxBytes = 1024) =>
+      readDraftFile({ paths, scope: "workspace", path: file, maxBytes });
+    expect(await read("report.md", 4)).toEqual({
+      content: Buffer.from("0123").toString("base64"),
+      truncated: true,
+    });
+    expect(await read("up/secret.txt")).toEqual({ content: null, truncated: false });
+    expect(await read("direct.txt")).toEqual({ content: null, truncated: false });
+    await expect(read("../../outside/secret.txt")).rejects.toThrow("DRAFT_PATH_INVALID");
+  });
+
+  it("经客户端看完再丢掉：先停草稿电脑，丢掉以后真文件和原来一样，收进真文件的请求一律拒绝", async () => {
+    const { client, home, draft, dockerCalls } = await computersOverSocket();
+    const bin = await mkdtemp(path.join(tmpdir(), "draft-bin-"));
+    cleanups.push(bin);
+    await writeFile(path.join(bin, "mount"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const before = process.env["PATH"];
+    process.env["PATH"] = `${bin}:${before}`;
+    closers.push(async () => {
+      process.env["PATH"] = before;
+    });
+    const trial = "trial:thread:trial:1";
+    const paths = draft(trial);
+    await put(home, "workspace/plan.md", "old");
+    await prepareDraftLayers(paths, "2026-12-22T00:00:00.000Z");
+    await tick();
+    await put(paths.view, "workspace/plan.md", "new");
+    await put(paths.upper, "workspace/plan.md", "new");
+
+    const scope = { ownerId: "owner-1", draft: trial };
+    for (const attempt of [
+      client.settleDraft({ ...scope, settleId: "step-1", report: REPORT }),
+      client.closeDraft({ ...scope, settleId: "run-end", report: REPORT }),
+    ])
+      await expect(attempt).rejects.toMatchObject({ code: "COMPUTER_REQUEST_INVALID" });
+    expect(await client.inspectTrialDraft({ ...scope, report: REPORT })).toEqual({
+      changes: [{ path: "plan.md", kind: "modified", sha256: sha("new"), sizeBytes: 3 }],
+      truncated: false,
+    });
+    expect(await dockerCalls()).toContainEqual([
+      "container",
+      "rm",
+      "--force",
+      `himawari-computer-${computerDraftKey("owner-1", trial)}`,
+    ]);
+    expect(
+      await client.readTrialDraftFile({
+        ...scope,
+        scope: "workspace",
+        path: "plan.md",
+        maxBytes: 1024,
+      }),
+    ).toEqual({ content: Buffer.from("new").toString("base64"), truncated: false });
+    expect(await client.dropTrialDraft(scope)).toEqual({ dropped: true });
+    expect(await stat(paths.root).catch(() => null)).toBeNull();
+    expect(await readFile(path.join(home, "workspace/plan.md"), "utf8")).toBe("old");
+    expect(await client.dropTrialDraft(scope)).toEqual({ dropped: false });
+    expect(await client.inspectTrialDraft({ ...scope, report: REPORT })).toEqual({
+      changes: [],
+      truncated: false,
+    });
+    await expect(
+      client.inspectTrialDraft({ ownerId: "owner-1", draft: "run-1", report: REPORT }),
+    ).rejects.toMatchObject({ code: "COMPUTER_REQUEST_INVALID" });
   }, 20_000);
 });

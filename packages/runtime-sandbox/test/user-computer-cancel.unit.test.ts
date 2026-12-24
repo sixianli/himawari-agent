@@ -283,6 +283,9 @@ describe("点停经过客户端和服务端传到电脑", () => {
         applyDraftChange: unused,
         dropDraftChange: unused,
         readDraftChange: unused,
+        inspectTrialDraft: unused,
+        readTrialDraftFile: unused,
+        dropTrialDraft: unused,
       },
       socketPath,
     );
