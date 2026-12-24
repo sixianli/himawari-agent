@@ -1272,7 +1272,7 @@ function notHimawariSideRegistry() {
   return new ToolActionRegistry(
     PRODUCTION_TOOL_ACTION_ROWS.map((row) => {
       if (!row.himawariSideOnly) return row;
-      const { himawariSideOnly: _ownSide, ...outside } = row;
+      const { himawariSideOnly: _ownSide, ownThreadOnly: _ownThread, ...outside } = row;
       return outside;
     }),
   );
