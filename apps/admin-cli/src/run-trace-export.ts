@@ -13,18 +13,11 @@ export const RUN_TRACE_WINDOW_MS = 3 * 3600 * 1000;
 export const RUN_TRACE_MAXIMUM_RUNS = 40;
 export const RUN_TRACE_FILE = "run-trace.json";
 
-export interface RunTraceExportOptions {
-  readonly database: Database;
-  readonly scope: {
-    readonly ownerId: Unprotect["ownerId"];
-    readonly agentId: Unprotect["agentId"];
-  };
-  readonly protector: PayloadProtectorPort;
-  readonly policy: ExportTextPolicy;
+export interface RunTraceExportOptions extends PayloadTextOptions {
   readonly since: string;
 }
 
-interface TracedText {
+export interface TracedText {
   readonly text: string | null;
   readonly withheld?: true;
   readonly unavailable?: true;
@@ -69,14 +62,18 @@ export function nestedPayloadRef(envelope: string | null): string | null {
   }
 }
 
-export async function buildRunTraceExport(options: RunTraceExportOptions) {
+export interface PayloadTextOptions {
+  readonly database: Database;
+  readonly scope: {
+    readonly ownerId: Unprotect["ownerId"];
+    readonly agentId: Unprotect["agentId"];
+  };
+  readonly protector: PayloadProtectorPort;
+  readonly policy: ExportTextPolicy;
+}
+
+export function payloadTextReader(options: PayloadTextOptions) {
   const { database, scope, protector, policy } = options;
-  const since = new Date(options.since);
-  if (!Number.isFinite(since.getTime())) throw new Error("RUN_TRACE_SINCE_INVALID");
-  const from = since.toISOString();
-  const until = new Date(since.getTime() + RUN_TRACE_WINDOW_MS).toISOString();
-  const all = (sql: string, ...values: unknown[]): Row[] =>
-    database.prepare(sql).all(...values) as Row[];
   const readPayload = database.prepare(
     `SELECT ref, classification, content_type, storage_kind, ciphertext, encryption_algorithm,
       key_ref, encryption_metadata_json, content_digest, created_at, lifecycle_state
@@ -84,7 +81,7 @@ export async function buildRunTraceExport(options: RunTraceExportOptions) {
   );
   let withheld = 0;
   let unreadable = 0;
-  const text = async (ref: unknown): Promise<TracedText> => {
+  const read = async (ref: unknown): Promise<TracedText> => {
     if (typeof ref !== "string") return { text: null, unavailable: true };
     const row = readPayload.get(ref, scope.ownerId, scope.agentId) as Row | undefined;
     const payload = row ? payloadOf(row) : null;
@@ -109,6 +106,19 @@ export async function buildRunTraceExport(options: RunTraceExportOptions) {
     const masked = policy.mask(plain);
     return { text: policy.hasSecret(masked) ? WITHHELD_PLACEHOLDER : masked, withheld: true };
   };
+  return { read, counts: () => ({ withheld, unreadable }) };
+}
+
+export async function buildRunTraceExport(options: RunTraceExportOptions) {
+  const { database, scope, policy } = options;
+  const since = new Date(options.since);
+  if (!Number.isFinite(since.getTime())) throw new Error("RUN_TRACE_SINCE_INVALID");
+  const from = since.toISOString();
+  const until = new Date(since.getTime() + RUN_TRACE_WINDOW_MS).toISOString();
+  const all = (sql: string, ...values: unknown[]): Row[] =>
+    database.prepare(sql).all(...values) as Row[];
+  const texts = payloadTextReader(options);
+  const text = texts.read;
   const runs = all(
     `SELECT id, thread_id, status, created_at, updated_at FROM runs
     WHERE owner_id = ? AND agent_id = ? AND created_at >= ? AND created_at < ?
@@ -222,6 +232,6 @@ export async function buildRunTraceExport(options: RunTraceExportOptions) {
     file: new TextEncoder().encode(
       JSON.stringify({ from, until, egressRuleset: policy.rulesetVersion, runs: exported }),
     ),
-    counts: { runs: exported.length, withheld, unreadable },
+    counts: { runs: exported.length, ...texts.counts() },
   };
 }
