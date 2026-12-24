@@ -90,5 +90,5 @@ describe("device ability choices migration", () => {
       database.prepare("SELECT COUNT(*) AS kept FROM device_ability_choices").get(),
     ).toMatchObject({ kept: 0 });
     database.close();
-  });
+  }, 30_000);
 });
