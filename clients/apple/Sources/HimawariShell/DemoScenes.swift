@@ -127,6 +127,11 @@ enum DemoScene: String, CaseIterable {
     case taskRounds = "next-8-tasks"
     case taskRoundSplit = "next-8-tasks-round-split"
     case taskRoundPlain = "next-8-tasks-round-plain"
+    case onlineRound = "online-computer-round"
+    case onlineComputer = "online-computer"
+    case onlineBlocked = "online-computer-blocked"
+    case onlineFileCard = "online-computer-file-card"
+    case onlineSubmitCard = "online-computer-submit-card"
     case deletePerception = "next-7-delete-perception"
     case deletePerceptionDays = "next-7-delete-perception-days"
     case deletePerceptionEpisode = "next-7-delete-perception-episode"
@@ -396,6 +401,22 @@ struct DemoSceneView: View {
             NavigationStack {
                 RoundPage(store: .demo(DemoChatFixtures.taskRounds()), threadId: DemoChatFixtures.osakaThreadId, runId: DemoChatFixtures.plainRunId)
             }
+        case .onlineFileCard:
+            DemoOnlineConsentChat(actions: .demoOnlineFile(), state: DemoChatFixtures.onlineConsent(asking: "看看图书馆有没有我想读的书", saying: "你的文件里有一份书单，我想拿它去图书馆网站上查。"))
+        case .onlineSubmitCard:
+            DemoOnlineConsentChat(actions: .demoOnlineSubmit(), state: DemoChatFixtures.onlineConsent(asking: "把刚才那张房租图做成网页，发到网上", saying: "网页做好了，发布前给你看一眼。"))
+        case .onlineRound:
+            NavigationStack {
+                RoundPage(store: .demo(DemoChatFixtures.onlineComputer()), threadId: DemoChatFixtures.osakaThreadId, runId: DemoChatFixtures.onlineRoundRunId)
+            }
+        case .onlineComputer:
+            NavigationStack {
+                SubthreadPage(store: .demo(DemoChatFixtures.onlineComputer()), subthreadId: DemoChatFixtures.onlineComputerId)
+            }
+        case .onlineBlocked:
+            NavigationStack {
+                SubthreadPage(store: .demo(DemoChatFixtures.onlineComputer()), subthreadId: DemoChatFixtures.onlineBlockedId)
+            }
         case .chatReplied:
             chat(DemoChatFixtures.replied())
         case .chatReplying:
@@ -599,6 +620,24 @@ struct DemoBookingChat: View {
 
     var body: some View {
         ChatView(store: .demo(DemoChatFixtures.booking()), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
+    }
+}
+
+struct DemoOnlineConsentChat: View {
+    let state: DemoChatState
+    @State private var actions: DeviceActionsModel
+
+    init(actions: DeviceActionsModel, state: DemoChatState) {
+        self.state = state
+        _actions = State(initialValue: actions)
+    }
+
+    var body: some View {
+        ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatApprovalCard, { [actions] runId, openList in
                 AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
             })

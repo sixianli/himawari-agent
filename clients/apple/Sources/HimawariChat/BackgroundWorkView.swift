@@ -76,6 +76,10 @@ enum BackgroundWorkText {
         subthread.title ?? L.text("background.untitled")
     }
 
+    static func place(_ subthread: BackgroundWork.Subthread) -> String {
+        subthread.onlineComputer == true ? L.text("online.title") : name(subthread)
+    }
+
     static func detail(_ subthread: BackgroundWork.Subthread) -> String? {
         let step = subthread.step.map { L.format("background.step", $0.current, $0.total) }
         let parts = [subthread.currentDoing, step].compactMap { $0 }
@@ -282,6 +286,26 @@ private struct BackgroundTag: View {
     }
 }
 
+struct BackgroundSection<Content: View>: View {
+    let title: String?
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundSectionGap) {
+            if let title {
+                Text(title)
+                    .hmType(DesignTokens.TypeScale.groupLabel)
+                    .foregroundStyle(Color.hmMuted)
+            }
+            VStack(alignment: .leading, spacing: 0) { content() }
+                .padding(.horizontal, DesignTokens.Size.cardPaddingX)
+                .padding(.vertical, DesignTokens.Chat.backgroundCardPaddingY)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous), fill: Color.hmSurface, shadow: DesignTokens.Shadows.lift)
+        }
+    }
+}
+
 public struct SubthreadPage: View {
     let store: ChatStore
     let subthreadId: String
@@ -301,12 +325,13 @@ public struct SubthreadPage: View {
             if let subthread {
                 VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundPageGap) {
                     crumbs
+                    if subthread.onlineComputer == true { OnlineComputerRecord(store: store, subthread: subthread) }
                     if !subthread.tasks.isEmpty { plan(subthread) }
                     if let progress = subthread.progress, !progress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         latest(progress, at: subthread.progressAt)
                     }
                     if !subthread.runs.isEmpty { process(subthread) }
-                    if !subthread.exchanges.isEmpty { exchanges(subthread) }
+                    if !subthread.exchanges.isEmpty, subthread.onlineComputer != true { exchanges(subthread) }
                     Text(L.text("background.readOnly"))
                         .hmType(DesignTokens.TypeScale.caption)
                         .foregroundStyle(Color.hmMuted)
@@ -325,7 +350,7 @@ public struct SubthreadPage: View {
             ToolbarItem(placement: .principal) {
                 if let subthread {
                     VStack(spacing: 0) {
-                        Text(BackgroundWorkText.name(subthread))
+                        Text(BackgroundWorkText.place(subthread))
                             .hmType(DesignTokens.TypeScale.navTitle)
                             .foregroundStyle(Color.hmText)
                         header(subthread)
@@ -366,23 +391,8 @@ public struct SubthreadPage: View {
         .lineLimit(1)
     }
 
-    private func section<Content: View>(_ title: String?, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundSectionGap) {
-            if let title {
-                Text(title)
-                    .hmType(DesignTokens.TypeScale.groupLabel)
-                    .foregroundStyle(Color.hmMuted)
-            }
-            VStack(alignment: .leading, spacing: 0) { content() }
-                .padding(.horizontal, DesignTokens.Size.cardPaddingX)
-                .padding(.vertical, DesignTokens.Chat.backgroundCardPaddingY)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous), fill: Color.hmSurface, shadow: DesignTokens.Shadows.lift)
-        }
-    }
-
     private func plan(_ subthread: BackgroundWork.Subthread) -> some View {
-        section(L.text("background.plan")) {
+        BackgroundSection(title: L.text("background.plan")) {
             ForEach(Array(subthread.tasks.enumerated()), id: \.element.id) { index, task in
                 HStack(spacing: DesignTokens.Size.rowGap) {
                     taskMark(task.status)
@@ -420,7 +430,7 @@ public struct SubthreadPage: View {
     }
 
     private func latest(_ progress: String, at: Date?) -> some View {
-        section(L.text("background.latest")) {
+        BackgroundSection(title: L.text("background.latest")) {
             VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
                 Text(progress)
                     .hmType(DesignTokens.TypeScale.body)
@@ -438,7 +448,7 @@ public struct SubthreadPage: View {
 
     private func process(_ subthread: BackgroundWork.Subthread) -> some View {
         let runs = subthread.runs.sorted { $0.startedAt < $1.startedAt }
-        return section(L.text("background.process")) {
+        return BackgroundSection(title: L.text("background.process")) {
             ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
                 if runs.count > 1 {
                     Text(L.format("background.run", BackgroundWorkText.dayTime(run.startedAt)))
@@ -467,7 +477,7 @@ public struct SubthreadPage: View {
 
     private func exchanges(_ subthread: BackgroundWork.Subthread) -> some View {
         let items = subthread.exchangesInOrder
-        return section(nil) {
+        return BackgroundSection(title: nil) {
             Button {
                 exchangesOpen.toggle()
                 if !exchangesOpen { openedExchange = nil }

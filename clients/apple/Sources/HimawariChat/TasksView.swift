@@ -276,10 +276,10 @@ struct TreeSubthreadRow: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
-            Icon(.subtask, size: DesignTokens.IconSize.listRow)
+            Icon(subthread.onlineComputer == true ? .world : .subtask, size: DesignTokens.IconSize.listRow)
                 .foregroundStyle(Color.hmText)
             VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
-                Text(BackgroundWorkText.name(subthread))
+                Text(BackgroundWorkText.place(subthread))
                     .hmType(DesignTokens.TypeScale.body)
                     .foregroundStyle(Color.hmText)
                 if let detail {
@@ -305,7 +305,7 @@ struct TreeSubthreadRow: View {
         let steps = loaded.count == subthread.runs.count && !subthread.runs.isEmpty
             ? L.format("tasks.subthread.steps", loaded.reduce(0) { $0 + ProcessLine.steps(from: $1).count })
             : nil
-        let parts = [status, steps].compactMap { $0 }
+        let parts = [subthread.onlineComputer == true ? subthread.title : nil, status, steps].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

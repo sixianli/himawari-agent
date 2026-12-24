@@ -592,6 +592,22 @@
       ]
     },
     {
+      "feature": "能上网的电脑：步骤里的一行、记录页、放文件和发布的同意卡（ADR 0376）",
+      "scenes": [
+        "online-computer-round",
+        "online-computer",
+        "online-computer-blocked",
+        "online-computer-file-card",
+        "online-computer-submit-card"
+      ],
+      "checks": "一轮的步骤里有“能上网的电脑”一行，点开写送进去的、连过的网站、拦下的、拿回来的；没有拦下东西就没有“拦下的”一段；放了你文件的写明只许连卡上的网站；放文件的卡和发布到网上的卡各有自己的说明行和按钮，不会串",
+      "tests": [
+        "HimawariUITests/BackgroundWorkTests/testTheOnlineComputerPageShowsWhatWentInWhereItWentAndWhatCameBack",
+        "HimawariUITests/BackgroundWorkTests/testTheOnlineComputerPageShowsTheOwnersFileAndWhatWasBlocked",
+        "HimawariUITests/BackgroundWorkTests/testTheOnlineComputerConsentCardsSayWhereAndOfferTheirOwnButtons"
+      ]
+    },
+    {
       "feature": "后台在办：“报销”子线程页",
       "scenes": ["next-8-background-quiet"],
       "uncovered": "只显示没有往来记录的子线程，没有可操作的东西；子线程的点开和往来记录由上面一行的测试操作"

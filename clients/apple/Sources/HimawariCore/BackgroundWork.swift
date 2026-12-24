@@ -63,6 +63,7 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
         public let doing: Doing?
         public let openedByRunId: String?
         public let openedByStepId: String?
+        public let onlineComputer: Bool?
         public var id: String { subthreadId }
 
         public struct Doing: Decodable, Sendable, Equatable {
@@ -95,7 +96,8 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             waitingApproval: Bool? = nil,
             doing: Doing? = nil,
             openedByRunId: String? = nil,
-            openedByStepId: String? = nil
+            openedByStepId: String? = nil,
+            onlineComputer: Bool? = nil
         ) {
             self.subthreadId = subthreadId
             self.status = status
@@ -117,6 +119,7 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             self.doing = doing
             self.openedByRunId = openedByRunId
             self.openedByStepId = openedByStepId
+            self.onlineComputer = onlineComputer
         }
     }
 
@@ -177,6 +180,106 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             self.status = status
             self.subject = subject
             self.activeForm = activeForm
+        }
+    }
+}
+
+public struct OnlineComputer: Decodable, Sendable, Equatable {
+    public let putAway: Bool
+    public let onlyTheseSites: [String]
+    public let files: [File]
+    public let traffic: Traffic?
+    public let back: [Back]
+    public let left: [Left]
+
+    public init(putAway: Bool, onlyTheseSites: [String] = [], files: [File] = [], traffic: Traffic?, back: [Back] = [], left: [Left] = []) {
+        self.putAway = putAway
+        self.onlyTheseSites = onlyTheseSites
+        self.files = files
+        self.traffic = traffic
+        self.back = back
+        self.left = left
+    }
+
+    public struct File: Decodable, Sendable, Equatable {
+        public enum Because: String, Decodable, Sendable {
+            case agreed, attached
+            case fromOnline = "from_online"
+        }
+
+        public let name: String
+        public let sizeBytes: Int
+        public let because: Because
+
+        public init(name: String, sizeBytes: Int, because: Because) {
+            self.name = name
+            self.sizeBytes = sizeBytes
+            self.because = because
+        }
+    }
+
+    public struct Traffic: Decodable, Sendable, Equatable {
+        public let sites: [Site]
+        public let blocked: [Blocked]
+        public let more: Bool
+
+        public init(sites: [Site], blocked: [Blocked] = [], more: Bool = false) {
+            self.sites = sites
+            self.blocked = blocked
+            self.more = more
+        }
+    }
+
+    public struct Site: Decodable, Sendable, Equatable {
+        public let host: String
+        public let submitted: Bool
+        public let agreed: Bool
+
+        public init(host: String, submitted: Bool = false, agreed: Bool = false) {
+            self.host = host
+            self.submitted = submitted
+            self.agreed = agreed
+        }
+    }
+
+    public struct Blocked: Decodable, Sendable, Equatable {
+        public enum Reason: String, Decodable, Sendable {
+            case leavesSomethingBehind = "LEAVES_SOMETHING_BEHIND"
+            case notJudged = "NOT_JUDGED"
+            case bodyNotShown = "BODY_NOT_SHOWN"
+            case siteNotAllowed = "SITE_NOT_ALLOWED"
+        }
+
+        public let host: String
+        public let method: String?
+        public let path: String?
+        public let reason: Reason
+
+        public init(host: String, method: String? = nil, path: String? = nil, reason: Reason) {
+            self.host = host
+            self.method = method
+            self.path = path
+            self.reason = reason
+        }
+    }
+
+    public struct Back: Decodable, Sendable, Equatable {
+        public let path: String
+        public let sizeBytes: Int
+
+        public init(path: String, sizeBytes: Int) {
+            self.path = path
+            self.sizeBytes = sizeBytes
+        }
+    }
+
+    public struct Left: Decodable, Sendable, Equatable {
+        public let name: String
+        public let reason: String
+
+        public init(name: String, reason: String) {
+            self.name = name
+            self.reason = reason
         }
     }
 }
@@ -392,6 +495,13 @@ public extension DeviceAPI {
     func taskTree(runId: String) async throws -> TaskTree {
         struct Payload: Encodable { let runId: String }
         return try await threadSnapshot(type: "thread.task_tree", payload: Payload(runId: runId))
+    }
+
+    func onlineComputer(subthreadId: String) async throws -> OnlineComputer {
+        struct Payload: Encodable { let subthreadId: String }
+        struct Snapshot: Decodable { let computer: OnlineComputer }
+        let snapshot: Snapshot = try await threadSnapshot(type: "thread.online_computer", payload: Payload(subthreadId: subthreadId))
+        return snapshot.computer
     }
 
     func rounds(runIds: [String]) async throws -> [RoundSummary] {
