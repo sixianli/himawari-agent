@@ -582,7 +582,7 @@ public enum DemoChatFixtures {
                 message("m1", 1, role: "owner", runId: onlineConsentRunId, at: start),
                 message("m2", 2, role: "agent", runId: onlineConsentRunId, at: start.addingTimeInterval(20)),
             ],
-            runs: [(onlineConsentRunId, "awaiting_approval")],
+            runs: [.waiting(onlineConsentRunId, for: "m1")],
             texts: ["text:m1": asking, "text:m2": saying]
         )
     }
