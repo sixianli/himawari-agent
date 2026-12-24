@@ -6,6 +6,7 @@ import {
   DurableMemoryService,
   fixedTimeZone,
   IMPORT_DUPLICATE_DEFAULTS,
+  type OwnerTimeZoneReader,
   type ProductMemoryRecord,
   type RuntimeRequest,
 } from "@himawari-agent/application";
@@ -66,6 +67,7 @@ import {
   auxiliaryModelResponse as answered,
   auxiliaryModelComposition,
 } from "../../apps/agent-service/test/auxiliary-model-composition.fixture.js";
+import { unreportedTimeZone } from "../fixtures/unreported-time-zone.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-memory-cascade");
@@ -106,7 +108,10 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
-  async function fixture(settings: Partial<CascadeSettings> = {}) {
+  async function fixture(
+    settings: Partial<CascadeSettings> = {},
+    timeZone: OwnerTimeZoneReader = fixedTimeZone(TIME_ZONE),
+  ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-memory-cascade-"));
     directories.push(stateRoot);
     const databasePath = path.join(stateRoot, "product.sqlite");
@@ -231,7 +236,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       payloads,
       protector,
       clock,
-      timeZone: fixedTimeZone(TIME_ZONE),
+      timeZone,
       assertActive: async () => {},
       claimant: () => AUTHORITY_LEASE_ID,
       externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
@@ -469,6 +474,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(result).toMatchObject({ updated: 2, stale: 0, unsure: 1, skipped: { INVALID: 1 } });
     const [prompt] = world.prompts;
     expect(prompt?.startsWith(MEMORY_CASCADE.text)).toBe(true);
+    expect(prompt).toContain(`（主人所在时区 ${TIME_ZONE}）`);
     expect(prompt).not.toContain(MEMORY_CASCADE_IMPORTED.text);
     expect(prompt).toContain("主人住在大阪");
     expect(prompt).toContain("主人2027年1月搬到东京");
@@ -1217,6 +1223,13 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       skipped: { MEMORY_CASCADE_RULE_TYPE_CHANGED: 1 },
     });
     expect(await world.readRule(ruleId)).toMatchObject({ revision: 1, parameters: { params } });
+  });
+
+  it("[ADR-0335] says the owner's time zone is not known yet when no device has reported one", async () => {
+    const world = await fixture({}, await unreportedTimeZone(scope));
+    await world.moveToTokyo();
+    await world.cascade.runPending(world.request);
+    expect(world.prompts[0]).toContain("（主人所在时区 还不知道，这里的时间都按 UTC 给）");
   });
 
   async function pasteWorld() {

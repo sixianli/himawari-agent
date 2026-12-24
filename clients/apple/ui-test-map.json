@@ -530,6 +530,14 @@
       ]
     },
     {
+      "feature": "设置页开着时切到别的 App 再回来：显示别的设备刚改的设置",
+      "scenes": [],
+      "checks": "个性化页开着显示现在的称呼；回到主屏幕，这时在别的设备上改了称呼；再切回 Himawari，不点任何东西，那一行就变成新的称呼",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping"
+      ]
+    },
+    {
       "feature": "Himawari 页“任务”：每一轮的步骤，每一步点进去看交给工具的内容和结果",
       "scenes": [],
       "checks": "任务列表点进做过事的那一轮，列出每一步；点一步进去看到“交给工具的内容”和“得到的结果”，能回来；没用工具的那一轮没有步骤行",

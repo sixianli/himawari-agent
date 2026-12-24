@@ -11,6 +11,7 @@ import {
   fixedTimeZone,
   type MemoryCategory,
   OwnerProfileService,
+  type OwnerTimeZoneReader,
   ruleBookFor,
 } from "@himawari-agent/application";
 import {
@@ -46,6 +47,7 @@ import {
 import { ProductionMemoryRecall } from "../../apps/agent-service/src/production-memory-recall.ts";
 import { ProductionReminderWriter } from "../../apps/agent-service/src/production-reminder-writer.ts";
 import { createMcpOAuth } from "../../apps/agent-service/test/fixtures/mcp-oauth.ts";
+import { unreportedTimeZone } from "../fixtures/unreported-time-zone.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-mcp-read");
@@ -104,6 +106,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
 
   async function setup(
     options: {
+      readonly timeZone?: OwnerTimeZoneReader;
       readonly failRecall?: boolean;
       readonly failLedger?: boolean;
       readonly failSummaries?: boolean;
@@ -406,7 +409,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
           return oauth.authorization.verifyAccessToken(token);
         },
       },
-      timeZone: fixedTimeZone(TIME_ZONE),
+      timeZone: options.timeZone ?? fixedTimeZone(TIME_ZONE),
       connections: repository.mcpConnections(),
       ...(options.hookReadsPerMinute ? { hookReadsPerMinute: options.hookReadsPerMinute } : {}),
       ...(options.readTools ? { readTools: options.readTools } : {}),
@@ -658,6 +661,17 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
     const [row] = await f.ledger();
     expect(row?.inputs.memoryIds).toEqual([]);
     expect(row?.reasonCode).toBe("find_memories");
+  });
+
+  it("[ADR-0335] says the owner's time zone is not known yet when no device has reported one", async () => {
+    const f = await setup({
+      timeZone: await unreportedTimeZone(scope),
+    });
+    const client = await f.connect("modern");
+    const today = await f.call(client, "today_context");
+    expect((JSON.parse(today.text) as { timeZone: string }).timeZone).toBe(
+      "还不知道，这里的时间都按 UTC 给",
+    );
   });
 
   it("gives today's date and only the reminders due within 48 hours, with secrets masked", async () => {
