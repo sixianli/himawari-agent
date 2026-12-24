@@ -7,7 +7,7 @@ superseded_by: ""
 amends: "docs/adr/0314-app-icon-and-apple-mark-use-105-seeds-in-one-gold.md"
 date: "2026-12-11"
 covers: "clients/apple/Sources/HimawariDesign/Avatar/**, clients/apple/Sources/HimawariDesign/GlassMark.swift, clients/apple/Sources/HimawariChat/ChatPuck.swift"
-verified_at: 3f62d97ea30734cc48ad0378b7e070b44ef199f5
+verified_at: 9ee3c4f3ba6cf9f29ea4472f8c04e48dc007c1cb
 ---
 
 # ADR 0328：聊天顶部的小圆里换成会随状态动的 3D Himawari
