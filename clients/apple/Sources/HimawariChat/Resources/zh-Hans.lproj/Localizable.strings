@@ -292,6 +292,8 @@
 "chat.file.changes.spoken" = "“%@”的改动";
 "chat.file.changes.counted" = "“%@”的改动，加了 %@ 行，删了 %@ 行";
 "chat.file.changes.close" = "关闭";
+"chat.from.app" = "来自 %@";
+"chat.sent.to.app" = "发回了 %@";
 "chat.fileNote.label" = "系统补充";
 "chat.fileNote.changed" = "这一轮改了 %d 个文件，Himawari 没提";
 "chat.fileNote.created" = "这一轮新建了 %d 个文件，Himawari 没提";
