@@ -129,6 +129,7 @@ export interface FoldedOwnerMessage {
   readonly position: number;
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
+  readonly chatApp?: string;
 }
 
 export interface CarryOwnerWordsInput {
@@ -512,6 +513,11 @@ export interface ThreadRepositoryPort {
     ownerId: OwnerId,
     agentId: AgentId,
     threadId: ThreadId,
+  ): Promise<ThreadContextSnapshot["runtimeHistory"]>;
+  readRuntimeHistoryBefore(
+    ownerId: OwnerId,
+    agentId: AgentId,
+    runId: RunId,
   ): Promise<ThreadContextSnapshot["runtimeHistory"]>;
   readCommittedMessagesByIds(
     query: ThreadCommittedMessagesByIdsQuery,

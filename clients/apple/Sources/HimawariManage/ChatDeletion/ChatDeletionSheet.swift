@@ -163,7 +163,7 @@ public struct ChatDeletionSheet: View {
         .buttonStyle(.bordered)
         .buttonBorderShape(.capsule)
         .controlSize(.large)
-        .padding(.horizontal, SL.groupLabelPadding)
+        .scenePadding(.horizontal)
         .padding(.vertical, SL.rowGap)
     }
 

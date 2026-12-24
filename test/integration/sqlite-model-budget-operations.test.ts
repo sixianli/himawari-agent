@@ -53,7 +53,7 @@ const OCCURRENCE_ID = createOccurrenceId("occurrence-model-budget");
 const RUN_ID = createRunId("run-model-budget");
 const NOW = "2026-09-05T00:00:00.000Z";
 const LATER = "2026-09-05T00:00:01.000Z";
-const EXPIRED_LEASE_AT = "2026-09-05T00:00:00.500Z";
+const MUCH_LATER = "2026-09-05T00:00:02.000Z";
 const FAR_FUTURE = "2999-12-31T23:59:59.999Z";
 const AUTHORITY_LEASE_ID = createAuthorityLeaseId("lease-model-budget");
 const EXECUTION_LEASE_ID = createRunExecutionLeaseId("execution-model-budget");
@@ -1096,7 +1096,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       }
     });
 
-    it("rejects a foreground allocation after its execution lease expires", async () => {
+    it("accepts a foreground allocation past expiry until another consumer claims the Run", async () => {
       const resource = await fixture();
       try {
         const dispatch = resource.repository.runDispatch(
@@ -1118,20 +1118,44 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           leaseId: AUTHORITY_LEASE_ID,
           fencingToken: 1,
         });
-        await expect(
+        const reserve = (operationKey: string) =>
           budget.reserve({
             parent: {
               kind: "run",
               runId: RUN_ID,
               executionLease: claimFromRunExecutionLease(claimed),
             },
-            operationKey: "expired-execution-call",
+            operationKey,
             modelRef: "approved-model-v1",
             dataClassification: "private",
             estimatedCostMicros: 1,
             reservedAt: LATER,
-          }),
-        ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
+          });
+        const stalled = openQualifiedDatabase(resource.databasePath);
+        stalled.prepare("UPDATE authority_leases SET expires_at = acquired_at").run();
+        stalled.close();
+        await expect(reserve("call-after-a-stall")).resolves.toMatchObject({
+          allocation: { status: "reserved" },
+        });
+        await resource.repository
+          .runDispatch(
+            OWNER_ID,
+            AGENT_ID,
+            AUTHORITY,
+            { leaseId: AUTHORITY_LEASE_ID, fencingToken: 1 },
+            "model-budget-successor",
+          )
+          .claim({
+            runId: RUN_ID,
+            expectedRunRevision: 1,
+            expectedLeaseRevision: claimed.revision,
+            executionLeaseId: createRunExecutionLeaseId("execution-model-budget-successor"),
+            claimedAt: LATER,
+            expiresAt: MUCH_LATER,
+          });
+        await expect(reserve("call-after-takeover")).rejects.toMatchObject({
+          code: "PORT_CONFLICT",
+        });
       } finally {
         await resource.repository.close();
       }
@@ -1962,19 +1986,24 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
       try {
         const first = await fixtureState.identity.begin(identityInput(fixtureState.claim));
         if (first.disposition !== "fresh") throw new Error("Expected a fresh identity");
+        const stalled = openQualifiedDatabase(fixtureState.resource.databasePath);
+        stalled.prepare("UPDATE authority_leases SET expires_at = acquired_at").run();
+        stalled.close();
         await fixtureState.identity.markStarted({
           runId: RUN_ID,
           invocationId: first.identity.invocationId,
           budgetOperationKey: first.identity.budgetOperationKey,
           executionLease: fixtureState.claim,
-          at: NOW,
+          at: LATER,
         });
 
         await fixtureState.resource.repository.close();
         const database = openQualifiedDatabase(fixtureState.resource.databasePath);
         database
-          .prepare("UPDATE run_execution_leases SET expires_at = ? WHERE run_id = ?")
-          .run(EXPIRED_LEASE_AT, RUN_ID);
+          .prepare(
+            "UPDATE run_execution_leases SET revision = revision + 1, released_at = ? WHERE run_id = ?",
+          )
+          .run(LATER, RUN_ID);
         database.close();
 
         const restarted = await SqliteProductStateRepository.open({
@@ -1984,17 +2013,17 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           now: () => NOW,
         });
         try {
-          const expiredIdentity = restarted.modelInvocationIdentityPort(
+          const formerIdentity = restarted.modelInvocationIdentityPort(
             OWNER_ID,
             AGENT_ID,
             AUTHORITY,
             { leaseId: AUTHORITY_LEASE_ID, fencingToken: AUTHORITY.fencingToken },
           );
           await expect(
-            expiredIdentity.begin(identityInput(fixtureState.claim, { reservedAt: LATER })),
+            formerIdentity.begin(identityInput(fixtureState.claim, { reservedAt: LATER })),
           ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
           await expect(
-            expiredIdentity.markStarted({
+            formerIdentity.markStarted({
               runId: RUN_ID,
               invocationId: first.identity.invocationId,
               budgetOperationKey: first.identity.budgetOperationKey,
@@ -2003,7 +2032,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             }),
           ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
           await expect(
-            expiredIdentity.settle({
+            formerIdentity.settle({
               runId: RUN_ID,
               invocationId: first.identity.invocationId,
               budgetOperationKey: first.identity.budgetOperationKey,

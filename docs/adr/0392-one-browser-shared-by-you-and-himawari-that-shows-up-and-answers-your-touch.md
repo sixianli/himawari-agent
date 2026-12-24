@@ -197,11 +197,25 @@ flowchart TD
 - **手机上。** 没有画面时，画面区写网站名、等了几秒和原因，没回应时有“再试一次”。不让进、要你本人时网页还看得见，所以提示放在画面底部的卡上，不盖住网页。
 - **不用模型的走查（决定 10）。** `scripts/operations/browser-walk.sh` 用运维测试账号开它自己的浏览器电脑，看画面不是一片空白、网站对、点一下有反应。考题每次现取：最近 30 天你在浏览器里开过、并且打开成功的网站，加上公开热门榜（Tranco）里抽的几个，成人网站用 Cloudflare 的家庭版域名查询排掉。数量在 `scripts/operations/browser-walk/settings.json`。
 - **用模型的走查（决定 10）。** 同一个脚本加 `--ask`，在生产机上用当前版本另起一个临时的 Himawari：空的数据库、随机密钥、关在只能连本机的系统服务里，跑完就没。用你最近真说过的、只需要打开和读网页的话问它，再让模型看着手机收到的画面，判断它的回答和画面有没有矛盾。模型请求经过一道只认已付套餐的转发；生产里交给小判断模型的选择题（例如网址里有没有不该送出去的内容），也由这道转发改问套餐里的模型（`scripts/operations/browser-walk/decisions.mjs`），不调按量付费的那个；额度用完、被拒绝或请求数到顶，当天就停，记“今天没走”，不算失败。
-- **和正版 Chrome 比。** `scripts/operations/browser-compare.mjs` 在运维测试账号的浏览器电脑里临时装谷歌的 ARM 版 Chrome，把上一次走查的同一批网站用两个浏览器轮流各开一遍，只记打开没有和毫秒数，走完就删。正版更稳才换；比完这段脚本随第 2 步删掉。
 - **什么时候跑。** 每次上线后跑不用模型的部分；每天一次两部分都跑（`.github/workflows/production-ops.yml`，日本时间 4:50）。用模型的部分不放在每次上线后，因为它和你平时聊天共用同一份套餐额度，一天上线十几次会把额度用光。GitHub 的定时触发会晚几小时，晚到不影响用处。
 - **没过就退回。** 上一版走得过、这一版走不过的网站，才算这次上线改坏了。`ci-deploy.sh` 这时跑 `install-computers.sh go-back`，换回上一版的浏览器镜像，用同一批考题再走一遍，并把上线记为失败。只退浏览器镜像，不退 Himawari 本身和数据库：回退数据库会丢掉切换后你说的话。
 - **日志不公开你的内容。** 运维日志是公开的，里面只有编号和过没过；网址、你的原话和回答用 `scripts/operations/eval-export.pub.pem` 加密。
 - **测试。** `test/integration/browser-walk.test.ts`、`test/integration/browser-walk-himawari.test.ts`、`test/tooling/browser-walk.test.mjs`、`clients/apple/App/UITests/BrowserSightTests.swift`。
+
+### 第 2 步：点开就是你的
+
+- **说“打开”就到你眼前（决定 2）。** 模型在 `open` 或 `read` 上填 `show`，表示你想自己看这个网页；判断全在参数说明 `TOOL_BROWSER_SHOW` 里，没有词表。App 看到这一步、而且对话正开在前台，就把网页铺满屏幕；不在前台时不弹，对话里那张卡留着。同一步只弹一次，你收起后不会自己再出来。你正写到一半时弹出来，键盘和写了一半的话都留着。
+- **对话里的卡。** 用过浏览器的最近一轮下面有一张带活画面的卡（`BrowserLiveCard`）。那一轮结束后卡还在，直到浏览器里没有网页。点开看全屏时，卡自己的那条画面连接停掉，不同时推两份。
+- **在你 Mac 上做的步骤。** 用你的登录办事的一步，服务器一知道它在哪台电脑上做，就先记一条 `runtime.tool_place`（`packages/application/src/services/tool-place.ts`），再动手。App 只在这一步确定在 Himawari 的电脑上时才出画面卡片或铺满屏幕；在你 Mac 上时，只在“正在做什么”那句话后面写“在你 Mac 上”（Andy 2026-12-23 同意的原型 <https://claude.ai/artifact/TKom3oE3meQMRuPKrp7twP>）。
+- **碰到就归你（决定 3）。** 手指一碰，App 先发接手再发这一下。浏览器程序马上停下 Himawari 正在做的那一步，只等手上那个点按或输入落完；保险箱填密码那一步不打断。Himawari 那一步返回“用户碰了网页”，等你交还后接着做。交还有四种：点“让它继续”、跟它说话、收起画面、到时间。
+- **手指就是手指。** 手机形状的网页收到的是触摸，不是鼠标：点、单指滚动、拖滑块都由 Chromium 自己处理。快速拖动后 Chromium 会吞掉下一次点，所以松手前停 60 毫秒、再挪半个点（`browser-hand.mjs`）。网页还在加载时也能点，以前会一直没反应。
+- **没做手机版的网站。** Chromium 会把这种网页整张缩小放进手机宽度，手指的位置要按缩小的倍数换算，不然全部点偏；倍数在按下时向网页问（`Page.getLayoutMetrics`）。拍清楚图不能带 `clip` 参数：Chromium 拍完会把这种网页的缩放改成 1，画面和手指位置都跟着错，所以手机形状的网页用设过屏幕大小的那条连接整张拍（`browser-shape.mjs` 的 `sharp`）。手指按着时不拍，按下前先等正在拍的那张，最多半秒。
+- **只听鼠标的老式滑块。** 手指拖过 24 个屏幕点、网页又没有跟着滚时，浏览器程序改用鼠标从按下的地方接着拖。只有从碰到的元素往外找，先遇到只听 `mousedown` 的才改（`browser-hand.mjs` 的 `dragsOnlyByMouse`）；网页有没有滚，看它的滚动位置，不看 `pointercancel`，因为 Chromium 对滚不动的网页也会发。真手机上的浏览器做不到这一点。`browser-picture.test.ts` 用电脑尺寸的小滑块守着：手机版、电脑版、放在别的网站小框里、在 Mac 上看，都要拖得动。
+- **走查也用手机大小的网页。** `scripts/operations/browser-walk/settings.json` 的 `phone` 写着走查用的屏幕；运维 `browser-errands` 在公开练习网站上用手指拖小滑块、点小方框、把长网页往上推。
+- **按你的屏幕打开（决定 4）。** App 报时区时带上网页区域的宽、高、像素密度，服务器只记最近用的那台设备（`OwnerScreenBook`），打开网页时交给浏览器程序。菜单里的“换成电脑版”按 1280 宽、和你屏幕一样的比例重新载入，手指照样能用。菜单里的“重新打开”不会把提交过的表单再发一次。
+- **画面（决定 5）。** 滚动时送 603 像素宽的帧，停下补一张 1206 像素宽的；同时在路上的帧数按来回时间自动调（`browser-picture.mjs`）。
+- **键盘弹出来时** 网页不缩小：盖住的部分用手指往上推就能看到，推到底再接着滚网页。
+- **测试。** 真 Chromium：`test/integration/browser-picture.test.ts`、`test/integration/browser-hand-over.test.ts`；App：`clients/apple/Tests/HimawariChatTests/BrowserLiveAnswerTests.swift`、`clients/apple/Tests/HimawariChatTests/BrowserPagePlacementTests.swift`、`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`、`clients/apple/App/UITests/BrowserSightTests.swift`、`clients/apple/App/UITests/ApprovalsTests.swift`。
 
 <a id="cost"></a>
 

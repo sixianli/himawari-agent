@@ -82,7 +82,7 @@ async function startingMessage(
   { ownerId, agentId, threads }: OwnerWordsDependencies,
   source: RunExecutionSource,
 ): Promise<StartingMessage | undefined> {
-  if (source.sourceType !== "user_message" || !source.threadId) return undefined;
+  if (source.sourceType !== "user_message" || !source.threadId || source.chatApp) return undefined;
   const [current] = await threads.readCommittedMessagesByIds({
     ownerId,
     agentId,
@@ -160,6 +160,7 @@ async function ownerWordsUpTo(
       (message) =>
         message.role === "owner" &&
         message.status === "committed" &&
+        message.fromChatApp === undefined &&
         sendable(message.dataClassification),
     )
     .toSorted((left, right) => left.sequence - right.sequence)

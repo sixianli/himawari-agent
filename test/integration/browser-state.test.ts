@@ -28,6 +28,7 @@ const site: RequestListener = (request, response) => {
     return;
   }
   if (pathname === "/hangs-up") return void request.socket.destroy();
+  if (pathname === "/shut-without-a-word") return void response.writeHead(403).end();
   if (pathname === "/shut") return html(response, "<title>no</title>Access Denied", 403);
   if (pathname === "/check")
     return html(response, "<title>wait</title>Verify", 403, { "cf-mitigated": "challenge" });
@@ -109,6 +110,9 @@ describe("[ADR-0392] one state of the browser for the phone, the model and the l
     "tells apart a site that refuses, one that wants the owner and one that hangs up",
     async () => {
       expect(stateOf(await open("/shut"))).toMatchObject({ phase: "refused", status: 403 });
+      const wordless = await open("/shut-without-a-word");
+      expect(wordless).toMatchObject({ ok: false });
+      expect(stateOf(wordless)).toMatchObject({ phase: "refused", status: 403 });
       expect(stateOf(await open("/check"))).toMatchObject({ phase: "needs_you" });
       expect(stateOf(await open("/hangs-up"))).toMatchObject({ phase: "failed" });
       expect(stateOf(await open("/fine"))).toMatchObject({ phase: "shown" });

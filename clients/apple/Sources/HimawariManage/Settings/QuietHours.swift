@@ -77,16 +77,21 @@ public final class QuietHoursStore {
     }
 
     @ObservationIgnored private let gateway: ManageGateway
+    @ObservationIgnored private var reads = LatestRead()
 
     public init(gateway: ManageGateway) {
         self.gateway = gateway
     }
 
     public func load() async {
+        let read = reads.start()
         do {
             let data = try await gateway.read(.v2, "quiet_hours.read")
-            hours = try JSONDecoder().decode(Snapshot<QuietHours>.self, from: data).payload
-            phase = .loaded
+            let fresh = try JSONDecoder().decode(Snapshot<QuietHours>.self, from: data).payload
+            if reads.accepts(read) {
+                hours = fresh
+                phase = .loaded
+            }
         } catch {
             if hours == nil { phase = .unavailable }
         }

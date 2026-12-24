@@ -1183,6 +1183,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           .prepare("SELECT publication_state, claim_id FROM reliable_events WHERE id = ?")
           .get("event-replay-01"),
       ).toEqual({ publication_state: "claimed", claim_id: "claim-before-crash" });
+      database.prepare("UPDATE authority_leases SET expires_at = acquired_at").run();
       database.close();
       const recovery = await reopened.startupRecovery(RECOVERY_SCOPE);
       expect(recovery.recoveredExpiredClaimIds).toEqual(["event-replay-01"]);
@@ -1278,20 +1279,18 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
       await reopened.close();
 
       const database = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
-      database
-        .prepare("UPDATE authority_leases SET expires_at = ? WHERE id = ?")
-        .run(T1, LEASE.leaseId);
+      database.prepare("UPDATE deployments SET fencing_token = fencing_token + 1").run();
       database.close();
 
-      const expired = await SqliteProductStateRepository.open({
+      const superseded = await SqliteProductStateRepository.open({
         stateRoot: resource.stateRoot,
         minimumFreeBytes: 0,
         now: () => T2,
       });
-      await expect(expired.startupRecovery(RECOVERY_SCOPE)).rejects.toMatchObject({
+      await expect(superseded.startupRecovery(RECOVERY_SCOPE)).rejects.toMatchObject({
         code: "PORT_NOT_AUTHORITATIVE",
       });
-      await expired.close();
+      await superseded.close();
 
       const unchanged = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
       expect(

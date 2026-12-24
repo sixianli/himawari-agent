@@ -22,6 +22,7 @@ import {
   zonedTime,
 } from "@himawari-agent/application";
 import {
+  ownerTimeZoneForModel,
   PERCEPTION_DATA_NOTICE,
   renderPrompt,
   TOOL_DEVICE_ACTION,
@@ -444,7 +445,7 @@ export class ProductionPerceptionTools {
     return {
       value: {
         ...(listed.length > 0 ? { notice: PERCEPTION_DATA_NOTICE.text } : {}),
-        timeZone: this.#timeZone,
+        timeZone: ownerTimeZoneForModel(this.#zone),
         records: listed,
         ...(known ? { known } : {}),
         ...(notes.length > 0 ? { note: notes.join("\n") } : {}),

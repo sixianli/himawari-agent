@@ -3,8 +3,8 @@ import type {
   AttentionDecision,
   AttentionDecisionCommit,
   AttentionDecisionCommitResult,
-  AttentionPort,
   AttentionPolicyState,
+  AttentionPort,
   AttentionStatePort,
   AuthorityLeasePort,
   AuthorityLeaseRecord,
@@ -22,7 +22,7 @@ import type {
   WorkerRunPort,
   WorkerRunRequest,
 } from "@himawari-agent/application";
-import { PORT_ERROR_CODES, ApplicationPortError } from "@himawari-agent/application";
+import { ApplicationPortError, PORT_ERROR_CODES } from "@himawari-agent/application";
 import type { AgentAuthorityLease, AgentId, AuthorityLeaseId } from "@himawari-agent/domain";
 import { type FailureScheduler, NO_FAILURES } from "../deterministic.js";
 import { frozenCopy } from "./helpers.js";
@@ -425,11 +425,7 @@ export class InMemoryAuthorityLeasePort implements AuthorityLeasePort {
 
   async current(agentId: AgentId): Promise<AuthorityLeaseRecord | undefined> {
     const current = this.records.get(agentId);
-    if (!current) return undefined;
-    if (current.expiresAt <= this.clock.now()) {
-      this.records.delete(agentId);
-      return undefined;
-    }
+    if (!current || current.expiresAt <= this.clock.now()) return undefined;
     return frozenCopy(current);
   }
 
@@ -444,15 +440,7 @@ export class InMemoryAuthorityLeasePort implements AuthorityLeasePort {
         { leaseId },
       );
     }
-    const [agentId] = entry;
-    const current = await this.current(agentId);
-    if (!current || current.lease.id !== leaseId) {
-      throw new ApplicationPortError(
-        PORT_ERROR_CODES.NOT_FOUND,
-        `Authority lease ${leaseId} is not live`,
-        { leaseId },
-      );
-    }
+    const [agentId, current] = entry;
     const renewed = frozenCopy({ ...current, expiresAt: this.expiresAt(durationMs) });
     this.records.set(agentId, renewed);
     return frozenCopy(renewed);

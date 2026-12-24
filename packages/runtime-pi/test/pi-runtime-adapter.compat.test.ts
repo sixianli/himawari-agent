@@ -2513,20 +2513,25 @@ describe("Pi Agent Runtime adapter compatibility", () => {
   );
 
   it.each([
-    ["429: provider overloaded PRIVATE_PROVIDER_DATA", "PI_MODEL_RATE_LIMITED"],
-    ["401: PRIVATE_CREDENTIAL", "PI_MODEL_KEY_REJECTED"],
-    ["403: subscription has ended PRIVATE_ACCOUNT", "PI_MODEL_REFUSED"],
-    ["402: User budget exceeded PRIVATE_SPEND", "PI_MODEL_QUOTA_EXCEEDED"],
-    ["503: provider unavailable", "PI_MODEL_UNAVAILABLE"],
+    [
+      "429: provider overloaded PRIVATE_PROVIDER_DATA",
+      "PI_MODEL_RATE_LIMITED",
+      "PROVIDER_STATUS_429",
+    ],
+    ["401: PRIVATE_CREDENTIAL", "PI_MODEL_KEY_REJECTED", "PROVIDER_STATUS_401"],
+    ["403: subscription has ended PRIVATE_ACCOUNT", "PI_MODEL_REFUSED", "PROVIDER_STATUS_403"],
+    ["402: User budget exceeded PRIVATE_SPEND", "PI_MODEL_QUOTA_EXCEEDED", "PROVIDER_STATUS_402"],
+    ["503: provider unavailable", "PI_MODEL_UNAVAILABLE", "PROVIDER_STATUS_503"],
     [
       "Server requested 120s retry delay (max: 10s). 429 slow down PRIVATE_PROVIDER_DATA",
       "PI_MODEL_RATE_LIMITED",
+      "PROVIDER_STATUS_429",
     ],
-    ["arbitrary message containing 429", "PI_MODEL_ERROR"],
-    ["Server requested 120s retry delay (max: 10s). arbitrary", "PI_MODEL_ERROR"],
+    ["arbitrary message containing 429", "PI_MODEL_ERROR", undefined],
+    ["Server requested 120s retry delay (max: 10s). arbitrary", "PI_MODEL_ERROR", undefined],
   ])(
     "classifies provider failure without exposing raw data: %s",
-    async (errorMessage, errorCode) => {
+    async (errorMessage, errorCode, causeCode) => {
       const adapter = createAdapter(
         new RecordingProjection(),
         new RecordingRuntimeTools(),
@@ -2549,6 +2554,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         type: "runtime.failed",
         runId: request.runId,
         errorCode,
+        ...(causeCode ? { causeCode } : {}),
         occurredAt: NOW,
       });
       expect(JSON.stringify(events)).not.toContain("PRIVATE_");
@@ -4178,6 +4184,54 @@ it("puts the turn time and owner material in the last user turn and saves that t
   expect(JSON.stringify(savedUsers.at(-1))).toBe(JSON.stringify(context.messages.at(-1)));
   expect(JSON.stringify(projection.saved)).toContain("himawari-context");
   expect(JSON.stringify(projection.saved)).toContain("主人住在东京都北区");
+});
+
+it("[ADR-0335] tells the model the owner's time zone is not known yet instead of calling UTC theirs, and names the zone once a device reports it", async () => {
+  let reported: string | undefined;
+  const zone = {
+    known: () => reported !== undefined,
+    current: () => reported ?? "UTC",
+    at: () => reported ?? "UTC",
+  };
+  const ask = async () => {
+    const model = await createFauxModelFixture("Answer.");
+    const adapter = new PiAgentRuntimeAdapter({
+      egress: testModelEgress(),
+      projection: new RecordingProjection({
+        ...DEFAULT_CONTEXT,
+        prompt: {
+          id: "zone-question",
+          content: "明早八点叫我",
+          occurredAt: "2026-10-28T10:09:55.000Z",
+        },
+      }),
+      tools: new RecordingRuntimeTools(),
+      models: model.models,
+      cwd: process.cwd(),
+      timeZone: zone,
+      now: () => NOW,
+      admission: async (scope) => allowAdmission(scope),
+      logicalSlot: (r, n) => `${r.runId}:owner-time-zone:${n}`,
+    });
+    expect(
+      (await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }))).at(-1)?.type,
+    ).toBe("runtime.completed");
+    const context = model.observed[0] as {
+      messages: { content: { type: string; text?: string }[] }[];
+    };
+    return context.messages.at(-1)?.content[0]?.text ?? "";
+  };
+  const before = await ask();
+  expect(before).toContain(
+    "本轮请求时间：2026-10-28T10:09:55+00:00（UTC，还不知道用户在哪个时区），星期三。",
+  );
+  expect(before).not.toContain("用户时区 UTC");
+  reported = "Asia/Tokyo";
+  const after = await ask();
+  expect(after).toContain(
+    "本轮请求时间：2026-10-28T19:09:55+09:00（用户时区 Asia/Tokyo），星期三。",
+  );
+  expect(after).not.toContain("还不知道用户在哪个时区");
 });
 
 it("waits for cancelled native history persistence before acknowledging cancel", async () => {

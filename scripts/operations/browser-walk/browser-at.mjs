@@ -1,16 +1,26 @@
+import { readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 
 export const TEST_OWNER = "ops-probe-a";
+export const { phone: PHONE } = JSON.parse(
+  readFileSync(new URL("./settings.json", import.meta.url), "utf8"),
+);
+export const ITS_PICTURE = {
+  maxWidth: PHONE.screen.width * PHONE.screen.scale,
+  maxHeight: PHONE.screen.height * PHONE.screen.scale,
+};
 
 export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function refOf(answer, pattern) {
-  for (const match of String(answer.text ?? "").matchAll(/\[((?:f\d+)?e\d+) ([a-z]+) "([^"]*)"/gu))
-    if (new RegExp(pattern, "iu").test(`${match[2]} ${match[3]}`)) return match[1];
+export function refOf(answer, pattern, at = 0) {
+  const named = [
+    ...String(answer.text ?? "").matchAll(/\[((?:f\d+)?e\d+) ([a-z]+) "([^"]*)"/gu),
+  ].filter(([, , role, name]) => new RegExp(pattern, "iu").test(`${role} ${name}`));
+  if (named[at]) return named[at][1];
   throw new Error(`page ${answer.page?.url} has no ${pattern}`);
 }
 
-export function browserAt({ socketPath, ownerId, browser, session, argv = ["himawari-browser"] }) {
+export function browserAt({ socketPath, ownerId, browser, session }) {
   const stepMs = browser.navigationTimeoutMs * 2 + browser.actionTimeoutMs * 4;
   const liveWaitMs = browser.navigationTimeoutMs;
 
@@ -55,11 +65,12 @@ export function browserAt({ socketPath, ownerId, browser, session, argv = ["hima
             method: "exec",
             params: {
               ownerId,
-              argv,
+              argv: ["himawari-browser"],
               stdin: Buffer.from(
                 JSON.stringify({
                   profile: "public",
                   session,
+                  place: PHONE,
                   timeoutMs: stepMs,
                   navigationTimeoutMs: browser.navigationTimeoutMs,
                   actionTimeoutMs: browser.actionTimeoutMs,
@@ -140,7 +151,7 @@ export function browserAt({ socketPath, ownerId, browser, session, argv = ["hima
     });
     socket.once("connect", () =>
       socket.write(
-        `${JSON.stringify({ method: "live", params: { ownerId, profile: "public", session, maxWidth: 390, maxHeight: 844, quality: browser.stepImageQuality, controlLimitMs: 600_000, controlWarnMs: 60_000, maxFileBytes: 1 } })}\n`,
+        `${JSON.stringify({ method: "live", params: { ownerId, profile: "public", session, ...ITS_PICTURE, quality: browser.stepImageQuality, controlLimitMs: 600_000, controlWarnMs: 60_000, maxFileBytes: 1 } })}\n`,
       ),
     );
     return {

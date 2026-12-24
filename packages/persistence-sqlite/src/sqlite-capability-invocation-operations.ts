@@ -541,7 +541,7 @@ export class SqliteCapabilityInvocationOperations {
       rebindQueued: (request, previous, owner, agent) => {
         const input = parseConsume(request.invocation);
         this.assertRequestScope(input, owner, agent);
-        this.assertAuthority(input.authority, owner, agent, input.consumedAt);
+        this.assertAuthority(input.authority, owner, agent);
         this.assertSandboxLease(request.plan, input.authority, input.consumedAt);
         if (
           this.readReceiptByKey(owner, agent, input.idempotencyKey) ||
@@ -591,8 +591,7 @@ export class SqliteCapabilityInvocationOperations {
           this.fail("PORT_CONFLICT", "Consumed invocation cannot acquire a new queue position");
         this.unconsumedHandle(input);
       },
-      authority: (value, owner, agent, now) =>
-        this.assertAuthority(authority(value), owner, agent, now),
+      authority: (value, owner, agent) => this.assertAuthority(authority(value), owner, agent),
       live: (plan, value, now) => this.assertSandboxLive(plan, authority(value), now),
       result: (plan, value, executionLease, now) =>
         this.assertSandboxResultReadable(plan, authority(value), executionLease, now),
@@ -610,8 +609,7 @@ export class SqliteCapabilityInvocationOperations {
       },
     });
     this.executionEnvironments = new SqliteExecutionEnvironmentOperations(database, fail, {
-      authority: (value, owner, agent, now) =>
-        this.assertAuthority(authority(value), owner, agent, now),
+      authority: (value, owner, agent) => this.assertAuthority(authority(value), owner, agent),
       disk: assertDiskHeadroom,
       assertAvailable: (claims, requestJobId, now, ownRunId) =>
         this.sandboxExecutions.assertAvailable(
@@ -752,7 +750,7 @@ export class SqliteCapabilityInvocationOperations {
       | { readonly kind: "recovery" | "deadline_failure" }
       | { readonly kind: "result_disclosure"; readonly replyDeadlineAt: string },
   ): FrozenReceipt {
-    this.assertAuthority(currentAuthority, plan.identity.ownerId, plan.identity.agentId, now);
+    this.assertAuthority(currentAuthority, plan.identity.ownerId, plan.identity.agentId);
     const row = this.readReceiptByInvocationScope(
       plan.identity.ownerId,
       plan.identity.agentId,
@@ -823,7 +821,7 @@ export class SqliteCapabilityInvocationOperations {
     executionLease: SandboxExecutionPlanV2["executionLease"],
     now: string,
   ): void {
-    this.assertAuthority(currentAuthority, plan.identity.ownerId, plan.identity.agentId, now);
+    this.assertAuthority(currentAuthority, plan.identity.ownerId, plan.identity.agentId);
     const bound = sandboxExecutionPlanV2Schema.parse({ ...plan, executionLease });
     this.assertSandboxLease(bound, currentAuthority, now);
     const row = this.readReceiptByInvocationScope(
@@ -871,7 +869,7 @@ export class SqliteCapabilityInvocationOperations {
       WHERE l.owner_id = ? AND l.agent_id = ? AND l.run_id = ? AND l.execution_lease_id = ?
       AND l.revision = ? AND l.authority_lease_id = ? AND l.deployment_id = ?
       AND l.authority_epoch = ? AND l.fencing_token = ? AND l.consumer_id = ?
-      AND l.released_at IS NULL AND l.expires_at > ? AND l.claimed_at <= ? AND r.status = 'running' AND r.thread_id IS ?`)
+      AND l.released_at IS NULL AND l.claimed_at <= ? AND r.status = 'running' AND r.thread_id IS ?`)
       .get(
         plan.identity.ownerId,
         plan.identity.agentId,
@@ -883,7 +881,6 @@ export class SqliteCapabilityInvocationOperations {
         lease.authorityEpoch,
         lease.fencingToken,
         lease.consumerId,
-        now,
         now,
         plan.identity.threadId,
       );
@@ -1009,7 +1006,7 @@ export class SqliteCapabilityInvocationOperations {
     this.assertDiskHeadroom();
     return this.database
       .transaction(() => {
-        this.assertAuthority(parsedAuthority, ownerId, agentId, now);
+        this.assertAuthority(parsedAuthority, ownerId, agentId);
         const previous = this.sandboxRead(observation.identity, ownerId, agentId);
         const plan = proposedPlan ?? previous?.plan;
         if (!plan) return this.fail("PORT_NOT_FOUND", "Sandbox job is not prepared");
@@ -1344,7 +1341,7 @@ export class SqliteCapabilityInvocationOperations {
     if (!row) return undefined;
     const receipt = receiptFromRow(row);
     this.assertReceiptIdentity(receipt, input, ownerId, agentId);
-    this.assertAuthority(input.authority, ownerId, agentId, input.now);
+    this.assertAuthority(input.authority, ownerId, agentId);
     if (
       timestamp(input.now, "now") >= timestamp(receipt.effectiveExpiresAt, "effectiveExpiresAt")
     ) {
@@ -1399,7 +1396,7 @@ export class SqliteCapabilityInvocationOperations {
     if (!row) return undefined;
     const receipt = receiptFromRow(row);
     this.assertReceiptIdentity(receipt, input, ownerId, agentId);
-    this.assertAuthority(input.authority, ownerId, agentId, input.now);
+    this.assertAuthority(input.authority, ownerId, agentId);
     this.assertRunExists(receipt, ownerId, agentId);
     return receipt;
   }
@@ -1452,7 +1449,7 @@ export class SqliteCapabilityInvocationOperations {
         }
         const receipt = receiptFromRow(row);
         this.assertReceiptIdentity(receipt, input, ownerId, agentId);
-        this.assertAuthority(input.authority, ownerId, agentId, input.now);
+        this.assertAuthority(input.authority, ownerId, agentId);
         this.assertRunExists(receipt, ownerId, agentId);
         this.assertOutputObservation(input, receipt);
         const authority: SqliteCapabilityInvocationObservationInput["authority"] = {
@@ -1630,20 +1627,15 @@ export class SqliteCapabilityInvocationOperations {
         `Capability invocation ${input.invocationId} exceeds its durable authority`,
       );
     }
-    this.assertAuthority(input.authority, scope.ownerId, scope.agentId, input.consumedAt);
+    this.assertAuthority(input.authority, scope.ownerId, scope.agentId);
     return current;
   }
 
-  private assertAuthority(
-    authorityInput: AuthorityInput,
-    ownerId: string,
-    agentId: string,
-    now: string,
-  ): void {
+  private assertAuthority(authorityInput: AuthorityInput, ownerId: string, agentId: string): void {
     const row = this.database
       .prepare(
         `SELECT l.authority_epoch AS leaseEpoch, l.fencing_token AS leaseFence,
-           l.expires_at AS leaseExpiresAt, l.released_at AS releasedAt,
+           l.released_at AS releasedAt,
            d.id AS deploymentId, d.status AS deploymentStatus,
            d.authority_epoch AS deploymentEpoch, d.fencing_token AS deploymentFence
          FROM authority_leases l
@@ -1655,7 +1647,6 @@ export class SqliteCapabilityInvocationOperations {
       | {
           readonly leaseEpoch: number;
           readonly leaseFence: number;
-          readonly leaseExpiresAt: string;
           readonly releasedAt: string | null;
           readonly deploymentId: string;
           readonly deploymentStatus: string;
@@ -1667,7 +1658,6 @@ export class SqliteCapabilityInvocationOperations {
       !row ||
       row.deploymentStatus !== "active" ||
       row.releasedAt !== null ||
-      timestamp(row.leaseExpiresAt, "lease.expiresAt") <= timestamp(now, "now") ||
       row.deploymentId !== authorityInput.product.deploymentId ||
       row.leaseEpoch !== authorityInput.product.authorityEpoch ||
       row.deploymentEpoch !== authorityInput.product.authorityEpoch ||

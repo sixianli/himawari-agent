@@ -588,7 +588,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: first.revision,
             executionLeaseId: first.executionLeaseId,
-            at: "2026-09-04T00:10:01.000Z",
           }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
       } finally {
@@ -624,7 +623,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: claimed.revision,
             executionLeaseId: claimed.executionLeaseId,
-            at: LATER,
           }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
       } finally {
@@ -651,7 +649,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               runId: resource.runId,
               expectedLeaseRevision: claimed.revision,
               executionLeaseId: claimed.executionLeaseId,
-              at: NOW,
             });
             database
               .prepare(
@@ -728,7 +725,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               runId: resource.runId,
               expectedLeaseRevision: claimed.revision,
               executionLeaseId: claimed.executionLeaseId,
-              at: "2026-09-04T00:00:01.500Z",
             });
             database
               .prepare("UPDATE runs SET updated_at = ? WHERE id = ?")
@@ -827,7 +823,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: first.revision,
             executionLeaseId: first.executionLeaseId,
-            at: NOW,
           }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
       } finally {
@@ -881,7 +876,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: claimed.revision,
             executionLeaseId: claimed.executionLeaseId,
-            at: "2026-09-04T00:02:00.000Z",
           }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
         await expect(
@@ -954,7 +948,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: claimed.revision,
             executionLeaseId: claimed.executionLeaseId,
-            at: "2026-09-04T00:02:00.000Z",
           }),
         ).rejects.toMatchObject({ code: "PORT_NOT_AUTHORITATIVE" });
         await expect(
@@ -1567,7 +1560,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: lease.revision,
             executionLeaseId: lease.executionLeaseId,
-            at: NOW,
           }),
         ).rejects.toBeInstanceOf(ApplicationPortError);
         expect(
@@ -1645,7 +1637,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         await expect(
           recovery.quarantine({ ...input, expectedLeaseRevision: 1 }),
         ).rejects.toMatchObject({ code: "PORT_CONFLICT" });
-        db.prepare("UPDATE authority_leases SET expires_at = ?").run(NOW);
+        db.prepare("UPDATE deployments SET fencing_token = fencing_token + 1").run();
         await expect(recovery.quarantine(input)).rejects.toMatchObject({
           code: "PORT_NOT_AUTHORITATIVE",
         });
@@ -1691,7 +1683,6 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             runId: resource.runId,
             expectedLeaseRevision: lease.revision,
             executionLeaseId: lease.executionLeaseId,
-            at: NOW,
           }),
         ).resolves.toBeDefined();
       } finally {

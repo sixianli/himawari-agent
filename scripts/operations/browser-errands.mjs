@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { browserAt, refOf, TEST_OWNER } from "./browser-walk/browser-at.mjs";
+import { browserAt, pause, refOf, TEST_OWNER } from "./browser-walk/browser-at.mjs";
 
 const [limitsPath, sitesPath, socketPath, docker] = process.argv.slice(2);
 const sites = JSON.parse(readFileSync(sitesPath, "utf8"));
@@ -12,6 +12,10 @@ const { exec, step, watchOnceOpen } = browserAt({
   session: randomBytes(16).toString("hex"),
 });
 const STOP_AFTER_MS = 2_000;
+const FINGER_MOVES = 15;
+const FINGER_MOVE_MS = 16;
+const FINGER_RESTS_MS = 500;
+const FINGER_PUSHES = 3;
 const PICTURE_LINE = 6_000;
 
 function expectPage(answer, { url, text }) {
@@ -39,6 +43,44 @@ async function putBrowserToSleep() {
   if (containers.length !== 1)
     throw new Error(`the test user has ${containers.length} running browsers`);
   await run(docker, ["stop", "--time", "10", containers[0]]);
+}
+
+async function byHand(ref, act) {
+  const live = await watchOnceOpen();
+  try {
+    live.send({ type: "control", mode: "takeover", asks: true, ...(ref ? { spot: ref } : {}) });
+    await live.until("the takeover", (view) => view.control === "takeover" && (!ref || view.spot));
+    await act(live, live.view.spot);
+    await pause(FINGER_RESTS_MS);
+    live.send({ type: "control", mode: "view" });
+    await live.until("the browser handed back", (view) => view.control === "view");
+  } finally {
+    live.drop();
+  }
+  return step({ action: "read" });
+}
+
+const middleOf = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 });
+
+async function drag(live, from, to) {
+  live.send({ type: "press", phase: "down", ...from });
+  for (let move = 1; move <= FINGER_MOVES; move += 1) {
+    await pause(FINGER_MOVE_MS);
+    const share = move / FINGER_MOVES;
+    live.send({
+      type: "press",
+      phase: "move",
+      x: from.x + (to.x - from.x) * share,
+      y: from.y + (to.y - from.y) * share,
+    });
+  }
+  live.send({ type: "press", phase: "up", ...to });
+}
+
+function numberIn(answer, pattern) {
+  const found = new RegExp(pattern, "u").exec(answer.text ?? "");
+  if (!found) throw new Error(`page ${answer.page?.url} shows no ${pattern}`);
+  return Number(found[1]);
 }
 
 const errands = {
@@ -99,10 +141,10 @@ const errands = {
   },
   async look_up_a_train() {
     let last = await step({ action: "open", url: sites.train.url });
-    for (const [at, [field, text]] of sites.train.fields.entries())
+    for (const [at, [field, text, which]] of sites.train.fields.entries())
       last = await step({
         action: "type",
-        ref: refOf(last, field),
+        ref: refOf(last, field, which),
         text,
         submit: at === sites.train.fields.length - 1,
       });
@@ -136,6 +178,37 @@ const errands = {
       live.drop();
     }
     return expectPage(await step({ action: "read" }), sites.signIn.done);
+  },
+  async drag_a_small_slider_by_hand() {
+    const { url, handle, value, across, least } = sites.slider;
+    const page = await step({ action: "open", url });
+    const before = numberIn(page, value);
+    const after = await byHand(refOf(page, handle), (live, spot) => {
+      const from = middleOf(spot);
+      return drag(live, from, { ...from, x: from.x + across });
+    });
+    const moved = numberIn(after, value) - before;
+    if (moved < least) throw new Error(`the slider moved ${moved}, expected at least ${least}`);
+    return after;
+  },
+  async tick_a_small_box_by_hand() {
+    const page = await step({ action: "open", url: sites.tick.url });
+    const after = await byHand(refOf(page, sites.tick.box), async (live, spot) =>
+      live.send({ type: "tap", ...middleOf(spot) }),
+    );
+    return expectPage(after, { text: sites.tick.ticked });
+  },
+  async push_a_long_page_up_by_hand() {
+    const page = await step({ action: "open", url: sites.long.url });
+    const after = await byHand(null, async (live) => {
+      for (let push = 0; push < FINGER_PUSHES; push += 1) {
+        await drag(live, { x: 0.5, y: 0.8 }, { x: 0.5, y: 0.2 });
+        await pause(FINGER_RESTS_MS);
+      }
+    });
+    if (after.text.length <= page.text.length)
+      throw new Error("pushing the page up brought nothing more to read");
+    return after;
   },
   async stop_a_stuck_page_then_open_another() {
     const stopped = await exec(

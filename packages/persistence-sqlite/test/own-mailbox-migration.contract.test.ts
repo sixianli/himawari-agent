@@ -54,6 +54,7 @@ describe("[ADR-0382] the tables behind Himawari's own mailbox", () => {
       ["own_mail_pauses", "none"],
       ["own_mails", "payload_reference"],
       ["own_mail_files", "payload_reference"],
+      ["own_mail_reads", "metadata_only"],
       ["own_mail_names", "metadata_only"],
       ["own_mail_months", "none"],
       ["own_mail_submissions", "metadata_only"],

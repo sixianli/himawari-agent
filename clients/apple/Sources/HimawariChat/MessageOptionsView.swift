@@ -28,7 +28,7 @@ struct MessageOptionsView: View {
             pick(item)
         } label: {
             HStack(spacing: DesignTokens.Options.iconGap) {
-                if item.action != nil || item.launch != nil {
+                if item.chatDeletion == nil, item.action != nil || item.launch != nil {
                     Icon(.send, size: DesignTokens.Options.icon)
                 }
                 Text(item.label)
@@ -50,7 +50,7 @@ struct MessageOptionsView: View {
     private func pick(_ item: MessageOptions.Item) {
         guard let choose, tappable(item) else { return }
         sending = item.optionId
-        Haptics.shared.report(.messageSent)
+        if item.chatDeletion == nil { Haptics.shared.report(.messageSent) }
         if item.launch == nil {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { answered = true }
         }

@@ -43,6 +43,7 @@ public final class PersonalStore {
     @ObservationIgnored private let loadModels: @Sendable () async -> ChatModels?
     @ObservationIgnored private let refreshModels: @Sendable () async -> ChatModels?
     @ObservationIgnored private let recheckModel: @Sendable (String) async -> ChatModels?
+    @ObservationIgnored private var reads = LatestRead()
 
     public init(
         gateway: ManageGateway,
@@ -77,11 +78,15 @@ public final class PersonalStore {
     }
 
     public func load() async {
+        let read = reads.start()
         async let listed = loadModels()
         do {
             let data = try await gateway.read(.v2, "owner.preferences.read")
-            preferences = try JSONDecoder().decode(Snapshot<OwnerPreferences>.self, from: data).payload
-            phase = .loaded
+            let fresh = try JSONDecoder().decode(Snapshot<OwnerPreferences>.self, from: data).payload
+            if reads.accepts(read) {
+                preferences = fresh
+                phase = .loaded
+            }
         } catch {
             if preferences == nil { phase = .unavailable }
         }
@@ -114,9 +119,18 @@ public final class PersonalStore {
         return model.defaultThinkingLevel
     }
 
+    var savedChoice: ModelChoice {
+        let model = chosenModel
+        return ModelChoice(modelRef: model?.ref ?? "", thinkingLevel: model.flatMap(thinkingLevel(for:)) ?? "")
+    }
+
     public static func cleanName(_ text: String) -> String? {
         let trimmed = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(nameLimit))
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func nameDraft(_ draft: String, saved: String?, fresh: String?) -> String {
+        cleanName(draft) == saved ? fresh ?? "" : draft
     }
 
     public func setName(_ text: String, reason: String) async throws {

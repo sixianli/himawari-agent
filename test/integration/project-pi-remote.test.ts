@@ -40,11 +40,19 @@ interface Asked {
 let home = "";
 let model: Server;
 let asked: Asked[] = [];
-let answer: (request: Asked, asks: number) => { text: string } | { run: string };
+let answer: (
+  request: Asked,
+  asks: number,
+) => { text: string } | { run: string } | { refused: number };
 
 function reply(response: ServerResponse, body: ReturnType<typeof answer>, asks: number): void {
   const chunk = (delta: object, finish: string | null) =>
     `data: ${JSON.stringify({ id: `a${asks}`, object: "chat.completion.chunk", created: 1, model: "test-model", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+  if ("refused" in body) {
+    response.writeHead(body.refused, { "content-type": "application/json" });
+    response.end(JSON.stringify({ error: { message: "invalid request" } }));
+    return;
+  }
   response.writeHead(200, { "content-type": "text/event-stream" });
   if ("text" in body) {
     response.write(chunk({ role: "assistant", content: body.text.slice(0, 2) }, null));
@@ -246,6 +254,39 @@ describe("遥控项目电脑里的官方 Pi（真的 Pi 程序）", { timeout: 6
     await collectRun(bench("再来").runtime, runtimeRequest("run-3"));
     expect(JSON.stringify(asked.at(-1)?.messages)).toContain("写个网页");
     await checker.kill();
+  });
+
+  it("对话退过一轮：开工前先报出退了几轮和原因；反向：没退过就不报", async () => {
+    answer = () => ({ text: "好" });
+    const stepped = remotePiBench(remote(), "继续", {
+      historyRecovery: {
+        reason: "unreadable",
+        causeCode: "PAYLOAD_MISSING",
+        roundsBack: 1,
+        continuedFrom: "earlier_round",
+      },
+    });
+    const events = await collectRun(stepped.runtime, runtimeRequest("run-1"));
+    expect(events[0]).toMatchObject({
+      type: "runtime.history_recovered",
+      runId: "run-1",
+      reason: "unreadable",
+      causeCode: "PAYLOAD_MISSING",
+      roundsBack: 1,
+      continuedFrom: "earlier_round",
+    });
+    expect(names(events).at(-1)).toBe("completed");
+    const plain = await collectRun(bench("再来").runtime, runtimeRequest("run-2"));
+    expect(names(plain)).not.toContain("history_recovered");
+  });
+
+  it("服务方拒收：失败里带着真正的状态码，才知道该退一轮还是原样再试", async () => {
+    answer = () => ({ refused: 400 });
+    const events = await collectRun(bench("写个文件").runtime, runtimeRequest("run-1"));
+    expect(events.at(-1)).toMatchObject({
+      type: "runtime.failed",
+      causeCode: "PROVIDER_STATUS_400",
+    });
   });
 
   it("反向：Pi 自己没了，写明失败，不一直等", async () => {

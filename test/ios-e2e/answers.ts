@@ -41,16 +41,16 @@ export const HAND_OVER_REASON = "登录要先过一个人机验证，这一步�
 export const BOOKING_PARTY = "4 人";
 export const BOOKING_DAY = "2027-03-10";
 export const BOOKING_QUESTION = `确认预约 ${BOOKING_PARTY}，${BOOKING_DAY}？`;
-export const HAND_OVER_PAGE = `<!doctype html><html><head><title>slider</title><style>
-body { margin: 0; width: 1280px; height: 720px }
-#track { position: absolute; left: 640px; top: 420px; width: 600px; height: 60px; background: #eef0f5 }
+export const HAND_OVER_PAGE = `<!doctype html><html><head><title>slider</title><meta name="viewport" content="width=device-width"><style>
+body { margin: 0; height: 100vh; overflow: hidden }
+body > * { position: absolute; left: 5%; width: 90%; height: 60px; margin: 0; box-sizing: border-box; font-size: 28px }
+h1 { top: 20px }
+#track { top: 100px; background: #eef0f5; touch-action: none }
 #knob { position: absolute; left: 0; top: 0; width: 60px; height: 60px; background: #4e6ef2 }
-h1, select, input, button { position: absolute; left: 640px; width: 600px; height: 60px; margin: 0; box-sizing: border-box; font-size: 28px }
-h1 { top: 170px }
-select { top: 300px }
-#day { top: 500px }
-#papers { top: 580px }
-button { top: 650px }
+select { top: 180px }
+#day { top: 260px }
+#papers { top: 340px }
+button { top: 420px }
 </style></head><body>
 <h1>向日葵餐厅</h1>
 <select aria-label="人数"><option>请选择</option><option>2 人</option><option>${BOOKING_PARTY}</option></select>
@@ -61,13 +61,14 @@ button { top: 650px }
 <script>
 let start = null;
 const knob = document.getElementById("knob");
-knob.addEventListener("mousedown", (event) => { start = event.clientX; });
-addEventListener("mousemove", (event) => {
-  if (start !== null && event.buttons === 1) knob.style.left = Math.max(0, Math.min(540, event.clientX - start)) + "px";
+const reach = () => knob.parentElement.clientWidth - knob.clientWidth;
+knob.addEventListener("pointerdown", (event) => { start = event.clientX; });
+addEventListener("pointermove", (event) => {
+  if (start !== null) knob.style.left = Math.max(0, Math.min(reach(), event.clientX - start)) + "px";
 });
-addEventListener("mouseup", (event) => {
+addEventListener("pointerup", (event) => {
   if (start === null) return;
-  if (event.clientX - start > 300) document.title = "verified";
+  if (event.clientX - start > reach() / 2) document.title = "verified";
   start = null;
 });
 document.querySelector("button").addEventListener("click", () => {

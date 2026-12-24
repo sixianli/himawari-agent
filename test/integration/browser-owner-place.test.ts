@@ -54,7 +54,7 @@ beforeAll(async () => {
   writeFileSync(launches, "");
   writeFileSync(
     launcher,
-    `#!/bin/sh\necho launched >> '${launches}'\nexec '${chromiumExecutable()}' "$@"\n`,
+    `#!/bin/sh\n[ "$1" = --version ] || echo launched >> '${launches}'\nexec '${chromiumExecutable()}' "$@"\n`,
   );
   chmodSync(launcher, 0o755);
   vi.stubEnv("HIMAWARI_CHROMIUM_PATH", launcher);

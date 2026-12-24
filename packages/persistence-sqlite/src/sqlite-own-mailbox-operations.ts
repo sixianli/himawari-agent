@@ -80,6 +80,10 @@ export class SqliteOwnMailboxOperations {
         return this.listUntold(payload as Input<"listUntold">);
       case "ownMailbox.markTold":
         return this.markTold(payload as Input<"markTold">);
+      case "ownMailbox.markRead":
+        return this.markRead(payload as Input<"markRead">);
+      case "ownMailbox.listRead":
+        return this.listRead(payload as Input<"listRead">);
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown mailbox operation ${operation}`);
     }
@@ -398,5 +402,47 @@ export class SqliteOwnMailboxOperations {
          WHERE owner_id = ? AND agent_id = ? AND id = ? AND told_at IS NULL`,
       )
       .run(this.time(input.now), input.ownerId, input.agentId, this.text(input.id, 128, "mail id"));
+  }
+
+  private ids(value: readonly string[]): string {
+    if (value.length > MAX_LISTED) this.invalid("Mailbox mail ids are too many");
+    return JSON.stringify(value.map((id) => this.text(id, 128, "mail id")));
+  }
+
+  private markRead(input: Input<"markRead">): void {
+    this.assertDiskHeadroom();
+    this.database
+      .prepare(
+        `INSERT INTO own_mail_reads (mail_id, run_id, read_at)
+         SELECT id, ?, ? FROM own_mails
+         WHERE owner_id = ? AND agent_id = ? AND id IN (SELECT value FROM json_each(?))
+         ON CONFLICT (mail_id, run_id) DO NOTHING`,
+      )
+      .run(
+        this.text(input.runId, 256, "run id"),
+        this.time(input.now),
+        input.ownerId,
+        input.agentId,
+        this.ids(input.ids),
+      );
+  }
+
+  private listRead(input: Input<"listRead">): readonly string[] {
+    return Object.freeze(
+      (
+        this.database
+          .prepare(
+            `SELECT r.mail_id AS id FROM own_mail_reads r JOIN own_mails m ON m.id = r.mail_id
+             WHERE m.owner_id = ? AND m.agent_id = ? AND r.run_id = ?
+               AND r.mail_id IN (SELECT value FROM json_each(?)) ORDER BY r.mail_id`,
+          )
+          .all(
+            input.ownerId,
+            input.agentId,
+            this.text(input.runId, 256, "run id"),
+            this.ids(input.ids),
+          ) as { readonly id: string }[]
+      ).map(({ id }) => id),
+    );
   }
 }

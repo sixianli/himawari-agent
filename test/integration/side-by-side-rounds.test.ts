@@ -252,6 +252,16 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
       });
     };
 
+    const loseConversationOf = (round: Round) => {
+      const { changes } = control
+        .prepare(
+          `DELETE FROM conversation_items WHERE (segment_id, position) IN
+            (SELECT segment_id, length FROM conversation_heads WHERE run_id = ?)`,
+        )
+        .run(round.runId);
+      if (changes !== 1) throw new Error("conversation not lost");
+    };
+
     const begin = async (round: Round) => {
       const trigger = {
         id: `trigger:${round.runId}`,
@@ -413,6 +423,7 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
       startAll,
       waitFor,
       join,
+      loseConversationOf,
       step,
       finish,
       setStatus,
@@ -497,6 +508,32 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
     expect(next.sent?.at(-2)).toContain(`用户当时说：${job.name}`);
     expect(next.sent?.at(-2)).toContain(`A${job.name}`);
     expect(next.projection?.contextBlocks.some(({ ref }) => ref === "background-jobs")).toBe(false);
+  });
+
+  it("[ADR-0405] still sends words added during a round once, when that round's conversation cannot be read", async () => {
+    const chat = await conversation();
+    const first = await chat.ask();
+    await chat.startAll();
+    await chat.finish(first);
+    const job = await chat.ask();
+    await chat.startAll();
+    const added = await chat.ask();
+    await chat.join(added, job);
+    await chat.finish(job);
+    chat.loseConversationOf(job);
+    for (let later = 0; later < 2; later += 1) {
+      const next = await chat.ask();
+      await chat.startAll();
+      expect(next.projection?.historyRecovery?.roundsBack).toBe(later === 0 ? 1 : undefined);
+      for (const said of [first, job, added])
+        expect([
+          said.name,
+          (next.sent ?? []).filter(
+            (text) => text === said.name || text.includes(`\n${said.name}\n</owner-message>`),
+          ).length,
+        ]).toEqual([said.name, 1]);
+      await chat.finish(next);
+    }
   });
 
   it.each([

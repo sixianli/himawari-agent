@@ -122,6 +122,7 @@ verified_at: ""
   93. [用公开基准给记忆打分：LoCoMo 记忆作答 77.6%，原文全塞是 92.5%，差距在“找回来”而不在“记下来”](#case-public-memory-benchmarks)
   94. [新用户第一句话就设不了勿扰：直接写入的记忆借用“对话整理”的编号，改表又差点连带删掉子表](#case-direct-memory-generation)
   95. [等用户点同意的时候上了线，用户一点同意任务就失败：区分“换了执行者”和“换了一件事”](#case-approval-across-deploy)
+  96. [服务器停顿半分钟，正在办的事就被自己停掉：过期不等于丢了](#case-expired-is-not-lost)
 - [小案例速查](#small-cases)
 - [业界资料的核对情况](#source-status)
 - [新增案例模板](#case-template)
@@ -148,7 +149,7 @@ verified_at: ""
 | Agent 安全：沙箱、权限、提示注入防护、外发网络控制 | [工具隔离架构](#case-tool-isolation)、[授权核对](#case-authority-checks)、[搜索供应商链](#case-web-providers)、[多用户隔离](#case-multi-user)、[命令可写工作目录并留档](#case-bash-workspace-write)、[生产机防火墙](#case-prod-firewall)、[最低 TLS 改 1.2](#case-min-tls)、[不放宽安全策略显示 Word](#case-file-preview)、[发给模型的敏感信息统一遮盖](#case-model-egress-redaction)、[自己写的指令不该被当成外来内容检查](#case-trusted-prompt-text)、[沙箱保护不能静默失效](#case-srt-locked-seccomp-helper) |
 | 延迟优化和性能分析 | [49 秒拆耗时](#case-search-latency)、[做 Word 要 50 秒：服务器没装文档库](#case-document-tools)、[沙箱冷启动](#case-sandbox-cold-start)、[授权核对](#case-authority-checks)、[每轮系统空档](#case-run-gaps)、[每一步的时间要准](#case-process-timeline)、[发送后先上屏](#case-optimistic-send)、[找记忆的向量化绕路](#case-memory-embedding-route)、[启动时逐个查权限](#case-startup-permission-audit)、[工具前后空等](#case-tool-gap-host-check)、[简单问题也要 10 秒](#case-conversation-speed)、[回答写完才整块出现](#case-streaming-answers)、[提前收尾抢掉迟到结果恢复](#case-unknown-settle-vs-late-recovery) |
 | 模型接入、路由、上下文管理、成本 | [模型网关](#case-model-gateway)、[上下文窗口](#case-context-window)、[删掉预算上限](#case-budget-removal)、[每轮 token 和附件](#case-answer-line-attachments)、[资料放在上下文的哪里](#case-owner-material-position)、[评测裁判花钱超过生产](#case-no-expensive-models)、[评测花超拖垮生产](#case-eval-budget-outage)、[经 Magpie 用已付费套餐](#case-magpie-subscriptions)、[按实测首字定路由顺序](#case-conversation-speed)、[缓存命中的尺子](#case-cache-usage-ruler)、[搜索索引放到后台](#case-search-index-background)、[读和写挤在同一条数据库队里](#case-read-write-lanes)、[所有模型请求只走一个出口](#case-model-egress-redaction)、[发给模型的内容只追加](#case-append-only-prefix)、[Pi 升到 1.5.0](#case-pi-1-5-upgrade)、[模型预评什么时候能少给主人看](#case-model-prereview) |
-| 可靠性：失败恢复、回退、熔断 | [等同意时上线就失败](#case-approval-across-deploy)、[搜索供应商链](#case-web-providers)、[搜索开关空转](#case-search-toggle-spin)、[第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[主动看邮件不乱打扰](#case-proactive-gmail)、[命令和主服务断联](#case-command-disconnect)、[执行进程卡住没人发现](#case-command-hang-heartbeat)、[对话并发](#case-concurrent-dispatch) |
+| 可靠性：失败恢复、回退、熔断 | [停顿半分钟就误停任务](#case-expired-is-not-lost)、[等同意时上线就失败](#case-approval-across-deploy)、[搜索供应商链](#case-web-providers)、[搜索开关空转](#case-search-toggle-spin)、[第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[主动看邮件不乱打扰](#case-proactive-gmail)、[命令和主服务断联](#case-command-disconnect)、[执行进程卡住没人发现](#case-command-hang-heartbeat)、[对话并发](#case-concurrent-dispatch) |
 | 上线、回滚和事故复盘 | [第十次上线](#case-tenth-deploy)、[搜索被判失联](#case-sandbox-lost-race)、[旧前端事故](#case-static-root)、[快速交付模式](#case-fast-mode)、[第十一、十二次上线](#case-eleventh-twelfth-deploy)、[按参数生成操作包](#case-packet-generator)、[任务宿主被误杀](#case-job-host-heartbeat-after-result)、[改登录方式停服](#case-login-switch-outage)、[第十八次上线启动超时](#case-startup-permission-audit)、[每个事故落一道自动检查](#case-incident-gates)、[手机输入框整页放大](#case-phone-input-zoom)、[评测花超拖垮生产](#case-eval-budget-outage)、[检查脚本读了没写的字段](#case-s6-report-contract)、[上线只装不拆磁盘不够](#case-release-cleanup) |
 | Agent 交互体验：把执行过程如实展示给用户 | [标志“长出来”](#case-sunflower-growth-mark)、[发送后先上屏](#case-optimistic-send)、[22 条界面意见：只给主人需要的信息](#case-ui-batch-1028)、[运行中却显示“已完成”](#case-narration-status)、[记忆管理页重设计](#case-memory-page)、[用到的记忆不在步骤里](#case-memory-steps)、[每一步的时间要准](#case-process-timeline)、[回答下方一行和附件](#case-answer-line-attachments)、[长命令转后台、跑完另起一轮汇报](#case-background-bash)、[文件和后台命令的“更多”栏](#case-more-panel)、[筛选按钮上的数字要真](#case-filter-counts)、[回答整段像粗体](#case-answer-weight)、[手机输入框整页放大](#case-phone-input-zoom)、[真浏览器检查先找低级错误](#case-ui-batch-1029)、[“相关记忆”其实不相关](#case-memory-relevance-threshold)、[记忆变化画成两条线](#case-memory-history)、[档案改成“每次对话都带上”开关](#case-carried-memories)、[Word、Excel、PDF 直接预览](#case-file-preview)、[审批弹两次、批准后卡住](#case-approval-stall)、[写文件时思考 44 秒一动不动](#case-silent-file-writing)、[结果早就出了，30 分钟后才推送失败](#case-unknown-result-late-settle)、[回答写完才整块出现](#case-streaming-answers) |
 | 用 AI 编码代理做工程、管理多代理协作 | [管住 AI 编码代理](#case-agent-governance)、[快速交付模式](#case-fast-mode)、[按参数生成操作包](#case-packet-generator)、[每个事故落一道自动检查](#case-incident-gates)、[CI 关掉后 main 红了 17 小时](#case-red-main-without-ci)、[云端线程读到哪些规则和技能](#case-cloud-thread-loading)、[AI 代码复核降本](#case-cheaper-code-review) |
@@ -6070,6 +6071,49 @@ Himawari 整理记忆时会从几条记忆推出一条新结论（`reflect`）�
 
 **面试 30 秒版**
 用户点“同意”后任务立刻失败，因为中间上了一次线：续跑时把“执行者换了”误当成“事情换了”。我把两者分开：停下时存执行者编号，正常交接时记一条接手记录，工具按这条记录认出同一次调用。这样新版本能接着做、只做一次，旧版本仍然动不了手。测试从真的写权交接跑起，新增一种停下等人的办法却没登记，编译就不过。
+
+[返回目录](#contents)
+
+<a id="case-expired-is-not-lost"></a>
+
+## 案例 96：服务器停顿半分钟，正在办的事就被自己停掉：过期不等于丢了
+
+**背景与现象**
+Himawari 的服务和它正在办的每件事都各拿一张 30 秒的凭证（租约），办事时定时续期，防止新旧两个进程同时办同一件事。服务器停顿比 30 秒长时，凭证来不及续。生产上有过两次整个服务因此退出：2026-11-29 本机算向量卡了 127 秒，2026-12-07 备份占满磁盘、续期排队 22.1 秒。12-24 读代码又发现，只有单件事的凭证过期时，这件事会被停在“结果不确定”，其实没有任何人来抢。
+
+**根因**
+代码把“过期”当成“已经丢了”。过期真正的意思只是“从现在起别人可以接手”。前两次修的是让停顿变短，没有改这个判断。用真数据库和真的派活循环重现，看到四种后果：续期被拒，事情被停；服务自己的写权过期，整个派活循环停下；派活扫描先跑到，把本进程正在办的当成没人管收走；两边同时收尾撞上冲突，冲突从循环里抛出来，循环也停下。
+
+**我们的方案**
+
+- 持有的一方只核对“这条记录还是不是我的”：编号、版本、写权编号都没变，就继续办、继续续期，不看过期时间。
+- 接手的一方照旧必须等过期。接手会在同一个数据库的独占事务里换掉记录，或把写权编号加一，所以“记录没变”就证明没人接手，两边不可能同时有效。
+- 派活扫描跳过本进程正在办的事。
+- 续期报错时，只有确认被接走才停；数据库忙、读写失败这类错误等下一次再续。
+- 收尾时撞上冲突只影响那一件事，不再停掉整个循环。
+
+**方案讨论与备选**
+
+- 把 30 秒调长：停顿再长一点照样误停，而且进程真死了以后接手更慢，放弃。
+- 只给续期开一段宽限：换一个数字，判断还是错的，扫描和写入两处照样误停，放弃。
+- 停顿后重新申请一张凭证：等于承认丢了再抢，正在办的那件事仍要当成换了执行者来核对，更复杂，放弃。
+
+**业界主流做法**
+
+- ✅ [Kubernetes client-go 的选主代码](https://github.com/kubernetes/client-go/blob/master/tools/leaderelection/leaderelection.go)：拦住申请的条件是“有别人持有、还没过期、而且不是我”（`le.isLeaseValid(now.Time) && !le.IsLeader()`）；自己持有时不看过期，直接更新。
+- ✅ [Martin Kleppmann《How to do distributed locking》](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html)：进程停顿可能比租约还长，安全要靠每次接手加一的编号，由存储拒绝旧编号的写入。
+
+**对比与取舍**
+和 Kubernetes 一样，持有者自己续期不受过期限制。不同的是 Kubernetes 续不上一段时间就主动退出，因为它说明自己不保证只有一个领导者（“a.k.a. fencing”）；我们的每次写入都在同一个数据库里核对编号，所以不用靠退出来保证安全。代价是：真被接走以后，旧的一方要到下一次续期或写入才知道，这一点和以前一样。
+
+**结果数据**
+`test/integration/work-survives-a-server-stall.test.ts` 6 条在旧代码上连跑 3 次全部失败，修好后连跑 3 次全部通过，其中 2 条是反向：真被接走时旧结果写不进去、旧服务停下。生产上单件事被误停过几次，以前没有统计，未测量。
+
+**相关 ADR/PR**
+[ADR 0351](adr/0351-deploys-hand-over-to-the-new-version-without-the-app-noticing.md)、[事故清单](incidents-and-gates.md#incidents)里的 I-261129-u50o。
+
+**面试 30 秒版**
+服务器一卡，正在办的事就被系统自己停掉。根因是把租约过期当成已经丢了；其实过期只是允许别人接手。我改成：持有者只看记录还是不是自己的，接手者才看过期，每次接手都在同一个数据库里加编号，旧的一方写不进去。用真数据库加时钟跳 31 秒重现，旧代码 6 条全红，改完全绿，反向的“真被接走”也守住了。
 
 [返回目录](#contents)
 

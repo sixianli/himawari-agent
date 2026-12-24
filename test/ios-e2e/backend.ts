@@ -11,6 +11,7 @@ import {
   ExecutionLiveFeed,
   fixedTimeZone,
   OWNER_TELL_TOOL_NAME,
+  type OwnerScreenBook,
   type RunExecutionSourcePort,
   ThreadCommandService,
   type ThreadGatewayRequestMessage,
@@ -1035,10 +1036,15 @@ export async function startE2eBackend(
       reasonCode: "OWNER_REQUESTED_STOP",
     });
   };
-  const browser = await startE2eBrowser(clock, async (replaced) => {
-    if (!waitingCards) throw new Error("WAITING_CARDS_UNAVAILABLE");
-    return replaceWaitingCard({ ...waitingCards, cancelRun: stopRun }, replaced);
-  });
+  let screens: Pick<OwnerScreenBook, "current"> | undefined;
+  const browser = await startE2eBrowser(
+    clock,
+    async (replaced) => {
+      if (!waitingCards) throw new Error("WAITING_CARDS_UNAVAILABLE");
+      return replaceWaitingCard({ ...waitingCards, cancelRun: stopRun }, replaced);
+    },
+    { current: () => screens?.current() },
+  );
   let subthreads: ProductionSubthreads | undefined;
   const h = await harness({
     backgroundWork: ({ repository, protector, commands }) => {
@@ -1149,6 +1155,7 @@ export async function startE2eBackend(
       });
     },
   });
+  screens = h.screens;
   const arrivals = new Map<string, { text: string; steps: { at: number; length: number }[] }>();
   live.subscribe((event) => {
     if (event.kind !== "text") return;
@@ -1244,7 +1251,8 @@ export async function startE2eBackend(
     onRunSettled: (runId, status) => browser.runSettled(runId, status),
     onFailure: (failure) => {
       failures.push(failure);
-      process.stderr.write(`IOS_E2E_RUN_FAILURE ${JSON.stringify(failure)}\n`);
+      const reason = failure.error instanceof Error ? failure.error.message : "";
+      process.stderr.write(`IOS_E2E_RUN_FAILURE ${JSON.stringify({ ...failure, reason })}\n`);
     },
     onModelStreamFailed: ({ runId }, { code, message }) =>
       note(`MODEL_FAILED run=${runId} code=${code} message=${message}`),
@@ -1347,6 +1355,22 @@ export async function startE2eBackend(
           url.searchParams.get("edge") === "start" ? "start" : "end",
         );
         return at === null ? reply(404, { error: "not_arrived" }) : reply(200, { at });
+      }
+      if (request.method === "POST" && url.pathname === "/owner-name") {
+        const {
+          revision,
+          updatedAt: _updatedAt,
+          ...kept
+        } = await h.repository.ownerPreferences().read({ ownerId, agentId });
+        const saved = await h.repository.ownerPreferences().write({
+          ...kept,
+          ownerId,
+          agentId,
+          name: url.searchParams.get("name"),
+          expectedRevision: revision,
+          now: clock.now(),
+        });
+        return reply(200, { name: saved.name });
       }
       if (route === "GET /messages") return reply(200, { messages: await ownerMessages(h) });
       if (route === "GET /file-limit")

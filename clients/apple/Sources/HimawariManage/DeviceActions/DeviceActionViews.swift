@@ -31,6 +31,11 @@ struct ApprovalCard: View {
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
                         }
+                        if let chatApp = approval.display?.origin?.chatApp {
+                            Text(L.format("approval.asked.in", chatApp))
+                                .hmType(DesignTokens.TypeScale.caption)
+                                .foregroundStyle(Color.hmMuted)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
@@ -518,6 +523,7 @@ public struct ApprovalDetailView: View {
             origin.threadTitle.map { L.format("approval.from.thread", $0) } ?? L.text("approval.from.unnamed"),
             origin.task.map { L.format("approval.from.task", $0) },
             origin.subthread.map { L.format("approval.from.subthread", $0) },
+            origin.chatApp.map { L.format("approval.asked.in", $0) },
         ].compactMap { $0 }.joined(separator: " · ")
         if let openThread {
             Button { openThread(origin.threadId) } label: {
