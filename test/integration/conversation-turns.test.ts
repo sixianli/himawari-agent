@@ -38,6 +38,7 @@ import {
   ProductionConversationTools,
   toolResultCharacters,
 } from "../../apps/agent-service/src/production-conversation-tools.ts";
+import type { MemoryCaptureCall } from "../../apps/agent-service/src/production-memory-candidates.ts";
 import { ProductionMemoryEpisodes } from "../../apps/agent-service/src/production-memory-episodes.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -463,6 +464,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       });
       const admitted: { slot: string; dataClassification: string }[] = [];
       const failures: unknown[] = [];
+      const calls: MemoryCaptureCall[] = [];
       const production = new ProductionMemoryEpisodes({
         service: episodes,
         turns: resource.service,
@@ -473,7 +475,10 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         clock: { now: () => "2026-11-24T00:00:00.000Z" },
         assertActive: async () => {},
         claimant: () => "lease:conversation-turns",
-        generate: async () => "当天聊了面试和天气。",
+        generate: async (_request, _prompt, _purpose, call) => {
+          calls.push(call);
+          return "当天聊了面试和天气。";
+        },
         embedWithin: (request, slot, operation) => {
           admitted.push({ slot, dataClassification: request.dataClassification });
           return operation();
@@ -496,6 +501,11 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         [TALK, 1],
         [TALK, 3],
       ]);
+      const [call] = calls;
+      expect(call?.job).toBe("episode-summary");
+      const judged = async (answer: string) => call?.check(answer);
+      await expect(judged("当天聊了面试和天气。")).resolves.toBeUndefined();
+      await expect(judged("```markdown\n```")).rejects.toThrow("MEMORY_EPISODE_SUMMARY_EMPTY");
       const turnSlots = admitted.filter(({ slot }) => slot.startsWith("conversation-turn-"));
       expect(turnSlots.map(({ slot }) => slot)).toEqual([
         "conversation-turn-1:run-conversation-turns",

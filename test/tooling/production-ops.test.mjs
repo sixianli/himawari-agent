@@ -1809,6 +1809,9 @@ db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, invocation_id TE
 db.exec("CREATE TABLE model_budget_allocations (model_ref TEXT, estimated_cost_micros INTEGER, actual_cost_micros INTEGER, reserved_at TEXT, operation_key TEXT)");
 db.exec("CREATE TABLE model_request_shapes (run_id TEXT, invocation_id TEXT, shape TEXT, compared_invocation_id TEXT, miss_cause TEXT, missed_tokens INTEGER)");
 db.exec("CREATE TABLE memory_change_batches (kind TEXT, started_at TEXT, undone_at TEXT)");
+db.exec("CREATE TABLE run_ending_observations (run_id TEXT, ending TEXT, confidence INTEGER, steps_succeeded INTEGER, steps_failed INTEGER, waiting INTEGER, went_on INTEGER, would_go_on INTEGER, first_gap TEXT, unchecked_reason TEXT, recorded_at TEXT)");
+for (const row of [["run:done", "done", 910, 3, 0, 0, 1, 0, "unproven", null], ["run:chat", "chat", 960, 0, 0, 0, 0, 0, null, null], ["run:talk", "chat", 990, 0, 0, 0, 0, 0, null, null], ["run:short", "untried", 940, 0, 1, 0, 0, 1, null, null], ["run:dark", "unchecked", null, 1, 0, 0, 0, 0, null, "UNAVAILABLE"]])
+  db.prepare("INSERT INTO run_ending_observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(...row, t.after);
 db.prepare("INSERT INTO service_release_starts VALUES ('old1111', ?)").run(t.old);
 db.prepare("INSERT INTO service_release_starts VALUES ('new2222', ?)").run(t.release);
 for (const [id, status, created, updated] of [["run:done", "completed", t.before, t.before], ["run:broke", "failed", t.after, t.after], ["run:stop", "cancelled", t.after, t.after], ["run:hang", "running", t.hang, t.hang]])
@@ -1940,6 +1943,13 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
     expect(child.stdout).toContain('"model_ref":"magpie:deepseek","micros":1400,"n":1}]');
     expect(child.stdout).toContain(
       'OPS_DEVELOPER_MEMORY_UNDO [{"kind":"dream","batches":1,"undone":1}]',
+    );
+    expect(child.stdout).toContain(
+      'OPS_DEVELOPER_ENDINGS [{"ending":"chat","gap":null,"unchecked":null,"runs":2,"went_on":0,"would":0},{"ending":"done","gap":"unproven","unchecked":null,"runs":1,"went_on":1,"would":0},{"ending":"unchecked","gap":null,"unchecked":"UNAVAILABLE","runs":1,"went_on":0,"would":0},{"ending":"untried","gap":null,"unchecked":null,"runs":1,"went_on":0,"would":1}]',
+    );
+    expect(child.stdout.match(/^OPS_DEVELOPER_ENDING /gmu)).toHaveLength(3);
+    expect(child.stdout).toMatch(
+      /OPS_DEVELOPER_ENDING \{"run":"run:done","ending":"done","confidence":910,"ok":3,"bad":0,"waiting":0,"went_on":1,"would":0,"gap":"unproven","unchecked":null,"t":"[^"]+"\}/u,
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "owner:a", "OPS_SEALED"])
@@ -3056,6 +3066,75 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(spawnSync("tar", ["-xz", "-C", unpacked], { input: opened.stdout }).status).toBe(0);
     expect(readFileSync(path.join(unpacked, "chats", "run-trace.json"), "utf8")).toContain(
       "rm plants-vs-zombies.html",
+    );
+  });
+
+  it("owed-things exports through the release CLI, prints only the counts, and seals the rest to the eval key", () => {
+    const directory = temporary();
+    const install = path.join(directory, "opt");
+    const release = path.join(install, "releases", "2026-12-16-81d94d42");
+    mkdirSync(path.join(release, "bin"), { recursive: true });
+    const cli = path.join(release, "bin", "himawari");
+    writeFileSync(
+      cli,
+      `#!/bin/bash\necho "cli $*" >> ${JSON.stringify(path.join(directory, "calls"))}\nwhile [[ $# -gt 0 ]]; do [[ "$1" == --out ]] && out="$2"; shift; done\nmkdir -p "$out"\necho '{"ranking":[{"missing":"打电话","timesRequested":3}]}' > "$out/owed-things.json"\necho '{"command":"data.export-owed","counts":{"things":4,"wakes":1}}'\n`,
+    );
+    chmodSync(cli, 0o755);
+    const unit = path.join(directory, "himawari-prod.service");
+    writeFileSync(
+      unit,
+      `[Service]\nEnvironment=PATH=/opt/himawari/node/bin:/usr/bin\nExecStart=${release}/bin/himawari-service\n`,
+    );
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(runuser, `#!/bin/bash\nshift 3\nexec "$@"\n`);
+    chmodSync(runuser, 0o755);
+    mkdirSync(path.join(directory, "eval-keys-dir"));
+    const evalKeys = keys(path.join(directory, "eval-keys-dir"));
+    const mirror = path.join(directory, "eval-mirror");
+    mkdirSync(path.join(mirror, "scripts", "operations"), { recursive: true });
+    cpSync(evalKeys.publicKey, path.join(mirror, "scripts", "operations", "eval-export.pub.pem"));
+    for (const args of [
+      ["init", "--quiet", "--initial-branch=main"],
+      ["add", "."],
+      ["commit", "--quiet", "-m", "main"],
+    ])
+      expect(
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", mirror, ...args])
+          .status,
+      ).toBe(0);
+    const environment = {
+      HIMAWARI_OPS_INSTALL_ROOT: install,
+      HIMAWARI_OPS_UNIT_PATH: unit,
+      HIMAWARI_OPS_RUNUSER: runuser,
+      HIMAWARI_OPS_MIRROR: mirror,
+      HIMAWARI_OPS_CONFIG: "/etc/himawari/config.json",
+      HIMAWARI_OPS_STATE_ROOT: "/var/lib/himawari",
+    };
+    releaseKnows(release, "export-chats", "export-run-trace");
+    const tooOld = run("owed-things", directory, environment).child;
+    expect(tooOld.status).toBe(70);
+    expect(tooOld.stderr).toContain(
+      "OPS_REFUSED RELEASE_LACKS_COMMAND: the serving release 2026-12-16-81d94d42 has no data export-owed yet",
+    );
+    expect(existsSync(path.join(directory, "calls"))).toBe(false);
+    releaseKnows(release, "export-chats", "export-owed");
+    const { child } = run("owed-things", directory, environment);
+    expect(child.stderr).toBe("");
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain('OPS_EVAL_CHATS "counts":{"things":4,"wakes":1}');
+    expect(child.stdout).not.toContain("打电话");
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toMatch(
+      /cli data export-owed --live --config \/etc\/himawari\/config.json --secret-dir \/var\/lib\/himawari\/state\/secrets --out \S+\/chats --operator owed-things/,
+    );
+    const log = path.join(directory, "ops.log");
+    writeFileSync(log, child.stdout);
+    const opened = spawnSync("bash", [opener, log, evalKeys.privateKey]);
+    expect(opened.status).toBe(0);
+    const unpacked = path.join(directory, "unpacked");
+    mkdirSync(unpacked);
+    expect(spawnSync("tar", ["-xz", "-C", unpacked], { input: opened.stdout }).status).toBe(0);
+    expect(readFileSync(path.join(unpacked, "chats", "owed-things.json"), "utf8")).toContain(
+      "打电话",
     );
   });
 
@@ -4995,6 +5074,53 @@ else if (!held[verb]) process.exit(1);
       },
     ],
     ...overrides,
+  });
+
+  it("exam-candidates prints the service's list and each exam's marks, never a question or an answer", () => {
+    const directory = temporary();
+    const rounds = path.join(directory, "evals", "rounds.jsonl");
+    mkdirSync(path.dirname(rounds), { recursive: true });
+    const environment = {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_EVAL_ROUNDS: rounds,
+    };
+    const lines = (child) =>
+      child.stdout.split("\n").filter((text) => text.startsWith("OPS_EVAL_EXAM_"));
+    const early = run("exam-candidates", directory, environment).child;
+    expect(early.stderr).toBe("");
+    expect(early.status).toBe(0);
+    expect(lines(early)).toEqual([
+      "OPS_EVAL_EXAM_CANDIDATES_MISSING the service has not written its list yet",
+    ]);
+
+    const candidates = { schema: "himawari-exam-candidates.v1", models: [{ model: "small" }] };
+    writeFileSync(path.join(directory, "evals", "candidates.json"), JSON.stringify(candidates));
+    const exam = { model: "small", thinkingLevel: null, questionsInSet: 1, spentUsd: 0.2 };
+    const round = {
+      suite: "memory-dream",
+      questionsSha256: "d",
+      recordedAt: "2027-01-05T00:00:00.000Z",
+    };
+    writeFileSync(
+      rounds,
+      [
+        { ...round, questions: [{ id: "routine", ok: true }] },
+        {
+          ...round,
+          exam,
+          questions: [{ id: "q1", ok: false, usd: 0.1, ms: 9, title: "dinner", reason: "wrong" }],
+        },
+      ]
+        .map((entry) => `${JSON.stringify(entry)}\n`)
+        .join(""),
+    );
+    const { child } = run("exam-candidates", directory, environment);
+    expect(child.status).toBe(0);
+    expect(lines(child)).toEqual([
+      `OPS_EVAL_EXAM_CANDIDATES ${JSON.stringify(candidates)}`,
+      `OPS_EVAL_EXAM_ROUND ${JSON.stringify({ ...round, exam, questions: [{ id: "q1", ok: false, usd: 0.1 }] })}`,
+    ]);
+    expect(child.stdout).not.toContain("dinner");
   });
 
   it("eval-record-key makes the private key once on the server and prints only the public half", () => {

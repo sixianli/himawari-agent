@@ -53,6 +53,7 @@ import type {
   ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
+  ModelJobEventStorePort,
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
@@ -99,6 +100,7 @@ import type {
   ThreadRepositoryPort,
   ThreadSearchProjectionSourcePort,
   TraceStorePort,
+  TrialStorePort,
   VaultStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
@@ -729,6 +731,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.ownMailbox();
   }
 
+  trials(): TrialStorePort {
+    return this.durable.trials();
+  }
+
   missedRecords(): MissedRecordStorePort {
     return this.durable.missedRecords();
   }
@@ -879,6 +885,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerTimeZones(): OwnerTimeZoneStorePort {
     return this.durable.ownerTimeZones();
+  }
+
+  modelJobEvents(): ModelJobEventStorePort {
+    return this.durable.modelJobEvents();
   }
 
   modelAvailability(): ModelAvailabilityStorePort {
