@@ -37,11 +37,11 @@ import {
 } from "@himawari-agent/runtime-sandbox/computers";
 import { createDataPackComputer, type DataPackComputer } from "./data-pack/pack-computer.js";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "./production-computer-place-script.js";
-import { COMPUTER_TRASH_SCRIPT } from "./production-computer-trash-script.js";
 import {
   COMPUTER_PLACE_SKILL_SCRIPT,
   COMPUTER_SKILLS_DIRECTORY,
 } from "./production-computer-skill-script.js";
+import { COMPUTER_TRASH_SCRIPT } from "./production-computer-trash-script.js";
 import {
   THREAD_ARTIFACT_COPY_LIMIT_BYTES,
   THREAD_ARTIFACT_SKIPPED_DIRECTORIES,

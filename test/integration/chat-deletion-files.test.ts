@@ -12,10 +12,8 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import {
   COMPUTER_HOME,
-  type UserComputerDrafts,
   UserComputerError,
   type UserComputerExecInput,
-  type UserComputers,
 } from "@himawari-agent/runtime-sandbox/computers";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -318,7 +316,9 @@ beforeEach(async () => {
   };
   const state = repository.productMemoryState();
   const files = createProductionComputerFiles({
-    computers: { exec: execOnDisk } as unknown as UserComputers & UserComputerDrafts,
+    computers: { exec: execOnDisk } as unknown as Parameters<
+      typeof createProductionComputerFiles
+    >[0]["computers"],
   });
   deletion = new ProductionChatDeletion({
     configuration: scope,
