@@ -5909,7 +5909,7 @@ Himawari 整理记忆时会从几条记忆推出一条新结论（`reflect`）�
 
 评测本身不是修故障；试跑暴露的问题有两个，都有代码证据：
 
-- 敏感内容挂起：`automatic-memory-service.ts` 里“分类是敏感且主人没明说记住就建待批请求”的分支一直在，ADR 0286 定了取消审批，但代码还没改（PR 747 删掉了这条分支）。
+- 敏感内容挂起：[automatic-memory-service.ts](https://github.com/sixianli/himawari-agent/blob/aa96d6e6381865341c04149b711415e566fedc9a/packages/application/src/services/automatic-memory-service.ts) 里“分类是敏感且主人没明说记住就建待批请求”的分支一直在，ADR 0286 定了取消审批，但代码还没改（PR 747 删掉了这条分支）。
 - 评测跑不完：云端机器重启一次，后台命令 2 小时上限掐断一次，单个测试 6 小时超时又掐断一次。整理记忆是逐轮累积的，中途断了接不上，只能从头重跑。
 
 **我们的方案**

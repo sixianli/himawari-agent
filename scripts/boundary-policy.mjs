@@ -141,6 +141,8 @@ export function isNodeImportAllowed(packageName) {
   return nodeImportAllowedPackages.has(packageName);
 }
 
+export const egressProxyDependencyOwner = "@himawari-agent/runtime-sandbox";
+
 const agentComputerSubpaths = new Set([
   "@himawari-agent/runtime-sandbox/computers",
   "@himawari-agent/runtime-sandbox/public-address",

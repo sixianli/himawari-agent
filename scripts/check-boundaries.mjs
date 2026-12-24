@@ -4,14 +4,16 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
   allowedInternalDependencies,
+  egressProxyDependencyOwner,
+  isComputerImportAllowed,
   isExactExternalVersion,
   isNodeImportAllowed,
   isRetiredWebInterfacePackage,
-  isComputerImportAllowed,
   packageSpecifier,
   piDependencyOwner,
 } from "./boundary-policy.mjs";
 
+const egressProxyPackage = "@anthropic-ai/sandbox-runtime";
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const packageRoots = [path.join(repositoryRoot, "apps"), path.join(repositoryRoot, "packages")];
@@ -68,6 +70,11 @@ function checkExactExternalDependencies(manifest, manifestLabel, workspaceNames)
   const errors = [];
 
   for (const [dependency, version] of Object.entries(dependenciesOf(manifest))) {
+    if (dependency === egressProxyPackage && manifest.name !== egressProxyDependencyOwner) {
+      errors.push(
+        `${manifestLabel}: ${dependency} is only allowed in ${egressProxyDependencyOwner}`,
+      );
+    }
     if (isRetiredWebInterfacePackage(dependency)) {
       errors.push(
         `${manifestLabel}: ${dependency} builds a web interface, and the web was removed (ADR 0309)`,
@@ -173,6 +180,9 @@ for (const { directory, manifest, manifestPath } of workspacePackages) {
         );
       }
 
+      if (importedPackage === egressProxyPackage && packageName !== egressProxyDependencyOwner) {
+        errors.push(`${fileLabel}: ${specifier} is outside packages/runtime-sandbox`);
+      }
       if (importedPackage.startsWith("@earendil-works/pi-") && packageName !== piDependencyOwner) {
         errors.push(`${fileLabel}: direct Pi import ${specifier} is outside packages/runtime-pi`);
       }

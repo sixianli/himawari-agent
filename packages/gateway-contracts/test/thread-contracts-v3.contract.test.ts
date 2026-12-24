@@ -91,6 +91,7 @@ describe("Thread Gateway v3 contracts", () => {
       spentMicros: 120_000,
       budgetMicros: 500_000,
       title: "查航班",
+      startedBy: "self",
       runs: [
         {
           runId: "run:inbox:abc",

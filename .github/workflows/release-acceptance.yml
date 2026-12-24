@@ -19,7 +19,7 @@ jobs:
   run:
     name: release-acceptance/run
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -35,7 +35,7 @@ jobs:
       - name: 准备 GitHub 托管机器上的系统包和浏览器依赖
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
       - name: 构建安装包
-        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check build --matrix linux-x64 --base "" --tools .ci-output/tools --output .ci-output/check || echo "构建检查没有全部通过，只要安装包已生成就继续"
+        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check build --matrix linux-x64 --base "$GITHUB_SHA" --tools .ci-output/tools --output .ci-output/check || echo "构建检查没有全部通过，只要安装包已生成就继续"
       - name: 走设备接口跑上线验收
         run: |
           artifact=$(find "$PWD/.ci-output/check" -name 'linux-x64-abi*.tar.gz' | head -n 1)

@@ -4,11 +4,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   allowedInternalDependencies,
+  egressProxyDependencyOwner,
+  isComputerImportAllowed,
   isExactExternalVersion,
   isInternalDependencyAllowed,
   isNodeImportAllowed,
   isRetiredWebInterfacePackage,
-  isComputerImportAllowed,
   piDependencyOwner,
 } from "../../../scripts/boundary-policy.mjs";
 
@@ -49,6 +50,13 @@ describe("runtime-specific import negative probes", () => {
 
   it.each(["marked", "fastify", "better-sqlite3"])("allows %s", (dependency) => {
     expect(isRetiredWebInterfacePackage(dependency)).toBe(false);
+  });
+
+  it("keeps the egress proxy dependency owned by runtime-sandbox", () => {
+    expect(egressProxyDependencyOwner).toBe("@himawari-agent/runtime-sandbox");
+    expect([...workspaceNames].filter((name) => name === egressProxyDependencyOwner)).toHaveLength(
+      1,
+    );
   });
 
   it("keeps Pi dependencies owned by runtime-pi", () => {

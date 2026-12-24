@@ -1,6 +1,7 @@
 export const allowedInternalDependencies: ReadonlyMap<string, ReadonlySet<string>>;
 export const nodeImportAllowedPackages: ReadonlySet<string>;
 export const piDependencyOwner: string;
+export const egressProxyDependencyOwner: string;
 
 export function packageSpecifier(specifier: string): string;
 export function isExactExternalVersion(version: string): boolean;

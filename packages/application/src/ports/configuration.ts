@@ -1,7 +1,6 @@
 import type { AgentId, DeploymentId, OwnerId } from "@himawari-agent/domain";
 import type { ApplePushConfiguration } from "./apple-push.js";
 import type { DeviceConfiguration } from "./device-limits.js";
-import type { ModelProviderRouting } from "./intelligence.js";
 import type { JudgmentsConfiguration } from "./judgment.js";
 import type { PerceptionConfiguration } from "./perception.js";
 import type { WebProviderId } from "./web-providers.js";
@@ -29,7 +28,6 @@ interface ConfiguredModelDescriptorBase {
   readonly secretRef: string | null;
   readonly capabilities: readonly string[];
   readonly cost: ModelCostDescriptor;
-  readonly providerRouting?: ModelProviderRouting;
 }
 
 interface ConfiguredGenerationModelDescriptorBase extends ConfiguredModelDescriptorBase {
@@ -51,16 +49,7 @@ export interface ConfiguredCompletionsGenerationModelDescriptor
   readonly baseUrl?: string;
 }
 
-export interface ConfiguredTypeSafeGenerationModelDescriptor
-  extends Omit<ConfiguredGenerationModelDescriptorBase, "role"> {
-  readonly role: "specialist";
-  readonly api: "typesafe-systemone";
-  readonly modelVersion?: string;
-}
-
-export type ConfiguredGenerationModelDescriptor =
-  | ConfiguredCompletionsGenerationModelDescriptor
-  | ConfiguredTypeSafeGenerationModelDescriptor;
+export type ConfiguredGenerationModelDescriptor = ConfiguredCompletionsGenerationModelDescriptor;
 
 export interface ConfiguredEmbeddingModelDescriptor extends ConfiguredModelDescriptorBase {
   readonly role: "embedding";
@@ -70,7 +59,6 @@ export interface ConfiguredEmbeddingModelDescriptor extends ConfiguredModelDescr
 
 export type ConfiguredModelDescriptor =
   | ConfiguredCompletionsGenerationModelDescriptor
-  | ConfiguredTypeSafeGenerationModelDescriptor
   | ConfiguredEmbeddingModelDescriptor;
 
 export interface ConfiguredMemoryDescriptor {

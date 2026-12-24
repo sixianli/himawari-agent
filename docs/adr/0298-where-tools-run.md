@@ -44,7 +44,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 2. **每人一台电脑。** 每个用户一台长期保留的 gVisor 容器，有自己的磁盘、网络和出口代理，内存不够时排队，空闲就关机但不删（[每人一台电脑](#user-computers)）。
 3. **浏览器另用一台。** 登录状态留在浏览器电脑里，跑命令的那台读不到（[浏览器](#browser)）。
 4. **先写历史再往下走。** 模型调用和工具执行之前先写完需要的历史，写不进去就停（[进程和历史](#process)）。
-5. **旧进程沙箱整套不要。** 在服务器上用系统沙箱开子进程的执行方式（SRT，Anthropic 的 sandbox-runtime）、任务宿主进程 Job Host、任务容器和它的严格模式都删掉，配置里再写它们的任何一项就拒绝启动。
+5. **旧进程沙箱整套不要。** 在服务器上用系统沙箱开子进程的执行方式（SRT，Anthropic 的 sandbox-runtime）、任务宿主进程 Job Host、任务容器和它的严格模式都删掉，配置里再写它们的任何一项就拒绝启动。sandbox-runtime 这个包本身还装着，只用它的出口代理部分（看得见并能拦下请求的 HTTP 代理和签发证书的代码），给能上网的项目电脑用（[ADR 0376](0376-every-job-can-use-a-computer-that-goes-online-and-holds-nothing-private.md)），不用它开进程；只有 `packages/runtime-sandbox` 可以引用它（`npm run check:boundaries`）。
 
 <a id="planes"></a>
 

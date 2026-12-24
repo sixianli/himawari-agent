@@ -579,6 +579,30 @@
       "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
     },
     {
+      "kind": "published-synthetic-fixture",
+      "id": "published-synthetic-fixture",
+      "path": "runtime/node_modules/zod/src/v4/mini/tests/string.test.ts",
+      "package": "zod",
+      "version": "3.25.76",
+      "packageLockPath": "node_modules/zod",
+      "integrity": "sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==",
+      "sourceUrl": "https://registry.npmjs.org/zod/-/zod-3.25.76.tgz",
+      "archiveMember": "package/src/v4/mini/tests/string.test.ts",
+      "fileSha256": "eafed7b0fd4bb6d72ea105a71b99f3fbe6138d585748b5bbb93cf83238ae7c5a",
+      "findings": [
+        {
+          "rule": "jwt-token",
+          "digest": "7f75367e7881255134e1375e723d1dea8ad5f6a4fdb79d938df1f1754a830606",
+          "count": 2
+        }
+      ],
+      "reason": "字符串解析测试：固定 JWT 输入及解析结果断言。",
+      "owner": "sixianli",
+      "reviewReference": "https://github.com/sixianli/himawari-agent/commit/3f865d2860301d86f33978e6534cfbba02c37a89",
+      "sourceProofSha256": "ed2528d7bf542a9c3fe6f3e9a4dc532053f2e0b4805d6eaf5575b520b3bbd185",
+      "sourceReview": "2026-09-03 主代理逐项审阅 39 个成员、48 个字面量的用途。官方 npm 缓存 tar SHA512 等于锁 integrity，原始 tar 成员 SHA256 等于干净安装及构建成员摘要；此为初始化本地提案，仍待 Owner 合入审阅。reviewReference 仅标识依赖来源基线提交。"
+    },
+    {
       "kind": "synthetic-secret",
       "id": "generic-api-key",
       "path": "test/fixtures/product-path-harness.ts",
