@@ -136,7 +136,7 @@ public final class DataExportStore {
             saving = .downloaded(file)
         } catch DataExportDownloadError.damaged {
             saving = .damaged
-        } catch DeviceAPIError.server(let status, _, _, _) where status == 404 {
+        } catch DeviceAPIError.server(let status, _, _) where status == 404 {
             saving = .none
             reload()
         } catch {

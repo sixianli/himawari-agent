@@ -252,3 +252,32 @@ struct Ids {
     expect.stringContaining("scope Sources/HimawariCore/Ids.swift:3 chat"),
   ]);
 });
+
+it("[I-112] finds a pattern that takes apart more or fewer values than the case now carries", () => {
+  const declared =
+    "enum DeviceAPIError: Error {\n    case unreachable, server(status: Int, code: String?, reason: String? = nil)\n}\n";
+  const caught = (pattern) =>
+    found({
+      "Sources/HimawariCore/DeviceAPIClient.swift": declared,
+      "Sources/HimawariManage/DataExportStore.swift": `
+struct Store {
+    func save() {
+        do { try load() } catch ${pattern} where status == 404 { reload() } catch {}
+    }
+    func load() throws {}
+    func reload() {}
+}
+`,
+    });
+  expect(caught("DeviceAPIError.server(let status, _, _, _)")).toHaveLength(1);
+  expect(caught("let DeviceAPIError.server(status, _)")).toHaveLength(1);
+  expect(caught("DeviceAPIError.server(let status, _, _)")).toEqual([]);
+  expect(caught("DeviceAPIError.server(let status)")).toEqual([]);
+  expect(
+    found({
+      "Sources/HimawariCore/DeviceAPIClient.swift": declared,
+      "Sources/HimawariManage/Read.swift":
+        "func code(_ error: DeviceAPIError) -> Int {\n    if case let .server(status, code, reason, extra) = error { return status }\n    return 0\n}\n",
+    }),
+  ).toHaveLength(1);
+});
