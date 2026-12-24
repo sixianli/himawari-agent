@@ -40,7 +40,7 @@ const problemsOf = (outcomes) => gateProblems(summarize(outcomes));
 describe("the photos and questions of the live view exam", () => {
   it("has the numbers of questions the design promised, each with its own photo", () => {
     const count = (kind) => cases.filter((item) => item.kind === kind).length;
-    expect(["read", "unclear", "think", "command"].map(count)).toEqual([60, 15, 20, 10]);
+    expect(["read", "unclear", "think", "command"].map(count)).toEqual([60, 25, 20, 10]);
     expect(new Set(cases.map(({ id }) => id)).size).toBe(cases.length);
     expect(new Set(cases.map(({ photo }) => photo)).size).toBe(cases.length);
     for (const item of cases) {
