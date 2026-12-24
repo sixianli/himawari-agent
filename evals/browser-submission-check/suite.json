@@ -8,7 +8,7 @@
   "questions": ["scripts/evals/browser-submission-live.eval.ts"],
   "watch": [
     "packages/application/src/services/submission-answer.ts",
-    "scripts/evals/claude-judge.ts",
+    "scripts/evals/judge-under-test.ts",
     "packages/runtime-pi/src/pi-judge.ts",
     "packages/application/src/services/judgment-answer.ts"
   ],
@@ -20,8 +20,7 @@
     "authorization.submission-sign-up-note",
     "authorization.submission-sign-up-unsaid-question",
     "authorization.submission-sign-up-question",
-    "authorization.submission-plain-question",
-    "judgment.answer-reason-first"
+    "authorization.submission-plain-question"
   ],
   "weekly": true,
   "run": {

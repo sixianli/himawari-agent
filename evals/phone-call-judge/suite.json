@@ -31,6 +31,6 @@
   "judges": [
     "scripts/evals/phone-judge-live.eval.ts",
     "scripts/evals/phone-claude.ts",
-    "scripts/evals/claude-judge.ts"
+    "scripts/evals/judge-under-test.ts"
   ]
 }

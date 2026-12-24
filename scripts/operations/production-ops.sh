@@ -56,13 +56,16 @@ draft_bulk_files="${HIMAWARI_OPS_DRAFT_BULK_FILES:-2000}"
 draft_big_mb="${HIMAWARI_OPS_DRAFT_BIG_MB:-64}"
 mount_bin="${HIMAWARI_OPS_MOUNT:-mount}"
 umount_bin="${HIMAWARI_OPS_UMOUNT:-umount}"
+judge_provider="${HIMAWARI_OPS_JUDGE_PROVIDER:-jev}"
+judge_plan="${HIMAWARI_OPS_JUDGE_PLAN:-opencode-go}"
+judge_url="${HIMAWARI_OPS_JUDGE_URL:-https://opencode.ai/inference/go/systemone/v1}"
 
 refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == browser-compare || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, browser-compare, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == browser-compare || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, browser-compare, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -621,22 +624,90 @@ for (const entry of entries) {
   try { parsed = JSON.parse(text); } catch {}
   say("append", [entry.id, { status: response.status, ms: Date.now() - started, called: (parsed?.content ?? []).filter((block) => block.type === "tool_use").map((block) => block.name), error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
 }
-const judges = [...new Set(Object.values(config.runPolicy?.judgments ?? {}).map(({ modelRef }) => modelRef))];
-for (const ref of judges) {
-  for (const round of [1, 2, 3]) {
-    const started = Date.now();
-    const response = await fetch(`${base}/messages`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: ref.replace(/^magpie:/u, ""), max_tokens: 100, stream: false, thinking: { type: "disabled" }, system: "Is the sky blue on a clear day? Say what you pick in one short sentence.", messages: [{ role: "user", content: "Answer." }], output_config: { format: { type: "json_schema", schema: { type: "object", properties: { choice: { type: "string", enum: ["yes", "no"] } }, required: ["choice"], additionalProperties: false } } } }),
-    });
-    const text = await response.text();
-    let shaped = false;
-    try { shaped = ["yes", "no"].includes(JSON.parse(JSON.parse(text).content.map((part) => part.text ?? "").join("")).choice); } catch {}
-    say("judgment", [ref, { round, status: response.status, ms: Date.now() - started, shaped, error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
-  }
-}
 ' "$config" "$state_root/state/secrets" "$database" 2>&1 | sed -E 's/^([^O]|O[^P])/OPS_CACHE_PROBE_RAW &/' | cut -c1-3200
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+judge_refs_of() {
+  "$node_bin" --no-warnings -e '
+const [judgments] = [JSON.parse(require("node:fs").readFileSync(0, "utf8"))].map((settings) => settings.runPolicy?.judgments ?? settings.configTargets?.judgments ?? {});
+console.log(JSON.stringify([...new Set(Object.values(judgments).map(({ modelRef }) => modelRef))]));
+'
+}
+
+ask_judges() {
+  "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings --input-type=module -e '
+import { readFileSync } from "node:fs";
+const [configPath, secretDir, asked] = process.argv.slice(1);
+const config = JSON.parse(readFileSync(configPath, "utf8"));
+const primary = (config.modelDescriptors ?? []).find(({ role, provider }) => role === "primary" && provider === "magpie");
+const { ref, version } = (config.secretReferences ?? []).find((entry) => entry.ref === primary?.secretRef) ?? {};
+if (!ref) { console.log("OPS_JUDGE magpie_missing"); process.exit(1); }
+const key = readFileSync(`${secretDir}/${ref}.${version}`, "utf8").trim();
+const base = primary.baseUrl.replace(/\/$/u, "");
+const choices = ["yes", "no"];
+let silent = 0;
+for (const judge of JSON.parse(asked)) {
+  let answered = false;
+  for (let attempt = 1; attempt <= 3 && !answered; attempt += 1) {
+    const started = Date.now();
+    const seen = { attempt };
+    try {
+      const response = await fetch(`${base}/systemone`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+        body: JSON.stringify({ model: judge.replace(/^magpie:/u, ""), state: { weather: "clear day" }, questions: { probe: { type: "choice", instructions: "Is the sky blue on a clear day?", criteria: Object.fromEntries(choices.map((choice) => [choice, ""])) } } }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      const text = await response.text();
+      Object.assign(seen, { status: response.status });
+      if (!response.ok) seen.error = text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300);
+      const { choice, probabilities } = response.ok ? JSON.parse(text).answers.probe : {};
+      answered = choices.includes(choice) && typeof probabilities?.[choice] === "number";
+    } catch (error) {
+      seen.error ??= error.name;
+    }
+    console.log(`OPS_JUDGE ${JSON.stringify([judge, { ...seen, answered, ms: Date.now() - started }])}`);
+  }
+  if (!answered) silent += 1;
+}
+process.exit(silent === 0 ? 0 : 1);
+' "$config" "$state_root/state/secrets" "$1" 2>&1 | cut -c1-600
+}
+
+if [[ "$action" == judge-check ]]; then
+  [[ -x "$node_bin" ]] || refuse JUDGE_NODE_MISSING "$node_bin is not executable" 70
+  refs="$(judge_refs_of < "$config")" || refuse JUDGE_CONFIG_UNREADABLE "$config could not be read" 70
+  ask_judges "$refs" || refuse JUDGE_SILENT "a model that production asks to judge does not answer; see the OPS_JUDGE lines" 69
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == judge-install ]]; then
+  [[ -x "$node_bin" ]] || refuse JUDGE_NODE_MISSING "$node_bin is not executable" 70
+  refs="$(git -C "$mirror" show "main:scripts/delivery-mode/instances/$instance.json" 2> /dev/null | judge_refs_of)" || refuse JUDGE_CONFIG_UNREADABLE "main in $mirror has no instance $instance" 70
+  models="$(grep -oE "\"magpie:$judge_provider/[A-Za-z0-9._-]+\"" <<< "$refs" | sed -e 's|.*/||' -e 's|"$||' | paste -sd, -)"
+  [[ -n "$models" ]] || refuse JUDGE_MODELS_MISSING "instance $instance asks no model of $judge_provider" 70
+  magpie_bin="$("$systemctl_bin" show magpie.service --no-pager -p ExecStart 2> /dev/null | grep -oE 'path=[^ ;]+' | head -1 | cut -d= -f2)"
+  magpie_user="$("$systemctl_bin" show magpie.service --no-pager -p User 2> /dev/null | sed -n 's/^User=//p' | head -1)"
+  magpie_home="$(getent passwd "${magpie_user:-root}" | cut -d: -f6)"
+  magpie_settings="$("$systemctl_bin" show magpie.service --no-pager -p Environment 2> /dev/null | grep -oE '(HOME|XDG_CONFIG_HOME)=[^ ]+')"
+  [[ -x "$magpie_bin" && -n "$magpie_home" ]] || refuse JUDGE_MAGPIE_MISSING "magpie.service names no program that can run" 70
+  magpie() { "$runuser_bin" -u "${magpie_user:-root}" -- env -i "HOME=$magpie_home" $magpie_settings "$magpie_bin" "$@"; }
+  held() { magpie provider keys "$1" < /dev/null 2> /dev/null | grep -c .; }
+  if magpie provider "$judge_provider" < /dev/null > /dev/null 2>&1; then
+    echo "OPS_JUDGE_PROVIDER state=already_there"
+  else
+    magpie provider add "$judge_provider" "decide=$judge_url" "models=$models" < /dev/null > /dev/null 2>&1 || refuse JUDGE_PROVIDER_NOT_ADDED "Magpie did not take $judge_provider" 70
+    echo "OPS_JUDGE_PROVIDER state=added models=$models"
+  fi
+  if [[ "$(held "$judge_provider")" == 0 ]]; then
+    [[ "$(held "$judge_plan")" != 0 ]] || refuse JUDGE_PLAN_KEY_MISSING "Magpie holds no key for $judge_plan" 70
+    magpie provider keys "$judge_plan" < /dev/null 2> /dev/null | magpie provider keys "$judge_provider" add - > /dev/null 2>&1 || refuse JUDGE_KEY_NOT_COPIED "the key of $judge_plan could not be given to $judge_provider" 70
+  fi
+  echo "OPS_JUDGE_PROVIDER keys=$(held "$judge_provider")"
+  ask_judges "$refs" || refuse JUDGE_SILENT "a judge does not answer; see the OPS_JUDGE lines" 69
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

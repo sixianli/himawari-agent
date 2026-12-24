@@ -155,12 +155,7 @@ export {
   EGRESS_PLACEHOLDER_LEGEND,
   EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,
 } from "./services/egress-legend.js";
-export {
-  judgmentOfEachSchema,
-  judgmentSchema,
-  parseJudgment,
-  parseJudgmentOfEach,
-} from "./services/judgment-answer.js";
+export { parseJudgment } from "./services/judgment-answer.js";
 export {
   ModelEgress,
   type ModelEgressContext,
