@@ -1,4 +1,5 @@
 import type { DeveloperScreenName } from "@himawari-agent/gateway-contracts";
+import { RETIRED_DEVELOPER_SCREENS } from "@himawari-agent/gateway-contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   blocksOf,
@@ -201,6 +202,33 @@ describe("[ADR-0386] 接应用办事", () => {
       ["发邮件", "2", "问你 1 次都同意，1 次照你给的“都行”"],
     ]);
     expect(rowsUnder(page, "接着的应用")[0]?.title).toBe("没有要重新授权的");
+  });
+
+  it("改过名字的工具留下的旧记录，和改名后的算同一类事，不说成接着的应用", async () => {
+    const scene = world.scene();
+    scene.action({
+      at: "2026-12-04T23:12:33.000Z",
+      capability: "owner.subthread.schedule_task",
+      state: "not_done",
+      basis: "rule",
+      error: "INPUT_INVALID",
+    });
+    scene.action({
+      at: "2026-12-04T23:12:39.000Z",
+      capability: "owner.subthread.schedule_task",
+      basis: "rule",
+    });
+    scene.action({
+      at: "2026-12-10T00:00:00.000Z",
+      capability: "owner.subthread.scheduled_task_create",
+      basis: "rule",
+    });
+    scene.action({ at: "2026-12-11T00:00:00.000Z", capability: "notion.page.create" });
+    const page = await scene.read("errands");
+    expect(shown(rowsUnder(page, "哪类事，办成几件"))).toEqual([
+      ["定一个跟进或周期任务", "2", "3 次照你立的规则"],
+      ["接着的应用里的事", "1", "没问你"],
+    ]);
   });
 
   it("标坏：同一类事 7 天里 2 次没撤成，写明为什么，点进去逐件列", async () => {
@@ -886,5 +914,32 @@ describe("[ADR-0386] 每一页都守的规矩", () => {
     expect(problems).toEqual([]);
     expect(visited.get("runs")).toBeGreaterThan(3);
     expect(visited.size).toBeGreaterThan(12);
+  });
+});
+
+describe("[ADR-0386] 手机上还没更新的包问旧页名", () => {
+  const SUCCESSORS = [
+    ["context", null, "每一轮"],
+    ["tools", null, "出错"],
+    ["quality", null, "出错"],
+    ["evals", null, "记忆找得对不对"],
+    ["feature", "memory", "记忆找得对不对"],
+    ["feature", "apps", "接应用办事"],
+    ["feature", "proactive", "主动"],
+    ["feature", "tasks", "后台的活"],
+    ["feature", "unheard", "开发者"],
+  ] as const;
+
+  it.each(SUCCESSORS)("%s（%s）给出接替它的页：%s", async (screen, target, title) => {
+    const page = await world.scene().read(screen, target);
+    expect(page.title).toBe(title);
+    expect(page.target).toBeNull();
+    expect(page.blocks.length).toBeGreaterThan(0);
+  });
+
+  it("每个旧页名都有接替的页", () => {
+    expect([...new Set(SUCCESSORS.map(([screen]) => screen))].sort()).toEqual(
+      [...RETIRED_DEVELOPER_SCREENS].sort(),
+    );
   });
 });

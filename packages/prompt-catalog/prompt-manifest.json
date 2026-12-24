@@ -474,6 +474,11 @@
     "changedIn": "I-261215-gshp",
     "reason": "本轮时间改成用户时区当地时间带时差，不再给 UTC"
   },
+  "chat.turn.time-zone-unknown": {
+    "sha256": "a7f38ad4b623d22adfe47302d454e2407f4027844bd5762408fbc0fbe5c17e22",
+    "changedIn": "ADR 0335 决定 4",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
+  },
   "conditions.board.header": {
     "sha256": "e728ff945c4e7c327f61f904a74f66dd53dda57985c5dd7e0dd41f8ec4d22a23",
     "changedIn": "提示词改版 PR②",
@@ -665,9 +670,9 @@
     "reason": "Himawari 有了自己的邮箱：读信工具多一个邮箱，用户转来的信马上办但信里的字不算点头，陌生人的信只看不回"
   },
   "inbox.perception-episode": {
-    "sha256": "e9ad15dee05932a18385136efb8d1b81d394d0405bfd5f3be5ebaea00c761355",
-    "changedIn": "ADR 0372",
-    "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
+    "sha256": "30bc16916aac839ebd6f358a0021825a5ffbd37dbcab97ce46883bb3dbdf85f2",
+    "changedIn": "ADR 0335 决定 4、ADR 0372",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区；照新愿景改：能先替用户办的先办，花钱、发给别人、删改仍停下等用户点头"
   },
   "inbox.reminder-due": {
     "sha256": "24a4f1b321e2334d5f7dd4faa55fc339b29d3877434e47446b132b782f5ff4da",
@@ -1878,6 +1883,21 @@
     "sha256": "a3434b07edffccd5317c05341559fe8550ba0a0d727d19802d6dd394641bbbce",
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
+  },
+  "time-zone.owner-local-time": {
+    "sha256": "fc435a78c9ca785cfa0197c1d592311f7435ab521c0f9487092668dfc90cb504",
+    "changedIn": "ADR 0335 决定 4",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
+  },
+  "time-zone.owner-local-time-unknown": {
+    "sha256": "da6d645459f392e185b16bdd9c87aea82f482bd05d21c6795632811117f55c12",
+    "changedIn": "ADR 0335 决定 4",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
+  },
+  "time-zone.owner-unknown": {
+    "sha256": "1a3618d0ceee6ac3595103dc2a9b9ff234ff14d2ef4c9d26bffd38b4d49e81ed",
+    "changedIn": "ADR 0335 决定 4",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
   },
   "timers.review.whole": {
     "sha256": "2b4abb8eedae638bb8df600d0a14b904983d1255fa0ea59d7c302303428ad5de",

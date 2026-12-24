@@ -141,10 +141,10 @@ import {
 import { productionChatFiles } from "./production-chat-files.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import {
-  DataExportJobs,
   deviceExportArchive,
   PRODUCTION_DATA_EXPORT_OPERATIONS,
   ProductionDataExportControl,
+  productionDataExportJobs,
 } from "./production-data-export.js";
 import {
   PRODUCTION_DECISION_EMAIL_OPERATIONS,
@@ -336,7 +336,7 @@ export interface ProductionHttpCompositionOptions {
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly capabilityReactivation?: CapabilityReactivationVerifierPort;
   readonly listenUnixSocketPath?: string;
-  readonly computer?: Pick<ProductionComputerTools, "placeFile">;
+  readonly computer?: Pick<ProductionComputerTools, "placeFile" | "dataPack">;
   readonly modelCatalog?: {
     entries(): readonly {
       ref: string;
@@ -1691,12 +1691,19 @@ export async function createProductionHttpComposition(
     );
   };
   const perceptionSearchSettings = configuration.runPolicy?.searchAsk ?? DEFAULT_SEARCH_ASK;
-  const dataExportJobs = new DataExportJobs({
+  const dataPackComputer = options.computer?.dataPack?.(ownerId);
+  const dataExportJobs = productionDataExportJobs({
     ownerId,
     agentId,
+    stateRoot: configuration.stateRoot,
     databasePath: repository.databasePath,
     protector: payloadProtector,
+    payloads: () => repository.payloadStore(ownerId, agentId),
+    ...(dataPackComputer ? { computer: dataPackComputer } : {}),
     now: clock,
+    onFinished: (outcome) => {
+      void options.webPush?.applePush?.announceDataExport(outcome);
+    },
   });
   const perceptionConfiguration =
     configuration.runPolicy?.perception ?? PERCEPTION_CONFIGURATION_DEFAULTS;
@@ -2232,6 +2239,7 @@ export async function createProductionHttpComposition(
         inbox.loop?.start();
         memoryInbox?.start();
         threadDeletionRetry.start();
+        dataExportJobs.resume();
         return address;
       }
       await prepareUnixSocketPath(unixSocketPath, { adoptExistingDirectory: false });
@@ -2249,6 +2257,7 @@ export async function createProductionHttpComposition(
       inbox.loop?.start();
       memoryInbox?.start();
       threadDeletionRetry.start();
+      dataExportJobs.resume();
       return unixSocketPath;
     },
     stopInbox,
@@ -2259,6 +2268,7 @@ export async function createProductionHttpComposition(
         app.close(),
         stopInbox(),
         threadDeletionRetry.stop(),
+        dataExportJobs.close(),
       ]);
       if (unixSocketPath !== undefined && unixSocketIdentity !== undefined) {
         const identity = unixSocketIdentity;
