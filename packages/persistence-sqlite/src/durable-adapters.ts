@@ -1704,6 +1704,8 @@ export class SqliteDurableAdapters {
       record: (input) => this.context.write("sensitiveInterception.record", input),
       list: (input) => this.context.read("sensitiveInterception.list", input),
       summarize: (input) => this.context.read("sensitiveInterception.summarize", input),
+      passwordFingerprints: (input) =>
+        this.context.read("sensitiveInterception.passwordFingerprints", input),
       clear: (input) => this.context.write("sensitiveInterception.clear", input),
       threadOfRun: (input) => this.context.read("sensitiveInterception.threadOfRun", input),
     });
