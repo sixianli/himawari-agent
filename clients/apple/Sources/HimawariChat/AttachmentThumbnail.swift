@@ -115,7 +115,6 @@ struct SentAttachmentTile: View {
         content
             .background(Color.hmBubble)
             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.sentTileRadius, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Chat.sentTileRadius, style: .continuous))
     }
 
     @ViewBuilder

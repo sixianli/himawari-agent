@@ -105,7 +105,10 @@ struct DeveloperTileView: View {
                 DeveloperTileChartView(chart: chart)
             }
             if let caption = tile.caption {
-                Text(caption).font(.footnote).foregroundStyle(Color.hmMuted)
+                Text(caption)
+                    .font(.footnote)
+                    .foregroundStyle(Color.hmMuted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .multilineTextAlignment(.leading)

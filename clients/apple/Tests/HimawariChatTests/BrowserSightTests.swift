@@ -59,6 +59,16 @@ struct BrowserSightTests {
         #expect(unanswered.whole == L.format("browser.sight.notOpened", "a.example"))
     }
 
+    @Test func aBareSiteIsReadOutAsHimawarisBrowserShowingThatSite() {
+        let idle = BrowserLiveStatus(sight: .shown, words: nil, driving: false, standing: .idle, host: "a.example")
+        #expect(idle.whole == "a.example")
+        #expect(idle.spokenName == L.text("browser.live.title"))
+        #expect(idle.spokenValue == "a.example")
+        let working = BrowserLiveStatus(sight: .shown, words: nil, driving: false, standing: .working, host: "a.example")
+        #expect(working.spokenName == working.whole)
+        #expect(working.spokenValue.isEmpty)
+    }
+
     @Test func theOldPictureGoesAwayWhileAnotherPageOpensAndStaysWhenTheSiteRefusesOrNeedsTheOwner() async throws {
         let live = model()
         let channel = SentCommands()

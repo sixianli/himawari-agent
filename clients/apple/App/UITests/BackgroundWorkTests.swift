@@ -45,6 +45,19 @@ final class BackgroundWorkTests: XCTestCase {
         }
     }
 
+    func testWhatAJobIsDoingIsReadableAtTheLargestTextSize() {
+        func doing(in app: XCUIApplication) -> CGRect {
+            defer { app.terminate() }
+            let words = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "正在写给酒店的信")).firstMatch
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 10) { DemoApp.scrollUntilOnScreen(words, in: app) }, "background work does not say what the job is doing")
+            attachScreenshot("what a job is doing", app: app)
+            return words.frame
+        }
+        let usual = doing(in: DemoApp.launch("next-8-background-own"))
+        let largest = doing(in: DemoApp.launch("next-8-background-own", textSize: DemoApp.largestText))
+        XCTAssertTrue(TextGrowth(standard: usual.size, largest: largest.size).showsEveryWord, "what the job is doing is cut off at the largest text size: \(usual.size) became \(largest.size)")
+    }
+
     func testEverySubthreadInBackgroundWorkOpensAPageYouCanGoBackFrom() throws {
         let app = DemoApp.launch("next-8-background-sheet")
         let page = app.collectionViews.firstMatch
