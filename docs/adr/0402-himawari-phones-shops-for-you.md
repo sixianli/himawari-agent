@@ -123,7 +123,7 @@ flowchart TD
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 代码写好了：拨号和放声音（`packages/platform-node/src/asterisk-phone-line.ts`）、和听说那一头的对话（`packages/platform-node/src/phone-call-front.ts`）、听和说（`scripts/phone-front/`），由 `packages/application/src/services/phone-call-run.ts` 串成一整通：机器开好才拨，你喊停就道歉挂断。2026-12-24 在云端用真的 Asterisk 22.12 从拨号到挂断打通一整通，两头都是程序，经本机 SIP 和电话音质，没有拨外面；想和核对用的是假定时间。和原来写的有一处不同：Pipecat 只用来听出有没有人在说话，谁先开口、插话怎么停写在服务器上（`packages/application/src/services/phone-call-turns.ts`），因为想和核对都在服务器上做，卡和模型的钥匙不出服务器。差：听说那一头还没放上 Modal，Asterisk 还没装到生产机，还没接任何入口，由编码线程做 | 2027-01-06 |
+| 1 | 没做 | 代码写好了：拨号和放声音（`packages/platform-node/src/asterisk-phone-line.ts`）、和听说那一头的对话（`packages/platform-node/src/phone-call-front.ts`）、听和说（`scripts/phone-front/`），由 `packages/application/src/services/phone-call-run.ts` 串成一整通：机器开好才拨，你喊停就道歉挂断。2026-12-24 在云端用真的 Asterisk 22.12 从拨号到挂断打通一整通，两头都是程序，经本机 SIP 和电话音质，没有拨外面；想和核对用的是假定时间。和原来写的有一处不同：Pipecat 只用来听出有没有人在说话，谁先开口、插话怎么停写在服务器上（`packages/application/src/services/phone-call-turns.ts`），因为想和核对都在服务器上做，卡和模型的钥匙不出服务器。Asterisk 做成一个只留必要部件的容器（`scripts/phone-line/`），在 GitHub 的 arm64 机器上编译、装一遍、对着一台扮成号码公司的 Asterisk 把每种电话打过，才送到生产机（`.github/workflows/phone-line.yml`）；它向外登录号码公司，本机以外连不到它的控制口。差：听说那一头还没放上 Modal，Asterisk 等有了号码再装到生产机，还没接任何入口，由编码线程做 | 2027-01-06 |
 | 2 | 没做 | 号码没办。差考试全过和 Brastel 的书面答复；两件都成立才请 Andy 办，由编码线程跟 | 2027-01-06 |
 | 3 | 没做 | 主对话起草、程序到你给的网页上核对号码、把会说的和能答应的写成一张卡、你点头才排上，写好了（`apps/agent-service/src/production-phone-call-tool.ts`）。眼下是现有批准卡里的文字；能改时间、照原型排版的卡由编码线程在 App 里做 | 2027-01-06 |
 | 4 | 没做 | 开场白由程序放、模型改不了，写好了（`packages/application/src/services/phone-call-conversation.ts`）。店家说不接 AI 电话，就道歉挂断并记住这家，以后不再打（`packages/application/src/services/phone-call-desk.ts`）。差：还没接到真的通话上，由编码线程做 | 2027-01-06 |
