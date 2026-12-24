@@ -21,6 +21,11 @@ public struct BrowserSight: Sendable, Equatable {
         }
     }
 
+    public enum Shape: String, Sendable, Equatable {
+        case phone
+        case desk
+    }
+
     public let phase: Phase
     public let site: String
     public let waited: TimeInterval
@@ -28,8 +33,10 @@ public struct BrowserSight: Sendable, Equatable {
     public let slowAfter: TimeInterval?
     public let why: String?
     public let loading: Loading?
+    public let shape: Shape?
+    public let himawariWaits: Bool
 
-    public init(phase: Phase, site: String = "", waited: TimeInterval = 0, attempt: Int = 1, slowAfter: TimeInterval? = nil, why: String? = nil, loading: Loading? = nil) {
+    public init(phase: Phase, site: String = "", waited: TimeInterval = 0, attempt: Int = 1, slowAfter: TimeInterval? = nil, why: String? = nil, loading: Loading? = nil, shape: Shape? = nil, himawariWaits: Bool = false) {
         self.phase = phase
         self.site = site
         self.waited = waited
@@ -37,6 +44,8 @@ public struct BrowserSight: Sendable, Equatable {
         self.slowAfter = slowAfter
         self.why = why
         self.loading = loading
+        self.shape = shape
+        self.himawariWaits = himawariWaits
     }
 
     public var hasPicture: Bool {
@@ -58,7 +67,9 @@ public struct BrowserSight: Sendable, Equatable {
             attempt: object["attempt"] as? Int ?? 1,
             slowAfter: seconds(object["slowMs"]),
             why: object["why"] as? String,
-            loading: loading.map { Loading(site: $0["site"] as? String ?? "", waited: seconds($0["ms"]) ?? 0) }
+            loading: loading.map { Loading(site: $0["site"] as? String ?? "", waited: seconds($0["ms"]) ?? 0) },
+            shape: (object["shape"] as? String).flatMap(Shape.init(rawValue:)),
+            himawariWaits: object["himawariWaits"] as? Bool ?? false
         )
     }
 

@@ -6,6 +6,7 @@ import type {
   CancelCoordinatedRunInput,
   DurableMemoryService,
   MemoryExtractionAuditRecord,
+  OwnerScreenBook,
   OwnerTimeZoneBook,
   PayloadProtectionRequest,
   ThreadCreateInput,
@@ -325,6 +326,7 @@ export interface ProductionHttpCompositionSecretSources {
 
 export interface ProductionHttpCompositionOptions {
   readonly ownerTimeZone: OwnerTimeZoneBook;
+  readonly ownerScreens?: OwnerScreenBook;
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly listenUnixSocketPath?: string;
   readonly computer?: Pick<ProductionComputerTools, "placeFile" | "dataPack">;
@@ -2025,6 +2027,7 @@ export async function createProductionHttpComposition(
         : {}),
       perception,
       timeZones: options.ownerTimeZone,
+      ...(options.ownerScreens ? { screens: options.ownerScreens } : {}),
       ...(options.deviceNotifications
         ? {
             notifications: {
