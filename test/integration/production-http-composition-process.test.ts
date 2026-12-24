@@ -3119,6 +3119,9 @@ async function openOwnerComputer() {
       dropDraftChange: async () => ({ dropped: false }),
       readDraftChange: async () => ({ content: null, truncated: false }),
       readDraftNews: async () => ({ latest: [], waiting: [] }),
+      inspectTrialDraft: async () => ({ changes: [], truncated: false }),
+      readTrialDraftFile: async () => ({ content: null, truncated: false }),
+      dropTrialDraft: async () => ({ dropped: false }),
     },
     socketPath,
   );

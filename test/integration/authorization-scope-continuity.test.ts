@@ -13,6 +13,10 @@ import { afterEach, expect, it } from "vitest";
 import { executeProductionCodingRequest } from "../../apps/agent-service/src/production-coding-workflow.js";
 import { createProductionFileReadServices } from "../../apps/agent-service/src/production-file-read-services.js";
 import type { FileReadExecutionContext } from "../../apps/agent-service/src/production-file-read-workflow.js";
+import {
+  OFFLINE_CODING_NETWORK,
+  WorkspaceAutoAuthorization,
+} from "../../apps/agent-service/src/workspace-auto-authorization.js";
 import { codingAuthorizationScope } from "../fixtures/coding-authorization-scope.js";
 import {
   AGENT_ID,
@@ -26,7 +30,10 @@ const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close();
 });
-async function fixture(operation: "read" | "write" = "read") {
+async function fixture(
+  operation: "read" | "write" = "read",
+  options: { readonly inTrial?: (runId: string) => Promise<boolean> } = {},
+) {
   const f = await codingAuthorizationScope(operation);
   cleanups.push(f.close);
   const config = parseProductConfiguration(
@@ -43,25 +50,37 @@ async function fixture(operation: "read" | "write" = "read") {
   const executed: { toolCallId: string; parameters: Readonly<Record<string, unknown>> }[] = [];
   let seq = 0;
   const ids = { next: (prefix: string) => `${prefix}:scope:${++seq}` };
-  const services = createProductionFileReadServices({
-    configuration: {
-      ...config,
-      ownerId: OWNER_ID,
-      agentId: AGENT_ID,
-      modelDescriptors: [f.model],
-      runPolicy: {
-        ...config.runPolicy,
-        coding: {
-          hostId: f.directory.hostId,
-          workerInstanceId: SERVICE_AUTHORITY.workerInstanceId,
-          grantId: f.directory.id,
-          capabilityRef: f.capabilityRef,
-          capabilityVersion: f.capabilityVersion,
-          maximumBytes: 4096,
-          enabledTools: [operation],
-        },
+  const configuration = {
+    ...config,
+    ownerId: OWNER_ID,
+    agentId: AGENT_ID,
+    modelDescriptors: [f.model],
+    runPolicy: {
+      ...config.runPolicy,
+      coding: {
+        hostId: f.directory.hostId,
+        workerInstanceId: SERVICE_AUTHORITY.workerInstanceId,
+        grantId: f.directory.id,
+        capabilityRef: f.capabilityRef,
+        capabilityVersion: f.capabilityVersion,
+        maximumBytes: 4096,
+        enabledTools: [operation],
+        ...(options.inTrial ? { approval: "ask" as const } : {}),
       },
     },
+  };
+  const trialDrafts = new WorkspaceAutoAuthorization({
+    configuration,
+    repository: f.repository,
+    clock,
+    ids,
+    network: OFFLINE_CODING_NETWORK,
+    use: "trial_draft",
+  });
+  if (options.inTrial) await trialDrafts.sync(SERVICE_AUTHORITY.lease);
+  const services = createProductionFileReadServices({
+    configuration,
+    ...(options.inTrial ? { trialDrafts, inTrial: options.inTrial } : {}),
     repository: f.repository,
     authority: () => SERVICE_AUTHORITY,
     clock,
@@ -228,9 +247,8 @@ it("does not reuse a safe scope for a different resource, version, recipient, co
   ).toMatchObject({ uses: 0 });
 });
 
-it("binds a real coding approval to exact content and keeps changed content unapproved", async () => {
-  const f = await fixture("write");
-  const run = async (toolCallId: string, content: string) => {
+const writeRunner =
+  (f: Awaited<ReturnType<typeof fixture>>) => async (toolCallId: string, content: string) => {
     const call = {
       ...f.call,
       toolCallId,
@@ -261,6 +279,44 @@ it("binds a real coding approval to exact content and keeps changed content unap
       result: await executeProductionCodingRequest(call, "write", f.services, ctx),
     };
   };
+
+it("[ADR-0369] 试跑写的是副本，主人设成“写文件要先问”也直接写；反向：同样的设置，普通运行照样先问", async () => {
+  let trial = true;
+  const f = await fixture("write", { inTrial: async () => trial });
+  const run = writeRunner(f);
+  const askedBefore = (await f.store.listApprovals(OWNER_ID, AGENT_ID)).filter(
+    ({ status }) => status === "pending",
+  ).length;
+  expect((await run("in-trial", "draft")).result.outcome).toBe("succeeded");
+  expect(f.executed.map(({ toolCallId }) => toolCallId)).toEqual(["in-trial"]);
+  trial = false;
+  expect((await run("ordinary", "draft")).result.outcome).toBe("awaiting_approval");
+  expect(f.executed).toHaveLength(1);
+  expect(
+    (await f.store.listApprovals(OWNER_ID, AGENT_ID)).filter(({ status }) => status === "pending"),
+  ).toHaveLength(askedBefore + 1);
+});
+
+it("[ADR-0369] 试跑里本来要问主人的动作直接拒绝，不留等人点的同意卡", async () => {
+  let trial = true;
+  const f = await fixture("read", { inTrial: async () => trial });
+  const pending = async () =>
+    (await f.store.listApprovals(OWNER_ID, AGENT_ID)).filter(({ status }) => status === "pending")
+      .length;
+  const before = await pending();
+  expect(await f.services.authorize(f.action("needs-owner"))).toMatchObject({
+    decision: "DENY",
+    reasonCode: "approval_not_asked",
+  });
+  expect(await pending()).toBe(before);
+  trial = false;
+  expect(await f.services.authorize(f.action("needs-owner"))).toMatchObject({ decision: "ASK" });
+  expect(await pending()).toBe(before + 1);
+});
+
+it("binds a real coding approval to exact content and keeps changed content unapproved", async () => {
+  const f = await fixture("write");
+  const run = writeRunner(f);
   const first = await run("original", "first content");
   expect(first.result.outcome).toBe("awaiting_approval");
   const pending = await f.store.listApprovals(OWNER_ID, AGENT_ID);

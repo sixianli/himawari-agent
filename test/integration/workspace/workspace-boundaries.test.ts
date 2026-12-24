@@ -146,6 +146,8 @@ it("lets the Agent reach each owner's computer only through the computer client"
     "UserComputerError",
     "decodeProjectLine",
     "encodeProjectLine",
+    "isTrialDraft",
     "readLine",
+    "trialDraft",
   ]);
 });
