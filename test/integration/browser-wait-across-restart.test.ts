@@ -14,6 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { ProcessBrowserMemory } from "../../apps/agent-service/src/production-browser-memory.ts";
 import {
   BROWSER_CAPABILITY_REF,
+  deviceBrowser,
   ProductionBrowserTools,
   type ProductionBrowserToolsOptions,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
@@ -157,20 +158,33 @@ async function open(
     answers: ["办好了"],
     systemClock: true,
     tools: (parts) => {
-      running.browser = browserTools({ memory: parts.browserMemory, ...options(parts) });
+      running.browser = browserTools({
+        memory: parts.browserMemory,
+        leftHandOvers: parts.leftHandOvers,
+        ...options(parts),
+      });
       return { browser: running.browser };
     },
   });
   closers.push(() => service.close());
-  return { service };
+  return {
+    service,
+    signInFromPhone: (values: Record<string, string>) =>
+      deviceBrowser({
+        ownerId: service.ownerId,
+        agentId: service.agentId,
+        threads: { threadVisible: async ({ threadId }) => threadId === service.threadId },
+        tools: running.browser as ProductionBrowserTools,
+      }).signIn({ threadId: service.threadId, values }),
+  };
 }
 
 describe("a browser step that waits for the owner survives a new version taking over", () => {
   it(
-    "leaves the hand-over card for the owner through two restarts while the round itself is over",
+    "keeps the hand-over card through two restarts and still takes the login typed on the phone",
     async () => {
       const { username, password } = loginRefs;
-      const { service } = await open([
+      const { service, signInFromPhone } = await open([
         [
           browserCall("hand", {
             action: "hand_over",
@@ -184,9 +198,15 @@ describe("a browser step that waits for the owner survives a new version taking 
       const [card] = await service.waitingCards();
       expect(card?.display?.handOver?.url).toBe(`${SIGN_IN_SITE}/login`);
       expect(await service.statusOf(runId)).toBe("completed");
+      const before = site.signIns();
       await service.restart();
       await service.restart();
       expect((await service.waitingCards()).map(({ id }) => id)).toEqual([card?.id]);
+      expect(await signInFromPhone(site.login)).toMatchObject({
+        kind: "filled",
+        filled: ["username", "password"],
+      });
+      expect(site.signIns()).toBe(before + 1);
       await service.answer(card, true);
       await service.pump();
       expect(service.failures).toEqual([]);
