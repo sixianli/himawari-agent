@@ -41,8 +41,10 @@ import {
   draftStoreRoot,
   dropPendingChange,
   hasPendingChanges,
+  inspectDraft,
   mountDraft,
   prepareDraftStore,
+  readDraftFile,
   readPendingFile,
   refreshDraft,
   releaseDraftStore,
@@ -105,6 +107,7 @@ import {
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
   computerCommandUnknown,
+  isTrialDraft,
   type ProjectLineLimit,
   USER_COMPUTER_KINDS,
   type UserComputerAttachInput,
@@ -118,6 +121,7 @@ import {
   type UserComputerDraftNews,
   type UserComputerDraftNewsInput,
   type UserComputerDraftPathInput,
+  type UserComputerDraftReport,
   type UserComputerDraftSettleResult,
   type UserComputerDrafts,
   UserComputerError,
@@ -136,6 +140,9 @@ import {
   type UserComputerStatus,
   type UserComputerStopInput,
   type UserComputers,
+  type UserComputerTrialDraftChanges,
+  type UserComputerTrialDraftInput,
+  type UserComputerTrialDrafts,
   type UserComputerWorkspaces,
 } from "./types.ts";
 
@@ -472,6 +479,7 @@ export class UserComputerManager
     UserComputerWorkspaces,
     UserComputerLiveViews,
     UserComputerDrafts,
+    UserComputerTrialDrafts,
     UserComputerCommands,
     UserComputerProjects,
     UserComputerDoors,
@@ -990,6 +998,67 @@ export class UserComputerManager
     });
   }
 
+  async inspectTrialDraft(
+    input: UserComputerTrialDraftInput & { readonly report: UserComputerDraftReport },
+  ): Promise<UserComputerTrialDraftChanges> {
+    this.validateReport(input.report);
+    return this.onTrialDraft(input, async (key, paths, ownerKey) => {
+      await this.command(["container", "rm", "--force", computerNames(key).container]);
+      await this.openDraft(ownerKey, input.draft, false, undefined);
+      return inspectDraft({
+        lower: (await this.prepareDisk(ownerKey)).home,
+        paths,
+        report: input.report,
+      });
+    }).then((changes) => changes ?? { changes: [], truncated: false });
+  }
+
+  async readTrialDraftFile(
+    input: UserComputerDraftPathInput & { readonly maxBytes: number },
+  ): Promise<UserComputerDraftFile> {
+    if (!Number.isSafeInteger(input.maxBytes) || input.maxBytes < 0)
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "maxBytes");
+    return this.onTrialDraft(input, (_key, paths) =>
+      readDraftFile({
+        paths,
+        scope: input.scope,
+        path: input.path,
+        maxBytes: input.maxBytes,
+      }),
+    ).then((file) => file ?? { content: null, truncated: false });
+  }
+
+  async dropTrialDraft(input: UserComputerTrialDraftInput): Promise<{ readonly dropped: boolean }> {
+    return this.onTrialDraft(input, async (key, paths) => {
+      await this.discardDraft(key, paths);
+      return { dropped: true };
+    }).then((dropped) => dropped ?? { dropped: false });
+  }
+
+  private async onTrialDraft<T>(
+    input: UserComputerTrialDraftInput,
+    act: (key: string, paths: DraftPaths, ownerKey: string) => Promise<T>,
+  ): Promise<T | undefined> {
+    if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
+    if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
+    if (!isTrialDraft(input.draft) || input.draft.includes("\0"))
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draft");
+    const ownerKey = computerOwnerKey(input.ownerId);
+    const key = computerDraftKey(input.ownerId, input.draft);
+    const paths = draftPaths(this.config.stateDirectory, ownerKey, draftKey(input.draft));
+    return this.withLock(this.entry(key), async () => {
+      if (!(await draftExists(paths))) return undefined;
+      return act(key, paths, ownerKey).catch((cause: unknown) => {
+        if (cause instanceof UserComputerError) throw cause;
+        throw new UserComputerError(
+          "COMPUTER_DRAFT_FAILED",
+          `处理试跑的草稿失败：${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+      });
+    });
+  }
+
   async applyDraftChange(
     input: UserComputerDraftPathInput & { readonly hashLimitBytes: number },
   ): Promise<UserComputerDraftApplyResult> {
@@ -1066,13 +1135,9 @@ export class UserComputerManager
     for (const name of ["draft", "settleId"] as const)
       if (typeof input[name] !== "string" || input[name] === "" || input[name].includes("\0"))
         throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
-    const report = input.report;
-    if (
-      !reportsPaths(report) ||
-      !Number.isSafeInteger(report.hashLimitBytes) ||
-      report.hashLimitBytes < 0
-    )
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "report");
+    if (isTrialDraft(input.draft))
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "试跑的草稿不收进真文件");
+    this.validateReport(input.report);
     const hold = input.hold;
     if (
       hold !== undefined &&
@@ -1088,6 +1153,15 @@ export class UserComputerManager
         ))
     )
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", "hold");
+  }
+
+  private validateReport(report: UserComputerDraftReport) {
+    if (
+      !reportsPaths(report) ||
+      !Number.isSafeInteger(report.hashLimitBytes) ||
+      report.hashLimitBytes < 0
+    )
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "report");
   }
 
   private async openDraft(

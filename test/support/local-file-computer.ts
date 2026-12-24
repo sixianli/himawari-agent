@@ -7,6 +7,7 @@ import {
   type UserComputerDrafts,
   type UserComputerExecInput,
   type UserComputers,
+  type UserComputerTrialDrafts,
   type UserComputerWorkspaces,
 } from "@himawari-agent/runtime-sandbox/computers";
 import {
@@ -81,7 +82,13 @@ export async function localFileComputer(at: string) {
     applyDraftChange: unused,
     dropDraftChange: unused,
     readDraftChange: unused,
-  } as unknown as UserComputers & UserComputerWorkspaces & UserComputerDrafts;
+    inspectTrialDraft: unused,
+    readTrialDraftFile: unused,
+    dropTrialDraft: unused,
+  } as unknown as UserComputers &
+    UserComputerWorkspaces &
+    UserComputerDrafts &
+    UserComputerTrialDrafts;
   const workspace = path.join(lower, "workspace");
   return {
     computers,

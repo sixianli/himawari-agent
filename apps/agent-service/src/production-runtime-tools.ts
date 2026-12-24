@@ -313,6 +313,7 @@ import {
   productionToolActionRegistry,
   WEB_SEND_CAPABILITY_REF,
 } from "./production-tool-actions.js";
+import type { ProductionTrials } from "./production-trials.js";
 import {
   type ProductionVaultTools,
   VaultToolInputError,
@@ -929,6 +930,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly settings?: Pick<ProductionSettingsTools, "run">;
   readonly skills?: Pick<ProductionSkillTools, "run">;
   readonly skillWriter?: Pick<ProductionSkillWriter, "run">;
+  readonly trials?: Pick<ProductionTrials, "of" | "recordAction">;
   readonly runSessionId?: (runId: RuntimeRequest["runId"]) => Promise<string | undefined>;
   readonly toolActions?: ToolActionRegistry;
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
@@ -1354,11 +1356,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return;
     }
     const { runId } = invocation;
-    if (workspace.writes)
+    const draftOnly = (await this.#options.trials?.of(runId)) !== undefined;
+    if (workspace.writes && !draftOnly)
       for (const origin of originsOf(await marker.read(runId)))
         await marker.markWorkspace(workspace.grantId, runId, origin);
     if (workspace.command && this.#commandReachesNetwork()) {
-      await marker.markWorkspace(workspace.grantId, runId, "bash");
+      if (!draftOnly) await marker.markWorkspace(workspace.grantId, runId, "bash");
       await marker.mark(runId, "bash");
     }
     if (workspace.readsResult)
@@ -1487,6 +1490,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.authorization !== "owner_scope") return undefined;
     const ownerScope = this.#options.ownerScope;
     return async (extras) => {
+      const trial = await this.#options.trials?.of(invocation.runId);
+      if (trial)
+        return row.ownThreadOnly || this.#background?.manages(invocation)
+          ? undefined
+          : this.#options.trials?.recordAction(trial, invocation, row, extras);
       if (!ownerScope) reject();
       let permission: PermissionDecision;
       try {
@@ -2869,6 +2877,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const tellFirst =
       options.tellFirst && !this.#options.quietRun?.(value.runId) ? new TellFirst() : undefined;
     signal?.throwIfAborted();
+    const held = await this.#heldInTrial(value);
+    if (held) return held;
     const invocation = takeActionReason(this.#registry, await this.#taskStart(value));
     signal?.throwIfAborted();
     try {
@@ -3071,6 +3081,25 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return earlier.verdict === verdict ? record : earlier;
     }
     return (await this.#outboundCheck(invocation, key)) ?? record;
+  }
+
+  async #heldInTrial(
+    invocation: RuntimeToolInvocation,
+  ): Promise<RuntimeToolExecutionResult | undefined> {
+    const trials = this.#options.trials;
+    const trial = await trials?.of(invocation.runId);
+    if (!trials || !trial) return undefined;
+    const named = this.#codingTool(invocation);
+    const row = named
+      ? this.#registry.forTool(named)
+      : this.#registry.forCapability(invocation.capabilityRef);
+    const governed =
+      row !== undefined &&
+      invocation.capabilityHandleRef === null &&
+      invocation.capabilityRef !== "execution.task.start";
+    if (governed) return undefined;
+    await this.#options.assertRunActive(invocation.runId);
+    return trials.recordAction(trial, invocation, row);
   }
 
   async #commandDeadline(

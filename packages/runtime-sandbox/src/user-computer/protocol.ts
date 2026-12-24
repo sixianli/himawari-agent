@@ -15,6 +15,7 @@ import {
   readLine,
   type SeedRequest,
   type StopRequest,
+  type TrialDraftRequest,
 } from "./client.ts";
 import type { EgressReviewChannel } from "./egress-review.ts";
 import { eachLine } from "./line-stream.ts";
@@ -27,6 +28,7 @@ import {
   type UserComputerDraftInput,
   type UserComputerDraftNewsInput,
   type UserComputerDraftPathInput,
+  type UserComputerDraftReport,
   type UserComputerDrafts,
   UserComputerError,
   type UserComputerExecResult,
@@ -36,6 +38,8 @@ import {
   type UserComputerRoomInput,
   type UserComputerSeedInput,
   type UserComputers,
+  type UserComputerTrialDraftInput,
+  type UserComputerTrialDrafts,
   type UserComputerWorkspaces,
 } from "./types.ts";
 
@@ -52,6 +56,7 @@ async function answer(
   computers: UserComputers &
     UserComputerWorkspaces &
     UserComputerDrafts &
+    UserComputerTrialDrafts &
     Partial<UserComputerCommands & UserComputerProjects & UserComputerRoom>,
   input: unknown,
   signal: AbortSignal,
@@ -65,6 +70,7 @@ async function answer(
     | DraftRequest
     | DraftNewsRequest
     | DraftChangeRequest
+    | TrialDraftRequest
     | ProjectRequest
     | RoomRequest
   >;
@@ -92,6 +98,16 @@ async function answer(
     await computers.stopCommand(request.params as StopRequest["params"]);
     return { stopped: true };
   }
+  if (request.method === "inspect-trial")
+    return computers.inspectTrialDraft(
+      request.params as UserComputerTrialDraftInput & { readonly report: UserComputerDraftReport },
+    );
+  if (request.method === "read-trial")
+    return computers.readTrialDraftFile(
+      request.params as UserComputerDraftPathInput & { readonly maxBytes: number },
+    );
+  if (request.method === "drop-trial")
+    return computers.dropTrialDraft(request.params as UserComputerTrialDraftInput);
   if (request.method === "keep-line" && computers.keepProjectLine)
     return computers.keepProjectLine(request.params as ProjectLine);
   if (request.method === "limit-line" && computers.limitProjectLine)
@@ -196,6 +212,7 @@ export function serveUserComputers(
   computers: UserComputers &
     UserComputerWorkspaces &
     UserComputerDrafts &
+    UserComputerTrialDrafts &
     Partial<
       UserComputerLiveViews &
         UserComputerCommands &

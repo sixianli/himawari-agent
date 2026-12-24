@@ -295,6 +295,7 @@ import {
   ProductionTimerControl,
   type TimerReminders,
 } from "./production-timer-control.js";
+import type { ProductionTrials } from "./production-trials.js";
 import type { ProductionUntoldResults } from "./production-untold-results.js";
 import { cancellingWithCards } from "./production-waiting-cards.js";
 import { WebPushPresence } from "./production-web-push.js";
@@ -472,6 +473,7 @@ export interface ProductionHttpCompositionOptions {
       readonly reminders?: ProductionReminderInbox;
       readonly reviews?: ProductionReviews;
       readonly owed?: ProductionOwed;
+      readonly trials?: Pick<ProductionTrials, "registerSource" | "attach" | "wake">;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<
@@ -1520,6 +1522,12 @@ export async function createProductionHttpComposition(
         : {}),
     });
     subthreads.startTimers();
+  }
+  const trials = mainThreadInbox?.trials;
+  if (trials) {
+    trials.registerSource(inbox.inbox.sources);
+    trials.attach(inbox.inbox);
+    trials.wake();
   }
   if (options.proactive) {
     inbox.inbox.sources.register({

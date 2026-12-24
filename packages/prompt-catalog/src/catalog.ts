@@ -23,6 +23,7 @@ import * as sitePostEntries from "./site-post.js";
 import * as skillsEntries from "./skills.js";
 import * as subthreadsEntries from "./subthreads.js";
 import * as toolsEntries from "./tools.js";
+import * as trialsEntries from "./trials.js";
 import * as viewEntries from "./view.js";
 import * as voiceEntries from "./voice.js";
 
@@ -64,6 +65,7 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(skillsEntries),
         ...Object.values(subthreadsEntries),
         ...Object.values(toolsEntries),
+        ...Object.values(trialsEntries),
         ...Object.values(viewEntries),
       ] as unknown[]
     )

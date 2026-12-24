@@ -18,6 +18,7 @@ import {
   type UserComputerDraftNews,
   type UserComputerDraftNewsInput,
   type UserComputerDraftPathInput,
+  type UserComputerDraftReport,
   type UserComputerDraftSettleResult,
   type UserComputerDrafts,
   UserComputerError,
@@ -33,6 +34,9 @@ import {
   type UserComputerSeedResult,
   type UserComputerStopInput,
   type UserComputers,
+  type UserComputerTrialDraftChanges,
+  type UserComputerTrialDraftInput,
+  type UserComputerTrialDrafts,
   type UserComputerWorkspaces,
 } from "./types.ts";
 
@@ -67,9 +71,11 @@ export {
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
   COMPUTER_WORKSPACE,
+  isTrialDraft,
   PROJECT_DOOR_PORT,
   PROJECT_PROGRAM,
   type ProjectLineLimit,
+  trialDraft,
   UNSAVED_COPIES_DIRECTORY,
   USER_COMPUTER_REQUEST_BYTES,
   type UserComputerAttachInput,
@@ -103,6 +109,10 @@ export {
   type UserComputerSeedResult,
   type UserComputerStopInput,
   type UserComputers,
+  type UserComputerTrialDraftChange,
+  type UserComputerTrialDraftChanges,
+  type UserComputerTrialDraftInput,
+  type UserComputerTrialDrafts,
   type UserComputerWorkspaces,
 } from "./types.ts";
 
@@ -173,6 +183,17 @@ export type DraftChangeRequest =
       readonly params: UserComputerDraftPathInput & { readonly maxBytes: number };
     };
 
+export type TrialDraftRequest =
+  | {
+      readonly method: "inspect-trial";
+      readonly params: UserComputerTrialDraftInput & { readonly report: UserComputerDraftReport };
+    }
+  | {
+      readonly method: "read-trial";
+      readonly params: UserComputerDraftPathInput & { readonly maxBytes: number };
+    }
+  | { readonly method: "drop-trial"; readonly params: UserComputerTrialDraftInput };
+
 export interface StopResult {
   readonly stopped: true;
 }
@@ -185,6 +206,7 @@ export interface DraftNewsRequest {
 export type DraftChangeResult =
   | UserComputerDraftNews
   | UserComputerDraftApplyResult
+  | UserComputerTrialDraftChanges
   | { readonly dropped: boolean }
   | UserComputerDraftFile;
 
@@ -316,6 +338,7 @@ export class UserComputerClient
     UserComputers,
     UserComputerWorkspaces,
     UserComputerDrafts,
+    UserComputerTrialDrafts,
     UserComputerCommands,
     UserComputerProjects,
     UserComputerRoom
@@ -561,6 +584,27 @@ export class UserComputerClient
     return (await this.call({ method: "read-change", params: input })) as UserComputerDraftFile;
   }
 
+  async inspectTrialDraft(
+    input: UserComputerTrialDraftInput & { readonly report: UserComputerDraftReport },
+  ): Promise<UserComputerTrialDraftChanges> {
+    return (await this.call({
+      method: "inspect-trial",
+      params: input,
+    })) as UserComputerTrialDraftChanges;
+  }
+
+  async readTrialDraftFile(
+    input: UserComputerDraftPathInput & { readonly maxBytes: number },
+  ): Promise<UserComputerDraftFile> {
+    return (await this.call({ method: "read-trial", params: input })) as UserComputerDraftFile;
+  }
+
+  async dropTrialDraft(input: UserComputerTrialDraftInput): Promise<{ readonly dropped: boolean }> {
+    return (await this.call({ method: "drop-trial", params: input })) as {
+      readonly dropped: boolean;
+    };
+  }
+
   async keepProjectLine(line: ProjectLine): Promise<{ readonly kept: boolean }> {
     return (await this.call({ method: "keep-line", params: line })) as { readonly kept: boolean };
   }
@@ -605,6 +649,7 @@ export class UserComputerClient
       | DraftRequest
       | DraftNewsRequest
       | DraftChangeRequest
+      | TrialDraftRequest
       | ProjectRequest
       | RoomRequest,
     signal?: AbortSignal,

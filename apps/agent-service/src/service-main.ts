@@ -37,6 +37,7 @@ import {
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
   RemoteExecutionBackend,
+  RUN_LOG_RETENTION_DAYS,
   RuleReviewService,
   RunAccountReader,
   RunLogRetentionService,
@@ -352,6 +353,7 @@ import { ProductionThreadTasks } from "./production-thread-tasks.js";
 import { followOwnerTimeZone } from "./production-time-zone-inbox.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
+import { ProductionTrials } from "./production-trials.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionUntoldResults } from "./production-untold-results.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
@@ -1045,6 +1047,7 @@ export async function startTenantRuntime(
   let reminderInbox: ProductionReminderInbox | undefined;
   let reviews: ProductionReviews | undefined;
   let owedThings: ProductionOwed | undefined;
+  let trials: ProductionTrials | undefined;
   let timerSubthreads: ProductionSubthreads | undefined;
   let applePush: ProductionApplePush | undefined;
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
@@ -1135,6 +1138,11 @@ export async function startTenantRuntime(
     name: "subthread-timers",
     stopAccepting: () => timerSubthreads?.stopTimers(),
     close: () => undefined,
+  });
+  lifecycle.register({
+    name: "trials",
+    stopAccepting: () => trials?.stopAccepting(),
+    close: () => trials?.close(),
   });
   lifecycle.register({
     name: "sensitive-interceptions",
@@ -1719,6 +1727,18 @@ export async function startTenantRuntime(
           })
         : undefined;
     if (workspaceAuto) await workspaceAuto.sync(invocationAuthority().lease);
+    const trialDrafts =
+      workspaceNetwork && configuration.runPolicy?.coding
+        ? new WorkspaceAutoAuthorization({
+            configuration,
+            repository,
+            clock,
+            ids,
+            network: workspaceNetwork,
+            use: "trial_draft",
+          })
+        : undefined;
+    if (trialDrafts) await trialDrafts.sync(invocationAuthority().lease);
     writeStartupStep(output, "workspace-synced");
     const hostWeb = createConfiguredHostWeb({
       runPolicy: configuration.runPolicy,
@@ -1726,7 +1746,9 @@ export async function startTenantRuntime(
       onReadFailed: (failure) =>
         writeServiceDiagnostic(errorOutput, { component: "agent-service", ...failure }),
     });
-    const computer = createConfiguredComputerTools(configuration);
+    const computer = createConfiguredComputerTools(configuration, {
+      draftOf: async (runId) => (await trials?.of(runId))?.draft ?? runId,
+    });
     let externalEgress: ReturnType<typeof createProductionModelEgress> | undefined;
     let approvalThreadTitle: ((threadId: string) => Promise<string | null>) | undefined;
     let fileChangeAsker: FileChangeAsker | undefined;
@@ -1753,6 +1775,8 @@ export async function startTenantRuntime(
       },
       ...(automaticReview ? { automaticReview } : {}),
       ...(workspaceAuto ? { workspaceAuto } : {}),
+      ...(trialDrafts ? { trialDrafts } : {}),
+      inTrial: async (runId) => (await trials?.of(runId)) !== undefined,
     });
     let workerSandboxSupport: SandboxExecutionSupport | undefined;
     const taskEnvironmentConfiguration = configuration.taskEnvironments;
@@ -2306,6 +2330,10 @@ export async function startTenantRuntime(
         protector: recallProtector,
         clock: { now: () => clock.now() },
         computer,
+        trials: {
+          skillIn: async (runId) => trials?.skillIn(runId),
+          noteSkillRead: async (runId) => trials?.noteSkillRead(runId),
+        },
         diagnostic: (event) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
       });
@@ -2799,6 +2827,13 @@ export async function startTenantRuntime(
         readCarried: (input) =>
           requireValue(repository).threadRepository().readCarriedOwnerWords(input),
       });
+      const subthreadCommands = new ThreadCommandService({
+        repository: repository.threadRepository(),
+        clock: { now: () => clock.now() },
+        authority: () => activeAuthority.authorityFence(),
+      });
+      const threadOfRun = async (runId: string) =>
+        (await runSources.read(runId as never))?.threadId;
       const subthreads: ProductionSubthreads = new ProductionSubthreads({
         account: (runId) => accounts.read(runId as never),
         ownerId: configuration.ownerId,
@@ -2810,11 +2845,7 @@ export async function startTenantRuntime(
               .readMain(configuration.ownerId, configuration.agentId),
         },
         threads: repository.threadRepository(),
-        commands: new ThreadCommandService({
-          repository: repository.threadRepository(),
-          clock: { now: () => clock.now() },
-          authority: () => activeAuthority.authorityFence(),
-        }),
+        commands: subthreadCommands,
         store: subthreadStore,
         tasks: threadTasks,
         externalContent,
@@ -2822,7 +2853,7 @@ export async function startTenantRuntime(
           passOn: (runId, words) => steering.passOn(runId, words),
           wakeRuns: () => runs?.loop.wakeup(),
         },
-        threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
+        threadOf: threadOfRun,
         payloads,
         protector,
         clock: { now: () => clock.now() },
@@ -2906,6 +2937,28 @@ export async function startTenantRuntime(
           })
         : undefined;
       if (projectWork) subthreads.attachProjects(projectWork);
+      trials = new ProductionTrials({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        store: repository.trials(),
+        subthreads,
+        subthreadStore,
+        commands: subthreadCommands,
+        threadOf: threadOfRun,
+        externalOrigins: async (threadId) =>
+          (await externalContent.readThread(threadId)).map(({ origin }) => origin),
+        payloads,
+        protector,
+        clock: { now: () => clock.now() },
+        ...(computer?.files ? { files: computer.files.trials } : {}),
+        onFailure: (step, error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "trial.failed",
+            step,
+            code: stableErrorCode(error),
+          }),
+      });
       void followOwnerTimeZone(
         ownerTimeZone,
         [() => reminderWriter.followOwnerTimeZone(), () => subthreads.followOwnerTimeZone()],
@@ -3107,6 +3160,7 @@ export async function startTenantRuntime(
         }),
         skills: skills.tools,
         skillWriter: skills.writer,
+        trials,
         vault: new ProductionVaultTools({
           scope: perceptionScope,
           list: (scope) => activeVault.listForModel(scope),
@@ -4387,6 +4441,11 @@ export async function startTenantRuntime(
               });
           }
           const swept = await runLogs.sweep();
+          await trials?.expire(
+            new Date(
+              Date.parse(clock.now()) - RUN_LOG_RETENTION_DAYS.normal * 86_400_000,
+            ).toISOString(),
+          );
           let reclaimedPages = 0;
           for (;;) {
             const reclaim = await activeRepository.reclaimFreePages(FREE_PAGES_PER_RECLAIM);
@@ -4929,7 +4988,8 @@ export async function startTenantRuntime(
             missedBoard: (threadId) => missedRecords.board(threadId),
             reviewBoard: (threadId) => requireValue(reviews).board(threadId),
             owedBoard: (threadId) => owed.board(threadId),
-            skillIndex: (contextWindow) => skills.book.indexText(contextWindow),
+            skillIndex: async (contextWindow, runId) =>
+              skills.book.indexText(contextWindow, await trials?.skillIn(runId)),
             runsInSubthread: async (runId) =>
               (await subthreads.conversation(runId))?.kind === "subthread",
           }),
@@ -5165,6 +5225,7 @@ export async function startTenantRuntime(
             ...(reminderInbox ? { reminders: reminderInbox } : {}),
             ...(reviews ? { reviews } : {}),
             owed,
+            ...(trials ? { trials } : {}),
             ...(perceptionInbox ? { perception: perceptionInbox } : {}),
             timerReminders: {
               writer: reminderWriter,
