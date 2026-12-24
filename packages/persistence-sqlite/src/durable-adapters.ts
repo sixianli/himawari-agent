@@ -55,6 +55,7 @@ import type {
   PerceptionStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
+  ProjectGithubStorePort,
   ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
@@ -1143,6 +1144,17 @@ export class SqliteDurableAdapters {
       resumeLine: (input) => this.context.write("project.resumeLine", input),
       listEndedRuns: (input) => this.context.read("project.listEndedRuns", input),
       markReported: (input) => this.context.write("project.markReported", input),
+    });
+  }
+
+  projectGithub(): ProjectGithubStorePort {
+    return Object.freeze<ProjectGithubStorePort>({
+      connect: (input) => this.context.write("projectGithub.connect", input),
+      repository: (input) => this.context.read("projectGithub.repository", input),
+      pulls: (input) => this.context.read("projectGithub.pulls", input),
+      savePull: (input) => this.context.write("projectGithub.savePull", input),
+      notify: (input) => this.context.write("projectGithub.notify", input),
+      listDue: (input) => this.context.read("projectGithub.listDue", input),
     });
   }
 

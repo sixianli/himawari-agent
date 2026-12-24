@@ -188,7 +188,7 @@ verified_at: "aa96d6e6"
 | 12 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「分得清回你的和自己跑的，可以只看一种、按最慢最贵排」 | |
 | 13 | 已做 | `apps/agent-service/test/developer-run-screens.unit.test.ts`「opens a run from the list and shows its question, answer, time split, waterfall, money and context」 | |
 | 14 | 已做 | `clients/apple/Tests/HimawariManageTests/DeveloperStoreTests.swift`「testTheRangeButtonNamesTheRangeThePageReallyCovers」 | |
-| 15 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0386] reads the developer page thresholds from the run policy, fills the ones left out and rejects unknown ones」 | |
+| 15 | 已做 | `packages/platform-node/test/developer-judgement-configuration.unit.test.ts`「[ADR-0386] reads the developer page thresholds from the run policy and fills the ones left out」 | |
 | 16 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「点得动的每一行打开都有东西，看不见内部代号」 | |
 | 17 | 没做 | 上线前的核对已做（见下面）；还差上线后在生产页面上读回一次，由 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606) 的线程做 | 2027-01-05 |
 
