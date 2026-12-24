@@ -2,8 +2,15 @@ import json
 import sys
 
 
-def problems(report):
+PICTURE_STEP = "click on the picture"
+
+
+def problems(report, pictures):
     found = []
+    if report["grants"]["pictures"] != pictures:
+        found.append(f"meant to run {'with' if pictures else 'without'} the screen recording permission, ran the other way")
+    if pictures and PICTURE_STEP not in [step["name"] for step in report["steps"]]:
+        found.append("never clicked on the picture")
     if report.get("problem"):
         found.append(f"stopped early: {report['problem']}")
     if not report["steps"]:
@@ -29,11 +36,12 @@ def problems(report):
 def main():
     with open(sys.argv[1]) as file:
         report = json.load(file)
-    found = problems(report)
+    pictures = {"yes": True, "no": False}[sys.argv[2]]
+    found = problems(report, pictures)
     for line in found:
         print(f"MAC_DRIVER_TRIAL_PROBLEM {line}")
     megabytes = report["memory"]["peakBytes"] / 1_000_000
-    print(f"MAC_DRIVER_TRIAL_{'FAILED' if found else 'PASSED'} steps={len(report['steps'])} peak_memory_mb={megabytes:.0f}")
+    print(f"MAC_DRIVER_TRIAL_{'FAILED' if found else 'PASSED'} pictures={sys.argv[2]} steps={len(report['steps'])} peak_memory_mb={megabytes:.0f}")
     return 1 if found else 0
 
 

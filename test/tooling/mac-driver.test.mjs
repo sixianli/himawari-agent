@@ -120,6 +120,7 @@ describe("操作 Mac 软件的引擎装进 App 之前先核对", () => {
 
 describe("试引擎的结论", () => {
   const good = {
+    grants: { pictures: false },
     steps: [{ app: "a", name: "type", passed: true, note: "" }],
     typing: {
       pressedOnKeyboard: 0,
@@ -131,17 +132,19 @@ describe("试引擎的结论", () => {
     pointerMovedWithoutTheMouse: false,
     memory: { peakBytes: 60_000_000, highestSeenBytes: 50_000_000, goneAfterStop: true },
   };
-  const judge = (name, changes) => {
+  const judge = (name, changes, pictures = "no") => {
     const file = path.join(work, `report-${name}.json`);
     writeFileSync(file, JSON.stringify({ ...good, ...changes }));
-    return spawnSync("python3", ["-I", path.join(scripts, "mac-driver-trial-verdict.py"), file], {
-      encoding: "utf8",
-    });
+    return spawnSync(
+      "python3",
+      ["-I", path.join(scripts, "mac-driver-trial-verdict.py"), file, pictures],
+      { encoding: "utf8" },
+    );
   };
 
   it("每一步都成、一个字没丢、停了就退出，才算过", () => {
     const result = judge("good", {});
-    expect(result.stdout).toContain("MAC_DRIVER_TRIAL_PASSED steps=1 peak_memory_mb=60");
+    expect(result.stdout).toContain("MAC_DRIVER_TRIAL_PASSED pictures=no steps=1 peak_memory_mb=60");
     expect(result.status).toBe(0);
   });
 
@@ -171,5 +174,24 @@ describe("试引擎的结论", () => {
     const result = judge(name, changes);
     expect(result.status).toBe(1);
     expect(result.stdout).toContain(reason);
+  });
+
+  it("[I-261224-fofh] 没给录屏权限和给了录屏权限各跑一遍，跑错了就不算过", () => {
+    const script = read("clients/apple/scripts/mac-driver-trial.sh");
+    const at = (line) => script.indexOf(`\n${line}\n`);
+    expect(at("allow kTCCServiceAccessibility")).toBeGreaterThan(0);
+    expect(at("try_it no without || failed=1")).toBeGreaterThan(
+      at("allow kTCCServiceAccessibility"),
+    );
+    expect(at("allow kTCCServiceScreenCapture")).toBeGreaterThan(
+      at("try_it no without || failed=1"),
+    );
+    expect(at("try_it yes with || failed=1")).toBeGreaterThan(at("allow kTCCServiceScreenCapture"));
+    const clicked = { app: "a", name: "click on the picture", passed: true, note: "" };
+    expect(judge("mixed", { grants: { pictures: true } }).stdout).toContain("ran the other way");
+    expect(judge("unclicked", { grants: { pictures: true } }, "yes").stdout).toContain(
+      "never clicked on the picture",
+    );
+    expect(judge("both", { grants: { pictures: true }, steps: [clicked] }, "yes").status).toBe(0);
   });
 });
