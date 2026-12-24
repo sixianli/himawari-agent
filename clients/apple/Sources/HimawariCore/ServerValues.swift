@@ -52,6 +52,10 @@ extension ExecutionRecordKind: LenientServerValue {
     public static var fallback: ExecutionRecordKind { .unrecognized }
 }
 
+extension ProcessLine.Doing.Activity: LenientServerValue {
+    public static var fallback: ProcessLine.Doing.Activity { .preparing }
+}
+
 extension ExecutionPhase: LenientServerValue {
     public static var fallback: ExecutionPhase { .unrecognized }
 }
