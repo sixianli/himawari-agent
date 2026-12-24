@@ -415,7 +415,7 @@ public enum DemoChatFixtures {
         var state = DemoChatState()
         let base = thread(osakaThreadId, title: "周五去大阪", updated: todayAt(14, 50), revision: 3 + removals, removal: removals)
         state.threads = [decode(base)]
-        state.details[osakaThreadId] = detail(base, messages: messages, runs: said.filter { !gone.contains($0.run) }.map { ($0.run, "completed") })
+        state.details[osakaThreadId] = detail(base, messages: messages, runs: said.enumerated().filter { !gone.contains($0.element.run) }.map { .done($0.element.run, for: "m\($0.offset * 2 + 1)") })
         state.texts = texts
         return state
     }
