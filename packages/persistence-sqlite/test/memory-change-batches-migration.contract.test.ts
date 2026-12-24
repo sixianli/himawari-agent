@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
 import { schemaCatalog } from "../src/schema-catalog.ts";
+import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const directories: string[] = [];
 const T0 = "2026-12-03T00:00:00.000Z";
@@ -18,8 +18,7 @@ afterEach(async () => {
 async function migrated() {
   const directory = await mkdtemp(path.join(tmpdir(), "himawari-batch-migration-"));
   directories.push(directory);
-  const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
