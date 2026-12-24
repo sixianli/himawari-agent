@@ -1239,6 +1239,16 @@ describe("[ADR-0373] 每套服务器测试只跑一次，所有作业同时开�
     );
   });
 
+  it("仓库里的 ci.yml 让 build 作业跑 static 略过的撤回测试，两边不会都不跑", () => {
+    const text = readFileSync(path.join(repositoryRoot, ".github/workflows/ci.yml"), "utf8");
+    const running = Object.entries(parse(text).jobs)
+      .filter(([, { steps }]) =>
+        steps.some(({ run }) => /run\.mjs --check .* --core-change-tests run$/u.test(run ?? "")),
+      )
+      .map(([id]) => id);
+    expect(running).toEqual(["build"]);
+  });
+
   it("仓库里的 ci.yml 照策略写：PR 上不起集成测试，候选上起齐每一片", () => {
     const text = readFileSync(path.join(repositoryRoot, ".github/workflows/ci.yml"), "utf8");
     const realLock = readJson(path.join(repositoryRoot, "ci/toolchain-lock.json"));
