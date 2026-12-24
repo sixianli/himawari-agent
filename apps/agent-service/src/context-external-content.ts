@@ -211,35 +211,62 @@ export class ContextExternalContent {
   }
 
   async read(runId: RunId): Promise<readonly ExternalContentSource[]> {
-    const found: ExternalContentSource[] = [];
+    const found = new Map<string, ExternalContentSource>();
     for (const scope of await this.#scopes(runId)) {
       const record = await this.#state.readScopedState(
         this.#configuration.ownerId,
         this.#configuration.agentId,
         externalContentKey(scope),
       );
-      found.push(...sourcesOf(record?.value));
+      for (const source of sourcesOf(record?.value))
+        if (!found.has(source.origin)) found.set(source.origin, source);
     }
-    return found;
+    return [...found.values()];
+  }
+
+  async readRun(runId: RunId): Promise<readonly ExternalContentSource[] | undefined> {
+    const record = await this.#state.readScopedState(
+      this.#configuration.ownerId,
+      this.#configuration.agentId,
+      externalContentKey({ threadId: null, runId }),
+    );
+    return record ? sourcesOf(record.value) : undefined;
+  }
+
+  async originsOfRuns(
+    runIds: readonly RunId[],
+    mainThreadId: string | undefined,
+  ): Promise<readonly string[]> {
+    const read = await Promise.all(
+      [...new Set(runIds)].map(async (runId) => {
+        const threadId = (await this.#source.read(runId))?.threadId ?? null;
+        const own =
+          threadId !== null && threadId === mainThreadId ? await this.readRun(runId) : undefined;
+        return own ?? (await this.read(runId));
+      }),
+    );
+    return originsOf(read.flat());
   }
 
   async markRunSource(runId: RunId): Promise<readonly string[]> {
+    await this.#enqueue(externalContentKey({ threadId: null, runId }), runId, null);
     const origin = externalEventOrigin(await this.#source.read(runId));
     if (origin !== null) await this.mark(runId, origin);
     return origin === null ? [] : [origin];
   }
 
   async mark(runId: RunId, origin: string): Promise<void> {
-    const [scope] = await this.#scopes(runId);
-    if (!scope) return;
-    await this.#enqueue(externalContentKey(scope), runId, origin);
+    for (const scope of await this.#scopes(runId))
+      await this.#enqueue(externalContentKey(scope), runId, origin);
   }
 
   async markThread(threadId: string, runId: RunId, origin: string): Promise<void> {
     await this.#enqueue(externalContentKey({ threadId, runId }), runId, origin);
+    if ((await this.#source.read(runId))?.threadId === threadId)
+      await this.#enqueue(externalContentKey({ threadId: null, runId }), runId, origin);
   }
 
-  async #enqueue(key: string, runId: RunId, origin: string): Promise<void> {
+  async #enqueue(key: string, runId: RunId, origin: string | null): Promise<void> {
     const previous = this.#pending.get(key) ?? Promise.resolve();
     const current = previous.catch(() => undefined).then(() => this.#write(key, runId, origin));
     this.#pending.set(key, current);
@@ -250,15 +277,20 @@ export class ContextExternalContent {
     }
   }
 
-  async #write(key: string, runId: RunId, origin: string): Promise<void> {
+  async #write(key: string, runId: RunId, origin: string | null): Promise<void> {
     const { ownerId, agentId } = this.#configuration;
     let lastError: unknown;
     for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
       const record = await this.#state.readScopedState(ownerId, agentId, key);
       const sources = sourcesOf(record?.value);
-      if (sources.some((source) => source.origin === origin)) return;
+      if (origin === null ? record : sources.some((source) => source.origin === origin)) return;
       const value = {
-        sources: [...sources, { origin, firstRunId: runId, firstSeenAt: this.#clock.now() }]
+        sources: [
+          ...sources,
+          ...(origin === null
+            ? []
+            : [{ origin, firstRunId: runId, firstSeenAt: this.#clock.now() }]),
+        ]
           .sort((left, right) => left.origin.localeCompare(right.origin, "en"))
           .map((source) => ({ ...source })),
       };

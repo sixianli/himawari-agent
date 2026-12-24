@@ -6,7 +6,7 @@ approved_version: "5c0e2912f0fa"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDCzXHTMuCuyCU1JozjvTpX"
 approved_at: "2026-12-23T11:52:35Z"
 approved_choice: "同意，20 件先跑一次"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -144,14 +144,14 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 代码写在分支上，还没开 PR；等 PR 1657 合入，由「照方案让 Himawari 把事情办到底」线程开第 1 个 PR | 2027-01-06 |
-| 2 | 没做 | 同上；判断模型等 ADR 0403 的公用件，用真实记录考过再打开 | 2027-01-06 |
-| 3 | 没做 | 同决定 1；打开要等决定 2 | 2027-01-06 |
-| 4 | 没做 | 同决定 1；打开要等决定 2 | 2027-01-06 |
-| 5 | 没做 | 同决定 1，不等判断模型，可以先上线 | 2027-01-06 |
+| 1 | 没做 | 代码在第 1 个 PR（1754），上线时先不开；用 Jev 把 51 种停法考过，再把 `runEnding`、`runProof` 写进生产配置。打开后先只记不催：核对照跑，只记下“会不会接着办”。攒 50 次不该接着办的真实停法（最多 5 天）逐条看过、一次都没看错，由「照方案让 Himawari 把事情办到底」线程打开配置 `runPolicy.runEndings.goOn` | 2027-01-06 |
+| 2 | 没做 | 同决定 1 | 2027-01-06 |
+| 3 | 没做 | 同决定 1 | 2027-01-06 |
+| 4 | 没做 | 同决定 1 | 2027-01-06 |
+| 5 | 已做 | `packages/runtime-pi/test/run-ending-review.compat.test.ts`「[ADR-0400] closes only the step that leads nowhere and lets the run finish another way」 | — |
 | 6 | 没做 | 还没写；等 PR 1551 合入，由「照方案让 Himawari 把事情办到底」线程开第 2 个 PR | 2027-01-06 |
-| 7 | 没做 | 同决定 1，不等判断模型，可以先上线 | 2027-01-06 |
-| 8 | 没做 | 同决定 1 | 2027-01-06 |
+| 7 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks it to try another way, do what needs no user, open what it made, and settle small choices」 | — |
+| 8 | 没做 | 每一轮怎么停的已经记进生产库，用运维查询 developer-numbers 能读；开发者页那一页等 PR 1606 合入、Andy 点头原型后做 | 2027-01-06 |
 | 9 | 没做 | 还没写；等 ADR 0369 的试跑合入，由「照方案让 Himawari 把事情办到底」线程开第 3 个 PR；只批了先跑一次 | 2027-01-06 |
 
 <a id="other-plans"></a>
@@ -164,7 +164,7 @@ flowchart LR
 | 办不到的先欠着（ADR 0377，[PR 1551](https://github.com/sixianli/himawari-agent/pull/1551)） | 差一样本事的，有了再回来问 | 本事有、工具一时坏了的 |
 | 长活（ADR 0369） | 到时限不掐断；独立验收；试跑 | 大件成品照用它的验收，不再另验一套 |
 | 新问题不等旧任务（[ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md)） | 你说新话时旧的让路 | 让路后的那一轮，停下前一样要看 |
-| 判断全部改用 Claude（[ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)，Andy 2026-12-23 23:17 JST 同意） | 用哪个模型判断、怎么接。决定 2 里写的 Jev 换成它选的 Claude | 问什么、什么时候问。换之前用真实记录重考 |
+| 判断全部改用 OpenCode Go 套餐里的 Jev（[ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)，Andy 2026-12-24 17:27 JST 同意） | 用哪个模型判断、怎么接。决定 2 里写的 Jev 指它选的 1.16 版 | 问什么、什么时候问。换之前用真实记录重考 |
 | 上线弄断等同意的事（[PR 1664](https://github.com/sixianli/himawari-agent/pull/1664)） | 换版本后能接上 | 不碰 |
 
 <a id="cost"></a>

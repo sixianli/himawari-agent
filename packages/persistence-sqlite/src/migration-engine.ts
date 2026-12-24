@@ -1401,9 +1401,12 @@ export function readSqliteRuntimeStatus(database: SqliteDatabase) {
   });
 }
 
+const INCREMENTAL_VACUUM = 2;
+
 export function openQualifiedDatabase(databasePath: string): SqliteDatabase {
   const database = new BetterSqlite3(path.resolve(databasePath));
-  database.pragma("auto_vacuum = INCREMENTAL");
+  if (Number(database.pragma("auto_vacuum", { simple: true })) !== INCREMENTAL_VACUUM)
+    database.pragma("auto_vacuum = INCREMENTAL");
   database.pragma("foreign_keys = ON");
   database.pragma("journal_mode = WAL");
   database.pragma("synchronous = FULL");

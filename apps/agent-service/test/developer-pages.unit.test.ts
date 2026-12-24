@@ -269,6 +269,38 @@ describe("[ADR-0386] 接应用办事", () => {
     });
   });
 
+  it("办的结果说不准时写“不知道办没办成”，不算成没办成；真没办成的分开数", async () => {
+    const unknown = world.scene();
+    unknown.action({ at: "2026-12-19T00:00:00.000Z", capability: FILE, state: "unknown" });
+    unknown.action({ at: "2026-12-19T01:00:00.000Z", capability: FILE, state: "unknown" });
+    const page = await unknown.read("errands");
+    expect(verdictOf(page)).toMatchObject({
+      judgement: "bad",
+      title: "改文件：不知道办没办成 2 次",
+    });
+    expect(shown(rowsUnder(page, "没办成，或不知道办没办成"))).toEqual([
+      ["改文件", "2 次", "不知道办没办成 2 次"],
+    ]);
+    const home = await unknown.read("home");
+    expect(blocksOf(home, "card")[0]?.rows.map((row) => row.title)).toContain(
+      "接应用办事：改文件不知道办没办成",
+    );
+
+    const both = world.scene();
+    both.action({ at: "2026-12-19T00:00:00.000Z", capability: FILE, state: "not_done" });
+    both.action({ at: "2026-12-19T01:00:00.000Z", capability: FILE, state: "unknown" });
+    expect(verdictOf(await both.read("errands"))).toMatchObject({
+      title: "改文件：没办成 1 次，不知道办没办成 1 次",
+    });
+
+    const once = world.scene();
+    once.action({ at: "2026-12-19T00:00:00.000Z", capability: FILE, state: "unknown" });
+    expect(verdictOf(await once.read("errands"))).toMatchObject({
+      judgement: "unsure",
+      title: "不知道办没办成 1 次，还看不出是不是老毛病",
+    });
+  });
+
   it("只有 1 次没办成，或 2 次隔了超过 7 天，都不标坏", async () => {
     for (const days of [["2026-12-19"], ["2026-12-01", "2026-12-09"]]) {
       const scene = world.scene();
@@ -354,7 +386,7 @@ describe("[ADR-0386] 后台的活", () => {
       kind: "verdict",
       judgement: "good",
       title: "这 7 天没有，这是正常的",
-      detail: "没有一步卡住被打断。上一次是 12-08 09:00",
+      detail: "没有一步卡住被打断，你的话也没有等太久。上一次是 12-08 09:00",
     });
     expect(shown(rowsUnder(page, "更早的"))).toEqual([
       ["以前的一件", null, "12-08 09:00 · 停掉了 · $0"],
@@ -585,6 +617,63 @@ describe("[ADR-0386] 每一轮", () => {
       judgement: "bad",
       detail: "目标 10 秒。一多半在排队和准备，花了不到 $0.01",
     });
+  });
+
+  it("[ADR-0395] 记下了几点真正开始的一轮，分清是在排队还是在准备", async () => {
+    const scene = world.scene();
+    const slow = { firstTextAfterSeconds: 200, lastsSeconds: 222 };
+    const report = scene.run({ at: "2026-12-20T00:00:00.000Z", text: "写月结报告" });
+    const waited = scene.run({
+      ...slow,
+      at: "2026-12-20T00:01:00.000Z",
+      startedAfterSeconds: 190,
+      waitedFor: report,
+    });
+    const atOnce = scene.run({ ...slow, at: "2026-12-20T00:10:00.000Z", startedAfterSeconds: 0 });
+    const detailOf = async (id: string) =>
+      (blocksOf(await scene.read("run", id), "verdict")[0] as { detail: string }).detail;
+    expect(await detailOf(waited)).toBe("目标 10 秒。一多半在排队，花了不到 $0.01");
+    expect(await detailOf(atOnce)).toBe("目标 10 秒。一多半在准备，花了不到 $0.01");
+  });
+
+  it("[ADR-0395] 标坏：你的话因为别的活等过了上限，写明几句、最久多久，点进去就是那几轮", async () => {
+    const scene = world.scene();
+    const at = "2026-12-20T00:00:00.000Z";
+    const report = scene.run({ at, text: "写月结报告" });
+    scene.run({ at, startedAfterSeconds: 8, waitedFor: report });
+    scene.run({ at, startedAfterSeconds: 60, waitedFor: report, source: "schedule" });
+    scene.run({ at, startedAfterSeconds: 60 });
+    expect(verdictOf(await scene.read("jobs"))).not.toMatchObject({ judgement: "bad" });
+    const mail = scene.run({
+      at,
+      text: "有什么新邮件",
+      startedAfterSeconds: 223,
+      waitedFor: report,
+    });
+    expect(verdictOf(await scene.read("jobs"))).toMatchObject({
+      judgement: "bad",
+      title: "你的话等别的活等太久：1 句",
+      detail: "最久等了 3.7 分钟，上限 8 秒",
+    });
+    const listed = rowsUnder(await scene.read("runs", "only:waited"), "等别的活等太久的 · 1 轮");
+    expect(listed.map((entry) => entry.open?.target)).toEqual([mail]);
+  });
+
+  it("[ADR-0395] 让到后台的活没做成，标成停在半路；做完的不标", async () => {
+    const scene = world.scene();
+    const at = "2026-12-20T00:00:00.000Z";
+    scene.setAside(scene.run({ at, text: "写月结报告" }));
+    expect(verdictOf(await scene.read("jobs"))).toMatchObject({
+      judgement: "good",
+      title: "1 件都结束了",
+    });
+    scene.setAside(scene.run({ at, text: "订机票", status: "failed" }));
+    expect(verdictOf(await scene.read("jobs"))).toMatchObject({
+      judgement: "bad",
+      title: "2 件里 1 件停在半路",
+      detail: "没做成",
+    });
+    expect(JSON.stringify(await scene.read("jobs"))).toContain("订机票");
   });
 });
 

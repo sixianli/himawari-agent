@@ -262,6 +262,7 @@ export type RuntimeEvent =
       readonly servedModel?: string;
       readonly toolCallId?: string;
       readonly toolEndedAt?: string;
+      readonly unshown?: true;
       readonly occurredAt: string;
     }
   | {
@@ -543,6 +544,7 @@ export interface RuntimeCustomToolDescriptor {
   readonly parameters: JsonObject;
   readonly executionMode?: "parallel";
   readonly handleBound?: true;
+  readonly alwaysResident?: true;
   readonly contextRetention?: "keep";
   readonly showsWebPages?: true;
   readonly usedEveryRun?: true;
@@ -638,7 +640,8 @@ export interface RuntimeToolPort {
     runId: RunId,
     listener: (notice: RuntimeBackgroundCommandNotice) => boolean,
   ): () => void;
-  interruptBackground?(runId: RunId): void;
+  backgroundTaskRefs?(runId: RunId): readonly string[];
+  resumeBackground?(runId: RunId, taskRefs: readonly string[]): Promise<void>;
   recoverResult?(
     invocation: RuntimeToolInvocation,
     recovery: RuntimeKnownToolResult,

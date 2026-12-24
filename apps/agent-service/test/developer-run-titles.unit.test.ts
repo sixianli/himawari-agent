@@ -6,6 +6,8 @@ import {
   INBOX_EVENTS_PREFACE,
   INBOX_SUBTHREAD_RESULTS_PREFACE,
   MEMORY_SAVED_EVENT,
+  OWED_ABILITY_EVENT,
+  OWED_REVIEW_BACKFILL,
   ownerLocalTimeForModel,
   PERCEPTION_EPISODE_EVENT,
   REMINDER_DUE_EVENT,
@@ -16,6 +18,7 @@ import {
   SUBTHREAD_EVENT,
   TIME_ZONE_CHANGED_EVENT,
 } from "@himawari-agent/prompt-catalog";
+
 import { describe, expect, it } from "vitest";
 import { inboxEventTitles, runQuestion, runTopic } from "../src/developer-screens/run-titles.js";
 import { clip, INBOX_SUMMARY_CHARACTERS } from "../src/production-inbox.js";
@@ -75,15 +78,33 @@ describe("titles of background runs on the developer screens", () => {
         renderPrompt(REMINDER_DUE_EVENT, { text: "给妈妈打电话", due: "12-22 09:00" }),
       ),
     ).toBe("提醒：给妈妈打电话");
-    const review = (focus: string) =>
+    const review = (focus: string, owed = "") =>
       titled(
         "你给自己定的回顾到了",
-        renderPrompt(REVIEW_DUE_EVENT, { due: "12-22 08:30", basis: "开售日", focus, rules: "" }),
+        renderPrompt(REVIEW_DUE_EVENT, {
+          due: "12-22 08:30",
+          basis: "开售日",
+          focus,
+          owed,
+          rules: "",
+        }),
       );
     expect(review(renderPrompt(REVIEW_FOCUS_ABOUT, { about: "火车票开售" }))).toBe(
       "回顾：火车票开售",
     );
     expect(review(REVIEW_FOCUS_WHOLE.text)).toBe("回顾：把整体情况过一遍");
+    expect(
+      review(renderPrompt(REVIEW_FOCUS_ABOUT, { about: "火车票开售" }), OWED_REVIEW_BACKFILL.text),
+    ).toBe("回顾：火车票开售");
+    expect(
+      titled(
+        "你多了新本事，还有欠着的事",
+        renderPrompt(OWED_ABILITY_EVENT, {
+          abilities: "- app:notion：应用 Notion",
+          things: "- o-1：“把会议记录整理进 Notion”",
+        }),
+      ),
+    ).toBe("有了新本事：app:notion：应用 Notion");
     expect(
       titled("新存下的记忆", renderPrompt(MEMORY_SAVED_EVENT, { number: "42", time: "09:00" })),
     ).toBe("新存下的记忆：第 42 条");
