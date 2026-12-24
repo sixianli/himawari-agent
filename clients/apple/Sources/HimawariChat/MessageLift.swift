@@ -364,6 +364,7 @@ private struct MessageLiftMenu: View {
         .accessibilityIdentifier("chat.lift.menu")
     }
 }
+#endif
 
 struct MessageLiftRowStyle: ButtonStyle {
     let row: CGFloat
@@ -376,4 +377,3 @@ struct MessageLiftRowStyle: ButtonStyle {
             .background(configuration.isPressed ? Color.hmFill : Color.clear)
     }
 }
-#endif
