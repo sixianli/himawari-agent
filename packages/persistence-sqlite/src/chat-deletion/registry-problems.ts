@@ -39,8 +39,11 @@ export function chatContentRegistryProblems(
       on_delete: string;
     }[];
     if (entry.handling === "taken" || entry.handling === "cleared")
-      for (const { column } of entry.found)
+      for (const { column, holds, ownerFrom } of entry.found) {
         if (!columns.has(column)) problems.push(`${table}: has no column ${column}`);
+        if (ownerFrom === undefined ? !columns.has("owner_id") : holds !== ownerFrom)
+          problems.push(`${table}: ${column} does not say whose row it is`);
+      }
     if (entry.handling === "cleared") {
       const cleared = Object.keys(entry.columns);
       for (const column of [...cleared, ...entry.stays])

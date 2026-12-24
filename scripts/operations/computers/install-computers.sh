@@ -147,6 +147,7 @@ if [[ "$mode" == prepare ]]; then
 fi
 
 was="$(running_image browser || true)"
+[[ "$was" != "$digest" ]] || echo "COMPUTERS_BROWSER_UNCHANGED image=$digest"
 if [[ "$mode" == ensure && -n "$was" && "$was" != "$digest" ]]; then
   printf '%s\n' "$was" > "$previous_image"
   chmod 0600 "$previous_image"

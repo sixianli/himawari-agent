@@ -1,5 +1,5 @@
 import { createIdempotencyKey, highestClassification } from "@himawari-agent/domain";
-import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
+import { CHAT_OWNER_SPOKEN_TURN, CHAT_ROUND_TRIED_AGAIN } from "@himawari-agent/prompt-catalog";
 import type {
   AuthorityFence,
   ClockPort,
@@ -326,7 +326,8 @@ export class RunExecutionInputService {
       agentId: source.agentId,
       runId: source.runId,
     });
-    if (folded.length === 0 && !source.viaPhoneVoice && !source.viaTalk) return undefined;
+    if (folded.length === 0 && !source.viaPhoneVoice && !source.viaTalk && !source.retryOf)
+      return undefined;
     const read = async (ref: string) => {
       const payload = await payloads.get(ref as never);
       if (!payload) invalid("Folded owner message is unavailable");
@@ -336,7 +337,7 @@ export class RunExecutionInputService {
     };
     const parts = [
       {
-        id: source.sourceId,
+        id: source.retryOf?.messageId ?? source.sourceId,
         text: await read(source.payloadRef),
         viaPhoneVoice: source.viaPhoneVoice === true,
         viaTalk: source.viaTalk === true,
@@ -349,7 +350,10 @@ export class RunExecutionInputService {
         viaPhoneVoice: message.viaPhoneVoice === true,
         viaTalk: message.viaTalk === true,
       });
-    const text = ownerMessagesPrompt(parts);
+    const text = [
+      ownerMessagesPrompt(parts),
+      ...(source.retryOf ? [CHAT_ROUND_TRIED_AGAIN.text] : []),
+    ].join("\n\n");
     const dataClassification = highestClassification(
       source.dataClassification,
       folded.map(({ dataClassification }) => dataClassification),

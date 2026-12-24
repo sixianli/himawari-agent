@@ -85,7 +85,7 @@ describe(
       expect(await bench.git(line, "rev-parse", "himawari-1")).toBe(version?.commit_id);
       const view = await bench.manage({ action: "view", project: PROJECT });
       expect(view).toMatchObject({
-        status: "returned",
+        status: "done",
         versions: [{ version: 1, title: "做记账网页" }],
         latest_check: {
           state: "finished",

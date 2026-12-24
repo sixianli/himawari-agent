@@ -200,6 +200,7 @@ export class ThreadCommandService {
     readonly occurredAt?: string;
     readonly internal?: true;
     readonly visibleAnswer?: true;
+    readonly retryOf?: RunId;
   }) {
     const occurredAt = input.occurredAt ?? this.dependencies.clock.now();
     const idempotencyKey = createIdempotencyKey(input.idempotencyKey);
@@ -247,6 +248,7 @@ export class ThreadCommandService {
           : {}),
         ...(input.internal === true ? { internal: true } : {}),
         ...(input.internal === true && input.visibleAnswer === true ? { visibleAnswer: true } : {}),
+        ...(input.retryOf ? { retryOf: input.retryOf } : {}),
       }),
       occurredAt,
       authority: this.dependencies.authority(),

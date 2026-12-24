@@ -88,6 +88,30 @@ export const TOOL_SEND_TO_SUBTHREAD = fixedPrompt({
   text: "给一个子线程发一段话：用户中途改了要求、补了条件，或者你回答它问你的问题。你自己想到、正在后台办的事（started_by=self），用户说话问到同一件时，也用它把用户要什么转过去接着办，不要另开一个：转过去以后这件就算用户交代的，办完一定要告诉用户。subthread 填子线程编号，text 写要转的话，照用户的原意写清楚。子线程收到后会自己调整计划接着做。子线程花到预算停下后，要它接着做就在 budget 填新的总预算（美元，要比它和它下面的子线程已经花的多；它是你下面的第二层以下时，不能超过你这一支还剩的预算）；不加预算就发不过去。回用户的话里不说转给了谁，只自然地回应用户。",
 });
 
+export const TOOL_PASS_OWNER_WORDS = fixedPrompt({
+  id: "tools.pass-owner-words",
+  purpose:
+    "background_job_tell 工具的描述：把用户这一轮说的原话带给还在后台做的那件事（ADR 0395 决定 5）",
+  usedBy: ["apps/agent-service/src/production-subthreads.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "用户这句话是在改、在补充“还在后台做”清单里的某一件时，用它把这句话带给那件事。job 照抄清单里那件的编号。你不用写要转的话：程序带过去的是用户这一轮的原话，那件事自己照着改，不用重做，你也别替它做。那件正停着等用户同意，而这句话让卡片上要做的事变了（例如换了日期、对象、金额），withdraw_approval 填 true：旧卡会收回，它照新的话改好再来问；卡片上的事没变就填 false，用户点过之后它再照这句话做。返回里 hears 是 now 表示手上这一步做完就看到，when_it_continues 表示已经存好、它一接着做就看到。带到之后只回一句会照着改，不说转给了谁。",
+});
+
+export const OWNER_WORDS_PASSED_ON = templatePrompt({
+  id: "chat.turn.owner-words-passed-on",
+  purpose: "后台那件事收到的一条：用户后来在主对话里说的、和这件事有关的原话",
+  usedBy: ["apps/agent-service/src/production-owner-steering.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text(
+      "用户后来在对话里又说了下面这句，是冲着你手上这件事说的。照它改：已经做好、不受影响的部分留着，别从头重做；里面和这件事无关的话不用管，另有人在答。\n\n",
+    ),
+    slot("words"),
+  ],
+});
+
 export const TOOL_STOP_SUBTHREAD = fixedPrompt({
   id: "tools.stop-subthread",
   purpose: "subthread_stop 工具的描述：叫停一个子线程",
@@ -286,7 +310,7 @@ export const TOOL_RESULT_SUBTHREAD_REJECTED = fixedPrompt({
   ],
   layer: "tools",
   output: "free-text",
-  text: "这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具不能在这个对话里用；UNKNOWN_SUBTHREAD 是子线程编号不对，先用 subthread_view 查；SUBTHREAD_CLOSED 是那个子线程已经交回或被叫停；UNKNOWN_TASK 是待办编号不对，先用 plan_item_list 查；TASK_CHANGED 是这条待办刚被改过，先用 plan_item_get 看最新状态；TASK_CYCLE 是待办之间的先后关系绕成了圈；TASKS_OPEN 是还有没做完的待办，做完或标 deleted 再交回；UNKNOWN_RESULT 是结果板上没有这个子线程的这个名字，先用 result_board_read 看目录；OTHER_MATTER 是那个子线程不属于你这件大事，或者就是你自己；WAIT_CYCLE 是你等它、它也在（间接）等你，换个做法；RESULT_LIMIT 是这件大事的结果名字或这个名字的版本数到了上限，合并旧条目或改写已有的名字；OVER_BUDGET 是这件事或那个子线程已经花到预算，要它接着做就在 budget 填更高的总预算，或者叫停；BUDGET_TOO_LOW 是填的预算不比它已经花的多；BUDGET_TOO_HIGH 是填的上限超过了你这一支还剩的预算；TOO_DEEP 是已经到了用户设的最多层数，不能再往下开子线程，自己做；CHILDREN_OPEN 是你开的下层子线程还有没结束的，等它们交回或叫停后再交回；PROJECT_LINE 是那个子线程在做一个项目，要改它、问它、给它加钱都用 project_manage。",
+  text: "这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具不能在这个对话里用；UNKNOWN_SUBTHREAD 是子线程编号不对，先用 subthread_view 查；SUBTHREAD_CLOSED 是那个子线程已经交回或被叫停；UNKNOWN_TASK 是待办编号不对，先用 plan_item_list 查；TASK_CHANGED 是这条待办刚被改过，先用 plan_item_get 看最新状态；TASK_CYCLE 是待办之间的先后关系绕成了圈；TASKS_OPEN 是还有没做完的待办，做完或标 deleted 再交回；UNKNOWN_RESULT 是结果板上没有这个子线程的这个名字，先用 result_board_read 看目录；OTHER_MATTER 是那个子线程不属于你这件大事，或者就是你自己；WAIT_CYCLE 是你等它、它也在（间接）等你，换个做法；RESULT_LIMIT 是这件大事的结果名字或这个名字的版本数到了上限，合并旧条目或改写已有的名字；OVER_BUDGET 是这件事或那个子线程已经花到预算，要它接着做就在 budget 填更高的总预算，或者叫停；BUDGET_TOO_LOW 是填的预算不比它已经花的多；BUDGET_TOO_HIGH 是填的上限超过了你这一支还剩的预算；TOO_DEEP 是已经到了用户设的最多层数，不能再往下开子线程，自己做；CHILDREN_OPEN 是你开的下层子线程还有没结束的，等它们交回或叫停后再交回；PROJECT_LINE 是那个子线程在做一个项目，要改它、问它、给它加钱都用 project_manage；UNKNOWN_JOB 是后台清单里没有这个编号，照清单抄；JOB_FINISHED 是那件已经结束，要改就由你接着改；NOTHING_SAID 是这一轮没有用户说的话，没有可带的。",
 });
 
 export const SUBTHREAD_BRIEF = templatePrompt({

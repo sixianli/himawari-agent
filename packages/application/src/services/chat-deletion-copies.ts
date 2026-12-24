@@ -6,7 +6,7 @@ const TAG = /<[^<>]*>/gu;
 const ESCAPED_WHEN_STORED = /[\p{Cc}"\\]/u;
 
 export interface DeletedWords {
-  readonly threadIds: readonly string[];
+  readonly sourceIds: readonly string[];
   readonly messages: readonly string[];
   readonly memories: readonly string[];
 }
@@ -34,6 +34,6 @@ export function copyFinder(deleted: DeletedWords): (text: string) => boolean {
     .filter((piece) => [...piece].length >= SHORTEST_MEMORY);
   return (text) =>
     remembered.some((memory) => text.includes(memory)) ||
-    (deleted.threadIds.some((threadId) => text.includes(threadId)) &&
+    (deleted.sourceIds.some((id) => text.includes(id)) &&
       said.some((words) => text.includes(words)));
 }

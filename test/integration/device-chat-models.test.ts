@@ -103,6 +103,55 @@ describe("[MODELS] the model the owner picks on the phone", () => {
     await h.repository.close();
   });
 
+  describe("[I-261219-ejql] the App already on the phone and the Mac, which reads the list from /config", () => {
+    const listedRefs = async (h: H, client: Client) =>
+      ((await config(h, client))["chatModels"] as { options: { ref: string }[] }).options.map(
+        ({ ref }) => ref,
+      );
+
+    it("sees the models of a new provider the next time it asks, without a new App or a restart", async () => {
+      const newProvider = {
+        ref: "new-provider-large",
+        name: "New provider large",
+        provider: "magpie",
+        thinkingLevels: ["off", "high"],
+      };
+      let switched = false;
+      const probed: string[] = [];
+      const chatModels = {
+        ...MODELS,
+        catalog: [...MODELS.catalog] as (typeof MODELS.catalog)[number][],
+        probe: async (modelRef: string) => {
+          probed.push(modelRef);
+        },
+        refreshCatalog: async () => {
+          if (switched) chatModels.catalog.splice(1, chatModels.catalog.length, newProvider);
+        },
+      };
+      const h = await harness({ chatModels });
+      const client = await pairAndConfirm(h);
+      expect(await listedRefs(h, client)).toEqual(["magpie-main", "deepseek-flash", "public-only"]);
+
+      switched = true;
+      expect(await listedRefs(h, client)).toEqual(["magpie-main", "new-provider-large"]);
+      expect(probed).toEqual([]);
+      await h.repository.close();
+    });
+
+    it("REVERSE: a Magpie that never answers delays /config by the wait at most and keeps the list there was", async () => {
+      const h = await harness({
+        chatModels: {
+          ...MODELS,
+          catalogWaitMs: 20,
+          refreshCatalog: () => new Promise<void>(() => undefined),
+        },
+      });
+      const client = await pairAndConfirm(h);
+      expect(await listedRefs(h, client)).toEqual(["magpie-main", "deepseek-flash", "public-only"]);
+      await h.repository.close();
+    });
+  });
+
   it("answers with the saved model and depth, and with the server default when nothing is saved", async () => {
     const h = await harness({ chatModels: MODELS });
     const client = await pairAndConfirm(h);

@@ -237,7 +237,7 @@ describe("decision ledger migration 0069", () => {
         database,
         path.join(directory, "snapshot.sqlite"),
       );
-      applyMigrations(database, migrations, { snapshot });
+      applyMigrations(database, migrations.slice(0, sequence + 1), { snapshot });
       const left = database
         .prepare(
           `SELECT name FROM sqlite_master

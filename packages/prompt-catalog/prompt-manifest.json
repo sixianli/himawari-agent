@@ -279,6 +279,11 @@
     "changedIn": "ADR 0369",
     "reason": "花到上限以后再调用工具不执行，返回这句固定说明（ADR 0369 决定 5）"
   },
+  "chat.round-tried-again": {
+    "sha256": "2e770a4261398d36e8e6f4afe65502c0eaadac2be11985ff759385d7ee8e70b0",
+    "changedIn": "ADR 0395",
+    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
+  },
   "chat.runtime-environment.device-now": {
     "sha256": "4d3be74b99040730ba87c58ec9d14bb0e2e7b25b6c8987f1781d518d225265f2",
     "changedIn": "ADR 0380",
@@ -375,14 +380,14 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "chat.turn.background-job-failed": {
-    "sha256": "b8c768879158d1fddf0f635b30e51709b13578529648b847d4805ade85ce931d",
+    "sha256": "83ca99600d693eb457ca9c4cba7491f7d1a72abb31175ada104d4d51286cd1d9",
     "changedIn": "ADR 0395",
-    "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
+    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.turn.background-job-waiting": {
-    "sha256": "7a375b9bc9a14da53845d215d617402fecbb5b7615b378be32b18f3732358ef5",
+    "sha256": "e295263baed97fb8195c9c2522c02d27b9dd9d92b94fe494d9b7f1b08a12aaeb",
     "changedIn": "ADR 0395",
-    "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
+    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.turn.background-job-without-question": {
     "sha256": "82e95619362f07bd534de0d0a1933e399dedc41d0dafda8c25186b6d8860d9e4",
@@ -390,14 +395,14 @@
     "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
   },
   "chat.turn.background-job-working": {
-    "sha256": "6ad92cff3efae76d01cac8761cc97fabf8e07a4550c4553fd2ef3495f9b6a12b",
+    "sha256": "25ba1441c871a5564d96d31beba04f9d81ffeaa3ac72c62f09a532a1b71d354f",
     "changedIn": "ADR 0395",
-    "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
+    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.turn.background-jobs-header": {
-    "sha256": "409e33c693474af453cb8965d57813808591c7eab0a8a46efbde897dd0d06e1a",
+    "sha256": "0827150300a76b3654c78faaabe6ed81af2b3bdd8a0d270d78eea90ee8c3dfc5",
     "changedIn": "ADR 0395",
-    "reason": "旧任务让到后台以后，新的一轮要知道它还在做、别重做；它做完的结果带着当时那句原话加在对话最后"
+    "reason": "用户说过“不要放到后台”时，开头写“让到了后台”会让新的一轮以为旧任务没人做，从头重做一遍（真模型运行 51450897750）；改成说清旧任务还在旁边做，这一轮只回应最新这句话"
   },
   "chat.turn.context-material-marker": {
     "sha256": "552c15e477a7e29a58b357ae9e037edc1240b2c1b417535da1b8b49a50ff105b",
@@ -443,6 +448,11 @@
     "sha256": "a10f54ca53b75e2c9386e66ccfbe3a9959620e4acb0124a58f2132b72ebbe347",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "chat.turn.owner-words-passed-on": {
+    "sha256": "3b156b35112a1b03301f2e65fd76f68bacdae6dbca512962965849f16e9ea70c",
+    "changedIn": "ADR 0395",
+    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "chat.turn.runtime-environment-changes-marker": {
     "sha256": "633e250bcb3e549ac67de4424588f6e1a98bd0d449ba360728ecb3cd44723f4c",
@@ -1274,6 +1284,11 @@
     "changedIn": "ADR 0366",
     "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
   },
+  "projects.check.later-wins": {
+    "sha256": "bfbba878785099b9d0996f0a8721acd253d6bb6d4efb75c8ad790e5c49bf5706",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
   "projects.check.made": {
     "sha256": "d54abc337ca18914b2e77baf1b0697ddaf2e9483ae079ac67c844e4e0f2c36bd",
     "changedIn": "ADR 0366",
@@ -1317,7 +1332,17 @@
   "projects.github": {
     "sha256": "c208d0d9eb753ea1c1a79ec9d5cbe242457191e10b52ea879b1d81e5ff39ca7a",
     "changedIn": "ADR 0366",
-    "reason": "第 6 步：接 GitHub"
+    "reason": "第 6、7 步：接 GitHub、几条线同时做、排队合并"
+  },
+  "projects.line": {
+    "sha256": "b8c39024a6d1efc8db3aff5dfc9c1d181b9d9296fcb27e987b3f3995e9b62536",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.line.after": {
+    "sha256": "fcf2a380b028033f2a3114f9f814193d92a120248bfa2da19bb4e588815380da",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
   },
   "projects.no-commits": {
     "sha256": "634821f4d0d27597a83527d32572e64dac5bea1b2ad2903b2c5a420bb687fff5",
@@ -1369,25 +1394,65 @@
     "changedIn": "ADR 0366",
     "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
   },
+  "projects.pull.ask": {
+    "sha256": "7d3dc07bdc3078a4c7cc128bc0b4177705a8ffe717f5e42af98a1136e699a673",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.pull.ask-checks": {
+    "sha256": "538560b51a9bfc00f27f650c394306697169bfde31fff4438373d297d98b2c38",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.pull.ask-off": {
+    "sha256": "8eb102293f1c154bf654cd50f1c4e02f6e7edca51a765d77965ea275c7aff8e8",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.pull.ask-publishes": {
+    "sha256": "b24b0032ab42ee586b8d4e9eac874fa8f76c3e8e32d17d6fa79676033d4d3a60",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.pull.ask-refused": {
+    "sha256": "f4e254a2892f9bb71aae1f8e6afd6c5c4461cc35891e06360f545b2e9f1109f5",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
   "projects.pull.behind": {
     "sha256": "1f1a117bb340336eab262825112d4e7154809c7bbb724e74ccdf7f188d865653",
     "changedIn": "ADR 0366",
     "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
   },
   "projects.pull.checks-on-computer": {
-    "sha256": "7c14dc537975b798d94c8cf98737dab1888369c343badc340fc517b0581727c2",
+    "sha256": "8ba3d7840b6bacb069b9855a794d4da770eae4bff90c12e013a870c3ff1186db",
     "changedIn": "ADR 0366",
-    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+    "reason": "几件事同时做、解冲突、排队合并的说明"
   },
   "projects.pull.checks-passed": {
-    "sha256": "1922954d17b277d3085640395980d18e8c0941952af240cc94cc017ba71aa0fc",
+    "sha256": "572d6ed34324b6f555492c5da1892001d3e74be4efeba432848b7ae5d7ad1d9f",
     "changedIn": "ADR 0366",
-    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.pull.closed": {
+    "sha256": "1425f5703af55cb66181b0c5e663bf9d77de9e913df51a8c42fd38edb3b45fe8",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
   },
   "projects.pull.comments": {
     "sha256": "6ffacdf2dcaf25a46eccaad2b5dda564a30b04baa94faf255a7b8ff14fe61238",
     "changedIn": "ADR 0366",
-    "reason": "第 6 步：接 GitHub"
+    "reason": "第 6、7 步：接 GitHub、几条线同时做、排队合并"
+  },
+  "projects.pull.conflict": {
+    "sha256": "cd935249e4aca7973e78808b905f0fa61efb31eaa4fc0a8b0611e851ae6bcc96",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.pull.conflict-untold": {
+    "sha256": "f6b9ec48da2bd676d5fc1b001323863222d1837d05ae3a43cd7af9a038295745",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
   },
   "projects.pull.is-merged": {
     "sha256": "08cd04a7d5c9fc13173b390237b3b069a48dd8c522675c615b4b279ea1563d0c",
@@ -1405,9 +1470,29 @@
     "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
   },
   "projects.pull.no-checks": {
-    "sha256": "e0ddc60c18224e225ee6f9815d418395cdca6de912260066ca97054bf6d2c4b9",
+    "sha256": "5c46f481e863ac2be1f3394125c45618a0b187044bdc81c955dd909de37d388c",
     "changedIn": "ADR 0366",
-    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.pull.someone-pushed": {
+    "sha256": "ae80e70299de551686d82beb076661b46fad788ddb5f04ac4fd7618db7c785ee",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.pull.update-by-hand": {
+    "sha256": "38cb24ddd0abdcff0d730b64a50a1c7849cf1111f36094a8911f16fc485b7aec",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.repair-main": {
+    "sha256": "451f507601d19aa85c4b0daf595eaeedfa8e442b65484a4ebf81943b12968630",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.requirement.both-sides": {
+    "sha256": "9faa0d57e530e89f7e2fcdf788462a7690fdb808f29b9c2e4e02fdb5ce8243e8",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
   },
   "projects.requirement.checks-on-computer": {
     "sha256": "b5794a604f83b70b932ecfc1d5a122c01dc2c03a92b80834162dbf85f88af4c8",
@@ -1419,6 +1504,26 @@
     "changedIn": "ADR 0366",
     "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
   },
+  "projects.requirement.main-repaired": {
+    "sha256": "2edd7bc52ad5f91388f3c865275ab0040f25c8c35bfba8aa59a94a59bc9ab637",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.requirement.publishes-nothing": {
+    "sha256": "3ac4a5ef85a2f924587737f94c4357610a09a38c694e2026632c113d59c03be4",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.requirement.restored": {
+    "sha256": "99a1ec669e9aca9d5e882df037da15fee551f1f4a00575efb8a84dc6266707a7",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.restore": {
+    "sha256": "471928ef2eab0a6ff1606e3efc0fa5a300b56b95c80e698736429373a35456d5",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
   "projects.result.accepted": {
     "sha256": "dbb24605ac806001d848f1bc9b91f98d7c538ddf1a7fb1ee2279bc5a51f0d83b",
     "changedIn": "ADR 0366",
@@ -1429,6 +1534,26 @@
     "changedIn": "ADR 0366",
     "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
   },
+  "projects.result.conflict-question": {
+    "sha256": "5ddb55f2d63bd7867a87b28ae5b800108ca274bbea13d84b6c7c34773687bd21",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.result.conflict-stuck": {
+    "sha256": "4fe09cd09ced2242a93ab97731e2973dc673274e0a47e5f6c4851b2ce0004313",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.result.main-stuck": {
+    "sha256": "b4c950af53601b08379fec3b79d695af1a0cfddde9f08482f01e0cd27d73d190",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
+  "projects.result.merged": {
+    "sha256": "531e3653ccc4767fff454dc7789b3376f6733858471d99bba96aaf45789a7b8c",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
+  },
   "projects.result.not-checked": {
     "sha256": "c28bef65151e4d6eee3caadb89b8aca9754c3bd4f751e87b44bf6307ed2dc7a3",
     "changedIn": "ADR 0366",
@@ -1438,6 +1563,11 @@
     "sha256": "22f257199946e2b591d77386b94ba2c64067825c989c77f254460740f99d3ace",
     "changedIn": "ADR 0366",
     "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.result.pull-accepted": {
+    "sha256": "72b9b466b996770233a61450297eb174d9fb365024133b29b9f72af93090b6b9",
+    "changedIn": "ADR 0366",
+    "reason": "几件事同时做、解冲突、排队合并的说明"
   },
   "projects.result.unfinished": {
     "sha256": "a3821471d6de7e1d2302c6a7872bfd244b9bb667d9ad2855c5486665ca21e62e",
@@ -2400,9 +2530,9 @@
     "reason": "收件人全是用户自己的邮箱时直接发，不出确认卡"
   },
   "tools.manage-project": {
-    "sha256": "333509f6dfd4d5ab7d3be999e06260da908022a112fa4ebf942f446cc0df0849",
+    "sha256": "21cb12a80af133fb02f467242fce271b5115b9ea55aecd41eef51db29b5427ac",
     "changedIn": "ADR 0366",
-    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+    "reason": "几件事同时做、解冲突、排队合并的说明"
   },
   "tools.memory-forget": {
     "sha256": "0571f7d7da697358c846bd1a41de9ee1b40b3b6c314b6b98e1823501f7878074",
@@ -2453,6 +2583,11 @@
     "sha256": "96a40238003e49ecd5ddef67cc2336ac86f6b078dcfde42c847f8686199b4607",
     "changedIn": "ADR 0397",
     "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
+  "tools.pass-owner-words": {
+    "sha256": "4228071c32c2a2abd9668e7cadb2de9e0e62f37e079d9dd17f2c8d91868c14ef",
+    "changedIn": "ADR 0395",
+    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "tools.perception-read": {
     "sha256": "bde8deed9f9b31a1e60a34796597f18f1a36c475a52fe4a5e700b5201c4187b6",
@@ -2905,9 +3040,9 @@
     "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.result.project.rejected": {
-    "sha256": "cdfd10eb2c7146259c155032dab493474cbc9d60a35ff4819f5e8f6a903667bd",
+    "sha256": "f6ba47f04cf49c349ecb5adaa7e53ac4282e5dc09e4556e74fe0ade5176e5a87",
     "changedIn": "ADR 0366",
-    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+    "reason": "几件事同时做、解冲突、排队合并的说明"
   },
   "tools.result.record-proposal-outcome.rejected": {
     "sha256": "85115557fb73aa71300cbd0300412f2e40e5ca481a8d593042b6e3c466c9ed8b",
@@ -2965,9 +3100,9 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.result.subthread.rejected": {
-    "sha256": "6231c5e39045ca1c4d3100646ca8a15d077de0d3e6c314d0d28d6131123ff0f2",
-    "changedIn": "ADR 0366",
-    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+    "sha256": "4571f83fc8870c4414713b002552ff3b531d8b1165811ab6898d27c70445bb9f",
+    "changedIn": "ADR 0395",
+    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
   },
   "tools.result.tell-owner.rejected": {
     "sha256": "128fcd695a6548dba214077be57ec6d06e4b54163fddcfe6a2691c7d7191d57c",

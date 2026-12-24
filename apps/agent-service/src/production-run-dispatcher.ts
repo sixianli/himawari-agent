@@ -217,6 +217,7 @@ export class ProductionRunDispatcher {
   #reconciliationAfterRunId: RunReconciliationCandidate["runId"] | undefined;
   #reconciliationThroughRunId: RunReconciliationCandidate["runId"] | undefined;
   #setAside = new Set<string>();
+  #waitingForRoom = new Set<string>();
 
   constructor(options: ProductionRunDispatcherOptions) {
     this.#options = Object.freeze({
@@ -536,14 +537,32 @@ export class ProductionRunDispatcher {
     const inRoom = [...this.#inRoom.values()];
     const madeWay = inRoom.length === 0 ? [] : await dispatch.listSetAside({ runIds: inRoom });
     const freeSlots = limit - (inRoom.length - madeWay.length);
-    const [free, queued] = await Promise.all([
+    const [free, waiting] = await Promise.all([
       dispatch.listClaimable({ now, limit, needsRoom: false }),
-      freeSlots <= 0 ? [] : dispatch.listClaimable({ now, limit: freeSlots, needsRoom: true }),
+      dispatch.listClaimable({ now, limit: Math.max(0, freeSlots) + limit, needsRoom: true }),
     ]);
+    const queued = waiting.slice(0, Math.max(0, freeSlots));
+    await this.noteWaitingForRoom(waiting.slice(queued.length), inRoom, madeWay);
     return [
       ...free.map((candidate) => ({ candidate, needsRoom: false })),
       ...queued.map((candidate) => ({ candidate, needsRoom: true })),
     ];
+  }
+
+  private async noteWaitingForRoom(
+    waiting: readonly RunDispatchCandidate[],
+    inRoom: readonly RunDispatchCandidate["runId"][],
+    madeWay: readonly RunDispatchCandidate["runId"][],
+  ): Promise<void> {
+    const taking = inRoom.find((runId) => !madeWay.includes(runId));
+    if (!taking) return;
+    const unnoted = waiting.filter(({ runId }) => !this.#waitingForRoom.has(runId));
+    this.#waitingForRoom = new Set(waiting.map(({ runId }) => runId));
+    if (unnoted.length === 0) return;
+    await this.#options.dispatch.noteWaitingFor({
+      runIds: unnoted.map(({ runId }) => runId),
+      waitedForRunId: taking,
+    });
   }
 
   private async executeClaimed(

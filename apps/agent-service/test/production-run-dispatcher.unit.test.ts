@@ -97,6 +97,8 @@ class DispatchFixture implements RunDispatchPort {
     });
   }
 
+  async noteWaitingFor() {}
+
   async listSetAside() {
     return [];
   }

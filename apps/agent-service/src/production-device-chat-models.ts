@@ -25,6 +25,7 @@ export interface DeviceChatModelAvailability {
 }
 
 export const MODEL_RECHECK_WAIT_MS = 8_000;
+export const MODEL_CATALOG_WAIT_MS = 2_000;
 
 export function defaultThinkingLevel(levels: readonly string[]): string | undefined {
   return (
@@ -56,6 +57,7 @@ export function deviceChatModels(input: {
   readonly preferences: OwnerPreferencesStorePort;
   readonly availability?: DeviceChatModelAvailability;
   readonly recheckWaitMs?: number;
+  readonly catalogWaitMs?: number;
 }): DeviceChatModelPort | undefined {
   const { configuration } = input;
   const offered = (): { options: DeviceChatModel[]; defaultRef: string } | undefined => {
@@ -112,15 +114,21 @@ export function deviceChatModels(input: {
     });
   };
   const waitMs = input.recheckWaitMs ?? MODEL_RECHECK_WAIT_MS;
+  const rereadCatalog = async (longestMs: number) => {
+    const refreshCatalog = input.catalog?.refresh;
+    if (refreshCatalog) await within(refreshCatalog.call(input.catalog), longestMs);
+  };
   const afterRecheck = async (modelRefs?: readonly string[]) => {
     if (input.availability) await within(input.availability.recheck(modelRefs), waitMs);
     return list();
   };
   return {
-    list,
+    current: async () => {
+      await rereadCatalog(input.catalogWaitMs ?? MODEL_CATALOG_WAIT_MS);
+      return list();
+    },
     refresh: async () => {
-      const refreshCatalog = input.catalog?.refresh;
-      if (refreshCatalog) await within(refreshCatalog.call(input.catalog), waitMs);
+      await rereadCatalog(waitMs);
       return afterRecheck();
     },
     recheck: (modelRef) =>

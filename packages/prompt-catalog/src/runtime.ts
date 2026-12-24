@@ -149,7 +149,7 @@ export const BACKGROUND_JOBS_HEADER = fixedPrompt({
   usedBy: ["packages/application/src/services/context-projection-service.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "下面几件事让到了后台，自己接着做，做完结果会自己回到这个对话里。别重做，也别当成没做成；上文里它们没有结果的那一步，正在后台继续。用户问起时照这里说。",
+  text: "下面几件事你还在做，正在旁边接着跑，做完结果会自己回到这个对话里，这一轮不用再动手做它们，也别当成没做成。用户当时说过“在这里做”“别放到后台”也一样：它们就是照那句话在做的，从头再做一遍会变成两份。上文里它们没有结果的那一步，也还在继续。这一轮只回应用户最新这句话；用户问起它们时照这里说；最新这句话是在改、在补充其中一件时，用 background_job_tell 把话带过去，由那件自己改。",
 });
 
 export const BACKGROUND_JOB_WORKING = templatePrompt({
@@ -158,7 +158,7 @@ export const BACKGROUND_JOB_WORKING = templatePrompt({
   usedBy: ["packages/application/src/services/context-projection-service.ts"],
   layer: "last-user-message",
   output: "free-text",
-  segments: [text("- 还在做："), slot("question")],
+  segments: [text("- 还在做（编号 "), slot("job"), text("）："), slot("question")],
 });
 
 export const BACKGROUND_JOB_WAITING = templatePrompt({
@@ -167,7 +167,7 @@ export const BACKGROUND_JOB_WAITING = templatePrompt({
   usedBy: ["packages/application/src/services/context-projection-service.ts"],
   layer: "last-user-message",
   output: "free-text",
-  segments: [text("- 停在等用户同意那一步："), slot("question")],
+  segments: [text("- 停在等用户同意那一步（编号 "), slot("job"), text("）："), slot("question")],
 });
 
 export const BACKGROUND_JOB_FAILED = templatePrompt({
@@ -176,7 +176,7 @@ export const BACKGROUND_JOB_FAILED = templatePrompt({
   usedBy: ["packages/application/src/services/context-projection-service.ts"],
   layer: "last-user-message",
   output: "free-text",
-  segments: [text("- 没做成，已经停了："), slot("question")],
+  segments: [text("- 没做成，已经停了（编号 "), slot("job"), text("）："), slot("question")],
 });
 
 export const BACKGROUND_JOB_WITHOUT_QUESTION = fixedPrompt({

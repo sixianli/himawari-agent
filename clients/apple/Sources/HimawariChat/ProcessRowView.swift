@@ -295,7 +295,7 @@ struct BreathingIcon: View {
 
     var body: some View {
         if breathing || spinning, !reduceMotion, !stillFrames {
-            TimelineView(.animation) { context in
+            TimelineView(.looping) { context in
                 glyph
                     .opacity(breathing ? Self.opacity(at: context.date) : 1)
                     .rotationEffect(spinning ? Self.turn(at: context.date) : .zero)
@@ -333,7 +333,7 @@ struct ShimmerText: View {
         if reduceMotion || stillFrames {
             label.foregroundStyle(Color.hmMuted)
         } else {
-            TimelineView(.animation) { context in
+            TimelineView(.looping) { context in
                 let cycle = Double(DesignTokens.ProcessRow.shimmerSeconds)
                 let progress = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle) / cycle
                 let center = 1.3 - 2.4 * progress

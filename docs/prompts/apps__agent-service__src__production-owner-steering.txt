@@ -1,0 +1,11 @@
+调用点：apps/agent-service/src/production-owner-steering.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== chat.turn.owner-words-passed-on ==
+用途：后台那件事收到的一条：用户后来在主对话里说的、和这件事有关的原话
+位置：last-user-message　输出：free-text
+运行时填入：words（下面用 ⟦名字⟧ 标出）
+----
+用户后来在对话里又说了下面这句，是冲着你手上这件事说的。照它改：已经做好、不受影响的部分留着，别从头重做；里面和这件事无关的话不用管，另有人在答。
+
+⟦words⟧
