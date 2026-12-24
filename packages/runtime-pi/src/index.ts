@@ -5,6 +5,7 @@ export {
 } from "./cache-keepalive.js";
 export { type ShrunkChatImage, shrinkChatImage } from "./chat-image.js";
 export {
+  approximateTokens,
   compactionTriggerTokens,
   idleCompactionTokens,
   toolResultClearingTriggerTokens,
@@ -92,4 +93,7 @@ export {
   loadPiSkillDirectory,
   type PiSkillDirectory,
   type PiSkillEntry,
+  type PiSkillText,
+  parsePiSkillText,
+  SKILL_TITLE_METADATA_KEY,
 } from "./skill-directory.js";

@@ -25,7 +25,7 @@ import {
   runCapabilityNotice,
   runtimeEnvironmentNotice,
 } from "../src/production-run-policy.js";
-import { loadSkillCatalog } from "../src/production-skills.js";
+import { loadSkillCatalog, skillIndexText } from "../src/skill-catalog.js";
 
 const GOLDEN_DIRECTORY = fileURLToPath(new URL("./__prompt_golden__/", import.meta.url));
 
@@ -57,6 +57,10 @@ const SANDBOX = {
   unavailable: ["git", "curl"],
 };
 
+const BUNDLED_SKILL_INDEX = skillIndexText(
+  loadSkillCatalog().map((skill) => ({ ...skill, version: null })),
+);
+
 describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves into the catalog", () => {
   it("keeps exactly the golden files rendered from the code before the move", () => {
     expect(
@@ -82,10 +86,10 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
 
   it("keeps every capability notice variant", async () => {
     await expect(
-      runCapabilityNotice({ coding: false, skills: loadSkillCatalog() }),
+      runCapabilityNotice({ coding: false, skillIndex: BUNDLED_SKILL_INDEX }),
     ).toMatchFileSnapshot(golden("chat.capabilities.plain"));
     await expect(
-      runCapabilityNotice({ coding: true, skills: loadSkillCatalog() }),
+      runCapabilityNotice({ coding: true, skillIndex: BUNDLED_SKILL_INDEX }),
     ).toMatchFileSnapshot(golden("chat.capabilities.coding"));
   });
 
