@@ -444,7 +444,7 @@ export interface ProductionHttpCompositionOptions {
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<
         ProductionOwnerSteering,
-        "listening" | "deliver" | "steer" | "offer" | "answering"
+        "listening" | "deliver" | "steer" | "offer" | "finishingAnswer"
       >;
       readonly wakeRuns: () => void;
     };
@@ -1021,6 +1021,7 @@ export async function createProductionHttpComposition(
       ? {
           backgroundWork: {
             read: () => backgroundWork.backgroundWork(),
+            roundsInBackground: () => backgroundWork.roundsInBackground(),
             taskTree: (runId: string) => backgroundWork.taskTree(runId),
             onlineComputer: (subthreadId: string) => backgroundWork.onlineComputer(subthreadId),
             rounds: (runIds: readonly string[]) => backgroundWork.rounds(runIds),
