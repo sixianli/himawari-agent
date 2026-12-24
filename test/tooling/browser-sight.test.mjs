@@ -121,3 +121,48 @@ describe("[I-261224-h294] a page that gives way to another one so fast that noth
     expect(told).toEqual(["idle", "opening", "shown"]);
   });
 });
+
+describe("[I-261224-1qh9] a last picture of the page before that comes after the next page is there", () => {
+  const seconds = (at) => at / 1000 - (Date.now() - Number(process.hrtime.bigint()) / 1e6) / 1000;
+  const newPageShown = async ({ paintedAt }) => {
+    const channel = newChannel();
+    const page = pageHeardOn(channel);
+    const sight = new Sight({
+      currentPage: () => page,
+      driver: () => "himawari",
+      shape: () => "phone",
+      changed: () => undefined,
+      drawable: () => undefined,
+    });
+    sight.follow(page);
+    await sight.listens(page);
+    const happens = (name, at) =>
+      channel.emit("Page.lifecycleEvent", {
+        frameId: FRAME,
+        loaderId: "new",
+        name,
+        timestamp: seconds(at),
+      });
+    channel.emit("Page.frameNavigated", { frame: { id: FRAME, loaderId: "new", url: SITE } });
+    if (paintedAt !== undefined) happens("firstContentfulPaint", paintedAt);
+    happens("load", Date.now());
+    expect(sight.picture).toBe(true);
+    return sight;
+  };
+
+  it("tells it from the first picture of the new page by when it was drawn", async () => {
+    const paintedAt = Date.now() + 50;
+    const sight = await newPageShown({ paintedAt });
+    expect(sight.drew({ drawnAt: paintedAt - 35, asked: false })).toBe(false);
+    expect(sight.drew({ drawnAt: paintedAt, asked: false })).toBe(true);
+  });
+
+  it("trusts no picture of a page that painted nothing until one was taken on purpose", async () => {
+    const sight = await newPageShown({});
+    const loadedAt = Date.now();
+    expect(sight.drew({ drawnAt: loadedAt + 5, asked: false })).toBe(false);
+    expect(sight.drew({ drawnAt: loadedAt - 100, asked: true })).toBe(false);
+    expect(sight.drew({ drawnAt: loadedAt + 20, asked: true })).toBe(true);
+    expect(sight.drew({ drawnAt: loadedAt + 40, asked: false })).toBe(true);
+  });
+});
