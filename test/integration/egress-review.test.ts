@@ -83,7 +83,8 @@ describe("[ADR-0376] Himawari decides what an online computer may submit", () =>
       leaves,
       { action: "deny", reason: "NOT_JUDGED" },
     ]);
-    expect(asked[0]?.data).toEqual({
+    const lookup = asked.find(({ data }) => data["url"] === "https://shop.example/search");
+    expect(lookup?.data).toEqual({
       method: "POST",
       url: "https://shop.example/search",
       contentType: null,
