@@ -54,15 +54,18 @@ export function power(h: Harness, seconds = 0, id = recordId()) {
   };
 }
 
-export function healthDay(h: Harness, seconds = 0, id = recordId()) {
-  return {
-    id,
-    type: "health.day",
-    captureSource: "system_api",
-    occurredAt: atOffset(h, seconds),
-    confidence: 1000,
-    evidence: { asleepMinutes: 420, steps: 8000, restingHeartRate: 58 },
-  };
+export async function saveHealth(
+  h: Harness,
+  client: PairedClient,
+  days: readonly { readonly day: string; readonly figures: Record<string, unknown> }[],
+) {
+  const result = await devicePost(h, client, "health/fallback", {
+    switchedOn: true,
+    readAt: h.clock.now(),
+    days,
+  });
+  expect(result.status, JSON.stringify(result.body)).toBe(200);
+  return result.body as { switchedOn: boolean; asOf: string | null };
 }
 
 export function visit(h: Harness, seconds = 0, id = recordId()) {

@@ -13,6 +13,7 @@ import type {
 } from "@anthropic-ai/sandbox-runtime/dist/sandbox/request-filter.js";
 import { isPublicEgressAddress } from "../public-egress-address.ts";
 import type { EgressReview, EgressSubmission } from "./egress-review.ts";
+import { GITHUB_REVIEWED_BYTES, type GithubAccessOf, githubDecision } from "./github-egress.ts";
 import type { ProjectLine } from "./project-line.ts";
 
 const PROXY_USER = "srt";
@@ -45,6 +46,7 @@ export interface ReviewedEgressOptions {
   readonly authority: MitmCA;
   readonly allows: (target: string) => boolean;
   readonly review: EgressReview;
+  readonly github?: GithubAccessOf;
   readonly relay: EgressRelay | null;
   readonly lookup?: LookupFunction;
   readonly upstreamAuthorities?: string;
@@ -141,7 +143,13 @@ export async function submissionOf(
   };
 }
 
-function reviewed(line: ProjectLine, review: EgressReview): FilterRequestCallback {
+async function openingOf(request: Request) {
+  const start = await firstBytes(request.body, GITHUB_REVIEWED_BYTES);
+  const opened = uncompressed(start.bytes, request.headers.get("content-encoding"));
+  return { bytes: opened, complete: !start.truncated };
+}
+
+function reviewed({ line, review, github }: ReviewedEgressOptions): FilterRequestCallback {
   const refuse = (reason: keyof typeof REFUSAL): RequestDecision => ({
     action: "deny",
     status: 403,
@@ -149,11 +157,23 @@ function reviewed(line: ProjectLine, review: EgressReview): FilterRequestCallbac
     reason: REFUSAL[reason],
   });
   return async (request, info) => {
-    if (LOOKING_ONLY.has(request.method))
-      return (await info?.unshownBody?.()) ? refuse("BODY_NOT_SHOWN") : { action: "allow" };
+    const looking = LOOKING_ONLY.has(request.method);
+    if (looking && (await info?.unshownBody?.())) return refuse("BODY_NOT_SHOWN");
     if (!info?.target || !info.scheme || info.requestTarget === undefined)
-      return refuse("NOT_JUDGED");
+      return looking ? { action: "allow" } : refuse("NOT_JUDGED");
     const { host, port } = info.target;
+    if (github && info.scheme === "https") {
+      const bound = {
+        method: request.method,
+        host,
+        path: info.requestTarget,
+        authorization: request.headers.get("authorization"),
+        opening: () => openingOf(request),
+      };
+      const decision = await githubDecision(line, github, bound, request.signal);
+      if (decision) return decision;
+    }
+    if (looking) return { action: "allow" };
     const standard = port === (info.scheme === "https" ? 443 : 80);
     const url = `${info.scheme}://${host}${standard ? "" : `:${port}`}${info.requestTarget}`;
     const verdict = await review(await submissionOf(line, request, url), request.signal);
@@ -248,7 +268,7 @@ export async function openReviewedEgress(options: ReviewedEgressOptions): Promis
     maxHeaderSize: REQUEST_HEAD_BYTES,
     denyHeader: "X-Himawari-Egress-Error",
     proxyAuthToken: options.token,
-    filterRequest: reviewed(options.line, options.review),
+    filterRequest: reviewed(options),
     lookupFor: () => options.lookup ?? publicAddressesOnly,
     ...(options.upstreamAuthorities ? { tlsTerminateUpstreamCA: options.upstreamAuthorities } : {}),
   });
