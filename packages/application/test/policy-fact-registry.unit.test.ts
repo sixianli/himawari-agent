@@ -174,6 +174,25 @@ describe("action gate", () => {
     ).toBeNull();
   });
 
+  it("[ADR-0382] mail that only goes to the owner is sent without asking, unless a mail from outside started it", () => {
+    const base = {
+      ...intent(runtimePolicyFacts([POLICY_FACT_CODES.contextExternalContent])),
+      finalRisk: "HIGH" as const,
+      reversible: false,
+      disclosure: "same_owner" as const,
+      targets: [{ type: "owner-mail-send", ref: "owner" }],
+    };
+    const decided = (
+      overrides: Partial<typeof base> | { readonly disclosure: "named_recipients" },
+      source: "user_message" | "schedule" | "external_event" = "user_message",
+    ) => decideActionRules(judge, actionGateFacts({ ...base, ...overrides }, source)).outcome;
+    expect(decided({})).toBe("allow_preauthorized");
+    expect(decided({}, "schedule")).toBe("allow_preauthorized");
+    expect(decided({}, "external_event")).toBe("ask_owner");
+    expect(decided({ disclosure: "named_recipients" })).toBe("ask_owner");
+    expect(decided({ targets: [{ type: "owner-app", ref: "owner" }] })).toBe("ask_owner");
+  });
+
   it("[ADR-0285] asks the owner instead of refusing a background action once external content is in context, and lets Himawari-side changes through", () => {
     for (const [source, code] of [
       ["schedule", POLICY_FACT_CODES.runSourceSchedule],

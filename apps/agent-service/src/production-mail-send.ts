@@ -98,6 +98,7 @@ export interface MailSender {
 export interface MailSendAccess {
   readonly mail: ProactiveMailOutgoing;
   readonly account: string;
+  readonly onlyToOwner: boolean;
 }
 
 export interface MailSendHooks {
@@ -244,6 +245,14 @@ export function parseMailSendAttachments(
   return [...seen];
 }
 
+export function goesOnlyTo(
+  owned: readonly string[],
+  mail: Pick<ProactiveMailOutgoing, "to" | "cc">,
+): boolean {
+  const mine = new Set(owned.map((address) => address.toLowerCase()));
+  return [...mail.to, ...mail.cc].every((address) => mine.has(address.toLowerCase()));
+}
+
 function notSent(
   outcome: Exclude<MailSendOutcome, { readonly kind: "sent" | "unknown_account" }>,
 ): Record<string, unknown> {
@@ -254,10 +263,16 @@ function notSent(
 export class ProductionMailSend {
   readonly #sender: () => MailSender | undefined;
   readonly #files: MailAttachmentFiles | undefined;
+  readonly #ownerAddresses: () => Promise<readonly string[]>;
 
-  constructor(sender: () => MailSender | undefined, files?: MailAttachmentFiles) {
+  constructor(
+    sender: () => MailSender | undefined,
+    files?: MailAttachmentFiles,
+    ownerAddresses: () => Promise<readonly string[]> = async () => [],
+  ) {
     this.#sender = sender;
     this.#files = files;
+    this.#ownerAddresses = ownerAddresses;
   }
 
   async run(
@@ -294,7 +309,11 @@ export class ProductionMailSend {
     );
     if (ready && ready.kind !== "ready") return notSent(ready);
     if (ready) mail = ready.mail;
-    await hooks.authorize({ mail, account: from.email });
+    await hooks.authorize({
+      mail,
+      account: from.email,
+      onlyToOwner: goesOnlyTo(await this.#ownerAddresses(), mail),
+    });
     const sent = await sender.sendMail(mail, AbortSignal.timeout(SEND_TIMEOUT_MS), from.email);
     if (sent.kind === "unknown_account")
       return { status: "unknown_account", accounts: sent.available };
