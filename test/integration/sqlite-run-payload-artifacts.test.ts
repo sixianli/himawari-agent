@@ -533,6 +533,17 @@ describe.each(["worker", "direct"] as const)(
               operationKey: "terminal-readback" as RunArtifactKey,
             }),
           ).resolves.toMatchObject({ payloadRef: existing.ref });
+          const stalled = openQualifiedDatabase(resource.databasePath);
+          stalled.prepare("UPDATE authority_leases SET expires_at = acquired_at").run();
+          stalled.close();
+          await expect(
+            artifacts.commit({
+              runId: RUN_ID,
+              purpose: "trace",
+              operationKey: "trace-after-a-stall" as RunArtifactKey,
+              payload: await protectedPayload("payload-after-a-stall", "still held"),
+            }),
+          ).resolves.toMatchObject({ replayed: false });
           await resource.repository.authorityLeasePort({ now: () => NOW }).release(LEASE_ID);
           await expect(
             artifacts.commit({

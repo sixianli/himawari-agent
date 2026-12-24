@@ -1,4 +1,5 @@
 export * from "./authority.ts";
+export * from "./chat-apps.ts";
 export * from "./data-classification.ts";
 export * from "./durable-state.ts";
 export * from "./entities.ts";
