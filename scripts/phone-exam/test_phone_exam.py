@@ -1,8 +1,10 @@
 import json
 import re
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
+from credit import most_it_can_cost, refusal
 from facts import compare
 from readings import readable
 from sounds import misread
@@ -57,6 +59,18 @@ class Speaking(unittest.TestCase):
 
     def test_a_wrong_reading_is_named(self):
         self.assertEqual(misread([["イチガツハツカ"]], "イチガツニジューニチ"), ["イチガツハツカ"])
+
+
+class Credit(unittest.TestCase):
+    def test_no_gpu_once_the_month_would_leave_the_free_credit(self):
+        cap = Decimal(26)
+        self.assertIsNone(refusal(Decimal(17), Decimal(1), Decimal(0), cap))
+        self.assertIn("会超过 26", refusal(Decimal("25.5"), Decimal(1), Decimal(0), cap))
+        self.assertIn("自付", refusal(Decimal(1), Decimal(1), Decimal("0.01"), cap))
+
+    def test_counts_the_whole_machine_for_the_longest_it_may_run(self):
+        rates = {"gpu_hour_cost_l4": "0.80", "cpu_hour_cost": "0.05", "mem_gib_hour_cost": "0.01"}
+        self.assertEqual(most_it_can_cost(rates, "L4", 1800), Decimal("0.53"))
 
 
 if __name__ == "__main__":

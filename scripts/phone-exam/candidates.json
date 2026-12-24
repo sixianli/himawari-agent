@@ -63,6 +63,16 @@
       "torch": "torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cpu"
     }
   },
+  "gpu": {
+    "app": "himawari-phone-exam",
+    "volume": "himawari-phone-exam-models",
+    "kind": "L4",
+    "monthlyCapUsd": 26,
+    "startupSeconds": 600,
+    "mouthSeconds": 300,
+    "earSeconds": 600,
+    "packages": "modal==1.7.1"
+  },
   "ear": {
     "repository": "sbintuitions/kana-whisper",
     "revision": "88ecb3d79c5846cb4fcf76f4107b84c8fa2acd82",
