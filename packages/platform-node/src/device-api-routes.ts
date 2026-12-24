@@ -677,7 +677,7 @@ export interface DeviceModelChoice {
 }
 
 export interface DeviceChatModelPort {
-  readonly list: () => DeviceChatModels;
+  readonly current: () => Promise<DeviceChatModels>;
   readonly refresh: () => Promise<DeviceChatModels>;
   readonly recheck: (modelRef: string) => Promise<DeviceChatModels>;
   readonly ownerChoice: (scope: PairedDeviceScope) => Promise<DeviceModelChoice | null>;
@@ -1204,7 +1204,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
                 ),
               }
             : {}),
-          ...(options.chatModels ? { chatModels: options.chatModels.list() } : {}),
+          ...(options.chatModels ? { chatModels: await options.chatModels.current() } : {}),
           ...(options.perception
             ? {
                 perception: await presentDevicePerception(
