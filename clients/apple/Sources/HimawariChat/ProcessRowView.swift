@@ -243,9 +243,9 @@ struct ProcessLineLabel: View {
     @ViewBuilder
     private func words(ending: String) -> some View {
         if shimmering {
-            ShimmerText(text: text, ending: ending)
+            ShimmerText(text: text.placeOnOneLine, ending: ending)
         } else {
-            (Text(text).foregroundStyle(tint) + Text(verbatim: ending).monospacedDigit().foregroundStyle(Color.hmMuted))
+            (Text(text.placeOnOneLine).foregroundStyle(tint) + Text(verbatim: ending).monospacedDigit().foregroundStyle(Color.hmMuted))
                 .hmType(ProcessRowText.type)
         }
     }

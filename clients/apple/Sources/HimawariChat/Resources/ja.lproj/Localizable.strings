@@ -44,7 +44,7 @@
 "process.failure.OTHER" = "サーバー内部でエラーが起きました";
 "process.stopped" = "止めました";
 "process.stoppedAt" = "「%@」のところで止めました";
-"process.onOwnerMac" = "あなたの Mac で";
+"process.onOwnerMac" = "%@ · あなたの Mac で";
 "process.sheet.title" = "やったこと";
 "process.sheet.close" = "閉じる";
 "chat.offline" = "つながっていません。書いた内容はつながったら送ります";

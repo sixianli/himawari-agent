@@ -36,7 +36,8 @@ struct ProcessProgressTests {
     }
 
     @Test func aStepOnTheOwnersMacSaysWhereAndAnyOtherStepKeepsItsWords() {
-        #expect(step(place: .ownerMac).said == "登上账号 ·\u{00A0}\(L.text("process.onOwnerMac").keptOnOneLine)")
+        #expect(step(place: .ownerMac).said == L.format("process.onOwnerMac", "登上账号"))
+        #expect(step(place: .ownerMac).said != "登上账号")
         #expect(step(place: .ownerMac, ownTitle: "在你 Mac 上打开 a.jp").said == "在你 Mac 上打开 a.jp")
         #expect(step(place: .ownComputer, ownTitle: "在你 Mac 上打开 a.jp").said == "登上账号")
         #expect(step(place: nil).said == "登上账号")
@@ -46,6 +47,10 @@ struct ProcessProgressTests {
     @Test func whereTheStepIsNeverBreaksInTheMiddle() {
         #expect("在你 Mac 上".keptOnOneLine == "\u{2060}在\u{2060}你\u{00A0}Mac\u{00A0}\u{2060}上")
         #expect("on your Mac".keptOnOneLine == "on\u{00A0}your\u{00A0}Mac")
-        #expect(!step(place: .ownerMac).said.dropFirst("登上账号 ·".count).contains(" "))
+        let place = L.format("process.onOwnerMac", "")
+        let whole = "登上账号\(place)".placeOnOneLine
+        #expect(whole == "登上账号 ·\u{00A0}\(place.dropFirst(3).keptOnOneLine)")
+        #expect(whole.placeOnOneLine == whole)
+        #expect("查周五早上的新干线".placeOnOneLine == "查周五早上的新干线")
     }
 }
