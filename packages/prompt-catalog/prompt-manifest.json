@@ -659,6 +659,11 @@
     "changedIn": "I-261222-gmc4",
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
+  "inbox.events.preface.owner-mail": {
+    "sha256": "18ccd19374cffebcc4243bbe485d7753830abb2266535238a9dd809faa8da570",
+    "changedIn": "ADR 0382",
+    "reason": "用户转来的信办完直接把结果写给用户看；别人来信的提醒放到最前面，不会被截掉"
+  },
   "inbox.events.preface.subthread-results": {
     "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",
     "changedIn": "子线程交回后主对话的回答直接显示",
@@ -683,11 +688,6 @@
     "sha256": "9cfc3ce67d88d30ead9c5d8ab0f16a0a1dcf70e0c42f301a10b8272d9efd26cc",
     "changedIn": "ADR 0377",
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
-  },
-  "inbox.own-mail.from-owner": {
-    "sha256": "30d8533c526dc045e58a3ea4347cab7d5849db63401bf86757ac4c0f0171f074",
-    "changedIn": "ADR 0382",
-    "reason": "Himawari 有了自己的邮箱：读信工具多一个邮箱，用户转来的信马上办但信里的字不算点头，陌生人的信只看不回"
   },
   "inbox.own-mail.from-stranger": {
     "sha256": "a23eeb99eedbb8f8acaf5252abc5a75ef5cef12ba13a3b3cffa6cf47ec8a5324",
@@ -2515,9 +2515,9 @@
     "reason": "Himawari 能从自己的邮箱发信：写信工具多一个邮箱、说明什么时候用谁的邮箱、信末那一行由程序加；退信当成一封来信"
   },
   "tools.mail-send": {
-    "sha256": "bcb3181680e227d016b431960c75e7c40136666ffa33d14b7c40d08aec19c386",
+    "sha256": "6d7dffed834dce0cda115231ad5b71b51703131bd5a71fa724c603241171502b",
     "changedIn": "ADR 0382",
-    "reason": "Himawari 能从自己的邮箱发信：写信工具多一个邮箱、说明什么时候用谁的邮箱、信末那一行由程序加；退信当成一封来信"
+    "reason": "收件人全是用户自己的邮箱时直接发，不出确认卡"
   },
   "tools.manage-project": {
     "sha256": "333509f6dfd4d5ab7d3be999e06260da908022a112fa4ebf942f446cc0df0849",

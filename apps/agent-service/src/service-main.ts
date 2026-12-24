@@ -1035,6 +1035,7 @@ export async function startTenantRuntime(
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
   let proactive: ProductionProactive | undefined;
   let appConnections: ProductionAppConnections | undefined;
+  const ownerAddresses = async () => (await proactive?.connectedMailAddresses()) ?? [];
   let ownMailbox: ProductionOwnMailbox | undefined;
   let ownMailSending: ProductionOwnMailSending | undefined;
   let memoryClassifier: ProductionMemoryClassifier | undefined;
@@ -3014,6 +3015,7 @@ export async function startTenantRuntime(
             payloads,
             protector,
           }),
+          ownerAddresses,
         ),
         messageOptions,
         ...(conversationTools ? { conversations: conversationTools } : {}),
@@ -3308,7 +3310,7 @@ export async function startTenantRuntime(
             newId: () => randomUUID(),
             randomName: () => `h${randomBytes(6).toString("hex")}`,
             timeZone: ownerTimeZone,
-            ownerAddresses: async () => (await proactive?.connectedMailAddresses()) ?? [],
+            ownerAddresses,
             placeFiles: ownMailFilePlacer({
               ownerId: configuration.ownerId,
               computer,
