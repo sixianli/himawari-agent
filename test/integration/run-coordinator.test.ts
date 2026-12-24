@@ -321,6 +321,50 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
     expect(resumed.run.run.status).toBe("cancelled");
     expect(attempts).toBe(1);
   });
+  it("[ADR-0369] 停下来等你同意时不停后台命令；反向：你叫停时一起停掉", async () => {
+    const suffix = "approval-keeps-background";
+    const runId = createRunId(`run-${suffix}`);
+    const runtime: AgentRuntimePort = {
+      async *run() {
+        yield {
+          type: "runtime.suspended",
+          runId,
+          occurredAt: T1,
+          continuationRef: "background-continuation",
+          approval: {
+            approvalRequestId: "background-approval",
+            semanticSnapshotHash: "frozen",
+            expiresAt: T2,
+          },
+        };
+      },
+      async cancel() {},
+    };
+    const setup = await fixture(suffix, runtime);
+    const stop = vi.fn(async () => undefined);
+    const coordinator = new RunCoordinator({
+      clock: setup.clock,
+      runs: setup.runs,
+      checkpoints: setup.adapters.runCheckpoints,
+      context: setup.context,
+      runtime,
+      workers: new ScriptedWorkerRunPort(),
+      trace: setup.trace,
+      background: { held: () => [], stop },
+    });
+    const waiting = await coordinator.execute(setup.input);
+    expect(waiting.run.run.status).toBe("awaiting_approval");
+    expect(stop).not.toHaveBeenCalled();
+    await coordinator.cancel({
+      ownerId: setup.input.ownerId,
+      agentId: setup.input.agentId,
+      runId,
+      authority: setup.input.authority,
+      command: setup.input.commands.cancelled,
+      reasonCode: "OWNER_CANCELLED",
+    });
+    expect(stop).toHaveBeenCalledWith(runId);
+  });
   describe("[ADR-0369] rounds", () => {
     const ROUND_MS = 1000;
     const STALL_MS = ROUND_MS + 30_000;
