@@ -94,7 +94,8 @@ final class JobsUnderTheirQuestionTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(hotel, in: app), "stopping one job took another one away")
         hotel.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !app.navigationBars[SourceText.zh(self.module, "background.title")].exists }, "tapping a job's words did not go back to the chat")
-        XCTAssertTrue(labelled(SourceText.zh(module, "process.stopped"), in: app).waitForExistence(timeout: 5), "the stopped job does not say so under its question")
+        let stoppedWords = SourceText.zh(module, "process.stoppedAt").components(separatedBy: "%@")[0]
+        XCTAssertTrue(labelled(stoppedWords, in: app).waitForExistence(timeout: 5), "the stopped job does not say so under its question")
         attachScreenshot("back at the question after stopping a job", app: app)
     }
 

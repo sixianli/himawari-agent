@@ -71,7 +71,6 @@ interface AuthorityRow {
   readonly leaseFencingToken: number;
   readonly deploymentFencingToken: number;
   readonly status: string;
-  readonly expiresAt: string;
   readonly releasedAt: string | null;
 }
 
@@ -520,21 +519,34 @@ function claimLease(
   return transaction.immediate();
 }
 
+function claimedSince(row: LeaseRow): boolean {
+  return (
+    database
+      .prepare("SELECT 1 FROM authority_leases WHERE agent_id = ? AND fencing_token > ? LIMIT 1")
+      .get(row.agentId, row.fencingToken) !== undefined
+  );
+}
+
 function renewLease(
   leaseId: AuthorityLeaseId,
   durationMs: number,
   now: string,
 ): AuthorityLeaseRecord {
   assertLeaseDuration(durationMs);
-  const row = database.prepare(`${leaseSelect} WHERE id = ?`).get(leaseId) as LeaseRow | undefined;
-  if (!row || row.releasedAt !== null || row.expiresAt <= now) {
-    applicationFailure("PORT_NOT_FOUND", `Authority lease ${leaseId} is not live`, { leaseId });
-  }
-  const leaseExpiresAt = expiresAt(now, durationMs);
-  database
-    .prepare("UPDATE authority_leases SET expires_at = ? WHERE id = ?")
-    .run(leaseExpiresAt, leaseId);
-  return leaseFromRow({ ...row, expiresAt: leaseExpiresAt });
+  const renew = database.transaction(() => {
+    const row = database.prepare(`${leaseSelect} WHERE id = ?`).get(leaseId) as
+      | LeaseRow
+      | undefined;
+    if (!row || row.releasedAt !== null || claimedSince(row)) {
+      applicationFailure("PORT_NOT_FOUND", `Authority lease ${leaseId} is not held`, { leaseId });
+    }
+    const leaseExpiresAt = expiresAt(now, durationMs);
+    database
+      .prepare("UPDATE authority_leases SET expires_at = ? WHERE id = ?")
+      .run(leaseExpiresAt, leaseId);
+    return leaseFromRow({ ...row, expiresAt: leaseExpiresAt });
+  });
+  return renew.immediate();
 }
 
 function releaseLease(leaseId: AuthorityLeaseId, now: string): void {
@@ -660,7 +672,7 @@ const durableOperations = new SqliteDurableOperations(
   configuration.proactiveSources,
 );
 
-function currentAuthority(input: CommitStateAndEventsInput, now: string): AuthorityRow {
+function currentAuthority(input: CommitStateAndEventsInput): AuthorityRow {
   const row = database
     .prepare(
       `SELECT authority_leases.deployment_id AS deploymentId,
@@ -668,7 +680,6 @@ function currentAuthority(input: CommitStateAndEventsInput, now: string): Author
         authority_leases.fencing_token AS leaseFencingToken,
         deployments.fencing_token AS deploymentFencingToken,
         deployments.status,
-        authority_leases.expires_at AS expiresAt,
         authority_leases.released_at AS releasedAt
       FROM authority_leases
       JOIN deployments ON deployments.id = authority_leases.deployment_id
@@ -685,7 +696,6 @@ function currentAuthority(input: CommitStateAndEventsInput, now: string): Author
     !row ||
     row.status !== "active" ||
     row.releasedAt !== null ||
-    row.expiresAt <= now ||
     row.leaseFencingToken !== input.command.authority.fencingToken ||
     row.deploymentFencingToken !== input.command.authority.fencingToken
   ) {
@@ -730,10 +740,7 @@ function maybeCrash(
   if (configuration.qualification?.crashAt === checkpoint) process.exit(86);
 }
 
-function commitStateAndEvents(
-  input: CommitStateAndEventsInput,
-  now: string,
-): CommitStateAndEventsResult {
+function commitStateAndEvents(input: CommitStateAndEventsInput): CommitStateAndEventsResult {
   const replay = replayExisting(input);
   if (replay) return replay;
   assertDiskHeadroom();
@@ -742,7 +749,7 @@ function commitStateAndEvents(
   const transaction = database.transaction(() => {
     const concurrentReplay = replayExisting(input);
     if (concurrentReplay) return concurrentReplay;
-    const authority = currentAuthority(input, now);
+    const authority = currentAuthority(input);
     const currentRow = database
       .prepare(
         "SELECT key, owner_id AS ownerId, agent_id AS agentId, revision, value_json AS valueJson FROM product_state_records WHERE key = ?",
@@ -1043,8 +1050,8 @@ channel.on("message", (request: WorkerRequest) => {
         value = findCommandCommit(request.payload as CommandResultLookup);
         break;
       case "commit": {
-        const payload = request.payload as { input: CommitStateAndEventsInput; now: string };
-        value = commitStateAndEvents(payload.input, payload.now);
+        const payload = request.payload as { input: CommitStateAndEventsInput };
+        value = commitStateAndEvents(payload.input);
         break;
       }
       case "authority.claim": {

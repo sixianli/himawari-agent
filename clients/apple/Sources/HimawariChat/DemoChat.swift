@@ -462,6 +462,27 @@ public enum DemoChatFixtures {
         )
     }
 
+    static let lineRunId = "run:line:demo-mail"
+
+    public static func fromLine() -> DemoChatState {
+        let start = todayAt(18, 20)
+        var asked = message("m1", 1, role: "owner", runId: "run:line:demo-invite", at: start)
+        var answered = message("m2", 2, role: "agent", runId: "run:line:demo-invite", at: start.addingTimeInterval(20))
+        var mail = message("m3", 3, role: "owner", runId: lineRunId, at: start.addingTimeInterval(120))
+        asked["fromChatApp"] = "LINE"
+        answered["sentToChatApp"] = "LINE"
+        mail["fromChatApp"] = "LINE"
+        return osaka(
+            messages: [asked, answered, mail],
+            runs: [.done("run:line:demo-invite", for: "m1"), .waiting(lineRunId, for: "m3")],
+            texts: [
+                "text:m1": "周六 7 点，银座那家寿司，四个人，来不来？",
+                "text:m2": "你周六 6 点前都空着，7 点能去。从你家过去大约 25 分钟。要我记进日历吗？",
+                "text:m3": "给寿司店写信，订周六 7 点，四位",
+            ]
+        )
+    }
+
     public static let bookingRunId = "run:own:demo-booking"
 
     public static func booking() -> DemoChatState {
@@ -1108,8 +1129,9 @@ public extension DemoChatFixtures {
         }
         var state = osaka(messages: messages, runs: runs, texts: texts)
         state.executions[sitesRunId] = [
-            ExecutionRecord(id: "sites-1", sequence: 1, itemId: "jal", kind: .tool, phase: .started, name: ProcessStep.browserToolName, occurredAt: asked, activity: "打开 jal.co.jp", activityIcon: "world-search"),
-            ExecutionRecord(id: "sites-2", sequence: 2, itemId: "jal", kind: .tool, phase: .completed, name: ProcessStep.browserToolName, occurredAt: asked.addingTimeInterval(9)),
+            ExecutionRecord(id: "sites-1", sequence: 1, itemId: "jal", kind: .tool, phase: .started, name: ProcessStep.browserToolName, occurredAt: asked, activity: "打开 jal.co.jp", activityIcon: "world-search", input: #"{"action": "open", "browser": "owner", "url": "https://www.jal.co.jp/"}"#),
+            ExecutionRecord(id: "sites-2", sequence: 2, itemId: "jal", kind: .status, phase: .updated, name: BrowserPlace.ownerMac.recordName, occurredAt: asked),
+            ExecutionRecord(id: "sites-3", sequence: 3, itemId: "jal", kind: .tool, phase: .completed, name: ProcessStep.browserToolName, occurredAt: asked.addingTimeInterval(9)),
         ]
         state.backgroundWork = BackgroundWork(matters: [], rounds: runs.filter { $0.inBackground }.compactMap { run in
             let summary = run.summary()

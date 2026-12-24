@@ -5,11 +5,14 @@ import { fileURLToPath } from "node:url";
 import type {
   CancelCoordinatedRunInput,
   CapabilityReactivationVerifierPort,
+  ChatAppAdapter,
   DurableMemoryService,
   MemoryExtractionAuditRecord,
   OwnerScreenBook,
   OwnerTimeZoneBook,
   PayloadProtectionRequest,
+  ProactiveSealPort,
+  RunModelSelection,
   ThreadCreateInput,
   ThreadGatewayInboundMessage,
 } from "@himawari-agent/application";
@@ -49,7 +52,6 @@ import {
   RecentAuthenticationGuard,
   RunAccountReader,
   type RunLifecyclePort,
-  type RunModelSelection,
   readThreadExecutionEnvironment,
   type SessionDeviceStatePort,
   ThreadCommandService,
@@ -140,6 +142,7 @@ import {
   deviceBrowserLive,
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
+import { ProductionChatApps, type ProductionChatAppsOptions } from "./production-chat-apps.js";
 import { productionChatFiles } from "./production-chat-files.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import {
@@ -218,6 +221,7 @@ import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
 import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import type { ProductionOwnMailbox } from "./production-own-mailbox.js";
+import { ProductionOwnerLetters } from "./production-owner-letters.js";
 import {
   ProductionOwnerMessages,
   registerOwnerMessageSource,
@@ -445,6 +449,12 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly proactive?: ProductionProactive;
   readonly appConnections?: ProductionAppConnections;
+  readonly chatApps?: {
+    readonly adapters: readonly ChatAppAdapter[];
+    readonly transcribe: ProductionChatAppsOptions["attachments"]["transcribe"];
+    readonly seal: ProactiveSealPort;
+    readonly onDiagnostic: ProductionChatAppsOptions["onDiagnostic"];
+  };
   readonly ownMailbox?: {
     readonly mailbox: ProductionOwnMailbox;
     readonly sending?: Pick<ProductionOwnMailSending, "signature">;
@@ -1039,6 +1049,9 @@ export async function createProductionHttpComposition(
       digest: (bytes) => createHash("sha256").update(bytes).digest("hex"),
     },
   });
+  const messageFiles = threadMessageFilesReader(repository.threadArtifacts(), threads);
+  const chatAppTitle = (app: string) =>
+    options.chatApps?.adapters.find(({ name }) => name === app)?.title ?? app;
   const accounts = new RunAccountReader({
     ownerId,
     agentId,
@@ -1062,7 +1075,8 @@ export async function createProductionHttpComposition(
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
-    messageFiles: threadMessageFilesReader(repository.threadArtifacts(), threads),
+    chatAppTitle,
+    messageFiles,
     validateModelSelection: (selection, classification) => {
       const model = options.modelCatalog
         ?.entries()
@@ -1298,6 +1312,20 @@ export async function createProductionHttpComposition(
         checkpoints: repository.runCheckpointStore(ownerId, agentId, authority),
         ...(mainThreadInbox.reminders ? { reminders: mainThreadInbox.reminders } : {}),
         ...(ownerMessages ? { ownerMessages } : {}),
+        ...(options.ownMailbox
+          ? {
+              ownerLetters: new ProductionOwnerLetters({
+                ownerId,
+                agentId,
+                mailbox: () => options.ownMailbox?.mailbox,
+                commands: threadCommands,
+                push: repository.webPush(),
+                payloads: repository.payloadStore(ownerId, agentId),
+                protector: payloadProtector,
+                clock: { now: clock },
+              }),
+            }
+          : {}),
         wakeRuns: mainThreadInbox.wakeRuns,
       })
     : undefined;
@@ -1333,6 +1361,59 @@ export async function createProductionHttpComposition(
     reviews.attach(inbox.inbox);
     reviews.start();
   }
+  const chatApps =
+    options.chatApps && mainThreadInbox
+      ? new ProductionChatApps({
+          scope: { ownerId, agentId },
+          adapters: options.chatApps.adapters,
+          publicOrigin: configuration.publicOrigin,
+          store: repository.chatApps(),
+          seal: options.chatApps.seal,
+          payloads: repository.payloadStore(ownerId, agentId),
+          protector: payloadProtector,
+          push: repository.webPush(),
+          attachments: {
+            files: chatFiles,
+            fileBytes: () => deviceConfiguration.limits["device.upload.file_bytes"],
+            transcribe: options.chatApps.transcribe,
+          },
+          intake: {
+            threads,
+            mainThread: () => mainThread.ensure(),
+            commands: threadCommands,
+            ownerChoice: async () =>
+              ((await deviceModels?.ownerChoice?.({ ownerId, agentId })) ??
+                null) as RunModelSelection | null,
+            admitted: () => searchIndexer.kick(),
+          },
+          replies: {
+            fileNames: async (turn, answer) =>
+              (
+                (
+                  await messageFiles.files({
+                    ownerId,
+                    agentId,
+                    threadId: turn.threadId,
+                    messages: await threads.readCommittedMessagesByIds({
+                      ownerId,
+                      agentId,
+                      threadId: turn.threadId as never,
+                      messageIds: [answer.messageId as never],
+                    }),
+                  })
+                ).get(answer.messageId) ?? []
+              ).map(({ name }) => name),
+            approvals: async (runId) =>
+              (
+                await repository
+                  .authorizationStore()
+                  .listApprovals(ownerId, agentId, { status: "pending" })
+              ).filter((approval) => approval.runId === runId),
+          },
+          now: clock,
+          onDiagnostic: options.chatApps.onDiagnostic,
+        })
+      : undefined;
   const approvalRuns = repository.runLifecycle(ownerId, agentId, authority);
   const approvalAnswers = mainThreadInbox
     ? new ProductionApprovalAnswers({
@@ -1790,6 +1871,10 @@ export async function createProductionHttpComposition(
           },
         }
       : {}),
+    approvalChatApp: async (runId) => {
+      const app = await repository.chatApps().appOfRun({ ownerId, agentId, runId });
+      return app === null ? null : chatAppTitle(app);
+    },
     ...(options.executionAuthority ? { executionAuthority: options.executionAuthority } : {}),
     ...(memoryControl ? { memoryControl } : {}),
     webPushControl: new ProductionWebPushControl({
@@ -2156,6 +2241,14 @@ export async function createProductionHttpComposition(
                 : undefined,
           }
         : {}),
+      ...(chatApps
+        ? {
+            chatApps: (scope: PairedDeviceScope) =>
+              scope.ownerId === ownerId && scope.agentId === agentId
+                ? chatApps.devicePort()
+                : undefined,
+          }
+        : {}),
       voiceGates: () => DEFAULT_VOICE_GATES,
       ...(speech ? { speech } : {}),
       ...(options.queryPrefetch
@@ -2167,6 +2260,7 @@ export async function createProductionHttpComposition(
   });
   if (options.appConnections) registerAppConnectionRoutes(app, options.appConnections);
   if (options.proactive) registerProactiveRoutes(app, options.proactive);
+  chatApps?.registerWebhook(app);
   if (options.ownMailbox)
     registerIncomingMailRoute(app, {
       tokenSha256: options.ownMailbox.incomingTokenSha256,
@@ -2229,6 +2323,7 @@ export async function createProductionHttpComposition(
         await ensureMainThread();
         inbox.loop?.start();
         memoryInbox?.start();
+        chatApps?.start();
         threadDeletionRetry.start();
         dataExportJobs.resume();
         return address;
@@ -2246,6 +2341,7 @@ export async function createProductionHttpComposition(
       await ensureMainThread();
       inbox.loop?.start();
       memoryInbox?.start();
+      chatApps?.start();
       threadDeletionRetry.start();
       dataExportJobs.resume();
       return unixSocketPath;
@@ -2256,7 +2352,7 @@ export async function createProductionHttpComposition(
       app.server.close();
       const stopped = await Promise.allSettled([
         app.close(),
-        stopInbox(),
+        Promise.resolve(chatApps?.stop()).finally(stopInbox),
         threadDeletionRetry.stop(),
         dataExportJobs.close(),
       ]);
