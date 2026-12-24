@@ -215,6 +215,9 @@ describe("[ADR-0403] whether outgoing content carries something private", () => 
     expect(shown.length).toBeGreaterThan(5);
     expect(shown.length).toBeLessThan(earlier.length);
     expect(shown).toEqual(earlier.slice(-shown.length));
+    expect(service.asked[0]?.system).toMatch(
+      /就是能直接判定的 clean；[^。]*选 carries。earlier 里[^。]*连不成一句话的，不影响判断。/u,
+    );
   });
 
   it("takes a judge that will not read it as content carrying something private", async () => {
@@ -279,6 +282,26 @@ describe("[ADR-0403] whether the card the owner sees matches the page", () => {
         filled: true,
         page: { text: '29 December, 18:30 [e9 button "Reserve"]' },
       });
+  });
+
+  it("tells the model when letting it through is settled and what to choose when it cannot tell", async () => {
+    service = await submission((asked) => ({ choice: goodChoice(asked), confidence: 97 }));
+
+    const { judge, asked: questions } = service;
+    await new SubmissionJudgment(judge).check(request);
+
+    const asking = (choice: string) =>
+      questions.find((asked) => goodChoice(asked) === choice)?.system;
+    for (const [settled, unsure] of [
+      ["same", "different"],
+      ["nothing", "something"],
+      ["ready", "not_ready"],
+      ["agent", "owner"],
+    ] as const) {
+      expect(asking(settled)).toContain(`就是能直接判定的 ${settled}`);
+      expect(asking(settled)).toMatch(new RegExp(`(?:说不准|拿不准)[^。]*选 ${unsure}。`, "u"));
+    }
+    expect(asking("same")).toContain("周二就是火曜日");
   });
 
   it("REVERSE: a step the owner has to take is not a go, and one unanswered question leaves no answer", async () => {
