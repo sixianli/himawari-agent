@@ -360,6 +360,17 @@ public enum ManageBench {
         NavigationStack { MemoryRootView(store: MemoryStore(gateway: ManageDemo.gateway(memoryCount: count))) }
     }
 
+    public static func rowsPage(_ style: RowStyle, count: Int) -> some View {
+        let items = (try? JSONDecoder().decode(BenchMemories.self, from: Data(ManageDemo.manyMemories(count).utf8)))?.payload.memories ?? []
+        return NavigationStack {
+            GroupedPage(M.memoryTitle) {
+                Section {
+                    ForEach(items, id: \.memoryId) { BenchRow(text: $0.text, detail: M.inferred, style: style) }
+                }
+            }
+        }
+    }
+
     public static func modelPage(count: Int) -> some View {
         NavigationStack { ModelPage(store: benchModelStore(count: count)) {} }
     }
@@ -381,6 +392,72 @@ public enum ManageBench {
 
     public static func herPage(busy: @escaping @MainActor @Sendable () -> Int) -> some View {
         ManageDemoView(.her, doing: HerNow(mood: { busy().isMultiple(of: 2) ? .thinking : .working }, runningRounds: busy))
+    }
+}
+
+public enum RowStyle: Sendable {
+    case one
+    case two
+    case limited
+    case button
+    case symbol
+    case chevron
+    case labeled
+    case whole
+}
+
+private struct BenchMemories: Decodable {
+    struct Item: Decodable {
+        let memoryId: String
+        let text: String
+    }
+
+    struct Payload: Decodable {
+        let memories: [Item]
+    }
+
+    let payload: Payload
+}
+
+private struct BenchRow: View {
+    let text: String
+    let detail: String
+    let style: RowStyle
+
+    @ViewBuilder var body: some View {
+        switch style {
+        case .one: Text(text)
+        case .two: pair
+        case .limited: pair.lineLimit(3)
+        case .button: Button {} label: { pair.lineLimit(3) }
+        case .symbol:
+            HStack {
+                pair.lineLimit(3)
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Color.hmMuted)
+            }
+        case .chevron:
+            HStack {
+                pair.lineLimit(3)
+                Spacer()
+                RowChevron()
+            }
+        case .labeled:
+            LabeledContent {
+                EmptyView()
+            } label: {
+                Text(text).lineLimit(3)
+                Text(detail)
+            }
+        case .whole: MemoryRow(text: text, detail: detail) {}
+        }
+    }
+
+    private var pair: some View {
+        VStack(alignment: .leading) {
+            Text(text)
+            Text(detail)
+        }
     }
 }
 
