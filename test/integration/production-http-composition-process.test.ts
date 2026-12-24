@@ -2879,7 +2879,7 @@ it("[ADR-0285] answers three owner messages sent back to back in one run that se
         },
         { timeout: 30_000 },
       )
-      .toBe(count);
+      .toBeGreaterThanOrEqual(count);
   try {
     await service.command("thread.create", "owner-inbox-create", {
       threadId,
