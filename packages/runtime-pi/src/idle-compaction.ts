@@ -30,7 +30,10 @@ function answeredRequest(messages: SavedMessages, promptTokens: number) {
   return summary !== undefined && summary.timestamp > answer.timestamp ? undefined : answer;
 }
 
-function sentMessages(messages: SavedMessages, resultCapTokens: number): Context["messages"] {
+export function sentMessages(
+  messages: SavedMessages,
+  resultCapTokens: number,
+): Context["messages"] {
   return convertToLlm(
     clearedInHistory(capToolResults(messages, resultCapTokens) ?? messages),
   ).filter((message) => message.role !== "system" || isToolChange(message));

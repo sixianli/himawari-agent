@@ -10,6 +10,7 @@ import type {
   RuntimeToolPort,
 } from "@himawari-agent/application/runtime-port";
 import { fixedTimeZone } from "@himawari-agent/application/runtime-port";
+import { COMPACTION_SUMMARY_CLOSING } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type CacheKeepaliveSnapshot,
@@ -546,7 +547,10 @@ describe("[ADR-0387-D1] compacting the main thread while the owner is away", () 
     );
     expect(summarized?.body["system"]).toEqual(asked?.body["system"]);
     expect(summarized?.body["tools"]).toEqual(asked?.body["tools"]);
-    expect(result.messages[0]).toMatchObject({ role: "compactionSummary", summary: SUMMARY });
+    expect(result.messages[0]).toMatchObject({
+      role: "compactionSummary",
+      summary: `${SUMMARY}\n\n${COMPACTION_SUMMARY_CLOSING.text}`,
+    });
     expect(JSON.stringify(result.messages)).not.toContain("旧问题0");
     expect(result.messages.at(-1)).toMatchObject({
       role: "assistant",

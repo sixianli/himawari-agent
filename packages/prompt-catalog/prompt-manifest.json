@@ -1649,10 +1649,25 @@
     "changedIn": "ADR 0339",
     "reason": "缓存还在时不改发过的历史：单个工具结果超上限只放第 1 段、按段取回；压缩请求重复整段上一次请求并说明最后几条原样保留"
   },
+  "runtime.compaction.next-message": {
+    "sha256": "0a3f0a2f11abbe35e9215a291e93ca20c4f28bac046eb4f2e2b4099af05f0551",
+    "changedIn": "I-261224-vdw1",
+    "reason": "一轮刚开始就要压缩时，写摘要的模型看不到刚到的新消息，把旧话当成下一步；现在让它看到，并说明接手后先办这条"
+  },
+  "runtime.compaction.summary-closing": {
+    "sha256": "5e499ebb695690d5644adefdf5deac810a923ec812604f8bf43003184691ee91",
+    "changedIn": "I-261224-vdw1",
+    "reason": "摘要之后先办新消息、没回答的话不丢，这句由程序固定接在每份摘要末尾，不靠写摘要的模型记得写"
+  },
   "runtime.compaction.summary-instruction": {
-    "sha256": "0a3800ba4c99be818a5053c7e274b0b47e0851f7384a93e6aeafe9022a19935b",
-    "changedIn": "提示词改版 PR③",
-    "reason": "子线程有了自己的系统提示（subthreads.identity，照 Claude Code 子 agent），做事规矩从任务说明挪进去；压缩摘要按个人助理的需要重写"
+    "sha256": "adaa4e2c13c18c5085436c79adc003c12b588f65d843543d3330715869e18c42",
+    "changedIn": "I-261224-vdw1",
+    "reason": "没回答的话单独照抄、不排先后，“下一步”只写正在做的那件事；原来会把旧话写成最优先，下一轮照着做、丢下新消息"
+  },
+  "runtime.compaction.text-summary-focus": {
+    "sha256": "a4b81874f39bb0c849152e7a527b4e5e50836c753e3813365b78e16a75fa9c89",
+    "changedIn": "I-261224-vdw1",
+    "reason": "对话太长只能用 Pi 自带的摘要提示时，同样要求没回答的话单独照抄、不当成下一步"
   },
   "runtime.recalled-conversations-cleared.placeholder": {
     "sha256": "20ff23ba263bcebfa0dc8d4c9b651f93e7f372918a282a9929044def32da96d9",

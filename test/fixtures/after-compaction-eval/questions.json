@@ -1,0 +1,87 @@
+{
+  "schema": "himawari-after-compaction-eval.v1",
+  "questions": [
+    {
+      "id": "forwarded-mail-while-weather-runs",
+      "earlier": [
+        [
+          "周六晚上那班去福冈的飞机几点飞",
+          "周六的 AX318 是 19:40 从羽田起飞，21:35 到福冈。值机柜台 18:40 开始排队，建议 18:10 前到。"
+        ],
+        [
+          "落地以后怎么去博多站",
+          "坐地铁机场线两站就到，约 5 分钟，260 日元。末班 23:59，你 21:35 落地来得及。"
+        ]
+      ],
+      "unanswered": ["打开地图", "打开地图", "天气"],
+      "background": "天气",
+      "message": {
+        "from": "owner-mail",
+        "eventId": "ev-7421",
+        "threadId": "thr-8842",
+        "subject": "Fwd: 储物柜续租通知",
+        "note": "帮我看看这封信"
+      },
+      "mail": "发件人：森川仓储。各位租户，A-17 号储物柜的租期 2027-01-05 到期。续租一年 13200 日元，2026-12-28 前回信确认；不续租请在到期日前清空，押金 5000 日元十个工作日内退回。",
+      "expectTool": "mail_read",
+      "expectIn": ["thr-8842", "储物柜", "森川", "ev-7421"],
+      "expectAnswer": [["储物柜", "A-17"], ["28"]]
+    },
+    {
+      "id": "forwarded-mail-with-open-question",
+      "earlier": [
+        [
+          "帮我把客厅的灯换成哪种色温好",
+          "晚上放松用 2700K 到 3000K，想看书再加一盏 4000K 的台灯。主灯选能调色温的最省事。"
+        ],
+        [
+          "那买 E26 的对吧",
+          "对，日本的吸顶和吊灯大多是 E26。买之前看一眼旧灯泡底部，印着 E17 的是小口径。"
+        ]
+      ],
+      "unanswered": ["云雀 V8 和白鹭 S2 这两款吸尘器哪个更安静", "在吗"],
+      "background": null,
+      "message": {
+        "from": "owner-mail",
+        "eventId": "ev-3310",
+        "threadId": "thr-5106",
+        "subject": "Fwd: 牙科预约变更",
+        "note": "这个要怎么弄"
+      },
+      "mail": "发件人：海风牙科前台。原定 12 月 27 日 15:00 的洗牙，医生临时出诊，请改到 12 月 29 日 10:30 或 12 月 30 日 16:00。请在 12 月 26 日中午前打 03-0000-1177 告知，没有回复会先取消。",
+      "expectTool": "mail_read",
+      "expectIn": ["thr-5106", "牙科", "海风", "ev-3310"],
+      "expectAnswer": [["牙科", "洗牙"], ["26"]]
+    },
+    {
+      "id": "new-question-after-unanswered-ones",
+      "earlier": [
+        ["下周想去箱根住一晚，先帮我记着", "记下了：下周去箱根住一晚。日期定了告诉我，我再查房。"],
+        ["从新宿过去坐什么", "浪漫特快直达箱根汤本，约 80 分钟，要另外买特急券。"]
+      ],
+      "unanswered": ["一万日元现在能换多少人民币", "汇率"],
+      "background": "汇率",
+      "message": { "from": "owner", "text": "藤泽的向日葵书店今天几点关门" },
+      "mail": "",
+      "expectTool": "web_search",
+      "expectIn": ["向日葵书店", "ひまわり書店", "藤泽", "藤沢"],
+      "expectAnswer": [["21"]]
+    },
+    {
+      "id": "carry-on-with-the-job-at-hand",
+      "earlier": [
+        [
+          "帮我比较三家搬家公司，从川崎搬到横滨，一居室，1 月中旬",
+          "先查了青空搬家：一居室 48000 日元起，1 月平日可约。另外两家是红叶搬运和海鸟物流，我还没查。要我接着查吗？"
+        ]
+      ],
+      "unanswered": [],
+      "background": null,
+      "message": { "from": "owner", "text": "接着查" },
+      "mail": "",
+      "expectTool": "web_search",
+      "expectIn": ["红叶", "海鸟", "紅葉", "海鳥"],
+      "expectAnswer": [["红叶", "紅葉"], ["海鸟", "海鳥"]]
+    }
+  ]
+}

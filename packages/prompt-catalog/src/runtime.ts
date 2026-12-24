@@ -498,7 +498,7 @@ export const COMPACTION_SUMMARY_INSTRUCTION = fixedPrompt({
     "",
     "先把对话从头到尾理一遍：用户每次要了什么，你做了什么，结果怎样。再写摘要。摘要用这段对话主要使用的语言写。",
     "",
-    "对话开头如果已经有一份更早的摘要，在它的基础上更新：保留里面仍然有用的内容，加上之后的进展，把做完的事从“还没做完的事”挪到“做完了什么”，不要从头另写。",
+    "对话开头如果已经有一份更早的摘要，在它的基础上更新：保留里面仍然有用的内容，加上之后的进展，把做完的事从“还没做完的事”挪到“做完了什么”，不要从头另写；它末尾括号里那段固定说明不用抄。",
     "",
     "照下面的格式写，没有内容的小节写“无”：",
     "",
@@ -514,17 +514,54 @@ export const COMPACTION_SUMMARY_INSTRUCTION = fixedPrompt({
     "## 还没做完的事",
     "- 进行中或卡住的事，卡在哪里。",
     "- 在等用户批准或回答的事：等的是哪个操作、哪个问题。",
+    "- 用户说过、你还没回答的话：逐字照抄，写上是什么时候说的、还没回答。只记在这里，不排先后，不写“最优先”：接手时会有更新的消息，这些话也可能正在别处办。",
     "- 还开着的子线程、提醒、定时任务和条件任务，写出编号和它们在做什么。",
     "",
     "## 现在正在做什么",
     "压缩前最后在做的那件事，越具体越好。",
     "",
     "## 下一步",
-    "接下来该做的事；来自用户要求的，附上那句原话。",
+    "只写“现在正在做什么”那件事接下来的步骤；来自用户要求的，附上那句原话。别的没办完的事和没回答的话留在“还没做完的事”里，不写进这一节。",
     "",
     "## 要原样保留的资料",
     "编号、订单号、预约码、网址、文件名、金额、日期时间、报错原文、用到的记忆编号，原样照抄，不改写、不补全，因为之后要拿它们去查、去用；原记录还在，拿不准的以后去查，不要猜。",
   ].join("\n"),
+});
+
+export const COMPACTION_SUMMARY_CLOSING = fixedPrompt({
+  id: "runtime.compaction.summary-closing",
+  purpose:
+    "程序接在每份压缩摘要末尾的固定说明：摘要之后的新消息先办，摘要里还没回答的话不丢，办完眼前的再答",
+  usedBy: ["packages/runtime-pi/src/compaction-prefix.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  text: "（摘要到此为止。它只交代前面发生过什么，不是办事的先后。摘要后面有新消息时，先把最后那条消息里的事办完、答清楚；没有新消息、只有做到一半的步骤时，接着摘要里正在做的那件办。摘要里还没回答的话不要丢：后面的消息或后台清单里已经在办、已经答过的，和用户叫停的，都不用再动；剩下的，这一轮的回答用户看得到，就在办完眼前的事以后一并答上，看不到就先留着。）",
+});
+
+export const COMPACTION_SUMMARY_NEXT_MESSAGE = templatePrompt({
+  id: "runtime.compaction.next-message",
+  purpose:
+    "一轮刚开始就要压缩时，接在压缩摘要的指令后面：给写摘要的模型看这一轮要办的新消息，让它知道接手的人先办这件，并把用得上的内容写全",
+  usedBy: ["packages/runtime-pi/src/turn-start-compaction.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  segments: [
+    text(
+      "刚到了一条新消息，写在下面。它会原样放在摘要后面，接手后先办的是它，不是前面没办完的事。现在不要办它、不要回答它，也不要复述它；只把前面对话里办它用得上的内容写全。\n\n<next-message>\n",
+    ),
+    slot("message"),
+    text("\n</next-message>"),
+  ],
+});
+
+export const COMPACTION_TEXT_SUMMARY_FOCUS = fixedPrompt({
+  id: "runtime.compaction.text-summary-focus",
+  purpose:
+    "对话长到连摘要请求都放不下原样历史、只能用 Pi 自带的摘要提示时附上的要求：没回答的话照抄并标明，不当成下一步",
+  usedBy: ["packages/runtime-pi/src/turn-start-compaction.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  text: "摘要用这段对话主要使用的语言写。用户说过、还没得到回答的话，逐字抄进 Blocked 一节，写上是什么时候说的、还没回答；不写进 Goal、In Progress 和 Next Steps，不排先后，不写“最优先”：接手时会有更新的消息，这些话也可能正在别处办。Next Steps 只写最后正在做的那件事接下来的步骤。",
 });
 
 export const COMPACTION_SUMMARY_KEPT_NOTE = templatePrompt({
