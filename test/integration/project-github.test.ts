@@ -38,7 +38,6 @@ describe(
     const push = (asked: AskedModel, change: string) => {
       const branch = `${prefixIn(asked)}ledger`;
       return [
-        "unset http_proxy HTTP_PROXY",
         '[ -n "$GH_TOKEN" ]',
         `git remote get-url origin >/dev/null 2>&1 || { git remote add origin ${github.gitUrl(REPOSITORY)} && git fetch -q origin && git checkout -q -B ${branch} origin/main; }`,
         change,
@@ -60,7 +59,7 @@ describe(
     const told = (words: string) =>
       bench.asked.filter((asked) => !ranTool(asked) && lastSaid(asked).includes(words));
 
-    it("新建私有仓库，检查跑完才验收，验收里自动带上“没有靠删测试变绿”，交回写明 PR 等用户合并", async () => {
+    it("新建私有仓库，检查跑完才验收，验收里自动带上“没有靠删测试变绿”，都过了自动合进主分支、打上版本标签、删掉自己的分支", async () => {
       let running = true;
       github.checks = () => [{ name: "test", ...(running ? { status: "in_progress" } : {}) }];
       bench.answer = (asked) =>
@@ -70,10 +69,9 @@ describe(
       await bench.until(() => pull()?.waiting);
       expect(status(line)).toBe("open");
       expect(bench.checks).toHaveLength(0);
-      const shown = async () =>
-        (await bench.manage({ action: "view", project: "记账网页" }))["github"];
+      const shown = () => bench.manage({ action: "view", project: "记账网页" });
       expect(await shown()).toMatchObject({
-        repository: "https://github.com/andy/ledger",
+        github: { repository: "https://github.com/andy/ledger", auto_merge: true },
         pull_request: {
           title: "记一笔",
           url: "https://github.com/andy/ledger/pull/1",
@@ -93,27 +91,32 @@ describe(
       expect(await shown()).toMatchObject({ pull_request: { checks: "passed", failing: [] } });
       const told = await bench.mainMessages();
       expect(told).toContain("https://github.com/andy/ledger/pull/1");
-      expect(told).toContain("GitHub 上的检查全过了，还没有合并，等用户点合并");
+      expect(told).toContain("已经合进主分支了");
+      expect(told).not.toContain("等用户定");
+      expect(await shown()).toMatchObject({ pull_request: { state: "merged" } });
       expect(github.repository(REPOSITORY)?.hooks).toMatchObject([
         { config: { url: "https://himawari.test/api/github/events" } },
       ]);
       const remote = await bench.git(line, "ls-remote", "origin", "refs/heads/main");
-      expect(remote).not.toContain(pull()?.head);
+      expect(await github.files(REPOSITORY, "refs/heads/main")).toContain("a.txt");
+      expect(remote).toContain(await github.git(REPOSITORY, "rev-parse", "refs/tags/himawari-1"));
+      expect(await github.git(REPOSITORY, "for-each-ref", "refs/heads/himawari")).toBe("");
     });
 
     it("检查没过：把没过的几项打回去修，修好了才验收", async () => {
-      const good = new Set<string>();
-      github.checks = (commit) => [
+      github.checks = async (commit) => [
         { name: "lint" },
-        { name: "test", conclusion: good.has(commit) ? "success" : "failure" },
+        {
+          name: "test",
+          conclusion: (await github.files(REPOSITORY, commit)).includes("bad.txt")
+            ? "failure"
+            : "success",
+        },
       ];
-      bench.answer = async (asked, count) => {
-        if (ranTool(asked)) {
-          if (told("检查没过").length > 0) good.add(await bench.git(line, "rev-parse", "HEAD"));
-          return { text: `第 ${count} 次` };
-        }
-        return { run: push(asked, `echo ${count} > a.txt`) };
-      };
+      bench.answer = (asked) =>
+        ranTool(asked)
+          ? { text: "交回" }
+          : { run: push(asked, "[ -e bad.txt ] && git rm -q bad.txt || echo 1 > bad.txt") };
       const line = await bench.open({ repository: "ledger" });
       await returned(line);
       const [failed] = told("检查没过");
@@ -135,10 +138,8 @@ describe(
       expect(bench.query("SELECT number FROM project_versions")).toEqual([]);
       await bench.until(async () => (await bench.mainMessages()).includes("改了两次还是没过"));
       expect(await bench.manage({ action: "view", project: "记账网页" })).toMatchObject({
-        github: {
-          repository: "https://github.com/andy/ledger",
-          pull_request: { state: "open", checks: "failed", failing: [{ name: "test" }] },
-        },
+        github: { repository: "https://github.com/andy/ledger", auto_merge: true },
+        pull_request: { state: "open", checks: "failed", failing: [{ name: "test" }] },
       });
     });
 
@@ -184,7 +185,9 @@ describe(
               ),
             };
       const line = await bench.open({ repository: "andy/shop" });
-      expect(bench.approvals[0]?.body).toContain("不动主分支和别人的分支，每个 PR 等你点合并");
+      expect(bench.approvals[0]?.body).toContain(
+        "不直接改主分支，不动别人的分支，每个 PR 等你点头才合并",
+      );
       await returned(line);
       expect(bench.query("SELECT number FROM project_versions")).toEqual([]);
       await bench.until(async () =>
@@ -196,6 +199,7 @@ describe(
       bench.answer = (asked, count) =>
         ranTool(asked) ? { text: "改好了" } : { run: push(asked, `echo ${count} > a.txt`) };
       const line = await bench.open({ repository: "ledger" });
+      await bench.manage({ action: "auto_merge", project: "记账网页", on: false });
       await returned(line);
       const notified = () =>
         bench.query("SELECT 1 FROM project_pulls WHERE notified_at IS NOT NULL").length;
@@ -219,11 +223,12 @@ describe(
           at,
         },
       );
+      const seen = github.requests.length;
       await bench.hear(REPOSITORY);
       await bench.until(
         () =>
           bench.query("SELECT 1 FROM project_pulls WHERE notified_at IS NULL").length === 1 &&
-          github.requests.at(-1)?.endsWith("/reviews"),
+          github.requests.slice(seen).some((request) => request.endsWith("/reviews")),
       );
       expect(status(line)).toBe("returned");
       expect(bench.asked).toHaveLength(before);

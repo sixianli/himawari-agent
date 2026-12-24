@@ -109,6 +109,13 @@
         "trustsReadOnlyLabels": true
       }
     ],
+    "projectsGithub": {
+      "appId": "6334477",
+      "secret": {
+        "ref": "projects-github",
+        "version": "v1"
+      }
+    },
     "applePush": {
       "teamId": "WS6PVS5YQP",
       "keyId": "BG737TB8TB",
