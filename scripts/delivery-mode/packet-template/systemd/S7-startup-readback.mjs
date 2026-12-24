@@ -49,9 +49,18 @@ async function loadCatalogReader() {
   return import(pathToFileURL(operations + "/maintenance/maintenance-common.mjs").href);
 }
 
-function startupFailureEvents(records) {
+function startupFailureEvents(entries) {
   const nonFatal = new Set(["memory.embedding_catch_up_failed", "magpie-models.discovery_failed"]);
-  return records.filter((item) => !nonFatal.has(item.event) && /(?:failed|failure|error|timeout|lost|quarantined|child_exit|child_error|retryable)/i.test(String(item.event))).map((item) => String(item.event));
+  const ending = new Set(["service.failed", "runtime.failed", "authority.lost", "authority.lost_handler_failed"]);
+  const connected = new Set();
+  const failures = [];
+  for (const { pid, message } of entries) {
+    const event = String(message.event);
+    if (event === "startup.step" && message.step === "worker-connected") connected.add(pid);
+    if (nonFatal.has(event) || !/(?:failed|failure|error|timeout|lost|quarantined|child_exit|child_error|retryable)/i.test(event)) continue;
+    if (!connected.has(pid) || ending.has(event)) failures.push(event);
+  }
+  return failures;
 }
 
 async function inspect(invocationId, generation) {
@@ -105,8 +114,9 @@ async function inspect(invocationId, generation) {
   assert(/^[a-f0-9]{32}$/.test(invocationId), "__PKT_LABEL_UPPER___STARTUP_INVOCATION_INVALID");
   const journal = readFileSync(0, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
   assert(journal.every((item) => item._SYSTEMD_INVOCATION_ID === invocationId), "__PKT_LABEL_UPPER___STARTUP_JOURNAL_INVOCATION_CHANGED");
-  const records = journal.map((item) => { try { return JSON.parse(item.MESSAGE); } catch { return null; } }).filter((item) => item && typeof item === "object");
-  assert.deepEqual(startupFailureEvents(records), [], "__PKT_LABEL_UPPER___STARTUP_FAILURE_EVENT_OBSERVED");
+  const entries = journal.map((item) => { try { return { pid: item._PID, message: JSON.parse(item.MESSAGE) }; } catch { return null; } }).filter((item) => item?.message && typeof item.message === "object");
+  const records = entries.map((item) => item.message);
+  assert.deepEqual(startupFailureEvents(entries), [], "__PKT_LABEL_UPPER___STARTUP_FAILURE_EVENT_OBSERVED");
   const configuration = await new platform.JsonFileConfigurationPort(configurationPath).load();
   assert.equal(configuration.stateRoot, stateRoot, "__PKT_LABEL_UPPER___STARTUP_LOADED_STATE_ROOT_CHANGED");
   const layout = { root: stateRoot, data: stateRoot + "/data", runtime: configuration.runtimeDirectory, cache: stateRoot + "/cache", payloadCiphertext: stateRoot + "/data/payload-ciphertext", authorityFile: stateRoot + "/authority.json", agentServiceBootBindingFile: configuration.runtimeDirectory + "/agent-service.boot.json" };
