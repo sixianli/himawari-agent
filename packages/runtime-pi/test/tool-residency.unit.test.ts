@@ -66,6 +66,20 @@ describe("residentToolNames", () => {
     expect(resident.has("never_used")).toBe(false);
   });
 
+  it("[ADR-0368] never loads a tool on demand that is marked always resident, however little it is used", () => {
+    const input = {
+      stats: stats({ web_search: 40 }),
+      cost: SONNET,
+      appendable: true,
+      compactionTrigger: 150_000,
+    };
+    const skill = { name: "skill", tokens: 443 };
+    expect(residentToolNames({ ...input, tools: [...tools, skill] }).has("skill")).toBe(false);
+    expect(
+      residentToolNames({ ...input, tools: [...tools, { ...skill, always: true }] }).has("skill"),
+    ).toBe(true);
+  });
+
   it("[I-261223-cpcw] keeps a tool every conversation it is offered to must call, however rarely it shows up in all turns", () => {
     const input = {
       stats: stats({ web_search: 40 }),
