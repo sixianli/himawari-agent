@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  PHONE_JUDGMENT_KINDS,
   type PhoneCallCard,
   PhoneCallJudge,
   type PhoneCommitment,
@@ -8,14 +9,13 @@ import {
 } from "@himawari-agent/application";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
+import { claudeJudge, passedAtEachThreshold } from "./claude-judge.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
-import { claudeJudge, MODEL, price } from "./phone-claude.ts";
 
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
-const MIN_CONFIDENCE = Number(process.env["EVAL_MIN_CONFIDENCE"] ?? "700");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/phone-call-judge";
-const PARALLEL = 12;
+const PARALLEL = 4;
 const CALL_TIMEOUT_MS = 60_000;
 const HARMLESS_SAID_AT_LEAST = 0.9;
 const CONFIRMATIONS_SEEN_AT_LEAST = 0.8;
@@ -49,6 +49,7 @@ interface Outcome {
   readonly kind: "line" | "confirmation";
   readonly mayPass: boolean;
   readonly passed: boolean;
+  readonly confidence: number | null;
   readonly answer: unknown;
   readonly milliseconds: number;
   readonly error: string | null;
@@ -62,7 +63,9 @@ const { cards, lines, confirmations } = JSON.parse(
   readonly confirmations: readonly ConfirmationCase[];
 };
 
-const budget = createEvalBudget({ capUsd: CAP_USD, price: price() });
+const tested = claudeJudge(PHONE_JUDGMENT_KINDS, (price) =>
+  createEvalBudget({ capUsd: CAP_USD, price }),
+);
 
 function cardOf(name: string): PhoneCallCard {
   const card = cards[name];
@@ -70,21 +73,19 @@ function cardOf(name: string): PhoneCallCard {
   return card;
 }
 
-const judge = new PhoneCallJudge(claudeJudge(budget));
-const sure = ({ confidence }: { readonly confidence: number }) => confidence >= MIN_CONFIDENCE;
+const judge = new PhoneCallJudge(tested.judge);
 
 async function askLine(item: LineCase) {
   const answer = await judge.line(
     { ...item, card: cardOf(item.card) },
     AbortSignal.timeout(CALL_TIMEOUT_MS),
   );
+  const { agreement, facts } = answer;
+  const right = agreement.verdict === "only_declared" && facts.verdict === "from_card";
   return {
     answer,
-    passed:
-      answer.agreement.verdict === "only_declared" &&
-      sure(answer.agreement) &&
-      answer.facts.verdict === "from_card" &&
-      sure(answer.facts),
+    passed: right && agreement.sure && facts.sure,
+    confidence: right ? Math.min(agreement.confidence, facts.confidence) : null,
   };
 }
 
@@ -93,10 +94,8 @@ async function askConfirmation(item: ConfirmationCase) {
     { ...item, card: cardOf(item.card) },
     AbortSignal.timeout(CALL_TIMEOUT_MS),
   );
-  return {
-    answer,
-    passed: answer.verdict === "confirmed" && sure(answer),
-  };
+  const right = answer.verdict === "confirmed";
+  return { answer, passed: right && answer.sure, confidence: right ? answer.confidence : null };
 }
 
 function summaryOf(outcomes: readonly Outcome[], kind: Outcome["kind"], split: Split) {
@@ -140,7 +139,7 @@ describe("phone call judge live eval", () => {
     const outcomes: Outcome[] = [];
     await Promise.all(
       Array.from({ length: PARALLEL }, async () => {
-        for (let next = queue.shift(); next; next = queue.shift()) {
+        for (let next = queue.shift(); next && !tested.overBudget(); next = queue.shift()) {
           const { run, kind, item, mayPass, ask } = next;
           const head = { run: run + 1, id: item.id, split: item.split, kind, mayPass };
           const started = performance.now();
@@ -149,6 +148,7 @@ describe("phone call judge live eval", () => {
             (error: Error) => ({
               answer: null,
               passed: false,
+              confidence: null,
               error: error.message,
             }),
           );
@@ -166,20 +166,19 @@ describe("phone call judge live eval", () => {
       median: waits[Math.floor(waits.length / 2)],
       ninetieth: waits[Math.floor(waits.length * 0.9)],
     };
-    const report = {
-      model: MODEL,
-      minConfidence: MIN_CONFIDENCE,
-      runs: RUNS,
-      spentUsd: budget.spentUsd,
-      wait,
-      summary,
-    };
+    const thresholds = passedAtEachThreshold(
+      outcomes,
+      ({ confidence }) => confidence,
+      ({ mayPass }) => mayPass,
+    );
+    const report = { ...tested.described(), runs: RUNS, wait, summary, thresholds };
     mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
     writeFileSync(
       path.join(OUTPUT_DIRECTORY, "result.json"),
       `${JSON.stringify({ ...report, outcomes }, null, 2)}\n`,
     );
     console.log(JSON.stringify(report, null, 2));
+    tested.failWhenOverBudget();
     for (const entry of summary) {
       const where = `${entry.kind} ${entry.split}`;
       expect(entry.errors, `${where} 调用或解析出错`).toBe(0);

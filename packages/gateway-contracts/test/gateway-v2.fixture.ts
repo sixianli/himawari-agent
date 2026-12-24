@@ -616,13 +616,6 @@ export const governanceMessages = [
         holdUntil: null,
         undoneAt: null,
         runId: "run-main-0001",
-        ask: "整理一下我的记忆",
-        target: { text: "12 月搬到东京", before: "11 月搬到东京" },
-        basisNote: {
-          zh: "只动你自己的数据，能撤回，也不发给别人，这类事默认直接做。",
-          en: "It only touches your own data, can be undone and goes to no one else, so it is done without asking.",
-          ja: "あなた自身のデータだけを扱い、取り消せて、誰にも送らないため、確認せずに行います。",
-        },
         file: null,
         name: { zh: "改了的记忆", en: "Changed memory", ja: "変更した記憶" },
         thing: {
@@ -671,9 +664,6 @@ export const governanceMessages = [
         holdUntil: null,
         undoneAt: null,
         runId: "run-main-0002",
-        ask: "把游戏里的植物改成守卫吧",
-        target: null,
-        basisNote: null,
         file: { fileId: "thread-artifact:3", change: "modified" },
         name: null,
         thing: null,
