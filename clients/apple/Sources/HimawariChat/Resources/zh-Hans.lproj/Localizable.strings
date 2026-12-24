@@ -208,6 +208,8 @@
 "chat.model.reason.quotaExceeded" = "要付费或额度用完";
 "chat.model.reason.refused" = "拒绝使用，常见是套餐到期";
 "chat.model.reason.gone" = "模型已下架";
+"chat.skill.saved" = "存成了技能“%@”";
+"chat.skill.changed" = "改了技能“%@”，现在是第 %d 版";
 "process.file.writing" = "正在写";
 "process.file.open" = "点开看已写的部分";
 "held.bar" = "%1$d 秒后发出 %2$d 件";

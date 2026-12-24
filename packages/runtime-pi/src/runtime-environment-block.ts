@@ -10,6 +10,7 @@ import {
   CHAT_OWNER_RULES_MARKER,
   CHAT_RUNTIME_ENVIRONMENT_CHANGES_MARKER,
   CHAT_RUNTIME_ENVIRONMENT_MARKER,
+  CHAT_SKILL_CHANGES_MARKER,
   type PromptEntry,
   promptCatalogEntries,
   renderPrompt,
@@ -41,6 +42,7 @@ export const CONTEXT_MARKER_PREFIXES: readonly string[] = Object.freeze(
     CHAT_RUNTIME_ENVIRONMENT_CHANGES_MARKER,
     CHAT_MEMORY_SNAPSHOT_MARKER,
     CHAT_MEMORY_CHANGES_MARKER,
+    CHAT_SKILL_CHANGES_MARKER,
   ].map((entry) => `\n${leadingText(entry)}`),
 );
 export const RUNTIME_ENVIRONMENT_MESSAGE_TYPE = "himawari.runtime-environment";

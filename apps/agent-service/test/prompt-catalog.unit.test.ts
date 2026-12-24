@@ -15,7 +15,15 @@ interface ManifestRow {
   readonly reason: string;
 }
 
-const SYSTEM_LAYER_SLOTS = new Set(["capabilityRef", "operation", "skills"]);
+const SYSTEM_LAYER_SLOTS = new Set([
+  "capabilityRef",
+  "operation",
+  "skills",
+  "skillName",
+  "skillVersion",
+  "skillDescription",
+  "skillCount",
+]);
 
 const VOLATILE_TEXT = [/\b20\d{2}-\d{2}-\d{2}\b/u, /\bT\d{2}:\d{2}/u, /\b[0-9a-f]{32,}\b/u];
 
@@ -230,6 +238,17 @@ describe("[PROMPT-CATALOG] every prompt sent to a model lives in the catalog", (
     }
     expect(entries().length).toBeGreaterThan(40);
     expect(manifestProblems(entries(), readManifest())).toEqual([]);
+  });
+
+  it("counts every entry in the catalog version and trusts the wording of every entry", () => {
+    expect(catalog.promptCatalogEntries().map(({ id }) => id)).toEqual(
+      entries()
+        .map(({ id }) => id)
+        .sort(),
+    );
+    expect([...catalog.trustedPromptTexts(entries())].sort()).toEqual(
+      [...catalog.TRUSTED_PROMPT_TEXTS].sort(),
+    );
   });
 
   it("allows only listed slots and no dates, times or hashes in system prompts and tool definitions", () => {

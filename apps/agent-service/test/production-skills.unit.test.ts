@@ -4,13 +4,13 @@ import path from "node:path";
 import { TOOL_BUILTIN_READ_GUIDELINE } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { computerRuntimePath } from "../src/production-computer-tools.js";
+import { skillToolDescriptors } from "../src/production-skills.js";
 import {
   loadSkillCatalog,
   SKILLS_DIRECTORY,
   SkillCatalogError,
   skillIndexText,
-  skillToolDescriptors,
-} from "../src/production-skills.js";
+} from "../src/skill-catalog.js";
 
 const temporary: string[] = [];
 
@@ -48,9 +48,9 @@ describe("[ADR-0323] the skill catalog is read from the skills directory, not wr
       documents: skillFile("documents", "做文档时使用。"),
     });
     expect(loadSkillCatalog(root).map(({ name }) => name)).toEqual(["documents", "writing"]);
-    expect(skillIndexText(loadSkillCatalog(root))).toContain(
-      "  - writing：写长文时使用：先列提纲再写。",
-    );
+    expect(
+      skillIndexText(loadSkillCatalog(root).map((skill) => ({ ...skill, version: null }))),
+    ).toContain("  - writing：写长文时使用：先列提纲再写。");
   });
 
   it("REVERSE: refuses a skill whose name differs from its directory, has no description or is not lowercase", () => {

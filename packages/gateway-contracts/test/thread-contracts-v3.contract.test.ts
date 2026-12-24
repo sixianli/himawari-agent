@@ -590,6 +590,7 @@ describe("Thread Gateway v3 contracts", () => {
                   rulesUnsure: 0,
                 },
               ],
+              skillNotices: [{ name: "expense-report", title: "做报销表", version: 1 }],
               fromChatApp: "LINE",
               sentToChatApp: null,
             },

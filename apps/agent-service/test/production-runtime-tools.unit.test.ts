@@ -8,6 +8,7 @@ import {
   ToolActionRegistry,
 } from "@himawari-agent/application";
 import { OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
+import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ProductionComputerToolInput,
@@ -23,9 +24,16 @@ import {
   type ProductionRuntimeToolsOptions,
   settingsTierRow,
 } from "../src/production-runtime-tools.js";
-import { loadSkillCatalog, ProductionSkillTools } from "../src/production-skills.js";
+import { ProductionSkillBook } from "../src/production-skill-book.js";
+import { ProductionSkillTools } from "../src/production-skills.js";
 import { PRODUCTION_TOOL_ACTION_ROWS } from "../src/production-tool-actions.js";
-import { runtimeToolFixture as fixture, invocation, now } from "./runtime-tools.fixture.js";
+import { loadSkillCatalog } from "../src/skill-catalog.js";
+import {
+  runtimeToolFixture as fixture,
+  identities,
+  invocation,
+  now,
+} from "./runtime-tools.fixture.js";
 
 async function exposed(f: ReturnType<typeof fixture>) {
   const tool = f.tool();
@@ -1129,6 +1137,8 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "memory_delete",
     "memory_update",
     "missed_record",
+    "owed_record",
+    "owed_update",
     "plan_item_create",
     "plan_item_update",
     "project_manage",
@@ -1144,6 +1154,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "scheduled_task_create",
     "settings_change",
     "settings_undo",
+    "skill_write",
     "subthread_open",
     "subthread_return",
     "subthread_send",
@@ -1151,7 +1162,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(52);
+  expect(builtin).toHaveLength(55);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
@@ -1167,6 +1178,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     ...f.options,
     tellOwner: { run: vi.fn() },
     reviews,
+    owed: { run: vi.fn() },
     messageOptions: { offer: vi.fn(), offerLaunch: vi.fn(), recordProposalOutcome: vi.fn() },
     subthreads: {
       run: vi.fn(),
@@ -1197,6 +1209,8 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
       "result_board_read",
       "review_schedule",
       "missed_record",
+      "owed_record",
+      "owed_update",
       ...plan,
     ]),
   );
@@ -1231,11 +1245,15 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     "result_board_read",
     "review_schedule",
     "missed_record",
+    "owed_record",
+    "owed_update",
     ...plan,
   ])
     expect(other).not.toContain(name);
   expect(sub).not.toContain("review_schedule");
   expect(sub).not.toContain("missed_record");
+  expect(sub).not.toContain("owed_record");
+  expect((await tools.mainConversationTools()).map(({ name }) => name)).toEqual(main);
   expect(other).toContain("user_notify");
   expect(await names("run:main")).toEqual(main);
   expect(mid).toEqual(
@@ -1342,8 +1360,25 @@ const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
   "545b229f05de69e09e0f0e83d1dd5010a2dba64b185ed994041a02b9926e1253";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
-  const skillTools = (commandPath: (directory: string) => Promise<string | null>) =>
-    new ProductionSkillTools({ catalog: loadSkillCatalog(), commandPath });
+  const skillTools = (commandPath: (directory: string) => Promise<string | null>) => {
+    const { payloads, protector } = fixture().options;
+    return new ProductionSkillTools({
+      book: new ProductionSkillBook({
+        scope: { ownerId: identities.owner.id, agentId: identities.agent.id },
+        store: {
+          list: async () => [],
+          recordRead: async () => undefined,
+        } as unknown as ReturnType<SqliteProductStateRepository["ownerSkills"]>,
+        payloads,
+        protector,
+        bundled: loadSkillCatalog(),
+        indexWindowShare: 0.02,
+      }),
+      commandPath,
+      place: async () => null,
+      now: () => now,
+    });
+  };
 
   it("offers one fixed skill tool, describes every skill and returns the full text with the directory as commands see it", async () => {
     const f = fixture();
@@ -1367,7 +1402,7 @@ describe("[ADR-0323] the skill tool lists and reads skills without the authoriza
     });
     expect(described.outcome).toBe("succeeded");
     expect(JSON.parse(described.modelContent).skills).toEqual(
-      loadSkillCatalog().map(({ name, description }) => ({ name, description })),
+      loadSkillCatalog().map(({ name, title, description }) => ({ name, title, description })),
     );
     const read = await tools.execute({
       ...call,

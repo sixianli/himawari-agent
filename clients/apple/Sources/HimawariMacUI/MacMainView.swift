@@ -73,6 +73,7 @@ struct MacMainView: View {
                 openApprovals: { main.openApprovals() },
                 openMemoryBatch: { main.openMemoryBatch($0) },
                 openModels: { main.openModels() },
+                openSkill: { main.openSkill($0) },
                 openDoneActions: { main.openDoneActions() }
             )
                 .frame(maxWidth: DesignTokens.Mac.chatColumnMaxWidth)
@@ -87,7 +88,8 @@ struct MacMainView: View {
                     talk: { main.talk($0) },
                     openChat: { main.selection = .chat },
                     opensMemoryBatch: main.openedMemoryBatch,
-                    opensModels: main.opensModels
+                    opensModels: main.opensModels,
+                    opensSkill: main.openedSkill
                 )
             }
         }
