@@ -45,6 +45,11 @@ private let models = ChatModels(defaultRef: "main", options: [
     ChatModel(ref: "flash", name: "DeepSeek V4.1 Flash", provider: "magpie", thinkingLevels: ["off", "high"]),
 ])
 
+private actor AskedRefs {
+    private(set) var refs: [String] = []
+    func add(_ ref: String) { refs.append(ref) }
+}
+
 @MainActor
 final class PersonalStoreTests: XCTestCase {
     private func store(_ server: PreferencesServer, models listed: ChatModels? = models) -> PersonalStore {
@@ -119,6 +124,44 @@ final class PersonalStoreTests: XCTestCase {
         await none.load()
         XCTAssertFalse(none.canChooseModel)
         XCTAssertEqual(none.phase, .loaded)
+    }
+
+    func testRecheckReplacesTheListWithTheServersAnswerSoARecoveredModelLeavesTheRefusedGroup() async throws {
+        let refused = ChatModel.Unavailable(provider: "magpie", reason: .refused, httpStatus: 403, detail: "subscription has ended", foundAt: "2026-12-19T01:36:00Z", checkedAt: "2026-12-19T01:36:00Z")
+        let before = ChatModels(defaultRef: "main", options: [
+            models.options[0],
+            ChatModel(ref: "flash", name: "DeepSeek V4.1 Flash", provider: "magpie", thinkingLevels: ["off", "high"], unavailable: refused),
+        ])
+        let asked = AskedRefs()
+        let personal = PersonalStore(
+            gateway: ManageGateway(transport: PreferencesServer(), makeIdentifier: { "0123456789abcdef0123" }),
+            loadModels: { before },
+            refreshModels: { before },
+            recheckModel: { ref in
+                await asked.add(ref)
+                return models
+            }
+        )
+        await personal.load()
+        await personal.refreshModelList()
+        XCTAssertEqual(personal.models?.refusedByProvider.first?.models.map(\.ref), ["flash"])
+        let flash = try XCTUnwrap(personal.model("flash"))
+        await personal.recheck(flash)
+        let refs = await asked.refs
+        XCTAssertEqual(refs, ["flash"])
+        XCTAssertTrue(personal.models?.refusedByProvider.isEmpty ?? false)
+        XCTAssertTrue(personal.rechecking.isEmpty)
+    }
+
+    func testARecheckThatFailsToAnswerKeepsTheListItHad() async throws {
+        let personal = PersonalStore(
+            gateway: ManageGateway(transport: PreferencesServer(), makeIdentifier: { "0123456789abcdef0123" }),
+            loadModels: { models },
+            recheckModel: { _ in nil }
+        )
+        await personal.load()
+        await personal.recheck(try XCTUnwrap(personal.model("flash")))
+        XCTAssertEqual(personal.models, models)
     }
 
     func testANameLongerThanTheServerTakesIsCut() {

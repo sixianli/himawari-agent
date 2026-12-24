@@ -18,6 +18,8 @@ function filled(value: unknown, maximum = 512): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maximum;
 }
 
+const ERROR_CODE_MAXIMUM = 160;
+
 function validToolCall(input: ToolCallObservation): boolean {
   return (
     filled(input.ownerId) &&
@@ -26,6 +28,7 @@ function validToolCall(input: ToolCallObservation): boolean {
     filled(input.toolCallId) &&
     filled(input.tool, TOOL_NAME_MAXIMUM) &&
     (TOOL_CALL_OUTCOMES as readonly string[]).includes(input.outcome) &&
+    (input.errorCode === null || filled(input.errorCode, ERROR_CODE_MAXIMUM)) &&
     (input.durationMs === null ||
       (Number.isSafeInteger(input.durationMs) && input.durationMs >= 0)) &&
     validTime(input.occurredAt)
@@ -78,8 +81,8 @@ export class SqliteRunObservationOperations {
     this.database
       .prepare(
         `INSERT OR IGNORE INTO tool_call_observations (
-          owner_id, agent_id, run_id, tool_call_id, tool, outcome, duration_ms, occurred_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          owner_id, agent_id, run_id, tool_call_id, tool, outcome, error_code, duration_ms, occurred_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.ownerId,
@@ -88,6 +91,7 @@ export class SqliteRunObservationOperations {
         input.toolCallId,
         input.tool,
         input.outcome,
+        input.errorCode,
         input.durationMs,
         input.occurredAt,
       );

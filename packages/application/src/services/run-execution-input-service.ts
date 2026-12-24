@@ -67,6 +67,24 @@ export function ownerMessagesPrompt(
   return blocks.join("\n\n");
 }
 
+const OWNER_MESSAGE_ID = /<owner-message id="([^"]+)"/gu;
+
+export function ownerMessageIdsIn(messages: readonly unknown[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const read = (text: unknown) => {
+    if (typeof text !== "string") return;
+    for (const [, id] of text.matchAll(OWNER_MESSAGE_ID)) if (id !== undefined) ids.add(id);
+  };
+  for (const message of messages) {
+    const { role, content } = (message ?? {}) as { role?: unknown; content?: unknown };
+    if (role !== "user" && role !== "custom") continue;
+    if (Array.isArray(content))
+      for (const part of content) read((part as { text?: unknown } | null)?.text);
+    else read(content);
+  }
+  return ids;
+}
+
 const OPERATION_KEY = runArtifactKey("run-execution-input", "v1");
 
 export interface RunExecutionInputServiceOptions {
