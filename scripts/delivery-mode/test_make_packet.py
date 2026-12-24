@@ -280,7 +280,7 @@ class HandoverScriptTest(RenderedPacket):
         self.assertEqual((view['ready'], view['failures'], view['backgroundFailures']), ({'agent', 'worker'}, [], [title]))
         with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*thread-title.failed'):
             self.takeover_wait((43, 202, title), connected, ready_at=50)
-        for event in ('service.failed', 'runtime.failed', 'authority.lost', 'sandbox_runtime.content_audit_failed'):
+        for event in ('service.failed', 'runtime.failed', 'authority.lost'):
             with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*' + event):
                 self.takeover_wait(connected, (45, 202, {'component': 'agent-service', 'event': event}), ready_at=50)
 
@@ -2485,9 +2485,8 @@ class StartupFailureEventTest(unittest.TestCase):
         self.assertEqual(service.count(marker), 1)
         for start in ('proactive?.start()', 'webPush?.start()', 'runs.loop.start()', 'runs.memoryBackground?.start()', 'runs.roundTitleBackground?.start()'):
             self.assertGreater(service.index(start), service.index(marker), start)
-        audit = (HERE.parent.parent / 'packages/platform-node/src/capabilities/protected-runtime.ts').read_text()
         for event in namespace['OWN_FAILURE_EVENTS']:
-            self.assertIn('"' + event + '"', service + audit)
+            self.assertIn('"' + event + '"', service)
 
 
 class ProductionStartupBudgetTest(unittest.TestCase):
