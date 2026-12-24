@@ -82,11 +82,12 @@ struct BackgroundWorkCapsule: View {
             Text(title)
                 .foregroundStyle(Color.hmText)
                 .lineLimit(2)
-            if let over {
-                HStack(spacing: DesignTokens.Avatar.backgroundPillGap) { overBudget(over) }
-            } else if let andMore {
+            if let andMore {
                 Text(andMore)
                     .foregroundStyle(Color.hmMuted)
+            }
+            if let over {
+                HStack(spacing: DesignTokens.Avatar.backgroundPillGap) { overBudget(over) }
             }
         }
         .multilineTextAlignment(.leading)

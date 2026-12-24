@@ -324,15 +324,29 @@ final class AccessibilityAuditTests: XCTestCase {
         func hasWords(_ node: XCUIElementSnapshot) -> Bool {
             node.children.contains { $0.elementType == .staticText || hasWords($0) }
         }
-        func walk(_ node: XCUIElementSnapshot) {
+        func walk(_ node: XCUIElementSnapshot, insideBarTitled barTitle: String?) {
             let holdsWords = node.elementType == .staticText || (node.elementType == .button && !hasWords(node))
-            if holdsWords, !node.label.isEmpty, node.frame.height > 0, node.frame.width > 0, window.intersects(node.frame) {
+            let drawnBySystem = barTitle.map { isDrawnBySystemBar(node.elementType, label: node.label, identifier: node.identifier, barTitle: $0) } ?? false
+            if holdsWords, !drawnBySystem, saysSomething(node.label), node.frame.height > 0, node.frame.width > 0, window.intersects(node.frame) {
                 result[ElementIdentity(type: node.elementType, name: node.label)] = node.frame.size
             }
-            for child in node.children { walk(child) }
+            let title = node.elementType == .navigationBar ? node.identifier : barTitle
+            for child in node.children { walk(child, insideBarTitled: title) }
         }
-        walk(root)
+        walk(root, insideBarTitled: nil)
         return result
+    }
+
+    static func saysSomething(_ words: String) -> Bool {
+        words.contains { $0.isLetter || $0.isNumber }
+    }
+
+    static func isDrawnBySystemBar(_ type: XCUIElement.ElementType, label: String, identifier: String, barTitle: String) -> Bool {
+        switch type {
+        case .button: identifier == "BackButton"
+        case .staticText: !barTitle.isEmpty && label == barTitle
+        default: false
+        }
     }
 
     private static func sizesInOneSweep(of identities: Set<ElementIdentity>, in app: XCUIApplication, scene: String) -> [ElementIdentity: CGSize] {
