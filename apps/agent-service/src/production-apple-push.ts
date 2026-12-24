@@ -24,6 +24,7 @@ import {
 } from "@himawari-agent/application";
 import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
 import { notificationActionHash } from "@himawari-agent/platform-node";
+import { DATA_EXPORT_RETENTION_MS } from "./data-pack/data-export-jobs.js";
 import {
   BACKGROUND_WORK_ACTIVITY_ATTRIBUTES_TYPE,
   type BackgroundWorkEntry,
@@ -124,6 +125,10 @@ export const APPLE_PUSH_TEXT = {
     mcpGrantBody: (name: string, host: string) =>
       `「${name}」（${host}）。点开后用面容 ID 批准或拒绝`,
     signedInTitle: "新设备已登录",
+    exportReadyTitle: "你的数据打包好了",
+    exportReadyBody: (hours: number) => `${hours} 小时内存到手机上，之后服务器上的这份会删掉。`,
+    exportFailedTitle: "数据没有打包成功",
+    exportFailedBody: "点开可以再试一次。",
     modelDownTitle: "Himawari 调不通模型了",
     modelDownBody: (refused: RefusedCall) =>
       `${modelRefusal("zh-CN", refused)}，对话和记忆整理都会失败。恢复后会再通知你`,
@@ -153,6 +158,11 @@ export const APPLE_PUSH_TEXT = {
     mcpGrantBody: (name: string, host: string) =>
       `“${name}” (${host}). Open to approve or decline with Face ID`,
     signedInTitle: "New device signed in",
+    exportReadyTitle: "Your data is ready",
+    exportReadyBody: (hours: number) =>
+      `Save it within ${hours} hours. After that the copy on the server is deleted.`,
+    exportFailedTitle: "Your data couldn't be packed",
+    exportFailedBody: "Open to try again.",
     modelDownTitle: "Himawari can't reach its model",
     modelDownBody: (refused: RefusedCall) =>
       `${modelRefusal("en", refused)}, so chats and memory upkeep will fail. You'll hear again when it recovers.`,
@@ -182,6 +192,11 @@ export const APPLE_PUSH_TEXT = {
     mcpGrantBody: (name: string, host: string) =>
       `「${name}」（${host}）。開いて Face ID で承認または拒否`,
     signedInTitle: "新しいデバイスがログインしました",
+    exportReadyTitle: "データの準備ができました",
+    exportReadyBody: (hours: number) =>
+      `${hours} 時間以内に保存してください。その後サーバー上のコピーは削除されます。`,
+    exportFailedTitle: "データをまとめられませんでした",
+    exportFailedBody: "開いてもう一度お試しください。",
     modelDownTitle: "Himawari がモデルを呼び出せません",
     modelDownBody: (refused: RefusedCall) =>
       `${modelRefusal("ja", refused)}。会話も記憶の整理も失敗します。復旧したらまたお知らせします`,
@@ -317,6 +332,31 @@ export function applePushDeviceSignedInPayload(input: {
       kind: DEVICE_SIGNED_IN_PUSH_KIND,
       navigate: "/devices",
       deviceId: input.deviceId,
+      actions: [],
+    },
+  });
+}
+
+export const DATA_EXPORT_PUSH_KIND = "data_export" as const;
+
+export function applePushDataExportPayload(input: {
+  readonly title: string;
+  readonly body: string;
+  readonly exportId: string;
+}): string {
+  return JSON.stringify({
+    aps: {
+      alert: { title: input.title, body: input.body },
+      sound: "default",
+      "thread-id": DATA_EXPORT_PUSH_KIND,
+      "interruption-level": "active",
+      category: "himawari.plain",
+    },
+    himawari: {
+      v: 1,
+      tag: input.exportId,
+      kind: DATA_EXPORT_PUSH_KIND,
+      navigate: "/data-export",
       actions: [],
     },
   });
@@ -619,6 +659,43 @@ export class ProductionApplePush implements PushCompanionChannel {
             title: text.signedInTitle,
             body: device.name,
             deviceId: device.id,
+          }),
+        });
+        await this.#applyRegistrationOutcome(registration, result, now);
+      }
+    } catch (error) {
+      this.#options.onFailure(error);
+    }
+  }
+
+  async announceDataExport(outcome: {
+    readonly exportId: string;
+    readonly state: "ready" | "failed";
+  }): Promise<void> {
+    try {
+      const registrations = (
+        await this.#options.store.listRegistrations({ ...this.#scope(), pushType: "alert" })
+      ).filter(
+        (registration) => registration.status === "active" && this.#configured(registration),
+      );
+      const now = this.#options.now();
+      const ready = outcome.state === "ready";
+      for (const registration of registrations) {
+        const text = APPLE_PUSH_TEXT[registration.locale];
+        const result = await this.#transmit("alert", DATA_EXPORT_PUSH_KIND, {
+          token: registration.token,
+          environment: registration.environment,
+          topic: registration.topic,
+          pushType: "alert",
+          priority: 10,
+          expiresAtSeconds: Math.floor(Date.parse(now) / 1_000) + DATA_EXPORT_RETENTION_MS / 1_000,
+          collapseId: outcome.exportId,
+          payload: applePushDataExportPayload({
+            title: ready ? text.exportReadyTitle : text.exportFailedTitle,
+            body: ready
+              ? text.exportReadyBody(DATA_EXPORT_RETENTION_MS / 3_600_000)
+              : text.exportFailedBody,
+            exportId: outcome.exportId,
           }),
         });
         await this.#applyRegistrationOutcome(registration, result, now);
