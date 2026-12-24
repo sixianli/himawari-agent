@@ -69,6 +69,7 @@ enum ScrollBench {
         case models
         case her
         case list
+        case loose
     }
 
     enum IdleScene: String {
@@ -213,10 +214,14 @@ private struct SheetScrollBench: View {
         }
         .environment(\.listClock, DemoChatFixtures.now)
         .sheet(isPresented: $open) {
-            StableContent(key: page) {
+            if page == .loose {
                 sheet.presentationDetents([.large])
+            } else {
+                StableContent(key: page) {
+                    sheet.presentationDetents([.large])
+                }
+                .equatable()
             }
-            .equatable()
         }
         .task {
             try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
@@ -240,7 +245,7 @@ private struct SheetScrollBench: View {
 
     @ViewBuilder private var sheet: some View {
         switch page {
-        case .memory: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
+        case .memory, .loose: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
         case .models: ManageBench.modelPage(count: ScrollBench.sheetModels)
         case .her: ManageBench.herPage { [work] in work.rounds }
         case .list:
