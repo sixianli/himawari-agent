@@ -1,6 +1,7 @@
 import {
   PHONE_ASK_OWNER_FIRST,
   PHONE_CARD,
+  PHONE_LEAD_ALREADY_SAID,
   PHONE_NOT_SAID,
   PHONE_OPENING,
   PHONE_READ_BACK,
@@ -13,6 +14,7 @@ import {
   PHONE_SHOP_SAID,
   PHONE_TALK_RULES,
   PHONE_THANKS,
+  type PhoneLead,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type {
@@ -23,7 +25,7 @@ import type {
   PhoneTalkModelPort,
   PhoneTurn,
 } from "../ports/phone-call.js";
-import { type PhoneDraft, parsePhoneDraft } from "./phone-call-draft.js";
+import { type PhoneDraft, parsePhoneDraft, phoneLeadWrittenIn } from "./phone-call-draft.js";
 import { phoneScopeProblems, samePhoneCommitment } from "./phone-call-scope.js";
 
 export type PhoneHoldReason = keyof typeof PHONE_REASON;
@@ -35,6 +37,7 @@ export interface PhoneHeldLine {
 }
 
 export interface PhoneReply {
+  readonly lead: PhoneLead | null;
   readonly say: string;
   readonly end: boolean;
   readonly writtenBy: "model" | "program";
@@ -103,7 +106,12 @@ export function phoneCardText(card: PhoneCallCard): string {
 }
 
 function spoken(draft: PhoneDraft): string {
-  return JSON.stringify({ say: draft.say, commit: draft.commit, end: draft.end });
+  const { lead, say, commit, end } = draft;
+  return JSON.stringify({ lead, say, commit, end });
+}
+
+function wholeLine({ lead, say }: PhoneDraft): string {
+  return `${lead ?? ""}${say}`;
 }
 
 export class PhoneCallConversation {
@@ -124,13 +132,18 @@ export class PhoneCallConversation {
     if (this.#conversation.length > 0) throw new Error("PHONE_CALL_ALREADY_OPEN");
     const { onBehalfOf, openingRequest } = this.#options.card;
     return this.#speak({
+      lead: null,
       say: renderPrompt(PHONE_OPENING, { onBehalfOf, openingRequest }),
       commit: null,
       end: null,
     });
   }
 
-  async hear(words: string, signal: AbortSignal): Promise<PhoneReply> {
+  async hear(
+    words: string,
+    signal: AbortSignal,
+    sayLeadNow: (lead: PhoneLead) => void = () => undefined,
+  ): Promise<PhoneReply> {
     if (this.#conversation.length === 0) throw new Error("PHONE_CALL_NOT_OPEN");
     this.#conversation.push({ speaker: "shop", words });
     this.#messages.push({ role: "user", content: renderPrompt(PHONE_SHOP_SAID, { words }) });
@@ -140,12 +153,21 @@ export class PhoneCallConversation {
     const corrections: PhoneTalkMessage[] = [];
     let accepted: PhoneDraft | null = null;
     let sentBackToConfirm = false;
+    let lead: PhoneLead | null = null;
+    const startWith = (written: PhoneLead | null) => {
+      if (lead || !written || held.length > 0) return;
+      lead = written;
+      sayLeadNow(written);
+    };
     while (!accepted && held.length < MAXIMUM_DRAFTS) {
       const output = await this.#options.model.next(
         { system: PHONE_TALK_RULES.text, messages: [...this.#messages, ...corrections] },
         signal,
+        (soFar) => startWith(phoneLeadWrittenIn(soFar)),
       );
-      const draft = parsePhoneDraft(output);
+      const written = parsePhoneDraft(output);
+      startWith(written?.lead ?? null);
+      const draft = written && { ...written, lead };
       const reasons = await this.#reasonsToHold(draft, signal);
       if (held.length === 0) this.#booked = await confirming;
       if (draft && reasons.length === 0 && this.#leavesUnconfirmed(draft)) {
@@ -162,16 +184,17 @@ export class PhoneCallConversation {
             role: "user",
             content: renderPrompt(PHONE_NOT_SAID, {
               reasons: reasons.map((reason) => PHONE_REASON[reason]).join("、"),
+              leadSaid: lead ? renderPrompt(PHONE_LEAD_ALREADY_SAID, { lead }) : "",
             }),
           },
         );
       }
     }
-    if (!accepted) return this.#program(this.#fallback(), held);
+    if (!accepted) return this.#program({ ...this.#fallback(), lead }, held);
     this.#agreeTo(accepted.commit);
     if (sentBackToConfirm) this.#readBack = true;
     this.#speak(accepted);
-    return { say: accepted.say, end: accepted.end !== null, writtenBy: "model", held };
+    return { lead, say: accepted.say, end: accepted.end !== null, writtenBy: "model", held };
   }
 
   result(): PhoneCallResult {
@@ -235,7 +258,7 @@ export class PhoneCallConversation {
           card: this.#options.card,
           conversation: [...this.#conversation],
           declared: draft.commit ?? this.#agreed,
-          line: draft.say,
+          line: wholeLine(draft),
         },
         signal,
       );
@@ -254,6 +277,7 @@ export class PhoneCallConversation {
   #readBackLine(agreed: PhoneCommitment): PhoneDraft {
     this.#readBack = true;
     return {
+      lead: null,
       say: renderPrompt(PHONE_READ_BACK, {
         date: spokenDate(agreed.date),
         time: spokenTime(agreed.time),
@@ -266,18 +290,18 @@ export class PhoneCallConversation {
   }
 
   #fallback(): PhoneDraft {
-    if (this.#booked) return { say: PHONE_THANKS.text, commit: null, end: "done" };
+    if (this.#booked) return { lead: null, say: PHONE_THANKS.text, commit: null, end: "done" };
     if (this.#agreed && !this.#readBack) return this.#readBackLine(this.#agreed);
-    return { say: PHONE_ASK_OWNER_FIRST.text, commit: null, end: "ask_owner" };
+    return { lead: null, say: PHONE_ASK_OWNER_FIRST.text, commit: null, end: "ask_owner" };
   }
 
   #program(line: PhoneDraft, held: readonly PhoneHeldLine[]): PhoneReply {
     this.#speak(line);
-    return { say: line.say, end: line.end !== null, writtenBy: "program", held };
+    return { lead: line.lead, say: line.say, end: line.end !== null, writtenBy: "program", held };
   }
 
   #speak(line: PhoneDraft): string {
-    this.#conversation.push({ speaker: "himawari", words: line.say });
+    this.#conversation.push({ speaker: "himawari", words: wholeLine(line) });
     this.#messages.push({ role: "assistant", content: spoken(line) });
     this.#askOwner = line.end === "ask_owner";
     return line.say;

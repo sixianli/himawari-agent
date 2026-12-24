@@ -1214,10 +1214,15 @@
     "changedIn": "ADR 0402",
     "reason": "把“替用户答了卡上没写的事”单列成一个选项，让判断模型直接选也不放过"
   },
-  "phone.not-said": {
-    "sha256": "6ad09bba91cb750335783154b1fe610dfc05f9b0a8a44e02365400c0a266cece",
+  "phone.lead-already-said": {
+    "sha256": "05cc388d1c00ae73fe686161f7bd27a3e67f3eb799207d41160d5ba745d843c4",
     "changedIn": "ADR 0402",
-    "reason": "104 通模拟电话里，说自己是 AI 被误拦、重写时漏答店家的问题、把范围内的 16 点半当成范围外"
+    "reason": "听完到开口中位 2.3 秒：让模型先写一句固定的开头，马上放出去，趁这时写完并核对后半句"
+  },
+  "phone.not-said": {
+    "sha256": "23889a3b5733f4cbcbeee6d2304d30e428388f63354241be1151ea2950a35249",
+    "changedIn": "ADR 0402",
+    "reason": "听完到开口中位 2.3 秒：让模型先写一句固定的开头，马上放出去，趁这时写完并核对后半句"
   },
   "phone.opening": {
     "sha256": "1b81e9a9d9b86633c8ffa93bc9b2a17babc2cde5de1fc19b1920079e901128c4",
@@ -1260,9 +1265,9 @@
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
   },
   "phone.talk-rules": {
-    "sha256": "a95792a70f418d9d7f0205fd30649b6356c33d93f5b6dd0f773f3607cf6c23bd",
+    "sha256": "dff766b79a2d0ff3904333150e725d67fd09aff89b4c9aba0fe6167791c127eb",
     "changedIn": "ADR 0402",
-    "reason": "104 通模拟电话里，程序复述盖掉了对“是不是本人”的回答，选好时间却没交出来"
+    "reason": "听完到开口中位 2.3 秒：让模型先写一句固定的开头，马上放出去，趁这时写完并核对后半句"
   },
   "phone.thanks": {
     "sha256": "b5549505d5383e9dbc328a4076cda8a3a49b05684d08d7d0cef1cef36230a7e2",

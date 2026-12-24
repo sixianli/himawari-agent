@@ -44,6 +44,7 @@ export interface PhoneTalkModelPort {
   next(
     request: { readonly system: string; readonly messages: readonly PhoneTalkMessage[] },
     signal: AbortSignal,
+    writtenSoFar: (output: string) => void,
   ): Promise<string>;
 }
 
