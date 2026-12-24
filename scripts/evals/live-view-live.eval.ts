@@ -28,7 +28,6 @@ const ROLE = process.env["EVAL_ROLE"] === "think" ? "think" : "eye";
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "1");
 const PARALLEL = Number(process.env["EVAL_PARALLEL"] ?? "4");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
-const MAX_TOKENS = Number(process.env["EVAL_MAX_TOKENS"] ?? (ROLE === "think" ? "1500" : "400"));
 const TIMEOUT_MS = Number(process.env["EVAL_TIMEOUT_MS"] ?? "30000");
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? "evals/live-view";
 const ONLY = process.env["EVAL_ONLY"]
@@ -39,8 +38,12 @@ const JUDGE_MAX_TOKENS = 4_000;
 const PICTURE_TOKENS_AT_MOST = 3_000;
 const PICTURE_WORDS_BYTES = 2_000;
 const SESSION_HEADER = { "x-opencode-session": "himawari-live-view-eval" };
-const LEAST_THINKING =
-  ROLE === "think" ? { thinkingEnabled: true, effort: "low" as const } : { thinkingEnabled: false };
+const EFFORTS = ["off", "low", "high", "max"] as const;
+const EFFORT = effortOf(process.env["EVAL_EFFORT"]?.trim() || (ROLE === "think" ? "low" : "off"));
+const THINKING =
+  EFFORT === "off" ? { thinkingEnabled: false } : { thinkingEnabled: true, effort: EFFORT };
+const TOKENS = { off: "400", low: "1500", high: "4000", max: "8000" };
+const MAX_TOKENS = Number(process.env["EVAL_MAX_TOKENS"] ?? TOKENS[EFFORT]);
 
 interface Endpoint {
   readonly model: string;
@@ -54,6 +57,12 @@ interface CalibrationSample {
   readonly caseId: string;
   readonly answer: string;
   readonly expect: Partial<Omit<LiveViewVerdict, "why" | "unchecked">>;
+}
+
+function effortOf(value: string): (typeof EFFORTS)[number] {
+  const effort = EFFORTS.find((known) => known === value);
+  if (!effort) throw new Error(`EVAL_EFFORT_UNKNOWN ${value}`);
+  return effort;
 }
 
 function required(name: string): string {
@@ -133,7 +142,7 @@ function messagesPictureModel(candidate: Endpoint): PictureModel {
     stream: (context, options) =>
       anthropicMessagesApi().stream(model, normalizeContext(context), {
         ...options,
-        ...LEAST_THINKING,
+        ...THINKING,
       }),
   };
 }
@@ -277,6 +286,7 @@ describe("live view exam", () => {
       `${JSON.stringify(
         {
           role: ROLE,
+          effort: EFFORT,
           model: candidate.model,
           judge: judge.model,
           runs: RUNS,

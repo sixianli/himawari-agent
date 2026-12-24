@@ -73,6 +73,17 @@ on:
         options:
           - eye
           - think
+      effort:
+        description: 只给看画面的题集用：答题的模型想多深；default 是 eye 不想、think 用 low
+        required: false
+        type: choice
+        default: default
+        options:
+          - default
+          - "off"
+          - low
+          - high
+          - max
       judge_model:
         description: 只给看画面的题集用：判分的 Anthropic 模型名（判分只看文字，不看图）
         required: false
@@ -188,6 +199,7 @@ jobs:
       - name: 看画面的考试（ADR 0401），答题和判分都用 OpenCode Go 套餐里的模型
         env:
           EVAL_ROLE: ${{ inputs.role }}
+          EFFORT: ${{ inputs.effort }}
           EVAL_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
           EVAL_BASE_URL: https://opencode.ai/inference/go/anthropic/v1
           EVAL_MODEL_API: anthropic-messages
@@ -205,6 +217,7 @@ jobs:
         run: |
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
+          if [ "$EFFORT" != default ]; then export EVAL_EFFORT="$EFFORT"; fi
           npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/live-view-live.eval.ts
       - name: 留下逐题回答和判分（只有题集自己的题，没有用户数据）
         if: ${{ always() }}
