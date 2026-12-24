@@ -950,7 +950,6 @@ export async function startE2eBackend(
           authority: () => ({ leaseId: authorityLease.leaseId, fencingToken: 1 }),
           clock: { now },
         }),
-        runSources,
         threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
         payloads,
         protector,
@@ -968,6 +967,7 @@ export async function startE2eBackend(
       subthreads = opened;
       return {
         read: () => opened.backgroundWork(),
+        roundsInBackground: () => opened.roundsInBackground(),
         taskTree: (runId) => opened.taskTree(runId),
         rounds: (runIds) => opened.rounds(runIds),
       };

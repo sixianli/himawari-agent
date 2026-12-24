@@ -125,6 +125,10 @@ export interface RunDispatchPort {
     readonly needsRoom?: boolean;
   }): Promise<readonly RunDispatchCandidate[]>;
   listSetAside(input: { readonly runIds: readonly RunId[] }): Promise<readonly RunId[]>;
+  noteWaitingFor(input: {
+    readonly runIds: readonly RunId[];
+    readonly waitedForRunId: RunId;
+  }): Promise<void>;
   listReconciliationRequired(input: {
     readonly now: string;
     readonly limit: number;

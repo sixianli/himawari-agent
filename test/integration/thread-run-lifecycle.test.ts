@@ -660,6 +660,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       renew: (input) => dispatch.renew(input),
       release: (input) => dispatch.release(input),
       assertHeld: (input) => dispatch.assertHeld(input),
+      noteWaitingFor: (input) => dispatch.noteWaitingFor(input),
     });
     const input = async ({
       candidate,
