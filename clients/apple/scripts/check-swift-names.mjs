@@ -658,7 +658,55 @@ function typesGone(files, onceDeclared) {
   );
 }
 
-export function topLevelTypesInHistory(root = appleRoot, revision = "HEAD") {
+const ENUM_CASES_ADDED = /^\+[ \t]*(?:indirect\s+)?case\s+(?!let\b|var\b)(`?[a-z][^\n]*)$/gmu;
+const LEADING_DOT_NAME = /(?<![\w.)\]}?!>"`])\.`?([a-z]\w*)/gu;
+
+function enumCasesNamed(list) {
+  const parts = topLevelParts(list);
+  if (parts.some((part) => /^[^(]*:/u.test(part.replace(/\([^)]*\)/gu, "")))) return [];
+  return parts.flatMap((part) => /^`?([a-z]\w*)/u.exec(part)?.[1] ?? []);
+}
+
+function casesTakenIn(code, open) {
+  const body = code.slice(open + 1, matching(code, open));
+  const shallow = bodyAtDepthOne(body);
+  return [...shallow.matchAll(/\bcase\b/gu)].flatMap(({ index }) => {
+    const pattern = /^(?:(?!\bwhere\b)[^:=])*/u.exec(shallow.slice(index))[0];
+    return [...pattern.matchAll(LEADING_DOT_NAME)].map((match) => ({
+      index: open + 1 + index + match.index,
+      name: match[1],
+    }));
+  });
+}
+
+function casesGone(files, onceCases) {
+  const gone = new Set(onceCases);
+  const enums = files.flatMap(({ code }) =>
+    typeBodies(code)
+      .filter(({ kind }) => kind === "enum")
+      .map(({ open, end }) => new Set(enumCases(bodyAtDepthOne(code.slice(open + 1, end))))),
+  );
+  for (const cases of enums) for (const name of cases) gone.delete(name);
+  if (gone.size === 0) return [];
+  return files.flatMap(({ file, code }) =>
+    [...code.matchAll(/\bswitch\b[^\n{]*\{/gu)].flatMap((found) => {
+      const taken = casesTakenIn(code, found.index + found[0].length - 1);
+      const others = new Set(taken.map(({ name }) => name).filter((name) => !gone.has(name)));
+      if (others.size < 2 || !enums.some((cases) => [...others].every((name) => cases.has(name))))
+        return [];
+      return taken
+        .filter(({ name }) => gone.has(name))
+        .map(({ index, name }) => ({
+          file,
+          line: code.slice(0, index).split("\n").length,
+          kind: "case",
+          text: `.${name}`,
+        }));
+    }),
+  );
+}
+
+export function declaredInHistory(root = appleRoot, revision = "HEAD") {
   const changes = execFileSync(
     "git",
     [
@@ -678,7 +726,12 @@ export function topLevelTypesInHistory(root = appleRoot, revision = "HEAD") {
     ],
     { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 },
   );
-  return new Set([...changes.matchAll(DECLARED_AT_TOP_LEVEL)].map(([, name]) => name));
+  return {
+    onceDeclared: new Set([...changes.matchAll(DECLARED_AT_TOP_LEVEL)].map(([, name]) => name)),
+    onceCases: new Set(
+      [...changes.matchAll(ENUM_CASES_ADDED)].flatMap(([, list]) => enumCasesNamed(list)),
+    ),
+  };
 }
 
 function problemsIn(files) {
@@ -708,10 +761,10 @@ function problemsIn(files) {
   );
 }
 
-export function findSwiftNameProblems(sources, { onceDeclared = [] } = {}) {
+export function findSwiftNameProblems(sources, { onceDeclared = [], onceCases = [] } = {}) {
   const read = sources.map(({ file, source }) => ({ file, code: codeOnly(source) }));
   const found = new Map(
-    typesGone(read, onceDeclared).map((problem) => [
+    [...typesGone(read, onceDeclared), ...casesGone(read, onceCases)].map((problem) => [
       `${problem.file}:${problem.line} ${problem.text}`,
       problem,
     ]),
@@ -738,13 +791,14 @@ const WHAT_IT_MEANS = {
   member: "这个类型里现在没有这个名字",
   pattern: "这里拆开的个数和这个枚举项现在声明的不一样（多半是别的 PR 给它加了或减了一项）",
   gone: "这个类型以前在这里声明过，现在没有一处声明它（多半是搬家时只删没带走，或被别的 PR 删了；要是苹果也有同名的类型、这里用的是苹果的，把名字加进 APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER）",
+  case: "这个枚举项以前在这里声明过，现在没有一处声明它，这个 switch 别的项都还在（多半是别的 PR 删了它，合并时又带了回来）",
   scope: "这个名字在这个类型里看不见（可能挪走了，或属于另一个类型）",
 };
 
 function main(root) {
   const sources = appleSources(root);
-  const onceDeclared = topLevelTypesInHistory(root);
-  const problems = findSwiftNameProblems(sources, { onceDeclared });
+  const history = declaredInHistory(root);
+  const problems = findSwiftNameProblems(sources, history);
   for (const { file, line, kind, text } of problems)
     console.error(
       `SWIFT_NAMES_${kind.toUpperCase()} ${file}:${line} ${text} ${WHAT_IT_MEANS[kind]}`,
@@ -754,7 +808,7 @@ function main(root) {
       "SWIFT_NAMES_HELP 苹果代码在 Mac 上一定编不过。常见原因是合进来的另一个 PR 改了声明，git 不报冲突，或者搬家时删了旧的、没带到新文件（事故 I-112）；照现在的声明改用的地方",
     );
   console.log(
-    `SWIFT_NAMES ${problems.length === 0 ? "passed" : "failed"} files=${sources.length} once-declared=${onceDeclared.size} errors=${problems.length}`,
+    `SWIFT_NAMES ${problems.length === 0 ? "passed" : "failed"} files=${sources.length} once-declared=${history.onceDeclared.size} once-cases=${history.onceCases.size} errors=${problems.length}`,
   );
   if (problems.length > 0) process.exitCode = 1;
 }
