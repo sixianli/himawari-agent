@@ -1,9 +1,11 @@
 import { createConnection, type Socket } from "node:net";
 import { readFirstLine } from "./door.ts";
 import type { EgressReview, EgressSubmission } from "./egress-review.ts";
+import type { EgressTraffic } from "./egress-traffic.ts";
 import { eachLine } from "./line-stream.ts";
 import type { ProjectLine } from "./project-line.ts";
 import {
+  type ProjectLineLimit,
   USER_COMPUTER_ERROR_CODES,
   type UserComputerDoorInput,
   type UserComputerDraftApplyResult,
@@ -32,6 +34,12 @@ export type {
   EgressSubmission,
   EgressVerdict,
 } from "./egress-review.ts";
+export type {
+  EgressBlock,
+  EgressBlockReason,
+  EgressTraffic,
+  EgressVisit,
+} from "./egress-traffic.ts";
 export {
   decodeProjectLine,
   encodeProjectLine,
@@ -47,6 +55,7 @@ export {
   COMPUTER_WORKSPACE,
   PROJECT_DOOR_PORT,
   PROJECT_PROGRAM,
+  type ProjectLineLimit,
   UNSAVED_COPIES_DIRECTORY,
   USER_COMPUTER_REQUEST_BYTES,
   type UserComputerDoorInput,
@@ -145,7 +154,8 @@ export type DraftChangeResult =
   | UserComputerDraftFile;
 
 export type ProjectRequest =
-  | { readonly method: "keep-line" | "close-line"; readonly params: ProjectLine }
+  | { readonly method: "keep-line" | "close-line" | "read-traffic"; readonly params: ProjectLine }
+  | { readonly method: "limit-line"; readonly params: ProjectLineLimit }
   | {
       readonly method: "close-project";
       readonly params: Pick<ProjectLine, "ownerId" | "project">;
@@ -153,6 +163,8 @@ export type ProjectRequest =
 
 export type ProjectResult =
   | { readonly kept: boolean }
+  | { readonly sites: readonly string[] }
+  | EgressTraffic
   | { readonly closed: boolean }
   | { readonly closed: number };
 
@@ -392,6 +404,16 @@ export class UserComputerClient
 
   async keepProjectLine(line: ProjectLine): Promise<{ readonly kept: boolean }> {
     return (await this.call({ method: "keep-line", params: line })) as { readonly kept: boolean };
+  }
+
+  async limitProjectLine(input: ProjectLineLimit): Promise<{ readonly sites: readonly string[] }> {
+    return (await this.call({ method: "limit-line", params: input })) as {
+      readonly sites: readonly string[];
+    };
+  }
+
+  async readProjectTraffic(line: ProjectLine): Promise<EgressTraffic> {
+    return (await this.call({ method: "read-traffic", params: line })) as EgressTraffic;
   }
 
   async closeProjectLine(line: ProjectLine): Promise<{ readonly closed: boolean }> {

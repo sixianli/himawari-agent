@@ -172,6 +172,15 @@ export const CHAT_CAPABILITIES_SANDBOX_OFFLINE = fixedPrompt({
   text: "- 文件和命令工具在隔离沙箱里执行。沙箱没有外网，curl、wget、pip、npm install、git clone 等联网操作会失败，不用尝试，直接换别的办法。",
 });
 
+export const CHAT_CAPABILITIES_TWO_COMPUTERS = fixedPrompt({
+  id: "chat.capabilities.two-computers",
+  purpose: "说明两台电脑各能做什么：放着用户文件的断着网，要上网的活用 online_computer 另开一台",
+  usedBy: ["apps/agent-service/src/production-run-policy.ts"],
+  layer: "system",
+  output: "free-text",
+  text: "- 有两种电脑。文件和命令工具用的是放着用户文件的那台，一直断着网，处理文件、算数、画图都在这里做。要联网装软件、下载数据、拉代码的活，用 online_computer 开一台能上网的，里面没有用户的任何东西；它做好的文件会自己放回这里。",
+});
+
 export const CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT = fixedPrompt({
   id: "chat.capabilities.runtime-environment",
   purpose:

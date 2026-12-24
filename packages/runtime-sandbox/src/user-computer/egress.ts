@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { MitmCA } from "@anthropic-ai/sandbox-runtime/dist/sandbox/mitm-ca.js";
 import { openNetworkEgress } from "../network-egress.ts";
 import type { EgressReview } from "./egress-review.ts";
+import type { EgressRecorder } from "./egress-traffic.ts";
 import type { ComputerFirewall } from "./firewall.ts";
 import type { ProjectLine } from "./project-line.ts";
 import { type EgressRelay, openReviewedEgress } from "./reviewed-egress.ts";
@@ -65,6 +66,7 @@ export interface ComputerEgressIdentity {
   readonly line: ProjectLine;
   readonly authority: MitmCA;
   readonly review: EgressReview;
+  readonly traffic: EgressRecorder;
   readonly relay: EgressRelay;
 }
 

@@ -17,6 +17,7 @@ import {
   ACCEPTANCE_REPORT_RECORDED,
   ACCEPTANCE_REPORT_UNKNOWN_EVIDENCE,
   ACCEPTANCE_REPORT_UNKNOWN_REQUIREMENT,
+  ONLINE_PI_INSTRUCTIONS,
   PROJECT_CHECK_INSTRUCTIONS,
   PROJECT_PI_INSTRUCTIONS,
   renderPrompt,
@@ -28,6 +29,8 @@ import type {
 } from "@himawari-agent/runtime-pi";
 import type { ProjectLine, UserComputers } from "@himawari-agent/runtime-sandbox/computers";
 import type { AcceptanceEvidence, ProductionAcceptance } from "./production-acceptance.js";
+import { computerOf } from "./production-line-files.js";
+import type { ProductionOnlineWork } from "./production-online-work.js";
 import type {
   ProjectModelAdmission,
   ProjectModelEndpoint,
@@ -54,6 +57,7 @@ export interface ProductionProjectsOptions {
   readonly acceptance: Pick<ProductionAcceptance, "addRun" | "report">;
   readonly onReportRefused?: (threadId: string, code: string) => void;
   readonly remainingMicros: (threadId: string) => Promise<number>;
+  readonly online?: Pick<ProductionOnlineWork, "enter" | "prepare" | "collect">;
   readonly usage?: {
     readonly store: Pick<ModelUsageStorePort, "record">;
     readonly onFailure: (error: unknown) => void;
@@ -74,6 +78,7 @@ interface ModelCall {
 interface WorkingLine {
   readonly request: RuntimeRequest;
   readonly binding: PiModelBinding;
+  readonly payer: string;
   readonly calls: Set<ModelCall>;
   readonly doing: "making" | "checking";
 }
@@ -100,12 +105,23 @@ const OTHER_MODEL = Object.freeze({
   message: "这条线不能用这个模型接口",
 } as const);
 
-const computerOf = (line: ProjectLineRecord) => line.checksThreadId ?? line.threadId;
-
 const computerLine = (ownerId: string, line: ProjectLineRecord): ProjectLine => ({
   ownerId,
   project: line.projectId,
   line: computerOf(line),
+});
+
+const instructionsOf = (line: ProjectLineRecord): string =>
+  (line.kind === "online"
+    ? ONLINE_PI_INSTRUCTIONS
+    : line.checksThreadId === null
+      ? PROJECT_PI_INSTRUCTIONS
+      : PROJECT_CHECK_INSTRUCTIONS
+  ).text;
+
+const workRun = (request: RuntimeRequest, threadId: string) => ({
+  runId: request.runId,
+  threadId,
 });
 
 export const REPORT_WORDING = {
@@ -208,9 +224,11 @@ export class ProductionProjects {
     const { onWaiting } = this.#options;
     let waitingFor: string | undefined;
     await this.#computerFree(computerOf(line), request);
+    if (line.kind === "online") await this.#online().prepare(workRun(request, line.threadId));
     this.#working.set(computerOf(line), {
       request,
       binding,
+      payer: line.checksThreadId ?? line.threadId,
       calls: new Set(),
       doing: check ? "checking" : "making",
     });
@@ -232,7 +250,7 @@ export class ProductionProjects {
         ...(check ? { check } : {}),
         model: projectPiModel(binding),
         thinkingLevel: request.thinkingLevel ?? "off",
-        instructions: `${(check ? PROJECT_CHECK_INSTRUCTIONS : PROJECT_PI_INSTRUCTIONS).text}\n\n${EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE}`,
+        instructions: `${instructionsOf(line)}\n\n${EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE}`,
       },
     );
   }
@@ -257,22 +275,29 @@ export class ProductionProjects {
     const lines = new Set<string>();
     const which = (runId: string) => (lines.has(runId) ? remote : chat);
     const over = (request: RuntimeRequest) => this.#lineOver(request);
-    const isLine = async (request: RuntimeRequest) =>
-      (await this.lineOf(request.threadId)) !== undefined;
+    const collect = async (request: RuntimeRequest, line: ProjectLineRecord) => {
+      if (line.kind === "online") await this.#online().collect(workRun(request, line.threadId));
+    };
+    const lineOf = (request: RuntimeRequest) => this.lineOf(request.threadId);
+    const enter = (threadId: string) => this.#online().enter(threadId);
     return {
       async *run(request) {
-        if (!(await isLine(request))) {
+        const line = await lineOf(request);
+        if (!line) {
           yield* chat.run(request);
           return;
         }
         lines.add(request.runId);
+        const leave = line.kind === "online" ? enter(line.threadId) : undefined;
         try {
           for await (const event of remote.run(request)) {
             if (lastEvent(event.type)) await over(request);
+            if (event.type === "runtime.completed") await collect(request, line);
             yield event;
           }
         } finally {
           await over(request);
+          leave?.();
           lines.delete(request.runId);
         }
       },
@@ -304,6 +329,12 @@ export class ProductionProjects {
         });
       },
     };
+  }
+
+  #online(): Pick<ProductionOnlineWork, "enter" | "prepare" | "collect"> {
+    const { online } = this.#options;
+    if (!online) throw new Error("ONLINE_COMPUTER_NOT_CONFIGURED");
+    return online;
   }
 
   async #checkOf(line: ProjectLineRecord, request: RuntimeRequest): Promise<ProjectPiCheck> {
@@ -397,7 +428,7 @@ export class ProductionProjects {
     if (working.binding.model.api !== ENDPOINT_APIS[endpoint]) return OTHER_MODEL;
     const call = this.#call(working);
     try {
-      const admitted = await this.#admitCall(admission, working, line, call);
+      const admitted = await this.#admitCall(admission, working, call);
       if (!admitted.allowed) call.finish();
       return admitted;
     } catch (error) {
@@ -409,13 +440,12 @@ export class ProductionProjects {
   async #admitCall(
     admission: ModelInvocationAdmissionResolver,
     working: WorkingLine,
-    line: ProjectLine,
     call: ModelCall,
   ): Promise<ProjectModelAdmission> {
     const { request, binding } = working;
     const { descriptor, admissionCost, model, resolveSecret } = binding;
     if (!descriptor || !admissionCost || !resolveSecret) return OTHER_MODEL;
-    if ((await this.#options.remainingMicros(line.line)) <= 0)
+    if ((await this.#options.remainingMicros(working.payer)) <= 0)
       return {
         allowed: false,
         httpStatus: 402,

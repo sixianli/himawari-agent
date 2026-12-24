@@ -43,6 +43,7 @@ it("[I-126] the background work and task tree snapshots let every prose field sp
             parentSubthreadId: null,
             openedByRunId: "run:main:1",
             openedByStepId: "tool:abc",
+            onlineComputer: false,
             layer: 2,
             waitingApproval: false,
             doing: null,

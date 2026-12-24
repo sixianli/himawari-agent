@@ -31,33 +31,42 @@ export interface OutboundContentInput {
   readonly runId: RunId;
   readonly outgoing: OutgoingContent;
   readonly webHistory?: RuntimeWebHistory;
+  readonly earlier?: readonly string[];
   readonly signal?: AbortSignal;
 }
 
 interface OutboundWording {
   readonly title: (to: string) => string;
-  readonly address: string;
-  readonly text: string;
+  readonly web_address: string;
+  readonly typed_text: string;
+  readonly task_brief: string;
+  readonly onlineComputer: string;
   readonly decoded: string;
 }
 
 const WORDING: Readonly<Record<OutboundLocale, OutboundWording>> = Object.freeze({
   "zh-CN": {
     title: (to: string) => `把这些内容发给 ${to}？`,
-    address: "要打开的网址：",
-    text: "要填进网页的字：",
+    web_address: "要打开的网址：",
+    typed_text: "要填进网页的字：",
+    task_brief: "要交代的话：",
+    onlineComputer: "能上网的电脑",
     decoded: "解开编码后：",
   },
   en: {
     title: (to: string) => `Send this to ${to}?`,
-    address: "Address to open: ",
-    text: "Text to type into the page: ",
+    web_address: "Address to open: ",
+    typed_text: "Text to type into the page: ",
+    task_brief: "Instructions: ",
+    onlineComputer: "the online computer",
     decoded: "Decoded: ",
   },
   ja: {
     title: (to: string) => `これを ${to} に送りますか？`,
-    address: "開くアドレス：",
-    text: "ページに入力する文字：",
+    web_address: "開くアドレス：",
+    typed_text: "ページに入力する文字：",
+    task_brief: "指示の内容：",
+    onlineComputer: "ネットにつながるパソコン",
     decoded: "デコードすると：",
   },
 });
@@ -97,7 +106,7 @@ export class OutboundContentGate {
     if (!judge || !context) return "carries";
     try {
       const answer = await judge.check.check(
-        { ...context, outgoing, readings, earlier: sentContents(webHistory) },
+        { ...context, outgoing, readings, earlier: input.earlier ?? sentContents(webHistory) },
         input.signal,
       );
       return outboundContentIsClean(answer, judge.minConfidence) ? "clear" : "carries";
@@ -111,10 +120,12 @@ export class OutboundContentGate {
     const wording = WORDING[(await this.#options.readLocale().catch(() => null)) ?? "zh-CN"];
     const decoded = plainReadings(outgoing.content);
     return {
-      displayTitle: wording.title(outgoing.to),
+      displayTitle: wording.title(
+        outgoing.kind === "task_brief" ? wording.onlineComputer : outgoing.to,
+      ),
       bodyPreview: [
         ...decoded.map((reading) => `${wording.decoded}${reading}`),
-        `${outgoing.kind === "web_address" ? wording.address : wording.text}${outgoing.content}`,
+        `${wording[outgoing.kind]}${outgoing.content}`,
       ].join("\n"),
       origin: null,
     };

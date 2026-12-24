@@ -68,13 +68,15 @@ export interface ProductionComputerToolResult {
   readonly errorCode: string | null;
 }
 
+export type ComputerPlaceSource = string | Uint8Array | AsyncIterable<Uint8Array>;
+
 export interface ProductionComputerPlaceInput {
   readonly ownerId: string;
   readonly grant: HostDirectoryGrant;
   readonly uploadId: string;
   readonly directory: string;
   readonly name: string;
-  readonly source: string | Uint8Array;
+  readonly source: ComputerPlaceSource;
   readonly draft?: string;
   readonly inlineTokens: number;
   readonly deadlineAt: string;
@@ -191,7 +193,11 @@ export class ComputerPlaceError extends Error {
   readonly code = "COMPUTER_PLACE_FAILED";
 }
 
-async function* placeChunks(source: string | Uint8Array): AsyncGenerator<Uint8Array> {
+async function* placeChunks(source: ComputerPlaceSource): AsyncGenerator<Uint8Array> {
+  if (typeof source !== "string" && !(source instanceof Uint8Array)) {
+    yield* source;
+    return;
+  }
   if (typeof source !== "string") {
     let offset = 0;
     do {

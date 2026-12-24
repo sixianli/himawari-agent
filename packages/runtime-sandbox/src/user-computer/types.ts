@@ -1,5 +1,6 @@
 import type { Duplex } from "node:stream";
 import { PI_COMPUTER_WORKSPACE } from "@himawari-agent/execution-contracts";
+import type { EgressTraffic } from "./egress-traffic.ts";
 import type { ProjectLine } from "./project-line.ts";
 
 export interface UserComputerExecInput {
@@ -169,8 +170,14 @@ export interface UserComputerDrafts {
   ): Promise<UserComputerDraftFile>;
 }
 
+export interface ProjectLineLimit extends ProjectLine {
+  readonly sites: readonly string[];
+}
+
 export interface UserComputerProjects {
   keepProjectLine(line: ProjectLine): Promise<{ readonly kept: boolean }>;
+  limitProjectLine(input: ProjectLineLimit): Promise<{ readonly sites: readonly string[] }>;
+  readProjectTraffic(line: ProjectLine): Promise<EgressTraffic>;
   closeProjectLine(line: ProjectLine): Promise<{ readonly closed: boolean }>;
   closeProject(
     project: Pick<ProjectLine, "ownerId" | "project">,

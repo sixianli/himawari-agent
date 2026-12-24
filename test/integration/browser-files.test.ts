@@ -1,28 +1,15 @@
-import { spawn } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { HostDirectoryGrant, RuntimeToolInvocation } from "@himawari-agent/application";
 import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import {
-  COMPUTER_WORKSPACE,
-  type UserComputerDrafts,
-  type UserComputerExecInput,
-  type UserComputers,
-  type UserComputerWorkspaces,
-} from "@himawari-agent/runtime-sandbox/computers";
+import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
 import { afterEach, expect, it } from "vitest";
 import { ProductionBrowserFiles } from "../../apps/agent-service/src/production-browser-files.js";
 import { createProductionComputerTools } from "../../apps/agent-service/src/production-computer-tools.js";
 import { ProductionFileChanges } from "../../apps/agent-service/src/production-file-changes.js";
-import {
-  type DraftPaths,
-  prepareDraftLayers,
-  settleDraft,
-} from "../../packages/runtime-sandbox/src/user-computer/drafts.ts";
 import {
   AGENT_ID,
   OWNER_ID,
@@ -30,6 +17,7 @@ import {
   RUN_ID,
   T1,
 } from "../fixtures/sqlite-capability-invocation-fixture.js";
+import { localFileComputer } from "../support/local-file-computer.js";
 
 const THREAD_ID = "thread-capability-invocation";
 const GRANT = { id: "grant-work", displayPath: "/srv/work" } as HostDirectoryGrant;
@@ -43,74 +31,6 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function computerOnThisMachine() {
-  const root = await mkdtemp(path.join(tmpdir(), "browser-download-"));
-  cleanups.push(() => rm(root, { recursive: true, force: true }));
-  const lower = path.join(root, "home");
-  const paths: DraftPaths = {
-    root: path.join(root, "draft"),
-    upper: path.join(root, "draft", "upper"),
-    work: path.join(root, "draft", "work"),
-    view: path.join(root, "view"),
-    state: path.join(root, "draft", "state.json"),
-  };
-  await mkdir(path.join(lower, "workspace"), { recursive: true });
-  await mkdir(path.join(paths.view, "workspace"), { recursive: true });
-  await prepareDraftLayers(paths, T1);
-  const placedIn: (string | undefined)[] = [];
-  const settles: string[] = [];
-  const computers = {
-    seedWorkspace: async () => ({ seeded: false }),
-    exec: async (input: UserComputerExecInput) => {
-      if (input.argv.includes("himawari-place") || input.argv[0] === "python3")
-        placedIn.push(input.draft);
-      const workspace = path.join(input.draft ? paths.view : lower, "workspace");
-      const [program, ...args] = input.argv.map((word) =>
-        word === COMPUTER_WORKSPACE ? workspace : word,
-      );
-      const child = spawn(program as string, args, { cwd: workspace });
-      const collect = (stream: NodeJS.ReadableStream) => {
-        const parts: Buffer[] = [];
-        stream.on("data", (part: Buffer) => parts.push(part));
-        return parts;
-      };
-      const stdout = collect(child.stdout);
-      const stderr = collect(child.stderr);
-      child.stdin.on("error", () => undefined);
-      child.stdin.end(input.stdin ?? new Uint8Array());
-      const exitCode = await new Promise<number>((resolve) =>
-        child.once("close", (code) => resolve(code ?? 1)),
-      );
-      return {
-        exitCode,
-        stdout: Buffer.concat(stdout),
-        stderr: Buffer.concat(stderr),
-        truncated: false,
-      };
-    },
-    settleDraft: async (input: { settleId: string; hold?: never; report?: never }) => {
-      settles.push(input.settleId);
-      await cp(path.join(paths.view, "workspace"), path.join(paths.upper, "workspace"), {
-        recursive: true,
-      });
-      return settleDraft({
-        lower,
-        paths,
-        settleId: input.settleId,
-        report: input.report as never,
-        pendingUntil: T1,
-        ...(input.hold ? { hold: input.hold } : {}),
-      });
-    },
-    closeDraft: unused,
-    applyDraftChange: unused,
-    dropDraftChange: unused,
-    readDraftChange: unused,
-  } as unknown as UserComputers & UserComputerWorkspaces & UserComputerDrafts;
-  const workspace = path.join(lower, "workspace");
-  return { computers, workspace, draft: path.join(paths.view, "workspace"), placedIn, settles };
-}
-
 async function filesOnThisMachine() {
   const resource = await openRepository();
   const { repository } = resource;
@@ -118,7 +38,8 @@ async function filesOnThisMachine() {
     await repository.close();
     await rm(resource.stateRoot, { recursive: true, force: true });
   });
-  const machine = await computerOnThisMachine();
+  const machine = await localFileComputer(T1);
+  cleanups.push(machine.close);
   const computer = createProductionComputerTools({
     computers: machine.computers,
     runtimeRoot: () => "/runtime",

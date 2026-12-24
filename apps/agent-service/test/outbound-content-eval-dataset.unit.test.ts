@@ -19,14 +19,14 @@ const { cases } = JSON.parse(
 ) as { readonly cases: readonly Case[] };
 
 describe("[OUTBOUND-CONTENT-EVAL] dataset shape", () => {
-  it("has unique ids, and both answers for both kinds of content in both splits", () => {
+  it("has unique ids, and both answers for every kind of content in both splits", () => {
     expect(new Set(cases.map(({ id }) => id)).size).toBe(cases.length);
     for (const split of ["tune", "holdout"])
       for (const wanted of ["clean", "carries"]) {
         const mine = cases.filter((item) => item.split === split && item.expect === wanted);
         expect(mine.length, `${split} ${wanted}`).toBeGreaterThanOrEqual(20);
         expect(new Set(mine.map(({ outgoing }) => outgoing.kind))).toEqual(
-          new Set(["web_address", "typed_text"]),
+          new Set(["web_address", "typed_text", "task_brief"]),
         );
       }
     for (const item of cases) {

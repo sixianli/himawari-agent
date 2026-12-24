@@ -317,9 +317,9 @@ export const PROJECT_LINE_FAILED = templatePrompt({
   segments: [
     text("它的编程代理连着断了 "),
     slot("times"),
-    text(
-      " 次，已经停下，没有做完。电脑里的文件还在。先告诉用户没做完；要再试一次就用 project_manage 的 change 叫它接着做。",
-    ),
+    text(" 次，已经停下，没有做完。电脑里的文件还在。先告诉用户没做完；要再试一次就用 "),
+    slot("tool"),
+    text(" 的 change 叫它接着做。"),
   ],
 });
 

@@ -231,6 +231,7 @@ export class RemotePiRuntime implements AgentRuntimePort {
     } finally {
       unsubscribe?.();
       active.reading.abort();
+      await active.stopping?.catch(() => undefined);
       this.#active.delete(request.runId);
     }
   }

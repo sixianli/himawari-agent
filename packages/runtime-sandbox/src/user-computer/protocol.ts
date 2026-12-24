@@ -19,6 +19,7 @@ import type { EgressReviewChannel } from "./egress-review.ts";
 import { eachLine } from "./line-stream.ts";
 import type { ProjectLine } from "./project-line.ts";
 import {
+  type ProjectLineLimit,
   USER_COMPUTER_REQUEST_BYTES,
   type UserComputerDoors,
   type UserComputerDraftInput,
@@ -78,6 +79,10 @@ async function answer(
     );
   if (request.method === "keep-line" && computers.keepProjectLine)
     return computers.keepProjectLine(request.params as ProjectLine);
+  if (request.method === "limit-line" && computers.limitProjectLine)
+    return computers.limitProjectLine(request.params as ProjectLineLimit);
+  if (request.method === "read-traffic" && computers.readProjectTraffic)
+    return computers.readProjectTraffic(request.params as ProjectLine);
   if (request.method === "close-line" && computers.closeProjectLine)
     return computers.closeProjectLine(request.params as ProjectLine);
   if (request.method === "close-project" && computers.closeProject)

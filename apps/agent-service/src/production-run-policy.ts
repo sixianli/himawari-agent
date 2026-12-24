@@ -19,13 +19,13 @@ import {
   webProviderChain,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
-import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
 import {
   CHAT_CAPABILITIES_HEADER,
   CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT,
   CHAT_CAPABILITIES_SANDBOX_COMMANDS,
   CHAT_CAPABILITIES_SANDBOX_OFFLINE,
   CHAT_CAPABILITIES_SEARCH,
+  CHAT_CAPABILITIES_TWO_COMPUTERS,
   CHAT_CAPABILITIES_WORKSPACE,
   CHAT_CAPABILITIES_WORKSPACE_COMMANDS,
   CHAT_CAPABILITIES_WORKSPACE_FILE_CARDS,
@@ -44,6 +44,7 @@ import {
   renderPrompt,
   SUBTHREAD_IDENTITY,
 } from "@himawari-agent/prompt-catalog";
+import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
 import { type SkillCatalogEntry, skillIndexText } from "./production-skills.js";
 import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
 
@@ -70,6 +71,7 @@ export function createProductionRunPolicy(options: {
   readonly unhandledBoard?: (threadId: string) => Promise<string | undefined>;
   readonly missedBoard?: (threadId: string) => Promise<string | undefined>;
   readonly reviewBoard?: (threadId: string) => Promise<string | undefined>;
+  readonly onlineComputers?: boolean;
   readonly skills?: readonly SkillCatalogEntry[];
   readonly runsInSubthread?: (runId: RunExecutionSource["runId"]) => Promise<boolean>;
 }): (source: RunExecutionSource) => Promise<RunExecutionPolicy> {
@@ -103,6 +105,7 @@ export function createProductionRunPolicy(options: {
       );
     const capabilities = runCapabilityNotice({
       coding: policy.coding !== undefined,
+      online: options.onlineComputers === true,
       skills: options.skills ?? [],
     });
     const board =
@@ -239,6 +242,7 @@ export const HIMAWARI_IDENTITY = CHAT_IDENTITY.text;
 
 export function runCapabilityNotice(input: {
   readonly coding: boolean;
+  readonly online?: boolean;
   readonly skills?: readonly SkillCatalogEntry[];
 }): string {
   return [
@@ -246,7 +250,7 @@ export function runCapabilityNotice(input: {
     CHAT_CAPABILITIES_RUNTIME_ENVIRONMENT.text,
     ...(input.coding
       ? [
-          CHAT_CAPABILITIES_SANDBOX_OFFLINE.text,
+          (input.online ? CHAT_CAPABILITIES_TWO_COMPUTERS : CHAT_CAPABILITIES_SANDBOX_OFFLINE).text,
           CHAT_CAPABILITIES_SANDBOX_COMMANDS.text,
           CHAT_CAPABILITIES_WORKSPACE.text,
           CHAT_CAPABILITIES_WORKSPACE_COMMANDS.text,

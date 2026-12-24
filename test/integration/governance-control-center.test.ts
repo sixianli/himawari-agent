@@ -437,6 +437,13 @@ describe("S4 Task 11 governance Control Center boundary", () => {
         bodyPreview: approvalBodyPreview("rm -rf build\ncd ..\u001b[0m\u0000", 300),
         askedBecause: { kind: "no_rule_allows" },
         origin: { threadId: "thread-1", threadTitle: "周五去大阪" },
+        card: {
+          rows: [{ label: "发到", value: "example-pages.com" }],
+          warnings: [],
+          fields: [],
+          confirm: "发布",
+          decline: "先不发",
+        },
       },
     } as typeof setup.approval);
     const shown = await setup.reads.query(
@@ -449,6 +456,13 @@ describe("S4 Task 11 governance Control Center boundary", () => {
           bodyPreview: "rm -rf build\ncd ..\uFFFD[0m\uFFFD",
           askedBecause: { kind: "no_rule_allows", ruleId: null, ruleText: null },
           origin: { threadId: "thread-1", threadTitle: "周五去大阪" },
+          card: {
+            rows: [{ label: "发到", value: "example-pages.com" }],
+            warnings: [],
+            fields: [],
+            confirm: "发布",
+            decline: "先不发",
+          },
         },
       },
     });

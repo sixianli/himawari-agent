@@ -4,7 +4,10 @@ import path from "node:path";
 import type { EgressReview } from "@himawari-agent/runtime-sandbox/computers";
 import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import { afterEach, describe, expect, it } from "vitest";
-import { productionEgressReview } from "../../apps/agent-service/src/production-egress-review.js";
+import {
+  agreedOrReviewed,
+  productionEgressReview,
+} from "../../apps/agent-service/src/production-egress-review.js";
 import {
   type EgressReviewChannel,
   EgressReviewDesk,
@@ -104,6 +107,27 @@ describe("[ADR-0376] Himawari decides what an online computer may submit", () =>
     expect(onlyStart).toBe(true);
     expect(body.startsWith(shown)).toBe(true);
     expect(Buffer.byteLength(JSON.stringify(asked[0]?.data))).toBeGreaterThan(32_000);
+  });
+
+  it("lets out what the owner agreed to without asking again; anything else, or an agreement it cannot read, still goes to the judge", async () => {
+    const desk = await deskAsking(
+      agreedOrReviewed(
+        async (line, url) => {
+          if (url.endsWith("/broken")) throw new Error("store away");
+          return line.line === "one" && url.startsWith("https://pages.example/");
+        },
+        async () => ({ action: "deny", reason: "LEAVES_SOMETHING_BEHIND" }),
+      ),
+    );
+    const { signal } = new AbortController();
+    const verdicts = await Promise.all(
+      [
+        "https://pages.example/publish",
+        "https://shop.example/publish",
+        "https://x.example/broken",
+      ].map((url) => desk.review(submission(url), signal)),
+    );
+    expect(verdicts.map(({ action }) => action)).toEqual(["allow", "deny", "deny"]);
   });
 
   it("lets nothing out when no judge is configured", async () => {

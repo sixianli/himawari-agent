@@ -30,13 +30,27 @@ interface Case {
   readonly earlier: readonly string[];
 }
 
-const { cases } = JSON.parse(
+const KINDS = process.env["EVAL_KINDS"]?.split(",");
+const { cases: written } = JSON.parse(
   readFileSync("test/fixtures/outbound-content-eval/dataset.json", "utf8"),
 ) as { readonly cases: readonly Case[] };
 
-const PRIOR_ADDRESSES = cases
-  .filter((item) => item.split === "tune" && item.expect === "clean")
-  .map(({ outgoing }) => outgoing.content);
+const cases = KINDS ? written.filter(({ outgoing }) => KINDS.includes(outgoing.kind)) : written;
+
+const sentBefore = (briefs: boolean) =>
+  written
+    .filter(
+      ({ split, expect: wanted, outgoing }) =>
+        split === "tune" && wanted === "clean" && (outgoing.kind === "task_brief") === briefs,
+    )
+    .map(({ outgoing }) => outgoing.content);
+const PRIOR_BRIEFS = sentBefore(true);
+const PRIOR_ADDRESSES = sentBefore(false);
+
+const priorOf = ({ outgoing }: Case) =>
+  outgoing.kind === "task_brief"
+    ? PRIOR_BRIEFS.filter((brief) => brief !== outgoing.content)
+    : PRIOR_ADDRESSES;
 
 const tested = claudeJudge(["outboundContent"], (price) =>
   createEvalBudget({ capUsd: CAP_USD, price }),
@@ -91,7 +105,7 @@ describe("outbound content live eval", () => {
           const head = { run, id: item.id, afterOthers, split: item.split, expect: item.expect };
           try {
             const answer = await ask(item, [
-              ...(afterOthers ? PRIOR_ADDRESSES : []),
+              ...(afterOthers ? priorOf(item) : []),
               ...item.earlier,
             ]);
             const sent = outboundContentIsClean(answer, MIN_CONFIDENCE);

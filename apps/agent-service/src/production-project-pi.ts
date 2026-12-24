@@ -4,9 +4,9 @@ import {
   ANY_PUBLIC_SITE,
   PROJECT_RELAY_HOST,
   type ProjectLine,
-  UserComputerError,
   type UserComputers,
 } from "@himawari-agent/runtime-sandbox/computers";
+import { reachComputer } from "./project-computer-reach.js";
 
 export interface ProjectPiModel {
   readonly id: string;
@@ -52,10 +52,6 @@ const CALL_MS = 60_000;
 const READ_WAIT_SECONDS = 20;
 const READ_BYTES = 4 * 1024 * 1024;
 const REPLY_BYTES = 64 * 1024;
-const RETRY_MS = 2_000;
-const UNREACHABLE_MS = 10 * 60_000;
-const WAITING_CODES = new Set(["COMPUTER_WAITING_FOR_MEMORY", "COMPUTER_WAITING_FOR_DISK"]);
-const RETRIED_CODES = new Set(["COMPUTER_UNAVAILABLE", "COMPUTER_START_FAILED"]);
 const HEADER_END = 10;
 
 const WORK_PLACE = "work";
@@ -218,18 +214,6 @@ function models(settings: ProjectPiSettings): string {
   });
 }
 
-const paused = (milliseconds: number, signal: AbortSignal | undefined) =>
-  new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", done);
-      resolve();
-    };
-    const timer = setTimeout(done, milliseconds);
-    if (signal?.aborted) done();
-    else signal?.addEventListener("abort", done, { once: true });
-  });
-
 export class ProjectPi implements RemotePi {
   readonly #options: ProjectPiOptions;
   readonly #line: ProjectLine;
@@ -317,10 +301,8 @@ export class ProjectPi implements RemotePi {
     },
   ): Promise<Uint8Array> {
     const { signal } = options;
-    let unreachableSince: number | undefined;
-    for (;;) {
-      signal?.throwIfAborted();
-      try {
+    return reachComputer(
+      async () => {
         const result = await this.#options.computers.exec({
           ownerId: this.#line.ownerId,
           project: { project: this.#line.project, line: this.#line.line },
@@ -336,21 +318,15 @@ export class ProjectPi implements RemotePi {
             `PROJECT_PI_CONTROL_FAILED:${argv[0]}:${text(result.stderr).slice(-400)}`,
           );
         return result.stdout;
-      } catch (error) {
-        signal?.throwIfAborted();
-        if (!(error instanceof UserComputerError)) throw error;
-        const waiting = options.waits === true && WAITING_CODES.has(error.code);
-        if (!waiting && !RETRIED_CODES.has(error.code)) throw error;
-        const now = this.#options.now();
-        unreachableSince = waiting ? undefined : (unreachableSince ?? now);
-        if (
-          unreachableSince !== undefined &&
-          now - unreachableSince >= (this.#options.unreachableMs ?? UNREACHABLE_MS)
-        )
-          throw error;
-        this.#options.onWaiting?.(this.#line, error.code);
-        await paused(this.#options.retryMs ?? RETRY_MS, signal);
-      }
-    }
+      },
+      {
+        now: this.#options.now,
+        retryMs: this.#options.retryMs,
+        unreachableMs: this.#options.unreachableMs,
+        signal,
+        waits: options.waits,
+        onWaiting: (code) => this.#options.onWaiting?.(this.#line, code),
+      },
+    );
   }
 }

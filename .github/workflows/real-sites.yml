@@ -28,6 +28,7 @@ on:
       - test/fixtures/sqlite-capability-invocation-fixture.ts
       - test/integration/browser-tool-real-sites.test.ts
       - test/integration/browser-vault.test.ts
+      - test/support/answer-approval.ts
   workflow_dispatch:
 permissions:
   contents: read

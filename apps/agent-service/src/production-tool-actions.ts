@@ -33,6 +33,7 @@ import {
 } from "./production-memory-write.js";
 import { OFFER_OPTIONS_CAPABILITY_REF } from "./production-message-options.js";
 import { MISSED_RECORD_CAPABILITY_REF } from "./production-missed-records.js";
+import { ONLINE_CAPABILITY_REF } from "./production-online-work.js";
 import {
   RULE_LIST_CAPABILITY_REF,
   RULE_SET_CAPABILITY_REF,
@@ -447,6 +448,24 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     targetType: "owner-project",
     standingRuleChange: false,
     detail: detail({ zh: "管理项目", en: "Manage a project", ja: "プロジェクトを管理" }, "project"),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "online_computer",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: ONLINE_CAPABILITY_REF,
+    operation: "use",
+    targetType: "owner-online-computer",
+    standingRuleChange: false,
+    detail: detail(
+      {
+        zh: "用能上网的电脑做一件活",
+        en: "Do a piece of work on an online computer",
+        ja: "ネットにつながるパソコンで作業する",
+      },
+      "title",
+    ),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
@@ -1012,6 +1031,37 @@ export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
       en: "Act on a page in the public browser",
       ja: "公開ブラウザでページを操作する",
     }),
+  };
+}
+
+export function onlineFilesRow(row: ToolActionRow): ToolActionRow {
+  const { himawariSideOnly: _side, ...rest } = row;
+  return {
+    ...rest,
+    outsideEffect: "certain",
+    detail: detail({
+      zh: "把你的文件放进能上网的电脑",
+      en: "Put your files on an online computer",
+      ja: "あなたのファイルをネットにつながるパソコンに入れる",
+    }),
+  };
+}
+
+export function onlineSubmitRow(row: ToolActionRow): ToolActionRow {
+  const { himawariSideOnly: _side, ...rest } = row;
+  return {
+    ...rest,
+    reversible: false,
+    sideEffect: "irreversible",
+    undo: "none",
+    detail: detail(
+      {
+        zh: "用能上网的电脑提交到网上",
+        en: "Submit something online from an online computer",
+        ja: "ネットにつながるパソコンからネットに送信する",
+      },
+      "publish_what",
+    ),
   };
 }
 

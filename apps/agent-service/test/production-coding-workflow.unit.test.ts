@@ -1625,6 +1625,7 @@ function memoryArtifactStore() {
     versions: async ({ threadId, path }) =>
       rows.filter((row) => row.threadId === threadId && row.path === path),
     list: async () => ({ items: rows, nextCursor: null }),
+    handedBack: async () => [],
     markDeleted: async ({ threadId, paths, deletedAt, runId, toolCallId }) => {
       let changed = 0;
       rows.forEach((row, index) => {
