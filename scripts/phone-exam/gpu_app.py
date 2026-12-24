@@ -20,7 +20,7 @@ def image_for(candidate: dict) -> modal.Image:
     torch = candidate.get("torch", CANDIDATES["torch"]).split(" --")[0].split()
     return (
         modal.Image.debian_slim(python_version="3.12")
-        .apt_install("libsndfile1", "ffmpeg")
+        .apt_install("libsndfile1", "ffmpeg", "git")
         .pip_install(*torch)
         .pip_install(*CANDIDATES["tools"].split())
         .pip_install(*candidate["packages"].split())
