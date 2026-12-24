@@ -21,8 +21,27 @@ model() {
     --local-dir "$3" >/dev/null
 }
 
+listen_back() {
+  read -ra ear <<<"$(pick .ear.packages)"
+  python_with ear "${ear[@]}"
+  model ear .ear "$work/kana"
+  model ear .listening.haas "$work/haas"
+  "$work/ear/bin/python" "$here/speaking.py" listen "$work/kana" \
+    "$work/haas/$(pick .listening.haas.folder)" "$1" --threads "$threads"
+}
+
 mkdir -p "$work" "$out"
 threads=$(nproc)
+
+if [ "$exam" = gpu ]; then
+  python3 -m venv "$work/gpu"
+  read -ra packages <<<"$(pick '.tools + " " + .gpu.packages')"
+  "$work/gpu/bin/pip" install --quiet "${packages[@]}"
+  "$work/gpu/bin/python" "$here/gpu_exam.py" --clips "$work/clips" --out "$out"
+  listen_back "$out/irodori-gpu"
+  exit
+fi
+
 read -ra packages <<<"$(pick ".$exam.\"$candidate\".packages")"
 python_with "$candidate" "${packages[@]}"
 model "$candidate" ".$exam.\"$candidate\"" "$work/model"
@@ -36,9 +55,4 @@ fi
 
 "$work/$candidate/bin/python" "$here/speaking.py" say "$candidate" "$(pick ".speaking.\"$candidate\".voice")" \
   --model "$work/model" --readings --out "$out/$candidate" --threads "$threads"
-read -ra ear <<<"$(pick .ear.packages)"
-python_with ear "${ear[@]}"
-model ear .ear "$work/kana"
-model ear .listening.haas "$work/haas"
-"$work/ear/bin/python" "$here/speaking.py" listen "$work/kana" \
-  "$work/haas/$(pick .listening.haas.folder)" "$out/$candidate" --threads "$threads"
+listen_back "$out/$candidate"

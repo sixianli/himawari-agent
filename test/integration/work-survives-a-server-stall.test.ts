@@ -27,6 +27,7 @@ import { FailureIsolation } from "../../apps/agent-service/src/production-failur
 import { ProductionRunDispatchLoop } from "../../apps/agent-service/src/production-run-dispatch-loop.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
 import { createProductionRunReconciler } from "../../apps/agent-service/src/production-run-reconciler.js";
+import { fixedRunRoom } from "../../apps/agent-service/test/fixed-run-room.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-stall");
@@ -230,7 +231,8 @@ async function service(options: {
     clock,
     executionLeaseDurationMs: LEASE_MS,
     executionLeaseRenewalIntervalMs: options.renewEveryMs,
-    maximumRunsPerPump: 3,
+    recoveryPageSize: 3,
+    room: fixedRunRoom(3),
     instanceId: "service-stall",
     isolateFailure: (error, source) => isolation.isolate(error, source),
   });

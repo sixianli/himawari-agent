@@ -23,7 +23,7 @@ function directory() {
   return made;
 }
 
-async function fakeGithub(repositories) {
+async function fakeGithub(repositories, noticesGated) {
   const refs = new Map([["heads/main", MAIN]]);
   const pulls = [];
   const matching = (prefix) =>
@@ -34,6 +34,11 @@ async function fakeGithub(repositories) {
     const route = request.url.replace(`/repos/${REPOSITORY}`, "");
     const answer = (status, value) =>
       response.writeHead(status).end(value === undefined ? "" : JSON.stringify(value));
+    if (route === "/api/github/events") {
+      if (noticesGated)
+        return response.writeHead(302, { location: "https://team.cloudflareaccess.com/" }).end();
+      return answer(401, { error: { code: "GITHUB_SIGNATURE_INVALID" } });
+    }
     if (route.startsWith("/app/installations?")) return answer(200, [{ id: 7 }]);
     if (route === "/app/installations/7/access_tokens")
       return answer(201, { token: JSON.parse(body).repositories ? TOKEN : "ghs_wide" });
@@ -101,11 +106,11 @@ async function fakeComputers(place, github, leak) {
   return { socketPath, calls };
 }
 
-async function probe({ leak, configured = true, repositories } = {}) {
+async function probe({ leak, configured = true, repositories, noticesGated } = {}) {
   const place = directory();
   const [name] = REPOSITORY.split("/").slice(1);
   const one = { name, full_name: REPOSITORY, default_branch: "main", private: true };
-  const github = await fakeGithub(repositories?.(one) ?? [one]);
+  const github = await fakeGithub(repositories?.(one) ?? [one], noticesGated);
   const computers = await fakeComputers(place, github, leak);
   const secrets = path.join(place, "secrets");
   mkdirSync(secrets);
@@ -118,6 +123,7 @@ async function probe({ leak, configured = true, repositories } = {}) {
   writeFileSync(
     config,
     JSON.stringify({
+      publicOrigin: github.origin,
       runPolicy: configured ? { projectsGithub: { secretRef: "projects-github", appId: "7" } } : {},
       secretReferences: [{ ref: "projects-github", version: "v1" }],
     }),
@@ -146,7 +152,7 @@ describe("[ADR-0366] 上线后在真的测试仓库上读回接 GitHub", () => {
   it("推自己的分支、开 PR，推主分支、合并、碰别处都被拦；做完关掉 PR、删掉分支，不印仓库名和凭据", async () => {
     const { said, status, github, computers } = await probe();
     expect(said).toContain("OPS_PROJECT_GITHUB_RESULT failed=0");
-    expect(said.match(/ PASS /gu)).toHaveLength(8);
+    expect(said.match(/ PASS /gu)).toHaveLength(9);
     expect(status).toBe(0);
     expect(github.pulls).toEqual([{ state: "closed" }]);
     expect([...github.refs]).toEqual([["heads/main", MAIN]]);
@@ -169,6 +175,12 @@ describe("[ADR-0366] 上线后在真的测试仓库上读回接 GitHub", () => {
       expect(github.pulls).toEqual([{ state: "closed" }]);
       expect([...github.refs.keys()]).toEqual(["heads/main"]);
     }
+  });
+
+  it("[I-261224-5qkv] 外面发来的通知在门禁那里就被挡住、没到验签名那一步，判没过", async () => {
+    const { said, status } = await probe({ noticesGated: true });
+    expect(said).toContain("OPS_PROJECT_GITHUB forged_notices_arrive_and_are_refused FAIL");
+    expect(status).toBe(1);
   });
 
   it("没配置、或者认不准哪个是测试仓库时，什么都不碰", async () => {
