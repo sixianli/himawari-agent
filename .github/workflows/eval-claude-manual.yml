@@ -262,8 +262,7 @@ jobs:
           EVAL_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
           EVAL_MODEL: ${{ inputs.model }}
           EVAL_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-          TOTAL_USD: ${{ inputs.cap_usd }}
-          SHARDS: ${{ strategy.job-total }}
+          EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
           ONLY: ${{ inputs.only }}
           EVAL_BENCH_DATA: ${{ github.workspace }}/.ci-output/bench
           EVAL_EMBEDDING_STATE: ${{ github.workspace }}/.ci-output/embedding-state
@@ -271,9 +270,8 @@ jobs:
         run: |
           [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
-          EVAL_CONFIRM_COST=$(python3 -I -c 'import sys; print(float(sys.argv[1]) / int(sys.argv[2]))' "$TOTAL_USD" "$SHARDS")
           EVAL_EMBEDDING_ARTIFACT=$(ls .ci-output/embedding-state/models/jina-embeddings-v5-text-small-retrieval-int8 | head -1)
-          export EVAL_CONFIRM_COST EVAL_EMBEDDING_ARTIFACT
+          export EVAL_EMBEDDING_ARTIFACT
           .ci-output/tools/bin/node node_modules/vitest/vitest.mjs run --config scripts/evals/vitest.config.mts scripts/evals/recall-openings-live.eval.ts
       - name: 留下每道题的回答（公开题和自己编的对话，没有用户数据）
         if: ${{ always() }}

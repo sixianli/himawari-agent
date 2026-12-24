@@ -66,9 +66,9 @@ const ONLY = process.env["EVAL_ONLY"]?.split(",").filter(Boolean) ?? [];
 const LOCOMO_QUESTIONS_EACH = Number(process.env["EVAL_LOCOMO_EACH"] ?? "10");
 const LONGMEMEVAL_PER_TYPE = Number(process.env["EVAL_LONGMEMEVAL_PER_TYPE"] ?? "5");
 const [SHARD = 0, SHARDS = 1] = (process.env["EVAL_SHARD"] ?? "0/1").split("/").map(Number);
-const SAMPLES_AT_ONCE = 2;
-const QUESTIONS_AT_ONCE = 5;
+const QUESTIONS_AT_ONCE = 2;
 const TARGET_SEQUENCE = 101;
+const SECOND_HALF = "answer-in-second-half";
 const ANSWER_TOKENS = 600;
 
 const ARMS = {
@@ -129,14 +129,18 @@ function openingHits(question: OpeningQuestion): ConversationTurnHit[] {
   });
 }
 
-const client = new ChatClient({
-  baseUrl: process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1",
-  model: process.env["EVAL_MODEL"]?.trim() || "deepseek-v4.1-flash",
-  prices: DEEPSEEK_V4_1_FLASH_PRICES,
-  capUsd: CAP_USD,
-  concurrency: 12,
-  bearer: process.env["EVAL_API_KEY"]?.trim() || "proxy-injected",
-});
+let client: ChatClient;
+
+function modelClient(capUsd: number): ChatClient {
+  return new ChatClient({
+    baseUrl: process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/v1",
+    model: process.env["EVAL_MODEL"]?.trim() || "deepseek-v4.1-flash",
+    prices: DEEPSEEK_V4_1_FLASH_PRICES,
+    capUsd,
+    concurrency: 12,
+    bearer: process.env["EVAL_API_KEY"]?.trim() || "proxy-injected",
+  });
+}
 
 async function inTurns<T>(items: readonly T[], width: number, work: (item: T) => Promise<void>) {
   let next = 0;
@@ -285,9 +289,13 @@ function benchmarkSamples(dataDirectory: string): BenchmarkSample[] {
   const longMemEval = longMemEvalSamples(
     stratifiedLongMemEval(read("lme_s.json"), LONGMEMEVAL_PER_TYPE),
   );
-  return [...locomo, ...longMemEval]
-    .filter(({ benchmark }) => ONLY.length === 0 || ONLY.includes(benchmark))
-    .filter((_, index) => index % SHARDS === SHARD);
+  return [...locomo, ...longMemEval].filter(
+    ({ benchmark, id }) => ONLY.length === 0 || ONLY.includes(benchmark) || ONLY.includes(id),
+  );
+}
+
+function questionsIn(samples: readonly BenchmarkSample[]): number {
+  return samples.reduce((sum, { questions }) => sum + questions.length, 0);
 }
 
 async function startEmbedder(stateRoot: string, artifactSha256: string) {
@@ -347,24 +355,32 @@ describe.skipIf(!(CAP_USD > 0))(
           `RECALL_OPENINGS_EVAL ${row.set} ${row.id} ${row.arm} ${row.right ? "right" : "wrong"} tools=${row.toolCalls} characters=${row.recalledCharacters}`,
         );
       };
-      const openings = (
-        JSON.parse(readFileSync(QUESTIONS_FILE, "utf8")) as { questions: OpeningQuestion[] }
-      ).questions.filter(
-        () => SHARD === 0 && (ONLY.length === 0 || ONLY.includes("answer-in-second-half")),
-      );
+      const allOpenings =
+        ONLY.length === 0 || ONLY.includes(SECOND_HALF)
+          ? (JSON.parse(readFileSync(QUESTIONS_FILE, "utf8")) as { questions: OpeningQuestion[] })
+              .questions
+          : [];
+      const needsBenchmarks = ONLY.length === 0 || ONLY.some((set) => set !== SECOND_HALF);
+      if (needsBenchmarks && (!DATA || !STATE_ROOT || !ARTIFACT))
+        throw new Error("EVAL_BENCH_INPUTS_REQUIRED");
+      const allSamples = needsBenchmarks && DATA ? benchmarkSamples(DATA) : [];
+      const openings = SHARD === 0 ? allOpenings : [];
+      const samples = allSamples.filter((_, index) => index % SHARDS === SHARD);
+      const share =
+        (openings.length + questionsIn(samples)) / (allOpenings.length + questionsIn(allSamples));
+      client = modelClient(CAP_USD * share);
       let stopped: string | null = null;
       try {
         await inTurns(openings, QUESTIONS_AT_ONCE, async (question) => {
           for (const arm of ARM_NAMES) record(await answerOpening(question, arm));
         });
-        if (ONLY.length === 0 || ONLY.some((set) => set !== "answer-in-second-half")) {
-          if (!DATA || !STATE_ROOT || !ARTIFACT) throw new Error("EVAL_BENCH_INPUTS_REQUIRED");
+        if (samples.length > 0 && STATE_ROOT && ARTIFACT) {
           const { embedder, runtime, minimumSimilarity } = await startEmbedder(
             STATE_ROOT,
             ARTIFACT,
           );
           try {
-            await inTurns(benchmarkSamples(DATA), SAMPLES_AT_ONCE, async (sample) => {
+            for (const sample of samples) {
               const stores = await Promise.all(
                 sample.stores.slice(0, 1).map((store) =>
                   ingestStore({
@@ -384,7 +400,7 @@ describe.skipIf(!(CAP_USD > 0))(
               } finally {
                 await Promise.all(stores.map((store) => store.close()));
               }
-            });
+            }
           } finally {
             await runtime.close();
           }
