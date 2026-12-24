@@ -69,8 +69,13 @@ class Credit(unittest.TestCase):
         self.assertIn("自付", refusal(Decimal(1), Decimal(1), Decimal("0.01"), cap))
 
     def test_counts_the_whole_machine_for_the_longest_it_may_run(self):
-        rates = {"gpu_hour_cost_l4": "0.80", "cpu_hour_cost": "0.05", "mem_gib_hour_cost": "0.01"}
-        self.assertEqual(most_it_can_cost(rates, "L4", 1800), Decimal("0.53"))
+        rates = {
+            "gpu_hour_cost_l4": "0.80",
+            "gpu_hour_cost_a10": "1.10",
+            "cpu_hour_cost": "0.05",
+            "mem_gib_hour_cost": "0.01",
+        }
+        self.assertEqual(most_it_can_cost(rates, ["L4", "A10"], 1800), Decimal("0.68"))
 
 
 if __name__ == "__main__":

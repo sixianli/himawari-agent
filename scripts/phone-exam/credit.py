@@ -1,9 +1,9 @@
 from decimal import Decimal
 
 
-def most_it_can_cost(rates: dict, kind: str, seconds: int) -> Decimal:
+def most_it_can_cost(rates: dict, kinds: list[str], seconds: int) -> Decimal:
     hourly = (
-        Decimal(rates[f"gpu_hour_cost_{kind.lower()}"])
+        max(Decimal(rates[f"gpu_hour_cost_{kind.lower()}"]) for kind in kinds)
         + Decimal(rates["cpu_hour_cost"]) * 2
         + Decimal(rates["mem_gib_hour_cost"]) * 16
     )

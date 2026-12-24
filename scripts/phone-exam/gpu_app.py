@@ -47,6 +47,15 @@ def download(candidate: dict) -> None:
     )
 
 
+def machine(started: float) -> dict:
+    import torch
+
+    return {
+        "gpuUsed": torch.cuda.get_device_name(0),
+        "loadSeconds": round(time.perf_counter() - started, 1),
+    }
+
+
 def load_mouth(device: str):
     from irodori import irodori
 
@@ -68,7 +77,7 @@ def fetch_ear() -> None:
 
 @app.cls(
     image=mouth_image,
-    gpu=GPU["kind"],
+    gpu=GPU["kinds"],
     cpu=2,
     memory=16384,
     volumes={MODELS: models},
@@ -83,7 +92,7 @@ class Mouth:
         started = time.perf_counter()
         self.speak = load_mouth("cuda")
         self.speak("お電話ありがとうございます。")
-        self.load_seconds = round(time.perf_counter() - started, 1)
+        self.machine = machine(started)
 
     @modal.method()
     def say(self, sentences: list[str]) -> dict:
@@ -100,12 +109,12 @@ class Mouth:
             timing = {"seconds": seconds, "soundSeconds": round(len(sound) / rate, 3)}
             spoken.append({"timing": timing, "wave": wave.getvalue()})
         memory = round(torch.cuda.max_memory_allocated() / 2**30, 2)
-        return {"loadSeconds": self.load_seconds, "gpuGiB": memory, "spoken": spoken}
+        return {**self.machine, "gpuGiB": memory, "spoken": spoken}
 
 
 @app.cls(
     image=ear_image,
-    gpu=GPU["kind"],
+    gpu=GPU["kinds"],
     cpu=2,
     memory=16384,
     volumes={MODELS: models},
@@ -124,7 +133,7 @@ class Ear:
         started = time.perf_counter()
         self.transcribe = cohere(folder_of(EAR), 2, "cuda")
         self.transcribe(numpy.zeros(MODEL_RATE, numpy.float32))
-        self.load_seconds = round(time.perf_counter() - started, 1)
+        self.machine = machine(started)
 
     @modal.method()
     def hear(self, sounds: list[bytes]) -> dict:
@@ -138,4 +147,4 @@ class Ear:
             words = self.transcribe(samples)
             heard.append({"words": words, "seconds": time.perf_counter() - started})
         memory = round(torch.cuda.max_memory_allocated() / 2**30, 2)
-        return {"loadSeconds": self.load_seconds, "gpuGiB": memory, "heard": heard}
+        return {**self.machine, "gpuGiB": memory, "heard": heard}
