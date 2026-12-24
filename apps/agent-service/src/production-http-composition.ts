@@ -46,6 +46,7 @@ import {
   ProductThreadGatewayAdapter,
   perceptionSearchEvidenceText,
   RecentAuthenticationGuard,
+  RunAccountReader,
   type RunLifecyclePort,
   readThreadExecutionEnvironment,
   type SessionDeviceStatePort,
@@ -277,6 +278,7 @@ import {
   ProductionTimerControl,
   type TimerReminders,
 } from "./production-timer-control.js";
+import type { ProductionUntoldResults } from "./production-untold-results.js";
 import { cancellingWithCards } from "./production-waiting-cards.js";
 import { WebPushPresence } from "./production-web-push.js";
 import {
@@ -345,6 +347,7 @@ export interface ProductionHttpCompositionOptions {
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
+  readonly untoldResults?: Pick<ProductionUntoldResults, "registerSources" | "attach">;
   readonly onCommandAccepted?: (path: string) => void;
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
   readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
@@ -1006,6 +1009,13 @@ export async function createProductionHttpComposition(
       digest: (bytes) => createHash("sha256").update(bytes).digest("hex"),
     },
   });
+  const accounts = new RunAccountReader({
+    ownerId,
+    agentId,
+    trace: repository.traceStore(),
+    payloads: repository.payloadStore(ownerId, agentId),
+    protector: payloadProtector,
+  });
   const threadAdapter = new ProductThreadGatewayAdapter({
     ...(backgroundWork
       ? {
@@ -1055,6 +1065,17 @@ export async function createProductionHttpComposition(
         }
       : {}),
     ...(options.live ? { live: options.live } : {}),
+    saidWords: async (runId) => {
+      try {
+        return (await accounts.read(runId)).answered;
+      } catch (error) {
+        options.inbox?.onDiagnostic?.({
+          event: "said-words.read_failed",
+          code: error instanceof Error ? error.name : "unknown",
+        });
+        return [];
+      }
+    },
     execution,
     ...(environment
       ? {
@@ -1285,6 +1306,10 @@ export async function createProductionHttpComposition(
   if (approvalAnswers) {
     approvalAnswers.registerSource(inbox.inbox.sources);
     approvalAnswers.attach(inbox.inbox);
+  }
+  if (mainThreadInbox && options.untoldResults) {
+    options.untoldResults.registerSources(inbox.inbox.sources);
+    await options.untoldResults.attach({ inbox: inbox.inbox, mainThread });
   }
   const lateReads = options.deviceActions?.lateReads;
   if (mainThreadInbox && lateReads) {
