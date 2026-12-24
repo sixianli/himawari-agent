@@ -106,10 +106,13 @@ public final class BrowserLiveModel {
 
     public func run(size: BrowserLiveSize) async {
         self.size = size
+        keepDriving()
         var failures = 0
         while !Task.isCancelled {
             phase = .connecting
-            switch await watch(size: self.size ?? size) {
+            let watched = await watch(size: self.size ?? size)
+            guard !Task.isCancelled else { return }
+            switch watched {
             case .over:
                 return
             case let .lost(reason, wasLive):
@@ -119,12 +122,17 @@ public final class BrowserLiveModel {
                     return
                 }
                 failures = wasLive ? 1 : failures + 1
-                if mode == .takeover { wantsTakeOver = true }
-                mode = .view
-                leaveDriving()
+                keepDriving()
                 await pause(DeviceEventStream.backoff(failures: failures))
             }
         }
+    }
+
+    private func keepDriving() {
+        guard mode == .takeover else { return }
+        wantsTakeOver = true
+        mode = .view
+        leaveDriving()
     }
 
     private enum Watch {
@@ -139,15 +147,30 @@ public final class BrowserLiveModel {
         } catch {
             return .lost(Self.reason(error), wasLive: false)
         }
+        guard !Task.isCancelled else {
+            channel.close()
+            return .over
+        }
+        self.channel?.close()
         self.channel = channel
+        return await withTaskCancellationHandler {
+            await listen(to: channel)
+        } onCancel: {
+            channel.close()
+        }
+    }
+
+    private func listen(to channel: BrowserLiveChannel) async -> Watch {
         defer {
             channel.close()
             if self.channel === channel { self.channel = nil }
         }
         var wasLive = false
         do {
-            while !Task.isCancelled {
-                guard let event = try await channel.receive() else {
+            while true {
+                let received = try await channel.receive()
+                guard self.channel === channel, !Task.isCancelled else { return .over }
+                guard let event = received else {
                     return .lost(Self.closedReason, wasLive: wasLive)
                 }
                 if opening.waitsForBrowser, event == .ended(reason: Self.noPageReason) {
@@ -157,8 +180,8 @@ public final class BrowserLiveModel {
                 if ended { return .over }
                 if phase == .live { wasLive = true }
             }
-            return .over
         } catch {
+            guard self.channel === channel else { return .over }
             return .lost(Self.reason(error), wasLive: wasLive)
         }
     }
@@ -192,9 +215,6 @@ public final class BrowserLiveModel {
             self.mode = mode
             self.url = url ?? self.url
             if wantsTakeOver {
-                wantsTakeOver = false
-                let spot = self.spot
-                self.spot = nil
                 try? await channel.send(spot.map { .takeOver(spot: $0) } ?? .control(.takeover))
             }
         case let .frame(frame):
@@ -210,6 +230,7 @@ public final class BrowserLiveModel {
             if notice == .busy { notice = nil }
         case let .control(mode, _, reason):
             self.mode = mode
+            forgetTakingOver()
             if mode == .view { leaveDriving() }
             await askForFrames(on: channel)
             switch reason {
@@ -237,6 +258,7 @@ public final class BrowserLiveModel {
         case let .controlEnding(seconds):
             notice = .controlEnding(seconds)
         case let .refused(reason):
+            forgetTakingOver()
             if mode == .takeover, reason == Self.notInControlReason {
                 mode = .view
                 leaveDriving()
@@ -249,12 +271,15 @@ public final class BrowserLiveModel {
 
     public func takeOver(spot: String? = nil) async {
         notice = nil
-        guard phase == .live, let channel else {
-            self.spot = spot
-            wantsTakeOver = true
-            return
-        }
+        self.spot = spot
+        wantsTakeOver = true
+        guard phase == .live, let channel else { return }
         try? await channel.send(spot.map { .takeOver(spot: $0) } ?? .control(.takeover))
+    }
+
+    private func forgetTakingOver() {
+        wantsTakeOver = false
+        spot = nil
     }
 
     private func drive() async -> BrowserLiveChannel? {
@@ -415,11 +440,6 @@ public final class BrowserLiveModel {
     public func resize(_ size: BrowserLiveSize) async {
         self.size = size
         if let channel { await askForFrames(on: channel) }
-    }
-
-    public func close() {
-        channel?.close()
-        channel = nil
     }
 
     private func finish(_ reason: String) {

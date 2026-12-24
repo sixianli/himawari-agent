@@ -41,7 +41,6 @@ struct BrowserLiveView: View {
             guard old != .zero, new != .zero else { return }
             Task { await model.resize(size) }
         }
-        .onDisappear { model.close() }
         .modifier(BrowserLiveDialog(model: model))
     }
 

@@ -128,10 +128,7 @@ public struct ChatView: View {
             live = nil
             transcriptState.pictureOpen = false
         }
-        return Task {
-            await closing.giveBack()
-            closing.close()
-        }
+        return Task { await closing.giveBack() }
     }
 
     private var pageAskedFor: ProcessStep? {
