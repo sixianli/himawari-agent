@@ -15,6 +15,12 @@ public enum HealthLoad: Equatable {
     case failed
 }
 
+public struct HealthOnPhone: Equatable {
+    public var reading: HealthPhoneReading?
+    public var problem: HealthPhoneProblem?
+    public var busy = false
+}
+
 public enum SenseScreen: Equatable {
     case intro
     case denied
@@ -29,6 +35,7 @@ public final class SensesModel {
     public private(set) var status: PerceptionStatusSnapshot?
     public private(set) var days: [SenseItem: SenseDayLoad] = [:]
     public private(set) var health: HealthLoad?
+    public private(set) var healthOnPhone = HealthOnPhone()
     public private(set) var mirrorCounts: [SenseItem: Int] = [:]
     public private(set) var always: [SenseItem: Bool] = [:]
     public private(set) var working: SenseItem?
@@ -71,6 +78,10 @@ public final class SensesModel {
         guard item.isMirror, !(switchStates[item]?.on ?? false) else { return false }
         return (mirrorCounts[item] ?? 0) > 0
     }
+
+    static let healthDaysAtOnce = 30
+
+    public var healthFallbackDays: Int? { service.healthFallbackDays }
 
     public var canDelete: Bool { service.operations.contains(SenseOperation.deleteRecords) }
 
@@ -162,6 +173,60 @@ public final class SensesModel {
         await ReadRetry.keepTrying(wait: wait) { await loadHealth() }
     }
 
+    public func readHealthOnPhone() async {
+        guard switchStates[.health]?.on == true, !healthOnPhone.busy else { return }
+        healthOnPhone.busy = true
+        defer { healthOnPhone.busy = false }
+        do {
+            let fresh = try await service.readHealth(skipping: 0, count: Self.healthDaysAtOnce)
+            let oldest = fresh.days.last?.day ?? ""
+            let earlier = healthOnPhone.reading?.days.filter { $0.day < oldest } ?? []
+            healthOnPhone.reading = HealthPhoneReading(
+                readAt: fresh.readAt,
+                days: fresh.days + earlier,
+                hasEarlier: earlier.isEmpty ? fresh.hasEarlier : healthOnPhone.reading?.hasEarlier ?? false
+            )
+            healthOnPhone.problem = nil
+            await service.shareHealth(fresh)
+        } catch is CancellationError {
+        } catch {
+            healthOnPhone.problem = error as? HealthPhoneProblem ?? .unreadable
+        }
+        await loadHealth()
+    }
+
+    public func readEarlierHealthOnPhone() async {
+        guard let reading = healthOnPhone.reading, reading.hasEarlier, !healthOnPhone.busy else { return }
+        healthOnPhone.busy = true
+        defer { healthOnPhone.busy = false }
+        do {
+            let earlier = try await service.readHealth(skipping: reading.days.count, count: Self.healthDaysAtOnce)
+            let known = Set(reading.days.map(\.day))
+            healthOnPhone.reading = HealthPhoneReading(
+                readAt: reading.readAt,
+                days: reading.days + earlier.days.filter { !known.contains($0.day) },
+                hasEarlier: earlier.hasEarlier
+            )
+        } catch is CancellationError {
+        } catch {
+            healthOnPhone.problem = error as? HealthPhoneProblem ?? .unreadable
+        }
+    }
+
+    public func deleteHealthFallback() async -> Bool {
+        guard working == nil else { return false }
+        working = .health
+        defer { working = nil }
+        do {
+            try await service.deleteHealthFallback()
+        } catch {
+            notice = L.text("detail.failed")
+            return false
+        }
+        await loadHealth()
+        return true
+    }
+
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "himawari", category: "senses")
 
     public func turnOn(_ item: SenseItem) async {
@@ -219,6 +284,10 @@ public final class SensesModel {
     public func turnOff(_ item: SenseItem) async {
         update(item) { $0.on = false }
         await service.stop(item)
+        guard item == .health else { return }
+        healthOnPhone = HealthOnPhone()
+        await service.switchOffHealth()
+        await loadHealth()
     }
 
     public func setSwitch(_ item: SenseItem, on: Bool) async {
@@ -257,7 +326,6 @@ public final class SensesModel {
             let result = try await service.deleteRecords(item, reason: L.format("detail.deleteAll", item.name))
             notice = L.format("detail.deleted", result.removed)
             await loadDay(item)
-            if item == .health { await loadHealth() }
             await reloadStatus()
         } catch SensesGatewayError.confirmationCancelled {
         } catch {

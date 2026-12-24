@@ -16,6 +16,10 @@ export const REQUIRED_REDACTION_CALLS = Object.freeze([
   },
   { file: "packages/runtime-pi/src/pi-runtime-adapter.ts", required: "restoreModelStream(" },
   { file: "packages/runtime-pi/src/pi-model-transport.ts", required: "exchange.wrapFetch(" },
+  {
+    file: "apps/agent-service/src/production-model-egress.ts",
+    required: "passwordsSeen: recorder.passwordsSeen",
+  },
   { file: "packages/runtime-pi/src/picture-glance.ts", required: "exchange.wrapFetch(" },
   { file: "packages/runtime-pi/src/pi-judge.ts", required: ".wrapFetch<FetchFunction>(" },
   { file: "packages/memory-engine/src/embedding.ts", required: "exchange.wrapFetch(" },
