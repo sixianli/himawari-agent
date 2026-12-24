@@ -472,6 +472,8 @@ export const threadMessageSummaryV3Schema = object({
   spoken: booleanValue,
   files: array(messageFileV3Schema),
   memoryNotices: array(messageMemoryNoticeV3Schema),
+  fromChatApp: nullable(boundedString(64)),
+  sentToChatApp: nullable(boundedString(64)),
 });
 
 const displayText: Schema<string> = {

@@ -45,6 +45,7 @@ export function useSqliteContractExecution(execution: "worker" | "direct") {
       }
       const database = openQualifiedDatabase(configuration.databasePath);
       let worker: Promise<SqliteExecutionContext> | undefined;
+      const inWorker = new Set<Promise<undefined>>();
       const workerOwned = new Set([
         "readScopedState",
         "read",
@@ -78,8 +79,16 @@ export function useSqliteContractExecution(execution: "worker" | "direct") {
           async request(operation: string, payload: unknown) {
             if (workerOwned.has(operation)) {
               worker ??= startWorker(configuration);
-              return (await worker).request(operation, payload);
+              const answer = worker.then((context) => context.request(operation, payload));
+              const settled = answer.then(
+                () => undefined,
+                () => undefined,
+              );
+              inWorker.add(settled);
+              void settled.then(() => inWorker.delete(settled));
+              return answer;
             }
+            while (inWorker.size > 0) await Promise.all(inWorker);
             if (operation === "recovery.run") {
               const input = payload as {
                 scope: Parameters<SqliteDurableOperations["recoverStartupWithAuthority"]>[0];

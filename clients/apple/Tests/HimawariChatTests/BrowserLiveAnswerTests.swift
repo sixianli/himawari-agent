@@ -77,16 +77,97 @@ struct BrowserLiveAnswerTests {
         #expect(model.ask == nil)
     }
 
-    @Test func stoppingWhileDrivingLetsGoOfThePageWithoutHandingItBackToHimawari() async throws {
+    private func watching(_ channel: OpenChannel, takeOver: Bool = false) async throws -> (BrowserLiveModel, Task<Void, Never>) {
+        let model = BrowserLiveModel(
+            opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: takeOver),
+            connect: { _, _, _ in channel },
+            handBack: nil
+        )
+        let running = Task { await model.run(size: BrowserLiveSize(width: 390, height: 844, scale: 1, quality: 50)) }
+        try await Task.sleep(for: .milliseconds(50))
+        await model.apply(.ready(mode: .view, url: nil), on: channel)
+        return (model, running)
+    }
+
+    private var frame: BrowserLiveEvent {
+        get throws { try #require(BrowserLiveEvent.decode(Data(#"{"type":"frame","data":"AA==","width":402,"height":720,"url":"https://a.example/"}"#.utf8))) }
+    }
+
+    private func touches(_ channel: OpenChannel) -> [BrowserLiveCommand] {
+        channel.sent.filter {
+            switch $0 {
+            case .ack, .frame: false
+            default: true
+            }
+        }
+    }
+
+    @Test func theFirstTouchTakesThePageAndReachesItInTheOrderTheFingerMoved() async throws {
+        let channel = OpenChannel()
+        let (model, running) = try await watching(channel)
+        defer { running.cancel() }
+        try await model.apply(frame, on: channel)
+        #expect(model.mode == .view)
+        model.inOrder { await $0.press(.down, x: 0.1, y: 0.5) }
+        model.inOrder { await $0.press(.move, x: 0.2, y: 0.5) }
+        await model.inOrder { await $0.press(.up, x: 0.3, y: 0.5) }.value
+        #expect(model.mode == .takeover)
+        #expect(touches(channel) == [.control(.takeover), .press(.down, x: 0.1, y: 0.5), .press(.move, x: 0.2, y: 0.5), .press(.up, x: 0.3, y: 0.5)])
+    }
+
+    @Test func aTouchBeforeThereIsAPageAndAFingerThatOnlyLiftsTakeNothing() async throws {
+        let channel = OpenChannel()
+        let (model, running) = try await watching(channel)
+        defer { running.cancel() }
+        await model.tap(x: 0.5, y: 0.5)
+        try await model.apply(frame, on: channel)
+        await model.press(.up, x: 0.5, y: 0.5)
+        await model.type("a")
+        #expect(model.mode == .view)
+        #expect(touches(channel).isEmpty)
+    }
+
+    @Test func changingTheShapeTakesThePageWhileOpeningAPageAgainThatNeverCameDoesNot() async throws {
+        let channel = OpenChannel()
+        let (model, running) = try await watching(channel)
+        defer { running.cancel() }
+        await model.apply(.sight(BrowserSight(phase: .unanswered, site: "a.example")), on: channel)
+        await model.openAgain()
+        #expect(model.mode == .view)
+        await model.apply(.sight(BrowserSight(phase: .shown, site: "a.example")), on: channel)
+        try await model.apply(frame, on: channel)
+        let phone = OwnerScreen(width: 402, height: 720.5, scale: 3, mobile: true)
+        await model.reshape(phone, desk: true)
+        await model.openAgain()
+        #expect(model.mode == .takeover)
+        #expect(touches(channel) == [.openAgain, .control(.takeover), .shape(phone, desk: true), .openAgain])
+    }
+
+    @Test func himawariStandsAsideOnlyWhenItWasUsingThePageOrAskedForTheOwner() async throws {
+        let channel = OpenChannel()
+        let (model, running) = try await watching(channel)
+        defer { running.cancel() }
+        try await model.apply(frame, on: channel)
+        #expect(!model.himawariStands(aside: .working))
+        await model.tap(x: 0.5, y: 0.5)
+        #expect(model.himawariStands(aside: .working))
+        #expect(!model.himawariStands(aside: .idle))
+        await model.apply(.sight(BrowserSight(phase: .shown, himawariWaits: true)), on: channel)
+        #expect(model.himawariStands(aside: .idle))
+
+        let (asked, askedRunning) = try await driving(OpenChannel())
+        defer { askedRunning.cancel() }
+        #expect(asked.himawariStands(aside: .idle))
+    }
+
+    @Test func givingBackHandsThePageToHimawariOnce() async throws {
         let channel = OpenChannel()
         var handedBack = 0
         let (model, running) = try await driving(channel, runId: "run", handBack: { _ in handedBack += 1 })
         defer { running.cancel() }
-        await model.letGo()
+        await model.giveBack()
         #expect(model.mode == .view)
         #expect(channel.sent.contains(.control(.view)))
-        #expect(handedBack == 0)
-        await model.apply(.control(mode: .takeover, secondsLeft: nil, reason: nil), on: channel)
         await model.giveBack()
         #expect(handedBack == 1)
     }
