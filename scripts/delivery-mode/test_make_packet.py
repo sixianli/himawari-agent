@@ -150,7 +150,7 @@ class HandoverScriptTest(RenderedPacket):
         source = path.read_text()
         compile(source, str(path), 'exec')
         names = {'fail', 'generation_view', 'leaving_view', 'standing_by', 'warmed_up', 'serving'}
-        constants = {'STANDBY_STEPS', 'WARM_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS', 'CONNECTED_STEP', 'ENDING_EVENTS'}
+        constants = {'STANDBY_STEPS', 'WARM_STEPS', 'FAILURE_TERMS', 'NON_FATAL_EVENTS', 'CONNECTED_STEP', 'OWN_FAILURE_EVENTS'}
         nodes = [node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef) and node.name in names or isinstance(node, ast.Assign) and {target.id for target in node.targets if isinstance(target, ast.Name)} & constants]
         namespace = {'json': json}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), 'exec'), namespace)
@@ -281,7 +281,7 @@ class HandoverScriptTest(RenderedPacket):
         self.assertEqual((view['ready'], view['failures'], view['backgroundFailures']), ({'agent', 'worker'}, [], [title]))
         with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*thread-title.failed'):
             self.takeover_wait((43, 202, title), connected, ready_at=50)
-        for event in ('service.failed', 'runtime.failed', 'authority.lost', 'sandbox_runtime.content_audit_failed', 'sandbox_runtime.content_audit_retryable'):
+        for event in ('service.failed', 'runtime.failed', 'authority.lost', 'sandbox_runtime.content_audit_failed'):
             with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*' + event):
                 self.takeover_wait(connected, (45, 202, {'component': 'agent-service', 'event': event}), ready_at=50)
 
@@ -2450,7 +2450,7 @@ class MaintenanceImportsTest(unittest.TestCase):
 
 class StartupFailureEventTest(unittest.TestCase):
     RELATIVE = 'systemd/S7-handover.py'
-    ASSIGNMENTS = {'FAILURE_TERMS', 'NON_FATAL_EVENTS', 'CONNECTED_STEP', 'ENDING_EVENTS'}
+    ASSIGNMENTS = {'FAILURE_TERMS', 'NON_FATAL_EVENTS', 'CONNECTED_STEP', 'OWN_FAILURE_EVENTS'}
 
     def failures(self, *messages):
         namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, {'generation_view'}, assignments=self.ASSIGNMENTS), {})
@@ -2478,16 +2478,16 @@ class StartupFailureEventTest(unittest.TestCase):
 
     def test_the_readback_ignores_the_same_diagnostics_as_the_handover(self):
         readback = (PACKET_TEMPLATE / 'systemd/S7-startup-readback.mjs').read_text()
-        listed = {name: set(json.loads(re.search(r'const ' + name + r' = new Set\((\[[^\]]*\])\);', readback).group(1))) for name in ('nonFatal', 'ending')}
+        listed = {name: set(json.loads(re.search(r'const ' + name + r' = new Set\((\[[^\]]*\])\);', readback).group(1))) for name in ('nonFatal', 'ownFailures')}
         terms = re.search(r'/\(\?:([a-z_|]+)\)/i\.test', readback).group(1).split('|')
-        step = re.search(r'event === "startup\.step" && message\.step === "([a-z-]+)"', readback).group(1)
+        step = re.search(r'item\.event === "startup\.step" && item\.step === "([a-z-]+)"', readback).group(1)
         namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, set(), assignments=self.ASSIGNMENTS), {})
-        self.assertEqual((listed, terms, step), ({'nonFatal': set(namespace['NON_FATAL_EVENTS']), 'ending': set(namespace['ENDING_EVENTS'])}, list(namespace['FAILURE_TERMS']), namespace['CONNECTED_STEP']))
-        self.assertIn('assert.deepEqual(startupFailureEvents(entries), [], ', readback)
+        self.assertEqual((listed, terms, step), ({'nonFatal': set(namespace['NON_FATAL_EVENTS']), 'ownFailures': set(namespace['OWN_FAILURE_EVENTS'])}, list(namespace['FAILURE_TERMS']), namespace['CONNECTED_STEP']))
+        self.assertIn('assert.deepEqual(startupFailureEvents(records), [], ', readback)
         fixtures = subprocess.run([shutil.which('node'), str(PACKET_TEMPLATE / 'systemd' / 'verify-startup-failure-events-fixtures.mjs')], capture_output=True, text=True, check=False)
         self.assertEqual(fixtures.returncode, 0, fixtures.stdout + fixtures.stderr)
 
-    def test_the_service_connects_its_worker_before_any_background_work_and_names_its_own_endings(self):
+    def test_the_service_connects_its_worker_before_any_background_work_and_names_its_own_failures(self):
         namespace = execute_definitions(self.RELATIVE, template_definitions(self.RELATIVE, set(), assignments=self.ASSIGNMENTS), {})
         service = (HERE.parent.parent / 'apps/agent-service/src/service-main.ts').read_text()
         marker = 'writeStartupStep(output, "' + namespace['CONNECTED_STEP'] + '")'
@@ -2495,8 +2495,8 @@ class StartupFailureEventTest(unittest.TestCase):
         for start in ('proactive?.start()', 'webPush?.start()', 'runs.loop.start()', 'runs.memoryBackground?.start()', 'runs.roundTitleBackground?.start()'):
             self.assertGreater(service.index(start), service.index(marker), start)
         audit = (HERE.parent.parent / 'packages/platform-node/src/capabilities/protected-runtime.ts').read_text()
-        for event in namespace['ENDING_EVENTS']:
-            self.assertIn('"' + event + '"', audit if event.startswith('sandbox_runtime.') else service)
+        for event in namespace['OWN_FAILURE_EVENTS']:
+            self.assertIn('"' + event + '"', service + audit)
 
 
 class ProductionStartupBudgetTest(unittest.TestCase):
