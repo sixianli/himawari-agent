@@ -31,12 +31,13 @@ extension EnvironmentValues {
     @Entry public var chatOpenSentFile: (@MainActor @Sendable (_ attachment: ShownAttachment) async throws -> URL)? = nil
     @Entry public var chatPreparingProblem: (@MainActor (_ messageId: String) -> String?)? = nil
     @Entry public var chatOwnerAwaited = false
-    @Entry public var chatApprovalCard: (@MainActor (_ runId: String, _ openList: @escaping () -> Void) -> AnyView)? = nil
+    @Entry public var chatApprovalCard: (@MainActor (_ runId: String, _ openList: @escaping () -> Void, _ leavePage: @escaping () -> Void) -> AnyView)? = nil
     @Entry public var chatApprovalRuns: Set<String> = []
     @Entry public var chatBrowserHandBack: BrowserHandBack? = nil
     @Entry public var chatStopRun: (@MainActor @Sendable (_ threadId: String, _ run: ThreadRunSummary) async throws -> Void)? = nil
     @Entry public var chatRoundDeletion: ChatRoundDeletion? = nil
     @Entry public var chatStartsPicking: Set<String>? = nil
+    @Entry public var chatTryAgain: (@Sendable (_ threadId: String, _ runId: String) async throws -> Void)? = nil
     @Entry public var chatStopBackground: (@MainActor @Sendable (_ threadId: String, _ matter: String?) async throws -> Void)? = nil
     @Entry public var chatOpensMemoryBatch: (@MainActor (_ batchIds: [String]) -> Void)? = nil
     @Entry public var chatOpensModels: (@MainActor () -> Void)? = nil

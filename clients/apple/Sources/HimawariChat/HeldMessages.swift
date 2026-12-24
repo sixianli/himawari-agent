@@ -35,8 +35,7 @@ enum HeldMessages {
     private static func newestRuns(held: [ThreadRunSummary], fetched: [ThreadRunSummary], keepsMissing: Bool) -> [ThreadRunSummary] {
         let known = Dictionary(held.map { ($0.runId, $0) }, uniquingKeysWith: { _, last in last })
         let newest = fetched.map { run in
-            guard let kept = known[run.runId], kept.revision > run.revision else { return run }
-            return kept
+            run.following(known[run.runId])
         }
         guard keepsMissing else { return newest }
         let listed = Set(fetched.map(\.runId))

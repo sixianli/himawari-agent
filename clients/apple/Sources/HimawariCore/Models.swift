@@ -550,18 +550,53 @@ public struct ThreadRunSummary: Codable, Sendable, Equatable {
     public let runId: String
     public let revision: Int
     public let status: String
+    public let progress: RoundProgress?
 
     public static let workingStates: Set<String> = ["accepted", "building_context", "running"]
+    public static let endedStates: Set<String> = ["completed", "failed", "cancelled"]
 
-    public init(runId: String, revision: Int, status: String) {
+    public init(runId: String, revision: Int, status: String, progress: RoundProgress? = nil) {
         self.runId = runId
         self.revision = revision
         self.status = status
+        self.progress = progress
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        runId = try container.decode(String.self, forKey: .runId)
+        revision = try container.decode(Int.self, forKey: .revision)
+        status = try container.decode(String.self, forKey: .status)
+        progress = try? container.decodeIfPresent(RoundProgress.self, forKey: .progress)
     }
 
     public var isWorking: Bool { Self.workingStates.contains(status) }
 
     public var awaitsApproval: Bool { status == "awaiting_approval" }
+
+    public var hasEnded: Bool { Self.endedStates.contains(status) }
+
+    public var inBackground: Bool { progress?.inBackground ?? false }
+
+    public var isUnderWay: Bool { progress?.line.isUnderWay ?? false }
+
+    public func following(_ held: ThreadRunSummary?) -> ThreadRunSummary {
+        guard let held, held.runId == runId else { return self }
+        if held.revision > revision { return held }
+        guard held.revision == revision, let known = held.progress, let progress, known.isNewer(than: progress) else { return self }
+        return held
+    }
+
+    func isPlacedLike(_ other: ThreadRunSummary) -> Bool {
+        guard runId == other.runId, status == other.status else { return false }
+        switch (progress, other.progress) {
+        case (nil, nil): return true
+        case let (mine?, theirs?):
+            return mine.messageId == theirs.messageId && mine.forMessageId == theirs.forMessageId
+                && mine.inBackground == theirs.inBackground && mine.line.looksLike(theirs.line)
+        default: return false
+        }
+    }
 }
 
 public struct ThreadCollection: Codable, Sendable, Equatable {
