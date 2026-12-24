@@ -511,7 +511,10 @@ final class EndToEndTests: XCTestCase {
         }
     }
 
-    func testMemorySearchFieldTakesTyping() async throws {
+    func testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping() async throws {
+        let first = "A\(UUID().uuidString.prefix(6))"
+        let second = "B\(UUID().uuidString.prefix(6))"
+        try await backend.renameOwnerOnAnotherDevice(to: first)
         let himawariPage = AppStrings.text("chat.herPage")
         app.buttons[himawariPage].firstMatch.tap()
         XCTAssertTrue(app.navigationBars[himawariPage].waitForExistence(timeout: 10))
@@ -520,6 +523,18 @@ final class EndToEndTests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(personalization.waitForExistence(timeout: 10), "the Himawari page has no personalization row")
         personalization.tap()
+        let name = app.collectionViews.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("nameRow"))
+        ).firstMatch
+        XCTAssertTrue(app.waitFor(10) { name.exists && name.label.contains(first) }, "the personalization page does not show the saved name")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10), "the app did not leave the screen")
+        try await backend.renameOwnerOnAnotherDevice(to: second)
+        app.activate()
+        XCTAssertTrue(
+            app.waitFor(15) { name.exists && name.label.contains(second) },
+            "after coming back, the open page still shows \"\(name.exists ? name.label : "no name row")\" instead of the name saved on another device"
+        )
         let memory = app.collectionViews.buttons.matching(
             NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("memoryTitle"))
         ).firstMatch

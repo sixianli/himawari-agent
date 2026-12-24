@@ -2139,9 +2139,8 @@ it("[PR-B] renews the frozen prompt once when web search is turned on and once w
   }
 }, 180_000);
 
-const turnTime = /本轮请求时间：[^（]+（用户时区 (\S+)），[^。]+。/gu;
-const withoutTurnTime = (raw: string) =>
-  raw.replace(turnTime, "本轮请求时间：<time>（用户时区 $1）。");
+const turnTime = /本轮请求时间：[^（]+（([^）]+)），[^。]+。/gu;
+const withoutTurnTime = (raw: string) => raw.replace(turnTime, "本轮请求时间：<time>（$1）。");
 
 type InstalledDeviceKind = "iphone" | "mac";
 
@@ -2417,6 +2416,37 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
   } finally {
     chatReply = undefined;
     embedByCharacters = false;
+    await service.stop();
+  }
+}, 180_000);
+
+it("[ADR-0335] a freshly installed service tells the model the owner's time zone is not known yet, and names it from the turn after the phone reports one", async () => {
+  const service = await openInstalledMain();
+  chatReply = answerPlainly;
+  try {
+    await service.command("thread.create", "zone-create", {
+      threadId: "thread-zone",
+      answerLocale: "zh-CN",
+      resultRef: await service.upload("zone-payload", "create"),
+    });
+    const headOf = async (name: string) => {
+      const start = providerRequests.length;
+      expect((await submitTurn(service, "thread-zone", name, "明早八点叫我")).run?.status).toBe(
+        "completed",
+      );
+      const request = agentRequests(start)[0];
+      if (!request) throw new Error("AGENT_REQUEST_MISSING");
+      return [...lastMessage(request).matchAll(turnTime)].map(([, zone]) => zone);
+    };
+    expect(await headOf("zone-before")).toEqual(["UTC，还不知道用户在哪个时区"]);
+    const reported = await service.device.post("time-zone", {
+      timeZone: "Asia/Tokyo",
+      usedAt: new Date().toISOString(),
+    });
+    expect(reported.status, reported.raw).toBe(200);
+    expect(await headOf("zone-after")).toEqual(["用户时区 Asia/Tokyo"]);
+  } finally {
+    chatReply = undefined;
     await service.stop();
   }
 }, 180_000);

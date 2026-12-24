@@ -1356,6 +1356,22 @@ export async function startE2eBackend(
         );
         return at === null ? reply(404, { error: "not_arrived" }) : reply(200, { at });
       }
+      if (request.method === "POST" && url.pathname === "/owner-name") {
+        const {
+          revision,
+          updatedAt: _updatedAt,
+          ...kept
+        } = await h.repository.ownerPreferences().read({ ownerId, agentId });
+        const saved = await h.repository.ownerPreferences().write({
+          ...kept,
+          ownerId,
+          agentId,
+          name: url.searchParams.get("name"),
+          expectedRevision: revision,
+          now: clock.now(),
+        });
+        return reply(200, { name: saved.name });
+      }
       if (route === "GET /messages") return reply(200, { messages: await ownerMessages(h) });
       if (route === "GET /file-limit")
         return reply(200, { bytes: h.configuration.current.limits["device.upload.file_bytes"] });
