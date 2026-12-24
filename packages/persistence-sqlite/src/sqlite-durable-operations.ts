@@ -1140,14 +1140,14 @@ export class SqliteDurableOperations {
     now: string,
   ): SqliteStartupRecovery {
     const transaction = this.database.transaction(() => {
-      this.assertCurrentRecoveryAuthority(scope, now);
+      this.assertCurrentRecoveryAuthority(scope);
       this.assertDiskHeadroom();
       return this.recoverStartupInTransaction(now);
     });
     return transaction.immediate();
   }
 
-  private assertCurrentRecoveryAuthority(scope: SqliteRecoveryAuthorityScope, now: string): void {
+  private assertCurrentRecoveryAuthority(scope: SqliteRecoveryAuthorityScope): void {
     if (scope.authority.fencingToken !== scope.authorityLease.fencingToken) {
       this.fail("PORT_NOT_AUTHORITATIVE", "Startup recovery authority fences do not match", {
         deploymentId: scope.authority.deploymentId,
@@ -1166,7 +1166,6 @@ export class SqliteDurableOperations {
           authority_leases.deployment_id AS leaseDeploymentId,
           authority_leases.authority_epoch AS leaseAuthorityEpoch,
           authority_leases.fencing_token AS leaseFencingToken,
-          authority_leases.expires_at AS leaseExpiresAt,
           authority_leases.released_at AS leaseReleasedAt
         FROM deployments
         JOIN authority_leases ON authority_leases.deployment_id = deployments.id
@@ -1184,7 +1183,6 @@ export class SqliteDurableOperations {
           readonly leaseDeploymentId: string;
           readonly leaseAuthorityEpoch: number;
           readonly leaseFencingToken: number;
-          readonly leaseExpiresAt: string;
           readonly leaseReleasedAt: string | null;
         }
       | undefined;
@@ -1200,8 +1198,7 @@ export class SqliteDurableOperations {
       current.leaseDeploymentId !== scope.authority.deploymentId ||
       current.leaseAuthorityEpoch !== scope.authority.authorityEpoch ||
       current.leaseFencingToken !== scope.authorityLease.fencingToken ||
-      current.leaseReleasedAt !== null ||
-      current.leaseExpiresAt <= now
+      current.leaseReleasedAt !== null
     ) {
       this.fail("PORT_NOT_AUTHORITATIVE", "Startup recovery authority is not current", {
         deploymentId: scope.authority.deploymentId,

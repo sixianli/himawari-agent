@@ -131,14 +131,12 @@ export class RunExecutionInputService {
       runId: input.lease.runId,
       expectedLeaseRevision: input.lease.revision,
       executionLeaseId: input.lease.executionLeaseId,
-      at: this.#options.clock.now(),
     });
     if (
       candidate.ownerId !== lease.ownerId ||
       candidate.agentId !== lease.agentId ||
       candidate.runId !== lease.runId ||
-      lease.releasedAt !== null ||
-      Date.parse(lease.expiresAt) <= Date.parse(this.#options.clock.now())
+      lease.releasedAt !== null
     ) {
       invalid("Run execution input requires the current scoped execution lease");
     }

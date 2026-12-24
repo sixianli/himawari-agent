@@ -1480,7 +1480,7 @@ export async function startTenantRuntime(
           },
           agentServiceBootId,
         )
-        .currentExecutionLease?.({ runId, at: clock.now() });
+        .currentExecutionLease?.({ runId });
       if (!lease) throw new Error("AUTOMATIC_REVIEW_LEASE_UNAVAILABLE");
       return claimFromRunExecutionLease(lease);
     };

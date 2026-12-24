@@ -406,7 +406,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           runId: setup.runId,
           expectedLeaseRevision: 1,
           executionLeaseId: executionLease(setup.runId).executionLeaseId,
-          at: clock.now(),
         });
         const policy = vi.fn(async () => ({
           modelRef: setup.input.runtime.modelRef,
@@ -2375,7 +2374,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       runId: setup.runId,
       expectedLeaseRevision: 1,
       executionLeaseId: executionLease(setup.runId).executionLeaseId,
-      at: clock.now(),
     });
     const candidate = {
       ...source,
