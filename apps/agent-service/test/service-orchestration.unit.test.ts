@@ -1,4 +1,5 @@
 // biome-ignore-all lint/complexity/useLiteralKeys: mock repository uses dynamic ports
+import { existsSync } from "node:fs";
 import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -1193,14 +1194,9 @@ describe("web service composition and readiness", () => {
       }));
       web();
       start();
-      let written: unknown;
-      for (let step = 0; step < 100 && written === undefined; step += 1) {
-        await vi.advanceTimersByTimeAsync(50);
-        written = await readFile(path.join(stateRoot, "evals", "candidates.json"), "utf8")
-          .then((text) => JSON.parse(text) as unknown)
-          .catch(() => undefined);
-      }
-      expect(written).toMatchObject({
+      const candidates = path.join(stateRoot, "evals", "candidates.json");
+      await until(() => existsSync(candidates));
+      expect(JSON.parse(await readFile(candidates, "utf8"))).toMatchObject({
         schema: "himawari-exam-candidates.v1",
         answering: null,
         models: [{ fitsMonthlyCap: false }],
