@@ -1218,7 +1218,7 @@ export class ProductionApplePush implements PushCompanionChannel {
     }
     const live = [...bySubthread.values()].filter(({ subthread }) => {
       const since = this.#backgroundLiveSince.get(subthread.subthreadId);
-      return since !== undefined && at - since >= startAfter;
+      return subthread.startedBy === "owner" && since !== undefined && at - since >= startAfter;
     });
     if (starters.length === 0 || visible || live.length === 0) {
       this.#pruneBackgroundStarts(starters, live);
