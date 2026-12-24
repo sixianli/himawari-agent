@@ -136,6 +136,21 @@ describe("整套 iPhone 测试留下验收截图", () => {
     expect(readdirSync(suite).sort()).toEqual(["App.xcresult", "ios-e2e"]);
   });
 
+  it("端到端测试的后台日志一起留下，结果包里的同名文件不要", () => {
+    const { out, suite, bundle, run } = machine();
+    bundle("ios-e2e/EndToEnd.xcresult", JSON.stringify(manifests["EndToEnd.xcresult"]));
+    writeFileSync(path.join(suite, "ios-e2e/backend.log"), "REQUEST POST /browser/sign-in 200");
+    writeFileSync(path.join(suite, "ios-e2e/EndToEnd.xcresult/backend.log"), "别的");
+
+    const { status, stdout } = run();
+
+    expect(status).toBe(0);
+    expect(stdout.match(/SUITE_BACKEND_LOG .*/gu)).toEqual([
+      "SUITE_BACKEND_LOG ios-e2e/backend.log",
+    ]);
+    expect(readFileSync(path.join(out, "ios-e2e/backend.log"), "utf8")).toContain("sign-in 200");
+  });
+
   it("测试没跑起来、没有结果目录时是零张，不报错", () => {
     const { status, stdout } = machine().run();
     expect(status).toBe(0);
