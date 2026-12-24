@@ -15,7 +15,7 @@ const testTag = (kind: string, value: string) =>
     .padEnd(8, "x")
     .slice(0, 8);
 
-async function fixture(empty = false) {
+async function fixture(empty = false, firstMessage = "查询今天的日本头条") {
   const adapters = createReferenceAdapterSet();
   const { ownerId, agentId, threadId, authority } = createV02Fixture().scope;
   let thread: ThreadUpdateInput["thread"] = {
@@ -40,7 +40,7 @@ async function fixture(empty = false) {
     ref: "first-message",
     dataClassification: "private",
     contentType: "text/plain",
-    plaintext: new TextEncoder().encode("查询今天的日本头条"),
+    plaintext: new TextEncoder().encode(firstMessage),
     createdAt: adapters.clock.now(),
   });
   await adapters.payload.put(payload);
@@ -122,6 +122,24 @@ it("uses the model title, stores protected text and names the thread automatical
   const content = await f.adapters.payloadProtector.unprotect({ payload });
   expect(new TextDecoder().decode(content)).toBe("日本今日头条");
 });
+
+it.each([
+  ["a lone password", "hunter2abc9"],
+  ["a short line that may answer a password question", "用这个：hunter2abc9"],
+])(
+  "[I-261224-jhvy] names the thread by its opening words, with no model request, after %s",
+  async (_name, text) => {
+    const f = await fixture(false, text);
+    f.service.start(f.request);
+    await f.service.stop();
+    expect(f.generate).not.toHaveBeenCalled();
+    expect(f.onFailure).not.toHaveBeenCalled();
+    const payload = await f.adapters.payload.get(f.thread().titleRef as string);
+    if (!payload) throw new Error("Expected a stored title");
+    const content = await f.adapters.payloadProtector.unprotect({ payload });
+    expect(new TextDecoder().decode(content)).toBe(text);
+  },
+);
 
 it("does not send a model request for an already named thread", async () => {
   const f = await fixture();

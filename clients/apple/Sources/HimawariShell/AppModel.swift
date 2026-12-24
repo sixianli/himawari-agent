@@ -396,7 +396,7 @@ public final class AppModel {
             let executor = DeviceActionExecutor(
                 transport: api,
                 journal: DeviceActionJournal(store: store),
-                handlers: AppleDeviceActions.handlers(),
+                handlers: AppleDeviceActions.handlers(healthIsOn: { SenseSwitches(store: store).state(.health).on }),
                 now: { [http = api.http] in http.correctedNow }
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store)

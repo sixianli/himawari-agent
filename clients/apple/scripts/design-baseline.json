@@ -194,12 +194,6 @@
     "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariSenses/HealthDetailView.swift",
-    "code": "pressable-button",
-    "count": 2,
-    "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
-  },
-  {
     "file": "Sources/HimawariListenUI/ListenLockScreenDemo.swift",
     "code": "color-literal",
     "count": 17,
@@ -274,12 +268,6 @@
     "code": "page-skeleton",
     "count": 1,
     "why": "开发者下面的页面归开发者页重新设计那个线程，它用 GroupedPage 重写时删掉这一条"
-  },
-  {
-    "file": "Sources/HimawariSenses/HealthDetailView.swift",
-    "code": "page-skeleton",
-    "count": 17,
-    "why": "健康页照 ADR 0380 重写，那个 PR 用 GroupedPage 时删掉这一条"
   },
   {
     "file": "Sources/HimawariManage/HerWork/PictureButton.swift",

@@ -125,6 +125,12 @@
 "background.exchange.result" = "結果の報告";
 "background.exchange.budget" = "予算不足の連絡";
 "background.exchange.resultBoard" = "結果ボード";
+"background.startedBy.owner" = "あなたの依頼";
+"background.startedBy.himawari" = "Himawari の発案";
+"background.own.basis" = "きっかけ：%@";
+"background.own.result" = "結果";
+"background.own.told" = "チャットでお伝えしました";
+"background.own.keptQuiet" = "お知らせしませんでした";
 "background.readOnly" = "ここは見るだけです。話があればメインの会話でどうぞ。Himawari が伝えます。";
 "chat.bubble.her" = "Himawari";
 "chat.bubble.owner" = "あなた";

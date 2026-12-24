@@ -45,6 +45,12 @@ import {
   splitRecallCitations,
   withoutPendingRecallCitation,
 } from "./recall-citations.js";
+import {
+  isOwnerTellCall,
+  OWNER_TELL_TOOL_NAME,
+  RESULTS_NOT_TOLD,
+  saidInMessage,
+} from "./run-account.js";
 import { runLogTool } from "./run-log-tool.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 import {
@@ -136,11 +142,11 @@ function toolOutput(
   };
 }
 
-function toolActivity(
+export function shownToolActivity(
   value: unknown,
   toolName: string,
   locale: string,
-  titles: AppFieldTitles | undefined,
+  titles?: AppFieldTitles,
 ): {
   readonly input: string;
   readonly fields: ThreadExecutionRecord["fields"];
@@ -171,6 +177,17 @@ function toolActivity(
     }),
     activity: said.text ?? processStep(toolName, locale, object(value))?.text ?? toolName,
     activityIcon: said.icon,
+  };
+}
+
+function toldFirstStep(toolName: string, locale: string) {
+  const step = processStep(OWNER_TELL_TOOL_NAME, locale);
+  return {
+    kind: "tool" as const,
+    phase: "completed" as const,
+    name: toolName,
+    activity: step?.text ?? "",
+    activityIcon: step?.icon ?? "",
   };
 }
 
@@ -427,6 +444,15 @@ export class ThreadExecutionProjection {
             isError: result["isError"],
           });
           const itemId = identifier(envelope["toolCallId"], event.id);
+          if (result["toolName"] === OWNER_TELL_TOOL_NAME) continue;
+          if (judged.errorCode === RESULTS_NOT_TOLD) {
+            records.push({
+              ...base,
+              itemId,
+              ...toldFirstStep(text(result["toolName"]), thread.answerLocale),
+            });
+            continue;
+          }
           if (judged.outcome === "unresolved" || judged.outcome === "not_dispatched")
             records.push({
               ...base,
@@ -483,15 +509,20 @@ export class ThreadExecutionProjection {
             name: text(message["model"]),
             text: text(
               envelope["phase"] === "ended"
-                ? splitRecallCitations(visibleText(message["content"])).answer
-                : withoutPendingRecallCitation(visibleText(message["content"])),
+                ? splitRecallCitations(saidInMessage(message["content"])).answer
+                : withoutPendingRecallCitation(saidInMessage(message["content"])),
             ),
           });
           const content = Array.isArray(message["content"]) ? message["content"] : [];
           if (envelope["phase"] === "ended") {
             for (const [index, part] of content.entries()) {
               const call = object(part);
-              if (call["type"] !== "toolCall" || typeof call["id"] !== "string") continue;
+              if (
+                call["type"] !== "toolCall" ||
+                typeof call["id"] !== "string" ||
+                isOwnerTellCall(call)
+              )
+                continue;
               records.push({
                 ...base,
                 id: `${event.id}:call:${index}`,
@@ -499,7 +530,12 @@ export class ThreadExecutionProjection {
                 kind: "tool",
                 phase: "updated",
                 name: text(call["name"]),
-                ...toolActivity(call["arguments"], text(call["name"]), thread.answerLocale, titles),
+                ...shownToolActivity(
+                  call["arguments"],
+                  text(call["name"]),
+                  thread.answerLocale,
+                  titles,
+                ),
               });
             }
           } else {
@@ -509,6 +545,7 @@ export class ThreadExecutionProjection {
               if (
                 call["type"] !== "toolCall" ||
                 typeof call["id"] !== "string" ||
+                isOwnerTellCall(call) ||
                 !(
                   Number.isSafeInteger(streaming["bytes"]) ||
                   Number.isSafeInteger(streaming["lines"])
@@ -523,7 +560,12 @@ export class ThreadExecutionProjection {
                 kind: "tool",
                 phase: "updated",
                 name: text(call["name"]),
-                ...toolActivity(call["arguments"], text(call["name"]), thread.answerLocale, titles),
+                ...shownToolActivity(
+                  call["arguments"],
+                  text(call["name"]),
+                  thread.answerLocale,
+                  titles,
+                ),
               });
               records.push({
                 ...base,
@@ -625,6 +667,15 @@ export class ThreadExecutionProjection {
           const productError = judged.errorCode;
           const productOutcome = judged.productOutcome;
           const failed = judged.outcome !== "succeeded";
+          if (tool.toolName === OWNER_TELL_TOOL_NAME) continue;
+          if (ended && productError === RESULTS_NOT_TOLD) {
+            records.push({
+              ...base,
+              itemId: identifier(tool.toolCallId, event.id),
+              ...toldFirstStep(tool.toolName, thread.answerLocale),
+            });
+            continue;
+          }
           const lifecycle = !ended
             ? "preparing"
             : judged.outcome === "unresolved" || judged.outcome === "not_dispatched"
@@ -691,7 +742,7 @@ export class ThreadExecutionProjection {
             name: tool.toolName || text(envelope["capabilityRef"]),
             ...(ended
               ? {}
-              : toolActivity(
+              : shownToolActivity(
                   tool.arguments,
                   tool.toolName || text(envelope["capabilityRef"]),
                   thread.answerLocale,
@@ -776,7 +827,7 @@ export class ThreadExecutionProjection {
           phase: "updated",
           name: call.name,
           text: "",
-          ...toolActivity(call.arguments, call.name, thread.answerLocale, titles),
+          ...shownToolActivity(call.arguments, call.name, thread.answerLocale, titles),
         });
         records.push({
           ...live,

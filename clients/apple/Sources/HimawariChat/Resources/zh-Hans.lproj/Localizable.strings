@@ -125,6 +125,12 @@
 "background.exchange.result" = "交回结果";
 "background.exchange.budget" = "说钱不够";
 "background.exchange.resultBoard" = "结果板";
+"background.startedBy.owner" = "你说的";
+"background.startedBy.himawari" = "Himawari 想到的";
+"background.own.basis" = "凭的是：%@";
+"background.own.result" = "结果";
+"background.own.told" = "在聊天里跟你说了";
+"background.own.keptQuiet" = "没来找你";
 "background.readOnly" = "这里只能看。有话回主对话说，Himawari 会转过来。";
 "chat.bubble.her" = "Himawari 说";
 "chat.bubble.owner" = "你说";

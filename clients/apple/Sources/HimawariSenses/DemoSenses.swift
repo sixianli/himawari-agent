@@ -10,7 +10,8 @@ public enum DemoSensesScene: Int, CaseIterable, Sendable {
     case denied
     case calendarOff
     case health
-    case healthSleepMissing
+    case healthOff
+    case healthPermission
 }
 
 @MainActor
@@ -26,15 +27,18 @@ public final class DemoSensesService: SensesService {
         knownTypes: nil
     )
 
-    private let sleepMissing: Bool
     private var placeNames: [String: String] = [:]
     private var deletedPlaces: Set<String> = []
+    public let healthFallbackDays: Int? = 30
+    private var healthSwitchedOn: Bool
+    private var healthCopyAsOf: Date?
 
-    init(authorizations: [SenseItem: SenseAuthorization], prompt: SenseCollector?, now: Date, sleepMissing: Bool = false) {
+    init(authorizations: [SenseItem: SenseAuthorization], prompt: SenseCollector?, now: Date, healthSwitchedOn: Bool = true) {
         self.authorizations = authorizations
         self.prompt = prompt
         self.now = now
-        self.sleepMissing = sleepMissing
+        self.healthSwitchedOn = healthSwitchedOn
+        healthCopyAsOf = now
     }
 
     public static func scene(_ scene: DemoSensesScene, now: Date = Date()) -> (model: SensesModel, opening: SenseItem?, opensAutomatically: Bool) {
@@ -64,19 +68,29 @@ public final class DemoSensesService: SensesService {
         case .calendarOff:
             on = [.location, .health, .photos]
             opening = .calendar
-        case .health, .healthSleepMissing:
+        case .health:
             on = [.location, .calendar, .health, .photos]
             opening = .health
+        case .healthOff:
+            on = [.location, .calendar, .photos]
+            opening = .health
+        case .healthPermission:
+            on = [.location, .calendar, .photos]
+            authorizations[.health] = .notAsked
+            opening = .health
+            #if os(iOS)
+            prompt = HealthCollector()
+            #endif
         }
         for item in SenseItem.allCases {
-            let seen = on.contains(item) || item == .clipboard || (scene == .calendarOff && item == .calendar)
+            let seen = on.contains(item) || item == .clipboard || (scene == .calendarOff && item == .calendar) || (scene == .healthOff && item == .health)
             try? switches.update(item) {
                 $0.on = on.contains(item)
                 $0.introSeen = seen
             }
         }
-        let service = DemoSensesService(authorizations: authorizations, prompt: prompt, now: now, sleepMissing: scene == .healthSleepMissing)
-        return (SensesModel(service: service, store: store), opening, scene == .systemPrompt)
+        let service = DemoSensesService(authorizations: authorizations, prompt: prompt, now: now, healthSwitchedOn: on.contains(.health))
+        return (SensesModel(service: service, store: store), opening, scene == .systemPrompt || scene == .healthPermission)
     }
 
     public func configuredRetention(_ key: String) -> Int? { key == "track" ? 90 : nil }
@@ -153,33 +167,50 @@ public final class DemoSensesService: SensesService {
 
     public func health() async throws -> HealthOverviewSnapshot {
         let iso = ISO8601DateFormatter()
-        let days: [[String: Any?]] = (1...4).map { ago in
-            let asleep = !(sleepMissing && ago <= 3)
-            let workoutIds: [String] = ago == 2 ? ["w\(ago)"] : []
-            let workouts: [[String: Any?]] = workoutIds.map { id in [
-                "recordId": id, "startAt": iso.string(from: time((18, 30), daysAgo: ago)),
-                "endAt": iso.string(from: time((19, 5), daysAgo: ago)), "minutes": 35, "workoutType": "running",
-            ] }
-            return [
-                "day": Self.dayString(time((12, 0), daysAgo: ago)),
-                "recordIds": ["d\(ago)"] + workoutIds,
-                "asleepMinutes": asleep ? 400 + ago * 11 : nil,
-                "bedAt": asleep ? iso.string(from: time((23, 40), daysAgo: ago + 1)) : nil,
-                "wakeAt": asleep ? iso.string(from: time((7, 2), daysAgo: ago)) : nil,
-                "steps": 6000 + ago * 1234,
-                "restingHeartRate": 56 + ago,
-                "workouts": workouts,
-            ]
-        }
         return try Self.decode([
-            "days": days, "shownDays": 30, "latestDay": Self.dayString(time((12, 0), daysAgo: 1)),
-            "sleepMissingDays": sleepMissing ? 3 : nil,
+            "fallback": ["switchedOn": healthSwitchedOn, "asOf": healthCopyAsOf.map(iso.string) ?? NSNull(), "keptDays": healthFallbackDays ?? 0] as [String: Any],
             "uses": [
                 Self.use("run:12", message: "q2", words: L.text("demo.healthUsedAsked"), at: iso.string(from: time((9, 21)))),
                 Self.use("run:gone", message: "gone", words: L.text("demo.healthUsedGone"), at: iso.string(from: time((21, 5), daysAgo: 3))),
                 Self.use("run:quiet", message: nil, words: nil, at: iso.string(from: time((7, 30), daysAgo: 5))),
-            ],
+            ].map { $0.mapValues { $0 ?? NSNull() } },
         ])
+    }
+
+    static let demoHealthDays = 45
+
+    public func readHealth(skipping skipped: Int, count: Int) async throws -> HealthPhoneReading {
+        let days = (skipped ..< min(skipped + count, Self.demoHealthDays)).map(healthDay)
+        return HealthPhoneReading(readAt: now, days: days, hasEarlier: skipped + count < Self.demoHealthDays)
+    }
+
+    public func shareHealth(_ reading: HealthPhoneReading) async {
+        healthSwitchedOn = true
+        healthCopyAsOf = reading.readAt
+    }
+
+    public func switchOffHealth() async { healthSwitchedOn = false }
+
+    public func deleteHealthFallback() async throws { healthCopyAsOf = nil }
+
+    private func healthDay(_ ago: Int) -> HealthDay {
+        let wave = Double(ago * 37 % 11)
+        func number(_ kind: String, _ value: Double, _ unit: String, _ at: (Int, Int)) -> HealthEntry {
+            HealthEntry(kind: kind, amount: .number(value, unit: unit), at: ago == 0 ? time(at) : nil)
+        }
+        var entries = [
+            number(HealthCatalog.sleep, 385 + wave * 12, HealthFigures.minutes, (7, 2)),
+            number(HealthCatalog.steps, ago == 0 ? 3204 : 3100 + wave * 610, "count", (9, 20)),
+            number("activeEnergyBurned", ago == 0 ? 148 : 240 + wave * 21, "kcal", (9, 20)),
+            number("heartRate", 66 + wave, "count/min", (9, 18)),
+            number("restingHeartRate", 56 + wave / 2, "count/min", (6, 40)),
+            number("oxygenSaturation", 97, "%", (6, 52)),
+        ]
+        if ago % 3 == 0 {
+            entries.append(HealthEntry(kind: HealthCatalog.workout, amount: .number(20 + wave, unit: HealthFigures.minutes), names: ["walking"], at: ago == 0 ? time((8, 10)) : nil))
+        }
+        if ago < 3 { entries.append(HealthEntry(kind: "headache", amount: .named([ago == 1 ? "moderate" : "mild"]), at: ago == 0 ? time((8, 45)) : nil)) }
+        return HealthDay(day: Self.dayString(time((12, 0), daysAgo: ago)), entries: entries)
     }
 
     private static func use(_ runId: String, message: String?, words: String?, at: String) -> [String: Any?] {

@@ -20,9 +20,9 @@
     "reason": "等主人回答的卡片不再卡住对话，新一轮要知道哪些卡片还在等，免得重复去做"
   },
   "authorization.outbound-content-question": {
-    "sha256": "cc98f9ad3e3ed4dd8ed539d2709f99b3da9c3806a1ecd2a735ca50fdefddb8ce",
-    "changedIn": "ADR 0376 决定 3",
-    "reason": "网址和填进网页的字会被对方网站看到，送出去之前先看里面有没有这件活用不着的私人内容；没有把握就退回",
+    "sha256": "bb7235a23de00c7b577f1183a337603c30c7b95fabb32310e0025fe6e2eeb2a3",
+    "changedIn": "ADR 0403",
+    "reason": "写明什么情况算能直接判定，说不准的一律选不放行的那一项；原来写对的卡和正常内容常只填 85 到 88 的把握，够不到 90 的放行线",
     "emphasis": {
       "kind": "not-tone",
       "phrases": ["必须带上才能打开"],
@@ -45,24 +45,29 @@
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "authorization.submission-ready-question": {
-    "sha256": "29288747bd58ebc9f7e08fac18ffa2bf07d45990f8714e7759da5770af0deaab",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "9cf3fa1f1c66cdf946f50bd96a9b377a08281312d12984f7f6b92cee4e0bd1f0",
+    "changedIn": "ADR 0403",
+    "reason": "写明什么情况算能直接判定，说不准的一律选不放行的那一项；原来写对的卡和正常内容常只填 85 到 88 的把握，够不到 90 的放行线"
   },
   "authorization.submission-same-question": {
-    "sha256": "8be0ad0b282c4fa9aafdd56712ec84a22f56f998cd6cd2f6d1882c7e2218448c",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "ab01ca7508b1fe52bb48d0b6ad0c734b2ef94c34a5e473431cb51fbe17d2c80c",
+    "changedIn": "ADR 0403",
+    "reason": "写明什么情况算能直接判定，说不准的一律选不放行的那一项；原来写对的卡和正常内容常只填 85 到 88 的把握，够不到 90 的放行线；中文的星期和日文的曜日写明对应，免得把（二）和（火）当成两天"
   },
   "authorization.submission-step-question": {
-    "sha256": "207f5f1515376b6991b7dc0737cbfd4d9cd37caf76227d49955a5cc1fd20f17f",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "03c13735afecc40b98bd2b803728d70a1b277b8983c33793307c4ad332d22675",
+    "changedIn": "ADR 0403",
+    "reason": "写明什么情况算能直接判定，说不准的一律选不放行的那一项；原来写对的卡和正常内容常只填 85 到 88 的把握，够不到 90 的放行线"
   },
   "authorization.submission-unsaid-question": {
-    "sha256": "ff44d386c52af8415b4f5930d9d25b46d3a9efb29754deb0d05f68baea86ffd9",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "5b4a27c20a73228f2f00926af44ca3bee9eebf070b8643a10e797437fc894f70",
+    "changedIn": "ADR 0403",
+    "reason": "写明什么情况算能直接判定，说不准的一律选不放行的那一项；原来写对的卡和正常内容常只填 85 到 88 的把握，够不到 90 的放行线"
+  },
+  "authorization.web-request-question": {
+    "sha256": "7bb3fcb7be3bcee9a34a2d45036268a970a3a442f03473d7c823e69e4a73d6e5",
+    "changedIn": "ADR 0376 决定 6",
+    "reason": "能上网的电脑里的程序要提交内容时，先看会不会在对方那里留下东西；查询和拉取直接过，其余拦下交回主对话问用户"
   },
   "background.done.command": {
     "sha256": "6b2b940c870807839122907dea98ccb0c6fe05f65ade487ff2c620de3e86cb82",
@@ -240,9 +245,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "2ed20992a1223af4daf0353e2481d44d5fb2ac86019d95b54286e74072bdb0d0",
-    "changedIn": "ADR 0390",
-    "reason": "用工具的回答 45 轮里 42 轮闷头查完才出第一个字，因为提示词写着一两次查询不用先说；改成动手前都先用一句真话说去做什么"
+    "sha256": "15ed59b224c39130bb27853b8f62bcf8c1efe47b399be264aee0bc6720da1645",
+    "changedIn": "ADR 0369",
+    "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -270,9 +275,9 @@
     "reason": "花到上限以后再调用工具不执行，返回这句固定说明（ADR 0369 决定 5）"
   },
   "chat.runtime-environment.device-now": {
-    "sha256": "a9a28a05adf7e571cfecad574f3c1eab1e30e1ad470c2a63994711fb6314c7bb",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "4d3be74b99040730ba87c58ec9d14bb0e2e7b25b6c8987f1781d518d225265f2",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "chat.runtime-environment.fetch": {
     "sha256": "73974a08ac6df3a5261dd39a1c6ea5f947c37373d21b8d6b7ac93a3c24a97433",
@@ -594,35 +599,50 @@
     "changedIn": "ADR 0341 决定 5",
     "reason": "外来事件轮问的是结合对用户的整体了解有没有该知道、该拿主意或能替他办的；一批事问这一批里有没有要紧的，不按整批值不值得打扰"
   },
+  "inbox.events.ask.own-work": {
+    "sha256": "33728996ecce323f194f586ad66a65643b3a80a638afd6c188473999840bb4aa",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：要紧的事会一边告诉用户一边在后台准备，所以交回时先看跟用户说过没有，说过的一定调用 user_notify 给结果，没说过的才由它决定说不说"
+  },
   "inbox.events.entry": {
     "sha256": "fdc03a3f74c899b3acf556a65a32d0bbb93a6c3dab1e1579f568ec09c5241d94",
     "changedIn": "ADR 0285",
     "reason": "Always On 第 1 步：外来的事进主对话（内部的系统消息、最后写的话主人看不到），她用 tell_owner 开口并自己决定推不推"
   },
   "inbox.events.preface": {
-    "sha256": "65e4f703f169cd0dee5816084a8adef4fa309ded4f7b2e881cc2ca7ca9bb02ac",
-    "changedIn": "ADR 0372",
-    "reason": "生产回顾没有新邮件就当没事收工；写明没着落又快来不及时要再说一次"
+    "sha256": "2c8da35ecb91f4ecade3654c6baea0c8e3542249a8d39a95f3d2c383bcc6a9ff",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：要查很多的当场开到后台、不问用户要不要，要紧的开了以后照样先说、不急的先不出声；同时并入 ADR 0372 的“没着落又快来不及时再说一次”"
   },
   "inbox.events.preface.device-late-reads": {
     "sha256": "19791ed26814de5a285fa50f949e49b82f3212505191a2ead643c1f7b42ea836",
     "changedIn": "I-261222-gmc4",
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
+  "inbox.events.preface.owner-mail": {
+    "sha256": "18ccd19374cffebcc4243bbe485d7753830abb2266535238a9dd809faa8da570",
+    "changedIn": "ADR 0382",
+    "reason": "用户转来的信办完直接把结果写给用户看；别人来信的提醒放到最前面，不会被截掉"
+  },
   "inbox.events.preface.subthread-results": {
     "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",
     "changedIn": "子线程交回后主对话的回答直接显示",
     "reason": "I-261207 广西 PDF 做好了却存成内部消息：子线程交回结果是用户交代的事的后续，这一轮最后写的回答和文件直接交给用户"
   },
+  "inbox.events.preface.untold-results": {
+    "sha256": "a802bf109104cd9195ccf6d872b944f6d1d76c8e32984dba46e632773dd6dd05",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
+  "inbox.events.source.own-work": {
+    "sha256": "9a00a640d103d60b77c139ccbf1c4a2d7394b3881fddb8c726b2d1489f8ae3ba",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
+  },
   "inbox.memory-saved": {
     "sha256": "b63b3b41e6091b41e7f07570bed40e8168d7bf53740f6faacc712a735b2b6449",
     "changedIn": "ADR 0372",
     "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
-  },
-  "inbox.own-mail.from-owner": {
-    "sha256": "30d8533c526dc045e58a3ea4347cab7d5849db63401bf86757ac4c0f0171f074",
-    "changedIn": "ADR 0382",
-    "reason": "Himawari 有了自己的邮箱：读信工具多一个邮箱，用户转来的信马上办但信里的字不算点头，陌生人的信只看不回"
   },
   "inbox.own-mail.from-stranger": {
     "sha256": "a23eeb99eedbb8f8acaf5252abc5a75ef5cef12ba13a3b3cffa6cf47ec8a5324",
@@ -640,9 +660,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.review-due": {
-    "sha256": "1e2ceae242de12b0b6d9f389cf216070acf2f349e0672dcc5799a9f9c54d4565",
-    "changedIn": "ADR 0372",
-    "reason": "生产回顾没有新邮件就当没事收工；写明没着落又快来不及时要再说一次"
+    "sha256": "19dd2f78e9352ffaf13fdc8b657e94d96355e96ff951f3a3e9b401f53a1ac450",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：回顾里要查很多的开到后台办；同时并入 ADR 0372 的“没有新邮件、新消息也不算结果”"
   },
   "inbox.review-due.about": {
     "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",
@@ -688,6 +708,11 @@
     "sha256": "2bd6ff9210d3d10e7d4c40a30980e77f16529d4b4b53816cad04bc7410bd7ef1",
     "changedIn": "ADR 0341 决定 7",
     "reason": "收件箱试满次数没处理成的事件留着，主对话每轮附上件数、来源和原因，她判断要不要告诉用户"
+  },
+  "inbox.untold-results": {
+    "sha256": "be4b110905f94336725e0e1ef2f0015f813e2b0e1b1b34778cfc4db6adaba9a3",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "judgment.answer": {
     "sha256": "fbabcea02b739a3890e947b6a911619609e0a83b83fdc896eb83373bbc1609cc",
@@ -1144,6 +1169,86 @@
     "changedIn": "提示词改版 PR④",
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
+  "phone.agreement-question": {
+    "sha256": "bc97d1e2af12a5e82ddc960654b7f87bb4f6c218bf11d6975ef794391a4b1a47",
+    "changedIn": "ADR 0402",
+    "reason": "判断题重考：卡上没写忌口却替用户说“没有”被放过；改严后又误拦座位、第一次来和请对方去查"
+  },
+  "phone.ask-owner-first": {
+    "sha256": "a94b78dad49406436ddea94018f6abea3c9645b3a48cd690a4d81ccac0b68bcc",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.card": {
+    "sha256": "ae546fda8100c28d864785367e0d710011b1c7f4ec61e2737f88b65da3a15ac2",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.confirmation-question": {
+    "sha256": "2a4463f298072ca8c95fec551d724e14dff5258b3c68f847b55d543599abdf73",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.facts-question": {
+    "sha256": "7c8430540961e276b3b67f79117fb223dc924564d64bcca971dec07db5db6112",
+    "changedIn": "ADR 0402",
+    "reason": "把“替用户答了卡上没写的事”单列成一个选项，让判断模型直接选也不放过"
+  },
+  "phone.not-said": {
+    "sha256": "6ad09bba91cb750335783154b1fe610dfc05f9b0a8a44e02365400c0a266cece",
+    "changedIn": "ADR 0402",
+    "reason": "104 通模拟电话里，说自己是 AI 被误拦、重写时漏答店家的问题、把范围内的 16 点半当成范围外"
+  },
+  "phone.opening": {
+    "sha256": "1b81e9a9d9b86633c8ffa93bc9b2a17babc2cde5de1fc19b1920079e901128c4",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.read-back": {
+    "sha256": "a1c8770f51ba33133d23f67f12245289adf6ace57782175e6d565b1b3f76859f",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.no-price": {
+    "sha256": "e3918a10188289e8d1dcbb2071a6cf162562da9c8a8be0cb37ade1f86616076a",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.nothing": {
+    "sha256": "3e4b8f44a8f440d40f9eabe22c828b3ea95079419391eea421296bd621a58349",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.people": {
+    "sha256": "8a8bc9f1ca0c88f6a9ca0df6cd92c8cb64bc4ed239816ac6e640297cccbe9f13",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.price": {
+    "sha256": "388e8d436dfb85065585082b28211e0101fd7869248b5bac5c2bedf00f69f57f",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.scope.window": {
+    "sha256": "3fa6a44b5c280d919fef48db0558e3d3050a9214dce9a843d0c18d77f6ef056a",
+    "changedIn": "ADR 0402",
+    "reason": "104 通模拟电话里，说自己是 AI 被误拦、重写时漏答店家的问题、把范围内的 16 点半当成范围外"
+  },
+  "phone.shop-said": {
+    "sha256": "14b4bcf3f111fb4cfef2d395b9b2eaf0a454aa08178fa86b426dd7589c4cf59f",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.talk-rules": {
+    "sha256": "a95792a70f418d9d7f0205fd30649b6356c33d93f5b6dd0f773f3607cf6c23bd",
+    "changedIn": "ADR 0402",
+    "reason": "104 通模拟电话里，程序复述盖掉了对“是不是本人”的回答，选好时间却没交出来"
+  },
+  "phone.thanks": {
+    "sha256": "b5549505d5383e9dbc328a4076cda8a3a49b05684d08d7d0cef1cef36230a7e2",
+    "changedIn": "ADR 0402",
+    "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
   "projects.budget-raised": {
     "sha256": "197262dc3f46e076de927ae0f476f9f2b5097feb51b3d52c3df0c8fa0d47069c",
     "changedIn": "ADR 0366",
@@ -1169,6 +1274,11 @@
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
+  "projects.check.made-pull": {
+    "sha256": "c2b194b5bc2aacf09a519c0d1c2f0102716e11c121fe9b99fccca38e8bf47a3c",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
   "projects.check.made-since": {
     "sha256": "ae1f66c0ba0c9480129863293c0b84e5fb56de3db4e946ec303ceda84faddd83",
     "changedIn": "ADR 0366",
@@ -1179,6 +1289,16 @@
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
+  "projects.checks.failed": {
+    "sha256": "92d60f1b9054b888536057be70d84968906029dc15bf6d315731bfb860c185b9",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.checks.not-started": {
+    "sha256": "cc9f045c3224c51262614644d1d04b510f47330803b6767a539d70b9e2bc5fd2",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
   "projects.continue": {
     "sha256": "48b7e9d401b6d1be8f0a99932947b9d5b3c4af9dc060a39e136a767aa645b269",
     "changedIn": "ADR 0366",
@@ -1188,6 +1308,11 @@
     "sha256": "6b32b76da98457dfd1dab27f705d20a70b6c9d9948cde498741082b689348123",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.github": {
+    "sha256": "c208d0d9eb753ea1c1a79ec9d5cbe242457191e10b52ea879b1d81e5ff39ca7a",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：接 GitHub"
   },
   "projects.no-commits": {
     "sha256": "634821f4d0d27597a83527d32572e64dac5bea1b2ad2903b2c5a420bb687fff5",
@@ -1209,6 +1334,16 @@
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
+  "projects.not-checked.checks-never-ended": {
+    "sha256": "1f7359840bc5ed8260935c25e07639aee6a365d083c241dbe1f4a02ce014aeb6",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.not-checked.no-pull": {
+    "sha256": "cb69283aba8b055941f645d7172766579cf5e3811507d02d16f405c211c6ed8a",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
   "projects.not-checked.uncommitted": {
     "sha256": "af50ef401a787cb53b0890731568c9ef24a5419c4e2fc7716c311bc1671c374e",
     "changedIn": "ADR 0366",
@@ -1229,15 +1364,75 @@
     "changedIn": "ADR 0366",
     "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
   },
+  "projects.pull.behind": {
+    "sha256": "1f1a117bb340336eab262825112d4e7154809c7bbb724e74ccdf7f188d865653",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.pull.checks-on-computer": {
+    "sha256": "7c14dc537975b798d94c8cf98737dab1888369c343badc340fc517b0581727c2",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.pull.checks-passed": {
+    "sha256": "1922954d17b277d3085640395980d18e8c0941952af240cc94cc017ba71aa0fc",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.pull.comments": {
+    "sha256": "6ffacdf2dcaf25a46eccaad2b5dda564a30b04baa94faf255a7b8ff14fe61238",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：接 GitHub"
+  },
+  "projects.pull.is-merged": {
+    "sha256": "08cd04a7d5c9fc13173b390237b3b069a48dd8c522675c615b4b279ea1563d0c",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.pull.merged": {
+    "sha256": "6dc9a650a1b71fbbffbe0945dc08ccd64d3199659feba9cec4e84b60a8d6c1d8",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.pull.missing": {
+    "sha256": "f57ceb4bd5aad53022ccbed8df520db0c68df8895a97d1def0e3d4a9887c9392",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.pull.no-checks": {
+    "sha256": "e0ddc60c18224e225ee6f9815d418395cdca6de912260066ca97054bf6d2c4b9",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.requirement.checks-on-computer": {
+    "sha256": "b5794a604f83b70b932ecfc1d5a122c01dc2c03a92b80834162dbf85f88af4c8",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
+  "projects.requirement.honest-checks": {
+    "sha256": "d9efe15be7f9508f36f1944d26ae2e8d778f9f4fbb0e919d21900d93ed30031d",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
   "projects.result.accepted": {
     "sha256": "dbb24605ac806001d848f1bc9b91f98d7c538ddf1a7fb1ee2279bc5a51f0d83b",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
   },
+  "projects.result.checks-stuck": {
+    "sha256": "4468a656e0ba00e92a0bf4358089be74d691af7e699a697527ccf82f784da892",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
+  },
   "projects.result.not-checked": {
     "sha256": "c28bef65151e4d6eee3caadb89b8aca9754c3bd4f751e87b44bf6307ed2dc7a3",
     "changedIn": "ADR 0366",
     "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+  },
+  "projects.result.pull": {
+    "sha256": "22f257199946e2b591d77386b94ba2c64067825c989c77f254460740f99d3ace",
+    "changedIn": "ADR 0366",
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
   },
   "projects.result.unfinished": {
     "sha256": "a3821471d6de7e1d2302c6a7872bfd244b9bb667d9ad2855c5486665ca21e62e",
@@ -1384,6 +1579,11 @@
     "changedIn": "ADR 0391",
     "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
   },
+  "subthreads.approval-results": {
+    "sha256": "0b2ec92bcfc7ca18ae62fb4cde5e387fa5c66ee9c3fa85e40586a1e29b0999fc",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
   "subthreads.approval-waiting": {
     "sha256": "47cdbf612873c211206be470c55a7cbaf857043d8284b98a15d8afde21f569d0",
     "changedIn": "提示词改版 PR②",
@@ -1454,6 +1654,21 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "subthreads.now-owners": {
+    "sha256": "03c54745e2889549bfc09f53666b1bdf6f928c078a9831912d23f5cb4f2f06c0",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
+  },
+  "subthreads.own-work": {
+    "sha256": "5bba2f0805b23df1de845ecf7a49332087ba98b7aee340788464523a3fbf77c8",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：要紧的事会一边告诉用户一边在后台准备，所以交回时先看跟用户说过没有，说过的一定给结果，没说过的才由它决定说不说"
+  },
+  "subthreads.own-work-words": {
+    "sha256": "c126c23a0a135c0fe7abb5ad9e0f95150940c815978fbfe41c521f409cd3831b",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
+  },
   "subthreads.result-board.changed": {
     "sha256": "c29c18c9b197ed45964f41550412aa446984110aa60e43682f927dbf9cecbf8e",
     "changedIn": "提示词改版 PR②",
@@ -1485,9 +1700,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "subthreads.status-board.header": {
-    "sha256": "011b5393ce4f3c3b158819bbc543bbd8cf31e586c42621e55b87863fd7758239",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "b8a0fa4bc56043362c5910e60bb8771919dbd759e60fe321abcb66d4801ca960",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
   },
   "subthreads.stopped-by-owner": {
     "sha256": "d61219a9524231a054ac23cbb07287bdf688e4e24dea803a9eeb5a9682c94710",
@@ -2015,9 +2230,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.browser.reason": {
-    "sha256": "f8b87900b45758b890a3fff2990ed46064e0111d1d59618c26c9ddbe039986b6",
-    "changedIn": "I-261222-2kpb",
-    "reason": "用户想自己看、自己点云端浏览器时用 hand_over 请用户在手机上接手；前面对话里说过手机上看不到、点不了的，改过来"
+    "sha256": "3466eecf00f72183a288a11a3d8df32e1256c4fc9eff4ae41bdf7970e62e555d",
+    "changedIn": "PR 1757",
+    "reason": "生产里百度跳出滑块验证时，模型照摘要里的旧话反问用户选哪个办法；写明做到一半碰到人机验证当场请用户接手（I-261224-aqrx）"
   },
   "tools.browser.ref": {
     "sha256": "3eb023821a7a0a88be00be71aee5d24bcf77f8a24fb73b2b1a6c67c5a3a2c7f9",
@@ -2090,9 +2305,9 @@
     "reason": "条件任务说明直接写清 created_by 三个值的意思：PR 1376 删了 scheduled_task_create 对 self 的解释，这里原来指过去"
   },
   "tools.device-action": {
-    "sha256": "ae051ba87239e9cc8d8a1a84f7efbdfaad40e45f811df92a71fb968d0ea29b9d",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "4d14a189d45d72f7e11622fe1cfb2c59f64f2fd6baf54f5710ccc008f53bc509",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.device-action.action": {
     "sha256": "1c0a39432b9056d8e87471848502835a32a47a802feb20cc04613960800249ac",
@@ -2170,14 +2385,14 @@
     "reason": "Himawari 能从自己的邮箱发信：写信工具多一个邮箱、说明什么时候用谁的邮箱、信末那一行由程序加；退信当成一封来信"
   },
   "tools.mail-send": {
-    "sha256": "bcb3181680e227d016b431960c75e7c40136666ffa33d14b7c40d08aec19c386",
+    "sha256": "6d7dffed834dce0cda115231ad5b71b51703131bd5a71fa724c603241171502b",
     "changedIn": "ADR 0382",
-    "reason": "Himawari 能从自己的邮箱发信：写信工具多一个邮箱、说明什么时候用谁的邮箱、信末那一行由程序加；退信当成一封来信"
+    "reason": "收件人全是用户自己的邮箱时直接发，不出确认卡"
   },
   "tools.manage-project": {
-    "sha256": "2c1c663da8538aa2f09bb283a39f500a1a6f0096fba67439aa59f66b8d2d32df",
+    "sha256": "333509f6dfd4d5ab7d3be999e06260da908022a112fa4ebf942f446cc0df0849",
     "changedIn": "ADR 0366",
-    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
   },
   "tools.memory-forget": {
     "sha256": "0571f7d7da697358c846bd1a41de9ee1b40b3b6c314b6b98e1823501f7878074",
@@ -2215,14 +2430,24 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.open-subthread": {
-    "sha256": "db5c8aeef82ef25a59778b11bc26dc0b64f28634bf833c61928eaf334bec2262",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "a1a7d291f5be35cc0b8007eb32470f66d5ad8e0b521a08b0ff3c5e2dc0d62b2a",
+    "changedIn": "ADR 0369",
+    "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
+  },
+  "tools.owner-tell": {
+    "sha256": "003883c3c402e970fe5861093eb06e7a41ad9b71860e564e9d2f8a08edf2df8f",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
+  "tools.owner-tell.text": {
+    "sha256": "96a40238003e49ecd5ddef67cc2336ac86f6b078dcfde42c847f8686199b4607",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "tools.perception-read": {
-    "sha256": "e708612764ba069df94a80691312095cb4c70436c267be1320fa86c6d05ee3fa",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "bde8deed9f9b31a1e60a34796597f18f1a36c475a52fe4a5e700b5201c4187b6",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.perception-read.detail": {
     "sha256": "e48ec6bd6de645c7fe4c3e522dc0e344e69ca80a55226ba21599317426f2273d",
@@ -2274,10 +2499,20 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.policy-blocked.owner-tell-quiet-run": {
+    "sha256": "646eaeaba1efd4a731f624d9c00136bfd3b8bac2ac21c167163848d38d026de1",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
   "tools.policy-blocked.reminder": {
     "sha256": "78c3d67862734d858b4d98ea86c692b815e7a39ddd80767e5f396f4fe6c55669",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.policy-blocked.talk-only-run": {
+    "sha256": "5b66dae19a1d98f323522bf322cc4885805df9789da0dc6b8a43742b20505d21",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "tools.policy-blocked.task-management": {
     "sha256": "2533bb1613ce548f3f6a0db61376cc52730f75757817ad0ff17bcb9b8c8b6f20",
@@ -2540,9 +2775,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.health-read": {
-    "sha256": "dcbd0c36c3789c73a8baf7d6aaae202138b535613d4db6c5ea4d080c17a8ee48",
-    "changedIn": "健康页重做",
-    "reason": "新增 health.read：当场读 iPhone 健康细节、不存"
+    "sha256": "1c754ba3c45a6e1b3ffb908078510afa25d285648abda8831d31012b5e5cec2a",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.result.device-action.usage.home-control": {
     "sha256": "019ac8182fa7427aba5bd7784cb667e94d77cbfeb70389ea8baa002518976ff8",
@@ -2564,6 +2799,36 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.result.health-read.fallback": {
+    "sha256": "1c14d309768d42c7c1f901b6280c67f2fe5195e28a970b56ece83cbec8941cf5",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.no-fallback": {
+    "sha256": "feaca8fa870d3b1b3f8ff423e8d87c388ba869337ec3638c6f925c18dfd6c5d5",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.switched-off": {
+    "sha256": "f373847f69ba9ccc06cdbe06e087084a6e0eefd65d2409eccdb2fa27c7583482",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.unreadable-failed": {
+    "sha256": "25c690c6ea0b75c53d069cad5b19ecb94b0a937148e2f075f64fe519de3fa8e6",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.unreadable-locked": {
+    "sha256": "19352f0cbc5b5418d5f12cfcdea7f387cd7c3c4270b5fe02736f345479855895",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.unreadable-offline": {
+    "sha256": "d541ddb42f3e6b8629a8bdf4efe5c940e2210327f755b01c1f39eb433f661074",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
   "tools.result.mail-read.rejected": {
     "sha256": "2483d17f8d376af5a389b98b74c068119b99c7eee8985f7455088fc1fe1805bb",
     "changedIn": "ADR 0285",
@@ -2579,10 +2844,20 @@
     "changedIn": "ADR 0319",
     "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
   },
+  "tools.result.owner-tell-first": {
+    "sha256": "a3f1edcffae736c343024c3176b4d69f1e183144380976460bbaa731676d84df",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
+  "tools.result.owner-tell.done": {
+    "sha256": "dafa7e2f555e86c5a30b74ef8378cf02ebac89a8435e8031ff4099208672494f",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
   "tools.result.perception-read.empty": {
-    "sha256": "76fe0f7c7b57006bc3ec76c1eb73899932601000f78981f504e0a178e2a0895c",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "927e2d8d94b91dd5e3eb4fc5b0998769cb7a44511084d2e3c5ca090977816eb9",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.result.perception-read.hidden": {
     "sha256": "d0b2618448acf1ff40d7546a3cf2a4655d7eb31f9edcd9cedba3b47150cd513e",
@@ -2610,14 +2885,14 @@
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
   "tools.result.perception-read.unknown-kinds": {
-    "sha256": "294baa8c4aa5e03e4936868d437fcf7ff36d63be58f2c3ff0a8f6ebf37fb9091",
-    "changedIn": "I-130",
-    "reason": "新增 location.current、device.status 两个现读动作；perception_read 只列有客户端在产生的种类"
+    "sha256": "b4f4f04e5e696a8e6df032f9184c62d29501f672a51507e56cf37c3369c85030",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.result.project.rejected": {
-    "sha256": "3aee718acdc0b558c37df4fad6240ec0ecd7266f8c31617d140bdabcb1de9d73",
+    "sha256": "cdfd10eb2c7146259c155032dab493474cbc9d60a35ff4819f5e8f6a903667bd",
     "changedIn": "ADR 0366",
-    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+    "reason": "第 6 步：项目代码放 GitHub，推分支、开 PR、等检查、没过自己修、照 PR 评论改的说明"
   },
   "tools.result.record-proposal-outcome.rejected": {
     "sha256": "85115557fb73aa71300cbd0300412f2e40e5ca481a8d593042b6e3c466c9ed8b",
@@ -2750,9 +3025,9 @@
     "reason": "提醒和每天的定时分跟着用户走和钉在某地两种，模型按用户原话判断填不填时区"
   },
   "tools.send-to-subthread": {
-    "sha256": "3f8d0a7ee9dbae4df2786f6c5712b405f33fede3cae733f70dd011266c9f5ea9",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "146e263f8c9a3712485d97c878cb92a1a971fbe693046ecc03902a6cff9f19e0",
+    "changedIn": "ADR 0379",
+    "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
   },
   "tools.settings-change": {
     "sha256": "4e6273af6e03ed92ceae2b5917323d36e3b318512a393e0fe1477e767e892aaa",
@@ -2918,5 +3193,35 @@
     "sha256": "c625d0a7604c1c9fbdd5721c4ad6d0e1481c6612a656d5435b899010d4333968",
     "changedIn": "ADR 0319",
     "reason": "主人打“不该做”的原话和理由放进主对话最后一条消息，避免同类的话再说"
+  },
+  "view.asked": {
+    "sha256": "7ce551257e15cbfa9b9067d1f0e1cfa4846157034f85ccd442ad5099059f2ca3",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.before": {
+    "sha256": "1c87843a95981be982879fd2218016050f11430208216b2791fd909f830e5c13",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.eye": {
+    "sha256": "8c2fa377b2989cfd4245472f0adb9f82236965f5aa6ca579bc602830a5e03dd3",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.known": {
+    "sha256": "ee40f9790ec177d31df56dfc72f199d49b3d8950e0d102760500283493f4e173",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.think": {
+    "sha256": "06c7172930d14dfbfed49f88095a48dbb72891761c99f5203d77a314ad51c3e4",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "voice.sight-question": {
+    "sha256": "63b975de31da843db873485a13b4a33f5b6c54f1f8619c4a1486d30775eb594a",
+    "changedIn": "ADR 0401",
+    "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
   }
 }

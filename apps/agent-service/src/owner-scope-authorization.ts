@@ -71,6 +71,7 @@ export interface OwnerScopeDecisionContext {
   readonly display?: () => Promise<ApprovalDisplayInput>;
   readonly handOver?: boolean;
   readonly alwaysAsk?: boolean;
+  readonly tellFirst?: () => boolean;
 }
 
 export interface OwnerScopeCoveredStep {
@@ -81,6 +82,7 @@ export interface OwnerScopeCoveredStep {
 
 export interface OwnerScopeIntentExtras {
   readonly targets?: readonly { readonly type: string; readonly ref: string }[];
+  readonly disclosure?: "same_owner";
   readonly display?: () => Promise<ApprovalDisplayInput>;
   readonly step?: string;
   readonly covers?: readonly OwnerScopeCoveredStep[];
@@ -88,6 +90,7 @@ export interface OwnerScopeIntentExtras {
   readonly handOver?: OwnerScopeHandOver;
   readonly intentParameters?: Readonly<Record<string, unknown>>;
   readonly askUntil?: string;
+  readonly tellFirst?: () => boolean;
   readonly alwaysAsk?: true;
 }
 
@@ -373,7 +376,7 @@ export class OwnerScopeAuthorization {
         requestedAt: now,
         expiresAt,
         actionKind: row.actionKind,
-        disclosure: row.disclosure,
+        disclosure: extras.disclosure ?? row.disclosure,
         recipients: [],
         credentialOrAccessChange: false,
         modelClassification: {
@@ -431,6 +434,7 @@ export class OwnerScopeAuthorization {
       ...(handOver ? { display: handOverDisplay(extras.display, handOver), handOver: true } : {}),
       ...(!handOver && extras.display ? { display: extras.display } : {}),
       ...(alwaysAsk ? { alwaysAsk } : {}),
+      ...(extras.tellFirst ? { tellFirst: extras.tellFirst } : {}),
     });
     if (extras.covers !== undefined) {
       if (permission.decision === "ALLOW")
@@ -777,6 +781,7 @@ export class OwnerScopeAuthorization {
       ...(rule.outcome === "ask_owner" && rule.hit
         ? { askedBecause: askedBecause(rule.hit, context?.externalSources ?? []) }
         : {}),
+      ...(context?.tellFirst ? { tellFirst: context.tellFirst } : {}),
       ...(signal ? { signal } : {}),
     });
     if (permission.decision !== "ALLOW") return { permission, basis: null };
@@ -803,6 +808,7 @@ export class OwnerScopeAuthorization {
       uiAvailable: true,
       approvalExpiresAt: intent.expiresAt,
       ...(context.display ? { display: context.display } : {}),
+      ...(context.tellFirst ? { tellFirst: context.tellFirst } : {}),
       ...(signal ? { signal } : {}),
     });
     if (permission.decision !== "ALLOW") return { permission, basis: null };

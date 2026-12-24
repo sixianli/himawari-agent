@@ -197,6 +197,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var writingFile: String? = nil
     public var input: String? = nil
     public var inputFields: [JSONField] = []
+    public var tool: String? = nil
     public var output: String? = nil
     public var outputFields: [JSONField] = []
     public var imageSequence: Int? = nil
@@ -215,6 +216,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
         writingFile: String? = nil,
         input: String? = nil,
         inputFields: [JSONField] = [],
+        tool: String? = nil,
         output: String? = nil,
         outputFields: [JSONField] = [],
         imageSequence: Int? = nil,
@@ -232,6 +234,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
         self.writingFile = writingFile
         self.input = input
         self.inputFields = inputFields
+        self.tool = tool
         self.output = output
         self.outputFields = outputFields
         self.imageSequence = imageSequence
@@ -391,6 +394,7 @@ public enum ProcessLine: Sendable, Equatable {
                 writingFile: bytes == nil || last.name != Self.writeToolName ? nil : Self.fileName(input: last.input),
                 input: last.input,
                 inputFields: inputFields[itemId] ?? [],
+                tool: last.kind == .tool ? last.name : nil,
                 output: last.output,
                 outputFields: outputFields[itemId] ?? [],
                 imageSequence: images[itemId],

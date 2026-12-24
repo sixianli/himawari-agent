@@ -6,54 +6,100 @@ struct BackgroundWorkCapsule: View {
     let work: BackgroundWork
     let open: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var doing: String? {
+        guard let now = work.workingNow, now.doingIcon != nil else { return nil }
+        return now.currentDoing ?? BackgroundWorkText.name(now)
+    }
+
+    private var title: String { doing ?? L.format("background.capsule", work.openMatterCount) }
+
+    private var andMore: String? {
+        doing != nil && work.openMatterCount > 1 ? L.format("background.capsule.andMore", work.openMatterCount) : nil
+    }
+
+    private var over: String? {
+        work.overBudgetCount > 0 ? L.format("background.capsule.over", work.overBudgetCount) : nil
+    }
+
+    private var spoken: String {
+        [[title, andMore].compactMap { $0 }.joined(separator: " "), over].compactMap { $0 }.joined(separator: " · ")
+    }
 
     var body: some View {
         Button(action: open) {
             HStack(spacing: DesignTokens.Avatar.backgroundPillGap) {
-                if let now = work.workingNow, let icon = now.doingIcon {
-                    Icon(ProcessRowView.icon(icon), size: DesignTokens.IconSize.chevron)
-                        .foregroundStyle(Color.hmText)
-                        .symbolEffect(.pulse, options: .repeat(.continuous), isActive: !reduceMotion)
-                    Text(now.currentDoing ?? BackgroundWorkText.name(now))
-                        .foregroundStyle(Color.hmText)
-                        .lineLimit(1)
-                    if work.openMatterCount > 1 {
-                        Text(L.format("background.capsule.andMore", work.openMatterCount))
-                            .foregroundStyle(Color.hmMuted)
-                            .fixedSize()
-                    }
-                } else {
-                    if work.isWorking {
-                        Icon(.working, size: DesignTokens.IconSize.chevron)
-                            .foregroundStyle(Color.hmText)
-                            .symbolEffect(.variableColor.iterative.dimInactiveLayers.nonReversing, options: .repeat(.continuous), isActive: !reduceMotion)
-                    }
-                    Text(L.format("background.capsule", work.openMatterCount))
-                        .foregroundStyle(Color.hmText)
-                }
-                if work.overBudgetCount > 0 {
-                    Text("·")
-                        .foregroundStyle(Color.hmMuted)
-                    Circle()
-                        .fill(Color.hmWarning)
-                        .frame(width: DesignTokens.Chat.backgroundAlertDot, height: DesignTokens.Chat.backgroundAlertDot)
-                    Text(L.format("background.capsule.over", work.overBudgetCount))
-                        .foregroundStyle(Color.hmText)
-                }
+                icon
+                if dynamicTypeSize.isAccessibilitySize { stackedWords } else { words }
                 Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
                     .foregroundStyle(Color.hmMuted)
             }
             .hmType(TypeToken(size: DesignTokens.Avatar.backgroundPillFontSize, weight: 400, lineHeight: nil, face: .system, tracking: 0))
             .padding(.leading, DesignTokens.Avatar.backgroundPillPaddingLeft)
             .padding(.trailing, DesignTokens.Avatar.backgroundPillPaddingRight)
-            .frame(height: DesignTokens.Avatar.backgroundPillHeight)
-            .glassEffect(.regular.interactive(), in: Capsule())
-            .contentShape(Capsule())
+            .headerPill(.regular.interactive())
         }
         .buttonStyle(.pressable)
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(verbatim: spoken))
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("chat.backgroundWork")
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        if let icon = work.workingNow?.doingIcon {
+            Icon(ProcessRowView.icon(icon), size: DesignTokens.IconSize.chevron)
+                .foregroundStyle(Color.hmText)
+                .symbolEffect(.pulse, options: .repeat(.continuous), isActive: !reduceMotion)
+        } else if work.isWorking {
+            Icon(.working, size: DesignTokens.IconSize.chevron)
+                .foregroundStyle(Color.hmText)
+                .symbolEffect(.variableColor.iterative.dimInactiveLayers.nonReversing, options: .repeat(.continuous), isActive: !reduceMotion)
+        }
+    }
+
+    @ViewBuilder
+    private var words: some View {
+        Text(title)
+            .foregroundStyle(Color.hmText)
+            .lineLimit(1)
+        if let andMore {
+            Text(andMore)
+                .foregroundStyle(Color.hmMuted)
+                .fixedSize()
+        }
+        if let over {
+            Text("·")
+                .foregroundStyle(Color.hmMuted)
+            overBudget(over)
+        }
+    }
+
+    private var stackedWords: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .foregroundStyle(Color.hmText)
+                .lineLimit(2)
+            if let andMore {
+                Text(andMore)
+                    .foregroundStyle(Color.hmMuted)
+            }
+            if let over {
+                HStack(spacing: DesignTokens.Avatar.backgroundPillGap) { overBudget(over) }
+            }
+        }
+        .multilineTextAlignment(.leading)
+    }
+
+    @ViewBuilder
+    private func overBudget(_ words: String) -> some View {
+        Circle()
+            .fill(Color.hmWarning)
+            .frame(width: DesignTokens.Chat.backgroundAlertDot, height: DesignTokens.Chat.backgroundAlertDot)
+        Text(words)
+            .foregroundStyle(Color.hmText)
     }
 }
 
@@ -74,6 +120,14 @@ enum BackgroundWorkText {
 
     static func name(_ subthread: BackgroundWork.Subthread) -> String {
         subthread.title ?? L.text("background.untitled")
+    }
+
+    static func starter(_ subthread: BackgroundWork.Subthread) -> String? {
+        guard subthread.isTaskRoot, let startedBy = subthread.startedBy else { return nil }
+        return switch startedBy {
+        case .owner: L.text("background.startedBy.owner")
+        case .himawari: L.text("background.startedBy.himawari")
+        }
     }
 
     static func detail(_ subthread: BackgroundWork.Subthread) -> String? {
@@ -119,14 +173,16 @@ enum BackgroundWorkText {
 public struct BackgroundWorkSheet: View {
     let store: ChatStore
     let threadId: String?
+    let now: () -> Date
     let close: () -> Void
     @Environment(\.calendar) private var calendar
     @Environment(\.chatStopBackground) private var stopBackground
     @State private var stopFailed = false
 
-    public init(store: ChatStore, threadId: String? = nil, close: @escaping () -> Void) {
+    public init(store: ChatStore, threadId: String? = nil, now: @escaping () -> Date = { Date() }, close: @escaping () -> Void) {
         self.store = store
         self.threadId = threadId
+        self.now = now
         self.close = close
     }
 
@@ -175,7 +231,7 @@ public struct BackgroundWorkSheet: View {
     }
 
     private var matters: [BackgroundWork.Matter] {
-        store.backgroundWork?.visibleMatters(now: Date(), calendar: calendar) ?? []
+        store.backgroundWork?.visibleMatters(now: now(), calendar: calendar) ?? []
     }
 
     @ViewBuilder private func stopButton(_ threadId: String?, matter: String? = nil, open: Bool) -> some View {
@@ -249,6 +305,11 @@ struct SubthreadRow: View {
             VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
                 Text(BackgroundWorkText.name(subthread))
                     .foregroundStyle(Color.hmText)
+                if let starter = BackgroundWorkText.starter(subthread) {
+                    Text(starter)
+                        .font(.footnote)
+                        .foregroundStyle(Color.hmMuted)
+                }
                 if let detail = BackgroundWorkText.detail(subthread) {
                     Text(detail)
                         .font(.footnote)
@@ -289,8 +350,11 @@ public struct SubthreadPage: View {
     let store: ChatStore
     let subthreadId: String
     let work: BackgroundWork?
+    @Environment(\.chatStopBackground) private var stopBackground
     @State private var exchangesOpen: Bool
     @State private var openedExchange: Int?
+    @State private var stopping = false
+    @State private var stopFailed = false
 
     public init(store: ChatStore, subthreadId: String, work: BackgroundWork? = nil, exchangesOpen: Bool = false) {
         self.store = store
@@ -303,14 +367,20 @@ public struct SubthreadPage: View {
         GroupedPage(subthread.map(BackgroundWorkText.name) ?? "") {
             if let subthread {
                 about(subthread)
+                if let own = subthread.own { origin(own) }
                 if !subthread.tasks.isEmpty { plan(subthread) }
+                if let outcome = subthread.outcome { result(outcome) }
                 if let progress = subthread.progress, !progress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     latest(progress, at: subthread.progressAt)
                 }
                 process(subthread)
                 if !subthread.exchanges.isEmpty { exchanges(subthread) }
+                if work == nil, subthread.own != nil, subthread.status == .open, let stopBackground {
+                    stopRow(stopBackground)
+                }
             }
         }
+        .alert(L.text("background.stopFailed"), isPresented: $stopFailed) {}
     }
 
     private var source: BackgroundWork? { work ?? store.backgroundWork }
@@ -344,6 +414,65 @@ public struct SubthreadPage: View {
 
     private func heading(_ title: String) -> some View {
         Text(title).foregroundStyle(Color.hmMuted)
+    }
+
+    private func noted(_ title: String, _ note: String?) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
+            Text(title)
+                .foregroundStyle(Color.hmText)
+            if let note {
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(Color.hmMuted)
+                    .textSelection(.enabled)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func origin(_ own: BackgroundWork.Subthread.OwnIdea) -> some View {
+        Section {
+            noted(L.text("background.startedBy.himawari"), own.basis.map { L.format("background.own.basis", $0) })
+                .accessibilityIdentifier("subthread.origin")
+        }
+    }
+
+    private func result(_ outcome: OwnWorkOutcome) -> some View {
+        Section {
+            outcomeRow(outcome)
+                .accessibilityIdentifier("subthread.outcome")
+        } header: {
+            heading(L.text("background.own.result"))
+        }
+    }
+
+    @ViewBuilder
+    private func outcomeRow(_ outcome: OwnWorkOutcome) -> some View {
+        switch outcome {
+        case .told: noted(L.text("background.own.told"), nil)
+        case let .keptQuiet(reason): noted(L.text("background.own.keptQuiet"), reason)
+        }
+    }
+
+    private func stopRow(_ stop: @escaping @MainActor @Sendable (_ threadId: String, _ matter: String?) async throws -> Void) -> some View {
+        Section {
+            Button(role: .destructive) {
+                stopping = true
+                Task {
+                    do {
+                        try await stop(subthreadId, nil)
+                    } catch {
+                        stopFailed = true
+                    }
+                    await store.refreshBackgroundWork()
+                    stopping = false
+                }
+            } label: {
+                Text(L.text("background.stop")).foregroundStyle(Color.hmDanger)
+            }
+            .disabled(stopping)
+            .accessibilityIdentifier("subthread.stop")
+        }
     }
 
     private func plan(_ subthread: BackgroundWork.Subthread) -> some View {

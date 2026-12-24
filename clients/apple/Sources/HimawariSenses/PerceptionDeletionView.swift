@@ -109,7 +109,7 @@ public struct PerceptionDeletionView: View {
                         episodeRow(row)
                     }
                 } header: {
-                    Text(PerceptionDeletionText.dayTitle(group.day, today: model.today)).foregroundStyle(Color.hmMuted)
+                    SenseListHeader(text: PerceptionDeletionText.dayTitle(group.day, today: model.today))
                 }
             }
         }
@@ -233,7 +233,7 @@ struct PerceptionEpisodeDeletionView: View {
                     }
                 } header: {
                     if let episode = snapshot.episode {
-                        Text(PerceptionDeletionText.detail(episode)).foregroundStyle(Color.hmMuted)
+                        SenseListHeader(text: PerceptionDeletionText.detail(episode))
                     }
                 }
                 if model.canDelete, snapshot.episode != nil {
@@ -317,6 +317,14 @@ struct PerceptionDeletionRow: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct SenseListHeader: View {
+    let text: String
+
+    var body: some View {
+        Text(text).foregroundStyle(Color.hmMuted)
     }
 }
 

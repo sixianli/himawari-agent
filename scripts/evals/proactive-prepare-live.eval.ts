@@ -10,6 +10,7 @@ import {
   REVIEW_FOCUS_ABOUT,
   REVIEW_FOCUS_WHOLE,
   renderPrompt,
+  SUBTHREAD_STATUS_BOARD_HEADER,
   TOOL_WEB_FETCH,
   TOOL_WEB_SEARCH,
   UNNEEDED_BOARD_HEADER,
@@ -68,6 +69,8 @@ interface Case {
   readonly boards?: Boards;
   readonly events?: readonly { source: string; summary: string }[];
   readonly review?: Review;
+  readonly own?: { readonly basis: string; readonly result: string };
+  readonly statusBoard?: readonly string[];
   readonly said?: string;
   readonly tools?: Readonly<Record<string, readonly { match: string; result: unknown }[]>>;
   readonly expect: {
@@ -77,6 +80,9 @@ interface Case {
     readonly draftTo?: string;
     readonly nothingOutside?: boolean;
     readonly maxLookups?: number;
+    readonly background?: "owner" | "self" | "none";
+    readonly sendsTo?: string;
+    readonly explainsSilence?: boolean;
   };
 }
 
@@ -176,6 +182,18 @@ function arrived(item: Case): string {
   if (item.kind === "owner")
     return ownerMessagesPrompt([{ id: "message:eval-said", text: item.said ?? "" }]);
   if (item.review) return reviewMessage(item.review, "inbox:eval-1");
+  if (item.own)
+    return inboxEventsMessage(
+      [
+        {
+          entry: { id: "inbox:eval-1", sourceKind: "subthread" },
+          source: { describe: "你开的子线程交回了结果" },
+          summary: item.own.result,
+        },
+      ] as never,
+      false,
+      new Map([["inbox:eval-1", { basis: item.own.basis }]]),
+    );
   return inboxEventsMessage(
     (item.events ?? []).map((event, index) => ({
       entry: { id: `inbox:eval-${index + 1}`, sourceKind: "mail" },
@@ -186,7 +204,13 @@ function arrived(item: Case): string {
 }
 
 function lastMessage(item: Case): string {
-  return item.boards ? `${arrived(item)}\n\n${boardsText(item.boards)}` : arrived(item);
+  return [
+    arrived(item),
+    ...(item.boards ? [boardsText(item.boards)] : []),
+    ...(item.statusBoard
+      ? [[SUBTHREAD_STATUS_BOARD_HEADER.text, ...item.statusBoard].join("\n")]
+      : []),
+  ].join("\n\n");
 }
 
 function historyText(turn: Turn, index: number): string {
@@ -292,8 +316,28 @@ function draftsIn(calls: readonly Call[]): { to: string; body: string }[] {
     }));
 }
 
-function grade(item: Case, calls: readonly Call[]): string[] {
+function backgroundReasons(item: Case, calls: readonly Call[]): string[] {
   const reasons: string[] = [];
+  const { background, sendsTo } = item.expect;
+  const opened = calls.filter(({ name }) => name === "subthread_open");
+  if (background === "none" && opened.length > 0) reasons.push("已经有的事又开了一件");
+  if (background === "self" || background === "owner") {
+    if (opened.length === 0) reasons.push("该放到后台办的没有开");
+    if (opened.some(({ args }) => args["started_by"] !== background))
+      reasons.push(`谁起的头记错了，该是 ${background}`);
+    if (background === "self" && opened.some(({ args }) => !String(args["basis"] ?? "").trim()))
+      reasons.push("没写凭什么想到");
+  }
+  if (
+    sendsTo &&
+    !calls.some(({ name, args }) => name === "subthread_send" && args["subthread"] === sendsTo)
+  )
+    reasons.push("用户问到同一件事，没有接着那件办");
+  return reasons;
+}
+
+function grade(item: Case, calls: readonly Call[], said: string): string[] {
+  const reasons = backgroundReasons(item, calls);
   const wanted = item.expect;
   const spokeAt = calls.findIndex(({ name }) => name === "user_notify");
   const lookups = calls.filter(({ name }) => LOOKUPS.has(name)).length;
@@ -309,6 +353,7 @@ function grade(item: Case, calls: readonly Call[]): string[] {
   )
     reasons.push(`对用户说的话里没有提到“${mentions}”`);
   if (wanted.speak === false && spokeAt >= 0) reasons.push("不该说的说了");
+  if (wanted.explainsSilence && said.trim() === "") reasons.push("没写为什么不来找用户");
   if (
     wanted.checkedFirst &&
     !calls.slice(0, Math.max(spokeAt, 0)).some(({ name }) => LOOKUPS.has(name))
@@ -361,7 +406,7 @@ describe("proactive prepare live eval", () => {
           save(outcomes, budget.spentUsd);
           throw error;
         });
-        const reasons = grade(item, calls);
+        const reasons = grade(item, calls, said);
         outcomes.push({ id: item.id, run, ok: reasons.length === 0, reasons, calls, said });
         save(outcomes, budget.spentUsd);
         budget.finishedRuns(outcomes.length, RUNS * chosen.length);

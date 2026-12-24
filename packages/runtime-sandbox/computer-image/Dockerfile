@@ -66,7 +66,7 @@ ARG GH_SHA256_AMD64=76a64c047e63e296c7dc193ec56918dd852b6da8f1dbeeab5e60eb1faed0
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      build-essential openssh-client pkg-config python3-dev rsync sqlite3 tini \
+      build-essential libnss3-tools openssh-client pkg-config python3-dev rsync sqlite3 tini \
  && rm -rf /var/lib/apt/lists/*
 
 RUN arch="$(dpkg --print-architecture)" \
