@@ -95,7 +95,7 @@ verified_at: 2e9a8efe5
 | 3 | 已做 | `test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] reports a not-done row with no owner or no due date」；`test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] leaves an old ADR without a table alone, but wants one on a newly added ADR and refuses to drop one」 | |
 | 4 | 已做 | `test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] blocks an overdue row only for a change inside the ADR's covers, the daily main check, and nothing else」；每天的检查是 `.github/workflows/adr-implementation.yml` | |
 | 5 | 已做 | `test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] wants the field to say what the table says」 | |
-| 6 | 没做 | 该补的都补了，main 上 113 份已同意的 ADR 有表，查出的缺口已交协调者派线程。还差 5 份，都有 PR 正在改：0365（[PR 1564](https://github.com/sixianli/himawari-agent/pull/1564)）和 0379（[PR 1586](https://github.com/sixianli/himawari-agent/pull/1586)）的表已经在 PR 里；0298 等 [PR 1520](https://github.com/sixianli/himawari-agent/pull/1520) 合并后由那个线程补；0254 由 [PR 1520](https://github.com/sixianli/himawari-agent/pull/1520) 连文件一起删，0295 只讲已删的网页，由 [PR 1723](https://github.com/sixianli/himawari-agent/pull/1723) 删掉 | 2027-01-04 |
+| 6 | 没做 | 该补的都补了，main 上 114 份已同意的 ADR 有表，查出的缺口已交协调者派线程。还差 3 份，都有 PR 正在改：0365 的表已经在 [PR 1564](https://github.com/sixianli/himawari-agent/pull/1564) 里；0298 等 [PR 1520](https://github.com/sixianli/himawari-agent/pull/1520) 合并后由那个线程补；0254 由 [PR 1520](https://github.com/sixianli/himawari-agent/pull/1520) 连文件一起删 | 2027-01-04 |
 | 7 | 已做 | 2026-12-17 PR 1379 合入：`test/integration/owner-messages-inbox.test.ts`「[ADR-0285] answers three messages sent in a row in one run and completes the others」 | |
 
 <a id="delivery-order"></a>

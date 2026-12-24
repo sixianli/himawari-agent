@@ -31,7 +31,6 @@ import {
 import { runCapabilitiesCommand } from "./capabilities-command.js";
 import { runDataCommand } from "./data-command.js";
 import { runDiagnoseCommand } from "./diagnose-command.js";
-import { runGmailCommand } from "./gmail-command.js";
 import { runInitializeCommand } from "./initialize-command.js";
 import { runMemoryCommand } from "./memory-command.js";
 import { runPushCommand } from "./push-command.js";
@@ -810,10 +809,6 @@ export async function runAdminCli(
     }
     if (arguments_[0] === "sign-in") {
       output.write(`${JSON.stringify(await runSignInCommand(arguments_))}\n`);
-      return 0;
-    }
-    if (arguments_[0] === "gmail") {
-      output.write(`${JSON.stringify(await runGmailCommand(arguments_))}\n`);
       return 0;
     }
     if (arguments_[0] === "push") {

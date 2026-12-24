@@ -80,3 +80,8 @@ settleDatabaseAfterStop
 
 # ADR 0362 决定 7 点名要换掉的旧文件；决定一节同意后不能改，聊天字体现在在 ChatFont.swift
 AnswerFont.swift
+
+# ADR 0356 决定一节里写的、已被它删掉的做过的事旧名字（决定一节改一个字就换版本号，同意记录会对不上，所以不改原文）
+DoneActionTone
+doneActionBasis
+BUILT_IN_RULE_NOTES

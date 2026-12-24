@@ -132,7 +132,7 @@ flowchart LR
 | 7 | 没做 | 公用的验收已经做了，做项目在用（`packages/persistence-sqlite/test/acceptance-checks.unit.test.ts`「[ADR-0366-D6][ADR-0369-D7] a piece of work only counts as done when someone else checked this version and showed evidence」）。差：技能还没接上，由 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528) 那条线接 | 2027-01-05 |
 | 8 | 没做 | 公用的试跑还没有 PR，本地写着；做好后技能试跑和评测都接它 | 2027-01-05 |
 | 9 | 没做 | 让到后台的那一轮照旧带着授权和“读过外来内容”的标记（`owner-messages-inbox.test.ts`）。差：同意卡上写明是哪件活，在 [ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 第 3 步 | 2027-01-05 |
-| 10 | 没做 | 比过了，结果见“对比结果”，分身没进 main。差：让路上线后用同样三件长活各量一次插话，题集在 [PR 1666](https://github.com/sixianli/himawari-agent/pull/1666) | 2027-01-05 |
+| 10 | 没做 | 比过了，结果见“对比结果”，分身没进 main；量插话的题集也进了 main（[PR 1666](https://github.com/sixianli/himawari-agent/pull/1666)）。差：让路上线后用同样三件长活各量一次插话 | 2027-01-05 |
 
 <a id="comparison"></a>
 

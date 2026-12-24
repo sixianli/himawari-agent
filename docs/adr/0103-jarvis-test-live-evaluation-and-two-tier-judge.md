@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-10-28"
-covers: "evals/answer-graders/history.jsonl, test/fixtures/answer-eval/models.json"
+covers: "evals/answer-graders/history.jsonl"
 verified_at: "1f73e976913bbac15088d045988be291fd60d8dd"
 ---
 
@@ -54,7 +54,7 @@ Andy 2026-10-28 14:12（日本时间）回复“了解，那就做我们现在�
 4. **每条 3 次，看“3 次全过”。** 趋势并列三个数：3 次全过的用例数、单次通过率、Jev 平均概率。和上一轮比，同一场景至少 2 条用例从全过变成没全过才标“▼ 下降”，只差 1 条记为“波动”；用例集版本变了不比较。
 5. **花费有上限，先报费用。** 每轮 token 上限 250 万（被测模型加裁判），每次调用模型前检查，超了就不再开始新的试跑，没跑的记为不过。开跑必须带 `--confirm-cost=<美元上限>`，没带就只打印上一轮花了多少并退出。
 6. **首轮标“校准前”。** 记录里的 `graderCalibrated` 只有显式加 `--calibrated`、并且本轮推理裁判校准全对时才为真。
-7. **密钥不进进程。** 云端由出口代理在请求 `ai-gateway.vercel.sh` 时注入，本机读环境变量 `AI_GATEWAY_API_KEY`；两者都没有就退出并提示 `ANSWER_EVAL_LIVE_KEY_REQUIRED`。密钥不进仓库、日志和过程记录。换用别的 key 要先问 Andy。
+7. **密钥。** 被测模型和裁判都走 Claude 套餐的评测钥匙，从环境变量 `EVAL_API_KEY` 读；没有就由出口代理注入，进程看不到密钥。原来走 Vercel 的那把已停用（[ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)）。密钥不进仓库、不进日志、不进过程记录。
 
 对外（简历、投资人）只能说“我们有可重复的评测和趋势记录，能看出改动有没有让这几条变差”；不能拿它说 Himawari 比别的产品强：用例少、全是编造的。
 
@@ -72,7 +72,7 @@ Andy 2026-10-28 14:12（日本时间）回复“了解，那就做我们现在�
 | 4 | 已做 | `test/tooling/answer-eval-history.test.mjs`「reports the all-trials rate, the single-trial rate and the mean decision probability」；`test/tooling/answer-eval-history.test.mjs`「flags a drop only when at least two cases stop passing」 | |
 | 5 | 已做 | `test/tooling/answer-eval-history.test.mjs`「refuses a live round until a spending cap is confirmed」；`test/tooling/answer-eval-history.test.mjs`「refuses a live round when the gateway already rejects a one-token request」 | |
 | 6 | 已做 | `test/tooling/answer-eval-history.test.mjs`「renders times in JST and marks the uncalibrated first round」；`test/integration/answer-eval/judge.test.ts`「invalidates the round when the reasoning judge misjudges any calibration sample」 | |
-| 7 | 已做 | `test/tooling/answer-eval-history.test.mjs`「refuses a live round when no gateway key can reach the request」 | |
+| 7 | 已做 | `test/tooling/answer-eval-history.test.mjs`「refuses a live round when no evaluation key can reach the request」 | |
 
 <a id="judges"></a>
 
@@ -95,7 +95,7 @@ Andy 2026-10-28 14:12（日本时间）回复“了解，那就做我们现在�
 
 ## 和现有记忆评测的区别
 
-仓库已有的记忆评测（`scripts/memory-evaluation/`，设计见[自研记忆引擎设计的评测集和关口](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/execution/specs/2026-10-25-self-built-memory-engine-design.md#evaluation)）量的是**检索层**：给定问题，记忆库能不能把对的记忆排在前面（召回率、排序）。它不经过上下文拼装，也不让模型回答。
+仓库已有的记忆评测（`test/fixtures/memory-evaluation/`，设计见[自研记忆引擎设计的评测集和关口](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/execution/specs/2026-10-25-self-built-memory-engine-design.md#evaluation)）量的是**检索层**：给定问题，记忆库能不能把对的记忆排在前面（召回率、排序）。它不经过上下文拼装，也不让模型回答。
 
 Jarvis Test 量的是**拼装层和行为**：
 
@@ -207,7 +207,7 @@ Jarvis Test 量的是**拼装层和行为**：
   - 工具执行不是生产沙箱，沙箱本身的问题不会在这里暴露；
   - 测试配置的主模型和路由不一定和生产完全相同（生产配置不在仓库里，未核对）。
 - 后续：剩下的 Jarvis 场景和负例不再补，评测按 PRD 的五项核心功能出题（[ADR 0372](0372-adopt-product-vision-v3-0.md)）。
-- 2026-10-29 跟进：Andy 定下不再调用 Claude、OpenAI 等贵模型，第二层裁判改为 `alibaba/qwen3.8-flash`，模型名集中到 `test/fixtures/answer-eval/models.json`，见 [ADR 0111](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0111-no-expensive-models-anywhere.md)；同日 Andy 改选 `zai/glm-5.3-flash`（见 ADR 0111 后果一节的跟进）。
+- 2026-10-29 跟进：Andy 定下不再调用 Claude、OpenAI 等贵模型，第二层裁判改为 `alibaba/qwen3.8-flash`，模型名集中到 [`models.json`](https://github.com/sixianli/himawari-agent/blob/c3f95b750eaa0516e610f5f544ae5ff37ee2d192/test/fixtures/answer-eval/models.json)（已删，现在从环境变量 `EVAL_MODEL`、`EVAL_JUDGE_MODEL` 读），见 [ADR 0111](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0111-no-expensive-models-anywhere.md)；同日 Andy 改选 `zai/glm-5.3-flash`（见 ADR 0111 后果一节的跟进）。
 - 2026-10-28 跟进：[ADR 0104](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0104-turn-material-in-last-user-message.md) 把“本轮请求时间”从系统指令移到运行时发出的最后一条用户消息里。Jarvis Test 的运行时同样按用例时区换算，用例日期照旧经请求时间传给模型；系统指令里不再出现日期。
 
 [返回阅读导航](#contents)

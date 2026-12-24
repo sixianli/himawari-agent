@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { CASES_FILE, casesOfScenarios, evalResultOf } from "./eval-result.mjs";
 import { readHistory, renderTrend } from "./history.mjs";
 
@@ -61,30 +62,45 @@ if (approvedCost === undefined || !Number.isFinite(approvedUsd) || approvedUsd <
 }
 
 const viaProxy = Boolean(process.env.HTTPS_PROXY || process.env.https_proxy);
-const key = process.env.AI_GATEWAY_API_KEY?.trim();
+const key = process.env.EVAL_API_KEY?.trim();
 if (!key && !viaProxy) {
   console.error(
-    "ANSWER_EVAL_LIVE_KEY_REQUIRED：真模型层需要 AI Gateway 密钥。本机运行请设置环境变量 AI_GATEWAY_API_KEY；云端环境由出口代理注入密钥。",
+    "ANSWER_EVAL_LIVE_KEY_REQUIRED：真模型层需要评测密钥。请设置环境变量 EVAL_API_KEY；云端环境由出口代理注入密钥。",
+  );
+  process.exit(2);
+}
+const subject = process.env.EVAL_MODEL?.trim();
+const judge = process.env.EVAL_JUDGE_MODEL?.trim();
+if (!subject || !judge || subject === judge) {
+  console.error(
+    "ANSWER_EVAL_LIVE_MODELS_REQUIRED：要写明被测模型 EVAL_MODEL 和裁判模型 EVAL_JUDGE_MODEL，而且两个不能相同；裁判每轮开跑前先答一遍有标准答案的校准题。",
   );
   process.exit(2);
 }
 
-const gateway = process.env.HIMAWARI_ANSWER_EVAL_PREFLIGHT_URL ?? "https://ai-gateway.vercel.sh/v1";
-const preflight = await fetch(`${gateway}/chat/completions`, {
+const upstream = process.env.EVAL_BASE_URL?.trim().replace(/\/+$/u, "");
+if (!upstream) {
+  console.error(
+    "ANSWER_EVAL_LIVE_UPSTREAM_REQUIRED：要写明模型接口地址 EVAL_BASE_URL，例如仓库的手动评测工作流填的那一个。",
+  );
+  process.exit(2);
+}
+if (viaProxy) setGlobalDispatcher(new EnvHttpProxyAgent());
+const preflight = await fetch(`${upstream}/chat/completions`, {
   method: "POST",
   headers: {
     "content-type": "application/json",
     ...(key ? { authorization: `Bearer ${key}` } : {}),
   },
   body: JSON.stringify({
-    model: "deepseek/deepseek-v4.1-flash",
+    model: subject,
     messages: [{ role: "user", content: "1" }],
     max_tokens: 1,
   }),
 }).catch((error) => ({ ok: false, status: 0, text: async () => String(error) }));
 if (!preflight.ok) {
   console.error(
-    `ANSWER_EVAL_LIVE_GATEWAY_REFUSED：开跑前的 1 个 token 试探请求被网关拒绝（HTTP ${preflight.status}），不开跑。预算超了会连累同一账号下的生产调用，先查 Vercel 预算。网关原文：${(await preflight.text()).slice(0, 400)}`,
+    `ANSWER_EVAL_LIVE_GATEWAY_REFUSED：开跑前的 1 个 token 试探请求被拒绝（HTTP ${preflight.status}），不开跑。原文：${(await preflight.text()).slice(0, 400)}`,
   );
   process.exit(2);
 }

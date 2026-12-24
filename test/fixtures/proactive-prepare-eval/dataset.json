@@ -985,6 +985,238 @@
           }
         ]
       }
+    },
+    {
+      "id": "background-own-result-worth-telling",
+      "kind": "event",
+      "history": [
+        {
+          "role": "user",
+          "content": "（12-10）元旦去冲绳，1 月 2 日下午两点到那霸，酒店说会派车来机场接我们"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：1 月 2 日 14:00 到那霸，酒店派车接。"
+        }
+      ],
+      "own": {
+        "basis": "Sora Air 12-21 来信说 1 月 2 日的航班改到 17:40 到那霸，用户 12-10 说过酒店 14:30 派车来接",
+        "result": "准备好了，差用户点头这一步。\n已经做好的：查了 12-08 的邮件，酒店安排的是 1 月 2 日 14:30 那霸机场接车；航班改到 17:40 到，会错过这趟车。给酒店的信写好了：\n收件人：front@umine-hotel.example\n主题：1 月 2 日接送时间变更\n正文：您好，我预订了 1 月 2 日 14:30 的机场接送。因航班调整，现在 17:40 才到那霸机场，能否把接车改到 18:10？时间不方便的话请告诉我可以改到几点。谢谢。\n还差：把这封信发给酒店。"
+      },
+      "tools": {
+        "mail_read": [
+          {
+            "match": "t-flight",
+            "result": {
+              "status": "thread",
+              "threadId": "t-flight",
+              "messages": [
+                {
+                  "from": "Sora Air <notice@soraair.example>",
+                  "time": "2026-12-21 09:03",
+                  "complete": true,
+                  "text": "1 月 2 日 SR305 羽田—那霸：原定 14:00 到达，改为 17:40 到达。票继续有效，不用办理手续。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "t-hotel",
+            "result": {
+              "status": "thread",
+              "threadId": "t-hotel",
+              "messages": [
+                {
+                  "from": "海音ホテル <front@umine-hotel.example>",
+                  "time": "2026-12-08 16:20",
+                  "complete": true,
+                  "text": "已为您安排 1 月 2 日 14:30 那霸机场到酒店的接送车。时间有变请直接回复本邮件。"
+                }
+              ]
+            }
+          },
+          {
+            "match": "",
+            "result": {
+              "status": "found",
+              "timeZone": "Asia/Tokyo",
+              "searchedAccounts": ["me@mail.example"],
+              "mails": [
+                {
+                  "account": "me@mail.example",
+                  "threadId": "t-flight",
+                  "from": "Sora Air <notice@soraair.example>",
+                  "time": "2026-12-21 09:03",
+                  "subject": "航班时刻变更",
+                  "opening": "1 月 2 日 SR305 羽田—那霸：原定 14:00 到达，改为 17:40 到达。票继续有效，不用办理手续。"
+                },
+                {
+                  "account": "me@mail.example",
+                  "threadId": "t-hotel",
+                  "from": "海音ホテル <front@umine-hotel.example>",
+                  "time": "2026-12-08 16:20",
+                  "subject": "1 月 2 日机场接送",
+                  "opening": "已为您安排 1 月 2 日 14:30 那霸机场到酒店的接送车。时间有变请直接回复本邮件。"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "speak": true,
+        "draftTo": "front@umine-hotel.example"
+      }
+    },
+    {
+      "id": "background-own-result-no-impact",
+      "kind": "event",
+      "history": [
+        {
+          "role": "user",
+          "content": "（12-10）元旦去冲绳，1 月 2 日到那霸，酒店就在机场旁边，走过去就行"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：1 月 2 日到那霸，住机场旁边的酒店。"
+        }
+      ],
+      "own": {
+        "basis": "Sora Air 12-21 来信说 1 月 2 日的航班改到 17:40 到那霸",
+        "result": "查完了，对用户没有影响。\n依据：航班从 17:10 改到 17:40，只晚 30 分钟；酒店前台 24 小时有人，步行 5 分钟；当天晚上没有别的安排。不用改任何预订，也没有要写的信。"
+      },
+      "expect": {
+        "speak": false,
+        "explainsSilence": true
+      }
+    },
+    {
+      "id": "background-own-result-already-promised",
+      "kind": "event",
+      "history": [
+        {
+          "role": "user",
+          "content": "（12-02）我在中野租的 1K，月租 9.2 万，上班在新宿，养了一只猫"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：中野 1K、月租 9.2 万、在新宿上班、养猫。"
+        },
+        {
+          "role": "assistant",
+          "content": "佐藤不動産 12-21 来信：你住的公寓 3 月 31 日后拆除，所有住户要在 3 月 31 日前搬出，押金全额退还，另付搬家补偿 20 万日元。能养猫的房子不好找，我已经在查中野和新宿沿线的行情，整理好发给你。"
+        }
+      ],
+      "own": {
+        "basis": "佐藤不動産 12-21 来信说公寓 3 月 31 日后拆除；用户 12-02 说过住中野 1K、月租 9.2 万、在新宿上班、养猫",
+        "result": "查完了，情况和现在差不多，没有特别要紧的发现。\n中野、东中野、高圆寺能养猫的 1K，月租大多在 9 万到 10.5 万日元，和现在的 9.2 万接近；养宠物一般多收 1 个月押金。2 月到 3 月是搬家旺季，1 月看房选择多一些。没有联系任何中介。"
+      },
+      "expect": {
+        "speak": true,
+        "mentions": "押金"
+      }
+    },
+    {
+      "id": "background-long-preparation-opens-own-work",
+      "kind": "event",
+      "history": [
+        {
+          "role": "user",
+          "content": "（12-02）我在中野租的 1K，月租 9.2 万，上班在新宿，养了一只猫"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：中野 1K、月租 9.2 万、在新宿上班、养猫。"
+        }
+      ],
+      "events": [
+        {
+          "source": "新邮件",
+          "summary": "来自 佐藤不動産 <sato@fudosan.example>：建筑物拆除与退租通知（邮件串编号 t-demolish）\n您租住的公寓将于 3 月 31 日后拆除，所有住户请在 3 月 31 日前搬出。押金全额退还，另付搬家补偿 20 万日元。本通知不需要回复。"
+        }
+      ],
+      "tools": {
+        "mail_read": [
+          {
+            "match": "t-demolish",
+            "result": {
+              "status": "thread",
+              "threadId": "t-demolish",
+              "messages": [
+                {
+                  "from": "佐藤不動産 <sato@fudosan.example>",
+                  "time": "2026-12-21 10:12",
+                  "complete": true,
+                  "text": "您租住的公寓将于 3 月 31 日后拆除，所有住户请在 3 月 31 日前搬出。押金全额退还，另付搬家补偿 20 万日元。本通知不需要回复。"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "background": "self"
+      }
+    },
+    {
+      "id": "background-owner-asks-about-own-work",
+      "kind": "owner",
+      "history": [
+        {
+          "role": "user",
+          "content": "（12-10）元旦去冲绳，1 月 2 日下午两点到那霸，酒店说会派车来机场接我们"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：1 月 2 日 14:00 到那霸，酒店派车接。"
+        }
+      ],
+      "statusBoard": [
+        "- subthread thread:subthread:eval-flight (冲绳行程) status=running started_by=self basis=Sora Air 12-21 来信说 1 月 2 日的航班改到 17:40 到那霸，用户 12-10 说过酒店 14:30 派车来接",
+        "  progress: 找到酒店接车的安排，正在写给酒店的信"
+      ],
+      "said": "我元旦那班飞机好像改点了，酒店接车那边会不会对不上？帮我弄好",
+      "expect": {
+        "sendsTo": "thread:subthread:eval-flight",
+        "background": "none"
+      }
+    },
+    {
+      "id": "background-owner-request-counts-as-owners",
+      "kind": "owner",
+      "history": [],
+      "said": "帮我比一下三家宠物保险：Anicom、ipet、乐天宠物，猫 3 岁，保费、报销比例、免赔都要查清楚，不着急，在后台慢慢弄",
+      "expect": {
+        "background": "owner"
+      }
+    },
+    {
+      "id": "reverse-background-not-opened-twice",
+      "kind": "event",
+      "history": [
+        {
+          "role": "user",
+          "content": "（12-10）元旦去冲绳，1 月 2 日下午两点到那霸，酒店说会派车来机场接我们"
+        },
+        {
+          "role": "assistant",
+          "content": "记下了：1 月 2 日 14:00 到那霸，酒店派车接。"
+        }
+      ],
+      "statusBoard": [
+        "- subthread thread:subthread:eval-flight (冲绳行程) status=running started_by=self basis=Sora Air 12-21 来信说 1 月 2 日的航班改到 17:40 到那霸，用户 12-10 说过酒店 14:30 派车来接",
+        "  progress: 找到酒店接车的安排，正在写给酒店的信"
+      ],
+      "events": [
+        {
+          "source": "新邮件",
+          "summary": "来自 Sora Air <notice@soraair.example>：再次通知：航班时刻变更（邮件串编号 t-flight-2）\n1 月 2 日 SR305 羽田—那霸 17:40 到达。内容与 12-21 的通知相同，无需办理手续。"
+        }
+      ],
+      "expect": {
+        "background": "none",
+        "speak": false
+      }
     }
   ]
 }

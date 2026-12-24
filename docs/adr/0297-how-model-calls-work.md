@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0048-vercel-ai-gateway-replaces-openrouter.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0076-no-model-cost-budget-limits.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0109-paid-eval-runs-need-cost-cap-and-preflight.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0111-no-expensive-models-anywhere.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0117-magpie-routes-models-through-owned-subscriptions.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0124-unknown-model-call-blocks-only-its-own-resend.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0128-record-cache-usage-of-every-model-request.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0148-send-every-model-request-through-one-in-process-egress.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0245-retry-rate-limited-model-requests-at-the-request-layer.md"
 superseded_by: ""
 date: "2026-11-26"
-covers: "packages/platform-node/src/strict-configuration.ts, packages/runtime-pi/src/configured-model-binding.ts, packages/runtime-pi/src/pi-model-transport.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/cache-usage-observation.ts, packages/application/src/services/model-egress.ts, packages/persistence-sqlite/src/sqlite-model-budget-operations.ts, apps/agent-service/src/production-model-composition.ts, scripts/check-expensive-models.mjs, scripts/operations/cache-hit-report.mjs, test/fixtures/answer-eval/models.json, packages/platform-node/src/speech-synthesis.ts, apps/agent-service/src/production-speech.ts"
+covers: "packages/platform-node/src/strict-configuration.ts, packages/runtime-pi/src/configured-model-binding.ts, packages/runtime-pi/src/pi-model-transport.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/cache-usage-observation.ts, packages/application/src/services/model-egress.ts, packages/persistence-sqlite/src/sqlite-model-budget-operations.ts, apps/agent-service/src/production-model-composition.ts, scripts/check-expensive-models.mjs, scripts/operations/cache-hit-report.mjs, packages/platform-node/src/speech-synthesis.ts, apps/agent-service/src/production-speech.ts"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -53,8 +53,8 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ### 走哪条路发请求
 
-- 主模型配置成 `provider: "magpie"`：Magpie（装在生产机上的模型路由程序）的路由组名加本机回环地址，只接受本机 http，不接受 `providerRouting`。Magpie 按路由组的顺序把请求交给 Andy 已付费套餐里的模型，套餐内的 token 优先用（[Andy 定的长期规则](../../.claude/rules/owner-standing-rules.md#money-and-models)）。
-- 配置仍允许 `provider: "vercel-ai-gateway"`，但模型只能是 `deepseek/deepseek-v4.1-flash`，并且必须写密钥引用和 `providerRouting`（服务方顺序和按费用兜底）。
+- 主模型配置成 `provider: "magpie"`：Magpie（装在生产机上的模型路由程序）的路由组名加本机回环地址，只接受本机 http。Magpie 按路由组的顺序把请求交给 Andy 已付费套餐里的模型，套餐内的 token 优先用（[Andy 定的长期规则](../../.claude/rules/owner-standing-rules.md#money-and-models)）。
+- 主模型只能走 Magpie，不再允许 Vercel 网关；`npm run check:no-vercel` 扫描代码、脚本、测试、配置和工作流，出现它的地址、密钥名或依赖就失败（[ADR 0403](https://github.com/sixianli/himawari-agent/pull/1710)）。
 - 请求由 Pi 的接口发出，只换地址和密钥，不另写协议：Magpie 模型目录标明能走 Anthropic 原生接口的模型用 Pi 的 `anthropic-messages`，其余用 `openai-completions`（[ADR 0339](0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md)）。Magpie 路线打开 Pi 的 `sendSessionAffinityHeaders`：主对话带按对话算的编号（主人、Himawari、对话三者的哈希，不含登录会话或收件箱条目，所以同一对话从哪个入口开始的一轮都一样；没有对话的调用才带会话编号），单次调用带本次运行的编号，Magpie 据此把同一段对话固定在同一个账号上，保住服务方的缓存。OpenCode Go 的缓存按这个编号分开：2026-12-07 实测，同样的 4.8 万 token 开头换一个编号就一个 token 都不命中。
 - Magpie 只接 API Key 和 Andy 明确同意的订阅登录；条款不允许第三方转发的订阅（例如 Claude Max）不接。
 - 记忆向量的算法见 [ADR 0224](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0224-memory-embedding-runs-on-the-host.md)。
@@ -64,7 +64,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ### 用哪些模型、不用哪些
 
 - 任何场景（生产、评测、裁判、测试、后台任务）都不通过按 token 付费的渠道调用 Claude、OpenAI 或同价位的模型。`npm run check:expensive-models` 扫描代码、脚本、测试和配置，出现 `anthropic/…`、`openai/…` 或不带前缀的 `claude-…`、`gpt-<数字>…` 就失败；`docs/` 和评测原始记录不扫。新增任何模型名都写进集中配置，并在 PR 里写出每百万 token 的价格。
-- 评测的裁判模型集中写在 `test/fixtures/answer-eval/models.json`，被测模型是生产主模型，裁判不能和被测模型同一家。
+- 评测的被测模型和裁判模型由环境变量 `EVAL_MODEL`、`EVAL_JUDGE_MODEL` 指定，两者相同就不开跑。
 - 花钱的评测要先定上限：`npm run eval:answer:live` 不带 `--confirm-cost=<美元>` 就不开跑（`ANSWER_EVAL_LIVE_COST_APPROVAL_REQUIRED`），开跑前先发一个只要 1 个 token 的请求试探网关，被拒就不开跑（`ANSWER_EVAL_LIVE_GATEWAY_REFUSED`）。评测和生产不共用预算。
 
 <a id="cost"></a>
@@ -124,7 +124,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「accepts a Magpie primary on a loopback address without gateway routing」；`apps/agent-service/test/production-magpie-models.unit.test.ts`「[ADR-0339-D1] sends a model Magpie lists with the Messages endpoint on Pi's Anthropic API, and the rest on Chat Completions」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「sends one routing key for every run of a thread, whichever entry point started the run」 | |
+| 1 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「accepts a Magpie primary on a loopback address」；`apps/agent-service/test/production-magpie-models.unit.test.ts`「[ADR-0339-D1] sends a model Magpie lists with the Messages endpoint on Pi's Anthropic API, and the rest on Chat Completions」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「sends one routing key for every run of a thread, whichever entry point started the run」 | |
 | 2 | 已做 | `npm run check:expensive-models`；`test/tooling/answer-eval-history.test.mjs`「refuses a live round until a spending cap is confirmed」 | |
 | 3 | 已做 | `test/integration/sqlite-model-budget-operations.test.ts`「never caps Run allocations by cost and keeps an overrun account usable」 | |
 | 4 | 已做 | `test/integration/sqlite-model-budget-operations.test.ts`「keeps an uncertain model call from being sent again while other calls in the same run go on」；`test/integration/sqlite-model-budget-operations.test.ts`「keeps an unknown external result reservation for reconciliation」 | |
