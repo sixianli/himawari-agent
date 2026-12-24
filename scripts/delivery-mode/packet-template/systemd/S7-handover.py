@@ -35,7 +35,7 @@ WARM_STEPS = {**STANDBY_STEPS, 'agent': STANDBY_STEPS['agent'] | {'memory-embedd
 FAILURE_TERMS = ('failed', 'failure', 'error', 'timeout', 'lost', 'quarantined', 'child_exit', 'child_error', 'retryable')
 NON_FATAL_EVENTS = frozenset({'memory.embedding_catch_up_failed', 'magpie-models.discovery_failed'})
 CONNECTED_STEP = 'worker-connected'
-ENDING_EVENTS = frozenset({'service.failed', 'runtime.failed', 'authority.lost', 'authority.lost_handler_failed'})
+OWN_FAILURE_EVENTS = frozenset({'service.failed', 'runtime.failed', 'authority.lost', 'authority.lost_handler_failed', 'sandbox_runtime.content_audit_failed', 'sandbox_runtime.content_audit_retryable'})
 ENVIRONMENT = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'}
 account = pwd.getpwnam('himawari-prod')
 if sys.argv[1:] != ['--approved-__PKT_LABEL__-handover'] or sys.executable != '/usr/bin/python3' or sys.flags.isolated != 1 or sys.platform != 'linux' or os.getuid() != 0 or socket.gethostname() != '__PKT_HOSTNAME__' or (account.pw_uid, account.pw_gid) != (service_uid, service_gid) or Path(__file__).resolve() != base / 'S7-handover.py':
@@ -163,7 +163,7 @@ def generation_view(entries, request_id):
             view['ready'].add(name)
             view['readyAt'][name] = int(entry['__REALTIME_TIMESTAMP']) / 1e6
         if event not in NON_FATAL_EVENTS and any(term in event.lower() for term in FAILURE_TERMS):
-            background = CONNECTED_STEP in view['steps'][name] and event not in ENDING_EVENTS
+            background = CONNECTED_STEP in view['steps'][name] and event not in OWN_FAILURE_EVENTS
             view['backgroundFailures' if background else 'failures'].append({key: message.get(key) for key in ('component', 'event', 'code', 'step') if isinstance(message.get(key), (str, int))})
     return view
 
