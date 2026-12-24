@@ -405,7 +405,9 @@ const db = new DatabaseSync(process.argv[1]);
 db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE owner_preferences (model_ref TEXT, thinking_level TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE model_invocation_identities (model_ref TEXT, data_classification TEXT, source TEXT, status TEXT, reserved_at TEXT)");
+db.exec("CREATE TABLE model_unavailability (model_ref TEXT, provider TEXT, reason TEXT, http_status INTEGER, detail TEXT, found_at TEXT, checked_at TEXT)");
 db.prepare("INSERT INTO owner_preferences VALUES (?, ?, ?)").run("kimi-chat", "medium", new Date().toISOString());
+db.prepare("INSERT INTO model_unavailability VALUES (?, ?, ?, ?, ?, ?, ?)").run("magpie:opencode-go/glm-5", "opencode-go", "refused", 403, "subscription ended, see https://provider.example/workspace-should-not-print", "2026-12-21T00:00:00.000Z", "2026-12-21T01:00:00.000Z");
 db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run("kimi-chat", "private", "agent-stream", "settled", new Date().toISOString());`,
         database,
       ],
@@ -440,6 +442,10 @@ db.prepare("INSERT INTO model_invocation_identities VALUES (?, ?, ?, ?, ?)").run
     });
     expect(child.status).toBe(0);
     expect(child.stdout).toContain('OPS_OWNER_MODEL [{"model_ref":"kimi-chat"');
+    expect(child.stdout).toContain(
+      'OPS_MODEL_UNAVAILABLE [{"model_ref":"magpie:opencode-go/glm-5","provider":"opencode-go","reason":"refused","http_status":403,"found_at":"2026-12-21T00:00:00.000Z","checked_at":"2026-12-21T01:00:00.000Z"}]',
+    );
+    expect(child.stdout).not.toContain("workspace-should-not-print");
     expect(child.stdout).toContain('"model_ref":"kimi-chat","data_classification":"private"');
     expect(child.stdout).toContain(
       'OPS_MODEL_DESCRIPTORS [{"ref":"kimi-chat","role":"primary","provider":"magpie","model":"kimi"}]',
@@ -589,13 +595,18 @@ db.exec("CREATE TABLE run_first_text_observations (run_id TEXT, first_text_at TE
 db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool TEXT, duration_ms INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE model_usage_observations (run_id TEXT, purpose TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, output_tokens INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, source TEXT, started_at TEXT, settled_at TEXT)");
+db.exec("CREATE TABLE run_starts (run_id TEXT, waited_for_run_id TEXT, started_at TEXT)");
 db.prepare("INSERT INTO runs VALUES ('run:spoken', 't', 'completed', ?, ?)").run(rows.start, rows.end);
+db.prepare("INSERT INTO run_starts VALUES ('run:spoken', 'run:old-job', ?)").run(rows.began);
+db.prepare("INSERT INTO runs VALUES ('run:gave-up', 't', 'cancelled', ?, ?)").run(rows.start, rows.end);
+db.prepare("INSERT INTO run_starts VALUES ('run:gave-up', 'run:old-job', NULL)").run();
 rows.events.forEach(([type, time], index) => db.prepare("INSERT INTO trace_events VALUES ('run:spoken', ?, ?, ?)").run(index + 1, type, time));
 db.prepare("INSERT INTO run_first_text_observations VALUES ('run:spoken', ?)").run(rows.first);
 db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search', 1000, ?)").run(rows.tool);`,
         database,
         JSON.stringify({
           start: at(0),
+          began: at(0.75),
           end: at(20),
           first: at(4),
           tool: at(7),
@@ -626,6 +637,15 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:spoken', 'web_search
       answer_ms: 11_000,
       tools: 1,
       tools_before_text: 0,
+      waited_ms: 750,
+      waited_for: "run:old-job",
+    });
+    const gaveUp = child.stdout
+      .split("\n")
+      .find((line) => line.startsWith('OPS_TIMELINE_PHASE {"id":"run:gave-up"'));
+    expect(JSON.parse(gaveUp.slice("OPS_TIMELINE_PHASE ".length))).toMatchObject({
+      waited_ms: 20_000,
+      waited_for: "run:old-job",
     });
   });
 
@@ -1981,9 +2001,9 @@ db.prepare("INSERT INTO memory_change_batches VALUES ('dream', ?, ?)").run(t.aft
 const [file, reports, scrolls] = [process.argv[1], JSON.parse(process.argv[2]), JSON.parse(process.argv[3])];
 const db = new DatabaseSync(file);
 db.exec("CREATE TABLE app_reports (owner_id TEXT, entry_id TEXT, kind TEXT, occurred_at TEXT, duration_ms INTEGER, platform TEXT, app_build TEXT, call_stack TEXT)");
-db.exec("CREATE TABLE app_scroll_hitches (owner_id TEXT, source TEXT, screen TEXT, period_end TEXT, scroll_ms INTEGER, hitch_ms INTEGER, hitch_ratio_ms_per_s REAL, platform TEXT, app_build TEXT)");
+db.exec("CREATE TABLE app_scroll_hitches (owner_id TEXT, source TEXT, screen TEXT, period_start TEXT, period_end TEXT, scroll_ms INTEGER, hitch_ms INTEGER, hitch_ratio_ms_per_s REAL, platform TEXT, app_build TEXT)");
 for (const row of reports) db.prepare("INSERT INTO app_reports VALUES ('owner:a', 'dinner', ?, ?, ?, 'ios', ?, ?)").run(...row);
-for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, 'ios', ?)").run(...row);`,
+for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, ?, 'ios', ?)").run(row[0], ...row);`,
         database,
         JSON.stringify([
           ["hang", ago(3), 600, "510", null],
@@ -2016,6 +2036,21 @@ for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('o
     expect(child.stdout).toMatch(
       /OPS_APP_SCROLL \{"platform":"ios","build":"510","source":"app","screen":"chat","n":2,"scroll_ms":10000,"hitch_ms":130,"ratio_p50":25,"ratio_max":25,/u,
     );
+    const worst = child.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("OPS_APP_SCROLL_WORST "));
+    expect(worst.map((line) => JSON.parse(line.slice("OPS_APP_SCROLL_WORST ".length)))).toEqual([
+      {
+        build: "510",
+        screen: "chat",
+        start: expect.stringMatching(/Z$/u),
+        end: expect.stringMatching(/Z$/u),
+        scroll_ms: 4000,
+        hitch_ms: 100,
+        ratio: 25,
+      },
+      expect.objectContaining({ build: "510", scroll_ms: 6000, hitch_ms: 30, ratio: 5 }),
+    ]);
     expect(child.stdout).toMatch(
       /OPS_APP_STUCK \{"at":"[^"]+","kind":"hang","build":"510","ms":2400,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\]\}/u,
     );

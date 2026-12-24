@@ -9,13 +9,15 @@
       "idPrefix": "run:",
       "exceptPrefixes": ["run:inbox:"],
       "medianMs": 850,
-      "p90Ms": 2250
+      "p90Ms": 2250,
+      "waitedForOthersMs": 8000
     },
     {
       "name": "后台来的事",
       "idPrefix": "run:inbox:",
       "medianMs": 3500,
-      "p90Ms": 5300
+      "p90Ms": 5300,
+      "waitedForOthersMs": 68000
     }
   ],
   "firstWords": {
