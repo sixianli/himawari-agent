@@ -1,21 +1,13 @@
 import type {
+  PhoneFront,
+  PhoneFrontHandlers,
   PhoneLine,
-  PhoneShopWords,
   PhoneSpoken,
-  PhoneVoicePort,
 } from "@himawari-agent/application";
 
 export interface PhoneFrontLink {
   send(frame: string | Uint8Array): void;
   close(): void;
-}
-
-export interface PhoneFrontHandlers {
-  ready(): void;
-  shopTalking(): void;
-  shopQuiet(): void;
-  shopWords(heard: PhoneShopWords): void;
-  gone(): void;
 }
 
 interface Speech {
@@ -40,9 +32,10 @@ function heardPart(words: string, part: number): string {
   return letters.slice(0, Math.floor(letters.length * part)).join("");
 }
 
-export class PhoneCallFront implements PhoneVoicePort {
+export class PhoneCallFront implements PhoneFront {
   readonly #link: PhoneFrontLink;
   readonly #handlers: PhoneFrontHandlers;
+  readonly ready: Promise<void>;
   readonly #phrases = new Map<string, Speech>();
   readonly #asked = new Map<number, Speech>();
   #line: PhoneLine | null = null;
@@ -60,10 +53,10 @@ export class PhoneCallFront implements PhoneVoicePort {
     this.#link = options.link;
     this.#handlers = options.handlers;
     for (const words of options.phrases) this.#phrases.set(words, this.#ask(words));
-    Promise.all([...this.#phrases.values()].map(({ sound }) => sound)).then(
-      () => options.handlers.ready(),
+    this.ready = Promise.all([...this.#phrases.values()].map(({ sound }) => sound)).then(
       () => undefined,
     );
+    this.ready.catch(() => undefined);
   }
 
   useLine(line: PhoneLine): void {

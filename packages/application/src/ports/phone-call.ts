@@ -142,3 +142,24 @@ export interface PhoneLinePort {
     handlers: PhoneLineHandlers,
   ): Promise<PhoneLine>;
 }
+
+export interface PhoneFrontHandlers {
+  shopTalking(): void;
+  shopQuiet(): void;
+  shopWords(heard: PhoneShopWords): void;
+  gone(): void;
+}
+
+export interface PhoneFront extends PhoneVoicePort {
+  useLine(line: PhoneLine): void;
+  shopSound(pcm: Uint8Array): void;
+  close(): void;
+}
+
+export interface PhoneFrontPort {
+  open(
+    call: { readonly callId: string; readonly phrases: readonly string[] },
+    handlers: PhoneFrontHandlers,
+    signal: AbortSignal,
+  ): Promise<PhoneFront>;
+}

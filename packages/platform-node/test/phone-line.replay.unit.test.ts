@@ -223,13 +223,16 @@ describe("[ADR-0402] the machine that listens and speaks", () => {
       link: { send: (frame) => sent.push(frame), close: () => happened.push("closed") },
       phrases,
       handlers: {
-        ready: () => happened.push("ready"),
         shopTalking: () => happened.push("talking"),
         shopQuiet: () => happened.push("quiet"),
         shopWords: (heard) => happened.push(heard),
         gone: () => happened.push("gone"),
       },
     });
+    voice.ready.then(
+      () => happened.push("ready"),
+      () => undefined,
+    );
     voice.useLine({
       play: async (pcm) => {
         played.push(pcm);
@@ -284,6 +287,13 @@ describe("[ADR-0402] the machine that listens and speaks", () => {
     voice.stop();
     expect(await never).toEqual({ heard: "", whole: false });
     expect(happened).toContain("stopped");
+  });
+
+  it("is never ready when the machine goes away before the fixed phrases are spoken", async () => {
+    const { voice, happened } = front(["恐れ入ります。"]);
+    voice.disconnected();
+    await expect(voice.ready).rejects.toThrow("PHONE_FRONT_GONE");
+    expect(happened).toEqual(["gone"]);
   });
 
   it("can still say goodbye with a phrase it already has after the machine is gone", async () => {
