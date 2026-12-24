@@ -209,10 +209,25 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "chat.capabilities.skill-line": {
+    "sha256": "2b0ed7b02f0fb760bde066897e1419a56a146b912861e7abe7dbdca6e6bf93a0",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "chat.capabilities.skill-line-version": {
+    "sha256": "c69299ab51318f0ab411e1f7c851219dd73cffd3e45e6b0e4711c7c228643f9a",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
   "chat.capabilities.skills": {
-    "sha256": "b9ed7ec59c9da5d53b5882d9a3863ff990ce5ca70e54185320a8cb94babfd9a6",
-    "changedIn": "ADR 0323",
-    "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
+    "sha256": "d0bd7509d39c334859658111df20df6aba70bc8370d441f85c1be09c438ac46e",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "chat.capabilities.skills-not-listed": {
+    "sha256": "f3ea5ac7ec5b35a6fe7becf5906665e9e20c01f567930c3539d5064f536fa511",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
   },
   "chat.capabilities.two-computers": {
     "sha256": "509b80680a1f632b8eda602e658dc8b926cccb6ac664a03cc6e210c7fa1a68ce",
@@ -260,9 +275,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "15ed59b224c39130bb27853b8f62bcf8c1efe47b399be264aee0bc6720da1645",
-    "changedIn": "ADR 0369",
-    "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
+    "sha256": "c9f7721ca4a51a73462b6ff71246fcd0ecfcf3a21e09c2f4777edb89a1ca1fbc",
+    "changedIn": "ADR 0369、0377、0390、0397",
+    "reason": "四处改动合在一起：小事不再每件开子线程，按每件活的大小判断；动手前先用一句真话说去做什么；欠着的事有了本事回来问一次；停下来等用户之前先说已有的结果"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -474,6 +489,26 @@
     "changedIn": "ADR 0166",
     "reason": "W-21：运行环境说明的标记改中文；老对话上线后第一轮会再附一次运行环境说明，是末尾追加"
   },
+  "chat.turn.skill-changes-gone": {
+    "sha256": "31f9a0a7f3d38017d091a42d842ae7a513028631ce917fcece0b5c79b5b43840",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "chat.turn.skill-changes-listed": {
+    "sha256": "3f1528fe57469a05e62d423e8d3bccd9d47ef7ef264de9b75b98163b56f21649",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "chat.turn.skill-changes-marker": {
+    "sha256": "3cc6f331543c006246d7c2b3b851e53ccb7b303896325b2e19de0a99c3ee9f1c",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "chat.turn.skill-changes-none": {
+    "sha256": "416e3116482c6598effaba06a667fc7955765d1d5a39e4d25d64ef70267972da",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
   "chat.turn.time": {
     "sha256": "bb247998f7bbc43c91dfe8e29e276863576c7cbb34e2b1de8aa143065778b882",
     "changedIn": "I-261215-gshp",
@@ -669,6 +704,11 @@
     "changedIn": "ADR 0372",
     "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
   },
+  "inbox.owed-ability": {
+    "sha256": "9cfc3ce67d88d30ead9c5d8ab0f16a0a1dcf70e0c42f301a10b8272d9efd26cc",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
   "inbox.own-mail.from-stranger": {
     "sha256": "a23eeb99eedbb8f8acaf5252abc5a75ef5cef12ba13a3b3cffa6cf47ec8a5324",
     "changedIn": "ADR 0382",
@@ -685,9 +725,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.review-due": {
-    "sha256": "19dd2f78e9352ffaf13fdc8b657e94d96355e96ff951f3a3e9b401f53a1ac450",
-    "changedIn": "ADR 0379",
-    "reason": "Himawari 自己想到的事也能在后台先办好：回顾里要查很多的开到后台办；同时并入 ADR 0372 的“没有新邮件、新消息也不算结果”"
+    "sha256": "f7d046be3ff67639f063e171553d6971d8d1250e0900ba6aeb6b6145ecf5b542",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次；和 ADR 0379 改的“要查很多的开到后台办”合在一起"
   },
   "inbox.review-due.about": {
     "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",
@@ -698,6 +738,31 @@
     "sha256": "c634810c4560f2225b89dda82ddfd47dcfd9a5f22b8a04ed941eaa2c76c55cd8",
     "changedIn": "ADR 0341 决定 1–4、8",
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
+  "inbox.review-due.owed": {
+    "sha256": "310880d3c2aa71a5941e8fc97cfa75a5e8183c4a31d78a3d64d21d7b9ecd2ab7",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "inbox.review-due.owed.backfill": {
+    "sha256": "258030778b93d5ececf9f2839e3a558aa8acc9c0de84ecfe5714d643cefbdc84",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "inbox.review-due.owed.changed": {
+    "sha256": "13231050c4b086c45483bc7aeeafc89694c95c45c270f29372888349642ddc32",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "inbox.review-due.owed.missed": {
+    "sha256": "590e92bb279a7a58eb231b972cca314bdcd2d16d88de983f2ba5a5e794e26ee3",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "inbox.review-due.owed.others": {
+    "sha256": "f847b6b7c9e0b9bad4e7f578530c311b15cc3ac66d46819ab9ced93520327c3c",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "inbox.review-due.rules": {
     "sha256": "d53a2a3c3d0494f8b9b787f8c15d5b68d316bd2d61be193cdb1b23aee551c4eb",
@@ -1218,6 +1283,31 @@
     "sha256": "a38e8105ecc7892548d15c46b91e8b7e64deabaa1a0a45721290eeab51666368",
     "changedIn": "ADR 0311",
     "reason": "发信缺发信权限时程序挂上授权按钮，按钮上的字"
+  },
+  "owed.board.header": {
+    "sha256": "af8b95a3cb1c647f4f042550ac84f66119953a2a5ca3e0224017d6d818ddc205",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "owed.board.line": {
+    "sha256": "f3411c8f99732c53cd6456fa33480018944bbdabde59b6ac1bacb97b347d26a8",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "owed.board.state.asked": {
+    "sha256": "ac874161d7d1d8bd72085b23afa658bd69de737d96daf2c85e9823379efce708",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "owed.board.state.doing": {
+    "sha256": "55cdbce29df0450cd49c0a48ee1aa32b952837e5c6a8187ce17f045fed825ba9",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "owed.more": {
+    "sha256": "acc6ea386e5e1983687cf205ec5f9818f49dab4a7e32ec2e92562c6c0ea7b4f2",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "perception.data-notice": {
     "sha256": "bf12b6d7efc199dfd7b6481b6485c1959f770d082c3bc438fad82f74dbebf836",
@@ -1840,9 +1930,9 @@
     "reason": "Always On 第 3 步：主对话开子线程在后台办事，子线程照 Claude Code 的待办工具列计划，做完交回结果、主对话验收"
   },
   "subthreads.identity": {
-    "sha256": "21c28274fac4c6a481aee42f4e5cb2f137ef2076b766eb65b1356488cdd18c48",
-    "changedIn": "提示词改版 PR③",
-    "reason": "子线程有了自己的系统提示（subthreads.identity，照 Claude Code 子 agent），做事规矩从任务说明挪进去；身份说明里不写这一轮不一定有的工具名"
+    "sha256": "0ae42d0a9f053d989658c10d43c52dcc25c2ab2ed08d133d45ead750f2ea2c40",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "subthreads.messages.preface": {
     "sha256": "4743f9c2daadcc2aa393d31aef6cdf3ca2971ceb8192ea237dbedddbac7a3f20",
@@ -2299,6 +2389,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tool-result.skill-digest": {
+    "sha256": "f4e15697fdd328e6ef26f67c55c578df6e7d6239aea9d8f2ae13e902d18ddbe9",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
   "tool-result.skill-invalid": {
     "sha256": "c19fa1c38d84619288ef2272979163f20bf35ff24e85b80b1e70a09a53f1a153",
     "changedIn": "ADR 0323",
@@ -2309,10 +2404,40 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tool-result.skill-not-placed": {
+    "sha256": "b989dce499710bb590e647ff24afd2b4dfad96ec4ab7f63b94d5d231e92a3c24",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
   "tool-result.skill-unknown": {
     "sha256": "e143054624f7a72f44413d197c07e87e11fea823bfe7924888a42365c333cf0f",
     "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
+  },
+  "tool-result.skill-write-changed": {
+    "sha256": "2a186a7849361041cbfdeb14dae21ceb9ed05ac6e2a97750c9a9a085e59b8210",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "tool-result.skill-write-exists": {
+    "sha256": "60053362f5f9a6f7892cbc3f8e37d02b716dfd4adc922180eb4d00812683d23c",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "tool-result.skill-write-invalid": {
+    "sha256": "2289ed35c1791b07ee413c1ae46650f77d57178cf936fb6f88996ac150b0b6cb",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "tool-result.skill-write-missing": {
+    "sha256": "9449ed2c4ec6f61dcb7edf4632e8c8aea437104d47b740a3d9b1e22231e9902f",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "tool-result.skill-write-quote": {
+    "sha256": "a53103d20295388a46f3676153851a26bf05490cea0be0f719a4187323f37037",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
   },
   "tool-result.vault-unavailable": {
     "sha256": "5fc20f1a5797f0bd9a4f0257ccda97c771d34b599a24ec9769cb39c4a3d148f1",
@@ -2659,6 +2784,11 @@
     "changedIn": "ADR 0372",
     "reason": "评测里要发的信直接调了 mail_send 或做成“帮我写回信”；改成先告诉用户，再给写好全文、带 action 的选项"
   },
+  "tools.offer-options.owed": {
+    "sha256": "8fc974a7a2c7d95e60213e101b9d7d26243f087c02a406180eea779f69e6eeaf",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
   "tools.online-computer": {
     "sha256": "d20946f72c6a30de7b07cc689a325c100c9a3de20c83924d9dddf226cc0bd927",
     "changedIn": "ADR 0376",
@@ -2673,6 +2803,16 @@
     "sha256": "a1a7d291f5be35cc0b8007eb32470f66d5ad8e0b521a08b0ff3c5e2dc0d62b2a",
     "changedIn": "ADR 0369",
     "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
+  },
+  "tools.owed-record": {
+    "sha256": "4328c1b3135bf1e5bc0f4ec3aad560f937982f6037fcd6e3afcc37e771b5c6d7",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "tools.owed-update": {
+    "sha256": "69bab51eed7b695717d2ac5deb08c49e953a3f4c20ecd6410a5699845582cc6a",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "tools.owner-tell": {
     "sha256": "003883c3c402e970fe5861093eb06e7a41ad9b71860e564e9d2f8a08edf2df8f",
@@ -3094,6 +3234,16 @@
     "changedIn": "ADR 0376",
     "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
   },
+  "tools.result.owed.not-offered": {
+    "sha256": "80516919f8b3628dd598127d6b8fd8a03e9a4402d0d46085975104c681c9d08c",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "tools.result.owed.rejected": {
+    "sha256": "f684a8612da38dbfe54dec3396b0f4d1c5f7de0cc203fa96a9477019a1b8ac46",
+    "changedIn": "ADR 0377",
+    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
   "tools.result.owner-tell-first": {
     "sha256": "a3f1edcffae736c343024c3176b4d69f1e183144380976460bbaa731676d84df",
     "changedIn": "ADR 0397",
@@ -3328,6 +3478,11 @@
     "sha256": "13783bb57381a694dd5d771ef9c06c7e0384d52eb4c3962fdb69fbdf56880180",
     "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
+  },
+  "tools.skill-write": {
+    "sha256": "c2487630c6ee5959ea133846f176b8c19f2c7c1cd0dc737cc817139238f8923d",
+    "changedIn": "ADR 0368",
+    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
   },
   "tools.stop-condition-task": {
     "sha256": "d5dff854516a1d89c09302789dbbf3a8fc34298a8837307be10b73abfd0ec01f",

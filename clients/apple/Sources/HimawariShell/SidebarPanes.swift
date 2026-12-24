@@ -19,11 +19,12 @@ public struct MainChatPane: View {
         openApprovals: @escaping () -> Void,
         openMemoryBatch: @escaping @MainActor ([String]) -> Void,
         openModels: @escaping @MainActor () -> Void,
+        openSkill: @escaping @MainActor @Sendable (String) -> Void,
         openDoneActions: @escaping @MainActor () -> Void
     ) {
         self.model = model
         self.chat = chat
-        doors = MainChatDoors(herPage: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, doneActions: openDoneActions)
+        doors = MainChatDoors(herPage: nil, approvals: openApprovals, memoryBatch: openMemoryBatch, models: openModels, skill: openSkill, doneActions: openDoneActions)
         _lookup = State(initialValue: MainThreadLookup(locator: MainThreadLocator(api: model.api, confirmKey: model.confirmKey), store: model.deviceStore))
     }
 
@@ -53,8 +54,9 @@ public struct HerSectionPane: View {
     private let openChat: () -> Void
     private let opensMemoryBatch: [String]?
     private let opensModels: Bool
+    private let opensSkill: String?
 
-    public init(model: AppModel, section: HerSection, workspace: HerWorkspace, talk: @escaping (String) -> Void, openChat: @escaping () -> Void, opensMemoryBatch: [String]? = nil, opensModels: Bool = false) {
+    public init(model: AppModel, section: HerSection, workspace: HerWorkspace, talk: @escaping (String) -> Void, openChat: @escaping () -> Void, opensMemoryBatch: [String]? = nil, opensModels: Bool = false, opensSkill: String? = nil) {
         self.model = model
         self.section = section
         self.workspace = workspace
@@ -62,6 +64,7 @@ public struct HerSectionPane: View {
         self.openChat = openChat
         self.opensMemoryBatch = opensMemoryBatch
         self.opensModels = opensModels
+        self.opensSkill = opensSkill
     }
 
     public var body: some View {
@@ -81,8 +84,9 @@ public struct HerSectionPane: View {
                 }
             },
             opensMemoryBatch: opensMemoryBatch,
-            opensModels: opensModels
+            opensModels: opensModels,
+            opensSkill: opensSkill
         )
-        .id(section)
+        .id([section.rawValue, opensSkill] + (opensMemoryBatch ?? []))
     }
 }

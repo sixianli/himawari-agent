@@ -55,8 +55,10 @@ import type {
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
+  OwedStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerSkillStorePort,
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
@@ -714,6 +716,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.mainThreadReviews();
   }
 
+  ownerSkills(): OwnerSkillStorePort {
+    return this.durable.ownerSkills();
+  }
+
   mailAllowance(): MailAllowanceStorePort {
     return this.durable.mailAllowance();
   }
@@ -724,6 +730,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   missedRecords(): MissedRecordStorePort {
     return this.durable.missedRecords();
+  }
+
+  owed(): OwedStorePort {
+    return this.durable.owed();
   }
 
   inbox(): InboxStorePort {

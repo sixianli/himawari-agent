@@ -59,7 +59,7 @@ import {
   runCapabilityNotice,
   runtimeEnvironmentNotice,
 } from "../src/production-run-policy.js";
-import { loadSkillCatalog, SKILLS_DIRECTORY } from "../src/production-skills.js";
+import { loadSkillCatalog, SKILLS_DIRECTORY, skillIndexText } from "../src/skill-catalog.js";
 import {
   embeddingLoaderFor,
   installLocalEmbeddingModel,
@@ -853,16 +853,16 @@ describe("Run capability notice", () => {
   });
 
   it("lists every skill by name and one-line description, without any path, whether or not commands exist", () => {
-    const skills = loadSkillCatalog();
+    const skills = loadSkillCatalog().map((skill) => ({ ...skill, version: null }));
     for (const coding of [true, false]) {
-      const notice = runCapabilityNotice({ coding, skills });
+      const notice = runCapabilityNotice({ coding, skillIndex: skillIndexText(skills) });
       for (const skill of skills)
         expect(notice).toContain(`  - ${skill.name}：${skill.description}`);
       expect(notice).toContain("先用 skill 的 read 读那个技能的全文");
       expect(notice).not.toContain(SKILLS_DIRECTORY);
       expect(notice).not.toContain("SKILL.md");
     }
-    expect(runCapabilityNotice({ coding: true, skills: [] })).not.toContain("skill 的 read");
+    expect(runCapabilityNotice({ coding: true })).not.toContain("skill 的 read");
   });
 
   it("ships every file the document skill names next to it", async () => {

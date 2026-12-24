@@ -64,6 +64,7 @@ struct HerActionLabel: View {
 
 struct PersonalizationPage: View {
     let personal: PersonalStore
+    let skills: SkillsStore
 
     var body: some View {
         GroupedPage(M.personalizationTitle) {
@@ -80,6 +81,11 @@ struct PersonalizationPage: View {
                 }
                 NavigationLink(value: HerPage.Page.memory) {
                     HerLinkLabel(title: M.memoryTitle)
+                }
+                if !skills.skills.isEmpty {
+                    NavigationLink(value: HerPage.Page.skills) {
+                        HerLinkLabel(title: M.skillsTitle, value: "\(skills.skills.count)")
+                    }
                 }
             }
             Section {

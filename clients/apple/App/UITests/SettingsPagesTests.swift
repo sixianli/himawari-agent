@@ -30,7 +30,7 @@ final class SettingsPagesTests: XCTestCase {
 
     func testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom() throws {
         let pages: [(scene: String, name: String, atLeast: Int)] = [
-            ("next-3-her-personalization", "Personalization", 5),
+            ("next-3-her-personalization", "Personalization", 6),
             ("next-3-her-data", "Data and Apps", 2),
             ("next-3-her-your-data", "Your Data", 2),
         ]
@@ -444,6 +444,49 @@ final class SettingsPagesTests: XCTestCase {
         undo.tap()
         XCTAssertTrue(page.staticTexts["已撤回"].waitForExistence(timeout: 5), "undoing the file did not mark it undone")
         XCTAssertFalse(page.buttons["done-action-file-undo"].exists, "the undo button stays after undoing")
+    }
+
+    func testTheSkillsPageListsYoursAndBuiltInAndABuiltInOneCannotBeDeleted() throws {
+        let app = DemoApp.launch("next-20-her-skills")
+        let own = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "把收据整理成报销表时用")).firstMatch
+        XCTAssertTrue(own.waitForExistence(timeout: 10), "the owner's skill is not listed with when it is used")
+        let off = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "已停用"))
+        XCTAssertEqual(off.count, 1, "only the skill that is off should say so")
+        XCTAssertTrue(app.buttons["和 Himawari 说一个"].exists, "the page has no way to add a skill")
+        own.tap()
+        XCTAssertTrue(app.staticTexts["日期要用收据上的，不是今天"].waitForExistence(timeout: 5), "the skill does not show the words it was learned from")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "4 次")).firstMatch.exists, "the skill does not say how often it was read")
+        app.terminate()
+
+        let bundled = DemoApp.launch("next-20-her-skill-bundled")
+        XCTAssertTrue(bundled.buttons["在对话里改"].waitForExistence(timeout: 10), "a built-in skill cannot be changed in chat")
+        XCTAssertFalse(bundled.buttons["删除"].exists, "a built-in skill offers a delete button")
+        XCTAssertFalse(bundled.buttons["换回自带的"].exists, "an unchanged built-in skill offers going back to itself")
+        XCTAssertFalse(bundled.staticTexts["用起来怎么样"].exists, "a built-in skill shows a usage section")
+    }
+
+    func testASkillShowsWhatAVersionChangedAndGoesBackToTheOneBefore() throws {
+        let app = DemoApp.launch("next-20-her-skill-changes")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "每段下面算小计")).firstMatch.waitForExistence(timeout: 10), "the version does not show the line it added")
+        let back = app.buttons["换回第 1 版"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "the version in use does not offer the one before it")
+        back.tap()
+        XCTAssertTrue(app.buttons["换回第 2 版"].waitForExistence(timeout: 5), "going back to version 1 does not offer version 2 again")
+        XCTAssertFalse(app.buttons["换回第 1 版"].exists, "version 1 is still offered after going back to it")
+    }
+
+    func testDeletingASkillAsksFirstAndTakesItOffTheList() throws {
+        let app = DemoApp.launch("next-20-her-skill")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the skill page has no list")
+        let delete = app.buttons["删除"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(delete, in: app), "the skill has no delete button")
+        delete.tap()
+        XCTAssertTrue(app.staticTexts["删除后，这个技能和所有版本都没有了，不能恢复。只是不想用可以停用。"].waitForExistence(timeout: 5), "deleting does not say it cannot be undone")
+        let confirm = try XCTUnwrap(app.buttons.matching(NSPredicate(format: "label == %@", "删除")).allElementsBoundByIndex.first(where: \.isHittable), "the question has no delete button")
+        confirm.tap()
+        XCTAssertTrue(app.navigationBars["技能"].waitForExistence(timeout: 5), "deleting did not go back to the list")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "把收据整理成报销表时用")).firstMatch.exists, "the deleted skill is still listed")
     }
 
     func testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari() throws {

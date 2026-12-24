@@ -44,6 +44,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
 public final class HerWorkspace {
     let settings: SettingsStore
     let memory: MemoryStore
+    let skills: SkillsStore
     let quietHours: QuietHoursStore
     let timers: TimersStore
     let doneActions: DoneActionsStore
@@ -63,6 +64,7 @@ public final class HerWorkspace {
         server = api.http.currentCredentials?.origin.absoluteString
         settings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
         memory = MemoryStore(gateway: gateway)
+        skills = SkillsStore(gateway: gateway)
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
         doneActions = DoneActionsStore(gateway: gateway)
@@ -75,12 +77,13 @@ public final class HerWorkspace {
     public func load() async {
         async let settingsLoaded: Void = settings.load()
         async let memoryLoaded: Void = memory.load()
+        async let skillsLoaded: Void = skills.load()
         async let quietLoaded: Void = quietHours.load()
         async let timersLoaded: Void = timers.load()
         async let personalLoaded: Void = personal.load()
         async let developerLoaded: Void = developer.load()
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, personalLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, personalLoaded, developerLoaded)
     }
 
     public func rereadSettings() async {
@@ -147,9 +150,15 @@ public struct HerSectionView: View {
         unsentMessages: @escaping () -> Int? = { nil },
         messageOpener: DeveloperMessageOpener? = nil,
         opensMemoryBatch: [String]? = nil,
-        opensModels: Bool = false
+        opensModels: Bool = false,
+        opensSkill: String? = nil
     ) {
-        _path = State(initialValue: opensMemoryBatch != nil ? [.memory] : opensModels ? [.model] : [])
+        let opened: [HerPage.Page] =
+            if opensMemoryBatch != nil { [.memory] }
+            else if opensModels { [.model] }
+            else if let opensSkill { [.skills, .skill(opensSkill)] }
+            else { [] }
+        _path = State(initialValue: opened)
         memoryOpening = opensMemoryBatch.map { .batch($0) }
         self.section = section
         self.workspace = workspace
@@ -181,7 +190,7 @@ public struct HerSectionView: View {
                     .environment(\.heldFileStore, workspace.files)
             }
         case .personalization:
-            PersonalizationPage(personal: workspace.personal)
+            PersonalizationPage(personal: workspace.personal, skills: workspace.skills)
         case .notifications:
             NotificationsPage(store: workspace.quietHours, back: openChat)
         case .timers:
@@ -227,6 +236,8 @@ public struct HerSectionView: View {
                 rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion:
+            SkillPages(store: workspace.skills, page: page, talk: talk) { path.leave(page) }
         case .timers:
             TimersPage(store: workspace.timers)
         case .notifications:

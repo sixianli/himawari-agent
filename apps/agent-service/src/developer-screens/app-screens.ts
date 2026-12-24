@@ -49,6 +49,12 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   "done-action": "做过的一件事",
   "done-action-batch": "一次交代做过的事",
   "done-action-file": "做过的事里改过的文件",
+  skills: "技能",
+  skill: "一个技能",
+  "skill-text": "技能全文",
+  "skill-file": "技能带的文件",
+  "skill-versions": "技能的版本",
+  "skill-version": "技能的一版改动",
 });
 
 export function appScreenName(screen: string | null): string {

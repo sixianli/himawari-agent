@@ -16,6 +16,7 @@ import {
   type MessageFileV3,
   type MessageMemoryNoticeV3,
   type MessageOptionsV3,
+  type MessageSkillNoticeV3,
   type ThreadBackgroundRounds,
   type ThreadExecutionEventsSubscription,
   type ThreadExecutionStreamEvent,
@@ -97,6 +98,14 @@ export interface ThreadMemoryNoticesPort {
   }): Promise<ReadonlyMap<string, readonly MessageMemoryNoticeV3[]>>;
 }
 
+export interface ThreadSkillNoticesPort {
+  notices(input: {
+    readonly ownerId: string;
+    readonly agentId: string;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly MessageSkillNoticeV3[]>>;
+}
+
 export interface ThreadMessageFilesPort {
   files(input: {
     readonly ownerId: ReturnType<typeof createOwnerId>;
@@ -111,6 +120,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly spokenMessages?: ThreadSpokenMessagesPort;
   readonly memoryNotices?: ThreadMemoryNoticesPort;
+  readonly skillNotices?: ThreadSkillNoticesPort;
   readonly execution?: {
     readState?(input: {
       ownerId: string;
@@ -622,6 +632,13 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map<string, readonly MessageMemoryNoticeV3[]>();
+        const skillNotices = this.#dependencies.skillNotices
+          ? await this.#dependencies.skillNotices.notices({
+              ownerId,
+              agentId,
+              messages: result.messages,
+            })
+          : new Map<string, readonly MessageSkillNoticeV3[]>();
         const rounds = await this.#progress(ownerId, agentId, result.thread, result.runs);
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.detail_snapshot"),
@@ -642,6 +659,7 @@ export class ProductThreadGatewayAdapter
               spoken: spoken.has(message.id),
               files: files.get(message.id) ?? [],
               memoryNotices: memoryNotices.get(message.id) ?? [],
+              skillNotices: skillNotices.get(message.id) ?? [],
             })),
             runs: result.runs.flatMap(({ setAside: _setAside, ...run }) => {
               const progress = rounds.get(run.runId);

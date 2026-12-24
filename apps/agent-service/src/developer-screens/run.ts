@@ -54,6 +54,7 @@ export const MATERIALS: Readonly<Record<string, string>> = {
   time: "时间",
   "memory-snapshot": "记忆清单",
   "memory-changes": "记忆变化",
+  "skill-changes": "技能的变化",
   memory: "找到的记忆",
   "owner-rules": "你定的规则",
   "owner-profile": "用户概况",
