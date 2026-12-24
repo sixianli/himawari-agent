@@ -480,6 +480,8 @@ export const threadMessageSummaryV3Schema = object({
   call: nullable(messageCallV3Schema),
   files: array(messageFileV3Schema),
   memoryNotices: array(messageMemoryNoticeV3Schema),
+  fromChatApp: nullable(boundedString(64)),
+  sentToChatApp: nullable(boundedString(64)),
 });
 
 const displayText: Schema<string> = {

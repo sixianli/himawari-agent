@@ -130,6 +130,7 @@ export interface FoldedOwnerMessage {
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
   readonly viaCall?: true;
+  readonly chatApp?: string;
 }
 
 export interface CarryOwnerWordsInput {

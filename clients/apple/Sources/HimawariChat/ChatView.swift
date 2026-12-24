@@ -1114,7 +1114,12 @@ struct ChatRowView: View, @MainActor Equatable {
         switch message.role {
         case .agent:
             VStack(alignment: .leading, spacing: DesignTokens.Options.afterMessage) {
-                HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                VStack(spacing: DesignTokens.Chat.bubbleGroupGap) {
+                    if let app = message.sentToChatApp {
+                        ChatAppCaption(text: L.format("chat.sent.to.app", app), side: .her)
+                    }
+                    HerBubble(text: text, failed: message.status == .failed, maxWidth: model.herWidth, copyCode: actions.copyCode, codeMenu: actions.codeMenu(message), menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+                }
                 if let ending = message.call?.ending {
                     VoiceCutLine(ending: ending)
                 }
@@ -1138,7 +1143,12 @@ struct ChatRowView: View, @MainActor Equatable {
         case .owner where message.chosenFrom != nil:
             ChosenOptionBubble(text: text, maxWidth: model.ownerWidth, sentAt: BubbleDates.date(message.committedAt))
         case .owner:
-            OwnerBubble(text: text, quote: model.quote, jump: actions.jump, maxWidth: model.ownerWidth, menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+            VStack(spacing: DesignTokens.Chat.bubbleGroupGap) {
+                if let app = message.fromChatApp {
+                    ChatAppCaption(text: L.format("chat.from.app", app), side: .owner)
+                }
+                OwnerBubble(text: text, quote: model.quote, jump: actions.jump, maxWidth: model.ownerWidth, menu: actions.menu(message), selecting: model.selecting, endSelect: actions.endSelect, sentAt: BubbleDates.date(message.committedAt))
+            }
         case .system where !message.files.isEmpty:
             FileChangeNote(message: message, counts: actions.fileChanges, undone: actions.noteUndone, open: actions.openNoteFile)
                 .frame(maxWidth: model.herWidth, alignment: .leading)

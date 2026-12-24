@@ -1,3 +1,4 @@
+export { chatAppProof } from "@himawari-agent/domain";
 export {
   firstProtectedDirectoryEntry,
   firstRejectedPathComponent,
@@ -157,12 +158,7 @@ export {
   EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,
 } from "./services/egress-legend.js";
 export { failureCause } from "./services/failure-cause.js";
-export {
-  judgmentOfEachSchema,
-  judgmentSchema,
-  parseJudgment,
-  parseJudgmentOfEach,
-} from "./services/judgment-answer.js";
+export { parseJudgment } from "./services/judgment-answer.js";
 export {
   ModelEgress,
   type ModelEgressContext,

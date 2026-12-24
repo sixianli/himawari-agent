@@ -43,16 +43,18 @@ def kotoba(folder: Path, threads: int):
     ]
 
 
-def cohere(folder: Path, threads: int):
+def cohere(folder: Path, threads: int, device: str = "cpu"):
     import torch
     from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 
     torch.set_num_threads(threads)
     processor = AutoProcessor.from_pretrained(folder)
-    model = AutoModelForSpeechSeq2Seq.from_pretrained(folder, dtype=torch.float32)
+    dtype = torch.float32 if device == "cpu" else torch.bfloat16
+    model = AutoModelForSpeechSeq2Seq.from_pretrained(folder, dtype=dtype).to(device)
 
     def transcribe(sound: np.ndarray) -> str:
-        asked = processor.apply_transcription_request(sound, language="ja").to(dtype=model.dtype)
+        asked = processor.apply_transcription_request(sound, language="ja")
+        asked = asked.to(device, dtype=model.dtype)
         said = model.generate(**asked)
         parts = asked["audio_chunk_index"]
         return processor.decode(said, skip_special_tokens=True, audio_chunk_index=parts)[0]
@@ -61,6 +63,26 @@ def cohere(folder: Path, threads: int):
 
 
 CANDIDATES = {"haas": haas, "qwen": qwen, "kotoba": kotoba, "cohere": cohere}
+
+
+def phone_clips(folder: Path, clips: list[dict]):
+    for clip in clips:
+        sound, rate = soundfile.read(folder / f"{clip['id']}.wav")
+        sound = np.pad(sound, int(rate * TURN_EDGE_SECONDS))
+        for quality, noise in QUALITIES.items():
+            yield clip, quality, over_the_phone(sound, rate, noise, zlib.crc32(clip["id"].encode()))
+
+
+def answer(clip: dict, quality: str, heard: str, seconds: float) -> dict:
+    return {
+        "id": clip["id"],
+        "source": clip["source"],
+        "quality": quality,
+        "expected": clip["expected"],
+        "heard": heard,
+        "seconds": round(seconds, 3),
+        **compare(clip["expected"], heard),
+    }
 
 
 def summary(answers: list[dict]) -> list[dict]:
@@ -102,25 +124,10 @@ def main() -> None:
     clips = fetch(chosen.clips)
     transcribe = CANDIDATES[chosen.candidate](chosen.model, chosen.threads)
     answers = []
-    for clip in clips:
-        sound, rate = soundfile.read(chosen.clips / f"{clip['id']}.wav")
-        sound = np.pad(sound, int(rate * TURN_EDGE_SECONDS))
-        for quality, noise in QUALITIES.items():
-            heard_sound = over_the_phone(sound, rate, noise, zlib.crc32(clip["id"].encode()))
-            started = time.perf_counter()
-            heard = transcribe(heard_sound)
-            seconds = round(time.perf_counter() - started, 3)
-            answers.append(
-                {
-                    "id": clip["id"],
-                    "source": clip["source"],
-                    "quality": quality,
-                    "expected": clip["expected"],
-                    "heard": heard,
-                    "seconds": seconds,
-                    **compare(clip["expected"], heard),
-                }
-            )
+    for clip, quality, sound in phone_clips(chosen.clips, clips):
+        started = time.perf_counter()
+        heard = transcribe(sound)
+        answers.append(answer(clip, quality, heard, time.perf_counter() - started))
     result = {"candidate": chosen.candidate, "summary": summary(answers), "answers": answers}
     chosen.out.parent.mkdir(parents=True, exist_ok=True)
     chosen.out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")

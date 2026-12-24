@@ -724,6 +724,16 @@ describe("subthreads opened by the main conversation", () => {
     expect(HIMAWARI_IDENTITY).not.toContain("哪怕每件都不难，也每件开一个子线程");
   });
 
+  it("[ADR-0369] keeps one long job in the main conversation, because it now makes way when the user says something else", () => {
+    const open = mainSubthreadDescriptors().find((tool) => tool.name === "subthread_open");
+    const text = open && "description" in open ? open.description : "";
+    expect(text).toContain(
+      "只有一件事的，再长、步骤再多，只要前后相连，都自己从头做到底，不开，用户说“在后台慢慢弄”“别让我等”也一样",
+    );
+    expect(text).not.toContain("跑很多步的，开一个，免得主对话变长");
+    expect(HIMAWARI_IDENTITY).toContain("一件事再长、步骤再多，只要前后相连，也自己从头做到底");
+  });
+
   it("[ADR 0335] tells the model every field the scheduled task tool takes, and which hour moves with the owner", () => {
     const tool = mainSubthreadDescriptors().find((entry) => entry.name === "scheduled_task_create");
     const text = tool && "description" in tool ? tool.description : "";

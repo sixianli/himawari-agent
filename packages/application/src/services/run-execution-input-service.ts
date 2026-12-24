@@ -68,6 +68,7 @@ export interface OwnerMessagePart {
   readonly id: string;
   readonly text: string;
   readonly viaPhoneVoice?: boolean;
+  readonly chatApp?: string;
   readonly viaTalk?: boolean;
   readonly viaCall?: boolean;
   readonly notes?: CallOwnerNotes | null;
@@ -79,12 +80,14 @@ function enclosed(tag: string, attributes: string, text: string): string {
 }
 
 function ownerMessageBlocks(message: OwnerMessagePart): string[] {
-  const { id, text, viaPhoneVoice, viaCall, notes, talkBefore } = message;
+  const { id, text, viaPhoneVoice, chatApp, viaCall, notes, talkBefore } = message;
   const source = viaCall
     ? ` ${VOICE_CALL_SOURCE_ATTRIBUTE}`
     : viaPhoneVoice
       ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}`
-      : "";
+      : chatApp
+        ? ` source="chat-app" app="${chatApp}"`
+        : "";
   return [
     ...(talkBefore?.length
       ? [
@@ -198,14 +201,12 @@ export class RunExecutionInputService {
       runId: input.lease.runId,
       expectedLeaseRevision: input.lease.revision,
       executionLeaseId: input.lease.executionLeaseId,
-      at: this.#options.clock.now(),
     });
     if (
       candidate.ownerId !== lease.ownerId ||
       candidate.agentId !== lease.agentId ||
       candidate.runId !== lease.runId ||
-      lease.releasedAt !== null ||
-      Date.parse(lease.expiresAt) <= Date.parse(this.#options.clock.now())
+      lease.releasedAt !== null
     ) {
       invalid("Run execution input requires the current scoped execution lease");
     }
@@ -396,6 +397,7 @@ export class RunExecutionInputService {
       !source.viaPhoneVoice &&
       !source.viaTalk &&
       !source.viaCall &&
+      !source.chatApp &&
       !source.retryOf
     )
       return undefined;
@@ -404,6 +406,7 @@ export class RunExecutionInputService {
         id: askedId,
         text: await read(source.payloadRef),
         viaPhoneVoice: source.viaPhoneVoice === true,
+        ...(source.chatApp ? { chatApp: source.chatApp } : {}),
         viaTalk: source.viaTalk === true,
         viaCall: source.viaCall === true,
         ...calls.get(askedId),
@@ -414,6 +417,7 @@ export class RunExecutionInputService {
         id: message.messageId,
         text: await read(message.contentRef),
         viaPhoneVoice: message.viaPhoneVoice === true,
+        ...(message.chatApp ? { chatApp: message.chatApp } : {}),
         viaTalk: message.viaTalk === true,
         viaCall: message.viaCall === true,
         ...calls.get(message.messageId),

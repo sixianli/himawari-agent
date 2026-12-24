@@ -18,6 +18,7 @@ import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { text } from "node:stream/consumers";
 import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
@@ -2366,6 +2367,52 @@ for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('o
     expect(existsSync(history)).toBe(false);
   });
 
+  it("says when the service lost authority and why Runs were cut short, without message text", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE runs (id TEXT, status TEXT)");
+db.exec("CREATE TABLE run_coordination_checkpoints (run_id TEXT, diagnostic_code TEXT, updated_at TEXT)");
+const run = db.prepare("INSERT INTO runs VALUES (?, ?)");
+const checkpoint = db.prepare("INSERT INTO run_coordination_checkpoints VALUES (?, ?, ?)");
+run.run("run:a", "failed");
+run.run("run:b", "failed");
+run.run("run:c", "completed");
+checkpoint.run("run:a", "EXECUTION_LEASE_RENEWAL_FAILED", "2026-12-07T00:36:00.000Z");
+checkpoint.run("run:b", "EXECUTION_LEASE_RENEWAL_FAILED", "2026-12-09T00:36:00.000Z");
+checkpoint.run("run:c", null, "2026-12-10T00:36:00.000Z");`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status).toBe(0);
+    const journal = path.join(directory, "journal");
+    writeFileSync(
+      journal,
+      `#!/bin/bash\necho '{"timestamp":"2026-12-07T00:36:10.000Z","component":"agent-service","event":"authority.lost","code":"PRODUCTION_AUTHORITY_LOST","msSinceLastRenewal":32100,"leaseDurationMs":30000}'\necho 'should-not-print'\n`,
+    );
+    chmodSync(journal, 0o755);
+    const { child } = run("diagnose", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+      HIMAWARI_OPS_JOURNALCTL: journal,
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toContain(
+      'OPS_AUTHORITY_LOST since="30 days ago" 2026-12-07T00:36:10.000Z|32100|PRODUCTION_AUTHORITY_LOST;',
+    );
+    expect(child.stdout).toContain(
+      'OPS_RUNS_CUT_SHORT [{"code":"EXECUTION_LEASE_RENEWAL_FAILED","status":"failed","n":2,"first":"2026-12-07T00:36:00.000Z","last":"2026-12-09T00:36:00.000Z"}]',
+    );
+    expect(child.stdout).not.toContain("should-not-print");
+  });
+
   it("counts day summaries, how far each thread is behind, summary failures by day and code and background memory failures by day, work and code, without message text", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
@@ -2660,6 +2707,7 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     "project-github-probe",
     "browser-errands",
     "browser-walk",
+    "speech-probe",
   ])(
     "does not start %s while a deploy, which restarts the computers service and walks the browser itself, holds the lock",
     async (action) => {
@@ -3213,9 +3261,9 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     const directory = temporary();
     const key = "magpie-secret-key-for-probe";
     const seen = [];
-    const judged = [];
     const shapes = [];
     const inline = [];
+    const leveled = [];
     const server = createHttpServer((request, response) => {
       const chunks = [];
       request.on("data", (chunk) => {
@@ -3237,19 +3285,49 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
                 {
                   id: "opencode-go/deepseek-v4.1-flash",
                   native_endpoints: ["/v1/chat/completions", "/v1/messages"],
+                  reasoning_levels: ["low", "max"],
                 },
+                { id: "group/himawari-main", reasoning_levels: ["high"] },
                 { id: "other/model", context_window: 1000 },
               ],
             }),
           );
           return;
         }
-        const parsed = JSON.parse(body);
-        if (parsed.output_config !== undefined) {
-          judged.push(parsed);
+        if (request.url.startsWith("/v1/magpie/route?session=")) {
+          const asked = leveled.find(({ session }) => request.url.endsWith(session));
           response.setHeader("content-type", "application/json");
-          const text = parsed.model.endsWith("haiku-5-5") ? '{"choice":"yes"}' : "Yes, it is blue.";
-          response.end(JSON.stringify({ content: [{ type: "text", text }] }));
+          response.end(JSON.stringify({ route: { model: asked.model, effort: "high" } }));
+          return;
+        }
+        const parsed = JSON.parse(body);
+        if (request.headers["x-magpie-session"] !== undefined) {
+          const { model, thinking, output_config, reasoning_effort } = parsed;
+          leveled.push({
+            session: request.headers["x-magpie-session"],
+            url: request.url,
+            model,
+            thinking,
+            output_config,
+            reasoning_effort,
+          });
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify(
+              request.url === "/v1/messages"
+                ? {
+                    content: [
+                      { type: "thinking", thinking: "12345" },
+                      { type: "text", text: "40" },
+                    ],
+                    usage: { output_tokens: 7 },
+                  }
+                : {
+                    choices: [{ message: { reasoning_content: "123", content: "40" } }],
+                    usage: { completion_tokens: 6 },
+                  },
+            ),
+          );
           return;
         }
         if (parsed.tools !== undefined) {
@@ -3358,13 +3436,6 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
           },
         ],
         secretReferences: [{ ref: "magpie-key", version: "v1", purpose: "model-provider" }],
-        runPolicy: {
-          judgments: {
-            ownerIntent: { modelRef: "magpie:claude-2/claude-haiku-5-5" },
-            outsideEffect: { modelRef: "magpie:claude-2/claude-haiku-5-5" },
-            outboundContent: { modelRef: "magpie:claude-2/claude-sonnet-5-5" },
-          },
-        },
       }),
     );
     const state = path.join(directory, "state");
@@ -3484,25 +3555,228 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
       /OPS_CACHE_PROBE inline_beta_added \{"status":200.*"cache_read_input_tokens":5300.*"called":\["probe_lookup"\]/u,
     );
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE inline_no_beta_added \{"status":400/u);
-    expect(judged.map(({ model }) => model)).toEqual([
-      ...Array(3).fill("claude-2/claude-haiku-5-5"),
-      ...Array(3).fill("claude-2/claude-sonnet-5-5"),
-    ]);
-    expect(
-      result.stdout.match(
-        /judgment \["magpie:claude-2\/claude-haiku-5-5",\{"round":\d,"status":200,"ms":\d+,"shaped":true\}\]/gu,
-      ),
-    ).toHaveLength(3);
-    expect(
-      result.stdout.match(
-        /judgment \["magpie:claude-2\/claude-sonnet-5-5",\{"round":\d,"status":200,"ms":\d+,"shaped":false\}\]/gu,
-      ),
-    ).toHaveLength(3);
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
+    const askedOf = (wanted) =>
+      leveled
+        .filter(({ model }) => model === wanted)
+        .map(({ url, thinking, output_config, reasoning_effort }) => [
+          url,
+          thinking?.budget_tokens ?? thinking?.type ?? null,
+          output_config?.effort ?? reasoning_effort ?? null,
+        ]);
+    expect(askedOf("opencode-go/deepseek-v4.1-flash")).toEqual([
+      ["/v1/messages", "disabled", null],
+      ["/v1/messages", 2048, null],
+      ["/v1/messages", 16384, null],
+      ["/v1/messages", "adaptive", "low"],
+      ["/v1/messages", "adaptive", "max"],
+      ["/v1/chat/completions", null, "none"],
+      ["/v1/chat/completions", null, "low"],
+      ["/v1/chat/completions", null, "max"],
+    ]);
+    expect(askedOf("group/himawari-main")).toEqual([
+      ["/v1/chat/completions", null, "none"],
+      ["/v1/chat/completions", null, "high"],
+    ]);
+    expect(leveled).toHaveLength(10);
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE level \["opencode-go\/deepseek-v4\.1-flash","messages","max",\{"status":200,"ms":\d+,"output":7,"thoughtCharacters":5,"sentEffort":"high","sentModel":"opencode-go\/deepseek-v4\.1-flash"\}\]/u,
+    );
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE level \["group\/himawari-main","chat\/completions","high",\{"status":200,"ms":\d+,"output":6,"thoughtCharacters":3,/u,
+    );
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE shape_reasoning_effort_none \{"status":400.*Extra inputs are not permitted/u,
     );
     expect(result.stdout).not.toContain(key);
+  });
+
+  const PLAN_KEY = "plan-key-that-must-not-print";
+  const GATEWAY_KEY = "gateway-key-that-must-not-print";
+
+  async function judgeHost(directory, { judgments, silent = [] }) {
+    const asked = [];
+    const server = createHttpServer(async (request, response) => {
+      const { model, questions } = JSON.parse(await text(request));
+      asked.push({ url: request.url, key: request.headers.authorization, model });
+      response.statusCode = silent.includes(model) ? 404 : 200;
+      response.setHeader("content-type", "application/json");
+      response.end(
+        JSON.stringify(
+          silent.includes(model)
+            ? { error: { message: "model_not_found" } }
+            : {
+                answers: Object.fromEntries(
+                  Object.keys(questions).map((id) => [
+                    id,
+                    {
+                      type: "choice",
+                      choice: "yes",
+                      confidence: 0.9,
+                      probabilities: { yes: 0.95, no: 0.05 },
+                    },
+                  ]),
+                ),
+              },
+        ),
+      );
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const config = path.join(directory, "config.json");
+    writeFileSync(
+      config,
+      JSON.stringify({
+        modelDescriptors: [
+          {
+            ref: "main",
+            role: "primary",
+            provider: "magpie",
+            baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
+            secretRef: "magpie-key",
+          },
+        ],
+        secretReferences: [{ ref: "magpie-key", version: "v1", purpose: "model-provider" }],
+        runPolicy: { judgments },
+      }),
+    );
+    const state = path.join(directory, "state");
+    mkdirSync(path.join(state, "state/secrets"), { recursive: true });
+    writeFileSync(path.join(state, "state/secrets/magpie-key.v1"), `${GATEWAY_KEY}\n`);
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(runuser, `#!/bin/bash\nshift 3\nexec "$@"\n`);
+    chmodSync(runuser, 0o755);
+    return {
+      asked,
+      close: () => server.close(),
+      environment: {
+        HIMAWARI_OPS_RUNUSER: runuser,
+        HIMAWARI_OPS_CONFIG: config,
+        HIMAWARI_OPS_STATE_ROOT: state,
+      },
+    };
+  }
+
+  function magpieOnTheHost(directory, held) {
+    const providers = path.join(directory, "providers.json");
+    const calls = path.join(directory, "magpie-calls");
+    writeFileSync(providers, JSON.stringify(held));
+    const magpie = path.join(directory, "magpie");
+    writeFileSync(
+      magpie,
+      `#!${process.execPath}
+const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+const [, verb, ...rest] = process.argv.slice(2);
+const file = ${JSON.stringify(providers)};
+const held = JSON.parse(readFileSync(file, "utf8"));
+appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");
+if (verb === "add") held[rest[0]] = { settings: rest.slice(1), keys: [] };
+else if (verb === "keys" && rest[1] === "add") held[rest[0]].keys.push(...readFileSync(0, "utf8").split("\\n").filter(Boolean));
+else if (verb === "keys") process.stdout.write((held[rest[0]]?.keys ?? []).map((key) => key + "\\n").join(""));
+else if (!held[verb]) process.exit(1);
+writeFileSync(file, JSON.stringify(held));
+`,
+    );
+    chmodSync(magpie, 0o755);
+    const systemctl = path.join(directory, "systemctl-with-magpie");
+    writeFileSync(
+      systemctl,
+      `#!/bin/bash\ncase "$*" in\n  *ExecStart*) echo "ExecStart={ path=${magpie} ; argv[]=${magpie} serve ; }" ;;\n  *User*) echo "User=$(id -un)" ;;\n  *) echo "Environment=" ;;\nesac\n`,
+    );
+    chmodSync(systemctl, 0o755);
+    return {
+      environment: {
+        HIMAWARI_OPS_SYSTEMCTL: systemctl,
+        HIMAWARI_OPS_MIRROR: mirrorOfMain(directory),
+      },
+      held: () => JSON.parse(readFileSync(providers, "utf8")),
+      calls: () => readFileSync(calls, "utf8"),
+    };
+  }
+
+  const JUDGED_BY = (...models) =>
+    Object.fromEntries(
+      models.map((model, index) => [`kind${index}`, { modelRef: `magpie:${model}` }]),
+    );
+
+  it("[I-261224-r0w5] asks each model production uses to judge once, and passes when all answer", async () => {
+    const directory = temporary();
+    const host = await judgeHost(directory, { judgments: JUDGED_BY("jev/a", "jev/a", "jev/b") });
+    const { status, stdout, stderr } = await runAsync("judge-check", directory, host.environment);
+    host.close();
+    expect(stderr).toBe("");
+    expect(status).toBe(0);
+    expect(host.asked).toEqual(
+      ["jev/a", "jev/b"].map((model) => ({
+        url: "/v1/systemone",
+        key: `Bearer ${GATEWAY_KEY}`,
+        model,
+      })),
+    );
+    expect(stdout.match(/^OPS_JUDGE \["magpie:jev\/[ab]",.*"answered":true/gmu)).toHaveLength(2);
+    expect(stdout).not.toContain(GATEWAY_KEY);
+  });
+
+  it("[I-261224-r0w5] REVERSE: fails when a judging model is gone from the gateway", async () => {
+    const directory = temporary();
+    const host = await judgeHost(directory, {
+      judgments: JUDGED_BY("claude-2/gone", "jev/b"),
+      silent: ["claude-2/gone"],
+    });
+    const { status, stdout, stderr } = await runAsync("judge-check", directory, host.environment);
+    host.close();
+    expect(status).toBe(69);
+    expect(stderr).toContain("OPS_REFUSED JUDGE_SILENT");
+    expect(stdout.match(/"magpie:claude-2\/gone",.*"status":404.*"answered":false/gu)).toHaveLength(
+      3,
+    );
+    expect(stdout).toMatch(/"magpie:jev\/b",.*"answered":true/u);
+  });
+
+  it("gives Magpie the judge with the plan's own key, once, and never shows the key", async () => {
+    const directory = temporary();
+    const host = await judgeHost(directory, { judgments: {} });
+    const magpie = magpieOnTheHost(directory, { "opencode-go": { keys: [PLAN_KEY] } });
+    const environment = { ...host.environment, ...magpie.environment };
+    const first = await runAsync("judge-install", directory, environment);
+    const again = await runAsync("judge-install", directory, environment);
+    host.close();
+    expect(first.stderr).toBe("");
+    expect([first.status, again.status]).toEqual([0, 0]);
+    const { judgments } = JSON.parse(
+      readFileSync(
+        path.join(operations, "../delivery-mode/instances/andy-production.json"),
+        "utf8",
+      ),
+    ).configTargets;
+    const models = [
+      ...new Set(Object.values(judgments).map(({ modelRef }) => modelRef.split("/").at(-1))),
+    ];
+    expect(magpie.held().jev).toEqual({
+      settings: [
+        "decide=https://opencode.ai/inference/go/systemone/v1",
+        `models=${models.join(",")}`,
+      ],
+      keys: [PLAN_KEY],
+    });
+    expect(first.stdout).toContain(`OPS_JUDGE_PROVIDER state=added models=${models.join(",")}`);
+    expect(again.stdout).toContain("OPS_JUDGE_PROVIDER state=already_there");
+    expect(again.stdout).toContain("OPS_JUDGE_PROVIDER keys=1");
+    for (const shown of [first.stdout, again.stdout, first.stderr, again.stderr, magpie.calls()])
+      expect(shown).not.toContain(PLAN_KEY);
+  });
+
+  it("REVERSE: does not go on when Magpie holds no key for the plan", async () => {
+    const directory = temporary();
+    const host = await judgeHost(directory, { judgments: {} });
+    const magpie = magpieOnTheHost(directory, {});
+    const { status, stderr } = await runAsync("judge-install", directory, {
+      ...host.environment,
+      ...magpie.environment,
+    });
+    host.close();
+    expect(status).toBe(70);
+    expect(stderr).toContain("OPS_REFUSED JUDGE_PLAN_KEY_MISSING");
+    expect(host.asked).toEqual([]);
   });
 
   it("refuses the connection probe when the server's node is missing", () => {

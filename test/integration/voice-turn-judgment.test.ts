@@ -2,7 +2,6 @@ import { type JudgmentFailure, VoiceTurnJudgment } from "@himawari-agent/applica
 import { VOICE_TURN_QUESTION } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  DECLINES,
   HANGS_UP,
   type JudgmentService,
   startJudgmentService,
@@ -52,7 +51,7 @@ describe("[ADR-0365] whether a sentence in a call still has to reach the main co
 
   it.each([
     { choice: "hand_over", confidence: 99, needsBrain: true },
-    { choice: "hand_over", confidence: 10, needsBrain: true },
+    { choice: "hand_over", confidence: 51, needsBrain: true },
     { choice: "only_chat", confidence: 79, needsBrain: true },
     { choice: "only_chat", confidence: 80, needsBrain: false },
   ])(
@@ -66,7 +65,6 @@ describe("[ADR-0365] whether a sentence in a call still has to reach the main co
   it.each([
     { name: "refused", answer: null, code: "REFUSED" },
     { name: "cut off", answer: HANGS_UP, code: "UNREACHABLE" },
-    { name: "declined", answer: DECLINES, code: "DECLINED" },
     { name: "late", answer: undefined, code: "TIMED_OUT" },
     {
       name: "about something else",

@@ -569,7 +569,6 @@ def mailbox_target(target):
 JUDGMENT_KINDS_SOURCE = REPO / 'packages/application/src/ports/judgment.ts'
 JUDGMENT_SETTINGS = {
     'modelRef': lambda value: isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}', value),
-    'reasonFirst': lambda value: type(value) is bool,
     'minConfidence': lambda value: type(value) is int and 0 <= value <= 1000,
     'timeoutMs': lambda value: type(value) is int and 500 <= value <= 60000,
 }

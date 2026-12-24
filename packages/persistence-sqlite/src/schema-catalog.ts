@@ -1203,6 +1203,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with the mail",
   ),
   entry(
+    "own_mail_reads",
+    "OwnMailboxStorePort",
+    "one row per mail and run in which Himawari opened the full text of that mail, so a letter the owner sent does not count as answered by a run that never opened it",
+    "metadata_only",
+    "cascade with the mail",
+  ),
+  entry(
     "own_mail_names",
     "OwnMailboxStorePort",
     "present when the owner chose the name that ends a mail Himawari writes, instead of the name it already calls the owner by",
@@ -1817,6 +1824,34 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "one row per app the owner connected through its remote MCP server (for example GitHub): the connection name, whether it is connected or needs the owner to sign in again, and when it was connected; the OAuth tokens live only in a protected payload",
     "payload_reference",
     "removed with its payload when the owner disconnects the app",
+  ),
+  entry(
+    "chat_app_connections",
+    "ChatAppStorePort",
+    "one row per chat app (WeChat, LINE) the owner talks to Himawari through: whether it waits for the owner's first message, is connected or needs to be connected again; credentials, the bound account and the read position live only in one protected payload",
+    "payload_reference",
+    "removed with its payload when the owner disconnects the chat app",
+  ),
+  entry(
+    "chat_app_messages",
+    "ChatAppStorePort",
+    "one row per message the bound owner sent from a chat app: the app's own message id for deduplication and withdrawal, and which thread message and run it became; the original content is a protected payload removed once the turn is answered; messages from anyone else never reach this table",
+    "payload_reference",
+    "cascade with the thread message, the run, Owner or Agent deletion",
+  ),
+  entry(
+    "chat_app_turns",
+    "ChatAppStorePort",
+    "one row per run whose answer goes back to a chat app instead of an app notification",
+    "metadata_only",
+    "cascade with the run, Owner or Agent deletion",
+  ),
+  entry(
+    "chat_app_deliveries",
+    "ChatAppStorePort",
+    "what was sent back to the chat app for a turn (answer, still working, needs approval, run failed) and whether it arrived",
+    "metadata_only",
+    "cascade with the chat app turn",
   ),
   entry(
     "app_connection_apps",

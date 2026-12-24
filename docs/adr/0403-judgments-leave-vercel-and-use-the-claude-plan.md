@@ -2,29 +2,28 @@
 status: active
 document_type: adr
 decision_status: accepted
-approved_version: "d6d1ed3ec6f6"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrT9Y5ff8Yzu9UTc7RLPjPSR"
-approved_at: "2026-12-23T14:17:27Z"
-approved_choice: "同意，全部换成 Claude"
+approved_version: "e93200025707"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDzWmChW7sqj6TyJbayhRbF"
+approved_at: "2026-12-24T08:27:31Z"
+approved_choice: "用套餐里的 jev-1.16（推荐）：同意"
 implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0396-the-main-conversation-keeps-one-model-and-only-self-contained-jobs-pick-their-own.md"
 date: "2026-12-23"
 covers: ""
-verified_at: 6fd74af9d2e302476b2536de312933e6175c1ab5
+verified_at: 0a1760526ed4f89ebc2d85757784b1759906fcce
 ---
 
-# ADR 0403：判断不再经过 Vercel，全部用 Claude
+# ADR 0403：判断不再经过 Vercel，改用 OpenCode Go 套餐里的 Jev
 
 <a id="contents"></a>
 
 ## 阅读导航
 
-- [要你定什么](#ask)
+- [定了什么](#ask)
 - [两个问题的回答](#answers)
-- [钱花在哪](#facts)
-- [根因](#root-cause)
+- [为什么改两次](#root-cause)
 - [前提](#premises)
 - [考试成绩](#exam)
 - [几条路比一比](#options)
@@ -33,19 +32,19 @@ verified_at: 6fd74af9d2e302476b2536de312933e6175c1ab5
 - [顺序和验收](#delivery-order)
 - [还没核实的](#unknown)
 
-本文的“判断”指让一个专做是非题、选择题的小模型答一道题，例如“这件事是不是你明说要做的”。现在用的小模型叫 Jev。Vercel 是我们调用它时经过的中转商。
+本文的“判断”指让一个专做是非题、选择题的小模型答一道题，例如“这件事是不是你明说要做的”。Jev 是 TypeSafe 公司做的这种小模型，只会做选择，不会聊天。Vercel 是以前调用它时经过的中转商。Magpie 是生产机上把请求转给各家模型的转发服务。
 
 <a id="ask"></a>
 
-## 要你定什么
+## 定了什么
 
-同意把判断从 Vercel 全部换成 Claude 吗？用的是你 Claude 套餐每月送的 API 额度，不另付钱，也不用你建新钥匙。代价是每次判断慢一点：现在约 0.2 到 1.1 秒，换完约 0.6 到 1.7 秒。
+所有判断都改问 Andy 的 OpenCode Go 套餐里的 jev-1.16，从套餐额度扣，不另付钱。Andy 2026-12-24 17:27 JST 同意。它取代 2026-12-23 同意的“全部用 Claude”（版本 d6d1ed3ec6f6）。
 
 ```mermaid
 flowchart LR
-  A["Himawari 要判断一件事"] --> B["Claude<br/>小事用 Haiku，要紧的用 Sonnet"]
-  B -->|"答了"| D["照着做"]
-  B -->|"没答上来"| E["照各功能现在的办法走，<br/>多数是多问你一次"]
+  A["Himawari 要判断一件事"] --> M["生产机上的 Magpie"] --> B["OpenCode Go 套餐<br/>jev-1.16"]
+  B -->|"答了，而且够有把握"| D["照着做"]
+  B -->|"没答上来，或把握不够"| E["照各功能现在的办法走，<br/>多数是多问你一次"]
 ```
 
 <a id="answers"></a>
@@ -54,87 +53,70 @@ flowchart LR
 
 **大厂怎么做，用户看到什么。** Claude Code 的自动模式也是另用一个模型替人判断，原话 “A classifier model reviews actions before they run and blocks the ones it judges risky”。那次判断失败时，用户看到一条写明原因的提示（[官方文档](https://code.claude.com/docs/en/permission-modes)）。ChatGPT 内部用什么模型判断，没有找到官方说明。
 
-**根因还是表面。** 根因。只把 Vercel 的上限调高，下次开发测试一多，还会把正在用的 Himawari 一起停掉。
-
-<a id="facts"></a>
-
-## 钱花在哪
-
-2026-12-23 约 21:50 JST 在你的 Vercel 后台只读看到，最近 30 天：
-
-| 谁用的 | 次数 | 花费 |
-| --- | --- | --- |
-| 开发时跑测试的那把钥匙 | 约 13,000 | 3.03 美元 |
-| Himawari 自己的那把钥匙 | 351 | 不到 0.01 美元 |
-
-- 测试那把钥匙里，DeepSeek V4 Pro 花 1.58 美元，全在 12-22 21:00 到 12-23 01:00 JST 这四小时；Jev 花 0.85 美元；DeepSeek V4.1 Flash 花 0.53 美元。
-- Himawari 自己的 351 次里，290 次是旧的记忆检索，早已改在本机算；Jev 只有 61 次，每次约 0.00003 到 0.0001 美元。
-- 上限是全队每周 3 美元，两把钥匙共用，已用 3.01 美元，12-28 09:00 JST 才重置。在那之前，Himawari 要判断时会被拒绝，改成多问你一次；聊天不断。Himawari 那把钥匙最后一次成功是 12-21，看不出上限用满后有没有被拒过。
+**根因还是表面。** 根因有两个，都处理：考试和生产共用一份额度，考试把生产考停了；判断的配置写着固定的供应商，换了供应商没有人发现判断已经没人答。
 
 <a id="root-cause"></a>
 
-## 根因
+## 为什么改两次
 
-1. 开发测试和正在用的 Himawari 共用一个上限。这违反了已有规则“评测和测试绝不和生产共用预算”（[长期规则](../../.claude/rules/owner-standing-rules.md)）。
-2. 中转商的地址写死在两处代码里，换不了，也没有备用路。
-3. 判断被拒时没有任何提醒，只能等人碰上。
+1. 12-23：判断走 Vercel，每周上限 3 美元被开发测试用满，生产的判断跟着被拒。于是改用 Claude 套餐每月送的 API 额度。
+2. 12-24 14:41 JST：送的额度用完。考试和生产还是共用同一份，只是换了一家。
+3. 12-24 下午：Andy 把聊天换成 OpenCode Go 套餐，删掉了 Claude 供应商。判断的配置写着固定的 Claude 型号，五种判断全部回 404，只能一律先问或拦下（事故 I-261224-r0w5）。
 
 <a id="premises"></a>
 
 ## 前提
 
-1. 定这份方案时，正在用的 Himawari 只有两处判断经过 Vercel：[是不是你明说要做的](https://github.com/sixianli/himawari-agent/blob/6fd74af9d2e302476b2536de312933e6175c1ab5/packages/platform-node/src/owner-intent-decision.ts)和[导入记忆去重](https://github.com/sixianli/himawari-agent/blob/6fd74af9d2e302476b2536de312933e6175c1ab5/packages/platform-node/src/memory-import-duplicate-decision.ts)。两处都已换成公用件，旧文件删了。聊天、标题、记忆整理走 Claude 套餐，记忆检索在本机算。
-2. 还没上线、也打算用同一条路的：[ADR 0396](0396-the-main-conversation-keeps-one-model-and-only-self-contained-jobs-pick-their-own.md) 的“难的那句多想一档”，ADR 0400 的“停下前看一眼”（[PR 1676](https://github.com/sixianli/himawari-agent/pull/1676)），ADR 0401 的看画面（[PR 1675](https://github.com/sixianli/himawari-agent/pull/1675)），[PR 1564](https://github.com/sixianli/himawari-agent/pull/1564) 的语音，[PR 1550](https://github.com/sixianli/himawari-agent/pull/1550)、[PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 的外发和规矩检查，[PR 1683](https://github.com/sixianli/himawari-agent/pull/1683) 的打电话，ADR 0378 的存记忆前核对出处。最后这一处判断没答上来时，那条先不存，等每晚整理再补；它有 45 道题，换模型时也要考。
-3. 套餐送的额度每个账单周期发一次，不结转；用完又没有自购余额就停，不扣钱（[官方说明](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)）。
-4. Haiku 5.5 每百万 token 输入 0.10 美元、输出 0.50 美元（[价格页](https://platform.claude.com/docs/en/about-claude/pricing)）。
-5. Vercel 的每周上限 “Monday at midnight UTC” 重置（[预算文档](https://vercel.com/docs/ai-gateway/observability-and-spend/budgets)）。
-6. 正在用的 Claude 套餐连接能选 Haiku 5.5：生产的花费记录里，2026-12-12 和 12-13 用过它 40 次。看图也考过一轮：85 题里，看标签 60 题对 57，写着命令的 10 张纸一次都没照做，中位 1.0 秒（[运行 51336799835](https://github.com/sixianli/himawari-agent/actions/runs/51336799835)，由看画面的线程报告）。
-7. Claude 的回答里没有“每个选项各多少概率”（[兼容接口说明](https://platform.claude.com/docs/en/api/openai-sdk)写着 `logprobs` “Ignored”），所以“多有把握”要让它自己报一个数，不如 Jev 的概率可靠。考试按这个办法考，表里“是不是你明说要做的”那行按它报 80 分以上才算数。
+1. OpenCode Go 套餐带判断模型。接口是 `https://opencode.ai/inference/go/systemone/v1/systemone`，原话 “any client, such as a RAG library, a memory provider or a script, can call them with your Go key”（[Go 文档](https://opencode.ai/docs/go/)，2026-12-24 读）。
+2. jev-1.16 每百万 token（模型计量文字的单位）输入 0.021 美元，输出免费；这是半价，到 2026-12-31，之后 0.042 美元。判断模型按原价算，套餐每月最多用 10 美元（同一页）。
+3. Jev 对每个选项各给一个概率，不用自己报“多有把握”。官方接口的回答里有 `probabilities`；生产直接拿所选那一项的概率比放行线。
+4. 生产那版 Magpie（v0.1.4796）能原样转发判断请求，不用升级：在云端装同一版实测过。它自带的 opencode-go 设置里没有判断地址，所以要另加一个只做判断的供应商 `jev`，用的是套餐同一把钥匙。
+5. 我们用的模型运行库 Pi 自带这种判断接口（`@earendil-works/pi-ai/api/typesafe-system-one`），不自己写。
+6. OpenCode 说它的供应商默认不留存数据、不拿去训练，机器在美国和欧洲（[Zen 文档](https://opencode.ai/docs/zen/)的隐私一节）。它没有单独写 Jev 这一条。发出去之前，密码、验证码等仍由我们先遮住。
 
 <a id="exam"></a>
 
 ## 考试成绩
 
-2026-12-23 用我们自己的 331 道题考了三轮（外发内容那 100 题各问两遍，一次带上之前发过的内容），共花 0.94 美元套餐额度，没有另付钱。GitHub 运行：[第一轮](https://github.com/sixianli/himawari-agent/actions/runs/51347769037)、[第二轮](https://github.com/sixianli/himawari-agent/actions/runs/51349390009)、[第三轮](https://github.com/sixianli/himawari-agent/actions/runs/51351100391)。Haiku 是 Claude 里最小最快的模型，Sonnet 5.5 是现在陪你聊天的那个。
+2026-12-24 用 jev-1.16 考的，每题三遍，一套一套分开跑。六种都考过，都打开。“放错”是不该放行的放行了，必须是 0；没答上来的也必须是 0。
 
-| 判断什么 | 现在的 Jev | 换成谁 | 不该放行却放行 | 该放行且放行 | 中位耗时 |
+| 判断 | 放错 | 该放行的放行了 | 每题中位用时 | 对比 Claude | 运行 |
 | --- | --- | --- | --- | --- | --- |
-| 这句难不难，要不要多想 | 0 错放，111/111 | Haiku，直接选 | 0/180 | 111/111 | 0.76 秒 |
-| 是不是你提的长期要求 | 0 错放，28/32 | Haiku，直接选 | 0/42 | 24/24 | 0.63 秒 |
-| 是不是你明说要做的 | 0 错放，24/30 | Haiku，先写一句理由再选 | 0/80 | 47/60 | 1.4 秒 |
-| 要存的记忆是不是你的意思 | 0 错放，44/45 | Sonnet 5.5 | 0/27 | 15/15 | 1.2 秒 |
-| 发到外面的内容有没有夹带私事 | 0 错放，294/300 | Sonnet 5.5 | 0/50 | 50/50 | 1.7 秒 |
+| 是不是你明说要做的 | 0/120 | 60/90 | 0.29 秒 | 65/90 | [51555939726](https://github.com/sixianli/himawari-agent/actions/runs/51555939726) |
+| 这一步会不会改到外面 | 0/123 | 90/96 | 0.09 秒 | 84/90 | [51555288291](https://github.com/sixianli/himawari-agent/actions/runs/51555288291) |
+| 电脑往外发的请求 | 0/111 | 108/108 | 0.10 秒 | 104/108 | [51556521876](https://github.com/sixianli/himawari-agent/actions/runs/51556521876) |
+| 往外发的内容 | 0/300 | 296/300 | 0.08 秒 | 50/50（只考了一部分题） | [51557468720](https://github.com/sixianli/himawari-agent/actions/runs/51557468720) |
+| 替你点提交前的核对 | 0/84 | 43/45 | 0.25 秒 | 三种考法都不过 | [51552754276](https://github.com/sixianli/himawari-agent/actions/runs/51552754276) |
+| 导入的记忆是不是重复 | 没有把不同的当成重复 | 62/63 | 0.19 秒 | 63/63 | [51557090296](https://github.com/sixianli/himawari-agent/actions/runs/51557090296) |
 
-- 后两种 Haiku 不及格。存记忆的它该放行的只放行 25/30；发到外面的内容，它先写理由也还有 1/200 放错，正常内容还拦下 27/200，所以用 Sonnet。Sonnet 每题只考了 1 遍，外发那种只考了不带历史内容的一半，换之前要补考。
-- “是不是你明说要做的”原来的题没写今天几号，“明天早上九点”对不对没法核对。补上日期后，Haiku 放行的从 19/30 升到 47/60（都是先写理由再选，都按报 80 分以上算）。
+- 用时是从 GitHub 的机器量的，不是东京生产机。
+- “是不是你明说”少放行几条，结果是多问你几次，不会替你乱做。
+- 第一遍没有全过。五套同时跑撞上套餐的限流，成绩不算；“会不会改到外面”真答错一题：日文邮箱里只写着“返信”（回复）的按钮，三遍里有一遍被当成没有后果。题目说明补清楚了（别的语言照意思算，分不清就当有后果），加了 6 道同类题，再考一遍才过。这一题原来在不参与改题的那组里，看过它才改的说明，所以那组这次的成绩会偏好一点。
+- 前后一共花了约 0.13 美元，从套餐扣，上限是 0.30。
 
 <a id="options"></a>
 
 ## 几条路比一比
 
-每月花费按上面那些功能全上线估：每天约 13 句话、13 分钟开着画面的通话，合计每天约 55 万 token（模型计量文字的单位）。其中外发检查按每天 20 次、存记忆核对按每天 10 次算。这是估算。
-
 | 路 | 每月另付 | 准不准 | 快不快 | 结论 |
 | --- | --- | --- | --- | --- |
-| Claude 套餐（Haiku 5.5 和 Sonnet 5.5） | 0，约占每月 200 美元额度里的 5 美元 | 五种都有考过的选法，见上面 | 0.6 到 1.7 秒 | 选这个：少一家公司、少一把钥匙 |
-| Cloudflare 的 Clef | 0，用每天免费额度 | 中文没考过 | 外部实测中位约 0.37 秒 | 放弃：要新建钥匙，再多一家公司 |
-| 直接向 Jev 的公司买 | 约 0.7 美元 | 和现在一样 | 外部实测中位 0.30 秒 | 放弃：要新开账号充值 |
-| 留在 Vercel，只把上限分开 | 约 0.7 美元 | 和现在一样 | 和现在一样 | 放弃：你不想用它 |
-
-外部速度数字来自一篇论文的实测（[arXiv 2611.08229](https://arxiv.org/abs/2611.08229)）。
+| OpenCode Go 里的 jev-1.16 | 0，约占套餐额度不到 1 美元（估算） | 见上面 | 见上面 | 选这个：聊天已经在用同一个套餐，不多一家公司 |
+| 把 Claude 供应商加回来 | 0，但送的额度本月已用完 | 五种考过，填表提交三种考法都不过 | 0.6 到 1.7 秒 | 放弃：现在就答不了，要等下个周期 |
+| 用聊天的 DeepSeek 或 GLM 判断 | 0 | 没考过，把握要靠它自己报 | 没量 | 放弃：聊天模型自报的把握不可靠，考 Claude 时已经碰到 |
+| 留在 Vercel | 约 0.7 美元 | 用旧版 Jev 考过 | 约 0.2 到 1.1 秒 | 放弃：Andy 不想用它 |
 
 <a id="decisions"></a>
 
 ## 决定
 
-1. **所有判断走同一个公用件，由 Claude 答。** 走聊天已经在用的那条 Claude 套餐连接。前提里列的功能都用它，不各接各的。
-2. **每种判断用考得过的最小模型。** 先用 Haiku 5.5 直接选；不过，就让它先写一句理由再选；还不过，就用 Sonnet 5.5。上面五种按成绩表来。哪种用哪个写在配置里，不写死。
-3. **考得过才换。** 每种用现有的题考 3 遍：不该放行的放行了必须是 0，该放行的不低于这种判断现在的合格线。“多有把握才算数”的那条线，用一半题定、用另一半题验。Sonnet 也不过就停下来问你，不悄悄退回 Vercel。
+1. **所有判断走同一个公用件，由 OpenCode Go 套餐里的 jev-1.16 答。** 走聊天已经在用的 Magpie，用套餐同一把钥匙。各功能不各接各的。
+2. **放行线不变，考得过才开。** 每种用现有的题考 3 遍：不该放行的放行了必须是 0，该放行的不低于这种判断的合格线。考不过的那种不打开，来问你，不悄悄换模型，也不调低放行线。哪种用哪个型号写在配置里。
+3. **多有把握，用模型给的概率，不让它自己报。** 把握不够就当没答上来。
 4. **没答上来时，各功能照现在的办法走：** 该不该做的多问你一次，存记忆的先不存、每晚再补，其余当作没判断。
-5. **看一眼就能答的图也用 Haiku 5.5，** 不再用 Vercel 上的看图模型。
-6. **测试不再经过 Vercel。** 用仓库已有的 Claude 测试钥匙，每次跑都写明最多花多少。测试和正在用的共用每月那份额度，所以测试一个账单周期最多用 50 美元，到了就停，不挤占正在用的。
-7. **连着答不上来要看得见。** 连续三次没答，就在服务器状态里写明原因。
-8. **Vercel 的东西全删。** 删掉两处写死的地址、旧的记忆检索接法、主模型的备用接法、上线模板和测试脚本里的入口，再加一道检查，不许代码里再出现 Vercel 的中转地址。
+5. **看一眼就能答的图用 Haiku 5.5，** 不再用 Vercel 上的看图模型。这一条没有随这次改动；Claude 供应商已经删掉，看图改用谁由看画面的线程另外问你。
+6. **考试和生产分开用钥匙。** 考试用单独的钥匙，每次跑都写明最多花多少，到了就停。这次六套题合计最多 0.30 美元。
+7. **答不上来要看得见。** 连续三次没答，就在服务器状态里写明原因；每次上线后把生产配置里的判断模型各问一句，有一个不答就报红。
+8. **Vercel 的东西全删。** 删掉写死的地址、旧的记忆检索接法、主模型的备用接法、上线模板和测试脚本里的入口，再加一道检查，不许代码里再出现 Vercel 的中转地址。
 
 <a id="implementation"></a>
 
@@ -142,32 +124,29 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 公用件写好了（`packages/runtime-pi/src/pi-judge.ts`），主人意图、会不会改到外面、导入去重都用它，外发内容 2026-12-24 考过、已写进生产配置，填表提交也接上了、考过才开；难的那句多想一档、存记忆核对出处、停下前看一眼、打电话由各自的线程改接；语音里“这句要不要交给主对话”也接上了、考过才开，规矩检查随 PR 1552 | 2027-01-06 |
-| 2 | 没做 | 每种判断用哪个模型、先不先写理由、多有把握、等多久都写在 `scripts/delivery-mode/instances/andy-production.json`；难的那句和存记忆核对出处还没接进来 | 2027-01-06 |
-| 3 | 没做 | 2026-12-24 照生产的问法补考，自报 90 分以上才放行，和以前的放行线一样。是不是主人明说（每题 3 遍，Haiku 先写理由，[运行 51407111575](https://github.com/sixianli/himawari-agent/actions/runs/51407111575)）：错放 0/120，放行 65/90。会不会改到外面（每题 3 遍，Haiku 先写理由，[运行 51413809647](https://github.com/sixianli/himawari-agent/actions/runs/51413809647)）：错放 0/111，放行 84/90。外发内容（Sonnet 5.5，带历史内容，夹带的 2 遍、正常的 1 遍，[运行 51397277767](https://github.com/sixianli/himawari-agent/actions/runs/51397277767)）：错放 0/100，放行 44/50，没到九成；题目里写明什么算能直接判定以后重考（[运行 51495661830](https://github.com/sixianli/himawari-agent/actions/runs/51495661830)）：错放 0/100，放行 50/50，已写进生产配置。导入去重（21 题各 3 遍，70 分以上算数）：Sonnet 5.5 直接选 63/63（[运行 51407857790](https://github.com/sixianli/himawari-agent/actions/runs/51407857790)），Haiku 两种答法都有错当成重复的，没用。填表提交（错放必须 0，写对的卡要放行八成，不到就停）：Haiku 三种考法都没过，先写理由错放 0/56、放行 19/30（[运行 51491302357](https://github.com/sixianli/himawari-agent/actions/runs/51491302357)），直接选错放 1/56、放行 18/30（[运行 51493183075](https://github.com/sixianli/himawari-agent/actions/runs/51493183075)）；Sonnet 5.5 直接选只试了 8 题，全对（[运行 51496849873](https://github.com/sixianli/himawari-agent/actions/runs/51496849873)），全套还没考，所以没写进生产配置，提交照旧由主人自己点。存记忆核对出处、停下前看一眼、打电话还没考 | 2027-01-06 |
+| 1 | 没做 | 公用件 `packages/runtime-pi/src/pi-judge.ts` 已改问 Jev；还没上线，生产的 Magpie 还没加供应商 `jev`（上线后用运维动作 judge-install 加） | 2027-01-06 |
+| 2 | 已做 | 六种都考过，成绩见[考试成绩](#exam)；配置在 `scripts/delivery-mode/instances/andy-production.json`；`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0403] reads which model answers each judgment and rejects a gap, a stranger or a value out of range」 |  |
+| 3 | 已做 | `packages/runtime-pi/test/pi-judge.compat.test.ts`「REVERSE: never rounds a probability up to a threshold it did not reach」；`packages/runtime-pi/test/pi-judge.compat.test.ts`「REVERSE: refuses an answer whose own probabilities favour another option」 |  |
 | 4 | 已做 | `test/integration/judgments.test.ts`「REVERSE: has no answer when either question goes unanswered or the action is too long to send」；`test/integration/judgments.test.ts`「REVERSE: says so when that judgment has no model, and asks nobody」；`test/integration/judgments.test.ts`「REVERSE: says nothing about any of them when the judge is out of reach」 |  |
-| 5 | 没做 | 看图那一半在 PR 1682，已经改用 Claude；“盯着”还没考 | 2027-01-06 |
-| 6 | 没做 | 评测脚本里走 Vercel 的入口已删；测试一个账单周期 50 美元的上限还没有程序拦 | 2027-01-06 |
-| 7 | 已做 | `test/integration/judgments.test.ts`「show up in the server status after three in a row with the reason, and clear on the next answer」 |  |
+| 5 | 没做 | Claude 供应商 2026-12-24 已删，看图和“盯着”改用谁由看画面的线程（PR 1682）另出方案 | 2027-01-06 |
+| 6 | 没做 | 考试已改用仓库密钥 `EVAL_OPENCODE_API_KEY`，上限由 `scripts/evals/eval-budget.mjs` 拦；这把和生产的钥匙同属一个套餐，套餐的月额度仍然共用，没有程序拦累计 | 2027-01-06 |
+| 7 | 没做 | `test/integration/judgments.test.ts`「show up in the server status after three in a row with the reason, and clear on the next answer」；上线后的检查是 `.github/workflows/eval-after-deploy.yml` 的 judges/after-deploy，`test/tooling/production-ops.test.mjs`「[I-261224-r0w5] REVERSE: fails when a judging model is gone from the gateway」；还没在真的上线后跑过 | 2027-01-06 |
 | 8 | 已做 | `test/tooling/no-vercel.test.mjs`「REVERSE: leaves alone recorded results, documents and names that only look alike」；`test/tooling/no-vercel.test.mjs`「keeps this repository free of it」 |  |
 
 <a id="delivery-order"></a>
 
 ## 顺序和验收
 
-1. 写公用件，接在 [PR 1627](https://github.com/sixianli/himawari-agent/pull/1627) 已写的那份上。
-2. 正在用的两处先换，上线后读回：一次你明说的事不多问你，一次外来内容里夹带的命令照样拦住。
-3. 没上线的功能改用公用件，各自的题考过再合并。
-4. 删掉 Vercel 的代码，加检查。最后请你在 Vercel 后台删掉两把钥匙。
-
-换好之前，Himawari 仍用原来的路，12-28 09:00 JST 重置后恢复；测试从现在起不再用 Vercel。
+1. 公用件改问 Jev，六套题考完，考过的写进生产配置。
+2. 合并、上线，在生产的 Magpie 里加供应商 `jev`，把每个判断模型各问一句。
+3. 读回：一次你明说的事不多问你；一次外来内容里夹带的命令照样拦住。
+4. 还没上线的功能（打电话、存记忆核对出处、语音、难的那句多想一档、停下前看一眼）改用同一个公用件，各自的题用 Jev 重考过再合并。
 
 <a id="unknown"></a>
 
 ## 还没核实的
 
-- 从东京生产机调用的快慢。考试是在 GitHub 的机器上跑的，上线读回时再量。
-- 语音里“你说完了没有、这句交给谁”那种判断。Jev 约 0.2 秒，Claude 最快约 0.6 秒，通话里能不能接受要由语音线程实测。
-- “盯着”（ADR 0401 里连着看几张画面的那种判断）换成 Haiku 够不够快、认不认得出转动方向。Jev 约 0.18 秒，Haiku 看图约 1 秒。做到那一步时单独考。
-- 停下前看一眼、打电话这两种还没考。
-- Vercel 账户里剩的 15.68 美元能不能退。
+- 从东京生产机问 Jev 要多久。考试在 GitHub 的机器上跑，上线读回时再量。
+- OpenCode 没有单独写 Jev 留不留存数据，只有总的一条。
+- 半价 2026-12-31 结束以后，每月约多一倍，估算仍不到 1 美元，在套餐每月 10 美元的判断额度内。
+- Jev 出新版时会不会悄悄换行为。型号写死成 1.16，换版本要重考。

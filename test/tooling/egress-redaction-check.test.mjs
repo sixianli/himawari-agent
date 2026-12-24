@@ -72,6 +72,14 @@ describe("egress redaction check", () => {
     expect(findEgressViolations(root).join("\n")).toContain("new-caller.ts");
   });
 
+  it("fails on a new unregistered place that asks a decision model", () => {
+    const root = fixture({
+      "packages/application/src/services/new-judge.ts":
+        'import { classify } from "@earendil-works/pi-ai/api/typesafe-system-one";',
+    });
+    expect(findEgressViolations(root).join("\n")).toContain("new-judge.ts");
+  });
+
   it("fails when a detection rule is written outside the sensitive-capture package", () => {
     const root = fixture({
       "apps/agent-service/src/memory.ts":
