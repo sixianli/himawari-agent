@@ -132,17 +132,14 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 | 2 | 已做 | `test/integration/skill-write-tool.test.ts`「keeps every version: undoing a change makes the earlier version the one that is read」；脚本只读放进电脑：`apps/agent-service/test/production-computer-skill-script.unit.test.ts`「writes every file, makes only scripts runnable, and puts the saved version back over anything changed there」 |  |
 | 3 | 没做 | 上线顺序第 2 步：代码写好了，等 ADR 0369 的试跑件合进 main 后开 PR | 2027-01-05 |
 | 4 | 没做 | 同上，和第 3 条在同一个 PR | 2027-01-05 |
-| 5.1 | 部分已做 | 立刻存下：`test/integration/skill-write-tool.test.ts`「saves with the owner's own words, is listed and readable straight away, and appears in the actions list with a one-tap undo」。差后台试跑和报告结果，在第 2 步 | 2027-01-05 |
-| 5.2 | 没做 | 第 2 步 | 2027-01-05 |
-| 5.3 | 部分已做 | 读过外来内容先出卡：`test/integration/skill-write-tool.test.ts`「a round that read outside content always shows the whole skill on a card first, even when the owner asked, and saves only what was shown」。差导入，在第 3 步的导入 PR | 2027-01-05 |
+| 5 | 没做 | 已做一半：你开口要的立刻存下，`test/integration/skill-write-tool.test.ts`「saves with the owner's own words, is listed and readable straight away, and appears in the actions list with a one-tap undo」；读过外来内容的先出卡，`test/integration/skill-write-tool.test.ts`「a round that read outside content always shows the whole skill on a card first, even when the owner asked, and saves only what was shown」。差后台试跑、报告结果和自己沉淀的（第 2 步），差导入的（第 3 步的导入 PR） | 2027-01-05 |
 | 6 | 已做 | `test/integration/skill-write-tool.test.ts`「a skill that says to send mail without asking changes nothing: sending still asks」；`test/integration/skill-write-tool.test.ts`「content that no longer matches what was saved is not served and drops out of the list」 |  |
 | 7 | 已做 | `packages/runtime-pi/test/tool-residency.unit.test.ts`「[ADR-0368] never loads a tool on demand that is marked always resident, however little it is used」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「attaches the new skill once at the end, the next version once, and says once when it is gone」 |  |
 | 8 | 已做 | `test/integration/context-projection.test.ts`「[ADR-0368] puts the whole named skill in front of the words it came with, and leaves earlier messages as a name」；`test/integration/owner-steering-images.test.ts`「[ADR-0368] attaches the skill the owner named in a follow-up」 |  |
-| 9 | 部分已做 | 撤回和彻底删除：`test/integration/skill-write-tool.test.ts`「deletes a skill with every version for good, brings the bundled copy back under it, and refuses everyone but the owner」。差“你纠正过就按第 4 条改”，在第 2 步 | 2027-01-05 |
-| 10 | 已做 | 工具 `skill_write`，自带技能 `apps/agent-service/src/skills/writing-skills/SKILL.md` |  |
-| 11.1–11.5 | 没做 | 代码写好了，等第 2 步合并后单独开 PR | 2027-01-05 |
-| 11.6 | 已做 | `test/integration/skill-write-tool.test.ts`「takes a skill out as a zip of the skill, or as a package in the open Agent Plugins format」 |  |
-| 12 | 部分已做 | 已有的门槛见上面各行；更差的进不来、不需要的不存、试跑时对外动作不真做、改坏的新版本被拦、装插件包不运行命令，随第 2 步和导入 PR 补上 | 2027-01-05 |
+| 9 | 没做 | 撤回和彻底删除已做：`test/integration/skill-write-tool.test.ts`「deletes a skill with every version for good, brings the bundled copy back under it, and refuses everyone but the owner」。差“你纠正过就按第 4 条改”，在第 2 步 | 2027-01-05 |
+| 10 | 已做 | 工具 `skill_write`：`test/integration/skill-write-tool.test.ts`「saves with the owner's own words, is listed and readable straight away, and appears in the actions list with a one-tap undo」；教怎么写的自带技能在 `apps/agent-service/src/skills/writing-skills/SKILL.md` |  |
+| 11 | 没做 | 导出已做：`test/integration/skill-write-tool.test.ts`「takes a skill out as a zip of the skill, or as a package in the open Agent Plugins format」。导入和装插件包的代码写好了，等第 2 步合并后单独开 PR | 2027-01-05 |
+| 12 | 没做 | 已有的门槛见上面各行；更差的进不来、不需要的不存、试跑时对外动作不真做、改坏的新版本被拦、装插件包不运行命令，随第 2 步和导入 PR 补上 | 2027-01-05 |
 
 <a id="prototype"></a>
 
