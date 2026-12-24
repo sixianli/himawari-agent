@@ -11,6 +11,7 @@ import {
   OWNER_AGENDA_ENDING,
   OWNER_AGENDA_OMITTED,
   OWNER_AGENDA_UNREMINDED,
+  ownerLocalTimeForModel,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import type {
@@ -301,6 +302,12 @@ export class OwnerProfileService implements OwnerProfilePort {
     return { rules, sections, eligible: valid, declined, usage, listed, ceiling };
   }
 
+  #agendaTimeNote(): string {
+    const zone = this.#options.timeZone;
+    const note = ownerLocalTimeForModel(zone);
+    return zone.known() ? `时间为${note}，${zone.current()}` : note;
+  }
+
   async #agenda(
     input: { readonly ownerId: OwnerId; readonly agentId: AgentId; readonly now: string },
     eligible: readonly ProductMemoryRecord[],
@@ -461,7 +468,7 @@ export class OwnerProfileService implements OwnerProfilePort {
           input,
           "owner-agenda",
           [
-            `用户接下来 7 天的安排（时间为用户当地时间，${this.#options.timeZone.current()}）：`,
+            `用户接下来 7 天的安排（${this.#agendaTimeNote()}）：`,
             ...agenda.lines.map(({ text }) => `- ${text}`),
             ...(agenda.omitted > 0
               ? [renderPrompt(OWNER_AGENDA_OMITTED, { count: String(agenda.omitted) })]

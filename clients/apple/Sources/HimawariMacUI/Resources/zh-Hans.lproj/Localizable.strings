@@ -105,5 +105,6 @@
 "trial.working" = "正在用“%@”，你继续在这里打字";
 "trial.pause" = "要在“%@”里存盘了，停手几秒";
 "trial.done" = "做完了，结果已经记下。可以关掉这个窗口";
+"trial.stopped" = "没有全部做成，哪里没成已经记下。可以关掉这个窗口";
 "trial.typeHere" = "在这里打字";
 "trial.start" = "开始";

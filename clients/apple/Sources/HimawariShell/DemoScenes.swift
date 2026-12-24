@@ -48,6 +48,9 @@ enum DemoScene: String, CaseIterable {
     case chatModelRefused = "next-19-chat-model-refused"
     case chatModelQuotaUsedUp = "next-19-chat-model-quota-used-up"
     case chatHeldFile = "next-19-chat-held-file"
+    case chatFromLine = "next-20-chat-from-line"
+    case herChatApp = "next-20-her-chat-app"
+    case herChatAppSetup = "next-20-her-chat-app-setup"
     case chatBookingCard = "next-20-chat-booking-card"
     case chatFileNote = "next-20-chat-file-note"
     case chatHandOverLive = "next-20-chat-hand-over-live"
@@ -94,6 +97,9 @@ enum DemoScene: String, CaseIterable {
     case herFileChangesImage = "next-18-her-file-changes-image"
     case herFileChangesTooLarge = "next-18-her-file-changes-too-large"
     case herTransfer = "next-10-her-transfer"
+    case herExport = "next-20-her-export"
+    case herExportReady = "next-20-her-export-ready"
+    case herExportFailed = "next-20-her-export-failed"
     case herImportPreview = "next-10-her-import-preview"
     case herServerStatus = "next-10-her-server-status"
     case herServerStatusModelDown = "next-10-her-server-status-model-down"
@@ -210,6 +216,7 @@ enum DemoScene: String, CaseIterable {
     case browserUnanswered = "next-21-browser-unanswered"
     case browserRefused = "next-21-browser-refused"
     case browserSlider = "next-21-browser-slider"
+    case browserWorking = "next-22-browser-working"
     case chatOnYourMac = "next-22-chat-on-your-mac"
     case chatOrdinaryStep = "next-22-chat-ordinary-step"
     case handoverTyping = "19-senses-6-share-sheet"
@@ -346,6 +353,8 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.attachments(photos: 8))
         case .chatHeldFile:
             DemoHeldFileChat()
+        case .chatFromLine:
+            DemoChatFromLine()
         case .chatBookingCard:
             DemoBookingChat()
         case .chatFileNote:
@@ -504,6 +513,8 @@ struct DemoSceneView: View {
             BrowserSightDemo.view(.refused)
         case .browserSlider:
             BrowserSliderDemo.view()
+        case .browserWorking:
+            BrowserSightDemo.view(.working)
         case .handoverTyping:
             HandoverDemo.sheet(.typing)
         case .handoverTooMany:
@@ -558,7 +569,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
-        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile:
+        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herChatApp, .herChatAppSetup, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile, .herExport, .herExportFailed, .herExportReady:
             EmptyView()
         }
     }
@@ -631,6 +642,18 @@ struct DemoHeldFileChat: View {
             })
             .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
             .environment(\.heldFileStore, files)
+    }
+}
+
+struct DemoChatFromLine: View {
+    @State private var actions = DeviceActionsModel.demoAskedInLine()
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.fromLine()), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
     }
 }
 

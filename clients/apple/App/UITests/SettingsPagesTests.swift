@@ -44,6 +44,78 @@ final class SettingsPagesTests: XCTestCase {
         }
     }
 
+    func testConnectingLineWaitsForBothValuesAndAConnectedOneShowsWhatIsLeft() throws {
+        let app = DemoApp.launch("next-3-her-data")
+        let page = app.collectionViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 10), "the data page has no list")
+        let row = page.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "LINE")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "the data page has no LINE row")
+        row.tap()
+        let open = app.buttons["打开 LINE"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the LINE page has no button that opens LINE")
+        XCTAssertFalse(open.isEnabled, "LINE can be opened before anything was pasted")
+        let channel = app.textFields["Channel ID"].firstMatch
+        channel.tap()
+        channel.typeText("2008887771")
+        XCTAssertFalse(open.isEnabled, "one of the two values is enough to go on")
+        let secret = app.secureTextFields["Channel secret"].firstMatch
+        secret.tap()
+        secret.typeText("a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1")
+        XCTAssertTrue(open.isEnabled, "both values are there and the button is still off")
+        XCTAssertFalse(app.buttons["断开"].exists, "an app that is not connected offers to disconnect")
+        app.terminate()
+
+        let connected = DemoApp.launch("next-20-her-chat-app")
+        XCTAssertTrue(connected.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "200 条", "200 条")).firstMatch.waitForExistence(timeout: 10), "the connected page does not say how many messages are left")
+        XCTAssertTrue(connected.buttons["打开对话"].firstMatch.exists, "the connected page cannot open the chat")
+        XCTAssertFalse(connected.secureTextFields.firstMatch.exists, "a connected app still asks for its secret")
+        connected.buttons["断开"].firstMatch.tap()
+        XCTAssertTrue(connected.staticTexts["断开 LINE"].firstMatch.waitForExistence(timeout: 5), "disconnecting does not ask first")
+    }
+
+    func testExportingPacksEverythingThenOffersToSaveItOrDeleteItFromTheServer() throws {
+        let app = DemoApp.launch("next-20-her-export")
+        let start = app.buttons["导出"].firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 10), "the export page has no export button")
+        XCTAssertFalse(app.buttons["存到文件"].exists, "there is something to save before anything was packed")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "不含密码和密钥")).firstMatch.exists, "the page does not say passwords are left out")
+        start.tap()
+        let packing = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "正在打包")).firstMatch
+        XCTAssertTrue(packing.waitForExistence(timeout: 5), "tapping export does not show that it is packing")
+        XCTAssertFalse(app.buttons["存到文件"].exists, "an unfinished package can be saved")
+        let save = app.buttons["存到文件"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 15), "a finished package cannot be saved")
+        for name in ["打开看.html", "聊天", "照片和文件", "做过的事", "Himawari 的邮箱", "记忆和规则", "没放进去的"] {
+            XCTAssertTrue(app.staticTexts[name].firstMatch.exists, "\(name) is not listed in the package")
+        }
+        let remove = app.buttons["现在就从服务器删掉"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(remove, in: app), "the package cannot be deleted from the server")
+        remove.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5), "deleting the package does not go back to the start")
+        XCTAssertFalse(save.exists, "a deleted package can still be saved")
+    }
+
+    func testSavingAPackageDownloadsItAndPutsItWhereTheOwnerChooses() throws {
+        let app = DemoApp.launch("next-20-her-export-ready")
+        let save = app.buttons["存到文件"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "a finished package cannot be saved")
+        XCTAssertFalse(app.staticTexts["已存到文件"].exists, "the page says saved before anything was saved")
+        save.tap()
+        let place = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].firstMatch
+        XCTAssertTrue(place.waitForExistence(timeout: 20), "saving does not ask where to put the file")
+        let confirm = place.buttons.matching(NSPredicate(format: "label IN %@", ["保存", "存储", "Save"])).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the chosen place has no save button")
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["已存到文件"].firstMatch.waitForExistence(timeout: 20), "the page does not say the file was saved")
+    }
+
+    func testAFailedExportSaysWhyAndCanStartAgain() throws {
+        let app = DemoApp.launch("next-20-her-export-failed")
+        XCTAssertTrue(app.staticTexts["服务器上的空间不够，打不下这个包。"].firstMatch.waitForExistence(timeout: 10), "a failed export does not say why")
+        XCTAssertTrue(app.buttons["导出"].firstMatch.exists, "a failed export cannot be started again")
+        XCTAssertFalse(app.buttons["存到文件"].exists, "a failed export offers a file")
+    }
+
     func testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected() throws {
         let app = DemoApp.launch("next-14-her-appearance")
         let page = app.collectionViews.firstMatch

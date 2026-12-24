@@ -42,7 +42,7 @@ export interface ProductionOwnerMessagesOptions {
   >;
   readonly steering?: Pick<
     ProductionOwnerSteering,
-    "listening" | "deliver" | "offer" | "answering"
+    "listening" | "deliver" | "offer" | "finishingAnswer"
   >;
   readonly waitMs?: number;
   readonly limit: () => number;
@@ -161,7 +161,7 @@ export class ProductionOwnerMessages {
           : undefined;
       if (offered) {
         while (offered.state === "waiting" || offered.state === "taking") {
-          if (waitedLongEnough() && !steering?.answering(head) && offered.withdraw())
+          if (waitedLongEnough() && !steering?.finishingAnswer(head) && offered.withdraw())
             return (await this.#goAhead(threadId, runId, head)) ?? null;
           await this.#pause(signal, () => offered.withdraw());
         }

@@ -27,6 +27,7 @@ import {
   type UserComputers,
   type UserComputerWorkspaces,
 } from "@himawari-agent/runtime-sandbox/computers";
+import { createDataPackComputer, type DataPackComputer } from "./data-pack/pack-computer.js";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "./production-computer-place-script.js";
 import {
   THREAD_ARTIFACT_COPY_LIMIT_BYTES,
@@ -100,8 +101,14 @@ export interface ProductionComputerPlacedFile {
 export interface ProductionComputerTools {
   execute(input: ProductionComputerToolInput): Promise<ProductionComputerToolResult>;
   placeFile?(input: ProductionComputerPlaceInput): Promise<ProductionComputerPlacedFile>;
+  removePlacedFiles?(input: {
+    readonly ownerId: string;
+    readonly paths: readonly string[];
+    readonly deadlineAt: string;
+  }): Promise<void>;
   computerPath?(hostPath: string): string | null;
   readonly files?: ProductionComputerFiles;
+  dataPack?(ownerId: string): DataPackComputer;
 }
 
 export type ProductionDraftSettled = UserComputerDraftSettleResult;
@@ -450,6 +457,13 @@ export function createProductionComputerTools(options: {
   };
   return {
     files,
+    dataPack: (ownerId) =>
+      createDataPackComputer({
+        computers: options.computers,
+        ownerId,
+        workspace: COMPUTER_WORKSPACE,
+        now: Date.now,
+      }),
     computerPath(hostPath) {
       const root = options.runtimeRoot();
       let resolved = root;
@@ -459,6 +473,17 @@ export function createProductionComputerTools(options: {
         resolved = root;
       }
       return computerRuntimePath(resolved, hostPath);
+    },
+    async removePlacedFiles(input) {
+      const removed = await options.computers.exec({
+        ownerId: input.ownerId,
+        argv: ["rm", "-f", "--", ...input.paths],
+        cwd: COMPUTER_WORKSPACE,
+        allowedDomains: [],
+        deadlineAt: input.deadlineAt,
+        maxOutputBytes: 4096,
+      });
+      if (removed.exitCode !== 0) throw placeFailure(removed.stderr);
     },
     async placeFile(input) {
       await seed(input.ownerId, input.grant);
