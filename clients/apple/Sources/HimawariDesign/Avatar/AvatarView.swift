@@ -5,18 +5,20 @@ import Synchronization
 
 public struct AvatarView: View {
     private let mood: AvatarMood
+    private let cargo: AvatarCargo
     private let side: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.stillFrames) private var stillFrames
     @Environment(\.displayScale) private var displayScale
 
-    public init(mood: AvatarMood, side: CGFloat) {
+    public init(mood: AvatarMood, cargo: AvatarCargo, side: CGFloat) {
         self.mood = mood
+        self.cargo = cargo
         self.side = side
     }
 
     public var body: some View {
-        AvatarCanvas(mood: mood, still: reduceMotion || stillFrames, pixels: Int((side * displayScale).rounded()))
+        AvatarCanvas(mood: mood, cargo: cargo, still: reduceMotion || stillFrames, pixels: Int((side * displayScale).rounded()))
             .frame(width: side, height: side)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -26,6 +28,7 @@ public struct AvatarView: View {
 final class AvatarDriver: NSObject, SCNSceneRendererDelegate, Sendable {
     private struct Request {
         var mood: AvatarMood
+        var cargo: AvatarCargo
         var still = false
         var halts = 0
         var haltsDrawn = 0
@@ -38,6 +41,7 @@ final class AvatarDriver: NSObject, SCNSceneRendererDelegate, Sendable {
         var haltsSeen = 0
 
         mutating func advance(to request: Request, at time: TimeInterval) {
+            motion.carry(request.cargo)
             motion.set(request.mood)
             let halted = request.halts != haltsSeen
             haltsSeen = request.halts
@@ -58,19 +62,23 @@ final class AvatarDriver: NSObject, SCNSceneRendererDelegate, Sendable {
     private let stageOfTheRenderingThread: Mutex<Stage>
     @MainActor weak var view: SCNView?
 
-    init(mood: AvatarMood, pixels: Int) {
+    init(mood: AvatarMood, cargo: AvatarCargo = .pollen, pixels: Int) {
         let built = AvatarScene(pixels: pixels)
         let motion = AvatarMotion(mood: mood)
+        motion.carry(cargo)
         built.apply(motion.settled())
         scene = built.scene
         camera = built.camera
-        request = Mutex(Request(mood: mood))
+        request = Mutex(Request(mood: mood, cargo: cargo))
         stageOfTheRenderingThread = Mutex(Stage(scene: built, motion: motion))
         super.init()
     }
 
-    func want(_ mood: AvatarMood) {
-        request.withLock { $0.mood = mood }
+    func want(_ mood: AvatarMood, carrying cargo: AvatarCargo = .pollen) {
+        request.withLock {
+            $0.mood = mood
+            $0.cargo = cargo
+        }
     }
 
     func want(still: Bool, shown: Bool) {
@@ -165,11 +173,12 @@ final class AvatarSurface: SCNView {
 
 struct AvatarCanvas: UIViewRepresentable {
     let mood: AvatarMood
+    let cargo: AvatarCargo
     let still: Bool
     let pixels: Int
 
     func makeCoordinator() -> AvatarDriver {
-        AvatarDriver(mood: mood, pixels: pixels)
+        AvatarDriver(mood: mood, cargo: cargo, pixels: pixels)
     }
 
     func makeUIView(context: Context) -> AvatarSurface {
@@ -186,7 +195,7 @@ struct AvatarCanvas: UIViewRepresentable {
     }
 
     func updateUIView(_ view: AvatarSurface, context: Context) {
-        context.coordinator.want(mood)
+        context.coordinator.want(mood, carrying: cargo)
         view.onWindow = { [weak view] shown in
             guard let view else { return }
             AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: shown)
@@ -215,11 +224,12 @@ final class AvatarSurface: SCNView {
 
 struct AvatarCanvas: NSViewRepresentable {
     let mood: AvatarMood
+    let cargo: AvatarCargo
     let still: Bool
     let pixels: Int
 
     func makeCoordinator() -> AvatarDriver {
-        AvatarDriver(mood: mood, pixels: pixels)
+        AvatarDriver(mood: mood, cargo: cargo, pixels: pixels)
     }
 
     func makeNSView(context: Context) -> AvatarSurface {
@@ -234,7 +244,7 @@ struct AvatarCanvas: NSViewRepresentable {
     }
 
     func updateNSView(_ view: AvatarSurface, context: Context) {
-        context.coordinator.want(mood)
+        context.coordinator.want(mood, carrying: cargo)
         view.onWindow = { [weak view] shown in
             guard let view else { return }
             AvatarPlayback.run(view, driver: context.coordinator, still: still, shown: shown)

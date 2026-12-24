@@ -666,6 +666,19 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func working(with tool: String, activity: String, icon: String) -> DemoChatState {
+        let start = now.addingTimeInterval(-6)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", at: start)],
+            runs: [("run:0e", "running")],
+            texts: ["text:m1": question]
+        )
+        state.executions["run:0e"] = [
+            ExecutionRecord(id: "run:0e-0", sequence: 1, itemId: tool, kind: .tool, phase: .started, name: tool, occurredAt: start, activity: activity, activityIcon: icon),
+        ]
+        return state
+    }
+
     public static func preparing() -> DemoChatState {
         let start = now.addingTimeInterval(-4)
         var state = osaka(

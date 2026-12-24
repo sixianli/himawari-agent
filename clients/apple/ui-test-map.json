@@ -770,6 +770,14 @@
       ]
     },
     {
+      "feature": "在办事：小蜜蜂叼着当时在用的工具对应的东西飞回来",
+      "scenes": ["motion-bee-web", "motion-bee-mail", "motion-bee-file"],
+      "checks": "搜网页时顶上的形象去叼地球、不叼信封；读邮件时叼信封；改文件时叼纸、不叼地球（别的工具叼花粉球、安静时没有蜜蜂由“顶上的形象跟着状态变”那条用例查）",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testTheBeeAtTheTopFetchesWhatTheToolInUseWorksOn"
+      ]
+    },
+    {
       "feature": "动效：闪光、弹层",
       "scenes": ["motion-shimmer", "motion-sheet"],
       "uncovered": "只是动画，没有可操作的东西"
