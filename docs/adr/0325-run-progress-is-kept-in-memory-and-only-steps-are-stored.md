@@ -62,7 +62,7 @@ verified_at: "83ed6acf0034135ee8120adaf62f5397455be2b0"
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「retains thinking-stream boundaries while coalescing deltas」；`packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「announces a streamed tool call by name as soon as it starts, before its events are recorded」 | |
+| 1 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「retains thinking-stream boundaries while coalescing deltas」；`packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「records the same steps for a streamed reply of %i pieces, however long the reply grows」 | |
 | 2 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「reports a streamed file write as its path, the model's words and icon, the bytes and the text written so far, without storing each moment of it」；`packages/application/test/execution-live-feed.unit.test.ts`「keeps only the latest writing progress of a run and tells watchers it moved」；`packages/application/test/execution-live-feed.unit.test.ts`「pushes only the new text of a file being written, keeps the latest for late watchers, and never stores it as progress」 | |
 | 3 | 已做 | `packages/application/test/execution-live-feed.unit.test.ts`「pushes only the new text of a file being written, keeps the latest for late watchers, and never stores it as progress」 | |
 | 4 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「records the same steps for a streamed reply of %i pieces, however long the reply grows」 | |
