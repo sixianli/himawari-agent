@@ -59,7 +59,6 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(subthreadsEntries),
         ...Object.values(toolsEntries),
         ...Object.values(viewEntries),
-        ...Object.values(voiceEntries),
       ] as unknown[]
     )
       .filter(isPromptEntry)

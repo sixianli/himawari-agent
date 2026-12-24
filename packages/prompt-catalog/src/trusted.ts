@@ -48,6 +48,5 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     subthreads,
     tools,
     view,
-    voice,
   ].flatMap((module) => Object.values(module)),
 );
