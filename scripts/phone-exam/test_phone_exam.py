@@ -1,0 +1,63 @@
+import json
+import re
+import unittest
+from pathlib import Path
+
+from facts import compare
+from readings import readable
+from sounds import misread
+
+HERE = Path(__file__).resolve().parent
+
+
+class Readings(unittest.TestCase):
+    def test_reads_dates_times_people_and_prices_the_way_a_person_says_them(self):
+        for written, spoken in {
+            "4月1日14時": "しがつついたちじゅうよじ",
+            "9月20日の9時半": "くがつはつかのくじはん",
+            "１月８日 19:30": "いちがつようか じゅうくじさんじゅっぷん",
+            "7月24日0時": "しちがつにじゅうよっかれいじ",
+            "17日と19日": "じゅうしちにちとじゅうくにち",
+            "2人で6,600円": "ふたりでろくせんろっぴゃくえん",
+            "3名、13,800円": "さんめい、いちまんさんぜんはっぴゃくえん",
+            "10分前": "じゅっぷん前",
+        }.items():
+            with self.subTest(written):
+                self.assertEqual(readable(written), spoken)
+
+    def test_reads_phone_numbers_one_digit_at_a_time(self):
+        spoken = "ゼロごーゼロ、いちにーさんよん、ごーろくななはち"
+        self.assertEqual(readable("050-1234-5678"), spoken)
+        self.assertEqual(readable("050の1234の5678"), spoken)
+
+    def test_leaves_lengths_of_time_and_words_alone(self):
+        self.assertEqual(readable("2時間と3日間"), "に時間とさん日間")
+        self.assertEqual(readable("ご本人に確認します。"), "ご本人に確認します。")
+
+    def test_leaves_no_digit_for_the_voice_to_guess(self):
+        for sentence in json.loads((HERE / "speaking.json").read_text())["sentences"]:
+            self.assertIsNone(re.search(r"\d", readable(sentence["say"])), sentence["say"])
+
+
+class Listening(unittest.TestCase):
+    def test_the_same_facts_count_however_they_are_written(self):
+        expected = ["1月16日", "19時30分", "2人", "12000円"]
+        heard = "一月十六日の十九時半から二名様、お一つ1万2千円です"
+        self.assertEqual(compare(expected, heard), {"missing": [], "invented": []})
+
+    def test_a_wrong_time_is_both_missing_and_invented(self):
+        self.assertEqual(
+            compare(["19時"], "20時ですね"), {"missing": ["19時"], "invented": ["20時"]}
+        )
+
+
+class Speaking(unittest.TestCase):
+    def test_long_vowels_are_the_same_however_the_ear_writes_them(self):
+        self.assertEqual(misread([["ジューヨッカ"], ["ニメー"]], "ジュウヨッカニ、ニメイデ"), [])
+
+    def test_a_wrong_reading_is_named(self):
+        self.assertEqual(misread([["イチガツハツカ"]], "イチガツニジューニチ"), ["イチガツハツカ"])
+
+
+if __name__ == "__main__":
+    unittest.main()

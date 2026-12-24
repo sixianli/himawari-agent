@@ -5,6 +5,9 @@ export const JUDGMENT_KINDS = Object.freeze([
   "outboundContent",
   "webRequest",
   "importDuplicate",
+  "phoneAgreement",
+  "phoneFacts",
+  "phoneConfirmation",
 ] as const);
 export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
 
