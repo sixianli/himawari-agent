@@ -50,6 +50,7 @@ import {
   type PerceptionConfiguration,
   type ProactiveConfiguration,
   type ProductConfiguration,
+  type ProjectsGithubConfiguration,
   REAL_EVAL_MODES,
   REAL_EVAL_WEEKLY_CAP_MICROS_MAXIMUM,
   type RealEvalMode,
@@ -927,6 +928,7 @@ function parseAutomaticReview(
 }
 
 export const APPLE_PUSH_SECRET_PURPOSE = "apple-push";
+export const PROJECTS_GITHUB_SECRET_PURPOSE = "projects-github";
 export const GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE = "google-oauth-client";
 export const APP_CONNECTION_CLIENT_SECRET_PURPOSE = "app-connection-client";
 
@@ -1264,6 +1266,25 @@ function parseBrowserHandOver(
   });
 }
 
+const PROJECTS_GITHUB_REQUEST_TIMEOUT_SECONDS = 20;
+
+function parseProjectsGithub(value: unknown): ProjectsGithubConfiguration {
+  const field = "configuration.runPolicy.projectsGithub";
+  const input = record(value, field);
+  rejectUnknown(input, ["secretRef", "appId", "requestTimeoutSeconds"], field);
+  const appId = string(input["appId"], `${field}.appId`);
+  if (!/^[1-9][0-9]{0,18}$/u.test(appId))
+    throw invalid(`${field}.appId`, "must be the App ID GitHub shows on the App's settings page");
+  return Object.freeze({
+    secretRef: safeReference(input["secretRef"], `${field}.secretRef`),
+    appId,
+    requestTimeoutSeconds:
+      input["requestTimeoutSeconds"] === undefined
+        ? PROJECTS_GITHUB_REQUEST_TIMEOUT_SECONDS
+        : integer(input["requestTimeoutSeconds"], `${field}.requestTimeoutSeconds`, 1, 120),
+  });
+}
+
 function parseApplePush(value: unknown): ApplePushConfiguration {
   const field = "configuration.runPolicy.applePush";
   const input = record(value, field);
@@ -1597,6 +1618,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "publicFetch",
       "automaticReview",
       "applePush",
+      "projectsGithub",
       "device",
       "homeFeed",
       "searchAsk",
@@ -1640,6 +1662,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       ? {}
       : { automaticReview: parseAutomaticReview(input["automaticReview"]) }),
     ...(input["applePush"] === undefined ? {} : { applePush: parseApplePush(input["applePush"]) }),
+    ...(input["projectsGithub"] === undefined
+      ? {}
+      : { projectsGithub: parseProjectsGithub(input["projectsGithub"]) }),
     ...(input["device"] === undefined ? {} : { device: parseDevice(input["device"]) }),
     ...(input["homeFeed"] === undefined ? {} : { homeFeed: parseHomeFeed(input["homeFeed"]) }),
     ...(input["searchAsk"] === undefined ? {} : { searchAsk: parseSearchAsk(input["searchAsk"]) }),
@@ -1988,6 +2013,19 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       APPLE_PUSH_SECRET_PURPOSE,
       "configuration.runPolicy.applePush.secretRef",
     );
+  if (runPolicy?.projectsGithub) {
+    if (!runPolicy.userComputers?.projectModelSocketPath)
+      throw invalid(
+        "configuration.runPolicy.projectsGithub",
+        "requires configuration.runPolicy.userComputers.projectModelSocketPath, because the code is written in project computers",
+      );
+    assertIdentitySecretReference(
+      secretReferences,
+      runPolicy.projectsGithub.secretRef,
+      PROJECTS_GITHUB_SECRET_PURPOSE,
+      "configuration.runPolicy.projectsGithub.secretRef",
+    );
+  }
   for (const [index, connection] of (runPolicy?.appConnections ?? []).entries())
     if (connection.clientSecretRef !== undefined)
       assertIdentitySecretReference(
