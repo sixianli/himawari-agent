@@ -338,7 +338,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
       "Vitest file selection differs from policy: integration",
     );
     const admitted = admitNewQualificationTests(accepted, policy, [existing]);
-    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(17);
+    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(18);
     expect(accepted.registeredTests.some((entry) => entry.path === added)).toBe(false);
   });
 
@@ -422,7 +422,7 @@ describe("[ci-retired-qualification] accepted policy drops only qualification te
 
 describe("CI policy contract", () => {
   it("accepts Vitest main and qualification projects only when they agree with policy", () => {
-    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(17);
+    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(18);
   });
   it.each([
     [
