@@ -3,6 +3,7 @@ import type { OwnerRuleScope } from "./owner-rules.js";
 export const ACCEPTANCE_SUBJECT_KINDS = ["project_line", "subthread", "skill_trial"] as const;
 export type AcceptanceSubjectKind = (typeof ACCEPTANCE_SUBJECT_KINDS)[number];
 
+export const PUBLISHES_NOTHING_REQUIREMENT_ID = "r:publishes-nothing";
 export const ACCEPTANCE_OUTCOMES = ["met", "unmet", "unchecked"] as const;
 export type AcceptanceOutcome = (typeof ACCEPTANCE_OUTCOMES)[number];
 
