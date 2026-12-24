@@ -972,6 +972,15 @@ export async function startTenantRuntime(
         event: "service.stop_step_stuck",
         ...step,
       }),
+    onFailed: ({ resource, phase, error }) =>
+      writeServiceDiagnostic(errorOutput, {
+        component: "agent-service",
+        event: "service.stop_step_failed",
+        resource,
+        phase,
+        code: stableErrorCode(error),
+        ...failureReasonField(error),
+      }),
   });
   let repository: SqliteProductStateRepository | undefined;
   let authorityLifecycle: ReturnType<typeof createProductionAuthorityLifecycle> | undefined;

@@ -1396,6 +1396,20 @@ describe("web service composition and readiness", () => {
       expect(stderr).toContain('"event":"service.failed"');
       expect(repository.close).toHaveBeenCalledOnce();
       expect(lease.stop).toHaveBeenCalledOnce();
+      const failedSteps = stderr
+        .split("\n")
+        .filter((line) => line.includes('"service.stop_step_failed"'))
+        .map((line) => {
+          const { resource, phase, code } = JSON.parse(line);
+          return { resource, phase, code };
+        });
+      expect(failedSteps).toEqual(
+        {
+          interrupt: [{ resource: "runs", phase: "drain", code: "RUN_INTERRUPT_FAILURE" }],
+          drain: [{ resource: "runs", phase: "drain", code: "RUN_DRAIN_DEADLINE_EXCEEDED" }],
+          "model-close": [{ resource: "model", phase: "close", code: "MODEL_CLOSE_FAILURE" }],
+        }[kind] ?? [],
+      );
       if (kind !== "models") expect(f.model.composition.close).toHaveBeenCalledOnce();
       if (!["models", "memory"].includes(kind)) expect(f.memory.close).toHaveBeenCalledOnce();
     },
