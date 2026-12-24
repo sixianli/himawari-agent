@@ -1290,9 +1290,9 @@
     "reason": "店家很久没出声时不能一直干等，也不能直接挂断"
   },
   "phone.talk-rules": {
-    "sha256": "dff766b79a2d0ff3904333150e725d67fd09aff89b4c9aba0fe6167791c127eb",
+    "sha256": "4f4c7c425d6d01c3444b49bf07709ae9029d13697e7ca9b51c0a472a876cebb2",
     "changedIn": "ADR 0402",
-    "reason": "听完到开口中位 2.3 秒：让模型先写一句固定的开头，马上放出去，趁这时写完并核对后半句"
+    "reason": "店家说不接 AI 电话时，要和“满席”“问完了”分开记，以后不再替用户打给这家"
   },
   "phone.thanks": {
     "sha256": "b5549505d5383e9dbc328a4076cda8a3a49b05684d08d7d0cef1cef36230a7e2",

@@ -29,7 +29,12 @@ import type {
   PhoneTalkModelPort,
   PhoneTurn,
 } from "../ports/phone-call.js";
-import { type PhoneDraft, parsePhoneDraft, phoneLeadWrittenIn } from "./phone-call-draft.js";
+import {
+  type PhoneDraft,
+  type PhoneEnding,
+  parsePhoneDraft,
+  phoneLeadWrittenIn,
+} from "./phone-call-draft.js";
 import { phoneScopeProblems, samePhoneCommitment } from "./phone-call-scope.js";
 
 export type PhoneHoldReason = keyof typeof PHONE_REASON;
@@ -54,7 +59,7 @@ export interface PhonePreparedReply {
 }
 
 export interface PhoneCallResult {
-  readonly outcome: "booked" | "unconfirmed" | "ask_owner" | "nothing_agreed";
+  readonly outcome: "booked" | "unconfirmed" | "ask_owner" | "takes_no_ai" | "nothing_agreed";
   readonly agreed: PhoneCommitment | null;
   readonly conversation: readonly PhoneTurn[];
 }
@@ -131,7 +136,7 @@ export class PhoneCallConversation {
   #agreed: PhoneCommitment | null = null;
   #readBack = false;
   #booked = false;
-  #askOwner = false;
+  #endedWith: PhoneEnding | null = null;
 
   constructor(options: PhoneCallConversationOptions) {
     this.#options = options;
@@ -256,7 +261,7 @@ export class PhoneCallConversation {
     this.#conversation[this.#conversation.length - 1] = { speaker: "himawari", words: heard };
     this.#cutOffAfter = heard;
     this.#readBack = false;
-    this.#askOwner = false;
+    this.#endedWith = null;
   }
 
   result(): PhoneCallResult {
@@ -280,7 +285,7 @@ export class PhoneCallConversation {
     this.#agreed = other.#agreed;
     this.#readBack = other.#readBack;
     this.#booked = other.#booked;
-    this.#askOwner = other.#askOwner;
+    this.#endedWith = other.#endedWith;
   }
 
   #shopSaid(words: string): void {
@@ -296,7 +301,8 @@ export class PhoneCallConversation {
   }
 
   #outcome(): PhoneCallResult["outcome"] {
-    if (this.#askOwner) return "ask_owner";
+    if (this.#endedWith === "ask_owner") return "ask_owner";
+    if (this.#endedWith === "no_ai") return "takes_no_ai";
     if (this.#booked) return "booked";
     return this.#agreed ? "unconfirmed" : "nothing_agreed";
   }
@@ -393,7 +399,7 @@ export class PhoneCallConversation {
   #speak(line: PhoneDraft): string {
     this.#conversation.push({ speaker: "himawari", words: wholeLine(line) });
     this.#messages.push({ role: "assistant", content: spoken(line) });
-    this.#askOwner = line.end === "ask_owner";
+    this.#endedWith = line.end;
     return line.say;
   }
 }

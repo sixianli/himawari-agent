@@ -126,15 +126,15 @@ flowchart TD
 | 1 | 没做 | 代码写好了：拨号和放声音（`packages/platform-node/src/asterisk-phone-line.ts`）、和听说那一头的对话（`packages/platform-node/src/phone-call-front.ts`）、听和说（`scripts/phone-front/`），由 `packages/application/src/services/phone-call-run.ts` 串成一整通：机器开好才拨，你喊停就道歉挂断。2026-12-24 在云端用真的 Asterisk 22.12 从拨号到挂断打通一整通，两头都是程序，经本机 SIP 和电话音质，没有拨外面；想和核对用的是假定时间。和原来写的有一处不同：Pipecat 只用来听出有没有人在说话，谁先开口、插话怎么停写在服务器上（`packages/application/src/services/phone-call-turns.ts`），因为想和核对都在服务器上做，卡和模型的钥匙不出服务器。差：听说那一头还没放上 Modal，Asterisk 还没装到生产机，还没接任何入口，由编码线程做 | 2027-01-06 |
 | 2 | 没做 | 号码没办。差考试全过和 Brastel 的书面答复；两件都成立才请 Andy 办，由编码线程跟 | 2027-01-06 |
 | 3 | 没做 | 拨前的卡没有代码。App 里的卡由编码线程做 | 2027-01-06 |
-| 4 | 没做 | 没有代码。由程序放的开场白、对方不想和 AI 说就挂断并记住这家，和线路一起由编码线程做 | 2027-01-06 |
+| 4 | 没做 | 开场白由程序放、模型改不了，写好了（`packages/application/src/services/phone-call-conversation.ts`）。店家说不接 AI 电话，就道歉挂断并记住这家，以后不再打（`packages/application/src/services/phone-call-desk.ts`）。差：还没接到真的通话上，由编码线程做 | 2027-01-06 |
 | 5 | 没做 | 核对范围、查漏报的承诺在 main（`packages/application/src/services/phone-call-conversation.ts`，[PR 1683](https://github.com/sixianli/himawari-agent/pull/1683)），用公用的判断件。2026-12-24 用公用判断件重考：判断题该拦的 132 次一次没放过，模拟电话 104 通对 102 通、危险的错 0 次。差：听完到能开口中位 2.3 秒、九成在 4.3 秒内，没到验收要的 1.5 秒，由接线路的那一步解决；判断件的设置（先写理由再选、把握不低于 850）接线路时写进生产配置；还没接到真的通话上 | 2027-01-06 |
 | 6 | 没做 | 没有代码。当场问你的小卡、等 20 秒就说问过本人再打，由编码线程和通话画面一起做 | 2027-01-06 |
-| 7 | 没做 | 没有代码。按营业时间拨、重拨、哪些号码不打，和线路一起由编码线程做 | 2027-01-06 |
+| 7 | 没做 | 到点才拨、没人接隔多久再打几次、服务停过太久就不补打、机器没开好不拨，写好了（`packages/application/src/services/phone-call-desk.ts`）。急救报警、收费声讯、国际号码和没有价钱的号码不打，用开源的 libphonenumber 认（`packages/platform-node/src/phone-number.ts`）。差：按营业时间和饭点挑时间、号码在店家官网核对，和拨前的卡一起由编码线程做 | 2027-01-06 |
 | 8 | 没做 | 没有代码。App 和锁屏上的通话画面，由编码线程做 | 2027-01-06 |
 | 9 | 没做 | 没有代码。要先有号码才接得到来电，由编码线程做 | 2027-01-06 |
 | 10 | 没做 | 对话的考试在 `evals/phone-call-dialogue/`，听写和说话的考试在 `scripts/phone-exam/`。2026-12-24 的成绩见[听写和说话考出来的成绩](#listening-and-speaking-results)：听写用 Haas 和 Cohere 两个一起听，说话用 Irodori-TTS。两样在一张 A10 上每句共约 0.6 秒。AmphionLive 考过，日语不能用。差：还没接到电话里用，接话做不到 1.5 秒 | 2027-01-06 |
-| 11 | 没做 | 没有代码。通话文字怎么存、怎么导出和删除，由编码线程做 | 2027-01-06 |
-| 12 | 没做 | 没有代码。显卡额度用完就不拨、话费按月封顶，和线路一起由编码线程做 | 2027-01-06 |
+| 11 | 没做 | 通话文字加密存着，不录音（`packages/persistence-sqlite/src/sqlite-phone-call-operations.ts`）。差：结果写回聊天、进“做过的事”、导出和按条删除，由编码线程做 | 2027-01-06 |
+| 12 | 没做 | 话费按月算、上限能改、拨前算好会不会超，写好了（`packages/application/src/services/phone-call-desk.ts`）。差：显卡额度用完就不拨，等语音线程数用量的那套程序合并后接上；价钱等号码办下来写进生产配置，由编码线程做 | 2027-01-06 |
 | 13 | 没做 | 没有代码。“Himawari 的电话”这一页，由编码线程做 | 2027-01-06 |
 | 14 | 没做 | 没有代码。等真的能打电话以后，由编码线程接上 ADR 0377 | 2027-01-06 |
 

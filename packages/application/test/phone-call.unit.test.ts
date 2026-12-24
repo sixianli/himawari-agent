@@ -380,6 +380,16 @@ describe("[ADR-0402] the call itself", () => {
     expect(reply.held[0]?.reasons).toEqual(["nothing_may_be_agreed"]);
     expect(call.result().outcome).toBe("nothing_agreed");
   });
+
+  it("says so when the shop takes no calls from an AI, and only then", async () => {
+    const sorry = "承知いたしました。失礼いたしました。";
+    const refused = callWith([draft(sorry, null, "no_ai")]).call;
+    await refused.hear("すみません、AIからのご予約はお受けしていません。", signal);
+    expect(refused.result().outcome).toBe("takes_no_ai");
+    const full = callWith([draft(sorry, null, "done")]).call;
+    await full.hear("申し訳ございません、その日は満席です。", signal);
+    expect(full.result().outcome).toBe("nothing_agreed");
+  });
 });
 
 describe("[ADR-0402] the opening words that are heard before the rest is checked", () => {

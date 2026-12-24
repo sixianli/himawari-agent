@@ -39,6 +39,7 @@ export * from "./payload-protector.js";
 export * from "./payload-uds-transport.js";
 export * from "./perception-service.js";
 export * from "./phone-call-front.js";
+export * from "./phone-number.js";
 export * from "./public-web-egress.js";
 export * from "./raw-mail.js";
 export * from "./runtime-health.js";

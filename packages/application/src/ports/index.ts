@@ -69,6 +69,7 @@ export * from "./pending-authorizations.js";
 export * from "./perception.js";
 export * from "./persistence.js";
 export * from "./phone-call.js";
+export * from "./phone-call-records.js";
 export * from "./picture-glance.js";
 export * from "./proactive-checks.js";
 export * from "./proactive-sources.js";

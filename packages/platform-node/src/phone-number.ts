@@ -1,0 +1,32 @@
+import type { PhoneNumberCheck, PhoneNumberRate } from "@himawari-agent/application";
+import {
+  type CountryCode,
+  isSupportedCountry,
+  type NumberType,
+  parsePhoneNumberFromString,
+} from "libphonenumber-js/max";
+
+export type PhoneNumberKind = NonNullable<NumberType>;
+
+export interface PhoneNumberRules {
+  readonly country: string;
+  readonly rates: Readonly<Partial<Record<PhoneNumberKind, PhoneNumberRate>>>;
+}
+
+export function phoneNumberCheck({
+  country,
+  rates,
+}: PhoneNumberRules): (number: string) => PhoneNumberCheck {
+  if (!isSupportedCountry(country)) throw new Error("PHONE_COUNTRY_UNKNOWN");
+  const home: CountryCode = country;
+  return (number) => {
+    const parsed = parsePhoneNumberFromString(number, { defaultCountry: home, extract: false });
+    if (!parsed?.isValid()) return { callable: false, why: "not_a_full_number" };
+    if (parsed.country !== home) return { callable: false, why: "abroad" };
+    const kind = parsed.getType();
+    if (kind === "PREMIUM_RATE") return { callable: false, why: "premium_rate" };
+    const rate = kind && rates[kind];
+    if (!rate) return { callable: false, why: "no_known_price" };
+    return { callable: true, number: parsed.number, rate };
+  };
+}

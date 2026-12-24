@@ -1,7 +1,7 @@
 import { PHONE_LEADS, type PhoneLead } from "@himawari-agent/prompt-catalog";
 import type { PhoneCommitment } from "../ports/phone-call.js";
 
-export const PHONE_ENDINGS = Object.freeze(["done", "ask_owner"] as const);
+export const PHONE_ENDINGS = Object.freeze(["done", "ask_owner", "no_ai"] as const);
 export type PhoneEnding = (typeof PHONE_ENDINGS)[number];
 
 export interface PhoneDraft {

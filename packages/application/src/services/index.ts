@@ -50,6 +50,7 @@ export * from "./owner-time-zone-book.js";
 export * from "./perception-extraction.js";
 export * from "./permission-service.js";
 export * from "./phone-call-conversation.js";
+export * from "./phone-call-desk.js";
 export * from "./phone-call-draft.js";
 export * from "./phone-call-judge.js";
 export * from "./phone-call-run.js";

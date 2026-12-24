@@ -116,6 +116,7 @@ import { SqliteOwnerTimeZoneOperations } from "./sqlite-owner-time-zone-operatio
 import { SqlitePairedDeviceOperations } from "./sqlite-paired-device-operations.ts";
 import { SqlitePendingAuthorizationOperations } from "./sqlite-pending-authorization-operations.ts";
 import { SqlitePerceptionOperations } from "./sqlite-perception-operations.ts";
+import { SqlitePhoneCallOperations } from "./sqlite-phone-call-operations.ts";
 import {
   SqliteProactiveOperations,
   type SqliteProactiveSource,
@@ -386,6 +387,7 @@ export class SqliteDurableOperations {
   private readonly inbox: SqliteInboxOperations;
   private readonly mainThreadReviews: SqliteMainThreadReviewOperations;
   private readonly ownMailbox: SqliteOwnMailboxOperations;
+  private readonly phoneCalls: SqlitePhoneCallOperations;
   private readonly mailAllowance: SqliteMailAllowanceOperations;
   private readonly projects: SqliteProjectOperations;
   private readonly projectGithub: SqliteProjectGithubOperations;
@@ -503,6 +505,7 @@ export class SqliteDurableOperations {
       assertDiskHeadroom,
     );
     this.ownMailbox = new SqliteOwnMailboxOperations(database, fail, assertDiskHeadroom);
+    this.phoneCalls = new SqlitePhoneCallOperations(database, fail, assertDiskHeadroom);
     this.mailAllowance = new SqliteMailAllowanceOperations(database, fail);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
     this.projectGithub = new SqliteProjectGithubOperations(database, fail, assertDiskHeadroom);
@@ -764,6 +767,7 @@ export class SqliteDurableOperations {
     if (operation.startsWith("mailAllowance."))
       return this.mailAllowance.execute(operation, payload);
     if (operation.startsWith("ownMailbox.")) return this.ownMailbox.execute(operation, payload);
+    if (operation.startsWith("phoneCalls.")) return this.phoneCalls.execute(operation, payload);
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
     if (operation.startsWith("acceptance.")) return this.acceptance.execute(operation, payload);
