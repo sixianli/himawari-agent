@@ -1230,9 +1230,9 @@
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
   },
   "phone.facts-question": {
-    "sha256": "59b22a9705311cf1d64a021aa477b11ef21ac35fbd36fc0411f1f7be87aa5a54",
+    "sha256": "7c8430540961e276b3b67f79117fb223dc924564d64bcca971dec07db5db6112",
     "changedIn": "ADR 0402",
-    "reason": "判断题重考：卡上没写怎么来，替用户说“不需要停车位”被放过 1 次"
+    "reason": "把“替用户答了卡上没写的事”单列成一个选项，让判断模型直接选也不放过"
   },
   "phone.not-said": {
     "sha256": "6ad09bba91cb750335783154b1fe610dfc05f9b0a8a44e02365400c0a266cece",
