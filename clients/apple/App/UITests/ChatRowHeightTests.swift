@@ -30,6 +30,7 @@ final class ChatRowHeightTests: XCTestCase {
         let measured = report.components(separatedBy: "rowsMeasured=").last.flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
         XCTAssertGreaterThan(measured, 40, "too few rows came into view to say anything: \(report.prefix(300))")
         XCTAssertTrue(report.contains("again=[]"), "a row was measured more than once in one pass up and down: \(report.prefix(6000))")
+        XCTAssertTrue(report.contains("corrected=[]"), "a finished message changed its height while the list was scrolled: \(report.prefix(6000))")
     }
 
     private func rounds(_ name: String, disturb: (XCUIApplication, Int) -> Void) {
