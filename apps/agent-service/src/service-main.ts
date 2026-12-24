@@ -61,7 +61,11 @@ import {
   SRT_TASK_ENVIRONMENT_BACKEND_REF,
   SRT_TASK_ENVIRONMENT_GUARANTEES,
 } from "@himawari-agent/execution-contracts";
-import { ConversationTurnService, MemoryEpisodeService } from "@himawari-agent/memory-engine";
+import {
+  ConversationTurnService,
+  conversationRecallTokens,
+  MemoryEpisodeService,
+} from "@himawari-agent/memory-engine";
 import {
   inspectDeploymentAuthorityReadOnly,
   SQLITE_PERSISTENCE_ERROR_CODES,
@@ -2169,12 +2173,14 @@ export async function startTenantRuntime(
       const primaryModel = configuration.modelDescriptors.find(
         (descriptor) => descriptor.role === "primary",
       );
+      const primaryContextWindow =
+        primaryModel && "contextWindow" in primaryModel ? primaryModel.contextWindow : undefined;
       const toolPageCharacters = toolResultCharacters(
-        primaryModel && "contextWindow" in primaryModel ? primaryModel.contextWindow : undefined,
+        primaryContextWindow,
         configuration.memory.toolResultShare ?? DEFAULT_TOOL_RESULT_SHARE,
       );
       const memorySnapshotCharacters = toolResultCharacters(
-        primaryModel && "contextWindow" in primaryModel ? primaryModel.contextWindow : undefined,
+        primaryContextWindow,
         MEMORY_SNAPSHOT_WINDOW_SHARE,
       );
       const conversationTools = conversationTurns
@@ -4714,7 +4720,7 @@ export async function startTenantRuntime(
                 payloads,
                 protector,
                 embedWithin: (context, operation) => memory.embedWithin(context, operation),
-                maximumCharacters: toolPageCharacters,
+                maximumTokens: conversationRecallTokens(primaryContextWindow),
                 providerRequestMs: configuration.deadlines.providerRequestMs,
                 relevance: memoryComposition.projection.relevance,
                 timeZone: ownerTimeZone,

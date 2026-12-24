@@ -9,6 +9,7 @@ import {
   CHAT_MATERIAL_NOW_EMPTY,
   CHAT_OWNER_RULES_MARKER,
   CONVERSATION_RECALL_LINE_DAY,
+  CONVERSATION_RECALL_MORE,
   CONVERSATION_RECALL_TURN,
   type PromptEntry,
   RECALLED_CONVERSATIONS_CLEARED,
@@ -208,6 +209,21 @@ function withoutOwnDay(line: string): string {
   return end < 0 ? line : line.slice(end + after.length);
 }
 
+function openingOnly(line: string): string | undefined {
+  const [before, after] = markerTexts(CONVERSATION_RECALL_MORE);
+  const end = line.endsWith(after) ? line.lastIndexOf(before) : -1;
+  return end < 0 ? undefined : line.slice(0, end);
+}
+
+function alreadySays(attached: string | undefined, wanted: string | undefined): boolean {
+  if (attached === undefined || wanted === undefined) return false;
+  if (attached === wanted) return true;
+  const opening = openingOnly(wanted);
+  return (
+    opening !== undefined && openingOnly(attached) === undefined && attached.startsWith(opening)
+  );
+}
+
 function recallBlocks(message: unknown): string[] {
   if (!record(message) || message["role"] !== "user") return [];
   return userTexts(message).flatMap((text) =>
@@ -229,7 +245,7 @@ function longestAttachedRun(
       while (
         from + length < lines.length &&
         start + length < source.length &&
-        source[start + length] === lines[from + length]
+        alreadySays(source[start + length], lines[from + length])
       )
         length++;
       if (length > (best?.length ?? 0)) best = { length, sequence };

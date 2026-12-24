@@ -6,7 +6,7 @@ approved_version: "734b1c2e1207"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrQYEds4fcP6gmXMFiWV1Gb5"
 approved_at: "2026-12-24T12:49:44Z"
 approved_choice: "同意,照方案改"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0361-each-round-attaches-only-new-or-changed-material-and-old-recalled-conversations-shrink-at-clearing.md"
@@ -100,6 +100,16 @@ LoCoMo 是两个人闲聊，每句都短，留开头不起作用，只看总量�
 3. **以前只给过开头的，这次排到最相关就补全文。** 已经附过全文的照旧不重附。
 4. **不够时让模型自己去翻。** 附的那段话开头说明写清：这里只有开头，回答要用到旧回答的细节、清单或数字时，先打开再答，不凭开头猜。
 5. **上线前真模型对比一次，没变差才上。** 新旧两种做法各答 LongMemEval 30 题和 LoCoMo 抽 100 题，再加 6 道“答案在旧回答后半段”的中文题。前两套题新做法答对的比旧做法少 3 题以上就不上线；6 道里至少 5 道要会打开全文再答。
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/memory-engine/test/conversation-recall.unit.test.ts`「最相关的一段连回答都给全文，其余的长回答只给开头，并写明从第几条打开」；`packages/memory-engine/test/conversation-recall.unit.test.ts`「用户的话再长也一字不少」 | |
+| 2 | 已做 | `packages/memory-engine/test/conversation-recall.unit.test.ts`「放不下时先不附最不相关的」；`packages/memory-engine/test/conversation-recall.unit.test.ts`「窗口小的模型不超过窗口的 2%，窗口再大也不变多」 | |
+| 3 | 已做 | `packages/runtime-pi/test/turn-material.unit.test.ts`「is sent in full once it becomes the closest passage」 | |
+| 4 | 已做 | `packages/memory-engine/test/conversation-recall.unit.test.ts`「写明用户的话是全文、长回答只有开头、要细节先打开」 | |
+| 5 | 没做 | 题集 `scripts/evals/recall-openings-live.eval.ts` 写好了，考过才合并 | 2027-01-07 |
 
 <a id="options"></a>
 
