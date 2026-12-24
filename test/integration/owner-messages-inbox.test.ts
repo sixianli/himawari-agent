@@ -996,7 +996,12 @@ describe("the owner's messages go through the inbox", () => {
 
   it("[I-261212-hijf] still hands her the owner's message while the model is down", async () => {
     const f = await fixture();
-    f.breaker.observe({ since: f.clock.now(), lastAt: f.clock.now(), httpStatus: 503 });
+    f.breaker.observe({
+      since: f.clock.now(),
+      lastAt: f.clock.now(),
+      httpStatus: 503,
+      quotaExceeded: false,
+    });
     expect(f.breaker.allows(f.clock.now())).toBe(false);
     const only = await f.send("a", "你还在吗");
     await f.deliver();

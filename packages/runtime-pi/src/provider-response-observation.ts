@@ -1,13 +1,18 @@
 import type { FetchFunction } from "@earendil-works/pi-ai";
+import { type ProviderRefusal, readProviderRefusal } from "./provider-refusal.js";
 
-export interface ProviderRejection {
+export interface ProviderResponse {
   readonly status: number;
   readonly retryAfter: string | null;
   readonly shouldRetry: string | null;
   readonly host: string | null;
+  readonly provider: string | null;
+  readonly detail: string;
+  readonly refusal: ProviderRefusal | null;
 }
 
 const HEADER_LIMIT = 128;
+export const PROVIDER_DETAIL_LIMIT = 400;
 
 const headerText = (value: string | null): string | null =>
   value === null ? null : value.slice(0, HEADER_LIMIT);
@@ -28,27 +33,45 @@ const hostOf = (input: unknown): string | null => {
   }
 };
 
-export function observeProviderRejections(
+export function providerDetail(text: string): string {
+  return text.replace(/[^\x20-\x7e]/gu, "?").slice(0, PROVIDER_DETAIL_LIMIT);
+}
+
+export async function readProviderResponse(
+  input: unknown,
+  response: Response,
+): Promise<ProviderResponse> {
+  const body = response.ok
+    ? ""
+    : await response
+        .clone()
+        .text()
+        .catch(() => "");
+  return {
+    status: response.status,
+    retryAfter: headerText(
+      response.headers.get("retry-after-ms")
+        ? `${response.headers.get("retry-after-ms")}ms`
+        : response.headers.get("retry-after"),
+    ),
+    shouldRetry: headerText(response.headers.get("x-should-retry")),
+    host: hostOf(input),
+    provider: headerText(response.headers.get("x-magpie-provider")),
+    detail: providerDetail(body),
+    refusal: response.ok ? null : readProviderRefusal(response.status, body),
+  };
+}
+
+export function observeProviderResponses(
   fetch: FetchFunction,
-  onRejected: ((rejection: ProviderRejection) => void) | undefined,
+  onResponse: ((response: ProviderResponse) => void) | undefined,
 ): FetchFunction {
-  if (onRejected === undefined) return fetch;
+  if (onResponse === undefined) return fetch;
   return async (input, init) => {
     const response = await fetch(input, init);
-    if (!response.ok) {
-      try {
-        onRejected({
-          status: response.status,
-          retryAfter: headerText(
-            response.headers.get("retry-after-ms")
-              ? `${response.headers.get("retry-after-ms")}ms`
-              : response.headers.get("retry-after"),
-          ),
-          shouldRetry: headerText(response.headers.get("x-should-retry")),
-          host: hostOf(input),
-        });
-      } catch {}
-    }
+    try {
+      onResponse(await readProviderResponse(input, response));
+    } catch {}
     return response;
   };
 }

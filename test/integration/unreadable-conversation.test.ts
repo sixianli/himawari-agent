@@ -185,8 +185,9 @@ describe("[ADR-0405] a conversation that cannot be used steps back one round", (
 
   it.each([
     ["402 insufficient balance", "PI_MODEL_QUOTA_EXCEEDED"],
-    ["401 invalid key", "PI_MODEL_AUTH_FAILED"],
-    ["403 key disabled", "PI_MODEL_AUTH_FAILED"],
+    ["401 invalid key", "PI_MODEL_KEY_REJECTED"],
+    ["403 key disabled", "PI_MODEL_REFUSED"],
+    ["404 no such model", "PI_MODEL_GONE"],
   ])(
     "does not ask again when the money ran out or the key is wrong: %s",
     async (failure, errorCode) => {

@@ -2,6 +2,7 @@ import type { AgentId, OwnerId, RunId, SessionId, ThreadId, TurnId } from "@hima
 import type { CorrelationId, DataClassification, JsonObject, PayloadRef } from "./common.js";
 import type { ProductContextBlockKind } from "./context-projection.js";
 import type { MemoryDates } from "./memory-dates.js";
+import type { ModelRefusalReason } from "./model-availability.js";
 import type { RunExecutionLeaseClaim } from "./run-dispatch.js";
 import type { ToolResultOutcome } from "./run-observations.js";
 
@@ -187,6 +188,14 @@ export type RuntimeSuccessfulOutput =
   | { readonly kind: "assistant-answer"; readonly contentRef: PayloadRef }
   | { readonly kind: "no-answer" };
 
+export interface RuntimeModelRefusal {
+  readonly provider: string;
+  readonly reason: ModelRefusalReason;
+  readonly httpStatus: number;
+  readonly detail: string;
+  readonly defaultAlsoRefused?: true;
+}
+
 export type RuntimeEvent =
   | {
       readonly type: "runtime.suspended";
@@ -215,6 +224,19 @@ export type RuntimeEvent =
       readonly modelRef?: string;
       readonly thinkingLevel?: string;
       readonly runId: RunId;
+      readonly occurredAt: string;
+    }
+  | {
+      readonly type: "runtime.model_substituted";
+      readonly runId: RunId;
+      readonly chosenModelRef: string;
+      readonly chosenModelName: string;
+      readonly modelRef: string;
+      readonly modelName: string;
+      readonly provider: string;
+      readonly reason: ModelRefusalReason;
+      readonly httpStatus: number;
+      readonly thinkingLevel: string;
       readonly occurredAt: string;
     }
   | {
@@ -294,6 +316,7 @@ export type RuntimeEvent =
       readonly type: "runtime.failed";
       readonly runId: RunId;
       readonly errorCode: string;
+      readonly refusal?: RuntimeModelRefusal;
       readonly causeCode?: string;
       readonly modelCalls?: number;
       readonly occurredAt: string;

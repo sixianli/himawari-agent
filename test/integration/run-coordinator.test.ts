@@ -1807,19 +1807,21 @@ describe("a failed turn is retried once, from the conversation its failure still
     expect(requests).toHaveLength(1);
   });
 
-  it.each(["PI_MODEL_QUOTA_EXCEEDED", "PI_MODEL_AUTH_FAILED"])(
-    "[ADR-0405] does not retry %s, because asking again cannot help",
-    async (errorCode) => {
-      const suffix = `no-retry-${errorCode}`.toLowerCase().replaceAll("_", "-");
-      const runId = createRunId(`run-${suffix}`);
-      const { requests, runtime } = scripted([[failed(runId, errorCode)]]);
-      const setup = await fixture(suffix, runtime);
-      const result = await setup.coordinator.execute(setup.input);
-      expect(result.run.run.status).toBe("failed");
-      expect(result.checkpoint.diagnosticCode).toBe(errorCode);
-      expect(requests).toHaveLength(1);
-    },
-  );
+  it.each([
+    "PI_MODEL_QUOTA_EXCEEDED",
+    "PI_MODEL_KEY_REJECTED",
+    "PI_MODEL_REFUSED",
+    "PI_MODEL_GONE",
+  ])("[ADR-0405] does not retry %s, because asking again cannot help", async (errorCode) => {
+    const suffix = `no-retry-${errorCode}`.toLowerCase().replaceAll("_", "-");
+    const runId = createRunId(`run-${suffix}`);
+    const { requests, runtime } = scripted([[failed(runId, errorCode)]]);
+    const setup = await fixture(suffix, runtime);
+    const result = await setup.coordinator.execute(setup.input);
+    expect(result.run.run.status).toBe("failed");
+    expect(result.checkpoint.diagnosticCode).toBe(errorCode);
+    expect(requests).toHaveLength(1);
+  });
 
   it("does not retry a turn that was stopped", async () => {
     const suffix = "history-retry-cancelled";
