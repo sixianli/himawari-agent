@@ -41,12 +41,42 @@ function roundsIn(phases, group, from) {
   );
 }
 
+function waitedForAnother({ waited_for, waited_ms }) {
+  return typeof waited_for === "string" && typeof waited_ms === "number";
+}
+
+export function judgeWaits(phases, targets, now) {
+  const from = countedFrom(targets, now);
+  let waits = 0;
+  const long = targets.groups.flatMap((group) => {
+    const limitMs = group.waitedForOthersMs;
+    if (!Number.isFinite(limitMs)) throw new Error("PREP_TIME_WAITED_LIMIT_INVALID");
+    const waited = roundsIn(phases, group, from).filter(waitedForAnother);
+    waits += waited.length;
+    return waited
+      .filter(({ waited_ms }) => waited_ms > limitMs)
+      .map(
+        ({ id, created_at, waited_ms, waited_for }) =>
+          `WAITED_TOO_LONG ${id}（${created_at}）因为别的活 ${waited_for} 多等了 ${waited_ms} 毫秒（${group.name}上限 ${limitMs}）`,
+      );
+  });
+  return {
+    failed: long.length > 0,
+    lines: [
+      ...long,
+      long.length > 0
+        ? `WAITED_TOO_LONG 共 ${long.length} 轮等过头：查 I-261223-ow8q（新问题等旧任务）为什么又出现，在 docs/incidents 里次数加一，再认领这次失败`
+        : `WAITED_OK 等过别的活的 ${waits} 轮，都没超过上限`,
+    ],
+  };
+}
+
 export function judge(phases, targets, now) {
   const from = countedFrom(targets, now);
   return targets.groups.map((group) => {
     const prep = roundsIn(phases, group, from)
-      .map(({ request_ms }) => request_ms)
-      .filter((ms) => typeof ms === "number");
+      .filter(({ request_ms }) => typeof request_ms === "number")
+      .map((round) => round.request_ms - (waitedForAnother(round) ? round.waited_ms : 0));
     if (prep.length < targets.minimumRounds)
       return { name: group.name, rounds: prep.length, verdict: "too_few" };
     const medianMs = percentile(prep, 0.5);
@@ -138,13 +168,11 @@ function main(file, targetsFile) {
   const results = judge(phases, targets, now);
   const firstWords = judgeFirstWords(phases, targets, now);
   const conversations = judgeConversations(phases, targets, now);
-  for (const line of [...report(results), ...firstWords.lines, ...conversations.lines])
+  const waits = judgeWaits(phases, targets, now);
+  const windows = [firstWords, conversations, waits];
+  for (const line of [...report(results), ...windows.flatMap(({ lines }) => lines)])
     console.log(line);
-  if (
-    firstWords.failed ||
-    conversations.failed ||
-    results.some(({ verdict }) => verdict === "slow")
-  )
+  if (windows.some(({ failed }) => failed) || results.some(({ verdict }) => verdict === "slow"))
     process.exitCode = 1;
 }
 

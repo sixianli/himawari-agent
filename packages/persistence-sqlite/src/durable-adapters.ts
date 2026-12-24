@@ -277,6 +277,8 @@ export class SqliteDurableAdapters {
           "runDispatch.listSetAside",
           { ...scope, input },
         ),
+      noteWaitingFor: (input) =>
+        this.context.write<void>("runDispatch.noteWaitingFor", { ...scope, input }),
       listReconciliationRequired: (input) =>
         this.context.read<readonly RunReconciliationCandidate[]>(
           "runDispatch.listReconciliationRequired",
@@ -1754,10 +1756,15 @@ export class SqliteDurableAdapters {
       admitOwnerMessage: (input) => this.context.write("thread.admitOwnerMessage", { input }),
       readFoldedOwnerMessages: (input) =>
         this.context.read("thread.readFoldedOwnerMessages", input),
+      readRunOwnerMessages: (input) => this.context.read("thread.readRunOwnerMessages", input),
+      readCarriedOwnerWords: (input) => this.context.read("thread.readCarriedOwnerWords", input),
+      carryOwnerWords: (input) => this.context.write("thread.carryOwnerWords", { input }),
+      readRetryableQuestion: (input) => this.context.read("thread.readRetryableQuestion", input),
       unfoldOwnerRun: (input) => this.context.write("thread.unfoldOwnerRun", { input }),
       foldOwnerRuns: (input) => this.context.write("thread.foldOwnerRuns", { input }),
       setRunAside: (input) => this.context.write("thread.setRunAside", { input }),
       listSetAside: (input) => this.context.read("thread.listSetAside", { input }),
+      readRoundFacts: (query) => this.context.read("thread.readRoundFacts", { query }),
       makeWay: (input) => this.context.write("thread.makeWay", { input }),
       commitAssistantMessage: (input) =>
         this.context.write("thread.commitAssistantMessage", { input }),
@@ -1779,6 +1786,8 @@ export class SqliteDurableAdapters {
       readCommittedMessagesByIds: (query) =>
         this.context.read("thread.readCommittedMessagesByIds", { query }),
       listRunAnswers: (query) => this.context.read("thread.listRunAnswers", { query }),
+      listRoundsInBackground: (ownerId, agentId, threadId) =>
+        this.context.read("thread.listRoundsInBackground", { ownerId, agentId, threadId }),
       listRuns: (ownerId, agentId, threadId) =>
         this.context.read("thread.listRuns", { ownerId, agentId, threadId }),
       listGatewayEvents: (ownerId, agentId, afterCursor, limit) =>

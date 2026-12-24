@@ -580,6 +580,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     const lines = await Promise.all(
       setAsides.map(async ({ runState, question }) =>
         renderPrompt(BACKGROUND_JOB_LINES[backgroundJobState(runState.status)], {
+          job: runState.runId,
           question: await this.askedBefore(input, question),
         }),
       ),

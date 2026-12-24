@@ -103,6 +103,24 @@ export interface MakeWayResult {
   readonly nextInMs: number | null;
 }
 
+export interface RoundFactsQuery {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly runIds: readonly RunId[];
+}
+
+export interface RoundFacts {
+  readonly runId: RunId;
+  readonly messageId: MessageId | null;
+  readonly forMessageId: MessageId | null;
+  readonly receivedAt: string;
+  readonly startedAt: string | null;
+  readonly claimedAt: string | null;
+  readonly waitedForRunId: RunId | null;
+  readonly setAside: boolean;
+  readonly sourceKind: string | null;
+}
+
 export interface FoldedOwnerMessage {
   readonly runId: RunId;
   readonly messageId: MessageId;
@@ -111,6 +129,35 @@ export interface FoldedOwnerMessage {
   readonly position: number;
   readonly viaPhoneVoice?: true;
   readonly viaTalk?: true;
+}
+
+export interface CarryOwnerWordsInput {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly fromRunId: RunId;
+  readonly runId: RunId;
+  readonly now: string;
+}
+
+export type CarriedOwnerWords =
+  | { readonly state: "not_in_background" | "finished" | "nothing_said" }
+  | {
+      readonly state: "carried";
+      readonly waitingForOwner: boolean;
+      readonly words: readonly FoldedOwnerMessage[];
+    };
+
+export interface RunOwnerMessage {
+  readonly messageId: MessageId;
+  readonly came: "asked" | "joined" | "passed_on";
+}
+
+export interface RetryableQuestion {
+  readonly messageId: MessageId;
+  readonly contentRef: PayloadRef;
+  readonly dataClassification: DataClassification;
+  readonly sourceProofRef: string;
+  readonly retriedByRunId: RunId | null;
 }
 
 export interface AdmitOwnerMessageInput {
@@ -136,6 +183,7 @@ export interface AdmitOwnerMessageInput {
   readonly internal?: true;
   readonly visibleAnswer?: true;
   readonly inboxEntryId?: string;
+  readonly retryOf?: RunId;
 }
 
 export interface CommitAssistantMessageInput {
@@ -409,6 +457,12 @@ export interface ThreadRepositoryPort {
     readonly agentId: AgentId;
     readonly runIds: readonly RunId[];
   }): Promise<readonly RunId[]>;
+  listRoundsInBackground(
+    ownerId: OwnerId,
+    agentId: AgentId,
+    threadId: ThreadId,
+  ): Promise<readonly ThreadRunSummaryRecord[]>;
+  readRoundFacts(query: RoundFactsQuery): Promise<readonly RoundFacts[]>;
   unfoldOwnerRun(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
@@ -420,6 +474,23 @@ export interface ThreadRepositoryPort {
     readonly agentId: AgentId;
     readonly runId: RunId;
   }): Promise<readonly FoldedOwnerMessage[]>;
+  carryOwnerWords(input: CarryOwnerWordsInput): Promise<CarriedOwnerWords>;
+  readRunOwnerMessages(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+  }): Promise<readonly RunOwnerMessage[]>;
+  readCarriedOwnerWords(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly runId: RunId;
+  }): Promise<readonly FoldedOwnerMessage[]>;
+  readRetryableQuestion(input: {
+    readonly ownerId: OwnerId;
+    readonly agentId: AgentId;
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
+  }): Promise<RetryableQuestion | undefined>;
   commitAssistantMessage(input: CommitAssistantMessageInput): Promise<{
     thread: ProductThread;
     message: ProductThreadMessage;

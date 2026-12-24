@@ -484,6 +484,21 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
   },
   {
     ...OWNER_WRITE_DEFAULTS,
+    tool: "background_job_tell",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: `${SUBTHREAD_CAPABILITY_PREFIX}background_job_tell`,
+    operation: "tell",
+    targetType: "owner-subthread",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "把你的话带给还在办的那件事",
+      en: "Pass your words to the job in progress",
+      ja: "進行中の作業にあなたの言葉を伝える",
+    }),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
     tool: "subthread_stop",
     undo: "not_listed",
     himawariSideOnly: true,

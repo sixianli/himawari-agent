@@ -36,6 +36,7 @@ import {
   HELD_IN_INBOX_SQL,
   listSetAside,
 } from "./sqlite-run-set-aside.ts";
+import { noteRunStarted, noteRunWaitingFor } from "./sqlite-run-start.ts";
 import { SANDBOX_RESERVATION_NEVER_STARTED_SQL } from "./sqlite-sandbox-reservation-never-started.ts";
 import {
   RUN_EXPIRED_RECONCILIATION_SQL,
@@ -237,6 +238,8 @@ export class SqliteRunDispatchOperations {
           return this.releaseSync(value as Parameters<SqliteRunDispatchOperations["release"]>[0]);
         case "runDispatch.listSetAside":
           return this.listSetAsideSync(value as Parameters<RunDispatchPort["listSetAside"]>[0]);
+        case "runDispatch.noteWaitingFor":
+          return this.noteWaitingForSync(value as Parameters<RunDispatchPort["noteWaitingFor"]>[0]);
         case "runDispatch.assertHeld":
           return this.assertHeldSync(
             value as Parameters<SqliteRunDispatchOperations["assertHeld"]>[0],
@@ -344,11 +347,31 @@ export class SqliteRunDispatchOperations {
   }
 
   private listSetAsideSync(input: Parameters<RunDispatchPort["listSetAside"]>[0]) {
-    return listSetAside(this.database, {
+    return listSetAside(this.database, { ...this.scopeIds(), runIds: input.runIds });
+  }
+
+  private scopeIds() {
+    return {
       ownerId: createOwnerId(this.scope.ownerId),
       agentId: createAgentId(this.scope.agentId),
-      runIds: input.runIds,
-    });
+    };
+  }
+
+  async noteWaitingFor(input: Parameters<RunDispatchPort["noteWaitingFor"]>[0]) {
+    this.noteWaitingForSync(input);
+  }
+
+  private noteWaitingForSync(input: Parameters<RunDispatchPort["noteWaitingFor"]>[0]): void {
+    this.database
+      .transaction(() => {
+        for (const runId of input.runIds)
+          noteRunWaitingFor(this.database, {
+            ...this.scopeIds(),
+            runId,
+            waitedForRunId: input.waitedForRunId,
+          });
+      })
+      .immediate();
   }
 
   async listReconciliationRequired(
@@ -911,6 +934,7 @@ export class SqliteRunDispatchOperations {
           expiresAt,
           expiresAt,
         );
+      noteRunStarted(this.database, { ...this.scopeIds(), runId, startedAt: claimedAt });
       if (input.toolResultRecovery) {
         this.database
           .prepare(`UPDATE runs SET status='running', revision=revision+1,
