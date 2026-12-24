@@ -593,6 +593,15 @@
       ]
     },
     {
+      "feature": "后台在办：Himawari 自己想到的事（ADR 0379）",
+      "scenes": ["next-8-background-own", "next-8-background-own-quiet"],
+      "checks": "列表里标明是 Himawari 想到的还是你说的；自己想到的点进去写着凭什么想到，没做完的有停止按钮、点了就停，做完的写跟你说了没有、没说的写原因；你交代的事不出现这几样",
+      "tests": [
+        "HimawariUITests/BackgroundWorkTests/testHimawarisOwnWorkSaysWhatItIsBasedOnAndStopsFromItsPage",
+        "HimawariUITests/BackgroundWorkTests/testFinishedOwnWorkSaysWhetherTheOwnerWasToldAndWhyNot"
+      ]
+    },
+    {
       "feature": "后台在办：“报销”子线程页",
       "scenes": ["next-8-background-quiet"],
       "uncovered": "只显示没有往来记录的子线程，没有可操作的东西；子线程的点开和往来记录由上面一行的测试操作"
