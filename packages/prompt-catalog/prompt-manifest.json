@@ -224,6 +224,11 @@
     "changedIn": "ADR 0360",
     "reason": "工具按需加载：找工具 tool_search 的中文说明、结果和系统提示里按需工具一节"
   },
+  "chat.earlier-talk-left-out": {
+    "sha256": "1b00d5c1c52556cc214bd452ef30092295b12a63d800306d8659a7b7faac208f",
+    "changedIn": "ADR 0405",
+    "reason": "一份完整对话都读不回时，只装最近的问答原文；告诉模型更早的内容没附上、用哪两个工具去翻"
+  },
   "chat.egress-legend": {
     "sha256": "0bca5caaface39b9faf55350674a53f5856fc18ed7415ccbc3cec92393c6965b",
     "changedIn": "提示词改版 PR②",
