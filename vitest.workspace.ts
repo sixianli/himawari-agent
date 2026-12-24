@@ -49,6 +49,7 @@ export default defineConfig({
           ...(project.id === "integration"
             ? {
                 testTimeout: 30_000,
+                chaiConfig: { truncateThreshold: 600 },
                 maxWorkers: testWorkerCount(project),
                 isolate: true,
                 globalSetup: ["test/integration/global-setup.ts"],
