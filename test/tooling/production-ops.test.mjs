@@ -3229,12 +3229,147 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     );
   });
 
+  describe("gateway-models", () => {
+    const setting = (chosen = "magpie:claude-2/middle-model-1") => {
+      const directory = temporary();
+      const home = path.join(directory, "gateway-home");
+      const providers = path.join(home, ".config/magpie/providers.json");
+      const listed = path.join(home, ".cache/magpie/models/claude-2.json");
+      const calls = path.join(directory, "gateway-calls");
+      mkdirSync(path.dirname(providers), { recursive: true });
+      mkdirSync(path.dirname(listed), { recursive: true });
+      writeFileSync(
+        providers,
+        JSON.stringify({
+          providers: [
+            {
+              id: "claude-2",
+              key: "provider-key-never-printed",
+              models: ["small-model-1", "middle-model-1"],
+            },
+          ],
+        }),
+      );
+      writeFileSync(
+        listed,
+        JSON.stringify({
+          models: ["small-model-1", "middle-model-1", "claude-old-4", "middle-model-2"].map(
+            (ID) => ({ ID }),
+          ),
+        }),
+      );
+      const magpie = path.join(directory, "magpie");
+      writeFileSync(
+        magpie,
+        `#!${process.execPath}
+const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+const [, command, , ...values] = process.argv.slice(2);
+appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");
+const state = JSON.parse(readFileSync(${JSON.stringify(providers)}, "utf8"));
+const [entry] = state.providers;
+const listed = JSON.parse(readFileSync(${JSON.stringify(listed)}, "utf8")).models.map(({ ID }) => ID);
+if (command === "auto-include") Object.assign(entry, { autoInclude: values, models: listed });
+if (command === "refresh-every") entry.refreshEvery = values[0];
+if (command === "models" && values.length > 0) entry.models = values;
+writeFileSync(${JSON.stringify(providers)}, JSON.stringify(state));
+console.log("key " + entry.key);
+`,
+      );
+      chmodSync(magpie, 0o755);
+      const runuser = path.join(directory, "runuser");
+      writeFileSync(runuser, `#!/bin/bash\nshift 3\nexec "$@"\n`);
+      chmodSync(runuser, 0o755);
+      const database = path.join(directory, "product.sqlite");
+      const db = new DatabaseSync(database);
+      db.exec("CREATE TABLE owner_preferences (model_ref TEXT)");
+      db.prepare("INSERT INTO owner_preferences VALUES (?)").run(chosen);
+      db.close();
+      const ask = (input) =>
+        run(
+          "gateway-models",
+          directory,
+          {
+            HIMAWARI_OPS_NODE: process.execPath,
+            HIMAWARI_OPS_RUNUSER: runuser,
+            HIMAWARI_OPS_DATABASE: database,
+            HIMAWARI_OPS_MAGPIE: magpie,
+            HIMAWARI_OPS_MAGPIE_HOME: home,
+          },
+          input,
+        ).child;
+      return {
+        ask,
+        calls: () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []),
+      };
+    };
+    const line = (child, stage) =>
+      JSON.parse(
+        child.stdout
+          .split("\n")
+          .find((text) => text.startsWith(`OPS_MODEL_GATEWAY ${stage} `))
+          .slice(`OPS_MODEL_GATEWAY ${stage} `.length),
+      );
+
+    it("given nothing, only shows what the provider in use offers and holds back, never its key", () => {
+      const { ask, calls } = setting();
+      const child = ask("\n");
+      expect(child.stderr).toBe("");
+      expect(child.status).toBe(0);
+      expect(line(child, "now")).toEqual({
+        provider: "claude-2",
+        offered: ["small-model-1", "middle-model-1"],
+        notOffered: ["claude-old-4", "middle-model-2"],
+        refreshEvery: null,
+        autoInclude: [],
+      });
+      expect(calls()).toEqual(["provider models claude-2"]);
+      expect(child.stdout).not.toContain("never-printed");
+    });
+
+    it("offers the models it is given, keeps old ones back, and has later new ones offered by themselves", () => {
+      const { ask } = setting();
+      const child = ask("middle-model-2\n");
+      expect(child.stderr).toBe("");
+      expect(child.status).toBe(0);
+      expect(line(child, "changed")).toEqual({
+        provider: "claude-2",
+        offered: ["small-model-1", "middle-model-1", "middle-model-2"],
+        notOffered: ["claude-old-4"],
+        refreshEvery: "1d",
+        autoInclude: ["*"],
+      });
+      expect(child.stdout).not.toContain("never-printed");
+    });
+
+    it("REVERSE: changes nothing for a model the provider does not list, for odd input, or when no provider is chosen", () => {
+      const unlisted = setting();
+      expect(unlisted.ask("claude-nope\n")).toMatchObject({
+        status: 70,
+        stderr: expect.stringContaining("GATEWAY_MODELS_NOT_LISTED"),
+      });
+      expect(unlisted.calls()).toEqual(["provider models claude-2"]);
+      const odd = setting();
+      expect(odd.ask("a;id\n")).toMatchObject({
+        status: 64,
+        stderr: expect.stringContaining("GATEWAY_MODELS_INPUT_INVALID"),
+      });
+      expect(odd.calls()).toEqual([]);
+      const group = setting("magpie:group/himawari-main");
+      expect(group.ask("middle-model-2\n")).toMatchObject({
+        status: 70,
+        stderr: expect.stringContaining("GATEWAY_MODELS_PROVIDER_UNKNOWN"),
+      });
+      expect(group.calls()).toEqual([]);
+    });
+  });
+
   it("probes the owner's model on Magpie's Anthropic endpoint twice per mark mode with a one-hour mark and never prints the key", async () => {
     const directory = temporary();
     const key = "magpie-secret-key-for-probe";
     const seen = [];
     const shapes = [];
     const inline = [];
+    const efforts = [];
     const leveled = [];
     const server = createHttpServer((request, response) => {
       const chunks = [];
@@ -3340,6 +3475,18 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
                 ? [{ type: "tool_use", id: "toolu_1", name: "probe_lookup", input: {} }]
                 : [{ type: "text", text: "OK" }],
               usage: { input_tokens: 9, cache_read_input_tokens: midSystem ? 5300 : 0 },
+            }),
+          );
+          return;
+        }
+        if (parsed.output_config !== undefined) {
+          const cached = JSON.stringify([parsed.output_config, parsed.system]);
+          const again = efforts.some((earlier) => earlier.cached === cached);
+          efforts.push({ cached, parsed, beta: request.headers["anthropic-beta"] ?? null });
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify({
+              usage: { input_tokens: 9, cache_read_input_tokens: again ? 5300 : 0 },
             }),
           );
           return;
@@ -3527,6 +3674,36 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
       /OPS_CACHE_PROBE inline_beta_added \{"status":200.*"cache_read_input_tokens":5300.*"called":\["probe_lookup"\]/u,
     );
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE inline_no_beta_added \{"status":400/u);
+    expect(
+      efforts.map(({ parsed }) => [
+        parsed.output_config.effort,
+        parsed.messages.map(({ role, output_config }) => output_config?.effort ?? role),
+      ]),
+    ).toEqual([
+      ["low", ["user", "low"]],
+      ["low", ["user", "medium"]],
+      ["low", ["user", "low", "assistant", "user", "medium"]],
+      ["low", ["user"]],
+      ["medium", ["user"]],
+    ]);
+    for (const { parsed, beta } of efforts) {
+      expect(beta).toBe(
+        "mid-conversation-output-config-2026-07-01,thinking-binding-controls-2026-08-01",
+      );
+      expect(parsed.model).toBe("claude-2/claude-sonnet-5-5");
+      expect(parsed.max_tokens).toBe(64);
+    }
+    const [low, raised] = efforts.map(({ parsed }) => parsed);
+    expect({ ...raised, messages: raised.messages.slice(0, -1) }).toEqual({
+      ...low,
+      messages: low.messages.slice(0, -1),
+    });
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE effort_message_raised \{"status":200.*"cache_read_input_tokens":5300/u,
+    );
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE effort_request_raised \{"status":200.*"cache_read_input_tokens":0/u,
+    );
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
     const askedOf = (wanted) =>
       leveled
@@ -3641,11 +3818,22 @@ const [, verb, ...rest] = process.argv.slice(2);
 const file = ${JSON.stringify(providers)};
 const held = JSON.parse(readFileSync(file, "utf8"));
 appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");
-if (verb === "add") held[rest[0]] = { settings: rest.slice(1), keys: [] };
-else if (verb === "keys" && rest[1] === "add") held[rest[0]].keys.push(...readFileSync(0, "utf8").split("\\n").filter(Boolean));
-else if (verb === "keys") process.stdout.write((held[rest[0]]?.keys ?? []).map((key) => key + "\\n").join(""));
+const keep = () => writeFileSync(file, JSON.stringify(held));
+const settle = (name, settings, keys) => {
+  if (keys.length === 0 && !settings.some((setting) => setting.startsWith("decide=http://localhost"))) {
+    console.error("magpie: " + name + " needs an API key");
+    process.exit(1);
+  }
+  held[name] = { settings, keys };
+  keep();
+};
+if (verb === "add") settle(rest[0], rest.slice(1), []);
+else if (verb === "set") settle(rest[0], rest.slice(1), held[rest[0]].keys);
+else if (verb === "keys" && rest[1] === "add") {
+  held[rest[0]].keys.push(...readFileSync(0, "utf8").split("\\n").filter(Boolean));
+  keep();
+} else if (verb === "keys") process.stdout.write((held[rest[0]]?.keys ?? []).map((key) => key + "\\n").join(""));
 else if (!held[verb]) process.exit(1);
-writeFileSync(file, JSON.stringify(held));
 `,
     );
     chmodSync(magpie, 0o755);
@@ -3704,7 +3892,7 @@ writeFileSync(file, JSON.stringify(held));
     expect(stdout).toMatch(/"magpie:jev\/b",.*"answered":true/u);
   });
 
-  it("gives Magpie the judge with the plan's own key, once, and never shows the key", async () => {
+  it("[I-261224-r0w5] gives Magpie, which adds no vendor without a key, the judge with the plan's own key, once, and never shows the key", async () => {
     const directory = temporary();
     const host = await judgeHost(directory, { judgments: {} });
     const magpie = magpieOnTheHost(directory, { "opencode-go": { keys: [PLAN_KEY] } });

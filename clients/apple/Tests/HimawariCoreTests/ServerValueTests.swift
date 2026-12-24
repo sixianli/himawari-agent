@@ -46,16 +46,11 @@ import Testing
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let records = try decoder.decode([ExecutionRecord].self, from: Data(json.utf8))
-        let steps = ProcessLine.steps(from: records)
+        let steps = ProcessStep.all(in: records)
         #expect(steps.count == 1)
         #expect(steps.first?.icon == .point)
         #expect(steps.first?.phase == .unrecognized)
         #expect(steps.first?.title == "交给 Mac")
-        guard case let .finished(finished, _) = ProcessLine.make(records: records, runStatus: "completed") else {
-            Issue.record("a finished run stays finished whatever its steps say")
-            return
-        }
-        #expect(finished.count == 1)
     }
 
     @Test func aPairingWithANewDeviceStatusIsNeitherConnectedNorRemovedAndSurvivesStorage() throws {
@@ -76,41 +71,23 @@ import Testing
     @Test func aNewKindOfStepNeverSpinsOrAsksForApprovalWhateverItsPhase() throws {
         for phase in ["started", "completed", "waiting", "failed"] {
             let list = try records(#"[{"id":"r1","sequence":1,"itemId":"a","kind":"handoff","phase":"\#(phase)","name":"交给 Mac","text":"","occurredAt":"2026-11-13T00:00:00Z"}]"#)
-            let line = ProcessLine.make(records: list, runStatus: "running")
-            guard case let .working(current, _) = line else {
-                Issue.record("phase \(phase) gave \(line)")
-                continue
-            }
+            let current = try #require(ProcessStep.all(in: list).last)
             #expect(current.phase == .unrecognized)
             #expect(current.icon == .point)
+            #expect(!current.isUnderWay)
         }
     }
 
     @Test func aKnownStepWithANewPhaseStopsSpinningWhileTheRunGoesOn() throws {
         let list = try records(#"[{"id":"r1","sequence":1,"itemId":"a","kind":"tool","phase":"paused","name":"search","text":"","activity":"在查","activityIcon":"search","occurredAt":"2026-11-13T00:00:00Z"}]"#)
-        guard case let .working(current, _) = ProcessLine.make(records: list, runStatus: "running") else {
-            Issue.record("expected a working line")
-            return
-        }
+        let current = try #require(ProcessStep.all(in: list).last)
         #expect(current.phase == .unrecognized)
         #expect(current.title == "在查")
     }
 
-    @Test func aStatusRecordWithANewPhaseStopsTheThinkingSpinner() throws {
-        let list = try records(#"[{"id":"r1","sequence":1,"itemId":"s","kind":"status","phase":"waiting_for_input","name":"等你补充","text":"","occurredAt":"2026-11-13T00:00:00Z"}]"#)
-        guard case let .working(current, _) = ProcessLine.make(records: list, runStatus: "running") else {
-            Issue.record("expected a still line, not thinking")
-            return
-        }
-        #expect(current.phase == .unrecognized)
-        #expect(current.title == "等你补充")
-        #expect(current.icon == .point)
-        let followed = try records(#"[{"id":"r1","sequence":1,"itemId":"s","kind":"status","phase":"waiting_for_input","name":"等你补充","text":"","occurredAt":"2026-11-13T00:00:00Z"},{"id":"r2","sequence":2,"itemId":"m","kind":"message","phase":"updated","name":"answer","text":"","occurredAt":"2026-11-13T00:00:01Z"}]"#)
-        guard case let .working(later, _) = ProcessLine.make(records: followed, runStatus: "running") else {
-            Issue.record("a later message must not bring the thinking spinner back")
-            return
-        }
-        #expect(later.phase == .unrecognized)
+    @Test func aNewKindOfDoingStillShowsThatTheRoundIsGoing() throws {
+        let line = try decode(ProcessLine.self, #"{"kind":"working","doing":{"activity":"dreaming","text":null,"icon":"","startedAt":0,"again":false}}"#)
+        #expect(line == .working(.init(activity: .preparing, startedAt: Date(timeIntervalSinceReferenceDate: 0))))
     }
 
     @Test func eachNewValueIsReportedOnceAndKnownValuesNeverAre() throws {

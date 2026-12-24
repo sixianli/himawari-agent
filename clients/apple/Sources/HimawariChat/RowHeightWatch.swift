@@ -24,6 +24,8 @@ final class RowHeightWatch: NSObject {
     @ObservationIgnored private var frames = 0
     @ObservationIgnored private var changes = 0
     @ObservationIgnored private var worst: [String: Double] = [:]
+    @ObservationIgnored private var dragged = false
+    @ObservationIgnored private var corrected: [String] = []
 
     private struct Episode {
         let since: CFTimeInterval
@@ -54,6 +56,17 @@ final class RowHeightWatch: NSObject {
         if notes.count > 12 { notes.removeFirst() }
     }
 
+    func draggingBegan() {
+        guard Self.enabled, !dragged else { return }
+        dragged = true
+        TranscriptCost.shared.countSizingsPerRow()
+    }
+
+    func corrected(_ id: String, from planned: CGFloat, to drawn: CGFloat) {
+        guard Self.enabled, dragged else { return }
+        corrected.append("\(id):\(Int(planned))>\(Int(drawn))")
+    }
+
     @objc private func look() {
         guard let view else { return }
         frames += 1
@@ -61,10 +74,11 @@ final class RowHeightWatch: NSObject {
         let cells = view.visibleCells.compactMap { $0 as? TranscriptCell }.filter { $0.key != nil && !$0.isHidden && $0.alpha > 0 }.sorted { $0.frame.minY < $1.frame.minY }
         for cell in cells {
             guard let key = cell.key else { continue }
-            if cell.drawnHeight - cell.bounds.height > Self.slack {
+            let drawnHeight = cell.drawn?.height ?? 0
+            if drawnHeight - cell.bounds.height > Self.slack {
                 let id = "short|\(key)"
                 wrong.insert(id)
-                see(id, by: cell.drawnHeight - cell.bounds.height, cell: cell, in: view)
+                see(id, by: drawnHeight - cell.bounds.height, cell: cell, in: view)
             }
         }
         for (upper, lower) in zip(cells, cells.dropFirst()) where upper.frame.maxY - lower.frame.minY > Self.slack {
@@ -79,13 +93,13 @@ final class RowHeightWatch: NSObject {
     private func see(_ id: String, by amount: CGFloat, cell: TranscriptCell, in view: UICollectionView) {
         guard var episode = open[id] else {
             let planned = view.indexPath(for: cell).flatMap { view.layoutAttributesForItem(at: $0)?.frame }
-            open[id] = Episode(since: CACurrentMediaTime(), fittings: cell.fittings, first: "cell=\(Self.text(cell.frame)) planned=\(planned.map(Self.text) ?? "-") drawn=\(Int(cell.drawnHeight)) moved=\(Int(cell.transform.ty)) anim=\(cell.layer.animationKeys()?.joined(separator: "+") ?? "-") list=\(view.layer.animationKeys()?.joined(separator: "+") ?? "-") busy=\(view.hasUncommittedUpdates) \(state())", most: amount)
+            open[id] = Episode(since: CACurrentMediaTime(), fittings: cell.fittings, first: "cell=\(Self.text(cell.frame)) planned=\(planned.map(Self.text) ?? "-") drawn=\(Int(cell.drawn?.height ?? 0)) moved=\(Int(cell.transform.ty)) anim=\(cell.layer.animationKeys()?.joined(separator: "+") ?? "-") list=\(view.layer.animationKeys()?.joined(separator: "+") ?? "-") busy=\(view.hasUncommittedUpdates) \(state())", most: amount)
             return
         }
         episode.most = max(episode.most, amount)
         episode.ticks += 1
         if episode.ticks == (id.hasPrefix("short") ? Self.framesShort : Self.framesOverlapping) {
-            lines.append("STUCK \(now) \(id) by=\(Int(amount)) fittings=\(cell.fittings - episode.fittings) now cell=\(Self.text(cell.frame)) drawn=\(Int(cell.drawnHeight)) \(state()) FIRST \(episode.first) NOTES \(notes.joined(separator: " ; "))")
+            lines.append("STUCK \(now) \(id) by=\(Int(amount)) fittings=\(cell.fittings - episode.fittings) now cell=\(Self.text(cell.frame)) drawn=\(Int(cell.drawn?.height ?? 0)) \(state()) FIRST \(episode.first) NOTES \(notes.joined(separator: " ; "))")
         }
         open[id] = episode
     }
@@ -102,7 +116,9 @@ final class RowHeightWatch: NSObject {
 
     private func publish() {
         let kinds = worst.sorted { $0.key < $1.key }.map { "\($0.key)=\(String(format: "%.2f", $0.value))s" }.joined(separator: " ")
-        let next = "frames=\(frames) changes=\(changes) open=\(open.count) worst[\(kinds)] episodes=\(lines.count)\n" + lines.suffix(60).joined(separator: "\n")
+        let measured = TranscriptCost.shared.sizingsOfRows
+        let again = measured.filter { $0.value > 1 }.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")
+        let next = "frames=\(frames) changes=\(changes) open=\(open.count) worst[\(kinds)] episodes=\(lines.count) rowsMeasured=\(measured.count) again=[\(again)] corrected=[\(corrected.suffix(20).joined(separator: ","))]\n" + lines.suffix(60).joined(separator: "\n")
         if next != summary { summary = next }
     }
 

@@ -33,6 +33,7 @@ on:
           - keepalive-install
           - connection-probe
           - cache-probe
+          - gateway-models
           - judge-check
           - judge-install
           - eval-chats
@@ -58,7 +59,7 @@ on:
           - request-shapes-restore
           - masking-gap
       payload:
-        description: 只给 eval-record 用：scripts/evals/round-transport.mjs seal 打出的成绩
+        description: 给 eval-record 和 gateway-models 用：eval-record 填 scripts/evals/round-transport.mjs seal 打出的成绩；gateway-models 不填只看，填型号名（空格隔开）就放出来
         required: false
         type: string
       at:
@@ -120,7 +121,7 @@ jobs:
           set +e
           attempt=1
           while :; do
-            if [ "$ACTION" = eval-record ]; then
+            if [ "$ACTION" = eval-record ] || [ "$ACTION" = gateway-models ]; then
               printf '%s\n' "$PAYLOAD" | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops $ACTION" 2>&1 | tee ops.log
               status="${PIPESTATUS[1]}"
             elif [ "$ACTION" = heartbeat-install ]; then
