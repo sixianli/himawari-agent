@@ -142,8 +142,7 @@ async function liveConfiguration() {
       "utf8",
     ),
   );
-  const [primary, embedding] = source.modelDescriptors;
-  const { providerRouting: _, ...descriptor } = primary;
+  const [descriptor, embedding] = source.modelDescriptors;
   return {
     ...source,
     http: {

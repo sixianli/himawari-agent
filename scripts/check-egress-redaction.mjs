@@ -87,7 +87,6 @@ export const ALLOWED_EGRESS_FILES = Object.freeze(
 );
 
 export const EXTERNAL_EGRESS_PATTERNS = Object.freeze([
-  { name: "TypeSafe review request", pattern: /\/v1\/systemone/u },
   { name: "Exa MCP request", pattern: /https:\/\/mcp\.exa\.ai\/mcp/u },
   { name: "DeepSeek web tool request", pattern: /\/v1\/tools\/(?:search|fetch)/u },
   { name: "DashScope speech request", pattern: /multimodal-generation\/generation/u },
@@ -95,7 +94,6 @@ export const EXTERNAL_EGRESS_PATTERNS = Object.freeze([
 
 export const ALLOWED_EXTERNAL_EGRESS_FILES = Object.freeze(
   new Map([
-    ["packages/platform-node/src/typesafe-jev-transport.ts", ["TypeSafe review request"]],
     ["packages/platform-node/src/exa-public-search.ts", ["Exa MCP request"]],
     ["packages/platform-node/src/deepseek-web-provider.ts", ["DeepSeek web tool request"]],
     ["packages/platform-node/src/speech-synthesis.ts", ["DashScope speech request"]],
@@ -109,7 +107,6 @@ export const EXTERNAL_REDACTION_FUNCTIONS = Object.freeze([
 
 export const REQUIRED_EXTERNAL_REDACTION_CALLS = Object.freeze(
   new Map([
-    ["packages/platform-node/src/typesafe-jev-transport.ts", ["redactForExternalText"]],
     [
       "packages/platform-node/src/exa-public-search.ts",
       ["redactForExternalText", "redactForExternalUrl"],
