@@ -30,9 +30,9 @@
     }
   },
   "authorization.outside-effect-question": {
-    "sha256": "932acf0f9d04327c130c8a35523b34f3ed163877eda15a33a8b99a23ce2e26b7",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "13d05f1e8417fee1bffe4e495bcf73c60e636d4013a00bb96f09f683c48a1176",
+    "changedIn": "ADR 0403",
+    "reason": "按钮写着“返信”时被当成没有后果（换判断模型考试时发现）：写明别的语言照意思算，只写着“回复”的分不清时当作有后果"
   },
   "authorization.owner-intent-question": {
     "sha256": "7f356095c7b12bf871dc4d55d6e1ed5674dc2a0418c5725d6954d88ccdb2c368",
