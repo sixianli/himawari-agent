@@ -12,7 +12,7 @@ superseded_by: ""
 amends: "docs/adr/0396-the-main-conversation-keeps-one-model-and-only-self-contained-jobs-pick-their-own.md"
 date: "2026-12-23"
 covers: ""
-verified_at: 3e40875b4db9d18ee19504aa3dd38aed07abe36c
+verified_at: 0a1760526ed4f89ebc2d85757784b1759906fcce
 ---
 
 # ADR 0403：判断不再经过 Vercel，改用 OpenCode Go 套餐里的 Jev
