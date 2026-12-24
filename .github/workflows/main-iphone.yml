@@ -129,6 +129,7 @@ jobs:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: clients/apple/scripts/suite-machine.sh "$UDID" "$RUNNER_TEMP/suite-build.tgz" "$RUNNER_TEMP/dd"
       - name: 跑领到的这一份；时间用完没跑到的留给下一台机器，不算红
+        id: suite
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: node scripts/ci/iphone-suite.mjs --units "$UNITS" --known "$KNOWN" --derived "$RUNNER_TEMP/dd" --simulator "$UDID" --out "$RUNNER_TEMP/suite" --minutes 45
@@ -157,8 +158,8 @@ jobs:
           retention-days: 7
           overwrite: true
           if-no-files-found: ignore
-      - name: 红了就保存测试结果包和日志
-        if: ${{ failure() }}
+      - name: 红了就保存测试结果包和日志，已知等修的也留，不然没法查
+        if: ${{ failure() || (!cancelled() && steps.suite.outputs.failed != '0') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: failure-${{ needs.pick.outputs.task }}
