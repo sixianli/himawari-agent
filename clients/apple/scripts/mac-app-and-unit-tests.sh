@@ -51,7 +51,6 @@ if [ "$status" -ne 0 ]; then
   grep -E "error:|failed|✘|\*\* TEST|^Restarting after" "$log" | head -200 || true
   grep -E "✘|^↳ |UNIT_TEST_DETAIL" "$log" | grep -vE "^↳ (Testing Library|Target Platform)" | head -400 || true
   tail -60 "$log"
-  grep -A 60 -m 2 -E "uncaught exception|\*\*\* Assertion failure" "$log" || true
   node "$1/clients/apple/scripts/app-crashes.mjs" --unit-tests --since "$since" --wait 20 --out "$2/unit-test-crashes" || true
   exit "$status"
 fi

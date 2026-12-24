@@ -9,7 +9,6 @@ const appBundle = "win.siyi.himawari.app";
 const testRunnerBundle = `${appBundle}.uitests`;
 const crashType = "309";
 const framesShown = 12;
-const thrownFramesShown = 40;
 const unitTestHost = "xctest";
 const unitTestImage = /^Himawari\w*Tests$/u;
 
@@ -51,31 +50,23 @@ export function readCrash(text, { unitTests = false } = {}) {
     ]
       .filter(Boolean)
       .join(" "),
-    thrownAt: frames({ frames: body.lastExceptionBacktrace }),
     threads: threads.filter((thread) => thread.crashed || thread.ours),
   };
 }
-
-const frameLine = ({ image, symbol, source }) =>
-  `    ${image}  ${symbol}${source ? `  ${source}` : ""}`;
 
 export function describeCrash(file, crash) {
   const lines = [
     `APP_CRASHED App 闪退：${crash.app} ${crash.at} ${crash.exception}（报告 ${file}）`,
   ];
-  if (crash.thrownAt.length > 0) {
-    lines.push("  系统异常是从这里抛出来的");
-    lines.push(...crash.thrownAt.slice(0, thrownFramesShown).map(frameLine));
-  }
   for (const thread of crash.threads) {
     lines.push(
       `  ${thread.crashed ? "崩溃的线程" : "同一刻也在跑 App 代码的线程"} ${thread.index} ${thread.name}`,
     );
-    lines.push(
-      ...thread.frames
-        .filter((frame, at) => at < framesShown || frame.image.startsWith("Himawari"))
-        .map(frameLine),
-    );
+    for (const frame of thread.frames.slice(0, framesShown))
+      lines.push(`    ${frame.image}  ${frame.symbol}${frame.source ? `  ${frame.source}` : ""}`);
+    for (const frame of thread.frames.slice(framesShown))
+      if (frame.image.startsWith("Himawari"))
+        lines.push(`    ${frame.image}  ${frame.symbol}${frame.source ? `  ${frame.source}` : ""}`);
   }
   return lines;
 }

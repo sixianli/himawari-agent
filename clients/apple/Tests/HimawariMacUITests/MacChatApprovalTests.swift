@@ -52,6 +52,7 @@ private struct MacScreen {
     let host: NSView
 
     init(_ view: some View) {
+        AppKitException.tellBeforeCrashing()
         _ = NSApplication.shared.setActivationPolicy(.accessory)
         let host = NSHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
@@ -64,12 +65,7 @@ private struct MacScreen {
         self.host = host
     }
 
-    private func note(_ text: String) {
-        FileHandle.standardError.write(Data("UNIT_TEST_DETAIL \(text)\n".utf8))
-    }
-
     func close() {
-        note("closing the window with \(window.sheets.count) sheets")
         closeSheets()
         window.close()
     }
@@ -117,10 +113,7 @@ private struct MacScreen {
         for column in columns {
             for y in stride(from: Self.composerTop, to: host.bounds.height, by: Self.clickEvery) {
                 if reached() { return true }
-                if !keepingSheets, !window.sheets.isEmpty {
-                    note("closing \(window.sheets.count) sheets before clicking \(Int(column)),\(Int(y))")
-                    closeSheets()
-                }
+                if !keepingSheets { closeSheets() }
                 try click(NSPoint(x: column, y: y))
                 try await Task.sleep(for: .milliseconds(20))
             }
@@ -225,10 +218,12 @@ private struct MacScreen {
         let screen = MacScreen(MacDemo.mainWindow(main))
         defer { screen.close() }
         try await Task.sleep(for: .seconds(2))
+        AppKitException.tell("the card has been on screen for 2 seconds")
         let before = screen.dangerPixels()
         let actions = try #require(main.app.actions)
         let waiting = try #require(actions.pending.first)
         let answered = await actions.respond(waiting, approved: true)
+        AppKitException.tell("the answer did not get through, the card now has to say so")
         try await Task.sleep(for: .seconds(2))
         #expect(!answered)
         #expect(server.answers == ["apr_demo_opens_site approved"])
