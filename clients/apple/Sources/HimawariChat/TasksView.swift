@@ -115,6 +115,9 @@ public struct RoundPage: View {
                     sectionTitle(L.text("tasks.round.asked"))
                 }
             }
+            if let refusal = store.refusal(ofRun: runId, in: threadId) {
+                ModelRefusalSections(refusal: refusal)
+            }
             ForEach(runs) { run in
                 Section {
                     runRows(run.runId)

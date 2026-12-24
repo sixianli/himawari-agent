@@ -7,16 +7,18 @@ public struct ProcessRowView: View {
     var step: ProcessStep?
     var stoppedAt: String?
     var hasSteps = false
+    var refusal: RunFailure.Refusal?
     let openSteps: (() -> Void)?
     let showResult: (() -> Void)?
     @Environment(\.processStepsOpenAfter) private var openAfter
     @Environment(\.processOffline) private var offline
 
-    init(line: ProcessLine, step: ProcessStep?, stoppedAt: String? = nil, hasSteps: Bool = false, openSteps: (() -> Void)? = nil, showResult: (() -> Void)? = nil) {
+    init(line: ProcessLine, step: ProcessStep?, stoppedAt: String? = nil, hasSteps: Bool = false, refusal: RunFailure.Refusal? = nil, openSteps: (() -> Void)? = nil, showResult: (() -> Void)? = nil) {
         self.line = line
         self.step = step
         self.stoppedAt = stoppedAt
         self.hasSteps = hasSteps
+        self.refusal = refusal
         self.openSteps = openSteps
         self.showResult = showResult
     }
@@ -54,10 +56,16 @@ public struct ProcessRowView: View {
     private var tap: (() -> Void)? {
         switch line {
         case .working: openSteps
-        case .failed, .stopped: hasSteps ? openSteps : nil
+        case .failed: hasSteps || refusal != nil ? openSteps : nil
+        case .stopped: hasSteps ? openSteps : nil
         case .done: showResult
         case .queued, .waiting: nil
         }
+    }
+
+    private var hint: String {
+        if line == .done { return "process.done.hint" }
+        return refusal != nil && !hasSteps ? "process.refusal.open" : "process.expand"
     }
 
     @ViewBuilder
@@ -78,7 +86,7 @@ public struct ProcessRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.pressable)
-            .accessibilityHint(Text(L.text(line == .done ? "process.done.hint" : "process.expand")))
+            .accessibilityHint(Text(L.text(hint)))
             .accessibilityIdentifier(line.isUnderWay ? "chat.process.inProgress" : "chat.process.ended")
         } else {
             label
@@ -95,7 +103,7 @@ public struct ProcessRowView: View {
         case .waiting:
             ProcessLineLabel(icon: .handStop, text: L.text("process.waiting"), tint: .hmText, shimmering: false)
         case let .failed(failure):
-            ProcessLineLabel(icon: .alertCircle, text: Self.failedText(failure, hasSteps: hasSteps), tint: .hmMuted, shimmering: false)
+            ProcessLineLabel(icon: .alertCircle, text: Self.failedText(failure, hasSteps: hasSteps, refusal: refusal), tint: .hmMuted, shimmering: false)
         case .stopped:
             ProcessLineLabel(icon: .stop, text: stoppedAt.map { L.format("process.stoppedAt", $0) } ?? L.text("process.stopped"), tint: .hmMuted, shimmering: false)
         case .done:
@@ -123,16 +131,31 @@ public struct ProcessRowView: View {
     }
 
     static let failureCodes: Set<String> = [
-        "PI_MODEL_RATE_LIMITED", "PI_MODEL_AUTH_FAILED", "PI_MODEL_UNAVAILABLE", "PI_MODEL_QUOTA_EXCEEDED",
+        "PI_MODEL_RATE_LIMITED", "PI_MODEL_AUTH_FAILED", "PI_MODEL_KEY_REJECTED", "PI_MODEL_REFUSED", "PI_MODEL_GONE",
+        "PI_MODEL_UNAVAILABLE", "PI_MODEL_QUOTA_EXCEEDED",
         "PI_CONTEXT_WINDOW_EXHAUSTED", "PI_MODEL_ERROR", "PI_TOOL_LOOP_DETECTED", "PI_FINAL_ANSWER_EMPTY",
         "PI_FINAL_ANSWER_INCOMPLETE",
     ]
 
-    static func failedText(_ failure: RunFailure, hasSteps: Bool) -> String {
+    static func failedText(_ failure: RunFailure, hasSteps: Bool, refusal: RunFailure.Refusal? = nil) -> String {
         if failure.isUnconfirmed { return L.text(hasSteps ? "process.unconfirmedWithSteps" : "process.unconfirmed") }
         let code = failureCodes.contains(failure.reasonCode) ? failure.reasonCode : "OTHER"
-        let reason = L.text("process.failure.\(code)")
+        let reason = refusal.map { refusedText($0) } ?? L.text("process.failure.\(code)")
         return L.format(failure.triedAgain ? "process.failedRetried" : "process.failedBecause", reason)
+    }
+
+    static func refusedText(_ refusal: RunFailure.Refusal) -> String {
+        let reason = refusedReason(refusal)
+        return refusal.defaultAlsoRefused ? L.format("process.refusal.defaultAlso", reason) : reason
+    }
+
+    private static func refusedReason(_ refusal: RunFailure.Refusal) -> String {
+        switch refusal.reason {
+        case .keyRejected: L.format("process.refusal.keyRejected", refusal.provider)
+        case .quotaExceeded: L.format("process.refusal.quotaExceeded", refusal.provider)
+        case .refused: L.format("process.refusal.refused", refusal.provider)
+        case .gone: L.format("process.refusal.gone", refusal.provider)
+        }
     }
 
     static func icon(_ icon: ProcessIcon) -> IconName {

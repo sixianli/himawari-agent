@@ -149,4 +149,27 @@ import Testing
         #expect(page.nextSequence == nil)
         #expect(exchange.requests.first?.url?.absoluteString == "https://himawari.example.test/api/device/v1/threads/t1/runs/run:0a1b/execution?after=4")
     }
+
+    private func runFailure(_ sequence: Int, output: String? = nil) -> ExecutionRecord {
+        ExecutionRecord(id: "f\(sequence)", sequence: sequence, itemId: "f\(sequence)", kind: .status, phase: .failed, name: RunFailure.recordName, text: "PI_MODEL_REFUSED", occurredAt: Date(timeIntervalSince1970: 1_800_000_000), output: output)
+    }
+
+    @Test func aRefusedRoundCarriesTheProviderTheServersReasonAndItsOwnWordsFromItsLastTry() throws {
+        let refused = #"{"provider":"opencode-go","reason":"refused","httpStatus":403,"detail":"The subscription has ended. See https://opencode.ai/console.","defaultAlsoRefused":false}"#
+        let first = try #require(RunFailure.refusal(in: [runFailure(1, output: refused)]))
+        #expect(first == RunFailure.Refusal(provider: "opencode-go", reason: .refused, httpStatus: 403, detail: "The subscription has ended. See https://opencode.ai/console.", defaultAlsoRefused: false))
+        #expect(first.link != nil)
+
+        let quota = #"{"provider":"claude-2","reason":"quota_exceeded","httpStatus":400,"detail":"Your credit balance is too low to access the Anthropic API.","defaultAlsoRefused":true}"#
+        let last = try #require(RunFailure.refusal(in: [runFailure(2, output: quota), runFailure(1, output: refused)]))
+        #expect(last.reason == .quotaExceeded)
+        #expect(last.defaultAlsoRefused)
+        #expect(last.link == nil)
+        #expect(RunFailure.refusal(in: [runFailure(1, output: refused), runFailure(2)]) == nil)
+    }
+
+    @Test(arguments: [nil, "", "not json"] as [String?]) func aFailureWithoutProviderWordsClaimsNoRefusal(output: String?) {
+        #expect(RunFailure.refusal(in: [runFailure(1, output: output)]) == nil)
+        #expect(RunFailure.refusal(in: [record(1, "a", .failed, at: 0)]) == nil)
+    }
 }

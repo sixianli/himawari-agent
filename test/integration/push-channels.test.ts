@@ -428,12 +428,34 @@ describe("[IOS-4] push channels", () => {
     expect(context.failures).toEqual([]);
   });
 
+  it("[ADR-0363-D7] says the quota is used up when that is why the model service refuses", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    await context.applePush.announceModelRoute({
+      state: "down",
+      since: T0,
+      httpStatus: 400,
+      quotaExceeded: true,
+    });
+    const [alert] = context.apns.ofType("alert");
+    expect((alert?.json as { aps: { alert: { body: string } } }).aps.alert.body).toBe(
+      "模型供应商说额度用完了，要去它那里充值或调高花费上限，对话和记忆整理都会失败。恢复后会再通知你",
+    );
+  });
+
   it("tells the iPhone once when the model service starts refusing and once when it is back", async () => {
     const context = await setup({}, {}, {});
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
     context.setClock(T0);
-    await context.applePush.announceModelRoute({ state: "down", since: T0, httpStatus: 403 });
+    await context.applePush.announceModelRoute({
+      state: "down",
+      since: T0,
+      httpStatus: 403,
+      quotaExceeded: false,
+    });
     await context.applePush.announceModelRoute({
       state: "up",
       since: T0,
@@ -1623,6 +1645,7 @@ describe("[IOS-4] push channels", () => {
       budgetMicros: 1_000,
       title: "订东京酒店",
       startedBy: "owner",
+      own: null,
       runs: [],
       exchanges: [],
       tasks: [

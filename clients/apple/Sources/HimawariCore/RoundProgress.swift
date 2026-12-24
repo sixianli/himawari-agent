@@ -52,7 +52,26 @@ public enum ProcessLine: Sendable, Equatable {
 }
 
 public struct RunFailure: Codable, Sendable, Equatable {
+    public struct Refusal: Sendable, Equatable, Decodable {
+        public let provider: String
+        public let reason: ModelRefusal
+        public let httpStatus: Int
+        public let detail: String
+        public let defaultAlsoRefused: Bool
+
+        public init(provider: String, reason: ModelRefusal, httpStatus: Int, detail: String, defaultAlsoRefused: Bool) {
+            self.provider = provider
+            self.reason = reason
+            self.httpStatus = httpStatus
+            self.detail = detail
+            self.defaultAlsoRefused = defaultAlsoRefused
+        }
+
+        public var link: URL? { ModelRefusal.link(in: detail) }
+    }
+
     public static let unconfirmedCode = "RESULT_UNCONFIRMED"
+    public static let recordName = "runtime.failed"
 
     public let reasonCode: String
     public let triedAgain: Bool
@@ -63,6 +82,15 @@ public struct RunFailure: Codable, Sendable, Equatable {
     }
 
     public var isUnconfirmed: Bool { reasonCode == Self.unconfirmedCode }
+
+    public static func refusal(in records: [ExecutionRecord]) -> Refusal? {
+        records
+            .filter { $0.kind == .status && $0.name == recordName && $0.phase == .failed }
+            .max { $0.sequence < $1.sequence }?
+            .output
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode(Refusal.self, from: $0) }
+    }
 }
 
 extension ProcessLine: Codable {

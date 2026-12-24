@@ -112,8 +112,7 @@ struct TranscriptStage: View {
 
     private var topInset: CGFloat {
         DesignTokens.Chat.puckTop + (state.pictureOpen ? 0 : puckSide)
-            + (store.offlineShown ? DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight : 0)
-            + (store.ongoing(in: threadId).strip == nil ? 0 : DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight)
+            + (store.offlineShown || store.ongoing(in: threadId).strip != nil ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
             + DesignTokens.Chat.puckContentGap
     }
 

@@ -53,7 +53,7 @@ interface Receipt {
 const WRITE_1H: Receipt = { read: 0, write5m: 0, write1h: 3000 };
 const READ: Receipt = { read: 3000, write5m: 0, write1h: 0 };
 
-async function magpie(receipts: Receipt[]) {
+async function magpie(receipts: Receipt[], refusedModel?: string) {
   const seen: Seen[] = [];
   const server = createServer(async (incoming, response) => {
     const body = JSON.parse(await readBody(incoming)) as Record<string, unknown>;
@@ -63,6 +63,11 @@ async function magpie(receipts: Receipt[]) {
       path,
       body,
     });
+    if (body["model"] === refusedModel) {
+      response.writeHead(403, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: "subscription has ended" } }));
+      return;
+    }
     response.writeHead(200, { "content-type": "text/event-stream" });
     if (path === "/v1/messages") {
       const event = (type: string, data: Record<string, unknown>) =>
@@ -242,9 +247,14 @@ async function setup(
   receipts: Receipt[],
   thinkingLevel = OWNER_THINKING_LEVEL,
   saved?: readonly unknown[],
-  kept: { readonly warmUntil?: number; readonly contextWindow?: number } = {},
+  kept: {
+    readonly warmUntil?: number;
+    readonly contextWindow?: number;
+    readonly defaultModel?: string;
+  } = {},
 ) {
-  const server = await magpie(receipts);
+  const server = await magpie(receipts, kept.defaultModel === undefined ? undefined : model);
+  const answered: { readonly modelRef: string; readonly status: number }[] = [];
   const projection = new Projection();
   projection.saved = saved;
   const usages: ModelUsageObservation[] = [];
@@ -267,6 +277,26 @@ async function setup(
     now: () => NOW,
     admission: async (scope) => allowAdmission(scope),
     logicalSlot: (run, ordinal) => `${run.runId}:cache:${ordinal}`,
+    onModelResponse: (_request, { modelRef, status }) => {
+      answered.push({ modelRef, status });
+    },
+    ...(kept.defaultModel === undefined
+      ? {}
+      : {
+          modelFallback: {
+            fallbackRef: () => `magpie:${kept.defaultModel}`,
+            unavailable: async (modelRef: string) =>
+              answered.some((answer) => answer.modelRef === modelRef && answer.status === 403)
+                ? {
+                    provider: "opencode-go",
+                    reason: "refused" as const,
+                    httpStatus: 403,
+                    detail: "subscription has ended",
+                  }
+                : undefined,
+            recheck: async () => undefined,
+          },
+        }),
     cacheRetention: async (request) => (request.threadId === MAIN_THREAD ? "long" : undefined),
     cacheKeepalive: {
       turnStarted: () => () => undefined,
@@ -326,7 +356,17 @@ async function setup(
   });
   const warm = (snapshot: CacheKeepaliveSnapshot, modelRef?: string) =>
     adapter.warmCache(replay(snapshot, modelRef));
-  return { seen: server.seen, usages, remembered, warm, adapter, projection, replay, turn };
+  return {
+    seen: server.seen,
+    usages,
+    remembered,
+    warm,
+    adapter,
+    projection,
+    replay,
+    turn,
+    answered,
+  };
 }
 
 describe("[ADR-0339-D3] the main thread's last request is kept warm between turns", () => {
@@ -360,6 +400,28 @@ describe("[ADR-0339-D3] the main thread's last request is kept warm between turn
     const { max_tokens: _replay, ...replayRest } = replay?.body ?? {};
     expect(JSON.stringify(replayRest)).toBe(JSON.stringify(realRest));
     expect(usages.map(({ purpose }) => purpose)).toEqual(["chat", "cache-keepalive"]);
+  });
+
+  it("[ADR-0363-D6] keeps the default model's cache warm when the chosen model was refused and the default answered", async () => {
+    const { remembered, warm, answered } = await setup(
+      "opencode-go/deepseek-v4.1-flash",
+      MAIN_THREAD,
+      [WRITE_1H, WRITE_1H, READ],
+      "off",
+      undefined,
+      { defaultModel: "claude-2/claude-sonnet-5-5" },
+    );
+    expect(remembered.map(({ modelRef }) => modelRef)).toEqual([
+      "magpie:claude-2/claude-sonnet-5-5",
+    ]);
+    const snapshot = remembered[0];
+    if (snapshot === undefined) throw new Error("nothing remembered");
+    expect(await warm(snapshot)).toMatchObject({ outcome: "warmed" });
+    expect(answered).toEqual([
+      { modelRef: "magpie:opencode-go/deepseek-v4.1-flash", status: 403 },
+      { modelRef: "magpie:claude-2/claude-sonnet-5-5", status: 200 },
+      { modelRef: "magpie:claude-2/claude-sonnet-5-5", status: 200 },
+    ]);
   });
 
   it("[I-261216-3h52] asks a Claude that thinks only adaptively for adaptive thinking at the owner's level, so the main chat with thinking on is kept warm", async () => {

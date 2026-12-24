@@ -16,6 +16,15 @@ import Testing
         #expect(steps.first?.endedAt.timeIntervalSince(steps.first!.startedAt) == 3)
     }
 
+    @Test func aStepNamesTheToolReallyInUseWhateverTheActivitySaysAndAnUnrecognizedRecordNamesNone() {
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        let records = [
+            ExecutionRecord(id: "a", sequence: 1, itemId: "call-1", kind: .tool, phase: .started, name: "memory_search", occurredAt: at, activity: "在网上搜大阪", activityIcon: "world-search"),
+            ExecutionRecord(id: "b", sequence: 2, itemId: "call-2", kind: .unrecognized, phase: .updated, name: "web_search", occurredAt: at.addingTimeInterval(1)),
+        ]
+        #expect(ProcessStep.all(in: records).map(\.tool) == ["memory_search", nil])
+    }
+
     @Test func aBrowserStepPointsAtThePictureTakenThenAndOtherStepsHaveNone() {
         let at = Date(timeIntervalSince1970: 1_800_000_000)
         let records = [

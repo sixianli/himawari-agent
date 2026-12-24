@@ -538,13 +538,31 @@ public final class ChatStore {
         backgroundWork?.allSubthreads.contains { $0.status == .open && $0.forMessageId == messageId } ?? false
     }
 
+    private func newestRun(in threadId: String) -> ThreadRunSummary? {
+        details[threadId]?.runs.last { !$0.inBackground }
+    }
+
     public func newestLine(in threadId: String) -> ProcessLine? {
-        details[threadId]?.runs.last { !$0.inBackground }?.progress?.line
+        newestRun(in: threadId)?.progress?.line
+    }
+
+    func newestTool(in threadId: String) -> String? {
+        newestRun(in: threadId).flatMap { steps(ofRun: $0.runId).last?.tool }
     }
 
     func steps(ofRun runId: String) -> [ProcessStep] {
         guard let records = executions[runId] else { return [] }
         return readings.steps(of: runId, records: records)
+    }
+
+    func modelSubstitution(for runId: String) -> ModelSubstitution? {
+        guard let records = executions[runId] else { return nil }
+        return readings.substitution(of: runId, records: records)
+    }
+
+    func refusal(ofRun runId: String, in threadId: String) -> RunFailure.Refusal? {
+        guard run(runId, in: threadId)?.progress?.line.isFailed == true, let records = executions[runId] else { return nil }
+        return readings.refusal(of: runId, records: records)
     }
 
     public func recalledConversations(for runId: String) -> [RecalledConversation] {

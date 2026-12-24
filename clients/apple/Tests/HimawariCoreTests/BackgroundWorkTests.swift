@@ -135,6 +135,28 @@ import Testing
         #expect(flights.runsNewestFirst.map(\.runId) == ["run-2", "run-1"])
     }
 
+    @Test func readsWhoStartedTheWorkAndWhyTheOwnerWasNotTold() throws {
+        func row(_ id: String, _ status: String, _ extra: String) -> String {
+            """
+            {"subthreadId":"\(id)","status":"\(status)","activity":"finished","openedAt":"2026-11-25T10:00:00.000Z","updatedAt":"2026-11-25T11:00:00.000Z","runCount":1,"spentMicros":0,"budgetMicros":1,"runs":[],"exchanges":[],"tasks":[]\(extra)}
+            """
+        }
+        let rows = [
+            row("quiet", "returned", #","startedBy":"self","own":{"basis":"来信说停电","told":false,"reason":" 没影响 "}"#),
+            row("told", "returned", #","startedBy":"self","own":{"basis":"来信说改约","told":true,"reason":null}"#),
+            row("undecided", "returned", #","startedBy":"self","own":{"basis":null,"told":null,"reason":null}"#),
+            row("stopped", "stopped", #","startedBy":"self","own":{"basis":"来信","told":false,"reason":"不要紧"}"#),
+            row("asked", "returned", #","startedBy":"owner","own":null"#),
+            row("older-server", "returned", ""),
+        ]
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom(DeviceAPI.timestamp)
+        let read = try decoder.decode([BackgroundWork.Subthread].self, from: Data("[\(rows.joined(separator: ","))]".utf8))
+        #expect(read.map(\.startedBy) == [.himawari, .himawari, .himawari, .himawari, .owner, nil])
+        #expect(read.map(\.outcome) == [.keptQuiet(reason: "没影响"), .told, nil, nil, nil, nil])
+        #expect(read[0].own?.basis == "来信说停电")
+    }
+
     @Test func tagsFollowStatusBeforeActivity() {
         let now = Date()
         func sub(_ status: BackgroundWork.Subthread.Status, _ activity: BackgroundWork.Subthread.Activity) -> BackgroundWork.Subthread {
@@ -173,6 +195,15 @@ import Testing
         #expect(sub.currentDoing == "查好了")
         #expect(sub.step?.current == 1)
         #expect(sub.step?.total == 1)
+    }
+
+    @Test func stoppedWorkNoLongerSaysItIsDoingSomething() {
+        let now = Date()
+        func sub(_ status: BackgroundWork.Subthread.Status) -> BackgroundWork.Subthread {
+            .init(subthreadId: "s", status: status, activity: .running, openedAt: now, updatedAt: now, budgetMicros: 1, tasks: [.init(number: 1, status: .inProgress, subject: "写信", activeForm: "正在写信")])
+        }
+        #expect(sub(.open).currentDoing == "正在写信")
+        #expect(sub(.stopped).currentDoing == nil)
     }
 
     @Test func moneyIsMicroDollarsToTwoDecimals() {

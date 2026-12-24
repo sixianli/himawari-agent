@@ -82,6 +82,20 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             case overBudget = "over_budget"
         }
 
+        public enum Starter: String, Decodable, Sendable { case owner, himawari = "self" }
+
+        public struct OwnIdea: Decodable, Sendable, Equatable {
+            public let basis: String?
+            public let told: Bool?
+            public let reason: String?
+
+            public init(basis: String?, told: Bool? = nil, reason: String? = nil) {
+                self.basis = basis
+                self.told = told
+                self.reason = reason
+            }
+        }
+
         public let subthreadId: String
         public let status: Status
         public let activity: Activity
@@ -103,6 +117,8 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
         public let openedByRunId: String?
         public let openedByStepId: String?
         public let forMessageId: String?
+        public let startedBy: Starter?
+        public let own: OwnIdea?
         public var id: String { subthreadId }
 
         public struct Doing: Decodable, Sendable, Equatable {
@@ -136,7 +152,9 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             doing: Doing? = nil,
             openedByRunId: String? = nil,
             openedByStepId: String? = nil,
-            forMessageId: String? = nil
+            forMessageId: String? = nil,
+            startedBy: Starter? = nil,
+            own: OwnIdea? = nil
         ) {
             self.subthreadId = subthreadId
             self.status = status
@@ -159,6 +177,19 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             self.openedByRunId = openedByRunId
             self.openedByStepId = openedByStepId
             self.forMessageId = forMessageId
+            self.startedBy = startedBy
+            self.own = own
+        }
+
+        public func stopped() -> Subthread {
+            Subthread(
+                subthreadId: subthreadId, status: .stopped, activity: .finished,
+                openedAt: openedAt, updatedAt: updatedAt, progress: progress, progressAt: progressAt,
+                runCount: runCount, spentMicros: spentMicros, budgetMicros: budgetMicros, title: title,
+                runs: runs, exchanges: exchanges, tasks: tasks, parentSubthreadId: parentSubthreadId,
+                layer: layer, waitingApproval: false, openedByRunId: openedByRunId,
+                openedByStepId: openedByStepId, forMessageId: forMessageId, startedBy: startedBy, own: own
+            )
         }
     }
 
@@ -333,6 +364,11 @@ public enum BackgroundWorkTag: Equatable, Sendable {
     case stopped
 }
 
+public enum OwnWorkOutcome: Equatable, Sendable {
+    case told
+    case keptQuiet(reason: String?)
+}
+
 public extension BackgroundWork {
     func following(_ push: ExecutionPush) -> BackgroundWork {
         BackgroundWork(matters: matters, rounds: rounds.map { $0.following(push) })
@@ -374,6 +410,7 @@ public extension BackgroundWork.Subthread {
     }
 
     var currentDoing: String? {
+        guard status != .stopped else { return nil }
         if let said = Self.present(doing?.text) { return said }
         if let active = tasks.first(where: { $0.status == .inProgress }),
            let text = Self.present(active.activeForm) ?? Self.present(active.subject) {
@@ -385,6 +422,11 @@ public extension BackgroundWork.Subthread {
     var doingIcon: ProcessIcon? { doing.map { ProcessIcon.chosen($0.icon) } }
 
     var isTaskRoot: Bool { parentSubthreadId == nil }
+
+    var outcome: OwnWorkOutcome? {
+        guard status == .returned, let told = own?.told else { return nil }
+        return told ? .told : .keptQuiet(reason: Self.present(own?.reason))
+    }
 
     var nearBudget: Bool { spentMicros * 10 > budgetMicros * 8 }
 

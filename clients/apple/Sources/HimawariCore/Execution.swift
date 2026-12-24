@@ -195,6 +195,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var writtenBytes: Int? = nil
     public var writingFile: String? = nil
     public var input: String? = nil
+    public var tool: String? = nil
     public var output: String? = nil
     public var imageSequence: Int? = nil
     public var browser: BrowserProfile? = nil
@@ -219,6 +220,37 @@ public enum BrowserPlace: String, Sendable, Equatable {
     static let titleRecordName = "runtime.tool_title.mac_chrome"
 
     public var recordName: String { Self.recordPrefix + rawValue }
+}
+
+public struct ModelSubstitution: Sendable, Equatable, Decodable {
+    public let chosenModelRef: String
+    public let chosenModelName: String
+    public let modelRef: String
+    public let modelName: String
+    public let provider: String
+    public let reason: ModelRefusal
+    public let httpStatus: Int
+
+    public init(chosenModelRef: String, chosenModelName: String, modelRef: String, modelName: String, provider: String, reason: ModelRefusal, httpStatus: Int) {
+        self.chosenModelRef = chosenModelRef
+        self.chosenModelName = chosenModelName
+        self.modelRef = modelRef
+        self.modelName = modelName
+        self.provider = provider
+        self.reason = reason
+        self.httpStatus = httpStatus
+    }
+
+    public static let recordName = "runtime.model_substituted"
+
+    public static func last(in records: [ExecutionRecord]) -> ModelSubstitution? {
+        records
+            .filter { $0.kind == .status && $0.name == recordName }
+            .sorted { $0.sequence < $1.sequence }
+            .last
+            .flatMap { $0.text.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode(ModelSubstitution.self, from: $0) }
+    }
 }
 
 public extension ProcessStep {
@@ -283,6 +315,7 @@ public extension ProcessStep {
                 writtenBytes: bytes,
                 writingFile: bytes == nil || last.name != Self.writeToolName ? nil : Self.fileName(input: last.input),
                 input: last.input,
+                tool: last.kind == .tool ? last.name : nil,
                 output: last.output,
                 imageSequence: images[itemId],
                 browser: last.name == Self.browserToolName ? Self.browserProfile(input: last.input) : nil,

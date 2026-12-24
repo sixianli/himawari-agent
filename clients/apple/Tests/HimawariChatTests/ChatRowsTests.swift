@@ -83,6 +83,16 @@ struct ChatRowsTests {
         #expect(store.readings.worked == first + 1)
     }
 
+    @Test func onlyTheAnswerGivenByTheDefaultModelCarriesTheSubstitutionNote() throws {
+        let store = try store()
+        try talk(store, rounds: 3)
+        let note = #"{"chosenModelRef":"claude-2/sonnet","chosenModelName":"Sonnet","modelRef":"magpie-main","modelName":"himawari-main","provider":"claude-2","reason":"quota_exceeded","httpStatus":400}"#
+        store.executions["r1"]?.append(ExecutionRecord(id: "r1-3", sequence: 3, itemId: "r1-3", kind: .status, phase: .updated, name: ModelSubstitution.recordName, text: note, occurredAt: Date(timeIntervalSince1970: 1_797_000_003)))
+        let noted = draw(store, limit: screenful).filter { $0.substitution != nil }
+        #expect(noted.map(\.row.id) == ["message:a1"])
+        #expect(noted.first?.substitution?.reason == .quotaExceeded)
+    }
+
     @Test func aPageShowsTheNewestRowsAndSaysWhetherOlderOnesAreHidden() throws {
         let store = try store()
         try talk(store, rounds: 3)
@@ -268,6 +278,21 @@ struct ChatRowsTests {
         }
         #expect(line(store, of: "old") == wrong)
         #expect(ids(store) == before)
+    }
+
+    @Test func onlyARoundThatFailedShowsWhatTheProviderSaid() throws {
+        let store = try store()
+        let words = #"{"provider":"opencode-go","reason":"refused","httpStatus":403,"detail":"The subscription has ended.","defaultAlsoRefused":false}"#
+        store.executions["r1"] = [ExecutionRecord(id: "f1", sequence: 1, itemId: "f1", kind: .status, phase: .failed, name: RunFailure.recordName, text: "PI_MODEL_REFUSED", occurredAt: start, output: words)]
+        func shown() -> RunFailure.Refusal? {
+            for case let .job(job) in draw(store, limit: 60).map(\.row) where job.runId == "r1" { return job.refusal }
+            return nil
+        }
+        let asked = [message("old", 1, .owner, run: "r1")]
+        try fill(store, messages: asked, runs: [round("r1", of: "old", .failed(RunFailure(reasonCode: "PI_MODEL_REFUSED", triedAgain: false)))])
+        #expect(shown()?.provider == "opencode-go")
+        try fill(store, messages: asked, runs: [round("r1", of: "old", working)])
+        #expect(shown() == nil, "a round that is being tried again still shows why it failed before")
     }
 
     @Test func aSecondTapWhileTheFirstIsOnItsWayStartsNothing() async throws {

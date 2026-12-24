@@ -277,6 +277,10 @@ public struct ChatView: View {
         )
     }
 
+    private var avatarCargo: AvatarCargo {
+        .chat(line: store.newestLine(in: threadId), tool: store.newestTool(in: threadId))
+    }
+
     private var attachAction: (() -> Void)? {
         guard Self.attachAvailable, attachLimits != nil else { return nil }
         return {
@@ -491,16 +495,24 @@ public struct ChatView: View {
         ZStack(alignment: .top) {
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
                 if liveOpening == nil {
-                    ChatPuck(mood: avatarMood, open: openHerPage)
+                    ChatPuck(mood: avatarMood, cargo: avatarCargo, open: openHerPage)
                         .background { CircleHalo(inner: puckSide / 2, outer: puckSide / 2 + DesignTokens.Chat.puckContentGap) }
                 }
-                if store.offlineShown {
-                    ConnectionCapsule.reconnecting
-                        .transition(reduceMotion ? .identity : .opacity)
-                }
-                if let strip = store.ongoing(in: threadId).strip {
-                    BackgroundWorkCapsule(strip: strip, overBudget: store.backgroundWork?.overBudgetCount ?? 0) { backgroundOpen = true }
-                        .transition(reduceMotion ? .identity : .opacity)
+                let strip = store.ongoing(in: threadId).strip
+                if store.offlineShown || strip != nil {
+                    VStack(spacing: DesignTokens.Chat.puckBannerGap) {
+                        if store.offlineShown {
+                            ConnectionCapsule.reconnecting
+                                .transition(reduceMotion ? .identity : .opacity)
+                        }
+                        if let strip {
+                            BackgroundWorkCapsule(strip: strip, overBudget: store.backgroundWork?.overBudgetCount ?? 0) { backgroundOpen = true }
+                                .transition(reduceMotion ? .identity : .opacity)
+                        }
+                    }
+                    .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptState.pillsHeight = $0 }
+                    .transition(reduceMotion ? .identity : .opacity)
                 }
             }
         }
@@ -958,6 +970,7 @@ struct ChatRowView: View, @MainActor Equatable {
                     step: job.step,
                     stoppedAt: job.stoppedAt,
                     hasSteps: job.hasSteps,
+                    refusal: job.refusal,
                     openSteps: { actions.openSteps(job.runId) },
                     showResult: job.resultId.map { result in { actions.jump(result) } }
                 )
@@ -982,6 +995,10 @@ struct ChatRowView: View, @MainActor Equatable {
                 }
                 ForEach(message.memoryNotices) { notice in
                     MemoryNoticeLine(notice: notice)
+                }
+                if let substitution = model.substitution {
+                    ModelSubstitutionLine(substitution: substitution)
+                        .frame(maxWidth: model.herWidth, alignment: .leading)
                 }
                 if let options = message.options, !model.optionsAnswered {
                     MessageOptionsView(options: options, choose: actions.choose(message))
