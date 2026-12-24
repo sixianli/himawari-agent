@@ -23,6 +23,7 @@ export * from "./durable-host-workspace-state-adapter.js";
 export * from "./durable-memory-service.js";
 export * from "./durable-schedule.js";
 export * from "./egress-legend.js";
+export * from "./examined-model-choice.js";
 export * from "./execution-envelope-policy.js";
 export * from "./execution-worker-service.js";
 export * from "./file-operation-service.js";
