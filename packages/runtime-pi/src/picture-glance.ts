@@ -21,7 +21,7 @@ import {
   PICTURE_KNOWN,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
-import { leastThinkingWithin, pricedCostMicros } from "./pi-model-transport.js";
+import { askedOnce, leastThinkingWithin, pricedCostMicros } from "./pi-model-transport.js";
 import type { PiModelBinding } from "./pi-runtime-adapter.js";
 import { answeredPricing, observeAnsweringModel } from "./provider-response-observation.js";
 
@@ -45,7 +45,7 @@ export function boundPictureModel(binding: PiModelBinding): PictureModel {
         answeredPricing(binding, answeredBy) ?? binding.admissionCost?.pricing,
       ),
     stream: (context, streamOptions) =>
-      modelRuntime.stream(model, context, {
+      modelRuntime.stream(askedOnce(model), context, {
         ...streamOptions,
         ...leastThinkingWithin(model, streamOptions.maxTokens ?? model.maxTokens),
       }) as AssistantMessageEventStream,

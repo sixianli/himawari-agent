@@ -141,7 +141,7 @@ export interface PiModelTransportObservation {
 
 const THINKING_TOKENS = 4_096;
 
-function askedOnce(model: Model<Api>): Model<Api> {
+export function askedOnce(model: Model<Api>): Model<Api> {
   if (model.api !== "anthropic-messages") return model;
   return { ...model, compat: { ...model.compat, supportsMidConvoEffort: false } } as Model<Api>;
 }
