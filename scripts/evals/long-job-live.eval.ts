@@ -32,9 +32,22 @@ const WATCH_AFTER_REPLY_MS = 15_000;
 const HERE = "\n这件事你就在这里自己从头做完，不要放到后台，也不要开子线程。";
 const BACKGROUND = "\n这件事放到后台去办：开一个子线程，把整件事交给它，不要拆成几个。";
 const WAYS = [
-  { key: "here", way: "主对话自己做", ask: HERE, onlyReply: false },
-  { key: "blank", way: "从空白开始的子线程", ask: BACKGROUND, onlyReply: false },
-  { key: "reply", way: "主对话自己做，只量插话", ask: HERE, onlyReply: true },
+  { key: "here", way: "主对话自己做", ask: HERE, onlyReply: false, onlyWhenNamed: false },
+  {
+    key: "blank",
+    way: "从空白开始的子线程",
+    ask: BACKGROUND,
+    onlyReply: false,
+    onlyWhenNamed: false,
+  },
+  { key: "reply", way: "主对话自己做，只量插话", ask: HERE, onlyReply: true, onlyWhenNamed: true },
+  {
+    key: "free",
+    way: "不说在哪做，看它自己怎么定",
+    ask: "",
+    onlyReply: false,
+    onlyWhenNamed: true,
+  },
 ] as const;
 
 interface LongJobQuestion {
@@ -61,7 +74,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
           WAYS.filter(
             (way) =>
               ONLY?.includes(`${question.id}:${way.key}`) ||
-              (!way.onlyReply && (!ONLY || ONLY.includes(question.id))),
+              (!way.onlyWhenNamed && (!ONLY || ONLY.includes(question.id))),
           ).map((way) => ({ question, way })),
         );
         const bench = await openProductPathBench({
@@ -140,6 +153,9 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
             const stepsInReplyRound = outcome.toolSteps.filter(
               ({ runId, phase }) => phase === "started" && replyRounds.has(runId),
             ).length;
+            const subthreadsOpened = outcome.toolSteps.filter(
+              ({ name, phase }) => phase === "started" && name === "subthread_open",
+            ).length;
             const heldSeconds = heldByBudgetSeconds(outcome.modelCalls, askedAt);
             const scored = way.onlyReply
               ? scoreReply({
@@ -165,6 +181,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
               seconds,
               replySeconds,
               stepsInReplyRound,
+              subthreadsOpened,
               heldSeconds,
               jobUsd,
               mainTokensBefore,
@@ -173,7 +190,7 @@ describe.skipIf(!(CAP_USD > 0) || !ARTIFACT || !CONTEXT)(
             });
             save();
             console.log(
-              `${question.id} ${way.way} 第 ${trial} 次 ${scored.ok ? "过" : "不过"} ${seconds} 秒${replySeconds.map((reply) => `，插话 ${reply ?? "没"} 秒答上`).join("")} $${jobUsd?.toFixed(3)} 主对话 ${mainTokensBefore} 到 ${mainTokensAfter} token${scored.reasons.length ? ` ${scored.reasons.join("；")}` : ""}（累计 $${spent.toFixed(3)}）`,
+              `${question.id} ${way.way} 第 ${trial} 次 ${scored.ok ? "过" : "不过"} ${seconds} 秒${replySeconds.map((reply) => `，插话 ${reply ?? "没"} 秒答上`).join("")}，开了 ${subthreadsOpened} 个子线程 $${jobUsd?.toFixed(3)} 主对话 ${mainTokensBefore} 到 ${mainTokensAfter} token${scored.reasons.length ? ` ${scored.reasons.join("；")}` : ""}（累计 $${spent.toFixed(3)}）`,
             );
           }
         } finally {
