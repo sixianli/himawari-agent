@@ -107,6 +107,7 @@ function hooks(owner: () => Promise<"taken" | "declined">) {
       });
       return owner();
     },
+    tellBeforeOwnerWait: () => undefined,
     markExternalContent: async () => undefined,
     markPlace: async () => undefined,
     saveDownload: async (): Promise<never> => {

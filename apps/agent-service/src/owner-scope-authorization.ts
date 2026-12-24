@@ -71,6 +71,7 @@ export interface OwnerScopeDecisionContext {
   readonly display?: () => Promise<ApprovalDisplayInput>;
   readonly handOver?: boolean;
   readonly alwaysAsk?: boolean;
+  readonly tellFirst?: () => boolean;
 }
 
 export interface OwnerScopeCoveredStep {
@@ -88,6 +89,7 @@ export interface OwnerScopeIntentExtras {
   readonly handOver?: OwnerScopeHandOver;
   readonly intentParameters?: Readonly<Record<string, unknown>>;
   readonly askUntil?: string;
+  readonly tellFirst?: () => boolean;
   readonly alwaysAsk?: true;
 }
 
@@ -431,6 +433,7 @@ export class OwnerScopeAuthorization {
       ...(handOver ? { display: handOverDisplay(extras.display, handOver), handOver: true } : {}),
       ...(!handOver && extras.display ? { display: extras.display } : {}),
       ...(alwaysAsk ? { alwaysAsk } : {}),
+      ...(extras.tellFirst ? { tellFirst: extras.tellFirst } : {}),
     });
     if (extras.covers !== undefined) {
       if (permission.decision === "ALLOW")
@@ -777,6 +780,7 @@ export class OwnerScopeAuthorization {
       ...(rule.outcome === "ask_owner" && rule.hit
         ? { askedBecause: askedBecause(rule.hit, context?.externalSources ?? []) }
         : {}),
+      ...(context?.tellFirst ? { tellFirst: context.tellFirst } : {}),
       ...(signal ? { signal } : {}),
     });
     if (permission.decision !== "ALLOW") return { permission, basis: null };
@@ -803,6 +807,7 @@ export class OwnerScopeAuthorization {
       uiAvailable: true,
       approvalExpiresAt: intent.expiresAt,
       ...(context.display ? { display: context.display } : {}),
+      ...(context.tellFirst ? { tellFirst: context.tellFirst } : {}),
       ...(signal ? { signal } : {}),
     });
     if (permission.decision !== "ALLOW") return { permission, basis: null };

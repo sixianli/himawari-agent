@@ -1,4 +1,3 @@
-import type { AskPhoneJudge } from "@himawari-agent/application";
 import {
   budgetedFetch,
   type createEvalBudget,
@@ -11,7 +10,6 @@ const BASE_URL = process.env["EVAL_BASE_URL"] ?? "https://api.anthropic.com/v1";
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
 const MAX_TOKENS = 1500;
 const ATTEMPTS = 4;
-const CERTAIN = 1000;
 
 export const text = { type: "string" };
 export const maybeText = { anyOf: [text, { type: "null" }] };
@@ -74,20 +72,4 @@ export async function ask(
     if (response.status !== 429 && response.status < 500) break;
   }
   throw new Error(lastError);
-}
-
-export function claudeJudge(budget: Budget): AskPhoneJudge {
-  return ({ questions, data }) =>
-    Promise.all(
-      questions.map(async ({ name, instructions, choices }) => {
-        const output = await ask(
-          budget,
-          instructions,
-          [{ role: "user", content: JSON.stringify(data) }],
-          object({ verdict: { type: "string", enum: choices } }),
-        );
-        const { verdict } = JSON.parse(output) as { readonly verdict: string };
-        return { name, choice: verdict, confidence: CERTAIN };
-      }),
-    );
 }
