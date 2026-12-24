@@ -1225,6 +1225,7 @@ export class SqliteDurableAdapters {
       create: (input) => this.context.write("mainThreadReview.create", input),
       listDue: (input) => this.context.read("mainThreadReview.listDue", input),
       listOpen: (input) => this.context.read("mainThreadReview.listOpen", input),
+      readLapsed: (input) => this.context.read("mainThreadReview.readLapsed", input),
       read: (input) => this.context.read("mainThreadReview.read", input),
       change: (input) => this.context.write("mainThreadReview.change", input),
     });
