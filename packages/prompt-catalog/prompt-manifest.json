@@ -3509,6 +3509,16 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "trials.action.recorded": {
+    "sha256": "f8ecfeeda8e87827b62cf927aa29aa97dbf0213354935917ebea1b18d84bf61e",
+    "changedIn": "ADR 0369",
+    "reason": "公用的试跑：告诉模型这是试跑、有后果的动作只记下，工具返回说明已经记下"
+  },
+  "trials.notice": {
+    "sha256": "cae2c7a82707f07743dcb04d4399dafa689b41231dcffe62828fbf9353b2d689",
+    "changedIn": "ADR 0369",
+    "reason": "公用的试跑：告诉模型这是试跑、有后果的动作只记下，工具返回说明已经记下"
+  },
   "unneeded.board.header": {
     "sha256": "9cf61b3c440931a21262dbaaf8413583269f647b8a250212bb6b8bc850fd88a6",
     "changedIn": "提示词改版 PR②",
