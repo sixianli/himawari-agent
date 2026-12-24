@@ -80,6 +80,8 @@ export interface MailThreadReader {
   ): Promise<MailSearch>;
 }
 
+export type MailOpened = (runId: string, mailIds: readonly string[]) => Promise<void>;
+
 export function mailReadDescriptor(): RuntimeToolDescriptor {
   return {
     name: "mail_read",
@@ -104,10 +106,16 @@ export function mailReadDescriptor(): RuntimeToolDescriptor {
 export class ProductionMailRead {
   readonly #reader: () => MailThreadReader | undefined;
   readonly #timeZone: OwnerTimeZoneReader;
+  readonly #opened: MailOpened;
 
-  constructor(reader: () => MailThreadReader | undefined, timeZone: OwnerTimeZoneReader) {
+  constructor(
+    reader: () => MailThreadReader | undefined,
+    timeZone: OwnerTimeZoneReader,
+    opened: MailOpened,
+  ) {
     this.#reader = reader;
     this.#timeZone = timeZone;
+    this.#opened = opened;
   }
 
   async run(invocation: RuntimeToolInvocation): Promise<Record<string, unknown>> {
@@ -147,6 +155,10 @@ export class ProductionMailRead {
       left.receivedAt.localeCompare(right.receivedAt),
     );
     const kept = sorted.slice(-MAIL_LIMIT);
+    await this.#opened(
+      invocation.runId,
+      kept.map(({ messageId }) => messageId),
+    );
     return {
       status: "thread",
       account: read.account,
