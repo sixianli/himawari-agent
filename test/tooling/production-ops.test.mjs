@@ -2705,6 +2705,7 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     "project-github-probe",
     "browser-errands",
     "browser-walk",
+    "speech-probe",
   ])(
     "does not start %s while a deploy, which restarts the computers service and walks the browser itself, holds the lock",
     async (action) => {
