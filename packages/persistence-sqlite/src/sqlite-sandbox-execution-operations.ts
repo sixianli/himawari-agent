@@ -85,7 +85,7 @@ interface AuthorityDependencies {
     executionLease: SandboxExecutionPlanV2["executionLease"],
     now: string,
   ): void;
-  authority(value: unknown, owner: string, agent: string, now: string): void;
+  authority(value: unknown, owner: string, agent: string): void;
   disk(): void;
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -459,7 +459,7 @@ export class SqliteSandboxExecutionOperations {
           const plan = sandboxExecutionPlanCandidateV2Schema.parse(queued.plan);
           const reservation = sandboxExecutionReservationSchema.parse(queued.reservation);
           const invocation = queued.invocation;
-          this.authority.authority(invocation.authority, owner, agent, invocation.consumedAt);
+          this.authority.authority(invocation.authority, owner, agent);
           if (
             !same(plan.identity, reservation.identity) ||
             plan.identity.ownerId !== owner ||
@@ -553,7 +553,7 @@ export class SqliteSandboxExecutionOperations {
           new Date(now).toISOString() !== now
         )
           return this.fail("PORT_INVALID_OPERATION", "Invalid observation time");
-        this.authority.authority(input["authority"], owner, agent, now);
+        this.authority.authority(input["authority"], owner, agent);
         if (
           ["scheduleRecovery", "beginReservationRecovery", "finishReservationRecovery"].includes(
             operation,

@@ -27,6 +27,7 @@ import Testing
         #expect(sight(#"{"phase":"refused","site":"jal.co.jp","status":403}"#)?.hasPicture == true)
         #expect(sight(#"{"phase":"needs_you","site":"a.example"}"#)?.phase == .needsYou)
         #expect(sight(#"{"phase":"unanswered","site":"a.example","ms":30000,"attempt":2}"#)?.hasPicture == false)
+        #expect(sight(#"{"phase":"shown","site":"a.example","shape":"phone","himawariWaits":true}"#) == BrowserSight(phase: .shown, site: "a.example", shape: .phone, himawariWaits: true))
         #expect(sight(#"{"phase":"something-new","site":"a.example"}"#) == nil)
         #expect(sight(#""opening""#) == nil)
     }
@@ -67,6 +68,7 @@ import Testing
         }
         #expect(try object(.ack)["type"] as? String == "ack")
         #expect(try object(.openAgain) as NSDictionary == ["type": "again"])
+        #expect(try object(.shape(OwnerScreen(width: 402.7, height: 5000, scale: 3, mobile: true), desk: true)) as NSDictionary == ["type": "shape", "desk": true, "screen": ["width": 402, "height": 4096, "scale": 3, "mobile": true] as NSDictionary])
         #expect(try object(.control(.takeover))["mode"] as? String == "takeover")
         #expect(try object(.tap(x: 0.5, y: 1.4))["type"] as? String == "tap")
         #expect(try numbers(.tap(x: 0.5, y: 1.4), ["x", "y"]) == [0.5, 1])
@@ -96,6 +98,21 @@ import Testing
             ExecutionRecord(id: "c", sequence: 3, itemId: "call-3", kind: .tool, phase: .started, name: "web_search", occurredAt: at, input: #"{"browser":"owner"}"#),
         ]
         #expect(ProcessLine.steps(from: records).map(\.browser) == [.owner, .public, nil])
+        let here = ExecutionRecord(id: "d", sequence: 4, itemId: "call-1", kind: .status, phase: .updated, name: BrowserPlace.ownComputer.recordName, occurredAt: at)
+        #expect(ProcessLine.browserSteps(in: records + [here]).map(\.id) == ["call-1", "call-2"])
+        #expect(ProcessLine.browserSteps(in: records).map(\.id) == ["call-2"])
+        #expect(ProcessLine.browserSteps(in: [records[2]]).isEmpty)
+    }
+
+    @Test func aPageIsPutInFrontOfTheOwnerOnlyWhenHimawariOpenedItForThemToSee() {
+        func shows(_ input: String, by name: String = "browser") -> Bool? {
+            let record = ExecutionRecord(id: "a", sequence: 1, itemId: "call", kind: .tool, phase: .started, name: name, occurredAt: Date(timeIntervalSince1970: 1_800_000_000), input: input)
+            return ProcessLine.steps(from: [record]).first?.showsPage
+        }
+        #expect(shows(#"{"action":"open","url":"https://www.baidu.com","show":true}"#) == true)
+        #expect(shows(#"{"action":"open","url":"https://www.baidu.com"}"#) == false)
+        #expect(shows(#"{"action":"open","url":"https://www.baidu.com","show":false}"#) == false)
+        #expect(shows(#"{"show":true}"#, by: "web_search") == false)
     }
 
     @Test func aHandOverCardNamesItsBrowserAndOtherCardsHaveNone() throws {

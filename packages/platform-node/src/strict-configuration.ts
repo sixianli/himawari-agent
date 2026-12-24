@@ -23,9 +23,11 @@ import {
   DEFAULT_HOME_FEED,
   DEFAULT_REVIEW_PREREVIEW,
   DEFAULT_SEARCH_ASK,
+  DEVELOPER_JUDGEMENT_DEFAULTS,
   DEVICE_CONFIGURATION_DEFAULTS,
   DEVICE_HARD_LIMIT_KEYS,
   DEVICE_HARD_LIMITS,
+  type DeveloperJudgementConfiguration,
   type DeviceConfiguration,
   type DeviceHardLimitKey,
   type FileDiffConfiguration,
@@ -1533,10 +1535,9 @@ function parseJudgments(value: unknown): JudgmentsConfiguration {
 
 function parseJudgmentSettings(value: unknown, field: string): JudgmentSettings {
   const input = record(value, field);
-  rejectUnknown(input, ["modelRef", "reasonFirst", "minConfidence", "timeoutMs"], field);
+  rejectUnknown(input, ["modelRef", "minConfidence", "timeoutMs"], field);
   return Object.freeze({
     modelRef: safeReference(input["modelRef"], `${field}.modelRef`),
-    reasonFirst: boolean(input["reasonFirst"], `${field}.reasonFirst`),
     minConfidence: integer(
       input["minConfidence"],
       `${field}.minConfidence`,
@@ -1554,6 +1555,26 @@ function parseCacheAlert(value: unknown): CacheAlertConfiguration {
   return Object.freeze({
     floorPermille: integer(input["floorPermille"], `${field}.floorPermille`, 0, 1000),
     dropPermille: integer(input["dropPermille"], `${field}.dropPermille`, 0, 1000),
+  });
+}
+
+function parseDeveloperJudgement(value: unknown): DeveloperJudgementConfiguration {
+  const field = "configuration.runPolicy.developerJudgement";
+  const input = record(value, field);
+  rejectUnknown(input, Object.keys(DEVELOPER_JUDGEMENT_DEFAULTS), field);
+  const limit = (key: keyof DeveloperJudgementConfiguration, minimum: number, maximum: number) =>
+    input[key] === undefined
+      ? DEVELOPER_JUDGEMENT_DEFAULTS[key]
+      : integer(input[key], `${field}.${key}`, minimum, maximum);
+  return Object.freeze({
+    minimumRounds: limit("minimumRounds", 1, 1000),
+    confidencePermille: limit("confidencePermille", 500, 999),
+    fastAnswerSeconds: limit("fastAnswerSeconds", 1, 600),
+    fastSharePermille: limit("fastSharePermille", 1, 1000),
+    silentReviews: limit("silentReviews", 1, 100),
+    repeatedFailures: limit("repeatedFailures", 1, 100),
+    repeatedFailureDays: limit("repeatedFailureDays", 1, 90),
+    followUpMinutes: limit("followUpMinutes", 1, 1440),
   });
 }
 
@@ -1588,6 +1609,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "requestTextRetentionDays",
       "machineSampleRetentionDays",
       "dailySpendBudgetMicros",
+      "developerJudgement",
       "memoryLimit",
       "fileRead",
       "coding",
@@ -1700,6 +1722,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
             365,
           ),
         }),
+    ...(input["developerJudgement"] === undefined
+      ? {}
+      : { developerJudgement: parseDeveloperJudgement(input["developerJudgement"]) }),
     ...(input["dailySpendBudgetMicros"] === undefined
       ? {}
       : {

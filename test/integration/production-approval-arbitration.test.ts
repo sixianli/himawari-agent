@@ -34,7 +34,12 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function fixture() {
+async function fixture(
+  options: {
+    readonly display?: NonNullable<GovernedApprovalRequest["display"]>;
+    readonly approvalChatApp?: (runId: string) => Promise<string | null>;
+  } = {},
+) {
   const resource = await openRepository(true);
   let now = T1;
   const clock = { now: () => now };
@@ -80,6 +85,7 @@ async function fixture() {
     recentAuthenticationRequired: true,
     recentAuthenticationRef: null,
     finalRisk: "HIGH",
+    ...(options.display ? { display: options.display } : {}),
   };
   await resource.repository.authorizationStore().createApproval(approval);
   let beforeAuthentication = async (_device: string) => {};
@@ -90,6 +96,7 @@ async function fixture() {
       repository,
       authority: () => SERVICE_AUTHORITY.product,
       clock,
+      ...(options.approvalChatApp ? { approvalChatApp: options.approvalChatApp } : {}),
       onApprovalResolved: async (resolvedApproval) => {
         resolved.push(resolvedApproval.id);
       },
@@ -229,6 +236,42 @@ it("accepts a valid production approval and independently reads its one grant", 
     completed: { count: 1 },
   });
   expect(f.snapshot().grants).toHaveLength(1);
+});
+
+it("[ADR-0388] names the chat app an approval was asked from, and none for one asked in the App", async () => {
+  const shown = async (app: string | null) => {
+    const f = await fixture({
+      display: {
+        displayTitle: null,
+        bodyPreview: null,
+        askedBecause: { kind: "no_rule_allows" },
+        origin: { threadId: "thread-capability-invocation", threadTitle: null },
+      },
+      approvalChatApp: async (runId) => (runId === RUN_ID ? app : null),
+    });
+    const query = gatewayV2MessageSchema.parse({
+      schemaVersion: "gateway.v2",
+      kind: "query",
+      type: "approval.detail",
+      messageId: "message:detail",
+      correlationId: "approval-arbitration",
+      causationId: null,
+      dataClassification: "private",
+      risk: "high",
+      authorizationRef: "owner-session",
+      scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+      authority: SERVICE_AUTHORITY.product,
+      actor: { actorType: "owner", actorId: OWNER_ID },
+      payload: { approvalRequestId: f.approval.id },
+    });
+    if (query.kind !== "query") throw new Error("Expected query");
+    const answer = (await f.gateways[0].request(f.authentication("phone"), query)) as {
+      payload: { display: { origin: { chatApp: string | null } } };
+    };
+    return answer.payload.display.origin.chatApp;
+  };
+  expect(await shown("LINE")).toBe("LINE");
+  expect(await shown(null)).toBeNull();
 });
 
 it("calls the approval callback again when a retry hits the already-decided approval", async () => {

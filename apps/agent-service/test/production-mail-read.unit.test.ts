@@ -1,5 +1,9 @@
-import type { ProactiveMail, RuntimeToolInvocation } from "@himawari-agent/application";
-import { fixedTimeZone } from "@himawari-agent/application";
+import type {
+  OwnerTimeZoneReader,
+  ProactiveMail,
+  RuntimeToolInvocation,
+} from "@himawari-agent/application";
+import { fixedTimeZone, OwnerTimeZoneBook } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
 import {
   MailReadInputError,
@@ -59,7 +63,7 @@ const found = (
 const reading = (
   result: MailThreadRead,
   searchResult: MailSearch = found([]),
-  timeZone = "UTC",
+  timeZone: OwnerTimeZoneReader | string = "UTC",
 ) => {
   const asked: string[] = [];
   const searched: {
@@ -68,6 +72,7 @@ const reading = (
     account?: string | undefined;
     pageToken?: string | undefined;
   }[] = [];
+  const opened: string[] = [];
   const tool = new ProductionMailRead(
     () => ({
       async readMailThread(threadId) {
@@ -84,9 +89,12 @@ const reading = (
         return searchResult;
       },
     }),
-    fixedTimeZone(timeZone),
+    typeof timeZone === "string" ? fixedTimeZone(timeZone) : timeZone,
+    async (_runId, mailIds) => {
+      opened.push(...mailIds);
+    },
   );
-  return { tool, asked, searched };
+  return { tool, asked, opened, searched };
 };
 
 const NO_THREAD: MailThreadRead = { kind: "thread", mails: [], account: "andy@gmail.com" };
@@ -132,12 +140,16 @@ describe("mail_read reads one whole mail thread for her", () => {
     const mails = Array.from({ length: 33 }, (_, index) =>
       mail(`m-${index}`, new Date(Date.UTC(2026, 10, 1, index)).toISOString()),
     );
-    const { tool } = reading({ kind: "thread", mails, account: "andy@gmail.com" });
+    const { tool, opened } = reading({ kind: "thread", mails, account: "andy@gmail.com" });
+    await tool.run(call({ query: "from:tanaka@example.com" }));
+    expect(opened).toEqual([]);
     const result = (await tool.run(call({ threadId: "thread-1" }))) as {
       omittedEarlier: number;
       mails: { id: string }[];
     };
     expect(result.omittedEarlier).toBe(3);
+    expect(opened).toHaveLength(30);
+    expect(opened).not.toContain("m-2");
     expect(result.mails).toHaveLength(30);
     expect(result.mails[0]?.id).toBe("m-3");
   });
@@ -148,9 +160,11 @@ describe("mail_read reads one whole mail thread for her", () => {
         status: kind,
       });
     expect(
-      await new ProductionMailRead(() => undefined, fixedTimeZone("UTC")).run(
-        call({ threadId: "t" }),
-      ),
+      await new ProductionMailRead(
+        () => undefined,
+        fixedTimeZone("UTC"),
+        async () => undefined,
+      ).run(call({ threadId: "t" })),
     ).toEqual({
       status: "unsupported",
     });
@@ -238,6 +252,33 @@ describe("mail_read reads one whole mail thread for her", () => {
       ["testflight-493", "2026-12-15T01:45:49+09:00"],
       ["github", "2026-12-14T21:36:59+09:00"],
     ]);
+  });
+
+  it("[ADR-0335] says the owner's time zone is not known yet in both the search and the thread result, instead of naming UTC as theirs", async () => {
+    const zone = await OwnerTimeZoneBook.open({
+      store: {
+        changes: async () => [],
+        report: async () => ({ change: null, previous: null }),
+      },
+      scope: { ownerId: "owner", agentId: "agent" },
+    });
+    const { tool } = reading(
+      {
+        kind: "thread",
+        account: "andy@gmail.com",
+        mails: [mail("m-1", "2026-12-15T00:07:53.000Z")],
+      },
+      found([mail("m-1", "2026-12-15T00:07:53.000Z")]),
+      zone,
+    );
+    for (const args of [{ query: "in:inbox" }, { threadId: "thread-1" }]) {
+      const result = (await tool.run(call(args))) as {
+        timeZone: string;
+        mails: { receivedAt: string }[];
+      };
+      expect(result.timeZone).toBe("还不知道，这里的时间都按 UTC 给");
+      expect(result.mails[0]?.receivedAt).toBe("2026-12-15T00:07:53+00:00");
+    }
   });
 
   it("[I-261215-gshp] turns a time window in the owner's local time into exact Gmail seconds, never a date Gmail reads as Pacific time", async () => {

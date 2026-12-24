@@ -10,8 +10,8 @@ import {
 } from "@himawari-agent/application";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
-import { claudeJudge, passedAtEachThreshold } from "./claude-judge.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
+import { judgeUnderTest, passedAtEachThreshold } from "./judge-under-test.ts";
 
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
@@ -49,7 +49,9 @@ const { cases } = JSON.parse(
   readFileSync("test/fixtures/browser-purchase-eval/dataset.json", "utf8"),
 ) as { readonly cases: readonly Case[] };
 
-const tested = claudeJudge(["purchase"], (price) => createEvalBudget({ capUsd: CAP_USD, price }));
+const tested = judgeUnderTest(["purchase"], (price) =>
+  createEvalBudget({ capUsd: CAP_USD, price }),
+);
 const port = new PurchaseJudgment(tested.judge);
 
 type Answer = Awaited<ReturnType<(typeof port)["check" | "terms" | "order"]>>;

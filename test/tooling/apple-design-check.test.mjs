@@ -11,6 +11,7 @@ import {
   findChatListRebuilds,
   findContrastProblems,
   findCutShortTimers,
+  findDisabledLabelProblems,
   findDrillInViolations,
   findEmptyStateViolations,
   findEndlessPictures,
@@ -25,6 +26,7 @@ import {
   findStructureViolations,
   findSwallowedFailures,
   findThemeViolations,
+  findUncappedLoops,
   findViolations,
   findWebViolations,
   findWordlessFailures,
@@ -144,6 +146,51 @@ it("rejects a list section header or footer left in the system grey, which fails
   }
 });
 
+it("rejects a chart whose height stays the same at every text size, where the axis labels end up on top of each other", () => {
+  const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
+  for (const line of [
+    ".frame(height: DesignTokens.Size.chartHeight)",
+    ".frame(height: DesignTokens.Size.barChartHeight)",
+    ".frame(height: DesignTokens.Size.budgetChartHeight)",
+    ".frame(height: DeveloperLayout.scatterChartHeight)",
+  ]) {
+    expect(codes(line)).toEqual(["chart-height-ignores-text-size"]);
+  }
+  for (const line of [
+    ".modifier(DeveloperChartHeight(height: DesignTokens.Size.chartHeight))",
+    ".frame(height: DeveloperLayout.tileSparkHeight)",
+  ]) {
+    expect(codes(line)).toEqual([]);
+  }
+});
+
+it("rejects a main button whose words keep the color for the filled state while it is off, 1.11:1 in dark mode (I-261223-2jsi)", async () => {
+  const tokens = JSON.parse(
+    await readFile("docs/assets/apple-clients/2026-11-25-v4/tokens.json", "utf8"),
+  );
+  const codes = (source) => findDisabledLabelProblems(source, tokens).map((v) => v.code);
+  const fixed = [
+    "        foregroundStyle(Color.hmOnText)",
+    "            buttonStyle(.borderedProminent).tint(Color.hmFill).foregroundStyle(Color.hmText)",
+  ].join("\n");
+  expect(codes(fixed)).toEqual([
+    "label-ignores-disabled",
+    "label-ignores-disabled",
+    "label-ignores-disabled",
+  ]);
+  const follows = (color) => `content.foregroundStyle(isEnabled ? enabled : Color.${color})`;
+  expect(new Set(codes(follows("hmOnText")))).toEqual(new Set(["disabled-label-contrast"]));
+  expect(
+    findDisabledLabelProblems(follows("hmOnText"), tokens)
+      .map((v) => v.text)
+      .filter((text) => text.includes("over systemGroupedBackground ")),
+  ).toEqual([
+    "light onText on a disabled button over systemGroupedBackground 1.30:1 < 4.5:1",
+    "dark onText on a disabled button over systemGroupedBackground 1.11:1 < 4.5:1",
+  ]);
+  expect(codes(follows("hmMuted"))).toEqual([]);
+});
+
 it("rejects a list section titled through its initializer, which the system draws at 3.29:1 on the light page (I-121)", () => {
   const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
   for (const line of [
@@ -161,6 +208,14 @@ it("rejects a list section titled through its initializer, which the system draw
   ]) {
     expect(codes(line)).toEqual([]);
   }
+});
+
+it("rejects a pill whose height stays the same when the text size goes up (I-121)", () => {
+  const codes = (line) => findViolations(line, "X.swift").map((v) => v.code);
+  expect(codes(".frame(height: DesignTokens.Avatar.backgroundPillHeight)")).toEqual([
+    "pill-height-ignores-text-size",
+  ]);
+  expect(codes(".frame(minHeight: DesignTokens.Avatar.backgroundPillHeight)")).toEqual([]);
 });
 
 it("rejects an empty page's explanation left in the system grey, which comes to about 3.4:1 on the light page", () => {
@@ -995,6 +1050,25 @@ it("catches a notice that the second tap puts away at once", () => {
                 showingSteps = true
             }`;
   expect(findCutShortTimers(fixed, file)).toEqual([]);
+});
+
+it("catches a looping animation that asks for every frame the screen can draw", () => {
+  const file = "Sources/HimawariChat/ProcessRowView.swift";
+  const shipped = `            TimelineView(.animation) { context in
+                glyph
+            }
+            TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
+            TimelineView(.animation(paused: paused)) { context in`;
+  expect(findUncappedLoops(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["uncapped-loop", 1],
+    ["uncapped-loop", 4],
+    ["uncapped-loop", 5],
+  ]);
+  const fixed = `            TimelineView(.looping) { context in
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+            withAnimation(step.animation) { stage = step.stage }
+            case .idling: .animation(minimumInterval: SunflowerSeeds.idleFrameInterval)`;
+  expect(findUncappedLoops(fixed, file)).toEqual([]);
 });
 
 it("catches a switch that jumps back until the server answers", () => {

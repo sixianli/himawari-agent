@@ -6,12 +6,12 @@ approved_version: "5408d357b280"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDAMumWNaQSV9k2b4SwweYg"
 approved_at: "2026-12-23T07:39:11Z"
 approved_choice: "同意，照原型改"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0327-a-developer-entry-in-the-apps-for-the-operator.md"
 date: "2026-12-22"
-covers: "apps/agent-service/src/developer-screens/home.ts, apps/agent-service/src/developer-screens/money.ts, apps/agent-service/src/developer-screens/features.ts, apps/agent-service/src/developer-screens/run.ts, packages/gateway-contracts/src/developer-screens.ts, packages/persistence-sqlite/src/sqlite-developer-metrics-operations.ts"
+covers: "apps/agent-service/src/developer-screens/home.ts, apps/agent-service/src/developer-screens/money.ts, apps/agent-service/src/developer-screens/proactive.ts, apps/agent-service/src/developer-screens/errands.ts, apps/agent-service/src/developer-screens/jobs.ts, apps/agent-service/src/developer-screens/judge.ts, apps/agent-service/src/developer-screens/run.ts, packages/gateway-contracts/src/developer-screens.ts, packages/persistence-sqlite/src/sqlite-developer-metrics-operations.ts"
 verified_at: "aa96d6e6"
 ---
 
@@ -28,6 +28,7 @@ verified_at: "aa96d6e6"
 - [每一页](#pages)
 - [那三页原来的每个数去哪了](#old-numbers)
 - [2026-12-09 定的，哪些照旧](#kept)
+- [实现对照](#implementation)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -49,7 +50,7 @@ verified_at: "aa96d6e6"
 2. Andy 同日语音原话：“每一轮发给模型的模型的上下文，我都要能看到”“我要在 APP 的哪里看到呢？”这份内容现在已经有，但排在一轮详情页的最底下：`apps/agent-service/src/developer-screens/run.ts` 的 `runScreen` 和 `contextBlock`。
 3. Andy 同日看过上一稿（写的是删掉主动、接应用办事、拆任务三页）后的原话：“你认真评估一下那三项是不是一定要删掉？现在是因为没有数据，不是说它没有用”。
 4. `.claude/rules/owner-standing-rules.md`“界面上的数字和验收”一节：“界面给 Andy 看的每个数字和判断词都要有可验证的定义和门槛，没有就不显示。”
-5. 现在的页面清单是 `packages/gateway-contracts/src/developer-screens.ts` 第 16 行的 `DEVELOPER_SCREENS`，共 26 项；功能模块页在 `apps/agent-service/src/developer-screens/features.ts`。
+5. 写这份方案时，页面清单是 `packages/gateway-contracts/src/developer-screens.ts` 第 16 行的 `DEVELOPER_SCREENS`，共 26 项；功能模块页在[当时的 `features.ts`](https://github.com/sixianli/himawari-agent/blob/aa96d6e6/apps/agent-service/src/developer-screens/features.ts)，编码时已删。
 6. 服务器按页算好内容，App 只按块显示；判断好坏的程序因此只写在服务器一处。来源：`apps/agent-service/src/production-developer-control.ts` 第 105 行起的页面表。
 7. **“主动”页数错了东西。** 它只数编号以 `proposal:p-` 开头的记录（带选项按钮的提案）和条件触发的任务，来源 `packages/persistence-sqlite/src/sqlite-developer-metrics-operations.ts` 第 412 行。每件事处理完说没说话，记在 `inbox_events` 表的 `outcome`；自己定的回顾记在 `main_thread_reviews` 表；这两处它都没读。生产上 12 月 15 日到 21 日它看了 75 件事，开口 13 次，页面显示 0。
 8. **“接应用办事”页也数错了东西。** “你拒绝的批准”读 `approval_requests` 表（同上第 378 行），表里混着系统按已有规则自动放行的记录（`owner-policy-authorization.ts` 写入）；“工具调用失败率”把搜网页、跑命令也算进去。真正替人做过的事记在 `action_ledger` 表，每件有做成没有、凭什么做的（`basis`，`approved` 是当面问过并同意的）。生产上 12 月 4 日到 21 日做成 21 件，当面问过 5 次、都同意，页面显示“0/110”。另有 2 次撤回没撤成。
@@ -164,6 +165,42 @@ verified_at: "aa96d6e6"
 照旧：红色只标问题；一件事只在一个地方；每一行点进去就是那几次本身；比例不用柱子画；不写凭空想的建议；缓存两条红线都留；发给模型的内容照 Claude Code 的样子列；本月花费画累计、预计和上限。
 
 改掉：第一块加一句结论（决定 5）；每页一整行的时间范围收成一个按钮（决定 11）。
+
+<a id="implementation"></a>
+
+## 实现对照
+
+服务器和 App 一起合（[PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)）；上线并在生产上读回后，本文状态改成已完成。
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「点得动的每一行打开都有东西，看不见内部代号」 | |
+| 2 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「数的是看了几件、开口几次和原因：同一轮里的几件算一次，撤回说明也算」 | |
+| 3 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「只把当面问过的算成问过你，按规则放行的和没问的分开写；记忆改动不算办事」 | |
+| 4 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「标坏：停在半路等你同意，标题没写就用交代它的第一句话」 | |
+| 5 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「两种 0：没叫它办事是正常的，写上一次；应用断开标坏并上首页」 | |
+| 6 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「没有新答错但有没答对的写说不准，三类题分开，点进去是没答对的原题；检查评分的那套和没标题的不列」 | |
+| 7 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「没有新答错但有没答对的写说不准，三类题分开，点进去是没答对的原题；检查评分的那套和没标题的不列」 | |
+| 8 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「什么都没有的时候，每一页第一块也是结论，而且没有一页写成坏」 | |
+| 9 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「按谁花的分三段，点一天下面跟着换成那天，没确认的钱单独写、不算已花」 | |
+| 10 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「按谁花的分三段，点一天下面跟着换成那天，没确认的钱单独写、不算已花」 | |
+| 11 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「说出从哪天起变慢、前后各多少，那天没有上线就直接写对不上」 | |
+| 12 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「分得清回你的和自己跑的，可以只看一种、按最慢最贵排」 | |
+| 13 | 已做 | `apps/agent-service/test/developer-run-screens.unit.test.ts`「opens a run from the list and shows its question, answer, time split, waterfall, money and context」 | |
+| 14 | 已做 | `clients/apple/Tests/HimawariManageTests/DeveloperStoreTests.swift`「testTheRangeButtonNamesTheRangeThePageReallyCovers」 | |
+| 15 | 已做 | `packages/platform-node/test/developer-judgement-configuration.unit.test.ts`「[ADR-0386] reads the developer page thresholds from the run policy and fills the ones left out」 | |
+| 16 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「点得动的每一行打开都有东西，看不见内部代号」 | |
+| 17 | 没做 | 上线前的核对已做（见下面）；还差上线后在生产页面上读回一次，由 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606) 的线程做 | 2027-01-05 |
+
+决定 15 里“有一轮因为时间太长被掐断”，页面写成“一步卡住被打断”：[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md) 决定 5 上线后，一轮不再因为总时间长被停，同一个错误码只在某一步超过时限、又没有任何动静时才出现。标坏的条件没变。
+
+手机上还没更新的 App 可能还停在上线前打开的首页，点进去问的是已经合并掉的五个旧页名（`context`、`tools`、`quality`、`evals`、`feature`）。服务器照[每一页](#pages)那张表给出接替它的新页，不恢复旧页；旧 App 跳过它不认识的块。等带新页面的 TestFlight 包发出满 3 天，这五个名字就可以从 `packages/gateway-contracts/src/developer-screens.ts` 删掉。
+
+决定 17 的核对用生产的原始记录（运维命令 `developer-facts`，[运行 51105590981](https://github.com/sixianli/himawari-agent/actions/runs/51105590981)），12 月 24 日用合进 main 的代码重算了一遍，天数按日本时间算：
+
+- 12 月 15 日到 21 日，“主动”页看了 74 件、开口 13 次，自己回顾 6 次没有开口。不是 75 件：12 月 17 日有一个定时任务在后台子对话里自己跑，方案把它那一轮和结果交回主对话的那一轮各数了一次，页面只数主对话看的那一次。
+- 同样这 7 天，“接应用办事”页办成 17 件、当面问过 3 次、撤回没撤成 2 次。23 日的核对把 21 件、5 次也写成这 7 天的，写错了：那是[前面查到的事实](#premises)第 8 条里 12 月 4 日到 21 日的数。
+- 12 月 4 日到 21 日，页面办成 25 件、当面问过 5 次、撤回没撤成 2 次。比前面的 21 件多 4 件，是它定的跟进和周期任务，那里没数，页面按决定 3 算作办事，和建提醒一样。这 4 件的工具后来改过名字，页面合入时找不到旧名字，写成了“接着的应用里的事”；重算时发现，已改成认得旧名字（`apps/agent-service/test/developer-pages.unit.test.ts`「改过名字的工具留下的旧记录，和改名后的算同一类事，不说成接着的应用」）。
 
 <a id="options"></a>
 

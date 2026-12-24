@@ -20,9 +20,15 @@ import {
   writeSetupCode,
 } from "@himawari-agent/platform-node";
 import {
+  BACKGROUND_OUTCOME_INTERRUPTED,
   CHAT_MEMORY_SNAPSHOT_MARKER,
   CONVERSATION_RECALL_HEADER,
 } from "@himawari-agent/prompt-catalog";
+import type {
+  UserComputerCommandRef,
+  UserComputerExecInput,
+  UserComputerExecResult,
+} from "@himawari-agent/runtime-sandbox/computers";
 import {
   buildDeviceTestRequest,
   generateDeviceTestKeyPair,
@@ -39,6 +45,8 @@ import {
   LOCAL_EMBEDDING_MODEL,
   localEmbeddingDescriptor,
 } from "../../apps/agent-service/test/local-embedding.fixture.ts";
+import { serveUserComputers } from "../../packages/runtime-sandbox/src/user-computer/protocol.ts";
+import { computerCommandUnknown } from "../../packages/runtime-sandbox/src/user-computer/types.ts";
 import { isAgentRequest } from "../fixtures/agent-request.ts";
 import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
 import { readRequestBody } from "../fixtures/request-body.ts";
@@ -965,9 +973,11 @@ async function openInstalledMain(
     readonly coding?: boolean;
     readonly runPolicy?: Record<string, unknown>;
     readonly supervised?: boolean;
+    readonly computerSocket?: string;
     readonly deviceKind?: InstalledDeviceKind;
   } = {},
 ) {
+  const coding = options.coding || options.computerSocket !== undefined;
   stateRoot = await mkdtemp(`${testTemporaryRoot()}/hma-main-state-`);
   cleanupRoots.push(stateRoot);
   await initializeTestDatabase();
@@ -995,21 +1005,26 @@ async function openInstalledMain(
     ...options.runPolicy,
     version: "installed-policy-v1",
     memoryLimit: 10,
-    ...(options.coding
+    ...(coding
       ? {
           coding: {
             hostId: "host-installed",
-            workerInstanceId: "worker-installed",
+            workerInstanceId: `execution-worker:${deploymentId}`,
             grantId: WORKSPACE_GRANT_ID,
             capabilityRef: "installed.coding",
             capabilityVersion: "1.0.0",
             maximumBytes: 4096,
-            enabledTools: ["read"],
+            enabledTools: options.computerSocket === undefined ? ["read"] : ["read", "bash"],
           },
         }
       : {}),
+    ...(options.computerSocket === undefined
+      ? {}
+      : { userComputers: { socketPath: options.computerSocket } }),
   };
-  if (options.coding) {
+  if (options.computerSocket !== undefined)
+    raw["deadlines"] = { ...(raw["deadlines"] as object), commandWaitMs: 1000 };
+  if (coding) {
     const seeded = openQualifiedDatabase(databasePath);
     try {
       seeded
@@ -1026,7 +1041,8 @@ async function openInstalledMain(
             hostId: "host-installed",
             canonicalRootId: "root-installed",
             displayPath: WORKSPACE_PATH,
-            operations: ["read"],
+            operations:
+              options.computerSocket === undefined ? ["read"] : ["read", "create", "update"],
             dataClassification: "private",
             disclosure: "model",
             pathPolicy: "same_filesystem_no_links",
@@ -2123,9 +2139,8 @@ it("[PR-B] renews the frozen prompt once when web search is turned on and once w
   }
 }, 180_000);
 
-const turnTime = /本轮请求时间：[^（]+（用户时区 (\S+)），[^。]+。/gu;
-const withoutTurnTime = (raw: string) =>
-  raw.replace(turnTime, "本轮请求时间：<time>（用户时区 $1）。");
+const turnTime = /本轮请求时间：[^（]+（([^）]+)），[^。]+。/gu;
+const withoutTurnTime = (raw: string) => raw.replace(turnTime, "本轮请求时间：<time>（$1）。");
 
 type InstalledDeviceKind = "iphone" | "mac";
 
@@ -2401,6 +2416,37 @@ it("[PR-A] [iOS-8] a half sentence prepared while the owner speaks sends the mod
   } finally {
     chatReply = undefined;
     embedByCharacters = false;
+    await service.stop();
+  }
+}, 180_000);
+
+it("[ADR-0335] a freshly installed service tells the model the owner's time zone is not known yet, and names it from the turn after the phone reports one", async () => {
+  const service = await openInstalledMain();
+  chatReply = answerPlainly;
+  try {
+    await service.command("thread.create", "zone-create", {
+      threadId: "thread-zone",
+      answerLocale: "zh-CN",
+      resultRef: await service.upload("zone-payload", "create"),
+    });
+    const headOf = async (name: string) => {
+      const start = providerRequests.length;
+      expect((await submitTurn(service, "thread-zone", name, "明早八点叫我")).run?.status).toBe(
+        "completed",
+      );
+      const request = agentRequests(start)[0];
+      if (!request) throw new Error("AGENT_REQUEST_MISSING");
+      return [...lastMessage(request).matchAll(turnTime)].map(([, zone]) => zone);
+    };
+    expect(await headOf("zone-before")).toEqual(["UTC，还不知道用户在哪个时区"]);
+    const reported = await service.device.post("time-zone", {
+      timeZone: "Asia/Tokyo",
+      usedAt: new Date().toISOString(),
+    });
+    expect(reported.status, reported.raw).toBe(200);
+    expect(await headOf("zone-after")).toEqual(["用户时区 Asia/Tokyo"]);
+  } finally {
+    chatReply = undefined;
     await service.stop();
   }
 }, 180_000);
@@ -2804,12 +2850,36 @@ async function threadRevision(
 }
 
 it("[ADR-0285] answers three owner messages sent back to back in one run that sees all of them, through the inbox", async () => {
-  const service = await openInstalledMain();
+  const service = await openInstalledMain({ runPolicy: { inbox: { ownerWaitSeconds: 60 } } });
   const threadId = "thread-owner-inbox";
   let release = () => {};
   chatGate = new Promise<void>((resolve) => {
     release = resolve;
   });
+  chatReply = (request) =>
+    isAgentRequest({ path: "/v1/chat/completions", body: request })
+      ? { text: "收到。这就记下。稍后提醒你。", sentenceMs: 200 }
+      : { text: "好的" };
+  const beingPlaced = (count: number) =>
+    expect
+      .poll(
+        () => {
+          const database = openQualifiedDatabase(databasePath);
+          try {
+            return (
+              database
+                .prepare(
+                  "SELECT count(*) AS placed FROM inbox_events WHERE source_kind = 'owner_message' AND thread_id = ? AND status <> 'queued'",
+                )
+                .get(threadId) as { placed: number }
+            ).placed;
+          } finally {
+            database.close();
+          }
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(count);
   try {
     await service.command("thread.create", "owner-inbox-create", {
       threadId,
@@ -2829,6 +2899,9 @@ it("[ADR-0285] answers three owner messages sent back to back in one run that se
         }),
       );
     }
+    await expect.poll(() => agentRequests(start).length, { timeout: 30_000 }).toBe(1);
+    await beingPlaced(2);
+    chatGate = beingPlaced(3);
     release();
     for (const runId of runIds) {
       const { run } = await waitForRunToLeaveExecution(service, threadId, runId);
@@ -2858,9 +2931,17 @@ it("[ADR-0285] answers three owner messages sent back to back in one run that se
     } finally {
       database.close();
     }
+    chatGate = undefined;
+    const thanked = await submitTurn(service, threadId, "owner-inbox-later", "第四句：谢谢");
+    expect(thanked.run?.status).toBe("completed");
+    const later = agentRequests(start).at(-1);
+    if (!later) throw new Error("AGENT_REQUEST_MISSING");
+    for (const text of [...texts, "第四句：谢谢"])
+      expect([text, later.raw.split(text).length - 1]).toEqual([text, 1]);
   } finally {
     release();
     chatGate = undefined;
+    chatReply = undefined;
     await service.stop();
   }
 }, 120_000);
@@ -3062,6 +3143,219 @@ it("[ADR-0351] the old release keeps answering the App while it finishes writing
   expect(outcome.requests).toHaveLength(2);
   expect(outcome.requests.at(-1)?.raw).toContain("搬完以后再提醒我退押金");
   expect(outcome.answers).toEqual([answer, "好，押金也记着。"]);
+}, 180_000);
+
+async function openOwnerComputer() {
+  const socketPath = path.join(testRoot, `computer-${children.size}-${Date.now()}.sock`);
+  const commands = new Map<
+    string,
+    {
+      readonly keep: string;
+      readonly result: Promise<UserComputerExecResult>;
+      readonly finish: (output: string) => void;
+    }
+  >();
+  const started: string[] = [];
+  const followed: string[] = [];
+  const stopped: string[] = [];
+  const forgotten = new Set<string>();
+  const emptyDraft = async () => ({ changes: [], truncated: false, pendingUntil: null });
+  const commandOf = ({ keep }: Pick<UserComputerCommandRef, "keep">) =>
+    [...commands].find(([, entry]) => entry.keep === keep);
+  const server = await serveUserComputers(
+    {
+      exec: async ({ argv, keep }: UserComputerExecInput) => {
+        const { parametersJson } = JSON.parse(argv.at(-1) ?? "{}") as { parametersJson: string };
+        const { command } = JSON.parse(parametersJson) as { command: string };
+        if (keep === undefined) throw computerCommandUnknown();
+        let settle: (result: UserComputerExecResult) => void = () => {};
+        const result = new Promise<UserComputerExecResult>((resolve) => {
+          settle = resolve;
+        });
+        started.push(command);
+        commands.set(command, {
+          keep,
+          result,
+          finish: (output) =>
+            settle({
+              exitCode: 0,
+              stdout: new TextEncoder().encode(
+                JSON.stringify({ content: [{ type: "text", text: output }], isError: false }),
+              ),
+              stderr: new Uint8Array(),
+              truncated: false,
+            }),
+        });
+        return result;
+      },
+      attach: async (input) => {
+        const [command, entry] = commandOf(input) ?? [];
+        if (command !== undefined) followed.push(command);
+        if (command === undefined || !entry || forgotten.has(command))
+          throw computerCommandUnknown();
+        return entry.result;
+      },
+      stopCommand: async ({ keep }) => {
+        for (const [command, entry] of commands)
+          if (keep === undefined || entry.keep === keep) stopped.push(command);
+      },
+      seedWorkspace: async () => ({ copied: true, seededFrom: null, seededAt: null }),
+      settleDraft: emptyDraft,
+      closeDraft: emptyDraft,
+      applyDraftChange: async () => ({ outcome: "gone", sha256Current: null }),
+      dropDraftChange: async () => ({ dropped: false }),
+      readDraftChange: async () => ({ content: null, truncated: false }),
+      readDraftNews: async () => ({ latest: [], waiting: [] }),
+    },
+    socketPath,
+  );
+  return {
+    socketPath,
+    started,
+    followed,
+    stopped,
+    forget: (command: string) => forgotten.add(command),
+    finish: (command: string, output: string) => commands.get(command)?.finish(output),
+    close: () => {
+      for (const { finish } of commands.values()) finish("");
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+async function openMainWithComputer(name: string, replies: readonly ChatReply[]) {
+  const computer = await openOwnerComputer();
+  const service = await openInstalledMain({
+    supervised: true,
+    computerSocket: computer.socketPath,
+  });
+  const { pair } = service;
+  if (!pair) throw new Error("SUPERVISED_PAIR_MISSING");
+  const threadId = `thread-${name}`;
+  const queued = [...replies];
+  chatReply = (request) =>
+    isAgentRequest({ path: "/v1/chat/completions", body: request })
+      ? (queued.shift() ?? { text: "结果收到了。" })
+      : answerPlainly();
+  sentencesSent = 0;
+  await service.command("thread.create", `${name}-create`, {
+    threadId,
+    answerLocale: "zh-CN",
+    resultRef: await service.upload(`${name}-create-payload`, "create"),
+  });
+  const start = providerRequests.length;
+  const runId = await service.submit({
+    threadId,
+    expectedRevision: await threadRevision(service, threadId),
+    name,
+    content: "把项目的依赖装好",
+  });
+  return {
+    computer,
+    pair,
+    requests: () => agentRequests(start),
+    lastRequest: () => agentRequests(start).at(-1)?.raw ?? "",
+    finished: async () => (await waitForRunToLeaveExecution(service, threadId, runId)).run?.status,
+    close: async () => {
+      chatReply = undefined;
+      await service.stop();
+      await computer.close();
+    },
+  };
+}
+
+const times = (text: string, part: string) => text.split(part).length - 1;
+
+it("[ADR-0369] commands left in the background after the answer survive a release change, and the owner hears each real outcome once", async () => {
+  const session = await openMainWithComputer("keep-after-answer", [
+    { tool: "bash", input: { command: "npm ci" } },
+    { tool: "bash", input: { command: "npm run build" } },
+    { text: "两条都在后台跑着，做完告诉你。" },
+  ]);
+  const { computer, pair, requests, lastRequest } = session;
+  try {
+    await expect.poll(() => requests().length, { timeout: 20_000, interval: 50 }).toBe(3);
+    expect(computer.started).toEqual(["npm ci", "npm run build"]);
+    await pair.standBy();
+    computer.forget("npm run build");
+    await pair.retire();
+    await pair.waitForNext();
+    await expect
+      .poll(() => [...computer.followed].sort(), { timeout: 30_000, interval: 50 })
+      .toEqual(["npm ci", "npm run build"]);
+    expect(requests()).toHaveLength(3);
+    computer.finish("npm ci", "added 812 packages");
+    await expect
+      .poll(() => times(lastRequest(), "added 812 packages"), { timeout: 30_000, interval: 50 })
+      .toBe(1);
+    expect(times(lastRequest(), BACKGROUND_OUTCOME_INTERRUPTED.text)).toBe(1);
+    expect(await session.finished()).toBe("completed");
+    expect(computer.started).toEqual(["npm ci", "npm run build"]);
+    expect(computer.stopped).toEqual([]);
+  } finally {
+    await session.close();
+  }
+}, 180_000);
+
+it("[ADR-0369] a command running while the round is handed to the new release is followed there and reported once", async () => {
+  const opening = longAnswer("先装依赖，");
+  const session = await openMainWithComputer("keep-mid-round", [
+    { text: opening, sentenceMs: 80, tool: "bash", input: { command: "npm ci" } },
+    reminderReply(longAnswer("装着的时候，")),
+    { text: "提醒记好了，依赖还在装。" },
+  ]);
+  const { computer, pair, requests, lastRequest } = session;
+  try {
+    await pair.standBy();
+    await expect.poll(() => sentencesSent, { timeout: 20_000, interval: 10 }).toBeGreaterThan(45);
+    await pair.retire();
+    await pair.waitForNext();
+    expect(pair.events.find(({ event }) => event === "runs.handover_pause")).toMatchObject({
+      paused: 1,
+      unsettled: 0,
+    });
+    await expect
+      .poll(() => computer.followed, { timeout: 30_000, interval: 50 })
+      .toEqual(["npm ci"]);
+    computer.finish("npm ci", "added 812 packages");
+    await expect
+      .poll(() => times(lastRequest(), "added 812 packages"), { timeout: 30_000, interval: 50 })
+      .toBe(1);
+    expect(requests().every(({ raw }) => !raw.includes(BACKGROUND_OUTCOME_INTERRUPTED.text))).toBe(
+      true,
+    );
+    expect(await session.finished()).toBe("completed");
+    expect(computer.started).toEqual(["npm ci"]);
+    expect(computer.stopped).toEqual([]);
+  } finally {
+    await session.close();
+  }
+}, 180_000);
+
+it("[ADR-0369] a round the old release could not hand over in time has its commands stopped instead of left running unattended", async () => {
+  const session = await openMainWithComputer("keep-not-handed-over", [
+    { tool: "bash", input: { command: "npm ci" } },
+    { text: longAnswer("还在装，"), sentenceMs: 200 },
+  ]);
+  const { computer, pair } = session;
+  try {
+    await pair.standBy();
+    await expect.poll(() => sentencesSent, { timeout: 20_000, interval: 10 }).toBeGreaterThan(5);
+    expect(computer.stopped).toEqual([]);
+    await pair.retire();
+    await pair.waitForNext();
+    expect(pair.events.find(({ event }) => event === "runs.handover_pause")).toMatchObject({
+      paused: 0,
+      unsettled: 1,
+    });
+    await expect
+      .poll(() => [...new Set(computer.stopped)], { timeout: 10_000, interval: 50 })
+      .toEqual(["npm ci"]);
+    expect(computer.started).toEqual(["npm ci"]);
+    expect(computer.followed).toEqual([]);
+  } finally {
+    await session.close();
+  }
 }, 180_000);
 
 it("[I-261223-a0mi] the old release leaves by itself while the Mac's Chrome stays connected", async () => {

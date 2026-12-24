@@ -21,6 +21,7 @@ import {
   type RunExecutionLease,
   type RunExecutionLeaseClaim,
 } from "../ports/index.js";
+import { ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER } from "../ports/model-usage.js";
 import { isModelVisible, sameClassification } from "./model-visibility.js";
 
 const SOURCES = ["model-port", "agent-stream", "embedding"] as const;
@@ -233,8 +234,6 @@ function freezeClaim(input: RunExecutionLeaseClaim): RunExecutionLeaseClaim {
   return Object.freeze({ ...input });
 }
 
-export const ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER = 2;
-
 function assertUsage(usage: ModelInvocationUsage): void {
   const inputTokens = safeNonNegativeInteger(usage.inputTokens, "usage.inputTokens");
   const outputTokens = safeNonNegativeInteger(usage.outputTokens, "usage.outputTokens");
@@ -313,13 +312,7 @@ export function modelInvocationCostMicros(
   return actualCost(usage, pricing);
 }
 
-function sameLease(
-  lease: RunExecutionLease,
-  context: ModelInvocationExecutionContext,
-  at: string,
-): boolean {
-  const now = Date.parse(at);
-  const expires = Date.parse(lease.expiresAt);
+function sameLease(lease: RunExecutionLease, context: ModelInvocationExecutionContext): boolean {
   return (
     lease.ownerId === context.ownerId &&
     lease.agentId === context.agentId &&
@@ -331,9 +324,7 @@ function sameLease(
     lease.consumerId === context.executionLease.consumerId &&
     lease.executionLeaseId === context.executionLease.executionLeaseId &&
     lease.revision === context.executionLease.expectedLeaseRevision &&
-    lease.releasedAt === null &&
-    Number.isFinite(expires) &&
-    expires > now
+    lease.releasedAt === null
   );
 }
 
@@ -504,14 +495,12 @@ export class ModelInvocationAdmissionService implements ModelInvocationAdmission
   }
 
   async #assertActive(): Promise<void> {
-    const at = canonicalTimestamp(this.#clock.now(), "at");
     const lease = await this.#dispatch.assertHeld({
       runId: this.#context.runId,
       expectedLeaseRevision: this.#context.executionLease.expectedLeaseRevision,
       executionLeaseId: this.#context.executionLease.executionLeaseId,
-      at,
     });
-    if (!sameLease(lease, this.#context, at)) {
+    if (!sameLease(lease, this.#context)) {
       throw notAuthoritative("Run execution lease is no longer active", {
         runId: String(this.#context.runId),
         executionLeaseId: String(this.#context.executionLease.executionLeaseId),

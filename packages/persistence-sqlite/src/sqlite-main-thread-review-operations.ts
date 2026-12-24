@@ -1,4 +1,5 @@
 import type {
+  LapsedMainThreadReviews,
   MainThreadReview,
   MainThreadReviewStatus,
   MainThreadReviewStorePort,
@@ -60,6 +61,8 @@ export class SqliteMainThreadReviewOperations {
         return this.listDue(payload as Input<"listDue">);
       case "mainThreadReview.listOpen":
         return this.listOpen(payload as Input<"listOpen">);
+      case "mainThreadReview.readLapsed":
+        return this.readLapsed(payload as Input<"readLapsed">);
       case "mainThreadReview.read":
         return this.read(payload as Input<"read">);
       case "mainThreadReview.change":
@@ -164,6 +167,37 @@ export class SqliteMainThreadReviewOperations {
           .all(input.ownerId, input.agentId, this.limit(input.limit)) as MainThreadReview[]
       ).map((row) => Object.freeze({ ...row })),
     );
+  }
+
+  private readLapsed(input: Input<"readLapsed">): LapsedMainThreadReviews | undefined {
+    const last = this.database
+      .prepare(
+        `SELECT ${columns} FROM main_thread_reviews AS latest
+         WHERE owner_id = ? AND agent_id = ?
+           AND NOT EXISTS (
+             SELECT 1 FROM main_thread_reviews AS open
+             WHERE open.owner_id = latest.owner_id AND open.agent_id = latest.agent_id
+               AND open.status IN ('active', 'paused')
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM inbox_events AS event
+             WHERE event.owner_id = latest.owner_id AND event.agent_id = latest.agent_id
+               AND event.source_kind = 'review' AND event.status IN ('queued', 'running')
+           )
+         ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(input.ownerId, input.agentId) as MainThreadReview | undefined;
+    if (last?.status !== "fired") return undefined;
+    const pace = this.database
+      .prepare(
+        `SELECT min(created_at) AS firstCreatedAt,
+           max(fired_at) FILTER (WHERE created_by_run_id IS NOT NULL) AS lastOwnFiredAt,
+           count(*) FILTER (WHERE created_by_run_id IS NOT NULL) AS ownCount
+         FROM main_thread_reviews
+         WHERE owner_id = ? AND agent_id = ? AND status = 'fired'`,
+      )
+      .get(input.ownerId, input.agentId) as Omit<LapsedMainThreadReviews, "last">;
+    return Object.freeze({ last: Object.freeze({ ...last }), ...pace });
   }
 
   private read(input: Input<"read">): MainThreadReview | undefined {

@@ -8,7 +8,7 @@
   "questions": ["scripts/evals/browser-purchase-live.eval.ts"],
   "watch": [
     "packages/application/src/services/purchase-answer.ts",
-    "scripts/evals/claude-judge.ts",
+    "scripts/evals/judge-under-test.ts",
     "packages/runtime-pi/src/pi-judge.ts",
     "packages/application/src/services/judgment-answer.ts"
   ],
@@ -23,8 +23,7 @@
     "authorization.purchase-open-question",
     "authorization.purchase-plain-question",
     "authorization.purchase-terms-question",
-    "authorization.purchase-order-question",
-    "judgment.answer-reason-first"
+    "authorization.purchase-order-question"
   ],
   "weekly": true,
   "run": {

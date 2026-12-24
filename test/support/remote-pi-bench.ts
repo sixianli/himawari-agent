@@ -1,5 +1,6 @@
 import type {
   RuntimeEvent,
+  RuntimeHistoryRecovery,
   RuntimeRequest,
   RuntimeSteerNote,
 } from "@himawari-agent/application/runtime-port";
@@ -20,7 +21,11 @@ const saved = new Map<string, unknown>();
 export function remotePiBench(
   remote: RemotePi,
   prompt: string,
-  limits: {
+  {
+    historyRecovery,
+    ...limits
+  }: {
+    readonly historyRecovery?: RuntimeHistoryRecovery;
     readonly stopGraceMs?: number;
     readonly quietMs?: number;
     readonly onToolResult?: (request: RuntimeRequest, result: RemotePiToolResult) => Promise<void>;
@@ -37,6 +42,7 @@ export function remotePiBench(
         history: [],
         contextBlocks: [],
         prompt: { id: "p", content: prompt, occurredAt: new Date().toISOString() },
+        ...(historyRecovery ? { historyRecovery } : {}),
       }),
       captureFinalAnswer: async ({ text }) => `answer:${text}` as never,
       captureStoppedAnswer: async ({ text }) => `partial:${text}` as never,

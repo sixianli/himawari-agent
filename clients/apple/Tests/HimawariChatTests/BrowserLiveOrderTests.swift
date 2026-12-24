@@ -36,7 +36,7 @@ struct BrowserLiveOrderTests {
         let finger: [BrowserLiveCommand] = [.press(.down, x: 0, y: 0.5)] + moves + [.press(.up, x: 0.4, y: 0.5)]
         for command in finger {
             guard case let .press(phase, x, y) = command else { continue }
-            model.inOrder { await model.press(phase, x: x, y: y) }
+            model.inOrder { await $0.press(phase, x: x, y: y) }
         }
         let deadline = Date().addingTimeInterval(5)
         while await channel.arrived.count(where: \.isPress) < finger.count, Date() < deadline {

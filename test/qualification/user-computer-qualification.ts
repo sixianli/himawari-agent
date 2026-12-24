@@ -1,3 +1,4 @@
+import { type ChildProcess, spawn } from "node:child_process";
 import { chown, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -42,8 +43,8 @@ const IMAGE = {
 const DISK_BYTES = 64 * 1024 * 1024;
 const RUNTIME_ROOT = path.resolve("dist/node-runtime");
 
-function config(stateDirectory: string, socketPath: string, hostRoot: string) {
-  return parseUserComputerConfig({
+function configuration(stateDirectory: string, socketPath: string, hostRoot: string) {
+  return {
     schemaVersion: "user-computers.v1",
     docker: { executable: dockerExecutable, host: null },
     runtime,
@@ -66,7 +67,11 @@ function config(stateDirectory: string, socketPath: string, hostRoot: string) {
       runtimeRoots: [path.join(hostRoot, "runtimes")],
       seedRoots: [path.join(hostRoot, "seeds")],
     },
-  });
+  };
+}
+
+function config(stateDirectory: string, socketPath: string, hostRoot: string) {
+  return parseUserComputerConfig(configuration(stateDirectory, socketPath, hostRoot));
 }
 
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
@@ -652,6 +657,181 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
   }, 300_000);
 });
 
+computerDescribe(
+  "上线换掉电脑服务和主程序时，正在跑的命令接着跑（真实 Docker，电脑服务是独立进程）",
+  () => {
+    const owner = `kept-${Math.random().toString(16).slice(2, 10)}`;
+    const command = { ownerId: owner, draft: "run-kept" };
+    const deadline = () => new Date(Date.now() + 120_000).toISOString();
+    let root = "";
+    let socketPath = "";
+    let host: ChildProcess | undefined;
+
+    const startHost = async () => {
+      const child = spawn(
+        process.execPath,
+        [
+          path.resolve("packages/runtime-sandbox/src/user-computer/host-main.ts"),
+          "--config",
+          path.join(root, "computers.json"),
+        ],
+        { stdio: ["ignore", "pipe", "inherit"] },
+      );
+      await new Promise<void>((resolve, reject) => {
+        child.once("exit", (code) => reject(new Error(`COMPUTER_HOST_EXITED:${code}`)));
+        child.stdout.on("data", (chunk: Buffer) => {
+          if (chunk.toString().includes("USER_COMPUTER_HOST_READY")) resolve();
+        });
+      });
+      host = child;
+    };
+    const endHost = async (signal: NodeJS.Signals) => {
+      const child = host;
+      host = undefined;
+      if (!child || child.exitCode !== null) return;
+      const exited = new Promise((resolve) => child.once("exit", resolve));
+      child.kill(signal);
+      await exited;
+    };
+    const keep = (id: string, script: string, signal?: AbortSignal) =>
+      new UserComputerClient(socketPath).exec({
+        ...command,
+        keep: id,
+        argv: ["sh", "-c", script],
+        allowedDomains: [],
+        deadlineAt: deadline(),
+        maxOutputBytes: 64 * 1024,
+        ...(signal ? { signal } : {}),
+      });
+    const attach = (id: string) =>
+      new UserComputerClient(socketPath).attach({
+        ...command,
+        keep: id,
+        deadlineAt: deadline(),
+        maxOutputBytes: 64 * 1024,
+      });
+    const look = async (script: string) =>
+      decode(
+        (
+          await new UserComputerClient(socketPath).exec({
+            ...command,
+            argv: ["sh", "-c", script],
+            allowedDomains: [],
+            deadlineAt: deadline(),
+            maxOutputBytes: 4096,
+          })
+        ).stdout,
+      );
+    const until = async (script: string, expected: string) => {
+      for (let tries = 0; tries < 100; tries++) {
+        if ((await look(script)) === expected) return;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+      throw new Error(`NEVER:${script}`);
+    };
+
+    beforeAll(async () => {
+      root = await mkdtemp(path.join(tmpdir(), "himawari-computer-kept-"));
+      socketPath = path.join(root, "socket", "computers.sock");
+      for (const directory of ["runtimes", "seeds"])
+        await mkdir(path.join(root, directory), { recursive: true });
+      await writeFile(
+        path.join(root, "computers.json"),
+        JSON.stringify(configuration(path.join(root, "state"), socketPath, root)),
+        { mode: 0o600 },
+      );
+      await startHost();
+    }, 120_000);
+
+    afterAll(async () => {
+      await endHost("SIGTERM");
+      const manager = new UserComputerManager(config(path.join(root, "state"), socketPath, root));
+      await manager.deleteComputer(owner).catch(() => undefined);
+      await manager.close();
+      await rm(root, { recursive: true, force: true });
+    }, 120_000);
+
+    it.each(["SIGTERM", "SIGKILL"] as const)(
+      "电脑服务被 %s 停掉又起来：同一条命令没停也没重跑，原来等着的连接自己接上，拿到完整输出",
+      async (signal) => {
+        const id = `call-${signal}`;
+        const running = keep(
+          id,
+          `echo start >> ~/${id}; echo first; sleep 12; echo last; echo problem >&2; exit 3`,
+        );
+        await until(`cat ~/${id} 2>/dev/null`, "start\n");
+        await endHost(signal);
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await startHost();
+        const finished = await running;
+        expect(decode(finished.stdout)).toBe("first\nlast\n");
+        expect(decode(finished.stderr)).toBe("problem\n");
+        expect(finished.exitCode).toBe(3);
+        expect(await look(`cat ~/${id}`)).toBe("start\n");
+      },
+      300_000,
+    );
+
+    it("主程序换了新版本：另一个进程按编号接回，还在跑的等它做完，已经做完的直接拿结果", async () => {
+      const gone = keep("call-handover", "echo before; sleep 6; echo after").catch(() => undefined);
+      await until("pgrep -f 'sleep [6]' >/dev/null && echo up || echo none", "up\n");
+      const [first, second] = await Promise.all([attach("call-handover"), attach("call-handover")]);
+      expect(decode(first.stdout)).toBe("before\nafter\n");
+      expect(decode(second.stdout)).toBe("before\nafter\n");
+      await gone;
+      await endHost("SIGKILL");
+      await startHost();
+      expect(decode((await attach("call-handover")).stdout)).toBe("before\nafter\n");
+    }, 300_000);
+
+    it("反向：叫停后真的停掉，服务重启后也不会再活过来；没有过的编号说不认识", async () => {
+      const controller = new AbortController();
+      const settled = keep(
+        "call-stop",
+        "sleep 301 & sleep 301; echo survived >> ~/stopped",
+        controller.signal,
+      ).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      await until("pgrep -f 'sleep 30[1]' >/dev/null && echo up || echo none", "up\n");
+      controller.abort();
+      expect(((await settled) as UserComputerError).code).toBe("COMPUTER_CANCELLED");
+      await until("pgrep -f 'sleep 30[1]' >/dev/null && echo up || echo none", "none\n");
+      await endHost("SIGKILL");
+      await startHost();
+      expect(await look("test -e ~/stopped && echo survived || echo none")).toBe("none\n");
+      const unknown = await attach("call-never").catch((error: unknown) => error);
+      expect((unknown as UserComputerError).code).toBe("COMPUTER_COMMAND_UNKNOWN");
+    }, 300_000);
+
+    it("反向：没人接手的一轮，它的命令一起停；别的轮的命令照跑", async () => {
+      const client = new UserComputerClient(socketPath);
+      const others = client.exec({
+        ...command,
+        draft: "run-other",
+        keep: "call-other",
+        argv: ["sh", "-c", "sleep 8; echo other finished"],
+        allowedDomains: [],
+        deadlineAt: deadline(),
+        maxOutputBytes: 4096,
+      });
+      const left = ["call-left-1", "call-left-2"].map((id) =>
+        keep(id, "echo start >> ~/left-started; sleep 302; echo survived >> ~/left").catch(
+          (error: UserComputerError) => error,
+        ),
+      );
+      await until("cat ~/left-started 2>/dev/null", "start\nstart\n");
+      await client.stopCommand(command);
+      for (const error of await Promise.all(left))
+        expect((error as UserComputerError).code).toBe("COMPUTER_CANCELLED");
+      await until("pgrep -f 'sleep 30[2]' >/dev/null && echo up || echo none", "none\n");
+      expect(await look("test -e ~/left && echo survived || echo none")).toBe("none\n");
+      expect(decode((await others).stdout)).toBe("other finished\n");
+    }, 300_000);
+  },
+);
+
 const toolsImage = process.env["HIMAWARI_COMPUTER_TOOLS_IMAGE"] ?? "";
 const toolsDescribe = enabled && toolsImage ? describe : describe.skip;
 
@@ -931,6 +1111,34 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     expect(text(inside)).toContain("# 候选\nnot-copied\nowned");
   }, 300_000);
 
+  it("[ADR-0369] 真的 bash 工具在跑时主程序换了新版本：新版本按调用编号接回，结果和没换过一样；反向：没跑过的编号说不知道", async () => {
+    const running = {
+      ownerId: owner,
+      runId: `run-${run}`,
+      toolCallId: "call-kept-bash",
+      maximumOutputBytes: 256 * 1024,
+      deadlineAt: new Date(Date.now() + 120_000).toISOString(),
+    };
+    const original = tools.execute({
+      ...running,
+      tool: "bash",
+      hostId: grantA.hostId,
+      grant: grantA,
+      parameters: { command: "echo kept-first; sleep 8; echo kept-last; exit 7" },
+      relativePath: null,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    const next = createProductionComputerTools({
+      computers: new UserComputerClient(socketPath),
+      runtimeRoot: () => RUNTIME_ROOT,
+    });
+    const attached = await next.attach?.(running);
+    expect(attached).toEqual(await original);
+    expect(attached?.isError).toBe(true);
+    expect(attached && text(attached)).toContain("kept-first\nkept-last");
+    expect(await next.attach?.({ ...running, toolCallId: "call-never" })).toBeUndefined();
+  }, 300_000);
+
   const placeUpload = async (name: string, content: Uint8Array | string) => {
     const source = path.join(root, `upload-${Math.random().toString(16).slice(2)}`);
     await writeFile(source, content);
@@ -1183,6 +1391,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       navigationTimeoutMs: 60_000,
       actionTimeoutMs: 5_000,
       timeZone: fixedTimeZone("Asia/Tokyo"),
+      screen: { current: () => undefined },
       settleMs: 500,
       slowAfterMs: 8_000,
       reopenAfterMs: 20_000,
