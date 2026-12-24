@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   type ModelEgressContext,
-  type SensitiveInterceptionRecordInput,
   SensitiveInterceptionRecorder,
+  type SensitiveInterceptionRecordInput,
   type SensitiveInterceptionStorePort,
 } from "../src/index.js";
 
@@ -22,7 +22,8 @@ const sighting = (fingerprint: string) =>
     fingerprint,
   });
 
-function store(fail = false) {
+function store(fail = false, saved: readonly string[] = []) {
+  const reads: unknown[] = [];
   const writes: SensitiveInterceptionRecordInput[] = [];
   const port: SensitiveInterceptionStorePort = {
     record: async (input) => {
@@ -32,11 +33,60 @@ function store(fail = false) {
     },
     list: async () => ({ items: [], next: null }),
     summarize: async () => ({ masked: 0, withheld: 0, not_saved: 0 }),
+    passwordFingerprints: async (input) => {
+      reads.push(input);
+      if (fail) throw new Error("database unavailable");
+      return saved;
+    },
     clear: async () => ({ cleared: 0 }),
     threadOfRun: async () => null,
   };
-  return { writes, port };
+  return { writes, reads, port };
 }
+
+const now = () => "2026-12-24T01:00:00.000Z";
+
+describe("passwords seen earlier", () => {
+  const saved = "a".repeat(32);
+  const fresh = "b".repeat(32);
+
+  it("reads the saved ones once and adds each new password at once, before it is written", async () => {
+    const { reads, port } = store(false, [saved]);
+    const recorder = new SensitiveInterceptionRecorder({ store: port, now });
+    const seen = await recorder.passwordsSeen(context);
+    expect([...seen]).toEqual([saved]);
+    recorder.reportEgress(context, [sighting(fresh)]);
+    expect([...(await recorder.passwordsSeen(context))]).toEqual([saved, fresh]);
+    expect(reads).toEqual([{ ownerId: "owner-1", agentId: "agent-1" }]);
+    await recorder.flush();
+  });
+
+  it("does not add a one-time code, which is only good for minutes", async () => {
+    const { port } = store();
+    const recorder = new SensitiveInterceptionRecorder({ store: port, now });
+    recorder.reportEgress(context, [{ ...sighting(fresh), category: "verification-code" }]);
+    expect((await recorder.passwordsSeen(context)).size).toBe(0);
+    await recorder.flush();
+  });
+
+  it("keeps each agent's passwords apart", async () => {
+    const { port } = store();
+    const recorder = new SensitiveInterceptionRecorder({ store: port, now });
+    recorder.reportEgress(context, [sighting(fresh)]);
+    const other = { ...context, agentId: "agent-2" } as unknown as ModelEgressContext;
+    expect((await recorder.passwordsSeen(other)).size).toBe(0);
+    expect((await recorder.passwordsSeen(context)).size).toBe(1);
+    await recorder.flush();
+  });
+
+  it("fails when the saved ones cannot be read, and reads them again the next time", async () => {
+    const { reads, port } = store(true);
+    const recorder = new SensitiveInterceptionRecorder({ store: port, now });
+    await expect(recorder.passwordsSeen(context)).rejects.toThrow("database unavailable");
+    await expect(recorder.passwordsSeen(context)).rejects.toThrow("database unavailable");
+    expect(reads).toHaveLength(2);
+  });
+});
 
 describe("sensitive interception recorder", () => {
   it("returns at once and writes each owner and agent's sightings together on flush", async () => {
