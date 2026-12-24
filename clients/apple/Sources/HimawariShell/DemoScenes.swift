@@ -44,6 +44,9 @@ enum DemoScene: String, CaseIterable {
     case chatAttachmentsTwo = "next-18-chat-attachments-2"
     case chatAttachmentsFour = "next-18-chat-attachments-4"
     case chatAttachmentsTen = "next-18-chat-attachments-10"
+    case chatModelSubstituted = "next-19-chat-model-substituted"
+    case chatModelRefused = "next-19-chat-model-refused"
+    case chatModelQuotaUsedUp = "next-19-chat-model-quota-used-up"
     case chatHeldFile = "next-19-chat-held-file"
     case chatBookingCard = "next-20-chat-booking-card"
     case chatSignUpCard = "next-20-chat-sign-up-card"
@@ -77,6 +80,7 @@ enum DemoScene: String, CaseIterable {
     case herNoMailbox = "next-20-her-no-mailbox"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
+    case herModelRefused = "next-10-her-model-refused"
     case herAppearance = "next-14-her-appearance"
     case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
@@ -119,8 +123,17 @@ enum DemoScene: String, CaseIterable {
     case herDeveloperMissCall = "next-14-her-developer-misscall"
     case herDeveloperMoney = "next-14-her-developer-money"
     case herDeveloperServer = "next-14-her-developer-server"
-    case herDeveloperEvals = "next-14-her-developer-evals"
-    case herDeveloperFeature = "next-14-her-developer-feature"
+    case herDeveloperCalm = "next-14-her-developer-calm"
+    case herDeveloperFirstTextFew = "next-14-her-developer-ttft-few"
+    case herDeveloperRunSent = "next-14-her-developer-run-sent"
+    case herDeveloperRuns = "next-14-her-developer-runs"
+    case herDeveloperProactive = "next-14-her-developer-proactive"
+    case herDeveloperErrands = "next-14-her-developer-errands"
+    case herDeveloperJobs = "next-14-her-developer-jobs"
+    case herDeveloperRecall = "next-14-her-developer-recall"
+    case herDeveloperChanges = "next-14-her-developer-changes"
+    case herDeveloperToolError = "next-14-her-developer-toolerror"
+    case herDeveloperToolErrorNone = "next-14-her-developer-toolerror-none"
     case chatEmptyFlower = "next-6-chat-empty"
     case backgroundEntry = "next-8-background"
     case backgroundNone = "next-8-background-none"
@@ -128,6 +141,8 @@ enum DemoScene: String, CaseIterable {
     case backgroundSubthread = "next-8-background-subthread"
     case backgroundExchanges = "next-8-background-exchanges"
     case backgroundQuiet = "next-8-background-quiet"
+    case backgroundOwn = "next-8-background-own"
+    case backgroundOwnQuiet = "next-8-background-own-quiet"
     case taskRounds = "next-8-tasks"
     case taskRoundSplit = "next-8-tasks-round-split"
     case taskRoundPlain = "next-8-tasks-round-plain"
@@ -215,6 +230,9 @@ enum DemoScene: String, CaseIterable {
     case shareEntry = "19-senses-share-entry"
     case motionShimmer = "motion-shimmer"
     case motionSheet = "motion-sheet"
+    case motionBeeWeb = "motion-bee-web"
+    case motionBeeMail = "motion-bee-mail"
+    case motionBeeFile = "motion-bee-file"
     case motionScroll = "motion-scroll-under-glass"
     case motionBrowserOpening = "motion-browser-opening"
 
@@ -315,6 +333,13 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.fruitList())
         case .chatLongAnswer:
             chat(DemoChatFixtures.longTrip())
+        case .chatModelRefused:
+            chat(DemoChatFixtures.modelRefused())
+        case .chatModelQuotaUsedUp:
+            chat(DemoChatFixtures.modelQuotaUsedUp())
+        case .chatModelSubstituted:
+            chat(DemoChatFixtures.modelSubstituted())
+                .environment(\.chatOpensModels, {})
         case .chatFileChanges:
             ChatView(store: .demo(DemoChatFixtures.changedFile()), threadId: DemoChatFixtures.osakaThreadId, fileChanges: ChatFileChangesLink.make(store: FileChangesDemo.store()))
         case .chatAttachmentsTwo:
@@ -382,7 +407,13 @@ struct DemoSceneView: View {
         case .backgroundNone:
             chat(DemoChatFixtures.backgroundWork(empty: true))
         case .backgroundSheet:
-            DemoBackgroundSheet()
+            DemoBackgroundSheet(state: DemoChatFixtures.backgroundWork())
+        case .backgroundOwn:
+            DemoBackgroundSheet(state: DemoChatFixtures.ownBackgroundWork())
+        case .backgroundOwnQuiet:
+            NavigationStack {
+                SubthreadPage(store: .demo(DemoChatFixtures.ownBackgroundWork()), subthreadId: DemoChatFixtures.backgroundOwnQuietId)
+            }
         case .backgroundSubthread:
             subthread(DemoChatFixtures.backgroundFlightsId, opensExchanges: false)
         case .backgroundExchanges:
@@ -450,6 +481,12 @@ struct DemoSceneView: View {
         case .motionSheet:
             chat(DemoChatFixtures.answered())
                 .environment(\.processStepsOpenAfter, 4)
+        case .motionBeeWeb:
+            chat(DemoChatFixtures.working(with: "web_search", activity: "正在查周五的新干线", icon: "world-search"))
+        case .motionBeeMail:
+            chat(DemoChatFixtures.working(with: "mail_read", activity: "正在看订票邮件", icon: "mail"))
+        case .motionBeeFile:
+            chat(DemoChatFixtures.working(with: "edit", activity: "正在改行程表", icon: "file-pencil"))
         case .motionScroll:
             chat(DemoChatFixtures.longConversation())
                 .environment(\.transcriptScrollsToTopAfter, 4)
@@ -527,7 +564,7 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
         case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
-        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herMailboxAccounts, .herMailboxNoAccounts, .herMailboxAccount, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperEvals, .herDeveloperFeature, .herName, .herModel, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile:
+        case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herMailboxAccounts, .herMailboxNoAccounts, .herMailboxAccount, .herDeveloperEvals, .herDeveloperFeature, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile:
             EmptyView()
         }
     }
@@ -796,11 +833,15 @@ struct ListenDemoScene: View {
 }
 
 private struct DemoBackgroundSheet: View {
-    @State private var store = ChatStore.demo(DemoChatFixtures.backgroundWork())
+    @State private var store: ChatStore
+
+    init(state: DemoChatState) {
+        _store = State(initialValue: ChatStore.demo(state))
+    }
 
     var body: some View {
         let store = store
-        BackgroundWorkSheet(store: store, threadId: "thread-main") {}
+        BackgroundWorkSheet(store: store, threadId: "thread-main", now: { DemoChatFixtures.now }) {}
             .environment(\.chatStopBackground, { threadId, matter in
                 store.demoStopBackground(threadId, matter: matter)
             })

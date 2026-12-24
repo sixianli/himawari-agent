@@ -116,6 +116,8 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "passkeys/options", signed: true },
   { method: "POST", path: "passkeys/finish", signed: true },
   { method: "GET", path: "config", signed: true },
+  { method: "GET", path: "models", signed: true },
+  { method: "POST", path: "models/recheck", signed: true },
   { method: "GET", path: "stream", signed: true },
   { method: "POST", path: "messages", signed: true },
   { method: "POST", path: "utterances/partial", signed: true },
@@ -654,6 +656,15 @@ export interface DeviceChatModel {
   readonly automatic?: boolean;
   readonly price?: { readonly input: number; readonly output: number };
   readonly priceTier?: "low" | "mid" | "high";
+  readonly unavailable?: DeviceChatModelUnavailable;
+}
+
+export interface DeviceChatModelUnavailable {
+  readonly provider: string;
+  readonly httpStatus: number;
+  readonly detail: string;
+  readonly foundAt: string;
+  readonly checkedAt: string;
 }
 
 export interface DeviceChatModels {
@@ -667,7 +678,9 @@ export interface DeviceModelChoice {
 }
 
 export interface DeviceChatModelPort {
-  readonly list: () => DeviceChatModels;
+  readonly current: () => Promise<DeviceChatModels>;
+  readonly refresh: () => Promise<DeviceChatModels>;
+  readonly recheck: (modelRef: string) => Promise<DeviceChatModels>;
   readonly ownerChoice: (scope: PairedDeviceScope) => Promise<DeviceModelChoice | null>;
 }
 
@@ -1192,7 +1205,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
                 ),
               }
             : {}),
-          ...(options.chatModels ? { chatModels: options.chatModels.list() } : {}),
+          ...(options.chatModels ? { chatModels: await options.chatModels.current() } : {}),
           ...(options.perception
             ? {
                 perception: await presentDevicePerception(
@@ -1202,6 +1215,26 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
               }
             : {}),
         });
+      });
+
+      device.get("/models", async (request, reply) => {
+        await authenticate(request);
+        if (!options.chatModels) return options.rejectNotAllowed();
+        return options.sendJson(reply, 200, await options.chatModels.refresh());
+      });
+
+      device.post("/models/recheck", async (request, reply) => {
+        await authenticate(request);
+        if (!options.chatModels) return options.rejectNotAllowed();
+        const body = json(request);
+        only(body, ["modelRef"]);
+        if (typeof body["modelRef"] !== "string" || body["modelRef"].length > 200)
+          options.rejectBody(400);
+        return options.sendJson(
+          reply,
+          200,
+          await options.chatModels.recheck(body["modelRef"] as string),
+        );
       });
 
       const perception = (): PerceptionService => options.perception ?? options.rejectNotAllowed();

@@ -29,6 +29,8 @@ struct MailboxPage: View {
                 .hmType(SL.rowValue)
                 .foregroundStyle(Color.hmText)
                 .textSelection(.enabled)
+                .accessibilityLabel(M.mailboxAddress)
+                .accessibilityValue(mailbox.address)
                 .accessibilityIdentifier("mailbox-address")
             Button(copied ? M.mailboxCopied : M.mailboxCopy) { copy(mailbox.address) }
                 .accessibilityIdentifier("mailbox-copy")
@@ -268,7 +270,10 @@ struct MailboxOwnersPage: View {
                 Section {
                     ForEach(owners) { owner in
                         VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                            Text(owner.address).foregroundStyle(Color.hmText)
+                            Text(owner.address)
+                                .foregroundStyle(Color.hmText)
+                                .accessibilityLabel(M.mailboxAddress)
+                                .accessibilityValue(owner.address)
                             Text(M.mailboxOwnerConnected).font(.footnote).foregroundStyle(Color.hmMuted)
                         }
                     }
