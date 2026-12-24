@@ -71,6 +71,12 @@ const WIDE_FORM = `<!doctype html><html><head><title>form</title></head><body st
 <input style="position: absolute; left: 960px; top: 400px; width: 160px; height: 40px; box-sizing: border-box"></body></html>`;
 
 const FRAME_TOP = 60;
+const LATE_MS = 700;
+const LATE_PAGE = `<!doctype html><html><head><title>waiting</title>
+<style>body { margin: 0; width: ${PAGE_MADE_FOR_A_COMPUTER}px; height: 720px } #knob { position: absolute; left: ${SLIDER.left}px; top: ${SLIDER.top}px; width: ${SLIDER.knob}px; height: 40px; background: #333 }</style>
+<script>addEventListener("touchstart", ({ target }) => { if (target.id === "knob") parent.postMessage("touched the knob", "*"); });</script>
+<link rel="stylesheet" href="/late.css"></head><body><div id="knob"></div></body></html>`;
+
 const framedSlider = (
   listensTo: string,
 ) => `<!doctype html><html><head><title>waiting</title></head><body style="margin: 0; width: ${PAGE_MADE_FOR_A_COMPUTER}px">
@@ -80,6 +86,14 @@ const framedSlider = (
 const TICKING_PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>ticking</title></head>
 <body style="font-size: 40px"><p id="clock">0</p><script>setInterval(() => { clock.textContent = Number(clock.textContent) + 1; }, 40)</script></body></html>`;
 const ROUND_TRIP_MS = 200;
+
+const HOPS = 40;
+const hopPage = (
+  left: number,
+) => `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>${left === 0 ? "arrived" : "on its way"}</title></head>
+<body style="font-size: 40px">${"<p>words words words</p>".repeat(100)}<script>
+if (${left} > 0) setTimeout(() => { location.href = "http://hop-${left % 7}.invalid/hop/${left - 1}"; }, ${130 + ((left * 37) % 150)});
+</script></body></html>`;
 
 const CHANGING_PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>changing</title></head>
 <body style="font-size: 40px; height: 100vh; margin: 0"><p id="clock">0</p><script>
@@ -129,10 +143,18 @@ beforeAll(
       const path = new URL(request.url ?? "/", "http://site.invalid").pathname;
       agents.set(path, String(request.headers["user-agent"]));
       visits.push({ path, method: String(request.method) });
+      if (path === "/late.css") {
+        setTimeout(() => response.writeHead(200, { "content-type": "text/css" }).end(), LATE_MS);
+        return;
+      }
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       const [, framed, slider] = /\/(framed-)?slider-(\w+)$/u.exec(path) ?? [];
       if (path === "/wide-form") response.end(WIDE_FORM);
-      else if (slider) response.end(framed ? framedSlider(slider) : sliderPage(slider));
+      else if (slider)
+        response.end(
+          framed ? framedSlider(slider) : slider === "late" ? LATE_PAGE : sliderPage(slider),
+        );
+      else if (path.startsWith("/hop/")) response.end(hopPage(Number(path.slice(5))));
       else if (path === "/ticking") response.end(TICKING_PAGE);
       else if (path === "/changing") response.end(CHANGING_PAGE);
       else response.end(path === "/finger" ? FINGER_PAGE : LONG_PAGE);
@@ -254,6 +276,22 @@ describe("[ADR-0392] the page on the owner's screen", () => {
         .filter(({ at }) => at >= from);
       const together = apart.filter(({ after }) => after < ROUND_TRIP_MS);
       expect(together.length / apart.length).toBeGreaterThan(0.5);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261224-ugnp] still takes pictures after many pages gave way to the next one while their picture was taken",
+    async () => {
+      await act({ action: "open", url: "http://shape.invalid/", place: placeOf(PHONE) });
+      const live = browser.watch(PHONE_WATCH);
+      onTestFinished(() => live.close());
+      await live.next((message) => message.type === "ready");
+      const watching = framesFor(live, 30_000);
+      await act({ action: "open", url: `http://hop.invalid/hop/${HOPS}`, place: placeOf(PHONE) });
+      expect(await browser.titleBecomes("arrived")).toBe("arrived");
+      expect(await act({ action: "read", stepImageQuality: 50 })).toHaveProperty("stepImage");
+      await watching;
     },
     CALL_MS,
   );
@@ -388,6 +426,36 @@ describe("[ADR-0392] the page on the owner's screen", () => {
       live.send({ type: "control", mode: "view" });
       await live.next((message) => message.type === "control" && message.mode === "view");
       expect(await browser.titleBecomes(`let go at ${SLIDER.by}`)).toBe(`let go at ${SLIDER.by}`);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "puts the finger down in another site's frame only once Chromium has drawn that frame",
+    async () => {
+      await act({
+        action: "open",
+        url: "http://shape.invalid/framed-slider-late",
+        place: placeOf(PHONE),
+      });
+      const live = browser.watch(PHONE_WATCH);
+      onTestFinished(() => live.close());
+      await live.next((message) => message.type === "ready");
+      live.send({ type: "control", mode: "takeover", asks: true });
+      await live.next((message) => message.type === "control");
+      const desk = {
+        width: PAGE_MADE_FOR_A_COMPUTER,
+        height: (PHONE.height * PAGE_MADE_FOR_A_COMPUTER) / PHONE.width,
+      };
+      live.send({ type: "shape", desk: true, screen: PHONE });
+      live.send({
+        type: "tap",
+        x: (SLIDER.left + SLIDER.knob / 2) / desk.width,
+        y: (SLIDER.top + 20 + FRAME_TOP) / desk.height,
+      });
+      live.send({ type: "control", mode: "view" });
+      await live.next((message) => message.type === "control" && message.mode === "view");
+      expect(await browser.titleBecomes("touched the knob")).toBe("touched the knob");
     },
     CALL_MS,
   );
