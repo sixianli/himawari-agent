@@ -59,12 +59,25 @@ interface Spending {
   over?: EvalBudgetExceeded;
 }
 
+interface AskedBody {
+  thinking?: { type?: string };
+  system?: string | readonly Readonly<Record<string, unknown>>[];
+}
+
+function payForTheQuestionOnce({ system }: AskedBody): NonNullable<AskedBody["system"]> {
+  const blocks = typeof system === "string" ? [{ type: "text", text: system }] : (system ?? []);
+  return blocks.map((block, index) =>
+    index === blocks.length - 1 ? { ...block, cache_control: { type: "ephemeral" } } : block,
+  );
+}
+
 function anthropicFetch(spending: Spending): typeof fetch {
   const { budget, price, waits } = spending;
   let thinkingOff = "disabled";
   return async (input, init) => {
     const send = async (off: string) => {
-      const body = JSON.parse(String(init?.body)) as { thinking?: { type?: string } };
+      const body = JSON.parse(String(init?.body)) as AskedBody;
+      body.system = payForTheQuestionOnce(body);
       if (body.thinking?.type === "disabled") body.thinking = { type: off };
       const started = performance.now();
       const response = await budgetedFetch(
