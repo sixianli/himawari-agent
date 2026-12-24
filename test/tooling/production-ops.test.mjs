@@ -495,7 +495,7 @@ for (const [key, ref, size] of [["runtime:run:a:message:p1", "p1", 10], ["runtim
 }
 db.exec("INSERT INTO thread_messages VALUES ('thread:a'), ('thread:a')");
 db.prepare("INSERT INTO runs VALUES ('run:a', 'thread:a', 'completed', ?, ?)").run(times[0], times[3]);
-for (const [sequence, type, time] of [[1, "runtime.model_started", 0], [2, "runtime.model_output", 1], [3, "runtime.model_output", 1], [4, "runtime.tool_intent", 2]])
+for (const [sequence, type, time] of [[1, "runtime.model_started", 0], [2, "runtime.model_output", 1], [3, "runtime.model_output", 1], [4, "runtime.tool_intent", 2], [5, "runtime.history_recovered", 2]])
   db.prepare("INSERT INTO trace_events (run_id, sequence, event_type, payload_ref, occurred_at) VALUES ('run:a', ?, ?, 'payload:the owner asked about dinner', ?)").run(sequence, type, times[time]);
 db.prepare("INSERT INTO model_usage_observations VALUES ('run:a', 'inv:1', 'chat', 'agent-stream', 'magpie', 'deepseek', 143295, 812, 0, ?)").run(times[1]);
 db.prepare("INSERT INTO model_invocation_identities VALUES ('run:a', 1, 'deepseek-primary', 'lease-secret-should-not-print', ?, 'agent-stream', ?, ?)").run(times[0], times[0], times[1]);
@@ -530,7 +530,7 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
     expect(child.stdout).not.toContain("OPS_TIMELINE_WINDOW");
     expect(child.stdout).toContain('"total_ms":4000');
     expect(child.stdout).toContain(
-      'OPS_TIMELINE_EVENTS [["runtime.model_started",1,0,0],["runtime.model_output",2,1500,1500],["runtime.tool_intent",1,2500,2500]]',
+      'OPS_TIMELINE_EVENTS [["runtime.model_started",1,0,0],["runtime.model_output",2,1500,1500],["runtime.tool_intent",1,2500,2500],["runtime.history_recovered",1,2500,2500]]',
     );
     expect(child.stdout).toContain(
       '"input_tokens":143295,"output_tokens":812,"cache_read_tokens":0,"occurred_at_ms":1500',
@@ -548,7 +548,7 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
       'OPS_TIMELINE_PAYLOADS [{"purpose":"trace","kind":"message","n":2,"bytes":40,"max_bytes":30},{"purpose":"trace","kind":"tool_result","n":1,"bytes":5,"max_bytes":5}]',
     );
     expect(child.stdout).toContain(
-      'OPS_TIMELINE_THREAD [{"runs":1,"trace_events":4,"messages":2}]',
+      'OPS_TIMELINE_THREAD [{"runs":1,"trace_events":5,"messages":2}]',
     );
     expect(child.stdout).toContain(
       'OPS_TIMELINE_PROMPT_BUNDLES [{"generation":2,"origin":"model_changed","created_at_ms":0,"superseded_at_ms":null,"by_this_run":1,"system_sha":"aaaaaaaaaaaa","tools_sha":"bbbbbbbbbbbb","model_ref":"magpie:opencode-go/deepseek-v4.1-flash","thinking_level":"off","answer_locale":"zh-Hans","tool_count":2,"compacted":0,"catalog":"c5e15b6a70f1"},{"generation":1,"origin":"new_thread"',
@@ -556,7 +556,7 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
     expect(child.stdout).toContain(
       'OPS_TIMELINE_PHASE {"id":"run:a","status":"completed","created_at":"' +
         at(0) +
-        '","query_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"answer_ms":null,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
+        '","query_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"answer_ms":null,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"conversation_recoveries":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
     );
     expect(child.stdout).toContain(
       'OPS_CONTEXT_CALLS {"runs":1,"estimated_median":97600,"input_tokens_median":143295,"cache_read_median":0}',
@@ -3224,6 +3224,7 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     const judged = [];
     const shapes = [];
     const inline = [];
+    const leveled = [];
     const server = createHttpServer((request, response) => {
       const chunks = [];
       request.on("data", (chunk) => {
@@ -3245,14 +3246,51 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
                 {
                   id: "opencode-go/deepseek-v4.1-flash",
                   native_endpoints: ["/v1/chat/completions", "/v1/messages"],
+                  reasoning_levels: ["low", "max"],
                 },
+                { id: "group/himawari-main", reasoning_levels: ["high"] },
                 { id: "other/model", context_window: 1000 },
               ],
             }),
           );
           return;
         }
+        if (request.url.startsWith("/v1/magpie/route?session=")) {
+          const asked = leveled.find(({ session }) => request.url.endsWith(session));
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ route: { model: asked.model, effort: "high" } }));
+          return;
+        }
         const parsed = JSON.parse(body);
+        if (request.headers["x-magpie-session"] !== undefined) {
+          const { model, thinking, output_config, reasoning_effort } = parsed;
+          leveled.push({
+            session: request.headers["x-magpie-session"],
+            url: request.url,
+            model,
+            thinking,
+            output_config,
+            reasoning_effort,
+          });
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify(
+              request.url === "/v1/messages"
+                ? {
+                    content: [
+                      { type: "thinking", thinking: "12345" },
+                      { type: "text", text: "40" },
+                    ],
+                    usage: { output_tokens: 7 },
+                  }
+                : {
+                    choices: [{ message: { reasoning_content: "123", content: "40" } }],
+                    usage: { completion_tokens: 6 },
+                  },
+            ),
+          );
+          return;
+        }
         if (parsed.output_config !== undefined) {
           judged.push(parsed);
           response.setHeader("content-type", "application/json");
@@ -3507,6 +3545,35 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
       ),
     ).toHaveLength(3);
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
+    const askedOf = (wanted) =>
+      leveled
+        .filter(({ model }) => model === wanted)
+        .map(({ url, thinking, output_config, reasoning_effort }) => [
+          url,
+          thinking?.budget_tokens ?? thinking?.type ?? null,
+          output_config?.effort ?? reasoning_effort ?? null,
+        ]);
+    expect(askedOf("opencode-go/deepseek-v4.1-flash")).toEqual([
+      ["/v1/messages", "disabled", null],
+      ["/v1/messages", 2048, null],
+      ["/v1/messages", 16384, null],
+      ["/v1/messages", "adaptive", "low"],
+      ["/v1/messages", "adaptive", "max"],
+      ["/v1/chat/completions", null, "none"],
+      ["/v1/chat/completions", null, "low"],
+      ["/v1/chat/completions", null, "max"],
+    ]);
+    expect(askedOf("group/himawari-main")).toEqual([
+      ["/v1/chat/completions", null, "none"],
+      ["/v1/chat/completions", null, "high"],
+    ]);
+    expect(leveled).toHaveLength(10);
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE level \["opencode-go\/deepseek-v4\.1-flash","messages","max",\{"status":200,"ms":\d+,"output":7,"thoughtCharacters":5,"sentEffort":"high","sentModel":"opencode-go\/deepseek-v4\.1-flash"\}\]/u,
+    );
+    expect(result.stdout).toMatch(
+      /OPS_CACHE_PROBE level \["group\/himawari-main","chat\/completions","high",\{"status":200,"ms":\d+,"output":6,"thoughtCharacters":3,/u,
+    );
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE shape_reasoning_effort_none \{"status":400.*Extra inputs are not permitted/u,
     );
