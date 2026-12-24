@@ -183,7 +183,7 @@ public struct HerPage: View {
         tasks: (() -> AnyView)? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
-        _path = State(initialValue: opening.map { [$0.page] } ?? [])
+        _path = State(initialValue: opening?.pages ?? [])
         self.opening = opening
         let gateway = ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey))
         server = api.http.currentCredentials?.origin.absoluteString
@@ -198,7 +198,7 @@ public struct HerPage: View {
         _connections = State(initialValue: ConnectionsStore(gateway: gateway))
         _agents = State(initialValue: AgentsStore(gateway: gateway))
         _gmail = State(initialValue: GmailStore(gateway: gateway))
-        _dataExport = State(initialValue: DataExportStore(gateway: gateway, download: { try await api.dataExportArchive(exportId: $0) }))
+        _dataExport = State(initialValue: DataExportStore(gateway: gateway, downloader: DataExportDownloader { try await api.dataExportPart(exportId: $0, offset: $1, length: $2) }))
         _memoryImport = State(initialValue: MemoryImportStore(gateway: gateway))
         _serverStatus = State(initialValue: ServerStatusStore(gateway: gateway))
         _developer = State(initialValue: DeveloperStore(gateway: gateway))
@@ -254,11 +254,11 @@ public struct HerPage: View {
         _connections = State(initialValue: connections ?? ConnectionsStore(connections: nil))
         _agents = State(initialValue: agents ?? AgentsStore(agents: nil))
         _gmail = State(initialValue: gmail ?? GmailStore(overview: nil))
-        _dataExport = State(initialValue: DataExportStore(gateway: demoGateway, download: { _ in Data() }))
+        _dataExport = State(initialValue: DataExportStore(gateway: demoGateway, downloader: DataExportDownloader { _, _, length in Data(count: length) }))
         _memoryImport = State(initialValue: memoryImport ?? MemoryImportStore(gateway: demoGateway))
         _serverStatus = State(initialValue: ServerStatusStore(gateway: demoGateway))
         _developer = State(initialValue: DeveloperStore(gateway: demoGateway))
-        _path = State(initialValue: opening.map { [$0.page] } ?? path)
+        _path = State(initialValue: opening?.pages ?? path)
         self.opening = opening
         self.listening = listening
         self.actions = actions
@@ -312,11 +312,12 @@ public struct HerPage: View {
             }
         }
         .task { await load() }
+        .rereadsOnReturn { await rereadSettings() }
         .sheet(isPresented: $deletionOpen) {
             perceptionDeletion?({ deletionOpen = false })
         }
         .onChange(of: opening) { _, asked in
-            if let asked { path = [asked.page] }
+            if let asked { path = asked.pages }
         }
         .onChange(of: path.isEmpty) { _, atRoot in
             if atRoot { Task { vaultCount = await countVault() } }
@@ -462,15 +463,13 @@ public struct HerPage: View {
         case .memoryBackground:
             MemoryBackgroundPage(store: serverStatus) { path.leave(page) }
         case .exportData:
-            DataTransferPage(export: dataExport, importer: memoryImport, part: .export, openPaste: {}, openPreview: {}) { path.leave(page) }
+            DataExportPage(store: dataExport)
         case .importData:
-            DataTransferPage(
-                export: dataExport,
+            MemoryImportSourcePage(
                 importer: memoryImport,
-                part: .importing,
                 openPaste: { path.append(.importPaste) },
                 openPreview: { path.append(.importPreview) }
-            ) { path.leave(page) }
+            )
         case .importPaste:
             MemoryImportPastePage(store: memoryImport, openPreview: { path.append(.importPreview) }) { path.leave(page) }
         case .importPreview:
@@ -520,6 +519,15 @@ public struct HerPage: View {
         memoryImport.reset()
         path.removeAll { $0 == .importPreview || $0 == .importPaste }
         Task { await memory.load() }
+    }
+
+    private func rereadSettings() async {
+        async let personalRead: Void = personal.load()
+        async let quietRead: Void = quietHours.load()
+        async let devicesRead: Void = settings.reread()
+        async let connectionsRead: Void = connections.load()
+        async let agentsRead: Void = agents.load()
+        _ = await (personalRead, quietRead, devicesRead, connectionsRead, agentsRead)
     }
 
     private func load() async {

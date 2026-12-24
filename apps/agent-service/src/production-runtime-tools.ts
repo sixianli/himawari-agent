@@ -514,13 +514,17 @@ async function nextWithAuthority<T>(
   }
 }
 
+function appCallTargets(access: AppCallAccess) {
+  return [
+    { type: "app", ref: access.app },
+    { type: "app-tool", ref: access.tool },
+  ];
+}
+
 function appApproval(access: AppCallAccess, step?: string): OwnerScopeIntentExtras {
   return {
     ...(step === undefined ? {} : { step }),
-    targets: [
-      { type: "app", ref: access.app },
-      { type: "app-tool", ref: access.tool },
-    ],
+    targets: appCallTargets(access),
     display: async () => ({
       displayTitle: `${access.title} · ${access.tool}`,
       bodyPreview: appCallPreview(access),
@@ -542,6 +546,7 @@ function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): Owne
     targets: rows.map(({ step }) => ({ type: "app-code-call", ref: step })),
     covers: rows.map(({ step, access }) => ({
       step,
+      targets: appCallTargets(access),
       title: `${access.title} · ${access.tool}`,
       preview: appCallPreview(access),
     })),
@@ -746,7 +751,8 @@ export type ProductionRuntimeSandbox = Omit<SandboxAdmission, "prepare"> & {
 
 export interface ProductionRuntimeToolsOptions {
   readonly timeZone: OwnerTimeZoneReader;
-  readonly steering?: Pick<ProductionOwnerSteering, "subscribe" | "follow">;
+  readonly steering?: Pick<ProductionOwnerSteering, "subscribe" | "follow"> &
+    Partial<Pick<ProductionOwnerSteering, "carriedNotes">>;
   readonly completeSandboxToolResult?: (
     input: { runId: string; invocationId: string },
     delivery: SandboxToolDelivery,
@@ -798,7 +804,8 @@ export interface ProductionRuntimeToolsOptions {
   readonly runSessionId?: (runId: RuntimeRequest["runId"]) => Promise<string | undefined>;
   readonly toolActions?: ToolActionRegistry;
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
-  readonly ownerScope?: Pick<OwnerScopeAuthorization, "authorize">;
+  readonly ownerScope?: Pick<OwnerScopeAuthorization, "authorize"> &
+    Partial<Pick<OwnerScopeAuthorization, "coveredByAllowance">>;
   readonly ledger?: Pick<ActionLedgerStorePort, "settle">;
   readonly externalContent?: Pick<
     ContextExternalContent,
@@ -833,6 +840,7 @@ export interface ProductionRuntimeToolsOptions {
 const NO_ONE_WAITING: RuntimeStepEnd = Object.freeze({
   take: async () => [],
   answering: () => undefined,
+  tidying: () => undefined,
   close: () => undefined,
 });
 
@@ -865,6 +873,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     listener: (note: RuntimeSteerNote) => boolean,
   ): () => void {
     return this.#options.steering?.subscribe(runId, listener) ?? (() => undefined);
+  }
+
+  async carriedNotes(runId: RuntimeRequest["runId"]): Promise<readonly RuntimeSteerNote[]> {
+    return (await this.#options.steering?.carriedNotes?.(runId)) ?? [];
   }
 
   followStepEnds(runId: RuntimeRequest["runId"]): RuntimeStepEnd {
@@ -1244,7 +1256,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-vault" && this.#options.vault)
       return (invocation, gate) => this.#vault(invocation, gate);
     if (row.targetType === "owner-app" && this.#options.apps)
-      return (invocation, gate) => this.#app(invocation, gate);
+      return (invocation, gate) => this.#app(invocation, row, gate);
     if (row.targetType === "owner-browser" && this.#options.browser)
       return (invocation, _gate, gateFor, signal, tellFirst, webHistory) =>
         this.#browser(
@@ -1358,6 +1370,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
   async #app(
     invocation: RuntimeToolInvocation,
+    row: ToolActionRow,
     gate: OwnerScopeGate,
   ): Promise<RuntimeToolExecutionResult> {
     const apps = this.#options.apps;
@@ -1378,6 +1391,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   throw new AppToolError(ACTION_WITHDRAWN_ERROR_CODE, stopped.modelContent);
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
+              coveredByAllowance: async (access, step) =>
+                (await this.#options.ownerScope?.coveredByAllowance?.(invocation, row, {
+                  step,
+                  targets: appCallTargets(access),
+                })) ?? false,
               authorizeBatch: async (batch, rows) => {
                 if (!gate) reject();
                 const stopped = await gate(appBatchApproval(batch, rows));

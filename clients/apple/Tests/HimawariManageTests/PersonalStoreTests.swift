@@ -1,5 +1,6 @@
 import Foundation
 import HimawariCore
+import SwiftUI
 import XCTest
 @testable import HimawariManage
 
@@ -7,6 +8,8 @@ private actor PreferencesServer: DeviceTransport {
     private(set) var sent: [[String: JSONValue]] = []
     private(set) var confirms: [String] = []
     private var revision = 4
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var holdsNextRead = false
     private var stored: [String: JSONValue] = [
         "name": .string("Andy"),
         "locale": .string("zh-CN"),
@@ -21,7 +24,31 @@ private actor PreferencesServer: DeviceTransport {
             return DeviceResponse(status: 201, body: Data(#"{"challenge":"c","expiresAt":"2026-11-26T00:00:30.000Z"}"#.utf8))
         }
         let body = try JSONDecoder().decode([String: JSONValue].self, from: json)
-        return try await answer(body, confirm: confirm)
+        let response = try await answer(body, confirm: confirm)
+        await waitIfHeld()
+        return response
+    }
+
+    func saveElsewhere(_ fields: [String: JSONValue]) {
+        stored.merge(fields) { _, new in new }
+        revision += 1
+    }
+
+    func holdNextRead() {
+        holdsNextRead = true
+    }
+
+    func releaseHeldRead() {
+        held.forEach { $0.resume() }
+        held = []
+    }
+
+    var isHoldingARead: Bool { !held.isEmpty }
+
+    private func waitIfHeld() async {
+        guard holdsNextRead else { return }
+        holdsNextRead = false
+        await withCheckedContinuation { held.append($0) }
     }
 
     private func answer(_ body: [String: JSONValue], confirm: ConfirmPrompt?) throws -> DeviceResponse {
@@ -88,6 +115,56 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(confirms, [])
         XCTAssertEqual(personal.name, "小安")
         XCTAssertEqual(personal.preferences?.revision, 5)
+    }
+
+    func testReadingAgainShowsWhatAnotherDeviceSavedAndTheNextSaveKeepsIt() async throws {
+        let server = PreferencesServer()
+        let personal = store(server)
+        await personal.load()
+        await server.saveElsewhere(["name": .string("小安"), "modelRef": .string("flash"), "thinkingLevel": .string("high")])
+        await personal.load()
+        XCTAssertEqual(personal.name, "小安")
+        XCTAssertEqual(personal.savedChoice, ModelChoice(modelRef: "flash", thinkingLevel: "high"))
+        try await personal.setModel(try XCTUnwrap(models.options.first), thinkingLevel: "low", reason: "模型")
+        XCTAssertEqual(personal.name, "小安")
+        XCTAssertEqual(personal.preferences?.modelRef, "main")
+    }
+
+    func testAnOlderReadThatArrivesLateDoesNotReplaceTheNewerOne() async throws {
+        let server = PreferencesServer()
+        let personal = store(server)
+        await personal.load()
+        await server.holdNextRead()
+        let late = Task { await personal.load() }
+        while await !server.isHoldingARead { await Task.yield() }
+        try await personal.setName("小安", reason: "称呼")
+        await server.releaseHeldRead()
+        await late.value
+        XCTAssertEqual(personal.name, "小安")
+        XCTAssertEqual(personal.preferences?.revision, 5)
+    }
+
+    func testAnUntouchedDraftFollowsTheNewSettingAndAnEditedOneStays() {
+        XCTAssertEqual(PersonalStore.nameDraft("Andy", saved: "Andy", fresh: "小安"), "小安")
+        XCTAssertEqual(PersonalStore.nameDraft("Andy", saved: "Andy", fresh: nil), "")
+        XCTAssertEqual(PersonalStore.nameDraft("", saved: nil, fresh: "小安"), "小安")
+        XCTAssertEqual(PersonalStore.nameDraft("Andy L", saved: "Andy", fresh: "小安"), "Andy L")
+        let saved = ModelChoice(modelRef: "main", thinkingLevel: "medium")
+        let fresh = ModelChoice(modelRef: "flash", thinkingLevel: "high")
+        XCTAssertEqual(saved.following(saved: saved, fresh: fresh), fresh)
+        let picked = ModelChoice(modelRef: "main", thinkingLevel: "low")
+        XCTAssertEqual(picked.following(saved: saved, fresh: fresh), picked)
+    }
+
+    func testOnlyComingBackFromTheBackgroundReadsAgain() {
+        var foreground = ForegroundReturn()
+        XCTAssertFalse(foreground.returned(to: .active))
+        XCTAssertFalse(foreground.returned(to: .inactive))
+        XCTAssertFalse(foreground.returned(to: .active))
+        XCTAssertFalse(foreground.returned(to: .background))
+        XCTAssertFalse(foreground.returned(to: .inactive))
+        XCTAssertTrue(foreground.returned(to: .active))
+        XCTAssertFalse(foreground.returned(to: .active))
     }
 
     func testClearingTheNameSavesNoName() async throws {

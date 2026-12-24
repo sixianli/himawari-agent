@@ -9,7 +9,7 @@ import {
   type RuntimeToolInvocation,
   windowMailBody,
 } from "@himawari-agent/application";
-import { TOOL_MAIL_READ } from "@himawari-agent/prompt-catalog";
+import { ownerTimeZoneForModel, TOOL_MAIL_READ } from "@himawari-agent/prompt-catalog";
 
 export const MAIL_READ_CAPABILITY_REF = "owner.mail.read";
 const THREAD_ID_LIMIT = 256;
@@ -151,7 +151,7 @@ export class ProductionMailRead {
       status: "thread",
       account: read.account,
       threadId: threadId.trim(),
-      timeZone: this.#timeZone.current(),
+      timeZone: ownerTimeZoneForModel(this.#timeZone),
       total: sorted.length,
       ...(kept.length < sorted.length ? { omittedEarlier: sorted.length - kept.length } : {}),
       mails: kept.map((mail) => mailView(mail, this.#timeZone.current())),
@@ -197,7 +197,7 @@ export class ProductionMailRead {
       ...(query !== undefined ? { query } : {}),
       ...(after ? { after: after.text } : {}),
       ...(before ? { before: before.text } : {}),
-      timeZone: this.#timeZone.current(),
+      timeZone: ownerTimeZoneForModel(this.#timeZone),
       searchedAccounts: found.searchedAccounts,
       ...(found.ownerMailbox ? { userMailbox: found.ownerMailbox } : {}),
       ...(found.unavailableAccounts.length > 0

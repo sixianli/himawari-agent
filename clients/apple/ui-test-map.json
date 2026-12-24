@@ -427,7 +427,17 @@
       ]
     },
     {
-      "feature": "导出导入和服务器状态",
+      "feature": "导出我的数据：开始、打包中、存到文件、从服务器删掉、失败",
+      "scenes": ["next-20-her-export", "next-20-her-export-ready", "next-20-her-export-failed"],
+      "checks": "还没打包时只有“导出”、没有“存到文件”，写明不含密码和密钥；点“导出”先看到正在打包，打好后列出包里有什么、能存到文件；点“现在就从服务器删掉”回到开头、不能再存；点“存到文件”下载完问存到哪，取消后还能再存；失败时写明原因、能再点一次，不给文件",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testExportingPacksEverythingThenOffersToSaveItOrDeleteItFromTheServer",
+        "HimawariUITests/SettingsPagesTests/testSavingAPackageDownloadsItAndPutsItWhereTheOwnerChooses",
+        "HimawariUITests/SettingsPagesTests/testAFailedExportSaysWhyAndCanStartAgain"
+      ]
+    },
+    {
+      "feature": "导入记忆和服务器状态",
       "scenes": ["next-10-her-transfer", "next-10-her-import-preview"],
       "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
       "tests": [
@@ -525,6 +535,14 @@
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheAppearanceChoiceStartsOnSystemAndOnlyTheTappedChoiceIsSelected",
         "HimawariUITests/SettingsPagesTests/testTheBubbleColorChoiceStartsOnDefaultAndOnlyTheTappedColorIsSelected"
+      ]
+    },
+    {
+      "feature": "设置页开着时切到别的 App 再回来：显示别的设备刚改的设置",
+      "scenes": [],
+      "checks": "个性化页开着显示现在的称呼；回到主屏幕，这时在别的设备上改了称呼；再切回 Himawari，不点任何东西，那一行就变成新的称呼",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testThePersonalizationPageShowsTheNameJustChangedOnAnotherDeviceAndItsMemorySearchTakesTyping"
       ]
     },
     {
