@@ -47,11 +47,11 @@ struct ChatDeletionTests {
     }
 
     @Test("每次删除的编号都是服务器认的样子，而且不重复")
-    func deletionIdsMatchTheContract() throws {
+    func deletionIdsMatchTheContract() {
         let ids = (0..<200).map { _ in ChatRounds.newDeletionId() }
         #expect(Set(ids).count == ids.count)
         for id in ids {
-            #expect(try #/chat-deletion:[A-Za-z0-9_-]{22}/#.wholeMatch(in: id) != nil, "\(id)")
+            #expect(id.range(of: "^chat-deletion:[A-Za-z0-9_-]{22}$", options: .regularExpression) != nil, "\(id)")
         }
     }
 }
