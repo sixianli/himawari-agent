@@ -5,7 +5,7 @@ import type {
   RuntimeToolExecutionResult,
   RuntimeToolInvocation,
 } from "@himawari-agent/application";
-import { fixedTimeZone } from "@himawari-agent/application";
+import { ApplicationPortError, fixedTimeZone, PORT_ERROR_CODES } from "@himawari-agent/application";
 import { describe, expect, it, vi } from "vitest";
 import { ProductionBackgroundCommands } from "../src/production-background-commands.js";
 import { ProductionBackgroundRuns } from "../src/production-background-runs.js";
@@ -178,7 +178,7 @@ describe("ProductionBackgroundRuns", () => {
 
   it("[BG-4] reports what this process saw instead of a restart when only the lease was lost", async () => {
     const h = harness();
-    h.renew.mockRejectedValue(new Error("lease gone"));
+    h.renew.mockRejectedValue(new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "lease gone"));
     const command = controlled();
     const moved = await h.commands.run(bash, undefined, command.execute, h.receipt);
     const taskRef = moved.modelContent.match(/background-command:[0-9a-f]{24}/)?.[0] ?? "";
@@ -228,13 +228,27 @@ describe("ProductionBackgroundRuns", () => {
 
   it("[BG-3] stops the command and leaves recovery to restart when the lease is lost", async () => {
     const h = harness();
-    h.renew.mockRejectedValue(new Error("lease gone"));
+    h.renew.mockRejectedValue(new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "lease gone"));
     const command = controlled();
     await h.commands.run(bash, undefined, command.execute, h.receipt);
     h.runs.adopt(lease);
     await h.runs.drain();
     expect(h.finished).toEqual([]);
     expect(h.failures).toHaveLength(1);
+  });
+
+  it("keeps the command running when one renewal could not reach the database", async () => {
+    const h = harness();
+    h.renew.mockRejectedValueOnce(new Error("SQLITE_IOERR"));
+    const command = controlled();
+    await h.commands.run(bash, undefined, command.execute, h.receipt);
+    h.runs.adopt(lease);
+    await vi.waitFor(() => expect(h.renew.mock.calls.length).toBeGreaterThan(1));
+    expect(h.failures).toEqual([]);
+    expect(h.runs.holding(runId)).toBe(true);
+    await h.commands.stopRun(runId);
+    await h.runs.drain();
+    expect(h.finished).toHaveLength(1);
   });
 
   it("[BG-4] marks commands interrupted after a restart and finishes without a lease", async () => {

@@ -300,7 +300,7 @@ async function fixture() {
   const executionLease = async (): Promise<RunExecutionLeaseClaim> => {
     const lease = await reopened
       .runDispatch(OWNER_ID, AGENT_ID, AUTHORITY.product, AUTHORITY.lease, "review-consumer")
-      .currentExecutionLease?.({ runId: RUN_ID, at: NOW });
+      .currentExecutionLease?.({ runId: RUN_ID });
     if (!lease) throw new Error("AUTOMATIC_REVIEW_LEASE_UNAVAILABLE");
     return claimFromRunExecutionLease(lease);
   };
