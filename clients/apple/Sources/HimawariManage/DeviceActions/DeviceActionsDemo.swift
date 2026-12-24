@@ -3,7 +3,7 @@ import Foundation
 import HimawariCore
 
 public extension DeviceActionsModel {
-    static func demo(empty: Bool = false) -> DeviceActionsModel {
+    static func demo(empty: Bool = false, offline: Bool = false) -> DeviceActionsModel {
         guard !empty else {
             return DeviceActionsModel(pending: [], handled: [], recent: [], policy: nil, permissions: [])
         }
@@ -16,7 +16,11 @@ public extension DeviceActionsModel {
             sourceNames: DeviceActionsDemo.sourceNames,
             permissionOfAction: DeviceActionsDemo.permissionOfAction,
             readOnlyActions: ["calendar.read", "device_reminder.read"],
-            allowanceDays: 7
+            allowanceDays: 7,
+            send: { _, approved, _, _ in
+                if offline { throw URLError(.notConnectedToInternet) }
+                return .recorded(status: approved ? "approved" : "denied")
+            }
         )
     }
 

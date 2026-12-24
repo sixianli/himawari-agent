@@ -6,7 +6,7 @@ supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941
 superseded_by: ""
 date: "2026-11-26"
 covers: "apps/agent-service/src/production-mcp-read.ts, apps/agent-service/src/production-mcp-authorization.ts, apps/agent-service/src/production-mcp-authorization-routes.ts, apps/agent-service/src/production-mcp-client-metadata.ts, apps/agent-service/src/production-mcp-memory-writer.ts, apps/agent-service/src/production-mcp-rule-writer.ts, apps/agent-service/src/production-mcp-sync.ts, apps/agent-service/src/production-mcp-connections-control.ts, packages/persistence-sqlite/src/sqlite-mcp-oauth-operations.ts, packages/persistence-sqlite/src/sqlite-external-memory-proposal-operations.ts, packages/persistence-sqlite/src/sqlite-mcp-memory-sync-operations.ts, packages/persistence-sqlite/src/external-proposal-text.ts"
-verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
+verified_at: "f84bec09d539f99169fd4319a51e42651a2c751e"
 ---
 
 # ADR 0307：外部 agent 经一个 MCP 入口读写 Himawari 的记忆
@@ -106,8 +106,8 @@ Andy 要 Himawari 当他的记忆中心：别的 AI agent（Claude Code、Codex�
 19. 推来的关于主人的内容先进待确认表 `external_memory_proposals`，主人确认后才成为正式记忆（Andy 2026-11-11：“推过来的记忆先让我确认，我觉得 OK 了，再存到我们自己的记忆里面去”）。这张表只有写工具和记忆页的确认操作读写，组装发给模型的内容的代码不读它：没确认的内容不进记忆、不进概况、不进对话请求。
 20. 外部提议一律存成 private，不信也不看对方标的种类（2026-12-14 起，[ADR 0331](0331-only-secrets-are-kept-from-the-model-and-the-other-levels-go.md) 删掉了 public 和 sensitive；原先健康、财务两类按敏感处理、同一句话再来时只升不降，已删）。以前存成 sensitive 的旧提议读出时按 private 算。像规则的话（“以后都不要……”）按偏好类记忆进待确认。
 21. 去重按正文摘要，不按客户端：同一作用域里除被替换的以外同一摘要只有一行；同样的正文再来，回原来那一行的结论（待确认、已保存过、主人没有同意）。带固定编号的，同一编号带来新正文时旧的待确认标为被替换（`superseded`）；编号按客户端分开，一段正文被几个编号同时指着时，全都换掉才算被替换。待确认最多 1000 条，待确认加 30 天内拒绝和被替换还留正文的合计最多 5000 条，满了不收新正文（回 `mcp.propose-memory-full`）。
-22. 直接存：接入设成 `direct` 时，先照常提交进待确认，再由写入器的 `keepDirect` 在同一把队列锁里按网页确认同一套代码保存，批次号 `batch-direct-` 开头，可以整批撤销。来源写“外部 agent 送来，未经确认直接保存”，决策记录原因码 `mcp_proposal_kept_direct`。原先敏感的留在待确认，ADR 0331 删掉敏感等级后不再区分。
-23. 网页确认：记忆页最上面一节“来自其他 agent · N 条待确认”（N 是 `status = 'pending'` 的行数，最多列 100 条），可以勾选后整批保存或不要、单条改一下再保存（最多 2000 字）；下面列最近 10 批，每批可以撤销。网关操作 `memory.external.respond`（一次 1 到 500 条）和 `memory.external.undo`。撤销把这批新建的记忆移进回收站，条目回到待确认。保存时用最终正文重算分级；已有一条正文完全相同、分级不低于它的正式记忆时，挂到那条上，不新建。记忆和“保存”决策记录在同一个事务里写（`DurableMemoryService.applyProposal`）。
+22. 直接存：接入设成 `direct` 时，`propose_memory`、`propose_memories` 和 `sync_memories` 都先照常提交进待确认，再由写入器的 `keepDirect` 在同一把队列锁里按主人确认同一套代码保存，批次号 `batch-direct-` 开头，可以整批撤销。来源写“外部 agent 送来，未经确认直接保存”，决策记录原因码 `mcp_proposal_kept_direct`。原先敏感的留在待确认，ADR 0331 删掉敏感等级后不再区分。
+23. 在哪确认、怎么存下、怎么撤销，按 [ADR 0370](0370-what-waits-for-the-owner-has-one-page-and-asking-first-is-chosen-per-ability.md#decision) 决定 1 到 4 和 6。网关操作 `memory.external.respond` 按“一个接入、到哪一条为止、去掉哪几条”处理整批；`memory.external.undo` 撤销一批，把这批新建的记忆移进回收站，`askAgain` 为真时条目回到待确认，为假时算不要。已有一条正文完全相同、分级不低于它的正式记忆时，挂到那条上，不新建。记忆和“保存”决策记录在同一个事务里写（`DurableMemoryService.applyProposal`）。
 24. 不支持确认框的客户端、确认框被关掉、或回答快于 1.5 秒（`MCP_PROPOSAL_UNSEEN_ANSWER_MS`，Claude 桌面 App 的 Code 标签声明支持确认框却约 10 毫秒自动回拒绝，见 anthropics/claude-code#105334）的，提议留在待确认，不当作主人拒绝；只有真正点了拒绝才记为已拒绝。确认框不是防恶意客户端的边界。
 25. 待确认不自动过期（过期等于悄悄丢掉主人的数据）。拒绝和被替换的条目 30 天后清掉正文和批次号，只留摘要挡重复提议。由提议保存成的记忆被彻底删除时，在同一个删除事务里把提议改为已拒绝并清掉正文；删除的是受限（restricted）记忆时，连同摘要相同的提议整行删掉，不留下能被试出原文的痕迹。
 26. 决策记录都是 `memory_candidate`：收到 `pending_approval`（`mcp_proposal_pending`）、保存 `kept`（`mcp_proposal_kept`，直接存是 `mcp_proposal_kept_direct`）、拒绝 `discarded`（`mcp_proposal_declined`）、被替换 `discarded`（`mcp_proposal_superseded`）。自动记忆的校准排除 `mcp_proposal_` 开头的原因码。
@@ -168,7 +168,6 @@ Andy 要 Himawari 当他的记忆中心：别的 AI agent（Claude Code、Codex�
 - 第一档的助手程序和 Claude Code 插件不在本仓库里。
 - 网页上的“接入一个 agent”向导、待确认页的“先帮我筛一遍”（由低价模型给建议，要另出 ADR 定发给哪些模型、怎样遮盖）、第四档的“关于我”文本生成。
 - Himawari 自己的日志、错误和指标里不出现令牌的自动检查。
-- iPhone 和 Mac App 上的批准页和“接入的 agent”页（服务端的网关操作已经有了）。
 
 <a id="options"></a>
 

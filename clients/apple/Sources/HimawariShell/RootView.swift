@@ -7,6 +7,9 @@ import HimawariManage
 import HimawariSenses
 import HimawariShare
 import SwiftUI
+#if os(iOS)
+import UserNotifications
+#endif
 
 public struct HimawariRootView: View {
     @State private var model = AppModel.launched
@@ -88,6 +91,12 @@ public struct HimawariRootView: View {
             }
             if phase == .background { model.movedToBackground() }
         }
+        #if os(iOS)
+        .onChange(of: model.badgeCount, initial: true) { _, count in
+            guard let count else { return }
+            Task { try? await UNUserNotificationCenter.current().setBadgeCount(count) }
+        }
+        #endif
     }
 }
 
@@ -107,10 +116,7 @@ struct MainShell: View {
     @State private var listening: ListeningController?
     @State private var herOpen: Bool
     @State private var herListenOpen = false
-    @State private var herOpensDevices = false
-    @State private var herOpensMemoryBatch: [String]?
-    @State private var herOpensDoneActions = false
-    @State private var herHighlightsDevice: String?
+    @State private var herOpening: HerOpening?
     @State private var herVoiceprintOpen = false
     #if os(iOS)
     @State private var dictation = ChatDictation()
@@ -174,17 +180,10 @@ struct MainShell: View {
         .onChange(of: chat.revealRequest) { _, request in
             if request != nil { herOpen = false }
         }
-        .onChange(of: NotificationRouter.shared.approvalsRequested, initial: true) { _, requested in
-            guard requested else { return }
-            NotificationRouter.shared.approvalsRequested = false
-            herOpen = true
-        }
-        .onChange(of: NotificationRouter.shared.devicesRequested, initial: true) { _, requested in
-            guard requested else { return }
-            NotificationRouter.shared.devicesRequested = false
-            herHighlightsDevice = NotificationRouter.shared.signedInDeviceId
-            NotificationRouter.shared.signedInDeviceId = nil
-            herOpensDevices = true
+        .onChange(of: NotificationRouter.shared.opening, initial: true) { _, asked in
+            guard let asked else { return }
+            NotificationRouter.shared.opening = nil
+            herOpening = asked
             herOpen = true
         }
         .agentGrantPrompt(
@@ -207,16 +206,15 @@ struct MainShell: View {
     private var doors: MainChatDoors {
         MainChatDoors(
             herPage: { herOpen = true },
-            approvals: { herOpen = true },
-            memoryBatch: { batchIds in
-                herOpensMemoryBatch = batchIds
-                herOpen = true
-            },
-            doneActions: {
-                herOpensDoneActions = true
-                herOpen = true
-            }
+            approvals: { openHer(.approvals(approvalId: nil)) },
+            memoryBatch: { batchIds in openHer(.memoryBatch(batchIds)) },
+            doneActions: { openHer(.doneActions) }
         )
+    }
+
+    private func openHer(_ target: HerOpening.Target) {
+        herOpening = HerOpening(target)
+        herOpen = true
     }
 
     private var herSheetKey: HerSheetKey {
@@ -225,10 +223,7 @@ struct MainShell: View {
             actions: actions.map(ObjectIdentifier.init),
             senses: model.senses.map(ObjectIdentifier.init),
             passkeys: model.passkeyCeremony != nil,
-            opensDevices: herOpensDevices,
-            highlightsDevice: herHighlightsDevice,
-            opensMemoryBatch: herOpensMemoryBatch,
-            opensDoneActions: herOpensDoneActions,
+            opening: herOpening,
             threadId: fixedThreadId ?? lookup.threadId
         )
     }
@@ -256,10 +251,7 @@ struct MainShell: View {
             },
             unsentMessages: { model.unsentMessages },
             passkeyCeremony: model.passkeyCeremony,
-            opensDevices: herOpensDevices,
-            highlightsDevice: herHighlightsDevice,
-            opensMemoryBatch: herOpensMemoryBatch,
-            opensDoneActions: herOpensDoneActions,
+            opening: herOpening,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
             doing: HerNow(
                 mood: { [chat, lookup, actions, fixedThreadId] in
@@ -277,10 +269,7 @@ struct MainShell: View {
             return { chat.reveal(messageId: messageId, in: file.threadId) }
         }
         .onDisappear {
-            herOpensDevices = false
-            herHighlightsDevice = nil
-            herOpensMemoryBatch = nil
-            herOpensDoneActions = false
+            herOpening = nil
         }
         .sheet(isPresented: $herListenOpen) {
             if let listening {
@@ -333,7 +322,7 @@ struct MainChat: View {
             .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
             .environment(\.chatApprovalCard, approvalCard)
             .environment(\.heldFileStore, files)
-            .environment(\.chatApprovalRuns, Set(actions?.pending.map(\.intent.runId) ?? []))
+            .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
             .environment(\.chatOpensDoneActions, doors.doneActions)

@@ -15,10 +15,9 @@
     {
       "path": "packages/platform-node/src/strict-configuration.ts",
       "all": [
-        "[\"primary\", \"specialist\", \"embedding\"]",
+        "[\"primary\", \"embedding\"] as const).includes(role as never)",
         "for (const role of [\"primary\", \"embedding\"] as const)",
-        "must contain exactly one ${role}",
-        "must contain at most one specialist"
+        "must contain exactly one ${role}"
       ]
     },
     {
@@ -26,9 +25,8 @@
       "all": [
         "descriptors: descriptors.generation",
         "piGenerationDescriptor(configuration, primary)",
-        "typeSafeGenerationDescriptor(configuration, specialist)",
         "MODEL_PI_SECRET_REQUIRED",
-        "MODEL_PI_ROUTING_REQUIRED"
+        "MODEL_PI_BASE_URL_REQUIRED"
       ]
     },
     {
