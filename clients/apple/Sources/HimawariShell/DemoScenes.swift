@@ -669,7 +669,7 @@ struct DemoChatFromLine: View {
 
     var body: some View {
         ChatView(store: .demo(DemoChatFixtures.fromLine()), threadId: DemoChatFixtures.osakaThreadId)
-            .environment(\.chatApprovalCard, { [actions] runId, openList in
+            .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
                 AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
             })
             .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
