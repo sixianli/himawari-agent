@@ -11,6 +11,8 @@ import type {
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
 import {
+  ATTACHMENT_CONTENT_TYPE,
+  expandAttachmentTags,
   isModelVisible,
   OutboundContentJudgment,
   OwnerIntentJudgment,
@@ -51,6 +53,7 @@ export interface OwnerWordsDependencies {
   readonly threads: Pick<ThreadRepositoryPort, "listMessages" | "readCommittedMessagesByIds"> &
     Partial<Pick<ThreadRepositoryPort, "readFoldedOwnerMessages">>;
   readonly readText: (ref: string) => Promise<string | undefined>;
+  readonly readFile?: (ref: string) => Promise<string | undefined>;
 }
 
 const sendable = (classification: string) => isModelVisible(classification);
@@ -95,7 +98,9 @@ export async function collectOwnerWords(
   source: RunExecutionSource,
 ): Promise<readonly string[]> {
   const current = await startingMessage(dependencies, source);
-  return current && current.internal !== true ? ownerWordsUpTo(dependencies, source, current) : [];
+  return current && current.internal !== true
+    ? wordsForJudge(await ownerMessagesUpTo(dependencies, source, current))
+    : [];
 }
 
 export async function readOutboundContext(
@@ -107,13 +112,20 @@ export async function readOutboundContext(
   const task = assigned
     ? (await dependencies.readText(source.payloadRef).catch(() => undefined))?.trim()
     : undefined;
+  const messages = current ? await ownerMessagesUpTo(dependencies, source, current) : [];
+  const readFile = async (ref: string) =>
+    (await dependencies.readFile?.(ref).catch(() => undefined)) ?? null;
+  const given = await Promise.all(
+    messages.map(async (text) => (await expandAttachmentTags(text, readFile)).text),
+  );
   return {
-    ownerWords: current ? await ownerWordsUpTo(dependencies, source, current) : [],
+    ownerWords: wordsForJudge(messages),
+    given,
     task: task ? withinBytes(task.slice(0, MAXIMUM_WORDS_CHARACTERS), MAXIMUM_WORDS_BYTES) : null,
   };
 }
 
-async function ownerWordsUpTo(
+async function ownerMessagesUpTo(
   dependencies: OwnerWordsDependencies,
   source: RunExecutionSource,
   current: StartingMessage,
@@ -150,12 +162,19 @@ async function ownerWordsUpTo(
     )
     .toSorted((left, right) => left.sequence - right.sequence)
     .slice(-RECENT_OWNER_MESSAGES);
+  const texts = await Promise.all(
+    messages.map(async ({ contentRef }) =>
+      (await readText(contentRef).catch(() => undefined))?.trim(),
+    ),
+  );
+  return texts.filter((text): text is string => !!text && !looksLikeCredential(text));
+}
+
+function wordsForJudge(messages: readonly string[]): readonly string[] {
   const words: string[] = [];
   let remainingBytes = MAXIMUM_WORDS_BYTES;
-  for (const message of messages.toReversed()) {
+  for (const text of messages.toReversed()) {
     if (remainingBytes <= 0) break;
-    const text = (await readText(message.contentRef).catch(() => undefined))?.trim();
-    if (!text || looksLikeCredential(text)) continue;
     const kept = withinBytes(text.slice(0, MAXIMUM_WORDS_CHARACTERS), remainingBytes);
     remainingBytes -= wireBytes(kept);
     words.unshift(kept);
@@ -170,17 +189,19 @@ function ownerWordsDependencies(
   >,
 ): OwnerWordsDependencies {
   const { ownerId, agentId } = options.configuration;
+  const readAs = (contentType: string) => async (ref: string) => {
+    const payload = await options.payloads.get(ref);
+    if (!payload || payload.contentType !== contentType) return undefined;
+    return new TextDecoder("utf-8", { fatal: true }).decode(
+      await options.protector.unprotect({ ownerId, agentId, payload }),
+    );
+  };
   return {
     ownerId,
     agentId,
     threads: options.threads,
-    readText: async (ref) => {
-      const payload = await options.payloads.get(ref);
-      if (!payload || payload.contentType !== "text/plain") return undefined;
-      return new TextDecoder("utf-8", { fatal: true }).decode(
-        await options.protector.unprotect({ ownerId, agentId, payload }),
-      );
-    },
+    readText: readAs("text/plain"),
+    readFile: readAs(ATTACHMENT_CONTENT_TYPE),
   };
 }
 
