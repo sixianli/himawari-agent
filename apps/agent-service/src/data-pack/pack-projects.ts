@@ -34,7 +34,7 @@ export interface PackedProject {
   readonly lines: readonly PackedProjectLine[];
 }
 
-export interface StoredTextReader {
+interface ProjectReader {
   readonly shown: (text: string) => string;
   readonly read: (ref: string) => Promise<unknown | null>;
   readonly missing: (name: string) => void;
@@ -51,7 +51,7 @@ const LINE_STATES: Readonly<Record<string, string>> = {
 export async function listProjects(
   database: Database,
   scope: ExportScope,
-  { shown, read, missing }: StoredTextReader,
+  { shown, read, missing }: ProjectReader,
 ): Promise<readonly PackedProject[]> {
   const { ownerId, agentId } = scope;
   const lines = database.prepare(

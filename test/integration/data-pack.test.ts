@@ -27,7 +27,6 @@ import {
   seedAction,
   seedArtifact,
   seedMail,
-  seedOwed,
   seedProject,
   storedPayloads,
 } from "./data-pack-fixture.ts";
@@ -380,64 +379,6 @@ describe("全部导出的压缩包", () => {
     side.database.prepare("UPDATE project_orders SET content_ref = 'lost'").run();
     rmSync(path.join(side.directory, "pack.zip"));
     expect((await pack(side)).text("没放进去的.md")).toContain("项目“网站”的第 1 份开工单");
-  });
-
-  it("[P1-6] 欠着的事写明要什么、差什么、做到哪、哪天要的，密码遮掉；一件没欠过就写明是空的", async () => {
-    const empty = await pack(await seededSide("pack-no-owed"));
-    expect(empty.text("做过的事/欠着的事.md")).toContain("共 0 件");
-    expect(empty.text("做过的事/data/owed.jsonl")).toBe("");
-    const side = await seededSide("pack-owed");
-    await seedThread(side, "thread-a", {
-      title: null,
-      messages: [{ text: "帮我打电话订周五的位子" }, { text: "现在还打不了电话" }],
-    });
-    await seedOwed(
-      side,
-      "o-1",
-      "owed",
-      {
-        what: "打电话订周五的位子",
-        missing: "打电话",
-        progress: `餐厅会员密码 ${SECRET_API_KEY}`,
-        note: null,
-      },
-      ["thread-a-m1"],
-    );
-    await seedOwed(
-      side,
-      "o-2",
-      "dropped",
-      { what: "看冰箱里有什么", missing: "看家里的摄像头", progress: "", note: "你说不用了" },
-      ["thread-a-m1"],
-    );
-    const { text, summary } = await pack(side);
-    const shown = text("做过的事/欠着的事.md");
-    for (const line of [
-      "共 2 件",
-      "## 打电话订周五的位子",
-      "欠着 · 差：打电话",
-      "你在 2026-11-01 要过",
-      "## 看冰箱里有什么",
-      "不要了 · 差：看家里的摄像头",
-      "为什么：你说不用了",
-    ])
-      expect(shown).toContain(line);
-    expect(shown).not.toContain(SECRET_API_KEY);
-    expect(
-      text("做过的事/data/owed.jsonl")
-        .trim()
-        .split("\n")
-        .map((line) => JSON.parse(line)),
-    ).toMatchObject([
-      { id: "o-1", status: "owed", requests: [{ messageId: "thread-a-m1" }] },
-      { id: "o-2", status: "dropped", note: "你说不用了" },
-    ]);
-    expect(text("打开看.html")).toContain("看冰箱里有什么");
-    expect(summary).toMatchObject({ withheld: 1, leftOut: 0 });
-    rmSync(path.join(side.directory, "pack.zip"));
-    expect((await pack(side, { readPayload: async () => null })).text("没放进去的.md")).toContain(
-      "2026-11-01 记下的一件欠着的事",
-    );
   });
 
   it("[P1-6] 服务器空间不够时不开始写，也不留半个包", async () => {
