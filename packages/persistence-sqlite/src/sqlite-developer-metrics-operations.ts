@@ -205,11 +205,19 @@ export class SqliteDeveloperMetricsOperations {
     const run = this.database
       .prepare(
         `SELECT r.id, r.created_at AS createdAt, r.updated_at AS updatedAt, r.thread_id AS threadId,
+                start.started_at AS startedAt, start.waited_for_run_id AS waitedForRunId,
+                (SELECT COALESCE(said.content_ref, asked.payload_ref) FROM runs ahead
+                   JOIN triggers asked ON asked.id = ahead.trigger_id
+                   LEFT JOIN thread_messages said
+                     ON asked.source_type = 'user_message' AND said.id = asked.source_id
+                    AND said.owner_id = ahead.owner_id AND said.agent_id = ahead.agent_id
+                  WHERE ahead.id = start.waited_for_run_id AND ahead.owner_id = r.owner_id
+                    AND ahead.agent_id = r.agent_id) AS waitedForWordsRef,
                 (SELECT m.content_ref FROM thread_messages m
                   WHERE m.owner_id = r.owner_id AND m.agent_id = r.agent_id AND m.run_id = r.id
                     AND m.role = 'agent' AND m.message_status = 'committed'
                   ORDER BY m.sequence DESC LIMIT 1) AS answerRef
-           FROM runs r
+           FROM runs r LEFT JOIN run_starts start ON start.run_id = r.id
           WHERE r.owner_id = @ownerId AND r.agent_id = @agentId AND r.id = @runId`,
       )
       .get(input) as
@@ -219,6 +227,9 @@ export class SqliteDeveloperMetricsOperations {
           updatedAt: string;
           threadId: string | null;
           answerRef: string | null;
+          startedAt: string | null;
+          waitedForRunId: string | null;
+          waitedForWordsRef: string | null;
         }
       | undefined;
     if (!run) return null;
@@ -301,6 +312,11 @@ export class SqliteDeveloperMetricsOperations {
       id: run.id,
       createdAt: run.createdAt,
       updatedAt: run.updatedAt,
+      startedAt: run.startedAt,
+      waitedFor:
+        run.waitedForRunId === null
+          ? null
+          : { runId: run.waitedForRunId, wordsRef: run.waitedForWordsRef },
       answerRef: run.answerRef,
       calls,
       tools,
@@ -453,8 +469,24 @@ export class SqliteDeveloperMetricsOperations {
                LEFT JOIN run_coordination_checkpoints k
                  ON k.owner_id = r.owner_id AND k.agent_id = r.agent_id AND k.run_id = r.id
               WHERE r.owner_id = @ownerId AND r.agent_id = @agentId
-                AND r.thread_id IN (SELECT thread_id FROM subthreads
-                  WHERE owner_id = @ownerId AND agent_id = @agentId)
+                AND (r.thread_id IN (SELECT thread_id FROM subthreads
+                    WHERE owner_id = @ownerId AND agent_id = @agentId)
+                  OR r.id IN (SELECT run_id FROM run_set_asides
+                    WHERE owner_id = @ownerId AND agent_id = @agentId))
+           ), let_past AS (
+             SELECT x.*, r.created_at,
+                    COALESCE(said.content_ref, asked.payload_ref) AS brief_ref
+               FROM run_set_asides aside
+               JOIN runs r ON r.id = aside.run_id
+               JOIN rounds x ON x.id = aside.run_id
+               JOIN triggers asked ON asked.id = r.trigger_id
+               LEFT JOIN thread_messages said
+                 ON asked.source_type = 'user_message' AND said.id = asked.source_id
+                AND said.owner_id = r.owner_id AND said.agent_id = r.agent_id
+              WHERE aside.owner_id = @ownerId AND aside.agent_id = @agentId
+                AND r.created_at < @until
+                AND NOT EXISTS (SELECT 1 FROM subthreads s WHERE s.thread_id = r.thread_id)
+                AND NOT EXISTS (SELECT 1 FROM run_retries again WHERE again.retry_of_run_id = r.id)
            )
            SELECT s.thread_id AS threadId, s.opened_by_run_id AS openedByRunId, s.title,
                   s.brief_ref AS briefRef, s.status, s.stuck_at IS NOT NULL AS stuck,
@@ -472,7 +504,16 @@ export class SqliteDeveloperMetricsOperations {
                  WHERE owner_id = @ownerId AND agent_id = @agentId
                  ORDER BY created_at DESC LIMIT @remembered))
             GROUP BY s.thread_id
-            ORDER BY s.created_at, s.thread_id`,
+           UNION ALL
+           SELECT thread_id, id, NULL, brief_ref,
+                  CASE status WHEN 'completed' THEN 'returned' WHEN 'cancelled' THEN 'stopped'
+                    WHEN 'failed' THEN 'failed' ELSE 'open' END,
+                  0, status = 'awaiting_approval', 0, status, id, 1, cut_off, ms,
+                  coalesce(cost, 0), created_at
+             FROM let_past
+            WHERE created_at >= @since OR status NOT IN ('completed', 'cancelled', 'failed')
+              OR id IN (SELECT id FROM let_past ORDER BY created_at DESC LIMIT @remembered)
+            ORDER BY createdAt, threadId, openedByRunId`,
         )
         .all({ ...scope, cutOff: RUN_CUT_OFF, remembered: JOBS_REMEMBERED }) as (Omit<
         DeveloperUsageFacts["jobs"][number],
@@ -486,8 +527,12 @@ export class SqliteDeveloperMetricsOperations {
     }));
     const lastJob = this.database
       .prepare(
-        `SELECT max(created_at) AS at FROM subthreads
-          WHERE owner_id = @ownerId AND agent_id = @agentId`,
+        `SELECT max(at) AS at FROM (
+           SELECT max(created_at) AS at FROM subthreads
+            WHERE owner_id = @ownerId AND agent_id = @agentId
+           UNION ALL
+           SELECT max(r.created_at) FROM run_set_asides aside JOIN runs r ON r.id = aside.run_id
+            WHERE aside.owner_id = @ownerId AND aside.agent_id = @agentId)`,
       )
       .get(scope) as { at: string | null };
     const reconnects = this.database
@@ -542,6 +587,8 @@ export class SqliteDeveloperMetricsOperations {
         .prepare(
           `SELECT r.id, r.created_at AS createdAt, r.updated_at AS updatedAt, r.status,
                   t.source_type AS source, f.first_text_at AS firstTextAt,
+                  start.started_at AS startedAt,
+                  start.waited_for_run_id IS NOT NULL AS waitedForOthers,
                   (SELECT count(*) FROM tool_call_observations c
                     WHERE c.owner_id = r.owner_id AND c.agent_id = r.agent_id AND c.run_id = r.id) AS toolCalls,
                   (SELECT count(*) FROM tool_call_observations c
@@ -558,6 +605,7 @@ export class SqliteDeveloperMetricsOperations {
                     WHERE s.thread_id = r.thread_id AND s.owner_id = r.owner_id
                       AND s.agent_id = r.agent_id) AS subthreadTitle
              FROM runs r JOIN triggers t ON t.id = r.trigger_id
+             LEFT JOIN run_starts start ON start.run_id = r.id
              LEFT JOIN run_first_text_observations f
                ON f.owner_id = r.owner_id AND f.agent_id = r.agent_id AND f.run_id = r.id
              LEFT JOIN run_coordination_checkpoints k
@@ -569,8 +617,15 @@ export class SqliteDeveloperMetricsOperations {
               AND r.created_at >= @since AND r.created_at < @until
             ORDER BY r.created_at`,
         )
-        .all(scope) as (Omit<DeveloperFacts["runs"][number], "stopped"> & { stopped: number })[]
-    ).map((run) => ({ ...run, stopped: run.stopped === 1 }));
+        .all(scope) as (Omit<DeveloperFacts["runs"][number], "stopped" | "waitedForOthers"> & {
+        stopped: number;
+        waitedForOthers: number;
+      })[]
+    ).map((run) => ({
+      ...run,
+      stopped: run.stopped === 1,
+      waitedForOthers: run.waitedForOthers === 1,
+    }));
     const calls = (
       this.database
         .prepare(

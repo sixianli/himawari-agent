@@ -323,3 +323,43 @@ it("leaves Apple's own cases alone when one shares its name with a case we once 
     ).filter((problem) => problem.startsWith("case ")),
   ).toEqual([]);
 });
+
+it("[I-112] finds a closure written for an environment entry that now hands over another number of values", () => {
+  const declared = `
+extension EnvironmentValues {
+    @Entry public var chatApprovalCard: (@MainActor (_ runId: String, _ openList: @escaping () -> Void, _ leavePage: @escaping () -> Void) -> AnyView)? = nil
+    @Entry public var chatStopRun: (@MainActor @Sendable (_ threadId: String) async throws -> Void)? = nil
+}
+`;
+  const caught = (use) =>
+    found({
+      "Sources/HimawariChat/ChatVoice.swift": declared,
+      "Sources/HimawariShell/DemoScenes.swift": `
+struct DemoChatFromLine: View {
+    var actions = 1
+    var body: some View {
+        Text("x")
+            ${use}
+    }
+}
+`,
+    });
+  expect(
+    caught(
+      ".environment(\\.chatApprovalCard, { [actions] runId, openList in AnyView(Text(runId)) })",
+    ),
+  ).toEqual([
+    "closure Sources/HimawariShell/DemoScenes.swift:6 chatApprovalCard takes=3 written=2",
+  ]);
+  expect(
+    caught(".environment(\\.chatApprovalCard) { runId, openList in AnyView(Text(runId)) }"),
+  ).toHaveLength(1);
+  expect(
+    caught(
+      ".environment(\\.chatApprovalCard, { [actions] runId, openList, _ in AnyView(Text(runId)) })",
+    ),
+  ).toEqual([]);
+  expect(caught(".environment(\\.chatStopRun, { _ in })")).toEqual([]);
+  expect(caught(".environment(\\.chatStopRun) { (threadId: String) in }")).toEqual([]);
+  expect(caught(".environment(\\.chatStopRun, { print($0) })")).toEqual([]);
+});
