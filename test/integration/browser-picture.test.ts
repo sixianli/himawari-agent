@@ -79,6 +79,8 @@ const framedSlider = (
 
 const TICKING_PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>ticking</title></head>
 <body style="font-size: 40px"><p id="clock">0</p><script>setInterval(() => { clock.textContent = Number(clock.textContent) + 1; }, 40)</script></body></html>`;
+const ROUND_TRIP_MS = 200;
+
 const CHANGING_PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>changing</title></head>
 <body style="font-size: 40px; height: 100vh; margin: 0"><p id="clock">0</p><script>
 setInterval(() => { clock.textContent = Number(clock.textContent) + 1; }, 300);
@@ -235,17 +237,23 @@ describe("[ADR-0392] the page on the owner's screen", () => {
   );
 
   it(
-    "keeps several pictures on their way over a slow line instead of waiting for each one",
+    "has the next picture on its way to a far away phone before the last one has arrived",
     async () => {
       const live = browser.watch(PHONE_WATCH);
+      onTestFinished(() => live.close());
       await live.next((message) => message.type === "ready");
       live.send({ type: "control", mode: "takeover" });
-      await framesFor(live, 1_000, 200);
-      const [frames] = await Promise.all([framesFor(live, 4_000, 200), scrollFor(live, 4_000)]);
-      const from = frames.length > 0 ? (frames[0]?.at ?? 0) + 2_000 : 0;
-      const perSecond = frames.filter(({ at }) => at >= from).length / 2;
-      expect(perSecond).toBeGreaterThan(15);
-      await live.close();
+      await framesFor(live, 1_000, ROUND_TRIP_MS);
+      const [frames] = await Promise.all([
+        framesFor(live, 6_000, ROUND_TRIP_MS),
+        scrollFor(live, 6_000),
+      ]);
+      const from = Date.now() - 4_000;
+      const apart = frames
+        .map(({ at }, index) => ({ at, after: at - (frames[index - 1]?.at ?? 0) }))
+        .filter(({ at }) => at >= from);
+      const together = apart.filter(({ after }) => after < ROUND_TRIP_MS);
+      expect(together.length / apart.length).toBeGreaterThan(0.5);
     },
     CALL_MS,
   );

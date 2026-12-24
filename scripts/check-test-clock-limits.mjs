@@ -16,6 +16,14 @@ const MEASURED_IN_PLACE = new RegExp(
 );
 const MEASURED_BEFORE = new RegExp(String.raw`\bconst (\w+)(?:: \w+)? =\s*${CLOCK}\s*-`, "g");
 
+const REAL_MACHINE = "test/integration/";
+const FAST_ENOUGH =
+  /expect(?:\.soft)?\(\s*(?:perSecond|\w+PerSecond)\s*\)\s*\.\s*toBeGreaterThan(?:OrEqual)?\(/g;
+
+export function speedLimits(file, text) {
+  return file.startsWith(REAL_MACHINE) ? [...text.matchAll(FAST_ENOUGH)].length : 0;
+}
+
 export function clockLimits(text) {
   const names = new Set([...text.matchAll(MEASURED_BEFORE)].map((match) => match[1]));
   const named = [...names].reduce(
@@ -60,7 +68,9 @@ export function check(files, readSource, allowlist) {
   const sources = files
     .filter((file) => TEST_FILE.test(file) && file !== OWN_TEST)
     .map((file) => [file, readSource(file)]);
-  const found = new Map(sources.map(([file, text]) => [file, clockLimits(text)]));
+  const found = new Map(
+    sources.map(([file, text]) => [file, clockLimits(text) + speedLimits(file, text)]),
+  );
   const problems = sources.flatMap(([file, text]) =>
     turnCountWaits(text).map((line) => `TEST_TURN_COUNT_WAIT ${file}:${line}`),
   );
@@ -94,7 +104,7 @@ function main() {
       );
     if (problems.some((problem) => problem.startsWith("TEST_CLOCK_LIMIT")))
       process.stderr.write(
-        `TEST_CLOCK_LIMIT_HELP 测试不许断言“某一步在几秒内做完”：机器一忙就误红，会把别人的 PR 踢出合并队列。要证明“没有干等”，就把那个等待设得比测试自己的时限还长，真的干等时测试自己会超时失败；或者核对只有没干等才会出现的结果。${ALLOWLIST_PATH} 里是还没改的旧写法，只许减少：改掉了就把数字改小或删掉那一行\n`,
+        `TEST_CLOCK_LIMIT_HELP 测试不许断言“某一步在几秒内做完”或“每秒至少几次”：机器一忙就误红，会把别人的 PR 踢出合并队列。要证明“没有干等”，就把那个等待设得比测试自己的时限还长，真的干等时测试自己会超时失败；或者核对只有没干等才会出现的结果；要证明“够快”，用假的时钟单独测。${ALLOWLIST_PATH} 里是还没改的旧写法，只许减少：改掉了就把数字改小或删掉那一行\n`,
       );
     process.exit(1);
   }
