@@ -7,15 +7,15 @@ import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { planRelay } from "../../scripts/operations/browser-walk/plan-relay.mjs";
 import { CALL_MS, ComputerOnThisMachine, freePort } from "../fixtures/browser-tool-harness.ts";
-import { walkOnTheHost } from "../fixtures/browser-walk-host.ts";
+import { copyWalk, walkOnTheHost } from "../fixtures/browser-walk-host.ts";
 import { serveThisComputer } from "../fixtures/computers-socket.ts";
 import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
 
 const REPOSITORY = path.resolve(import.meta.dirname, "../..");
-const ASK = path.join(REPOSITORY, "scripts/operations/browser-walk/ask.mjs");
 const SAID = "打开水果网站";
 const PLAN_MODEL = "opencode-go/sunflower";
 const JUDGE = "jev/seed";
+const PLANS = ["opencode-go", "jev"];
 const REAL_KEY = "the-real-key";
 const LIMITS = {
   maxOutputBytes: 8_388_608,
@@ -216,9 +216,14 @@ const usesAnsweredBy = (answeredBy: string | null) => [
   { said: "帮我点个外卖", steps: [{ action: "click", url: null }], endedAt: null },
 ];
 
-async function askHimawari(answeredBy: string | null) {
+async function askHimawari(
+  answeredBy: string | null,
+  settings: Readonly<Record<string, unknown>> = { planProviders: PLANS },
+) {
   const work = await mkdtemp(path.join(directory, "ask-"));
-  const child = spawn(process.execPath, ["--no-warnings", ASK], {
+  const operations = await copyWalk(work, settings);
+  const ask = path.join(operations, "browser-walk/ask.mjs");
+  const child = spawn(process.execPath, ["--no-warnings", ask], {
     env: { PATH: process.env["PATH"], HOME: work, TMPDIR: work },
   });
   let output = "";
@@ -357,16 +362,17 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
       const config = await liveConfiguration();
       await mkdir(path.join(directory, "var/state/secrets"), { recursive: true });
       await writeFile(path.join(directory, "var/state/secrets/magpie-key.v1"), `${REAL_KEY}\n`);
-      const onTheHost = (...arguments_: string[]) =>
+      const onTheHost = (arguments_: string[], planProviders?: string[]) =>
         walkOnTheHost({
           directory,
           config,
           uses: usesAnsweredBy(PLAN_MODEL),
           popularList: magpieUrl,
           release: path.join(directory, "release"),
+          ...(planProviders ? { planProviders } : {}),
           arguments: arguments_,
         });
-      const asking = await onTheHost("--ask");
+      const asking = await onTheHost(["--ask"], PLANS);
       expect(asking.output).toMatch(/^OPS_WALK used-1 PASS /mu);
       expect(asking.output).toMatch(/^OPS_ASK said-1 FAIL .*"contradicts":true/mu);
       expect(asking.output).toMatch(/^OPS_SEALED_KEY \S+$/mu);
@@ -377,9 +383,15 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
       expect(room).toMatch(/^IPAddressDeny=any$/mu);
       expect(room).toContain(`InaccessiblePaths=-${path.join(directory, "var")} `);
       expect(room).not.toContain(REAL_KEY);
-      const silent = await onTheHost();
+      const silent = await onTheHost([], PLANS);
       expect(silent.output).not.toContain("OPS_ASK");
       expect(silent.status, silent.output).toBe(0);
+      asked = [];
+      const undecided = await onTheHost(["--ask"]);
+      expect(undecided.output).toMatch(/^OPS_WALK used-1 PASS /mu);
+      expect(undecided.output).toMatch(/^OPS_ASK_NOT_TODAY 没跑，等 Andy 定钥匙$/mu);
+      expect(undecided.status, undecided.output).toBe(0);
+      expect(asked).toEqual([]);
     },
     CALL_MS * 2,
   );
@@ -391,6 +403,14 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
       expect(output).toMatch(/^OPS_ASK_NOT_TODAY /mu);
       expect(status).toBe(69);
     }
+    expect(asked).toEqual([]);
+  });
+
+  it("[reverse] asks no model at all until the owner has chosen the key, and says so", async () => {
+    asked = [];
+    const { status, output } = await askHimawari(PLAN_MODEL, {});
+    expect(output).toMatch(/^OPS_ASK_NOT_TODAY 没跑，等 Andy 定钥匙$/mu);
+    expect(status).toBe(69);
     expect(asked).toEqual([]);
   });
 
