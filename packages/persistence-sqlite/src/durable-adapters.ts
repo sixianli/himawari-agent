@@ -14,6 +14,7 @@ import type {
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
   CapabilityRegistryStorePort,
+  ChatAppStorePort,
   ConversationTurnStorePort,
   DecisionLedgerPort,
   DeviceActionStorePort,
@@ -1408,6 +1409,25 @@ export class SqliteDurableAdapters {
       removeApp: (input) => this.context.write("appConnections.removeApp", input),
       readClient: (input) => this.context.read("appConnections.readClient", input),
       saveClient: (input) => this.context.write("appConnections.saveClient", input),
+    });
+  }
+  chatApps(): ChatAppStorePort {
+    return Object.freeze<ChatAppStorePort>({
+      listConnections: (input) => this.context.read("chatApps.listConnections", input),
+      saveConnection: (input) => this.context.write("chatApps.saveConnection", input),
+      removeConnection: (input) => this.context.write("chatApps.removeConnection", input),
+      receive: (input) => this.context.write("chatApps.receive", input),
+      readMessage: (input) => this.context.read("chatApps.readMessage", input),
+      listWaiting: (input) => this.context.read("chatApps.listWaiting", input),
+      settleMessage: (input) => this.context.write("chatApps.settleMessage", input),
+      clearContent: (input) => this.context.write("chatApps.clearContent", input),
+      listOpenTurns: (input) => this.context.read("chatApps.listOpenTurns", input),
+      recordDelivery: (input) => this.context.write("chatApps.recordDelivery", input),
+      closeTurn: (input) => this.context.write("chatApps.closeTurn", input),
+      copiesOfMessage: (input) => this.context.read("chatApps.copiesOfMessage", input),
+      replaceCopies: (input) => this.context.write("chatApps.replaceCopies", input),
+      appOfRun: (input) => this.context.read("chatApps.appOfRun", input),
+      countReceived: (input) => this.context.read("chatApps.countReceived", input),
     });
   }
   actionLedger(): ActionLedgerStorePort {

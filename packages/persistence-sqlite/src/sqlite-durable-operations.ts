@@ -82,6 +82,7 @@ import {
 import { SqliteAutomaticActionReview } from "./sqlite-automatic-action-review.ts";
 import { SqliteCacheKeepaliveOperations } from "./sqlite-cache-keepalive-operations.ts";
 import { SqliteCapabilityInvocationOperations } from "./sqlite-capability-invocation-operations.ts";
+import { SqliteChatAppOperations } from "./sqlite-chat-app-operations.ts";
 import { SqliteConversationTurnOperations } from "./sqlite-conversation-turn-operations.ts";
 import { SqliteCorrectionReviewOperations } from "./sqlite-correction-review-operations.ts";
 import { SqliteDecisionLedgerOperations } from "./sqlite-decision-ledger-operations.ts";
@@ -402,6 +403,7 @@ export class SqliteDurableOperations {
   private readonly mcpMemorySync: SqliteMcpMemorySyncOperations;
   private readonly proactive: SqliteProactiveOperations;
   private readonly appConnections: SqliteAppConnectionOperations;
+  private readonly chatApps: SqliteChatAppOperations;
   private readonly pendingAuthorizations: SqlitePendingAuthorizationOperations;
   private readonly actionLedger: SqliteActionLedgerOperations;
   private readonly developerMetrics: SqliteDeveloperMetricsOperations;
@@ -539,6 +541,7 @@ export class SqliteDurableOperations {
       proactiveSources,
     );
     this.appConnections = new SqliteAppConnectionOperations(database, fail, assertDiskHeadroom);
+    this.chatApps = new SqliteChatAppOperations(database, fail, assertDiskHeadroom);
     this.pendingAuthorizations = new SqlitePendingAuthorizationOperations(
       database,
       fail,
@@ -748,6 +751,7 @@ export class SqliteDurableOperations {
     if (operation.startsWith("mcpMemorySync."))
       return this.mcpMemorySync.execute(operation, payload);
     if (operation.startsWith("proactive.")) return this.proactive.execute(operation, payload);
+    if (operation.startsWith("chatApps.")) return this.chatApps.execute(operation, payload);
     if (operation.startsWith("appConnections."))
       return this.appConnections.execute(operation, payload);
     if (operation.startsWith("pendingAuthorizations."))

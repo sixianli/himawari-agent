@@ -19,6 +19,7 @@ import type {
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
   CapabilityRegistryStorePort,
+  ChatAppStorePort,
   ClockPort,
   CommandResultLookup,
   CommandResultRecord,
@@ -832,6 +833,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   appConnections(): AppConnectionStorePort {
     return this.durable.appConnections();
+  }
+
+  chatApps(): ChatAppStorePort {
+    return this.durable.chatApps();
   }
 
   pendingAuthorizations(): PendingAuthorizationStorePort {
