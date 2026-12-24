@@ -11,7 +11,7 @@ superseded_by: ""
 amends: ""
 date: "2026-12-23"
 implementation: not_started
-covers: "clients/apple/Sources/HimawariMacUI/MacAccessSettingsPage.swift, clients/apple/Sources/HimawariMacUI/MacSettingsStore.swift, clients/apple/Sources/HimawariCore/MacAccess.swift, clients/apple/Sources/HimawariCore/MacSoftware/**, clients/apple/mac-driver/pin.json"
+covers: "clients/apple/Sources/HimawariMacUI/MacSettingsView.swift, clients/apple/Sources/HimawariMacUI/MacSettingsStore.swift, clients/apple/Sources/HimawariCore/MacAccess.swift, clients/apple/Sources/HimawariCore/MacSoftware/**, clients/apple/mac-driver/pin.json"
 verified_at: "e6ef55b3"
 ---
 

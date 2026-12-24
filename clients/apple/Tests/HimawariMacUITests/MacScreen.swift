@@ -50,6 +50,10 @@ struct MacScreen {
                 pressure: type == .leftMouseDown ? 1 : 0
             ))
         }
+        let menus = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { opened in
+            (opened.object as? NSObject)?.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 0, inModes: [.eventTracking])
+        }
+        defer { NotificationCenter.default.removeObserver(menus) }
         let press = try mouse(.leftMouseDown)
         let release = try mouse(.leftMouseUp)
         NSApplication.shared.postEvent(release, atStart: false)
