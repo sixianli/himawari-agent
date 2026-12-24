@@ -17,6 +17,7 @@ import type {
 } from "@himawari-agent/application/developer-metrics";
 import {
   ContractValidationError,
+  currentToolName,
   type DeveloperBlock,
   type DeveloperScreen,
   type DeveloperScreenName,
@@ -492,12 +493,19 @@ export class ProductionDeveloperControl {
   }
 }
 
+function currentCapabilityRef(capabilityRef: string): string {
+  const nameAt = capabilityRef.lastIndexOf(".") + 1;
+  return `${capabilityRef.slice(0, nameAt)}${currentToolName(capabilityRef.slice(nameAt))}`;
+}
+
 export function errandName(
   registry: Pick<ToolActionRegistry, "forCapability">,
   capabilityRef: string,
 ): string | null {
   if (capabilityRef === FILE_CHANGE_CAPABILITY_REF) return "改文件";
-  const found = registry.forCapability(capabilityRef);
+  const found =
+    registry.forCapability(capabilityRef) ??
+    registry.forCapability(currentCapabilityRef(capabilityRef));
   if (found?.targetType.startsWith("owner-memory")) return null;
   return found?.detail({}, "zh") ?? "接着的应用里的事";
 }
