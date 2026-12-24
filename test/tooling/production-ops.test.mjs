@@ -23,7 +23,11 @@ import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { validateLiveRequest } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
-import { liveRequest } from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
+import {
+  execRequest,
+  liveRequest,
+} from "../../packages/runtime-sandbox/src/user-computer/manager.ts";
+import { browserAt, ITS_PICTURE } from "../../scripts/operations/browser-walk/browser-at.mjs";
 
 const operations = path.resolve(import.meta.dirname, "../../scripts/operations");
 const script = path.join(operations, "production-ops.sh");
@@ -4810,9 +4814,33 @@ console.log("key " + entry.key);
         publicSession: "a".repeat(32),
         session: "a".repeat(32),
         browser: { stepImageQuality: 50 },
+        ITS_PICTURE,
       });
       expect(() => validateLiveRequest(liveRequest(request)), file).not.toThrow();
     }
+  });
+
+  it("[I-261223-s1b6] the walk asks the browser's computer to run only what that computer accepts", async () => {
+    const socketPath = path.join(temporary(), "computers.sock");
+    const asked = [];
+    const computers = createServer((socket) =>
+      socket.once("data", (chunk) => {
+        asked.push(JSON.parse(chunk.toString("utf8")).params);
+        const stdout = Buffer.from(JSON.stringify({ ok: true })).toString("base64");
+        socket.write(`${JSON.stringify({ ok: true, result: { stdout } })}\n`);
+      }),
+    );
+    await new Promise((resolve) => computers.listen(socketPath, resolve));
+    const browser = { navigationTimeoutMs: 15_000, actionTimeoutMs: 3_000, maxOutputBytes: 1_024 };
+    const session = "a".repeat(32);
+    await browserAt({ socketPath, ownerId: "owner-a", browser, session }).exec({ action: "read" });
+    await new Promise((resolve) => computers.close(resolve));
+    const accepts = (request) => execRequest(request, { now: Date.now(), projects: false });
+    expect(asked).toHaveLength(1);
+    expect(() => accepts(asked[0])).not.toThrow();
+    expect(() => accepts({ ...asked[0], argv: ["sh", "-c", "true"] })).toThrow(
+      "COMPUTER_REQUEST_INVALID",
+    );
   });
 
   it("every shell step of the production-ops workflow is valid bash", () => {

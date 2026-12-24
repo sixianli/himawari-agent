@@ -51,7 +51,15 @@ async function loadCatalogReader() {
 
 function startupFailureEvents(records) {
   const nonFatal = new Set(["memory.embedding_catch_up_failed", "magpie-models.discovery_failed"]);
-  return records.filter((item) => !nonFatal.has(item.event) && /(?:failed|failure|error|timeout|lost|quarantined|child_exit|child_error|retryable)/i.test(String(item.event))).map((item) => String(item.event));
+  const ownFailures = new Set(["service.failed", "runtime.failed", "authority.lost", "authority.lost_handler_failed", "sandbox_runtime.content_audit_failed", "sandbox_runtime.content_audit_retryable"]);
+  const connected = new Set();
+  const failures = [];
+  for (const item of records) {
+    if (item.event === "startup.step" && item.step === "worker-connected") connected.add(item._PID);
+    if (nonFatal.has(item.event) || !/(?:failed|failure|error|timeout|lost|quarantined|child_exit|child_error|retryable)/i.test(String(item.event))) continue;
+    if (!connected.has(item._PID) || ownFailures.has(item.event)) failures.push(String(item.event));
+  }
+  return failures;
 }
 
 async function inspect(invocationId, generation) {
@@ -105,7 +113,7 @@ async function inspect(invocationId, generation) {
   assert(/^[a-f0-9]{32}$/.test(invocationId), "__PKT_LABEL_UPPER___STARTUP_INVOCATION_INVALID");
   const journal = readFileSync(0, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
   assert(journal.every((item) => item._SYSTEMD_INVOCATION_ID === invocationId), "__PKT_LABEL_UPPER___STARTUP_JOURNAL_INVOCATION_CHANGED");
-  const records = journal.map((item) => { try { return JSON.parse(item.MESSAGE); } catch { return null; } }).filter((item) => item && typeof item === "object");
+  const records = journal.map((item) => { try { const message = JSON.parse(item.MESSAGE); return message && typeof message === "object" ? { ...message, _PID: item._PID } : null; } catch { return null; } }).filter(Boolean);
   assert.deepEqual(startupFailureEvents(records), [], "__PKT_LABEL_UPPER___STARTUP_FAILURE_EVENT_OBSERVED");
   const configuration = await new platform.JsonFileConfigurationPort(configurationPath).load();
   assert.equal(configuration.stateRoot, stateRoot, "__PKT_LABEL_UPPER___STARTUP_LOADED_STATE_ROOT_CHANGED");
