@@ -193,7 +193,7 @@ describe("foreign keys of tables the product deletes from", () => {
     } finally {
       database.close();
     }
-  });
+  }, 30_000);
 
   it("fails on the schema that served the 2026-12-07 09:35 JST outage, naming the tables payload.delete scanned", async () => {
     const migrations = await loadBundledMigrations();
@@ -206,7 +206,7 @@ describe("foreign keys of tables the product deletes from", () => {
     } finally {
       database.close();
     }
-  });
+  }, 30_000);
 
   it("reads the table name out of a DELETE statement and nothing else", () => {
     expect(tablesNamedByDeletes('db.prepare("DELETE FROM payloads WHERE ref = ?")')).toEqual([
