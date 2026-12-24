@@ -250,7 +250,6 @@ describe("[ADR-0403] whether the card the owner sees matches the page", () => {
     fields: [{ field: 'textbox "Phone"', words: "090-0000-0000" }],
     press: 'button "Reserve"',
     filled: true,
-    signsUp: false,
     page: {
       url: "https://eat.example.com/r/1",
       title: "Booking",

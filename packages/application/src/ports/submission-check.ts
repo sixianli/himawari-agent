@@ -19,7 +19,7 @@ export interface SubmissionCheckRequest {
   readonly fields: readonly { readonly field: string; readonly words: string }[];
   readonly press: string | null;
   readonly filled: boolean;
-  readonly signsUp: boolean;
+  readonly signsUp?: boolean;
   readonly page: {
     readonly url: string;
     readonly title: string;
