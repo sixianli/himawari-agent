@@ -48,6 +48,14 @@ export const DEVELOPER_SCREENS = [
   "memory",
 ] as const;
 export type DeveloperScreenName = (typeof DEVELOPER_SCREENS)[number];
+export const RETIRED_DEVELOPER_SCREENS = [
+  "context",
+  "tools",
+  "evals",
+  "feature",
+  "quality",
+] as const;
+export type RetiredDeveloperScreenName = (typeof RETIRED_DEVELOPER_SCREENS)[number];
 
 export const DEVELOPER_TONES = ["ink", "sub", "red"] as const;
 export const DEVELOPER_SWATCHES = [
@@ -372,7 +380,7 @@ const blockSchema: Schema<DeveloperBlock> = {
 };
 
 export const developerScreenQueryPayloadSchema = object({
-  screen: enumeration(DEVELOPER_SCREENS),
+  screen: enumeration([...DEVELOPER_SCREENS, ...RETIRED_DEVELOPER_SCREENS]),
   target: nullable(boundedString(200)),
   from: nullable(instant),
   to: nullable(instant),

@@ -43,13 +43,13 @@ const UNDELIVERED_FROM = "发信服务";
 
 type Scope = Parameters<OwnMailboxStorePort["listAddresses"]>[0];
 
-interface StoredFile {
+export interface StoredFile {
   readonly filename: string;
   readonly mimeType: string;
   readonly size: number;
 }
 
-interface StoredMail {
+export interface StoredMail {
   readonly from: string;
   readonly fromAddress: string;
   readonly to: readonly string[];

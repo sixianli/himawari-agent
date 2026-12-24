@@ -183,7 +183,9 @@ export const PERCEPTION_EPISODE_EVENT = templatePrompt({
     slot("from"),
     text(" 到 "),
     slot("to"),
-    text("（用户当地时间），记录种类："),
+    text("（"),
+    slot("timeNote"),
+    text("），记录种类："),
     slot("kinds"),
     text(
       "。内容没有写在这里，要看就用 perception_read，from 和 to 填这两个时间。看完和你知道的用户的事对一对，有你能先替用户办的就先办，有用户现在该知道或该处理的再开口；没有就不出声。",
