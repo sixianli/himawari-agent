@@ -410,4 +410,11 @@ func skillSaved() -> Int {
   expect(caught("[]")).toEqual([]);
   expect(caught('[(DemoRun(runId: "run:0a"))]')).toEqual([]);
   expect(caught('[("run:0a", "completed")]', "[(String, String)]")).toEqual([]);
+  expect(
+    caught('said.filter { !gone.contains($0.run) }.map { ($0.run, "completed") }'),
+  ).toHaveLength(1);
+  expect(caught('said.map { round in (round.run, "completed") }')).toHaveLength(1);
+  expect(caught("said.map { .done($0.run, for: nil) }")).toEqual([]);
+  expect(caught("said.map { round in DemoRun(runId: round.run) }")).toEqual([]);
+  expect(caught("said.map { (makeRun($0.run)) }")).toEqual([]);
 });

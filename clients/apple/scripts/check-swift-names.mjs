@@ -675,19 +675,28 @@ function isTuple(text) {
   );
 }
 
+const LAST_MAPPING = /\.(?:map|compactMap)\s*\{(?:[^{}()]*\bin\b)?([^{}]*)\}$/u;
+
+function listsTuples(value) {
+  if (value.startsWith("["))
+    return (
+      matching(value, 0) === value.length - 1 && topLevelParts(value.slice(1, -1)).some(isTuple)
+    );
+  const mapped = LAST_MAPPING.exec(value);
+  return mapped !== null && isTuple(mapped[1].trim());
+}
+
 function wrongElements({ file, code }, types, lists) {
   const problems = [];
   for (const match of code.matchAll(/(?<![\w@])`?(\w+)`?\(/gu)) {
     if (DECLARES_IT.test(code.slice(Math.max(0, match.index - 24), match.index))) continue;
     const open = match.index + match[0].length - 1;
     for (const part of topLevelParts(code.slice(open + 1, matching(code, open)))) {
-      const written = /^`?(\w+)`?\s*:\s*(?=\[)/u.exec(part);
+      const written = /^`?(\w+)`?\s*:\s*/u.exec(part);
       if (!written) continue;
       const wanted = lists.get(`${match[1]} ${written[1]}`);
       if (!wanted?.every((name) => name && resolve(types, name, file))) continue;
-      const list = part.slice(written[0].length);
-      if (matching(list, 0) !== list.length - 1) continue;
-      if (!topLevelParts(list.slice(1, -1)).some(isTuple)) continue;
+      if (!listsTuples(part.slice(written[0].length).trim())) continue;
       problems.push({
         index: match.index,
         kind: "element",
