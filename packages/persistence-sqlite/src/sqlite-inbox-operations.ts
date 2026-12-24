@@ -25,7 +25,8 @@ const columns = `id, source_kind AS sourceKind, source_ref AS sourceRef,
   status, outcome, reason_code AS reasonCode, run_id AS runId, attempts, failures,
   not_before AS notBefore, created_at AS createdAt, updated_at AS updatedAt`;
 
-const resultsOf = (events: string) => `CASE
+const companyOf = (events: string) => `CASE
+  WHEN ${events}.source_kind = 'review' THEN 'review'
   WHEN ${events}.thread_id IS NOT NULL OR ${events}.subthread_id IS NULL THEN 'none'
   ELSE coalesce((SELECT s.started_by FROM subthreads s WHERE s.thread_id = ${events}.subthread_id), 'owner')
 END`;
@@ -249,7 +250,7 @@ export class SqliteInboxOperations {
       const head = this.database
         .prepare(
           `SELECT thread_id AS threadId, from_owner AS fromOwner, source_kind AS sourceKind,
-             run_id AS runId, ${resultsOf("queued")} AS results
+             run_id AS runId, ${companyOf("queued")} AS company
            FROM inbox_events AS queued
            WHERE queued.owner_id = ? AND queued.agent_id = ? AND queued.status = 'queued'
              AND (queued.not_before IS NULL OR queued.not_before <= ?)
@@ -279,7 +280,7 @@ export class SqliteInboxOperations {
             fromOwner: number;
             sourceKind: string;
             runId: string | null;
-            results: string;
+            company: string;
           }
         | undefined;
       if (!head) return Object.freeze([]);
@@ -290,7 +291,7 @@ export class SqliteInboxOperations {
              WHERE owner_id = ? AND agent_id = ? AND status = 'queued' AND thread_id IS ?
                AND from_owner = ? AND (from_owner = 0 OR source_kind = ?) AND run_id IS ?
                AND (not_before IS NULL OR not_before <= ?)
-               AND ${resultsOf("picked")} = ?
+               AND ${companyOf("picked")} = ?
              ORDER BY created_at, rowid LIMIT ?`,
           )
           .all(
@@ -301,7 +302,7 @@ export class SqliteInboxOperations {
             head.sourceKind,
             head.runId,
             input.now,
-            head.results,
+            head.company,
             limit,
           ) as {
           id: string;
