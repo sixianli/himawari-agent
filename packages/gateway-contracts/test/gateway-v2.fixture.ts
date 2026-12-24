@@ -66,6 +66,7 @@ export const governanceMessages = [
       },
     ],
     enabled: true,
+    quietHours: [{ days: [1, 2, 3, 4, 5], start: "23:00", end: "07:00" }],
     dailyLimitReached: false,
     insights: [
       {
@@ -1548,6 +1549,7 @@ export const governanceMessages = [
             undone: false,
           },
         ],
+        rules: [],
       },
     ],
     reminders: [

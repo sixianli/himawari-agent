@@ -616,6 +616,9 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
         trashed: 0,
         unsure: 1,
         stale: 0,
+        rulesChanged: 0,
+        rulesWaiting: 0,
+        rulesUnsure: 0,
       },
     ]);
     const undoCalls: string[] = [];
@@ -629,6 +632,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       kind: "cascade",
       undone: false,
       because: { text: "主人2027年1月搬到东京", trashed: false },
+      rules: [],
     });
     expect(listed?.items).toEqual([
       {

@@ -666,6 +666,7 @@ export class ProductionMemoryControl {
         undone: batch.undoneAt !== null,
         because: kind === "cascade" ? await this.#cascadeBecause(batch.id) : null,
         items: rows,
+        rules: [],
       });
     }
     return views;

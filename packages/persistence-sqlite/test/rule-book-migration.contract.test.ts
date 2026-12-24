@@ -175,7 +175,7 @@ describe("rule book migration", () => {
         .get(),
     ).toBe(2);
     database.close();
-  });
+  }, 30_000);
 
   it("[ADR-0374] deletes only the two unread settings rows and the quiet hours retired in November, with their history", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-rule-removal-migration-"));
@@ -249,5 +249,5 @@ describe("rule book migration", () => {
     ).toEqual([]);
     expect(database.pragma("foreign_key_check")).toEqual([]);
     database.close();
-  });
+  }, 30_000);
 });

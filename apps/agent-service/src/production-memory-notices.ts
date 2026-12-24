@@ -46,6 +46,9 @@ async function noticeFor(
     trashed: trashed.size,
     unsure: unsure.size,
     stale: stale.size,
+    rulesChanged: 0,
+    rulesWaiting: 0,
+    rulesUnsure: 0,
   };
   const shown =
     first.kind === "dream"
@@ -66,6 +69,9 @@ function importNotice(batches: readonly MemoryImportBatch[]): MessageMemoryNotic
         trashed: 0,
         unsure: 0,
         stale: 0,
+        rulesChanged: 0,
+        rulesWaiting: 0,
+        rulesUnsure: 0,
       }
     : undefined;
 }

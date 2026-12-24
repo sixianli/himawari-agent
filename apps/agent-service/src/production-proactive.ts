@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type {
   OwnerTimeZoneReader,
   PendingAuthorizationStorePort,
+  QuietPeriod,
 } from "@himawari-agent/application";
 import {
   ApplicationPortError,
@@ -179,6 +180,7 @@ export interface ProductionProactiveOptions {
   readonly runners?: readonly ProactiveSourceRunner[];
   readonly onLimit?: (hit: ProactiveSourceLimitHit) => void;
   readonly readAccount: (accessToken: string) => Promise<string>;
+  readonly quietPeriods: () => Promise<readonly QuietPeriod[]>;
   readonly model: ProactiveModelInvoker;
   readonly ledger: Pick<DecisionLedgerPort, "listReviewPool" | "rateMany">;
   readonly readMemoryText: (ref: string) => Promise<string | undefined>;
@@ -759,6 +761,11 @@ export class ProductionProactive {
           connectedAt: entry.connectedAt,
         })),
         enabled: overview.enabled,
+        quietHours: (await this.#options.quietPeriods()).map(({ days, start, end }) => ({
+          days: [...days],
+          start,
+          end,
+        })),
         dailyLimitReached: overview.dailyLimitReached,
         insights: overview.insights.map((insight) => ({
           id: insight.id,

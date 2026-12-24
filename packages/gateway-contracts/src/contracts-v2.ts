@@ -430,6 +430,7 @@ const proactiveOverviewSnapshotSchema = object({
       }),
     ),
     enabled: booleanValue,
+    quietHours: quietPeriodsSchema,
     dailyLimitReached: booleanValue,
     insights: array(
       object({
@@ -547,7 +548,12 @@ const sameHoursEveryDayPayloadSchema = object({
 });
 const EVERY_WEEKDAY = Object.freeze([0, 1, 2, 3, 4, 5, 6]);
 const quietHoursChangeSchema: Schema<InferSchema<typeof quietHoursSetPayloadSchema>> = {
-  describe: () => describeSchema(quietHoursSetPayloadSchema),
+  describe: () => ({
+    anyOf: [
+      describeSchema(quietHoursSetPayloadSchema),
+      describeSchema(sameHoursEveryDayPayloadSchema),
+    ],
+  }),
   parse(input, path = "$") {
     const sameEveryDay =
       typeof input === "object" && input !== null && Object.hasOwn(input, "start");
@@ -2167,6 +2173,8 @@ export const MEMORY_CHANGE_BATCH_ITEM_ACTIONS = [
   "unsure",
 ] as const;
 
+export const MEMORY_CHANGE_BATCH_RULE_ACTIONS = ["updated", "suspended", "unsure"] as const;
+
 export const MEMORY_HISTORY_KIND_NAMES = [
   "created",
   "updated",
@@ -2599,6 +2607,15 @@ const memoryOverviewSnapshotSchema = object({
             undone: booleanValue,
           }),
         ),
+        rules: array(
+          object({
+            ruleId: machineString,
+            action: enumeration(MEMORY_CHANGE_BATCH_RULE_ACTIONS),
+            summary: boundedString(200),
+            beforeSummary: nullable(boundedString(200)),
+            undone: booleanValue,
+          }),
+        ),
       }),
     ),
     sourceRechecks: array(
@@ -2774,7 +2791,13 @@ const memoryReminderCreateCommandSchema = object({
     repeat: enumeration(["none", "yearly"]),
   }),
 });
-export const OWNER_RULE_ACTIONS = ["ask_first", "allow_directly"] as const;
+export const OWNER_RULE_ACTIONS = [
+  "undo",
+  "confirm",
+  "reconfirm",
+  "ask_first",
+  "allow_directly",
+] as const;
 export const BUILT_IN_ACTION_RULE_OUTCOMES = [
   "allow_preauthorized",
   "ask_owner",

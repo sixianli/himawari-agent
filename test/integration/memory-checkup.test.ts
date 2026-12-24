@@ -372,6 +372,7 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
     const failures: unknown[] = [];
     const proactive = new ProductionProactive({
       scope,
+      quietPeriods: async () => [],
       configuration: proactiveConfiguration(options.budget ?? 120),
       timeZone: fixedTimeZone("Asia/Tokyo"),
       store: repository.proactive(),

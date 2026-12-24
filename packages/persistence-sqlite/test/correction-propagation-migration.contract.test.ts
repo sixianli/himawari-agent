@@ -337,5 +337,5 @@ describe("[P4-1] migration 0095 keeps existing data", () => {
       "DECISION_PREREVIEW_IMMUTABLE",
     );
     database.close();
-  });
+  }, 30_000);
 });

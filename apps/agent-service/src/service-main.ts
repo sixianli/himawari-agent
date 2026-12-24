@@ -3478,6 +3478,7 @@ export async function startTenantRuntime(
           scope: proactiveScope,
           configuration: proactiveConfiguration,
           timeZone: ownerTimeZone,
+          quietPeriods: async () => (await quietHours.read()).periods,
           store: proactiveStore,
           seal: proactiveSeal,
           pending: repository.pendingAuthorizations(),

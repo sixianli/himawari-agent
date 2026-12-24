@@ -175,6 +175,7 @@ describe("[P4-8] model pre-rating in the running service", () => {
     ) =>
       new ProductionProactive({
         scope,
+        quietPeriods: async () => [],
         configuration: {
           modelRef: MODEL_REF,
           gmail: { clientId: "client-1", clientSecretRef: "google-oauth" },
