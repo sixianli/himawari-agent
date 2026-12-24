@@ -18,6 +18,7 @@ import {
   offsetAround,
   onElement,
   movedByNow,
+  onceDrawn,
   pickerOf,
   pressedAfterLifting,
   releasePickers,
@@ -70,6 +71,7 @@ const POP_UP_NOTICE_LIMIT = 8;
 const DOWNLOADS_FOLDER = "himawari-downloads";
 const ATTACH_WITHIN_MS = 5_000;
 const ATTACH_AGAIN_MS = 50;
+const DRAWN_WITHIN_MS = 2_000;
 const DOWNLOAD_LOOK_MS = 100;
 const DOWNLOAD_ID_PATTERN = /^w[1-9][0-9]{0,5}$/;
 const UPLOADS_FOLDER = "himawari-uploads";
@@ -1217,6 +1219,9 @@ class BrowserSession {
     changed: (state, before) => {
       trace("state", { phase: state.phase, before, ms: state.ms, attempt: state.attempt });
       for (const watcher of this.#watchers) watcher.tell(state);
+    },
+    drawable: () => {
+      for (const watcher of this.#watchers) watcher.showKept();
     },
   });
 
@@ -2489,10 +2494,12 @@ class LiveView {
   tell(state) {
     this.#send({ type: "state", state });
     if (!this.#session.sight.picture) this.#showing = false;
-    else if (this.#kept) this.#show(this.#kept);
+    else this.showKept();
   }
 
-  #show({ document, message }) {
+  showKept() {
+    if (!this.#kept) return;
+    const { document, message } = this.#kept;
     this.#kept = null;
     if (document !== this.#session.sight.document) return;
     this.#send(message);
@@ -2993,6 +3000,7 @@ class LiveView {
 
   async #holdPicker(x, y) {
     let frame = this.#page.mainFrame();
+    await frame.evaluate(onceDrawn, DRAWN_WITHIN_MS);
     const seen = await frame.evaluate(seenPart);
     const scrolled = await frame.evaluate(scrolledBy);
     const offset = { x: -seen.x, y: -seen.y };
@@ -3005,6 +3013,7 @@ class LiveView {
         offset.x += corner.x;
         offset.y += corner.y;
         frame = inner;
+        await frame.evaluate(onceDrawn, DRAWN_WITHIN_MS);
         continue;
       }
       const picker = element && (await element.evaluate(pickerOf)) ? element : null;
