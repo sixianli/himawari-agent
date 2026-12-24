@@ -400,6 +400,25 @@ describe("有人在等 Mac 就让（ADR 0373 决定 2）", () => {
     expect(await at.next()).toBe("started 1, already on their way 1");
   });
 
+  it("[I-261225-53to] 已经领了一份、还在排队等 Mac 的运行只算一次，第二台 Mac 照样派：12-25 01:52 两份前后脚跑完，只接着开了一份", async () => {
+    const at = world({ parts: [[a], [b], [c], [d]] });
+    await built(at);
+    const [one, two] = [await at.take(), await at.take()];
+    await at.finish(two, passed([b]));
+    at.lose(two, { conclusion: "success" });
+    expect(await at.next()).toBe("started 1, already on their way 0");
+    const three = await at.take();
+    expect(three.id).toBe("part-3");
+    at.add(Number(three.run), SUITE_WORKFLOW, [at.mac("main-iphone/tests", "queued")], {
+      status: "queued",
+      event: "workflow_dispatch",
+    });
+    await at.finish(one, passed([a]));
+    at.lose(one, { conclusion: "success" });
+    expect(await at.next()).toBe("started 1, already on their way 0");
+    expect((await at.take()).id).toBe("part-4");
+  });
+
   it("夜里那轮不让 PR 检查，只让出包；过了出包的点就和白天一样", async () => {
     const at = world({ parts: [[a], [b], [c]] });
     const build = await at.take({ nightly: true });
