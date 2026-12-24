@@ -82,6 +82,16 @@ struct ChatRowsTests {
         #expect(store.readings.worked == first + 1)
     }
 
+    @Test func onlyTheAnswerGivenByTheDefaultModelCarriesTheSubstitutionNote() throws {
+        let store = try store()
+        try talk(store, rounds: 3)
+        let note = #"{"chosenModelRef":"claude-2/sonnet","chosenModelName":"Sonnet","modelRef":"magpie-main","modelName":"himawari-main","provider":"claude-2","reason":"quota_exceeded","httpStatus":400}"#
+        store.executions["r1"]?.append(ExecutionRecord(id: "r1-3", sequence: 3, itemId: "r1-3", kind: .status, phase: .updated, name: ModelSubstitution.recordName, text: note, occurredAt: Date(timeIntervalSince1970: 1_797_000_003)))
+        let noted = draw(store, limit: screenful).filter { $0.substitution != nil }
+        #expect(noted.map(\.row.id) == ["message:a1"])
+        #expect(noted.first?.substitution?.reason == .quotaExceeded)
+    }
+
     @Test func aPageShowsTheNewestRowsAndSaysWhetherOlderOnesAreHidden() throws {
         let store = try store()
         try talk(store, rounds: 3)

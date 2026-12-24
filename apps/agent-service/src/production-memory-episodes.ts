@@ -1,4 +1,3 @@
-import type { MemoryWorkBacklog, MemoryWorkRequest } from "./production-memory-background.js";
 import type {
   ClockPort,
   MemoryChangeBatchStorePort,
@@ -11,6 +10,7 @@ import type {
   EpisodeSegment,
   MemoryEpisodeService,
 } from "@himawari-agent/memory-engine";
+import type { MemoryWorkBacklog, MemoryWorkRequest } from "./production-memory-background.js";
 import {
   captureErrorCode,
   type MemoryCaptureCall,
