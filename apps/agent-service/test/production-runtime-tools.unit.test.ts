@@ -2403,6 +2403,8 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "memory_delete",
     "memory_update",
     "missed_record",
+    "phone_call_place",
+    "phone_call_stop",
     "plan_item_create",
     "plan_item_update",
     "project_manage",
@@ -2425,7 +2427,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(52);
+  expect(builtin).toHaveLength(54);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {

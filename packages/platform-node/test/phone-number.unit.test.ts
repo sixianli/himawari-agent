@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { phoneNumberCheck } from "../src/index.js";
+import { phoneNumberCheck, phoneNumberIsIn } from "../src/index.js";
 
 const landline = { yenHundredths: 1_056, everySeconds: 180 };
 const mobile = { yenHundredths: 1_980, everySeconds: 60 };
@@ -27,5 +27,20 @@ describe("[ADR-0402] which numbers Himawari may ring", () => {
     ["0570-064-650", "no_known_price"],
   ])("never rings %s", (written, why) => {
     expect(check(written)).toEqual({ callable: false, why });
+  });
+});
+
+describe("[ADR-0402] whether the shop's own page shows the number", () => {
+  it.each([
+    ["ご予約はお電話で TEL 03-3541-1151（11:00〜22:00）", true],
+    ["電話：０３−３５４１−１１５１", true],
+    ["Call +81 3 3541 1151", true],
+    ["tel:0335411151", true],
+    ["+81 (0)3 3541 1151", true],
+    ["TEL 03-3541-1152", false],
+    ["注文番号 1033541115100", false],
+    ["お電話でのご予約は承っておりません", false],
+  ])("%s", (page, shown) => {
+    expect(phoneNumberIsIn(page, "+81335411151")).toBe(shown);
   });
 });

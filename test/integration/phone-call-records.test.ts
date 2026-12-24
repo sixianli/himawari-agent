@@ -1,3 +1,4 @@
+import { openQualifiedDatabase, schemaCatalog } from "@himawari-agent/persistence-sqlite";
 import { describe, expect, it } from "vitest";
 import { neighbour, scope, usePhoneCallStore } from "./phone-calls.fixture.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
@@ -43,6 +44,21 @@ describe("the record of Himawari's phone calls", () => {
       });
     return { calls, planned, written };
   }
+
+  it("[ADR-0402] says of every phone table what it holds and when it goes", async () => {
+    const { file } = await phoneCallStore(() => NOON);
+    const database = openQualifiedDatabase(file);
+    const tables = database
+      .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name LIKE 'phone_%'")
+      .all()
+      .map((row) => (row as { readonly name: string }).name);
+    database.close();
+    const described = schemaCatalog.filter(
+      ({ productPort }) => productPort === "PhoneCallStorePort",
+    );
+    expect(tables.length).toBeGreaterThan(0);
+    expect(described.map(({ table }) => table).sort()).toEqual(tables.sort());
+  });
 
   it("[ADR-0402] dials only what is due, tries again when nobody answers, and never beyond the card", async () => {
     const { calls, planned, written } = await fixture();

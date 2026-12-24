@@ -13,6 +13,20 @@ export interface PhoneNumberRules {
   readonly rates: Readonly<Partial<Record<PhoneNumberKind, PhoneNumberRate>>>;
 }
 
+const BETWEEN_DIGITS = String.raw`[\s().\u2010-\u2015\u2212\u30fc-]{0,3}`;
+
+function spacedOut(digits: string): string {
+  return [...digits].join(BETWEEN_DIGITS);
+}
+
+export function phoneNumberIsIn(text: string, number: string): boolean {
+  const parsed = parsePhoneNumberFromString(number);
+  if (!parsed) return false;
+  const local = spacedOut(parsed.formatNational().replace(/\D/gu, ""));
+  const abroad = `${spacedOut(parsed.countryCallingCode)}${BETWEEN_DIGITS}(?:0${BETWEEN_DIGITS})?${spacedOut(parsed.nationalNumber)}`;
+  return new RegExp(`(?<!\\d)(?:${local}|${abroad})(?!\\d)`, "u").test(text.normalize("NFKC"));
+}
+
 export function phoneNumberCheck({
   country,
   rates,
