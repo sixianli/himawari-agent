@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pause, TEST_OWNER } from "./browser-at.mjs";
+import { ITS_PICTURE, PHONE, pause, TEST_OWNER } from "./browser-at.mjs";
 import { judge } from "./judge.mjs";
 import { oneColour } from "./picture.mjs";
 import { paidByPlan, planRelay } from "./plan-relay.mjs";
@@ -45,8 +45,7 @@ const relay = await planRelay({
 
 async function ask(phone, threadId, { said, endedAt }) {
   const watch = phone.watch(threadId, {
-    maxWidth: 390,
-    maxHeight: 844,
+    ...ITS_PICTURE,
     quality: limits.stepImageQuality,
   });
   const { view } = watch;
@@ -119,6 +118,7 @@ try {
     modelsDirectory,
     readyWithinMs: settings.readyWithinMs,
   });
+  await himawari.phone.saysWhatItIs(PHONE);
   const threadId = await himawari.phone.mainThread();
   for (const [at, sentence] of sentences.entries()) {
     const result = await ask(himawari.phone, threadId, sentence).catch((error) => ({
