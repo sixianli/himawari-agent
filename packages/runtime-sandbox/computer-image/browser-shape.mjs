@@ -51,12 +51,50 @@ async function askVersion(executable) {
   };
 }
 
+export class Turns {
+  #last = new WeakMap();
+
+  take(page, work) {
+    const turn = this.#before(page).then(work);
+    this.#keep(page, turn);
+    return turn;
+  }
+
+  hold(page) {
+    const ready = this.#before(page);
+    let release;
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    this.#keep(
+      page,
+      ready.then(() => held),
+    );
+    return { ready, release };
+  }
+
+  #before(page) {
+    return this.#last.get(page) ?? Promise.resolve();
+  }
+
+  #keep(page, turn) {
+    this.#last.set(
+      page,
+      turn.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+  }
+}
+
 export class Shapes {
   #context;
   #first;
   #agents;
   #worn = new WeakMap();
   #sessions = new WeakMap();
+  #turns = new Turns();
 
   static options(shape, agents) {
     const { width, height, scale, mobile } = shape;
@@ -120,15 +158,39 @@ export class Shapes {
     });
   }
 
-  async sharp(page, cdp, wanted) {
-    const shape = this.of(page);
-    if (!shape.mobile) return takePicture(cdp, wanted);
+  sharp(page, cdp, wanted) {
+    return this.#alone(page, async (shape) => {
+      const startedAt = performance.now();
+      const data = shape.mobile
+        ? await takeWhatIsShown(await this.#measured(page, shape), wanted)
+        : await takePicture(cdp, wanted);
+      return { data, tookMs: performance.now() - startedAt };
+    });
+  }
+
+  async #measured(page, shape) {
     const own = await this.#session(page);
     if (!this.#worn.has(page)) {
       this.#worn.set(page, shape);
       await this.#measure(own, shape);
     }
-    return takeWhatIsShown(own, wanted);
+    return own;
+  }
+
+  finger(page) {
+    return this.#turns.hold(page);
+  }
+
+  #alone(page, take) {
+    return this.#turns.take(page, async () => {
+      const shape = this.of(page);
+      try {
+        return await take(shape);
+      } finally {
+        if (!sameShape(this.of(page), shape))
+          await this.#measure(await this.#session(page), this.of(page)).catch(() => undefined);
+      }
+    });
   }
 
   async followOpener(page) {
@@ -138,14 +200,15 @@ export class Shapes {
   }
 
   async picture(page, { format, quality, timeout }) {
-    const { width, scale, mobile } = this.of(page);
     const cdp = await this.#context.newCDPSession(page);
     let timer;
     try {
       return await Promise.race([
-        mobile
-          ? takeWhatIsShown(cdp, { format, quality })
-          : takePicture(cdp, { format, quality, width: width * Math.min(scale, MOVING_SCALE) }),
+        this.#alone(page, ({ width, scale, mobile }) =>
+          mobile
+            ? takeWhatIsShown(cdp, { format, quality })
+            : takePicture(cdp, { format, quality, width: width * Math.min(scale, MOVING_SCALE) }),
+        ),
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(new Error("BROWSER_PICTURE_TIMEOUT")), timeout);
         }),

@@ -79,6 +79,11 @@ const framedSlider = (
 
 const TICKING_PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>ticking</title></head>
 <body style="font-size: 40px"><p id="clock">0</p><script>setInterval(() => { clock.textContent = Number(clock.textContent) + 1; }, 40)</script></body></html>`;
+const CHANGING_PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>changing</title></head>
+<body style="font-size: 40px; height: 100vh; margin: 0"><p id="clock">0</p><script>
+setInterval(() => { clock.textContent = Number(clock.textContent) + 1; }, 300);
+addEventListener("touchstart", ({ touches: [finger] }) => { document.title = "touched " + Math.round(finger.clientX) + "," + Math.round(finger.clientY); });
+</script></body></html>`;
 
 const browser = new LiveBrowser();
 const act = browser.act.bind(browser);
@@ -127,6 +132,7 @@ beforeAll(
       if (path === "/wide-form") response.end(WIDE_FORM);
       else if (slider) response.end(framed ? framedSlider(slider) : sliderPage(slider));
       else if (path === "/ticking") response.end(TICKING_PAGE);
+      else if (path === "/changing") response.end(CHANGING_PAGE);
       else response.end(path === "/finger" ? FINGER_PAGE : LONG_PAGE);
     }),
   CALL_MS,
@@ -179,6 +185,29 @@ describe("[ADR-0392] the page on the owner's screen", () => {
       ).toMatchObject({ ok: true });
       expect((await framesFor(live, 1_500)).at(-1)?.width).toBe(1206);
       await live.close();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "keeps the finger on the spot and the picture moving while the card and the full screen sharpen the same page at once",
+    async () => {
+      await act({ action: "open", url: "http://shape.invalid/changing", place: placeOf(PHONE) });
+      const [card, full] = [
+        browser.watch({ ...PHONE_WATCH, maxWidth: 1134 }),
+        browser.watch(PHONE_WATCH),
+      ] as const;
+      await Promise.all([card, full].map((live) => live.next(({ type }) => type === "ready")));
+      await Promise.all([framesFor(card, 4_000), framesFor(full, 4_000)]);
+      expect(await framesFor(full, 1_500)).not.toEqual([]);
+      full.send({ type: "control", mode: "takeover" });
+      await full.next((message) => message.type === "control");
+      const [watching, driving] = [framesFor(card, 2_000), framesFor(full, 2_000)];
+      full.send({ type: "tap", x: 200 / PHONE.width, y: 360 / PHONE.height });
+      await Promise.all([watching, driving]);
+      full.send({ type: "control", mode: "view" });
+      expect(await browser.titleBecomes("touched 200,360")).toBe("touched 200,360");
+      await Promise.all([card.close(), full.close()]);
     },
     CALL_MS,
   );
