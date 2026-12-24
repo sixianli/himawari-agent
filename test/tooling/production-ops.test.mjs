@@ -2628,7 +2628,13 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     }
   });
 
-  it.each(["computers-probe", "project-computers-probe", "browser-errands", "browser-walk"])(
+  it.each([
+    "computers-probe",
+    "project-computers-probe",
+    "project-github-probe",
+    "browser-errands",
+    "browser-walk",
+  ])(
     "does not start %s while a deploy, which restarts the computers service and walks the browser itself, holds the lock",
     async (action) => {
       const directory = temporary();

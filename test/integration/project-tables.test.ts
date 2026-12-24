@@ -5,7 +5,12 @@ import { openQualifiedDatabase, schemaCatalog } from "@himawari-agent/persistenc
 import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { expect, it } from "vitest";
 
-const ON_GITHUB = ["project_pulls", "project_repositories"];
+const ON_GITHUB = [
+  "project_merges",
+  "project_planned_lines",
+  "project_pulls",
+  "project_repositories",
+];
 const portOf = (table: string) => {
   if (ON_GITHUB.includes(table)) return "ProjectGithubStorePort";
   return table.startsWith("project") ? "ProjectStorePort" : "AcceptanceStorePort";
@@ -30,7 +35,9 @@ it("[ADR-0366] 每一张项目和验收的表都登记了归谁管、怎么加�
       "acceptance_results",
       "acceptance_runs",
       "project_lines",
+      "project_merges",
       "project_orders",
+      "project_planned_lines",
       "project_pulls",
       "project_repositories",
       "project_versions",

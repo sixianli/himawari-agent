@@ -692,7 +692,7 @@ export interface ProductionSubthreadsOptions {
   readonly traces?: Pick<TraceStorePort, "readRun">;
   readonly ledger?: Pick<ActionLedgerStorePort, "list" | "withdraw">;
   readonly toolActions?: Pick<ToolActionRegistry, "forTool" | "forCapability">;
-  readonly projects?: Pick<ProjectStorePort, "readLine">;
+  readonly projects?: Pick<ProjectStorePort, "readBudget" | "readLine">;
   readonly timeZone: OwnerTimeZoneReader;
   readonly timerTickMs?: number;
   readonly onTimerFailure?: (error: unknown) => void;
@@ -1106,7 +1106,16 @@ export class ProductionSubthreads {
     let node: SubthreadRecord | undefined = subthread;
     while (node) {
       const cap = this.#cap(node);
-      if (cap !== null) limits.push({ node, cap, spent: await this.#spent(node) });
+      const shared =
+        cap === null
+          ? undefined
+          : await this.#options.projects?.readBudget({ ...this.#scope, threadId: node.threadId });
+      if (cap !== null)
+        limits.push(
+          shared
+            ? { node, cap: shared.capMicros, spent: shared.spentMicros }
+            : { node, cap, spent: await this.#spent(node) },
+        );
       node =
         node.depth > 1
           ? await this.#options.store.read({ ...this.#scope, threadId: node.parentThreadId })
@@ -1777,6 +1786,7 @@ export class ProductionSubthreads {
       budgetMicros: await this.#budget(subthread),
       title: subthread.title,
       startedBy: subthread.startedBy,
+      own: await this.#ownIdea(subthread),
       runs: runs.slice(-runLimit).map((run) => ({
         runId: run.runId,
         status: run.status,
@@ -1940,6 +1950,28 @@ export class ProductionSubthreads {
     const basisRef = `subthread-basis:${openKey}`;
     await this.#put(basisRef, basis);
     return { startedBy, basisRef };
+  }
+
+  async #ownIdea(
+    subthread: SubthreadRecord,
+  ): Promise<ThreadBackgroundWork["matters"][number]["subthreads"][number]["own"]> {
+    if (subthread.startedBy !== "self") return null;
+    const { basis } = await this.#originOf(subthread);
+    const handed =
+      subthread.status === "returned"
+        ? await this.#options.store.lastHandedToMain({
+            ...this.#scope,
+            threadId: subthread.threadId,
+          })
+        : undefined;
+    const told = handed?.outcome === "told" ? true : handed?.outcome === "silent" ? false : null;
+    const reason =
+      told === false && handed?.silenceRef ? await this.#text(handed.silenceRef) : undefined;
+    return {
+      basis: basis === "" ? null : basis,
+      told,
+      reason: reason?.trim() ? [...reason].slice(0, BACKGROUND_EXCHANGE_TEXT).join("") : null,
+    };
   }
 
   async originOfWork(threadId: string): Promise<SubthreadOrigin | undefined> {

@@ -187,6 +187,7 @@ describe("Thread Gateway v3 contracts", () => {
       budgetMicros: 500_000,
       title: "查航班",
       startedBy: "self",
+      own: { basis: "来信说航班改到 21:40", told: null, reason: null },
       runs: [
         {
           runId: "run:inbox:abc",

@@ -58,25 +58,7 @@ extension ChatStore {
             }
             return BackgroundWork.Matter(matter: item.matter, subthreads: item.subthreads.map { subthread in
                 guard stopping.contains(subthread.subthreadId), subthread.status == .open else { return subthread }
-                return BackgroundWork.Subthread(
-                    subthreadId: subthread.subthreadId,
-                    status: .stopped,
-                    activity: .finished,
-                    openedAt: subthread.openedAt,
-                    updatedAt: subthread.updatedAt,
-                    progress: subthread.progress,
-                    progressAt: subthread.progressAt,
-                    runCount: subthread.runCount,
-                    spentMicros: subthread.spentMicros,
-                    budgetMicros: subthread.budgetMicros,
-                    title: subthread.title,
-                    runs: subthread.runs,
-                    exchanges: subthread.exchanges,
-                    tasks: subthread.tasks,
-                    parentSubthreadId: subthread.parentSubthreadId,
-                    layer: subthread.layer,
-                    waitingApproval: false
-                )
+                return subthread.stopped()
             })
         })
     }
@@ -257,6 +239,36 @@ public enum DemoChatFixtures {
             texts: ["text:m1": question, "text:m2": answer]
         )
         state.executions["run:0a"] = steps(runId: "run:0a", start: start)
+        return state
+    }
+
+    public static func modelSubstituted() -> DemoChatState {
+        var state = answered()
+        let start = todayAt(14, 48)
+        let note = #"{"chosenModelRef":"opencode-go/deepseek-v4-pro","chosenModelName":"DeepSeek V4 Pro","modelRef":"magpie-main","modelName":"himawari-main","provider":"opencode-go","reason":"refused","httpStatus":403}"#
+        state.executions["run:0a", default: []].append(
+            ExecutionRecord(id: "run:0a-substituted", sequence: 0, itemId: "run:0a-substituted", kind: .status, phase: .updated, name: ModelSubstitution.recordName, text: note, occurredAt: start)
+        )
+        return state
+    }
+
+    public static func modelRefused() -> DemoChatState {
+        refusedTurn(code: "PI_MODEL_REFUSED", refusal: #"{"provider":"opencode-go","reason":"refused","httpStatus":403,"detail":"The OpenCode Go subscription for this API key's workspace has ended. An owner or admin can get it back at https://opencode.ai/console.","defaultAlsoRefused":false}"#)
+    }
+
+    public static func modelQuotaUsedUp() -> DemoChatState {
+        refusedTurn(
+            code: "PI_MODEL_QUOTA_EXCEEDED",
+            refusal: #"{"provider":"claude-2","reason":"quota_exceeded","httpStatus":400,"detail":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.","defaultAlsoRefused":true}"#
+        )
+    }
+
+    private static func refusedTurn(code: String, refusal: String) -> DemoChatState {
+        let start = todayAt(14, 48)
+        var state = failedBeforeStarting()
+        state.executions["run:0a"] = [
+            ExecutionRecord(id: "run:0a-refused", sequence: 1, itemId: "run:0a-refused", kind: .status, phase: .failed, name: RunFailure.recordName, text: code, occurredAt: start, output: refusal),
+        ]
         return state
     }
 
@@ -682,6 +694,19 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func working(with tool: String, activity: String, icon: String) -> DemoChatState {
+        let start = now.addingTimeInterval(-6)
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", at: start)],
+            runs: [("run:0e", "running")],
+            texts: ["text:m1": question]
+        )
+        state.executions["run:0e"] = [
+            ExecutionRecord(id: "run:0e-0", sequence: 1, itemId: tool, kind: .tool, phase: .started, name: tool, occurredAt: start, activity: activity, activityIcon: icon),
+        ]
+        return state
+    }
+
     public static func preparing() -> DemoChatState {
         let start = now.addingTimeInterval(-4)
         var state = osaka(
@@ -850,6 +875,8 @@ public enum DemoChatFixtures {
 }
 
 public extension DemoChatFixtures {
+    static let backgroundOwnRunningId = "thread-sub-0000000000000000000000000000001a"
+    static let backgroundOwnQuietId = "thread-sub-0000000000000000000000000000001b"
     static let backgroundFlightsId = "thread-sub-0000000000000000000000000000000b"
 
     static func backgroundWork(empty: Bool = false) -> DemoChatState {
@@ -964,6 +991,74 @@ public extension DemoChatFixtures {
             ExecutionRecord(id: "s2b", sequence: 2, itemId: "table", kind: .tool, phase: .completed, name: "table", occurredAt: late.addingTimeInterval(240), activity: "列了价格对比表", activityIcon: "table"),
             ExecutionRecord(id: "s2c", sequence: 3, itemId: "calc", kind: .tool, phase: .started, name: "calc", occurredAt: late.addingTimeInterval(540), activity: "在算到酒店的时间", activityIcon: "calculator"),
         ]
+        return state
+    }
+
+    static func ownBackgroundWork() -> DemoChatState {
+        var state = answered()
+        typealias Sub = BackgroundWork.Subthread
+        let flight = Sub(
+            subthreadId: backgroundOwnRunningId,
+            status: .open,
+            activity: .running,
+            openedAt: todayAt(14, 20),
+            updatedAt: todayAt(14, 40),
+            spentMicros: 40_000,
+            budgetMicros: 1_000_000,
+            title: "看航班改了影响什么",
+            tasks: [
+                .init(number: 1, status: .completed, subject: "查酒店几点关前台"),
+                .init(number: 2, status: .inProgress, subject: "写给酒店的信", activeForm: "正在写给酒店的信"),
+            ],
+            layer: 2,
+            startedBy: .himawari,
+            own: .init(basis: "航空公司来信说航班改到 21:40 到")
+        )
+        let quiet = Sub(
+            subthreadId: backgroundOwnQuietId,
+            status: .returned,
+            activity: .finished,
+            openedAt: todayAt(9, 0),
+            updatedAt: todayAt(9, 20),
+            spentMicros: 30_000,
+            budgetMicros: 1_000_000,
+            title: "看停电通知影响什么",
+            tasks: [.init(number: 1, status: .completed, subject: "对照当天的安排")],
+            layer: 2,
+            startedBy: .himawari,
+            own: .init(basis: "物业来信说周二上午停电", told: false, reason: "周二上午你在公司，家里没有要用电的事，没影响。")
+        )
+        let told = Sub(
+            subthreadId: "thread-sub-0000000000000000000000000000001c",
+            status: .returned,
+            activity: .finished,
+            openedAt: todayAt(8, 0),
+            updatedAt: todayAt(8, 30),
+            spentMicros: 50_000,
+            budgetMicros: 1_000_000,
+            title: "看签证材料还差什么",
+            layer: 2,
+            startedBy: .himawari,
+            own: .init(basis: "使馆来信说预约改到周四", told: true)
+        )
+        let asked = Sub(
+            subthreadId: "thread-sub-0000000000000000000000000000001d",
+            status: .returned,
+            activity: .finished,
+            openedAt: todayAt(7, 0),
+            updatedAt: todayAt(7, 30),
+            spentMicros: 20_000,
+            budgetMicros: 1_000_000,
+            title: "比较三家宠物保险",
+            layer: 2,
+            startedBy: .owner
+        )
+        state.backgroundWork = BackgroundWork(matters: [
+            .init(matter: "冲绳行程", subthreads: [flight]),
+            .init(matter: "停电", subthreads: [quiet]),
+            .init(matter: "签证", subthreads: [told]),
+            .init(matter: "宠物保险", subthreads: [asked]),
+        ])
         return state
     }
 

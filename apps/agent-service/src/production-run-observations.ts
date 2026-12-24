@@ -68,6 +68,7 @@ export function observeRunEvents(input: {
           toolCallId: event.toolCallId,
           tool: event.toolName,
           outcome: event.outcome.outcome,
+          errorCode: event.outcome.errorCode || null,
           durationMs: execution
             ? elapsedMs(execution.startedAt, execution.endedAt)
             : elapsedMs(startedAt, event.occurredAt),

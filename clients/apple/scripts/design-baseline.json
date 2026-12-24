@@ -188,12 +188,6 @@
     "why": "图标圆钮，大小和底色照规范画，系统没有同样大小的圆形图标按钮（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariManage/Developer/DeveloperPage.swift",
-    "code": "pressable-button",
-    "count": 1,
-    "why": "系统 List 里同一行还有别的内容或按钮，系统默认样式会让点整行就触发这个动作（ADR 0352 清单 D5）"
-  },
-  {
     "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
     "code": "pressable-button",
     "count": 2,
@@ -322,12 +316,6 @@
     "code": "page-skeleton",
     "count": 9,
     "why": "等同意页和确认页照 ADR 0370 的 PR 1514、1526 重写，它们合入后在 ADR 0385 的后续 PR 里换成 GroupedPage 并删掉这一条"
-  },
-  {
-    "file": "Sources/HimawariManage/Developer/DeveloperPage.swift",
-    "code": "page-skeleton",
-    "count": 1,
-    "why": "开发者下面的页面归开发者页重新设计那个线程，它用 GroupedPage 重写时删掉这一条"
   },
   {
     "file": "Sources/HimawariManage/HerWork/FileChangesPage.swift",

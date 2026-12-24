@@ -39,6 +39,7 @@ import type {
   MemoryReminderStorePort,
   MemoryReviewStorePort,
   MissedRecordStorePort,
+  ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
@@ -1145,6 +1146,7 @@ export class SqliteDurableAdapters {
       setComputer: (input) => this.context.write("project.setComputer", input),
       listLeftOnline: (input) => this.context.read("project.listLeftOnline", input),
       closeOnline: (input) => this.context.write("project.closeOnline", input),
+      readBudget: (input) => this.context.read("project.readBudget", input),
       readLine: (input) => this.context.read("project.readLine", input),
       resumeLine: (input) => this.context.write("project.resumeLine", input),
       listEndedRuns: (input) => this.context.read("project.listEndedRuns", input),
@@ -1158,6 +1160,12 @@ export class SqliteDurableAdapters {
       repository: (input) => this.context.read("projectGithub.repository", input),
       pulls: (input) => this.context.read("projectGithub.pulls", input),
       savePull: (input) => this.context.write("projectGithub.savePull", input),
+      setAutoMerge: (input) => this.context.write("projectGithub.setAutoMerge", input),
+      saveMerge: (input) => this.context.write("projectGithub.saveMerge", input),
+      dropMerge: (input) => this.context.write("projectGithub.dropMerge", input),
+      planLine: (input) => this.context.write("projectGithub.planLine", input),
+      plannedLines: (input) => this.context.read("projectGithub.plannedLines", input),
+      dropPlannedLine: (input) => this.context.write("projectGithub.dropPlannedLine", input),
       notify: (input) => this.context.write("projectGithub.notify", input),
       listDue: (input) => this.context.read("projectGithub.listDue", input),
     });
@@ -1188,6 +1196,7 @@ export class SqliteDurableAdapters {
       listWaiting: (input) => this.context.read("subthread.listWaiting", input),
       listQueued: (input) => this.context.read("subthread.listQueued", input),
       listOwnUnread: (input) => this.context.read("subthread.listOwnUnread", input),
+      lastHandedToMain: (input) => this.context.read("subthread.lastHandedToMain", input),
       spentMicros: (input) => this.context.read("subthread.spentMicros", input),
       listExchanges: (input) => this.context.read("subthread.listExchanges", input),
       recordExchange: (input) => this.context.write("subthread.recordExchange", input),
@@ -1454,6 +1463,14 @@ export class SqliteDurableAdapters {
       active: (input) => this.context.read("cacheKeepalive.active", input),
       warmed: (input) => this.context.write("cacheKeepalive.warmed", input),
       stop: (input) => this.context.write("cacheKeepalive.stop", input),
+    });
+  }
+
+  modelAvailability(): ModelAvailabilityStorePort {
+    return Object.freeze<ModelAvailabilityStorePort>({
+      list: (input) => this.context.read("modelAvailability.list", input),
+      record: (input) => this.context.write("modelAvailability.record", input),
+      clear: (input) => this.context.write("modelAvailability.clear", input),
     });
   }
 

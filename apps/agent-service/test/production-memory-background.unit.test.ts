@@ -283,14 +283,14 @@ it("[I-261212-hijf] makes no memory model calls while the model refuses, tries a
       stop: () => {},
     },
   ]);
-  model.observe({ since: at(0), lastAt: at(0), httpStatus: 403 });
+  model.observe({ since: at(0), lastAt: at(0), httpStatus: 403, quotaExceeded: false });
   background.start();
   await background.idle();
   expect(ranAt).toEqual([]);
   expect(test.nextTimerIn()).toBe(60_000);
   await test.advance(background, 60_000);
   expect(ranAt).toEqual([60]);
-  model.observe({ since: at(0), lastAt: at(60), httpStatus: 403 });
+  model.observe({ since: at(0), lastAt: at(60), httpStatus: 403, quotaExceeded: false });
   await test.advance(background, 60_000);
   expect(ranAt).toEqual([60]);
   model.observe(null);

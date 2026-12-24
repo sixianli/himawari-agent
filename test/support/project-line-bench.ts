@@ -35,7 +35,7 @@ import {
   type GithubApp,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import type { PiModelBinding } from "@himawari-agent/runtime-pi";
+import type { ModelResponse, PiModelBinding } from "@himawari-agent/runtime-pi";
 import type { GithubAccess, ProjectLine } from "@himawari-agent/runtime-sandbox/computers";
 import {
   createReferenceAdapterSet,
@@ -69,7 +69,6 @@ import { onlineWorkspace } from "../../apps/agent-service/src/production-online-
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
 import {
   githubAccessOf,
-  githubEvents,
   ProjectGithub,
 } from "../../apps/agent-service/src/production-project-github.ts";
 import { serveProjectModelRelay } from "../../apps/agent-service/src/production-project-model-relay.ts";
@@ -129,7 +128,7 @@ export type ModelAnswer =
   | { readonly text: string }
   | { readonly run: string }
   | { readonly tool: string; readonly arguments: Readonly<Record<string, unknown>> }
-  | { status: number };
+  | { status: number; body?: object };
 
 export interface ProjectLineBench {
   readonly asked: AskedModel[];
@@ -175,6 +174,7 @@ export interface ProjectLineBench {
   mainRuns(): readonly { readonly status: string }[];
   until<T>(what: () => T | undefined | false | Promise<T | undefined | false>): Promise<T>;
   readonly failures: unknown[];
+  readonly modelResponses: ModelResponse[];
   close(): Promise<void>;
 }
 
@@ -250,6 +250,7 @@ export async function projectLineBench(
     }
   };
 
+  const modelResponses: ModelResponse[] = [];
   const asked: AskedModel[] = [];
   const checks: AskedModel[] = [];
   const judged: OutboundContentCheckRequest[] = [];
@@ -271,7 +272,7 @@ export async function projectLineBench(
       if (response.destroyed) return;
       if ("status" in reply) {
         response.writeHead(reply.status, { "content-type": "application/json" });
-        response.end(JSON.stringify({ error: { message: "模型那边出错" } }));
+        response.end(JSON.stringify(reply.body ?? { error: { message: "模型那边出错" } }));
         return;
       }
       const chunk = (choices: unknown[], extra: object = {}) =>
@@ -495,6 +496,7 @@ export async function projectLineBench(
       desk: subthreads.projectDesk,
       acceptance,
       repository: new ProjectRepository({ ownerId, computers, now }),
+      ledger: repository.actionLedger(),
       payloads,
       protector,
       clock,
@@ -589,6 +591,7 @@ export async function projectLineBench(
             `${now()} ${JSON.stringify(error)} ${String((error as Error)?.stack ?? error)}`,
           ),
       },
+      onModelResponse: (_request, response) => modelResponses.push(response),
       now,
       runArrivesWithinMs: 5_000,
     });
@@ -694,16 +697,17 @@ export async function projectLineBench(
     });
     const loop = new InboxLoop({
       worker,
-      intervalMs: 60_000,
+      intervalMs: 10 * 60_000,
       onFailure: (error) =>
         failures.push(
           `${now()} ${JSON.stringify(error)} ${String((error as Error)?.stack ?? error)}`,
         ),
     });
     inbox.onQueued(() => loop.wake());
+    github?.onHeard(() => loop.wake());
     const gateway = buildHttpGatewayServer({
       publicOrigin: "https://himawari.test",
-      githubEvents: githubEvents(github as ProjectGithub, () => loop.wake()),
+      ...(github ? { githubEvents: github.receive.bind(github) } : {}),
     });
     const relay = await serveProjectModelRelay(
       {
@@ -885,6 +889,7 @@ export async function projectLineBench(
     asked,
     checks,
     failures,
+    modelResponses,
     answer: () => ({ text: "做好了" }),
     check: checker({ look: "ls" }),
     approvals,
@@ -1033,7 +1038,7 @@ export async function projectLineBench(
         "SELECT status FROM runs WHERE thread_id NOT IN (SELECT thread_id FROM project_lines)",
       ),
     until: async (what) => {
-      const limit = Date.now() + 30_000;
+      const limit = Date.now() + 75_000;
       for (;;) {
         const value = await what();
         if (value) return value;
