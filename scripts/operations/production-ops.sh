@@ -89,8 +89,25 @@ if [[ "$action" == masking-gap ]]; then
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
+if [[ "$action" == exam-candidates ]]; then
+  [[ -x "$node_bin" ]] || refuse EXAM_CANDIDATES_NODE_MISSING "$node_bin is not executable" 70
+  (cd /tmp && "$node_bin" - "$(dirname "$eval_rounds")/candidates.json" "$eval_rounds" <<'JS'
+const { existsSync, readFileSync } = require("node:fs");
+const [candidates, rounds] = process.argv.slice(2);
+if (existsSync(candidates)) console.log(`OPS_EVAL_EXAM_CANDIDATES ${JSON.stringify(JSON.parse(readFileSync(candidates, "utf8")))}`);
+else console.log("OPS_EVAL_EXAM_CANDIDATES_MISSING the service has not written its list yet");
+for (const line of existsSync(rounds) ? readFileSync(rounds, "utf8").split("\n").filter(Boolean) : []) {
+  const { suite, questionsSha256, recordedAt, exam, questions } = JSON.parse(line);
+  if (!exam) continue;
+  console.log(`OPS_EVAL_EXAM_ROUND ${JSON.stringify({ suite, questionsSha256, recordedAt, exam, questions: questions.map(({ id, ok, usd }) => ({ id, ok, usd })) })}`);
+}
+JS
+  ) || refuse EXAM_CANDIDATES_UNREADABLE "the list or the results could not be read" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == exam-candidates || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, exam-candidates, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -1020,24 +1037,6 @@ JS
   "$runuser_bin" -u "$service_account" -- sh -c 'ls -1t "$1"/*.json.gz | tail -n +"$(($2 + 1))" | xargs -r rm -f' sh "$app_symbols_dir" "$app_symbols_keep" \
     || refuse APP_SYMBOLS_PRUNE_FAILED "could not keep only the newest $app_symbols_keep tables" 70
   echo "OPS_APP_SYMBOLS_KEPT tables=$(ls -1 "$app_symbols_dir" 2> /dev/null | grep -c '\.json\.gz$')"
-  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  exit 0
-fi
-
-if [[ "$action" == exam-candidates ]]; then
-  [[ -x "$node_bin" ]] || refuse EXAM_CANDIDATES_NODE_MISSING "$node_bin is not executable" 70
-  (cd /tmp && "$node_bin" - "$(dirname "$eval_rounds")/candidates.json" "$eval_rounds" <<'JS'
-const { existsSync, readFileSync } = require("node:fs");
-const [candidates, rounds] = process.argv.slice(2);
-if (existsSync(candidates)) console.log(`OPS_EVAL_EXAM_CANDIDATES ${JSON.stringify(JSON.parse(readFileSync(candidates, "utf8")))}`);
-else console.log("OPS_EVAL_EXAM_CANDIDATES_MISSING the service has not written its list yet");
-for (const line of existsSync(rounds) ? readFileSync(rounds, "utf8").split("\n").filter(Boolean) : []) {
-  const { suite, questionsSha256, recordedAt, exam, questions } = JSON.parse(line);
-  if (!exam) continue;
-  console.log(`OPS_EVAL_EXAM_ROUND ${JSON.stringify({ suite, questionsSha256, recordedAt, exam, questions: questions.map(({ id, ok, usd }) => ({ id, ok, usd })) })}`);
-}
-JS
-  ) || refuse EXAM_CANDIDATES_UNREADABLE "the list or the results could not be read" 70
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

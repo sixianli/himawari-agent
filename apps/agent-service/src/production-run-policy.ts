@@ -100,23 +100,20 @@ export function createProductionRunPolicy(options: {
       : undefined;
     const selection =
       chosen || !source.modelSelection?.inherited ? source.modelSelection : undefined;
-    const selected = selection ? chosen : primary;
+    const requested = selection ? chosen : primary;
+    const automatic =
+      requested?.ref === primary.ref ? await options.mainModel?.forRun() : undefined;
+    const selected =
+      (automatic && configuration.modelDescriptors.find(({ ref }) => ref === automatic.modelRef)) ??
+      requested;
     if (!selected || !isModelVisible(source.dataClassification))
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,
         "RUN_POLICY_MODEL_DISCLOSURE_DENIED",
       );
-    const automatic = selected.ref === primary.ref ? await options.mainModel?.forRun() : undefined;
-    const modelRef = automatic?.modelRef ?? selected.ref;
-    const levels = options.thinkingLevelsOf?.(modelRef) ?? [];
-    const ownerLevel = selection?.thinkingLevel;
-    const thinkingLevel = ownerLevel
-      ? (closestThinkingLevel(levels, ownerLevel) ?? ownerLevel)
-      : (automatic?.thinkingLevel ?? defaultThinkingLevel(levels));
-    const answering = configuration.modelDescriptors.find(({ ref }) => ref === modelRef);
-    const skillIndex = await options.skillIndex?.(
-      answering && "contextWindow" in answering ? answering.contextWindow : undefined,
-    );
+    const skillIndex = options.skillIndex
+      ? await options.skillIndex("contextWindow" in selected ? selected.contextWindow : undefined)
+      : undefined;
     const capabilities = runCapabilityNotice({
       coding: policy.coding !== undefined,
       ...(skillIndex === undefined ? {} : { skillIndex }),
@@ -128,6 +125,12 @@ export function createProductionRunPolicy(options: {
             dataClassification: source.dataClassification,
           })
         : undefined;
+    const modelRef = automatic?.modelRef ?? selected.ref;
+    const levels = options.thinkingLevelsOf?.(modelRef) ?? [];
+    const ownerLevel = selection?.thinkingLevel;
+    const thinkingLevel = ownerLevel
+      ? (closestThinkingLevel(levels, ownerLevel) ?? ownerLevel)
+      : (automatic?.thinkingLevel ?? defaultThinkingLevel(levels));
     const notice = runtimeEnvironmentNotice({
       coding: policy.coding !== undefined,
       workspaceRoot: policy.coding && options.workspaceRoot ? await options.workspaceRoot() : null,
