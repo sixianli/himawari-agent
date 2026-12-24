@@ -11,15 +11,16 @@ import {
   describedIn,
   describeVaultTarget,
   elementAt,
+  feltWithin,
   focusedRef,
   holdPickers,
   insideFrame,
   isPlainLink,
-  offsetAround,
-  onElement,
   movedByNow,
+  offsetAround,
   onceDrawn,
-  feltWithin,
+  onElement,
+  outFromUnder,
   pickerOf,
   pressedAfterLifting,
   releasePickers,
@@ -1490,6 +1491,9 @@ class BrowserSession {
     );
     if (!target) return null;
     await target.scrollIntoViewIfNeeded({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => undefined);
+    await target
+      .evaluate(outFromUnder, undefined, { timeout: LIVE_SPOT_TIMEOUT_MS })
+      .catch(() => undefined);
     const box = await target.boundingBox({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => null);
     const view = await page.evaluate(seenPart).catch(() => null);
     return box && view ? { box, view } : null;

@@ -472,6 +472,23 @@ describe("什么时候开新的一轮", () => {
     expect(at.state().rounds.at(-1)).toMatchObject({ sha: at.head, state: "undecided" });
   });
 
+  it.each([
+    "main-iphone-turns.mjs",
+    "main-iphone-claim.mjs",
+    "main-iphone-locate.mjs",
+    "main-iphone-settle.mjs",
+    "main-iphone-state.mjs",
+    "mac-queue.mjs",
+  ])("只改了派机器、认领、定位或登记的 %s，测到一半的这轮接着测，测完的份不作废", async (file) => {
+    const at = world({ parts: [[a], [b]] });
+    await built(at);
+    await at.finish(await at.take(), passed([a]));
+    const newer = at.commit(`scripts/ci/${file}`, "2");
+    expect(await at.take({ head: newer })).toMatchObject({ id: "part-2" });
+    expect(at.round().head).toBe(at.head);
+    expect(at.plans).toHaveLength(1);
+  });
+
   it("每晚那次总是从头开一轮，旧的那轮还在跑的份交回来也不算进新的一轮", async () => {
     const at = world({ parts: [[a], [b]] });
     await built(at);
