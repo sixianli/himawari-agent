@@ -163,6 +163,7 @@ extension M {
         case "JUDGMENT_MODEL_MISSING": return text("模型列表里找不到用来判断的模型", ja: "判断に使うモデルがモデル一覧にありません", en: "The model used for these checks isn't in the model list")
         case "JUDGMENT_NOT_SENT": return text("内容含密钥，没有发出去", ja: "内容に鍵が含まれるため送信しませんでした", en: "Not sent because the content contains a key")
         case "JUDGMENT_ANSWER_INVALID": return text("连着三次没给出能用的答案", ja: "3 回続けて使える答えが返りませんでした", en: "No usable answer, three times in a row")
+        case "MODEL_SERVICE_QUOTA_EXCEEDED": return text("模型供应商说额度用完了，要去它那里充值或调高花费上限", ja: "モデルの提供元が枠を使い切ったと言っています。チャージするか利用上限を上げてください", en: "The model provider says the quota is used up. Add credit or raise the spend limit there")
         case "MODEL_SERVICE_REFUSED": return text("模型服务拒绝了请求", ja: "モデルサービスがリクエストを拒否しました", en: "The model service refused the request")
         default:
             if code.hasPrefix("MODEL_SERVICE_REFUSED_"), let status = Int(code.dropFirst("MODEL_SERVICE_REFUSED_".count)) {
