@@ -130,6 +130,7 @@ async function dialed(number: string) {
 const seconds = (count: number) => new Uint8Array(count * PHONE_SOUND_RATE * 2);
 
 afterEach(async () => {
+  vi.useRealTimers();
   for (const server of servers.splice(0)) {
     server.closeAllConnections();
     server.close();
@@ -162,6 +163,7 @@ describe("[ADR-0402] the phone line, against what a real Asterisk answered", () 
   });
 
   it("knows when a line was heard to the end, and how much was heard when it is stopped", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
     const { asterisk, line, happened } = await dialed("bye");
     await vi.waitFor(() => expect(happened).toContain("picked up"));
     const first = line.play(seconds(2));
@@ -170,12 +172,9 @@ describe("[ADR-0402] the phone line, against what a real Asterisk answered", () 
     expect(Buffer.concat(asterisk.heard).byteLength).toBe(3 * PHONE_SOUND_RATE * 2);
     asterisk.played("1");
     expect(await first).toEqual({ part: 1, whole: true });
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    vi.advanceTimersByTime(250);
     line.stop();
-    const { part, whole } = await second;
-    expect(whole).toBe(false);
-    expect(part).toBeGreaterThan(0.1);
-    expect(part).toBeLessThan(0.6);
+    expect(await second).toEqual({ part: 0.25, whole: false });
     await vi.waitFor(() => expect(asterisk.told.at(-1)).toEqual({ command: "FLUSH_MEDIA" }));
   });
 
