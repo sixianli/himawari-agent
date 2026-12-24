@@ -9,6 +9,7 @@ import {
 } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
+  SqlitePersistenceError,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
@@ -343,6 +344,41 @@ describe("inbox", () => {
     for (let index = 0; index < 4; index += 1) await wired.inbox.submit(mail(`m-${index}`));
     const claim = await wired.worker?.claim();
     expect(claim?.entries).toHaveLength(3);
+  });
+
+  it("[I-261224-2kai] writes which database error stopped a look, not only that one did", async () => {
+    const { store, payloads, protector, clock } = await fixture();
+    const events: Record<string, string>[] = [];
+    const wired = productionInbox({
+      configuration: { ownerId: OWNER_ID, agentId: AGENT_ID } as never,
+      repository: {
+        inbox: () =>
+          ({
+            ...store,
+            claimBatch: async () => {
+              throw new SqlitePersistenceError(
+                "SQLITE_WORKER_OPERATION_FAILED",
+                "database is locked",
+                { workerCode: "SQLITE_BUSY_SNAPSHOT", operation: "inbox.claimBatch" },
+              );
+            },
+          }) as never,
+      },
+      payloads,
+      protector,
+      clock: () => clock.value,
+      delivery: recorder().delivery,
+      onDiagnostic: (event) => events.push(event),
+    });
+    wired.loop?.start();
+    await expect.poll(() => events).not.toHaveLength(0);
+    await wired.loop?.stop();
+    expect(events[0]).toEqual({
+      event: "inbox.loop_failed",
+      error: "SqlitePersistenceError",
+      code: "SQLITE_BUSY_SNAPSHOT",
+      operation: "inbox.claimBatch",
+    });
   });
 
   it("never mixes the owner's messages with outside events, and takes the owner's first", async () => {
@@ -781,5 +817,37 @@ describe("inbox", () => {
     await second;
     await loop.stop();
     expect(failures).toHaveLength(1);
+  });
+
+  it("[I-261224-2kai] looks again within seconds after a failed look, not at the next regular check, and waits longer each time it keeps failing", async () => {
+    vi.useFakeTimers();
+    try {
+      const failing = [true, true, false, true, false];
+      const looked: number[] = [];
+      const loop = new InboxLoop({
+        worker: {
+          claim: async () => {
+            looked.push(Date.now());
+            if (failing[looked.length - 1]) throw new Error("database is locked");
+            return undefined;
+          },
+          handle: async () => ({ status: "done", entryIds: [], result: "handled" }),
+        },
+        intervalMs: 60_000,
+        onFailure: () => undefined,
+      });
+      loop.start();
+      await vi.advanceTimersByTimeAsync(120_000);
+      await loop.stop();
+      const waited = looked.slice(1, 5).map((at, index) => at - (looked[index] ?? 0));
+      expect(waited).toHaveLength(4);
+      expect(waited[0]).toBeLessThanOrEqual(1_200);
+      expect(waited[1]).toBeGreaterThanOrEqual(2_000);
+      expect(waited[1]).toBeLessThanOrEqual(2_400);
+      expect(waited[2]).toBe(60_000);
+      expect(waited[3]).toBeLessThanOrEqual(1_200);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
