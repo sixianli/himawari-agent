@@ -50,6 +50,7 @@ import {
 import { startApnsCompanion } from "../fixtures/apns-companion.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
+const NIGHTS = { days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" };
 const OWNER_ID = createOwnerId("owner-proactive-production");
 const AGENT_ID = createAgentId("agent-proactive-production");
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
@@ -243,6 +244,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     const authorizationFailures: string[] = [];
     const proactive = new ProductionProactive({
       scope,
+      quietPeriods: async () => [NIGHTS],
       pending: repository.pendingAuthorizations(),
       configuration: {
         modelRef: MODEL_REF,
@@ -529,6 +531,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     });
     h.clock.advance(40 * 60_000);
     await h.proactive.tick();
+    expect((await h.overview()).quietHours).toEqual([NIGHTS]);
     expect((await h.overview()).decisions).toEqual([]);
     expect(h.prompts).toEqual([]);
     expect(await sources()).toMatchObject([

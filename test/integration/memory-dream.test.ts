@@ -394,6 +394,9 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
         trashed: 1,
         unsure: 0,
         stale: 0,
+        rulesChanged: 0,
+        rulesWaiting: 0,
+        rulesUnsure: 0,
       },
     ]);
     await loud.undo(thrown?.batchId ?? "");

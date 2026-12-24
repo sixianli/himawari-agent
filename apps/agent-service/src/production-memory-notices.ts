@@ -37,6 +37,9 @@ async function noticeFor(
     trashed: trashed.size,
     unsure: unsure.size,
     stale: stale.size,
+    rulesChanged: 0,
+    rulesWaiting: 0,
+    rulesUnsure: 0,
   };
   const shown =
     first.kind === "dream"

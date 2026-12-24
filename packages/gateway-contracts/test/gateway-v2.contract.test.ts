@@ -49,6 +49,29 @@ describe("Gateway v2 compatibility fixtures", () => {
   });
 });
 
+describe("[ADR-0374] Gateway v2 keeps taking what TestFlight builds on the phone still send", () => {
+  it("reads one start and end as the same quiet hours every day", () => {
+    const message = fixture("command", "quiet_hours.set", {
+      expectedVersion: "v1",
+      enabled: true,
+      start: "23:00",
+      end: "07:00",
+    });
+    expect(gatewayV2MessageSchema.parse(message)).toMatchObject({
+      payload: {
+        expectedVersion: "v1",
+        enabled: true,
+        periods: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }],
+      },
+    });
+  });
+
+  it.each(["undo", "confirm", "reconfirm"])("still reads the rule answer %s", (action) => {
+    const message = fixture("command", "memory.rule.respond", { target: "rule-1", action });
+    expect(gatewayV2MessageSchema.parse(message)).toMatchObject({ payload: { action } });
+  });
+});
+
 describe("Gateway v2 fail-closed validation", () => {
   it.each([
     ["unsupported schema", { ...messages[0], schemaVersion: "gateway.v3" }],
