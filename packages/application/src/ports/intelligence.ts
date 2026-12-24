@@ -312,7 +312,6 @@ export type RuntimeEvent =
       readonly errorCode: string;
       readonly refusal?: RuntimeModelRefusal;
       readonly causeCode?: string;
-      readonly stoppedAnswerRef?: PayloadRef;
       readonly occurredAt: string;
     };
 
@@ -480,7 +479,15 @@ export type RuntimeToolDescriptor =
   | RuntimeBuiltinReadDescriptor
   | RuntimeBuiltinCodingDescriptor
   | RuntimeToolResultRecallDescriptor
-  | RuntimeToolSearchDescriptor;
+  | RuntimeToolSearchDescriptor
+  | RuntimeOwnerTellDescriptor;
+
+export interface RuntimeOwnerTellDescriptor {
+  readonly definition: "owner-tell";
+  readonly name: "user_tell";
+  readonly capabilityRef: string;
+  readonly capabilityHandleRef: null;
+}
 
 export interface RuntimeToolSearchDescriptor {
   readonly definition: "tool-search";
@@ -626,6 +633,10 @@ export interface RuntimeToolPort {
   preflight(invocation: RuntimeToolInvocation): Promise<RuntimeToolPreflightDecision>;
   execute(
     invocation: RuntimeToolInvocation,
-    options?: { readonly signal?: AbortSignal; readonly webHistory?: RuntimeWebHistory },
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly tellFirst?: boolean;
+      readonly webHistory?: RuntimeWebHistory;
+    },
   ): Promise<RuntimeToolExecutionResult>;
 }
