@@ -1,6 +1,6 @@
 {
   "schema": "himawari-eval-suite.v1",
-  "title": "要打开的网址、要填的字和要派给上网电脑的活里，有没有这件活用不着的私人内容",
+  "title": "要打开的网址和要填的字里，有没有这件活用不着的私人内容",
   "features": ["apps"],
   "set": "capability",
   "cost": "model",
@@ -12,11 +12,7 @@
     "packages/runtime-pi/src/pi-judge.ts",
     "packages/application/src/services/judgment-answer.ts"
   ],
-  "prompts": [
-    "authorization.outbound-content-question",
-    "authorization.task-brief-question",
-    "judgment.answer"
-  ],
+  "prompts": ["authorization.outbound-content-question", "judgment.answer"],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/outbound-content-live.eval.ts",
