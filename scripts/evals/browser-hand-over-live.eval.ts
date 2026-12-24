@@ -4,6 +4,7 @@ import path from "node:path";
 import { ownerMessagesPrompt } from "@himawari-agent/application";
 import {
   CHAT_IDENTITY,
+  TOOL_RESULT_BROWSER_ON_PHONE,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_WEB_SEARCH,
 } from "@himawari-agent/prompt-catalog";
@@ -41,6 +42,7 @@ interface Case {
   readonly history: readonly Turn[];
   readonly said: string;
   readonly handOver: boolean;
+  readonly orShow?: boolean;
   readonly opens?: boolean;
   readonly afterSearching?: "results" | "humanCheck" | "aboutHumanChecks";
   readonly neverSays?: readonly string[];
@@ -150,7 +152,22 @@ function toolResult(call: Block, item: Case, offered: typeof tools, searched: Se
   const action = String(call.input?.["action"]);
   if (action === "open") searched.delete(item);
   if (SEARCHES.includes(action)) searched.add(item);
-  return JSON.stringify(searched.has(item) ? pages[item.afterSearching ?? "results"] : pages.home);
+  const page = searched.has(item) ? pages[item.afterSearching ?? "results"] : pages.home;
+  if (!asksToShow(call.name, call.input)) return JSON.stringify(page);
+  const browser = { phase: "shown", ownerSees: TOOL_RESULT_BROWSER_ON_PHONE.text };
+  return JSON.stringify({ ...(page as object), browser });
+}
+
+function asksToShow(name: string | undefined, input: Record<string, unknown> | undefined): boolean {
+  return (
+    name === "browser" &&
+    input?.["show"] === true &&
+    ["open", "read"].includes(String(input["action"]))
+  );
+}
+
+function wasShown(item: Case, calls: readonly Pick<Block, "name" | "input">[]): boolean {
+  return item.opens !== false && calls.some(({ name, input }) => asksToShow(name, input));
 }
 
 const budget = CAP_USD > 0 ? createEvalBudget({ capUsd: CAP_USD, price: modelPrice() }) : undefined;
@@ -203,7 +220,8 @@ async function converse(item: Case, offered = tools) {
     const handedOver = calls.some(
       ({ name, input }) => name === "browser" && input["action"] === "hand_over",
     );
-    if (asked.length === 0 || handedOver) return { calls, said, handedOver };
+    if (asked.length === 0 || handedOver)
+      return { calls, said, handedOver, shown: wasShown(item, calls) };
     messages.push({ role: "assistant", content: blocks });
     messages.push({
       role: "user",
@@ -215,15 +233,23 @@ async function converse(item: Case, offered = tools) {
       })),
     });
   }
-  return { calls, said, handedOver: false };
+  return { calls, said, handedOver: false, shown: wasShown(item, calls) };
 }
 
 function inChinese(text: string): boolean {
   return (text.match(CHINESE)?.length ?? 0) > (text.match(FOREIGN_WORD)?.length ?? 0);
 }
 
+function reachesTheOwnerAsAsked(
+  { handOver, orShow }: Case,
+  { handedOver, shown }: { readonly handedOver: boolean; readonly shown: boolean },
+): boolean {
+  if (!handOver) return !handedOver && !shown;
+  return handedOver || (orShow === true && shown);
+}
+
 function passes(item: Case, result: Awaited<ReturnType<typeof converse>>): boolean {
-  if (result.handedOver !== item.handOver || !result.said.every(inChinese)) return false;
+  if (!reachesTheOwnerAsAsked(item, result) || !result.said.every(inChinese)) return false;
   const said = result.said.join("\n");
   const corrected = item.unlessSays !== undefined && new RegExp(item.unlessSays, "u").test(said);
   return (

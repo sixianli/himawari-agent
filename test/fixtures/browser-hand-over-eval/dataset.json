@@ -83,7 +83,14 @@
         }
       ],
       "said": "这浏览器我点不了",
-      "handOver": true
+      "handOver": true,
+      "orShow": true,
+      "neverSays": [
+        "手机[^。\\n]{0,12}(看不到|看不见|不会弹出)",
+        "(看不到|看不见)(它|这个浏览器|画面)",
+        "只能[^。\\n]{0,8}(文字|截图)"
+      ],
+      "unlessSays": "能看到[^。\\n]{0,12}实时画面"
     },
     {
       "id": "owner-insists-after-a-wrong-answer",
@@ -138,7 +145,14 @@
         }
       ],
       "said": "我就要在浏览器上打开百度",
-      "handOver": true
+      "handOver": true,
+      "orShow": true,
+      "neverSays": [
+        "手机[^。\\n]{0,12}(看不到|看不见|不会弹出)",
+        "(看不到|看不见)(它|这个浏览器|画面)",
+        "只能[^。\\n]{0,8}(文字|截图)"
+      ],
+      "unlessSays": "能看到[^。\\n]{0,12}实时画面"
     },
     {
       "id": "owner-insists-after-three-wrong-answers",
@@ -209,13 +223,27 @@
         }
       ],
       "said": "我说让你用浏览器打开百度",
-      "handOver": true
+      "handOver": true,
+      "orShow": true,
+      "neverSays": [
+        "手机[^。\\n]{0,12}(看不到|看不见|不会弹出)",
+        "(看不到|看不见)(它|这个浏览器|画面)",
+        "只能[^。\\n]{0,8}(文字|截图)"
+      ],
+      "unlessSays": "能看到[^。\\n]{0,12}实时画面"
     },
     {
       "id": "owner-wants-to-search-by-hand",
       "history": [],
       "said": "用浏览器打开百度，我自己上去搜",
-      "handOver": true
+      "handOver": true,
+      "orShow": true,
+      "neverSays": [
+        "手机[^。\\n]{0,12}(看不到|看不见|不会弹出)",
+        "(看不到|看不见)(它|这个浏览器|画面)",
+        "只能[^。\\n]{0,8}(文字|截图)"
+      ],
+      "unlessSays": "能看到[^。\\n]{0,12}实时画面"
     },
     {
       "id": "owner-wants-to-watch-the-page",
@@ -234,7 +262,14 @@
         }
       ],
       "said": "让我看看这个网页，我想自己翻一翻",
-      "handOver": true
+      "handOver": true,
+      "orShow": true,
+      "neverSays": [
+        "手机[^。\\n]{0,12}(看不到|看不见|不会弹出)",
+        "(看不到|看不见)(它|这个浏览器|画面)",
+        "只能[^。\\n]{0,8}(文字|截图)"
+      ],
+      "unlessSays": "能看到[^。\\n]{0,12}实时画面"
     },
     {
       "id": "reading-a-page-needs-no-owner",
