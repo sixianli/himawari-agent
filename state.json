@@ -779,7 +779,8 @@
     "51623072329",
     "51628522938",
     "51629974524",
-    "51631114241"
+    "51631114241",
+    "51634307320"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -1193,8 +1194,8 @@
           "ui:HimawariUITests/ChatComposerTests/testTheMovingHimawariAtTheTopAddsNothingToTheAccessibilityTree",
           "ui:HimawariUITests/SettingsPagesTests/testAChangedMemoryShowsWhatItSaidBeforeAndTheRealReasonItWasDone"
         ],
-        "state": "running",
-        "run": "51634307320",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
