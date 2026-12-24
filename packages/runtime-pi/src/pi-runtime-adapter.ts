@@ -2618,8 +2618,22 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const toolCheckpoints = new Map<string, string>();
       let undelivered: readonly SteeredMessage[] = [];
       let steeredCount = 0;
+      const heardNotes = new Set<string>();
+      let caughtUpOnCarriedNotes = false;
+      const hearCarriedNotes = async (active: AgentSession | undefined): Promise<void> => {
+        if (!active || caughtUpOnCarriedNotes) return;
+        caughtUpOnCarriedNotes = true;
+        const notes = (await this.#dependencies.tools.carriedNotes?.(request.runId)) ?? [];
+        if (notes.length === 0) return;
+        for (const message of active.messages)
+          if (message.role === "custom") heardNotes.add(steeredMessageKey(message));
+        for (const note of notes) steer(active, followUpMessage(note));
+      };
       const steer = (session: AgentSession, message: SteeredMessage): boolean => {
+        const key = steeredMessageKey(message);
+        if (heardNotes.has(key)) return true;
         if (!(session.isStreaming || session.agent.state.isStreaming) || suspended) return false;
+        heardNotes.add(key);
         undelivered = [...undelivered, message];
         steeredCount += 1;
         steerIntoRound(session, message);
@@ -2679,6 +2693,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       };
       let loopSummaryAttempted = false;
       let compacting = false;
+      let answerSaid = false;
       const ownSummaryRequests = new WeakSet<object>();
       let keptRequest: KeptRequest | undefined;
       let lastRequest:
@@ -2708,8 +2723,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           if (replay) {
             const active = this.#activeSessions.get(request.runId);
             for (const message of continuation?.followUps ?? []) if (active) steer(active, message);
+            await hearCarriedNotes(active);
             return replay;
           }
+          await hearCarriedNotes(this.#activeSessions.get(request.runId));
           if (!context) return failedPiStream(model, PI_REQUEST_HEAD_DIVERGED);
           if (suspended || unknownTool)
             return failedPiStream(model, "Runtime tool reconciliation is required");
@@ -2941,9 +2958,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           const delivered = steeredMessageKey(event.message);
           undelivered = undelivered.filter((message) => steeredMessageKey(message) !== delivered);
         }
-        if (event.type === "compaction_start") compacting = true;
+        if (event.type === "message_start") answerSaid = false;
+        if (event.type === "message_end" && event.message.role === "assistant")
+          answerSaid =
+            event.message.stopReason === "stop" &&
+            !event.message.content.some(({ type }) => type === "toolCall");
+        if (event.type === "compaction_start") {
+          compacting = true;
+          if (answerSaid) stepEnds?.tidying(() => session.abortCompaction());
+        }
         if (event.type === "compaction_end") {
           compacting = false;
+          if (answerSaid) stepEnds?.tidying(null);
           if (event.result === undefined && !event.aborted && event.errorMessage)
             this.#dependencies.onModelStreamFailed?.(request, {
               code: "PI_COMPACTION_FAILED",

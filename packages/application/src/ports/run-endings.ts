@@ -45,7 +45,7 @@ export interface RunEndingTalk {
 }
 
 export interface RunEndingWait {
-  readonly kind: "reminder" | "schedule" | "condition" | "subthread" | "command";
+  readonly kind: "reminder" | "schedule" | "condition" | "subthread" | "command" | "job";
   readonly title: string;
 }
 

@@ -26,6 +26,9 @@ import type { ProductionSubthreads, SubthreadTask } from "./production-subthread
 
 type RunId = RuntimeRequest["runId"];
 type ThreadId = NonNullable<RuntimeRequest["threadId"]>;
+type OwnerMessage = Awaited<
+  ReturnType<OwnerWordsDependencies["threads"]["readCommittedMessagesByIds"]>
+>[number];
 
 const EARLIER_MESSAGES = 6;
 const MAXIMUM_WORDS_BYTES = 6_000;
@@ -36,7 +39,7 @@ export interface RunEndingContextOptions {
   readonly source: Pick<RunExecutionSourcePort, "read">;
   readonly inboxRuns: Pick<InboxRunRegistry, "get">;
   readonly subthreads: Pick<ProductionSubthreads, "taskOf" | "tasksReportedIn" | "waitingFor">;
-  readonly threads: Pick<ThreadRepositoryPort, "listRuns" | "readMain">;
+  readonly threads: Pick<ThreadRepositoryPort, "listRoundsInBackground" | "listRuns" | "readMain">;
   readonly account: (runId: RunId) => Promise<Pick<RunAccount, "steps">>;
   readonly reminders: () => Promise<readonly { readonly text: string }[]>;
   readonly commands: (threadId: string) => readonly RunEndingWait[];
@@ -55,7 +58,7 @@ export class ProductionRunEndingContext {
     const threadId = source.threadId as ThreadId;
     const asked = await this.#asked(source, threadId);
     return asked && asked.ask.length > 0
-      ? { ...asked, waiting: await this.#waiting(threadId) }
+      ? { ...asked, waiting: await this.#waiting(threadId, runId) }
       : undefined;
   }
 
@@ -98,20 +101,8 @@ export class ProductionRunEndingContext {
   ): Promise<Omit<RunEndingContext, "waiting"> | undefined> {
     const { ownerId, agentId, threads } = this.#options.words;
     const current = await startingMessage(this.#options.words, source);
-    if (!current || current.internal === true) return undefined;
-    const foldedIds = (
-      (await threads.readFoldedOwnerMessages?.({ ownerId, agentId, runId: source.runId })) ?? []
-    ).map(({ messageId }) => messageId);
-    const folded =
-      foldedIds.length === 0
-        ? []
-        : await threads.readCommittedMessagesByIds({
-            ownerId,
-            agentId,
-            threadId,
-            messageIds: foldedIds,
-          });
-    const asked = [current, ...folded].toSorted((left, right) => left.sequence - right.sequence);
+    if (!current || (current.internal === true && !source.retryOf)) return undefined;
+    const asked = await this.#heard(source.runId, threadId);
     const own = new Set(asked.map(({ id }) => id));
     const first = asked[0]?.sequence ?? current.sequence;
     const window = await threads.listMessages(
@@ -135,12 +126,44 @@ export class ProductionRunEndingContext {
       const text = await this.#visible(message);
       if (text) before.push({ from: message.role === "owner" ? "user" : "himawari", text });
     }
-    const ask: string[] = [];
-    for (const message of asked) {
+    return { before, ask: await this.#wordsOf(asked), earlierSteps: [] };
+  }
+
+  async #heard(runId: RunId, threadId: ThreadId): Promise<readonly OwnerMessage[]> {
+    const { ownerId, agentId, threads } = this.#options.words;
+    const said = await threads.readRunOwnerMessages({ ownerId, agentId, runId });
+    if (said.length === 0) return [];
+    const heard = await threads.readCommittedMessagesByIds({
+      ownerId,
+      agentId,
+      threadId,
+      messageIds: said.map(({ messageId }) => messageId),
+    });
+    return heard.toSorted((left, right) => left.sequence - right.sequence);
+  }
+
+  async #wordsOf(messages: readonly OwnerMessage[]): Promise<readonly string[]> {
+    const words: string[] = [];
+    for (const message of messages) {
       const text = await this.#visible(message);
-      if (text) ask.push(text);
+      if (text) words.push(text);
     }
-    return { before, ask, earlierSteps: [] };
+    return words;
+  }
+
+  async #jobs(threadId: ThreadId, own: RunId): Promise<readonly RunEndingWait[]> {
+    const { ownerId, agentId } = this.#options.words;
+    const jobs: RunEndingWait[] = [];
+    for (const { runId } of await this.#options.threads.listRoundsInBackground(
+      ownerId,
+      agentId,
+      threadId,
+    )) {
+      if (runId === own) continue;
+      const words = await this.#wordsOf(await this.#heard(runId, threadId));
+      if (words.length > 0) jobs.push({ kind: "job", title: words.join("\n") });
+    }
+    return jobs;
   }
 
   async #stepsOf(tasks: readonly SubthreadTask[]): Promise<readonly RunStep[]> {
@@ -154,13 +177,14 @@ export class ProductionRunEndingContext {
     return steps;
   }
 
-  async #waiting(threadId: ThreadId): Promise<readonly RunEndingWait[]> {
+  async #waiting(threadId: ThreadId, own: RunId): Promise<readonly RunEndingWait[]> {
     const { ownerId, agentId } = this.#options.words;
     const main = await this.#options.threads.readMain(ownerId, agentId);
     const reminders = main === threadId ? await this.#options.reminders() : [];
     return [
       ...reminders.map(({ text }) => ({ kind: "reminder" as const, title: text })),
       ...(await this.#options.subthreads.waitingFor(threadId)),
+      ...(await this.#jobs(threadId, own)),
       ...this.#options.commands(threadId),
     ].map(({ kind, title }) => ({ kind, title: clipped(title) }));
   }

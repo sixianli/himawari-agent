@@ -745,7 +745,8 @@ export type ProductionRuntimeSandbox = Omit<SandboxAdmission, "prepare"> & {
 
 export interface ProductionRuntimeToolsOptions {
   readonly timeZone: OwnerTimeZoneReader;
-  readonly steering?: Pick<ProductionOwnerSteering, "subscribe" | "follow">;
+  readonly steering?: Pick<ProductionOwnerSteering, "subscribe" | "follow"> &
+    Partial<Pick<ProductionOwnerSteering, "carriedNotes">>;
   readonly completeSandboxToolResult?: (
     input: { runId: string; invocationId: string },
     delivery: SandboxToolDelivery,
@@ -832,6 +833,7 @@ export interface ProductionRuntimeToolsOptions {
 const NO_ONE_WAITING: RuntimeStepEnd = Object.freeze({
   take: async () => [],
   answering: () => undefined,
+  tidying: () => undefined,
   close: () => undefined,
 });
 
@@ -864,6 +866,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     listener: (note: RuntimeSteerNote) => boolean,
   ): () => void {
     return this.#options.steering?.subscribe(runId, listener) ?? (() => undefined);
+  }
+
+  async carriedNotes(runId: RuntimeRequest["runId"]): Promise<readonly RuntimeSteerNote[]> {
+    return (await this.#options.steering?.carriedNotes?.(runId)) ?? [];
   }
 
   followStepEnds(runId: RuntimeRequest["runId"]): RuntimeStepEnd {
