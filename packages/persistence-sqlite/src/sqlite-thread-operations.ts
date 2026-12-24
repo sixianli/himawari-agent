@@ -297,6 +297,10 @@ export class SqliteThreadOperations {
         const input = payload as { ownerId: OwnerId; agentId: AgentId; threadId: ThreadId };
         return this.readIdleHead(input.ownerId, input.agentId, input.threadId);
       }
+      case "thread.readRuntimeHistoryBefore": {
+        const input = payload as { ownerId: OwnerId; agentId: AgentId; runId: RunId };
+        return this.readHistoryBefore(input.ownerId, input.agentId, input.runId);
+      }
       case "thread.readContextSnapshot":
         return this.readContextSnapshot((payload as { query: ThreadContextSnapshotQuery }).query);
       case "thread.readRunExecutionSource": {
@@ -2375,6 +2379,22 @@ export class SqliteThreadOperations {
   ): ThreadContextSnapshot["runtimeHistory"] {
     const newest = this.readNewestHead(ownerId, agentId, threadId, Number.MAX_SAFE_INTEGER);
     return newest?.stopped ? undefined : newest?.history;
+  }
+
+  private readHistoryBefore(
+    ownerId: OwnerId,
+    agentId: AgentId,
+    runId: RunId,
+  ): ThreadContextSnapshot["runtimeHistory"] {
+    const turn = this.database
+      .prepare(
+        `SELECT thread_id AS threadId, turn_index AS turnIndex FROM turns
+        WHERE owner_id = ? AND agent_id = ? AND run_id = ?`,
+      )
+      .get(ownerId, agentId, runId) as { threadId: ThreadId; turnIndex: number } | undefined;
+    const thread = turn && this.read(ownerId, agentId, turn.threadId);
+    if (!turn || !thread) return undefined;
+    return this.readNativeHistory(ownerId, agentId, thread, turn.turnIndex - 1, new Set());
   }
 
   private readNewestHead(

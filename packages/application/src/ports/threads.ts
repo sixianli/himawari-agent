@@ -442,6 +442,11 @@ export interface ThreadRepositoryPort {
     agentId: AgentId,
     threadId: ThreadId,
   ): Promise<ThreadContextSnapshot["runtimeHistory"]>;
+  readRuntimeHistoryBefore(
+    ownerId: OwnerId,
+    agentId: AgentId,
+    runId: RunId,
+  ): Promise<ThreadContextSnapshot["runtimeHistory"]>;
   readCommittedMessagesByIds(
     query: ThreadCommittedMessagesByIdsQuery,
   ): Promise<readonly ProductThreadMessage[]>;

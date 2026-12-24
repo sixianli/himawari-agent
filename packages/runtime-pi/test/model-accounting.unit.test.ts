@@ -307,7 +307,7 @@ describe("model stream admission and uncertain accounting", () => {
     },
   );
   it.each(["input", "output", "cacheRead", "cacheWrite", "missing-usage"])(
-    "does not turn invalid usage %s into a free successful response",
+    "[ADR-0405] books an estimate for invalid usage %s, never a free successful response",
     async (field) => {
       const f = fixture();
       f.original.mockImplementation(() => {
@@ -319,10 +319,9 @@ describe("model stream admission and uncertain accounting", () => {
         return stream;
       });
       failure(await f.run());
-      expect(f.permit.settle).not.toHaveBeenCalled();
-      expect(f.permit.markUnknown).toHaveBeenCalledExactlyOnceWith(
-        field === "missing-usage" ? "transport_unresolved" : "provider_unresolved",
-      );
+      expect(f.permit.settle).toHaveBeenCalledOnce();
+      expect(f.permit.settle.mock.calls[0]?.[0]?.inputTokens).toBeGreaterThan(0);
+      expect(f.permit.markUnknown).not.toHaveBeenCalled();
     },
   );
   it.each([false, true])(
@@ -379,7 +378,7 @@ describe("model stream admission and uncertain accounting", () => {
     },
   );
   it.each(["throws", "no-terminal", "provider-error"])(
-    "records an unresolved provider outcome (%s)",
+    "[ADR-0405] books an estimate for a call the provider broke off (%s), so the round can still be resumed",
     async (kind) => {
       const f = fixture();
       f.original.mockImplementation(() => {
@@ -395,10 +394,9 @@ describe("model stream admission and uncertain accounting", () => {
         return stream;
       });
       failure(await f.run());
-      expect(f.permit.markUnknown).toHaveBeenCalledExactlyOnceWith(
-        kind === "provider-error" ? "provider_unresolved" : "transport_unresolved",
-      );
-      expect(f.permit.settle).not.toHaveBeenCalled();
+      expect(f.permit.settle).toHaveBeenCalledOnce();
+      expect(f.permit.settle.mock.calls[0]?.[0]?.inputTokens).toBeGreaterThan(0);
+      expect(f.permit.markUnknown).not.toHaveBeenCalled();
       expect(f.permit.releaseReserved).not.toHaveBeenCalled();
     },
   );

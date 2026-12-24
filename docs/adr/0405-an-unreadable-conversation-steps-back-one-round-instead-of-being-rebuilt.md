@@ -6,12 +6,12 @@ approved_version: "570d5cf001b3"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr5WSDx6zjVc2jFyssbN6FLh"
 approved_at: "2026-12-24T02:10:30Z"
 approved_choice: "同意，照 ADR 0405 改"
-implementation: not_started
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: ""
 date: "2026-12-24"
-covers: ""
+covers: "packages/application/src/services/run-retry.ts, packages/application/src/services/context-projection-service.ts, packages/runtime-pi/src/rebuilt-history.ts, scripts/operations/prep-time-gate.mjs"
 verified_at: da5a1d9e3bfa1229ffac04734a0ea0e04795f972
 ---
 
@@ -49,8 +49,8 @@ ChatGPT 遇到这种情况怎么做，没有找到官方说明。这里和 Claud
 
 ## 前提
 
-1. 现在不分原因。`packages/application/src/services/run-coordinator.ts` 里 `retryable` 只看这一轮失败了、没动过工具、是第一遍，然后带上 `historyFallback: "thread_messages"` 再跑。
-2. 再跑时整段丢掉。`packages/application/src/services/context-projection-service.ts` 的 `withoutRuntimeHistory` 去掉存下的对话，只留问答原文。
+1. 方案写下时不分原因。[当时的 run-coordinator.ts](https://github.com/sixianli/himawari-agent/blob/eab01f37c/packages/application/src/services/run-coordinator.ts) 里 `retryable` 只看这一轮失败了、没动过工具、是第一遍，然后带上 `historyFallback: "thread_messages"` 再跑。
+2. 再跑时整段丢掉。[当时的 context-projection-service.ts](https://github.com/sixianli/himawari-agent/blob/eab01f37c/packages/application/src/services/context-projection-service.ts) 去掉存下的对话，只留问答原文。
 3. 每一轮都各自存了一份“到这一轮为止的对话”，旧的不删改，能按轮取（`packages/application/src/ports/run-payload-artifacts.ts` 的 `conversationHead`；[ADR 0329](0329-one-append-only-conversation-record-and-run-logs-expire.md)）。
 4. 读出一份对话时，程序知道它包含了哪几轮；没包含的轮会用问答原文补在后面（`context-projection-service.ts` 的 `readHistory` 用 `coveredRunIds` 排除已包含的）。所以退一轮不用新的存储，也不会漏掉你说过的话。
 5. 服务方忙时，请求层已经自动重发 2 次（[ADR 0297](0297-how-model-calls-work.md#retry)）。
@@ -76,11 +76,11 @@ ChatGPT 遇到这种情况怎么做，没有找到官方说明。这里和 Claud
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 编码 PR 接着这份方案开，由同一条线程做 | 2027-01-07 |
-| 2 | 没做 | 同上 | 2027-01-07 |
-| 3 | 没做 | 同上 | 2027-01-07 |
-| 4 | 没做 | 同上 | 2027-01-07 |
-| 5 | 没做 | 同上；早上的检查加在 `scripts/operations/prep-time-gate.mjs` | 2027-01-07 |
+| 1 | 已做 | `test/integration/unreadable-conversation.test.ts`「answers from the round before the unreadable one, with the unreadable round's own words added」 | |
+| 2 | 已做 | `test/integration/unreadable-conversation.test.ts`「leaves out the latest round's record when the provider refuses the conversation: %s」 | |
+| 3 | 已做 | `test/integration/model-call-refused-retry.test.ts`「[ADR-0405] sends the same bytes once more when the line dropped mid-answer, books the dropped call and leaves the run resumable」 | |
+| 4 | 已做 | `test/integration/unreadable-conversation.test.ts`「rebuilds from the newest words within the limit when no round can be read, and says where the rest is」 | |
+| 5 | 已做 | `test/tooling/prep-time-gate.test.mjs`「[ADR-0405] 前一天有一轮的对话读不回、退了一轮，就红，说清是哪一轮；不受别的上限何时生效影响」 | |
 
 <a id="options"></a>
 

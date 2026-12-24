@@ -111,14 +111,41 @@ export function judgeFirstWords(phases, targets, now) {
   return { lines, failed };
 }
 
+export function judgeConversations(phases, targets, now) {
+  const { conversationWindowHours: hours } = targets;
+  if (!Number.isFinite(hours)) throw new Error("CONVERSATION_WINDOW_INVALID");
+  const recent = phases.filter(({ created_at }) => Date.parse(created_at) >= now - hours * HOUR_MS);
+  const steppedBack = recent.filter(({ conversation_recoveries }) => conversation_recoveries > 0);
+  return {
+    failed: steppedBack.length > 0,
+    lines:
+      steppedBack.length === 0
+        ? [`CONVERSATION_OK 最近 ${hours} 小时 ${recent.length} 轮，对话都读得回`]
+        : [
+            ...steppedBack.map(
+              ({ id, created_at }) =>
+                `CONVERSATION_STEPPED_BACK ${id}（${created_at}）：上一份对话用不了，退回更早的一轮接着答`,
+            ),
+            `CONVERSATION_STEPPED_BACK 共 ${steppedBack.length} 轮：用运维命令 run-trace 看这几轮的 runtime.history_recovered（原因和内部错误码），查根因；和 I-261223-y4bh 同类就在它的事故文件里次数加一，再认领这次失败`,
+          ],
+  };
+}
+
 function main(file, targetsFile) {
   const targets = JSON.parse(readFileSync(targetsFile, "utf8"));
   const phases = phasesFrom(readFileSync(file, "utf8"));
   const now = Date.now();
   const results = judge(phases, targets, now);
   const firstWords = judgeFirstWords(phases, targets, now);
-  for (const line of [...report(results), ...firstWords.lines]) console.log(line);
-  if (firstWords.failed || results.some(({ verdict }) => verdict === "slow")) process.exitCode = 1;
+  const conversations = judgeConversations(phases, targets, now);
+  for (const line of [...report(results), ...firstWords.lines, ...conversations.lines])
+    console.log(line);
+  if (
+    firstWords.failed ||
+    conversations.failed ||
+    results.some(({ verdict }) => verdict === "slow")
+  )
+    process.exitCode = 1;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

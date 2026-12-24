@@ -212,6 +212,16 @@ export const CHAT_TURN_ABORTED = fixedPrompt({
   text: "<turn_aborted>用户打断了上一轮。有些工具可能只执行了一部分：以记录下来的工具结果为准，结果不明的效果先核实再说。处理用户的新请求；只有用户要求时才继续之前的工作。</turn_aborted>",
 });
 
+export const CHAT_EARLIER_TALK_LEFT_OUT = fixedPrompt({
+  id: "chat.earlier-talk-left-out",
+  purpose:
+    "以前的完整对话记录一份都读不回、只能用问答原文重拼而且装不下全部时，放在重拼的历史最前面的说明（ADR 0405 决定 4）",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  text: "[Himawari 系统记录：下面只有最近的问答原文，没有当时用工具查到的内容；更早的对话没有附上。需要更早的内容时，用 conversation_search 搜当时的原话，用 conversation_open 打开前后文。]",
+});
+
 export const CHAT_TURN_ABORTED_LEGACY = fixedPrompt({
   id: "chat.turn-aborted.legacy",
   purpose: "从旧格式历史恢复被打断的轮次时追加的说明",

@@ -64,7 +64,7 @@ jobs:
           set -e
           grep -E '^OPS_(FROM|REFUSED|DONE)' ops.log || true
           exit "$status"
-      - name: 准备时间超过上限就红
+      - name: 准备时间超过上限、或者有一轮的对话读不回就红
         run: |
           set +e
           node scripts/operations/prep-time-gate.mjs ops.log 2>&1 | tee prep-time.log

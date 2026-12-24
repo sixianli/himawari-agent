@@ -1757,6 +1757,8 @@ export class SqliteDurableAdapters {
       readContextSnapshot: (query) => this.context.read("thread.readContextSnapshot", { query }),
       readLatestRuntimeHistory: (ownerId, agentId, threadId) =>
         this.context.read("thread.readLatestRuntimeHistory", { ownerId, agentId, threadId }),
+      readRuntimeHistoryBefore: (ownerId, agentId, runId) =>
+        this.context.read("thread.readRuntimeHistoryBefore", { ownerId, agentId, runId }),
       readCommittedMessagesByIds: (query) =>
         this.context.read("thread.readCommittedMessagesByIds", { query }),
       listRunAnswers: (query) => this.context.read("thread.listRunAnswers", { query }),

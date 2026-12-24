@@ -49,6 +49,7 @@ export type {
   RuntimeCompactionProposal,
   RuntimeContinuationPort,
   RuntimeEvent,
+  RuntimeHistoryRecovery,
   RuntimeMessageProgress,
   RuntimeProjection,
   RuntimeProjectionCompaction,
@@ -146,6 +147,7 @@ export {
   EGRESS_PLACEHOLDER_LEGEND,
   EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,
 } from "./services/egress-legend.js";
+export { failureCause } from "./services/failure-cause.js";
 export {
   judgmentOfEachSchema,
   judgmentSchema,

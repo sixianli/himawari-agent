@@ -14,8 +14,10 @@ import {
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import {
   contentBoundaries,
+  historyRecovered,
   loggableModelFailure,
   messageProgress,
+  modelFailureCause,
   modelFailureCode,
   type RuntimeToolCallProgress,
   toolCallProgress,
@@ -183,6 +185,8 @@ export class RemotePiRuntime implements AgentRuntimePort {
     let unsubscribe: (() => void) | undefined;
     try {
       const projection = await this.#dependencies.projection.resolveProjection(request);
+      const recovered = historyRecovered(request, projection, this.#dependencies.now());
+      if (recovered) yield recovered;
       const resumed = request.continuationRef
         ? continuationOf(
             await this.#dependencies.continuations.load(request, request.continuationRef),
@@ -396,7 +400,7 @@ export class RemotePiRuntime implements AgentRuntimePort {
     if (ending.kind === "failed") {
       const code = modelFailureCode(ending.errorMessage);
       this.#dependencies.onFailure?.(request, code, loggableModelFailure(ending.errorMessage));
-      return this.#failed(request, code);
+      return this.#failed(request, code, modelFailureCause(ending.errorMessage));
     }
     if (ending.kind === "unfinished") return this.#failed(request, "PI_FINAL_ANSWER_INCOMPLETE");
     const contentRef = await this.#dependencies.projection.captureFinalAnswer({
@@ -490,11 +494,16 @@ export class RemotePiRuntime implements AgentRuntimePort {
     };
   }
 
-  #failed(request: RuntimeRequest, errorCode: string): RuntimeEvent {
+  #failed(
+    request: RuntimeRequest,
+    errorCode: string,
+    cause: { readonly causeCode?: string } = {},
+  ): RuntimeEvent {
     return {
       type: "runtime.failed",
       runId: request.runId,
       errorCode,
+      ...cause,
       occurredAt: this.#dependencies.now(),
     };
   }
