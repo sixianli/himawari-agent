@@ -230,12 +230,6 @@
     "why": "系统 List 里同一行还有别的内容或按钮，系统默认样式会让点整行就触发这个动作（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariSenses/HealthDetailView.swift",
-    "code": "pressable-button",
-    "count": 2,
-    "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
-  },
-  {
     "file": "Sources/HimawariSenses/SenseDetailView.swift",
     "code": "pressable-button",
     "count": 2,
@@ -346,12 +340,6 @@
     "code": "page-skeleton",
     "count": 6,
     "why": "记忆页照 ADR 0374、0378 重写，合入后在 ADR 0385 的后续 PR 里换成 GroupedPage 并删掉这一条"
-  },
-  {
-    "file": "Sources/HimawariSenses/HealthDetailView.swift",
-    "code": "page-skeleton",
-    "count": 16,
-    "why": "健康页照 ADR 0380 重写，那个 PR 用 GroupedPage 时删掉这一条"
   },
   {
     "file": "Sources/HimawariSenses/SenseDetailView.swift",

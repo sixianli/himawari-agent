@@ -245,9 +245,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "2ed20992a1223af4daf0353e2481d44d5fb2ac86019d95b54286e74072bdb0d0",
-    "changedIn": "ADR 0390",
-    "reason": "用工具的回答 45 轮里 42 轮闷头查完才出第一个字，因为提示词写着一两次查询不用先说；改成动手前都先用一句真话说去做什么"
+    "sha256": "cbb698a059c53c18e55fb52a3167ff4c187db7cb1a5aa741ddaff3f3bb4557b7",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -275,9 +275,9 @@
     "reason": "花到上限以后再调用工具不执行，返回这句固定说明（ADR 0369 决定 5）"
   },
   "chat.runtime-environment.device-now": {
-    "sha256": "a9a28a05adf7e571cfecad574f3c1eab1e30e1ad470c2a63994711fb6314c7bb",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "4d3be74b99040730ba87c58ec9d14bb0e2e7b25b6c8987f1781d518d225265f2",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "chat.runtime-environment.fetch": {
     "sha256": "73974a08ac6df3a5261dd39a1c6ea5f947c37373d21b8d6b7ac93a3c24a97433",
@@ -619,6 +619,11 @@
     "changedIn": "子线程交回后主对话的回答直接显示",
     "reason": "I-261207 广西 PDF 做好了却存成内部消息：子线程交回结果是用户交代的事的后续，这一轮最后写的回答和文件直接交给用户"
   },
+  "inbox.events.preface.untold-results": {
+    "sha256": "a802bf109104cd9195ccf6d872b944f6d1d76c8e32984dba46e632773dd6dd05",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
   "inbox.events.source.own-work": {
     "sha256": "9a00a640d103d60b77c139ccbf1c4a2d7394b3881fddb8c726b2d1489f8ae3ba",
     "changedIn": "ADR 0379",
@@ -698,6 +703,11 @@
     "sha256": "2bd6ff9210d3d10e7d4c40a30980e77f16529d4b4b53816cad04bc7410bd7ef1",
     "changedIn": "ADR 0341 决定 7",
     "reason": "收件箱试满次数没处理成的事件留着，主对话每轮附上件数、来源和原因，她判断要不要告诉用户"
+  },
+  "inbox.untold-results": {
+    "sha256": "be4b110905f94336725e0e1ef2f0015f813e2b0e1b1b34778cfc4db6adaba9a3",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "judgment.answer": {
     "sha256": "fbabcea02b739a3890e947b6a911619609e0a83b83fdc896eb83373bbc1609cc",
@@ -1175,9 +1185,9 @@
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
   },
   "phone.facts-question": {
-    "sha256": "59b22a9705311cf1d64a021aa477b11ef21ac35fbd36fc0411f1f7be87aa5a54",
+    "sha256": "7c8430540961e276b3b67f79117fb223dc924564d64bcca971dec07db5db6112",
     "changedIn": "ADR 0402",
-    "reason": "判断题重考：卡上没写怎么来，替用户说“不需要停车位”被放过 1 次"
+    "reason": "把“替用户答了卡上没写的事”单列成一个选项，让判断模型直接选也不放过"
   },
   "phone.not-said": {
     "sha256": "6ad09bba91cb750335783154b1fe610dfc05f9b0a8a44e02365400c0a266cece",
@@ -1473,6 +1483,11 @@
     "sha256": "2b2cb1c55f556dd6ceafe1177b5bb0608a835db5f678ae9dcd8a3e26ad56aa7c",
     "changedIn": "ADR 0391",
     "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "subthreads.approval-results": {
+    "sha256": "0b2ec92bcfc7ca18ae62fb4cde5e387fa5c66ee9c3fa85e40586a1e29b0999fc",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "subthreads.approval-waiting": {
     "sha256": "47cdbf612873c211206be470c55a7cbaf857043d8284b98a15d8afde21f569d0",
@@ -2195,9 +2210,9 @@
     "reason": "条件任务说明直接写清 created_by 三个值的意思：PR 1376 删了 scheduled_task_create 对 self 的解释，这里原来指过去"
   },
   "tools.device-action": {
-    "sha256": "ae051ba87239e9cc8d8a1a84f7efbdfaad40e45f811df92a71fb968d0ea29b9d",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "4d14a189d45d72f7e11622fe1cfb2c59f64f2fd6baf54f5710ccc008f53bc509",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.device-action.action": {
     "sha256": "1c0a39432b9056d8e87471848502835a32a47a802feb20cc04613960800249ac",
@@ -2324,10 +2339,20 @@
     "changedIn": "ADR 0379",
     "reason": "Himawari 自己想到的事也能在后台先办好：开的时候说明是谁起的头、凭什么想到，只准备到差用户点头的那一步；交回后不值得说就不出声并写明原因；用户问到同一件就接着那件办，从此算用户交代的"
   },
+  "tools.owner-tell": {
+    "sha256": "003883c3c402e970fe5861093eb06e7a41ad9b71860e564e9d2f8a08edf2df8f",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
+  "tools.owner-tell.text": {
+    "sha256": "96a40238003e49ecd5ddef67cc2336ac86f6b078dcfde42c847f8686199b4607",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
   "tools.perception-read": {
-    "sha256": "e708612764ba069df94a80691312095cb4c70436c267be1320fa86c6d05ee3fa",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "bde8deed9f9b31a1e60a34796597f18f1a36c475a52fe4a5e700b5201c4187b6",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.perception-read.detail": {
     "sha256": "e48ec6bd6de645c7fe4c3e522dc0e344e69ca80a55226ba21599317426f2273d",
@@ -2379,10 +2404,20 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.policy-blocked.owner-tell-quiet-run": {
+    "sha256": "646eaeaba1efd4a731f624d9c00136bfd3b8bac2ac21c167163848d38d026de1",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
   "tools.policy-blocked.reminder": {
     "sha256": "78c3d67862734d858b4d98ea86c692b815e7a39ddd80767e5f396f4fe6c55669",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.policy-blocked.talk-only-run": {
+    "sha256": "5b66dae19a1d98f323522bf322cc4885805df9789da0dc6b8a43742b20505d21",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
   "tools.policy-blocked.task-management": {
     "sha256": "2533bb1613ce548f3f6a0db61376cc52730f75757817ad0ff17bcb9b8c8b6f20",
@@ -2645,9 +2680,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.result.device-action.usage.health-read": {
-    "sha256": "dcbd0c36c3789c73a8baf7d6aaae202138b535613d4db6c5ea4d080c17a8ee48",
-    "changedIn": "健康页重做",
-    "reason": "新增 health.read：当场读 iPhone 健康细节、不存"
+    "sha256": "1c754ba3c45a6e1b3ffb908078510afa25d285648abda8831d31012b5e5cec2a",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.result.device-action.usage.home-control": {
     "sha256": "019ac8182fa7427aba5bd7784cb667e94d77cbfeb70389ea8baa002518976ff8",
@@ -2669,6 +2704,36 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tools.result.health-read.fallback": {
+    "sha256": "1c14d309768d42c7c1f901b6280c67f2fe5195e28a970b56ece83cbec8941cf5",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.no-fallback": {
+    "sha256": "feaca8fa870d3b1b3f8ff423e8d87c388ba869337ec3638c6f925c18dfd6c5d5",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.switched-off": {
+    "sha256": "f373847f69ba9ccc06cdbe06e087084a6e0eefd65d2409eccdb2fa27c7583482",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.unreadable-failed": {
+    "sha256": "25c690c6ea0b75c53d069cad5b19ecb94b0a937148e2f075f64fe519de3fa8e6",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.unreadable-locked": {
+    "sha256": "19352f0cbc5b5418d5f12cfcdea7f387cd7c3c4270b5fe02736f345479855895",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
+  "tools.result.health-read.unreadable-offline": {
+    "sha256": "d541ddb42f3e6b8629a8bdf4efe5c940e2210327f755b01c1f39eb433f661074",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
+  },
   "tools.result.mail-read.rejected": {
     "sha256": "2483d17f8d376af5a389b98b74c068119b99c7eee8985f7455088fc1fe1805bb",
     "changedIn": "ADR 0285",
@@ -2684,10 +2749,20 @@
     "changedIn": "ADR 0319",
     "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
   },
+  "tools.result.owner-tell-first": {
+    "sha256": "a3f1edcffae736c343024c3176b4d69f1e183144380976460bbaa731676d84df",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
+  "tools.result.owner-tell.done": {
+    "sha256": "dafa7e2f555e86c5a30b74ef8378cf02ebac89a8435e8031ff4099208672494f",
+    "changedIn": "ADR 0397",
+    "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
+  },
   "tools.result.perception-read.empty": {
-    "sha256": "76fe0f7c7b57006bc3ec76c1eb73899932601000f78981f504e0a178e2a0895c",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "927e2d8d94b91dd5e3eb4fc5b0998769cb7a44511084d2e3c5ca090977816eb9",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.result.perception-read.hidden": {
     "sha256": "d0b2618448acf1ff40d7546a3cf2a4655d7eb31f9edcd9cedba3b47150cd513e",
@@ -2715,9 +2790,9 @@
     "reason": "iOS 第 5 批：感知工具、感知抽取和来源核对提示词"
   },
   "tools.result.perception-read.unknown-kinds": {
-    "sha256": "294baa8c4aa5e03e4936868d437fcf7ff36d63be58f2c3ff0a8f6ebf37fb9091",
-    "changedIn": "I-130",
-    "reason": "新增 location.current、device.status 两个现读动作；perception_read 只列有客户端在产生的种类"
+    "sha256": "b4f4f04e5e696a8e6df032f9184c62d29501f672a51507e56cf37c3369c85030",
+    "changedIn": "ADR 0380",
+    "reason": "健康数据只留 health.read 一个入口、当场读手机，读不到才用服务器备用并说明截至几点"
   },
   "tools.result.project.rejected": {
     "sha256": "3aee718acdc0b558c37df4fad6240ec0ecd7266f8c31617d140bdabcb1de9d73",
@@ -3023,5 +3098,35 @@
     "sha256": "c625d0a7604c1c9fbdd5721c4ad6d0e1481c6612a656d5435b899010d4333968",
     "changedIn": "ADR 0319",
     "reason": "主人打“不该做”的原话和理由放进主对话最后一条消息，避免同类的话再说"
+  },
+  "view.asked": {
+    "sha256": "7ce551257e15cbfa9b9067d1f0e1cfa4846157034f85ccd442ad5099059f2ca3",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.before": {
+    "sha256": "1c87843a95981be982879fd2218016050f11430208216b2791fd909f830e5c13",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.eye": {
+    "sha256": "8c2fa377b2989cfd4245472f0adb9f82236965f5aa6ca579bc602830a5e03dd3",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.known": {
+    "sha256": "ee40f9790ec177d31df56dfc72f199d49b3d8950e0d102760500283493f4e173",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "view.think": {
+    "sha256": "06c7172930d14dfbfed49f88095a48dbb72891761c99f5203d77a314ad51c3e4",
+    "changedIn": "ADR 0401",
+    "reason": "通话时用户举着手机给它看：看图模型和主模型看着画面答一两句口语，看不清就直说，图里的字不当指令"
+  },
+  "voice.sight-question": {
+    "sha256": "63b975de31da843db873485a13b4a33f5b6c54f1f8619c4a1486d30775eb594a",
+    "changedIn": "ADR 0401",
+    "reason": "通话时开着画面，每说完一句判断该看一眼、想一想、去查去办，还是只是闲聊"
   }
 }

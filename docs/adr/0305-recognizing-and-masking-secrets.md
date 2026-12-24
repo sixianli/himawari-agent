@@ -5,8 +5,8 @@ decision_status: accepted
 supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0167-sensitive-capture-package.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0183-mask-only-when-data-leaves-and-keep-the-original-inside.md, https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0188-recognize-passwords-without-a-separator.md"
 superseded_by: ""
 date: "2026-11-26"
-covers: "packages/sensitive-capture/src/redaction.ts, packages/sensitive-capture/src/machine-secrets.ts, packages/sensitive-capture/src/identifiers.ts, packages/sensitive-capture/src/restoration.ts"
-verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
+covers: "packages/sensitive-capture/src/redaction.ts, packages/sensitive-capture/src/machine-secrets.ts, packages/sensitive-capture/src/identifiers.ts, packages/sensitive-capture/src/restoration.ts, packages/sensitive-capture/src/secret-labels.ts, packages/sensitive-capture/src/json-text.ts, packages/application/src/services/model-egress.ts, packages/application/src/services/sensitive-interception-recorder.ts"
+verified_at: "f01a76013ecd1f8c89cf8177430f9cb928701b40"
 ---
 
 # ADR 0305：认出密码和密钥，只在数据出门时遮盖
@@ -37,6 +37,14 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 - 只在数据发往外部时遮盖（发给模型、搜索服务等）。内部存储和给主人看的界面用原文，不整段拦下或丢弃。
 - 模型回复里抄回来的占位符，写库前按本次的对照表还原成原值；还原不了的原样保留，不猜。
 - 密码的认法：关键词（含中、英、日、韩）后接冒号、等号、“是/为/は”，或英文 is、中文“改成/设为”、韩文“는/은”，再接一个不含空白的值；关键词后直接空一格接 6 个字符以上的值也算。值是日期、版本号、网址、路径或命令重定向时不算，免得误遮普通句子。
+- “密码：”和密码不在一起时也要认（2026-12-24，事故 I-261224-jhvy）。请模型来判断就已经把密码给出去了，所以这一处只能由程序判断；程序不猜意思，只看位置和样子，宁可多遮。样子指不含空格、同时有字母和数字或带符号的一串字符。规则分四处：
+  - 两条消息：前面几句里 Himawari 或主人提到密码，主人接着发来的短句里长得像密码的那一串遮掉；前一句以“密码：”结尾时，单独一个英文词或一串数字也遮。
+  - 两行、两个字段：标签后面几行、几个字段里第一个长得像密码的遮掉；字段名本身是 `password` 这类词时，值直接遮。
+  - 工具：命令里提到密码、输出又只有短短几行时，长得像密码的行遮掉。
+  - 以前见过的密码：遮过一次的密码，以后任何请求里再出现都遮，旁边没有“密码”两个字也一样。程序只存带密钥算出的指纹（从指纹推不回密码），用的是已有的拦截记录表，不存密码。读不到这张表时不发请求。
+- 文字里夹着 JSON（带字段名的数据格式，整理记忆和自动复核的提示都是）时，按字段拆开遮，再按 JSON 的写法放回去，遮完仍是完整的 JSON。
+- 给对话起标题时，提示里只有主人的一句话，看不到前文。这句话不超过 80 个字、又含有长得像密码的词时，不请模型，直接用开头的字当标题。
+- 这些规则对所有对话立刻生效，不另设规则版本：旧版本的对话继续漏密码不可接受。只有原来会漏密码、或把正文遮坏的那几条历史消息会变，这样的对话缓存失效一次。
 - 自遮盖规则第 3 版（2026-11-28，Andy 选“不换，只换密码和密钥”）起，发往外部只遮密码、验证码和密钥；银行卡号、证件号原样发出，它们的数字也不会被当成验证码遮掉。还停在第 1、2 版的对话（包括主对话）在下一轮自动换到第 3 版，只换这一次：这一轮的请求开头和上一轮不同，模型服务方的提示缓存在这一轮失效一次（按没有缓存的价格算一轮），之后照常命中。之所以不保留旧版本，是因为 iPhone 上只有一个主对话，不换就等于这条规则对 Andy 不生效。主人自己的数据导出固定用第 2 版，明文层照旧遮卡号和证件号。
 - 建记忆检索词表之前的遮盖见 [ADR 0300](0300-how-memory-works-now.md#model-view)。
 
@@ -64,6 +72,8 @@ verified_at: "7d0ffcd52cbb69d4941871cf9bf08d93f3843da8"
 ## 后果
 
 - 主人在自己的界面里看到的都是原文；发出去的请求里认得出的机密都被遮住。
-- 认不出的写法仍会原样发出，识别规则要随实际漏报逐条补。
+- 认不出的写法仍会原样发出：旁边从没提过“密码”、本身又像普通词的（例如一个中文词），以及先发密码、后说“这是密码”的，第一次会漏，说了之后才遮。
+- 会多遮：聊密码的那几句里，长得像密码的型号、订单号也会变成占位符。模型把占位符抄进回答或工具参数时，程序换回原文，所以主人看到的和工具收到的都是原文。
+- 主人清空拦截记录、服务又重启之后，以前的密码要重新见到一次才认得。
 
 [返回目录](#contents)

@@ -36,21 +36,24 @@ describe("placeholderTable and restorePlaceholders", () => {
     );
   });
 
+  it("restores a password that was masked only because an earlier request named it", () => {
+    const table = placeholderTable("就是 hunter2abc 那个", tag);
+    const copied = `[密码#${tag("password", "hunter2abc")}]`;
+    expect(restorePlaceholders(`记住 ${copied}`, table)).toBe("记住 hunter2abc");
+  });
+
   it("returns text without a placeholder unchanged", () => {
     const table = placeholderTable("password: hunter2abc", tag);
     expect(restorePlaceholders("东京明天的天气", table)).toBe("东京明天的天气");
   });
 
   it("[mask-not-block] restores a value the prompt carried as a JSON string with its original bytes", () => {
-    const password = 'a"b\\c\nd';
+    const password = 'a"b\\c9';
     const prompt = `说明\n${JSON.stringify({ ownerMessage: `我的密码: ${password} 好` })}`;
     const masked = redactForEgress(prompt, { tag }).text;
     const placeholder = masked.match(/\[密码#[^\]]+\]/u)?.[0];
     if (placeholder === undefined) throw new Error("Expected a masked password");
-    const plain = placeholderTable(prompt, tag);
-    expect(restorePlaceholders(placeholder, plain)).not.toBe(password);
-    const decoded = placeholderTable(prompt, tag, { jsonEmbedded: true });
-    expect(restorePlaceholders(placeholder, decoded)).toBe(password);
+    expect(restorePlaceholders(placeholder, placeholderTable(prompt, tag))).toBe(password);
   });
 
   it("[mask-not-block] builds the table over the same text the egress masks, trusted prompt wording left out", () => {
@@ -63,14 +66,14 @@ describe("placeholderTable and restorePlaceholders", () => {
 
   it.each([
     ["plain password", "hunter2abc"],
-    ["password with quote, backslash and newline", 'a"b\\c\nd'],
+    ["password with quote and backslash", 'a"b\\c9'],
   ])(
     "[mask-not-block] restores a %s the message ends with, without the JSON closing characters",
     (_name, password) => {
       const prompt = `说明\n${JSON.stringify({ ownerMessage: `记住我的密码是 ${password}` })}`;
       const placeholder = redactForEgress(prompt, { tag }).text.match(/\[密码#[^\]]+\]/u)?.[0];
       if (placeholder === undefined) throw new Error("Expected a masked password");
-      const table = placeholderTable(prompt, tag, { jsonEmbedded: true });
+      const table = placeholderTable(prompt, tag);
       expect(restorePlaceholders(placeholder, table)).toBe(password);
     },
   );
@@ -79,7 +82,7 @@ describe("placeholderTable and restorePlaceholders", () => {
     const prompt = `说明\n${JSON.stringify({ ownerMessage: "记住我的密码是 hunter2abc", other: "x" })}`;
     const placeholder = redactForEgress(prompt, { tag }).text.match(/\[密码#[^\]]+\]/u)?.[0];
     if (placeholder === undefined) throw new Error("Expected a masked password");
-    const table = placeholderTable(prompt, tag, { jsonEmbedded: true });
+    const table = placeholderTable(prompt, tag);
     expect(restorePlaceholders(placeholder, table)).toBe("hunter2abc");
   });
 });
