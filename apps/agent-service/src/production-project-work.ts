@@ -113,7 +113,7 @@ export interface ProjectApproval {
   readonly body: string;
 }
 
-interface ProjectOrder {
+export interface ProjectOrder {
   readonly title: string;
   readonly goal: string;
   readonly background: string;

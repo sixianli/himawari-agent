@@ -33,7 +33,7 @@ import {
   parseStoredMail,
 } from "./pack-mailbox.js";
 import { UniquePaths } from "./pack-names.js";
-import { listProjects, projectLines, projectsMarkdown } from "./pack-projects.js";
+import { listProjects, projectsMarkdown, projectText } from "./pack-projects.js";
 import {
   type PackReaderChat,
   type PackReaderEntry,
@@ -789,7 +789,14 @@ class DataPackBuild {
         ]),
       ].join("\n"),
     );
-    const projects = listProjects(this.#database, this.#options.scope, cleaned);
+    const projects = await listProjects(this.#database, this.#options.scope, {
+      shown: cleaned,
+      read: async (ref) => {
+        const stored = await this.#options.ports.readPayload(ref);
+        return stored === null ? null : JSON.parse(new TextDecoder().decode(stored.bytes));
+      },
+      missing: (name) => this.#report.missing(name, "原件已经不在服务器上了"),
+    });
     await this.#putText(
       `${directory}/data/projects.jsonl`,
       projects.map((project) => `${JSON.stringify(project)}\n`).join(""),
@@ -803,7 +810,7 @@ class DataPackBuild {
       projects: projects.toReversed().map(
         (project): PackReaderEntry => ({
           title: project.name,
-          text: projectLines(project).join("\n"),
+          text: projectText(project),
           at: project.createdAt,
           note: "",
         }),

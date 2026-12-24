@@ -183,17 +183,28 @@ export async function seedMail(
   }
 }
 
-export function seedProject(
+export async function seedProject(
   side: Side,
   name: string,
-  lines: readonly { readonly threadId: string; readonly matter: string }[],
-): void {
+  lines: readonly {
+    readonly threadId: string;
+    readonly matter: string;
+    readonly checks?: string;
+  }[],
+  order: {
+    readonly goal: string;
+    readonly background: string;
+    readonly avoid: string;
+    readonly requirements: readonly string[];
+  },
+  versionTitle: string,
+): Promise<void> {
   side.database
     .prepare(
       "INSERT INTO projects (id, owner_id, agent_id, name, created_at) VALUES (?, ?, ?, ?, ?)",
     )
     .run(`project-${name}`, side.ownerId, side.agentId, name, T0);
-  for (const { threadId, matter } of lines) {
+  for (const { threadId, matter, checks } of lines) {
     side.database
       .prepare(
         `INSERT INTO subthreads (thread_id, owner_id, agent_id, parent_thread_id, matter, open_key,
@@ -203,9 +214,46 @@ export function seedProject(
       .run(threadId, side.ownerId, side.agentId, matter, threadId, T0, T0);
     side.database
       .prepare(
-        `INSERT INTO project_lines (thread_id, project_id, owner_id, agent_id, created_at)
-        VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO project_lines (thread_id, project_id, owner_id, agent_id, created_at,
+          checks_thread_id)
+        VALUES (?, ?, ?, ?, ?, ?)`,
       )
-      .run(threadId, `project-${name}`, side.ownerId, side.agentId, T0);
+      .run(threadId, `project-${name}`, side.ownerId, side.agentId, T0, checks ?? null);
   }
+  const requirements = order.requirements.map((text, index) => ({ id: `r${index + 1}`, text }));
+  await putPayload(
+    side,
+    `project-order:${lines[0]?.threadId}`,
+    JSON.stringify({ title: name, ...order, requirements }),
+    "private",
+    "application/json",
+  );
+  side.database
+    .prepare(
+      `INSERT INTO project_orders (project_id, number, order_key, content_ref, budget_micros,
+        spent_before_micros, agreed_at)
+      VALUES (?, 1, ?, ?, 1000000, 0, ?)`,
+    )
+    .run(`project-${name}`, `order-${name}`, `project-order:${lines[0]?.threadId}`, T0);
+  await putPayload(
+    side,
+    `project-version-title:${lines[0]?.threadId}`,
+    JSON.stringify(versionTitle),
+    "private",
+    "application/json",
+  );
+  side.database
+    .prepare(
+      `INSERT INTO acceptance_checks (id, owner_id, agent_id, subject_kind, subject_id,
+        maker_run_id, requirements_ref, status, started_at, ended_at)
+      VALUES ('check', ?, ?, 'project_line', ?, 'run', 'round', 'finished', ?, ?)`,
+    )
+    .run(side.ownerId, side.agentId, lines[0]?.threadId, T0, T0);
+  side.database
+    .prepare(
+      `INSERT INTO project_versions (project_id, number, commit_id, check_id, line_thread_id,
+        title_ref, created_at)
+      VALUES (?, 1, 'abcdefa', 'check', ?, ?, ?)`,
+    )
+    .run(`project-${name}`, lines[0]?.threadId, `project-version-title:${lines[0]?.threadId}`, T0);
 }
