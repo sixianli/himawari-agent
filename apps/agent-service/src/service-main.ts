@@ -95,7 +95,6 @@ import {
   GOOGLE_OAUTH_CLIENT_SECRET_PURPOSE,
   initializeStateRoot,
   JsonFileConfigurationPort,
-  LineChatApp,
   type LocalOnnxEmbeddingRuntime,
   LocalSpeech,
   MacOsKeychainProviderSecretSource,
@@ -170,6 +169,7 @@ import { ProductionBrowserFiles } from "./production-browser-files.js";
 import { DurableBrowserMemory } from "./production-browser-memory.js";
 import { createConfiguredBrowserTools } from "./production-browser-tools.js";
 import { createProductionCapabilityReactivationVerifier } from "./production-capability-reactivation.js";
+import { productionChatAppAdapters } from "./production-chat-app-connections.js";
 import { ProductionChatDays } from "./production-chat-days.js";
 import { ProductionChatDeletionOffer } from "./production-chat-deletion-offer.js";
 import { chatFileInlineTokens } from "./production-chat-files.js";
@@ -4945,7 +4945,7 @@ export async function startTenantRuntime(
         ...(protector
           ? {
               chatApps: {
-                adapters: [new LineChatApp()],
+                adapters: productionChatAppAdapters(),
                 transcribe: (recording) => speech.transcribe(recording),
                 seal: createProactiveSeal({
                   payloads: repository.payloadStore(configuration.ownerId, configuration.agentId),

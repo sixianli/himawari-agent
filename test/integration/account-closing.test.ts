@@ -12,6 +12,10 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import { startClosedAccountRuntime } from "../../apps/agent-service/src/closed-account-runtime.ts";
 import {
+  ProductionChatAppConnections,
+  productionChatAppAdapters,
+} from "../../apps/agent-service/src/production-chat-app-connections.ts";
+import {
   agentId,
   authority,
   type Harness,
@@ -201,6 +205,43 @@ async function connectNotesApp(h: Harness) {
   });
 }
 
+async function connectLine(h: Harness) {
+  const scope = { ownerId, agentId };
+  let sealed = 0;
+  await new ProductionChatAppConnections({
+    scope,
+    adapters: productionChatAppAdapters(),
+    store: h.repository.chatApps(),
+    seal: createProactiveSeal({
+      payloads: h.repository.payloadStore(ownerId, agentId),
+      protector: h.protector,
+      ids: { next: (kind) => `${kind}:line-${++sealed}` },
+    }),
+    publicOrigin: h.origin,
+    now: () => NOW,
+  }).save(
+    "line",
+    "connected",
+    { account: { channelId: "1234567890" }, owner: "line-user", pairing: null },
+    NOW,
+  );
+}
+
+async function chatAppsOf(h: Harness) {
+  const repository = await SqliteProductStateRepository.open({
+    stateRoot: h.stateRoot,
+    databasePath: path.join(h.stateRoot, "data", "product.sqlite"),
+    minimumFreeBytes: 0,
+  });
+  try {
+    return (await repository.chatApps().listConnections({ ownerId, agentId })).map(
+      ({ app }) => app,
+    );
+  } finally {
+    await repository.close();
+  }
+}
+
 async function connectGmail(h: Harness) {
   const scope = { ownerId, agentId };
   let sealed = 0;
@@ -346,6 +387,26 @@ describe("[ADR-0375] closing the account", () => {
       .listConnections({ ownerId, agentId, source: "gmail" });
     await repository.close();
     expect(left).toEqual([]);
+  });
+
+  it("keeps LINE for someone who comes back, and forgets its keys once the seven days are over", async () => {
+    const { h, phone } = await stoppedHarness();
+    await connectLine(h);
+    await closeAccount(h, phone, true);
+    const closed = await startClosed(h, { checkMs: 20 });
+    expect(
+      (await closed.ask("POST", "/api/chat-apps/v1/line/webhook", { events: [] })).status,
+    ).toBe(410);
+    await closed.runtime.stop();
+    expect(await chatAppsOf(h)).toEqual(["line"]);
+
+    h.clock.set("2026-11-19T00:00:01.000Z");
+    const erasing = await startClosed(h, { checkMs: 20 });
+    await expect
+      .poll(async () => (await readAccountDeletion(h.stateRoot)).closing?.appsDisconnectedAt)
+      .toBe("2026-11-19T00:00:01.000Z");
+    await erasing.runtime.stop();
+    expect(await chatAppsOf(h)).toEqual([]);
   });
 
   it("stops waiting for an app that cannot be reached after a day", async () => {

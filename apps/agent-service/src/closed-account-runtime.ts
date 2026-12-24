@@ -22,6 +22,10 @@ import {
 } from "@himawari-agent/platform-node";
 import { createConfiguredAppConnections } from "./configured-app-connections.js";
 import { httpListener } from "./http-listener.js";
+import {
+  ProductionChatAppConnections,
+  productionChatAppAdapters,
+} from "./production-chat-app-connections.js";
 import { takeOverStateRoot } from "./state-root-takeover.js";
 
 export const CLOSED_ACCOUNT_CHECK_MS = 60_000;
@@ -62,6 +66,27 @@ async function signOutEveryDevice(
       now,
     });
   return devices.length;
+}
+
+async function disconnectChatApps(
+  repository: SqliteProductStateRepository,
+  input: ClosedAccountRuntimeInput,
+  signal: AbortSignal,
+): Promise<void> {
+  const { configuration, protector, ids, clock } = input;
+  const { ownerId, agentId } = configuration;
+  await new ProductionChatAppConnections({
+    scope: { ownerId, agentId },
+    adapters: productionChatAppAdapters(),
+    store: repository.chatApps(),
+    seal: createProactiveSeal({
+      payloads: repository.payloadStore(ownerId, agentId),
+      protector,
+      ids,
+    }),
+    publicOrigin: configuration.publicOrigin,
+    now: () => clock.now(),
+  }).disconnectAll(signal);
 }
 
 async function revokeGmail(
@@ -113,10 +138,12 @@ export async function startClosedAccountRuntime(
   });
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
+  const stopping = new AbortController();
   let checking: Promise<void> = Promise.resolve();
   let listener: ReturnType<typeof httpListener> | undefined;
   const stop = async () => {
     stopped = true;
+    stopping.abort();
     clearTimeout(timer);
     await listener?.close();
     await checking;
@@ -146,6 +173,7 @@ export async function startClosedAccountRuntime(
         onFailure: () => undefined,
         ...(input.fetch ? { fetch: input.fetch } : {}),
       });
+      await disconnectChatApps(repository, input, stopping.signal);
       return [...(await connections.revokeAll()), ...(await revokeGmail(repository, input))];
     };
     const check = async () => {
