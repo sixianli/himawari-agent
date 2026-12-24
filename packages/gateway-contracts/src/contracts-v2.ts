@@ -1060,20 +1060,6 @@ const actionEntrySchema = object({
   holdUntil: nullable(timestamp),
   undoneAt: nullable(timestamp),
   runId: machineString,
-  ask: nullable(codePointString(201)),
-  target: nullable(
-    object({
-      text: codePointString(2001),
-      before: nullable(codePointString(2001)),
-    }),
-  ),
-  basisNote: nullable(
-    object({
-      zh: codePointString(400),
-      en: codePointString(400),
-      ja: codePointString(400),
-    }),
-  ),
   file: nullable(
     object({
       fileId: machineString,

@@ -15,6 +15,7 @@ on:
           - scripts/evals/whole-projects-live.eval.ts
           - scripts/evals/proactive-live.eval.ts
           - scripts/evals/owner-rule-live.eval.ts
+          - scripts/evals/long-job-live.eval.ts
           - scripts/evals/proactive-prepare-live.eval.ts
           - scripts/evals/phone-call-live.eval.ts
           - scripts/evals/phone-judge-live.eval.ts
