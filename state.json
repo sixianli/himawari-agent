@@ -773,7 +773,8 @@
     "51615140985",
     "51617040476",
     "51617037321",
-    "51620389521"
+    "51620389521",
+    "51620392950"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -1071,8 +1072,8 @@
           "ui:HimawariUITests/SettingsPagesTests/testACleanCachePageHasNothingToAvoidAndOpensNoCause",
           "ui:HimawariUITests/SignInTests/testTheSetupCodePageWaitsForACodeBeforeItCanContinue"
         ],
-        "state": "running",
-        "run": "51620392950",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
