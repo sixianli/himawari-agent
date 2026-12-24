@@ -723,7 +723,7 @@ const { spawnSync } = require("node:child_process");
 const { readFileSync } = require("node:fs");
 const { DatabaseSync } = require("node:sqlite");
 const [database, home, runuser, user, magpie, wantedText] = process.argv.slice(2);
-const say = (name, value) => console.log(`OPS_GATEWAY_MODELS ${name} ${typeof value === "string" ? value : JSON.stringify(value)}`);
+const say = (name, value) => console.log(`OPS_MODEL_GATEWAY ${name} ${typeof value === "string" ? value : JSON.stringify(value)}`);
 const refuse = (code, detail) => {
   console.error(`OPS_REFUSED ${code}: ${detail}`);
   process.exit(70);

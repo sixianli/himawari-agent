@@ -3295,8 +3295,8 @@ console.log("key " + entry.key);
       JSON.parse(
         child.stdout
           .split("\n")
-          .find((text) => text.startsWith(`OPS_GATEWAY_MODELS ${stage} `))
-          .slice(`OPS_GATEWAY_MODELS ${stage} `.length),
+          .find((text) => text.startsWith(`OPS_MODEL_GATEWAY ${stage} `))
+          .slice(`OPS_MODEL_GATEWAY ${stage} `.length),
       );
 
     it("given nothing, only shows what the provider in use offers and holds back, never its key", () => {
