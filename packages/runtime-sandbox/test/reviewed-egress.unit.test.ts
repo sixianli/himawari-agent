@@ -353,6 +353,7 @@ describe("[ADR-0376] 电脑开出来的出口", () => {
       authority,
       review: judged(seen, "deny"),
       traffic: await EgressTrafficLog.open(path.join(state, "traffic.jsonl")),
+      github: async () => null,
       relay: { host: "models.example", handle: (_request, response) => response.end() },
     });
     cleanups.push(() => egress.close());

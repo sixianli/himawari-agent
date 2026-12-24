@@ -14,6 +14,7 @@ import type {
 import { isPublicEgressAddress } from "../public-egress-address.ts";
 import type { EgressReview, EgressSubmission } from "./egress-review.ts";
 import type { EgressRecorder } from "./egress-traffic.ts";
+import { GITHUB_REVIEWED_BYTES, type GithubAccessOf, githubDecision } from "./github-egress.ts";
 import type { ProjectLine } from "./project-line.ts";
 
 const PROXY_USER = "srt";
@@ -47,6 +48,7 @@ export interface ReviewedEgressOptions {
   readonly allows: (target: string) => boolean;
   readonly review: EgressReview;
   readonly traffic: EgressRecorder;
+  readonly github?: GithubAccessOf;
   readonly relay: EgressRelay | null;
   readonly lookup?: LookupFunction;
   readonly upstreamAuthorities?: string;
@@ -143,6 +145,12 @@ export async function submissionOf(
   };
 }
 
+async function openingOf(request: Request) {
+  const start = await firstBytes(request.body, GITHUB_REVIEWED_BYTES);
+  const opened = uncompressed(start.bytes, request.headers.get("content-encoding"));
+  return { bytes: opened, complete: !start.truncated };
+}
+
 const siteName = (host: string, port: number) =>
   `${host.toLowerCase().replace(/\.$/u, "")}${port === 443 || port === 80 ? "" : `:${port}`}`;
 
@@ -150,27 +158,48 @@ function reviewed({
   line,
   review,
   traffic,
-}: Pick<ReviewedEgressOptions, "line" | "review" | "traffic">): FilterRequestCallback {
+  github,
+}: Pick<ReviewedEgressOptions, "line" | "review" | "traffic" | "github">): FilterRequestCallback {
   return async (request, info) => {
     if (!info?.target || !info.scheme || info.requestTarget === undefined)
       return { action: "deny", status: 403, mark: "NOT_JUDGED", reason: REFUSAL.NOT_JUDGED };
     const { host, port } = info.target;
     const site = siteName(host, port);
+    const looking = LOOKING_ONLY.has(request.method);
     const allow = (submitted: boolean): RequestDecision => {
       traffic.visited({ host: site, submitted });
       return { action: "allow" };
     };
-    const refuse = (reason: keyof typeof REFUSAL): RequestDecision => {
+    const blocked = (reason: keyof typeof REFUSAL) =>
       traffic.blocked({
         host: site,
         method: request.method,
         path: info.requestTarget?.split("?", 1)[0] ?? null,
         reason,
       });
+    const refuse = (reason: keyof typeof REFUSAL): RequestDecision => {
+      blocked(reason);
       return { action: "deny", status: 403, mark: reason, reason: REFUSAL[reason] };
     };
-    if (LOOKING_ONLY.has(request.method))
-      return (await info.unshownBody?.()) ? refuse("BODY_NOT_SHOWN") : allow(false);
+    if (looking && (await info.unshownBody?.())) return refuse("BODY_NOT_SHOWN");
+    if (github && info.scheme === "https") {
+      const decision = await githubDecision(
+        line,
+        github,
+        {
+          method: request.method,
+          host,
+          path: info.requestTarget,
+          authorization: request.headers.get("authorization"),
+          opening: () => openingOf(request),
+        },
+        request.signal,
+      );
+      if (decision?.action === "allow") traffic.visited({ host: site, submitted: !looking });
+      else if (decision?.mark === "NOT_REACHED") blocked("NOT_JUDGED");
+      if (decision) return decision;
+    }
+    if (looking) return allow(false);
     const standard = port === (info.scheme === "https" ? 443 : 80);
     const url = `${info.scheme}://${host}${standard ? "" : `:${port}`}${info.requestTarget}`;
     const verdict = await review(await submissionOf(line, request, url), request.signal);

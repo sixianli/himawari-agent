@@ -65,6 +65,7 @@ import type {
   ProactiveStorePort,
   ProductMemoryStatePort,
   ProductStateRepositoryPort,
+  ProjectGithubStorePort,
   ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
@@ -730,6 +731,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   acceptance(): AcceptanceStorePort {
     return this.durable.acceptance();
+  }
+
+  projectGithub(): ProjectGithubStorePort {
+    return this.durable.projectGithub();
   }
 
   projects(): ProjectStorePort {

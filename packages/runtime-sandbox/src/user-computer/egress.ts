@@ -4,6 +4,7 @@ import { openNetworkEgress } from "../network-egress.ts";
 import type { EgressReview } from "./egress-review.ts";
 import type { EgressRecorder } from "./egress-traffic.ts";
 import type { ComputerFirewall } from "./firewall.ts";
+import type { GithubAccessOf } from "./github-egress.ts";
 import type { ProjectLine } from "./project-line.ts";
 import { type EgressRelay, openReviewedEgress } from "./reviewed-egress.ts";
 import { ANY_PUBLIC_SITE } from "./types.ts";
@@ -67,6 +68,7 @@ export interface ComputerEgressIdentity {
   readonly authority: MitmCA;
   readonly review: EgressReview;
   readonly traffic: EgressRecorder;
+  readonly github: GithubAccessOf;
   readonly relay: EgressRelay;
 }
 

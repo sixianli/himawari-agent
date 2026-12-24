@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -30,10 +30,13 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
+  buildHttpGatewayServer,
   EnvelopePayloadProtector,
+  type GithubApp,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
 import type { PiModelBinding } from "@himawari-agent/runtime-pi";
+import type { GithubAccess, ProjectLine } from "@himawari-agent/runtime-sandbox/computers";
 import {
   createReferenceAdapterSet,
   ScriptedWorkerRunPort,
@@ -64,6 +67,11 @@ import {
 } from "../../apps/agent-service/src/production-online-work.ts";
 import { onlineWorkspace } from "../../apps/agent-service/src/production-online-workspace.ts";
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
+import {
+  githubAccessOf,
+  githubEvents,
+  ProjectGithub,
+} from "../../apps/agent-service/src/production-project-github.ts";
 import { serveProjectModelRelay } from "../../apps/agent-service/src/production-project-model-relay.ts";
 import { ProjectRepository } from "../../apps/agent-service/src/production-project-repository.ts";
 import {
@@ -154,6 +162,8 @@ export interface ProjectLineBench {
   handedBack(runIds: readonly string[]): Promise<readonly string[]>;
   acceptance(): ProductionAcceptance;
   talkToMain(): Promise<string>;
+  hear(repository: string, signedWith?: string): Promise<number>;
+  githubAccess(line: ProjectLine): Promise<GithubAccess | null>;
   stop(threadId: string): Promise<unknown>;
   git(threadId: string, ...args: string[]): Promise<string>;
   restart(kind: "handover" | "plain"): Promise<void>;
@@ -206,7 +216,7 @@ export function checker(input: {
 }
 
 export async function projectLineBench(
-  options: { readonly price?: number; readonly quietMs?: number } = {},
+  options: { readonly price?: number; readonly quietMs?: number; readonly github?: GithubApp } = {},
 ): Promise<ProjectLineBench> {
   const root = await mkdtemp(path.join(tmpdir(), "project-lines-"));
   await mkdir(path.join(root, "data"));
@@ -465,7 +475,21 @@ export async function projectLineBench(
       protector,
       clock,
     });
+    const github = options.github
+      ? new ProjectGithub({
+          ...scope,
+          store: repository.projectGithub(),
+          app: options.github,
+          publicOrigin: "https://himawari.test",
+          payloads,
+          protector,
+          clock,
+          checksAppearWithinMs: 1_000,
+          onFailure: (code, error) => failures.push({ code, error: String(error) }),
+        })
+      : undefined;
     const work = new ProductionProjectWork({
+      ...(github ? { github } : {}),
       ...scope,
       store: repository.projects(),
       desk: subthreads.projectDesk,
@@ -677,6 +701,10 @@ export async function projectLineBench(
         ),
     });
     inbox.onQueued(() => loop.wake());
+    const gateway = buildHttpGatewayServer({
+      publicOrigin: "https://himawari.test",
+      githubEvents: githubEvents(github as ProjectGithub, () => loop.wake()),
+    });
     const relay = await serveProjectModelRelay(
       {
         ...lines.relay(runs.admission),
@@ -699,6 +727,25 @@ export async function projectLineBench(
       subthreads,
       work,
       tools,
+      github,
+      hear: async (
+        repository: string,
+        signedWith: string = options.github?.hookSecret(repository) ?? "",
+      ) => {
+        const body = JSON.stringify({ repository: { full_name: repository } });
+        const answered = await gateway.inject({
+          method: "POST",
+          url: "/api/github/events",
+          headers: {
+            host: "himawari.test",
+            "content-type": "application/json",
+            "x-github-event": "check_suite",
+            "x-hub-signature-256": `sha256=${createHmac("sha256", signedWith).update(body).digest("hex")}`,
+          },
+          payload: body,
+        });
+        return answered.statusCode;
+      },
       acceptance,
       stop: async (kind: "handover" | "plain") => {
         await loop.stop();
@@ -952,6 +999,9 @@ export async function projectLineBench(
         ...(doneWhen === undefined ? {} : { title: "改一处", done_when: doneWhen }),
       }),
     talkToMain: ownerRun,
+    hear: (repository, signedWith) => live.hear(repository, signedWith),
+    githubAccess: (line) =>
+      githubAccessOf(live.github as ProjectGithub)(line, new AbortController().signal),
     stop: (threadId) => call("subthread_stop", { subthread: threadId, reason: "不要了" }),
     restart: async (kind) => {
       await live.stop(kind);

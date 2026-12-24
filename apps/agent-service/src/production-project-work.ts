@@ -6,6 +6,7 @@ import type {
   PayloadProtectorPort,
   PayloadStorePort,
   ProjectLineRecord,
+  ProjectPullRecord,
   ProjectRecord,
   ProjectStorePort,
 } from "@himawari-agent/application";
@@ -13,22 +14,41 @@ import type {
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
 } from "@himawari-agent/application/runtime-port";
+import { GithubAppError } from "@himawari-agent/platform-node";
 import {
   PROJECT_BUDGET_RAISED,
   PROJECT_CHANGE_BRIEF,
   PROJECT_CHECK_CHANGED_FILES,
   PROJECT_CHECK_MADE,
+  PROJECT_CHECK_MADE_PULL,
   PROJECT_CHECK_MADE_SINCE,
   PROJECT_CHECK_UNREPORTED,
+  PROJECT_CHECKS_FAILED,
+  PROJECT_CHECKS_NOT_STARTED,
+  PROJECT_GITHUB_BRIEF,
   PROJECT_NO_COMMITS,
   PROJECT_NOT_ACCEPTED,
   PROJECT_NOT_CHECKED_BROKE_OFF,
   PROJECT_NOT_CHECKED_CHANGED,
+  PROJECT_NOT_CHECKED_CHECKS_NEVER_ENDED,
+  PROJECT_NOT_CHECKED_NO_PULL,
   PROJECT_NOT_CHECKED_UNCOMMITTED,
   PROJECT_NOT_COMMITTED,
   PROJECT_ORDER_BRIEF,
+  PROJECT_PULL_BEHIND,
+  PROJECT_PULL_CHECKS_ON_COMPUTER,
+  PROJECT_PULL_CHECKS_PASSED,
+  PROJECT_PULL_COMMENTS,
+  PROJECT_PULL_IS_MERGED,
+  PROJECT_PULL_MERGED,
+  PROJECT_PULL_MISSING,
+  PROJECT_PULL_NO_CHECKS,
+  PROJECT_REQUIREMENT_CHECKS_ON_COMPUTER,
+  PROJECT_REQUIREMENT_HONEST_CHECKS,
   PROJECT_RESULT_ACCEPTED,
+  PROJECT_RESULT_CHECKS_STUCK,
   PROJECT_RESULT_NOT_CHECKED,
+  PROJECT_RESULT_PULL,
   PROJECT_RESULT_UNFINISHED,
   renderPrompt,
   TOOL_MANAGE_PROJECT,
@@ -40,6 +60,13 @@ import {
   acceptanceBrief,
   type ProductionAcceptance,
 } from "./production-acceptance.js";
+import {
+  lineBranchPrefix,
+  type ProjectGithub,
+  type PullCheck,
+  type PullLook,
+  type RepositoryChoice,
+} from "./production-project-github.js";
 import { type ProjectRepository, versionTag } from "./production-project-repository.js";
 import {
   budgetArgument,
@@ -59,6 +86,7 @@ type ProjectAction = (typeof PROJECT_ACTIONS)[number];
 
 const NAME_LIMIT = 60;
 const TITLE_LIMIT = 20;
+const REPOSITORY_LIMIT = 140;
 const TEXT_LIMIT = 4000;
 const REQUIREMENT_LIMIT = 500;
 const REQUIREMENTS_LIMIT = 20;
@@ -71,6 +99,10 @@ const FAILED_CHECKS_BEFORE_STOP = 3;
 const UNCHECKED_BEFORE_STOP = 2;
 const CHECKS_LOOKED_AT = 20;
 const CHECK_TITLE = "逐条验收";
+const FIXES_BEFORE_STOP = 2;
+const PUSH_ARRIVES_WITHIN_MS = 60_000;
+const CHECKS_END_WITHIN_MS = 6 * 60 * 60_000;
+const COMMIT_SHOWN = 12;
 
 const digest = (value: unknown, length = 32) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, length);
@@ -90,12 +122,19 @@ export class ProjectToolError extends Error {
     | "BUSY"
     | "OVER_BUDGET"
     | "BUDGET_TOO_LOW"
-    | "UNCOMMITTED";
+    | "UNCOMMITTED"
+    | "REPOSITORY_CHOSEN"
+    | "REPOSITORY_NAME_TAKEN"
+    | "REPOSITORY_NOT_ALLOWED"
+    | "GITHUB_NOT_CONNECTED"
+    | "GITHUB_UNAVAILABLE";
+  readonly open: string | undefined;
 
-  constructor(code: ProjectToolError["code"]) {
+  constructor(code: ProjectToolError["code"], open?: string) {
     super(code);
     this.name = "ProjectToolError";
     this.code = code;
+    this.open = open;
   }
 }
 
@@ -105,6 +144,7 @@ export const projectToolRejection = (error: unknown) => ({
       ? error.code
       : "PROJECT_UNAVAILABLE",
   note: TOOL_RESULT_PROJECT_REJECTED.text,
+  ...(error instanceof ProjectToolError && error.open ? { open: error.open } : {}),
 });
 
 export interface ProjectApproval {
@@ -135,6 +175,7 @@ export interface ProductionProjectWorkOptions {
   readonly desk: ProjectDesk;
   readonly acceptance: ProductionAcceptance;
   readonly repository: ProjectRepository;
+  readonly github?: ProjectGithub;
   readonly payloads: PayloadStorePort;
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
@@ -166,6 +207,7 @@ export function projectToolDescriptor(): RuntimeToolDescriptor {
         avoid: field(TEXT_LIMIT),
         budget: { type: "number", exclusiveMinimum: 0, maximum: 1000 },
         text: field(TEXT_LIMIT),
+        repository: field(REPOSITORY_LIMIT),
         version: { type: "integer", minimum: 1 },
       },
       required: ["action"],
@@ -175,7 +217,7 @@ export function projectToolDescriptor(): RuntimeToolDescriptor {
 }
 
 const ALLOWED: Readonly<Record<ProjectAction, readonly string[]>> = {
-  start: ["project", "title", "goal", "background", "done_when", "avoid", "budget"],
+  start: ["project", "title", "goal", "background", "done_when", "avoid", "budget", "repository"],
   change: ["project", "text", "title", "done_when"],
   restore: ["project", "version"],
   budget: ["project", "budget"],
@@ -197,6 +239,29 @@ const together = (
 
 const numbered = (requirements: readonly AcceptanceRequirement[]) =>
   requirements.map(({ text }, index) => `${index + 1}. ${text}`).join("\n");
+
+const HONEST_CHECKS: AcceptanceRequirement = {
+  id: "r:honest-checks",
+  text: PROJECT_REQUIREMENT_HONEST_CHECKS.text,
+};
+
+const CHECKS_ON_COMPUTER: AcceptanceRequirement = {
+  id: "r:checks-on-computer",
+  text: PROJECT_REQUIREMENT_CHECKS_ON_COMPUTER.text,
+};
+
+const checkLine = ({ name, url, why }: PullCheck) =>
+  `- ${oneLine(name)}${url && ` ${url}`}${why ? `：${oneLine(why)}` : ""}`;
+
+const PLACE_WORDS: Readonly<
+  Record<RepositoryChoice["kind"], (choice: { readonly repository?: string }) => string>
+> = {
+  none: () => "代码放在这个项目自己的电脑里，不放 GitHub",
+  new: ({ repository }) =>
+    `代码放在 GitHub：在你的账号里新建一个私有仓库 ${repository}，检查用 GitHub 的免费额度`,
+  existing: ({ repository }) =>
+    `代码放在你的 GitHub 仓库 ${repository}：会往里面推新分支、开 PR；不动主分支和别人的分支，每个 PR 等你点合并`,
+};
 
 const OUTCOME_WORDS = { met: "过了", unmet: "没过", unchecked: "没验到" } as const;
 
@@ -255,7 +320,194 @@ export class ProductionProjectWork implements ProjectRunEndings {
       } catch (error) {
         failures.push(error);
       }
+    for (const pull of (await this.#options.github?.due()) ?? [])
+      try {
+        await this.#news(pull, answer);
+      } catch (error) {
+        failures.push(error);
+      }
     if (failures.length > 0) throw failures[0];
+  }
+
+  async #news(
+    pull: ProjectPullRecord,
+    answer: (runId: string) => Promise<string | undefined>,
+  ): Promise<void> {
+    const { desk, github, store } = this.#options;
+    const line = await store.readLine({ ...this.#scope, threadId: pull.threadId });
+    const thread = await desk.line(pull.threadId);
+    if (!github || !line || !thread) return;
+    const look = await github.look(line);
+    if (!look) return;
+    if (thread.status === "stopped")
+      return github.save(
+        { ...look, record: { ...look.record, heardUntil: pull.heardUntil } },
+        { waitingRunId: null },
+      );
+    if (look.comments.length > 0) {
+      await this.#stopCheck(await this.#projectOf(line), line);
+      await this.#goOn(
+        line,
+        line.requirementsRef as string,
+        renderPrompt(PROJECT_PULL_COMMENTS, {
+          url: look.url,
+          items: look.comments
+            .map(
+              ({ author, place, text, url }) =>
+                `- ${author}${place ? `（${place}）` : ""}：${text}\n  ${url}`,
+            )
+            .join("\n"),
+        }),
+        [pull.threadId, pull.number, look.record.heardUntil, "comments"],
+      );
+      return github.save(look, { waitingRunId: null });
+    }
+    if (thread.status === "open" && pull.waitingRunId !== null) {
+      const said = await answer(pull.waitingRunId);
+      if (said === undefined) throw new Error("PROJECT_LINE_ANSWER_MISSING");
+      return this.#made(line, pull.waitingRunId, said, look);
+    }
+    const known = pull.checks === "failed" && pull.headCommit === look.record.headCommit;
+    if (
+      thread.status === "returned" &&
+      look.record.state === "open" &&
+      look.record.checks === "failed" &&
+      !known
+    )
+      return this.#checksFailed(line, look.record.headCommit, "", look);
+    await github.save(look, { waitingRunId: pull.waitingRunId });
+  }
+
+  async #checksFailed(
+    line: ProjectLineRecord,
+    runId: string,
+    answer: string,
+    look: PullLook,
+  ): Promise<void> {
+    const { desk, github } = this.#options;
+    const items = look.failing.map(checkLine).join("\n");
+    const tries = Object.fromEntries(
+      look.failing.map(({ name }) => [name, (look.tries[name] ?? 0) + 1]),
+    );
+    if (Object.values(tries).some((count) => count > FIXES_BEFORE_STOP)) {
+      await desk.handBack(
+        line.threadId,
+        runId,
+        renderPrompt(PROJECT_RESULT_CHECKS_STUCK, { url: look.url, items, answer }),
+      );
+      return github?.save(look, { waitingRunId: null, tries: {} });
+    }
+    await this.#goOn(
+      line,
+      line.requirementsRef as string,
+      renderPrompt(PROJECT_CHECKS_FAILED, { url: look.url, items }),
+      [line.threadId, look.record.number, look.record.headCommit, runId, "checks-failed"],
+    );
+    await github?.save(look, { waitingRunId: null, tries });
+  }
+
+  async #runOnComputer(line: ProjectLineRecord, runId: string, look: PullLook): Promise<void> {
+    await this.#goOn(
+      line,
+      line.requirementsRef as string,
+      renderPrompt(PROJECT_CHECKS_NOT_STARTED, {
+        url: look.url,
+        items: look.notStarted.map(checkLine).join("\n"),
+      }),
+      [line.threadId, look.record.number, runId, "checks-not-started"],
+    );
+    await this.#options.github?.save(look, { waitingRunId: null, onComputer: true });
+  }
+
+  async #passedOnGithub(
+    line: ProjectLineRecord,
+    runId: string,
+    commit: string,
+    answer: string,
+    seen: PullLook | undefined,
+  ): Promise<{ readonly look: PullLook | undefined } | undefined> {
+    const { desk, github } = this.#options;
+    if (!github || !(await github.home(line.projectId))) return { look: undefined };
+    const look = seen ?? (await github.look(line));
+    if (!look || look.record.state === "closed") {
+      if (look) await github.save(look, { waitingRunId: null });
+      await this.#remindOrStop(
+        line,
+        runId,
+        answer,
+        PROJECT_PULL_MISSING.text,
+        PROJECT_NOT_CHECKED_NO_PULL.text,
+      );
+      return undefined;
+    }
+    const behind = look.record.headCommit !== commit;
+    if (behind && look.waitedMs >= PUSH_ARRIVES_WITHIN_MS) {
+      await github.save(look, { waitingRunId: null });
+      await this.#remindOrStop(
+        line,
+        runId,
+        answer,
+        renderPrompt(PROJECT_PULL_BEHIND, {
+          url: look.url,
+          pushed: look.record.headCommit.slice(0, COMMIT_SHOWN),
+          local: commit.slice(0, COMMIT_SHOWN),
+        }),
+        PROJECT_NOT_CHECKED_NO_PULL.text,
+      );
+      return undefined;
+    }
+    if (!behind && look.settled && look.record.checks === "failed") {
+      await this.#checksFailed(line, runId, answer, look);
+      return undefined;
+    }
+    if (behind || !look.settled) {
+      if (look.waitedMs < CHECKS_END_WITHIN_MS) {
+        await github.save(look, { waitingRunId: runId });
+        return undefined;
+      }
+      await desk.handBack(
+        line.threadId,
+        runId,
+        renderPrompt(PROJECT_RESULT_NOT_CHECKED, {
+          why: PROJECT_NOT_CHECKED_CHECKS_NEVER_ENDED.text,
+          answer,
+        }),
+      );
+      await github.save(look, { waitingRunId: null });
+      return undefined;
+    }
+    if (look.record.checks === "not_started" && !look.onComputer) {
+      await this.#runOnComputer(line, runId, look);
+      return undefined;
+    }
+    await github.save(look, {
+      waitingRunId: null,
+      tries: {},
+      onComputer: look.record.checks === "not_started",
+    });
+    return { look };
+  }
+
+  async #remindOrStop(
+    line: ProjectLineRecord,
+    runId: string,
+    answer: string,
+    reminder: string,
+    why: string,
+  ): Promise<void> {
+    const { desk, store } = this.#options;
+    if (line.reminders >= REMINDERS)
+      return desk.handBack(
+        line.threadId,
+        runId,
+        renderPrompt(PROJECT_RESULT_NOT_CHECKED, { why, answer }),
+      );
+    await desk.say(line.threadId, reminder, [runId, "not-ready"]);
+    await store.setReminders({
+      ...this.#scope,
+      threadId: line.threadId,
+      reminders: line.reminders + 1,
+    });
   }
 
   async #start(
@@ -274,6 +526,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     };
     const budgetMicros =
       budgetArgument(args["budget"]) ?? (await this.#options.desk.defaultBudgetMicros());
+    const { choice, words } = await this.#placeFor(name, args["repository"]);
     await authorize({
       project: name,
       title: `开工：${name}`,
@@ -282,13 +535,14 @@ export class ProductionProjectWork implements ProjectRunEndings {
         `做到这几条才算做完：\n${numbered(order.requirements)}`,
         `不做：${order.avoid}`,
         `最多花 ${dollars(budgetMicros)} 美元，花到了会停下问你`,
-        "代码放在这个项目自己的电脑里，还没有接 GitHub",
+        words,
       ].join("\n\n"),
     });
     const key = [invocation.runId, invocation.toolCallId];
     const openKey = digest(key);
     const contentRef = `project-order:${openKey}`;
     await this.#put(contentRef, order);
+    const made = choice?.kind === "new" ? await this.#makeRepository(choice.name, name) : undefined;
     const project = await this.#options.store.placeOrder({
       ...this.#scope,
       projectId: `project:${openKey}`,
@@ -299,13 +553,23 @@ export class ProductionProjectWork implements ProjectRunEndings {
       raisesBudgetOnly: false,
       now: this.#options.clock.now(),
     });
-    const text = renderPrompt(PROJECT_ORDER_BRIEF, {
-      project: name,
-      goal: order.goal,
-      background: order.background,
-      requirements: numbered(order.requirements),
-      avoid: order.avoid,
-    });
+    if (made || choice?.kind === "existing")
+      await this.#options.github?.connect(
+        project.id,
+        made ?? (choice as Extract<RepositoryChoice, { kind: "existing" }>),
+        made !== undefined,
+      );
+    const line = this.#lineOf(project);
+    const text = [
+      renderPrompt(PROJECT_ORDER_BRIEF, {
+        project: name,
+        goal: order.goal,
+        background: order.background,
+        requirements: numbered(order.requirements),
+        avoid: order.avoid,
+      }),
+      ...(await this.#githubWords(project.id, line?.threadId ?? subthreadIdOf(openKey))),
+    ].join("\n\n");
     const round: ProjectRound = {
       title: order.title,
       changes: [],
@@ -314,7 +578,6 @@ export class ProductionProjectWork implements ProjectRunEndings {
     };
     const roundRef = await this.#putRound(key, round);
     const cap = this.#capOf(project);
-    const line = this.#lineOf(project);
     if (line && line.threadId !== subthreadIdOf(openKey)) {
       await this.#stopCheck(project, line);
       await this.#options.desk.setBudget(line.threadId, cap);
@@ -344,6 +607,80 @@ export class ProductionProjectWork implements ProjectRunEndings {
     return { value: { started: true, project: name, subthread: threadId } };
   }
 
+  async #placeFor(
+    name: string,
+    wanted: unknown,
+  ): Promise<{ readonly choice: RepositoryChoice | undefined; readonly words: string }> {
+    const { github, store } = this.#options;
+    const project = await store.read({ ...this.#scope, name });
+    const kept = project && (await github?.home(project.id));
+    const asked =
+      wanted === undefined ? undefined : oneLine(textArgument(wanted, REPOSITORY_LIMIT));
+    if (kept) {
+      const [, short] = kept.repository.split("/");
+      if (
+        asked &&
+        ![kept.repository, short].some((one) => one?.toLowerCase() === asked.toLowerCase())
+      )
+        throw new ProjectToolError("REPOSITORY_CHOSEN");
+      return { choice: undefined, words: PLACE_WORDS.existing(kept) };
+    }
+    if (!github) {
+      if (asked !== undefined && asked !== "none")
+        throw new ProjectToolError("GITHUB_NOT_CONNECTED");
+      return { choice: { kind: "none" }, words: PLACE_WORDS.none({}) };
+    }
+    if (asked === undefined) throw new ProjectToolError("INPUT_INVALID");
+    const choice = await this.#onGithub(() => github.choose(asked));
+    if (!choice) throw new ProjectToolError("INPUT_INVALID");
+    return {
+      choice,
+      words: PLACE_WORDS[choice.kind](
+        choice.kind === "new"
+          ? { repository: choice.name }
+          : choice.kind === "existing"
+            ? choice
+            : {},
+      ),
+    };
+  }
+
+  async #makeRepository(repository: string, project: string) {
+    const github = this.#options.github as ProjectGithub;
+    return this.#onGithub(() => github.create(repository, project));
+  }
+
+  async #onGithub<Value>(act: () => Promise<Value>): Promise<Value> {
+    try {
+      return await act();
+    } catch (error) {
+      if (!(error instanceof GithubAppError)) throw error;
+      if (error.status === 422) throw new ProjectToolError("REPOSITORY_NAME_TAKEN");
+      if (error.code === "GITHUB_UNREACHABLE") throw new ProjectToolError("GITHUB_UNAVAILABLE");
+      const open = await this.#options.github?.installUrl().catch(() => undefined);
+      throw new ProjectToolError("REPOSITORY_NOT_ALLOWED", open);
+    }
+  }
+
+  async #githubWords(projectId: string, threadId: string): Promise<readonly string[]> {
+    const home = await this.#options.github?.home(projectId);
+    if (!home) return [];
+    return [
+      renderPrompt(PROJECT_GITHUB_BRIEF, {
+        repository: home.repository,
+        branch: home.defaultBranch,
+        prefix: lineBranchPrefix(threadId),
+      }),
+    ];
+  }
+
+  async #afterMerge(line: ProjectLineRecord): Promise<readonly string[]> {
+    const { github } = this.#options;
+    const pull = await github?.latest(line);
+    if (!github || pull?.state !== "merged") return [];
+    return [renderPrompt(PROJECT_PULL_MERGED, { url: (await github.note(pull)).url })];
+  }
+
   async #change(
     invocation: RuntimeToolInvocation,
     args: Readonly<Record<string, unknown>>,
@@ -368,9 +705,12 @@ export class ProductionProjectWork implements ProjectRunEndings {
     await this.#goOn(
       line,
       await this.#putRound(key, round),
-      added.length === 0
-        ? text
-        : renderPrompt(PROJECT_CHANGE_BRIEF, { change: text, requirements: numbered(added) }),
+      [
+        added.length === 0
+          ? text
+          : renderPrompt(PROJECT_CHANGE_BRIEF, { change: text, requirements: numbered(added) }),
+        ...(await this.#afterMerge(line)),
+      ].join("\n\n"),
       key,
     );
     return { value: { told: true, project: project.name, subthread: line.threadId } };
@@ -498,7 +838,33 @@ export class ProductionProjectWork implements ProjectRunEndings {
             },
           }
         : {}),
+      ...(await this.#githubView(project.id, line)),
       ...(line ? { subthread: line.threadId } : {}),
+    };
+  }
+
+  async #githubView(projectId: string, line: ProjectLineRecord | undefined): Promise<object> {
+    const found = await this.#options.github?.page(projectId, line?.threadId);
+    if (!found) return {};
+    const { pull } = found;
+    return {
+      github: {
+        repository: found.url,
+        ...(pull
+          ? {
+              pull_request: {
+                title: pull.title,
+                url: pull.url,
+                state: pull.state,
+                checks: pull.checks,
+                failing: pull.items
+                  .filter(({ state }) => state === "failed")
+                  .map(({ name, url }) => ({ name, url })),
+                looked_at: pull.lookedAt,
+              },
+            }
+          : {}),
+      },
     };
   }
 
@@ -544,36 +910,37 @@ export class ProductionProjectWork implements ProjectRunEndings {
     await this.#checkBroke(line, run.runId, said, PROJECT_NOT_CHECKED_BROKE_OFF.text);
   }
 
-  async #made(line: ProjectLineRecord, runId: string, answer: string): Promise<void> {
+  async #made(
+    line: ProjectLineRecord,
+    runId: string,
+    said: string,
+    seen?: PullLook,
+  ): Promise<void> {
     const { desk, repository, store } = this.#options;
     const state = await repository.state(line);
-    if (state.kind !== "committed") {
-      if (line.reminders >= REMINDERS)
-        return desk.handBack(
-          line.threadId,
-          runId,
-          renderPrompt(PROJECT_RESULT_NOT_CHECKED, {
-            why: PROJECT_NOT_CHECKED_UNCOMMITTED.text,
-            answer,
-          }),
-        );
-      await desk.say(
-        line.threadId,
+    if (state.kind !== "committed")
+      return this.#remindOrStop(
+        line,
+        runId,
+        said,
         state.kind === "no_commits"
           ? PROJECT_NO_COMMITS.text
           : renderPrompt(PROJECT_NOT_COMMITTED, { files: state.files }),
-        [runId, "not-committed"],
+        PROJECT_NOT_CHECKED_UNCOMMITTED.text,
       );
-      return store.setReminders({
-        ...this.#scope,
-        threadId: line.threadId,
-        reminders: line.reminders + 1,
-      });
-    }
+    const passed = await this.#passedOnGithub(line, runId, state.commit, said, seen);
+    if (!passed) return;
+    const answer = said + (await this.#pullWords(line));
     const project = await this.#projectOf(line);
     const order = await this.#orderOf(project);
     const round = await this.#round(line);
-    const requirements = together(order.requirements, round.requirements);
+    const home = await this.#options.github?.home(line.projectId);
+    const requirements = together(
+      order.requirements,
+      round.requirements,
+      home ? [HONEST_CHECKS] : [],
+      passed.look?.record.checks === "not_started" ? [CHECKS_ON_COMPUTER] : [],
+    );
     const latest = project.versions.at(-1);
     const covers = (check: { readonly requirementIds: readonly string[] } | undefined) =>
       requirements.every(({ id }) => check?.requirementIds.includes(id));
@@ -612,9 +979,14 @@ export class ProductionProjectWork implements ProjectRunEndings {
           {
             title: "代码",
             text: renderPrompt(PROJECT_CHECK_MADE, {
-              changes: latest
-                ? renderPrompt(PROJECT_CHECK_MADE_SINCE, { tag: versionTag(latest.number) })
-                : "",
+              changes: [
+                ...(home
+                  ? [renderPrompt(PROJECT_CHECK_MADE_PULL, { branch: home.defaultBranch })]
+                  : []),
+                ...(latest
+                  ? [renderPrompt(PROJECT_CHECK_MADE_SINCE, { tag: versionTag(latest.number) })]
+                  : []),
+              ].join(""),
             }),
           },
         ],
@@ -673,11 +1045,31 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const same = changed === "" && state.kind === "committed" && state.commit === commit;
     if (!same) return this.#checkBroke(check, runId, said, PROJECT_NOT_CHECKED_CHANGED.text);
     const view = await acceptance.finish(id, commit);
-    const answer = await said(view.check.makerRunId);
+    const answer = (await said(view.check.makerRunId)) + (await this.#pullWords(line));
     if (view.check.passed) await this.#accepted(line, view.check.id, commit, runId, answer);
     else await this.#notAccepted(line, runId, answer);
     await desk.settle(check.threadId, runId, view.items.map(itemLine).join("\n"));
     await repository.clearCheck(line, place);
+  }
+
+  async #pullWords(line: ProjectLineRecord): Promise<string> {
+    const { github } = this.#options;
+    const pull = await github?.latest(line);
+    if (!github || !pull || pull.state === "closed") return "";
+    const { title, url, items } = await github.note(pull);
+    const state = () => {
+      if (pull.state === "merged") return PROJECT_PULL_IS_MERGED.text;
+      if (pull.checks === "none") return PROJECT_PULL_NO_CHECKS.text;
+      if (pull.checks === "not_started")
+        return renderPrompt(PROJECT_PULL_CHECKS_ON_COMPUTER, {
+          items: items
+            .filter((item) => item.state === "not_started")
+            .map(checkLine)
+            .join("\n"),
+        });
+      return PROJECT_PULL_CHECKS_PASSED.text;
+    };
+    return renderPrompt(PROJECT_RESULT_PULL, { title, url, state: state() });
   }
 
   async #accepted(
@@ -795,6 +1187,7 @@ export class ProductionProjectWork implements ProjectRunEndings {
     const at = { ...this.#scope, threadId: line.threadId };
     await store.setRequirements({ ...at, requirementsRef: roundRef });
     await store.setReminders({ ...at, reminders: 0 });
+    await this.#options.github?.stopWaiting(line);
     await store.resumeLine({ ...at, now: clock.now() });
     await desk.say(line.threadId, text, key);
   }
