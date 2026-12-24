@@ -242,6 +242,16 @@ function start() {
 async function settle() {
   await vi.advanceTimersByTimeAsync(0);
 }
+const realNow = performance.now.bind(performance);
+const realSetTimeout = globalThis.setTimeout;
+const REAL_WAIT_LIMIT_MS = 4_000;
+async function advanceUntil(reached: () => boolean) {
+  const deadline = realNow() + REAL_WAIT_LIMIT_MS;
+  while (!reached() && realNow() < deadline) {
+    await vi.advanceTimersByTimeAsync(50);
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 1));
+  }
+}
 beforeEach(() => {
   vi.resetAllMocks();
   vi.useFakeTimers();
@@ -491,10 +501,7 @@ describe("agent service startup ownership", () => {
       const leaseHeld = Object.assign(new Error("live lease"), { code: "PORT_CONFLICT" });
       lease.start.mockRejectedValueOnce(leaseHeld);
       start();
-      for (let step = 0; step < 100 && !stdout.includes('"service.ready"'); step += 1) {
-        await vi.advanceTimersByTimeAsync(50);
-        await lstat(runtime);
-      }
+      await advanceUntil(() => stdout.includes('"service.ready"'));
       expect(boundary.open.mock.calls[0]?.[0]).toMatchObject({ standby: true });
       expect(repository.promote).toHaveBeenCalledTimes(3);
       expect(markerSeen).toEqual([true]);
@@ -554,10 +561,7 @@ describe("agent service startup ownership", () => {
       held = false;
     };
     const until = async (reached: () => boolean) => {
-      for (let turn = 0; turn < 100 && !reached(); turn += 1) {
-        await vi.advanceTimersByTimeAsync(50);
-        await lstat(runtime);
-      }
+      await advanceUntil(reached);
       expect(reached()).toBe(true);
     };
     const attemptsAgain = () => {
@@ -659,10 +663,7 @@ describe("agent service startup ownership", () => {
         { mode: 0o600 },
       );
       start();
-      for (let step = 0; step < 100 && !stdout.includes('"service.ready"'); step += 1) {
-        await vi.advanceTimersByTimeAsync(50);
-        await lstat(runtime);
-      }
+      await advanceUntil(() => stdout.includes('"service.ready"'));
       const options = boundary.open.mock.calls[0]?.[0] as {
         readonly migrationRehearsal: () => Promise<unknown>;
         readonly onMigrated: (applied: readonly object[]) => void;
@@ -1237,10 +1238,7 @@ describe("web service composition and readiness", () => {
           }));
           const f = web();
           start();
-          for (let step = 0; step < 100 && !stdout.includes('"service.ready"'); step += 1) {
-            await vi.advanceTimersByTimeAsync(50);
-            await lstat(runtime);
-          }
+          await advanceUntil(() => stdout.includes('"service.ready"'));
           expect(stdout).toContain('"service.ready"');
           if (handingOver)
             await writeFile(path.join(runtime, "agent-service.handover-stop"), "r2\n");
