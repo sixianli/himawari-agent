@@ -1,4 +1,10 @@
 import type { PayloadRecord } from "@himawari-agent/application";
+import type { OwedContent } from "../../apps/agent-service/src/production-owed.ts";
+import {
+  encodeSkillFiles,
+  type SkillFile,
+  skillDigest,
+} from "../../apps/agent-service/src/skill-package.ts";
 import { putPayload, type Side, T0 } from "./data-export-fixture.ts";
 
 export function storedPayloads(side: Side) {
@@ -181,6 +187,66 @@ export async function seedMail(
       )
       .run(seed.id, index + 1, ref);
   }
+}
+
+export async function seedSkill(
+  side: Side,
+  name: string,
+  versions: readonly (readonly SkillFile[])[],
+  enabled = true,
+): Promise<void> {
+  side.database
+    .prepare(
+      `INSERT INTO owner_skills (id, owner_id, agent_id, name, enabled, revision, created_at,
+        updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+    )
+    .run(name, side.ownerId, side.agentId, name, enabled ? 1 : 0, T0, T0);
+  for (const [index, files] of versions.entries()) {
+    const ref = await putPayload(
+      side,
+      `skill:${name}:${index + 1}`,
+      encodeSkillFiles(files),
+      "private",
+      "application/json",
+    );
+    side.database
+      .prepare(
+        `INSERT INTO owner_skill_versions (skill_id, version, content_ref, digest, source,
+          evidence_ref, run_id, tool_call_id, created_at)
+        VALUES (?, ?, ?, ?, 'owner_asked', ?, 'run', ?, ?)`,
+      )
+      .run(name, index + 1, ref, skillDigest(files), ref, `call-${index}`, T0);
+  }
+  side.database
+    .prepare("UPDATE owner_skills SET current_version = ? WHERE id = ?")
+    .run(versions.length, name);
+}
+
+export async function seedOwed(
+  side: Side,
+  id: string,
+  status: string,
+  content: OwedContent,
+): Promise<void> {
+  side.database
+    .prepare(
+      `INSERT INTO owed_things (id, owner_id, agent_id, status, seen_seq, revision, created_at,
+        updated_at) VALUES (?, ?, ?, ?, 0, 1, ?, ?)`,
+    )
+    .run(id, side.ownerId, side.agentId, status, T0, T0);
+  const ref = await putPayload(
+    side,
+    `owed:${id}`,
+    JSON.stringify(content),
+    "private",
+    "application/json",
+  );
+  side.database
+    .prepare(
+      `INSERT INTO owed_changes (owed_id, revision, change_key, run_id, status, content_ref,
+        owner_message_id, changed_at) VALUES (?, 1, 'call', 'run', ?, ?, NULL, ?)`,
+    )
+    .run(id, status, ref, T0);
 }
 
 export async function seedProject(

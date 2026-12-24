@@ -28,7 +28,7 @@ export interface PackReaderEntry {
   readonly note: string;
 }
 
-export interface PackReaderMail extends PackReaderEntry {
+export interface PackReaderFiledEntry extends PackReaderEntry {
   readonly files: readonly { readonly name: string; readonly path: string | null }[];
 }
 
@@ -38,7 +38,9 @@ export interface PackReaderData {
   readonly files: readonly PackReaderFile[];
   readonly actions: readonly PackReaderEntry[];
   readonly projects: readonly PackReaderEntry[];
-  readonly mails: readonly PackReaderMail[];
+  readonly owed: readonly PackReaderEntry[];
+  readonly skills: readonly PackReaderFiledEntry[];
+  readonly mails: readonly PackReaderFiledEntry[];
   readonly memories: readonly PackReaderEntry[];
   readonly rules: readonly PackReaderEntry[];
   readonly left: readonly PackReportSection[];
@@ -217,6 +219,8 @@ const TABS = [
   } },
   { name: "做过的事", count: pack.actions.length, rows: cards(pack.actions) },
   ...(pack.projects.length ? [{ name: "项目", count: pack.projects.length, rows: cards(pack.projects) }] : []),
+  ...(pack.owed.length ? [{ name: "欠着的事", count: pack.owed.length, rows: cards(pack.owed) }] : []),
+  ...(pack.skills.length ? [{ name: "技能", count: pack.skills.length, rows: cards(pack.skills) }] : []),
   ...(pack.mails.length ? [{ name: "Himawari 的邮箱", count: pack.mails.length, rows: cards(pack.mails) }] : []),
   { name: "记忆", count: pack.memories.length, rows: cards(pack.memories) },
   { name: "规则", count: pack.rules.length, rows: cards(pack.rules) },

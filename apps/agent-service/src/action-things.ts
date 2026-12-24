@@ -146,7 +146,7 @@ const FACT = {
   why: { zh: "为什么", en: "Why", ja: "理由" },
 } as const satisfies Record<string, Wording>;
 
-const OWED_STATUS: Readonly<Record<OwedStatus, Wording>> = {
+export const OWED_STATUS: Readonly<Record<OwedStatus, Wording>> = {
   owed: { zh: "欠着", en: "Still owed", ja: "まだできていません" },
   asked: { zh: "能办了", en: "Ready", ja: "できるようになりました" },
   doing: { zh: "在办", en: "In progress", ja: "対応中" },
