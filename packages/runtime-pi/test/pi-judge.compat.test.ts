@@ -7,14 +7,6 @@ import type {
   JudgmentQuestion,
   JudgmentsConfiguration,
 } from "@himawari-agent/application/runtime-port";
-import {
-  JUDGMENT_ANSWER,
-  JUDGMENT_ANSWER_EACH,
-  JUDGMENT_ANSWER_EACH_REASON_FIRST,
-  JUDGMENT_ANSWER_REASON_FIRST,
-  promptCatalogEntries,
-  TRUSTED_PROMPT_TEXTS,
-} from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   ConfiguredPiModelBindingPort,
@@ -24,8 +16,8 @@ import {
 } from "../src/index.js";
 import { testModelEgress } from "./helpers/model-egress.js";
 
-const HAIKU = "claude-2/claude-haiku-5-5";
-const ALWAYS_THINKS = "claude-2/claude-sonnet-5-5";
+const JEV = "jev/jev-1.16";
+const CHAT = "group/himawari-main";
 const closing: (() => Promise<void>)[] = [];
 
 afterEach(async () => {
@@ -68,53 +60,37 @@ async function modelService(reply: Reply) {
   return { baseUrl, seen };
 }
 
-const event = (type: string, data: Body) =>
-  `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+type Shares = Readonly<Record<string, number>>;
 
-function claudeSays(text: string, stopReason = "end_turn"): Reply {
+function decides(answers: Readonly<Record<string, Shares>>): Reply {
   return (response, body) => {
-    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.writeHead(200, { "content-type": "application/json" });
     response.end(
-      [
-        event("message_start", {
-          message: {
-            id: "msg-1",
-            type: "message",
-            role: "assistant",
-            model: body["model"],
-            content: [],
-            stop_reason: null,
-            usage: { input_tokens: 40, output_tokens: 0 },
-          },
-        }),
-        event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
-        event("content_block_delta", { index: 0, delta: { type: "text_delta", text } }),
-        event("content_block_stop", { index: 0 }),
-        event("message_delta", {
-          delta: { stop_reason: stopReason },
-          usage: { output_tokens: 12 },
-        }),
-        event("message_stop", {}),
-      ].join(""),
+      JSON.stringify({
+        model: body["model"],
+        answers: Object.fromEntries(
+          Object.entries(answers).map(([id, probabilities]) => [
+            id,
+            {
+              type: "choice",
+              choice: Object.entries(probabilities).toSorted(([, a], [, b]) => b - a)[0]?.[0],
+              confidence: 0.5,
+              probabilities,
+            },
+          ]),
+        ),
+        usage: { input_tokens: 40, output_tokens: 12 },
+      }),
     );
   };
 }
 
-function chatSays(text: string): Reply {
-  return (response, body) => {
-    const chunk = (value: Body) =>
-      `data: ${JSON.stringify({ id: "c-1", object: "chat.completion.chunk", created: 1, model: body["model"], ...value })}\n\n`;
-    response.writeHead(200, { "content-type": "text/event-stream" });
-    response.end(
-      [
-        chunk({ choices: [{ index: 0, delta: { role: "assistant", content: text } }] }),
-        chunk({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }),
-        chunk({ choices: [], usage: { prompt_tokens: 40, completion_tokens: 12 } }),
-        "data: [DONE]\n\n",
-      ].join(""),
-    );
+const says =
+  (text: string): Reply =>
+  (response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(text);
   };
-}
 
 const refuses =
   (status: number, error = { type: "error", message: "no" }): Reply =>
@@ -124,33 +100,23 @@ const refuses =
   };
 
 const SETTINGS = {
-  modelRef: `magpie:${HAIKU}`,
-  reasonFirst: false,
+  modelRef: `magpie:${JEV}`,
   minConfidence: 800,
   timeoutMs: 5_000,
 } as const;
 
-function judgeOn(
-  baseUrl: string,
-  options: {
-    readonly judgments?: JudgmentsConfiguration;
-    readonly native?: boolean;
-    readonly model?: string;
-  } = {},
-) {
-  const model = options.model ?? HAIKU;
+function judgeOn(baseUrl: string, options: { readonly judgments?: JudgmentsConfiguration } = {}) {
   const models = new ConfiguredPiModelBindingPort({
     descriptors: [
       {
-        ref: `magpie:${model}`,
+        ref: `magpie:${CHAT}`,
         routingClass: "primary",
         priority: 1,
         provider: "magpie",
-        model,
+        model: CHAT,
         version: "v1",
-        name: model,
+        name: CHAT,
         api: "openai-completions",
-        ...(options.native === false ? {} : { nativeApi: "anthropic-messages" as const }),
         baseUrl,
         reasoning: true,
         thinkingLevels: ["low", "medium", "high"],
@@ -194,114 +160,53 @@ const failureOf = (promise: Promise<unknown>) =>
   );
 
 describe("PiJudge", () => {
-  it("asks the configured Claude model for one of the given choices, without thinking, and turns its own confidence into per mille", async () => {
+  it("asks the configured decision model for one of the given choices and takes its probability as the confidence", async () => {
     const service = await modelService(
-      claudeSays(JSON.stringify({ choice: "explicit", confidence: 95 })),
+      decides({ judgment: { explicit: 0.95, not_explicit: 0.05 } }),
     );
     const { judge, outcomes, usages } = judgeOn(service.baseUrl);
 
-    const answer = await judge.judge(QUESTION);
+    expect(await judge.judge(QUESTION)).toEqual({ choice: "explicit", confidence: 950 });
 
-    expect(answer).toEqual({ choice: "explicit", confidence: 950 });
-    expect(service.seen).toHaveLength(1);
-    const { path, body } = service.seen[0] as (typeof service.seen)[number];
-    expect(path).toContain("/v1/messages");
-    expect(body["model"]).toBe(HAIKU);
-    expect(body["thinking"]).toEqual({ type: "disabled" });
-    expect(body["output_config"]).toEqual({
-      format: {
-        type: "json_schema",
-        schema: {
-          type: "object",
-          properties: {
-            choice: { type: "string", enum: ["explicit", "not_explicit"] },
-            confidence: { type: "integer" },
+    expect(service.seen).toEqual([
+      {
+        path: "/v1/systemone",
+        body: {
+          model: JEV,
+          state: QUESTION.data,
+          questions: {
+            judgment: {
+              type: "choice",
+              instructions: expect.stringContaining(QUESTION.instructions),
+              criteria: { explicit: "", not_explicit: "" },
+            },
           },
-          required: ["choice", "confidence"],
-          additionalProperties: false,
         },
       },
-    });
-    expect(JSON.stringify(body["system"])).toContain(QUESTION.instructions);
-    expect(JSON.stringify(body["messages"])).toContain("明天早上九点提醒我交房租");
+    ]);
     expect(outcomes).toEqual([{ kind: "ownerIntent", failure: null }]);
     expect(usages).toEqual([
-      expect.objectContaining({
+      {
         provider: "magpie",
-        model: HAIKU,
+        model: JEV,
         inputTokens: 40,
         outputTokens: 12,
-      }),
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+      },
     ]);
   });
 
-  it("[ADR-0396] gives a model that cannot stop thinking its least effort, and room to think before the answer", async () => {
+  it("REVERSE: never rounds a probability up to a threshold it did not reach", async () => {
     const service = await modelService(
-      claudeSays(JSON.stringify({ choice: "explicit", confidence: 95 })),
+      decides({ judgment: { explicit: 0.8999, not_explicit: 0.1001 } }),
     );
-    const { judge } = judgeOn(service.baseUrl, {
-      model: ALWAYS_THINKS,
-      judgments: { ownerIntent: { ...SETTINGS, modelRef: `magpie:${ALWAYS_THINKS}` } },
-    });
-
-    expect(await judge.judge(QUESTION)).toEqual({ choice: "explicit", confidence: 950 });
-
-    const { body } = service.seen[0] as (typeof service.seen)[number];
-    expect(body["thinking"]).toMatchObject({ type: "adaptive" });
-    expect(body["output_config"]).toMatchObject({
-      effort: "low",
-      format: { type: "json_schema" },
-    });
-    expect(body["max_tokens"]).toBeGreaterThanOrEqual(4_000);
-  });
-
-  it("asks for the reason before the choice when that kind is configured so", async () => {
-    const service = await modelService(
-      claudeSays(JSON.stringify({ reason: "对得上", choice: "not_explicit", confidence: 60 })),
-    );
-    const { judge } = judgeOn(service.baseUrl, {
-      judgments: { ownerIntent: { ...SETTINGS, reasonFirst: true } },
-    });
-
-    expect(await judge.judge(QUESTION)).toEqual({ choice: "not_explicit", confidence: 600 });
-    const { format } = service.seen[0]?.body["output_config"] as {
-      format: { schema: { properties: Body } };
-    };
-    expect(Object.keys(format.schema.properties)).toEqual(["reason", "choice", "confidence"]);
-  });
-
-  it("asks a model that only speaks Chat Completions for the same shape", async () => {
-    const service = await modelService(
-      chatSays(JSON.stringify({ choice: "explicit", confidence: 100 })),
-    );
-    const { judge } = judgeOn(service.baseUrl, { native: false });
-
-    expect(await judge.judge(QUESTION)).toEqual({ choice: "explicit", confidence: 1_000 });
-    const { path, body } = service.seen[0] as (typeof service.seen)[number];
-    expect(path).toBe("/v1/chat/completions");
-    expect(body["reasoning_effort"]).toBe("none");
-    expect(body["response_format"]).toMatchObject({ type: "json_schema" });
-  });
-
-  it("ends every question with words the catalog knows and the way out never masks", () => {
-    const endings = [
-      JUDGMENT_ANSWER,
-      JUDGMENT_ANSWER_REASON_FIRST,
-      JUDGMENT_ANSWER_EACH,
-      JUDGMENT_ANSWER_EACH_REASON_FIRST,
-    ];
-    const known = promptCatalogEntries().map(({ id }) => id);
-    for (const { id, text } of endings) {
-      expect(known).toContain(id);
-      expect(TRUSTED_PROMPT_TEXTS).toContain(text);
-    }
+    expect((await judgeOn(service.baseUrl).judge.judge(QUESTION)).confidence).toBe(899);
   });
 
   it("masks secrets in what it sends", async () => {
     const secret = `ghp_${"a1B2".repeat(9)}`;
-    const service = await modelService(
-      claudeSays(JSON.stringify({ choice: "not_explicit", confidence: 90 })),
-    );
+    const service = await modelService(decides({ judgment: { explicit: 0.1, not_explicit: 0.9 } }));
     const { judge } = judgeOn(service.baseUrl);
 
     await judge.judge({ ...QUESTION, data: { ownerWords: [`令牌是 ${secret}`] } });
@@ -310,59 +215,77 @@ describe("PiJudge", () => {
     expect(JSON.stringify(service.seen[0]?.body)).not.toContain(secret);
   });
 
-  it("answers several items in one call and leaves an unanswered one out", async () => {
+  const SEVERAL = {
+    kind: "importDuplicate",
+    instructions: "每一条各问一次",
+    choices: ["m0", "m1", "none"],
+    ids: ["c0", "c1"],
+    data: {},
+  } as const;
+
+  it("asks about several items in one call, naming in each question the item it is about", async () => {
     const service = await modelService(
-      claudeSays(
+      decides({ c0: { m0: 0.05, m1: 0.9, none: 0.05 }, c1: { m0: 0.1, m1: 0.1, none: 0.8 } }),
+    );
+    const { judge } = judgeOn(service.baseUrl);
+
+    expect([...(await judge.judgeEach(SEVERAL))]).toEqual([
+      ["c0", { choice: "m1", confidence: 900 }],
+      ["c1", { choice: "none", confidence: 800 }],
+    ]);
+    expect(service.seen).toHaveLength(1);
+    const { questions } = service.seen[0]?.body as {
+      readonly questions: Readonly<Record<string, { readonly instructions: string }>>;
+    };
+    expect(Object.keys(questions)).toEqual(["c0", "c1"]);
+    for (const [id, { instructions }] of Object.entries(questions)) {
+      expect(instructions).toContain(SEVERAL.instructions);
+      expect(instructions).toContain(`id 是 ${id} 的那一条`);
+    }
+  });
+
+  it.each([
+    ["an item left unanswered", { c0: { m0: 0.9, m1: 0.05, none: 0.05 } }],
+    [
+      "a choice that was not offered",
+      { c0: { m7: 0.9, m0: 0.05, m1: 0.03, none: 0.02 }, c1: { m0: 0, m1: 0, none: 1 } },
+    ],
+    [
+      "a probability out of range",
+      { c0: { m0: 1.4, m1: 0, none: 0 }, c1: { m0: 0, m1: 0, none: 1 } },
+    ],
+    ["an option without a probability", { c0: { m0: 0.9 }, c1: { m0: 0, m1: 0, none: 1 } }],
+  ])("REVERSE: refuses %s", async (_name, answers) => {
+    const service = await modelService(decides(answers as Readonly<Record<string, Shares>>));
+    const { judge } = judgeOn(service.baseUrl);
+
+    expect(await failureOf(judge.judgeEach(SEVERAL))).toBe("JUDGMENT_ANSWER_INVALID");
+  });
+
+  it("REVERSE: refuses an answer whose own probabilities favour another option", async () => {
+    const service = await modelService(
+      says(
         JSON.stringify({
-          answers: [
-            { id: "c0", choice: "m1", confidence: 90 },
-            { id: "c2", choice: "none", confidence: 80 },
-          ],
+          answers: {
+            judgment: {
+              type: "choice",
+              choice: "explicit",
+              confidence: 0.9,
+              probabilities: { explicit: 0.3, not_explicit: 0.7 },
+            },
+          },
         }),
       ),
     );
     const { judge } = judgeOn(service.baseUrl);
-
-    const answers = await judge.judgeEach({
-      kind: "importDuplicate",
-      instructions: "每一条各问一次",
-      choices: ["m0", "m1", "none"],
-      ids: ["c0", "c1", "c2"],
-      data: {},
-    });
-
-    expect([...answers]).toEqual([
-      ["c0", { choice: "m1", confidence: 900 }],
-      ["c2", { choice: "none", confidence: 800 }],
-    ]);
-    expect(JSON.stringify(service.seen[0]?.body["output_config"])).not.toContain("m1");
+    expect(await failureOf(judge.judge(QUESTION))).toBe("JUDGMENT_ANSWER_INVALID");
   });
 
   it.each([
-    ["an item nobody asked about", { id: "c9", choice: "m0", confidence: 90 }],
-    ["a choice that was not offered", { id: "c0", choice: "m7", confidence: 90 }],
-    ["a confidence out of range", { id: "c0", choice: "m0", confidence: 101 }],
-  ])("REVERSE: refuses %s", async (_name, answer) => {
-    const service = await modelService(claudeSays(JSON.stringify({ answers: [answer] })));
-    const { judge } = judgeOn(service.baseUrl);
-
-    expect(
-      await failureOf(
-        judge.judgeEach({
-          kind: "importDuplicate",
-          instructions: "每一条各问一次",
-          choices: ["m0", "none"],
-          ids: ["c0"],
-          data: {},
-        }),
-      ),
-    ).toBe("JUDGMENT_ANSWER_INVALID");
-  });
-
-  it.each([
-    ["words that are not an answer", claudeSays("我觉得是"), "JUDGMENT_ANSWER_INVALID"],
-    ["an answer cut off", claudeSays('{"choice":"expl', "max_tokens"), "JUDGMENT_ANSWER_INVALID"],
+    ["words that are not an answer", says("我觉得是"), "JUDGMENT_ANSWER_INVALID"],
+    ["an answer cut off", says('{"answers":{"judgm'), "JUDGMENT_ANSWER_INVALID"],
     ["an exhausted allowance", refuses(402), "JUDGMENT_REFUSED_402"],
+    ["a model the gateway does not know", refuses(404), "JUDGMENT_REFUSED_404"],
   ])("REVERSE: %s is no answer", async (_name, reply, code) => {
     const service = await modelService(reply);
     const { judge, outcomes } = judgeOn(service.baseUrl);
@@ -387,7 +310,7 @@ describe("PiJudge", () => {
     ],
     [
       "REVERSE: an answer",
-      claudeSays(JSON.stringify({ choice: "explicit", confidence: 95 })),
+      decides({ judgment: { explicit: 0.95, not_explicit: 0.05 } }),
       { status: 200, refusal: null },
     ],
   ])("[ADR-0363-D1] tells which model answered and how: %s", async (_name, reply, told) => {
@@ -398,20 +321,38 @@ describe("PiJudge", () => {
 
     expect(responses).toEqual([
       expect.objectContaining({
-        modelRef: `magpie:${HAIKU}`,
+        modelRef: `magpie:${JEV}`,
         status: told.status,
         refusal: told.refusal === null ? null : expect.objectContaining(told.refusal),
       }),
     ]);
   });
 
-  it("REVERSE: a model that declines gives no answer, though the connection is well and the question still cost", async () => {
-    const service = await modelService(claudeSays("", "refusal"));
-    const { judge, outcomes, usages } = judgeOn(service.baseUrl);
+  it("[I-261224-r0w5] says it was refused, not timed out, when the service asks for a longer wait than the question has", async () => {
+    const service = await modelService((response) => {
+      response.writeHead(429, { "content-type": "application/json", "retry-after": "30" });
+      response.end("{}");
+    });
+    const { judge, outcomes } = judgeOn(service.baseUrl);
 
-    expect(await failureOf(judge.judge(QUESTION))).toBe("JUDGMENT_DECLINED");
-    expect(outcomes).toEqual([{ kind: "ownerIntent", failure: null }]);
-    expect(usages).toHaveLength(1);
+    expect(await failureOf(judge.judge(QUESTION))).toBe("JUDGMENT_REFUSED_429");
+    expect(outcomes).toEqual([{ kind: "ownerIntent", failure: "JUDGMENT_REFUSED_429" }]);
+    expect(service.seen).toHaveLength(1);
+  });
+
+  it("asks once more when the service is only briefly busy", async () => {
+    let first = true;
+    const service = await modelService((response, body) => {
+      if (!first)
+        return decides({ judgment: { explicit: 0.95, not_explicit: 0.05 } })(response, body);
+      first = false;
+      response.writeHead(429, { "content-type": "application/json", "retry-after-ms": "50" });
+      response.end("{}");
+    });
+    const { judge } = judgeOn(service.baseUrl);
+
+    expect(await judge.judge(QUESTION)).toEqual({ choice: "explicit", confidence: 950 });
+    expect(service.seen).toHaveLength(2);
   });
 
   it("stops waiting when the time for that kind is up", async () => {
@@ -435,10 +376,10 @@ describe("PiJudge", () => {
     expect(outcomes).toEqual([]);
   });
 
-  it("names a model that is no longer in the catalogue, and sends nothing for a kind that is not configured", async () => {
-    const service = await modelService(claudeSays("{}"));
+  it("refuses a model that is not on this gateway, and sends nothing for a kind that is not configured", async () => {
+    const service = await modelService(says("{}"));
     const { judge } = judgeOn(service.baseUrl, {
-      judgments: { ownerIntent: { ...SETTINGS, modelRef: "magpie:claude-2/gone" } },
+      judgments: { ownerIntent: { ...SETTINGS, modelRef: "elsewhere:jev/jev-1.16" } },
     });
 
     expect(await failureOf(judge.judge(QUESTION))).toBe("JUDGMENT_MODEL_MISSING");

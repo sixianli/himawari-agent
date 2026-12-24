@@ -13,7 +13,12 @@ import type {
   ModelInvocationPricing,
   ModelSecretRequirement,
 } from "@himawari-agent/application/runtime-port";
-import type { PiModelBinding, PiModelBindingPort } from "./pi-runtime-adapter.js";
+import type {
+  PiClassifierBinding,
+  PiClassifierBindingPort,
+  PiModelBinding,
+  PiModelBindingPort,
+} from "./pi-runtime-adapter.js";
 
 const PI_CLAUDE_PROVIDER = "anthropic";
 
@@ -331,7 +336,7 @@ function bindableDescriptors(
   return Object.freeze(descriptors);
 }
 
-export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
+export class ConfiguredPiModelBindingPort implements PiModelBindingPort, PiClassifierBindingPort {
   #descriptors: readonly ConfiguredPiModelDescriptor[];
   #byRef: ReadonlyMap<string, ConfiguredPiModelDescriptor>;
   readonly #secretSource: PiProviderSecretSource;
@@ -359,23 +364,45 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
     const runtime = await this.runtime();
     const model = runtime.getModel(descriptor.provider, descriptor.model);
     if (model === undefined) throw new Error("PI_MODEL_NOT_REGISTERED");
-    const secretRequirement = descriptor.secretRequirement;
     return {
       model: model as Model<Api>,
       modelRuntime: runtime,
       descriptor,
       admissionCost: admissionCostForConfiguredPiModel(descriptor),
-      resolveSecret: async () => {
-        const secret = await this.#secretSource.resolve(
-          secretRequirement.secretRef,
-          secretRequirement.secretVersion,
-        );
-        if (typeof secret !== "string" || secret.trim().length === 0) {
-          throw new Error("PI_PROVIDER_SECRET_UNAVAILABLE");
-        }
-        return secret;
-      },
+      resolveSecret: () => this.#secretFor(descriptor),
     };
+  }
+
+  async resolveClassifier(modelRef: string): Promise<PiClassifierBinding> {
+    const connection = this.#descriptors[0];
+    const prefix = `${connection?.provider}:`;
+    if (connection === undefined || !modelRef.startsWith(prefix))
+      throw new Error("PI_MODEL_REF_NOT_CONFIGURED");
+    const id = modelRef.slice(prefix.length);
+    return {
+      model: {
+        type: "classifier",
+        id,
+        name: id,
+        api: "typesafe-system-one",
+        provider: connection.provider,
+        baseUrl: connection.baseUrl,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: connection.contextWindow,
+      },
+      resolveSecret: () => this.#secretFor(connection),
+    };
+  }
+
+  async #secretFor({ secretRequirement }: ConfiguredPiModelDescriptor): Promise<string> {
+    const secret = await this.#secretSource.resolve(
+      secretRequirement.secretRef,
+      secretRequirement.secretVersion,
+    );
+    if (typeof secret !== "string" || secret.trim().length === 0)
+      throw new Error("PI_PROVIDER_SECRET_UNAVAILABLE");
+    return secret;
   }
 
   async replaceDescriptors(next: readonly ConfiguredPiModelDescriptor[]): Promise<void> {

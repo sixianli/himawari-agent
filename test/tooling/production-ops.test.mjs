@@ -18,6 +18,7 @@ import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { text } from "node:stream/consumers";
 import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
@@ -3356,7 +3357,6 @@ console.log("key " + entry.key);
     const directory = temporary();
     const key = "magpie-secret-key-for-probe";
     const seen = [];
-    const judged = [];
     const shapes = [];
     const inline = [];
     const efforts = [];
@@ -3425,13 +3425,6 @@ console.log("key " + entry.key);
                   },
             ),
           );
-          return;
-        }
-        if (parsed.output_config?.format !== undefined) {
-          judged.push(parsed);
-          response.setHeader("content-type", "application/json");
-          const text = parsed.model.endsWith("haiku-5-5") ? '{"choice":"yes"}' : "Yes, it is blue.";
-          response.end(JSON.stringify({ content: [{ type: "text", text }] }));
           return;
         }
         if (parsed.tools !== undefined) {
@@ -3552,13 +3545,6 @@ console.log("key " + entry.key);
           },
         ],
         secretReferences: [{ ref: "magpie-key", version: "v1", purpose: "model-provider" }],
-        runPolicy: {
-          judgments: {
-            ownerIntent: { modelRef: "magpie:claude-2/claude-haiku-5-5" },
-            outsideEffect: { modelRef: "magpie:claude-2/claude-haiku-5-5" },
-            outboundContent: { modelRef: "magpie:claude-2/claude-sonnet-5-5" },
-          },
-        },
       }),
     );
     const state = path.join(directory, "state");
@@ -3708,20 +3694,6 @@ console.log("key " + entry.key);
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE effort_request_raised \{"status":200.*"cache_read_input_tokens":0/u,
     );
-    expect(judged.map(({ model }) => model)).toEqual([
-      ...Array(3).fill("claude-2/claude-haiku-5-5"),
-      ...Array(3).fill("claude-2/claude-sonnet-5-5"),
-    ]);
-    expect(
-      result.stdout.match(
-        /judgment \["magpie:claude-2\/claude-haiku-5-5",\{"round":\d,"status":200,"ms":\d+,"shaped":true\}\]/gu,
-      ),
-    ).toHaveLength(3);
-    expect(
-      result.stdout.match(
-        /judgment \["magpie:claude-2\/claude-sonnet-5-5",\{"round":\d,"status":200,"ms":\d+,"shaped":false\}\]/gu,
-      ),
-    ).toHaveLength(3);
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
     const askedOf = (wanted) =>
       leveled
@@ -3756,6 +3728,194 @@ console.log("key " + entry.key);
       /OPS_CACHE_PROBE shape_reasoning_effort_none \{"status":400.*Extra inputs are not permitted/u,
     );
     expect(result.stdout).not.toContain(key);
+  });
+
+  const PLAN_KEY = "plan-key-that-must-not-print";
+  const GATEWAY_KEY = "gateway-key-that-must-not-print";
+
+  async function judgeHost(directory, { judgments, silent = [] }) {
+    const asked = [];
+    const server = createHttpServer(async (request, response) => {
+      const { model, questions } = JSON.parse(await text(request));
+      asked.push({ url: request.url, key: request.headers.authorization, model });
+      response.statusCode = silent.includes(model) ? 404 : 200;
+      response.setHeader("content-type", "application/json");
+      response.end(
+        JSON.stringify(
+          silent.includes(model)
+            ? { error: { message: "model_not_found" } }
+            : {
+                answers: Object.fromEntries(
+                  Object.keys(questions).map((id) => [
+                    id,
+                    {
+                      type: "choice",
+                      choice: "yes",
+                      confidence: 0.9,
+                      probabilities: { yes: 0.95, no: 0.05 },
+                    },
+                  ]),
+                ),
+              },
+        ),
+      );
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const config = path.join(directory, "config.json");
+    writeFileSync(
+      config,
+      JSON.stringify({
+        modelDescriptors: [
+          {
+            ref: "main",
+            role: "primary",
+            provider: "magpie",
+            baseUrl: `http://127.0.0.1:${server.address().port}/v1`,
+            secretRef: "magpie-key",
+          },
+        ],
+        secretReferences: [{ ref: "magpie-key", version: "v1", purpose: "model-provider" }],
+        runPolicy: { judgments },
+      }),
+    );
+    const state = path.join(directory, "state");
+    mkdirSync(path.join(state, "state/secrets"), { recursive: true });
+    writeFileSync(path.join(state, "state/secrets/magpie-key.v1"), `${GATEWAY_KEY}\n`);
+    const runuser = path.join(directory, "runuser");
+    writeFileSync(runuser, `#!/bin/bash\nshift 3\nexec "$@"\n`);
+    chmodSync(runuser, 0o755);
+    return {
+      asked,
+      close: () => server.close(),
+      environment: {
+        HIMAWARI_OPS_RUNUSER: runuser,
+        HIMAWARI_OPS_CONFIG: config,
+        HIMAWARI_OPS_STATE_ROOT: state,
+      },
+    };
+  }
+
+  function magpieOnTheHost(directory, held) {
+    const providers = path.join(directory, "providers.json");
+    const calls = path.join(directory, "magpie-calls");
+    writeFileSync(providers, JSON.stringify(held));
+    const magpie = path.join(directory, "magpie");
+    writeFileSync(
+      magpie,
+      `#!${process.execPath}
+const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+const [, verb, ...rest] = process.argv.slice(2);
+const file = ${JSON.stringify(providers)};
+const held = JSON.parse(readFileSync(file, "utf8"));
+appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(" ") + "\\n");
+if (verb === "add") held[rest[0]] = { settings: rest.slice(1), keys: [] };
+else if (verb === "keys" && rest[1] === "add") held[rest[0]].keys.push(...readFileSync(0, "utf8").split("\\n").filter(Boolean));
+else if (verb === "keys") process.stdout.write((held[rest[0]]?.keys ?? []).map((key) => key + "\\n").join(""));
+else if (!held[verb]) process.exit(1);
+writeFileSync(file, JSON.stringify(held));
+`,
+    );
+    chmodSync(magpie, 0o755);
+    const systemctl = path.join(directory, "systemctl-with-magpie");
+    writeFileSync(
+      systemctl,
+      `#!/bin/bash\ncase "$*" in\n  *ExecStart*) echo "ExecStart={ path=${magpie} ; argv[]=${magpie} serve ; }" ;;\n  *User*) echo "User=$(id -un)" ;;\n  *) echo "Environment=" ;;\nesac\n`,
+    );
+    chmodSync(systemctl, 0o755);
+    return {
+      environment: {
+        HIMAWARI_OPS_SYSTEMCTL: systemctl,
+        HIMAWARI_OPS_MIRROR: mirrorOfMain(directory),
+      },
+      held: () => JSON.parse(readFileSync(providers, "utf8")),
+      calls: () => readFileSync(calls, "utf8"),
+    };
+  }
+
+  const JUDGED_BY = (...models) =>
+    Object.fromEntries(
+      models.map((model, index) => [`kind${index}`, { modelRef: `magpie:${model}` }]),
+    );
+
+  it("[I-261224-r0w5] asks each model production uses to judge once, and passes when all answer", async () => {
+    const directory = temporary();
+    const host = await judgeHost(directory, { judgments: JUDGED_BY("jev/a", "jev/a", "jev/b") });
+    const { status, stdout, stderr } = await runAsync("judge-check", directory, host.environment);
+    host.close();
+    expect(stderr).toBe("");
+    expect(status).toBe(0);
+    expect(host.asked).toEqual(
+      ["jev/a", "jev/b"].map((model) => ({
+        url: "/v1/systemone",
+        key: `Bearer ${GATEWAY_KEY}`,
+        model,
+      })),
+    );
+    expect(stdout.match(/^OPS_JUDGE \["magpie:jev\/[ab]",.*"answered":true/gmu)).toHaveLength(2);
+    expect(stdout).not.toContain(GATEWAY_KEY);
+  });
+
+  it("[I-261224-r0w5] REVERSE: fails when a judging model is gone from the gateway", async () => {
+    const directory = temporary();
+    const host = await judgeHost(directory, {
+      judgments: JUDGED_BY("claude-2/gone", "jev/b"),
+      silent: ["claude-2/gone"],
+    });
+    const { status, stdout, stderr } = await runAsync("judge-check", directory, host.environment);
+    host.close();
+    expect(status).toBe(69);
+    expect(stderr).toContain("OPS_REFUSED JUDGE_SILENT");
+    expect(stdout.match(/"magpie:claude-2\/gone",.*"status":404.*"answered":false/gu)).toHaveLength(
+      3,
+    );
+    expect(stdout).toMatch(/"magpie:jev\/b",.*"answered":true/u);
+  });
+
+  it("gives Magpie the judge with the plan's own key, once, and never shows the key", async () => {
+    const directory = temporary();
+    const host = await judgeHost(directory, { judgments: {} });
+    const magpie = magpieOnTheHost(directory, { "opencode-go": { keys: [PLAN_KEY] } });
+    const environment = { ...host.environment, ...magpie.environment };
+    const first = await runAsync("judge-install", directory, environment);
+    const again = await runAsync("judge-install", directory, environment);
+    host.close();
+    expect(first.stderr).toBe("");
+    expect([first.status, again.status]).toEqual([0, 0]);
+    const { judgments } = JSON.parse(
+      readFileSync(
+        path.join(operations, "../delivery-mode/instances/andy-production.json"),
+        "utf8",
+      ),
+    ).configTargets;
+    const models = [
+      ...new Set(Object.values(judgments).map(({ modelRef }) => modelRef.split("/").at(-1))),
+    ];
+    expect(magpie.held().jev).toEqual({
+      settings: [
+        "decide=https://opencode.ai/inference/go/systemone/v1",
+        `models=${models.join(",")}`,
+      ],
+      keys: [PLAN_KEY],
+    });
+    expect(first.stdout).toContain(`OPS_JUDGE_PROVIDER state=added models=${models.join(",")}`);
+    expect(again.stdout).toContain("OPS_JUDGE_PROVIDER state=already_there");
+    expect(again.stdout).toContain("OPS_JUDGE_PROVIDER keys=1");
+    for (const shown of [first.stdout, again.stdout, first.stderr, again.stderr, magpie.calls()])
+      expect(shown).not.toContain(PLAN_KEY);
+  });
+
+  it("REVERSE: does not go on when Magpie holds no key for the plan", async () => {
+    const directory = temporary();
+    const host = await judgeHost(directory, { judgments: {} });
+    const magpie = magpieOnTheHost(directory, {});
+    const { status, stderr } = await runAsync("judge-install", directory, {
+      ...host.environment,
+      ...magpie.environment,
+    });
+    host.close();
+    expect(status).toBe(70);
+    expect(stderr).toContain("OPS_REFUSED JUDGE_PLAN_KEY_MISSING");
+    expect(host.asked).toEqual([]);
   });
 
   it("refuses the connection probe when the server's node is missing", () => {
