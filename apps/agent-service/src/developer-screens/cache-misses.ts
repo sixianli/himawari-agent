@@ -169,25 +169,6 @@ export function avoidableMicros(shares: readonly MissShare[]): number {
     .reduce((sum, share) => sum + share.micros, 0);
 }
 
-export function keepaliveCalls(context: ScreenContext): (DeveloperCallFact & { at: number })[] {
-  return context.facts.calls
-    .filter(
-      (call) =>
-        call.purpose === "cache-keepalive" && within(call.occurredAt, context.from, context.to),
-    )
-    .map((call) => ({ ...call, at: Date.parse(call.occurredAt) }));
-}
-
-export function keepaliveMicros(calls: readonly DeveloperCallFact[]): number {
-  return calls.reduce(
-    (sum, call) =>
-      sum +
-      Math.round(call.cacheReadTokens * (call.cacheReadPrice ?? 0)) +
-      Math.round(Math.max(0, call.inputTokens - call.cacheReadTokens) * writeRate(call, null)),
-    0,
-  );
-}
-
 export function retentions(context: ScreenContext): CacheRetention[] {
   const calls = cacheCalls(context);
   const models = [...new Set(calls.map((call) => call.model))];

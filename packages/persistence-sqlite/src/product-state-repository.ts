@@ -49,6 +49,7 @@ import type {
   MemoryReminderStorePort,
   MemoryReviewStorePort,
   MissedRecordStorePort,
+  ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
@@ -873,6 +874,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerTimeZones(): OwnerTimeZoneStorePort {
     return this.durable.ownerTimeZones();
+  }
+
+  modelAvailability(): ModelAvailabilityStorePort {
+    return this.durable.modelAvailability();
   }
 
   cacheKeepalive(): CacheKeepaliveStorePort {

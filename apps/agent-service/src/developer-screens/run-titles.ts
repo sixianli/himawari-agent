@@ -2,6 +2,7 @@ import { mailInboxHeadline } from "@himawari-agent/application";
 import type { DeveloperRunFact } from "@himawari-agent/application/developer-metrics";
 import {
   ACTION_TRY_UNDO_EVENT,
+  DEVICE_LATE_READ_EVENT,
   INBOX_EVENT_ENTRY,
   MEMORY_SAVED_EVENT,
   OWED_ABILITY_EVENT,
@@ -55,6 +56,7 @@ const TITLES: readonly {
   { entry: TIME_ZONE_CHANGED_EVENT, title: ({ from, to }) => `时区变了：${from} 变成 ${to}` },
   { entry: SUBTHREAD_EVENT, title: ({ matter }) => `后台任务有消息：${matter}` },
   { entry: ACTION_TRY_UNDO_EVENT, title: ({ title }) => `你点了试着撤回：${title}` },
+  { entry: DEVICE_LATE_READ_EVENT, title: () => "设备上读的结果晚到了" },
 ];
 
 function eventTitle(source: string, summary: string): string {

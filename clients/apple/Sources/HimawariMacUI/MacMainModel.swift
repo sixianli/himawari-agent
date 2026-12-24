@@ -17,13 +17,12 @@ public enum MacDestination: Hashable, Sendable {
 public final class MacMainModel {
     public var selection: MacDestination? = .chat {
         didSet {
-            if selection != .her(.personalization) {
-                openedMemoryBatch = nil
-                openedSkill = nil
-            }
+            guard selection != .her(.personalization) else { return }
+            forgetsOpenedPage()
         }
     }
     private(set) var openedMemoryBatch: [String]?
+    private(set) var opensModels = false
     private(set) var openedSkill: String?
     public private(set) var workspace: HerWorkspace?
     public private(set) var passkeys: PasskeyStore?
@@ -82,8 +81,14 @@ public final class MacMainModel {
     }
 
     func openMemoryBatch(_ batchIds: [String]) {
-        openedSkill = nil
+        forgetsOpenedPage()
         openedMemoryBatch = batchIds
+        selection = .her(.personalization)
+    }
+
+    func openModels() {
+        forgetsOpenedPage()
+        opensModels = true
         selection = .her(.personalization)
     }
 
@@ -92,9 +97,15 @@ public final class MacMainModel {
     }
 
     func openSkill(_ name: String) {
-        openedMemoryBatch = nil
+        forgetsOpenedPage()
         openedSkill = name
         selection = .her(.personalization)
+    }
+
+    private func forgetsOpenedPage() {
+        openedMemoryBatch = nil
+        opensModels = false
+        openedSkill = nil
     }
 
     func go(to destination: MacDestination) {

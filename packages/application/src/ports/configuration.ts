@@ -483,6 +483,7 @@ export interface RunPolicyConfiguration {
   readonly requestTextRetentionDays?: number;
   readonly machineSampleRetentionDays?: number;
   readonly dailySpendBudgetMicros?: number;
+  readonly developerJudgement?: DeveloperJudgementConfiguration;
   readonly memoryLimit: number;
 }
 
@@ -496,6 +497,28 @@ export const SKILLS_CONFIGURATION_DEFAULTS: SkillsConfiguration = Object.freeze(
   indexWindowShare: 0.02,
   maximumFiles: 40,
   maximumBytes: 256 * 1024,
+});
+
+export interface DeveloperJudgementConfiguration {
+  readonly minimumRounds: number;
+  readonly confidencePermille: number;
+  readonly fastAnswerSeconds: number;
+  readonly fastSharePermille: number;
+  readonly silentReviews: number;
+  readonly repeatedFailures: number;
+  readonly repeatedFailureDays: number;
+  readonly followUpMinutes: number;
+}
+
+export const DEVELOPER_JUDGEMENT_DEFAULTS: DeveloperJudgementConfiguration = Object.freeze({
+  minimumRounds: 20,
+  confidencePermille: 950,
+  fastAnswerSeconds: 10,
+  fastSharePermille: 900,
+  silentReviews: 5,
+  repeatedFailures: 2,
+  repeatedFailureDays: 7,
+  followUpMinutes: 60,
 });
 
 export const FILE_DIFF_CONFIGURATION_DEFAULTS: FileDiffConfiguration = Object.freeze({

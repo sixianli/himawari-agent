@@ -2402,12 +2402,14 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     );
     const rejections: { status: number; retryAfter: string | null; host: string | null }[] = [];
     const outcomes = await retryAdapter(server, {
-      onModelRequestRejected: (_request, rejection) =>
-        rejections.push({
-          status: rejection.status,
-          retryAfter: rejection.retryAfter,
-          host: rejection.host,
-        }),
+      onModelResponse: (_request, response) => {
+        if (response.status !== 200)
+          rejections.push({
+            status: response.status,
+            retryAfter: response.retryAfter,
+            host: response.host,
+          });
+      },
     }).runTurns();
     expect(outcomes).toEqual(["runtime.completed", "runtime.completed", "runtime.completed"]);
     expect(server.bodies).toHaveLength(4);

@@ -959,6 +959,10 @@ struct ChatRowView: View, @MainActor Equatable {
                 ForEach(message.memoryNotices) { notice in
                     MemoryNoticeLine(notice: notice)
                 }
+                if let substitution = model.substitution {
+                    ModelSubstitutionLine(substitution: substitution)
+                        .frame(maxWidth: model.herWidth, alignment: .leading)
+                }
                 ForEach(message.skillNotices) { notice in
                     SkillNoticeLine(notice: notice)
                 }

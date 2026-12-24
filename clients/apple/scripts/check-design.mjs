@@ -123,6 +123,10 @@ const RULES = [
     pattern: /\b(?:foregroundStyle|foregroundColor)\(\s*\.(?:secondary|tertiary|quaternary)\b/u,
   },
   {
+    code: "chart-height-ignores-text-size",
+    pattern: /\.frame\(height:\s*(?:DesignTokens\.Size|DeveloperLayout)\.\w*[cC]hartHeight\b/u,
+  },
+  {
     code: "system-secondary-description",
     pattern: /\bdescription:\s*Text\((?!.*\.foregroundStyle\()/u,
   },

@@ -109,6 +109,7 @@ struct MainShell: View {
     @State private var herListenOpen = false
     @State private var herOpensDevices = false
     @State private var herOpensMemoryBatch: [String]?
+    @State private var herOpensModels = false
     @State private var herOpensSkill: String?
     @State private var herOpensDoneActions = false
     @State private var herHighlightsDevice: String?
@@ -213,6 +214,10 @@ struct MainShell: View {
                 herOpensMemoryBatch = batchIds
                 herOpen = true
             },
+            models: {
+                herOpensModels = true
+                herOpen = true
+            },
             skill: { name in
                 herOpensSkill = name
                 herOpen = true
@@ -233,6 +238,7 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
+            opensModels: herOpensModels,
             opensSkill: herOpensSkill,
             opensDoneActions: herOpensDoneActions,
             threadId: fixedThreadId ?? lookup.threadId
@@ -274,6 +280,7 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
+            opensModels: herOpensModels,
             opensSkill: herOpensSkill,
             opensDoneActions: herOpensDoneActions,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
@@ -286,6 +293,7 @@ struct MainShell: View {
             herOpensDevices = false
             herHighlightsDevice = nil
             herOpensMemoryBatch = nil
+            herOpensModels = false
             herOpensSkill = nil
             herOpensDoneActions = false
         }
@@ -308,6 +316,7 @@ struct MainChatDoors {
     let herPage: (() -> Void)?
     let approvals: () -> Void
     let memoryBatch: @MainActor ([String]) -> Void
+    let models: @MainActor () -> Void
     let skill: @MainActor @Sendable (String) -> Void
     let doneActions: @MainActor () -> Void
 }
@@ -344,6 +353,7 @@ struct MainChat: View {
             .environment(\.chatApprovalRuns, Set(actions?.pending.map(\.intent.runId) ?? []))
             .environment(\.chatBrowserHandBack, browserHandBack)
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
+            .environment(\.chatOpensModels, doors.models)
             .environment(\.chatOpensSkill, doors.skill)
             .environment(\.chatOpensDoneActions, doors.doneActions)
             .environment(\.chatAttachLimits, model.configuration?.attachments)
