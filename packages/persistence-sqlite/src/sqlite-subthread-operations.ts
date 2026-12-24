@@ -8,6 +8,7 @@ import type {
   ResultWaitOutcome,
   RoundSummaryRecord,
   SubthreadExchangeRecord,
+  SubthreadHandOver,
   SubthreadRecord,
   SubthreadStarter,
   SubthreadStorePort,
@@ -212,6 +213,8 @@ export class SqliteSubthreadOperations {
         return this.listQueued(payload as Input<"listQueued">);
       case "subthread.listOwnUnread":
         return this.listOwnUnread(payload as Input<"listOwnUnread">);
+      case "subthread.lastHandedToMain":
+        return this.lastHandedToMain(payload as Input<"lastHandedToMain">);
       case "subthread.spentMicros":
         return this.spentMicros(payload as Input<"spentMicros">);
       case "subthread.recordExchange":
@@ -654,6 +657,20 @@ export class SqliteSubthreadOperations {
           .all(input.ownerId, input.agentId, input.parentThreadId) as SubthreadRow[]
       ).map(subthread),
     );
+  }
+
+  private lastHandedToMain(input: Input<"lastHandedToMain">): SubthreadHandOver | undefined {
+    if (!text(input.threadId, 256)) this.invalid("Subthread hand-over query is invalid");
+    return this.database
+      .prepare(
+        `SELECT e.outcome AS outcome, d.reason_ref AS silenceRef
+         FROM inbox_events e
+         LEFT JOIN decision_ledger d ON d.owner_id = e.owner_id AND d.agent_id = e.agent_id
+           AND d.id = substr('inbox:' || e.id, 1, 128) AND d.verdict = 'silent'
+         WHERE e.owner_id = ? AND e.agent_id = ? AND e.subthread_id = ? AND e.thread_id IS NULL
+         ORDER BY e.created_at DESC, e.rowid DESC LIMIT 1`,
+      )
+      .get(input.ownerId, input.agentId, input.threadId) as SubthreadHandOver | undefined;
   }
 
   private recordExchange(input: Input<"recordExchange">): void {
