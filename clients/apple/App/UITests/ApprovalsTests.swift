@@ -192,7 +192,7 @@ final class ApprovalsTests: XCTestCase {
         for (scene, last) in [("next-15-her-waiting", "放进来"), ("next-15-her-agent-memories", "撤销这批"), ("next-15-her-agent", "agent-revoke")] {
             let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
             let row = app.buttons.matching(NSPredicate(format: "label == %@ OR identifier == %@", last, last)).firstMatch
-            XCTAssertTrue(row.waitForExistence(timeout: 10), "\(scene) does not show “\(last)”")
+            XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), "\(scene) did not open its page")
             XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app, swipes: 20), "\(scene) can't be scrolled to “\(last)” at the largest text size")
         }
     }
