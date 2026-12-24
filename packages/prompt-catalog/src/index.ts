@@ -24,3 +24,5 @@ export * from "./site-post.js";
 export * from "./subthreads.js";
 export * from "./tools.js";
 export * from "./trusted.js";
+export * from "./view.js";
+export * from "./voice.js";

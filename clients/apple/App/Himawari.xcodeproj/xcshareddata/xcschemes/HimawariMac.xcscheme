@@ -52,6 +52,16 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
+               BlueprintIdentifier = "HimawariHealthTests"
+               BuildableName = "HimawariHealthTests"
+               BlueprintName = "HimawariHealthTests"
+               ReferencedContainer = "container:..">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
                BlueprintIdentifier = "HimawariManageTests"
                BuildableName = "HimawariManageTests"
                BlueprintName = "HimawariManageTests"

@@ -381,6 +381,7 @@ export const AGENT_SERVICE_ERROR_CODES = Object.freeze({
 
 const AUTHORITY_LEASE_DURATION_MS = 30_000;
 const REQUEST_TEXT_SWEEP_INTERVAL_MS = 3_600_000;
+const PERCEPTION_PRUNE_INTERVAL_MS = 3_600_000;
 const PROJECT_MODEL_REQUEST_BYTES = 64 * 1024 * 1024;
 const RUN_LOG_SWEEP_INTERVAL_MS = 86_400_000;
 const FREE_PAGES_PER_RECLAIM = 2_048;
@@ -5003,6 +5004,21 @@ export async function startTenantRuntime(
           ? { memoryBackgroundStatus: runs.memoryBackgroundStatus }
           : {}),
       });
+      const { perception: prunedPerception } = http;
+      const prunePerception = () =>
+        void prunedPerception
+          .prune({ ownerId: configuration.ownerId, agentId: configuration.agentId })
+          .catch((error: unknown) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "perception.prune_failed",
+              code: stableErrorCode(error),
+            }),
+          );
+      prunePerception();
+      const perceptionPruneTimer = setInterval(prunePerception, PERCEPTION_PRUNE_INTERVAL_MS);
+      perceptionPruneTimer.unref();
+      runtimeTimers.add(perceptionPruneTimer);
       http.app.addHook("onRequest", async (request, reply) => {
         const requestPath = request.url.split("?", 1)[0] ?? "";
         if (requestPath === "/health/ready") {
