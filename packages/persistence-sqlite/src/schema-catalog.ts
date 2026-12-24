@@ -1343,6 +1343,27 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Run or Thread deletion",
   ),
   entry(
+    "run_starts",
+    "ThreadRepositoryPort",
+    "one row per Run: which Run it waited for, noted when it had to wait, and when it was first claimed; the first claim is kept, later claims after an approval never move it",
+    "metadata_only",
+    "cascade with Run deletion",
+  ),
+  entry(
+    "run_retries",
+    "ThreadRepositoryPort",
+    "one row per Run started again after the Owner asked to retry a failed one: the Run it replaces and the Owner's message both answer; ids only",
+    "metadata_only",
+    "cascade with either Run or the message",
+  ),
+  entry(
+    "run_carried_words",
+    "ThreadRepositoryPort",
+    "one row per Owner message passed on to a Run working in the background: which Run was asked, which Run it was said in and its place in line; ids only, the text stays in the conversation",
+    "metadata_only",
+    "cascade with either Run or the message",
+  ),
+  entry(
     "run_background_holds",
     "RunLifecyclePort",
     "one row per bash command still running after its Run answered; released with an outcome when the command ends",

@@ -1073,7 +1073,6 @@ export async function startE2eBackend(
           authority: () => ({ leaseId: authorityLease.leaseId, fencingToken: 1 }),
           clock: { now },
         }),
-        runSources,
         threadOf: async (runId) => (await runSources.read(runId as never))?.threadId,
         payloads,
         protector,
@@ -1091,6 +1090,7 @@ export async function startE2eBackend(
       subthreads = opened;
       return {
         read: () => opened.backgroundWork(),
+        roundsInBackground: () => opened.roundsInBackground(),
         taskTree: (runId) => opened.taskTree(runId),
         rounds: (runIds) => opened.rounds(runIds),
       };
@@ -1347,6 +1347,22 @@ export async function startE2eBackend(
           url.searchParams.get("edge") === "start" ? "start" : "end",
         );
         return at === null ? reply(404, { error: "not_arrived" }) : reply(200, { at });
+      }
+      if (request.method === "POST" && url.pathname === "/owner-name") {
+        const {
+          revision,
+          updatedAt: _updatedAt,
+          ...kept
+        } = await h.repository.ownerPreferences().read({ ownerId, agentId });
+        const saved = await h.repository.ownerPreferences().write({
+          ...kept,
+          ownerId,
+          agentId,
+          name: url.searchParams.get("name"),
+          expectedRevision: revision,
+          now: clock.now(),
+        });
+        return reply(200, { name: saved.name });
       }
       if (route === "GET /messages") return reply(200, { messages: await ownerMessages(h) });
       if (route === "GET /file-limit")

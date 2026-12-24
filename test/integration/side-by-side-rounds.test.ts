@@ -30,6 +30,7 @@ import {
 } from "@himawari-agent/platform-node";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { randomFrom } from "../fixtures/random-from.ts";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
@@ -66,16 +67,6 @@ interface Round {
 function textOf(message: unknown): string {
   const { content } = message as { readonly content: string | readonly { text: string }[] };
   return typeof content === "string" ? content : (content[0]?.text ?? "");
-}
-
-function randomFrom(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
 }
 
 describe("[ADR-0395] an old job and new questions side by side in one conversation", () => {
@@ -493,7 +484,9 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
     await chat.startAll();
     expect(job.status).toBe("running");
     checkSent(chat, mail);
-    expect(mail.projection?.contextBlocks.at(-1)?.content).toContain(`还在做：${job.name}`);
+    expect(mail.projection?.contextBlocks.at(-1)?.content).toContain(
+      `还在做（编号 ${job.runId}）：${job.name}`,
+    );
     await chat.finish(mail);
     await chat.step(job);
     await chat.finish(job);

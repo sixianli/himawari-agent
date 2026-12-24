@@ -6,6 +6,7 @@ export const DATA_EXPORT_TESTS = [
   "test/integration/data-cli.test.ts",
   "test/integration/data-export-jobs.test.ts",
   "test/integration/data-export-perception.test.ts",
+  "test/integration/data-pack.test.ts",
 ];
 export const DATA_EXPORT_FIXTURE = "test/integration/data-export-fixture.ts";
 

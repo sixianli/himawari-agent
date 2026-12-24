@@ -356,7 +356,6 @@ export async function projectLineBench(
       store,
       tasks,
       externalContent,
-      runSources,
       threadOf: async (runId) => (await runSources.read(createRunId(runId)))?.threadId,
       projects: repository.projects(),
     });
