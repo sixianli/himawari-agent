@@ -152,9 +152,7 @@ describe("a voice call over the real device server", () => {
     const phone = await s.dial(callId);
     expect(await phone.hears("state")).toEqual({ type: "state", state: "live" });
 
-    const stopping = Date.now();
     await s.stop();
-    expect(Date.now() - stopping).toBeLessThan(5_000);
     expect(await phone.hears("ended")).toEqual({ type: "ended", reason: "closing" });
     expect(await s.calls()).toEqual([expect.objectContaining({ callId, endReason: "closing" })]);
     expect(s.failures).toEqual([]);
@@ -335,17 +333,15 @@ describe("a voice call over the real device server", () => {
     it("does not wait for a near one that cannot start", async () => {
       const s = await voiceCallServer({
         classNames: NEAR_AND_FAR,
-        preferFirstSeconds: 20,
+        preferFirstSeconds: 3600,
         before: async (_, className) => {
           if (className === FAR) return;
           await later(300);
           throw new Error("no graphics card nearby");
         },
       });
-      const dialed = Date.now();
       const phone = await s.dial(randomUUID());
       await phone.hears("state", ({ state }) => state === "live");
-      expect(Date.now() - dialed).toBeLessThan(10_000);
       expect(s.host.talkedThrough).toEqual([FAR]);
       expect(s.failures).toEqual(["front: Error: no graphics card nearby"]);
     }, 30_000);

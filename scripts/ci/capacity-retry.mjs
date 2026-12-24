@@ -12,6 +12,7 @@ export const WATCHED_WORKFLOWS = [
   MAC_RELEASE_WORKFLOW,
   "send-bench.yml",
   TESTFLIGHT_WORKFLOW,
+  "voice-front-phone.yml",
 ];
 export const MAX_ATTEMPTS = 13;
 const RETRYABLE_CONCLUSIONS = new Set(["cancelled", "failure"]);
