@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, request } from "node:http";
 import { type AddressInfo, createServer as createPlainServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -38,7 +38,7 @@ async function program(file: string, script: string) {
   await chmod(file, 0o755);
 }
 
-async function restartedHost() {
+async function restartedHost(extra: Readonly<Record<string, string>> = {}) {
   const state = await mkdtemp(path.join(tmpdir(), "project-host-"));
   cleanups.push(() => rm(state, { recursive: true, force: true }));
   const key = projectLineKey(computerOwnerKey(LINE.ownerId), LINE.project, LINE.line);
@@ -62,6 +62,8 @@ async function restartedHost() {
     `case "$1 $2" in\n"container ls") echo computer-1 ;;\n"container inspect") echo '${container}' ;;\n"network inspect") echo '${network}' ;;\nesac`,
   );
   await program(path.join(programs, "iptables"), "exit 0");
+  for (const [name, script] of Object.entries(extra))
+    await program(path.join(programs, name), script);
   await mkdir(path.join(state, "computers", key), { recursive: true });
   await writeFile(
     path.join(state, "computers", key, "state.json"),
@@ -134,7 +136,7 @@ async function restartedHost() {
     });
     void ended.then(() => reject(new Error(`HOST_ENDED ${said}`)));
   });
-  return { computers: new UserComputerClient(socketPath), proxyPort, relaySocket };
+  return { computers: new UserComputerClient(socketPath), proxyPort, relaySocket, state };
 }
 
 describe("[ADR-0366] 电脑管理重新启动以后的项目电脑", { timeout: 30_000 }, () => {
@@ -185,5 +187,25 @@ describe("[ADR-0366] 电脑管理重新启动以后的项目电脑", { timeout: 
         project: { project: NEVER_OPENED.project, line: NEVER_OPENED.line },
       }),
     ).rejects.toMatchObject({ code: "COMPUTER_WAITING_FOR_DISK" });
+  });
+
+  it("[I-261225-8szz] 留作起点时，复制磁盘比等内存的时限久也照样复制完；复制被停掉时说清原因，不留半份", async () => {
+    const quietDisk = { "mkfs.ext4": "exit 0", mount: "exit 0", fsfreeze: "exit 0" };
+    const copies = (state: string) =>
+      readdir(path.join(state, "projects"), { recursive: true }).then((names) =>
+        names.filter((name) => name.includes("disk.img")).map((name) => path.basename(name)),
+      );
+    const slow = await restartedHost({ ...quietDisk, cp: 'sleep 1; exec /bin/cp "$@"' });
+    expect(await slow.computers.keepProjectLine(LINE)).toEqual({ kept: true });
+    expect(await copies(slow.state)).toEqual(["disk.img"]);
+
+    const stopped = await restartedHost({
+      ...quietDisk,
+      cp: 'for last; do :; done; echo half > "$last"; kill -KILL $$',
+    });
+    await expect(stopped.computers.keepProjectLine(LINE)).rejects.toMatchObject({
+      detail: expect.stringContaining("SIGKILL"),
+    });
+    expect(await copies(stopped.state)).toEqual([]);
   });
 });
