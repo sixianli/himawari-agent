@@ -26,6 +26,7 @@ const HOUR = 3600 * 1000;
 const DAY = 24 * HOUR;
 const MINUTE = 60 * 1000;
 const FIRST_LOOK_BACK = 2 * DAY;
+const REHEARSAL_LOOK_BACK = 3 * HOUR;
 const OVERLAP = DAY;
 const RUNS_REMEMBERED_FOR = 4 * DAY;
 const EVALUATE_EVERY = 7 * DAY - 6 * HOUR;
@@ -75,9 +76,13 @@ export const waitedForPeople = (events) =>
 
 const lines = (text) => text.split("\n").filter(Boolean);
 
-export function pullHistory(git, mergeSha) {
-  const commits = lines(git(["rev-list", `${mergeSha}^1..${mergeSha}^2`]));
-  return { commits, head: git(["rev-parse", `${mergeSha}^2`]), main: `${mergeSha}^1` };
+export function landings(git) {
+  const mainLine = lines(git(["rev-list", "--first-parent", "HEAD"]));
+  return (head) => {
+    if (git(["cat-file", "-e", `${head}^{commit}`], { allowFail: true }).status !== 0) return null;
+    const after = new Set(lines(git(["rev-list", "--ancestry-path", `${head}..HEAD`])));
+    return mainLine.findLast((commit) => after.has(commit)) ?? null;
+  };
 }
 
 export function appPatch(git, main, commit, isInput) {
@@ -92,8 +97,9 @@ export function appPatch(git, main, commit, isInput) {
     .join("\n");
 }
 
-export function judgeIphone({ git, mergeSha, results, isInput }) {
-  const { commits, head, main } = pullHistory(git, mergeSha);
+export function judgeIphone({ git, head, landing, results, isInput }) {
+  const main = `${landing}^1`;
+  const commits = lines(git(["rev-list", `${main}..${head}`]));
   const own = results.filter((result) => commits.includes(result.sha));
   const merged = own.some((result) => result.red) ? appPatch(git, main, head, isInput) : null;
   return own.map((result) => ({
@@ -201,28 +207,51 @@ const SOURCES = [
 ];
 
 const runKey = (run) => `${run.id}.${run.run_attempt}`;
+const ranJobs = (run) => run.conclusion !== "skipped";
 
-async function loadOfTheDay({ state, now, api, ordinaryJobsAtMost }) {
+function jobLists(api) {
+  const read = new Map();
+  return (runs) =>
+    pool(runs, REQUESTS_AT_ONCE, (run) => {
+      if (!read.has(run.id)) read.set(run.id, api.jobs(run.id));
+      return read.get(run.id);
+    });
+}
+
+async function loadOfTheDay({ state, now, api, jobsOf, ordinaryJobsAtMost }) {
   const [from, to] = loadSlice(now);
   if (state.load.some((entry) => entry.at === iso(to))) return [];
   const runs = (await api.allRuns(from - LONGEST_RUN, to)).filter(
-    (run) => time(run.updated_at) >= from,
+    (run) => ranJobs(run) && time(run.updated_at) >= from,
   );
-  const jobs = await pool(runs, REQUESTS_AT_ONCE, (run) => api.jobs(run.id));
+  const jobs = await jobsOf(runs);
   return [{ at: iso(to), ...crowding(jobs.flat(), from, to, ordinaryJobsAtMost) }];
 }
 
-export async function collect({ state, now, api, git, isInput, ordinaryJobsAtMost }) {
-  const since = Math.max(
-    now - RUNS_REMEMBERED_FOR + HOUR,
-    state.collectedUntil ? time(state.collectedUntil) - OVERLAP : now - FIRST_LOOK_BACK,
-  );
+export async function collect({
+  state,
+  now,
+  api,
+  git,
+  isInput,
+  ordinaryJobsAtMost,
+  rehearsal = false,
+}) {
+  const since = rehearsal
+    ? now - REHEARSAL_LOOK_BACK
+    : Math.max(
+        now - RUNS_REMEMBERED_FOR + HOUR,
+        state.collectedUntil ? time(state.collectedUntil) - OVERLAP : now - FIRST_LOOK_BACK,
+      );
+  const jobsOf = jobLists(api);
   const next = structuredClone(state);
   const seen = new Set(next.seen.map((entry) => entry.run));
   for (const { workflow, query, reads } of SOURCES) {
     const listed = await api.runs(workflow, `${query}&created=>=${iso(since).slice(0, 19)}Z`);
-    const unread = listed.filter((run) => run.status === "completed" && !seen.has(runKey(run)));
-    const jobs = await pool(unread, REQUESTS_AT_ONCE, (run) => api.jobs(run.id));
+    const unread = listed.filter(
+      (run) => run.status === "completed" && ranJobs(run) && !seen.has(runKey(run)),
+    );
+    const jobs = await jobsOf(unread);
     for (const [list, read] of Object.entries(reads)) {
       const known = new Set(next[list].map((entry) => entry.job));
       const found = unread.flatMap((run, index) => read(run, jobs[index]));
@@ -231,19 +260,24 @@ export async function collect({ state, now, api, git, isInput, ordinaryJobsAtMos
     next.seen.push(...unread.map((run) => ({ run: runKey(run), at: iso(now) })));
   }
   const recorded = new Set(next.pulls.map((entry) => entry.number));
-  const merged = (await api.mergedSince(iso(since))).filter((pull) => !recorded.has(pull.number));
+  const landing = landings(git);
+  const merged = (await api.mergedSince(iso(since)))
+    .filter((pull) => !recorded.has(pull.number))
+    .map((pull) => ({ ...pull, landing: landing(pull.head.sha) }))
+    .filter((pull) => pull.landing !== null);
   const timelines = await pool(merged, REQUESTS_AT_ONCE, (pull) => api.timeline(pull.number));
   for (const [index, pull] of merged.entries()) {
     const events = timelines[index];
     const iphone = judgeIphone({
       git,
-      mergeSha: pull.merge_commit_sha,
+      head: pull.head.sha,
+      landing: pull.landing,
       results: next.iphone,
       isInput,
     });
     next.pulls.push({
       number: pull.number,
-      merge: pull.merge_commit_sha,
+      merge: pull.landing,
       readyAt: readyAt(events, pull.created_at),
       mergedAt: pull.merged_at,
       deployedAt: null,
@@ -259,7 +293,8 @@ export async function collect({ state, now, api, git, isInput, ordinaryJobsAtMos
       inOrder.find(
         (deploy) => time(deploy.at) > time(pull.mergedAt) && contains(deploy, pull.merge),
       )?.at ?? null;
-  next.load.push(...(await loadOfTheDay({ state, now, api, ordinaryJobsAtMost })));
+  if (!rehearsal)
+    next.load.push(...(await loadOfTheDay({ state, now, api, jobsOf, ordinaryJobsAtMost })));
   next.collectedUntil = iso(now);
   return next;
 }
@@ -430,6 +465,7 @@ async function main() {
       git: gitIn(root),
       isInput: appleInputFilter({ root }),
       ordinaryJobsAtMost: weekly.ordinaryJobsAtMost,
+      rehearsal: !real,
     }),
     now,
     weekly,

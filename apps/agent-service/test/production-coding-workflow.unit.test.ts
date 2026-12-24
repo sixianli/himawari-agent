@@ -152,6 +152,8 @@ describe("governed coding requests", () => {
         sideEffect: "reversible",
       }),
       undefined,
+      undefined,
+      undefined,
     );
     expect(JSON.stringify(f.authorize.mock.calls)).not.toContain('"content":"hello"');
     expect(f.services.issue).not.toHaveBeenCalled();
@@ -222,6 +224,8 @@ describe("governed coding requests", () => {
       expect(f.authorize).toHaveBeenCalledWith(
         expect.objectContaining({ operation: tool }),
         undefined,
+        undefined,
+        undefined,
       );
       expect(f.ctx.phase).not.toHaveBeenCalled();
     }
@@ -281,6 +285,8 @@ describe("governed coding requests", () => {
     expect(f.authorize).toHaveBeenCalledWith(
       expect.objectContaining({ operation: "ls" }),
       undefined,
+      undefined,
+      undefined,
     );
     expect(f.ctx.phase).not.toHaveBeenCalled();
   });
@@ -334,6 +340,8 @@ it("binds public search disclosure to the provider and query without issuing bef
       sideEffect: "none",
     }),
     undefined,
+    undefined,
+    undefined,
   );
   expect(f.services.issue).not.toHaveBeenCalled();
 });
@@ -369,6 +377,8 @@ it("discloses a configured provider chain to every provider and sends it to the 
       ]),
     }),
     undefined,
+    undefined,
+    undefined,
   );
   expect(execute).toHaveBeenCalledWith(
     expect.objectContaining({ providers: ["exa-public", "deepseek"] }),
@@ -387,6 +397,8 @@ it("fetches a public page through the host with the configured size and no model
   );
   expect(services.authorize).toHaveBeenCalledWith(
     expect.objectContaining({ operation: "web_fetch", sideEffect: "none" }),
+    undefined,
+    undefined,
     undefined,
   );
   expect(execute).toHaveBeenCalledWith(
@@ -455,6 +467,8 @@ it("passes cancellation to coding authorization before a handle or file effect e
   expect(authorize).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ operation: "write" }),
     controller.signal,
+    undefined,
+    undefined,
   );
   expect(f.services.issue).not.toHaveBeenCalled();
   expect(f.ctx.phase).not.toHaveBeenCalled();
@@ -474,6 +488,8 @@ it("authorizes private-only search without a directory and rejects using that bi
       expiresAt: "2026-09-13T00:00:00.000Z",
       targets: expect.not.arrayContaining([expect.objectContaining({ type: "directory-grant" })]),
     }),
+    undefined,
+    undefined,
     undefined,
   );
   expect(JSON.stringify(f.authorize.mock.calls)).not.toContain("/workspace");

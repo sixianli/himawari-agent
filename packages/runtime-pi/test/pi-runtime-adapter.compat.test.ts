@@ -6365,7 +6365,7 @@ describe("[ADR-0369] rounds inside one run", () => {
     expect(model.observed).toHaveLength(4);
   });
 
-  it("hands over what the model said when the loop guard stopped it, so the owner still sees it", async () => {
+  it("keeps no answer of its own when the loop guard stopped it, since the run coordinator writes the words of every failed run", async () => {
     const repeat = (index: number) => ({ ...search(0), id: `repeat-${index}` });
     const model = await createFauxModelFixture("查到两家，第三家一直打不开", repeat(0), [
       [repeat(1)],
@@ -6384,9 +6384,8 @@ describe("[ADR-0369] rounds inside one run", () => {
     expect(events.at(-1)).toMatchObject({
       type: "runtime.failed",
       errorCode: "PI_TOOL_LOOP_DETECTED",
-      stoppedAnswerRef: "stopped-answer",
     });
-    expect(kept).toEqual(["查到两家，第三家一直打不开"]);
+    expect(kept).toEqual([]);
   });
 
   it("gives every step its own time limit and reports how long the run has been silent", async () => {

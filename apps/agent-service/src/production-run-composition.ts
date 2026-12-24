@@ -19,8 +19,11 @@ import {
   modelVisibleCeiling,
   OwnerProfileService,
   type PayloadProtectorPort,
+  type PayloadRef,
   type ProductConfiguration,
+  RunAccountReader,
   RunCoordinator,
+  RunEndingWords,
   RunExecutionInputService,
   type RunExecutionPolicy,
   type RunExecutionSource,
@@ -257,6 +260,8 @@ export interface ProductionRunCompositionOptions {
   >;
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onRunAbandoned?: (runId: string) => void;
+  readonly onRunFailed?: (runId: RuntimeRequest["runId"]) => void;
+  readonly onEndingWordsFailure?: (runId: RuntimeRequest["runId"], error: unknown) => void;
   readonly onBackgroundFailure?: (runId: string, error: unknown) => void;
 }
 
@@ -471,6 +476,40 @@ export function createProductionRunComposition(options: ProductionRunComposition
     },
   );
   const projection = contentProjection;
+  const accounts = new RunAccountReader({
+    ownerId,
+    agentId,
+    trace: repository.traceStore(),
+    payloads,
+    protector,
+  });
+  const endingWords = new RunEndingWords({
+    account: (runId) => accounts.read(runId),
+    answerLocale: async (threadId) =>
+      (await repository.threadRepository().read(ownerId, agentId, threadId))?.answerLocale ?? "",
+    keep: ({ runId, ending, text }) =>
+      contentProjection.captureStoppedAnswer({
+        runId,
+        ending,
+        text,
+        dataClassification: "private",
+      }),
+  });
+  const reportedWords = async (
+    runId: RuntimeRequest["runId"],
+    words: Promise<PayloadRef | null>,
+  ) => {
+    try {
+      return await words;
+    } catch (error) {
+      options.onEndingWordsFailure?.(runId, error);
+      return null;
+    }
+  };
+  const failedAnswer = (
+    runId: RuntimeRequest["runId"],
+    threadId: NonNullable<RuntimeRequest["threadId"]>,
+  ) => reportedWords(runId, endingWords.failed(runId, threadId));
   const toolResultRecoveryParts = {
     ...(options.recoverMissingToolResult
       ? { recoverMissingResult: options.recoverMissingToolResult }
@@ -654,6 +693,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     projection,
     ...(promptBundles ? { promptBundles } : {}),
     ...(options.onHandleTools ? { onHandleTools: options.onHandleTools } : {}),
+    account: (runId) => accounts.read(runId),
     tools: timings.methods(
       options.tools,
       {
@@ -1057,6 +1097,10 @@ export function createProductionRunComposition(options: ProductionRunComposition
     }),
     checkpoints,
     context,
+    words: {
+      stopped: (runId) => reportedWords(runId, endingWords.stopped(runId)),
+      failed: failedAnswer,
+    },
     runtime: timings.runtime(titledRuntime, "runtime"),
     ...(options.workers ? { workers: options.workers } : {}),
     trace,
@@ -1097,7 +1141,11 @@ export function createProductionRunComposition(options: ProductionRunComposition
   });
   const reportTiming = (diagnostic: RunTimingDiagnostic) => options.onRunTiming?.(diagnostic);
   const settledRun = async <
-    T extends { readonly run: { readonly run: { readonly status: string } } },
+    T extends {
+      readonly run: {
+        readonly run: { readonly id: RuntimeRequest["runId"]; readonly status: string };
+      };
+    },
   >(
     runId: string,
     work: Promise<T>,
@@ -1107,6 +1155,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     if (status === "completed" || status === "failed" || status === "cancelled") {
       options.onRunSettled?.(runId, status);
     }
+    if (status === "failed") options.onRunFailed?.(result.run.run.id);
     return result;
   };
   const thenSettleProjects = async <T>(work: Promise<T>): Promise<T> => {
@@ -1116,19 +1165,25 @@ export function createProductionRunComposition(options: ProductionRunComposition
       options.projects?.runEnded();
     }
   };
+  const settleExpired = createProductionRunExpiry({
+    repository,
+    protector,
+    clock,
+    ids,
+    scope: [ownerId, agentId, fence, lease, options.instanceId],
+    executionLeaseDurationMs: 30_000,
+    failedAnswer,
+  });
   const reconcile = createProductionRunReconciler({
     ownerId,
     agentId,
     runs: repository.runLifecycle(ownerId, agentId, fence),
     recovery: repository.runReconciliation(ownerId, agentId, fence, lease, options.instanceId),
-    settleExpired: createProductionRunExpiry({
-      repository,
-      protector,
-      clock,
-      ids,
-      scope: [ownerId, agentId, fence, lease, options.instanceId],
-      executionLeaseDurationMs: 30_000,
-    }),
+    settleExpired: async (candidate) => {
+      const settled = await settleExpired(candidate);
+      if (settled) options.onRunFailed?.(candidate.runId);
+      return settled;
+    },
     clock,
     ...(options.onRunAbandoned ? { onAbandoned: options.onRunAbandoned } : {}),
   });

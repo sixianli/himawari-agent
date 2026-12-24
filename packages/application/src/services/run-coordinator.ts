@@ -40,6 +40,7 @@ import {
   PORT_ERROR_CODES,
 } from "../ports/index.js";
 import type { ContextFormationPort, ContextFormationRequest } from "./context-formation-service.js";
+import type { RunEndingWords } from "./run-ending-words.js";
 import type { SessionTraceRecorder } from "./session-trace-recorder.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 
@@ -166,6 +167,7 @@ export interface RunCoordinatorDependencies {
   readonly runtime: AgentRuntimePort;
   readonly workers?: WorkerRunPort;
   readonly trace: SessionTraceRecorder;
+  readonly words?: Pick<RunEndingWords, "stopped" | "failed">;
   readonly nextRound?: (finished: FinishedRound) => Promise<RuntimeRoundNote | undefined>;
   readonly background?: {
     held(runId: RunId): readonly RunBackgroundHold[];
@@ -641,7 +643,6 @@ export class RunCoordinator {
       return this.result(storedRun, storedCheckpoint.checkpoint, resumed);
     }
 
-    let stoppedAnswerRef: PayloadRef | undefined;
     if (storedCheckpoint.checkpoint.terminalStatus === null) {
       this.assertExecutionActive(attempt);
       storedCheckpoint = await this.saveCheckpoint(input, storedCheckpoint, {
@@ -659,7 +660,6 @@ export class RunCoordinator {
       const terminal = await this.runRuntime(runtimeInput, storedCheckpoint, attempt);
       this.assertExecutionActive(attempt);
       storedCheckpoint = terminal.checkpoint;
-      stoppedAnswerRef = terminal.stoppedAnswerRef;
       if (
         terminal.retryable &&
         !queuedToolBatch &&
@@ -684,7 +684,6 @@ export class RunCoordinator {
         );
         this.assertExecutionActive(attempt);
         storedCheckpoint = retried.checkpoint;
-        stoppedAnswerRef = retried.stoppedAnswerRef;
       }
       if (activeHandoverPause(storedCheckpoint.checkpoint)) await this.waitForInterruption(attempt);
     }
@@ -783,7 +782,7 @@ export class RunCoordinator {
         storedRun,
         terminalStatus,
         undefined,
-        stoppedAnswerRef,
+        terminalStatus === "failed" ? await this.failedAnswer(input) : undefined,
       );
       this.assertExecutionActive(attempt);
     }
@@ -958,12 +957,26 @@ export class RunCoordinator {
   }
 
   private async captureStoppedAnswer(runId: RunId): Promise<PayloadRef | null> {
-    const capture = this.dependencies.runtime.captureStoppedAnswer;
-    if (!capture || this.executionAttempts.get(runId)?.runtimeActive !== true) return null;
+    const { runtime, words } = this.dependencies;
     try {
-      return await this.requestCleanup(() => capture.call(this.dependencies.runtime, runId));
+      const shown =
+        this.executionAttempts.get(runId)?.runtimeActive === true
+          ? await this.requestCleanup(async () => runtime.captureStoppedAnswer?.(runId))
+          : undefined;
+      return shown ?? (words ? await this.requestCleanup(() => words.stopped(runId)) : null);
     } catch {
       return null;
+    }
+  }
+
+  private async failedAnswer(input: ExecuteCoordinatedRunInput): Promise<PayloadRef | undefined> {
+    const { words } = this.dependencies;
+    const { threadId } = input.runtime;
+    if (!words || threadId === null) return undefined;
+    try {
+      return (await this.requestCleanup(() => words.failed(input.runId, threadId))) ?? undefined;
+    } catch {
+      return undefined;
     }
   }
 
@@ -1177,10 +1190,8 @@ export class RunCoordinator {
   ): Promise<{
     readonly checkpoint: StoredRunCheckpoint;
     readonly retryable: boolean;
-    readonly stoppedAnswerRef: PayloadRef | undefined;
   }> {
     let storedCheckpoint = initialCheckpoint;
-    let stoppedAnswerRef: PayloadRef | undefined;
     let observed = initialCheckpoint.checkpoint.runtimeEventCount;
     let toolsStarted = false;
     let lastTraceEventId = initialCheckpoint.checkpoint.lastTraceEventId;
@@ -1313,7 +1324,6 @@ export class RunCoordinator {
           diagnosticCode,
         });
         this.assertExecutionActive(attempt);
-        if (event.type === "runtime.failed") stoppedAnswerRef = event.stoppedAnswerRef;
         if (terminalStatus) break;
       }
     } finally {
@@ -1321,7 +1331,6 @@ export class RunCoordinator {
     }
     return {
       checkpoint: storedCheckpoint,
-      stoppedAnswerRef,
       retryable:
         storedCheckpoint.checkpoint.terminalStatus === "failed" &&
         storedCheckpoint.checkpoint.diagnosticCode !== "RUNTIME_FINAL_ANSWER_INVALID" &&
