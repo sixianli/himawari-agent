@@ -20,9 +20,9 @@
     "reason": "等主人回答的卡片不再卡住对话，新一轮要知道哪些卡片还在等，免得重复去做"
   },
   "authorization.outbound-content-question": {
-    "sha256": "cc98f9ad3e3ed4dd8ed539d2709f99b3da9c3806a1ecd2a735ca50fdefddb8ce",
-    "changedIn": "ADR 0376 决定 3",
-    "reason": "网址和填进网页的字会被对方网站看到，送出去之前先看里面有没有这件活用不着的私人内容；没有把握就退回",
+    "sha256": "bb7235a23de00c7b577f1183a337603c30c7b95fabb32310e0025fe6e2eeb2a3",
+    "changedIn": "ADR 0403",
+    "reason": "写明什么情况算能直接判定，说不准的一律选不放行的那一项；原来写对的卡和正常内容常只填 85 到 88 的把握，够不到 90 的放行线",
     "emphasis": {
       "kind": "not-tone",
       "phrases": ["必须带上才能打开"],
@@ -45,24 +45,24 @@
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "authorization.submission-ready-question": {
-    "sha256": "29288747bd58ebc9f7e08fac18ffa2bf07d45990f8714e7759da5770af0deaab",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "9cf3fa1f1c66cdf946f50bd96a9b377a08281312d12984f7f6b92cee4e0bd1f0",
+    "changedIn": "ADR 0403",
+    "reason": "写明什么情况算能直接判定，说不准的一律选不放行的那一项；原来写对的卡和正常内容常只填 85 到 88 的把握，够不到 90 的放行线"
   },
   "authorization.submission-same-question": {
-    "sha256": "8be0ad0b282c4fa9aafdd56712ec84a22f56f998cd6cd2f6d1882c7e2218448c",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "ab01ca7508b1fe52bb48d0b6ad0c734b2ef94c34a5e473431cb51fbe17d2c80c",
+    "changedIn": "ADR 0403",
+    "reason": "写明什么情况算能直接判定，说不准的一律选不放行的那一项；原来写对的卡和正常内容常只填 85 到 88 的把握，够不到 90 的放行线；中文的星期和日文的曜日写明对应，免得把（二）和（火）当成两天"
   },
   "authorization.submission-step-question": {
-    "sha256": "207f5f1515376b6991b7dc0737cbfd4d9cd37caf76227d49955a5cc1fd20f17f",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "03c13735afecc40b98bd2b803728d70a1b277b8983c33793307c4ad332d22675",
+    "changedIn": "ADR 0403",
+    "reason": "写明什么情况算能直接判定，说不准的一律选不放行的那一项；原来写对的卡和正常内容常只填 85 到 88 的把握，够不到 90 的放行线"
   },
   "authorization.submission-unsaid-question": {
-    "sha256": "ff44d386c52af8415b4f5930d9d25b46d3a9efb29754deb0d05f68baea86ffd9",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "5b4a27c20a73228f2f00926af44ca3bee9eebf070b8643a10e797437fc894f70",
+    "changedIn": "ADR 0403",
+    "reason": "写明什么情况算能直接判定，说不准的一律选不放行的那一项；原来写对的卡和正常内容常只填 85 到 88 的把握，够不到 90 的放行线"
   },
   "authorization.web-request-question": {
     "sha256": "7bb3fcb7be3bcee9a34a2d45036268a970a3a442f03473d7c823e69e4a73d6e5",
@@ -2235,9 +2235,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.browser.reason": {
-    "sha256": "f8b87900b45758b890a3fff2990ed46064e0111d1d59618c26c9ddbe039986b6",
-    "changedIn": "I-261222-2kpb",
-    "reason": "用户想自己看、自己点云端浏览器时用 hand_over 请用户在手机上接手；前面对话里说过手机上看不到、点不了的，改过来"
+    "sha256": "3466eecf00f72183a288a11a3d8df32e1256c4fc9eff4ae41bdf7970e62e555d",
+    "changedIn": "PR 1757",
+    "reason": "生产里百度跳出滑块验证时，模型照摘要里的旧话反问用户选哪个办法；写明做到一半碰到人机验证当场请用户接手（I-261224-aqrx）"
   },
   "tools.browser.ref": {
     "sha256": "3eb023821a7a0a88be00be71aee5d24bcf77f8a24fb73b2b1a6c67c5a3a2c7f9",
