@@ -21,6 +21,7 @@ import {
   TIMER_EVENT_KIND,
 } from "../production-subthreads.js";
 import { TIME_ZONE_CHANGED_EVENT_KIND } from "../production-time-zone-inbox.js";
+import { SKILL_TRIAL_EVENT_KIND } from "../production-skill-trial-reports.js";
 import { TRIAL_EVENT_KIND } from "../production-trials.js";
 import { UNTOLD_RESULTS_EVENT_KIND } from "../production-untold-results.js";
 import { earlierContext, isChat, type ScreenContext, within } from "./context.js";
@@ -48,6 +49,7 @@ export const WAKE_NAMES: Readonly<Record<string, string>> = {
   [TIMER_EVENT_KIND]: "它定的时间到了",
   [UNTOLD_RESULTS_EVENT_KIND]: "出错停下，补说已有的结果",
   [TRIAL_EVENT_KIND]: "试跑一件活",
+  [SKILL_TRIAL_EVENT_KIND]: "试完了一个技能",
 };
 
 export const SPOKEN: ReadonlySet<string> = new Set([

@@ -104,6 +104,8 @@ export * from "./sandbox-scope-service.js";
 export * from "./sensitive-interception-recorder.js";
 export * from "./session-deletion-coordinator.js";
 export * from "./session-trace-recorder.js";
+export * from "./skill-trial-steps.js";
+export * from "./skill-trial-verdict.js";
 export * from "./submission-answer.js";
 export * from "./task-environment-call-evidence.js";
 export * from "./task-environment-coordinator.js";

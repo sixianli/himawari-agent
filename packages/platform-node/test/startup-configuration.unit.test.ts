@@ -1167,7 +1167,17 @@ it("[ADR-0368] reads the skill limits from the run policy and rejects a partial 
   expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual(
     skills,
   );
+  const trials = { attemptMicros: 500_000, dailyMicros: 2_000_000, askForDays: 3 };
+  raw["runPolicy"] = { ...policy, skills: { ...skills, trials } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual({
+    ...skills,
+    trials,
+  });
   for (const rejected of [
+    { ...skills, trials: { ...trials, dailyMicros: 499_999 } },
+    { ...skills, trials: { attemptMicros: 1 } },
+    { ...skills, trials: { ...trials, askForDays: 0 } },
+    { ...skills, trials: { ...trials, extra: 1 } },
     { ...skills, indexWindowShare: 0 },
     { ...skills, indexWindowShare: 0.5 },
     { indexWindowShare: 0.01 },

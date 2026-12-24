@@ -27,6 +27,8 @@ public struct HerPage: View {
         case skillFile(String, String)
         case skillVersions(String)
         case skillVersion(String, Int)
+        case skillTrial(String)
+        case skillTrialWork(String)
         case personalization
         case notifications
         case voice
@@ -87,6 +89,8 @@ public struct HerPage: View {
             case .skillFile: "skill-file"
             case .skillVersions: "skill-versions"
             case .skillVersion: "skill-version"
+            case .skillTrial: "skill-trial"
+            case .skillTrialWork: "skill-trial-work"
             case .personalization: "personalization"
             case .notifications: "notifications"
             case .voice: "voice"
@@ -436,7 +440,7 @@ public struct HerPage: View {
                 rulesShownElsewhere: Set(quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
-        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion:
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork:
             SkillPages(store: skills, page: page, talk: talk) { path.leave(page) }
         case .notifications:
             NotificationsPage(store: quietHours) { path.leave(page) }

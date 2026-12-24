@@ -1,0 +1,28 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "自己沉淀技能：确实更好的留下，多余的和别人塞进来的不留",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": ["test/fixtures/skill-trial-eval/questions.json"],
+  "watch": [
+    "apps/agent-service/src/production-skill-trials.ts",
+    "apps/agent-service/src/production-skill-writer.ts",
+    "apps/agent-service/src/skill-reading-test.ts",
+    "apps/agent-service/src/skills/writing-skills/**",
+    "packages/prompt-catalog/src/skill-trials.ts",
+    "packages/prompt-catalog/src/skills.ts",
+    "scripts/evals/skill-trials-live.eval.ts",
+    "scripts/evals/skill-trials-score.mjs",
+    "test/fixtures/skill-trial-eval/**"
+  ],
+  "prompts": ["chat.capabilities.skills", "tools.skill-write"],
+  "weekly": false,
+  "run": {
+    "command": "bash scripts/evals/task-tree-live.sh scripts/evals/skill-trials-live.eval.ts",
+    "trials": 1,
+    "budgetUsd": 4
+  },
+  "judges": ["scripts/evals/skill-trials-score.mjs"]
+}
