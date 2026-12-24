@@ -17,6 +17,13 @@ export interface MainThreadReview {
   readonly updatedAt: string;
 }
 
+export interface LapsedMainThreadReviews {
+  readonly last: MainThreadReview;
+  readonly firstCreatedAt: string;
+  readonly lastOwnFiredAt: string | null;
+  readonly ownCount: number;
+}
+
 export interface MainThreadReviewStorePort {
   create(
     input: OwnerRuleScope & {
@@ -34,6 +41,7 @@ export interface MainThreadReviewStorePort {
   listOpen(
     input: OwnerRuleScope & { readonly limit: number },
   ): Promise<readonly MainThreadReview[]>;
+  readLapsed(input: OwnerRuleScope): Promise<LapsedMainThreadReviews | undefined>;
   read(input: OwnerRuleScope & { readonly id: string }): Promise<MainThreadReview | undefined>;
   change(
     input: OwnerRuleScope & {

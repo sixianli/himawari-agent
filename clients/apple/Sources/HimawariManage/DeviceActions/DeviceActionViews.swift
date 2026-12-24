@@ -24,7 +24,11 @@ struct ApprovalCard: View {
             confirm: ConsentChoice(label: ApprovalWords.confirm(approval)) { respond(true, allowFor) }
         ) {
             Button(action: open) {
-                ConsentHeading(title: approval.title, lines: approval.display?.card == nil ? [approval.display?.bodyPreview].compactMap { $0 } : [])
+                ConsentHeading(
+                    title: approval.title,
+                    lines: approval.display?.card == nil ? [approval.display?.bodyPreview].compactMap { $0 } : [],
+                    origin: approval.display?.origin?.chatApp.map { L.format("approval.asked.in", $0) }
+                )
             }
             .buttonStyle(.pressable)
             .accessibilityHint(Text(L.text("approval.open")))
@@ -562,6 +566,7 @@ public struct ApprovalDetailView: View {
             origin.threadTitle.map { L.format("approval.from.thread", $0) } ?? L.text("approval.from.unnamed"),
             origin.task.map { L.format("approval.from.task", $0) },
             origin.subthread.map { L.format("approval.from.subthread", $0) },
+            origin.chatApp.map { L.format("approval.asked.in", $0) },
         ].compactMap { $0 }.joined(separator: " · ")
         if let openThread {
             Button { openThread(origin.threadId) } label: {

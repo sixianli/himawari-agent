@@ -39,6 +39,7 @@ struct ConsentCard<Heading: View, Extra: View>: View {
 struct ConsentHeading: View {
     let title: String
     let lines: [String]
+    var origin: String? = nil
     var opens = true
 
     var body: some View {
@@ -54,6 +55,11 @@ struct ConsentHeading: View {
                         .foregroundStyle(Color.hmMuted)
                         .lineLimit(opens ? 2 : nil)
                         .multilineTextAlignment(.leading)
+                }
+                if let origin {
+                    Text(origin)
+                        .hmType(DesignTokens.TypeScale.caption)
+                        .foregroundStyle(Color.hmMuted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

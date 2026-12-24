@@ -721,6 +721,28 @@ enum M {
             en: "\(title) can’t issue Himawari an ID on its own. Create an app in its developer settings with the callback URL \(redirectUri), then remove this app and add it again with the ID under Advanced."
         )
     }
+    static var chatApps: String { text("聊天软件", ja: "チャットアプリ", en: "Chat Apps") }
+    static var chatAppsNote: String { text("在那边一对一找 Himawari。回答也发回那边。", ja: "そこで Himawari と一対一で話せます。返事もそこに届きます。", en: "Talk to Himawari one to one there. Answers go back there too.") }
+    static var chatAppOnce: String { text("只做一次", ja: "最初の一回だけ", en: "Just once") }
+    static var chatAppOpenAccount: String { text("开一个免费的官方账号", ja: "無料の公式アカウントを作る", en: "Create a free official account") }
+    static func chatAppOpenAccountDetail(_ title: String) -> String {
+        text("在 \(title) 的网站上，用你自己的 \(title) 登录", ja: "\(title) のサイトで、自分の \(title) でログインします", en: "On the \(title) website, signed in with your own \(title)")
+    }
+    static var chatAppPaste: String { text("贴在这里", ja: "ここに貼り付け", en: "Paste here") }
+    static var chatAppPasted: String { text("已贴上", ja: "貼り付け済み", en: "Pasted") }
+    static var chatAppKeysNote: String { text("这两样直接进密钥库，不进聊天，Himawari 看不到。", ja: "この 2 つは鍵の保管庫に直接入り、チャットには残らず、Himawari にも見えません。", en: "Both go straight into the key vault, never into the chat, and Himawari can’t see them.") }
+    static func chatAppOpen(_ title: String) -> String { text("打开 \(title)", ja: "\(title) を開く", en: "Open \(title)") }
+    static func chatAppRefused(_ title: String) -> String { text("\(title) 不认这两样，核对后重新贴一次", ja: "\(title) がこの 2 つを受け付けませんでした。確認して貼り直してください", en: "\(title) didn’t accept these. Check them and paste again") }
+    static func chatAppUnreachable(_ title: String) -> String { text("现在连不上 \(title)，稍后再试", ja: "いま \(title) につながりません。あとでもう一度お試しください", en: "Can’t reach \(title) right now. Try again later") }
+    static func chatAppNotReceiving(_ title: String) -> String { text("\(title) 还没把消息转过来。在 \(title) 的网站上打开“Use webhook”。", ja: "\(title) からまだメッセージが届きません。\(title) のサイトで「Webhook の利用」をオンにしてください。", en: "\(title) isn’t passing messages on yet. Turn on “Use webhook” on the \(title) website.") }
+    static var chatAppStatus: String { text("状态", ja: "状態", en: "Status") }
+    static var chatAppMessagesLeft: String { text("这个月还能主动发", ja: "今月あと送れる数", en: "Left to send this month") }
+    static func chatAppMessages(_ count: Int) -> String { text("\(count) 条", ja: "\(count) 通", en: count == 1 ? "1 message" : "\(count) messages") }
+    static func chatAppMessagesNote(_ title: String) -> String { text("条数当场从 \(title) 读。回复你不占条数，用完改成 App 通知，不会扣钱。", ja: "数は \(title) からその場で読みます。返信は数に入りません。使い切ったら App の通知に切り替わり、料金はかかりません。", en: "Read live from \(title). Replies don’t count. When they run out, you get App notifications instead, at no charge.") }
+    static var chatAppOpenChat: String { text("打开对话", ja: "トークを開く", en: "Open chat") }
+    static var chatAppDisconnect: String { text("断开", ja: "接続を解除", en: "Disconnect") }
+    static var chatAppDisconnectNote: String { text("断开就停止收发，已经在主对话里的话还在。", ja: "解除すると送受信が止まります。メインの会話にある内容は残ります。", en: "Disconnecting stops messages both ways. What is already in the main conversation stays.") }
+    static var chatAppDisconnectFailed: String { text("没断开，再试一次", ja: "解除できませんでした。もう一度お試しください", en: "Couldn’t disconnect. Try again") }
     static var gmailDisconnect: String { text("断开 Gmail", ja: "Gmail の接続を解除", en: "Disconnect Gmail") }
     static var gmailDisconnectDetail: String {
         text("Himawari 不再看你的邮件，Google 那边的授权也一并收回。", ja: "メールを読まなくなり、Google 側の許可も取り消します。", en: "Himawari stops reading your mail and the Google access is revoked.")

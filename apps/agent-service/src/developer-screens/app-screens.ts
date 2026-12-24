@@ -14,6 +14,7 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   gmail: "Gmail",
   app: "应用连接",
   "add-app": "添加应用",
+  "chat-app": "聊天软件",
   devices: "设备",
   device: "一台设备",
   approvals: "等你同意",

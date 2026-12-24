@@ -188,11 +188,12 @@
       ]
     },
     {
-      "feature": "聊天里请你接手的卡：手指按着按钮时，旁边的网页小图正在换画面，这一下也算数",
+      "feature": "聊天里请你接手的卡：手指按着按钮时，旁边的网页小图正在换画面，这一下也算数；登录表单没填完时，停用的主按钮上的字也看得清",
       "scenes": ["next-20-chat-hand-over-live"],
-      "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入账号密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；同样按“我来”和小图本身，浏览器画面打开",
+      "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入账号密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；同样按“我来”和小图本身，浏览器画面打开；浅色和深色各打开一次登录表单，什么都不填，按截图量停用的主按钮上的字和底，对比度至少 3:1",
       "tests": [
         "HimawariUITests/ApprovalsTests/testPressingTheLoginButtonWhileTheLivePictureChangesOpensTheLoginForm",
+        "HimawariUITests/ApprovalsTests/testTheMainButtonStaysReadableWhileTheLoginFormIsStillEmpty",
         "HimawariUITests/ApprovalsTests/testPressingTakeOverWhileTheLivePictureChangesOpensTheLiveBrowser",
         "HimawariUITests/ApprovalsTests/testPressingTheLivePictureWhileItChangesOpensTheLiveBrowser"
       ]
@@ -551,6 +552,15 @@
       "checks": "任务列表点进做过事的那一轮，列出每一步；点一步进去看到“交给工具的内容”和“得到的结果”，能回来；没用工具的那一轮没有步骤行",
       "tests": [
         "HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps"
+      ]
+    },
+    {
+      "feature": "在 LINE 里找 Himawari：连上、断开，主对话里写明哪句来自 LINE、哪句发回了 LINE，要点头的卡写明在哪里要的",
+      "scenes": ["next-20-her-chat-app", "next-20-her-chat-app-setup", "next-20-chat-from-line"],
+      "checks": "“数据和应用”里有 LINE 一行，点进去两样都贴了“打开 LINE”才能点，没连上时没有“断开”；连上的页面写着还能主动发 200 条、能打开对话、不再要密钥，点“断开”先问一次；从 LINE 来的两句都写“来自 LINE”，回答写“发回了 LINE”，要点头的卡写“你在 LINE 里要的”，没用过 LINE 的对话里一处都没有",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testConnectingLineWaitsForBothValuesAndAConnectedOneShowsWhatIsLeft",
+        "HimawariUITests/ChatOptionsTests/testMessagesFromLineSaySoAndTheCardSaysWhereItWasAskedAndAnOrdinaryChatDoesNot"
       ]
     },
     {

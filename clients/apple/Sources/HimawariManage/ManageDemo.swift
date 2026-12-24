@@ -78,6 +78,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDeveloperMissCall = "next-14-her-developer-misscall"
     case herDeveloperMoney = "next-14-her-developer-money"
     case herDeveloperServer = "next-14-her-developer-server"
+    case herChatApp = "next-20-her-chat-app"
+    case herChatAppSetup = "next-20-her-chat-app-setup"
     case herDeveloperCalm = "next-14-her-developer-calm"
     case herDeveloperFirstTextFew = "next-14-her-developer-ttft-few"
     case herDeveloperRunSent = "next-14-her-developer-run-sent"
@@ -160,6 +162,10 @@ public struct ManageDemoView: View {
             her([.voice])
         case .herDataAndApps:
             her([.dataAndApps])
+        case .herChatApp:
+            her([.dataAndApps, .chatApp(ChatAppsStore.demoName)], chatApps: .demoConnected())
+        case .herChatAppSetup:
+            her([.dataAndApps, .chatApp(ChatAppsStore.demoName)])
         case .herYourData:
             her([.yourData])
         case .herDevices:
@@ -344,7 +350,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
@@ -352,6 +358,7 @@ public struct ManageDemoView: View {
             timers: timers,
             mailbox: mailbox,
             doneActions: doneActions,
+            chatApps: chatApps,
             agents: agents,
             personal: personal ? ManageDemo.personalStore(refused: modelsRefused) : nil,
             files: fileStore ?? OwnerFilesStore(files: []),
@@ -363,6 +370,36 @@ public struct ManageDemoView: View {
             path: path,
             opening: opening
         )
+    }
+}
+
+@MainActor
+extension ChatAppsStore {
+    static let demoName = "line"
+
+    private static func demo(_ status: String, openUrl: String? = nil, messagesLeft: Int? = nil) -> ChatAppsStore {
+        ChatAppsStore(
+            apps: [ChatApp(name: demoName, title: "LINE", status: status)],
+            details: [ChatAppDetail(
+                name: demoName,
+                title: "LINE",
+                status: status,
+                fields: [
+                    .init(name: "channelId", title: "Channel ID", secret: false),
+                    .init(name: "channelSecret", title: "Channel secret", secret: true),
+                ],
+                setupUrl: "https://entry.line.biz/form/entry/unverified",
+                openUrl: openUrl,
+                receiving: openUrl == nil ? nil : true,
+                messagesLeft: messagesLeft
+            )]
+        )
+    }
+
+    static func demoNotConnected() -> ChatAppsStore { demo("not_connected") }
+
+    static func demoConnected() -> ChatAppsStore {
+        demo("connected", openUrl: "https://line.me/R/oaMessage/%40himawari/", messagesLeft: 200)
     }
 }
 

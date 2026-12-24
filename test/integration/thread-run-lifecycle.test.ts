@@ -23,6 +23,8 @@ import {
   type RunLifecyclePort,
   type RunModelSelection,
   type RuntimeEvent,
+  type RuntimeToolExecutionResult,
+  type RuntimeToolInvocation,
   SessionTraceRecorder,
   ThreadCommandService,
   ThreadDeletionCoordinationService,
@@ -73,10 +75,12 @@ import {
   testModelEgress,
 } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ProductionBackgroundCommands } from "../../apps/agent-service/src/production-background-commands.js";
 import type { MemoryWorkRequest } from "../../apps/agent-service/src/production-memory-background.js";
 import { ProductionRecallCitations } from "../../apps/agent-service/src/production-recall-citations.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
 import { createProductionRunReconciler } from "../../apps/agent-service/src/production-run-reconciler.js";
+import { fixedRunRoom } from "../../apps/agent-service/test/fixed-run-room.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", (execution) => {
@@ -406,7 +410,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           runId: setup.runId,
           expectedLeaseRevision: 1,
           executionLeaseId: executionLease(setup.runId).executionLeaseId,
-          at: clock.now(),
         });
         const policy = vi.fn(async () => ({
           modelRef: setup.input.runtime.modelRef,
@@ -569,7 +572,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           }),
           clock,
           executionLeaseDurationMs: 60_000,
-          maximumRunsPerPump: 1,
+          room: fixedRunRoom(1),
+          recoveryPageSize: 1,
           instanceId: "result-delivery",
         });
         if (outcome === "input-rejected") {
@@ -649,7 +653,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const wrapDispatch = (dispatch: RunDispatchPort): RunDispatchPort => ({
       listClaimable: async (input) => {
         const candidates = await dispatch.listClaimable(input);
-        if (input.needsRoom) listed += 1;
+        if (input.needsRoom) return candidates;
+        listed += 1;
         if (listed === 2) releaseLists();
         await listsReady;
         return candidates;
@@ -702,7 +707,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         reconcile: async () => undefined,
         clock,
         executionLeaseDurationMs: 60_000,
-        maximumRunsPerPump: 1,
+        room: fixedRunRoom(1),
+        recoveryPageSize: 1,
         instanceId,
       });
     const first = createDispatcher("dispatch-consumer-one", "dispatch-pump-one");
@@ -2375,7 +2381,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       runId: setup.runId,
       expectedLeaseRevision: 1,
       executionLeaseId: executionLease(setup.runId).executionLeaseId,
-      at: clock.now(),
     });
     const candidate = {
       ...source,
@@ -4152,6 +4157,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       );
     }
     let toolCalls = 0;
+    const abandoned: string[] = [];
     const failure = vi.fn();
     const options: Parameters<typeof createProductionRunComposition>[0] = {
       timeZone: fixedTimeZone("UTC"),
@@ -4217,6 +4223,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       cwd: setup.stateRoot,
       agentDir: path.join(setup.stateRoot, "d3-agent"),
       onFailure: failure,
+      onRunAbandoned: (runId: string) => abandoned.push(runId),
     };
     const compositions: ReturnType<typeof createProductionRunComposition>[] = [];
     const compose = (runMs = 120_000) => {
@@ -4410,6 +4417,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       capture,
       decode,
       artifacts,
+      abandoned,
       counts: () => ({ toolCalls, modelCalls: model.observed.length }),
       dispose: async () => {
         try {
@@ -4594,6 +4602,34 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       clock.set(new Date(Date.parse(interruptedAt) + 60_000).toISOString());
       await expect(settle(candidate)).resolves.toBe(true);
       expect(await f.runs.readRun(target.runId)).toMatchObject({ run: { status: "failed" } });
+    } finally {
+      await f.dispose();
+    }
+  });
+
+  it("[ADR-0369] a round the previous release never handed over has its commands stopped once, when it is taken over", async () => {
+    const f = await unknownToolFixture();
+    try {
+      const target = await f.addUnknown();
+      expect(f.abandoned.splice(0)).toEqual([target.runId]);
+      const db = openQualifiedDatabase(f.databasePath);
+      try {
+        db.prepare("UPDATE runs SET status='running' WHERE id=?").run(target.runId);
+        db.prepare(
+          `UPDATE run_coordination_checkpoints
+           SET phase='runtime_running',diagnostic_code=NULL WHERE run_id=?`,
+        ).run(target.runId);
+      } finally {
+        db.close();
+      }
+      const { dispatcher } = f.compose();
+      await dispatcher.recover();
+      expect(await f.runs.readRun(target.runId)).toMatchObject({
+        run: { status: "reconciling_external_result" },
+      });
+      expect(f.abandoned).toEqual([target.runId]);
+      await dispatcher.recover();
+      expect(f.abandoned).toEqual([target.runId]);
     } finally {
       await f.dispose();
     }
@@ -5360,15 +5396,12 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     expect(failure).not.toHaveBeenCalled();
   });
 
-  it("[BG-3] answers, takes the next message while a command runs, then reports it in a new turn", async () => {
+  async function backgroundConversation(report: string) {
     const { createFauxModelFixture } = await import(
       "../../packages/runtime-pi/test/faux-model-fixture.js"
     );
     const { createProductionRunComposition } = await import(
       "../../apps/agent-service/src/production-run-composition.js"
-    );
-    const { ProductionBackgroundCommands } = await import(
-      "../../apps/agent-service/src/production-background-commands.js"
     );
     const setup = await executionFixture();
     const adapters = createReferenceAdapterSet({ clock });
@@ -5376,7 +5409,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       "测试已经在后台跑了，跑完我会告诉你。",
       { name: "run_command", id: "long-tests", arguments: { command: "npm test" } },
       [],
-      ["明天东京白天多云。", "测试跑完了：42 个全部通过。"],
+      ["明天东京白天多云。", report],
     );
     const payloads = setup.repository.payloadStore(ownerId, agentId);
     for (const [ref, text] of [
@@ -5414,118 +5447,159 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       resultRef: "bg-prompt-1",
     });
     const labels: string[] = [];
-    const background = new ProductionBackgroundCommands({
+    const stopRun = vi.fn(async () => ({ released: true }));
+    const failure = vi.fn();
+    const backgroundFailure = vi.fn();
+    const abandoned = vi.fn();
+    const compose = (
+      instanceId: string,
+      background: ProductionBackgroundCommands,
+      command: () => Promise<RuntimeToolExecutionResult>,
+      resume?: (runId: string, taskRefs: readonly string[]) => Promise<void>,
+    ) => {
+      return createProductionRunComposition({
+        timeZone: fixedTimeZone("UTC"),
+        egress: testModelEgress(),
+        configuration: {
+          ownerId,
+          agentId,
+          concurrency: { totalRuns: 1, foregroundReserved: 1, perCategory: {} },
+          deadlines: { runMs: 60_000, workerRequestMs: 10_000, providerRequestMs: 10_000 },
+        },
+        repository: setup.repository,
+        authority: {
+          authorityFence: () => authority,
+          authorityLease: () => lease,
+          assertActive: async () => undefined,
+          isAccepting: () => true,
+        },
+        models: model.models,
+        modelRegistry: [model.descriptor],
+        protector: setup.protector,
+        memory: adapters.memory,
+        tools: {
+          listAuthorized: async () => [
+            {
+              name: "run_command",
+              capabilityRef: "project.coding.bash",
+              capabilityHandleRef: "bash-handle",
+              description: "Run a shell command",
+              parameters: {
+                type: "object",
+                properties: { command: { type: "string" } },
+                required: ["command"],
+              },
+            },
+          ],
+          preflight: async () => ({
+            allowed: true,
+            permissionDecisionRef: "test-policy",
+            reasonCode: "test",
+          }),
+          execute: (invocation, options) =>
+            background.run(
+              invocation,
+              options?.signal,
+              command,
+              async () => ({ ref: "bg-receipt" }),
+              async (text) => {
+                labels.push(text);
+                return { ref: "bg-command-label" };
+              },
+            ),
+          subscribeBackground: (runId, listener) => background.subscribe(runId, listener),
+        },
+        backgroundCommands: background,
+        ...(resume ? { resumeBackgroundCommands: resume } : {}),
+        resources: { stopRun },
+        workers: new ScriptedWorkerRunPort(),
+        policy: async () => ({
+          modelRef: model.descriptor.ref,
+          systemInstructionRef: "bg-system",
+          policyVersion: "bg-test-policy",
+          policies: [],
+          capabilities: [],
+          capabilityHandleRefs: ["bash-handle"],
+          memoryLimit: 5,
+        }),
+        clock,
+        ids: adapters.ids,
+        instanceId,
+        cwd: setup.stateRoot,
+        agentDir: path.join(setup.stateRoot, "pi-agent"),
+        onFailure: failure,
+        onBackgroundFailure: backgroundFailure,
+        onRunAbandoned: abandoned,
+      });
+    };
+    const askSomethingElse = async () => {
+      const current = await setup.repository
+        .threadRepository()
+        .read(ownerId, agentId, thread.thread.id);
+      if (!current) throw new Error("thread missing");
+      return setup.commands.admitOwnerMessage({
+        ownerId,
+        agentId,
+        threadId: thread.thread.id,
+        expectedThreadRevision: current.revision,
+        sessionId: createSessionId("bg-session"),
+        idempotencyKey: "bg-message-2",
+        contentRef: "bg-prompt-2",
+        sourceProofRef: "owner:bg-test",
+        dataClassification: "private",
+        resultRef: "bg-prompt-2",
+      });
+    };
+    const firstRunId = first.message.runId;
+    if (!firstRunId) throw new Error("missing first run");
+    const listRuns = () =>
+      setup.repository.threadRepository().listRuns(ownerId, agentId, thread.thread.id);
+    return {
+      setup,
+      model,
+      thread,
+      firstRunId,
+      labels,
+      stopRun,
+      failure,
+      backgroundFailure,
+      abandoned,
+      compose,
+      askSomethingElse,
+      listRuns,
+    };
+  }
+
+  const backgroundCommands = () =>
+    new ProductionBackgroundCommands({
       limits: { waitMs: 20, maximumMs: 60_000 },
       timeZone: fixedTimeZone("UTC"),
       now: () => clock.now(),
     });
+  const commandResult = (modelContent: string): RuntimeToolExecutionResult => ({
+    outcome: "succeeded",
+    resultRef: null,
+    errorCode: null,
+    externalActionId: null,
+    modelContent,
+  });
+
+  it("[BG-3] answers, takes the next message while a command runs, then reports it in a new turn", async () => {
+    const conversation = await backgroundConversation("测试跑完了：42 个全部通过。");
+    const { setup, model, thread, firstRunId, labels, stopRun, failure, backgroundFailure } =
+      conversation;
     let finishCommand: (text: string) => void = () => undefined;
     const command = new Promise<string>((resolve) => {
       finishCommand = resolve;
     });
-    const stopRun = vi.fn(async () => ({ released: true }));
-    const failure = vi.fn();
-    const backgroundFailure = vi.fn();
-    const composed = createProductionRunComposition({
-      timeZone: fixedTimeZone("UTC"),
-      egress: testModelEgress(),
-      configuration: {
-        ownerId,
-        agentId,
-        concurrency: { totalRuns: 1, foregroundReserved: 1, perCategory: {} },
-        deadlines: { runMs: 60_000, workerRequestMs: 10_000, providerRequestMs: 10_000 },
-      },
-      repository: setup.repository,
-      authority: {
-        authorityFence: () => authority,
-        authorityLease: () => lease,
-        assertActive: async () => undefined,
-        isAccepting: () => true,
-      },
-      models: model.models,
-      modelRegistry: [model.descriptor],
-      protector: setup.protector,
-      memory: adapters.memory,
-      tools: {
-        listAuthorized: async () => [
-          {
-            name: "run_command",
-            capabilityRef: "project.coding.bash",
-            capabilityHandleRef: "bash-handle",
-            description: "Run a shell command",
-            parameters: {
-              type: "object",
-              properties: { command: { type: "string" } },
-              required: ["command"],
-            },
-          },
-        ],
-        preflight: async () => ({
-          allowed: true,
-          permissionDecisionRef: "test-policy",
-          reasonCode: "test",
-        }),
-        execute: (invocation, options) =>
-          background.run(
-            invocation,
-            options?.signal,
-            async () => ({
-              outcome: "succeeded" as const,
-              resultRef: null,
-              errorCode: null,
-              externalActionId: null,
-              modelContent: await command,
-            }),
-            async () => ({ ref: "bg-receipt" }),
-            async (text) => {
-              labels.push(text);
-              return { ref: "bg-command-label" };
-            },
-          ),
-        subscribeBackground: (runId, listener) => background.subscribe(runId, listener),
-      },
-      backgroundCommands: background,
-      resources: { stopRun },
-      workers: new ScriptedWorkerRunPort(),
-      policy: async () => ({
-        modelRef: model.descriptor.ref,
-        systemInstructionRef: "bg-system",
-        policyVersion: "bg-test-policy",
-        policies: [],
-        capabilities: [],
-        capabilityHandleRefs: ["bash-handle"],
-        memoryLimit: 5,
-      }),
-      clock,
-      ids: adapters.ids,
-      instanceId: "bg-composition-test",
-      cwd: setup.stateRoot,
-      agentDir: path.join(setup.stateRoot, "pi-agent"),
-      onFailure: failure,
-      onBackgroundFailure: backgroundFailure,
-    });
-    const firstRunId = first.message.runId;
-    if (!firstRunId) throw new Error("missing first run");
+    const composed = conversation.compose("bg-composition-test", backgroundCommands(), async () =>
+      commandResult(await command),
+    );
     await composed.dispatcher.pump();
     expect((await setup.runs.readRun(firstRunId))?.run.status).toBe("running");
     expect(composed.background?.holding(firstRunId)).toBe(true);
 
-    const current = await setup.repository
-      .threadRepository()
-      .read(ownerId, agentId, thread.thread.id);
-    if (!current) throw new Error("thread missing");
-    const second = await setup.commands.admitOwnerMessage({
-      ownerId,
-      agentId,
-      threadId: thread.thread.id,
-      expectedThreadRevision: current.revision,
-      sessionId: createSessionId("bg-session"),
-      idempotencyKey: "bg-message-2",
-      contentRef: "bg-prompt-2",
-      sourceProofRef: "owner:bg-test",
-      dataClassification: "private",
-      resultRef: "bg-prompt-2",
-    });
+    const second = await conversation.askSomethingElse();
     const secondRunId = second.message.runId;
     if (!secondRunId) throw new Error("missing second run");
     await composed.dispatcher.pump();
@@ -5595,4 +5669,86 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       contentType: "text/plain",
     });
   });
+
+  it.each([
+    ["接得回：做完另起一轮报结果", true],
+    ["反向，接不回：说没拿到结果", false],
+  ])(
+    "[ADR-0369] 主程序换了新版本，命令还在跑，这期间照常回答别的话。%s",
+    async (_name, reachable) => {
+      const initialTime = clock.now();
+      try {
+        const conversation = await backgroundConversation(
+          reachable ? "测试跑完了：42 个全部通过。" : "测试被打断了，没拿到结果。",
+        );
+        const { setup, model, firstRunId, failure, backgroundFailure, abandoned } = conversation;
+        const before = conversation.compose(
+          `bg-old-${reachable}`,
+          backgroundCommands(),
+          () => new Promise(() => undefined),
+        );
+        await before.dispatcher.pump();
+        const [parked] = (await setup.runs.listBackgroundRuns?.()) ?? [];
+        expect(parked).toMatchObject({ runId: firstRunId, runStatus: "running" });
+        clock.advance(31_000);
+
+        let finishCommand: (result: RuntimeToolExecutionResult | undefined) => void = () =>
+          undefined;
+        const resumed: string[] = [];
+        const taken = backgroundCommands();
+        const after = conversation.compose(
+          `bg-new-${reachable}`,
+          taken,
+          () => Promise.reject(new Error("RUN_AGAIN")),
+          async (runId, taskRefs) => {
+            for (const taskRef of taskRefs) {
+              resumed.push(taskRef);
+              taken.resume(
+                {
+                  taskRef,
+                  invocation: {
+                    runId,
+                    toolCallId: "long-tests",
+                    dataClassification: "private",
+                    arguments: { command: "npm test" },
+                  } as unknown as RuntimeToolInvocation,
+                  startedAt: Date.parse("2026-09-04T00:00:00.000Z"),
+                  deadlineAt: Date.parse("2026-09-04T00:30:00.000Z"),
+                },
+                () =>
+                  new Promise((resolve) => {
+                    finishCommand = resolve;
+                  }),
+              );
+            }
+          },
+        );
+        const second = await conversation.askSomethingElse();
+        if (!second.message.runId) throw new Error("missing second run");
+        await after.dispatcher.pump();
+        expect((await setup.runs.readRun(second.message.runId))?.run.status).toBe("completed");
+        expect((await setup.runs.readRun(firstRunId))?.run.status).toBe("running");
+        expect(after.background?.holding(firstRunId)).toBe(true);
+        expect(resumed).toEqual(parked?.holds.map(({ taskRef }) => taskRef));
+
+        finishCommand(reachable ? commandResult("Tests 42 passed") : undefined);
+        await after.background?.drain();
+        expect(backgroundFailure).not.toHaveBeenCalled();
+        expect((await setup.runs.readRun(firstRunId))?.run.status).toBe("completed");
+        await after.dispatcher.pump();
+        expect(failure).not.toHaveBeenCalled();
+        const lastContext = JSON.stringify(model.observed.at(-1));
+        expect(lastContext).toContain("系统通知");
+        expect(lastContext.includes("Tests 42 passed")).toBe(reachable);
+        expect(
+          (await conversation.listRuns()).find((run) => run.runId === firstRunId)
+            ?.backgroundCommands?.[0]?.outcome,
+        ).toBe(reachable ? "completed" : "interrupted");
+        expect(await setup.runs.listBackgroundRuns?.()).toEqual([]);
+        expect(abandoned).not.toHaveBeenCalled();
+      } finally {
+        clock.set(initialTime);
+      }
+    },
+  );
 });
