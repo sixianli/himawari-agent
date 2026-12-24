@@ -344,6 +344,10 @@ public struct ChatView: View {
         )
     }
 
+    private var avatarCargo: AvatarCargo {
+        .chat(line: store.latestProcessLine(in: threadId))
+    }
+
     private var attachAction: (() -> Void)? {
         guard Self.attachAvailable, attachLimits != nil else { return nil }
         return {
@@ -562,7 +566,7 @@ public struct ChatView: View {
     private var header: some View {
         ZStack(alignment: .top) {
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-                ChatPuck(mood: avatarMood, open: openHerPage)
+                ChatPuck(mood: avatarMood, cargo: avatarCargo, open: openHerPage)
                     .background { CircleHalo(inner: puckSide / 2, outer: puckSide / 2 + DesignTokens.Chat.puckContentGap) }
                 if store.offlineShown || store.shownBackgroundWork != nil {
                     VStack(spacing: DesignTokens.Chat.puckBannerGap) {
