@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { oneColour } from "../../scripts/operations/browser-walk/picture.mjs";
 import { CALL_MS } from "../fixtures/browser-tool-harness.ts";
 import { type Live, LiveBrowser, type LiveMessage, WATCH } from "../fixtures/live-browser.ts";
 
@@ -95,6 +96,19 @@ const hopPage = (
 if (${left} > 0) setTimeout(() => { location.href = "http://hop-${left % 7}.invalid/hop/${left - 1}"; }, ${130 + ((left * 37) % 150)});
 </script></body></html>`;
 
+const BLANK_PAGES = 20;
+const turnPage = (
+  left: number,
+) => `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>${left === 0 ? "arrived" : "on its way"}</title></head><body>
+<script>
+const drawn = ${left % 2 === 1};
+if (drawn) (function draw(turn) {
+  document.body.style.background = turn % 2 ? "linear-gradient(red, blue)" : "linear-gradient(blue, red)";
+  requestAnimationFrame(() => draw(turn + 1));
+})(0);
+if (${left} > 0) setTimeout(() => { location.href = "http://turn-${left % 2 === 1 ? "blank" : "drawn"}.invalid/turn/${left - 1}"; }, ${400 + ((left * 7) % 16)});
+</script></body></html>`;
+
 const CHANGING_PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>changing</title></head>
 <body style="font-size: 40px; height: 100vh; margin: 0"><p id="clock">0</p><script>
 setInterval(() => { clock.textContent = Number(clock.textContent) + 1; }, 300);
@@ -155,6 +169,7 @@ beforeAll(
           framed ? framedSlider(slider) : slider === "late" ? LATE_PAGE : sliderPage(slider),
         );
       else if (path.startsWith("/hop/")) response.end(hopPage(Number(path.slice(5))));
+      else if (path.startsWith("/turn/")) response.end(turnPage(Number(path.slice(6))));
       else if (path === "/ticking") response.end(TICKING_PAGE);
       else if (path === "/changing") response.end(CHANGING_PAGE);
       else response.end(path === "/finger" ? FINGER_PAGE : LONG_PAGE);
@@ -292,6 +307,40 @@ describe("[ADR-0392] the page on the owner's screen", () => {
       expect(await browser.titleBecomes("arrived")).toBe("arrived");
       expect(await act({ action: "read", stepImageQuality: 50 })).toHaveProperty("stepImage");
       await watching;
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[I-261224-1qh9] never shows the page before as the blank one that came after it",
+    async () => {
+      await act({ action: "open", url: "http://shape.invalid/", place: placeOf(PHONE) });
+      const live = browser.watch(PHONE_WATCH);
+      onTestFinished(() => live.close());
+      await live.next((message) => message.type === "ready");
+      const said: LiveMessage[] = [];
+      const listening = setInterval(() => {
+        for (const message of live.messages.splice(0)) {
+          said.push(message);
+          if (isFrame(message)) live.send({ type: "ack" });
+        }
+      }, 5);
+      onTestFinished(() => clearInterval(listening));
+      const turns = 2 * BLANK_PAGES - 1;
+      await act({
+        action: "open",
+        url: `http://turn-drawn.invalid/turn/${turns}`,
+        place: placeOf(PHONE),
+      });
+      const turned = () => said.filter(({ url }) => url?.endsWith("/turn/0"));
+      await vi.waitFor(() => expect(turned().length).toBeGreaterThan(0), 60_000);
+      let site = "";
+      const asBlank = said.flatMap((message) => {
+        if (message.type === "state") site = message.state?.site ?? "";
+        return isFrame(message) && site === "turn-blank.invalid" ? [message.data ?? ""] : [];
+      });
+      expect(asBlank).not.toEqual([]);
+      expect(asBlank.filter((picture) => !oneColour(picture))).toEqual([]);
     },
     CALL_MS,
   );
