@@ -139,7 +139,7 @@ export function judgeEndToEnd(units, log, status) {
 
 export const SCROLL_ARGUMENTS = [
   "--loads",
-  "baseline,realistic,sheet-memory,sheet-memory-still,sheet-models-still,idle-realistic-still,idle-background",
+  "baseline,realistic,sheet-her,sheet-memory,sheet-memory-still,sheet-models-still,idle-realistic-still,idle-background",
   "--runs",
   "3",
   "--max-worst-ms",
@@ -151,7 +151,7 @@ export const SCROLL_ARGUMENTS = [
   "--max-main-cpu",
   "idle-realistic-still=30,idle-background=120",
   "--max-count",
-  "realistic.answerLayoutsBuiltWhileShowing=0,realistic.mostSizingsOfOneRow=1,sheet-memory.cellConfigures=0,sheet-memory.cellSizings=0",
+  "realistic.answerLayoutsBuiltWhileShowing=0,realistic.mostSizingsOfOneRow=1,sheet-memory.cellConfigures=0,sheet-memory.cellSizings=0,sheet-memory.pageBuilds=0,sheet-her.pageBuilds=0",
 ];
 
 const CRASH_REPORTS = path.join(homedir(), "Library/Logs/DiagnosticReports");

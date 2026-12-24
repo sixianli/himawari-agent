@@ -206,7 +206,9 @@ public struct MemoryRootView: View {
                     MemoryRow(text: M.recentTidyUps) { tidyUpsOpen = true }
                 }
                 if !store.trashed.isEmpty {
-                    MemoryRow(text: M.trashTitle, value: M.memoryCount(store.trashed.count)) { trashOpen = true }
+                    Button { trashOpen = true } label: {
+                        SettingsRow(icon: nil, title: M.trashTitle, value: M.memoryCount(store.trashed.count), chevron: true)
+                    }
                 }
             }
         }
@@ -318,13 +320,13 @@ struct RememberedList: View {
 struct MemoryRow: View {
     let text: String
     var detail: String? = nil
-    var value: String? = nil
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: SL.rowGap) {
-                MemoryRowLabel(text: text, detail: detail, value: value)
+                MemoryRowLabel(text: text, detail: detail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 RowChevron()
             }
             .contentShape(Rectangle())
@@ -337,19 +339,16 @@ struct MemoryRowLabel: View {
 
     let text: String
     var detail: String? = nil
-    var value: String? = nil
 
     var body: some View {
-        LabeledContent {
-            if let value {
-                Text(value).foregroundStyle(Color.hmMuted)
-            }
-        } label: {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
             Text(text)
                 .foregroundStyle(Color.hmText)
                 .lineLimit(Self.shownLines)
             if let detail {
-                Text(detail).foregroundStyle(Color.hmMuted)
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.hmMuted)
             }
         }
     }

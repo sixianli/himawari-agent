@@ -108,6 +108,8 @@ describe("整套 iPhone 测试的清单", () => {
       "realistic.answerLayoutsBuiltWhileShowing=0",
       "sheet-memory.cellConfigures=0",
       "sheet-memory.cellSizings=0",
+      "sheet-memory.pageBuilds=0",
+      "sheet-her.pageBuilds=0",
       "realistic.mostSizingsOfOneRow=1",
     ])
       expect(joined).toContain(count);
