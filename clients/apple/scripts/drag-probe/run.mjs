@@ -107,6 +107,8 @@ await wait(3000);
 const chip = (name) => said.match(new RegExp(`CHIP ${name} (\\d+) (\\d+)`)).slice(1);
 const drop = [Math.round(page.x + page.w / 2), Math.round(page.y + page.h / 2)].map(String);
 const pull = async (name, label) => {
+  await call("Page.bringToFront");
+  await wait(500);
   execFileSync(probe, ["drag", ...chip(name), ...drop], { stdio: "inherit" });
   await wait(3000);
   await picture(label);
@@ -115,16 +117,20 @@ const pull = async (name, label) => {
   return list.length;
 };
 await picture("0-before");
-const withoutSwitch = await pull("appkit", "1-developer-mode-off");
-await evaluate(
-  "document.querySelector('extensions-manager').shadowRoot.querySelector('extensions-toolbar').shadowRoot.querySelector('#devMode').click()",
-);
-await wait(1000);
-const appKit = await pull("appkit", "2-appkit");
-const swiftUI = await pull("swiftui", "3-swiftui");
-console.log("VERDICT", JSON.stringify({ withoutSwitch, appKit, swiftUI }));
+const flipDeveloperMode = async () => {
+  await evaluate(
+    "document.querySelector('extensions-manager').shadowRoot.querySelector('extensions-toolbar').shadowRoot.querySelector('#devMode').click()",
+  );
+  await wait(1000);
+};
+const before = (await installed()).length;
+await flipDeveloperMode();
+const appKit = await pull("appkit", "1-appkit");
+const swiftUI = await pull("swiftui", "2-swiftui");
+await flipDeveloperMode();
+const withoutSwitch = await pull("appkit", "3-developer-mode-off");
+console.log("VERDICT", JSON.stringify({ before, appKit, swiftUI, withoutSwitch }));
 shown.kill();
 browser.kill();
 rmSync(hidden, { recursive: true, force: true });
-rmSync(profile, { recursive: true, force: true });
-process.exit(appKit > withoutSwitch ? 0 : 1);
+process.exit(swiftUI > before ? 0 : 1);

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ -n "${ROUND_RAW_LOG:-}" ] && [ ! -e "$RUNNER_TEMP/dragged" ]; then
+if [ -n "${ROUND_RAW_LOG:-}" ] && [ ! -e "$RUNNER_TEMP/dragged-2" ]; then
   pkill -x "Google Chrome" || true
   node "$1/clients/apple/scripts/drag-probe/run.mjs" "$RUNNER_TEMP/round/drag" >"$RUNNER_TEMP/round/drag.log" 2>&1 &
   probe=$!
   ( sleep 150; kill "$probe" 2>/dev/null ) &
   wait "$probe" || true
-  if grep -q VERDICT "$RUNNER_TEMP/round/drag.log"; then touch "$RUNNER_TEMP/dragged"; fi
+  if grep -q VERDICT "$RUNNER_TEMP/round/drag.log"; then touch "$RUNNER_TEMP/dragged-2"; fi
 fi
 
 [ "$#" -eq 2 ] || { echo "usage: mac-app-and-unit-tests.sh <checkout> <derived data directory>" >&2; exit 2; }
