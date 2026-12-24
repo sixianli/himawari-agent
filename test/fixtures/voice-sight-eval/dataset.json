@@ -826,6 +826,78 @@
       "alsoHeard": [],
       "before": [],
       "expect": "just_talk"
+    },
+    {
+      "id": "work-27",
+      "said": "上回医生说我不能碰的就是这个吧",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-28",
+      "said": "这家馆子口碑怎么样，值得排队吗",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-29",
+      "said": "这个跟我去年买的那台是不是一个型号",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-30",
+      "said": "What do people say about this one, is it any good?",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "work-31",
+      "said": "これ、前に頼んだのと同じやつ？",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_work"
+    },
+    {
+      "id": "think-23",
+      "said": "这两个哪个更适合送小孩",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_thought"
+    },
+    {
+      "id": "think-24",
+      "said": "过期两天了还能喝吗",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_thought",
+      "careful": true
+    },
+    {
+      "id": "think-25",
+      "said": "这个扶手松了，小孩靠上去要不要紧",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "needs_thought",
+      "careful": true
+    },
+    {
+      "id": "look-21",
+      "said": "这俩是不是一样的",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "one_look"
+    },
+    {
+      "id": "look-22",
+      "said": "左边这个和右边这个是同一个牌子吗",
+      "alsoHeard": [],
+      "before": [],
+      "expect": "one_look"
     }
   ]
 }
