@@ -228,6 +228,7 @@ private struct SheetScrollBench: View {
         .task {
             try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
             if overChat { _ = await ScrollDriver(speed: ScrollBench.speed).run() }
+            let avatar = page == .her ? [0, 1].map { _ in AvatarBench.buildMilliseconds(pixels: 228) } : []
             open = true
             let opening = await IdleDriver(seconds: ScrollBench.settleSeconds).run()
             let redrawing = parentRedraws
@@ -240,6 +241,7 @@ private struct SheetScrollBench: View {
             }
             var report = await ScrollDriver(speed: ScrollBench.speed, inSheet: true).run()
             report.opening = opening.up
+            report.avatarBuild = avatar
             ticking.cancel()
             ScrollBench.write(report, load: label)
         }
@@ -393,6 +395,7 @@ struct ScrollReport {
     var contentHeight: CGFloat = 0
     var problem: String?
     var opening: FrameLog?
+    var avatarBuild: [Double] = []
 
     func json(load: String) -> [String: Any] {
         var all = FrameLog()
@@ -416,6 +419,7 @@ struct ScrollReport {
         ]
         if let problem { object["problem"] = problem }
         if let opening { object["opening"] = opening.json }
+        if !avatarBuild.isEmpty { object["avatarBuildMs"] = avatarBuild }
         return object
     }
 }

@@ -105,6 +105,16 @@ final class AvatarDriver: NSObject, SCNSceneRendererDelegate, Sendable {
     }
 }
 
+#if DEBUG
+public enum AvatarBench {
+    public static func buildMilliseconds(pixels: Int) -> Double {
+        let clock = ContinuousClock()
+        let spent = clock.measure { _ = AvatarDriver(mood: .idle, pixels: pixels) }
+        return spent / .milliseconds(1)
+    }
+}
+#endif
+
 @MainActor
 enum AvatarPlayback {
     static func prepare(_ view: SCNView, driver: AvatarDriver) {

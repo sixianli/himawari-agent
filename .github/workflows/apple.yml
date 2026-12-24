@@ -29,7 +29,7 @@ on:
         type: string
         default: ""
       compare_to:
-        description: 只跑滚动时，同一台机器上拿哪个提交做对照
+        description: 只跑滚动时，同一台机器上拿哪个提交做对照；填 none 就不编也不量对照，省一半 Mac 时间
         type: string
         default: origin/main
       profile:
@@ -391,7 +391,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: 分支上手动跑时，同一台机器再编一份对照版（默认 main）
-        if: ${{ github.ref != 'refs/heads/main' }}
+        if: ${{ github.ref != 'refs/heads/main' && inputs.compare_to != 'none' }}
         env:
           COMPARE_TO: ${{ inputs.compare_to || 'origin/main' }}
         run: |
@@ -421,7 +421,7 @@ jobs:
           --profile "$PROFILE"
           --out "$RUNNER_TEMP/scroll-bench"
       - name: 同一台机器上对照版跑同样的滚动，做改前对照
-        if: ${{ !cancelled() && github.ref != 'refs/heads/main' }}
+        if: ${{ !cancelled() && github.ref != 'refs/heads/main' && inputs.compare_to != 'none' }}
         env:
           PROFILE: ${{ inputs.profile || 'realistic' }}
           RUNS: ${{ inputs.runs || '2' }}
