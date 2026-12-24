@@ -161,7 +161,8 @@ export interface RuntimeRequest {
   readonly continuationRef?: PayloadRef;
   readonly executionDeadlineAt?: string;
   readonly stepLimitMs?: number;
-  readonly historyFallback?: "thread_messages";
+  readonly historyFallback?: "previous_round";
+  readonly modelCallsBefore?: number;
   readonly ownerId: OwnerId;
   readonly agentId: AgentId;
   readonly runId: RunId;
@@ -271,6 +272,11 @@ export type RuntimeEvent =
       readonly status?: number;
       readonly occurredAt: string;
     }
+  | ({
+      readonly type: "runtime.history_recovered";
+      readonly runId: RunId;
+      readonly occurredAt: string;
+    } & RuntimeHistoryRecovery)
   | {
       readonly type: "runtime.compaction_proposed";
       readonly runId: RunId;
@@ -313,6 +319,7 @@ export type RuntimeEvent =
       readonly errorCode: string;
       readonly refusal?: RuntimeModelRefusal;
       readonly causeCode?: string;
+      readonly modelCalls?: number;
       readonly occurredAt: string;
     };
 
@@ -397,6 +404,13 @@ export interface RuntimeProjectionCompaction {
   readonly tokensBefore: number;
 }
 
+export interface RuntimeHistoryRecovery {
+  readonly reason: "unreadable" | "refused";
+  readonly causeCode: string | null;
+  readonly roundsBack: number;
+  readonly continuedFrom: "earlier_round" | "thread_messages";
+}
+
 export interface RuntimeProjectionContext {
   readonly nativeHistory?: import("./runtime-history.js").RuntimeHistoryState;
   readonly coveredRunIds?: readonly RunId[];
@@ -448,6 +462,7 @@ export interface RuntimeProjection extends RuntimeProjectionContext {
   readonly answerLocaleRef?: string;
   readonly contentClassification?: DataClassification;
   readonly ownerAttachments?: number;
+  readonly historyRecovery?: RuntimeHistoryRecovery;
 }
 
 export interface RuntimeProjectionPort {

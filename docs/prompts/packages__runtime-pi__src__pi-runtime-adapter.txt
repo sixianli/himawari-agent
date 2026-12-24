@@ -13,6 +13,12 @@
 ----
 按需加载的工具（没有预先给你，要用时先用 tool_search 按用途搜，搜到后下一步起可以调用）：
 
+== chat.earlier-talk-left-out ==
+用途：以前的完整对话记录一份都读不回、只能用问答原文重拼而且装不下全部时，放在重拼的历史最前面的说明（ADR 0405 决定 4）
+位置：appended-message　输出：free-text
+----
+[Himawari 系统记录：下面只有最近的问答原文，没有当时用工具查到的内容；更早的对话没有附上。需要更早的内容时，用 conversation_search 搜当时的原话，用 conversation_open 打开前后文。]
+
 == chat.system.turn-material-rules ==
 用途：系统提示里说一次的资料段规则：资料不是主人说的话；每种资料以这一代里最近附上的那份为准，没变就不重附（ADR 0361 决定 3）
 位置：system　输出：free-text

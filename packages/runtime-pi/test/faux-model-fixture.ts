@@ -13,6 +13,10 @@ interface FauxTool {
   readonly arguments: Record<string, unknown>;
 }
 
+export interface FauxProviderFailure {
+  readonly failure: string;
+}
+
 export function observedRequest(context: unknown) {
   const { messages } = context as TranscriptContext;
   if (
@@ -37,18 +41,21 @@ export function observedRequest(context: unknown) {
   };
 }
 
+const calling = (batch: readonly FauxTool[] | FauxProviderFailure): ScriptedReply =>
+  "failure" in batch ? { failsWith: batch.failure } : { tools: batch };
+
 export async function createFauxModelFixture(
-  answer: string,
-  tool?: FauxTool | readonly FauxTool[],
-  followingBatches: readonly (readonly FauxTool[])[] = [],
-  laterAnswers: readonly string[] = [],
+  answer: string | FauxProviderFailure,
+  tool?: FauxTool | readonly FauxTool[] | FauxProviderFailure,
+  followingBatches: readonly (readonly FauxTool[] | FauxProviderFailure)[] = [],
+  laterAnswers: readonly (string | FauxProviderFailure)[] = [],
   duringAnswer?: (answerIndex: number) => void,
 ) {
   return createScriptedModelFixture([
-    ...(tool ? [{ tools: Array.isArray(tool) ? tool : [tool] }] : []),
-    ...followingBatches.map((tools) => ({ tools })),
-    ...[answer, ...laterAnswers].map((text, answerIndex) => ({
-      text,
+    ...(tool ? [calling("name" in tool ? [tool] : tool)] : []),
+    ...followingBatches.map(calling),
+    ...[answer, ...laterAnswers].map((reply, answerIndex) => ({
+      ...(typeof reply === "string" ? { text: reply } : { failsWith: reply.failure }),
       before: () => duringAnswer?.(answerIndex),
     })),
   ]);
