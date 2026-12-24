@@ -111,6 +111,31 @@ describe("[SI-1] sensitive interception records", () => {
     };
   }
 
+  it("[I-261224-jhvy] gives back each saved password fingerprint once, for that agent only", async () => {
+    const { repository, store } = await open();
+    try {
+      await store.record({
+        ...scope,
+        now: T0,
+        observations: [
+          observation(),
+          observation({ part: "tool_result" }),
+          observation({ fingerprint: "b".repeat(32), category: "verification-code" }),
+          observation({ fingerprint: "c".repeat(32), threadId: null, source: "background" }),
+        ],
+      });
+      expect([...(await store.passwordFingerprints(scope))].sort()).toEqual([
+        "a".repeat(32),
+        "c".repeat(32),
+      ]);
+      expect(
+        await store.passwordFingerprints({ ownerId: OWNER_ID, agentId: OTHER_AGENT_ID }),
+      ).toEqual([]);
+    } finally {
+      await repository.close();
+    }
+  });
+
   it("keeps one row for the same value sent again and adds up how often it was seen", async () => {
     const { repository, store } = await open();
     try {
