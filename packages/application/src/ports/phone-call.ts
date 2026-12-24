@@ -89,3 +89,29 @@ export interface PhoneCallJudgePort {
     signal: AbortSignal,
   ): Promise<PhoneConfirmationAnswer>;
 }
+
+export interface PhoneSpoken {
+  readonly heard: string;
+  readonly whole: boolean;
+}
+
+export interface PhoneVoicePort {
+  say(words: string): Promise<PhoneSpoken>;
+  stop(): void;
+  hangUp(): void;
+}
+
+export interface PhoneShopWords {
+  readonly words: string;
+  readonly sure: boolean;
+}
+
+export interface PhoneCallPace {
+  readonly waitAfterShopMs: number;
+  readonly waitAfterOverlapMs: number;
+  readonly shopTakesOverMs: number;
+  readonly firstWordsMs: number;
+  readonly silenceMs: number;
+  readonly asksStillThere: number;
+  readonly lastWordsMs: number;
+}

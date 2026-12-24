@@ -22,12 +22,25 @@
 ⟦mayTell⟧
 電話がつながりました。
 
+== phone.cut-off ==
+用途：Himawari 的话被店家打断时，告诉对话模型对方只听到哪里
+位置：appended-message　输出：free-text
+运行时填入：heard（下面用 ⟦名字⟧ 标出）
+----
+【システム】あなたの直前の言葉は途中で遮られた。相手に聞こえたのは「⟦heard⟧」まで。
+
 == phone.lead-already-said ==
 用途：对话模型的一句话没过核对、但开头那半句已经放出去时，告诉它只重写后半句
 位置：appended-message　输出：free-text
 运行时填入：lead（下面用 ⟦名字⟧ 标出）
 ----
 ただし「⟦lead⟧」はもう相手に聞こえている。lead は null にして、その続きだけを say に書く。
+
+== phone.no-answer ==
+用途：打电话时，告诉对话模型店家很久没出声，所以程序问了一句对方还在不在
+位置：appended-message　输出：free-text
+----
+【システム】しばらく相手の返事がない。
 
 == phone.not-said ==
 用途：对话模型的一句话没过核对时，告诉它没说出口、为什么，让它重写一句
@@ -49,6 +62,12 @@
 运行时填入：date、time、people、bookingName（下面用 ⟦名字⟧ 标出）
 ----
 念のため復唱いたします。⟦date⟧、⟦time⟧から⟦people⟧名、⟦bookingName⟧でお願いいたします。お間違いないでしょうか。
+
+== phone.say-again ==
+用途：两个听写模型把店家说的数字听得不一样时，程序放的日语：请对方再说一遍
+位置：appended-message　输出：free-text
+----
+恐れ入ります、お電話が少し遠いようです。もう一度おっしゃっていただけますでしょうか。
 
 == phone.scope.no-price ==
 用途：打电话的卡里，卡上没写价钱时怎么办
@@ -89,6 +108,12 @@
 运行时填入：words（下面用 ⟦名字⟧ 标出）
 ----
 お店の人：⟦words⟧
+
+== phone.still-there ==
+用途：店家很久没出声时，程序放的日语：问对方还在不在
+位置：appended-message　输出：free-text
+----
+もしもし、聞こえておりますでしょうか。
 
 == phone.talk-rules ==
 用途：Himawari 替用户给日本的店打电话时，对话模型的系统提示：只有卡上写的信息，每次只回一句，要答应什么先单独报上来；每通电话都一样，这次的卡放在第一条消息里

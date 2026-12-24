@@ -1209,6 +1209,11 @@
     "changedIn": "ADR 0402",
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
   },
+  "phone.cut-off": {
+    "sha256": "64311c38c84a9c0a0c95df6362fcf0f4dc8db41d8f40d934709e522b7997ba3d",
+    "changedIn": "ADR 0402",
+    "reason": "店家插话时 Himawari 会停下，模型要知道对方只听到哪里，才不会以为说完了"
+  },
   "phone.facts-question": {
     "sha256": "7c8430540961e276b3b67f79117fb223dc924564d64bcca971dec07db5db6112",
     "changedIn": "ADR 0402",
@@ -1218,6 +1223,11 @@
     "sha256": "05cc388d1c00ae73fe686161f7bd27a3e67f3eb799207d41160d5ba745d843c4",
     "changedIn": "ADR 0402",
     "reason": "听完到开口中位 2.3 秒：让模型先写一句固定的开头，马上放出去，趁这时写完并核对后半句"
+  },
+  "phone.no-answer": {
+    "sha256": "2ccc5c7b6eca170d2c68a3c4df05a3d209847328a47aad26c108cd9a3d950027",
+    "changedIn": "ADR 0402",
+    "reason": "店家很久没出声时程序会问一句，模型要知道这句是程序问的"
   },
   "phone.not-said": {
     "sha256": "23889a3b5733f4cbcbeee6d2304d30e428388f63354241be1151ea2950a35249",
@@ -1233,6 +1243,11 @@
     "sha256": "a1c8770f51ba33133d23f67f12245289adf6ace57782175e6d565b1b3f76859f",
     "changedIn": "ADR 0402",
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.say-again": {
+    "sha256": "dde11e70a538cee9e2fad6a1cf2663b2c5ea17ddacc675711a08ce58074bd1fa",
+    "changedIn": "ADR 0402",
+    "reason": "两个听写模型把数字听得不一样时不猜，请对方再说一遍"
   },
   "phone.scope.no-price": {
     "sha256": "e3918a10188289e8d1dcbb2071a6cf162562da9c8a8be0cb37ade1f86616076a",
@@ -1263,6 +1278,11 @@
     "sha256": "14b4bcf3f111fb4cfef2d395b9b2eaf0a454aa08178fa86b426dd7589c4cf59f",
     "changedIn": "ADR 0402",
     "reason": "Himawari 替用户给日本的店打电话：规矩每通都一样放在系统提示里，这次的卡放第一条消息；说出口之前由判断模型核对有没有越过卡上的范围"
+  },
+  "phone.still-there": {
+    "sha256": "8eeefa064b3cfcd154135c61f9a15ba03ba0a127b3a9c322595918652f0db2c0",
+    "changedIn": "ADR 0402",
+    "reason": "店家很久没出声时不能一直干等，也不能直接挂断"
   },
   "phone.talk-rules": {
     "sha256": "dff766b79a2d0ff3904333150e725d67fd09aff89b4c9aba0fe6167791c127eb",

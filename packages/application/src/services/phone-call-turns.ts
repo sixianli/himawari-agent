@@ -1,0 +1,331 @@
+import type { PhoneLead } from "@himawari-agent/prompt-catalog";
+import type {
+  PhoneCallPace,
+  PhoneShopWords,
+  PhoneSpoken,
+  PhoneVoicePort,
+} from "../ports/phone-call.js";
+import type {
+  PhoneCallConversation,
+  PhoneCallResult,
+  PhonePreparedReply,
+} from "./phone-call-conversation.js";
+
+export type PhoneCallEnding = "himawari" | "shop" | "silence";
+
+export interface PhoneCallOver {
+  readonly endedBy: PhoneCallEnding;
+  readonly result: PhoneCallResult;
+}
+
+export interface PhoneCallTurnsOptions {
+  readonly conversation: PhoneCallConversation;
+  readonly voice: PhoneVoicePort;
+  readonly pace: PhoneCallPace;
+  readonly onFailure: (error: unknown) => void;
+}
+
+interface ProgramLine {
+  readonly say: string;
+  readonly end: boolean;
+}
+
+interface Line {
+  readonly answers: readonly PhoneShopWords[];
+  readonly stop: AbortController;
+  readonly spoken: Promise<PhoneSpoken>[];
+  lead: PhoneLead | null;
+  ready: (() => ProgramLine) | null;
+  complete: boolean;
+  ends: boolean;
+  cut: Promise<void> | null;
+}
+
+type Timer = ReturnType<typeof setTimeout>;
+
+const MOST_SAY_AGAIN = 2;
+const MOST_GOODBYES = 2;
+
+function joined(heard: readonly PhoneShopWords[]): string {
+  return heard.map(({ words }) => words).join("");
+}
+
+export class PhoneCallTurns {
+  readonly over: Promise<PhoneCallOver>;
+  readonly #options: PhoneCallTurnsOptions;
+  readonly #finish: (over: PhoneCallOver) => void;
+  #phase: "greeting" | "talking" | "over" = "greeting";
+  #shopIsTalking = false;
+  #transcribing = 0;
+  #whenTranscribed: () => void = () => undefined;
+  #unanswered: PhoneShopWords[] = [];
+  #line: Line | null = null;
+  #waited = false;
+  #waitTimer: Timer | undefined;
+  #takeOverTimer: Timer | undefined;
+  #silenceTimer: Timer | undefined;
+  #saidAgain = 0;
+  #askedStillThere = 0;
+  #goodbyes = 0;
+
+  constructor(options: PhoneCallTurnsOptions) {
+    this.#options = options;
+    let finish: (over: PhoneCallOver) => void = () => undefined;
+    this.over = new Promise((resolve) => {
+      finish = resolve;
+    });
+    this.#finish = finish;
+  }
+
+  pickedUp(): void {
+    this.#wait(this.#options.pace.firstWordsMs);
+  }
+
+  shopTalking(): void {
+    if (this.#phase === "over" || this.#shopIsTalking) return;
+    this.#shopIsTalking = true;
+    this.#stopTimers();
+    const line = this.#line;
+    if (!line) return;
+    if (line.spoken.length === 0) this.#drop(line);
+    else if (!line.ends)
+      this.#takeOverTimer = setTimeout(
+        () => this.#cutOff(line),
+        this.#options.pace.shopTakesOverMs,
+      );
+  }
+
+  shopQuiet(): void {
+    if (this.#phase === "over" || !this.#shopIsTalking) return;
+    this.#shopIsTalking = false;
+    this.#transcribing += 1;
+    this.#stopTimers();
+    this.#wait(this.#options.pace.waitAfterShopMs);
+  }
+
+  shopWords({ words, sure }: PhoneShopWords): void {
+    this.#transcribing = Math.max(0, this.#transcribing - 1);
+    const heard = words.trim();
+    if (heard) {
+      this.#unanswered.push({ words: heard, sure });
+      this.#askedStillThere = 0;
+      if (this.#line?.spoken.length === 0) this.#drop(this.#line);
+    }
+    if (this.#transcribing === 0) this.#whenTranscribed();
+    this.#goOn();
+  }
+
+  lineEnded(): void {
+    this.#end("shop");
+  }
+
+  #stopTimers(): void {
+    clearTimeout(this.#waitTimer);
+    clearTimeout(this.#takeOverTimer);
+    clearTimeout(this.#silenceTimer);
+    this.#waited = false;
+  }
+
+  #wait(milliseconds: number): void {
+    clearTimeout(this.#waitTimer);
+    this.#waited = false;
+    this.#waitTimer = setTimeout(() => {
+      this.#waited = true;
+      this.#goOn();
+    }, milliseconds);
+  }
+
+  #goOn(): void {
+    if (this.#phase === "over" || this.#shopIsTalking || this.#transcribing > 0) return;
+    if (!this.#line && this.#phase === "talking" && this.#unanswered.length > 0) this.#think();
+    if (!this.#waited || this.#line?.cut) return;
+    if (this.#line) this.#speak(this.#line);
+    else if (this.#phase === "greeting") this.#open();
+    else this.#listenForSilence();
+  }
+
+  #open(): void {
+    this.#phase = "talking";
+    const { conversation } = this.#options;
+    const line = this.#newLine(this.#unanswered);
+    line.ready = () => ({ say: conversation.open(joined(line.answers)), end: false });
+    this.#speak(line);
+  }
+
+  #listenForSilence(): void {
+    clearTimeout(this.#silenceTimer);
+    this.#silenceTimer = setTimeout(() => {
+      if (this.#askedStillThere >= this.#options.pace.asksStillThere) {
+        this.#end("silence");
+        return;
+      }
+      this.#askedStillThere += 1;
+      const line = this.#newLine([]);
+      line.ready = () => ({ say: this.#options.conversation.stillThere(), end: false });
+      this.#speak(line);
+    }, this.#options.pace.silenceMs);
+  }
+
+  #newLine(answers: readonly PhoneShopWords[]): Line {
+    const line: Line = {
+      answers: [...answers],
+      stop: new AbortController(),
+      spoken: [],
+      lead: null,
+      ready: null,
+      complete: false,
+      ends: false,
+      cut: null,
+    };
+    this.#line = line;
+    return line;
+  }
+
+  #think(): void {
+    const { conversation, onFailure } = this.#options;
+    const line = this.#newLine(this.#unanswered);
+    const words = joined(line.answers);
+    if (line.answers.some(({ sure }) => !sure)) {
+      line.ready = () => this.#askAgain(words);
+      return;
+    }
+    const readyWith = (ready: () => ProgramLine) => {
+      if (this.#line !== line || line.cut) return;
+      line.ready = ready;
+      this.#goOn();
+    };
+    const asReply = ({ reply, said }: PhonePreparedReply) => {
+      said();
+      this.#saidAgain = 0;
+      return reply;
+    };
+    conversation
+      .prepare(words, line.stop.signal, (lead) => {
+        line.lead = lead;
+        this.#goOn();
+      })
+      .then(
+        (prepared) => readyWith(() => asReply(prepared)),
+        (error: unknown) => {
+          if (line.stop.signal.aborted) return;
+          onFailure(error);
+          readyWith(() => ({ say: conversation.leaveToOwner(words, line.lead), end: true }));
+        },
+      )
+      .catch(onFailure);
+  }
+
+  #askAgain(words: string): ProgramLine {
+    const { conversation } = this.#options;
+    if (this.#saidAgain >= MOST_SAY_AGAIN)
+      return { say: conversation.leaveToOwner(words), end: true };
+    this.#saidAgain += 1;
+    return { say: conversation.askAgain(words), end: false };
+  }
+
+  #speak(line: Line): void {
+    if (line.complete) return;
+    if (line.lead && line.spoken.length === 0) this.#play(line, line.lead);
+    if (!line.ready) return;
+    const { say, end } = line.ready();
+    this.#forgetAnswered(line);
+    line.complete = true;
+    line.ends = end;
+    this.#play(line, say);
+  }
+
+  #forgetAnswered(line: Line): void {
+    this.#unanswered = this.#unanswered.slice(line.answers.length);
+  }
+
+  #play(line: Line, words: string): void {
+    line.spoken.push(this.#options.voice.say(words));
+    const parts = line.spoken.length;
+    Promise.all(line.spoken)
+      .then((spoken) => {
+        if (this.#line !== line || line.spoken.length !== parts || line.cut) return;
+        if (spoken.some(({ whole }) => !whole)) this.#cutOff(line);
+        else if (line.complete) this.#finished(line);
+      })
+      .catch(this.#options.onFailure);
+  }
+
+  #finished(line: Line): void {
+    this.#line = null;
+    clearTimeout(this.#takeOverTimer);
+    if (line.ends) {
+      this.#goodbyes += 1;
+      const shopHasMore =
+        this.#shopIsTalking || this.#transcribing > 0 || this.#unanswered.length > 0;
+      if (!shopHasMore || this.#goodbyes >= MOST_GOODBYES) {
+        this.#end("himawari");
+        return;
+      }
+    }
+    if (!this.#shopIsTalking) this.#wait(this.#options.pace.waitAfterOverlapMs);
+    this.#goOn();
+  }
+
+  #drop(line: Line): void {
+    line.stop.abort();
+    if (this.#line === line) this.#line = null;
+  }
+
+  #cutOff(line: Line): void {
+    if (this.#line !== line || line.cut) return;
+    line.stop.abort();
+    this.#options.voice.stop();
+    line.cut = this.#recordCutOff(line);
+    line.cut
+      .then(() => {
+        this.#line = null;
+        this.#goOn();
+      })
+      .catch(this.#options.onFailure);
+  }
+
+  async #recordCutOff(line: Line): Promise<void> {
+    const heard = (await Promise.all(line.spoken)).map((spoken) => spoken.heard).join("");
+    const { conversation } = this.#options;
+    if (line.complete) {
+      conversation.cutOff(heard);
+      return;
+    }
+    if (!line.lead) return;
+    conversation.saidOnlyLead(joined(line.answers), line.lead, heard);
+    this.#forgetAnswered(line);
+  }
+
+  #end(endedBy: PhoneCallEnding): void {
+    if (this.#phase === "over") return;
+    this.#phase = "over";
+    this.#stopTimers();
+    this.#wrapUp(endedBy)
+      .catch(this.#options.onFailure)
+      .finally(() => this.#finish({ endedBy, result: this.#options.conversation.result() }));
+  }
+
+  async #wrapUp(endedBy: PhoneCallEnding): Promise<void> {
+    const { conversation, voice, pace } = this.#options;
+    const line = this.#line;
+    line?.stop.abort();
+    voice.stop();
+    voice.hangUp();
+    if (line && line.spoken.length > 0) await (line.cut ?? this.#recordCutOff(line));
+    if (endedBy === "shop" && this.#shopIsTalking) this.#transcribing += 1;
+    await this.#transcripts(pace.lastWordsMs);
+    const words = joined(this.#unanswered);
+    if (words) await conversation.lastWords(words, AbortSignal.timeout(pace.lastWordsMs));
+  }
+
+  #transcripts(mostMs: number): Promise<void> {
+    if (this.#transcribing === 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, mostMs);
+      this.#whenTranscribed = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  }
+}

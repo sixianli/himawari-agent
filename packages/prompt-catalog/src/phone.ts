@@ -188,6 +188,46 @@ export const PHONE_THANKS = fixedPrompt({
   text: "ありがとうございます。よろしくお願いいたします。失礼いたします。",
 });
 
+export const PHONE_SAY_AGAIN = fixedPrompt({
+  id: "phone.say-again",
+  purpose: "两个听写模型把店家说的数字听得不一样时，程序放的日语：请对方再说一遍",
+  usedBy: [CONVERSATION],
+  layer: "appended-message",
+  output: "free-text",
+  text: "恐れ入ります、お電話が少し遠いようです。もう一度おっしゃっていただけますでしょうか。",
+});
+
+export const PHONE_STILL_THERE = fixedPrompt({
+  id: "phone.still-there",
+  purpose: "店家很久没出声时，程序放的日语：问对方还在不在",
+  usedBy: [CONVERSATION],
+  layer: "appended-message",
+  output: "free-text",
+  text: "もしもし、聞こえておりますでしょうか。",
+});
+
+export const PHONE_NO_ANSWER = fixedPrompt({
+  id: "phone.no-answer",
+  purpose: "打电话时，告诉对话模型店家很久没出声，所以程序问了一句对方还在不在",
+  usedBy: [CONVERSATION],
+  layer: "appended-message",
+  output: "free-text",
+  text: "【システム】しばらく相手の返事がない。",
+});
+
+export const PHONE_CUT_OFF = templatePrompt({
+  id: "phone.cut-off",
+  purpose: "Himawari 的话被店家打断时，告诉对话模型对方只听到哪里",
+  usedBy: [CONVERSATION],
+  layer: "appended-message",
+  output: "free-text",
+  segments: [
+    text("【システム】あなたの直前の言葉は途中で遮られた。相手に聞こえたのは「"),
+    slot("heard"),
+    text("」まで。"),
+  ],
+});
+
 export const PHONE_NOT_SAID = templatePrompt({
   id: "phone.not-said",
   purpose: "对话模型的一句话没过核对时，告诉它没说出口、为什么，让它重写一句",

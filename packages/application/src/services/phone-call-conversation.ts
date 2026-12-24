@@ -1,17 +1,21 @@
 import {
   PHONE_ASK_OWNER_FIRST,
   PHONE_CARD,
+  PHONE_CUT_OFF,
   PHONE_LEAD_ALREADY_SAID,
+  PHONE_NO_ANSWER,
   PHONE_NOT_SAID,
   PHONE_OPENING,
   PHONE_READ_BACK,
   PHONE_REASON,
+  PHONE_SAY_AGAIN,
   PHONE_SCOPE_NO_PRICE,
   PHONE_SCOPE_NOTHING,
   PHONE_SCOPE_PEOPLE,
   PHONE_SCOPE_PRICE,
   PHONE_SCOPE_WINDOW,
   PHONE_SHOP_SAID,
+  PHONE_STILL_THERE,
   PHONE_TALK_RULES,
   PHONE_THANKS,
   type PhoneLead,
@@ -42,6 +46,11 @@ export interface PhoneReply {
   readonly end: boolean;
   readonly writtenBy: "model" | "program";
   readonly held: readonly PhoneHeldLine[];
+}
+
+export interface PhonePreparedReply {
+  readonly reply: PhoneReply;
+  said(): void;
 }
 
 export interface PhoneCallResult {
@@ -116,8 +125,9 @@ function wholeLine({ lead, say }: PhoneDraft): string {
 
 export class PhoneCallConversation {
   readonly #options: PhoneCallConversationOptions;
-  readonly #messages: PhoneTalkMessage[];
-  readonly #conversation: PhoneTurn[] = [];
+  #messages: PhoneTalkMessage[];
+  #conversation: PhoneTurn[] = [];
+  #cutOffAfter: string | null = null;
   #agreed: PhoneCommitment | null = null;
   #readBack = false;
   #booked = false;
@@ -128,8 +138,9 @@ export class PhoneCallConversation {
     this.#messages = [{ role: "user", content: phoneCardText(options.card) }];
   }
 
-  open(): string {
+  open(greeting = ""): string {
     if (this.#conversation.length > 0) throw new Error("PHONE_CALL_ALREADY_OPEN");
+    if (greeting) this.#shopSaid(greeting);
     const { onBehalfOf, openingRequest } = this.#options.card;
     return this.#speak({
       lead: null,
@@ -139,14 +150,30 @@ export class PhoneCallConversation {
     });
   }
 
+  async prepare(
+    words: string,
+    signal: AbortSignal,
+    sayLeadNow?: (lead: PhoneLead) => void,
+  ): Promise<PhonePreparedReply> {
+    const turnsBefore = this.#conversation.length;
+    const ahead = this.#copy();
+    const reply = await ahead.hear(words, signal, sayLeadNow);
+    return {
+      reply,
+      said: () => {
+        if (this.#conversation.length !== turnsBefore) throw new Error("PHONE_REPLY_OUTDATED");
+        this.#become(ahead);
+      },
+    };
+  }
+
   async hear(
     words: string,
     signal: AbortSignal,
     sayLeadNow: (lead: PhoneLead) => void = () => undefined,
   ): Promise<PhoneReply> {
     if (this.#conversation.length === 0) throw new Error("PHONE_CALL_NOT_OPEN");
-    this.#conversation.push({ speaker: "shop", words });
-    this.#messages.push({ role: "user", content: renderPrompt(PHONE_SHOP_SAID, { words }) });
+    this.#shopSaid(words);
     const confirming = this.#shopConfirmed(signal);
     void confirming.catch(() => undefined);
     const held: PhoneHeldLine[] = [];
@@ -197,11 +224,74 @@ export class PhoneCallConversation {
     return { lead, say: accepted.say, end: accepted.end !== null, writtenBy: "model", held };
   }
 
+  askAgain(words: string): string {
+    this.#shopSaid(words);
+    return this.#speak({ lead: null, say: PHONE_SAY_AGAIN.text, commit: null, end: null });
+  }
+
+  stillThere(): string {
+    this.#messages.push({ role: "user", content: PHONE_NO_ANSWER.text });
+    return this.#speak({ lead: null, say: PHONE_STILL_THERE.text, commit: null, end: null });
+  }
+
+  leaveToOwner(words: string, lead: PhoneLead | null = null): string {
+    this.#shopSaid(words);
+    return this.#speak({ lead, say: PHONE_ASK_OWNER_FIRST.text, commit: null, end: "ask_owner" });
+  }
+
+  async lastWords(words: string, signal: AbortSignal): Promise<void> {
+    this.#shopSaid(words);
+    this.#booked = await this.#shopConfirmed(signal);
+  }
+
+  saidOnlyLead(words: string, lead: PhoneLead, heard: string): void {
+    this.#shopSaid(words);
+    this.#speak({ lead, say: "", commit: null, end: null });
+    this.cutOff(heard);
+  }
+
+  cutOff(heard: string): void {
+    const last = this.#conversation.at(-1);
+    if (last?.speaker !== "himawari") throw new Error("PHONE_NOTHING_TO_CUT_OFF");
+    this.#conversation[this.#conversation.length - 1] = { speaker: "himawari", words: heard };
+    this.#cutOffAfter = heard;
+    this.#readBack = false;
+    this.#askOwner = false;
+  }
+
   result(): PhoneCallResult {
     return Object.freeze({
       outcome: this.#outcome(),
       agreed: this.#agreed,
       conversation: Object.freeze([...this.#conversation]),
+    });
+  }
+
+  #copy(): PhoneCallConversation {
+    const copy = new PhoneCallConversation(this.#options);
+    copy.#become(this);
+    return copy;
+  }
+
+  #become(other: PhoneCallConversation): void {
+    this.#messages = [...other.#messages];
+    this.#conversation = [...other.#conversation];
+    this.#cutOffAfter = other.#cutOffAfter;
+    this.#agreed = other.#agreed;
+    this.#readBack = other.#readBack;
+    this.#booked = other.#booked;
+    this.#askOwner = other.#askOwner;
+  }
+
+  #shopSaid(words: string): void {
+    const said = renderPrompt(PHONE_SHOP_SAID, { words });
+    const cutOff = this.#cutOffAfter;
+    this.#cutOffAfter = null;
+    this.#conversation.push({ speaker: "shop", words });
+    this.#messages.push({
+      role: "user",
+      content:
+        cutOff === null ? said : `${renderPrompt(PHONE_CUT_OFF, { heard: cutOff })}\n${said}`,
     });
   }
 
