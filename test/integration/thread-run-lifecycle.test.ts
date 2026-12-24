@@ -80,6 +80,7 @@ import type { MemoryWorkRequest } from "../../apps/agent-service/src/production-
 import { ProductionRecallCitations } from "../../apps/agent-service/src/production-recall-citations.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
 import { createProductionRunReconciler } from "../../apps/agent-service/src/production-run-reconciler.js";
+import { fixedRunRoom } from "../../apps/agent-service/test/fixed-run-room.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", (execution) => {
@@ -571,7 +572,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
           }),
           clock,
           executionLeaseDurationMs: 60_000,
-          maximumRunsPerPump: 1,
+          room: fixedRunRoom(1),
+          recoveryPageSize: 1,
           instanceId: "result-delivery",
         });
         if (outcome === "input-rejected") {
@@ -651,7 +653,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const wrapDispatch = (dispatch: RunDispatchPort): RunDispatchPort => ({
       listClaimable: async (input) => {
         const candidates = await dispatch.listClaimable(input);
-        if (input.needsRoom) listed += 1;
+        if (input.needsRoom) return candidates;
+        listed += 1;
         if (listed === 2) releaseLists();
         await listsReady;
         return candidates;
@@ -704,7 +707,8 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         reconcile: async () => undefined,
         clock,
         executionLeaseDurationMs: 60_000,
-        maximumRunsPerPump: 1,
+        room: fixedRunRoom(1),
+        recoveryPageSize: 1,
         instanceId,
       });
     const first = createDispatcher("dispatch-consumer-one", "dispatch-pump-one");

@@ -11,6 +11,7 @@ import {
   type LiveRequest,
   type ProjectRequest,
   type Reply,
+  type RoomRequest,
   readLine,
   type SeedRequest,
   type StopRequest,
@@ -30,6 +31,8 @@ import {
   type UserComputerExecResult,
   type UserComputerLiveViews,
   type UserComputerProjects,
+  type UserComputerRoom,
+  type UserComputerRoomInput,
   type UserComputerSeedInput,
   type UserComputers,
   type UserComputerWorkspaces,
@@ -48,7 +51,7 @@ async function answer(
   computers: UserComputers &
     UserComputerWorkspaces &
     UserComputerDrafts &
-    Partial<UserComputerCommands & UserComputerProjects>,
+    Partial<UserComputerCommands & UserComputerProjects & UserComputerRoom>,
   input: unknown,
   signal: AbortSignal,
 ): Promise<Extract<Reply, { readonly ok: true }>["result"]> {
@@ -62,6 +65,7 @@ async function answer(
     | DraftNewsRequest
     | DraftChangeRequest
     | ProjectRequest
+    | RoomRequest
   >;
   if (!request.params || typeof request.params !== "object")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "params");
@@ -93,6 +97,8 @@ async function answer(
     return computers.closeProjectLine(request.params as ProjectLine);
   if (request.method === "close-project" && computers.closeProject)
     return computers.closeProject(request.params as ProjectLine);
+  if (request.method === "room" && computers.roomForMore)
+    return computers.roomForMore(request.params as UserComputerRoomInput);
   if (request.method === "seed") {
     const { ownerId, source } = request.params as Partial<UserComputerSeedInput>;
     if (typeof ownerId !== "string" || typeof source !== "string")
@@ -190,7 +196,8 @@ export function serveUserComputers(
         UserComputerCommands &
         UserComputerProjects &
         UserComputerDoors &
-        EgressReviews
+        EgressReviews &
+        UserComputerRoom
     >,
   socketPath: string,
 ): Promise<Server> {

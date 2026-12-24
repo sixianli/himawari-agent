@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md"
 date: "2026-12-22"
-covers: "apps/agent-service/src/production-subthreads.ts, apps/agent-service/src/production-inbox-delivery.ts, packages/prompt-catalog/src/subthreads.ts, packages/application/src/services/run-coordinator.ts, packages/application/src/services/run-execution-input-service.ts, packages/runtime-pi/src/pi-runtime-adapter.ts"
+covers: "apps/agent-service/src/production-subthreads.ts, apps/agent-service/src/production-inbox-delivery.ts, packages/prompt-catalog/src/subthreads.ts, packages/application/src/services/run-coordinator.ts, packages/application/src/services/run-execution-input-service.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, apps/agent-service/src/production-background-room.ts"
 verified_at: "f84bec09d539f99169fd4319a51e42651a2c751e"
 ---
 
@@ -185,7 +185,16 @@ flowchart LR
     - 你叫停，或者命令到了自己的时限（现在 30 分钟），照旧真的停掉。
     - 接不回来（例如电脑整台重启过）就说“命令被中断，结果没有拿到”，不猜结果。
     - 三处限制：第一次带着这个改动上线时，旧版本没有存编号，那一次仍会说中断；换版本那一刻还在排队、没真正开始的命令也接不回来；电脑服务重启后，电脑访问外网用的代理会换地址，正在联网的命令会断网。现在电脑里的命令不能上网，碰不到最后一条，[ADR 0376](https://github.com/sixianli/himawari-agent/pull/1534) 让它能上网时要一起处理。
-- **第 1 到 4、6 到 9 条还没上线。** 第 4 条由 [ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 的编码线程做。分身的代码只在评测分支上（[PR 1626](https://github.com/sixianli/himawari-agent/pull/1626)），不进 main。
+- **第 6 条（同时做几件按当时算）已做。** 以前后台最多同时做 3 件，这个数写在生产配置里（`concurrency.totalRuns`），派活的程序（`apps/agent-service/src/production-run-dispatcher.ts`）照着它发。现在派活的程序不看这个数，有事在排队才问还能再做几件（`apps/agent-service/src/production-background-room.ts`），取下面两个数里小的：
+  - **机器还放得下几件。** 每件活都可能开一台自己的电脑，所以由管电脑的服务来答（`packages/runtime-sandbox/src/user-computer/memory.ts` 的 `computersThatFit`）：机器空着的内存，减去一直给系统留的那份，减去正在用的电脑以后还可能涨的部分，加上闲着的电脑收掉能还回来的，再除以一台电脑最多能用的内存。按上限算，不按刚开机要用的算：开机时要 512 MB，做起来能涨到 2 GB，几件一起涨会把内存占满，系统可能先停掉主程序。
+  - **模型还受得住几件。** 模型服务商没有说过“太多了”，就不限。说了（HTTP 429 或 529），就降到当时件数的一半，它写了等多久就等到那时；之后请求每成功一次加一点，慢慢加回去。这是网络拥塞控制用了几十年的办法，先慢慢加、出错就减半，Netflix 的 [concurrency-limits](https://github.com/Netflix/concurrency-limits) 也这样做。额度用完（不是一时太多）不算在内：那时程序会换别的模型接着做，不照它写的时间让后台一直等。
+  - **给主对话留一个位子。** 两个数都先减 1。你的话本来就不排队，留这一份是为了它要用电脑时有内存。
+  - **至少做一件。** 后台一件都没有时，不管内存和额度怎样，都先做一件，不会一直等下去。问不到管电脑的服务时，一次只做一件。
+  - **问的时候不耽误你的话。** 先派你的话，再算其余的；问电脑服务要一点时间，结果回来再派，读数最多用 5 秒。
+  - 一次外部故障会让正在做的几件一起失败。以前超过 4 次就停掉整个服务，现在这个上限跟着“最近一段时间里最多同时做过几件”走，免得件数多了以后，一次故障就把服务停掉。
+  - 排队的原因变了会记一条日志（`runs.waiting_for_room`，写明是内存、模型额度还是问不到电脑服务），用来在生产上核对。
+  - 配置里的 `concurrency.totalRuns` 还留着，只用来定一次恢复几件没做完的活，和上一条里失败次数的下限。
+- **第 1 到 4、7 到 9 条还没上线。** 第 4 条由 [ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 的编码线程做。分身的代码只在评测分支上（[PR 1626](https://github.com/sixianli/himawari-agent/pull/1626)），不进 main。
 
 <a id="options"></a>
 
