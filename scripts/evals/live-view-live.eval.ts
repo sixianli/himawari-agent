@@ -38,6 +38,7 @@ const ONLY = process.env["EVAL_ONLY"]
 const JUDGE_MAX_TOKENS = 4_000;
 const PICTURE_TOKENS_AT_MOST = 3_000;
 const PICTURE_WORDS_BYTES = 2_000;
+const SESSION_HEADER = { "x-opencode-session": "himawari-live-view-eval" };
 const LEAST_THINKING =
   ROLE === "think" ? { thinkingEnabled: true, effort: "low" as const } : { thinkingEnabled: false };
 
@@ -104,6 +105,7 @@ function modelOf(
     cost: price,
     contextWindow: 200_000,
     maxTokens: JUDGE_MAX_TOKENS,
+    headers: SESSION_HEADER,
   };
 }
 

@@ -185,16 +185,16 @@ jobs:
           node-version: 22.22.3
       - name: 安装依赖
         run: npm ci --ignore-scripts
-      - name: 看画面的考试（ADR 0401），答题和判分都走 Anthropic 的 Messages 接口
+      - name: 看画面的考试（ADR 0401），答题和判分都用 OpenCode Go 套餐里的模型
         env:
           EVAL_ROLE: ${{ inputs.role }}
-          EVAL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
-          EVAL_BASE_URL: https://api.anthropic.com/v1
+          EVAL_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+          EVAL_BASE_URL: https://opencode.ai/inference/go/anthropic/v1
           EVAL_MODEL_API: anthropic-messages
           EVAL_MODEL: ${{ inputs.model }}
           EVAL_MODEL_COST: ${{ inputs.cost }}
-          EVAL_JUDGE_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
-          EVAL_JUDGE_BASE_URL: https://api.anthropic.com/v1
+          EVAL_JUDGE_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+          EVAL_JUDGE_BASE_URL: https://opencode.ai/inference/go/anthropic/v1
           EVAL_JUDGE_MODEL_API: anthropic-messages
           EVAL_JUDGE_MODEL: ${{ inputs.judge_model }}
           EVAL_JUDGE_MODEL_COST: ${{ inputs.judge_cost }}
@@ -203,7 +203,7 @@ jobs:
           EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
           EVAL_OUT: ${{ github.workspace }}/.ci-output/live-view
         run: |
-          [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; }
+          [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/live-view-live.eval.ts
       - name: 留下逐题回答和判分（只有题集自己的题，没有用户数据）
