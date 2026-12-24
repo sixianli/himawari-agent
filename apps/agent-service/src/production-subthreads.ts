@@ -1782,6 +1782,7 @@ export class ProductionSubthreads {
       budgetMicros: await this.#budget(subthread),
       title: subthread.title,
       startedBy: subthread.startedBy,
+      own: await this.#ownIdea(subthread),
       runs: runs.slice(-runLimit).map((run) => ({
         runId: run.runId,
         status: run.status,
@@ -1935,6 +1936,28 @@ export class ProductionSubthreads {
   async #originOf(subthread: SubthreadRecord): Promise<SubthreadOrigin> {
     const basis = subthread.basisRef === null ? undefined : await this.#text(subthread.basisRef);
     return { startedBy: subthread.startedBy, basis: basis ?? "" };
+  }
+
+  async #ownIdea(
+    subthread: SubthreadRecord,
+  ): Promise<ThreadBackgroundWork["matters"][number]["subthreads"][number]["own"]> {
+    if (subthread.startedBy !== "self") return null;
+    const { basis } = await this.#originOf(subthread);
+    const handed =
+      subthread.status === "returned"
+        ? await this.#options.store.lastHandedToMain({
+            ...this.#scope,
+            threadId: subthread.threadId,
+          })
+        : undefined;
+    const told = handed?.outcome === "told" ? true : handed?.outcome === "silent" ? false : null;
+    const reason =
+      told === false && handed?.silenceRef ? await this.#text(handed.silenceRef) : undefined;
+    return {
+      basis: basis === "" ? null : basis,
+      told,
+      reason: reason?.trim() ? [...reason].slice(0, BACKGROUND_EXCHANGE_TEXT).join("") : null,
+    };
   }
 
   async originOfWork(threadId: string): Promise<SubthreadOrigin | undefined> {

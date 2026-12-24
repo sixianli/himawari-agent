@@ -43,6 +43,12 @@
         "minConfidence": 700,
         "timeoutMs": 30000
       },
+      "outboundContent": {
+        "modelRef": "magpie:claude-2/claude-sonnet-5-5",
+        "reasonFirst": false,
+        "minConfidence": 900,
+        "timeoutMs": 8000
+      },
       "runEnding": {
         "modelRef": "magpie:claude-2/claude-sonnet-5-5",
         "reasonFirst": false,
