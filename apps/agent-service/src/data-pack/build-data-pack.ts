@@ -46,10 +46,10 @@ import { PackReport, type PackReportItem, reportMarkdown } from "./pack-report.j
 import {
   countEarlierSkillVersions,
   listSkills,
+  type OpenedSkill,
+  type StoredSkill,
   skillState,
   skillsMarkdown,
-  skillWords,
-  storedSkillFiles,
 } from "./pack-skills.js";
 import { fileSource, memorySource, type PackSource } from "./pack-source.js";
 import { checkString, checkText, textSource } from "./pack-text.js";
@@ -134,6 +134,7 @@ export interface DataPackPorts {
   readPayload(
     ref: string,
   ): Promise<{ readonly contentType: string; readonly bytes: Uint8Array } | null>;
+  openSkill(stored: StoredSkill): Promise<OpenedSkill | null>;
   documentText(input: { readonly file: string; readonly name: string }): Promise<DocumentText>;
   copyFromComputer(input: ComputerFileRequest): Promise<number | null>;
 }
@@ -857,8 +858,11 @@ class DataPackBuild {
     const folders: { title: string; note: string; folder: string }[] = [];
     for (const skill of listSkills(this.#database, scope)) {
       const stored = await ports.readPayload(skill.contentRef);
-      const files = stored === null ? null : storedSkillFiles(skill, stored.bytes);
-      if (files === null) {
+      const opened =
+        stored === null
+          ? null
+          : await ports.openSkill({ name: skill.name, digest: skill.digest, bytes: stored.bytes });
+      if (opened === null) {
         this.#report.missing(
           `技能“${skill.name}”`,
           stored === null ? "原件已经不在服务器上了" : "存着的内容和当初记下的对不上，没放",
@@ -866,7 +870,7 @@ class DataPackBuild {
         continue;
       }
       const placed: { name: string; path: string | null }[] = [];
-      for (const file of files) {
+      for (const file of opened.files) {
         const directory = path.posix.dirname(
           `${DATA_PACK_DIRECTORIES.skills}/${skill.name}/${file.path}`,
         );
@@ -886,10 +890,9 @@ class DataPackBuild {
           await rm(scratch, { force: true });
         }
       }
-      const { title, text } = skillWords(skill, files);
-      const entry = { title: shown(title), note: skillState(skill) };
+      const entry = { title: shown(opened.title), note: skillState(skill) };
       folders.push({ ...entry, folder: skill.name });
-      packed.push({ ...entry, text: shown(text), at: skill.savedAt, files: placed });
+      packed.push({ ...entry, text: shown(opened.text), at: skill.savedAt, files: placed });
     }
     await this.#putText(
       `${DATA_PACK_DIRECTORIES.skills}/技能.md`,

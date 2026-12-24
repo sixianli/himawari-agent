@@ -1,11 +1,5 @@
 import type { ExportScope, openReadOnlyDatabase } from "@himawari-agent/persistence-sqlite";
-import {
-  decodeSkillFiles,
-  readSkillText,
-  type SkillFile,
-  skillDigest,
-  skillText,
-} from "../skill-package.js";
+import type { SkillFile } from "../skill-package.js";
 
 type Database = ReturnType<typeof openReadOnlyDatabase>;
 
@@ -16,6 +10,18 @@ export interface SkillRow {
   readonly contentRef: string;
   readonly digest: string;
   readonly savedAt: string;
+}
+
+export interface StoredSkill {
+  readonly name: string;
+  readonly digest: string;
+  readonly bytes: Uint8Array;
+}
+
+export interface OpenedSkill {
+  readonly files: readonly SkillFile[];
+  readonly title: string;
+  readonly text: string;
 }
 
 export function listSkills(database: Database, scope: ExportScope): readonly SkillRow[] {
@@ -43,18 +49,6 @@ export function countEarlierSkillVersions(database: Database, scope: ExportScope
   );
 }
 
-export function storedSkillFiles(
-  { digest }: SkillRow,
-  stored: Uint8Array,
-): readonly SkillFile[] | null {
-  try {
-    const files = decodeSkillFiles(new TextDecoder().decode(stored));
-    return skillDigest(files) === digest ? files : null;
-  } catch {
-    return null;
-  }
-}
-
 export const skillState = ({ enabled }: Pick<SkillRow, "enabled">) =>
   enabled === 1 ? "" : "停用了";
 
@@ -73,16 +67,4 @@ export function skillsMarkdown(
     ),
     "",
   ].join("\n");
-}
-
-export function skillWords(
-  { name }: SkillRow,
-  files: readonly SkillFile[],
-): { readonly title: string; readonly text: string } {
-  try {
-    const { title, description, body } = readSkillText(skillText(files));
-    return { title, text: [description, body].filter((part) => part !== "").join("\n\n") };
-  } catch {
-    return { title: name, text: "" };
-  }
 }

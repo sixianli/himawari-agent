@@ -1,6 +1,6 @@
 import type { OwedStatus } from "@himawari-agent/application";
 import type { ExportScope, openReadOnlyDatabase } from "@himawari-agent/persistence-sqlite";
-import { OWED_STATUS } from "../action-things.js";
+import { OWED_STATUS } from "../owed-status.js";
 import type { OwedContent } from "../production-owed.js";
 
 type Database = ReturnType<typeof openReadOnlyDatabase>;

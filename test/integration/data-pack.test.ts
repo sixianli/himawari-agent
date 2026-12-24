@@ -15,6 +15,7 @@ import {
   type DataPackPorts,
   type DataPackProgress,
 } from "../../apps/agent-service/src/data-pack/build-data-pack.ts";
+import { openSkill } from "../../apps/agent-service/src/data-pack/open-skill.ts";
 import { seedThread } from "./chat-export-fixture.ts";
 import {
   openSide,
@@ -83,6 +84,7 @@ async function pack(
           bytes: await side.protector.unprotect({ ownerId, agentId, payload }),
         };
       },
+      openSkill,
       ...noComputer,
       ...ports,
     },
