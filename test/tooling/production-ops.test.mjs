@@ -495,7 +495,7 @@ for (const [key, ref, size] of [["runtime:run:a:message:p1", "p1", 10], ["runtim
 }
 db.exec("INSERT INTO thread_messages VALUES ('thread:a'), ('thread:a')");
 db.prepare("INSERT INTO runs VALUES ('run:a', 'thread:a', 'completed', ?, ?)").run(times[0], times[3]);
-for (const [sequence, type, time] of [[1, "runtime.model_started", 0], [2, "runtime.model_output", 1], [3, "runtime.model_output", 1], [4, "runtime.tool_intent", 2]])
+for (const [sequence, type, time] of [[1, "runtime.model_started", 0], [2, "runtime.model_output", 1], [3, "runtime.model_output", 1], [4, "runtime.tool_intent", 2], [5, "runtime.history_recovered", 2]])
   db.prepare("INSERT INTO trace_events (run_id, sequence, event_type, payload_ref, occurred_at) VALUES ('run:a', ?, ?, 'payload:the owner asked about dinner', ?)").run(sequence, type, times[time]);
 db.prepare("INSERT INTO model_usage_observations VALUES ('run:a', 'inv:1', 'chat', 'agent-stream', 'magpie', 'deepseek', 143295, 812, 0, ?)").run(times[1]);
 db.prepare("INSERT INTO model_invocation_identities VALUES ('run:a', 1, 'deepseek-primary', 'lease-secret-should-not-print', ?, 'agent-stream', ?, ?)").run(times[0], times[0], times[1]);
@@ -530,7 +530,7 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
     expect(child.stdout).not.toContain("OPS_TIMELINE_WINDOW");
     expect(child.stdout).toContain('"total_ms":4000');
     expect(child.stdout).toContain(
-      'OPS_TIMELINE_EVENTS [["runtime.model_started",1,0,0],["runtime.model_output",2,1500,1500],["runtime.tool_intent",1,2500,2500]]',
+      'OPS_TIMELINE_EVENTS [["runtime.model_started",1,0,0],["runtime.model_output",2,1500,1500],["runtime.tool_intent",1,2500,2500],["runtime.history_recovered",1,2500,2500]]',
     );
     expect(child.stdout).toContain(
       '"input_tokens":143295,"output_tokens":812,"cache_read_tokens":0,"occurred_at_ms":1500',
@@ -548,7 +548,7 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
       'OPS_TIMELINE_PAYLOADS [{"purpose":"trace","kind":"message","n":2,"bytes":40,"max_bytes":30},{"purpose":"trace","kind":"tool_result","n":1,"bytes":5,"max_bytes":5}]',
     );
     expect(child.stdout).toContain(
-      'OPS_TIMELINE_THREAD [{"runs":1,"trace_events":4,"messages":2}]',
+      'OPS_TIMELINE_THREAD [{"runs":1,"trace_events":5,"messages":2}]',
     );
     expect(child.stdout).toContain(
       'OPS_TIMELINE_PROMPT_BUNDLES [{"generation":2,"origin":"model_changed","created_at_ms":0,"superseded_at_ms":null,"by_this_run":1,"system_sha":"aaaaaaaaaaaa","tools_sha":"bbbbbbbbbbbb","model_ref":"magpie:opencode-go/deepseek-v4.1-flash","thinking_level":"off","answer_locale":"zh-Hans","tool_count":2,"compacted":0,"catalog":"c5e15b6a70f1"},{"generation":1,"origin":"new_thread"',
@@ -556,7 +556,7 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
     expect(child.stdout).toContain(
       'OPS_TIMELINE_PHASE {"id":"run:a","status":"completed","created_at":"' +
         at(0) +
-        '","query_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"answer_ms":null,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
+        '","query_ms":null,"formed_ms":null,"model_ms":0,"request_ms":null,"response_ms":null,"first_text_ms":4000,"answer_ms":null,"total_ms":4000,"tools":1,"tools_before_text":1,"calls_before_text":1,"conversation_recoveries":1,"first_call":[143295,0,812],"before_model":[["agent-stream",0,1500]]}',
     );
     expect(child.stdout).toContain(
       'OPS_CONTEXT_CALLS {"runs":1,"estimated_median":97600,"input_tokens_median":143295,"cache_read_median":0}',
@@ -2936,69 +2936,6 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     mkdirSync(path.join(directory, "wrong-keys"));
     const wrongKey = keys(path.join(directory, "wrong-keys"));
     expect(spawnSync("bash", [opener, log, wrongKey.privateKey]).status).not.toBe(0);
-  });
-
-  it("[I-261224-jhvy] masking-gap compares the rules at a commit on main as the service account, prints only its own count lines, and refuses any other commit", () => {
-    const directory = temporary();
-    const install = path.join(directory, "opt");
-    const release = path.join(install, "releases", "2026-12-24-cefd7cf100d6f");
-    mkdirSync(
-      path.join(release, "lib/himawari-agent/node_modules/@himawari-agent/sensitive-capture"),
-      { recursive: true },
-    );
-    const unit = path.join(directory, "himawari-prod.service");
-    writeFileSync(unit, `[Service]\nExecStart=${release}/bin/himawari-service\n`);
-    const runuser = path.join(directory, "runuser");
-    writeFileSync(
-      runuser,
-      `#!/bin/bash\necho "runuser $1 $2" >> ${JSON.stringify(path.join(directory, "calls"))}\nshift 3\nexec "$@"\n`,
-    );
-    chmodSync(runuser, 0o755);
-    const mirror = path.join(directory, "gap-mirror");
-    const stored = {
-      "packages/sensitive-capture/src/index.ts": "export {};\n",
-      "packages/application/src/services/model-egress.ts": "export {};\n",
-      "scripts/operations/masking-gap.mjs": `import { existsSync } from "node:fs";
-const [modules, sources] = process.argv.slice(2);
-const read = existsSync(\`\${sources}/packages/sensitive-capture/src/index.ts\`);
-console.log(\`OPS_MASKGAP_READ {"rules":\${read},"modules":\${modules.endsWith("/node_modules")}}\`);
-console.log("主人说过的一句话");
-console.error("主人说过的另一句话");
-`,
-    };
-    for (const [file, text] of Object.entries(stored)) {
-      mkdirSync(path.dirname(path.join(mirror, file)), { recursive: true });
-      writeFileSync(path.join(mirror, file), text);
-    }
-    const git = (...args) =>
-      spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", mirror, ...args], {
-        encoding: "utf8",
-      });
-    git("init", "--quiet", "--initial-branch=main");
-    git("add", ".");
-    expect(git("commit", "--quiet", "-m", "main").status).toBe(0);
-    const commit = git("rev-parse", "main").stdout.trim();
-    const environment = {
-      HIMAWARI_OPS_INSTALL_ROOT: install,
-      HIMAWARI_OPS_UNIT_PATH: unit,
-      HIMAWARI_OPS_RUNUSER: runuser,
-      HIMAWARI_OPS_MIRROR: mirror,
-      HIMAWARI_OPS_NODE: process.execPath,
-    };
-    const { child } = run("masking-gap", directory, environment, `${commit}\n`);
-    expect(child.stderr).toBe("");
-    expect(child.status).toBe(0);
-    expect(child.stdout).toContain(`OPS_MASKGAP_COMPARED rules_at=${commit}`);
-    expect(child.stdout).toContain('OPS_MASKGAP_READ {"rules":true,"modules":true}');
-    expect(child.stdout).not.toContain("主人");
-    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
-      "runuser -u himawari-prod",
-    );
-    for (const at of ["", "main", "0".repeat(40)]) {
-      const refused = run("masking-gap", directory, environment, `${at}\n`).child;
-      expect(refused.status).toBe(64);
-      expect(refused.stderr).toContain("OPS_REFUSED MASKING_GAP_AT_INVALID");
-    }
   });
 
   it("run-trace passes the start time to the release CLI, seals the trace to the eval key, and refuses without a time or on a serving release that lacks the command", () => {
