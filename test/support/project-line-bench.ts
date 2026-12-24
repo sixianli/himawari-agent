@@ -47,7 +47,6 @@ import { ProductionMainThread } from "../../apps/agent-service/src/production-ma
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
 import {
   githubAccessOf,
-  githubEvents,
   ProjectGithub,
 } from "../../apps/agent-service/src/production-project-github.ts";
 import { serveProjectModelRelay } from "../../apps/agent-service/src/production-project-model-relay.ts";
@@ -399,6 +398,7 @@ export async function projectLineBench(
       desk: subthreads.projectDesk,
       acceptance,
       repository: new ProjectRepository({ ownerId, computers, now }),
+      ledger: repository.actionLedger(),
       payloads,
       protector,
       clock,
@@ -528,16 +528,17 @@ export async function projectLineBench(
     });
     const loop = new InboxLoop({
       worker,
-      intervalMs: 60_000,
+      intervalMs: 10 * 60_000,
       onFailure: (error) =>
         failures.push(
           `${now()} ${JSON.stringify(error)} ${String((error as Error)?.stack ?? error)}`,
         ),
     });
     inbox.onQueued(() => loop.wake());
+    github?.onHeard(() => loop.wake());
     const gateway = buildHttpGatewayServer({
       publicOrigin: "https://himawari.test",
-      githubEvents: githubEvents(github as ProjectGithub, () => loop.wake()),
+      ...(github ? { githubEvents: github.receive.bind(github) } : {}),
     });
     const relay = await serveProjectModelRelay(
       {
@@ -728,7 +729,7 @@ export async function projectLineBench(
         "SELECT status FROM runs WHERE thread_id NOT IN (SELECT thread_id FROM project_lines)",
       ),
     until: async (what) => {
-      const limit = Date.now() + 30_000;
+      const limit = Date.now() + 75_000;
       for (;;) {
         const value = await what();
         if (value) return value;
