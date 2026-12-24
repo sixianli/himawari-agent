@@ -21,8 +21,10 @@ import {
   type DeveloperBlock,
   type DeveloperScreen,
   type DeveloperScreenName,
+  type DeveloperScreenRoute,
   type GatewayV2Query,
   type GatewayV2Snapshot,
+  type RetiredDeveloperScreenName,
 } from "@himawari-agent/gateway-contracts";
 import {
   compactionTriggerTokens,
@@ -175,6 +177,32 @@ const SCREENS: Readonly<
   version: { title: "这一版", build: versionScreen, questions: true, release: true },
 };
 
+const FEATURE_SUCCESSORS: ReadonlyMap<string | null, DeveloperScreenName> = new Map([
+  ["memory", "recall"],
+  ["apps", "errands"],
+  ["proactive", "proactive"],
+  ["tasks", "jobs"],
+]);
+
+const SUCCESSORS: Readonly<
+  Record<RetiredDeveloperScreenName, (target: string | null) => DeveloperScreenName>
+> = {
+  context: () => "runs",
+  tools: () => "failed",
+  quality: () => "failed",
+  evals: () => "recall",
+  feature: (target) => FEATURE_SUCCESSORS.get(target) ?? "home",
+};
+
+function currentRoute(
+  screen: DeveloperScreenName | RetiredDeveloperScreenName,
+  target: string | null,
+): DeveloperScreenRoute {
+  return screen in SUCCESSORS
+    ? { screen: SUCCESSORS[screen as RetiredDeveloperScreenName](target), target: null }
+    : { screen: screen as DeveloperScreenName, target };
+}
+
 export interface ProductionDeveloperControlOptions {
   readonly ownerId: string;
   readonly agentId: string;
@@ -207,7 +235,7 @@ export class ProductionDeveloperControl {
   async query(query: GatewayV2Query): Promise<GatewayV2Snapshot> {
     if (query.type !== "developer.screen.read")
       throw new Error("DEVELOPER_OPERATION_NOT_INSTALLED");
-    const { screen, target } = query.payload;
+    const { screen, target } = currentRoute(query.payload.screen, query.payload.target);
     const page = SCREENS[screen];
     if ((page.run || page.missCall || page.release) && !target)
       throw new ContractValidationError("payload.target", "this screen shows one run");
