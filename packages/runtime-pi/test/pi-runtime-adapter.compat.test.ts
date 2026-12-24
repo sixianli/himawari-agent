@@ -2451,7 +2451,8 @@ describe("Pi Agent Runtime adapter compatibility", () => {
 
   it.each([
     ["429: provider overloaded PRIVATE_PROVIDER_DATA", "PI_MODEL_RATE_LIMITED"],
-    ["401: PRIVATE_CREDENTIAL", "PI_MODEL_AUTH_FAILED"],
+    ["401: PRIVATE_CREDENTIAL", "PI_MODEL_KEY_REJECTED"],
+    ["403: subscription has ended PRIVATE_ACCOUNT", "PI_MODEL_REFUSED"],
     ["402: User budget exceeded PRIVATE_SPEND", "PI_MODEL_QUOTA_EXCEEDED"],
     ["503: provider unavailable", "PI_MODEL_UNAVAILABLE"],
     [
@@ -2701,6 +2702,11 @@ describe("Pi Agent Runtime adapter compatibility", () => {
               },
               { id: "recall-activity-call" },
             ),
+            ai.fauxToolCall(
+              "tool_result_get",
+              { toolCallId: "activity-call", page: 2 },
+              { id: "invalid-recall-call" },
+            ),
           ],
           { stopReason: "toolUse" },
         );
@@ -2855,7 +2861,21 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     const history = JSON.stringify(
       (followUpContext as { readonly messages: readonly unknown[] }).messages,
     );
-    expect(history).not.toContain('Validation failed for tool \\"tool_result_get\\"');
+    const outcomes = new Map(
+      events.flatMap((event) =>
+        event.type === "runtime.tool_result" ? [[event.toolCallId, event.outcome]] : [],
+      ),
+    );
+    expect(outcomes.get("recall-activity-call")).toMatchObject({
+      outcome: "succeeded",
+      errorCode: "",
+    });
+    expect(outcomes.get("invalid-recall-call")).toMatchObject({
+      outcome: "not_dispatched",
+      errorCode: "TOOL_REJECTED_BEFORE_RUN",
+    });
+    expect(outcomes.get("activity-call")).toMatchObject({ outcome: "succeeded" });
+    expect(history).toContain('Validation failed for tool \\"tool_result_get\\"');
     expect(history).toContain("找附近的牛肉店");
     expect(history).toContain("map-pin");
   });

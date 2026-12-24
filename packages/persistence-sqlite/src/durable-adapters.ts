@@ -39,6 +39,7 @@ import type {
   MemoryReminderStorePort,
   MemoryReviewStorePort,
   MissedRecordStorePort,
+  ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
@@ -54,6 +55,7 @@ import type {
   PerceptionStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
+  ProjectGithubStorePort,
   ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
@@ -1138,10 +1140,28 @@ export class SqliteDurableAdapters {
       setReminders: (input) => this.context.write("project.setReminders", input),
       addVersion: (input) => this.context.write("project.addVersion", input),
       openLine: (input) => this.context.write("project.openLine", input),
+      readBudget: (input) => this.context.read("project.readBudget", input),
       readLine: (input) => this.context.read("project.readLine", input),
       resumeLine: (input) => this.context.write("project.resumeLine", input),
       listEndedRuns: (input) => this.context.read("project.listEndedRuns", input),
       markReported: (input) => this.context.write("project.markReported", input),
+    });
+  }
+
+  projectGithub(): ProjectGithubStorePort {
+    return Object.freeze<ProjectGithubStorePort>({
+      connect: (input) => this.context.write("projectGithub.connect", input),
+      repository: (input) => this.context.read("projectGithub.repository", input),
+      pulls: (input) => this.context.read("projectGithub.pulls", input),
+      savePull: (input) => this.context.write("projectGithub.savePull", input),
+      setAutoMerge: (input) => this.context.write("projectGithub.setAutoMerge", input),
+      saveMerge: (input) => this.context.write("projectGithub.saveMerge", input),
+      dropMerge: (input) => this.context.write("projectGithub.dropMerge", input),
+      planLine: (input) => this.context.write("projectGithub.planLine", input),
+      plannedLines: (input) => this.context.read("projectGithub.plannedLines", input),
+      dropPlannedLine: (input) => this.context.write("projectGithub.dropPlannedLine", input),
+      notify: (input) => this.context.write("projectGithub.notify", input),
+      listDue: (input) => this.context.read("projectGithub.listDue", input),
     });
   }
 
@@ -1170,6 +1190,7 @@ export class SqliteDurableAdapters {
       listWaiting: (input) => this.context.read("subthread.listWaiting", input),
       listQueued: (input) => this.context.read("subthread.listQueued", input),
       listOwnUnread: (input) => this.context.read("subthread.listOwnUnread", input),
+      lastHandedToMain: (input) => this.context.read("subthread.lastHandedToMain", input),
       spentMicros: (input) => this.context.read("subthread.spentMicros", input),
       listExchanges: (input) => this.context.read("subthread.listExchanges", input),
       recordExchange: (input) => this.context.write("subthread.recordExchange", input),
@@ -1439,6 +1460,14 @@ export class SqliteDurableAdapters {
     });
   }
 
+  modelAvailability(): ModelAvailabilityStorePort {
+    return Object.freeze<ModelAvailabilityStorePort>({
+      list: (input) => this.context.read("modelAvailability.list", input),
+      record: (input) => this.context.write("modelAvailability.record", input),
+      clear: (input) => this.context.write("modelAvailability.clear", input),
+    });
+  }
+
   modelRouteAlerts(): ModelRouteAlertPort {
     return Object.freeze<ModelRouteAlertPort>({
       read: (input) => this.context.read("modelRouteAlerts.read", input),
@@ -1642,6 +1671,9 @@ export class SqliteDurableAdapters {
         this.context.write("perception.recordCommandUtterance", input),
       recordUse: (input) => this.context.write("perception.recordUse", input),
       listUses: (input) => this.context.read("perception.listUses", input),
+      writeHealthFallback: (input) => this.context.write("perception.writeHealthFallback", input),
+      readHealthFallback: (input) => this.context.read("perception.readHealthFallback", input),
+      deleteHealthFallback: (input) => this.context.write("perception.deleteHealthFallback", input),
     });
   }
 
@@ -1663,6 +1695,8 @@ export class SqliteDurableAdapters {
       record: (input) => this.context.write("sensitiveInterception.record", input),
       list: (input) => this.context.read("sensitiveInterception.list", input),
       summarize: (input) => this.context.read("sensitiveInterception.summarize", input),
+      passwordFingerprints: (input) =>
+        this.context.read("sensitiveInterception.passwordFingerprints", input),
       clear: (input) => this.context.write("sensitiveInterception.clear", input),
       threadOfRun: (input) => this.context.read("sensitiveInterception.threadOfRun", input),
     });

@@ -313,6 +313,11 @@ beforeEach(() => {
     repointForkPin: vi.fn(async () => false),
   }));
   repository["reclaimFreePages"] = vi.fn(async () => ({ reclaimed: 0, remaining: 0 }));
+  repository["modelAvailability"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    record: vi.fn(async () => undefined),
+    clear: vi.fn(async () => false),
+  }));
   repository["ownerTimeZones"] = vi.fn(() => ({
     changes: vi.fn(async () => []),
     seed: vi.fn(async () => null),
@@ -817,6 +822,11 @@ function web() {
     alert: vi.fn(async () => null),
     recordAlert: vi.fn(),
   }));
+  repository["modelAvailability"] = vi.fn(() => ({
+    list: vi.fn(async () => []),
+    record: vi.fn(async () => undefined),
+    clear: vi.fn(async () => false),
+  }));
   repository["pendingAuthorizations"] = vi.fn(() => ({
     ...port,
     removeExpired: vi.fn(async () => []),
@@ -876,6 +886,7 @@ function web() {
   boundary.runs.mockReturnValue(runs);
   const http = {
     app: { addHook: vi.fn(), server: { address: () => ({ port: mockListenPort }) } },
+    perception: { reserveModelCost: vi.fn(), prune: vi.fn(async () => undefined) },
     listen: vi.fn(async () => {
       boundary.events.push("http.listen");
       return `http://127.0.0.1:${mockListenPort}`;
@@ -900,7 +911,9 @@ describe("web service composition and readiness", () => {
     expect(boundary.runs.mock.calls[0]?.[0].modelRegistry).toContainEqual(
       expect.objectContaining({ ref: "primary", pricing: primary.cost }),
     );
-    expect(boundary.http.mock.calls[0]?.[0].modelCatalog).toMatchObject([{ ref: "primary" }]);
+    expect(boundary.http.mock.calls[0]?.[0].modelCatalog?.entries()).toMatchObject([
+      { ref: "primary" },
+    ]);
     expect(f.model.composition.piModels.resolve).toHaveBeenCalledWith("primary");
     signal?.();
     await settle();
@@ -1055,6 +1068,23 @@ describe("web service composition and readiness", () => {
     expect(repository.close).toHaveBeenCalledOnce();
   });
 
+  it("[ADR 0380] clears expired health copies at start and every hour, survives a failed clear, and stops with the service", async () => {
+    const f = web();
+    f.http.perception.prune.mockRejectedValueOnce(new Error("PRUNE_FIXTURE_FAILED"));
+    start();
+    await settle();
+    expect(stdout).toContain('"event":"service.ready"');
+    expect(f.http.perception.prune).toHaveBeenCalledTimes(1);
+    expect(stderr).toContain('"event":"perception.prune_failed"');
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(f.http.perception.prune).toHaveBeenCalledTimes(2);
+    signal?.();
+    await settle();
+    expect(await exit).toBe(0);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(f.http.perception.prune).toHaveBeenCalledTimes(2);
+  });
+
   it.each(["linux", "darwin"])(
     "opens HTTP only after memory and dispatch are ready on %s, then closes models after consumers",
     async (platform) => {
@@ -1070,7 +1100,7 @@ describe("web service composition and readiness", () => {
         "http.listen",
       ]);
       const options = boundary.http.mock.calls[0]?.[0];
-      expect(options.modelCatalog).toMatchObject([{ ref: "primary", name: "Fixture" }]);
+      expect(options.modelCatalog.entries()).toMatchObject([{ ref: "primary", name: "Fixture" }]);
       await options.cancelRun({ runId: "run-fixture", command: { commandId: "cancel-fixture" } });
       expect(f.runs.coordinator.cancel).toHaveBeenCalledWith(
         expect.objectContaining({ runId: "run-fixture", reasonCode: "OWNER_REQUESTED_STOP" }),

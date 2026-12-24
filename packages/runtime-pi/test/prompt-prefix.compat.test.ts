@@ -922,6 +922,20 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(findConversationBreak(bodies)).toBeNull();
   });
 
+  it("[I-261224-jhvy] masks a password sent after its label in the message before, append-only from the first request", async () => {
+    const turns = [
+      { prompt: "我的网银密码：", blocks: [ownerProfile] },
+      { prompt: PASSWORD, blocks: [ownerProfile] },
+      { prompt: "刚才那个密码有几位？", blocks: [ownerProfile] },
+    ];
+    const { bodies } = await conversation(turns, (index) => ({ text: `回答${index}` }));
+    expect(bodies).toHaveLength(3);
+    expect(bodies.join("")).not.toContain(PASSWORD);
+    expect(bodies[0]).toContain("我的网银密码：\\n</owner-message>");
+    expect(bodies[1]).toMatch(/<owner-message>\\n\[密码#[a-z]{8}\]\\n<\/owner-message>/u);
+    expect(findConversationBreak(bodies)).toBeNull();
+  });
+
   it("[SI-2] records a masked password once per request with the same identity, and sends the same bytes as without recording", async () => {
     const turns = [
       { prompt: `我的网银密码：${PASSWORD}，帮我记着`, blocks: [ownerProfile] },
@@ -2277,12 +2291,14 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     );
     const rejections: { status: number; retryAfter: string | null; host: string | null }[] = [];
     const outcomes = await retryAdapter(server, {
-      onModelRequestRejected: (_request, rejection) =>
-        rejections.push({
-          status: rejection.status,
-          retryAfter: rejection.retryAfter,
-          host: rejection.host,
-        }),
+      onModelResponse: (_request, response) => {
+        if (response.status !== 200)
+          rejections.push({
+            status: response.status,
+            retryAfter: response.retryAfter,
+            host: response.host,
+          });
+      },
     }).runTurns();
     expect(outcomes).toEqual(["runtime.completed", "runtime.completed", "runtime.completed"]);
     expect(server.bodies).toHaveLength(4);

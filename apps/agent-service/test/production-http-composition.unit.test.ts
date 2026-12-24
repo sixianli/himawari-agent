@@ -1379,13 +1379,12 @@ describe("production HTTP composition", () => {
           to: NOW.getTime(),
         });
         expect(snapshot.payload.title).toBe("开发者");
-        const first = snapshot.payload.blocks[0];
-        expect(first?.kind === "card" ? first.rows.map((row) => row.title) : []).toEqual([
-          "App",
-          "服务器",
-          "模型服务",
-          "记忆整理",
-        ]);
+        expect(snapshot.payload.blocks[0]).toEqual({
+          kind: "verdict",
+          judgement: "unsure",
+          title: "还看不出来：这 7 天一轮都没有",
+          detail: null,
+        });
         const reversed = await screen(operatorSession, {
           from: NOW.getTime(),
           to: NOW.getTime() - 1,

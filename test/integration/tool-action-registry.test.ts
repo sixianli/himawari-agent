@@ -1153,6 +1153,11 @@ it("[ADR-0257] lets the owner switch a just-do-it built-in rule to ask every tim
         askFirst: false,
       },
       {
+        ruleId: ACTION_RULE_IDS.preauthorizeMailToOwner,
+        outcome: "allow_preauthorized",
+        askFirst: false,
+      },
+      {
         ruleId: ACTION_RULE_IDS.preauthorizeNoOutsideEffect,
         outcome: "allow_preauthorized",
         askFirst: false,

@@ -134,5 +134,11 @@
       "call": "script_text = Path(__file__).read_bytes()",
       "reason": "这个脚本自己"
     }
+  ],
+  "scripts/operations/project-github-probe.mjs": [
+    {
+      "call": "readFileSync(file)",
+      "reason": "GitHub App 的私钥，2 KB 左右"
+    }
   ]
 }

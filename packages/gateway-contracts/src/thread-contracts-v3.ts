@@ -813,6 +813,13 @@ export const threadBackgroundWorkSchema = object({
           budgetMicros: integer(1),
           title: nullable(boundedString(20)),
           startedBy: enumeration(["owner", "self"]),
+          own: nullable(
+            object({
+              basis: nullable(codePointString(500, { allowLineBreaks: true })),
+              told: nullable(booleanValue),
+              reason: nullable(codePointString(2000, { allowLineBreaks: true })),
+            }),
+          ),
           runs: array(
             object({
               runId: machineString,

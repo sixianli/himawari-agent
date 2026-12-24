@@ -19,6 +19,7 @@ export * from "./exa-public-search.js";
 export * from "./execution-uds-transport.js";
 export * from "./export-text-policy.js";
 export * from "./files/index.js";
+export * from "./github-app.js";
 export * from "./gmail-source.js";
 export * from "./host-secret-source.js";
 export * from "./http-gateway-server.js";
