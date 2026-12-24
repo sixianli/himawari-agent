@@ -3,6 +3,7 @@ export const JUDGMENT_KINDS = Object.freeze([
   "outsideEffect",
   "browserSubmission",
   "outboundContent",
+  "webRequest",
   "importDuplicate",
 ] as const);
 export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
