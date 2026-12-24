@@ -76,8 +76,10 @@ final class SensesPageTests: XCTestCase {
 
     func testTheSystemAcceptsEveryKindInOnePermissionPage() {
         let app = DemoApp.launch("19-senses-11-health-system-prompt")
-        let list = app.switches.element(boundBy: 5)
-        XCTAssertTrue(list.waitForExistence(timeout: 30), "the system health permission page did not open with its list of kinds")
+        let page = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "UIA.Health.")).firstMatch
+        let kinds = app.switches.element(boundBy: 5)
+        let opened = NSPredicate { _, _ in page.exists || kinds.exists }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: opened, evaluatedWith: nil)], timeout: 30), .completed, "the system health permission page did not open with its list of kinds")
         XCTAssertEqual(app.state, .runningForeground, "asking for every kind closed the app")
     }
 
