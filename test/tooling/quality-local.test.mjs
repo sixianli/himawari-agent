@@ -444,9 +444,9 @@ describe("local shared-runner boundary", () => {
     await withHost("linux", "arm64", async () => {
       const summary = await runLocal({ check: "build", output: ".ci-output/local-arm64-build" });
       expect(summary.platform).toBe("linux-arm64");
-      expect(
-        state.calls.filter((entry) => entry.name === "check").map((entry) => entry.checkId),
-      ).toEqual(["build"]);
+      const checks = state.calls.filter((entry) => entry.name === "check");
+      expect(checks.map((entry) => entry.checkId)).toEqual(["build"]);
+      expect(checks[0].coreChangeTests).toBeUndefined();
     });
   });
   it("runs the full local graph with one build artifact and explicit hosted/production limitations", async () => {

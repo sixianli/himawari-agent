@@ -8,6 +8,7 @@ export {
   type ExecutionLiveToolProgress,
 } from "./services/execution-live-feed.js";
 export * from "./services/index.js";
+export { roundProgress } from "./services/round-progress.js";
 export { type RunLogTool, runLogTool } from "./services/run-log-tool.js";
 export * from "./services/sandbox-startup-recovery.js";
 export {
