@@ -1375,10 +1375,10 @@ class DerivedExpectationsTest(RenderedPacket):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_MAILBOX_TARGET_INVALID'):
                 packet_maker.run_policy_target(None, mailbox=candidate)
 
-    JUDGMENT_SETTINGS = {'modelRef': 'magpie:claude-2/judge', 'reasonFirst': True, 'minConfidence': 800, 'timeoutMs': 8000}
+    JUDGMENT_SETTINGS = {'modelRef': 'magpie:jev/judge', 'minConfidence': 800, 'timeoutMs': 8000}
 
     def test_a_judgments_target_replaces_the_retired_owner_intent_check(self):
-        judgments = {'ownerIntent': self.JUDGMENT_SETTINGS, 'outsideEffect': {**self.JUDGMENT_SETTINGS, 'reasonFirst': False}}
+        judgments = {'ownerIntent': self.JUDGMENT_SETTINGS, 'outsideEffect': {**self.JUDGMENT_SETTINGS, 'minConfidence': 900}}
         self.assertEqual(json.loads(packet_maker.run_policy_target(None, judgments=judgments)), {'judgments': judgments})
         self.assertNotIn('judgments', json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET)))
         packet = self.render(TARGET_RUN_POLICY_JSON=packet_maker.run_policy_target(None, judgments=judgments))
@@ -1394,7 +1394,7 @@ class DerivedExpectationsTest(RenderedPacket):
         valid = self.JUDGMENT_SETTINGS
         for candidate in (
             {}, [], {'ownerIntent': valid}, {'outsideEffect': valid}, {'other': valid}, {'importDuplicate': None},
-            *({'importDuplicate': {**valid, **change}} for change in ({'modelRef': ''}, {'reasonFirst': 1}, {'minConfidence': 1001}, {'minConfidence': True}, {'timeoutMs': 499}, {'secretRef': 'x'})),
+            *({'importDuplicate': {**valid, **change}} for change in ({'modelRef': ''}, {'reasonFirst': True}, {'minConfidence': 1001}, {'minConfidence': True}, {'timeoutMs': 499}, {'secretRef': 'x'})),
             {'importDuplicate': {key: value for key, value in valid.items() if key != 'timeoutMs'}},
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_JUDGMENTS_TARGET_INVALID'):

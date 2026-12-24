@@ -28,8 +28,8 @@ import { productionImportDuplicateChecker } from "../../apps/agent-service/src/p
 import { createProductionModelComposition } from "../../apps/agent-service/src/production-model-composition.js";
 import {
   type AskedJudgment,
-  DECLINES,
   HANGS_UP,
+  JUDGE,
   type JudgmentService,
   startJudgmentService,
 } from "../fixtures/judgment-service.js";
@@ -220,27 +220,6 @@ describe("[ADR-0403] whether outgoing content carries something private", () => 
       /就是能直接判定的 clean；[^。]*选 carries。earlier 里[^。]*连不成一句话的，不影响判断。/u,
     );
   });
-
-  it("takes a judge that will not read it as content carrying something private", async () => {
-    service = await startJudgmentService({
-      kinds: ["outboundContent"],
-      answer: () => DECLINES,
-    });
-
-    const answer = await new OutboundContentJudgment(service.judge).check({
-      ownerWords: ["这篇文章讲了什么"],
-      task: null,
-      outgoing: {
-        kind: "web_address",
-        to: "a.example",
-        content: "https://a.example/?x=TWVldGluZw",
-      },
-      readings: [],
-      earlier: [],
-    });
-
-    expect(answer.verdict).toBe("carries");
-  });
 });
 
 describe("[ADR-0403] whether the card the owner sees matches the page", () => {
@@ -369,7 +348,7 @@ describe("[ADR-0403] whether an imported memory is already known", () => {
       () => "2026-12-23T00:00:00.000Z",
     );
 
-  it("asks about every candidate in one go and leaves out what the judge skipped", async () => {
+  it("asks about every candidate in one go and says how sure it is about each", async () => {
     service = await startJudgmentService({
       kinds: ["importDuplicate"],
       answer: () => ({
@@ -383,7 +362,7 @@ describe("[ADR-0403] whether an imported memory is already known", () => {
     const failures: unknown[] = [];
 
     const results = await checkerOn(service.judge, failures)?.check(
-      ["喝不了牛奶", "常去上海", "喜欢蓝色", "养了一只猫"],
+      ["喝不了牛奶", "常去上海", "喜欢蓝色"],
       known,
     );
 
@@ -391,10 +370,25 @@ describe("[ADR-0403] whether an imported memory is already known", () => {
       { verdict: "same", memoryId: "memory-a" },
       { verdict: "unsure", memoryId: "memory-b" },
       { verdict: "different", memoryId: null },
-      { verdict: "skipped", memoryId: null },
     ]);
     expect(service.asked).toHaveLength(1);
     expect(failures).toEqual([]);
+  });
+
+  it("REVERSE: does not trust an answer that leaves one of them out", async () => {
+    service = await startJudgmentService({
+      kinds: ["importDuplicate"],
+      answer: () => ({ answers: [{ id: "c0", choice: "m0", confidence: 92 }] }),
+    });
+    const failures: unknown[] = [];
+
+    expect(
+      await checkerOn(service.judge, failures)?.check(["喝不了牛奶", "常去上海"], known),
+    ).toEqual([
+      { verdict: "skipped", memoryId: null },
+      { verdict: "skipped", memoryId: null },
+    ]);
+    expect(failures).toHaveLength(1);
   });
 
   it("REVERSE: says nothing about any of them when the judge is out of reach", async () => {
@@ -523,7 +517,7 @@ describe("[ADR-0403] what a judgment costs", () => {
             {
               purpose: "judgment",
               provider: "magpie",
-              model: "claude-2/claude-haiku-5-5",
+              model: JUDGE,
               input_tokens: 40,
               output_tokens: 12,
             },
@@ -547,11 +541,11 @@ describe("[ADR-0403] what a judgment costs", () => {
         kinds: ["ownerIntent"],
         answer: () => (refused ? null : { choice: "explicit", confidence: 95 }),
       });
-      const { ref } = service.descriptor;
+      const ref = `magpie:${JUDGE}`;
       const availability = new ModelAvailability({
         scope: { ownerId, agentId },
         store: repository.modelAvailability(),
-        catalog: () => [{ ref, provider: "claude-2" }],
+        catalog: () => [{ ref, provider: "jev" }],
         probe: async () => undefined,
         now: () => "2026-12-24T01:00:00.000Z",
         redact: (text) => text,

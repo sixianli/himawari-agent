@@ -709,25 +709,10 @@
     "changedIn": "ADR 0397",
     "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
-  "judgment.answer": {
-    "sha256": "fbabcea02b739a3890e947b6a911619609e0a83b83fdc896eb83373bbc1609cc",
+  "judgment.one-of-several": {
+    "sha256": "6bd9bccf304312bada8e618f702f7ac79aaf6dee44384fde5ce7f7d934bb4ed6",
     "changedIn": "ADR 0403",
-    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
-  },
-  "judgment.answer-each": {
-    "sha256": "ecf0b7b5237691e58e6f58e07e6f4ef21d187aa69354af12bde0e2fa66b29135",
-    "changedIn": "ADR 0403",
-    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
-  },
-  "judgment.answer-each-reason-first": {
-    "sha256": "ba64d337a32ebcca60bdf73a1774a0046a8278f3e50767f48a46a7126fdd88a9",
-    "changedIn": "ADR 0403",
-    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
-  },
-  "judgment.answer-reason-first": {
-    "sha256": "07eeb773a90a91d994aaada760bc6cbc5774e904eae1b5b31fa8be79b576480e",
-    "changedIn": "ADR 0403",
-    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
+    "reason": "判断改问套餐里的判断模型，它对每一项自己给出概率，不再要模型自报把握；一次问好几条时，每一道题写明问的是哪一条"
   },
   "mcp.find-memories": {
     "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",

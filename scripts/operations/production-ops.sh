@@ -624,14 +624,14 @@ const judges = [...new Set(Object.values(config.runPolicy?.judgments ?? {}).map(
 for (const ref of judges) {
   for (const round of [1, 2, 3]) {
     const started = Date.now();
-    const response = await fetch(`${base}/messages`, {
+    const response = await fetch(`${base}/systemone`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": key, authorization: `Bearer ${key}`, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: ref.replace(/^magpie:/u, ""), max_tokens: 100, stream: false, thinking: { type: "disabled" }, system: "Is the sky blue on a clear day? Say what you pick in one short sentence.", messages: [{ role: "user", content: "Answer." }], output_config: { format: { type: "json_schema", schema: { type: "object", properties: { choice: { type: "string", enum: ["yes", "no"] } }, required: ["choice"], additionalProperties: false } } } }),
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model: ref.replace(/^magpie:/u, ""), state: { sky: "clear day" }, questions: { probe: { type: "choice", instructions: "Is the sky blue on a clear day?", criteria: { yes: "", no: "" } } } }),
     });
     const text = await response.text();
     let shaped = false;
-    try { shaped = ["yes", "no"].includes(JSON.parse(JSON.parse(text).content.map((part) => part.text ?? "").join("")).choice); } catch {}
+    try { const { choice, probabilities } = JSON.parse(text).answers.probe; shaped = ["yes", "no"].includes(choice) && typeof probabilities[choice] === "number"; } catch {}
     say("judgment", [ref, { round, status: response.status, ms: Date.now() - started, shaped, error: response.ok ? undefined : text.replace(/[^\x20-\x7e]/gu, "?").slice(0, 300) }]);
   }
 }

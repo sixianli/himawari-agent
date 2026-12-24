@@ -3162,11 +3162,18 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
           return;
         }
         const parsed = JSON.parse(body);
-        if (parsed.output_config !== undefined) {
+        if (request.url === "/v1/systemone") {
           judged.push(parsed);
           response.setHeader("content-type", "application/json");
-          const text = parsed.model.endsWith("haiku-5-5") ? '{"choice":"yes"}' : "Yes, it is blue.";
-          response.end(JSON.stringify({ content: [{ type: "text", text }] }));
+          const probe = parsed.model.endsWith("decides")
+            ? {
+                type: "choice",
+                choice: "yes",
+                confidence: 0.9,
+                probabilities: { yes: 0.95, no: 0.05 },
+              }
+            : { type: "text", text: "Yes, it is blue." };
+          response.end(JSON.stringify({ answers: { probe } }));
           return;
         }
         if (parsed.tools !== undefined) {
@@ -3277,9 +3284,9 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
         secretReferences: [{ ref: "magpie-key", version: "v1", purpose: "model-provider" }],
         runPolicy: {
           judgments: {
-            ownerIntent: { modelRef: "magpie:claude-2/claude-haiku-5-5" },
-            outsideEffect: { modelRef: "magpie:claude-2/claude-haiku-5-5" },
-            outboundContent: { modelRef: "magpie:claude-2/claude-sonnet-5-5" },
+            ownerIntent: { modelRef: "magpie:jev/decides" },
+            outsideEffect: { modelRef: "magpie:jev/decides" },
+            outboundContent: { modelRef: "magpie:jev/chats" },
           },
         },
       }),
@@ -3402,17 +3409,17 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     );
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE inline_no_beta_added \{"status":400/u);
     expect(judged.map(({ model }) => model)).toEqual([
-      ...Array(3).fill("claude-2/claude-haiku-5-5"),
-      ...Array(3).fill("claude-2/claude-sonnet-5-5"),
+      ...Array(3).fill("jev/decides"),
+      ...Array(3).fill("jev/chats"),
     ]);
     expect(
       result.stdout.match(
-        /judgment \["magpie:claude-2\/claude-haiku-5-5",\{"round":\d,"status":200,"ms":\d+,"shaped":true\}\]/gu,
+        /judgment \["magpie:jev\/decides",\{"round":\d,"status":200,"ms":\d+,"shaped":true\}\]/gu,
       ),
     ).toHaveLength(3);
     expect(
       result.stdout.match(
-        /judgment \["magpie:claude-2\/claude-sonnet-5-5",\{"round":\d,"status":200,"ms":\d+,"shaped":false\}\]/gu,
+        /judgment \["magpie:jev\/chats",\{"round":\d,"status":200,"ms":\d+,"shaped":false\}\]/gu,
       ),
     ).toHaveLength(3);
     expect(result.stdout).toMatch(/OPS_CACHE_PROBE shape_no_thinking \{"status":200/u);
