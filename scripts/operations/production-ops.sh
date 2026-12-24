@@ -626,7 +626,7 @@ const levelBudgets = [2048, 16384];
 const levelShapes = (entry) => {
   const levels = Array.isArray(entry.reasoning_levels) ? entry.reasoning_levels : [];
   if (levels.length === 0) return [];
-  const chat = levels.map((level) => ["chat/completions", level, { reasoning_effort: level }]);
+  const chat = ["none", ...levels].map((level) => ["chat/completions", level, { reasoning_effort: level }]);
   if (!(entry.native_endpoints ?? []).includes("/v1/messages")) return chat;
   return [
     ["messages", "disabled", { thinking: { type: "disabled" } }],

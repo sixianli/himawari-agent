@@ -3474,11 +3474,15 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
       ["/v1/messages", 16384, null],
       ["/v1/messages", "adaptive", "low"],
       ["/v1/messages", "adaptive", "max"],
+      ["/v1/chat/completions", null, "none"],
       ["/v1/chat/completions", null, "low"],
       ["/v1/chat/completions", null, "max"],
     ]);
-    expect(askedOf("group/himawari-main")).toEqual([["/v1/chat/completions", null, "high"]]);
-    expect(leveled).toHaveLength(8);
+    expect(askedOf("group/himawari-main")).toEqual([
+      ["/v1/chat/completions", null, "none"],
+      ["/v1/chat/completions", null, "high"],
+    ]);
+    expect(leveled).toHaveLength(10);
     expect(result.stdout).toMatch(
       /OPS_CACHE_PROBE level \["opencode-go\/deepseek-v4\.1-flash","messages","max",\{"status":200,"ms":\d+,"output":7,"thoughtCharacters":5,"sentEffort":"high","sentModel":"opencode-go\/deepseek-v4\.1-flash"\}\]/u,
     );
