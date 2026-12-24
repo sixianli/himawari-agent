@@ -52,6 +52,7 @@ exit "$code"
         PROD_HOST: "example.invalid",
         HEALTHCHECK_URL: "https://example.invalid/ping",
         TESTFLIGHT_DAILY_TOKEN: "unused",
+        HIMAWARI_PROJECTS_APP_KEY: "unused",
         OPS_BUSY_ATTEMPTS: String(attempts),
         OPS_BUSY_WAIT_SECONDS: "0",
         GITHUB_STEP_SUMMARY: path.join(directory, "summary"),

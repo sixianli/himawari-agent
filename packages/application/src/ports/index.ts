@@ -68,6 +68,7 @@ export * from "./persistence.js";
 export * from "./phone-call.js";
 export * from "./proactive-checks.js";
 export * from "./proactive-sources.js";
+export * from "./project-github.js";
 export * from "./projects.js";
 export * from "./real-eval.js";
 export * from "./recent-authentication.js";

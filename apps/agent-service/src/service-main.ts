@@ -277,6 +277,7 @@ import {
   proactiveRedirectUri,
   RULE_REVIEW_MAX_OUTPUT_TOKENS,
 } from "./production-proactive.js";
+import { githubAccessOf, productionProjectGithub } from "./production-project-github.js";
 import { serveProjectModelRelay } from "./production-project-model-relay.js";
 import { ProductionProjectProgram } from "./production-project-program.js";
 import { ProjectRepository } from "./production-project-repository.js";
@@ -2619,8 +2620,24 @@ export async function startTenantRuntime(
             }),
           }
         : undefined;
+      const projectGithub = projectParts
+        ? await productionProjectGithub({
+            configuration,
+            store: repository.projectGithub(),
+            payloads,
+            protector,
+            clock: { now: () => clock.now() },
+            onFailure: (code, error) =>
+              writeServiceDiagnostic(errorOutput, {
+                component: "agent-service",
+                event: "project.github_failed",
+                code: error === undefined ? code : stableErrorCode(error),
+              }),
+          })
+        : undefined;
       const projectWork = projectParts
         ? new ProductionProjectWork({
+            ...(projectGithub ? { github: projectGithub } : {}),
             ownerId: configuration.ownerId,
             agentId: configuration.agentId,
             store: repository.projects(),
@@ -2724,6 +2741,7 @@ export async function startTenantRuntime(
           configuration.ownerId,
           productionEgressReview(judge),
           egressReviewing.signal,
+          ...(projectGithub ? [githubAccessOf(projectGithub)] : []),
         );
       const browserFiles =
         browser && computer?.placeFile && fileReadServices.fileChanges
@@ -4726,6 +4744,7 @@ export async function startTenantRuntime(
         ...(browser && macChrome ? { macChrome } : {}),
         ...(projects && projectParts
           ? {
+              ...(projectGithub ? { projectGithub } : {}),
               projectProgram: new ProductionProjectProgram({
                 ownerId: configuration.ownerId,
                 projects,
