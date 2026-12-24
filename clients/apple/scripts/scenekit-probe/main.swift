@@ -45,6 +45,7 @@ nonisolated func pending(_ place: String) {
     print("PENDING \(place) nodes=\(count(root)) after_init=\(afterInit) after_first=\(afterFirst) later=\(later)")
 }
 
+@MainActor func go() {
 _ = NSApplication.shared
 NSApplication.shared.setActivationPolicy(.accessory)
 
@@ -106,3 +107,6 @@ case "view":
 default:
     exit(64)
 }
+}
+
+MainActor.assumeIsolated { go() }
