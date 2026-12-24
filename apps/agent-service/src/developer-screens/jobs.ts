@@ -1,13 +1,14 @@
 import type { DeveloperJobFact } from "@himawari-agent/application/developer-metrics";
 import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contracts";
 import { causeOf } from "./causes.js";
-import { runsIn, type ScreenContext } from "./context.js";
+import { heldUpRuns, runsIn, type ScreenContext, waitedForOthersMs } from "./context.js";
 import { row, seconds, stamp } from "./format.js";
 import { ACTIVE_RUN_STATUSES } from "./run-spans.js";
 import { money } from "./runs.js";
 import { type Finding, type Issue, section, thisRange, verdict } from "./say.js";
 
 function halted(job: DeveloperJobFact): string | null {
+  if (job.status === "failed") return "没做成";
   if (job.status !== "open") return null;
   if (job.waitingApproval) return "停住了：等你同意";
   if (job.overBudget) return "停住了：花到了上限";
@@ -42,6 +43,7 @@ function cutOffRuns(context: ScreenContext): number {
 export function jobIssues(context: ScreenContext): Issue[] {
   const stopped = jobsShown(context).filter((job) => halted(job) !== null);
   const cut = cutOffRuns(context);
+  const [longest, ...others] = heldUpRuns(context);
   return [
     ...(stopped.length
       ? [
@@ -62,6 +64,17 @@ export function jobIssues(context: ScreenContext): Issue[] {
             value: `${cut} 轮`,
             detail: null,
             open: { screen: "runs", target: "only:cutoff" } as const,
+          },
+        ]
+      : []),
+    ...(longest
+      ? [
+          {
+            level: "bad" as const,
+            title: "你的话等别的活等太久",
+            value: `${others.length + 1} 句`,
+            detail: `最久等了 ${seconds(waitedForOthersMs(longest))}，上限 ${context.judgement.waitedForOthersSeconds} 秒`,
+            open: { screen: "runs", target: "only:waited" } as const,
           },
         ]
       : []),
@@ -88,7 +101,7 @@ export function jobsFinding(context: ScreenContext): Finding {
     return {
       judgement: "good",
       title: active ? `${jobs.length} 件，${active} 件正在做` : `${jobs.length} 件都结束了`,
-      detail: "没有停在半路的，也没有一步卡住被打断",
+      detail: "没有停在半路、卡住被打断的，你的话也没有等太久",
       issues,
     };
   if (last === null)
@@ -96,7 +109,7 @@ export function jobsFinding(context: ScreenContext): Finding {
   return {
     judgement: "good",
     title: `${thisRange(context)}没有，这是正常的`,
-    detail: `没有一步卡住被打断。上一次是 ${stamp(Date.parse(last), context.timeZone)}`,
+    detail: `没有一步卡住被打断，你的话也没有等太久。上一次是 ${stamp(Date.parse(last), context.timeZone)}`,
     issues,
   };
 }
@@ -106,7 +119,7 @@ function jobRow(context: ScreenContext, job: DeveloperJobFact, longest: number):
   const ended = job.status === "stopped" ? "停掉了" : job.status === "open" ? "正在做" : "做完";
   const active = job.lastRunStatus !== null && ACTIVE_RUN_STATUSES.has(job.lastRunStatus);
   return row({
-    title: job.title ?? context.briefs.get(job.threadId) ?? "没有标题的活",
+    title: job.title ?? context.briefs.get(job.briefRef) ?? "没有标题的活",
     value: job.workedMs > 0 && !active ? seconds(job.workedMs) : null,
     detail: [
       stamp(Date.parse(job.createdAt), context.timeZone),
@@ -139,7 +152,7 @@ export function jobsScreen(context: ScreenContext): DeveloperBlock[] {
       older.map((job) => jobRow(context, job, longest)),
     ),
     ...section(
-      "卡住的",
+      "卡住或等太久的",
       cut.map((issue) =>
         row({ title: issue.title, value: issue.value, valueTone: "red", open: issue.open }),
       ),

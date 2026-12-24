@@ -27,13 +27,14 @@ struct SendKeepsRowsTests {
 
     @Test func newRowsAtTheEndRiseWhileEarlierRowsStayPut() {
         #expect(TranscriptArrivals.atTheEnd(from: ["a", "b"], to: ["a", "b", "c"]) == [2])
-        #expect(TranscriptArrivals.atTheEnd(from: ["a", "b", "awaiting"], to: ["a", "b", "process:r", "streaming"]) == [2, 3])
+        #expect(TranscriptArrivals.atTheEnd(from: ["a", "b", "job:b"], to: ["a", "b", "job:b", "streaming:r"]) == [3])
     }
 
     @Test func theFinishedAnswerTakesOverFromTheAnswerBeingWrittenWithoutRising() {
-        #expect(TranscriptArrivals.atTheEnd(from: ["a", "q", "streaming"], to: ["a", "q", "message:answer"]) == nil)
-        #expect(TranscriptArrivals.atTheEnd(from: ["a", "q", "process:r", "streaming"], to: ["a", "q", "message:answer"]) == nil)
-        #expect(TranscriptArrivals.atTheEnd(from: ["a", "q", "process:r"], to: ["a", "q", "message:answer"]) == [2])
+        #expect(TranscriptArrivals.atTheEnd(from: ["a", "q", "streaming:r"], to: ["a", "q", "message:answer"]) == nil)
+        #expect(TranscriptArrivals.atTheEnd(from: ["a", "q", "job:q", "streaming:r"], to: ["a", "q", "message:answer"]) == nil)
+        #expect(TranscriptArrivals.atTheEnd(from: ["a", "q", "job:q"], to: ["a", "q", "message:answer"]) == [2])
+        #expect(TranscriptArrivals.atTheEnd(from: ["a", "q", "streaming:r1", "streaming:r2"], to: ["a", "q", "streaming:r2", "message:answer"]) == nil)
     }
 
     @Test func nothingRisesWhenOlderMessagesArePrependedOrTheOrderIsReshuffled() {
