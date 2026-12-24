@@ -107,6 +107,28 @@ describe("[ADR-0403] whether the owner asked for this action", () => {
     );
   });
 
+  it("says that a reply button counts as leaving something behind unless it only unfolds replies, in any language", async () => {
+    service = await startJudgmentService({
+      kinds: ["ownerIntent", "outsideEffect"],
+      answer: (asked) =>
+        asksForIntent(asked)
+          ? { choice: "explicit", confidence: 97 }
+          : { choice: "some", confidence: 96 },
+    });
+
+    const answer = await new OwnerIntentJudgment(service.judge).check({
+      ...click,
+      action: { ...click.action, parameters: { action: "click", element: 'button "返信"' } },
+    });
+
+    expect(outsideEffectFinding(answer, 900)).toBe("possible");
+    const effect = service.asked.find((asked) => !asksForIntent(asked));
+    expect(effect?.data).toMatchObject({ action: { parameters: { element: 'button "返信"' } } });
+    expect(effect?.system).toContain("只写着“回复”的按钮");
+    expect(effect?.system).toContain("展开来看别人的回复是 none");
+    expect(effect?.system).toContain("别的语言时，照它的意思算");
+  });
+
   it("REVERSE: has no answer when either question goes unanswered or the action is too long to send", async () => {
     service = await startJudgmentService({
       kinds: ["ownerIntent", "outsideEffect"],
