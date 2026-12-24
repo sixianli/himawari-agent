@@ -30,6 +30,7 @@ import {
   browserToolDescriptors,
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
+import { ownerTellDescriptor } from "../../apps/agent-service/src/production-context-recall.ts";
 import { MacChromeBridge } from "../../apps/agent-service/src/production-mac-chrome.ts";
 import { collectOwnerWords } from "../../apps/agent-service/src/production-owner-intent.ts";
 import {
@@ -264,6 +265,8 @@ const wordsOnPageCheck: OwnerIntentCheckPort = {
   },
 };
 
+type TellFirstExtras = { readonly tellFirst?: () => boolean };
+
 const cardAgainstPageCheck: SubmissionCheckPort = {
   check: async ({ card, fields, page }) => {
     const named = fields.every(({ field }) => card.shares.some((share) => field.includes(share)));
@@ -385,6 +388,7 @@ export function e2eTools(input: {
   });
   const descriptors: readonly RuntimeToolDescriptor[] = [
     ...browserToolDescriptors(),
+    ownerTellDescriptor(),
     ...(input.subthreads
       ? mainSubthreadDescriptors().filter((descriptor) => descriptor.name === "subthread_open")
       : []),
@@ -420,8 +424,9 @@ export function e2eTools(input: {
   const send = async (
     invocation: RuntimeToolInvocation,
     signal?: AbortSignal,
+    extras: TellFirstExtras = {},
   ): Promise<RuntimeToolExecutionResult> => {
-    const permission = await ownerScope.authorize(invocation, approvalRow, freeze, signal);
+    const permission = await ownerScope.authorize(invocation, approvalRow, freeze, signal, extras);
     if (permission.decision !== "ALLOW") return runtimeToolAuthorizationResult(permission);
     return succeeded("邮件已经发出。");
   };
@@ -448,6 +453,7 @@ export function e2eTools(input: {
   const browse = async (
     invocation: RuntimeToolInvocation,
     signal?: AbortSignal,
+    extras: TellFirstExtras = {},
   ): Promise<RuntimeToolExecutionResult> => {
     try {
       const outcome = await browserTools.run(invocation, {
@@ -476,6 +482,7 @@ export function e2eTools(input: {
             freeze,
             signal,
             {
+              ...extras,
               targets: sites.map((ref) => ({ type: "browser-site", ref })),
               display,
               ...(step ? { intentParameters: step.parameters } : {}),
@@ -493,11 +500,12 @@ export function e2eTools(input: {
             browserHandOverRow(browserRow),
             freeze,
             signal,
-            { display, handOver },
+            { ...extras, display, handOver },
           );
           if (decision.decision === "DENY")
             throw new GateStopped(runtimeToolAuthorizationResult(decision));
         },
+        tellBeforeOwnerWait: () => undefined,
         markExternalContent: async () => {
           await externalContent.mark(invocation.runId, "browser_page");
         },
@@ -588,13 +596,14 @@ export function e2eTools(input: {
         reasonCode: "ios_e2e",
       }),
       execute: async (invocation, options) => {
+        const extras: TellFirstExtras = options?.tellFirst ? { tellFirst: () => true } : {};
         if (input.subthreads && invocation.capabilityRef.startsWith(SUBTHREAD_CAPABILITY_PREFIX))
           return succeeded(JSON.stringify((await input.subthreads.run(invocation)).value));
         if (invocation.capabilityRef === approvalCapability)
-          return send(invocation, options?.signal);
+          return send(invocation, options?.signal, extras);
         if (invocation.capabilityRef === FILE_CAPABILITY) return writeFileTool(invocation);
         if (invocation.capabilityRef === BROWSER_CAPABILITY_REF)
-          return browse(invocation, options?.signal);
+          return browse(invocation, options?.signal, extras);
         if (invocation.capabilityRef === BROWSE_CAPABILITY) {
           const displayImageRef = await saveImage(invocation, {
             mimeType: "image/jpeg",

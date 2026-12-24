@@ -18,6 +18,7 @@ import type {
   ResultEntryRecord,
   ResultGoneReason,
   ResultNoticeRecord,
+  RunAccount,
   RoundFacts,
   RuntimeCustomToolDescriptor,
   RuntimeRoundNote,
@@ -44,6 +45,7 @@ import {
   executionToolItemId,
   highestClassification,
   inboxSettingDefinition,
+  joinedWords,
   modelToolActivity,
   PORT_ERROR_CODES,
   runLogTool,
@@ -71,6 +73,7 @@ import {
   RESULT_BOARD_GONE_STUCK,
   RESULT_BOARD_READY,
   renderPrompt,
+  SUBTHREAD_APPROVAL_RESULTS,
   SUBTHREAD_APPROVAL_WAITING,
   SUBTHREAD_BRIEF,
   SUBTHREAD_BUDGET_REACHED,
@@ -658,6 +661,7 @@ export interface ProductionSubthreadsOptions {
     | "carryOwnerWords"
     | "readRoundFacts"
   >;
+  readonly account?: (runId: string) => Promise<Pick<RunAccount, "said">>;
   readonly ownerWords?: {
     passOn(runId: string, words: readonly FoldedOwnerMessage[]): Promise<boolean>;
     wakeRuns(): void;
@@ -1217,10 +1221,17 @@ export class ProductionSubthreads {
   }
 
   async #tellWaiting(subthread: SubthreadRecord, runId: string) {
+    const results = joinedWords((await this.#options.account?.(runId))?.said ?? []);
     await this.#submit({
       kind: SUBTHREAD_EVENT_KIND,
-      sourceRef: `approval:${digest([subthread.threadId, runId])}`,
-      text: this.#event(subthread, "approval", SUBTHREAD_APPROVAL_WAITING.text),
+      sourceRef: `approval:${digest([subthread.threadId, runId, ...(results ? [results] : [])])}`,
+      text: this.#event(
+        subthread,
+        "approval",
+        results
+          ? `${SUBTHREAD_APPROVAL_WAITING.text}${renderPrompt(SUBTHREAD_APPROVAL_RESULTS, { results })}`
+          : SUBTHREAD_APPROVAL_WAITING.text,
+      ),
       threadId: null,
       subthreadId: subthread.threadId,
       externalContent: await this.#marked(subthread.threadId),

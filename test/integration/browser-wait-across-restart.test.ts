@@ -78,6 +78,7 @@ function step(args: Record<string, unknown>): RuntimeToolInvocation {
 
 const allowed = {
   sendOut: async () => ({ approved: false }),
+  tellBeforeOwnerWait: () => undefined,
   refuseSecrets: async () => undefined,
   approveCard: async (): Promise<never> => {
     throw new Error("UNEXPECTED_CARD");
@@ -147,7 +148,7 @@ const sentToModel = (request: unknown) =>
   JSON.stringify((request as { readonly messages: unknown }).messages);
 
 async function open(
-  toolBatches: readonly (readonly ReturnType<typeof browserCall>[])[],
+  toolBatches: Parameters<typeof openRestartableService>[0]["toolBatches"],
   options: (service: ServiceForTools) => Partial<ProductionBrowserToolsOptions> = () => ({}),
 ) {
   const running: { browser?: ProductionBrowserTools } = {};
@@ -272,20 +273,28 @@ describe("a browser step that waits for the owner survives a new version taking 
           submit: true,
           purpose: "登录",
         });
-      const { service } = await open([[signIn("first")], [signIn("second")]], (parts) => {
-        const vault = new VaultService({
-          store: parts.vaultStore,
-          crypto: new NodeVaultCrypto(),
-          notifier: {
-            approvalNeeded: async ({ requestId }) => {
-              asked.push({ vault, requestId });
+      const tellOwner = {
+        id: "tell",
+        name: "user_tell",
+        arguments: { text: "刚换了新版本，密码要再问你一次" },
+      };
+      const { service } = await open(
+        [[signIn("first")], [tellOwner, signIn("second")]],
+        (parts) => {
+          const vault = new VaultService({
+            store: parts.vaultStore,
+            crypto: new NodeVaultCrypto(),
+            notifier: {
+              approvalNeeded: async ({ requestId }) => {
+                asked.push({ vault, requestId });
+              },
             },
-          },
-          now: () => new Date(),
-        });
-        running.vault = vault;
-        return { vault: { scope, service: vault } };
-      });
+            now: () => new Date(),
+          });
+          running.vault = vault;
+          return { vault: { scope, service: vault } };
+        },
+      );
       await (running.vault as VaultService).applyDeviceChange(scope, login.change);
       const before = site.signIns();
       const runId = await service.ownerSays();

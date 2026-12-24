@@ -38,6 +38,7 @@ import {
   type ProductConfiguration,
   RemoteExecutionBackend,
   RuleReviewService,
+  RunAccountReader,
   RunLogRetentionService,
   type RuntimeRequest,
   type RuntimeToolInvocation,
@@ -175,6 +176,7 @@ import { retrievalDegradeRecorder } from "./production-decision-ledger.js";
 import { productionDeviceActionAuthorization } from "./production-device-action-authorization.js";
 import { createProductionDeviceActions } from "./production-device-actions.js";
 import { ProductionDeviceLateReads } from "./production-device-late-reads.js";
+import { productionEgressReview } from "./production-egress-review.js";
 import { ProductionExecutionAdmissionHandler } from "./production-execution-admission-handler.js";
 import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { strictModeUnavailableTools } from "./production-execution-environment.js";
@@ -325,6 +327,7 @@ import { followOwnerTimeZone } from "./production-time-zone-inbox.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
 import { toolCallSandboxPrewarm } from "./production-tool-call-prewarm.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
+import { ProductionUntoldResults } from "./production-untold-results.js";
 import { ProductionVaultTools } from "./production-vault-tools.js";
 import {
   type CancelRun,
@@ -1014,6 +1017,11 @@ export async function startTenantRuntime(
       runtimeTimers.clear();
     },
     close: () => undefined,
+  });
+  const egressReviewing = new AbortController();
+  lifecycle.register({
+    name: "egress-review",
+    close: () => egressReviewing.abort(),
   });
   lifecycle.register({
     name: "reminder-inbox",
@@ -2554,6 +2562,24 @@ export async function startTenantRuntime(
           now: () => clock.now(),
         }),
       });
+      const accounts = new RunAccountReader({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        trace: repository.traceStore(),
+        payloads,
+        protector,
+      });
+      const untoldResults = new ProductionUntoldResults({
+        runs: runSources,
+        account: (runId) => accounts.read(runId),
+        onFailure: (runId, error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "untold_results.failed",
+            runId,
+            code: stableErrorCode(error),
+          }),
+      });
       const steering = new ProductionOwnerSteering({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2563,6 +2589,7 @@ export async function startTenantRuntime(
           requireValue(repository).threadRepository().readCarriedOwnerWords(input),
       });
       const subthreads: ProductionSubthreads = new ProductionSubthreads({
+        account: (runId) => accounts.read(runId as never),
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
         mainThread: {
@@ -2726,6 +2753,13 @@ export async function startTenantRuntime(
         readLocale,
       });
       await browser?.restore().catch(() => undefined);
+      const computers = configuration.runPolicy?.userComputers;
+      if (computers)
+        new UserComputerClient(computers.socketPath).reviewEgress(
+          configuration.ownerId,
+          productionEgressReview(judge),
+          egressReviewing.signal,
+        );
       const browserFiles =
         browser && computer?.placeFile && fileReadServices.fileChanges
           ? new ProductionBrowserFiles({
@@ -2761,6 +2795,8 @@ export async function startTenantRuntime(
         steering,
         memoryRecall,
         tellOwner,
+        quietRun: (runId) => inboxRuns.quiet(runId),
+        talkOnlyRun: (runId) => inboxRuns.talkOnly(runId),
         reviews: { schedule: reviews, missed: missedRecords },
         subthreads,
         ...(projectWork ? { projects: projectWork } : {}),
@@ -4243,6 +4279,14 @@ export async function startTenantRuntime(
             code: failure.code,
             message: failure.message,
           }),
+        onRunFailed: (runId) => void untoldResults.failed(runId),
+        onEndingWordsFailure: (runId, error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "run.ending_words_failed",
+            runId,
+            code: stableErrorCode(error),
+          }),
         onBackgroundFailure: (runId, error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -4694,6 +4738,7 @@ export async function startTenantRuntime(
         ...(capabilityReactivation ? { capabilityReactivation } : {}),
         ...(input.listen?.kind === "unix" ? { listenUnixSocketPath: input.listen.path } : {}),
         live,
+        untoldResults,
         webPush: {
           presence: webPushPresence,
           ...(applePush ? { applePush } : {}),

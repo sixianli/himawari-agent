@@ -451,6 +451,7 @@ export async function use(
       );
       if (decision.decision === "DENY") throw new Stopped(JSON.stringify(decision).slice(0, 300));
     },
+    tellBeforeOwnerWait: () => undefined,
     markExternalContent: async () => {
       await externalContent.mark(invocation.runId, "browser_page");
     },

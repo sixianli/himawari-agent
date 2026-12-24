@@ -108,6 +108,7 @@ const hooks = {
   leaveForOwner: async (handOver: ApprovalHandOver) => {
     waiting.unshift({ id: `card:${++sequence}`, threadId: THREAD, runId: RUN, handOver });
   },
+  tellBeforeOwnerWait: () => undefined,
   markExternalContent: async () => undefined,
   markPlace: async () => undefined,
   saveDownload: async (): Promise<never> => {

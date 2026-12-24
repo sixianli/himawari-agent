@@ -6,6 +6,7 @@ import type {
   RunToolResultRecoveryClaim,
 } from "@himawari-agent/application";
 import {
+  type AgentId,
   createAgentId,
   createAuthorityLeaseId,
   createDeploymentId,
@@ -14,7 +15,9 @@ import {
   createRunExecutionLeaseId,
   createRunId,
   OWNER_MESSAGE_INBOX_KIND,
+  type OwnerId,
   type ProductAuthorityFence,
+  type RunId,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
@@ -84,6 +87,14 @@ interface LeaseRow {
   readonly expiresAt: string;
   readonly releasedAt: string | null;
 }
+
+type KeepStoppedAnswer = (input: {
+  readonly ownerId: OwnerId;
+  readonly agentId: AgentId;
+  readonly runId: RunId;
+  readonly contentRef: string;
+  readonly committedAt: string;
+}) => void;
 
 const RUN_DISPATCHABLE_STATUSES = [
   "accepted",
@@ -172,8 +183,15 @@ export class SqliteRunDispatchOperations {
   private readonly database: Database.Database;
   private readonly scope: DispatchScope;
   private readonly fail: Failure;
+  private readonly keepStoppedAnswer: KeepStoppedAnswer | undefined;
 
-  constructor(database: Database.Database, scope: DispatchScope, fail: Failure) {
+  constructor(
+    database: Database.Database,
+    scope: DispatchScope,
+    fail: Failure,
+    keepStoppedAnswer?: KeepStoppedAnswer,
+  ) {
+    this.keepStoppedAnswer = keepStoppedAnswer;
     this.database = database;
     this.scope = {
       ownerId: createOwnerId(scope.ownerId),
@@ -589,6 +607,14 @@ export class SqliteRunDispatchOperations {
             leaseRevision + 1,
             executionLeaseId,
           );
+        if (input.stoppedAnswerRef !== undefined)
+          this.keepStoppedAnswer?.({
+            ownerId: createOwnerId(this.scope.ownerId),
+            agentId: createAgentId(this.scope.agentId),
+            runId,
+            contentRef: machineText(input.stoppedAnswerRef, "stoppedAnswerRef"),
+            committedAt: at,
+          });
         const settlementIdentity = createHash("sha256")
           .update(JSON.stringify([this.scope.ownerId, this.scope.agentId, runId, deadlineAt]))
           .digest("hex");

@@ -1,5 +1,7 @@
 import { createConnection, type Socket } from "node:net";
 import { readFirstLine } from "./door.ts";
+import type { EgressReview, EgressSubmission } from "./egress-review.ts";
+import { eachLine } from "./line-stream.ts";
 import type { ProjectLine } from "./project-line.ts";
 import {
   USER_COMPUTER_ERROR_CODES,
@@ -24,6 +26,12 @@ import {
   type UserComputerWorkspaces,
 } from "./types.ts";
 
+export type {
+  EgressRefusalReason,
+  EgressReview,
+  EgressSubmission,
+  EgressVerdict,
+} from "./egress-review.ts";
 export {
   decodeProjectLine,
   encodeProjectLine,
@@ -78,6 +86,18 @@ export interface LiveRequest {
   readonly method: "live";
   readonly params: UserComputerLiveInput;
 }
+
+export interface EgressReviewRequest {
+  readonly method: "review-egress";
+  readonly params: { readonly ownerId: string };
+}
+
+export interface EgressReviewQuestion {
+  readonly id: number;
+  readonly submission: EgressSubmission;
+}
+
+const REVIEW_RECONNECT_MS = 1_000;
 
 export type UserComputerLiveMessage = Readonly<Record<string, unknown>>;
 
@@ -310,6 +330,33 @@ export class UserComputerClient
         error instanceof Error ? error.message : String(error),
       );
     }
+  }
+
+  reviewEgress(ownerId: string, review: EgressReview, stopped: AbortSignal): void {
+    if (stopped.aborted) return;
+    const socket = createConnection(this.socketPath);
+    const closed = new AbortController();
+    const stop = () => socket.destroy();
+    stopped.addEventListener("abort", stop, { once: true });
+    socket.on("error", () => socket.destroy());
+    socket.once("close", () => {
+      closed.abort();
+      stopped.removeEventListener("abort", stop);
+      if (stopped.aborted) return;
+      setTimeout(() => this.reviewEgress(ownerId, review, stopped), REVIEW_RECONNECT_MS).unref();
+    });
+    socket.once("connect", () => {
+      const request: EgressReviewRequest = { method: "review-egress", params: { ownerId } };
+      socket.write(`${JSON.stringify(request)}\n`);
+    });
+    eachLine(socket, (line) => {
+      const { id, submission } = JSON.parse(line) as EgressReviewQuestion;
+      void review(submission, closed.signal)
+        .catch(() => ({ action: "deny", reason: "NOT_JUDGED" }) as const)
+        .then((verdict) => {
+          if (!closed.signal.aborted) socket.write(`${JSON.stringify({ id, verdict })}\n`);
+        });
+    });
   }
 
   async seedWorkspace(input: UserComputerSeedInput): Promise<UserComputerSeedResult> {
