@@ -259,6 +259,20 @@ enum SourceText {
         return NSDictionary(contentsOf: url) as? [String: String] ?? [:]
     }
 
+    static func newestChanges() throws -> (headings: [String], note: String) {
+        let folder = appleRoot.appendingPathComponent("Sources/HimawariManage/Changes")
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".txt") }.sorted()
+        let written = try names.compactMap { name -> (day: String, note: String)? in
+            let note = try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+            return note == "无" ? nil : (String(name.prefix(10)), note)
+        }
+        let newest = try XCTUnwrap(written.last?.day, "no change note in \(folder.path)")
+        let first = try XCTUnwrap(written.first { $0.day == newest })
+        let date = newest.split(separator: "-").compactMap { Int($0) }
+        let monthAndDay = "\(date[1])月\(date[2])日"
+        return (["今天", "昨天", "明天", monthAndDay, "\(date[0])年\(monthAndDay)"], first.note)
+    }
+
     static func cases(of name: String, in file: String) throws -> [String] {
         let source = try String(contentsOf: appleRoot.appendingPathComponent(file), encoding: .utf8)
         guard let start = source.range(of: "enum \(name): String") else {
