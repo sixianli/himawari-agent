@@ -146,7 +146,7 @@ final class ScreenTrialModel {
         do {
             _ = try await api.http.send(DeviceRequest(method: "POST", path: "attachments", body: jpeg, contentType: "image/jpeg", idleTimeout: 10))
             return "服务器的回答和预想的不一样"
-        } catch let DeviceAPIError.server(status, code, _, _) {
+        } catch let DeviceAPIError.server(status, code, _) {
             return status == 415 && code == Self.readThenRefused ? nil : "HTTP \(status) \(code ?? "")"
         } catch {
             let failure = error as NSError
