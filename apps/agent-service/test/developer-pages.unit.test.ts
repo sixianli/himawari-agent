@@ -1,4 +1,5 @@
 import type { DeveloperScreenName } from "@himawari-agent/gateway-contracts";
+import { RETIRED_DEVELOPER_SCREENS } from "@himawari-agent/gateway-contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   blocksOf,
@@ -203,6 +204,33 @@ describe("[ADR-0386] 接应用办事", () => {
     expect(rowsUnder(page, "接着的应用")[0]?.title).toBe("没有要重新授权的");
   });
 
+  it("改过名字的工具留下的旧记录，和改名后的算同一类事，不说成接着的应用", async () => {
+    const scene = world.scene();
+    scene.action({
+      at: "2026-12-04T23:12:33.000Z",
+      capability: "owner.subthread.schedule_task",
+      state: "not_done",
+      basis: "rule",
+      error: "INPUT_INVALID",
+    });
+    scene.action({
+      at: "2026-12-04T23:12:39.000Z",
+      capability: "owner.subthread.schedule_task",
+      basis: "rule",
+    });
+    scene.action({
+      at: "2026-12-10T00:00:00.000Z",
+      capability: "owner.subthread.scheduled_task_create",
+      basis: "rule",
+    });
+    scene.action({ at: "2026-12-11T00:00:00.000Z", capability: "notion.page.create" });
+    const page = await scene.read("errands");
+    expect(shown(rowsUnder(page, "哪类事，办成几件"))).toEqual([
+      ["定一个跟进或周期任务", "2", "3 次照你立的规则"],
+      ["接着的应用里的事", "1", "没问你"],
+    ]);
+  });
+
   it("标坏：同一类事 7 天里 2 次没撤成，写明为什么，点进去逐件列", async () => {
     const scene = world.scene();
     const first = scene.action({ at: "2026-12-19T00:00:00.000Z", capability: FILE });
@@ -326,7 +354,7 @@ describe("[ADR-0386] 后台的活", () => {
       kind: "verdict",
       judgement: "good",
       title: "这 7 天没有，这是正常的",
-      detail: "没有一步卡住被打断。上一次是 12-08 09:00",
+      detail: "没有一步卡住被打断，你的话也没有等太久。上一次是 12-08 09:00",
     });
     expect(shown(rowsUnder(page, "更早的"))).toEqual([
       ["以前的一件", null, "12-08 09:00 · 停掉了 · $0"],
@@ -557,6 +585,63 @@ describe("[ADR-0386] 每一轮", () => {
       judgement: "bad",
       detail: "目标 10 秒。一多半在排队和准备，花了不到 $0.01",
     });
+  });
+
+  it("[ADR-0395] 记下了几点真正开始的一轮，分清是在排队还是在准备", async () => {
+    const scene = world.scene();
+    const slow = { firstTextAfterSeconds: 200, lastsSeconds: 222 };
+    const report = scene.run({ at: "2026-12-20T00:00:00.000Z", text: "写月结报告" });
+    const waited = scene.run({
+      ...slow,
+      at: "2026-12-20T00:01:00.000Z",
+      startedAfterSeconds: 190,
+      waitedFor: report,
+    });
+    const atOnce = scene.run({ ...slow, at: "2026-12-20T00:10:00.000Z", startedAfterSeconds: 0 });
+    const detailOf = async (id: string) =>
+      (blocksOf(await scene.read("run", id), "verdict")[0] as { detail: string }).detail;
+    expect(await detailOf(waited)).toBe("目标 10 秒。一多半在排队，花了不到 $0.01");
+    expect(await detailOf(atOnce)).toBe("目标 10 秒。一多半在准备，花了不到 $0.01");
+  });
+
+  it("[ADR-0395] 标坏：你的话因为别的活等过了上限，写明几句、最久多久，点进去就是那几轮", async () => {
+    const scene = world.scene();
+    const at = "2026-12-20T00:00:00.000Z";
+    const report = scene.run({ at, text: "写月结报告" });
+    scene.run({ at, startedAfterSeconds: 8, waitedFor: report });
+    scene.run({ at, startedAfterSeconds: 60, waitedFor: report, source: "schedule" });
+    scene.run({ at, startedAfterSeconds: 60 });
+    expect(verdictOf(await scene.read("jobs"))).not.toMatchObject({ judgement: "bad" });
+    const mail = scene.run({
+      at,
+      text: "有什么新邮件",
+      startedAfterSeconds: 223,
+      waitedFor: report,
+    });
+    expect(verdictOf(await scene.read("jobs"))).toMatchObject({
+      judgement: "bad",
+      title: "你的话等别的活等太久：1 句",
+      detail: "最久等了 3.7 分钟，上限 8 秒",
+    });
+    const listed = rowsUnder(await scene.read("runs", "only:waited"), "等别的活等太久的 · 1 轮");
+    expect(listed.map((entry) => entry.open?.target)).toEqual([mail]);
+  });
+
+  it("[ADR-0395] 让到后台的活没做成，标成停在半路；做完的不标", async () => {
+    const scene = world.scene();
+    const at = "2026-12-20T00:00:00.000Z";
+    scene.setAside(scene.run({ at, text: "写月结报告" }));
+    expect(verdictOf(await scene.read("jobs"))).toMatchObject({
+      judgement: "good",
+      title: "1 件都结束了",
+    });
+    scene.setAside(scene.run({ at, text: "订机票", status: "failed" }));
+    expect(verdictOf(await scene.read("jobs"))).toMatchObject({
+      judgement: "bad",
+      title: "2 件里 1 件停在半路",
+      detail: "没做成",
+    });
+    expect(JSON.stringify(await scene.read("jobs"))).toContain("订机票");
   });
 });
 
@@ -850,5 +935,32 @@ describe("[ADR-0386] 每一页都守的规矩", () => {
     expect(problems).toEqual([]);
     expect(visited.get("runs")).toBeGreaterThan(3);
     expect(visited.size).toBeGreaterThan(12);
+  });
+});
+
+describe("[ADR-0386] 手机上还没更新的包问旧页名", () => {
+  const SUCCESSORS = [
+    ["context", null, "每一轮"],
+    ["tools", null, "出错"],
+    ["quality", null, "出错"],
+    ["evals", null, "记忆找得对不对"],
+    ["feature", "memory", "记忆找得对不对"],
+    ["feature", "apps", "接应用办事"],
+    ["feature", "proactive", "主动"],
+    ["feature", "tasks", "后台的活"],
+    ["feature", "unheard", "开发者"],
+  ] as const;
+
+  it.each(SUCCESSORS)("%s（%s）给出接替它的页：%s", async (screen, target, title) => {
+    const page = await world.scene().read(screen, target);
+    expect(page.title).toBe(title);
+    expect(page.target).toBeNull();
+    expect(page.blocks.length).toBeGreaterThan(0);
+  });
+
+  it("每个旧页名都有接替的页", () => {
+    expect([...new Set(SUCCESSORS.map(([screen]) => screen))].sort()).toEqual(
+      [...RETIRED_DEVELOPER_SCREENS].sort(),
+    );
   });
 });

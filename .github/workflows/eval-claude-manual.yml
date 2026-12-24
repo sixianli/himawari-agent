@@ -31,7 +31,7 @@ on:
           - scripts/evals/browser-errands-live.eval.ts
           - scripts/evals/browser-hand-over-live.eval.ts
       model:
-        description: Anthropic 模型名（照 Anthropic 文档原样填）
+        description: Anthropic 模型名（照 Anthropic 文档原样填）；判断题的题集填 OpenCode Go 套餐里的模型名
         required: true
         type: string
       cost:
@@ -49,7 +49,7 @@ on:
         type: string
         default: ""
       judgment:
-        description: '只给判断题用：换一种答法来考，例如 {"reasonFirst":true}，留空照生产配置'
+        description: '只给判断题用：换一种答法来考，例如 {"minConfidence":950}，留空照生产配置'
         required: false
         type: string
         default: ""
@@ -85,12 +85,12 @@ on:
           - high
           - max
       judge_model:
-        description: 只给看画面的题集用：判分的 Anthropic 模型名（判分只看文字，不看图）
+        description: 看画面的题集：判分的 Anthropic 模型名（判分只看文字，不看图）；打电话的题集：做判断的模型名（OpenCode Go 套餐里的）
         required: false
         type: string
         default: ""
       judge_cost:
-        description: 判分模型每百万 token 的美元价格 JSON，写法同 cost
+        description: 判分模型或打电话题集里做判断的模型每百万 token 的美元价格 JSON，写法同 cost
         required: false
         type: string
         default: ""
@@ -152,12 +152,15 @@ jobs:
         run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
       - name: 隔离安装依赖及 SQLite 探针
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation
-      - name: 判断题照生产的问法直接问 Anthropic
+      - name: 判断题照生产的问法直接问 OpenCode Go 套餐里的判断模型
         env:
           EVAL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
           EVAL_MODEL: ${{ inputs.model }}
           EVAL_MODEL_COST: ${{ inputs.cost }}
           EVAL_RUNS: ${{ inputs.runs }}
+          EVAL_JUDGE_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+          EVAL_JUDGE_MODEL: ${{ inputs.judge_model || inputs.model }}
+          EVAL_JUDGE_MODEL_COST: ${{ inputs.judge_cost || inputs.cost }}
           EVAL_JUDGMENT: ${{ inputs.judgment }}
           EVAL_PROMPT: memory.import-duplicate-question
           ONLY: ${{ inputs.only }}
@@ -165,7 +168,14 @@ jobs:
           EVAL_OUT: ${{ github.workspace }}/.ci-output/eval-judgments
           SUITE: ${{ inputs.suite }}
         run: |
-          [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; }
+          case "$SUITE" in
+            */phone-call-live.eval.ts | */browser-hand-over-live.eval.ts)
+              [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; } ;;
+          esac
+          case "$SUITE" in
+            */browser-hand-over-live.eval.ts) ;;
+            *) [ -n "$EVAL_JUDGE_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; } ;;
+          esac
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           .ci-output/tools/bin/node node_modules/vitest/vitest.mjs run --config scripts/evals/vitest.config.mts "$SUITE"
       - name: 成绩（只有题集自己的题，没有用户数据）

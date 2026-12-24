@@ -46,9 +46,9 @@ final class TranscriptHeights {
             message.files.isEmpty && (message.options == nil || model.optionsAnswered)
         case .sent, .queued:
             true
-        case let .process(_, line, _, since, _):
-            if case .waiting = line { false } else { since == nil }
-        case .streaming, .awaiting, .approvals:
+        case let .job(job):
+            !job.line.isUnderWay
+        case .streaming, .awaiting, .approvals, .browser:
             false
         }
     }

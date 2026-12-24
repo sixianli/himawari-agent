@@ -111,6 +111,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly spokenMessages?: ThreadSpokenMessagesPort;
   readonly memoryNotices?: ThreadMemoryNoticesPort;
+  readonly chatAppTitle?: (app: string) => string;
   readonly execution?: {
     readState?(input: {
       ownerId: string;
@@ -165,6 +166,12 @@ export interface ProductThreadGatewayAdapterDependencies {
       readonly matter: string | null;
     }): Promise<readonly string[]>;
   };
+  readonly retryRun?: (input: {
+    readonly threadId: ReturnType<typeof createThreadId>;
+    readonly runId: ReturnType<typeof createRunId>;
+    readonly sessionId: ReturnType<typeof createSessionId>;
+    readonly resultRef: ThreadMutationReceipt["resultRef"];
+  }) => ReturnType<ThreadCommandService["admitOwnerMessage"]>;
   readonly executionEnvironment?: {
     read(input: {
       ownerId: string;
@@ -608,6 +615,8 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map<string, readonly MessageMemoryNoticeV3[]>();
+        const chatAppTitle = (app: string | undefined) =>
+          app === undefined ? null : (this.#dependencies.chatAppTitle?.(app) ?? app);
         const rounds = await this.#progress(ownerId, agentId, result.thread, result.runs);
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.detail_snapshot"),
@@ -628,6 +637,8 @@ export class ProductThreadGatewayAdapter
               spoken: spoken.has(message.id),
               files: files.get(message.id) ?? [],
               memoryNotices: memoryNotices.get(message.id) ?? [],
+              fromChatApp: chatAppTitle(message.fromChatApp),
+              sentToChatApp: chatAppTitle(message.sentToChatApp),
             })),
             runs: result.runs.flatMap(({ setAside: _setAside, ...run }) => {
               const progress = rounds.get(run.runId);
@@ -1178,6 +1189,20 @@ export class ProductThreadGatewayAdapter
         throw new Error("RUN_CANCEL_DISPATCH_INVALID");
       case "thread.background.stop":
         throw new Error("BACKGROUND_STOP_DISPATCH_INVALID");
+      case "thread.run.retry":
+        if (!this.#dependencies.retryRun)
+          throw new ApplicationPortError(
+            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+            "THREAD_RUN_RETRY_NOT_INSTALLED",
+          );
+        return this.#dependencies.retryRun({
+          threadId: createThreadId(command.payload.threadId),
+          runId: createRunId(command.payload.runId),
+          sessionId: createSessionId(
+            authentication.sessionId ?? `session:retry:${authentication.deviceId}`,
+          ),
+          resultRef: command.payload.resultRef,
+        });
       case "thread.message.submit_configured":
       case "thread.message.submit":
         return this.#dependencies.commands.admitOwnerMessage({

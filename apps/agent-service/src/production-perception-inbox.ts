@@ -6,7 +6,11 @@ import type {
   PerceptionScope,
   PerceptionStorePort,
 } from "@himawari-agent/application";
-import { PERCEPTION_EPISODE_EVENT, renderPrompt } from "@himawari-agent/prompt-catalog";
+import {
+  ownerLocalTimeForModel,
+  PERCEPTION_EPISODE_EVENT,
+  renderPrompt,
+} from "@himawari-agent/prompt-catalog";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 
 export const PERCEPTION_EPISODE_EVENT_KIND = "perception_episode";
@@ -79,6 +83,7 @@ export class ProductionPerceptionInbox {
         episodeId: episode.id,
         from: localMinute(episode.startedAtMs, this.#options.timeZone.current()),
         to: localMinute(episode.endedAtMs + 60_000, this.#options.timeZone.current()),
+        timeNote: ownerLocalTimeForModel(this.#options.timeZone),
         kinds: [...input.types].sort().join(", "),
       }),
       externalContent: true,

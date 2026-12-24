@@ -248,3 +248,72 @@ it("notices when a declaration in the Apple sources changes under its callers", 
     "SettingsPage(systemBar:)",
   );
 });
+
+it("[I-112] finds a pattern that takes apart more or fewer values than the case now carries", () => {
+  const declared =
+    "enum DeviceAPIError: Error {\n    case unreachable, server(status: Int, code: String?, reason: String? = nil)\n}\n";
+  const caught = (pattern) =>
+    found({
+      "Sources/HimawariCore/DeviceAPIClient.swift": declared,
+      "Sources/HimawariManage/DataExportStore.swift": `
+struct Store {
+    func save() {
+        do { try load() } catch ${pattern} where status == 404 { reload() } catch {}
+    }
+    func load() throws {}
+    func reload() {}
+}
+`,
+    });
+  expect(caught("DeviceAPIError.server(let status, _, _, _)")).toHaveLength(1);
+  expect(caught("let DeviceAPIError.server(status, _)")).toHaveLength(1);
+  expect(caught("DeviceAPIError.server(let status, _, _)")).toEqual([]);
+  expect(caught("DeviceAPIError.server(let status)")).toEqual([]);
+  expect(
+    found({
+      "Sources/HimawariCore/DeviceAPIClient.swift": declared,
+      "Sources/HimawariManage/Read.swift":
+        "func code(_ error: DeviceAPIError) -> Int {\n    if case let .server(status, code, reason, extra) = error { return status }\n    return 0\n}\n",
+    }),
+  ).toHaveLength(1);
+});
+
+it("[I-112] finds a closure written for an environment entry that now hands over another number of values", () => {
+  const declared = `
+extension EnvironmentValues {
+    @Entry public var chatApprovalCard: (@MainActor (_ runId: String, _ openList: @escaping () -> Void, _ leavePage: @escaping () -> Void) -> AnyView)? = nil
+    @Entry public var chatStopRun: (@MainActor @Sendable (_ threadId: String) async throws -> Void)? = nil
+}
+`;
+  const caught = (use) =>
+    found({
+      "Sources/HimawariChat/ChatVoice.swift": declared,
+      "Sources/HimawariShell/DemoScenes.swift": `
+struct DemoChatFromLine: View {
+    var actions = 1
+    var body: some View {
+        Text("x")
+            ${use}
+    }
+}
+`,
+    });
+  expect(
+    caught(
+      ".environment(\\.chatApprovalCard, { [actions] runId, openList in AnyView(Text(runId)) })",
+    ),
+  ).toEqual([
+    "closure Sources/HimawariShell/DemoScenes.swift:6 chatApprovalCard takes=3 written=2",
+  ]);
+  expect(
+    caught(".environment(\\.chatApprovalCard) { runId, openList in AnyView(Text(runId)) }"),
+  ).toHaveLength(1);
+  expect(
+    caught(
+      ".environment(\\.chatApprovalCard, { [actions] runId, openList, _ in AnyView(Text(runId)) })",
+    ),
+  ).toEqual([]);
+  expect(caught(".environment(\\.chatStopRun, { _ in })")).toEqual([]);
+  expect(caught(".environment(\\.chatStopRun) { (threadId: String) in }")).toEqual([]);
+  expect(caught(".environment(\\.chatStopRun, { print($0) })")).toEqual([]);
+});

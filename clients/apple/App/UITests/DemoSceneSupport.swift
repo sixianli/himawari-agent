@@ -164,14 +164,23 @@ enum DemoApp {
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
+    static func dragAlmostAScreen(_ app: XCUIApplication, within clear: CGRect, contentUp: Bool) {
+        func point(_ share: CGFloat) -> XCUICoordinate {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: clear.midX, dy: clear.minY + clear.height * share))
+        }
+        point(contentUp ? 0.85 : 0.1)
+            .press(forDuration: 0.05, thenDragTo: point(contentUp ? 0.1 : 0.85), withVelocity: .fast, thenHoldForDuration: 0.3)
+    }
+
     static func swipeBackFromTheLeftEdge(_ app: XCUIApplication) {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.1)
     }
 
-    static func openEveryRow(in page: XCUIElement, of app: XCUIApplication, named name: String, atLeast minimum: Int) throws {
-        let rows = try rowLabels(in: page, of: app)
+    static func openEveryRow(in page: XCUIElement, of app: XCUIApplication, named name: String, atLeast minimum: Int, leavingAlone kept: Set<String> = []) throws {
+        let rows = try rowLabels(in: page, of: app).filter { !kept.contains($0) }
         XCTAssertGreaterThanOrEqual(rows.count, minimum, "found only these rows on \(name): \(rows)")
         for label in rows {
             let row = page.buttons[label].firstMatch

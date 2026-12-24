@@ -29,7 +29,7 @@ export const OWN_MAILBOX_ACCOUNT = "himawari";
 export const OWN_MAIL_ID_PREFIX = "own-mail:";
 export const OWN_MAIL_EVENT_KIND = "own_mail";
 export const OWN_MAIL_OWNER_EVENT_KIND = "own_mail_owner";
-const OWNER_MAIL_ANSWERED_VERSION = "answered";
+const OWNER_MAIL_OPENED_VERSION = "opened";
 const CONTENT_TYPE = "application/vnd.himawari.own-mail+json";
 const FILE_CONTENT_TYPE = "application/octet-stream";
 const SNIPPET_LIMIT = 200;
@@ -43,13 +43,13 @@ const UNDELIVERED_FROM = "发信服务";
 
 type Scope = Parameters<OwnMailboxStorePort["listAddresses"]>[0];
 
-interface StoredFile {
+export interface StoredFile {
   readonly filename: string;
   readonly mimeType: string;
   readonly size: number;
 }
 
-interface StoredMail {
+export interface StoredMail {
   readonly from: string;
   readonly fromAddress: string;
   readonly to: readonly string[];
@@ -219,7 +219,7 @@ export class ProductionOwnMailbox implements MailThreadReader {
       const shown = await this.#record(mail);
       const submitted = await this.#inbox.submit({
         ...(mail.sender === "owner"
-          ? { sourceKind: OWN_MAIL_OWNER_EVENT_KIND, sourceVersion: OWNER_MAIL_ANSWERED_VERSION }
+          ? { sourceKind: OWN_MAIL_OWNER_EVENT_KIND, sourceVersion: OWNER_MAIL_OPENED_VERSION }
           : { sourceKind: OWN_MAIL_EVENT_KIND, sourceVersion: mail.id }),
         sourceRef: mail.id,
         externalContent: true,
@@ -241,6 +241,25 @@ export class ProductionOwnMailbox implements MailThreadReader {
     } catch (error) {
       this.#options.onFailure?.("tell_inbox", error);
     }
+  }
+
+  async opened(runId: string, mailIds: readonly string[]): Promise<void> {
+    const ids = mailIds.filter((id) => id.startsWith(OWN_MAIL_ID_PREFIX));
+    if (ids.length === 0) return;
+    const { store, scope, clock } = this.#options;
+    await store.markRead({ ...scope, ids, runId, now: clock.now() });
+  }
+
+  async unopened(runId: string, mailIds: readonly string[]): Promise<readonly string[]> {
+    const { store, scope } = this.#options;
+    const read = new Set(await store.listRead({ ...scope, ids: mailIds, runId }));
+    return mailIds.filter((id) => !read.has(id));
+  }
+
+  async subject(mailId: string): Promise<string | undefined> {
+    const { store, scope } = this.#options;
+    const mail = await store.readMail({ ...scope, id: mailId });
+    return mail ? (await this.#record(mail)).subject : undefined;
   }
 
   async #sender(mail: RawMail, address: OwnMailAddress): Promise<OwnMailSender> {

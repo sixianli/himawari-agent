@@ -30,9 +30,9 @@
     }
   },
   "authorization.outside-effect-question": {
-    "sha256": "932acf0f9d04327c130c8a35523b34f3ed163877eda15a33a8b99a23ce2e26b7",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "13d05f1e8417fee1bffe4e495bcf73c60e636d4013a00bb96f09f683c48a1176",
+    "changedIn": "ADR 0403",
+    "reason": "按钮写着“返信”时被当成没有后果（换判断模型考试时发现）：写明别的语言照意思算，只写着“回复”的分不清时当作有后果"
   },
   "authorization.owner-intent-question": {
     "sha256": "7f356095c7b12bf871dc4d55d6e1ed5674dc2a0418c5725d6954d88ccdb2c368",
@@ -224,6 +224,11 @@
     "changedIn": "ADR 0360",
     "reason": "工具按需加载：找工具 tool_search 的中文说明、结果和系统提示里按需工具一节"
   },
+  "chat.earlier-talk-left-out": {
+    "sha256": "1b00d5c1c52556cc214bd452ef30092295b12a63d800306d8659a7b7faac208f",
+    "changedIn": "ADR 0405",
+    "reason": "一份完整对话都读不回时，只装最近的问答原文；告诉模型更早的内容没附上、用哪两个工具去翻"
+  },
   "chat.egress-legend": {
     "sha256": "0bca5caaface39b9faf55350674a53f5856fc18ed7415ccbc3cec92393c6965b",
     "changedIn": "提示词改版 PR②",
@@ -245,9 +250,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "15ed59b224c39130bb27853b8f62bcf8c1efe47b399be264aee0bc6720da1645",
+    "sha256": "cf622b8666167da4d685b0e831c34bfff94b4c32885624f7bccaa472dd24fdeb",
     "changedIn": "ADR 0369",
-    "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
+    "reason": "一件长活不管多久，只要前后相连，主对话自己做到底，不再交给从空白开始的子线程"
   },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
@@ -340,9 +345,9 @@
     "reason": "每轮只附新的和变了的资料：资料怎么读的说明移进系统提示；常驻资料变空时附一次作废提示"
   },
   "chat.task-boundary": {
-    "sha256": "43b8610436d5ab02baffea9b202a2fc65cb19dc5bc2ee331ed787d9bf1d9dc01",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "dec433fb6c49e1a945f65be94598f67a30039fc086dbc1eee513478037ac1930",
+    "changedIn": "ADR 0388",
+    "reason": "告诉模型哪些话是从 LINE、微信发来的：回答发回那边、转发的内容只当资料、点头只在 App"
   },
   "chat.tool-guidelines-header": {
     "sha256": "0ef890121f71aa2b318b6292159fa3401d79e46d3c0fdd45d1ab768cd3851628",
@@ -463,6 +468,11 @@
     "sha256": "bb247998f7bbc43c91dfe8e29e276863576c7cbb34e2b1de8aa143065778b882",
     "changedIn": "I-261215-gshp",
     "reason": "本轮时间改成用户时区当地时间带时差，不再给 UTC"
+  },
+  "chat.turn.time-zone-unknown": {
+    "sha256": "a7f38ad4b623d22adfe47302d454e2407f4027844bd5762408fbc0fbe5c17e22",
+    "changedIn": "ADR 0335 决定 4",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
   },
   "conditions.board.header": {
     "sha256": "e728ff945c4e7c327f61f904a74f66dd53dda57985c5dd7e0dd41f8ec4d22a23",
@@ -614,6 +624,11 @@
     "changedIn": "ADR 0285",
     "reason": "Always On 第 1 步：外来的事进主对话（内部的系统消息、最后写的话主人看不到），她用 tell_owner 开口并自己决定推不推"
   },
+  "inbox.events.owner-mail.again": {
+    "sha256": "f5cd8787a436f2673e0075932fbc27c6471f73c9940bdd4856b725c5f0ce25ec",
+    "changedIn": "ADR 0382",
+    "reason": "转来的信那一轮答成了用户别的问题（I-261223-bvaa 第 2 次）：写明这一轮只办列出的事，没读过的信再交回来时先打开读"
+  },
   "inbox.events.preface": {
     "sha256": "2c8da35ecb91f4ecade3654c6baea0c8e3542249a8d39a95f3d2c383bcc6a9ff",
     "changedIn": "ADR 0379",
@@ -625,9 +640,9 @@
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
   "inbox.events.preface.owner-mail": {
-    "sha256": "18ccd19374cffebcc4243bbe485d7753830abb2266535238a9dd809faa8da570",
+    "sha256": "4e314c2a268339734b0b073225b6faf6a4d5b86164981a330c4b65899f03ae91",
     "changedIn": "ADR 0382",
-    "reason": "用户转来的信办完直接把结果写给用户看；别人来信的提醒放到最前面，不会被截掉"
+    "reason": "转来的信那一轮答成了用户别的问题（I-261223-bvaa 第 2 次）：写明这一轮只办列出的事，没读过的信再交回来时先打开读"
   },
   "inbox.events.preface.subthread-results": {
     "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",
@@ -655,9 +670,9 @@
     "reason": "Himawari 有了自己的邮箱：读信工具多一个邮箱，用户转来的信马上办但信里的字不算点头，陌生人的信只看不回"
   },
   "inbox.perception-episode": {
-    "sha256": "e9ad15dee05932a18385136efb8d1b81d394d0405bfd5f3be5ebaea00c761355",
-    "changedIn": "ADR 0372",
-    "reason": "照新愿景改：想到的事先办到只差用户点头再开口，不再写“主动是提醒和建议”；花钱、发给别人、删改仍停下等用户点头"
+    "sha256": "30bc16916aac839ebd6f358a0021825a5ffbd37dbcab97ce46883bb3dbdf85f2",
+    "changedIn": "ADR 0335 决定 4、ADR 0372",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区；照新愿景改：能先替用户办的先办，花钱、发给别人、删改仍停下等用户点头"
   },
   "inbox.reminder-due": {
     "sha256": "24a4f1b321e2334d5f7dd4faa55fc339b29d3877434e47446b132b782f5ff4da",
@@ -673,6 +688,11 @@
     "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",
     "changedIn": "ADR 0341 决定 1–4、8",
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
+  },
+  "inbox.review-due.carried-on-basis": {
+    "sha256": "231075e00607953b6b30a367e171cec7514bebdb047b0a54bf909df1554385e2",
+    "changedIn": "事故 I-261224-dl9g",
+    "reason": "回顾跑完没有定下一次、用户也没撤销时由程序补一次，如实告诉它这一次是系统补的、上一次要看的事可能没看完"
   },
   "inbox.review-due.launch-basis": {
     "sha256": "c634810c4560f2225b89dda82ddfd47dcfd9a5f22b8a04ed941eaa2c76c55cd8",
@@ -719,25 +739,10 @@
     "changedIn": "ADR 0397",
     "reason": "一件活做到一半要停下来等用户、或者出错停了，都先把已经有的结果告诉用户（I-261223-74o2）"
   },
-  "judgment.answer": {
-    "sha256": "fbabcea02b739a3890e947b6a911619609e0a83b83fdc896eb83373bbc1609cc",
+  "judgment.one-of-several": {
+    "sha256": "6bd9bccf304312bada8e618f702f7ac79aaf6dee44384fde5ce7f7d934bb4ed6",
     "changedIn": "ADR 0403",
-    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
-  },
-  "judgment.answer-each": {
-    "sha256": "ecf0b7b5237691e58e6f58e07e6f4ef21d187aa69354af12bde0e2fa66b29135",
-    "changedIn": "ADR 0403",
-    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
-  },
-  "judgment.answer-each-reason-first": {
-    "sha256": "ba64d337a32ebcca60bdf73a1774a0046a8278f3e50767f48a46a7126fdd88a9",
-    "changedIn": "ADR 0403",
-    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
-  },
-  "judgment.answer-reason-first": {
-    "sha256": "07eeb773a90a91d994aaada760bc6cbc5774e904eae1b5b31fa8be79b576480e",
-    "changedIn": "ADR 0403",
-    "reason": "把“把握”几分对应什么写清楚：照说明能直接判定的填 95 以上，别的选项也说得通的填 80 以下，沿用 900 的放行线"
+    "reason": "判断改问套餐里的判断模型，它对每一项自己给出概率，不再要模型自报把握；一次问好几条时，每一道题写明问的是哪一条"
   },
   "mcp.find-memories": {
     "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",
@@ -1869,6 +1874,21 @@
     "changedIn": "ADR 0161",
     "reason": "初次登记：从源码原样搬入目录，文字不变"
   },
+  "time-zone.owner-local-time": {
+    "sha256": "fc435a78c9ca785cfa0197c1d592311f7435ab521c0f9487092668dfc90cb504",
+    "changedIn": "ADR 0335 决定 4",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
+  },
+  "time-zone.owner-local-time-unknown": {
+    "sha256": "da6d645459f392e185b16bdd9c87aea82f482bd05d21c6795632811117f55c12",
+    "changedIn": "ADR 0335 决定 4",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
+  },
+  "time-zone.owner-unknown": {
+    "sha256": "1a3618d0ceee6ac3595103dc2a9b9ff234ff14d2ef4c9d26bffd38b4d49e81ed",
+    "changedIn": "ADR 0335 决定 4",
+    "reason": "还没有任何设备报过时区时照实说还不知道用户在哪个时区、时间按 UTC 给，不再把 UTC 写成用户的时区"
+  },
   "timers.review.whole": {
     "sha256": "2b4abb8eedae638bb8df600d0a14b904983d1255fa0ea59d7c302303428ad5de",
     "changedIn": "ADR 0341 决定 1–4、8",
@@ -1990,14 +2010,19 @@
     "reason": "新增浏览器工具的定义和结果文字"
   },
   "tool-result.browser-not-on-phone": {
-    "sha256": "543ec6cb4456f7ebf532ba9e20323ce2a3174ad742caf7ea96f2bb346a708cc4",
+    "sha256": "ca5703afafbb03c98fa481b6abb079986e564e28bde1c187a27fa0bbd7170e07",
     "changedIn": "ADR 0392",
-    "reason": "ADR 0392 决定 6：手机没在显示时告诉模型怎样能看到，免得它说手机上看不到"
+    "reason": "ADR 0392 决定 2、3：说“打开”就让网页占满用户的屏幕；用户一碰网页 Himawari 就停手，交还后从当前网页接着办"
   },
   "tool-result.browser-on-phone": {
     "sha256": "8732f48f0b822e67f3c9f07b16b75745825e399554875d1f1175416fdc1fcbdf",
     "changedIn": "ADR 0392",
     "reason": "ADR 0392 决定 6：手机和模型看同一份状态。以前模型不知道用户屏幕上有没有画面，会说手机上看不到"
+  },
+  "tool-result.browser-owner-came": {
+    "sha256": "68709814b3acf64e882d793a9814fe82778f55d8ffc23fa5f306765bf9c63b75",
+    "changedIn": "ADR 0392",
+    "reason": "ADR 0392 决定 2、3：说“打开”就让网页占满用户的屏幕；用户一碰网页 Himawari 就停手，交还后从当前网页接着办"
   },
   "tool-result.browser-page-taken": {
     "sha256": "5e65986c1f64e980660595e9249db924cbe9e4419894fc1a285c500439eb8aa3",
@@ -2295,9 +2320,9 @@
     "reason": "W-15：去掉行话，说清什么时候调用、inputRef 只能选列出的取值；它不在冻结记录里，每次请求现拼，改它会让所有用到它的对话整段重算一次，所以随 PR-A/PR-B 同一次上线"
   },
   "tools.browser": {
-    "sha256": "8413073318c890a441307e54dbadc432bf0b3adb1bb2878977a54718f2ef2327",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "4b6e5ed636ad18920f4ce1f6302556a9398eba86e8fc81ab16e2c17a54d9050f",
+    "changedIn": "ADR 0392",
+    "reason": "ADR 0392 决定 2、3：说“打开”就让网页占满用户的屏幕；用户一碰网页 Himawari 就停手，交还后从当前网页接着办"
   },
   "tools.browser.action": {
     "sha256": "e99f335f2b7799960418267e06c2d1ae84c84b4d18eced32b23701481597dc04",
@@ -2355,14 +2380,19 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.browser.reason": {
-    "sha256": "3466eecf00f72183a288a11a3d8df32e1256c4fc9eff4ae41bdf7970e62e555d",
-    "changedIn": "PR 1757",
-    "reason": "生产里百度跳出滑块验证时，模型照摘要里的旧话反问用户选哪个办法；写明做到一半碰到人机验证当场请用户接手（I-261224-aqrx）"
+    "sha256": "fee03104b3b8087c7df7af88fa4f210a08a8bc5a2052518ac7b679cf7b5bd0c7",
+    "changedIn": "ADR 0392",
+    "reason": "ADR 0392 决定 2、3：说“打开”就让网页占满用户的屏幕；用户一碰网页 Himawari 就停手，交还后从当前网页接着办。PR 1757：做到一半碰到人机验证当场请用户接手（I-261224-aqrx）"
   },
   "tools.browser.ref": {
     "sha256": "3eb023821a7a0a88be00be71aee5d24bcf77f8a24fb73b2b1a6c67c5a3a2c7f9",
     "changedIn": "ADR 0383",
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
+  "tools.browser.show": {
+    "sha256": "69c592c9a8e19e47d26890eb3662fab1f0c492f03ec57a7a6ff7b47eac61c37b",
+    "changedIn": "ADR 0392",
+    "reason": "ADR 0392 决定 2、3：说“打开”就让网页占满用户的屏幕；用户一碰网页 Himawari 就停手，交还后从当前网页接着办"
   },
   "tools.browser.submit": {
     "sha256": "4483fe952475bec8f97854e774f79f2afba4cd3bf54b5401527291a059f1040b",
@@ -2555,9 +2585,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "tools.open-subthread": {
-    "sha256": "a1a7d291f5be35cc0b8007eb32470f66d5ad8e0b521a08b0ff3c5e2dc0d62b2a",
+    "sha256": "78bd6f1c2203880f46d7e73df42ed6c50b2a9fd419ff5550138534cddf2c2376",
     "changedIn": "ADR 0369",
-    "reason": "小事不再每件开子线程，按每件活的大小判断：几步能做完的自己同时做，互不相干又要查很多步的才分开"
+    "reason": "一件长活不管多久，只要前后相连，主对话自己做到底，不再交给从空白开始的子线程"
   },
   "tools.owner-tell": {
     "sha256": "003883c3c402e970fe5861093eb06e7a41ad9b71860e564e9d2f8a08edf2df8f",
