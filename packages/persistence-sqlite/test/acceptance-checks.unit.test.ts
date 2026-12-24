@@ -47,7 +47,11 @@ async function opened() {
     .run(T0, T0);
   const observed = (runId: string, call: string, outcome = "succeeded") =>
     database
-      .prepare("INSERT INTO tool_call_observations VALUES ('o', 'a', ?, ?, 'bash', ?, 5, ?)")
+      .prepare(
+        `INSERT INTO tool_call_observations (owner_id, agent_id, run_id, tool_call_id, tool,
+           outcome, duration_ms, occurred_at)
+         VALUES ('o', 'a', ?, ?, 'bash', ?, 5, ?)`,
+      )
       .run(runId, call, outcome, T0);
   observed("checker", "call-1");
   observed("checker", "call-2", "failed");

@@ -7,6 +7,7 @@ import { appScreenName } from "./app-screens.js";
 import { mainThreadFrames, type ResolvedFrame, type StackFrame } from "./call-stack.js";
 import { type ScreenContext, within } from "./context.js";
 import { row, seconds, stamp } from "./format.js";
+import { median } from "./numbers.js";
 
 export const HITCH_TARGET_MS_PER_S = 5;
 export const HITCH_WORSE_FACTOR = 1.25;
@@ -145,15 +146,6 @@ function hangRow(context: ScreenContext, hang: DeveloperAppReportFact): Develope
 
 function newestFirst(hangs: readonly DeveloperAppReportFact[]): DeveloperAppReportFact[] {
   return [...hangs].sort((left, right) => right.occurredAt.localeCompare(left.occurredAt));
-}
-
-function median(values: readonly number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2
-    ? (sorted[middle] as number)
-    : ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2;
 }
 
 export function appScreen(context: ScreenContext): DeveloperBlock[] {

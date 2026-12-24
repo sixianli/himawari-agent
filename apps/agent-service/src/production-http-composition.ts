@@ -170,7 +170,10 @@ import {
   payloadTextReader,
   releaseHistoryReader,
 } from "./production-developer-control.js";
-import { deviceChatModels } from "./production-device-chat-models.js";
+import {
+  type DeviceChatModelAvailability,
+  deviceChatModels,
+} from "./production-device-chat-models.js";
 import {
   PRODUCTION_DEVICE_OPERATIONS,
   ProductionDeviceControl,
@@ -245,6 +248,7 @@ import {
   PRODUCTION_PROACTIVE_OPERATIONS,
   type ProductionProactive,
 } from "./production-proactive.js";
+import { githubEvents, type ProjectGithub } from "./production-project-github.js";
 import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   ProductionQuietHoursControl,
@@ -341,17 +345,21 @@ export interface ProductionHttpCompositionOptions {
   readonly capabilityReactivation?: CapabilityReactivationVerifierPort;
   readonly listenUnixSocketPath?: string;
   readonly computer?: Pick<ProductionComputerTools, "placeFile" | "dataPack" | "files">;
-  readonly modelCatalog?: readonly {
-    ref: string;
-    model: string;
-    name: string;
-    provider: string;
-    thinkingLevels: readonly string[];
-    images: boolean;
-    automatic?: boolean;
-    price?: { input: number; output: number };
-    priceTier?: "low" | "mid" | "high";
-  }[];
+  readonly modelCatalog?: {
+    entries(): readonly {
+      ref: string;
+      model: string;
+      name: string;
+      provider: string;
+      thinkingLevels: readonly string[];
+      images: boolean;
+      automatic?: boolean;
+      price?: { input: number; output: number };
+      priceTier?: "low" | "mid" | "high";
+    }[];
+    refresh?(): Promise<void>;
+  };
+  readonly modelAvailability?: DeviceChatModelAvailability;
   readonly live?: Pick<
     ExecutionLiveFeed,
     "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
@@ -386,6 +394,7 @@ export interface ProductionHttpCompositionOptions {
     | "shownSession"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
+  readonly projectGithub?: Pick<ProjectGithub, "receive">;
   readonly projectProgram?: DeviceProgramPort;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
@@ -924,7 +933,7 @@ export async function createProductionHttpComposition(
   );
   const chatAttachments = Object.freeze({
     images:
-      options.modelCatalog?.find((entry) => entry.ref === chatModel?.ref)?.images ??
+      options.modelCatalog?.entries().find((entry) => entry.ref === chatModel?.ref)?.images ??
       chatModel?.input.includes("image") ??
       false,
   });
@@ -932,6 +941,7 @@ export async function createProductionHttpComposition(
     catalog: options.modelCatalog,
     configuration,
     preferences: repository.ownerPreferences(),
+    ...(options.modelAvailability ? { availability: options.modelAvailability } : {}),
   });
   const speech = createProductionSpeech(configuration, (ref, version) =>
     secretSources.provider.resolve(ref, version),
@@ -1051,7 +1061,9 @@ export async function createProductionHttpComposition(
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
     messageFiles: threadMessageFilesReader(repository.threadArtifacts(), threads),
     validateModelSelection: (selection, classification) => {
-      const model = options.modelCatalog?.find((entry) => entry.ref === selection.modelRef);
+      const model = options.modelCatalog
+        ?.entries()
+        .find((entry) => entry.ref === selection.modelRef);
       const descriptor = configuration.modelDescriptors.find(
         (entry) => entry.ref === selection.modelRef && entry.role !== "embedding",
       );
@@ -1962,6 +1974,9 @@ export async function createProductionHttpComposition(
             ...(configuration.runPolicy?.cacheAlert
               ? { cacheAlert: configuration.runPolicy.cacheAlert }
               : {}),
+            ...(configuration.runPolicy?.developerJudgement
+              ? { judgement: configuration.runPolicy.developerJudgement }
+              : {}),
             ...(configuration.runPolicy?.dailySpendBudgetMicros === undefined
               ? {}
               : { dailySpendBudgetMicros: configuration.runPolicy.dailySpendBudgetMicros }),
@@ -2071,6 +2086,9 @@ export async function createProductionHttpComposition(
     ),
     gatewayV2,
     files,
+    ...(options.projectGithub
+      ? { githubEvents: githubEvents(options.projectGithub, () => wakeInbox()) }
+      : {}),
     devices: {
       service: pairedDevices,
       home: { resolveAction: (input) => home.resolveAction(input) },

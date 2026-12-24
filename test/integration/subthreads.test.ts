@@ -690,7 +690,7 @@ describe("subthreads opened by the main conversation", () => {
     expect(describe(mainSubthreadDescriptors(), "subthread_send")).toContain("这一支还剩的预算");
   });
 
-  it("tells the main conversation to open one subthread per independent part and never asks it for message ids it cannot see", () => {
+  it("[ADR-0369] tells the main conversation to split by how big each part is, not by how many things were asked, and never asks it for message ids it cannot see", () => {
     const open = mainSubthreadDescriptors().find((tool) => tool.name === "subthread_open");
     const text = open && "description" in open ? open.description : "";
     const required = (open && "parameters" in open ? open.parameters : {}) as {
@@ -698,8 +698,18 @@ describe("subthreads opened by the main conversation", () => {
     };
     expect(required.required ?? []).not.toContain("owner_messages");
     expect(text).toContain("owner_messages 一般不填");
+    expect(text).toContain("几次查询、几步就能做完的，自己办，不开，哪怕一句话里有好几件");
+    expect(text).toContain("几样互不相干、每样都要查很多步的");
     expect(text).toContain("每一样开一个子线程同时做");
-    expect(HIMAWARI_IDENTITY).toContain("也每件开一个子线程同时去办");
+    expect(text).not.toContain("或者一句话里有几件互不依赖的事");
+    expect(HIMAWARI_IDENTITY).toContain("看每件事有多大，不看一句话里有几件");
+    expect(HIMAWARI_IDENTITY).toContain(
+      "几次查询、几步就能做完的都自己做，哪怕一句话里交代了好几件不同的事",
+    );
+    expect(HIMAWARI_IDENTITY).toContain(
+      "几样互不相干、每样都要查很多步的（例如分别查清几家保险公司的条款再比较，或者几个地区各自的近况），才每样开一个子线程同时去查",
+    );
+    expect(HIMAWARI_IDENTITY).not.toContain("哪怕每件都不难，也每件开一个子线程");
   });
 
   it("[ADR 0335] tells the model every field the scheduled task tool takes, and which hour moves with the owner", () => {
@@ -1731,6 +1741,30 @@ describe("subthreads opened by the main conversation", () => {
     );
     expect(ledger).toMatchObject([{ verdict: "silent", reason_code: "kept_silent" }]);
     expect(await f.text(ledger[0]?.reason_ref ?? "")).toBe("好");
+  });
+
+  it("[ADR-0379] tells the App what its own work is based on, and once it is done whether the owner was told or why not", async () => {
+    const f = await fixture();
+    const asked = await f.open();
+    await f.finish(await f.mainThread.ensure(), asked.runId);
+    await f.settle(await f.started(asked.subthread));
+    const own = await prepareFlight(f);
+    const shown = async (id: string) => {
+      const { matters } = await f.subthreads.backgroundWork();
+      const row = matters
+        .flatMap(({ subthreads }) => subthreads)
+        .find(({ subthreadId }) => subthreadId === id);
+      return { startedBy: row?.startedBy, own: row?.own };
+    };
+    expect(await shown(asked.subthread)).toEqual({ startedBy: "owner", own: null });
+    expect(await shown(own)).toEqual({
+      startedBy: "self",
+      own: { basis: FLIGHT_BASIS, told: null, reason: null },
+    });
+    await handBack(f, own, "没影响：酒店前台通宵");
+    expect((await shown(own)).own).toEqual({ basis: FLIGHT_BASIS, told: null, reason: null });
+    await f.settle(await f.started(await f.mainThread.ensure()));
+    expect((await shown(own)).own).toEqual({ basis: FLIGHT_BASIS, told: false, reason: "好" });
   });
 
   it("[ADR-0379] lets the main conversation settle a question from its own work without showing anything to the owner", async () => {

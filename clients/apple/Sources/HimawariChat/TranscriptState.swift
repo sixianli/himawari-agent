@@ -1,5 +1,6 @@
 import Foundation
 import HimawariCore
+import HimawariDesign
 import Observation
 
 struct TranscriptJump: Equatable {
@@ -12,6 +13,7 @@ struct TranscriptJump: Equatable {
 @Observable
 final class TranscriptState {
     var bottomInset: CGFloat = 0
+    var pillsHeight: CGFloat = DesignTokens.Avatar.backgroundPillHeight
     var farFromLatest = false
     var pictureOpen = false
     var flashing: String?

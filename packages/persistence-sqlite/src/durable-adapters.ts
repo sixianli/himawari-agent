@@ -40,6 +40,7 @@ import type {
   MemoryReminderStorePort,
   MemoryReviewStorePort,
   MissedRecordStorePort,
+  ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
   ModelRequestTextIndexPort,
@@ -55,6 +56,7 @@ import type {
   PerceptionStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
+  ProjectGithubStorePort,
   ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
@@ -1146,6 +1148,17 @@ export class SqliteDurableAdapters {
     });
   }
 
+  projectGithub(): ProjectGithubStorePort {
+    return Object.freeze<ProjectGithubStorePort>({
+      connect: (input) => this.context.write("projectGithub.connect", input),
+      repository: (input) => this.context.read("projectGithub.repository", input),
+      pulls: (input) => this.context.read("projectGithub.pulls", input),
+      savePull: (input) => this.context.write("projectGithub.savePull", input),
+      notify: (input) => this.context.write("projectGithub.notify", input),
+      listDue: (input) => this.context.read("projectGithub.listDue", input),
+    });
+  }
+
   subthreads(): SubthreadStorePort {
     return Object.freeze<SubthreadStorePort>({
       open: (input) => this.context.write("subthread.open", input),
@@ -1171,6 +1184,7 @@ export class SqliteDurableAdapters {
       listWaiting: (input) => this.context.read("subthread.listWaiting", input),
       listQueued: (input) => this.context.read("subthread.listQueued", input),
       listOwnUnread: (input) => this.context.read("subthread.listOwnUnread", input),
+      lastHandedToMain: (input) => this.context.read("subthread.lastHandedToMain", input),
       spentMicros: (input) => this.context.read("subthread.spentMicros", input),
       listExchanges: (input) => this.context.read("subthread.listExchanges", input),
       recordExchange: (input) => this.context.write("subthread.recordExchange", input),
@@ -1437,6 +1451,14 @@ export class SqliteDurableAdapters {
       active: (input) => this.context.read("cacheKeepalive.active", input),
       warmed: (input) => this.context.write("cacheKeepalive.warmed", input),
       stop: (input) => this.context.write("cacheKeepalive.stop", input),
+    });
+  }
+
+  modelAvailability(): ModelAvailabilityStorePort {
+    return Object.freeze<ModelAvailabilityStorePort>({
+      list: (input) => this.context.read("modelAvailability.list", input),
+      record: (input) => this.context.write("modelAvailability.record", input),
+      clear: (input) => this.context.write("modelAvailability.clear", input),
     });
   }
 

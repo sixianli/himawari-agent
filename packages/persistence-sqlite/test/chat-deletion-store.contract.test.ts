@@ -25,6 +25,7 @@ const WITHOUT_SCOPE = new Set([
   "agents",
   "project_orders",
   "project_versions",
+  "project_pulls",
   "acceptance_requirements",
   "acceptance_runs",
   "acceptance_results",
@@ -315,6 +316,18 @@ function projectWork() {
     line_thread_id: "sub",
     title_ref: payload("p-version", `version ${WORD}`),
     created_at: AT,
+  });
+  insert("project_pulls", {
+    thread_id: "sub",
+    number: 7,
+    state: "open",
+    head_commit: "abcdefa",
+    checks: "running",
+    note_ref: payload("p-pull", `pull ${WORD}`),
+    heard_until: AT,
+    waiting_run_id: "run-sub",
+    waiting_since: AT,
+    looked_at: AT,
   });
   insert("run_set_asides", {
     run_id: "run-gone",
