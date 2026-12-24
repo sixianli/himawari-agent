@@ -3,6 +3,7 @@ export const JUDGMENT_KINDS = Object.freeze([
   "outsideEffect",
   "browserSubmission",
   "outboundContent",
+  "webRequest",
   "importDuplicate",
   "phoneAgreement",
   "phoneFacts",
