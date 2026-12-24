@@ -7,6 +7,10 @@ import type {
 } from "@himawari-agent/application";
 import { ApplicationPortError, fixedTimeZone, PORT_ERROR_CODES } from "@himawari-agent/application";
 import { describe, expect, it, vi } from "vitest";
+import {
+  PRODUCTION_AUTHORITY_LIFECYCLE_ERROR_CODES,
+  ProductionAuthorityLifecycleError,
+} from "../src/production-authority-lifecycle.js";
 import { ProductionBackgroundCommands } from "../src/production-background-commands.js";
 import { ProductionBackgroundRuns } from "../src/production-background-runs.js";
 
@@ -60,7 +64,14 @@ function controlled() {
   return { execute, resolve };
 }
 
-function harness(records: BackgroundRunRecord[] = []) {
+function harness(
+  records: BackgroundRunRecord[] = [],
+  resume?: (
+    commands: ProductionBackgroundCommands,
+    runId: string,
+    taskRefs: readonly string[],
+  ) => Promise<void>,
+) {
   const commands = new ProductionBackgroundCommands({
     limits: { waitMs: 10, maximumMs: 60_000 },
     timeZone: fixedTimeZone("UTC"),
@@ -75,10 +86,14 @@ function harness(records: BackgroundRunRecord[] = []) {
     order.push("stop");
     return { released: true };
   });
+  const assertActive = vi.fn(async () => undefined);
   const runs = new ProductionBackgroundRuns({
     ownerId,
     agentId,
     commands,
+    ...(resume
+      ? { resume: (id: string, taskRefs: readonly string[]) => resume(commands, id, taskRefs) }
+      : {}),
     dispatch: { renew },
     runs: {
       finishBackgroundRun: async (input) => {
@@ -96,7 +111,7 @@ function harness(records: BackgroundRunRecord[] = []) {
       leaseId: "authority-current" as RunExecutionLease["authorityLeaseId"],
       fencingToken: 4,
     }),
-    assertActive: async () => undefined,
+    assertActive,
     clock: { now: () => new Date().toISOString() },
     onFailure: (_runId, error) => failures.push(error),
     renewalIntervalMs: 5,
@@ -104,7 +119,29 @@ function harness(records: BackgroundRunRecord[] = []) {
     releaseRetryMs: 1,
   });
   const receipt = async () => ({ ref: "receipt" });
-  return { commands, runs, finished, notices, order, failures, renew, stopRun, receipt };
+  return {
+    commands,
+    runs,
+    finished,
+    notices,
+    order,
+    failures,
+    renew,
+    assertActive,
+    stopRun,
+    receipt,
+  };
+}
+
+function runningRecord(taskRef: string): BackgroundRunRecord {
+  return {
+    runId,
+    threadId: "thread-background",
+    holds: [{ taskRef, startedAt: lease.claimedAt, deadlineAt: lease.expiresAt }],
+    runStatus: "running",
+    leaseLive: false,
+    resourcesReleased: true,
+  };
 }
 
 function done(modelContent: string): RuntimeToolExecutionResult {
@@ -176,65 +213,87 @@ describe("ProductionBackgroundRuns", () => {
     expect(h.notices[0]?.text).not.toContain("重启");
   });
 
-  it("[BG-4] reports what this process saw instead of a restart when only the lease was lost", async () => {
-    const h = harness();
+  it("[ADR-0369] 只是租约断了、这个进程还管着：命令照跑，做完后照实报结果", async () => {
+    const records: BackgroundRunRecord[] = [];
+    const h = harness(records, async () => undefined);
     h.renew.mockRejectedValue(new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "lease gone"));
     const command = controlled();
     const moved = await h.commands.run(bash, undefined, command.execute, h.receipt);
     const taskRef = moved.modelContent.match(/background-command:[0-9a-f]{24}/)?.[0] ?? "";
     h.runs.adopt(lease);
+    await vi.waitFor(() => expect(h.assertActive).toHaveBeenCalledTimes(2));
+    expect(command.execute.mock.calls[0]?.[0].aborted).toBe(false);
+    command.resolve(done("Tests 42 passed"));
     await h.runs.drain();
     expect(h.finished).toEqual([]);
-    const records: BackgroundRunRecord[] = [
-      {
-        runId,
-        threadId: "thread-background",
-        holds: [{ taskRef, startedAt: lease.claimedAt, deadlineAt: lease.expiresAt }],
-        runStatus: "running",
-        leaseLive: false,
-        resourcesReleased: true,
-      },
-    ];
-    const recovering = new ProductionBackgroundRuns({
-      ownerId,
-      agentId,
-      commands: h.commands,
-      dispatch: { renew: h.renew },
-      runs: {
-        finishBackgroundRun: async (input) => {
-          h.finished.push(input);
-          return { finished: true, noticeRunId: input.notice.runId };
-        },
-        listBackgroundRuns: async () => records,
-      },
-      resources: { stopRun: h.stopRun },
-      storeNotice: async (input) => {
-        h.notices.push(input);
-      },
-      authority: () => ({
-        leaseId: "authority-current" as RunExecutionLease["authorityLeaseId"],
-        fencingToken: 4,
-      }),
-      assertActive: async () => undefined,
-      clock: { now: () => new Date().toISOString() },
-      finishRetryMs: 1,
-    });
-    expect(await recovering.recover()).toBe(1);
+    records.push(runningRecord(taskRef));
+    await h.runs.recover();
+    await h.runs.drain();
     expect(h.finished[0]?.outcomes).toEqual([
-      expect.objectContaining({ taskRef, outcome: "stopped" }),
+      expect.objectContaining({ taskRef, outcome: "completed" }),
     ]);
+    expect(h.notices[0]?.text).toContain("Tests 42 passed");
     expect(h.notices[0]?.text).not.toContain("重启");
   });
 
-  it("[BG-3] stops the command and leaves recovery to restart when the lease is lost", async () => {
+  it("[ADR-0369] 已经由别的进程接手：放手不停命令，也不抢着写结果", async () => {
     const h = harness();
-    h.renew.mockRejectedValue(new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "lease gone"));
+    h.assertActive.mockRejectedValue(
+      new ProductionAuthorityLifecycleError(
+        PRODUCTION_AUTHORITY_LIFECYCLE_ERROR_CODES.LOST,
+        "another process took over",
+      ),
+    );
     const command = controlled();
     await h.commands.run(bash, undefined, command.execute, h.receipt);
     h.runs.adopt(lease);
     await h.runs.drain();
+    expect(command.execute.mock.calls[0]?.[0].aborted).toBe(false);
+    expect(h.stopRun).not.toHaveBeenCalled();
     expect(h.finished).toEqual([]);
     expect(h.failures).toHaveLength(1);
+  });
+
+  it("[ADR-0369] 重启后接回停着的那一轮的命令，不耽误别的活；做完才收拾并开通知", async () => {
+    const taskRef = "background-command:0123456789abcdef01234567";
+    const command = controlled();
+    const h = harness([runningRecord(taskRef)], async (commands, id, taskRefs) => {
+      expect(id).toBe(runId);
+      for (const ref of taskRefs)
+        commands.resume(
+          {
+            taskRef: ref,
+            invocation: bash,
+            startedAt: Date.parse(lease.claimedAt),
+            deadlineAt: Date.parse(lease.expiresAt),
+          },
+          command.execute,
+        );
+    });
+    expect(await h.runs.recover()).toBe(0);
+    expect(await h.runs.recover()).toBe(0);
+    await vi.waitFor(() => expect(command.execute).toHaveBeenCalledTimes(1));
+    expect(h.runs.holding(runId)).toBe(true);
+    expect(h.stopRun).not.toHaveBeenCalled();
+    command.resolve(done("Tests 42 passed"));
+    await h.runs.drain();
+    expect(h.order).toEqual(["stop", "finish"]);
+    expect(h.finished[0]?.outcomes).toEqual([
+      expect.objectContaining({ taskRef, outcome: "completed" }),
+    ]);
+    expect(h.notices[0]?.text).toContain("Tests 42 passed");
+    expect(h.notices[0]?.text).not.toContain("重启");
+  });
+
+  it("[ADR-0369] 反向：接不回来的命令照旧说被中断", async () => {
+    const taskRef = "background-command:0123456789abcdef01234567";
+    const h = harness([runningRecord(taskRef)], async () => undefined);
+    await h.runs.recover();
+    await h.runs.drain();
+    expect(h.finished[0]?.outcomes).toEqual([
+      expect.objectContaining({ taskRef, outcome: "interrupted" }),
+    ]);
+    expect(h.notices[0]?.text).toContain("重启");
   });
 
   it("keeps the command running when one renewal could not reach the database", async () => {
