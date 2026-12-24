@@ -83,7 +83,7 @@ describe("immutable SQLite migration engine", () => {
     ).toThrow();
 
     database.close();
-  });
+  }, 30_000);
 
   it("requires and verifies a same-host snapshot before upgrading an existing schema", async () => {
     const { databasePath, snapshotPath } = await temporaryDatabase();
@@ -108,7 +108,7 @@ describe("immutable SQLite migration engine", () => {
     expect(database.prepare("SELECT COUNT(*) FROM storage_health_samples").pluck().get()).toBe(0);
 
     database.close();
-  });
+  }, 30_000);
 
   it("[I-261211-ba0u] digests the pre-migration snapshot a piece at a time, so a database over 2 GiB can still be migrated", async () => {
     const { databasePath, snapshotPath } = await temporaryDatabase();

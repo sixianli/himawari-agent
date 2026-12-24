@@ -5,20 +5,31 @@ import { Sight } from "../../packages/runtime-sandbox/computer-image/browser-sig
 const SITE = "https://closed.example/";
 const FRAME = "main-frame";
 
-async function openedOnce({ status, waits = false }) {
+function pageHeardOn(channel) {
+  const page = new EventEmitter();
+  page.context = () => ({ newCDPSession: async () => channel });
+  page.url = () => "about:blank";
+  return page;
+}
+
+function newChannel() {
   const channel = new EventEmitter();
   channel.send = async (method) =>
     method === "Page.getFrameTree"
       ? { frameTree: { frame: { id: FRAME, loaderId: "before", url: "about:blank" } } }
       : {};
-  const page = new EventEmitter();
-  page.context = () => ({ newCDPSession: async () => channel });
-  page.url = () => "about:blank";
+  return channel;
+}
+
+async function openedOnce({ status, waits = false }) {
+  const channel = newChannel();
+  const page = pageHeardOn(channel);
   const sight = new Sight({
     currentPage: () => page,
     driver: () => "himawari",
     shape: () => "phone",
     changed: () => undefined,
+    drawable: () => undefined,
   });
   sight.follow(page);
   await sight.listens(page);
@@ -65,5 +76,93 @@ describe("[ADR-0392] whose hands the page is in", () => {
       himawariWaits: true,
     });
     expect(await openedOnce({})).not.toHaveProperty("himawariWaits");
+  });
+});
+
+describe("[I-261224-h294] a page that gives way to another one so fast that nothing new is said", () => {
+  it("still lets the picture through that came while the new page was not there yet", async () => {
+    const channel = newChannel();
+    const page = pageHeardOn(channel);
+    const told = [];
+    const kept = [];
+    const shown = [];
+    const showKept = () => shown.push(...kept.splice(0));
+    const sight = new Sight({
+      currentPage: () => page,
+      driver: () => "owner",
+      shape: () => "desk",
+      changed: ({ phase }) => {
+        told.push(phase);
+        if (sight.picture) showKept();
+      },
+      drawable: showKept,
+    });
+    const offer = (picture) => (sight.picture ? shown : kept).push(picture);
+    const arrives = (loaderId) =>
+      channel.emit("Page.frameNavigated", { frame: { id: FRAME, loaderId, url: SITE } });
+    const paints = (loaderId) =>
+      channel.emit("Page.lifecycleEvent", {
+        frameId: FRAME,
+        loaderId,
+        name: "firstContentfulPaint",
+      });
+    sight.follow(page);
+    await sight.listens(page);
+    sight.open({ url: SITE, slowAfterMs: 8_000, settleMs: 60_000 });
+    arrives("first");
+    paints("first");
+    sight.opened();
+    offer("the first page");
+    arrives("again");
+    offer("the page again");
+    expect(shown).toEqual(["the first page"]);
+    paints("again");
+    expect(shown).toEqual(["the first page", "the page again"]);
+    expect(told).toEqual(["idle", "opening", "shown"]);
+  });
+});
+
+describe("[I-261224-1qh9] a last picture of the page before that comes after the next page is there", () => {
+  const seconds = (at) => at / 1000 - (Date.now() - Number(process.hrtime.bigint()) / 1e6) / 1000;
+  const newPageShown = async ({ paintedAt }) => {
+    const channel = newChannel();
+    const page = pageHeardOn(channel);
+    const sight = new Sight({
+      currentPage: () => page,
+      driver: () => "himawari",
+      shape: () => "phone",
+      changed: () => undefined,
+      drawable: () => undefined,
+    });
+    sight.follow(page);
+    await sight.listens(page);
+    const happens = (name, at) =>
+      channel.emit("Page.lifecycleEvent", {
+        frameId: FRAME,
+        loaderId: "new",
+        name,
+        timestamp: seconds(at),
+      });
+    channel.emit("Page.frameNavigated", { frame: { id: FRAME, loaderId: "new", url: SITE } });
+    if (paintedAt !== undefined) happens("firstContentfulPaint", paintedAt);
+    happens("load", Date.now());
+    expect(sight.picture).toBe(true);
+    return sight;
+  };
+
+  it("tells it from the first picture of the new page by when it was drawn", async () => {
+    const paintedAt = Date.now() + 50;
+    const sight = await newPageShown({ paintedAt });
+    expect(sight.drew({ drawnAt: paintedAt - 35, asked: false })).toBe(false);
+    expect(sight.drew({ drawnAt: paintedAt, asked: false })).toBe(true);
+  });
+
+  it("trusts no picture of a page that painted nothing until one was taken on purpose", async () => {
+    const sight = await newPageShown({});
+    const loadedAt = Date.now();
+    expect(sight.drew({ drawnAt: loadedAt + 5, asked: false })).toBe(false);
+    expect(sight.drew({ drawnAt: loadedAt - 100, asked: true })).toBe(false);
+    expect(sight.drew({ drawnAt: loadedAt + 20, asked: true })).toBe(true);
+    expect(sight.drew({ drawnAt: loadedAt + 40, asked: false })).toBe(true);
   });
 });

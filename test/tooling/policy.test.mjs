@@ -336,7 +336,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
       "Vitest file selection differs from policy: integration",
     );
     const admitted = admitNewQualificationTests(accepted, policy, [existing]);
-    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(17);
+    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(18);
     expect(accepted.registeredTests.some((entry) => entry.path === added)).toBe(false);
   });
 
@@ -420,7 +420,7 @@ describe("[ci-retired-qualification] accepted policy drops only qualification te
 
 describe("CI policy contract", () => {
   it("accepts Vitest main and qualification projects only when they agree with policy", () => {
-    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(17);
+    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(18);
   });
   it.each([
     [
@@ -945,6 +945,15 @@ describe("CI policy contract", () => {
       "import * as v from 'vitest'; const { test: check } = v; const { each } = check; each([1])('normal', () => { v.expect(1).toBe(1); });";
     expect(inspectTestSource(source, "a.test.ts").modifiers).toEqual([]);
     expect(inspectTestSource(source, "a.test.ts").declarations).toBe(1);
+  });
+
+  it("counts a test that ends with its own time limit, so a file of such tests is not refused as empty", () => {
+    const source = `it("a", async () => { expect(1).toBe(1); }, 30_000); it.each([1])("b %i", function () { expect(1).toBe(1); }, 30_000);`;
+    expect(inspectTestSource(source, "a.test.ts").declarations).toBe(2);
+    expect(inspectTestSource(`describe("a", () => {}, 30_000);`, "a.test.ts").emptySuites).toEqual([
+      1,
+    ]);
+    expect(inspectTestSource(`it("a", { timeout: 30_000 });`, "a.test.ts").declarations).toBe(0);
   });
   it("resolves lexical bindings so local report objects do not become Vitest globals", () => {
     const source =

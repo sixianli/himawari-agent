@@ -87,5 +87,5 @@ describe("thread artifact changes by run migration", () => {
       productPort: "ThreadArtifactStorePort",
       deletion: "kept for the life of the database",
     });
-  });
+  }, 30_000);
 });

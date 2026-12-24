@@ -95,6 +95,7 @@ describe("a label in one field and its value in another", () => {
   it.each([
     ["two list items", ["密码：", PASSWORD]],
     ["a word without digits", ["密码：", "sunflower"]],
+    ["a word after a verb and a colon", ["密码是：", "sunflower"]],
     ["two messages", [{ text: "密码：" }, { text: PASSWORD }]],
     [
       "messages with ids between",
@@ -208,6 +209,22 @@ describe("conversation", () => {
       "a word without digits",
       [
         ["owner", "password:"],
+        ["owner", "sunflower"],
+      ],
+      password("sunflower"),
+    ],
+    [
+      "a label that ends with both a verb and a colon",
+      [
+        ["owner", "保险箱密码是："],
+        ["owner", "sunflower"],
+      ],
+      password("sunflower"),
+    ],
+    [
+      "an English label that ends with both a verb and a colon",
+      [
+        ["owner", "The password is:"],
         ["owner", "sunflower"],
       ],
       password("sunflower"),

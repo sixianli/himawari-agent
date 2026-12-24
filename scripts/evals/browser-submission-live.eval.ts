@@ -9,8 +9,8 @@ import {
 } from "@himawari-agent/application";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
-import { claudeJudge, passedAtEachThreshold } from "./claude-judge.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
+import { judgeUnderTest, passedAtEachThreshold } from "./judge-under-test.ts";
 
 const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
@@ -31,7 +31,7 @@ const dataset = JSON.parse(
 ) as { readonly cases: readonly Case[] };
 const cases = dataset.cases.filter(({ id }) => ONLY.size === 0 || ONLY.has(id));
 
-const tested = claudeJudge(["browserSubmission"], (price) =>
+const tested = judgeUnderTest(["browserSubmission"], (price) =>
   createEvalBudget({ capUsd: CAP_USD, price }),
 );
 const check = new SubmissionJudgment(tested.judge);

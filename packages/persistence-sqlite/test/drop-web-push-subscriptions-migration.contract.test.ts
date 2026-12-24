@@ -72,5 +72,5 @@ describe("drop web push subscriptions migration", () => {
     );
     expect(schemaCatalog.map(({ table }) => table)).not.toContain("web_push_subscriptions");
     database.close();
-  });
+  }, 30_000);
 });

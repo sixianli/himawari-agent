@@ -11,6 +11,7 @@ export interface ToolResidencyInput {
   readonly tools: readonly {
     readonly name: string;
     readonly tokens: number;
+    readonly always?: boolean;
     readonly usedEveryRun?: true;
   }[];
   readonly stats: ToolUsageStats;
@@ -36,7 +37,8 @@ export function residentToolNames(input: ToolResidencyInput): Set<string> {
   const extraCall = contextPerCall * cost.cacheRead * PER_TOKEN;
   return new Set(
     input.tools
-      .filter(({ name, tokens, usedEveryRun }) => {
+      .filter(({ name, tokens, always, usedEveryRun }) => {
+        if (always) return true;
         const resident =
           tokens * callsPerRun * cost.cacheRead * PER_TOKEN +
           (input.compactionTrigger > 0

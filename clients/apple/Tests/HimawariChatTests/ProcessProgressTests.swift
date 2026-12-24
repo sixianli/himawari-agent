@@ -43,4 +43,23 @@ struct ProcessProgressTests {
         #expect(step(place: nil).said == "登上账号")
         #expect(step(place: .ownerMac, title: "").said == "")
     }
+
+    @Test func onlyTheLineThatStartsWaitingOrFailsCallsTheOwner() {
+        let working = ProcessLine.working(ProcessLine.Doing(activity: .step, text: "查路线", startedAt: start))
+        let failed = ProcessLine.failed(RunFailure(reasonCode: "PI_MODEL_ERROR", triedAgain: false))
+        #expect(ProcessRowView.haptic(from: working, to: .waiting) == .approvalNeeded)
+        #expect(ProcessRowView.haptic(from: working, to: failed) == .taskFailed)
+        for (old, new) in [(ProcessLine.waiting, ProcessLine.waiting), (.waiting, working), (.queued, working), (working, .done), (working, .stopped), (failed, failed)] {
+            #expect(ProcessRowView.haptic(from: old, to: new) == nil)
+        }
+    }
+
+    @Test func aStepSaysItIsBeingTriedAgainAndAnUnknownFailureStillGivesAReason() {
+        #expect(ProcessRowView.stepText(ProcessLine.Doing(activity: .step, text: "打开 a.jp", startedAt: start)) == "打开 a.jp")
+        #expect(ProcessRowView.stepText(ProcessLine.Doing(activity: .step, text: "打开 a.jp", startedAt: start, again: true)) == L.format("process.again", "打开 a.jp"))
+        #expect(ProcessRowView.stepText(ProcessLine.Doing(activity: .step, startedAt: start)) == L.text("process.preparing"))
+        #expect(ProcessRowView.failedText(RunFailure(reasonCode: "SOMETHING_NEW", triedAgain: false), hasSteps: true) == L.format("process.failedBecause", L.text("process.failure.OTHER")))
+        #expect(ProcessRowView.failedText(RunFailure(reasonCode: "PI_MODEL_ERROR", triedAgain: true), hasSteps: true) == L.format("process.failedRetried", L.text("process.failure.PI_MODEL_ERROR")))
+        #expect(ProcessRowView.failedText(RunFailure(reasonCode: RunFailure.unconfirmedCode, triedAgain: false), hasSteps: false) == L.text("process.unconfirmed"))
+    }
 }

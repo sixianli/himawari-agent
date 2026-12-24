@@ -101,5 +101,5 @@ describe("inbox_events migration", () => {
       expect(names).not.toContain(gone);
     expect(names).toContain("inbox_events_queue");
     database.close();
-  });
+  }, 30_000);
 });

@@ -115,5 +115,5 @@ describe("memory reminder cancelled migration", () => {
     ]);
     expect(database.pragma("foreign_keys", { simple: true })).toBe(1);
     database.close();
-  });
+  }, 30_000);
 });

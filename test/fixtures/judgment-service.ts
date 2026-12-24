@@ -14,9 +14,9 @@ import {
   type PiJudgeOptions,
 } from "@himawari-agent/runtime-pi";
 
-const MODEL = "claude-2/claude-haiku-5-5";
+const CHAT_MODEL = "group/himawari-main";
+export const JUDGE = "jev/jev-1.16";
 export const HANGS_UP = Symbol("hangs up");
-export const DECLINES = Symbol("declines");
 
 export type JudgmentData = Readonly<Record<string, unknown>>;
 export interface AskedJudgment {
@@ -32,36 +32,35 @@ export interface JudgmentService {
   close(): Promise<void>;
 }
 
-const event = (type: string, data: object) =>
-  `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
-
-function spoken(answer: unknown, stopReason = "end_turn"): string {
-  return [
-    event("message_start", {
-      message: {
-        id: "msg-judgment",
-        type: "message",
-        role: "assistant",
-        model: MODEL,
-        content: [],
-        stop_reason: null,
-        usage: { input_tokens: 40, output_tokens: 0 },
-      },
-    }),
-    event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
-    event("content_block_delta", {
-      index: 0,
-      delta: { type: "text_delta", text: JSON.stringify(answer) },
-    }),
-    event("content_block_stop", { index: 0 }),
-    event("message_delta", { delta: { stop_reason: stopReason }, usage: { output_tokens: 12 } }),
-    event("message_stop", {}),
-  ].join("");
+interface Told {
+  readonly choice: string;
+  readonly confidence: number;
+}
+interface AskedQuestion {
+  readonly instructions: string;
+  readonly criteria: Readonly<Record<string, string>>;
 }
 
-function wordsOf(content: unknown): string {
-  if (typeof content === "string") return content;
-  return (content as { readonly text?: string }[]).map(({ text }) => text ?? "").join("");
+function decided({ choice, confidence }: Told, { criteria }: AskedQuestion) {
+  const likeliest = confidence / 100;
+  const others = Object.keys(criteria).filter((name) => name !== choice);
+  return {
+    type: "choice",
+    choice,
+    confidence: likeliest,
+    probabilities: {
+      [choice]: likeliest,
+      ...Object.fromEntries(others.map((name) => [name, (1 - likeliest) / others.length])),
+    },
+  };
+}
+
+function answersTo(answer: unknown, questions: Readonly<Record<string, AskedQuestion>>) {
+  const told = (answer as { readonly answers?: readonly (Told & { readonly id: string })[] })
+    ?.answers ?? [{ ...(answer as Told), id: Object.keys(questions)[0] as string }];
+  return Object.fromEntries(
+    told.map(({ id, ...one }) => [id, decided(one, questions[id] as AskedQuestion)]),
+  );
 }
 
 export async function startJudgmentService(options: {
@@ -76,9 +75,10 @@ export async function startJudgmentService(options: {
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      const questions = body.questions as Readonly<Record<string, AskedQuestion>>;
       const question = {
-        system: wordsOf(body.system),
-        data: JSON.parse(wordsOf(body.messages[0].content)) as JudgmentData,
+        system: Object.values(questions)[0]?.instructions ?? "",
+        data: body.state as JudgmentData,
       };
       asked.push(question);
       const answer = options.answer(question);
@@ -92,22 +92,27 @@ export async function startJudgmentService(options: {
         response.end(JSON.stringify({ type: "error", error: { type: "billing", message: "no" } }));
         return;
       }
-      response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(answer === DECLINES ? spoken("", "refusal") : spoken(answer));
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          model: body.model,
+          answers: answersTo(answer, questions),
+          usage: { input_tokens: 40, output_tokens: 12 },
+        }),
+      );
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
   const descriptor: ConfiguredPiModelDescriptor = {
-    ref: `magpie:${MODEL}`,
+    ref: `magpie:${CHAT_MODEL}`,
     routingClass: "primary",
     priority: 1,
     provider: "magpie",
-    model: MODEL,
+    model: CHAT_MODEL,
     version: "v1",
-    name: MODEL,
+    name: CHAT_MODEL,
     api: "openai-completions",
-    nativeApi: "anthropic-messages",
     baseUrl: `http://127.0.0.1:${port}/v1`,
     reasoning: true,
     thinkingLevels: ["low", "medium", "high"],
@@ -127,8 +132,7 @@ export async function startJudgmentService(options: {
     options.kinds.map((kind) => [
       kind,
       {
-        modelRef: `magpie:${MODEL}`,
-        reasonFirst: false,
+        modelRef: `magpie:${JUDGE}`,
         minConfidence: 800,
         timeoutMs: 5_000,
         ...options.settings,

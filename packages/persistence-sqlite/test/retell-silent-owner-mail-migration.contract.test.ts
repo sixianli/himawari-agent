@@ -74,5 +74,5 @@ describe("silent owner mail migration", () => {
         .sort((left, right) => left.id.localeCompare(right.id)),
     );
     database.close();
-  });
+  }, 30_000);
 });

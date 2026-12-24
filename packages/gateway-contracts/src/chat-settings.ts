@@ -193,6 +193,10 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     "actions.change",
     "撤回和取消是主人在“做过的事”里亲手点的；聊天里要补救就直接用对应的工具，照常走同意",
   ),
+  notSetting(
+    "skills.change",
+    "聊天里改、停用、恢复和换回技能走技能工具 skill_write；彻底删除只能由用户在技能页上点（ADR 0368 决定 9）",
+  ),
   setting(
     "sensitive.interceptions.clear",
     { type: "sensitive.interceptions.read", payload: { before: null } },

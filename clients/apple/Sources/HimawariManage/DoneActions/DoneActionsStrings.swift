@@ -165,8 +165,8 @@ extension M {
         entry.undoAction.map { doneActionDetail($0.done) } ?? doneActionState(entry)
     }
 
-    static func doneActionFactTime(_ date: Date) -> String {
-        date.formatted(.dateTime.month(.defaultDigits).day().weekday(.abbreviated).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+    static func doneActionFactTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) -> String {
+        SystemDate.dayAndTime(date, now: now, calendar: calendar, locale: locale)
     }
 
     static func doneActionFactValue(_ fact: DoneAction.Fact) -> String {

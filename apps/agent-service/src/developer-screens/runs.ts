@@ -4,6 +4,7 @@ import { causeOf } from "./causes.js";
 import {
   confirmedCosts,
   firstTextMs,
+  heldUpRuns,
   isChat,
   isHalted,
   runDurationMs,
@@ -155,6 +156,7 @@ function picked(context: ScreenContext, target: string): Chosen | null {
           "它承认漏说的",
           new Set(context.facts.usage.missed.map((entry) => entry.runId)),
         );
+      if (key === "waited") return { title: "等别的活等太久的", runs: heldUpRuns(context) };
       return key === "cutoff"
         ? {
             title: "一步卡住被打断的",

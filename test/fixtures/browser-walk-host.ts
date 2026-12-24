@@ -19,6 +19,20 @@ done
 shift
 exec "$@"`;
 
+export async function copyWalk(
+  directory: string,
+  changes: Readonly<Record<string, unknown>>,
+): Promise<string> {
+  const code = path.join(directory, "code");
+  for (const part of NEEDED)
+    await cp(path.join(REPOSITORY, part), path.join(code, part), { recursive: true });
+  const operations = path.join(code, "scripts/operations");
+  const settingsPath = path.join(operations, "browser-walk", "settings.json");
+  const settings = JSON.parse(await readFile(settingsPath, "utf8"));
+  await writeFile(settingsPath, JSON.stringify({ ...settings, ...changes }));
+  return operations;
+}
+
 export async function walkOnTheHost(options: {
   readonly directory: string;
   readonly config: object;
@@ -27,15 +41,16 @@ export async function walkOnTheHost(options: {
   readonly journal?: string;
   readonly arguments?: readonly string[];
   readonly release?: string;
+  readonly walkWithinMs?: number;
+  readonly planProviders?: readonly string[];
 }) {
   const { directory } = options;
-  const code = path.join(directory, "code");
-  for (const part of NEEDED)
-    await cp(path.join(REPOSITORY, part), path.join(code, part), { recursive: true });
-  const operations = path.join(code, "scripts/operations");
-  const settingsPath = path.join(operations, "browser-walk", "settings.json");
-  const settings = JSON.parse(await readFile(settingsPath, "utf8"));
-  await writeFile(settingsPath, JSON.stringify({ ...settings, popularList: options.popularList }));
+  const { popularList, walkWithinMs, planProviders } = options;
+  const operations = await copyWalk(directory, {
+    popularList,
+    ...(walkWithinMs ? { walkWithinMs } : {}),
+    ...(planProviders ? { planProviders } : {}),
+  });
   const serving = path.join(directory, "opt", "releases", "2026-12-22-abcdef0");
   await rm(serving, { recursive: true, force: true });
   await mkdir(path.join(serving, "bin"), { recursive: true });

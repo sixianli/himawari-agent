@@ -111,8 +111,10 @@ import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-op
 import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
 import { SqliteOwnMailboxOperations } from "./sqlite-own-mailbox-operations.ts";
+import { SqliteOwedOperations } from "./sqlite-owed-operations.ts";
 import { SqliteOwnerPreferencesOperations } from "./sqlite-owner-preferences-operations.ts";
 import { SqliteOwnerRuleOperations } from "./sqlite-owner-rule-operations.ts";
+import { SqliteOwnerSkillOperations } from "./sqlite-owner-skill-operations.ts";
 import { SqliteOwnerTimeZoneOperations } from "./sqlite-owner-time-zone-operations.ts";
 import { SqlitePairedDeviceOperations } from "./sqlite-paired-device-operations.ts";
 import { SqlitePendingAuthorizationOperations } from "./sqlite-pending-authorization-operations.ts";
@@ -387,8 +389,10 @@ export class SqliteDurableOperations {
   private readonly ownerRules: SqliteOwnerRuleOperations;
   private readonly inbox: SqliteInboxOperations;
   private readonly mainThreadReviews: SqliteMainThreadReviewOperations;
+  private readonly ownerSkills: SqliteOwnerSkillOperations;
   private readonly ownMailbox: SqliteOwnMailboxOperations;
   private readonly mailAllowance: SqliteMailAllowanceOperations;
+  private readonly owed: SqliteOwedOperations;
   private readonly projects: SqliteProjectOperations;
   private readonly projectGithub: SqliteProjectGithubOperations;
   private readonly subthreads: SqliteSubthreadOperations;
@@ -500,6 +504,7 @@ export class SqliteDurableOperations {
     this.memoryReminders = new SqliteMemoryReminderOperations(database, fail, assertDiskHeadroom);
     this.ownerRules = new SqliteOwnerRuleOperations(database, fail, assertDiskHeadroom);
     this.inbox = new SqliteInboxOperations(database, fail, assertDiskHeadroom);
+    this.ownerSkills = new SqliteOwnerSkillOperations(database, fail, assertDiskHeadroom);
     this.mainThreadReviews = new SqliteMainThreadReviewOperations(
       database,
       fail,
@@ -507,6 +512,7 @@ export class SqliteDurableOperations {
     );
     this.ownMailbox = new SqliteOwnMailboxOperations(database, fail, assertDiskHeadroom);
     this.mailAllowance = new SqliteMailAllowanceOperations(database, fail);
+    this.owed = new SqliteOwedOperations(database, fail, assertDiskHeadroom);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
     this.projectGithub = new SqliteProjectGithubOperations(database, fail, assertDiskHeadroom);
     this.subthreads = new SqliteSubthreadOperations(database, fail, assertDiskHeadroom);
@@ -766,11 +772,13 @@ export class SqliteDurableOperations {
       return this.developerMetrics.execute(operation, payload);
     if (operation.startsWith("ownerRule.")) return this.ownerRules.execute(operation, payload);
     if (operation.startsWith("inbox.")) return this.inbox.execute(operation, payload);
+    if (operation.startsWith("ownerSkill.")) return this.ownerSkills.execute(operation, payload);
     if (operation.startsWith("mailAllowance."))
       return this.mailAllowance.execute(operation, payload);
     if (operation.startsWith("ownMailbox.")) return this.ownMailbox.execute(operation, payload);
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
+    if (operation.startsWith("owed.")) return this.owed.execute(operation, payload);
     if (operation.startsWith("acceptance.")) return this.acceptance.execute(operation, payload);
     if (operation.startsWith("projectGithub."))
       return this.projectGithub.execute(operation, payload);

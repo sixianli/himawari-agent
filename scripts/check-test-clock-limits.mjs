@@ -39,6 +39,14 @@ export function clockLimits(text) {
   return [...text.matchAll(MEASURED_IN_PLACE)].length + named;
 }
 
+const SWIFT_TESTS = "clients/apple/Tests/";
+const SWIFT_AT_MOST =
+  /#(?:expect|require)\([^\n]*?(?:<=?\s*(?:Duration)?\.(?:seconds|milliseconds)\(|\btimeIntervalSince(?:Now)?\b[^\n]*?\s<=?\s)/gu;
+
+export function swiftClockLimits(text) {
+  return [...text.matchAll(SWIFT_AT_MOST)].length;
+}
+
 const COUNTED_LOOP =
   /for \(let (\w+) = 0; \1 < [\w.]+( && [^;]*)?; (?:\1 \+= 1|\1\+\+|\+\+\1)\)\s*/g;
 const TURN = /advanceTimers|setImmediate|Promise\.resolve\(\)/;
@@ -68,9 +76,11 @@ export function check(files, readSource, allowlist) {
   const sources = files
     .filter((file) => TEST_FILE.test(file) && file !== OWN_TEST)
     .map((file) => [file, readSource(file)]);
-  const found = new Map(
-    sources.map(([file, text]) => [file, clockLimits(text) + speedLimits(file, text)]),
-  );
+  const swift = files.filter((file) => file.startsWith(SWIFT_TESTS) && file.endsWith(".swift"));
+  const found = new Map([
+    ...sources.map(([file, text]) => [file, clockLimits(text) + speedLimits(file, text)]),
+    ...swift.map((file) => [file, swiftClockLimits(readSource(file))]),
+  ]);
   const problems = sources.flatMap(([file, text]) =>
     turnCountWaits(text).map((line) => `TEST_TURN_COUNT_WAIT ${file}:${line}`),
   );
@@ -87,13 +97,18 @@ export function check(files, readSource, allowlist) {
   return problems;
 }
 
-function main() {
-  const files = execFileSync("git", ["ls-files", "*.test.ts", "*.test.mts", "*.test.mjs"], {
-    cwd: root,
-    encoding: "utf8",
-  })
+export function checkedFiles() {
+  return execFileSync(
+    "git",
+    ["ls-files", "*.test.ts", "*.test.mts", "*.test.mjs", `${SWIFT_TESTS}*.swift`],
+    { cwd: root, encoding: "utf8" },
+  )
     .split("\n")
     .filter(Boolean);
+}
+
+function main() {
+  const files = checkedFiles();
   const allowlist = JSON.parse(readFileSync(path.join(root, ALLOWLIST_PATH), "utf8"));
   const problems = check(files, (file) => readFileSync(path.join(root, file), "utf8"), allowlist);
   if (problems.length > 0) {
@@ -104,7 +119,7 @@ function main() {
       );
     if (problems.some((problem) => problem.startsWith("TEST_CLOCK_LIMIT")))
       process.stderr.write(
-        `TEST_CLOCK_LIMIT_HELP 测试不许断言“某一步在几秒内做完”或“每秒至少几次”：机器一忙就误红，会把别人的 PR 踢出合并队列。要证明“没有干等”，就把那个等待设得比测试自己的时限还长，真的干等时测试自己会超时失败；或者核对只有没干等才会出现的结果；要证明“够快”，用假的时钟单独测。${ALLOWLIST_PATH} 里是还没改的旧写法，只许减少：改掉了就把数字改小或删掉那一行\n`,
+        `TEST_CLOCK_LIMIT_HELP 测试不许断言“某一步在几秒内做完”或“每秒至少几次”：机器一忙就误红，会把别人的 PR 踢出合并队列。要证明“没有干等”，就把那个等待设得比测试自己的时限还长，真的干等时测试自己会超时失败（Swift 写 @Test(.timeLimit(.minutes(1)))，照 LocationReadingTests.swift）；或者核对只有没干等才会出现的结果；要证明“够快”，用假的时钟单独测。${ALLOWLIST_PATH} 里是还没改的旧写法，只许减少：改掉了就把数字改小或删掉那一行\n`,
       );
     process.exit(1);
   }

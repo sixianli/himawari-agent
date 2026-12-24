@@ -2,8 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
 import { schemaCatalog } from "../src/schema-catalog.ts";
+import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const NOW = "2026-12-22T00:00:00.000Z";
 const directories: string[] = [];
@@ -16,9 +16,8 @@ describe("[ADR-0382] the tables behind Himawari's own mailbox", () => {
   it("deleting the owner takes the mails along but keeps the address, so nobody else gets it", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-own-mailbox-tables-"));
     directories.push(directory);
-    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
+    const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
     try {
-      applyMigrations(database, await loadBundledMigrations());
       database.exec(`
         INSERT INTO owners (id, revision) VALUES ('owner-mail', 0);
         INSERT INTO agents (id, owner_id, revision) VALUES ('agent-mail', 'owner-mail', 0);

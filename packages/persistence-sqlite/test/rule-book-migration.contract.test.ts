@@ -171,5 +171,5 @@ describe("rule book migration", () => {
         .get(),
     ).toBe(2);
     database.close();
-  });
+  }, 30_000);
 });

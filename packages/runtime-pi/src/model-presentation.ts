@@ -1,5 +1,10 @@
-import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+import { type Api, getSupportedThinkingLevels, type Model } from "@earendil-works/pi-ai";
 import type { PiModelBinding } from "./pi-runtime-adapter.js";
+
+export function leastThinkingLevel(model: Model<Api>) {
+  return getSupportedThinkingLevels(model)[0] ?? "off";
+}
+
 export function getPiModelPresentation(binding: PiModelBinding) {
   if (!binding.descriptor) throw new Error("MODEL_DESCRIPTOR_REQUIRED");
   return {

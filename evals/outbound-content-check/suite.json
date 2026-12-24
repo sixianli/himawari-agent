@@ -8,11 +8,11 @@
   "questions": ["scripts/evals/outbound-content-live.eval.ts"],
   "watch": [
     "packages/application/src/services/outbound-content.ts",
-    "scripts/evals/claude-judge.ts",
+    "scripts/evals/judge-under-test.ts",
     "packages/runtime-pi/src/pi-judge.ts",
     "packages/application/src/services/judgment-answer.ts"
   ],
-  "prompts": ["authorization.outbound-content-question", "judgment.answer"],
+  "prompts": ["authorization.outbound-content-question"],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/outbound-content-live.eval.ts",

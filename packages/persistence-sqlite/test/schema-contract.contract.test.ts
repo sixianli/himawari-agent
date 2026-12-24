@@ -97,6 +97,22 @@ describe("SQLite product schema contract", () => {
     });
   });
 
+  it("[ADR-0377] keeps the text of owed things in payloads and the ability list to names only", async () => {
+    const encryption = Object.fromEntries(
+      schemaCatalog
+        .filter(({ productPort }) => productPort === "OwedStorePort")
+        .map((entry) => [entry.table, entry.encryption]),
+    );
+    expect(encryption).toEqual({
+      abilities: "metadata_only",
+      owed_things: "metadata_only",
+      owed_changes: "payload_reference",
+      owed_requests: "metadata_only",
+      owed_asks: "metadata_only",
+      owed_reviews: "metadata_only",
+    });
+  });
+
   it("catalogues exactly the tables the migrations leave behind, so a dropped table leaves the catalogue too", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-schema-tables-"));
     temporaryDirectories.push(directory);

@@ -341,6 +341,16 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Noting something she should have said sooner",
     ja: "早く言うべきだったことを記録",
   }),
+  owed_record: entry("list-check", {
+    "zh-CN": "记下一件欠着的事",
+    en: "Noting something it still owes you",
+    ja: "できなかったことを記録",
+  }),
+  owed_update: entry("list-check", {
+    "zh-CN": "更新欠着的事",
+    en: "Updating something it still owes you",
+    ja: "できなかったことを更新",
+  }),
   scheduled_task_create: entry("calendar", {
     "zh-CN": "定一个跟进任务",
     en: "Scheduling a follow-up",
@@ -456,6 +466,55 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "读技能", en: "Reading a skill", ja: "スキルを読む" },
     plain("name", { "zh-CN": "读技能「{}」", en: "Reading skill “{}”", ja: "スキル「{}」を読む" }),
   ),
+  skill_write: {
+    ...entry(
+      "bulb",
+      { "zh-CN": "存技能", en: "Saving a skill", ja: "スキルを保存" },
+      plain("title", {
+        "zh-CN": "存技能「{}」",
+        en: "Saving skill “{}”",
+        ja: "スキル「{}」を保存",
+      }),
+    ),
+    actions: {
+      change: {
+        text: { "zh-CN": "改技能", en: "Changing a skill", ja: "スキルを変更" },
+        about: plain("name", {
+          "zh-CN": "改技能「{}」",
+          en: "Changing skill “{}”",
+          ja: "スキル「{}」を変更",
+        }),
+      },
+      disable: {
+        text: { "zh-CN": "停用技能", en: "Turning a skill off", ja: "スキルを無効化" },
+        about: plain("name", {
+          "zh-CN": "停用技能「{}」",
+          en: "Turning off skill “{}”",
+          ja: "スキル「{}」を無効化",
+        }),
+      },
+      enable: {
+        text: { "zh-CN": "启用技能", en: "Turning a skill on", ja: "スキルを有効化" },
+        about: plain("name", {
+          "zh-CN": "启用技能「{}」",
+          en: "Turning on skill “{}”",
+          ja: "スキル「{}」を有効化",
+        }),
+      },
+      restore: {
+        text: {
+          "zh-CN": "换回技能的旧版本",
+          en: "Restoring a skill version",
+          ja: "スキルの版を戻す",
+        },
+        about: plain("name", {
+          "zh-CN": "技能「{}」换回旧版本",
+          en: "Restoring skill “{}”",
+          ja: "スキル「{}」の版を戻す",
+        }),
+      },
+    },
+  },
   workspace_file_apply: entry("file-pencil", {
     "zh-CN": "把改动收进你的文件",
     en: "Applying a change to your file",

@@ -67,11 +67,11 @@ struct RoundDeletionTests {
         let store = ChatStore.demo(DemoChatFixtures.severalRounds())
         let threadId = DemoChatFixtures.osakaThreadId
         #expect(store.messages(in: threadId).count == 6)
-        await store.demoRead(DemoChatFixtures.severalRounds(revision: 4, without: [DemoChatFixtures.middleRunId]))
+        await store.demoRead(DemoChatFixtures.severalRounds(removals: 1, without: [DemoChatFixtures.middleRunId]))
         #expect(store.messages(in: threadId).map(\.messageId) == ["m1", "m2", "m5", "m6"])
         #expect(store.texts["text:m3"] == nil)
         #expect(store.texts["text:m4"] == nil)
-        await store.demoRead(DemoChatFixtures.severalRounds(revision: 5))
+        await store.demoRead(DemoChatFixtures.severalRounds(removals: 2))
         #expect(store.messages(in: threadId).count == 6)
         #expect(store.texts["text:m3"] != nil)
     }

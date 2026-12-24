@@ -44,7 +44,22 @@ function installedApp() {
   const reference = config.secretReferences?.find(({ ref }) => ref === secretRef);
   if (!appId || !reference) throw new Error("PROJECTS_GITHUB_NOT_CONFIGURED");
   const file = path.join(secretsDirectory, `${reference.ref}.${reference.version}`);
-  return { appId, key: createPrivateKey(readFileSync(file)) };
+  return { appId, key: createPrivateKey(readFileSync(file)), publicOrigin: config.publicOrigin };
+}
+
+async function forgedNotice(publicOrigin) {
+  const response = await fetch(new URL("/api/github/events", publicOrigin), {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      "content-type": "application/json",
+      "x-github-event": "pull_request",
+      "x-hub-signature-256": `sha256=${"0".repeat(64)}`,
+    },
+    body: JSON.stringify({ repository: { full_name: "octocat/Hello-World" } }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  return { exitCode: response.status, said: await response.text() };
 }
 
 async function onlyRepository(app) {
@@ -118,7 +133,7 @@ async function onComputer(script) {
 let failed = 0;
 
 async function main() {
-  const { appId, key } = installedApp();
+  const { appId, key, publicOrigin } = installedApp();
   const app = appToken({ appId, key });
   const { repository, main: defaultBranch, hidden, token } = await onlyRepository(app);
   const quiet = (text) =>
@@ -136,6 +151,12 @@ async function main() {
   const headOf = async (name) =>
     (await github(token, "GET", `/repos/${repository}/git/ref/heads/${name}`)).object.sha;
   const before = await headOf(defaultBranch);
+  const forged = await forgedNotice(publicOrigin);
+  verdict(
+    "forged_notices_arrive_and_are_refused",
+    forged.exitCode === 401 && forged.said.includes("GITHUB_SIGNATURE_INVALID"),
+    forged,
+  );
   const reviewing = answerTheExit({ repository, branchPrefix, token });
   let number;
   try {

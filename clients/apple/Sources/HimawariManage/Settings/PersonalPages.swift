@@ -73,146 +73,205 @@ struct NamePage: View {
 
 struct ModelPage: View {
     let store: PersonalStore
-    let back: () -> Void
-    @State private var modelRef: String
-    @State private var thinkingLevel: String
-    @State private var saving = false
+    @State private var query = ""
+    @State private var searching = false
     @State private var failed = false
 
-    init(store: PersonalStore, back: @escaping () -> Void) {
-        self.store = store
-        self.back = back
-        _modelRef = State(initialValue: store.savedChoice.modelRef)
-        _thinkingLevel = State(initialValue: store.savedChoice.thinkingLevel)
-    }
-
     var body: some View {
-        GroupedPage(M.modelTitle) {
+        GroupedPage(M.modelRow) {
             if let models = store.models {
-                Section {
-                    ForEach(models.usable) { model in
-                        CheckmarkRow(selected: model.ref == modelRef) {
-                            modelRef = model.ref
-                        } label: {
-                            ModelChoiceLabel(model: model)
-                        }
-                    }
-                } footer: {
-                    Text(models.options.contains { $0.priceTier != nil || $0.price != nil } ? M.modelFooter + " " + M.priceNote : M.modelFooter)
-                        .foregroundStyle(Color.hmText)
-                }
-                if let model = selected, model.thinkingLevels.count > 1 {
-                    Section {
-                        ForEach(model.thinkingLevels, id: \.self) { level in
-                            CheckmarkRow(selected: level == thinkingLevel) {
-                                thinkingLevel = level
-                            } label: {
-                                Text(M.thinkingLevel(level))
-                            }
-                        }
-                    } header: {
-                        Text(M.thinkingTitle).foregroundStyle(Color.hmText)
-                    }
-                }
-                let refused = models.refusedByProvider
-                if !refused.isEmpty {
-                    Section {
-                        ForEach(refused, id: \.provider) { group in
-                            RefusedProviderRow(provider: group.provider, models: group.models)
-                            RefusedModelsDisclosure(models: group.models)
-                        }
-                    } header: {
-                        Text(M.refusedTitle).foregroundStyle(Color.hmText)
-                    } footer: {
-                        Text(M.refusedFooter).foregroundStyle(Color.hmText)
-                    }
-                }
-            }
-        }
-        .task { await store.refreshModelList() }
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                if saving {
-                    ProgressView()
+                if words.isEmpty {
+                    thinking
+                    groups(models.usableGroups, priced: models.usable.contains { $0.price != nil })
+                    more(models)
                 } else {
-                    Button(M.done, action: save)
+                    groups(found, priced: false)
                 }
             }
         }
-        .onChange(of: store.savedChoice) { saved, fresh in
-            let shown = ModelChoice(modelRef: modelRef, thinkingLevel: thinkingLevel).following(saved: saved, fresh: fresh)
-            modelRef = shown.modelRef
-            thinkingLevel = shown.thinkingLevel
-        }
-        .onChange(of: modelRef) { _, _ in
-            if let model = selected, !model.thinkingLevels.contains(thinkingLevel) {
-                thinkingLevel = store.thinkingLevel(for: model) ?? ""
+        .overlay {
+            if !words.isEmpty, found.isEmpty {
+                ContentUnavailableView {
+                    Label(M.modelNotFound(words), systemImage: "magnifyingglass")
+                } description: {
+                    Text(M.modelNotFoundDetail).foregroundStyle(Color.hmMuted)
+                }
             }
         }
+        .searchable(text: $query, isPresented: $searching, prompt: Text(M.modelSearch))
+        .task { await store.refreshModelList() }
         .alert(M.actionFailed, isPresented: $failed) {}
     }
 
-    private var selected: ChatModel? {
-        store.models?.options.first { $0.ref == modelRef }
-    }
+    private var words: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private var changed: Bool {
-        guard let model = selected else { return false }
-        let wasSaved = store.preferences?.modelRef != nil
-        return !wasSaved || model.ref != store.chosenModel?.ref || thinkingLevel != store.thinkingLevel(for: model)
-    }
+    private var found: [ChatModels.Group] { store.models?.found(words, name: M.modelName) ?? [] }
 
-    private func save() {
-        guard !saving else { return }
-        guard let model = selected, changed else { return back() }
-        saving = true
-        Task {
-            defer { saving = false }
-            do {
-                try await store.setModel(model, thinkingLevel: thinkingLevel.isEmpty ? nil : thinkingLevel, reason: M.modelTitle)
-                back()
-            } catch {
-                failed = true
+    @ViewBuilder
+    private var thinking: some View {
+        if let model = store.model(store.choice.modelRef) {
+            Section {
+                if model.canSetThinking {
+                    Picker(selection: level) {
+                        Text(M.automatic).tag(String?.none)
+                        ForEach(model.thinkingLevels, id: \.self) { level in
+                            Text(M.thinkingLevel(level)).tag(String?.some(level))
+                        }
+                    } label: {
+                        Text(M.thinkingTitle).foregroundStyle(Color.hmText)
+                    }
+                    .pickerStyle(.menu)
+                    .tint(Color.hmMuted)
+                    .accessibilityIdentifier("model.thinking")
+                } else {
+                    LabeledContent {
+                        Text(M.thinkingFixed).foregroundStyle(Color.hmMuted)
+                    } label: {
+                        Text(M.thinkingTitle).foregroundStyle(Color.hmText)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("model.thinking.fixed")
+                }
+            } footer: {
+                Text(M.thinkingNote).foregroundStyle(Color.hmMuted)
             }
+        }
+    }
+
+    private func groups(_ groups: [ChatModels.Group], priced: Bool) -> some View {
+        ForEach(groups, id: \.provider) { group in
+            Section {
+                ForEach(group.models) { model in
+                    row(model)
+                }
+            } header: {
+                if let provider = group.provider {
+                    Text(provider).textCase(nil).foregroundStyle(Color.hmMuted)
+                }
+            } footer: {
+                if priced, group.provider == groups.last?.provider {
+                    Text(M.priceNote).foregroundStyle(Color.hmMuted)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ model: ChatModel) -> some View {
+        if model.unavailable == nil {
+            ModelRow(model: model, answeredBy: store.modelJobs?.automatic.name, selected: model.ref == store.choice.modelRef) {
+                choose(model)
+            }
+        } else {
+            RefusedModelLink(model: model)
+        }
+    }
+
+    @ViewBuilder
+    private func more(_ models: ChatModels) -> some View {
+        let refused = models.options.count - models.usable.count
+        if refused > 0 {
+            Section {
+                NavigationLink(value: HerPage.Page.refusedModels) {
+                    HerLinkLabel(title: M.refusedTitle, value: String(refused))
+                }
+                .accessibilityIdentifier("model.refused")
+            }
+        }
+        if store.modelJobs != nil {
+            Section {
+                NavigationLink(value: HerPage.Page.modelJobs) {
+                    HerLinkLabel(title: M.modelJobsTitle)
+                }
+                .accessibilityIdentifier("model.jobs")
+            }
+        }
+    }
+
+    private var level: Binding<String?> {
+        Binding {
+            store.choice.thinkingLevel
+        } set: { level in
+            save { try await store.chooseThinkingLevel(level) }
+        }
+    }
+
+    private func choose(_ model: ChatModel) {
+        query = ""
+        searching = false
+        save { try await store.choose(model) }
+    }
+
+    private func save(_ change: @escaping @MainActor () async throws -> Void) {
+        Task {
+            do { try await change() } catch { failed = true }
         }
     }
 }
 
-struct CheckmarkRow<Label: View>: View {
+struct ModelRow: View {
+    let model: ChatModel
+    let answeredBy: String?
     let selected: Bool
     let choose: () -> Void
-    @ViewBuilder let label: () -> Label
 
     var body: some View {
         Button(action: choose) {
-            HStack {
-                label()
-                Spacer(minLength: 8)
-                if selected {
-                    RowIcon(.check, statusColor: .accentColor)
+            HStack(spacing: 8) {
+                LabeledContent {
+                    value.foregroundStyle(Color.hmMuted)
+                } label: {
+                    Text(M.modelName(model)).foregroundStyle(Color.hmText)
                 }
+                RowIcon(.check, statusColor: .accentColor)
+                    .opacity(selected ? 1 : 0)
             }
             .contentShape(Rectangle())
         }
-        .foregroundStyle(.primary)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var value: some View {
+        if model.automatic == true {
+            if let answeredBy { Text(M.automaticNow(answeredBy)) }
+        } else if let price = model.price {
+            Text(M.modelPrice(price))
+                .monospacedDigit()
+                .accessibilityLabel(M.modelPriceSpoken(price))
+        }
     }
 }
 
-struct ModelChoiceLabel: View {
+struct RefusedModelLink: View {
     let model: ChatModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(M.modelName(model))
-                if let tier = model.priceTier {
-                    Text(M.priceTier(tier))
-                        .font(.caption)
-                        .foregroundStyle(Color.hmText)
-                }
+        NavigationLink(value: HerPage.Page.refusedModel(model.ref)) {
+            LabeledContent {
+                Text(M.modelRefused).foregroundStyle(Color.hmMuted)
+            } label: {
+                Text(M.modelName(model)).foregroundStyle(Color.hmMuted)
             }
-            if let detail = M.modelDetail(model) {
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("model.refused.\(model.ref)")
+    }
+}
+
+struct DetailLabel: View {
+    let title: String
+    let detail: String?
+
+    init(_ title: String, detail: String?) {
+        self.title = title
+        self.detail = detail
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            if let detail {
                 Text(detail)
                     .font(.footnote)
                     .foregroundStyle(Color.hmText)
@@ -222,62 +281,32 @@ struct ModelChoiceLabel: View {
     }
 }
 
-struct RefusedProviderRow: View {
-    let provider: String
-    let models: [ChatModel]
-
-    private var latest: ChatModel.Unavailable? {
-        models.compactMap(\.unavailable).max { ($0.foundDate ?? .distantPast) < ($1.foundDate ?? .distantPast) }
-    }
-
-    private var lastChecked: Date? {
-        models.compactMap { $0.unavailable?.checkedDate }.max()
-    }
+struct RefusedModelsPage: View {
+    let store: PersonalStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(provider).font(.headline)
-            if let refused = latest {
-                Text([M.refusalReason(refused.reason), refused.foundDate.map(M.refusedAt)].compactMap { $0 }.joined(separator: " · "))
-                    .font(.footnote)
-                    .foregroundStyle(Color.hmText)
-                if let checked = lastChecked {
-                    Text(M.lastChecked(checked))
-                        .font(.footnote)
-                        .foregroundStyle(Color.hmText)
-                }
-                if let link = refused.link {
-                    Link(M.fixAtProvider, destination: link)
-                        .padding(.top, 2)
-                } else if refused.reason == .quotaExceeded {
-                    Text(M.topUpAtProvider(provider))
-                        .font(.footnote)
-                        .foregroundStyle(Color.hmText)
-                }
-            }
-        }
-        .padding(.vertical, 4)
-    }
-}
-
-struct RefusedModelsDisclosure: View {
-    let models: [ChatModel]
-    @State private var expanded = false
-
-    var body: some View {
-        DisclosureGroup(M.refusedModels(models.count), isExpanded: $expanded) {
-            ForEach(models) { model in
-                NavigationLink(value: HerPage.Page.refusedModel(model.ref)) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(M.modelName(model)).foregroundStyle(Color.hmMuted)
-                        Text(M.refusedTitle).font(.footnote).foregroundStyle(Color.hmMuted)
+        GroupedPage(M.refusedTitle) {
+            ForEach(store.models?.refusedByProvider ?? [], id: \.provider) { group in
+                let latest = group.models.compactMap(\.unavailable).max { ($0.foundDate ?? .distantPast) < ($1.foundDate ?? .distantPast) }
+                Section {
+                    ForEach(group.models) { model in
+                        RefusedModelLink(model: model)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+                } header: {
+                    Text(group.provider).textCase(nil).foregroundStyle(Color.hmMuted)
+                } footer: {
+                    if let latest {
+                        Text(M.refusedNote(latest)).foregroundStyle(Color.hmMuted)
+                    }
                 }
-                .accessibilityIdentifier("model.refused.\(model.ref)")
+                if let link = latest?.link {
+                    Section {
+                        Link(M.fixAtProvider, destination: link)
+                    }
+                }
             }
         }
+        .task { await store.refreshModelList() }
     }
 }
 

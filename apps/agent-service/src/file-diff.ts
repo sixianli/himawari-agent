@@ -1,3 +1,4 @@
+import type { FileDiffConfiguration } from "@himawari-agent/application";
 import { diffWords, structuredPatch } from "diff";
 
 export type FileDiffLineChange = "context" | "added" | "removed";
@@ -138,4 +139,34 @@ export function lineDiff(
     afterLineCount: lineCount(after),
     hunks,
   };
+}
+
+export interface FileByteDiff extends FileLineDiff {
+  readonly kind: "lines" | "side_by_side" | "too_large" | "unavailable";
+}
+
+export async function fileByteDiff(
+  limits: FileDiffConfiguration,
+  sizes: readonly number[],
+  read: () => Promise<readonly [Uint8Array | null, Uint8Array | null]>,
+): Promise<FileByteDiff> {
+  const empty = { added: 0, removed: 0, beforeLineCount: 0, afterLineCount: 0, hunks: [] };
+  const result = (kind: FileByteDiff["kind"], lines: FileLineDiff = empty) => ({ kind, ...lines });
+  if (sizes.some((size) => size > limits.maximumBytes)) return result("too_large");
+  const [afterBytes, beforeBytes] = await read().catch(() => [null, null] as const);
+  if (afterBytes === null || beforeBytes === null) return result("unavailable");
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let afterText: string;
+  let beforeText: string;
+  try {
+    afterText = decoder.decode(afterBytes);
+    beforeText = decoder.decode(beforeBytes);
+  } catch {
+    return result("side_by_side");
+  }
+  if (afterText.includes("\0") || beforeText.includes("\0")) return result("side_by_side");
+  const lines = lineDiff(beforeText, afterText, {
+    timeoutMilliseconds: limits.timeoutMilliseconds,
+  });
+  return lines === null ? result("too_large") : result("lines", lines);
 }

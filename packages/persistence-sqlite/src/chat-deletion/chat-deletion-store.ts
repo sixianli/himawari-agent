@@ -14,7 +14,10 @@ import type {
   ComputerFileRemoval,
   ListedChatDeletion,
   PayloadRecord,
+  RemovedSkillQuotes,
+  RewrittenSkillEvidence,
   RoundScope,
+  SkillVersionEvidence,
   TrashRoundsInput,
 } from "@himawari-agent/application";
 import { createThreadId, type ProductAuthorityFence } from "@himawari-agent/domain";
@@ -43,6 +46,7 @@ import {
   type RowSelection,
   type StoredRow,
 } from "./row-bundle.ts";
+import { pointSkillEvidence, readSkillEvidence } from "./skill-evidence.ts";
 
 export class ChatDeletionError extends Error {
   readonly code: ChatDeletionErrorCode;
@@ -64,6 +68,7 @@ interface SealedRounds {
   readonly cleared: readonly DetachedReference[];
   readonly quotes: readonly DetachedReference[];
   readonly titles: readonly ChatTitle[];
+  readonly skills: readonly RemovedSkillQuotes[];
 }
 
 const DELETED_LABEL = JSON.stringify({
@@ -124,8 +129,15 @@ export class ChatDeletionStore {
         ...readMemoryEvidence(this.#database, input, scope),
         files: readFileEvidence(this.#database, input, scope),
         standing: this.#standing(scope.standingThreadIds),
+        skills: readSkillEvidence(this.#database, input, this.#saidBetween(scope).from),
       };
     })();
+  }
+
+  skillEvidence(
+    input: ChatDeletionScope & { readonly since: string | null },
+  ): readonly SkillVersionEvidence[] {
+    return readSkillEvidence(this.#database, input, input.since);
   }
 
   collect(input: CollectRoundsInput): CollectedRounds {
@@ -168,6 +180,9 @@ export class ChatDeletionStore {
       const scope = this.scope(input);
       if (scope.unfinishedRunIds.length > 0)
         throw new ChatDeletionError("CHAT_DELETION_ROUND_RUNNING");
+      const versions = readSkillEvidence(this.#database, input, this.#saidBetween(scope).from);
+      if (JSON.stringify(versions) !== JSON.stringify(input.skills.versions))
+        throw new ChatDeletionError("CHAT_DELETION_CHANGED");
       const sealed: SealedRounds = {
         version: 1,
         rows: this.#rows.collect([
@@ -189,6 +204,7 @@ export class ChatDeletionStore {
           ...this.#standingQuotes(scope.standingThreadIds),
         ],
         titles: this.#titlesFrom(scope),
+        skills: input.skills.removed,
       };
       const bundle = JSON.stringify(sealed);
       const digest = createHash("sha256")
@@ -255,6 +271,7 @@ export class ChatDeletionStore {
       this.#rows.remove(sealed.rows);
       for (const { table, key, columns } of sealed.quotes) this.#clearQuote(table, key, columns);
       for (const title of sealed.titles) this.#setTitle({ ...title, titleRef: null });
+      this.#rewriteSkillEvidence(input, input.skillEvidence);
       for (const { table, key } of sealed.cleared) this.#clear(table, key, input.emptyPayload.ref);
       for (const place of this.#places(scope))
         this.#rebuildDerived({ ...input, threadId: place.threadId }, place.sequences);
@@ -285,6 +302,7 @@ export class ChatDeletionStore {
       readonly deletionId: string;
       readonly authority: ProductAuthorityFence;
       readonly bundle: string;
+      readonly skillEvidence: readonly RewrittenSkillEvidence[];
       readonly settledAt: string;
     },
   ): ChatDeletionRecord {
@@ -312,6 +330,7 @@ export class ChatDeletionStore {
         detached: [...sealed.rows.detached, ...sealed.cleared, ...sealed.quotes],
       });
       for (const title of sealed.titles) this.#setTitle(title);
+      this.#rewriteSkillEvidence(input, input.skillEvidence);
       this.#markSources(this.#restoredMessageIds(sealed), 0);
       this.#database
         .prepare("UPDATE chat_deletion_memories SET applied_at = NULL WHERE deletion_id = ?")
@@ -571,6 +590,20 @@ export class ChatDeletionStore {
       this.#database.prepare("DELETE FROM payloads WHERE ref = ?").run(unused);
   }
 
+  #rewriteSkillEvidence(
+    scope: ChatDeletionScope,
+    rewritten: readonly RewrittenSkillEvidence[],
+  ): void {
+    const remove = this.#database.prepare("DELETE FROM payloads WHERE ref = ?");
+    for (const { payload, ...version } of rewritten) {
+      this.#addPayload(scope, payload);
+      if (!pointSkillEvidence(this.#database, version, payload.ref))
+        throw new ChatDeletionError("CHAT_DELETION_CHANGED");
+      if (!this.#stillUsed([version.evidenceRef]).has(version.evidenceRef))
+        remove.run(version.evidenceRef);
+    }
+  }
+
   #clearQuote(table: string, key: StoredRow, columns: StoredRow): void {
     const assign = Object.keys(columns).map((name) => `${quoted(name)} = NULL`);
     const match = Object.keys(key).map((name) => `${quoted(name)} = ?`);
@@ -700,7 +733,7 @@ export class ChatDeletionStore {
     ]);
     const refs = new Set([
       ...changes.map(({ contentRef }) => contentRef),
-      ...this.#payloadRefs({ version: 1, rows, cleared: [], quotes: [], titles: [] }),
+      ...this.#payloadRefs({ version: 1, rows, cleared: [], quotes: [], titles: [], skills: [] }),
     ]);
     this.#rows.remove(rows);
     this.#database
@@ -1041,7 +1074,7 @@ export class ChatDeletionStore {
     return this.#columns;
   }
 
-  #addPayload(input: ChatDeletionSelection, payload: PayloadRecord): void {
+  #addPayload(input: ChatDeletionScope, payload: PayloadRecord): void {
     this.#database
       .prepare(
         `INSERT OR IGNORE INTO payloads (

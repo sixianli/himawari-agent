@@ -847,6 +847,50 @@ it("reads", () => {
     ]);
   });
 
+  it("translates a source file again only when its text changed, however many times it runs tests (the 11 minute PR 1470 case)", async () => {
+    const { errors, seen } = await scenario(
+      (root, seen) => {
+        writeFileSync(
+          path.join(root, "vitest.workspace.ts"),
+          `import { appendFileSync } from "node:fs";
+export default {
+  plugins: [{
+    name: "count-translations",
+    enforce: "pre",
+    transform(code, id) {
+      if (id.includes("/src/")) appendFileSync(${JSON.stringify(seen)}, id.split("/").at(-1) + " " + code.trim() + "\\n");
+    },
+  }],
+  test: { include: ["**/*.test.ts"] },
+};
+`,
+        );
+        return quickTest("toBeGreaterThan(0)")();
+      },
+      {
+        existing: { "packages/a/src/same.ts": () => "export const same = 0;\n" },
+        later: {
+          "packages/a/test/y.unit.test.ts": () => `import { expect, it } from "vitest";
+import { same } from "../src/same.js";
+import { x } from "../src/x.js";
+it("adds up", () => expect(x + same).toBe(2));
+`,
+          "packages/a/test/z.unit.test.ts": () => `import { expect, it } from "vitest";
+import { same } from "../src/same.js";
+import { x } from "../src/x.js";
+it("is not negative", () => expect(x + same).toBeGreaterThan(0));
+`,
+        },
+      },
+    );
+    expect(errors).toEqual([]);
+    expect(seen.sort()).toEqual([
+      "same.ts export const same = 0;",
+      "x.ts export const x = 1;",
+      "x.ts export const x = 2;",
+    ]);
+  });
+
   it("puts a new program back as runnable as it was, so the tests that run it pass again", async () => {
     const { errors, notices } = await scenario(
       () => `import { execFileSync } from "node:child_process";

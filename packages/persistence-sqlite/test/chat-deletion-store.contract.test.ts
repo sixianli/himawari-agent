@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   NO_FILE_CHANGES,
   NO_MEMORY_CHANGES,
+  NO_SKILL_CHANGES,
   type PayloadRecord,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
@@ -20,6 +21,8 @@ const PURGE = "2026-12-29T00:00:00.000Z";
 const WORD = "zyxquartz";
 const SCOPE = { ownerId: createOwnerId("o"), agentId: createAgentId("a") };
 const WITHOUT_SCOPE = new Set([
+  "owed_changes",
+  "owed_requests",
   "conversation_items",
   "owners",
   "agents",
@@ -238,17 +241,20 @@ function trash(
     copyRefs,
     memories: NO_MEMORY_CHANGES,
     files: NO_FILE_CHANGES,
+    skills: NO_SKILL_CHANGES,
   });
   const record = store.trash({
     ...SCOPE,
     memories: NO_MEMORY_CHANGES,
     files: NO_FILE_CHANGES,
+    skills: NO_SKILL_CHANGES,
     messageIds,
     copyRefs,
     deletionId,
     digest: collected.digest,
     bundle: sealed(`bundle-${deletionId}`, collected.bundle),
     emptyPayload: sealed("deleted-content", ""),
+    skillEvidence: [],
     requestedAt: AT,
     purgeAt: PURGE,
     authority: AUTHORITY,
@@ -447,6 +453,7 @@ describe("[ADR-0375] deleting a round", () => {
       ...SCOPE,
       deletionId: record.id,
       bundle,
+      skillEvidence: [],
       authority: AUTHORITY,
       settledAt: AT,
     });
@@ -467,6 +474,7 @@ describe("[ADR-0375] deleting a round", () => {
       ...SCOPE,
       deletionId: record.id,
       bundle,
+      skillEvidence: [],
       authority: AUTHORITY,
       settledAt: AT,
     });
@@ -553,6 +561,7 @@ describe("[ADR-0375] deleting a round", () => {
       ...SCOPE,
       deletionId: "deletion-1",
       bundle,
+      skillEvidence: [],
       authority: AUTHORITY,
       settledAt: LATER,
     });
@@ -575,6 +584,7 @@ describe("[ADR-0375] deleting a round", () => {
         ...SCOPE,
         deletionId: "deletion-1",
         bundle,
+        skillEvidence: [],
         authority: AUTHORITY,
         settledAt: LATER,
       }),
@@ -588,6 +598,7 @@ describe("[ADR-0375] deleting a round", () => {
       deletionId: "deletion-1",
       authority: AUTHORITY,
       bundle,
+      skillEvidence: [],
       settledAt: LATER,
     });
     expect(
@@ -639,6 +650,7 @@ describe("[ADR-0375] deleting a round", () => {
         ...SCOPE,
         deletionId: "deletion-1",
         bundle,
+        skillEvidence: [],
         authority: AUTHORITY,
         settledAt: PURGE,
       }),
@@ -718,6 +730,7 @@ describe("[ADR-0375] deleting a round", () => {
       ...SCOPE,
       deletionId: "deletion-2",
       bundle,
+      skillEvidence: [],
       authority: AUTHORITY,
       settledAt: PURGE,
     });
@@ -748,6 +761,7 @@ describe("[ADR-0375] deleting a round", () => {
       ...SCOPE,
       deletionId: "deletion-1",
       bundle,
+      skillEvidence: [],
       authority: AUTHORITY,
       settledAt: LATER,
     });
@@ -755,6 +769,55 @@ describe("[ADR-0375] deleting a round", () => {
     trash(["message-gone-owner"], "deletion-2");
     store.purge({ ...SCOPE, deletionId: "deletion-2", settledAt: PURGE });
     expect(left()).toEqual({ messages: [], text: undefined });
+  });
+
+  it("keeps what is still owed, without the owner's words, and gives those back", () => {
+    insert("owed_things", {
+      id: "o-1",
+      status: "owed",
+      seen_seq: 0,
+      revision: 1,
+      created_at: AT,
+      updated_at: AT,
+    });
+    insert("owed_changes", {
+      owed_id: "o-1",
+      revision: 1,
+      change_key: "call:1",
+      run_id: "run-gone",
+      status: "owed",
+      content_ref: payload("p-owed", "替用户打电话订位"),
+      owner_message_id: "message-gone-owner",
+      changed_at: AT,
+    });
+    insert("owed_requests", {
+      owed_id: "o-1",
+      message_id: "message-gone-owner",
+      change_key: "call:1",
+      run_id: "run-gone",
+      recorded_at: AT,
+    });
+    const owed = () => ({
+      status: database.prepare("SELECT status FROM owed_things").pluck().get(),
+      cited: database.prepare("SELECT owner_message_id FROM owed_changes").pluck().get(),
+      asked: database.prepare("SELECT message_id FROM owed_requests").pluck().all(),
+      text: database
+        .prepare("SELECT lifecycle_state FROM payloads WHERE ref = 'p-owed'")
+        .pluck()
+        .get(),
+    });
+    const before = owed();
+    const { bundle } = trash(["message-gone-owner"]);
+    expect(owed()).toEqual({ status: "owed", cited: null, asked: [], text: "active" });
+    store.restore({
+      ...SCOPE,
+      deletionId: "deletion-1",
+      bundle,
+      skillEvidence: [],
+      authority: AUTHORITY,
+      settledAt: LATER,
+    });
+    expect(owed()).toEqual(before);
   });
 
   it("takes the whole round when only the message that brought a task's result back is chosen", () => {
@@ -810,6 +873,7 @@ describe("[ADR-0375] deleting a round", () => {
         ...SCOPE,
         memories: NO_MEMORY_CHANGES,
         files: NO_FILE_CHANGES,
+        skills: NO_SKILL_CHANGES,
         messageIds: ["message-live-owner"],
       }),
     ).toThrow("CHAT_DELETION_ROUND_RUNNING");
@@ -819,11 +883,13 @@ describe("[ADR-0375] deleting a round", () => {
         ...SCOPE,
         memories: NO_MEMORY_CHANGES,
         files: NO_FILE_CHANGES,
+        skills: NO_SKILL_CHANGES,
         messageIds: ["message-gone-owner"],
         deletionId: "stale",
         digest: "stale",
         bundle: sealed("bundle-stale", ""),
         emptyPayload: sealed("deleted-content", ""),
+        skillEvidence: [],
         requestedAt: AT,
         purgeAt: PURGE,
         authority: AUTHORITY,
@@ -838,6 +904,7 @@ describe("[ADR-0375] deleting a round", () => {
         ...SCOPE,
         memories: NO_MEMORY_CHANGES,
         files: NO_FILE_CHANGES,
+        skills: NO_SKILL_CHANGES,
         messageIds: ["message-unknown"],
       }),
     ).toThrow("CHAT_DELETION_NOT_FOUND");
@@ -886,6 +953,7 @@ function restore({ record, bundle }: ReturnType<typeof trash>) {
     ...SCOPE,
     deletionId: record.id,
     bundle,
+    skillEvidence: [],
     authority: AUTHORITY,
     settledAt: LATER,
   });
@@ -1028,5 +1096,32 @@ describe("[ADR-0375-D6] copies that later rounds made of a deleted one", () => {
     database.prepare("UPDATE runs SET status = 'completed' WHERE id = 'run-live'").run();
     database.prepare("UPDATE runs SET status = 'running' WHERE id = 'run-before'").run();
     expect(evidence("message-gone-owner")).toEqual([]);
+  });
+});
+
+describe("[ADR-0375] a skill version after the rounds it quotes are deleted", () => {
+  it("lets go of the quoted words and nothing else", () => {
+    database.exec(`
+      INSERT INTO payloads (ref, owner_id, agent_id, classification, storage_kind, ciphertext,
+        content_digest, encryption_algorithm, key_ref, lifecycle_state, created_at, content_type,
+        encryption_metadata_json)
+      SELECT 'evidence-without', owner_id, agent_id, classification, storage_kind, ciphertext,
+        content_digest, encryption_algorithm, key_ref, lifecycle_state, created_at, content_type,
+        encryption_metadata_json
+      FROM payloads LIMIT 1;
+      INSERT INTO owner_skills (id, owner_id, agent_id, name, enabled, revision, created_at, updated_at)
+      SELECT 'skill', owner_id, agent_id, 'weekly', 1, 1, created_at, created_at FROM payloads LIMIT 1;
+      INSERT INTO owner_skill_versions (skill_id, version, content_ref, digest, source,
+        evidence_ref, run_id, tool_call_id, created_at)
+      SELECT 'skill', 1, ref, '${"0".repeat(64)}', 'owner_asked', ref, 'run', 'call', created_at
+      FROM payloads WHERE ref <> 'evidence-without' LIMIT 1;`);
+    database.exec("UPDATE owner_skill_versions SET evidence_ref = 'evidence-without'");
+    expect(database.prepare("SELECT evidence_ref FROM owner_skill_versions").pluck().get()).toBe(
+      "evidence-without",
+    );
+    for (const column of ["content_ref", "digest", "run_id", "tool_call_id", "created_at"])
+      expect(() =>
+        database.exec(`UPDATE owner_skill_versions SET ${column} = 'evidence-without'`),
+      ).toThrow("OWNER_SKILL_VERSION_IMMUTABLE");
   });
 });

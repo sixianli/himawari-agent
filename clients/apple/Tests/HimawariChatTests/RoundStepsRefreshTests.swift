@@ -2,7 +2,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
-import HimawariCore
+@testable import HimawariCore
 import Testing
 @testable import HimawariChat
 
@@ -51,11 +51,11 @@ struct RoundStepsRefreshTests {
         let chat = ChatStore(api: DeviceAPI(http: http), store: MemoryLocalStore(), heartbeatSeconds: { .infinity }, onSessionInvalid: {})
         chat.details["t"] = try detail("running")
         await chat.showExecution("run:option:a", in: "t")
-        #expect(ProcessLine.steps(from: chat.executions["run:option:a"] ?? []).isEmpty)
+        #expect(ProcessStep.all(in: chat.executions["run:option:a"] ?? []).isEmpty)
         server.toolDone = true
         chat.details["t"] = try detail("completed")
         await chat.showExecution("run:option:a", in: "t")
-        #expect(ProcessLine.steps(from: chat.executions["run:option:a"] ?? []).map(\.title) == ["export_data"])
+        #expect(ProcessStep.all(in: chat.executions["run:option:a"] ?? []).map(\.title) == ["export_data"])
         let reads = server.reads
         await chat.showExecution("run:option:a", in: "t")
         #expect(server.reads == reads)

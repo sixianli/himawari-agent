@@ -26,7 +26,7 @@ export function readMemoryEvidence(
   database: Database.Database,
   scope: { readonly ownerId: string; readonly agentId: string },
   round: RoundScope,
-): Omit<ChatDeletionEvidence, "files" | "standing"> {
+): Omit<ChatDeletionEvidence, "files" | "standing" | "skills"> {
   const runs = JSON.stringify(round.runIds);
   const deletedMessageRefs = database
     .prepare(
