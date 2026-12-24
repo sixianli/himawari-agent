@@ -1,6 +1,6 @@
 #if os(macOS)
 import AppKit
-import HimawariChat
+@testable import HimawariChat
 import HimawariCore
 import HimawariDesign
 @testable import HimawariMacUI
@@ -213,24 +213,40 @@ private struct MacScreen {
         #expect(main.selection == .chat)
     }
 
-    @Test func anAnswerThatDidNotGetThroughSaysSoInTheMacChatAndTheWindowStays() async throws {
+    private func anAnswerThatDidNotGetThrough(without parts: Set<TranscriptProbe.Part>) async throws {
+        TranscriptProbe.start(without: parts)
+        defer { TranscriptProbe.start(without: []) }
+        AppKitException.tell("without \(parts)")
         let (main, server) = try mac(waiting: true)
         let screen = MacScreen(MacDemo.mainWindow(main))
         defer { screen.close() }
         try await Task.sleep(for: .seconds(2))
-        AppKitException.tell("the card has been on screen for 2 seconds")
+        AppKitException.tell("the card has been on screen for 2 seconds, scrollers=\(NSScroller.preferredScrollerStyle.rawValue)")
+        for reading in TranscriptProbe.readings.suffix(6) { AppKitException.tell("before \(reading)") }
         let before = screen.dangerPixels()
         let actions = try #require(main.app.actions)
         let waiting = try #require(actions.pending.first)
         let answered = await actions.respond(waiting, approved: true)
         AppKitException.tell("the answer did not get through, the card now has to say so")
         try await Task.sleep(for: .seconds(2))
+        for reading in TranscriptProbe.readings.suffix(12) { AppKitException.tell("after \(reading)") }
         #expect(!answered)
         #expect(server.answers == ["apr_demo_opens_site approved"])
         #expect(actions.notices[waiting.id]?.text == DeviceActionsText.notSent)
         #expect(screen.dangerPixels() > before, "the Mac chat does not say the answer never got through")
         #expect(screen.window.isVisible)
     }
+
+    @Test func anAnswerThatDidNotGetThroughSaysSoInTheMacChatAndTheWindowStays() async throws {
+        try await anAnswerThatDidNotGetThrough(without: [])
+    }
+
+    @Test func probeWithoutTheLazyStack() async throws { try await anAnswerThatDidNotGetThrough(without: [.lazyStack]) }
+    @Test func probeWithoutFollowing() async throws { try await anAnswerThatDidNotGetThrough(without: [.follow]) }
+    @Test func probeWithoutTheSizeAnchor() async throws { try await anAnswerThatDidNotGetThrough(without: [.sizeAnchor]) }
+    @Test func probeWithoutTheLegacyScroller() async throws { try await anAnswerThatDidNotGetThrough(without: [.legacyScroller]) }
+    @Test func probeWithoutTheEdgeEffect() async throws { try await anAnswerThatDidNotGetThrough(without: [.edgeEffect]) }
+    @Test func probeWithoutAnyOfThem() async throws { try await anAnswerThatDidNotGetThrough(without: Set(TranscriptProbe.Part.allCases)) }
 
     @Test func aMacChatWithNothingWaitingHasNothingToApprove() async throws {
         let (main, server) = try mac(waiting: false)
