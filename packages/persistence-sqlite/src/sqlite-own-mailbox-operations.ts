@@ -3,6 +3,7 @@ import type {
   OwnMailAddress,
   OwnMailboxStorePort,
   OwnMailFile,
+  OwnMailRead,
   OwnMailSender,
 } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
@@ -87,6 +88,8 @@ export class SqliteOwnMailboxOperations {
         return this.markRead(payload as Input<"markRead">);
       case "ownMailbox.listRead":
         return this.listRead(payload as Input<"listRead">);
+      case "ownMailbox.listReadInRuns":
+        return this.listReadInRuns(payload as Input<"listReadInRuns">);
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown mailbox operation ${operation}`);
     }
@@ -462,6 +465,22 @@ export class SqliteOwnMailboxOperations {
             this.ids(input.ids),
           ) as { readonly id: string }[]
       ).map(({ id }) => id),
+    );
+  }
+
+  private listReadInRuns(input: Input<"listReadInRuns">): readonly OwnMailRead[] {
+    if (input.runIds.length > MAX_LISTED) this.invalid("Mailbox run ids are too many");
+    const runIds = JSON.stringify(input.runIds.map((id) => this.text(id, 256, "run id")));
+    return Object.freeze(
+      this.database
+        .prepare(
+          `SELECT r.run_id AS runId, m.id AS mailId, m.sender AS sender
+           FROM own_mail_reads r JOIN own_mails m ON m.id = r.mail_id
+           WHERE m.owner_id = ? AND m.agent_id = ?
+             AND r.run_id IN (SELECT value FROM json_each(?))
+           ORDER BY r.run_id, m.received_at, m.id`,
+        )
+        .all(input.ownerId, input.agentId, runIds) as unknown as OwnMailRead[],
     );
   }
 }

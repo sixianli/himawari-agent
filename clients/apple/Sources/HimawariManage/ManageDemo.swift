@@ -467,6 +467,11 @@ private final class MailboxDemoServer {
     }
 }
 
+@MainActor
+public enum MailboxDemo {
+    public static func store() -> MailboxStore { .demo() }
+}
+
 extension MailboxStore {
     static let demoForwardedId = "mail-forwarded"
     static let demoStrangerId = "mail-stranger"

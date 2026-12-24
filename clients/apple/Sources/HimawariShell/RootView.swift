@@ -337,11 +337,13 @@ struct MainChat: View {
     @State private var files: OwnerFilesStore?
     @State private var doneActions: DoneActionsStore?
     @State private var launchAttachments: [ChatAttachment] = []
+    @State private var mailbox: MailboxStore?
 
     var body: some View {
         ChatView(store: chat, threadId: threadId, openHerPage: doors.herPage, openApprovals: doors.approvals, explainSpoken: explainSpoken, fileChanges: files.map { ChatFileChangesLink.make(store: $0, doneActions: doneActions) })
             .task {
                 if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) }
+                if mailbox == nil { mailbox = MailboxStore(api: model.api, confirmKey: model.confirmKey) }
                 if doneActions == nil { doneActions = DoneActionsStore(api: model.api, confirmKey: model.confirmKey) }
             }
             .environment(\.stillFrames, covered)
@@ -355,6 +357,7 @@ struct MainChat: View {
             .environment(\.chatApprovalRuns, Set(actions?.pending.map(\.intent.runId) ?? []))
             .environment(\.chatBrowserHandBack, browserHandBack)
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
+            .modifier(OpensLetters(mailbox: mailbox))
             .environment(\.chatOpensModels, doors.models)
             .environment(\.chatOpensDoneActions, doors.doneActions)
             .environment(\.chatAttachLimits, model.configuration?.attachments)

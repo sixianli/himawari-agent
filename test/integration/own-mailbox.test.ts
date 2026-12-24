@@ -20,6 +20,7 @@ import type {
   ProductionComputerPlaceInput,
 } from "../../apps/agent-service/src/production-computer-tools.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
+import { lettersInChatReader } from "../../apps/agent-service/src/production-letters-in-chat.ts";
 import { ProductionMailboxControl } from "../../apps/agent-service/src/production-mailbox-control.ts";
 import { ProductionOwnMailbox } from "../../apps/agent-service/src/production-own-mailbox.ts";
 import {
@@ -269,6 +270,35 @@ describe("Himawari's own mailbox", () => {
     expect(told[0]).toMatchObject({ kind: "own_mail_owner", outside: 1, fromOwner: 0 });
     expect(told[0]?.text).toContain("I agree, send it");
     expect(told[0]?.text).not.toContain("只看，不自己回信");
+  });
+
+  it("[ADR-0382] each answer says which letters she opened for it, and an answer that opened none says nothing", async () => {
+    const { mailbox, query } = await fixture();
+    await mailbox.accept({
+      to: MAIN,
+      raw: letter({ id: "one", from: "Andy <andy@gmail.com>", headers: [PASS] }),
+    });
+    await mailbox.accept({ to: MAIN, raw: letter({ id: "two" }) });
+    const ids = Object.fromEntries(
+      query("SELECT id, sender FROM own_mails").map(({ id, sender }) => [sender, id as string]),
+    ) as Record<"owner" | "other", string>;
+    await mailbox.opened("run-letter", [ids.owner]);
+    await mailbox.opened("run-both", [ids.other, ids.owner]);
+    const message = (id: string, role: string, runId: string | null) => ({ id, role, runId });
+    const letters = await lettersInChatReader(mailbox).letters({
+      messages: [
+        message("asked", "owner", "run-letter"),
+        message("first-words", "agent", "run-letter"),
+        message("answer", "agent", "run-letter"),
+        message("answer-both", "agent", "run-both"),
+        message("weather", "agent", "run-weather"),
+        message("greeting", "agent", null),
+      ] as never,
+    });
+    expect([...letters.keys()].sort()).toEqual(["answer", "answer-both"]);
+    expect(letters.get("answer")).toEqual([{ mailId: ids.owner, sender: "owner" }]);
+    expect(letters.get("answer-both")).toHaveLength(2);
+    expect(letters.get("answer-both")).toContainEqual({ mailId: ids.other, sender: "other" });
   });
 
   it("[I-261223-bvaa] a letter from the owner that ended in silence is put to her again, once", async () => {

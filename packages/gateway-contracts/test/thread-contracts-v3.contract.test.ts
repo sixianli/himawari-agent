@@ -643,6 +643,7 @@ describe("Thread Gateway v3 contracts", () => {
                   rulesUnsure: 0,
                 },
               ],
+              letters: [{ mailId: "own-mail:one", sender: "owner" }],
             },
           ],
           runs: [

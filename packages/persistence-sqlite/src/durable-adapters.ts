@@ -1259,6 +1259,7 @@ export class SqliteDurableAdapters {
       markTold: (input) => this.context.write("ownMailbox.markTold", input),
       markRead: (input) => this.context.write("ownMailbox.markRead", input),
       listRead: (input) => this.context.read("ownMailbox.listRead", input),
+      listReadInRuns: (input) => this.context.read("ownMailbox.listReadInRuns", input),
     });
   }
 

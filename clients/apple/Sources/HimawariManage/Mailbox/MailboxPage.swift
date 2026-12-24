@@ -146,30 +146,42 @@ struct MailboxListPage: View {
 
     private func row(_ mail: MailboxMail) -> some View {
         NavigationLink(value: HerPage.Page.mailboxLetter(mail.mailId)) {
-            VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                Text(mail.subject ?? M.mailboxNoSubject)
-                    .hmType(SL.rowValue)
-                    .foregroundStyle(Color.hmText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text((direction == .sent ? mail.to : M.mailboxSender(mail.sender)) + " · " + M.dayAndTime(mail.receivedAt, now: now()))
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, SL.rowTextGap)
+            MailboxMailLabel(title: mail.subject, detail: direction == .sent ? mail.to : M.mailboxSender(mail.sender), at: mail.receivedAt, now: now)
         }
         .accessibilityIdentifier("mailbox-mail-\(mail.mailId)")
+    }
+}
+
+struct MailboxMailLabel: View {
+    let title: String?
+    let detail: String
+    let at: Date
+    var now: () -> Date = Date.init
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
+            Text(title ?? M.mailboxNoSubject)
+                .hmType(SL.rowValue)
+                .foregroundStyle(Color.hmText)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(detail + " · " + M.dayAndTime(at, now: now()))
+                .hmType(DesignTokens.TypeScale.caption)
+                .foregroundStyle(Color.hmMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, SL.rowTextGap)
     }
 }
 
 struct MailboxLetterPage: View {
     let store: MailboxStore
     let mailId: String
+    var close: (() -> Void)?
     var now: () -> Date = Date.init
 
     var body: some View {
-        SettingsPage(title: title) {
+        SettingsPage(title: title, close: close) {
             switch store.letter(mailId) {
             case .loading:
                 EmptyView()

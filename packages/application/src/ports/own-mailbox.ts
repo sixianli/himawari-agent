@@ -29,6 +29,12 @@ export interface OwnMailFile {
   readonly bytes: number;
 }
 
+export interface OwnMailRead {
+  readonly runId: string;
+  readonly mailId: string;
+  readonly sender: OwnMailSender;
+}
+
 export interface OwnMailboxStorePort {
   addAddress(
     input: OwnerRuleScope & {
@@ -102,4 +108,7 @@ export interface OwnMailboxStorePort {
   listRead(
     input: OwnerRuleScope & { readonly ids: readonly string[]; readonly runId: string },
   ): Promise<readonly string[]>;
+  listReadInRuns(
+    input: OwnerRuleScope & { readonly runIds: readonly string[] },
+  ): Promise<readonly OwnMailRead[]>;
 }

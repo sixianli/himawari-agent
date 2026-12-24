@@ -50,6 +50,7 @@ enum DemoScene: String, CaseIterable {
     case chatHeldFile = "next-19-chat-held-file"
     case chatBookingCard = "next-20-chat-booking-card"
     case chatSignUpCard = "next-20-chat-sign-up-card"
+    case chatLetter = "next-20-chat-letter"
     case chatFileNote = "next-20-chat-file-note"
     case chatHandOverLive = "next-20-chat-hand-over-live"
     case chatHandOverStepMoves = "next-20-chat-hand-over-step-moves"
@@ -358,6 +359,8 @@ struct DemoSceneView: View {
             DemoBookingChat()
         case .chatSignUpCard:
             DemoBookingChat(actions: .demoSignUp(), asked: DemoChatFixtures.signUp())
+        case .chatLetter:
+            chat(DemoChatFixtures.forwardedLetter()).modifier(OpensLetters(mailbox: MailboxDemo.store()))
         case .chatFileNote:
             DemoFileNoteChat()
         case .chatHandOverLive:

@@ -508,6 +508,19 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func forwardedLetter() -> DemoChatState {
+        let start = todayAt(9, 12)
+        var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
+        reply["letters"] = [["mailId": "mail-forwarded", "sender": "owner"]]
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", at: start.addingTimeInterval(-60)), reply],
+            runs: [("run:0a", "completed")],
+            texts: ["text:m1": "一会儿转你一封信", "text:m2": "你转来的信看完了：山田的报价，星期五之前要回。"]
+        )
+        state.executions["run:0a"] = steps(runId: "run:0a", start: start)
+        return state
+    }
+
     public static func formatted() -> DemoChatState {
         let start = todayAt(14, 48)
         return osaka(

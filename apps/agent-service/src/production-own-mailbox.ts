@@ -5,6 +5,7 @@ import {
   type OwnMail,
   type OwnMailAddress,
   type OwnMailboxStorePort,
+  type OwnMailRead,
   type OwnMailSender,
   ownerLocalTimestamp,
   type PayloadProtectorPort,
@@ -287,6 +288,11 @@ export class ProductionOwnMailbox implements MailThreadReader {
     const { store, scope } = this.#options;
     const read = new Set(await store.listRead({ ...scope, ids: mailIds, runId }));
     return mailIds.filter((id) => !read.has(id));
+  }
+
+  async readInRuns(runIds: readonly string[]): Promise<readonly OwnMailRead[]> {
+    const { store, scope } = this.#options;
+    return store.listReadInRuns({ ...scope, runIds });
   }
 
   async subject(mailId: string): Promise<string | undefined> {

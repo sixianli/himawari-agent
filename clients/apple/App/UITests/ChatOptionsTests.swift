@@ -54,6 +54,21 @@ final class ChatOptionsTests: XCTestCase {
         XCTAssertEqual(plain.buttons.matching(NSPredicate(format: "label CONTAINS %@", "条记忆")).count, 0, "an answer that changed no memory shows a memory line")
     }
 
+    func testAnAnswerToAForwardedLetterOpensThatLetterAndAnOrdinaryAnswerOffersNone() {
+        let app = DemoApp.launch("next-20-chat-letter")
+        let line = app.buttons["chat.letters"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "the answer does not lead to the letter it was written from")
+        XCTAssertEqual(line.label, "你转来的信")
+        line.tap()
+        XCTAssertTrue(app.staticTexts["转发：山田的报价"].firstMatch.waitForExistence(timeout: 10), "the letter did not open")
+        app.buttons["关闭"].firstMatch.tap()
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "closing the letter did not lead back to the chat")
+        app.terminate()
+        let plain = DemoApp.launch("04-chat")
+        XCTAssertTrue(plain.staticTexts.firstMatch.waitForExistence(timeout: 10), "the ordinary chat did not show")
+        XCTAssertFalse(plain.buttons["chat.letters"].exists, "an answer written without a letter offers one")
+    }
+
     func testWaitingMailsShowACountdownAboveTheComposerAndCanBeTakenBackInPartOrOneTap() {
         let app = DemoApp.launch("next-16-chat-held")
         let bar = app.staticTexts["held-bar"]

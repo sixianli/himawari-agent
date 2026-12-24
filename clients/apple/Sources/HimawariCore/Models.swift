@@ -316,7 +316,19 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var spoken = false
     public var files: [MessageFile] = []
     public var memoryNotices: [MemoryNotice] = []
+    public var letters: [MessageLetter] = []
     public var id: String { messageId }
+}
+
+public struct MessageLetter: Codable, Sendable, Equatable, Identifiable {
+    public let mailId: String
+    public let sender: MailboxMail.Sender
+    public var id: String { mailId }
+
+    public init(mailId: String, sender: MailboxMail.Sender) {
+        self.mailId = mailId
+        self.sender = sender
+    }
 }
 
 public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
@@ -394,6 +406,7 @@ extension ThreadMessage {
         spoken = (try? container.decodeIfPresent(Bool.self, forKey: .spoken)) ?? false
         files = (try? container.decodeIfPresent([MessageFile].self, forKey: .files)) ?? []
         memoryNotices = (try? container.decodeIfPresent([MemoryNotice].self, forKey: .memoryNotices)) ?? []
+        letters = (try? container.decodeIfPresent([MessageLetter].self, forKey: .letters)) ?? []
     }
 }
 

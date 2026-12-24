@@ -599,10 +599,12 @@
         "next-20-mailbox-accounts",
         "next-20-mailbox-accounts-empty",
         "next-20-mailbox-account",
-        "next-20-her-no-mailbox"
+        "next-20-her-no-mailbox",
+        "next-20-chat-letter"
       ],
-      "checks": "写出地址，点复制变成“复制好了”，有“存进通讯录”；停用后换成“重新启用”，再点换回来；Himawari 页那一行停用时写“停用了”，没有邮箱的服务器不出现这一行；每封信写是谁来的，陌生人的信不写“你转来的”；打开转来的信能看到标题和附件名；没有信时说“还没有信”；发出的信写着写给谁，打开能看到信末那一行；信末那一行能改名字；还不能发信的邮箱不出现这两行；网站上的账号一个网站一行，关掉的写“地址关了”，点进去能关掉和重新打开那个专用地址，没注册过时说“还没有注册过网站”；每一页都在最大字号下能滑到最后一行（系统的新建联系人页要通讯录权限，还没测）",
+      "checks": "照着信写的回答下面有一行“你转来的信”，点开就是那封信，关掉回到对话，普通回答没有这一行；写出地址，点复制变成“复制好了”，有“存进通讯录”；停用后换成“重新启用”，再点换回来；Himawari 页那一行停用时写“停用了”，没有邮箱的服务器不出现这一行；每封信写是谁来的，陌生人的信不写“你转来的”；打开转来的信能看到标题和附件名；没有信时说“还没有信”；发出的信写着写给谁，打开能看到信末那一行；信末那一行能改名字；还不能发信的邮箱不出现这两行；网站上的账号一个网站一行，关掉的写“地址关了”，点进去能关掉和重新打开那个专用地址，没注册过时说“还没有注册过网站”；每一页都在最大字号下能滑到最后一行（系统的新建联系人页要通讯录权限，还没测）",
       "tests": [
+        "HimawariUITests/ChatOptionsTests/testAnAnswerToAForwardedLetterOpensThatLetterAndAnOrdinaryAnswerOffersNone",
         "HimawariUITests/SettingsPagesTests/testHimawarisMailboxShowsItsAddressCopiesItAndTurnsOffAndOnAgain",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageSaysTheMailboxIsOffAndHidesItWhereThereIsNone",
         "HimawariUITests/SettingsPagesTests/testReceivedMailSaysWhoEachIsFromAndOnlyTheOwnersIsCalledTheirs",

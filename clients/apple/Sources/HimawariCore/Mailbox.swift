@@ -67,7 +67,7 @@ public struct Mailbox: Decodable, Sendable, Equatable {
 }
 
 public struct MailboxMail: Decodable, Sendable, Equatable, Identifiable {
-    public enum Sender: String, Decodable, Sendable {
+    public enum Sender: String, Codable, Sendable {
         case owner, site, other, himawari, delivery
 
         public init(from decoder: Decoder) throws {
