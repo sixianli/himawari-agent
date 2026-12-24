@@ -44,6 +44,7 @@ export interface ProductionFileReadServices {
     intent: GovernedActionIntent,
     signal?: AbortSignal,
     display?: () => Promise<ApprovalDisplayInput>,
+    tellFirst?: () => boolean,
   ): Promise<PermissionDecision>;
   commitDispatch(permission: PermissionDecision, dispatchRef: string): Promise<void>;
   readonly approvalDisplay?: ApprovalDisplayBuilder;
@@ -62,6 +63,7 @@ export type WorkflowAuthority = {
 };
 export interface FileReadExecutionContext {
   readonly signal?: AbortSignal;
+  readonly tellFirst?: () => boolean;
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
   readonly now: () => string;

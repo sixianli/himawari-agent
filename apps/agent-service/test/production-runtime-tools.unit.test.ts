@@ -2,14 +2,17 @@ import { createHash } from "node:crypto";
 import {
   fixedTimeZone,
   type PayloadRef,
+  RESULTS_NOT_TOLD,
   type RuntimeToolInvocation,
   ToolActionRegistry,
 } from "@himawari-agent/application";
+import { OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ProductionComputerToolInput,
   ProductionComputerToolResult,
 } from "../src/production-computer-tools.js";
+import { OWNER_TELL_CAPABILITY_REF } from "../src/production-context-recall.js";
 import { ConversationToolInputError } from "../src/production-conversation-tools.js";
 import { MemoryOpenInputError } from "../src/production-memory-open.js";
 import { ReminderInputError } from "../src/production-reminder-writer.js";
@@ -73,7 +76,47 @@ describe("ProductionRuntimeTools", () => {
       "reminder_cancel",
       "tool_result_get",
       "tool_search",
+      "user_tell",
     ]);
+  });
+
+  it("[I-261223-74o2] refuses user_tell in a round whose words the owner never sees, and every other tool in a round that may only talk", async () => {
+    const f = fixture();
+    const quiet = new Set<string>();
+    const talkOnly = new Set<string>();
+    const tool = new ProductionRuntimeTools({
+      ...f.options,
+      reminders: { run: vi.fn() },
+      quietRun: (runId) => quiet.has(runId),
+      talkOnlyRun: (runId) => talkOnly.has(runId),
+    });
+    await tool.listAuthorized(invocation.runId);
+    const tell: RuntimeToolInvocation = {
+      ...invocation,
+      capabilityRef: OWNER_TELL_CAPABILITY_REF,
+      capabilityHandleRef: null,
+      arguments: { text: "前三家都没货。" },
+    };
+    const list: RuntimeToolInvocation = {
+      ...invocation,
+      capabilityRef: "reminder.list",
+      capabilityHandleRef: null,
+      arguments: {},
+    };
+    expect(await tool.preflight(list)).toMatchObject({ allowed: true });
+    expect(await tool.preflight(tell)).toMatchObject({ allowed: true });
+    quiet.add(invocation.runId);
+    expect(await tool.preflight(tell)).toMatchObject({
+      allowed: false,
+      reasonCode: "OWNER_TELL_QUIET_RUN",
+    });
+    quiet.clear();
+    talkOnly.add(invocation.runId);
+    expect(await tool.preflight(tell)).toMatchObject({ allowed: true });
+    expect(await tool.preflight(list)).toMatchObject({
+      allowed: false,
+      reasonCode: "TALK_ONLY_RUN",
+    });
   });
 
   it("does not mistake model-provided approval fields for execution authority", async () => {
@@ -408,13 +451,14 @@ it("offers reminder tools last, runs them once per call and tells the model why 
     ownerScope: { authorize: async () => OWNER_SCOPE_ALLOW },
   });
   const names = (await tools.listAuthorized(invocation.runId)).map((definition) => definition.name);
-  expect(names.slice(-6)).toEqual([
+  expect(names.slice(-7)).toEqual([
     "memory_search",
     "reminder_create",
     "reminder_list",
     "reminder_cancel",
     "tool_result_get",
     "tool_search",
+    "user_tell",
   ]);
   const again = await tools.listAuthorized(invocation.runId);
   expect(JSON.stringify(again.slice(-3))).toBe(
@@ -477,11 +521,12 @@ it("[iOS-5] offers the two perception tools last, marks outside content on read 
     >,
   });
   const definitions = await tools.listAuthorized(invocation.runId);
-  expect(definitions.map(({ name }) => name).slice(-4)).toEqual([
+  expect(definitions.map(({ name }) => name).slice(-5)).toEqual([
     "device_action",
     "perception_read",
     "tool_result_get",
     "tool_search",
+    "user_tell",
   ]);
   const base = { ...invocation, capabilityHandleRef: null };
   const read = { ...base, toolCallId: "p-read", capabilityRef: "perception.read", arguments: {} };
@@ -609,6 +654,7 @@ it("[NL-1] marks only service-process read-only tools for parallel execution", a
     ["web_fetch", "parallel"],
     ["tool_result_get", undefined],
     ["tool_search", undefined],
+    ["user_tell", undefined],
   ]);
   expect(await modes(false)).toEqual([
     ["read", "parallel"],
@@ -619,6 +665,7 @@ it("[NL-1] marks only service-process read-only tools for parallel execution", a
     ["web_fetch", undefined],
     ["tool_result_get", undefined],
     ["tool_search", undefined],
+    ["user_tell", undefined],
   ]);
 });
 
@@ -982,6 +1029,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "reminder_list",
     "rule_list",
     "tool_result_get",
+    "user_tell",
     "tool_search",
     "perception_read",
     "settings_list",
@@ -1028,7 +1076,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(50);
+  expect(builtin).toHaveLength(51);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
@@ -1206,16 +1254,17 @@ const EVERY_TOOL_NAMES = [
   "rule_revoke",
   "tool_result_get",
   "tool_search",
+  "user_tell",
   "conversation_search",
   "conversation_open",
   "memory_open",
 ];
 const EVERY_TOOL_DEFINITIONS_SHA256 =
-  "9e636983e93a86a6909353fb7a99e31a3c24dd1fc5643ad2a92aae71eaed84db";
+  "6810144306ff87948a7dd3ff01e3625510ad79a86e46fcdf76efd5740ab83a29";
 const TOOL_DEFINITIONS_BEFORE_MEMORY_OPEN_SHA256 =
-  "cc1656e5e7affd58cee58c4b7e56b8288a8a18d17b0b7747c1dd5be099b02358";
+  "8d1eed5c5c4d7ad553a74fe178782e39b7d1ca717bc935f4cdca94fe6ab982c1";
 const TOOL_DEFINITIONS_BEFORE_CONVERSATIONS_SHA256 =
-  "5d90c33e0e3ca2b77b2c5d69db4979e4e1776e99007a64bb684a983bf759e6ad";
+  "545b229f05de69e09e0f0e83d1dd5010a2dba64b185ed994041a02b9926e1253";
 
 describe("[ADR-0323] the skill tool lists and reads skills without the authorization exit", () => {
   const skillTools = (commandPath: (directory: string) => Promise<string | null>) =>
@@ -1382,4 +1431,43 @@ it("[I-261220-qou7] hands the run's stop signal to the browser tool, so stopping
   );
   expect(result).toMatchObject({ outcome: "succeeded" });
   expect(seen).toEqual([stopping.signal]);
+});
+
+it("[I-261223-74o2] refuses to wait for Face ID while there are untold results, even though the site itself is already allowed", async () => {
+  const f = fixture();
+  const waited: string[] = [];
+  const tools = new ProductionRuntimeTools({
+    ...f.options,
+    browser: {
+      run: async (call, hooks) => {
+        await hooks.authorizeSites(["shop.example.com"], async () => ({
+          displayTitle: "登录",
+          bodyPreview: "登录",
+          origin: null,
+        }));
+        hooks.tellBeforeOwnerWait();
+        waited.push(call.toolCallId);
+        return { value: { filled: ["password"] } };
+      },
+    },
+    ownerScope: { authorize: async () => OWNER_SCOPE_ALLOW },
+  });
+  await tools.listAuthorized(invocation.runId);
+  const signIn = (toolCallId: string) => ({
+    ...invocation,
+    toolCallId,
+    capabilityRef: "browser.use",
+    capabilityHandleRef: null,
+    arguments: { action: "sign_in", item: "item-1", fields: { password: "e2" }, purpose: "登录" },
+    executionDeadlineAt: "2026-09-06T00:30:00.000Z",
+  });
+  const held = await tools.execute(signIn("call:untold"), { tellFirst: true });
+  expect(held).toMatchObject({
+    outcome: "failed",
+    errorCode: RESULTS_NOT_TOLD,
+    modelContent: OWNER_TELL_FIRST.text,
+  });
+  expect(waited).toEqual([]);
+  expect(await tools.execute(signIn("call:told"))).toMatchObject({ outcome: "succeeded" });
+  expect(waited).toEqual(["call:told"]);
 });

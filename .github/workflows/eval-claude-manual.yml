@@ -16,6 +16,7 @@ on:
           - scripts/evals/proactive-live.eval.ts
           - scripts/evals/long-job-live.eval.ts
           - scripts/evals/proactive-prepare-live.eval.ts
+          - scripts/evals/tell-before-stop-live.eval.ts
           - scripts/evals/phone-call-live.eval.ts
           - scripts/evals/phone-judge-live.eval.ts
           - scripts/evals/integrity-exam.mjs

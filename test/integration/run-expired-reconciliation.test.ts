@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
-import type { RunArtifactKey } from "@himawari-agent/application";
+import type { PayloadRef, RunArtifactKey } from "@himawari-agent/application";
 import { createRunExecutionLeaseId } from "@himawari-agent/domain";
 import {
   openQualifiedDatabase,
@@ -33,6 +33,7 @@ const BUDGET_ACCOUNT_ID = `run:${RUN_ID}`;
 const ESTIMATED_COST_MICROS = 169_661;
 const TOOL_RESULT_UNKNOWN = "RUNTIME_TOOL_RESULT_UNKNOWN";
 const DEADLINE_EXCEEDED = "RUN_EXECUTION_DEADLINE_EXCEEDED";
+const WORDS_WHEN_EXPIRED = "words-when-expired" as PayloadRef;
 const EXTENDED_DEADLINE = new Date(Date.parse(T2) + 60_000).toISOString();
 const LEASE_EXPIRES_AT = new Date(Date.parse(EXTENDED_DEADLINE) + 30_000).toISOString();
 
@@ -282,6 +283,30 @@ describe.each(["worker", "direct"] as const)(
         ...opened,
         database,
         state,
+        keepWords: async () => {
+          await repository
+            .payloadStore(OWNER_ID, AGENT_ID)
+            .put({ ...frozenInput, ref: WORDS_WHEN_EXPIRED, contentType: "text/plain" });
+          database
+            .prepare(
+              `INSERT INTO turns (id, owner_id, agent_id, thread_id, session_id, run_id, turn_index)
+              SELECT 'turn-expired', owner_id, agent_id, thread_id, session_id, id, 1 FROM runs WHERE id=?`,
+            )
+            .run(RUN_ID);
+          database
+            .prepare(
+              `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+              content_ref, classification, committed_at, turn_id, run_id, message_status, internal)
+              VALUES ('asked-before-expiry', ?, ?, ?, 1, 1, 'owner', ?, 'private', ?, 'turn-expired', ?, 'committed', 0)`,
+            )
+            .run(OWNER_ID, AGENT_ID, THREAD_ID, frozenInput.ref, T1, RUN_ID);
+          database.prepare("UPDATE threads SET message_watermark=1 WHERE id=?").run(THREAD_ID);
+        },
+        agentMessages: () =>
+          all(
+            "SELECT content_ref,message_status,run_id FROM thread_messages WHERE thread_id=? AND role='agent'",
+            THREAD_ID,
+          ),
         dispatch: repository.runDispatch(...scope),
         recovery: repository.runReconciliation(...scope),
         input: (now: string) => ({
@@ -468,6 +493,30 @@ describe.each(["worker", "direct"] as const)(
         await expect(recovery.settleExpired(request)).resolves.toEqual({ settled: false });
         expect(state()).toEqual(after);
       });
+    });
+
+    it("[I-261223-74o2] keeps what an expired Run already said as a partial answer, and adds nothing when it said nothing", async () => {
+      for (const said of [true, false])
+        await withExpiredRun(
+          { diagnosticCode: DEADLINE_EXCEEDED },
+          async ({ state, recovery, input, keepWords, agentMessages }) => {
+            await keepWords();
+            const revision = state().thread?.["revision"] as number;
+            const request = {
+              ...input(T2),
+              ...(said ? { stoppedAnswerRef: WORDS_WHEN_EXPIRED } : {}),
+            };
+            await expect(recovery.settleExpired(request)).resolves.toEqual({ settled: true });
+            expect(agentMessages()).toEqual(
+              said
+                ? [{ content_ref: WORDS_WHEN_EXPIRED, message_status: "partial", run_id: RUN_ID }]
+                : [],
+            );
+            expect(state().thread).toMatchObject({ revision: revision + (said ? 2 : 1) });
+            await expect(recovery.settleExpired(request)).resolves.toEqual({ settled: false });
+            expect(agentMessages()).toHaveLength(said ? 1 : 0);
+          },
+        );
     });
 
     it("settles a deadline whose budget account already needs reconciliation", async () => {

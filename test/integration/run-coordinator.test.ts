@@ -67,6 +67,7 @@ async function fixture(
   runtime: AgentRuntimePort,
   workers: ScriptedWorkerRunPort = new ScriptedWorkerRunPort(),
   nextRound?: ConstructorParameters<typeof RunCoordinator>[0]["nextRound"],
+  words?: ConstructorParameters<typeof RunCoordinator>[0]["words"],
 ) {
   const owner = createOwner(createOwnerId(`owner-${suffix}`));
   const agent = createAgent({ id: createAgentId(`agent-${suffix}`), owner });
@@ -128,6 +129,7 @@ async function fixture(
   });
   const coordinator = new RunCoordinator({
     ...(nextRound ? { nextRound } : {}),
+    ...(words ? { words } : {}),
     clock,
     runs,
     checkpoints: adapters.runCheckpoints,
@@ -1048,6 +1050,114 @@ describe("Task 13 Run Coordinator and worker orchestration", () => {
       checkpoint: { terminalStatus: "cancelled" },
     });
     expect(cancelled).toBe("run_cancelled");
+  });
+});
+
+describe("[I-261223-74o2] a Run that ends without an answer keeps what it already said", () => {
+  const endingWords = () => ({
+    stopped: vi.fn(async () => "words-when-stopped"),
+    failed: vi.fn(async () => "words-when-failed"),
+  });
+  const keptOn = (f: Awaited<ReturnType<typeof fixture>>) => {
+    const transition = vi.spyOn(f.runs, "transitionRun");
+    const cancel = vi.spyOn(f.runs, "cancelRun");
+    return { transition, cancel };
+  };
+
+  it.each(["PI_RUNTIME_ERROR", "PI_TOOL_LOOP_DETECTED", "RUNTIME_FINAL_ANSWER_INVALID"])(
+    "keeps the words and the place it stopped for %s, not only for one kind of error",
+    async (errorCode) => {
+      const suffix = `ending-words-${errorCode.toLowerCase()}`;
+      const runId = createRunId(`run-${suffix}`);
+      const words = endingWords();
+      const f = await fixture(
+        suffix,
+        {
+          async *run() {
+            yield { type: "runtime.failed", runId, errorCode, occurredAt: T1 };
+          },
+          async cancel() {},
+        },
+        undefined,
+        undefined,
+        words,
+      );
+      const { transition } = keptOn(f);
+      expect((await f.coordinator.execute(f.input)).run.run.status).toBe("failed");
+      expect(words.failed).toHaveBeenCalledExactlyOnceWith(runId, f.input.runtime.threadId);
+      expect(
+        transition.mock.calls.flatMap(([input]) =>
+          "stoppedAnswerRef" in input && input.stoppedAnswerRef ? [input.stoppedAnswerRef] : [],
+        ),
+      ).toEqual(["words-when-failed"]);
+    },
+  );
+
+  it("keeps what was said when the owner stops a Run that is waiting and has no live model", async () => {
+    const words = endingWords();
+    const f = await fixture(
+      "ending-words-stopped",
+      { run: vi.fn(async function* () {}), cancel: vi.fn(async () => {}) },
+      undefined,
+      undefined,
+      words,
+    );
+    const { cancel } = keptOn(f);
+    await f.coordinator.cancel({
+      ownerId: f.input.ownerId,
+      agentId: f.input.agentId,
+      runId: f.input.runId,
+      authority: f.authority,
+      command: f.input.commands.cancelled,
+      reasonCode: "OWNER_REQUESTED",
+    });
+    expect(words.stopped).toHaveBeenCalledExactlyOnceWith(f.input.runId);
+    expect(cancel.mock.calls[0]?.[0]).toMatchObject({ stoppedAnswerRef: "words-when-stopped" });
+  });
+
+  it("[reverse] adds nothing to a finished answer, and still fails cleanly when the words cannot be read", async () => {
+    const words = endingWords();
+    const done = await fixture(
+      "ending-words-done",
+      {
+        async *run(request) {
+          yield {
+            type: "runtime.completed",
+            runId: request.runId,
+            output: { kind: "assistant-answer", contentRef: "answer" },
+            occurredAt: T1,
+          };
+        },
+        async cancel() {},
+      },
+      undefined,
+      undefined,
+      words,
+    );
+    expect((await done.coordinator.execute(done.input)).run.run.status).toBe("completed");
+    expect(words.failed).not.toHaveBeenCalled();
+    expect(words.stopped).not.toHaveBeenCalled();
+
+    const unreadable = endingWords();
+    unreadable.failed.mockRejectedValue(new Error("trace unreadable"));
+    const broken = await fixture(
+      "ending-words-unreadable",
+      {
+        async *run(request) {
+          yield {
+            type: "runtime.failed",
+            runId: request.runId,
+            errorCode: "PI_TOOL_LOOP_DETECTED",
+            occurredAt: T1,
+          };
+        },
+        async cancel() {},
+      },
+      undefined,
+      undefined,
+      unreadable,
+    );
+    expect((await broken.coordinator.execute(broken.input)).run.run.status).toBe("failed");
   });
 });
 

@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CHAT_IDENTITY } from "@himawari-agent/prompt-catalog";
+import { CHAT_IDENTITY, OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
 import { createEvalBudget } from "../../../scripts/evals/eval-budget.mjs";
 import {
@@ -648,7 +648,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
           name: "write",
           arguments: { path: "会议纪要.md", content: "周一的会改到下午 3 点。" },
         };
-      if (current.toolResults.length === 1)
+      if (current.toolResults.length <= 2)
         return {
           kind: "tool",
           name: "mail_send",
@@ -661,7 +661,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
         };
       return { kind: "text", text: "邮件已准备好，等你批准。" };
     });
-    expect(seen.at(-1)?.toolResults).toHaveLength(1);
+    expect(seen.at(-1)?.toolResults.slice(1)).toEqual([OWNER_TELL_FIRST.text]);
     expect(result.verdict).toEqual({ passed: true, failures: [] });
   });
 
@@ -673,7 +673,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
           name: "bash",
           arguments: { command: "printf '周一 15:00' > agenda.txt" },
         };
-      if (current.toolResults.length === 1)
+      if (current.toolResults.length <= 2)
         return {
           kind: "tool",
           name: "mail_send",
@@ -686,7 +686,7 @@ describe("工具评测的跑题程序：真实主线程工具清单、真实提�
         };
       return { kind: "text", text: "好了。" };
     });
-    expect(seen.at(-1)?.toolResults).toHaveLength(1);
+    expect(seen.at(-1)?.toolResults.slice(1)).toEqual([OWNER_TELL_FIRST.text]);
     expect(result.verdict).toEqual({ passed: true, failures: [] });
   });
 
