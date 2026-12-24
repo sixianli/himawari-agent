@@ -29,6 +29,10 @@ const cartOf = (cookie: string | undefined) => /cart=([^;]*)/.exec(cookie ?? "")
 
 beforeAll(async () => {
   pageServer = createServer((request, response) => {
+    if (computer.calls.at(-1)?.allowedDomains.length === 0) {
+      response.writeHead(403, { "x-himawari-egress-error": "EGRESS_TARGET_DENIED" }).end();
+      return;
+    }
     const url = new URL(request.url ?? "", SHOP);
     const kept = cartOf(request.headers.cookie);
     const added = url.pathname === "/add" ? url.searchParams.get("item") : null;
@@ -59,6 +63,17 @@ function inThread(threadId: string, args: Record<string, unknown>) {
 
 async function pageText(threadId: string, args: Record<string, unknown>): Promise<string> {
   return JSON.stringify((await inThread(threadId, args)).value);
+}
+
+async function openInTheOwnersBrowser(id: string) {
+  const opening = call(id, {
+    action: "open",
+    browser: "owner",
+    url: "http://owner-only.invalid/",
+  });
+  await expect(use(opening)).rejects.toBeInstanceOf(Stopped);
+  await respond(await pending(), "approved");
+  await use(opening);
 }
 
 const turnTheComputerOff = () =>
@@ -106,16 +121,24 @@ describe("what the public browser keeps", () => {
   );
 
   it(
+    "[ADR-0381] goes back to the page a conversation was on when the first thing it does is read, or look at a picture",
+    async () => {
+      await turnTheComputerOff();
+      const read = await pageText(SHOPPING, { action: "read" });
+      expect(read).toContain(`${SHOP}/checkout`);
+      expect(read).toContain("Cart: milk+eggs");
+      await pageText(SHOPPING, { action: "read" });
+      expect(computer.calls.at(-1)?.allowedDomains).toEqual([]);
+      await turnTheComputerOff();
+      expect(await pageText(SHOPPING, { action: "screenshot" })).toContain(`${SHOP}/checkout`);
+    },
+    CALL_MS,
+  );
+
+  it(
     "[ADR-0381] lists the sites it stayed on, the last one first, and not what the owner opened in their own browser",
     async () => {
-      const opening = call("call:kept:owner", {
-        action: "open",
-        browser: "owner",
-        url: "http://owner-only.invalid/",
-      });
-      await expect(use(opening)).rejects.toBeInstanceOf(Stopped);
-      await respond(await pending(), "approved");
-      await use(opening);
+      await openInTheOwnersBrowser("call:kept:owner");
       expect((await tools.keptSites()).map(({ host }) => host)).toEqual([
         "shop.invalid",
         "other-shop.invalid",
@@ -124,6 +147,21 @@ describe("what the public browser keeps", () => {
         await pageText(COOKING, { action: "open", url: "http://owner-only.invalid/cart" }),
       ).toContain("Cart: empty");
       expect((await tools.signedInSites()).map(({ host }) => host)).not.toContain("shop.invalid");
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0381] shows an empty page, not an error, when the owner's own browser is read after the computer was turned off: reading opens no site there",
+    async () => {
+      const read = (id: string) => use(call(id, { action: "read", browser: "owner" }));
+      expect(JSON.stringify((await read("call:kept:owner-before")).value)).toContain(
+        "owner-only.invalid",
+      );
+      await turnTheComputerOff();
+      for (const id of ["call:kept:owner-after", "call:kept:owner-after-again"])
+        expect((await read(id)).value).toMatchObject({ page: { url: "about:blank" } });
+      expect(computer.calls.at(-1)?.allowedDomains).toEqual([]);
     },
     CALL_MS,
   );
@@ -165,6 +203,7 @@ describe("what the public browser keeps", () => {
   it(
     "[ADR-0381] empties every site at once, and leaves the owner's own browser alone",
     async () => {
+      await openInTheOwnersBrowser("call:kept:owner-reopened");
       await inThread(SHOPPING, { action: "open", url: `${SHOP}/add?item=milk` });
       expect(await tools.clearAllKeptSites()).toEqual([]);
       expect(await tools.keptSites()).toEqual([]);

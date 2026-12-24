@@ -621,6 +621,7 @@ interface ProgramResponse {
   readonly downloads?: readonly ProgramDownload[];
   readonly data?: string;
   readonly unfinished?: string;
+  readonly notReopened?: boolean;
   readonly blockedHosts?: readonly string[];
   readonly screenshot?: { readonly mimeType: string; readonly data: string };
   readonly stepImage?: { readonly mimeType: string; readonly data: string };
@@ -1161,6 +1162,12 @@ export class ProductionBrowserTools {
         deadline,
         onMac,
       );
+      if (response.notReopened && isPublic && OFFLINE_ACTIONS.includes(action))
+        response = await this.#exec(
+          { ...request, ...limits, ...this.#limits(deadline) },
+          [ANY_PUBLIC_SITE],
+          deadline,
+        );
     } catch (error) {
       if (!linkOnly || !(error instanceof BrowserToolError) || error.code !== CLICK_NEEDS_APPROVAL)
         throw error;

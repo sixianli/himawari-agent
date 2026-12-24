@@ -1452,9 +1452,18 @@ class BrowserSession {
     this.#reopened = true;
     this.#current = request;
     const page = this.page();
-    await this.#navigate(page, request, (timeout) =>
-      page.goto(last, { waitUntil: "domcontentloaded", timeout }),
-    );
+    try {
+      await this.#navigate(page, request, (timeout) =>
+        page.goto(last, { waitUntil: "domcontentloaded", timeout }),
+      );
+    } catch (error) {
+      if (error?.code !== "BROWSER_SITE_NOT_ALLOWED") throw error;
+      await page.goto("about:blank", { timeout: request.actionTimeoutMs });
+      this.#blocked = new Set();
+      this.#deniedNavigation = null;
+      this.#reopened = false;
+      this.#lastUrl = last;
+    }
   }
 
   #sawAgain(request) {
@@ -2447,6 +2456,7 @@ class BrowserSession {
       ...(asking ? { popUp: true } : {}),
       ...(downloads.length > 0 ? { downloads } : {}),
       ...(this.#unfinished ? { unfinished: this.#unfinished } : {}),
+      ...(this.#lastUrl === null ? {} : { notReopened: true }),
       blockedHosts: [...this.#blocked].sort(),
     };
   }
