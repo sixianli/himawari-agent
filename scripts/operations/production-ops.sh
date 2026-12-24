@@ -62,7 +62,7 @@ refuse() {
   exit "${3:-64}"
 }
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -178,6 +178,8 @@ show("SENSES_SETTINGS", all("SELECT revision, disabled_senses, paused_from, paus
 show("SENSES_BY_DAY", all("SELECT local_day, device_id, type, json_extract(evidence, '$.subtype') AS subtype, capture_source, status, count(*) AS n, datetime(max(occurred_at_ms) / 1000, 'unixepoch') AS last_occurred, datetime(max(received_at_ms) / 1000, 'unixepoch') AS last_received FROM perception_records WHERE received_at_ms > ? OR occurred_at_ms > ? GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1, 3, 4", since, since));
 show("SENSES_RECEIVED_BY_HOUR", all("SELECT strftime('%Y-%m-%dT%H', received_at_ms / 1000, 'unixepoch') AS hour, device_id, count(*) AS n FROM perception_records WHERE received_at_ms > ? GROUP BY 1, 2 ORDER BY 1", since));
 show("SENSES_LAST_BY_TYPE", all("SELECT device_id, type, json_extract(evidence, '$.subtype') AS subtype, datetime(max(occurred_at_ms) / 1000, 'unixepoch') AS last_occurred, datetime(max(received_at_ms) / 1000, 'unixepoch') AS last_received, count(*) AS n FROM perception_records GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"));
+show("SENSES_HEALTH_RECORDS", all("SELECT type, count(*) AS n, sum(local_day <= date('now', '-30 days')) AS older_than_30_days, min(local_day) AS first_day, max(local_day) AS last_day FROM perception_records WHERE type LIKE 'health.%' GROUP BY 1 ORDER BY 1"));
+show("SENSES_HEALTH_FALLBACK", all("SELECT switched_on, datetime(as_of_ms / 1000, 'unixepoch') AS as_of, (SELECT count(*) FROM health_fallback_days) AS days, (SELECT min(day) FROM health_fallback_days) AS first_day, (SELECT max(day) FROM health_fallback_days) AS last_day, (SELECT count(DISTINCT kind.key) FROM health_fallback_days, json_each(figures) AS kind) AS kinds FROM health_fallback"));
 JS
     ) 2>&1 | cut -c1-20000
   else
@@ -352,6 +354,34 @@ if [[ "$action" == testflight-daily-install ]]; then
   git -C "$mirror" archive main scripts/operations/testflight-daily scripts/operations/heartbeat "scripts/delivery-mode/instances/$instance.json" 2> /dev/null | tar -x -C "$daily" 2> /dev/null || refuse TESTFLIGHT_DAILY_SCRIPT_MISSING "main in $mirror has no scripts/operations/testflight-daily or instance $instance" 70
   TESTFLIGHT_DAILY_SYSTEMCTL="$systemctl_bin" bash "$daily/scripts/operations/testflight-daily/install-testflight-daily.sh" install --instance "$daily/scripts/delivery-mode/instances/$instance.json" > /dev/null || refuse TESTFLIGHT_DAILY_INSTALL_FAILED "the GitHub token read from standard input was refused or the units could not be installed; see the TESTFLIGHT_DAILY_ line above" 70
   echo "OPS_TESTFLIGHT_DAILY_INSTALLED trigger=$("$systemctl_bin" is-active himawari-testflight-daily-trigger.timer 2>&1) verify=$("$systemctl_bin" is-active himawari-testflight-daily-verify.timer 2>&1) nightly=$("$systemctl_bin" is-active himawari-testflight-daily-nightly.timer 2>&1) audit=$("$systemctl_bin" is-active himawari-testflight-daily-audit.timer 2>&1) push=$("$systemctl_bin" is-active himawari-testflight-push.path 2>&1)"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == projects-github-key-install ]]; then
+  secrets_dir="$state_root/state/secrets"
+  key_file="$secrets_dir/projects-github.v1"
+  [[ -d "$secrets_dir" ]] || refuse PROJECTS_GITHUB_SECRETS_MISSING "$secrets_dir is not there" 70
+  incoming="$(mktemp "$secrets_dir/.incoming.XXXXXX")" || refuse PROJECTS_GITHUB_KEY_NOT_WRITTEN "$secrets_dir cannot be written" 70
+  trap 'rm -f "$incoming"' EXIT
+  head -c 4097 > "$incoming"
+  key_bits="$("$node_bin" - "$incoming" 2> /dev/null <<'JS'
+const { createPrivateKey } = require("node:crypto");
+const { readFileSync } = require("node:fs");
+const pem = readFileSync(process.argv[2]);
+const key = pem.length <= 4096 ? createPrivateKey(pem) : undefined;
+const bits = key?.asymmetricKeyType === "rsa" ? key.asymmetricKeyDetails.modulusLength : 0;
+if (bits < 2048) process.exit(1);
+console.log(bits);
+JS
+)" || refuse PROJECTS_GITHUB_KEY_INVALID "standard input is not the private key file GitHub gave for the App" 70
+  if [[ -e "$key_file" ]]; then
+    cmp -s "$incoming" "$key_file" || refuse PROJECTS_GITHUB_KEY_DIFFERS "$key_file holds another key; put a new key under a new version" 70
+    echo "OPS_PROJECTS_GITHUB_KEY state=already_there bits=$key_bits"
+  else
+    { "$chown_bin" "$service_account:$service_account" "$incoming" && chmod 600 "$incoming" && mv -n "$incoming" "$key_file"; } || refuse PROJECTS_GITHUB_KEY_NOT_WRITTEN "$key_file could not be put in place" 70
+    echo "OPS_PROJECTS_GITHUB_KEY state=installed bits=$key_bits"
+  fi
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi

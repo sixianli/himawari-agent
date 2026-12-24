@@ -86,7 +86,7 @@ export class Picture {
   #flight;
   #waiting = null;
   #last = null;
-  #scale;
+  #shape;
   #touchedAt = Number.NEGATIVE_INFINITY;
   #movedAt = Number.NEGATIVE_INFINITY;
   #sharpened = true;
@@ -98,10 +98,10 @@ export class Picture {
   #timer = null;
   #stopped = false;
 
-  constructor(cdp, { size, scale, flight, document, offer, sharp }) {
+  constructor(cdp, { size, shape, flight, document, offer, sharp }) {
     this.#cdp = cdp;
     this.#size = size;
-    this.#scale = scale;
+    this.#shape = shape;
     this.#flight = flight;
     this.#document = document;
     this.#offer = offer;
@@ -119,6 +119,8 @@ export class Picture {
 
   async resize(size) {
     this.#size = size;
+    clearTimeout(this.#timer);
+    this.#sharpened = true;
     void this.#cdp.send("Page.stopScreencast").catch(() => undefined);
     this.#waiting = null;
     this.#last = null;
@@ -174,15 +176,19 @@ export class Picture {
       turned ||
       last.scrolled !== metadata.scrollOffsetY ||
       now - this.#touchedAt < TOUCH_MOVES_PAGE_MS;
-    const resized = this.#sharpening && !turned && last.width !== Math.round(metadata.deviceWidth);
-    if (resized || (!turned && last.data === data) || (!moves && now < this.#quietUntil)) {
+    const { width, height, scale } = this.#shape();
+    const across = Math.round(metadata.deviceWidth);
+    const enlarged = scale > 1 && across > width;
+    const beingTaken = !turned && (enlarged || (this.#sharpening && last.across !== across));
+    if (beingTaken || (!turned && last.data === data) || (!moves && now < this.#quietUntil)) {
       this.#acknowledge(sessionId);
       return;
     }
     const frame = {
       data,
-      width: Math.round(metadata.deviceWidth),
-      height: Math.round(metadata.deviceHeight),
+      width,
+      height,
+      across,
       scrolled: metadata.scrollOffsetY,
       document,
     };
@@ -207,7 +213,7 @@ export class Picture {
   }
 
   #canSharpen({ width }) {
-    return this.#scale > MOVING_SCALE && this.#size.maxWidth > width * MOVING_SCALE;
+    return this.#shape().scale > MOVING_SCALE && this.#size.maxWidth > width * MOVING_SCALE;
   }
 
   #sharpenSoon() {
@@ -228,7 +234,7 @@ export class Picture {
     const taking = this.#sharp({
       format: "jpeg",
       quality,
-      width: Math.min(maxWidth, width * this.#scale),
+      width: Math.min(maxWidth, width * this.#shape().scale),
       height: maxHeight,
     }).catch(() => null);
     this.#sharpPicture = taking;

@@ -108,6 +108,7 @@ export * from "./trace-redaction.js";
 export * from "./vault-contract.js";
 export * from "./vault-service.js";
 export * from "./voice-command.js";
+export * from "./voice-sight-decision.js";
 export * from "./web-capability-service.js";
 export * from "./web-push-gate.js";
 export * from "./web-request-judgment.js";

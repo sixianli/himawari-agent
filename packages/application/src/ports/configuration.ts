@@ -445,6 +445,12 @@ export interface BrowserHandOverConfiguration {
   readonly warnSeconds: number;
 }
 
+export interface ProjectsGithubConfiguration {
+  readonly secretRef: string;
+  readonly appId: string;
+  readonly requestTimeoutSeconds: number;
+}
+
 export interface RunPolicyConfiguration {
   readonly userComputers?: UserComputersConfiguration;
   readonly browser?: BrowserConfiguration;
@@ -455,6 +461,7 @@ export interface RunPolicyConfiguration {
   readonly realEval?: RealEvalConfiguration;
   readonly importDuplicates?: ImportDuplicateTuning;
   readonly applePush?: ApplePushConfiguration;
+  readonly projectsGithub?: ProjectsGithubConfiguration;
   readonly device?: DeviceConfiguration;
   readonly homeFeed?: HomeFeedConfiguration;
   readonly searchAsk?: SearchAskConfiguration;

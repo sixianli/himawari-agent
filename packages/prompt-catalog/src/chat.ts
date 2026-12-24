@@ -258,11 +258,11 @@ export const CHAT_RUNTIME_ENVIRONMENT_HEADER = fixedPrompt({
 
 export const CHAT_RUNTIME_ENVIRONMENT_DEVICE_NOW = fixedPrompt({
   id: "chat.runtime-environment.device-now",
-  purpose: "运行环境说明：此刻的位置、电量、联网要用 device_action 现读，不翻感知历史",
+  purpose: "运行环境说明：此刻的位置、电量、联网和健康数据要用 device_action 现读，不翻感知历史",
   usedBy: ["apps/agent-service/src/production-run-policy.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "- 用户问此刻的位置、电量、联网、耳机这类“现在的状态”时，先用 device_action 的 describe 看设备支持哪些动作，有 location.current 或 device.status 就直接现读。这些不是感知记录：不要用 perception_read 去翻历史，也不要因为历史里没有记录就回答没有。",
+  text: "- 用户问此刻的位置、电量、联网、耳机这类“现在的状态”，或者问健康数据（不论哪天的）时，先用 device_action 的 describe 看设备支持哪些动作，有 location.current、device.status 或 health.read 就直接现读。这些不是感知记录：不要用 perception_read 去翻历史，也不要因为历史里没有记录就回答没有。",
 });
 
 export const CHAT_RUNTIME_ENVIRONMENT_NO_CODING = fixedPrompt({

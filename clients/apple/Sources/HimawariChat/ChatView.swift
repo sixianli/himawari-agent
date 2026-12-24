@@ -128,10 +128,7 @@ public struct ChatView: View {
             live = nil
             transcriptState.pictureOpen = false
         }
-        return Task {
-            await closing.putAway()
-            closing.close()
-        }
+        return Task { await closing.putAway() }
     }
 
     private var pageAskedFor: ProcessStep? {
@@ -345,6 +342,10 @@ public struct ChatView: View {
             composing: inputFocused && draft.hasWords,
             ownerAwaited: ownerAwaited
         )
+    }
+
+    private var avatarCargo: AvatarCargo {
+        .chat(line: store.latestProcessLine(in: threadId))
     }
 
     private var attachAction: (() -> Void)? {
@@ -565,15 +566,22 @@ public struct ChatView: View {
     private var header: some View {
         ZStack(alignment: .top) {
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-                ChatPuck(mood: avatarMood, open: openHerPage)
+                ChatPuck(mood: avatarMood, cargo: avatarCargo, open: openHerPage)
                     .background { CircleHalo(inner: puckSide / 2, outer: puckSide / 2 + DesignTokens.Chat.puckContentGap) }
-                if store.offlineShown {
-                    ConnectionCapsule.reconnecting
-                        .transition(reduceMotion ? .identity : .opacity)
-                }
-                if let work = store.shownBackgroundWork {
-                    BackgroundWorkCapsule(work: work) { backgroundOpen = true }
-                        .transition(reduceMotion ? .identity : .opacity)
+                if store.offlineShown || store.shownBackgroundWork != nil {
+                    VStack(spacing: DesignTokens.Chat.puckBannerGap) {
+                        if store.offlineShown {
+                            ConnectionCapsule.reconnecting
+                                .transition(reduceMotion ? .identity : .opacity)
+                        }
+                        if let work = store.shownBackgroundWork {
+                            BackgroundWorkCapsule(work: work) { backgroundOpen = true }
+                                .transition(reduceMotion ? .identity : .opacity)
+                        }
+                    }
+                    .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { transcriptState.pillsHeight = $0 }
+                    .transition(reduceMotion ? .identity : .opacity)
                 }
             }
         }

@@ -18,7 +18,6 @@ struct BrowserLiveCard: View {
         card(standing)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .task(id: Watching(threadId: opening.threadId, browser: opening.browser, shown: width > 0 && !paused())) {
-                model?.close()
                 guard width > 0, !paused() else { return }
                 let watched = BrowserLiveModel.preview(of: opening, keeping: model, connect: connect)
                 model = watched
@@ -27,7 +26,6 @@ struct BrowserLiveCard: View {
             .onChange(of: model?.onMac == true || !standing.isUnderWay && (model?.lacksPage == true || model?.sight?.phase == .idle)) { _, empty in
                 if empty { gone() }
             }
-            .onDisappear { model?.close() }
     }
 
     private struct Watching: Hashable {

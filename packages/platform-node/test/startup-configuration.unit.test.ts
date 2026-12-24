@@ -1724,6 +1724,36 @@ it("[P3] parses every perception setting with its default and rejects unknown or
   expect(() => parse({ episodeSilenceSeconds: 600, episodeMaximumSeconds: 300 })).toThrow();
 });
 
+it("[ADR-0366] 写项目用的 GitHub 身份只收 App ID 和登记过的私钥引用；反向：没有项目电脑、私钥直接写进来、别的用途的密钥都不收", () => {
+  const raw = config("/tmp/himawari-projects-github-config");
+  raw["secretReferences"] = [
+    ...(raw["secretReferences"] as unknown[]),
+    { ref: "apple-push-key", version: "v1", purpose: "apple-push", scope: "agent" },
+    { ref: "projects-github", version: "v1", purpose: "projects-github", scope: "agent" },
+  ];
+  const userComputers = {
+    socketPath: "/run/himawari-computers/computers.sock",
+    projectModelSocketPath: "/run/himawari/project-model.sock",
+  };
+  const parse = (projectsGithub: unknown, computers: unknown = userComputers) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, userComputers: computers, projectsGithub };
+    return parseProductConfiguration(raw, "2026-12-22T00:00:00.000Z").runPolicy?.projectsGithub;
+  };
+  const base = { secretRef: "projects-github", appId: "4242" };
+  expect(parse(base)).toEqual({ ...base, requestTimeoutSeconds: 20 });
+  expect(() => parse(base, { socketPath: userComputers.socketPath })).toThrow();
+  for (const projectsGithub of [
+    {},
+    { ...base, secretRef: "missing" },
+    { ...base, secretRef: "apple-push-key" },
+    { ...base, appId: 4242 },
+    { ...base, appId: "Iv23ct" },
+    { ...base, requestTimeoutSeconds: 0 },
+    { ...base, privateKey: "inline" },
+  ])
+    expect(() => parse(projectsGithub), JSON.stringify(projectsGithub)).toThrow();
+});
+
 it("[IOS-4] accepts Apple push only with an apple-push secret, Apple identifiers and listed topics", () => {
   const raw = config("/tmp/himawari-apple-push-config");
   const policy = {

@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import {
   chmodSync,
   cpSync,
@@ -9,6 +9,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -2560,7 +2561,11 @@ db.exec("CREATE TABLE paired_devices (id TEXT, kind TEXT, status TEXT, last_seen
 db.exec("CREATE TABLE perception_settings (revision INTEGER, disabled_senses TEXT, paused_from TEXT, paused_until TEXT, limit_overrides TEXT, updated_at TEXT)");
 db.exec("CREATE TABLE perception_records (device_id TEXT, type TEXT, capture_source TEXT, occurred_at_ms INTEGER, received_at_ms INTEGER, local_day TEXT, evidence TEXT, status TEXT)");
 db.prepare("INSERT INTO paired_devices VALUES (?, ?, ?, ?)").run("dev_phone", "iphone", "active", new Date().toISOString());
-db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run("dev_phone", "health.sample", "sensor", Date.now(), Date.now(), "2026-11-28", JSON.stringify({ subtype: "sleep", value: 420, note: "slept badly after the party" }), "active");`,
+db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run("dev_phone", "health.sample", "sensor", Date.now(), Date.now(), "2026-11-28", JSON.stringify({ subtype: "sleep", value: 420, note: "slept badly after the party" }), "active");
+db.exec("CREATE TABLE health_fallback (owner_id TEXT, agent_id TEXT, switched_on INTEGER, as_of_ms INTEGER)");
+db.exec("CREATE TABLE health_fallback_days (owner_id TEXT, agent_id TEXT, day TEXT, figures TEXT)");
+db.exec("INSERT INTO health_fallback VALUES ('o', 'a', 1, 0)");
+db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)").run(JSON.stringify({ stepCount: { value: 4242, unit: "count" } }));`,
         database,
       ],
       { encoding: "utf8" },
@@ -2582,6 +2587,11 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(opened.stdout).toContain('"type":"health.sample","subtype":"sleep"');
     expect(opened.stdout).toContain('SENSES_DEVICES [{"id":"dev_phone","kind":"iphone"');
     expect(opened.stdout).not.toContain("slept badly");
+    expect(opened.stdout).toContain('"type":"health.sample","n":1,"older_than_30_days":');
+    expect(opened.stdout).toContain(
+      '"as_of":"1970-01-01 00:00:00","days":1,"first_day":"2026-11-28"',
+    );
+    expect(opened.stdout).not.toContain("4242");
   });
 
   it("collects before it restarts and confirms the service came back", () => {
@@ -2708,6 +2718,61 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
     expect(existsSync(path.join(root, "etc/systemd/system/himawari-testflight-push.path"))).toBe(
       true,
     );
+  });
+
+  const projectKey = (bits) =>
+    generateKeyPairSync("rsa", { modulusLength: bits }).privateKey.export({
+      type: "pkcs1",
+      format: "pem",
+    });
+  const installProjectKey = (directory, input) =>
+    run(
+      "projects-github-key-install",
+      directory,
+      {
+        HIMAWARI_OPS_STATE_ROOT: directory,
+        HIMAWARI_OPS_NODE: process.execPath,
+        HIMAWARI_OPS_CHOWN: "true",
+      },
+      input,
+    ).child;
+
+  it("puts the projects GitHub App key among the secrets once, readable by the service only, and never prints it", () => {
+    const directory = temporary();
+    const secrets = path.join(directory, "state", "secrets");
+    mkdirSync(secrets, { recursive: true });
+    const key = projectKey(2048);
+    const first = installProjectKey(directory, key);
+    expect(first.stderr).toBe("");
+    expect(first.stdout).toMatch(/^OPS_PROJECTS_GITHUB_KEY state=installed bits=2048$/m);
+    const file = path.join(secrets, "projects-github.v1");
+    expect(readFileSync(file, "utf8")).toBe(key);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(installProjectKey(directory, key).stdout).toMatch(/state=already_there/);
+    const other = installProjectKey(directory, projectKey(2048));
+    expect(other.status).toBe(70);
+    expect(other.stderr).toContain("OPS_REFUSED PROJECTS_GITHUB_KEY_DIFFERS");
+    expect(readFileSync(file, "utf8")).toBe(key);
+    expect(readdirSync(secrets)).toEqual(["projects-github.v1"]);
+    expect(`${first.stdout}${other.stdout}${other.stderr}`).not.toContain("PRIVATE KEY");
+  });
+
+  it("refuses anything that is not an RSA private key for the projects GitHub App and leaves nothing behind", () => {
+    const directory = temporary();
+    const secrets = path.join(directory, "state", "secrets");
+    mkdirSync(secrets, { recursive: true });
+    for (const input of [
+      "",
+      "hunter2-not-a-key\n",
+      projectKey(1024),
+      `${projectKey(2048)}${" ".repeat(4096)}`,
+    ]) {
+      const child = installProjectKey(directory, input);
+      expect(child.status).toBe(70);
+      expect(child.stderr).toContain("OPS_REFUSED PROJECTS_GITHUB_KEY_INVALID");
+      expect(`${child.stdout}${child.stderr}`).not.toContain("hunter2");
+    }
+    expect(readdirSync(secrets)).toEqual([]);
   });
 
   it("starts the daily TestFlight trigger service on request and prints its result", () => {

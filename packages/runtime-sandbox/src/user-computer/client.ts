@@ -1,6 +1,7 @@
 import { createConnection, type Socket } from "node:net";
 import { readFirstLine } from "./door.ts";
 import type { EgressReview, EgressSubmission } from "./egress-review.ts";
+import type { GithubAccessOf } from "./github-egress.ts";
 import { eachLine } from "./line-stream.ts";
 import type { ProjectLine } from "./project-line.ts";
 import {
@@ -32,6 +33,12 @@ export type {
   EgressSubmission,
   EgressVerdict,
 } from "./egress-review.ts";
+export {
+  GITHUB_PLACEHOLDER_TOKEN,
+  type GithubAccess,
+  type GithubAccessOf,
+} from "./github-egress.ts";
+export type { GithubLine } from "./github-gate.ts";
 export {
   decodeProjectLine,
   encodeProjectLine,
@@ -92,10 +99,10 @@ export interface EgressReviewRequest {
   readonly params: { readonly ownerId: string };
 }
 
-export interface EgressReviewQuestion {
-  readonly id: number;
-  readonly submission: EgressSubmission;
-}
+export type EgressReviewQuestion = { readonly id: number } & (
+  | { readonly submission: EgressSubmission }
+  | { readonly github: ProjectLine }
+);
 
 const REVIEW_RECONNECT_MS = 1_000;
 
@@ -332,7 +339,12 @@ export class UserComputerClient
     }
   }
 
-  reviewEgress(ownerId: string, review: EgressReview, stopped: AbortSignal): void {
+  reviewEgress(
+    ownerId: string,
+    review: EgressReview,
+    stopped: AbortSignal,
+    githubAccess: GithubAccessOf = async () => null,
+  ): void {
     if (stopped.aborted) return;
     const socket = createConnection(this.socketPath);
     const closed = new AbortController();
@@ -343,18 +355,26 @@ export class UserComputerClient
       closed.abort();
       stopped.removeEventListener("abort", stop);
       if (stopped.aborted) return;
-      setTimeout(() => this.reviewEgress(ownerId, review, stopped), REVIEW_RECONNECT_MS).unref();
+      setTimeout(
+        () => this.reviewEgress(ownerId, review, stopped, githubAccess),
+        REVIEW_RECONNECT_MS,
+      ).unref();
     });
     socket.once("connect", () => {
       const request: EgressReviewRequest = { method: "review-egress", params: { ownerId } };
       socket.write(`${JSON.stringify(request)}\n`);
     });
     eachLine(socket, (line) => {
-      const { id, submission } = JSON.parse(line) as EgressReviewQuestion;
-      void review(submission, closed.signal)
-        .catch(() => ({ action: "deny", reason: "NOT_JUDGED" }) as const)
-        .then((verdict) => {
-          if (!closed.signal.aborted) socket.write(`${JSON.stringify({ id, verdict })}\n`);
+      const question = JSON.parse(line) as EgressReviewQuestion;
+      const answered: Promise<unknown> =
+        "github" in question
+          ? githubAccess(question.github, closed.signal)
+          : review(question.submission, closed.signal);
+      void answered
+        .catch(() => undefined)
+        .then((answer) => {
+          if (!closed.signal.aborted)
+            socket.write(`${JSON.stringify({ id: question.id, answer })}\n`);
         });
     });
   }

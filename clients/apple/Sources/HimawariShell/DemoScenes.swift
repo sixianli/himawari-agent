@@ -175,8 +175,9 @@ enum DemoScene: String, CaseIterable {
     case sensesDenied = "19-senses-5-denied"
     case sensesCalendarOff = "19-senses-7-calendar-off"
     case sensesHealth = "19-senses-8-health"
-    case sensesHealthSleepMissing = "19-senses-9-health-sleep-missing"
+    case sensesHealthOff = "19-senses-9-health-off"
     case sensesHealthUsed = "19-senses-10-health-used"
+    case sensesHealthPermission = "19-senses-11-health-system-prompt"
     case actionsDetail = "17-today-more-2-detail"
     case actionsDetailFace = "17-today-more-3-detail-face-id"
     case actionsApprovals = "17-today-more-1-approvals"
@@ -211,6 +212,9 @@ enum DemoScene: String, CaseIterable {
     case shareEntry = "19-senses-share-entry"
     case motionShimmer = "motion-shimmer"
     case motionSheet = "motion-sheet"
+    case motionBeeWeb = "motion-bee-web"
+    case motionBeeMail = "motion-bee-mail"
+    case motionBeeFile = "motion-bee-file"
     case motionScroll = "motion-scroll-under-glass"
     case motionBrowserOpening = "motion-browser-opening"
 
@@ -444,6 +448,12 @@ struct DemoSceneView: View {
         case .motionSheet:
             chat(DemoChatFixtures.answered())
                 .environment(\.processStepsOpenAfter, 4)
+        case .motionBeeWeb:
+            chat(DemoChatFixtures.working(with: "web_search", activity: "正在查周五的新干线", icon: "world-search"))
+        case .motionBeeMail:
+            chat(DemoChatFixtures.working(with: "mail_read", activity: "正在看订票邮件", icon: "mail"))
+        case .motionBeeFile:
+            chat(DemoChatFixtures.working(with: "edit", activity: "正在改行程表", icon: "file-pencil"))
         case .motionScroll:
             chat(DemoChatFixtures.longConversation())
                 .environment(\.transcriptScrollsToTopAfter, 4)
@@ -509,8 +519,10 @@ struct DemoSceneView: View {
             DemoSensesHost(scene: .calendarOff)
         case .sensesHealth:
             DemoSensesHost(scene: .health)
-        case .sensesHealthSleepMissing:
-            DemoSensesHost(scene: .healthSleepMissing)
+        case .sensesHealthOff:
+            DemoSensesHost(scene: .healthOff)
+        case .sensesHealthPermission:
+            DemoSensesHost(scene: .healthPermission)
         case .sensesHealthUsed:
             DemoHealthUsedHost()
         case .deletePerception:
