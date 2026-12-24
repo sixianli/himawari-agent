@@ -9,7 +9,7 @@ import {
   readEvalRounds,
   readModelExams,
 } from "../src/developer-screens/eval-rounds.js";
-import { type ModelJobCatalogEntry, ModelJobs } from "../src/model-jobs.js";
+import { examSittings, type ModelJobCatalogEntry, ModelJobs } from "../src/model-jobs.js";
 
 const MAIN = "magpie:account/main";
 const SMALL = "magpie:account/small";
@@ -29,15 +29,13 @@ function round(over: Record<string, unknown> = {}): EvalRound {
       questionsSha256: "now",
       passed: true,
       questions: [
-        { id: "q1", ok: true },
-        { id: "q2", ok: true },
+        { id: "q1", ok: true, ms: 200, usd: 0.001 },
+        { id: "q2", ok: true, ms: 400, usd: 0.001 },
       ],
       exam: {
         model: "small",
         thinkingLevel: "low",
         questionsInSet: 2,
-        medianMs: 300,
-        usdPerQuestion: 0.001,
       },
       ...over,
     }),
@@ -133,7 +131,7 @@ describe("独立小活按考试成绩换模型", () => {
   });
 
   it("只考了一半、或者题目后来改过，就还算没考过", async () => {
-    const half = round({ questions: [{ id: "q1", ok: true }] });
+    const half = round({ questions: [{ id: "q1", ok: true, ms: 1, usd: 0 }] });
     const newer = round({
       questionsSha256: "changed",
       recordedAt: "2026-12-26T01:00:00.000Z",
@@ -141,12 +139,37 @@ describe("独立小活按考试成绩换模型", () => {
         model: "not-in-the-catalog",
         thinkingLevel: null,
         questionsInSet: 2,
-        medianMs: 1,
-        usdPerQuestion: 0,
       },
     });
     for (const rounds of [[half], [round(), newer]])
       expect(await setup({ rounds }).title()).toBe(MAIN);
+  });
+
+  it("分两次考完也算考完：题合起来，用时取中位数，花费取平均，重考的题以后一次为准", () => {
+    const sat = (recordedAt: string, questions: readonly unknown[]) =>
+      round({ recordedAt, questions });
+    const sittings = examSittings(
+      "background-thread-title",
+      [
+        sat("2026-12-26T02:00:00.000Z", [{ id: "q2", ok: true, ms: 300, usd: 0.003 }]),
+        sat("2026-12-26T00:00:00.000Z", [
+          { id: "q1", ok: false, ms: 900, usd: 0.009 },
+          { id: "q2", ok: false, ms: 900, usd: 0.009 },
+        ]),
+        sat("2026-12-26T01:00:00.000Z", [{ id: "q1", ok: true, ms: 100, usd: 0.001 }]),
+      ],
+      catalog,
+    );
+    expect(sittings?.results).toEqual([
+      expect.objectContaining({
+        modelRef: SMALL,
+        questions: 2,
+        passed: 2,
+        medianMs: 200,
+        usdPerQuestion: 0.002,
+        finishedAt: "2026-12-26T01:00:00.000Z",
+      }),
+    ]);
   });
 
   it("交回来的不合格，换主对话的模型重做一次；一周两次就退回去，重新考过再换", async () => {
@@ -215,17 +238,21 @@ describe("生产机上的成绩文件", () => {
         recordedAt: "2026-12-26T00:00:00.000Z",
         questionsSha256: "now",
         passed: true,
-        questions: [{ id: "q1", ok: true }],
+        questions: [{ id: "q1", ok: true, ms: 1, usd: 0 }],
         ...over,
       });
     const exam = (model: string) => ({
-      exam: { model, thinkingLevel: null, questionsInSet: 1, medianMs: 1, usdPerQuestion: 0 },
+      exam: { model, thinkingLevel: null, questionsInSet: 1 },
     });
     await writeFile(
       file,
-      [line({}), line(exam("one")), line(exam("two")), line({ exam: { model: "broken" } })].join(
-        "\n",
-      ),
+      [
+        line({}),
+        line(exam("one")),
+        line(exam("two")),
+        line({ exam: { model: "broken" } }),
+        line({ ...exam("unmeasured"), questions: [{ id: "q1", ok: true }] }),
+      ].join("\n"),
     );
     expect((await readModelExams(file)).map((entry) => entry.exam?.model)).toEqual(["one", "two"]);
     expect((await readEvalRounds(file)).map((entry) => entry.exam)).toEqual([null]);

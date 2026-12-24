@@ -8,7 +8,7 @@ import {
   type ModelJobEventStorePort,
   stepsBackToMainModel,
 } from "@himawari-agent/application";
-import type { EvalRound } from "./developer-screens/eval-rounds.js";
+import type { EvalExam, EvalQuestion, EvalRound } from "./developer-screens/eval-rounds.js";
 
 export const MODEL_JOB_NEEDS = Object.freeze({
   "thread-title": { suite: "background-thread-title", usesTools: false, someoneWaits: false },
@@ -56,15 +56,51 @@ function ranOn(entry: ModelJobCatalogEntry, examined: string): boolean {
   return entry.model === examined || entry.model.endsWith(`/${examined}`);
 }
 
+interface Sitting {
+  readonly exam: EvalExam;
+  readonly digest: string;
+  readonly answers: ReadonlyMap<string, EvalQuestion & { readonly answeredAt: string }>;
+}
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((one, other) => one - other);
+  const middle = Math.floor(sorted.length / 2);
+  const upper = sorted[middle] ?? 0;
+  return sorted.length % 2 === 1 ? upper : ((sorted[middle - 1] ?? upper) + upper) / 2;
+}
+
+function earliest(times: readonly string[]): string {
+  return [...times].sort((one, other) => Date.parse(one) - Date.parse(other))[0] ?? "";
+}
+
+function sittingsOf(rounds: readonly EvalRound[]): readonly Sitting[] {
+  const sittings = new Map<string, Sitting>();
+  for (const { exam, questions, questionsSha256, recordedAt } of rounds) {
+    if (exam === null || questions === null) continue;
+    const key = JSON.stringify([questionsSha256, exam.model, exam.thinkingLevel]);
+    sittings.set(key, {
+      exam,
+      digest: questionsSha256,
+      answers: new Map([
+        ...(sittings.get(key)?.answers ?? []),
+        ...questions.map(
+          (question) => [question.id, { ...question, answeredAt: recordedAt }] as const,
+        ),
+      ]),
+    });
+  }
+  return [...sittings.values()];
+}
+
 export function examSittings(
   suite: string,
   rounds: readonly EvalRound[],
   catalog: readonly ModelJobCatalogEntry[],
 ): { readonly exam: ExamRequirement; readonly results: readonly ExamResult[] } | null {
-  const sittings = rounds
-    .filter((round) => round.suite === suite && round.exam !== null && round.questions !== null)
+  const sat = rounds
+    .filter((round) => round.suite === suite && round.exam !== null)
     .sort((one, other) => Date.parse(one.recordedAt) - Date.parse(other.recordedAt));
-  const newest = sittings.at(-1);
+  const newest = sat.at(-1);
   if (!newest?.exam) return null;
   return {
     exam: {
@@ -72,23 +108,23 @@ export function examSittings(
       questionSetDigest: newest.questionsSha256,
       questions: newest.exam.questionsInSet,
     },
-    results: sittings.flatMap(({ exam, questions, questionsSha256, recordedAt }) =>
-      exam === null || questions === null
-        ? []
-        : catalog
-            .filter((entry) => ranOn(entry, exam.model))
-            .map(({ ref }) => ({
-              questionSet: suite,
-              questionSetDigest: questionsSha256,
-              modelRef: ref,
-              thinkingLevel: exam.thinkingLevel,
-              questions: questions.length,
-              passed: questions.filter(({ ok }) => ok).length,
-              medianMs: exam.medianMs,
-              usdPerQuestion: exam.usdPerQuestion,
-              finishedAt: recordedAt,
-            })),
-    ),
+    results: sittingsOf(sat).flatMap(({ exam, digest, answers }) => {
+      const answered = [...answers.values()];
+      return catalog
+        .filter((entry) => ranOn(entry, exam.model))
+        .map(({ ref }) => ({
+          questionSet: suite,
+          questionSetDigest: digest,
+          modelRef: ref,
+          thinkingLevel: exam.thinkingLevel,
+          questions: answered.length,
+          passed: answered.filter(({ ok }) => ok).length,
+          medianMs: median(answered.map(({ ms }) => ms ?? 0)),
+          usdPerQuestion:
+            answered.reduce((sum, { usd }) => sum + (usd ?? 0), 0) / Math.max(1, answered.length),
+          finishedAt: earliest(answered.map(({ answeredAt }) => answeredAt)),
+        }));
+    }),
   };
 }
 

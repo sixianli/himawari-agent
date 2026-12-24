@@ -9,14 +9,14 @@ export interface EvalQuestion {
   readonly title: string | null;
   readonly reason: string | null;
   readonly kind: EvalQuestionKind | null;
+  readonly ms: number | null;
+  readonly usd: number | null;
 }
 
 export interface EvalExam {
   readonly model: string;
   readonly thinkingLevel: string | null;
   readonly questionsInSet: number;
-  readonly medianMs: number;
-  readonly usdPerQuestion: number;
 }
 
 export interface EvalRound {
@@ -49,6 +49,8 @@ function question(value: unknown): EvalQuestion | null {
     title: text(entry["title"]),
     reason: text(entry["reason"]),
     kind: EVAL_QUESTION_KINDS.find((kind) => kind === entry["kind"]) ?? null,
+    ms: measured(entry["ms"]) ? entry["ms"] : null,
+    usd: measured(entry["usd"]) ? entry["usd"] : null,
   };
 }
 
@@ -60,21 +62,12 @@ function examOf(value: unknown): EvalExam | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
   const entry = value as Record<string, unknown>;
   const model = text(entry["model"]);
-  const { questionsInSet, medianMs, usdPerQuestion } = entry;
-  if (
-    model === null ||
-    !measured(questionsInSet) ||
-    questionsInSet === 0 ||
-    !measured(medianMs) ||
-    !measured(usdPerQuestion)
-  )
-    return null;
+  const { questionsInSet } = entry;
+  if (model === null || !measured(questionsInSet) || questionsInSet === 0) return null;
   return {
     model,
     thinkingLevel: text(entry["thinkingLevel"]),
     questionsInSet,
-    medianMs,
-    usdPerQuestion,
   };
 }
 
@@ -110,7 +103,11 @@ export function parseEvalRound(line: string): EvalRound | null {
     ? round["questions"].map(question).filter((entry): entry is EvalQuestion => entry !== null)
     : null;
   const exam = examOf(round["exam"]);
-  if (round["exam"] !== undefined && exam === null) return null;
+  if (
+    round["exam"] !== undefined &&
+    (exam === null || !questions?.every(({ ms, usd }) => ms !== null && usd !== null))
+  )
+    return null;
   return {
     suite,
     title: text(round["title"]),
