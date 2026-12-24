@@ -76,6 +76,10 @@ export interface PortableTextDependencies {
   readonly protector: PayloadProtectorPort;
 }
 
+export interface ExportTextDependencies {
+  readonly protector: Pick<PayloadProtectorPort, "unprotect">;
+}
+
 export const DATA_EXPORT_ERROR_CODES = Object.freeze({
   EVIDENCE_REQUIRES_SEAL: "DATA_EXPORT_EVIDENCE_REQUIRES_SEAL",
   PAYLOAD_UNAVAILABLE: "DATA_EXPORT_PAYLOAD_UNAVAILABLE",

@@ -276,7 +276,9 @@ struct YourDataPage: View {
                 NavigationLink(value: HerPage.Page.importData) {
                     HerLinkLabel(title: M.importGroup)
                 }
-                if let openDeletion {
+            }
+            if let openDeletion {
+                Section {
                     Button(action: openDeletion) {
                         HerActionLabel(title: M.deleteRecords)
                     }

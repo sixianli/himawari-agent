@@ -5,6 +5,7 @@ public struct HimawariPush: Sendable, Equatable {
     public static let plainCategory = "himawari.plain"
     public static let approvalKind = "approval"
     public static let deviceSignedInKind = "device_signed_in"
+    public static let dataExportKind = "data_export"
     public static let agentGrantKind = "mcp_grant"
     public static let vaultApprovalKind = "vault_approval"
     public static let vaultCodeKind = "vault_code"

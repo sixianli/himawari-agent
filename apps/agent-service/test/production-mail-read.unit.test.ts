@@ -1,5 +1,9 @@
-import type { ProactiveMail, RuntimeToolInvocation } from "@himawari-agent/application";
-import { fixedTimeZone } from "@himawari-agent/application";
+import type {
+  OwnerTimeZoneReader,
+  ProactiveMail,
+  RuntimeToolInvocation,
+} from "@himawari-agent/application";
+import { fixedTimeZone, OwnerTimeZoneBook } from "@himawari-agent/application";
 import { describe, expect, it } from "vitest";
 import {
   MailReadInputError,
@@ -59,7 +63,7 @@ const found = (
 const reading = (
   result: MailThreadRead,
   searchResult: MailSearch = found([]),
-  timeZone = "UTC",
+  timeZone: OwnerTimeZoneReader | string = "UTC",
 ) => {
   const asked: string[] = [];
   const searched: {
@@ -84,7 +88,7 @@ const reading = (
         return searchResult;
       },
     }),
-    fixedTimeZone(timeZone),
+    typeof timeZone === "string" ? fixedTimeZone(timeZone) : timeZone,
   );
   return { tool, asked, searched };
 };
@@ -238,6 +242,33 @@ describe("mail_read reads one whole mail thread for her", () => {
       ["testflight-493", "2026-12-15T01:45:49+09:00"],
       ["github", "2026-12-14T21:36:59+09:00"],
     ]);
+  });
+
+  it("[ADR-0335] says the owner's time zone is not known yet in both the search and the thread result, instead of naming UTC as theirs", async () => {
+    const zone = await OwnerTimeZoneBook.open({
+      store: {
+        changes: async () => [],
+        report: async () => ({ change: null, previous: null }),
+      },
+      scope: { ownerId: "owner", agentId: "agent" },
+    });
+    const { tool } = reading(
+      {
+        kind: "thread",
+        account: "andy@gmail.com",
+        mails: [mail("m-1", "2026-12-15T00:07:53.000Z")],
+      },
+      found([mail("m-1", "2026-12-15T00:07:53.000Z")]),
+      zone,
+    );
+    for (const args of [{ query: "in:inbox" }, { threadId: "thread-1" }]) {
+      const result = (await tool.run(call(args))) as {
+        timeZone: string;
+        mails: { receivedAt: string }[];
+      };
+      expect(result.timeZone).toBe("还不知道，这里的时间都按 UTC 给");
+      expect(result.mails[0]?.receivedAt).toBe("2026-12-15T00:07:53+00:00");
+    }
   });
 
   it("[I-261215-gshp] turns a time window in the owner's local time into exact Gmail seconds, never a date Gmail reads as Pacific time", async () => {

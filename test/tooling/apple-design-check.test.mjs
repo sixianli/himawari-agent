@@ -14,6 +14,7 @@ import {
   findDrillInViolations,
   findEmptyStateViolations,
   findEndlessPictures,
+  findReturningScrollers,
   findFontViolations,
   findForgetfulSwitches,
   findMainThreadReads,
@@ -25,6 +26,7 @@ import {
   findStructureViolations,
   findSwallowedFailures,
   findThemeViolations,
+  findUncappedLoops,
   findViolations,
   findWebViolations,
   findWordlessFailures,
@@ -993,6 +995,30 @@ it("catches chat pictures that stay in memory for as long as the app runs", () =
   expect(findEndlessPictures(fixed, file)).toEqual([]);
 });
 
+it("catches a hidden scroller that a mouse brings back next to lazy rows", () => {
+  const file = "Sources/HimawariChat/ChatTranscript.swift";
+  const shipped = `        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) { rows }
+        }
+        .scrollIndicators(.hidden)
+        ScrollView(.vertical, showsIndicators: false) { other }`;
+  expect(findReturningScrollers(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["scroller-comes-back", 4],
+    ["scroller-comes-back", 5],
+  ]);
+  expect(
+    findReturningScrollers(
+      shipped.replace("(.hidden)", "(.never)").split("\n").slice(0, 4).join("\n"),
+      file,
+    ),
+  ).toEqual([]);
+  const fixedRows = `        ScrollView {
+            VStack(spacing: 0) { rows }
+        }
+        .scrollIndicators(.hidden)`;
+  expect(findReturningScrollers(fixedRows, file)).toEqual([]);
+});
+
 it("catches a notice that the second tap puts away at once", () => {
   const file = "Sources/HimawariChat/ChatView.swift";
   const shipped = `            .task(id: copiedCount) {
@@ -1021,6 +1047,25 @@ it("catches a notice that the second tap puts away at once", () => {
                 showingSteps = true
             }`;
   expect(findCutShortTimers(fixed, file)).toEqual([]);
+});
+
+it("catches a looping animation that asks for every frame the screen can draw", () => {
+  const file = "Sources/HimawariChat/ProcessRowView.swift";
+  const shipped = `            TimelineView(.animation) { context in
+                glyph
+            }
+            TimelineView(.animation(minimumInterval: nil, paused: paused)) { context in
+            TimelineView(.animation(paused: paused)) { context in`;
+  expect(findUncappedLoops(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["uncapped-loop", 1],
+    ["uncapped-loop", 4],
+    ["uncapped-loop", 5],
+  ]);
+  const fixed = `            TimelineView(.looping) { context in
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+            withAnimation(step.animation) { stage = step.stage }
+            case .idling: .animation(minimumInterval: SunflowerSeeds.idleFrameInterval)`;
+  expect(findUncappedLoops(fixed, file)).toEqual([]);
 });
 
 it("catches a switch that jumps back until the server answers", () => {

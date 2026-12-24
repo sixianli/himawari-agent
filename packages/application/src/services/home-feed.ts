@@ -108,7 +108,7 @@ export interface HomeSource {
 
 export interface HomeFeed {
   readonly items: readonly HomeFeedItem[];
-  readonly awaitingCount: number | null;
+  readonly awaitingCount: number;
   readonly awaitingTruncated: boolean;
   readonly incompleteSources: readonly HomeSourceName[];
   readonly upcoming: readonly HomeUpcoming[];
@@ -253,7 +253,7 @@ export class HomeFeedService {
     const awaitingCount = await this.#options.waitingCount().catch((error: unknown) => {
       if (!incomplete.includes("waiting")) incomplete.push("waiting");
       this.#options.onSourceFailure("waiting", error);
-      return null;
+      return awaiting.length + unread;
     });
     const awaitingTruncated = unread > 0 || awaiting.length > settings.awaitingLimit;
     return {

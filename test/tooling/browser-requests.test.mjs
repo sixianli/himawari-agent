@@ -64,4 +64,22 @@ describe("[ADR-0392] what the browser in the computer accepts", () => {
     expect(validateLiveInput({ type: "again" })).toEqual({ type: "again" });
     expect(() => validateLiveInput({ type: "refresh" })).toThrow(refused("type"));
   });
+
+  const phone = { width: 390, height: 700, scale: 3, mobile: true };
+
+  it("turns the page into the shape of the owner's phone, or of a desk when the owner asks", () => {
+    for (const desk of [false, true]) {
+      const shaping = { type: "shape", screen: phone, desk };
+      expect(validateLiveInput(shaping)).toEqual(shaping);
+    }
+  });
+
+  it("refuses a shape no screen has, and one that does not say which of the two it wants", () => {
+    const shaping = { type: "shape", screen: phone, desk: false };
+    expect(() => validateLiveInput({ ...shaping, screen: { ...phone, width: 0 } })).toThrow(
+      refused("screen"),
+    );
+    expect(() => validateLiveInput({ ...shaping, screen: undefined })).toThrow(refused("screen"));
+    expect(() => validateLiveInput({ ...shaping, desk: undefined })).toThrow(refused("desk"));
+  });
 });

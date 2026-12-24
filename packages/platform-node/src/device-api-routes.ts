@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { rm } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -19,6 +19,8 @@ import {
   type GatewayAuthenticationContext,
   type HealthFallbackStatus,
   isVoiceScore,
+  type OwnerScreen,
+  type OwnerScreenBook,
   type PairedDevice,
   type PairedDeviceScope,
   PERCEPTION_RECORD_TYPES,
@@ -27,6 +29,7 @@ import {
   PERCEPTION_UTTERANCE_ID_PATTERN,
   PHONE_VOICE_PROOF_PREFIX,
   PORT_ERROR_CODES,
+  supportedScreen,
   supportedTimeZone,
   TALK_PROOF_PREFIX,
   type ThreadGatewayRequestMessage,
@@ -335,6 +338,11 @@ export interface DeviceDownload {
   readonly fileName: string;
 }
 
+export interface DeviceFileDownload extends Pick<DeviceDownload, "mediaType" | "fileName"> {
+  readonly filePath: string;
+  readonly sizeBytes: number;
+}
+
 export type DeviceConnectionAuthorizationStart =
   | { readonly kind: "browser"; readonly authorizationUrl: string }
   | { readonly kind: "client_required"; readonly redirectUri: string };
@@ -488,6 +496,7 @@ export interface DeviceApiRouteOptions {
     }): Promise<unknown>;
     current(): string;
   };
+  readonly screens?: Pick<OwnerScreenBook, "report">;
   readonly voiceGates?: () => VoiceGates;
   readonly prefetch?: UtterancePrefetchPort;
   readonly speech?: SpeechSynthesisPort;
@@ -534,7 +543,7 @@ export interface DeviceApiRouteOptions {
   readonly exportArchive?: (input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly exportId: string;
-  }) => DeviceDownload | undefined;
+  }) => DeviceFileDownload | undefined;
   readonly readFile?: (input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly fileId: string;
@@ -603,6 +612,31 @@ function presentVaultSnapshot(snapshot: Awaited<ReturnType<VaultService["snapsho
 function rawQuery(request: FastifyRequest): string {
   const index = request.url.indexOf("?");
   return index < 0 ? "" : request.url.slice(index + 1);
+}
+
+const WHOLE_NUMBER = /^(?:0|[1-9]\d{0,15})$/u;
+
+function dataExportRange(query: URLSearchParams): {
+  readonly exportId: string;
+  readonly offset: number;
+  readonly length: number | null;
+} | null {
+  const keys = [...query.keys()];
+  if (
+    new Set(keys).size !== keys.length ||
+    keys.some((key) => key !== "exportId" && key !== "offset" && key !== "length")
+  )
+    return null;
+  const exportId = query.get("exportId") ?? "";
+  const offset = query.get("offset") ?? "0";
+  const length = query.get("length");
+  if (
+    !DATA_EXPORT_ID_PATTERN.test(exportId) ||
+    !WHOLE_NUMBER.test(offset) ||
+    (length !== null && !WHOLE_NUMBER.test(length))
+  )
+    return null;
+  return { exportId, offset: Number(offset), length: length === null ? null : Number(length) };
 }
 
 function downloadDisposition(fileName: string): string {
@@ -675,7 +709,7 @@ export interface DeviceModelChoice {
 }
 
 export interface DeviceChatModelPort {
-  readonly list: () => DeviceChatModels;
+  readonly current: () => Promise<DeviceChatModels>;
   readonly refresh: () => Promise<DeviceChatModels>;
   readonly recheck: (modelRef: string) => Promise<DeviceChatModels>;
   readonly ownerChoice: (scope: PairedDeviceScope) => Promise<DeviceModelChoice | null>;
@@ -1202,7 +1236,7 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
                 ),
               }
             : {}),
-          ...(options.chatModels ? { chatModels: options.chatModels.list() } : {}),
+          ...(options.chatModels ? { chatModels: await options.chatModels.current() } : {}),
           ...(options.perception
             ? {
                 perception: await presentDevicePerception(
@@ -1422,32 +1456,38 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         });
       });
 
-      const sendDownload = (reply: FastifyReply, download: DeviceDownload): FastifyReply =>
+      const downloadHeaders = (
+        reply: FastifyReply,
+        download: Pick<DeviceDownload, "fileName" | "mediaType">,
+      ): FastifyReply =>
         reply
           .code(200)
           .header("cache-control", "no-store")
           .header("referrer-policy", "no-referrer")
           .header("x-content-type-options", "nosniff")
           .header("content-disposition", downloadDisposition(download.fileName))
-          .type(download.mediaType)
-          .send(Buffer.from(download.bytes));
+          .type(download.mediaType);
+
+      const sendDownload = (reply: FastifyReply, download: DeviceDownload): FastifyReply =>
+        downloadHeaders(reply, download).send(Buffer.from(download.bytes));
 
       device.get("/data-export/archive", async (request, reply) => {
         const authenticated = await authenticate(request);
         const exportArchive = options.exportArchive ?? options.rejectNotAllowed();
-        const query = new URLSearchParams(rawQuery(request));
-        const exportId = query.get("exportId");
-        if (
-          [...query.keys()].some((key) => key !== "exportId") ||
-          query.getAll("exportId").length !== 1 ||
-          exportId === null ||
-          !DATA_EXPORT_ID_PATTERN.test(exportId)
-        )
-          return options.rejectBody(400);
-        const download = exportArchive({ authentication: authenticated.authentication, exportId });
+        const wanted = dataExportRange(new URLSearchParams(rawQuery(request)));
+        if (!wanted) return options.rejectBody(400);
+        const download = exportArchive({
+          authentication: authenticated.authentication,
+          exportId: wanted.exportId,
+        });
         if (!download)
           throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "Data export was not found");
-        return sendDownload(reply, download);
+        const { offset } = wanted;
+        const length = Math.min(wanted.length ?? download.sizeBytes, download.sizeBytes - offset);
+        if (length < 1) return options.rejectBody(400);
+        return downloadHeaders(reply, download)
+          .header("content-length", String(length))
+          .send(createReadStream(download.filePath, { start: offset, end: offset + length - 1 }));
       });
 
       device.get("/files/content/:fileId", async (request, reply) => {
@@ -1621,14 +1661,18 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         const body = json(request);
         const timeZone = body["timeZone"];
         const usedAt = body["usedAt"];
+        const screen = body["screen"];
         if (
-          Object.keys(body).some((key) => key !== "timeZone" && key !== "usedAt") ||
+          Object.keys(body).some((key) => !["screen", "timeZone", "usedAt"].includes(key)) ||
           !supportedTimeZone(timeZone) ||
+          (screen !== undefined && !supportedScreen(screen)) ||
           typeof usedAt !== "string" ||
           !ISO_MILLISECONDS.test(usedAt) ||
           !Number.isFinite(Date.parse(usedAt))
         )
           options.rejectBody(400);
+        if (screen !== undefined)
+          options.screens?.report({ screen: screen as OwnerScreen, usedAt: usedAt as string });
         await options.timeZones.report({
           deviceId: authenticated.device.id,
           timeZone: timeZone as string,

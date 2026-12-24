@@ -88,6 +88,36 @@ function deviceAbilityOf(intent: GovernedActionIntent): DeviceAbilityRef | null 
   return deviceId === undefined || action === undefined ? null : { deviceId, action };
 }
 
+export const COVERED_CALL_TARGET = "covered-call";
+
+interface AllowedCall {
+  readonly scopeKey: string;
+  readonly title: string | null;
+}
+
+export function coveredCallTargets(
+  calls: readonly { readonly intent: GovernedActionIntent; readonly title: string | null }[],
+): readonly { readonly type: string; readonly ref: string }[] {
+  const found = new Map<string, string | null>();
+  for (const { intent, title } of calls) {
+    const scopeKey = actionScope(intent);
+    if (!found.has(scopeKey)) found.set(scopeKey, title);
+  }
+  return [...found].map(([scopeKey, title]) => ({
+    type: COVERED_CALL_TARGET,
+    ref: JSON.stringify([scopeKey, title]),
+  }));
+}
+
+function allowedCalls(intent: GovernedActionIntent, title: string | null): readonly AllowedCall[] {
+  const covered = intent.targets.filter(({ type }) => type === COVERED_CALL_TARGET);
+  if (covered.length === 0) return [{ scopeKey: actionScope(intent), title }];
+  return covered.map(({ ref }) => {
+    const [scopeKey, callTitle] = JSON.parse(ref) as [string, string | null];
+    return { scopeKey, title: callTitle ?? title };
+  });
+}
+
 function actionScope(intent: GovernedActionIntent): string {
   const ability = deviceAbilityOf(intent);
   return digest([
@@ -250,15 +280,30 @@ export class OwnerAllowances {
         PORT_ERROR_CODES.INVALID_OPERATION,
         "ALLOWANCE_TASK_UNAVAILABLE",
       );
+    const calls = allowedCalls(intent, approval.display?.displayTitle ?? null);
+    const ids: string[] = [];
+    for (const call of calls)
+      ids.push(await this.#allow(approval, intent, call, input.allowFor, threadId, days));
+    return ids[0] as string;
+  }
+
+  async #allow(
+    approval: GovernedApprovalRequest,
+    intent: GovernedActionIntent,
+    call: AllowedCall,
+    allowFor: OwnerAllowanceScope,
+    threadId: string | null,
+    days: number | null,
+  ): Promise<string> {
     const now = this.#clock.now();
-    const scopeKey = actionScope(intent);
+    const { scopeKey } = call;
     const id = allowanceId(scopeKey, threadId);
     const key = `${KEY_PREFIX}${id}`;
     const value: AllowanceValue = {
       enabled: true,
-      allowFor: input.allowFor,
+      allowFor,
       scopeKey,
-      title: (approval.display?.displayTitle ?? intent.operation).slice(0, TITLE_LIMIT),
+      title: (call.title ?? intent.operation).slice(0, TITLE_LIMIT),
       operation: intent.operation,
       recipients: [...intent.recipients].sort(),
       threadId,
@@ -272,7 +317,7 @@ export class OwnerAllowances {
       if (
         record?.value["enabled"] === true &&
         record.value["approvalRequestId"] === approval.id &&
-        record.value["allowFor"] === input.allowFor
+        record.value["allowFor"] === allowFor
       )
         return;
       await this.#commit(
@@ -446,7 +491,9 @@ export class OwnerAllowances {
     intent: GovernedActionIntent,
   ): Promise<{ readonly key: string; readonly revision: number } | undefined> {
     if (allowanceNotOffered(intent)) return undefined;
-    const scopeKey = actionScope(intent);
+    const [call, ...others] = allowedCalls(intent, null);
+    if (!call || others.length > 0) return undefined;
+    const { scopeKey } = call;
     const external = factCodes(intent).includes(POLICY_FACT_CODES.contextExternalContent);
     const now = this.#clock.now();
     const threads = [...(intent.threadId ? [intent.threadId] : []), ...(external ? [] : [null])];

@@ -357,9 +357,13 @@ export const governanceMessages = [
       fileName: "himawari-export-2026-11-12.zip",
       sizeBytes: 2048,
       sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      messages: 120,
+      files: 9,
+      actions: 4,
       memories: 12,
       rules: 3,
       withheld: 1,
+      leftOut: 2,
       expiresAt: "2026-11-12T00:10:02.000Z",
     },
     generatedAt: "2026-11-12T00:00:03.000Z",
@@ -441,6 +445,21 @@ export const governanceMessages = [
   fixture("query", "perception.health.read", {}),
   fixture("snapshot", "perception.health.snapshot", {
     fallback: { switchedOn: true, asOf: "2026-11-12T03:02:00.000Z", keptDays: 30 },
+    days: [
+      {
+        day: "2026-11-11",
+        recordIds: [],
+        asleepMinutes: 432,
+        bedAt: null,
+        wakeAt: null,
+        steps: 8123,
+        restingHeartRate: 58,
+        workouts: [],
+      },
+    ],
+    shownDays: 30,
+    latestDay: "2026-11-11",
+    sleepMissingDays: null,
     uses: [
       {
         runId: "run-health",

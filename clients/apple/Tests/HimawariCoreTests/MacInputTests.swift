@@ -274,8 +274,10 @@ import Testing
     }
 
     @Test func aCountTheServerCouldNotReadIsUnknownInsteadOfZero() throws {
-        let json = #"{"items":[],"awaitingCount":null,"revision":"r"}"#
-        #expect(try JSONDecoder().decode(HomeSnapshot.self, from: Data(json.utf8)).awaitingCount == nil)
+        let json = #"{"items":[],"awaitingCount":2,"incompleteSources":["waiting"],"revision":"r"}"#
+        #expect(try JSONDecoder().decode(HomeSnapshot.self, from: Data(json.utf8)).knownAwaitingCount == nil)
+        let read = #"{"items":[],"awaitingCount":2,"incompleteSources":["mail"],"revision":"r"}"#
+        #expect(try JSONDecoder().decode(HomeSnapshot.self, from: Data(read.utf8)).knownAwaitingCount == 2)
     }
 
     @Test func detailFollowsTheOwnersLanguage() {
