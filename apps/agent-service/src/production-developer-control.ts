@@ -75,7 +75,7 @@ import {
   textTitle,
 } from "./developer-screens/run.js";
 import { runView } from "./developer-screens/run-spans.js";
-import { runQuestion, runTopic } from "./developer-screens/run-titles.js";
+import { inboxEventTitles, runQuestion, runTopic } from "./developer-screens/run-titles.js";
 import { runsScreen } from "./developer-screens/runs.js";
 import {
   machineBucketMinutes,
@@ -384,10 +384,16 @@ export class ProductionDeveloperControl {
     now: number,
   ): Promise<RunScreenInput> {
     const fact = facts.runs.find((run) => run.id === detail.id) ?? null;
-    const view = runView(detail, fact?.status ?? "completed", now);
     const read = this.#options.question;
     const textOf = async (ref: string | null | undefined) =>
       ref && read ? read(ref).catch(() => null) : null;
+    const ahead = await textOf(detail.waitedFor?.wordsRef);
+    const view = runView(
+      detail,
+      fact?.status ?? "completed",
+      now,
+      ahead === null ? null : (inboxEventTitles(ahead)[0] ?? firstLine(ahead)),
+    );
     const readText = this.#options.requestText;
     const digests = [...new Set(digestsFor(screen, target, view))];
     const [question, answer, texts] = await Promise.all([
@@ -484,7 +490,7 @@ export class ProductionDeveloperControl {
       facts.usage.jobs
         .filter((job) => job.title === null)
         .map((job) => ({
-          key: job.threadId,
+          key: job.briefRef,
           ref: job.briefRef,
           title: (text) => (text === null ? null : firstLine(text)),
         })),

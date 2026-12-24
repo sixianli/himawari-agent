@@ -167,7 +167,7 @@ flowchart LR
 | 7 | 已做 | `test/integration/side-by-side-rounds.test.ts`；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift` 的 `anAnswerToAnEarlierQuestionQuotesItAndTheAnswerRightBelowItsQuestionDoesNot` |
 | 8 | 已做 | `clients/apple/Tests/HimawariCoreTests/OngoingWorkTests.swift`；`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift` |
 | 9 | 已做 | `test/integration/round-progress.test.ts`「tries a failed round again under the same words, adds no message, and puts one round in its place」 |
-| 10 | 部分：自动报红已做；开发者页把“排队”和“准备”分成两行，代码写好了，等 PR 1606（重做开发者页）进 main 后单独补 | `scripts/operations/prep-time-gate.mjs`。你发的话按 8 秒查；邮件这类后台来的事按 68 秒查，因为决定 4 让它们等满 1 分钟才让 |
+| 10 | 已做 | `scripts/operations/prep-time-gate.mjs`；`apps/agent-service/test/developer-run-screens.unit.test.ts`「[ADR-0395] shows the wait for an earlier job on its own line, names that job, and counts only what follows as preparing」。你发的话按 8 秒查；邮件这类后台来的事按 68 秒查，因为决定 4 让它们等满 1 分钟才让 |
 
 <a id="side-by-side"></a>
 

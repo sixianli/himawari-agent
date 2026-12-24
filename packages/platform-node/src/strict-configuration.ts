@@ -10,8 +10,6 @@ import {
   type ApplePushConfiguration,
   type ApplePushEnvironment,
   type CacheAlertConfiguration,
-  DEVELOPER_JUDGEMENT_DEFAULTS,
-  type DeveloperJudgementConfiguration,
   type CapabilityDeploymentConfiguration,
   type ConfigurationPort,
   type ConfiguredCompletionsGenerationModelDescriptor,
@@ -25,9 +23,11 @@ import {
   DEFAULT_HOME_FEED,
   DEFAULT_REVIEW_PREREVIEW,
   DEFAULT_SEARCH_ASK,
+  DEVELOPER_JUDGEMENT_DEFAULTS,
   DEVICE_CONFIGURATION_DEFAULTS,
   DEVICE_HARD_LIMIT_KEYS,
   DEVICE_HARD_LIMITS,
+  type DeveloperJudgementConfiguration,
   type DeviceConfiguration,
   type DeviceHardLimitKey,
   type FileDiffConfiguration,
@@ -1576,6 +1576,7 @@ function parseDeveloperJudgement(value: unknown): DeveloperJudgementConfiguratio
     repeatedFailures: limit("repeatedFailures", 1, 100),
     repeatedFailureDays: limit("repeatedFailureDays", 1, 90),
     followUpMinutes: limit("followUpMinutes", 1, 1440),
+    waitedForOthersSeconds: limit("waitedForOthersSeconds", 1, 600),
   });
 }
 
