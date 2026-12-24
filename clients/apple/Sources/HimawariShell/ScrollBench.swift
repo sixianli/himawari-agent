@@ -69,17 +69,11 @@ enum ScrollBench {
         case models
         case her
         case list
-        case one
-        case two
-        case limited
-        case button
-        case symbol
-        case chevron
-        case labeled
-        case whole
         case fresh
-        case searched
-        case old
+        case bottom
+        case drawer
+        case doors
+        case column
     }
 
     enum IdleScene: String {
@@ -233,7 +227,7 @@ private struct SheetScrollBench: View {
             try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
             if overChat { _ = await ScrollDriver(speed: ScrollBench.speed).run() }
             open = true
-            try? await Task.sleep(for: .seconds(ScrollBench.settleSeconds))
+            let opening = await IdleDriver(seconds: ScrollBench.settleSeconds).run()
             let redrawing = parentRedraws
             let ticking = Task {
                 while redrawing, !Task.isCancelled {
@@ -242,7 +236,8 @@ private struct SheetScrollBench: View {
                     work.rounds += 1
                 }
             }
-            let report = await ScrollDriver(speed: ScrollBench.speed, inSheet: true).run()
+            var report = await ScrollDriver(speed: ScrollBench.speed, inSheet: true).run()
+            report.opening = opening.up
             ticking.cancel()
             ScrollBench.write(report, load: label)
         }
@@ -253,17 +248,14 @@ private struct SheetScrollBench: View {
         case .memory: ManageBench.memoryPage(count: ScrollBench.sheetMemories)
         case .models: ManageBench.modelPage(count: ScrollBench.sheetModels)
         case .her: ManageBench.herPage { [work] in work.rounds }
-        case .one: ManageBench.rowsPage(.one, count: ScrollBench.sheetMemories)
-        case .two: ManageBench.rowsPage(.two, count: ScrollBench.sheetMemories)
-        case .limited: ManageBench.rowsPage(.limited, count: ScrollBench.sheetMemories)
-        case .button: ManageBench.rowsPage(.button, count: ScrollBench.sheetMemories)
-        case .symbol: ManageBench.rowsPage(.symbol, count: ScrollBench.sheetMemories)
-        case .chevron: ManageBench.rowsPage(.chevron, count: ScrollBench.sheetMemories)
-        case .labeled: ManageBench.rowsPage(.labeled, count: ScrollBench.sheetMemories)
-        case .whole: ManageBench.rowsPage(.whole, count: ScrollBench.sheetMemories)
         case .fresh: ManageBench.partPage(.fresh, count: ScrollBench.sheetMemories)
-        case .searched: ManageBench.partPage(.searched, count: ScrollBench.sheetMemories)
-        case .old: ManageBench.partPage(.old, count: ScrollBench.sheetMemories)
+        case .bottom: ManageBench.partPage(.bottom, count: ScrollBench.sheetMemories)
+        case .drawer: ManageBench.partPage(.drawer, count: ScrollBench.sheetMemories)
+        case .doors: ManageBench.partPage(.doors, count: ScrollBench.sheetMemories)
+        case .column:
+            ScrollView {
+                VStack(alignment: .leading) { ManageBench.partPage(.column, count: ScrollBench.sheetMemories) }
+            }
         case .list:
             List(0..<ScrollBench.baselineRows, id: \.self) { row in
                 Text("Row \(row)")
@@ -399,6 +391,7 @@ struct ScrollReport {
     var reachedBottom = false
     var contentHeight: CGFloat = 0
     var problem: String?
+    var opening: FrameLog?
 
     func json(load: String) -> [String: Any] {
         var all = FrameLog()
@@ -421,6 +414,7 @@ struct ScrollReport {
             "cpu": cpu.json,
         ]
         if let problem { object["problem"] = problem }
+        if let opening { object["opening"] = opening.json }
         return object
     }
 }
