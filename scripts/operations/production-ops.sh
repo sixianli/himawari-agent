@@ -178,6 +178,8 @@ show("SENSES_SETTINGS", all("SELECT revision, disabled_senses, paused_from, paus
 show("SENSES_BY_DAY", all("SELECT local_day, device_id, type, json_extract(evidence, '$.subtype') AS subtype, capture_source, status, count(*) AS n, datetime(max(occurred_at_ms) / 1000, 'unixepoch') AS last_occurred, datetime(max(received_at_ms) / 1000, 'unixepoch') AS last_received FROM perception_records WHERE received_at_ms > ? OR occurred_at_ms > ? GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1, 3, 4", since, since));
 show("SENSES_RECEIVED_BY_HOUR", all("SELECT strftime('%Y-%m-%dT%H', received_at_ms / 1000, 'unixepoch') AS hour, device_id, count(*) AS n FROM perception_records WHERE received_at_ms > ? GROUP BY 1, 2 ORDER BY 1", since));
 show("SENSES_LAST_BY_TYPE", all("SELECT device_id, type, json_extract(evidence, '$.subtype') AS subtype, datetime(max(occurred_at_ms) / 1000, 'unixepoch') AS last_occurred, datetime(max(received_at_ms) / 1000, 'unixepoch') AS last_received, count(*) AS n FROM perception_records GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"));
+show("SENSES_HEALTH_RECORDS", all("SELECT type, count(*) AS n, sum(local_day <= date('now', '-30 days')) AS older_than_30_days, min(local_day) AS first_day, max(local_day) AS last_day FROM perception_records WHERE type LIKE 'health.%' GROUP BY 1 ORDER BY 1"));
+show("SENSES_HEALTH_FALLBACK", all("SELECT switched_on, datetime(as_of_ms / 1000, 'unixepoch') AS as_of, (SELECT count(*) FROM health_fallback_days) AS days, (SELECT min(day) FROM health_fallback_days) AS first_day, (SELECT max(day) FROM health_fallback_days) AS last_day, (SELECT count(DISTINCT kind.key) FROM health_fallback_days, json_each(figures) AS kind) AS kinds FROM health_fallback"));
 JS
     ) 2>&1 | cut -c1-20000
   else

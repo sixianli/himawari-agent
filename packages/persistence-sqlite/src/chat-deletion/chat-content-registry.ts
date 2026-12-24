@@ -192,7 +192,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   ...kept(
     "devices-and-senses",
     `device_time_zones device_mirror_items device_upload_grants device_upload_grant_records
-    location_track_points perception_records perception_episodes perception_extractions
+    health_fallback health_fallback_days location_track_points perception_records perception_episodes perception_extractions
     perception_media_items perception_media_links perception_search_terms
     perception_search_index_state perception_deletions perception_deletion_scopes
     perception_command_utterances`,
