@@ -1,0 +1,428 @@
+#if os(iOS) && canImport(ScreenCaptureKit)
+import CoreGraphics
+import Foundation
+import HimawariCore
+import HimawariDesign
+import ImageIO
+import Observation
+import UIKit
+import UserNotifications
+
+@available(iOS 27.0, *)
+@MainActor
+@Observable
+final class HandTrialModel {
+    enum Phase: Equatable {
+        case ready
+        case running
+        case finished
+    }
+
+    private struct Seen {
+        let picture: ScreenTrialPicture
+        let sight: HandTrialSight
+    }
+
+    private struct Timing {
+        static let glance: Duration = .milliseconds(20)
+        static let settle: Duration = .milliseconds(500)
+        static let newPicture: Duration = .seconds(4)
+        static let pageOpens: Duration = .seconds(25)
+        static let sceneShows: Duration = .seconds(8)
+        static let touchFelt: Duration = .milliseconds(900)
+        static let fieldFocuses: Duration = .seconds(2)
+        static let textArrives: Duration = .seconds(3)
+        static let clickEcho: TimeInterval = 2
+    }
+
+    private static let savedLedger = "hand-trial.ledger"
+    private static let readThenRefused = "HTTP_GATEWAY_BODY_INVALID"
+    private static let firstStep = 8
+    private static let probeLeft = 4
+    private static let stepRounds = 3
+    private static let lostSpotsAllowed = 2
+
+    private(set) var phase: Phase = .ready
+    private(set) var doing = ""
+    private(set) var ledger: HandTrialLedger?
+
+    @ObservationIgnored private let api: DeviceAPI
+    @ObservationIgnored private var board: HandTrialBoard?
+    @ObservationIgnored private var capture: ScreenTrialCapture?
+    @ObservationIgnored private var server: HandTrialServer?
+    @ObservationIgnored private var working: Task<Void, Never>?
+    @ObservationIgnored private var listening: Task<Void, Never>?
+    @ObservationIgnored private var captureStarted = false
+    @ObservationIgnored private var captureProblem: String?
+    @ObservationIgnored private var scene = HandTrialScene(kind: .measuring, mark: 0, at: nil, note: "")
+    @ObservationIgnored private var next: HandTrialScene?
+    @ObservationIgnored private var page: (width: Double, height: Double)?
+    @ObservationIgnored private var expectingTouch = false
+    @ObservationIgnored private var touch: HandTrialPoint?
+    @ObservationIgnored private var clickedAt: TimeInterval = 0
+    @ObservationIgnored private var ownerTouched = false
+    @ObservationIgnored private var focused = false
+    @ObservationIgnored private var pasted: String?
+
+    init(api: DeviceAPI) {
+        self.api = api
+        guard
+            let data = UserDefaults.standard.data(forKey: Self.savedLedger),
+            var saved = try? JSONDecoder().decode(HandTrialLedger.self, from: data)
+        else { return }
+        saved.end(.stopped("App 被系统关掉了"))
+        ledger = saved
+        phase = .finished
+    }
+
+    func start() {
+        guard phase != .running else { return }
+        phase = .running
+        ledger = HandTrialLedger(startedAt: Date(), pasteGoal: HandTrialPage.pastings.count)
+        captureStarted = false
+        captureProblem = nil
+        page = nil
+        next = nil
+        ownerTouched = false
+        expectingTouch = false
+        clickedAt = 0
+        show(.measuring, note: "先量鼠标走多远，别碰屏幕")
+        working = Task { [weak self] in await self?.work() }
+    }
+
+    func stopByOwner() { working?.cancel() }
+
+    private func work() async {
+        do {
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            let board = HandTrialBoard()
+            self.board = board
+            doing = "连板子"
+            try await withTaskCancellationHandler {
+                try await board.connect()
+                try await goThrough(with: board)
+            } onCancel: {
+                Task { @MainActor in board.leave() }
+            }
+            try Task.checkCancellation()
+            ledger?.end(.finished)
+        } catch {
+            if ownerTouched {
+                ledger?.end(.ownerTouched)
+            } else if Task.isCancelled || error is CancellationError {
+                ledger?.end(.stoppedByOwner)
+            } else {
+                ledger?.end(.stopped((error as? HandTrialProblem)?.words ?? error.localizedDescription))
+            }
+        }
+        if let capture, capture.framesWithoutTime > 0 { ledger?.pictureHadNoTime() }
+        show(.done, note: "停了，回 Himawari 看结果")
+        save()
+        phase = .finished
+        board?.leave()
+        board = nil
+        await capture?.stop()
+        capture = nil
+        listening?.cancel()
+        listening = nil
+        await notify()
+        try? await Task.sleep(for: .seconds(1))
+        server?.close()
+        server = nil
+    }
+
+    private func goThrough(with board: HandTrialBoard) async throws {
+        doing = "等你在系统页面里选整个屏幕"
+        try await startCapture()
+        doing = "打开 Safari 里的测试页"
+        try await openPage()
+        guard let page else { throw HandTrialProblem(words: "测试页没有报到") }
+        let first = try await look(forMark: scene.mark)
+        doing = "量鼠标走多远"
+        let (pointer, step) = try await calibrate(with: board, seen: first, page: page)
+        ledger?.calibrated(step: step, error: pointer.worstError / first.sight.scale)
+        save()
+        doing = "点 \(HandTrialLedger.clickGoal) 次"
+        try await clickTargets(with: board, pointer: pointer, step: step, page: page)
+        doing = "粘贴 \(HandTrialPage.pastings.count) 段中文"
+        try await pasteTexts(with: board, pointer: pointer, step: step)
+    }
+
+    private func startCapture() async throws {
+        let capture = ScreenTrialCapture()
+        self.capture = capture
+        listening = Task { [weak self] in
+            for await event in capture.events { self?.handle(event) }
+        }
+        capture.choose()
+        while !captureStarted { try await pause(Timing.glance) }
+    }
+
+    private func handle(_ event: ScreenTrialEvent) {
+        switch event {
+        case .started: captureStarted = true
+        case .notChosen: captureProblem = "没有选整个屏幕"
+        case let .couldNotStart(detail): captureProblem = "录屏没开起来：\(detail)"
+        case let .stopped(byOwner, detail): captureProblem = byOwner ? "你停了录屏" : "录屏被系统停了：\(detail)"
+        }
+    }
+
+    private func openPage() async throws {
+        let server = HandTrialServer(
+            currentScene: { [weak self] in self?.scene ?? HandTrialScene(kind: .done, mark: 0, at: nil, note: "") },
+            answerNote: { [weak self] note in self?.heard(note) ?? HandTrialScene(kind: .done, mark: 0, at: nil, note: "") }
+        )
+        self.server = server
+        let url = try await server.open()
+        guard await UIApplication.shared.open(url) else { throw HandTrialProblem(words: "Safari 没打开") }
+        guard try await wait(upTo: Timing.pageOpens, until: { self.page != nil }) else {
+            throw HandTrialProblem(words: "Safari 里的测试页没打开")
+        }
+    }
+
+    private func calibrate(
+        with board: HandTrialBoard,
+        seen: Seen,
+        page: (width: Double, height: Double)
+    ) async throws -> (HandTrialPointer, Int) {
+        var step = Self.firstStep
+        var found: (HandTrialWalk, HandTrialPoint)?
+        for _ in 0..<Self.stepRounds {
+            found = nil
+            for down in HandTrialPointer.probes {
+                let walk = HandTrialWalk(left: Self.probeLeft, down: down)
+                if let landed = try await click(after: walk, step: step, with: board) {
+                    found = (walk, seen.sight.onPicture(landed))
+                    break
+                }
+            }
+            guard let found, let better = HandTrialPointer.betterStep(than: step, landed: found.1, after: found.0) else { break }
+            step = better
+        }
+        guard let found else { throw HandTrialProblem(words: "鼠标一次都没点到测试页。看看 AssistiveTouch 开了没有") }
+        var pointer = HandTrialPointer(firstWalk: found.0, landed: found.1, pictureWidth: Double(seen.picture.width))
+        var lost = 0
+        for spot in HandTrialPointer.calibrationSpots {
+            let goal = seen.sight.onPicture(HandTrialPoint(x: spot.x * page.width, y: spot.y * page.height))
+            let walk = pointer.walk(to: goal)
+            if let landed = try await click(after: walk, step: step, with: board) {
+                pointer.landed(seen.sight.onPicture(landed), after: walk)
+            } else {
+                lost += 1
+                guard lost <= Self.lostSpotsAllowed else { throw HandTrialProblem(words: "量距离时有 \(lost) 次没点到测试页") }
+            }
+        }
+        return (pointer, step)
+    }
+
+    private func click(after walk: HandTrialWalk, step: Int, with board: HandTrialBoard) async throws -> HandTrialPoint? {
+        try await board.home()
+        try await board.walk(walk, step: step)
+        try await press(board)
+        _ = try await wait(upTo: Timing.touchFelt, until: { self.touch != nil })
+        expectingTouch = false
+        return touch
+    }
+
+    private func press(_ board: HandTrialBoard) async throws {
+        touch = nil
+        expectingTouch = true
+        clickedAt = ScreenTrialCapture.now
+        try await board.click()
+    }
+
+    private func clickTargets(
+        with board: HandTrialBoard,
+        pointer: HandTrialPointer,
+        step: Int,
+        page: (width: Double, height: Double)
+    ) async throws {
+        var random = SystemRandomNumberGenerator()
+        var targets = HandTrialPage.targets(width: page.width, height: page.height, count: HandTrialLedger.clickGoal, using: &random)
+        var target = targets.removeFirst()
+        show(.target, at: target, note: "点 \(HandTrialLedger.clickGoal) 次，别碰屏幕")
+        var seen = try await look(forMark: scene.mark)
+        for _ in 0..<HandTrialLedger.clickGoal {
+            guard let spot = seen.sight.target else { throw HandTrialProblem(words: "图里找不到要点的方块") }
+            let old = seen.sight.mark != scene.mark
+            let began = ScreenTrialCapture.now
+            try await board.home()
+            try await board.walk(pointer.walk(to: spot), step: step)
+            let moving = ScreenTrialCapture.now - began
+            let coming = targets.first
+            next = HandTrialScene(
+                kind: coming == nil ? .measuring : .target,
+                mark: following(scene.mark),
+                at: coming,
+                note: coming == nil ? "点完了，接着试粘贴" : scene.note
+            )
+            try await press(board)
+            try await pause(Timing.settle)
+            let after = try await look(after: clickedAt)
+            let failure = await deliver(after.picture.jpeg)
+            let took = ScreenTrialCapture.now - clickedAt
+            expectingTouch = false
+            next = nil
+            let landing: HandTrialLedger.Landing
+            if let touch {
+                let half = HandTrialLayout.targetSize / 2
+                landing = abs(touch.x - target.x) <= half && abs(touch.y - target.y) <= half ? .onTarget : .offTarget
+            } else {
+                landing = .notFelt
+            }
+            ledger?.clicked(HandTrialLedger.Click(
+                landing: landing,
+                usedOldPicture: old,
+                toServer: failure == nil ? took : nil,
+                moving: moving,
+                offBy: touch?.distance(to: target)
+            ))
+            save()
+            if let failure { throw HandTrialProblem(words: "图没到服务器：\(failure)") }
+            if touch != nil, !targets.isEmpty { target = targets.removeFirst() }
+            seen = after
+        }
+    }
+
+    private func pasteTexts(with board: HandTrialBoard, pointer: HandTrialPointer, step: Int) async throws {
+        for (index, text) in HandTrialPage.pastings.enumerated() {
+            focused = false
+            pasted = nil
+            show(.field, note: "粘贴第 \(index + 1) 段，别碰屏幕")
+            let seen = try await look(forMark: scene.mark)
+            guard let spot = seen.sight.target else { throw HandTrialProblem(words: "图里找不到输入框") }
+            _ = try await click(after: pointer.walk(to: spot), step: step, with: board)
+            guard try await wait(upTo: Timing.fieldFocuses, until: { self.focused }) else {
+                ledger?.pasted(.nothing)
+                continue
+            }
+            SystemCopy.write(text)
+            try await board.paste()
+            _ = try await wait(upTo: Timing.textArrives, until: { self.pasted != nil })
+            ledger?.pasted(pasted.map { $0 == text ? .same : .different } ?? .nothing)
+            save()
+        }
+    }
+
+    private func heard(_ note: HandTrialNote) -> HandTrialScene {
+        switch note {
+        case let .ready(width, height):
+            page = (width, height)
+        case let .touched(mark, point):
+            if expectingTouch, mark == scene.mark {
+                expectingTouch = false
+                touch = point
+                if let next { scene = next }
+                next = nil
+            } else if phase == .running, ScreenTrialCapture.now - clickedAt > Timing.clickEcho {
+                ownerTouched = true
+                working?.cancel()
+            }
+        case let .focused(mark):
+            if mark == scene.mark { focused = true }
+        case let .pasted(mark, text):
+            if mark == scene.mark, pasted == nil { pasted = text }
+        }
+        return scene
+    }
+
+    private func show(_ kind: HandTrialScene.Kind, at point: HandTrialPoint? = nil, note: String) {
+        scene = HandTrialScene(kind: kind, mark: following(scene.mark), at: point, note: note)
+    }
+
+    private func following(_ mark: Int) -> Int { (mark + 1) % HandTrialLayout.markLimit }
+
+    private func look(forMark mark: Int) async throws -> Seen {
+        let clock = ContinuousClock()
+        let limit = clock.now + Timing.sceneShows
+        while clock.now < limit {
+            if let seen = try await glimpse(after: -.infinity), seen.sight.mark == mark { return seen }
+            try await pause(Timing.glance)
+        }
+        throw HandTrialProblem(words: "录屏的图里看不到测试页。看看 Safari 是不是在最前面")
+    }
+
+    private func look(after moment: TimeInterval) async throws -> Seen {
+        let clock = ContinuousClock()
+        let limit = clock.now + Timing.newPicture
+        while clock.now < limit {
+            if let seen = try await glimpse(after: moment) { return seen }
+            try await pause(Timing.glance)
+        }
+        throw HandTrialProblem(words: "点完以后等不到新图，所以停了，没有照旧图接着点")
+    }
+
+    private func glimpse(after moment: TimeInterval) async throws -> Seen? {
+        guard let capture, let page else { return nil }
+        let width = page.width
+        return try await Task.detached {
+            guard let picture = capture.picture(after: moment) else { return nil }
+            guard let pixels = Self.pixels(of: picture.jpeg) else { throw HandTrialProblem(words: "录屏的图打不开") }
+            return HandTrialSight.read(pixels, pageWidth: width).map { Seen(picture: picture, sight: $0) }
+        }.value
+    }
+
+    private nonisolated static func pixels(of jpeg: Data) -> HandTrialPixels? {
+        guard
+            let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+            let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+            let colors = CGColorSpace(name: CGColorSpace.sRGB)
+        else { return nil }
+        var rgba = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let drawn = rgba.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(
+                data: bytes.baseAddress,
+                width: image.width,
+                height: image.height,
+                bitsPerComponent: 8,
+                bytesPerRow: image.width * 4,
+                space: colors,
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return true
+        }
+        return drawn ? HandTrialPixels(width: image.width, height: image.height, rgba: rgba) : nil
+    }
+
+    private func pause(_ duration: Duration) async throws {
+        try await Task.sleep(for: duration)
+        if let captureProblem { throw HandTrialProblem(words: captureProblem) }
+    }
+
+    private func wait(upTo limit: Duration, until happened: () -> Bool) async throws -> Bool {
+        let clock = ContinuousClock()
+        let end = clock.now + limit
+        while !happened() {
+            guard clock.now < end else { return false }
+            try await pause(Timing.glance)
+        }
+        return true
+    }
+
+    private func deliver(_ jpeg: Data) async -> String? {
+        do {
+            _ = try await api.http.send(DeviceRequest(method: "POST", path: "attachments", body: jpeg, contentType: "image/jpeg", idleTimeout: 10))
+            return "服务器的回答和预想的不一样"
+        } catch let DeviceAPIError.server(status, code, _) {
+            return status == 415 && code == Self.readThenRefused ? nil : "HTTP \(status) \(code ?? "")"
+        } catch {
+            let failure = error as NSError
+            return "\(failure.domain) \(failure.code)"
+        }
+    }
+
+    private func save() {
+        guard let ledger, let data = try? JSONEncoder().encode(ledger) else { return }
+        UserDefaults.standard.set(data, forKey: Self.savedLedger)
+    }
+
+    private func notify() async {
+        guard ledger?.ending != .stoppedByOwner else { return }
+        let content = UNMutableNotificationContent()
+        content.title = ledger?.ending == .finished ? "点手机试验做完了" : "点手机试验停了"
+        content.body = "回 Himawari 看结果，把结果页截图发到聊天里。"
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "hand-trial", content: content, trigger: nil))
+    }
+}
+#endif

@@ -10,7 +10,12 @@ struct ScreenTrialPicture: Sendable {
     let jpeg: Data
     let width: Int
     let height: Int
-    let changed: Bool
+    let takenAt: TimeInterval
+}
+
+private struct ScreenTrialFrame: @unchecked Sendable {
+    let buffer: CVPixelBuffer
+    let takenAt: TimeInterval
 }
 
 enum ScreenTrialEvent: Sendable {
@@ -24,14 +29,15 @@ enum ScreenTrialEvent: Sendable {
 final class ScreenTrialCapture: NSObject, @unchecked Sendable {
     private static let longestSide: CGFloat = 1560
     private static let quality: CGFloat = 0.6
+    private static let believableDelay: TimeInterval = 5
 
     let events: AsyncStream<ScreenTrialEvent>
     private let report: AsyncStream<ScreenTrialEvent>.Continuation
     private let lock = NSLock()
     private let frames = DispatchQueue(label: "himawari.screen-trial.frames")
     private let context = CIContext(options: [.cacheIntermediates: false])
-    private var latest: CVPixelBuffer?
-    private var changed = false
+    private var latest: ScreenTrialFrame?
+    private var timeless = 0
     private var stream: SCStream?
     private var chosen = false
 
@@ -64,14 +70,13 @@ final class ScreenTrialCapture: NSObject, @unchecked Sendable {
         }
     }
 
-    func picture() -> ScreenTrialPicture? {
-        let (buffer, isChanged) = lock.withLock {
-            let taken = (latest, changed)
-            changed = false
-            return taken
-        }
-        guard let buffer else { return nil }
-        let image = CIImage(cvPixelBuffer: buffer)
+    static var now: TimeInterval { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
+
+    var framesWithoutTime: Int { lock.withLock { timeless } }
+
+    func picture(after moment: TimeInterval) -> ScreenTrialPicture? {
+        guard let frame = lock.withLock({ latest }), frame.takenAt > moment else { return nil }
+        let image = CIImage(cvPixelBuffer: frame.buffer)
         let scale = min(1, Self.longestSide / max(image.extent.width, image.extent.height))
         let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
@@ -79,7 +84,7 @@ final class ScreenTrialCapture: NSObject, @unchecked Sendable {
             let colors = CGColorSpace(name: CGColorSpace.sRGB),
             let jpeg = context.jpegRepresentation(of: small, colorSpace: colors, options: [quality: Self.quality])
         else { return nil }
-        return ScreenTrialPicture(jpeg: jpeg, width: Int(small.extent.width), height: Int(small.extent.height), changed: isChanged)
+        return ScreenTrialPicture(jpeg: jpeg, width: Int(small.extent.width), height: Int(small.extent.height), takenAt: frame.takenAt)
     }
 
     private func start(_ filter: SCContentFilter) async {
@@ -124,9 +129,12 @@ extension ScreenTrialCapture: SCContentSharingPickerObserver {
 extension ScreenTrialCapture: SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let now = Self.now
+        let stamped = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+        let trusted = stamped.isFinite && abs(now - stamped) < Self.believableDelay
         lock.withLock {
-            latest = buffer
-            changed = true
+            latest = ScreenTrialFrame(buffer: buffer, takenAt: trusted ? stamped : now)
+            if !trusted { timeless += 1 }
         }
     }
 

@@ -59,6 +59,8 @@
 	<string>$(HIMAWARI_RELEASE_CHANNEL)</string>
 	<key>HimawariServerOrigin</key>
 	<string>$(HIMAWARI_SERVER_ORIGIN)</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>试验用：Himawari 通过蓝牙指挥你接上的那块小板子，替你点手机。</string>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>你让 Himawari 定闹钟时，用 Himawari 自己的闹钟按时叫你</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
@@ -106,6 +108,7 @@
 		<string>location</string>
 		<string>remote-notification</string>
 		<string>screen-capture</string>
+		<string>bluetooth-central</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

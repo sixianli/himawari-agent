@@ -55,7 +55,7 @@ public struct HimawariRootView: View {
     private var app: some View {
         Group {
             if model.phase == .active, let chat = model.chat {
-                MainShell(model: model, chat: chat).screenTrial(api: model.api)
+                MainShell(model: model, chat: chat).handTrial(api: model.api)
             } else {
                 SignInView(model: model)
             }
@@ -92,10 +92,10 @@ public struct HimawariRootView: View {
 }
 
 extension View {
-    @ViewBuilder func screenTrial(api: DeviceAPI) -> some View {
+    @ViewBuilder func handTrial(api: DeviceAPI) -> some View {
         #if os(iOS) && canImport(ScreenCaptureKit)
         if #available(iOS 27.0, *) {
-            modifier(ScreenTrialEntry(api: api))
+            modifier(HandTrialEntry(api: api))
         } else {
             self
         }
