@@ -221,12 +221,32 @@ public enum BrowserPlace: String, Sendable, Equatable {
 }
 
 public struct RunFailure: Sendable, Equatable {
+    public struct Refusal: Sendable, Equatable, Decodable {
+        public let provider: String
+        public let reason: ModelRefusal
+        public let httpStatus: Int
+        public let detail: String
+        public let defaultAlsoRefused: Bool
+
+        public init(provider: String, reason: ModelRefusal, httpStatus: Int, detail: String, defaultAlsoRefused: Bool) {
+            self.provider = provider
+            self.reason = reason
+            self.httpStatus = httpStatus
+            self.detail = detail
+            self.defaultAlsoRefused = defaultAlsoRefused
+        }
+
+        public var link: URL? { ModelRefusal.link(in: detail) }
+    }
+
     public let code: String
     public let retried: Bool
+    public let refusal: Refusal?
 
-    public init(code: String, retried: Bool) {
+    public init(code: String, retried: Bool, refusal: Refusal? = nil) {
         self.code = code
         self.retried = retried
+        self.refusal = refusal
     }
 
     public static let recordName = "runtime.failed"
@@ -236,7 +256,41 @@ public struct RunFailure: Sendable, Equatable {
             .filter { $0.kind == .status && $0.name == recordName && $0.phase == .failed }
             .sorted { $0.sequence < $1.sequence }
         guard let last = failures.last else { return nil }
-        return RunFailure(code: last.text, retried: failures.count > 1)
+        let refusal = last.output
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode(Refusal.self, from: $0) }
+        return RunFailure(code: last.text, retried: failures.count > 1, refusal: refusal)
+    }
+}
+
+public struct ModelSubstitution: Sendable, Equatable, Decodable {
+    public let chosenModelRef: String
+    public let chosenModelName: String
+    public let modelRef: String
+    public let modelName: String
+    public let provider: String
+    public let reason: ModelRefusal
+    public let httpStatus: Int
+
+    public init(chosenModelRef: String, chosenModelName: String, modelRef: String, modelName: String, provider: String, reason: ModelRefusal, httpStatus: Int) {
+        self.chosenModelRef = chosenModelRef
+        self.chosenModelName = chosenModelName
+        self.modelRef = modelRef
+        self.modelName = modelName
+        self.provider = provider
+        self.reason = reason
+        self.httpStatus = httpStatus
+    }
+
+    public static let recordName = "runtime.model_substituted"
+
+    public static func last(in records: [ExecutionRecord]) -> ModelSubstitution? {
+        records
+            .filter { $0.kind == .status && $0.name == recordName }
+            .sorted { $0.sequence < $1.sequence }
+            .last
+            .flatMap { $0.text.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode(ModelSubstitution.self, from: $0) }
     }
 }
 

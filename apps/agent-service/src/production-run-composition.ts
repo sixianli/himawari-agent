@@ -49,6 +49,7 @@ import {
   historyKeptSince,
   type IdleCompactionOutcome,
   PiAgentRuntimeAdapter,
+  type PiAgentRuntimeAdapterDependencies,
   type PiModelBindingPort,
   RemotePiRuntime,
   type RuntimeToolCallProgress,
@@ -223,15 +224,8 @@ export interface ProductionRunCompositionOptions {
     request: RuntimeRequest,
     failure: { readonly code: string; readonly reason: string | null },
   ) => void;
-  readonly onModelRequestRejected?: (
-    request: RuntimeRequest,
-    rejection: {
-      readonly status: number;
-      readonly retryAfter: string | null;
-      readonly shouldRetry: string | null;
-      readonly host: string | null;
-    },
-  ) => void;
+  readonly onModelResponse?: PiAgentRuntimeAdapterDependencies["onModelResponse"];
+  readonly modelFallback?: PiAgentRuntimeAdapterDependencies["modelFallback"];
   readonly onCompactionSummaryRequest?: (
     request: RuntimeRequest,
     summary: { readonly sharedHead: boolean },
@@ -256,7 +250,7 @@ export interface ProductionRunCompositionOptions {
   readonly onProjectPiFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
   readonly projects?: Pick<
     ProductionProjects,
-    "remote" | "runtime" | "lineOf" | "toolResult" | "runEnded"
+    "remote" | "runtime" | "lineOf" | "lastModelResponse" | "toolResult" | "runEnded"
   >;
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onRunAbandoned?: (runId: string) => void;
@@ -742,9 +736,8 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.onModelAdmissionFailed
       ? { onModelAdmissionFailed: options.onModelAdmissionFailed }
       : {}),
-    ...(options.onModelRequestRejected
-      ? { onModelRequestRejected: options.onModelRequestRejected }
-      : {}),
+    ...(options.onModelResponse ? { onModelResponse: options.onModelResponse } : {}),
+    ...(options.modelFallback ? { modelFallback: options.modelFallback } : {}),
     ...(options.modelUsage ? { usage: options.modelUsage } : {}),
   });
   const runtime: AgentRuntimePort = options.projects
@@ -759,6 +752,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
             (options.projects as NonNullable<typeof options.projects>).toolResult(request, result),
           projection,
           continuations,
+          lastModelResponse: (request) => options.projects?.lastModelResponse(request),
           ...(options.tools.subscribeSteer
             ? { subscribeSteer: options.tools.subscribeSteer.bind(options.tools) }
             : {}),
