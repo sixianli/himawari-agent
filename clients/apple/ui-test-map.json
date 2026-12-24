@@ -614,6 +614,24 @@
       ]
     },
     {
+      "feature": "技能：列表、详情、版本、看改动、换回、停用、删除，和聊天里“存成了技能”一行",
+      "scenes": [
+        "next-20-her-skills",
+        "next-20-her-skill",
+        "next-20-her-skill-bundled",
+        "next-20-her-skill-versions",
+        "next-20-her-skill-changes",
+        "next-20-chat-skill-saved"
+      ],
+      "checks": "列表分“你的”和“自带”，只有停用的那个写“已停用”；你的技能写学自哪几句话、读过几次；自带的没有删除、没有“换回自带的”、没有“用起来怎么样”；看改动能换回上一版，换回后提供的是另一版；删除先说不能恢复，删完回到列表、那一行没了；存了技能的回答下面有一行，普通回答没有（右上角加号和“在对话里改”会离开这一页去对话，演示里不验证）",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheSkillsPageListsYoursAndBuiltInAndABuiltInOneCannotBeDeleted",
+        "HimawariUITests/SettingsPagesTests/testASkillShowsWhatAVersionChangedAndGoesBackToTheOneBefore",
+        "HimawariUITests/SettingsPagesTests/testDeletingASkillAsksFirstAndTakesItOffTheList",
+        "HimawariUITests/ChatOptionsTests/testAReplyThatSavedASkillSaysWhichOneAndAnOrdinaryReplyDoesNot"
+      ]
+    },
+    {
       "feature": "Himawari 的邮箱：地址、收到的信、发出的信、信末那一行、停用和重新启用",
       "scenes": [
         "next-20-mailbox",
@@ -932,10 +950,11 @@
     {
       "feature": "长对话里跟到最新和看历史不跳：发完马上开始回答、收起键盘后回答结尾仍在输入框上方；往上看旧消息时后面来新消息，正在看的那行不动",
       "scenes": ["next-17-chat-live-long", "next-17-chat-arrivals"],
-      "checks": "120 条的对话里发一条、回答 80 毫秒后就开始写、同时点空白收起键盘，写完后第 24 步整行在输入框上方；120 条的对话往上翻三屏，之后 5 秒里每 2 秒来一条新回答，屏幕中间那行字上下移动不超过 2 点",
+      "checks": "120 条的对话里发一条、回答 80 毫秒后就开始写、同时点空白收起键盘，写完后第 24 步整行在输入框上方；120 条的对话往上翻三屏，之后 5 秒里每 2 秒来一条新回答，屏幕中间那行字上下移动不超过 2 点；同一个长对话快速往上滑 14 次、再往下滑 14 次，每条消息只许量一次高度（滑动不掉帧），有一条量了两次以上、或者写完的消息滑动时改了高度就算失败，量到的消息不到 40 条也算失败",
       "tests": [
         "HimawariUITests/ChatComposerTests/testInALongChatTheAnswerThatStartsRightAfterSendingEndsInViewAfterTheKeyboardCloses",
-        "HimawariUITests/ChatComposerTests/testReadingEarlierMessagesStaysStillWhileNewMessagesArrive"
+        "HimawariUITests/ChatComposerTests/testReadingEarlierMessagesStaysStillWhileNewMessagesArrive",
+        "HimawariUITests/ChatRowHeightTests/testScrollingThroughALongChatMeasuresEachRowOnce"
       ]
     },
     {

@@ -251,14 +251,9 @@ export class Picture {
     this.#sharpened = true;
     this.#triedAt = performance.now();
     const { width, height } = this.#last;
-    const { maxWidth, maxHeight, quality } = this.#size;
+    const { quality } = this.#size;
     const document = this.#document();
-    const taken = await this.#sharp({
-      format: "jpeg",
-      quality,
-      width: Math.min(maxWidth, width * this.#shape().scale),
-      height: maxHeight,
-    }).catch(() => null);
+    const taken = await this.#sharp({ format: "jpeg", quality }).catch(() => null);
     const { data = null, tookMs = 0 } = taken ?? {};
     const startedAt = performance.now() - tookMs;
     if (data && !this.#stopped && this.#movedAt < startedAt && document === this.#document()) {
