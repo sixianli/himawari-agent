@@ -8,15 +8,16 @@ import {
   type ChatContentHandling,
 } from "../src/chat-deletion/chat-content-registry.ts";
 import { chatContentRegistryProblems } from "../src/chat-deletion/registry-problems.ts";
-import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
+import { openQualifiedDatabase } from "../src/index.ts";
+import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 let directory: string;
 let database: Database.Database;
 
 beforeAll(async () => {
   directory = await mkdtemp(path.join(tmpdir(), "himawari-chat-registry-"));
+  await copyMigratedDatabase(path.join(directory, "product.sqlite"));
   database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
 });
 
 afterAll(async () => {

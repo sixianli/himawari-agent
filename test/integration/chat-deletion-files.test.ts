@@ -7,8 +7,6 @@ import { DurableMemoryService, type HostDirectoryGrant } from "@himawari-agent/a
 import { createAgentId, createOwnerId, createThreadId } from "@himawari-agent/domain";
 import { HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
@@ -27,6 +25,7 @@ import {
   renderChatFileCard,
 } from "../../apps/agent-service/src/production-chat-files.ts";
 import { createProductionComputerFiles } from "../../apps/agent-service/src/production-computer-tools.ts";
+import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
 const OWNER_ID = createOwnerId("owner-chat-files");
 const AGENT_ID = createAgentId("agent-chat-files");
@@ -291,9 +290,8 @@ beforeEach(async () => {
   home = path.join(root, "home");
   await mkdir(path.join(home, "workspace"), { recursive: true });
   await mkdir(path.join(root, "state"), { recursive: true });
-  const migrations = await loadBundledMigrations();
+  await copyMigratedDatabase(path.join(root, "state", "product.sqlite"));
   sql((connection) => {
-    applyMigrations(connection, migrations);
     connection.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     connection
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")

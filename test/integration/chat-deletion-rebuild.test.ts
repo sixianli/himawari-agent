@@ -1,4 +1,4 @@
-import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -14,17 +14,16 @@ import {
   MemoryEpisodeService,
 } from "@himawari-agent/memory-engine";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BudgetedModel } from "../../apps/agent-service/src/budgeted-model.js";
 import { ProductionChatDays } from "../../apps/agent-service/src/production-chat-days.js";
 import { ProductionChatDeletionControl } from "../../apps/agent-service/src/production-chat-deletion-control.js";
 import { ProductionChatMentions } from "../../apps/agent-service/src/production-chat-mentions.js";
 import { ChatDeletionStore } from "../../packages/persistence-sqlite/src/chat-deletion/chat-deletion-store.ts";
+import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
 const OWNER_ID = createOwnerId("owner-rebuild");
 const AGENT_ID = createAgentId("agent-rebuild");
@@ -40,7 +39,6 @@ const ROUNDS = [
   ["五", "2026-12-20"],
 ] as const;
 
-let templateRoot: string;
 let stateRoot: string;
 let repository: SqliteProductStateRepository;
 let bundles: Map<string, string>;
@@ -242,19 +240,9 @@ const indexed = () =>
         .all() as string[],
   );
 
-beforeAll(async () => {
-  templateRoot = await mkdtemp(path.join(tmpdir(), "himawari-chat-deletion-template-"));
-  const migrations = await loadBundledMigrations();
-  const connection = openQualifiedDatabase(path.join(templateRoot, "product.sqlite"));
-  applyMigrations(connection, migrations);
-  connection.close();
-});
-
-afterAll(() => rm(templateRoot, { recursive: true }));
-
 beforeEach(async () => {
   stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-chat-deletion-rebuild-"));
-  await copyFile(path.join(templateRoot, "product.sqlite"), path.join(stateRoot, "product.sqlite"));
+  await copyMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   sql((connection) => {
     connection.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     connection

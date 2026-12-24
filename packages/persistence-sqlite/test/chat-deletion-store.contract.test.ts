@@ -1,4 +1,4 @@
-import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -8,9 +8,10 @@ import {
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ChatDeletionStore } from "../src/chat-deletion/chat-deletion-store.ts";
-import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
+import { openQualifiedDatabase } from "../src/index.ts";
+import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const AT = "2026-12-22T00:00:00.000Z";
 const LATER = "2026-12-22T01:00:00.000Z";
@@ -18,15 +19,23 @@ const AUTHORITY = { deploymentId: "d", authorityEpoch: 1, fencingToken: 1 } as n
 const PURGE = "2026-12-29T00:00:00.000Z";
 const WORD = "zyxquartz";
 const SCOPE = { ownerId: createOwnerId("o"), agentId: createAgentId("a") };
-let templateDirectory: string;
+const WITHOUT_SCOPE = new Set([
+  "conversation_items",
+  "owners",
+  "agents",
+  "project_orders",
+  "project_versions",
+  "acceptance_requirements",
+  "acceptance_runs",
+  "acceptance_results",
+  "acceptance_evidence",
+]);
 let directory: string;
 let database: Database.Database;
 let store: ChatDeletionStore;
 
 function insert(table: string, row: Record<string, unknown>) {
-  const scoped = ["conversation_items", "owners", "agents"].includes(table)
-    ? row
-    : { owner_id: "o", agent_id: "a", ...row };
+  const scoped = WITHOUT_SCOPE.has(table) ? row : { owner_id: "o", agent_id: "a", ...row };
   const names = Object.keys(scoped);
   database
     .prepare(
@@ -248,21 +257,77 @@ function trash(
   return { ...collected, record };
 }
 
-beforeAll(async () => {
-  templateDirectory = await mkdtemp(path.join(tmpdir(), "himawari-chat-deletion-template-"));
-  const template = openQualifiedDatabase(path.join(templateDirectory, "product.sqlite"));
-  applyMigrations(template, await loadBundledMigrations());
-  template.close();
-});
-
-afterAll(() => rm(templateDirectory, { recursive: true }));
+function projectWork() {
+  insert("projects", { id: "project", name: "网站", created_at: AT });
+  insert("project_orders", {
+    project_id: "project",
+    number: 1,
+    order_key: "order",
+    content_ref: payload("p-order", "agreed order"),
+    budget_micros: 1,
+    spent_before_micros: 0,
+    agreed_at: AT,
+  });
+  insert("project_lines", {
+    thread_id: "sub",
+    project_id: "project",
+    requirements_ref: payload("p-round", `requirements ${WORD}`),
+    created_at: AT,
+  });
+  insert("acceptance_checks", {
+    id: "check",
+    subject_kind: "project_line",
+    subject_id: "sub",
+    maker_run_id: "run-sub",
+    requirements_ref: "p-round",
+    status: "finished",
+    started_at: AT,
+    ended_at: AT,
+  });
+  insert("acceptance_requirements", {
+    check_id: "check",
+    requirement_id: "r1",
+    ordinal: 1,
+  });
+  insert("acceptance_runs", { run_id: "run-sub", check_id: "check", added_at: AT });
+  insert("acceptance_results", {
+    check_id: "check",
+    requirement_id: "r1",
+    outcome: "met",
+    reason_ref: payload("p-reason", `reason ${WORD}`),
+    run_id: "run-sub",
+    recorded_at: AT,
+  });
+  insert("acceptance_evidence", {
+    check_id: "check",
+    requirement_id: "r1",
+    ordinal: 1,
+    kind: "text",
+    content_ref: payload("p-evidence", `evidence ${WORD}`),
+    run_id: "run-sub",
+    tool_call_id: "call",
+  });
+  insert("project_versions", {
+    project_id: "project",
+    number: 1,
+    commit_id: "abcdefa",
+    check_id: "check",
+    line_thread_id: "sub",
+    title_ref: payload("p-version", `version ${WORD}`),
+    created_at: AT,
+  });
+  insert("run_set_asides", {
+    run_id: "run-gone",
+    thread_id: "t",
+    set_aside_at: AT,
+    reason: "waited_for_owner",
+    after_sequence: 4,
+  });
+}
 
 beforeEach(async () => {
   directory = await mkdtemp(path.join(tmpdir(), "himawari-chat-deletion-"));
-  await copyFile(
-    path.join(templateDirectory, "product.sqlite"),
-    path.join(directory, "product.sqlite"),
-  );
+  await copyMigratedDatabase(path.join(directory, "product.sqlite"));
   database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
   insert("owners", { id: "o", revision: 0 });
   insert("agents", { id: "a", owner_id: "o", revision: 0 });
@@ -285,6 +350,7 @@ beforeEach(async () => {
     title: WORD,
   });
   round("sub", "sub", 1, WORD);
+  projectWork();
   insert("memory_episodes", {
     id: "episode",
     thread_id: "t",
