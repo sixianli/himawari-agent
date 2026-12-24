@@ -2513,20 +2513,25 @@ describe("Pi Agent Runtime adapter compatibility", () => {
   );
 
   it.each([
-    ["429: provider overloaded PRIVATE_PROVIDER_DATA", "PI_MODEL_RATE_LIMITED"],
-    ["401: PRIVATE_CREDENTIAL", "PI_MODEL_KEY_REJECTED"],
-    ["403: subscription has ended PRIVATE_ACCOUNT", "PI_MODEL_REFUSED"],
-    ["402: User budget exceeded PRIVATE_SPEND", "PI_MODEL_QUOTA_EXCEEDED"],
-    ["503: provider unavailable", "PI_MODEL_UNAVAILABLE"],
+    [
+      "429: provider overloaded PRIVATE_PROVIDER_DATA",
+      "PI_MODEL_RATE_LIMITED",
+      "PROVIDER_STATUS_429",
+    ],
+    ["401: PRIVATE_CREDENTIAL", "PI_MODEL_KEY_REJECTED", "PROVIDER_STATUS_401"],
+    ["403: subscription has ended PRIVATE_ACCOUNT", "PI_MODEL_REFUSED", "PROVIDER_STATUS_403"],
+    ["402: User budget exceeded PRIVATE_SPEND", "PI_MODEL_QUOTA_EXCEEDED", "PROVIDER_STATUS_402"],
+    ["503: provider unavailable", "PI_MODEL_UNAVAILABLE", "PROVIDER_STATUS_503"],
     [
       "Server requested 120s retry delay (max: 10s). 429 slow down PRIVATE_PROVIDER_DATA",
       "PI_MODEL_RATE_LIMITED",
+      "PROVIDER_STATUS_429",
     ],
-    ["arbitrary message containing 429", "PI_MODEL_ERROR"],
-    ["Server requested 120s retry delay (max: 10s). arbitrary", "PI_MODEL_ERROR"],
+    ["arbitrary message containing 429", "PI_MODEL_ERROR", undefined],
+    ["Server requested 120s retry delay (max: 10s). arbitrary", "PI_MODEL_ERROR", undefined],
   ])(
     "classifies provider failure without exposing raw data: %s",
-    async (errorMessage, errorCode) => {
+    async (errorMessage, errorCode, causeCode) => {
       const adapter = createAdapter(
         new RecordingProjection(),
         new RecordingRuntimeTools(),
@@ -2549,6 +2554,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         type: "runtime.failed",
         runId: request.runId,
         errorCode,
+        ...(causeCode ? { causeCode } : {}),
         occurredAt: NOW,
       });
       expect(JSON.stringify(events)).not.toContain("PRIVATE_");
