@@ -343,7 +343,7 @@ final class SettingsPagesTests: XCTestCase {
             let line = app.staticTexts.matching(NSPredicate(format: "label == %@ AND value == %@", name, address)).firstMatch
             XCTAssertTrue(line.waitForExistence(timeout: 10), "VoiceOver reads \(address) without saying it is \(name)")
         }
-        XCTAssertFalse(app.staticTexts["someone@example.net"].exists, "the address is read out a second time on its own")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label == %@", "someone@example.net")).firstMatch.exists, "the address is read out a second time on its own")
     }
 
     func testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine() throws {

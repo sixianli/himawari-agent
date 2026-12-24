@@ -95,10 +95,11 @@ final class AccessibilityAuditTests: XCTestCase {
                 let treeBeforeReverify = app.debugDescription.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("Other,") }.joined(separator: " ⏎ ")
                 let sized = mode.name == "light" ? found.filter(\.isPlacedTextSize) : []
                 let systemBars = sized.isEmpty ? [] : Self.systemBars(of: app)
+                let words = Self.frames(of: Set(sized.compactMap(\.identity)), in: app)
                 if mode.name == "light" { found.removeAll(where: \.isPlacedTextSize) }
                 found = timed("reverify-scroll") { Self.reverifiedAfterScrolling(found, unproven: unproven, scene: scene, mode: mode.name, app: app) }
                 if mode.name == "light" {
-                    found = timed("reverify-largest") { Self.reverifiedAtLargestText(found + sized, shown: shown, standard: standard, systemBars: systemBars, scene: scene) }
+                    found = timed("reverify-largest") { Self.reverifiedAtLargestText(found + sized, shown: shown, words: words, standard: standard, systemBars: systemBars, scene: scene) }
                     let doubtful = found.filter(\.isPlacedTextSize)
                     if !doubtful.isEmpty {
                         found.removeAll(where: \.isPlacedTextSize)
@@ -312,13 +313,14 @@ final class AccessibilityAuditTests: XCTestCase {
     private static func reverifiedAtLargestText(
         _ initial: [AuditFinding],
         shown visible: [ElementIdentity: CGRect],
+        words: [ElementIdentity: CGRect],
         standard: ScreenPixels?,
         systemBars: [CGRect],
         scene: String
     ) -> [AuditFinding] {
         let shown = initial.contains(where: \.isUnplacedTextSize) ? visible : [:]
         let placed = initial.filter { $0.isTextSize && $0.frame.height > 0 }.reduce(into: [ElementIdentity: CGRect]()) { frames, finding in
-            if let identity = finding.identity { frames[identity] = finding.frame }
+            if let identity = finding.identity { frames[identity] = wordsFrame(in: finding.frame, words: words[identity]) }
         }
         let wanted = placed.merging(shown) { finding, _ in finding }
         guard !wanted.isEmpty else { return initial }
@@ -328,8 +330,9 @@ final class AccessibilityAuditTests: XCTestCase {
         let transcript = app.collectionViews["chat.transcript"]
         if transcript.exists { _ = waitUntilStill(transcript) }
         let largest = sizesInOneSweep(of: wanted, in: app, scene: scene)
-        func isReadable(_ identity: ElementIdentity, in frame: CGRect, type: String) -> Bool {
-            Self.isReadable(
+        func isReadable(_ identity: ElementIdentity, in outer: CGRect, type: String) -> Bool {
+            let frame = wordsFrame(in: outer, words: words[identity])
+            return Self.isReadable(
                 identity,
                 from: frame.size,
                 to: largest.sizes[identity],
@@ -373,6 +376,15 @@ final class AccessibilityAuditTests: XCTestCase {
         let drawn = letters()
         print("A11Y_AUDIT_LETTERS \(identity.name.prefix(40)) \(drawn.standard) -> \(drawn.largest) inSystemBar=\(inSystemBar)")
         return drawn.grew || (inSystemBar && drawn.grewAsFarAsASystemBarLets)
+    }
+
+    static func wordsFrame(in frame: CGRect, words: CGRect?) -> CGRect {
+        words.flatMap { frame.contains($0) ? $0 : nil } ?? frame
+    }
+
+    private static func frames(of identities: Set<ElementIdentity>, in app: XCUIApplication) -> [ElementIdentity: CGRect] {
+        guard !identities.isEmpty, let root = try? app.snapshot() else { return [:] }
+        return frames(of: identities, in: root, window: app.windows.firstMatch.frame)
     }
 
     private static func systemBars(of app: XCUIApplication) -> [CGRect] {
@@ -488,9 +500,9 @@ final class AccessibilityAuditTests: XCTestCase {
                 let identity = ElementIdentity(type: node.elementType, name: name)
                 guard identities.contains(identity) else { continue }
                 if window.intersects(node.frame) {
-                    if onScreen[identity] == nil { onScreen[identity] = node.frame }
-                } else if offScreen[identity] == nil {
-                    offScreen[identity] = node.frame
+                    onScreen[identity] = onScreen[identity].map { wordsFrame(in: $0, words: node.frame) } ?? node.frame
+                } else {
+                    offScreen[identity] = offScreen[identity].map { wordsFrame(in: $0, words: node.frame) } ?? node.frame
                 }
             }
             for child in node.children { walk(child) }

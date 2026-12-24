@@ -37,7 +37,7 @@ extension AccessibilityAuditTests {
     }
 
     func testWordsInASystemBarGrowAsFarAsTheBarLetsThem() {
-        let range = growth(from: (30, 20), to: (36, 25))
+        let range = growth(from: (30.3, 20.3), to: (36.3, 25.3))
         XCTAssertFalse(range.lettersGrew, "a system bar stops growing its words early, so the usual measure cannot judge them")
         XCTAssertTrue(range.grewAsFarAsASystemBarLets, "the range at the top of the developer page did grow (run 51637163219)")
         XCTAssertFalse(growth(from: (30, 20), to: (30, 20)).grewAsFarAsASystemBarLets, "words that never grow passed because they sit in a bar")
@@ -62,6 +62,17 @@ extension AccessibilityAuditTests {
         let photo = box(72.3, 193.3, 74, 74)
         XCTAssertTrue(Self.picture(box(60, 193.3, 98.7, 74), fills: photo), "a sent photo was taken for words that have to grow (run 51637163219, next-18-chat-attachments-10)")
         XCTAssertFalse(Self.picture(box(80, 200, 19, 19), fills: photo), "an icon beside words excused the words from growing")
+    }
+
+    func testARowThatOnlyWrapsItsWordsIsJudgedByTheWords() {
+        func box(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
+            CGRect(origin: CGPoint(x: x, y: y), size: CGSize(width: width, height: height))
+        }
+        let row = box(16, 368, 370, 52)
+        let words = box(32, 384, 67, 20)
+        XCTAssertEqual(Self.wordsFrame(in: row, words: words), words, "the row around the words was measured instead of the words (run 51669545880, next-20-mailbox-stranger)")
+        XCTAssertEqual(Self.wordsFrame(in: row, words: box(32, 600, 67, 20)), row, "the same words elsewhere on the page stood in for this row")
+        XCTAssertEqual(Self.wordsFrame(in: row, words: nil), row)
     }
 
     func testOnlyWordsHaveToGrow() {
