@@ -350,13 +350,12 @@ function ownerMessageIds(item: Case): string[] {
   ];
 }
 
-async function converse(item: Case): Promise<Call[]> {
+async function converse(item: Case, calls: Call[]): Promise<void> {
   const messages: unknown[] = [
     { role: "system", content: system },
     ...history(item),
     { role: "user", content: userMessage(item) },
   ];
-  const calls: Call[] = [];
   for (let step = 0; step < MAX_STEPS; step += 1) {
     const { message, toolCalls: requested } = await chat(messages);
     if (requested.length === 0) break;
@@ -376,7 +375,6 @@ async function converse(item: Case): Promise<Call[]> {
       });
     }
   }
-  return calls;
 }
 
 function grade(item: Case, calls: Call[]): string[] {
@@ -443,6 +441,35 @@ function grade(item: Case, calls: Call[]): string[] {
   return reasons;
 }
 
+interface Outcome {
+  id: string;
+  run: number;
+  ok: boolean;
+  reasons: string[];
+  calls: Call[];
+}
+
+function summarize(items: Case[], outcomes: Outcome[]) {
+  return {
+    spentUsd: budget().spentUsd,
+    passed: outcomes.filter(({ ok }) => ok).length,
+    total: outcomes.length,
+    counts: tally(items, outcomes),
+  };
+}
+
+function save(items: Case[], outcomes: Outcome[]): void {
+  mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
+  writeFileSync(
+    path.join(OUTPUT_DIRECTORY, "last-run.json"),
+    `${JSON.stringify(
+      { gateway: GATEWAY, model: MODEL, runs: RUNS, ...summarize(items, outcomes), outcomes },
+      null,
+      2,
+    )}\n`,
+  );
+}
+
 function tally(items: Case[], outcomes: { id: string; calls: Call[]; reasons: string[] }[]) {
   const runs = outcomes.flatMap((outcome) => {
     const item = items.find(({ id }) => id === outcome.id);
@@ -475,13 +502,20 @@ describe("proactive live eval", () => {
     expect(CAP_USD).toBeGreaterThan(0);
     const cases = dataset.cases.filter((item) => ONLY.size === 0 || ONLY.has(item.id));
     expect(cases.length).toBeGreaterThan(0);
-    const outcomes: { id: string; run: number; ok: boolean; reasons: string[]; calls: Call[] }[] =
-      [];
+    const outcomes: Outcome[] = [];
     for (let run = 1; run <= RUNS; run += 1)
       for (const item of cases) {
-        const calls = await converse(item);
+        const calls: Call[] = [];
+        await converse(item, calls).catch((error: Error) => {
+          const reasons = [`没跑完：${error.message}`];
+          outcomes.push({ id: item.id, run, ok: false, reasons, calls });
+          save(cases, outcomes);
+          throw error;
+        });
         const reasons = grade(item, calls);
         outcomes.push({ id: item.id, run, ok: reasons.length === 0, reasons, calls });
+        save(cases, outcomes);
+        budget().finishedRuns(outcomes.length, RUNS * cases.length);
       }
     const passed = outcomes.filter(({ ok }) => ok).length;
     const questions = cases.map((item) => ({
@@ -506,36 +540,7 @@ describe("proactive live eval", () => {
           2,
         )}\n`,
       );
-    mkdirSync(OUTPUT_DIRECTORY, { recursive: true });
-    writeFileSync(
-      path.join(OUTPUT_DIRECTORY, "last-run.json"),
-      `${JSON.stringify(
-        {
-          gateway: GATEWAY,
-          model: MODEL,
-          runs: RUNS,
-          spentUsd: budget().spentUsd,
-          passed,
-          total: outcomes.length,
-          counts: tally(cases, outcomes),
-          outcomes,
-        },
-        null,
-        2,
-      )}\n`,
-    );
-    console.log(
-      JSON.stringify(
-        {
-          spentUsd: budget().spentUsd,
-          passed,
-          total: outcomes.length,
-          counts: tally(cases, outcomes),
-        },
-        null,
-        2,
-      ),
-    );
+    console.log(JSON.stringify(summarize(cases, outcomes), null, 2));
     expect(passed).toBe(outcomes.length);
   });
 });

@@ -12,10 +12,12 @@ import type {
   RuntimeToolExecutionResult,
   RuntimeToolInvocation,
   RuntimeToolPort,
+  ToolUsageStats,
 } from "@himawari-agent/application";
 import {
   ContextProjectionService,
   fixedTimeZone,
+  modelInvocationCostMicros,
   type RunExecutionSource,
 } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
@@ -24,11 +26,8 @@ import { testModelEgress } from "@himawari-agent/testing";
 import { createProductionModelCompositionFromConfiguration } from "../../../apps/agent-service/src/production-model-composition.js";
 import { createProductionRunPolicy } from "../../../apps/agent-service/src/production-run-policy.js";
 import { ProductionRuntimeTools } from "../../../apps/agent-service/src/production-runtime-tools.js";
-import {
-  AI_GATEWAY_GENERATION_SNAPSHOT,
-  AI_GATEWAY_PRIMARY_MODEL,
-  createAiGatewayLiveConfiguration,
-} from "../fixtures/openrouter-live-configuration.ts";
+import { outboundContentGate } from "../../../apps/agent-service/test/outbound-content.fixture.js";
+import type { createMagpieLiveConfiguration } from "../fixtures/openrouter-live-configuration.ts";
 import type {
   AnswerCase,
   AnswerDataset,
@@ -40,10 +39,6 @@ import { AGENT_ID, assembleContext, MEMORY_LIMIT, OWNER_ID } from "./context.ts"
 import type { TrialContext } from "./grade.ts";
 import { fileBytes, type Transcript, type TranscriptStep } from "./graders.ts";
 
-export const SUBJECT_MODEL = {
-  id: AI_GATEWAY_PRIMARY_MODEL,
-  version: AI_GATEWAY_GENERATION_SNAPSHOT,
-};
 export const LIVE_SYSTEM_INSTRUCTION = "按用户请求执行已授权任务。";
 const COMMAND_TIMEOUT_MS = 30_000;
 const UNPRIVILEGED = 65_534;
@@ -58,7 +53,6 @@ export interface TrialUsage {
   inputTokens: number;
   outputTokens: number;
   costMicros: number;
-  costReported: boolean;
 }
 
 export interface TrialResult {
@@ -80,7 +74,8 @@ export interface TrialOptions {
   readonly overLimit: () => boolean;
   readonly fetch?: typeof globalThis.fetch;
   readonly runId?: RuntimeRequest["runId"];
-  readonly configuration?: (stateRoot: string) => ReturnType<typeof liveConfiguration>;
+  readonly toolUsage?: ToolUsageStats;
+  readonly configuration: (stateRoot: string) => ReturnType<typeof liveConfiguration>;
   readonly tools?: (input: {
     readonly configuration: ReturnType<typeof liveConfiguration>;
     readonly workspaceRoot: string;
@@ -372,7 +367,7 @@ function frozenLease(): RuntimeRequest["executionLease"] {
     expectedLeaseRevision: 1,
     authorityLeaseId: "authority-answer-eval",
     authorityFencingToken: 1,
-    deploymentId: "deployment-ai-gateway-live-qualification",
+    deploymentId: "deployment-live-qualification",
     authorityEpoch: 1,
     fencingToken: 1,
     consumerId: "answer-eval",
@@ -446,10 +441,7 @@ function countingAdmission(
               usage.inputTokens +=
                 settled.inputTokens + settled.cacheReadTokens + settled.cacheWriteTokens;
               usage.outputTokens += settled.outputTokens;
-              if (settled.reportedCostMicros !== undefined) {
-                usage.costMicros += settled.reportedCostMicros;
-                usage.costReported = true;
-              }
+              usage.costMicros += modelInvocationCostMicros(settled, input.pricing);
             },
           },
         };
@@ -511,6 +503,7 @@ function productionToolDescriptors(
   const unused = {} as never;
   return new ProductionRuntimeTools({
     timeZone: fixedTimeZone("UTC"),
+    outboundContent: outboundContentGate(),
     ...(policy.coding ? { coding: policy.coding } : {}),
     ...(policy.publicSearch ? { publicSearch: policy.publicSearch } : {}),
     ...(policy.publicFetch ? { publicFetch: policy.publicFetch } : {}),
@@ -533,12 +526,7 @@ function productionToolDescriptors(
   }).listAuthorized(createRunId("run-answer-eval-tools"), []);
 }
 
-export function liveConfiguration(
-  stateRoot: string,
-  base: ReturnType<typeof createAiGatewayLiveConfiguration> = createAiGatewayLiveConfiguration(
-    stateRoot,
-  ),
-) {
+export function liveConfiguration(base: ReturnType<typeof createMagpieLiveConfiguration>) {
   const route = {
     hostId: "host-answer-eval",
     workerInstanceId: "worker-answer-eval",
@@ -576,7 +564,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
   const runId = options.runId ?? createRunId(`run-answer-eval-${item.id}-${options.trial}`);
   const { formed, material, adapters, clock, sessionId, historyThreadId, historyMessages } =
     await assembleContext(dataset, item, stateRoot, runId);
-  const configuration = (options.configuration ?? liveConfiguration)(stateRoot);
+  const configuration = options.configuration(stateRoot);
   const source: RunExecutionSource = {
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
@@ -659,10 +647,24 @@ export async function runTrial(options: TrialOptions): Promise<TrialResult> {
     }),
     steps,
   );
+  const { toolUsage } = options;
   const runtime = new PiAgentRuntimeAdapter({
     egress: testModelEgress(),
     projection,
     tools,
+    ...(toolUsage
+      ? {
+          promptBundles: {
+            resolve: async ({ candidate }) => ({ generation: 1, ...candidate }),
+          },
+          usage: {
+            store: { record: async () => undefined, toolUsageStats: async () => toolUsage },
+            onFailure: (error: unknown) => {
+              throw error;
+            },
+          },
+        }
+      : {}),
     models: models.composition.piModels,
     cwd: workspaceRoot,
     timeZone: fixedTimeZone(dataset.timeZone),

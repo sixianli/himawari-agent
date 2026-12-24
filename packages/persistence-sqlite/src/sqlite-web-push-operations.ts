@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import type {
-  WebPushFeedback,
   WebPushFinishedRun,
   WebPushKind,
   WebPushOutboxItem,
@@ -8,7 +7,6 @@ import type {
   WebPushStorePort,
 } from "@himawari-agent/application";
 import type Database from "better-sqlite3";
-import { recordDecisionSignal } from "./decision-signals.ts";
 import { insertLedgerRow } from "./sqlite-decision-ledger-operations.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
@@ -52,10 +50,6 @@ export class SqliteWebPushOperations {
         return this.listRecent(payload as Input<"listRecent">);
       case "webPush.deferItem":
         return this.deferItem(payload as Input<"deferItem">);
-      case "webPush.recordReactions":
-        return this.recordReactions(payload as Input<"recordReactions">);
-      case "webPush.listFeedback":
-        return this.listFeedback(payload as Input<"listFeedback">);
       case "webPush.listFinishedRuns":
         return this.listFinishedRuns(payload as Input<"listFinishedRuns">);
       case "webPush.prune":
@@ -250,90 +244,6 @@ export class SqliteWebPushOperations {
         return true;
       })
       .immediate();
-  }
-
-  private recordReactions(input: Input<"recordReactions">): number {
-    this.assertDiskHeadroom();
-    this.time(input.now);
-    if (input.reactions.length > 50)
-      this.fail("PORT_INVALID_OPERATION", "Web push reactions are invalid");
-    for (const event of input.reactions) {
-      this.time(event.occurredAt);
-      if (
-        !["opened", "dismissed"].includes(event.reaction) ||
-        event.tag.length < 1 ||
-        event.tag.length > 64
-      )
-        this.fail("PORT_INVALID_OPERATION", "Web push reaction is invalid");
-    }
-    const statements = {
-      opened: this.database.prepare(
-        `UPDATE web_push_feedback SET opened_at = max(first_sent_at, min(?, ?)), updated_at = ?
-         WHERE owner_id = ? AND agent_id = ? AND tag = ? AND opened_at IS NULL`,
-      ),
-      dismissed: this.database.prepare(
-        `UPDATE web_push_feedback SET dismissed_at = max(first_sent_at, min(?, ?)), updated_at = ?
-         WHERE owner_id = ? AND agent_id = ? AND tag = ? AND dismissed_at IS NULL`,
-      ),
-    };
-    const openedFeedback = this.database.prepare(
-      `SELECT feedback.source_key AS sourceKey, feedback.opened_at AS openedAt,
-        feedback.first_sent_at AS firstSentAt, decision.id AS decisionId
-       FROM web_push_feedback feedback
-       JOIN decision_ledger decision
-         ON decision.owner_id = feedback.owner_id AND decision.agent_id = feedback.agent_id
-        AND decision.push_source_key = feedback.source_key AND decision.kind = 'proactive'
-       WHERE feedback.owner_id = ? AND feedback.agent_id = ? AND feedback.tag = ?`,
-    );
-    return this.database.transaction(() => {
-      let recorded = 0;
-      for (const event of input.reactions) {
-        const changes = statements[event.reaction].run(
-          event.occurredAt,
-          input.now,
-          input.now,
-          input.ownerId,
-          input.agentId,
-          event.tag,
-        ).changes;
-        recorded += changes;
-        if (event.reaction !== "opened" || changes === 0) continue;
-        const opened = openedFeedback.all(input.ownerId, input.agentId, event.tag) as {
-          sourceKey: string;
-          openedAt: string;
-          firstSentAt: string;
-          decisionId: string;
-        }[];
-        for (const row of opened)
-          recordDecisionSignal(this.database, {
-            ownerId: input.ownerId,
-            agentId: input.agentId,
-            decisionId: row.decisionId,
-            signal: "opened",
-            occurredAt: row.openedAt,
-            delayMs: Date.parse(row.openedAt) - Date.parse(row.firstSentAt),
-            detail: {},
-            sourceRef: row.sourceKey,
-            recordedAt: input.now,
-          });
-      }
-      return recorded;
-    })();
-  }
-
-  private listFeedback(input: Input<"listFeedback">): readonly WebPushFeedback[] {
-    this.time(input.sentFrom);
-    this.limit(input.limit);
-    return this.database
-      .prepare(
-        `SELECT source_key AS sourceKey, tag, kind, source_ref AS sourceRef,
-           thread_id AS threadId, channel, first_sent_at AS firstSentAt, devices,
-           opened_at AS openedAt, dismissed_at AS dismissedAt
-         FROM web_push_feedback
-         WHERE owner_id = ? AND agent_id = ? AND first_sent_at >= ?
-         ORDER BY first_sent_at, source_key LIMIT ?`,
-      )
-      .all(input.ownerId, input.agentId, input.sentFrom, input.limit) as WebPushFeedback[];
   }
 
   private listFinishedRuns(input: Input<"listFinishedRuns">): readonly WebPushFinishedRun[] {

@@ -25,15 +25,17 @@ import {
   main as policyMain,
   REPORT_AFTER_PUBLISH,
   REPORT_COMMAND,
-  REQUIRED_AFTER_ENTRY,
   REQUIRED_CANCELLED,
+  REQUIRED_CONDITION,
   REQUIRED_DRAFT,
   REQUIRED_ENTRY_SCRIPT,
   REQUIRED_GATE_COMMAND,
   REQUIRED_NAME,
+  REQUIRED_UNLESS_DRAFT,
   resolvePolicySource,
   resolveTestHygieneBaseline,
   retireDeletedQualificationTests,
+  VITEST_MIGRATION_BUDGET,
   validateHostedRunners,
   validatePolicy,
   validateTestFileSource,
@@ -42,6 +44,7 @@ import {
   validateTestPlacement,
   validateVitestProjects,
   validateWorkflow,
+  withoutRetiredE2eProject,
 } from "../../scripts/ci/check-policy.mjs";
 import {
   armRunnerLabel,
@@ -56,6 +59,15 @@ import { testWorkerCount } from "../../scripts/ci/test-concurrency.mjs";
 
 const policy = readJson(path.join(repositoryRoot, "ci/policy.json"));
 const clone = () => structuredClone(policy);
+const withRetiredE2e = (value) => {
+  value.testProjects.push({
+    id: "e2e",
+    include: ["test/e2e/**/*.test.ts"],
+    exclude: [],
+    fileParallelism: true,
+  });
+  return value;
+};
 const checkout = {
   repository: "actions/checkout",
   version: "v4",
@@ -127,6 +139,7 @@ it("[I-91] policy入口拒绝与 package-lock.json 不符的安装脚本审阅�
 
 const reportStep = () => ({ id: "report", if: REPORT_AFTER_PUBLISH, run: REPORT_COMMAND });
 const gateStep = () => ({
+  if: REQUIRED_UNLESS_DRAFT,
   env: { CI_NEEDS: githubExpression("toJSON(needs)") },
   run: REQUIRED_GATE_COMMAND,
 });
@@ -135,7 +148,7 @@ const diagnosticSummary = (check) => ({
   run: `.ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "${check.id}/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports`,
 });
 const requiredEntry = () => ({
-  name: "草稿和被取消的运行直接判失败",
+  name: "草稿不跑检查也不算红，被取消的运行直接判失败",
   id: "entry",
   env: {
     CI_DRAFT: githubExpression(REQUIRED_DRAFT),
@@ -182,7 +195,7 @@ function workflow() {
               }
             : {}),
           ...(check.id === "required"
-            ? { name: REQUIRED_NAME, if: githubExpression("always()") }
+            ? { name: REQUIRED_NAME, if: REQUIRED_CONDITION }
             : {
                 if: githubExpression(jobCondition(policy, check)),
                 outputs: Object.fromEntries(
@@ -195,6 +208,7 @@ function workflow() {
           steps: [
             ...(check.id === "required" ? [requiredEntry()] : []),
             {
+              ...(check.id === "required" ? { if: REQUIRED_UNLESS_DRAFT } : {}),
               uses: `actions/checkout@${checkout.sha}`,
               with: { "persist-credentials": false },
             },
@@ -202,6 +216,7 @@ function workflow() {
               ? [{ run: chromiumInstall }]
               : []),
             {
+              ...(check.id === "required" ? { if: REQUIRED_UNLESS_DRAFT } : {}),
               run:
                 check.id === "tests"
                   ? '.ci-output/tools/bin/node scripts/ci/run.mjs --check tests --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check'
@@ -220,7 +235,6 @@ function inventory() {
     "apps/a/src/a.unit.test.ts",
     "packages/a/src/a.contract.test.ts",
     "test/integration/a.test.ts",
-    "test/e2e/a.test.ts",
     "packages/runtime-pi/a.compat.test.ts",
     "test/tooling/a.test.mjs",
     ...policy.registeredTests.map((entry) => entry.path),
@@ -260,6 +274,9 @@ function vitestConfig() {
             fileParallelism: project.fileParallelism,
             environment: "node",
             retry: 0,
+            ...(["integration", "tooling"].includes(project.id)
+              ? {}
+              : { setupFiles: [VITEST_MIGRATION_BUDGET] }),
             ...(project.id === "integration"
               ? {
                   maxWorkers: testWorkerCount(project),
@@ -321,7 +338,7 @@ describe("[ci-new-qualification] accepted policy admits only brand-new qualifica
       "Vitest file selection differs from policy: integration",
     );
     const admitted = admitNewQualificationTests(accepted, policy, [existing]);
-    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(20);
+    expect(validateVitestProjects(admitted, vitestConfig()).projects).toBe(17);
     expect(accepted.registeredTests.some((entry) => entry.path === added)).toBe(false);
   });
 
@@ -405,7 +422,7 @@ describe("[ci-retired-qualification] accepted policy drops only qualification te
 
 describe("CI policy contract", () => {
   it("accepts Vitest main and qualification projects only when they agree with policy", () => {
-    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(20);
+    expect(validateVitestProjects(policy, vitestConfig()).projects).toBe(17);
   });
   it.each([
     [
@@ -435,7 +452,7 @@ describe("CI policy contract", () => {
     [
       "wrong tooling concurrency",
       (config) => {
-        config.test.projects[5].test.fileParallelism = !policy.testProjects[5].fileParallelism;
+        config.test.projects[4].test.fileParallelism = !policy.testProjects[4].fileParallelism;
       },
     ],
     [
@@ -645,6 +662,26 @@ describe("CI policy contract", () => {
       },
     ],
     [
+      "required that still waits for a machine after a newer push cancelled the round",
+      (value) => {
+        value.jobs.required.if = githubExpression("always()");
+      },
+    ],
+    [
+      "required that takes a machine on a draft round just to fail",
+      (value) => {
+        value.jobs.required.if = githubExpression("!cancelled()");
+      },
+    ],
+    [
+      "required named by an expression, which GitHub leaves unread on a skipped draft round",
+      (value) => {
+        value.jobs.required.name = githubExpression(
+          "github.event.pull_request.draft == true && 'ci/draft' || 'ci/required'",
+        );
+      },
+    ],
+    [
       "required without the entry check",
       (value) => {
         value.jobs.required.steps.shift();
@@ -664,7 +701,7 @@ describe("CI policy contract", () => {
       },
     ],
     [
-      "required entry check that passes drafts",
+      "required entry check that passes a round it cannot recognise",
       (value) => {
         value.jobs.required.steps[0].run = REQUIRED_ENTRY_SCRIPT.replace("exit 1; fi", "fi");
       },
@@ -673,6 +710,12 @@ describe("CI policy contract", () => {
       "required running a step after a failed entry check",
       (value) => {
         value.jobs.required.steps.push({ if: "always()", run: "echo late" });
+      },
+    ],
+    [
+      "required checking out on a draft round",
+      (value) => {
+        delete value.jobs.required.steps[1].if;
       },
     ],
     [
@@ -788,14 +831,13 @@ describe("CI policy contract", () => {
       [],
     );
   });
-  it.each(["missing", "conditional", "different output"])(
+  it.each(["missing", "different output"])(
     "rejects a gate job that does not print its gate into the log: %s",
     (change) => {
       const value = workflow();
       const steps = value.jobs.required.steps;
       const index = steps.findIndex((step) => step.run === REQUIRED_GATE_COMMAND);
       if (change === "missing") steps.splice(index, 1);
-      if (change === "conditional") steps[index].if = REQUIRED_AFTER_ENTRY;
       if (change === "different output")
         steps[index].run = steps[index].run.replace(".ci-output/gate", ".ci-output/other");
       expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow(
@@ -939,7 +981,6 @@ describe("CI policy contract", () => {
       unit: 1,
       contracts: 1,
       integration: 1,
-      e2e: 1,
       "pi-compat": 1,
       tooling: 1,
     });
@@ -1037,7 +1078,22 @@ describe("CI policy contract", () => {
     value.jobs[id] = structuredClone(value.jobs.security);
     expect(() => validateWorkflow(policy, stringify(value), lock)).toThrow();
   });
-  it.each(["e2e", "pi-compat"])("tests 作业缺 %s 就被拒", (project) => {
+  it("基准上还带着已删空的 e2e 项目时按去掉它的策略检查，提案里再写它就被拒", () => {
+    expect(withoutRetiredE2eProject(policy)).toBe(policy);
+    const { root, git } = fixtureRepository();
+    writeFileSync(path.join(root, "ci/policy.json"), JSON.stringify(withRetiredE2e(clone())));
+    writeFileSync(path.join(root, "ci/coverage-policy.json"), JSON.stringify(reviewedCoverage()));
+    git("add", "ci");
+    git("commit", "--quiet", "-m", "accepted");
+    writeFileSync(path.join(root, "ci/policy.json"), JSON.stringify(clone()));
+    const ids = resolvePolicySource({ root }).policy.testProjects.map(({ id }) => id);
+    expect(ids).toEqual(policy.testProjects.map(({ id }) => id));
+    expect(ids).not.toContain("e2e");
+    expect(() => validatePolicy(withRetiredE2e(clone()))).toThrow(
+      "Policy must declare exactly these test projects",
+    );
+  });
+  it.each(["contracts", "pi-compat"])("tests 作业缺 %s 就被拒", (project) => {
     const value = clone();
     const tests = value.checks.find((check) => check.id === "tests");
     tests.projects = tests.projects.filter((id) => id !== project);
@@ -1257,16 +1313,16 @@ describe("[ADR-0373] 每套服务器测试只跑一次，所有作业同时开�
     ],
     [
       "一片带两个项目",
-      (value) => integration(value)[0].projects.push("e2e"),
+      (value) => integration(value)[0].projects.push("unit"),
       "Sharded member must run exactly one project: tests/integration-1",
     ],
     [
       "一个项目没人跑",
       (value) => {
         const others = check(value, "tests").members.find(({ key }) => key === "others");
-        others.projects = others.projects.filter((id) => id !== "e2e");
+        others.projects = others.projects.filter((id) => id !== "pi-compat");
       },
-      "Test project must run exactly once on pull_request: e2e",
+      "Test project must run exactly once on pull_request: pi-compat",
     ],
     [
       "成员跑作业以外的项目",
@@ -1572,8 +1628,13 @@ describe("GitHub 托管机器白名单", () => {
   const job = (runsOn, extra = {}) => ({
     jobs: { only: { "runs-on": runsOn, steps: [], ...extra } },
   });
-  it("只用三种免费标准机器的工作流通过，仓库里的全部工作流都通过", () => {
-    expect(hostedRunnerLabels).toEqual(["ubuntu-24.04", "ubuntu-24.04-arm", "macos-26"]);
+  it("只用四种免费标准机器的工作流通过，仓库里的全部工作流都通过", () => {
+    expect(hostedRunnerLabels).toEqual([
+      "ubuntu-24.04",
+      "ubuntu-24.04-arm",
+      "macos-26",
+      "xcode-27",
+    ]);
     for (const label of hostedRunnerLabels)
       expect(() => validateHostedRunners({ "a.yml": stringify(job(label)) })).not.toThrow();
     expect(() =>
@@ -1609,6 +1670,7 @@ describe("GitHub 托管机器白名单", () => {
     ["self-hosted 数组", ["self-hosted", "linux"]],
     ["larger runner", "ubuntu-24.04-16core"],
     ["会收费的 xlarge", "macos-26-xlarge"],
+    ["Xcode 27 会收费的 xlarge", "xcode-27-xlarge"],
     ["浮动标签", "ubuntu-latest"],
     ["表达式", githubExpression("inputs.runner")],
     ["分组", { group: "paid" }],

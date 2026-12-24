@@ -3,15 +3,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import { type GatewayV2Query, gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
-import { ManualClock } from "@himawari-agent/testing";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it } from "vitest";
-import { ProductionObservation } from "../../apps/agent-service/src/production-observation.ts";
+import { ProductionDecisionEmail } from "../../apps/agent-service/src/production-decision-email.ts";
 import { fixture as contractFixture } from "../../packages/gateway-contracts/test/gateway-v2.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-email");
@@ -106,8 +101,7 @@ describe("[P1-5] one mail's decision trace", () => {
   async function fixture() {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-email-"));
     directories.push(stateRoot);
-    const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
     for (const [owner, agent] of [
       [OWNER_ID, AGENT_ID],
       [OTHER_OWNER_ID, OTHER_AGENT_ID],
@@ -152,16 +146,9 @@ describe("[P1-5] one mail's decision trace", () => {
       minimumFreeBytes: 0,
       now: () => AT,
     });
-    const observation = (own: typeof scope = scope) =>
-      new ProductionObservation({
-        scope: own,
-        observation: repository.ledgerObservation(),
-        ledger: repository.decisionLedger(),
-        clock: new ManualClock(AT),
-        schedule: { configured: false, intervalMs: 0, perCheckMs: 0 },
-        serviceRevision: "test",
-      });
-    return { repository, observation };
+    const decisionEmail = (own: typeof scope = scope) =>
+      new ProductionDecisionEmail({ scope: own, ledger: repository.decisionLedger() });
+    return { repository, decisionEmail };
   }
 
   const query = (messageId: string) =>
@@ -172,7 +159,7 @@ describe("[P1-5] one mail's decision trace", () => {
     messageId: string,
     own: typeof scope = scope,
   ) {
-    const snapshot = await h.observation(own).query(query(messageId));
+    const snapshot = await h.decisionEmail(own).query(query(messageId));
     if (snapshot.type !== "decision.email.snapshot") throw new Error("snapshot");
     return snapshot.payload;
   }

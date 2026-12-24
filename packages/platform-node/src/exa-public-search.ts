@@ -17,7 +17,8 @@ import { webProviderFailure } from "./web-provider-failure.js";
 
 const endpoint = "https://mcp.exa.ai/mcp";
 const rateLimitNotice = /\brate[- ]limit/i;
-const rateLimitBackoffMs = 1000;
+const rateLimitFlag = "ai.exa/rateLimited";
+const rateLimitBackoffsMs = [1000, 2000] as const;
 const minimumRetryCallMs = 5000;
 const fetchToolNames = ["web_fetch_exa", "crawling_exa"] as const;
 const searchResponseLimit = 1024 * 1024;
@@ -190,6 +191,49 @@ type McpMessage = {
   readonly params?: { readonly name?: unknown; readonly arguments?: Record<string, unknown> };
 };
 
+interface ExaToolResult {
+  readonly isError?: boolean | undefined;
+  readonly content?: unknown;
+  readonly _meta?: Readonly<Record<string, unknown>> | undefined;
+}
+
+function toolText(result: ExaToolResult, separator: string): string | null {
+  if (!Array.isArray(result.content)) return null;
+  return (result.content as readonly { readonly type?: unknown; readonly text?: unknown }[])
+    .filter((item) => item.type === "text")
+    .map((item) => String(item.text))
+    .join(separator);
+}
+
+function refusedByRateLimit(result: ExaToolResult, text: string | null): boolean {
+  if (result._meta?.[rateLimitFlag] === true) return true;
+  return (
+    result.isError === true &&
+    text !== null &&
+    !crawlFailure.test(text) &&
+    Buffer.byteLength(text) <= 4096 &&
+    rateLimitNotice.test(text)
+  );
+}
+
+async function waitingOutRateLimits<T>(session: ExaSession, call: () => Promise<T>): Promise<T> {
+  for (const backoff of rateLimitBackoffsMs) {
+    const wait = Math.round(backoff * (1 + Math.random() / 2));
+    try {
+      return await call();
+    } catch (error) {
+      if (
+        webProviderFailure(error).code !== "RATE_LIMITED" ||
+        session.deadline - performance.now() < wait + minimumRetryCallMs
+      )
+        throw error;
+    }
+    await delay(wait, undefined, { signal: session.lifetime });
+    session.renew();
+  }
+  return call();
+}
+
 interface ExaSession {
   readonly client: Client;
   readonly deadline: number;
@@ -233,7 +277,7 @@ export class ExaPublicSearchAdapter
         message.params?.arguments?.["numResults"] === limit,
       input.signal,
       async (session) => {
-        const callSearch = async () => {
+        return waitingOutRateLimits(session, async () => {
           const result = await session.client.callTool(
             {
               name: "web_search_exa",
@@ -246,26 +290,11 @@ export class ExaPublicSearchAdapter
             },
             { timeout: 30000 },
           );
-          if (result.isError || !Array.isArray(result.content))
-            throw new Error("WEB_SEARCH_PROVIDER_FAILED");
-          const text = result.content
-            .filter((item) => item.type === "text")
-            .map((item) => item.text)
-            .join("\n\n---\n\n");
+          const text = toolText(result, "\n\n---\n\n");
+          if (refusedByRateLimit(result, text)) throw new Error("WEB_SEARCH_RATE_LIMITED");
+          if (result.isError || text === null) throw new Error("WEB_SEARCH_PROVIDER_FAILED");
           return parseExaSearchResults(text, limit);
-        };
-        try {
-          return await callSearch();
-        } catch (error) {
-          if (
-            webProviderFailure(error).code !== "RATE_LIMITED" ||
-            session.deadline - performance.now() < rateLimitBackoffMs + minimumRetryCallMs
-          )
-            throw error;
-        }
-        await delay(rateLimitBackoffMs, undefined, { signal: session.lifetime });
-        session.renew();
-        return await callSearch();
+        });
       },
     );
   }
@@ -303,24 +332,22 @@ export class ExaPublicSearchAdapter
           ...("urls" in properties ? { urls: [url] } : { url }),
           ...("maxCharacters" in properties ? { maxCharacters: characters } : {}),
         };
-        const result = await session.client.callTool(
-          { name: toolName, arguments: toolArguments },
-          { timeout: 30000 },
-        );
-        if (!Array.isArray(result.content)) throw new Error("WEB_FETCH_PROVIDER_FAILED");
-        const text = result.content
-          .filter((item) => item.type === "text")
-          .map((item) => item.text)
-          .join("\n\n");
-        if (result.isError)
-          throw new Error(
-            !crawlFailure.test(text)
-              ? "WEB_FETCH_PROVIDER_FAILED"
-              : /TIMEOUT/i.test(text)
-                ? "WEB_FETCH_TIMEOUT"
-                : "WEB_FETCH_UNREACHABLE",
-          );
-        return parseExaFetchResult(text, url, input.offset, input.maximumBytes);
+        const call = { name: tool.name, arguments: toolArguments };
+        return waitingOutRateLimits(session, async () => {
+          const result = await session.client.callTool(call, { timeout: 30000 });
+          const text = toolText(result, "\n\n");
+          if (refusedByRateLimit(result, text)) throw new Error("WEB_FETCH_RATE_LIMITED");
+          if (text === null) throw new Error("WEB_FETCH_PROVIDER_FAILED");
+          if (result.isError)
+            throw new Error(
+              !crawlFailure.test(text)
+                ? "WEB_FETCH_PROVIDER_FAILED"
+                : /TIMEOUT/i.test(text)
+                  ? "WEB_FETCH_TIMEOUT"
+                  : "WEB_FETCH_UNREACHABLE",
+            );
+          return parseExaFetchResult(text, url, input.offset, input.maximumBytes);
+        });
       },
     );
   }

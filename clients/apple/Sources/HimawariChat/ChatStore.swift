@@ -359,6 +359,16 @@ public final class ChatStore {
             || isBusy(in: threadId)
     }
 
+    public func stoppableRun(in threadId: String) -> ThreadRunSummary? {
+        details[threadId]?.runs.stoppable
+    }
+
+    public func browserLiveStanding(in threadId: String) -> BrowserLiveStanding {
+        BrowserLiveStanding(runs: details[threadId]?.runs ?? [], answering: isAnswering(in: threadId)) { runId in
+            if case .waiting = processLine(for: runId, in: threadId) { true } else { false }
+        }
+    }
+
     public func workingRun(in threadId: String) -> ThreadRunSummary? {
         transcriptIndex(in: threadId).workingRun
     }
@@ -424,7 +434,7 @@ public final class ChatStore {
     func take(_ fetched: ThreadDetail, in threadId: String, acceptedBefore: Set<String>, texts fetchTexts: ([String]) async -> Void) async {
         let detail = HeldMessages.keeping(details[threadId], in: fetched)
         for message in detail.messages where texts[message.contentRef] == nil {
-            if let sent = accepted.first(where: { $0.messageId == message.messageId }) { texts[message.contentRef] = sent.text }
+            if let sent = sentMessage(listedAs: message.messageId) { texts[message.contentRef] = sent.text }
         }
         if let reply = streaming[threadId], Self.handsOver(reply, to: detail) {
             await fetchTexts(detail.messages.map(\.contentRef))
@@ -441,6 +451,12 @@ public final class ChatStore {
             threads[index] = detail.thread
         }
         await fetchTexts(detail.messages.map(\.contentRef) + [detail.thread.titleRef].compactMap { $0 })
+    }
+
+    private func sentMessage(listedAs messageId: String) -> OutgoingMessage? {
+        accepted.first { $0.listedId == messageId }
+            ?? sending.values.first { $0.listedId == messageId }
+            ?? queued.first { $0.message.listedId == messageId }?.message
     }
 
     private func reload(_ threadId: String) async {
@@ -514,7 +530,7 @@ public final class ChatStore {
             let data = try await api.executionImage(threadId: threadId, runId: runId, sequence: sequence)
             stepImages.keep(data, for: key)
             return .shown(data)
-        } catch let DeviceAPIError.server(status, _, _, _) where status == 404 {
+        } catch let DeviceAPIError.server(status, _, _) where status == 404 {
             return .gone
         } catch {
             return .unreadable
@@ -659,7 +675,7 @@ public final class ChatStore {
         }
         onOwnerSent?()
         let revision = latestRevision(of: threadId)
-        let message = OutgoingMessage(messageId: messageId, threadId: threadId, expectedRevision: revision, text: trimmed, createdAt: Date(), spoken: spoken)
+        let message = OutgoingMessage(messageId: messageId, serverId: api.serverId(for: messageId), threadId: threadId, expectedRevision: revision, text: trimmed, createdAt: Date(), spoken: spoken)
         sending[messageId] = message
         await outbox.enqueue(message)
         await flush()
@@ -676,7 +692,7 @@ public final class ChatStore {
         let early = MessageAttachments.provisional(text: trimmed, attachments: attachments)
         for (ref, data) in early.images { attachmentImages.keep(data, for: ref) }
         let revision = latestRevision(of: threadId)
-        let shown = OutgoingMessage(messageId: messageId, threadId: threadId, expectedRevision: revision, text: early.text, createdAt: Date(), spoken: spoken)
+        let shown = OutgoingMessage(messageId: messageId, serverId: api.serverId(for: messageId), threadId: threadId, expectedRevision: revision, text: early.text, createdAt: Date(), spoken: spoken)
         preparingWork[messageId] = PreparedSend(text: trimmed, attachments: attachments, requestId: requestId, spoken: spoken)
         preparing.append(OutboxItem(message: shown, state: .sending, attempts: 0, lastErrorCode: nil))
         savePreparing()
@@ -739,7 +755,7 @@ public final class ChatStore {
             preparingFailures[messageId] = nil
             if let shown = preparing.firstIndex(where: { $0.id == messageId }) {
                 let early = preparing[shown].message
-                preparing[shown].message = OutgoingMessage(messageId: messageId, threadId: threadId, expectedRevision: early.expectedRevision, text: composed, createdAt: early.createdAt, spoken: work.spoken)
+                preparing[shown].message = OutgoingMessage(messageId: messageId, serverId: early.serverId, threadId: threadId, expectedRevision: early.expectedRevision, text: composed, createdAt: early.createdAt, spoken: work.spoken)
                 preparing[shown].state = .waiting
             }
             await send(composed, in: threadId, spoken: work.spoken, messageId: messageId)

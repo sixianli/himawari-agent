@@ -1,0 +1,121 @@
+name: TestFlight trial
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 试验分支最新提交的完整 40 位编号；编译它时拿不到签名密钥
+        type: string
+        required: true
+      notes:
+        description: 写进 TestFlight 测试内容的话，告诉 Andy 装上以后做什么
+        type: string
+        required: true
+run-name: TestFlight 试验包 ${{ inputs.commit }}
+permissions:
+  contents: read
+concurrency:
+  group: testflight-trial-${{ github.ref }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+env:
+  APPLE_TEAM_ID: WS6PVS5YQP
+jobs:
+  pick:
+    name: testflight-trial/pick
+    if: ${{ github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      commit: ${{ steps.pick.outputs.commit }}
+      build: ${{ steps.pick.outputs.build }}
+    steps:
+      - name: 只收本仓库分支上的最新提交；build 号排在上一个正式包后面、下一个正式包前面
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+          TRIAL: ${{ github.run_number }}
+        run: |
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit 要写完整的 40 位编号"; exit 1; }
+          branches="$(gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT/branches-where-head" --jq '[.[].name] | join(" ")')"
+          [ -n "$branches" ] || { echo "::error::$COMMIT 不是本仓库任何分支的最新提交"; exit 1; }
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/testflight.yml/runs?per_page=1" --jq '.workflow_runs[0].run_number')"
+          [[ "$latest" =~ ^[0-9]+$ ]] || { echo "::error::读不到上一个正式包的编号"; exit 1; }
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "build=$latest.$TRIAL" >> "$GITHUB_OUTPUT"
+          echo "试验包 $latest.${TRIAL}，提交 ${COMMIT::8}（${branches}）" >> "$GITHUB_STEP_SUMMARY"
+  archive:
+    name: testflight-trial/archive
+    needs: pick
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      HIMAWARI_BUILD_NUMBER: ${{ needs.pick.outputs.build }}
+      HIMAWARI_SERVER_ORIGIN: ${{ vars.HIMAWARI_SERVER_ORIGIN }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ needs.pick.outputs.commit }}
+          persist-credentials: false
+      - name: 归档试验分支，这一步没有任何密钥
+        run: |
+          xcodebuild -version
+          clients/apple/scripts/testflight.sh archive
+      - name: 打包归档
+        run: COPYFILE_DISABLE=1 tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/trial.tar.gz" Himawari.xcarchive
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: trial-archive
+          path: ${{ runner.temp }}/trial.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+  upload:
+    name: testflight-trial/upload
+    needs: [pick, archive]
+    runs-on: xcode-27
+    timeout-minutes: 20
+    environment: testflight
+    env:
+      HIMAWARI_BUILD_NUMBER: ${{ needs.pick.outputs.build }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: trial-archive
+          path: ${{ runner.temp }}
+      - name: 解开归档
+        run: tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/trial.tar.gz"
+      - name: 用 main 上的脚本签名并上传，不运行试验分支里的任何脚本
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: clients/apple/scripts/testflight.sh upload-archive
+  installable:
+    name: testflight-trial/installable
+    needs: [pick, upload]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 95
+    environment: testflight
+    env:
+      HIMAWARI_BUILD_NUMBER: ${{ needs.pick.outputs.build }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: 等苹果处理完，能装后写上测试内容
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/whats-new.txt"
+          node clients/apple/scripts/asc-build-state.mjs --version "$HIMAWARI_BUILD_NUMBER" --wait-minutes 90 --whats-new-file "$RUNNER_TEMP/whats-new.txt"

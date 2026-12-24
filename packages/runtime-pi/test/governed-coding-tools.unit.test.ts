@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
 import type { createReadToolDefinition } from "@earendil-works/pi-coding-agent";
+import { describe, expect, it, vi } from "vitest";
 import { createGovernedPiCodingTools } from "../src/index.js";
 
 describe("createGovernedPiCodingTools", () => {

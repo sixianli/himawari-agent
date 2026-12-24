@@ -127,6 +127,8 @@ clients/apple/scripts/ui-review.sh
 
 它建一个叫 “Himawari 390pt” 的模拟器，把状态栏固定成 9:41，编译调试版并装上，浅色、深色各截一遍全部场景（PNG 放仓库外的 `~/Library/Caches/himawari/ui-review/latest/`，`HIMAWARI_APPLE_CACHE` 可改这个缓存根目录），并录下动效（微光、切页签、面板弹出、内容在玻璃下滚动；有 `avconvert` 时压成 960×540 的 MP4）。截图宽度不是 1170 像素（390 点 × 3）就报错停下。
 
+没有 Mac 的云端线程不用另开截图：PR 标成准备合并后，`apple/iphone` 检查跑完测试会顺手给这个 PR 改到的页面截浅色、深色各一张，在那次运行的产物 `apple-screens` 里（挑哪几页见 [ADR 0292](../../docs/adr/0292-how-ci-runs-now.md) “改到的页面在同一台 Mac 上顺手截图”那一条）。它给脚本加了三个参数：`--app` 直接用已经编好的 App，`--simulator` 直接用已经开着的模拟器，`--until <秒数时间戳>` 到点就停、已经截好的留着；这样截出来的宽度不是 390 点，只能看，不能 `--check` 或 `--approve`。要最大字号、390 点宽，或者还没有 PR 时，手动跑 `Apple screens` 工作流，要截的场景一次写全。
+
 设计线程验收通过后：
 
 ```bash
@@ -182,7 +184,9 @@ Mac 上只做原型 Version 46 画板“每一端做什么”里的六样，没�
 clients/apple/scripts/mac-ui-review.sh
 ```
 
-它编译调试版，用启动参数 `-HimawariMacDemo <文件夹>` 让 App 按 `Sources/HimawariMacUI/MacDemoScenes.swift` 里的示例数据把每一屏画成 PNG（浅色、深色各一张），放到仓库外的 `~/Library/Caches/himawari/ui-review/mac-latest/`，少一张就报错。
+它编译调试版，用启动参数 `-HimawariMacDemo <文件夹>` 让 App 按 `Sources/HimawariMacUI/MacDemoScenes.swift` 里的示例数据把每一屏画成 PNG（浅色、深色各一张），放到仓库外的 `~/Library/Caches/himawari/ui-review/mac-latest/`，少一张就报错。没有 Mac 时，手动触发 GitHub 上的“Apple screens”工作流并勾上 `mac`，截图在运行的产物里。
+
+操作 Mac 软件的引擎（[ADR 0399](../../docs/adr/0399-himawari-works-in-the-owners-mac-apps-from-behind.md) 第 1 步）：用开源的 cua-driver（一个能在后台读别的 App 的按钮、点按、填字的程序）。版本、下载地址和校验和锁在 `mac-driver/pin.json`，正式版编译时由 `scripts/embed-mac-driver.sh` 下载、核对、用我们的签名放进 `HimawariMac.app/Contents/Helpers/`；调试版默认不带。控制它的代码在 `Sources/HimawariCore/MacSoftware/`：只走标准输入输出，不开端口，关掉使用统计，清单外的软件和工具它自己就拒。现在还没有任何功能用到它。让它按菜单（包括 Command-S 这类快捷键）之前，先用 `MacTypingPause` 等人停手 3 秒：菜单一打开，macOS 会把键盘交给它约 0.1 秒，这时打的字会丢，或者跑进那个软件。存盘以后要核对文件内容：离上一次存盘不到半秒又存，TextEdit 会不理，再按一次就写进去。换引擎版本前，对自己的分支手动触发“Apple screens”并勾上 `mac_driver`：它让引擎在文本编辑里写字、存盘，在计算器里按按钮，同时往前台窗口打字，数有没有丢字、抢前台、动鼠标，并记下占多少内存，结果在产物的 `report.json`。在自己 Mac 上试同一套：`open -n /Applications/HimawariMac.app --args -HimawariMacTrial ~/Downloads/himawari-trial`，按窗口里的字做。
 
 [返回目录](#apple-clients)
 

@@ -34,10 +34,13 @@ import {
 } from "../ports/index.js";
 import type { ClockPort } from "../ports/system.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
+import { splitRecallCitations } from "./recall-citations.js";
+import type { SaidWords } from "./run-account.js";
 import type { CancelCoordinatedRunInput } from "./run-coordinator.js";
 import { type ThreadCommandService, threadCommandFingerprint } from "./thread-command-service.js";
 import type { ThreadDeletionCoordinationService } from "./thread-deletion-coordination-service.js";
 import {
+  executionMessageItemId,
   executionToolItemId,
   isLiveExecutionRecord,
   type ThreadExecutionObservation,
@@ -173,7 +176,10 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly eventPollMilliseconds?: number;
   readonly executionPollMilliseconds?: number;
   readonly live?: Pick<ExecutionLiveFeed, "subscribe" | "current" | "toolContents">;
+  readonly saidWords?: (runId: ProductThreadRunId) => Promise<readonly SaidWords[]>;
 }
+
+type ProductThreadRunId = ReturnType<typeof createRunId>;
 
 interface PendingText {
   readonly runId: string;
@@ -601,7 +607,10 @@ export class ProductThreadGatewayAdapter
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),
             })),
-            runs: result.runs.map((run) => ({ ...run, runId: run.runId })),
+            runs: result.runs.map(({ setAside: _setAside, ...run }) => ({
+              ...run,
+              runId: run.runId,
+            })),
             nextSequence,
             snapshotRef,
             generatedAt,
@@ -738,6 +747,29 @@ export class ProductThreadGatewayAdapter
     }
   }
 
+  async #saidBefore(
+    listRuns: () => ReturnType<ThreadRepositoryPort["listRuns"]>,
+    writing: readonly { readonly runId: string; readonly itemId: string }[],
+  ): Promise<PendingText[]> {
+    const { saidWords } = this.#dependencies;
+    if (!saidWords) return [];
+    const said: PendingText[] = [];
+    for (const { runId, status } of await listRuns()) {
+      if (TERMINAL_RUN_STATUSES.has(status)) continue;
+      const words = (await saidWords(runId)).flatMap(({ timestamp, text }) => {
+        const { answer } = splitRecallCitations(text);
+        return answer
+          ? [{ runId, itemId: executionMessageItemId(runId, timestamp), offset: 0, text: answer }]
+          : [];
+      });
+      const shown = words.findIndex(({ itemId }) =>
+        writing.some((current) => current.runId === runId && current.itemId === itemId),
+      );
+      said.push(...(shown < 0 ? words : words.slice(0, shown)));
+    }
+    return said;
+  }
+
   async *watchExecution(input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly subscription: ThreadExecutionEventsSubscription;
@@ -779,7 +811,8 @@ export class ProductThreadGatewayAdapter
         else pendingTexts.push({ ...text });
       } else pendingTexts.push({ ...text });
     };
-    for (const current of live?.current(threadId) ?? [])
+    const writing = live?.current(threadId) ?? [];
+    for (const current of writing)
       queueText({ runId: current.runId, itemId: current.itemId, offset: 0, text: current.text });
     for (const current of live?.toolContents(threadId) ?? [])
       queueText({
@@ -862,6 +895,12 @@ export class ProductThreadGatewayAdapter
       return false;
     };
     try {
+      pendingTexts.unshift(
+        ...(await this.#saidBefore(
+          () => this.#dependencies.repository.listRuns(ownerId, agentId, threadId),
+          writing,
+        )),
+      );
       while (!input.signal?.aborted) {
         while (pendingTexts.length) {
           const text = pendingTexts.shift();

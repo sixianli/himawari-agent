@@ -47,7 +47,6 @@ public enum ManageLayout {
         public static let detailGap: CGFloat = 22
         public static let buttonGap: CGFloat = 8
         public static let askTitle = TypeToken(size: 24, weight: 600, lineHeight: 24 * 1.45, face: .system, tracking: 0)
-        public static let pairingNumber = TypeToken(size: 54, weight: 700, lineHeight: nil, face: .rounded, tracking: 2)
         public static let hint = TypeToken(size: 17, weight: 400, lineHeight: 17 * 1.5, face: .system, tracking: 0)
     }
 

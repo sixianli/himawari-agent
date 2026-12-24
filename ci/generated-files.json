@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "generators": [
+    {
+      "paths": ["docs/prompts/"],
+      "test": "apps/agent-service/test/prompt-docs.unit.test.ts",
+      "writeVariable": "PROMPT_DOCS_WRITE"
+    },
+    {
+      "paths": ["docs/prompts/"],
+      "test": "test/integration/production-http-composition-process.test.ts",
+      "writeVariable": "PROMPT_DOCS_WRITE"
+    },
+    {
+      "paths": ["clients/apple/Sources/HimawariManage/Generated/"],
+      "test": "test/tooling/client-parity.test.ts",
+      "writeVariable": "HIMAWARI_WRITE_CLIENT_PARITY"
+    }
+  ]
+}

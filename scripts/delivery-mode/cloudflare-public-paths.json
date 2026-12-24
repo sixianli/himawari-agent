@@ -13,6 +13,7 @@
     "/api/connections/v1/callback",
     "/api/connections/v1/client.json",
     "/api/device/v1",
+    "/api/mail/v1/incoming",
     "/api/proactive/v1/google/callback"
   ],
   "retireApplications": ["Himawari devices", "himawari-mcp"]

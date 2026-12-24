@@ -22,11 +22,17 @@ import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { chromium } from "@playwright/test";
 import { afterAll, beforeAll, expect } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
+import { OutboundContentGate } from "../../apps/agent-service/src/outbound-content-gate.js";
 import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
-import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
+import type { OwnerIntentConfirmation } from "../../apps/agent-service/src/owner-intent-gate.js";
+import {
+  CARD_WANTED_REASON,
+  OwnerScopeAuthorization,
+} from "../../apps/agent-service/src/owner-scope-authorization.js";
 import { BrowserFileError } from "../../apps/agent-service/src/production-browser-files.js";
 import {
   BROWSER_CAPABILITY_REF,
+  BROWSER_CARD_STEP,
   BROWSER_SITE_TARGET,
   type BrowserComputer,
   type BrowserComputerExecInput,
@@ -37,9 +43,10 @@ import {
   type ProductionBrowserToolsOptions,
 } from "../../apps/agent-service/src/production-browser-tools.js";
 import {
+  browserCardRow,
   browserHandOverRow,
+  browserStepRow,
   productionToolActionRegistry,
-  publicBrowserRow,
 } from "../../apps/agent-service/src/production-tool-actions.js";
 import { openNetworkEgress } from "../../packages/runtime-sandbox/src/network-egress.ts";
 import {
@@ -252,6 +259,17 @@ export let home = "";
 let sequence = 0;
 const registry = productionToolActionRegistry();
 const frozen = new Map<string, unknown>();
+const freeze = async (key: string, value: unknown) => {
+  if (!frozen.has(key)) frozen.set(key, value);
+  return frozen.get(key);
+};
+export const outboundContent = new OutboundContentGate({
+  context: async () => ({ ownerWords: [], task: null }),
+  readLocale: async () => null,
+});
+export const stepFinding: {
+  of: (parameters: Readonly<Record<string, unknown>>) => OwnerIntentConfirmation;
+} = { of: () => ({ confirmed: false, outsideEffect: "not_judged" }) };
 const row = registry.forCapability(BROWSER_CAPABILITY_REF);
 
 export function installBrowserToolHarness(): void {
@@ -289,6 +307,7 @@ export function installBrowserToolHarness(): void {
     ownerScope = new OwnerScopeAuthorization({
       externalContent,
       allowances,
+      ownerIntent: { confirm: async (input) => stepFinding.of(input.parameters ?? {}) },
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
       store,
       audit: repository.auditLedger(),
@@ -328,8 +347,12 @@ export function browserTools(
     actionTimeoutMs: 5_000,
     timeZone: fixedTimeZone("Asia/Tokyo"),
     settleMs: 200,
+    slowAfterMs: 8_000,
+    reopenAfterMs: 20_000,
+    giveUpAfterMs: 30_000,
     maxDownloadBytes: 8 * 1024 * 1024,
     handOverWaitMs: 60_000,
+    runFinished: async () => false,
     acceptsImages: (modelRef) => modelRef === "model-with-images",
     now: () => Date.now(),
     readLocale: async () =>
@@ -371,31 +394,47 @@ export async function use(
 ) {
   if (!row) throw new Error("browser row missing");
   return browserTools.run(invocation, {
-    authorizeSites: async (sites, display, publicStep) => {
+    sendOut: async () => ({ approved: false }),
+    refuseSecrets: async (outgoing) => {
+      if (outboundContent.carriesSecret(outgoing)) throw new Stopped("OUTBOUND_SECRET_NOT_SENT");
+    },
+    approveCard: async (site, isPublic, display) => {
       const decision = await ownerScope.authorize(
         invocation,
-        publicStep ? publicBrowserRow(row) : row,
-        async (key, value) => {
-          if (!frozen.has(key)) frozen.set(key, value);
-          return frozen.get(key);
+        browserCardRow(row, isPublic),
+        freeze,
+        undefined,
+        {
+          alwaysAsk: true,
+          step: BROWSER_CARD_STEP,
+          targets: [{ type: BROWSER_SITE_TARGET, ref: site }],
+          display,
         },
+      );
+      if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
+    },
+    authorizeSites: async (sites, display, step) => {
+      const decision = await ownerScope.authorize(
+        invocation,
+        browserStepRow(row, step),
+        freeze,
         undefined,
         {
           targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })),
           display,
-          ...(publicStep ? { intentParameters: publicStep.parameters } : {}),
+          ...(step ? { intentParameters: step.parameters } : {}),
         },
       );
+      if (decision.decision === "DENY" && decision.reasonCode === CARD_WANTED_REASON)
+        return "card_wanted";
       if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
+      return undefined;
     },
     handOver: async (handOver, display) => {
       const decision = await ownerScope.authorize(
         invocation,
         browserHandOverRow(row),
-        async (key, value) => {
-          if (!frozen.has(key)) frozen.set(key, value);
-          return frozen.get(key);
-        },
+        freeze,
         undefined,
         { display, handOver },
       );
@@ -409,9 +448,11 @@ export async function use(
       if (!outcome) throw new Stopped(JSON.stringify(decision).slice(0, 300));
       return outcome;
     },
+    tellBeforeOwnerWait: () => undefined,
     markExternalContent: async () => {
       await externalContent.mark(invocation.runId, "browser_page");
     },
+    markPlace: async () => undefined,
     saveDownload: async (download) => {
       savedDownloads.push(download);
       return `saved ${download.name}`;
@@ -483,12 +524,13 @@ export async function respond(approval: GovernedApprovalRequest, decision: "appr
 export async function approveThenUse(
   invocation: RuntimeToolInvocation,
   allowFor?: "this_task" | "always",
+  browserTools = tools,
 ) {
-  await expect(use(invocation)).rejects.toBeInstanceOf(Stopped);
+  await expect(use(invocation, browserTools)).rejects.toBeInstanceOf(Stopped);
   const approval = await pending();
   await respond(approval, "approved");
   if (allowFor) await allowances.set({ approvalRequestId: approval.id, allowFor, days: null });
-  return use(invocation);
+  return use(invocation, browserTools);
 }
 
 export function refOf(text: string, pattern: RegExp): string {

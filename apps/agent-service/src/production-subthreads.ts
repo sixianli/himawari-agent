@@ -7,23 +7,23 @@ import type {
   CancelCoordinatedRunInput,
   ClockPort,
   DataClassification,
-  EndedProjectRun,
   FinishedRound,
   OwnerRuleScope,
   OwnerTimeZoneReader,
   PayloadProtectorPort,
   PayloadStorePort,
-  ProjectLineRecord,
   ProjectStorePort,
   ResultEntryRecord,
   ResultGoneReason,
   ResultNoticeRecord,
+  RunAccount,
   RunExecutionSourcePort,
   RuntimeCustomToolDescriptor,
   RuntimeRoundNote,
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
   SubthreadRecord,
+  SubthreadStarter,
   SubthreadStorePort,
   SubthreadTimerCreator,
   SubthreadTimerRecord,
@@ -43,9 +43,11 @@ import {
   executionToolItemId,
   highestClassification,
   inboxSettingDefinition,
+  joinedWords,
   modelToolActivity,
   PORT_ERROR_CODES,
   runLogTool,
+  SUBTHREAD_STARTERS,
   subthreadLayer,
   supportedTimeZone,
   threadCommandFingerprint,
@@ -60,7 +62,6 @@ import {
   CHAT_ROUND_FINISHED,
   CHAT_ROUND_SPEND_LIMIT,
   CHAT_ROUND_TOOL_REFUSED,
-  PROJECT_LINE_BRIEF,
   PROJECT_LINE_CONTINUE,
   PROJECT_LINE_FAILED,
   RESULT_BOARD_CHANGED,
@@ -70,6 +71,7 @@ import {
   RESULT_BOARD_GONE_STUCK,
   RESULT_BOARD_READY,
   renderPrompt,
+  SUBTHREAD_APPROVAL_RESULTS,
   SUBTHREAD_APPROVAL_WAITING,
   SUBTHREAD_BRIEF,
   SUBTHREAD_BUDGET_REACHED,
@@ -80,6 +82,9 @@ import {
   SUBTHREAD_MESSAGES_PREFACE,
   SUBTHREAD_NESTED_NOTICE,
   SUBTHREAD_NESTED_OWNER_WORDS,
+  SUBTHREAD_NOW_OWNERS,
+  SUBTHREAD_OWN_WORK,
+  SUBTHREAD_OWN_WORK_WORDS,
   SUBTHREAD_STATUS_BOARD_HEADER,
   SUBTHREAD_STOPPED_BY_OWNER,
   TIMER_BRIEF,
@@ -88,7 +93,6 @@ import {
   TIMER_SCHEDULE_EVERY,
   TIMER_SCHEDULE_ONCE,
   TOOL_OPEN_NESTED_SUBTHREAD,
-  TOOL_OPEN_PROJECT_LINE,
   TOOL_OPEN_SUBTHREAD,
   TOOL_RECORD_RESULT,
   TOOL_RETURN_RESULT,
@@ -118,6 +122,7 @@ import {
   type ProductionThreadTasks,
   SubthreadToolError,
 } from "./production-thread-tasks.js";
+import { type WaitingCardScope, withdrawApprovals } from "./production-waiting-cards.js";
 
 type Create = Parameters<ThreadCommandService["create"]>[0];
 type MessagesQuery = Parameters<ThreadRepositoryPort["readCommittedMessagesByIds"]>[0];
@@ -160,9 +165,8 @@ const TIMER_CREATORS: readonly SubthreadTimerCreator[] = ["owner", "agreed"];
 const DAILY_TIME = /^([01][0-9]|2[0-3]):([0-5][0-9])$/u;
 
 const FIELD_LIMIT = 4000;
+const BASIS_LIMIT = 500;
 const RESULT_LIMIT = 8000;
-const PROJECT_NAME_LIMIT = 60;
-const PROJECT_FAILURES_BEFORE_STUCK = 3;
 const MATTER_LIMIT = 64;
 const OWNER_MESSAGES_LIMIT = 20;
 const LIST_LIMIT = 30;
@@ -222,6 +226,8 @@ const GONE_REASONS: Record<ResultGoneReason, string> = {
   stuck: RESULT_BOARD_GONE_STUCK.text,
 };
 
+export const subthreadIdOf = (openKey: string) => `thread:subthread:${openKey}`;
+
 const digest = (value: unknown, length = 32) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, length);
 
@@ -229,7 +235,7 @@ const field = (maxLength: number) => ({ type: "string", minLength: 1, maxLength 
 const subthreadId = { type: "string", minLength: 1, maxLength: 256 } as const;
 const budgetField = { type: "number", exclusiveMinimum: 0, maximum: 1000 } as const;
 
-function budgetArgument(value: unknown): number | undefined {
+export function budgetArgument(value: unknown): number | undefined {
   if (value === undefined) return undefined;
   if (
     typeof value !== "number" ||
@@ -249,7 +255,7 @@ function descriptor(
   name: string,
   description: string,
   parameters: RuntimeCustomToolDescriptor["parameters"],
-  keep = false,
+  handling: Pick<RuntimeCustomToolDescriptor, "contextRetention" | "usedEveryRun"> = {},
 ): RuntimeToolDescriptor {
   return {
     name,
@@ -257,15 +263,14 @@ function descriptor(
     capabilityHandleRef: null,
     description,
     parameters,
-    ...(keep ? { contextRetention: "keep" as const } : {}),
+    ...handling,
   };
 }
 
-function openDescriptor(nested: boolean, projects = false): RuntimeToolDescriptor {
-  const purpose = nested ? TOOL_OPEN_NESTED_SUBTHREAD.text : TOOL_OPEN_SUBTHREAD.text;
+function openDescriptor(nested: boolean): RuntimeToolDescriptor {
   return descriptor(
     "subthread_open",
-    projects ? `${purpose}${TOOL_OPEN_PROJECT_LINE.text}` : purpose,
+    nested ? TOOL_OPEN_NESTED_SUBTHREAD.text : TOOL_OPEN_SUBTHREAD.text,
     {
       type: "object",
       properties: {
@@ -284,13 +289,23 @@ function openDescriptor(nested: boolean, projects = false): RuntimeToolDescripto
                 maxItems: OWNER_MESSAGES_LIMIT,
                 uniqueItems: true,
               },
+              started_by: { type: "string", enum: [...SUBTHREAD_STARTERS] },
+              basis: field(BASIS_LIMIT),
             }),
         matter: field(MATTER_LIMIT),
         title: field(SUBTHREAD_TITLE_LIMIT),
         budget: budgetField,
-        ...(projects ? { project: field(PROJECT_NAME_LIMIT) } : {}),
       },
-      required: ["objective", "background", "done_when", "avoid", "deliver", "matter", "title"],
+      required: [
+        "objective",
+        "background",
+        "done_when",
+        "avoid",
+        "deliver",
+        "matter",
+        "title",
+        ...(nested ? [] : ["started_by"]),
+      ],
       additionalProperties: false,
     },
   );
@@ -306,9 +321,9 @@ export function childSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
   ];
 }
 
-export function mainSubthreadDescriptors(projects = false): readonly RuntimeToolDescriptor[] {
+export function mainSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
   return [
-    openDescriptor(false, projects),
+    openDescriptor(false),
     descriptor("subthread_send", TOOL_SEND_TO_SUBTHREAD.text, {
       type: "object",
       properties: { subthread: subthreadId, text: field(FIELD_LIMIT), budget: budgetField },
@@ -329,7 +344,7 @@ export function mainSubthreadDescriptors(projects = false): readonly RuntimeTool
         properties: { subthread: subthreadId, history: { type: "boolean" } },
         additionalProperties: false,
       },
-      true,
+      { contextRetention: "keep" },
     ),
     viewResultsDescriptor(true),
     descriptor("scheduled_task_create", TOOL_SCHEDULE_TASK.text, {
@@ -458,7 +473,7 @@ export function subthreadSideDescriptors(): readonly RuntimeToolDescriptor[] {
         required: ["conclusion", "criteria"],
         additionalProperties: false,
       },
-      true,
+      { contextRetention: "keep", usedEveryRun: true },
     ),
     descriptor("result_board_post", TOOL_RECORD_RESULT.text, {
       type: "object",
@@ -480,7 +495,7 @@ export function subthreadSideDescriptors(): readonly RuntimeToolDescriptor[] {
   ];
 }
 
-function textArgument(value: unknown, maximum: number): string {
+export function textArgument(value: unknown, maximum: number): string {
   if (typeof value !== "string" || value.trim().length === 0 || [...value].length > maximum)
     throw new SubthreadToolError("INPUT_INVALID");
   return value.trim();
@@ -498,13 +513,13 @@ function listArgument(value: unknown, required: boolean): readonly string[] {
   return value.map((item: string) => textArgument(item, 1000));
 }
 
-function onlyArguments(args: Readonly<Record<string, unknown>>, allowed: readonly string[]) {
+export function onlyArguments(args: Readonly<Record<string, unknown>>, allowed: readonly string[]) {
   if (Object.keys(args).some((name) => !allowed.includes(name)))
     throw new SubthreadToolError("INPUT_INVALID");
 }
 
 export interface SubthreadInboxAttachment {
-  readonly inbox: Pick<ProductionInbox, "submit">;
+  readonly inbox: Pick<ProductionInbox, "submit" | "wake">;
   readonly cancelThreadRuns?: (threadId: string, reasonRef: string) => Promise<void>;
 }
 
@@ -623,6 +638,7 @@ export interface ProductionSubthreadsOptions {
     "readCommittedMessagesByIds" | "listRuns" | "readFoldedOwnerMessages"
   >;
   readonly runSources: Pick<RunExecutionSourcePort, "read">;
+  readonly account?: (runId: string) => Promise<Pick<RunAccount, "said">>;
   readonly commands: Pick<ThreadCommandService, "create">;
   readonly store: SubthreadStorePort;
   readonly tasks: Pick<ProductionThreadTasks, "tasks" | "content">;
@@ -639,7 +655,7 @@ export interface ProductionSubthreadsOptions {
   readonly traces?: Pick<TraceStorePort, "readRun">;
   readonly ledger?: Pick<ActionLedgerStorePort, "list" | "withdraw">;
   readonly toolActions?: Pick<ToolActionRegistry, "forTool" | "forCapability">;
-  readonly projects?: ProjectStorePort;
+  readonly projects?: Pick<ProjectStorePort, "readLine">;
   readonly timeZone: OwnerTimeZoneReader;
   readonly timerTickMs?: number;
   readonly onTimerFailure?: (error: unknown) => void;
@@ -684,6 +700,42 @@ function jsonObject(value: unknown): Readonly<Record<string, unknown>> {
     : {};
 }
 
+export interface SubthreadOrigin {
+  readonly startedBy: SubthreadStarter;
+  readonly basis: string;
+}
+
+export interface ProjectDesk {
+  line(threadId: string): Promise<SubthreadRecord | undefined>;
+  open(input: {
+    readonly openKey: string;
+    readonly parentThreadId: string;
+    readonly layers: number;
+    readonly matter: string;
+    readonly title: string;
+    readonly text: string;
+    readonly runId: string;
+    readonly toolCallId?: string;
+    readonly budgetMicros?: number;
+    readonly register?: (threadId: string) => Promise<unknown>;
+  }): Promise<SubthreadRecord>;
+  conversation(runId: string): ReturnType<ProductionSubthreads["conversation"]>;
+  defaultBudgetMicros(): Promise<number>;
+  say(threadId: string, text: string, key: unknown): Promise<void>;
+  setBudget(threadId: string, budgetMicros: number): Promise<void>;
+  remainingMicros(threadId: string): Promise<number>;
+  overBudget(threadId: string): Promise<boolean>;
+  continueAfterFailure(threadId: string, runId: string): Promise<void>;
+  stuck(threadId: string, runId: string, failures: number): Promise<void>;
+  settle(threadId: string, runId: string, text: string): Promise<void>;
+  handBack(threadId: string, runId: string, text: string): Promise<void>;
+  stop(threadId: string): Promise<void>;
+}
+
+export interface ProjectRunEndings {
+  settleRuns(answer: (runId: string) => Promise<string | undefined>): Promise<void>;
+}
+
 type Result = { readonly value: unknown; readonly contentClassification?: DataClassification };
 
 export class ProductionSubthreads {
@@ -696,6 +748,7 @@ export class ProductionSubthreads {
     }
   >();
   #attached: SubthreadInboxAttachment | undefined;
+  #projectWork: ProjectRunEndings | undefined;
   #draining: Promise<void> = Promise.resolve();
   #timerLoop: ReturnType<typeof setInterval> | undefined;
   #ticking: Promise<void> | undefined;
@@ -1135,10 +1188,17 @@ export class ProductionSubthreads {
         approvalRunId: input.runId,
         now: this.#options.clock.now(),
       });
+    const results = joinedWords((await this.#options.account?.(input.runId))?.said ?? []);
     await this.#submit({
       kind: SUBTHREAD_EVENT_KIND,
-      sourceRef: `approval:${digest([input.threadId, input.runId])}`,
-      text: this.#event(subthread, "approval", SUBTHREAD_APPROVAL_WAITING.text),
+      sourceRef: `approval:${digest([input.threadId, input.runId, ...(results ? [results] : [])])}`,
+      text: this.#event(
+        subthread,
+        "approval",
+        results
+          ? `${SUBTHREAD_APPROVAL_WAITING.text}${renderPrompt(SUBTHREAD_APPROVAL_RESULTS, { results })}`
+          : SUBTHREAD_APPROVAL_WAITING.text,
+      ),
       threadId: null,
       subthreadId: input.threadId,
       externalContent: await this.#marked(input.threadId),
@@ -1189,101 +1249,107 @@ export class ProductionSubthreads {
     return "continued";
   }
 
-  get opensProjects(): boolean {
-    return this.#options.projects !== undefined;
-  }
-
   async isProjectLine(threadId: string): Promise<boolean> {
-    return (await this.projectLine(threadId)) !== undefined;
+    return (await this.#options.projects?.readLine({ ...this.#scope, threadId })) !== undefined;
   }
 
-  async projectLine(threadId: string): Promise<ProjectLineRecord | undefined> {
-    return this.#options.projects?.readLine({ ...this.#scope, threadId });
+  attachProjects(work: ProjectRunEndings): void {
+    this.#projectWork = work;
   }
 
-  async settleProjectRuns(answer: (runId: string) => Promise<string | undefined>): Promise<void> {
-    const projects = this.#options.projects;
-    if (!projects) return;
-    const failures: unknown[] = [];
-    for (const run of await projects.listEndedRuns(this.#scope))
-      try {
-        await this.#projectRunEnded(run, answer);
-        await projects.markReported({ ...this.#scope, threadId: run.threadId, runId: run.runId });
-      } catch (error) {
-        failures.push(error);
-      }
-    if (failures.length > 0) throw failures[0];
+  projectRunEnded(): void {
+    this.#attached?.inbox.wake();
   }
 
-  async #projectRunEnded(
-    run: EndedProjectRun,
-    answer: (runId: string) => Promise<string | undefined>,
-  ): Promise<void> {
-    const line = await this.open(run.threadId);
-    if (!line || run.status === "cancelled") return;
-    if (run.status === "completed") {
-      const text = await answer(run.runId);
-      if (text === undefined) throw new Error("PROJECT_LINE_ANSWER_MISSING");
-      await this.#handBack(line, run.runId, text);
-      return;
-    }
-    if (await this.overBudget(run.threadId)) return;
-    if (run.failuresInARow < PROJECT_FAILURES_BEFORE_STUCK) {
-      await this.#submit({
-        kind: SUBTHREAD_CONTINUE_EVENT_KIND,
-        sourceRef: `continue:${run.threadId}`,
-        version: run.runId,
-        text: PROJECT_LINE_CONTINUE.text,
-        threadId: run.threadId,
-        externalContent: false,
-      });
-      return;
-    }
-    const text = renderPrompt(PROJECT_LINE_FAILED, { times: String(run.failuresInARow) });
+  settleProjectRuns(answer: (runId: string) => Promise<string | undefined>): Promise<void> {
+    return this.#projectWork?.settleRuns(answer) ?? Promise.resolve();
+  }
+
+  get projectDesk(): ProjectDesk {
+    return {
+      line: (threadId) => this.#options.store.read({ ...this.#scope, threadId }),
+      open: (input) => this.#openThread(input),
+      say: async (threadId, text, key) => {
+        const subthread = await this.#options.store.read({ ...this.#scope, threadId });
+        if (!subthread) throw new SubthreadToolError("UNKNOWN_SUBTHREAD");
+        await this.#say(subthread, text, key, await this.#marked(subthread.parentThreadId));
+      },
+      setBudget: async (threadId, budgetMicros) => {
+        await this.#options.store.noteActivity({
+          ...this.#scope,
+          threadId,
+          budgetMicros,
+          now: this.#options.clock.now(),
+        });
+      },
+      conversation: (runId) => this.conversation(runId),
+      defaultBudgetMicros: () => this.#treeBudgetMicros(),
+      remainingMicros: async (threadId) => {
+        const line = await this.#options.store.read({ ...this.#scope, threadId });
+        return line ? this.#remaining(line) : 0;
+      },
+      overBudget: (threadId) => this.overBudget(threadId),
+      continueAfterFailure: (threadId, runId) => this.#continueProject(threadId, runId),
+      stuck: (threadId, runId, failures) => this.#projectStuck(threadId, runId, failures),
+      settle: (threadId, runId, text) => this.#settleProject(threadId, runId, text),
+      handBack: (threadId, runId, text) => this.#handBack(threadId, runId, text),
+      stop: async (threadId) => {
+        await this.stopTree(threadId);
+      },
+    };
+  }
+
+  async #continueProject(threadId: string, runId: string): Promise<void> {
+    await this.#submit({
+      kind: SUBTHREAD_CONTINUE_EVENT_KIND,
+      sourceRef: `continue:${threadId}`,
+      version: runId,
+      text: PROJECT_LINE_CONTINUE.text,
+      threadId,
+      externalContent: false,
+    });
+  }
+
+  async #projectStuck(threadId: string, runId: string, failures: number): Promise<void> {
+    const line = await this.open(threadId);
+    if (!line) return;
+    const text = renderPrompt(PROJECT_LINE_FAILED, { times: String(failures) });
     await this.#exchange({
-      threadId: run.threadId,
+      threadId,
       direction: "to_main",
       kind: "stuck",
       text,
-      key: [run.runId, "stuck"],
+      key: [runId, "stuck"],
     });
     await this.#submit({
       kind: SUBTHREAD_EVENT_KIND,
-      sourceRef: `stuck:${run.threadId}:${digest([run.runId])}`,
+      sourceRef: `stuck:${threadId}:${digest([runId])}`,
       text: this.#event(line, "stuck", text),
       threadId: await this.#upward(line),
-      subthreadId: run.threadId,
-      externalContent: await this.#marked(run.threadId),
+      subthreadId: threadId,
+      externalContent: await this.#marked(threadId),
     });
     await this.#options.store.markStuck({
       ...this.#scope,
-      threadId: run.threadId,
+      threadId,
       stuck: true,
       now: this.#options.clock.now(),
     });
   }
 
-  async #handBack(line: SubthreadRecord, runId: string, text: string): Promise<void> {
+  async #settleProject(threadId: string, runId: string, text: string): Promise<void> {
     const resultRef = `subthread-result:${digest([runId, "project-line"])}`;
     await this.#put(resultRef, text);
     await this.#exchange({
-      threadId: line.threadId,
+      threadId,
       direction: "to_main",
       kind: "result",
       text,
       key: [runId, "result"],
     });
-    await this.#submit({
-      kind: SUBTHREAD_EVENT_KIND,
-      sourceRef: `result:${line.threadId}:${digest([runId])}`,
-      text: this.#event(line, "result", text),
-      threadId: await this.#upward(line),
-      subthreadId: line.threadId,
-      externalContent: true,
-    });
     await this.#options.store.settle({
       ...this.#scope,
-      threadId: line.threadId,
+      threadId,
       to: "returned",
       resultRef,
       now: this.#options.clock.now(),
@@ -1291,15 +1357,41 @@ export class ProductionSubthreads {
     await this.drainNotices();
   }
 
+  async #handBack(threadId: string, runId: string, text: string): Promise<void> {
+    const line = await this.open(threadId);
+    if (!line) return;
+    await this.#submit({
+      kind: SUBTHREAD_EVENT_KIND,
+      sourceRef: `result:${threadId}:${digest([runId])}`,
+      text: this.#event(line, "result", text),
+      threadId: await this.#upward(line),
+      subthreadId: threadId,
+      externalContent: true,
+    });
+    await this.#settleProject(threadId, runId, text);
+  }
+
   async statusBoard(threadId: string, ceiling: DataClassification): Promise<string | undefined> {
     const open = (await this.#options.store.list({ ...this.#scope, parentThreadId: threadId }))
       .filter((subthread) => subthread.status === "open")
       .slice(-BOARD_SUBTHREADS);
-    if (open.length === 0) return undefined;
+    const unread = await this.#options.store.listOwnUnread({
+      ...this.#scope,
+      parentThreadId: threadId,
+    });
+    if (open.length === 0 && unread.length === 0) return undefined;
     const queues = await this.#queues(threadId);
     const visible = (classification: RecordedClassification) =>
       classificationRank(classification) <= classificationRank(ceiling);
+    const started = async (subthread: SubthreadRecord) =>
+      subthread.startedBy === "self"
+        ? ` started_by=self basis=${(await this.#originOf(subthread)).basis}`
+        : "";
     const lines = [SUBTHREAD_STATUS_BOARD_HEADER.text];
+    for (const subthread of unread)
+      lines.push(
+        `- subthread ${subthread.threadId} (${oneLine(subthread.matter)}) status=returned${await started(subthread)}`,
+      );
     for (const subthread of open) {
       const { activity: status } = await this.#activity(subthread, queues);
       const spending =
@@ -1307,7 +1399,7 @@ export class ProductionSubthreads {
           ? ` spent=${dollars(await this.#spent(subthread))}/${dollars(await this.#budget(subthread))} USD`
           : "";
       lines.push(
-        `- subthread ${subthread.threadId} (${oneLine(subthread.matter)}) status=${status}${spending}`,
+        `- subthread ${subthread.threadId} (${oneLine(subthread.matter)}) status=${status}${spending}${await started(subthread)}`,
       );
       if (subthread.progressRef !== null) {
         const payload = await this.#options.payloads.get(subthread.progressRef as never);
@@ -1541,6 +1633,7 @@ export class ProductionSubthreads {
       spentMicros: await this.#spent(subthread),
       budgetMicros: await this.#budget(subthread),
       title: subthread.title,
+      startedBy: subthread.startedBy,
       runs: runs.slice(-runLimit).map((run) => ({
         runId: run.runId,
         status: run.status,
@@ -1685,6 +1778,29 @@ export class ProductionSubthreads {
     return words.join("\n");
   }
 
+  #originArgument(startedBy: unknown, basis: unknown): SubthreadOrigin {
+    if (startedBy !== undefined && !SUBTHREAD_STARTERS.includes(startedBy as SubthreadStarter))
+      throw new SubthreadToolError("INPUT_INVALID");
+    return startedBy === "self"
+      ? { startedBy, basis: oneLine(textArgument(basis, BASIS_LIMIT)) }
+      : { startedBy: "owner", basis: "" };
+  }
+
+  async #originOf(subthread: SubthreadRecord): Promise<SubthreadOrigin> {
+    const basis = subthread.basisRef === null ? undefined : await this.#text(subthread.basisRef);
+    return { startedBy: subthread.startedBy, basis: basis ?? "" };
+  }
+
+  async originOfWork(threadId: string): Promise<SubthreadOrigin | undefined> {
+    const subthread = await this.#options.store.read({ ...this.#scope, threadId });
+    return subthread ? this.#originOf(subthread) : undefined;
+  }
+
+  async #wordsAsking(invocation: RuntimeToolInvocation, main: string): Promise<string | undefined> {
+    const ids = await this.#ownerMessagesOf(invocation.runId);
+    return ids.length === 0 ? undefined : this.#ownerWords(main, ids);
+  }
+
   async #open(
     invocation: RuntimeToolInvocation,
     conversation: { readonly threadId: string; readonly kind: ConversationKind },
@@ -1698,11 +1814,10 @@ export class ProductionSubthreads {
       "done_when",
       "avoid",
       "deliver",
-      ...(nested ? [] : ["owner_messages"]),
+      ...(nested ? [] : ["owner_messages", "started_by", "basis"]),
       "matter",
       "budget",
       "title",
-      ...(nested || !this.#options.projects ? [] : ["project"]),
     ]);
     const openKey = digest([invocation.runId, invocation.toolCallId]);
     const existing = await this.#options.store.readByOpenKey({ ...this.#scope, openKey });
@@ -1735,17 +1850,17 @@ export class ProductionSubthreads {
       deliver: textArgument(args["deliver"], FIELD_LIMIT),
     };
     const matter = textArgument(args["matter"], MATTER_LIMIT).replace(/\s+/gu, " ");
-    const projects = args["project"] === undefined ? undefined : this.#options.projects;
-    const project = projects
-      ? oneLine(textArgument(args["project"], PROJECT_NAME_LIMIT))
-      : undefined;
-    if (project === "") throw new SubthreadToolError("INPUT_INVALID");
+    const origin = above
+      ? await this.#originOf(above)
+      : this.#originArgument(args["started_by"], args["basis"]);
+    const ownIdea = !nested && origin.startedBy === "self";
     const ids =
-      nested || args["owner_messages"] !== undefined
+      nested || ownIdea || args["owner_messages"] !== undefined
         ? args["owner_messages"]
         : await this.#ownerMessagesOf(invocation.runId);
     if (
       !nested &&
+      !(ownIdea && ids === undefined) &&
       (!Array.isArray(ids) ||
         ids.length === 0 ||
         ids.length > OWNER_MESSAGES_LIMIT ||
@@ -1755,14 +1870,49 @@ export class ProductionSubthreads {
       throw new SubthreadToolError("INPUT_INVALID");
     const ownerWords = nested
       ? SUBTHREAD_NESTED_OWNER_WORDS.text
-      : await this.#ownerWords(parent, ids as string[]);
-    const threadId = `thread:subthread:${openKey}`;
+      : ids === undefined
+        ? SUBTHREAD_OWN_WORK_WORDS.text
+        : await this.#ownerWords(parent, ids as string[]);
+    const basisRef = origin.startedBy === "self" ? `subthread-basis:${openKey}` : undefined;
+    if (basisRef) await this.#put(basisRef, origin.basis);
+    const { threadId } = await this.#openThread({
+      openKey,
+      parentThreadId: parent,
+      layers,
+      matter,
+      title,
+      text: [
+        ...(nested ? [SUBTHREAD_NESTED_NOTICE.text] : []),
+        ...(basisRef ? [renderPrompt(SUBTHREAD_OWN_WORK, { basis: origin.basis })] : []),
+        renderPrompt(SUBTHREAD_BRIEF, { ...brief, ownerWords }),
+      ].join("\n\n"),
+      runId: invocation.runId,
+      toolCallId: invocation.toolCallId,
+      startedBy: origin.startedBy,
+      ...(basisRef ? { basisRef } : {}),
+      ...(budgetMicros === undefined ? {} : { budgetMicros }),
+    });
+    return { value: { subthread: threadId, matter } };
+  }
+
+  async #openThread(input: {
+    readonly openKey: string;
+    readonly parentThreadId: string;
+    readonly layers: number;
+    readonly matter: string;
+    readonly title: string;
+    readonly text: string;
+    readonly runId: string;
+    readonly toolCallId?: string;
+    readonly startedBy?: SubthreadStarter;
+    readonly basisRef?: string;
+    readonly budgetMicros?: number;
+    readonly register?: (threadId: string) => Promise<unknown>;
+  }): Promise<SubthreadRecord> {
+    const { openKey, parentThreadId, runId } = input;
+    const threadId = subthreadIdOf(openKey);
     const briefRef = `subthread-brief:${openKey}`;
-    const briefText =
-      project !== undefined
-        ? renderPrompt(PROJECT_LINE_BRIEF, { ...brief, project })
-        : `${nested ? `${SUBTHREAD_NESTED_NOTICE.text}\n\n` : ""}${renderPrompt(SUBTHREAD_BRIEF, { ...brief, ownerWords })}`;
-    const classification = await this.#put(briefRef, briefText);
+    const classification = await this.#put(briefRef, input.text);
     await this.#options.commands.create({
       ownerId: this.#options.ownerId as Create["ownerId"],
       agentId: this.#options.agentId as Create["agentId"],
@@ -1771,52 +1921,47 @@ export class ProductionSubthreads {
       origin: "think",
       resultRef: briefRef as Create["resultRef"],
     });
-    for (const { origin } of await this.#options.externalContent.readThread(parent))
-      await this.#options.externalContent.markThread(threadId, invocation.runId, origin);
-    if (projects && project !== undefined)
-      await projects.openLine({
-        ...this.#scope,
-        threadId,
-        projectId: `project:${openKey}`,
-        projectName: project,
-        now: this.#options.clock.now(),
-      });
+    for (const { origin } of await this.#options.externalContent.readThread(parentThreadId))
+      await this.#options.externalContent.markThread(threadId, runId as never, origin);
+    await input.register?.(threadId);
     const { subthread } = await this.#options.store.open({
       ...this.#scope,
       threadId,
-      parentThreadId: parent,
-      maxLayers: layers,
-      matter,
-      title,
+      parentThreadId,
+      maxLayers: input.layers,
+      matter: input.matter,
+      title: input.title,
       openKey,
-      openedByRunId: invocation.runId,
-      openedByToolCallId: invocation.toolCallId,
+      openedByRunId: runId,
+      ...(input.toolCallId === undefined ? {} : { openedByToolCallId: input.toolCallId }),
+      startedBy: input.startedBy ?? "owner",
+      ...(input.basisRef === undefined ? {} : { basisRef: input.basisRef }),
       briefRef,
       classification,
       now: this.#options.clock.now(),
     });
-    if (budgetMicros !== undefined && subthread.budgetMicros === null)
+    if (input.budgetMicros !== undefined && subthread.budgetMicros === null)
       await this.#options.store.noteActivity({
         ...this.#scope,
         threadId,
-        budgetMicros,
+        budgetMicros: input.budgetMicros,
         now: this.#options.clock.now(),
       });
     await this.#exchange({
       threadId,
       direction: "to_subthread",
       kind: "brief",
-      text: briefText,
+      text: input.text,
       key: "brief",
     });
     await this.#submit({
       kind: MAIN_NOTE_EVENT_KIND,
       sourceRef: `brief:${threadId}`,
-      text: briefText,
+      text: input.text,
       threadId,
-      externalContent: await this.#marked(parent),
+      externalContent: await this.#marked(parentThreadId),
     });
-    return { value: { subthread: subthread.threadId, matter: subthread.matter } };
+    return subthread;
   }
 
   async #send(
@@ -1828,9 +1973,8 @@ export class ProductionSubthreads {
     const subthread = await this.#child(main, args["subthread"]);
     const text = textArgument(args["text"], FIELD_LIMIT);
     const budgetMicros = budgetArgument(args["budget"]);
-    const resumes =
-      subthread.status === "returned" && (await this.isProjectLine(subthread.threadId));
-    if (subthread.status !== "open" && !resumes) throw new SubthreadToolError("SUBTHREAD_CLOSED");
+    if (await this.isProjectLine(subthread.threadId)) throw new SubthreadToolError("PROJECT_LINE");
+    if (subthread.status !== "open") throw new SubthreadToolError("SUBTHREAD_CLOSED");
     const spent = await this.#spent(subthread);
     if (budgetMicros !== undefined) {
       if (budgetMicros <= spent) throw new SubthreadToolError("BUDGET_TOO_LOW");
@@ -1847,41 +1991,49 @@ export class ProductionSubthreads {
         now: this.#options.clock.now(),
       });
     } else if ((await this.#remaining(subthread)) <= 0) throw new SubthreadToolError("OVER_BUDGET");
-    if (resumes)
-      await this.#options.projects?.resumeLine({
+    const asking =
+      subthread.startedBy === "self" && subthread.depth === 1
+        ? await this.#wordsAsking(invocation, main)
+        : undefined;
+    if (asking !== undefined)
+      await this.#options.store.countAsOwners({
         ...this.#scope,
         threadId: subthread.threadId,
         now: this.#options.clock.now(),
       });
-    if (subthread.askedAt !== null)
-      await this.#options.store.noteActivity({
-        ...this.#scope,
-        threadId: subthread.threadId,
-        asked: false,
-        now: this.#options.clock.now(),
-      });
-    if (subthread.stuckAt !== null)
-      await this.#options.store.markStuck({
-        ...this.#scope,
-        threadId: subthread.threadId,
-        stuck: false,
-        now: this.#options.clock.now(),
-      });
-    await this.#exchange({
-      threadId: subthread.threadId,
-      direction: "to_subthread",
-      kind: "message",
+    await this.#say(
+      subthread,
       text,
-      key: [invocation.runId, invocation.toolCallId],
-    });
+      [invocation.runId, invocation.toolCallId],
+      await this.#marked(main),
+      asking === undefined
+        ? text
+        : renderPrompt(SUBTHREAD_NOW_OWNERS, { ownerWords: asking, text }),
+    );
+    return { value: { sent: true, subthread: subthread.threadId } };
+  }
+
+  async #say(
+    subthread: SubthreadRecord,
+    text: string,
+    key: unknown,
+    externalContent: boolean,
+    told = text,
+  ): Promise<void> {
+    const { threadId } = subthread;
+    const now = this.#options.clock.now();
+    if (subthread.askedAt !== null)
+      await this.#options.store.noteActivity({ ...this.#scope, threadId, asked: false, now });
+    if (subthread.stuckAt !== null)
+      await this.#options.store.markStuck({ ...this.#scope, threadId, stuck: false, now });
+    await this.#exchange({ threadId, direction: "to_subthread", kind: "message", text, key });
     await this.#submit({
       kind: MAIN_NOTE_EVENT_KIND,
-      sourceRef: `relay:${digest([invocation.runId, invocation.toolCallId])}`,
-      text,
-      threadId: subthread.threadId,
-      externalContent: await this.#marked(main),
+      sourceRef: `relay:${digest(key)}`,
+      text: told,
+      threadId,
+      externalContent,
     });
-    return { value: { sent: true, subthread: subthread.threadId } };
   }
 
   async #stop(main: string, args: Readonly<Record<string, unknown>>): Promise<Result> {
@@ -1999,29 +2151,16 @@ export class ProductionSubthreads {
   async #withdrawApprovals(runs: ReadonlyMap<string, string>, now: string): Promise<number> {
     const approvals = this.#options.approvals;
     if (!approvals || runs.size === 0) return 0;
-    let withdrawn = 0;
-    for (const approval of await approvals.listApprovals(
-      this.#scope.ownerId as Parameters<AuthorizationStorePort["listApprovals"]>[0],
-      this.#scope.agentId as Parameters<AuthorizationStorePort["listApprovals"]>[1],
-      { status: "pending" },
-    )) {
-      if (!runs.has(approval.runId)) continue;
-      try {
-        await approvals.resolveApproval({
-          approvalRequestId: approval.id,
-          expectedRevision: approval.revision,
-          semanticSnapshotHash: approval.semanticSnapshotHash,
-          resolution: "expired",
-          decidedAt: now,
-          grant: null,
-        });
-        withdrawn += 1;
-      } catch (error) {
-        if (!(error instanceof ApplicationPortError) || error.code !== PORT_ERROR_CODES.CONFLICT)
-          throw error;
-      }
-    }
-    return withdrawn;
+    const withdrawn = await withdrawApprovals(
+      {
+        ownerId: this.#scope.ownerId as WaitingCardScope["ownerId"],
+        agentId: this.#scope.agentId as WaitingCardScope["agentId"],
+        approvals,
+        clock: { now: () => now },
+      },
+      ({ runId }) => runs.has(runId),
+    );
+    return withdrawn.length;
   }
 
   async taskTreeSummary(runId: string): Promise<TaskTreeSummary | undefined> {
@@ -2586,6 +2725,7 @@ export class ProductionSubthreads {
             subthread: subthread.threadId,
             matter: subthread.matter,
             status: subthread.status,
+            started_by: subthread.startedBy,
             opened_at: subthread.createdAt,
           })),
           ...(all.length > LIST_LIMIT ? { not_listed: all.length - LIST_LIMIT } : {}),
@@ -2617,6 +2757,7 @@ export class ProductionSubthreads {
         subthread: subthread.threadId,
         matter: subthread.matter,
         status: subthread.status,
+        started_by: subthread.startedBy,
         brief: (await this.#text(subthread.briefRef)) ?? null,
         tasks: rows,
         ...(result === undefined ? {} : { result }),

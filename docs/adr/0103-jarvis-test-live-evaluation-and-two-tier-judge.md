@@ -5,7 +5,7 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-10-28"
-covers: "evals/answer-graders/history.jsonl, test/fixtures/answer-eval/models.json"
+covers: "evals/answer-graders/history.jsonl"
 verified_at: "1f73e976913bbac15088d045988be291fd60d8dd"
 ---
 
@@ -60,7 +60,7 @@ Andy 2026-10-28 14:12（日本时间）回复“了解，那就做我们现在�
 4. **每条 3 次，看“3 次全过”。** 趋势页并列三个数：3 次全过的用例数（pass^3）、单次通过率（pass@1）、Jev 平均概率。和上一轮比，同一场景至少 2 条用例从全过变成没全过才标“▼ 下降”，只差 1 条记为“波动”；用例集版本变了不比较。
 5. **每轮 token 上限 250 万（主体模型加裁判）。** 原定 200 万；第三轮把系统说明放进裁判材料后，裁判 token 从约 16 万涨到约 49 万，一轮合计约 203 万，最后 1 次试跑被上限拦下，所以按实测改为 250 万。 每次调用模型前检查，超了就不再开始新的调用和新的试跑，没跑的试跑记为不过，记录里写 `stoppedByLimit: true`。首轮跑完后按实测用量重新定这个数。
 6. **首轮标“校准前”。** 记录里的 `graderCalibrated` 只有在运行时显式加 `--calibrated`、并且本轮推理裁判校准全对时才为真；首轮不加，趋势页显示“校准前”。Andy 看过首轮的判分明细后再决定从哪一轮起加；2026-10-28 他抽查后，从 22:50 那一轮起加（见[抽查和第一轮已校准跑分](#calibrated-round)）。
-7. **密钥。** 云端环境由出口代理在请求 `ai-gateway.vercel.sh` 时注入 Andy 单独开的低额度密钥，进程看不到密钥；本机运行读环境变量 `AI_GATEWAY_API_KEY`。两者都没有时命令直接退出并提示 `ANSWER_EVAL_LIVE_KEY_REQUIRED`。密钥不进仓库、不进日志、不进过程记录。
+7. **密钥。** 被测模型和裁判都走 Claude 套餐的评测钥匙，从环境变量 `EVAL_API_KEY` 读；没有就由出口代理注入，进程看不到密钥。原来走 Vercel 的那把已停用（[ADR 0403](https://github.com/sixianli/himawari-agent/pull/1710)）。密钥不进仓库、不进日志、不进过程记录。
 8. **趋势只说明工程过程。** 对外（简历、投资人）只能说“我们有可重复的评测和趋势记录，能看出改动有没有让这三条变差”；不能拿它说 Himawari 比别的产品强：用例只有 18 条、全是编造的、只覆盖 10 个场景里的 3 个。
 
 [返回阅读导航](#contents)
@@ -86,7 +86,7 @@ Andy 2026-10-28 14:12（日本时间）回复“了解，那就做我们现在�
 
 ## 和现有记忆评测的区别
 
-仓库已有的记忆评测（`scripts/memory-evaluation/`，设计见[自研记忆引擎设计的评测集和关口](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/execution/specs/2026-10-25-self-built-memory-engine-design.md#evaluation)）量的是**检索层**：给定问题，记忆库能不能把对的记忆排在前面（召回率、排序）。它不经过上下文拼装，也不让模型回答。
+仓库已有的记忆评测（`test/fixtures/memory-evaluation/`，设计见[自研记忆引擎设计的评测集和关口](https://github.com/sixianli/himawari-agent/blob/208007462f99e16c5c8cd4daac2acc10fa9f5f36/docs/execution/specs/2026-10-25-self-built-memory-engine-design.md#evaluation)）量的是**检索层**：给定问题，记忆库能不能把对的记忆排在前面（召回率、排序）。它不经过上下文拼装，也不让模型回答。
 
 Jarvis Test 量的是**拼装层和行为**：
 
@@ -200,8 +200,8 @@ Jarvis Test 量的是**拼装层和行为**：
 - 后续：
   - [BL-20261028-005](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/backlog/BL-20261028-005-jarvis-test-remaining-seven.md)：剩下 7 条场景按依赖逐条补；
   - [BL-20261028-006](../backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)：#1 补“不该套用”的负例；
-  - 等真模型层稳定通过后，按 [BL-20261028-003](../backlog/BL-20261028-003-jarvis-test-eval-first-three.md) 的原计划把它转成提交前的回归评测。
-- 2026-10-29 跟进：Andy 定下不再调用 Claude、OpenAI 等贵模型，第二层裁判改为 `alibaba/qwen3.8-flash`，模型名集中到 `test/fixtures/answer-eval/models.json`，见 [ADR 0111](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0111-no-expensive-models-anywhere.md)；同日 Andy 改选 `zai/glm-5.3-flash`（见 ADR 0111 后果一节的跟进）。
+  - 三条都已并进 `evals/` 的题集（`answer-graders` 每次免费自检，`memory-correction`、`conversation-honesty`、`proactive` 用真实模型跑）。
+- 2026-10-29 跟进：Andy 定下不再调用 Claude、OpenAI 等贵模型，第二层裁判改为 `alibaba/qwen3.8-flash`，模型名集中到 [`models.json`](https://github.com/sixianli/himawari-agent/blob/c3f95b750eaa0516e610f5f544ae5ff37ee2d192/test/fixtures/answer-eval/models.json)（已删，现在从环境变量 `EVAL_MODEL`、`EVAL_JUDGE_MODEL` 读），见 [ADR 0111](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0111-no-expensive-models-anywhere.md)；同日 Andy 改选 `zai/glm-5.3-flash`（见 ADR 0111 后果一节的跟进）。
 - 2026-10-28 跟进：[ADR 0104](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0104-turn-material-in-last-user-message.md) 把“本轮请求时间”从系统指令移到运行时发出的最后一条用户消息里。Jarvis Test 的运行时同样按用例时区换算，用例日期照旧经请求时间传给模型；系统指令里不再出现日期。
 
 [返回阅读导航](#contents)
@@ -212,7 +212,6 @@ Jarvis Test 量的是**拼装层和行为**：
 
 - [产品愿景 Jarvis Test](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/product-vision.md#jarvis-test)
 - [ADR 0101 采纳产品愿景 v2.1](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md)
-- [BL-20261028-003 前三条自动评测](../backlog/BL-20261028-003-jarvis-test-eval-first-three.md)
 - [案例 39](../engineering-casebook.md#case-jarvis-test-evals)
 - [ADR 0111 不再调用贵模型](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0111-no-expensive-models-anywhere.md)
 - PR [#69](https://github.com/sixianli/himawari-agent/pull/69)（确定性层）

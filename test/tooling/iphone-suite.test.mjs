@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { findCrashes } from "../../clients/apple/scripts/app-crashes.mjs";
 import {
   allUnits,
@@ -11,12 +12,14 @@ import {
   judgePullRequestTests,
   judgeTests,
   kindOf,
+  PIECE_MINUTES,
   reader,
   runUnits,
   SCROLL_ARGUMENTS,
   sampleBusyApp,
   splitUnits,
   stream,
+  suiteReport,
   testOutcomes,
   trackedAppleFiles,
 } from "../../scripts/ci/iphone-suite.mjs";
@@ -62,28 +65,43 @@ describe("整套 iPhone 测试的清单", () => {
     expect(allUnits(files, read, { client: false, e2e: false })).toEqual([]);
   });
 
-  it("按上次的用时分成两份，端到端始终在同一台机器上，一条不丢", () => {
-    const seconds = Object.fromEntries(
-      units.map((unit) => [
-        unit,
-        kindOf(unit) === "scroll" ? 960 : kindOf(unit) === "e2e" ? 60 : 28,
-      ]),
-    );
-    const parts = splitUnits(units, seconds);
-    expect(parts).toHaveLength(2);
+  const measured = Object.fromEntries(
+    units.map((unit) => [unit, kindOf(unit) === "scroll" ? 870 : kindOf(unit) === "e2e" ? 63 : 35]),
+  );
+  const minutes = (part, seconds) => part.reduce((sum, unit) => sum + seconds[unit], 0) / 60;
+
+  it("按上次的用时切成小份，每份连上准备约 25 分钟，一条不丢；要后端的和不要后端的不混在一起", () => {
+    const parts = splitUnits(units, measured);
     expect(parts.flat().sort()).toEqual([...units].sort());
-    expect(parts.filter((part) => part.some((unit) => kindOf(unit) === "e2e"))).toHaveLength(1);
-    const loads = parts.map((part) => part.reduce((sum, unit) => sum + seconds[unit], 0));
-    expect(Math.abs(loads[0] - loads[1])).toBeLessThan(120);
+    for (const part of parts) {
+      expect(minutes(part, measured)).toBeLessThanOrEqual(PIECE_MINUTES * 1.1);
+      expect(new Set(part.map((unit) => kindOf(unit) === "e2e")).size).toBe(1);
+    }
+    const total = minutes(units, measured);
+    expect(parts.length).toBeLessThanOrEqual(Math.ceil(total / PIECE_MINUTES) + 1);
+    expect(splitUnits([], {})).toEqual([]);
   });
 
-  it("还没有用时记录时，端到端单独一份", () => {
+  it("用例多了就多切一份，不会把哪一份撑大；一条自己就超过一份的单独占一份", () => {
+    const more = Array.from(
+      { length: 40 },
+      (_, index) => `ui:HimawariUITests/MoreTests/test${index}`,
+    );
+    const seconds = { ...measured, ...Object.fromEntries(more.map((unit) => [unit, 35])) };
+    const before = splitUnits(units, measured);
+    const after = splitUnits([...units, ...more], seconds);
+    expect(after.length).toBeGreaterThan(before.length);
+    for (const part of after)
+      expect(minutes(part, seconds)).toBeLessThanOrEqual(PIECE_MINUTES * 1.1);
+    const [huge, ...small] = more;
+    const alone = splitUnits([huge, ...small], { ...seconds, [huge]: PIECE_MINUTES * 60 * 2 });
+    expect(alone.find((part) => part.includes(huge))).toEqual([huge]);
+  });
+
+  it("还没有用时记录时也切成小份，新加的那条按平常的用时估", () => {
     const parts = splitUnits(units, {});
-    expect(parts.map((part) => new Set(part.map(kindOf)))).toEqual([
-      new Set(["ui", "scroll"]),
-      new Set(["e2e"]),
-    ]);
-    expect(splitUnits([], {})).toEqual([]);
+    expect(parts.length).toBeGreaterThan(3);
+    expect(parts.flat().sort()).toEqual([...units].sort());
   });
 
   it("滚动测速仍然挡住数得清的次数，时间类数字只在有对照时比（PR 1187 的病根）", () => {
@@ -253,7 +271,58 @@ describe("在一台机器上跑一份", () => {
     );
   });
 
-  it("卡住的命令到时间连同它起的子进程一起停掉，没跑到的算红", async () => {
+  it("端到端跑到时间被停掉：日志里已经出结果的照记，没跑完和没轮到的留着再跑，不算红", async () => {
+    const work = scratch();
+    const results = await runUnits({
+      units: ["ui:HimawariUITests/ApprovalsTests/testA", ...units.slice(2), `${units[3]}Later`],
+      root,
+      derived: prepared(),
+      simulator: "SIM",
+      work,
+      crashReportWaitMs: 0,
+      run: async (command) => {
+        if (command === "xcodebuild")
+          return { status: 0, log: line("ApprovalsTests testA", "passed", "9") };
+        mkdirSync(path.join(work, "ios-e2e"));
+        writeFileSync(
+          path.join(work, "ios-e2e/test.log"),
+          [
+            line("EndToEndTests testB", "started"),
+            line("EndToEndTests testB", "failed", "301"),
+            line("EndToEndTests testC", "started"),
+          ].join("\n"),
+        );
+        return { status: 1, log: "IOS_E2E_BACKEND ready\n", outOfTime: true };
+      },
+    });
+    expect(results.map(({ unit, state }) => [unit.split("/").at(-1), state])).toEqual([
+      ["testA", "passed"],
+      ["testB", "failed"],
+      ["testC", "left"],
+      ["testCLater", "left"],
+    ]);
+    expect(failing(results)).toEqual([units[2]]);
+  });
+
+  it("界面测试到时间被停掉，没轮到的也留着再跑", async () => {
+    const [unit] = units;
+    const results = await runUnits({
+      units: [unit, `${unit}Later`],
+      root,
+      derived: prepared(),
+      simulator: "SIM",
+      work: scratch(),
+      crashReportWaitMs: 0,
+      run: async () => ({
+        status: 1,
+        log: line("ApprovalsTests testA", "passed", "9"),
+        outOfTime: true,
+      }),
+    });
+    expect(results.map(({ state }) => state)).toEqual(["passed", "left"]);
+  });
+
+  it("卡住的命令到时间连同它起的子进程一起停掉，不留在机器上", async () => {
     const { status } = await stream("bash", ["-c", "sleep 60 & sleep 60"], {
       cwd: root,
       limitMs: 300,
@@ -341,4 +410,42 @@ it("e2e.sh 能直接用编好的测试包，也能一次点名好几条", () => 
   const script = readFileSync(path.join(root, "clients/apple/scripts/e2e.sh"), "utf8");
   expect(script).toContain('tested=(-xctestrun "$HIMAWARI_E2E_XCTESTRUN")');
   expect(script).toContain('selected+=("-only-testing:$each")');
+});
+
+describe("只红了已知等修的几条，也要留下能查的结果包", () => {
+  const unit = (name) => `e2e:HimawariUITests/EndToEndTests/${name}`;
+  const known = new Set([unit("testKnown")]);
+  const step = (name) =>
+    parse(
+      readFileSync(path.join(root, ".github/workflows/main-iphone.yml"), "utf8"),
+    ).jobs.tests.steps.find((each) => each.name?.startsWith(name));
+
+  it("已知的红了：这一份不算红，但照样报出红了几条", () => {
+    const report = suiteReport({
+      results: [
+        { unit: unit("testKnown"), state: "failed", why: "没等到回答" },
+        { unit: unit("testFine"), state: "passed" },
+      ],
+      known,
+    });
+    expect(report).toMatchObject({ failed: 1, exitCode: 0 });
+    expect(report.lines[0]).toContain("（已知，等修）");
+  });
+
+  it("新红的这一份算红；全过的报 0 条", () => {
+    const results = [{ unit: unit("testNew"), state: "failed" }];
+    expect(suiteReport({ results, known })).toMatchObject({ failed: 1, exitCode: 1 });
+    expect(
+      suiteReport({ results: [{ unit: unit("testFine"), state: "passed" }], known }),
+    ).toMatchObject({ failed: 0, exitCode: 0 });
+  });
+
+  it("工作流按红了几条决定留不留，不看这一步成没成功", () => {
+    const suite = step("跑领到的这一份");
+    expect(suite.run).toContain("scripts/ci/iphone-suite.mjs");
+    const keep = step("红了就保存测试结果包和日志");
+    expect(keep.if).toContain("!cancelled()");
+    expect(keep.if).toContain(`steps.${suite.id}.outputs.failed != '0'`);
+    expect(keep.with.path).toMatch(/\/suite$/u);
+  });
 });

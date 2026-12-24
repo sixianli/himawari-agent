@@ -148,6 +148,8 @@ describe("governed coding requests", () => {
         sideEffect: "reversible",
       }),
       undefined,
+      undefined,
+      undefined,
     );
     expect(JSON.stringify(f.authorize.mock.calls)).not.toContain('"content":"hello"');
     expect(f.services.issue).not.toHaveBeenCalled();
@@ -218,6 +220,8 @@ describe("governed coding requests", () => {
       expect(f.authorize).toHaveBeenCalledWith(
         expect.objectContaining({ operation: tool }),
         undefined,
+        undefined,
+        undefined,
       );
       expect(f.ctx.phase).not.toHaveBeenCalled();
     }
@@ -277,6 +281,8 @@ describe("governed coding requests", () => {
     expect(f.authorize).toHaveBeenCalledWith(
       expect.objectContaining({ operation: "ls" }),
       undefined,
+      undefined,
+      undefined,
     );
     expect(f.ctx.phase).not.toHaveBeenCalled();
   });
@@ -330,6 +336,8 @@ it("binds public search disclosure to the provider and query without issuing bef
       sideEffect: "none",
     }),
     undefined,
+    undefined,
+    undefined,
   );
   expect(f.services.issue).not.toHaveBeenCalled();
 });
@@ -365,6 +373,8 @@ it("discloses a configured provider chain to every provider and sends it to the 
       ]),
     }),
     undefined,
+    undefined,
+    undefined,
   );
   expect(execute).toHaveBeenCalledWith(
     expect.objectContaining({ providers: ["exa-public", "deepseek"] }),
@@ -383,6 +393,8 @@ it("fetches a public page through the host with the configured size and no model
   );
   expect(services.authorize).toHaveBeenCalledWith(
     expect.objectContaining({ operation: "web_fetch", sideEffect: "none" }),
+    undefined,
+    undefined,
     undefined,
   );
   expect(execute).toHaveBeenCalledWith(
@@ -451,6 +463,8 @@ it("passes cancellation to coding authorization before a handle or file effect e
   expect(authorize).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ operation: "write" }),
     controller.signal,
+    undefined,
+    undefined,
   );
   expect(f.services.issue).not.toHaveBeenCalled();
   expect(f.ctx.phase).not.toHaveBeenCalled();
@@ -470,6 +484,8 @@ it("authorizes private-only search without a directory and rejects using that bi
       expiresAt: "2026-09-13T00:00:00.000Z",
       targets: expect.not.arrayContaining([expect.objectContaining({ type: "directory-grant" })]),
     }),
+    undefined,
+    undefined,
     undefined,
   );
   expect(JSON.stringify(f.authorize.mock.calls)).not.toContain("/workspace");
@@ -846,6 +862,8 @@ describe("工具在主人自己的电脑里跑", () => {
       pending = [];
       return { changes, truncated: false };
     });
+    const tell = vi.fn(async () => ({ latest: [] as string[], waiting: [] as string[] }));
+    const heardBefore = vi.fn(() => ["news-1"]);
     const ledger: ActionLedgerEntry[] = [];
     const ledgerStore = {
       record: vi.fn(async (entry: ActionLedgerEntry) => {
@@ -898,6 +916,8 @@ describe("工具在主人自己的电脑里跑", () => {
         execute,
         files: {
           settle,
+          tell,
+          heardBefore,
           close: vi.fn(async () => ({ changes: [], truncated: false })),
           writer: () => writer,
           reader: () => ({
@@ -936,7 +956,10 @@ describe("工具在主人自己的电脑里跑", () => {
       rows,
       copies,
       services,
+      execute,
       settle,
+      tell,
+      heardBefore,
       ledger,
       oneTap,
       undo,
@@ -1170,7 +1193,69 @@ describe("工具在主人自己的电脑里跑", () => {
     expect(t.rows).toHaveLength(0);
     expect(t.ledger).toHaveLength(0);
     expect(result.modelContent).toContain("a.md");
-    expect(result.modelContent).toContain("没有收进真文件");
+    expect(result.modelContent).toMatch(/^没有存进去/);
+    expect(result).toMatchObject({ outcome: "failed", errorCode: "COMPUTER_FILES_NOT_SAVED" });
+    expect(t.tell).toHaveBeenCalledWith({
+      ownerId: t.f.ctx.ownerId,
+      runId: call.runId,
+      batch: call.toolCallId,
+      settled: expect.objectContaining({ changes: [expect.objectContaining({ conflict: true })] }),
+    });
+  });
+
+  it("[I-261223-xkg9] 命令自己成功但文件没存上，整步报失败；服务重启后补的结果里也写明没存上", async () => {
+    const t = computerArtifactFixture({ "a.md": "theirs" });
+    t.change([{ path: "a.md", kind: "modified", sha256Before: t.sha("x"), conflict: true }]);
+    const call = { ...t.f.call, capabilityRef: "coding.bash", arguments: { command: "x" } };
+    await t.f.ctx.save("computer-dispatched", { at: "2026-12-23T00:00:00.000Z" });
+    const result = await executeProductionCodingRequest(call, "bash", t.services, t.f.ctx);
+    expect(result.errorCode).toBe("COMPUTER_RESULT_UNKNOWN");
+    expect(result.modelContent).toMatch(/^没有存进去.*a\.md/s);
+    expect(t.execute).not.toHaveBeenCalled();
+  });
+
+  it("[I-261223-xkg9] 别的任务存过的文件写在结果最前面；模型以前听说过的随命令带回去", async () => {
+    const t = computerArtifactFixture({});
+    t.tell.mockResolvedValueOnce({ latest: ["plan.md"], waiting: ["index.html"] });
+    const call = {
+      ...t.f.call,
+      toolBatchRef: "call:first-of-turn",
+      capabilityRef: "coding.bash",
+      arguments: { command: "x" },
+    };
+    const result = await executeProductionCodingRequest(call, "bash", t.services, t.f.ctx);
+    expect(result.outcome).toBe("succeeded");
+    expect(result.modelContent).toMatch(/^别的任务或用户刚存过.*plan\.md.*index\.html.*pi-result/s);
+    expect(t.heardBefore).toHaveBeenCalledWith(call.runId, "call:first-of-turn");
+    expect(t.execute).toHaveBeenCalledWith(expect.objectContaining({ heard: ["news-1"] }));
+    expect(t.tell).toHaveBeenCalledWith(expect.objectContaining({ batch: "call:first-of-turn" }));
+  });
+
+  it("[I-261223-xkg9] 反向：已转入后台的命令，既不替模型说听说过，也不当成告诉过模型", async () => {
+    const t = computerArtifactFixture({});
+    t.f.ctx.movedToBackground = () => true;
+    t.f.ctx.answerNow = () => false;
+    const call = {
+      ...t.f.call,
+      toolBatchRef: "call:first-of-turn",
+      capabilityRef: "coding.bash",
+      arguments: { command: "x" },
+    };
+    const result = await executeProductionCodingRequest(call, "bash", t.services, t.f.ctx);
+    expect(result.modelContent).toBe("pi-result.v1");
+    expect(t.execute).toHaveBeenCalledWith(expect.objectContaining({ heard: [] }));
+    expect(t.tell).not.toHaveBeenCalled();
+  });
+
+  it("[I-261223-xkg9] 问不到哪些文件变了，不影响这一步的结果", async () => {
+    const t = computerArtifactFixture({});
+    t.tell.mockRejectedValueOnce(new Error("COMPUTER_UNAVAILABLE"));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const call = { ...t.f.call, capabilityRef: "coding.bash", arguments: { command: "x" } };
+    const result = await executeProductionCodingRequest(call, "bash", t.services, t.f.ctx);
+    expect(String(spy.mock.calls[0]?.[0])).toContain("computer.draft_news_failed");
+    spy.mockRestore();
+    expect(result).toMatchObject({ outcome: "succeeded", modelContent: "pi-result.v1" });
   });
 
   it("[产物] 收进真文件失败时这一步算失败，不登记", async () => {

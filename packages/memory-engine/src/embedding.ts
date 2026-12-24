@@ -5,28 +5,13 @@ import {
   type EmbeddingProfile,
   embeddingDocumentText,
   embeddingQueryText,
-  GATEWAY_EMBEDDING_PROVIDER,
-  LOCAL_ONNX_EMBEDDING_PROVIDER,
   type ModelEgress,
   type ModelEgressContext,
   type ModelInvocationUsage,
   PORT_ERROR_CODES,
-  QWEN3_EMBEDDING_8B_PROFILE,
-  usdCostsEqual,
-  usdCostToMicros,
 } from "@himawari-agent/application";
 
-export const AI_GATEWAY_BASE_URL = "https://ai-gateway.vercel.sh/v1" as const;
 export const LOCAL_ONNX_BASE_URL = "http://local-onnx.invalid/v1" as const;
-export const QWEN3_EMBEDDING_8B_MODEL = QWEN3_EMBEDDING_8B_PROFILE.model;
-export const QWEN3_EMBEDDING_8B_DIMENSIONS = 4096 as const;
-export const QWEN3_EMBEDDING_8B_VERSION = "catalog-2026-10-06" as const;
-export const QWEN3_EMBEDDING_8B_COST = Object.freeze({
-  input: 0.01,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-});
 
 export interface EmbeddingRequest {
   readonly identity: string;
@@ -67,50 +52,6 @@ function responseRecord(value: unknown): Readonly<Record<string, unknown>> | nul
     : null;
 }
 
-export function gatewayEmbeddingUsage(
-  response: EmbeddingResponse,
-  model: string,
-  dimensions: number,
-): ModelInvocationUsage {
-  if (response.model !== model) throw new Error("EMBEDDING_MODEL_MISMATCH");
-  if (
-    !Number.isSafeInteger(response.usage?.prompt_tokens) ||
-    response.usage.prompt_tokens < 0 ||
-    !Number.isSafeInteger(response.usage.total_tokens) ||
-    response.usage.total_tokens !== response.usage.prompt_tokens
-  )
-    throw new Error("EMBEDDING_USAGE_MISSING");
-  if (
-    !Array.isArray(response.data) ||
-    response.data.length !== 1 ||
-    response.data[0]?.index !== 0 ||
-    !Array.isArray(response.data[0].embedding) ||
-    response.data[0].embedding.length !== dimensions ||
-    !response.data[0].embedding.every(Number.isFinite)
-  )
-    throw new Error("EMBEDDING_VECTOR_INVALID");
-  const gateway = responseRecord(responseRecord(response.providerMetadata)?.["gateway"]);
-  const routing = responseRecord(gateway?.["routing"]);
-  if (
-    typeof gateway?.["generationId"] !== "string" ||
-    gateway["generationId"].trim().length === 0 ||
-    typeof routing?.["finalProvider"] !== "string" ||
-    routing["finalProvider"].trim().length === 0
-  )
-    throw new Error("EMBEDDING_GATEWAY_METADATA_MISSING");
-  const cost = gateway["cost"];
-  const reportedCostMicros = usdCostToMicros(cost);
-  if ("cost" in response.usage && !usdCostsEqual(cost, response.usage.cost))
-    throw new Error("EMBEDDING_GATEWAY_COST_CONFLICT");
-  return Object.freeze({
-    inputTokens: response.usage.prompt_tokens,
-    outputTokens: 0,
-    cacheReadTokens: 0,
-    cacheWriteTokens: 0,
-    reportedCostMicros,
-  });
-}
-
 export function localEmbeddingUsage(
   response: EmbeddingResponse,
   model: string,
@@ -144,14 +85,6 @@ export function localEmbeddingUsage(
   });
 }
 
-export function embeddingUsageFor(
-  provider: string,
-): (response: EmbeddingResponse, model: string, dimensions: number) => ModelInvocationUsage {
-  if (provider === LOCAL_ONNX_EMBEDDING_PROVIDER) return localEmbeddingUsage;
-  if (provider === GATEWAY_EMBEDDING_PROVIDER) return gatewayEmbeddingUsage;
-  throw new TypeError("MEMORY_EMBEDDING_PROVIDER_UNSUPPORTED");
-}
-
 export function normalizedVector(values: readonly number[]): Float32Array {
   const vector = Float32Array.from(values);
   let norm = 0;
@@ -182,7 +115,6 @@ export interface EgressEmbedderOptions {
   readonly profile: EmbeddingProfile;
   readonly identity: string;
   readonly dimensions: number;
-  readonly apiKey?: () => Promise<string>;
   readonly fetch?: typeof fetch;
   readonly admit?: (priority: EmbeddingPriority) => void;
 }
@@ -201,11 +133,6 @@ export class EgressEmbedder implements Embedder {
     if (!options.profile.dimensions.includes(options.dimensions))
       throw new TypeError("EMBEDDING_PROFILE_DIMENSIONS_UNSUPPORTED");
     if (options.identity.trim().length === 0) throw new TypeError("EMBEDDING_MODEL_REQUIRED");
-    if (
-      (options.profile.provider === GATEWAY_EMBEDDING_PROVIDER) !==
-      (options.apiKey !== undefined)
-    )
-      throw new TypeError("EMBEDDING_API_KEY_POLICY");
     this.model = options.identity;
     this.dimensions = options.dimensions;
     this.profile = options.profile;
@@ -256,15 +183,12 @@ export class EgressEmbedder implements Embedder {
     const timeout = AbortSignal.timeout(options.timeoutMs ?? this.#timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     const exchange = this.#options.egress.exchange(this.#options.egressContext);
-    const apiKey = this.#options.apiKey;
     const response = await exchange.wrapFetch(this.#options.fetch ?? fetch)(
       `${this.#options.baseUrl.replace(/\/+$/u, "")}/embeddings`,
       {
         method: "POST",
         headers: {
-          ...(apiKey === undefined
-            ? { [EMBEDDING_PRIORITY_HEADER]: priority }
-            : { authorization: `Bearer ${await apiKey()}` }),
+          [EMBEDDING_PRIORITY_HEADER]: priority,
           "content-type": "application/json",
         },
         body: JSON.stringify({

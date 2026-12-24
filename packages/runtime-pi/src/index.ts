@@ -44,6 +44,7 @@ export {
 } from "./model-output-budget.js";
 export { getPiModelPresentation } from "./model-presentation.js";
 export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
+export { type JudgmentUsage, PiJudge, type PiJudgeOptions } from "./pi-judge.js";
 export {
   type PiModelPayloadBoundary,
   PiModelTransport,
@@ -75,6 +76,7 @@ export {
   type RemotePiPrompt,
   RemotePiRuntime,
   type RemotePiRuntimeDependencies,
+  type RemotePiToolResult,
 } from "./remote-pi-runtime.js";
 export { executeSandboxedPiCodingTool } from "./sandboxed-coding-executor.js";
 export {

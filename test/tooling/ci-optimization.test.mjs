@@ -1,9 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { jobCondition, REQUIRED_GATE_COMMAND } from "../../scripts/ci/check-policy.mjs";
+import {
+  jobCondition,
+  REQUIRED_GATE_COMMAND,
+  REQUIRED_NAME,
+  REQUIRED_UNLESS_DRAFT,
+} from "../../scripts/ci/check-policy.mjs";
 import { githubExpression } from "../../scripts/ci/contracts.mjs";
 import { gateLock } from "../../scripts/ci/install-gate-dependencies.mjs";
 
@@ -223,12 +229,20 @@ it("[I-261222-lc80] 结果作为作业输出交给汇总作业，不经过会被
 describe("草稿和被取消的运行不占 runner", () => {
   const workflow = parse(readFileSync(".github/workflows/ci.yml", "utf8"));
   const entry = workflow.jobs.required.steps[0];
-  const runEntry = (env) =>
-    spawnSync("bash", ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", entry.run], {
-      encoding: "utf8",
-      env: { PATH: process.env.PATH, ...env },
-    });
-  it("汇总作业第一步就判草稿和被取消的运行失败，排在检出和装工具之前", () => {
+  const runEntry = (env) => {
+    const directory = mkdtempSync(path.join(tmpdir(), "ci-entry-"));
+    const output = path.join(directory, "output");
+    writeFileSync(output, "");
+    const { status, stdout } = spawnSync(
+      "bash",
+      ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", entry.run],
+      { encoding: "utf8", env: { PATH: process.env.PATH, GITHUB_OUTPUT: output, ...env } },
+    );
+    const written = readFileSync(output, "utf8");
+    rmSync(directory, { recursive: true });
+    return { status, stdout, output: written };
+  };
+  it("汇总作业第一步就认出草稿、判被取消的运行失败，排在检出和装工具之前", () => {
     expect(entry.id).toBe("entry");
     expect(entry.uses).toBeUndefined();
     expect(workflow.on.pull_request.types).not.toContain("edited");
@@ -240,16 +254,26 @@ describe("草稿和被取消的运行不占 runner", () => {
     }
   });
   it.each([
-    [{ CI_DRAFT: "true", CI_CANCELLED: "false" }, 1, "CI_DRAFT_UNVERIFIED"],
-    [{ CI_DRAFT: "false", CI_CANCELLED: "true" }, 1, "CI_UPSTREAM_CANCELLED"],
-    [{ CI_DRAFT: "", CI_CANCELLED: "false" }, 1, "CI_DRAFT_UNVERIFIED"],
-    [{ CI_DRAFT: "false", CI_CANCELLED: "" }, 1, "CI_UPSTREAM_CANCELLED"],
-    [{ CI_DRAFT: "false", CI_CANCELLED: "false" }, 0, ""],
-  ])("入口检查 %j 退出 %i", (env, status, marker) => {
+    [{ CI_DRAFT: "true", CI_CANCELLED: "false" }, 0, "CI_DRAFT_SKIPPED", "draft=true\n"],
+    [{ CI_DRAFT: "true", CI_CANCELLED: "true" }, 0, "CI_DRAFT_SKIPPED", "draft=true\n"],
+    [{ CI_DRAFT: "false", CI_CANCELLED: "true" }, 1, "CI_UPSTREAM_CANCELLED", ""],
+    [{ CI_DRAFT: "", CI_CANCELLED: "false" }, 1, "CI_DRAFT_UNKNOWN", ""],
+    [{ CI_DRAFT: "false", CI_CANCELLED: "" }, 1, "CI_UPSTREAM_CANCELLED", ""],
+    [{ CI_DRAFT: "false", CI_CANCELLED: "false" }, 0, "", ""],
+  ])("入口检查 %j 退出 %i", (env, status, marker, output) => {
     const result = runEntry(env);
     expect(result.status).toBe(status);
+    expect(result.output).toBe(output);
     if (marker) expect(result.stdout).toContain(marker);
     else expect(result.stdout).toBe("");
+  });
+  it("草稿那一轮不红；汇总作业的名字是写死的，跳过时 GitHub 也认得出它是哪一项", () => {
+    const { name, steps } = workflow.jobs.required;
+    expect(name).toBe(REQUIRED_NAME);
+    expect(name).toBe("ci/required");
+    expect(steps.slice(1).map((step) => step.if)).toEqual(
+      steps.slice(1).map(() => REQUIRED_UNLESS_DRAFT),
+    );
   });
 });
 

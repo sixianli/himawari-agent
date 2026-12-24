@@ -11,6 +11,7 @@ import AppKit
 public struct ChatView: View {
     private let store: ChatStore
     private let openHerPage: (() -> Void)?
+    private let openApprovals: (() -> Void)?
     private let threadId: String
     private let draft: ComposerDraft
     @State private var transcriptState = TranscriptState()
@@ -34,6 +35,7 @@ public struct ChatView: View {
     @Environment(\.chatApprovalRuns) private var approvalRuns
     @Environment(\.chatBrowserHandBack) private var browserHandBack
     @State private var liveOpening: BrowserLiveOpening?
+    @State private var room: CGSize = .zero
     @State private var stopping = false
     @State private var stopWanted = false
     @State private var attachOpen = false
@@ -66,6 +68,7 @@ public struct ChatView: View {
         store: ChatStore,
         threadId: String,
         openHerPage: (() -> Void)? = nil,
+        openApprovals: (() -> Void)? = nil,
         explainSpoken: ((ThreadMessage) -> AnyView)? = nil,
         fileChanges: ChatFileChanges? = nil
     ) {
@@ -73,12 +76,46 @@ public struct ChatView: View {
         self.explainSpoken = explainSpoken
         self.fileChanges = fileChanges
         self.openHerPage = openHerPage
+        self.openApprovals = openApprovals ?? openHerPage
         self.threadId = threadId
         draft = store.drafts.draft(in: threadId)
     }
 
     public var body: some View {
         withFeed
+    }
+
+    private var stage: some View {
+        ZStack {
+            VStack(spacing: 0) {
+                if let liveOpening {
+                    BrowserLiveView(
+                        opening: liveOpening,
+                        connect: store.browserLiveConnect,
+                        handBack: browserHandBack,
+                        standing: store.browserLiveStanding(in: threadId),
+                        room: room,
+                        stop: stopFromPicture,
+                        close: { showLive(nil) }
+                    )
+                    .id("\(liveOpening.id)#\(liveOpening.runId ?? "")#\(liveOpening.takeOver)")
+                    .transition(reduceMotion ? .identity : .move(edge: .top).combined(with: .opacity))
+                }
+                layers
+            }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+            #if os(iOS)
+            MessageLiftHost(board: lift)
+            #endif
+        }
+    }
+
+    private func showLive(_ opening: BrowserLiveOpening?) {
+        if opening != nil { inputFocused = false }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) {
+            liveOpening = opening
+            transcriptState.pictureOpen = opening != nil
+        }
     }
 
     private var layers: some View {
@@ -91,7 +128,7 @@ public struct ChatView: View {
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
             }
             #if os(iOS)
-            headerFade
+            if liveOpening == nil { headerFade }
             #endif
             chrome
                 .ignoresSafeArea(.container, edges: .bottom)
@@ -104,9 +141,8 @@ public struct ChatView: View {
             #if DEBUG && os(iOS)
             LiftTimingProbe()
                 .allowsHitTesting(false)
-            #endif
-            #if os(iOS)
-            MessageLiftHost(board: lift)
+            RowHeightProbe()
+                .allowsHitTesting(false)
             #endif
         }
         #if os(iOS)
@@ -249,7 +285,7 @@ public struct ChatView: View {
     }
 
     private var withLifecycle: some View {
-        layers
+        stage
             .animation(.easeInOut(duration: 0.2), value: store.offlineShown)
             .alert(L.text("held.failed"), isPresented: Binding(get: { store.failedWithdraw }, set: { store.failedWithdraw = $0 })) {}
             .himawariScreenBackground()
@@ -346,6 +382,7 @@ public struct ChatView: View {
                                 }
                             }
                     }
+                    .roomOnMac()
                     .presentationBackground(Color.hmBackground)
                 }
             }
@@ -359,36 +396,28 @@ public struct ChatView: View {
                                 }
                             }
                     }
+                    .roomOnMac()
                     .presentationBackground(Color.hmBackground)
                 }
             }
-            #if os(iOS)
             .sheet(item: $shownSteps) { shown in
                 RoundSheet(store: store, threadId: threadId, runId: shown.runId) { shownSteps = nil }
+                    .roomOnMac()
                     .onAppear { Haptics.shared.report(.sheetSettled) }
                     .presentationDetents([.medium, .large])
                     .presentationCornerRadius(DesignTokens.Radius.sheetTop)
                     .presentationBackground(Color.hmBackground)
             }
+            #if os(iOS)
             .fullScreenCover(item: $safari) { link in
                 SafariView(url: link.url).ignoresSafeArea()
             }
-            .fullScreenCover(item: $liveOpening) { opening in
-                BrowserLiveView(opening: opening, connect: store.browserLiveConnect, handBack: browserHandBack)
-            }
             .fileViewer($viewing)
-            #endif
-            #if os(macOS)
-            .sheet(item: $liveOpening) { opening in
-                BrowserLiveView(opening: opening, connect: store.browserLiveConnect, handBack: browserHandBack)
-            }
             #endif
     }
 
     private func copyToPasteboard(_ text: String) {
-        #if os(iOS)
-        UIPasteboard.general.string = text
-        #endif
+        SystemCopy.write(text)
         withAnimation(reduceMotion ? nil : .easeIn(duration: 0.15)) { copiedShown = true }
         Haptics.shared.report(.copied)
         copiedCount += 1
@@ -459,8 +488,10 @@ public struct ChatView: View {
     private var header: some View {
         ZStack(alignment: .top) {
             VStack(spacing: DesignTokens.Chat.puckBannerGap) {
-                ChatPuck(mood: avatarMood, open: openHerPage)
-                    .background { CircleHalo(inner: puckSide / 2, outer: puckSide / 2 + DesignTokens.Chat.puckContentGap) }
+                if liveOpening == nil {
+                    ChatPuck(mood: avatarMood, open: openHerPage)
+                        .background { CircleHalo(inner: puckSide / 2, outer: puckSide / 2 + DesignTokens.Chat.puckContentGap) }
+                }
                 if store.offlineShown {
                     ConnectionCapsule.reconnecting
                         .transition(reduceMotion ? .identity : .opacity)
@@ -475,6 +506,7 @@ public struct ChatView: View {
         .frame(maxWidth: .infinity)
         .sheet(isPresented: $backgroundOpen) {
             BackgroundWorkSheet(store: store, threadId: threadId) { backgroundOpen = false }
+                .roomOnMac()
                 .presentationDetents([.medium, .large])
                 .presentationCornerRadius(DesignTokens.Radius.sheetTop)
                 .presentationBackground(Color.hmBackground)
@@ -489,11 +521,11 @@ public struct ChatView: View {
                 safari = SafariLink(url: url)
                 return .handled
             },
-            openBrowser: { liveOpening = $0 },
+            openBrowser: { showLive($0) },
             lift: lift
         )
         #else
-        TranscriptDoors(openLink: { _ in .systemAction }, openBrowser: { liveOpening = $0 })
+        TranscriptDoors(openLink: { _ in .systemAction }, openBrowser: { showLive($0) })
         #endif
     }
 
@@ -533,11 +565,11 @@ public struct ChatView: View {
             openFileChanges: fileChanges == nil ? nil : { changing = $0 },
             noteUndone: fileChanges.map { changes in changes.undone },
             openNoteFile: fileChanges == nil ? nil : { noting = $0 },
-            openApprovals: openHerPage,
-            approvalCard: approvalCard.map { make in { runId in make(runId) { openHerPage?() } } },
+            openApprovals: openApprovals,
+            approvalCard: approvalCard.map { make in { runId in make(runId) { openApprovals?() } } },
             browserPreview: { [store, threadId] runId, browser in
                 AnyView(BrowserLivePreview(opening: BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false), connect: store.browserLiveConnect) {
-                    liveOpening = BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false, waitsForBrowser: true)
+                    showLive(BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false, waitsForBrowser: true))
                 })
             },
             openSteps: { runId in shownSteps = ShownSteps(id: runId, runId: runId) },
@@ -607,6 +639,15 @@ public struct ChatView: View {
                 stopWanted = true
                 return
             }
+            stop(run)
+        }
+    }
+
+    private var stopFromPicture: (() -> Void)? {
+        if let stopAction { return stopAction }
+        guard stopRun != nil, !stopping, !stopWanted, let run = store.stoppableRun(in: threadId) else { return nil }
+        return {
+            Haptics.shared.report(.stopPressed)
             stop(run)
         }
     }
@@ -876,19 +917,11 @@ struct ChatRowView: View, @MainActor Equatable {
         }
     }
 
-    private func liveBrowser(_ line: ProcessLine) -> BrowserProfile? {
-        switch line {
-        case let .working(current, _): current.phase == .started ? current.browser : nil
-        case let .waiting(step): step.browser
-        default: nil
-        }
-    }
-
     @ViewBuilder
     private func withPreview(runId: String, line: ProcessLine, @ViewBuilder _ row: () -> some View) -> some View {
         HStack(spacing: DesignTokens.ProcessRow.gap) {
             row()
-            if let browser = liveBrowser(line), let preview = actions.browserPreview {
+            if let browser = line.watchableBrowser, let preview = actions.browserPreview {
                 preview(runId, browser)
             }
         }

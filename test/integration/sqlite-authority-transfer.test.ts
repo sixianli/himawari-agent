@@ -1,4 +1,4 @@
-import { lstat, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { PayloadRecord } from "@himawari-agent/application";
@@ -6,24 +6,22 @@ import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agen
 import {
   AUTHORITY_TRANSFER_ERROR_CODES,
   AuthorityTransferError,
-  SqliteAuthorityTransferAdapter,
-  applyMigrations,
-  inspectDeploymentAuthorityReadOnly,
-  loadBundledMigrations,
-  openQualifiedDatabase,
   type AuthorityTransferFaultStage,
+  inspectDeploymentAuthorityReadOnly,
+  openQualifiedDatabase,
+  SqliteAuthorityTransferAdapter,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
-  ContentAddressedCiphertextStore,
-  EnvelopePayloadProtector,
-  InMemoryDevelopmentSecretSource,
   activateImportedAuthority,
+  EnvelopePayloadProtector,
   establishImportedAuthority,
+  InMemoryDevelopmentSecretSource,
   initializeStateRoot,
   markAuthorityTransferPending,
   readAuthorityFile,
-  writeAuthorityFile,
   type StateRootLayout,
+  writeAuthorityFile,
 } from "@himawari-agent/platform-node";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -106,8 +104,7 @@ async function fixture(
   });
 
   const databasePath = path.join(sourceLayout.data, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -138,23 +135,20 @@ async function fixture(
     plaintext: PLAINTEXT,
     createdAt: CREATED_AT,
   });
-  const ciphertextStore = new ContentAddressedCiphertextStore(sourceLayout.payloadCiphertext);
-  await ciphertextStore.initialize();
-  const stored = await ciphertextStore.put(protectedPayload.ciphertext);
   database
     .prepare(
       `INSERT INTO payloads (
         ref, owner_id, agent_id, classification, storage_kind, ciphertext,
         ciphertext_path, content_digest, encryption_algorithm, key_ref,
         lifecycle_state, created_at, content_type, encryption_metadata_json
-      ) VALUES (?, ?, ?, ?, 'ciphertext_file', NULL, ?, ?, ?, ?, 'active', ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, 'sqlite_blob', ?, NULL, ?, ?, ?, 'active', ?, ?, ?)`,
     )
     .run(
       protectedPayload.ref,
       OWNER_ID,
       AGENT_ID,
       protectedPayload.dataClassification,
-      stored.relativePath,
+      Buffer.from(protectedPayload.ciphertext),
       protectedPayload.contentDigest,
       protectedPayload.encryption.algorithm,
       protectedPayload.encryption.keyRef,
@@ -355,7 +349,7 @@ describe("SQLite offline authority transfer", () => {
     const payloadRow = importedDatabase
       .prepare(
         `SELECT ref, classification, content_type AS contentType,
-          ciphertext_path AS ciphertextPath, content_digest AS contentDigest,
+          ciphertext, content_digest AS contentDigest,
           encryption_metadata_json AS encryption, created_at AS createdAt
         FROM payloads WHERE ref = 'payload-transfer'`,
       )
@@ -363,7 +357,7 @@ describe("SQLite offline authority transfer", () => {
       ref: string;
       classification: PayloadRecord["dataClassification"];
       contentType: string;
-      ciphertextPath: string;
+      ciphertext: Buffer;
       contentDigest: string;
       encryption: string;
       createdAt: string;
@@ -378,9 +372,7 @@ describe("SQLite offline authority transfer", () => {
         ref: payloadRow.ref as never,
         dataClassification: payloadRow.classification,
         contentType: payloadRow.contentType,
-        ciphertext: new Uint8Array(
-          await readFile(path.join(target.layout.payloadCiphertext, payloadRow.ciphertextPath)),
-        ),
+        ciphertext: new Uint8Array(payloadRow.ciphertext),
         encryption,
         contentDigest: payloadRow.contentDigest,
         createdAt: payloadRow.createdAt,

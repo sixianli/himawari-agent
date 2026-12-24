@@ -7,8 +7,10 @@ import { ProductPathDevice } from "../fixtures/product-path-device-client.ts";
 import {
   APP_SIGN_IN_SITE,
   MAC_CHROME_DONE,
+  MAC_CHROME_READ_ACTIVITY,
   MAC_CHROME_REQUEST,
   MAC_CHROME_STOP_REQUEST,
+  NOBODY_WATCHES_TOKENS_PER_SECOND,
 } from "../ios-e2e/answers.ts";
 import { type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
 
@@ -130,7 +132,9 @@ function liveEnd(socket: WebSocket): Promise<Record<string, unknown>> {
 
 describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => {
   beforeAll(async () => {
-    backend = await startE2eBackend();
+    backend = await startE2eBackend({
+      answerTokensPerSecond: NOBODY_WATCHES_TOKENS_PER_SECOND,
+    });
     phone = await device("E2E iPhone", "iphone");
     mac = await device("E2E Mac", "mac");
     threadId = (await phone.mainThread()).thread.threadId;
@@ -159,7 +163,7 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
     });
     expect(chrome.extensionId).toBe("bjebjooiodoppljijdjilbfkmmpfamap");
     const status = await until(chromeStatus, (value) => value.connected, "NOT_CONNECTED");
-    expect(status.extension).toBe("1.0.0");
+    expect(status.extension).toBe("1.0.1");
     expect(status.chrome).toMatch(/^[0-9.]+$/);
     expect(chrome.hostCalls()).toBeGreaterThanOrEqual(1);
   }, 60_000);
@@ -182,6 +186,25 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
 
       const records = await phone.execution(threadId, done.run.runId);
       expect(records.some((record) => record.name === "runtime.tool_image")).toBe(true);
+      const steps = records.filter(({ kind, phase }) => kind === "tool" && phase === "started");
+      const about = (itemId: string, name: string) =>
+        records.filter((record) => record.itemId === itemId && record.name === name);
+      for (const step of steps) {
+        const places = about(step.itemId, "runtime.tool_place.mac_chrome");
+        expect(places.length).toBeGreaterThan(0);
+        const ended = records.find(
+          ({ itemId, phase }) => itemId === step.itemId && ["completed", "failed"].includes(phase),
+        );
+        expect(places[0]?.sequence).toBeLessThan(ended?.sequence ?? 0);
+      }
+      const opening = steps.find(({ input }) => input.includes('"open"'));
+      expect(
+        new Set(
+          about(opening?.itemId ?? "", "runtime.tool_title.mac_chrome").map(({ text }) => text),
+        ),
+      ).toEqual(new Set([`在你 Mac 上打开 ${SITE_HOST}`]));
+      const reading = steps.find(({ activity }) => activity === MAC_CHROME_READ_ACTIVITY);
+      expect(about(reading?.itemId ?? "", "runtime.tool_title.mac_chrome")).toEqual([]);
       await until(
         () => (chrome as MacChrome).tabs(),
         (tabs) => !tabs.some((tab) => tab.url.includes(SITE_HOST)),
@@ -261,6 +284,10 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
       expect(done.run.status).toBe("completed");
       expect(done.answer).toContain("cloud:/login");
       expect(done.answer).not.toContain("mac_chrome");
+      const places = (await phone.execution(threadId, done.run.runId))
+        .map(({ name }) => name)
+        .filter((name) => name.startsWith("runtime.tool_place."));
+      expect(new Set(places)).toEqual(new Set(["runtime.tool_place.own_computer"]));
     },
     RUN_MS,
   );

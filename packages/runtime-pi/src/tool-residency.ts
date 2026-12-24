@@ -8,7 +8,11 @@ export interface ToolPrices {
 }
 
 export interface ToolResidencyInput {
-  readonly tools: readonly { readonly name: string; readonly tokens: number }[];
+  readonly tools: readonly {
+    readonly name: string;
+    readonly tokens: number;
+    readonly usedEveryRun?: true;
+  }[];
   readonly stats: ToolUsageStats;
   readonly cost: ToolPrices;
   readonly appendable: boolean;
@@ -32,7 +36,7 @@ export function residentToolNames(input: ToolResidencyInput): Set<string> {
   const extraCall = contextPerCall * cost.cacheRead * PER_TOKEN;
   return new Set(
     input.tools
-      .filter(({ name, tokens }) => {
+      .filter(({ name, tokens, usedEveryRun }) => {
         const resident =
           tokens * callsPerRun * cost.cacheRead * PER_TOKEN +
           (input.compactionTrigger > 0
@@ -41,7 +45,7 @@ export function residentToolNames(input: ToolResidencyInput): Set<string> {
         const load = input.appendable
           ? tokens * cost.cacheWrite * PER_TOKEN + extraCall
           : contextPerCall * cost.input * PER_TOKEN + extraCall;
-        const share = Math.min(1, (stats.toolRuns[name] ?? 0) / stats.runs);
+        const share = usedEveryRun ? 1 : Math.min(1, (stats.toolRuns[name] ?? 0) / stats.runs);
         return resident <= share * load;
       })
       .map(({ name }) => name),

@@ -68,16 +68,24 @@ import type {
   RuntimePromptBundlePort,
   RuntimeRequest,
   RuntimeRoundNote,
+  RuntimeSteerNote,
   RuntimeToolDescriptor,
   RuntimeToolInvocation,
   RuntimeToolPort,
+  SaidWords,
 } from "@himawari-agent/application/runtime-port";
 import {
   isModelVisible,
+  isOwnerTellCall,
+  joinedWords,
   localizeUtcInstants,
   ModelEgressRefusedError,
   modelVisibleCeiling,
+  OWNER_TELL_TOOL_NAME,
   ownerLocalTimestamp,
+  RESULTS_NOT_TOLD,
+  RunAccount,
+  saidInMessage,
   storedClassification,
   TOOL_USAGE_WINDOW_DAYS,
   toolResultOutcome,
@@ -93,6 +101,10 @@ import {
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_MATERIAL_RULES,
   CHAT_TURN_TIME,
+  OWNER_TELL,
+  OWNER_TELL_DONE,
+  OWNER_TELL_QUIET_RUN,
+  OWNER_TELL_WORDS,
   renderPrompt,
   TOOL_ACTIVITY_ICON_PARAMETER_NAME,
   TOOL_ACTIVITY_PARAMETER_NAME,
@@ -110,6 +122,7 @@ import {
   TOOL_SEARCH_LOADED_ON_CALL,
   TOOL_SEARCH_NONE,
   TOOL_SEARCH_QUERY,
+  TOOL_TALK_ONLY_RUN,
 } from "@himawari-agent/prompt-catalog";
 import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import {
@@ -138,7 +151,6 @@ import {
   toolResultClearingTriggerTokens,
 } from "./compaction-prefix.js";
 import { restoreModelStream, withPlaceholderLegend } from "./egress-context.js";
-import { gatewayPayload, observeGatewayFetch } from "./gateway-observation.js";
 import { createGovernedPiCodingTools } from "./governed-coding-tools.js";
 import { createPiOperationsFromGovernedHostPort } from "./governed-host-operations.js";
 import { lastSummaryId } from "./history-kept-since.js";
@@ -187,14 +199,21 @@ import {
 } from "./tool-loadout.js";
 import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
-  clearOldContext,
+  applyContextClearing,
+  contextClearing,
   DEFAULT_KEEP_TOOL_USES,
   recallToolResult,
+  recordContextClearing,
   sentContextTokens,
   TOOL_RESULT_RECALL_TOOL_NAME,
 } from "./tool-result-clearing.js";
 import { capToolResults } from "./tool-result-segments.js";
 import { materialToAttach, sentMaterial } from "./turn-material.js";
+import { webHistoryOf } from "./web-history.js";
+
+function showsWebPages(descriptor: RuntimeToolDescriptor): boolean {
+  return "showsWebPages" in descriptor && descriptor.showsWebPages === true;
+}
 
 function previousFileConflict(
   messages: AgentSession["agent"]["state"]["messages"],
@@ -229,6 +248,18 @@ function previousFileConflict(
     }
   }
   return previous;
+}
+
+function toolBatchRef(
+  messages: AgentSession["agent"]["state"]["messages"],
+  toolCallId: string,
+): string {
+  for (const message of messages.toReversed()) {
+    if (message.role !== "assistant") continue;
+    const calls = message.content.filter((part) => part.type === "toolCall").map(({ id }) => id);
+    if (calls.includes(toolCallId)) return calls[0] ?? toolCallId;
+  }
+  return toolCallId;
 }
 
 type RuntimeTurnId = Extract<RuntimeEvent, { readonly type: "runtime.turn_completed" }>["turnId"];
@@ -304,6 +335,24 @@ export interface PiRuntimeResourcePort {
   ): Promise<AuthorizedPiResources>;
 }
 
+interface ShownAnswer {
+  readonly request: RuntimeRequest;
+  account: RunAccount;
+  writing: SaidWords | undefined;
+}
+
+function writesWords(
+  content: AssistantMessage["content"],
+  event: { readonly type: string; readonly contentIndex?: number } | undefined,
+): boolean {
+  if (!event) return false;
+  return (
+    ["text_start", "text_delta", "text_end"].includes(event.type) ||
+    (["toolcall_start", "toolcall_delta", "toolcall_end"].includes(event.type) &&
+      isOwnerTellCall(content[event.contentIndex ?? -1]))
+  );
+}
+
 export interface PiAgentRuntimeAdapterDependencies {
   readonly egress: ModelEgress;
   readonly toolRefusalLimits?: PiToolRefusalLimits;
@@ -329,6 +378,7 @@ export interface PiAgentRuntimeAdapterDependencies {
     options: CreateAgentSessionOptions,
   ) => Promise<CreateAgentSessionResult>;
   readonly measure?: <T>(runId: string, name: string, work: () => Promise<T>) => Promise<T>;
+  readonly account?: (runId: RuntimeRequest["runId"]) => Promise<RunAccount>;
   readonly onToolCallStarted?: (request: RuntimeRequest, toolName: string) => void;
   readonly onRunEvent?: (event: RuntimeEvent) => Promise<void>;
   readonly onAssistantText?: (
@@ -350,6 +400,7 @@ export interface PiAgentRuntimeAdapterDependencies {
   readonly cacheRetention?: (request: RuntimeRequest) => Promise<CacheRetention | undefined>;
   readonly cacheKeepalive?: {
     readonly turnStarted: (request: RuntimeRequest) => () => void;
+    readonly keptWarmUntil: (request: RuntimeRequest) => Promise<number | undefined>;
     readonly remember: (request: RuntimeRequest, snapshot: CacheKeepaliveSnapshot) => Promise<void>;
     readonly onFailure: (error: unknown) => void;
   };
@@ -475,7 +526,12 @@ export function toolCallProgress(message: { readonly role: string }): RuntimeToo
       readonly arguments?: Readonly<Record<string, unknown>>;
       readonly streaming?: { readonly bytes?: unknown };
     };
-    if (call.type !== "toolCall" || typeof call.id !== "string" || typeof call.name !== "string")
+    if (
+      call.type !== "toolCall" ||
+      typeof call.id !== "string" ||
+      typeof call.name !== "string" ||
+      call.name === OWNER_TELL_TOOL_NAME
+    )
       continue;
     const content = writtenContent(message, call.id);
     calls.push({
@@ -566,6 +622,14 @@ function runtimeFailure(request: RuntimeRequest, now: string, errorCode: string)
   return { type: "runtime.failed", runId: request.runId, errorCode, occurredAt: now };
 }
 
+const INTERNAL_CODE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+/u;
+
+function failureCause(error: unknown): string {
+  if (!(error instanceof Error)) return "UNKNOWN_THROWN_VALUE";
+  const code = "code" in error && typeof error.code === "string" ? error.code : "";
+  return (INTERNAL_CODE.exec(error.message) ?? INTERNAL_CODE.exec(code))?.[0] ?? error.name;
+}
+
 function toolProgressOutput(
   descriptor: RuntimeToolDescriptor | undefined,
   content: unknown,
@@ -598,6 +662,11 @@ function toolProgressOutput(
 const PI_CONTEXT_WINDOW_EXHAUSTED = "PI_CONTEXT_WINDOW_EXHAUSTED";
 const PI_REQUEST_HEAD_DIVERGED = "PI_REQUEST_HEAD_DIVERGED";
 const MIN_CONTEXT_ANSWER_TOKENS = 512;
+const TOOL_NOT_LOADED_DETAILS = Object.freeze({
+  productOutcome: "failed",
+  dispatchState: "not_sent",
+  errorCode: "TOOL_NOT_LOADED",
+});
 const BACKGROUND_COMMAND_MESSAGE_TYPE = "himawari.background.command";
 const OWNER_FOLLOW_UP_MESSAGE_TYPE = "himawari.owner.follow_up";
 
@@ -608,6 +677,8 @@ const POLICY_BLOCKED_TEXT: Readonly<Record<string, string>> = {
   FILE_READ_REQUEST_INVALID: TOOL_POLICY_BLOCKED_FILE_REQUEST.text,
   FILE_READ_AUTHORIZATION_UNAVAILABLE: TOOL_POLICY_BLOCKED_FILE_AUTHORIZATION.text,
   GOVERNED_HANDLE_INVALID: TOOL_POLICY_BLOCKED_HANDLE.text,
+  OWNER_TELL_QUIET_RUN: OWNER_TELL_QUIET_RUN.text,
+  TALK_ONLY_RUN: TOOL_TALK_ONLY_RUN.text,
 };
 
 function policyBlockedText(reasonCode: string): string {
@@ -655,6 +726,36 @@ function steeredMessageKey(message: { readonly customType: string; readonly deta
   return JSON.stringify([message.customType, message.details]);
 }
 
+const RETIRED_TOOL_CAPABILITY_REF = "runtime.tool.retired";
+const RETIRED_TOOL_REASON = "TOOL_RETIRED";
+
+function withRetiredTools(
+  offered: readonly RuntimeToolDescriptor[],
+  frozenTools: string,
+): readonly RuntimeToolDescriptor[] {
+  const frozen = JSON.parse(frozenTools) as Pick<
+    Extract<RuntimeToolDescriptor, { readonly description: string }>,
+    "name" | "description" | "parameters"
+  >[];
+  const byName = new Map(offered.map((descriptor) => [descriptor.name as string, descriptor]));
+  if (frozen.every(({ name }) => byName.has(name))) return offered;
+  const frozenNames = new Set(frozen.map(({ name }) => name));
+  return [
+    ...frozen.map(
+      ({ name, description, parameters }): RuntimeToolDescriptor =>
+        byName.get(name) ?? {
+          name,
+          description,
+          parameters,
+          capabilityRef: RETIRED_TOOL_CAPABILITY_REF,
+          capabilityHandleRef: null,
+          executionMode: "parallel",
+        },
+    ),
+    ...offered.filter(({ name }) => !frozenNames.has(name)),
+  ];
+}
+
 function offersWaitingTool(
   descriptors: readonly RuntimeToolDescriptor[],
   batch: RestoredPiToolBatch,
@@ -671,6 +772,24 @@ function backgroundCommandMessage(notice: RuntimeBackgroundCommandNotice): Steer
     content: notice.modelContent,
     display: false,
     details: { taskRef: notice.taskRef },
+  };
+}
+
+function followUpMessage(note: RuntimeSteerNote): SteeredMessage {
+  return {
+    customType: OWNER_FOLLOW_UP_MESSAGE_TYPE,
+    content: note.images?.length
+      ? [
+          { type: "text" as const, text: note.modelContent },
+          ...note.images.map(({ mimeType, data }) => ({
+            type: "image" as const,
+            mimeType,
+            data,
+          })),
+        ]
+      : note.modelContent,
+    display: false,
+    details: { ref: note.ref },
   };
 }
 
@@ -1160,7 +1279,6 @@ function relayAdmittedPiStream(
   permit: ModelInvocationPermit,
   model: Model<Api>,
   signal: AbortSignal | undefined,
-  gateway: ReturnType<typeof observeGatewayFetch> | undefined,
   recordUsage: (
     usage: ModelInvocationUsage,
     cacheReported: boolean,
@@ -1176,7 +1294,7 @@ function relayAdmittedPiStream(
   let partial: AssistantMessage | undefined;
   let firstChunkAt: string | undefined;
   const settleCancelled = async (): Promise<boolean> => {
-    if (gateway !== undefined || !signal?.aborted || !runCancelled()) return false;
+    if (!signal?.aborted || !runCancelled()) return false;
     try {
       await permit.settle(cancelledRunUsage(transcript, partial));
       accounted = true;
@@ -1214,24 +1332,6 @@ function relayAdmittedPiStream(
           firstChunkAt = new Date().toISOString();
         if (event.type === "done") {
           let usage = safePiUsage(event.message);
-          if (gateway !== undefined && usage !== undefined) {
-            const observation = await gateway.result();
-            if (signal?.aborted || observation.status !== "verified") {
-              const accountedUnknown = await markUnknown(
-                signal?.aborted ? "cancel_unresolved" : "provider_unresolved",
-              );
-              output.push(
-                piErrorEvent(
-                  model,
-                  accountedUnknown
-                    ? "Model provider billing is unavailable"
-                    : "Model budget accounting is unavailable",
-                ),
-              );
-              return;
-            }
-            usage = { ...usage, reportedCostMicros: observation.billing.costMicros };
-          }
           if (usage !== undefined) {
             const oneHourTokens = (await cacheFields.writeTiers())?.oneHourTokens ?? 0;
             if (oneHourTokens > 0)
@@ -1384,16 +1484,6 @@ async function admitPiStream<R extends AdmittedRequest>(
     if (model !== binding.model) {
       return failedPiStream(model, "Model invocation binding mismatch");
     }
-    const isGateway = binding.descriptor.provider === "vercel-ai-gateway";
-    if (
-      isGateway &&
-      (binding.descriptor.providerRouting === undefined ||
-        (options?.maxTokens !== undefined &&
-          (!Number.isSafeInteger(options.maxTokens) ||
-            options.maxTokens < 1 ||
-            options.maxTokens > Math.min(model.maxTokens, 32768))))
-    )
-      return failedPiStream(model, "Model invocation gateway options are invalid");
     const logicalSlot = logicalSlotFor(request, ordinal);
     if (typeof logicalSlot !== "string" || logicalSlot.trim().length === 0) {
       return failedPiStream(model, "Model invocation logical slot is unavailable");
@@ -1451,17 +1541,6 @@ async function admitPiStream<R extends AdmittedRequest>(
       ),
     );
     withoutAmbientApiKey.fetch = cacheFields.fetch;
-    const gateway = isGateway ? observeGatewayFetch(cacheFields.fetch, model.id) : undefined;
-    if (gateway !== undefined) {
-      withoutAmbientApiKey.fetch = gateway.fetch;
-      withoutAmbientApiKey.onPayload = async (payload, chosenModel) => {
-        const replacement = await options?.onPayload?.(payload, chosenModel);
-        return gatewayPayload(
-          replacement === undefined ? payload : replacement,
-          binding.descriptor?.providerRouting,
-        );
-      };
-    }
     const secret = binding.resolveSecret ? await binding.resolveSecret() : undefined;
     await permit.assertActive();
     if (options?.signal?.aborted) {
@@ -1474,7 +1553,7 @@ async function admitPiStream<R extends AdmittedRequest>(
     await permit.markStarted();
     started = true;
     if (options?.signal?.aborted) {
-      if (gateway === undefined && runCancelled())
+      if (runCancelled())
         await permit.settle({
           inputTokens: 0,
           outputTokens: 0,
@@ -1545,7 +1624,6 @@ async function admitPiStream<R extends AdmittedRequest>(
       permit,
       model,
       options?.signal,
-      gateway,
       recordUsage,
       cacheFields,
       transcript,
@@ -1616,10 +1694,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   readonly #rounds = new Map<RuntimeRequest["runId"], RunRound>();
   readonly #runsCancelledForGood = new Set<RuntimeRequest["runId"]>();
   readonly #toolChangeSupport = new ToolChangeSupport();
-  readonly #shownAnswers = new Map<
-    RuntimeRequest["runId"],
-    { readonly request: RuntimeRequest; readonly texts: Map<unknown, string> }
-  >();
+  readonly #shownAnswers = new Map<RuntimeRequest["runId"], ShownAnswer>();
   readonly #historyWrites = new Map<
     RuntimeRequest["runId"],
     Promise<RuntimeHistoryReference | undefined>
@@ -1874,7 +1949,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     const shown = this.#shownAnswers.get(runId);
     const capture = this.#dependencies.projection.captureStoppedAnswer;
     if (!shown || !capture) return null;
-    const text = [...shown.texts.values()].filter((part) => part.trim()).join("\n\n");
+    const { said } = shown.account;
+    const { writing } = shown;
+    const text = joinedWords(
+      writing?.text.trim() && !said.some(({ timestamp }) => timestamp === writing.timestamp)
+        ? [...said, writing]
+        : said,
+    );
     if (!text.trim()) return null;
     return capture.call(this.#dependencies.projection, {
       runId,
@@ -1895,8 +1976,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     session: AgentSession,
     canContinue: () => boolean,
   ): Promise<void> {
-    if (!this.#dependencies.tools.subscribeBackground && !this.#dependencies.tools.subscribeSteer)
-      return;
+    const { tools } = this.#dependencies;
+    if (!tools.subscribeBackground && !tools.subscribeSteer && !tools.followStepEnds) return;
     while (canContinue() && session.agent.hasQueuedMessages()) {
       await session.agent.continue();
       await session.waitForIdle();
@@ -1926,9 +2007,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     let servedModel: string | undefined;
     const runLog: RunLogPointers = { assistantRef: undefined, toolEndedAt: new Map() };
     let finalAssistant: AssistantMessage | undefined;
-    const answeredTexts: string[] = [];
-    const shownAnswer = new Map<unknown, string>();
-    this.#shownAnswers.set(request.runId, { request, texts: shownAnswer });
+    const shown: ShownAnswer = { request, account: new RunAccount(), writing: undefined };
+    this.#shownAnswers.set(request.runId, shown);
     let suspended:
       | Extract<RuntimeEvent, { type: "runtime.suspended" | "runtime.handover_paused" }>
       | undefined;
@@ -1942,6 +2022,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     };
 
     try {
+      if (request.continuationRef && this.#dependencies.account)
+        shown.account = await this.#dependencies.account(request.runId);
       const [binding, projection, authorized, resources] = await Promise.all([
         this.#dependencies.models.resolve(request.modelRef),
         this.#dependencies.projection.resolveProjection(request),
@@ -2005,9 +2087,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         (JSON.parse(bundle.tools) as { readonly name: string }[]).some(
           ({ name }) => name === TOOL_SEARCH_TOOL_NAME,
         );
-      const descriptors = searchOffered
+      const offered = searchOffered
         ? authorized
         : authorized.filter(({ definition }) => definition !== "tool-search");
+      const descriptors =
+        bundle && request.continuationRef !== undefined
+          ? withRetiredTools(offered, bundle.tools)
+          : offered;
       const frozenDescriptors = descriptors.filter((descriptor) => !isHandleTool(descriptor));
       const handleDescriptors = descriptors.filter(isHandleTool);
       const frozenDefinitions = frozenDescriptors.map((descriptor) =>
@@ -2038,17 +2124,23 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         frozenDefinitions.map((definition) => [definition.name, toolPurpose(definition)]),
       );
       let piToolSearch: ToolDefinition | undefined;
+      let offeredNames: ReadonlySet<string> = new Set();
+      const calledBeforeLoading = (name: string) =>
+        deferredNames.has(name) && !offeredNames.has(name);
       const persistedHistory = (messages: AgentSession["messages"]) => withoutRequestHead(messages);
       if (handleDescriptors.length > 0)
         this.#dependencies.onHandleTools?.(request, {
           generation: bundle?.generation ?? null,
           handleTools: handleDescriptors.length,
         });
-      const identityOf = (offeredTools: { readonly descriptors?: typeof descriptors }) =>
+      const identityOf = (
+        offeredTools: { readonly descriptors?: typeof descriptors },
+        model: Partial<ModelDescriptor> | undefined = binding.descriptor,
+      ) =>
         createHash("sha256")
           .update(
             JSON.stringify({
-              model: binding.descriptor,
+              model,
               ...offeredTools,
               resources,
               systemPrompt,
@@ -2059,6 +2151,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           .digest("hex");
       const identity = identityOf({ descriptors });
       const pinnedIdentity = bundle ? identityOf({}) : undefined;
+      const versionIndependentIdentity =
+        bundle && binding.descriptor
+          ? identityOf(
+              {},
+              {
+                ref: binding.descriptor.ref,
+                provider: binding.descriptor.provider,
+                model: binding.descriptor.model,
+                disclosure: binding.descriptor.disclosure,
+              },
+            )
+          : undefined;
       const continuation =
         request.continuationRef === undefined
           ? undefined
@@ -2066,6 +2170,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               | {
                   identity: string;
                   pinnedIdentity?: string;
+                  versionIndependentIdentity?: string;
                   batch: SavedPiToolBatch;
                   turnIndex: number;
                   messageSequence: number;
@@ -2076,7 +2181,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       if (
         request.continuationRef &&
         continuation?.identity !== identity &&
-        (pinnedIdentity === undefined || continuation?.pinnedIdentity !== pinnedIdentity)
+        (pinnedIdentity === undefined || continuation?.pinnedIdentity !== pinnedIdentity) &&
+        (versionIndependentIdentity === undefined ||
+          continuation?.versionIndependentIdentity !== versionIndependentIdentity)
       )
         throw new Error("RUNTIME_CONTINUATION_BINDING_CHANGED");
       if (
@@ -2131,6 +2238,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       );
       const clearingTrigger = toolResultClearingTriggerTokens(binding.model.contextWindow);
       const compactionLine = compactionTriggerTokens(binding.model.contextWindow);
+      const cacheKeptWarmUntil =
+        clearingTrigger === undefined || compactionLine === undefined
+          ? undefined
+          : await this.#dependencies.cacheKeepalive?.keptWarmUntil(request);
       const clearing =
         clearingTrigger === undefined || compactionLine === undefined
           ? undefined
@@ -2139,6 +2250,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               compactionTokens: compactionLine,
               keepToolUses: DEFAULT_KEEP_TOOL_USES,
               model: { provider: binding.model.provider, id: binding.model.id },
+              ...(cacheKeptWarmUntil === undefined ? {} : { cacheKeptWarmUntil }),
               keepToolNames: new Set(
                 descriptors
                   .filter(
@@ -2241,7 +2353,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               pi.on("context_with_system", (event) => {
                 const capped = capToolResults(event.messages, resultCapTokens);
                 const visible = capped ?? event.messages;
-                const messages = clearing ? clearOldContext(visible, clearing) : undefined;
+                const decided = clearing ? contextClearing(visible, clearing) : undefined;
+                const history = this.#activeSessions.get(request.runId)?.messages;
+                if (decided && history && decided.newlyCleared.size > 0)
+                  recordContextClearing(history, visible, decided.newlyCleared, Date.now());
+                const messages = decided
+                  ? applyContextClearing(visible, decided.cleared)
+                  : undefined;
                 return messages || capped ? { messages: messages ?? visible } : undefined;
               });
             },
@@ -2262,15 +2380,20 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 }),
               );
               pi.on("message_end", ({ message }) => {
-                if (message.role !== "toolResult" || !message.isError) return;
-                const active = pi.getActiveTools();
-                if (!deferredNames.has(message.toolName) || active.includes(message.toolName))
+                if (message.role === "assistant") {
+                  offeredNames = new Set(pi.getActiveTools());
                   return;
-                pi.setActiveTools([...active, message.toolName]);
+                }
+                if (message.role !== "toolResult" || !message.isError) return;
+                if (!calledBeforeLoading(message.toolName)) return;
+                const active = pi.getActiveTools();
+                if (!active.includes(message.toolName))
+                  pi.setActiveTools([...active, message.toolName]);
                 return {
                   message: {
                     ...message,
                     content: [{ type: "text", text: TOOL_SEARCH_LOADED_ON_CALL.text }],
+                    details: TOOL_NOT_LOADED_DETAILS,
                   },
                 };
               });
@@ -2301,7 +2424,12 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 const details = event.details as
                   | { productOutcome?: unknown; errorCode?: unknown; refused?: unknown }
                   | undefined;
-                if (!suspended && !unknownTool && !replayedResults.delete(event.toolCallId))
+                if (
+                  !suspended &&
+                  !unknownTool &&
+                  !replayedResults.delete(event.toolCallId) &&
+                  details?.errorCode !== RESULTS_NOT_TOLD
+                )
                   toolProgress.observe(
                     event.toolName,
                     event.input,
@@ -2412,6 +2540,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           continuations.save(request, {
             identity,
             ...(pinnedIdentity ? { pinnedIdentity } : {}),
+            ...(versionIndependentIdentity ? { versionIndependentIdentity } : {}),
             batch,
             turnIndex,
             messageSequence,
@@ -2530,6 +2659,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           return stream;
         },
       );
+      const webTools = new Set(descriptors.filter(showsWebPages).map(({ name }) => name));
       const created = await sessionFactory({
         cwd: this.#dependencies.cwd,
         ...(this.#dependencies.agentDir ? { agentDir: this.#dependencies.agentDir } : {}),
@@ -2542,6 +2672,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           this.createTool(request, descriptor, runToolDefinition(descriptor), {
             resultCapTokens,
             deferred: deferredNames.has(descriptor.name),
+            ...(showsWebPages(descriptor) ? { webTools } : {}),
             searchTools: async (toolCallId, input, signal) => {
               if (!piToolSearch) return [];
               const result = await piToolSearch.execute(
@@ -2578,6 +2709,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               )
                 throw new Error("RUNTIME_TOOL_EXECUTION_STOPPED");
             },
+            mustTellFirst: () => shown.account.mustTellFirst,
             checkpoint: (invocation) =>
               this.#dependencies.continuations
                 ? saveToolCheckpoint(invocation)
@@ -2639,6 +2771,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         ),
         ...handleDescriptors.map(({ name }) => name),
       ]);
+      offeredNames = activeNames;
       if (descriptors.some(({ name }) => !activeNames.has(name)))
         session.setActiveToolsByName([...activeNames]);
       restored = resumed ? restorePiToolBatch(session, resumed.batch) : undefined;
@@ -2648,23 +2781,31 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         (notice) => steer(session, backgroundCommandMessage(notice)),
       );
 
-      const unsubscribeSteer = this.#dependencies.tools.subscribeSteer?.(request.runId, (note) =>
-        steer(session, {
-          customType: OWNER_FOLLOW_UP_MESSAGE_TYPE,
-          content: note.images?.length
-            ? [
-                { type: "text" as const, text: note.modelContent },
-                ...note.images.map(({ mimeType, data }) => ({
-                  type: "image" as const,
-                  mimeType,
-                  data,
-                })),
-              ]
-            : note.modelContent,
-          display: false,
-          details: { ref: note.ref },
-        }),
-      );
+      const steerNote = (note: RuntimeSteerNote): boolean => steer(session, followUpMessage(note));
+      const unsubscribeSteer = this.#dependencies.tools.subscribeSteer?.(request.runId, steerNote);
+      const stepEnds = this.#dependencies.tools.followStepEnds?.(request.runId);
+      const unsubscribeStepEnds = stepEnds
+        ? session.agent.subscribe(async (event) => {
+            if (event.type === "message_update" && event.message.role === "assistant") {
+              const kind = event.assistantMessageEvent.type;
+              if (kind === "text_delta") stepEnds.answering(true);
+              else if (kind === "toolcall_start") stepEnds.answering(false);
+            }
+            if (event.type === "message_end") stepEnds.answering(false);
+            if (
+              event.type !== "turn_end" ||
+              event.message.role !== "assistant" ||
+              event.message.stopReason === "error" ||
+              event.message.stopReason === "aborted" ||
+              suspended ||
+              unknownTool ||
+              toolProgress.blocked ||
+              this.#cancelledRuns.has(request.runId)
+            )
+              return;
+            for (const note of await stepEnds.take()) steerNote(note);
+          })
+        : undefined;
 
       const unsubscribe = session.subscribe((event) => {
         if (round) round.activeAt = performance.now();
@@ -2738,25 +2879,22 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           (event.type === "message_update" || event.type === "message_end") &&
           event.message.role === "assistant"
         )
-          shownAnswer.set(
-            event.message.timestamp,
-            event.message.content
-              .flatMap((block) => (block.type === "text" ? [block.text] : []))
-              .join(""),
-          );
+          shown.writing = {
+            timestamp: event.message.timestamp,
+            text: saidInMessage(event.message.content),
+          };
+        if (event.type === "message_end" && !suspended) shown.account.observe(event.message);
 
         if (
           this.#dependencies.onAssistantText &&
           event.type === "message_update" &&
           event.message.role === "assistant" &&
-          ["text_start", "text_delta", "text_end"].includes(event.assistantMessageEvent?.type ?? "")
+          writesWords(event.message.content, event.assistantMessageEvent)
         ) {
           try {
             this.#dependencies.onAssistantText(request, {
               timestamp: event.message.timestamp,
-              text: event.message.content
-                .flatMap((block) => (block.type === "text" ? [block.text] : []))
-                .join("\n"),
+              text: saidInMessage(event.message.content),
             });
           } catch {}
         }
@@ -2779,6 +2917,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               : event,
           occurredAt: this.now(),
           historyWrite,
+          notLoaded: event.type === "tool_execution_end" && calledBeforeLoading(event.toolName),
         };
         void enqueue(async () => {
           const event = observed.event;
@@ -2786,12 +2925,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           if (restored && event.type === "agent_end") settled = true;
           if (event.type === "message_end" && event.message.role === "assistant") {
             finalAssistant = event.message;
-            if (event.message.stopReason === "stop" || event.message.stopReason === "toolUse") {
-              const answered = event.message.content
-                .flatMap((part) => (part.type === "text" ? [part.text] : []))
-                .join("");
-              if (answered.trim()) answeredTexts.push(answered);
-            }
           }
           const mapped = await this.mapEvent(
             request,
@@ -2808,6 +2941,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             observed.occurredAt,
             runLog,
             observed.historyWrite,
+            observed.notLoaded,
           );
           for (const mappedEvent of mapped.events) {
             if (toolProgress.blocked && mappedEvent.type === "runtime.failed") continue;
@@ -2856,6 +2990,8 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         await this.#historyWrites.get(request.runId);
       } finally {
         unsubscribeSteer?.();
+        unsubscribeStepEnds?.();
+        stepEnds?.close();
         unsubscribeBackground?.();
         unsubscribe();
         session.dispose();
@@ -2877,15 +3013,11 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           occurredAt: this.now(),
         });
       } else if (toolProgress.blocked) {
-        const stoppedAnswerRef = request.threadId
-          ? await this.captureStoppedAnswer(request.runId)
-          : null;
         emit({
           type: "runtime.failed",
           runId: request.runId,
           errorCode: "PI_TOOL_LOOP_DETECTED",
           occurredAt: this.now(),
-          ...(stoppedAnswerRef ? { stoppedAnswerRef } : {}),
         });
       } else if (!failed && settled) {
         if (
@@ -2906,7 +3038,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           );
           return;
         }
-        const text = answeredTexts.join("\n\n");
+        const text = joinedWords(shown.account.answered);
         if (!text.trim()) {
           emit(
             request.threadId !== null
@@ -2960,7 +3092,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                 externalActionId: request.knownToolResult.jobId,
                 occurredAt: this.now(),
               }
-            : runtimeFailure(request, this.now(), code)),
+            : {
+                type: "runtime.failed",
+                runId: request.runId,
+                errorCode: code,
+                causeCode: failureCause(error),
+                occurredAt: this.now(),
+              }),
       );
       this.#activeSessions.delete(request.runId);
     } finally {
@@ -3034,6 +3172,20 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           additionalProperties: false,
         } as unknown as ToolDefinition["parameters"],
       };
+    if (descriptor.definition === "owner-tell")
+      return {
+        name: OWNER_TELL_TOOL_NAME,
+        label: OWNER_TELL_TOOL_NAME,
+        description: OWNER_TELL.text,
+        parameters: {
+          type: "object",
+          properties: {
+            text: { type: "string", minLength: 1, description: OWNER_TELL_WORDS.text },
+          },
+          required: ["text"],
+          additionalProperties: false,
+        } as unknown as ToolDefinition["parameters"],
+      };
     if (descriptor.definition === "tool-result-recall")
       return {
         name: TOOL_RESULT_RECALL_TOOL_NAME,
@@ -3066,27 +3218,52 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     descriptors: readonly RuntimeToolDescriptor[],
     definitions: readonly PiToolDefinitionText[],
   ): Promise<Set<string> | undefined> {
-    const stats = this.#dependencies.usage?.store.toolUsageStats;
-    if (!stats || !descriptors.some(({ definition }) => definition === "tool-search"))
+    const store = this.#dependencies.usage?.store;
+    if (
+      !store?.toolUsageStats ||
+      !descriptors.some(({ definition }) => definition === "tool-search")
+    )
       return undefined;
     const since = new Date(
       Date.parse(this.now()) - TOOL_USAGE_WINDOW_DAYS * 24 * 60 * 60 * 1000,
     ).toISOString();
-    const usage = await stats({ ownerId: request.ownerId, agentId: request.agentId, since });
+    const usage = await store.toolUsageStats({
+      ownerId: request.ownerId,
+      agentId: request.agentId,
+      since,
+    });
+    const usedEveryRun = new Set(
+      descriptors
+        .filter((descriptor) => "usedEveryRun" in descriptor && descriptor.usedEveryRun)
+        .map(({ name }) => name),
+    );
+    const offered = new Set(definitions.map(({ name }) => name));
+    const calledRecently =
+      request.threadId === null
+        ? []
+        : ((await store.toolsCalledSinceEarlierCompaction?.({
+            ownerId: request.ownerId,
+            agentId: request.agentId,
+            threadId: request.threadId,
+          })) ?? []);
     const resident = residentToolNames({
       tools: definitions
         .filter(({ name }) => name !== TOOL_SEARCH_TOOL_NAME)
         .map((definition) => ({
           name: definition.name,
           tokens: approximateTokens(JSON.stringify(frozenToolText(definition))),
+          ...(usedEveryRun.has(definition.name) ? { usedEveryRun: true as const } : {}),
         })),
       stats: usage,
       cost: model.cost,
       appendable: this.#toolChangeSupport.appendable(model),
       compactionTrigger: idleCompactionTokens(model.contextWindow) ?? 0,
     });
+    for (const name of calledRecently) if (offered.has(name)) resident.add(name);
     if (definitions.some(({ name }) => name !== TOOL_SEARCH_TOOL_NAME && !resident.has(name)))
       resident.add(TOOL_SEARCH_TOOL_NAME);
+    if (definitions.some(({ name }) => name === OWNER_TELL_TOOL_NAME))
+      resident.add(OWNER_TELL_TOOL_NAME);
     return resident;
   }
 
@@ -3102,6 +3279,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       begin(toolCallId: string, parallel: boolean): void;
       settle(toolCallId: string): void;
       assertKnown(toolCallId: string): void;
+      mustTellFirst(): boolean;
       checkpoint(invocation: RuntimeToolInvocation): Promise<string | undefined>;
       suspend(invocation: RuntimeToolInvocation, approval: RuntimeApprovalWait): Promise<void>;
       pauseForHandover(invocation: RuntimeToolInvocation): Promise<boolean>;
@@ -3110,6 +3288,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         result: Awaited<ReturnType<RuntimeToolPort["execute"]>>,
       ): void;
       deferred?: boolean;
+      webTools?: ReadonlySet<string>;
       searchTools?(
         toolCallId: string,
         input: { readonly query: string; readonly limit?: number },
@@ -3140,16 +3319,18 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           details: completed.details,
           isError: completed.isError,
         };
+      const messages = this.#activeSessions.get(request.runId)?.messages ?? [];
       const conflictOf =
         descriptor.definition === "builtin-coding" && ["write", "edit"].includes(descriptor.name)
           ? previousFileConflict(
-              this.#activeSessions.get(request.runId)?.messages ?? [],
+              messages,
               request.runId,
               (parameters as Record<string, unknown>)["path"],
             )
           : undefined;
       let invocation: RuntimeToolInvocation = {
         ...(conflictOf ? { fileConflictOf: conflictOf } : {}),
+        toolBatchRef: toolBatchRef(messages, toolCallId),
         runId: request.runId,
         context: {
           threadId: request.threadId,
@@ -3190,7 +3371,14 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           };
         }
       } else {
-        const decision = await this.#dependencies.tools.preflight(invocation);
+        const decision =
+          descriptor.capabilityRef === RETIRED_TOOL_CAPABILITY_REF
+            ? {
+                allowed: false,
+                permissionDecisionRef: `${RETIRED_TOOL_REASON}:${toolCallId}`,
+                reasonCode: RETIRED_TOOL_REASON,
+              }
+            : await this.#dependencies.tools.preflight(invocation);
         signal?.throwIfAborted();
         if (!decision.allowed) {
           return {
@@ -3235,6 +3423,19 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             isError: false,
           };
         }
+        if (descriptor.definition === "owner-tell")
+          return {
+            content: [{ type: "text", text: OWNER_TELL_DONE.text }],
+            details: {
+              productOutcome: "succeeded",
+              dispatchState: "accepted",
+              productRunId: request.runId,
+              resultRef: null,
+              errorCode: null,
+              externalActionId: null,
+            },
+            isError: false,
+          };
         if (descriptor.definition === "tool-result-recall") {
           const recalled = recallToolResult(
             this.#activeSessions.get(request.runId)?.messages ?? [],
@@ -3276,9 +3477,22 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           throw new Error("RUNTIME_TOOL_SUSPENDED");
         signal?.throwIfAborted();
         try {
+          const tellFirst = reconciliation.mustTellFirst();
+          const { webTools } = reconciliation;
+          const webHistory = webTools
+            ? webHistoryOf(() => this.#activeSessions.get(request.runId)?.messages ?? [], webTools)
+            : undefined;
           result = await this.#dependencies.tools.execute(
             invocation,
-            ...(signal ? [{ signal }] : []),
+            ...(signal || tellFirst || webHistory
+              ? [
+                  {
+                    ...(signal ? { signal } : {}),
+                    ...(tellFirst ? { tellFirst } : {}),
+                    ...(webHistory ? { webHistory } : {}),
+                  },
+                ]
+              : []),
           );
         } catch {
           result = {
@@ -3387,6 +3601,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
     now: string,
     runLog: RunLogPointers,
     historyWrite: Promise<RuntimeHistoryReference | undefined> | undefined,
+    notLoaded: boolean,
   ): Promise<{
     readonly events: readonly RuntimeEvent[];
     readonly settled: boolean;
@@ -3499,7 +3714,10 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           capabilityRef: descriptor.capabilityRef,
           toolCallId: event.toolCallId,
           toolName: event.toolName,
-          outcome: toolResultOutcome({ result: event.result, isError: event.isError }),
+          outcome: toolResultOutcome({
+            result: notLoaded ? { details: TOOL_NOT_LOADED_DETAILS } : event.result,
+            isError: event.isError,
+          }),
           occurredAt: now,
         });
         break;

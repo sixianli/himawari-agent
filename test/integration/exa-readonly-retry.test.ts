@@ -66,10 +66,12 @@ describe("fixed readonly search with installed MCP and CONNECT transport", () =>
                   jsonrpc: "2.0",
                   id: message.id,
                   result: {
+                    _meta: { "ai.exa/rateLimited": true },
+                    isError: true,
                     content: [
                       {
                         type: "text",
-                        text: "You've hit Exa's free MCP rate limit. To continue using without limits, create your own Exa API key.\n\nFix: Create API key at https://dashboard.exa.ai/api-keys , and then update Exa MCP URL to this https://mcp.exa.ai/mcp?exaApiKey=YOUR_EXA_API_KEY",
+                        text: "You've hit Exa's free MCP rate limit. Create a free Exa account to get your own usage allowance and rate limits. No payment method required.",
                       },
                     ],
                   },

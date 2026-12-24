@@ -421,6 +421,18 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     chatApp,
                   }
                 : null,
+              card: approval.display.card
+                ? {
+                    rows: approval.display.card.rows.map(({ label, value }) => ({ label, value })),
+                    warnings: [...approval.display.card.warnings],
+                    fields: approval.display.card.fields.map(({ label, value }) => ({
+                      label,
+                      value,
+                    })),
+                    confirm: approval.display.card.confirm,
+                    decline: approval.display.card.decline,
+                  }
+                : null,
               handOver: approval.display.handOver
                 ? {
                     browser: approval.display.handOver.browser,

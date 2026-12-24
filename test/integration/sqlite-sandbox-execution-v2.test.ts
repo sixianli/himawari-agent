@@ -55,6 +55,7 @@ import { ProductionRunDispatchLoop } from "../../apps/agent-service/src/producti
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.ts";
 import { createProductionSandboxToolResult } from "../../apps/agent-service/src/production-sandbox-tool-result.ts";
 import { createProductionWorkerParentBindingRegistry } from "../../apps/agent-service/src/production-worker-parent-binding-registry.ts";
+import { outboundContentGate } from "../../apps/agent-service/test/outbound-content.fixture.ts";
 import { readThreadExecutionEnvironment } from "../../packages/application/src/services/thread-execution-environment.ts";
 import { readThreadExecutionResources } from "../../packages/application/src/services/thread-execution-resources.ts";
 import { SANDBOX_RESERVATION_NEVER_STARTED_SQL } from "../../packages/persistence-sqlite/src/sqlite-sandbox-reservation-never-started.ts";
@@ -1442,6 +1443,29 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           )
           .all(),
       });
+      const threadId = record.plan.identity.threadId;
+      const keepsWords = scenario === "released";
+      if (keepsWords) {
+        await opened.payloadStore(OWNER_ID, AGENT_ID).put({
+          ...payload,
+          ref: "words-when-expired",
+          contentType: "text/plain",
+        });
+        f.database
+          .prepare(
+            `INSERT INTO turns (id, owner_id, agent_id, thread_id, session_id, run_id, turn_index)
+              SELECT 'turn-expired', owner_id, agent_id, thread_id, session_id, id, 1 FROM runs WHERE id=?`,
+          )
+          .run(runId);
+        f.database
+          .prepare(
+            `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+              content_ref, classification, committed_at, turn_id, run_id, message_status, internal)
+              VALUES ('asked-before-expiry', ?, ?, ?, 1, 1, 'owner', ?, 'private', ?, 'turn-expired', ?, 'committed', 0)`,
+          )
+          .run(OWNER_ID, AGENT_ID, threadId, payload.ref, T1, runId);
+        f.database.prepare("UPDATE threads SET message_watermark=1 WHERE id=?").run(threadId);
+      }
       const before = state();
       const recovery =
         scenario === "standalone"
@@ -1481,6 +1505,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
             : T2,
         at: now,
         leaseExpiresAt,
+        ...(keepsWords ? { stoppedAnswerRef: "words-when-expired" } : {}),
       };
       if (
         [
@@ -1599,9 +1624,21 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               spent_cost_micros: 0,
             }),
           ]);
+        const revision = before.thread.revision + (keepsWords ? 2 : 1);
+        expect(
+          f.database
+            .prepare(
+              "SELECT content_ref,message_status,run_id FROM thread_messages WHERE thread_id=? AND role='agent'",
+            )
+            .all(threadId),
+        ).toEqual(
+          keepsWords
+            ? [{ content_ref: "words-when-expired", message_status: "partial", run_id: runId }]
+            : [],
+        );
         expect.soft(after.thread).toEqual({
           ...before.thread,
-          revision: before.thread.revision + 1,
+          revision,
           updatedAt: now,
         });
         expect.soft(after.commands).toHaveLength(before.commands.length + 1);
@@ -1635,7 +1672,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
           event_id: event?.id,
           event_type: "run.failed",
           causation_command_id: command?.id,
-          thread_revision: before.thread.revision + 1,
+          thread_revision: revision,
           occurred_at: now,
         });
         await expect(recovery.settleExpired(input)).resolves.toEqual({ settled: false });
@@ -5302,6 +5339,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         });
         const tools = new ProductionRuntimeTools({
           timeZone: fixedTimeZone("UTC"),
+          outboundContent: outboundContentGate(),
           ownerId: OWNER_ID,
           agentId: AGENT_ID,
           capabilities,
@@ -5792,6 +5830,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
         const peer = { ...authority.product, ...authority };
         const tools = new ProductionRuntimeTools({
           timeZone: fixedTimeZone("UTC"),
+          outboundContent: outboundContentGate(),
           ...(coding
             ? {
                 coding: {
@@ -5983,8 +6022,16 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               continuationRef: _ref,
               ...contextScope
             } = invocation.context;
-            const { executionDeadlineAt: _deadline, ...stableExecuting } = executing;
-            const { executionDeadlineAt: _invocationDeadline, ...stableInvocation } = invocation;
+            const {
+              executionDeadlineAt: _deadline,
+              toolBatchRef: _batch,
+              ...stableExecuting
+            } = executing;
+            const {
+              executionDeadlineAt: _invocationDeadline,
+              toolBatchRef: _invocationBatch,
+              ...stableInvocation
+            } = invocation;
             const semantic = {
               ...stableExecuting,
               context: {
@@ -6158,9 +6205,7 @@ describe.each(["worker", "direct"] as const)("SQLite component contracts (%s)", 
               descriptor: {
                 ...model.descriptor,
                 ref,
-                ...(scenario === "changed-model" && calls > 0
-                  ? { version: "changed-provider" }
-                  : {}),
+                ...(scenario === "changed-model" && calls > 0 ? { model: "changed-model" } : {}),
               },
             }),
           },

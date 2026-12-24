@@ -9,6 +9,7 @@ import type {
   RoundSummaryRecord,
   SubthreadExchangeRecord,
   SubthreadRecord,
+  SubthreadStarter,
   SubthreadStorePort,
   SubthreadTimerRecord,
   TaskTreeFacts,
@@ -37,6 +38,7 @@ const MAX_CHANGES = 500;
 const MAX_BUDGET_MICROS = 1_000_000_000;
 const MAX_FOLLOW_UP_WAVES = 64;
 const MAX_ROUND_QUERY = 200;
+const STARTERS: readonly string[] = ["owner", "self"] satisfies readonly SubthreadStarter[];
 
 const subthreadColumns = `thread_id AS threadId, parent_thread_id AS parentThreadId,
   coalesce(root_thread_id, parent_thread_id) AS rootThreadId, depth, max_layers AS maxLayers, matter,
@@ -44,7 +46,8 @@ const subthreadColumns = `thread_id AS threadId, parent_thread_id AS parentThrea
   opened_by_tool_call_id AS openedByToolCallId, brief_ref AS briefRef,
   result_ref AS resultRef, classification, status, stuck_at AS stuckAt,
   progress_ref AS progressRef, progress_at AS progressAt, asked_at AS askedAt,
-  budget_micros AS budgetMicros, budget_hit_at AS budgetHitAt, title, approval_run_id AS approvalRunId,
+  budget_micros AS budgetMicros, budget_hit_at AS budgetHitAt, title,
+  started_by AS startedBy, basis_ref AS basisRef, approval_run_id AS approvalRunId,
   created_at AS createdAt, updated_at AS updatedAt`;
 
 const timerColumns = `id, thread_id AS threadId, schedule, task_ref AS taskRef,
@@ -145,6 +148,9 @@ function numbers(value: unknown): value is readonly number[] {
   );
 }
 
+const SPENT_COST_MICROS =
+  "a.spent_cost_micros + CASE a.status WHEN 'reconcile_required' THEN a.reserved_cost_micros ELSE 0 END";
+
 export class SqliteSubthreadOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -174,6 +180,8 @@ export class SqliteSubthreadOperations {
         return this.settle(payload as Input<"settle">);
       case "subthread.stopTree":
         return this.stopTree(payload as Input<"stopTree">);
+      case "subthread.countAsOwners":
+        return this.countAsOwners(payload as Input<"countAsOwners">);
       case "subthread.reopen":
         return this.reopen(payload as Input<"reopen">);
       case "subthread.branchSpentMicros":
@@ -202,6 +210,8 @@ export class SqliteSubthreadOperations {
         return this.listWaiting(payload as Input<"listWaiting">);
       case "subthread.listQueued":
         return this.listQueued(payload as Input<"listQueued">);
+      case "subthread.listOwnUnread":
+        return this.listOwnUnread(payload as Input<"listOwnUnread">);
       case "subthread.spentMicros":
         return this.spentMicros(payload as Input<"spentMicros">);
       case "subthread.recordExchange":
@@ -270,6 +280,8 @@ export class SqliteSubthreadOperations {
       !text(input.openedByRunId, 256) ||
       (input.openedByToolCallId !== undefined && !text(input.openedByToolCallId, 256)) ||
       !text(input.briefRef, 256) ||
+      (input.startedBy !== undefined && !STARTERS.includes(input.startedBy)) ||
+      (input.basisRef !== undefined && !text(input.basisRef, 256)) ||
       !isDataClassification(input.classification) ||
       !validTime(input.now)
     )
@@ -295,8 +307,9 @@ export class SqliteSubthreadOperations {
           `INSERT INTO subthreads (
             thread_id, owner_id, agent_id, parent_thread_id, root_thread_id, depth, max_layers,
             matter, open_key, opened_by_run_id, opened_by_tool_call_id,
-            brief_ref, result_ref, classification, status, title, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'open', ?, ?, ?)`,
+            brief_ref, result_ref, classification, status, title, started_by, basis_ref,
+            created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'open', ?, ?, ?, ?, ?)`,
         )
         .run(
           input.threadId,
@@ -313,6 +326,8 @@ export class SqliteSubthreadOperations {
           input.briefRef,
           input.classification,
           input.title ?? null,
+          input.startedBy ?? "owner",
+          input.basisRef ?? null,
           input.now,
           input.now,
         );
@@ -375,6 +390,25 @@ export class SqliteSubthreadOperations {
         this.releaseWaits(input, input.threadId, settled.status as ResultGoneReason, input.now);
       return settled;
     })();
+  }
+
+  private countAsOwners(input: Input<"countAsOwners">): void {
+    if (!text(input.threadId, 256) || !validTime(input.now))
+      this.invalid("Subthread origin change is invalid");
+    this.database
+      .prepare(
+        `WITH RECURSIVE tree(thread_id) AS (
+           SELECT thread_id FROM subthreads
+           WHERE owner_id = ? AND agent_id = ? AND thread_id = ?
+           UNION ALL
+           SELECT s.thread_id FROM subthreads s
+           JOIN tree ON s.parent_thread_id = tree.thread_id
+           WHERE s.owner_id = ? AND s.agent_id = ?
+         )
+         UPDATE subthreads SET started_by = 'owner', updated_at = ?
+         WHERE started_by <> 'owner' AND thread_id IN (SELECT thread_id FROM tree)`,
+      )
+      .run(input.ownerId, input.agentId, input.threadId, input.ownerId, input.agentId, input.now);
   }
 
   private stopTree(input: Input<"stopTree">): readonly SubthreadRecord[] {
@@ -598,6 +632,27 @@ export class SqliteSubthreadOperations {
           )
           .all(input.ownerId, input.agentId, input.parentThreadId) as { threadId: string }[]
       ).map(({ threadId }) => threadId),
+    );
+  }
+
+  private listOwnUnread(input: Input<"listOwnUnread">): readonly SubthreadRecord[] {
+    if (!text(input.parentThreadId, 256)) this.invalid("Unread subthread query is invalid");
+    return Object.freeze(
+      (
+        this.database
+          .prepare(
+            `SELECT ${subthreadColumns} FROM subthreads
+             WHERE owner_id = ? AND agent_id = ? AND parent_thread_id = ?
+               AND started_by = 'self' AND status = 'returned'
+               AND EXISTS (
+                 SELECT 1 FROM inbox_events e
+                 WHERE e.subthread_id = subthreads.thread_id AND e.thread_id IS NULL
+                   AND e.status IN ('queued', 'running')
+               )
+             ORDER BY created_at, thread_id`,
+          )
+          .all(input.ownerId, input.agentId, input.parentThreadId) as SubthreadRow[]
+      ).map(subthread),
     );
   }
 
@@ -1009,7 +1064,7 @@ export class SqliteSubthreadOperations {
     if (!text(input.threadId, 256)) this.invalid("Subthread spending query is invalid");
     const row = this.database
       .prepare(
-        `SELECT coalesce(sum(a.spent_cost_micros + a.reserved_cost_micros), 0) AS spent
+        `SELECT coalesce(sum(${SPENT_COST_MICROS}), 0) AS spent
          FROM model_budget_accounts a
          JOIN runs r ON r.owner_id = a.owner_id AND r.agent_id = a.agent_id
            AND r.id = coalesce(a.run_id, a.title_run_id)
@@ -1032,7 +1087,7 @@ export class SqliteSubthreadOperations {
            JOIN tree ON s.parent_thread_id = tree.thread_id
            WHERE s.owner_id = ? AND s.agent_id = ?
          )
-         SELECT coalesce(sum(a.spent_cost_micros + a.reserved_cost_micros), 0) AS spent
+         SELECT coalesce(sum(${SPENT_COST_MICROS}), 0) AS spent
          FROM model_budget_accounts a
          JOIN runs r ON r.owner_id = a.owner_id AND r.agent_id = a.agent_id
            AND r.id = coalesce(a.run_id, a.title_run_id)
@@ -1056,7 +1111,7 @@ export class SqliteSubthreadOperations {
     if (!text(input.runId, 256)) this.invalid("Task tree query is invalid");
     const runColumns = `r.id AS runId, r.thread_id AS threadId, r.status AS status,
            r.created_at AS createdAt, r.updated_at AS updatedAt,
-           coalesce((SELECT sum(a.spent_cost_micros + a.reserved_cost_micros)
+           coalesce((SELECT sum(${SPENT_COST_MICROS})
              FROM model_budget_accounts a
              WHERE a.owner_id = r.owner_id AND a.agent_id = r.agent_id
                AND a.parent_kind IN ('run', 'thread-title')

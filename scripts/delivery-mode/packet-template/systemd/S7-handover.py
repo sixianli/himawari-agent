@@ -28,7 +28,6 @@ backup_settings = Path('/etc/himawari-backup/settings.json')
 backup_tool = Path('/usr/local/sbin/himawari-backup')
 service_uid, service_gid = __PKT_SERVICE_UID__, __PKT_SERVICE_GID__
 ready_budget_seconds = __PKT_STARTUP_READY_BUDGET_MS__ / 1000
-NOT_ELIGIBLE = 10
 OLD_STILL_SERVING = 11
 HANDED_BACK = 12
 STANDBY_STEPS = {'agent': {'standby', 'sandbox-host-prepared'}, 'worker': {'qualified'}}
@@ -166,6 +165,26 @@ def generation_view(entries, request_id):
     return view
 
 
+def leaving_view(entries, generation):
+    supervisor = [(int(entry['__REALTIME_TIMESTAMP']) / 1e6, message) for entry, message in entries if message and message.get('component') == 'pair-supervisor']
+    retiring = next(((at, message) for at, message in supervisor if message.get('event') == 'pair.retiring' and message.get('current') == generation), None)
+    if retiring is None:
+        return None
+    asked_at, asked = retiring
+    own = [(at, message) for at, message in supervisor if at >= asked_at and message.get('generation') == asked.get('generation')]
+    left_at = next((at for at, message in own if message.get('event') == 'pair.retired'), None)
+    pids = {str(message.get('pid')) for _, message in own if message.get('event') == 'pair.child_stop_requested'}
+    said = [message for entry, message in entries if message and str(entry.get('_PID')) in pids]
+    closed = next((message for message in said if message.get('event') == 'http.closed'), None)
+    return {
+        'leftAfterMs': round((left_at - asked_at) * 1000) if left_at is not None else None,
+        'killed': any(message.get('event') == 'pair.retire_timeout' for _, message in own),
+        'settledForMs': next((message.get('waitMs') for message in said if message.get('event') == 'runs.handover_settling'), None),
+        'connections': {name: closed.get(name) for name in ('connections', 'requests', 'webSockets', 'chromeSockets', 'waitedMs', 'cut')} if closed else None,
+        'stuckSteps': [str(message.get('resource')) + ':' + str(message.get('phase')) for message in said if message.get('event') == 'service.stop_step_stuck'],
+    }
+
+
 def granted_leaving_seconds(entries, generation):
     return max((message['waitMs'] / 1000 for _, message in entries if message and message.get('component') == 'pair-supervisor' and message.get('event') == 'pair.retire_extended' and message.get('generation') != generation), default=0)
 
@@ -283,13 +302,10 @@ binding = json.loads(binding_bytes)
 if binding['status'] != 'frozen-approved' or not binding['approvals']['packageRef'] or binding['paths']['newPrefix'] != new_prefix or binding['paths']['config'] != str(configuration):
     fail('FROZEN_BINDING_REQUIRED')
 rehearsal = migration_rehearsal()
-if rehearsal is not None and rehearsal['olderRelease'] != 'keeps-working':
-    print(json.dumps({'passed': False, 'eligible': False, 'reason': 'running-release-cannot-tell-whether-it-keeps-working'}))
-    sys.exit(NOT_ELIGIBLE)
 before = show()
 if before['ActiveState'] != 'active' or before['SubState'] != 'running' or not before['MainPID'].isdigit() or int(before['MainPID']) <= 1 or handover_argument not in before['ExecStart']:
-    print(json.dumps({'passed': False, 'eligible': False, 'reason': 'running-service-cannot-hand-over', 'service': before}))
-    sys.exit(NOT_ELIGIBLE)
+    print(json.dumps({'passed': False, 'reason': 'running-service-cannot-hand-over', 'service': before}))
+    sys.exit(OLD_STILL_SERVING)
 if sha(regular(node)) != '__PKT_NODE_SHA256__' or sha(regular(fragment)) != binding['service']['oldUnitSha256']:
     fail('NODE_OR_ORIGINAL_UNIT_CHANGED')
 original_configuration = regular(configuration, service_uid, 0o600)
@@ -327,14 +343,14 @@ try:
     request('retire-current')
     live = wait_for(started, next_request, serving, 'TAKEOVER')
     ready_at = max(live['readyAt'].values())
-    orchestration['takeover'] = {'seconds': round(time.time() - retire_started, 3), 'oldReleaseAskedToLeaveToNewReadyMs': round((ready_at - live['retiringAt']) * 1000) if live['retiringAt'] else None, 'migrated': live['migrated']}
+    orchestration['takeover'] = {'seconds': round(time.time() - retire_started, 3), 'oldReleaseAskedToLeaveToNewReadyMs': round((ready_at - live['retiringAt']) * 1000) if live['retiringAt'] else None, 'migrated': live['migrated'], 'oldRelease': leaving_view(journal_since(started), live['generation'])}
     after = show()
     if after['MainPID'] != before['MainPID'] or after['InvocationID'] != before['InvocationID'] or after['ActiveState'] != 'active':
         fail('SUPERVISOR_CHANGED_DURING_HANDOVER')
     pids = {str(pid) for pid in live['pids'].values()}
     journal = b''.join((json.dumps(entry) + '\n').encode() for entry, message in journal_since(started) if str(entry.get('_PID')) in pids or message and message.get('component') == 'pair-supervisor' and message.get('generation') == live['generation'])
     orchestration['journal'] = retain('s7-handover-journal.jsonl', journal)
-    startup = json.loads(run([node, '--no-global-search-paths', operations / 'S7-startup-readback.mjs', '--handover', before['InvocationID'], live['generation']], 's7-handover-readback', service=True, stdin=journal))
+    startup = json.loads(run([node, '--no-global-search-paths', operations / 'S7-startup-readback.mjs', before['InvocationID'], live['generation']], 's7-handover-readback', service=True, stdin=journal))
     if startup.get('passed') is not True or startup['currentFencingToken'] <= binding['authority']['fencingToken']:
         fail('INDEPENDENT_STARTUP_READBACK_FAILED')
     doctor = run([Path(new_prefix) / 'bin/himawari', 'doctor', '--config', configuration], 's7-doctor', service=True)

@@ -9,7 +9,7 @@ covers: "packages/application/src/services/execution-live-feed.ts"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
-# ADR 0138：回答文字边写边推给网页，过程记录写入后立刻通知
+# ADR 0138：回答文字边写边推给 App，过程记录写入后立刻通知
 
 <a id="contents"></a>
 
@@ -55,12 +55,12 @@ Andy 2026-10-31 在生产第二十二版上发现，回答是写完后一整块�
 
 ## 决定
 
-1. **文字直推。** 新增一个进程内的实时消息源 `ExecutionLiveFeed`（`packages/application/src/services/execution-live-feed.ts`）。Pi 运行时每收到一段文字（`text_start`、`text_delta`、`text_end`），就把这条消息到此为止的全文交给它（`PiAgentRuntimeAdapterDependencies.onAssistantText`）。消息源算出“这次比上次多出来的字”和它的起始位置，推送循环用新的事件 `thread.execution_text`（字段 `itemId`、`offset`、`text`）经已有的 SSE 连接推给网页。
-2. **推出去之前先脱敏。** 消息源用和落库记录相同的 `redactTracePayload` 脱敏，并用 `machineSecretHoldStart`（原 `pi-model-transport.ts` 里的扣尾逻辑，移到共用文件，现在在 `packages/sensitive-capture/src/machine-secrets.ts`）把末尾像密钥开头的部分先扣住，等下一段到了再判断，所以被拆成两段到达的密钥也推不出去。
+1. **文字直推。** 新增一个进程内的实时消息源 `ExecutionLiveFeed`（`packages/application/src/services/execution-live-feed.ts`）。Pi 运行时每收到一段文字（`text_start`、`text_delta`、`text_end`），就把这条消息到此为止的全文交给它（`PiAgentRuntimeAdapterDependencies.onAssistantText`）。消息源算出“这次比上次多出来的字”和它的起始位置，推送循环用新的事件 `thread.execution_text`（字段 `itemId`、`offset`、`text`）经已有的 SSE 连接推给客户端（现在是 iPhone 和 Mac App；当初是网页，网页已按 ADR 0309 删除）。
+2. **推给自己的 App 不遮盖。** 当初这里写的是推出去之前先脱敏、把末尾像密钥开头的部分扣住。2026-11-08 的提交 ce21ff75b 定下内部存储和给主人看的界面一律用原文、只在数据发给外部（模型、搜索服务）时遮盖（[ADR 0305](0305-recognizing-and-masking-secrets.md)），这一步随之删掉；推给主人自己设备的文字不遮盖。
 3. **新记录立刻通知。** 运行时写入过程记录（`TraceStorePort.appendNext`）后立刻叫醒推送循环，不再等 500 毫秒；没有新记录时仍按 500 毫秒检查一次，作为后备。
-4. **网页按帧显示。** 网页把收到的增量接在当前文字后面，用 `requestAnimationFrame` 每帧最多刷新一次。位置对不上（中间漏了一段）时不猜，改为拉一次记录。显示时取“推来的文字”和“落库记录里的文字”中较长的一份；这一轮结束后只认落库的最终回答。
+4. **客户端接增量。** 客户端把收到的增量接在当前文字后面；位置对不上（中间漏了一段）时不猜，改为拉一次记录；这一轮结束后只认落库的最终回答。当初写的网页按帧刷新已随网页删除，App 怎样按编号追加见 [ADR 0325](0325-run-progress-is-kept-in-memory-and-only-steps-are-stored.md) 第 5、6 条。
 5. **查询结果不再被详情刷新判过期。** 过程记录查询改用独立的编号，只在切换对话、换连接、新建对话时作废。
-6. **不变的：** 落库、审计、脱敏规则、提示词和上下文拼装都不动，所以对 KV 缓存（模型服务端对相同前缀的复用）没有影响。
+6. **不变的：** 落库、审计、提示词和上下文拼装都不动，所以对 KV 缓存（模型服务端对相同前缀的复用）没有影响。
 
 用户主权、边界可逆这两条原则这里不受影响；这个决定服务的是“主动效率”里的速度，同时没有降低记忆和记录的可靠性，因为权威记录仍是落库的快照。
 

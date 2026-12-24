@@ -217,11 +217,7 @@ export class SqliteReviewPrereviewOperations {
       category: string | null;
     }[];
     const ratings = decisions
-      .filter(
-        (row) =>
-          row.category === input.category &&
-          calibrationGroup({ ...row, delivered: false }) === input.group,
-      )
+      .filter((row) => row.category === input.category && calibrationGroup(row) === input.group)
       .map(({ ownerRating }) => ownerRating);
     if (input.group !== "proactive_silent" || input.category !== null) return ratings;
     const mail = this.database

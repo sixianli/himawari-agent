@@ -18,22 +18,17 @@ import {
   createServer as createHttpServer,
   type Server as HttpServer,
   type IncomingMessage,
-  request as requestHttp,
   type ServerResponse,
 } from "node:http";
-import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
+import type { Server as HttpsServer } from "node:https";
 import { hostname, release } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PayloadRecord } from "@himawari-agent/application";
 import { createAgentId, createDeploymentId, createOwnerId } from "@himawari-agent/domain";
 import { SANDBOX_RUNTIME_VERSION } from "@himawari-agent/execution-contracts";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   digestSandboxRuntime,
   EnvelopePayloadProtector,
@@ -49,6 +44,8 @@ import {
   type ProductionSubthreadsOptions,
 } from "../../apps/agent-service/src/production-subthreads.ts";
 import type { TaskTreeSummary } from "../../apps/agent-service/src/production-task-tree-summary.ts";
+import { installLocalEmbeddingModel } from "../../apps/agent-service/test/local-embedding.fixture.ts";
+import { frontDoor } from "./front-door.ts";
 import {
   buildProductPathConfiguration,
   PRODUCT_PATH_CODING_TOOLS,
@@ -144,9 +141,8 @@ async function createCertificates(root: string) {
     ]);
     return { key, csr, cert, extensions, altName };
   };
-  const provider = leaf("provider", "IP:127.0.0.1");
   const front = leaf("front", `DNS:${publicHost}`);
-  for (const item of [provider, front]) {
+  for (const item of [front]) {
     await writeFile(
       item.extensions,
       `subjectAltName=${item.altName}\nextendedKeyUsage=serverAuth\n`,
@@ -182,7 +178,7 @@ async function createCertificates(root: string) {
       inherited ? await readFile(inherited).catch(() => Buffer.alloc(0)) : Buffer.alloc(0),
     ]),
   );
-  return { ca: ca.cert, trusted, provider, front };
+  return { ca: ca.cert, trusted, front };
 }
 
 async function listen(server: HttpsServer | HttpServer): Promise<number> {
@@ -326,6 +322,7 @@ async function prepareProductPathBash(testRoot: string, runtimeRoot: string, log
 
 export interface ProductPathInstallation {
   readonly ownerId: string;
+  readonly agentId: string;
   readonly origin: string;
   readonly frontPort: number;
   readonly workspace: string;
@@ -587,7 +584,11 @@ export async function installProductPath(options: {
     readonly keyFile: string;
     readonly model?: ProductPathPrimaryModel;
   };
-  readonly userComputers?: { readonly socketPath: string };
+  readonly userComputers?: {
+    readonly socketPath: string;
+    readonly projectModelSocketPath?: string;
+  };
+  readonly browser?: Readonly<Record<string, unknown>>;
 }): Promise<ProductPathInstallation> {
   if (options.realMagpie) assertLoopbackMagpieUrl(options.realMagpie.url);
   const testRoot = await realpath(await mkdtemp(productPathTemporaryPrefix()));
@@ -670,14 +671,6 @@ export async function installProductPath(options: {
                   embedding: Array(Number(body["dimensions"])).fill(0.1),
                 },
               ],
-              usage: { prompt_tokens: 8, total_tokens: 8 },
-              providerMetadata: {
-                gateway: {
-                  generationId: `embedding-${modelRequests.length}`,
-                  routing: { finalProvider: "deepinfra" },
-                  cost: "0",
-                },
-              },
             }),
           );
         };
@@ -710,13 +703,6 @@ export async function installProductPath(options: {
         model: body["model"],
       };
       const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, cost: 0 };
-      const provider_metadata = {
-        gateway: {
-          generationId: `generation-${modelRequests.length}`,
-          routing: { finalProvider: "morph" },
-          cost: "0",
-        },
-      };
       if (reply.kind === "drop") {
         request.socket.destroy();
         return;
@@ -759,7 +745,7 @@ export async function installProductPath(options: {
             );
           if (sent < pieces) return;
           clearInterval(timer);
-          response.write(chunk({ provider_metadata }, "tool_calls", { usage }));
+          response.write(chunk({}, "tool_calls", { usage }));
           response.end("data: [DONE]\n\n");
         }, reply.streamMs / pieces);
         return;
@@ -787,7 +773,7 @@ export async function installProductPath(options: {
           },
           {
             ...base,
-            choices: [{ index: 0, delta: { provider_metadata }, finish_reason: "tool_calls" }],
+            choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
             usage,
           },
         ]);
@@ -807,7 +793,7 @@ export async function installProductPath(options: {
           },
           {
             ...base,
-            choices: [{ index: 0, delta: { provider_metadata }, finish_reason: "stop" }],
+            choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
             usage,
           },
         ]);
@@ -815,80 +801,47 @@ export async function installProductPath(options: {
       else finish();
     });
   };
-  const provider = createHttpsServer(
-    {
-      cert: await readFile(certificates.provider.cert),
-      key: await readFile(certificates.provider.key),
-    },
-    handleProvider,
-  );
+  const listed = (id: string, label: string) => ({
+    id,
+    object: "model",
+    type: "model",
+    display_name: label,
+    magpie_label: label,
+    context_window: 32768,
+    context_length: 32768,
+    max_input_tokens: 32768,
+    max_output_tokens: 2048,
+    modalities: { input: ["text"], output: ["text"] },
+    reasoning: false,
+    tool_call: true,
+  });
+  const provider = createHttpServer((request, response) => {
+    if (!(request.method === "GET" && request.url === "/v1/models")) {
+      handleProvider(request, response);
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(
+      JSON.stringify({
+        object: "list",
+        data: [
+          listed("deepseek/deepseek-v4.1-flash", "Product path primary"),
+          ...(options.selectableModels ? ACCEPTANCE_SELECTABLE_MODELS : []).map((entry) =>
+            listed(entry.model, entry.name),
+          ),
+        ],
+      }),
+    );
+  });
   providerPort = await listen(provider);
-  const catalog = options.selectableModels
-    ? createHttpServer((request, response) => {
-        if (!(request.method === "GET" && request.url === "/v1/models")) {
-          handleProvider(request, response);
-          return;
-        }
-        const listed = (id: string, label: string) => ({
-          id,
-          object: "model",
-          type: "model",
-          display_name: label,
-          magpie_label: label,
-          context_window: 32768,
-          context_length: 32768,
-          max_input_tokens: 32768,
-          max_output_tokens: 2048,
-          modalities: { input: ["text"], output: ["text"] },
-          reasoning: false,
-          tool_call: true,
-        });
-        response.writeHead(200, { "content-type": "application/json" });
-        response.end(
-          JSON.stringify({
-            object: "list",
-            data: [
-              listed("deepseek/deepseek-v4.1-flash", "Product path primary"),
-              ...ACCEPTANCE_SELECTABLE_MODELS.map((entry) => listed(entry.model, entry.name)),
-            ],
-          }),
-        );
-      })
-    : undefined;
-  const catalogPort = catalog ? await listen(catalog) : 0;
-  const magpieUrl = options.realMagpie
-    ? options.realMagpie.url
-    : catalog
-      ? `http://127.0.0.1:${catalogPort}/v1`
-      : undefined;
+  const providerUrl = `http://127.0.0.1:${providerPort}/v1`;
+  const magpieUrl = options.realMagpie?.url ?? providerUrl;
 
-  const front = createHttpsServer(
-    { cert: await readFile(certificates.front.cert), key: await readFile(certificates.front.key) },
-    (request, response) => {
-      const upstream = requestHttp(
-        {
-          host: "127.0.0.1",
-          port: appPort,
-          method: request.method,
-          path: request.url,
-          headers: request.headers,
-        },
-        (answer) => {
-          response.writeHead(answer.statusCode ?? 502, answer.headers);
-          answer.on("close", () => {
-            if (!answer.complete) response.destroy();
-          });
-          answer.pipe(response);
-        },
-      );
-      upstream.on("error", () => {
-        if (!response.headersSent) response.writeHead(502);
-        response.end();
-      });
-      response.on("close", () => upstream.destroy());
-      request.pipe(upstream);
-    },
-  );
+  const front = frontDoor({
+    cert: await readFile(certificates.front.cert),
+    key: await readFile(certificates.front.key),
+    appPort: () => appPort,
+  });
   const frontPort = await listen(front);
   const writeListenerPorts = () =>
     writeFile(
@@ -934,9 +887,9 @@ export async function installProductPath(options: {
   await prepareProductPathBash(testRoot, runtimeRoot, options.logDirectory);
 
   const layout = await initializeStateRoot(stateRoot);
+  const embeddingArtifactSha256 = await installLocalEmbeddingModel(stateRoot);
   const databasePath = path.join(layout.data, "product.sqlite");
-  const database = openQualifiedDatabase(databasePath);
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(databasePath);
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(ownerId);
   database
     .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -970,7 +923,7 @@ export async function installProductPath(options: {
     ["payload-kek.v1", "22".repeat(32)],
     ["identity-csrf.v1", "11".repeat(32)],
     [
-      "vercel-ai-gateway-api-key.v1",
+      "magpie-api-key.v1",
       options.realMagpie
         ? (await readFile(options.realMagpie.keyFile, "utf8")).trim()
         : "local-provider-fixture",
@@ -1005,8 +958,10 @@ export async function installProductPath(options: {
     approval: options.approval,
     webSearch: options.webSearch,
     modelCatalogUrl: magpieUrl,
+    embeddingArtifactSha256,
     primaryModel: options.realMagpie?.model,
     userComputers: options.userComputers,
+    browser: options.browser,
   });
   await writeFile(configurationPath, JSON.stringify(configuration), { mode: 0o600 });
 
@@ -1072,8 +1027,8 @@ export async function installProductPath(options: {
     ),
     HIMAWARI_TEST_PREPARATION_ACK_LOSS: path.join(testRoot, "preparation-ack-loss"),
     HIMAWARI_TEST_HOST_FINISH_GATE: path.join(testRoot, "host-finish-gate"),
-    HIMAWARI_TEST_MODEL_URL: `https://127.0.0.1:${providerPort}/v1`,
-    ...(magpieUrl ? { HIMAWARI_TEST_MAGPIE_URL: magpieUrl } : {}),
+    HIMAWARI_TEST_MODEL_URL: magpieUrl,
+    HIMAWARI_TEST_EMBEDDING_URL: providerUrl,
     HIMAWARI_TEST_JOB_HOST_STDERR: path.join(options.logDirectory, "job-host-stderr-0.log"),
   };
   const serviceArgs = [
@@ -1241,6 +1196,7 @@ export async function installProductPath(options: {
   await recordHostIdentity("installation-after", 0);
   return {
     ownerId,
+    agentId,
     origin: publicOrigin,
     frontPort,
     workspace,
@@ -1565,7 +1521,6 @@ export async function installProductPath(options: {
         ).catch(() => undefined);
       await close(front);
       await close(provider);
-      await close(catalog);
       if (process.env["HIMAWARI_PRODUCT_PATH_KEEP_ROOT"] === "1")
         await writeFile(path.join(options.logDirectory, "kept-root.txt"), `${testRoot}\n`);
       else await rm(testRoot, { recursive: true, force: true, maxRetries: 5 });

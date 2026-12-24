@@ -10,6 +10,7 @@ import type {
   ThreadId,
   TriggerId,
 } from "@himawari-agent/domain";
+import type { PayloadRef } from "./common.js";
 import type { AuthorityFence } from "./persistence.js";
 import type { RunCheckpointPhase } from "./run-checkpoints.js";
 
@@ -122,8 +123,9 @@ export interface RunDispatchPort {
   listClaimable(input: {
     readonly now: string;
     readonly limit: number;
-    readonly projectLines?: boolean;
+    readonly needsRoom?: boolean;
   }): Promise<readonly RunDispatchCandidate[]>;
+  listSetAside(input: { readonly runIds: readonly RunId[] }): Promise<readonly RunId[]>;
   listReconciliationRequired(input: {
     readonly now: string;
     readonly limit: number;
@@ -176,6 +178,7 @@ export interface RunReconciliationPort {
     readonly originalDeadlineAt: string;
     readonly at: string;
     readonly leaseExpiresAt: string;
+    readonly stoppedAnswerRef?: PayloadRef;
   }): Promise<{ readonly settled: boolean }>;
   quarantine(input: {
     readonly runId: RunId;

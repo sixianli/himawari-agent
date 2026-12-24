@@ -177,6 +177,7 @@ function intent(overrides: Partial<DeviceActionIntent> = {}): DeviceActionIntent
     actionKind: "CREATE_OR_UPDATE",
     risk: "MEDIUM",
     target: { type: "calendar", ref: "calendar:default" },
+    disclosure: "none",
     reversible: true,
     undoable: true,
     ownerPresence: false,
@@ -199,6 +200,23 @@ it("[ADR-0257] lets an ordinary device action run on the built-in preauthorizati
       ownerPresent: false,
     });
     expect(await s.approvals()).toEqual([expect.objectContaining({ status: "approved" })]);
+  } finally {
+    await s.close();
+  }
+});
+
+it("[ADR-0285] asks before a device action that sends something to named people or deletes something, even when nothing outside was read", async () => {
+  const s = await setup();
+  try {
+    for (const [toolCallId, overrides] of [
+      ["call:device-send", { disclosure: "named_recipients" }],
+      ["call:device-delete", { actionKind: "DELETE" }],
+    ] as const)
+      expect(
+        await s.authorization.authorize(intent({ toolCallId, ...overrides })),
+        toolCallId,
+      ).toMatchObject({ decision: "approval" });
+    expect((await s.approvals()).map(({ status }) => status)).toEqual(["pending", "pending"]);
   } finally {
     await s.close();
   }

@@ -3,6 +3,7 @@ import {
   ACTION_HOLD_DEFAULT_SECONDS,
   ACTION_HOLD_MAXIMUM_SECONDS,
   ACTION_HOLD_SETTING_KEY,
+  ACTION_HOLD_UNASKED_MINIMUM_SECONDS,
   ACTION_KIND_RISK_BASELINE,
   ACTION_LEDGER_LOCALES,
   ACTION_REASON_CHARACTERS,
@@ -70,6 +71,7 @@ export interface OwnerScopeDecisionContext {
   readonly display?: () => Promise<ApprovalDisplayInput>;
   readonly handOver?: boolean;
   readonly alwaysAsk?: boolean;
+  readonly tellFirst?: () => boolean;
 }
 
 export interface OwnerScopeCoveredStep {
@@ -87,6 +89,8 @@ export interface OwnerScopeIntentExtras {
   readonly handOver?: OwnerScopeHandOver;
   readonly intentParameters?: Readonly<Record<string, unknown>>;
   readonly askUntil?: string;
+  readonly tellFirst?: () => boolean;
+  readonly alwaysAsk?: true;
 }
 
 export interface OwnerScopeHandOver {
@@ -231,6 +235,10 @@ interface DecisionBasis {
   readonly ref: string | null;
 }
 
+function ownerJustSaidYes(basis: DecisionBasis | null): boolean {
+  return basis?.basis === "approved" || basis?.basis === "option";
+}
+
 const LEDGER_DETAIL_CHARACTERS = 600;
 const LEDGER_TITLE_CHARACTERS = 300;
 const LEDGER_PREVIEW_CHARACTERS = 2000;
@@ -261,6 +269,14 @@ function askedBecause(hit: RuleHit, externalSources: readonly string[]): Approva
 function denied(reasonCode: string): PermissionDecision {
   return Object.freeze({ decision: "DENY", reasonCode, alternativesAllowed: false });
 }
+
+export const CARD_WANTED_REASON = "card_wanted";
+
+const CARD_WANTED_DECISION: PermissionDecision = Object.freeze({
+  decision: "DENY",
+  reasonCode: CARD_WANTED_REASON,
+  alternativesAllowed: true,
+});
 
 export class OwnerScopeAuthorization {
   readonly #options: OwnerScopeAuthorizationOptions;
@@ -320,11 +336,9 @@ export class OwnerScopeAuthorization {
           ).toISOString()
         : new Date(Date.parse(askUntil)).toISOString();
     const inputDigest = digest(invocation.arguments);
-    const id = intentIdFor(
-      invocation,
-      extras.step,
-      askUntil === undefined ? APPROVAL_ALLOWANCE_INTENT_PREFIX : ALWAYS_ASK_INTENT_PREFIX,
-    );
+    const idWith = (prefix: string) => intentIdFor(invocation, extras.step, prefix);
+    const alwaysAsk = extras.alwaysAsk === true || askUntil !== undefined;
+    let id = idWith(alwaysAsk ? ALWAYS_ASK_INTENT_PREFIX : APPROVAL_ALLOWANCE_INTENT_PREFIX);
     const externalSources = await this.#externalSources(invocation, source);
     const factCodes: PolicyFactCode[] = [RUN_SOURCE_FACT[source.sourceType]];
     if (externalSources.length > 0) factCodes.push(POLICY_FACT_CODES.contextExternalContent);
@@ -377,20 +391,26 @@ export class OwnerScopeAuthorization {
       };
     };
     let proposed = build(factCodes);
-    if (
-      !handOver &&
-      askUntil === undefined &&
-      this.#options.ownerIntent &&
-      (await this.#options.ownerIntent.confirm({
+    if (!handOver && !alwaysAsk) {
+      const confirmation = await this.#options.ownerIntent?.confirm({
         intent: proposed,
         source,
         row,
         invocation,
         externalSources,
         ...(extras.intentParameters ? { parameters: extras.intentParameters } : {}),
-      }))
-    )
-      proposed = build([...factCodes, POLICY_FACT_CODES.ownerIntentConfirmed]);
+      });
+      if (confirmation?.confirmed) factCodes.push(POLICY_FACT_CODES.ownerIntentConfirmed);
+      const outsideEffect = confirmation?.outsideEffect ?? "not_judged";
+      if (row.asksWithCard && outsideEffect === "possible") return CARD_WANTED_DECISION;
+      if (row.outsideEffect && outsideEffect === "none")
+        factCodes.push(POLICY_FACT_CODES.outsideEffectNone);
+      else if (row.outsideEffect) {
+        factCodes.push(POLICY_FACT_CODES.outsideEffectUnknown);
+        id = idWith(ALWAYS_ASK_INTENT_PREFIX);
+      }
+      proposed = build(factCodes);
+    }
     if (expiresAt <= now) return denied("intent_expired");
     const intent = (await freeze(
       runArtifactKey("owner-scope-intent", id),
@@ -412,7 +432,8 @@ export class OwnerScopeAuthorization {
       externalSources,
       ...(handOver ? { display: handOverDisplay(extras.display, handOver), handOver: true } : {}),
       ...(!handOver && extras.display ? { display: extras.display } : {}),
-      ...(askUntil === undefined ? {} : { alwaysAsk: true }),
+      ...(alwaysAsk ? { alwaysAsk } : {}),
+      ...(extras.tellFirst ? { tellFirst: extras.tellFirst } : {}),
     });
     if (extras.covers !== undefined) {
       if (permission.decision === "ALLOW")
@@ -453,7 +474,7 @@ export class OwnerScopeAuthorization {
   ): Promise<void> {
     const ledger = this.#options.ledger;
     if (!ledger || row.undo === undefined || row.undo === "not_listed") return;
-    const holdUntil = await this.#holdUntil(row.sideEffect);
+    const holdUntil = await this.#holdUntil(row.sideEffect, basis);
     const createdAt = this.#options.clock.now();
     const detail = Object.fromEntries(
       ACTION_LEDGER_LOCALES.map((locale) => [
@@ -504,13 +525,18 @@ export class OwnerScopeAuthorization {
     return allowedAs(intent, entry);
   }
 
-  async #holdUntil(sideEffect: GovernedActionIntent["sideEffect"]): Promise<string | null> {
+  async #holdUntil(
+    sideEffect: GovernedActionIntent["sideEffect"],
+    basis: DecisionBasis | null,
+  ): Promise<string | null> {
     const hold = this.#options.hold;
     if (!hold || sideEffect !== "irreversible") return null;
     const asked = await hold.seconds();
-    const seconds = Number.isFinite(asked)
-      ? Math.min(Math.max(Math.trunc(asked), 0), ACTION_HOLD_MAXIMUM_SECONDS)
-      : 0;
+    const minimum = ownerJustSaidYes(basis) ? 0 : ACTION_HOLD_UNASKED_MINIMUM_SECONDS;
+    const seconds = Math.min(
+      Math.max(Number.isFinite(asked) ? Math.trunc(asked) : 0, minimum),
+      ACTION_HOLD_MAXIMUM_SECONDS,
+    );
     if (seconds === 0) return null;
     return new Date(Date.parse(this.#options.clock.now()) + seconds * 1000).toISOString();
   }
@@ -575,7 +601,7 @@ export class OwnerScopeAuthorization {
             state: "started",
             basis: basis?.basis ?? "policy",
             basisRef: bounded(basis?.ref, 300),
-            holdUntil: await this.#holdUntil(intent.sideEffect),
+            holdUntil: await this.#holdUntil(intent.sideEffect, basis),
           }
         : { ...common, state: "asked" },
     );
@@ -629,15 +655,17 @@ export class OwnerScopeAuthorization {
       };
     const ledger = this.#options.ledger;
     if (ledger) {
+      const basis: DecisionBasis = { basis: "approved", ref: bounded(approvalId, 300) };
       const scope = { ownerId: approval.ownerId, agentId: approval.agentId, id: approval.intentId };
       let entry = await ledger.get(scope);
       if (entry?.state === "asked")
         entry = await ledger.start({
           ...scope,
-          basis: "approved",
-          basisRef: bounded(approvalId, 300),
+          basis: basis.basis,
+          basisRef: basis.ref,
           holdUntil: await this.#holdUntil(
             (approval.intentSnapshot as GovernedActionIntent).sideEffect,
+            basis,
           ),
           at: clock.now(),
         });
@@ -752,6 +780,7 @@ export class OwnerScopeAuthorization {
       ...(rule.outcome === "ask_owner" && rule.hit
         ? { askedBecause: askedBecause(rule.hit, context?.externalSources ?? []) }
         : {}),
+      ...(context?.tellFirst ? { tellFirst: context.tellFirst } : {}),
       ...(signal ? { signal } : {}),
     });
     if (permission.decision !== "ALLOW") return { permission, basis: null };
@@ -778,6 +807,7 @@ export class OwnerScopeAuthorization {
       uiAvailable: true,
       approvalExpiresAt: intent.expiresAt,
       ...(context.display ? { display: context.display } : {}),
+      ...(context.tellFirst ? { tellFirst: context.tellFirst } : {}),
       ...(signal ? { signal } : {}),
     });
     if (permission.decision !== "ALLOW") return { permission, basis: null };

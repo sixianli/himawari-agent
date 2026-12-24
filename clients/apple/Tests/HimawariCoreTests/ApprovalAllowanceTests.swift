@@ -35,6 +35,19 @@ import Testing
 
     var ok: HTTPExchangeResponse { HTTPExchangeResponse(status: 200, body: Data(#"{"payload":{}}"#.utf8)) }
 
+    @Test func aFullCardKeepsItsRowsWarningsAndFields() throws {
+        let json = """
+        {"displayTitle":"提交这个预约？","askedBecause":{"kind":"no_rule_allows"},
+         "card":{"rows":[{"label":"时间","value":"18:30"}],"warnings":["会顺带注册成会员"],"fields":[{"label":"Phone","value":"090-0000-0000"}],"confirm":"提交","decline":"先不提交"}}
+        """
+        let card = try #require(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(json.utf8)).card)
+        #expect(card.rows == [.init(label: "时间", value: "18:30")])
+        #expect(card.warnings == ["会顺带注册成会员"])
+        #expect(card.fields == [.init(label: "Phone", value: "090-0000-0000")])
+        #expect(card.confirm == "提交" && card.decline == "先不提交")
+        #expect(try approval().display?.card == nil)
+    }
+
     @Test func anOwnerScopeActionOffersEveryChoice() throws {
         #expect(try approval().allowanceChoices(days: 7) == [.once, .thisTask, .days, .always])
         #expect(try approval().allowanceLimit == nil)

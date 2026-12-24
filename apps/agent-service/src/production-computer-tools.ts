@@ -20,6 +20,7 @@ import {
   UserComputerClient,
   type UserComputerDraftApplyResult,
   type UserComputerDraftHold,
+  type UserComputerDraftNewsItem,
   type UserComputerDraftSettleResult,
   type UserComputerDrafts,
   UserComputerError,
@@ -51,6 +52,7 @@ export interface ProductionComputerToolInput {
   readonly runId: string;
   readonly tool: ComputerToolName;
   readonly toolCallId: string;
+  readonly heard?: readonly string[];
   readonly hostId: string;
   readonly grant: HostDirectoryGrant;
   readonly parameters: Readonly<Record<string, unknown>>;
@@ -76,6 +78,7 @@ export interface ProductionComputerPlaceInput {
   readonly draft?: string;
   readonly inlineTokens: number;
   readonly deadlineAt: string;
+  readonly reuse?: boolean;
 }
 
 export interface ProductionComputerPlacedFile {
@@ -108,6 +111,11 @@ export interface ProductionComputerTools {
 
 export type ProductionDraftSettled = UserComputerDraftSettleResult;
 
+export interface ProductionDraftNews {
+  readonly latest: readonly string[];
+  readonly waiting: readonly string[];
+}
+
 export type ProductionDraftHold = UserComputerDraftHold;
 
 export interface ProductionDraftPath {
@@ -128,6 +136,13 @@ export interface ProductionComputerFiles {
     readonly runId: string;
     readonly hold?: ProductionDraftHold;
   }): Promise<ProductionDraftSettled>;
+  tell(input: {
+    readonly ownerId: string;
+    readonly runId: string;
+    readonly batch: string;
+    readonly settled?: ProductionDraftSettled;
+  }): Promise<ProductionDraftNews>;
+  heardBefore(runId: string, batch: string): readonly string[];
   apply(input: ProductionDraftPath): Promise<UserComputerDraftApplyResult>;
   drop(input: ProductionDraftPath): Promise<boolean>;
   readChange(
@@ -148,6 +163,7 @@ export interface ProductionComputerFileWriter {
 }
 
 export const DRAFT_REPORTED_CHANGES = 200;
+const DRAFT_NEWS_PATHS = 20;
 const DRAFT_CLOSE_SETTLE_ID = "run-end";
 const WRITE_CHUNK_BYTES = 4 * 1024 * 1024;
 
@@ -244,6 +260,7 @@ export function createProductionComputerFiles(options: {
       deadlineAt,
       maxOutputBytes,
     });
+  const heardByRun = new Map<string, Map<string, string>>();
   return {
     settle: (input) =>
       options.computers.settleDraft({
@@ -253,14 +270,36 @@ export function createProductionComputerFiles(options: {
         report: draftReport,
         ...(input.hold ? { hold: input.hold } : {}),
       }),
-    close: (input) =>
-      options.computers.closeDraft({
+    close: (input) => {
+      heardByRun.delete(input.runId);
+      return options.computers.closeDraft({
         ownerId: input.ownerId,
         draft: input.runId,
         settleId: DRAFT_CLOSE_SETTLE_ID,
         report: draftReport,
         ...(input.hold ? { hold: input.hold } : {}),
-      }),
+      });
+    },
+    async tell({ ownerId, runId, batch, settled }) {
+      const heard = heardByRun.get(runId) ?? new Map<string, string>();
+      heardByRun.set(runId, heard);
+      for (const { newsId } of settled?.changes ?? []) if (newsId) heard.set(newsId, batch);
+      const { scope, skipNames } = draftReport;
+      const news = await options.computers.readDraftNews({
+        ownerId,
+        draft: runId,
+        report: { scope, skipNames, limit: DRAFT_NEWS_PATHS },
+        heard: [...heard.keys()],
+      });
+      const told = (items: readonly UserComputerDraftNewsItem[]) =>
+        items.map(({ path: file, id }) => {
+          heard.set(id, batch);
+          return file;
+        });
+      return { latest: told(news.latest), waiting: told(news.waiting) };
+    },
+    heardBefore: (runId, batch) =>
+      [...(heardByRun.get(runId) ?? [])].filter(([, toldIn]) => toldIn !== batch).map(([id]) => id),
     apply: (input) =>
       options.computers.applyDraftChange({
         ownerId: input.ownerId,
@@ -480,6 +519,7 @@ export function createProductionComputerTools(options: {
           String(input.inlineTokens),
           String(card),
           String(card),
+          ...(input.reuse ? ["reuse"] : []),
         ],
         undefined,
         (input.inlineTokens + 2 * card) * PLACE_OUTPUT_BYTES_PER_TOKEN +
@@ -531,6 +571,7 @@ export function createProductionComputerTools(options: {
         executed = await options.computers.exec({
           ownerId: input.ownerId,
           draft: input.runId,
+          ...(input.heard?.length ? { draftHeard: input.heard } : {}),
           argv,
           cwd: COMPUTER_WORKSPACE,
           allowedDomains: [],

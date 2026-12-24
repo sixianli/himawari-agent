@@ -6,8 +6,22 @@ on:
         description: 示例场景名，逗号分隔（见 DemoScenes.swift）
         required: true
         default: 04-chat
+      mac:
+        description: 勾上就截 Mac App 的全部示例场景（见 MacDemoScenes.swift），不截 iPhone
+        type: boolean
+        required: false
+        default: false
+      mac_driver:
+        description: 勾上就试 Mac App 里操作别的软件的引擎（文本编辑和计算器），不截图；换引擎版本前跑
+        type: boolean
+        required: false
+        default: false
       text_size:
         description: 可选，文字大小，例如 UICTContentSizeCategoryAccessibilityXXXL；留空用默认大小
+        required: false
+        default: ""
+      tests:
+        description: 可选，界面测试或端到端测试，逗号分隔，例如 e2e:HimawariUITests/EndToEndTests/testX 或 ui:HimawariUITests/类名/testX；填了就不截示例场景，改为跑这些测试并取回它们拍的截图，测试通过也保存
         required: false
         default: ""
 permissions:
@@ -27,12 +41,60 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: 截 Mac App 的示例场景
+        if: ${{ inputs.mac && !inputs.mac_driver }}
+        env:
+          HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
+        run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens"
+      - run: clients/apple/scripts/spotlight-off.sh
+        if: ${{ inputs.mac_driver }}
+      - name: 试 Mac App 里操作别的软件的引擎
+        if: ${{ inputs.mac_driver }}
+        timeout-minutes: 45
+        env:
+          HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
+        run: bash clients/apple/scripts/mac-driver-trial.sh "$RUNNER_TEMP/screens"
       - name: 在模拟器里按深浅两种外观截示例场景
+        if: ${{ !inputs.mac && !inputs.mac_driver && inputs.tests == '' }}
         env:
           SCENES: ${{ inputs.scenes }}
           TEXT_SIZE: ${{ inputs.text_size }}
           HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
         run: bash clients/apple/scripts/ui-review.sh --only "$SCENES" ${TEXT_SIZE:+--text-size "$TEXT_SIZE"} --out "$RUNNER_TEMP/screens"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: ${{ inputs.tests != '' }}
+        with:
+          node-version: 22.22.3
+      - name: 关掉 Spotlight 索引，编译期间它会抢 CPU（事故 I-261130-ltnr）
+        if: ${{ inputs.tests != '' }}
+        run: clients/apple/scripts/spotlight-off.sh
+      - name: 有端到端测试要跑时，装它的后端和真浏览器
+        if: ${{ contains(inputs.tests, 'e2e:') }}
+        run: npm ci --no-audit --no-fund && npx playwright install chromium
+      - name: 编译 iPhone App 和它的全部 UI 测试
+        if: ${{ inputs.tests != '' }}
+        run: clients/apple/scripts/suite-build.sh "$GITHUB_WORKSPACE" "$RUNNER_TEMP/dd"
+      - name: 编译完才让一台最新系统的 iPhone 模拟器开机
+        id: simulator
+        if: ${{ inputs.tests != '' }}
+        run: clients/apple/scripts/ready-simulator.sh
+      - name: 等模拟器开完机、机器安静下来（事故 I-261130-ltnr）
+        if: ${{ inputs.tests != '' }}
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: clients/apple/scripts/suite-machine.sh "$UDID" - "$RUNNER_TEMP/dd"
+      - name: 跑指定的测试
+        if: ${{ inputs.tests != '' }}
+        env:
+          TESTS: ${{ inputs.tests }}
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          units="$(node -e 'process.stdout.write(JSON.stringify(process.env.TESTS.split(",").map((test) => test.trim()).filter(Boolean)))')"
+          node scripts/ci/iphone-suite.mjs --units "$units" --derived "$RUNNER_TEMP/dd" --simulator "$UDID" --out "$RUNNER_TEMP/suite" --minutes 30
+      - name: 从测试结果包里取出截图，测试红了也取
+        if: ${{ !cancelled() && inputs.tests != '' }}
+        timeout-minutes: 5
+        run: node scripts/ci/suite-screenshots.mjs "$RUNNER_TEMP/suite" "$RUNNER_TEMP/screens"
       - if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

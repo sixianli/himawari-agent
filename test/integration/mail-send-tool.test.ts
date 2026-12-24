@@ -1,16 +1,19 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import {
+  ACTION_HOLD_UNASKED_MINIMUM_SECONDS,
   ApprovalService,
   type GovernedActionIntent,
   type GovernedApprovalRequest,
   GrantService,
   type ProactiveMailOutgoing,
+  RESULTS_NOT_TOLD,
   type RuntimeToolInvocation,
 } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, expect, it } from "vitest";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.js";
+import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.js";
 import { OwnerScopeAuthorization } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import { announcingHolds } from "../../apps/agent-service/src/production-action-control.js";
 import { productionMailAttachmentFiles } from "../../apps/agent-service/src/production-mail-attachments.js";
@@ -142,11 +145,19 @@ async function setup(
     authority: () => SERVICE_AUTHORITY.lease,
     clock,
   });
+  const allowances = new OwnerAllowances({
+    configuration: scope,
+    state: repository,
+    store,
+    authority: () => SERVICE_AUTHORITY.lease,
+    clock,
+  });
   let waited = 0;
   const heldThreads: string[] = [];
   const build = () => {
     const ownerScope = new OwnerScopeAuthorization({
       externalContent,
+      allowances,
       configuration: scope,
       store,
       audit: repository.auditLedger(),
@@ -297,6 +308,7 @@ async function setup(
     offered,
     call,
     approvals,
+    allowances,
     answer,
     advance,
     launches,
@@ -341,6 +353,18 @@ it("[MAIL-1] offers mail_send, shows the whole letter on an approval card, sends
   expect(parsed(done)).toMatchObject({ status: "sent", messageId: "m-1", threadId: "t-1" });
   expect(await s.tools.execute(send)).toEqual(done);
   expect(s.sent).toEqual([{ ...letter, cc: [], threadId: null }]);
+});
+
+it("[I-261223-74o2] sends no approval card for a letter while there are untold results, and shows the card once they are told", async () => {
+  const s = await setup();
+  const held = await s.tools.execute(s.call("call:untold", letter), { tellFirst: true });
+  expect(held).toMatchObject({ outcome: "failed", errorCode: RESULTS_NOT_TOLD });
+  expect(await s.approvals()).toEqual([]);
+  expect(s.sent).toEqual([]);
+  const told = await s.tools.execute(s.call("call:told", letter));
+  expect(told.outcome).toBe("awaiting_approval");
+  expect(await s.approvals()).toHaveLength(1);
+  expect(s.sent).toEqual([]);
 });
 
 it("[MAIL-2][reverse] a no from the owner sends nothing, and bad input never reaches the approval card or Gmail", async () => {
@@ -479,6 +503,38 @@ it("[ADR-0322] REVERSE: with the hold set to 0 the letter goes out right after t
   expect(slept).toBe(0);
   expect(await s.entries()).toMatchObject([{ state: "done", holdUntil: null }]);
   expect(s.heldThreads).toEqual([]);
+});
+
+it("[ADR-0285] with the hold set to 0, a letter that goes out on a standing yes still waits a few seconds and can be taken back", async () => {
+  let s: Awaited<ReturnType<typeof setup>> | undefined;
+  let takeBack = false;
+  s = await setup(undefined, {
+    seconds: 0,
+    whileWaiting: async () => {
+      if (!takeBack || !s) return;
+      const held = (await s.entries()).find(({ state }) => state === "started");
+      if (held) await s.withdraw(held.id);
+    },
+  });
+  const { send } = await approvedSend(s, "call:asked");
+  const [approved] = await s.approvals();
+  await s.allowances.set({
+    approvalRequestId: approved?.id ?? "",
+    allowFor: "always",
+    days: null,
+  });
+  expect((await s.tools.execute(send)).outcome).toBe("succeeded");
+  s.advance(1_000);
+  expect((await s.tools.execute(s.call("call:standing", letter))).outcome).toBe("succeeded");
+  const standing = (await s.entries()).find(({ toolCallId }) => toolCallId === "call:standing");
+  expect(standing).toMatchObject({ state: "done", basis: "allowance" });
+  expect(Date.parse(standing?.holdUntil ?? "") - Date.parse(standing?.startedAt ?? "")).toBe(
+    ACTION_HOLD_UNASKED_MINIMUM_SECONDS * 1_000,
+  );
+  takeBack = true;
+  s.advance(1_000);
+  expect((await s.tools.execute(s.call("call:taken-back", letter))).outcome).not.toBe("succeeded");
+  expect(s.sent).toHaveLength(2);
 });
 
 it("[ADR-0322] REVERSE: a restart after the hold window ended does not send again, and the entry says the result is unknown", async () => {
