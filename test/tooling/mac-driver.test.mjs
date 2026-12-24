@@ -144,7 +144,9 @@ describe("试引擎的结论", () => {
 
   it("每一步都成、一个字没丢、停了就退出，才算过", () => {
     const result = judge("good", {});
-    expect(result.stdout).toContain("MAC_DRIVER_TRIAL_PASSED pictures=no steps=1 peak_memory_mb=60");
+    expect(result.stdout).toContain(
+      "MAC_DRIVER_TRIAL_PASSED pictures=no steps=1 peak_memory_mb=60",
+    );
     expect(result.status).toBe(0);
   });
 
