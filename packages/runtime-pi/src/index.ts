@@ -64,6 +64,8 @@ export {
   type ModelResponse,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
+  type PiClassifierBinding,
+  type PiClassifierBindingPort,
   type PiModelBinding,
   type PiModelBindingPort,
   type PiModelFallback,
