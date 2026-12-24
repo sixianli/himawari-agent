@@ -269,6 +269,38 @@ describe("[ADR-0386] 接应用办事", () => {
     });
   });
 
+  it("办的结果说不准时写“不知道办没办成”，不算成没办成；真没办成的分开数", async () => {
+    const unknown = world.scene();
+    unknown.action({ at: "2026-12-19T00:00:00.000Z", capability: FILE, state: "unknown" });
+    unknown.action({ at: "2026-12-19T01:00:00.000Z", capability: FILE, state: "unknown" });
+    const page = await unknown.read("errands");
+    expect(verdictOf(page)).toMatchObject({
+      judgement: "bad",
+      title: "改文件：不知道办没办成 2 次",
+    });
+    expect(shown(rowsUnder(page, "没办成，或不知道办没办成"))).toEqual([
+      ["改文件", "2 次", "不知道办没办成 2 次"],
+    ]);
+    const home = await unknown.read("home");
+    expect(blocksOf(home, "card")[0]?.rows.map((row) => row.title)).toContain(
+      "接应用办事：改文件不知道办没办成",
+    );
+
+    const both = world.scene();
+    both.action({ at: "2026-12-19T00:00:00.000Z", capability: FILE, state: "not_done" });
+    both.action({ at: "2026-12-19T01:00:00.000Z", capability: FILE, state: "unknown" });
+    expect(verdictOf(await both.read("errands"))).toMatchObject({
+      title: "改文件：没办成 1 次，不知道办没办成 1 次",
+    });
+
+    const once = world.scene();
+    once.action({ at: "2026-12-19T00:00:00.000Z", capability: FILE, state: "unknown" });
+    expect(verdictOf(await once.read("errands"))).toMatchObject({
+      judgement: "unsure",
+      title: "不知道办没办成 1 次，还看不出是不是老毛病",
+    });
+  });
+
   it("只有 1 次没办成，或 2 次隔了超过 7 天，都不标坏", async () => {
     for (const days of [["2026-12-19"], ["2026-12-01", "2026-12-09"]]) {
       const scene = world.scene();
