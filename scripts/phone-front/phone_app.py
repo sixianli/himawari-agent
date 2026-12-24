@@ -25,9 +25,12 @@ def torch_of(candidate: dict) -> list[str]:
     return candidate.get("torch", CANDIDATES["torch"]).split(" --")[0].split()
 
 
-def mouth_install() -> str:
-    needs = [*torch_of(MOUTH), *CANDIDATES["tools"].split(), *MOUTH["packages"].split()]
-    return " ".join(f"'{need}'" for need in needs)
+def mouth_installs() -> list[str]:
+    steps = (torch_of(MOUTH), CANDIDATES["tools"].split(), MOUTH["packages"].split())
+    return [
+        " ".join(["/mouth/bin/pip install --no-cache-dir", *(f"'{need}'" for need in needs)])
+        for needs in steps
+    ]
 
 
 image = (
@@ -35,7 +38,7 @@ image = (
     .apt_install("libsndfile1", "ffmpeg", "git")
     .run_commands(
         "python -m venv /mouth",
-        f"/mouth/bin/pip install --no-cache-dir {mouth_install()}",
+        *mouth_installs(),
         f"{MOUTH_PYTHON} -c 'import irodori_tts.inference_runtime'",
     )
     .pip_install(*torch_of(EAR))
