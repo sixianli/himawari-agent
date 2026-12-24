@@ -237,6 +237,7 @@ import {
   PRODUCTION_PROACTIVE_OPERATIONS,
   type ProductionProactive,
 } from "./production-proactive.js";
+import { githubEvents, type ProjectGithub } from "./production-project-github.js";
 import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   ProductionQuietHoursControl,
@@ -377,6 +378,7 @@ export interface ProductionHttpCompositionOptions {
     | "shownSession"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
+  readonly projectGithub?: Pick<ProjectGithub, "receive">;
   readonly projectProgram?: DeviceProgramPort;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
@@ -485,7 +487,7 @@ export interface ProductionHttpComposition {
   readonly payloadAdmission: HttpGatewayPayloadAdmissionPort;
   readonly health: RuntimeHealthModel;
   readonly home: Pick<ProductionHomeControl, "awaitingCount">;
-  readonly perception: Pick<PerceptionService, "reserveModelCost">;
+  readonly perception: Pick<PerceptionService, "reserveModelCost" | "prune">;
   readonly ownerSettings: OwnerSettingsGatewayPort;
   listen(): Promise<string>;
   stopInbox(): Promise<void>;
@@ -2037,6 +2039,9 @@ export async function createProductionHttpComposition(
     ),
     gatewayV2,
     files,
+    ...(options.projectGithub
+      ? { githubEvents: githubEvents(options.projectGithub, () => wakeInbox()) }
+      : {}),
     devices: {
       service: pairedDevices,
       home: { resolveAction: (input) => home.resolveAction(input) },

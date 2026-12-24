@@ -564,6 +564,7 @@ function appBatchApproval(batch: string, rows: readonly AppCodeBatchRow[]): Owne
 function mailSendApproval(access: MailSendAccess): OwnerScopeIntentExtras {
   const { mail } = access;
   return {
+    ...(access.onlyToOwner ? { disclosure: "same_owner" as const } : {}),
     targets: [
       { type: "mail-account", ref: access.account },
       ...[...mail.to, ...mail.cc].map((ref) => ({ type: "mail-recipient", ref })),

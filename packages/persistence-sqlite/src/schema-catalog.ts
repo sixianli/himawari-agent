@@ -1070,6 +1070,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its project",
   ),
   entry(
+    "project_pulls",
+    "ProjectGithubStorePort",
+    "one row per pull request a line of a project opened on GitHub: its number, state, head commit, whether its checks are running, passed, failed or never got a machine, a reference to the encrypted names and results of its checks, how far comments were read, the run whose result waits for the checks, and when GitHub last sent news or it was last looked at",
+    "metadata_only",
+    "cascade with the line that opened it",
+  ),
+  entry(
+    "project_repositories",
+    "ProjectGithubStorePort",
+    "one row per project kept on GitHub: the repository name, its default branch, whether Himawari created it and since when; credentials are never stored here",
+    "metadata_only",
+    "cascade with its project",
+  ),
+  entry(
     "project_versions",
     "ProjectStorePort",
     "one row per saved version of a project: its number, commit id, the finished check that accepted it, a reference to its encrypted title and, for a restore, the version it went back to",
@@ -1481,6 +1495,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "one row each time a conversation round was shown perception records of a sense, so the sense's page can list where Himawari used it; only ids and the time, never the records; never exported",
     "metadata_only",
     "cascade with the round, Owner or Agent deletion",
+  ),
+  entry(
+    "health_fallback",
+    "PerceptionStorePort",
+    "whether the health switch is on at the owner's iPhone and when that iPhone last read Health for the fallback",
+    "metadata_only",
+    "the time is cleared when the owner deletes the fallback; cascade with Owner or Agent deletion",
+  ),
+  entry(
+    "health_fallback_days",
+    "PerceptionStorePort",
+    "one row per day with one figure per kind of health data, used only while the iPhone cannot be read; a newer reading of the day replaces it",
+    "metadata_only",
+    "removed after the configured health fallback days or when the owner deletes the fallback; cascade with Owner or Agent deletion",
   ),
   entry(
     "perception_deletions",
