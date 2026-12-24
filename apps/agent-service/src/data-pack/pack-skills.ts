@@ -55,6 +55,9 @@ export function storedSkillFiles(
   }
 }
 
+export const skillState = ({ enabled }: Pick<SkillRow, "enabled">) =>
+  enabled === 1 ? "" : "停用了";
+
 export function skillsMarkdown(
   skills: readonly { readonly title: string; readonly note: string; readonly folder: string }[],
   exportedAt: string,

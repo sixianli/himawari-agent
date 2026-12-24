@@ -46,6 +46,7 @@ import { PackReport, type PackReportItem, reportMarkdown } from "./pack-report.j
 import {
   countEarlierSkillVersions,
   listSkills,
+  skillState,
   skillsMarkdown,
   skillWords,
   storedSkillFiles,
@@ -886,7 +887,7 @@ class DataPackBuild {
         }
       }
       const { title, text } = skillWords(skill, files);
-      const entry = { title: shown(title), note: skill.enabled === 1 ? "" : "停用了" };
+      const entry = { title: shown(title), note: skillState(skill) };
       folders.push({ ...entry, folder: skill.name });
       packed.push({ ...entry, text: shown(text), at: skill.savedAt, files: placed });
     }
