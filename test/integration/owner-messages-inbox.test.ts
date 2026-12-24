@@ -2,6 +2,9 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  actionIntentFingerprint,
+  type GovernedActionIntent,
+  type GovernedApprovalRequest,
   INBOX_LOOP_DEFAULTS,
   RunExecutionInputService,
   ThreadCommandService,
@@ -10,6 +13,7 @@ import {
   createAgentId,
   createAuthorityLeaseId,
   createDeploymentId,
+  createIdempotencyKey,
   createOwnerId,
   createRunExecutionLeaseId,
   createSessionId,
@@ -28,6 +32,7 @@ import {
 import { CHAT_OWNER_SPOKEN_TURN } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, ManualClock } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { applyOwnerPolicyAuthorization } from "../../apps/agent-service/src/owner-policy-authorization.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import {
@@ -595,11 +600,93 @@ describe("the owner's messages go through the inbox", () => {
   });
 
   describe("[ADR-0395] when the old job is in the middle of a step", () => {
-    async function inAStep() {
+    type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+    const toolAction = (f: Fixture, runId: RunId): GovernedActionIntent => ({
+      id: "intent-owner-inbox-tool",
+      contractVersion: "authorization.v2",
+      ownerId,
+      agentId,
+      runId,
+      threadId: f.threadId,
+      capabilityRef: "coding",
+      capabilityVersion: "1",
+      operation: "bash",
+      resourceRef: "workspace",
+      actionKind: "INSTALL_OR_EXECUTE_CODE",
+      targets: [{ type: "file", ref: "workspace" }],
+      resourceRefs: ["workspace"],
+      dataClassification: "private",
+      sideEffect: "reversible",
+      estimatedCostMicros: 0,
+      frequency: { count: 1, intervalMs: null },
+      idempotencyKey: createIdempotencyKey("intent-owner-inbox-tool"),
+      reversible: true,
+      requestedAt: f.clock.now(),
+      disclosure: "none",
+      recipients: [],
+      credentialOrAccessChange: false,
+      expiresAt: "2026-09-04T01:00:00.000Z",
+      modelClassification: {
+        actionKind: "INSTALL_OR_EXECUTE_CODE",
+        suggestedRisk: "LOW",
+        reasonCode: "sandbox",
+      },
+      deterministicFacts: [],
+      finalRisk: "LOW",
+    });
+
+    async function allowedByStandingPolicy(f: Fixture, runId: RunId) {
+      f.exec(
+        `INSERT INTO product_state_records (key, owner_id, agent_id, revision, value_json, updated_at)
+         VALUES ('workspace-authorization', ?, ?, 1, '{"enabled":true}', ?)`,
+        ownerId,
+        agentId,
+        f.clock.now(),
+      );
+      await applyOwnerPolicyAuthorization({
+        store: f.repository.authorizationStore(),
+        clock: f.clock,
+        ids: createReferenceAdapterSet({ clock: f.clock }).ids,
+        intent: toolAction(f, runId),
+        key: "workspace-authorization",
+        revision: 1,
+        auditId: "audit-owner-inbox-tool",
+        auditAction: "workspace.authorize",
+        appendAudit: (record) => f.repository.auditLedger().append(record),
+      });
+    }
+
+    async function allowedOnACard(f: Fixture, runId: RunId) {
+      const intent = toolAction(f, runId);
+      const card: GovernedApprovalRequest = {
+        id: "approval-owner-inbox-card",
+        revision: 1,
+        ownerId,
+        agentId,
+        runId,
+        intentId: intent.id,
+        intentSnapshot: intent,
+        semanticSnapshotHash: actionIntentFingerprint(intent),
+        status: "pending",
+        deliveryState: "deliverable",
+        requestedAt: intent.requestedAt,
+        expiresAt: intent.expiresAt,
+        decidedAt: null,
+        grantId: null,
+        finalRisk: intent.finalRisk,
+        recentAuthenticationRequired: false,
+        recentAuthenticationRef: null,
+      };
+      await f.repository.authorizationStore().createApproval(card);
+    }
+
+    async function inAStep(before?: (f: Fixture, runId: RunId) => Promise<void>) {
       const f = await fixture();
       const job = await f.send("job", "用浏览器依次试五个网站");
       await f.deliver();
       const jobRun = job.message.runId as RunId;
+      await before?.(f, jobRun);
       f.exec("UPDATE runs SET status = 'running' WHERE id = ?", jobRun);
       const step = f.steering.follow(jobRun);
       const later = await f.send("later", "只要周六开门的");
@@ -624,6 +711,34 @@ describe("the owner's messages go through the inbox", () => {
       ]);
       expect(f.rows().at(-1)).toMatchObject({ outcome: "steered", runId: jobRun });
       expect(asides()).toEqual([]);
+    });
+
+    it("[I-261224-c1ej] a tool the standing permission let through is not a stop: the reply still joins the same round", async () => {
+      const { f, jobRun, step, delivered, asides } = await inAStep(allowedByStandingPolicy);
+      expect(f.query("SELECT status FROM approval_requests WHERE run_id = ?", jobRun)).toEqual([
+        { status: "approved" },
+      ]);
+      f.clock.advance(2_999);
+      expect(await step.take()).toHaveLength(1);
+      await delivered;
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "steered", runId: jobRun });
+      expect(asides()).toEqual([]);
+    });
+
+    it("REVERSE: a card the owner really had to answer is a stop, and the next question starts at once", async () => {
+      const f = await fixture();
+      const job = await f.send("job", "用浏览器依次试五个网站");
+      await f.deliver();
+      const jobRun = job.message.runId as RunId;
+      await allowedOnACard(f, jobRun);
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", jobRun);
+      f.steering.follow(jobRun);
+      const later = await f.send("later", "今早有啥新邮件");
+      await f.deliver();
+      expect(f.rows().at(-1)).toMatchObject({ outcome: "answered", runId: later.message.runId });
+      expect(f.query("SELECT run_id, reason FROM run_set_asides")).toEqual([
+        { run_id: jobRun, reason: "owner_message" },
+      ]);
     });
 
     it("goes ahead on its own after 3 seconds, and the old job never sees it", async () => {

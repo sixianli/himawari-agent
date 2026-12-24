@@ -674,9 +674,11 @@ describe("CI policy contract", () => {
       },
     ],
     [
-      "required skipped on a draft round under the name GitHub waits for",
+      "required named by an expression, which GitHub leaves unread on a skipped draft round",
       (value) => {
-        value.jobs.required.name = "ci/required";
+        value.jobs.required.name = githubExpression(
+          "github.event.pull_request.draft == true && 'ci/draft' || 'ci/required'",
+        );
       },
     ],
     [

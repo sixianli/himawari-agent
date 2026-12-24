@@ -19,6 +19,8 @@ import {
   INBOX_EVENTS_ASK_BATCH,
   INBOX_EVENTS_ASK_ONE,
   INBOX_EVENTS_PREFACE,
+  INBOX_OWN_WORK_ASK,
+  INBOX_OWN_WORK_SOURCE,
   INBOX_SUBTHREAD_RESULTS_PREFACE,
   INBOX_UNTOLD_RESULTS_PREFACE,
   renderPrompt,
@@ -140,10 +142,15 @@ function names(events: readonly InboxDeliveryEvent[], earlier: RunId | undefined
   return { key, runId, contentRef: `inbox-message:${key}` };
 }
 
-export function answersOwner(events: readonly InboxDeliveryEvent[]): boolean {
+type OwnWork = ReadonlyMap<string, { readonly basis: string }>;
+
+export function answersOwner(
+  events: readonly InboxDeliveryEvent[],
+  own: OwnWork = new Map(),
+): boolean {
   return events.some(
     ({ entry }) =>
-      entry.sourceKind === SUBTHREAD_EVENT_KIND ||
+      (entry.sourceKind === SUBTHREAD_EVENT_KIND && !own.has(entry.id)) ||
       entry.sourceKind === UNTOLD_RESULTS_EVENT_KIND ||
       isLateReadForOwner(entry),
   );
@@ -153,9 +160,13 @@ function isLateReadForOwner({ sourceKind }: { readonly sourceKind: string }): bo
   return sourceKind === DEVICE_LATE_READ_EVENT_KIND;
 }
 
-function eventsPreface(events: readonly InboxDeliveryEvent[], answering: boolean): string {
+function eventsPreface(
+  events: readonly InboxDeliveryEvent[],
+  answering: boolean,
+  own: OwnWork,
+): string {
   if (!answering) return INBOX_EVENTS_PREFACE.text;
-  if (events.some(({ entry }) => entry.sourceKind === SUBTHREAD_EVENT_KIND))
+  if (events.some(({ entry }) => entry.sourceKind === SUBTHREAD_EVENT_KIND && !own.has(entry.id)))
     return INBOX_SUBTHREAD_RESULTS_PREFACE.text;
   return events.some(({ entry }) => isLateReadForOwner(entry))
     ? INBOX_DEVICE_LATE_READS_PREFACE.text
@@ -165,8 +176,11 @@ function eventsPreface(events: readonly InboxDeliveryEvent[], answering: boolean
 export function inboxEventsMessage(
   events: readonly InboxDeliveryEvent[],
   answering = false,
+  own: OwnWork = new Map(),
 ): string {
-  const outside = events.filter(({ entry }) => entry.sourceKind !== REVIEW_EVENT_KIND);
+  const outside = events.filter(
+    ({ entry }) => entry.sourceKind !== REVIEW_EVENT_KIND && !own.has(entry.id),
+  );
   const ask = answering
     ? undefined
     : outside.length > 1
@@ -175,15 +189,19 @@ export function inboxEventsMessage(
         ? INBOX_EVENTS_ASK_ONE.text
         : undefined;
   return [
-    eventsPreface(events, answering),
+    eventsPreface(events, answering, own),
     ...(ask ? [ask] : []),
-    ...events.map((event) =>
-      renderPrompt(INBOX_EVENT_ENTRY, {
+    ...(own.size > 0 ? [INBOX_OWN_WORK_ASK.text] : []),
+    ...events.map((event) => {
+      const thought = own.get(event.entry.id);
+      return renderPrompt(INBOX_EVENT_ENTRY, {
         eventId: event.entry.id,
-        source: neutralized(event.source.describe),
+        source: neutralized(
+          thought ? renderPrompt(INBOX_OWN_WORK_SOURCE, thought) : event.source.describe,
+        ),
         summary: neutralized(event.summary),
-      }),
-    ),
+      });
+    }),
   ].join("\n\n");
 }
 
@@ -216,6 +234,7 @@ export interface InboxDeliveryOptions {
     | "awaitingApproval"
     | "listAwaitingApproval"
     | "approvalSettled"
+    | "originOfWork"
     | "isProjectLine"
     | "settleProjectRuns"
   >;
@@ -318,7 +337,9 @@ export class ProductionInboxDelivery implements InboxDelivery {
       if (busy.some(inTheWay)) return { status: "yield" };
     }
     const { key, runId, contentRef } = names(events, earlier);
-    const answering = answersOwner(events) || input.fromOwner;
+    const own = await this.#ownWork(events);
+    const results = answersOwner(events, own);
+    const answering = results || input.fromOwner;
     const run: InboxRun = {
       threadId: main,
       runId,
@@ -337,7 +358,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
       if (earlier === undefined) {
         const classification = await this.#writeMessage(
           contentRef,
-          inboxEventsMessage(events, answersOwner(events)),
+          inboxEventsMessage(events, results, own),
         );
         await noteRun(runId);
         await this.#admit(main, key, events, runId, contentRef, classification, true, answering);
@@ -380,6 +401,16 @@ export class ProductionInboxDelivery implements InboxDelivery {
       this.#options.registry.close(runId);
       this.#options.searchTexts.delete(runId);
     }
+  }
+
+  async #ownWork(events: readonly InboxDeliveryEvent[]): Promise<OwnWork> {
+    const own = new Map<string, { readonly basis: string }>();
+    for (const { entry } of events) {
+      if (entry.sourceKind !== SUBTHREAD_EVENT_KIND || entry.subthreadId === null) continue;
+      const origin = await this.#options.subthreads?.originOfWork(entry.subthreadId);
+      if (origin?.startedBy === "self") own.set(entry.id, { basis: origin.basis });
+    }
+    return own;
   }
 
   async #remind(run: InboxRun): Promise<boolean> {

@@ -6,7 +6,7 @@
     {
       "id": "static",
       "needs": [],
-      "timeoutMinutes": 60,
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "default",
@@ -22,7 +22,7 @@
     {
       "id": "build",
       "needs": [],
-      "timeoutMinutes": 60,
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "linux-x64",
@@ -39,7 +39,7 @@
     {
       "id": "tests",
       "needs": [],
-      "timeoutMinutes": 90,
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "others",
@@ -134,7 +134,7 @@
     {
       "id": "tooling",
       "needs": [],
-      "timeoutMinutes": 60,
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "default",
@@ -152,7 +152,7 @@
     {
       "id": "security",
       "needs": [],
-      "timeoutMinutes": 60,
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "default",
@@ -170,7 +170,7 @@
     {
       "id": "required",
       "needs": ["static", "build", "tests", "tooling", "security"],
-      "timeoutMinutes": 80,
+      "timeoutMinutes": 12,
       "members": [
         {
           "key": "default",

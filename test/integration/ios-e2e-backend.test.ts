@@ -15,6 +15,7 @@ import { ProductPathDevice } from "../fixtures/product-path-device-client.ts";
 import {
   ANSWER_ENDING,
   ANSWER_OPENING,
+  ANSWER_TOKENS_PER_SECOND,
   APP_SIGN_IN_REQUEST,
   APP_SIGN_IN_SITE,
   APPROVAL_REQUEST,
@@ -43,6 +44,7 @@ import {
   HAND_OVER_REASON,
   HAND_OVER_REQUEST,
   HANDED_BACK,
+  NOBODY_WATCHES_TOKENS_PER_SECOND,
   NOT_BOOKED,
   NOT_FILLED,
   NOT_SENT,
@@ -62,7 +64,13 @@ import {
   VAULT_ACTIVITY,
   VAULT_REQUEST,
 } from "../ios-e2e/answers.ts";
-import { arrivalTime, type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
+import {
+  arrivalTime,
+  E2E_MODEL_REF,
+  type E2eBackend,
+  fauxModel,
+  startE2eBackend,
+} from "../ios-e2e/backend.ts";
 
 let backend: E2eBackend;
 let ca: Buffer;
@@ -755,12 +763,49 @@ describe("iPhone end-to-end backend arrival times", () => {
   });
 });
 
+describe("iPhone end-to-end backend: how fast the scripted model writes", () => {
+  async function timed(owner: string) {
+    const { models } = await fauxModel(ANSWER_TOKENS_PER_SECOND);
+    const { model, modelRuntime } = (await models.resolve(E2E_MODEL_REF)) as unknown as {
+      model: unknown;
+      modelRuntime: {
+        completeSimple(
+          model: unknown,
+          context: unknown,
+        ): Promise<{ stopReason: string; content: { type: string }[] }>;
+      };
+    };
+    const started = performance.now();
+    const message = await modelRuntime.completeSimple(model, {
+      messages: [{ role: "user", content: owner, timestamp: Date.now() }],
+    });
+    return { message, ms: performance.now() - started };
+  }
+
+  it("hands a whole tool call over at once, because nobody reads its arguments as they arrive", async () => {
+    const { message, ms } = await timed(`${SPLIT_REQUEST} 酒店`);
+    expect(message.stopReason).toBe("toolUse");
+    const written = JSON.stringify(message.content).length;
+    const atAnswerPace = (written / 4 / ANSWER_TOKENS_PER_SECOND) * 1000;
+    expect(atAnswerPace).toBeGreaterThan(5_000);
+    expect(ms).toBeLessThan(atAnswerPace / 4);
+  });
+
+  it("[reverse] still writes the answer slowly enough for the phone to show it arriving", async () => {
+    const { message, ms } = await timed("你好");
+    expect(message.content.map(({ type }) => type)).toEqual(["text"]);
+    expect(ms).toBeGreaterThan(1_000);
+  });
+});
+
 describe("iPhone end-to-end backend: approvals, background runs and files", () => {
   let device: ProductPathDevice;
   let threadId: string;
 
   beforeAll(async () => {
-    backend = await startE2eBackend();
+    backend = await startE2eBackend({
+      answerTokensPerSecond: NOBODY_WATCHES_TOKENS_PER_SECOND,
+    });
     ca = await readFile(backend.caPath);
     const { code } = JSON.parse(
       (await call(`${backend.controlOrigin}/setup-code`, { method: "POST" })).text,
