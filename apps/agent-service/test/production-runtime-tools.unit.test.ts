@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { RunArtifactKey, RuntimeBackgroundCommandNotice } from "@himawari-agent/application";
+import type { RuntimeBackgroundCommandNotice } from "@himawari-agent/application";
 import {
   fixedTimeZone,
   type PayloadRef,
