@@ -55,9 +55,13 @@ export function fullResults(
   return [...latest.values()];
 }
 
+export function sameGrade(passed: number, mostPassed: number): boolean {
+  return mostPassed - passed <= 1;
+}
+
 function bestOf(results: readonly ExamResult[], someoneWaits: boolean): ExamResult | null {
   const mostPassed = Math.max(...results.map(({ passed }) => passed));
-  const asGood = results.filter(({ passed }) => mostPassed - passed <= 1);
+  const asGood = results.filter(({ passed }) => sameGrade(passed, mostPassed));
   const [best] = asGood.sort(
     (one, other) =>
       (someoneWaits ? one.medianMs - other.medianMs : 0) ||

@@ -165,6 +165,7 @@ import {
 } from "./production-developer-control.js";
 import {
   type DeviceChatModelAvailability,
+  type DeviceChatModelJobs,
   deviceChatModels,
 } from "./production-device-chat-models.js";
 import {
@@ -356,6 +357,7 @@ export interface ProductionHttpCompositionOptions {
     refresh?(): Promise<void>;
   };
   readonly modelAvailability?: DeviceChatModelAvailability;
+  readonly modelJobs?: DeviceChatModelJobs;
   readonly live?: Pick<
     ExecutionLiveFeed,
     "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
@@ -938,6 +940,7 @@ export async function createProductionHttpComposition(
     configuration,
     preferences: repository.ownerPreferences(),
     ...(options.modelAvailability ? { availability: options.modelAvailability } : {}),
+    ...(options.modelJobs ? { modelJobs: options.modelJobs } : {}),
   });
   const speech = createProductionSpeech(configuration, (ref, version) =>
     secretSources.provider.resolve(ref, version),

@@ -1650,6 +1650,7 @@ export async function startTenantRuntime(
     void mainModel.consider();
     const observeModelResponse = (response: ModelResponse) => {
       void availability.observe(response);
+      mainModel.answered(response.modelRef, response.model);
     };
     const modelAdmission: ModelInvocationAdmissionResolver = async (scope) => {
       if (scope.ownerId !== configuration.ownerId || scope.agentId !== configuration.agentId)
@@ -5179,6 +5180,11 @@ export async function startTenantRuntime(
           },
         },
         modelAvailability: availability,
+        modelJobs: {
+          hardMessagesThinkMore: false,
+          main: () => mainModel.state(),
+          overview: (mainModelRef) => modelJobs.overview(mainModelRef),
+        },
         modelCatalog: {
           entries: () => modelCatalogEntries,
           refresh: () => modelCatalog.refresh(),

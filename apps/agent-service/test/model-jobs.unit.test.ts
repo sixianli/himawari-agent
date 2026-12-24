@@ -125,10 +125,43 @@ describe("独立小活按考试成绩换模型", () => {
       exam: {
         questions: 2,
         finishedAt: "2026-12-26T00:00:00.000Z",
+        reason: "only_one",
         standings: [{ modelRef: SMALL, thinkingLevel: "low", passed: 2, medianMs: 300 }],
       },
       since: "2026-12-27T00:00:00.000Z",
     });
+  });
+
+  it("成绩页列出每个考过的模型和选它的理由；现在用不了的不列", async () => {
+    const OTHER = "magpie:account/other";
+    const three = [
+      ...catalog,
+      { ...(catalog[1] as ModelJobCatalogEntry), ref: OTHER, model: "account/other" },
+    ];
+    const sat = (model: string, ok: boolean, usd: number) =>
+      round({
+        exam: { model, thinkingLevel: null, questionsInSet: 2 },
+        questions: ["q1", "q2"].map((id, index) => ({ id, ok: ok || index > 1, ms: 100, usd })),
+      });
+    const shown = async (rounds: readonly EvalRound[], models = three) =>
+      (await setup({ rounds, catalog: models }).jobs.overview(MAIN))[0]?.exam;
+    expect(await shown([sat("small", true, 0.2), sat("other", true, 0.1)])).toMatchObject({
+      reason: "as_right_and_cheaper",
+      standings: [{ modelRef: OTHER }, { modelRef: SMALL }],
+    });
+    expect(await shown([sat("small", true, 0.2), sat("other", false, 0.1)])).toMatchObject({
+      reason: "most_right",
+      standings: [
+        { modelRef: SMALL, passed: 2 },
+        { modelRef: OTHER, passed: 0 },
+      ],
+    });
+    expect(
+      await shown(
+        [sat("small", true, 0.2), sat("other", true, 0.1)],
+        three.map((entry) => (entry.ref === OTHER ? { ...entry, usable: false } : entry)),
+      ),
+    ).toMatchObject({ reason: "only_one", standings: [{ modelRef: SMALL }] });
   });
 
   it("没考过的活跟着主对话，不带成绩，也不记换过", async () => {

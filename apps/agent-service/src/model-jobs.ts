@@ -4,6 +4,7 @@ import {
   type ExamRequirement,
   type ExamResult,
   fullResults,
+  sameGrade,
   stepsBackToMainModel,
 } from "@himawari-agent/application";
 import type { EvalExam, EvalQuestion, EvalRound } from "./developer-screens/eval-rounds.js";
@@ -21,6 +22,14 @@ export const MODEL_JOB_NEEDS = Object.freeze({
 });
 
 export type ModelJob = keyof typeof MODEL_JOB_NEEDS;
+
+export const JOBS_WITHOUT_EXAM = Object.freeze(["acceptance", "research"] as const);
+
+export type ModelChoiceReason =
+  | "only_one"
+  | "most_right"
+  | "as_right_and_faster"
+  | "as_right_and_cheaper";
 
 export interface ModelJobCatalogEntry extends ExaminableModel {
   readonly model: string;
@@ -42,13 +51,14 @@ export interface ModelStanding {
 }
 
 export interface ModelJobState {
-  readonly job: ModelJob;
+  readonly job: ModelJob | (typeof JOBS_WITHOUT_EXAM)[number];
   readonly modelRef: string;
   readonly followsMain: boolean;
   readonly since: string | null;
   readonly exam: {
     readonly questions: number;
     readonly finishedAt: string;
+    readonly reason: ModelChoiceReason;
     readonly standings: readonly ModelStanding[];
   } | null;
 }
@@ -166,7 +176,7 @@ export class ModelJobs {
   }
 
   async overview(mainModelRef: string): Promise<readonly ModelJobState[]> {
-    return Promise.all(
+    const examinable = await Promise.all(
       (Object.keys(MODEL_JOB_NEEDS) as ModelJob[]).map(async (job) => {
         const { best, sat } = await this.#examinedChoice(job, 0);
         const modelRef = best?.modelRef ?? mainModelRef;
@@ -176,10 +186,19 @@ export class ModelJobs {
           modelRef,
           followsMain: best === null,
           since: best && assigned?.modelRef === modelRef ? assigned.occurredAt : null,
-          exam: best && sat ? examShown(sat.exam, sat.results, best) : null,
+          exam:
+            best && sat
+              ? examShown(sat.exam, sat.results, best, MODEL_JOB_NEEDS[job].someoneWaits)
+              : null,
         });
       }),
     );
+    return [
+      ...examinable,
+      ...JOBS_WITHOUT_EXAM.map((job) =>
+        Object.freeze({ job, modelRef: mainModelRef, followsMain: true, since: null, exam: null }),
+      ),
+    ];
   }
 
   async #examinedChoice(job: ModelJob, materialTokens: number) {
@@ -187,6 +206,7 @@ export class ModelJobs {
     const catalog = this.#options.catalog();
     const sat = examSittings(needs.suite, await this.#options.rounds(), catalog);
     if (!sat) return { best: null, sat: null };
+    const usable = new Set(catalog.filter((entry) => entry.usable).map(({ ref }) => ref));
     const best = bestExaminedModelForJob(
       {
         kind: job,
@@ -201,7 +221,7 @@ export class ModelJobs {
     const rejectedAt = await this.#options.log.rejectedAt(job);
     return {
       best: best && !stepsBackToMainModel(rejectedAt, best.finishedAt) ? best : null,
-      sat,
+      sat: { ...sat, results: sat.results.filter(({ modelRef }) => usable.has(modelRef)) },
     };
   }
 
@@ -212,10 +232,22 @@ export class ModelJobs {
   }
 }
 
-export function examShown(
+function choiceReason(
+  chosen: ExamResult,
+  others: readonly ExamResult[],
+  someoneWaits: boolean,
+): ModelChoiceReason {
+  if (others.length === 0) return "only_one";
+  const mostPassed = Math.max(chosen.passed, ...others.map(({ passed }) => passed));
+  if (!others.some((other) => sameGrade(other.passed, mostPassed))) return "most_right";
+  return someoneWaits ? "as_right_and_faster" : "as_right_and_cheaper";
+}
+
+function examShown(
   exam: ExamRequirement,
   results: readonly ExamResult[],
   chosen: ExamResult,
+  someoneWaits: boolean,
 ): NonNullable<ModelJobState["exam"]> {
   const sameChoice = (one: ExamResult, other: ExamResult) =>
     one.modelRef === other.modelRef && one.thinkingLevel === other.thinkingLevel;
@@ -225,6 +257,7 @@ export function examShown(
   return Object.freeze({
     questions: exam.questions,
     finishedAt: chosen.finishedAt,
+    reason: choiceReason(chosen, others, someoneWaits),
     standings: [chosen, ...others].map(({ modelRef, thinkingLevel, passed, medianMs }) =>
       Object.freeze({ modelRef, thinkingLevel, passed, medianMs }),
     ),

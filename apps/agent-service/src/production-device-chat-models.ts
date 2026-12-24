@@ -7,7 +7,10 @@ import type {
   DeviceChatModel,
   DeviceChatModelPort,
   DeviceChatModels,
+  DeviceModelJobs,
 } from "@himawari-agent/platform-node";
+import type { MainModelState } from "./main-model.js";
+import type { ModelJobState } from "./model-jobs.js";
 
 export interface DeviceChatCatalogEntry {
   readonly ref: string;
@@ -22,6 +25,12 @@ export interface DeviceChatCatalogEntry {
 export interface DeviceChatModelAvailability {
   list(): readonly ModelUnavailability[];
   recheck(modelRefs?: readonly string[]): Promise<void>;
+}
+
+export interface DeviceChatModelJobs {
+  readonly hardMessagesThinkMore: boolean;
+  main(): Promise<MainModelState>;
+  overview(mainModelRef: string): Promise<readonly ModelJobState[]>;
 }
 
 export const MODEL_RECHECK_WAIT_MS = 8_000;
@@ -56,6 +65,7 @@ export function deviceChatModels(input: {
   readonly configuration: Pick<ProductConfiguration, "modelDescriptors" | "ownerId" | "agentId">;
   readonly preferences: OwnerPreferencesStorePort;
   readonly availability?: DeviceChatModelAvailability;
+  readonly modelJobs?: DeviceChatModelJobs;
   readonly recheckWaitMs?: number;
   readonly catalogWaitMs?: number;
 }): DeviceChatModelPort | undefined {
@@ -122,11 +132,47 @@ export function deviceChatModels(input: {
     if (input.availability) await within(input.availability.recheck(modelRefs), waitMs);
     return list();
   };
+  const { modelJobs } = input;
+  const nameOf = (modelRef: string, answeredBy: string | null): string | null => {
+    const entry = (input.catalog?.entries() ?? []).find(({ ref }) => ref === modelRef);
+    if (entry && !entry.automatic) return entry.name;
+    const answering = configuration.modelDescriptors.find(({ model }) => model === answeredBy);
+    return answering ? nameOf(answering.ref, null) : null;
+  };
+  const jobs =
+    modelJobs &&
+    (async (): Promise<DeviceModelJobs> => {
+      const main = await modelJobs.main();
+      return Object.freeze({
+        automatic: Object.freeze({
+          name: nameOf(main.modelRef, main.answeredBy),
+          thinkingLevel: main.thinkingLevel,
+          hardMessagesThinkMore: modelJobs.hardMessagesThinkMore,
+          since: main.since,
+          examined: main.examined,
+        }),
+        jobs: (await modelJobs.overview(main.modelRef)).map(({ job, modelRef, exam }) =>
+          Object.freeze({
+            job,
+            name: exam ? nameOf(modelRef, null) : null,
+            exam: exam && {
+              ...exam,
+              standings: exam.standings.map(({ modelRef: ref, passed, medianMs }) => ({
+                name: nameOf(ref, null) ?? ref,
+                passed,
+                medianMs,
+              })),
+            },
+          }),
+        ),
+      });
+    });
   return {
     current: async () => {
       await rereadCatalog(input.catalogWaitMs ?? MODEL_CATALOG_WAIT_MS);
       return list();
     },
+    ...(jobs ? { jobs } : {}),
     refresh: async () => {
       await rereadCatalog(waitMs);
       return afterRecheck();

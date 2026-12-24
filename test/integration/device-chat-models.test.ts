@@ -210,6 +210,94 @@ describe("[MODELS] the model the owner picks on the phone", () => {
     await h.repository.close();
   });
 
+  describe("[ADR-0396] 哪种活用哪个模型", () => {
+    const exam = {
+      questions: 8,
+      finishedAt: "2027-01-05T03:00:00.000Z",
+      reason: "as_right_and_cheaper" as const,
+      standings: [
+        { modelRef: "deepseek-flash", thinkingLevel: null, passed: 8, medianMs: 600 },
+        { modelRef: "public-only", thinkingLevel: "low", passed: 7, medianMs: 1_400 },
+      ],
+    };
+    const asked: string[] = [];
+    const jobs = {
+      hardMessagesThinkMore: true,
+      main: async () => ({
+        modelRef: "magpie-main",
+        thinkingLevel: null,
+        answeredBy: "public-only",
+        since: null,
+        examined: false,
+      }),
+      overview: async (mainModelRef: string) => {
+        asked.push(mainModelRef);
+        return [
+          {
+            job: "thread-title",
+            modelRef: "deepseek-flash",
+            followsMain: false,
+            since: null,
+            exam,
+          },
+          { job: "acceptance", modelRef: mainModelRef, followsMain: true, since: null, exam: null },
+        ] as const;
+      },
+    };
+
+    async function read(h: H, client: Client) {
+      return send(
+        h,
+        signedRequest(h, client, { method: "GET", path: "/api/device/v1/models/jobs" }),
+      );
+    }
+
+    it("写出“自动”现在真正用的是谁，考过的活带成绩，没考过的不带成绩和模型名", async () => {
+      const h = await harness({ chatModels: { ...MODELS, jobs } });
+      const response = await read(h, await pairAndConfirm(h));
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json()).toEqual({
+        automatic: {
+          name: "Public only",
+          thinkingLevel: null,
+          hardMessagesThinkMore: true,
+          since: null,
+          examined: false,
+        },
+        jobs: [
+          {
+            job: "thread-title",
+            name: "DeepSeek V4.1 Flash",
+            exam: {
+              questions: 8,
+              finishedAt: "2027-01-05T03:00:00.000Z",
+              reason: "as_right_and_cheaper",
+              standings: [
+                { name: "DeepSeek V4.1 Flash", passed: 8, medianMs: 600 },
+                { name: "Public only", passed: 7, medianMs: 1_400 },
+              ],
+            },
+          },
+          { job: "acceptance", name: null, exam: null },
+        ],
+      });
+      expect(asked).toEqual(["magpie-main"]);
+      await h.repository.close();
+    });
+
+    it("反向：还不知道是谁答的就不写名字；没接上这一页的服务器回拒绝", async () => {
+      const unknown = { ...jobs, main: async () => ({ ...(await jobs.main()), answeredBy: null }) };
+      const h = await harness({ chatModels: { ...MODELS, jobs: unknown } });
+      expect((await read(h, await pairAndConfirm(h))).json()).toMatchObject({
+        automatic: { name: null },
+      });
+      await h.repository.close();
+      const without = await harness({ chatModels: MODELS });
+      expect((await read(without, await pairAndConfirm(without))).statusCode).toBe(404);
+      await without.repository.close();
+    });
+  });
+
   describe("[ADR-0363] models a provider refuses", () => {
     const REFUSAL =
       "The OpenCode Go subscription for this API key's workspace has ended. An owner or admin can get it back at https://opencode.ai/console/acme/go.";

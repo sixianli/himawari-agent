@@ -92,7 +92,16 @@ describe("“自动”按考试成绩和额度选聊天用的模型", () => {
     const model = create();
     await model.consider();
     expect(await model.forRun()).toEqual({ modelRef: AUTOMATIC });
-    expect(await model.state()).toEqual({ modelRef: AUTOMATIC, since: null, exam: null });
+    expect(await model.state()).toEqual({
+      modelRef: AUTOMATIC,
+      thinkingLevel: null,
+      answeredBy: null,
+      since: null,
+      examined: false,
+    });
+    model.answered(AUTOMATIC, "account/steady");
+    model.answered(AUTOMATIC, null);
+    expect((await model.state()).answeredBy).toBe("account/steady");
     expect(stored).toEqual([]);
   });
 
@@ -117,15 +126,9 @@ describe("“自动”按考试成绩和额度选聊天用的模型", () => {
     expect(await restarted.state()).toEqual({
       modelRef: CLEVER,
       thinkingLevel: "medium",
+      answeredBy: null,
       since: FEBRUARY,
-      exam: {
-        questions: 4,
-        finishedAt: "2027-01-05T00:00:00.000Z",
-        standings: [
-          { modelRef: CLEVER, thinkingLevel: "medium", passed: 4, medianMs: 9_000 },
-          { modelRef: STEADY, thinkingLevel: "medium", passed: 1, medianMs: 4_000 },
-        ],
-      },
+      examined: true,
     });
   });
 

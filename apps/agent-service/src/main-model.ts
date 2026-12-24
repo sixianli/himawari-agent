@@ -8,12 +8,7 @@ import {
 } from "@himawari-agent/application";
 import type { EvalRound } from "./developer-screens/eval-rounds.js";
 import type { ModelJobLog } from "./model-job-log.js";
-import {
-  examShown,
-  examSittings,
-  type ModelJobCatalogEntry,
-  type ModelJobState,
-} from "./model-jobs.js";
+import { examSittings, type ModelJobCatalogEntry } from "./model-jobs.js";
 
 export const MAIN_MODEL_SUITE = "hard-task";
 const MAIN_CONVERSATION = "main-conversation";
@@ -23,9 +18,12 @@ export interface MainModelChoice {
   readonly thinkingLevel?: RunThinkingLevel;
 }
 
-export interface MainModelState extends MainModelChoice {
+export interface MainModelState {
+  readonly modelRef: string;
+  readonly thinkingLevel: RunThinkingLevel | null;
+  readonly answeredBy: string | null;
   readonly since: string | null;
-  readonly exam: ModelJobState["exam"];
+  readonly examined: boolean;
 }
 
 export interface MainModelOptions {
@@ -45,6 +43,7 @@ function runThinkingLevel(level: string | null): RunThinkingLevel | undefined {
 export class MainModel {
   readonly #options: MainModelOptions;
   #preferred: MainModelChoice | undefined;
+  readonly #answeredBy = new Map<string, string>();
 
   constructor(options: MainModelOptions) {
     this.#options = options;
@@ -56,6 +55,10 @@ export class MainModel {
     } catch (error) {
       this.#options.onFailure(error);
     }
+  }
+
+  answered(modelRef: string, model: string | null): void {
+    if (model !== null) this.#answeredBy.set(modelRef, model);
   }
 
   async forRun(): Promise<MainModelChoice> {
@@ -88,23 +91,19 @@ export class MainModel {
   }
 
   async state(): Promise<MainModelState> {
-    const current = await this.current();
+    const { modelRef, thinkingLevel } = await this.current();
     const assigned = await this.#options.log.lastAssignment(MAIN_CONVERSATION);
     const sat = examSittings(
       MAIN_MODEL_SUITE,
       await this.#options.rounds(),
       this.#options.catalog(),
     );
-    const chosen =
-      sat &&
-      fullResults(sat.exam, sat.results).find(
-        ({ modelRef, thinkingLevel }) =>
-          modelRef === current.modelRef && thinkingLevel === (current.thinkingLevel ?? null),
-      );
     return Object.freeze({
-      ...current,
-      since: assigned?.modelRef === current.modelRef ? assigned.occurredAt : null,
-      exam: sat && chosen ? examShown(sat.exam, sat.results, chosen) : null,
+      modelRef,
+      thinkingLevel: thinkingLevel ?? null,
+      answeredBy: this.#answeredBy.get(modelRef) ?? null,
+      since: assigned?.modelRef === modelRef ? assigned.occurredAt : null,
+      examined: sat !== null && fullResults(sat.exam, sat.results).length > 0,
     });
   }
 
