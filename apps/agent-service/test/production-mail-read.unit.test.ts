@@ -68,6 +68,7 @@ const reading = (
     account?: string | undefined;
     pageToken?: string | undefined;
   }[] = [];
+  const opened: string[] = [];
   const tool = new ProductionMailRead(
     () => ({
       async readMailThread(threadId) {
@@ -85,8 +86,11 @@ const reading = (
       },
     }),
     fixedTimeZone(timeZone),
+    async (_runId, mailIds) => {
+      opened.push(...mailIds);
+    },
   );
-  return { tool, asked, searched };
+  return { tool, asked, opened, searched };
 };
 
 const NO_THREAD: MailThreadRead = { kind: "thread", mails: [], account: "andy@gmail.com" };
@@ -132,12 +136,16 @@ describe("mail_read reads one whole mail thread for her", () => {
     const mails = Array.from({ length: 33 }, (_, index) =>
       mail(`m-${index}`, new Date(Date.UTC(2026, 10, 1, index)).toISOString()),
     );
-    const { tool } = reading({ kind: "thread", mails, account: "andy@gmail.com" });
+    const { tool, opened } = reading({ kind: "thread", mails, account: "andy@gmail.com" });
+    await tool.run(call({ query: "from:tanaka@example.com" }));
+    expect(opened).toEqual([]);
     const result = (await tool.run(call({ threadId: "thread-1" }))) as {
       omittedEarlier: number;
       mails: { id: string }[];
     };
     expect(result.omittedEarlier).toBe(3);
+    expect(opened).toHaveLength(30);
+    expect(opened).not.toContain("m-2");
     expect(result.mails).toHaveLength(30);
     expect(result.mails[0]?.id).toBe("m-3");
   });
@@ -148,9 +156,11 @@ describe("mail_read reads one whole mail thread for her", () => {
         status: kind,
       });
     expect(
-      await new ProductionMailRead(() => undefined, fixedTimeZone("UTC")).run(
-        call({ threadId: "t" }),
-      ),
+      await new ProductionMailRead(
+        () => undefined,
+        fixedTimeZone("UTC"),
+        async () => undefined,
+      ).run(call({ threadId: "t" })),
     ).toEqual({
       status: "unsupported",
     });

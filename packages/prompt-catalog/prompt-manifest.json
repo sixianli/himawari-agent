@@ -604,6 +604,11 @@
     "changedIn": "ADR 0285",
     "reason": "Always On 第 1 步：外来的事进主对话（内部的系统消息、最后写的话主人看不到），她用 tell_owner 开口并自己决定推不推"
   },
+  "inbox.events.owner-mail.again": {
+    "sha256": "f5cd8787a436f2673e0075932fbc27c6471f73c9940bdd4856b725c5f0ce25ec",
+    "changedIn": "ADR 0382",
+    "reason": "转来的信那一轮答成了用户别的问题（I-261223-bvaa 第 2 次）：写明这一轮只办列出的事，没读过的信再交回来时先打开读"
+  },
   "inbox.events.preface": {
     "sha256": "2c8da35ecb91f4ecade3654c6baea0c8e3542249a8d39a95f3d2c383bcc6a9ff",
     "changedIn": "ADR 0379",
@@ -615,9 +620,9 @@
     "reason": "手机在线、只是还没回结果时不再说设备不在线；晚到的读取结果送回对话接着回答用户"
   },
   "inbox.events.preface.owner-mail": {
-    "sha256": "18ccd19374cffebcc4243bbe485d7753830abb2266535238a9dd809faa8da570",
+    "sha256": "4e314c2a268339734b0b073225b6faf6a4d5b86164981a330c4b65899f03ae91",
     "changedIn": "ADR 0382",
-    "reason": "用户转来的信办完直接把结果写给用户看；别人来信的提醒放到最前面，不会被截掉"
+    "reason": "转来的信那一轮答成了用户别的问题（I-261223-bvaa 第 2 次）：写明这一轮只办列出的事，没读过的信再交回来时先打开读"
   },
   "inbox.events.preface.subthread-results": {
     "sha256": "0d06c42f51f8e2627b61ae1b8df5c0c89932c49e82ca26dca8a05e66dfb8bebe",

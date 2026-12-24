@@ -2912,6 +2912,7 @@ export async function startTenantRuntime(
         mailRead: new ProductionMailRead(
           () => readEveryMailbox(proactive, ownMailbox),
           ownerTimeZone,
+          async (runId, mailIds) => ownMailbox?.opened(runId, mailIds),
         ),
         mailSend: new ProductionMailSend(
           () => sendFromEveryMailbox(proactive, ownMailSending),
