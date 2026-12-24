@@ -107,19 +107,25 @@ function modelUsage(
 export class TrustedModelProviderAdapter implements ModelPort {
   private readonly dependencies: TrustedModelProviderAdapterDependencies;
   private readonly records: SecretResolutionRecord[] = [];
+  #descriptors: readonly ModelDescriptor[];
 
   constructor(dependencies: TrustedModelProviderAdapterDependencies) {
     this.dependencies = dependencies;
+    this.#descriptors = dependencies.descriptors;
+  }
+
+  replaceDescriptors(descriptors: readonly ModelDescriptor[]): void {
+    this.#descriptors = descriptors;
   }
 
   async listAvailable(): Promise<readonly ModelDescriptor[]> {
-    return structuredClone(this.dependencies.descriptors);
+    return structuredClone(this.#descriptors);
   }
 
   async *invoke(request: ModelInvocationRequest): AsyncIterable<ModelInvocationEvent> {
     request.signal?.throwIfAborted();
     assertMachineSecretFree(JSON.stringify(request));
-    const descriptor = this.dependencies.descriptors.find(({ ref }) => ref === request.modelRef);
+    const descriptor = this.#descriptors.find(({ ref }) => ref === request.modelRef);
     if (!descriptor) {
       throw new ApplicationPortError(
         PORT_ERROR_CODES.NOT_FOUND,

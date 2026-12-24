@@ -3,8 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { RuntimeToolDescriptor, RuntimeToolInvocation } from "@himawari-agent/application";
 import {
-  renderPrompt,
   CHAT_CAPABILITIES_SKILLS,
+  renderPrompt,
   TOOL_RESULT_SKILL_INVALID,
   TOOL_RESULT_SKILL_NO_COMMANDS,
   TOOL_RESULT_SKILL_UNKNOWN,
