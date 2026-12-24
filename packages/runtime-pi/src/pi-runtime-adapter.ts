@@ -104,6 +104,7 @@ import {
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_MATERIAL_RULES,
   CHAT_TURN_TIME,
+  CHAT_TURN_TIME_ZONE_UNKNOWN,
   OWNER_TELL,
   OWNER_TELL_DONE,
   OWNER_TELL_QUIET_RUN,
@@ -1078,6 +1079,15 @@ function localWeekday(occurredAt: string, timeZone: string): string {
   );
 }
 
+function turnTime(occurredAt: string, zone: OwnerTimeZoneReader): string {
+  const timeZone = zone.current();
+  const time = ownerLocalTimestamp(occurredAt, timeZone);
+  const weekday = localWeekday(occurredAt, timeZone);
+  return zone.known()
+    ? renderPrompt(CHAT_TURN_TIME, { timeZone, localTime: time, weekday })
+    : renderPrompt(CHAT_TURN_TIME_ZONE_UNKNOWN, { utcTime: time, weekday });
+}
+
 function environmentSending(systemPrompt: string, timeZone: string): RuntimeEnvironmentSending {
   return {
     timeZone,
@@ -1085,7 +1095,12 @@ function environmentSending(systemPrompt: string, timeZone: string): RuntimeEnvi
   };
 }
 
-function turnPrompt(projection: RuntimeProjection, timeZone: string, systemPrompt: string): string {
+function turnPrompt(
+  projection: RuntimeProjection,
+  zone: OwnerTimeZoneReader,
+  systemPrompt: string,
+): string {
+  const timeZone = zone.current();
   const { blocks: withoutEnvironment, environment } = splitRuntimeEnvironment(
     projection,
     environmentSending(systemPrompt, timeZone),
@@ -1101,11 +1116,7 @@ function turnPrompt(projection: RuntimeProjection, timeZone: string, systemPromp
   return [
     "<himawari-context>",
     ...(onlyChanged ? [] : [CHAT_TURN_CONTEXT_PREFACE.text]),
-    renderPrompt(CHAT_TURN_TIME, {
-      timeZone,
-      localTime: ownerLocalTimestamp(projection.prompt.occurredAt, timeZone),
-      weekday: localWeekday(projection.prompt.occurredAt, timeZone),
-    }),
+    turnTime(projection.prompt.occurredAt, zone),
     ...(snapshot ? [sentMaterial(snapshot, timeZone)] : []),
     ...material,
     ...(changes ? [sentMaterial(changes, timeZone)] : []),
@@ -2331,7 +2342,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const systemPrompt =
         bundle?.systemPrompt ??
         productSystemPrompt(projection.systemInstruction, descriptors.map(runToolDefinition));
-      const turn = turnPrompt(projection, timeZone, systemPrompt);
+      const turn = turnPrompt(projection, this.#dependencies.timeZone, systemPrompt);
       const head = frozenHead(
         systemPrompt,
         bundle

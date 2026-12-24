@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { rm } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -337,6 +337,11 @@ export interface DeviceDownload {
   readonly fileName: string;
 }
 
+export interface DeviceFileDownload extends Pick<DeviceDownload, "mediaType" | "fileName"> {
+  readonly filePath: string;
+  readonly sizeBytes: number;
+}
+
 export type DeviceConnectionAuthorizationStart =
   | { readonly kind: "browser"; readonly authorizationUrl: string }
   | { readonly kind: "client_required"; readonly redirectUri: string };
@@ -536,7 +541,7 @@ export interface DeviceApiRouteOptions {
   readonly exportArchive?: (input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly exportId: string;
-  }) => DeviceDownload | undefined;
+  }) => DeviceFileDownload | undefined;
   readonly readFile?: (input: {
     readonly authentication: GatewayAuthenticationContext;
     readonly fileId: string;
@@ -606,6 +611,31 @@ function presentVaultSnapshot(snapshot: Awaited<ReturnType<VaultService["snapsho
 function rawQuery(request: FastifyRequest): string {
   const index = request.url.indexOf("?");
   return index < 0 ? "" : request.url.slice(index + 1);
+}
+
+const WHOLE_NUMBER = /^(?:0|[1-9]\d{0,15})$/u;
+
+function dataExportRange(query: URLSearchParams): {
+  readonly exportId: string;
+  readonly offset: number;
+  readonly length: number | null;
+} | null {
+  const keys = [...query.keys()];
+  if (
+    new Set(keys).size !== keys.length ||
+    keys.some((key) => key !== "exportId" && key !== "offset" && key !== "length")
+  )
+    return null;
+  const exportId = query.get("exportId") ?? "";
+  const offset = query.get("offset") ?? "0";
+  const length = query.get("length");
+  if (
+    !DATA_EXPORT_ID_PATTERN.test(exportId) ||
+    !WHOLE_NUMBER.test(offset) ||
+    (length !== null && !WHOLE_NUMBER.test(length))
+  )
+    return null;
+  return { exportId, offset: Number(offset), length: length === null ? null : Number(length) };
 }
 
 function downloadDisposition(fileName: string): string {
@@ -1425,32 +1455,38 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         });
       });
 
-      const sendDownload = (reply: FastifyReply, download: DeviceDownload): FastifyReply =>
+      const downloadHeaders = (
+        reply: FastifyReply,
+        download: Pick<DeviceDownload, "fileName" | "mediaType">,
+      ): FastifyReply =>
         reply
           .code(200)
           .header("cache-control", "no-store")
           .header("referrer-policy", "no-referrer")
           .header("x-content-type-options", "nosniff")
           .header("content-disposition", downloadDisposition(download.fileName))
-          .type(download.mediaType)
-          .send(Buffer.from(download.bytes));
+          .type(download.mediaType);
+
+      const sendDownload = (reply: FastifyReply, download: DeviceDownload): FastifyReply =>
+        downloadHeaders(reply, download).send(Buffer.from(download.bytes));
 
       device.get("/data-export/archive", async (request, reply) => {
         const authenticated = await authenticate(request);
         const exportArchive = options.exportArchive ?? options.rejectNotAllowed();
-        const query = new URLSearchParams(rawQuery(request));
-        const exportId = query.get("exportId");
-        if (
-          [...query.keys()].some((key) => key !== "exportId") ||
-          query.getAll("exportId").length !== 1 ||
-          exportId === null ||
-          !DATA_EXPORT_ID_PATTERN.test(exportId)
-        )
-          return options.rejectBody(400);
-        const download = exportArchive({ authentication: authenticated.authentication, exportId });
+        const wanted = dataExportRange(new URLSearchParams(rawQuery(request)));
+        if (!wanted) return options.rejectBody(400);
+        const download = exportArchive({
+          authentication: authenticated.authentication,
+          exportId: wanted.exportId,
+        });
         if (!download)
           throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "Data export was not found");
-        return sendDownload(reply, download);
+        const { offset } = wanted;
+        const length = Math.min(wanted.length ?? download.sizeBytes, download.sizeBytes - offset);
+        if (length < 1) return options.rejectBody(400);
+        return downloadHeaders(reply, download)
+          .header("content-length", String(length))
+          .send(createReadStream(download.filePath, { start: offset, end: offset + length - 1 }));
       });
 
       device.get("/files/content/:fileId", async (request, reply) => {

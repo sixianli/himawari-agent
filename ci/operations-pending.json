@@ -11,7 +11,6 @@
     "proactive.pause": "手机“暂停系统主动提醒”专用的收紧类型（第 11 批）：调用方是 iPhone 原生 App 的设置页，网页仍用 proactive.settings.set（缺：调用方）。检查现在也扫 clients/apple 里的 Swift 调用方；这一项留在名单里是因为 iPhone 设置页还没有接上它",
     "search.ask.read": "iOS 搜索页问答（第 06 屏）：处理程序已实现并有测试（字面匹配，不调模型，答案取最匹配的记忆或对话摘要，附来源和时间；没提问时返回建议问题），经设备接口 POST /api/device/v1/gateway 调；调用方是 iOS 原生搜索页，由今天页线程做（缺：调用方）。check:operations 现在也扫 clients/apple 里的 Swift 调用方，iOS 搜索页接上后自动要求移出名单",
     "capability.reactivate": "iPhone 只留一个主对话（2026-11-24 iPhone 新清单），“它会的本事”页随旧设置页一起删掉，网页也没有页面（缺：调用方）。后端和测试留着；新版“她的页面”要用时再接，是否删除这个操作由 Andy 另行决定",
-    "data.export.cancel": "iPhone 的导出页（DataExportStore.swift）能开始导出、看进度、下载，还没有“取消”按钮（缺：调用方）。加上按钮后移出名单",
     "login.devices.read": "登录设备列表、退出一台、退出其他所有：App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
     "login.device.revoke": "登录设备列表、退出一台、退出其他所有：App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
     "login.devices.revoke_others": "登录设备列表、退出一台、退出其他所有：App 没有页面，但在对话里让 Himawari 改设置（ADR 0315 settings_change，packages/gateway-contracts/src/chat-settings.ts）会走它们，有生产用途，保留（缺：App 调用方）",
