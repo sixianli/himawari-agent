@@ -192,6 +192,7 @@ class Chromium {
   most = 0;
   silent = 0;
   detached = 0;
+  clips = [];
 
   async newCDPSession() {
     return this;
@@ -211,6 +212,7 @@ class Chromium {
       this.silent -= 1;
       return new Promise(() => undefined);
     }
+    this.clips.push(sent.clip);
     this.taking += 1;
     this.most = Math.max(this.most, this.taking);
     await pause(20);
@@ -226,7 +228,7 @@ class Page extends EventEmitter {
 }
 
 describe("[I-261218-m2at] pictures of one page are taken one at a time", () => {
-  const wanted = { format: "jpeg", quality: 60, width: 1206, height: 1656 };
+  const wanted = { format: "jpeg", quality: 60 };
   const shaped = (shape) => {
     const chromium = new Chromium();
     return { chromium, page: new Page(), shapes: new Shapes(chromium, shape, { phone: "phone" }) };
@@ -241,6 +243,15 @@ describe("[I-261218-m2at] pictures of one page are taken one at a time", () => {
         shapes.picture(page, { format: "png", timeout: 1_000 }),
       ]);
       expect(chromium.most).toBe(1);
+    }
+  });
+
+  it("[I-261224-hrhi] leaves the page's size alone for the owner's picture and for drawing it anew, because Chromium loses track of whose finger it is when a picture resizes the page", async () => {
+    for (const shape of [PHONE, { width: 1280, height: 720, scale: 2, mobile: false }]) {
+      const { chromium, page, shapes } = shaped(shape);
+      await shapes.sharp(page, chromium, wanted);
+      await shapes.redraw(page, chromium);
+      expect(chromium.clips).toEqual([undefined, undefined]);
     }
   });
 
@@ -289,7 +300,7 @@ describe("[I-261218-m2at] pictures of one page are taken one at a time", () => {
 });
 
 describe("[I-261224-ugnp] a picture Chromium never answers", () => {
-  const wanted = { format: "jpeg", quality: 60, width: 1206, height: 1656 };
+  const wanted = { format: "jpeg", quality: 60 };
   const silentOnce = () => {
     const chromium = new Chromium();
     chromium.silent = 1;

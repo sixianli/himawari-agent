@@ -82,4 +82,23 @@ struct TranscriptStackTests {
         #expect(stack.differs(100, from: "a"))
         #expect(stack.height(of: "a") == 100)
     }
+
+    @Test func whatAnotherRowDrewInTheSameCellNeverChangesThisRowsHeight() {
+        let stack = stack([("answer", 640), ("question", 60)])
+        #expect(stack.correction(for: "question", drawn: DrawnRow(id: "answer", height: 640)) == nil)
+        #expect(stack.correction(for: "question", drawn: nil) == nil)
+    }
+
+    @Test func aRowGetsTheHeightItDrewOnlyWhenThatIsNotTheHeightItHas() {
+        let stack = stack([("answer", 284)])
+        #expect(stack.correction(for: "answer", drawn: DrawnRow(id: "answer", height: 284)) == nil)
+        #expect(stack.correction(for: "answer", drawn: DrawnRow(id: "answer", height: 284.3)) == nil)
+        #expect(stack.correction(for: "answer", drawn: DrawnRow(id: "answer", height: 624)) == 624)
+    }
+
+    @Test func drawnHeightsLandOnWholePixels() {
+        #expect(CGFloat(56.0).roundedUp(to: 3) == 56)
+        #expect(abs(CGFloat(56.1).roundedUp(to: 3) - 56 - CGFloat(1) / 3) < 0.0001)
+        #expect(CGFloat(56.1).roundedUp(to: 0) == 56.1)
+    }
 }

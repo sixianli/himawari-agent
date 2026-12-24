@@ -59,6 +59,17 @@ final class AvatarScene {
         faceSide = max(128, min(256, pixels * 3 / 2))
         symbolSide = Self.symbolSide(pixels: pixels)
         shadowSide = max(256, min(512, pixels * 4))
+        Self.committing(build)
+    }
+
+    private static func committing(_ changes: () -> Void) {
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0
+        changes()
+        SCNTransaction.commit()
+    }
+
+    private func build() {
         scene.background.contents = nil
         scene.lightingEnvironment.contents = Self.environment()
         scene.lightingEnvironment.intensity = 0.35
@@ -489,6 +500,10 @@ final class AvatarScene {
     }
 
     func apply(_ pose: AvatarPose) {
+        Self.committing { move(to: pose) }
+    }
+
+    private func move(to pose: AvatarPose) {
         root.simdPosition = SIMD3(0, Float(pose.rootY), 0)
         root.simdEulerAngles = SIMD3(Float(pose.rootRotation.x), Float(pose.rootRotation.y), 0)
         let kept = 1 - pose.bodyShrink

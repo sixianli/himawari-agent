@@ -20,6 +20,7 @@ interface Part {
 }
 
 const EYE = "example/quick-eye";
+const ALWAYS_THINKS = "claude-2/claude-sonnet-5-5";
 const FIRST = new Uint8Array([0xff, 0xd8, 0xff, 1]);
 const NEWEST = new Uint8Array([0xff, 0xd8, 0xff, 2]);
 const servers: Server[] = [];
@@ -96,15 +97,15 @@ function answers(
   };
 }
 
-async function eye(baseUrl: string, timeoutMs = 5_000) {
+async function eye(baseUrl: string, timeoutMs = 5_000, name = EYE) {
   const models = new ConfiguredPiModelBindingPort({
     descriptors: [
       {
-        ref: EYE,
+        ref: name,
         routingClass: "primary",
         priority: 1,
         provider: "magpie",
-        model: EYE,
+        model: name,
         version: "v1",
         name: "eye",
         api: "openai-completions",
@@ -125,7 +126,7 @@ async function eye(baseUrl: string, timeoutMs = 5_000) {
   opened.push(models);
   return new PiPictureGlance({
     egress: testModelEgress(),
-    model: boundPictureModel(await models.resolve(EYE)),
+    model: boundPictureModel(await models.resolve(name)),
     prompt: PICTURE_EYE.text,
     maxOutputTokens: 200,
     timeoutMs,
@@ -182,6 +183,17 @@ describe("the eye looks at what the phone shows", () => {
       max_tokens: 200,
       thinking: { type: "disabled" },
     });
+  });
+
+  it("[ADR-0396] gives an eye that cannot stop thinking its least effort, and room to think before the answer", async () => {
+    const server = await listening(answers("好。"));
+
+    await (await eye(server.baseUrl, 5_000, ALWAYS_THINKS)).look(ASKED, forever());
+
+    const [body] = server.seen;
+    expect(body?.["thinking"]).toMatchObject({ type: "adaptive" });
+    expect(body?.["output_config"]).toMatchObject({ effort: "low" });
+    expect(body?.["max_tokens"]).toBeGreaterThanOrEqual(4_000);
   });
 
   it("has its words listed for the developer pages and known as our own when sensitive text is masked", () => {

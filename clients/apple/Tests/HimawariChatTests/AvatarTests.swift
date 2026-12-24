@@ -212,6 +212,25 @@ struct AvatarTests {
         #expect(AvatarMotion(mood: .thinking, seed: 7).settled().errand == nil)
     }
 
+    private func unfinished(_ node: SCNNode) -> Int {
+        let shown = node.presentation
+        let gaps = [shown.simdPosition - node.simdPosition, shown.simdScale - node.simdScale]
+        let finished = gaps.allSatisfy { ($0 * $0).sum() < 1e-8 } && shown.isHidden == node.isHidden
+        return (finished ? 0 : 1) + node.childNodes.map(unfinished).reduce(0, +)
+    }
+
+    @Test func everyMoveIsFinishedBeforeItReturnsSoSceneKitNeverFinishesItOnAnotherThread() {
+        let scene = AvatarScene(pixels: 108)
+        #expect(unfinished(scene.scene.rootNode) == 0, "building the flower left changes for another thread to finish")
+        for mood in AvatarMood.allCases {
+            let motion = AvatarMotion(mood: mood, seed: 7)
+            for _ in 0 ..< 6 {
+                scene.apply(motion.step(0.2))
+                #expect(unfinished(scene.scene.rootNode) == 0, "moving the flower (\(mood)) left changes for another thread to finish")
+            }
+        }
+    }
+
     private func drawn(_ node: SCNNode) -> (nodes: Int, triangles: Int) {
         guard !node.isHidden else { return (0, 0) }
         let own = node.geometry.map { shape in (1, shape.elements.map(\.primitiveCount).reduce(0, +)) } ?? (0, 0)
