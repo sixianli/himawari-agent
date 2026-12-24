@@ -72,6 +72,62 @@ final class BackgroundWorkTests: XCTestCase {
         app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
     }
 
+    func testHimawarisOwnWorkSaysWhatItIsBasedOnAndStopsFromItsPage() {
+        let app = DemoApp.launch("next-8-background-own")
+        let himawari = SourceText.zh(module, "background.startedBy.himawari")
+        let owner = SourceText.zh(module, "background.startedBy.owner")
+        let own = row("看航班改了影响什么", in: app)
+        XCTAssertTrue(own.waitForExistence(timeout: 10), "Himawari's own work is not listed")
+        XCTAssertTrue(own.label.contains(himawari), "the row does not say Himawari thought of it: \(own.label)")
+        attachScreenshot("background-own-list", app: app)
+        own.tap()
+        let origin = app.descendants(matching: .any)["subthread.origin"].firstMatch
+        XCTAssertTrue(origin.waitForExistence(timeout: 5), "the page does not say what the work is based on")
+        XCTAssertTrue(origin.label.contains("航空公司来信说航班改到 21:40 到"), "the page shows another basis: \(origin.label)")
+        XCTAssertFalse(app.descendants(matching: .any)["subthread.outcome"].exists, "unfinished work already says whether the owner was told")
+        let stop = app.buttons["subthread.stop"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(stop, in: app), "Himawari's own work has no stop button on its page")
+        attachScreenshot("background-own-page", app: app)
+        stop.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !stop.exists }, "the stop button stayed after stopping")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { self.row("看航班改了影响什么", in: app).label.contains(SourceText.zh(self.module, "background.tag.stopped")) }, "the stopped work does not show stopped in the list")
+        XCTAssertFalse(row("看航班改了影响什么", in: app).label.contains("正在写给酒店的信"), "the stopped work still says it is writing")
+        attachScreenshot("background-own-stopped", app: app)
+        let asked = row("比较三家宠物保险", in: app)
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(asked, in: app), "the owner's own request is not listed")
+        XCTAssertTrue(asked.label.contains(owner), "the owner's own request is not marked as theirs: \(asked.label)")
+        XCTAssertFalse(asked.label.contains(himawari), "the owner's own request is marked as Himawari's idea")
+        attachScreenshot("background-asked-row", app: app)
+    }
+
+    func testFinishedOwnWorkSaysWhetherTheOwnerWasToldAndWhyNot() {
+        let app = DemoApp.launch("next-8-background-own")
+        let outcome = app.descendants(matching: .any)["subthread.outcome"].firstMatch
+        let quiet = row("看停电通知影响什么", in: app)
+        XCTAssertTrue(quiet.waitForExistence(timeout: 10), "the quiet work is not listed")
+        quiet.tap()
+        XCTAssertTrue(outcome.waitForExistence(timeout: 5), "the page does not say the owner was not told")
+        attachScreenshot("background-own-quiet-page", app: app)
+        XCTAssertTrue(outcome.label.contains(SourceText.zh(module, "background.own.keptQuiet")), "wrong outcome: \(outcome.label)")
+        XCTAssertTrue(outcome.label.contains("没影响"), "the reason for keeping quiet is missing: \(outcome.label)")
+        XCTAssertFalse(app.buttons["subthread.stop"].exists, "finished work can still be stopped")
+        app.navigationBars.buttons.firstMatch.tap()
+        let told = row("看签证材料还差什么", in: app)
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(told, in: app), "could not go back to the list")
+        told.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { outcome.exists && outcome.label.contains(SourceText.zh(self.module, "background.own.told")) }, "the page does not say the owner was told in the chat")
+        attachScreenshot("background-own-told-page", app: app)
+        app.navigationBars.buttons.firstMatch.tap()
+        let asked = row("比较三家宠物保险", in: app)
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(asked, in: app), "the owner's own request is not listed")
+        asked.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["subthread.crumbs"].firstMatch.waitForExistence(timeout: 5), "the owner's request did not open")
+        attachScreenshot("background-asked-page", app: app)
+        XCTAssertFalse(app.descendants(matching: .any)["subthread.origin"].exists, "the owner's own request claims to be Himawari's idea")
+        XCTAssertFalse(outcome.exists, "the owner's own request says whether they were told")
+    }
+
     func testTheExchangesOpenAndClose() {
         let titles = SourceText.zh(module, keysStartingWith: "background.exchange.")
         XCTAssertFalse(titles.isEmpty, "no background.exchange.* strings in \(module)")

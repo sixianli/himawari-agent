@@ -124,6 +124,8 @@ enum DemoScene: String, CaseIterable {
     case backgroundSubthread = "next-8-background-subthread"
     case backgroundExchanges = "next-8-background-exchanges"
     case backgroundQuiet = "next-8-background-quiet"
+    case backgroundOwn = "next-8-background-own"
+    case backgroundOwnQuiet = "next-8-background-own-quiet"
     case taskRounds = "next-8-tasks"
     case taskRoundSplit = "next-8-tasks-round-split"
     case taskRoundPlain = "next-8-tasks-round-plain"
@@ -379,7 +381,13 @@ struct DemoSceneView: View {
         case .backgroundNone:
             chat(DemoChatFixtures.backgroundWork(empty: true))
         case .backgroundSheet:
-            DemoBackgroundSheet()
+            DemoBackgroundSheet(state: DemoChatFixtures.backgroundWork())
+        case .backgroundOwn:
+            DemoBackgroundSheet(state: DemoChatFixtures.ownBackgroundWork())
+        case .backgroundOwnQuiet:
+            NavigationStack {
+                SubthreadPage(store: .demo(DemoChatFixtures.ownBackgroundWork()), subthreadId: DemoChatFixtures.backgroundOwnQuietId)
+            }
         case .backgroundSubthread:
             subthread(DemoChatFixtures.backgroundFlightsId, opensExchanges: false)
         case .backgroundExchanges:
@@ -793,11 +801,15 @@ struct ListenDemoScene: View {
 }
 
 private struct DemoBackgroundSheet: View {
-    @State private var store = ChatStore.demo(DemoChatFixtures.backgroundWork())
+    @State private var store: ChatStore
+
+    init(state: DemoChatState) {
+        _store = State(initialValue: ChatStore.demo(state))
+    }
 
     var body: some View {
         let store = store
-        BackgroundWorkSheet(store: store, threadId: "thread-main") {}
+        BackgroundWorkSheet(store: store, threadId: "thread-main", now: { DemoChatFixtures.now }) {}
             .environment(\.chatStopBackground, { threadId, matter in
                 store.demoStopBackground(threadId, matter: matter)
             })
