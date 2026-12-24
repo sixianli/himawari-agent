@@ -28,6 +28,7 @@ import {
   ProductThreadGatewayAdapter,
   ReadOnlyDeviceActionAuthorization,
   RecentAuthenticationGuard,
+  RunAccountReader,
   ThreadCommandService,
   ThreadDeletionCoordinationService,
   ThreadExecutionProjection,
@@ -396,6 +397,13 @@ export async function harness(
     protector,
     ...(options.live ? { live: options.live } : {}),
   });
+  const accounts = new RunAccountReader({
+    ownerId,
+    agentId,
+    trace: repository.traceStore(),
+    payloads: repository.payloadStore(ownerId, agentId),
+    protector,
+  });
   const threadGateway = new AgentThreadGatewayService({
     access: new ProductionThreadGatewayAccessPolicy({ ownerId, agentId, sessions }),
     ...(() => {
@@ -421,6 +429,7 @@ export async function harness(
             }
           : {}),
         waitForEvents: async () => new Promise((resolve) => setTimeout(resolve, 20)),
+        saidWords: async (runId) => (await accounts.read(runId)).answered,
         ...(options.live ? { live: options.live } : {}),
         ...(options.messageFiles ? { messageFiles: options.messageFiles({ repository }) } : {}),
         ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
@@ -791,10 +800,12 @@ export async function harness(
           configuration: {
             ownerId,
             agentId,
-            modelDescriptors: models.catalog.map((entry) => ({
-              ref: entry.ref,
-              role: entry.ref === models.primaryRef ? "primary" : "specialist",
-            })) as unknown as Parameters<
+            modelDescriptors: models.catalog
+              .toSorted(
+                (one, other) =>
+                  Number(other.ref === models.primaryRef) - Number(one.ref === models.primaryRef),
+              )
+              .map(({ ref }) => ({ ref, role: "primary" })) as unknown as Parameters<
               typeof deviceChatModels
             >[0]["configuration"]["modelDescriptors"],
           },

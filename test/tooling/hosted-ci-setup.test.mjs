@@ -1158,3 +1158,48 @@ describe("示例场景截图工作流", () => {
     expect(steps.findIndex((step) => step.with?.name === "apple-screens")).toBeGreaterThan(shots);
   });
 });
+
+describe("能手动触发的检查", () => {
+  const folder = path.join(repositoryRoot, ".github/workflows");
+  const manual = Object.fromEntries(
+    readdirSync(folder)
+      .filter((name) => /\.ya?ml$/u.test(name))
+      .map((name) => [name, parse(readFileSync(path.join(folder, name), "utf8"))])
+      .filter(([, workflow]) => Object.hasOwn(workflow.on ?? {}, "workflow_dispatch")),
+  );
+  const missingBase = (workflows) =>
+    Object.entries(workflows).flatMap(([name, workflow]) =>
+      Object.entries(workflow.jobs).flatMap(([id, job]) =>
+        (job.steps ?? []).flatMap((step) =>
+          [
+            ...String(step.run ?? "").matchAll(
+              /scripts\/ci\/(?:run|quality|required)\.mjs [^\n]*?--base "([^"]*)"/gu,
+            ),
+          ]
+            .filter(([, base]) => {
+              if (base === "$GITHUB_SHA") return false;
+              const named = /^\$([A-Z_]+)$/u.exec(base)?.[1];
+              const value = { ...workflow.env, ...job.env, ...step.env }[named] ?? "";
+              return !(
+                value.includes("inputs.base_sha") && workflow.on.workflow_dispatch?.inputs?.base_sha
+              );
+            })
+            .map(() => `${name} ${id}`),
+        ),
+      ),
+    );
+  it("都说得出和哪个提交比，不会一触发就停在 CI_COMMIT_ID_REQUIRED（事故 I-261222-nwqv）", () => {
+    expect(Object.keys(manual)).toEqual(
+      expect.arrayContaining(["ci.yml", "quality.yml", "release-acceptance.yml"]),
+    );
+    expect(missingBase(manual)).toEqual([]);
+  });
+  it("把起点改回空的就拦下", () => {
+    const broken = structuredClone(manual["release-acceptance.yml"]);
+    const build = broken.jobs.run.steps.find((step) => step.run?.includes("scripts/ci/run.mjs"));
+    build.run = build.run.replace('--base "$GITHUB_SHA"', '--base ""');
+    expect(missingBase({ "release-acceptance.yml": broken })).toEqual([
+      "release-acceptance.yml run",
+    ]);
+  });
+});

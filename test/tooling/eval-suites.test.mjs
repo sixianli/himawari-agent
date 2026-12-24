@@ -198,6 +198,20 @@ describe("suite manifests", () => {
     expect(codes(errors).sort()).toEqual(["EVAL_SUITE_QUESTIONS", "EVAL_SUITE_WATCH"]);
   });
 
+  it("[I-261224-0ayh] REVERSE: rejects two question lists taken from one file", () => {
+    const file = "evals/recall/questions.json";
+    const questions = [
+      { file, list: "asked", id: "id" },
+      { file, list: "answered", id: "id" },
+    ];
+    const text = JSON.stringify({ asked: [{ id: "a" }], answered: [{ id: "b" }] });
+    const { errors } = readSuites(
+      fixture({ suites: { recall: suite({ questions }) }, files: { [file]: text } }),
+    );
+    expect(codes(errors)).toEqual(["EVAL_SUITE_QUESTIONS"]);
+    expect(errors[0]).toContain("写了两次");
+  });
+
   it("requires a budget for model suites and none for free suites", () => {
     const { errors } = readSuites(
       fixture({

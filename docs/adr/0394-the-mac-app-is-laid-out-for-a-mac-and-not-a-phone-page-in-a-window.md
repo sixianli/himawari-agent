@@ -6,7 +6,7 @@ approved_version: "9e5135b30144"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrN43sGVD3as8NsKdn9PjU9Z"
 approved_at: "2026-12-23T06:22:10Z"
 approved_choice: "同意,扩展先用拖的"
-implementation: in_progress
+implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0258-each-apple-device-plays-to-its-strength.md"

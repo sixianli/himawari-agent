@@ -11,7 +11,7 @@ superseded_by: ""
 amends: ""
 date: "2026-12-23"
 implementation: not_started
-covers: "clients/apple/Sources/HimawariMacUI/MacSettingsView.swift, clients/apple/Sources/HimawariMacUI/MacSettingsStore.swift, clients/apple/Sources/HimawariCore/MacAccess.swift"
+covers: "clients/apple/Sources/HimawariMacUI/MacAccessSettingsPage.swift, clients/apple/Sources/HimawariMacUI/MacSettingsStore.swift, clients/apple/Sources/HimawariCore/MacAccess.swift, clients/apple/Sources/HimawariCore/MacSoftware/**, clients/apple/mac-driver/pin.json"
 verified_at: "e6ef55b3"
 ---
 
@@ -126,7 +126,7 @@ flowchart TD
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 没做 | 还差：先走已接的应用和网页，再走软件自己的接口和快捷指令，最后才动软件。上线顺序第 4 步，由照这份方案写代码的线程做 | 2027-01-06 |
-| 2 | 没做 | 还差：在后台点按和填字、你在用同一个软件时先等着。第 1 步试通，第 2 步接上；借用屏幕单独问在第 3 步，由照这份方案写代码的线程做 | 2027-01-06 |
+| 2 | 没做 | 第 1 步已在 GitHub 的 Mac 上试通：后台填字、按键、点按钮、存盘都成，按菜单前先等你停手 3 秒（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)）。还差：第 2 步接到真的办事里、你在用同一个软件时先等着；借用屏幕单独问在第 3 步，由照这份方案写代码的线程做 | 2027-01-06 |
 | 3 | 没做 | 还差：你一碰那个窗口就停手、不看也不动。第 3 步，由照这份方案写代码的线程做 | 2027-01-06 |
 | 4 | 没做 | 还差：窗口的边和标签、菜单栏和右边栏的停、手机上的画面。第 3 步，由照这份方案写代码的线程做 | 2027-01-06 |
 | 5 | 没做 | 还差：每个软件第一次用先问、清单真正接上、Mac App 里的核对程序。第 2 步，由照这份方案写代码的线程做 | 2027-01-06 |
@@ -136,9 +136,9 @@ flowchart TD
 | 9 | 没做 | 还差：改之前留一份、能放回去。第 2 步，由照这份方案写代码的线程做 | 2027-01-06 |
 | 10 | 没做 | 还差：睡着、锁着、没连上时照实说并记下，解锁后接着办。第 4 步，由照这份方案写代码的线程做 | 2027-01-06 |
 | 11 | 没做 | 还差：软件里读到的字当外人写的。第 2 步，由照这份方案写代码的线程做 | 2027-01-06 |
-| 12 | 没做 | 还差：装进固定版本的引擎、核对校验和、关掉使用统计、用完就退出。第 1 步，由照这份方案写代码的线程做 | 2027-01-06 |
+| 12 | 没做 | 第 1 步已把固定版本的引擎装进正式版，编译时核对校验和，关掉使用统计，停了就退出（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)）。还差：第 2 步接上，办事要用时才启动、做完就退出，由照这份方案写代码的线程做 | 2027-01-06 |
 | 13 | 没做 | 还差：两件事都要用 Mac 软件时排队。第 2 步，由照这份方案写代码的线程做 | 2027-01-06 |
-| 14 | 没做 | 还差：按软件一个个要系统权限、看画面的权限用到才要。第 1 步，在你的 Mac 上试过再往下做，由照这份方案写代码的线程做 | 2027-01-06 |
+| 14 | 没做 | 第 1 步的试通程序已按软件一个个查、一个个要（[PR 1684](https://github.com/sixianli/himawari-agent/pull/1684)）。还差：在你的 Mac 上试按软件给时行不行，再在第 2 步接上；看画面的权限用到才要，由照这份方案写代码的线程做 | 2027-01-06 |
 
 <a id="clicks"></a>
 

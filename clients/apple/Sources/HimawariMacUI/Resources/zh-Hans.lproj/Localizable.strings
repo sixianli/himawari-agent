@@ -106,3 +106,11 @@
 "guide.chrome.done" = "装好了";
 "guide.chrome.done.detail" = "Chrome 开着时，Himawari 会用你登录好的账号办事。以后跟着 App 自动更新。";
 "guide.chrome.finish" = "完成";
+"trial.title" = "Himawari 试用";
+"trial.ready" = "Himawari 会在文本编辑里写字、在计算器里按按钮。点“开始”，然后一直在这里打字，直到写着做完了。";
+"trial.waiting" = "等你允许 Himawari 控制“%@”";
+"trial.working" = "正在用“%@”，你继续在这里打字";
+"trial.pause" = "要在“%@”里存盘了，停手几秒";
+"trial.done" = "做完了，结果已经记下。可以关掉这个窗口";
+"trial.typeHere" = "在这里打字";
+"trial.start" = "开始";

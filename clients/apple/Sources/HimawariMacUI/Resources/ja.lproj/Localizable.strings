@@ -106,3 +106,11 @@
 "guide.chrome.done" = "追加できました";
 "guide.chrome.done.detail" = "Chrome が開いている間、Himawari はログイン済みのアカウントで作業します。以後は App と一緒に自動で更新されます。";
 "guide.chrome.finish" = "完了";
+"trial.title" = "Himawari の試用";
+"trial.ready" = "Himawari がテキストエディットに入力し、計算機のボタンを押します。「開始」をクリックして、完了と表示されるまでここに入力し続けてください。";
+"trial.waiting" = "Himawari による「%@」の操作の許可を待っています";
+"trial.working" = "「%@」を操作中です。ここに入力を続けてください";
+"trial.pause" = "「%@」で保存します。数秒間、入力を止めてください";
+"trial.done" = "完了しました。結果は記録しました。このウインドウは閉じてかまいません";
+"trial.typeHere" = "ここに入力";
+"trial.start" = "開始";

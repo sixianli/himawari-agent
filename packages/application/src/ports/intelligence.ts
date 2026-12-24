@@ -75,10 +75,9 @@ export interface ModelDescriptor {
   readonly disclosure: ModelDisclosure;
   readonly capabilities: readonly string[];
   readonly secretRequirement: ModelSecretRequirement | null;
-  readonly providerRouting?: ModelProviderRouting;
 }
 
-export type ModelRoutingClass = "primary" | "specialist" | "local" | "fallback";
+export type ModelRoutingClass = "primary" | "local" | "fallback";
 
 export type ModelDisclosure = "local_only" | "trusted_remote" | "external_remote";
 
@@ -86,11 +85,6 @@ export interface ModelSecretRequirement {
   readonly secretRef: string;
   readonly secretVersion: string;
   readonly purpose: string;
-}
-
-export interface ModelProviderRouting {
-  readonly order: readonly string[];
-  readonly sort: "cost";
 }
 
 export interface ModelInvocationRequest {
@@ -295,7 +289,6 @@ export type RuntimeEvent =
       readonly runId: RunId;
       readonly errorCode: string;
       readonly causeCode?: string;
-      readonly stoppedAnswerRef?: PayloadRef;
       readonly occurredAt: string;
     };
 
@@ -463,7 +456,15 @@ export type RuntimeToolDescriptor =
   | RuntimeBuiltinReadDescriptor
   | RuntimeBuiltinCodingDescriptor
   | RuntimeToolResultRecallDescriptor
-  | RuntimeToolSearchDescriptor;
+  | RuntimeToolSearchDescriptor
+  | RuntimeOwnerTellDescriptor;
+
+export interface RuntimeOwnerTellDescriptor {
+  readonly definition: "owner-tell";
+  readonly name: "user_tell";
+  readonly capabilityRef: string;
+  readonly capabilityHandleRef: null;
+}
 
 export interface RuntimeToolSearchDescriptor {
   readonly definition: "tool-search";
@@ -609,6 +610,10 @@ export interface RuntimeToolPort {
   preflight(invocation: RuntimeToolInvocation): Promise<RuntimeToolPreflightDecision>;
   execute(
     invocation: RuntimeToolInvocation,
-    options?: { readonly signal?: AbortSignal; readonly webHistory?: RuntimeWebHistory },
+    options?: {
+      readonly signal?: AbortSignal;
+      readonly tellFirst?: boolean;
+      readonly webHistory?: RuntimeWebHistory;
+    },
   ): Promise<RuntimeToolExecutionResult>;
 }
