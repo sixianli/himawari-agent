@@ -22,7 +22,7 @@ describe("[ADR-0382] the tables behind Himawari's own mailbox", () => {
       database.exec(`
         INSERT INTO owners (id, revision) VALUES ('owner-mail', 0);
         INSERT INTO agents (id, owner_id, revision) VALUES ('agent-mail', 'owner-mail', 0);
-        INSERT INTO own_mail_addresses VALUES
+        INSERT INTO own_mail_addresses (address, owner_id, agent_id, site, closed_at, created_at) VALUES
           ('himawari@mail.example', 'owner-mail', 'agent-mail', NULL, NULL, '${NOW}');
         INSERT INTO own_mail_pauses VALUES ('owner-mail', 'agent-mail', '${NOW}');
         INSERT INTO own_mail_names VALUES ('owner-mail', 'agent-mail', 'Andy', '${NOW}');
