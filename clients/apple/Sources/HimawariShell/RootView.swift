@@ -109,6 +109,7 @@ struct MainShell: View {
     @State private var herListenOpen = false
     @State private var herOpensDevices = false
     @State private var herOpensMemoryBatch: [String]?
+    @State private var herOpensDataExport = false
     @State private var herOpensModels = false
     @State private var herOpensDoneActions = false
     @State private var herHighlightsDevice: String?
@@ -188,6 +189,12 @@ struct MainShell: View {
             herOpensDevices = true
             herOpen = true
         }
+        .onChange(of: NotificationRouter.shared.dataExportRequested, initial: true) { _, requested in
+            guard requested else { return }
+            NotificationRouter.shared.dataExportRequested = false
+            herOpensDataExport = true
+            herOpen = true
+        }
         .agentGrantPrompt(
             api: model.api,
             confirmKey: model.confirmKey,
@@ -233,6 +240,7 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
+            opensDataExport: herOpensDataExport,
             opensModels: herOpensModels,
             opensDoneActions: herOpensDoneActions,
             threadId: fixedThreadId ?? lookup.threadId
@@ -274,6 +282,7 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
+            opensDataExport: herOpensDataExport,
             opensModels: herOpensModels,
             opensDoneActions: herOpensDoneActions,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
@@ -286,6 +295,7 @@ struct MainShell: View {
             herOpensDevices = false
             herHighlightsDevice = nil
             herOpensMemoryBatch = nil
+            herOpensDataExport = false
             herOpensModels = false
             herOpensDoneActions = false
         }

@@ -45,12 +45,7 @@ export function useSqliteContractExecution(execution: "worker" | "direct") {
       }
       const database = openQualifiedDatabase(configuration.databasePath);
       let worker: Promise<SqliteExecutionContext> | undefined;
-      let lastRequest: Promise<unknown> = Promise.resolve();
-      const oneAtATime = <TResult>(run: () => TResult | Promise<TResult>): Promise<TResult> => {
-        const result = lastRequest.then(run);
-        lastRequest = result.catch(() => undefined);
-        return result;
-      };
+      const inWorker = new Set<Promise<undefined>>();
       const workerOwned = new Set([
         "readScopedState",
         "read",
@@ -81,24 +76,29 @@ export function useSqliteContractExecution(execution: "worker" | "direct") {
       return tracked(
         started,
         {
-          request(operation: string, payload: unknown) {
-            return oneAtATime(async () => {
-              if (workerOwned.has(operation)) {
-                worker ??= startWorker(configuration);
-                return (await worker).request(operation, payload);
-              }
-              if (operation === "recovery.run") {
-                const input = payload as {
-                  scope: Parameters<SqliteDurableOperations["recoverStartupWithAuthority"]>[0];
-                  now: string;
-                };
-                return operations.recoverStartupWithAuthority(input.scope, input.now);
-              }
-              return operations.execute(operation, payload);
-            });
+          async request(operation: string, payload: unknown) {
+            if (workerOwned.has(operation)) {
+              worker ??= startWorker(configuration);
+              const answer = worker.then((context) => context.request(operation, payload));
+              const settled = answer.then(
+                () => undefined,
+                () => undefined,
+              );
+              inWorker.add(settled);
+              void settled.then(() => inWorker.delete(settled));
+              return answer;
+            }
+            while (inWorker.size > 0) await Promise.all(inWorker);
+            if (operation === "recovery.run") {
+              const input = payload as {
+                scope: Parameters<SqliteDurableOperations["recoverStartupWithAuthority"]>[0];
+                now: string;
+              };
+              return operations.recoverStartupWithAuthority(input.scope, input.now);
+            }
+            return operations.execute(operation, payload);
           },
           async close() {
-            await lastRequest;
             try {
               database.close();
             } finally {

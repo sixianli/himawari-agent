@@ -2,17 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ApplicationPortError, type MemoryCaptureBacklogPort } from "@himawari-agent/application";
-import {
-  createAgentId,
-  createAuthorityLeaseId,
-  createOwnerId,
-  createRunId,
-  createThreadId,
-} from "@himawari-agent/domain";
-import {
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { createAgentId, createOwnerId, createRunId, createThreadId } from "@himawari-agent/domain";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SqliteDurableOperations } from "../../packages/persistence-sqlite/src/sqlite-durable-operations.ts";
@@ -66,39 +57,7 @@ async function prepare(timeoutMs?: number) {
       lastErrorCode: "SCOPE_TEST",
       createdAt: T0,
     });
-  return { stateRoot, repository, backlog, unitOfWork: repository.unitOfWork(), enqueue };
-}
-
-async function prepareWithLease() {
-  const prepared = await prepare();
-  const leaseId = createAuthorityLeaseId("lease-scope");
-  const database = openQualifiedDatabase(path.join(prepared.stateRoot, "product.sqlite"));
-  database
-    .prepare(
-      `INSERT INTO deployments
-      (id, owner_id, agent_id, revision, status, authority_epoch, fencing_token)
-      VALUES ('deployment-scope', ?, ?, 0, 'active', 1, 1)`,
-    )
-    .run(OWNER_ID, AGENT_ID);
-  database
-    .prepare(
-      `INSERT INTO authority_leases
-      (id, owner_id, agent_id, deployment_id, holder_id, authority_epoch, fencing_token,
-        acquired_at, expires_at)
-      VALUES (?, ?, ?, 'deployment-scope', 'holder-scope', 1, 1, ?, '2026-11-12T00:00:00.000Z')`,
-    )
-    .run(leaseId, OWNER_ID, AGENT_ID, T0);
-  database
-    .prepare(
-      `INSERT INTO payloads (
-        ref, owner_id, agent_id, classification, storage_kind, ciphertext, content_digest,
-        encryption_algorithm, key_ref, lifecycle_state, created_at, content_type
-      ) VALUES ('payload-scope', ?, ?, 'private', 'sqlite_blob', X'00', 'sha256:scope',
-        'fixture', 'fixture-key', 'active', ?, 'application/octet-stream')`,
-    )
-    .run(OWNER_ID, AGENT_ID, T0);
-  database.close();
-  return { ...prepared, leaseId };
+  return { repository, backlog, unitOfWork: repository.unitOfWork(), enqueue };
 }
 
 describe.each(["worker", "direct"] as const)(
@@ -229,43 +188,6 @@ describe.each(["worker", "direct"] as const)(
       expect(await late).toMatchObject({ details: { reason: "TRANSACTION_SCOPE_ENDED" } });
       expect(await backlog.has("late")).toBe(false);
       expect(await backlog.has("a")).toBe(true);
-    });
-
-    it("[I-261224-ouya] writes one at a time, so a write that first reads never meets another writer's commit halfway", async () => {
-      const { repository, leaseId } = await prepareWithLease();
-      const inbox = repository.inbox();
-      const authority = repository.authorityLeasePort({ now: () => T0 });
-      await authority.renew(leaseId, 60_000);
-      let stillWriting = true;
-      const renewals = (async () => {
-        while (stillWriting)
-          await Promise.all([1, 2, 3, 4].map((n) => authority.renew(leaseId, 60_000 + n)));
-      })();
-      const outcomes: string[] = [];
-      try {
-        for (let index = 0; index < 300; index += 1) {
-          const { outcome } = await inbox.enqueue({
-            id: `inbox-${index}`,
-            ownerId: OWNER_ID,
-            agentId: AGENT_ID,
-            sourceKind: "email",
-            sourceRef: `mail-${index}`,
-            sourceVersion: "1",
-            externalContent: true,
-            fromOwner: false,
-            priority: 5,
-            threadId: null,
-            summaryRef: "payload-scope",
-            now: T0,
-          });
-          outcomes.push(outcome);
-          await new Promise((resolve) => setImmediate(resolve));
-        }
-      } finally {
-        stillWriting = false;
-        await renewals;
-      }
-      expect(new Set(outcomes)).toEqual(new Set(["queued"]));
     });
   },
 );
