@@ -7,8 +7,6 @@ import {
   readFileSync,
   rmSync,
   statSync,
-  symlinkSync,
-  utimesSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -56,9 +54,6 @@ if command == "cat":
     sys.exit(0)
 if command == "backup":
     source = arguments[-1]
-    if "chat-deletions" in arguments:
-        print(json.dumps({"message_type": "summary", "snapshot_id": "list", "data_added": 1}))
-        sys.exit(0)
     with open(log + ".source", "w") as handle:
         handle.write(source)
     print(json.dumps({"message_type": "summary", "snapshot_id": "snap%d" % sum(1 for _ in open(log)), "data_added": 4096}))
@@ -67,10 +62,6 @@ if command == "restore":
     target = arguments[arguments.index("--target") + 1]
     source = open(log + ".source").read()
     shutil.copytree(source, target + source, symlinks=True)
-    sys.exit(0)
-if command == "snapshots":
-    listed = log + ".snapshots"
-    print(open(listed).read() if os.path.exists(listed) else "[]")
     sys.exit(0)
 if command in ("check", "forget", "prune"):
     sys.exit(0)
@@ -287,158 +278,6 @@ describe("himawari-backup keeps a replica and uploads it", () => {
       "4",
     ]);
     expect(calls.at(-1)).toEqual(["prune"]);
-    fixture.database.close();
-  });
-});
-
-const daysAgo = (days) => new Date(Date.now() - days * 86_400_000);
-const callsOf = (fixture) =>
-  readFileSync(fixture.log, "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line));
-
-describe("[ADR-0375] deleted chats do not come back from a backup", () => {
-  const listOf = (fixture) => path.join(fixture.state, "data/chat-deletions.json");
-
-  it("puts the list of deleted chats in every backup, and the newest one beside them", () => {
-    const fixture = host();
-    writeFileSync(listOf(fixture), '{"format":1,"deletions":[]}\n');
-    expect(backupCommand(fixture, "run", "--reason", "hourly").status).toBe(0);
-    expect(
-      readFileSync(path.join(fixture.root, "work/replica/state/data/chat-deletions.json"), "utf8"),
-    ).toBe('{"format":1,"deletions":[]}\n');
-    expect(callsOf(fixture).filter((call) => call.includes("chat-deletions"))).toEqual([
-      [
-        "backup",
-        "--json",
-        "--host",
-        "himawari-production",
-        "--tag",
-        "chat-deletions",
-        path.join(fixture.root, "work/chat-deletions"),
-      ],
-      ["forget", "--tag", "chat-deletions", "--group-by", "host", "--keep-last", "1"],
-    ]);
-    fixture.database.close();
-  });
-
-  it("uploads the list again only when it changed, and does nothing before the first deletion", () => {
-    const fixture = host();
-    expect(backupCommand(fixture, "deletions").stdout).toContain("BACKUP_DELETIONS UNCHANGED");
-    writeFileSync(listOf(fixture), "one");
-    expect(backupCommand(fixture, "deletions").stdout).toContain("BACKUP_DELETIONS SAVED");
-    expect(backupCommand(fixture, "deletions").stdout).toContain("BACKUP_DELETIONS UNCHANGED");
-    writeFileSync(listOf(fixture), "two");
-    expect(backupCommand(fixture, "deletions").stdout).toContain("BACKUP_DELETIONS SAVED");
-    expect(callsOf(fixture).filter(([command]) => command === "backup")).toHaveLength(2);
-    expect(
-      readFileSync(path.join(fixture.root, "work/chat-deletions/chat-deletions.json"), "utf8"),
-    ).toBe("two");
-    fixture.database.close();
-  });
-});
-
-describe("[ADR-0375] no copy of the data is kept longer than the limit", () => {
-  function hostWithOldCopies(retention = {}) {
-    const fixture = host();
-    const settings = JSON.parse(readFileSync(fixture.settings, "utf8"));
-    writeFileSync(
-      fixture.settings,
-      JSON.stringify({ ...settings, retention: { ...settings.retention, ...retention } }),
-    );
-    writeFileSync(
-      `${fixture.log}.snapshots`,
-      JSON.stringify(
-        [
-          ["old-manual", 45, "manual"],
-          ["list", 40, "chat-deletions"],
-          ["old-hourly", 31, "hourly"],
-          ["young", 29, "pre-deploy"],
-          ["newest", 0, "hourly"],
-        ].map(([id, days, tag]) => ({
-          id,
-          short_id: id,
-          time: daysAgo(days).toISOString().replace("Z", "123456Z"),
-          tags: [tag],
-        })),
-      ),
-    );
-    const copies = [
-      ["state/data/pre-migration-old", 31],
-      ["state/data/pre-migration-young", 3],
-      ["state/recovery-points/point-old", 60],
-      ["state/.raw-restore-x-original", 40],
-      ["prod-20261101-evidence/run/prod-raw-schema12", 50],
-    ].map(([name, days]) => {
-      const folder = path.join(fixture.root, name);
-      mkdirSync(path.join(folder, "data"), { recursive: true });
-      const file = path.join(folder, "data/product.sqlite");
-      writeFileSync(file, "copy");
-      utimesSync(file, daysAgo(days), daysAgo(days));
-      return folder;
-    });
-    const link = path.join(fixture.root, "state/data/pre-migration-link");
-    symlinkSync(copies[1], link);
-    return { fixture, copies };
-  }
-
-  it("lists what the limit would delete without deleting any of it", () => {
-    const { fixture, copies } = hostWithOldCopies();
-    const child = backupCommand(fixture, "expiring", "--max-days", "30");
-    expect(child.status, child.stderr).toBe(0);
-    const due = JSON.parse(child.stdout.slice("BACKUP_EXPIRING ".length));
-    expect(due.snapshots.map(({ id }) => id)).toEqual(["old-manual", "old-hourly"]);
-    expect(due.localCopies.map((item) => item.path)).toEqual([
-      copies[2],
-      copies[4],
-      copies[3],
-      copies[0],
-    ]);
-    expect(copies.every((folder) => existsSync(folder))).toBe(true);
-    expect(callsOf(fixture).map(([command]) => command)).toEqual(["snapshots"]);
-    fixture.database.close();
-  });
-
-  it("deletes nothing by age without a limit", () => {
-    const { fixture, copies } = hostWithOldCopies();
-    expect(backupCommand(fixture, "maintain").status).toBe(0);
-    expect(callsOf(fixture).filter(([command]) => command === "snapshots")).toEqual([]);
-    expect(callsOf(fixture).at(-1)).toEqual(["prune"]);
-    expect(copies.every((folder) => existsSync(folder))).toBe(true);
-    fixture.database.close();
-  });
-
-  it("deletes older backups under the shipped limit and leaves copies on the machine alone", () => {
-    const { retention } = JSON.parse(
-      readFileSync(new URL("../../scripts/operations/backup/pins.json", import.meta.url), "utf8"),
-    );
-    expect(retention.maxDays).toBe(30);
-    expect(retention).not.toHaveProperty("localMaxDays");
-    const { fixture, copies } = hostWithOldCopies(retention);
-    const child = backupCommand(fixture, "maintain");
-    expect(child.status, child.stderr).toBe(0);
-    expect(callsOf(fixture)).toContainEqual(["forget", "old-manual", "old-hourly"]);
-    expect(copies.every((folder) => existsSync(folder))).toBe(true);
-    fixture.database.close();
-  });
-
-  it("deletes local copies too once they have a limit, but never the newest backup or the list", () => {
-    const { fixture, copies } = hostWithOldCopies({ maxDays: 30, localMaxDays: 30 });
-    const child = backupCommand(fixture, "maintain");
-    expect(child.status, child.stderr).toBe(0);
-    expect(callsOf(fixture)).toContainEqual(["forget", "old-manual", "old-hourly"]);
-    expect(callsOf(fixture).at(-1)).toEqual(["prune", "--max-unused", "0"]);
-    expect(copies.map((folder) => existsSync(folder))).toEqual([false, true, false, false, false]);
-    expect(existsSync(path.join(fixture.state, "data/product.sqlite"))).toBe(true);
-    writeFileSync(
-      `${fixture.log}.snapshots`,
-      JSON.stringify([
-        { id: "only", short_id: "only", time: daysAgo(90).toISOString(), tags: ["hourly"] },
-      ]),
-    );
-    expect(backupCommand(fixture, "maintain").status).toBe(0);
-    expect(callsOf(fixture).some((call) => call[0] === "forget" && call[1] === "only")).toBe(false);
     fixture.database.close();
   });
 });

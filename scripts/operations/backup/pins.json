@@ -32,8 +32,7 @@
     "weekly": 4,
     "preDeploy": 5,
     "manual": 5,
-    "drill": 2,
-    "maxDays": 30
+    "drill": 2
   },
   "schedule": {
     "backup": "*-*-* *:20:00 Asia/Tokyo",

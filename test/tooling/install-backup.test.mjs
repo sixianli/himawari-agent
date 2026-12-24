@@ -119,13 +119,9 @@ describe("install-backup.sh", () => {
     const settingsDirectory = path.join(shape.root, "etc/himawari-backup");
     mkdirSync(settingsDirectory, { recursive: true });
     const settings = path.join(settingsDirectory, "settings.json");
-    writeFileSync(
-      settings,
-      '{"repository":"kept","stateRoot":"/var/lib/himawari/state","keepLocal":3,"retention":{"daily":7}}\n',
-      {
-        mode: 0o600,
-      },
-    );
+    writeFileSync(settings, '{"repository":"kept","keepLocal":3,"retention":{"daily":7}}\n', {
+      mode: 0o600,
+    });
     writeFileSync(path.join(settingsDirectory, "restic-password"), "kept", { mode: 0o600 });
     const calls = path.join(shape.root, "systemctl-calls");
     const systemctl = path.join(shape.root, "systemctl");
@@ -159,17 +155,10 @@ describe("install-backup.sh", () => {
     );
     expect(statSync(path.join(units, "himawari-backup-check.timer")).mode & 0o777).toBe(0o644);
     expect(readFileSync(calls, "utf8")).toContain(
-      "enable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer himawari-backup-deletions.path",
-    );
-    expect(readFileSync(path.join(units, "himawari-backup-deletions.path"), "utf8")).toContain(
-      "PathChanged=/var/lib/himawari/state/data/chat-deletions.json",
-    );
-    expect(readFileSync(path.join(units, "himawari-backup-deletions.service"), "utf8")).toContain(
-      "himawari-backup deletions --wait-seconds 2700",
+      "enable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer",
     );
     expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual({
       repository: "kept",
-      stateRoot: "/var/lib/himawari/state",
       retention: pins.retention,
     });
     expect(statSync(settings).mode & 0o777).toBe(0o600);

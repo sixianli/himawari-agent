@@ -31,7 +31,6 @@ date: "2026-12-13"
 
 - 产品库副本：备份目录里常驻一份 `product.sqlite`（记忆、聊天记录、对话、任务、保险箱密文等都在里面）的副本，路径 `/var/lib/himawari-backup/replica/state/data/product.sqlite`。每次备份用 SQLite 官方的 `sqlite3_rsync`（把一个正在被写的库同步成某一刻的一致副本、只写变了的页的小程序，[官方说明](https://www.sqlite.org/rsync.html)）以服务账号更新它，再对副本跑 `PRAGMA quick_check`（SQLite 的快速完整性检查）并数每张表的行数。备份不调用正在服务的 Himawari 程序，所以线上版本的代码坏了也不会拦住备份和上线（事故 I-261211-ba0u）。
 - 附件密文：`<stateRoot>/data/payload-ciphertext/` 在副本更新之后硬链接进副本目录（不多写一份数据）。
-- 聊天删除名单：`<stateRoot>/data/chat-deletions.json`，只有编号和时间，没有聊天内容（ADR 0375 决定 10）。每份快照里都有当时的一份；另外单独存一份最新的，restic 标签 `chat-deletions`，只留一份，不算进下面的份数。
 - 恢复所需的其余文件：状态目录下的 `authority.json` 和 `configuration.json`、密钥目录（`<stateRoot>/secrets`，含备份钥匙、附件钥匙、模型密钥）、`/etc/himawari/config.json`，以及安装时用 `--extra-path` 加进来的目录。
 - 不含保险箱总钥匙：它只在 Andy 的 iPhone 和 iCloud 钥匙串里（ADR 0288 第 2 条），服务器和备份里都没有。
 
@@ -45,17 +44,9 @@ date: "2026-12-13"
 | `himawari-backup-maintain.timer` | 每天 04:40 左右 | 按保留规则删旧快照并 `restic prune` 清掉没人用的数据块 |
 | `himawari-backup-drill.timer` | 每周日 04:30 左右 | 新备份一份并上传，再从对象存储下载回来，对下载的库跑 `PRAGMA integrity_check`（完整检查）、逐表核对行数和备份时记下的一致，确认密钥目录和配置都在，最后抽查 10% 的仓库数据 |
 | `himawari-backup-check.timer` | 每 3 小时 | 超过 `pins.json` 的 `checkMaxAgeHours`（3 小时）没有一次成功的定时、上线前或手动备份，就推送到 Andy 的 iPhone |
-| `himawari-backup-deletions.path` | 删除名单一变就跑（systemd 盯着那个文件） | 单独上传最新的删除名单；每次备份之后也会补传一次没传上的 |
 | 上线前 | 每次 `ci-deploy.sh` 真正上线之前 | 备份一份 `pre-deploy` 快照；失败就不上线。备份之前先停掉 `himawari-backup.timer` 和 `himawari-backup-drill.timer`（打印 `CI_DEPLOY_BACKUP_TIMERS_PAUSED`，停不掉就以 `BACKUP_TIMERS_NOT_PAUSED` 拒绝上线），上线脚本退出时不论成功、失败还是退回都再打开它们：定时备份要是在上线迁移库时拿着库，迁移后的检查和退回都会失败（事故 I-261213-2367）。碰到定时备份正拿着备份锁时，用 `--wait-seconds 2700` 排队等它跑完（打印 `BACKUP_WAITING`），等满 45 分钟仍被占才失败。备份和出包不限磁盘带宽：带宽上限会让它们没写下去的数据排长队，线上库每次提交落盘排在后面等几秒。上线脚本在备份之前限制整台机器可积压的未落盘数据（`/etc/sysctl.d/60-himawari-writeback.conf`：`vm.dirty_background_bytes` 4 MB 起开始后台写，`vm.dirty_bytes` 最多积压 16 MB），大写入边写边落盘；按约 94 MB/s 的磁盘，线上库一次落盘最多排在约 16 MB 后面，约 0.2 秒 |
 
 保留规则（`scripts/operations/backup/pins.json` 的 `retention`）：每小时一份留 24 份、每天一份留 7 天、每周一份留 4 周（每小时快照和 2026-12 之前的每日快照合在一起算）；上线前、手动各留最近 5 份，演练 2 份。
-
-30 天上限（ADR 0375 决定 10）写在同一处，机外备份和本机副本分两项：
-
-- `maxDays`：机外快照最多留几天，现在是 30（Andy 2026-12-22 看过当时的 49 份清单后同意）。每天的 `himawari-backup-maintain` 除了按份数删，还删掉超过这个天数的快照；最新的一份永远留着。
-- `localMaxDays`：本机上的整库副本最多留几天，现在没有这一项，所以一份都不删。加上它之前，要先把本机副本的清单给 Andy 看、等他同意。它管 `<stateRoot>` 下的 `recovery-points/`、`data/pre-migration-*`、`.raw-restore-*-original`、`data.before-restore-*`，以及各次上线证据目录里的 `*-raw-schema*`。
-
-想先看超过 30 天的有哪些，运行 `python3 -I /usr/local/sbin/himawari-backup expiring --max-days 30`，它只列不删；运维入口的 `backup-status` 也会列出来（`OPS_BACKUP_EXPIRING` 开头的几行）。
 
 2026-12-12 之前的快照是旧格式（`backup-info.json` 的 `schema` 为 `himawari.offsite-backup.v1`）：里面是加密的同机恢复点，不是副本，按[旧格式恢复](#restore-v1)恢复。它们按上面的保留规则在约 4 周内自然删掉。
 
@@ -74,7 +65,7 @@ date: "2026-12-13"
 
 - restic 密码在服务器 `/etc/himawari-backup/restic-password`（只有 root 能读）。另一份必须存在服务器之外（Andy 的密码管理器）：机器整台丢了时，没有这份密码，对象存储里的备份打不开。
 - 恢复到生产会覆盖当前数据，恢复点之后写入的一切都会丢，必须先问 Andy。演练只写临时目录，不碰生产数据。
-- 免费额度看账号类型（[Oracle 的说明](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)）：只用免费额度的账号，三种存储合计 20 GB；付费账号（包括按量付费），标准存储 10 GB，超出部分每 GB 每月约 0.0255 美元。2026-12-22 备份实占约 13 GB。这个账号是哪种、备份桶是哪种存储，还没在 Oracle 控制台核对过。用量接近 15 GB 时先报告再处理。
+- 都在 Oracle 永久免费额度内（对象存储共 20 GB）。用量接近 15 GB 时先报告再处理。
 - 副本多占一份数据库大小的本机磁盘（2026-12 约 2.1 GB）。
 
 <a id="live-state-preflight"></a>
@@ -131,8 +122,7 @@ python3 -I /usr/local/sbin/himawari-backup drill
 4. 新机器时：把下载目录里的 config/config.json 放回 `/etc/himawari/config.json`，state/authority.json、state/configuration.json 和 state/secrets/ 放回状态目录，属主改成服务账号、权限 600/700。
 5. 先核对下载的库：`python3 -c 'import sqlite3;c=sqlite3.connect("file:<下载目录>/state/data/product.sqlite?immutable=1",uri=True);print(c.execute("PRAGMA integrity_check").fetchone())'` 打印 `('ok',)` 才继续。
 6. 把当前数据挪开（不删）：`mv <stateRoot>/data <stateRoot>/data.before-restore-$(date -u +%Y%m%dT%H%M%SZ)`，再把下载目录里的 `state/data` 整个复制成 `<stateRoot>/data`，属主改成服务账号（`chown -R <服务账号>: <stateRoot>/data`），目录 700、文件 600。
-7. 放回最新的删除名单，免得旧备份把 Andy 删掉的聊天带回来：用第 3 步的三个环境变量运行 `restic dump latest --tag chat-deletions /var/lib/himawari-backup/chat-deletions/chat-deletions.json > <stateRoot>/data/chat-deletions.json`，属主改成服务账号、权限 600。`status` 里 `deletionListAt` 是 `null` 说明从来没删过聊天，跳过这一步。服务启动时照这份名单把已经删掉的再删一遍，然后才开始服务。
-8. 启动服务，读回 `/health/ready`，再跑一次 `himawari-backup drill`。确认无误、Andy 同意后再删第 6 步挪开的旧目录。
+7. 启动服务，读回 `/health/ready`，再跑一次 `himawari-backup drill`。确认无误、Andy 同意后再删第 6 步挪开的旧目录。
 
 <a id="restore-v1"></a>
 旧格式快照（`backup-info.json` 的 `schema` 为 `himawari.offsite-backup.v1`）的第 5、6 步换成：把 state/recovery-points/<恢复点号> 复制进 `<stateRoot>/recovery-points/`，属主改成服务账号，然后以服务账号运行 `himawari backup restore --config /etc/himawari/config.json --secret-dir <stateRoot>/secrets --backup <恢复点号> --target <stateRoot> --confirm RESTORE_<恢复点号>`。恢复后内置账号要重新登录。

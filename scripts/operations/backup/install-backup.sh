@@ -113,36 +113,6 @@ WantedBy=timers.target
 UNIT
   chmod 0644 "$unit_directory/$name.service" "$unit_directory/$name.timer"
 }
-write_deletion_list_unit() {
-  local state_root
-  state_root="$(/usr/bin/python3 -I -c 'import json, sys
-print(json.load(open(sys.argv[1], encoding="utf-8"))["stateRoot"])' "$settings_path")"
-  cat > "$unit_directory/himawari-backup-deletions.service" <<UNIT
-[Unit]
-Description=Keep the newest list of deleted chats off this machine
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/python3 -I /usr/local/sbin/himawari-backup deletions --wait-seconds 2700
-TimeoutStartSec=1h
-Nice=10
-IOSchedulingClass=idle
-SyslogIdentifier=himawari-backup-deletions
-UNIT
-  cat > "$unit_directory/himawari-backup-deletions.path" <<UNIT
-[Unit]
-Description=Watch the list of deleted chats
-
-[Path]
-PathChanged=$state_root/data/chat-deletions.json
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-  chmod 0644 "$unit_directory/himawari-backup-deletions.service" "$unit_directory/himawari-backup-deletions.path"
-}
 install_units() {
   local backup_schedule maintain_schedule drill_schedule check_schedule check_hours
   backup_schedule="$(pin schedule.backup)"
@@ -158,10 +128,9 @@ install_units() {
   write_unit himawari-backup-maintain "Himawari daily backup retention and prune" "maintain" "$maintain_schedule"
   write_unit himawari-backup-drill "Himawari weekly restore drill" "drill" "$drill_schedule"
   write_unit himawari-backup-check "Tell the owner's iPhone when no backup has succeeded for $check_hours hours" "check --max-age-hours $check_hours" "$check_schedule"
-  write_deletion_list_unit
   umask "$previous_umask"
   "$systemctl_command" daemon-reload
-  "$systemctl_command" enable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer himawari-backup-deletions.path
+  "$systemctl_command" enable --now himawari-backup.timer himawari-backup-maintain.timer himawari-backup-drill.timer himawari-backup-check.timer
 }
 
 case "$mode" in

@@ -1897,11 +1897,9 @@ PY
     rm -rf "$work"
     return 1
   fi
-  (cd /tmp && "$python_bin" -I "$backup_bin" --settings "$backup_settings" expiring --max-days 30) > "$work/expiring" 2> /dev/null || : > "$work/expiring"
-  "$python_bin" -I - "$work/out" "$work/expiring" <<'PY'
+  "$python_bin" -I - "$work/out" <<'PY'
 import json, re, sys
 line = next((row for row in open(sys.argv[1], encoding="utf-8") if row.startswith("BACKUP_STATUS ")), None)
-expiring = next((row for row in open(sys.argv[2], encoding="utf-8") if row.startswith("BACKUP_EXPIRING ")), None)
 try:
     report = json.loads(line[len("BACKUP_STATUS "):])
     rows = report["snapshots"]
@@ -1920,16 +1918,6 @@ print("OPS_BACKUP_LATEST count=%d %s" % (count, " ".join("%s=%s" % (kind, latest
 for row in rows[-8:]:
     found = [tag for tag in row.get("tags") or [] if tag in kinds]
     print("OPS_BACKUP_SNAPSHOT %s %s %s" % (safe(row.get("id")), safe(row.get("time")), ",".join(found) or "unknown"))
-print("OPS_BACKUP_DELETION_LIST %s" % (safe(report.get("deletionListAt") or "none")))
-if expiring is None:
-    print("OPS_BACKUP_EXPIRING unavailable")
-else:
-    due = json.loads(expiring[len("BACKUP_EXPIRING "):])
-    print("OPS_BACKUP_EXPIRING maxDays=%d snapshots=%d localCopies=%d" % (due["maxDays"], len(due["snapshots"]), len(due["localCopies"])))
-    for item in due["snapshots"]:
-        print("OPS_BACKUP_EXPIRING_SNAPSHOT %s %s %s" % (safe(item["id"])[:8], safe(item["time"]), ",".join(tag for tag in item["tags"] if tag in kinds) or "unknown"))
-    for item in due["localCopies"]:
-        print("OPS_BACKUP_EXPIRING_LOCAL %s %s" % (safe(item["path"].rsplit("/", 1)[-1]), safe(item["time"])))
 PY
   status=$?
   rm -rf "$work"
