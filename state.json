@@ -25,8 +25,8 @@
         "units": [
           "build"
         ],
-        "state": "running",
-        "run": "51670066955",
+        "state": "waiting",
+        "run": null,
         "failures": 0,
         "results": null
       },
@@ -89,7 +89,8 @@
   "settledRuns": [
     "51293990069",
     "51310241746",
-    "51669568079"
+    "51669568079",
+    "51670066955"
   ],
   "current": null
 }
