@@ -13,6 +13,7 @@ export * from "./inbox.js";
 export * from "./judgment.js";
 export * from "./memory.js";
 export * from "./perception.js";
+export * from "./phone.js";
 export * from "./proactive.js";
 export * from "./projects.js";
 export * from "./review.js";

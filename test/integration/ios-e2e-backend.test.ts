@@ -15,6 +15,7 @@ import { ProductPathDevice } from "../fixtures/product-path-device-client.ts";
 import {
   ANSWER_ENDING,
   ANSWER_OPENING,
+  ANSWER_TOKENS_PER_SECOND,
   APP_SIGN_IN_REQUEST,
   APP_SIGN_IN_SITE,
   APPROVAL_REQUEST,
@@ -29,6 +30,12 @@ import {
   BROWSE_ACTIVITY,
   BROWSE_PAGE_JPEG,
   BROWSE_REQUEST,
+  ERRAND_BROKEN,
+  ERRAND_DONE,
+  ERRAND_FOUND,
+  ERRAND_REQUEST,
+  ERRAND_SILENT,
+  ERRAND_STUBBORN,
   FILE_BODY,
   FILE_REQUEST,
   FILL_REQUEST,
@@ -37,6 +44,7 @@ import {
   HAND_OVER_REASON,
   HAND_OVER_REQUEST,
   HANDED_BACK,
+  NOBODY_WATCHES_TOKENS_PER_SECOND,
   NOT_BOOKED,
   NOT_FILLED,
   NOT_SENT,
@@ -56,7 +64,13 @@ import {
   VAULT_ACTIVITY,
   VAULT_REQUEST,
 } from "../ios-e2e/answers.ts";
-import { arrivalTime, type E2eBackend, startE2eBackend } from "../ios-e2e/backend.ts";
+import {
+  arrivalTime,
+  E2E_MODEL_REF,
+  type E2eBackend,
+  fauxModel,
+  startE2eBackend,
+} from "../ios-e2e/backend.ts";
 
 let backend: E2eBackend;
 let ca: Buffer;
@@ -749,12 +763,49 @@ describe("iPhone end-to-end backend arrival times", () => {
   });
 });
 
+describe("iPhone end-to-end backend: how fast the scripted model writes", () => {
+  async function timed(owner: string) {
+    const { models } = await fauxModel(ANSWER_TOKENS_PER_SECOND);
+    const { model, modelRuntime } = (await models.resolve(E2E_MODEL_REF)) as unknown as {
+      model: unknown;
+      modelRuntime: {
+        completeSimple(
+          model: unknown,
+          context: unknown,
+        ): Promise<{ stopReason: string; content: { type: string }[] }>;
+      };
+    };
+    const started = performance.now();
+    const message = await modelRuntime.completeSimple(model, {
+      messages: [{ role: "user", content: owner, timestamp: Date.now() }],
+    });
+    return { message, ms: performance.now() - started };
+  }
+
+  it("hands a whole tool call over at once, because nobody reads its arguments as they arrive", async () => {
+    const { message, ms } = await timed(`${SPLIT_REQUEST} 酒店`);
+    expect(message.stopReason).toBe("toolUse");
+    const written = JSON.stringify(message.content).length;
+    const atAnswerPace = (written / 4 / ANSWER_TOKENS_PER_SECOND) * 1000;
+    expect(atAnswerPace).toBeGreaterThan(5_000);
+    expect(ms).toBeLessThan(atAnswerPace / 4);
+  });
+
+  it("[reverse] still writes the answer slowly enough for the phone to show it arriving", async () => {
+    const { message, ms } = await timed("你好");
+    expect(message.content.map(({ type }) => type)).toEqual(["text"]);
+    expect(ms).toBeGreaterThan(1_000);
+  });
+});
+
 describe("iPhone end-to-end backend: approvals, background runs and files", () => {
   let device: ProductPathDevice;
   let threadId: string;
 
   beforeAll(async () => {
-    backend = await startE2eBackend();
+    backend = await startE2eBackend({
+      answerTokensPerSecond: NOBODY_WATCHES_TOKENS_PER_SECOND,
+    });
     ca = await readFile(backend.caPath);
     const { code } = JSON.parse(
       (await call(`${backend.controlOrigin}/setup-code`, { method: "POST" })).text,
@@ -806,9 +857,11 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     };
   }
 
-  async function pendingFor(runId: string) {
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      const found = (await device.approvals()).find((approval) => approval.intent.runId === runId);
+  async function pendingFor(runId: string, answered?: string) {
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      const found = (await device.approvals()).find(
+        (approval) => approval.intent.runId === runId && approval.approvalRequestId !== answered,
+      );
       if (found) return found;
       await delay(100);
     }
@@ -848,6 +901,95 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect(answerOf(done).text).toContain(NOT_SENT);
     expect(answerOf(done).text).not.toContain(SENT);
     expect(await approvalStatus(approval.approvalRequestId)).toBe("denied");
+  }, 120_000);
+
+  async function wordsOnOpening(runId: string) {
+    const items = new Map<string, string>();
+    let last = Date.now();
+    const stream = device.stream(({ event, data }) => {
+      if (event !== "thread.execution_text") return;
+      const { payload } = JSON.parse(data) as {
+        payload: { runId: string; itemId: string; offset: number; text: string };
+      };
+      if (payload.runId !== runId) return;
+      items.set(
+        payload.itemId,
+        (items.get(payload.itemId) ?? "").slice(0, payload.offset) + payload.text,
+      );
+      last = Date.now();
+    }, `threads/${threadId}/execution-stream`);
+    expect(await stream.opened).toBe(200);
+    while (Date.now() - last < 1_500) await delay(100);
+    stream.close();
+    return [...items.values()].join("\n\n");
+  }
+
+  it("keeps what it already found on screen at every stop for the owner, and in the answer after the yes", async () => {
+    const text = `${ERRAND_REQUEST} 边做边说`;
+    const [first, second, third] = ERRAND_FOUND;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    expect.soft(await wordsOnOpening(waiting.run.runId)).toBe(`${first}${second}`);
+    const one = await pendingFor(waiting.run.runId);
+    await device.approve(one);
+    const two = await pendingFor(waiting.run.runId, one.approvalRequestId);
+    await runOf(text, (status) => status === "awaiting_approval");
+    expect.soft(await wordsOnOpening(waiting.run.runId)).toBe(`${first}${second}\n\n${third}`);
+    await device.approve(two);
+    const done = await runOf(text, (status) => status === "completed");
+    expect.soft(answerOf(done).text).toBe(`${first}${second}\n\n${third}\n\n${ERRAND_DONE}`);
+  }, 120_000);
+
+  it("makes a model that keeps quiet say what it found before it stops for the owner", async () => {
+    const text = `${ERRAND_REQUEST} ${ERRAND_SILENT}`;
+    const [first, second, third] = ERRAND_FOUND;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    expect.soft(await wordsOnOpening(waiting.run.runId)).toBe(`${first}${second}`);
+    const one = await pendingFor(waiting.run.runId);
+    await device.approve(one);
+    const two = await pendingFor(waiting.run.runId, one.approvalRequestId);
+    await runOf(text, (status) => status === "awaiting_approval");
+    expect.soft(await wordsOnOpening(waiting.run.runId)).toBe(`${first}${second}\n\n${third}`);
+    await device.approve(two);
+    const done = await runOf(text, (status) => status === "completed");
+    expect.soft(answerOf(done).text).toBe(`${first}${second}\n\n${third}\n\n${ERRAND_DONE}`);
+  }, 120_000);
+
+  it("[reverse] still shows the card when the model says nothing even after the one reminder", async () => {
+    const text = `${ERRAND_REQUEST} ${ERRAND_STUBBORN}`;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    expect(await wordsOnOpening(waiting.run.runId)).toBe("");
+    const one = await pendingFor(waiting.run.runId);
+    await device.approve(one);
+    await device.approve(await pendingFor(waiting.run.runId, one.approvalRequestId));
+    await runOf(text, (status) => status === "completed");
+  }, 120_000);
+
+  it("keeps what it already told the owner when the owner stops it while it waits, and adds nothing", async () => {
+    const text = `${ERRAND_REQUEST} 边做边说，停下`;
+    const [first, second] = ERRAND_FOUND;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    await device.stop(threadId, waiting.run);
+    const stopped = await runOf(text, (status) => status === "cancelled");
+    expect(answerOf(stopped).text).toBe(`${first}${second}`);
+  }, 120_000);
+
+  it("keeps what it already told the owner when the run breaks after the yes and the model is gone", async () => {
+    const text = `${ERRAND_REQUEST} ${ERRAND_BROKEN}`;
+    const [first, second, third] = ERRAND_FOUND;
+    await device.send(threadId, text);
+    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const one = await pendingFor(waiting.run.runId);
+    await device.approve(one);
+    const two = await pendingFor(waiting.run.runId, one.approvalRequestId);
+    await device.approve(two);
+    const broken = await runOf(text, (status) => status === "failed");
+    expect(answerOf(broken).text).toBe(
+      `${first}${second}\n\n${third}\n\n这件事做到这里出错，停下了。已经做完：${TOOL_ACTIVITY}、打开网站。`,
+    );
   }, 120_000);
 
   it("[ADR-0383] stopping while a card waits takes the card back, so a later yes can no longer send anything", async () => {

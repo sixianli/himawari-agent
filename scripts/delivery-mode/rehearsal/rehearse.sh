@@ -213,6 +213,39 @@ install_embedding_artifact() {
   echo "REHEARSAL_EMBEDDING $model $sha"
 }
 
+prepare_computers_meanwhile() {
+  local started=$SECONDS
+  if bash /home/himawari-build/src/scripts/operations/computers/install-computers.sh prepare > "$base/computers-prepare.log" 2>&1; then
+    echo "REHEARSAL_COMPUTERS_PREPARED $((SECONDS - started))s"
+  else
+    echo "REHEARSAL_COMPUTERS_PREPARE_FAILED: the computers step below builds the images again and stops here if that fails too"
+    tail -n 20 "$base/computers-prepare.log"
+  fi
+}
+
+leave_checkouts_of_the_last_deploy() {
+  local built="$1" checkout="$deploy_base/checkout" builder="$2" marker=.ci-output/installed-package-lock.sha256 installed=() copying=() copy
+  if [[ ! -d "$built/node_modules" || ! -f "$built/$marker" ]]; then
+    echo "REHEARSAL_OLD_CHECKOUT_COLD: the old release does not record what it installed in $built, so the deploy installs the dependencies itself"
+    return 0
+  fi
+  rm -rf "$checkout"
+  install -d -m 0755 "$deploy_base"
+  git clone --quiet --no-checkout "file://$origin" "$checkout" || refuse CHECKOUT_FAILED "$origin"
+  mkdir -p "$checkout/.ci-output"
+  mapfile -t installed < <(cd "$built" && find . -name node_modules -type d -prune)
+  for copy in "${installed[@]}"; do mkdir -p "$checkout/${copy%/*}"; done
+  (for copy in "${installed[@]}"; do cp -a --no-preserve=ownership "$built/$copy" "$checkout/${copy%/*}/" || exit 1; done) &
+  copying+=($!)
+  (cd "$built" && cp -a --parents "${installed[@]}" "$builder/") &
+  copying+=($!)
+  for copy in "${copying[@]}"; do wait "$copy" || refuse CHECKOUT_FAILED "${installed[*]}"; done
+  cp "$built/$marker" "$checkout/$marker" || refuse CHECKOUT_FAILED "$checkout/$marker"
+  install -d -m 0755 -o himawari-build -g himawari-build "$builder/.ci-output"
+  install -m 0644 -o himawari-build -g himawari-build "$built/$marker" "$builder/$marker" || refuse CHECKOUT_FAILED "$builder/$marker"
+  echo "REHEARSAL_OLD_CHECKOUT $checkout and $builder have the dependencies of the old release, as production does after every deploy"
+}
+
 leave_check_computer_on_deleted_release() {
   local check="$1" release="$2"
   [[ -f "$check" ]] || { echo "REHEARSAL_OLD_CHECK_ABSENT: this release has no computer check to leave a check computer behind"; return 0; }
@@ -262,6 +295,8 @@ case "$mode" in
       fi
     fi
     grant_existing_workspace "$checkout"
+    prepare_computers_meanwhile &
+    preparing=$!
     step host-tools
     bash "$scripts/scripts/install/prepare-host-tools.sh" "$old" || refuse HOST_TOOLS_FAILED "$old"
     step backup
@@ -275,7 +310,10 @@ case "$mode" in
     cp -R "$scripts/scripts/install/deploy-entry/." "$entry_library/"
     chown -R root:root "$entry_library"
     chmod -R u=rwX,go=rX "$entry_library"
+    step last-checkout
+    leave_checkouts_of_the_last_deploy /home/himawari-build/src /home/himawari-build/packet-builder/source
     step computers
+    wait "$preparing"
     release="$(running_release)" || refuse RELEASE_UNREADABLE "$unit_path"
     bash /home/himawari-build/src/scripts/operations/computers/install-computers.sh ensure --release "$release" || refuse COMPUTERS_FAILED "$release"
     step old-state

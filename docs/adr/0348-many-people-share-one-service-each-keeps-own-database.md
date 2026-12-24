@@ -42,7 +42,7 @@ verified_at: 021afd1ee
 
 1. 现在一份实例只服务一个主人：`packages/application/src/ports/configuration.ts` 的配置只有一个 `ownerId`；ADR 0327 第 46 行原话“一份实例只服务一个主人”；`scripts/delivery-mode/instances/` 下只有 `andy-production.json`。代码里按配置取主人的地方有 36 个文件、269 处（`git grep "configuration.ownerId"`，main 021afd1ee）。
 2. 每份实例是一个 systemd 服务，里面三个 Node 进程：`pair-supervisor.mjs` 第 112–113 行起 `worker`（himawari-execution-worker）和 `agent`（himawari-agent-service）。每份各自加载一份本地向量模型 `jina-embeddings-v5-text-small-retrieval-int8`（生产 diagnose 的 `OPS_MODEL_DESCRIPTORS`）。
-3. 生产读数（运维 diagnose 运行 50023609775，2026-12-17 09:44 UTC）：`himawari-prod.service` 的 `MemoryCurrent=1738444800`（约 1.7 GB，含可回收的文件缓存），机器 `memory_available_mb=21296`；最近 3 小时没有一次数据库操作超过 0.5 秒（日志里没有 `sqlite.slow_operation`）。**未核实**：1.7 GB 里多少是进程真正独占的。量法已备好（`diagnose` 新增 `OPS_SERVICE_MEMORY` 一行，补丁在本目录），合进 main 后跑一次，把数字填回这里。
+3. 生产读数（运维 diagnose 运行 50023609775，2026-12-17 09:44 UTC）：`himawari-prod.service` 的 `MemoryCurrent=1738444800`（约 1.7 GB，含可回收的文件缓存），机器 `memory_available_mb=21296`；最近 3 小时没有一次数据库操作超过 0.5 秒（日志里没有 `sqlite.slow_operation`）。其中多少是真正占住的，2026-12-23 22:09 JST 量过（运维 diagnose 运行 51340016666，版本 b6fa2255f，上线约 11 分钟后）：`MemoryCurrent` 2229 MB，里面进程自己占住、不能回收的 1555 MB，可回收的文件缓存 652 MB，内核 20 MB；机器还剩 21216 MB 可用。四个进程各占（常驻内存，含共用的代码页）：看门的 `pair-supervisor` 53 MB，执行进程和服务进程 139 MB 和 390 MB，服务进程另起的子进程 1188 MB。最后这个按代码推断是本地向量模型：`packages/platform-node/src/local-onnx-embedding.ts` 用不带启动参数的 `fork` 单独起它，和日志里那个进程的命令行一致；日志把路径截断了，没有直接看到名字。所以每人一整份服务，大头是每人重复加载一份向量模型。
 4. 愿景 `docs/product-vision.md` 第 41 行：“不同人的对话、记忆、规则、工具和决策记录互相隔离，一个人的 Himawari 读不到、也用不到另一个人的。”第 149 行：“不做共用一个大脑的多人产品。”
 5. Cloudflare（<https://blog.cloudflare.com/sqlite-in-durable-objects/>）：“intended to scale *out*, not *up*”“To handle more traffic, you create more objects”，每个对象自带 SQLite，按“不同的用户、不同的文档”分。
 6. OpenAI（<https://openai.com/index/scaling-postgresql/>）：一个主 PostgreSQL 加近 50 个只读副本；PostgreSQL 写多时吃力，“we've migrated, and continue to migrate, shardable” workloads；“New workloads default to the sharded systems”。
@@ -90,7 +90,7 @@ Andy 2026-12-17 说以后会有很多用户，存储不必焊死在 SQLite 上�
 
 ## 实现对照
 
-决定 14 写明写代码等 Andy 的口令（他 2026-11-14 说“把多人需求的这些任务先暂停掉，什么时候开等我口令”）。所以除了不用等口令的量内存这一步，到期日写成 2027-03-31，不用同意那天加 14 天：到那天问 Andy 一次开不开，不开就再改日期并写明。
+决定 14 写明写代码等 Andy 的口令（他 2026-11-14 说“把多人需求的这些任务先暂停掉，什么时候开等我口令”）。量内存这一步不用等口令，已经做了；其余的到期日写成 2027-03-31，不用同意那天加 14 天：到那天问 Andy 一次开不开，不开就再改日期并写明。
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
@@ -107,7 +107,7 @@ Andy 2026-12-17 说以后会有很多用户，存储不必焊死在 SQLite 上�
 | 11 | 没做 | 同第 1 条 | 2027-03-31 |
 | 12 | 没做 | 同第 1 条 | 2027-03-31 |
 | 13 | 没做 | 两份 ADR 的原文写的是现在的代码，等多人代码合入时在同一个改动里改 | 2027-03-31 |
-| 14 | 没做 | 第一步的读数：`OPS_SERVICE_MEMORY` 随线程“画出 Himawari 最新架构全貌”的下一个 PR 合进 main，上线后跑 diagnose 把数字写进前提 3 | 2027-01-04 |
+| 14 | 没做 | 第一步已做：`OPS_SERVICE_MEMORY` 随 PR 1631 上线，数字写在前提 3。还差定一台机器放几个人：要等共用一份服务的代码写出来，量每多一个人多占多少，所以同第 1 条等 Andy 的口令 | 2027-03-31 |
 
 <a id="rejected"></a>
 

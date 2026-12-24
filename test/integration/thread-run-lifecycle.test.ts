@@ -649,11 +649,12 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const wrapDispatch = (dispatch: RunDispatchPort): RunDispatchPort => ({
       listClaimable: async (input) => {
         const candidates = await dispatch.listClaimable(input);
-        listed += 1;
+        if (input.needsRoom) listed += 1;
         if (listed === 2) releaseLists();
         await listsReady;
         return candidates;
       },
+      listSetAside: (input) => dispatch.listSetAside(input),
       listReconciliationRequired: (input) => dispatch.listReconciliationRequired(input),
       claim: (input) => dispatch.claim(input),
       renew: (input) => dispatch.renew(input),
@@ -2475,7 +2476,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
             runId: setup.runId,
             errorCode: "PI_TOOL_LOOP_DETECTED",
             occurredAt: clock.now(),
-            ...(said ? { stoppedAnswerRef: "payload-final-answer" } : {}),
           };
         },
         async cancel() {},
@@ -2487,6 +2487,10 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         context: setup.context,
         runtime,
         trace: setup.trace,
+        words: {
+          stopped: async () => null,
+          failed: async () => (said ? "payload-final-answer" : null),
+        },
       });
       expect((await coordinator.execute(setup.input)).run.run.status).toBe("failed");
       const detail = await setup.repository.threadRepository().readDetailSnapshot({

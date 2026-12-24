@@ -1,4 +1,8 @@
 import path from "node:path";
+import {
+  LOCAL_EMBEDDING_DIMENSIONS,
+  localEmbeddingDescriptor,
+} from "../../apps/agent-service/test/local-embedding.fixture.ts";
 
 export const PRODUCT_PATH_CODING_TOOLS = [
   "read",
@@ -24,10 +28,12 @@ export interface ProductPathConfigurationInput {
   readonly approval?: "workspace_auto" | "ask" | undefined;
   readonly webSearch?: boolean | undefined;
   readonly modelCatalogUrl?: string | undefined;
+  readonly embeddingArtifactSha256?: string | undefined;
   readonly primaryModel?: ProductPathPrimaryModel | undefined;
   readonly userComputers?:
     | { readonly socketPath: string; readonly projectModelSocketPath?: string }
     | undefined;
+  readonly browser?: Readonly<Record<string, unknown>> | undefined;
 }
 
 export interface ProductPathPrimaryModel {
@@ -60,11 +66,11 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
   const model = (role: string, ref: string, priority: number) => ({
     ref,
     role,
-    provider: "vercel-ai-gateway",
+    provider: "magpie",
     model: "deepseek/deepseek-v4.1-flash",
     version: "v1",
     disclosure: "trusted_remote",
-    secretRef: "vercel-ai-gateway-api-key",
+    secretRef: "magpie-api-key",
     capabilities: ["text", "tools"],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     priority,
@@ -74,7 +80,7 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
     input: ["text"],
     contextWindow: 32768,
     maxTokens: 2048,
-    providerRouting: { order: ["runware", "deepinfra", "morph"], sort: "cost" },
+    baseUrl: input.modelCatalogUrl ?? "http://127.0.0.1:3425/v1",
   });
   const webRoute = (capabilityRef: string, maximumBytes: number) => ({
     scopeSource: "private_temp",
@@ -106,38 +112,20 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
       recentAuthentication: { maximumAgeMilliseconds: 900_000, clockSkewMilliseconds: 30_000 },
     },
     modelDescriptors: [
-      input.modelCatalogUrl !== undefined
-        ? (({ providerRouting: _routing, ...rest }) => ({
-            ...rest,
-            provider: "magpie",
-            baseUrl: input.modelCatalogUrl,
-            ...(input.primaryModel ?? {}),
-          }))(model("primary", "model-primary", 1))
-        : model("primary", "model-primary", 1),
-      {
-        ref: "model-embedding",
-        role: "embedding",
-        provider: "vercel-ai-gateway",
-        model: "alibaba/qwen3-embedding-8b",
-        version: "v1",
-        disclosure: "trusted_remote",
-        secretRef: "vercel-ai-gateway-api-key",
-        capabilities: ["embedding"],
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        dimensions: 4096,
-      },
+      { ...model("primary", "model-primary", 1), ...(input.primaryModel ?? {}) },
+      localEmbeddingDescriptor(input.embeddingArtifactSha256),
     ],
     memory: {
       version: "3.3.1",
       storagePath: path.join(stateRoot, "data", "memory"),
-      dimensions: 4096,
+      dimensions: LOCAL_EMBEDDING_DIMENSIONS,
     },
     repositoryAllowlistRefs: [],
     secretReferences: [
       { ref: "payload-kek", version: "v1", purpose: "payload-encryption", scope: "agent" },
       { ref: "identity-csrf", version: "v1", purpose: "thread-search", scope: "agent" },
       {
-        ref: "vercel-ai-gateway-api-key",
+        ref: "magpie-api-key",
         version: "v1",
         purpose: "model-provider-auth",
         scope: "agent",
@@ -172,6 +160,7 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
           }
         : {}),
       ...(input.userComputers ? { userComputers: input.userComputers } : {}),
+      ...(input.browser ? { browser: input.browser } : {}),
     },
   };
 }

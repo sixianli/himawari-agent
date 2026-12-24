@@ -42,7 +42,6 @@ export type {
   ModelDescriptor,
   ModelInvocationEvent,
   ModelInvocationRequest,
-  ModelProviderRouting,
   ModelSecretRequirement,
   RuntimeApprovalWait,
   RuntimeBackgroundCommandNotice,
@@ -62,6 +61,7 @@ export type {
   RuntimeRequest,
   RuntimeRoundNote,
   RuntimeSteerNote,
+  RuntimeStepEnd,
   RuntimeSuccessfulOutput,
   RuntimeToolDescriptor,
   RuntimeToolExecutionResult,
@@ -159,7 +159,6 @@ export {
   parseJudgment,
   parseJudgmentOfEach,
 } from "./services/judgment-answer.js";
-export { usdCostsEqual, usdCostToMicros } from "./services/model-cost.js";
 export {
   ModelEgress,
   type ModelEgressContext,
@@ -182,3 +181,12 @@ export {
 } from "./services/model-visibility.js";
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
+export {
+  isOwnerTellCall,
+  joinedWords,
+  OWNER_TELL_TOOL_NAME,
+  RESULTS_NOT_TOLD,
+  RunAccount,
+  type SaidWords,
+  saidInMessage,
+} from "./services/run-account.js";

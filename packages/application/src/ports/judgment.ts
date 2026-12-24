@@ -3,8 +3,12 @@ export const JUDGMENT_KINDS = Object.freeze([
   "outsideEffect",
   "browserSubmission",
   "outboundContent",
+  "webRequest",
   "importDuplicate",
   "voiceSight",
+  "phoneAgreement",
+  "phoneFacts",
+  "phoneConfirmation",
 ] as const);
 export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
 
