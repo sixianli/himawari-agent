@@ -1,5 +1,5 @@
-import type { ServerResponse } from "node:http";
-import { Readable } from "node:stream";
+import type { Socket } from "node:net";
+import { type Duplex, Readable } from "node:stream";
 import {
   type AgentGatewayPort,
   type AgentGatewayV2Port,
@@ -38,14 +38,17 @@ import {
   type UtterancePrefetchPort,
 } from "./device-api-routes.js";
 import {
+  DEVICE_BROWSER_CHROME_SOCKET_PATH,
   type DeviceBrowserChromeOptions,
   DeviceBrowserChromeTokens,
 } from "./device-browser-chrome.js";
 import { attachDeviceBrowserLive, type DeviceBrowserLiveOptions } from "./device-browser-live.js";
 import { type DeviceGatewayAuditFailure, DeviceGatewayError } from "./device-gateway.js";
+import type { DeviceProgramPort } from "./device-program.js";
 import { DevicePushError, type DevicePushPort } from "./device-push.js";
 import { DeviceSignatureError } from "./device-request-signature.js";
 import type { DeviceSignInService } from "./device-sign-in.js";
+import { GITHUB_EVENTS_PATH } from "./github-app.js";
 import {
   PAIRED_DEVICE_ERROR_CODES,
   PairedDeviceError,
@@ -57,7 +60,6 @@ import type { SpeechSynthesisPort } from "./speech-synthesis.js";
 export const HTTP_GATEWAY_ERROR_CODES = Object.freeze({
   AUTHENTICATION_REQUIRED: "HTTP_GATEWAY_AUTHENTICATION_REQUIRED",
   BODY_INVALID: "HTTP_GATEWAY_BODY_INVALID",
-  CSRF_REJECTED: "HTTP_GATEWAY_CSRF_REJECTED",
   IDEMPOTENCY_MISMATCH: "HTTP_GATEWAY_IDEMPOTENCY_MISMATCH",
   METHOD_INVALID: "HTTP_GATEWAY_METHOD_INVALID",
   ORIGIN_REJECTED: "HTTP_GATEWAY_ORIGIN_REJECTED",
@@ -84,8 +86,18 @@ export interface HttpGatewaySlowRequest {
   readonly concurrentRequests: number;
 }
 
+export interface HttpGatewayClosedConnections {
+  readonly connections: number;
+  readonly requests: number;
+  readonly webSockets: number;
+  readonly chromeSockets: number;
+  readonly waitedMs: number;
+  readonly cut: number;
+}
+
 export interface HttpGatewayServerOptions {
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
+  readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly gateway?: AgentGatewayPort;
   readonly gatewayV2?: AgentGatewayV2Port;
   readonly threadGateway?: AgentThreadGatewayPort;
@@ -122,12 +134,17 @@ export interface HttpGatewayServerOptions {
     readonly openBrowserLive?: DeviceBrowserLiveOptions["open"];
     readonly openBrowserChrome?: DeviceBrowserChromeOptions["open"];
     readonly browser?: DeviceApiRouteOptions["browser"];
+    readonly program?: DeviceProgramPort;
     readonly chatAttachments?: DeviceApiRouteOptions["chatAttachments"];
     readonly chatFiles?: DeviceApiRouteOptions["chatFiles"];
     readonly chatModels?: DeviceApiRouteOptions["chatModels"];
     readonly recordVoiceTiming?: DeviceApiRouteOptions["recordVoiceTiming"];
     readonly listVoiceTiming?: DeviceApiRouteOptions["listVoiceTiming"];
   };
+  readonly githubEvents?: (input: {
+    readonly signature: string | undefined;
+    readonly body: Uint8Array;
+  }) => Promise<boolean>;
   readonly health?: HttpGatewayHealthPort;
   readonly browserConfiguration?: {
     readonly installedGatewayV2Operations?: readonly (GatewayV2Query | GatewayV2Command)["type"][];
@@ -167,7 +184,9 @@ export interface HttpGatewayPayloadReadPort {
 
 const SSE_CONTENT_TYPE = "text/event-stream; charset=utf-8";
 const DEFAULT_BODY_LIMIT = 256 * 1024;
+const GITHUB_EVENT_BYTES = 4 * 1024 * 1024;
 const DEFAULT_HEARTBEAT_MILLISECONDS = 15_000;
+const CLOSING_MILLISECONDS = 2_000;
 const SLOW_REQUEST_MILLISECONDS = 2_000;
 const STREAM_PATH = /\/(?:execution-)?events$/;
 const UNMATCHED_ROUTE = "(no route)";
@@ -403,31 +422,59 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     logger: false,
     trustProxy: false,
     forceCloseConnections: true,
+    return503OnClosing: false,
   });
   const handover = new AbortController();
-  const openStreams = new Set<ServerResponse>();
+  const openConnections = new Set<Socket>();
+  const requestsInHand = new Map<Socket, number>();
+  const webSocketPaths = new Map<Duplex, string>();
+  app.server.on("connection", (socket) => {
+    openConnections.add(socket);
+    socket.once("close", () => openConnections.delete(socket));
+  });
+  app.server.on("request", ({ socket }, response) => {
+    requestsInHand.set(socket, (requestsInHand.get(socket) ?? 0) + 1);
+    response.once("close", () => {
+      const left = (requestsInHand.get(socket) ?? 1) - 1;
+      if (left > 0) {
+        requestsInHand.set(socket, left);
+        return;
+      }
+      requestsInHand.delete(socket);
+      if (handover.signal.aborted) socket.destroySoon();
+    });
+  });
   app.addHook("onSend", async (_request, reply, payload) => {
-    const type = reply.getHeader("content-type");
-    if (typeof type === "string" && type.startsWith("text/event-stream")) {
-      const raw = reply.raw;
-      openStreams.add(raw);
-      raw.once("close", () => openStreams.delete(raw));
-    }
+    if (handover.signal.aborted) reply.header("connection", "close");
     return payload;
   });
   app.addHook("preClose", async () => {
+    const started = performance.now();
+    const held = {
+      connections: openConnections.size,
+      requests: [...requestsInHand.values()].reduce((sum, count) => sum + count, 0),
+      webSockets: webSocketPaths.size,
+      chromeSockets: [...webSocketPaths.values()].filter(
+        (path) => path === DEVICE_BROWSER_CHROME_SOCKET_PATH,
+      ).length,
+    };
+    app.server.close();
     handover.abort();
-    const ended = [...openStreams].map(
-      (raw) => new Promise<void>((resolve) => raw.once("close", () => resolve())),
+    for (const socket of openConnections) if (socket.bytesRead === 0) socket.destroySoon();
+    const ended = [...openConnections].map(
+      (socket) => new Promise<void>((resolve) => socket.once("close", () => resolve())),
     );
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([
       Promise.all(ended),
       new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, heartbeatMilliseconds);
+        timer = setTimeout(resolve, CLOSING_MILLISECONDS);
       }),
     ]);
     if (timer) clearTimeout(timer);
+    const cut = openConnections.size;
+    for (const socket of openConnections) socket.destroy();
+    options.onClosed?.({ ...held, waitedMs: Math.round(performance.now() - started), cut });
   });
 
   const onSlowRequest = options.onSlowRequest;
@@ -562,6 +609,23 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       status: ready ? "ready" : (snapshot?.status ?? "not_ready"),
     });
   });
+  const { githubEvents } = options;
+  if (githubEvents)
+    void app.register(async (scope) => {
+      scope.removeAllContentTypeParsers();
+      scope.addContentTypeParser(
+        "application/json",
+        { parseAs: "buffer" },
+        (_request, body, done) => done(null, body),
+      );
+      scope.post(GITHUB_EVENTS_PATH, { bodyLimit: GITHUB_EVENT_BYTES }, async (request, reply) => {
+        const signature = header(request, "x-hub-signature-256") ?? undefined;
+        const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+        return (await githubEvents({ signature, body }))
+          ? sendJson(reply, 202, { accepted: true })
+          : sendJson(reply, 401, { error: { code: "GITHUB_SIGNATURE_INVALID" } });
+      });
+    });
   const healthStreams: Readable[] = [];
   app.get("/health/stream", async (request, reply) => {
     const configuration = options.devices?.configuration();
@@ -601,15 +665,26 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
     const chromeTokens = options.devices.openBrowserChrome
       ? new DeviceBrowserChromeTokens()
       : undefined;
-    if (options.devices.openBrowserLive || options.devices.openBrowserChrome)
+    if (
+      options.devices.openBrowserLive ||
+      options.devices.openBrowserChrome ||
+      options.devices.program
+    ) {
+      app.server.on("upgrade", (request, socket) => {
+        webSocketPaths.set(socket, (request.url ?? "").split("?")[0] as string);
+        socket.once("close", () => webSocketPaths.delete(socket));
+      });
       attachDeviceBrowserLive(app.server, {
         publicOrigin,
+        closing: handover.signal,
         devices: options.devices.service,
         ...(options.devices.openBrowserLive ? { open: options.devices.openBrowserLive } : {}),
+        ...(options.devices.program ? { program: options.devices.program } : {}),
         ...(options.devices.openBrowserChrome && chromeTokens
           ? { chrome: { tokens: chromeTokens, open: options.devices.openBrowserChrome } }
           : {}),
       });
+    }
     registerDeviceApiRoutes(app, {
       handover: handover.signal,
       publicOrigin,
@@ -623,6 +698,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.holds ? { holds: options.devices.holds } : {}),
       ...(options.devices.vault ? { vault: options.devices.vault } : {}),
       ...(options.devices.browser ? { browser: options.devices.browser } : {}),
+      ...(options.devices.program ? { program: options.devices.program } : {}),
       ...(chromeTokens ? { chromeTokens } : {}),
       ...(options.devices.connections ? { connections: options.devices.connections } : {}),
       ...(options.devices.notifications ? { notifications: options.devices.notifications } : {}),

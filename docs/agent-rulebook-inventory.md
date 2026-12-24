@@ -99,7 +99,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 | S-12 | 资料里没有的以前的信息，用 recall 查；查不到就说不记得，不编造 | 同上 | `chat.identity` | 软 | 尚无 | 无 |
 | S-13 | 本轮主人说的和记忆冲突，以本轮为准 | 同上 | `chat.identity` | 软 | 尚无 | 无 |
 | S-14 | 设提醒必须用 reminder_create，失败时不说“已设好”，没有这个工具时请主人去提醒页新建；写进文件不算设了提醒 | 仓库内无记载；立这条规矩的那次对话无出处（Andy 2026-11-10 说想不起来） | `chat.identity`、`tools.reminder-set`、`tool-result.reminder-*` | 软（工具返回的失败说明是程序给的） | 尚无 | 无 |
-| S-15 | “主动”：看到和主人安排、目标、偏好有关的冲突、风险、下一步，用一两句话提出来；提之前能用本轮的工具查清楚的先查，再提一个主人可以直接点头的具体做法并说出依据，查不到依据的不提；主动是提醒和建议，不是替主人做决定 | [产品愿景 v2.5](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/product-vision.md) 的主动原则；和 v3.0 的“等你知道时，它已经办好了一半”不合，待换 | `chat.identity` | 软 | 尚无 | 无 |
+| S-15 | “主动”：想到和主人安排、目标、偏好有关的机会、冲突、风险、下一步，先动手办到只差主人点头再开口，说清凭什么、做好了什么、还差哪一下；花钱、发给别人、删改主人已有的和外面的东西准备到最后一步就停；查不到依据的不做也不提；不值得主人操心的做完不出声 | [产品愿景](product-vision.md) v3.0：“等你知道时，它已经办好了一半” | `chat.identity` | 软 | 尚无 | 无 |
 | S-16 | 需要批准的操作照常调用，不要先口头问，不要绕过审批；被拒绝后不要换工具或换说法再做同一件事 | 仓库内无记载；立这条规矩的那次对话无出处（Andy 2026-11-10 说想不起来） | `chat.identity`“做事”一节；真正的拦截是程序（见 [E](#product-policy)） | 硬+软 | 尚无 | 审批相关集成测试覆盖程序部分 |
 | S-17 | 批准只对主人看到的那个动作和内容有效，改了要重新给他看 | 同上 | `chat.identity`；程序里是 `approval_hash_mismatch` | 硬+软 | 尚无 | 同上 |
 | S-18 | 没真正执行的操作不说完成，没查到的信息不说成事实；说“有结果告诉你”之前要有真会回报的机制 | 同上 | `chat.identity` | 软 | 尚无 | 无 |
@@ -152,9 +152,9 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 | 编号 | 原文 | 出处 | 生效位置 | 硬/软 | 规则类型（暂称） | 测试 |
 | --- | --- | --- | --- | --- | --- | --- |
 | C-1 | 提示词 `chat.identity` 的“做事和批准”一节（原来是生产配置的 `runPolicy.systemInstruction`，[ADR 0321](adr/0321-prompt-changes-reach-the-main-thread-and-get-evaluated.md) 搬进目录包）：拼在固定身份提示词后面发给模型 | 原文只有一行（含两条要求）：「修改或删除文件前先确认路径和内容；会覆盖或删除大量内容的操作，先向用户说明。」取自 2026-11-09 经 Andy 授权只读生产配置的记录（目录里把“用户”写成“主人”），出处仓库内查不到；立这条规矩的那次对话无出处（Andy 2026-11-10 说想不起来）；2026-12-04 起上线流程从生产配置里删掉了这个字段，配置解析见到它就拒收（PR 993） | 2026-12-06 起写在 `chat.identity` 里（[ADR 0326](adr/0326-tools-are-named-object-then-action-and-the-main-prompt-is-rewritten.md#decision) 第 4 条） | 软（文字）；主人最直接的一处写规矩的口子，现在只写了这一行 | 尚无 | 提示词清单核对文字和哈希，`docs/prompts/` 里有成品 |
-| C-2 | 主人的称呼：在设置里填，称呼主人时用它，对话里出现不同称呼时以最后出现的为准 | [ADR 0295](adr/0295-web-chat-interface.md)、[ADR 0122](adr/0122-every-owner-setting-on-the-server-with-revision.md) | `owner-profile-service.ts` 规则块第一行；存在 `owner_preferences` | 硬（注入）+软（模型用不用） | 尚无 | NAME-1 |
+| C-2 | 主人的称呼：在设置里填，称呼主人时用它，对话里出现不同称呼时以最后出现的为准 | [ADR 0295](https://github.com/sixianli/himawari-agent/blob/2e9a8efe57993412818405f21213df3467921b48/docs/adr/0295-web-chat-interface.md)、[ADR 0122](adr/0122-every-owner-setting-on-the-server-with-revision.md) | `owner-profile-service.ts` 规则块第一行；存在 `owner_preferences` | 硬（注入）+软（模型用不用） | 尚无 | NAME-1 |
 | C-3 | 界面语言、主题、强调色、对话用的模型和思考深度，服务器保存、各端同步 | [ADR 0122](adr/0122-every-owner-setting-on-the-server-with-revision.md)（I-16） | `owner_preferences`，带版本号 | 硬 | 尚无 | `test/integration/production-owner-preferences-control.test.ts` |
-| C-4 | 允许网页搜索开关 | [ADR 0295](adr/0295-web-chat-interface.md)、I-29 一带 | 服务器设置；运行环境说明按它说明有没有搜索 | 硬 | 尚无 | I-29 的门槛用例 |
+| C-4 | 允许网页搜索开关 | [ADR 0295](https://github.com/sixianli/himawari-agent/blob/2e9a8efe57993412818405f21213df3467921b48/docs/adr/0295-web-chat-interface.md)、I-29 一带 | 服务器设置；运行环境说明按它说明有没有搜索 | 硬 | 尚无 | I-29 的门槛用例 |
 | C-5 | 系统主动提醒总开关、静默时段、重要发件人名单、Gmail 连接 | [ADR 0106](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0106-proactive-loop-v1-gmail-read-only.md) | 总开关在表 `proactive_settings`；静默时段、重要发件人在表 `rule_book_rules`，改动加修订号并写进只追加的 `rule_book_history`（迁移 0086，[ADR 0301](adr/0301-the-owners-rule-book.md)） | 硬 | 静默时段、某人的事一定提醒 | `test/integration/proactive-sources.test.ts` 里“a source switched off is not checked” |
 | C-6 | 推送通知开关和通知种类，按设备分开 | [ADR 0122](adr/0122-every-owner-setting-on-the-server-with-revision.md) | 推送设置，按设备保存 | 硬 | 尚无 | I-39 一带的界面用例 |
 | C-7 | 运行参数：`memoryLimit`、`timeZone`、`freezeThreadPrompts` | [ADR 0303](adr/0303-what-the-model-is-sent.md)（冻结）；其余部分立规矩的那次对话无出处（Andy 2026-11-10 说想不起来） | `packages/platform-node/src/strict-configuration.ts` 的 `parseRunPolicy` | 硬 | 尚无 | `startup-configuration.unit.test.ts` |

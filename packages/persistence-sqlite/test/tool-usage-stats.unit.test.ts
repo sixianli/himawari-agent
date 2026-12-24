@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openQualifiedDatabase, SqliteProductStateRepository } from "../src/index.ts";
 import { schemaCatalog } from "../src/schema-catalog.ts";
+import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const directories: string[] = [];
 
@@ -16,8 +17,9 @@ afterEach(async () => {
 async function opened() {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-tool-usage-"));
   directories.push(stateRoot);
-  const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
   const databasePath = path.join(stateRoot, "product.sqlite");
+  await copyMigratedDatabase(databasePath);
+  const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
   const database = openQualifiedDatabase(databasePath);
   database.pragma("foreign_keys = OFF");
   try {
@@ -144,6 +146,76 @@ describe("[ADR-0360-D1] tool usage over the last 30 days, for choosing which too
       compactionOutputTokens: 0,
       toolRuns: {},
     });
+  });
+
+  const day = (time: string) => `2026-12-23T${time}.000Z`;
+
+  async function mainThreadEvening(
+    compactions: readonly { readonly run: string; readonly at: string }[],
+  ) {
+    const { repository, databasePath } = await opened();
+    const database = openQualifiedDatabase(databasePath);
+    database.pragma("foreign_keys = OFF");
+    try {
+      const run = database.prepare(
+        `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+           status, created_at, updated_at)
+         VALUES (?, 'o', 'a', ?, 'session', ?, 0, 'completed', ?, ?)`,
+      );
+      for (const [id, thread, at] of [
+        ["morning", "main", day("01:00:00")],
+        ["before", "main", day("14:10:22")],
+        ["remember", "main", day("14:21:06")],
+        ["rebuilt", "main", day("14:22:53")],
+        ["elsewhere", "other", day("14:22:00")],
+      ] as const)
+        run.run(id, thread, `t-${id}`, at, at);
+      const call = database.prepare(
+        `INSERT INTO tool_call_observations (owner_id, agent_id, run_id, tool_call_id, tool, outcome, duration_ms, occurred_at)
+         VALUES ('o', 'a', ?, ?, ?, ?, 10, ?)`,
+      );
+      call.run("morning", "m1", "calendar_read", "succeeded", day("01:00:05"));
+      call.run("remember", "m2", "memory_update", "succeeded", day("14:21:20"));
+      call.run("remember", "m3", "memory_create", "failed", day("14:21:25"));
+      call.run("remember", "m4", "mail_read", "not_dispatched", day("14:21:30"));
+      call.run("elsewhere", "m5", "browser", "succeeded", day("14:22:01"));
+    } finally {
+      database.close();
+    }
+    const usage = repository.modelUsage();
+    for (const [index, { run, at }] of compactions.entries())
+      await usage.record(
+        observation(run, `compaction-${index}`, { purpose: "compaction", occurredAt: at }),
+      );
+    return () =>
+      usage.toolsCalledSinceEarlierCompaction?.({
+        ownerId: "o" as never,
+        agentId: "a" as never,
+        threadId: "main" as never,
+      });
+  }
+
+  it("[I-261223-cpcw] the tools a conversation called between its last two compactions are kept, even when one compaction took two model calls and the round it happened in called nothing", async () => {
+    const tools = await mainThreadEvening([
+      { run: "before", at: day("14:10:52") },
+      { run: "rebuilt", at: day("14:23:16") },
+      { run: "rebuilt", at: day("14:23:42") },
+    ]);
+    expect(await tools()).toEqual(["memory_create", "memory_update"]);
+  });
+
+  it("[I-261223-cpcw] REVERSE: a tool not called again for a whole stretch is let go, and other conversations' tools are never kept", async () => {
+    const tools = await mainThreadEvening([
+      { run: "before", at: day("14:10:52") },
+      { run: "remember", at: day("14:22:30") },
+      { run: "rebuilt", at: day("14:23:42") },
+    ]);
+    expect(await tools()).toEqual([]);
+  });
+
+  it("[I-261223-cpcw] before a conversation's second compaction, everything it has called so far is kept", async () => {
+    const tools = await mainThreadEvening([{ run: "rebuilt", at: day("14:23:42") }]);
+    expect(await tools()).toEqual(["calendar_read", "memory_create", "memory_update"]);
   });
 
   it("describes the reference list of request purposes in the schema catalog", () => {

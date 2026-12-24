@@ -21,10 +21,11 @@ import {
   type RunExecutionLease,
   type RunExecutionLeaseClaim,
 } from "../ports/index.js";
+import { ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER } from "../ports/model-usage.js";
 import { isModelVisible, sameClassification } from "./model-visibility.js";
 
 const SOURCES = ["model-port", "agent-stream", "embedding"] as const;
-const ROUTING_CLASSES = ["primary", "specialist", "local", "fallback"] as const;
+const ROUTING_CLASSES = ["primary", "local", "fallback"] as const;
 const DISCLOSURES = ["local_only", "trusted_remote", "external_remote"] as const;
 const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
 
@@ -209,16 +210,6 @@ function freezeDescriptor(
     disclosure: disclosure(input.disclosure, `${field}.disclosure`),
     capabilities,
     secretRequirement,
-    ...(input.providerRouting === undefined
-      ? {}
-      : {
-          providerRouting: Object.freeze({
-            ...input.providerRouting,
-            ...(input.providerRouting.order === undefined
-              ? {}
-              : { order: Object.freeze([...input.providerRouting.order]) }),
-          }),
-        }),
   });
   const pricing = freezePricing(input.pricing, `${field}.pricing`);
   const estimatedCostMicros = safeNonNegativeInteger(
@@ -242,8 +233,6 @@ function freezeClaim(input: RunExecutionLeaseClaim): RunExecutionLeaseClaim {
   }
   return Object.freeze({ ...input });
 }
-
-export const ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER = 2;
 
 function assertUsage(usage: ModelInvocationUsage): void {
   const inputTokens = safeNonNegativeInteger(usage.inputTokens, "usage.inputTokens");
@@ -280,15 +269,8 @@ function addCost(left: number, right: number, field: string): number {
   return result;
 }
 
-function actualCost(
-  usage: ModelInvocationUsage,
-  pricing: ModelInvocationPricing,
-  provider: string,
-): number {
+function actualCost(usage: ModelInvocationUsage, pricing: ModelInvocationPricing): number {
   assertUsage(usage);
-  if (provider === "vercel-ai-gateway") {
-    return safeNonNegativeInteger(usage.reportedCostMicros, "usage.reportedCostMicros");
-  }
   const regularInputTokens = usage.inputTokens - usage.cacheReadTokens - usage.cacheWriteTokens;
   let total = multiplyCost(regularInputTokens, pricing.input, "input cost");
   total = addCost(
@@ -326,9 +308,8 @@ function actualCost(
 export function modelInvocationCostMicros(
   usage: ModelInvocationUsage,
   pricing: ModelInvocationPricing,
-  provider: string,
 ): number {
-  return actualCost(usage, pricing, provider);
+  return actualCost(usage, pricing);
 }
 
 function sameLease(
@@ -561,7 +542,7 @@ export class ModelInvocationAdmissionService implements ModelInvocationAdmission
         });
       },
       settle: async (usage: ModelInvocationUsage) => {
-        const actualCostMicros = actualCost(usage, frozenPricing, identity.provider);
+        const actualCostMicros = actualCost(usage, frozenPricing);
         await this.#invocations.settle({
           runId: identity.runId,
           invocationId: identity.invocationId,

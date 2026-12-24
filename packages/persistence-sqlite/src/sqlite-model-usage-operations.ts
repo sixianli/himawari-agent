@@ -119,6 +119,10 @@ export class SqliteModelUsageOperations {
         return this.record(payload as RecordInput);
       case "modelUsage.toolUsageStats":
         return this.toolUsageStats(payload as { ownerId: string; agentId: string; since: string });
+      case "modelUsage.toolsCalledSinceEarlierCompaction":
+        return this.toolsCalledSinceEarlierCompaction(
+          payload as { ownerId: string; agentId: string; threadId: string },
+        );
       case "modelUsage.isFollowUpTurn":
         return this.isFollowUpTurn(payload as { ownerId: string; agentId: string; runId: string });
       default:
@@ -172,6 +176,35 @@ export class SqliteModelUsageOperations {
       ...compaction,
       toolRuns: Object.fromEntries(tools.map(({ tool, runs }) => [tool, runs])),
     };
+  }
+
+  private toolsCalledSinceEarlierCompaction(input: {
+    ownerId: string;
+    agentId: string;
+    threadId: string;
+  }): readonly string[] {
+    const compactions = this.database
+      .prepare(
+        `SELECT u.run_id AS runId, max(u.occurred_at) AS compactedAt
+           FROM runs r JOIN model_usage_observations u
+             ON u.owner_id = r.owner_id AND u.agent_id = r.agent_id AND u.run_id = r.id
+          WHERE r.owner_id = ? AND r.agent_id = ? AND r.thread_id = ? AND u.purpose = 'compaction'
+          GROUP BY u.run_id ORDER BY compactedAt DESC LIMIT 2`,
+      )
+      .all(input.ownerId, input.agentId, input.threadId) as { compactedAt: string }[];
+    const tools = this.database
+      .prepare(
+        `SELECT DISTINCT c.tool AS tool
+           FROM runs r JOIN tool_call_observations c
+             ON c.owner_id = r.owner_id AND c.agent_id = r.agent_id AND c.run_id = r.id
+          WHERE r.owner_id = ? AND r.agent_id = ? AND r.thread_id = ?
+            AND c.outcome <> 'not_dispatched' AND c.occurred_at > ?
+          ORDER BY c.tool`,
+      )
+      .all(input.ownerId, input.agentId, input.threadId, compactions[1]?.compactedAt ?? "") as {
+      tool: string;
+    }[];
+    return tools.map(({ tool }) => tool);
   }
 
   private isFollowUpTurn(input: { ownerId: string; agentId: string; runId: string }): boolean {

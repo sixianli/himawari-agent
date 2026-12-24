@@ -147,14 +147,28 @@ final class ChatComposerTests: XCTestCase {
     func testTheAvatarAtTheTopShowsWhatHimawariIsDoing() {
         let idle = DemoApp.launch("04-chat")
         XCTAssertTrue(avatar("idle", in: idle).waitForExistence(timeout: 10), "the quiet chat does not show the idle avatar")
-        XCTAssertFalse(avatar("working", in: idle).exists, "the quiet chat shows the avatar at work")
+        XCTAssertFalse(avatar("working.pollen", in: idle).exists, "the quiet chat shows the avatar at work")
         idle.terminate()
         let working = DemoApp.launch("16-chat-states-5-answering")
-        XCTAssertTrue(avatar("working", in: working).waitForExistence(timeout: 10), "the chat that is looking up a route does not show the avatar at work")
+        XCTAssertTrue(avatar("working.pollen", in: working).waitForExistence(timeout: 10), "the chat that is looking up a route does not show the avatar at work")
         working.terminate()
         let offline = DemoApp.launch("16-chat-states-4-offline")
         XCTAssertTrue(avatar("offline", in: offline).waitForExistence(timeout: 10), "the chat without a connection does not show the sleeping avatar")
         XCTAssertFalse(avatar("idle", in: offline).exists, "the chat without a connection shows the idle avatar")
+    }
+
+    func testTheBeeAtTheTopFetchesWhatTheToolInUseWorksOn() {
+        let web = DemoApp.launch("motion-bee-web")
+        XCTAssertTrue(avatar("working.web", in: web).waitForExistence(timeout: 10), "searching the web does not send the bee for the globe")
+        XCTAssertFalse(avatar("working.mail", in: web).exists, "searching the web sends the bee for a letter")
+        web.terminate()
+        let mail = DemoApp.launch("motion-bee-mail")
+        XCTAssertTrue(avatar("working.mail", in: mail).waitForExistence(timeout: 10), "reading mail does not send the bee for a letter")
+        mail.terminate()
+        let file = DemoApp.launch("motion-bee-file")
+        XCTAssertTrue(avatar("working.file", in: file).waitForExistence(timeout: 10), "editing a file does not send the bee for the paper")
+        XCTAssertFalse(avatar("working.web", in: file).exists, "editing a file sends the bee for the globe")
+        file.terminate()
     }
 
     func testTheChatAvatarGrowsWithTheTextSizeAndStopsShortOfCrowdingTheChat() {
@@ -213,7 +227,7 @@ final class ChatComposerTests: XCTestCase {
 
     func testTheMovingHimawariAtTheTopAddsNothingToTheAccessibilityTree() throws {
         let app = DemoApp.launch("16-chat-states-5-answering")
-        let disc = avatar("working", in: app)
+        let disc = avatar("working.pollen", in: app)
         XCTAssertTrue(disc.waitForExistence(timeout: 10), "the chat looking up a route shows no busy Himawari at the top")
         let area = disc.frame
         var inside: [String] = []
@@ -302,6 +316,52 @@ final class ChatComposerTests: XCTestCase {
         XCTAssertTrue(app.waitFor(5) { !written.exists }, "the viewer did not close")
     }
 
+    func testARefusedChosenModelSaysThisAnswerUsedTheDefaultAndAWorkingOneSaysNothing() {
+        let app = DemoApp.launch("next-19-chat-model-substituted")
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "你选的 DeepSeek V4 Pro 用不了")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "an answer given by the default model does not say the chosen one was refused")
+        XCTAssertTrue(line.label.contains("这次改用 himawari-main 回答"), "the note does not name the model that answered: \(line.label)")
+        XCTAssertTrue(app.buttons["chat.model.change"].exists, "the note offers no way to change the model")
+        attachScreenshot("answer used the default model", app: app)
+
+        let plain = DemoApp.launch("04-chat")
+        XCTAssertTrue(plain.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "大阪")).firstMatch.waitForExistence(timeout: 10), "the plain chat did not open")
+        XCTAssertFalse(plain.descendants(matching: .any)["chat.model.substituted"].exists, "an answer from the chosen model shows a substitution note")
+    }
+
+    func testARefusedTurnNamesTheProviderAndOpensItsWordsAndAnotherFailureDoesNot() {
+        let app = DemoApp.launch("next-19-chat-model-refused")
+        let line = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "opencode-go 拒绝使用（常见是套餐到期或没开通）")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "a refused turn does not say which provider refused and why")
+        attachScreenshot("refused turn", app: app)
+        line.tap()
+        let words = app.descendants(matching: .any)["chat.process.providerWords"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 10), "tapping the refused turn does not open the provider's words")
+        XCTAssertTrue(words.label.contains("subscription for this API key's workspace has ended"), "the page does not quote the provider: \(words.label)")
+        XCTAssertTrue(app.descendants(matching: .any)["chat.process.fix"].exists, "the provider's own link is not offered")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.process.topUp"].exists, "a refusal that is not about the quota tells the owner to add credit")
+        attachScreenshot("provider words", app: app)
+
+        let plain = DemoApp.launch("16-chat-states-10-failed")
+        let failed = plain.buttons.matching(NSPredicate(format: "label CONTAINS %@", SourceText.zh("HimawariChat", "process.failed"))).firstMatch
+        XCTAssertTrue(failed.waitForExistence(timeout: 10), "the plain failed turn did not open")
+        XCTAssertFalse(failed.isEnabled, "a failure without provider words or steps offers something to open")
+        XCTAssertFalse(failed.label.contains("opencode-go"), "a failure without a refusal names a provider: \(failed.label)")
+    }
+
+    func testAUsedUpQuotaSaysSoAndWhereToFixItAndThatTheDefaultModelIsOutToo() {
+        let app = DemoApp.launch("next-19-chat-model-quota-used-up")
+        let line = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "claude-2 说要付费或额度用完，默认模型也用不了")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "a turn refused for a used-up quota does not say so, or hides that the default model is out too")
+        attachScreenshot("quota used up", app: app)
+        line.tap()
+        let topUp = app.descendants(matching: .any)["chat.process.topUp"].firstMatch
+        XCTAssertTrue(topUp.waitForExistence(timeout: 10), "the page does not say where to fix it")
+        XCTAssertTrue(topUp.label.contains("去 claude-2 那里充值或调高花费上限"), "the page does not name where to add credit: \(topUp.label)")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.process.fix"].exists, "a link is offered although the provider gave none")
+        attachScreenshot("where to add credit", app: app)
+    }
+
     func testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot() {
         let app = DemoApp.launch("next-18-chat-file-changes")
         let link = app.buttons["chat.file.changes.garden-3"]
@@ -359,6 +419,23 @@ final class ChatComposerTests: XCTestCase {
         attachScreenshot("held deletion changes", app: app)
         app.buttons["关闭"].firstMatch.tap()
         XCTAssertTrue(app.waitFor(5) { !line.exists }, "closing the changes did not return to the chat")
+    }
+
+    func testABookingShowsOneCardWithWhatIsHandedOverAndWhatElseHappens() {
+        let app = DemoApp.launch("next-20-chat-booking-card")
+        XCTAssertTrue(app.staticTexts["提交这个预约？"].waitForExistence(timeout: 10), "a booking about to be submitted shows no card in the chat")
+        let said = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        for words in ["12 月 29 日（二）18:30", "2 人，只订座，到店付钱", "姓名、电话"] {
+            XCTAssertTrue(said(words).exists, "the card does not say \(words)")
+        }
+        XCTAssertTrue(app.staticTexts["提交后会顺带注册成这个网站的会员。"].exists, "the card hides that submitting also signs you up")
+        XCTAssertTrue(app.buttons["提交"].exists && app.buttons["先不提交"].exists, "the card does not offer to submit or hold off")
+        XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "allowance.always")].exists, "a submission offers to allow it from now on")
+        XCTAssertFalse(said("090-0000-0000").exists, "the chat card prints the phone number itself")
+        attachScreenshot("booking card", app: app)
+        app.staticTexts["提交这个预约？"].tap()
+        XCTAssertTrue(said("090-0000-0000").waitForExistence(timeout: 5), "the card's page does not show exactly what gets filled in")
+        attachScreenshot("booking card details", app: app)
     }
 
     func testTheWorkingRowOpensThisRoundsSteps() {

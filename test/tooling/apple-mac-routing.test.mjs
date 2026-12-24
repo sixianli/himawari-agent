@@ -153,7 +153,7 @@ describe("合并由 GitHub 同时卡 ci/required 和 apple/iphone，ci/required 
       );
       const contexts = [...block.matchAll(/"context": "([^"]+)"/gu)].map((match) => match[1]);
       expect(contexts).toEqual([
-        /\|\| '([^']+)' \}\}$/u.exec(requiredJob.name)[1],
+        requiredJob.name,
         workflow.jobs.iphone.name,
         evalIntegrity.jobs.check.name,
         rehearsal.jobs.rehearse.name,

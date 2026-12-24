@@ -111,6 +111,18 @@ export class ProductionCacheKeepalive {
     };
   }
 
+  async keptWarmUntil(
+    request: Pick<RuntimeRequest, "ownerId" | "agentId" | "threadId">,
+  ): Promise<number | undefined> {
+    const { ownerId, agentId } = this.#options;
+    if (request.threadId === null || request.ownerId !== ownerId || request.agentId !== agentId)
+      return undefined;
+    const kept = (await this.#options.store.active({ ownerId, agentId })).find(
+      (state) => state.threadId === request.threadId,
+    );
+    return kept === undefined ? undefined : Date.parse(kept.sentAt) + kept.retentionMs;
+  }
+
   async remember(
     request: Pick<RuntimeRequest, "ownerId" | "agentId" | "threadId" | "dataClassification">,
     snapshot: CacheKeepaliveSnapshot,

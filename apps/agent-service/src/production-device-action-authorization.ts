@@ -1,7 +1,7 @@
 import {
+  APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
   type ApprovalDisplayInput,
   approvalBodyPreview,
-  APPROVAL_BODY_PREVIEW_DEFAULT_CHARACTERS,
   type DeviceActionAuthorization,
   type DeviceActionAuthorizationPort,
   type DeviceActionIntent,
@@ -75,6 +75,7 @@ export function productionDeviceActionAuthorization(
         {
           ...row,
           actionKind: intent.actionKind,
+          disclosure: intent.disclosure,
           reversible: intent.reversible,
           sideEffect: intent.reversible ? "reversible" : "irreversible",
           undo: !intent.reversible ? "none" : intent.undoable ? "program" : "assisted",

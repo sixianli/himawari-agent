@@ -103,11 +103,11 @@ final class ManageGatewayTests: XCTestCase {
         let recording = transport()
         do {
             _ = try await gateway(recording).command(
-                .v2, "github.monitor.set_state", payload: [:], options: ManageCommandOptions(confirmReason: "x")
+                .v2, "thread.message.submit", payload: [:], options: ManageCommandOptions(confirmReason: "x")
             )
             XCTFail("expected notOnPhone")
         } catch let error as ManageGatewayError {
-            XCTAssertEqual(error, .notOnPhone("github.monitor.set_state"))
+            XCTAssertEqual(error, .notOnPhone("thread.message.submit"))
         }
         let calls = await recording.calls
         XCTAssertTrue(calls.isEmpty)

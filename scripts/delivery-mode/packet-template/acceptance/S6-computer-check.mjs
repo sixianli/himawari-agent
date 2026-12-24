@@ -112,6 +112,9 @@ const readResult = runnerResult(read);
 check("new_release_coding_tool_reads", read.exitCode === 0 && readResult?.isError === false && JSON.stringify(readResult).includes(mark), { exitCode: read.exitCode, error: read.error, detail: read.detail, stderr: read.stderr, output: String(read.stdout ?? "").slice(0, 300) });
 const mounted = await exec(owners.a, ["sh", "-c", 'cat "$1/deploy-check.txt"', "sh", workspace]);
 check("coding_tool_file_lands_in_workspace", mounted.exitCode === 0 && mounted.stdout === mark, { exitCode: mounted.exitCode, error: mounted.error });
+const home = await exec(owners.a, ["node", runner, runnerInput("bash", "write", { command: "cd ~/workspace && pwd && cat deploy-check.txt" })]);
+const homeResult = runnerResult(home);
+check("coding_tool_home_holds_workspace", home.exitCode === 0 && homeResult?.isError === false && JSON.stringify(homeResult).includes(workspace) && JSON.stringify(homeResult).includes(mark), { exitCode: home.exitCode, error: home.error, detail: home.detail, stderr: home.stderr, output: String(home.stdout ?? "").slice(0, 300) });
 
 const failed = checks.filter((item) => !item.passed).map((item) => item.name);
 const report = JSON.stringify({ passed: failed.length === 0, runtime, socketPath, checks, ...(failed.length ? { failure: `__PKT_LABEL_UPPER___COMPUTER_CHECK_FAILED:${failed.join(",")}` } : {}) });

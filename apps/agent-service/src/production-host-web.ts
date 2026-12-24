@@ -34,7 +34,7 @@ export interface ProductionHostWeb {
 }
 
 export interface WebReadFailure {
-  readonly event: "web.read_failed";
+  readonly event: "web.read_failed" | "web.provider_failed";
   readonly tool: "web_search" | "web_fetch";
   readonly code: string;
   readonly providers: readonly string[];
@@ -86,16 +86,16 @@ export function createProductionHostWeb(options: {
   };
   return {
     async execute(input) {
-      const report = (code: string) =>
-        options.onReadFailed?.({
-          event: "web.read_failed",
-          tool: input.tool,
-          code,
-          providers: [...input.providers],
-        });
+      const report = (
+        code: string,
+        event: WebReadFailure["event"] = "web.read_failed",
+        providers: readonly WebProviderId[] = input.providers,
+      ) => options.onReadFailed?.({ event, tool: input.tool, code, providers: [...providers] });
       try {
         const outcome = await run(input);
         if (!outcome.ok) report(outcome.code ?? "WEB_READ_FAILED");
+        for (const { provider, code } of outcome.fellBackFrom ?? [])
+          report(code, "web.provider_failed", [provider]);
         return outcome;
       } catch (error) {
         report(

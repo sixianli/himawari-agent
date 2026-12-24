@@ -64,7 +64,7 @@
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>你让 Himawari 加、改、删日历里的事时，先读一遍再动手，做完读回来确认；打开“日历”感知后，也把日历里的安排同步到你自己的服务器，日历里删了那边也删</string>
 	<key>NSContactsUsageDescription</key>
-	<string>你让 Himawari 改联系人的电话或邮箱时使用；打开“联系人”感知后，也把名字、电话、邮箱和生日同步到你自己的服务器，让 Himawari 认得你认识的人</string>
+	<string>你让 Himawari 改联系人的电话或邮箱、把它的邮箱存进通讯录时使用；打开“联系人”感知后，也把名字、电话、邮箱和生日同步到你自己的服务器，让 Himawari 认得你认识的人</string>
 	<key>NSHomeKitUsageDescription</key>
 	<string>你让 Himawari 开关家里的灯、调空调时使用</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
@@ -83,7 +83,7 @@
 		<string>你问“我现在在哪”“附近有什么”时，要用精确位置才答得准。</string>
 	</dict>
 	<key>NSHealthShareUsageDescription</key>
-	<string>每天读一次睡眠、步数、静息心率和锻炼，存成每天一条摘要，放在你自己的服务器上；你问到当天的细节时再当场读一次，读完不存。</string>
+	<string>你打开健康页或问到健康时，当场从这台 iPhone 读；你自己的服务器上只留最近 30 天、每种每天一个数，读不到手机时用。</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Himawari 只读健康数据，不往健康 App 里写任何东西。</string>
 	<key>NSPhotoLibraryUsageDescription</key>

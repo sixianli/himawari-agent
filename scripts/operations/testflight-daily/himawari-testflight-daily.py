@@ -11,6 +11,14 @@ import urllib.request
 
 REPOSITORY = "sixianli/himawari-agent"
 WORKFLOW = "testflight.yml"
+DAILY = {"daily": "true"}
+AT_NIGHT = {
+    "nightly": (
+        ("main-iphone.yml", {"nightly": "true"}),
+        ("mac-release.yml", {"mode": "nightly"}),
+    ),
+    "audit": (("apple.yml", {"nightly": "true"}),),
+}
 REF = "main"
 API = "https://api.github.com"
 TOKEN_PATTERN = re.compile(r"(github_pat_[A-Za-z0-9_]{20,255}|gh[pousr]_[A-Za-z0-9]{20,255})")
@@ -52,9 +60,9 @@ def call(method, url, token, body=None):
         raise DailyError("TESTFLIGHT_DAILY_GITHUB_UNREACHABLE") from error
 
 
-def dispatch(token, api, retry_seconds):
-    url = f"{api}/repos/{REPOSITORY}/actions/workflows/{WORKFLOW}/dispatches"
-    body = {"ref": REF, "inputs": {"daily": "true"}}
+def dispatch(token, api, retry_seconds, workflow=WORKFLOW, inputs=DAILY):
+    url = f"{api}/repos/{REPOSITORY}/actions/workflows/{workflow}/dispatches"
+    body = {"ref": REF, "inputs": inputs}
     last = "TESTFLIGHT_DAILY_DISPATCH_FAILED"
     for attempt in range(DISPATCH_ATTEMPTS):
         try:
@@ -95,6 +103,18 @@ def judge(runs):
     return "TESTFLIGHT_DAILY_RUN_FAILED"
 
 
+def start_at_night(mode, token, api, retry_seconds, out, errors):
+    failed = 0
+    for workflow, inputs in AT_NIGHT[mode]:
+        try:
+            dispatch(token, api, retry_seconds, workflow, inputs)
+            print(f"TESTFLIGHT_DAILY_STARTED {mode} {workflow}", file=out)
+        except DailyError as error:
+            failed = 1
+            print(f"{error} {workflow}", file=errors)
+    return failed
+
+
 def write_alert(state_dir, code, now):
     if not state_dir:
         return
@@ -110,7 +130,7 @@ def write_alert(state_dir, code, now):
 
 def main(argv, clock=None, out=sys.stdout, errors=sys.stderr):
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("trigger", "verify", "check-token"))
+    parser.add_argument("mode", choices=("trigger", "verify", *AT_NIGHT, "check-token"))
     parser.add_argument("--token-file", required=True)
     parser.add_argument("--state-dir")
     parser.add_argument("--api", default=API)
@@ -126,6 +146,8 @@ def main(argv, clock=None, out=sys.stdout, errors=sys.stderr):
             dispatch(token, arguments.api, arguments.retry_seconds)
             print("TESTFLIGHT_DAILY_TRIGGERED", file=out)
             return 0
+        if arguments.mode in AT_NIGHT:
+            return start_at_night(arguments.mode, token, arguments.api, arguments.retry_seconds, out, errors)
         code = judge(todays_runs(token, arguments.api, now))
         if code is None:
             print("TESTFLIGHT_DAILY_OK", file=out)
@@ -140,7 +162,8 @@ def main(argv, clock=None, out=sys.stdout, errors=sys.stderr):
         print(code, file=errors)
         return 1
     except DailyError as error:
-        write_alert(arguments.state_dir, str(error), now)
+        if arguments.mode not in AT_NIGHT:
+            write_alert(arguments.state_dir, str(error), now)
         print(str(error), file=errors)
         return 1
 

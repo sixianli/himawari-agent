@@ -16,8 +16,8 @@ import {
   PORT_ERROR_CODES,
   type SecretPort,
 } from "@himawari-agent/application";
-import { assertMachineSecretFree } from "@himawari-agent/sensitive-capture";
 import type { AgentId, OwnerId } from "@himawari-agent/domain";
+import { assertMachineSecretFree } from "@himawari-agent/sensitive-capture";
 
 export interface SecretMaterialSource {
   resolve(secretRef: string, secretVersion: string): Promise<string>;
@@ -76,7 +76,6 @@ export interface SecretResolutionRecord {
 
 function modelUsage(
   event: Extract<ModelInvocationEvent, { readonly type: "model.completed" }>,
-  provider: string,
 ): ModelInvocationUsage | undefined {
   const inputTokens = event.inputTokens;
   const outputTokens = event.outputTokens;
@@ -97,35 +96,36 @@ function modelUsage(
   ) {
     return undefined;
   }
-  const gateway = provider === "vercel-ai-gateway";
-  if (gateway && (!Number.isSafeInteger(event.costMicros) || event.costMicros < 0)) {
-    return undefined;
-  }
   return Object.freeze({
     inputTokens,
     outputTokens,
     cacheReadTokens,
     cacheWriteTokens,
-    ...(gateway ? { reportedCostMicros: event.costMicros } : {}),
   });
 }
 
 export class TrustedModelProviderAdapter implements ModelPort {
   private readonly dependencies: TrustedModelProviderAdapterDependencies;
   private readonly records: SecretResolutionRecord[] = [];
+  #descriptors: readonly ModelDescriptor[];
 
   constructor(dependencies: TrustedModelProviderAdapterDependencies) {
     this.dependencies = dependencies;
+    this.#descriptors = dependencies.descriptors;
+  }
+
+  replaceDescriptors(descriptors: readonly ModelDescriptor[]): void {
+    this.#descriptors = descriptors;
   }
 
   async listAvailable(): Promise<readonly ModelDescriptor[]> {
-    return structuredClone(this.dependencies.descriptors);
+    return structuredClone(this.#descriptors);
   }
 
   async *invoke(request: ModelInvocationRequest): AsyncIterable<ModelInvocationEvent> {
     request.signal?.throwIfAborted();
     assertMachineSecretFree(JSON.stringify(request));
-    const descriptor = this.dependencies.descriptors.find(({ ref }) => ref === request.modelRef);
+    const descriptor = this.#descriptors.find(({ ref }) => ref === request.modelRef);
     if (!descriptor) {
       throw new ApplicationPortError(
         PORT_ERROR_CODES.NOT_FOUND,
@@ -244,7 +244,7 @@ export class TrustedModelProviderAdapter implements ModelPort {
           );
         }
         if (event.type === "model.completed") {
-          const usage = modelUsage(event, descriptor.provider);
+          const usage = modelUsage(event);
           if (usage === undefined) {
             await markUnknown("provider_unresolved");
             yield Object.freeze({

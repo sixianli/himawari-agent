@@ -22,7 +22,6 @@ import {
   type RunExecutionSource,
   type RunLifecyclePort,
   type RunModelSelection,
-  RunStateCommitCoordinator,
   type RuntimeEvent,
   SessionTraceRecorder,
   ThreadCommandService,
@@ -58,6 +57,7 @@ import {
   SqliteGovernedDeletionAdapter,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   BrowserTextPayloadReader,
   EnvelopePayloadProtector,
@@ -77,7 +77,6 @@ import type { MemoryWorkRequest } from "../../apps/agent-service/src/production-
 import { ProductionRecallCitations } from "../../apps/agent-service/src/production-recall-citations.js";
 import { ProductionRunDispatcher } from "../../apps/agent-service/src/production-run-dispatcher.js";
 import { createProductionRunReconciler } from "../../apps/agent-service/src/production-run-reconciler.js";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", (execution) => {
@@ -650,11 +649,12 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     const wrapDispatch = (dispatch: RunDispatchPort): RunDispatchPort => ({
       listClaimable: async (input) => {
         const candidates = await dispatch.listClaimable(input);
-        listed += 1;
+        if (input.needsRoom) listed += 1;
         if (listed === 2) releaseLists();
         await listsReady;
         return candidates;
       },
+      listSetAside: (input) => dispatch.listSetAside(input),
       listReconciliationRequired: (input) => dispatch.listReconciliationRequired(input),
       claim: (input) => dispatch.claim(input),
       renew: (input) => dispatch.renew(input),
@@ -1934,9 +1934,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       revision: 1,
       run: { id: runId, ownerId, agentId, status: "accepted" },
     });
-    await expect(
-      new RunStateCommitCoordinator(repository, clock).readRun(runId),
-    ).resolves.toBeUndefined();
   });
 
   function transition(
@@ -2183,55 +2180,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
     database.prepare("DELETE FROM reliable_events WHERE topic = 'run.building_context'").run();
     database.close();
     await expect(runs.transitionRun(input)).resolves.toEqual({ ...result, replayed: true });
-  });
-
-  it("prevents creating a second product-state truth for an admitted relational Run", async () => {
-    const { repository, runId } = await fixture();
-    const stored = await repository.runLifecycle(ownerId, agentId, authority).readRun(runId);
-    if (!stored) throw new Error("Missing relational Run");
-    const legacy = new RunStateCommitCoordinator(repository, clock);
-    await expect(
-      legacy.admitRun({
-        run: stored.run,
-        authority: lease,
-        idempotencyKey: createIdempotencyKey("legacy-duplicate"),
-        commandFingerprint: "legacy-duplicate",
-        payloadRef: "payload-run-lifecycle",
-      }),
-    ).rejects.toThrow("cannot also be stored");
-    await expect(legacy.readRun(runId)).resolves.toBeUndefined();
-  });
-
-  it("rejects Thread admission when the requested Run already belongs to product state", async () => {
-    const { repository, runId, commands, admitted } = await fixture();
-    const stored = await repository.runLifecycle(ownerId, agentId, authority).readRun(runId);
-    if (!stored) throw new Error("Missing relational Run");
-    const duplicateId = createRunId("run-existing-reference");
-    await new RunStateCommitCoordinator(repository, clock).admitRun({
-      run: { ...stored.run, id: duplicateId },
-      authority: lease,
-      idempotencyKey: createIdempotencyKey("existing-reference"),
-      commandFingerprint: "existing-reference",
-      payloadRef: "payload-run-lifecycle",
-    });
-    await expect(
-      commands.admitOwnerMessage({
-        ownerId,
-        agentId,
-        runId: duplicateId,
-        threadId: admitted.thread.id,
-        expectedThreadRevision: admitted.thread.revision,
-        sessionId: stored.run.sessionId,
-        idempotencyKey: "duplicate-thread-submit",
-        contentRef: "payload-run-lifecycle",
-        sourceProofRef: "proof:owner",
-        dataClassification: "private",
-        resultRef: "payload-run-lifecycle",
-      }),
-    ).rejects.toThrow("cannot duplicate a product-state Run");
-    await expect(
-      repository.runLifecycle(ownerId, agentId, authority).readRun(duplicateId),
-    ).resolves.toBeUndefined();
   });
 
   it("lets the existing RunCoordinator cancel the admitted relational Run with a durable checkpoint", async () => {
@@ -2528,7 +2476,6 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
             runId: setup.runId,
             errorCode: "PI_TOOL_LOOP_DETECTED",
             occurredAt: clock.now(),
-            ...(said ? { stoppedAnswerRef: "payload-final-answer" } : {}),
           };
         },
         async cancel() {},
@@ -2540,6 +2487,10 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
         context: setup.context,
         runtime,
         trace: setup.trace,
+        words: {
+          stopped: async () => null,
+          failed: async () => (said ? "payload-final-answer" : null),
+        },
       });
       expect((await coordinator.execute(setup.input)).run.run.status).toBe("failed");
       const detail = await setup.repository.threadRepository().readDetailSnapshot({
@@ -3675,6 +3626,59 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
       text: "PI_MODEL_RATE_LIMITED",
     });
     expect(JSON.stringify(failed)).not.toContain("PRIVATE_PROVIDER_DATA");
+    expect(failed.records.at(-1)?.output).toBe("");
+    await setup.trace.record({
+      ...scope,
+      eventType: "runtime.failed",
+      payload: {
+        errorCode: "PI_MODEL_REFUSED",
+        refusal: {
+          provider: "opencode-go",
+          reason: "refused",
+          httpStatus: 403,
+          detail: "The OpenCode Go subscription has ended.",
+          defaultAlsoRefused: true,
+        },
+      },
+    });
+    const refused = (await projection.read(query)).records.at(-1);
+    expect(refused).toMatchObject({ phase: "failed", text: "PI_MODEL_REFUSED" });
+    expect(JSON.parse(refused?.output ?? "")).toEqual({
+      provider: "opencode-go",
+      reason: "refused",
+      httpStatus: 403,
+      detail: "The OpenCode Go subscription has ended.",
+      defaultAlsoRefused: true,
+    });
+    await setup.trace.record({
+      ...scope,
+      eventType: "runtime.model_substituted",
+      payload: {
+        chosenModelRef: "magpie:opencode-go/deepseek-v4.1-flash",
+        chosenModelName: "DeepSeek V4.1 Flash",
+        modelRef: "magpie:group/himawari-main",
+        modelName: "自动",
+        provider: "opencode-go",
+        reason: "refused",
+        httpStatus: 403,
+        thinkingLevel: "medium",
+      },
+    });
+    const substituted = (await projection.read(query)).records.at(-1);
+    expect(substituted).toMatchObject({
+      kind: "status",
+      phase: "updated",
+      name: "runtime.model_substituted",
+    });
+    expect(JSON.parse(substituted?.text ?? "")).toEqual({
+      chosenModelRef: "magpie:opencode-go/deepseek-v4.1-flash",
+      chosenModelName: "DeepSeek V4.1 Flash",
+      modelRef: "magpie:group/himawari-main",
+      modelName: "自动",
+      provider: "opencode-go",
+      reason: "refused",
+      httpStatus: 403,
+    });
     const callOnlyRef = await capture("call-only", {
       role: "assistant",
       timestamp: 3,

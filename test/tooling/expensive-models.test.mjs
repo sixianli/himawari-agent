@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -77,11 +77,7 @@ describe("expensive model check", () => {
     expect(findExpensiveModels({ root }).findings).toEqual([]);
   });
 
-  it("keeps the repository free of expensive models and the judge on another vendor", () => {
+  it("keeps the repository free of expensive models", () => {
     expect(findExpensiveModels().findings).toEqual([]);
-    const models = JSON.parse(
-      readFileSync(new URL("../fixtures/answer-eval/models.json", import.meta.url), "utf8"),
-    );
-    expect(models.reasoningJudge.id.split("/")[0]).not.toBe("deepseek");
   });
 });

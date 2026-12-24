@@ -52,8 +52,12 @@ beforeAll(async () => {
     actionTimeoutMs: 5_000,
     timeZone: fixedTimeZone("Asia/Tokyo"),
     settleMs: 200,
+    slowAfterMs: 8_000,
+    reopenAfterMs: 20_000,
+    giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
     handOverWaitMs: 60_000,
+    runFinished: async () => false,
     acceptsImages: () => false,
     now: () => Date.now(),
   });
@@ -86,6 +90,11 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
 
 function hooks(owner: () => Promise<"taken" | "declined">) {
   return {
+    sendOut: async () => ({ approved: false }),
+    refuseSecrets: async () => undefined,
+    approveCard: async (): Promise<never> => {
+      throw new Error("UNEXPECTED_CARD");
+    },
     authorizeSites: async () => undefined,
     handOver: async (handOver: {
       browser: string;
@@ -97,7 +106,9 @@ function hooks(owner: () => Promise<"taken" | "declined">) {
       });
       return owner();
     },
+    tellBeforeOwnerWait: () => undefined,
     markExternalContent: async () => undefined,
+    markPlace: async () => undefined,
     saveDownload: async (): Promise<never> => {
       throw new Error("UNEXPECTED_DOWNLOAD");
     },

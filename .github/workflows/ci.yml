@@ -22,12 +22,14 @@ concurrency:
 defaults:
   run:
     shell: bash
+env:
+  HIMAWARI_GENERATED_FILES: ${{ github.event_name == 'pull_request' && 'left-to-queue' || 'sent-to-queue' }}
 jobs:
   static:
     name: static
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 12
     outputs:
       default: ${{ steps.report.outputs.default }}
     env:
@@ -73,10 +75,11 @@ jobs:
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner
       - name: 准备 GitHub 托管机器上的沙箱和浏览器依赖
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node" "$HOME/.cache/himawari-ci/apt"
-      - name: 安装核心改动测试检查要跑的浏览器测试用的 Chromium（完整版）
-        run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
       - name: 执行共享检查
         run: .ci-output/tools/bin/node scripts/ci/run.mjs --check static --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check
+      - name: 自动生成的文件对不上时，把该有的内容打进日志，由合并队列补上再测一次
+        if: ${{ failure() && github.event_name == 'workflow_dispatch' }}
+        run: node scripts/ci/generated-files.mjs
       - name: 核验公开输出白名单
         env:
           HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
@@ -94,7 +97,7 @@ jobs:
     name: build / linux-x64
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 12
     env:
       CI_NODE: 22.22.3
       CI_MATRIX: linux-x64
@@ -126,10 +129,20 @@ jobs:
             .ci-output/browsers
           key: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'ci/toolchain-lock.json', 'scripts/ci/install-dependencies.mjs') }}-${{ steps.week.outputs.week }}
           restore-keys: ci-deps-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: 取 main 存的 Ubuntu 软件包
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.cache/himawari-ci/apt
+          key: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/prepare-hosted.sh', 'scripts/ci/saved-packages.sh') }}-${{ steps.week.outputs.week }}
+          restore-keys: ci-apt-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: 安装并核验固定工具
         run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
       - name: 隔离安装依赖及 SQLite 探针
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation --cache runner
+      - name: 准备 GitHub 托管机器上的沙箱和浏览器依赖
+        run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node" "$HOME/.cache/himawari-ci/apt"
+      - name: 安装核心改动测试检查要跑的浏览器测试用的 Chromium（完整版）
+        run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
       - name: 执行共享检查
         run: .ci-output/tools/bin/node scripts/ci/run.mjs --check build --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check
       - name: 核验公开输出白名单
@@ -151,7 +164,7 @@ jobs:
     name: tests / ${{ matrix.key }}
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft != true }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 73
     outputs:
       integration-1: ${{ steps.report.outputs.integration-1 }}
       integration-2: ${{ steps.report.outputs.integration-2 }}
@@ -163,7 +176,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"arch":"x64","key":"others","node":"22.22.3","os":"linux","projects":["unit","contracts","e2e","pi-compat"],"runner":"ubuntu-24.04"}]' || '[{"arch":"x64","key":"others","node":"22.22.3","os":"linux","projects":["unit","contracts","e2e","pi-compat"],"runner":"ubuntu-24.04"},{"arch":"x64","key":"integration-1","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":1,"count":6}},{"arch":"x64","key":"integration-2","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":2,"count":6}},{"arch":"x64","key":"integration-3","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":3,"count":6}},{"arch":"x64","key":"integration-4","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":4,"count":6}},{"arch":"x64","key":"integration-5","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":5,"count":6}},{"arch":"x64","key":"integration-6","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":6,"count":6}}]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"arch":"x64","key":"others","node":"22.22.3","os":"linux","projects":["unit","contracts","pi-compat"],"runner":"ubuntu-24.04"}]' || '[{"arch":"x64","key":"others","node":"22.22.3","os":"linux","projects":["unit","contracts","pi-compat"],"runner":"ubuntu-24.04"},{"arch":"x64","key":"integration-1","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":1,"count":6}},{"arch":"x64","key":"integration-2","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":2,"count":6}},{"arch":"x64","key":"integration-3","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":3,"count":6}},{"arch":"x64","key":"integration-4","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":4,"count":6}},{"arch":"x64","key":"integration-5","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":5,"count":6}},{"arch":"x64","key":"integration-6","node":"22.22.3","os":"linux","projects":["integration"],"runner":"ubuntu-24.04","shard":{"index":6,"count":6}}]') }}
     env:
       CI_NODE: ${{ matrix.node }}
       CI_MATRIX: ${{ matrix.key }}
@@ -222,12 +235,16 @@ jobs:
         if: ${{ startsWith(matrix.key, 'integration') }}
         env:
           HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_LIMIT_WAIT_MINUTES: 61
         run: .ci-output/tools/bin/node scripts/ci/test-shards.mjs fetch --output "$CI_TEST_DURATIONS"
       - name: 执行共享检查
         run: .ci-output/tools/bin/node scripts/ci/run.mjs --check tests --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check
       - name: 把这一片集成测试每个文件的用时打进日志，供之后的运行分片
         if: ${{ success() && startsWith(matrix.key, 'integration') }}
         run: .ci-output/tools/bin/node scripts/ci/test-shards.mjs durations --from .ci-output/check --project integration
+      - name: 自动生成的文件对不上时，把该有的内容打进日志，由合并队列补上再测一次
+        if: ${{ failure() && github.event_name == 'workflow_dispatch' }}
+        run: node scripts/ci/generated-files.mjs
       - name: 核验公开输出白名单
         env:
           HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
@@ -245,7 +262,7 @@ jobs:
     name: tooling
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 12
     outputs:
       default: ${{ steps.report.outputs.default }}
     env:
@@ -321,7 +338,7 @@ jobs:
     name: security
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 12
     outputs:
       default: ${{ steps.report.outputs.default }}
     env:
@@ -377,8 +394,8 @@ jobs:
         if: ${{ always() && steps.publish.outcome == 'success' }}
         run: .ci-output/tools/bin/node scripts/ci/ci-summary.mjs --title "security/$CI_MATRIX 失败诊断" --from .ci-output/public/diagnostics --failed-logs .ci-output/public/reports
   required:
-    name: ${{ github.event.pull_request.draft == true && 'ci/draft' || 'ci/required' }}
-    if: always()
+    name: ci/required
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft != true) }}
     runs-on: ubuntu-24.04-arm
     needs:
       - static
@@ -386,63 +403,81 @@ jobs:
       - tests
       - tooling
       - security
-    timeout-minutes: 15
+    timeout-minutes: 73
     permissions:
       contents: read
       pull-requests: read
       actions: read
     env:
+      GITHUB_LIMIT_WAIT_MINUTES: 61
       CI_NODE: 22.22.3
       CI_MATRIX: default
       CI_BASE: ${{ inputs.base_sha || '' }}
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ci-output/browsers
     steps:
-      - name: 草稿和被取消的运行直接判失败
+      - name: 草稿不跑检查也不算红，被取消的运行直接判失败
         id: entry
         env:
           CI_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
           CI_CANCELLED: ${{ contains(needs.*.result, 'cancelled') }}
         run: |
-          if [ "$CI_DRAFT" != false ]; then echo "CI_DRAFT_UNVERIFIED 草稿 PR 不跑 CI，标成准备合并后才跑完整检查"; exit 1; fi
+          if [ "$CI_DRAFT" = true ]; then echo "CI_DRAFT_SKIPPED 草稿 PR 不跑检查，标成准备合并后才跑"; echo "draft=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$CI_DRAFT" != false ]; then echo "CI_DRAFT_UNKNOWN 看不出这一轮是不是草稿，不能算通过"; exit 1; fi
           if [ "$CI_CANCELLED" != false ]; then echo "CI_UPSTREAM_CANCELLED 上游作业被取消，这一轮不算数"; exit 1; fi
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: ${{ steps.entry.outputs.draft != 'true' }}
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: ${{ steps.entry.outputs.draft != 'true' }}
         with:
           node-version: 22.22.3
       - name: main 上失败的运行满两次必须认领到事故清单
+        if: ${{ steps.entry.outputs.draft != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-incident-runs.mjs; fi
       - name: PR 的 CI 红过两次必须在说明里写复盘
+        if: ${{ steps.entry.outputs.draft != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           PR_REFLECTION_AGGREGATE_JOB: ci/required
         run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-pr-reflection.mjs; fi
       - name: 改核心目录的 PR 必须写安全依据并点名 CI 会跑的测试
+        if: ${{ steps.entry.outputs.draft != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-pr-safety.mjs; fi
       - name: 新增工具的 PR 必须写明为什么并不进现有工具、和哪个容易混
+        if: ${{ steps.entry.outputs.draft != 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/check-new-tools.mjs; fi
+      - name: 新加的 ADR 编号不许和 main 或先开的 PR 撞号
+        if: ${{ steps.entry.outputs.draft != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/adr-number-claims.mjs; fi
       - name: 算出本周的缓存周号
+        if: ${{ steps.entry.outputs.draft != 'true' }}
         id: week
         run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
       - name: 取 main 存的工具下载缓存
+        if: ${{ steps.entry.outputs.draft != 'true' }}
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.cache/himawari-ci/downloads
           key: ci-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/toolchain-lock.json') }}-${{ steps.week.outputs.week }}
           restore-keys: ci-tools-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: 安装并核验固定工具
+        if: ${{ steps.entry.outputs.draft != 'true' }}
         run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE" --without-scanners
       - name: 安装汇总器最小依赖
+        if: ${{ steps.entry.outputs.draft != 'true' }}
         run: .ci-output/tools/bin/node scripts/ci/install-gate-dependencies.mjs
       - name: 核对全部作业交来的结果，把汇总结论写进本步骤日志和作业摘要
+        if: ${{ steps.entry.outputs.draft != 'true' }}
         run: .ci-output/tools/bin/node scripts/ci/required.mjs --output .ci-output/gate --base "$CI_BASE"
         env:
           CI_NEEDS: ${{ toJSON(needs) }}

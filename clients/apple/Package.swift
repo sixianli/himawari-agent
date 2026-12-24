@@ -39,9 +39,11 @@ let interfaceTargets: [Target] = [
         ],
         resources: [.process("Resources")]
     ),
-    .target(name: "HimawariActions", dependencies: ["HimawariCore", "HimawariDesign"]),
+    .target(name: "HimawariHealth", dependencies: ["HimawariCore"]),
+    .testTarget(name: "HimawariHealthTests", dependencies: ["HimawariHealth", "HimawariCore"]),
+    .target(name: "HimawariActions", dependencies: ["HimawariCore", "HimawariDesign", "HimawariHealth"]),
     .target(name: "HimawariManage", dependencies: ["HimawariCore", "HimawariDesign", "HimawariActions"], resources: [.process("Resources"), .copy("Changes")]),
-    .target(name: "HimawariSenses", dependencies: ["HimawariCore", "HimawariDesign"], resources: [.process("Resources")]),
+    .target(name: "HimawariSenses", dependencies: ["HimawariCore", "HimawariDesign", "HimawariHealth"], resources: [.process("Resources")]),
     .target(name: "HimawariShare", dependencies: ["HimawariCore", "HimawariDesign"], resources: [.process("Resources")]),
     .target(
         name: "HimawariShell",
@@ -63,7 +65,7 @@ let interfaceTargets: [Target] = [
         ],
         resources: [.process("Resources")]
     ),
-    .testTarget(name: "HimawariMacUITests", dependencies: ["HimawariMacUI", "HimawariCore"]),
+    .testTarget(name: "HimawariMacUITests", dependencies: ["HimawariMacUI", "HimawariShell", "HimawariChat", "HimawariManage", "HimawariDesign", "HimawariCore"]),
     .testTarget(name: "HimawariSensesTests", dependencies: ["HimawariCore", "HimawariSenses"]),
     .target(name: "HimawariListenUI", dependencies: ["HimawariCore", "HimawariDesign"], resources: [.process("Resources")]),
     .testTarget(name: "HimawariListenUITests", dependencies: ["HimawariListenUI"]),
@@ -92,6 +94,7 @@ let interfaceTargets: [Target] = [
 let interfaceProducts: [Product] = [
     .library(name: "HimawariDesign", targets: ["HimawariDesign"]),
     .library(name: "HimawariChat", targets: ["HimawariChat"]),
+    .library(name: "HimawariHealth", targets: ["HimawariHealth"]),
     .library(name: "HimawariActions", targets: ["HimawariActions"]),
     .library(name: "HimawariManage", targets: ["HimawariManage"]),
     .library(name: "HimawariSenses", targets: ["HimawariSenses"]),

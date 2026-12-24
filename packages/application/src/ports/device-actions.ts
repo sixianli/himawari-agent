@@ -1,4 +1,4 @@
-import type { ActionKind, ActionRiskLevel } from "./authorization.js";
+import type { ActionKind, ActionRiskLevel, DisclosureMode } from "./authorization.js";
 import type { DataClassification } from "./common.js";
 import type { PairedDeviceKind, PairedDeviceScope } from "./paired-devices.js";
 
@@ -206,6 +206,7 @@ export interface DeviceActionIntent extends PairedDeviceScope {
   readonly actionKind: ActionKind;
   readonly risk: ActionRiskLevel;
   readonly target: { readonly type: string; readonly ref: string } | null;
+  readonly disclosure: DisclosureMode;
   readonly reversible: boolean;
   readonly undoable: boolean;
   readonly ownerPresence: boolean;

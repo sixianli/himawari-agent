@@ -239,7 +239,9 @@ async function expectNewsSearch(text: string) {
   const turn = await sendTurn(text);
   const answer = await answerOf(turn, 120_000);
   expect(answer).toContain(TOOL_ANSWER);
-  expect(answer).toContain("https://");
+  const refusedByQuota = answer.includes('"error":"WEB_SEARCH_RATE_LIMITED"');
+  evidence[`search quota used up: ${text}`] = refusedByQuota;
+  if (!refusedByQuota) expect(answer).toContain("https://");
   expect(await pendingFor(turn.runId)).toEqual([]);
   const records = await device.execution(mainThreadId, turn.runId);
   expect(toolRecords(records, "web_search").length).toBeGreaterThan(0);

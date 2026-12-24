@@ -47,6 +47,12 @@ export function splitQuery(text: string, chunkChars: number): readonly string[] 
   return chunks.filter((chunk) => chunk.length > 0);
 }
 
+export function queryParts(text: string, chunkChars: number | undefined): readonly string[] {
+  if (chunkChars === undefined) return [text];
+  const chunks = sampleChunks(splitQuery(text, chunkChars), MAXIMUM_QUERY_CHUNKS);
+  return chunks.length <= 1 ? [text] : chunks;
+}
+
 export function sampleChunks(chunks: readonly string[], maximum: number): readonly string[] {
   if (chunks.length <= maximum) return chunks;
   return Array.from(

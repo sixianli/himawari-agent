@@ -6,13 +6,16 @@ public enum DesignTokens {
         public static let bubble = PaletteToken(light: RGBA(red: 239 / 255, green: 239 / 255, blue: 236 / 255, alpha: 1), dark: RGBA(red: 44 / 255, green: 44 / 255, blue: 43 / 255, alpha: 1))
         public static let bubbleCode = PaletteToken(light: RGBA(red: 37 / 255, green: 41 / 255, blue: 33 / 255, alpha: 0.11), dark: RGBA(red: 255 / 255, green: 255 / 255, blue: 255 / 255, alpha: 0.06))
         public static let bubbleOwner = PaletteToken(light: RGBA(red: 236 / 255, green: 233 / 255, blue: 226 / 255, alpha: 1), dark: RGBA(red: 51 / 255, green: 48 / 255, blue: 45 / 255, alpha: 1))
+        public static let caution = PaletteToken(light: RGBA(red: 194 / 255, green: 65 / 255, blue: 12 / 255, alpha: 1), dark: RGBA(red: 255 / 255, green: 154 / 255, blue: 98 / 255, alpha: 1))
         public static let chartHistory = PaletteToken(light: RGBA(red: 242 / 255, green: 166 / 255, blue: 0 / 255, alpha: 1), dark: RGBA(red: 242 / 255, green: 166 / 255, blue: 0 / 255, alpha: 1))
         public static let chartMaterials = PaletteToken(light: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1), dark: RGBA(red: 238 / 255, green: 127 / 255, blue: 172 / 255, alpha: 1))
         public static let chartMessage = PaletteToken(light: RGBA(red: 0 / 255, green: 138 / 255, blue: 23 / 255, alpha: 1), dark: RGBA(red: 0 / 255, green: 138 / 255, blue: 23 / 255, alpha: 1))
         public static let chartPrep = PaletteToken(light: RGBA(red: 142 / 255, green: 139 / 255, blue: 132 / 255, alpha: 1), dark: RGBA(red: 142 / 255, green: 139 / 255, blue: 132 / 255, alpha: 1))
+        public static let chartSecond = PaletteToken(light: RGBA(red: 155 / 255, green: 155 / 255, blue: 161 / 255, alpha: 1), dark: RGBA(red: 138 / 255, green: 138 / 255, blue: 143 / 255, alpha: 1))
         public static let chartSteps = PaletteToken(light: RGBA(red: 106 / 255, green: 76 / 255, blue: 226 / 255, alpha: 1), dark: RGBA(red: 106 / 255, green: 76 / 255, blue: 226 / 255, alpha: 1))
         public static let chartSummary = PaletteToken(light: RGBA(red: 0 / 255, green: 184 / 255, blue: 148 / 255, alpha: 1), dark: RGBA(red: 0 / 255, green: 184 / 255, blue: 148 / 255, alpha: 1))
         public static let chartSystem = PaletteToken(light: RGBA(red: 244 / 255, green: 114 / 255, blue: 48 / 255, alpha: 1), dark: RGBA(red: 244 / 255, green: 114 / 255, blue: 48 / 255, alpha: 1))
+        public static let chartThird = PaletteToken(light: RGBA(red: 208 / 255, green: 208 / 255, blue: 213 / 255, alpha: 1), dark: RGBA(red: 87 / 255, green: 87 / 255, blue: 91 / 255, alpha: 1))
         public static let chartTool = PaletteToken(light: RGBA(red: 201 / 255, green: 162 / 255, blue: 39 / 255, alpha: 1), dark: RGBA(red: 212 / 255, green: 176 / 255, blue: 60 / 255, alpha: 1))
         public static let chartTools = PaletteToken(light: RGBA(red: 37 / 255, green: 125 / 255, blue: 224 / 255, alpha: 1), dark: RGBA(red: 37 / 255, green: 125 / 255, blue: 224 / 255, alpha: 1))
         public static let chartWait = PaletteToken(light: RGBA(red: 227 / 255, green: 215 / 255, blue: 168 / 255, alpha: 1), dark: RGBA(red: 227 / 255, green: 215 / 255, blue: 168 / 255, alpha: 1))
@@ -81,7 +84,6 @@ public enum DesignTokens {
         public static let budgetChartHeight: CGFloat = 172
         public static let budgetHeadroom: CGFloat = 1.08
         public static let cardPaddingX: CGFloat = 20
-        public static let chartHeight: CGFloat = 160
         public static let chatPaddingX: CGFloat = 20
         public static let composerBottom: CGFloat = 30
         public static let composerButton: CGFloat = 46
@@ -114,14 +116,10 @@ public enum DesignTokens {
         public static let rowGap: CGFloat = 14
         public static let rowMinHeight: CGFloat = 60
         public static let scatterDot: CGFloat = 6
-        public static let scatterDotPicked: CGFloat = 9
         public static let segmentBar: CGFloat = 12
-        public static let segmentBarThin: CGFloat = 6
         public static let sheetPaddingTop: CGFloat = 16
         public static let sheetPaddingHorizontal: CGFloat = 16
         public static let sheetPaddingBottom: CGFloat = 40
-        public static let sparkHeight: CGFloat = 28
-        public static let sparkWidth: CGFloat = 56
         public static let speakButton: CGFloat = 64
         public static let stackLabelWidth: CGFloat = 64
         public static let stackTotalWidth: CGFloat = 44
@@ -171,10 +169,6 @@ public enum DesignTokens {
     }
 
     public enum Opacity {
-        public static let chartBand: Double = 0.05
-        public static let chartDot: Double = 0.75
-        public static let chartDotDim: Double = 0.2
-        public static let chartPick: Double = 0.18
         public static let chartThreshold: Double = 0.5
         public static let emptyMark: Double = 0.55
         public static let watchHalo: Double = 0.3
@@ -451,8 +445,12 @@ public enum DesignTokens {
         public static let liveActivityIslandTrailing: CGFloat = 52
         public static let liveActivityMark: CGFloat = 40
         public static let liveCalendarWidth: CGFloat = 320
+        public static let liveChatRoom: CGFloat = 140
         public static let liveDoubleTapZoom: CGFloat = 2.5
         public static let liveFrameRadius: CGFloat = 18
+        public static let liveHostRoom: CGFloat = 72
+        public static let livePageRatio: CGFloat = 0.5625
+        public static let livePageShare: CGFloat = 0.55
         public static let livePointsPerPagePixel: CGFloat = 2
         public static let liveQuality: CGFloat = 70
         public static let liveSpotPadding: CGFloat = 12
@@ -608,7 +606,6 @@ public enum DesignTokens {
         public static let navTitle = TypeToken(size: 17, weight: 600, lineHeight: nil, face: .system, tracking: 0)
         public static let offlineBanner = TypeToken(size: 14, weight: 400, lineHeight: nil, face: .system, tracking: 0)
         public static let option = TypeToken(size: 16, weight: 400, lineHeight: 16 * 1.35, face: .system, tracking: 0)
-        public static let pairingNumber = TypeToken(size: 54, weight: 700, lineHeight: nil, face: .rounded, tracking: 2)
         public static let rowAction = TypeToken(size: 15, weight: 600, lineHeight: nil, face: .system, tracking: 0)
         public static let secondary = TypeToken(size: 15, weight: 400, lineHeight: 15 * 1.45, face: .system, tracking: 0)
         public static let senseTime = TypeToken(size: 15, weight: 600, lineHeight: nil, face: .rounded, tracking: 0)

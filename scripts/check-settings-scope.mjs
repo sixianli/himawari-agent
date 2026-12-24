@@ -14,17 +14,6 @@ const DEVICE_IDENTITY_COLUMNS = new Set([
 ]);
 const SETTING_COLUMN = /^(notify_.+|.+_enabled|enabled|locale|theme|accent|kinds|preferences?)$/;
 
-export const ALLOWED_DEVICE_SETTING_COLUMNS = Object.freeze({
-  "web_push_subscriptions.locale":
-    "语言只作这台设备推送订阅创建时的备用值；发送时以账号的语言偏好为准",
-  "web_push_subscriptions.notify_reminder":
-    "迁移 0071 之后不再读取，开关以 web_push_account_kinds 为准；这一列等后续迁移删除",
-  "web_push_subscriptions.notify_approval":
-    "迁移 0071 之后不再读取，开关以 web_push_account_kinds 为准；这一列等后续迁移删除",
-  "web_push_subscriptions.notify_run":
-    "迁移 0071 之后不再读取，开关以 web_push_account_kinds 为准；这一列等后续迁移删除",
-});
-
 function tableColumns(migrationsDirectory) {
   const tables = new Map();
   const add = (table, column) => {
@@ -42,6 +31,7 @@ function tableColumns(migrationsDirectory) {
     }
     for (const match of sql.matchAll(/ALTER TABLE (\w+) ADD COLUMN (\w+)/g))
       add(match[1], match[2]);
+    for (const match of sql.matchAll(/DROP TABLE (\w+)/g)) tables.delete(match[1]);
   }
   return tables;
 }
@@ -52,7 +42,6 @@ export function checkSettingsScope({ root = repositoryRoot } = {}) {
     if (![...columns].some((column) => DEVICE_IDENTITY_COLUMNS.has(column))) continue;
     for (const column of columns) {
       if (!SETTING_COLUMN.test(column)) continue;
-      if (`${table}.${column}` in ALLOWED_DEVICE_SETTING_COLUMNS) continue;
       problems.push(
         `SETTING_STORED_PER_DEVICE ${table}.${column}：这张表一行对应一台设备，设置不能存在这里。把它存进账号级的表（例如 owner_preferences 或 web_push_account_kinds），让每台设备读同一份`,
       );

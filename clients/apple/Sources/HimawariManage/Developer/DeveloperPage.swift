@@ -10,12 +10,25 @@ struct DeveloperPage: View {
     var route: DeveloperRoute = .home
     var showsStatus = false
     var messageOpener: DeveloperMessageOpener? = nil
+    var push: (DeveloperRoute) -> Void = { _ in }
     @State private var choosingRange = false
     @State private var chosen: DeveloperRoute?
+    @State private var before: DeveloperRoute?
 
     @Environment(\.developerContextOpen) private var contextOpen
 
     private var current: DeveloperRoute { chosen ?? route }
+
+    private var phase: DeveloperStore.Phase {
+        let phase = store.phase(current)
+        if phase == .loading, let before, case .loaded = store.phase(before) { return store.phase(before) }
+        return phase
+    }
+
+    private var screen: DeveloperScreen? {
+        if case .loaded(let screen) = phase { return screen }
+        return nil
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -29,7 +42,7 @@ struct DeveloperPage: View {
     }
 
     private var openedContextAnchor: String? {
-        guard !contextOpen.isEmpty, case .loaded(let screen) = store.phase(current) else { return nil }
+        guard !contextOpen.isEmpty, let screen else { return nil }
         for case .context(let context) in screen.blocks {
             if let part = context.parts.first(where: { contextOpen.contains($0.name) }) {
                 return DeveloperContextRows.anchor(part.name)
@@ -39,8 +52,8 @@ struct DeveloperPage: View {
     }
 
     private var page: some View {
-        SettingsPage(title: title) {
-            switch store.phase(current) {
+        GroupedPage(screen?.title ?? M.developerTitle) {
+            switch phase {
             case .loading:
                 ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
             case .unsupported, .failed:
@@ -52,7 +65,7 @@ struct DeveloperPage: View {
                 }
                 .frame(minHeight: DesignTokens.Size.emptyMinHeight)
             case .loaded(let screen):
-                DeveloperBlocks(blocks: screen.blocks, select: { chosen = $0 }, messageOpener: messageOpener)
+                DeveloperBlocks(blocks: screen.blocks, current: current, choose: choose, push: push, messageOpener: messageOpener)
             }
             if showsStatus {
                 Section {
@@ -62,26 +75,24 @@ struct DeveloperPage: View {
                 }
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if showsRange {
-                DeveloperRangeBar(store: store, chooseCustom: { choosingRange = true })
+        .toolbar {
+            if let range = screen?.range {
+                ToolbarItem(placement: .primaryAction) {
+                    DeveloperRangeMenu(store: store, range: range) { choosingRange = true }
+                }
             }
         }
         .navigationDestination(isPresented: $choosingRange) {
-            DeveloperRangePage(store: store) { choosingRange = false }
+            DeveloperRangePage(store: store, range: screen?.range) { choosingRange = false }
         }
         .refreshable { await store.load(current) }
         .task(id: Reload(revision: store.revision, route: current)) { await store.load(current) }
     }
 
-    private var showsRange: Bool {
-        if case .loaded(let screen) = store.phase(current) { return screen.range != nil }
-        return false
-    }
-
-    private var title: String {
-        if case .loaded(let screen) = store.phase(current) { return screen.title }
-        return M.developerTitle
+    private func choose(_ next: DeveloperRoute) {
+        guard next.replaces(current) else { return push(next) }
+        if case .loaded = store.phase(current) { before = current }
+        chosen = next
     }
 
     private struct Reload: Hashable {
@@ -94,126 +105,14 @@ public typealias DeveloperMessageOpener = (_ threadId: String, _ messageId: Stri
 
 struct DeveloperBlocks: View {
     let blocks: [DeveloperBlock]
-    var select: (DeveloperRoute) -> Void = { _ in }
+    let current: DeveloperRoute
+    let choose: (DeveloperRoute) -> Void
+    let push: (DeveloperRoute) -> Void
     var messageOpener: DeveloperMessageOpener? = nil
     @Environment(\.developerContextOpen) private var contextOpen
 
-    enum Item {
-        case row(DeveloperRow)
-        case headline([DeveloperHeadline])
-        case bars(DeveloperBars)
-        case pair(DeveloperPair)
-        case picker([DeveloperPickerOption])
-        case scatter(DeveloperScatter)
-        case stack(DeveloperStack)
-        case timeline(DeveloperTimeline)
-        case frame(DeveloperFrame)
-        case text(DeveloperText)
-        case ticks([DeveloperTick])
-        case waterfall(DeveloperWaterfallRow)
-        case context(DeveloperContext)
-        case budget(DeveloperBudget)
-    }
-
-    struct Group: Identifiable {
-        let id: Int
-        let header: String?
-        var items: [Item]
-        var footer: String?
-    }
-
-    static func groups(_ blocks: [DeveloperBlock]) -> [Group] {
-        var groups: [Group] = []
-        var header: String?
-        func start(_ index: Int, _ items: [Item]) {
-            groups.append(Group(id: index, header: header, items: items, footer: nil))
-            header = nil
-        }
-        func joins(_ fits: (Item) -> Bool) -> Int? {
-            guard header == nil, let last = groups.indices.last, let item = groups[last].items.last, fits(item) else { return nil }
-            return last
-        }
-        let afterHeadline = { (item: Item) in if case .headline = item { true } else { false } }
-        let afterStack = { (item: Item) in if case .stack = item { true } else { false } }
-        let afterLabel = { (item: Item) in if case .text(let text) = item { text.label != nil && text.style != "mono" } else { false } }
-        let afterHead = { (item: Item) in afterStack(item) || afterLabel(item) }
-        let afterLabeledMono = { (item: Item) in if case .text(let text) = item { text.label != nil && text.style == "mono" } else { false } }
-        for (index, block) in blocks.enumerated() {
-            switch block {
-            case .section(let title):
-                header = title
-            case .card(let rows):
-                if let last = joins(afterStack) {
-                    groups[last].items += rows.map(Item.row)
-                } else {
-                    start(index, rows.map(Item.row))
-                }
-            case .headline(let items):
-                start(index, [.headline(items)])
-            case .bars(let bars):
-                if let last = joins(afterHeadline) {
-                    groups[last].items.append(.bars(bars))
-                } else {
-                    start(index, [.bars(bars)])
-                }
-            case .scatter(let scatter):
-                if let last = joins(afterHeadline) {
-                    groups[last].items.append(.scatter(scatter))
-                } else {
-                    start(index, [.scatter(scatter)])
-                }
-            case .stack(let stack):
-                if let last = joins(afterLabel) {
-                    groups[last].items.append(.stack(stack))
-                } else {
-                    start(index, [.stack(stack)])
-                }
-            case .timeline(let timeline):
-                if let last = joins(afterHeadline) {
-                    groups[last].items.append(.timeline(timeline))
-                } else {
-                    start(index, [.timeline(timeline)])
-                }
-            case .frames(let frames):
-                start(index, frames.map(Item.frame))
-            case .pairs(let pairs):
-                if let last = joins(afterHead) {
-                    groups[last].items += pairs.map(Item.pair)
-                } else {
-                    start(index, pairs.map(Item.pair))
-                }
-            case .picker(let options):
-                start(index, [.picker(options)])
-            case .text(let text):
-                if text.style == "body", text.label == nil {
-                    guard header == nil, let last = groups.indices.last, groups[last].footer == nil else { continue }
-                    groups[last].footer = text.body
-                } else if text.style != "mono", let last = joins(afterLabel) {
-                    groups[last].items.append(.text(text))
-                } else if text.style == "mono", text.label != nil, let last = joins(afterLabeledMono) {
-                    groups[last].items.append(.text(text))
-                } else {
-                    start(index, [.text(text)])
-                }
-            case .waterfall(let waterfall):
-                start(index, [.ticks(waterfall.ticks)] + waterfall.rows.map(Item.waterfall))
-            case .context(let context):
-                start(index, [.context(context)])
-            case .budget(let budget):
-                if let last = joins(afterHeadline) {
-                    groups[last].items.append(.budget(budget))
-                } else {
-                    start(index, [.budget(budget)])
-                }
-            case .unknown:
-                continue
-            }
-        }
-        return groups
-    }
-
     var body: some View {
-        ForEach(Self.groups(blocks)) { group in
+        ForEach(DeveloperGroup.list(blocks)) { group in
             Section {
                 ForEach(Array(group.items.enumerated()), id: \.offset) { _, item in
                     itemView(item)
@@ -227,10 +126,19 @@ struct DeveloperBlocks: View {
     }
 
     @ViewBuilder
-    private func itemView(_ item: Item) -> some View {
+    private func itemView(_ item: DeveloperItem) -> some View {
         switch item {
+        case .verdict(let verdict):
+            DeveloperVerdictView(verdict: verdict)
+        case .tiles(let tiles):
+            DeveloperTilesView(tiles: tiles, push: push)
+        case .columns(let columns):
+            DeveloperColumnsView(columns: columns, choose: choose)
         case .row(let row):
-            if let route = row.open {
+            if let route = row.open, route.replaces(current) {
+                Button { choose(route) } label: { DeveloperRowView(row: row, opens: false) }
+                    .developerRowAccessibility(row)
+            } else if let route = row.open {
                 NavigationLink(value: HerPage.Page.developerScreen(route)) { DeveloperRowView(row: row, opens: false) }
                     .developerRowAccessibility(row)
             } else if let reveal = row.reveal, let opens = messageOpener?(reveal.threadId, reveal.messageId) {
@@ -242,8 +150,6 @@ struct DeveloperBlocks: View {
             }
         case .headline(let items):
             DeveloperHeadlineView(items: items)
-        case .bars(let bars):
-            DeveloperBarsView(bars: bars)
         case .pair(let pair):
             LabeledContent(pair.key) {
                 Text(pair.value).foregroundStyle(pair.valueTone.color)
@@ -277,17 +183,22 @@ struct DeveloperBlocks: View {
             SegmentPicker(
                 selection: Binding(
                     get: { options.first(where: \.selected)?.open ?? options[0].open },
-                    set: select),
+                    set: choose),
                 options: options.map { ($0.open, $0.label) })
+            .outsideRowCard()
         }
     }
 }
 
 struct DeveloperHeadlineView: View {
     let items: [DeveloperHeadline]
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: SL.rowGap) {
+        let columns = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: SL.rowGap))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: SL.rowGap))
+        columns {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: SL.rowTextGap) {
                     ViewThatFits(in: .horizontal) {
@@ -320,7 +231,10 @@ struct DeveloperHeadlineView: View {
     }
 
     private func label(_ item: DeveloperHeadline) -> some View {
-        Text(item.label).font(.footnote).foregroundStyle(Color.hmMuted)
+        Text(item.label)
+            .font(.footnote)
+            .foregroundStyle(Color.hmMuted)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -428,7 +342,8 @@ struct DeveloperTimelineView: View {
                 }
             }
         }
-        .chartXAxis {
+        .modifier(DeveloperChartHeight(height: DesignTokens.Size.barChartHeight))
+        .modifier(DeveloperChartSpan(from: DeveloperFormat.stamp(timeline.from), to: DeveloperFormat.stamp(timeline.to)) {
             AxisMarks(values: [Date(millis: timeline.from), Date(millis: timeline.to)]) { value in
                 AxisValueLabel(anchor: value.index == 0 ? .topLeading : .topTrailing) {
                     if let date = value.as(Date.self) {
@@ -436,8 +351,7 @@ struct DeveloperTimelineView: View {
                     }
                 }
             }
-        }
-        .frame(height: DesignTokens.Size.barChartHeight)
+        })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(timeline.title ?? M.developerTimelineTitle))
         .accessibilityValue(Text(spoken))
@@ -464,74 +378,6 @@ struct DeveloperFrameView: View {
     }
 }
 
-struct DeveloperBarsView: View {
-    let bars: DeveloperBars
-
-    private func red(_ value: Double) -> Bool {
-        guard let redFrom = bars.redFrom else { return false }
-        return value >= redFrom
-    }
-
-    var body: some View {
-        Chart {
-            ForEach(Array(bars.bars.enumerated()), id: \.offset) { _, bar in
-                BarMark(x: .value("day", bar.label), y: .value("value", bar.value))
-                    .foregroundStyle(red(bar.value) ? Color.hmDanger : Color.hmSeparator)
-                    .cornerRadius(DesignTokens.Size.barRadius)
-                    .accessibilityLabel(bar.label)
-                    .accessibilityValue(DeveloperFormat.text(bar.value, bars.format))
-            }
-        }
-        .chartYScale(domain: 0...max(bars.maximum, 1))
-        .chartYAxis {
-            AxisMarks(position: .leading, values: [0, bars.maximum]) { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    if let number = value.as(Double.self) {
-                        Text(DeveloperFormat.text(number, bars.format))
-                    }
-                }
-            }
-        }
-        .chartXAxis {
-            AxisMarks { _ in AxisValueLabel().font(.caption2) }
-        }
-        .frame(height: DesignTokens.Size.barChartHeight)
-    }
-}
-
-enum DeveloperFormat {
-    static func text(_ value: Double, _ format: String) -> String {
-        switch format {
-        case "percent": "\(Int((value * 100).rounded()))%"
-        case "seconds": String(format: "%.1f", value / 1000)
-        case "usd": String(format: "$%.2f", value / 1_000_000)
-        case "tokens": M.developerTenThousands(Int((value / 10_000).rounded()))
-        case "permille": "\(Int((value / 10).rounded()))%"
-        case "bytes": ByteCountFormatter.string(fromByteCount: Int64(value.rounded()), countStyle: .memory)
-        case "bytesPerSecond": M.developerPerSecond(ByteCountFormatter.string(fromByteCount: Int64(value.rounded()), countStyle: .memory))
-        default: "\(Int(value.rounded()))"
-        }
-    }
-
-    private static let stampFormat: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "M-dd HH:mm"
-        return formatter
-    }()
-
-    static func stamp(_ millis: Int64) -> String {
-        stampFormat.string(from: Date(millis: millis))
-    }
-}
-
-extension Date {
-    init(millis: Int64) {
-        self.init(timeIntervalSince1970: TimeInterval(millis) / 1000)
-    }
-}
-
 enum DeveloperSwatch {
     static func color(_ swatch: String) -> Color {
         switch swatch {
@@ -547,6 +393,9 @@ enum DeveloperSwatch {
         case "materials": DesignTokens.Colors.chartMaterials.color
         case "message": DesignTokens.Colors.chartMessage.color
         case "steps": DesignTokens.Colors.chartSteps.color
+        case "first": Color.hmText
+        case "second": DesignTokens.Colors.chartSecond.color
+        case "third": DesignTokens.Colors.chartThird.color
         default: Color.hmSeparator
         }
     }
@@ -602,6 +451,7 @@ struct DeveloperStackView: View {
 
 struct DeveloperLegendView: View {
     let legend: [DeveloperLegend]
+    var dots = false
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -615,12 +465,24 @@ struct DeveloperLegendView: View {
     private var entries: some View {
         ForEach(Array(legend.enumerated()), id: \.offset) { _, entry in
             HStack(spacing: SL.rowTextGap) {
-                RoundedRectangle(cornerRadius: DesignTokens.Size.barRadius)
-                    .fill(DeveloperSwatch.color(entry.swatch))
+                mark(entry.swatch)
                     .frame(width: DesignTokens.Size.swatchDot, height: DesignTokens.Size.swatchDot)
                     .accessibilityHidden(true)
                 Text(entry.label).monospacedDigit()
             }
+        }
+    }
+}
+
+extension DeveloperLegendView {
+    @ViewBuilder
+    private func mark(_ swatch: String) -> some View {
+        if dots, swatch == "tool" {
+            Circle().strokeBorder(Color.hmText, lineWidth: DeveloperLayout.legendDotStroke)
+        } else if dots {
+            Circle().fill(DeveloperSwatch.color(swatch))
+        } else {
+            RoundedRectangle(cornerRadius: DesignTokens.Size.barRadius).fill(DeveloperSwatch.color(swatch))
         }
     }
 }
@@ -698,15 +560,6 @@ struct DeveloperBudgetView: View {
         }
         .chartXScale(domain: 0...max(budget.days, 1))
         .chartYScale(domain: 0...max(top, 1))
-        .chartXAxis {
-            AxisMarks(values: budget.labels.map(\.day)) { value in
-                AxisValueLabel {
-                    if let day = value.as(Int.self), let label = budget.labels.first(where: { $0.day == day }) {
-                        Text(label.label)
-                    }
-                }
-            }
-        }
         .chartYAxis {
             AxisMarks(position: .leading) { value in
                 AxisGridLine()
@@ -715,7 +568,16 @@ struct DeveloperBudgetView: View {
                 }
             }
         }
-        .frame(height: DesignTokens.Size.budgetChartHeight)
+        .modifier(DeveloperChartHeight(height: DesignTokens.Size.budgetChartHeight))
+        .modifier(DeveloperChartSpan(from: budget.labels.first?.label ?? "", to: budget.labels.last?.label ?? "") {
+            AxisMarks(values: budget.labels.map(\.day)) { value in
+                AxisValueLabel {
+                    if let day = value.as(Int.self), let label = budget.labels.first(where: { $0.day == day }) {
+                        Text(label.label)
+                    }
+                }
+            }
+        })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(M.developerBudgetSpoken(
             spent: DeveloperFormat.text(Double(budget.actual.last?.micros ?? 0), "usd"),
@@ -784,287 +646,31 @@ struct DeveloperBarLayout: Layout {
     }
 }
 
-struct DeveloperScatterView: View {
-    let scatter: DeveloperScatter
-    @State private var picked: Int64?
-
-    private static let ticks: [Double] = [1, 3, 10, 30, 100, 300]
-    private static let shown = 8
-    private static let spanParts: Int64 = 24
-
-    private var half: Int64 { (scatter.to - scatter.from) / Self.spanParts }
-    private var top: Double { max(300, Double(scatter.points.map(\.ms).max() ?? 0) / 1000) }
-    private var threshold: Double { Double(scatter.thresholdMs) / 1000 }
-
-    private func inside(_ point: DeveloperScatterPoint) -> Bool {
-        guard let picked else { return false }
-        return abs(point.t - picked) <= half
-    }
-
-    private var hits: [DeveloperScatterPoint] {
-        scatter.points.filter(inside).sorted { $0.ms > $1.ms }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: SL.rowTextGap) {
-            chart
-            if let picked {
-                summary(around: picked)
-            } else {
-                Text(M.developerScatterHint).font(.footnote).foregroundStyle(Color.hmMuted)
-            }
-        }
-        if picked != nil {
-            pickedRows
-        }
-    }
-
-    private var chart: some View {
-        Chart {
-            ForEach(Array(scatter.deploys.enumerated()), id: \.offset) { _, deploy in
-                RuleMark(x: .value("deploy", Date(millis: deploy))).foregroundStyle(Color.hmSeparator)
-            }
-            if let picked {
-                RectangleMark(
-                    xStart: .value("from", Date(millis: max(scatter.from, picked - half))),
-                    xEnd: .value("to", Date(millis: min(scatter.to, picked + half))),
-                    yStart: .value("low", 1.0),
-                    yEnd: .value("high", top))
-                    .foregroundStyle(DesignTokens.Colors.chartTool.color.opacity(DesignTokens.Opacity.chartPick))
-            }
-            RectangleMark(
-                xStart: .value("from", Date(millis: scatter.from)),
-                xEnd: .value("to", Date(millis: scatter.to)),
-                yStart: .value("low", threshold),
-                yEnd: .value("high", top))
-                .foregroundStyle(Color.hmDanger.opacity(DesignTokens.Opacity.chartBand))
-            ForEach(Array(scatter.points.enumerated()), id: \.offset) { _, point in
-                let dim = picked != nil && !inside(point)
-                PointMark(
-                    x: .value("t", Date(millis: min(scatter.to, max(scatter.from, point.t)))),
-                    y: .value("s", max(Double(point.ms) / 1000, 1)))
-                    .symbolSize(dotArea(inside(point)))
-                    .foregroundStyle(point.ms > scatter.thresholdMs ? Color.hmDanger : Color.hmText)
-                    .opacity(dim ? DesignTokens.Opacity.chartDotDim : DesignTokens.Opacity.chartDot)
-            }
-            RuleMark(y: .value("threshold", threshold))
-                .foregroundStyle(Color.hmText.opacity(DesignTokens.Opacity.chartThreshold))
-                .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
-        }
-        .chartXScale(domain: Date(millis: scatter.from)...Date(millis: scatter.to))
-        .chartYScale(domain: 1...top, type: .log)
-        .chartYAxis {
-            AxisMarks(position: .leading, values: Self.ticks.filter { $0 <= top }) { value in
-                AxisValueLabel {
-                    if let seconds = value.as(Double.self) { Text(M.developerSeconds(Int(seconds))) }
-                }
-            }
-        }
-        .chartXAxis {
-            AxisMarks(values: [Date(millis: scatter.from), Date(millis: scatter.to)]) { value in
-                AxisValueLabel(anchor: value.index == 0 ? .topLeading : .topTrailing) {
-                    if let date = value.as(Date.self) {
-                        Text(DeveloperFormat.stamp(Int64(date.timeIntervalSince1970 * 1000)))
-                    }
-                }
-            }
-        }
-        .chartOverlay { proxy in
-            GeometryReader { box in
-                Rectangle()
-                    .fill(Color.clear)
-                    .contentShape(Rectangle())
-                    .modifier(DeveloperChartPick { location in pick(location, proxy: proxy, box: box) })
-            }
-        }
-        .frame(height: DesignTokens.Size.chartHeight)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(M.developerScatterTitle))
-        .accessibilityValue(Text(spoken))
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: step(by: 2 * half)
-            case .decrement: step(by: -2 * half)
-            @unknown default: break
-            }
-        }
-        .accessibilityIdentifier("developer.scatter")
-    }
-
-    private var spoken: String {
-        if let picked { return span(around: picked) }
-        return M.developerScatterSpoken(
-            range: M.developerTimelineRange(from: DeveloperFormat.stamp(scatter.from), to: DeveloperFormat.stamp(scatter.to)),
-            count: scatter.points.count,
-            slow: scatter.points.filter { $0.ms > scatter.thresholdMs }.count,
-            seconds: Int(threshold))
-    }
-
-    private func span(around picked: Int64) -> String {
-        M.developerScatterSpan(
-            from: DeveloperFormat.stamp(max(scatter.from, picked - half)),
-            to: DeveloperFormat.stamp(min(scatter.to, picked + half)),
-            count: hits.count)
-    }
-
-    private func step(by change: Int64) {
-        let next = picked.map { $0 + change } ?? (change > 0 ? scatter.from + half : scatter.to - half)
-        picked = min(scatter.to - half, max(scatter.from + half, next))
-    }
-
-    private func pick(_ location: CGPoint, proxy: ChartProxy, box: GeometryProxy) {
-        guard let plot = proxy.plotFrame else { return }
-        let x = location.x - box[plot].origin.x
-        if let date: Date = proxy.value(atX: x) {
-            let millis = Int64(date.timeIntervalSince1970 * 1000)
-            picked = min(scatter.to, max(scatter.from, millis))
-        }
-    }
-
-    private func dotArea(_ inside: Bool) -> CGFloat {
-        let size = inside ? DesignTokens.Size.scatterDotPicked : DesignTokens.Size.scatterDot
-        return size * size
-    }
-
-    @ViewBuilder
-    private func summary(around picked: Int64) -> some View {
-        let hits = hits
-        HStack {
-            Text(span(around: picked))
-            Spacer()
-            Button(M.developerScatterClear) { self.picked = nil }
-                .buttonStyle(.pressable)
-                .foregroundStyle(Color.hmMuted)
-        }
-        .font(.subheadline)
-        if let lead = leadLine(hits) {
-            Text(lead).font(.footnote).foregroundStyle(Color.hmMuted)
-        }
-        if hits.isEmpty {
-            Text(M.developerScatterEmpty).font(.footnote).foregroundStyle(Color.hmMuted)
-        }
-    }
-
-    @ViewBuilder
-    private var pickedRows: some View {
-        let hits = hits
-        ForEach(Array(hits.prefix(Self.shown).enumerated()), id: \.offset) { _, point in
-            if let route = point.row.open {
-                NavigationLink(value: HerPage.Page.developerScreen(route)) { DeveloperPointRow(point: point) }
-            } else {
-                DeveloperPointRow(point: point)
-            }
-        }
-        if hits.count > Self.shown {
-            Text(M.developerScatterMore(hits.count - Self.shown)).font(.footnote).foregroundStyle(Color.hmMuted)
-        }
-    }
-
-    private func leadLine(_ hits: [DeveloperScatterPoint]) -> String? {
-        let slow = hits.filter { $0.ms > scatter.thresholdMs }
-        guard !slow.isEmpty else { return nil }
-        var counted: [(index: Int, label: String, count: Int)] = []
-        for (index, entry) in scatter.legend.enumerated() {
-            let count = slow.filter { $0.lead == entry.swatch }.count
-            if count > 0 { counted.append((index: index, label: entry.label, count: count)) }
-        }
-        counted.sort { left, right in
-            left.count == right.count ? left.index < right.index : left.count > right.count
-        }
-        let ranked: [(String, Int)] = counted.map { ($0.label, $0.count) }
-        return M.developerScatterLead(seconds: Int(scatter.thresholdMs / 1000), count: slow.count, parts: ranked)
-    }
-}
-
-struct DeveloperChartPick: ViewModifier {
-    let moved: (CGPoint) -> Void
-
-    func body(content: Content) -> some View {
-        #if os(iOS)
-        content
-            .gesture(DeveloperChartTap(moved: moved))
-            .gesture(DeveloperSidewaysPan(moved: moved))
-        #else
-        content.gesture(DragGesture(minimumDistance: 0).onChanged { moved($0.location) })
-        #endif
-    }
-}
-
-#if os(iOS)
-struct DeveloperChartTap: UIGestureRecognizerRepresentable {
-    let moved: (CGPoint) -> Void
-
-    func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer {
-        UITapGestureRecognizer()
-    }
-
-    func handleUIGestureRecognizerAction(_ recognizer: UITapGestureRecognizer, context: Context) {
-        guard recognizer.state == .ended else { return }
-        moved(context.converter.localLocation)
-    }
-}
-
-struct DeveloperSidewaysPan: UIGestureRecognizerRepresentable {
-    let moved: (CGPoint) -> Void
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.delegate = context.coordinator
-        return pan
-    }
-
-    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        guard recognizer.state == .began || recognizer.state == .changed else { return }
-        moved(context.converter.localLocation)
-    }
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Sideways {
-        Sideways()
-    }
-
-    final class Sideways: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: pan.view)
-            return abs(velocity.x) > abs(velocity.y)
-        }
-    }
-}
-#endif
-
-struct DeveloperPointRow: View {
-    let point: DeveloperScatterPoint
-
-    var body: some View {
-        HStack(alignment: .top, spacing: SL.rowGap) {
-            VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                Text(point.row.title).font(.subheadline).foregroundStyle(point.row.titleTone.color)
-                if let detail = point.row.detail {
-                    Text(detail).font(.footnote).foregroundStyle(point.row.detailTone.color)
-                }
-                if !point.parts.isEmpty {
-                    GeometryReader { box in
-                        DeveloperSegments(segments: point.parts, height: DesignTokens.Size.segmentBarThin)
-                            .frame(width: box.size.width * point.scale)
-                    }
-                    .frame(height: DesignTokens.Size.segmentBarThin)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let value = point.row.value {
-                Text(value).monospacedDigit().foregroundStyle(point.row.valueTone.color)
-            }
-        }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
 struct DeveloperRowView: View {
     let row: DeveloperRow
     let opens: Bool
 
     var body: some View {
+        HStack(alignment: row.bar == nil ? .center : .top, spacing: SL.rowGap) {
+            if let icon = row.knownIcon {
+                RowIcon(icon.name)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                line
+                if let bar = row.bar {
+                    DeveloperShareBar(bar: bar)
+                }
+            }
+            if opens {
+                Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .developerRowAccessibility(row)
+    }
+
+    private var line: some View {
         HStack(spacing: SL.rowGap) {
             if let swatch = row.swatch {
                 Circle()
@@ -1079,115 +685,77 @@ struct DeveloperRowView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let spark = row.spark {
-                DeveloperSparkView(spark: spark, tone: row.valueTone)
-            }
             if let value = row.value {
-                if let compare = row.compare {
-                    Text("\(Text(value).foregroundStyle(row.valueTone.color)) \(Text(compare).foregroundStyle(Color.hmDanger))")
-                        .monospacedDigit()
-                } else {
-                    Text(value).monospacedDigit().foregroundStyle(row.valueTone.color)
-                }
-            }
-            if opens {
-                Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
+                Text(value).monospacedDigit().foregroundStyle(row.valueTone.color)
             }
         }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .developerRowAccessibility(row)
+    }
+}
+
+extension DeveloperRowIcon {
+    var name: IconName {
+        switch self {
+        case .chat: .message
+        case .bolt: .bolt
+        case .document: .fileText
+        case .list: .listCheck
+        case .done: .circleCheck
+        case .history: .history
+        case .server: .server
+        }
     }
 }
 
 extension View {
     func developerRowAccessibility(_ row: DeveloperRow) -> some View {
         accessibilityLabel(Text([row.title, row.detail].compactMap { $0 }.joined(separator: "，")))
-            .accessibilityValue(Text([row.value, row.compare].compactMap { $0 }.joined(separator: " ")))
+            .accessibilityValue(Text(row.value ?? ""))
     }
 }
 
-struct DeveloperSparkView: View {
-    let spark: DeveloperSpark
-    let tone: DeveloperTone
-
-    private struct Point: Identifiable {
-        let id: Int
-        let x: Double
-        let y: Double
-    }
-
-    private var points: [Point] {
-        let last = max(spark.values.count - 1, 1)
-        return spark.values.enumerated().compactMap { index, value in
-            value.map { Point(id: index, x: Double(index) / Double(last), y: $0) }
-        }
-    }
-
-    var body: some View {
-        Chart {
-            ForEach(Array(spark.ticks.enumerated()), id: \.offset) { _, tick in
-                RuleMark(x: .value("t", tick)).foregroundStyle(Color.hmSeparator)
-            }
-            if points.count >= 2 {
-                ForEach(points) { point in
-                    LineMark(x: .value("x", point.x), y: .value("y", point.y))
-                        .foregroundStyle(tone == .red ? Color.hmDanger : Color.hmText)
-                }
-            }
-        }
-        .chartXScale(domain: 0...1)
-        .chartXAxis(.hidden)
-        .chartYAxis(.hidden)
-        .chartLegend(.hidden)
-        .frame(width: DesignTokens.Size.sparkWidth, height: DesignTokens.Size.sparkHeight)
-        .accessibilityHidden(true)
-    }
-}
-
-struct DeveloperRangeBar: View {
+struct DeveloperRangeMenu: View {
     let store: DeveloperStore
+    let range: DeveloperRange
     let chooseCustom: () -> Void
 
+    private var shown: DeveloperPreset { DeveloperPreset.covering(range) }
+
     var body: some View {
-        VStack(spacing: SL.rowTextGap) {
-            SegmentPicker(
-                selection: Binding(
-                    get: { store.preset },
-                    set: { preset in
-                        if preset == .custom { chooseCustom() } else { store.choose(preset) }
-                    }),
-                options: DeveloperPreset.allCases.map { ($0, M.developerPreset($0)) })
-            if store.preset == .custom, let custom = store.custom {
-                Text(M.developerRangeLine(from: custom.start, to: custom.end))
-                    .font(.caption)
-                    .monospacedDigit()
+        Menu {
+            Section {
+                Picker(M.developerRangeTitle, selection: Binding(get: { shown }, set: { store.choose($0) })) {
+                    ForEach(DeveloperPreset.allCases.filter { $0 != .custom }, id: \.self) { preset in
+                        Text(M.developerPreset(preset)).tag(preset)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                Button(M.developerRangeCustom, action: chooseCustom)
+            } header: {
+                Text(M.developerRangeLine(from: Date(millis: range.from), to: Date(millis: range.to)))
                     .foregroundStyle(Color.hmMuted)
             }
+        } label: {
+            Text(M.developerPreset(shown))
         }
-        .padding(.horizontal, DesignTokens.Size.pagePaddingX)
-        .padding(.vertical, SL.rowTextGap)
-        .background(Color.hmBackground)
-        .accessibilityElement(children: .contain)
-        .pinnedBar("developer.range")
+        .accessibilityLabel(Text(M.developerRangeTitle))
+        .accessibilityValue(Text(M.developerPreset(shown)))
+        .accessibilityIdentifier("developer.range")
     }
 }
 
 struct DeveloperRangePage: View {
     let store: DeveloperStore
+    let range: DeveloperRange?
     let close: () -> Void
     @State private var start = Date()
     @State private var end = Date()
 
     var body: some View {
-        Form {
+        GroupedPage(M.developerRangeTitle) {
             DeveloperInstantField(title: M.developerRangeStart, date: $start)
             DeveloperInstantField(title: M.developerRangeEnd, date: $end)
         }
-        .navigationTitle(M.developerRangeTitle)
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button(M.ok) {
@@ -1198,9 +766,9 @@ struct DeveloperRangePage: View {
             }
         }
         .onAppear {
-            let interval = store.custom ?? DateInterval(start: Date().addingTimeInterval(-86_400), end: Date())
-            start = interval.start
-            end = interval.end
+            guard let range else { return }
+            start = Date(millis: range.from)
+            end = Date(millis: range.to)
         }
     }
 }

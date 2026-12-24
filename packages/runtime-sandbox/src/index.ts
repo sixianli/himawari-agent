@@ -45,6 +45,7 @@ export {
 } from "./user-computer/config.ts";
 export { computerDiskPaths } from "./user-computer/disk.ts";
 export { draftKey } from "./user-computer/drafts.ts";
+export type { EgressReview, EgressSubmission } from "./user-computer/egress-review.ts";
 export {
   computerDraftKey,
   computerKey,

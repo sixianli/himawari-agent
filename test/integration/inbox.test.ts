@@ -11,8 +11,9 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import { productionInbox } from "../../apps/agent-service/src/production-inbox-composition.ts";
 import {
@@ -22,7 +23,6 @@ import {
   ProductionInboxWorker,
 } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { SqliteInboxOperations } from "../../packages/persistence-sqlite/src/sqlite-inbox-operations.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-inbox");
@@ -642,6 +642,104 @@ describe("inbox", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     await loop.stop();
     expect(handled).toEqual(["busy", "behind"]);
+  });
+
+  it("[ADR-0395] looks again as soon as something may make way, not at the next regular check", async () => {
+    let looked = 0;
+    let lookAgainInMs: number | null = null;
+    let done: () => void = () => undefined;
+    const third = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    const loop = new InboxLoop({
+      worker: {
+        get lookAgainInMs() {
+          return lookAgainInMs;
+        },
+        lookAgain: async () => undefined,
+        claim: async () => {
+          looked += 1;
+          lookAgainInMs = looked < 3 ? 5 : null;
+          if (looked === 3) done();
+          return undefined;
+        },
+        handle: async () => ({ status: "done", entryIds: [], result: "handled" }),
+      },
+      intervalMs: 86_400_000,
+      onFailure: () => undefined,
+    });
+    loop.start();
+    await third;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await loop.stop();
+    expect(looked).toBe(3);
+  });
+
+  it("hands messages over while a finished project is still being settled, and settles once more if asked meanwhile", async () => {
+    const { make, worker } = await fixture();
+    const inbox = make();
+    let settled = 0;
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const work = worker(inbox, {
+      deliver: async () => ({ status: "handled", outcome: "ok", reasonCode: "ok", runId: null }),
+      settleProjects: async () => {
+        settled += 1;
+        if (settled === 1) await slow;
+      },
+    });
+    await inbox.submit(mail("while-settling", { threadId: "thread-a" }));
+    expect((await work.claim())?.entries.map((entry) => entry.sourceRef)).toEqual([
+      "while-settling",
+    ]);
+    expect(await work.claim()).toBeUndefined();
+    expect(settled).toBe(1);
+    release();
+    await vi.waitFor(() => expect(settled).toBe(2));
+    await work.finishSettling();
+    expect(settled).toBe(2);
+  });
+
+  it("REVERSE: stopping waits for the project being settled, and a failed settling is reported", async () => {
+    const { make, worker } = await fixture();
+    const failures: unknown[] = [];
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const loop = new InboxLoop({
+      worker: worker(
+        make(),
+        {
+          deliver: async () => ({
+            status: "handled",
+            outcome: "ok",
+            reasonCode: "ok",
+            runId: null,
+          }),
+          settleProjects: async () => {
+            await slow;
+            throw new Error("computer away");
+          },
+        },
+        { onFailure: (_entryId, error) => failures.push(error) },
+      ),
+      intervalMs: 86_400_000,
+      onFailure: () => undefined,
+    });
+    loop.start();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    let stopped = false;
+    const stopping = loop.stop().then(() => {
+      stopped = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(stopped).toBe(false);
+    release();
+    await stopping;
+    expect(failures).toEqual([new Error("computer away")]);
   });
 
   it("skips the conversations it is told to when taking the next batch", async () => {

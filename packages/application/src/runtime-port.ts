@@ -42,7 +42,6 @@ export type {
   ModelDescriptor,
   ModelInvocationEvent,
   ModelInvocationRequest,
-  ModelProviderRouting,
   ModelSecretRequirement,
   RuntimeApprovalWait,
   RuntimeBackgroundCommandNotice,
@@ -51,6 +50,7 @@ export type {
   RuntimeContinuationPort,
   RuntimeEvent,
   RuntimeMessageProgress,
+  RuntimeModelRefusal,
   RuntimeProjection,
   RuntimeProjectionCompaction,
   RuntimeProjectionContent,
@@ -62,16 +62,30 @@ export type {
   RuntimeRequest,
   RuntimeRoundNote,
   RuntimeSteerNote,
+  RuntimeStepEnd,
   RuntimeSuccessfulOutput,
   RuntimeToolDescriptor,
   RuntimeToolExecutionResult,
   RuntimeToolInvocation,
   RuntimeToolPort,
   RuntimeToolPreflightDecision,
+  RuntimeWebHistory,
   RuntimeWorkerResultReference,
 } from "./ports/intelligence.js";
+export {
+  type JudgmentAnswer,
+  JudgmentFailure,
+  type JudgmentFailureCode,
+  type JudgmentKind,
+  type JudgmentOfEach,
+  type JudgmentPort,
+  type JudgmentQuestion,
+  type JudgmentSettings,
+  type JudgmentsConfiguration,
+} from "./ports/judgment.js";
 export type { MemoryDates } from "./ports/memory-dates.js";
 export { memoryDateNote } from "./ports/memory-dates.js";
+export type { ModelRefusalReason } from "./ports/model-availability.js";
 export type {
   ModelInvocationAdmissionInput,
   ModelInvocationAdmissionPort,
@@ -115,6 +129,13 @@ export type {
   PayloadUnprotectionRequest,
 } from "./ports/observability.js";
 export type { OwnerTimeZoneReader } from "./ports/owner-time-zones.js";
+export {
+  type LivePicture,
+  type PictureGlance,
+  PictureGlanceFailure,
+  type PictureGlancePort,
+  type PictureGlanceRequest,
+} from "./ports/picture-glance.js";
 export { toolResultOutcome } from "./ports/run-observations.js";
 export type { ConversationHead } from "./ports/run-payload-artifacts.js";
 export type {
@@ -130,11 +151,17 @@ export type {
   RuntimePromptBundleResolveInput,
   ThreadPromptBundleIdentity,
 } from "./ports/thread-prompt-bundles.js";
+export { addressAppearsIn, addressWrittenIn } from "./services/address-appearance.js";
 export {
   EGRESS_PLACEHOLDER_LEGEND,
   EGRESS_PLACEHOLDER_LEGEND_WITH_RESTORE,
 } from "./services/egress-legend.js";
-export { usdCostsEqual, usdCostToMicros } from "./services/model-cost.js";
+export {
+  judgmentOfEachSchema,
+  judgmentSchema,
+  parseJudgment,
+  parseJudgmentOfEach,
+} from "./services/judgment-answer.js";
 export {
   ModelEgress,
   type ModelEgressContext,
@@ -157,3 +184,12 @@ export {
 } from "./services/model-visibility.js";
 export { localizeUtcInstants, ownerLocalTimestamp } from "./services/owner-day.js";
 export { fixedTimeZone } from "./services/owner-time-zone-book.js";
+export {
+  isOwnerTellCall,
+  joinedWords,
+  OWNER_TELL_TOOL_NAME,
+  RESULTS_NOT_TOLD,
+  RunAccount,
+  type SaidWords,
+  saidInMessage,
+} from "./services/run-account.js";

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { RemotePi, RemotePiChunk, RemotePiPrompt } from "@himawari-agent/runtime-pi";
 import {
   ANY_PUBLIC_SITE,
+  GITHUB_PLACEHOLDER_TOKEN,
   PROJECT_RELAY_HOST,
   type ProjectLine,
   UserComputerError,
@@ -25,7 +26,14 @@ export interface ProjectPiModel {
   readonly compat?: Readonly<Record<string, unknown>>;
 }
 
+export interface ProjectPiCheck {
+  readonly name: string;
+  readonly commit: string;
+  readonly extension: string;
+}
+
 export interface ProjectPiSettings {
+  readonly check?: ProjectPiCheck;
   readonly model: ProjectPiModel;
   readonly thinkingLevel: string;
   readonly instructions: string;
@@ -51,21 +59,47 @@ const WAITING_CODES = new Set(["COMPUTER_WAITING_FOR_MEMORY", "COMPUTER_WAITING_
 const RETRIED_CODES = new Set(["COMPUTER_UNAVAILABLE", "COMPUTER_START_FAILED"]);
 const HEADER_END = 10;
 
+const WORK_PLACE = "work";
+export const PROGRAM_PLACE = "open";
+const BROWSER_SERVER = "/usr/local/bin/himawari-project-browser";
+
 const PI_SETTINGS = JSON.stringify({ retry: { maxRetries: 8 } });
+
+const browser = (exposure: "direct" | "codemode") =>
+  JSON.stringify({
+    mcpServers: {
+      browser: {
+        command: BROWSER_SERVER,
+        description: "真的浏览器：打开网页、点按钮、填表、截图，用来亲手试做好的网页",
+        exposure,
+      },
+    },
+  });
 
 const CONTROL = String.raw`
 set -eu
-state="$HOME/.himawari"
-live="\${HIMAWARI_PI_LIVE:-/run/himawari}"
+place="$1"; shift
+state="$HOME/.himawari/$place"
+root="\${HIMAWARI_PI_LIVE:-/run/himawari}"
+live="$root/$place"
 mkdir -p "$state" "$live" "$HOME/work"
 alive() {
   [ -s "$live/pi.pid" ] && grep -qszxF "HIMAWARI_PROJECT_PI=$live" "/proc/$(cat "$live/pi.pid")/environ"
 }
-marked() {
-  for entry in /proc/[0-9]*/environ; do
-    tr '\0' '\n' < "$entry" 2>/dev/null | grep -qxF "HIMAWARI_PROJECT_PI=$live" || continue
-    pid="\${entry#/proc/}"
-    echo "\${pid%/environ}"
+marks() {
+  { grep -sazoH "^HIMAWARI_PROJECT_PI=$root/.*" /proc/[0-9]*/environ || true; } | tr '\0' '\n' |
+    sed -n "s|^/proc/\([0-9]*\)/environ:HIMAWARI_PROJECT_PI=$root/|\1 |p"
+}
+marked() { marks | awk -v place="$place" '$2 == place { print $1 }'; }
+left_behind() {
+  marks | awk -v place="$place" '$2 != place && !(place == "${WORK_PLACE}" && $2 == "${PROGRAM_PLACE}") { print $1 }'
+}
+end_all() {
+  for _ in 1 2 3; do
+    pids="$("$1")"
+    [ -n "$pids" ] || break
+    kill -KILL $pids 2>/dev/null || true
+    sleep 0.2
   done
 }
 quit() {
@@ -77,17 +111,38 @@ quit() {
 command="$1"; shift
 case "$command" in
   open)
-    settings="$1" model="$2" thinking="$3" instructions="$4"
+    settings="$1" model="$2" thinking="$3" instructions="$4" browser="$5" commit="$6" extension="$7"
+    end_all left_behind
     if alive && [ "$(cat "$live/settings" 2>/dev/null)" = "$settings" ]; then cat > /dev/null; echo kept; exit 0; fi
     quit
-    mkdir -p "$HOME/.pi/agent"
-    cat > "$HOME/.pi/agent/models.json"
-    [ -e "$HOME/.pi/agent/settings.json" ] || printf '%s' '${PI_SETTINGS}' > "$HOME/.pi/agent/settings.json"
+    if [ "$place" = "${WORK_PLACE}" ]; then
+      agent="$HOME/.pi/agent"
+      folder="$HOME/work"
+      set -- --approve
+    else
+      agent="$state/agent"
+      folder="$HOME/check/$place"
+      if [ ! -d "$folder/.git" ]; then
+        rm -rf "$folder" "$folder.partial"
+        mkdir -p "$HOME/check"
+        git clone -q --no-checkout "$HOME/work" "$folder.partial"
+        git -C "$folder.partial" checkout -q --detach "$commit"
+        git -C "$folder.partial" remote remove origin
+        git -C "$folder.partial" fetch -q "$HOME/work" "refs/remotes/origin/*:refs/remotes/origin/*"
+        mv "$folder.partial" "$folder"
+      fi
+      printf '%s' "$extension" > "$state/acceptance.js"
+      set -- --no-approve --no-context-files --no-skills --extension "$state/acceptance.js"
+    fi
+    mkdir -p "$agent"
+    cat > "$agent/models.json"
+    [ -e "$agent/settings.json" ] || printf '%s' '${PI_SETTINGS}' > "$agent/settings.json"
+    if [ -x "${BROWSER_SERVER}" ] && [ ! -e "$agent/mcp.json" ]; then printf '%s' "$browser" > "$agent/mcp.json"; fi
     printf '%s' "$instructions" > "$state/instructions.md"
     rm -f "$live/pi.in"
     mkfifo "$live/pi.in"
-    cd "$HOME/work"
-    HIMAWARI_PROJECT_PI="$live" PI_SKIP_VERSION_CHECK=1 setsid pi --mode rpc --approve \
+    cd "$folder"
+    HIMAWARI_PROJECT_PI="$live" PI_SKIP_VERSION_CHECK=1 GH_TOKEN='${GITHUB_PLACEHOLDER_TOKEN}' PI_CODING_AGENT_DIR="$agent" setsid pi --mode rpc "$@" \
       --provider ${PROVIDER} --model "$model" --thinking "$thinking" \
       --session-dir "$state/sessions" --session-id himawari \
       --append-system-prompt "$state/instructions.md" \
@@ -124,17 +179,21 @@ case "$command" in
     tail -c "+$((offset + 1))" "$state/pi.events" | head -c "$limit"
     ;;
   kill)
-    for _ in 1 2 3; do
-      pids="$(marked)"
-      [ -n "$pids" ] || break
-      kill -KILL $pids 2>/dev/null || true
-      sleep 0.2
-    done
+    end_all marked
     rm -f "$live/pi.pid"
     echo killed
     ;;
 esac
 `.replaceAll("\\${", "${");
+
+export const projectPiControl = (place: string, argv: readonly string[]): readonly string[] => [
+  "bash",
+  "-c",
+  CONTROL,
+  "himawari-pi",
+  place,
+  ...argv,
+];
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const record = (value: Readonly<Record<string, unknown>>) =>
@@ -184,13 +243,26 @@ export class ProjectPi implements RemotePi {
     this.#settings = settings;
   }
 
+  get #place(): string {
+    return this.#settings.check?.name ?? WORK_PLACE;
+  }
+
   async begin(prompt: RemotePiPrompt, signal: AbortSignal): Promise<void> {
     const configured = models(this.#settings);
     const { model, thinkingLevel, instructions } = this.#settings;
+    const check = this.#settings.check;
+    const opened = [
+      model.id,
+      thinkingLevel,
+      instructions,
+      browser(check ? "direct" : "codemode"),
+      check?.commit ?? "",
+      check?.extension ?? "",
+    ];
     const version = createHash("sha256")
-      .update(JSON.stringify([configured, thinkingLevel, instructions]))
+      .update(JSON.stringify([configured, ...opened]))
       .digest("hex");
-    await this.#call(["open", version, model.id, thinkingLevel, instructions], {
+    await this.#call(["open", version, ...opened], {
       stdin: new TextEncoder().encode(configured),
       signal,
       waits: true,
@@ -254,7 +326,7 @@ export class ProjectPi implements RemotePi {
         const result = await this.#options.computers.exec({
           ownerId: this.#line.ownerId,
           project: { project: this.#line.project, line: this.#line.line },
-          argv: ["bash", "-c", CONTROL, "himawari-pi", ...argv],
+          argv: projectPiControl(this.#place, argv),
           ...(options.stdin ? { stdin: options.stdin } : {}),
           allowedDomains: [ANY_PUBLIC_SITE],
           deadlineAt: new Date(this.#options.now() + CALL_MS).toISOString(),

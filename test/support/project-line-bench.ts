@@ -1,8 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { createHmac, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { fixedTimeZone, ThreadCommandService } from "@himawari-agent/application";
 import {
   createAgentId,
@@ -16,17 +18,22 @@ import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { copyMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
+  buildHttpGatewayServer,
   EnvelopePayloadProtector,
+  type GithubApp,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import type { PiModelBinding } from "@himawari-agent/runtime-pi";
+import type { ModelResponse, PiModelBinding } from "@himawari-agent/runtime-pi";
+import type { GithubAccess, ProjectLine } from "@himawari-agent/runtime-sandbox/computers";
 import {
   createReferenceAdapterSet,
   ScriptedWorkerRunPort,
   testModelEgress,
 } from "@himawari-agent/testing";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
+import { ProductionAcceptance } from "../../apps/agent-service/src/production-acceptance.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import {
   InboxRunRegistry,
@@ -38,7 +45,18 @@ import {
 } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionOwnerSteering } from "../../apps/agent-service/src/production-owner-steering.ts";
+import {
+  githubAccessOf,
+  githubEvents,
+  ProjectGithub,
+} from "../../apps/agent-service/src/production-project-github.ts";
 import { serveProjectModelRelay } from "../../apps/agent-service/src/production-project-model-relay.ts";
+import { ProjectRepository } from "../../apps/agent-service/src/production-project-repository.ts";
+import {
+  PROJECT_CAPABILITY_REF,
+  ProductionProjectWork,
+  type ProjectApproval,
+} from "../../apps/agent-service/src/production-project-work.ts";
 import { ProductionProjects } from "../../apps/agent-service/src/production-projects.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import {
@@ -47,7 +65,6 @@ import {
 } from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
 import { createFauxModelFixture } from "../../packages/runtime-pi/test/faux-model-fixture.ts";
-import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 import {
   listeningPort,
   localComputers,
@@ -73,15 +90,27 @@ export interface AskedModel {
   readonly messages: readonly { readonly role: string; readonly content?: unknown }[];
 }
 
-export type ModelAnswer = { readonly text: string } | { readonly run: string } | { status: number };
+export type ModelAnswer =
+  | { readonly text: string }
+  | { readonly run: string }
+  | { readonly tool: string; readonly arguments: Readonly<Record<string, unknown>> }
+  | { status: number; body?: object };
 
 export interface ProjectLineBench {
   readonly asked: AskedModel[];
+  readonly checks: AskedModel[];
   answer: (asked: AskedModel, count: number) => ModelAnswer | Promise<ModelAnswer>;
+  check: (asked: AskedModel, count: number) => ModelAnswer | Promise<ModelAnswer>;
   open(input: Record<string, unknown>): Promise<string>;
-  send(threadId: string, text: string, budget?: number): Promise<unknown>;
+  manage(args: Record<string, unknown>): Promise<Record<string, unknown>>;
+  send(text: string, doneWhen?: readonly string[]): Promise<unknown>;
+  readonly approvals: readonly ProjectApproval[];
+  acceptance(): ProductionAcceptance;
   talkToMain(): Promise<string>;
+  hear(repository: string, signedWith?: string): Promise<number>;
+  githubAccess(line: ProjectLine): Promise<GithubAccess | null>;
   stop(threadId: string): Promise<unknown>;
+  git(threadId: string, ...args: string[]): Promise<string>;
   restart(kind: "handover" | "plain"): Promise<void>;
   query<Row>(sql: string, ...parameters: unknown[]): Row[];
   mainMessages(): Promise<string>;
@@ -91,6 +120,7 @@ export interface ProjectLineBench {
   mainRuns(): readonly { readonly status: string }[];
   until<T>(what: () => T | undefined | false | Promise<T | undefined | false>): Promise<T>;
   readonly failures: unknown[];
+  readonly modelResponses: ModelResponse[];
   close(): Promise<void>;
 }
 
@@ -99,9 +129,40 @@ export const lastSaid = ({ messages }: AskedModel) =>
   JSON.stringify(messages.findLast(({ role }) => role === "user")?.content);
 export const ranTool = ({ messages }: AskedModel) => messages.at(-1)?.role === "tool";
 export const heard = words;
+const isCheck = (asked: AskedModel) => words(asked).includes("你来验收一件别人做好的东西");
+export const COMMIT =
+  "git add -A && git -c user.name=t -c user.email=t@t commit -q --allow-empty -m 改动";
+
+const toolTexts = ({ messages }: AskedModel) =>
+  messages.flatMap(({ role, content }) =>
+    role === "tool" ? [typeof content === "string" ? content : JSON.stringify(content)] : [],
+  );
+
+export function checker(input: {
+  readonly look: string;
+  readonly judge?: (seen: string, requirement: string) => { outcome: string; reason: string };
+}): (asked: AskedModel) => ModelAnswer {
+  return (asked) => {
+    const listed = heard(asked).split("【怎样算做完】")[1]?.split("【做出来的东西】")[0] ?? "";
+    const requirements = [...listed.matchAll(/(\d+)\. (.*?)\\n/gu)].map((match) => match[2] ?? "");
+    const [seen, ...reports] = toolTexts(asked);
+    if (seen === undefined) return { run: input.look };
+    const requirement = requirements[reports.length];
+    if (requirement === undefined) return { text: "验完了" };
+    const judged = input.judge?.(seen, requirement) ?? { outcome: "met", reason: "真的试过" };
+    return {
+      tool: "acceptance_report",
+      arguments: {
+        requirement: reports.length + 1,
+        ...judged,
+        evidence: [seen.match(/证据编号 (E[0-9a-f]{6})/u)?.[1] ?? "没有"],
+      },
+    };
+  };
+}
 
 export async function projectLineBench(
-  options: { readonly price?: number; readonly quietMs?: number } = {},
+  options: { readonly price?: number; readonly quietMs?: number; readonly github?: GithubApp } = {},
 ): Promise<ProjectLineBench> {
   const root = await mkdtemp(path.join(tmpdir(), "project-lines-"));
   await mkdir(path.join(root, "data"));
@@ -135,7 +196,9 @@ export async function projectLineBench(
     }
   };
 
+  const modelResponses: ModelResponse[] = [];
   const asked: AskedModel[] = [];
+  const checks: AskedModel[] = [];
   const upstream = createServer((incoming, response) => {
     let sent = "";
     incoming.on("data", (data) => {
@@ -146,13 +209,15 @@ export async function projectLineBench(
         ...(JSON.parse(sent) as AskedModel),
         key: incoming.headers.authorization,
       };
-      asked.push(question);
-      const count = asked.length;
-      const reply = await bench.answer(question, count);
+      const checking = isCheck(question);
+      const list = checking ? checks : asked;
+      list.push(question);
+      const count = list.length;
+      const reply = await (checking ? bench.check : bench.answer)(question, count);
       if (response.destroyed) return;
       if ("status" in reply) {
         response.writeHead(reply.status, { "content-type": "application/json" });
-        response.end(JSON.stringify({ error: { message: "模型那边出错" } }));
+        response.end(JSON.stringify(reply.body ?? { error: { message: "模型那边出错" } }));
         return;
       }
       const chunk = (choices: unknown[], extra: object = {}) =>
@@ -165,9 +230,12 @@ export async function projectLineBench(
               tool_calls: [
                 {
                   index: 0,
-                  id: `call-${count}`,
+                  id: `${checking ? "check" : "call"}-${count}`,
                   type: "function",
-                  function: { name: "bash", arguments: JSON.stringify({ command: reply.run }) },
+                  function:
+                    "run" in reply
+                      ? { name: "bash", arguments: JSON.stringify({ command: reply.run }) }
+                      : { name: reply.tool, arguments: JSON.stringify(reply.arguments) },
                 },
               ],
             };
@@ -191,6 +259,12 @@ export async function projectLineBench(
     if (existing) return existing;
     const machine = (async () => {
       await prepareLocalComputer(home(line));
+      await promisify(execFile)("bash", [
+        "-c",
+        `mkdir -p "$1/work" && cd "$1/work" && git init -q && ${COMMIT}`,
+        "prepare",
+        home(line),
+      ]);
       const proxy = createServer(toProjectRelay(socketPath, { ownerId, project, line }));
       tunnelToItself(proxy);
       proxies.push(proxy);
@@ -299,13 +373,49 @@ export async function projectLineBench(
         createdAt: now(),
       }),
     );
+    const acceptance = new ProductionAcceptance({
+      ...scope,
+      store: repository.acceptance(),
+      payloads,
+      protector,
+      clock,
+    });
+    const github = options.github
+      ? new ProjectGithub({
+          ...scope,
+          store: repository.projectGithub(),
+          app: options.github,
+          publicOrigin: "https://himawari.test",
+          payloads,
+          protector,
+          clock,
+          checksAppearWithinMs: 1_000,
+          onFailure: (code, error) => failures.push({ code, error: String(error) }),
+        })
+      : undefined;
+    const work = new ProductionProjectWork({
+      ...(github ? { github } : {}),
+      ...scope,
+      store: repository.projects(),
+      desk: subthreads.projectDesk,
+      acceptance,
+      repository: new ProjectRepository({ ownerId, computers, now }),
+      payloads,
+      protector,
+      clock,
+      onFailure: (code, error) => failures.push({ code, error: String(error) }),
+    });
+    subthreads.attachProjects(work);
     const projects = new ProductionProjects({
       ...scope,
+      acceptance,
+      onReportRefused: (threadId, code) => failures.push({ threadId, code }),
       store: repository.projects(),
       computers,
       models,
       egress: testModelEgress(),
       remainingMicros: (threadId) => subthreads.remainingMicros(threadId),
+      onRunEnded: () => subthreads.projectRunEnded(),
       usage: {
         store: repository.modelUsage(),
         onFailure: (error) =>
@@ -313,11 +423,16 @@ export async function projectLineBench(
             `${now()} ${JSON.stringify(error)} ${String((error as Error)?.stack ?? error)}`,
           ),
       },
+      onModelResponse: (_request, response) => modelResponses.push(response),
       now,
       runArrivesWithinMs: 5_000,
     });
     const runs = createProductionRunComposition({
       projects,
+      runObservations: {
+        store: repository.runObservations(),
+        onFailure: (error) => failures.push({ observation: String(error) }),
+      },
       onProjectPiFailure: (_request, code, detail) => failures.push({ code, detail }),
       timeZone: fixedTimeZone("Asia/Tokyo"),
       egress: testModelEgress(),
@@ -404,21 +519,27 @@ export async function projectLineBench(
         ledger: repository.decisionLedger(),
         externalContent,
         registry: new InboxRunRegistry(),
+        searchTexts: new Map(),
+        wakeRuns: () => undefined,
         pollMs: 20,
         subthreads,
-        steerProjectLine: (runId, ref, text) => steering.steer(runId, { ref, modelContent: text }),
+        steerRun: (runId, ref, text) => steering.steer(runId, { ref, modelContent: text }),
         checkpoints: repository.runCheckpointStore(ownerId, agentId, fence),
       }),
     });
     const loop = new InboxLoop({
       worker,
-      intervalMs: 100,
+      intervalMs: 60_000,
       onFailure: (error) =>
         failures.push(
           `${now()} ${JSON.stringify(error)} ${String((error as Error)?.stack ?? error)}`,
         ),
     });
     inbox.onQueued(() => loop.wake());
+    const gateway = buildHttpGatewayServer({
+      publicOrigin: "https://himawari.test",
+      githubEvents: githubEvents(github as ProjectGithub, () => loop.wake()),
+    });
     const relay = await serveProjectModelRelay(
       {
         ...projects.relay(runs.admission),
@@ -439,6 +560,27 @@ export async function projectLineBench(
       commands,
       mainThread,
       subthreads,
+      work,
+      github,
+      hear: async (
+        repository: string,
+        signedWith: string = options.github?.hookSecret(repository) ?? "",
+      ) => {
+        const body = JSON.stringify({ repository: { full_name: repository } });
+        const answered = await gateway.inject({
+          method: "POST",
+          url: "/api/github/events",
+          headers: {
+            host: "himawari.test",
+            "content-type": "application/json",
+            "x-github-event": "check_suite",
+            "x-hub-signature-256": `sha256=${createHmac("sha256", signedWith).update(body).digest("hex")}`,
+          },
+          payload: body,
+        });
+        return answered.statusCode;
+      },
+      acceptance,
       stop: async (kind: "handover" | "plain") => {
         await loop.stop();
         runs.dispatcher.stopAccepting();
@@ -456,6 +598,7 @@ export async function projectLineBench(
   let instances = 1;
   let live = await service("service-1");
   let calls = 0;
+  const approvals: ProjectApproval[] = [];
 
   const ownerRun = async () => {
     calls += 1;
@@ -496,6 +639,24 @@ export async function projectLineBench(
       arguments: args,
       dataClassification: "private",
     } as never)) as { value: Record<string, unknown> };
+  const manage = async (args: Record<string, unknown>) =>
+    (
+      (await live.work.run(
+        {
+          runId: createRunId(await ownerRun()),
+          toolCallId: `call-${calls}`,
+          capabilityRef: PROJECT_CAPABILITY_REF,
+          capabilityHandleRef: null,
+          arguments: args,
+          dataClassification: "private",
+        } as never,
+        {
+          authorize: async (approval) => {
+            if (approval) approvals.push(approval);
+          },
+        },
+      )) as { value: Record<string, unknown> }
+    ).value;
   const text = async (ref: string) => {
     const payload = await live.payloads.get(ref as never);
     return payload
@@ -505,29 +666,38 @@ export async function projectLineBench(
 
   const bench: ProjectLineBench = {
     asked,
+    checks,
     failures,
+    modelResponses,
     answer: () => ({ text: "做好了" }),
+    check: checker({ look: "ls" }),
+    approvals,
+    manage,
+    acceptance: () => live.acceptance,
     open: async (input) =>
       (
-        await call("subthread_open", {
-          objective: "做一个记账网页",
-          background: "给家里用",
-          done_when: "能记一笔并看到合计",
-          avoid: "不要上线",
-          deliver: "怎么打开",
-          matter: "记账",
-          title: "做记账网页",
+        await manage({
+          action: "start",
           project: "记账网页",
+          title: "做记账网页",
+          goal: "做一个记账网页",
+          background: "给家里用",
+          done_when: ["能记一笔并看到合计"],
+          avoid: "不要上线",
           ...input,
         })
-      ).value["subthread"] as string,
-    send: (threadId, said, budget) =>
-      call("subthread_send", {
-        subthread: threadId,
+      )["subthread"] as string,
+    send: (said, doneWhen) =>
+      manage({
+        action: "change",
+        project: "记账网页",
         text: said,
-        ...(budget === undefined ? {} : { budget }),
+        ...(doneWhen === undefined ? {} : { title: "改一处", done_when: doneWhen }),
       }),
     talkToMain: ownerRun,
+    hear: (repository, signedWith) => live.hear(repository, signedWith),
+    githubAccess: (line) =>
+      githubAccessOf(live.github as ProjectGithub)(line, new AbortController().signal),
     stop: (threadId) => call("subthread_stop", { subthread: threadId, reason: "不要了" }),
     restart: async (kind) => {
       await live.stop(kind);
@@ -545,6 +715,10 @@ export async function projectLineBench(
       return (await Promise.all(rows.map((row) => text(row.content_ref)))).join("\n");
     },
     home,
+    git: async (threadId, ...args) =>
+      (
+        await promisify(execFile)("git", ["-C", path.join(home(threadId), "work"), ...args])
+      ).stdout.trim(),
     runs: (threadId) =>
       query<{ id: string; status: string }>(
         "SELECT id, status FROM runs WHERE thread_id = ? ORDER BY created_at, id",
@@ -576,7 +750,7 @@ export async function projectLineBench(
             argv: [
               "bash",
               "-c",
-              'kill -KILL -- "-$(cat "$HIMAWARI_PI_LIVE/pi.pid")" 2>/dev/null; true',
+              'for pid in "$HIMAWARI_PI_LIVE"/*/pi.pid; do kill -KILL -- "-$(cat "$pid")" 2>/dev/null; done; true',
             ],
             allowedDomains: [],
             deadlineAt: now(),

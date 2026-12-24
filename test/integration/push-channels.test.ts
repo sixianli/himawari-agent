@@ -21,11 +21,10 @@ import {
 } from "@himawari-agent/domain";
 import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   createApplePushSender,
   type DeviceNotificationFrame,
@@ -86,8 +85,7 @@ describe("[IOS-4] push channels", () => {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-push-channels-"));
     directories.push(stateRoot);
     const file = path.join(stateRoot, "product.sqlite");
-    const database = openQualifiedDatabase(file);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(file);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -430,12 +428,34 @@ describe("[IOS-4] push channels", () => {
     expect(context.failures).toEqual([]);
   });
 
+  it("[ADR-0363-D7] says the quota is used up when that is why the model service refuses", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    await context.applePush.announceModelRoute({
+      state: "down",
+      since: T0,
+      httpStatus: 400,
+      quotaExceeded: true,
+    });
+    const [alert] = context.apns.ofType("alert");
+    expect((alert?.json as { aps: { alert: { body: string } } }).aps.alert.body).toBe(
+      "模型供应商说额度用完了，要去它那里充值或调高花费上限，对话和记忆整理都会失败。恢复后会再通知你",
+    );
+  });
+
   it("tells the iPhone once when the model service starts refusing and once when it is back", async () => {
     const context = await setup({}, {}, {});
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
     context.setClock(T0);
-    await context.applePush.announceModelRoute({ state: "down", since: T0, httpStatus: 403 });
+    await context.applePush.announceModelRoute({
+      state: "down",
+      since: T0,
+      httpStatus: 403,
+      quotaExceeded: false,
+    });
     await context.applePush.announceModelRoute({
       state: "up",
       since: T0,
@@ -1623,6 +1643,8 @@ describe("[IOS-4] push channels", () => {
       spentMicros: 0,
       budgetMicros: 1_000,
       title: "订东京酒店",
+      startedBy: "owner",
+      own: null,
       runs: [],
       exchanges: [],
       tasks: [
@@ -1671,6 +1693,33 @@ describe("[IOS-4] push channels", () => {
         });
       return { context, starter, report, activity: () => context.apns.ofType("liveactivity") };
     };
+
+    it("[ADR-0379] keeps Himawari's own preparation off the lock screen until the owner asks about it", async () => {
+      const rows = {
+        current: work(
+          subthread({ startedBy: "self" }),
+          subthread({ subthreadId: "sub-2", title: "查签证" }),
+        ),
+      };
+      const { context, activity } = await prepare(rows);
+      context.setClock(T0);
+      await context.push.tick();
+      context.setClock(at(T0, 31));
+      await context.push.tick();
+      expect(
+        activity().map(({ json }) => (json["aps"] as Record<string, unknown>)["attributes"]),
+      ).toMatchObject([{ subthreadId: "sub-2" }]);
+
+      rows.current = work(
+        subthread({ startedBy: "owner" }),
+        subthread({ subthreadId: "sub-2", title: "查签证" }),
+      );
+      context.setClock(at(T0, 40));
+      await context.push.tick();
+      expect(
+        activity().map(({ json }) => (json["aps"] as Record<string, unknown>)["attributes"]),
+      ).toMatchObject([{ subthreadId: "sub-2" }, { subthreadId: "sub-1" }]);
+    });
 
     it("starts once after the work has gone on long enough, follows each step, and ends when it is finished", async () => {
       const rows = { current: work(subthread()) };

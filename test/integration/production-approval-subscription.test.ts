@@ -42,9 +42,9 @@ describe("production approval subscription", () => {
     const query = {
       schemaVersion: "gateway.v2" as const,
       kind: "query" as const,
-      type: "improvement.list" as const,
-      messageId: "improvement-query",
-      correlationId: "improvement-query",
+      type: "home.read" as const,
+      messageId: "home-query",
+      correlationId: "home-query",
       causationId: null,
       dataClassification: "private" as const,
       risk: "low" as const,
@@ -52,7 +52,7 @@ describe("production approval subscription", () => {
       scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
       authority,
       actor: { actorType: "owner" as const, actorId: OWNER_ID },
-      payload: { status: null, afterCursor: null, limit: 100 },
+      payload: { locale: "zh-CN" as const },
     };
     try {
       await expect(gateway.request(authentication, query)).rejects.toMatchObject({

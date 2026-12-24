@@ -7,7 +7,6 @@ import {
   DurableMemoryService,
   type EmbeddingProfile,
   embeddingIdentity,
-  LOCAL_ONNX_EMBEDDING_PROVIDER,
   type MemoryCategory,
   type MemoryIndexSearchResult,
   type MemoryIndexStorePort,
@@ -20,21 +19,15 @@ import {
   createThreadId,
 } from "@himawari-agent/domain";
 import {
-  AI_GATEWAY_BASE_URL,
   DEFAULT_RELEVANCE_TUNING,
   EgressEmbedder,
   type Embedder,
-  embeddingUsageFor,
   HybridMemoryProvider,
   LOCAL_ONNX_BASE_URL,
-  QWEN3_EMBEDDING_8B_DIMENSIONS,
+  localEmbeddingUsage,
 } from "@himawari-agent/memory-engine";
-import {
-  applyMigrations,
-  loadBundledMigrations,
-  openQualifiedDatabase,
-  SqliteProductStateRepository,
-} from "@himawari-agent/persistence-sqlite";
+import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import { LocalOnnxEmbeddingRuntime } from "@himawari-agent/platform-node";
 import { testModelEgress } from "@himawari-agent/testing";
 import {
@@ -125,8 +118,7 @@ export interface RetrievalEvaluationOptions {
   readonly profile: EmbeddingProfile;
   readonly thresholds: readonly number[];
   readonly queryChunks: boolean;
-  readonly local?: { readonly stateRoot: string; readonly artifactSha256: string };
-  readonly gateway?: { readonly apiKey: () => Promise<string>; readonly costLimitMicros: number };
+  readonly local: { readonly stateRoot: string; readonly artifactSha256: string };
 }
 
 const PRODUCTION_MEMORY_LIMIT = 20;
@@ -165,7 +157,7 @@ class CachedEmbedder implements Embedder {
   }
 }
 
-function percentile(values: readonly number[], fraction: number): number | null {
+export function percentile(values: readonly number[], fraction: number): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((left, right) => left - right);
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))] ?? null;
@@ -188,9 +180,70 @@ function recordingIndex(
   };
 }
 
+export interface EvaluationEmbedder {
+  readonly embedder: Embedder;
+  readonly identity: string;
+  readonly usage: RetrievalRound["usage"];
+  readonly latencies: readonly number[];
+  readonly loadMs: number | null;
+  readonly close: () => Promise<void>;
+}
+
+export async function evaluationEmbedder(
+  options: Pick<RetrievalEvaluationOptions, "profile" | "local">,
+): Promise<EvaluationEmbedder> {
+  const { profile } = options;
+  const dimensions = profile.dimensions[0] ?? 0;
+  const identity = embeddingIdentity({
+    provider: profile.provider,
+    model: profile.model,
+    dimensions,
+    artifactSha256: options.local.artifactSha256,
+  });
+  const usage = { requests: 0, inputTokens: 0, costMicros: 0 };
+  const latencies: number[] = [];
+  const runtime = new LocalOnnxEmbeddingRuntime({
+    stateRoot: options.local.stateRoot,
+    profile,
+    dimensions,
+    artifactSha256: options.local.artifactSha256,
+  });
+  const loadStarted = performance.now();
+  await runtime.start();
+  const loadMs = Math.round(performance.now() - loadStarted);
+  if (runtime.state !== "ready") throw new Error(`MEMORY_EVAL_MODEL_NOT_READY ${runtime.state}`);
+  const inner = new EgressEmbedder({
+    egress: testModelEgress(),
+    baseUrl: LOCAL_ONNX_BASE_URL,
+    profile,
+    identity,
+    dimensions,
+    fetch: runtime.fetch as typeof fetch,
+  });
+  inner.bindBoundary(async (_request, send) => {
+    const started = performance.now();
+    const response = await send();
+    latencies.push(performance.now() - started);
+    const settled = localEmbeddingUsage(response, profile.model, dimensions);
+    usage.requests += 1;
+    usage.inputTokens += settled.inputTokens;
+    usage.costMicros += settled.reportedCostMicros ?? 0;
+    return response;
+  }, 60_000);
+  return {
+    embedder: new CachedEmbedder(inner),
+    identity,
+    usage,
+    latencies,
+    loadMs,
+    close: async () => {
+      await runtime.close();
+    },
+  };
+}
+
 async function repositoryFor(dataset: Dataset, stateRoot: string) {
-  const database = openQualifiedDatabase(path.join(stateRoot, "product.sqlite"));
-  applyMigrations(database, await loadBundledMigrations());
+  const database = await openMigratedDatabase(path.join(stateRoot, "product.sqlite"));
   const at = dataset.today;
   database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
   database
@@ -233,7 +286,7 @@ async function repositoryFor(dataset: Dataset, stateRoot: string) {
   return SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0, now: () => at });
 }
 
-function currentCommit(directory: string): string {
+export function currentCommit(directory: string): string {
   try {
     return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: directory })
       .toString()
@@ -249,56 +302,7 @@ export async function evaluateRetrieval(
   const raw = await readFile(options.datasetPath, "utf8");
   const dataset = JSON.parse(raw) as Dataset;
   const { profile } = options;
-  const local = profile.provider === LOCAL_ONNX_EMBEDDING_PROVIDER;
-  if (local !== Boolean(options.local)) throw new Error("MEMORY_EVAL_PROVIDER_MISMATCH");
-  if (!local && !options.gateway) throw new Error("MEMORY_EVAL_GATEWAY_REQUIRED");
-  const dimensions = local ? (profile.dimensions[0] ?? 0) : QWEN3_EMBEDDING_8B_DIMENSIONS;
-  const identity = embeddingIdentity({
-    provider: profile.provider,
-    model: profile.model,
-    dimensions,
-    ...(options.local ? { artifactSha256: options.local.artifactSha256 } : {}),
-  });
-  const usage = { requests: 0, inputTokens: 0, costMicros: 0 };
-  const latencies: number[] = [];
-  let runtime: LocalOnnxEmbeddingRuntime | undefined;
-  let loadMs: number | null = null;
-  if (options.local) {
-    runtime = new LocalOnnxEmbeddingRuntime({
-      stateRoot: options.local.stateRoot,
-      profile,
-      dimensions,
-      artifactSha256: options.local.artifactSha256,
-    });
-    const started = performance.now();
-    await runtime.start();
-    loadMs = Math.round(performance.now() - started);
-    if (runtime.state !== "ready") throw new Error(`MEMORY_EVAL_MODEL_NOT_READY ${runtime.state}`);
-  }
-  const settle = embeddingUsageFor(profile.provider);
-  const inner = new EgressEmbedder({
-    egress: testModelEgress(),
-    baseUrl: local ? LOCAL_ONNX_BASE_URL : AI_GATEWAY_BASE_URL,
-    profile,
-    identity,
-    dimensions,
-    ...(runtime
-      ? { fetch: runtime.fetch as typeof fetch }
-      : { apiKey: (options.gateway as NonNullable<typeof options.gateway>).apiKey }),
-  });
-  inner.bindBoundary(async (_request, send) => {
-    if (options.gateway && usage.costMicros >= options.gateway.costLimitMicros)
-      throw new Error(`MEMORY_EVAL_COST_LIMIT_REACHED ${usage.costMicros}`);
-    const started = performance.now();
-    const response = await send();
-    latencies.push(performance.now() - started);
-    const settled = settle(response, profile.model, dimensions);
-    usage.requests += 1;
-    usage.inputTokens += settled.inputTokens;
-    usage.costMicros += settled.reportedCostMicros ?? 0;
-    return response;
-  }, 60_000);
-  const embedder = new CachedEmbedder(inner);
+  const { embedder, identity, usage, latencies, loadMs, close } = await evaluationEmbedder(options);
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-memory-retrieval-eval-"));
   const repository = await repositoryFor(dataset, stateRoot);
   const candidates = new Map<string, MemoryIndexSearchResult>();
@@ -428,7 +432,7 @@ export async function evaluateRetrieval(
     };
     return { round, outcomes: runs, candidates: Object.fromEntries(candidates) };
   } finally {
-    await runtime?.close();
+    await close();
     await repository.close();
     await rm(stateRoot, { recursive: true, force: true });
   }

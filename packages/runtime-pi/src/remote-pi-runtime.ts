@@ -15,6 +15,7 @@ import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import {
   contentBoundaries,
   loggableModelFailure,
+  type ModelResponse,
   messageProgress,
   modelFailureCode,
   type RuntimeToolCallProgress,
@@ -44,6 +45,13 @@ export interface RemotePi {
   read(offset: number, signal: AbortSignal): Promise<RemotePiChunk>;
   stop(): Promise<void>;
   kill(): Promise<void>;
+}
+
+export interface RemotePiToolResult {
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly result: unknown;
+  readonly isError: boolean;
 }
 
 export interface RemotePiContinuation {
@@ -78,8 +86,10 @@ export interface RemotePiRuntimeDependencies {
     request: RuntimeRequest,
     progress: RuntimeToolCallProgress,
   ) => void;
+  readonly onToolResult?: (request: RuntimeRequest, result: RemotePiToolResult) => Promise<void>;
   readonly onRunEvent?: (event: RuntimeEvent) => Promise<void>;
   readonly onFailure?: (request: RuntimeRequest, code: string, detail: string) => void;
+  readonly lastModelResponse?: (request: RuntimeRequest) => ModelResponse | undefined;
   readonly now: () => string;
   readonly stopGraceMs: number;
   readonly quietMs?: number;
@@ -318,6 +328,13 @@ export class RemotePiRuntime implements AgentRuntimePort {
         if (line.length === 0) continue;
         const fresh = offset > start.from;
         for (const step of session.accept(decoder.decode(line))) {
+          if (step.kind === "tool" && step.phase === "ended")
+            await this.#dependencies.onToolResult?.(request, {
+              toolCallId: step.toolCallId,
+              toolName: step.toolName,
+              result: step.result,
+              isError: step.isError === true,
+            });
           if (!fresh) continue;
           const now = this.#dependencies.now();
           this.#show(request, step);
@@ -379,7 +396,10 @@ export class RemotePiRuntime implements AgentRuntimePort {
     if (active.failure) return this.#failed(request, active.failure);
     if (ending.kind === "stopped") return this.#cancelled(request);
     if (ending.kind === "failed") {
-      const code = modelFailureCode(ending.errorMessage);
+      const code = modelFailureCode(
+        ending.errorMessage,
+        this.#dependencies.lastModelResponse?.(request),
+      );
       this.#dependencies.onFailure?.(request, code, loggableModelFailure(ending.errorMessage));
       return this.#failed(request, code);
     }

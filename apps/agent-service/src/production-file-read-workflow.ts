@@ -59,6 +59,7 @@ export interface ProductionFileReadServices {
     intent: GovernedActionIntent,
     signal?: AbortSignal,
     display?: () => Promise<ApprovalDisplayInput>,
+    tellFirst?: () => boolean,
   ): Promise<PermissionDecision>;
   commitDispatch(permission: PermissionDecision, dispatchRef: string): Promise<void>;
   readonly approvalDisplay?: ApprovalDisplayBuilder;
@@ -91,11 +92,14 @@ export interface FileReadExecutionContext {
     | undefined
   >;
   readonly signal?: AbortSignal;
+  readonly tellFirst?: () => boolean;
   readonly ownerId: RuntimeRequest["ownerId"];
   readonly agentId: RuntimeRequest["agentId"];
   readonly now: () => string;
   readonly authorityFence: () => number;
   readonly workerInstanceId: () => string;
+  movedToBackground?(): boolean;
+  answerNow?(): boolean;
   assertActive(): Promise<void>;
   load(key: string): Promise<unknown | undefined>;
   save(key: string, value: unknown): Promise<{ readonly ref: string; readonly value: unknown }>;
@@ -290,9 +294,7 @@ export class ProductionFileReadWorkflow {
         tool: "read",
         arguments: call.arguments,
       });
-      return display
-        ? this.services.authorize(action, ctx.signal, display)
-        : this.services.authorize(action, ctx.signal);
+      return this.services.authorize(action, ctx.signal, display, ctx.tellFirst);
     };
     const intent = (
       operation: string,

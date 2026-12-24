@@ -526,7 +526,7 @@ verified_at: ""
 ## 演练脚本在每个读取位置手选数据库读法，和附属文件的实际情况对不上
 
 - 反复出现的情况：第五次变更的形状演练脚本 maintenance/verify-production-shape-chain.mjs（在 Hermes 上照生产步骤顺序跑一遍维护程序的演练）要多次只读查看 SQLite 数据库。它有两种只读打开方式：
-  - 严格读法 `openRecoveryReadonly`：带 `immutable=1`，不建任何文件；数据库旁已有 `-wal`、`-shm` 两个附属文件（SQLite 写前日志模式下的日志和共享内存文件）时直接以 FIFTH_RAW_COPY_DATABASE_SIDECAR_PRESENT 拒绝。
+  - 严格读法 openRecoveryReadonly：带 `immutable=1`，不建任何文件；数据库旁已有 `-wal`、`-shm` 两个附属文件（SQLite 写前日志模式下的日志和共享内存文件）时直接以 FIFTH_RAW_COPY_DATABASE_SIDECAR_PRESENT 拒绝。
   - 宽松读法 s0Reader.openReadonly：普通只读连接，附属文件已在时照常读；附属文件不在时会自己建出来，关闭时因为只读、不能做检查点（把日志写回数据库），也删不掉它们。
   - 每个读取位置由写代码的人凭当时的理解挑一种。挑严格读法而附属文件已在，这次读取失败；挑宽松读法而附属文件不在，读取本身成功，却留下附属文件，让后面的严格读取失败。
 - 为什么要紧：生产维护程序在服务停止期间全部用严格读法，演练要证明它们在生产现场能通过；演练自己留下或误判附属文件，会让演练在与生产无关的地方失败，几分钟的运行白跑，上线一再推迟；反过来也可能掩盖生产上真的会遇到的附属文件。

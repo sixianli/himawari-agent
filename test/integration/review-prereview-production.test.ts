@@ -17,11 +17,10 @@ import {
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId } from "@himawari-agent/domain";
 import {
-  applyMigrations,
-  loadBundledMigrations,
   openQualifiedDatabase,
   SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
+import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   createGmailReader,
   createGoogleOAuth,
@@ -72,8 +71,7 @@ describe("[P4-8] model pre-rating in the running service", () => {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-prereview-"));
     directories.push(stateRoot);
     const databasePath = path.join(stateRoot, "product.sqlite");
-    const database = openQualifiedDatabase(databasePath);
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(databasePath);
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER_ID);
     database
       .prepare("INSERT INTO agents (id, owner_id, revision) VALUES (?, ?, 0)")
@@ -215,7 +213,6 @@ describe("[P4-8] model pre-rating in the running service", () => {
         },
         model,
         estimateCostMicros: () => 100,
-        feedback: async () => [],
         clock,
         ids,
         onFailure: (error) => failures.push(error),
