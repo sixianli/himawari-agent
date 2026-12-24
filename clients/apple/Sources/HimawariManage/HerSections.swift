@@ -83,6 +83,13 @@ public final class HerWorkspace {
         _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, personalLoaded, developerLoaded)
     }
 
+    public func rereadSettings() async {
+        async let personalRead: Void = personal.load()
+        async let quietRead: Void = quietHours.load()
+        async let devicesRead: Void = settings.reread()
+        _ = await (personalRead, quietRead, devicesRead)
+    }
+
     public func isAvailable(_ section: HerSection, actions: DeviceActionsModel?) -> Bool {
         switch section {
         case .personalization, .noMoreAsking, .about: true

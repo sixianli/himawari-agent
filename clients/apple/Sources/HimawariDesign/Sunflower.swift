@@ -28,7 +28,7 @@ public struct SunflowerMark: View {
 
     public var body: some View {
         if motion != .still && !reduceMotion && !stillFrames {
-            TimelineView(.animation(minimumInterval: frameInterval)) { context in
+            TimelineView(schedule) { context in
                 disc(startsEmpty: startsEmpty) { seeds in growth(at: context.date, seeds: seeds) }
             }
         } else {
@@ -36,10 +36,10 @@ public struct SunflowerMark: View {
         }
     }
 
-    private var frameInterval: Double? {
+    private var schedule: AnimationTimelineSchedule {
         switch motion {
-        case .idling: SunflowerSeeds.idleFrameInterval
-        case .still, .growing, .growingOnce: nil
+        case .idling: .animation(minimumInterval: SunflowerSeeds.idleFrameInterval)
+        case .still, .growing, .growingOnce: .looping
         }
     }
 

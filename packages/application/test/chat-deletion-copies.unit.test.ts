@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { copyFinder } from "../src/services/chat-deletion-copies.js";
 
 const deleted = copyFinder({
-  threadIds: ["thread-1"],
+  sourceIds: ["thread-1", "message-7"],
   messages: [
     '<file name="行程.pdf" ref="u1" kind="document"/>\n周五去大阪见田中，订 8:50 的新干线，回来那天再说\n第二行',
     '他说"好"，然后走了',
@@ -34,6 +34,13 @@ describe("[ADR-0375-D6] recognising a copy of a deleted round", () => {
 
   it("finds a forgotten memory wherever it was shown", () => {
     expect(deleted("[42] 周五要去大阪见田中（12 月 20 日）")).toBe(true);
+  });
+
+  it("finds words passed on to a running job, which name the message but not the chat", () => {
+    const passedOn =
+      '<owner-message id="message-7">\n周五去大阪见田中，订 8:50 的新干线，回来那天再说\n</owner-message>';
+    expect(deleted(passedOn)).toBe(true);
+    expect(deleted(passedOn.replace("message-7", "message-8"))).toBe(false);
   });
 
   it("REVERSE: leaves the owner's own later words and other chats alone", () => {

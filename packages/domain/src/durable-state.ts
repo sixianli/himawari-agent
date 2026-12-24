@@ -133,6 +133,8 @@ export interface ProductThreadMessage {
   readonly status: "committed" | "partial" | "failed";
   readonly committedAt: string;
   readonly internal?: true;
+  readonly fromChatApp?: string;
+  readonly sentToChatApp?: string;
 }
 
 export function createProductThreadMessage(input: ProductThreadMessage): ProductThreadMessage {

@@ -114,6 +114,7 @@ export interface HttpGatewayServerOptions {
     readonly service: PairedDeviceService;
     readonly configuration: () => DeviceConfiguration;
     readonly timeZones: DeviceApiRouteOptions["timeZones"];
+    readonly screens?: NonNullable<DeviceApiRouteOptions["screens"]>;
     readonly audit: AuditLedgerPort;
     readonly onAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
     readonly push?: DevicePushPort;
@@ -123,6 +124,7 @@ export interface HttpGatewayServerOptions {
     readonly perception?: PerceptionService;
     readonly vault?: (scope: PairedDeviceScope) => VaultService | undefined;
     readonly connections?: DeviceApiRouteOptions["connections"];
+    readonly chatApps?: DeviceApiRouteOptions["chatApps"];
     readonly holds?: DeviceApiRouteOptions["holds"];
     readonly actions?: {
       readonly service: (scope: PairedDeviceScope) => DeviceActionService | undefined;
@@ -709,6 +711,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       devices: options.devices.service,
       configuration: options.devices.configuration,
       timeZones: options.devices.timeZones,
+      ...(options.devices.screens ? { screens: options.devices.screens } : {}),
       ...(options.devices.signIn ? { signIn: options.devices.signIn } : {}),
       ...(options.devices.account ? { account: options.devices.account } : {}),
       ...(options.devices.perception ? { perception: options.devices.perception } : {}),
@@ -719,6 +722,7 @@ export function buildHttpGatewayServer(options: HttpGatewayServerOptions): Fasti
       ...(options.devices.program ? { program: options.devices.program } : {}),
       ...(chromeTokens ? { chromeTokens } : {}),
       ...(options.devices.connections ? { connections: options.devices.connections } : {}),
+      ...(options.devices.chatApps ? { chatApps: options.devices.chatApps } : {}),
       ...(options.devices.notifications ? { notifications: options.devices.notifications } : {}),
       ...(options.devices.voiceGates ? { voiceGates: options.devices.voiceGates } : {}),
       ...(options.devices.prefetch ? { prefetch: options.devices.prefetch } : {}),

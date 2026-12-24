@@ -13,6 +13,10 @@ interface FauxTool {
   readonly arguments: Record<string, unknown>;
 }
 
+export interface FauxProviderFailure {
+  readonly failure: string;
+}
+
 export function observedRequest(context: unknown) {
   const { messages } = context as TranscriptContext;
   if (
@@ -38,10 +42,10 @@ export function observedRequest(context: unknown) {
 }
 
 export async function createFauxModelFixture(
-  answer: string,
-  tool?: FauxTool | readonly FauxTool[],
-  followingBatches: readonly (readonly FauxTool[])[] = [],
-  laterAnswers: readonly string[] = [],
+  answer: string | FauxProviderFailure,
+  tool?: FauxTool | readonly FauxTool[] | FauxProviderFailure,
+  followingBatches: readonly (readonly FauxTool[] | FauxProviderFailure)[] = [],
+  laterAnswers: readonly (string | FauxProviderFailure)[] = [],
   duringAnswer?: (answerIndex: number) => void,
 ) {
   const ai = (await import("@earendil-works/pi-ai")) as unknown as {
@@ -51,33 +55,31 @@ export async function createFauxModelFixture(
       getModel(): unknown;
       setResponses(responses: readonly unknown[]): void;
     };
-    fauxAssistantMessage(content: unknown, options?: { stopReason: string }): unknown;
+    fauxAssistantMessage(
+      content: unknown,
+      options?: { stopReason: string; errorMessage?: string },
+    ): unknown;
   };
   const faux = ai.fauxProvider();
   const observed: unknown[] = [];
+  const calling = (batch: readonly FauxTool[] | FauxProviderFailure) => (context: unknown) => {
+    observed.push(observedRequest(context));
+    return "failure" in batch
+      ? ai.fauxAssistantMessage([], { stopReason: "error", errorMessage: batch.failure })
+      : ai.fauxAssistantMessage(
+          batch.map((call) => ({ type: "toolCall", ...call })),
+          { stopReason: "toolUse" },
+        );
+  };
   faux.setResponses([
-    ...(tool
-      ? [
-          (context: unknown) => {
-            observed.push(observedRequest(context));
-            return ai.fauxAssistantMessage(
-              (Array.isArray(tool) ? tool : [tool]).map((call) => ({ type: "toolCall", ...call })),
-              { stopReason: "toolUse" },
-            );
-          },
-        ]
-      : []),
-    ...followingBatches.map((batch) => (context: unknown) => {
-      observed.push(observedRequest(context));
-      return ai.fauxAssistantMessage(
-        batch.map((call) => ({ type: "toolCall", ...call })),
-        { stopReason: "toolUse" },
-      );
-    }),
+    ...(tool ? [calling("name" in tool ? [tool] : tool)] : []),
+    ...followingBatches.map(calling),
     ...[answer, ...laterAnswers].map((text, answerIndex) => (context: unknown) => {
       observed.push(observedRequest(context));
       duringAnswer?.(answerIndex);
-      return ai.fauxAssistantMessage(text);
+      return typeof text === "string"
+        ? ai.fauxAssistantMessage(text)
+        : ai.fauxAssistantMessage([], { stopReason: "error", errorMessage: text.failure });
     }),
   ]);
   const runtime = await ModelRuntime.create({

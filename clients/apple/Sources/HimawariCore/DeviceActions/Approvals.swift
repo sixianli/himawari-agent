@@ -25,6 +25,7 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public let threadTitle: String?
         public var task: String? = nil
         public var subthread: String? = nil
+        public var chatApp: String? = nil
     }
 
     public struct HandOver: Codable, Sendable, Equatable {

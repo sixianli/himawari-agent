@@ -229,6 +229,20 @@ describe("每人一台电脑的生产安装", () => {
     };
   }
 
+  it("[I-261224-hvke] ensure 说出浏览器镜像这次变没变，上线脚本认的是同一句话", () => {
+    const source = readFileSync(installer, "utf8");
+    const says = source.indexOf(
+      '[[ "$was" != "$digest" ]] || echo "COMPUTERS_BROWSER_UNCHANGED image=$digest"',
+    );
+    expect(says).toBeGreaterThan(source.indexOf('was="$(running_image browser || true)"'));
+    expect(says).toBeLessThan(source.indexOf("step config"));
+    const deploy = readFileSync(
+      new URL("../../scripts/delivery-mode/ci-deploy.sh", import.meta.url),
+      "utf8",
+    );
+    expect(deploy).toContain('"$installed" != *COMPUTERS_BROWSER_UNCHANGED*');
+  });
+
   it("[ADR-0392] go-back 只把浏览器所在的电脑镜像换回上一个，程序版本不变，并重启电脑服务", async () => {
     const before = `sha256:${"a".repeat(64)}`;
     const machine = await host(before);

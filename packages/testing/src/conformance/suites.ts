@@ -1480,6 +1480,26 @@ export function authorityLeasePortConformance(harness: AuthorityLeasePortHarness
         await harness.dispose?.(port);
       }
     });
+
+    it("lets a holder renew past expiry until another holder claims", async () => {
+      const clock = new SuiteClock(T0);
+      const port = await harness.create(clock);
+      try {
+        await port.claim(firstLease, 1000);
+        clock.set(T1);
+        expect(await port.renew(firstLease.id, 1000)).toMatchObject({
+          fencingToken: 1,
+          acquiredAt: T0,
+          expiresAt: T2,
+        });
+        clock.set(T2);
+        await port.claim(secondLease, 1000);
+        await expectPortError(() => port.renew(firstLease.id, 1000), PORT_ERROR_CODES.NOT_FOUND);
+        expect((await port.current(AGENT_ID))?.lease.id).toBe(secondLease.id);
+      } finally {
+        await harness.dispose?.(port);
+      }
+    });
   });
 }
 

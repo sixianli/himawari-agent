@@ -55,6 +55,14 @@ export function readRoundScope(
       [...runs],
     ) as { runId: string; foldedRunId: string }[];
     for (const { runId, foldedRunId } of folds) runs.add(runId).add(foldedRunId);
+    const tried = listed(
+      `SELECT run_id AS runId, retry_of_run_id AS retriedRunId FROM run_retries
+      WHERE owner_id = @ownerId AND agent_id = @agentId
+        AND (run_id IN (SELECT value FROM json_each(@values))
+          OR retry_of_run_id IN (SELECT value FROM json_each(@values)))`,
+      [...runs],
+    ) as { runId: string; retriedRunId: string }[];
+    for (const { runId, retriedRunId } of tried) runs.add(runId).add(retriedRunId);
     const dispatched = listed(
       `SELECT thread_id FROM subthreads
       WHERE owner_id = @ownerId AND agent_id = @agentId
@@ -136,8 +144,21 @@ export function readRoundScope(
       AND message.run_id IS NOT NULL`,
     [...historyFrom].map(([threadId, from]) => ({ threadId, first: from })),
   ) as { id: string }[];
+  const toldTo = listed(
+    `WITH RECURSIVE told (id) AS (
+      SELECT run_id FROM run_carried_words
+      WHERE owner_id = @ownerId AND agent_id = @agentId
+        AND message_id IN (SELECT value FROM json_each(@values))
+      UNION SELECT again.run_id FROM run_retries again JOIN told ON told.id = again.retry_of_run_id
+    ) SELECT id FROM told`,
+    [...messageIds],
+  ) as { id: string }[];
   const laterRunIds = [
-    ...new Set([...laterInThreads.map(({ id }) => id), ...quotedIn.map(({ runId }) => runId)]),
+    ...new Set([
+      ...laterInThreads.map(({ id }) => id),
+      ...quotedIn.map(({ runId }) => runId),
+      ...toldTo.map(({ id }) => id),
+    ]),
   ].filter((id) => !runs.has(id));
   const states = listed(
     `SELECT id, status FROM runs WHERE owner_id = @ownerId AND agent_id = @agentId

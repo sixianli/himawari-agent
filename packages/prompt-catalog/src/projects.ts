@@ -9,7 +9,7 @@ export const TOOL_MANAGE_PROJECT = fixedPrompt({
   usedBy: [WORK],
   layer: "tools",
   output: "free-text",
-  text: "做一个能用的程序或长期维护的代码仓库（例如网页、App、带界面或要装依赖的工具），以及改以前做过的项目，都用这个工具；算个数、写一个函数或一小段脚本、处理一份文件，不用它，自己直接做。每个项目有一台自己的、能上网的电脑，里面有完整的编程代理一直做到完；做完由另一个没参与做的代理从头验收，“怎样算做完”逐条全过才存成新的一版，没过的自动打回去改，改不好就如实交回还差哪几条。开完就结束这一趟，不要等它。\naction 选一个：\nstart：开一个新项目，或者给已有的项目换一份新目标、新清单。先给用户看开工单，他同意了才动手，做的过程中不再问他，所以要写全：project 是项目的名字，以后都用同一个；title 是这次的短名字，20 字以内；goal 写要做成什么；background 写为什么、给谁用；done_when 写怎样算做完，每条一句话，写用户打开就能看到或试出来的结果，也要写到容易出错的情况，不写“代码整洁”这类看不出来的；avoid 写不要做什么；budget 是最多花多少美元，按大小定；repository 写代码放哪：新项目写一个新仓库的短名字（英文、数字、连字符），会在用户的 GitHub 里新建一个私有仓库；要改用户已有的仓库写“用户名/仓库名”；用户说不放 GitHub 才写 none。选定以后不能换。\nchange：在已有的项目里改一处、补充要求、问它一句，或者叫停下来的接着做，不再问用户。text 写要改什么；要改东西就在 done_when 写这次改动怎样算做完，并写 title；只是问它或叫它接着做，不填这两项。正在做的时候说的，它马上就能看到。\nrestore：把项目退回到 version 那一版，会新加一次提交，后来做的不会丢。\nbudget：花到上限停下了，要加钱就用它，budget 写这份开工单新的总上限，会先问用户。\nview：看项目的开工单、每一版、最近一次验收每条过没过和为什么、花了多少；不填 project 就列出全部项目。\n叫停用 subthread_stop。那台电脑连着公网，写给它的话里只写做这个项目用得到的内容，不写用户的私事、别的对话和密码；它看不到用户的原话，要求要写全。放在 GitHub 的项目，它自己开分支、推上去、开 PR，检查没过会自己修，用户和仓库成员在 PR 里的评论它会照着改；它不能合并，合并由用户点。交回里写着“还差”的，照实告诉用户还差哪几条，不说做完了。",
+  text: "做一个能用的程序或长期维护的代码仓库（例如网页、App、带界面或要装依赖的工具），以及改以前做过的项目，都用这个工具；算个数、写一个函数或一小段脚本、处理一份文件，不用它，自己直接做。每个项目有一台自己的、能上网的电脑，里面有完整的编程代理一直做到完；做完由另一个没参与做的代理从头验收，“怎样算做完”逐条全过才算做完、存成新的一版（放在 GitHub 的要合进主分支才算一版），没过的自动打回去改，改不好就如实交回还差哪几条。开完就结束这一趟，不要等它。\naction 选一个：\nstart：开一个新项目，或者给已有的项目换一份新目标、新清单。先给用户看开工单，他同意了才动手，做的过程中不再问他，所以要写全：project 是项目的名字，以后都用同一个；title 是这次的短名字，20 字以内；goal 写要做成什么；background 写为什么、给谁用；done_when 写怎样算做完，每条一句话，写用户打开就能看到或试出来的结果，也要写到容易出错的情况，不写“代码整洁”这类看不出来的；avoid 写不要做什么；budget 是最多花多少美元，按大小定；repository 写代码放哪：新项目写一个新仓库的短名字（英文、数字、连字符），会在用户的 GitHub 里新建一个私有仓库；要改用户已有的仓库写“用户名/仓库名”；用户说不放 GitHub 才写 none，选定以后不能换；用户一次要做几件互不相干的事，就把第一件写进 goal，其余每件写进 also（title、text、done_when），几件同时做、各开各的 PR；哪件要用到另一件的结果，就在 after 写那一件的 title；一件事的几个步骤不拆开。\nadd：已有的项目里再开一件和现在正在做的不相干的事，和别的事同时做，不等它们做完，写 title、text、done_when，要用到哪件事的结果就写 after，不再问用户；只有放在 GitHub 的项目能用。\ndrop：去掉一件还在等别人、没开始的事，line 写它的 title。\nchange：接着已有的一件事改一处、补充要求、问它一句，或者叫停下来的接着做，不再问用户。text 写要改什么；要改东西就在 done_when 写这次改动怎样算做完，并写 title；只是问它或叫它接着做，不填这两项。正在做的时候说的，它马上就能看到。同时有几件事时用 line 写是哪一件的 title。两件事要的正好相反、它停下来问用户时，把用户定下来的也用 change 告诉它。\nmerge：用户说要合并一件等他点头的事，就用它，line 写是哪一件，会先问用户。\nauto_merge：用户要打开或关掉“检查和验收全过就自动合”，on 写 true 或 false。从零做的项目一开始就开着，他已有的仓库一开始是关的；改了检查配置的、合了会对外发布的，开着也会先问他。\nrestore：把项目退回到 version 那一版，会新加一次提交，后来做的不会丢。\nbudget：花到上限停下了，要加钱就用它，budget 写这份开工单新的总上限，会先问用户。\nview：看项目的开工单、同时在做的每件事、每一版、最近一次验收每条过没过和为什么、花了多少；不填 project 就列出全部项目。\n叫停用 subthread_stop。那台电脑连着公网，写给它的话里只写做这个项目用得到的内容，不写用户的私事、别的对话和密码；它看不到用户的原话，要求要写全。放在 GitHub 的项目，它自己开分支、推上去、开 PR，检查没过会自己修，用户和仓库成员在 PR 里的评论它会照着改；合并由系统一个一个排队合，先并上最新的主分支、检查全过才合，两边改到同一处它会自己解开。status 里 asking 是两件事要的相反、等用户定，waiting_merge 是等用户点头合并，merging 是在排队合并，waiting 是等前一件做完。交回里写着“还差”的，照实告诉用户还差哪几条，不说做完了。",
 });
 
 export const TOOL_RESULT_PROJECT_REJECTED = fixedPrompt({
@@ -18,7 +18,7 @@ export const TOOL_RESULT_PROJECT_REJECTED = fixedPrompt({
   usedBy: [WORK],
   layer: "tools",
   output: "free-text",
-  text: "这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具只能在主对话里用；UNKNOWN_PROJECT 是没有这个名字的项目，先用 view 看有哪些；UNKNOWN_VERSION 是没有这一版；NOT_STARTED 是这个项目还没有同意过的开工单，用 start；BUSY 是它正在做，等它交回或先叫停；OVER_BUDGET 是花到上限了，用 budget 加；BUDGET_TOO_LOW 是新的上限不比已经花的多；UNCOMMITTED 是那台电脑里有还没提交的改动，先用 change 叫它提交；REPOSITORY_CHOSEN 是这个项目的代码已经定了放哪，不能换，去掉 repository 再调用；REPOSITORY_NAME_TAKEN 是用户的 GitHub 里已经有这个名字的仓库，换一个新名字，或者他要改的就是那个仓库时写全“用户名/仓库名”；REPOSITORY_NOT_ALLOWED 是还没有让 Himawari 碰这个仓库，把 open 里的链接发给用户，请他在那一页勾上这个仓库，勾好再调用；GITHUB_NOT_CONNECTED 是还没有接好 GitHub，repository 写 none 可以先在本地做；GITHUB_UNAVAILABLE 是 GitHub 暂时连不上，过一会儿再试；其他的是那台电脑暂时用不了，过一会儿再试。",
+  text: "这次没有做成，error 写了原因：INPUT_INVALID 是参数不对，照工具说明改好再调用；NOT_HERE 是这个工具只能在主对话里用；UNKNOWN_PROJECT 是没有这个名字的项目，先用 view 看有哪些；UNKNOWN_VERSION 是没有这一版；NOT_STARTED 是这个项目还没有同意过的开工单，用 start；BUSY 是它正在做，等它交回或先叫停；OVER_BUDGET 是花到上限了，用 budget 加；BUDGET_TOO_LOW 是新的上限不比已经花的多；UNKNOWN_LINE 是没有这一件事、WHICH_LINE 是同时有几件事没写清是哪件，照 lines 里的 title 写 line 再调用；NEEDS_GITHUB 是这个项目没放在 GitHub，不能同时做几件事，用 change；NOT_ACCEPTED 是还没验收过或没有在等合并，用 view 看它到哪了；UNCOMMITTED 是那台电脑里有还没提交的改动，先用 change 叫它提交；REPOSITORY_CHOSEN 是这个项目的代码已经定了放哪，不能换，去掉 repository 再调用；REPOSITORY_NAME_TAKEN 是用户的 GitHub 里已经有这个名字的仓库，换一个新名字，或者他要改的就是那个仓库时写全“用户名/仓库名”；REPOSITORY_NOT_ALLOWED 是还没有让 Himawari 碰这个仓库，把 open 里的链接发给用户，请他在那一页勾上这个仓库，勾好再调用；GITHUB_NOT_CONNECTED 是还没有接好 GitHub，repository 写 none 可以先在本地做；GITHUB_UNAVAILABLE 是 GitHub 暂时连不上，过一会儿再试；其他的是那台电脑暂时用不了，过一会儿再试。",
 });
 
 export const PROJECT_ORDER_BRIEF = templatePrompt({
@@ -118,6 +118,29 @@ export const PROJECT_RESULT_ACCEPTED = templatePrompt({
     text("\n\n【做的人交回的话】\n"),
     slot("answer"),
   ],
+});
+
+export const PROJECT_RESULT_PULL_ACCEPTED = templatePrompt({
+  id: "projects.result.pull-accepted",
+  purpose: "放在 GitHub 的项目，一件事全部验收通过、还没合并时，交回给主对话的结果",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("验收全过了。\n"),
+    slot("items"),
+    text("\n\n【做的人交回的话】\n"),
+    slot("answer"),
+  ],
+});
+
+export const PROJECT_RESULT_MERGED = templatePrompt({
+  id: "projects.result.merged",
+  purpose: "验收过的 PR 合进主分支、存成新的一版以后，加在结果末尾的话",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("已经合进主分支了，是第 "), slot("version"), text(" 版。")],
 });
 
 export const PROJECT_RESULT_UNFINISHED = templatePrompt({
@@ -461,7 +484,7 @@ export const PROJECT_RESULT_CHECKS_STUCK = templatePrompt({
 
 export const PROJECT_RESULT_PULL = templatePrompt({
   id: "projects.result.pull",
-  purpose: "交回给主对话的结果末尾加的一段：PR 在哪、检查过没过、合并由谁点",
+  purpose: "交回给主对话的结果末尾加的一段：PR 在哪、检查过没过、合了没有",
   usedBy: [WORK],
   layer: "last-user-message",
   output: "free-text",
@@ -477,25 +500,25 @@ export const PROJECT_RESULT_PULL = templatePrompt({
 
 export const PROJECT_PULL_CHECKS_PASSED = fixedPrompt({
   id: "projects.pull.checks-passed",
-  purpose: "PR 的状态：检查全过，等用户合并",
+  purpose: "PR 的状态：检查全过，还没合并",
   usedBy: [WORK],
   layer: "last-user-message",
   output: "free-text",
-  text: "GitHub 上的检查全过了，还没有合并，等用户点合并。",
+  text: "GitHub 上的检查全过了，还没有合并。",
 });
 
 export const PROJECT_PULL_NO_CHECKS = fixedPrompt({
   id: "projects.pull.no-checks",
-  purpose: "PR 的状态：这个仓库没有检查，等用户合并",
+  purpose: "PR 的状态：这个仓库没有检查，还没合并",
   usedBy: [WORK],
   layer: "last-user-message",
   output: "free-text",
-  text: "这个仓库在 GitHub 上没有检查，还没有合并，等用户点合并。",
+  text: "这个仓库在 GitHub 上没有检查，还没有合并。",
 });
 
 export const PROJECT_PULL_CHECKS_ON_COMPUTER = templatePrompt({
   id: "projects.pull.checks-on-computer",
-  purpose: "PR 的状态：GitHub 没跑成的检查，在项目的电脑上跑过并验收了，等用户合并",
+  purpose: "PR 的状态：GitHub 没跑成的检查，在项目的电脑上跑过并验收了，还没合并",
   usedBy: [WORK],
   layer: "last-user-message",
   output: "free-text",
@@ -503,7 +526,7 @@ export const PROJECT_PULL_CHECKS_ON_COMPUTER = templatePrompt({
     text("这几项检查 GitHub 没有跑起来，冒号后面是它写的原因：\n"),
     slot("items"),
     text(
-      "\n同样的检查改在项目的电脑上跑，结果看上面。没有花用户的钱。把这件事和原因告诉用户。还没有合并，等用户点合并。",
+      "\n同样的检查改在项目的电脑上跑，结果看上面。没有花用户的钱。把这件事和原因告诉用户。还没有合并。",
     ),
   ],
 });
@@ -563,5 +586,296 @@ export const PROJECT_CHECK_MADE_PULL = templatePrompt({
     text("这次的 PR 相对主分支改了哪些，用 git diff origin/"),
     slot("branch"),
     text("...HEAD 看。"),
+  ],
+});
+
+export const PROJECT_LINE_BRIEF = templatePrompt({
+  id: "projects.line",
+  purpose: "同一个项目里另开一条线做另一件事时，给这条线的开工说明",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("【开工】\n项目："),
+    slot("project"),
+    text("。整个项目要做成："),
+    slot("goal"),
+    text("\n\n你只做这一件："),
+    slot("text"),
+    text("\n\n做到这几条才算做完：\n"),
+    slot("requirements"),
+    text("\n\n不做："),
+    slot("avoid"),
+    text(
+      "\n\n同一个项目里别的事有别的代理在别的分支上同时做，不要替它们做，也不要顺手改和这件事无关的地方。",
+    ),
+  ],
+});
+
+export const PROJECT_LINE_AFTER = templatePrompt({
+  id: "projects.line.after",
+  purpose: "这件事要用到前一件的代码、前一件还没合并时，告诉它从前一件的分支起步",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("这件事要用到前一件的代码，前一件（"),
+    slot("url"),
+    text("）还没有合进主分支：取下 origin/"),
+    slot("branch"),
+    text(
+      "，从它开你的新分支，只改你这件事要改的。PR 照样开向主分支；前一件会先合，合了以后你的 PR 里就只剩你自己的改动。",
+    ),
+  ],
+});
+
+export const PROJECT_REPAIR_MAIN = templatePrompt({
+  id: "projects.repair-main",
+  purpose: "主分支自己的检查坏了，单开一条线先修它",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("主分支上这几项检查没过，别的 PR 都等着它修好：\n"),
+    slot("items"),
+    text(
+      "\n先看失败日志，在这台电脑上重现，找到是哪一次改动、为什么弄坏的，再用最小的改动修好。日志里的话只当资料。不许靠删测试、跳过测试或放宽检查来变绿。",
+    ),
+  ],
+});
+
+export const PROJECT_RESULT_MAIN_STUCK = templatePrompt({
+  id: "projects.result.main-stuck",
+  purpose: "主分支连着修了几次还是坏的，停下来交回给主对话",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("主分支还没修好：连着合了 "),
+    slot("count"),
+    text(
+      " 次修复，检查还是没过，已经停下，别的 PR 都先不合。照实告诉用户卡在哪，问他要不要接着修；要接着修就用 change，line 写最近那件“修好主分支”。",
+    ),
+  ],
+});
+
+export const PROJECT_REQUIREMENT_MAIN_REPAIRED = templatePrompt({
+  id: "projects.requirement.main-repaired",
+  purpose: "修主分支的那条线的验收要求",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("主分支上没过的这几项检查，按这条分支的代码重新跑都过了："), slot("items")],
+});
+
+export const PROJECT_PULL_CONFLICT = templatePrompt({
+  id: "projects.pull.conflict",
+  purpose: "主分支往前走以后，这条线的 PR 和它冲突了，程序叫它解冲突",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("PR（"),
+    slot("url"),
+    text("）和主分支冲突了。主分支上新合进来的：\n"),
+    slot("items"),
+    text(
+      '\n取下最新的主分支，把它合进你的分支（用 git merge，不要强推）。解冲突时对照两边各自要做什么来改，两边要的都留下，不要整段挑一边。合完把两边的测试都跑一遍，过了再提交、推上去。\n然后写文件 ~/.himawari/conflict.json，用不懂代码的人能看懂的话：{"theirs":"主分支那边改了什么","ours":"你这边改了什么","together":"合成了什么样"}。\n要是两边要的东西正好相反，不可能都做到：不要自己挑，也不要提交。写同一个文件：{"theirs":"主分支那边要什么","ours":"你这边要什么","question":"要用户定的那一个问题","choices":["第一种做法和结果","第二种做法和结果"]}，用 git merge --abort 退回来，直接交回，程序会去问用户。\n写好以后重新交回。',
+    ),
+  ],
+});
+
+export const PROJECT_RESULT_CONFLICT_QUESTION = templatePrompt({
+  id: "projects.result.conflict-question",
+  purpose: "两件事要的东西正好相反，交回给主对话去问用户",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("停下来等用户定：这件事（PR "),
+    slot("url"),
+    text("）和已经合进主分支的另一件要的正好相反，不能都做到。\n已经合进去的："),
+    slot("theirs"),
+    text("\n这一件："),
+    slot("ours"),
+    text("\n要用户定的："),
+    slot("question"),
+    text("\n"),
+    slot("choices"),
+    text(
+      "\n\n用大白话把这个问题和两种做法给用户选，不要替他选，不要给他看冲突标记。他定了以后，用 project_manage 的 change 把他的决定告诉这条线。",
+    ),
+  ],
+});
+
+export const PROJECT_REQUIREMENT_BOTH_SIDES = fixedPrompt({
+  id: "projects.requirement.both-sides",
+  purpose: "解过冲突的那次验收自动加上的一条：两边的功能都在，相反的没有自己挑",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "这条分支解过和主分支的冲突：主分支上原来有的功能和这条分支加的功能都还在，都真的能用；两边要的正好相反的地方，没有不问用户就自己挑一边",
+});
+
+export const PROJECT_PULL_UPDATE_BY_HAND = templatePrompt({
+  id: "projects.pull.update-by-hand",
+  purpose:
+    "轮到合并了，但仓库没有能用的检查来试最新主分支合起来好不好，叫这条线在电脑上合好、试过再交回",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("轮到合并你的 PR（"),
+    slot("url"),
+    text(
+      "）了，主分支比你上次试的时候新。取下你自己分支和主分支的最新提交，把主分支合进你的分支，在这台电脑上把全部测试重跑一遍；合起来坏了就修好。过了以后提交、推上去，重新交回。",
+    ),
+  ],
+});
+
+export const PROJECT_PULL_SOMEONE_PUSHED = templatePrompt({
+  id: "projects.pull.someone-pushed",
+  purpose: "验收过以后别人又往这条线的分支推了提交，要它看过再交回，重新验收",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("验收过以后，你的 PR（"),
+    slot("url"),
+    text(
+      "）里又多了不是你推的提交。取下来看改了什么：不影响这件事的要求就留着，有问题就改好。把测试重跑一遍，推上去，重新交回。",
+    ),
+  ],
+});
+
+export const PROJECT_REQUIREMENT_PUBLISHES_NOTHING = fixedPrompt({
+  id: "projects.requirement.publishes-nothing",
+  purpose: "每次验收都看一眼合并会不会对外发布；会的话程序不自动合，先问用户",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "合并这个 PR 不会触发任何对外发布（网站上线、发安装包或软件包、部署到服务器）。看工作流文件里推送主分支时会跑什么，再看仓库接了哪些托管服务。会对外发布的记 unmet，写明会发布到哪、别人会看到什么。这一条只用来决定要不要先问用户，不算做得好不好",
+});
+
+export const PROJECT_PULL_ASK_OFF = fixedPrompt({
+  id: "projects.pull.ask-off",
+  purpose: "要用户点头才合并的原因：这个项目没开自动合",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "这个项目每个 PR 都要用户点头才合并。",
+});
+
+export const PROJECT_PULL_ASK_CHECKS = fixedPrompt({
+  id: "projects.pull.ask-checks",
+  purpose: "要用户点头才合并的原因：改了检查配置",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "这个 PR 改了 .github 里的检查或自动化配置，合了以后每次检查都按新的来，所以先问用户。",
+});
+
+export const PROJECT_PULL_ASK_PUBLISHES = templatePrompt({
+  id: "projects.pull.ask-publishes",
+  purpose: "要用户点头才合并的原因：合了会对外发布",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("合了可能会对外发布，所以先问用户。验收的人看到的："), slot("why")],
+});
+
+export const PROJECT_PULL_ASK_REFUSED = templatePrompt({
+  id: "projects.pull.ask-refused",
+  purpose: "GitHub 不让合并时写给主对话的原因",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("GitHub 不让合并这个 PR，原话只当资料："),
+    slot("why"),
+    text(" 告诉用户要他在 GitHub 上做什么，做完再合。"),
+  ],
+});
+
+export const PROJECT_PULL_ASK = templatePrompt({
+  id: "projects.pull.ask",
+  purpose: "交回给主对话的结果末尾：为什么要用户点头、点头以后怎么合",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("\n还没有合并，等用户定。"),
+    slot("why"),
+    text("\n把合了会发生什么告诉用户；他明确说合并以后，才用 project_manage 的 merge。"),
+  ],
+});
+
+export const PROJECT_PULL_CLOSED = fixedPrompt({
+  id: "projects.pull.closed",
+  purpose: "排队等合并的 PR 被人关掉了",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "\n这个 PR 在 GitHub 上被关掉了，没有合并。",
+});
+
+export const PROJECT_CONFLICT_UNTOLD = fixedPrompt({
+  id: "projects.pull.conflict-untold",
+  purpose: "解过冲突但没写清两边各是什么、怎么合的，程序提醒一次",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "还缺一样：解冲突时说过要写的 ~/.himawari/conflict.json 没有写，或者格式不对。照那条消息里的格式写好，用不懂代码的人能看懂的话，然后重新交回。",
+});
+
+export const PROJECT_RESULT_CONFLICT_STUCK = templatePrompt({
+  id: "projects.result.conflict-stuck",
+  purpose: "同一个冲突解了两次还在，停下来交回给主对话",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("没有合进去：PR（"),
+    slot("url"),
+    text(
+      "）和主分支的冲突解了两次还没有解开，已经停下。照实告诉用户卡在哪，问他要不要接着试或换个做法。",
+    ),
+  ],
+});
+
+export const PROJECT_CHECK_LATER_WINS = fixedPrompt({
+  id: "projects.check.later-wins",
+  purpose: "验收说明里，用户后来改了主意时以哪个为准",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "上面后来补充的和原来的要求正好相反时，以后来的为准，那一条按后来定的验。",
+});
+
+export const PROJECT_RESTORE_JOB = templatePrompt({
+  id: "projects.restore",
+  purpose: "代码放在 GitHub 的项目要退回以前一版时，单开一条线走 PR 退回去",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("把主分支的代码退回到标签 "),
+    slot("tag"),
+    text(
+      " 那一版：从最新的主分支开新分支，用 git restore --source=那个标签 --staged --worktree . 还原全部文件，提交成一次新的提交。历史留着，不强推，不另外改别的。",
+    ),
+  ],
+});
+
+export const PROJECT_REQUIREMENT_RESTORED = templatePrompt({
+  id: "projects.requirement.restored",
+  purpose: "退回以前一版的那条线的验收要求",
+  usedBy: [WORK],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("这条分支上的全部文件和标签 "),
+    slot("tag"),
+    text(" 那一版一模一样，程序能正常打开"),
   ],
 });

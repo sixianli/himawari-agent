@@ -76,7 +76,7 @@ struct WritingBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.hmFill)
                 if !reduceMotion, !stillFrames {
-                    TimelineView(.animation) { context in
+                    TimelineView(.looping) { context in
                         let width = geometry.size.width * 0.35
                         Capsule()
                             .fill(Color.hmMuted)

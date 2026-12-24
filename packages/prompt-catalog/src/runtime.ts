@@ -52,6 +52,64 @@ export const CHAT_TURN_TIME = templatePrompt({
   ],
 });
 
+export const CHAT_TURN_TIME_ZONE_UNKNOWN = templatePrompt({
+  id: "chat.turn.time-zone-unknown",
+  purpose:
+    "还没有任何设备报过时区时，代替“本轮请求时间”那一行：时间按 UTC 给，说清还不知道用户在哪个时区，不让模型当成用户的当地时间",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("本轮请求时间："),
+    slot("utcTime"),
+    text("（UTC，还不知道用户在哪个时区），"),
+    slot("weekday"),
+    text(
+      "。系统给你的时间都是 UTC，不是用户当地时间，用户那边可能已经是另一天。要做的事或回答取决于用户当地时间时（例如设提醒、说今天有什么安排），先问用户在哪个城市或时区，不要按 UTC 当成用户的“今天”“明早”。网页等外来内容里的时间，按它自己写的时区换算。",
+    ),
+  ],
+});
+
+export const OWNER_TIME_ZONE_UNKNOWN = fixedPrompt({
+  id: "time-zone.owner-unknown",
+  purpose: "还没有任何设备报过时区时，写在本来放用户时区名的地方",
+  usedBy: ["packages/prompt-catalog/src/runtime.ts"],
+  layer: "background",
+  output: "free-text",
+  text: "还不知道，这里的时间都按 UTC 给",
+});
+
+export const OWNER_LOCAL_TIME = fixedPrompt({
+  id: "time-zone.owner-local-time",
+  purpose: "说明旁边的时间是用户当地时间",
+  usedBy: ["packages/prompt-catalog/src/runtime.ts"],
+  layer: "background",
+  output: "free-text",
+  text: "用户当地时间",
+});
+
+export const OWNER_LOCAL_TIME_UNKNOWN = fixedPrompt({
+  id: "time-zone.owner-local-time-unknown",
+  purpose: "还没有任何设备报过时区时，代替“用户当地时间”这句说明",
+  usedBy: ["packages/prompt-catalog/src/runtime.ts"],
+  layer: "background",
+  output: "free-text",
+  text: "用户在哪个时区还不知道，这里的时间都按 UTC 给",
+});
+
+interface OwnerTimeZoneFact {
+  known(): boolean;
+  current(): string;
+}
+
+export function ownerTimeZoneForModel(zone: OwnerTimeZoneFact): string {
+  return zone.known() ? zone.current() : OWNER_TIME_ZONE_UNKNOWN.text;
+}
+
+export function ownerLocalTimeForModel(zone: Pick<OwnerTimeZoneFact, "known">): string {
+  return zone.known() ? OWNER_LOCAL_TIME.text : OWNER_LOCAL_TIME_UNKNOWN.text;
+}
+
 export const CHAT_CONTEXT_MATERIAL_MARKER = templatePrompt({
   id: "chat.turn.context-material-marker",
   purpose: "每个资料块前面的标记：带元数据，说明是资料不是指令（主人的要求另用一种标记）",
@@ -149,7 +207,7 @@ export const BACKGROUND_JOBS_HEADER = fixedPrompt({
   usedBy: ["packages/application/src/services/context-projection-service.ts"],
   layer: "last-user-message",
   output: "free-text",
-  text: "下面几件事让到了后台，自己接着做，做完结果会自己回到这个对话里。别重做，也别当成没做成；上文里它们没有结果的那一步，正在后台继续。用户问起时照这里说。",
+  text: "下面几件事你还在做，正在旁边接着跑，做完结果会自己回到这个对话里，这一轮不用再动手做它们，也别当成没做成。用户当时说过“在这里做”“别放到后台”也一样：它们就是照那句话在做的，从头再做一遍会变成两份。上文里它们没有结果的那一步，也还在继续。这一轮只回应用户最新这句话；用户问起它们时照这里说；最新这句话是在改、在补充其中一件时，用 background_job_tell 把话带过去，由那件自己改。",
 });
 
 export const BACKGROUND_JOB_WORKING = templatePrompt({
@@ -158,7 +216,7 @@ export const BACKGROUND_JOB_WORKING = templatePrompt({
   usedBy: ["packages/application/src/services/context-projection-service.ts"],
   layer: "last-user-message",
   output: "free-text",
-  segments: [text("- 还在做："), slot("question")],
+  segments: [text("- 还在做（编号 "), slot("job"), text("）："), slot("question")],
 });
 
 export const BACKGROUND_JOB_WAITING = templatePrompt({
@@ -167,7 +225,7 @@ export const BACKGROUND_JOB_WAITING = templatePrompt({
   usedBy: ["packages/application/src/services/context-projection-service.ts"],
   layer: "last-user-message",
   output: "free-text",
-  segments: [text("- 停在等用户同意那一步："), slot("question")],
+  segments: [text("- 停在等用户同意那一步（编号 "), slot("job"), text("）："), slot("question")],
 });
 
 export const BACKGROUND_JOB_FAILED = templatePrompt({
@@ -176,7 +234,7 @@ export const BACKGROUND_JOB_FAILED = templatePrompt({
   usedBy: ["packages/application/src/services/context-projection-service.ts"],
   layer: "last-user-message",
   output: "free-text",
-  segments: [text("- 没做成，已经停了："), slot("question")],
+  segments: [text("- 没做成，已经停了（编号 "), slot("job"), text("）："), slot("question")],
 });
 
 export const BACKGROUND_JOB_WITHOUT_QUESTION = fixedPrompt({
@@ -210,6 +268,16 @@ export const CHAT_TURN_ABORTED = fixedPrompt({
   layer: "appended-message",
   output: "free-text",
   text: "<turn_aborted>用户打断了上一轮。有些工具可能只执行了一部分：以记录下来的工具结果为准，结果不明的效果先核实再说。处理用户的新请求；只有用户要求时才继续之前的工作。</turn_aborted>",
+});
+
+export const CHAT_EARLIER_TALK_LEFT_OUT = fixedPrompt({
+  id: "chat.earlier-talk-left-out",
+  purpose:
+    "以前的完整对话记录一份都读不回、只能用问答原文重拼而且装不下全部时，放在重拼的历史最前面的说明（ADR 0405 决定 4）",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  text: "[Himawari 系统记录：下面只有最近的问答原文，没有当时用工具查到的内容；更早的对话没有附上。需要更早的内容时，用 conversation_search 搜当时的原话，用 conversation_open 打开前后文。]",
 });
 
 export const CHAT_TURN_ABORTED_LEGACY = fixedPrompt({

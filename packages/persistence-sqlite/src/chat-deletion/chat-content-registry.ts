@@ -3,6 +3,7 @@ export type RoundKey = "run" | "message" | "dispatched-thread";
 export interface RoundColumn {
   readonly column: string;
   readonly holds: RoundKey;
+  readonly ownerFrom?: "run";
 }
 
 export type ChatContentHandling =
@@ -67,6 +68,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   run_coordination_worker_results: follows("run_coordination_checkpoints"),
   run_message_folds: follows("thread_messages"),
   message_urgency: follows("thread_messages"),
+  ...all("run_retries run_carried_words chat_app_messages", follows("thread_messages")),
   thread_search_projection: follows("thread_messages"),
   ...all(
     `sandbox_jobs sandbox_execution_records execution_environment_calls`,
@@ -95,6 +97,8 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   thread_gateway_events: taken(dispatched()),
   thread_checkpoint_sources: follows("thread_checkpoint_jobs"),
   ...all("project_versions project_pulls", follows("project_lines")),
+  project_merges: follows("project_pulls"),
+  project_planned_lines: taken({ ...run(), ownerFrom: "run" }),
   acceptance_checks: taken(dispatched("subject_id")),
   ...all("acceptance_requirements acceptance_runs", follows("acceptance_checks")),
   acceptance_results: follows("acceptance_requirements"),
@@ -114,7 +118,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     found: [run()],
     columns: { summary_ref: "null" },
     stays: columns(
-      `id owner_id agent_id source_kind source_ref source_version external_content from_owner priority thread_id status outcome reason_code run_id attempts created_at updated_at subthread_id failures not_before`,
+      `id owner_id agent_id source_kind source_ref source_version external_content from_owner priority thread_id status outcome reason_code run_id attempts created_at updated_at subthread_id failures not_before chat_app`,
     ),
   },
   action_ledger: {
@@ -158,7 +162,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   ),
   ...kept(
     "ids-and-numbers",
-    `runs turns run_execution_leases run_log_expiries owner_run_stops perception_uses
+    `runs run_starts turns run_execution_leases run_log_expiries owner_run_stops perception_uses
     run_first_text_observations tool_call_observations model_unavailability model_budget_accounts
     model_budget_allocations model_invocation_identities model_invocation_rejections
     model_usage_observations model_request_shapes model_request_parts model_route_alerts
@@ -167,7 +171,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     recovery_points backup_restore_markers storage_health_samples service_heartbeats
     service_processes service_release_starts machine_samples app_reports app_scroll_hitches
     ledger_observation_start ledger_observation_checks observation_events real_eval_runs
-    limit_usage own_mail_months own_mail_submissions memory_number_counters sensitive_interceptions web_push_outbox web_push_attempts
+    limit_usage own_mail_months own_mail_submissions own_mail_reads chat_app_turns chat_app_deliveries memory_number_counters sensitive_interceptions web_push_outbox web_push_attempts
     web_push_feedback web_push_cursors background_work_activities notification_action_tokens
     reliable_event_consumptions developer_recording_starts vault_usage schema_metadata
     schema_migration_ledger gateway_read_model_metadata attention_policy_states main_threads
@@ -187,7 +191,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     sign_in_setup_code_uses built_in_accounts built_in_challenges built_in_session_credentials
     devices product_sessions paired_devices device_request_nonces deployments authority_leases
     authority_revision authority_transfers grants capability_declarations app_connections
-    app_connection_apps app_connection_clients pending_authorizations proactive_connections
+    app_connection_apps app_connection_clients chat_app_connections pending_authorizations proactive_connections
     github_installations mcp_connections mcp_oauth_clients mcp_oauth_tokens
     mcp_project_approvals vault_items vault_manifests apns_registrations
     own_mail_addresses own_mail_names`,

@@ -24,6 +24,7 @@ import { localDay, localDayStart } from "@himawari-agent/memory-engine";
 import {
   MEMORY_DREAM,
   MEMORY_DREAM_NOW,
+  ownerTimeZoneForModel,
   renderPrompt,
   TRUSTED_PROMPT_TEXTS,
 } from "@himawari-agent/prompt-catalog";
@@ -774,7 +775,7 @@ export class ProductionMemoryDream {
           text,
         })),
         now: this.#options.clock.now(),
-        timeZone: this.#timeZone(),
+        timeZone: ownerTimeZoneForModel(this.#options.timeZone),
       }),
     };
   }

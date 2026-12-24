@@ -16,6 +16,7 @@ final class TranscriptState {
     var pillsHeight: CGFloat = DesignTokens.Avatar.backgroundPillHeight
     var farFromLatest = false
     var pictureOpen = false
+    var closedBrowsers: Set<String> = []
     var flashing: String?
     var selecting: String?
     var picking: RoundPicking?

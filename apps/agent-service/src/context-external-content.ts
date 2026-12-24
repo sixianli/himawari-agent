@@ -75,6 +75,7 @@ export function originsOf(
 }
 
 export const EXTERNAL_EVENT_ORIGIN_PREFIX = "external_event:";
+export const CHAT_APP_ORIGIN_PREFIX = "chat_app:";
 export const INBOX_EVENT_MESSAGE_PREFIX = "message:inbox:";
 
 export function inboxEventOrigin(sourceKind: string): string {
@@ -82,8 +83,10 @@ export function inboxEventOrigin(sourceKind: string): string {
 }
 
 export function externalEventOrigin(
-  source: Pick<RunExecutionSource, "sourceType" | "sourceId"> | undefined,
+  source: Pick<RunExecutionSource, "sourceType" | "sourceId" | "chatApp"> | undefined,
 ): string | null {
+  if (source?.sourceType === "user_message" && source.chatApp !== undefined)
+    return `${CHAT_APP_ORIGIN_PREFIX}${source.chatApp}`;
   if (source?.sourceType !== "external_event") return null;
   if (source.sourceId.startsWith(INBOX_EVENT_MESSAGE_PREFIX)) {
     const kind = source.sourceId.slice(INBOX_EVENT_MESSAGE_PREFIX.length).split(":", 1)[0];

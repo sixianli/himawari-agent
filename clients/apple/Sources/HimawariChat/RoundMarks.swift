@@ -33,7 +33,7 @@ extension ChatRow {
     var roundId: String? {
         switch self {
         case let .message(message): message.role == .system && message.runId == nil ? nil : ChatRounds.id(of: message)
-        case let .process(runId, _, _, _, _), let .approvals(runId): runId
+        case let .process(runId, _, _, _, _), let .approvals(runId), let .browser(runId, _): runId
         case .streaming, .queued, .sent, .awaiting, .deleted: nil
         }
     }

@@ -26,6 +26,8 @@ const WITHOUT_SCOPE = new Set([
   "project_orders",
   "project_versions",
   "project_pulls",
+  "project_merges",
+  "project_planned_lines",
   "acceptance_requirements",
   "acceptance_runs",
   "acceptance_results",
@@ -328,6 +330,28 @@ function projectWork() {
     waiting_run_id: "run-sub",
     waiting_since: AT,
     looked_at: AT,
+  });
+  insert("project_merges", {
+    thread_id: "sub",
+    number: 7,
+    state: "merged",
+    accepted_commit: "abcdefa",
+    merged_commit: "abcdefb",
+    check_id: "check",
+    version: 1,
+    approved_by_owner: 1,
+    run_id: "run-sub",
+    result_ref: payload("p-merge", `merge ${WORD}`),
+    accepted_at: AT,
+    merged_at: AT,
+  });
+  insert("project_planned_lines", {
+    id: "planned",
+    project_id: "project",
+    after_thread_id: "sub",
+    run_id: "run-gone",
+    content_ref: payload("p-planned", `planned ${WORD}`),
+    planned_at: AT,
   });
   insert("run_set_asides", {
     run_id: "run-gone",
@@ -700,6 +724,39 @@ describe("[ADR-0375] deleting a round", () => {
     expect(placesHolding("umbrella")).not.toEqual([]);
   });
 
+  it("takes what a message from another chat app left behind, and puts it back", () => {
+    insert("chat_app_messages", {
+      app: "line",
+      external_id: "external-1",
+      status: "admitted",
+      content_ref: payload("p-from-line", `line ${WORD}`),
+      message_id: "message-gone-owner",
+      run_id: "run-gone",
+      received_at: AT,
+      updated_at: AT,
+    });
+    const left = () => ({
+      messages: database.prepare("SELECT external_id FROM chat_app_messages").pluck().all(),
+      text: database
+        .prepare("SELECT lifecycle_state FROM payloads WHERE ref = 'p-from-line'")
+        .pluck()
+        .get(),
+    });
+    const { bundle } = trash(["message-gone-owner"]);
+    expect(left()).toEqual({ messages: [], text: "trashed" });
+    store.restore({
+      ...SCOPE,
+      deletionId: "deletion-1",
+      bundle,
+      authority: AUTHORITY,
+      settledAt: LATER,
+    });
+    expect(left()).toEqual({ messages: ["external-1"], text: "active" });
+    trash(["message-gone-owner"], "deletion-2");
+    store.purge({ ...SCOPE, deletionId: "deletion-2", settledAt: PURGE });
+    expect(left()).toEqual({ messages: [], text: undefined });
+  });
+
   it("takes the whole round when only the message that brought a task's result back is chosen", () => {
     round("result", "t", 7, WORD);
     insert("inbox_events", {
@@ -723,6 +780,26 @@ describe("[ADR-0375] deleting a round", () => {
       dispatchedThreadIds: ["sub"],
       sequences: [3, 4, 7, 8],
     });
+  });
+
+  it("takes every try at the same question, whichever try is chosen", () => {
+    round("again", "t", 7, WORD);
+    round("third", "t", 9, WORD);
+    for (const [run_id, retry_of_run_id] of [
+      ["run-again", "run-gone"],
+      ["run-third", "run-again"],
+    ])
+      insert("run_retries", { run_id, retry_of_run_id, message_id: "message-gone-owner" });
+    const before = dump(LEFT_BY_A_DELETION);
+    for (const id of ["message-gone-owner", "message-third-agent"])
+      expect(store.scope({ ...SCOPE, messageIds: [id] })).toMatchObject({
+        runIds: ["run-again", "run-gone", "run-sub", "run-third"],
+        sequences: [3, 4, 7, 8, 9, 10],
+      });
+    const deleted = trash(["message-third-agent"]);
+    expect(placesHolding(WORD)).toEqual([]);
+    restore(deleted);
+    expect(dump(LEFT_BY_A_DELETION)).toEqual(before);
   });
 
   it("does not touch a round that is still running, or one that changed after the sheet was shown", () => {
@@ -918,6 +995,28 @@ describe("[ADR-0375-D6] copies that later rounds made of a deleted one", () => {
       "message-before-owner",
     ]);
     expect(database.pragma("foreign_key_check")).toEqual([]);
+  });
+
+  it("cleans an earlier job the deleted words were passed on to, and waits while it runs", () => {
+    insert("run_carried_words", {
+      run_id: "run-before",
+      message_id: "message-gone-owner",
+      from_run_id: "run-gone",
+      position: 1,
+      carried_at: AT,
+    });
+    laterText("run-before", "runtime_history", "message:told", `passed on ${WORD}`);
+    const before = dump(LEFT_BY_A_DELETION);
+    const scope = store.scope({ ...SCOPE, messageIds: ["message-gone-owner"] });
+    expect(scope.runIds).not.toContain("run-before");
+    expect(scope.laterRunIds).toContain("run-before");
+    database.prepare("UPDATE runs SET status = 'running' WHERE id = 'run-before'").run();
+    expect(() => trash(["message-gone-owner"])).toThrow("CHAT_DELETION_ROUND_RUNNING");
+    database.prepare("UPDATE runs SET status = 'completed' WHERE id = 'run-before'").run();
+    const deleted = trash(["message-gone-owner"]);
+    expect(placesHolding(WORD)).toEqual([]);
+    restore(deleted);
+    expect(dump(LEFT_BY_A_DELETION)).toEqual(before);
   });
 
   it("waits for a later round that is still being answered, and not for an earlier one", () => {

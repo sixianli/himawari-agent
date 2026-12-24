@@ -73,7 +73,7 @@ struct ChatDaysPage: View {
         .buttonBorderShape(.capsule)
         .controlSize(.large)
         .disabled(store.picked.isEmpty)
-        .padding(.horizontal, SL.groupLabelPadding)
+        .scenePadding(.horizontal)
         .padding(.vertical, SL.rowGap)
         .accessibilityIdentifier("chat.days.delete")
     }
@@ -81,7 +81,7 @@ struct ChatDaysPage: View {
     private static func title(of month: ChatDaysStore.Month) -> String {
         guard let date = ChatDaysStore.date(month.id) else { return month.id }
         let thisYear = Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year)
-        return date.formatted(thisYear ? .dateTime.month(.wide) : .dateTime.year().month(.wide))
+        return date.formatted(thisYear ? .dateTime.month(.abbreviated) : .dateTime.year().month(.abbreviated))
     }
 }
 

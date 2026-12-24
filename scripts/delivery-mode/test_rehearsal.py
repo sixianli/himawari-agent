@@ -50,7 +50,7 @@ class SeedTest(unittest.TestCase):
             wanted = {entry['ref'] + '.' + entry['version'] for entry in config['secretReferences']}
             targets = json.loads(INSTANCE.read_text())['configTargets']
             wanted |= {connection['clientSecret']['ref'] + '.' + connection['clientSecret']['version'] for connection in targets['appConnections']}
-            wanted.add(targets['applePush']['secret']['ref'] + '.' + targets['applePush']['secret']['version'])
+            wanted |= {targets[key]['secret']['ref'] + '.' + targets[key]['secret']['version'] for key in ('applePush', 'projectsGithub')}
             self.assertEqual(names, wanted)
             self.assertTrue(all(len((secrets / name).read_text()) == 64 for name in names))
 
@@ -146,8 +146,11 @@ class ExpectTest(unittest.TestCase):
             instance = json.loads(INSTANCE.read_text())
             instance['configTargets']['projectsGithub'] = {'appId': '7', 'secret': {'ref': 'projects-github', 'version': 'v1'}}
             (root / 'new/scripts/delivery-mode/instances/andy-production.json').write_text(json.dumps(instance))
+            del instance['configTargets']['projectsGithub']
+            old = root / 'old.json'
+            old.write_text(json.dumps(instance))
             seed = root / 'seed'
-            subprocess.run([sys.executable, '-I', str(root / 'new/scripts/delivery-mode/rehearsal/make-seed.py'), str(TEMPLATE), str(INSTANCE), str(seed), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True)
+            subprocess.run([sys.executable, '-I', str(root / 'new/scripts/delivery-mode/rehearsal/make-seed.py'), str(TEMPLATE), str(old), str(seed), str(REHEARSAL.parent / 'make-packet.py')], check=True, capture_output=True)
             config = json.loads((seed / 'etc/himawari/config.json').read_text())
             self.assertNotIn('projects-github', [reference['ref'] for reference in config['secretReferences']])
             key = seed / config['stateRoot'].lstrip('/') / 'secrets/projects-github.v1'

@@ -35,6 +35,7 @@ function projection(joined: readonly (typeof second)[]) {
     ...scope,
     threads: {
       readCommittedMessagesByIds: async () => [],
+      readRuntimeHistoryBefore: async () => undefined,
       readFoldedOwnerMessages: async ({ runId }) =>
         runId === round
           ? joined.map((message, index) => ({

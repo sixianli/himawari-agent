@@ -485,6 +485,21 @@ export const governanceMessages = [
   fixture("query", "perception.health.read", {}),
   fixture("snapshot", "perception.health.snapshot", {
     fallback: { switchedOn: true, asOf: "2026-11-12T03:02:00.000Z", keptDays: 30 },
+    days: [
+      {
+        day: "2026-11-11",
+        recordIds: [],
+        asleepMinutes: 432,
+        bedAt: null,
+        wakeAt: null,
+        steps: 8123,
+        restingHeartRate: 58,
+        workouts: [],
+      },
+    ],
+    shownDays: 30,
+    latestDay: "2026-11-11",
+    sleepMissingDays: null,
     uses: [
       {
         runId: "run-health",

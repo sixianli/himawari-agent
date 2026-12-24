@@ -20,6 +20,7 @@ import {
   RunExecutionInterruptedError,
   RunHandoverPausedError,
 } from "@himawari-agent/application";
+import { LeaseReplacedError, provesLeaseLost } from "./lease-loss.js";
 import type { ProductionAuthorityLifecycle } from "./production-authority-lifecycle.js";
 import { type FailureSource, failOnEveryError } from "./production-failure-isolation.js";
 import type { PreparedToolResultRecovery } from "./production-tool-result-recovery.js";
@@ -217,6 +218,8 @@ export class ProductionRunDispatcher {
   #reconciliationAfterRunId: RunReconciliationCandidate["runId"] | undefined;
   #reconciliationThroughRunId: RunReconciliationCandidate["runId"] | undefined;
   #setAside = new Set<string>();
+  #executing = new Set<string>();
+  #waitingForRoom = new Set<string>();
 
   constructor(options: ProductionRunDispatcherOptions) {
     this.#options = Object.freeze({
@@ -305,7 +308,11 @@ export class ProductionRunDispatcher {
     }
     for (const candidate of reconciliation) {
       if (!this.isAccepting()) break;
-      if (this.#setAside.has(candidate.runId)) continue;
+      if (candidate.scanUpperBoundRunId) {
+        this.#reconciliationThroughRunId ??= candidate.scanUpperBoundRunId;
+        this.#reconciliationAfterRunId = candidate.runId;
+      }
+      if (this.handledHere(candidate.runId)) continue;
       try {
         await this.#options.reconcile({
           candidate,
@@ -315,14 +322,14 @@ export class ProductionRunDispatcher {
         await this.isolate(error, "run_reconciliation");
         await this.recordRecordFailure(candidate, "RUN_RECONCILIATION_FAILED");
       }
-      if (candidate.scanUpperBoundRunId) {
-        this.#reconciliationThroughRunId ??= candidate.scanUpperBoundRunId;
-        this.#reconciliationAfterRunId = candidate.runId;
-      }
       reconciled += 1;
     }
 
     return reconciled;
+  }
+
+  private handledHere(runId: string): boolean {
+    return this.#executing.has(runId) || this.#setAside.has(runId);
   }
 
   private async recordRecordFailure(
@@ -443,7 +450,9 @@ export class ProductionRunDispatcher {
     const task = this.executeClaimed(candidate, recovery, lease);
     if (needsRoom) this.#inRoom.set(task, candidate.runId);
     this.#inFlight.add(task);
+    this.#executing.add(candidate.runId);
     const finish = () => {
+      this.#executing.delete(candidate.runId);
       this.#inRoom.delete(task);
       this.#inFlight.delete(task);
       this.#options.onCapacityFreed?.();
@@ -482,7 +491,7 @@ export class ProductionRunDispatcher {
     const launched: Promise<ExecutionOutcome>[] = [];
     for (const { candidate, needsRoom } of candidates) {
       if (!this.isAccepting()) break;
-      if (this.#setAside.has(candidate.runId)) continue;
+      if (this.handledHere(candidate.runId)) continue;
       let recovery: PreparedToolResultRecovery | undefined;
       if (candidate.action === "resume_tool_result") {
         recovery = await this.prepareRecovery(candidate);
@@ -536,14 +545,32 @@ export class ProductionRunDispatcher {
     const inRoom = [...this.#inRoom.values()];
     const madeWay = inRoom.length === 0 ? [] : await dispatch.listSetAside({ runIds: inRoom });
     const freeSlots = limit - (inRoom.length - madeWay.length);
-    const [free, queued] = await Promise.all([
+    const [free, waiting] = await Promise.all([
       dispatch.listClaimable({ now, limit, needsRoom: false }),
-      freeSlots <= 0 ? [] : dispatch.listClaimable({ now, limit: freeSlots, needsRoom: true }),
+      dispatch.listClaimable({ now, limit: Math.max(0, freeSlots) + limit, needsRoom: true }),
     ]);
+    const queued = waiting.slice(0, Math.max(0, freeSlots));
+    await this.noteWaitingForRoom(waiting.slice(queued.length), inRoom, madeWay);
     return [
       ...free.map((candidate) => ({ candidate, needsRoom: false })),
       ...queued.map((candidate) => ({ candidate, needsRoom: true })),
     ];
+  }
+
+  private async noteWaitingForRoom(
+    waiting: readonly RunDispatchCandidate[],
+    inRoom: readonly RunDispatchCandidate["runId"][],
+    madeWay: readonly RunDispatchCandidate["runId"][],
+  ): Promise<void> {
+    const taking = inRoom.find((runId) => !madeWay.includes(runId));
+    if (!taking) return;
+    const unnoted = waiting.filter(({ runId }) => !this.#waitingForRoom.has(runId));
+    this.#waitingForRoom = new Set(waiting.map(({ runId }) => runId));
+    if (unnoted.length === 0) return;
+    await this.#options.dispatch.noteWaitingFor({
+      runIds: unnoted.map(({ runId }) => runId),
+      waitedForRunId: taking,
+    });
   }
 
   private async executeClaimed(
@@ -721,15 +748,12 @@ export class ProductionRunDispatcher {
           expiresAt: expiresAt(renewedAt, this.#options.executionLeaseDurationMs),
         });
         if (renewed.releasedAt !== null || !sameLeaseIdentity(renewed, current)) {
-          throw new ProductionRunDispatchError(
-            PRODUCTION_RUN_DISPATCH_ERROR_CODES.UNKNOWN_RESULT,
-            "Execution lease renewal returned a different lease identity",
-            { runId: current.runId },
-          );
+          throw new LeaseReplacedError();
         }
         current = renewed;
       })()
         .catch((error: unknown) => {
+          if (!provesLeaseLost(error)) return;
           failure = error;
           interruption = Promise.resolve()
             .then(interruptExecution)
@@ -799,12 +823,16 @@ export class ProductionRunDispatcher {
     executionInterruption?: ExecutionInterruptionResult,
     executionLease?: RunExecutionLease,
   ): Promise<void> {
-    await this.#options.reconcile({
-      candidate: { ...candidate, action: "reconcile" },
-      reasonCode,
-      ...(executionInterruption ? { executionInterruption } : {}),
-      ...(executionLease ? { executionLease } : {}),
-    });
+    try {
+      await this.#options.reconcile({
+        candidate: { ...candidate, action: "reconcile" },
+        reasonCode,
+        ...(executionInterruption ? { executionInterruption } : {}),
+        ...(executionLease ? { executionLease } : {}),
+      });
+    } catch (error) {
+      await this.isolate(error, "run_reconciliation");
+    }
   }
 
   private async releaseBestEffort(lease: RunExecutionLease): Promise<void> {

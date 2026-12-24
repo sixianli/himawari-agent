@@ -19,11 +19,22 @@ export type ProjectWorkState =
   | { readonly kind: "uncommitted"; readonly files: string }
   | { readonly kind: "committed"; readonly commit: string };
 
+export interface ProjectConflictTold {
+  readonly theirs: string;
+  readonly ours: string;
+  readonly together: string;
+  readonly question: string;
+  readonly choices: readonly string[];
+}
+
 type Line = Pick<ProjectLineRecord, "projectId" | "threadId">;
 
 const CALL_MS = 60_000;
 const OUTPUT_BYTES = 64 * 1024;
 const FILES_SHOWN = 20;
+const CONFLICT_FILE_BYTES = 16 * 1024;
+const CONFLICT_WORDS = 1000;
+const CONFLICT_CHOICES = 4;
 export const versionTag = (number: number) => `himawari-${number}`;
 
 const COMMANDS = String.raw`
@@ -45,6 +56,19 @@ case "$command" in
     ;;
   tag)
     git -C "$work" tag -f "$1" "$2" > /dev/null
+    if [ -n "$3" ] && from="$(git -C "$work" merge-base "$2" "refs/remotes/origin/$3")"; then
+      git -C "$work" tag -f "$1-from" "$from" > /dev/null
+    fi
+    ;;
+  merged)
+    git -C "$work" fetch -q --force origin "refs/tags/$1:refs/tags/$1"
+    git -C "$work" tag -f "$1-from" "$1^1" > /dev/null
+    ;;
+  conflict)
+    if [ -f "$HOME/.himawari/conflict.json" ]; then head -c ${CONFLICT_FILE_BYTES} "$HOME/.himawari/conflict.json"; fi
+    ;;
+  conflict-read)
+    rm -f "$HOME/.himawari/conflict.json"
     ;;
   back)
     cd "$work"
@@ -57,6 +81,31 @@ case "$command" in
     ;;
 esac
 `;
+
+function conflictTold(text: string): ProjectConflictTold | undefined {
+  let told: unknown;
+  try {
+    told = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (told === null || typeof told !== "object") return undefined;
+  const { theirs, ours, together, question, choices } = told as Readonly<Record<string, unknown>>;
+  const words = (value: unknown) =>
+    typeof value === "string" ? value.trim().slice(0, CONFLICT_WORDS) : "";
+  const read = {
+    theirs: words(theirs),
+    ours: words(ours),
+    together: words(together),
+    question: words(question),
+    choices: Array.isArray(choices)
+      ? choices.map(words).filter(Boolean).slice(0, CONFLICT_CHOICES)
+      : [],
+  };
+  if (!read.theirs || !read.ours) return undefined;
+  if (read.question) return read.choices.length > 1 ? { ...read, together: "" } : undefined;
+  return read.together ? { ...read, choices: [] } : undefined;
+}
 
 export class ProjectRepository {
   readonly #options: ProjectRepositoryOptions;
@@ -77,8 +126,20 @@ export class ProjectRepository {
     return this.#git(line, "checked", place, commit);
   }
 
-  async tag(line: Line, number: number, commit: string): Promise<void> {
-    await this.#git(line, "tag", versionTag(number), commit);
+  async tag(line: Line, number: number, commit: string, main?: string): Promise<void> {
+    await this.#git(line, "tag", versionTag(number), commit, main ?? "");
+  }
+
+  async takeMerged(line: Line, number: number): Promise<void> {
+    await this.#git(line, "merged", versionTag(number));
+  }
+
+  async conflict(line: Line): Promise<ProjectConflictTold | undefined> {
+    return conflictTold(await this.#git(line, "conflict"));
+  }
+
+  async conflictRead(line: Line): Promise<void> {
+    await this.#git(line, "conflict-read");
   }
 
   back(line: Line, number: number, message: string): Promise<string> {

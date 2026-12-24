@@ -109,8 +109,11 @@ export async function runCheck({
   coverage,
   comparison,
   durations,
+  coreChangeTests,
   hosted = process.env.GITHUB_ACTIONS === "true",
 }) {
+  if (coreChangeTests !== undefined && (checkId !== "build" || coreChangeTests !== "run"))
+    throw new Error("CI_CORE_CHANGE_TESTS_OPTION_INVALID");
   if (coverage !== undefined && (checkId !== "tests" || coverage !== "measure"))
     throw new Error("CI_COVERAGE_OPTION_INVALID");
   if (
@@ -547,7 +550,7 @@ export async function runCheck({
       const coreChanges = () =>
         command("core-change-tests", tools.node, [tools.npmCli, "run", STEP_BESIDE_THE_BUILD]);
       const failures = [];
-      for (const part of [packaged, coreChanges])
+      for (const part of coreChangeTests ? [packaged, coreChanges] : [packaged])
         await part().catch((error) => failures.push(error));
       if (failures.length === 1) throw failures[0];
       if (failures.length > 1)
@@ -658,6 +661,7 @@ export async function main(argv = process.argv.slice(2)) {
     "--baseline-candidate",
     "--coverage",
     "--comparison",
+    "--core-change-tests",
   ]);
   for (const key of ["--check", "--output", "--tools"])
     if (!args[key]) throw new Error(`Missing argument: ${key}`);
@@ -679,6 +683,7 @@ export async function main(argv = process.argv.slice(2)) {
       coverage: args["--coverage"],
       comparison: args["--comparison"] && path.resolve(args["--comparison"]),
       durations: process.env.CI_TEST_DURATIONS && path.resolve(process.env.CI_TEST_DURATIONS),
+      coreChangeTests: args["--core-change-tests"],
     });
   } finally {
     process.stdout.write(`${stopHostLoad()}\n`);

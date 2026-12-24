@@ -47,7 +47,11 @@ class QueueDispatch implements RunDispatchPort {
   readonly released: string[] = [];
   readonly ownRoom = new Set<string>();
   readonly setAside = new Set<string>();
-  listedLimits: number[] = [];
+  readonly waitingFor = new Map<string, string>();
+
+  async noteWaitingFor(input: Parameters<RunDispatchPort["noteWaitingFor"]>[0]) {
+    for (const runId of input.runIds) this.waitingFor.set(runId, input.waitedForRunId);
+  }
 
   async listSetAside(input: { readonly runIds: readonly RunDispatchCandidate["runId"][] }) {
     return input.runIds.filter((runId) => this.setAside.has(runId));
@@ -57,7 +61,6 @@ class QueueDispatch implements RunDispatchPort {
     readonly limit: number;
     readonly needsRoom?: boolean;
   }): Promise<readonly RunDispatchCandidate[]> {
-    if (input.needsRoom) this.listedLimits.push(input.limit);
     return this.waiting
       .filter(({ runId }) => this.ownRoom.has(runId) !== input.needsRoom)
       .slice(0, input.limit);
@@ -253,7 +256,9 @@ describe("ProductionRunDispatcher concurrency", () => {
     await service.fill();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(started).toEqual(["run:a", "run:b"]);
-    expect(dispatch.listedLimits).toEqual([2]);
+    expect(dispatch.waitingFor.size).toBe(0);
+    await service.fill();
+    expect([...dispatch.waitingFor]).toEqual([["run:c", "run:a"]]);
 
     gates.get("run:b")?.open();
     await new Promise((resolve) => setTimeout(resolve, 40));

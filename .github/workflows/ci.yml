@@ -144,7 +144,7 @@ jobs:
       - name: 安装核心改动测试检查要跑的浏览器测试用的 Chromium（完整版）
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
       - name: 执行共享检查
-        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check build --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check
+        run: .ci-output/tools/bin/node scripts/ci/run.mjs --check build --matrix "$CI_MATRIX" --base "$CI_BASE" --tools .ci-output/tools --output .ci-output/check --core-change-tests run
       - name: 核验公开输出白名单
         env:
           HIMAWARI_CI_GITHUB_TOKEN: ${{ github.token }}
@@ -459,6 +459,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node scripts/adr-number-claims.mjs; fi
+      - name: 手机上装着的 TestFlight 包还在用的返回格式不许删或改（I-261224-a864）
+        if: ${{ steps.entry.outputs.draft != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-shipped-app-contracts.mjs
       - name: 算出本周的缓存周号
         if: ${{ steps.entry.outputs.draft != 'true' }}
         id: week

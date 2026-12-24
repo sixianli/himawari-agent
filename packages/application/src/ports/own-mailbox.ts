@@ -84,4 +84,14 @@ export interface OwnMailboxStorePort {
   listFiles(input: OwnerRuleScope & { readonly mailId: string }): Promise<readonly OwnMailFile[]>;
   listUntold(input: OwnerRuleScope & { readonly limit: number }): Promise<readonly OwnMail[]>;
   markTold(input: OwnerRuleScope & { readonly id: string; readonly now: string }): Promise<void>;
+  markRead(
+    input: OwnerRuleScope & {
+      readonly ids: readonly string[];
+      readonly runId: string;
+      readonly now: string;
+    },
+  ): Promise<void>;
+  listRead(
+    input: OwnerRuleScope & { readonly ids: readonly string[]; readonly runId: string },
+  ): Promise<readonly string[]>;
 }

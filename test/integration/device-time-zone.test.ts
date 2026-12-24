@@ -163,6 +163,36 @@ describe("[ADR 0335] the owner's time zone follows the device in their hand", ()
     expect(toTokyo).toContain("+09:00");
   });
 
+  it("[ADR-0392] remembers the screen of the device used last, for the shape of the pages in the browser", async () => {
+    const h = await harness();
+    const iphone = await pairAndConfirm(h, "Andy 的 iPhone", "iphone");
+    const mac = await pairAndConfirm(h, "家里的 Mac", "mac");
+    const phone = { width: 402, height: 720, scale: 3, mobile: true };
+    const desk = { width: 1280, height: 800, scale: 2, mobile: false };
+    const before = h.clock.now();
+    h.clock.advance(60_000);
+    const zone = { timeZone: "Asia/Tokyo" };
+
+    await report(h, iphone, { ...zone, usedAt: h.clock.now(), screen: phone });
+    expect(h.screens.current()).toEqual(phone);
+    await report(h, mac, { ...zone, usedAt: before, screen: desk });
+    expect(h.screens.current()).toEqual(phone);
+    h.clock.advance(60_000);
+    await report(h, mac, { ...zone, usedAt: h.clock.now(), screen: desk });
+    expect(h.screens.current()).toEqual(desk);
+
+    for (const screen of [
+      null,
+      { ...phone, width: 0 },
+      { ...phone, scale: 9 },
+      { ...phone, name: "x" },
+    ])
+      expect((await report(h, iphone, { ...zone, usedAt: h.clock.now(), screen })).statusCode).toBe(
+        400,
+      );
+    expect(h.screens.current()).toEqual(desk);
+  });
+
   it("rejects a zone the server does not know and extra fields without moving the owner", async () => {
     const h = await harness();
     const iphone = await pairAndConfirm(h, "Andy 的 iPhone", "iphone");

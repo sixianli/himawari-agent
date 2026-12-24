@@ -1,6 +1,7 @@
 import {
   ApplicationPortError,
   type ClockPort,
+  type HealthOverview,
   PERCEPTION_CONFIGURATION_RANGES,
   PERCEPTION_RECORD_TYPES,
   PERCEPTION_RETENTION_CONFIGURATION,
@@ -53,6 +54,39 @@ export interface ProductionPerceptionControlOptions {
   readonly perceptionConfiguration: () => PerceptionConfiguration;
   readonly readText: (contentRef: string) => Promise<string | undefined>;
   readonly clock: ClockPort;
+}
+
+type HealthDay = HealthOverview["days"][number];
+
+function wholeFigure(day: HealthDay, kind: string, unit: string, minimum: number, maximum: number) {
+  const figure = day.figures[kind];
+  if (!figure || !("value" in figure) || figure.unit !== unit) return null;
+  const whole = Math.round(figure.value);
+  return whole >= minimum && whole <= maximum ? whole : null;
+}
+
+function daySummariesForInstalledApps(overview: HealthOverview) {
+  const days = overview.days
+    .map((day) => ({
+      day: day.day,
+      recordIds: [],
+      asleepMinutes: wholeFigure(day, "sleepAnalysis", "min", 0, 1440),
+      bedAt: null,
+      wakeAt: null,
+      steps: wholeFigure(day, "stepCount", "count", 0, Number.MAX_SAFE_INTEGER),
+      restingHeartRate: wholeFigure(day, "restingHeartRate", "count/min", 1, 300),
+      workouts: [],
+    }))
+    .filter(
+      ({ asleepMinutes, steps, restingHeartRate }) =>
+        asleepMinutes !== null || steps !== null || restingHeartRate !== null,
+    );
+  return {
+    days,
+    shownDays: overview.fallback.keptDays,
+    latestDay: days[0]?.day ?? null,
+    sleepMissingDays: null,
+  };
 }
 
 type PerceptionCommand = Extract<GatewayV2Command, { type: "perception.settings.change" }>;
@@ -274,6 +308,7 @@ export class ProductionPerceptionControl {
               asOf: asOfMs === null ? null : new Date(asOfMs).toISOString(),
               keptDays,
             },
+            ...daySummariesForInstalledApps(overview),
             uses: await Promise.all(overview.uses.map((use) => this.#useView(use))),
             generatedAt,
           },

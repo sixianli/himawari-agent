@@ -149,6 +149,8 @@ class DispatchStub implements RunDispatchPort {
     return this.result;
   }
 
+  async noteWaitingFor() {}
+
   async listSetAside() {
     return [];
   }

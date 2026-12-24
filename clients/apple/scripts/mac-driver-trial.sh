@@ -29,9 +29,11 @@ codesign --verify --deep --strict "$app"
 echo "MAC_DRIVER_TRIAL_BUILT $(sw_vers -productVersion)"
 
 grants="/Library/Application Support/com.apple.TCC/TCC.db"
-for service in kTCCServiceAccessibility kTCCServiceScreenCapture; do
-  sudo sqlite3 "$grants" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('$service', '$bundle_id', 0, 2, 4, 1, 'UNUSED', 0);"
-done
+allow() {
+  sudo sqlite3 "$grants" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('$1', '$bundle_id', 0, 2, 4, 1, 'UNUSED', 0);"
+  sudo killall tccd 2>/dev/null || true
+}
+sudo sqlite3 "$grants" "DELETE FROM access WHERE client = '$bundle_id';"
 approvals="$HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist"
 plutil -p "$approvals" || true
 /usr/bin/python3 -I - "$approvals" "$bundle_id" "$app/Contents/MacOS/HimawariMac" <<'P'
@@ -49,7 +51,6 @@ os.makedirs(os.path.dirname(path), exist_ok=True)
 plistlib.dump(approvals, open(path, "wb"))
 P
 killall replayd 2>/dev/null || true
-sudo killall tccd 2>/dev/null || true
 
 (
   shot=0
@@ -62,17 +63,27 @@ sudo killall tccd 2>/dev/null || true
 camera=$!
 trap 'kill "$camera" 2>/dev/null || true; himawari_release_lock' EXIT
 
-open -n "$app" --stdout "$out/app.log" --stderr "$out/app.log" --args -HimawariMacTrial "$out" -HimawariMacTrialTypes
-waited=0
-until [ -s "$out/report.json" ]; do
-  [ "$waited" -lt "$limit" ] || {
-    tail -40 "$out/app.log" >&2 || true
-    echo "MAC_DRIVER_TRIAL_NO_REPORT after ${limit}s" >&2
-    exit 1
-  }
+try_it() {
+  local pictures="$1" folder="$out/$2-pictures" waited=0
+  mkdir -p "$folder"
+  open -n "$app" --stdout "$folder/app.log" --stderr "$folder/app.log" --args -HimawariMacTrial "$folder" -HimawariMacTrialTypes
+  until [ -s "$folder/report.json" ]; do
+    [ "$waited" -lt "$limit" ] || {
+      tail -40 "$folder/app.log" >&2 || true
+      echo "MAC_DRIVER_TRIAL_NO_REPORT after ${limit}s, $2 pictures" >&2
+      return 1
+    }
+    sleep 2
+    waited=$((waited + 2))
+  done
   sleep 2
-  waited=$((waited + 2))
-done
-sleep 2
-cat "$out/report.json"
-/usr/bin/python3 -I "$root/scripts/mac-driver-trial-verdict.py" "$out/report.json"
+  cat "$folder/report.json"
+  /usr/bin/python3 -I "$root/scripts/mac-driver-trial-verdict.py" "$folder/report.json" "$pictures"
+}
+
+failed=0
+allow kTCCServiceAccessibility
+try_it no without || failed=1
+allow kTCCServiceScreenCapture
+try_it yes with || failed=1
+exit "$failed"

@@ -9,7 +9,7 @@ const ORIGIN = "https://browser-walk.invalid";
 const WORKER_TOKEN = "worker-process-token";
 const READY = /^(?=.*"component":"agent-service").*"event":"service\.ready".*\}$/mu;
 const STOP_WITHIN_MS = 30_000;
-const KEPT_POLICY = ["version", "memoryLimit", "userComputers", "browser", "freezeThreadPrompts"];
+const KEPT_POLICY = ["version", "memoryLimit", "browser", "freezeThreadPrompts"];
 
 function judgmentsWith(judgments, model, primaryRef) {
   return Object.fromEntries(
@@ -56,7 +56,7 @@ export function walkConfiguration(live, { directory, ownerId, model, relayUrl, s
     deadlines: live.deadlines,
     runPolicy: {
       ...kept,
-      userComputers: { ...kept.userComputers, socketPath },
+      userComputers: { socketPath },
       ...(judgments ? { judgments: judgmentsWith(judgments, model, primary.ref) } : {}),
     },
   };

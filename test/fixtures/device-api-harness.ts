@@ -21,6 +21,7 @@ import {
   type ExecutionLiveFeed,
   type GatewayAuthenticationContext,
   type OwnerIdentityStatePort,
+  OwnerScreenBook,
   OwnerTimeZoneBook,
   type PayloadProtectorPort,
   PERCEPTION_CONFIGURATION_DEFAULTS,
@@ -66,6 +67,7 @@ import {
   BrowserTextPayloadReader,
   buildHttpGatewayServer,
   DeviceActionHub,
+  type DeviceChatAppsPort,
   type DeviceChatFiles,
   type DeviceConnectionsPort,
   DeviceNotificationHub,
@@ -175,6 +177,7 @@ export interface Harness {
   readonly perception: PerceptionService;
   readonly perceptionConfiguration: { current: PerceptionConfiguration };
   readonly timeZone: OwnerTimeZoneBook;
+  readonly screens: OwnerScreenBook;
   readonly voiceGates: { current: VoiceGates };
   readonly prefetch: QueryPrefetch;
   readonly prefetchLimits: { current: QueryPrefetchLimits };
@@ -210,6 +213,7 @@ export async function harness(
     readonly revokeHookFails?: "prepare" | "wipe";
     readonly withoutNotifications?: boolean;
     readonly connections?: DeviceConnectionsPort;
+    readonly chatApps?: DeviceChatAppsPort;
     readonly indexTermLimit?: number;
     readonly indexReadText?: (
       contentRef: string,
@@ -275,6 +279,8 @@ export async function harness(
       readonly owners?: Readonly<Record<string, string>>;
       readonly probe?: ModelProbe;
       readonly recheckWaitMs?: number;
+      readonly catalogWaitMs?: number;
+      readonly refreshCatalog?: () => Promise<void>;
     };
   } = {},
 ): Promise<Harness> {
@@ -563,6 +569,7 @@ export async function harness(
   const perceptionConfiguration = {
     current: { ...PERCEPTION_CONFIGURATION_DEFAULTS, actionReconnectSeconds: 0 },
   };
+  const screens = new OwnerScreenBook();
   const timeZone = await OwnerTimeZoneBook.open({
     store: repository.ownerTimeZones(),
     scope: { ownerId, agentId },
@@ -694,6 +701,7 @@ export async function harness(
     },
     devices: {
       timeZones: timeZone,
+      screens,
       home: { resolveAction: (input) => home.resolveAction(input) },
       ...(options.browserComputers
         ? {
@@ -791,6 +799,12 @@ export async function harness(
                 : undefined,
           }
         : {}),
+      ...(options.chatApps
+        ? {
+            chatApps: (scope) =>
+              scope.ownerId === ownerId && scope.agentId === agentId ? options.chatApps : undefined,
+          }
+        : {}),
       actions: {
         service: (scope) =>
           scope.ownerId === ownerId && scope.agentId === agentId ? actions.service : undefined,
@@ -841,18 +855,24 @@ export async function harness(
         const port = deviceChatModels({
           ...(modelAvailability ? { availability: modelAvailability } : {}),
           ...(models.recheckWaitMs === undefined ? {} : { recheckWaitMs: models.recheckWaitMs }),
-          catalog: { entries: () => models.catalog },
+          ...(models.catalogWaitMs === undefined ? {} : { catalogWaitMs: models.catalogWaitMs }),
+          catalog: {
+            entries: () => models.catalog,
+            ...(models.refreshCatalog ? { refresh: models.refreshCatalog } : {}),
+          },
           configuration: {
             ownerId,
             agentId,
-            modelDescriptors: models.catalog
-              .toSorted(
-                (one, other) =>
-                  Number(other.ref === models.primaryRef) - Number(one.ref === models.primaryRef),
-              )
-              .map(({ ref }) => ({ ref, role: "primary" })) as unknown as Parameters<
-              typeof deviceChatModels
-            >[0]["configuration"]["modelDescriptors"],
+            get modelDescriptors() {
+              return models.catalog
+                .toSorted(
+                  (one, other) =>
+                    Number(other.ref === models.primaryRef) - Number(one.ref === models.primaryRef),
+                )
+                .map(({ ref }) => ({ ref, role: "primary" })) as unknown as Parameters<
+                typeof deviceChatModels
+              >[0]["configuration"]["modelDescriptors"];
+            },
           },
           preferences: repository.ownerPreferences(),
         });
@@ -900,6 +920,7 @@ export async function harness(
     perception,
     perceptionConfiguration,
     timeZone,
+    screens,
     voiceGates,
     prefetch,
     prefetchLimits,

@@ -11,6 +11,7 @@ public enum BrowserSightDemo {
         case opening
         case unanswered
         case refused
+        case working
     }
 
     static let site = "fruit.example"
@@ -18,18 +19,22 @@ public enum BrowserSightDemo {
 
     @MainActor
     public static func view(_ scene: Scene) -> some View {
-        GeometryReader { proxy in
-            BrowserLiveView(
-                opening: BrowserLiveOpening(threadId: "demo", runId: nil, browser: .public, takeOver: false),
-                connect: { _, _, size in
-                    BrowserSightDemoChannel(scene: scene, page: size, picture: await drawn(scene == .refused ? "403" : "🍎 🍐 🍑", size))
-                },
-                handBack: nil,
-                standing: .working,
-                room: proxy.size,
-                stop: nil,
-                close: {}
-            )
+        DemoPage(model: BrowserLiveModel(
+            opening: BrowserLiveOpening(threadId: "demo", runId: nil, browser: .public, takeOver: false),
+            connect: { _, _, size in
+                BrowserSightDemoChannel(scene: scene, page: size, picture: await drawn(scene == .refused ? "403" : "🍎 🍐 🍑", size))
+            },
+            handBack: nil
+        ), standing: scene == .working ? .working : .idle)
+    }
+
+    struct DemoPage: View {
+        @State var model: BrowserLiveModel
+        let standing: BrowserLiveStanding
+
+        var body: some View {
+            BrowserLiveView(model: model, standing: standing, saying: nil, bottomInset: DesignTokens.Size.composerBottom, close: {}, resume: nil, card: nil)
+                .ignoresSafeArea(.container, edges: .bottom)
         }
     }
 
@@ -73,22 +78,34 @@ private actor BrowserSightDemoChannel: BrowserLiveChannel {
         case .unanswered:
             feed.yield(.sight(BrowserSight(phase: .unanswered, site: BrowserSightDemo.site, waited: 30, attempt: 2)))
         case .refused:
-            feed.yield(.sight(BrowserSight(phase: .refused, site: BrowserSightDemo.site)))
+            feed.yield(.sight(BrowserSight(phase: .refused, site: BrowserSightDemo.site, shape: .phone)))
+            show()
+        case .working:
+            feed.yield(.sight(BrowserSight(phase: .shown, site: BrowserSightDemo.site, shape: .phone)))
             show()
         }
     }
 
     private nonisolated func show() {
-        let frame = #"{"type":"frame","data":"\#(picture.base64EncodedString())","width":\#(page.maxWidth),"height":\#(page.maxHeight),"url":"https://\#(BrowserSightDemo.site)/"}"#
+        let frame = #"{"type":"frame","data":"\#(picture.base64EncodedString())","width":\#(page.maxWidth / BrowserSightDemo.pixelsPerPoint),"height":\#(page.maxHeight / BrowserSightDemo.pixelsPerPoint),"url":"https://\#(BrowserSightDemo.site)/"}"#
         if let event = BrowserLiveEvent.decode(Data(frame.utf8)) { feed.yield(event) }
     }
 
     func send(_ command: BrowserLiveCommand) async throws {
-        guard command == .openAgain else { return }
-        feed.yield(.sight(BrowserSight(phase: .opening, site: BrowserSightDemo.site, slowAfter: 8)))
-        try await Task.sleep(for: .seconds(2))
-        feed.yield(.sight(BrowserSight(phase: .shown, site: BrowserSightDemo.site)))
-        show()
+        switch command {
+        case let .control(mode):
+            feed.yield(.control(mode: mode, secondsLeft: nil, reason: nil))
+            feed.yield(.sight(BrowserSight(phase: .shown, site: BrowserSightDemo.site, shape: .phone, himawariWaits: mode == .takeover)))
+        case let .shape(_, desk):
+            feed.yield(.sight(BrowserSight(phase: .shown, site: BrowserSightDemo.site, shape: desk ? .desk : .phone)))
+        case .openAgain:
+            feed.yield(.sight(BrowserSight(phase: .opening, site: BrowserSightDemo.site, slowAfter: 8)))
+            try await Task.sleep(for: .seconds(2))
+            feed.yield(.sight(BrowserSight(phase: .shown, site: BrowserSightDemo.site, shape: .phone)))
+            show()
+        default:
+            break
+        }
     }
 
     func receive() async throws -> BrowserLiveEvent? {
