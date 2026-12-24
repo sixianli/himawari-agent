@@ -489,23 +489,7 @@ productDescribe(
             levels.find((level) => level !== "off") ??
             levels[0] ??
             null;
-          const current = await device.read<Record<string, unknown> & { revision: number }>(
-            "v2",
-            "owner.preferences.read",
-          );
-          await device.command(
-            "owner.preferences.set",
-            {
-              name: current["name"] ?? null,
-              locale: current["locale"] ?? null,
-              accent: current["accent"] ?? null,
-              theme: current["theme"] ?? null,
-              modelRef: chosen.ref,
-              thinkingLevel,
-              expectedRevision: current.revision,
-            },
-            "medium",
-          );
+          await device.chooseModel(chosen.ref, thinkingLevel);
           const before = installation.modelRequests.length;
           const prompt = `请用${chosen.name}回答`;
           const answer = await answerOf(await sendTurn(prompt), 120_000);
