@@ -74,10 +74,7 @@ final class AccessibilityAuditTests: XCTestCase {
         for _ in 0..<Self.auditAttempts {
             let app = timed("launch") { launch(scene, appearance: mode.name) }
             defer { app.terminate() }
-            timed("settle") {
-                Self.settleTheChat(app, scene: scene)
-                if !app.collectionViews["chat.transcript"].exists { Self.waitUntilScreenStill(app, scene: scene) }
-            }
+            timed("settle") { settle(app, scene: scene) }
             brightness = Self.brightness(of: app)
             if app.collectionViews["chat.transcript"].exists { Self.printChatState(app, scene: scene, when: "before-audit-\(mode.name)") }
             var found: [AuditFinding] = []
@@ -95,8 +92,17 @@ final class AccessibilityAuditTests: XCTestCase {
                 if app.collectionViews["chat.transcript"].exists { Self.printChatState(app, scene: scene, when: "after-audit-\(mode.name)") }
                 let shown = mode.name == "light" && found.contains(where: \.isUnplacedTextSize) ? Self.shownWords(in: app) : [:]
                 let treeBeforeReverify = app.debugDescription.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("Other,") }.joined(separator: " ⏎ ")
+                let sized = mode.name == "light" ? found.filter(\.isPlacedTextSize) : []
+                if mode.name == "light" { found.removeAll(where: \.isPlacedTextSize) }
                 found = timed("reverify-scroll") { Self.reverifiedAfterScrolling(found, unproven: unproven, scene: scene, mode: mode.name, app: app) }
-                if mode.name == "light" { found = timed("reverify-largest") { Self.reverifiedAtLargestText(found, shown: shown, scene: scene) } }
+                if mode.name == "light" {
+                    found = timed("reverify-largest") { Self.reverifiedAtLargestText(found + sized, shown: shown, scene: scene) }
+                    let doubtful = found.filter(\.isPlacedTextSize)
+                    if !doubtful.isEmpty {
+                        found.removeAll(where: \.isPlacedTextSize)
+                        found += recheckedAtStandardText(doubtful, scene: scene, mode: mode.name)
+                    }
+                }
                 if found.contains(where: { $0.element == "(no element)" }) {
                     print("A11Y_AUDIT_TREE \(scene)|\(mode.name) \(treeBeforeReverify.prefix(9000))")
                 }
@@ -106,6 +112,18 @@ final class AccessibilityAuditTests: XCTestCase {
             }
         }
         return (lastFailure.map { [AuditFinding(scene: scene, mode: mode.name, failure: $0)] } ?? [], brightness)
+    }
+
+    private func recheckedAtStandardText(_ doubtful: [AuditFinding], scene: String, mode: String) -> [AuditFinding] {
+        let app = timed("launch") { launch(scene, appearance: mode) }
+        defer { app.terminate() }
+        timed("settle") { settle(app, scene: scene) }
+        return timed("reverify-scroll") { Self.reverifiedAfterScrolling(doubtful, unproven: [], scene: scene, mode: mode, app: app) }
+    }
+
+    private func settle(_ app: XCUIApplication, scene: String) {
+        Self.settleTheChat(app, scene: scene)
+        if !app.collectionViews["chat.transcript"].exists { Self.waitUntilScreenStill(app, scene: scene) }
     }
 
     private static let chatSettleTimeout: TimeInterval = 40
@@ -224,6 +242,9 @@ final class AccessibilityAuditTests: XCTestCase {
         var previous = app.windows.firstMatch.screenshot().pngRepresentation
         var contentUp = !startsUnderTheTopBar(Set(kept.compactMap(\.identity)).union(unproven), in: app)
         var passes = 0
+        var audited = 0
+        var skipped = 0
+        defer { print("A11Y_AUDIT_RECHECK \(scene)|\(mode) audited=\(audited) skipped=\(skipped)") }
         while isWaiting(kept, unproven: unproven) {
             let before = previous
             if passes < maxScrollPasses {
@@ -249,6 +270,12 @@ final class AccessibilityAuditTests: XCTestCase {
                 if finding.identity != nil, finding.key.type != "contrast" { types.formUnion(finding.type) }
             }
             guard !types.isEmpty else { continue }
+            let waiting = Set(kept.compactMap(\.identity))
+            guard waiting.contains(where: { isFullyOnScreen($0, in: app, bounds: bounds) }) else {
+                skipped += 1
+                continue
+            }
+            audited += 1
             var now: [AuditFinding] = []
             do {
                 now += try issues(types.subtracting(textSizeTypes), scene: scene, mode: mode, app: app)
@@ -257,7 +284,7 @@ final class AccessibilityAuditTests: XCTestCase {
                 print("A11Y_AUDIT_REVERIFY_UNFINISHED \(scene)|\(mode) \(error.localizedDescription)")
                 break
             }
-            let seen = Set(kept.compactMap(\.identity)).filter { isFullyOnScreen($0, in: app, bounds: bounds) }
+            let seen = waiting.filter { isFullyOnScreen($0, in: app, bounds: bounds) }
             kept.removeAll { finding in finding.key.type != "contrast" && (finding.identity.map { seen.contains($0) } ?? false) }
             kept += now.filter { finding in finding.identity.map { seen.contains($0) } ?? false }
         }
@@ -681,6 +708,7 @@ struct AuditFinding {
     var isUnplacedContrast: Bool { identity == nil && key.type == "contrast" }
     var isTextSize: Bool { key.type == "dynamicType" || key.type == "textClipped" }
     var isUnplacedTextSize: Bool { identity == nil && isTextSize }
+    var isPlacedTextSize: Bool { identity != nil && isTextSize && frame.height > 0 }
 
     var json: [String: String] {
         ["scene": key.scene, "mode": key.mode, "type": key.type, "element": element, "detail": detail]
