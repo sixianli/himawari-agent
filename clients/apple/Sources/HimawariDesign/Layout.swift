@@ -38,7 +38,7 @@ public enum ManageLayout {
         public static let cardListGap: CGFloat = 14
         public static let headerButton: CGFloat = 48
         public static let groupGap: CGFloat = 10
-        public static let groupLabelPadding: CGFloat = 20
+        public static let groupLabelPadding: CGFloat = 16
         public static let rowsPaddingHorizontal: CGFloat = 20
         public static let rowPaddingVertical: CGFloat = 11
         public static let rowGap: CGFloat = 14
