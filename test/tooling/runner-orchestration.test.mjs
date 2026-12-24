@@ -277,6 +277,8 @@ import { repositoryRoot, sha256 } from "../../scripts/ci/contracts.mjs";
 import { startHostLoad } from "../../scripts/ci/host-load.mjs";
 import { runCheck, slowestCaseLines } from "../../scripts/ci/run.mjs";
 
+const matrixKey = process.platform === "darwin" ? "macos-arm64" : "linux-x64";
+
 let context;
 beforeEach(() => {
   state.parallel = undefined;
@@ -627,8 +629,7 @@ describe("共享runner的调度、来源和失败传播", () => {
   });
   it("构建和清理双失败保留脱敏子原因与暂停报告", async () => {
     state.failBuildAndCleanup = true;
-    const platform = process.platform === "darwin" ? "macos-arm64" : "linux-x64";
-    const result = await run("build", { matrixKey: platform });
+    const result = await run("build", { matrixKey });
     expect(result.status).toBe("infrastructure_failed");
     const details = JSON.parse(
       readFileSync(path.join(state.root, ".ci-output/build/details.json"), "utf8"),
@@ -804,7 +805,6 @@ describe("共享runner的调度、来源和失败传播", () => {
     expect(existsSync(path.join(state.root, ".ci-output", checkId))).toBe(false);
   });
   it("static 不跑的那一步由 build 打完包后跑，它红了 build 就红", async () => {
-    const matrixKey = process.platform === "darwin" ? "macos-arm64" : "linux-x64";
     expect(await run("build", { matrixKey })).toMatchObject({ status: "passed" });
     expect(state.calls.map(({ name, args }) => [name, args.slice(1)])).toEqual([
       ["core-change-tests", ["run", "check:core-change-tests"]],
@@ -816,7 +816,6 @@ describe("共享runner的调度、来源和失败传播", () => {
     });
   });
   it("打包失败时仍跑完撤回测试，两边的失败一次都看得到", async () => {
-    const matrixKey = process.platform === "darwin" ? "macos-arm64" : "linux-x64";
     state.failBuildAndCleanup = true;
     state.fail = "core-change-tests";
     expect((await run("build", { matrixKey })).status).not.toBe("passed");
@@ -830,7 +829,7 @@ describe("共享runner的调度、来源和失败传播", () => {
   it("子执行器报告用例通过但进程非零时仍失败并保留报告", async () => {
     state.pipelineExitCode = 7;
     const result = await run("build", {
-      matrixKey: process.platform === "darwin" ? "macos-arm64" : "linux-x64",
+      matrixKey,
     });
     expect(result).toMatchObject({ status: "failed", exitCode: 7 });
     expect(result.counts.failed).toBe(0);
@@ -859,7 +858,7 @@ describe("共享runner的调度、来源和失败传播", () => {
     expect(
       (
         await run("build", {
-          matrixKey: process.platform === "darwin" ? "macos-arm64" : "linux-x64",
+          matrixKey,
         })
       ).status,
     ).not.toBe("passed");
