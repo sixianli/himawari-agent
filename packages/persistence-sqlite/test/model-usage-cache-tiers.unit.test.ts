@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { openQualifiedDatabase, SqliteProductStateRepository } from "../src/index.ts";
+import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 const directories: string[] = [];
 
@@ -15,8 +16,9 @@ afterEach(async () => {
 async function opened() {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-cache-tiers-"));
   directories.push(stateRoot);
-  const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
   const databasePath = path.join(stateRoot, "product.sqlite");
+  await copyMigratedDatabase(databasePath);
+  const repository = await SqliteProductStateRepository.open({ stateRoot, minimumFreeBytes: 0 });
   const database = openQualifiedDatabase(databasePath);
   database.pragma("foreign_keys = OFF");
   try {

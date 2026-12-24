@@ -2,7 +2,16 @@ const REFUSED_STATUSES = new Set([403, 429, 451]);
 const CHALLENGE_HEADER = "cf-mitigated";
 const BLANK_URL = "about:blank";
 const SAME_PAGE_MOVES = new Set(["sameDocument", "historySameDocument"]);
-const UNSEEN = { loader: null, url: BLANK_URL, painted: false, loaded: false };
+const NOT_DRAWN = Number.POSITIVE_INFINITY;
+const HALF_A_FRAME_MS = 8;
+const UNSEEN = {
+  loader: null,
+  url: BLANK_URL,
+  painted: false,
+  loaded: false,
+  drawnAt: NOT_DRAWN,
+};
+const PAINTS = new Set(["firstPaint", "firstContentfulPaint"]);
 const FAILURES = [
   [/BROWSER_SITE_NOT_ALLOWED/, "not_allowed"],
   [/Timeout \d+ms exceeded/, "silent"],
@@ -31,6 +40,8 @@ function headerOf(headers, name) {
   const found = Object.keys(headers).find((key) => key.toLowerCase() === name);
   return found ? headers[found] : undefined;
 }
+
+const clockTime = (seconds) => Date.now() + seconds * 1000 - Number(process.hrtime.bigint()) / 1e6;
 
 export class Sight {
   #pages = new Map();
@@ -84,7 +95,7 @@ export class Sight {
     const arrive = (loader) => {
       if (view.doc.loader === loader) return;
       const next = view.next?.loader === loader ? view.next : null;
-      view.doc = { ...UNSEEN, loader, url: next?.url ?? page.url() };
+      view.doc = { ...UNSEEN, loader, url: next?.url ?? page.url(), readyAt: Date.now() };
       view.since = next?.at ?? Date.now();
       if (next) view.next = null;
     };
@@ -107,11 +118,16 @@ export class Sight {
       view.doc.unreachable = Boolean(frame.unreachableUrl);
       this.look();
     });
-    channel.on("Page.lifecycleEvent", ({ frameId, loaderId, name }) => {
+    channel.on("Page.lifecycleEvent", ({ frameId, loaderId, name, timestamp }) => {
       if (!isMain(frameId)) return;
       arrive(loaderId);
-      if (name === "firstContentfulPaint") view.doc.painted = true;
-      if (name === "load") view.doc.loaded = true;
+      const { doc } = view;
+      if (PAINTS.has(name)) doc.drawnAt = Math.min(doc.drawnAt, clockTime(timestamp));
+      if (name === "firstContentfulPaint") doc.painted = true;
+      if (name === "load") {
+        doc.loaded = true;
+        doc.readyAt = Date.now();
+      }
       this.look();
     });
     channel.on("Network.responseReceived", ({ frameId, loaderId, type, response }) => {
@@ -190,6 +206,13 @@ export class Sight {
 
   get document() {
     return this.#view()?.doc.loader ?? null;
+  }
+
+  drew({ drawnAt, asked }) {
+    const doc = this.#view()?.doc ?? UNSEEN;
+    if (doc === UNSEEN) return true;
+    if (asked && doc.drawnAt === NOT_DRAWN && drawnAt >= doc.readyAt) doc.drawnAt = drawnAt;
+    return drawnAt >= doc.drawnAt - HALF_A_FRAME_MS;
   }
 
   until(check, ms) {

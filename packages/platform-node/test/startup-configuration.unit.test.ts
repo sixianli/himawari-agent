@@ -2122,12 +2122,11 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.judgments;
   };
   const small = {
-    modelRef: "magpie:claude-2/claude-haiku-5-5",
-    reasonFirst: true,
+    modelRef: "magpie:jev/jev-1.16",
     minConfidence: 800,
     timeoutMs: 5000,
   };
-  const valid = { ownerIntent: small, outsideEffect: { ...small, reasonFirst: false } };
+  const valid = { ownerIntent: small, outsideEffect: { ...small, minConfidence: 900 } };
   expect(parse(undefined)).toBeUndefined();
   expect(parse({})).toEqual({});
   expect(parse(valid)).toEqual(valid);
@@ -2139,7 +2138,7 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     { stranger: small },
     { importDuplicate: withoutModel },
     { importDuplicate: { ...small, modelRef: "bad ref" } },
-    { importDuplicate: { ...small, reasonFirst: "yes" } },
+    { importDuplicate: { ...small, reasonFirst: true } },
     { importDuplicate: { ...small, minConfidence: 1001 } },
     { importDuplicate: { ...small, timeoutMs: 100 } },
     { importDuplicate: { ...small, secretRef: "secret:any" } },

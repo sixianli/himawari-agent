@@ -2523,7 +2523,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     expect(JSON.stringify(events)).not.toContain(secretShapedOutput);
   });
 
-  it("runs the pinned Pi 1.5.0 session with its deterministic faux provider", async () => {
+  it("runs the pinned Pi 1.11.0 session with its deterministic faux provider", async () => {
     const piSpecifier: string = "@earendil-works/pi-coding-agent";
     const piEntry = fileURLToPath(import.meta.resolve(piSpecifier));
     const aiSpecifier = pathToFileURL(resolvePiAiEntry(piEntry)).href;
@@ -2545,7 +2545,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       fauxAssistantMessage(content: unknown, options?: unknown): unknown;
       fauxToolCall(name: string, input: unknown, options?: unknown): unknown;
     };
-    expect(pi.VERSION).toBe("1.5.0");
+    expect(pi.VERSION).toBe("1.11.0");
 
     const faux = ai.fauxProvider();
     let observedContext: unknown;

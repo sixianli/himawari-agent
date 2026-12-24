@@ -42,7 +42,7 @@ export {
   type PiResultOutputFitter,
   truncationMetadata,
 } from "./model-output-budget.js";
-export { getPiModelPresentation } from "./model-presentation.js";
+export { getPiModelPresentation, leastThinkingLevel } from "./model-presentation.js";
 export { type JudgmentUsage, PiJudge, type PiJudgeOptions } from "./pi-judge.js";
 export {
   type PiModelPayloadBoundary,
@@ -62,6 +62,8 @@ export {
   type ModelResponse,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
+  type PiClassifierBinding,
+  type PiClassifierBindingPort,
   type PiModelBinding,
   type PiModelBindingPort,
   type PiModelFallback,

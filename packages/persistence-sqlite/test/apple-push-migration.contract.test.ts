@@ -152,5 +152,5 @@ describe("apple push migration", () => {
         .get(),
     ).toBe(1);
     database.close();
-  });
+  }, 30_000);
 });

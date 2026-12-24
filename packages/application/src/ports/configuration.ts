@@ -475,6 +475,7 @@ export interface DeveloperJudgementConfiguration {
   readonly repeatedFailures: number;
   readonly repeatedFailureDays: number;
   readonly followUpMinutes: number;
+  readonly waitedForOthersSeconds: number;
 }
 
 export const DEVELOPER_JUDGEMENT_DEFAULTS: DeveloperJudgementConfiguration = Object.freeze({
@@ -486,6 +487,7 @@ export const DEVELOPER_JUDGEMENT_DEFAULTS: DeveloperJudgementConfiguration = Obj
   repeatedFailures: 2,
   repeatedFailureDays: 7,
   followUpMinutes: 60,
+  waitedForOthersSeconds: 8,
 });
 
 export const FILE_DIFF_CONFIGURATION_DEFAULTS: FileDiffConfiguration = Object.freeze({
