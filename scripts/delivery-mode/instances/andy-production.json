@@ -40,8 +40,7 @@
         "timeoutMs": 30000
       },
       "standingRequest": {
-        "modelRef": "magpie:claude-2/claude-haiku-5-5",
-        "reasonFirst": true,
+        "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 900,
         "timeoutMs": 6000
       },

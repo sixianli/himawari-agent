@@ -42,7 +42,7 @@
   "authorization.standing-request-question": {
     "sha256": "9bc31cc08b9a88c7e3a62e706d031939a641e4efe823adaf9d9e5933dfea6929",
     "changedIn": "ADR 0374",
-    "reason": "新增：读过外来内容后，用户立、改、撤规矩先由判断模型核对；22 题用 Claude Haiku 5.5 考 3 遍，没有一题错放行"
+    "reason": "新增：读过外来内容后，用户立、改、撤规矩先由判断模型核对；考题在 evals/standing-request-check，22 题每题 3 遍，错放一次就算不过"
   },
   "authorization.submission-plain-question": {
     "sha256": "f4b5a71b91c05ec224f4eb2d14141c4434524a0568114646b79275695e1102be",

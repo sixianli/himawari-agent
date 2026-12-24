@@ -15,11 +15,11 @@
   "watch": [
     "packages/application/src/services/standing-request-answer.ts",
     "apps/agent-service/src/standing-request.ts",
-    "scripts/evals/claude-judge.ts",
+    "scripts/evals/judge-under-test.ts",
     "packages/runtime-pi/src/pi-judge.ts",
     "packages/application/src/services/judgment-answer.ts"
   ],
-  "prompts": ["authorization.standing-request-question", "judgment.answer-reason-first"],
+  "prompts": ["authorization.standing-request-question"],
   "judges": ["scripts/evals/standing-request-live.eval.ts"],
   "weekly": true,
   "run": {
