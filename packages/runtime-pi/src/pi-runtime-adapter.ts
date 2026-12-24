@@ -78,6 +78,7 @@ import type {
   SaidWords,
 } from "@himawari-agent/application/runtime-port";
 import {
+  closestThinkingLevel,
   failureCause,
   isModelVisible,
   isOwnerTellCall,
@@ -1400,21 +1401,8 @@ async function fallbackAtStart(
 
 type RunThinking = NonNullable<RuntimeRequest["thinkingLevel"]>;
 
-const THINKING_ORDER: readonly RunThinking[] = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-];
-
 function fittedThinkingLevel(model: Model<Api>, wanted: string | undefined): RunThinking {
-  const supported = getSupportedThinkingLevels(model) as readonly RunThinking[];
-  const ceiling = THINKING_ORDER.findIndex((level) => level === wanted);
-  const within = supported.filter((level) => THINKING_ORDER.indexOf(level) <= ceiling);
-  return within.at(-1) ?? supported[0] ?? "off";
+  return closestThinkingLevel(getSupportedThinkingLevels(model), wanted ?? "off") ?? "off";
 }
 
 function fittedStreamOptions(

@@ -192,14 +192,26 @@ describe("[MODELS] the model the owner picks on the phone", () => {
     await h.repository.close();
   });
 
-  it("picks a usable depth when the saved one does not fit the saved model", async () => {
+  it("[ADR-0396] uses the closest depth not above the saved one, and leaves “自动” to the server", async () => {
     const h = await harness({ chatModels: MODELS });
     const client = await pairAndConfirm(h);
     await createThread(h, "thread-device-models-depth");
     await choose(h, "deepseek-flash", "medium");
     expect(
       await say(h, client, "thread-device-models-depth", "device-message-models-04", 1),
-    ).toEqual({ modelRef: "deepseek-flash", thinkingLevel: "high" });
+    ).toEqual({ modelRef: "deepseek-flash", thinkingLevel: "off" });
+
+    for (const [chosen, level, sent] of [
+      ["deepseek-flash", null, { modelRef: "deepseek-flash", thinkingLevel: null }],
+      ["magpie-main", null, { modelRef: "magpie-main", thinkingLevel: null }],
+      ["magpie-main", "high", { modelRef: "magpie-main", thinkingLevel: "high" }],
+      [null, "high", { modelRef: "magpie-main", thinkingLevel: "high" }],
+    ] as const) {
+      const threadId = `thread-device-models-${chosen}-${level}`;
+      await createThread(h, threadId);
+      await choose(h, chosen, level);
+      expect(await say(h, client, threadId, `device-message-${chosen}-${level}`, 1)).toEqual(sent);
+    }
     await h.repository.close();
   });
 
@@ -259,7 +271,7 @@ describe("[MODELS] the model the owner picks on the phone", () => {
       expect(response.json()).toEqual({
         automatic: {
           name: "Public only",
-          thinkingLevel: null,
+          thinkingLevel: "medium",
           hardMessagesThinkMore: true,
           since: null,
           examined: false,

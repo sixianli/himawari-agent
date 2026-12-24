@@ -1083,7 +1083,8 @@ export async function createProductionHttpComposition(
       );
       if (
         !model ||
-        !model.thinkingLevels.includes(selection.thinkingLevel) ||
+        (selection.thinkingLevel !== null &&
+          !model.thinkingLevels.includes(selection.thinkingLevel)) ||
         !descriptor ||
         !isModelVisible(classification)
       )

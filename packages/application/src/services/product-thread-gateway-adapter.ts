@@ -179,7 +179,7 @@ export interface ProductThreadGatewayAdapterDependencies {
     }): Promise<import("@himawari-agent/gateway-contracts").ThreadExecutionEnvironment>;
   };
   readonly validateModelSelection?: (
-    selection: { modelRef: string; thinkingLevel: string },
+    selection: { modelRef: string; thinkingLevel: string | null },
     classification: string,
   ) => void;
   readonly cancelRun?: (

@@ -4879,6 +4879,8 @@ export async function startTenantRuntime(
         policy: createProductionRunPolicy({
           configuration,
           mainModel,
+          thinkingLevelsOf: (modelRef) =>
+            modelCatalogEntries.find(({ ref }) => ref === modelRef)?.thinkingLevels ?? [],
           artifacts,
           protector,
           handles: capabilities,

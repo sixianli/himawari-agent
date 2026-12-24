@@ -1,7 +1,9 @@
-import type {
-  ModelUnavailability,
-  OwnerPreferencesStorePort,
-  ProductConfiguration,
+import {
+  closestThinkingLevel,
+  defaultThinkingLevel,
+  type ModelUnavailability,
+  type OwnerPreferencesStorePort,
+  type ProductConfiguration,
 } from "@himawari-agent/application";
 import type {
   DeviceChatModel,
@@ -35,14 +37,6 @@ export interface DeviceChatModelJobs {
 
 export const MODEL_RECHECK_WAIT_MS = 8_000;
 export const MODEL_CATALOG_WAIT_MS = 2_000;
-
-export function defaultThinkingLevel(levels: readonly string[]): string | undefined {
-  return (
-    ["medium", "low"].find((level) => levels.includes(level)) ??
-    levels.find((level) => level !== "off") ??
-    levels[0]
-  );
-}
 
 export interface DeviceChatCatalog {
   entries(): readonly DeviceChatCatalogEntry[];
@@ -139,6 +133,10 @@ export function deviceChatModels(input: {
     const answering = configuration.modelDescriptors.find(({ model }) => model === answeredBy);
     return answering ? nameOf(answering.ref, null) : null;
   };
+  const defaultLevelOf = (modelRef: string): string | null =>
+    defaultThinkingLevel(
+      (input.catalog?.entries() ?? []).find(({ ref }) => ref === modelRef)?.thinkingLevels ?? [],
+    ) ?? null;
   const jobs =
     modelJobs &&
     (async (): Promise<DeviceModelJobs> => {
@@ -146,7 +144,7 @@ export function deviceChatModels(input: {
       return Object.freeze({
         automatic: Object.freeze({
           name: nameOf(main.modelRef, main.answeredBy),
-          thinkingLevel: main.thinkingLevel,
+          thinkingLevel: main.thinkingLevel ?? defaultLevelOf(main.modelRef),
           hardMessagesThinkMore: modelJobs.hardMessagesThinkMore,
           since: main.since,
           examined: main.examined,
@@ -188,13 +186,16 @@ export function deviceChatModels(input: {
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
       });
-      const model = offered()?.options.find((option) => option.ref === saved.modelRef);
+      const models = offered();
+      const wantedRef = saved.modelRef ?? (saved.thinkingLevel ? models?.defaultRef : undefined);
+      const model = models?.options.find((option) => option.ref === wantedRef);
       if (!model) return null;
-      const thinkingLevel =
-        saved.thinkingLevel && model.thinkingLevels.includes(saved.thinkingLevel)
-          ? saved.thinkingLevel
-          : defaultThinkingLevel(model.thinkingLevels);
-      return thinkingLevel ? { modelRef: model.ref, thinkingLevel } : null;
+      return {
+        modelRef: model.ref,
+        thinkingLevel: saved.thinkingLevel
+          ? (closestThinkingLevel(model.thinkingLevels, saved.thinkingLevel) ?? null)
+          : null,
+      };
     },
   };
 }

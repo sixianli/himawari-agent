@@ -775,7 +775,7 @@ export interface DeviceModelJobs {
 
 export interface DeviceModelChoice {
   readonly modelRef: string;
-  readonly thinkingLevel: string;
+  readonly thinkingLevel: string | null;
 }
 
 export interface DeviceChatModelPort {

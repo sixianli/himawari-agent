@@ -1,13 +1,13 @@
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
+  defaultThinkingLevel,
   type ModelCostDescriptor,
   type MonthEndSpend,
   projectedMonthEndUsd,
 } from "@himawari-agent/application";
 import { MAIN_MODEL_SUITE, type MainModelState } from "./main-model.js";
 import { MODEL_JOB_NEEDS } from "./model-jobs.js";
-import { defaultThinkingLevel } from "./production-device-chat-models.js";
 
 export const EXAM_CANDIDATES_SCHEMA = "himawari-exam-candidates.v1";
 export const EXAM_CANDIDATES_FILE = "candidates.json";

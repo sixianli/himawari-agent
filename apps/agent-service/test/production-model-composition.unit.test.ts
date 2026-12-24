@@ -8,6 +8,7 @@ import type {
   MemorySearchRequest,
   ModelInvocationPermit,
   RunExecutionSource,
+  RunThinkingLevel,
 } from "@himawari-agent/application";
 import {
   ApplicationPortError,
@@ -697,7 +698,7 @@ it("keeps a conversation on the model the owner chose, and falls back to the def
   ).rejects.toThrow("RUN_POLICY_MODEL_DISCLOSURE_DENIED");
 });
 
-it("[ADR-0396-D3] runs “自动” on the examined model at the examined effort, and REVERSE never touches a model the owner chose", async () => {
+it("[ADR-0396-D3] runs “自动” on the examined model, REVERSE never touches a model the owner chose, and keeps the effort the owner set", async () => {
   const adapters = createReferenceAdapterSet();
   const base = selectedEmbeddingConfiguration(temporaryDirectory);
   const primary = base.modelDescriptors.find(({ role }) => role === "primary");
@@ -711,8 +712,14 @@ it("[ADR-0396-D3] runs “自动” on the examined model at the examined effort
     runPolicy: { version: "policy-v1", memoryLimit: 10 },
   };
   let automatic: MainModelChoice = { modelRef: "model-examined", thinkingLevel: "medium" };
+  const levels: Readonly<Record<string, readonly string[]>> = {
+    "model-primary": ["off", "low", "medium", "high"],
+    "model-examined": ["low", "medium", "high"],
+    "model-chosen": ["low", "high"],
+  };
   const policy = createProductionRunPolicy({
     configuration,
+    thinkingLevelsOf: (modelRef) => levels[modelRef] ?? [],
     mainModel: { forRun: async () => automatic },
     artifacts: adapters.runPayloadArtifacts,
     protector: adapters.payloadProtector,
@@ -737,16 +744,20 @@ it("[ADR-0396-D3] runs “自动” on the examined model at the examined effort
     });
   const examined = { modelRef: "model-examined", thinkingLevel: "medium" };
   expect(await run()).toMatchObject(examined);
-  expect(await run({ modelRef: "model-primary", thinkingLevel: "high" })).toMatchObject(examined);
-  expect(await run({ modelRef: "model-chosen", thinkingLevel: "high" })).toMatchObject({
-    modelRef: "model-chosen",
-    thinkingLevel: "high",
-  });
+  const ran = async (modelRef: string, thinkingLevel: RunThinkingLevel | null) => {
+    const policyFor = await run({ modelRef, thinkingLevel });
+    return [policyFor.modelRef, policyFor.thinkingLevel];
+  };
+  expect(await ran("model-primary", null)).toEqual(["model-examined", "medium"]);
+  expect(await ran("model-primary", "high")).toEqual(["model-examined", "high"]);
+  expect(await ran("model-primary", "off")).toEqual(["model-examined", "low"]);
+  expect(await ran("model-chosen", "high")).toEqual(["model-chosen", "high"]);
+  expect(await ran("model-chosen", "medium")).toEqual(["model-chosen", "low"]);
+  expect(await ran("model-chosen", null)).toEqual(["model-chosen", "low"]);
   automatic = { modelRef: "model-primary" };
-  expect(await run({ modelRef: "model-primary", thinkingLevel: "high" })).toMatchObject({
-    modelRef: "model-primary",
-    thinkingLevel: "high",
-  });
+  expect(await run()).toMatchObject({ modelRef: "model-primary", thinkingLevel: "medium" });
+  expect(await ran("model-primary", null)).toEqual(["model-primary", "medium"]);
+  expect(await ran("model-primary", "high")).toEqual(["model-primary", "high"]);
 });
 
 it("[S1] gives a subthread run its own system prompt, and REVERSE keeps the main conversation's for every other run", async () => {

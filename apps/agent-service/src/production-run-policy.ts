@@ -3,7 +3,9 @@ import {
   ApplicationPortError,
   type CapabilityExecutionHandleStorePort,
   type ClockPort,
+  closestThinkingLevel,
   type DataClassification,
+  defaultThinkingLevel,
   type HostDirectoryGrant,
   hostDirectoryGrantStateKey,
   type IdGeneratorPort,
@@ -56,6 +58,7 @@ export function createProductionRunPolicy(options: {
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly mainModel?: { forRun(): Promise<MainModelChoice> };
+  readonly thinkingLevelsOf?: (modelRef: string) => readonly string[];
   readonly workspaceRoot?: () => Promise<string | null>;
   readonly sandboxCommands?: () => Promise<SandboxCommandInventory>;
   readonly statusBoard?: (input: {
@@ -104,10 +107,12 @@ export function createProductionRunPolicy(options: {
         "RUN_POLICY_MODEL_DISCLOSURE_DENIED",
       );
     const automatic = selected.ref === primary.ref ? await options.mainModel?.forRun() : undefined;
-    const model: MainModelChoice =
-      automatic && automatic.modelRef !== primary.ref
-        ? automatic
-        : { ...selection, ...automatic, modelRef: selected.ref };
+    const modelRef = automatic?.modelRef ?? selected.ref;
+    const levels = options.thinkingLevelsOf?.(modelRef) ?? [];
+    const ownerLevel = selection?.thinkingLevel;
+    const thinkingLevel = ownerLevel
+      ? (closestThinkingLevel(levels, ownerLevel) ?? ownerLevel)
+      : (automatic?.thinkingLevel ?? defaultThinkingLevel(levels));
     const capabilities = runCapabilityNotice({
       coding: policy.coding !== undefined,
       skills: options.skills ?? [],
@@ -229,8 +234,8 @@ export function createProductionRunPolicy(options: {
     }
     const handles = await listHandles(source.runId, options.clock.now());
     return Object.freeze({
-      modelRef: model.modelRef,
-      ...(model.thinkingLevel ? { thinkingLevel: model.thinkingLevel } : {}),
+      modelRef,
+      ...(thinkingLevel ? { thinkingLevel } : {}),
       systemInstructionRef: instruction.payloadRef,
       policyVersion: policy.version,
       policies: [],
