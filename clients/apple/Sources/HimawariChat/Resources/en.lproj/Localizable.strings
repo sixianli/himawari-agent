@@ -44,7 +44,7 @@
 "process.failure.OTHER" = "something went wrong on the server";
 "process.stopped" = "Stopped";
 "process.stoppedAt" = "Stopped at “%@”";
-"process.onOwnerMac" = "%@ · on your Mac";
+"process.onOwnerMac" = "on your Mac";
 "process.sheet.title" = "What it did";
 "process.sheet.close" = "Close";
 "chat.offline" = "Not connected. What you write will be sent once connected";
