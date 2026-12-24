@@ -5,6 +5,8 @@ import { openWayOut } from "../../packages/runtime-sandbox/computer-image/browse
 const SITE = "http://shop.example.com/cart";
 const SECURE_SITE = "shop.example.com:443";
 
+const basic = (pair) => `Basic ${Buffer.from(pair).toString("base64")}`;
+
 let way;
 let opened;
 
@@ -17,11 +19,11 @@ const listening = (server) =>
 async function outlet(name) {
   const passed = [];
   const server = createServer((incoming, answer) => {
-    passed.push({ to: incoming.url, password: incoming.headers["proxy-authorization"] });
+    passed.push({ to: incoming.url, as: incoming.headers["proxy-authorization"] });
     answer.end(name);
   });
   server.on("connect", (incoming, socket) => {
-    passed.push({ to: incoming.url, password: incoming.headers["proxy-authorization"] });
+    passed.push({ to: incoming.url, as: incoming.headers["proxy-authorization"] });
     socket.end("HTTP/1.1 200 Connection Established\r\n\r\n");
   });
   return { server: await listening(server), passed };
@@ -72,10 +74,10 @@ describe("[ADR-0392] the way out of a browser that stays open", () => {
     way.leadTo({ server: second.server, username: "two", password: "2" });
     expect(await read()).toEqual({ status: 200, body: "second" });
     expect((await readSecure()).status).toBe(200);
-    expect(first.passed).toEqual([{ to: SITE, password: "Basic b25lOjE=" }]);
+    expect(first.passed).toEqual([{ to: SITE, as: basic("one:1") }]);
     expect(second.passed).toEqual([
-      { to: SITE, password: "Basic dHdvOjI=" },
-      { to: SECURE_SITE, password: "Basic dHdvOjI=" },
+      { to: SITE, as: basic("two:2") },
+      { to: SECURE_SITE, as: basic("two:2") },
     ]);
   });
 
@@ -84,6 +86,6 @@ describe("[ADR-0392] the way out of a browser that stays open", () => {
     way.leadTo({ server: open.server });
     expect((await read()).body).toBe("open");
     expect((await readSecure()).status).toBe(200);
-    expect(open.passed.map(({ password }) => password)).toEqual([undefined, undefined]);
+    expect(open.passed.map(({ as }) => as)).toEqual([undefined, undefined]);
   });
 });
