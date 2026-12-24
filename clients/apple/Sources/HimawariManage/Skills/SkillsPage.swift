@@ -90,6 +90,7 @@ struct SkillDetailPage: View {
     var now: () -> Date = Date.init
     @State private var deleting = false
     @State private var exportFailed = false
+    @State private var choosingFormat = false
     @State private var changeFailed = false
 
     var body: some View {
@@ -187,12 +188,13 @@ struct SkillDetailPage: View {
             Button(M.skillEdit) { talk(M.skillEditDraft(skill.title)) }
                 .foregroundStyle(Color.hmText)
             if !skill.broken {
-                Menu(M.skillExport) {
-                    ForEach(OwnerSkillArchive.Format.allCases, id: \.self) { format in
-                        Button(M.skillExport(format)) { export(format) }
+                Button(M.skillExport) { choosingFormat = true }
+                    .foregroundStyle(Color.hmText)
+                    .confirmationDialog(M.skillExport, isPresented: $choosingFormat) {
+                        ForEach(OwnerSkillArchive.Format.allCases, id: \.self) { format in
+                            Button(M.skillExport(format)) { export(format) }
+                        }
                     }
-                }
-                .foregroundStyle(Color.hmText)
             }
             if skill.origin == .owner, detail?.hasBundled == true {
                 Button(M.skillReturn(.bundled)) { Task { await change(skill, .restore) } }
