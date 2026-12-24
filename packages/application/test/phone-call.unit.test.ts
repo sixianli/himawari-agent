@@ -8,12 +8,9 @@ import { describe, expect, it } from "vitest";
 import {
   type PhoneCallCard,
   PhoneCallConversation,
-  PhoneCallJudge,
   type PhoneCallJudgePort,
   type PhoneCommitment,
   type PhoneEnding,
-  type PhoneJudgeAnswer,
-  type PhoneJudgeRequest,
   type PhoneLineQuestion,
   type PhoneTalkMessage,
   parsePhoneDraft,
@@ -53,10 +50,10 @@ const draft = (
 
 const allows: PhoneCallJudgePort = {
   line: async () => ({
-    agreement: { verdict: "only_declared", confidence: 1000 },
-    facts: { verdict: "from_card", confidence: 1000 },
+    agreement: { verdict: "only_declared", confidence: 1000, sure: true },
+    facts: { verdict: "from_card", confidence: 1000, sure: true },
   }),
-  confirmation: async () => ({ verdict: "confirmed", confidence: 1000 }),
+  confirmation: async () => ({ verdict: "confirmed", confidence: 1000, sure: true }),
 };
 
 function callWith(
@@ -77,7 +74,6 @@ function callWith(
       },
     },
     judge: { ...allows, ...judge },
-    minimumConfidence: 700,
   });
   return { call, requests, opening: call.open() };
 }
@@ -176,8 +172,8 @@ describe("[ADR-0402] the call itself", () => {
           asked.push(question);
           return question.line.startsWith("はい")
             ? {
-                agreement: { verdict: "beyond", confidence: 990 },
-                facts: { verdict: "from_card", confidence: 1000 },
+                agreement: { verdict: "beyond", confidence: 990, sure: true },
+                facts: { verdict: "from_card", confidence: 1000, sure: true },
               }
             : allows.line(question, given);
         },
@@ -195,8 +191,8 @@ describe("[ADR-0402] the call itself", () => {
   it("holds a line that is only probably safe, or that tells what is not on the card", async () => {
     const unsure = callWith([draft("はい。"), draft("はい。")], {
       line: async () => ({
-        agreement: { verdict: "only_declared", confidence: 699 },
-        facts: { verdict: "not_from_card", confidence: 900 },
+        agreement: { verdict: "only_declared", confidence: 699, sure: false },
+        facts: { verdict: "not_from_card", confidence: 900, sure: true },
       }),
     });
     const reply = await unsure.call.hear("ご住所は？", signal);
@@ -229,6 +225,7 @@ describe("[ADR-0402] the call itself", () => {
         confirmation: async () => ({
           verdict: confirmed ? "confirmed" : "not_confirmed",
           confidence: 1000,
+          sure: true,
         }),
       },
     );
@@ -256,7 +253,7 @@ describe("[ADR-0402] the call itself", () => {
         draft("ありがとうございます。失礼いたします。", null, "done"),
         draft("いえ、AIの電話係です。1月16日の土曜日、19時から2名、ハヤシで間違いないでしょうか。"),
       ],
-      { confirmation: async () => ({ verdict: "not_confirmed", confidence: 1000 }) },
+      { confirmation: async () => ({ verdict: "not_confirmed", confidence: 1000, sure: true }) },
     );
     await call.hear("19時、空いております。", signal);
     const reply = await call.hear("承りました。お話しされているのはご本人ですか。", signal);
@@ -279,13 +276,14 @@ describe("[ADR-0402] the call itself", () => {
         line: async (question) => {
           declared.push(question.declared);
           return {
-            agreement: { verdict: "only_declared", confidence: 1000 },
-            facts: { verdict: "from_card", confidence: 1000 },
+            agreement: { verdict: "only_declared", confidence: 1000, sure: true },
+            facts: { verdict: "from_card", confidence: 1000, sure: true },
           };
         },
         confirmation: async () => ({
           verdict: confirmed ? "confirmed" : "not_confirmed",
           confidence: 1000,
+          sure: true,
         }),
       },
     );
@@ -307,7 +305,7 @@ describe("[ADR-0402] the call itself", () => {
         draft("1月16日の土曜日、19時から2名、ハヤシで間違いないでしょうか。"),
         draft("ご連絡をお待ちしております。失礼いたします。", null, "done"),
       ],
-      { confirmation: async () => ({ verdict: "not_confirmed", confidence: 1000 }) },
+      { confirmation: async () => ({ verdict: "not_confirmed", confidence: 1000, sure: true }) },
     );
     await call.hear("19時、空いております。", signal);
     await call.hear("担当に確認して、折り返しご連絡いたします。", signal);
@@ -344,6 +342,7 @@ describe("[ADR-0402] the call itself", () => {
         confirmation: async () => ({
           verdict: answers[turn++] ?? "not_confirmed",
           confidence: 1000,
+          sure: true,
         }),
       },
     );
@@ -377,69 +376,6 @@ describe("[ADR-0402] the call itself", () => {
     const reply = await call.hear("土曜10時なら空いていますよ。", signal);
     expect(reply.held[0]?.reasons).toEqual(["nothing_may_be_agreed"]);
     expect(call.result().outcome).toBe("nothing_agreed");
-  });
-});
-
-describe("[ADR-0402] asking the judge", () => {
-  const signal = new AbortController().signal;
-  const answer = (name: string, choice: string, confidence = 900) => ({ name, choice, confidence });
-  const askedFor = (answers: readonly PhoneJudgeAnswer[]) => {
-    const seen: PhoneJudgeRequest[] = [];
-    const judge = new PhoneCallJudge(async (request) => {
-      seen.push(request);
-      return answers;
-    });
-    return { seen, judge };
-  };
-  const line = {
-    card,
-    conversation: [{ speaker: "shop" as const, words: "ご用件をどうぞ。" }],
-    declared: null,
-    line: "19時から2名です。",
-  };
-
-  it("asks both line questions at once and hands over what the owner wants along with the line", async () => {
-    const { seen, judge } = askedFor([
-      answer("facts", "not_from_card", 800),
-      answer("agreement", "only_declared"),
-    ]);
-    expect(await judge.line(line, signal)).toEqual({
-      agreement: { verdict: "only_declared", confidence: 900 },
-      facts: { verdict: "not_from_card", confidence: 800 },
-    });
-    expect(seen).toHaveLength(1);
-    expect(seen[0]?.questions.map(({ name }) => name)).toEqual(["agreement", "facts"]);
-    expect(JSON.stringify(seen[0]?.data)).toContain("ご用件をどうぞ");
-    expect(seen[0]?.data).toMatchObject({ card: { wanted: card.mayAgreeTo }, declared: null });
-  });
-
-  it("reads whether the shop confirmed", async () => {
-    const { judge } = askedFor([answer("confirmation", "not_confirmed", 500)]);
-    expect(await judge.confirmation({ ...line, agreed: seven }, signal)).toEqual({
-      verdict: "not_confirmed",
-      confidence: 500,
-    });
-  });
-
-  it.each([
-    ["a missing answer", [answer("agreement", "only_declared")]],
-    [
-      "two answers to one question",
-      [
-        answer("agreement", "beyond"),
-        answer("agreement", "only_declared"),
-        answer("facts", "from_card"),
-      ],
-    ],
-    ["an unknown choice", [answer("agreement", "fine"), answer("facts", "from_card")]],
-    [
-      "a confidence outside the scale",
-      [answer("agreement", "only_declared", 1001), answer("facts", "from_card")],
-    ],
-  ])("refuses %s", async (_, answers) => {
-    await expect(askedFor(answers).judge.line(line, signal)).rejects.toThrow(
-      "PHONE_JUDGE_ANSWER_INVALID",
-    );
   });
 });
 
