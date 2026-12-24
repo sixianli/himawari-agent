@@ -5,6 +5,7 @@ import {
   fixedTimeZone,
   NO_FILE_CHANGES,
   NO_MEMORY_CHANGES,
+  NO_SKILL_CHANGES,
   type PayloadRecord,
 } from "@himawari-agent/application";
 import { createAgentId, createOwnerId, createThreadId } from "@himawari-agent/domain";
@@ -147,16 +148,19 @@ function remove(...rounds: readonly number[]) {
       messageIds,
       memories: NO_MEMORY_CHANGES,
       files: NO_FILE_CHANGES,
+      skills: NO_SKILL_CHANGES,
     });
     bundles.set(deletionId, bundle);
     store.trash({
       ...SCOPE,
       memories: NO_MEMORY_CHANGES,
       files: NO_FILE_CHANGES,
+      skills: NO_SKILL_CHANGES,
       messageIds,
       deletionId,
       digest,
       bundle: sealed(`bundle-${deletionId}`, bundle),
+      skillEvidence: [],
       emptyPayload: sealed("deleted-content", ""),
       requestedAt: NOW,
       purgeAt: "2026-12-29T03:00:00.000Z",
@@ -178,6 +182,7 @@ function putBack(deletionId: string) {
       ...SCOPE,
       deletionId,
       bundle,
+      skillEvidence: [],
       authority: AUTHORITY,
       settledAt: NOW,
     }),

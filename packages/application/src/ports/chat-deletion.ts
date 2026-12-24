@@ -8,6 +8,7 @@ import type {
   MemoryDeletionEvidence,
   MemoryDeletionPlan,
 } from "../services/chat-deletion-memories.js";
+import type { SkillDeletionPlan, SkillVersionEvidence } from "../services/chat-deletion-skills.js";
 import type { PayloadRecord } from "./observability.js";
 
 export const CHAT_DELETION_ERROR_CODES = Object.freeze({
@@ -86,11 +87,17 @@ export interface ChatDeletionEvidence {
   readonly memories: readonly MemoryDeletionEvidence[];
   readonly files: readonly FileVersionEvidence[];
   readonly standing: readonly { readonly threadId: string; readonly matter: string }[];
+  readonly skills: readonly SkillVersionEvidence[];
 }
 
 export interface CollectRoundsInput extends ChatDeletionSelection {
   readonly memories: MemoryDeletionPlan;
   readonly files: FileDeletionPlan;
+  readonly skills: SkillDeletionPlan;
+}
+
+export interface RewrittenSkillEvidence extends SkillVersionEvidence {
+  readonly payload: PayloadRecord;
 }
 
 export interface CollectedRounds {
@@ -109,6 +116,7 @@ export interface TrashRoundsInput extends CollectRoundsInput {
   readonly digest: string;
   readonly bundle: PayloadRecord;
   readonly emptyPayload: PayloadRecord;
+  readonly skillEvidence: readonly RewrittenSkillEvidence[];
   readonly requestedAt: string;
   readonly purgeAt: string;
 }
@@ -134,6 +142,9 @@ export interface ChatDeletionFileMove {
 export interface ChatDeletionStorePort {
   rounds(input: ChatDeletionScope & { readonly until: string }): Promise<readonly ChatRoundStart[]>;
   evidence(input: ChatDeletionSelection): Promise<ChatDeletionEvidence>;
+  skillEvidence(
+    input: ChatDeletionScope & { readonly since: string | null },
+  ): Promise<readonly SkillVersionEvidence[]>;
   possibleCopies(input: ChatDeletionSelection): Promise<readonly string[]>;
   collect(input: CollectRoundsInput): Promise<CollectedRounds>;
   trash(input: TrashRoundsInput): Promise<ChatDeletionRecord>;
@@ -142,6 +153,7 @@ export interface ChatDeletionStorePort {
       readonly deletionId: string;
       readonly authority: ProductAuthorityFence;
       readonly bundle: string;
+      readonly skillEvidence: readonly RewrittenSkillEvidence[];
       readonly settledAt: string;
     },
   ): Promise<ChatDeletionRecord>;

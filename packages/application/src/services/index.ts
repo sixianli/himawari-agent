@@ -16,6 +16,7 @@ export * from "./carried-run-authority.js";
 export * from "./chat-deletion-copies.js";
 export * from "./chat-deletion-files.js";
 export * from "./chat-deletion-memories.js";
+export * from "./chat-deletion-skills.js";
 export * from "./context-formation-service.js";
 export * from "./context-projection-service.js";
 export * from "./daily-review.js";

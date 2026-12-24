@@ -2,6 +2,7 @@ import type {
   ChatDeletionScope,
   ChatDeletionSelection,
   CollectRoundsInput,
+  RewrittenSkillEvidence,
   TrashRoundsInput,
 } from "@himawari-agent/application";
 import type { ProductAuthorityFence } from "@himawari-agent/domain";
@@ -52,6 +53,10 @@ export class SqliteChatDeletionOperations {
         return store.evidence(payload as ChatDeletionSelection);
       case "chatDeletion.possibleCopies":
         return store.possibleCopies(payload as ChatDeletionSelection);
+      case "chatDeletion.skillEvidence":
+        return store.skillEvidence(
+          payload as ChatDeletionScope & { readonly since: string | null },
+        );
       case "chatDeletion.collect":
         return store.collect(payload as CollectRoundsInput);
       case "chatDeletion.trash":
@@ -63,6 +68,7 @@ export class SqliteChatDeletionOperations {
           payload as Chosen & {
             readonly authority: ProductAuthorityFence;
             readonly bundle: string;
+            readonly skillEvidence: readonly RewrittenSkillEvidence[];
             readonly settledAt: string;
           },
         );
