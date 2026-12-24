@@ -1,6 +1,4 @@
 {
-  "model": "typesafe-ai/jev",
-  "url": "https://ai-gateway.vercel.sh/v1/decisions",
   "handOff": {
     "instructions": "The owner is on a voice call with a personal assistant. 'heard' is a speech recognizer's transcript of one thing the owner just said and may contain wrong characters. The voice front can only chat. Everything that needs the owner's data, a fact to look up, or something done, changed, sent, scheduled, recorded or remembered must be handed over to the assistant's brain. Decide whether this utterance has to be handed over.",
     "choices": ["hand_over", "only_chat"]

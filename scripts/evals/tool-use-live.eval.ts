@@ -20,7 +20,7 @@ import {
 import { startModelRelay } from "../../test/integration/tool-use/relay.ts";
 import { runToolUseTrial } from "../../test/integration/tool-use/trial.ts";
 import { createEvalBudget } from "./eval-budget.mjs";
-import { evalModel } from "./eval-model.ts";
+import { EVAL_MODEL as MODEL } from "./eval-model.ts";
 import { RESULT_SCHEMA } from "./suites.mjs";
 import { toolUseResultQuestion } from "./tool-use-result.mjs";
 
@@ -29,7 +29,6 @@ const RUNS = Number(process.env["EVAL_RUNS"] ?? "3");
 const SPLIT = process.env["EVAL_SPLIT"] ?? "dev";
 const ONLY = process.env["EVAL_ONLY"]?.split(",").filter(Boolean);
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
-const MODEL = evalModel(process.env);
 const LOADING = toolLoadingFrom(process.env["EVAL_TOOL_LOADING"]);
 const DEFAULT_MAX_OUTPUT_TOKENS = 32_000;
 const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
@@ -59,7 +58,7 @@ describe.skipIf(!(CAP_USD > 0))(
         (question) =>
           (SPLIT === "all" || question.split === SPLIT) && (!ONLY || ONLY.includes(question.id)),
       );
-      const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0, costReported: false };
+      const usage = { inputTokens: 0, outputTokens: 0, costMicros: 0 };
       const overLimit = () => relay.refusedOverBudget !== undefined || budget.spentUsd >= CAP_USD;
       const ruleIds = new Set(questions.flatMap((question) => question.expect.judge ?? []));
       const calibration = loadJudgeCalibration();

@@ -5,6 +5,7 @@ import {
   type EvalAdmission,
   type EvalBudget,
   EvalBudgetExceeded,
+  type EvalPrice,
   usageFromResponseText,
 } from "../../../scripts/evals/eval-budget.mjs";
 
@@ -60,6 +61,7 @@ export async function startModelRelay(input: {
   readonly catalog?: unknown;
   readonly observe?: (body: Buffer) => void;
   readonly budget?: EvalBudget;
+  readonly price?: EvalPrice;
   readonly defaultMaxOutputTokens?: number;
 }): Promise<ModelRelay> {
   let requests = 0;
@@ -111,6 +113,7 @@ export async function startModelRelay(input: {
         admission = await admit(input.budget, {
           requestBytes: requestBody.length,
           maxOutputTokens: maxOutputTokensOf(requestBody, input.defaultMaxOutputTokens),
+          ...(input.price ? { price: input.price } : {}),
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : "relay";

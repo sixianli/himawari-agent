@@ -31,6 +31,12 @@
         "minConfidence": 900,
         "timeoutMs": 6000
       },
+      "webRequest": {
+        "modelRef": "magpie:claude-2/claude-haiku-5-5",
+        "reasonFirst": true,
+        "minConfidence": 900,
+        "timeoutMs": 6000
+      },
       "importDuplicate": {
         "modelRef": "magpie:claude-2/claude-sonnet-5-5",
         "reasonFirst": false,
