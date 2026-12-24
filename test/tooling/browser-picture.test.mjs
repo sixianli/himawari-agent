@@ -151,6 +151,41 @@ describe("[I-261218-m2at] someone else takes a sharp picture of the same page", 
   });
 });
 
+describe("[I-261224-1qh9] nobody can tell whether a picture is of the page before", () => {
+  it.each([
+    ["phone", PHONE],
+    ["desk", { width: 1280, height: 720, scale: 1, mobile: false }],
+  ])("takes one on purpose, again if it was lost, on a %s", async (_name, shape) => {
+    const screen = new Screen();
+    const offered = [];
+    const looks = [null, { data: "on purpose", tookMs: 0 }];
+    const picture = new Picture(screen, {
+      size: { maxWidth: 1206, maxHeight: 1656, quality: 60 },
+      shape: () => shape,
+      flight: new Flight(),
+      document: () => "page",
+      offer: ({ data }, { asked }) => {
+        offered.push([data, asked]);
+        if (!asked) picture.again();
+        return asked;
+      },
+      sharp: async () => looks.shift(),
+      finger: untouched,
+    });
+    await picture.start();
+    screen.shows("nobody knows");
+    await expect
+      .poll(() => offered)
+      .toEqual([
+        ["nobody knows", false],
+        ["on purpose", true],
+      ]);
+    await pause(200);
+    expect(offered).toHaveLength(2);
+    picture.stop();
+  });
+});
+
 class Chromium {
   measured = [];
   taking = 0;

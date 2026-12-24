@@ -323,15 +323,23 @@
         "next-6-her-about",
         "next-10-her-name",
         "next-10-her-model",
-        "next-10-her-model-refused"
+        "next-10-her-model-refused",
+        "next-22-her-model-automatic",
+        "next-22-her-model-refused-list",
+        "next-22-her-model-jobs",
+        "next-22-her-model-jobs-unexamined",
+        "next-22-her-model-job"
       ],
-      "checks": "Himawari 页列出照片和文件、定时提醒、个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于，评测、隐私、设置、后台办事和旧组名都不再出现；Himawari 页和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页把供应商拒绝的模型放进底部“暂时用不了”分组，写原因和“去处理”，点开看到供应商原话和“现在再查一次”，全部正常时没有这一组；各页在最大字号下能滑到最后一行（改名字、换模型等操作还没测）",
+      "checks": "Himawari 页列出照片和文件、定时提醒、个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于，评测、隐私、设置、后台办事和旧组名都不再出现；Himawari 页和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页点一下就换模型、不用按完成，推理强度只列这个模型有的档位、换到没有这一档的模型用最接近的一档、不能设的写“这个模型不能设”，按模型名或供应商名能搜到、搜不到会说没有找到，供应商拒绝的模型收成一行“暂时用不了”、点开看到原因和供应商原话、全部正常时没有这一行；选了“自动”时写出现在用的是谁，“哪种活用哪个模型”里只有考过的活带成绩、能点开看每个模型答对几道，没考过的不带；各页在最大字号下能滑到最后一行（改名字还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsItsEntriesAndNoOldOnes",
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt",
-        "HimawariUITests/SettingsPagesTests/testRefusedModelsSitInTheirOwnGroupWithTheReasonAndOpenTheProvidersWords",
+        "HimawariUITests/SettingsPagesTests/testOneTapOnAModelPutsItToUseAndTheStrengthFollowsWhatThatModelHas",
+        "HimawariUITests/SettingsPagesTests/testSearchFindsModelsByNameOrProviderAndSaysWhenNothingMatches",
+        "HimawariUITests/SettingsPagesTests/testRefusedModelsAreOneRowThatOpensTheirReasonAndTheProvidersWords",
+        "HimawariUITests/SettingsPagesTests/testAutomaticNamesTheModelInUseAndOnlyExaminedJobsShowAScore",
         "HimawariUITests/SettingsPagesTests/testTheAboutPageListsWhatChangedEachDayInPlainWords",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]

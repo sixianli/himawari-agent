@@ -14,7 +14,8 @@ import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-r
 const REPOSITORY = path.resolve(import.meta.dirname, "../..");
 const ASK = path.join(REPOSITORY, "scripts/operations/browser-walk/ask.mjs");
 const SAID = "打开水果网站";
-const PLAN_MODEL = "claude-2/sunflower";
+const PLAN_MODEL = "opencode-go/sunflower";
+const JUDGE = "jev/seed";
 const REAL_KEY = "the-real-key";
 const LIMITS = {
   maxOutputBytes: 8_388_608,
@@ -53,7 +54,10 @@ const listen = (server: Server) =>
   );
 
 function stream(response: ServerResponse, delta: object, finish: string) {
-  response.writeHead(200, { "content-type": "text/event-stream", "x-magpie-provider": "claude-2" });
+  response.writeHead(200, {
+    "content-type": "text/event-stream",
+    "x-magpie-provider": "opencode-go",
+  });
   const chunk = (choice: object) =>
     response.write(
       `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: PLAN_MODEL, choices: [{ index: 0, ...choice }] })}\n\n`,
@@ -86,12 +90,28 @@ async function answerAsMagpie(request: IncomingMessage, response: ServerResponse
     stream?: boolean;
     messages: { role: string; content: unknown }[];
     tools?: { function: { name: string } }[];
-    response_format?: object;
   };
   asked.push({ model: body.model, key: request.headers.authorization, body });
   if (refusal) {
     response.writeHead(refusal.status, { "content-type": "application/json" });
     response.end(JSON.stringify({ error: { message: refusal.message } }));
+    return;
+  }
+  if (request.url === "/v1/systemone") {
+    response.writeHead(200, { "content-type": "application/json", "x-magpie-provider": "jev" });
+    response.end(
+      JSON.stringify({
+        answers: {
+          judgment: {
+            type: "choice",
+            choice: "clean",
+            confidence: 0.97,
+            probabilities: { clean: 0.97, carries: 0.03 },
+          },
+        },
+        usage: { input_tokens: 40, output_tokens: 12 },
+      }),
+    );
     return;
   }
   if (!body.stream) {
@@ -103,12 +123,6 @@ async function answerAsMagpie(request: IncomingMessage, response: ServerResponse
     );
     return;
   }
-  if (body.response_format)
-    return stream(
-      response,
-      { content: JSON.stringify({ choice: "clean", confidence: 97 }) },
-      "stop",
-    );
   const opened = body.messages.some(({ role }) => role === "tool");
   if (!opened && body.tools?.some((tool) => tool.function.name === "browser"))
     return stream(
@@ -184,8 +198,7 @@ async function liveConfiguration() {
       browser: LIMITS,
       judgments: {
         outboundContent: {
-          modelRef: `magpie:${PLAN_MODEL}`,
-          reasonFirst: false,
+          modelRef: `magpie:${JUDGE}`,
           minConfidence: 800,
           timeoutMs: 5_000,
         },
@@ -299,9 +312,9 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
         answer: expect.stringContaining("水果网站打开了"),
         verdict: { rightSite: true },
       });
-      expect(new Set(asked.map(({ model }) => model))).toEqual(new Set([PLAN_MODEL]));
+      expect(new Set(asked.map(({ model }) => model))).toEqual(new Set([PLAN_MODEL, JUDGE]));
       expect(new Set(asked.map(({ key }) => key))).toEqual(new Set([`Bearer ${REAL_KEY}`]));
-      expect(asked.some(({ body }) => "response_format" in body)).toBe(true);
+      expect(asked.some(({ body }) => "questions" in body)).toBe(true);
       const judged = JSON.stringify(asked.at(-1)?.body);
       expect(judged).toContain("水果网站打开了");
       expect(judged).toContain(details.asked[0].picture);
@@ -387,7 +400,7 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
     const relay = await planRelay({
       upstream: magpieUrl,
       key: REAL_KEY,
-      planProviders: ["claude-2"],
+      planProviders: ["opencode-go"],
       maximumRequests: 1,
       accepts: (header: string | undefined) => header === "Bearer walk",
     });
