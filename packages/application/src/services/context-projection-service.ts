@@ -49,6 +49,7 @@ import {
   sameClassification,
 } from "./model-visibility.js";
 import type { RunEnding } from "./run-ending-words.js";
+import { ownerMessageIdsIn } from "./run-execution-input-service.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
 
 const REPLY_TAG = /^<reply to="([A-Za-z0-9_.:-]+)"\/>\n?/;
@@ -88,7 +89,7 @@ export interface ContextProjectionServiceDependencies {
   readonly agentId: AgentId;
   readonly threads: Pick<
     ThreadRepositoryPort,
-    "readCommittedMessagesByIds" | "readRuntimeHistoryBefore"
+    "readCommittedMessagesByIds" | "readFoldedOwnerMessages" | "readRuntimeHistoryBefore"
   >;
   readonly checkpoints: Pick<RunCheckpointStore, "read">;
   readonly payloads: Pick<PayloadStorePort, "get">;
@@ -189,7 +190,23 @@ export class ContextProjectionService implements RuntimeProjectionPort {
   }
 
   async captureHistory(input: Parameters<RuntimeHistoryService["save"]>[0]) {
-    return this.#history.save(input);
+    const joined = await this.#runsJoinedInto(input);
+    return this.#history.save(
+      joined.length === 0
+        ? input
+        : { ...input, coveredRunIds: [...(input.coveredRunIds ?? []), ...joined] },
+    );
+  }
+
+  async #runsJoinedInto({
+    runId,
+    messages,
+  }: Parameters<RuntimeHistoryService["save"]>[0]): Promise<readonly RunId[]> {
+    const said = ownerMessageIdsIn(messages);
+    if (said.size === 0) return [];
+    const { ownerId, agentId, threads } = this.#dependencies;
+    const folded = await threads.readFoldedOwnerMessages({ ownerId, agentId, runId });
+    return folded.flatMap((message) => (said.has(message.messageId) ? [message.runId] : []));
   }
 
   async loadHistory(...input: Parameters<RuntimeHistoryService["load"]>) {

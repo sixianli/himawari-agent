@@ -81,6 +81,7 @@ function createFixture(
     readCommittedMessagesByIds: async (query: {
       readonly messageIds: readonly ProductThreadMessage["id"][];
     }) => messages.filter((message) => query.messageIds.includes(message.id)),
+    readFoldedOwnerMessages: async () => [],
     readRuntimeHistoryBefore: async () => undefined,
   };
   const checkpoints = {

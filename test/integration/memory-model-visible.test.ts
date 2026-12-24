@@ -202,6 +202,7 @@ async function formedRun(
     agentId: AGENT_ID,
     threads: {
       readCommittedMessagesByIds: async () => [],
+      readFoldedOwnerMessages: async () => [],
       readRuntimeHistoryBefore: async () => undefined,
     },
     checkpoints: { read: async () => undefined },
