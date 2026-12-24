@@ -1,6 +1,7 @@
 import type { OwnerTimeZoneReader } from "@himawari-agent/application";
 import {
   type DataClassification,
+  type HealthFallbackDay,
   highestClassification,
   isModelVisible,
   type PairedDevice,
@@ -48,6 +49,12 @@ import {
   TOOL_RESULT_DEVICE_ACTION_UNKNOWN,
   TOOL_RESULT_DEVICE_ACTION_UNSUPPORTED,
   TOOL_RESULT_DEVICE_ACTION_WAITING_OWNER,
+  TOOL_RESULT_HEALTH_FALLBACK,
+  TOOL_RESULT_HEALTH_NO_FALLBACK,
+  TOOL_RESULT_HEALTH_SWITCHED_OFF,
+  TOOL_RESULT_HEALTH_UNREADABLE_FAILED,
+  TOOL_RESULT_HEALTH_UNREADABLE_LOCKED,
+  TOOL_RESULT_HEALTH_UNREADABLE_OFFLINE,
   TOOL_RESULT_PERCEPTION_READ_EMPTY,
   TOOL_RESULT_PERCEPTION_READ_HIDDEN,
   TOOL_RESULT_PERCEPTION_READ_INVALID,
@@ -73,6 +80,7 @@ const LOCAL_TIME = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/u;
 const DAY_MS = 86_400_000;
 const SCAN_PAGE = 500;
 const LOOK_BACK_DAYS = 7;
+const DAY_LENGTH = "2026-01-01".length;
 
 export const DEVICE_ACTION_STATES = [
   "queued",
@@ -155,6 +163,7 @@ export interface DeviceActionDefinition {
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly usage?: string;
   readonly readsSense?: PerceptionSense;
+  readonly answersWithoutDevice?: boolean;
 }
 
 export interface DeviceActionRequest {
@@ -173,7 +182,10 @@ export interface DeviceActionOutcome {
 
 export interface ProductionPerceptionToolsOptions {
   readonly scope: PerceptionScope;
-  readonly store: Pick<PerceptionStorePort, "listRecordsBetween">;
+  readonly store: Pick<
+    PerceptionStorePort,
+    "listRecordsBetween" | "readHealthFallback" | "readSettings"
+  >;
   readonly devices: (scope: PerceptionScope) => Promise<readonly PairedDevice[]>;
   readonly readText: (contentRef: string) => Promise<string | undefined>;
   readonly configuration: () => PerceptionConfiguration;
@@ -591,9 +603,15 @@ export class ProductionPerceptionTools {
       action: definition,
       arguments: parameters as Readonly<Record<string, unknown>>,
     };
+    if (definition.readsSense !== undefined && definition.answersWithoutDevice) {
+      const { disabledSenses } = await this.#options.store.readSettings(this.#options.scope);
+      if (disabledSenses.includes(definition.readsSense)) return healthSwitchedOff(target.id);
+    }
     const outcome = await this.#options.perform(request);
     if (outcome.state === "succeeded" && definition.readsSense !== undefined)
       await this.#used(invocation, [definition.readsSense]);
+    if (definition.answersWithoutDevice && FALLBACK_STATES.includes(outcome.state))
+      return this.#healthFallback(request, outcome);
     return {
       value: {
         done: outcome.state === "succeeded",
@@ -605,6 +623,85 @@ export class ProductionPerceptionTools {
       },
     };
   }
+
+  async #healthFallback(
+    request: DeviceActionRequest,
+    outcome: DeviceActionOutcome,
+  ): Promise<PerceptionToolResult> {
+    const day = (value: unknown) => String(value).slice(0, DAY_LENGTH);
+    const { switchedOn, asOfMs, days } = await this.#options.store.readHealthFallback({
+      ...this.#options.scope,
+      fromDay: day(request.arguments["from"]),
+      toDay: day(request.arguments["to"]),
+    });
+    if (outcome.reason === HEALTH_SWITCHED_OFF || (outcome.state !== "failed" && !switchedOn))
+      return healthSwitchedOff(request.device.id);
+    const reason = unreadableReason(outcome);
+    const head = {
+      done: false,
+      state: "phone_unreadable",
+      device: request.device.id,
+      ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
+    };
+    if (asOfMs === null)
+      return {
+        value: { ...head, note: renderPrompt(TOOL_RESULT_HEALTH_NO_FALLBACK, { reason }) },
+      };
+    const kinds = request.arguments["kinds"];
+    const asked = Array.isArray(kinds) && kinds.length > 0 ? new Set<unknown>(kinds) : null;
+    const listed: HealthFallbackDay[] = [];
+    let characters = 0;
+    let truncated = false;
+    for (const entry of days) {
+      const figures = Object.fromEntries(
+        Object.entries(entry.figures).filter(([kind]) => asked === null || asked.has(kind)),
+      );
+      if (Object.keys(figures).length === 0) continue;
+      const shown = { day: entry.day, figures };
+      characters += JSON.stringify(shown).length;
+      if (listed.length > 0 && characters > this.#options.configuration().readMaximumCharacters) {
+        truncated = true;
+        break;
+      }
+      listed.push(shown);
+    }
+    if (listed.length > 0) await this.#used(request.invocation, ["body"]);
+    const asOf = localTimeText(new Date(asOfMs).toISOString(), this.#timeZone);
+    return {
+      value: {
+        ...head,
+        fallback: { asOf, days: listed, truncated },
+        note: renderPrompt(TOOL_RESULT_HEALTH_FALLBACK, { reason, asOf }),
+      },
+    };
+  }
+}
+
+const HEALTH_LOCKED = "HEALTH_LOCKED";
+const HEALTH_SWITCHED_OFF = "HEALTH_SWITCHED_OFF";
+const FALLBACK_STATES: readonly DeviceActionState[] = [
+  "queued",
+  "failed",
+  "result_unknown",
+  "expired",
+];
+
+function healthSwitchedOff(device: string): PerceptionToolResult {
+  return {
+    value: {
+      done: false,
+      state: "switched_off",
+      device,
+      note: TOOL_RESULT_HEALTH_SWITCHED_OFF.text,
+    },
+  };
+}
+
+function unreadableReason(outcome: DeviceActionOutcome): string {
+  if (outcome.state !== "failed") return TOOL_RESULT_HEALTH_UNREADABLE_OFFLINE.text;
+  return outcome.reason === HEALTH_LOCKED
+    ? TOOL_RESULT_HEALTH_UNREADABLE_LOCKED.text
+    : TOOL_RESULT_HEALTH_UNREADABLE_FAILED.text;
 }
 
 export function perceptionReadUnavailable(): { readonly errorCode: string; readonly note: string } {

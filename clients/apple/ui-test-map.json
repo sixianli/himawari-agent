@@ -60,6 +60,7 @@
         "HimawariUITests/ChatInputLayoutTests/testStopStaysWhileItWorksWhetherOrNotSomethingIsWritten",
         "HimawariUITests/ChatInputLayoutTests/testDictationCanBeDiscardedOrStoppedToEdit",
         "HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeTheWordsSitAboveTheButtons",
+        "HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeThePlaceAndTheFileInTheInputBarAreWideEnoughToRead",
         "HimawariUITests/ChatInputLayoutTests/testWhatWasWrittenIsStillThereAfterTheAppIsKilledAndGoneOnceSent"
       ]
     },
@@ -672,13 +673,19 @@
       ]
     },
     {
-      "feature": "感知：健康页每天一行、某一天的睡眠和活动、几天没读到睡眠的提示",
-      "scenes": ["19-senses-8-health", "19-senses-9-health-sleep-missing"],
-      "checks": "开关下面写最近一次读到哪天；“Himawari 知道的”每天一行，点开有入睡、步数、静息心率；每天都读到睡眠时不出提示，连着 3 天没读到时出“最近 3 天没读到睡眠”和“去 iPhone 设置”，那天点开没有睡眠一组（真去系统设置会跳出 App，演示里没法点）",
+      "feature": "感知：健康页当场从手机读，今天在最上面、以前每天一行，关掉后只剩备用的那份",
+      "scenes": ["19-senses-8-health", "19-senses-9-health-off"],
+      "checks": "开关下面写几点从这台 iPhone 读到；今天每种一行，没有数据的种类（体重）不出现，点步数有最近 7 天的柱状图和单位；以前的日子点开列出那天的几种；开关关着时没有任何健康数字，只剩“备用的那份 已停在几点”，点开能删，删前确认",
       "tests": [
-        "HimawariUITests/SensesPageTests/testTheHealthPageListsOneLinePerDayThatOpensItsSleepAndActivity",
-        "HimawariUITests/SensesPageTests/testTheHealthPageWarnsWhenNoSleepWasReadForDaysAndOffersSettings"
+        "HimawariUITests/SensesPageTests/testTheHealthPageShowsTodayFromThePhoneThenEarlierDaysAndOnlyKindsWithData",
+        "HimawariUITests/SensesPageTests/testTheCopyForWhenThePhoneCannotBeReadSaysHowOldItIsAndCanBeDeleted"
       ]
+    },
+    {
+      "feature": "感知：健康授权页，一次申请苹果允许读的全部种类",
+      "scenes": ["19-senses-11-health-system-prompt"],
+      "checks": "用真的系统授权页申请清单里的全部种类：系统把种类列出来，App 没有因为某个种类不许申请而退出",
+      "tests": ["HimawariUITests/SensesPageTests/testTheSystemAcceptsEveryKindInOnePermissionPage"]
     },
     {
       "feature": "感知：健康页“用在了哪里”列出读过健康数据的那几轮，点一行关掉设置、主对话滚到那一条",

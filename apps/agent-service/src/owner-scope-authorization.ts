@@ -85,6 +85,7 @@ export interface OwnerScopeCoveredStep {
 
 export interface OwnerScopeIntentExtras {
   readonly targets?: readonly { readonly type: string; readonly ref: string }[];
+  readonly disclosure?: "same_owner";
   readonly display?: () => Promise<ApprovalDisplayInput>;
   readonly step?: string;
   readonly covers?: readonly OwnerScopeCoveredStep[];
@@ -449,7 +450,10 @@ export class OwnerScopeAuthorization {
       readonly invocation: RuntimeToolInvocation;
       readonly row: ToolActionRow;
       readonly source: RunExecutionSource;
-      readonly extras: Pick<OwnerScopeIntentExtras, "targets" | "covers" | "handOver">;
+      readonly extras: Pick<
+        OwnerScopeIntentExtras,
+        "targets" | "covers" | "handOver" | "disclosure"
+      >;
       readonly id: string;
       readonly now: string;
       readonly expiresAt: string;
@@ -491,7 +495,7 @@ export class OwnerScopeAuthorization {
       requestedAt: now,
       expiresAt,
       actionKind: row.actionKind,
-      disclosure: row.disclosure,
+      disclosure: extras.disclosure ?? row.disclosure,
       recipients: [],
       credentialOrAccessChange: false,
       modelClassification: {

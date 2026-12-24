@@ -54,10 +54,6 @@ enum SenseLines {
         case "location.region":
             let place = record.value("regionId") ?? L.text("row.place")
             return L.format(record.value("transition") == "exit" ? "row.left" : "row.entered", place)
-        case "health.day":
-            return healthDay(record)
-        case "health.sample":
-            return L.format("row.workout", duration((record.number("value") ?? 0) * 60))
         case "photo.asset":
             return L.text("row.photo")
         case "photo.screenshot":
@@ -67,15 +63,6 @@ enum SenseLines {
         default:
             return record.text ?? record.type
         }
-    }
-
-    static func healthDay(_ record: PerceptionRecordView) -> String {
-        let whole = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0))
-        var parts: [String] = []
-        if let asleep = record.number("asleepMinutes") { parts.append(L.format("row.sleep", duration(asleep * 60))) }
-        if let steps = record.number("steps") { parts.append(L.format("row.steps", steps.formatted(whole))) }
-        if let resting = record.number("restingHeartRate") { parts.append(L.format("row.restingHeartRate", resting.formatted(whole))) }
-        return parts.joined(separator: " · ")
     }
 
     static func duration(_ seconds: Double) -> String {
