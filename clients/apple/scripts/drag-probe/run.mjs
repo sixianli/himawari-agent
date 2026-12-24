@@ -1,13 +1,17 @@
 import { execFileSync, spawn } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { setTimeout as wait } from "node:timers/promises";
 
 const [out] = process.argv.slice(2);
 const here = new URL(".", import.meta.url).pathname;
 const repo = `${here}../../../..`;
-const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const chrome =
+  process.env.PROBE_CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-const probe = `${out}/probe`;
+const profile = mkdtempSync(`${tmpdir()}/drag-profile-`);
+const probe = `${profile}-probe`;
 execFileSync("swiftc", ["-swift-version", "5", "-o", probe, `${here}main.swift`], {
   stdio: "inherit",
 });
@@ -26,17 +30,17 @@ const second = JSON.parse(readFileSync(`${folders[1]}/manifest.json`, "utf8"));
 delete second.key;
 writeFileSync(`${folders[1]}/manifest.json`, JSON.stringify(second));
 
-const port = 9333;
+const port = 9444;
 const browser = spawn(
   chrome,
   [
-    `--user-data-dir=${out}/profile`,
+    `--user-data-dir=${profile}`,
     `--remote-debugging-port=${port}`,
     "--no-first-run",
     "--no-default-browser-check",
     "--window-position=0,40",
     "--window-size=620,680",
-    "chrome://extensions",
+    "about:blank",
   ],
   { stdio: "ignore" },
 );
@@ -46,9 +50,8 @@ for (let tries = 0; tries < 60 && !target; tries += 1) {
   const list = await fetch(`http://127.0.0.1:${port}/json/list`)
     .then((r) => r.json())
     .catch(() => []);
-  target = list.find(
-    (entry) => entry.type === "page" && entry.url.startsWith("chrome://extensions"),
-  );
+  target = list.find((entry) => entry.type === "page" && entry.url === "about:blank");
+  if (!target) console.log("TARGETS", JSON.stringify(list.map(({ type, url }) => [type, url])));
 }
 const socket = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((resolve) => socket.addEventListener("open", resolve));
@@ -64,6 +67,8 @@ const call = (method, params = {}) =>
     waiting.set(id, resolve);
     socket.send(JSON.stringify({ id, method, params }));
   });
+await call("Page.navigate", { url: "chrome://extensions/" });
+await wait(3000);
 const evaluate = async (expression) => {
   const { result } = await call("Runtime.evaluate", {
     expression,
@@ -121,5 +126,5 @@ console.log("VERDICT", JSON.stringify({ withoutSwitch, appKit, swiftUI }));
 shown.kill();
 browser.kill();
 rmSync(hidden, { recursive: true, force: true });
-rmSync(`${out}/profile`, { recursive: true, force: true });
+rmSync(profile, { recursive: true, force: true });
 process.exit(appKit > withoutSwitch ? 0 : 1);

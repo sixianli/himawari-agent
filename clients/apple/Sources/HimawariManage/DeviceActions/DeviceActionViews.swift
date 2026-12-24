@@ -178,7 +178,7 @@ enum ApprovalWords {
     }
 
     static func why(_ approval: PendingApproval) -> String {
-        approval.display?.askedBecause?.ruleText.map { L.format("approval.why.rule", $0) } ?? L.text("approval.why.noRule")
+        approval.display?.askedBecause.ruleText.map { L.format("approval.why.rule", $0) } ?? L.text("approval.why.noRule")
     }
 
     static func from(_ origin: PendingApproval.Origin) -> String {
