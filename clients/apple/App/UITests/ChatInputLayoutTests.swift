@@ -131,22 +131,25 @@ final class ChatInputLayoutTests: XCTestCase {
     }
 
     func testAtTheLargestTextSizeThePlaceAndTheFileInTheInputBarAreWideEnoughToRead() {
-        let words = [SourceText.zh(module, "place.title"), "大阪行程.txt"]
+        let names = [SourceText.zh(module, "chat.attachment.photo"), SourceText.zh(module, "place.title"), "大阪行程.txt"]
         for largest in [false, true] {
             let app = largest ? DemoApp.launch("next-21-composer-full", textSize: DemoApp.largestText) : DemoApp.launch("next-21-composer-full")
             let bar = element("chat.composer", in: app)
             XCTAssertTrue(bar.waitForExistence(timeout: 10), "the chat has no input bar")
             if largest { attachScreenshot("composer-full-largest-text", app: app) }
-            for word in words {
-                let name = bar.staticTexts[word].firstMatch
-                XCTAssertTrue(name.waitForExistence(timeout: 5), "\(word) is not in the input bar")
+            let shown = bar.descendants(matching: .any).matching(identifier: "chat.composer.attachment").allElementsBoundByIndex
+            XCTAssertEqual(shown.count, names.count, "the input bar does not read out each attachment as one thing")
+            for (attachment, name) in zip(shown, names) {
+                let frame = attachment.frame
+                XCTAssertTrue(attachment.label.hasPrefix(name) && attachment.label != name, "\(name) is read out as \(attachment.label)")
+                XCTAssertTrue(frame.minY >= bar.frame.minY - slack && frame.maxY <= bar.frame.maxY + slack, "\(name) at \(frame) sticks out of the input bar at \(bar.frame)")
+            }
+            for (attachment, name) in zip(shown, names).dropFirst() {
                 if largest {
-                    XCTAssertGreaterThan(name.frame.width, 3 * touch, "\(word) is squeezed into \(name.frame.width) points at the largest text size")
+                    XCTAssertGreaterThan(attachment.frame.width, 3 * touch, "\(name) is squeezed into \(attachment.frame.width) points at the largest text size")
                 } else {
-                    XCTAssertLessThan(name.frame.width, 2 * touch, "\(word) no longer sits in a small tile at the usual text size")
+                    XCTAssertLessThan(attachment.frame.width, 2 * touch, "\(name) no longer sits in a small tile at the usual text size")
                 }
-                XCTAssertGreaterThanOrEqual(name.frame.minY, bar.frame.minY - slack, "\(word) sticks out above the input bar")
-                XCTAssertLessThanOrEqual(name.frame.maxY, bar.frame.maxY + slack, "\(word) sticks out below the input bar")
             }
             app.terminate()
         }

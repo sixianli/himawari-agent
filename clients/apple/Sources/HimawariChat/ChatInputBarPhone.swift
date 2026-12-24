@@ -145,11 +145,15 @@ struct ComposerAttachments: View {
         let quality = Self.previewQuality
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: DesignTokens.Chat.inputTileGap) {
-                ForEach(attachments) { attachment in
-                    SentAttachmentTile(attachment: attachment.asSent, side: side, rowWidth: rowWidth)
+                ForEach(Array(attachments.enumerated()), id: \.element.id) { index, attachment in
+                    let shown = attachment.asSent
+                    SentAttachmentTile(attachment: shown, side: side, rowWidth: rowWidth)
                         .lineLimit(Self.nameLines)
                         .truncationMode(.middle)
                         .allowsHitTesting(false)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(shown.spoken(at: index, of: attachments.count)))
+                        .accessibilityIdentifier("chat.composer.attachment")
                         .overlay(alignment: .topTrailing) { removeButton(attachment) }
                 }
             }
