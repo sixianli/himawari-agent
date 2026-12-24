@@ -95,7 +95,7 @@ private struct ExtensionChip: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.hmFill, in: .rect(cornerRadius: DesignTokens.Mac.guideChipRadius, style: .continuous))
         .contentShape(.rect(cornerRadius: DesignTokens.Mac.guideChipRadius, style: .continuous))
-        .onDrag { NSItemProvider(object: folder as NSURL) }
+        .overlay { FolderDragSource(folder: folder).accessibilityHidden(true) }
         .accessibilityElement(children: .combine)
         .accessibilityHint(L.text("guide.chrome.step2.detail"))
         .accessibilityIdentifier("guide.chrome.extension")

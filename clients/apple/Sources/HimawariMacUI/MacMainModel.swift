@@ -90,7 +90,7 @@ public final class MacMainModel {
             let waiting = app.actions?.waitingCount ?? 0
             return waiting > 0 ? .count(waiting) : nil
         case .her(.tasks):
-            let running = app.chat?.openMatterCount ?? 0
+            let running = app.chat?.runningRounds(in: mainThreadId) ?? 0
             return running > 0 ? .words(L.format("sidebar.tasks.running", running)) : nil
         case .her(.mailbox):
             return workspace?.mailboxPausedWords.map(MacBadge.words)
