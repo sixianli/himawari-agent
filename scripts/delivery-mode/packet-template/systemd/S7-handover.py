@@ -165,6 +165,26 @@ def generation_view(entries, request_id):
     return view
 
 
+def leaving_view(entries, generation):
+    supervisor = [(int(entry['__REALTIME_TIMESTAMP']) / 1e6, message) for entry, message in entries if message and message.get('component') == 'pair-supervisor']
+    retiring = next(((at, message) for at, message in supervisor if message.get('event') == 'pair.retiring' and message.get('current') == generation), None)
+    if retiring is None:
+        return None
+    asked_at, asked = retiring
+    own = [(at, message) for at, message in supervisor if at >= asked_at and message.get('generation') == asked.get('generation')]
+    left_at = next((at for at, message in own if message.get('event') == 'pair.retired'), None)
+    pids = {str(message.get('pid')) for _, message in own if message.get('event') == 'pair.child_stop_requested'}
+    said = [message for entry, message in entries if message and str(entry.get('_PID')) in pids]
+    closed = next((message for message in said if message.get('event') == 'http.closed'), None)
+    return {
+        'leftAfterMs': round((left_at - asked_at) * 1000) if left_at is not None else None,
+        'killed': any(message.get('event') == 'pair.retire_timeout' for _, message in own),
+        'settledForMs': next((message.get('waitMs') for message in said if message.get('event') == 'runs.handover_settling'), None),
+        'connections': {name: closed.get(name) for name in ('connections', 'requests', 'webSockets', 'chromeSockets', 'waitedMs', 'cut')} if closed else None,
+        'stuckSteps': [str(message.get('resource')) + ':' + str(message.get('phase')) for message in said if message.get('event') == 'service.stop_step_stuck'],
+    }
+
+
 def granted_leaving_seconds(entries, generation):
     return max((message['waitMs'] / 1000 for _, message in entries if message and message.get('component') == 'pair-supervisor' and message.get('event') == 'pair.retire_extended' and message.get('generation') != generation), default=0)
 
@@ -323,7 +343,7 @@ try:
     request('retire-current')
     live = wait_for(started, next_request, serving, 'TAKEOVER')
     ready_at = max(live['readyAt'].values())
-    orchestration['takeover'] = {'seconds': round(time.time() - retire_started, 3), 'oldReleaseAskedToLeaveToNewReadyMs': round((ready_at - live['retiringAt']) * 1000) if live['retiringAt'] else None, 'migrated': live['migrated']}
+    orchestration['takeover'] = {'seconds': round(time.time() - retire_started, 3), 'oldReleaseAskedToLeaveToNewReadyMs': round((ready_at - live['retiringAt']) * 1000) if live['retiringAt'] else None, 'migrated': live['migrated'], 'oldRelease': leaving_view(journal_since(started), live['generation'])}
     after = show()
     if after['MainPID'] != before['MainPID'] or after['InvocationID'] != before['InvocationID'] or after['ActiveState'] != 'active':
         fail('SUPERVISOR_CHANGED_DURING_HANDOVER')

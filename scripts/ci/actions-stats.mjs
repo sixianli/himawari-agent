@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+import { readAgain } from "./main-green.mjs";
 
 const execFileAsync = promisify(execFile);
 const SECOND = 1000;
@@ -681,13 +682,13 @@ function toCsv(rows) {
 }
 
 async function githubGet(endpoint) {
-  const { stdout } = await execFileAsync("gh", ["api", "-X", "GET", endpoint], {
-    maxBuffer: 256 * 1024 * 1024,
-  });
+  const { stdout } = await readAgain(() =>
+    execFileAsync("gh", ["api", "-X", "GET", endpoint], { maxBuffer: 256 * 1024 * 1024 }),
+  );
   return JSON.parse(stdout);
 }
 
-async function pool(items, size, worker) {
+export async function pool(items, size, worker) {
   const results = new Array(items.length);
   let next = 0;
   await Promise.all(
@@ -702,7 +703,7 @@ async function pool(items, size, worker) {
   return results;
 }
 
-async function listRuns(repo, from, to) {
+export async function listRuns(repo, from, to) {
   const range = `${new Date(from).toISOString()}..${new Date(to - 1).toISOString()}`;
   const first = await githubGet(`repos/${repo}/actions/runs?per_page=100&created=${range}`);
   if (first.total_count >= LIST_CAP && to - from > 60 * SECOND) {

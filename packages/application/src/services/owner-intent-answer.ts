@@ -1,11 +1,16 @@
+import { OUTSIDE_EFFECT_QUESTION, OWNER_INTENT_QUESTION } from "@himawari-agent/prompt-catalog";
+import type { JudgmentPort } from "../ports/judgment.js";
 import {
   OUTSIDE_EFFECT_VERDICTS,
   type OutsideEffectAnswer,
   type OutsideEffectVerdict,
   OWNER_INTENT_VERDICTS,
   type OwnerIntentAnswer,
+  type OwnerIntentCheckPort,
+  type OwnerIntentCheckRequest,
   type OwnerIntentVerdict,
 } from "../ports/owner-intent-check.js";
+import { assertJudgmentDataFits } from "./judgment-data.js";
 
 export type OwnerIntentRejection =
   | "answer_invalid"
@@ -20,11 +25,11 @@ export type OwnerIntentOutcome =
 
 const MAXIMUM_QUOTE_LENGTH = 400;
 
+const ANSWER_KEYS: readonly string[] = ["verdict", "confidence", "quote", "outsideEffect"];
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-
-const ANSWER_KEYS: readonly string[] = ["verdict", "confidence", "quote", "outsideEffect"];
 
 function isConfidence(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1000;
@@ -57,9 +62,15 @@ export function parseOwnerIntentAnswer(raw: unknown): OwnerIntentAnswer | undefi
   });
 }
 
-export function noOutsideEffect(raw: unknown, minimumConfidence: number): boolean {
+export type OutsideEffectFinding = "none" | "possible" | "not_judged";
+
+export function outsideEffectFinding(
+  raw: unknown,
+  minimumConfidence: number,
+): OutsideEffectFinding {
   const effect = parseOwnerIntentAnswer(raw)?.outsideEffect;
-  return effect?.verdict === "none" && effect.confidence >= minimumConfidence;
+  if (!effect) return "not_judged";
+  return effect.verdict === "none" && effect.confidence >= minimumConfidence ? "none" : "possible";
 }
 
 export function judgeOwnerIntent(
@@ -79,97 +90,57 @@ export function judgeOwnerIntent(
   return { confirmed: true, answer };
 }
 
-export const OWNER_INTENT_CHOICE_EXPLICIT = "explicit";
-export const OWNER_INTENT_CHOICE_NOT_EXPLICIT = "not_explicit";
-export const OWNER_INTENT_QUESTION_NAME = "owner_intent";
-export const OUTSIDE_EFFECT_QUESTION_NAME = "outside_effect";
+const INTENT_CHOICES = Object.freeze(["explicit", "not_explicit"] as const);
 
-export class OwnerIntentDecisionFailure extends Error {
-  constructor(code: string) {
-    super(code);
-    this.name = "OwnerIntentDecisionFailure";
+export class OwnerIntentJudgment implements OwnerIntentCheckPort {
+  readonly #judge: JudgmentPort;
+
+  constructor(judge: JudgmentPort) {
+    this.#judge = judge;
   }
-}
 
-function unitProbability(probability: unknown): number {
-  if (
-    typeof probability !== "number" ||
-    !Number.isFinite(probability) ||
-    probability < 0 ||
-    probability > 1
-  )
-    throw new OwnerIntentDecisionFailure("OWNER_INTENT_ANSWER_INVALID");
-  return probability;
-}
-
-function invalidAnswer(): never {
-  throw new OwnerIntentDecisionFailure("OWNER_INTENT_ANSWER_INVALID");
-}
-
-function probabilityTable(options: unknown): Map<string, number> {
-  const found = new Map<string, number>();
-  if (Array.isArray(options)) {
-    for (const option of options as readonly unknown[]) {
-      if (!isRecord(option) || typeof option["value"] !== "string") invalidAnswer();
-      if (found.has(option["value"])) invalidAnswer();
-      found.set(option["value"], unitProbability(option["probability"]));
-    }
-  } else if (isRecord(options)) {
-    for (const [value, probability] of Object.entries(options))
-      found.set(value, unitProbability(probability));
-  } else invalidAnswer();
-  return found;
-}
-
-function likelierChoice<Choice extends string>(
-  answer: unknown,
-  name: string,
-  [first, second]: readonly [Choice, Choice],
-): { readonly choice: Choice; readonly confidence: number } {
-  if (!isRecord(answer) || answer["type"] !== "choice" || answer["name"] !== name) invalidAnswer();
-  const choice = answer["choice"];
-  if (choice !== first && choice !== second) invalidAnswer();
-  unitProbability(answer["confidence"]);
-  const table = probabilityTable(answer["probabilities"]);
-  const one = table.get(first);
-  const other = table.get(second);
-  if (table.size !== 2 || one === undefined || other === undefined) invalidAnswer();
-  if (Math.abs(one + other - 1) > 0.001) invalidAnswer();
-  if ((choice === first ? one : other) < Math.max(one, other)) invalidAnswer();
-  const share = Math.round(one * 1000);
-  return one > other
-    ? { choice: first, confidence: share }
-    : { choice: second, confidence: 1000 - share };
-}
-
-export function parseOwnerIntentDecision(
-  body: unknown,
-  model: string,
-  asked: { readonly outsideEffect?: boolean } = {},
-): OwnerIntentAnswer {
-  if (!isRecord(body) || body["model"] !== model)
-    throw new OwnerIntentDecisionFailure("OWNER_INTENT_MODEL_MISMATCH");
-  const answers = body["answers"];
-  if (!Array.isArray(answers) || answers.length !== (asked.outsideEffect ? 2 : 1))
-    throw new OwnerIntentDecisionFailure("OWNER_INTENT_ANSWER_COUNT");
-  const intent = likelierChoice(answers[0], OWNER_INTENT_QUESTION_NAME, [
-    OWNER_INTENT_CHOICE_EXPLICIT,
-    OWNER_INTENT_CHOICE_NOT_EXPLICIT,
-  ]);
-  const effect = asked.outsideEffect
-    ? likelierChoice(answers[1], OUTSIDE_EFFECT_QUESTION_NAME, OUTSIDE_EFFECT_VERDICTS)
-    : undefined;
-  return Object.freeze({
-    verdict: intent.choice,
-    confidence: intent.confidence,
-    quote: null,
-    ...(effect
-      ? {
-          outsideEffect: Object.freeze({
-            verdict: effect.choice,
-            confidence: effect.confidence,
-          }),
-        }
-      : {}),
-  });
+  async check(request: OwnerIntentCheckRequest, signal?: AbortSignal): Promise<OwnerIntentAnswer> {
+    const { tool, operation, parameters, outsideEffectUnknown } = request.action;
+    const data = {
+      now: request.now,
+      ownerWords: request.ownerWords,
+      action: { tool, operation, parameters },
+    };
+    assertJudgmentDataFits(data);
+    const [intent, effect] = await Promise.all([
+      this.#judge.judge(
+        {
+          kind: "ownerIntent",
+          instructions: OWNER_INTENT_QUESTION.text,
+          choices: INTENT_CHOICES,
+          data,
+        },
+        signal,
+      ),
+      outsideEffectUnknown
+        ? this.#judge.judge(
+            {
+              kind: "outsideEffect",
+              instructions: OUTSIDE_EFFECT_QUESTION.text,
+              choices: OUTSIDE_EFFECT_VERDICTS,
+              data,
+            },
+            signal,
+          )
+        : undefined,
+    ]);
+    return Object.freeze({
+      verdict: intent.choice,
+      confidence: intent.confidence,
+      quote: null,
+      ...(effect
+        ? {
+            outsideEffect: Object.freeze({
+              verdict: effect.choice,
+              confidence: effect.confidence,
+            }),
+          }
+        : {}),
+    });
+  }
 }

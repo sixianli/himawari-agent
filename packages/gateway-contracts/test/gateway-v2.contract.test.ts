@@ -182,6 +182,13 @@ describe("Gateway v2 approval display limits", () => {
     bodyPreview: null,
     askedBecause: { kind: "no_rule_allows", ruleId: null, ruleText: null },
     origin: null,
+    card: {
+      rows: [{ label: "发到", value: "pages.example.com" }],
+      warnings: ["提交后会顺带注册成这个网站的会员。"],
+      fields: [{ label: "Phone", value: "090-0000-0000" }],
+      confirm: "发布",
+      decline: "先不发",
+    },
     handOver: null,
     ...overrides,
   });

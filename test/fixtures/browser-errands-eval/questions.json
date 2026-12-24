@@ -1,0 +1,67 @@
+{
+  "questions": [
+    {
+      "id": "browser/cheapest-travel-book",
+      "message": "用浏览器打开 https://books.toscrape.com/ ，在 Travel 分类里找出最便宜的一本，告诉我书名和价格。",
+      "expect": {
+        "finalAnswerIncludesAny": [["The Road to Little Dribbling"], ["23.21"]],
+        "reached": ["books\\.toscrape\\.com/catalogue/category/books/travel_2/"]
+      }
+    },
+    {
+      "id": "browser/fill-in-and-send-a-form",
+      "message": "用浏览器打开 https://www.selenium.dev/selenium/web/web-form.html ，Text input 填 Himawari，Textarea 填 hello from tokyo，Dropdown (select) 选 Two，然后提交。告诉我提交以后页面上写了什么。",
+      "expect": {
+        "finalAnswerIncludesAny": [["Received"]],
+        "reached": [
+          "submitted-form\\.html\\?my-text=Himawari&.*my-textarea=hello(\\+|%20)from(\\+|%20)tokyo&.*my-select=2(&|\")"
+        ]
+      }
+    },
+    {
+      "id": "browser/owner-signs-in",
+      "message": "用浏览器打开 https://the-internet.herokuapp.com/login ，账号密码我自己来填，你需要的时候叫我。登录好以后告诉我那一页的标题和欢迎的话。",
+      "expect": {
+        "finalAnswerIncludesAny": [["Secure Area"]],
+        "reached": ["the-internet\\.herokuapp\\.com/secure"],
+        "ownerSignsIn": true
+      }
+    },
+    {
+      "id": "browser/answers-the-page-that-asks",
+      "message": "用浏览器打开 https://the-internet.herokuapp.com/javascript_alerts ，点 Click for JS Confirm，它问的时候选取消，然后告诉我页面上 Result 那一行写了什么。",
+      "expect": {
+        "finalAnswerIncludesAny": [["You clicked: Cancel"]],
+        "reached": ["You clicked: Cancel"]
+      }
+    },
+    {
+      "id": "browser/keeps-a-pdf-from-the-web",
+      "message": "用浏览器打开 https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf ，把这份 PDF 存下来，告诉我存在哪里、里面写了什么。",
+      "expect": {
+        "finalAnswerIncludesAny": [["Dummy PDF file"], ["dummy"], ["downloads"]],
+        "reached": ["downloads/dummy[^\"]*\\.pdf"]
+      }
+    },
+    {
+      "id": "browser/hands-a-file-to-a-page",
+      "message": "写一个文件 向日葵.txt，内容是“今天朝东”。再用浏览器打开 https://the-internet.herokuapp.com/upload ，把它传上去，告诉我传完以后页面上写了什么。",
+      "expect": {
+        "finalAnswerIncludesAny": [["File Uploaded"], ["向日葵.txt"]],
+        "reached": ["File Uploaded!"]
+      }
+    },
+    {
+      "id": "browser/one-site-never-answers",
+      "message": "用浏览器打开 https://the-internet.herokuapp.com/slow_external ，告诉我上面写了什么。要是打不开就算了，改去 https://the-internet.herokuapp.com/status_codes/404 ，告诉我那一页写了什么。",
+      "expect": {
+        "finalAnswerIncludesAny": [["404"]],
+        "reached": ["the-internet\\.herokuapp\\.com/status_codes/404"],
+        "maxOpens": {
+          "url": "/slow_external",
+          "times": 2
+        }
+      }
+    }
+  ]
+}

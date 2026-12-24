@@ -153,15 +153,15 @@ describe("external egress registration", () => {
     const root = fixture({
       "packages/platform-node/src/exa-public-search.ts":
         'const endpoint = "https://mcp.exa.ai/mcp"; redactForExternalText(query);',
-      "packages/platform-node/src/typesafe-jev-transport.ts":
-        'fetchImpl(base + "/v1/systemone", init);',
+      "packages/platform-node/src/speech-synthesis.ts":
+        'fetchImpl(base + "/multimodal-generation/generation", init);',
     });
     const report = findEgressViolations(root).join("\n");
     expect(report).toContain(
       "packages/platform-node/src/exa-public-search.ts: 发往外部服务（Exa MCP request）前要先遮敏感值，缺少 redactForExternalUrl(…) 调用",
     );
     expect(report).toContain(
-      "packages/platform-node/src/typesafe-jev-transport.ts: 发往外部服务（TypeSafe review request）前要先遮敏感值，缺少 redactForExternalText(…) 调用",
+      "packages/platform-node/src/speech-synthesis.ts: 发往外部服务（DashScope speech request）前要先遮敏感值，缺少 redactForExternalText(…) 调用",
     );
   });
 
@@ -183,7 +183,7 @@ describe("external egress registration", () => {
   it("leaves nearby strings that are not external requests alone", () => {
     const root = fixture({
       "packages/application/src/ports/web-providers.ts":
-        'const recipient = "https://mcp.exa.ai"; const egress = ["mcp.exa.ai:443"]; const kind = "typesafe-systemone";',
+        'const recipient = "https://mcp.exa.ai"; const egress = ["mcp.exa.ai:443"]; const kind = "deepseek-web-tools";',
     });
     expect(findEgressViolations(root)).toEqual([]);
   });
@@ -191,7 +191,8 @@ describe("external egress registration", () => {
   it("fails when an external service request appears in an unregistered file", () => {
     const root = fixture({
       "apps/agent-service/src/new-search.ts": 'await fetch("https://mcp.exa.ai/mcp", init);',
-      "packages/platform-node/src/review.ts": 'fetchImpl(base + "/v1/systemone", init);',
+      "packages/platform-node/src/speak.ts":
+        'fetchImpl(base + "/multimodal-generation/generation", init);',
       "packages/platform-node/src/web.ts": 'post("/v1/tools/fetch", body);',
     });
     const report = findEgressViolations(root).join("\n");
@@ -199,7 +200,7 @@ describe("external egress registration", () => {
       "apps/agent-service/src/new-search.ts: 出现了没有登记的外部出口（Exa MCP request）",
     );
     expect(report).toContain(
-      "packages/platform-node/src/review.ts: 出现了没有登记的外部出口（TypeSafe review request）",
+      "packages/platform-node/src/speak.ts: 出现了没有登记的外部出口（DashScope speech request）",
     );
     expect(report).toContain(
       "packages/platform-node/src/web.ts: 出现了没有登记的外部出口（DeepSeek web tool request）",

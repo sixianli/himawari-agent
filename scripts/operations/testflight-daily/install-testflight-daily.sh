@@ -126,7 +126,7 @@ UNIT
 }
 write_units trigger "Start the daily TestFlight build" "*-*-* 05:30:00 Asia/Tokyo"
 write_units verify "Check that the daily TestFlight build finished and tell the owner if not" "*-*-* 07:50:00 Asia/Tokyo"
-write_units nightly "Start the nightly Mac app build" "*-*-* 00:30:00 Asia/Tokyo"
+write_units nightly "Start the whole iPhone suite and the Mac app build" "*-*-* 00:30:00 Asia/Tokyo"
 write_units audit "Start the nightly accessibility audit and scroll test" "*-*-* 02:45:00 Asia/Tokyo"
 install -m 0755 "$here/../heartbeat/himawari-outage-push.py" "$push_script_path"
 cat > "$push_service_path" <<UNIT

@@ -121,6 +121,7 @@ describe("browser tool in the owner's own computer", () => {
   it(
     "hands the screenshot to a model that can see images and only a note to one that cannot",
     async () => {
+      await openPublicly(call("call:shot-open", { action: "open", url: SITE }));
       const seen = await use(
         call("call:shot-image", { action: "screenshot" }, "model-with-images"),
       );
@@ -187,13 +188,19 @@ describe("browser tool in the owner's own computer", () => {
     async () => {
       await externalContent.mark(createRunId(RUN_ID), "browser_page");
       const before = computer.calls.length;
+      const opened = () =>
+        computer.calls
+          .slice(before)
+          .filter(({ stdin }) => JSON.parse(new TextDecoder().decode(stdin)).action === "open");
       const first = await openPublicly(call("call:public-open", { action: "open", url: SITE }));
       const other = await openPublicly(
         inThread(call("call:public-other", { action: "open", url: SITE }), "thread-other-task"),
       );
       expect(await pendingCount()).toBe(0);
-      expect(computer.calls.length).toBe(before + 2);
-      expect(computer.calls.at(-2)?.allowedDomains).toEqual([ANY_PUBLIC_SITE]);
+      expect(opened().map(({ allowedDomains }) => allowedDomains)).toEqual([
+        [ANY_PUBLIC_SITE],
+        [ANY_PUBLIC_SITE],
+      ]);
       expect(first).toMatchObject({
         profile: "public",
         session: sessionOf("thread-capability-invocation"),
@@ -238,14 +245,15 @@ describe("browser tool in the owner's own computer", () => {
     expect(JSON.stringify(descriptor)).toContain("owner 是云端电脑里专给用户用的浏览器");
   });
 
-  it("[ADR-0350] tells the model the public browser opens every public site, asks only for steps the user did not ask for, and hands a captcha over instead of passing it", () => {
+  it("[ADR-0383] tells the model the public browser opens every public site, asks with one full card only before steps with consequences, and hands a captcha over instead of passing it", () => {
     const descriptor = browserToolDescriptors().find(({ name }) => name === "browser");
     const text = descriptor && "description" in descriptor ? descriptor.description : "";
     const whole = JSON.stringify(descriptor);
     expect(text).toContain("能打开所有公网网站");
-    expect(text).toContain("用户明说要做、做完也不会花钱、发给别人或改到网站上东西的直接做");
-    expect(text).toContain("每次都会请用户同意，用户明说过、这个网站允许过也一样");
-    expect(text).toContain("最后付款、接受服务条款、注册账号由用户自己做");
+    expect(text).toContain("没有后果的（搜索、翻页、选日期、关弹窗、播放）直接做");
+    expect(text).toContain("用户点一次同意，就把 entries 填好、按 ref 指的按钮提交，中间不再问");
+    expect(text).toContain("最后付款、单独注册账号、单独接受服务条款由用户自己做");
+    expect(text).toContain("一张表有好几格时用 fill 一次填完");
     expect(text).not.toContain("点按钮、输入、按键时系统会先请用户同意");
     expect(text).toContain("公开浏览器碰到验证码");
     expect(text).toContain("web_search");

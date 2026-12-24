@@ -78,12 +78,14 @@ import {
   type DeviceGatewayAuditFailure,
   type DeviceNotificationHub,
   type DevicePresence,
+  type DeviceProgramPort,
   DevicePushService,
   DeviceSignInService,
   EnvelopePayloadProtector,
   FileSetupCodeSource,
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
+  type HttpGatewayClosedConnections,
   type HttpGatewayPayloadAdmissionPort,
   type HttpGatewayPayloadContentType,
   type HttpGatewayServerOptions,
@@ -163,7 +165,11 @@ import {
 import type { ProductionDeviceLateReads } from "./production-device-late-reads.js";
 import { PRODUCTION_FILES_OPERATIONS, ProductionFilesControl } from "./production-files-control.js";
 import { PRODUCTION_HOME_OPERATIONS, ProductionHomeControl } from "./production-home.js";
-import { inboxApprovalWaitMs, productionInbox } from "./production-inbox-composition.js";
+import {
+  inboxApprovalWaitMs,
+  makeWayAfter,
+  productionInbox,
+} from "./production-inbox-composition.js";
 import { type InboxRunRegistry, ProductionInboxDelivery } from "./production-inbox-delivery.js";
 import type { InboxDelivery } from "./production-inbox-worker.js";
 import { registerIncomingMailRoute } from "./production-incoming-mail-route.js";
@@ -271,6 +277,7 @@ import {
   ProductionTimerControl,
   type TimerReminders,
 } from "./production-timer-control.js";
+import { cancellingWithCards } from "./production-waiting-cards.js";
 import { WebPushPresence } from "./production-web-push.js";
 import {
   PRODUCTION_WEB_PUSH_OPERATIONS,
@@ -340,6 +347,7 @@ export interface ProductionHttpCompositionOptions {
   ) => Promise<void>;
   readonly onCommandAccepted?: (path: string) => void;
   readonly onSlowRequest?: (request: HttpGatewaySlowRequest) => void;
+  readonly onClosed?: (closed: HttpGatewayClosedConnections) => void;
   readonly onDeviceAuditFailed?: (failure: DeviceGatewayAuditFailure) => void;
   readonly onSearchIndexDiagnostic?: (event: Record<string, string>) => void;
   readonly deviceActions?: {
@@ -354,9 +362,15 @@ export interface ProductionHttpCompositionOptions {
   readonly vault?: VaultService;
   readonly browserTools?: Pick<
     ProductionBrowserTools,
-    "signedInSites" | "signOutSite" | "signInFromApp" | "ownerOnMac"
+    | "signedInSites"
+    | "signOutSite"
+    | "signInFromApp"
+    | "ownerOnMac"
+    | "noticeTrouble"
+    | "shownSession"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
+  readonly projectProgram?: DeviceProgramPort;
   readonly deviceNotifications?: {
     readonly hub: DeviceNotificationHub;
     readonly presence: DevicePresence;
@@ -425,7 +439,10 @@ export interface ProductionHttpCompositionOptions {
       readonly reviews?: ProductionReviews;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
-      readonly steering?: Pick<ProductionOwnerSteering, "listening" | "deliver" | "steer">;
+      readonly steering?: Pick<
+        ProductionOwnerSteering,
+        "listening" | "deliver" | "steer" | "offer" | "answering"
+      >;
       readonly wakeRuns: () => void;
     };
     readonly onDiagnostic?: (event: Record<string, string>) => void;
@@ -936,6 +953,12 @@ export async function createProductionHttpComposition(
     now: clock,
   });
   const threads = repository.threadRepository();
+  const cancelWithCards = options.cancelRun
+    ? cancellingWithCards(
+        { ownerId, agentId, approvals: repository.authorizationStore(), clock: { now: clock } },
+        options.cancelRun,
+      )
+    : undefined;
   let wakeInbox: () => void = () => undefined;
   const threadCommands = new ThreadCommandService({
     repository: threads,
@@ -1015,10 +1038,10 @@ export async function createProductionHttpComposition(
           "MODEL_SELECTION_NOT_ALLOWED",
         );
     },
-    ...(options.cancelRun
+    ...(cancelWithCards
       ? {
           cancelRun: recordingOwnerStops({
-            cancelRun: options.cancelRun,
+            cancelRun: cancelWithCards,
             metrics: repository.developerMetrics(),
             ownerId,
             agentId,
@@ -1183,6 +1206,7 @@ export async function createProductionHttpComposition(
         limit: () =>
           configuration.runPolicy?.inbox?.eventsPerRun ?? INBOX_LOOP_DEFAULTS.eventsPerRun,
         clock: { now: clock },
+        waitMs: makeWayAfter(configuration).ownerWaitMs,
         released: () => {
           ownerSpoke();
           mainThreadInbox.wakeRuns();
@@ -1205,7 +1229,10 @@ export async function createProductionHttpComposition(
         protector: payloadProtector,
         clock: { now: clock },
         approvalWaitMs: inboxApprovalWaitMs(configuration),
-        ...(options.cancelRun ? { cancelRun: options.cancelRun } : {}),
+        makeWayAfter: makeWayAfter(configuration),
+        eventsHeldBack: () => options.modelOutage?.allows(clock()) === false,
+        madeWay: () => mainThreadInbox.wakeRuns(),
+        ...(cancelWithCards ? { cancelRun: cancelWithCards } : {}),
         ...(mainThreadInbox.subthreads ? { subthreads: mainThreadInbox.subthreads } : {}),
         ...(mainThreadInbox.steering
           ? {
@@ -1974,7 +2001,11 @@ export async function createProductionHttpComposition(
                 warnMs: configuration.runPolicy.browser.handOver.warnSeconds * 1000,
               },
               ...(options.browserTools
-                ? { ownerOnMac: () => options.browserTools?.ownerOnMac() === true }
+                ? {
+                    ownerOnMac: () => options.browserTools?.ownerOnMac() === true,
+                    noticeTrouble: options.browserTools.noticeTrouble,
+                    shownSession: options.browserTools.shownSession.bind(options.browserTools),
+                  }
                 : {}),
             }),
           }
@@ -2011,6 +2042,7 @@ export async function createProductionHttpComposition(
               scope.ownerId === ownerId && scope.agentId === agentId ? options.vault : undefined,
           }
         : {}),
+      ...(options.projectProgram ? { program: options.projectProgram } : {}),
       ...(options.browserTools
         ? (() => {
             const port = deviceBrowser({
@@ -2043,6 +2075,7 @@ export async function createProductionHttpComposition(
         : {}),
     },
     ...(options.onSlowRequest ? { onSlowRequest: options.onSlowRequest } : {}),
+    ...(options.onClosed ? { onClosed: options.onClosed } : {}),
   });
   if (options.appConnections) registerAppConnectionRoutes(app, options.appConnections);
   if (options.proactive) registerProactiveRoutes(app, options.proactive);

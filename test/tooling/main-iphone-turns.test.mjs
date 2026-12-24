@@ -1,178 +1,677 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { parseDocument } from "yaml";
-import { decide, LOOK_BACK_MS, SUITE_WORKFLOW, scan } from "../../scripts/ci/capacity-retry.mjs";
+import { SUITE_WORKFLOW } from "../../scripts/ci/capacity-retry.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
-import { startNext, unfinishedRound } from "../../scripts/ci/main-iphone-turns.mjs";
+import { macQueue } from "../../scripts/ci/mac-queue.mjs";
+import { concludeRound, gitIn } from "../../scripts/ci/main-iphone.mjs";
+import { rememberedProbe, searchOnward } from "../../scripts/ci/main-iphone-locate.mjs";
+import { resultsOf, running, startable, takeTask } from "../../scripts/ci/main-iphone-round.mjs";
+import { settledOnTop } from "../../scripts/ci/main-iphone-settle.mjs";
+import { emptyState } from "../../scripts/ci/main-iphone-state.mjs";
+import {
+  goOn,
+  onlyPackagesGoFirst,
+  pick,
+  picked,
+  record,
+  taskResults,
+} from "../../scripts/ci/main-iphone-turns.mjs";
 
-const NOW = Date.parse("2026-12-22T16:00:00Z");
+const made = [];
+afterEach(() => {
+  for (const directory of made.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+const scratch = () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "main-iphone-turns-"));
+  made.push(directory);
+  return directory;
+};
+
+const NOW = Date.parse("2026-12-23T03:00:00Z");
 const NOT_ACQUIRED =
   "The job was not acquired by Runner of type hosted even after multiple attempts";
+const [a, b, c, d] = ["A", "B", "C", "D"].map((name) => `ui:HimawariUITests/PageTests/test${name}`);
+const e = "e2e:HimawariUITests/EndToEndTests/testE";
+const passed = (units) => units.map((unit) => ({ unit, state: "passed", seconds: 30 }));
+const failed = (units) => units.map((unit) => ({ unit, state: "failed", seconds: 30 }));
+const left = (units) => units.map((unit) => ({ unit, state: "left" }));
 
-const job = (name, conclusion, status = conclusion ? "completed" : "in_progress") => ({
-  name: `main-iphone/${name}`,
-  status,
-  conclusion,
-});
-const started = [job("start", "success"), job("plan", "success"), job("build", "success")];
-const aside = [job("start", "success"), job("plan", "skipped")];
-const done = [...started, job("part 1", "success"), job("verdict", "success")];
-const lostHalf = [...started, job("part 2", "success"), job("part 1", "cancelled")];
+function mainBranch() {
+  const directory = scratch();
+  const run = (...args) =>
+    execFileSync("git", args, {
+      cwd: directory,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  run("init", "--quiet", "-b", "main");
+  run("config", "user.name", "t");
+  run("config", "user.email", "t@example.com");
+  const commit = (file, text) => {
+    mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
+    writeFileSync(path.join(directory, file), text);
+    run("add", "-A");
+    run("commit", "--quiet", "-m", text);
+    return run("rev-parse", "HEAD");
+  };
+  return { commit, git: gitIn(directory) };
+}
 
-const round = (number, jobs, extra = {}) => ({
-  id: 1000 + number,
-  run_number: number,
-  run_attempt: 1,
-  status: "completed",
-  conclusion: "success",
-  event: "push",
-  head_branch: "main",
-  head_sha: String(number).padStart(40, "0"),
-  created_at: new Date(NOW - 3600_000).toISOString(),
-  ...extra,
-  jobs: jobs.map((each, index) => ({ id: number * 100 + index, ...each })),
-});
-const running = (number, jobs) => round(number, jobs, { status: "in_progress", conclusion: null });
-const cancelled = (number, jobs, extra) =>
-  round(number, jobs, { conclusion: "cancelled", ...extra });
+function github() {
+  const runs = new Map();
+  const dispatched = [];
+  const api = async (_method, endpoint) => {
+    const listed = /\/actions\/runs\?status=(\w+)&per_page=100&page=(\d+)/u.exec(endpoint);
+    if (listed)
+      return {
+        workflow_runs:
+          listed[2] === "1" ? [...runs.values()].filter(({ status }) => status === listed[1]) : [],
+      };
+    if (endpoint.includes("/annotations")) return [{ message: NOT_ACQUIRED }];
+    if (endpoint.includes("/commits/")) return { sha: dispatched.head };
+    const id = Number(/\/runs\/(\d+)/u.exec(endpoint)[1]);
+    return endpoint.includes("/jobs?") ? { jobs: runs.get(id)?.jobs ?? [] } : runs.get(id);
+  };
+  const mac = (name, status, conclusion = null) => ({
+    id: 1,
+    name,
+    labels: ["macos-26"],
+    status,
+    conclusion,
+  });
+  const add = (id, workflow, jobs, extra = {}) =>
+    runs.set(id, {
+      id,
+      path: `.github/workflows/${workflow}`,
+      event: "pull_request",
+      status: "in_progress",
+      jobs,
+      ...extra,
+    });
+  return { api, runs, add, mac, dispatched };
+}
 
-function github(runs, { message = NOT_ACQUIRED, main = "f".repeat(40) } = {}) {
-  const posts = [];
-  const api = async (method, endpoint) => {
-    if (method === "POST") {
-      posts.push(endpoint);
-      return {};
+function world({ parts = [[a, b], [c, d], [e]], known = [] } = {}) {
+  const { commit, git } = mainBranch();
+  const base = commit("clients/apple/App/Page.swift", "0");
+  const head = commit("clients/apple/App/Page.swift", "1");
+  let state = { ...emptyState(), rounds: [{ sha: base, state: "green", red: [] }] };
+  const store = {
+    load: () => ({ state: structuredClone(state) }),
+    change(edit) {
+      state = edit(structuredClone(state));
+      return state;
+    },
+  };
+  const hub = github();
+  let last = 100;
+  const plans = [];
+  const plan = async (seen) => {
+    plans.push(seen);
+    return { base, head, units: parts.flat(), parts, known };
+  };
+  const take = async (options = {}) => {
+    last += 1;
+    const run = String(last);
+    const taken = await pick({
+      store,
+      repo: "o/r",
+      run,
+      head: options.head ?? head,
+      git,
+      plan: options.plan ?? plan,
+      nightly: options.nightly ?? false,
+      macs: options.macs,
+      api: hub.api,
+      now: options.now ?? NOW,
+    });
+    const waiting = taken.task && taken.task.kind !== "conclude";
+    hub.add(last, SUITE_WORKFLOW, waiting ? [hub.mac("suite", "queued")] : [], { event: "push" });
+    return { run, id: taken.task?.id ?? null, units: taken.task?.units, ...taken };
+  };
+  const finish = (taken, results, { claim = "" } = {}) =>
+    record({
+      store,
+      repo: "o/r",
+      run: taken.run,
+      id: taken.id,
+      results,
+      claimOf: async () => claim,
+      api: hub.api,
+    });
+  const dispatch = async () => {
+    hub.dispatched.push(SUITE_WORKFLOW);
+  };
+  const next = (options = {}) =>
+    goOn({
+      store,
+      repo: "o/r",
+      ref: "main",
+      afterRound: true,
+      dispatch,
+      now: NOW,
+      api: hub.api,
+      ...options,
+    });
+  const lose = (taken, { conclusion = "cancelled" } = {}) =>
+    hub.add(
+      Number(taken.run),
+      SUITE_WORKFLOW,
+      [hub.mac("main-iphone/tests", "completed", conclusion)],
+      {
+        status: "completed",
+        event: "push",
+      },
+    );
+  return {
+    ...hub,
+    base,
+    head,
+    commit,
+    plans,
+    take,
+    finish,
+    next,
+    lose,
+    round: () => state.current,
+    state: () => state,
+    edit: (change) => {
+      state = change(state);
+    },
+  };
+}
+const built = async (at) => {
+  const build = await at.take();
+  await at.finish(build, passed(["build"]));
+  return build;
+};
+const verdict = (round) => concludeRound(resultsOf(round));
+
+describe("一轮整套 iPhone 测试：一次运行只领一小份", () => {
+  it("先编译一次，再一份一份领，最多同时两台 Mac；全过就下结论", async () => {
+    const at = world();
+    const build = await at.take();
+    expect(build).toMatchObject({ id: "build-1", units: ["build"] });
+    expect(await at.take()).toMatchObject({ id: null, why: "nothing-to-start-now" });
+    await at.finish(build, passed(["build"]));
+
+    const first = await at.take();
+    const second = await at.take();
+    expect([first.id, second.id]).toEqual(["part-1", "part-2"]);
+    expect(picked(first, NOW)).toMatchObject({
+      build_run: build.run,
+      head: at.head,
+      units: [a, b],
+    });
+    expect(await at.take()).toMatchObject({ id: null, why: "enough-macs-in-use" });
+
+    expect(await at.finish(first, passed([a, b]))).toMatchObject({ concluding: false });
+    const third = await at.take();
+    expect(third.id).toBe("part-3");
+    expect(await at.finish(third, passed([e]))).toMatchObject({ concluding: false });
+    expect(await at.finish(second, passed([c, d]))).toMatchObject({ concluding: true });
+    expect(verdict(at.round())).toMatchObject({ state: "green", flaky: [], unrun: [] });
+    expect(at.plans).toHaveLength(1);
+    expect(at.state().settledRuns).toEqual([build.run, first.run, third.run, second.run]);
+  });
+
+  it("在别的分支上演练只占一台 Mac：同一分支新的一次会取消旧的，两台一起跑会互相取消", async () => {
+    const at = world({ parts: [[a], [b]] });
+    await at.finish(await at.take({ macs: 1 }), passed(["build"]));
+    expect(await at.next()).toBe("started 1, already on their way 0");
+    expect((await at.take()).id).toBe("part-1");
+    expect(await at.take()).toMatchObject({ id: null, why: "enough-macs-in-use" });
+  });
+
+  it("红的换机器再跑，最多两次：第一次过了算时好时坏；两次都红才去找是哪次合并", async () => {
+    const at = world({ parts: [[a, b], [c]] });
+    await built(at);
+    const [one, two] = [await at.take(), await at.take()];
+    await at.finish(one, [...failed([a]), ...failed([b])]);
+    expect(await at.take()).toMatchObject({ id: null });
+    await at.finish(two, passed([c]));
+    const again = await at.take();
+    expect(again).toMatchObject({ id: "rerun-1", units: [a, b] });
+    await at.finish(again, [...passed([a]), ...failed([b])]);
+    const last = await at.take();
+    expect(last).toMatchObject({ id: "rerun-2", units: [b] });
+    await at.finish(last, failed([b]));
+    const search = await at.take();
+    expect(search).toMatchObject({ id: "locate-1", units: [b] });
+    const culprit = { sha: "f".repeat(40), pull: 7, files: [] };
+    await at.finish(search, { answers: {}, found: [], finished: false, spentMinutes: 50 });
+    const onward = await at.take();
+    expect(onward.id).toBe("locate-2");
+    expect(picked(onward, NOW).search).toMatchObject({
+      base: at.base,
+      head: at.head,
+      before: { spentMinutes: 50 },
+    });
+    const found = [{ unit: b, culprit, why: "located" }];
+    expect(
+      await at.finish(onward, { answers: {}, found, finished: true, spentMinutes: 90 }),
+    ).toMatchObject({ concluding: true });
+    expect(verdict(at.round())).toMatchObject({
+      state: "red",
+      flaky: [a],
+      red: [b],
+      broken: found,
+    });
+  });
+
+  it("时间用完没跑到的下一台接着跑，不算红；已经知道在修的那条不重跑", async () => {
+    const at = world({ parts: [[a, b, c]], known: [c] });
+    await built(at);
+    await at.finish(await at.take(), [...passed([a]), ...left([b]), ...failed([c])]);
+    const again = await at.take();
+    expect(again).toMatchObject({ id: "rerun-1", units: [b] });
+    expect(await at.finish(again, passed([b]))).toMatchObject({ concluding: true });
+    expect(verdict(at.round())).toMatchObject({ state: "red", red: [c], broken: [], unrun: [] });
+  });
+
+  it("编译红了先换一台机器再编；一直编不过才去找，测试那几份不去领", async () => {
+    const at = world();
+    await at.finish(await at.take(), failed(["build"]));
+    const second = await at.take();
+    expect(second.id).toBe("build-2");
+    await at.finish(second, failed(["build"]));
+    await at.finish(await at.take(), failed(["build"]));
+    expect(await at.take()).toMatchObject({ id: "locate-1", units: ["build"] });
+
+    const lucky = world();
+    await lucky.finish(await lucky.take(), failed(["build"]));
+    const again = await lucky.take();
+    await lucky.finish(again, passed(["build"]));
+    const part = await lucky.take();
+    expect(part.id).toBe("part-1");
+    expect(picked(part, NOW).build_run).toBe(again.run);
+  });
+
+  it("红的已经有人认领，就不再占 Mac 重跑和定位", async () => {
+    const at = world({ parts: [[a]] });
+    await built(at);
+    const part = await at.take();
+    expect(await at.finish(part, failed([a]), { claim: "#9（I-1）" })).toMatchObject({
+      concluding: true,
+    });
+    expect(verdict(at.round())).toMatchObject({ state: "red", claim: "#9（I-1）" });
+  });
+
+  it("没分到 Mac 放回去，多少次都行；机器坏了两次就不再试，这一轮没有结论", async () => {
+    const at = world({ parts: [[a], [b]] });
+    await built(at);
+    for (let times = 0; times < 5; times += 1) {
+      const lost = await at.take();
+      expect(lost.id).toBe("part-1");
+      at.lose(lost);
+      expect(await at.finish(lost, null)).toMatchObject({ noMachine: ["main-iphone/tests"] });
     }
-    if (endpoint.endsWith("/commits/main")) return { sha: main };
-    if (endpoint.includes("/annotations")) return [{ message }];
-    const own = /\/runs\/(\d+)\/jobs/u.exec(endpoint);
-    if (own) {
-      const run = runs.find(({ id }) => id === Number(own[1]));
-      const justRerun = posts.some((post) => post.includes(`/runs/${run.id}/`));
-      return { jobs: justRerun && endpoint.includes("filter=latest") ? [] : run.jobs };
+    for (let times = 0; times < 2; times += 1) {
+      const broken = await at.take();
+      expect(broken.id).toBe("part-1");
+      at.lose(broken, { conclusion: "failure" });
+      await at.finish(broken, null);
     }
-    if (!endpoint.includes(`/workflows/${SUITE_WORKFLOW}/`)) return { workflow_runs: [] };
-    const event = /event=(\w+)/u.exec(endpoint)?.[1];
-    const status = /status=(\w+)/u.exec(endpoint)?.[1];
+    const other = await at.take();
+    expect(other.id).toBe("part-2");
+    expect(await at.finish(other, passed([b]))).toMatchObject({ concluding: true });
+    expect(verdict(at.round())).toMatchObject({ state: "undecided", unrun: [a], red: [] });
+  });
+
+  it("领了却没交结果就结束的运行，下一次先把它那份收回来", async () => {
+    const at = world({ parts: [[a], [b]] });
+    await built(at);
+    const lost = await at.take();
+    at.lose(lost);
+    expect(await at.next()).toBe("started 2, already on their way 0");
+    const again = await at.take();
+    expect(again.id).toBe("part-1");
+    expect(running(at.round()).map(({ run }) => run)).toEqual([again.run]);
+    await at.finish(lost, passed([a]));
+    expect(running(at.round()).map(({ id }) => id)).toEqual(["part-1"]);
+  });
+
+  it("收尾那一步中途断了，下一次领到的就是收尾", async () => {
+    const at = world({ parts: [[a]] });
+    await built(at);
+    const part = await at.take();
+    await at.finish(part, passed([a]));
+    at.lose(part, { conclusion: "failure" });
+    expect(await at.next()).toBe("started the conclusion");
+    expect(await at.take()).toMatchObject({ id: "conclude" });
+  });
+});
+
+describe("有人在等 Mac 就让（ADR 0373 决定 2）", () => {
+  const waitingCheck = (at, id = 7) =>
+    at.add(id, "apple.yml", [
+      { id: 2, name: "apple/changes", labels: ["ubuntu-24.04-arm"], status: "completed" },
+      at.mac("apple/iphone", "queued"),
+    ]);
+
+  it("白天：PR 检查在等，下一份不开跑；它拿到以后接着跑剩下的，不从头来", async () => {
+    const at = world({ parts: [[a], [b], [c]] });
+    await built(at);
+    await at.finish(await at.take(), passed([a]));
+    waitingCheck(at);
+    expect(await at.take()).toMatchObject({ id: null, why: "others-wait-for-a-mac runs=7" });
+    expect(await at.next()).toBe("others-wait-for-a-mac runs=7");
+    expect(at.dispatched).toEqual([]);
+
+    at.add(7, "apple.yml", [at.mac("apple/iphone", "in_progress")]);
+    expect(await at.next()).toBe("started 2, already on their way 0");
+    expect(at.dispatched).toHaveLength(2);
+    expect((await at.take()).id).toBe("part-2");
+  });
+
+  it("PR 检查还在判断要不要 Mac 时也先让：12-24 02:50 只差半分钟，编译先拿走了 Mac，滑块修复（运行 51398855328）还在排队", async () => {
+    const scope = (status) => ({
+      id: 158812586645,
+      name: "apple/changes",
+      labels: ["ubuntu-24.04-arm"],
+      status,
+      conclusion: status === "completed" ? "success" : null,
+    });
+    const waitingFor = async (...jobs) => {
+      const hub = github();
+      hub.add(51398855328, "apple.yml", jobs);
+      return (await macQueue({ repo: "o/r", onlyPackages: false, api: hub.api })).waiting;
+    };
+    const { mac } = github();
+    expect(await waitingFor(scope("queued"))).toEqual([51398855328]);
+    expect(await waitingFor(scope("in_progress"))).toEqual([51398855328]);
+    expect(await waitingFor(scope("completed"), mac("apple/iphone", "queued"))).toEqual([
+      51398855328,
+    ]);
+    expect(await waitingFor(scope("completed"), mac("apple/iphone", "in_progress"))).toEqual([]);
+    expect(
+      await waitingFor(scope("completed"), mac("apple/iphone", "completed", "skipped")),
+    ).toEqual([]);
+  });
+
+  it("已经派出去、还没开始领的运行算在内，不重复派", async () => {
+    const at = world({ parts: [[a], [b], [c]] });
+    await built(at);
+    at.add(50, SUITE_WORKFLOW, [], { status: "queued", event: "workflow_dispatch" });
+    expect(await at.next()).toBe("started 1, already on their way 1");
+  });
+
+  it("夜里那轮不让 PR 检查，只让出包；过了出包的点就和白天一样", async () => {
+    const at = world({ parts: [[a], [b], [c]] });
+    const build = await at.take({ nightly: true });
+    await at.finish(build, passed(["build"]));
+    waitingCheck(at);
+    const first = await at.take();
+    expect(first.id).toBe("part-1");
+    at.add(8, "testflight.yml", [], { event: "workflow_dispatch" });
+    expect(await at.take()).toMatchObject({ id: null, why: "others-wait-for-a-mac runs=8" });
+    at.runs.delete(8);
+    const late = NOW + 5 * 3600 * 1000;
+    expect(await at.take({ now: late })).toMatchObject({ id: null });
+    expect(onlyPackagesGoFirst(at.round(), late - 1)).toBe(true);
+    expect(onlyPackagesGoFirst(at.round(), late)).toBe(false);
+    expect((await at.take()).id).toBe("part-2");
+  });
+
+  it.each([
+    ["出包刚触发，还在选哪个提交", "testflight.yml", [], "workflow_dispatch", true],
+    ["出包已经拿到 Mac", "testflight.yml", ["in_progress"], "workflow_dispatch", false],
+    ["出包的 Mac 已经还了", "testflight.yml", ["completed"], "workflow_dispatch", false],
+    ["PR 检查在排队", "apple.yml", ["queued"], "pull_request", true],
+    ["PR 检查在跑", "apple.yml", ["in_progress"], "pull_request", false],
+    ["没碰 App 的 PR 没有 Mac 作业", "apple.yml", [], "pull_request", false],
+    ["截图在排队", "apple-screens.yml", ["queued"], "workflow_dispatch", true],
+    ["每晚的审计在排队，它排在整套测试后面", "apple.yml", ["queued"], "schedule", false],
+    ["整套测试自己的下一份", SUITE_WORKFLOW, ["queued"], "push", false],
+  ])("%s", async (_name, workflow, statuses, event, expected) => {
+    const hub = github();
+    hub.add(
+      7,
+      workflow,
+      statuses.map((status) => hub.mac("job", status)),
+      { event },
+    );
+    const { waiting } = await macQueue({ repo: "o/r", onlyPackages: false, api: hub.api });
+    expect(waiting).toEqual(expected ? [7] : []);
+  });
+});
+
+describe("什么时候开新的一轮", () => {
+  it("正在测的这轮没完就接着测它，不换成新的 main；改了测试程序自己才换", async () => {
+    const at = world({ parts: [[a], [b]] });
+    await built(at);
+    const newer = at.commit("clients/apple/App/Page.swift", "2");
+    expect(await at.take({ head: newer })).toMatchObject({ id: "part-1" });
+    expect(at.round().head).toBe(at.head);
+    const suite = at.commit("scripts/ci/iphone-suite.mjs", "2");
+    expect(await at.take({ head: suite })).toMatchObject({ id: "build-1" });
+    expect(at.plans).toHaveLength(2);
+    expect(at.state().rounds.at(-1)).toMatchObject({ sha: at.head, state: "undecided" });
+  });
+
+  it("每晚那次总是从头开一轮，旧的那轮还在跑的份交回来也不算进新的一轮", async () => {
+    const at = world({ parts: [[a], [b]] });
+    await built(at);
+    const old = await at.take();
+    const fresh = await at.take({ nightly: true });
+    expect(fresh.id).toBe("build-1");
+    expect(at.round().replacedRuns).toEqual([old.run]);
+    expect(at.round()).toMatchObject({ nightly: true });
+    await at.finish(old, failed([a]));
+    expect(startable(at.round())).toEqual([]);
+    expect(at.state().settledRuns).toContain(old.run);
+    expect(resultsOf(at.round()).parts.get("part-1")).toBe(null);
+  });
+
+  it("上次有结论以来只改了文档，就不开；没有要跑的测试时直接记全绿，不占 Mac", async () => {
+    const at = world();
+    at.edit((state) => ({ ...state, rounds: [{ sha: at.head, state: "green", red: [] }] }));
+    const docs = at.commit("docs/a.md", "1");
+    expect(await at.take({ head: docs })).toMatchObject({ id: null, why: "nothing-new-to-test" });
+    const server = at.commit("packages/a.ts", "1");
+    const nothing = async () => ({ base: at.head, head: server, units: [], parts: [], known: [] });
+    expect(await at.take({ head: server, plan: nothing })).toMatchObject({ id: "conclude" });
+    expect(verdict(at.round())).toMatchObject({ state: "green" });
+  });
+
+  it("上一轮红的都已经知道是谁弄坏的、之后又没有相关改动，就不再跑同样的一轮", async () => {
+    const at = world();
+    at.edit((state) => ({
+      ...state,
+      rounds: [...state.rounds, { sha: at.head, state: "red", red: [{ unit: a }] }],
+      broken: [{ unit: a, pull: 7 }],
+    }));
+    const server = at.commit("packages/a.ts", "1");
+    expect(await at.take({ head: server, plan: async () => null })).toMatchObject({
+      id: null,
+      why: "same-as-the-last-red-round",
+    });
+    expect(await at.take({ head: at.head })).toMatchObject({ why: "nothing-new-to-test" });
+  });
+
+  it("一轮收尾后，期间又有合并就接着测最新的，没有就停；别的 Mac 作业跑完时不替它开", async () => {
+    const at = world({ parts: [[a]] });
+    at.edit((state) => ({ ...state, rounds: [{ sha: at.head, state: "green", red: [] }] }));
+    at.dispatched.head = at.head;
+    expect(await at.next()).toContain("is still");
+    at.dispatched.head = "f".repeat(40);
+    expect(await at.next({ afterRound: false })).toBe("no-round-is-open");
+    expect(at.dispatched).toHaveLength(0);
+    expect(await at.next()).toContain("started for fffffffff");
+    expect(at.dispatched).toHaveLength(1);
+  });
+
+  it("换了新的一轮，旧的那份还占着 Mac 时也算在两台里", async () => {
+    const at = world({ parts: [[a], [b]] });
+    await built(at);
+    const old = [await at.take(), await at.take()];
+    const fresh = await at.take({ nightly: true });
+    expect(fresh).toMatchObject({ id: null, why: "enough-macs-in-use" });
+    at.lose(old[0]);
+    expect((await at.take()).id).toBe("build-1");
+  });
+
+  it("收尾期间每晚那轮已经开了，收尾不会把新的一轮抹掉", () => {
+    const settled = { ...emptyState(), current: { id: "1" } };
+    const latest = { ...emptyState(), current: { id: "2" } };
+    expect(settledOnTop(settled)(latest).current).toEqual({ id: "2" });
+  });
+
+  it("收尾时把这一轮拿掉，期间别的运行记下的编号留着", () => {
+    const settled = { ...emptyState(), settledRuns: ["1", "3"], current: { id: "1" } };
+    const latest = { ...emptyState(), settledRuns: ["1", "2"], current: { id: "1" } };
+    expect(settledOnTop(settled)(latest)).toMatchObject({
+      settledRuns: ["1", "2", "3"],
+      current: null,
+    });
+  });
+
+  it("两次运行同时领，只有一次领到同一份", () => {
+    const at = { id: "1", known: [], claim: "", runs: [], tasks: [] };
+    const task = { id: "conclude", kind: "conclude", units: [], state: "waiting", failures: 0 };
+    const taken = takeTask({ ...at, tasks: [task] }, "5");
+    expect(taken.task.run).toBe("5");
+    expect(takeTask(taken.round, "6")).toBe(null);
+  });
+});
+
+describe("找是哪次合并弄坏的，可以停下换一台机器接着找", () => {
+  const merges = Array.from({ length: 6 }, (_, index) => ({
+    sha: `m${index}`,
+    pull: 100 + index,
+    files: [],
+  }));
+  const brokenAt = 3;
+  const machine = () => {
+    const asked = [];
     return {
-      workflow_runs: runs.filter(
-        (run) => (!event || run.event === event) && (!status || run.status === status),
-      ),
+      asked,
+      probe: async (commit, units) => {
+        asked.push(commit);
+        const back = commit.endsWith("~1") ? 1 : 0;
+        const index = commit === "base" ? -1 : Number(commit.slice(1).replace("~1", "")) - back;
+        return Object.fromEntries(units.map((unit) => [unit, index >= brokenAt ? "red" : "fine"]));
+      },
     };
   };
-  return { api, posts };
-}
-const blockedBy = async (runs, runNumber) =>
-  (await unfinishedRound({ repo: "o/r", runNumber, now: NOW, ...github(runs) }))?.run ?? null;
-const retryOf = (runs, run) =>
-  decide({ repo: "o/r", workflow: SUITE_WORKFLOW, run, ...github(runs) });
 
-describe("合并后整套 iPhone 测试一次只有一轮，开了头就跑完", () => {
-  it("2026-12-22 运行 51077881936：第 1 份没分到 Mac，期间又合并了几次；补跑它没跑到的那份，后来的都让开", async () => {
-    const lost = cancelled(3, lostHalf);
-    const merges = [round(4, aside), round(5, aside, { event: "workflow_dispatch" })];
-    expect(await retryOf([lost, ...merges], lost)).toEqual({
-      action: "rerun",
-      run: 1003,
-      attempt: 1,
-    });
-    expect(await blockedBy([lost, ...merges], 6)).toBe(1003);
-    const { api, posts } = github([lost, ...merges]);
-    await scan({ repo: "o/r", now: NOW, api });
-    expect(posts).toEqual(["repos/o/r/actions/runs/1003/rerun-failed-jobs"]);
+  it("每台机器只测一个提交就让，接力几台后找对，测过的不重测", async () => {
+    let before = null;
+    let found = null;
+    const commits = [];
+    for (let machines = 0; machines < 10 && found === null; machines += 1) {
+      const { asked, probe } = machine();
+      let used = 0;
+      found = await searchOnward({
+        units: [a],
+        base: "base",
+        merges,
+        before,
+        probe,
+        mayGoOn: async () => {
+          used += 1;
+          return used === 1;
+        },
+        write: (progress) => {
+          before = structuredClone(progress);
+        },
+      });
+      commits.push(...asked);
+    }
+    expect(found).toMatchObject([{ unit: a, culprit: { pull: 103 }, why: "located" }]);
+    expect(before.finished).toBe(true);
+    expect(new Set(commits).size).toBe(commits.length);
   });
 
-  it("2026-12-23 扫描 51223000234：刚放回去的那轮还读不到新一次的作业，也算开过，更早的一轮不跟着放回来占 Mac", async () => {
-    const newest = cancelled(5, lostHalf, { run_attempt: 7 });
-    const older = cancelled(3, lostHalf);
-    const { api, posts } = github([newest, older]);
-    const lines = await scan({ repo: "o/r", now: NOW, api });
-    expect(posts).toEqual(["repos/o/r/actions/runs/1005/rerun-failed-jobs"]);
-    expect(lines).toEqual([
-      "CAPACITY_RETRY run=1005 attempt=7->8",
-      "CAPACITY_RETRY_SKIP run=1003 superseded-by=1005",
+  it("一个提交上时间不够只答了一部分，下次只问没答的；一条都答不出就如实写没测出来", async () => {
+    const answers = {};
+    const asked = [];
+    const probe = rememberedProbe({
+      answers,
+      save: () => {},
+      mayGoOn: async () => true,
+      probe: async (_commit, units) => {
+        asked.push(units);
+        return { [units[0]]: units[0] === b ? "red" : "fine" };
+      },
+    });
+    expect(await probe("base", [a, b])).toEqual(new Set([b]));
+    expect(asked).toEqual([[a, b], [b]]);
+    const found = await searchOnward({
+      units: [a],
+      base: "base",
+      merges,
+      before: null,
+      probe: async () => ({}),
+      mayGoOn: async () => true,
+      write: () => {},
+    });
+    expect(found[0]).toMatchObject({ culprit: null, why: expect.stringContaining("NO_ANSWER") });
+  });
+});
+
+describe("main-iphone.yml 照这个办法接起来", () => {
+  const read = (name) =>
+    parseDocument(readFileSync(path.join(repositoryRoot, ".github/workflows", name), "utf8"), {
+      uniqueKeys: true,
+    }).toJS();
+  const { jobs, concurrency, on } = read(SUITE_WORKFLOW);
+
+  it("一次运行最多占一台 Mac：编译、测试、定位三选一", () => {
+    const macs = Object.entries(jobs).filter(([, job]) => job["runs-on"] === "macos-26");
+    expect(macs.map(([id, job]) => [id, job.if, job.needs])).toEqual(
+      ["build", "tests", "locate"].map((id) => [
+        id,
+        `\${{ needs.pick.outputs.kind == '${id}' }}`,
+        "pick",
+      ]),
+    );
+    for (const [, job] of macs) {
+      expect(job.strategy).toBeUndefined();
+      expect(job.steps[0].with.ref).toBe(`\${{ needs.pick.outputs.head }}`);
+    }
+    expect(concurrency.group).toContain("github.run_id");
+    expect(on.push.branches).toEqual(["main"]);
+    expect(on.workflow_dispatch.inputs.nightly.type).toBe("boolean");
+  });
+
+  it("不管那台 Mac 怎么样，结果都有人记、下一份都有人接；占 Mac 的别的工作跑完也会来接一次", () => {
+    expect(jobs.record.if).toContain("always()");
+    expect(jobs.record.needs).toEqual(["pick", "build", "tests", "locate"]);
+    expect(jobs.record.permissions).toMatchObject({ actions: "write", "pull-requests": "read" });
+    const steps = jobs.record.steps.filter((step) => step.run);
+    expect(steps.map((step) => step.run)).toEqual([
+      'node scripts/ci/main-iphone-turns.mjs record "$RUNNER_TEMP/results"',
+      "node scripts/ci/main-iphone-settle.mjs",
+      "node scripts/ci/main-iphone-turns.mjs continue after-round",
     ]);
+    expect(steps.at(-1).if).toContain("!cancelled()");
+    const retry = read("capacity-retry.yml");
+    const last = retry.jobs["capacity-retry"].steps.at(-1);
+    expect(last.run).toBe("node scripts/ci/main-iphone-turns.mjs continue");
+    expect(last.if).toContain("!cancelled()");
+    expect(retry.permissions.actions).toBe("write");
   });
 
-  it("后来的那轮刚开始、还没决定让不让时，不算顶掉前面的", async () => {
-    const lost = cancelled(3, lostHalf);
-    const deciding = running(4, [job("start", null)]);
-    expect((await retryOf([lost, deciding], lost)).action).toBe("rerun");
-    expect(await blockedBy([lost, deciding], 4)).toBe(1003);
+  it("每份开跑前的那次查看不会一直占着普通机器等", () => {
+    expect(jobs.pick["runs-on"]).toBe("ubuntu-24.04-arm");
+    expect(jobs.pick["timeout-minutes"]).toBeLessThanOrEqual(20);
+    const source = readFileSync(path.join(repositoryRoot, "scripts/ci/mac-queue.mjs"), "utf8");
+    expect(source).not.toMatch(/setTimeout|sleep|pause/u);
   });
 
-  it("后来的那轮真的开始测了，前面没跑完的就不再补", async () => {
-    const lost = cancelled(3, lostHalf);
-    const testing = running(4, started);
-    expect(await retryOf([lost, testing], lost)).toEqual({
-      action: "none",
-      why: "superseded-by=1004",
-    });
-    expect(await blockedBy([lost, testing], 5)).toBe(1004);
-  });
-
-  it("前面一轮在跑就让开；它已经在交接、已经有结论、或者自己也是让开的，就开新的一轮", async () => {
-    expect(await blockedBy([running(3, started)], 4)).toBe(1003);
-    expect(await blockedBy([running(3, [...done, job("next", null)])], 4)).toBe(null);
-    expect(await blockedBy([round(3, done)], 4)).toBe(null);
-    expect(await blockedBy([round(3, done), running(4, aside)], 5)).toBe(null);
-    expect(await blockedBy([], 1)).toBe(null);
-  });
-
-  it("几次合并同时到，只有最早的那次开始", async () => {
-    const together = [4, 5, 6].map((number) => running(number, [job("start", null)]));
-    expect(await blockedBy(together, 4)).toBe(null);
-    expect(await blockedBy(together, 5)).not.toBe(null);
-    expect(await blockedBy(together, 6)).not.toBe(null);
-  });
-
-  it("不会再有人补的那轮不挡后面的：人取消的、补满次数的、超过一天的", async () => {
-    const lost = cancelled(3, lostHalf);
-    const byHand = github([lost], { message: "The run was canceled by @someone." });
-    expect(await unfinishedRound({ repo: "o/r", runNumber: 4, now: NOW, ...byHand })).toBe(null);
-    expect(await blockedBy([cancelled(3, lostHalf, { run_attempt: 13 })], 4)).toBe(null);
-    const old = { created_at: new Date(NOW - LOOK_BACK_MS - 1).toISOString() };
-    expect(await blockedBy([cancelled(3, lostHalf, old)], 4)).toBe(null);
-  });
-
-  it("一轮跑完，期间又有合并就接着测最新的；没有就停", async () => {
-    const next = async (tested) => {
-      let dispatched = 0;
-      const dispatch = async () => {
-        dispatched += 1;
-      };
-      const said = await startNext({ repo: "o/r", tested, dispatch, ...github([]) });
-      return { said, dispatched };
-    };
-    expect(await next("f".repeat(40))).toMatchObject({ dispatched: 0 });
-    const moved = await next("a".repeat(40));
-    expect(moved.dispatched).toBe(1);
-    expect(moved.said).toBe("MAIN_IPHONE_NEXT started for fffffffff, this round tested aaaaaaaaa");
-  });
-
-  it("工作流照这个办法接起来：main 上不靠 GitHub 的排队顶替，有作业没分到机器就不交接", () => {
-    const { concurrency, jobs } = parseDocument(
-      readFileSync(path.join(repositoryRoot, ".github/workflows", SUITE_WORKFLOW), "utf8"),
-      { uniqueKeys: true },
-    ).toJS();
-    expect(concurrency.group).toContain("format('-{0}', github.run_id)");
-    expect(jobs.start["runs-on"]).toBe("ubuntu-24.04-arm");
-    expect(JSON.stringify(jobs.start.steps)).toContain("main-iphone-turns.mjs start");
-    expect(jobs.plan).toMatchObject({
-      needs: "start",
-      if: `\${{ !cancelled() && needs.start.outputs.go != 'false' }}`,
-    });
-    const others = Object.keys(jobs).filter((id) => id !== "next");
-    expect([...jobs.next.needs].sort()).toEqual(others.sort());
-    expect(jobs.next.permissions.actions).toBe("write");
-    for (const condition of [
-      "always()",
-      "needs.start.outputs.go != 'false'",
-      "needs.verdict.outputs.waiting != 'true'",
-      "!contains(needs.*.result, 'cancelled')",
-    ])
-      expect(jobs.next.if).toContain(condition);
-    expect(jobs.verdict.outputs.waiting).toBe(`\${{ steps.settle.outputs.waiting }}`);
+  it("各种结果都认得：编译看作业结果，测试和定位看结果文件，没有文件就是没跑成", () => {
+    const directory = scratch();
+    expect(taskResults({ kind: "build", build: "success" })).toEqual([
+      { unit: "build", state: "passed" },
+    ]);
+    expect(taskResults({ kind: "build", build: "cancelled" })).toBe(null);
+    expect(taskResults({ kind: "tests", directory })).toBe(null);
+    writeFileSync(path.join(directory, "results.json"), JSON.stringify(passed([a])));
+    expect(taskResults({ kind: "tests", directory })).toEqual(passed([a]));
   });
 });
