@@ -174,43 +174,15 @@ struct TranscriptStage: View {
         }
     }
 
-    private var rows: some View {
-        ForEach(models, id: \.row.id) { model in
-            ChatRowView(model: model, actions: actions)
-                .equatable()
-        }
-    }
-
-    private func leftOut(_ part: ProbedPart) -> Bool {
-        #if DEBUG
-        TranscriptProbe.without.contains(part)
-        #else
-        false
-        #endif
-    }
-
-    #if DEBUG
-    private typealias ProbedPart = TranscriptProbe.Part
-    #else
-    private enum ProbedPart { case lazyStack, follow, sizeAnchor, legacyScroller, edgeEffect }
-    #endif
-
-    @ViewBuilder
-    private var rowStack: some View {
-        if leftOut(.lazyStack) {
-            VStack(alignment: .leading, spacing: 0) { rows }
-        } else {
-            LazyVStack(alignment: .leading, spacing: 0) { rows }
-        }
-    }
-
     private var scroll: some View {
-        let edgeEffect: ScrollEdgeEffectStyle? = leftOut(.edgeEffect) ? nil : .soft
-        let whenItGrows: UnitPoint? = leftOut(.sizeAnchor) ? nil : .bottom
-        let indicators: ScrollIndicatorVisibility = leftOut(.legacyScroller) ? .never : .hidden
-        return ScrollView {
+        ScrollView {
             VStack(spacing: 0) {
-                rowStack
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(models, id: \.row.id) { model in
+                        ChatRowView(model: model, actions: actions)
+                            .equatable()
+                    }
+                }
                 .padding(.horizontal, DesignTokens.Chat.bubbleEdge)
                 .padding(.top, topInset)
                 .padding(.bottom, state.bottomInset)
@@ -219,13 +191,8 @@ struct TranscriptStage: View {
                     .id(Self.end)
             }
         }
-        .scrollEdgeEffectStyle(edgeEffect, for: .top)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { state.fit($0) }
-        #if DEBUG
-        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, geometry in
-            TranscriptProbe.read(geometry, "atLatest=\(atLatest) landed=\(landedOnLatest) scrolled=\(userHasScrolled) top=\(topInset) bottom=\(state.bottomInset)")
-        }
-        #endif
         .onScrollGeometryChange(for: NearTop.self) { geometry in
             NearTop(isNear: geometry.visibleRect.minY < geometry.containerSize.height, contentHeight: geometry.contentSize.height)
         } action: { _, top in
@@ -239,7 +206,6 @@ struct TranscriptStage: View {
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             max(0, (geometry.contentSize.height - geometry.visibleRect.maxY).rounded())
         } action: { _, gap in
-            guard !leftOut(.follow) else { return }
             if atLatest != (gap <= 1) { atLatest = gap <= 1 }
             if !atLatest, !userHasScrolled, !landedOnLatest { position.scrollTo(edge: .bottom) }
         }
@@ -254,9 +220,9 @@ struct TranscriptStage: View {
         }
         .defaultScrollAnchor(.bottom, for: .alignment)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .defaultScrollAnchor(whenItGrows, for: .sizeChanges)
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
-        .scrollIndicators(indicators)
+        .scrollIndicators(.never)
     }
 
     private struct NearTop: Equatable {

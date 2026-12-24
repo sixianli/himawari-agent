@@ -1,6 +1,5 @@
 #if os(macOS)
 import AppKit
-@testable import HimawariChat
 import ObjectiveC
 
 @MainActor
@@ -22,7 +21,7 @@ enum AppKitException {
         }
         let crash = unsafeBitCast(method_getImplementation(method), to: Crash.self)
         let told: @convention(block) (AnyObject, NSException) -> Void = { application, exception in
-            let words = ["AppKit exception \(exception.name.rawValue): \(exception.reason ?? "no reason")"] + TranscriptProbe.readings.map { "scroll \($0)" } + exception.callStackSymbols.prefix(20)
+            let words = ["AppKit exception \(exception.name.rawValue): \(exception.reason ?? "no reason")"] + exception.callStackSymbols
             FileHandle.standardError.write(Data(words.map { "UNIT_TEST_DETAIL \($0)\n" }.joined().utf8))
             crash(application, name, exception)
         }

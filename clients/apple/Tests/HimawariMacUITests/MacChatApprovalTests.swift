@@ -1,6 +1,6 @@
 #if os(macOS)
 import AppKit
-@testable import HimawariChat
+import HimawariChat
 import HimawariCore
 import HimawariDesign
 @testable import HimawariMacUI
@@ -47,6 +47,8 @@ private final class AnswerRecordingServer: HTTPExchange, @unchecked Sendable {
 private struct MacScreen {
     static let composerTop: CGFloat = 100
     static let clickEvery: CGFloat = 9
+    static let redderThanOthers = 80
+    static let greenLikeBlue = 50
 
     let window: NSWindow
     let host: NSView
@@ -96,17 +98,32 @@ private struct MacScreen {
         window.sendEvent(release)
     }
 
-    func dangerPixels() -> Int {
-        guard let picture = cached(), let danger = NSColor(Color.hmDanger).usingColorSpace(.sRGB) else { return 0 }
-        var found = 0
-        for x in stride(from: 0, to: picture.pixelsWide, by: 2) {
-            for y in stride(from: 0, to: picture.pixelsHigh, by: 2) {
-                guard let color = picture.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                let away = abs(color.redComponent - danger.redComponent) + abs(color.greenComponent - danger.greenComponent) + abs(color.blueComponent - danger.blueComponent)
-                if away < 0.15 { found += 1 }
-            }
+    func redInk() throws -> Int {
+        let picture = try #require(contentOnScreen() ?? cached()?.cgImage)
+        let bytesPerPixel = 4
+        let canvas = try #require(CGContext(
+            data: nil,
+            width: picture.width,
+            height: picture.height,
+            bitsPerComponent: 8,
+            bytesPerRow: picture.width * bytesPerPixel,
+            space: try #require(CGColorSpace(name: CGColorSpace.sRGB)),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        canvas.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
+        let bytes = try #require(canvas.data).assumingMemoryBound(to: UInt8.self)
+        return (0..<(picture.width * picture.height)).count { pixel in
+            let red = Int(bytes[pixel * bytesPerPixel])
+            let green = Int(bytes[pixel * bytesPerPixel + 1])
+            let blue = Int(bytes[pixel * bytesPerPixel + 2])
+            return red - max(green, blue) > Self.redderThanOthers && abs(green - blue) < Self.greenLikeBlue
         }
-        return found
+    }
+
+    private func contentOnScreen() -> CGImage? {
+        guard let whole = photographed()?.cgImage else { return nil }
+        let content = (CGFloat(whole.height) * host.bounds.height / window.frame.height).rounded(.down)
+        return whole.cropping(to: CGRect(x: 0, y: CGFloat(whole.height) - content, width: CGFloat(whole.width), height: content))
     }
 
     func clickUpwards(at columns: [CGFloat], keepingSheets: Bool, until reached: () -> Bool) async throws -> Bool {
@@ -180,6 +197,7 @@ private struct MacScreen {
 @MainActor
 @Suite(.serialized) struct MacChatApprovalTests {
     private static let runId = DemoChatFixtures.opensSiteRunId
+    private static let redInkOfAFewWords = 40
     private static let confirmColumns = [0.8, 0.7].map { $0 * (DesignTokens.Mac.windowMinWidth + DesignTokens.Mac.sidebarWidth) }
     private static let stepColumns = [50, 90, 130].map { $0 + DesignTokens.Mac.sidebarWidth }
 
@@ -213,40 +231,27 @@ private struct MacScreen {
         #expect(main.selection == .chat)
     }
 
-    private func anAnswerThatDidNotGetThrough(without parts: Set<TranscriptProbe.Part>) async throws {
-        TranscriptProbe.start(without: parts)
-        defer { TranscriptProbe.start(without: []) }
-        AppKitException.tell("without \(parts)")
+    @Test func anAnswerThatDidNotGetThroughSaysSoInTheMacChatAndTheWindowStays() async throws {
         let (main, server) = try mac(waiting: true)
         let screen = MacScreen(MacDemo.mainWindow(main))
         defer { screen.close() }
         try await Task.sleep(for: .seconds(2))
-        AppKitException.tell("the card has been on screen for 2 seconds, scrollers=\(NSScroller.preferredScrollerStyle.rawValue)")
-        for reading in TranscriptProbe.readings.suffix(6) { AppKitException.tell("before \(reading)") }
-        let before = screen.dangerPixels()
+        AppKitException.tell("the card has been on screen for 2 seconds")
+        let before = try screen.redInk()
         let actions = try #require(main.app.actions)
         let waiting = try #require(actions.pending.first)
         let answered = await actions.respond(waiting, approved: true)
         AppKitException.tell("the answer did not get through, the card now has to say so")
         try await Task.sleep(for: .seconds(2))
-        for reading in TranscriptProbe.readings.suffix(12) { AppKitException.tell("after \(reading)") }
+        let after = try screen.redInk()
+        AppKitException.tell("red ink before=\(before) after=\(after)")
+        if after <= before + Self.redInkOfAFewWords { screen.describe() }
         #expect(!answered)
         #expect(server.answers == ["apr_demo_opens_site approved"])
         #expect(actions.notices[waiting.id]?.text == DeviceActionsText.notSent)
-        #expect(screen.dangerPixels() > before, "the Mac chat does not say the answer never got through")
+        #expect(after > before + Self.redInkOfAFewWords, "the Mac chat does not say the answer never got through")
         #expect(screen.window.isVisible)
     }
-
-    @Test func anAnswerThatDidNotGetThroughSaysSoInTheMacChatAndTheWindowStays() async throws {
-        try await anAnswerThatDidNotGetThrough(without: [])
-    }
-
-    @Test func probeWithoutTheLazyStack() async throws { try await anAnswerThatDidNotGetThrough(without: [.lazyStack]) }
-    @Test func probeWithoutFollowing() async throws { try await anAnswerThatDidNotGetThrough(without: [.follow]) }
-    @Test func probeWithoutTheSizeAnchor() async throws { try await anAnswerThatDidNotGetThrough(without: [.sizeAnchor]) }
-    @Test func probeWithoutTheLegacyScroller() async throws { try await anAnswerThatDidNotGetThrough(without: [.legacyScroller]) }
-    @Test func probeWithoutTheEdgeEffect() async throws { try await anAnswerThatDidNotGetThrough(without: [.edgeEffect]) }
-    @Test func probeWithoutAnyOfThem() async throws { try await anAnswerThatDidNotGetThrough(without: Set(TranscriptProbe.Part.allCases)) }
 
     @Test func aMacChatWithNothingWaitingHasNothingToApprove() async throws {
         let (main, server) = try mac(waiting: false)

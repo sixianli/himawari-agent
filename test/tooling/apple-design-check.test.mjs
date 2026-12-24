@@ -14,6 +14,7 @@ import {
   findDrillInViolations,
   findEmptyStateViolations,
   findEndlessPictures,
+  findReturningScrollers,
   findFontViolations,
   findForgetfulSwitches,
   findMainThreadReads,
@@ -992,6 +993,30 @@ it("catches chat pictures that stay in memory for as long as the app runs", () =
     public internal(set) var texts: [String: String] = [:]
     let images: [String: Data]`;
   expect(findEndlessPictures(fixed, file)).toEqual([]);
+});
+
+it("catches a hidden scroller that a mouse brings back next to lazy rows", () => {
+  const file = "Sources/HimawariChat/ChatTranscript.swift";
+  const shipped = `        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) { rows }
+        }
+        .scrollIndicators(.hidden)
+        ScrollView(.vertical, showsIndicators: false) { other }`;
+  expect(findReturningScrollers(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["scroller-comes-back", 4],
+    ["scroller-comes-back", 5],
+  ]);
+  expect(
+    findReturningScrollers(
+      shipped.replace("(.hidden)", "(.never)").split("\n").slice(0, 4).join("\n"),
+      file,
+    ),
+  ).toEqual([]);
+  const fixedRows = `        ScrollView {
+            VStack(spacing: 0) { rows }
+        }
+        .scrollIndicators(.hidden)`;
+  expect(findReturningScrollers(fixedRows, file)).toEqual([]);
 });
 
 it("catches a notice that the second tap puts away at once", () => {
