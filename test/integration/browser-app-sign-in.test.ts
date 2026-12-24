@@ -51,6 +51,7 @@ beforeAll(async () => {
     navigationTimeoutMs: 60_000,
     actionTimeoutMs: 5_000,
     timeZone: fixedTimeZone("Asia/Tokyo"),
+    screen: { current: () => undefined },
     settleMs: 200,
     slowAfterMs: 8_000,
     reopenAfterMs: 20_000,

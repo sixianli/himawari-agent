@@ -519,7 +519,7 @@
       "scenes": [],
       "checks": "Himawari 请你接手时对话里出现卡片；点“我来”打开实时画面且你在操作，卡片还没同意；画面自动放大到 Himawari 指出的滑块（没放大时同一个位置拖不到滑块），一根手指按住拖过去，再点“交还”，回答带出拖过之后的页面标题，服务器记一次同意。公共浏览器的卡片没有“输入账号密码”。反向：点“先不登录”不打开画面，回答说停下了，服务器记一次拒绝",
       "tests": [
-        "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardZoomsToTheSliderLetsTheOwnerDragItAndHimawariGoesOnAfterGivingItBack",
+        "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack",
         "HimawariUITests/EndToEndTests/testNotNowOnTheHandOverCardOpensNoBrowserAndHimawariStopsAtThePage"
       ]
     },
@@ -538,7 +538,7 @@
       "checks": "保险箱里没有的网站，Himawari 在你自己的浏览器登录页请你来时，卡片上有“输入账号密码”；填好点填入，回答说你在手机上填好了、页面到了登录后的地址，回答里没有你填的密码，也没打开实时画面，服务器记同意。反向：公共浏览器的接手卡没有这个按钮",
       "tests": [
         "HimawariUITests/EndToEndTests/testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver",
-        "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardZoomsToTheSliderLetsTheOwnerDragItAndHimawariGoesOnAfterGivingItBack"
+        "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack"
       ]
     },
     {
@@ -774,6 +774,23 @@
       "uncovered": "要真麦克风录声纹和收听，演示场景里的按钮不做事，等端到端测试接上真服务器后补"
     },
     {
+      "feature": "看它的浏览器：正在打开、一直没回应、网站不让进，各写各的，不留一块空白",
+      "scenes": [
+        "next-21-browser-opening",
+        "next-21-browser-unanswered",
+        "next-21-browser-refused",
+        "motion-browser-opening",
+        "next-22-browser-working"
+      ],
+      "checks": "正在打开时写网站名和已等的秒数、秒数会走、没有“再试一次”；一直没回应时写等了多久、点“再试一次”后重新打开、网页回来后按钮消失；不让进时画面还在、写明是哪个网站；没有“我来接手”，点一下网页就归你、写“我停手了”，点“让它继续”还回去；右上角菜单能换成电脑版、再换回来",
+      "tests": [
+        "HimawariUITests/BrowserSightTests/testASiteThatNeverAnsweredSaysSoAndTryingAgainBringsThePage",
+        "HimawariUITests/BrowserSightTests/testAnOpeningPageCountsTheWaitAndARefusedOneKeepsItsPictureWithTheReason",
+        "HimawariUITests/BrowserSightTests/testTouchingThePageTakesItAndLettingHimawariGoOnGivesItBack",
+        "HimawariUITests/BrowserSightTests/testTheMenuTurnsThePageIntoTheComputerVersionAndBack"
+      ]
+    },
+    {
       "feature": "分享给 Himawari：发送面板、选太多、语言跟 App、上次说过的、入口开关",
       "scenes": [
         "19-senses-6-share-sheet",
@@ -888,21 +905,7 @@
       ]
     },
     {
-      "feature": "看它的浏览器：正在打开、一直没回应、网站不让进，各写各的，不留一块空白",
-      "scenes": [
-        "next-21-browser-opening",
-        "next-21-browser-unanswered",
-        "next-21-browser-refused",
-        "motion-browser-opening"
-      ],
-      "checks": "正在打开时写网站名和已等的秒数、秒数会走、没有“再试一次”；一直没回应时写等了多久、点“再试一次”后重新打开、网页回来后按钮消失；不让进时画面还在、写明是哪个网站",
-      "tests": [
-        "HimawariUITests/BrowserSightTests/testASiteThatNeverAnsweredSaysSoAndTryingAgainBringsThePage",
-        "HimawariUITests/BrowserSightTests/testAnOpeningPageCountsTheWaitAndARefusedOneKeepsItsPictureWithTheReason"
-      ]
-    },
-    {
-      "feature": "接手浏览器后，手指按住网页上的小滑块能拖动，手指走多远滑块就走多远",
+      "feature": "手指按住浏览器网页上的小滑块能拖动，手指走多远滑块就走多远",
       "scenes": ["next-21-browser-slider"],
       "checks": "网页是 1280×720 的电脑网页，滑块在手机上只有约 14×12 点；按住滑块往右拖 60 点，滑块跟着走约 60 点；从滑块右边 30 点的空白处拖，滑块不动",
       "tests": [

@@ -1391,6 +1391,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       navigationTimeoutMs: 60_000,
       actionTimeoutMs: 5_000,
       timeZone: fixedTimeZone("Asia/Tokyo"),
+      screen: { current: () => undefined },
       settleMs: 500,
       slowAfterMs: 8_000,
       reopenAfterMs: 20_000,

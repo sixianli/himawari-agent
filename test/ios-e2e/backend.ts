@@ -11,6 +11,7 @@ import {
   ExecutionLiveFeed,
   fixedTimeZone,
   OWNER_TELL_TOOL_NAME,
+  type OwnerScreenBook,
   type RunExecutionSourcePort,
   ThreadCommandService,
   type ThreadGatewayRequestMessage,
@@ -1035,10 +1036,15 @@ export async function startE2eBackend(
       reasonCode: "OWNER_REQUESTED_STOP",
     });
   };
-  const browser = await startE2eBrowser(clock, async (replaced) => {
-    if (!waitingCards) throw new Error("WAITING_CARDS_UNAVAILABLE");
-    return replaceWaitingCard({ ...waitingCards, cancelRun: stopRun }, replaced);
-  });
+  let screens: Pick<OwnerScreenBook, "current"> | undefined;
+  const browser = await startE2eBrowser(
+    clock,
+    async (replaced) => {
+      if (!waitingCards) throw new Error("WAITING_CARDS_UNAVAILABLE");
+      return replaceWaitingCard({ ...waitingCards, cancelRun: stopRun }, replaced);
+    },
+    { current: () => screens?.current() },
+  );
   let subthreads: ProductionSubthreads | undefined;
   const h = await harness({
     backgroundWork: ({ repository, protector, commands }) => {
@@ -1149,6 +1155,7 @@ export async function startE2eBackend(
       });
     },
   });
+  screens = h.screens;
   const arrivals = new Map<string, { text: string; steps: { at: number; length: number }[] }>();
   live.subscribe((event) => {
     if (event.kind !== "text") return;
@@ -1244,7 +1251,8 @@ export async function startE2eBackend(
     onRunSettled: (runId, status) => browser.runSettled(runId, status),
     onFailure: (failure) => {
       failures.push(failure);
-      process.stderr.write(`IOS_E2E_RUN_FAILURE ${JSON.stringify(failure)}\n`);
+      const reason = failure.error instanceof Error ? failure.error.message : "";
+      process.stderr.write(`IOS_E2E_RUN_FAILURE ${JSON.stringify({ ...failure, reason })}\n`);
     },
     onModelStreamFailed: ({ runId }, { code, message }) =>
       note(`MODEL_FAILED run=${runId} code=${code} message=${message}`),
