@@ -1,6 +1,58 @@
 {
   "audits": [],
-  "audit": null,
+  "audit": {
+    "id": "51669568079",
+    "base": null,
+    "head": "68bc974b99b2a9c53e68522fe5c3ca24154faa5f",
+    "units": [
+      "build",
+      "audit:0/1",
+      "scroll"
+    ],
+    "known": [],
+    "nightly": true,
+    "onlyReports": true,
+    "at": "2026-12-24T21:25:35.227Z",
+    "macs": 1,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "audit-build",
+        "kind": "build",
+        "units": [
+          "build"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "audit-1",
+        "kind": "audit",
+        "units": [
+          "audit:0/1"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      },
+      {
+        "id": "scroll",
+        "kind": "scroll",
+        "units": [
+          "scroll"
+        ],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  },
   "version": 1,
   "rounds": [
     {
