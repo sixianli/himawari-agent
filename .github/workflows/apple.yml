@@ -428,6 +428,9 @@ jobs:
           --runs 2
           --max-worst-ms 100000
           --out "$RUNNER_TEMP/scroll-bench/main"
+      - name: 每晚核对健康数据的种类清单和这台机器的苹果开发包；苹果加了种类时在这里红，不拦别的 PR
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        run: node clients/apple/scripts/make-health-catalog.mjs --check
       - if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

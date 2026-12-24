@@ -118,6 +118,7 @@ import {
   SqliteProactiveOperations,
   type SqliteProactiveSource,
 } from "./sqlite-proactive-operations.ts";
+import { SqliteProjectGithubOperations } from "./sqlite-project-github-operations.ts";
 import { SqliteProjectOperations } from "./sqlite-project-operations.ts";
 import { SqliteRealEvalOperations } from "./sqlite-real-eval-operations.ts";
 import { SqliteReviewPrereviewOperations } from "./sqlite-review-prereview-operations.ts";
@@ -385,6 +386,7 @@ export class SqliteDurableOperations {
   private readonly ownMailbox: SqliteOwnMailboxOperations;
   private readonly mailAllowance: SqliteMailAllowanceOperations;
   private readonly projects: SqliteProjectOperations;
+  private readonly projectGithub: SqliteProjectGithubOperations;
   private readonly subthreads: SqliteSubthreadOperations;
   private readonly acceptance: SqliteAcceptanceOperations;
   private readonly correctionReview: SqliteCorrectionReviewOperations;
@@ -499,6 +501,7 @@ export class SqliteDurableOperations {
     this.ownMailbox = new SqliteOwnMailboxOperations(database, fail, assertDiskHeadroom);
     this.mailAllowance = new SqliteMailAllowanceOperations(database, fail);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
+    this.projectGithub = new SqliteProjectGithubOperations(database, fail, assertDiskHeadroom);
     this.subthreads = new SqliteSubthreadOperations(database, fail, assertDiskHeadroom);
     this.acceptance = new SqliteAcceptanceOperations(database, fail, assertDiskHeadroom);
     this.correctionReview = new SqliteCorrectionReviewOperations(
@@ -753,6 +756,8 @@ export class SqliteDurableOperations {
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
     if (operation.startsWith("acceptance.")) return this.acceptance.execute(operation, payload);
+    if (operation.startsWith("projectGithub."))
+      return this.projectGithub.execute(operation, payload);
     if (operation.startsWith("project.")) return this.projects.execute(operation, payload);
     if (operation.startsWith("subthread.")) return this.subthreads.execute(operation, payload);
     if (operation.startsWith("memoryReview."))
@@ -1124,7 +1129,9 @@ export class SqliteDurableOperations {
 
   private executeRunDispatch(operation: string, payload: unknown): unknown {
     const rpc = runDispatchRpc(payload);
-    const dispatch = new SqliteRunDispatchOperations(this.database, rpc.scope, this.fail);
+    const dispatch = new SqliteRunDispatchOperations(this.database, rpc.scope, this.fail, (input) =>
+      this.thread.keepStoppedAnswerInTransaction(input),
+    );
     return dispatch.execute(operation, rpc.input);
   }
 

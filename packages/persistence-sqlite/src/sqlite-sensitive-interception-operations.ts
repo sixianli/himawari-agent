@@ -97,6 +97,8 @@ export class SqliteSensitiveInterceptionOperations {
         return this.list(payload as SensitiveInterceptionListInput);
       case "sensitiveInterception.summarize":
         return this.summarize(payload as SensitiveInterceptionScope);
+      case "sensitiveInterception.passwordFingerprints":
+        return this.passwordFingerprints(payload as SensitiveInterceptionScope);
       case "sensitiveInterception.clear":
         return this.clear(payload as SensitiveInterceptionScope);
       case "sensitiveInterception.threadOfRun":
@@ -224,6 +226,18 @@ export class SqliteSensitiveInterceptionOperations {
       if (outcome === "masked" || outcome === "withheld" || outcome === "not_saved")
         counts[outcome] = count;
     return Object.freeze(counts);
+  }
+
+  private passwordFingerprints(input: SensitiveInterceptionScope): readonly string[] {
+    if (!validScope(input))
+      return this.fail("PORT_INVALID_OPERATION", "Sensitive interception scope is invalid");
+    return this.database
+      .prepare(
+        `SELECT DISTINCT fingerprint FROM sensitive_interceptions
+         WHERE owner_id = ? AND agent_id = ? AND category = 'password'`,
+      )
+      .pluck()
+      .all(input.ownerId, input.agentId) as string[];
   }
 
   private threadOfRun(input: SensitiveInterceptionRunInput): string | null {
