@@ -50,6 +50,7 @@ public struct HerPage: View {
         case changelog
         case name
         case model
+        case refusedModel(String)
         case appearance
         case bubbleColor
         case chatText
@@ -99,6 +100,7 @@ public struct HerPage: View {
             case .changelog: "changelog"
             case .name: "name"
             case .model: "model"
+            case .refusedModel: "refused-model"
             case .appearance: "appearance"
             case .bubbleColor: "bubble-color"
             case .chatText: "chat-text"
@@ -175,11 +177,12 @@ public struct HerPage: View {
         highlightsDevice: String? = nil,
         opensMemoryBatch: [String]? = nil,
         opensDataExport: Bool = false,
+        opensModels: Bool = false,
         opensDoneActions: Bool = false,
         tasks: (() -> AnyView)? = nil,
         messageOpener: DeveloperMessageOpener? = nil
     ) {
-        _path = State(initialValue: opensDevices ? [.devices] : opensDataExport ? [.yourData, .exportData] : opensMemoryBatch != nil ? [.memory] : opensDoneActions ? [.doneActions] : [])
+        _path = State(initialValue: opensDevices ? [.devices] : opensDataExport ? [.yourData, .exportData] : opensMemoryBatch != nil ? [.memory] : opensModels ? [.model] : opensDoneActions ? [.doneActions] : [])
         self.highlightsDevice = highlightsDevice
         self.opensDataExport = opensDataExport
         memoryOpening = opensMemoryBatch.map { .batch($0) }
@@ -191,7 +194,7 @@ public struct HerPage: View {
         _timers = State(initialValue: TimersStore(gateway: gateway))
         _mailbox = State(initialValue: MailboxStore(gateway: gateway))
         _doneActions = State(initialValue: DoneActionsStore(gateway: gateway))
-        _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }))
+        _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }))
         _files = State(initialValue: OwnerFilesStore(gateway: gateway, api: api))
         _connections = State(initialValue: ConnectionsStore(gateway: gateway))
         _agents = State(initialValue: AgentsStore(gateway: gateway))
@@ -446,9 +449,10 @@ public struct HerPage: View {
             DeveloperPage(
                 store: developer,
                 showsStatus: true,
-                messageOpener: messageOpener)
+                messageOpener: messageOpener,
+                push: { path.append(.developerScreen($0)) })
         case .developerScreen(let route):
-            DeveloperPage(store: developer, route: route, messageOpener: messageOpener)
+            DeveloperPage(store: developer, route: route, messageOpener: messageOpener) { path.append(.developerScreen($0)) }
         case .serverStatus:
             ServerStatusPage(store: serverStatus, opensMemoryBackground: true) { path.leave(page) }
         case .memoryBackground:
@@ -473,6 +477,8 @@ public struct HerPage: View {
             NamePage(store: personal) { path.leave(page) }
         case .model:
             ModelPage(store: personal) { path.leave(page) }
+        case .refusedModel(let ref):
+            RefusedModelPage(store: personal, modelRef: ref)
         case .appearance:
             AppearancePage()
         case .bubbleColor:

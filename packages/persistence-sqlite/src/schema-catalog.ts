@@ -377,6 +377,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its model invocation identity",
   ),
   entry(
+    "model_unavailability",
+    "ModelAvailabilityStorePort",
+    "one row per model a provider refused; deleted on the next accepted request",
+    "metadata_only",
+    "cascade with Owner or Agent deletion",
+  ),
+  entry(
     "cache_keepalive_states",
     "CacheKeepaliveStorePort",
     "one row per conversation whose prompt cache Himawari keeps warm between turns: the model, the encrypted last request, how long the provider keeps the cache, when to resend it, what resending has cost and why it stopped",
@@ -1070,6 +1077,20 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its project",
   ),
   entry(
+    "project_pulls",
+    "ProjectGithubStorePort",
+    "one row per pull request a line of a project opened on GitHub: its number, state, head commit, whether its checks are running, passed, failed or never got a machine, a reference to the encrypted names and results of its checks, how far comments were read, the run whose result waits for the checks, and when GitHub last sent news or it was last looked at",
+    "metadata_only",
+    "cascade with the line that opened it",
+  ),
+  entry(
+    "project_repositories",
+    "ProjectGithubStorePort",
+    "one row per project kept on GitHub: the repository name, its default branch, whether Himawari created it and since when; credentials are never stored here",
+    "metadata_only",
+    "cascade with its project",
+  ),
+  entry(
     "project_versions",
     "ProjectStorePort",
     "one row per saved version of a project: its number, commit id, the finished check that accepted it, a reference to its encrypted title and, for a restore, the version it went back to",
@@ -1618,7 +1639,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "tool_call_observations",
     "RunObservationStorePort",
-    "one row per finished tool call: the tool name, whether it succeeded, failed, was never sent or ended unresolved, and how long it ran; no arguments or results",
+    "one row per finished tool call: the tool name, whether it succeeded, failed, was never sent or ended unresolved, the error code the tool returned, and how long it ran; no arguments or results",
     "metadata_only",
     "cascade with Owner or Agent deletion",
   ),

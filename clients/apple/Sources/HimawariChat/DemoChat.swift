@@ -258,6 +258,36 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func modelSubstituted() -> DemoChatState {
+        var state = answered()
+        let start = todayAt(14, 48)
+        let note = #"{"chosenModelRef":"opencode-go/deepseek-v4-pro","chosenModelName":"DeepSeek V4 Pro","modelRef":"magpie-main","modelName":"himawari-main","provider":"opencode-go","reason":"refused","httpStatus":403}"#
+        state.executions["run:0a", default: []].append(
+            ExecutionRecord(id: "run:0a-substituted", sequence: 0, itemId: "run:0a-substituted", kind: .status, phase: .updated, name: ModelSubstitution.recordName, text: note, occurredAt: start)
+        )
+        return state
+    }
+
+    public static func modelRefused() -> DemoChatState {
+        refusedTurn(code: "PI_MODEL_REFUSED", refusal: #"{"provider":"opencode-go","reason":"refused","httpStatus":403,"detail":"The OpenCode Go subscription for this API key's workspace has ended. An owner or admin can get it back at https://opencode.ai/console.","defaultAlsoRefused":false}"#)
+    }
+
+    public static func modelQuotaUsedUp() -> DemoChatState {
+        refusedTurn(
+            code: "PI_MODEL_QUOTA_EXCEEDED",
+            refusal: #"{"provider":"claude-2","reason":"quota_exceeded","httpStatus":400,"detail":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.","defaultAlsoRefused":true}"#
+        )
+    }
+
+    private static func refusedTurn(code: String, refusal: String) -> DemoChatState {
+        let start = todayAt(14, 48)
+        var state = failedBeforeStarting()
+        state.executions["run:0a"] = [
+            ExecutionRecord(id: "run:0a-refused", sequence: 1, itemId: "run:0a-refused", kind: .status, phase: .failed, name: RunFailure.recordName, text: code, occurredAt: start, output: refusal),
+        ]
+        return state
+    }
+
     public static func resultUnconfirmed() -> DemoChatState {
         let start = todayAt(14, 48)
         var state = osaka(
