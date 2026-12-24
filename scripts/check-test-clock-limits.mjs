@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const ALLOWLIST_PATH = "scripts/test-clock-limits-allowed.json";
-const TEST_FILE = /\.test\.(?:ts|mts|mjs)$/;
+export const TEST_FILES = ["*.test.ts", "*.test.mts", "*.test.mjs", "*Tests/*.swift"];
+const TEST_FILE = /\.test\.(?:ts|mts|mjs)$|Tests\/.+\.swift$/;
 const OWN_TEST = "test/tooling/test-clock-limits.test.mjs";
 const CLOCK = String.raw`(?:Date|performance)\.now\(\)`;
 const AT_MOST = String.raw`\.\s*toBeLessThan(?:OrEqual)?\(`;
@@ -15,6 +16,15 @@ const MEASURED_IN_PLACE = new RegExp(
   "g",
 );
 const MEASURED_BEFORE = new RegExp(String.raw`\bconst (\w+)(?:: \w+)? =\s*${CLOCK}\s*-`, "g");
+
+const SWIFT_AT_MOST = [
+  /#expect\([^\n]*<=?\s*\.(?:seconds|milliseconds)\(/g,
+  /XCTAssertLessThan(?:OrEqual)?\([^\n]*(?:timeIntervalSince|\.now\s*-)/g,
+];
+
+export function swiftClockLimits(text) {
+  return SWIFT_AT_MOST.reduce((total, limit) => total + [...text.matchAll(limit)].length, 0);
+}
 
 const REAL_MACHINE = "test/integration/";
 const FAST_ENOUGH =
@@ -69,7 +79,12 @@ export function check(files, readSource, allowlist) {
     .filter((file) => TEST_FILE.test(file) && file !== OWN_TEST)
     .map((file) => [file, readSource(file)]);
   const found = new Map(
-    sources.map(([file, text]) => [file, clockLimits(text) + speedLimits(file, text)]),
+    sources.map(([file, text]) => [
+      file,
+      file.endsWith(".swift")
+        ? swiftClockLimits(text)
+        : clockLimits(text) + speedLimits(file, text),
+    ]),
   );
   const problems = sources.flatMap(([file, text]) =>
     turnCountWaits(text).map((line) => `TEST_TURN_COUNT_WAIT ${file}:${line}`),
@@ -88,7 +103,7 @@ export function check(files, readSource, allowlist) {
 }
 
 function main() {
-  const files = execFileSync("git", ["ls-files", "*.test.ts", "*.test.mts", "*.test.mjs"], {
+  const files = execFileSync("git", ["ls-files", ...TEST_FILES], {
     cwd: root,
     encoding: "utf8",
   })
@@ -104,7 +119,7 @@ function main() {
       );
     if (problems.some((problem) => problem.startsWith("TEST_CLOCK_LIMIT")))
       process.stderr.write(
-        `TEST_CLOCK_LIMIT_HELP 测试不许断言“某一步在几秒内做完”或“每秒至少几次”：机器一忙就误红，会把别人的 PR 踢出合并队列。要证明“没有干等”，就把那个等待设得比测试自己的时限还长，真的干等时测试自己会超时失败；或者核对只有没干等才会出现的结果；要证明“够快”，用假的时钟单独测。${ALLOWLIST_PATH} 里是还没改的旧写法，只许减少：改掉了就把数字改小或删掉那一行\n`,
+        `TEST_CLOCK_LIMIT_HELP 测试不许断言“某一步在几秒内做完”或“每秒至少几次”：机器一忙就误红，会把别人的 PR 踢出合并队列。要证明“没有干等”，就把那个等待设得比测试自己的时限还长，真的干等时测试自己会超时失败；或者核对只有没干等才会出现的结果；要证明“够快”，用假的时钟单独测。Swift 测试写 @Test(.timeLimit(.minutes(1)))，把等待上限设成 3600 秒。${ALLOWLIST_PATH} 里是还没改的旧写法，只许减少：改掉了就把数字改小或删掉那一行\n`,
       );
     process.exit(1);
   }

@@ -5,6 +5,7 @@ import {
   ALLOWLIST_PATH,
   check,
   clockLimits,
+  TEST_FILES,
   turnCountWaits,
 } from "../../scripts/check-test-clock-limits.mjs";
 
@@ -43,6 +44,18 @@ describe("测试不许断言某一步在几秒内做完", () => {
     expect(run({ [PAGE]: RED_IN_THE_MERGE_QUEUE })).toEqual([
       `TEST_CLOCK_LIMIT ${PAGE} allowed=0 found=1`,
     ]);
+  });
+
+  it("[I-261222-fy6b] Swift 测试也拦：忙的 Mac 上量到 5.146 秒，把不碰定位的 1774 判红", () => {
+    const file = "clients/apple/Tests/HimawariCoreTests/LocationReadingTests.swift";
+    expect(run({ [file]: "        #expect(took < .seconds(5))" })).toEqual([
+      `TEST_CLOCK_LIMIT ${file} allowed=0 found=1`,
+    ]);
+    expect(run({ [file]: "        #expect(clock.now - started < .seconds(30))" })).toHaveLength(1);
+    expect(
+      run({ [file]: "        XCTAssertLessThan(Date().timeIntervalSince(started), 30)" }),
+    ).toHaveLength(1);
+    expect(run({ [file]: "        #expect(took >= .milliseconds(100))" })).toEqual([]);
   });
 
   it("先算好再比、换行写、用 performance.now 的也拦", () => {
@@ -100,7 +113,7 @@ describe("测试不许断言某一步在几秒内做完", () => {
   });
 
   it("仓库现状通过检查", () => {
-    const files = execFileSync("git", ["ls-files", "*.test.ts", "*.test.mts", "*.test.mjs"], {
+    const files = execFileSync("git", ["ls-files", ...TEST_FILES], {
       encoding: "utf8",
     })
       .split("\n")
