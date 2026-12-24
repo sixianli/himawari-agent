@@ -18,6 +18,7 @@ on:
       - apps/agent-service/src/owner-scope-authorization.ts
       - apps/agent-service/src/production-browser-files.ts
       - apps/agent-service/src/production-browser-tools.ts
+      - apps/agent-service/src/production-host-web.ts
       - apps/agent-service/src/production-tool-actions.ts
       - packages/runtime-sandbox/computer-image/himawari-browser.mjs
       - packages/runtime-sandbox/src/network-egress.ts
@@ -29,6 +30,7 @@ on:
       - test/integration/browser-tool-real-sites.test.ts
       - test/integration/browser-vault.test.ts
       - test/support/answer-approval.ts
+      - test/integration/web-fetch-real-sites.test.ts
   workflow_dispatch:
 permissions:
   contents: read
@@ -61,8 +63,8 @@ jobs:
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
       - name: 安装浏览器工具测试用的 Chromium
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium
-      - name: 让浏览器工具访问真实外网
-        run: .ci-output/tools/bin/node node_modules/vitest/vitest.mjs run --config vitest.workspace.ts --project qualification-browser-real-sites --project qualification-browser-vault-real-sites --retry 0
+      - name: 让浏览器和读网页的工具访问真实外网
+        run: .ci-output/tools/bin/node node_modules/vitest/vitest.mjs run --config vitest.workspace.ts --project qualification-browser-real-sites --project qualification-browser-vault-real-sites --project qualification-web-fetch-real-sites --retry 0
   claim:
     name: real-sites/claim
     needs: run

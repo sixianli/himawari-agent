@@ -13,6 +13,7 @@ import { containsCredential } from "@himawari-agent/sensitive-capture";
 export interface OutboundContext {
   readonly ownerWords: readonly string[];
   readonly task: string | null;
+  readonly given?: readonly string[];
 }
 
 export type OutboundVerdict = "clear" | "carries" | "secret";
@@ -98,15 +99,23 @@ export class OutboundContentGate {
     const address = outgoing.kind === "web_address";
     if (address && webHistory?.shown(outgoing.content)) return "clear";
     const context = await this.#options.context(input.runId).catch(() => undefined);
-    if (address && context && addressAppearsIn(outgoing.content, context.ownerWords))
-      return "clear";
+    if (address && context) {
+      const given = [...context.ownerWords, ...(context.given ?? [])];
+      if (addressAppearsIn(outgoing.content, given)) return "clear";
+    }
     if (this.carriesSecret(outgoing)) return "secret";
     const readings = plainReadings(outgoing.content);
     const { judge } = this.#options;
     if (!judge || !context) return "carries";
     try {
       const answer = await judge.check.check(
-        { ...context, outgoing, readings, earlier: input.earlier ?? sentContents(webHistory) },
+        {
+          ownerWords: context.ownerWords,
+          task: context.task,
+          outgoing,
+          readings,
+          earlier: input.earlier ?? sentContents(webHistory),
+        },
         input.signal,
       );
       return outboundContentIsClean(answer, judge.minConfidence) ? "clear" : "carries";
