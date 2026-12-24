@@ -3134,11 +3134,14 @@ for (const rows of grouped(reports, (row) => `${row.platform}|${row.app_build}|$
   const durations = rows.map((row) => row.duration_ms);
   console.log(`OPS_APP_REPORTS ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, kind: rows[0].kind, n: rows.length, p50_ms: quantile(durations, 0.5), p95_ms: quantile(durations, 0.95), first: rows[0].occurred_at, last: rows.at(-1).occurred_at })}`);
 }
-const scrolls = all("SELECT source, screen, period_end, scroll_ms, hitch_ms, hitch_ratio_ms_per_s AS ratio, platform, app_build FROM app_scroll_hitches WHERE period_end >= ? ORDER BY period_end");
+const scrolls = all("SELECT source, screen, period_start, period_end, scroll_ms, hitch_ms, hitch_ratio_ms_per_s AS ratio, platform, app_build FROM app_scroll_hitches WHERE period_end >= ? ORDER BY period_end");
 for (const rows of grouped(scrolls, (row) => `${row.platform}|${row.app_build}|${row.source}|${row.screen}`).values()) {
   const ratios = rows.map((row) => row.ratio);
   console.log(`OPS_APP_SCROLL ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, source: rows[0].source, screen: rows[0].screen, n: rows.length, scroll_ms: rows.reduce((sum, row) => sum + (row.scroll_ms ?? 0), 0), hitch_ms: rows.reduce((sum, row) => sum + (row.hitch_ms ?? 0), 0), ratio_p50: quantile(ratios, 0.5), ratio_max: quantile(ratios, 1), last: rows.at(-1).period_end })}`);
 }
+const worstScrolls = scrolls.filter((row) => row.source === "app" && row.hitch_ms > 0).sort((left, right) => right.hitch_ms - left.hitch_ms).slice(0, 40);
+for (const row of worstScrolls)
+  console.log(`OPS_APP_SCROLL_WORST ${JSON.stringify({ build: row.app_build, screen: row.screen, start: row.period_start, end: row.period_end, scroll_ms: row.scroll_ms, hitch_ms: row.hitch_ms, ratio: row.ratio })}`);
 const tables = new Map();
 const words = (encoded) => {
   const bytes = Buffer.from(encoded, "base64");
