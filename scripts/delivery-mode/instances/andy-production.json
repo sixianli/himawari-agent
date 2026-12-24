@@ -42,6 +42,18 @@
         "reasonFirst": false,
         "minConfidence": 700,
         "timeoutMs": 30000
+      },
+      "runEnding": {
+        "modelRef": "magpie:claude-2/claude-sonnet-5-5",
+        "reasonFirst": false,
+        "minConfidence": 800,
+        "timeoutMs": 10000
+      },
+      "runProof": {
+        "modelRef": "magpie:claude-2/claude-sonnet-5-5",
+        "reasonFirst": false,
+        "minConfidence": 800,
+        "timeoutMs": 10000
       }
     },
     "modelRef": "deepseek-primary",
