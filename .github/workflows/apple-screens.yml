@@ -41,54 +41,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: clients/apple/scripts/spotlight-off.sh
-        if: ${{ inputs.scenes == 'drag-probe' }}
-      - name: 第 1 轮：编译、测试、截图
-        if: ${{ inputs.scenes == 'drag-probe' }}
-        timeout-minutes: 25
-        run: bash clients/apple/scripts/drag-probe/round.sh 1
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ !cancelled() && inputs.scenes == 'drag-probe' }}
-        with:
-          name: round-1
-          path: ${{ runner.temp }}/round
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: 第 2 轮：编译、测试、截图
-        if: ${{ inputs.scenes == 'drag-probe' }}
-        timeout-minutes: 25
-        run: bash clients/apple/scripts/drag-probe/round.sh 2
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ !cancelled() && inputs.scenes == 'drag-probe' }}
-        with:
-          name: round-2
-          path: ${{ runner.temp }}/round
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: 第 3 轮：编译、测试、截图
-        if: ${{ inputs.scenes == 'drag-probe' }}
-        timeout-minutes: 25
-        run: bash clients/apple/scripts/drag-probe/round.sh 3
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ !cancelled() && inputs.scenes == 'drag-probe' }}
-        with:
-          name: round-3
-          path: ${{ runner.temp }}/round
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: 第 4 轮：编译、测试、截图
-        if: ${{ inputs.scenes == 'drag-probe' }}
-        timeout-minutes: 25
-        run: bash clients/apple/scripts/drag-probe/round.sh 4
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ !cancelled() && inputs.scenes == 'drag-probe' }}
-        with:
-          name: round-4
-          path: ${{ runner.temp }}/round
-          if-no-files-found: ignore
-          retention-days: 7
       - name: 截 Mac App 的示例场景
-        if: ${{ inputs.mac && inputs.scenes != 'drag-probe' && !inputs.mac_driver }}
+        if: ${{ inputs.mac && !inputs.mac_driver }}
         env:
           HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
         run: bash clients/apple/scripts/mac-ui-review.sh --out "$RUNNER_TEMP/screens/mac"
@@ -101,7 +55,7 @@ jobs:
           HIMAWARI_APPLE_CACHE: ${{ runner.temp }}/himawari
         run: bash clients/apple/scripts/mac-driver-trial.sh "$RUNNER_TEMP/screens"
       - name: 在模拟器里按深浅两种外观截示例场景
-        if: ${{ !inputs.mac && !inputs.mac_driver && inputs.tests == '' && inputs.scenes != 'drag-probe' }}
+        if: ${{ !inputs.mac && !inputs.mac_driver && inputs.tests == '' }}
         env:
           SCENES: ${{ inputs.scenes }}
           TEXT_SIZE: ${{ inputs.text_size }}
