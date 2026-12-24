@@ -35,4 +35,19 @@ extension AccessibilityAuditTests {
         XCTAssertFalse(fixed.showsEveryWord)
         XCTAssertFalse(growth(from: (0, 0), to: (40, 40)).lettersGrew, "text that was not on screen at the standard size proves nothing")
     }
+
+    func testOnlyWordsHaveToGrow() {
+        XCTAssertFalse(Self.saysSomething("·"), "a separator was taken for text that has to grow (run 51481270127, next-8-background)")
+        XCTAssertTrue(Self.saysSomething("· 等 2 件"))
+        XCTAssertTrue(Self.saysSomething("5.1%"))
+    }
+
+    func testOnlyTheTitleAndBackButtonOfASystemBarMayKeepTheirSize() {
+        let bar = "模型 第 1 次"
+        XCTAssertTrue(Self.isDrawnBySystemBar(.staticText, label: bar, identifier: "", barTitle: bar), "the system draws this title at one size (run 51481270127, the developer page of one model call)")
+        XCTAssertTrue(Self.isDrawnBySystemBar(.button, label: "开发者", identifier: "BackButton", barTitle: bar))
+        XCTAssertFalse(Self.isDrawnBySystemBar(.staticText, label: "花了不到 0.01 美元", identifier: "", barTitle: bar), "our own words in a bar must still grow")
+        XCTAssertFalse(Self.isDrawnBySystemBar(.button, label: "完成", identifier: "", barTitle: bar), "our own button in a bar must still grow")
+        XCTAssertFalse(Self.isDrawnBySystemBar(.staticText, label: "", identifier: "", barTitle: ""), "a bar without a title proves nothing")
+    }
 }
