@@ -17,7 +17,7 @@ public struct PageLink<Destination: View, Label: View>: View {
         if let doors {
             Button { doors.push(AnyView(destination())) } label: {
                 HStack(spacing: DesignTokens.Size.rowGap) {
-                    label
+                    label.frame(maxWidth: .infinity, alignment: .leading)
                     Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
                         .foregroundStyle(Color.hmMuted)
                 }

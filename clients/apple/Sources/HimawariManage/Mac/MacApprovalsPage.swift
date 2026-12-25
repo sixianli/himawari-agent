@@ -172,7 +172,7 @@ private struct MacApprovalDetail: View {
     }
 
     var body: some View {
-        DetailPane(approval.title, note: approval.display?.bodyPreview ?? model.source(of: approval)) {
+        DetailPane(approval.title, note: approval.display?.purchase == nil ? approval.display?.bodyPreview ?? model.source(of: approval) : nil) {
             if let purchase = approval.display?.purchase {
                 PaymentHeadline(purchase: purchase, notices: approval.display?.card?.warnings ?? [])
             }

@@ -124,8 +124,10 @@ struct InputBarView: View {
             footNote
                 .frame(maxWidth: .infinity, alignment: .leading)
             if model.asked == nil {
-                KeyHint(title: L.text("input.send"), key: "↩", action: submit)
-                    .disabled(!model.canSend)
+                if model.held == nil {
+                    KeyHint(title: L.text("input.send"), key: "↩", action: submit)
+                        .disabled(!model.canSend)
+                }
             } else {
                 KeyHint(title: L.text("menu.open"), key: "↩", action: openMain)
                     .keyboardShortcut(.defaultAction)

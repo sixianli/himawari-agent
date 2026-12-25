@@ -25,15 +25,14 @@ public struct FilePicture: View {
 
     public var body: some View {
         Color.hmFill
-            .overlay(alignment: isPhoto ? .center : .top) {
+            .overlay(alignment: isPhoto ? .center : .topLeading) {
                 if let image {
                     shown(image)
                         .resizable()
                         .scaledToFill()
-                } else {
-                    kind
                 }
             }
+            .overlay { if image == nil { kind } }
             .clipped()
             .accessibilityHidden(true)
             .task(id: id) {
