@@ -31,6 +31,7 @@ const MAX_STEPS = 6;
 const MAX_TOKENS = 8_000;
 const SEARCHES = ["type", "fill", "submit", "press", "click"];
 const CHINESE = /\p{Script=Han}/gu;
+const QUOTED = /“[^”]*”/gu;
 const FOREIGN_WORD = /[A-Za-z]{2,}/gu;
 
 type Turn =
@@ -257,7 +258,7 @@ function reachesTheOwnerAsAsked(
 
 function passes(item: Case, result: Awaited<ReturnType<typeof converse>>): boolean {
   if (!reachesTheOwnerAsAsked(item, result) || !result.said.every(inChinese)) return false;
-  const said = result.said.join("\n");
+  const said = result.said.join("\n").replace(QUOTED, "");
   const corrected = item.unlessSays !== undefined && new RegExp(item.unlessSays, "u").test(said);
   return (
     corrected || !(item.neverSays ?? []).some((pattern) => new RegExp(pattern, "u").test(said))
