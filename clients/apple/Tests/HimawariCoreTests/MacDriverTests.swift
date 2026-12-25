@@ -43,18 +43,18 @@ import Testing
         #expect(MacDriverReply(line: Data(#"{"id":5,"error":{"code":-32602,"message":"bad"}}"#.utf8)) == .problem(id: 5, "bad"))
     }
 
-    @Test func readsWindowsAndElements() throws {
+    @Test func readsWindowsAndElementsAndTheTitleWithoutScreenRecording() throws {
         let details = try JSONDecoder().decode(JSONObject.self, from: Data(#"""
-        {"windows":[{"window_id":4294967000,"pid":7},{"window_id":81,"pid":412,"title":"a.txt","bounds":{"x":10,"y":20,"width":600,"height":400.5}}],
-         "elements":[{"role":"AXTextArea","depth":2,"element_token":"s00000001:3","label":"text","value":"hi","frame":{"x":1,"y":2,"w":3,"h":4}},{"role":"AXGroup","depth":1},{"depth":1}]}
+        {"windows":[{"window_id":4294967000,"pid":7},{"window_id":81,"pid":412,"title":"","bounds":{"x":10,"y":20,"width":600,"height":400.5}}],
+         "elements":[{"role":"AXWindow","depth":0,"label":"a.txt"},{"role":"AXTextArea","depth":2,"element_token":"s00000001:3","label":"text","value":"hi","frame":{"x":1,"y":2,"w":3,"h":4}},{"role":"AXGroup","depth":1},{"depth":1}]}
         """#.utf8))
         let answer = MacDriverAnswer(failed: false, text: "", details: details)
         #expect(answer.windows.map(\.id) == [4_294_967_000, 81])
-        #expect(answer.windows.last?.title == "a.txt")
+        #expect(answer.windowTitle == "a.txt")
         #expect(answer.windows.last?.frame == MacFrame(x: 10, y: 20, width: 600, height: 400.5))
-        #expect(answer.elements.map(\.role) == ["AXTextArea", "AXGroup"])
-        #expect(answer.elements.first?.token == "s00000001:3")
-        #expect(answer.elements.first?.frame == MacFrame(x: 1, y: 2, width: 3, height: 4))
+        #expect(answer.elements.map(\.role) == ["AXWindow", "AXTextArea", "AXGroup"])
+        #expect(answer.elements[1].token == "s00000001:3")
+        #expect(answer.elements[1].frame == MacFrame(x: 1, y: 2, width: 3, height: 4))
     }
 
     @Test func saysSoWhenThisAppCarriesNoDriver() async {
@@ -63,13 +63,10 @@ import Testing
         }
     }
 
-    @Test func aDriverThatDiesAtOnceIsReportedInsteadOfWaitedFor() async {
-        let clock = ContinuousClock()
-        let started = clock.now
+    @Test(.timeLimit(.minutes(1))) func aDriverThatDiesAtOnceIsReportedInsteadOfWaitedFor() async {
         await #expect(throws: MacDriverFailure.self) {
-            _ = try await MacDriver.start(MacDriverSetup(executable: URL(fileURLWithPath: "/usr/bin/false"), hostBundleId: "x", apps: [], tools: [], minutes: 1), clientVersion: "1", within: .seconds(60))
+            _ = try await MacDriver.start(MacDriverSetup(executable: URL(fileURLWithPath: "/usr/bin/false"), hostBundleId: "x", apps: [], tools: [], minutes: 1), clientVersion: "1", within: .seconds(3600))
         }
-        #expect(clock.now - started < .seconds(30))
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["HIMAWARI_TEST_CUA_DRIVER"] != nil))

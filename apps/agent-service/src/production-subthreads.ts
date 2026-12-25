@@ -4,10 +4,12 @@ import type {
   ActionLedgerStorePort,
   ActionUndoPlan,
   AuthorizationStorePort,
+  BackgroundRounds,
   CancelCoordinatedRunInput,
   ClockPort,
   DataClassification,
   FinishedRound,
+  FoldedOwnerMessage,
   OwnerRuleScope,
   OwnerTimeZoneReader,
   PayloadProtectorPort,
@@ -16,8 +18,9 @@ import type {
   ResultEntryRecord,
   ResultGoneReason,
   ResultNoticeRecord,
+  RoundFacts,
   RunAccount,
-  RunExecutionSourcePort,
+  RunEndingWait,
   RuntimeCustomToolDescriptor,
   RuntimeRoundNote,
   RuntimeToolDescriptor,
@@ -94,6 +97,7 @@ import {
   TIMER_SCHEDULE_ONCE,
   TOOL_OPEN_NESTED_SUBTHREAD,
   TOOL_OPEN_SUBTHREAD,
+  TOOL_PASS_OWNER_WORDS,
   TOOL_RECORD_RESULT,
   TOOL_RETURN_RESULT,
   TOOL_SCHEDULE_TASK,
@@ -112,6 +116,7 @@ import {
 } from "./production-condition-tasks.js";
 import type { InboxSourceRegistry, ProductionInbox } from "./production-inbox.js";
 import type { ProductionMainThread } from "./production-main-thread.js";
+import { REVIEW_EVENT_KIND } from "./production-reviews.js";
 import {
   summarizeTaskTree,
   type TaskTreeSummary,
@@ -131,6 +136,7 @@ export const SUBTHREAD_CAPABILITY_PREFIX = "owner.subthread.";
 export const MAIN_SUBTHREAD_TOOLS = [
   "subthread_open",
   "subthread_send",
+  "background_job_tell",
   "subthread_stop",
   "subthread_view",
   "scheduled_task_create",
@@ -156,6 +162,13 @@ export const SUBTHREAD_CONTINUE_EVENT_KIND = "subthread_continue";
 export const DEFAULT_SUBTHREAD_BUDGET_MICROS = 500_000;
 export const TIMER_EVENT_KIND = "timer";
 const TIMER_TICK_MS = 10_000;
+const NOT_PASSED_ON = {
+  not_in_background: "UNKNOWN_JOB",
+  finished: "JOB_FINISHED",
+  nothing_said: "NOTHING_SAID",
+} as const;
+const PASS_ON_ATTEMPTS = 30;
+const PASS_ON_RETRY_MS = 100;
 const TIMER_MISFIRE_GRACE_MS = 400 * 86_400_000;
 const TIMER_MIN_MINUTES = 5;
 const TIMER_MAX_MINUTES = 525_600;
@@ -184,6 +197,13 @@ const BOARD_SUBTHREADS = 20;
 const BOARD_TASKS = 30;
 const BOARD_PROGRESS = 300;
 const FINISHED_RUNS = new Set(["completed", "failed", "cancelled"]);
+const REPORTS_BACK: ReadonlySet<BackgroundActivity> = new Set([
+  "running",
+  "queued",
+  "waiting_approval",
+  "waiting_result",
+]);
+const REPORT_REF = /^[a-z]+:(.+):[^:]*$/u;
 const BACKGROUND_SUBTHREADS = 50;
 const BACKGROUND_RUNS = 20;
 const BACKGROUND_EXCHANGES = 50;
@@ -330,6 +350,12 @@ export function mainSubthreadDescriptors(): readonly RuntimeToolDescriptor[] {
       required: ["subthread", "text"],
       additionalProperties: false,
     }),
+    descriptor("background_job_tell", TOOL_PASS_OWNER_WORDS.text, {
+      type: "object",
+      properties: { job: field(256), withdraw_approval: { type: "boolean" } },
+      required: ["job", "withdraw_approval"],
+      additionalProperties: false,
+    }),
     descriptor("subthread_stop", TOOL_STOP_SUBTHREAD.text, {
       type: "object",
       properties: { subthread: subthreadId, reason: field(1000) },
@@ -416,6 +442,13 @@ function scheduleText(schedule: TimerSchedule, ownerTimeZone: string): string {
   return renderPrompt(TIMER_SCHEDULE_EVERY, {
     minutes: String(Math.round(schedule.intervalMs / 60_000)),
   });
+}
+
+export interface SubthreadTask {
+  readonly threadId: string;
+  readonly brief: string;
+  readonly handedOver: boolean;
+  readonly startedBy: SubthreadStarter;
 }
 
 export interface SubthreadTimerView {
@@ -635,10 +668,18 @@ export interface ProductionSubthreadsOptions {
   readonly mainThread: Pick<ProductionMainThread, "read">;
   readonly threads: Pick<
     ThreadRepositoryPort,
-    "readCommittedMessagesByIds" | "listRuns" | "readFoldedOwnerMessages"
+    | "readCommittedMessagesByIds"
+    | "listRuns"
+    | "listRoundsInBackground"
+    | "readRunOwnerMessages"
+    | "carryOwnerWords"
+    | "readRoundFacts"
   >;
-  readonly runSources: Pick<RunExecutionSourcePort, "read">;
   readonly account?: (runId: string) => Promise<Pick<RunAccount, "said">>;
+  readonly ownerWords?: {
+    passOn(runId: string, words: readonly FoldedOwnerMessage[]): Promise<boolean>;
+    wakeRuns(): void;
+  };
   readonly commands: Pick<ThreadCommandService, "create">;
   readonly store: SubthreadStorePort;
   readonly tasks: Pick<ProductionThreadTasks, "tasks" | "content">;
@@ -655,7 +696,7 @@ export interface ProductionSubthreadsOptions {
   readonly traces?: Pick<TraceStorePort, "readRun">;
   readonly ledger?: Pick<ActionLedgerStorePort, "list" | "withdraw">;
   readonly toolActions?: Pick<ToolActionRegistry, "forTool" | "forCapability">;
-  readonly projects?: Pick<ProjectStorePort, "readLine">;
+  readonly projects?: Pick<ProjectStorePort, "readBudget" | "readLine">;
   readonly timeZone: OwnerTimeZoneReader;
   readonly timerTickMs?: number;
   readonly onTimerFailure?: (error: unknown) => void;
@@ -986,6 +1027,8 @@ export class ProductionSubthreads {
         return this.#open(invocation, conversation, args);
       case "subthread_send":
         return this.#send(invocation, conversation.threadId, args);
+      case "background_job_tell":
+        return this.#passWords(invocation, args);
       case "subthread_stop":
         return this.#stop(conversation.threadId, args);
       case "subthread_view":
@@ -1059,7 +1102,16 @@ export class ProductionSubthreads {
     let node: SubthreadRecord | undefined = subthread;
     while (node) {
       const cap = this.#cap(node);
-      if (cap !== null) limits.push({ node, cap, spent: await this.#spent(node) });
+      const shared =
+        cap === null
+          ? undefined
+          : await this.#options.projects?.readBudget({ ...this.#scope, threadId: node.threadId });
+      if (cap !== null)
+        limits.push(
+          shared
+            ? { node, cap: shared.capMicros, spent: shared.spentMicros }
+            : { node, cap, spent: await this.#spent(node) },
+        );
       node =
         node.depth > 1
           ? await this.#options.store.read({ ...this.#scope, threadId: node.parentThreadId })
@@ -1426,6 +1478,58 @@ export class ProductionSubthreads {
     return lines.join("\n");
   }
 
+  async waitingFor(threadId: string): Promise<readonly RunEndingWait[]> {
+    const own = await this.open(threadId);
+    const children = (
+      await this.#options.store.list({ ...this.#scope, parentThreadId: threadId })
+    ).filter(({ status }) => status === "open");
+    const known = new Map(
+      [...(own ? [own] : []), ...children].map((subthread) => [subthread.threadId, subthread]),
+    );
+    const waiting: RunEndingWait[] = [];
+    for (const { threadId: timed } of await this.#options.store.listActiveTimers(this.#scope)) {
+      const subthread = known.get(timed);
+      if (subthread) waiting.push({ kind: "schedule", title: subthread.title ?? subthread.matter });
+    }
+    const queues = await this.#queues(threadId);
+    for (const child of children) {
+      const { activity } = await this.#activity(child, queues);
+      if (REPORTS_BACK.has(activity))
+        waiting.push({ kind: "subthread", title: child.title ?? child.matter });
+    }
+    if (own && (await this.#queues(own.parentThreadId)).waiting.has(threadId))
+      waiting.push({ kind: "subthread", title: own.title ?? own.matter });
+    return [...waiting, ...(await this.#conditions.waitingFor(threadId))];
+  }
+
+  async taskOf(threadId: string): Promise<SubthreadTask | undefined> {
+    const subthread = await this.#options.store.read({ ...this.#scope, threadId });
+    if (!subthread) return undefined;
+    return {
+      threadId,
+      brief: (await this.#text(subthread.briefRef)) ?? subthread.matter,
+      handedOver:
+        subthread.status !== "open" || subthread.askedAt !== null || subthread.stuckAt !== null,
+      startedBy: subthread.startedBy,
+    };
+  }
+
+  async tasksReportedIn(
+    events: readonly { readonly sourceKind: string; readonly sourceRef: string }[],
+  ): Promise<readonly SubthreadTask[]> {
+    const reporting = new Set(
+      events.flatMap(({ sourceKind, sourceRef }) =>
+        sourceKind === SUBTHREAD_EVENT_KIND ? (REPORT_REF.exec(sourceRef)?.[1] ?? []) : [],
+      ),
+    );
+    const tasks: SubthreadTask[] = [];
+    for (const threadId of reporting) {
+      const task = await this.taskOf(threadId);
+      if (task) tasks.push(task);
+    }
+    return tasks;
+  }
+
   async #queues(parentThreadId: string) {
     const scope = { ...this.#scope, parentThreadId };
     return {
@@ -1507,6 +1611,45 @@ export class ProductionSubthreads {
     return this.#matters(roots, main);
   }
 
+  async roundsInBackground(): Promise<BackgroundRounds> {
+    const threadId = await this.#options.mainThread.read();
+    if (!threadId) return { threadId: null, rounds: [] };
+    const runs = await this.#options.threads.listRoundsInBackground(
+      this.#options.ownerId as never,
+      this.#options.agentId as never,
+      threadId as never,
+    );
+    if (runs.length === 0) return { threadId, rounds: [] };
+    const runIds = runs.map(({ runId }) => runId);
+    const titles = new Map((await this.rounds(runIds)).map(({ runId, title }) => [runId, title]));
+    const sources = new Map<string, RoundFacts>(
+      (await this.#roundFacts(runIds)).map((facts) => [facts.runId, facts]),
+    );
+    return {
+      threadId,
+      rounds: runs.map((run) => {
+        const source = sources.get(run.runId);
+        return {
+          run,
+          title: titles.get(run.runId) ?? null,
+          startedBy: source?.messageId
+            ? "owner"
+            : source?.sourceKind === REVIEW_EVENT_KIND
+              ? "self"
+              : "other",
+        };
+      }),
+    };
+  }
+
+  #roundFacts(runIds: readonly string[]): Promise<readonly RoundFacts[]> {
+    return this.#options.threads.readRoundFacts({
+      ownerId: this.#options.ownerId as never,
+      agentId: this.#options.agentId as never,
+      runIds: runIds as never,
+    });
+  }
+
   async rounds(runIds: readonly string[]): Promise<ThreadRounds> {
     const summaries = await this.#options.store.roundSummaries({ ...this.#scope, runIds });
     const rounds = [];
@@ -1562,8 +1705,19 @@ export class ProductionSubthreads {
       string,
       ThreadBackgroundWork["matters"][number]["subthreads"][number][]
     >();
+    const askedBy = new Map<string, string | null>(
+      (await this.#roundFacts(roots.map(({ openedByRunId }) => openedByRunId))).map(
+        ({ runId, forMessageId }) => [runId, forMessageId],
+      ),
+    );
     for (const root of roots) {
-      const rows = await this.#backgroundBranch(root, null, main, runLimit);
+      const rows = await this.#backgroundBranch(
+        root,
+        null,
+        main,
+        runLimit,
+        askedBy.get(root.openedByRunId) ?? null,
+      );
       matters.set(root.matter, [...(matters.get(root.matter) ?? []), ...rows.rows]);
     }
     return {
@@ -1576,6 +1730,7 @@ export class ProductionSubthreads {
     parentSubthreadId: string | null,
     parentThreadId: string,
     runLimit: number,
+    forMessageId: string | null,
   ): Promise<{
     readonly rows: ThreadBackgroundWork["matters"][number]["subthreads"][number][];
     readonly waitingApproval: boolean;
@@ -1592,6 +1747,7 @@ export class ProductionSubthreads {
         subthread.threadId,
         subthread.threadId,
         runLimit,
+        forMessageId,
       );
       below.push(...branch.rows);
       childWaiting ||= branch.waitingApproval;
@@ -1616,6 +1772,7 @@ export class ProductionSubthreads {
       subthreadId: subthread.threadId,
       parentSubthreadId,
       openedByRunId: subthread.openedByRunId,
+      forMessageId,
       openedByStepId:
         subthread.openedByToolCallId === null
           ? null
@@ -1634,6 +1791,7 @@ export class ProductionSubthreads {
       budgetMicros: await this.#budget(subthread),
       title: subthread.title,
       startedBy: subthread.startedBy,
+      own: await this.#ownIdea(subthread),
       runs: runs.slice(-runLimit).map((run) => ({
         runId: run.runId,
         status: run.status,
@@ -1752,13 +1910,11 @@ export class ProductionSubthreads {
   }
 
   async #ownerMessagesOf(runId: string): Promise<readonly string[]> {
-    const source = await this.#options.runSources.read(runId as never);
-    if (source?.sourceType !== "user_message") return [];
-    const folded = await this.#options.threads.readFoldedOwnerMessages({
+    const said = await this.#options.threads.readRunOwnerMessages({
       ...(this.#scope as Pick<MessagesQuery, "ownerId" | "agentId">),
-      runId: source.runId,
+      runId: runId as RuntimeToolInvocation["runId"],
     });
-    return [source.sourceId, ...folded.map(({ messageId }) => messageId)];
+    return said.map(({ messageId }) => messageId);
   }
 
   async #ownerWords(main: string, ids: readonly string[]): Promise<string> {
@@ -1789,6 +1945,28 @@ export class ProductionSubthreads {
   async #originOf(subthread: SubthreadRecord): Promise<SubthreadOrigin> {
     const basis = subthread.basisRef === null ? undefined : await this.#text(subthread.basisRef);
     return { startedBy: subthread.startedBy, basis: basis ?? "" };
+  }
+
+  async #ownIdea(
+    subthread: SubthreadRecord,
+  ): Promise<ThreadBackgroundWork["matters"][number]["subthreads"][number]["own"]> {
+    if (subthread.startedBy !== "self") return null;
+    const { basis } = await this.#originOf(subthread);
+    const handed =
+      subthread.status === "returned"
+        ? await this.#options.store.lastHandedToMain({
+            ...this.#scope,
+            threadId: subthread.threadId,
+          })
+        : undefined;
+    const told = handed?.outcome === "told" ? true : handed?.outcome === "silent" ? false : null;
+    const reason =
+      told === false && handed?.silenceRef ? await this.#text(handed.silenceRef) : undefined;
+    return {
+      basis: basis === "" ? null : basis,
+      told,
+      reason: reason?.trim() ? [...reason].slice(0, BACKGROUND_EXCHANGE_TEXT).join("") : null,
+    };
   }
 
   async originOfWork(threadId: string): Promise<SubthreadOrigin | undefined> {
@@ -1962,6 +2140,37 @@ export class ProductionSubthreads {
       externalContent: await this.#marked(parentThreadId),
     });
     return subthread;
+  }
+
+  async #passWords(
+    invocation: RuntimeToolInvocation,
+    args: Readonly<Record<string, unknown>>,
+  ): Promise<Result> {
+    onlyArguments(args, ["job", "withdraw_approval"]);
+    const job = args["job"];
+    const withdraw = args["withdraw_approval"];
+    if (typeof job !== "string" || job.length === 0 || typeof withdraw !== "boolean")
+      throw new SubthreadToolError("INPUT_INVALID");
+    const words = this.#options.ownerWords;
+    if (!words) throw new SubthreadToolError("NOT_HERE");
+    for (let attempt = 1; ; attempt += 1) {
+      const now = this.#options.clock.now();
+      const carried = await this.#options.threads.carryOwnerWords({
+        ...(this.#scope as Pick<MessagesQuery, "ownerId" | "agentId">),
+        fromRunId: invocation.runId,
+        runId: job as typeof invocation.runId,
+        now,
+      });
+      if (carried.state !== "carried") throw new SubthreadToolError(NOT_PASSED_ON[carried.state]);
+      if (carried.waitingForOwner) {
+        const withdrawn = withdraw ? await this.#withdrawApprovals(new Map([[job, job]]), now) : 0;
+        if (withdrawn > 0) words.wakeRuns();
+        return { value: { hears: "when_it_continues", withdrawn_approvals: withdrawn } };
+      }
+      if (await words.passOn(job, carried.words)) return { value: { hears: "now" } };
+      if (attempt >= PASS_ON_ATTEMPTS) return { value: { hears: "when_it_continues" } };
+      await new Promise((resolve) => setTimeout(resolve, PASS_ON_RETRY_MS));
+    }
   }
 
   async #send(

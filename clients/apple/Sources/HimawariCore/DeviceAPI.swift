@@ -42,6 +42,20 @@ public final class DeviceAPI: Sendable {
         try decode(DeviceConfiguration.self, try await http.send(DeviceRequest(method: "GET", path: "config")))
     }
 
+    public func models() async throws -> ChatModels {
+        try decode(ChatModels.self, try await http.send(DeviceRequest(method: "GET", path: "models")))
+    }
+
+    public func modelJobs() async throws -> ModelJobs {
+        try decode(ModelJobs.self, try await http.send(DeviceRequest(method: "GET", path: "models/jobs")))
+    }
+
+    public func recheckModel(_ modelRef: String) async throws -> ChatModels {
+        struct Body: Encodable { let modelRef: String }
+        let body = try JSONEncoder().encode(Body(modelRef: modelRef))
+        return try decode(ChatModels.self, try await http.send(DeviceRequest(method: "POST", path: "models/recheck", body: body)))
+    }
+
     public func threads(after cursor: String? = nil) async throws -> ThreadCollection {
         let query = cursor.map { [URLQueryItem(name: "after", value: $0)] } ?? []
         let data = try await http.send(DeviceRequest(method: "GET", path: "threads", query: query))
@@ -54,7 +68,7 @@ public final class DeviceAPI: Sendable {
             path: "threads/\(threadId)",
             query: [URLQueryItem(name: "after", value: String(afterSequence))]
         ))
-        return try decode(GatewayEnvelope<ThreadDetail>.self, data).payload
+        return try decode(GatewayEnvelope<ThreadDetail>.self, data, dates: .custom(Self.timestamp)).payload
     }
 
     public static let textBatchLimit = 100
@@ -228,9 +242,11 @@ public final class DeviceAPI: Sendable {
         }
     }
 
-    func decode<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, _ data: Data, dates: JSONDecoder.DateDecodingStrategy = .deferredToDate) throws -> T {
         do {
-            return try JSONDecoder().decode(type, from: data)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = dates
+            return try decoder.decode(type, from: data)
         } catch {
             throw DeviceAPIError.invalidResponse
         }

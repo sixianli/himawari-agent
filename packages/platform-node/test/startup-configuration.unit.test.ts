@@ -1155,6 +1155,29 @@ it("[iOS] reads the file diff limits from the run policy and rejects a partial o
   }
 });
 
+it("[ADR-0368] reads the skill limits from the run policy and rejects a partial or oversized one", () => {
+  const raw = config("/tmp/himawari-skills-config");
+  const policy = { version: "policy-v1", memoryLimit: 10 };
+  raw["runPolicy"] = policy;
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toBe(
+    undefined,
+  );
+  const skills = { indexWindowShare: 0.01, maximumFiles: 5, maximumBytes: 4096 };
+  raw["runPolicy"] = { ...policy, skills };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual(
+    skills,
+  );
+  for (const rejected of [
+    { ...skills, indexWindowShare: 0 },
+    { ...skills, indexWindowShare: 0.5 },
+    { indexWindowShare: 0.01 },
+    { ...skills, extra: 1 },
+  ]) {
+    raw["runPolicy"] = { ...policy, skills: rejected };
+    expect(() => parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z")).toThrow();
+  }
+});
+
 it("[DEV-budget] takes the developer page's daily spend budget as whole micro dollars", () => {
   const raw = config("/tmp/himawari-daily-spend-budget-config");
   const policy = { version: "policy-v1", memoryLimit: 10 };
@@ -1718,6 +1741,36 @@ it("[P3] parses every perception setting with its default and rejects unknown or
   expect(() => parse({ episodeSilenceSeconds: 600, episodeMaximumSeconds: 300 })).toThrow();
 });
 
+it("[ADR-0366] 写项目用的 GitHub 身份只收 App ID 和登记过的私钥引用；反向：没有项目电脑、私钥直接写进来、别的用途的密钥都不收", () => {
+  const raw = config("/tmp/himawari-projects-github-config");
+  raw["secretReferences"] = [
+    ...(raw["secretReferences"] as unknown[]),
+    { ref: "apple-push-key", version: "v1", purpose: "apple-push", scope: "agent" },
+    { ref: "projects-github", version: "v1", purpose: "projects-github", scope: "agent" },
+  ];
+  const userComputers = {
+    socketPath: "/run/himawari-computers/computers.sock",
+    projectModelSocketPath: "/run/himawari/project-model.sock",
+  };
+  const parse = (projectsGithub: unknown, computers: unknown = userComputers) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, userComputers: computers, projectsGithub };
+    return parseProductConfiguration(raw, "2026-12-22T00:00:00.000Z").runPolicy?.projectsGithub;
+  };
+  const base = { secretRef: "projects-github", appId: "4242" };
+  expect(parse(base)).toEqual({ ...base, requestTimeoutSeconds: 20 });
+  expect(() => parse(base, { socketPath: userComputers.socketPath })).toThrow();
+  for (const projectsGithub of [
+    {},
+    { ...base, secretRef: "missing" },
+    { ...base, secretRef: "apple-push-key" },
+    { ...base, appId: 4242 },
+    { ...base, appId: "Iv23ct" },
+    { ...base, requestTimeoutSeconds: 0 },
+    { ...base, privateKey: "inline" },
+  ])
+    expect(() => parse(projectsGithub), JSON.stringify(projectsGithub)).toThrow();
+});
+
 it("[IOS-4] accepts Apple push only with an apple-push secret, Apple identifiers and listed topics", () => {
   const raw = config("/tmp/himawari-apple-push-config");
   const policy = {
@@ -2170,24 +2223,29 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.judgments;
   };
   const small = {
-    modelRef: "magpie:claude-2/claude-haiku-5-5",
-    reasonFirst: true,
+    modelRef: "magpie:jev/jev-1.16",
     minConfidence: 800,
     timeoutMs: 5000,
   };
-  const valid = { ownerIntent: small, outsideEffect: { ...small, reasonFirst: false } };
+  const valid = { ownerIntent: small, outsideEffect: { ...small, minConfidence: 900 } };
   expect(parse(undefined)).toBeUndefined();
   expect(parse({})).toEqual({});
   expect(parse(valid)).toEqual(valid);
   expect(parse({ importDuplicate: small })).toEqual({ importDuplicate: small });
+  expect(parse({ runEnding: small, runProof: small })).toEqual({
+    runEnding: small,
+    runProof: small,
+  });
   const { modelRef: _modelRef, ...withoutModel } = small;
   for (const invalid of [
     { ownerIntent: small },
     { outsideEffect: small },
+    { runEnding: small },
+    { runProof: small },
     { stranger: small },
     { importDuplicate: withoutModel },
     { importDuplicate: { ...small, modelRef: "bad ref" } },
-    { importDuplicate: { ...small, reasonFirst: "yes" } },
+    { importDuplicate: { ...small, reasonFirst: true } },
     { importDuplicate: { ...small, minConfidence: 1001 } },
     { importDuplicate: { ...small, timeoutMs: 100 } },
     { importDuplicate: { ...small, secretRef: "secret:any" } },
@@ -2199,6 +2257,19 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
         }),
       }),
     );
+});
+
+it("[ADR-0400] goes on after a run stopped short only when the configuration says so in full", () => {
+  const raw = config("/tmp/himawari-run-endings-config");
+  const parse = (runEndings: unknown) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, runEndings };
+    return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.runEndings;
+  };
+  expect(parse(undefined)).toBeUndefined();
+  expect(parse({ goOn: true })).toEqual({ goOn: true });
+  expect(parse({ goOn: false })).toEqual({ goOn: false });
+  for (const invalid of [{}, { goOn: "yes" }, { goOn: true, times: 2 }, true])
+    expect(() => parse(invalid)).toThrow();
 });
 
 it("[ADR-0403] refuses the retired owner intent check route", () => {

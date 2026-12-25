@@ -17,14 +17,35 @@ public struct ConnectionCapsule: View {
             BreathingDot(moving: !reduceMotion && !stillFrames)
             Text(text)
                 .foregroundStyle(Color.hmMuted)
-                .lineLimit(1)
         }
         .hmType(TypeToken(size: DesignTokens.Avatar.backgroundPillFontSize, weight: 400, lineHeight: nil, face: .system, tracking: 0))
         .padding(.horizontal, DesignTokens.Avatar.backgroundPillPaddingRight)
-        .frame(height: DesignTokens.Avatar.backgroundPillHeight)
-        .glassEffect(.regular, in: Capsule())
+        .headerPill(.regular)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("chat.connection")
+    }
+}
+
+extension View {
+    func headerPill(_ glass: Glass) -> some View { modifier(HeaderPill(glass: glass)) }
+}
+
+private struct HeaderPill: ViewModifier {
+    let glass: Glass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var shape: AnyShape {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyShape(RoundedRectangle(cornerRadius: DesignTokens.Avatar.backgroundPillRadius, style: .continuous))
+            : AnyShape(Capsule())
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? DesignTokens.Avatar.backgroundPillGap : 0)
+            .frame(minHeight: DesignTokens.Avatar.backgroundPillHeight)
+            .glassEffect(glass, in: shape)
+            .contentShape(shape)
     }
 }
 
@@ -33,7 +54,7 @@ private struct BreathingDot: View {
 
     var body: some View {
         if moving {
-            TimelineView(.animation) { context in
+            TimelineView(.looping) { context in
                 dot.opacity(BreathingIcon.opacity(at: context.date))
             }
         } else {

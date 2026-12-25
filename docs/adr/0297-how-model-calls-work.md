@@ -71,6 +71,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 - 同一调用位置上有一笔 `unknown`，再申请仍返回 `replay`，挡住它自己的重发；账户保持“待对账”，但同一轮里其他调用照常预留和开始。
 - 账户“待对账”时，整轮不会被重新派发，后台任务的这一次也不会被恢复重跑，因为那等于把不确定的那次调用再发一遍。
+- 聊天这一轮里，服务方报错、中途断线或没给用量时，那次调用按下一条的估算结算，不记 `unknown`；协调者明说这是再试一次时（`modelCallsBefore`），用新的调用位置把同一份对话重发一次（[ADR 0405](0405-an-unreadable-conversation-steps-back-one-round-instead-of-being-rebuilt.md) 决定 3）。不这样做，重发会被上面第一条挡住，这一轮之后停下等同意时也不会再被派发。后台任务不变。
 - 整轮被取消（主人叫停、停子线程）时，正在进行的那次调用不记 `unknown`，按估算结算：输入用 Pi 的 `estimateContextTokens` 估（上一次服务方报的用量加之后新增内容，按未命中缓存的单价），输出按已收到的内容估；不写用量记录，所以“已结算却没有用量记录”的那笔就是估算。取消后的轮次不会再派发，结算不影响上一条。只是执行被打断（重启、租约丢失、超时）时照旧记 `unknown`。不按开调用前的预留（整段上下文加最长输出）记，因为那会让叫停一次三个子线程多记约 0.5 美元。Vercel 网关的调用照旧记 `unknown`，它的结算要服务方报的费用。做法照 [TrueFoundry 的流断开记账](https://www.truefoundry.com/docs/ai-gateway/stream-disconnect-cost-accounting)。
 
 <a id="egress"></a>
@@ -78,7 +79,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ### 唯一的出口和遮盖
 
 - 主对话、辅助调用和嵌入都只用 `model-egress.ts` 的 `ModelEgress` 包过的 `fetch` 发请求，不接外部网关。出口识别请求路径，解析 JSON 后逐段遮盖字符串；推理块、图片、工具定义、结构标识这些位置不碰，工具参数一律检查。
-- 拒绝发送而不是放行：路径不认识、请求体不是 JSON、嵌入输入是 token 编号数组、遮盖后仍检出机器密钥，都抛 `ModelEgressRefusedError`。
+- 拒绝发送而不是放行：路径不认识、请求体不是 JSON、嵌入输入是 token 编号数组、遮盖后仍检出机器密钥、读不到以前遮过的密码，都抛 `ModelEgressRefusedError`。
 - 占位符形如 `[验证码#kqzmdwrp]`，编号由 HMAC 取得、按值稳定，所以前缀不变；机器密钥固定写 `[密钥]`，不可还原。只在主对话的显示端把占位符换回原文（`restoreModelStream`），什么时候遮、内部存原文的做法见 [ADR 0183](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0183-mask-only-when-data-leaves-and-keep-the-original-inside.md)。
 - `npm run check:egress-redaction` 要求三个发送点都用 `exchange.wrapFetch(`，并拒绝出口模块之外直接遮盖或另开模型请求出口。
 

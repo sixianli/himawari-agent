@@ -111,7 +111,6 @@ export interface RunExecutionLeaseTransactionGuard {
     readonly runId: RunId;
     readonly expectedLeaseRevision: number;
     readonly executionLeaseId: RunExecutionLeaseId;
-    readonly at: string;
   }): RunExecutionLease;
   invalidateForOwnerCancellationInTransaction(input: {
     readonly runId: RunId;
@@ -126,6 +125,10 @@ export interface RunDispatchPort {
     readonly needsRoom?: boolean;
   }): Promise<readonly RunDispatchCandidate[]>;
   listSetAside(input: { readonly runIds: readonly RunId[] }): Promise<readonly RunId[]>;
+  noteWaitingFor(input: {
+    readonly runIds: readonly RunId[];
+    readonly waitedForRunId: RunId;
+  }): Promise<void>;
   listReconciliationRequired(input: {
     readonly now: string;
     readonly limit: number;
@@ -158,12 +161,8 @@ export interface RunDispatchPort {
     readonly runId: RunId;
     readonly expectedLeaseRevision: number;
     readonly executionLeaseId: RunExecutionLeaseId;
-    readonly at: string;
   }): Promise<RunExecutionLease>;
-  currentExecutionLease?(input: {
-    readonly runId: RunId;
-    readonly at: string;
-  }): Promise<RunExecutionLease | undefined>;
+  currentExecutionLease?(input: { readonly runId: RunId }): Promise<RunExecutionLease | undefined>;
 }
 
 export interface RunReconciliationPort {

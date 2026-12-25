@@ -68,12 +68,6 @@
     "why": "移除设备只能在列表行上左滑，页面里另有确认弹窗但没有长按菜单；改这页时补长按菜单（第 89 条）"
   },
   {
-    "file": "Sources/HimawariChat/BackgroundWorkView.swift",
-    "code": "swipe-without-menu",
-    "count": 2,
-    "why": "停掉后台的事只能在行上左滑，没有长按菜单，也没核对过屏幕上另有按钮；改这页时补（第 89 条）"
-  },
-  {
     "file": "Sources/HimawariSenses/PerceptionDeletionView.swift",
     "code": "swipe-without-menu",
     "count": 5,
@@ -104,7 +98,7 @@
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariChat/BrowserLiveView.swift",
+    "file": "Sources/HimawariChat/BrowserLiveCard.swift",
     "code": "pressable-button",
     "count": 1,
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
@@ -118,7 +112,7 @@
   {
     "file": "Sources/HimawariChat/ChatView.swift",
     "code": "pressable-button",
-    "count": 1,
+    "count": 2,
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
@@ -142,7 +136,7 @@
   {
     "file": "Sources/HimawariChat/ProcessRowView.swift",
     "code": "pressable-button",
-    "count": 2,
+    "count": 1,
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
@@ -188,12 +182,6 @@
     "why": "图标圆钮，大小和底色照规范画，系统没有同样大小的圆形图标按钮（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariManage/Developer/DeveloperPage.swift",
-    "code": "pressable-button",
-    "count": 1,
-    "why": "系统 List 里同一行还有别的内容或按钮，系统默认样式会让点整行就触发这个动作（ADR 0352 清单 D5）"
-  },
-  {
     "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
     "code": "pressable-button",
     "count": 2,
@@ -228,12 +216,6 @@
     "code": "pressable-button",
     "count": 2,
     "why": "系统 List 里同一行还有别的内容或按钮，系统默认样式会让点整行就触发这个动作（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariSenses/HealthDetailView.swift",
-    "code": "pressable-button",
-    "count": 2,
-    "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
   },
   {
     "file": "Sources/HimawariSenses/SenseDetailView.swift",
@@ -330,12 +312,6 @@
     "why": "等同意页和确认页照 ADR 0370 的 PR 1514、1526 重写，它们合入后在 ADR 0385 的后续 PR 里换成 GroupedPage 并删掉这一条"
   },
   {
-    "file": "Sources/HimawariManage/Developer/DeveloperPage.swift",
-    "code": "page-skeleton",
-    "count": 1,
-    "why": "开发者下面的页面归开发者页重新设计那个线程，它用 GroupedPage 重写时删掉这一条"
-  },
-  {
     "file": "Sources/HimawariManage/HerWork/FileChangesPage.swift",
     "code": "page-skeleton",
     "count": 2,
@@ -346,12 +322,6 @@
     "code": "page-skeleton",
     "count": 6,
     "why": "记忆页照 ADR 0374、0378 重写，合入后在 ADR 0385 的后续 PR 里换成 GroupedPage 并删掉这一条"
-  },
-  {
-    "file": "Sources/HimawariSenses/HealthDetailView.swift",
-    "code": "page-skeleton",
-    "count": 16,
-    "why": "健康页照 ADR 0380 重写，那个 PR 用 GroupedPage 时删掉这一条"
   },
   {
     "file": "Sources/HimawariSenses/SenseDetailView.swift",

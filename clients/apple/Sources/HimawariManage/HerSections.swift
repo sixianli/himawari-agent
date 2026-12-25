@@ -44,6 +44,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
 public final class HerWorkspace {
     let settings: SettingsStore
     let memory: MemoryStore
+    let skills: SkillsStore
     let quietHours: QuietHoursStore
     let timers: TimersStore
     let doneActions: DoneActionsStore
@@ -63,11 +64,12 @@ public final class HerWorkspace {
         server = api.http.currentCredentials?.origin.absoluteString
         settings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
         memory = MemoryStore(gateway: gateway)
+        skills = SkillsStore(gateway: gateway)
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
         doneActions = DoneActionsStore(gateway: gateway)
         files = OwnerFilesStore(gateway: gateway, api: api)
-        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels })
+        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() })
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
     }
@@ -75,12 +77,20 @@ public final class HerWorkspace {
     public func load() async {
         async let settingsLoaded: Void = settings.load()
         async let memoryLoaded: Void = memory.load()
+        async let skillsLoaded: Void = skills.load()
         async let quietLoaded: Void = quietHours.load()
         async let timersLoaded: Void = timers.load()
         async let personalLoaded: Void = personal.load()
         async let developerLoaded: Void = developer.load()
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, quietLoaded, timersLoaded, personalLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, personalLoaded, developerLoaded)
+    }
+
+    public func rereadSettings() async {
+        async let personalRead: Void = personal.load()
+        async let quietRead: Void = quietHours.load()
+        async let devicesRead: Void = settings.reread()
+        _ = await (personalRead, quietRead, devicesRead)
     }
 
     public func isAvailable(_ section: HerSection, actions: DeviceActionsModel?) -> Bool {
@@ -139,9 +149,16 @@ public struct HerSectionView: View {
         removedThisDevice: @escaping () -> Void,
         unsentMessages: @escaping () -> Int? = { nil },
         messageOpener: DeveloperMessageOpener? = nil,
-        opensMemoryBatch: [String]? = nil
+        opensMemoryBatch: [String]? = nil,
+        opensModels: Bool = false,
+        opensSkill: String? = nil
     ) {
-        _path = State(initialValue: opensMemoryBatch == nil ? [] : [.memory])
+        let opened: [HerPage.Page] =
+            if opensMemoryBatch != nil { [.memory] }
+            else if opensModels { [.model] }
+            else if let opensSkill { [.skills, .skill(opensSkill)] }
+            else { [] }
+        _path = State(initialValue: opened)
         memoryOpening = opensMemoryBatch.map { .batch($0) }
         self.section = section
         self.workspace = workspace
@@ -173,7 +190,7 @@ public struct HerSectionView: View {
                     .environment(\.heldFileStore, workspace.files)
             }
         case .personalization:
-            PersonalizationPage(personal: workspace.personal)
+            PersonalizationPage(personal: workspace.personal, skills: workspace.skills)
         case .notifications:
             NotificationsPage(store: workspace.quietHours, back: openChat)
         case .timers:
@@ -192,7 +209,8 @@ public struct HerSectionView: View {
             DeveloperPage(
                 store: workspace.developer,
                 showsStatus: true,
-                messageOpener: messageOpener)
+                messageOpener: messageOpener,
+                push: { path.append(.developerScreen($0)) })
         }
     }
 
@@ -202,7 +220,15 @@ public struct HerSectionView: View {
         case .name:
             NamePage(store: workspace.personal) { path.leave(page) }
         case .model:
-            ModelPage(store: workspace.personal) { path.leave(page) }
+            ModelPage(store: workspace.personal)
+        case .refusedModels:
+            RefusedModelsPage(store: workspace.personal)
+        case .refusedModel(let ref):
+            RefusedModelPage(store: workspace.personal, modelRef: ref)
+        case .modelJobs:
+            ModelJobsPage(store: workspace.personal)
+        case .modelJob(let job):
+            ModelJobPage(store: workspace.personal, job: job)
         case .appearance:
             AppearancePage()
         case .bubbleColor:
@@ -216,6 +242,8 @@ public struct HerSectionView: View {
                 rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion:
+            SkillPages(store: workspace.skills, page: page, talk: talk) { path.leave(page) }
         case .timers:
             TimersPage(store: workspace.timers)
         case .notifications:
@@ -237,7 +265,7 @@ public struct HerSectionView: View {
         case .changelog:
             ChangelogPage()
         case .developerScreen(let route):
-            DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener)
+            DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener) { path.append(.developerScreen($0)) }
         default:
             EmptyView()
         }

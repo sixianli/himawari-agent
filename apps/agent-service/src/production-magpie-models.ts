@@ -23,6 +23,7 @@ export interface MagpieModelEntry {
   readonly toolCall: boolean;
   readonly acceptsText: boolean;
   readonly messagesEndpoint: boolean;
+  readonly ownedBy: string | null;
   readonly price?: ModelListPrice & { readonly cacheRead: number; readonly cacheWrite: number };
 }
 
@@ -30,6 +31,9 @@ export interface MagpieModelExpansion {
   readonly configuration: ProductConfiguration;
   readonly prices: ReadonlyMap<string, ModelListPrice>;
   readonly automaticRefs: ReadonlySet<string>;
+  readonly owners: ReadonlyMap<string, string>;
+  readonly listed: boolean;
+  readonly rediscover: () => Promise<MagpieModelExpansion>;
 }
 
 export interface MagpieModelDiscoveryOptions {
@@ -85,6 +89,7 @@ export function parseMagpieModelList(body: unknown): readonly MagpieModelEntry[]
     const prompt = perMillion(pricing?.["prompt"]);
     const completion = perMillion(pricing?.["completion"]);
     const label = entry["magpie_label"] ?? entry["display_name"];
+    const ownedBy = entry["owned_by"];
     entries.push({
       id,
       label: typeof label === "string" && label.trim().length > 0 ? label.trim() : id,
@@ -92,7 +97,10 @@ export function parseMagpieModelList(body: unknown): readonly MagpieModelEntry[]
       maxOutputTokens,
       reasoningLevels:
         entry["reasoning"] === true
-          ? THINKING_LEVELS.filter((level) => levels.includes(level))
+          ? [
+              ...(levels.includes("none") || levels.includes("off") ? ["off"] : []),
+              ...THINKING_LEVELS.filter((level) => levels.includes(level)),
+            ]
           : [],
       acceptsImages: inputs.includes("image"),
       acceptsText: inputs.includes("text"),
@@ -100,6 +108,10 @@ export function parseMagpieModelList(body: unknown): readonly MagpieModelEntry[]
       messagesEndpoint:
         Array.isArray(entry["native_endpoints"]) &&
         entry["native_endpoints"].includes(MESSAGES_ENDPOINT),
+      ownedBy:
+        typeof ownedBy === "string" && /^[\w.-]{1,128}$/u.test(ownedBy.trim())
+          ? ownedBy.trim()
+          : null,
       ...(prompt === undefined || completion === undefined
         ? {}
         : {
@@ -170,10 +182,14 @@ export async function expandConfigurationWithMagpieModels(
   configuration: ProductConfiguration,
   options: MagpieModelDiscoveryOptions,
 ): Promise<MagpieModelExpansion> {
+  const rediscover = () => expandConfigurationWithMagpieModels(configuration, options);
   const unchanged: MagpieModelExpansion = {
     configuration,
     prices: new Map(),
     automaticRefs: new Set(),
+    owners: new Map(),
+    listed: false,
+    rediscover,
   };
   const primary = configuration.modelDescriptors.find(
     (descriptor): descriptor is ConfiguredCompletionsGenerationModelDescriptor =>
@@ -278,5 +294,10 @@ export async function expandConfigurationWithMagpieModels(
           : [],
       ),
     ),
+    owners: new Map(
+      entries.flatMap((entry) => (entry.ownedBy ? [[`magpie:${entry.id}`, entry.ownedBy]] : [])),
+    ),
+    listed: true,
+    rediscover,
   };
 }

@@ -7,14 +7,15 @@ import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { planRelay } from "../../scripts/operations/browser-walk/plan-relay.mjs";
 import { CALL_MS, ComputerOnThisMachine, freePort } from "../fixtures/browser-tool-harness.ts";
-import { walkOnTheHost } from "../fixtures/browser-walk-host.ts";
+import { copyWalk, walkOnTheHost } from "../fixtures/browser-walk-host.ts";
 import { serveThisComputer } from "../fixtures/computers-socket.ts";
 import { installTestNodeRuntime, type TestNodeRuntime } from "../fixtures/node-runtime.ts";
 
 const REPOSITORY = path.resolve(import.meta.dirname, "../..");
-const ASK = path.join(REPOSITORY, "scripts/operations/browser-walk/ask.mjs");
 const SAID = "打开水果网站";
-const PLAN_MODEL = "claude-2/sunflower";
+const PLAN_MODEL = "opencode-go/sunflower";
+const JUDGE = "jev/seed";
+const PLANS = ["opencode-go", "jev"];
 const REAL_KEY = "the-real-key";
 const LIMITS = {
   maxOutputBytes: 8_388_608,
@@ -52,7 +53,10 @@ const listen = (server: Server) =>
   );
 
 function stream(response: ServerResponse, delta: object, finish: string) {
-  response.writeHead(200, { "content-type": "text/event-stream", "x-magpie-provider": "claude-2" });
+  response.writeHead(200, {
+    "content-type": "text/event-stream",
+    "x-magpie-provider": "opencode-go",
+  });
   const chunk = (choice: object) =>
     response.write(
       `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: PLAN_MODEL, choices: [{ index: 0, ...choice }] })}\n\n`,
@@ -85,12 +89,28 @@ async function answerAsMagpie(request: IncomingMessage, response: ServerResponse
     stream?: boolean;
     messages: { role: string; content: unknown }[];
     tools?: { function: { name: string } }[];
-    response_format?: object;
   };
   asked.push({ model: body.model, key: request.headers.authorization, body });
   if (refusal) {
     response.writeHead(refusal.status, { "content-type": "application/json" });
     response.end(JSON.stringify({ error: { message: refusal.message } }));
+    return;
+  }
+  if (request.url === "/v1/systemone") {
+    response.writeHead(200, { "content-type": "application/json", "x-magpie-provider": "jev" });
+    response.end(
+      JSON.stringify({
+        answers: {
+          judgment: {
+            type: "choice",
+            choice: "clean",
+            confidence: 0.97,
+            probabilities: { clean: 0.97, carries: 0.03 },
+          },
+        },
+        usage: { input_tokens: 40, output_tokens: 12 },
+      }),
+    );
     return;
   }
   if (!body.stream) {
@@ -102,12 +122,6 @@ async function answerAsMagpie(request: IncomingMessage, response: ServerResponse
     );
     return;
   }
-  if (body.response_format)
-    return stream(
-      response,
-      { content: JSON.stringify({ choice: "clean", confidence: 97 }) },
-      "stop",
-    );
   const opened = body.messages.some(({ role }) => role === "tool");
   if (!opened && body.tools?.some((tool) => tool.function.name === "browser"))
     return stream(
@@ -176,12 +190,14 @@ async function liveConfiguration() {
     runPolicy: {
       version: "owner-policy-v1",
       memoryLimit: 5,
-      userComputers: { socketPath: "/run/himawari-computers/computers.sock" },
+      userComputers: {
+        socketPath: "/run/himawari-computers/computers.sock",
+        projectModelSocketPath: "/run/himawari-of-the-owner/project-model.sock",
+      },
       browser: LIMITS,
       judgments: {
         outboundContent: {
-          modelRef: `magpie:${PLAN_MODEL}`,
-          reasonFirst: false,
+          modelRef: `magpie:${JUDGE}`,
           minConfidence: 800,
           timeoutMs: 5_000,
         },
@@ -200,9 +216,14 @@ const usesAnsweredBy = (answeredBy: string | null) => [
   { said: "帮我点个外卖", steps: [{ action: "click", url: null }], endedAt: null },
 ];
 
-async function askHimawari(answeredBy: string | null) {
+async function askHimawari(
+  answeredBy: string | null,
+  settings: Readonly<Record<string, unknown>> = { planProviders: PLANS },
+) {
   const work = await mkdtemp(path.join(directory, "ask-"));
-  const child = spawn(process.execPath, ["--no-warnings", ASK], {
+  const operations = await copyWalk(work, settings);
+  const ask = path.join(operations, "browser-walk/ask.mjs");
+  const child = spawn(process.execPath, ["--no-warnings", ask], {
     env: { PATH: process.env["PATH"], HOME: work, TMPDIR: work },
   });
   let output = "";
@@ -295,9 +316,9 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
         answer: expect.stringContaining("水果网站打开了"),
         verdict: { rightSite: true },
       });
-      expect(new Set(asked.map(({ model }) => model))).toEqual(new Set([PLAN_MODEL]));
+      expect(new Set(asked.map(({ model }) => model))).toEqual(new Set([PLAN_MODEL, JUDGE]));
       expect(new Set(asked.map(({ key }) => key))).toEqual(new Set([`Bearer ${REAL_KEY}`]));
-      expect(asked.some(({ body }) => "response_format" in body)).toBe(true);
+      expect(asked.some(({ body }) => "questions" in body)).toBe(true);
       const judged = JSON.stringify(asked.at(-1)?.body);
       expect(judged).toContain("水果网站打开了");
       expect(judged).toContain(details.asked[0].picture);
@@ -341,16 +362,17 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
       const config = await liveConfiguration();
       await mkdir(path.join(directory, "var/state/secrets"), { recursive: true });
       await writeFile(path.join(directory, "var/state/secrets/magpie-key.v1"), `${REAL_KEY}\n`);
-      const onTheHost = (...arguments_: string[]) =>
+      const onTheHost = (arguments_: string[], planProviders?: string[]) =>
         walkOnTheHost({
           directory,
           config,
           uses: usesAnsweredBy(PLAN_MODEL),
           popularList: magpieUrl,
           release: path.join(directory, "release"),
+          ...(planProviders ? { planProviders } : {}),
           arguments: arguments_,
         });
-      const asking = await onTheHost("--ask");
+      const asking = await onTheHost(["--ask"], PLANS);
       expect(asking.output).toMatch(/^OPS_WALK used-1 PASS /mu);
       expect(asking.output).toMatch(/^OPS_ASK said-1 FAIL .*"contradicts":true/mu);
       expect(asking.output).toMatch(/^OPS_SEALED_KEY \S+$/mu);
@@ -361,9 +383,15 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
       expect(room).toMatch(/^IPAddressDeny=any$/mu);
       expect(room).toContain(`InaccessiblePaths=-${path.join(directory, "var")} `);
       expect(room).not.toContain(REAL_KEY);
-      const silent = await onTheHost();
+      const silent = await onTheHost([], PLANS);
       expect(silent.output).not.toContain("OPS_ASK");
       expect(silent.status, silent.output).toBe(0);
+      asked = [];
+      const undecided = await onTheHost(["--ask"]);
+      expect(undecided.output).toMatch(/^OPS_WALK used-1 PASS /mu);
+      expect(undecided.output).toMatch(/^OPS_ASK_NOT_TODAY 没跑，等 Andy 定钥匙$/mu);
+      expect(undecided.status, undecided.output).toBe(0);
+      expect(asked).toEqual([]);
     },
     CALL_MS * 2,
   );
@@ -378,12 +406,20 @@ describe("[ADR-0392] saying what he said to a second Himawari and looking at the
     expect(asked).toEqual([]);
   });
 
+  it("[reverse] asks no model at all until the owner has chosen the key, and says so", async () => {
+    asked = [];
+    const { status, output } = await askHimawari(PLAN_MODEL, {});
+    expect(output).toMatch(/^OPS_ASK_NOT_TODAY 没跑，等 Andy 定钥匙$/mu);
+    expect(status).toBe(69);
+    expect(asked).toEqual([]);
+  });
+
   it("[reverse] the relay lets nothing through that a plan does not pay for", async () => {
     asked = [];
     const relay = await planRelay({
       upstream: magpieUrl,
       key: REAL_KEY,
-      planProviders: ["claude-2"],
+      planProviders: ["opencode-go"],
       maximumRequests: 1,
       accepts: (header: string | undefined) => header === "Bearer walk",
     });

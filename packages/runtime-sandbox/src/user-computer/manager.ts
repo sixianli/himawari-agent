@@ -41,8 +41,10 @@ import {
   draftStoreRoot,
   dropPendingChange,
   hasPendingChanges,
+  inspectDraft,
   mountDraft,
   prepareDraftStore,
+  readDraftFile,
   readPendingFile,
   refreshDraft,
   releaseDraftStore,
@@ -66,10 +68,27 @@ import {
 } from "./egress-authority.ts";
 import { type EgressReviewChannel, EgressReviewDesk } from "./egress-review.ts";
 import type { ComputerFirewall } from "./firewall.ts";
-import { computerMemoryBytes, decideAdmission, hostAvailableMemoryBytes } from "./memory.ts";
+import {
+  attachKeptCommand,
+  EXEC_ID_VARIABLE,
+  keptCommandId,
+  keptCommandIds,
+  keptOutputLimit,
+  listKeptCommands,
+  readKeptCommand,
+  startKeptCommand,
+  watchKeptCommand,
+} from "./kept-commands.ts";
+import {
+  computerMemoryBytes,
+  computersThatFit,
+  decideAdmission,
+  hostAvailableMemoryBytes,
+} from "./memory.ts";
 import {
   copyDisk,
   copyFrozenDisk,
+  DISK_COPY_MS,
   dropUnusedProjectSystems,
   mountProjectSystem,
   type ProjectMount,
@@ -87,7 +106,12 @@ import {
   BROWSER_PROGRAM,
   COMPUTER_HOME,
   COMPUTER_RUNTIME,
+  computerCommandUnknown,
+  isTrialDraft,
   USER_COMPUTER_KINDS,
+  type UserComputerAttachInput,
+  type UserComputerCommandRef,
+  type UserComputerCommands,
   type UserComputerDoorInput,
   type UserComputerDoors,
   type UserComputerDraftApplyResult,
@@ -96,6 +120,7 @@ import {
   type UserComputerDraftNews,
   type UserComputerDraftNewsInput,
   type UserComputerDraftPathInput,
+  type UserComputerDraftReport,
   type UserComputerDraftSettleResult,
   type UserComputerDrafts,
   UserComputerError,
@@ -106,10 +131,17 @@ import {
   type UserComputerLiveStream,
   type UserComputerLiveViews,
   type UserComputerProjects,
+  type UserComputerRoom,
+  type UserComputerRoomInput,
+  type UserComputerRoomResult,
   type UserComputerSeedInput,
   type UserComputerSeedResult,
   type UserComputerStatus,
+  type UserComputerStopInput,
   type UserComputers,
+  type UserComputerTrialDraftChanges,
+  type UserComputerTrialDraftInput,
+  type UserComputerTrialDrafts,
   type UserComputerWorkspaces,
 } from "./types.ts";
 
@@ -117,7 +149,6 @@ const LABEL = "io.himawari.computer";
 const POLICY_LABEL = `${LABEL}.policy`;
 const RUNTIME_LABEL = `${LABEL}.runtime`;
 const WORKSPACE_DIRECTORY = "workspace";
-const EXEC_ID_VARIABLE = "HIMAWARI_EXEC_ID";
 const STOP_EXEC_SCRIPT = `for round in 1 2 3; do for process in /proc/[0-9]*; do case "$(tr '\\0' '\\n' < "$process/environ" 2>/dev/null)" in *"${EXEC_ID_VARIABLE}=$0"*) kill -KILL "\${process#/proc/}" 2>/dev/null;; esac; done; done`;
 const RESERVED_VARIABLES = new Set([
   EXEC_ID_VARIABLE,
@@ -139,7 +170,8 @@ const KILL_AFTER_SECONDS = 2;
 const CLIENT_GRACE_MS = 10_000;
 const BROWSER_STOP_SECONDS = 30;
 const LIVE_LINE_LIMIT = 64 * 1024;
-const SYSTEM_COPY_MS = 10 * 60 * 1000;
+const DRAFT_KEY_MARK = "-draft-";
+const WATCH_LIMIT_MS = 86_400_000;
 const LOCAL_ADDRESSES = "localhost,127.0.0.1,::1";
 const DIRECT_ENVIRONMENT = Object.freeze({
   NO_PROXY: LOCAL_ADDRESSES,
@@ -175,7 +207,7 @@ async function present(file: string) {
 }
 
 export function computerDraftKey(ownerId: string, draft: string): string {
-  return `${computerOwnerKey(ownerId)}-draft-${draftKey(draft)}`;
+  return `${computerOwnerKey(ownerId)}${DRAFT_KEY_MARK}${draftKey(draft)}`;
 }
 
 interface ComputerTarget {
@@ -264,6 +296,111 @@ export interface UserComputerManagerOptions {
   readonly firewall?: ComputerFirewall;
 }
 
+function assertNames(
+  input: UserComputerStopInput,
+  names: readonly (keyof UserComputerCommandRef)[],
+): void {
+  for (const name of names) {
+    const value = input[name];
+    if (typeof value !== "string" || value === "" || value.includes("\0"))
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
+  }
+}
+
+function commandId(input: UserComputerCommandRef): string {
+  assertNames(input, ["ownerId", "draft", "keep"]);
+  return keptCommandId(input.ownerId, input.draft, input.keep);
+}
+
+function assertOutputLimit(maxOutputBytes: number): void {
+  if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes <= 0)
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "maxOutputBytes");
+}
+
+function deadlineOf(value: string): number {
+  const deadlineMs = Date.parse(value);
+  if (!Number.isFinite(deadlineMs))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "deadlineAt");
+  return deadlineMs;
+}
+
+export function execRequest(
+  input: UserComputerExecInput,
+  { now, projects }: { readonly now: number; readonly projects: boolean },
+) {
+  if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
+  if (
+    !Array.isArray(input.argv) ||
+    input.argv.length === 0 ||
+    input.argv.some((part) => typeof part !== "string" || part.includes("\0"))
+  )
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "argv");
+  assertOutputLimit(input.maxOutputBytes);
+  if (input.cwd !== undefined && (!input.cwd.startsWith("/") || input.cwd.includes("\0")))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "cwd");
+  if (input.computer !== undefined && !USER_COMPUTER_KINDS.includes(input.computer))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "computer");
+  if (
+    input.draft !== undefined &&
+    (typeof input.draft !== "string" ||
+      input.draft === "" ||
+      input.draft.includes("\0") ||
+      input.computer === "browser")
+  )
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draft");
+  if (input.keep !== undefined && (input.draft === undefined || input.stdin !== undefined))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "keep");
+  const keptId =
+    input.keep === undefined || input.draft === undefined
+      ? null
+      : commandId({ ownerId: input.ownerId, draft: input.draft, keep: input.keep });
+  if (input.draftHeard !== undefined && (input.draft === undefined || !listsNews(input.draftHeard)))
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draftHeard");
+  if (
+    input.computer === "browser" &&
+    (input.argv.length !== 1 ||
+      input.argv[0] !== BROWSER_PROGRAM ||
+      input.cwd !== undefined ||
+      input.env !== undefined ||
+      input.runtime !== undefined)
+  )
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "browser");
+  for (const [name, value] of Object.entries(input.env ?? {}))
+    if (
+      !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ||
+      RESERVED_VARIABLES.has(name) ||
+      value.includes("\0")
+    )
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", `env.${name}`);
+  const deadlineMs = deadlineOf(input.deadlineAt);
+  if (deadlineMs - now < 1000) throw new UserComputerError("COMPUTER_DEADLINE_PASSED");
+  let targets: readonly string[];
+  try {
+    targets = normalizeAllowedDomains(input.allowedDomains);
+  } catch (error) {
+    throw new UserComputerError(
+      "COMPUTER_REQUEST_INVALID",
+      error instanceof Error ? error.message : "allowedDomains",
+    );
+  }
+  if (input.project !== undefined) {
+    if (!projects)
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "这台机器没有配置项目电脑");
+    if (
+      !isProjectLine({ ownerId: input.ownerId, ...input.project }) ||
+      input.computer !== undefined ||
+      input.draft !== undefined ||
+      input.runtime !== undefined
+    )
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "project");
+    if (targets.length !== 1 || targets[0] !== ANY_PUBLIC_SITE)
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
+  } else if (targets.includes(ANY_PUBLIC_SITE) && input.computer !== "browser")
+    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
+  return { deadlineMs, targets, keptId };
+}
+
 export function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLiveInput, "ownerId"> {
   if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
@@ -326,8 +463,11 @@ export class UserComputerManager
     UserComputerWorkspaces,
     UserComputerLiveViews,
     UserComputerDrafts,
+    UserComputerTrialDrafts,
+    UserComputerCommands,
     UserComputerProjects,
-    UserComputerDoors
+    UserComputerDoors,
+    UserComputerRoom
 {
   private readonly config: UserComputerConfig;
   private readonly docker: DockerCommand;
@@ -337,6 +477,7 @@ export class UserComputerManager
   private readonly freeDiskBytes: () => Promise<number>;
   private lineDiskBytes: ReadonlyMap<string, number> = new Map();
   private readonly entries = new Map<string, Entry>();
+  private readonly followers = new Map<string, Set<AbortController>>();
   private readonly reviews: EgressReviewDesk;
   private authority: Promise<EgressAuthority> | null = null;
   private admission: Promise<unknown> = Promise.resolve();
@@ -399,7 +540,20 @@ export class UserComputerManager
 
   async exec(input: UserComputerExecInput): Promise<UserComputerExecResult> {
     if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
-    const request = this.validate(input);
+    const request = execRequest(input, {
+      now: this.now(),
+      projects: this.config.projects !== undefined,
+    });
+    if (request.keptId === null) return this.execute(input, request);
+    return this.followCommand(request.keptId, input.signal, (signal) =>
+      this.execute({ ...input, signal }, request),
+    );
+  }
+
+  private async execute(
+    input: UserComputerExecInput,
+    request: ReturnType<typeof execRequest>,
+  ): Promise<UserComputerExecResult> {
     const runtime =
       input.runtime === undefined
         ? null
@@ -445,12 +599,112 @@ export class UserComputerManager
         release();
       }
     } finally {
-      entry.activeCalls--;
-      entry.lastActivityMs = this.now();
-      await this.writeState(ownerKey, { lastActivityAt: new Date(entry.lastActivityMs) }).catch(
-        () => undefined,
-      );
+      await this.endCall(ownerKey, entry);
     }
+  }
+
+  async attach(input: UserComputerAttachInput): Promise<UserComputerExecResult> {
+    if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
+    const id = commandId(input);
+    const deadlineMs = Math.max(deadlineOf(input.deadlineAt), this.now());
+    assertOutputLimit(input.maxOutputBytes);
+    const key = computerDraftKey(input.ownerId, input.draft);
+    const entry = this.entry(key);
+    entry.activeCalls++;
+    entry.lastActivityMs = this.now();
+    try {
+      const containerId = await this.withLock(entry, async () => {
+        const container = await this.inspect(computerNames(key).container);
+        if (!container || container.State.Running) return container?.Id;
+        await this.openDraft(
+          computerOwnerKey(input.ownerId),
+          input.draft,
+          entry.activeCalls > 1,
+          undefined,
+        );
+        await this.startContainer(
+          key,
+          container.Id,
+          Math.max(deadlineMs, this.now() + this.config.commandTimeoutMs),
+        );
+        return container.Id;
+      });
+      if (!containerId) throw computerCommandUnknown();
+      return await this.followCommand(id, input.signal, (signal) =>
+        this.collectKept(containerId, id, input.maxOutputBytes, deadlineMs, signal),
+      );
+    } finally {
+      await this.endCall(key, entry);
+    }
+  }
+
+  async stopCommand(input: UserComputerStopInput): Promise<void> {
+    if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
+    assertNames(input, ["ownerId", "draft"]);
+    const { ownerId, draft, keep } = input;
+    const known = keep === undefined ? [] : [commandId({ ownerId, draft, keep })];
+    for (const id of known) this.dropFollowers(id);
+    const container = await this.inspect(computerNames(computerDraftKey(ownerId, draft)).container);
+    if (!container?.State.Running) return;
+    const ids = keep === undefined ? await this.runningCommands(container.Id) : known;
+    for (const id of ids) {
+      this.dropFollowers(id);
+      await this.stopExec(container.Id, id);
+    }
+  }
+
+  private dropFollowers(id: string): void {
+    for (const follower of this.followers.get(id) ?? []) follower.abort();
+  }
+
+  private async runningCommands(containerId: string): Promise<readonly string[]> {
+    const listed = await this.command(["exec", containerId, ...listKeptCommands()]);
+    return keptCommandIds(listed.stdout);
+  }
+
+  async adoptCommands(): Promise<number> {
+    let adopted = 0;
+    for (const container of await this.listComputers()) {
+      const key = container.Config.Labels?.[LABEL] ?? "";
+      if (!container.State.Running || !key.includes(DRAFT_KEY_MARK)) continue;
+      for (const id of await this.runningCommands(container.Id)) {
+        adopted++;
+        const entry = this.entry(key);
+        entry.activeCalls++;
+        void this.docker(["exec", container.Id, ...watchKeptCommand(id)], {
+          timeoutMs: WATCH_LIMIT_MS,
+          maxOutputBytes: 1024,
+        })
+          .catch(() => undefined)
+          .then(() => this.endCall(key, entry));
+      }
+    }
+    return adopted;
+  }
+
+  private async followCommand<T>(
+    id: string,
+    signal: AbortSignal | undefined,
+    follow: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const stopped = new AbortController();
+    const followers = this.followers.get(id) ?? new Set<AbortController>();
+    followers.add(stopped);
+    this.followers.set(id, followers);
+    try {
+      return await follow(signal ? AbortSignal.any([signal, stopped.signal]) : stopped.signal);
+    } finally {
+      followers.delete(stopped);
+      if (followers.size === 0) this.followers.delete(id);
+    }
+  }
+
+  private async endCall(key: string, entry: Entry): Promise<void> {
+    entry.activeCalls--;
+    entry.lastActivityMs = this.now();
+    await this.writeState(key, { lastActivityAt: new Date(entry.lastActivityMs) }).catch(
+      () => undefined,
+    );
   }
 
   private target(input: UserComputerExecInput, kind: UserComputerKind): ComputerTarget {
@@ -728,6 +982,67 @@ export class UserComputerManager
     });
   }
 
+  async inspectTrialDraft(
+    input: UserComputerTrialDraftInput & { readonly report: UserComputerDraftReport },
+  ): Promise<UserComputerTrialDraftChanges> {
+    this.validateReport(input.report);
+    return this.onTrialDraft(input, async (key, paths, ownerKey) => {
+      await this.command(["container", "rm", "--force", computerNames(key).container]);
+      await this.openDraft(ownerKey, input.draft, false, undefined);
+      return inspectDraft({
+        lower: (await this.prepareDisk(ownerKey)).home,
+        paths,
+        report: input.report,
+      });
+    }).then((changes) => changes ?? { changes: [], truncated: false });
+  }
+
+  async readTrialDraftFile(
+    input: UserComputerDraftPathInput & { readonly maxBytes: number },
+  ): Promise<UserComputerDraftFile> {
+    if (!Number.isSafeInteger(input.maxBytes) || input.maxBytes < 0)
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "maxBytes");
+    return this.onTrialDraft(input, (_key, paths) =>
+      readDraftFile({
+        paths,
+        scope: input.scope,
+        path: input.path,
+        maxBytes: input.maxBytes,
+      }),
+    ).then((file) => file ?? { content: null, truncated: false });
+  }
+
+  async dropTrialDraft(input: UserComputerTrialDraftInput): Promise<{ readonly dropped: boolean }> {
+    return this.onTrialDraft(input, async (key, paths) => {
+      await this.discardDraft(key, paths);
+      return { dropped: true };
+    }).then((dropped) => dropped ?? { dropped: false });
+  }
+
+  private async onTrialDraft<T>(
+    input: UserComputerTrialDraftInput,
+    act: (key: string, paths: DraftPaths, ownerKey: string) => Promise<T>,
+  ): Promise<T | undefined> {
+    if (this.closed) throw new UserComputerError("COMPUTER_UNAVAILABLE", "电脑管理已关闭");
+    if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
+    if (!isTrialDraft(input.draft) || input.draft.includes("\0"))
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draft");
+    const ownerKey = computerOwnerKey(input.ownerId);
+    const key = computerDraftKey(input.ownerId, input.draft);
+    const paths = draftPaths(this.config.stateDirectory, ownerKey, draftKey(input.draft));
+    return this.withLock(this.entry(key), async () => {
+      if (!(await draftExists(paths))) return undefined;
+      return act(key, paths, ownerKey).catch((cause: unknown) => {
+        if (cause instanceof UserComputerError) throw cause;
+        throw new UserComputerError(
+          "COMPUTER_DRAFT_FAILED",
+          `处理试跑的草稿失败：${cause instanceof Error ? cause.message : String(cause)}`,
+        );
+      });
+    });
+  }
+
   async applyDraftChange(
     input: UserComputerDraftPathInput & { readonly hashLimitBytes: number },
   ): Promise<UserComputerDraftApplyResult> {
@@ -804,13 +1119,9 @@ export class UserComputerManager
     for (const name of ["draft", "settleId"] as const)
       if (typeof input[name] !== "string" || input[name] === "" || input[name].includes("\0"))
         throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
-    const report = input.report;
-    if (
-      !reportsPaths(report) ||
-      !Number.isSafeInteger(report.hashLimitBytes) ||
-      report.hashLimitBytes < 0
-    )
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "report");
+    if (isTrialDraft(input.draft))
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "试跑的草稿不收进真文件");
+    this.validateReport(input.report);
     const hold = input.hold;
     if (
       hold !== undefined &&
@@ -826,6 +1137,15 @@ export class UserComputerManager
         ))
     )
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", "hold");
+  }
+
+  private validateReport(report: UserComputerDraftReport) {
+    if (
+      !reportsPaths(report) ||
+      !Number.isSafeInteger(report.hashLimitBytes) ||
+      report.hashLimitBytes < 0
+    )
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "report");
   }
 
   private async openDraft(
@@ -991,7 +1311,7 @@ export class UserComputerManager
         mountpoint: disk.home,
         image: disk.image,
         target: base.disk,
-        timeoutMs: this.config.admission.waitMs,
+        freezeTimeoutMs: this.config.commandTimeoutMs,
       });
       await writeFile(
         base.state,
@@ -1052,7 +1372,7 @@ export class UserComputerManager
           image: image.digest,
           imageRef: this.imageRef(image),
           docker: (args, timeoutMs) => this.command(args, timeoutMs),
-          timeoutMs: SYSTEM_COPY_MS,
+          timeoutMs: DISK_COPY_MS,
         });
       });
     this.systems = work;
@@ -1126,7 +1446,7 @@ export class UserComputerManager
           await mkdir(path.dirname(files.image), { recursive: true, mode: 0o700 });
           if (base) {
             const partial = `${files.image}.base-partial`;
-            await copyDisk(this.baseFiles(baseKey).disk, partial, this.config.admission.waitMs);
+            await copyDisk(this.baseFiles(baseKey).disk, partial);
             await rename(partial, files.image);
           }
         }
@@ -1321,80 +1641,6 @@ export class UserComputerManager
     return stopped;
   }
 
-  private validate(input: UserComputerExecInput) {
-    if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
-    if (
-      !Array.isArray(input.argv) ||
-      input.argv.length === 0 ||
-      input.argv.some((part) => typeof part !== "string" || part.includes("\0"))
-    )
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "argv");
-    if (!Number.isSafeInteger(input.maxOutputBytes) || input.maxOutputBytes <= 0)
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "maxOutputBytes");
-    if (input.cwd !== undefined && (!input.cwd.startsWith("/") || input.cwd.includes("\0")))
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "cwd");
-    if (input.computer !== undefined && !USER_COMPUTER_KINDS.includes(input.computer))
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "computer");
-    if (
-      input.draft !== undefined &&
-      (typeof input.draft !== "string" ||
-        input.draft === "" ||
-        input.draft.includes("\0") ||
-        input.computer === "browser")
-    )
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draft");
-    if (
-      input.draftHeard !== undefined &&
-      (input.draft === undefined || !listsNews(input.draftHeard))
-    )
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "draftHeard");
-    if (
-      input.computer === "browser" &&
-      (input.argv.length !== 1 ||
-        input.argv[0] !== BROWSER_PROGRAM ||
-        input.cwd !== undefined ||
-        input.env !== undefined ||
-        input.runtime !== undefined)
-    )
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "browser");
-    for (const [name, value] of Object.entries(input.env ?? {}))
-      if (
-        !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ||
-        RESERVED_VARIABLES.has(name) ||
-        value.includes("\0")
-      )
-        throw new UserComputerError("COMPUTER_REQUEST_INVALID", `env.${name}`);
-    const deadlineMs = Date.parse(input.deadlineAt);
-    if (!Number.isFinite(deadlineMs))
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "deadlineAt");
-    if (deadlineMs - this.now() < 1000) throw new UserComputerError("COMPUTER_DEADLINE_PASSED");
-    let targets: readonly string[];
-    try {
-      targets = normalizeAllowedDomains(input.allowedDomains);
-    } catch (error) {
-      throw new UserComputerError(
-        "COMPUTER_REQUEST_INVALID",
-        error instanceof Error ? error.message : "allowedDomains",
-      );
-    }
-    if (input.project !== undefined) {
-      if (!this.config.projects)
-        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "这台机器没有配置项目电脑");
-      if (
-        !isProjectLine({ ownerId: input.ownerId, ...input.project }) ||
-        input.computer !== undefined ||
-        input.draft !== undefined ||
-        input.runtime !== undefined
-      )
-        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "project");
-      if (targets.length !== 1 || targets[0] !== ANY_PUBLIC_SITE)
-        throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
-    } else if (targets.includes(ANY_PUBLIC_SITE) && input.computer !== "browser")
-      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "allowedDomains");
-    return { deadlineMs, targets };
-  }
-
   private entry(ownerKey: string): Entry {
     let entry = this.entries.get(ownerKey);
     if (!entry) {
@@ -1532,15 +1778,16 @@ export class UserComputerManager
         : await resolveUnder(this.config.hostPaths.runtimeRoots, mountedRuntime);
     const runtimeGone = mountedRuntime !== null && keptRuntime !== mountedRuntime;
     const runtimeChanged = runtime !== null && mountedRuntime !== runtime;
-    if (container && (labels[POLICY_LABEL] !== profile.policy || runtimeChanged || runtimeGone)) {
-      if (container.State.Running && entry.activeCalls > 1) {
-        if (runtimeChanged)
-          throw new UserComputerError(
-            "COMPUTER_UNAVAILABLE",
-            "电脑里还有上一版程序发起的调用在跑，等它结束后再试",
-          );
-        return { containerId: container.Id, gateway };
-      }
+    const outdated =
+      container !== null &&
+      (labels[POLICY_LABEL] !== profile.policy || runtimeChanged || runtimeGone);
+    const inUse = container?.State.Running === true && entry.activeCalls > 1;
+    if (inUse && runtimeGone && runtime !== null)
+      throw new UserComputerError(
+        "COMPUTER_UNAVAILABLE",
+        "电脑里还有上一版程序发起的调用在跑，等它结束后再试",
+      );
+    if (container && outdated && !inUse) {
       if (container.State.Running) await this.stopComputer(ownerKey, entry);
       await this.command(["container", "rm", "--force", container.Id]);
       container = null;
@@ -1558,11 +1805,12 @@ export class UserComputerManager
       if (!container) throw new UserComputerError("COMPUTER_START_FAILED", "创建后找不到电脑");
     }
     if (!container.State.Running) {
-      await this.admit(ownerKey, deadlineMs, target.line ? profile.startBytes : null);
-      const started = await this.command(["container", "start", container.Id]);
-      if (started.exitCode !== 0)
-        throw new UserComputerError("COMPUTER_START_FAILED", started.stderr.trim().slice(0, 500));
-      await this.writeState(ownerKey, { lastStartedAt: new Date(this.now()) });
+      await this.startContainer(
+        ownerKey,
+        container.Id,
+        deadlineMs,
+        target.line ? profile.startBytes : null,
+      );
       if (target.line) await this.installTrust(ownerKey, entry, container.Id);
     }
     await this.ensureEgress(
@@ -1573,6 +1821,19 @@ export class UserComputerManager
       target.line,
     );
     return { containerId: container.Id, gateway };
+  }
+
+  private async startContainer(
+    ownerKey: string,
+    containerId: string,
+    deadlineMs: number,
+    lineBytes: number | null = null,
+  ): Promise<void> {
+    await this.admit(ownerKey, deadlineMs, lineBytes);
+    const started = await this.command(["container", "start", containerId]);
+    if (started.exitCode !== 0)
+      throw new UserComputerError("COMPUTER_START_FAILED", started.stderr.trim().slice(0, 500));
+    await this.writeState(ownerKey, { lastStartedAt: new Date(this.now()) });
   }
 
   private async ensureEgress(
@@ -1639,6 +1900,7 @@ export class UserComputerManager
       line,
       authority: (await this.egressAuthority()).authority,
       review: this.reviews.review,
+      github: this.reviews.githubAccess,
       relay: projectRelay({
         line,
         socketPath: this.projects.relaySocket,
@@ -1689,6 +1951,38 @@ export class UserComputerManager
     return promised;
   }
 
+  private async runningComputers(): Promise<readonly Inspected[]> {
+    return (await this.listComputers()).filter((container) => container.State.Running);
+  }
+
+  async roomForMore(input: UserComputerRoomInput): Promise<UserComputerRoomResult> {
+    if (!Array.isArray(input.drafts))
+      throw new UserComputerError("COMPUTER_REQUEST_INVALID", "drafts");
+    const runs = new Set(
+      input.drafts.map(({ ownerId, draft }) => computerDraftKey(ownerId, draft)),
+    );
+    const running = await this.runningComputers();
+    const usedByBusy = new Map([...runs].map((key) => [key, 0]));
+    const usedByIdleBytes: number[] = [];
+    for (const container of running) {
+      const key = container.Config.Labels?.[LABEL] ?? "";
+      if (!key || isLineKey(key)) continue;
+      const used = (await computerMemoryBytes(container.Id)) ?? 0;
+      if (runs.has(key) || (this.entries.get(key)?.activeCalls ?? 0) > 0) usedByBusy.set(key, used);
+      else usedByIdleBytes.push(used);
+    }
+    return {
+      more: computersThatFit({
+        availableBytes: await this.availableMemoryBytes(),
+        reserveBytes: this.config.admission.reserveBytes,
+        promisedToLinesBytes: await this.promisedToLines(running),
+        computerLimitBytes: this.config.resources.memoryBytes,
+        usedByBusyBytes: [...usedByBusy.values()],
+        usedByIdleBytes,
+      }),
+    };
+  }
+
   private async admit(
     ownerKey: string,
     deadlineMs: number,
@@ -1703,7 +1997,7 @@ export class UserComputerManager
     try {
       const attempts = Math.ceil(this.config.admission.waitMs / this.config.admission.pollMs);
       for (let attempt = 0; ; attempt++) {
-        const started = (await this.listComputers()).filter((container) => container.State.Running);
+        const started = await this.runningComputers();
         const running = started
           .map((container) => container.Config.Labels?.[LABEL] ?? "")
           .filter((key) => key && key !== ownerKey)
@@ -1779,7 +2073,7 @@ export class UserComputerManager
     const drafts = (await this.listComputers()).some(
       (container) =>
         container.State.Running &&
-        (container.Config.Labels?.[LABEL] ?? "").startsWith(`${ownerKey}-draft-`),
+        (container.Config.Labels?.[LABEL] ?? "").startsWith(`${ownerKey}${DRAFT_KEY_MARK}`),
     );
     if (drafts) return;
     await entry.egress.close();
@@ -1954,40 +2248,108 @@ export class UserComputerManager
     }
   }
 
-  private run(
+  private async run(
     containerId: string,
     proxyUrl: string,
     input: UserComputerExecInput,
-    request: { readonly deadlineMs: number },
+    request: { readonly deadlineMs: number; readonly keptId: string | null },
   ): Promise<UserComputerExecResult> {
     const seconds = Math.floor((request.deadlineMs - this.now()) / 1000);
     if (seconds < 1) throw new UserComputerError("COMPUTER_DEADLINE_PASSED");
-    const execId = randomUUID();
-    const environment: Record<string, string> = {
-      ...(input.env ?? {}),
-      [EXEC_ID_VARIABLE]: execId,
-      HOME: COMPUTER_HOME,
-      HTTP_PROXY: proxyUrl,
-      HTTPS_PROXY: proxyUrl,
-      http_proxy: proxyUrl,
-      https_proxy: proxyUrl,
-      ...DIRECT_ENVIRONMENT,
-      ...(input.project ? LINE_ENVIRONMENT : {}),
-    };
+    const outputBytes = input.maxOutputBytes;
+    const { keptId } = request;
+    const execId = keptId ?? randomUUID();
+    const collected = await this.collect({
+      containerId,
+      execId,
+      cwd: input.cwd ?? COMPUTER_HOME,
+      environment: {
+        ...(input.env ?? {}),
+        [EXEC_ID_VARIABLE]: execId,
+        HOME: COMPUTER_HOME,
+        HTTP_PROXY: proxyUrl,
+        HTTPS_PROXY: proxyUrl,
+        http_proxy: proxyUrl,
+        https_proxy: proxyUrl,
+        ...DIRECT_ENVIRONMENT,
+        ...(input.project ? LINE_ENVIRONMENT : {}),
+      },
+      argv: keptId
+        ? startKeptCommand({
+            id: keptId,
+            argv: input.argv,
+            seconds,
+            killAfter: KILL_AFTER_SECONDS,
+            outputBytes,
+          })
+        : ["timeout", "-k", String(KILL_AFTER_SECONDS), String(seconds), ...input.argv],
+      ...(input.stdin ? { stdin: input.stdin } : {}),
+      outputBytes: keptId ? keptOutputLimit(outputBytes) : outputBytes,
+      timeoutMs: (seconds + KILL_AFTER_SECONDS) * 1000 + CLIENT_GRACE_MS,
+      ...(input.signal ? { signal: input.signal } : {}),
+    });
+    if (!keptId) return collected;
+    const outcome = readKeptCommand(collected, outputBytes);
+    if (outcome.state === "done") return outcome.result;
+    return this.collectKept(
+      containerId,
+      keptId,
+      outputBytes,
+      request.deadlineMs,
+      input.signal,
+      new TextDecoder().decode(collected.stderr).trim().slice(0, 500),
+    );
+  }
+
+  private async collectKept(
+    containerId: string,
+    id: string,
+    outputBytes: number,
+    deadlineMs: number,
+    signal: AbortSignal | undefined,
+    startFailure?: string,
+  ): Promise<UserComputerExecResult> {
+    const outcome = readKeptCommand(
+      await this.collect({
+        containerId,
+        execId: id,
+        cwd: null,
+        environment: {},
+        argv: attachKeptCommand(id),
+        outputBytes: keptOutputLimit(outputBytes),
+        timeoutMs:
+          Math.max(deadlineMs - this.now(), 0) + KILL_AFTER_SECONDS * 1000 + CLIENT_GRACE_MS,
+        ...(signal ? { signal } : {}),
+      }),
+      outputBytes,
+    );
+    if (outcome.state === "done") return outcome.result;
+    if (outcome.state === "missing" && startFailure !== undefined)
+      throw new UserComputerError("COMPUTER_UNAVAILABLE", startFailure);
+    throw computerCommandUnknown();
+  }
+
+  private collect(input: {
+    readonly containerId: string;
+    readonly execId: string;
+    readonly cwd: string | null;
+    readonly environment: Readonly<Record<string, string>>;
+    readonly argv: readonly string[];
+    readonly stdin?: Uint8Array;
+    readonly outputBytes: number;
+    readonly timeoutMs: number;
+    readonly signal?: AbortSignal;
+  }): Promise<UserComputerExecResult> {
+    const { containerId, execId, environment } = input;
     const args = [
       ...(this.config.docker.host ? ["--host", this.config.docker.host] : []),
       "exec",
       "--interactive",
-      "--workdir",
-      input.cwd ?? COMPUTER_HOME,
+      ...(input.cwd === null ? [] : ["--workdir", input.cwd]),
       ...Object.keys(environment)
         .sort()
         .flatMap((name) => ["--env", name]),
       containerId,
-      "timeout",
-      "-k",
-      String(KILL_AFTER_SECONDS),
-      String(seconds),
       ...input.argv,
     ];
     return new Promise((resolve, reject) => {
@@ -1995,7 +2357,7 @@ export class UserComputerManager
         env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", ...environment },
         stdio: ["pipe", "pipe", "pipe"],
       });
-      const limit = input.maxOutputBytes;
+      const limit = input.outputBytes;
       const streams = { stdout: [] as Buffer[], stderr: [] as Buffer[] };
       const sizes = { stdout: 0, stderr: 0 };
       let truncated = false;
@@ -2020,10 +2382,8 @@ export class UserComputerManager
       };
       const cancel = () => stop("cancelled");
       input.signal?.addEventListener("abort", cancel, { once: true });
-      const timer = setTimeout(
-        () => stop("deadline"),
-        (seconds + KILL_AFTER_SECONDS) * 1000 + CLIENT_GRACE_MS,
-      );
+      if (input.signal?.aborted) cancel();
+      const timer = setTimeout(() => stop("deadline"), input.timeoutMs);
       const settle = () => {
         clearTimeout(timer);
         input.signal?.removeEventListener("abort", cancel);

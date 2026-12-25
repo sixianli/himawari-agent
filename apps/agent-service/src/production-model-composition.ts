@@ -102,6 +102,7 @@ export interface ProductionModelCompositionOptions {
   readonly admission?: ModelInvocationAdmissionResolver;
   readonly usage?: ModelUsageRecording;
   readonly egressThreadOf?: PiModelTransportOptions["egressThreadOf"];
+  readonly onModelResponse?: PiModelTransportOptions["onResponse"];
 }
 
 export interface ModelUsageRecording {
@@ -110,12 +111,15 @@ export interface ModelUsageRecording {
   readonly onFailure: (error: unknown) => void;
 }
 
+export const AGAIN_ON_MAIN_MODEL = ":main-model";
+
 export interface ProductionModelComposition {
   readonly model: ModelPort;
   generateTitle?(
     request: AuxiliaryTextRequest,
     prompt: string,
     admission: TrustedModelAdmissionGate,
+    again?: boolean,
   ): Promise<string>;
   generateText?(
     request: AuxiliaryTextRequest,
@@ -131,6 +135,8 @@ export interface ProductionModelComposition {
       readonly purpose?: ModelUsagePurpose;
     },
   ): ProactiveModelInvoker;
+  checkModel(modelRef: string): Promise<void>;
+  replaceDescriptors(descriptors: readonly ProductionGenerationDescriptor[]): Promise<void>;
   judge?(
     judgments: JudgmentsConfiguration,
     onOutcome: NonNullable<PiJudgeOptions["onOutcome"]>,
@@ -140,6 +146,9 @@ export interface ProductionModelComposition {
   readonly payloadBoundary: ProtectedPiModelPayloadBoundary;
   close(): Promise<void>;
 }
+
+export const MODEL_CHECK_PROMPT = "ping";
+export const MODEL_CHECK_TIMEOUT_MS = 20_000;
 
 export interface AuxiliaryTextOptions {
   readonly purpose: ModelUsagePurpose;
@@ -286,6 +295,7 @@ export function createProductionModelCompositionFromConfiguration(
 function modelTransportFor(
   options: ProductionModelCompositionOptions,
   payloadBoundary: ProtectedPiModelPayloadBoundary,
+  models: PiModelBindingPort,
 ): PiModelTransport {
   return new PiModelTransport({
     egress: options.egress,
@@ -297,11 +307,7 @@ function modelTransportFor(
       purpose: "action-review",
     },
     ...(options.egressThreadOf === undefined ? {} : { egressThreadOf: options.egressThreadOf }),
-    models: new ConfiguredPiModelBindingPort({
-      descriptors: options.descriptors,
-      secretSource: options.secretSource,
-      ...(options.runtimeFactory === undefined ? {} : { runtimeFactory: options.runtimeFactory }),
-    }),
+    models,
     payloads: payloadBoundary,
     clock: options.clock,
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
@@ -310,6 +316,7 @@ function modelTransportFor(
       ? {}
       : { requestTimeoutMs: options.requestTimeoutMs }),
     ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
+    ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
   });
 }
 
@@ -317,6 +324,11 @@ export function createProductionModelComposition(
   options: ProductionModelCompositionOptions,
 ): ProductionModelComposition {
   assertProductionSecretSource(options.secretSource);
+  const descriptorsByRef = (
+    descriptors: readonly ProductionGenerationDescriptor[],
+  ): ReadonlyMap<string, ProductionGenerationDescriptor> =>
+    new Map(descriptors.map((descriptor) => [descriptor.ref, descriptor]));
+  let byRef = descriptorsByRef(options.descriptors);
   const piModels = new ConfiguredPiModelBindingPort({
     descriptors: options.descriptors,
     secretSource: options.secretSource,
@@ -330,10 +342,7 @@ export function createProductionModelComposition(
     ids: options.ids,
     clock: options.clock,
   });
-  const transport = modelTransportFor(options, payloadBoundary);
-  const configuredByRef = new Map(
-    options.descriptors.map((descriptor) => [descriptor.ref, descriptor]),
-  );
+  const transport = modelTransportFor(options, payloadBoundary, piModels);
   const model = new TrustedModelProviderAdapter({
     ownerId: options.ownerId,
     agentId: options.agentId,
@@ -347,7 +356,7 @@ export function createProductionModelComposition(
       ? {}
       : { usage: { purpose: "action-review" as const, ...options.usage } }),
     admissionCost: (descriptor: ModelDescriptor) => {
-      const configured = configuredByRef.get(descriptor.ref);
+      const configured = byRef.get(descriptor.ref);
       if (
         configured === undefined ||
         configured.provider !== descriptor.provider ||
@@ -400,6 +409,7 @@ export function createProductionModelComposition(
           text.requestTimeoutMs,
         ),
         ...(options.fetch ? { fetch: options.fetch } : {}),
+        ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
       }),
       clock: options.clock,
       admission,
@@ -416,7 +426,7 @@ export function createProductionModelComposition(
       readonly purpose?: ModelUsagePurpose;
     },
   ): ProactiveModelInvoker => {
-    const descriptor = options.descriptors.find((item) => item.ref === modelRef);
+    const descriptor = byRef.get(modelRef);
     if (descriptor?.api !== "openai-completions")
       throw new Error("PROACTIVE_MODEL_DISCLOSURE_DENIED");
     const model = auxiliaryModelFor(
@@ -476,13 +486,70 @@ export function createProductionModelComposition(
       release: (payloadRefs) => payloadBoundary.release(payloadRefs),
     });
   };
+  const checkModel = async (modelRef: string): Promise<void> => {
+    const descriptor = byRef.get(modelRef);
+    if (descriptor?.api !== "openai-completions") return;
+    const invocationId = `model-check:${options.ids.next("model-check")}`;
+    const runId = invocationId as RunId;
+    const model = auxiliaryModelFor(
+      descriptor,
+      {
+        purpose: "other",
+        maxOutputTokens: 1,
+        reasoningOutputTokens: 1,
+        requestTimeoutMs: MODEL_CHECK_TIMEOUT_MS,
+        disableThinking: true,
+      },
+      () => ({
+        context: { ownerId: options.ownerId, agentId: options.agentId, runId },
+        begin: async () => ({ disposition: "fresh" as const, permit: UNMETERED_PERMIT }),
+      }),
+    );
+    const inputRef = await payloadBoundary.writeText({
+      invocationId,
+      sequence: 0,
+      dataClassification: "private",
+      content: MODEL_CHECK_PROMPT,
+      occurredAt: options.clock.now(),
+    });
+    const leftBehind = [inputRef];
+    let handle: Awaited<ReturnType<typeof options.handles.issueHandle>> | undefined;
+    try {
+      handle = descriptor.secretRequirement
+        ? await options.handles.issueHandle({
+            ownerId: options.ownerId,
+            agentId: options.agentId,
+            runId,
+            ...descriptor.secretRequirement,
+            scopeRef: invocationId,
+            expiresAt: new Date(
+              Date.parse(options.clock.now()) + MODEL_CHECK_TIMEOUT_MS + 10_000,
+            ).toISOString(),
+          })
+        : undefined;
+      for await (const event of model.invoke({
+        invocationId,
+        runId,
+        modelRef,
+        inputRef,
+        dataClassification: "private",
+        allowedDisclosureRef: inputRef,
+        secretHandleRefs: handle ? [handle.ref] : [],
+        correlationId: invocationId,
+      }))
+        if (event.type === "model.output") leftBehind.push(event.payloadRef);
+    } finally {
+      if (handle) await options.handles.revokeHandle(handle.ref, options.clock.now());
+      await payloadBoundary.release(leftBehind).catch(() => undefined);
+    }
+  };
   const generateTextOnce = async (
     request: AuxiliaryTextRequest,
     prompt: string,
     gate: TrustedModelAdmissionGate,
     text: AuxiliaryTextOptions,
   ): Promise<string> => {
-    const descriptor = options.descriptors.find((item) => item.ref === request.modelRef);
+    const descriptor = byRef.get(request.modelRef);
     if (descriptor?.api !== "openai-completions" || !isModelVisible(request.dataClassification))
       throw new Error(`${text.errorPrefix}_DISCLOSURE_DENIED`);
     const invocationId = text.invocationId;
@@ -576,6 +643,7 @@ export function createProductionModelComposition(
       },
       judgments,
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
       onOutcome,
       onUsage: (usage) => {
         if (options.usage === undefined) return;
@@ -606,10 +674,11 @@ export function createProductionModelComposition(
       request: AuxiliaryTextRequest,
       prompt: string,
       gate: TrustedModelAdmissionGate,
+      again = false,
     ) =>
       generateText(request, prompt, gate, {
         purpose: "thread-title",
-        invocationId: `thread-title:${request.runId}`,
+        invocationId: `thread-title:${request.runId}${again ? AGAIN_ON_MAIN_MODEL : ""}`,
         maxOutputTokens: 128,
         disableThinking: true,
         reasoningOutputTokens: 1024,
@@ -618,6 +687,12 @@ export function createProductionModelComposition(
       }),
     generateText,
     proactiveModel,
+    checkModel,
+    replaceDescriptors: async (descriptors: readonly ProductionGenerationDescriptor[]) => {
+      await piModels.replaceDescriptors(descriptors);
+      byRef = descriptorsByRef(descriptors);
+      model.replaceDescriptors(descriptors);
+    },
     close: () => piModels.close(),
   });
 }

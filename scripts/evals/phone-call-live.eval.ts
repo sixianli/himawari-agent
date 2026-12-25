@@ -16,8 +16,8 @@ import {
 import { PHONE_TALK_RULES } from "@himawari-agent/prompt-catalog";
 import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
-import { claudeJudge } from "./claude-judge.ts";
 import { createEvalBudget, unlessOverBudget } from "./eval-budget.mjs";
+import { judgeUnderTest } from "./judge-under-test.ts";
 import {
   ask,
   type Budget,
@@ -326,7 +326,7 @@ describe("phone call live eval", () => {
     const chosen = calls.filter(({ id }) => ONLY.size === 0 || ONLY.has(id));
     expect(chosen.length).toBeGreaterThan(0);
     const budget = createEvalBudget({ capUsd: CAP_USD, price: price() });
-    const judge = new PhoneCallJudge(claudeJudge(PHONE_JUDGMENT_KINDS, () => budget).judge);
+    const judge = new PhoneCallJudge(judgeUnderTest(PHONE_JUDGMENT_KINDS, () => budget).judge);
     const queue = Array.from({ length: RUNS }, (_, run) =>
       chosen.map((item) => ({ item, run: run + 1 })),
     ).flat();

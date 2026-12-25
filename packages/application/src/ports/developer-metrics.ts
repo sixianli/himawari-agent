@@ -1,4 +1,4 @@
-import type { ModelRequestPart } from "./model-usage.js";
+import type { ModelRequestPart, ModelUsagePurpose } from "./model-usage.js";
 
 export interface ServiceReleaseStart {
   readonly ownerId: string;
@@ -98,6 +98,7 @@ export interface DeveloperFactsInput {
   readonly since: string;
   readonly until: string;
   readonly spendSince: string;
+  readonly actionsSince: string;
 }
 
 export interface DeveloperRunFact {
@@ -107,6 +108,8 @@ export interface DeveloperRunFact {
   readonly status: string;
   readonly source: string;
   readonly firstTextAt: string | null;
+  readonly startedAt: string | null;
+  readonly waitedForOthers: boolean;
   readonly toolCalls: number;
   readonly toolFailures: number;
   readonly stopped: boolean;
@@ -141,15 +144,20 @@ export interface DeveloperCallFact {
 
 export interface DeveloperInvocationFact {
   readonly runId: string;
+  readonly invocationId: string;
+  readonly endedAt: string | null;
   readonly startedAt: string;
   readonly status: string;
   readonly reasonCode: string | null;
   readonly firstChunkAt: string | null;
 }
 
+export const CACHE_KEEPALIVE_SPEND = "cache-keepalive" satisfies ModelUsagePurpose;
+
 export interface DeveloperSpendFact {
   readonly at: string;
   readonly costMicros: number;
+  readonly confirmed: boolean;
   readonly source: string | null;
   readonly runId: string | null;
   readonly model: string;
@@ -179,8 +187,10 @@ export interface DeveloperAppScrollFact {
 
 export interface DeveloperToolFact {
   readonly runId: string;
+  readonly toolCallId: string;
   readonly tool: string;
   readonly outcome: string;
+  readonly errorCode: string | null;
   readonly durationMs: number | null;
   readonly occurredAt: string;
 }
@@ -215,39 +225,73 @@ export interface DeveloperSkippedMessageFact {
   readonly errorCode: string | null;
 }
 
+export interface DeveloperWakeFact {
+  readonly id: string;
+  readonly kind: string;
+  readonly runId: string | null;
+  readonly status: string;
+  readonly outcome: string | null;
+  readonly reasonCode: string | null;
+  readonly createdAt: string;
+}
+
+export interface DeveloperActionFact {
+  readonly id: string;
+  readonly runId: string;
+  readonly tool: string;
+  readonly capabilityRef: string;
+  readonly detail: string;
+  readonly title: string | null;
+  readonly state: string;
+  readonly basis: string | null;
+  readonly errorCode: string | null;
+  readonly undoOf: string | null;
+  readonly createdAt: string;
+}
+
+export interface DeveloperJobFact {
+  readonly threadId: string;
+  readonly openedByRunId: string;
+  readonly title: string | null;
+  readonly briefRef: string;
+  readonly status: string;
+  readonly stuck: boolean;
+  readonly waitingApproval: boolean;
+  readonly overBudget: boolean;
+  readonly lastRunStatus: string | null;
+  readonly lastRunId: string | null;
+  readonly runs: number;
+  readonly cutOffRuns: number;
+  readonly workedMs: number;
+  readonly costMicros: number;
+  readonly createdAt: string;
+}
+
 export interface DeveloperUsageFacts {
+  readonly wakes: readonly DeveloperWakeFact[];
+  readonly stuckWakes: readonly DeveloperWakeFact[];
+  readonly nextReview: { readonly dueAt: string; readonly status: string } | null;
+  readonly missed: readonly { readonly runId: string; readonly at: string }[];
+  readonly actions: readonly DeveloperActionFact[];
+  readonly jobs: readonly DeveloperJobFact[];
+  readonly lastWakeAt: string | null;
+  readonly lastActions: readonly {
+    readonly capabilityRef: string;
+    readonly runId: string;
+    readonly at: string;
+  }[];
+  readonly lastJobAt: string | null;
   readonly undoneMemoryBatches: readonly {
     readonly id: string;
     readonly kind: string;
     readonly undoneAt: string;
     readonly runId: string | null;
   }[];
-  readonly approvals: readonly {
-    readonly runId: string;
-    readonly status: string;
-    readonly decidedAt: string;
-  }[];
-  readonly undoneActions: readonly { readonly runId: string; readonly at: string }[];
   readonly reconnects: readonly { readonly name: string; readonly since: string }[];
   readonly proposals: readonly {
     readonly runId: string;
     readonly createdAt: string;
     readonly outcome: string | null;
-  }[];
-  readonly conditionsMet: readonly { readonly id: string; readonly at: string }[];
-  readonly subthreads: readonly {
-    readonly runId: string;
-    readonly createdAt: string;
-    readonly status: string;
-    readonly stuck: boolean;
-    readonly failed: boolean;
-  }[];
-  readonly imports: readonly {
-    readonly id: string;
-    readonly source: string;
-    readonly items: number;
-    readonly createdAt: string;
-    readonly undone: boolean;
   }[];
 }
 
@@ -314,7 +358,7 @@ export interface DeveloperRunCall {
   readonly inputTokens: number | null;
   readonly outputTokens: number | null;
   readonly cacheReadTokens: number | null;
-  readonly costMicros: number;
+  readonly costMicros: number | null;
   readonly parts: readonly ModelRequestPart[] | null;
 }
 
@@ -322,6 +366,7 @@ export interface DeveloperRunTool {
   readonly toolCallId: string;
   readonly tool: string;
   readonly outcome: string;
+  readonly errorCode: string | null;
   readonly durationMs: number | null;
   readonly occurredAt: string;
 }
@@ -340,6 +385,8 @@ export interface DeveloperRunEvent {
 export interface DeveloperRunDetail {
   readonly id: string;
   readonly createdAt: string;
+  readonly startedAt: string | null;
+  readonly waitedFor: { readonly runId: string; readonly wordsRef: string | null } | null;
   readonly updatedAt: string;
   readonly answerRef: string | null;
   readonly calls: readonly DeveloperRunCall[];

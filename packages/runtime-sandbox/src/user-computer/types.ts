@@ -14,8 +14,24 @@ export interface UserComputerExecInput {
   readonly runtime?: string;
   readonly computer?: UserComputerKind;
   readonly draft?: string;
+  readonly keep?: string;
   readonly draftHeard?: readonly string[];
   readonly project?: UserComputerProjectName;
+  readonly signal?: AbortSignal;
+}
+
+export interface UserComputerCommandRef {
+  readonly ownerId: string;
+  readonly draft: string;
+  readonly keep: string;
+}
+
+export type UserComputerStopInput = Omit<UserComputerCommandRef, "keep"> &
+  Partial<Pick<UserComputerCommandRef, "keep">>;
+
+export interface UserComputerAttachInput extends UserComputerCommandRef {
+  readonly deadlineAt: string;
+  readonly maxOutputBytes: number;
   readonly signal?: AbortSignal;
 }
 
@@ -46,6 +62,11 @@ export interface UserComputerStatus {
 
 export interface UserComputers {
   exec(input: UserComputerExecInput): Promise<UserComputerExecResult>;
+}
+
+export interface UserComputerCommands {
+  attach(input: UserComputerAttachInput): Promise<UserComputerExecResult>;
+  stopCommand(input: UserComputerStopInput): Promise<void>;
 }
 
 export interface UserComputerLiveInput {
@@ -156,6 +177,43 @@ export interface UserComputerDraftFile {
   readonly truncated: boolean;
 }
 
+const TRIAL_DRAFT_PREFIX = "trial:";
+
+export function trialDraft(threadId: string): string {
+  return `${TRIAL_DRAFT_PREFIX}${threadId}`;
+}
+
+export function isTrialDraft(draft: unknown): draft is string {
+  return typeof draft === "string" && draft.startsWith(TRIAL_DRAFT_PREFIX);
+}
+
+export interface UserComputerTrialDraftInput {
+  readonly ownerId: string;
+  readonly draft: string;
+}
+
+export interface UserComputerTrialDraftChange {
+  readonly path: string;
+  readonly kind: "created" | "modified" | "deleted";
+  readonly sha256: string | null;
+  readonly sizeBytes: number;
+}
+
+export interface UserComputerTrialDraftChanges {
+  readonly changes: readonly UserComputerTrialDraftChange[];
+  readonly truncated: boolean;
+}
+
+export interface UserComputerTrialDrafts {
+  inspectTrialDraft(
+    input: UserComputerTrialDraftInput & { readonly report: UserComputerDraftReport },
+  ): Promise<UserComputerTrialDraftChanges>;
+  readTrialDraftFile(
+    input: UserComputerDraftPathInput & { readonly maxBytes: number },
+  ): Promise<UserComputerDraftFile>;
+  dropTrialDraft(input: UserComputerTrialDraftInput): Promise<{ readonly dropped: boolean }>;
+}
+
 export interface UserComputerDrafts {
   settleDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult>;
   closeDraft(input: UserComputerDraftInput): Promise<UserComputerDraftSettleResult>;
@@ -167,6 +225,18 @@ export interface UserComputerDrafts {
   readDraftChange(
     input: UserComputerDraftPathInput & { readonly maxBytes: number },
   ): Promise<UserComputerDraftFile>;
+}
+
+export interface UserComputerRoomInput {
+  readonly drafts: readonly Pick<UserComputerDraftInput, "ownerId" | "draft">[];
+}
+
+export interface UserComputerRoomResult {
+  readonly more: number;
+}
+
+export interface UserComputerRoom {
+  roomForMore(input: UserComputerRoomInput): Promise<UserComputerRoomResult>;
 }
 
 export interface UserComputerProjects {
@@ -195,6 +265,7 @@ export const USER_COMPUTER_ERROR_CODES = [
   "COMPUTER_SEED_FAILED",
   "COMPUTER_CANCELLED",
   "COMPUTER_DRAFT_FAILED",
+  "COMPUTER_COMMAND_UNKNOWN",
   "COMPUTER_PROGRAM_NOT_RUNNING",
 ] as const;
 
@@ -213,6 +284,11 @@ export class UserComputerError extends Error {
 }
 
 export const USER_COMPUTER_REQUEST_BYTES = 8 * 1024 * 1024;
+
+export function computerCommandUnknown(): UserComputerError {
+  return new UserComputerError("COMPUTER_COMMAND_UNKNOWN", "没能接回这条命令，不知道它有没有做完");
+}
+
 export const COMPUTER_HOME = "/home/himawari";
 export const COMPUTER_WORKSPACE = PI_COMPUTER_WORKSPACE;
 export const COMPUTER_RUNTIME = "/opt/himawari";

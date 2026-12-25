@@ -27,6 +27,16 @@ export function fixture(
   };
 }
 
+const SKILL_ITEM = {
+  name: "expense-report",
+  title: "做报销表",
+  description: "做每月报销表时使用。",
+  origin: "owner",
+  enabled: true,
+  broken: false,
+  version: 2,
+} as const;
+
 export const governanceMessages = [
   fixture("query", "search.authorization.read", {}),
   fixture("command", "search.authorization.set", {
@@ -327,9 +337,13 @@ export const governanceMessages = [
       fileName: "himawari-export-2026-11-12.zip",
       sizeBytes: 2048,
       sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      messages: 120,
+      files: 9,
+      actions: 4,
       memories: 12,
       rules: 3,
       withheld: 1,
+      leftOut: 2,
       expiresAt: "2026-11-12T00:10:02.000Z",
     },
     generatedAt: "2026-11-12T00:00:03.000Z",
@@ -410,24 +424,17 @@ export const governanceMessages = [
   }),
   fixture("query", "perception.health.read", {}),
   fixture("snapshot", "perception.health.snapshot", {
+    fallback: { switchedOn: true, asOf: "2026-11-12T03:02:00.000Z", keptDays: 30 },
     days: [
       {
         day: "2026-11-11",
-        recordIds: ["perception:0123456789abcdefghij", "perception:0123456789abcdefghik"],
+        recordIds: [],
         asleepMinutes: 432,
-        bedAt: "2026-11-10T14:40:00.000Z",
-        wakeAt: "2026-11-10T22:10:00.000Z",
+        bedAt: null,
+        wakeAt: null,
         steps: 8123,
         restingHeartRate: 58,
-        workouts: [
-          {
-            recordId: "perception:0123456789abcdefghik",
-            startAt: "2026-11-11T09:00:00.000Z",
-            endAt: "2026-11-11T09:30:00.000Z",
-            minutes: 30,
-            workoutType: "running",
-          },
-        ],
+        workouts: [],
       },
     ],
     shownDays: 30,
@@ -673,6 +680,62 @@ export const governanceMessages = [
     action: "undo",
   }),
   fixture("command", "actions.hold.set", { seconds: 20 }),
+  fixture("query", "skills.read", {}),
+  fixture("snapshot", "skills.snapshot", {
+    skills: [SKILL_ITEM],
+    generatedAt: "2026-12-22T00:31:00.000Z",
+  }),
+  fixture("query", "skills.detail.read", { name: "expense-report" }),
+  fixture("snapshot", "skills.detail.snapshot", {
+    ...SKILL_ITEM,
+    hasBundled: false,
+    quotes: [{ text: "日期要用收据上的", saidAt: "2026-12-21T00:31:00.000Z" }],
+    reads: 4,
+    lastReadAt: "2026-12-21T09:00:00.000Z",
+    files: [
+      { path: "SKILL.md", text: "# 做报销表\n", sizeBytes: 17 },
+      { path: "logo.png", text: null, sizeBytes: 2048 },
+    ],
+    versions: [
+      { version: 2, reason: "分类算小计", createdAt: "2026-12-22T00:00:00.000Z", current: true },
+      { version: 1, reason: null, createdAt: "2026-12-21T00:31:00.000Z", current: false },
+    ],
+    generatedAt: "2026-12-22T00:31:00.000Z",
+  }),
+  fixture("query", "skills.diff.read", { name: "expense-report", version: 2 }),
+  fixture("snapshot", "skills.diff.snapshot", {
+    name: "expense-report",
+    version: 2,
+    files: [
+      {
+        path: "SKILL.md",
+        text: "日期照收据上的写。\n分类算小计",
+        kind: "lines",
+        added: 1,
+        removed: 0,
+        beforeLineCount: 1,
+        afterLineCount: 2,
+        hunks: [
+          {
+            oldStart: 1,
+            oldLines: 1,
+            newStart: 1,
+            newLines: 2,
+            lines: [
+              {
+                change: "added",
+                oldNumber: null,
+                newNumber: 2,
+                parts: [{ text: "分类算小计", changed: false }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    generatedAt: "2026-12-22T00:31:00.000Z",
+  }),
+  fixture("command", "skills.change", { name: "expense-report", action: "restore", version: 1 }),
   fixture("query", "server.status.read", {}),
   fixture("snapshot", "server.status.snapshot", {
     live: true,
@@ -775,9 +838,9 @@ export const governanceMessages = [
             detailTone: "sub",
             value: "2 / 46 轮",
             valueTone: "red",
-            compare: null,
             swatch: null,
-            spark: { values: [0, 1, null, 1], ticks: [0.5] },
+            icon: "history",
+            bar: null,
             open: { screen: "failed", target: null },
             reveal: null,
           },

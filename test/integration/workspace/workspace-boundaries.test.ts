@@ -163,6 +163,7 @@ it("lets the Agent reach each owner's computer only through the computer client"
     "COMPUTER_HOME",
     "COMPUTER_RUNTIME",
     "COMPUTER_WORKSPACE",
+    "GITHUB_PLACEHOLDER_TOKEN",
     "PROJECT_DOOR_PORT",
     "PROJECT_LINE_HEADER",
     "PROJECT_PROGRAM",
@@ -173,7 +174,9 @@ it("lets the Agent reach each owner's computer only through the computer client"
     "UserComputerError",
     "decodeProjectLine",
     "encodeProjectLine",
+    "isTrialDraft",
     "readLine",
+    "trialDraft",
   ]);
 });
 

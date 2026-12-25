@@ -385,7 +385,7 @@ public final class AppModel {
             let executor = DeviceActionExecutor(
                 transport: api,
                 journal: DeviceActionJournal(store: store),
-                handlers: AppleDeviceActions.handlers(),
+                handlers: AppleDeviceActions.handlers(healthIsOn: { SenseSwitches(store: store).state(.health).on }),
                 now: { [http = api.http] in http.correctedNow }
             )
             let actions = DeviceActionsModel(api: api, executor: executor, confirm: keys.signer(.confirm), store: store)
@@ -406,7 +406,7 @@ public final class AppModel {
             }
             self.reports = reports
             startDiagnostics()
-            let timeZones = DeviceTimeZoneReporter(api: api, inForeground: { [weak self] in self?.foreground ?? false })
+            let timeZones = DeviceTimeZoneReporter(api: api, inForeground: { [weak self] in self?.foreground ?? false }, screen: { BrowserLivePlace.current })
             chat.onOwnerSent = { [weak timeZones] in timeZones?.ownerUsedNow() }
             timeZones.start()
             self.timeZones = timeZones

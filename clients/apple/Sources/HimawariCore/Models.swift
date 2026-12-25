@@ -61,16 +61,6 @@ public struct PerceptionSenseSwitch: Codable, Sendable, Equatable {
     public let enabled: Bool
 }
 
-public struct HealthCollection: Codable, Sendable, Equatable {
-    public let backfillDays: Int
-    public let settleHours: Int
-
-    public init(backfillDays: Int, settleHours: Int) {
-        self.backfillDays = backfillDays
-        self.settleHours = settleHours
-    }
-}
-
 public struct PerceptionSummary: Codable, Sendable, Equatable {
     public let recordTextCharacters: Int?
     public let recordTypes: [String: PerceptionTypeRule]?
@@ -79,7 +69,7 @@ public struct PerceptionSummary: Codable, Sendable, Equatable {
     public let senses: [PerceptionSenseSwitch]?
     public let retentionDays: [String: Int]?
     public let mirrorKinds: [String: [String: PerceptionFieldRule]]?
-    public let health: HealthCollection?
+    public let healthFallbackDays: Int?
 
     public init(
         recordTextCharacters: Int? = nil,
@@ -89,7 +79,7 @@ public struct PerceptionSummary: Codable, Sendable, Equatable {
         senses: [PerceptionSenseSwitch]? = nil,
         retentionDays: [String: Int]? = nil,
         mirrorKinds: [String: [String: PerceptionFieldRule]]? = nil,
-        health: HealthCollection? = nil
+        healthFallbackDays: Int? = nil
     ) {
         self.recordTextCharacters = recordTextCharacters
         self.recordTypes = recordTypes
@@ -98,7 +88,7 @@ public struct PerceptionSummary: Codable, Sendable, Equatable {
         self.senses = senses
         self.retentionDays = retentionDays
         self.mirrorKinds = mirrorKinds
-        self.health = health
+        self.healthFallbackDays = healthFallbackDays
     }
 }
 
@@ -113,10 +103,26 @@ public struct ChatModel: Codable, Sendable, Equatable, Identifiable {
         }
     }
 
-    public enum PriceTier: String, Codable, Sendable {
-        case low
-        case mid
-        case high
+    public struct Unavailable: Codable, Sendable, Equatable {
+        public let provider: String
+        public let reason: ModelRefusal
+        public let httpStatus: Int
+        public let detail: String
+        public let foundAt: String
+        public let checkedAt: String
+
+        public init(provider: String, reason: ModelRefusal, httpStatus: Int, detail: String, foundAt: String, checkedAt: String) {
+            self.provider = provider
+            self.reason = reason
+            self.httpStatus = httpStatus
+            self.detail = detail
+            self.foundAt = foundAt
+            self.checkedAt = checkedAt
+        }
+
+        public var foundDate: Date? { ModelRefusal.date(foundAt) }
+        public var checkedDate: Date? { ModelRefusal.date(checkedAt) }
+        public var link: URL? { ModelRefusal.link(in: detail) }
     }
 
     public let ref: String
@@ -125,24 +131,30 @@ public struct ChatModel: Codable, Sendable, Equatable, Identifiable {
     public let thinkingLevels: [String]
     public var automatic: Bool? = nil
     public var price: Price? = nil
-    public var priceTier: PriceTier? = nil
+    public var unavailable: Unavailable? = nil
 
     public var id: String { ref }
 
-    public init(ref: String, name: String, provider: String, thinkingLevels: [String], automatic: Bool? = nil, price: Price? = nil, priceTier: PriceTier? = nil) {
+    public init(ref: String, name: String, provider: String, thinkingLevels: [String], automatic: Bool? = nil, price: Price? = nil, unavailable: Unavailable? = nil) {
         self.ref = ref
         self.name = name
         self.provider = provider
         self.thinkingLevels = thinkingLevels
         self.automatic = automatic
         self.price = price
-        self.priceTier = priceTier
+        self.unavailable = unavailable
     }
 
-    public var defaultThinkingLevel: String? {
-        ["medium", "low"].first(where: thinkingLevels.contains)
-            ?? thinkingLevels.first(where: { $0 != "off" })
-            ?? thinkingLevels.first
+    private static let thinkingOrder = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
+
+    public var canSetThinking: Bool { thinkingLevels.contains { $0 != "off" } }
+
+    public func closestThinkingLevel(to wanted: String?) -> String? {
+        guard canSetThinking, let wanted else { return nil }
+        if thinkingLevels.contains(wanted) { return wanted }
+        let known = Self.thinkingOrder.filter(thinkingLevels.contains)
+        let notAbove = Self.thinkingOrder.prefix { $0 != wanted }
+        return known.last(where: notAbove.contains) ?? known.first
     }
 }
 
@@ -153,6 +165,132 @@ public struct ChatModels: Codable, Sendable, Equatable {
     public init(defaultRef: String, options: [ChatModel]) {
         self.defaultRef = defaultRef
         self.options = options
+    }
+
+    public struct Group: Sendable, Equatable {
+        public let provider: String?
+        public let models: [ChatModel]
+    }
+
+    public var usable: [ChatModel] { options.filter { $0.unavailable == nil } }
+
+    public var usableGroups: [Group] { Self.grouped(usable) }
+
+    public func found(_ query: String, name: (ChatModel) -> String) -> [Group] {
+        let words = query.split(whereSeparator: \.isWhitespace).map { Self.plain(String($0)) }.filter { !$0.isEmpty }
+        guard !words.isEmpty else { return [] }
+        let hits = options.filter { model in
+            let fields = [name(model), model.name, model.provider].map(Self.plain)
+            return words.allSatisfy { word in fields.contains { $0.contains(word) } }
+        }
+        return Self.grouped(hits.filter { $0.unavailable == nil } + hits.filter { $0.unavailable != nil })
+    }
+
+    private static func plain(_ text: String) -> String {
+        String(text.precomposedStringWithCompatibilityMapping.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    private static func grouped(_ models: [ChatModel]) -> [Group] {
+        func provider(_ model: ChatModel) -> String? { model.automatic == true ? nil : model.provider }
+        var order: [String?] = models.contains { $0.automatic == true } ? [nil] : []
+        for model in models where !order.contains(provider(model)) { order.append(provider(model)) }
+        return order.map { name in Group(provider: name, models: models.filter { provider($0) == name }) }
+    }
+
+    public var refusedByProvider: [(provider: String, models: [ChatModel])] {
+        var order: [String] = []
+        var grouped: [String: [ChatModel]] = [:]
+        for model in options {
+            guard let refused = model.unavailable else { continue }
+            if grouped[refused.provider] == nil { order.append(refused.provider) }
+            grouped[refused.provider, default: []].append(model)
+        }
+        return order.map { ($0, grouped[$0] ?? []) }
+    }
+}
+
+public struct ModelJobs: Codable, Sendable, Equatable {
+    public struct Automatic: Codable, Sendable, Equatable {
+        public let name: String?
+
+        public init(name: String?) {
+            self.name = name
+        }
+    }
+
+    public struct Standing: Codable, Sendable, Equatable {
+        public let name: String
+        public let passed: Int
+        public let medianMs: Double
+
+        public init(name: String, passed: Int, medianMs: Double) {
+            self.name = name
+            self.passed = passed
+            self.medianMs = medianMs
+        }
+    }
+
+    public struct Exam: Codable, Sendable, Equatable {
+        public let questions: Int
+        public let finishedAt: String
+        public let reason: String
+        public let standings: [Standing]
+
+        public init(questions: Int, finishedAt: String, reason: String, standings: [Standing]) {
+            self.questions = questions
+            self.finishedAt = finishedAt
+            self.reason = reason
+            self.standings = standings
+        }
+
+        public var finishedDate: Date? { ModelRefusal.date(finishedAt) }
+    }
+
+    public struct Job: Codable, Sendable, Equatable, Identifiable {
+        public let job: String
+        public let name: String?
+        public let exam: Exam?
+
+        public init(job: String, name: String? = nil, exam: Exam? = nil) {
+            self.job = job
+            self.name = name
+            self.exam = exam
+        }
+
+        public var id: String { job }
+    }
+
+    public let automatic: Automatic
+    public let jobs: [Job]
+
+    public init(automatic: Automatic, jobs: [Job]) {
+        self.automatic = automatic
+        self.jobs = jobs
+    }
+}
+
+public enum ModelRefusal: String, Codable, Sendable, Equatable {
+    case keyRejected = "key_rejected"
+    case quotaExceeded = "quota_exceeded"
+    case refused
+    case gone
+
+    public init(from decoder: any Decoder) throws {
+        self = ModelRefusal(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .refused
+    }
+
+    static func date(_ text: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
+
+    static func link(in detail: String) -> URL? {
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
+        let range = NSRange(detail.startIndex..., in: detail)
+        return detector.matches(in: detail, range: range)
+            .compactMap(\.url)
+            .first { $0.scheme == "https" }
     }
 }
 
@@ -264,7 +402,23 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var spoken = false
     public var files: [MessageFile] = []
     public var memoryNotices: [MemoryNotice] = []
+    public var skillNotices: [SkillNotice] = []
+    public var fromChatApp: String? = nil
+    public var sentToChatApp: String? = nil
     public var id: String { messageId }
+}
+
+public struct SkillNotice: Codable, Sendable, Equatable, Identifiable {
+    public let name: String
+    public let title: String
+    public let version: Int
+    public var id: String { name }
+
+    public init(name: String, title: String, version: Int) {
+        self.name = name
+        self.title = title
+        self.version = version
+    }
 }
 
 public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
@@ -342,6 +496,9 @@ extension ThreadMessage {
         spoken = (try? container.decodeIfPresent(Bool.self, forKey: .spoken)) ?? false
         files = (try? container.decodeIfPresent([MessageFile].self, forKey: .files)) ?? []
         memoryNotices = (try? container.decodeIfPresent([MemoryNotice].self, forKey: .memoryNotices)) ?? []
+        skillNotices = (try? container.decodeIfPresent([SkillNotice].self, forKey: .skillNotices)) ?? []
+        fromChatApp = try? container.decodeIfPresent(String.self, forKey: .fromChatApp)
+        sentToChatApp = try? container.decodeIfPresent(String.self, forKey: .sentToChatApp)
     }
 }
 
@@ -405,18 +562,53 @@ public struct ThreadRunSummary: Codable, Sendable, Equatable {
     public let runId: String
     public let revision: Int
     public let status: String
+    public let progress: RoundProgress?
 
     public static let workingStates: Set<String> = ["accepted", "building_context", "running"]
+    public static let endedStates: Set<String> = ["completed", "failed", "cancelled"]
 
-    public init(runId: String, revision: Int, status: String) {
+    public init(runId: String, revision: Int, status: String, progress: RoundProgress? = nil) {
         self.runId = runId
         self.revision = revision
         self.status = status
+        self.progress = progress
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        runId = try container.decode(String.self, forKey: .runId)
+        revision = try container.decode(Int.self, forKey: .revision)
+        status = try container.decode(String.self, forKey: .status)
+        progress = try? container.decodeIfPresent(RoundProgress.self, forKey: .progress)
     }
 
     public var isWorking: Bool { Self.workingStates.contains(status) }
 
     public var awaitsApproval: Bool { status == "awaiting_approval" }
+
+    public var hasEnded: Bool { Self.endedStates.contains(status) }
+
+    public var inBackground: Bool { progress?.inBackground ?? false }
+
+    public var isUnderWay: Bool { progress?.line.isUnderWay ?? false }
+
+    public func following(_ held: ThreadRunSummary?) -> ThreadRunSummary {
+        guard let held, held.runId == runId else { return self }
+        if held.revision > revision { return held }
+        guard held.revision == revision, let known = held.progress, let progress, known.isNewer(than: progress) else { return self }
+        return held
+    }
+
+    func isPlacedLike(_ other: ThreadRunSummary) -> Bool {
+        guard runId == other.runId, status == other.status else { return false }
+        switch (progress, other.progress) {
+        case (nil, nil): return true
+        case let (mine?, theirs?):
+            return mine.messageId == theirs.messageId && mine.forMessageId == theirs.forMessageId
+                && mine.inBackground == theirs.inBackground && mine.line.looksLike(theirs.line)
+        default: return false
+        }
+    }
 }
 
 public struct ThreadCollection: Codable, Sendable, Equatable {

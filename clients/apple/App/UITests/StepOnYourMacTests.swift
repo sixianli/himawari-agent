@@ -12,7 +12,8 @@ final class StepOnYourMacTests: XCTestCase {
             let booking = DemoApp.launch("next-22-chat-on-your-mac", textSize: textSize)
             let line = booking.descendants(matching: .any)["chat.process.inProgress"].firstMatch
             XCTAssertTrue(line.waitForExistence(timeout: 10), "没有正在做的那一行（\(name)）")
-            XCTAssertTrue(line.label.contains("登上你的 smart-ex 账号 · 在你 Mac 上"), "没写在你 Mac 上：\(line.label)")
+            let said = line.label.replacingOccurrences(of: "\u{2060}", with: "").replacingOccurrences(of: "\u{00A0}", with: " ")
+            XCTAssertTrue(said.contains("登上你的 smart-ex 账号 · 在你 Mac 上"), "没写在你 Mac 上：\(line.label)")
             XCTAssertTrue(line.label.contains("1:12"), "没写多久了：\(line.label)")
             XCTAssertFalse(booking.descendants(matching: .any)["browser.live.preview"].firstMatch.exists, "在你 Mac 上做，聊天里却有画面卡片（\(name)）")
             XCTAssertFalse(booking.descendants(matching: .any)["browser.live.page"].firstMatch.exists, "在你 Mac 上做，画面自己铺满了（\(name)）")

@@ -58,6 +58,8 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 | 25 | `同意卡片` `要你同意` `Approval card` `Needs your OK` `承認カード` `確認が必要です` | | 主对话里要你点头的那张卡片：写明来源、程序写的真实动作和明细，可选这次同意管多久（只这一次、这件事里、几天内、以后都行），花钱只能“只这一次”。界面上它取代了原先的审批卡和提议 | 全部 |
 | 26 | `她的页面` `Her page` `彼女のページ` | | 点主对话顶上她的头像打开的那一页：她记得的、定时、用量和上限、同意过的事、通知、隐私、设备都从这里进 | 全部 |
 | 27 | `收件箱` `Inbox` `受信箱` | `想一想收件箱` `想一想入口` `Think inbox` | 所有新发生的事（主人的消息、邮件、提醒、对话之间的消息）先写进的那一张表，由一个工人按对话分批交给 Himawari 处理；数据库表名是 `inbox_events` | 全部 |
+| 28 | `欠着的事` `Still owed to you` `まだできていないこと` | | 你要过、Himawari 当时差一样本事（一个工具、一项技能、一个接上的应用或一台设备）才没办成的事。有了那样本事，Himawari 回来问你一次还要不要；数据库表名是 `owed_things` | 全部 |
+| 29 | `聊天软件` `Chat Apps` `チャットアプリ` | | 能一对一找 Himawari 的别家聊天软件，现在只有 LINE。在“数据和应用”里连上；在那边说的话进主对话，回答发回那边，要点头的只在 App 里点（[ADR 0388](adr/0388-ask-himawari-one-to-one-from-wechat-and-line.md)）。库里的表叫 `chat_app_connections`、`chat_app_messages`、`chat_app_turns`、`chat_app_deliveries` | 全部 |
 
 [↑ 回到阅读导航](#contents)
 

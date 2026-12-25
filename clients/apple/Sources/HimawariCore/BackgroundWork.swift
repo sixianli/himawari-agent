@@ -2,9 +2,46 @@ import Foundation
 
 public struct BackgroundWork: Decodable, Sendable, Equatable {
     public let matters: [Matter]
+    public let rounds: [Round]
 
-    public init(matters: [Matter]) {
+    public init(matters: [Matter], rounds: [Round] = []) {
         self.matters = matters
+        self.rounds = rounds
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case matters
+    }
+
+    public init(from decoder: any Decoder) throws {
+        self.init(matters: try decoder.container(keyedBy: CodingKeys.self).decode([Matter].self, forKey: .matters))
+    }
+
+    public struct Round: Decodable, Sendable, Equatable {
+        public let runId: String
+        public let threadId: String
+        public let revision: Int
+        public let status: String
+        public let title: String?
+        public let progress: RoundProgress
+
+        public init(runId: String, threadId: String, revision: Int, status: String, title: String?, progress: RoundProgress) {
+            self.runId = runId
+            self.threadId = threadId
+            self.revision = revision
+            self.status = status
+            self.title = title
+            self.progress = progress
+        }
+
+        var run: ThreadRunSummary {
+            ThreadRunSummary(runId: runId, revision: revision, status: status, progress: progress)
+        }
+
+        func following(_ push: ExecutionPush) -> Round {
+            guard push.runId == runId, push.runRevision >= revision else { return self }
+            return Round(runId: runId, threadId: threadId, revision: push.runRevision, status: push.runStatus, title: title, progress: push.progress ?? progress)
+        }
     }
 
     public struct Matter: Decodable, Sendable, Equatable, Identifiable {
@@ -20,6 +57,8 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
         public var isOpen: Bool { subthreads.contains { $0.status == .open } }
         public var spentMicros: Int { subthreads.filter(\.isTaskRoot).reduce(0) { $0 + $1.spentMicros } }
         public var updatedAt: Date { subthreads.map(\.updatedAt).max() ?? .distantPast }
+        public var forMessageId: String? { subthreads.lazy.compactMap(\.forMessageId).first }
+        var openedByRunIds: [String] { subthreads.compactMap(\.openedByRunId) }
 
         public func depth(of subthread: Subthread) -> Int {
             var depth = 0
@@ -43,6 +82,20 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             case overBudget = "over_budget"
         }
 
+        public enum Starter: String, Decodable, Sendable { case owner, himawari = "self" }
+
+        public struct OwnIdea: Decodable, Sendable, Equatable {
+            public let basis: String?
+            public let told: Bool?
+            public let reason: String?
+
+            public init(basis: String?, told: Bool? = nil, reason: String? = nil) {
+                self.basis = basis
+                self.told = told
+                self.reason = reason
+            }
+        }
+
         public let subthreadId: String
         public let status: Status
         public let activity: Activity
@@ -63,6 +116,9 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
         public let doing: Doing?
         public let openedByRunId: String?
         public let openedByStepId: String?
+        public let forMessageId: String?
+        public let startedBy: Starter?
+        public let own: OwnIdea?
         public var id: String { subthreadId }
 
         public struct Doing: Decodable, Sendable, Equatable {
@@ -95,7 +151,10 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             waitingApproval: Bool? = nil,
             doing: Doing? = nil,
             openedByRunId: String? = nil,
-            openedByStepId: String? = nil
+            openedByStepId: String? = nil,
+            forMessageId: String? = nil,
+            startedBy: Starter? = nil,
+            own: OwnIdea? = nil
         ) {
             self.subthreadId = subthreadId
             self.status = status
@@ -117,6 +176,20 @@ public struct BackgroundWork: Decodable, Sendable, Equatable {
             self.doing = doing
             self.openedByRunId = openedByRunId
             self.openedByStepId = openedByStepId
+            self.forMessageId = forMessageId
+            self.startedBy = startedBy
+            self.own = own
+        }
+
+        public func stopped() -> Subthread {
+            Subthread(
+                subthreadId: subthreadId, status: .stopped, activity: .finished,
+                openedAt: openedAt, updatedAt: updatedAt, progress: progress, progressAt: progressAt,
+                runCount: runCount, spentMicros: spentMicros, budgetMicros: budgetMicros, title: title,
+                runs: runs, exchanges: exchanges, tasks: tasks, parentSubthreadId: parentSubthreadId,
+                layer: layer, waitingApproval: false, openedByRunId: openedByRunId,
+                openedByStepId: openedByStepId, forMessageId: forMessageId, startedBy: startedBy, own: own
+            )
         }
     }
 
@@ -291,31 +364,24 @@ public enum BackgroundWorkTag: Equatable, Sendable {
     case stopped
 }
 
+public enum OwnWorkOutcome: Equatable, Sendable {
+    case told
+    case keptQuiet(reason: String?)
+}
+
 public extension BackgroundWork {
-    var openMatterCount: Int { matters.filter(\.isOpen).count }
+    func following(_ push: ExecutionPush) -> BackgroundWork {
+        BackgroundWork(matters: matters, rounds: rounds.map { $0.following(push) })
+    }
 
     var overBudgetCount: Int {
         matters.flatMap(\.subthreads).filter { $0.status == .open && $0.activity == .overBudget }.count
     }
 
-    var showsEntry: Bool { openMatterCount > 0 }
-
-    var workingNow: BackgroundWork.Subthread? {
-        matters.flatMap(\.subthreads)
-            .filter { $0.status == .open && $0.activity == .running && $0.waitingApproval != true && $0.doing != nil }
-            .max { $0.updatedAt < $1.updatedAt }
-    }
-
-    var isWorking: Bool {
-        matters.flatMap(\.subthreads).contains { $0.status == .open && ($0.activity == .running || $0.activity == .queued) }
-    }
-
-    func visibleMatters(now: Date, calendar: Calendar) -> [Matter] {
-        let open = matters.filter(\.isOpen).sorted { $0.updatedAt > $1.updatedAt }
-        let doneToday = matters
+    func finishedToday(now: Date, calendar: Calendar) -> [Matter] {
+        matters
             .filter { !$0.isOpen && calendar.isDate($0.updatedAt, inSameDayAs: now) }
             .sorted { $0.updatedAt > $1.updatedAt }
-        return open + doneToday
     }
 }
 
@@ -344,6 +410,7 @@ public extension BackgroundWork.Subthread {
     }
 
     var currentDoing: String? {
+        guard status != .stopped else { return nil }
         if let said = Self.present(doing?.text) { return said }
         if let active = tasks.first(where: { $0.status == .inProgress }),
            let text = Self.present(active.activeForm) ?? Self.present(active.subject) {
@@ -355,6 +422,11 @@ public extension BackgroundWork.Subthread {
     var doingIcon: ProcessIcon? { doing.map { ProcessIcon.chosen($0.icon) } }
 
     var isTaskRoot: Bool { parentSubthreadId == nil }
+
+    var outcome: OwnWorkOutcome? {
+        guard status == .returned, let told = own?.told else { return nil }
+        return told ? .told : .keptQuiet(reason: Self.present(own?.reason))
+    }
 
     var nearBudget: Bool { spentMicros * 10 > budgetMicros * 8 }
 
@@ -384,9 +456,12 @@ public extension DeviceAPI {
     static let threadGateway = "thread-v3"
 
     func backgroundWork() async throws -> BackgroundWork {
-        struct Snapshot: Decodable { let work: BackgroundWork }
+        struct Snapshot: Decodable {
+            let work: BackgroundWork
+            let rounds: [BackgroundWork.Round]?
+        }
         let snapshot: Snapshot = try await threadSnapshot(type: "thread.background_work", payload: EmptyPayload())
-        return snapshot.work
+        return BackgroundWork(matters: snapshot.work.matters, rounds: snapshot.rounds ?? [])
     }
 
     func taskTree(runId: String) async throws -> TaskTree {

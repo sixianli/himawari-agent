@@ -18,8 +18,8 @@ struct DemoHandOverChat: View {
     init(stepLeavesWaiting: Bool = false) {
         self.stepLeavesWaiting = stepLeavesWaiting
         let page = DemoLivePage()
-        let chat = ChatStore.demo(DemoChatFixtures.handOver(runStatus: stepLeavesWaiting ? "running" : "awaiting_approval"))
-        chat.demoBrowserLive = { _, _, _ in DemoLiveChannel(page: page) }
+        let chat = ChatStore.demo(DemoChatFixtures.handOver(stepLeavesWaiting: stepLeavesWaiting))
+        chat.demoBrowserLive = { _, _, size in DemoLiveChannel(page: page, wholeScreen: size.quality == Int(DesignTokens.Chat.liveQuality)) }
         _page = State(initialValue: page)
         _chat = State(initialValue: chat)
     }
@@ -87,7 +87,8 @@ final class DemoLivePage: @unchecked Sendable {
         lock.withLock { pressedAt = down ? .now : nil }
     }
 
-    func picture(_ number: Int) -> BrowserLiveEvent? {
+    func picture(_ number: Int, wholeScreen: Bool) -> BrowserLiveEvent? {
+        if wholeScreen { return pictures.first }
         guard let pressedAt = lock.withLock({ pressedAt }), pressedAt.duration(to: .now) >= Self.firstPictureAfter, !pictures.isEmpty else { return nil }
         return pictures[number % pictures.count]
     }
@@ -96,7 +97,7 @@ final class DemoLivePage: @unchecked Sendable {
 
     private static func picture(color: Color) -> BrowserLiveEvent? {
         #if canImport(UIKit)
-        let size = CGSize(width: DesignTokens.Chat.liveThumbWidth, height: DesignTokens.Chat.liveThumbHeight)
+        let size = CGSize(width: DesignTokens.Chat.liveCardPicture, height: DesignTokens.Chat.liveCardPicture)
         let image = UIGraphicsImageRenderer(size: size).jpegData(withCompressionQuality: 0.4) { context in
             UIColor(color).setFill()
             context.fill(CGRect(origin: .zero, size: size))
@@ -112,12 +113,14 @@ final class DemoLiveChannel: BrowserLiveChannel, @unchecked Sendable {
     static let interval: Duration = .milliseconds(50)
 
     private let page: DemoLivePage
+    private let wholeScreen: Bool
     private let lock = NSLock()
     private var ready = false
     private var sent = 0
 
-    init(page: DemoLivePage) {
+    init(page: DemoLivePage, wholeScreen: Bool = false) {
         self.page = page
+        self.wholeScreen = wholeScreen
     }
 
     func send(_ command: BrowserLiveCommand) async throws {}
@@ -141,7 +144,7 @@ final class DemoLiveChannel: BrowserLiveChannel, @unchecked Sendable {
 
     private func nextPicture() -> BrowserLiveEvent? {
         lock.withLock {
-            guard let picture = page.picture(sent) else { return nil }
+            guard let picture = page.picture(sent, wholeScreen: wholeScreen) else { return nil }
             sent += 1
             return picture
         }

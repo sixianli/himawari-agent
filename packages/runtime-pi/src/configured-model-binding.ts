@@ -13,9 +13,15 @@ import type {
   ModelInvocationPricing,
   ModelSecretRequirement,
 } from "@himawari-agent/application/runtime-port";
-import type { PiModelBinding, PiModelBindingPort } from "./pi-runtime-adapter.js";
+import type {
+  PiClassifierBinding,
+  PiClassifierBindingPort,
+  PiModelBinding,
+  PiModelBindingPort,
+} from "./pi-runtime-adapter.js";
 
 const PI_CLAUDE_PROVIDER = "anthropic";
+const THINKING_OFF_EFFORT = "none";
 
 const MODEL_THINKING_LEVEL_MAPS: Readonly<Record<string, ThinkingLevelMap>> = Object.freeze({
   "deepseek/deepseek-v4.1-flash": Object.freeze({
@@ -34,16 +40,30 @@ function advertisedThinkingLevelMap(levels: readonly string[]): ThinkingLevelMap
   return map;
 }
 
-function thinkingLevelMap(descriptor: ConfiguredPiModelDescriptor): ThinkingLevelMap | undefined {
+function offLevelFor(
+  descriptor: ConfiguredPiModelDescriptor,
+  published: Model<Api> | undefined,
+): string | null {
+  if (descriptor.reasoningRequired) return null;
+  if (descriptor.thinkingLevels?.includes("off")) return THINKING_OFF_EFFORT;
+  const protocol = descriptor.nativeApi ?? descriptor.api;
+  const publishedOff = published?.api === protocol ? published.thinkingLevelMap?.off : undefined;
+  if (protocol === "anthropic-messages") return publishedOff === null ? null : THINKING_OFF_EFFORT;
+  return publishedOff ?? null;
+}
+
+function thinkingLevelMap(
+  descriptor: ConfiguredPiModelDescriptor,
+  published: Model<Api> | undefined,
+): ThinkingLevelMap | undefined {
   if (!descriptor.reasoning) return undefined;
-  const map: ThinkingLevelMap = {
+  return {
     ...MODEL_THINKING_LEVEL_MAPS[descriptor.model],
     ...(descriptor.thinkingLevels === undefined
       ? {}
       : advertisedThinkingLevelMap(descriptor.thinkingLevels)),
-    ...(descriptor.reasoningRequired ? { off: null } : {}),
+    off: offLevelFor(descriptor, published),
   };
-  return Object.keys(map).length === 0 ? undefined : map;
 }
 
 export interface PiModelCost {
@@ -218,25 +238,79 @@ function messagesOrigin(baseUrl: string): string {
   return baseUrl.replace(/\/+$/u, "").replace(/\/v1$/u, "");
 }
 
-type BuiltInClaude = (vendorModel: string) => Model<Api> | undefined;
+type PublishedModel = (descriptor: ConfiguredPiModelDescriptor) => Model<Api> | undefined;
 
 function vendorModelOf(descriptor: ConfiguredPiModelDescriptor): string {
   return descriptor.model.slice(descriptor.model.indexOf("/") + 1);
 }
 
-function thinkingModeOf(builtIn: Model<Api> | undefined): { forceAdaptiveThinking?: true } {
-  return (builtIn?.compat as { readonly forceAdaptiveThinking?: unknown } | undefined)
-    ?.forceAdaptiveThinking === true
-    ? { forceAdaptiveThinking: true }
-    : {};
+interface ClaudeRequestTraits {
+  readonly forceAdaptiveThinking?: boolean;
+  readonly supportsTemperature?: boolean;
+}
+
+function requestTraitsOf(builtIn: Model<Api> | undefined): ClaudeRequestTraits {
+  const compat = (builtIn?.compat ?? {}) as ClaudeRequestTraits;
+  return {
+    ...(compat.forceAdaptiveThinking === undefined
+      ? {}
+      : { forceAdaptiveThinking: compat.forceAdaptiveThinking }),
+    ...(compat.supportsTemperature === undefined
+      ? {}
+      : { supportsTemperature: compat.supportsTemperature }),
+  };
+}
+
+const CLAUDE_RELEASE = /^(claude-[a-z]+)-(\d+)(?:-(\d{1,2}))?$/u;
+
+export function builtInClaudeFor(
+  vendorModel: string,
+  known: readonly Model<Api>[],
+): Model<Api> | undefined {
+  const exact = known.find(({ id }) => id === vendorModel);
+  if (exact !== undefined) return exact;
+  const family = CLAUDE_RELEASE.exec(vendorModel)?.[1];
+  if (family === undefined) return undefined;
+  return known
+    .flatMap((model) => {
+      const release = CLAUDE_RELEASE.exec(model.id);
+      return release?.[1] === family
+        ? [{ model, order: Number(release[2]) * 100 + Number(release[3] ?? 0) }]
+        : [];
+    })
+    .sort((left, right) => right.order - left.order)[0]?.model;
+}
+
+function publishedModelIn(runtime: ModelRuntime): PublishedModel {
+  return (descriptor) => {
+    const vendorModel = vendorModelOf(descriptor);
+    const gateway = descriptor.model.slice(0, descriptor.model.indexOf("/"));
+    return (
+      runtime.getModel(gateway, vendorModel) ??
+      (vendorModel.startsWith("claude-")
+        ? builtInClaudeFor(vendorModel, runtime.getModels(PI_CLAUDE_PROVIDER))
+        : undefined)
+    );
+  };
+}
+
+function takesNamedLevels(
+  descriptor: ConfiguredPiModelDescriptor,
+  published: Model<Api> | undefined,
+): boolean {
+  return (
+    published?.api !== "anthropic-messages" &&
+    (descriptor.thinkingLevels ?? []).some((level) => level !== "off")
+  );
 }
 
 function providerModel(
   descriptor: ConfiguredPiModelDescriptor,
   baseUrl: string,
-  builtInClaude: BuiltInClaude,
+  publishedModel: PublishedModel,
 ): Model<Api> {
-  const levelMap = thinkingLevelMap(descriptor);
+  const published = publishedModel(descriptor);
+  const levelMap = thinkingLevelMap(descriptor, published);
   const common = {
     id: descriptor.model,
     name: descriptor.name,
@@ -254,7 +328,8 @@ function providerModel(
       api: "anthropic-messages",
       baseUrl: messagesOrigin(baseUrl),
       compat: {
-        ...thinkingModeOf(builtInClaude(vendorModelOf(descriptor))),
+        ...(takesNamedLevels(descriptor, published) ? { forceAdaptiveThinking: true } : {}),
+        ...requestTraitsOf(published),
         supportsLongCacheRetention: true,
         supportsMidConvoSystemMessages: true,
         supportsMidConvoToolChanges: true,
@@ -266,6 +341,7 @@ function providerModel(
     baseUrl,
     compat: {
       maxTokensField: "max_tokens",
+      supportsDeveloperRole: true,
       supportsUsageInStreaming: true,
       supportsStrictMode: descriptor.capabilities.includes("structured_outputs"),
       sendSessionAffinityHeaders: true,
@@ -274,9 +350,28 @@ function providerModel(
   } as Model<Api>;
 }
 
-export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
-  readonly #descriptors: readonly ConfiguredPiModelDescriptor[];
-  readonly #byRef: ReadonlyMap<string, ConfiguredPiModelDescriptor>;
+function bindableDescriptors(
+  candidates: readonly ConfiguredPiModelDescriptor[],
+): readonly ConfiguredPiModelDescriptor[] {
+  const [first] = candidates;
+  if (
+    first === undefined ||
+    candidates.some(
+      (descriptor) =>
+        descriptor.provider !== first.provider || descriptor.baseUrl !== first.baseUrl,
+    ) ||
+    new Set(candidates.map(({ ref }) => ref)).size !== candidates.length
+  ) {
+    throw new TypeError("PI_MODEL_BINDING_REQUIRES_ONE_PRIMARY");
+  }
+  const descriptors = candidates.map(freezeDescriptor);
+  descriptors.forEach(validateDescriptor);
+  return Object.freeze(descriptors);
+}
+
+export class ConfiguredPiModelBindingPort implements PiModelBindingPort, PiClassifierBindingPort {
+  #descriptors: readonly ConfiguredPiModelDescriptor[];
+  #byRef: ReadonlyMap<string, ConfiguredPiModelDescriptor>;
   readonly #secretSource: PiProviderSecretSource;
   readonly #runtimeFactory: PiModelRuntimeFactory;
   #runtime: ModelRuntime | undefined;
@@ -286,21 +381,8 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
     if (!options.secretSource.productionSuitable) {
       throw new TypeError("PI_UNSAFE_PROVIDER_SECRET_SOURCE");
     }
-    const [first] = options.descriptors;
-    if (
-      first === undefined ||
-      options.descriptors.some(
-        (descriptor) =>
-          descriptor.provider !== first.provider || descriptor.baseUrl !== first.baseUrl,
-      ) ||
-      new Set(options.descriptors.map(({ ref }) => ref)).size !== options.descriptors.length
-    ) {
-      throw new TypeError("PI_MODEL_BINDING_REQUIRES_ONE_PRIMARY");
-    }
-    const descriptors = options.descriptors.map(freezeDescriptor);
-    descriptors.forEach(validateDescriptor);
-    this.#descriptors = Object.freeze(descriptors);
-    this.#byRef = new Map(descriptors.map((descriptor) => [descriptor.ref, descriptor]));
+    this.#descriptors = bindableDescriptors(options.descriptors);
+    this.#byRef = new Map(this.#descriptors.map((descriptor) => [descriptor.ref, descriptor]));
     this.#secretSource = options.secretSource;
     this.#runtimeFactory = options.runtimeFactory ?? { create: defaultRuntimeFactory };
   }
@@ -315,23 +397,59 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
     const runtime = await this.runtime();
     const model = runtime.getModel(descriptor.provider, descriptor.model);
     if (model === undefined) throw new Error("PI_MODEL_NOT_REGISTERED");
-    const secretRequirement = descriptor.secretRequirement;
     return {
       model: model as Model<Api>,
       modelRuntime: runtime,
       descriptor,
       admissionCost: admissionCostForConfiguredPiModel(descriptor),
-      resolveSecret: async () => {
-        const secret = await this.#secretSource.resolve(
-          secretRequirement.secretRef,
-          secretRequirement.secretVersion,
-        );
-        if (typeof secret !== "string" || secret.trim().length === 0) {
-          throw new Error("PI_PROVIDER_SECRET_UNAVAILABLE");
-        }
-        return secret;
-      },
+      resolveSecret: () => this.#secretFor(descriptor),
     };
+  }
+
+  async resolveClassifier(modelRef: string): Promise<PiClassifierBinding> {
+    const connection = this.#descriptors[0];
+    const prefix = `${connection?.provider}:`;
+    if (connection === undefined || !modelRef.startsWith(prefix))
+      throw new Error("PI_MODEL_REF_NOT_CONFIGURED");
+    const id = modelRef.slice(prefix.length);
+    return {
+      model: {
+        type: "classifier",
+        id,
+        name: id,
+        api: "typesafe-system-one",
+        provider: connection.provider,
+        baseUrl: connection.baseUrl,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: connection.contextWindow,
+      },
+      resolveSecret: () => this.#secretFor(connection),
+    };
+  }
+
+  async #secretFor({ secretRequirement }: ConfiguredPiModelDescriptor): Promise<string> {
+    const secret = await this.#secretSource.resolve(
+      secretRequirement.secretRef,
+      secretRequirement.secretVersion,
+    );
+    if (typeof secret !== "string" || secret.trim().length === 0)
+      throw new Error("PI_PROVIDER_SECRET_UNAVAILABLE");
+    return secret;
+  }
+
+  async replaceDescriptors(next: readonly ConfiguredPiModelDescriptor[]): Promise<void> {
+    const descriptors = bindableDescriptors(next);
+    const first = descriptors[0];
+    const current = this.#descriptors[0];
+    if (first?.provider !== current?.provider || first?.baseUrl !== current?.baseUrl)
+      throw new TypeError("PI_MODEL_BINDING_REQUIRES_ONE_PRIMARY");
+    this.#descriptors = descriptors;
+    this.#byRef = new Map(descriptors.map((descriptor) => [descriptor.ref, descriptor]));
+    const runtime =
+      this.#runtime ?? (await this.#initialization?.catch(() => undefined)) ?? undefined;
+    if (runtime !== undefined && this.#descriptors === descriptors)
+      await this.registerProvider(runtime);
   }
 
   async close(): Promise<void> {
@@ -354,15 +472,22 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
   }
 
   private async initializeRuntime(): Promise<ModelRuntime> {
-    const first = this.#descriptors[0];
-    if (first === undefined) throw new Error("PI_MODEL_BINDING_EMPTY");
-    const baseUrl = first.baseUrl;
+    if (this.#descriptors[0] === undefined) throw new Error("PI_MODEL_BINDING_EMPTY");
     const runtime = await this.#runtimeFactory.create({
       credentials: new InMemoryCredentialStore(),
       modelsPath: null,
       allowModelNetwork: false,
       refreshOnCreate: false,
     });
+    await this.registerProvider(runtime);
+    return runtime;
+  }
+
+  private async registerProvider(runtime: ModelRuntime): Promise<void> {
+    const descriptors = this.#descriptors;
+    const first = descriptors[0];
+    if (first === undefined) throw new Error("PI_MODEL_BINDING_EMPTY");
+    const { baseUrl } = first;
     try {
       const hostAuth = hostSecretAuth();
       runtime.registerNativeProvider(
@@ -371,10 +496,8 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
           name: "Himawari Magpie",
           baseUrl,
           auth: { apiKey: hostAuth },
-          models: this.#descriptors.map((descriptor) =>
-            providerModel(descriptor, baseUrl, (vendorModel) =>
-              runtime.getModel(PI_CLAUDE_PROVIDER, vendorModel),
-            ),
+          models: descriptors.map((descriptor) =>
+            providerModel(descriptor, baseUrl, publishedModelIn(runtime)),
           ),
           api: {
             "openai-completions": openAICompletionsApi(),
@@ -383,7 +506,7 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
         }),
       );
       await runtime.refresh({ allowNetwork: false });
-      for (const descriptor of this.#descriptors) {
+      for (const descriptor of descriptors) {
         if (runtime.getModel(descriptor.provider, descriptor.model) === undefined) {
           throw new Error("PI_MODEL_NOT_REGISTERED");
         }
@@ -391,6 +514,5 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort {
     } catch {
       throw new Error("PI_MODEL_RUNTIME_CONFIGURATION_FAILED");
     }
-    return runtime;
   }
 }

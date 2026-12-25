@@ -5,15 +5,23 @@ export const JUDGMENT_KINDS = Object.freeze([
   "outboundContent",
   "webRequest",
   "importDuplicate",
+  "runEnding",
+  "runProof",
+  "voiceSight",
   "phoneAgreement",
   "phoneFacts",
   "phoneConfirmation",
 ] as const);
 export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
 
+export const JUDGMENTS_USED_TOGETHER: readonly (readonly [JudgmentKind, JudgmentKind])[] =
+  Object.freeze([
+    ["ownerIntent", "outsideEffect"],
+    ["runEnding", "runProof"],
+  ]);
+
 export interface JudgmentSettings {
   readonly modelRef: string;
-  readonly reasonFirst: boolean;
   readonly minConfidence: number;
   readonly timeoutMs: number;
 }
@@ -48,7 +56,6 @@ export const JUDGMENT_FAILURES = Object.freeze([
   "REFUSED",
   "UNREACHABLE",
   "ANSWER_INVALID",
-  "DECLINED",
 ] as const);
 export type JudgmentFailureCode = (typeof JUDGMENT_FAILURES)[number];
 

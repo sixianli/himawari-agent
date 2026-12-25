@@ -38,6 +38,36 @@ import Testing
         #expect(main.openedMemoryBatch == nil)
     }
 
+    @Test func theChatOpensTheModelPageAndLeavingItForgetsThat() {
+        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
+        main.selection = .her(.personalization)
+        #expect(!main.opensModels)
+        main.selection = .chat
+        main.openModels()
+        #expect(main.selection == .her(.personalization))
+        #expect(main.opensModels)
+        main.selection = .chat
+        #expect(!main.opensModels)
+    }
+
+    @Test func theChatOpensOneSkillAndLeavingForgetsIt() {
+        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
+        main.openMemoryBatch(["batch-1"])
+        main.openSkill("expense-report")
+        #expect(main.selection == .her(.personalization))
+        #expect(main.openedSkill == "expense-report")
+        #expect(main.openedMemoryBatch == nil)
+        main.openMemoryBatch(["batch-1"])
+        #expect(main.openedSkill == nil)
+        main.openSkill("expense-report")
+        main.openModels()
+        #expect(main.openedSkill == nil)
+        main.openSkill("expense-report")
+        #expect(!main.opensModels)
+        main.selection = .chat
+        #expect(main.openedSkill == nil)
+    }
+
     @Test func aPageThatIsNotInTheSidebarStaysOpenWhenTheSidebarHasNothingSelected() {
         let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
         main.openDoneActions()

@@ -27,7 +27,7 @@ struct ChatTranscript: View, @MainActor Equatable {
 
     var body: some View {
         let window = state.window(minRowHeight: minRowHeight)
-        let page = store.rowPage(in: threadId, approvals: approvals, limit: window.rowLimit)
+        let page = store.rowPage(in: threadId, approvals: approvals, closedBrowsers: state.closedBrowsers, limit: window.rowLimit)
         MainThreadWatch.setContext("rows=\(page.rows.count)/\(store.messages(in: threadId).count)")
         #if DEBUG
         TranscriptBuilds.shared.built()
@@ -111,9 +111,8 @@ struct TranscriptStage: View {
     #endif
 
     private var topInset: CGFloat {
-        DesignTokens.Chat.puckTop + (state.pictureOpen ? 0 : puckSide)
-            + (store.offlineShown ? DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight : 0)
-            + (store.shownBackgroundWork == nil ? 0 : DesignTokens.Chat.puckBannerGap + DesignTokens.Avatar.backgroundPillHeight)
+        DesignTokens.Chat.puckTop + puckSide
+            + (store.offlineShown || store.ongoing(in: threadId).strip != nil ? DesignTokens.Chat.puckBannerGap + state.pillsHeight : 0)
             + DesignTokens.Chat.puckContentGap
     }
 

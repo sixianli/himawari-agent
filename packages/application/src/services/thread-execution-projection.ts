@@ -10,6 +10,7 @@ import {
   processStep,
   processStepOnOwnerMac,
   type ThreadExecutionRecord,
+  type ThreadRoundProgress,
 } from "@himawari-agent/gateway-contracts";
 import {
   PROCESS_ACTIVITY_FALLBACK_ICON,
@@ -35,7 +36,7 @@ import type { RunCheckpointStore } from "../ports/run-checkpoints.js";
 import { toolResultOutcome } from "../ports/run-observations.js";
 import { TOOL_DISPLAY_IMAGE_MEDIA_TYPES } from "../ports/run-payload-artifacts.js";
 import type { SandboxExecutionRunInventory } from "../ports/sandbox-execution-journal.js";
-import type { ThreadRepositoryPort } from "../ports/threads.js";
+import type { ThreadRepositoryPort, ThreadRunSummaryRecord } from "../ports/threads.js";
 import { type ShownMessageFile, shownMessageText } from "./attachment-tags.js";
 import type { ExecutionLiveFeed } from "./execution-live-feed.js";
 import { classificationRank, isModelVisible, sameClassification } from "./model-visibility.js";
@@ -44,6 +45,7 @@ import {
   splitRecallCitations,
   withoutPendingRecallCitation,
 } from "./recall-citations.js";
+import { roundNeedsRecords, roundProgress } from "./round-progress.js";
 import {
   isOwnerTellCall,
   OWNER_TELL_TOOL_NAME,
@@ -69,6 +71,19 @@ function text(value: unknown): string {
     ? value.length > 65536
       ? `${value.slice(0, 65500)}\n[… truncated]`
       : value
+    : "";
+}
+function modelRefusal(value: unknown): string {
+  const refusal = object(value);
+  const httpStatus = refusal["httpStatus"];
+  return typeof httpStatus === "number"
+    ? JSON.stringify({
+        provider: text(refusal["provider"]),
+        reason: text(refusal["reason"]),
+        httpStatus,
+        detail: text(refusal["detail"]),
+        defaultAlsoRefused: refusal["defaultAlsoRefused"] === true,
+      })
     : "";
 }
 function oneLine(value: string): string {
@@ -215,6 +230,38 @@ interface ThreadExecutionResourceReader {
 }
 
 const STATE_RECORD_CACHE_RUNS = 200;
+const FINISHED_ROUNDS_KEPT = 5000;
+const TRACE_PAGE = 1000;
+const STEPS_KEPT = 3;
+
+type RoundRun = Pick<ThreadRunSummaryRecord, "runId" | "revision" | "status" | "background">;
+
+function keepLatest<TValue>(
+  kept: Map<string, TValue>,
+  key: string,
+  value: TValue,
+  limit: number,
+): void {
+  kept.delete(key);
+  kept.set(key, value);
+  for (const oldest of kept.keys()) {
+    if (kept.size <= limit) break;
+    kept.delete(oldest);
+  }
+}
+
+function latestSteps(records: readonly ThreadExecutionRecord[]): ThreadExecutionRecord[] {
+  const firstSeen = new Map<string, number>();
+  for (const { kind, itemId, sequence } of records)
+    if (kind === "tool" && !firstSeen.has(itemId)) firstSeen.set(itemId, sequence);
+  const from = [...firstSeen.values()].at(-STEPS_KEPT) ?? 0;
+  return records
+    .filter(
+      ({ kind, name, sequence }) =>
+        name === "runtime.failed" || (kind !== "message" && sequence >= from),
+    )
+    .map((record) => ({ ...record, output: "" }));
+}
 
 export const TOOL_IMAGE_RECORD_NAME = "runtime.tool_image";
 
@@ -222,6 +269,17 @@ export class ThreadExecutionProjection {
   private readonly stateRecords = new Map<
     string,
     { readonly sequence: number; readonly records: readonly ThreadExecutionRecord[] }
+  >();
+  private readonly latest = new Map<
+    string,
+    {
+      readonly sequence: number;
+      readonly records: readonly ThreadExecutionRecord[];
+    }
+  >();
+  private readonly finished = new Map<
+    string,
+    { readonly revision: number; readonly progress: ThreadRoundProgress }
   >();
   private readonly dependencies: {
     readonly threads: ThreadRepositoryPort;
@@ -266,6 +324,24 @@ export class ThreadExecutionProjection {
       !runs.some((run) => run.runId === runId)
     )
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_EXECUTION_NOT_FOUND");
+    return this.readRecords({ ...input, answerLocale: thread.answerLocale, runs });
+  }
+
+  private async readRecords(input: {
+    ownerId: string;
+    agentId: string;
+    threadId: string;
+    runId: string;
+    afterSequence: number;
+    limit: number;
+    answerLocale: string;
+    runs: readonly Pick<ThreadRunSummaryRecord, "runId" | "status">[];
+  }) {
+    const ownerId = createOwnerId(input.ownerId),
+      agentId = createAgentId(input.agentId),
+      threadId = createThreadId(input.threadId),
+      runId = createRunId(input.runId);
+    const { runs, answerLocale } = input;
     const events = await this.dependencies.trace.readRun(runId, input.afterSequence, input.limit);
     const records: ThreadExecutionRecord[] = [];
     for (const event of events) {
@@ -397,7 +473,7 @@ export class ThreadExecutionProjection {
             records.push({
               ...base,
               itemId,
-              ...toldFirstStep(text(result["toolName"]), thread.answerLocale),
+              ...toldFirstStep(text(result["toolName"]), answerLocale),
             });
             continue;
           }
@@ -450,11 +526,14 @@ export class ThreadExecutionProjection {
                     ? "stopped"
                     : "completed",
             name: text(message["model"]),
-            text: text(
-              envelope["phase"] === "ended"
-                ? splitRecallCitations(saidInMessage(message["content"])).answer
-                : withoutPendingRecallCitation(saidInMessage(message["content"])),
-            ),
+            text:
+              envelope["unshown"] === true
+                ? ""
+                : text(
+                    envelope["phase"] === "ended"
+                      ? splitRecallCitations(saidInMessage(message["content"])).answer
+                      : withoutPendingRecallCitation(saidInMessage(message["content"])),
+                  ),
           });
           const content = Array.isArray(message["content"]) ? message["content"] : [];
           if (envelope["phase"] === "ended") {
@@ -473,7 +552,7 @@ export class ThreadExecutionProjection {
                 kind: "tool",
                 phase: "updated",
                 name: text(call["name"]),
-                ...shownToolActivity(call["arguments"], text(call["name"]), thread.answerLocale),
+                ...shownToolActivity(call["arguments"], text(call["name"]), answerLocale),
               });
             }
           } else {
@@ -498,7 +577,7 @@ export class ThreadExecutionProjection {
                 kind: "tool",
                 phase: "updated",
                 name: text(call["name"]),
-                ...shownToolActivity(call["arguments"], text(call["name"]), thread.answerLocale),
+                ...shownToolActivity(call["arguments"], text(call["name"]), answerLocale),
               });
               records.push({
                 ...base,
@@ -605,7 +684,7 @@ export class ThreadExecutionProjection {
             records.push({
               ...base,
               itemId: identifier(tool.toolCallId, event.id),
-              ...toldFirstStep(tool.toolName, thread.answerLocale),
+              ...toldFirstStep(tool.toolName, answerLocale),
             });
             continue;
           }
@@ -657,7 +736,7 @@ export class ThreadExecutionProjection {
             });
           const titleOnOwnerMac = ended
             ? undefined
-            : ownTitleOnOwnerMac(tool.arguments, tool.toolName, thread.answerLocale);
+            : ownTitleOnOwnerMac(tool.arguments, tool.toolName, answerLocale);
           if (titleOnOwnerMac)
             records.push({
               ...base,
@@ -678,8 +757,23 @@ export class ThreadExecutionProjection {
               : shownToolActivity(
                   tool.arguments,
                   tool.toolName || text(envelope["capabilityRef"]),
-                  thread.answerLocale,
+                  answerLocale,
                 )),
+          });
+        } else if (event.eventType === "runtime.model_substituted") {
+          const httpStatus = envelope["httpStatus"];
+          records.push({
+            ...base,
+            phase: "updated",
+            text: JSON.stringify({
+              chosenModelRef: text(envelope["chosenModelRef"]),
+              chosenModelName: text(envelope["chosenModelName"]),
+              modelRef: text(envelope["modelRef"]),
+              modelName: text(envelope["modelName"]),
+              provider: text(envelope["provider"]),
+              reason: text(envelope["reason"]),
+              httpStatus: typeof httpStatus === "number" ? httpStatus : 0,
+            }),
           });
         } else if (
           [
@@ -714,6 +808,9 @@ export class ThreadExecutionProjection {
                     text: [
                       "PI_MODEL_RATE_LIMITED",
                       "PI_MODEL_AUTH_FAILED",
+                      "PI_MODEL_KEY_REJECTED",
+                      "PI_MODEL_REFUSED",
+                      "PI_MODEL_GONE",
                       "PI_MODEL_UNAVAILABLE",
                       "PI_MODEL_QUOTA_EXCEEDED",
                       "PI_CONTEXT_WINDOW_EXHAUSTED",
@@ -724,6 +821,7 @@ export class ThreadExecutionProjection {
                     ].includes(text(envelope["errorCode"]))
                       ? text(envelope["errorCode"])
                       : "RUNTIME_EXECUTION_FAILED",
+                    output: modelRefusal(envelope["refusal"]),
                   }
                 : {}),
           });
@@ -758,7 +856,7 @@ export class ThreadExecutionProjection {
           phase: "updated",
           name: call.name,
           text: "",
-          ...shownToolActivity(call.arguments, call.name, thread.answerLocale),
+          ...shownToolActivity(call.arguments, call.name, answerLocale),
         });
         records.push({
           ...live,
@@ -774,6 +872,95 @@ export class ThreadExecutionProjection {
       records,
       nextSequence: events.length === input.limit ? (events.at(-1)?.sequence ?? null) : null,
     };
+  }
+
+  async progress(input: {
+    ownerId: string;
+    agentId: string;
+    threadId: string;
+    answerLocale: string;
+    runs: readonly RoundRun[];
+  }): Promise<ReadonlyMap<string, ThreadRoundProgress>> {
+    const found = new Map<string, ThreadRoundProgress>();
+    const moving: RoundRun[] = [];
+    for (const run of input.runs) {
+      const over = this.finished.get(run.runId);
+      if (over?.revision === run.revision) found.set(run.runId, over.progress);
+      else moving.push(run);
+    }
+    if (moving.length === 0) return found;
+    const ownerId = createOwnerId(input.ownerId),
+      agentId = createAgentId(input.agentId);
+    const facts = new Map(
+      (
+        await this.dependencies.threads.readRoundFacts({
+          ownerId,
+          agentId,
+          runIds: moving.map(({ runId }) => runId),
+        })
+      ).map((fact) => [fact.runId, fact]),
+    );
+    for (const run of moving) {
+      const fact = facts.get(run.runId);
+      if (!fact) continue;
+      const records = roundNeedsRecords(run, fact) ? await this.latestRecords(input, run) : [];
+      const progress = roundProgress(run, fact, records, input.answerLocale);
+      found.set(run.runId, progress);
+      if (TERMINAL_RUN_STATUSES.has(run.status))
+        keepLatest(
+          this.finished,
+          run.runId,
+          { revision: run.revision, progress },
+          FINISHED_ROUNDS_KEPT,
+        );
+    }
+    return found;
+  }
+
+  private async latestRecords(
+    scope: { ownerId: string; agentId: string; threadId: string; answerLocale: string },
+    run: Pick<ThreadRunSummaryRecord, "runId" | "status">,
+  ): Promise<readonly ThreadExecutionRecord[]> {
+    const kept = this.latest.get(run.runId);
+    let after = kept?.sequence ?? (await this.latestStepsStart(run));
+    let records = [...(kept?.records ?? [])];
+    let live: ThreadExecutionRecord[] = [];
+    for (;;) {
+      const page = await this.readRecords({
+        ...scope,
+        runId: run.runId,
+        afterSequence: after,
+        limit: TRACE_PAGE,
+        runs: [run],
+      });
+      const settled = page.records.filter((record) => !isLiveExecutionRecord(record));
+      live = page.records.filter(isLiveExecutionRecord);
+      records.push(...settled);
+      after = page.nextSequence ?? Math.max(after, settled.at(-1)?.sequence ?? 0);
+      if (page.nextSequence === null) break;
+    }
+    records = latestSteps(records);
+    keepLatest(this.latest, run.runId, { sequence: after, records }, STATE_RECORD_CACHE_RUNS);
+    return [...records, ...live];
+  }
+
+  private async latestStepsStart(
+    run: Pick<ThreadRunSummaryRecord, "runId" | "status">,
+  ): Promise<number> {
+    const wanted = run.status === "failed" ? "runtime.failed" : "runtime.tool_intent";
+    const seen: number[] = [];
+    let after = 0;
+    for (;;) {
+      const events = await this.dependencies.trace.readRun(run.runId, after, TRACE_PAGE);
+      for (const event of events) if (event.eventType === wanted) seen.push(event.sequence);
+      const last = events.at(-1)?.sequence;
+      if (last === undefined || last <= after) break;
+      after = last;
+      if (events.length < TRACE_PAGE) break;
+    }
+    const start =
+      seen.at(-STEPS_KEPT) ?? (wanted === "runtime.failed" ? (seen[0] ?? after + 1) : 1);
+    return start - 1;
   }
 
   async readState(input: {

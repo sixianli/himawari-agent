@@ -77,7 +77,7 @@ const projectEvents = {
 };
 export const chromiumInstall =
   ".ci-output/tools/bin/node node_modules/playwright/cli.js install chromium";
-const chromiumChecks = ["static", "tests", "tooling"];
+const chromiumChecks = ["build", "tests", "tooling"];
 
 export function validatePolicy(policy) {
   validateRecord("CheckPolicy", policy);
@@ -650,6 +650,18 @@ export function validateManualMacRunsSupersede(workflows) {
         (cancel === true || String(cancel).includes("github.event_name == 'workflow_dispatch'")),
       `MANUAL_MAC_RUN_SUPERSEDE ${file}: a manual run on a branch must cancel the older run of the same branch (concurrency group by github.ref, cancel-in-progress)`,
     );
+    const ownGroupOnMain = githubExpression(
+      "github.ref == 'refs/heads/main' && format('-{0}', github.run_id) || ''",
+    );
+    const group = String(workflow.concurrency.group);
+    assert(
+      !group.replace(ownGroupOnMain, "").includes("github.run_id"),
+      `MANUAL_MAC_RUN_SUPERSEDE ${file}: github.run_id in the concurrency group keeps the older run of a branch alive; only main may have it, written as ${ownGroupOnMain}`,
+    );
+    assert(
+      group.includes(ownGroupOnMain) || String(cancel).includes("github.ref != 'refs/heads/main'"),
+      `MANUAL_MAC_RUN_CANCELS_MAIN ${file}: every thread starts its runs of main on the same ref, so a newer one must not cancel an older one there (I-261224-u4be); add ${ownGroupOnMain} to the concurrency group`,
+    );
   }
 }
 
@@ -1042,13 +1054,10 @@ export function inspectTestSource(source, filename) {
         if (target && /(?:^|\/)src\/.*\.[cm]?[jt]sx?$/u.test(target))
           recordHygiene("production-source-read", node);
       }
-      const callback = node.arguments.at(-1);
-      if (
-        names.length &&
-        node.arguments.length >= 2 &&
-        callback &&
-        (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback))
-      ) {
+      const callback = node.arguments.findLast(
+        (argument) => ts.isArrowFunction(argument) || ts.isFunctionExpression(argument),
+      );
+      if (names.length && node.arguments.length >= 2 && callback) {
         declarations += 1;
         if (
           ["describe", "suite"].some((name) => names.includes(name)) &&

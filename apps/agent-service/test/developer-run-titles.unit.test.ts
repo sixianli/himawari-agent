@@ -2,9 +2,13 @@ import { mailInboxSummary } from "@himawari-agent/application";
 import type { DeveloperRunFact } from "@himawari-agent/application/developer-metrics";
 import {
   ACTION_TRY_UNDO_EVENT,
+  DEVICE_LATE_READ_EVENT,
   INBOX_EVENTS_PREFACE,
   INBOX_SUBTHREAD_RESULTS_PREFACE,
   MEMORY_SAVED_EVENT,
+  OWED_ABILITY_EVENT,
+  OWED_REVIEW_BACKFILL,
+  ownerLocalTimeForModel,
   PERCEPTION_EPISODE_EVENT,
   REMINDER_DUE_EVENT,
   REVIEW_DUE_EVENT,
@@ -14,6 +18,7 @@ import {
   SUBTHREAD_EVENT,
   TIME_ZONE_CHANGED_EVENT,
 } from "@himawari-agent/prompt-catalog";
+
 import { describe, expect, it } from "vitest";
 import { inboxEventTitles, runQuestion, runTopic } from "../src/developer-screens/run-titles.js";
 import { clip, INBOX_SUMMARY_CHARACTERS } from "../src/production-inbox.js";
@@ -73,29 +78,49 @@ describe("titles of background runs on the developer screens", () => {
         renderPrompt(REMINDER_DUE_EVENT, { text: "给妈妈打电话", due: "12-22 09:00" }),
       ),
     ).toBe("提醒：给妈妈打电话");
-    const review = (focus: string) =>
+    const review = (focus: string, owed = "") =>
       titled(
         "你给自己定的回顾到了",
-        renderPrompt(REVIEW_DUE_EVENT, { due: "12-22 08:30", basis: "开售日", focus, rules: "" }),
+        renderPrompt(REVIEW_DUE_EVENT, {
+          due: "12-22 08:30",
+          basis: "开售日",
+          focus,
+          owed,
+          rules: "",
+        }),
       );
     expect(review(renderPrompt(REVIEW_FOCUS_ABOUT, { about: "火车票开售" }))).toBe(
       "回顾：火车票开售",
     );
     expect(review(REVIEW_FOCUS_WHOLE.text)).toBe("回顾：把整体情况过一遍");
     expect(
-      titled("新存下的记忆", renderPrompt(MEMORY_SAVED_EVENT, { number: "42", time: "09:00" })),
-    ).toBe("新存下的记忆：第 42 条");
+      review(renderPrompt(REVIEW_FOCUS_ABOUT, { about: "火车票开售" }), OWED_REVIEW_BACKFILL.text),
+    ).toBe("回顾：火车票开售");
     expect(
       titled(
-        "手机感知到的一段经历",
-        renderPrompt(PERCEPTION_EPISODE_EVENT, {
-          episodeId: "e1",
-          from: "09:00",
-          to: "10:00",
-          kinds: "位置",
+        "你多了新本事，还有欠着的事",
+        renderPrompt(OWED_ABILITY_EVENT, {
+          abilities: "- app:notion：应用 Notion",
+          things: "- o-1：“把会议记录整理进 Notion”",
         }),
       ),
-    ).toBe("手机感知：09:00 到 10:00");
+    ).toBe("有了新本事：app:notion：应用 Notion");
+    expect(
+      titled("新存下的记忆", renderPrompt(MEMORY_SAVED_EVENT, { number: "42", time: "09:00" })),
+    ).toBe("新存下的记忆：第 42 条");
+    for (const known of [true, false])
+      expect(
+        titled(
+          "手机感知到的一段经历",
+          renderPrompt(PERCEPTION_EPISODE_EVENT, {
+            episodeId: "e1",
+            from: "09:00",
+            to: "10:00",
+            timeNote: ownerLocalTimeForModel({ known: () => known }),
+            kinds: "位置",
+          }),
+        ),
+      ).toBe("手机感知：09:00 到 10:00");
     expect(
       titled(
         "用户手里设备的时区变了",
@@ -114,6 +139,16 @@ describe("titles of background runs on the developer screens", () => {
         renderPrompt(ACTION_TRY_UNDO_EVENT, { title: "发了邮件", detail: "给老板", time: "09:00" }),
       ),
     ).toBe("你点了试着撤回：发了邮件");
+    expect(
+      titled(
+        "你自己在设备上读的结果，晚到了",
+        renderPrompt(DEVICE_LATE_READ_EVENT, {
+          action: "location.read",
+          at: "09:00",
+          result: '{"state":"done"}',
+        }),
+      ),
+    ).toBe("设备上读的结果晚到了");
   });
 
   it("keeps the topic when a long event was cut before the end of its template", () => {

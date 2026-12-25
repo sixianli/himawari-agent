@@ -109,6 +109,9 @@ struct MainShell: View {
     @State private var herListenOpen = false
     @State private var herOpensDevices = false
     @State private var herOpensMemoryBatch: [String]?
+    @State private var herOpensDataExport = false
+    @State private var herOpensModels = false
+    @State private var herOpensSkill: String?
     @State private var herOpensDoneActions = false
     @State private var herHighlightsDevice: String?
     @State private var herVoiceprintOpen = false
@@ -187,6 +190,12 @@ struct MainShell: View {
             herOpensDevices = true
             herOpen = true
         }
+        .onChange(of: NotificationRouter.shared.dataExportRequested, initial: true) { _, requested in
+            guard requested else { return }
+            NotificationRouter.shared.dataExportRequested = false
+            herOpensDataExport = true
+            herOpen = true
+        }
         .agentGrantPrompt(
             api: model.api,
             confirmKey: model.confirmKey,
@@ -212,6 +221,14 @@ struct MainShell: View {
                 herOpensMemoryBatch = batchIds
                 herOpen = true
             },
+            models: {
+                herOpensModels = true
+                herOpen = true
+            },
+            skill: { name in
+                herOpensSkill = name
+                herOpen = true
+            },
             doneActions: {
                 herOpensDoneActions = true
                 herOpen = true
@@ -228,6 +245,9 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
+            opensDataExport: herOpensDataExport,
+            opensModels: herOpensModels,
+            opensSkill: herOpensSkill,
             opensDoneActions: herOpensDoneActions,
             threadId: fixedThreadId ?? lookup.threadId
         )
@@ -268,6 +288,9 @@ struct MainShell: View {
             opensDevices: herOpensDevices,
             highlightsDevice: herHighlightsDevice,
             opensMemoryBatch: herOpensMemoryBatch,
+            opensDataExport: herOpensDataExport,
+            opensModels: herOpensModels,
+            opensSkill: herOpensSkill,
             opensDoneActions: herOpensDoneActions,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
             messageOpener: { [chat] threadId, messageId in
@@ -279,6 +302,9 @@ struct MainShell: View {
             herOpensDevices = false
             herHighlightsDevice = nil
             herOpensMemoryBatch = nil
+            herOpensDataExport = false
+            herOpensModels = false
+            herOpensSkill = nil
             herOpensDoneActions = false
         }
         .sheet(isPresented: $herListenOpen) {
@@ -300,6 +326,8 @@ struct MainChatDoors {
     let herPage: (() -> Void)?
     let approvals: () -> Void
     let memoryBatch: @MainActor ([String]) -> Void
+    let models: @MainActor () -> Void
+    let skill: @MainActor @Sendable (String) -> Void
     let doneActions: @MainActor () -> Void
 }
 
@@ -326,6 +354,7 @@ struct MainChat: View {
             }
             .environment(\.stillFrames, covered)
             .environment(\.chatStopRun, stopRun)
+            .environment(\.chatTryAgain, tryAgain)
             .environment(\.chatStopBackground, stopBackground)
             .environment(\.chatChooseOption, chooseOption)
             .modifier(ChatLaunches(api: model.api, confirmKey: model.confirmKey))
@@ -335,6 +364,8 @@ struct MainChat: View {
             .environment(\.chatApprovalRuns, Set(actions?.pending.map(\.intent.runId) ?? []))
             .environment(\.chatBrowserHandBack, browserHandBack)
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
+            .environment(\.chatOpensModels, doors.models)
+            .environment(\.chatOpensSkill, doors.skill)
             .environment(\.chatOpensDoneActions, doors.doneActions)
             .environment(\.chatAttachLimits, model.configuration?.attachments)
             .environment(\.chatStartsWithAttachments, launchAttachments)
@@ -351,10 +382,13 @@ struct MainChat: View {
         return { runId in await actions.handBack(runId: runId) }
     }
 
-    private var approvalCard: (@MainActor (String, @escaping () -> Void) -> AnyView)? {
+    private var approvalCard: (@MainActor (String, @escaping () -> Void, @escaping () -> Void) -> AnyView)? {
         guard let actions else { return nil }
-        return { runId, openList in
-            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList) { approval in browserSignIn = approval })
+        return { runId, openList, leavePage in
+            AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList) { approval in
+                leavePage()
+                browserSignIn = approval
+            })
         }
     }
 
@@ -369,6 +403,11 @@ struct MainChat: View {
     private var stopRun: @MainActor @Sendable (String, ThreadRunSummary) async throws -> Void {
         let stopper = ThreadRunStopper(api: model.api, confirmKey: model.confirmKey)
         return { threadId, run in try await stopper.stop(threadId: threadId, run: run) }
+    }
+
+    private var tryAgain: @Sendable (String, String) async throws -> Void {
+        let retrier = ThreadRoundRetrier(api: model.api, confirmKey: model.confirmKey)
+        return { threadId, runId in try await retrier.tryAgain(threadId: threadId, runId: runId) }
     }
 
     private var stopBackground: @MainActor @Sendable (String, String?) async throws -> Void {

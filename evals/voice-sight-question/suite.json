@@ -1,0 +1,31 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "通话里开着画面：这句话该看一眼、想一想、去查去办，还是只是闲聊（ADR 0401）",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/voice-sight-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/application/src/services/voice-sight-decision.ts",
+    "scripts/evals/judge-under-test.ts",
+    "scripts/evals/voice-sight-live.eval.ts",
+    "scripts/evals/voice-sight-score.mjs",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
+  "prompts": ["voice.sight-question"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/voice-sight-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.1
+  },
+  "judges": ["scripts/evals/voice-sight-live.eval.ts", "scripts/evals/voice-sight-score.mjs"]
+}

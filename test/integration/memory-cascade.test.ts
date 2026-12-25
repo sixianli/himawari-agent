@@ -6,6 +6,7 @@ import {
   DurableMemoryService,
   fixedTimeZone,
   IMPORT_DUPLICATE_DEFAULTS,
+  type OwnerTimeZoneReader,
   type ProductMemoryRecord,
   type RuntimeRequest,
 } from "@himawari-agent/application";
@@ -65,6 +66,7 @@ import {
   auxiliaryModelResponse as answered,
   auxiliaryModelComposition,
 } from "../../apps/agent-service/test/auxiliary-model-composition.fixture.js";
+import { unreportedTimeZone } from "../fixtures/unreported-time-zone.ts";
 import { useSqliteContractExecution } from "./sqlite-contract-execution.fixture.ts";
 
 const OWNER_ID = createOwnerId("owner-memory-cascade");
@@ -105,7 +107,10 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true })));
   });
 
-  async function fixture(settings: Partial<CascadeSettings> = {}) {
+  async function fixture(
+    settings: Partial<CascadeSettings> = {},
+    timeZone: OwnerTimeZoneReader = fixedTimeZone(TIME_ZONE),
+  ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-memory-cascade-"));
     directories.push(stateRoot);
     const databasePath = path.join(stateRoot, "product.sqlite");
@@ -207,6 +212,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       ledger: repository.decisionLedger(),
     });
     const prompts: string[] = [];
+    const calls: MemoryCaptureCall[] = [];
     let answer = '{"changes":[]}';
     let refusals = 0;
     let failures = 0;
@@ -230,12 +236,13 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       payloads,
       protector,
       clock,
-      timeZone: fixedTimeZone(TIME_ZONE),
+      timeZone,
       assertActive: async () => {},
       claimant: () => AUTHORITY_LEASE_ID,
       externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
       generate: async (callerRequest, prompt, call) => {
         prompts.push(prompt);
+        calls.push(call);
         await admitThrough?.(call, callerRequest);
         if (refusals > 0) {
           refusals -= 1;
@@ -354,6 +361,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       readRule,
       state,
       prompts,
+      calls,
       request,
       textOf,
       pendingCount,
@@ -466,8 +474,15 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(world.pendingCount()).toBe(1);
     const [result] = await world.cascade.runPending(world.request);
     expect(result).toMatchObject({ updated: 2, stale: 0, unsure: 1, skipped: { INVALID: 1 } });
+    const [call] = world.calls;
+    expect(call?.job).toBe("memory-cascade");
+    const judged = async (number: number) =>
+      call?.check(JSON.stringify({ changes: [{ number, action: "unsure" }] }));
+    await expect(judged(school.number)).resolves.toBeUndefined();
+    await expect(judged(999)).rejects.toThrow("MEMORY_CASCADE_ANSWER_UNFIT");
     const [prompt] = world.prompts;
     expect(prompt?.startsWith(MEMORY_CASCADE.text)).toBe(true);
+    expect(prompt).toContain(`（主人所在时区 ${TIME_ZONE}）`);
     expect(prompt).not.toContain(MEMORY_CASCADE_IMPORTED.text);
     expect(prompt).toContain("主人住在大阪");
     expect(prompt).toContain("主人2027年1月搬到东京");
@@ -725,12 +740,13 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
   function chargeEachCallToItsBatch(
     world: Awaited<ReturnType<typeof fixture>>,
     claimedBy: () => string = () => AUTHORITY_LEASE_ID,
+    modelRef: string = (world.request as { modelRef: string }).modelRef,
   ) {
     const budget = world.repository.modelBudgetPort(OWNER_ID, AGENT_ID, AUTHORITY, AUTHORITY_LEASE);
     const models = auxiliaryModelComposition({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
-      modelRef: (world.request as { modelRef: string }).modelRef,
+      modelRef,
     });
     closers.push(() => models.composition.close());
     const call = async (
@@ -931,6 +947,39 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(world.cascadeRows()).toEqual([
       { outcome: "cascaded", status: "completed", attempts: 1, chargedAttempts: 0 },
     ]);
+  });
+
+  it("[I-261224-r512] follows a cascade with the model in use now when the model used before had refused it", async () => {
+    const world = await fixture();
+    await world.moveToTokyo();
+    const [batchId] = cascadeRequestIds(world);
+    if (!batchId) throw new Error("Expected a pending cascade");
+    await world.store.begin({
+      ...scope,
+      kind: "cascade",
+      id: batchId,
+      startedAt: NOW,
+      claimedBy: AUTHORITY_LEASE_ID,
+    });
+    const before = chargeEachCallToItsBatch(world);
+    before.models.fetch.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            type: "error",
+            error: { type: "invalid_request_error", message: "Your credit balance is too low" },
+          }),
+          { status: 400 },
+        ),
+    );
+    await expect(before.call(batchId, AUTHORITY_LEASE_ID)).rejects.toThrow(
+      "AI_GATEWAY_REQUEST_REJECTED",
+    );
+
+    const modelRef = "model-in-use-now";
+    const now = chargeEachCallToItsBatch(world, () => AUTHORITY_LEASE_ID, modelRef);
+    await now.call(batchId, AUTHORITY_LEASE_ID, { ...world.request, modelRef });
+    expect(now.models.fetch).toHaveBeenCalledTimes(1);
   });
 
   it("REVERSE [I-261217-6bjw] still stops one call slot of a batch after it was paid for the most times allowed", async () => {
@@ -1182,6 +1231,13 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       skipped: { MEMORY_CASCADE_RULE_TYPE_CHANGED: 1 },
     });
     expect(await world.readRule(ruleId)).toMatchObject({ revision: 1, parameters: { params } });
+  });
+
+  it("[ADR-0335] says the owner's time zone is not known yet when no device has reported one", async () => {
+    const world = await fixture({}, await unreportedTimeZone(scope));
+    await world.moveToTokyo();
+    await world.cascade.runPending(world.request);
+    expect(world.prompts[0]).toContain("（主人所在时区 还不知道，这里的时间都按 UTC 给）");
   });
 
   async function pasteWorld() {

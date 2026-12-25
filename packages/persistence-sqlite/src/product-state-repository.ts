@@ -19,6 +19,7 @@ import type {
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
   CapabilityRegistryStorePort,
+  ChatAppStorePort,
   ClockPort,
   CommandResultLookup,
   CommandResultRecord,
@@ -49,13 +50,17 @@ import type {
   MemoryReminderStorePort,
   MemoryReviewStorePort,
   MissedRecordStorePort,
+  ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
+  ModelJobEventStorePort,
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
+  OwedStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerSkillStorePort,
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
@@ -65,6 +70,7 @@ import type {
   ProactiveStorePort,
   ProductMemoryStatePort,
   ProductStateRepositoryPort,
+  ProjectGithubStorePort,
   ProjectStorePort,
   RealEvalStorePort,
   ReliableEventPort,
@@ -94,6 +100,7 @@ import type {
   ThreadRepositoryPort,
   ThreadSearchProjectionSourcePort,
   TraceStorePort,
+  TrialStorePort,
   VaultStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
@@ -491,7 +498,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   }
 
   commitStateAndEvents(input: CommitStateAndEventsInput): Promise<CommitStateAndEventsResult> {
-    return this.writeRequest("commit", { input, now: this.now() });
+    return this.writeRequest("commit", { input });
   }
 
   authorityLeasePort(clock: ClockPort): AuthorityLeasePort {
@@ -712,6 +719,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.mainThreadReviews();
   }
 
+  ownerSkills(): OwnerSkillStorePort {
+    return this.durable.ownerSkills();
+  }
+
   mailAllowance(): MailAllowanceStorePort {
     return this.durable.mailAllowance();
   }
@@ -720,8 +731,16 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.ownMailbox();
   }
 
+  trials(): TrialStorePort {
+    return this.durable.trials();
+  }
+
   missedRecords(): MissedRecordStorePort {
     return this.durable.missedRecords();
+  }
+
+  owed(): OwedStorePort {
+    return this.durable.owed();
   }
 
   inbox(): InboxStorePort {
@@ -730,6 +749,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   acceptance(): AcceptanceStorePort {
     return this.durable.acceptance();
+  }
+
+  projectGithub(): ProjectGithubStorePort {
+    return this.durable.projectGithub();
   }
 
   projects(): ProjectStorePort {
@@ -828,6 +851,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.appConnections();
   }
 
+  chatApps(): ChatAppStorePort {
+    return this.durable.chatApps();
+  }
+
   pendingAuthorizations(): PendingAuthorizationStorePort {
     return this.durable.pendingAuthorizations();
   }
@@ -858,6 +885,14 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerTimeZones(): OwnerTimeZoneStorePort {
     return this.durable.ownerTimeZones();
+  }
+
+  modelJobEvents(): ModelJobEventStorePort {
+    return this.durable.modelJobEvents();
+  }
+
+  modelAvailability(): ModelAvailabilityStorePort {
+    return this.durable.modelAvailability();
   }
 
   cacheKeepalive(): CacheKeepaliveStorePort {

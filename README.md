@@ -59,7 +59,7 @@ flowchart TD
 <a id="layout"></a>
 ## 代码结构
 
-TypeScript monorepo（npm workspaces），Node.js `>=22.22.3`，Agent 循环用 Pi（`@earendil-works/pi-coding-agent`）`1.5.0`。
+TypeScript monorepo（npm workspaces），Node.js `>=22.22.3`，Agent 循环用 Pi（`@earendil-works/pi-coding-agent`）`1.11.0`。
 
 | 目录 | 放什么 |
 | --- | --- |

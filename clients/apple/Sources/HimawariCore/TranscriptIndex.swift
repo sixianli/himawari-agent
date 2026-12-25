@@ -4,45 +4,44 @@ public struct TranscriptIndex: Sendable {
     public static let empty = TranscriptIndex(messages: [], runs: [])
 
     public let entries: [TranscriptLayout.Entry]
-    public let workingRun: ThreadRunSummary?
-    public let openRuns: [String]
+    public let quotes: [String: String]
+    public let latestQuestion: String?
     private let messages: [ThreadMessage]
     private let runs: [ThreadRunSummary]
-    private let runsById: [String: ThreadRunSummary]
+    private let positionOfRun: [String: Int]
     private let entryOfMessage: [String: Int]
-    private let lastEntryOfRun: [String: Int]
+    private let lastSaidByRun: [String: Int]
+    private let lineOfQuestion: [String: Int]
 
     public init(messages: [ThreadMessage], runs: [ThreadRunSummary]) {
         self.messages = messages
         self.runs = runs
-        entries = TranscriptLayout.entries(messages: messages, runs: runs)
-        workingRun = runs.last(where: \.isWorking)
-        openRuns = runs.filter { !ProcessLine.terminalRunStatuses.contains($0.status) }.map(\.runId)
-        runsById = Dictionary(runs.map { ($0.runId, $0) }, uniquingKeysWith: { first, _ in first })
+        let page = TranscriptLayout.page(messages: messages, runs: runs)
+        entries = page.entries
+        quotes = page.quotes
+        latestQuestion = messages.last { $0.role == .owner }?.messageId
+        positionOfRun = Dictionary(runs.enumerated().map { ($0.element.runId, $0.offset) }, uniquingKeysWith: { first, _ in first })
         var positions: [String: Int] = [:]
         positions.reserveCapacity(messages.count)
-        var lastOfRun: [String: Int] = [:]
-        for (position, entry) in entries.enumerated() {
-            switch entry {
-            case let .message(message):
-                if positions[message.messageId] == nil { positions[message.messageId] = position }
-                if message.role == .agent, let runId = message.runId { lastOfRun[runId] = position }
-            case let .process(runId):
-                lastOfRun[runId] = position
-            }
+        var said: [String: Int] = [:]
+        for case let (position, .message(message)) in entries.enumerated() {
+            if positions[message.messageId] == nil { positions[message.messageId] = position }
+            if message.role == .agent, let runId = message.runId { said[runId] = position }
         }
         entryOfMessage = positions
-        lastEntryOfRun = lastOfRun
+        lastSaidByRun = said
+        lineOfQuestion = Dictionary(entries.enumerated().compactMap { position, entry in
+            guard case let .process(round) = entry else { return nil }
+            return (round.messageId, position)
+        }, uniquingKeysWith: { first, _ in first })
     }
-
-    public var hasOpenRun: Bool { !openRuns.isEmpty }
 
     public func covers(messages: [ThreadMessage], runs: [ThreadRunSummary]) -> Bool {
-        self.messages == messages && self.runs == runs
+        self.messages == messages && self.runs.elementsEqual(runs) { $0.isPlacedLike($1) }
     }
 
-    public func run(_ runId: String) -> ThreadRunSummary? {
-        runsById[runId]
+    public func position(ofRun runId: String) -> Int? {
+        positionOfRun[runId]
     }
 
     public func message(_ messageId: String) -> ThreadMessage? {
@@ -50,7 +49,7 @@ public struct TranscriptIndex: Sendable {
         return message
     }
 
-    public func lastEntry(ofRun runId: String) -> Int? {
-        lastEntryOfRun[runId]
+    public func placeForApproval(of run: ThreadRunSummary) -> Int? {
+        run.progress?.forMessageId.flatMap { lineOfQuestion[$0] } ?? lastSaidByRun[run.runId]
     }
 }

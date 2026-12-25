@@ -6,26 +6,27 @@ extension AvatarMood {
     static func chat(line: ProcessLine?, offline: Bool, awaitingReply: Bool, composing: Bool, ownerAwaited: Bool) -> AvatarMood {
         if offline { return .offline }
         switch line {
-        case .preparing:
+        case .queued:
             return .preparing
-        case .thinking:
-            return .thinking
-        case .answering:
-            return .answering
-        case .working:
-            return .working
+        case let .working(doing):
+            switch doing.activity {
+            case .preparing: return .preparing
+            case .thinking: return .thinking
+            case .answering: return .answering
+            case .step: return .working
+            }
         case .waiting:
             return .waiting
-        default:
+        case .failed, .stopped, .done, nil:
             break
         }
         if ownerAwaited { return .waiting }
         if awaitingReply { return .preparing }
         if composing { return .listening }
         switch line {
-        case .finished:
+        case .done:
             return .finished
-        case .failed, .unconfirmed:
+        case .failed:
             return .failed
         default:
             return .idle
@@ -35,11 +36,32 @@ extension AvatarMood {
     var passes: Bool { self == .finished || self == .failed }
 }
 
+extension AvatarCargo {
+    static func fetched(by tool: String?) -> AvatarCargo {
+        switch tool {
+        case "web_search", "web_fetch", "web_send", "browser":
+            return .web
+        case "mail_read":
+            return .mail
+        case "write", "edit", "workspace_file_apply":
+            return .file
+        default:
+            return .pollen
+        }
+    }
+
+    static func chat(line: ProcessLine?, tool: String?) -> AvatarCargo {
+        guard case let .working(doing) = line, doing.activity == .step else { return .pollen }
+        return fetched(by: tool)
+    }
+}
+
 struct ChatPuck: View {
     static let finishedFor: Duration = .seconds(4)
     static let failedFor: Duration = .seconds(6)
 
     let mood: AvatarMood
+    let cargo: AvatarCargo
     let open: (() -> Void)?
     @State private var passing: AvatarMood?
     @PuckSide private var side: CGFloat
@@ -59,7 +81,7 @@ struct ChatPuck: View {
                     .accessibilityAddTraits(.isHeader)
             }
         }
-        .accessibilityIdentifier("chat.avatar.\(shown.rawValue)")
+        .accessibilityIdentifier("chat.avatar.\(doing)")
         .onChange(of: mood) { _, next in
             passing = next.passes ? next : nil
         }
@@ -74,8 +96,12 @@ struct ChatPuck: View {
         mood.passes ? (passing ?? .idle) : mood
     }
 
+    private var doing: String {
+        shown == .working ? "\(shown.rawValue).\(cargo.rawValue)" : shown.rawValue
+    }
+
     private var disc: some View {
-        GlassAvatar(side: side, mood: shown)
+        GlassAvatar(side: side, mood: shown, cargo: cargo)
     }
 }
 

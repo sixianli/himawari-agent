@@ -162,6 +162,13 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "actions.snapshot",
   "actions.change",
   "actions.hold.set",
+  "skills.read",
+  "skills.snapshot",
+  "skills.detail.read",
+  "skills.detail.snapshot",
+  "skills.diff.read",
+  "skills.diff.snapshot",
+  "skills.change",
   "server.status.read",
   "server.status.snapshot",
   "developer.screen.read",
@@ -763,32 +770,40 @@ const perceptionHealthQuerySchema = object({
   ...envelope("query", "perception.health.read"),
   payload: object({}),
 });
+const perceptionHealthForInstalledAppsShape = {
+  days: array(
+    object({
+      day: perceptionDaySchema,
+      recordIds: array(machineString),
+      asleepMinutes: nullable(integer(0, 1440)),
+      bedAt: nullable(timestamp),
+      wakeAt: nullable(timestamp),
+      steps: nullable(integer(0)),
+      restingHeartRate: nullable(integer(1, 300)),
+      workouts: array(
+        object({
+          recordId: machineString,
+          startAt: nullable(timestamp),
+          endAt: nullable(timestamp),
+          minutes: numberInRange(0, 1_000_000_000),
+          workoutType: nullable(boundedString(64)),
+        }),
+      ),
+    }),
+  ),
+  shownDays: integer(1),
+  latestDay: nullable(perceptionDaySchema),
+  sleepMissingDays: nullable(integer(1)),
+};
 const perceptionHealthSnapshotSchema = object({
   ...envelope("snapshot", "perception.health.snapshot"),
   payload: object({
-    days: array(
-      object({
-        day: perceptionDaySchema,
-        recordIds: array(machineString),
-        asleepMinutes: nullable(integer(0, 1440)),
-        bedAt: nullable(timestamp),
-        wakeAt: nullable(timestamp),
-        steps: nullable(integer(0)),
-        restingHeartRate: nullable(integer(1, 300)),
-        workouts: array(
-          object({
-            recordId: machineString,
-            startAt: nullable(timestamp),
-            endAt: nullable(timestamp),
-            minutes: numberInRange(0, 1_000_000_000),
-            workoutType: nullable(boundedString(64)),
-          }),
-        ),
-      }),
-    ),
-    shownDays: integer(1),
-    latestDay: nullable(perceptionDaySchema),
-    sleepMissingDays: nullable(integer(1)),
+    fallback: object({
+      switchedOn: booleanValue,
+      asOf: nullable(timestamp),
+      keptDays: integer(1),
+    }),
+    ...perceptionHealthForInstalledAppsShape,
     uses: array(
       object({
         runId: machineString,
@@ -1431,7 +1446,15 @@ const developerScreenSnapshotSchema = object({
   ...envelope("snapshot", "developer.screen.snapshot"),
   payload: developerScreenSnapshotPayloadSchema,
 });
-export const DATA_EXPORT_STATES = ["running", "ready", "failed", "cancelled", "expired"] as const;
+export const DATA_EXPORT_STATES = [
+  "none",
+  "running",
+  "ready",
+  "failed",
+  "cancelled",
+  "expired",
+] as const;
+export const DATA_EXPORT_STAGES = ["files", "chats", "actions", "memory", "finishing"] as const;
 const patternString = (pattern: RegExp, expected: string): Schema<string> => ({
   parse(input, path = "$") {
     if (typeof input !== "string" || !pattern.test(input))
@@ -1451,12 +1474,12 @@ const dataExportCancelCommandSchema = object({
 });
 const dataExportStatusQuerySchema = object({
   ...envelope("query", "data.export.status.read"),
-  payload: object({ exportId: dataExportIdSchema }),
+  payload: object({ exportId: nullable(dataExportIdSchema) }),
 });
 const dataExportStatusSnapshotObjectSchema = object({
   ...envelope("snapshot", "data.export.status.snapshot"),
   payload: object({
-    exportId: dataExportIdSchema,
+    exportId: nullable(dataExportIdSchema),
     state: enumeration(DATA_EXPORT_STATES),
     startedAt: nullable(timestamp),
     finishedAt: nullable(timestamp),
@@ -1465,6 +1488,7 @@ const dataExportStatusSnapshotObjectSchema = object({
       object({
         textsRead: integer(0),
         textsTotal: integer(0),
+        stage: enumeration(DATA_EXPORT_STAGES),
       }),
     ),
     result: nullable(
@@ -1472,9 +1496,13 @@ const dataExportStatusSnapshotObjectSchema = object({
         fileName: boundedString(128),
         sizeBytes: integer(1),
         sha256: patternString(/^[0-9a-f]{64}$/u, "expected a SHA-256 hex digest"),
+        messages: integer(0),
+        files: integer(0),
+        actions: integer(0),
         memories: integer(0),
         rules: integer(0),
         withheld: integer(0),
+        leftOut: integer(0),
         expiresAt: timestamp,
       }),
     ),
@@ -1486,6 +1514,11 @@ const dataExportStatusSnapshotSchema: Schema<
 > = {
   parse(input, path = "$") {
     const snapshot = dataExportStatusSnapshotObjectSchema.parse(input, path);
+    if ((snapshot.payload.exportId === null) !== (snapshot.payload.state === "none"))
+      throw new ContractValidationError(
+        `${path}.payload.exportId`,
+        "expected an export id exactly when there is an export",
+      );
     const progress = snapshot.payload.progress;
     if (progress) {
       if (snapshot.payload.state !== "running")
@@ -1583,27 +1616,108 @@ const fileDiffLineSchema = object({
   newNumber: nullable(integer(1)),
   parts: array(object({ text: fileDiffTextSchema, changed: booleanValue })),
 });
+const fileDiffLineFields = {
+  kind: enumeration(FILE_DIFF_KINDS),
+  added: integer(0),
+  removed: integer(0),
+  beforeLineCount: integer(0),
+  afterLineCount: integer(0),
+  hunks: array(
+    object({
+      oldStart: integer(0),
+      oldLines: integer(0),
+      newStart: integer(0),
+      newLines: integer(0),
+      lines: array(fileDiffLineSchema),
+    }),
+  ),
+};
 const filesDiffSnapshotSchema = object({
   ...envelope("snapshot", "files.diff.snapshot"),
   payload: object({
     fileId: machineString,
     after: fileListItemSchema,
     before: nullable(fileListItemSchema),
-    kind: enumeration(FILE_DIFF_KINDS),
-    added: integer(0),
-    removed: integer(0),
-    beforeLineCount: integer(0),
-    afterLineCount: integer(0),
-    hunks: array(
+    ...fileDiffLineFields,
+    generatedAt: timestamp,
+  }),
+});
+export const SKILL_ORIGINS = ["owner", "bundled"] as const;
+export const SKILL_CHANGE_ACTIONS = ["enable", "disable", "restore", "delete"] as const;
+const skillItemFields = {
+  name: machineString,
+  title: codePointString(200),
+  description: codePointString(1024),
+  origin: enumeration(SKILL_ORIGINS),
+  enabled: booleanValue,
+  broken: booleanValue,
+  version: nullable(integer(1)),
+};
+const skillsQuerySchema = object({
+  ...envelope("query", "skills.read"),
+  payload: object({}),
+});
+const skillsSnapshotSchema = object({
+  ...envelope("snapshot", "skills.snapshot"),
+  payload: object({ skills: array(object(skillItemFields)), generatedAt: timestamp }),
+});
+const skillsDetailQuerySchema = object({
+  ...envelope("query", "skills.detail.read"),
+  payload: object({ name: machineString }),
+});
+const skillsDetailSnapshotSchema = object({
+  ...envelope("snapshot", "skills.detail.snapshot"),
+  payload: object({
+    ...skillItemFields,
+    hasBundled: booleanValue,
+    quotes: array(
+      object({ text: codePointString(2000, { allowLineBreaks: true }), saidAt: timestamp }),
+    ),
+    reads: integer(0),
+    lastReadAt: nullable(timestamp),
+    files: array(
       object({
-        oldStart: integer(0),
-        oldLines: integer(0),
-        newStart: integer(0),
-        newLines: integer(0),
-        lines: array(fileDiffLineSchema),
+        path: codePointString(512),
+        text: nullable(fileDiffTextSchema),
+        sizeBytes: integer(0),
+      }),
+    ),
+    versions: array(
+      object({
+        version: integer(1),
+        reason: nullable(codePointString(300, { allowLineBreaks: true })),
+        createdAt: timestamp,
+        current: booleanValue,
       }),
     ),
     generatedAt: timestamp,
+  }),
+});
+const skillsDiffQuerySchema = object({
+  ...envelope("query", "skills.diff.read"),
+  payload: object({ name: machineString, version: integer(1) }),
+});
+const skillsDiffSnapshotSchema = object({
+  ...envelope("snapshot", "skills.diff.snapshot"),
+  payload: object({
+    name: machineString,
+    version: integer(1),
+    files: array(
+      object({
+        path: codePointString(512),
+        text: nullable(fileDiffTextSchema),
+        ...fileDiffLineFields,
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const skillsChangeCommandSchema = object({
+  ...commandEnvelope("skills.change"),
+  payload: object({
+    name: machineString,
+    action: enumeration(SKILL_CHANGE_ACTIONS),
+    version: nullable(integer(1)),
   }),
 });
 export const FILE_HELD_CHANGE_KINDS = ["modified", "deleted"] as const;
@@ -3288,6 +3402,7 @@ const approvalDisplaySchema = object({
       threadTitle: nullable(approvalDisplayText(121)),
       task: nullable(approvalDisplayText(129)),
       subthread: nullable(approvalDisplayText(21)),
+      chatApp: nullable(approvalDisplayText(64)),
     }),
   ),
   card: nullable(
@@ -3607,6 +3722,13 @@ const schemasByType = {
   "actions.snapshot": actionsSnapshotSchema,
   "actions.change": actionsChangeCommandSchema,
   "actions.hold.set": actionsHoldSetCommandSchema,
+  "skills.read": skillsQuerySchema,
+  "skills.snapshot": skillsSnapshotSchema,
+  "skills.detail.read": skillsDetailQuerySchema,
+  "skills.detail.snapshot": skillsDetailSnapshotSchema,
+  "skills.diff.read": skillsDiffQuerySchema,
+  "skills.diff.snapshot": skillsDiffSnapshotSchema,
+  "skills.change": skillsChangeCommandSchema,
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,
   "developer.screen.read": developerScreenQuerySchema,

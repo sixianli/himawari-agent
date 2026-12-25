@@ -43,4 +43,33 @@ struct ProcessProgressTests {
         #expect(step(place: nil).said == "登上账号")
         #expect(step(place: .ownerMac, title: "").said == "")
     }
+
+    @Test func whereTheStepIsNeverBreaksInTheMiddle() {
+        #expect("在你 Mac 上".keptOnOneLine == "\u{2060}在\u{2060}你\u{00A0}Mac\u{00A0}\u{2060}上")
+        #expect("on your Mac".keptOnOneLine == "on\u{00A0}your\u{00A0}Mac")
+        let place = L.format("process.onOwnerMac", "")
+        let whole = "登上账号\(place)".placeOnOneLine
+        #expect(whole == "登上账号 ·\u{00A0}\(place.dropFirst(3).keptOnOneLine)")
+        #expect(whole.placeOnOneLine == whole)
+        #expect("查周五早上的新干线".placeOnOneLine == "查周五早上的新干线")
+    }
+
+    @Test func onlyTheLineThatStartsWaitingOrFailsCallsTheOwner() {
+        let working = ProcessLine.working(ProcessLine.Doing(activity: .step, text: "查路线", startedAt: start))
+        let failed = ProcessLine.failed(RunFailure(reasonCode: "PI_MODEL_ERROR", triedAgain: false))
+        #expect(ProcessRowView.haptic(from: working, to: .waiting) == .approvalNeeded)
+        #expect(ProcessRowView.haptic(from: working, to: failed) == .taskFailed)
+        for (old, new) in [(ProcessLine.waiting, ProcessLine.waiting), (.waiting, working), (.queued, working), (working, .done), (working, .stopped), (failed, failed)] {
+            #expect(ProcessRowView.haptic(from: old, to: new) == nil)
+        }
+    }
+
+    @Test func aStepSaysItIsBeingTriedAgainAndAnUnknownFailureStillGivesAReason() {
+        #expect(ProcessRowView.stepText(ProcessLine.Doing(activity: .step, text: "打开 a.jp", startedAt: start)) == "打开 a.jp")
+        #expect(ProcessRowView.stepText(ProcessLine.Doing(activity: .step, text: "打开 a.jp", startedAt: start, again: true)) == L.format("process.again", "打开 a.jp"))
+        #expect(ProcessRowView.stepText(ProcessLine.Doing(activity: .step, startedAt: start)) == L.text("process.preparing"))
+        #expect(ProcessRowView.failedText(RunFailure(reasonCode: "SOMETHING_NEW", triedAgain: false), hasSteps: true) == L.format("process.failedBecause", L.text("process.failure.OTHER")))
+        #expect(ProcessRowView.failedText(RunFailure(reasonCode: "PI_MODEL_ERROR", triedAgain: true), hasSteps: true) == L.format("process.failedRetried", L.text("process.failure.PI_MODEL_ERROR")))
+        #expect(ProcessRowView.failedText(RunFailure(reasonCode: RunFailure.unconfirmedCode, triedAgain: false), hasSteps: false) == L.text("process.unconfirmed"))
+    }
 }

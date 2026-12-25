@@ -25,6 +25,8 @@ final class AvatarScene {
     private var sunMotes: [SCNNode] = []
     private var petals: [(node: SCNNode, twist: Float)] = []
     private var backPetals: [(node: SCNNode, twist: Float)] = []
+    private var courier: AvatarCourier?
+    private let rim = SCNLight()
     private var eyes: [(side: Double, holder: SCNNode, scaler: SCNNode)] = []
     private let faceSide: Int
     private let symbolSide: Int
@@ -43,6 +45,8 @@ final class AvatarScene {
     static let fieldOfView = 30.0
     static let cameraDistance: Float = 9.3
     static let symbolSharpness = 1.5
+    static let rimGlow = 1.6
+    static let rimGlowAtWork = 2.6
 
     static func symbolSide(pixels: Int) -> Int {
         let depth = Double(cameraDistance - symbolSpot.z)
@@ -55,6 +59,17 @@ final class AvatarScene {
         faceSide = max(128, min(256, pixels * 3 / 2))
         symbolSide = Self.symbolSide(pixels: pixels)
         shadowSide = max(256, min(512, pixels * 4))
+        Self.committing(build)
+    }
+
+    private static func committing(_ changes: () -> Void) {
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0
+        changes()
+        SCNTransaction.commit()
+    }
+
+    private func build() {
         scene.background.contents = nil
         scene.lightingEnvironment.contents = Self.environment()
         scene.lightingEnvironment.intensity = 0.35
@@ -117,10 +132,9 @@ final class AvatarScene {
         key.shadowColor = AvatarRGB(0x3A1E08).cg(0.38)
         key.shadowBias = 0.02
         scene.rootNode.addChildNode(Self.aimed(key, from: SIMD3(-2.6, 3.4, 5.2)))
-        let rim = SCNLight()
         rim.type = .directional
         rim.color = AvatarRGB(0xFFD9A0).cg()
-        rim.intensity = 1.6 * Self.lumensPerThreeUnit
+        rim.intensity = Self.rimGlow * Self.lumensPerThreeUnit
         scene.rootNode.addChildNode(Self.aimed(rim, from: SIMD3(3.2, 1.6, -2.4)))
         let fill = SCNLight()
         fill.type = .directional
@@ -137,7 +151,7 @@ final class AvatarScene {
         return node
     }
 
-    private static func glaze(roughness: Double, coat: Double, coatRoughness: Double) -> SCNMaterial {
+    static func glaze(roughness: Double, coat: Double, coatRoughness: Double) -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .physicallyBased
         material.metalness.contents = 0
@@ -254,8 +268,8 @@ final class AvatarScene {
         return sums.map { simd_length($0) > 0 ? simd_normalize($0) : SIMD3(0, 0, 1) }
     }
 
-    private static func mesh(points: [SIMD3<Float>], colors: [SIMD4<Float>]? = nil, uvs: [SIMD2<Float>]? = nil, indices: [UInt16]) -> SCNGeometry {
-        let normals = normals(points: points, indices: indices)
+    static func mesh(points: [SIMD3<Float>], colors: [SIMD4<Float>]? = nil, uvs: [SIMD2<Float>]? = nil, normals: [SIMD3<Float>]? = nil, indices: [UInt16]) -> SCNGeometry {
+        let normals = normals ?? Self.normals(points: points, indices: indices)
         var sources = [
             source(points, semantic: .vertex, components: 3),
             source(normals, semantic: .normal, components: 3),
@@ -486,9 +500,15 @@ final class AvatarScene {
     }
 
     func apply(_ pose: AvatarPose) {
+        Self.committing { move(to: pose) }
+    }
+
+    private func move(to pose: AvatarPose) {
         root.simdPosition = SIMD3(0, Float(pose.rootY), 0)
         root.simdEulerAngles = SIMD3(Float(pose.rootRotation.x), Float(pose.rootRotation.y), 0)
-        body.simdScale = SIMD3(Float(pose.bodyScale.x), Float(pose.bodyScale.y), 1)
+        let kept = 1 - pose.bodyShrink
+        body.simdScale = SIMD3(Float(pose.bodyScale.x * kept), Float(pose.bodyScale.y * kept), Float(kept))
+        body.simdPosition = SIMD3(0, Float(pose.bodyLift), 0)
         body.simdEulerAngles = SIMD3(Float(pose.bodyRotation.x), 0, Float(pose.bodyRotation.z))
         frontRing.simdEulerAngles = SIMD3(0, 0, Float(pose.frontSpin))
         backRing.simdEulerAngles = SIMD3(0, 0, Float(pose.backSpin))
@@ -513,6 +533,7 @@ final class AvatarScene {
         }
         showFace(pose.face.snapped(steps: Self.faceSteps))
         show(pose.light, mood: pose.mood)
+        show(pose.errand, arrived: pose.bodyShrink / AvatarErrand.fullShrink)
         symbol.isHidden = !pose.mood.showsSymbol
         if pose.mood.showsSymbol {
             let frame = Int((pose.time * Self.symbolFramesPerSecond).rounded(.down))
@@ -524,6 +545,14 @@ final class AvatarScene {
         } else {
             shownSymbol = nil
         }
+    }
+
+    private func show(_ errand: AvatarErrandPose?, arrived: Double) {
+        guard errand != nil || courier?.isOut == true else { return }
+        let courier = courier ?? AvatarCourier(in: root)
+        self.courier = courier
+        courier.apply(errand)
+        rim.intensity = AvatarErrand.mix(Self.rimGlow, Self.rimGlowAtWork, arrived) * Self.lumensPerThreeUnit
     }
 
     private func show(_ light: AvatarLight, mood: AvatarMood) {

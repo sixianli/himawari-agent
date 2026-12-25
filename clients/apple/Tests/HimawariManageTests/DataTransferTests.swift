@@ -1,4 +1,5 @@
 import Foundation
+import HimawariCore
 import XCTest
 @testable import HimawariManage
 
@@ -45,15 +46,31 @@ private actor TransferServer: DeviceTransport {
     private func nextStatus() -> String { statusReplies.isEmpty ? "{}" : statusReplies.removeFirst() }
 }
 
-private func status(_ state: String, result: String = "null", progress: String = "null", failure: String = "null") -> String {
-    #"{"payload":{"exportId":"data-export:abcdefghijklmnopqrstuv","state":"\#(state)","startedAt":null,"finishedAt":null,"failureCode":\#(failure),"progress":\#(progress),"result":\#(result),"generatedAt":"2026-11-26T00:00:00.000Z"}}"#
+private func status(_ state: String, exportId: String = #""data-export:abcdefghijklmnopqrstuv""#, result: String = "null", progress: String = "null", failure: String = "null") -> String {
+    #"{"payload":{"exportId":\#(exportId),"state":"\#(state)","startedAt":null,"finishedAt":null,"failureCode":\#(failure),"progress":\#(progress),"result":\#(result),"generatedAt":"2026-11-26T00:00:00.000Z"}}"#
 }
 
 private let archive = Data("zip-bytes".utf8)
-private let archiveSha = DataExportStore.hex(Data("zip-bytes".utf8))
+private let archiveSha = "4b9a4ac59f3c3aa32273260df6cf4bf358d1c46f8415126aa35b6380d0abb8f7"
 
 private func ready(size: Int = 9, sha: String = archiveSha) -> String {
-    status("ready", result: #"{"fileName":"himawari-export-2026-11-26.zip","sizeBytes":\#(size),"sha256":"\#(sha)","memories":12,"rules":3,"withheld":1,"expiresAt":"2026-11-26T00:10:00.000Z"}"#)
+    status("ready", result: #"{"fileName":"himawari-export-2026-12-22.zip","sizeBytes":\#(size),"sha256":"\#(sha)","messages":1,"files":2,"actions":3,"memories":12,"rules":3,"withheld":1,"leftOut":0,"expiresAt":"2026-12-23T00:10:00.000Z"}"#)
+}
+
+private actor PartServer {
+    private(set) var offsets: [Int] = []
+    private var failuresAt: Set<Int>
+
+    init(failuresAt: Set<Int> = []) {
+        self.failuresAt = failuresAt
+    }
+
+    func read(_ exportId: String, _ offset: Int, _ length: Int) throws -> Data {
+        XCTAssertEqual(exportId, "data-export:abcdefghijklmnopqrstuv")
+        offsets.append(offset)
+        if failuresAt.remove(offset) != nil { throw URLError(.networkConnectionLost) }
+        return archive.subdata(in: offset..<(offset + length))
+    }
 }
 
 private actor ScriptedStatusServer: DeviceTransport {
@@ -93,51 +110,119 @@ private func freshDefaults(_ name: String) -> UserDefaults {
 
 @MainActor
 final class DataTransferTests: XCTestCase {
-    func testExportStartsWithFaceIdWaitsUntilReadyAndDownloadsTheCheckedArchive() async {
-        let server = TransferServer(statusReplies: [
-            status("running", progress: #"{"textsRead":3,"textsTotal":10}"#),
-            ready(),
-        ])
-        let store = DataExportStore(
+    private var scratch: URL!
+
+    override func setUp() async throws {
+        scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: scratch)
+    }
+
+    private func exportStore(_ server: any DeviceTransport, parts: PartServer = PartServer()) -> DataExportStore {
+        DataExportStore(
             gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }),
-            download: { id in
-                XCTAssertEqual(id, "data-export:abcdefghijklmnopqrstuv")
-                return archive
-            },
+            downloader: DataExportDownloader(directory: scratch, partBytes: 4) { try await parts.read($0, $1, $2) },
             wait: {}
         )
-        await store.start(reason: "导出")
-        XCTAssertEqual(
-            store.phase,
-            .ready(ExportedArchive(fileName: "himawari-export-2026-11-26.zip", data: archive, memories: 12, rules: 3, withheld: 1))
-        )
-        let types = await server.sent.compactMap { body -> String? in
+    }
+
+    private func types(_ server: TransferServer) async -> [String] {
+        await server.sent.compactMap { body in
             if case .string(let type)? = body["type"] { return type }
             return nil
         }
-        XCTAssertEqual(types, ["data.export.start", "data.export.status.read", "data.export.status.read"])
     }
 
-    func testExportRefusesAnArchiveThatDoesNotMatchTheServersChecksum() async {
-        let server = TransferServer(statusReplies: [ready(sha: String(repeating: "0", count: 64))])
-        let store = DataExportStore(
-            gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }),
-            download: { _ in archive },
-            wait: {}
-        )
+    func testExportStartsWithFaceIdFollowsThePackingAndSavesTheCheckedFileInParts() async throws {
+        let server = TransferServer(statusReplies: [
+            status("none", exportId: "null"),
+            status("running", progress: #"{"stage":"files","textsRead":3,"textsTotal":10}"#),
+            ready(),
+        ])
+        let parts = PartServer()
+        let store = exportStore(server, parts: parts)
+        await store.follow()
+        XCTAssertEqual(store.phase, .idle)
         await store.start(reason: "导出")
-        XCTAssertEqual(store.phase, .failed("DATA_EXPORT_DOWNLOAD_DAMAGED"))
+        XCTAssertEqual(store.phase, .running(nil))
+        XCTAssertEqual(store.round, 1)
+        await store.follow()
+        guard case .ready(let export) = store.phase else { return XCTFail("\(store.phase)") }
+        XCTAssertEqual(export.archive.sizeBytes, 9)
+        XCTAssertNotNil(export.expiresAt)
+        let before = await parts.offsets
+        XCTAssertEqual(before, [], "nothing is downloaded before the owner asks to save")
+
+        await store.save()
+        guard case .downloaded(let file) = store.saving else { return XCTFail("\(store.saving)") }
+        XCTAssertEqual(file.lastPathComponent, "himawari-export-2026-12-22.zip")
+        XCTAssertEqual(try Data(contentsOf: file), archive)
+        let offsets = await parts.offsets
+        XCTAssertEqual(offsets, [0, 4, 8])
+        let sent = await types(server)
+        XCTAssertEqual(sent, ["data.export.status.read", "data.export.start", "data.export.status.read", "data.export.status.read"])
     }
 
-    func testExportReportsTheServersFailure() async {
-        let server = TransferServer(statusReplies: [status("failed", failure: #""DATA_EXPORT_TOO_LARGE""#)])
-        let store = DataExportStore(
-            gateway: ManageGateway(transport: server, makeIdentifier: { "0123456789abcdef0123" }),
-            download: { _ in XCTFail("no download"); return Data() },
-            wait: {}
-        )
-        await store.start(reason: "导出")
-        XCTAssertEqual(store.phase, .failed("DATA_EXPORT_TOO_LARGE"))
+    func testAnInterruptedDownloadContinuesFromWhereItStopped() async throws {
+        let parts = PartServer(failuresAt: [8])
+        let store = exportStore(TransferServer(statusReplies: [ready()]), parts: parts)
+        await store.follow()
+        await store.save()
+        XCTAssertEqual(store.saving, .interrupted)
+        await store.save()
+        guard case .downloaded(let file) = store.saving else { return XCTFail("\(store.saving)") }
+        XCTAssertEqual(try Data(contentsOf: file), archive)
+        let offsets = await parts.offsets
+        XCTAssertEqual(offsets, [0, 4, 8, 8])
+    }
+
+    func testExportRefusesAFileThatDoesNotMatchTheServersChecksumAndStartsItOver() async {
+        let parts = PartServer()
+        let store = exportStore(TransferServer(statusReplies: [ready(sha: String(repeating: "0", count: 64))]), parts: parts)
+        await store.follow()
+        await store.save()
+        XCTAssertEqual(store.saving, .damaged)
+        await store.save()
+        let offsets = await parts.offsets
+        XCTAssertEqual(offsets, [0, 4, 8, 0, 4, 8])
+    }
+
+    func testExportShowsTheServersFailureAndAnUnreachableServerIsNotShownAsNoExport() async {
+        let failed = exportStore(TransferServer(statusReplies: [status("failed", failure: #""DATA_EXPORT_DISK_FULL""#)]))
+        await failed.follow()
+        XCTAssertEqual(failed.phase, .failed("DATA_EXPORT_DISK_FULL"))
+        XCTAssertNotEqual(M.exportFailed("DATA_EXPORT_DISK_FULL"), M.exportFailed(nil))
+
+        let offline = exportStore(ScriptedStatusServer([]))
+        await offline.follow()
+        XCTAssertEqual(offline.phase, .unreachable)
+        await offline.start(reason: "导出")
+        XCTAssertEqual(offline.problem, .start)
+    }
+
+    func testLosingTheConnectionWhilePackingKeepsFollowing() async {
+        let store = exportStore(ScriptedStatusServer([
+            .success(DeviceResponse(status: 200, body: Data(status("running").utf8))),
+            .failure(URLError(.networkConnectionLost)),
+            .success(DeviceResponse(status: 200, body: Data(ready().utf8))),
+        ]))
+        await store.follow()
+        guard case .ready = store.phase else { return XCTFail("\(store.phase)") }
+    }
+
+    func testDeletingFromTheServerAlsoDropsTheDownloadedCopy() async {
+        let server = TransferServer(statusReplies: [ready()])
+        let store = exportStore(server)
+        await store.follow()
+        await store.save()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: scratch.path))
+        await store.removeFromServer()
+        XCTAssertEqual(store.phase, .idle)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: scratch.path))
+        let sent = await types(server)
+        XCTAssertEqual(sent.last, "data.export.cancel")
     }
 
     private static let preview = #"{"payload":{"files":[{"name":"MEMORY.md","state":"read","found":3}],"found":3,"items":[{"contentRef":"memory-import:private:a","text":"每天早上跑步","from":"MEMORY.md","category":"preference","subCategory":null,"flag":null,"selectable":true,"checked":true},{"contentRef":"memory-import:private:b","text":"住在东京","from":"MEMORY.md","category":"identity","subCategory":null,"flag":"duplicate","selectable":false,"checked":false},{"contentRef":"memory-import:sensitive:c","text":"在吃降压药","from":"MEMORY.md","category":"health","subCategory":null,"flag":"unchecked","selectable":true,"checked":false}]}}"#
@@ -291,6 +376,11 @@ final class DataTransferTests: XCTestCase {
 
         let alerted = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_REFUSED_403","since":"2026-11-30T03:27:00.000Z","alertedAt":"2026-11-30T03:32:00.000Z"}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         XCTAssertEqual(ServerStatusReport(alerted, now: now).services.first?.detail, M.statusReasonSince(M.statusModelRefused(403), since: moment, alerted: true))
+
+        let outOfCredit = try decodeStatus(#"{"live":true,"ready":true,"status":"degraded","dependencies":[{"name":"model-provider","required":false,"status":"unavailable","reasonCode":"MODEL_SERVICE_QUOTA_EXCEEDED","since":"2026-11-30T03:27:00.000Z","alertedAt":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
+        let outOfCreditReason = try XCTUnwrap(M.statusReason("MODEL_SERVICE_QUOTA_EXCEEDED"))
+        XCTAssertFalse(outOfCreditReason.contains("MODEL_SERVICE"))
+        XCTAssertEqual(ServerStatusReport(outOfCredit, now: now).services.first?.detail, M.statusReasonSince(outOfCreditReason, since: moment, alerted: false))
 
         let back = try decodeStatus(#"{"live":true,"ready":true,"status":"healthy","dependencies":[{"name":"model-provider","required":false,"status":"healthy","reasonCode":null,"since":null,"alertedAt":null}],"deployment":null,"host":null,"disk":null,"generatedAt":"2026-11-30T05:00:00.000Z"}"#)
         let good = ServerStatusReport(back, now: now)

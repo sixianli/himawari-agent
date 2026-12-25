@@ -23,6 +23,7 @@ export interface PortableCounts {
   trackPoints: number;
   perceptionSettings: number;
   limitUsage: number;
+  healthFallbackDays: number;
   devicePolicies: number;
   deviceActions: number;
   consolidations: number;
@@ -73,6 +74,10 @@ export interface ExportScope {
 
 export interface PortableTextDependencies {
   readonly protector: PayloadProtectorPort;
+}
+
+export interface ExportTextDependencies {
+  readonly protector: Pick<PayloadProtectorPort, "unprotect">;
 }
 
 export const DATA_EXPORT_ERROR_CODES = Object.freeze({
