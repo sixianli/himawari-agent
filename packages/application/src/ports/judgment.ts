@@ -6,6 +6,7 @@ export const JUDGMENT_KINDS = Object.freeze([
   "taskBrief",
   "webRequest",
   "importDuplicate",
+  "standingRequest",
   "purchase",
   "runEnding",
   "runProof",

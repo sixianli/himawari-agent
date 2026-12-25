@@ -27,6 +27,7 @@ export * from "./site-post.js";
 export * from "./skill-trials.js";
 export * from "./skills.js";
 export * from "./subthreads.js";
+export * from "./tool-recovery.js";
 export * from "./tools.js";
 export * from "./trials.js";
 export * from "./trusted.js";

@@ -103,6 +103,15 @@ export function mailReadDescriptor(): RuntimeToolDescriptor {
   };
 }
 
+export function mailReadGaveOut(value: Readonly<Record<string, unknown>>): boolean {
+  const unavailable = value["unavailableAccounts"];
+  return (
+    value["status"] === "failed" ||
+    value["userMailbox"] === "failed" ||
+    (Array.isArray(unavailable) && unavailable.length > 0)
+  );
+}
+
 export class ProductionMailRead {
   readonly #reader: () => MailThreadReader | undefined;
   readonly #timeZone: OwnerTimeZoneReader;

@@ -1,23 +1,52 @@
 import Foundation
+import HimawariCore
 import Observation
 
 public struct AppConnection: Decodable, Sendable, Equatable, Identifiable {
+    public struct Logo: Decodable, Sendable, Equatable {
+        public let light: String?
+        public let dark: String?
+
+        public init(light: String?, dark: String? = nil) {
+            self.light = light
+            self.dark = dark
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            light = Self.picture(try container.decodeIfPresent(String.self, forKey: .light))
+            dark = Self.picture(try container.decodeIfPresent(String.self, forKey: .dark))
+        }
+
+        private static func picture(_ uri: String?) -> String? {
+            uri.flatMap { $0.hasPrefix("data:image/") ? $0 : nil }
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case light, dark
+        }
+    }
+
     public let name: String
     public let title: String
     public let status: String
     public let account: String?
     public let connectedAt: String?
     public let added: Bool
+    public let logo: Logo?
+    public let access: OwnerAccess?
 
     public var id: String { name }
 
-    public init(name: String, title: String, status: String, account: String?, connectedAt: String?, added: Bool = false) {
+    public init(name: String, title: String, status: String, account: String?, connectedAt: String?, added: Bool = false, logo: Logo? = nil, access: OwnerAccess? = nil) {
         self.name = name
         self.title = title
         self.status = status
         self.account = account
         self.connectedAt = connectedAt
         self.added = added
+        self.logo = logo
+        self.access = access
     }
 
     public init(from decoder: Decoder) throws {
@@ -28,10 +57,12 @@ public struct AppConnection: Decodable, Sendable, Equatable, Identifiable {
         account = try container.decodeIfPresent(String.self, forKey: .account)
         connectedAt = try container.decodeIfPresent(String.self, forKey: .connectedAt)
         added = try container.decodeIfPresent(Bool.self, forKey: .added) ?? false
+        logo = try container.decodeIfPresent(Logo.self, forKey: .mark)
+        access = OwnerAccess(granted: try container.decodeIfPresent([String].self, forKey: .access))
     }
 
     private enum CodingKeys: String, CodingKey {
-        case name, title, status, account, connectedAt, added
+        case name, title, status, account, connectedAt, added, mark, access
     }
 }
 
@@ -128,8 +159,7 @@ public final class ConnectionsStore {
             let connections: [AppConnection]
         }
         do {
-            let data = try await gateway.post(Self.listPath, body: [:])
-            connections = try JSONDecoder().decode(Listed.self, from: data).connections
+            connections = try await gateway.answer(Self.listPath, body: [:], as: Listed.self).connections
             phase = .loaded
         } catch {
             if phase != .loaded { phase = .unavailable }

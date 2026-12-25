@@ -13,7 +13,6 @@ struct MemoryImportPastePage: View {
         SettingsPage(title: M.importSource(.assistant)) {
             SettingsGroup(label: M.aiStep1) {
                 Text(M.aiPrompt)
-                    .hmType(DesignTokens.TypeScale.body)
                     .foregroundStyle(Color.hmText)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -23,9 +22,8 @@ struct MemoryImportPastePage: View {
             }
             SettingsGroup(label: M.aiStep2) {
                 TextEditor(text: $pasted)
-                    .hmType(DesignTokens.TypeScale.body)
                     .scrollContentBackground(.hidden)
-                    .frame(minHeight: DesignTokens.Size.emptyMinHeight)
+                    .fillsPage()
                     .accessibilityLabel(M.aiStep2)
             }
             Button {
@@ -33,10 +31,11 @@ struct MemoryImportPastePage: View {
                 openPreview()
                 Task { await store.paste(text, name: M.importSource(.assistant), reason: M.confirmImportPasted) }
             } label: {
-                Text(M.importPasted).frame(maxWidth: .infinity)
+                Text(M.importPasted)
             }
             .prominentButton(.bordered)
             .controlSize(.large)
+            .buttonSizing(.flexible)
             .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .outsideRowCard()
         }
@@ -85,16 +84,15 @@ struct MemoryImportPreviewPage: View {
         switch store.phase {
         case .idle, .reading, .importing:
             VStack(spacing: SL.groupGap) {
-                ProgressView()
+                LoadingState()
                 if store.phase == .reading {
                     Text(M.importReading)
-                        .hmType(DesignTokens.TypeScale.caption)
+                        .font(.footnote)
                         .foregroundStyle(Color.hmMuted)
                         .multilineTextAlignment(.center)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
-            .outsideRowCard()
+            .fillsPage()
         case .preview:
             SettingsGroup(label: M.importSummary(found: store.found, shown: store.items.count, on: store.chosen.count)) {
                 ForEach(store.items) { item in
@@ -102,9 +100,9 @@ struct MemoryImportPreviewPage: View {
                 }
             }
         case .done(let count):
-            EmptyStateView(Text(M.importDone(count))).frame(minHeight: DesignTokens.Size.emptyMinHeight)
+            EmptyStateView(Text(M.importDone(count))).fillsPage()
         case .problem(let problem):
-            EmptyStateView(Text(Self.message(problem))).frame(minHeight: DesignTokens.Size.emptyMinHeight)
+            EmptyStateView(Text(Self.message(problem))).fillsPage()
         }
     }
 
@@ -126,16 +124,16 @@ struct ImportItemRow: View {
     var body: some View {
         Button(action: toggle) {
             HStack(alignment: .top, spacing: SL.rowGap) {
-                    VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                        Text(item.text).hmType(SL.rowValue).foregroundStyle(item.selectable ? Color.hmText : Color.hmMuted)
-                        Text(item.from).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
-                        if let flag = item.flag.flatMap(M.importFlag) {
-                            Text(flag).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
-                        }
+                VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                    Text(item.text).foregroundStyle(item.selectable ? Color.hmText : Color.hmMuted)
+                    Text(item.from).font(.footnote).foregroundStyle(Color.hmMuted)
+                    if let flag = item.flag.flatMap(M.importFlag) {
+                        Text(flag).font(.footnote).foregroundStyle(Color.hmMuted)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    RowIcon(.check)
-                        .opacity(item.checked && item.selectable ? 1 : 0)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                RowIcon(.check)
+                    .opacity(item.checked && item.selectable ? 1 : 0)
             }
             .contentShape(Rectangle())
         }

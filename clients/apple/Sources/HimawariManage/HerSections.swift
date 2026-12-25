@@ -5,9 +5,10 @@ import SwiftUI
 
 public enum HerSection: String, CaseIterable, Hashable, Sendable {
     case approvals
+    case memory
+    case timers
     case personalization
     case notifications
-    case timers
     case passwords
     case noMoreAsking
     case doneActions
@@ -17,6 +18,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
     var entry: HerEntry? {
         switch self {
         case .approvals: nil
+        case .memory: .memory
         case .personalization: .personalization
         case .notifications: .notifications
         case .timers: .timers
@@ -99,7 +101,7 @@ public final class HerWorkspace {
 
     public func isAvailable(_ section: HerSection, actions: DeviceActionsModel?) -> Bool {
         switch section {
-        case .personalization, .noMoreAsking, .about: true
+        case .memory, .personalization, .noMoreAsking, .about: true
         case .approvals: actions != nil
         case .notifications: quietHours.hours != nil
         case .timers: timers.phase != .unsupported
@@ -142,7 +144,7 @@ public struct HerSectionView: View {
     private let unsentMessages: () -> Int?
     private let messageOpener: DeveloperMessageOpener?
     private let memoryOpening: MemoryRootView.Opening?
-    @State private var path: [HerPage.Page]
+    @State private var path: [HerPage.Page] = []
 
     public init(
         section: HerSection,
@@ -158,8 +160,7 @@ public struct HerSectionView: View {
         opensSkill: String? = nil
     ) {
         let opened: [HerPage.Page] =
-            if opensMemoryBatch != nil { [.memory] }
-            else if opensModels { [.model] }
+            if opensModels { [.model] }
             else if let opensSkill { [.skills, .skill(opensSkill)] }
             else { [] }
         _path = State(initialValue: opened)
@@ -185,6 +186,15 @@ public struct HerSectionView: View {
         .environment(\.herInSidebar, true)
     }
 
+    private var memoryPage: some View {
+        MemoryRootView(
+            store: workspace.memory,
+            opening: memoryOpening,
+            rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
+            talk: talk
+        )
+    }
+
     @ViewBuilder
     private var root: some View {
         switch section {
@@ -193,6 +203,8 @@ public struct HerSectionView: View {
                 ApprovalsView(model: actions, openThread: { _ in openChat() }, close: openChat)
                     .environment(\.heldFileStore, workspace.files)
             }
+        case .memory:
+            memoryPage
         case .personalization:
             PersonalizationPage(personal: workspace.personal, skills: workspace.skills)
         case .notifications:
@@ -204,11 +216,11 @@ public struct HerSectionView: View {
             VaultRootView(api: workspace.api, confirmKey: workspace.confirmKey, close: openChat)
             #endif
         case .noMoreAsking:
-            HerAllowancesPage(memory: workspace.memory, back: openChat)
+            HerAllowancesPage(memory: workspace.memory, waiting: workspace.doneActions)
         case .doneActions:
             DoneActionsPage(store: workspace.doneActions, files: workspace.files)
         case .about:
-            AboutPage(server: workspace.server, status: workspace.serverStatus, showsChangelog: true, back: openChat)
+            AboutPage(server: workspace.server, status: workspace.serverStatus)
         case .developer:
             DeveloperPage(
                 store: workspace.developer,
@@ -240,12 +252,7 @@ public struct HerSectionView: View {
         case .chatText:
             ChatTextPage()
         case .memory:
-            MemoryRootView(
-                store: workspace.memory,
-                opening: memoryOpening,
-                rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
-                talk: talk
-            )
+            memoryPage
         case .agent(let id):
             AgentPage(store: workspace.agents, agentId: id) { path.leave(page) }
         case .waitingAgent(let agent):
@@ -268,6 +275,8 @@ public struct HerSectionView: View {
             AppConnectionPage(store: workspace.connections, name: name) { path.leave(page) }
         case .timers:
             TimersPage(store: workspace.timers)
+        case .allowance(let id):
+            AllowancePage(memory: workspace.memory, allowanceId: id) { path.leave(page) }
         case .notifications:
             NotificationsPage(store: workspace.quietHours) { path.leave(page) }
         case .timer(let id):
@@ -286,6 +295,8 @@ public struct HerSectionView: View {
             MemoryBackgroundPage(store: workspace.serverStatus) { path.leave(page) }
         case .changelog:
             ChangelogPage()
+        case .licenses:
+            LicensesPage()
         case .developerScreen(let route):
             DeveloperPage(store: workspace.developer, route: route, messageOpener: messageOpener) { path.append(.developerScreen($0)) }
         default:

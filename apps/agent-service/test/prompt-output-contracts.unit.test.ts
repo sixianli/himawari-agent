@@ -3,6 +3,7 @@ import { fixedTimeZone } from "@himawari-agent/application";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
+import { parseFileLabels } from "../src/production-file-labels.js";
 import * as capture from "../src/production-memory-candidates.js";
 import * as cascade from "../src/production-memory-cascade.js";
 import * as classification from "../src/production-memory-classification.js";
@@ -51,7 +52,7 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseLeakVerdict: application.parseLeakVerdict,
   parsePrereview: application.parsePrereview,
   parsePerceptionExtraction: application.parsePerceptionExtraction,
-  parseRuleReviewAnswer: application.parseRuleReviewAnswer,
+  parseFileLabels,
   parsePhoneDraft: application.parsePhoneDraft,
 };
 
@@ -84,6 +85,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.purchase-terms-question",
         "authorization.purchase-total-question",
         "authorization.signed-in-site-question",
+        "authorization.standing-request-question",
         "authorization.submission-plain-question",
         "authorization.submission-ready-question",
         "authorization.submission-same-question",
@@ -98,10 +100,10 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
+        "files.labels",
         "judgment.one-of-several",
         "memory.cascade",
         "memory.cascade.imported",
-        "memory.cascade.rules",
         "perception.extract",
         "memory.classification",
         "memory.confirmation-judge",
@@ -113,12 +115,21 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "phone.facts-question",
         "phone.talk-rules",
         "review.prereview",
-        "rule.review",
         "run-ending.proof-question",
         "run-ending.question",
         "voice.sight-question",
       ].sort(),
     );
+  });
+
+  it("file labels: accepts the example JSON the prompt shows, keeps only files it was asked about, and rejects plain text", () => {
+    const example = catalog.FILE_LABELS.text.match(/(\{"files":\[\{.*?\}\]\})/u)?.[1];
+    expect(example).toBeDefined();
+    expect([...parseFileLabels(`\`\`\`json\n${example}\n\`\`\``, ["..."])]).toEqual([
+      ["...", { title: "...", role: "result" }],
+    ]);
+    expect(() => parseFileLabels(example ?? "", ["other"])).toThrow("FILE_LABELS_RESPONSE_INVALID");
+    expect(() => parseFileLabels("都是成品。", ["..."])).toThrow("FILE_LABELS_RESPONSE_INVALID");
   });
 
   it("dream: accepts the example JSON the prompt shows, also inside a Markdown fence, and rejects plain text", () => {
@@ -188,55 +199,6 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         ...sets,
       }),
     ).toMatchObject({ changes: [{ number: 9, action: "stale" }], invalid: 5 });
-  });
-
-  it("[ADR-0318-rules] cascade: reads the rule items the rules section shows, only for rules it was given, once each", () => {
-    const shown = catalog.MEMORY_CASCADE_RULES.text.match(
-      /(\{"rule":"R1".*?\}) 或 (\{"rule":"R2".*?\})。/u,
-    );
-    expect(shown).not.toBeNull();
-    const update = {
-      rule: "R1",
-      action: "update",
-      type: "mail_must_notify",
-      params: { senderDomains: ["new.example"] },
-      summary: "新公司的来信要提醒我",
-    };
-    const parsed = cascade.parseCascade({
-      output: JSON.stringify({
-        changes: [
-          update,
-          JSON.parse(shown?.[2] ?? "{}"),
-          { rule: "R3", action: "unsure" },
-          { rule: "R1", action: "unsure" },
-          { rule: "R2", action: "stale" },
-        ],
-      }),
-      derived: new Set(),
-      related: new Set(),
-      rules: new Set(["R1", "R2"]),
-      restore: (text) => text.replace("new.example", "tokyo.example"),
-    });
-    expect(parsed.rules).toEqual([
-      {
-        action: "update",
-        rule: "R1",
-        proposal: {
-          type: "mail_must_notify",
-          params: { senderDomains: ["tokyo.example"] },
-          summary: "新公司的来信要提醒我",
-        },
-      },
-      { action: "unsure", rule: "R2" },
-    ]);
-    expect(parsed.invalid).toBe(3);
-    expect(
-      cascade.parseCascade({
-        output: JSON.stringify({ changes: [update] }),
-        derived: new Set(),
-        related: new Set(),
-      }),
-    ).toMatchObject({ rules: [], invalid: 1 });
   });
 
   it("memory capture: accepts the JSON the prompt asks for, also inside a Markdown fence", () => {

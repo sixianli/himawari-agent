@@ -95,6 +95,7 @@
 "chat.option.unreachable" = "Himawari につながりません。つながったらもう一度押してください";
 "chat.option.outdated" = "この選択肢は期限切れです。そのまま入力して伝えてください";
 "chat.option.failed" = "できませんでした。もう一度押してください";
+"chat.openCode" = "開いて見る";
 "chat.copyCode" = "コードをコピー";
 "chat.menu.reply" = "返信";
 "chat.menu.copy" = "コピー";
@@ -194,8 +195,6 @@
 "tasks.step.running" = "実行中";
 "tasks.step.done" = "完了";
 "tasks.step.took" = "所要 %@";
-"tasks.step.more" = "すべて表示";
-"tasks.step.less" = "閉じる";
 "chat.memory.cascade.changed" = "ついでに記憶を %d 件直しました";
 "chat.memory.cascade.unsure" = "%d 件は迷っています";
 "chat.memory.cascade.unsureOnly" = "直すか迷っている記憶が %d 件あります";

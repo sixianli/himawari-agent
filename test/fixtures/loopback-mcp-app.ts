@@ -17,6 +17,13 @@ export function loopbackMcpApp(
     readonly registration?: LoopbackRegistration;
     readonly signIn?: boolean;
     readonly title?: string;
+    readonly icons?: readonly {
+      src: string;
+      mimeType?: string;
+      sizes?: string[];
+      theme?: "light" | "dark";
+    }[];
+    readonly readOnly?: boolean;
   } = {},
 ) {
   const registration = options.registration ?? "preregistered";
@@ -41,6 +48,7 @@ export function loopbackMcpApp(
       name: "loopback-github",
       version: "1.0.0",
       ...(options.title === undefined ? {} : { title: options.title }),
+      ...(options.icons === undefined ? {} : { icons: [...options.icons] }),
     });
     server.registerTool(
       "get_me",
@@ -50,13 +58,14 @@ export function loopbackMcpApp(
         return { content: [{ type: "text", text: "andy" }] };
       },
     );
+    if (options.readOnly) return server;
     server.registerTool(
       "create_issue",
       {
         description: "Open an issue",
         inputSchema: fromJsonSchema<{ title: string }>({
           type: "object",
-          properties: { title: { type: "string" } },
+          properties: { title: { type: "string", title: "Issue title" } },
           required: ["title"],
         }),
         annotations: { readOnlyHint: false },

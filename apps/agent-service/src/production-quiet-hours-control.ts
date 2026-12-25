@@ -9,7 +9,7 @@ import type {
   GatewayV2Query,
   GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
-import { OwnerRuleError, type ProductionOwnerRuleWriter } from "./production-owner-rules.js";
+import { type ProductionQuietHours, QuietHoursError } from "./production-quiet-hours.js";
 
 export const PRODUCTION_QUIET_HOURS_OPERATIONS = Object.freeze([
   "quiet_hours.read",
@@ -18,7 +18,7 @@ export const PRODUCTION_QUIET_HOURS_OPERATIONS = Object.freeze([
 
 export interface ProductionQuietHoursControlOptions {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
-  readonly rules: Pick<ProductionOwnerRuleWriter, "quietHours" | "setQuietHours">;
+  readonly quietHours: Pick<ProductionQuietHours, "read" | "set">;
   readonly clock: ClockPort;
 }
 
@@ -31,7 +31,8 @@ export class ProductionQuietHoursControl {
 
   async query(query: GatewayV2Query): Promise<GatewayV2Snapshot> {
     if (query.type !== "quiet_hours.read") throw new Error("QUIET_HOURS_OPERATION_NOT_INSTALLED");
-    const state = await this.#options.rules.quietHours();
+    const state = await this.#options.quietHours.read();
+    const [period] = state.sameEveryDay ? state.periods : [];
     return {
       ...query,
       kind: "snapshot",
@@ -39,10 +40,11 @@ export class ProductionQuietHoursControl {
       actor: { actorType: "system", actorId: "agent-service" },
       payload: {
         version: state.version,
-        editable: state.editable,
+        editable: state.sameEveryDay,
         enabled: state.enabled,
-        start: state.start,
-        end: state.end,
+        start: period?.start ?? null,
+        end: period?.end ?? null,
+        periods: state.periods.map(({ days, start, end }) => ({ days: [...days], start, end })),
         classes: [...state.classes],
         rules: state.rules.map(({ ruleId, summary }) => ({ ruleId, summary })),
       },
@@ -62,12 +64,12 @@ export class ProductionQuietHoursControl {
       );
     if (command.type !== "quiet_hours.set") throw new Error("QUIET_HOURS_OPERATION_NOT_INSTALLED");
     try {
-      const state = await this.#options.rules.setQuietHours(command.payload);
+      const state = await this.#options.quietHours.set(command.payload);
       return { resultRef: `quiet-hours:${state.version}`, replayed: false };
     } catch (error) {
-      if (error instanceof OwnerRuleError)
+      if (error instanceof QuietHoursError)
         throw new ApplicationPortError(
-          error.code === "RULE_CONFLICT"
+          error.code === "QUIET_HOURS_CHANGED"
             ? PORT_ERROR_CODES.CONFLICT
             : PORT_ERROR_CODES.INVALID_OPERATION,
           error.code,

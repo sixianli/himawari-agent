@@ -207,7 +207,7 @@ describe("home feed count", () => {
           },
         },
         {
-          name: "rules",
+          name: "reminders",
           awaitsOwner: true,
           read: async () => ({ items: [], unread: 0, incomplete: true }),
         },
@@ -215,7 +215,7 @@ describe("home feed count", () => {
       DEFAULT_HOME_FEED,
       failures,
     ).read({ locale: "en" });
-    expect(read.incompleteSources).toEqual(["approvals", "rules"]);
+    expect(read.incompleteSources).toEqual(["approvals", "reminders"]);
     expect(read.items).toHaveLength(2);
     expect(failures).toEqual(["approvals"]);
   });

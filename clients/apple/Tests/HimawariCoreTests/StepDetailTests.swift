@@ -53,16 +53,20 @@ import Testing
         #expect(steps.last?.imageSequence == nil)
     }
 
-    @Test func theInputIsShownAsReadableFieldsNotRawJSON() {
-        let fields = StepInputField.fields(of: #"{"url":"https://nhk.or.jp","query":"  东京  ","pages":["a","b"],"limit":5,"empty":""}"#)
-        #expect(fields == [
-            StepInputField(key: "limit", value: "5"),
-            StepInputField(key: "pages", value: "a\nb"),
-            StepInputField(key: "query", value: "东京"),
-            StepInputField(key: "url", value: "https://nhk.or.jp"),
-        ])
-        #expect(StepInputField.fields(of: "not json").isEmpty)
-        #expect(StepInputField.fields(of: nil).isEmpty)
+    @Test func aStepKeepsTheNamesOfWhatWentInApartFromTheNamesOfWhatCameBack() throws {
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        let went = [JSONField(key: "url", label: "网址")]
+        let came = [JSONField(key: "markdown", label: "正文"), JSONField(key: "url", label: "网址", role: .origin)]
+        let step = try #require(ProcessStep.all(in: [
+            ExecutionRecord(id: "a", sequence: 1, itemId: "call-1", kind: .tool, phase: .updated, name: "web_fetch", occurredAt: at, input: #"{"url":"https://nhk.or.jp"}"#, fields: went),
+            ExecutionRecord(id: "b", sequence: 2, itemId: "call-1", kind: .tool, phase: .completed, name: "web_fetch", occurredAt: at, output: #"{"url":"https://nhk.or.jp","markdown":"晴"}"#, fields: came),
+            ExecutionRecord(id: "c", sequence: 3, itemId: "call-1", kind: .tool, phase: .completed, name: "web_fetch", occurredAt: at, fields: []),
+        ]).first)
+        #expect(step.inputFields == went)
+        #expect(step.outputFields == came)
+        #expect(JSONReading.of(try #require(step.input), fields: step.inputFields)?.content.map(\.name) == [.label("网址")])
+        let older = try #require(ProcessStep.all(in: [ExecutionRecord(id: "a", sequence: 1, itemId: "call-1", kind: .tool, phase: .updated, name: "web_fetch", occurredAt: at, input: "{}")]).first)
+        #expect(older.inputFields.isEmpty)
     }
 }
 

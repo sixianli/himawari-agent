@@ -446,7 +446,7 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       ({ action }) => action === "created",
     );
     const undone = await world.undo(batchId);
-    expect(undone).toEqual({ undone: 3, skipped: [], rulesUndone: 0, skippedRules: [] });
+    expect(undone).toEqual({ undone: 3, skipped: [] });
     expect((await world.textOf(world.osaka.number)).text).toBe("主人住在大阪");
     expect((await world.textOf(world.coffeeAgain.number)).record?.status).toBe("active");
     expect((await world.state.read(created?.memoryId as never))?.status).toBe("trashed");
