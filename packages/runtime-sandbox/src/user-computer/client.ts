@@ -100,6 +100,7 @@ export {
   type UserComputerExecResult,
   type UserComputerKind,
   type UserComputerLiveInput,
+  type UserComputerLiveOpening,
   type UserComputerProjectName,
   type UserComputerProjects,
   type UserComputerRoom,
@@ -517,6 +518,7 @@ export class UserComputerClient
     review: EgressReview,
     stopped: AbortSignal,
     githubAccess: GithubAccessOf = async () => null,
+    connected: () => void = () => undefined,
   ): void {
     if (stopped.aborted) return;
     const socket = createConnection(this.socketPath);
@@ -529,13 +531,14 @@ export class UserComputerClient
       stopped.removeEventListener("abort", stop);
       if (stopped.aborted) return;
       setTimeout(
-        () => this.reviewEgress(ownerId, review, stopped, githubAccess),
+        () => this.reviewEgress(ownerId, review, stopped, githubAccess, connected),
         REVIEW_RECONNECT_MS,
       ).unref();
     });
     socket.once("connect", () => {
       const request: EgressReviewRequest = { method: "review-egress", params: { ownerId } };
       socket.write(`${JSON.stringify(request)}\n`);
+      connected();
     });
     eachLine(socket, (line) => {
       const question = JSON.parse(line) as EgressReviewQuestion;

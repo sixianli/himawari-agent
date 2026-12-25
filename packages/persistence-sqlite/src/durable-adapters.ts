@@ -86,6 +86,7 @@ import type {
   SensitiveInterceptionStorePort,
   SessionDeletionStatePort,
   SessionDeviceStatePort,
+  SkillTrialStorePort,
   SubthreadStorePort,
   ThreadArtifactStorePort,
   ThreadPromptBundleStorePort,
@@ -1058,11 +1059,15 @@ export class SqliteDurableAdapters {
     return Object.freeze<ExternalMemoryProposalStorePort>({
       submit: (input) => this.context.write("externalMemoryProposal.submit", input),
       read: (input) => this.context.read("externalMemoryProposal.read", input),
+      readMany: (input) => this.context.read("externalMemoryProposal.readMany", input),
+      listWaiting: (input) => this.context.read("externalMemoryProposal.listWaiting", input),
       listPending: (input) => this.context.read("externalMemoryProposal.listPending", input),
       decide: (input) => this.context.write("externalMemoryProposal.decide", input),
       listBatch: (input) => this.context.read("externalMemoryProposal.listBatch", input),
       listBatches: (input) => this.context.read("externalMemoryProposal.listBatches", input),
-      reopenBatch: (input) => this.context.write("externalMemoryProposal.reopenBatch", input),
+      countSaved: (input) => this.context.read("externalMemoryProposal.countSaved", input),
+      listSaved: (input) => this.context.read("externalMemoryProposal.listSaved", input),
+      undoBatch: (input) => this.context.write("externalMemoryProposal.undoBatch", input),
       dropDiscardedText: (input) =>
         this.context.write("externalMemoryProposal.dropDiscardedText", input),
     });
@@ -1076,7 +1081,6 @@ export class SqliteDurableAdapters {
       replacedMemory: (input) => this.context.read("mcpMemorySync.replacedMemory", input),
       overview: (input) => this.context.read("mcpMemorySync.overview", input),
       decideProject: (input) => this.context.write("mcpMemorySync.decideProject", input),
-      decideNote: (input) => this.context.write("mcpMemorySync.decideNote", input),
       resolveAttention: (input) => this.context.write("mcpMemorySync.resolveAttention", input),
     });
   }
@@ -1241,6 +1245,18 @@ export class SqliteDurableAdapters {
     });
   }
 
+  skillTrials(): SkillTrialStorePort {
+    return Object.freeze<SkillTrialStorePort>({
+      open: (input) => this.context.write("skillTrial.open", input),
+      read: (input) => this.context.read("skillTrial.read", input),
+      list: (input) => this.context.read("skillTrial.list", input),
+      grades: (input) => this.context.read("skillTrial.grades", input),
+      grade: (input) => this.context.write("skillTrial.grade", input),
+      settle: (input) => this.context.write("skillTrial.settle", input),
+      spentMicros: (input) => this.context.read("skillTrial.spentMicros", input),
+    });
+  }
+
   ownerSkills(): OwnerSkillStorePort {
     return Object.freeze<OwnerSkillStorePort>({
       list: (input) => this.context.read("ownerSkill.list", input),
@@ -1353,8 +1369,9 @@ export class SqliteDurableAdapters {
       releaseUnsaid: (input) => this.context.write("owed.releaseUnsaid", input),
       chose: (input) => this.context.write("owed.chose", input),
       markSeen: (input) => this.context.write("owed.markSeen", input),
+      spokeBeforeKeeping: (input) => this.context.read("owed.spokeBeforeKeeping", input),
       readReview: (input) => this.context.read("owed.readReview", input),
-      noteReviewed: (input) => this.context.write("owed.noteReviewed", input),
+      settleReview: (input) => this.context.write("owed.settleReview", input),
     });
   }
 
@@ -1640,6 +1657,7 @@ export class SqliteDurableAdapters {
       record: (input) => this.context.write("modelUsage.record", input),
       isFollowUpTurn: (input) => this.context.read("modelUsage.isFollowUpTurn", input),
       toolUsageStats: (input) => this.context.read("modelUsage.toolUsageStats", input),
+      toolAppendOutcomes: (input) => this.context.read("modelUsage.toolAppendOutcomes", input),
       toolsCalledSinceEarlierCompaction: (input) =>
         this.context.read("modelUsage.toolsCalledSinceEarlierCompaction", input),
     });

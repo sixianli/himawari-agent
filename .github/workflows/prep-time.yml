@@ -8,6 +8,7 @@ permissions:
 concurrency:
   group: production-ops
   cancel-in-progress: false
+  queue: max
 defaults:
   run:
     shell: bash

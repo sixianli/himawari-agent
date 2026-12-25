@@ -17,6 +17,7 @@ verified_at: "1f73e976913bbac15088d045988be291fd60d8dd"
 
 - [背景](#context)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [业界做法](#industry)
 - [后果](#consequences)
@@ -35,11 +36,22 @@ verified_at: "1f73e976913bbac15088d045988be291fd60d8dd"
 ## 决定
 
 1. 新增三个模型工具，追加在工具定义列表的最末尾：`reminder_create`（事项、主人当地时间、是否每年）、`reminder_list`（列出还没到点的提醒）、`reminder_cancel`。工具描述里不放任何随轮变化的值；当前时间和时区继续只出现在最后一条消息里（[ADR 0149](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0149-append-only-model-requests.md)）。
-2. 一个共用的写入类 `ProductionReminderWriter`（`apps/agent-service/src/production-reminder-writer.ts`）：一条 commitment 记忆加一条提醒，沿用「一条记忆至多一条提醒」，不新增表。时间解析复用自动记忆提取已有的 `reminderSchedule`，按主人配置的时区解释；已过去、超过两年的时间，以及含机密或证件号的文字，都拒绝，并把原因返回给模型，要求它如实告诉主人。
+2. 一个共用的写入类 `ProductionReminderWriter`（`apps/agent-service/src/production-reminder-writer.ts`）：一条 commitment 记忆加一条提醒，沿用「一条记忆至多一条提醒」，不新增表。时间解析复用自动记忆提取已有的 `reminderSchedule`，按主人配置的时区解释；已过去、超过两年的时间，以及超过 500 字的事项，都拒绝，并把原因返回给模型，要求它如实告诉主人。当初还拒绝含证件号或密码的文字，[ADR 0305](0305-recognizing-and-masking-secrets.md) 和 [ADR 0331](0331-only-secrets-are-kept-from-the-model-and-the-other-levels-go.md) 改成存原文、只在发给模型时遮住密码和密钥。
 3. 提醒页的「新建提醒」走新命令 `memory.reminder.create`，同一个写入类。设提醒只有对话和提醒页这两个入口，记忆页的「手动添加一条」不加时间字段。
 4. 权限：只写主人自己的提醒，随时可取消，不弹批准卡（依据：用户主权、边界与可逆性）。
 
 [返回阅读导航](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/memory-page-and-rules.test.ts`「sets, lists and cancels reminders from the conversation tool and the reminders page through one writer」 | |
+| 2 | 已做 | `test/integration/memory-page-and-rules.test.ts`「sets, lists and cancels reminders from the conversation tool and the reminders page through one writer」 | |
+| 3 | 已做 | `test/integration/memory-page-and-rules.test.ts`「sets, lists and cancels reminders from the conversation tool and the reminders page through one writer」 | |
+| 4 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0257] sets the reminder without a card after outside content when the owner's own words clearly asked for it, and records what was checked」 | |
 
 <a id="options"></a>
 

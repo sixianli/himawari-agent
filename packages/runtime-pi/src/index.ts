@@ -2,9 +2,11 @@ export {
   type CacheKeepaliveSnapshot,
   cacheKeepaliveDelayMs,
   cacheKeepaliveLateAfterMs,
+  parseCacheKeepaliveRequest,
 } from "./cache-keepalive.js";
 export { type ShrunkChatImage, shrinkChatImage } from "./chat-image.js";
 export {
+  aheadCompactionTokens,
   approximateTokens,
   compactionTriggerTokens,
   idleCompactionTokens,
@@ -44,7 +46,6 @@ export {
   truncationMetadata,
 } from "./model-output-budget.js";
 export { getPiModelPresentation, leastThinkingLevel } from "./model-presentation.js";
-export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
 export { type JudgmentUsage, PiJudge, type PiJudgeOptions } from "./pi-judge.js";
 export {
   type PiModelPayloadBoundary,
@@ -61,6 +62,7 @@ export {
   type CacheWarmOutcome,
   type IdleCompactionInput,
   type IdleCompactionOutcome,
+  type ModelFailureCode,
   type ModelResponse,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
@@ -79,7 +81,7 @@ export {
   PiPictureGlance,
   type PiPictureGlanceOptions,
 } from "./picture-glance.js";
-export { preparePiFileMutation } from "./prepare-file-mutation.js";
+export { refusedWithoutReason } from "./provider-refusal.js";
 export {
   answeredPricing,
   type ProviderResponse,

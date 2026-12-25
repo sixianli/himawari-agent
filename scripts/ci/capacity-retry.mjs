@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { isCapacityCancel } from "../check-incident-runs.mjs";
-import { isNightly } from "./main-green.mjs";
 
 export const SUITE_WORKFLOW = "main-iphone.yml";
 export const MAC_RELEASE_WORKFLOW = "mac-release.yml";
@@ -106,8 +105,7 @@ async function laterRuns({ workflow, run, seen }) {
 async function supersededBy({ repo, workflow, run, api, seen }) {
   const later = await laterRuns({ workflow, run, seen });
   const turnJob = TURN_JOBS[workflow];
-  if (!turnJob)
-    return later.find((other) => other.event === run.event && isNightly(other) === isNightly(run));
+  if (!turnJob) return later.find((other) => other.event === run.event);
   for (const other of later)
     if (await tookTheTurn({ repo, runId: other.id, api, turnJob })) return other;
   return undefined;

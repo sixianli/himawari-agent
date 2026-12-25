@@ -282,11 +282,28 @@ export class SqliteOwnerSkillOperations {
         contentRef,
         evidenceRef,
       ]);
+      const named = [input.ownerId, input.agentId, current.name];
+      const tried = this.database
+        .prepare(
+          `WITH tried AS (
+             SELECT * FROM skill_trials WHERE owner_id = ? AND agent_id = ? AND name = ?
+           )
+           SELECT content_ref AS ref FROM tried UNION SELECT plan_ref FROM tried
+           UNION SELECT evidence_ref FROM tried
+           UNION SELECT result_ref FROM tried WHERE result_ref IS NOT NULL
+           UNION SELECT grade_ref FROM skill_trial_grades
+             WHERE trial_id IN (SELECT id FROM tried)`,
+        )
+        .pluck()
+        .all(...named) as string[];
+      this.database
+        .prepare("DELETE FROM skill_trials WHERE owner_id = ? AND agent_id = ? AND name = ?")
+        .run(...named);
       this.database.prepare("DELETE FROM owner_skills WHERE id = ?").run(input.id);
       const drop = this.database.prepare(
         "DELETE FROM payloads WHERE ref = ? AND owner_id = ? AND agent_id = ?",
       );
-      for (const ref of new Set(refs)) drop.run(ref, input.ownerId, input.agentId);
+      for (const ref of new Set([...refs, ...tried])) drop.run(ref, input.ownerId, input.agentId);
       this.database
         .prepare("DELETE FROM skill_reads WHERE owner_id = ? AND agent_id = ? AND name = ?")
         .run(input.ownerId, input.agentId, current.name);

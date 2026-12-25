@@ -62,7 +62,6 @@ import {
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
-  ActionHoldHub,
   BrowserTextPayloadReader,
   buildHttpGatewayServer,
   DeviceActionHub,
@@ -84,6 +83,7 @@ import {
   type PerceptionLimitWarning,
   PerceptionService,
   ScopedThreadSearchTokenizer,
+  ThreadSignalHub,
   writeSetupCode,
 } from "@himawari-agent/platform-node";
 import {
@@ -102,6 +102,7 @@ import {
   type ModelProbe,
 } from "../../apps/agent-service/src/model-availability.ts";
 import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.ts";
+import { leftHandOvers } from "../../apps/agent-service/src/production-browser-hand-overs.js";
 import {
   deviceBrowser,
   deviceBrowserLive,
@@ -113,6 +114,7 @@ import {
   deviceChatModels,
 } from "../../apps/agent-service/src/production-device-chat-models.ts";
 import { ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
+import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import {
   ProductionHttpPayloadAdmission,
   ProductionThreadGatewayAccessPolicy,
@@ -202,7 +204,7 @@ export interface Harness {
   };
   readonly vault: VaultService;
   readonly vaultNotified: string[];
-  readonly holds: ActionHoldHub;
+  readonly threadSignals: ThreadSignalHub;
   readonly modelAvailability: ModelAvailability | undefined;
 }
 
@@ -239,6 +241,9 @@ export async function harness(
       readonly repository: SqliteProductStateRepository;
     }) => ThreadMessageFilesPort;
     readonly cancelRun?: ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]["cancelRun"];
+    readonly onApprovalResolved?: Parameters<
+      typeof createProductionApprovalGateway
+    >[0]["onApprovalResolved"];
     readonly backgroundWork?: (input: {
       readonly repository: SqliteProductStateRepository;
       readonly protector: PayloadProtectorPort;
@@ -270,12 +275,13 @@ export async function harness(
       readonly now: () => Date;
     }) => DeviceChatFiles;
     readonly browserComputers?: Parameters<typeof deviceBrowserLive>[0]["computers"];
+    readonly browserOpeningAgain?: Parameters<typeof deviceBrowserLive>[0]["openingAgain"];
     readonly browserControl?: Parameters<typeof deviceBrowserLive>[0]["control"];
     readonly browserShownSession?: Parameters<typeof deviceBrowserLive>[0]["shownSession"];
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
     readonly program?: (repository: SqliteProductStateRepository) => DeviceProgramPort;
-    readonly browserOwnerOnMac?: () => boolean;
+    readonly browserOnMac?: Parameters<typeof deviceBrowserLive>[0]["onMac"];
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
@@ -499,10 +505,17 @@ export async function harness(
     })(),
   });
   const threadAccess = new ProductionThreadGatewayAccessPolicy({ ownerId, agentId, sessions });
+  const listApprovals = () =>
+    repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" });
+  const waiting = new ProductionWaitingControl({
+    configuration: { ownerId, agentId },
+    listApprovals,
+    clock,
+  });
   const home = new ProductionHomeControl({
     settings: DEFAULT_HOME_FEED,
-    listApprovals: () =>
-      repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" }),
+    listApprovals,
+    waitingCount: () => waiting.count(),
     runThread: async () => null,
     threadTitle: async () => null,
     clock,
@@ -510,10 +523,12 @@ export async function harness(
   });
   const approvalResolved: { current: (() => Promise<void>) | undefined } = { current: undefined };
   const gatewayV2 = createProductionApprovalGateway({
-    onApprovalResolved: async () => {
+    onApprovalResolved: async (approval) => {
+      await options.onApprovalResolved?.(approval);
       await approvalResolved.current?.();
     },
     homeControl: home,
+    waitingControl: waiting,
     configuration: { ownerId, agentId },
     repository,
     access: threadAccess,
@@ -611,7 +626,7 @@ export async function harness(
   });
   await perception.prepareDirectories();
   const hub = new DeviceActionHub();
-  const holds = new ActionHoldHub();
+  const threadSignals = new ThreadSignalHub();
   const notifications = {
     hub: new DeviceNotificationHub(),
     presence: new DevicePresence(),
@@ -737,8 +752,18 @@ export async function harness(
               agentId,
               threads: execution,
               computers: options.browserComputers,
+              leftHandOvers: leftHandOvers({
+                ownerId,
+                agentId,
+                store: repository.authorizationStore(),
+              }),
+              openingAgain:
+                options.browserOpeningAgain ??
+                (async () => {
+                  throw new Error("BROWSER_OPENING_AGAIN_NOT_CONFIGURED");
+                }),
               control: options.browserControl ?? { limitMs: 600_000, warnMs: 60_000 },
-              ...(options.browserOwnerOnMac ? { ownerOnMac: options.browserOwnerOnMac } : {}),
+              ...(options.browserOnMac ? { onMac: options.browserOnMac } : {}),
               ...(options.browserShownSession ? { shownSession: options.browserShownSession } : {}),
             }),
           }
@@ -825,7 +850,7 @@ export async function harness(
           scope.ownerId === ownerId && scope.agentId === agentId ? actions.service : undefined,
         hub,
       },
-      holds,
+      threadSignals,
       ...(options.withoutNotifications
         ? {}
         : {
@@ -949,7 +974,7 @@ export async function harness(
     vault,
     vaultNotified,
     notifications,
-    holds,
+    threadSignals,
     readText: async (contentRef) => {
       const payload = await repository.payloadStore(ownerId, agentId).get(contentRef);
       if (!payload) return undefined;

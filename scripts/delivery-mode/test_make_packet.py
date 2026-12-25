@@ -173,7 +173,6 @@ class HandoverScriptTest(RenderedPacket):
             (1, 100, self.supervisor('pair.next_started', requestId='r1', generation='new', current='old')),
             (2, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'standby'}),
             (2, 102, {'component': 'agent-service', 'event': 'sqlite.authority_renew'}),
-            (3, 202, {'component': 'agent-service', 'event': 'startup.step', 'step': 'sandbox-host-prepared'}),
             *extra,
         )
 
@@ -281,7 +280,7 @@ class HandoverScriptTest(RenderedPacket):
         self.assertEqual((view['ready'], view['failures'], view['backgroundFailures']), ({'agent', 'worker'}, [], [title]))
         with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*thread-title.failed'):
             self.takeover_wait((43, 202, title), connected, ready_at=50)
-        for event in ('service.failed', 'runtime.failed', 'authority.lost', 'sandbox_runtime.content_audit_failed'):
+        for event in ('service.failed', 'runtime.failed', 'authority.lost'):
             with self.assertRaisesRegex(RuntimeError, 'TAKEOVER_FAILED:.*' + event):
                 self.takeover_wait(connected, (45, 202, {'component': 'agent-service', 'event': event}), ready_at=50)
 
@@ -361,7 +360,6 @@ class HandoverScriptTest(RenderedPacket):
     def warm_fallback(self):
         return (
             (10, 302, {'component': 'agent-service', 'event': 'startup.step', 'step': 'standby'}),
-            (10, 302, {'component': 'agent-service', 'event': 'startup.step', 'step': 'sandbox-host-prepared'}),
             (11, 301, {'component': 'execution-worker', 'event': 'startup.step', 'step': 'qualified'}),
         )
 
@@ -552,7 +550,9 @@ class PacketScriptTest(RenderedPacket):
         runner = (packet / 'steps' / 'run-step.py').read_text()
         self.assertIn("'S6_COMPUTER_CHECK': [node, '--no-global-search-paths', str(stage / 'acceptance/S6-computer-check.mjs')]", runner)
         scripts = [path for path in packet.rglob('*') if path.is_file() and path.suffix in ('.sh', '.py', '.mjs')]
-        self.assertEqual([path.name for path in scripts if re.search('runtime-fingerprints|runtime-protection', path.read_text())], [])
+        self.assertEqual([path.name for path in scripts if 'runtime-fingerprints' in path.read_text()], [])
+        for removed in ('runtime-protection', 'HIMAWARI_RUNTIME_PROTECTION', 'capabilityDeployment', 'sandbox_execution_records'):
+            self.assertEqual([path.name for path in scripts if removed in path.read_text()], [], removed)
         unit = (packet / 'systemd' / 'himawari-prod.service.draft').read_text()
         self.assertNotIn('ExecStartPre', unit)
         self.assertNotIn('HIMAWARI_RUNTIME_PROTECTION_FILE', unit)
@@ -938,15 +938,6 @@ class TemplateTest(RenderedPacket):
             with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_HOST_UNKNOWN'):
                 packet_maker.load_instance('andy-production', 'root@host; rm -rf /')
 
-    def test_fd_pins_follow_the_target_architecture(self):
-        x64, arm = packet_maker.fd_parameters('x64'), packet_maker.fd_parameters('arm64')
-        self.assertEqual(x64, {key: TWELFTH[key] for key in ('FD_TRIPLE', 'FD_ARCHIVE_SHA256', 'FD_BINARY_SHA256')})
-        self.assertEqual(arm['FD_TRIPLE'], 'aarch64-unknown-linux-musl')
-        self.assertNotEqual(arm['FD_ARCHIVE_SHA256'], x64['FD_ARCHIVE_SHA256'])
-        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_FD_NOT_PINNED'):
-            packet_maker.fd_parameters('riscv64')
-
-
     def test_a_unit_written_by_first_install_is_recognized(self):
         prefix = '/opt/himawari/releases/2026-11-25-0a1b2c3d'
         facts = production_facts(
@@ -1172,12 +1163,6 @@ class DerivedExpectationsTest(RenderedPacket):
                 self.assertEqual(static_root_configuration(packet)(without_static_root), switched)
                 self.assert_maintenance_fixtures_pass(packet)
 
-    def test_the_new_configuration_drops_the_capability_manifest(self):
-        packet = self.render()
-        original = {**production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES']), 'capabilityDeployment': {'snapshotPath': '/x', 'sha256': 'a' * 64}}
-        self.assertNotIn('capabilityDeployment', static_root_configuration(packet)(original))
-        self.assert_maintenance_fixtures_pass(packet)
-
     def test_adr_0351_the_switch_moves_the_service_from_the_port_to_the_socket_the_door_forwards_to(self):
         socket_path = INSTANCE['door']['socket']
         packet = self.render(TARGET_HTTP_SOCKET_JSON=json.dumps(socket_path))
@@ -1232,7 +1217,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assert_maintenance_fixtures_pass(packet)
         self.assertNotIn('speech', static_root_configuration(self.render())(copy.deepcopy(original)))
 
-    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'navigationTimeoutMs': 60000, 'actionTimeoutMs': 5000, 'settleMs': 500, 'slowAfterMs': 8000, 'reopenAfterMs': 20000, 'giveUpAfterMs': 30000, 'handOver': {'waitSeconds': 600, 'controlSeconds': 600, 'warnSeconds': 60}}}
+    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'navigationTimeoutMs': 60000, 'actionTimeoutMs': 5000, 'settleMs': 500, 'slowAfterMs': 8000, 'reopenAfterMs': 20000, 'giveUpAfterMs': 30000, 'publicKeepDays': 30, 'handOver': {'controlSeconds': 600, 'warnSeconds': 60}}}
 
     def test_a_computers_target_turns_on_user_computers_and_the_browser_only(self):
         additions = json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET))
@@ -1257,7 +1242,7 @@ class DerivedExpectationsTest(RenderedPacket):
             {'browser': {key: value for key, value in browser.items() if key != 'stepImageQuality'}},
             {'browser': {key: value for key, value in browser.items() if key != 'handOver'}},
             {'browser': {**browser, 'handOver': {**browser['handOver'], 'warnSeconds': 600}}},
-            {'browser': {**browser, 'handOver': {**browser['handOver'], 'waitSeconds': 0}}},
+            {'browser': {**browser, 'publicKeepDays': 0}}, {'browser': {**browser, 'handOver': {**browser['handOver'], 'waitSeconds': 600}}},
             {'browser': {**browser, 'handOver': {**browser['handOver'], 'extra': 1}}},
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_COMPUTERS_TARGET_INVALID'):
@@ -2239,13 +2224,6 @@ class SourceBundleTest(unittest.TestCase):
         names = [name for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', False)]
         self.assertIn('install/verify-source-cache-fixtures.mjs', names)
 
-    def test_the_real_sandbox_boundary_check_runs_on_hermes_from_the_source_checkout(self):
-        hermes = {name: (command, directory) for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', True)}
-        self.assertEqual(hermes[checks_runner.SRT_BOUNDARY], (['node', 'packages/runtime-sandbox/scripts/check-srt-boundary.mjs'], 'source'))
-        self.assertTrue((HERE.parent.parent / checks_runner.SRT_BOUNDARY).is_file())
-        elsewhere = [name for name, command, directory in checks_runner.plan(Path('/packet'), Path('node'), 'python', False)]
-        self.assertNotIn(checks_runner.SRT_BOUNDARY, elsewhere)
-
     def test_the_cache_fixtures_pass_against_real_git(self):
         child = subprocess.run(['node', str(HERE / 'packet-template/install/verify-source-cache-fixtures.mjs')], capture_output=True, text=True, check=False, env={**os.environ, 'HIMAWARI_TEST_TEMP_ROOT': str(self.root)})
         self.assertEqual(child.returncode, 0, child.stdout + child.stderr)
@@ -2505,7 +2483,7 @@ class StartupFailureEventTest(unittest.TestCase):
         self.assertEqual(self.failures({'component': 'agent-service', 'event': 'magpie-models.discovery_failed', 'code': 'unknown'}, {'component': 'agent-service', 'event': 'service.ready'}), [])
 
     def test_fatal_and_unlisted_startup_events_fail_the_handover_and_are_named_without_their_text(self):
-        events = ['sandbox_runtime.content_audit_retryable', 'service.failed', 'authority.lost', 'sandbox.srt_prewarm.failed']
+        events = ['future.sync_retryable', 'service.failed', 'authority.lost', 'future.prewarm.failed']
         self.assertEqual([failure['event'] for failure in self.failures(*[{'component': 'agent-service', 'event': event} for event in events])], events)
         self.assertEqual(self.failures({'component': 'agent-service', 'event': 'future.sync_failed', 'code': 'LATER', 'retryInMs': '1000', 'text': 'owner said hello'}), [{'component': 'agent-service', 'event': 'future.sync_failed', 'code': 'LATER'}])
 
@@ -2534,9 +2512,8 @@ class StartupFailureEventTest(unittest.TestCase):
         self.assertEqual(service.count(marker), 1)
         for start in ('proactive?.start()', 'webPush?.start()', 'runs.loop.start()', 'runs.memoryBackground?.start()', 'runs.roundTitleBackground?.start()'):
             self.assertGreater(service.index(start), service.index(marker), start)
-        audit = (HERE.parent.parent / 'packages/platform-node/src/capabilities/protected-runtime.ts').read_text()
         for event in namespace['OWN_FAILURE_EVENTS']:
-            self.assertIn('"' + event + '"', service + audit)
+            self.assertIn('"' + event + '"', service)
 
 
 class ProductionStartupBudgetTest(unittest.TestCase):

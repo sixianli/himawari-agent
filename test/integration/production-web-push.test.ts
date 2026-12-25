@@ -380,6 +380,7 @@ describe("[WP-3] push dispatch", () => {
       delivered,
       apns: apple.apns,
       sent,
+      badgeOnly: () => apple.badgeOnly(),
       presence,
       failures,
       approvals,
@@ -476,7 +477,7 @@ describe("[WP-3] push dispatch", () => {
     expect(context.sent().map(({ title }) => title)).toEqual(["等你审批 · 高风险"]);
   });
 
-  it("[HOME-count] sends no badge when the home count is unavailable or cannot be read, and reads it only when something is sent", async () => {
+  it("[HOME-count] sends no badge when the home count is unavailable or cannot be read, and reads it once a pass, alert or not", async () => {
     const context = await setup();
     await context.subscribe("phone", "zh-CN");
     context.setClock(T0);
@@ -488,12 +489,14 @@ describe("[WP-3] push dispatch", () => {
       },
     });
     await unavailable.tick();
-    expect(reads).toBe(0);
+    expect(reads).toBe(1);
     context.reminder("r1", "private");
     await unavailable.tick();
+    expect(reads).toBe(2);
     await unavailable.tick();
-    expect(reads).toBe(1);
+    expect(reads).toBe(3);
     expect(context.sent()).toHaveLength(1);
+    expect(context.badgeOnly()).toEqual([]);
     expect(context.sent()[0]?.badge).toBeUndefined();
     expect(context.failures).toEqual([]);
 
@@ -508,7 +511,8 @@ describe("[WP-3] push dispatch", () => {
     const sent = context.sent();
     expect(sent).toHaveLength(2);
     expect(sent[1]?.badge).toBeUndefined();
-    expect(context.failures).toEqual([new Error("home count down")]);
+    expect(context.badgeOnly()).toEqual([]);
+    expect(context.failures).toEqual([new Error("home count down"), new Error("home count down")]);
   });
 
   it("[WP-3] hides reminders that hold a password or key and suppresses everything while a page is visible", async () => {

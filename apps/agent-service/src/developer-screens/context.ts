@@ -1,5 +1,6 @@
 import type {
   CacheAlertConfiguration,
+  ConfiguredModelDescriptor,
   DeveloperJudgementConfiguration,
 } from "@himawari-agent/application";
 import type {
@@ -53,6 +54,7 @@ export interface ScreenContext {
   readonly evalRounds: readonly EvalRound[];
   readonly machine: DeveloperMachine | null;
   readonly voice: VoiceUsage | null;
+  readonly models: readonly Pick<ConfiguredModelDescriptor, "model" | "cost">[];
 }
 
 export interface LocalDay {

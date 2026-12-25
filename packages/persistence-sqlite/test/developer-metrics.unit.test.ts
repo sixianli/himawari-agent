@@ -108,7 +108,8 @@ function seed(database: SqliteDatabase): void {
              execution_fencing_token, execution_consumer_id, status, reserved_at, started_at,
              observed_at, settled_at, released_at, actual_cost_micros, reason_code)
            VALUES (@owner, @agent, @runId, 'slot', @sequence, @id, 'm', 'opencode', 'deepseek',
-             'private', 'agent-stream', 1, 1, 1, 1, 1, 'f', 10, 'run:' || @runId, @id, 'lease',
+             'private', 'agent-stream', 1, 0.45, 1.8, 0.055, 0.45, 'f', 10, 'run:' || @runId,
+             'model-invocation:' || @id, 'lease',
              'deployment', 1, 1, 'exec', 0, 'lease', 1, 'deployment', 1, 1, 'consumer', @status,
              @reservedAt, @startedAt, @observedAt, @settledAt, @releasedAt, @cost, @reason)`,
         )
@@ -178,7 +179,15 @@ function seed(database: SqliteDatabase): void {
           status === "unknown" ? reservedAt : null,
           status === "unknown" ? "provider_unresolved" : null,
         );
-    allocation("o", "r-first", "settled", "settled", "2026-12-01T00:00:02.000Z", 900, 1200);
+    allocation(
+      "o",
+      "r-first",
+      "model-invocation:call-in",
+      "settled",
+      "2026-12-01T00:00:02.000Z",
+      900,
+      1200,
+    );
     allocation("o", "r-inbox", "unknown", "unknown", "2026-12-03T10:00:01.000Z", 700, null);
     allocation("o", "r-first", "released", "released", "2026-12-01T00:00:03.000Z", 500, null);
     allocation("o", "r-first", "last-month", "settled", "2026-11-30T14:00:00.000Z", 1, 1);
@@ -314,9 +323,9 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         comparedInvocationId: null,
         missCause: null,
         missedTokens: null,
-        inputPrice: 1,
-        cacheReadPrice: 1,
-        cacheWritePrice: 1,
+        inputPrice: 0.45,
+        cacheReadPrice: 0.055,
+        cacheWritePrice: 0.45,
       });
       expect(facts.invocations).toEqual([
         {
@@ -346,6 +355,13 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           source: "user_message",
           runId: "r-first",
           model: "m",
+          pricedAs: {
+            model: "deepseek",
+            input: 0.45,
+            output: 1.8,
+            cacheRead: 0.055,
+            cacheWrite: 0.45,
+          },
         },
         {
           at: "2026-12-03T10:00:01.000Z",
@@ -354,6 +370,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           source: "schedule",
           runId: "r-inbox",
           model: "m",
+          pricedAs: null,
         },
       ]);
       expect(facts.releases).toEqual([
@@ -366,6 +383,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           kind: "crash",
           occurredAt: "2026-12-02T00:00:00.000Z",
           durationMs: null,
+          platform: "ios",
           appVersion: "1.0",
           appBuild: "1",
           callStack: null,
@@ -810,6 +828,7 @@ describe("scroll hitches the owner's App reported", () => {
           scrollMs: null,
           hitchMs: null,
           hitchRatioMsPerS: 6.2,
+          platform: "ios",
           appVersion: "2026.1212.1",
           appBuild: "490",
         },
@@ -821,6 +840,7 @@ describe("scroll hitches the owner's App reported", () => {
           scrollMs: 4000,
           hitchMs: 18,
           hitchRatioMsPerS: 4.5,
+          platform: "ios",
           appVersion: "2026.1212.1",
           appBuild: "490",
         },
@@ -1004,6 +1024,7 @@ const NOTHING_USED = {
   undoneMemoryBatches: [],
   reconnects: [],
   proposals: [],
+  skillTrials: [],
 };
 
 describe("machine load and feature use read for the developer server and feature pages", () => {
@@ -1135,6 +1156,28 @@ describe("machine load and feature use read for the developer server and feature
       proposal("proposal:p-0000000002", inside, true, null);
       proposal("proposal:p-0000000003", outside, false, null);
       proposal("proposal-run:x", inside, false, null);
+      for (const [id, owner, createdAt] of [
+        ["trial-in", "o", inside],
+        ["trial-out", "o", outside],
+        ["trial-other", "o2", inside],
+      ] as const)
+        database
+          .prepare(
+            `INSERT INTO skill_trials (id, owner_id, agent_id, name, source, content_ref, digest,
+               plan_ref, evidence_ref, run_id, tool_call_id, state, created_at)
+             VALUES (?, ?, 'a', 'expense-report', 'self_proposed', 'p', ?, 'p', 'p', 'run-sent', ?, 'running', ?)`,
+          )
+          .run(id, owner, "0".repeat(64), id, createdAt);
+      for (const [arm, spent] of [
+        ["candidate", 400],
+        ["baseline", 300],
+      ] as const)
+        database
+          .prepare(
+            `INSERT INTO skill_trial_grades (trial_id, task_id, arm, grade_ref, spent_micros, graded_at)
+             VALUES ('trial-in', 'task', ?, 'p', ?, ?)`,
+          )
+          .run(arm, spent, inside);
       database.close();
       const facts = await repository.developerMetrics().readFacts({
         ownerId: "o",
@@ -1149,6 +1192,16 @@ describe("machine load and feature use read for the developer server and feature
         undoneMemoryBatches: [{ id: "b-in", kind: "dream", undoneAt: inside, runId: "run-dream" }],
         reconnects: [{ name: "gmail", since: inside }],
         proposals: [{ runId: "run-proposal:p-0000000001", createdAt: inside, outcome: "accepted" }],
+        skillTrials: [
+          {
+            name: "expense-report",
+            source: "self_proposed",
+            state: "running",
+            createdAt: inside,
+            runId: "run-sent",
+            spentMicros: 700,
+          },
+        ],
       });
     } finally {
       if (database.open) database.close();

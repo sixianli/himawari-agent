@@ -46,6 +46,7 @@ public final class AppModel {
     @ObservationIgnored private var reports: AppReporter?
     @ObservationIgnored private var timeZones: DeviceTimeZoneReporter?
     @ObservationIgnored private var foreground = false
+    @ObservationIgnored private var onScreen = false
     #if canImport(MetricKit) && (os(iOS) || os(macOS))
     @ObservationIgnored private var diagnostics: AppDiagnosticsSubscriber?
     #endif
@@ -139,6 +140,9 @@ public final class AppModel {
         PushBridge.sync = pushSync
         BackgroundWorkActivityTokens.watch(pushSync)
         NotificationRouter.shared.transport = api
+        NotificationRouter.shared.waitingCountChanged = { [weak self] in
+            Task { await self?.actions?.refresh() }
+        }
         #endif
         if restoring { restore() }
     }
@@ -348,6 +352,14 @@ public final class AppModel {
     }
     #endif
 
+    var badgeCount: Int? {
+        switch phase {
+        case .active: actions?.waiting.count
+        case .signingIn: nil
+        case .signedOut(let problem): problem == .keysUnreadable || problem == .storageUnavailable ? nil : 0
+        }
+    }
+
     public var unsentMessages: Int? {
         guard let local = try? store ?? FileLocalStore.applicationSupport(named: "himawari-device") else { return nil }
         return Outbox.unsentCount(in: local)
@@ -414,13 +426,14 @@ public final class AppModel {
             )
             chat.onNotification = onDeviceNotification
             chat.heldActions = GatewayHeldActions(http: api.http, confirmKey: keys.signer(.confirm))
-            let reports = AppReporter(api: api, confirmKey: keys.signer(.confirm), store: store)
+            let reports = AppReporter(api: api, confirmKey: keys.signer(.confirm), store: store, onScreen: onScreen)
             chat.onConnectionChange = { [weak reports] online, offlineShown in
                 reports?.connectionChanged(online: online, offlineShown: offlineShown)
             }
             self.reports = reports
             startDiagnostics()
             let timeZones = DeviceTimeZoneReporter(api: api, inForeground: { [weak self] in self?.foreground ?? false }, screen: { BrowserLivePlace.current })
+            chat.onRunEnded = { [weak actions] in Task { await actions?.refresh() } }
             chat.onOwnerSent = { [weak timeZones] in timeZones?.ownerUsedNow() }
             timeZones.start()
             self.timeZones = timeZones
@@ -516,6 +529,7 @@ public final class AppModel {
 
     public func movedToBackground() {
         foreground = false
+        onScreen = false
         reports?.movedToBackground()
         #if os(iOS)
         reports?.scrolled(ScrollHitchMeter.shared.drain())
@@ -534,8 +548,17 @@ public final class AppModel {
         #endif
     }
 
+    public func windowSeen(_ seen: Bool) {
+        onScreen = seen
+        if seen, let chat, chat.connection != .online { chat.reconnect() }
+        reports?.screenChanged(onScreen: seen)
+    }
+
     public func becameActive() {
         foreground = true
+        #if os(iOS)
+        onScreen = true
+        #endif
         if phase == .signedOut(.keysUnreadable) || phase == .signedOut(.storageUnavailable) {
             restore()
             return
@@ -543,6 +566,7 @@ public final class AppModel {
         guard phase == .active else { return }
         timeZones?.ownerUsedNow()
         chat?.reconnect()
+        reports?.screenChanged(onScreen: onScreen)
         actions?.deviceActionsChanged()
         deliverWaitingHandovers()
         removeSettledNotifications()

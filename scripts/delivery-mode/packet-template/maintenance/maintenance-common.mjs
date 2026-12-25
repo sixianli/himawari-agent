@@ -153,7 +153,6 @@ export function staticRootConfiguration(original) {
   const configuration = structuredClone(original);
   withoutRetiredConfiguration(configuration);
   builtInIdentityConfiguration(configuration);
-  delete configuration.capabilityDeployment;
   delete configuration.http.staticRoot;
   Object.assign(configuration.modelDescriptors.find((entry) => entry?.ref === approvedModelRef), approvedModelLimits);
   configuration.runPolicy.publicFetch.maximumBytes = approvedPublicFetchBytes;

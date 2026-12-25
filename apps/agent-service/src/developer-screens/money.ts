@@ -1,5 +1,6 @@
 import type { DeveloperSpendFact } from "@himawari-agent/application/developer-metrics";
 import type { DeveloperBlock } from "@himawari-agent/gateway-contracts";
+import { isRouteGroup } from "../production-magpie-models.js";
 import {
   daysInMonth,
   keepaliveSpend,
@@ -177,6 +178,24 @@ function unconfirmed(context: ScreenContext): DeveloperSpendFact[] {
   );
 }
 
+function guessed(context: ScreenContext): DeveloperSpendFact[] {
+  const start = monthStart(context.now, context.timeZone);
+  const groups = context.models.filter(({ model }) => isRouteGroup(model));
+  return context.facts.spend.filter(
+    ({ at, confirmed, pricedAs }) =>
+      confirmed &&
+      within(at, start, context.now + 1) &&
+      groups.some(
+        ({ model, cost }) =>
+          pricedAs?.model === model &&
+          pricedAs.input === cost.input &&
+          pricedAs.output === cost.output &&
+          pricedAs.cacheRead === cost.cacheRead &&
+          pricedAs.cacheWrite === cost.cacheWrite,
+      ),
+  );
+}
+
 function total(spends: readonly DeveloperSpendFact[]): number {
   return spends.reduce((sum, spend) => sum + spend.costMicros, 0);
 }
@@ -256,6 +275,7 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
     .sort((left, right) => right.micros - left.micros)
     .slice(0, TOP_RUNS);
   const unsure = total(unconfirmed(context));
+  const guesses = guessed(context);
   return [
     verdict(moneyFinding(context)),
     {
@@ -303,6 +323,15 @@ export function moneyScreen(context: ScreenContext): DeveloperBlock[] {
                 value: dollars(unsure),
                 detail: "本月没收到用量回执的，按上限记，没算进上面",
                 open: { screen: "unconfirmed", target: null },
+              }),
+            ]
+          : []),
+        ...(guesses.length > 0
+          ? [
+              row({
+                title: "按固定单价估的",
+                value: dollars(total(guesses)),
+                detail: `本月 ${guesses.length} 次选了路由组，没记下是哪个模型答的，实际可能多也可能少`,
               }),
             ]
           : []),

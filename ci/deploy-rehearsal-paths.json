@@ -27,7 +27,6 @@
     "packages/platform-node/src/**",
     "packages/persistence-sqlite/src/migration-engine.ts",
     "packages/runtime-sandbox/src/user-computer/**",
-    "packages/runtime-sandbox/scripts/**",
     ".github/workflows/deploy-production.yml"
   ],
   "replay": [
