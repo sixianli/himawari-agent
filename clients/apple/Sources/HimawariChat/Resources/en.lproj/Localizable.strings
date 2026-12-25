@@ -95,6 +95,7 @@
 "chat.option.unreachable" = "Can’t reach Himawari. Tap again once connected";
 "chat.option.outdated" = "This choice has expired. Just type what you want";
 "chat.option.failed" = "That didn’t work. Tap again";
+"chat.openCode" = "Open";
 "chat.copyCode" = "Copy code";
 "chat.menu.reply" = "Reply";
 "chat.menu.copy" = "Copy";
@@ -194,8 +195,6 @@
 "tasks.step.running" = "Still working";
 "tasks.step.done" = "Done";
 "tasks.step.took" = "Took %@";
-"tasks.step.more" = "Show All";
-"tasks.step.less" = "Show Less";
 "chat.memory.cascade.changed" = "Also updated %d memories";
 "chat.memory.cascade.unsure" = "unsure about %d";
 "chat.memory.cascade.unsureOnly" = "Unsure whether to change %d memories";
@@ -208,6 +207,9 @@
 "chat.memory.separator" = ", ";
 "chat.memory.dot" = " · ";
 "chat.memory.view" = "View";
+"chat.letters.owner" = "The email you forwarded";
+"chat.letters.one" = "That email";
+"chat.letters.many" = "%d emails it opened";
 "chat.model.substituted" = "%1$@, your chosen model, isn't available (%2$@: %3$@), so %4$@ answered this time";
 "chat.model.change" = "Change model";
 "chat.model.reason.keyRejected" = "key rejected";

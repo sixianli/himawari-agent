@@ -85,18 +85,14 @@ struct SkillImportPage: View {
     }
 
     private func buttons(_ package: SkillImportPreview.Package) -> some View {
-        HStack {
-            Button(action: back) {
-                Text(M.cancel).frame(maxWidth: .infinity)
-            }
-            .prominentButton(.secondary)
-            Button { install(package) } label: {
-                Text(M.skillImportInstall).frame(maxWidth: .infinity)
-            }
-            .prominentButton(.bordered)
-            .disabled(store.installing || !package.changesAnything)
+        ButtonPair {
+            Button(M.skillImportInstall) { install(package) }
+                .prominentButton(.bordered)
+                .disabled(store.installing || !package.changesAnything)
+        } other: {
+            Button(M.cancel, action: back)
+                .prominentButton(.secondary)
         }
-        .controlSize(.large)
         .padding()
     }
 
@@ -176,7 +172,11 @@ struct SkillPackagePage: View {
                         Text(M.skillEnabled)
                     }
                     .disabled(!store.working.isDisjoint(with: package.skills))
-                    if let version = package.version { LabeledContent(M.skillPackageVersion, value: version) }
+                    if let version = package.version {
+                        LabeledContent(M.skillPackageVersion) {
+                            Text(version).foregroundStyle(Color.hmMuted)
+                        }
+                    }
                 }
                 Section {
                     ForEach(members(package)) { member in

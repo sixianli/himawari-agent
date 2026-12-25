@@ -22,9 +22,9 @@ import {
   type WebPushLocale,
   type WebPushOutboxItem,
 } from "@himawari-agent/application";
+import { approvalOutlivesRun } from "@himawari-agent/application/action-intent-snapshot";
 import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
 import { notificationActionHash } from "@himawari-agent/platform-node";
-import { DATA_EXPORT_RETENTION_MS } from "./data-pack/data-export-jobs.js";
 import {
   BACKGROUND_WORK_ACTIVITY_ATTRIBUTES_TYPE,
   type BackgroundWorkEntry,
@@ -34,6 +34,7 @@ import {
   isBackgroundWorkFinished,
   isBackgroundWorkLive,
 } from "./background-work-activity.js";
+import { DATA_EXPORT_RETENTION_MS } from "./data-pack/data-export-jobs.js";
 import type { ModelRouteAnnouncement } from "./model-route-monitor.js";
 import type { MemoryBackgroundAnnouncement } from "./production-memory-background-status.js";
 import {
@@ -1014,7 +1015,8 @@ export class ProductionApplePush implements PushCompanionChannel {
     approval: ApprovalRequest | undefined,
   ): Promise<readonly ApplePushAction[]> {
     if (entry.item.kind !== "approval" || !approval) return [];
-    if ((approval as GovernedApprovalRequest).display?.handOver) return [];
+    const { display } = approval as GovernedApprovalRequest;
+    if (approvalOutlivesRun(display) || display?.purchase) return [];
     const ownerPresence =
       (approval as ApprovalRequest & { recentAuthenticationRequired?: boolean })
         .recentAuthenticationRequired === true;

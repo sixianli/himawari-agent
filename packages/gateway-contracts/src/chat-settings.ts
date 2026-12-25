@@ -106,6 +106,7 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     en: "Pause proactive reminders",
     ja: "先回り通知を一時停止",
   }),
+  notSetting("perception.place.name", ACTS_ON_ONE_ITEM),
   notSetting("proactive.insight.respond", ACTS_ON_ONE_ITEM),
   notSetting("proactive.decision.rate", ACTS_ON_ONE_ITEM),
   notSetting("proactive.audit.respond", ACTS_ON_ONE_ITEM),
@@ -177,6 +178,11 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     zh: "Himawari 自己写的信，信末写替谁办事",
     en: "Whose name ends the mail Himawari writes from its own mailbox",
     ja: "Himawari が自分のメールボックスから送る文末の名前",
+  }),
+  setting("mailbox.address.change", "mailbox.read", 2, {
+    zh: "关掉或重新打开 Himawari 只给一个网站用的地址",
+    en: "Close or reopen the address Himawari uses for one website",
+    ja: "Himawari が一つのサイト専用に使うアドレスの停止・再開",
   }),
   setting(
     "actions.hold.set",

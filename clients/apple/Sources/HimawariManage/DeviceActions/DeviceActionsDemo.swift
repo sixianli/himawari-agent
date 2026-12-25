@@ -14,10 +14,12 @@ public extension DeviceActionsModel {
             policy: DeviceActionsDemo.policy,
             permissions: DeviceActionsDemo.permissions,
             sourceNames: DeviceActionsDemo.sourceNames,
+            permissionOfAction: DeviceActionsDemo.permissionOfAction,
+            readOnlyActions: ["calendar.read", "device_reminder.read"],
             allowanceDays: 7,
-            send: { _, approved, _, _ in
+            send: { _, answer, _, _ in
                 if offline { throw URLError(.notConnectedToInternet) }
-                return .recorded(status: approved ? "approved" : "denied")
+                return .recorded(status: answer.rawValue)
             }
         )
     }
@@ -26,12 +28,20 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], recent: [], policy: nil, permissions: [])
     }
 
+    static func demoSignUp() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.signUp, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
     static func demoAskedInLine() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.askedInLine, handled: [], recent: [], policy: nil, permissions: [])
     }
 
     static func demoBooking() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.booking, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
+    static func demoPayment(runId: String, changed: Bool = false) -> DeviceActionsModel {
+        DeviceActionsModel(pending: changed ? DeviceActionsDemo.changedPayment(runId: runId) : DeviceActionsDemo.payment(runId: runId), handled: [], recent: [], policy: nil, permissions: [])
     }
 
     static func demoHandOver(runId: String) -> DeviceActionsModel {
@@ -48,6 +58,10 @@ public extension DeviceActionsModel {
 
     static func demoOnlineSubmit() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.onlineSubmit, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
+    static func demoMacChrome(away: Bool) -> DeviceActionsModel {
+        DeviceActionsModel(pending: away ? DeviceActionsDemo.macChromeAway : DeviceActionsDemo.macChromeConnected, handled: [], recent: [], policy: nil, permissions: [])
     }
 
     static var demoPermission: PermissionState { DeviceActionsDemo.permissions[0] }
@@ -126,6 +140,56 @@ enum DeviceActionsDemo {
     ]
     """)
 
+    static let signUp: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_sign_up","revision":1,"status":"pending","semanticSnapshotHash":"h7","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T09:11:00.000Z","expiresAt":"2026-12-23T09:11:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"用 Himawari 的名义注册天气网站？","bodyPreview":"网站：weather.example.com","askedBecause":{"kind":"no_rule_allows"},
+                  "card":{"rows":[{"label":"显示的名字","value":"Himawari"},{"label":"用的地址","value":"k3v9q2@siyi.example"},
+                                  {"label":"密码","value":"你的 iPhone 当场生成，存进保险箱"},{"label":"价钱","value":"不花钱"},
+                                  {"label":"条款","value":"https://weather.example.com/terms"},{"label":"网站","value":"weather.example.com"}],
+                          "warnings":["注册后就算接受服务条款。"],"fields":[{"label":"Email","value":"k3v9q2@siyi.example"}],
+                          "confirm":"注册","decline":"先不注册","newLogin":{"name":"weather.example.com","username":"k3v9q2@siyi.example"}}},
+       "intent":{"capabilityRef":"owner.browser.public","operation":"sign_up","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-booking",
+                 "intentId":"always-ask:sign-up","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["outside_effect_unknown"]}}
+    ]
+    """)
+
+    static func payment(runId: String) -> [PendingApproval] {
+        payment(runId: runId, title: "付给 豆の店 ¥3,480？", total: "¥3,480", rows: "", shipping: "¥480", warnings: "")
+    }
+
+    static func changedPayment(runId: String) -> [PendingApproval] {
+        payment(
+            runId: runId,
+            title: "没付，总价变了",
+            total: "¥3,980",
+            rows: """
+            {"label":"你同意的","value":"¥3,480"},{"label":"现在","value":"¥3,980"},{"label":"差在哪","value":"运费从“¥480”变成“¥980”"},
+            """,
+            shipping: "¥980",
+            warnings: "\"没付，总价变了\""
+        )
+    }
+
+    private static func payment(runId: String, title: String, total: String, rows: String, shipping: String, warnings: String) -> [PendingApproval] {
+        decode("""
+        [
+          {"approvalRequestId":"apr_demo_payment","revision":1,"status":"pending","semanticSnapshotHash":"h8","finalRisk":"critical",
+           "recentAuthenticationRequired":true,"requestedAt":"2026-12-23T09:11:00.000Z","expiresAt":"2026-12-24T09:11:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"\(title)","bodyPreview":"豆の店 · mame.example","askedBecause":{"kind":"no_rule_allows"},
+                      "card":{"rows":[\(rows){"label":"东西","value":"中焙咖啡豆 200 g，2 包"},{"label":"运费","value":"\(shipping)"},
+                                      {"label":"用","value":"店里存着的 Visa ••4242"},{"label":"送到","value":"12 月 26 日，家里"},
+                                      {"label":"能不能退","value":"没拆封 8 天内能退"},{"label":"以后","value":"不会再扣钱"}],
+                              "warnings":[\(warnings)],"fields":[],"confirm":"付 \(total)","decline":"不买"},
+                      "purchase":{"site":"mame.example","page":"https://mame.example/checkout/confirm","shop":"豆の店",
+                                  "items":[{"what":"中焙咖啡豆 200 g，2 包","quote":"中煎り 200g × 2"}],"total":"\(total)","paidWith":"Visa 末尾 4242"}},
+           "intent":{"capabilityRef":"browser","operation":"pay","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)",
+                     "intentId":"always-ask:payment","actionKind":"PURCHASE_OR_FUNDS","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["owner_presence_required"]}}
+        ]
+        """)
+    }
+
     static func opensSite(runId: String) -> [PendingApproval] {
         decode("""
         [
@@ -176,6 +240,36 @@ enum DeviceActionsDemo {
     ]
     """)
 
+    static let macChromeConnected: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_mac","revision":1,"status":"pending","semanticSnapshotHash":"apr_demo_mac","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-24T09:11:00.000Z","expiresAt":"2026-12-25T09:11:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"用你 Mac 的 Chrome 打开 jal.example？","bodyPreview":"这个网站不让云端浏览器进。","askedBecause":{"kind":"no_rule_allows"},
+                  "origin":{"threadId":"thread-device-0000000000000000000000000000000a","threadTitle":"周五去大阪"},
+                  "macChrome":{"state":"connected","site":"jal.example","url":"https://www.jal.example/flights"},
+                  "card":{"rows":[{"label":"要做","value":"查 12 月 29 日东京到大阪的航班"},
+                                  {"label":"会用到","value":"你家的网络，你在这个网站的登录"},
+                                  {"label":"会留下","value":"Chrome 的历史记录"}],
+                          "warnings":[],"fields":[],"confirm":"只这一次","decline":"不用"}},
+       "intent":{"capabilityRef":"owner.browser.public","operation":"sign_in","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-mac-chrome",
+                 "intentId":"owner-scope:mac-chrome","actionKind":"READ","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
+    ]
+    """)
+
+    static let macChromeAway: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_mac_away","revision":1,"status":"pending","semanticSnapshotHash":"apr_demo_mac_away","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-24T09:11:00.000Z","expiresAt":"9999-12-31T23:59:59.999Z","decidedAt":null,
+       "display":{"displayTitle":"这个网站要用你的 Mac，但它现在没连着","bodyPreview":"jal.example 不让云端浏览器进。","askedBecause":{"kind":"no_rule_allows"},
+                  "origin":{"threadId":"thread-device-0000000000000000000000000000000a","threadTitle":"周五去大阪"},
+                  "macChrome":{"state":"away","site":"jal.example","url":"https://www.jal.example/flights"},
+                  "card":{"rows":[{"label":"要做","value":"查 12 月 29 日东京到大阪的航班"}],
+                          "warnings":[],"fields":[],"confirm":"Mac 连上后接着办","decline":"不用"}},
+       "intent":{"capabilityRef":"owner.browser.public","operation":"mac_away","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-mac-chrome",
+                 "intentId":"always-ask:mac-chrome-away","actionKind":"READ","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
+    ]
+    """)
+
     static let handled: [PendingApproval] = decode("""
     [
       {"approvalRequestId":"apr_demo_done","revision":2,"status":"approved","semanticSnapshotHash":"h3","finalRisk":"medium",
@@ -215,6 +309,8 @@ enum DeviceActionsDemo {
 
     static let policy: DevicePolicyView = decode("""
     {"revision":3,"actions":[
+      {"name":"calendar.read","allowed":true,"title":{"zh-CN":"看日历","en":"Look at the calendar","ja":"カレンダーを見る"}},
+      {"name":"device_reminder.read","allowed":true,"title":{"zh-CN":"看提醒事项","en":"Look at reminders","ja":"リマインダーを見る"}},
       {"name":"calendar.create","allowed":true,"title":{"zh-CN":"在日历里加事","en":"Add calendar events","ja":"カレンダーに予定を追加"}},
       {"name":"calendar.delete","allowed":false,"title":{"zh-CN":"删日历里的事","en":"Delete calendar events","ja":"カレンダーの予定を削除"}},
       {"name":"device_reminder.create","allowed":true,"title":{"zh-CN":"在提醒事项里加一条","en":"Add reminders","ja":"リマインダーを追加"}},
@@ -231,6 +327,17 @@ enum DeviceActionsDemo {
         "device_reminder.create": "提醒事项",
         "contact.update": "通讯录",
         "home.control": "家庭",
+    ]
+
+    static let permissionOfAction: [String: String] = [
+        "calendar.read": "calendar",
+        "calendar.create": "calendar",
+        "calendar.delete": "calendar",
+        "device_reminder.read": "reminders",
+        "device_reminder.create": "reminders",
+        "contact.update": "contacts",
+        "home.control": "home",
+        "alarm.set": "alarms",
     ]
 
     static let permissions: [PermissionState] = [

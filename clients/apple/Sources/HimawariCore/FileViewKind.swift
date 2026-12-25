@@ -4,6 +4,7 @@ public enum FileViewKind: Equatable, Sendable, CaseIterable {
     case markdown
     case html
     case text
+    case json
     case csv
     case image
     case pdf
@@ -31,16 +32,18 @@ public enum FileViewKind: Equatable, Sendable, CaseIterable {
         }
     }
 
+    public var findsInSource: Bool { self == .markdown || self == .json }
+
     public var canCopyText: Bool {
         switch self {
-        case .markdown, .html, .text, .csv: true
+        case .markdown, .html, .text, .json, .csv: true
         default: false
         }
     }
 
     public var readsAsText: Bool {
         switch self {
-        case .markdown, .html, .text, .csv: true
+        case .markdown, .html, .text, .json, .csv: true
         default: false
         }
     }
@@ -67,7 +70,8 @@ public enum FileViewKind: Equatable, Sendable, CaseIterable {
         case "text/html", "application/xhtml+xml", "image/svg+xml": return .html
         case "text/csv", "text/tab-separated-values": return .csv
         case "application/pdf": return .pdf
-        case "application/json", "application/xml", "application/x-yaml", "application/yaml", "application/javascript", "application/typescript", "application/x-sh", "application/sql", "application/toml":
+        case "application/json", "application/x-ndjson", "application/jsonl": return .json
+        case "application/xml", "application/x-yaml", "application/yaml", "application/javascript", "application/typescript", "application/x-sh", "application/sql", "application/toml":
             return .text
         default: break
         }
@@ -89,7 +93,8 @@ public enum FileViewKind: Equatable, Sendable, CaseIterable {
         add(.image, "png jpg jpeg gif heic heif webp bmp tiff tif")
         add(.audio, "mp3 m4a wav aac flac aiff caf ogg")
         add(.video, "mp4 mov m4v avi mkv webm")
-        add(.text, "txt text log json jsonl yaml yml toml xml ini cfg conf env swift py js mjs cjs ts tsx jsx java kt go rs rb php c h cc cpp hpp cs m mm sh bash zsh sql css scss lua r pl dart vue svelte tex rtf diff patch")
+        add(.text, "txt text log yaml yml toml xml ini cfg conf env swift py js mjs cjs ts tsx jsx java kt go rs rb php c h cc cpp hpp cs m mm sh bash zsh sql css scss lua r pl dart vue svelte tex rtf diff patch")
+        add(.json, "json jsonl ndjson")
         add(.system, "doc docx xls xlsx ppt pptx key numbers pages odt ods odp")
         return table
     }()

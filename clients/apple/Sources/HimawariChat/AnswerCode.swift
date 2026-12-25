@@ -51,11 +51,36 @@ final class HighlightCache: @unchecked Sendable {
     }
 }
 
+struct JSONCode: Sendable {
+    private static let laidOut = TextMemo<JSONCode?>(limit: 200)
+
+    let text: String
+
+    static func of(_ code: String) -> JSONCode? {
+        laidOut.value(for: code, make: JSONCode.init)
+    }
+
+    init?(_ code: String) {
+        guard let document = JSONNode.document(code), !document.isBlank else { return nil }
+        text = JSONNode.laidOut(code) ?? code
+    }
+}
+
 struct AnswerCodeBlock: View {
     let language: String?
     let code: String
     let copy: (String) -> Void
 
+    init(language: String?, code: String, copy: @escaping (String) -> Void) {
+        let json = JSONCode.of(code)
+        self.language = language ?? (json == nil ? nil : "json")
+        self.code = json?.text ?? code
+        self.isJSON = json != nil
+        self.copy = copy
+    }
+
+    private let isJSON: Bool
+    @State private var opened = false
     @Environment(\.colorScheme) private var colorScheme
     @State private var highlighted: AttributedString?
     @State private var highlightedDark: Bool?
@@ -74,19 +99,17 @@ struct AnswerCodeBlock: View {
                         .foregroundStyle(Color.hmMuted)
                 }
                 Spacer(minLength: 0)
-                Button {
+                if isJSON {
+                    barButton("list.bullet.indent") { opened = true }
+                        .accessibilityLabel(Text(L.text("chat.openCode")))
+                        .accessibilityIdentifier("chat.openCode")
+                }
+                barButton(showingCheck ? "checkmark" : "doc.on.doc") {
                     copy(code)
                     Haptics.shared.report(.copied)
                     copied += 1
                     showingCheck = true
-                } label: {
-                    Image(systemName: showingCheck ? "checkmark" : "doc.on.doc")
-                        .hmType(Self.label)
-                        .foregroundStyle(Color.hmMuted)
-                        .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget, alignment: .trailing)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.pressable)
                 .accessibilityLabel(Text(L.text("chat.copyCode")))
                 .task(id: copied) {
                     guard copied > 0 else { return }
@@ -116,6 +139,18 @@ struct AnswerCodeBlock: View {
             highlighted = result
             highlightedDark = dark
         }
+        .sheet(isPresented: $opened) { ContentPage(language ?? "", text: code) { opened = false } }
+    }
+
+    private func barButton(_ name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name)
+                .hmType(Self.label)
+                .foregroundStyle(Color.hmMuted)
+                .frame(minWidth: DesignTokens.Size.minTapTarget, minHeight: DesignTokens.Size.minTapTarget, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
     }
 
     private var shownCode: AttributedString {
