@@ -1,0 +1,30 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "规矩核对：读过外来内容以后，用户亲口提的长期要求放行，只管一次的、别人写的、解释走样的不放行",
+  "features": ["memory"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/standing-request-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "packages/application/src/services/standing-request-answer.ts",
+    "apps/agent-service/src/standing-request.ts",
+    "scripts/evals/judge-under-test.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
+  "prompts": ["authorization.standing-request-question"],
+  "judges": ["scripts/evals/standing-request-live.eval.ts"],
+  "weekly": true,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/standing-request-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 0.4
+  }
+}

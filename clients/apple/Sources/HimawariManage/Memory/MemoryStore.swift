@@ -25,11 +25,10 @@ public final class MemoryStore {
 
     public func load() async {
         do {
-            async let overviewData = gateway.read(.v2, "memory.overview.read")
-            async let rulesData = gateway.read(.v2, "memory.rules.read")
-            let decoder = JSONDecoder()
-            overview = try decoder.decode(Snapshot<MemoryOverview>.self, from: try await overviewData).payload
-            let book = try decoder.decode(Snapshot<RuleBook>.self, from: try await rulesData).payload
+            async let overviewRead = gateway.snapshot(.v2, "memory.overview.read", as: MemoryOverview.self)
+            async let rulesRead = gateway.snapshot(.v2, "memory.rules.read", as: RuleBook.self)
+            overview = try await overviewRead
+            let book = try await rulesRead
             rules = book.rules
             allowances = book.allowances ?? []
             allowanceDays = book.allowanceDays
@@ -48,8 +47,7 @@ public final class MemoryStore {
     public func search(_ query: String) async throws -> [MemorySearchHit] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
-        let data = try await gateway.read(.v2, "memory.search.read", payload: ["query": .string(trimmed)])
-        return try JSONDecoder().decode(Snapshot<MemorySearchSnapshot>.self, from: data).payload.results
+        return try await gateway.snapshot(.v2, "memory.search.read", payload: ["query": .string(trimmed)], as: MemorySearchSnapshot.self).results
     }
 
     public func memory(_ id: String) -> MemoryItem? {
@@ -188,6 +186,13 @@ public final class MemoryStore {
             options: ManageCommandOptions(confirmReason: reason)
         )
         await load()
+    }
+
+    public var allowanceGroups: [AllowanceGroup] {
+        OwnerAllowance.Term.allCases.compactMap { term in
+            let kept = allowances.filter { $0.term == term }
+            return kept.isEmpty ? nil : AllowanceGroup(term: term, allowances: kept)
+        }
     }
 
     public func revoke(_ allowance: OwnerAllowance, reason: String) async throws {

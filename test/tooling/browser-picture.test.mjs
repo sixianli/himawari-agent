@@ -151,6 +151,44 @@ describe("[I-261218-m2at] someone else takes a sharp picture of the same page", 
   });
 });
 
+describe("[I-261224-hrhi] the owner puts a finger down while the page's picture is being taken", () => {
+  const touching = async (readyAfterMs) => {
+    vi.useFakeTimers({ toFake: ["Date", "performance", "setTimeout", "clearTimeout"] });
+    onTestFinished(() => vi.useRealTimers());
+    const picture = new Picture(new Screen(), {
+      size: { maxWidth: 1206, maxHeight: 1656, quality: 60 },
+      shape: () => PHONE,
+      flight: new Flight(),
+      document: () => "page",
+      offer: () => true,
+      sharp: async () => null,
+      finger: () => ({
+        ready: new Promise((resolve) => setTimeout(resolve, readyAfterMs)),
+        release: () => undefined,
+      }),
+    });
+    const down = { yet: false };
+    void picture.fingerDown().then(() => {
+      down.yet = true;
+    });
+    return down;
+  };
+
+  it("waits for a slow machine to finish the picture, or Chromium puts the finger down elsewhere", async () => {
+    const down = await touching(1_500);
+    await vi.advanceTimersByTimeAsync(1_400);
+    expect(down.yet).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(down.yet).toBe(true);
+  });
+
+  it("does not wait for a picture that never comes", async () => {
+    const down = await touching(3_600_000);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(down.yet).toBe(true);
+  });
+});
+
 describe("[I-261224-1qh9] nobody can tell whether a picture is of the page before", () => {
   it.each([
     ["phone", PHONE],
@@ -182,6 +220,31 @@ describe("[I-261224-1qh9] nobody can tell whether a picture is of the page befor
       ]);
     await pause(200);
     expect(offered).toHaveLength(2);
+    picture.stop();
+  });
+
+  it("says when the one taken on purpose was asked for and when it was there", async () => {
+    const screen = new Screen();
+    const taken = [];
+    const picture = new Picture(screen, {
+      size: { maxWidth: 1206, maxHeight: 1656, quality: 60 },
+      shape: () => PHONE,
+      flight: new Flight(),
+      document: () => "page",
+      offer: (_picture, drawing) => {
+        if (drawing.asked) taken.push({ ...drawing, now: Date.now() });
+        else picture.again();
+        return drawing.asked;
+      },
+      sharp: async () => ({ data: "on purpose", tookMs: 60 }),
+      finger: untouched,
+    });
+    await picture.start();
+    screen.shows("nobody knows");
+    await expect.poll(() => taken.length).toBeGreaterThan(0);
+    const [{ drawnAt, answeredAt, now }] = taken;
+    expect(answeredAt - drawnAt).toBe(60);
+    expect(now - answeredAt).toBeLessThan(50);
     picture.stop();
   });
 });

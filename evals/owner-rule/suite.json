@@ -1,34 +1,42 @@
 {
   "schema": "himawari-eval-suite.v1",
-  "title": "主人规则：哪些话算规则、规则有没有照做",
+  "title": "规矩：用户说一次就记下并照做，别人写的、只管这一次的、归设置管的不记",
   "features": [
-    "proactive"
+    "memory"
   ],
   "set": "capability",
   "cost": "model",
   "judge": "program",
   "questions": [
-    "scripts/evals/owner-rule-live.eval.ts"
+    "scripts/evals/owner-rule-live.eval.ts",
+    {
+      "file": "test/fixtures/owner-rule-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
   ],
   "watch": [
-    "apps/agent-service/src/production-owner-rules.ts",
-    "packages/application/src/rules/**",
-    "packages/application/src/services/proactive-rules.ts"
+    "apps/agent-service/src/production-memory-write.ts",
+    "apps/agent-service/src/standing-request.ts",
+    "packages/application/src/services/owner-profile-service.ts",
+    "scripts/evals/chat-tool-client.ts"
   ],
   "prompts": [
     "chat.identity",
-    "tools.rule-list",
-    "tools.rule-set",
-    "tools.rule-undo",
-    "tools.result.rule-set.ask-owner"
+    "memory.owner-rules.header",
+    "memory.owner-rules.line",
+    "tools.memory-save",
+    "tools.memory-update",
+    "tools.memory-forget"
+  ],
+  "judges": [
+    "scripts/evals/owner-rule-live.eval.ts",
+    "scripts/evals/owner-rule-score.ts"
   ],
   "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/owner-rule-live.eval.ts",
     "trials": 3,
-    "budgetUsd": 0.1
-  },
-  "judges": [
-    "scripts/evals/owner-rule-live.eval.ts"
-  ]
+    "budgetUsd": 0.5
+  }
 }

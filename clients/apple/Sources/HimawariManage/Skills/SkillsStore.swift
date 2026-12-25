@@ -42,22 +42,22 @@ public final class SkillsStore {
 
     public init(gateway: ManageGateway) {
         read = {
-            try SkillsSnapshot.decode(try await gateway.read(.v2, "skills.read"))
+            try await gateway.read(.v2, "skills.read", decode: SkillsSnapshot.decode)
         }
         readDetail = { name in
-            try OwnerSkillDetail.decode(try await gateway.read(.v2, "skills.detail.read", payload: ["name": .string(name)]))
+            try await gateway.read(.v2, "skills.detail.read", payload: ["name": .string(name)], decode: OwnerSkillDetail.decode)
         }
         readDiff = { name, version in
-            try OwnerSkillDiff.decode(try await gateway.read(.v2, "skills.diff.read", payload: ["name": .string(name), "version": .number(Double(version))]))
+            try await gateway.read(.v2, "skills.diff.read", payload: ["name": .string(name), "version": .number(Double(version))], decode: OwnerSkillDiff.decode)
         }
         readTrial = { name in
-            try OwnerSkillTrialWork.decode(try await gateway.read(.v2, "skills.trial.read", payload: ["name": .string(name)]))
+            try await gateway.read(.v2, "skills.trial.read", payload: ["name": .string(name)], decode: OwnerSkillTrialWork.decode)
         }
         readArchive = { name, format in
-            try OwnerSkillArchive.decode(try await gateway.read(.v2, "skills.export.read", payload: ["name": .string(name), "format": .string(format.rawValue)]))
+            try await gateway.read(.v2, "skills.export.read", payload: ["name": .string(name), "format": .string(format.rawValue)], decode: OwnerSkillArchive.decode)
         }
         readImport = { archive in
-            try SkillImportPreview.decode(try await gateway.read(.v2, "skills.import.read", payload: ["archiveBase64": .string(archive.base64EncodedString())]))
+            try await gateway.read(.v2, "skills.import.read", payload: ["archiveBase64": .string(archive.base64EncodedString())], decode: SkillImportPreview.decode)
         }
         sendImport = { archive, digest, reason in
             _ = try await gateway.command(

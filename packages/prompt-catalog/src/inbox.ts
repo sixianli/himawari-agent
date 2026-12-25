@@ -480,15 +480,6 @@ export const OPTION_LAUNCH_CONNECT_GMAIL_LABEL = fixedPrompt({
   text: "授权发邮件",
 });
 
-export const TOOL_RESULT_RULE_ASK_OWNER = fixedPrompt({
-  id: "tools.result.rule-set.ask-owner",
-  purpose: "rule_create 不能直接生效时给她的说明：用消息下的选项问主人",
-  usedBy: ["apps/agent-service/src/production-owner-rules.ts"],
-  layer: "tools",
-  output: "free-text",
-  text: "这条规则还没生效：它不是用户原话里明说的一直有效的要求。要立的话，在你这次回用户的话里问一句，并用 reply_options_create 给一个带动作的选项，action 的 tool 写 rule_create，arguments 和这次调用完全相同；用户点了，你再用同样的参数调用一次 rule_create 就生效。",
-});
-
 export const REMINDER_DUE_EVENT = templatePrompt({
   id: "inbox.reminder-due",
   purpose:

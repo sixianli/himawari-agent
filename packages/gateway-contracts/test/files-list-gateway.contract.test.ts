@@ -8,6 +8,8 @@ const file = {
   threadId: "thread-1",
   threadTitle: null,
   name: "report.pdf",
+  title: null,
+  section: "files",
   kind: "pdf",
   origin: "uploaded",
   mediaType: "application/pdf",

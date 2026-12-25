@@ -76,8 +76,7 @@ export const governanceMessages = [
       },
     ],
     enabled: true,
-    quietHours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00" }],
-    importantSenders: ["smbc.co.jp", "teacher@example.com"],
+    quietHours: [{ days: [1, 2, 3, 4, 5], start: "23:00", end: "07:00" }],
     dailyLimitReached: false,
     insights: [
       {
@@ -137,8 +136,6 @@ export const governanceMessages = [
   }),
   fixture("command", "proactive.settings.set", {
     enabled: true,
-    quietHours: [{ days: [0, 6], start: "22:00", end: "08:00" }],
-    importantSenders: ["@city.shinjuku.lg.jp"],
   }),
   fixture("command", "proactive.pause", {}),
   fixture("command", "proactive.insight.respond", {
@@ -278,14 +275,20 @@ export const governanceMessages = [
     enabled: true,
     start: "23:00",
     end: "07:00",
+    periods: [
+      { days: [1, 2, 3, 4, 5], start: "23:00", end: "07:00" },
+      { days: [0, 6], start: "23:00", end: "09:00" },
+    ],
     classes: ["scheduled_reminder", "run_result", "mail_reminder", "her_words"],
     rules: [{ ruleId: "owner:0123456789abcdef01234567", summary: "每天 23:00 到 07:00 不推送" }],
   }),
   fixture("command", "quiet_hours.set", {
     expectedVersion: "0123456789abcdef0123456789abcdef",
     enabled: true,
-    start: "23:00",
-    end: "07:00",
+    periods: [
+      { days: [1, 2, 3, 4, 5], start: "23:00", end: "07:00" },
+      { days: [0, 6], start: "23:00", end: "09:00" },
+    ],
   }),
   fixture("query", "device.list.read", {}),
   fixture("snapshot", "device.list.snapshot", {
@@ -450,6 +453,38 @@ export const governanceMessages = [
       },
     ],
     generatedAt: "2026-11-12T03:06:30.000Z",
+  }),
+  fixture("query", "perception.places.read", { day: null }),
+  fixture("snapshot", "perception.places.snapshot", {
+    day: "2026-11-12",
+    places: [
+      {
+        recordIds: ["perception:0123456789abcdefghij"],
+        name: "Office",
+        renamed: true,
+        latitude: 35.68,
+        longitude: 139.76,
+        accuracyMeters: 35.5,
+        arrivedAt: "2026-11-12T00:10:00.000Z",
+        departedAt: null,
+        timeZone: "Asia/Tokyo",
+      },
+    ],
+    route: [
+      { latitude: 35.68, longitude: 139.76 },
+      { latitude: 35.7, longitude: 139.77 },
+    ],
+    generatedAt: "2026-11-12T03:06:30.000Z",
+  }),
+  fixture("query", "perception.place_days.read", { before: null }),
+  fixture("snapshot", "perception.place_days.snapshot", {
+    days: [{ day: "2026-11-11", places: 3 }],
+    nextBefore: "2026-10-12",
+    generatedAt: "2026-11-12T03:06:30.000Z",
+  }),
+  fixture("command", "perception.place.name", {
+    recordIds: ["perception:0123456789abcdefghij"],
+    name: "Office",
   }),
   fixture("query", "perception.usage.read", {}),
   fixture("snapshot", "perception.usage.snapshot", {
@@ -975,6 +1010,36 @@ export const governanceMessages = [
         threadId: "thread-1",
         threadTitle: "周五去大阪",
         name: "report.pdf",
+        title: "大阪行程",
+        section: "files",
+        kind: "pdf",
+        origin: "uploaded",
+        mediaType: "application/pdf",
+        sizeBytes: 2048,
+        version: 1,
+        createdAt: "2026-11-12T03:00:00.000Z",
+        deleted: false,
+        contentPath: "/api/device/v1/files/content/thread-artifact%3A01",
+      },
+    ],
+    nextCursor: "WyIyMDI2LTExLTEyVDAzOjAwOjAwLjAwMFoiLCJ0aHJlYWQtYXJ0aWZhY3Q6MDEiXQ",
+    generatedAt: "2026-11-12T03:06:30.000Z",
+  }),
+  fixture("query", "files.section.read", {
+    section: "files",
+    before: null,
+    limit: 50,
+    search: "大阪",
+  }),
+  fixture("snapshot", "files.section.snapshot", {
+    files: [
+      {
+        fileId: "thread-artifact:01",
+        threadId: "thread-1",
+        threadTitle: "周五去大阪",
+        name: "report.pdf",
+        title: "大阪行程",
+        section: "files",
         kind: "pdf",
         origin: "uploaded",
         mediaType: "application/pdf",
@@ -997,6 +1062,8 @@ export const governanceMessages = [
         threadId: "thread-1",
         threadTitle: "周五去大阪",
         name: "report.pdf",
+        title: "大阪行程",
+        section: "files",
         kind: "pdf",
         origin: "uploaded",
         mediaType: "application/pdf",
@@ -1017,6 +1084,8 @@ export const governanceMessages = [
       threadId: "thread-1",
       threadTitle: "做个小游戏",
       name: "yard-defense.html",
+      title: null,
+      section: "files",
       kind: "web",
       origin: "generated",
       mediaType: "text/html",
@@ -1031,6 +1100,8 @@ export const governanceMessages = [
       threadId: "thread-1",
       threadTitle: "做个小游戏",
       name: "yard-defense.html",
+      title: null,
+      section: "files",
       kind: "web",
       origin: "generated",
       mediaType: "text/html",
@@ -1094,6 +1165,8 @@ export const governanceMessages = [
       threadId: "thread-1",
       threadTitle: "做个小游戏",
       name: "plants-vs-zombies.html",
+      title: null,
+      section: "files",
       kind: "web",
       origin: "generated",
       mediaType: "text/html",
@@ -1153,6 +1226,7 @@ export const governanceMessages = [
   }),
   fixture("query", "mcp.connections.read", {}),
   fixture("snapshot", "mcp.connections.snapshot", {
+    address: "https://himawari.example/api/mcp/v1",
     connections: [
       {
         id: "conn-0123456789abcdef01234567",
@@ -1358,7 +1432,6 @@ export const governanceMessages = [
       {
         kind: "memory",
         memoryId: "memory-1",
-        ruleId: null,
         text: "我吃花生会过敏",
         category: "preference",
         tentative: false,
@@ -1367,7 +1440,6 @@ export const governanceMessages = [
       {
         kind: "rule",
         memoryId: "memory-2",
-        ruleId: "owner:allergy",
         text: "点外卖时避开含花生的菜",
         category: "rule",
         tentative: false,
@@ -1469,7 +1541,7 @@ export const governanceMessages = [
       processedAt: "2026-11-09T00:00:00.000Z",
       rating: "useful",
       decidedAt: "2026-11-09T00:00:00.000Z",
-      ruleIds: ["floor.money"],
+      ruleIds: [],
       memoryIds: ["memory-01"],
       relatedMessages: 2,
     },
@@ -1535,19 +1607,17 @@ export const governanceMessages = [
       state: "recorded",
       items: [
         {
-          ruleId: "floor_important_sender",
+          ruleId: "owner:0123456789abcdef01234567",
           revision: 2,
           current: false,
-          kind: "important_sender",
+          kind: "push_quiet_hours",
           origin: "owner_setting",
-          source: "ADR 0106 第 4 条；主人的设置“重要发件人”",
-          status: "needs_review",
+          source: "settings:notifications",
+          status: "retired",
           changedAt: "2026-11-08T00:00:00.000Z",
-          memory: { memoryId: "memory-rule", state: "visible", text: "银行的信一律提醒我" },
           wording: {
-            values: ["bank.example"],
+            summary: "周一、周二 23:00 到 07:00 不推送",
             quietHours: [{ days: [1, 2], start: "23:00", end: "07:00" }],
-            amount: { currency: "JPY", minor: 1000 },
           },
           tests: { state: "failed", total: 3, failedAt: 2 },
           mailCount: 1,
@@ -1754,15 +1824,7 @@ export const governanceMessages = [
             undone: false,
           },
         ],
-        rules: [
-          {
-            ruleId: "owner:osaka-school-mail",
-            action: "updated",
-            summary: "东京小学的来信要提醒我",
-            beforeSummary: "大阪小学的来信要提醒我",
-            undone: false,
-          },
-        ],
+        rules: [],
       },
     ],
     reminders: [
@@ -1838,26 +1900,7 @@ export const governanceMessages = [
   }),
   fixture("query", "memory.rules.read", {}),
   fixture("snapshot", "memory.rules.snapshot", {
-    rules: [
-      {
-        ruleId: "owner:0123456789abcdef01234567",
-        type: "mail_must_notify",
-        summary: "日本入管局相关的邮件一律提醒",
-        status: "active",
-        enforced: true,
-        updatedAt: "2026-11-11T00:00:00.000Z",
-        quote: "以后日本入管局的邮件一律提醒我",
-        quoteSuperseded: true,
-        quoteLatestMemoryId: "memory-02",
-        sourceMemoryId: "memory-01",
-        changes: 2,
-        lastUsed: {
-          at: "2026-11-11T08:00:00.000Z",
-          kind: "proactive",
-          decisionId: "decision-01",
-        },
-      },
-    ],
+    rules: [],
     builtIn: [
       {
         ruleId: "action_preauthorize_owner_data",
@@ -1914,10 +1957,6 @@ export const governanceMessages = [
     target: "action_preauthorize_owner_data",
     action: "ask_first",
   }),
-  fixture("command", "memory.rule.respond", {
-    target: "owner:0123456789abcdef01234567",
-    action: "undo",
-  }),
   fixture("query", "memory.review.read", {}),
   fixture("snapshot", "memory.review.snapshot", {
     memories: [
@@ -1932,27 +1971,12 @@ export const governanceMessages = [
         flaggedAt: "2026-11-11T00:00:00.000Z",
       },
     ],
-    rules: [
-      {
-        ruleId: "owner:0123456789abcdef01234567",
-        revision: 3,
-        status: "suspended",
-        summary: "日本入管局相关的邮件一律提醒",
-        suggestion: "日本和韩国入管局相关的邮件一律提醒",
-        suggestionConditions: [{ field: "senderDomains", values: ["moj.go.jp", "moj.go.kr"] }],
-        suspendReason: "parameters_changed",
-        rechecking: false,
-        sourceMemoryId: "memory-01",
-        updatedAt: "2026-11-11T00:00:00.000Z",
-      },
-    ],
-    agreement: { handled: 4, agreed: 3, missed: 1, openMemories: 1, openRules: 1 },
+    agreement: { handled: 4, agreed: 3, missed: 1, openMemories: 1 },
     generatedAt: "2026-11-11T00:00:00.000Z",
   }),
   fixture("command", "memory.review.respond", {
-    target: "owner:0123456789abcdef01234567",
-    action: "adopt",
-    expectedRevision: 3,
+    target: "memory-02",
+    action: "dismiss",
   }),
   fixture("command", "memory.review.reportMissed", {
     memoryId: "memory-03",

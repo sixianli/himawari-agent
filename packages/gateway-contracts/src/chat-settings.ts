@@ -106,6 +106,7 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     en: "Pause proactive reminders",
     ja: "先回り通知を一時停止",
   }),
+  notSetting("perception.place.name", ACTS_ON_ONE_ITEM),
   notSetting("proactive.insight.respond", ACTS_ON_ONE_ITEM),
   notSetting("proactive.decision.rate", ACTS_ON_ONE_ITEM),
   notSetting("proactive.audit.respond", ACTS_ON_ONE_ITEM),
@@ -306,6 +307,11 @@ export interface ChatSetting {
 
 export const CHAT_SETTINGS_FORBIDDEN = /vault/iu;
 
+function currentShape(description: SchemaDescription): SchemaDescription {
+  const { anyOf } = description;
+  return Array.isArray(anyOf) ? (anyOf[0] as SchemaDescription) : description;
+}
+
 export function chatSettingsCatalog(): readonly ChatSetting[] {
   const commands = new Map(chatSettingsCommands().map((entry) => [entry.type, entry]));
   return CHAT_SETTINGS_TABLE.filter((row): row is ChatSettingRow => row.kind === "setting")
@@ -315,7 +321,7 @@ export function chatSettingsCatalog(): readonly ChatSetting[] {
       return {
         row,
         entry: commands.get(row.type) as ClientCapabilityEntry,
-        parameters: schema ? describeSchema(schema) : {},
+        parameters: schema ? currentShape(describeSchema(schema)) : {},
       };
     })
     .sort((left, right) => (left.row.type < right.row.type ? -1 : 1));

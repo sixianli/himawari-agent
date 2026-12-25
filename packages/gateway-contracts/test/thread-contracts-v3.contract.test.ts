@@ -624,7 +624,7 @@ describe("Thread Gateway v3 contracts", () => {
                   trashed: 0,
                   unsure: 1,
                   stale: 0,
-                  rulesChanged: 1,
+                  rulesChanged: 0,
                   rulesWaiting: 0,
                   rulesUnsure: 0,
                 },
@@ -728,6 +728,7 @@ describe("displayable execution records", () => {
     output: "",
     activity: "",
     activityIcon: "",
+    fields: [],
     motion: "",
     occurredAt: "2026-09-14T00:00:00.000Z",
   };
