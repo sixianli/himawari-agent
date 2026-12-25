@@ -29,6 +29,7 @@ export default defineConfig({
       "scripts/evals/live-view-live.eval.ts",
       "scripts/evals/short-reply-live.eval.ts",
       "scripts/evals/whole-projects-live.eval.ts",
+      "scripts/evals/whole-projects-github-live.eval.ts",
       "scripts/evals/voice-sight-live.eval.ts",
       "scripts/evals/phone-judge-live.eval.ts",
       "scripts/evals/phone-call-live.eval.ts",
