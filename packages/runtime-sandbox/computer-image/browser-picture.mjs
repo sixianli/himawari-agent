@@ -226,9 +226,9 @@ export class Picture {
     if (!this.#sharpened) this.#sharpenSoon();
   }
 
-  #send({ data, width, height, drawnAt, asked }) {
+  #send({ data, width, height, drawnAt, asked, answeredAt }) {
     this.#unsure = false;
-    if (this.#offer({ data, width, height }, { drawnAt, asked })) this.#flight.sent();
+    if (this.#offer({ data, width, height }, { drawnAt, asked, answeredAt })) this.#flight.sent();
   }
 
   #canSharpen({ width }) {
@@ -258,7 +258,11 @@ export class Picture {
     const startedAt = performance.now() - tookMs;
     if (data && !this.#stopped && this.#movedAt < startedAt && document === this.#document()) {
       if (data === this.#sent) this.#quietUntil = performance.now() + AFTER_A_LOOK_MS;
-      else this.#send({ data, width, height, drawnAt: Date.now() - tookMs, asked: true });
+      else {
+        const answeredAt = Date.now();
+        const drawnAt = answeredAt - tookMs;
+        this.#send({ data, width, height, drawnAt, asked: true, answeredAt });
+      }
       this.#sent = this.#unsure ? null : data;
     }
     await new Promise((resolve) => setTimeout(resolve, tookMs));
