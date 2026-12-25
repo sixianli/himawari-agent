@@ -40,6 +40,7 @@ export const DEVELOPER_SCREENS = [
   "changes",
   "version",
   "runs",
+  "endings",
   "run",
   "step",
   "money",

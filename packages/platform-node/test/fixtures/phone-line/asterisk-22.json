@@ -1,0 +1,374 @@
+{
+  "asterisk": "22.12.0",
+  "calls": {
+    "bye": [
+      {
+        "type": "ChannelStateChange",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51c0002a80",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "StasisStart",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51c0002a80",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "ChannelStateChange",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-shop",
+          "name": "PJSIP/self-00000000",
+          "state": "Ringing"
+        }
+      },
+      {
+        "type": "ChannelStateChange",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-shop",
+          "name": "PJSIP/self-00000000",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "StasisStart",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-shop",
+          "name": "PJSIP/self-00000000",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "ChannelHangupRequest",
+        "application": "{app}",
+        "cause": 16,
+        "channel": {
+          "id": "{app}-shop",
+          "name": "PJSIP/self-00000000",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "StasisEnd",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-shop",
+          "name": "PJSIP/self-00000000",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "ChannelDestroyed",
+        "application": "{app}",
+        "cause": 16,
+        "cause_txt": "Normal Clearing",
+        "channel": {
+          "id": "{app}-shop",
+          "name": "PJSIP/self-00000000",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "ChannelHangupRequest",
+        "application": "{app}",
+        "cause": 16,
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51c0002a80",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "StasisEnd",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51c0002a80",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "ChannelDestroyed",
+        "application": "{app}",
+        "cause": 16,
+        "cause_txt": "Normal Clearing",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51c0002a80",
+          "state": "Up"
+        }
+      }
+    ],
+    "busy": [
+      {
+        "type": "ChannelStateChange",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f5208002a80",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "StasisStart",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f5208002a80",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "ChannelHangupRequest",
+        "application": "{app}",
+        "cause": 17,
+        "channel": {
+          "id": "{app}-shop",
+          "name": "PJSIP/self-00000002",
+          "state": "Down"
+        }
+      },
+      {
+        "type": "ChannelDestroyed",
+        "application": "{app}",
+        "cause": 17,
+        "cause_txt": "User busy",
+        "channel": {
+          "id": "{app}-shop",
+          "name": "PJSIP/self-00000002",
+          "state": "Down"
+        }
+      },
+      {
+        "type": "ChannelHangupRequest",
+        "application": "{app}",
+        "cause": 16,
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f5208002a80",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "StasisEnd",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f5208002a80",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "ChannelDestroyed",
+        "application": "{app}",
+        "cause": 16,
+        "cause_txt": "Normal Clearing",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f5208002a80",
+          "state": "Up"
+        }
+      }
+    ],
+    "refused": [
+      {
+        "type": "ChannelStateChange",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51c0004bb0",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "StasisStart",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51c0004bb0",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "ChannelHangupRequest",
+        "application": "{app}",
+        "cause": 21,
+        "channel": {
+          "id": "{app}-shop",
+          "name": "PJSIP/self-00000004",
+          "state": "Down"
+        }
+      },
+      {
+        "type": "ChannelDestroyed",
+        "application": "{app}",
+        "cause": 21,
+        "cause_txt": "Call Rejected",
+        "channel": {
+          "id": "{app}-shop",
+          "name": "PJSIP/self-00000004",
+          "state": "Down"
+        }
+      },
+      {
+        "type": "ChannelHangupRequest",
+        "application": "{app}",
+        "cause": 16,
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51c0004bb0",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "StasisEnd",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51c0004bb0",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "ChannelDestroyed",
+        "application": "{app}",
+        "cause": 16,
+        "cause_txt": "Normal Clearing",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51c0004bb0",
+          "state": "Up"
+        }
+      }
+    ],
+    "ring": [
+      {
+        "type": "ChannelStateChange",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51f8002f20",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "StasisStart",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51f8002f20",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "ChannelStateChange",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-shop",
+          "name": "PJSIP/self-00000006",
+          "state": "Ringing"
+        }
+      },
+      {
+        "type": "ChannelDestroyed",
+        "application": "{app}",
+        "cause": 19,
+        "cause_txt": "User alerting, no answer",
+        "channel": {
+          "id": "{app}-shop",
+          "name": "PJSIP/self-00000006",
+          "state": "Ringing"
+        }
+      },
+      {
+        "type": "ChannelHangupRequest",
+        "application": "{app}",
+        "cause": 16,
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51f8002f20",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "StasisEnd",
+        "application": "{app}",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51f8002f20",
+          "state": "Up"
+        }
+      },
+      {
+        "type": "ChannelDestroyed",
+        "application": "{app}",
+        "cause": 16,
+        "cause_txt": "Normal Clearing",
+        "channel": {
+          "id": "{app}-sound",
+          "name": "WebSocket/INCOMING/0x7f51f8002f20",
+          "state": "Up"
+        }
+      }
+    ]
+  },
+  "externalMedia": {
+    "id": "{app}-sound",
+    "name": "WebSocket/INCOMING/0x7f51c0002a80",
+    "state": "Down",
+    "protocol_id": "",
+    "caller": {
+      "name": "",
+      "number": ""
+    },
+    "connected": {
+      "name": "",
+      "number": ""
+    },
+    "accountcode": "",
+    "dialplan": {
+      "context": "default",
+      "exten": "s",
+      "priority": 1,
+      "app_name": "AppDial2",
+      "app_data": "(Outgoing Line)"
+    },
+    "creationtime": "2026-12-24T06:30:46.438+0000",
+    "language": "en",
+    "channelvars": {
+      "MEDIA_WEBSOCKET_CONNECTION_ID": "91d56d55-06fa-4b4f-9bc9-e2e3a06eb6f2",
+      "MEDIA_WEBSOCKET_OPTIMAL_FRAME_SIZE": "640"
+    }
+  },
+  "media": [
+    {
+      "event": "MEDIA_START",
+      "connection_id": "91d56d55-06fa-4b4f-9bc9-e2e3a06eb6f2",
+      "channel": "WebSocket/INCOMING/0x7f51c0002a80",
+      "channel_id": "{app}-sound",
+      "format": "slin16",
+      "optimal_frame_size": 640,
+      "ptime": 20,
+      "passthrough": false,
+      "unbuffered": false,
+      "channel_variables": {
+        "MEDIA_WEBSOCKET_CONNECTION_ID": "91d56d55-06fa-4b4f-9bc9-e2e3a06eb6f2",
+        "MEDIA_WEBSOCKET_OPTIMAL_FRAME_SIZE": "640"
+      }
+    },
+    {
+      "event": "MEDIA_BUFFERING_COMPLETED",
+      "channel_id": "{app}-sound",
+      "correlation_id": "1"
+    }
+  ]
+}

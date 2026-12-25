@@ -90,6 +90,7 @@ const coveringSlider = sliderPage("touch").replace(
   "<script>",
   `<script>
 const listen = window.addEventListener;
+listen.call(window, "pointercancel", () => parent.postMessage("taken away", "*"));
 window.addEventListener = (type, ...rest) => {
   listen.call(window, type, ...rest);
   if (type !== "pointercancel") return;
@@ -104,9 +105,22 @@ const COVERED_SLIDER = framedSlider("covering").replace(
   /<script>.*<\/script>/u,
   `<div id="cover" hidden style="position: absolute; inset: 0; height: 780px; background: #0f08"></div>
 <script>
-addEventListener("message", ({ data }) => { document.title = data; });
+addEventListener("message", ({ data }) => { if (data !== "taken away") document.title = data; });
 fetch("/cover-now").then(() => { cover.hidden = false; });
 cover.addEventListener("touchstart", () => { cover.hidden = true; });
+</script>`,
+);
+
+const MOVED_SLIDER = framedSlider("covering").replace(
+  /<script>.*<\/script>/u,
+  `<script>
+const slider = document.querySelector("iframe");
+const putAt = (px) => { slider.style.marginTop = px + "px"; };
+addEventListener("message", ({ data }) => {
+  if (data === "taken away") putAt(${FRAME_TOP});
+  else document.title = data;
+});
+fetch("/cover-now").then(() => putAt(${FRAME_TOP + 200}));
 </script>`,
 );
 
@@ -200,6 +214,7 @@ beforeAll(
       const [, framed, slider] = /\/(framed-)?slider-(\w+)$/u.exec(path) ?? [];
       if (path === "/wide-form") response.end(WIDE_FORM);
       else if (path === "/covered-slider") response.end(COVERED_SLIDER);
+      else if (path === "/moved-slider") response.end(MOVED_SLIDER);
       else if (path === "/slider-covering") response.end(coveringSlider);
       else if (slider)
         response.end(
@@ -546,12 +561,15 @@ describe("[ADR-0392] the page on the owner's screen", () => {
     CALL_MS,
   );
 
-  it(
-    "[I-261224-hrhi] presses again when Chromium gave the finger to the page around another site's frame",
-    async () => {
+  it.each([
+    ["gave the finger to the page around another site's frame", "covered"],
+    ["put the finger down elsewhere in another site's frame", "moved"],
+  ])(
+    "[I-261224-hrhi] presses again when Chromium %s",
+    async (_, slider) => {
       await act({
         action: "open",
-        url: "http://shape.invalid/covered-slider",
+        url: `http://shape.invalid/${slider}-slider`,
         place: placeOf(PHONE),
       });
       const live = browser.watch(PHONE_WATCH);

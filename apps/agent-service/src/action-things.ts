@@ -21,6 +21,7 @@ import {
   ruleKeyFor,
 } from "./production-owner-rules.js";
 import { DEVICE_ACTION_CAPABILITY_REF } from "./production-perception-tools.js";
+import { PHONE_CALL_PLACE_CAPABILITY_REF } from "./production-phone-call-tool.js";
 import {
   REMINDER_CANCEL_CAPABILITY_REF,
   REMINDER_SET_CAPABILITY_REF,
@@ -110,6 +111,7 @@ export const ACTION_THING_NAMES: ReadonlyMap<string, Wording> = new Map([
     },
   ],
   [MAIL_SEND_CAPABILITY_REF, { zh: "发出的邮件", en: "Sent email", ja: "送信したメール" }],
+  [PHONE_CALL_PLACE_CAPABILITY_REF, { zh: "打的电话", en: "Phone call", ja: "かけた電話" }],
   [BROWSER_CAPABILITY_REF, { zh: "网页操作", en: "Web action", ja: "Web 操作" }],
   [SKILL_WRITE_CAPABILITY_REF, { zh: "技能", en: "Skill", ja: "スキル" }],
   [FILE_CHANGE_CAPABILITY_REF, { zh: "文件", en: "File", ja: "ファイル" }],

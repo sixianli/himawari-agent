@@ -3,7 +3,7 @@ import {
   WebRequestJudgment,
   webRequestLeavesNothing,
 } from "@himawari-agent/application";
-import type { EgressReview } from "@himawari-agent/runtime-sandbox/computers";
+import type { EgressReview, ProjectLine } from "@himawari-agent/runtime-sandbox/computers";
 
 export function productionEgressReview(judge: JudgmentPort | undefined): EgressReview {
   const settings = judge?.settings("webRequest");
@@ -13,4 +13,14 @@ export function productionEgressReview(judge: JudgmentPort | undefined): EgressR
     webRequestLeavesNothing(await check.check(submission, signal), settings.minConfidence)
       ? { action: "allow" }
       : { action: "deny", reason: "LEAVES_SOMETHING_BEHIND" };
+}
+
+export function agreedOrReviewed(
+  agreed: (line: ProjectLine, url: string) => Promise<boolean>,
+  review: EgressReview,
+): EgressReview {
+  return async (submission, signal) =>
+    (await agreed(submission.line, submission.url).catch(() => false))
+      ? { action: "allow" }
+      : review(submission, signal);
 }

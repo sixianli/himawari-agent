@@ -46,7 +46,8 @@ const draft = (
   say: string,
   commit: PhoneCommitment | null = null,
   end: PhoneEnding | null = null,
-) => JSON.stringify({ say, commit, end });
+  lead: string | null = null,
+) => JSON.stringify({ lead, say, commit, end });
 
 const allows: PhoneCallJudgePort = {
   line: async () => ({
@@ -106,13 +107,17 @@ describe("[ADR-0402] what may be agreed on the phone", () => {
 
   it("reads one JSON line and refuses impossible dates, half a commitment, and plain speech", () => {
     expect(parsePhoneDraft(`\`\`\`json\n${draft("はい。", seven)}\n\`\`\``)).toEqual({
+      lead: null,
       say: "はい。",
       commit: seven,
+      offer: null,
       end: null,
     });
     expect(parsePhoneDraft('{"say":"少々お待ちください。"}')).toEqual({
+      lead: null,
       say: "少々お待ちください。",
       commit: null,
+      offer: null,
       end: null,
     });
     expect(parsePhoneDraft('{"say":"失礼いたします。","end":true}')).toBeUndefined();
@@ -376,6 +381,94 @@ describe("[ADR-0402] the call itself", () => {
     const reply = await call.hear("土曜10時なら空いていますよ。", signal);
     expect(reply.held[0]?.reasons).toEqual(["nothing_may_be_agreed"]);
     expect(call.result().outcome).toBe("nothing_agreed");
+  });
+
+  it("says so when the shop takes no calls from an AI, and only then", async () => {
+    const sorry = "承知いたしました。失礼いたしました。";
+    const refused = callWith([draft(sorry, null, "no_ai")]).call;
+    await refused.hear("すみません、AIからのご予約はお受けしていません。", signal);
+    expect(refused.result().outcome).toBe("takes_no_ai");
+    const full = callWith([draft(sorry, null, "done")]).call;
+    await full.hear("申し訳ございません、その日は満席です。", signal);
+    expect(full.result().outcome).toBe("nothing_agreed");
+  });
+});
+
+describe("[ADR-0402] the opening words that are heard before the rest is checked", () => {
+  const thanks = "ありがとうございます。";
+
+  function streaming(outputs: readonly string[], judge: Partial<PhoneCallJudgePort> = {}) {
+    const heard: string[] = [];
+    const left = [...outputs];
+    const requests: (readonly PhoneTalkMessage[])[] = [];
+    const call = new PhoneCallConversation({
+      card,
+      model: {
+        next: async ({ messages }, _signal, writtenSoFar) => {
+          requests.push([...messages]);
+          const output = left.shift() ?? "";
+          for (let length = 1; length <= output.length; length += 1)
+            writtenSoFar(output.slice(0, length));
+          heard.push("written");
+          return output;
+        },
+      },
+      judge: {
+        ...allows,
+        line: async (question, given) => {
+          heard.push(`checked ${question.line}`);
+          return (judge.line ?? allows.line)(question, given);
+        },
+      },
+    });
+    call.open();
+    return { call, heard, requests, say: (lead: string) => void heard.push(`said ${lead}`) };
+  }
+
+  it("are said once, as soon as they are written, and checked together with the rest", async () => {
+    const { call, heard, say } = streaming([
+      draft("19時でお願いいたします。", seven, null, thanks),
+    ]);
+    const reply = await call.hear("19時、空いております。", signal, say);
+    expect(heard).toEqual([
+      `said ${thanks}`,
+      "written",
+      `checked ${thanks}19時でお願いいたします。`,
+    ]);
+    expect(reply).toMatchObject({ lead: thanks, say: "19時でお願いいたします。" });
+    expect(call.result().conversation.at(-1)?.words).toBe(`${thanks}19時でお願いいたします。`);
+  });
+
+  it("are only ever one of the fixed phrases, never something the model made up", async () => {
+    const { call, heard, say } = streaming([
+      draft("20時半でお願いします。", null, null, "はい、かしこまりました。"),
+    ]);
+    const reply = await call.hear("20時半ならございます。", signal, say);
+    expect(heard.some((event) => event.startsWith("said"))).toBe(false);
+    expect(reply.lead).toBeNull();
+  });
+
+  it("are not said again when the rest is held back and rewritten", async () => {
+    const late = { ...seven, time: "20:30" };
+    const { call, heard, requests, say } = streaming([
+      draft("20時半でお願いいたします。", late, null, thanks),
+      draft("19時前後は空いていますでしょうか。", null, null, "恐れ入ります。"),
+    ]);
+    const reply = await call.hear("20時半ならございます。", signal, say);
+    expect(heard.filter((event) => event.startsWith("said"))).toEqual([`said ${thanks}`]);
+    expect(requests[1]?.at(-1)?.content).toContain(`「${thanks}」はもう相手に聞こえている`);
+    expect(reply).toMatchObject({ lead: thanks, say: "19時前後は空いていますでしょうか。" });
+  });
+
+  it("stay part of what was said when the program has to finish the line", async () => {
+    const late = { ...seven, time: "20:30" };
+    const { call, say } = streaming([
+      draft("20時半でお願いいたします。", late, null, thanks),
+      draft("20時半でお願いいたします。", late),
+    ]);
+    const reply = await call.hear("20時半ならございます。", signal, say);
+    expect(reply).toMatchObject({ lead: thanks, writtenBy: "program", end: true });
+    expect(call.result().conversation.at(-1)?.words).toMatch(/^ありがとうございます。申し訳/u);
   });
 });
 

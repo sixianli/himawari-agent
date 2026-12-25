@@ -10,6 +10,7 @@ import { MEMORY_SAVED_EVENT_KIND } from "../production-memory-inbox.js";
 import { OWED_EVENT_KIND } from "../production-owed.js";
 import { OWN_MAIL_EVENT_KIND, OWN_MAIL_OWNER_EVENT_KIND } from "../production-own-mailbox.js";
 import { PERCEPTION_EPISODE_EVENT_KIND } from "../production-perception-inbox.js";
+import { PHONE_CALL_EVENT_KIND } from "../production-phone-call-results.js";
 import { REMINDER_EVENT_KIND } from "../production-reminder-inbox.js";
 import { REVIEW_EVENT_KIND } from "../production-reviews.js";
 import {
@@ -30,6 +31,7 @@ export const WAKE_NAMES: Readonly<Record<string, string>> = {
   [OWN_MAIL_EVENT_KIND]: "它自己的邮箱来了信",
   [OWN_MAIL_OWNER_EVENT_KIND]: "你发给它一封信",
   [OWED_EVENT_KIND]: "欠着的事差的本事有了",
+  [PHONE_CALL_EVENT_KIND]: "替你打的电话打完了",
   [REMINDER_EVENT_KIND]: "你定的事到点",
   [REVIEW_EVENT_KIND]: "自己回顾",
   [ACTION_TRY_UNDO_EVENT_KIND]: "你点了撤回",

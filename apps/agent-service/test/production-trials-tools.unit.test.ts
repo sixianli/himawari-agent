@@ -7,6 +7,7 @@ import {
   trustedPromptTexts,
 } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it, vi } from "vitest";
+import { ONLINE_CAPABILITY_REF, type OnlineWorkHooks } from "../src/production-online-work.js";
 import {
   ProductionRuntimeTools,
   type ProductionRuntimeToolsOptions,
@@ -170,6 +171,27 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
     const shown = await trial.recordAction.mock.calls[0]?.[3]?.display?.();
     expect(shown?.displayTitle).toBe("发邮件给 a@example.com");
     expect(shown?.bodyPreview).toContain("这是周报");
+  });
+
+  it("开能上网的电脑：记下打算让它做什么，电脑没有开", async () => {
+    const opened = vi.fn();
+    const online = {
+      run: (async (_call: unknown, hooks: OnlineWorkHooks) => {
+        await hooks.sendOut("把这三个网页的价格整理成表", []);
+        await hooks.authorize();
+        opened();
+        return { value: { opened: true } };
+      }) as never,
+    };
+    const args = { action: "start", title: "整理价格" };
+    const trial = trials();
+    const { tools, authorize } = await offered({ trials: trial, online });
+    expect(await tools.execute(call(ONLINE_CAPABILITY_REF, args))).toMatchObject(RECORDED);
+    expect(opened).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
+    expect(
+      trial.recordAction.mock.calls.map(([, made, row]) => [made.capabilityRef, row?.tool]),
+    ).toEqual([[ONLINE_CAPABILITY_REF, "online_computer"]]);
   });
 
   it("交回结果只动自己这个对话，照常真做；另开子线程只记下", async () => {

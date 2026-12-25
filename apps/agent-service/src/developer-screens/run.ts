@@ -8,6 +8,7 @@ import type {
 } from "@himawari-agent/gateway-contracts";
 import { causeOf } from "./causes.js";
 import { firstTextMs, isChat, isHalted, runVersion, type ScreenContext } from "./context.js";
+import { runEndingBlocks } from "./endings.js";
 import { dollars, row, seconds, stamp } from "./format.js";
 import { commitOfRelease } from "./release-history.js";
 import { activeAt, type RunView, type Span, waitInside } from "./run-spans.js";
@@ -527,6 +528,7 @@ export function runScreen(context: ScreenContext): DeveloperBlock[] {
   const runId = input.view.detail.id;
   const chat = input.fact === null || isChat(input.fact);
   return [
+    ...runEndingBlocks(context, input.fact),
     {
       kind: "text",
       label: `${chat ? "你说的" : "它自己在处理的"} · ${stamp(input.view.created, context.timeZone)}`,
