@@ -38,6 +38,7 @@ export interface PackReaderData {
   readonly files: readonly PackReaderFile[];
   readonly actions: readonly PackReaderEntry[];
   readonly projects: readonly PackReaderEntry[];
+  readonly phoneCalls: readonly PackReaderEntry[];
   readonly mails: readonly PackReaderMail[];
   readonly memories: readonly PackReaderEntry[];
   readonly rules: readonly PackReaderEntry[];
@@ -217,6 +218,7 @@ const TABS = [
   } },
   { name: "做过的事", count: pack.actions.length, rows: cards(pack.actions) },
   ...(pack.projects.length ? [{ name: "项目", count: pack.projects.length, rows: cards(pack.projects) }] : []),
+  ...(pack.phoneCalls.length ? [{ name: "打过的电话", count: pack.phoneCalls.length, rows: cards(pack.phoneCalls) }] : []),
   ...(pack.mails.length ? [{ name: "Himawari 的邮箱", count: pack.mails.length, rows: cards(pack.mails) }] : []),
   { name: "记忆", count: pack.memories.length, rows: cards(pack.memories) },
   { name: "规则", count: pack.rules.length, rows: cards(pack.rules) },

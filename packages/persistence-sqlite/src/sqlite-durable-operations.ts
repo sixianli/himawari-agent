@@ -23,6 +23,7 @@ import type {
   DeliveryRequest,
   DeliverySettlement,
   GovernanceMutationReceipt,
+  GovernedApprovalRequest,
   GovernedCapabilityExecutionHandle,
   GovernedGrantRecord,
   GrantRecord,
@@ -119,6 +120,7 @@ import { SqliteOwnerTimeZoneOperations } from "./sqlite-owner-time-zone-operatio
 import { SqlitePairedDeviceOperations } from "./sqlite-paired-device-operations.ts";
 import { SqlitePendingAuthorizationOperations } from "./sqlite-pending-authorization-operations.ts";
 import { SqlitePerceptionOperations } from "./sqlite-perception-operations.ts";
+import { SqlitePhoneCallOperations } from "./sqlite-phone-call-operations.ts";
 import {
   SqliteProactiveOperations,
   type SqliteProactiveSource,
@@ -391,6 +393,7 @@ export class SqliteDurableOperations {
   private readonly mainThreadReviews: SqliteMainThreadReviewOperations;
   private readonly ownerSkills: SqliteOwnerSkillOperations;
   private readonly ownMailbox: SqliteOwnMailboxOperations;
+  private readonly phoneCalls: SqlitePhoneCallOperations;
   private readonly mailAllowance: SqliteMailAllowanceOperations;
   private readonly owed: SqliteOwedOperations;
   private readonly projects: SqliteProjectOperations;
@@ -513,6 +516,7 @@ export class SqliteDurableOperations {
       assertDiskHeadroom,
     );
     this.ownMailbox = new SqliteOwnMailboxOperations(database, fail, assertDiskHeadroom);
+    this.phoneCalls = new SqlitePhoneCallOperations(database, fail, assertDiskHeadroom);
     this.mailAllowance = new SqliteMailAllowanceOperations(database, fail);
     this.owed = new SqliteOwedOperations(database, fail, assertDiskHeadroom);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
@@ -777,6 +781,7 @@ export class SqliteDurableOperations {
     if (operation.startsWith("mailAllowance."))
       return this.mailAllowance.execute(operation, payload);
     if (operation.startsWith("ownMailbox.")) return this.ownMailbox.execute(operation, payload);
+    if (operation.startsWith("phoneCalls.")) return this.phoneCalls.execute(operation, payload);
     if (operation.startsWith("trial.")) return this.trials.execute(operation, payload);
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
@@ -2188,11 +2193,11 @@ export class SqliteDurableOperations {
         const run = this.database
           .prepare("SELECT status FROM runs WHERE id=? AND owner_id=? AND agent_id=?")
           .get(current.runId, current.ownerId, current.agentId) as { status: string } | undefined;
+        const { display, intentSnapshot } = current as GovernedApprovalRequest;
         if (
           !run ||
-          terminalRunStatuses(
-            (current.intentSnapshot as { capabilityRef?: string }).capabilityRef ?? "",
-          ).includes(run.status)
+          (!display?.handOver &&
+            terminalRunStatuses(intentSnapshot.capabilityRef ?? "").includes(run.status))
         )
           this.fail(
             "PORT_NOT_AUTHORITATIVE",

@@ -58,6 +58,16 @@ function seed(database: SqliteDatabase): void {
     approval("ap-denied", "o", "r-first", "denied");
     approval("ap-approved", "o", "r-first", "approved");
     approval("ap-other", "o2", "r-other", "denied");
+    const ending = (owner: string, runId: string, kind: string) =>
+      database
+        .prepare(
+          `INSERT INTO run_ending_observations (owner_id, agent_id, run_id, ending, confidence,
+             steps_succeeded, steps_failed, waiting, went_on, would_go_on, first_gap, recorded_at)
+           VALUES (?, ?, ?, ?, 900, 3, 1, 0, 1, 0, 'unproven', ?)`,
+        )
+        .run(owner, agentOf(owner), runId, kind, SINCE);
+    ending("o", "r-first", "done");
+    ending("o2", "r-other", "untried");
     const usage = (owner: string, runId: string, invocation: string, at: string) =>
       database
         .prepare(
@@ -253,6 +263,15 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           failureCode: null,
           questionRef: "p",
           subthreadTitle: null,
+          ending: {
+            kind: "done",
+            stepsSucceeded: 3,
+            stepsFailed: 1,
+            waiting: 0,
+            wentOn: 1,
+            wouldGoOn: false,
+            firstGap: "unproven",
+          },
         },
         {
           id: "r-inbox",
@@ -270,6 +289,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           failureCode: null,
           questionRef: "p",
           subthreadTitle: null,
+          ending: null,
         },
       ]);
       expect(facts.calls.map((call) => call.invocationId)).toEqual([
@@ -593,6 +613,13 @@ describe("[ADR-0327] one run read for the developer run page", () => {
               ["nowhere", "x", "x", 1, "d-bad"],
             ]),
           );
+        database
+          .prepare(
+            `INSERT INTO model_request_tool_loading (owner_id, agent_id, run_id, invocation_id,
+               opening, deferred, appended, reloads)
+             VALUES ('o', 'a', 'r-first', 'call-in', '["web_search"]', '[["calendar_read",300]]', 0, 2)`,
+          )
+          .run();
       } finally {
         database.close();
       }
@@ -607,6 +634,22 @@ describe("[ADR-0327] one run read for the developer run page", () => {
         durationMs: 700,
         occurredAt: "2026-12-01T00:00:04.000Z",
       });
+      for (const [toolCallId, tool, occurredAt] of [
+        ["u1", "calendar_read", "2026-11-20T00:00:00.000Z"],
+        ["u2", "calendar_read", "2026-11-20T00:00:01.000Z"],
+        ["u3", "browser_open", "2026-10-20T00:00:00.000Z"],
+      ] as const)
+        await repository.runObservations().recordToolCall({
+          ownerId: "o" as never,
+          agentId: "a" as never,
+          runId: "r-inbox" as never,
+          toolCallId,
+          tool,
+          outcome: "succeeded",
+          errorCode: null,
+          durationMs: 1,
+          occurredAt,
+        });
       const metrics = repository.developerMetrics();
       const run = await metrics.readRun({ ownerId: "o", agentId: "a", runId: "r-first" });
       expect(run).toMatchObject({ id: "r-first", createdAt: SINCE, answerRef: null });
@@ -631,12 +674,23 @@ describe("[ADR-0327] one run read for the developer run page", () => {
             digest: "d-summary",
           },
         ],
+        toolLoading: {
+          opening: ["web_search"],
+          deferred: [{ name: "calendar_read", weight: 300 }],
+          appended: false,
+          reloads: 2,
+        },
       });
+      expect(run?.sizeSamples).toEqual([
+        expect.objectContaining({ definitionWeight: 40, otherWeight: 31, inputTokens: 2000 }),
+      ]);
+      expect(run?.toolRuns).toEqual({ calendar_read: 1 });
       expect(run?.calls[1]).toMatchObject({
         inputTokens: null,
         reasonCode: "provider_unresolved",
         costMicros: null,
         parts: null,
+        toolLoading: null,
       });
       expect(run?.tools).toEqual([
         {

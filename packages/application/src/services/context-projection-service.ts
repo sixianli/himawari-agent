@@ -1,4 +1,4 @@
-import type { AgentId, MessageId, OwnerId, RunId } from "@himawari-agent/domain";
+import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
 import { isDataClassification, storedClassification } from "@himawari-agent/domain";
 import {
   BACKGROUND_JOB_FAILED,
@@ -40,7 +40,7 @@ import type {
   RuntimeProjectionPort,
   RuntimeProjectionRequest,
 } from "../runtime-port.js";
-import { ATTACHMENT_TAG, expandAttachmentTags, IMAGE_CONTENT_TYPE } from "./attachment-tags.js";
+import { type AttachmentImage, IMAGE_CONTENT_TYPE } from "./attachment-tags.js";
 import { failureCause } from "./failure-cause.js";
 import {
   classificationRank,
@@ -48,13 +48,18 @@ import {
   modelVisibleCeiling,
   sameClassification,
 } from "./model-visibility.js";
+import {
+  expandOwnerMessages,
+  type NamedSkillPort,
+  type OwnerMessageSources,
+  type QuotedMessage,
+  quotedWords,
+  readQuotableMessage,
+} from "./owner-message-tags.js";
 import type { RunEnding } from "./run-ending-words.js";
 import { ownerMessageIdsIn } from "./run-execution-input-service.js";
 import { isRuntimeHistoryReference, RuntimeHistoryService } from "./runtime-history-service.js";
 
-const REPLY_TAG = /^<reply to="([A-Za-z0-9_.:-]+)"\/>\n?/;
-const REPLY_TAGS = /<reply to="[^"<>\n]*"\/>\n?/g;
-const REPLY_QUOTE_LIMIT = 1000;
 const CURRENT_TASK_POLICY = CHAT_TASK_BOUNDARY.text;
 
 const BACKGROUND_JOB_LINES = {
@@ -68,14 +73,6 @@ function backgroundJobState(
 ): keyof typeof BACKGROUND_JOB_LINES {
   if (status === "awaiting_approval") return "waiting";
   return status === "failed" ? "failed" : "working";
-}
-
-function quotedWords(text: string): string {
-  const plain = text
-    .replace(REPLY_TAGS, "")
-    .replace(ATTACHMENT_TAG, (_tag, name: string) => `[附件 ${name}]`)
-    .trim();
-  return plain.length > REPLY_QUOTE_LIMIT ? `${plain.slice(0, REPLY_QUOTE_LIMIT)}…` : plain;
 }
 
 interface ChosenHistory {
@@ -98,6 +95,7 @@ export interface ContextProjectionServiceDependencies {
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
   readonly history?: RuntimeHistoryService;
+  readonly skills?: NamedSkillPort;
 }
 
 export class ContextProjectionService implements RuntimeProjectionPort {
@@ -123,16 +121,13 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       attachments,
       nativeHistory?.coveredRunIds,
     );
-    const images: { readonly mimeType: string; readonly data: string }[] = [];
-    const prompt = await this.expandAttachments(
+    const images: AttachmentImage[] = [];
+    const prompt = await this.expandOwnerText(
       input,
-      await this.expandReply(
-        input,
-        await this.readText(input, envelope.prompt.payloadRef, "context prompt"),
-        attachmentClassifications,
-      ),
+      await this.readText(input, envelope.prompt.payloadRef, "context prompt"),
       attachmentClassifications,
       attachments,
+      async (name) => await this.#dependencies.skills?.readNamedSkill({ name, runId: input.runId }),
       images,
     );
     const policyTexts = await Promise.all(
@@ -486,11 +481,12 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       );
       const content =
         item.role === "owner"
-          ? await this.expandAttachments(
+          ? await this.expandOwnerText(
               input,
-              await this.expandReply(input, stored, attachmentClassifications),
+              stored,
               attachmentClassifications,
               attachments,
+              "name-only",
             )
           : stored;
       if (item.late) {
@@ -673,29 +669,20 @@ export class ContextProjectionService implements RuntimeProjectionPort {
     return Object.freeze(blocks);
   }
 
-  private async expandReply(
+  private async readQuoted(
     input: RuntimeProjectionRequest,
-    text: string,
+    messageId: string,
     classifications: DataClassification[],
-  ): Promise<string> {
-    const tag = REPLY_TAG.exec(text);
-    if (!tag) return text;
-    const rest = text.slice(tag[0].length);
-    if (!input.threadId) return rest;
-    const [original] = await this.#dependencies.threads.readCommittedMessagesByIds({
+  ): Promise<QuotedMessage | undefined> {
+    if (!input.threadId) return undefined;
+    const original = await readQuotableMessage(this.#dependencies.threads, {
       ownerId: input.ownerId,
       agentId: input.agentId,
       threadId: input.threadId,
-      messageIds: [tag[1] as MessageId],
+      messageId,
     });
-    if (
-      !original ||
-      original.threadId !== input.threadId ||
-      original.internal ||
-      (original.role !== "owner" && original.role !== "agent")
-    )
-      return rest;
-    const quoted = await this.readText(
+    if (!original) return undefined;
+    const text = await this.readText(
       input,
       original.contentRef as PayloadRef,
       "reply quote",
@@ -705,43 +692,46 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       if (error instanceof ApplicationPortError) return undefined;
       throw error;
     });
-    if (quoted === undefined) return rest;
+    if (text === undefined) return undefined;
     classifications.push(storedClassification(original.dataClassification));
-    const shown = quotedWords(quoted);
-    const role = original.role === "owner" ? "user" : "assistant";
-    return `<reply-to role="${role}">\n${shown}\n</reply-to>\n\n${rest}`;
+    return { role: original.role, text };
   }
 
-  private async expandAttachments(
+  private async expandOwnerText(
     input: RuntimeProjectionRequest,
     text: string,
     classifications: DataClassification[],
     attachments: { count: number },
-    images?: { readonly mimeType: string; readonly data: string }[],
+    skill: OwnerMessageSources["skill"],
+    images?: AttachmentImage[],
   ): Promise<string> {
-    const expanded = await expandAttachmentTags(
+    const expanded = await expandOwnerMessages(
       text,
-      async (ref, contentType) => {
-        const payload = await this.#dependencies.payloads.get(ref as PayloadRef);
-        if (payload?.contentType !== contentType) return null;
-        try {
-          const content = await this.readText(
-            input,
-            ref as PayloadRef,
-            contentType === IMAGE_CONTENT_TYPE ? "image" : "attachment",
-            undefined,
-            modelVisibleCeiling(),
-          );
-          classifications.push(storedClassification(payload.dataClassification));
-          return content;
-        } catch (error) {
-          if (error instanceof ApplicationPortError) return null;
-          throw error;
-        }
+      {
+        skill,
+        quoted: (messageId) => this.readQuoted(input, messageId, classifications),
+        attachment: async (ref, contentType) => {
+          const payload = await this.#dependencies.payloads.get(ref as PayloadRef);
+          if (payload?.contentType !== contentType) return null;
+          try {
+            const content = await this.readText(
+              input,
+              ref as PayloadRef,
+              contentType === IMAGE_CONTENT_TYPE ? "image" : "attachment",
+              undefined,
+              modelVisibleCeiling(),
+            );
+            classifications.push(storedClassification(payload.dataClassification));
+            return content;
+          } catch (error) {
+            if (error instanceof ApplicationPortError) return null;
+            throw error;
+          }
+        },
       },
       images,
     );
-    attachments.count += expanded.tagCount;
+    attachments.count += expanded.attachments;
     return expanded.text;
   }
 

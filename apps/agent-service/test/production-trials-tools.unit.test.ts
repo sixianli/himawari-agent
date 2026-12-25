@@ -7,6 +7,7 @@ import {
   trustedPromptTexts,
 } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it, vi } from "vitest";
+import { ONLINE_CAPABILITY_REF, type OnlineWorkHooks } from "../src/production-online-work.js";
 import {
   ProductionRuntimeTools,
   type ProductionRuntimeToolsOptions,
@@ -87,8 +88,8 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
       ownerScope: { authorize },
       ...options,
     });
-    await tools.listAuthorized(invocation.runId, [invocation.capabilityHandleRef]);
-    return { tools, authorize, request: f.request };
+    await tools.listAuthorized(invocation.runId);
+    return { tools, authorize };
   }
   const call = (
     capabilityRef: string,
@@ -172,6 +173,27 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
     expect(shown?.bodyPreview).toContain("这是周报");
   });
 
+  it("开能上网的电脑：记下打算让它做什么，电脑没有开", async () => {
+    const opened = vi.fn();
+    const online = {
+      run: (async (_call: unknown, hooks: OnlineWorkHooks) => {
+        await hooks.sendOut("把这三个网页的价格整理成表", []);
+        await hooks.authorize();
+        opened();
+        return { value: { opened: true } };
+      }) as never,
+    };
+    const args = { action: "start", title: "整理价格" };
+    const trial = trials();
+    const { tools, authorize } = await offered({ trials: trial, online });
+    expect(await tools.execute(call(ONLINE_CAPABILITY_REF, args))).toMatchObject(RECORDED);
+    expect(opened).not.toHaveBeenCalled();
+    expect(authorize).not.toHaveBeenCalled();
+    expect(
+      trial.recordAction.mock.calls.map(([, made, row]) => [made.capabilityRef, row?.tool]),
+    ).toEqual([[ONLINE_CAPABILITY_REF, "online_computer"]]);
+  });
+
   it("交回结果只动自己这个对话，照常真做；另开子线程只记下", async () => {
     const run = vi.fn<Subthreads["run"]>(async () => ({ value: { returned: true } }) as never);
     const trial = trials();
@@ -197,13 +219,14 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
 
   it("按凭证调用的外部能力和登记表里没有的工具，试跑里都不真做", async () => {
     const trial = trials();
-    const { tools, request } = await offered({ trials: trial });
+    const { tools } = await offered({ trials: trial });
     expect(await tools.execute(invocation)).toMatchObject(RECORDED);
     expect(await tools.execute(call("owner.unlisted.tool", {}))).toMatchObject(RECORDED);
-    expect(request).not.toHaveBeenCalled();
-    const real = await offered({ trials: trials(false) });
-    await real.tools.execute(invocation);
-    expect(real.request).toHaveBeenCalled();
+    expect(trial.recordAction).toHaveBeenCalledTimes(2);
+    const outside = trials(false);
+    const real = await offered({ trials: outside });
+    await expect(real.tools.execute(invocation)).rejects.toThrow();
+    expect(outside.recordAction).not.toHaveBeenCalled();
   });
 
   it("试跑的登记查不到时停下报错，不当成普通运行放行", async () => {

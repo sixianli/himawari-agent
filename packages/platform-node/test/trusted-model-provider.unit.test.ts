@@ -4,6 +4,7 @@ import type {
   ModelInvocationEvent,
   ModelInvocationIdentity,
   ModelInvocationPermit,
+  ModelInvocationPricing,
   ModelInvocationUnknownReason,
   ModelInvocationUsage,
   ModelUsageObservation,
@@ -154,6 +155,7 @@ function providerEvents(usage: {
   readonly outputTokens: number;
   readonly cacheReadTokens?: number;
   readonly cacheWriteTokens?: number;
+  readonly answeredPricing?: ModelInvocationPricing;
 }): readonly ModelInvocationEvent[] {
   return [
     { type: "model.started", invocationId: HANDLE.scopeRef, occurredAt: NOW },
@@ -254,6 +256,7 @@ describe("TrustedModelProviderAdapter invocation admission", () => {
         outputTokens: 10,
         cacheReadTokens: 20,
         cacheWriteTokens: 5,
+        answeredPricing: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
       }),
     );
     const model = provider({
@@ -279,6 +282,7 @@ describe("TrustedModelProviderAdapter invocation admission", () => {
       outputTokens: 10,
       cacheReadTokens: 20,
       cacheWriteTokens: 5,
+      answeredPricing: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
     });
     expect(transport.calls[0]?.secretValues).toEqual(["scoped-secret-value"]);
     expect(events.at(-1)).toMatchObject({ type: "model.completed", costMicros: 999_999 });

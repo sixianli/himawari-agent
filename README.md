@@ -64,7 +64,7 @@ TypeScript monorepo（npm workspaces），Node.js `>=22.22.3`，Agent 循环用 
 | 目录 | 放什么 |
 | --- | --- |
 | `apps/agent-service` | 主服务：对话调度、工具、收件箱、记忆、推送，把各个包组装起来 |
-| `apps/execution-worker` | 和主服务一起启动的执行进程，管旧的进程沙箱（按 [ADR 0364](docs/adr/0364-adjust-seven-accepted-decisions-after-the-december-review.md) 要删） |
+| `apps/execution-worker` | 和主服务一起启动的独立进程，只剩启动握手，不执行任何工具 |
 | `apps/admin-cli` | 服务器上的 `himawari` 管理命令：建库和升级、备份恢复、诊断 |
 | `packages/domain` | 领域对象和必须始终成立的规则 |
 | `packages/application` | 产品的接口定义和应用服务，不碰数据库和 Node.js |
@@ -73,7 +73,7 @@ TypeScript monorepo（npm workspaces），Node.js `>=22.22.3`，Agent 循环用 
 | `packages/memory-engine` | 自研记忆引擎：向量、全文、实体三路检索，合并排序 |
 | `packages/persistence-sqlite` | SQLite 存储、迁移、导出 |
 | `packages/platform-node` | HTTP 和设备接口、配置、联网搜索、Gmail |
-| `packages/runtime-sandbox` | 每人一台电脑的隔离和网络出口，加上旧的进程沙箱 |
+| `packages/runtime-sandbox` | 每人一台电脑的管理程序、电脑镜像和网络出口 |
 | `packages/sensitive-capture` | 识别并遮盖密码、密钥 |
 | `packages/calibration` | 判断门槛的统计 |
 | `packages/gateway-contracts`、`packages/execution-contracts` | 客户端协议和执行进程协议 |

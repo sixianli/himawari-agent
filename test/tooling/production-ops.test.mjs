@@ -109,6 +109,7 @@ function mirrorOfMain(directory) {
     "scripts/operations/heartbeat",
     "scripts/operations/testflight-daily",
     "scripts/delivery-mode/instances/andy-production.json",
+    "scripts/phone-line",
   ])
     cpSync(path.join(repository, part), path.join(mirror, part), {
       recursive: true,
@@ -755,6 +756,17 @@ esac
     expect(readFileSync(asked, "utf8")).toContain(
       `--since @${Date.parse("2026-12-10T09:20:00Z") / 1000} --until @${Date.parse("2026-12-10T12:20:00Z") / 1000}`,
     );
+    writeFileSync(asked, "");
+    const fromTokyo = run(
+      "run-timeline",
+      directory,
+      { HIMAWARI_OPS_JOURNALCTL: journal },
+      "2026-12-10T18:20+09:00\n",
+    ).child;
+    expect(fromTokyo.status).toBe(0);
+    expect(readFileSync(asked, "utf8")).toContain(
+      `--since @${Date.parse("2026-12-10T09:20:00Z") / 1000} --until @${Date.parse("2026-12-10T12:20:00Z") / 1000}`,
+    );
     expect(child.stdout).toContain(
       'OPS_TIMELINE_WINDOW_FAILURE "timestamp":"2026-12-10T09:27:03.100Z" "event":"model.stream_failed" "runId":"run:inbox:abc" "code":"PI_MODEL_RATE_LIMITED"',
     );
@@ -774,7 +786,7 @@ esac
     expect(child.stdout).not.toContain("OPS_SEALED");
   });
 
-  it("run-timeline refuses a start time that is not a plain UTC time", () => {
+  it("run-timeline refuses a start time that is not a time with its zone", () => {
     const directory = temporary();
     const { child } = run("run-timeline", directory, {}, "2026-12-07; rm -rf /\n");
     expect(child.status).not.toBe(0);
@@ -1291,14 +1303,26 @@ db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:d
     expect(later.stdout).toContain(
       '"memory":{"runs":2,"weight":700,"repeatedWeight":0,"sameAsLastWeight":0,"distinct":2,',
     );
-    const refused = run(
+    const inTokyo = `${new Date(Date.parse(since) + 9 * 3_600_000).toISOString().slice(0, 19)}+09:00`;
+    const fromTokyo = run(
       "tool-context",
       directory,
       { HIMAWARI_OPS_NODE: process.execPath, HIMAWARI_OPS_DATABASE: database },
-      "yesterday\n",
+      `${inTokyo}\n`,
     ).child;
-    expect(refused.status).not.toBe(0);
-    expect(`${refused.stdout}${refused.stderr}`).toContain("TOOLCTX_SINCE_INVALID");
+    expect(fromTokyo.stderr).toBe("");
+    expect(fromTokyo.status).toBe(0);
+    expect(fromTokyo.stdout).toContain(`OPS_TOOLCTX_SINCE ${since.slice(0, 19)}.000Z`);
+    for (const wrong of ["yesterday", "2026-12-25T10:36:30", "2026-12-25T10:36:30+99:00"]) {
+      const refused = run(
+        "tool-context",
+        directory,
+        { HIMAWARI_OPS_NODE: process.execPath, HIMAWARI_OPS_DATABASE: database },
+        `${wrong}\n`,
+      ).child;
+      expect(refused.status, wrong).toBe(64);
+      expect(refused.stderr, wrong).toContain("OPS_REFUSED TOOLCTX_SINCE_INVALID");
+    }
   });
 
   it("tool-context sizes each part of main-thread requests and counts tool use per round, without conversation text", () => {
@@ -2643,7 +2667,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
 db.exec("CREATE TABLE health_fallback (owner_id TEXT, agent_id TEXT, switched_on INTEGER, as_of_ms INTEGER)");
 db.exec("CREATE TABLE health_fallback_days (owner_id TEXT, agent_id TEXT, day TEXT, figures TEXT)");
 db.exec("INSERT INTO health_fallback VALUES ('o', 'a', 1, 0)");
-db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)").run(JSON.stringify({ stepCount: { value: 4242, unit: "count" } }));`,
+db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)").run(JSON.stringify({ stepCount: { value: 987654321987, unit: "count" } }));`,
         database,
       ],
       { encoding: "utf8" },
@@ -2669,7 +2693,7 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(opened.stdout).toContain(
       '"as_of":"1970-01-01 00:00:00","days":1,"first_day":"2026-11-28"',
     );
-    expect(opened.stdout).not.toContain("4242");
+    expect(opened.stdout).not.toContain("987654321987");
   });
 
   it("collects before it restarts and confirms the service came back", () => {
@@ -2803,6 +2827,24 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(existsSync(path.join(root, "etc/systemd/system/himawari-testflight-push.path"))).toBe(
       true,
     );
+  });
+
+  it("[ADR-0402] asks the phone line program from main how it is doing", () => {
+    const directory = temporary();
+    const { child } = run("phone-line-status", directory, {
+      HIMAWARI_OPS_MIRROR: mirrorOfMain(directory),
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(
+      /^OPS_PHONE_LINE_STATUS service=\S* registration=\S* calls=\S* memory=\S*$/m,
+    );
+    expect(child.stdout).toContain("OPS_DONE");
+
+    const missing = run("phone-line-status", directory, {
+      HIMAWARI_OPS_MIRROR: path.join(directory, "nowhere"),
+    }).child;
+    expect(missing.status).toBe(70);
+    expect(missing.stderr).toContain("OPS_REFUSED PHONE_LINE_SCRIPT_MISSING");
   });
 
   const projectKey = (bits) =>
@@ -3056,6 +3098,12 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(child.stdout).not.toContain("plants-vs-zombies");
     expect(readFileSync(path.join(directory, "calls"), "utf8")).toMatch(
       /cli data export-run-trace --live --since 2026-12-15T09:00Z --config \/etc\/himawari\/config.json --secret-dir \/var\/lib\/himawari\/state\/secrets --out \S+\/chats --operator run-trace/,
+    );
+    writeFileSync(path.join(directory, "calls"), "");
+    const fromTokyo = run("run-trace", directory, environment, "2026-12-15T18:00+09:00\n").child;
+    expect(fromTokyo.status).toBe(0);
+    expect(readFileSync(path.join(directory, "calls"), "utf8")).toContain(
+      "--since 2026-12-15T09:00:00Z ",
     );
     const log = path.join(directory, "ops.log");
     writeFileSync(log, child.stdout);

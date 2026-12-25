@@ -19,7 +19,6 @@ import {
   BACKGROUND_FAILED,
   BACKGROUND_HANDOFF_DEADLINE,
   BACKGROUND_HANDOFF_GUIDANCE,
-  BACKGROUND_HANDOFF_QUEUED,
   BACKGROUND_HANDOFF_STARTED,
   BACKGROUND_HANDOFF_TASK,
   BACKGROUND_NOTICE_INTERRUPTED,
@@ -154,7 +153,6 @@ export class ProductionBackgroundCommands {
     execute: (signal: AbortSignal) => Promise<RuntimeToolExecutionResult>,
     receipt: Receipt<BackgroundCommandReceipt>,
     label?: (command: string) => Promise<{ readonly ref: string }>,
-    queued?: () => Promise<boolean>,
   ): Promise<RuntimeToolExecutionResult> {
     const controller = new AbortController();
     const forward = () => controller.abort(signal?.reason);
@@ -178,7 +176,6 @@ export class ProductionBackgroundCommands {
     }
     answer.goesTo = "background";
     signal?.removeEventListener("abort", forward);
-    const waiting = (await queued?.()) === true;
     const deadlineAt = Math.min(
       startedAt + this.#limits.maximumMs,
       invocation.executionDeadlineAt === undefined
@@ -209,7 +206,7 @@ export class ProductionBackgroundCommands {
       errorCode: null,
       externalActionId: null,
       modelContent: [
-        renderPrompt(waiting ? BACKGROUND_HANDOFF_QUEUED : BACKGROUND_HANDOFF_STARTED, {
+        renderPrompt(BACKGROUND_HANDOFF_STARTED, {
           seconds: String(Math.round(this.#limits.waitMs / 1000)),
         }),
         renderPrompt(BACKGROUND_HANDOFF_TASK, { taskRef }),

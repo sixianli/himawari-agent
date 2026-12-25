@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type {
+  ModelInvocationUsage,
   RuntimeEvent,
   RuntimeProjection,
   RuntimeProjectionPort,
@@ -100,30 +101,42 @@ class NoTools implements RuntimeToolPort {
   }
 }
 
-async function answers(servedModels: readonly (string | undefined)[]) {
+const GROUP_PRICE = { input: 0.45, output: 1.8, cacheRead: 0.055, cacheWrite: 0.45 };
+const FLASH = "opencode-go/deepseek-v4.1-flash";
+const FLASH_PRICE = { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 };
+
+const priced = (baseUrl: string, ref: string, model: string, cost: typeof GROUP_PRICE) => ({
+  ref,
+  routingClass: "primary" as const,
+  priority: 1,
+  provider: "magpie" as const,
+  model,
+  version: "v1",
+  name: model,
+  api: "openai-completions" as const,
+  baseUrl,
+  reasoning: false,
+  input: ["text" as const],
+  cost,
+  contextWindow: 100_000,
+  maxTokens: 4096,
+  capabilities: ["text"],
+  disclosure: "external_remote" as const,
+  secretRequirement: { secretRef: "k", secretVersion: "v1", purpose: "model-provider-auth" },
+});
+
+async function answers(
+  servedModels: readonly (string | undefined)[],
+  settled: ModelInvocationUsage[] = [],
+  unpriced: string[] = [],
+) {
   const baseUrl = await loopback(servedModels);
   const models = new ConfiguredPiModelBindingPort({
     descriptors: [
-      {
-        ref: "loopback-primary",
-        routingClass: "primary",
-        priority: 1,
-        provider: "magpie",
-        model: "group/main",
-        version: "v1",
-        name: "loopback",
-        api: "openai-completions",
-        baseUrl,
-        reasoning: false,
-        input: ["text"],
-        cost: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: 100_000,
-        maxTokens: 4096,
-        capabilities: ["text"],
-        disclosure: "external_remote",
-        secretRequirement: { secretRef: "k", secretVersion: "v1", purpose: "model-provider-auth" },
-      },
+      priced(baseUrl, "loopback-primary", "group/main", GROUP_PRICE),
+      priced(baseUrl, `magpie:${FLASH}`, FLASH, FLASH_PRICE),
     ],
+    onUnpricedAnswer: (model) => unpriced.push(model),
     secretSource: { productionSuitable: true, resolve: async () => "loopback-fixture-key" },
   });
   const projection = new CapturingProjection();
@@ -135,7 +148,17 @@ async function answers(servedModels: readonly (string | undefined)[]) {
     cwd: process.cwd(),
     timeZone: fixedTimeZone("Asia/Tokyo"),
     now: () => NOW,
-    admission: async (scope) => allowAdmission(scope),
+    admission: async (scope) =>
+      allowAdmission(scope, scope.executionLease, {
+        assertActive: async () => undefined,
+        markStarted: async () => undefined,
+        releaseReserved: async () => undefined,
+        settle: async (usage) => {
+          settled.push(usage);
+        },
+        settleRejected: async () => undefined,
+        markUnknown: async () => undefined,
+      }),
     logicalSlot: (run, ordinal) => `${run.runId}:served:${ordinal}`,
   });
   const answered: Record<string, unknown>[] = [];
@@ -184,5 +207,31 @@ describe("served model header reaches the run log of each answer through real Pi
     const answered = await answers(["opencode-go/glm-5.3-flash", undefined, "bad value"]);
     expect(answered).toHaveLength(3);
     expect(answered.map((message) => "servedModel" in message)).toEqual([true, false, false]);
+  });
+
+  it("hands accounting the listed price of the model that answered, not the routing group's", async () => {
+    const settled: ModelInvocationUsage[] = [];
+    const unpriced: string[] = [];
+
+    await answers([FLASH], settled, unpriced);
+
+    expect(settled.map(({ answeredPricing }) => answeredPricing)).toEqual([
+      { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
+    ]);
+    expect(unpriced).toEqual([]);
+  });
+
+  it("REVERSE: names no price when Magpie does not say who answered or the model is not listed", async () => {
+    const settled: ModelInvocationUsage[] = [];
+    const unpriced: string[] = [];
+
+    await answers([FLASH, undefined, "opencode-go/not-listed"], settled, unpriced);
+
+    expect(settled.map(({ answeredPricing }) => answeredPricing)).toEqual([
+      { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
+      null,
+      null,
+    ]);
+    expect(unpriced).toEqual(["opencode-go/not-listed"]);
   });
 });

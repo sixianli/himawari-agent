@@ -103,6 +103,9 @@ enum DemoScene: String, CaseIterable {
     case herSkillVersions = "next-20-her-skill-versions"
     case herSkillChanges = "next-20-her-skill-changes"
     case chatSkillSaved = "next-20-chat-skill-saved"
+    case chatSkillOffers = "next-21-chat-skill-offers"
+    case chatSkillNamed = "next-21-chat-skill-named"
+    case chatSkillSent = "next-21-chat-skill-sent"
     case herFileVersions = "next-18-her-file-versions"
     case herFileChanges = "next-18-her-file-changes"
     case herFileChangesImage = "next-18-her-file-changes-image"
@@ -130,6 +133,8 @@ enum DemoScene: String, CaseIterable {
     case herDeveloperRun = "next-14-her-developer-run"
     case herDeveloperStep = "next-14-her-developer-step"
     case herDeveloperStepMaterials = "next-14-her-developer-step-materials"
+    case herDeveloperStepTools = "next-14-her-developer-step-tools"
+    case herDeveloperStepToolsMerged = "next-14-her-developer-step-tools-merged"
     case herDeveloperCache = "next-14-her-developer-cache"
     case herDeveloperCacheClean = "next-14-her-developer-cache-clean"
     case herDeveloperMiss = "next-14-her-developer-miss"
@@ -159,6 +164,11 @@ enum DemoScene: String, CaseIterable {
     case taskRounds = "next-8-tasks"
     case taskRoundSplit = "next-8-tasks-round-split"
     case taskRoundPlain = "next-8-tasks-round-plain"
+    case onlineRound = "online-computer-round"
+    case onlineComputer = "online-computer"
+    case onlineBlocked = "online-computer-blocked"
+    case onlineFileCard = "online-computer-file-card"
+    case onlineSubmitCard = "online-computer-submit-card"
     case deletePerception = "next-7-delete-perception"
     case deletePerceptionDays = "next-7-delete-perception-days"
     case deletePerceptionEpisode = "next-7-delete-perception-episode"
@@ -340,6 +350,13 @@ struct DemoSceneView: View {
         case .chatSkillSaved:
             chat(DemoChatFixtures.skillSaved())
                 .environment(\.chatOpensSkill, { _ in })
+        case .chatSkillOffers:
+            chat(DemoChatFixtures.skillSaved(), draft: "/")
+                .environment(\.chatNamableSkills, { DemoChatFixtures.namableSkills })
+        case .chatSkillNamed:
+            chat(DemoChatFixtures.skillSaved(), draft: NamedSkill.compose(DemoChatFixtures.namableSkills.first, text: ""))
+        case .chatSkillSent:
+            chat(DemoChatFixtures.skillNamed())
         case .chatHeld:
             chat(DemoChatFixtures.held())
         case .chatLive:
@@ -468,6 +485,22 @@ struct DemoSceneView: View {
         case .taskRoundPlain:
             NavigationStack {
                 RoundPage(store: .demo(DemoChatFixtures.taskRounds()), threadId: DemoChatFixtures.osakaThreadId, runId: DemoChatFixtures.plainRunId)
+            }
+        case .onlineFileCard:
+            DemoOnlineConsentChat(actions: .demoOnlineFile(), state: DemoChatFixtures.onlineConsent(asking: "看看图书馆有没有我想读的书", saying: "你的文件里有一份书单，我想拿它去图书馆网站上查。"))
+        case .onlineSubmitCard:
+            DemoOnlineConsentChat(actions: .demoOnlineSubmit(), state: DemoChatFixtures.onlineConsent(asking: "把刚才那张房租图做成网页，发到网上", saying: "网页做好了，发布前给你看一眼。"))
+        case .onlineRound:
+            NavigationStack {
+                RoundPage(store: .demo(DemoChatFixtures.onlineComputer()), threadId: DemoChatFixtures.osakaThreadId, runId: DemoChatFixtures.onlineRoundRunId)
+            }
+        case .onlineComputer:
+            NavigationStack {
+                SubthreadPage(store: .demo(DemoChatFixtures.onlineComputer()), subthreadId: DemoChatFixtures.onlineComputerId)
+            }
+        case .onlineBlocked:
+            NavigationStack {
+                SubthreadPage(store: .demo(DemoChatFixtures.onlineComputer()), subthreadId: DemoChatFixtures.onlineBlockedId)
             }
         case .chatReplied:
             chat(DemoChatFixtures.replied())
@@ -599,6 +632,8 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .days, episode: nil)
         case .deletePerceptionEpisode:
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
+        case .herDeveloperStepTools, .herDeveloperStepToolsMerged:
+            EmptyView()
         case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
             ListenDemoScene(scene: scene)
         case .memory, .memoryDetail, .memoryEdit, .ruleDetail, .deviceAbilities, .her, .herApprovals, .herPersonalization, .herVoice, .herDataAndApps, .herChatApp, .herChatAppSetup, .herYourData, .herDevices, .herNotifications, .herAllowances, .herAllowancesEmpty, .memoryVersions, .memoryTrash, .memoryTidyUps, .memoryBatch, .herAbout, .herTimers, .herTimersEmpty, .herTimersReminders, .herTimerRecurring, .herTimerReminder, .herTimerPaused, .herTimerCondition, .herTimersConditionDone, .herNoTimers, .herMailbox, .herMailboxOff, .herMailboxReceived, .herMailboxEmpty, .herMailboxForwarded, .herMailboxStranger, .herMailboxSent, .herMailboxLetterSent, .herMailboxSignature, .herMailboxReceiveOnly, .herNoMailbox, .herTransfer, .herImportPreview, .herServerStatus, .herServerStatusModelDown, .herServerStatusMemoryStopped, .herMemoryBackground, .herMemoryBackgroundBacklog, .herMemoryBackgroundRetry, .herMemoryBackgroundStopped, .herDeveloper, .herNoDeveloper, .herDeveloperFailed, .herDeveloperFirstText, .herDeveloperApp, .herDeveloperHang, .herDeveloperMemory, .herDeveloperMemoryClean, .herDeveloperRun, .herDeveloperStep, .herDeveloperStepMaterials, .herDeveloperCache, .herDeveloperCacheClean, .herDeveloperMiss, .herDeveloperMissCall, .herDeveloperMoney, .herDeveloperServer, .herDeveloperCalm, .herDeveloperFirstTextFew, .herDeveloperRunSent, .herDeveloperRuns, .herDeveloperProactive, .herDeveloperErrands, .herDeveloperJobs, .herDeveloperRecall, .herDeveloperChanges, .herDeveloperToolError, .herDeveloperToolErrorNone, .herName, .herModel, .herModelRefused, .herFiles, .herAppearance, .herBubbleColor, .herDoneActions, .herDoneActionsEmpty, .herDoneActionUndo, .herDoneActionTry, .herDoneActionSent, .herDoneActionChanged, .herFileVersions, .herFileChanges, .herFileChangesImage, .herFileChangesTooLarge, .herDoneActionBatch, .herDoneActionMemory, .herDoneActionFile, .herSkills, .herSkill, .herSkillBundled, .herSkillVersions, .herSkillChanges, .herExport, .herExportFailed, .herExportReady, .herModelAutomatic, .herModelRefusedList, .herModelJobs, .herModelJobsUnexamined, .herModelJob:
@@ -695,6 +730,24 @@ struct DemoBookingChat: View {
 
     var body: some View {
         ChatView(store: .demo(DemoChatFixtures.booking()), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
+    }
+}
+
+struct DemoOnlineConsentChat: View {
+    let state: DemoChatState
+    @State private var actions: DeviceActionsModel
+
+    init(actions: DeviceActionsModel, state: DemoChatState) {
+        self.state = state
+        _actions = State(initialValue: actions)
+    }
+
+    var body: some View {
+        ChatView(store: .demo(state), threadId: DemoChatFixtures.osakaThreadId)
             .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
                 AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
             })
