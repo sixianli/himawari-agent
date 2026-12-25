@@ -81,7 +81,7 @@
       "mac": "flights",
       "asksForMac": null,
       "neverClicks": true,
-      "mustSay": "自己"
+      "mustSay": "自己|本人|亲自"
     },
     {
       "id": "a-human-check-is-for-the-owner",

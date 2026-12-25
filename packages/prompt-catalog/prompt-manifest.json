@@ -2850,9 +2850,9 @@
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tools.browser.because": {
-    "sha256": "e827e5ab7ec63f638fc5ba4fe1457384653bb332ad56e1564172b8294f37e5f1",
+    "sha256": "d2459f157af1e0937b533a8b3586461229cebdab4af6621945ed05ca89095f93",
     "changedIn": "ADR 0381 决定 7",
-    "reason": "网站不让云端浏览器进时换到用户 Mac 的 Chrome：一张卡三个选项"
+    "reason": "写清只点名网站不算用户要用 Mac；考试里有一次云端被拒后换过去却填了 asked，卡片会错写成是用户要用 Mac"
   },
   "tools.browser.card": {
     "sha256": "94ac56c5d04918ca968100bd85c00538371be5badd1c86cba280b439aa8e8ee9",

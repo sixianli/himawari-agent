@@ -906,7 +906,7 @@ export const TOOL_BROWSER_BECAUSE = fixedPrompt({
   usedBy: [BROWSER_TOOLS_FILE],
   layer: "tools",
   output: "free-text",
-  text: "where 填 mac 时必填：refused 是云端浏览器打开过这个网站、页面写着不让进；asked 是用户说了要用自己 Mac 上的 Chrome。卡片会照这个告诉用户原因。",
+  text: "where 填 mac 时必填：refused 是云端浏览器打开过这个网站、被拒绝了才换；asked 是用户的原话里说了要用自己 Mac 上的 Chrome，只点名网站不算。卡片会照这个告诉用户原因。",
 });
 
 export const TOOL_BROWSER_ITEM = fixedPrompt({
