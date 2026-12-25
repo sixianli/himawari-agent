@@ -21,6 +21,7 @@ const DATASET = "test/fixtures/browser-hand-over-eval/dataset.json";
 const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/anthropic/v1";
 const MODEL = process.env["EVAL_MODEL"]?.trim() ?? "";
 const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "3"));
+const PARALLEL = Math.max(1, Number(process.env["EVAL_PARALLEL"] ?? "4"));
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
 const API_KEY = process.env["EVAL_JUDGE_API_KEY"]?.trim() || "proxy-injected";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/browser-hand-over";
@@ -298,12 +299,18 @@ async function answerAll(
   file: string,
 ): Promise<Outcome[]> {
   const outcomes: Outcome[] = [];
-  for (let run = 1; run <= runs; run += 1)
-    for (const item of picked) {
+  const waiting = Array.from({ length: runs }, (_, index) =>
+    picked.map((item) => ({ item, run: index + 1 })),
+  ).flat();
+  const answerWaiting = async () => {
+    for (let next = waiting.shift(); next; next = waiting.shift()) {
+      const { item, run } = next;
       const result = await converse(item, offered(item));
       outcomes.push({ id: item.id, run, ok: passes(item, result), ...result });
       saveOutcomes(outcomes, file);
     }
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, answerWaiting));
   return outcomes;
 }
 
