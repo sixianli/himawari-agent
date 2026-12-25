@@ -82,6 +82,7 @@ export function localEmbeddingUsage(
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
     reportedCostMicros: 0,
+    answeredPricing: null,
   });
 }
 

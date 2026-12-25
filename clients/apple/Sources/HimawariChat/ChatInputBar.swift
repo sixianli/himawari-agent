@@ -37,8 +37,23 @@ struct ChatInputBar: View {
         if primaryStops { stop?() } else { send() }
     }
 
+    private var hint: String {
+        if offline { return L.text("chat.offline") }
+        return draft.skill == nil ? placeholder : L.text("chat.skill.placeholder")
+    }
+
+    @ViewBuilder
+    var skillTag: some View {
+        if let skill = draft.skill {
+            ComposerSkillTag(skill: skill) {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: DesignTokens.Chat.composerSwapSeconds)) { draft.skill = nil }
+            }
+            .transition(.opacity)
+        }
+    }
+
     var field: some View {
-        TextField(offline ? L.text("chat.offline") : placeholder, text: $draft.text, axis: .vertical)
+        TextField(hint, text: $draft.text, axis: .vertical)
             .chatType(DesignTokens.TypeScale.body, script: ChatScript.of(draft.text))
             .foregroundStyle(Color.hmText)
             .lineLimit(1...Int(DesignTokens.Chat.inputLines))

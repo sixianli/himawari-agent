@@ -586,6 +586,89 @@ describe("SQLite governed deletion", () => {
       ).toBe(0);
   });
 
+  it("[ADR-0377] deleting a Thread removes the owed things only asked for there with their text, and keeps one also asked for elsewhere", async () => {
+    const resource = await fixture();
+    const database = openQualifiedDatabase(resource.databasePath);
+    const here = database
+      .prepare("SELECT id FROM thread_messages WHERE thread_id = 'thread-delete' LIMIT 1")
+      .pluck()
+      .get() as string;
+    const elsewhere = "message-elsewhere";
+    insertPayload(database, { ref: "payload-elsewhere" });
+    const columns = (table: string, replaced: Record<string, string>) => {
+      const names = database
+        .prepare(`SELECT name FROM pragma_table_info('${table}')`)
+        .pluck()
+        .all() as string[];
+      return [
+        names.join(", "),
+        names.map((name) => (replaced[name] ? `'${replaced[name]}'` : name)).join(", "),
+      ] as const;
+    };
+    const [threadNames, threadValues] = columns("threads", { id: "thread-elsewhere" });
+    database.exec(
+      `INSERT INTO threads (${threadNames}) SELECT ${threadValues} FROM threads WHERE id = 'thread-delete'`,
+    );
+    const [messageNames, messageValues] = columns("thread_messages", {
+      id: elsewhere,
+      thread_id: "thread-elsewhere",
+      content_ref: "payload-elsewhere",
+    });
+    database
+      .prepare(
+        `INSERT INTO thread_messages (${messageNames}) SELECT ${messageValues} FROM thread_messages WHERE id = ?`,
+      )
+      .run(here);
+    for (const [id, ref, messages] of [
+      ["o-0000000001", "payload-owed-here", [here]],
+      ["o-0000000002", "payload-owed-both", [here, elsewhere]],
+    ] as const) {
+      insertPayload(database, { ref });
+      database
+        .prepare(
+          `INSERT INTO owed_things (id, owner_id, agent_id, status, seen_seq, revision, created_at,
+             updated_at) VALUES (?, ?, ?, 'owed', 0, 1, ?, ?)`,
+        )
+        .run(id, OWNER_ID, AGENT_ID, T0, T0);
+      database
+        .prepare(
+          `INSERT INTO owed_changes (owed_id, revision, change_key, run_id, status, content_ref,
+             owner_message_id, changed_at) VALUES (?, 1, 'call:1', NULL, 'owed', ?, NULL, ?)`,
+        )
+        .run(id, ref, T0);
+      for (const messageId of messages)
+        database
+          .prepare(
+            `INSERT INTO owed_requests (owed_id, message_id, change_key, run_id, recorded_at)
+             VALUES (?, ?, 'call:1', NULL, ?)`,
+          )
+          .run(id, messageId, T0);
+    }
+    database
+      .prepare("UPDATE scheduled_jobs SET status = 'paused', revision = revision + 1 WHERE id = ?")
+      .run("task-delete");
+    database.close();
+
+    const thread = await resource.adapter.deleteImmediately({
+      objectType: "thread",
+      objectId: "thread-delete",
+    });
+    expect(thread.lifecycle).toBe("deleted_verified");
+    expect(scalar(resource.databasePath, "SELECT group_concat(id) FROM owed_things")).toBe(
+      "o-0000000002",
+    );
+    expect(
+      scalar(resource.databasePath, "SELECT group_concat(message_id) FROM owed_requests"),
+    ).toBe(elsewhere);
+    for (const [ref, kept] of [
+      ["payload-owed-here", 0],
+      ["payload-owed-both", 1],
+    ] as const)
+      expect(
+        scalar(resource.databasePath, "SELECT COUNT(*) FROM payloads WHERE ref = ?", ref),
+      ).toBe(kept);
+  });
+
   it("[ADR-0379] deleting the conversation of a background job also removes what Himawari based it on", async () => {
     const resource = await fixture();
     const database = openQualifiedDatabase(resource.databasePath);

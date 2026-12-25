@@ -185,10 +185,15 @@ it("rejects a main button whose words keep the color for the filled state while 
       .map((v) => v.text)
       .filter((text) => text.includes("over systemGroupedBackground ")),
   ).toEqual([
-    "light onText on a disabled button over systemGroupedBackground 1.30:1 < 4.5:1",
-    "dark onText on a disabled button over systemGroupedBackground 1.11:1 < 4.5:1",
+    "light onText on a disabled button over systemGroupedBackground 1.22:1 < 4.5:1",
+    "dark onText on a disabled button over systemGroupedBackground 1.08:1 < 4.5:1",
   ]);
-  expect(codes(follows("hmMuted"))).toEqual([]);
+  expect(
+    findDisabledLabelProblems(follows("hmMuted"), tokens)
+      .map((v) => v.text)
+      .filter((text) => text.includes("over systemGroupedBackground ")),
+  ).toEqual(["light muted on a disabled button over systemGroupedBackground 3.25:1 < 4.5:1"]);
+  expect(codes(follows("hmText"))).toEqual([]);
 });
 
 it("rejects a list section titled through its initializer, which the system draws at 3.29:1 on the light page (I-121)", () => {
@@ -216,6 +221,19 @@ it("rejects a pill whose height stays the same when the text size goes up (I-121
     "pill-height-ignores-text-size",
   ]);
   expect(codes(".frame(minHeight: DesignTokens.Avatar.backgroundPillHeight)")).toEqual([]);
+});
+
+it("rejects a menu titled with plain words, which opens only where the words are and not on the rest of the row", () => {
+  const codes = (line) => findViolations(line, "X.swift").map((v) => v.code);
+  for (const line of ["Menu(M.skillExport) {", 'Menu("导出", systemImage: "square") {'])
+    expect(codes(line), line).toEqual(["menu-row-opens-only-on-its-words"]);
+  for (const line of [
+    "Button(M.skillExport) { choosingFormat = true }",
+    "Menu {",
+    "GlassCircleMenu(Text(M.more)) {",
+    ".contextMenu(menuItems: items)",
+  ])
+    expect(codes(line), line).toEqual([]);
 });
 
 it("rejects an empty page's explanation left in the system grey, which comes to about 3.4:1 on the light page", () => {

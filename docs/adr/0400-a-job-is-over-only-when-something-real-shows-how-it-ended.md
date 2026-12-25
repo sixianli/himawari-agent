@@ -6,7 +6,7 @@ approved_version: "5c0e2912f0fa"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDCzXHTMuCuyCU1JozjvTpX"
 approved_at: "2026-12-23T11:52:35Z"
 approved_choice: "同意，20 件先跑一次"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -144,14 +144,14 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 代码写在分支上，还没开 PR；等 PR 1657 合入，由「照方案让 Himawari 把事情办到底」线程开第 1 个 PR | 2027-01-06 |
-| 2 | 没做 | 同上；判断模型等 ADR 0403 的公用件，用真实记录考过再打开 | 2027-01-06 |
-| 3 | 没做 | 同决定 1；打开要等决定 2 | 2027-01-06 |
-| 4 | 没做 | 同决定 1；打开要等决定 2 | 2027-01-06 |
-| 5 | 没做 | 同决定 1，不等判断模型，可以先上线 | 2027-01-06 |
+| 1 | 没做 | 代码在第 1 个 PR（1754），上线时先不开；用 Jev 把 51 种停法考过，再把 `runEnding`、`runProof` 写进生产配置。打开后先只记不催：核对照跑，只记下“会不会接着办”。攒 50 次不该接着办的真实停法（最多 5 天）逐条看过、一次都没看错，由「照方案让 Himawari 把事情办到底」线程打开配置 `runPolicy.runEndings.goOn` | 2027-01-06 |
+| 2 | 没做 | 同决定 1 | 2027-01-06 |
+| 3 | 没做 | 同决定 1 | 2027-01-06 |
+| 4 | 没做 | 同决定 1 | 2027-01-06 |
+| 5 | 已做 | `packages/runtime-pi/test/run-ending-review.compat.test.ts`「[ADR-0400] closes only the step that leads nowhere and lets the run finish another way」 | — |
 | 6 | 没做 | 还没写；等 PR 1551 合入，由「照方案让 Himawari 把事情办到底」线程开第 2 个 PR | 2027-01-06 |
-| 7 | 没做 | 同决定 1，不等判断模型，可以先上线 | 2027-01-06 |
-| 8 | 没做 | 同决定 1 | 2027-01-06 |
+| 7 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks it to try another way, do what needs no user, open what it made, and settle small choices」 | — |
+| 8 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「标坏：7 天里 2 件接着办过还是没成，上首页，点进去就是那两件」；开发者首页“每一轮”下面的“有没有办到底”，照 Andy 2026-12-24 11:11 JST 同意的原型做 | — |
 | 9 | 没做 | 还没写；等 ADR 0369 的试跑合入，由「照方案让 Himawari 把事情办到底」线程开第 3 个 PR；只批了先跑一次 | 2027-01-06 |
 
 <a id="other-plans"></a>
