@@ -303,6 +303,22 @@ describe("strict product configuration", () => {
     }
   });
 
+  it("refuses the removed process sandbox configuration", () => {
+    const root = path.join(tmpdir(), "himawari-removed-process-sandbox");
+    const at = "2026-12-22T00:00:00.000Z";
+    const refuses = (input: Record<string, unknown>, field: string) =>
+      expect(() => parseProductConfiguration(input, at)).toThrow(
+        expect.objectContaining({ code: "CONFIGURATION_UNKNOWN_FIELD", details: { field } }),
+      );
+    expect(() => parseProductConfiguration(config(root), at)).not.toThrow();
+    for (const key of ["taskEnvironments", "capabilityDeployment"])
+      refuses({ ...config(root), [key]: {} }, `configuration.${key}`);
+    refuses(
+      { ...config(root), runPolicy: { version: "policy-removed", memoryLimit: 10, fileRead: {} } },
+      "configuration.runPolicy.fileRead",
+    );
+  });
+
   it("accepts a Magpie primary on a loopback address", () => {
     const input = config(path.join(tmpdir(), "himawari-magpie-primary"));
     const models = input["modelDescriptors"] as Record<string, unknown>[];
@@ -428,7 +444,6 @@ describe("strict product configuration", () => {
       dimensions: 1024,
     });
     expect(parsed.stateRoot).not.toBe(process.cwd());
-    expect(parsed.capabilityDeployment).toBeUndefined();
   });
 
   it("validates an endpoint requiring reasoning without accepting contradictory capabilities", () => {
@@ -446,99 +461,6 @@ describe("strict product configuration", () => {
     primary["reasoning"] = true;
     primary["reasoningRequired"] = "yes";
     expect(() => parseProductConfiguration(input, "2026-08-27T00:00:00.000Z")).toThrow();
-  });
-
-  it("accepts an optional capability deployment snapshot reference with strict fields", () => {
-    const stateRoot = path.join(tmpdir(), "himawari-capability-deployment-config");
-    const input = config(stateRoot);
-    input["capabilityDeployment"] = {
-      snapshotPath: path.join(stateRoot, "runtime", "capability-deployment.json"),
-      sha256: `sha256:${"a".repeat(64)}`,
-    };
-    expect(
-      parseProductConfiguration(input, "2026-08-27T00:00:00.000Z").capabilityDeployment,
-    ).toEqual(input["capabilityDeployment"]);
-
-    const unknown = config(stateRoot);
-    unknown["capabilityDeployment"] = {
-      snapshotPath: path.join(stateRoot, "runtime", "capability-deployment.json"),
-      sha256: `sha256:${"a".repeat(64)}`,
-      unexpected: true,
-    };
-    expect(() => parseProductConfiguration(unknown, "2026-08-27T00:00:00.000Z")).toThrowError(
-      expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.UNKNOWN_FIELD }),
-    );
-
-    const invalidDigest = config(stateRoot);
-    invalidDigest["capabilityDeployment"] = {
-      snapshotPath: path.join(stateRoot, "runtime", "capability-deployment.json"),
-      sha256: "not-a-digest",
-    };
-    expect(() => parseProductConfiguration(invalidDigest, "2026-08-27T00:00:00.000Z")).toThrowError(
-      expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.INVALID_VALUE }),
-    );
-  });
-
-  it("accepts an optional task environment backend with pinned images and rejects unsafe shapes", () => {
-    const stateRoot = path.join(tmpdir(), "himawari-task-environment-config");
-    const taskEnvironments = () => ({
-      backendRef: "container-docker:local",
-      dockerExecutable: "/usr/local/bin/docker",
-      dockerHost: "unix:///var/run/docker.sock",
-      image: { reference: "himawari/runner", digest: "b".repeat(64), pin: "image-id" },
-      egressImage: {
-        reference: "docker.io/library/node",
-        digest: "c".repeat(64),
-        pin: "registry-digest",
-      },
-    });
-    const parse = (value: unknown) => {
-      const input = config(stateRoot);
-      input["taskEnvironments"] = value;
-      return parseProductConfiguration(input, "2026-08-27T00:00:00.000Z");
-    };
-    expect(
-      parseProductConfiguration(config(stateRoot), "2026-08-27T00:00:00.000Z"),
-    ).not.toHaveProperty("taskEnvironments");
-    expect(parse(taskEnvironments()).taskEnvironments).toEqual(taskEnvironments());
-    expect(
-      parse({ ...taskEnvironments(), dockerHost: null }).taskEnvironments?.dockerHost,
-    ).toBeNull();
-    const { dockerHost: _omitted, ...withoutDockerHost } = taskEnvironments();
-    expect(parse(withoutDockerHost).taskEnvironments).toEqual({
-      ...withoutDockerHost,
-      dockerHost: null,
-    });
-    for (const required of ["backendRef", "dockerExecutable", "image", "egressImage"]) {
-      const incomplete: Record<string, unknown> = taskEnvironments();
-      delete incomplete[required];
-      expect(() => parse(incomplete)).toThrowError(
-        expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.INVALID_VALUE }),
-      );
-    }
-
-    for (const unknown of [
-      { ...taskEnvironments(), unexpected: true },
-      { ...taskEnvironments(), runnerDigest: "d".repeat(64) },
-      { ...taskEnvironments(), image: { ...taskEnvironments().image, unexpected: true } },
-    ])
-      expect(() => parse(unknown)).toThrowError(
-        expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.UNKNOWN_FIELD }),
-      );
-    for (const invalid of [
-      { ...taskEnvironments(), backendRef: "srt" },
-      { ...taskEnvironments(), dockerExecutable: "docker" },
-      { ...taskEnvironments(), dockerHost: "" },
-      { ...taskEnvironments(), image: { ...taskEnvironments().image, digest: "b".repeat(63) } },
-      { ...taskEnvironments(), image: { ...taskEnvironments().image, pin: "tag" } },
-      {
-        ...taskEnvironments(),
-        egressImage: { ...taskEnvironments().egressImage, digest: `sha256:${"c".repeat(64)}` },
-      },
-    ])
-      expect(() => parse(invalid)).toThrowError(
-        expect.objectContaining({ code: CONFIGURATION_ERROR_CODES.INVALID_VALUE }),
-      );
   });
 
   it("accepts no model cost budgets and rejects the removed budgets section", () => {
@@ -1601,10 +1523,11 @@ describe("每人一台电脑的配置", () => {
       navigationTimeoutMs: 60_000,
       actionTimeoutMs: 5_000,
       settleMs: 500,
+      publicKeepDays: 30,
       slowAfterMs: 8_000,
       reopenAfterMs: 20_000,
       giveUpAfterMs: 30_000,
-      handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+      handOver: { controlSeconds: 600, warnSeconds: 60 },
     };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
     (raw["runPolicy"] as Record<string, unknown>)["browser"] = browser;
@@ -1628,10 +1551,11 @@ describe("每人一台电脑的配置", () => {
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 5_000,
         settleMs: 500,
+        publicKeepDays: 30,
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
         extra: 1,
       },
     ],
@@ -1644,7 +1568,8 @@ describe("每人一台电脑的配置", () => {
         maxTextChars: 1000,
         responseReserveMs: 0,
         stepImageQuality: 101,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        publicKeepDays: 30,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1656,10 +1581,11 @@ describe("每人一台电脑的配置", () => {
         stepImageQuality: 50,
         actionTimeoutMs: 5_000,
         settleMs: 500,
+        publicKeepDays: 30,
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1672,10 +1598,11 @@ describe("每人一台电脑的配置", () => {
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 0,
         settleMs: 500,
+        publicKeepDays: 30,
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1689,7 +1616,8 @@ describe("每人一台电脑的配置", () => {
         maxTextChars: 1000,
         responseReserveMs: 0,
         stepImageQuality: 50,
-        handOver: { waitSeconds: 600, controlSeconds: 60, warnSeconds: 60 },
+        publicKeepDays: 30,
+        handOver: { controlSeconds: 60, warnSeconds: 60 },
       },
     ],
     [

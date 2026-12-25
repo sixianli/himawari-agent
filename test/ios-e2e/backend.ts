@@ -29,8 +29,16 @@ import {
   testModelEgress,
 } from "@himawari-agent/testing";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
+import {
+  type LeftHandOvers,
+  leftHandOvers,
+  ProductionBrowserHandOvers,
+} from "../../apps/agent-service/src/production-browser-hand-overs.ts";
 import { productionChatFiles } from "../../apps/agent-service/src/production-chat-files.ts";
-import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
+import {
+  InboxSourceRegistry,
+  ProductionInbox,
+} from "../../apps/agent-service/src/production-inbox.ts";
 import {
   InboxRunRegistry,
   ProductionInboxDelivery,
@@ -61,7 +69,6 @@ import {
   ANSWER_ENDING,
   ANSWER_OPENING,
   ANSWER_TOKENS_PER_SECOND,
-  APP_SIGN_IN_REASON,
   APP_SIGN_IN_REQUEST,
   APP_SIGN_IN_SITE,
   APPROVAL_REQUEST,
@@ -81,6 +88,11 @@ import {
   BROWSE_REQUEST,
   BROWSE_TOOL,
   BROWSER_TOOL,
+  CART_CARD,
+  CART_CLEARED,
+  CART_HOST,
+  CART_PAGE_URL,
+  CART_REQUEST,
   ERRAND_BROKEN,
   ERRAND_DONE,
   ERRAND_FOUND,
@@ -97,10 +109,13 @@ import {
   FILLED,
   fileNameFor,
   HAND_OVER_DECLINED,
+  HAND_OVER_LEFT,
   HAND_OVER_PAGE_URL,
-  HAND_OVER_REASON,
   HAND_OVER_REQUEST,
   HANDED_BACK,
+  handOverEvent,
+  handOverEventAnswer,
+  handOverReason,
   LONG_ANSWER_LINES,
   LONG_REQUEST,
   MAC_CHROME_DONE,
@@ -505,12 +520,20 @@ function handOverCalls(owner: string, results: readonly { content?: unknown }[])
         input: {
           action: "hand_over",
           browser,
-          reason: HAND_OVER_REASON,
+          reason: handOverReason(owner),
           ...(spot ? { ref: spot } : {}),
         },
       },
     ];
   }
+  if (owner.startsWith(CART_REQUEST))
+    return [
+      { name: BROWSER_TOOL, input: { action: "open", url: CART_PAGE_URL } },
+      {
+        name: BROWSER_TOOL,
+        input: { action: "hand_over", reason: handOverReason(owner), card: CART_CARD },
+      },
+    ];
   if (owner.startsWith(SEARCH_REQUEST)) return searchCalls(results);
   if (owner.startsWith(BOOK_REQUEST)) return bookingCalls(results, BOOK_CARD);
   if (owner.startsWith(REBOOK_REQUEST)) return bookingCalls(results, REBOOK_CARD);
@@ -531,7 +554,7 @@ function handOverCalls(owner: string, results: readonly { content?: unknown }[])
       input: {
         action: "hand_over",
         browser: "owner",
-        reason: APP_SIGN_IN_REASON,
+        reason: handOverReason(owner),
         fields: { username, password },
       },
     },
@@ -710,6 +733,11 @@ function nextToolCall(context: unknown): ScriptedCall | null {
   const mac = macChromeCalls(owner, results);
   if (mac.length > 0)
     return results.some((result) => result.isError) ? null : (mac[results.length] ?? null);
+  const event = handOverEvent(owner);
+  if (event)
+    return event.answered === "handed_back" && results.length === 0
+      ? { name: BROWSER_TOOL, input: { action: "read", browser: event.browser } }
+      : null;
   const steps = handOverCalls(owner, results);
   if (steps.length > 0)
     return results.some((result, at) => result.isError && !steps[at]?.mayBeRefused)
@@ -723,6 +751,8 @@ function finalAnswer(context: unknown): string {
   const results = stepResultsSinceOwner(context);
   if (macChromeCalls(owner, results).length > 0)
     return `${ANSWER_OPENING}“${owner}”。${MAC_CHROME_DONE}${macChromeSummary(results)}${ANSWER_ENDING}`;
+  const event = handOverEvent(owner);
+  if (event) return handOverEventAnswer(event, contentText(results[0]?.content));
   const tool = toolOutcomeSinceOwner(context);
   return handOverCalls(owner, results).length > 0
     ? e2eAnswer(owner, tool, contentText(results.at(-1)?.content))
@@ -1022,6 +1052,8 @@ export async function startE2eBackend(
   const origin = `https://localhost:${frontPort}`;
   const clock = new LiveClock();
   const live = new ExecutionLiveFeed();
+  let left: LeftHandOvers | undefined;
+  let handOvers: ProductionBrowserHandOvers | undefined;
   let stoppable: ReturnType<typeof createProductionRunComposition> | undefined;
   let waitingCards: (WaitingCardScope & { sources: RunExecutionSourcePort }) | undefined;
   const stopRun: CancelRun = async (input) => {
@@ -1036,9 +1068,12 @@ export async function startE2eBackend(
       reasonCode: "OWNER_REQUESTED_STOP",
     });
   };
+  const waiting: LeftHandOvers["waiting"] = async (threadId) =>
+    (await left?.waiting(threadId)) ?? [];
   let screens: Pick<OwnerScreenBook, "current"> | undefined;
   const browser = await startE2eBrowser(
     clock,
+    { waiting },
     async (replaced) => {
       if (!waitingCards) throw new Error("WAITING_CARDS_UNAVAILABLE");
       return replaceWaitingCard({ ...waitingCards, cancelRun: stopRun }, replaced);
@@ -1105,6 +1140,7 @@ export async function startE2eBackend(
     clock,
     live,
     browserComputers: browser.live,
+    browserOpeningAgain: (left) => browser.tools.openingAgain(left),
     browserTools: browser.tools,
     macChrome: browser.macChrome,
     browserOwnerOnMac: () => browser.tools.ownerOnMac(),
@@ -1134,6 +1170,9 @@ export async function startE2eBackend(
         payloads: () => repository.payloadStore(ownerId, agentId),
         protector,
       }),
+    onApprovalResolved: async (approval) => {
+      await handOvers?.answered(approval);
+    },
     cancelRun: async (input) => {
       if (!waitingCards) throw new Error("WAITING_CARDS_UNAVAILABLE");
       await cancellingWithCards(waitingCards, stopRun)(input);
@@ -1267,6 +1306,27 @@ export async function startE2eBackend(
   };
   void runs.loop.start();
   const background = backgroundRuns(h, clock, () => runs.loop.wakeup());
+  const sources = new InboxSourceRegistry();
+  left = leftHandOvers({ ownerId, agentId, store: h.repository.authorizationStore() });
+  const answeredHandOvers = new ProductionBrowserHandOvers({
+    mainThread: {
+      read: async () =>
+        (await h.repository.threadRepository().readMain(ownerId, agentId)) ?? undefined,
+    },
+    openSubthread: async () => false,
+    clearSite: (host) => browser.tools.clearKeptSite(host),
+    stopAsking: (declined) => browser.tools.ownerDeclined(declined),
+  });
+  answeredHandOvers.registerSource(sources);
+  answeredHandOvers.attach({
+    submit: async ({ sourceKind, sourceRef, summary }) => {
+      const source = sources.get(sourceKind);
+      if (!source) throw new Error("IOS_E2E_UNKNOWN_SOURCE");
+      background.start(summary, source);
+      return { accepted: true, entryId: sourceRef, duplicate: false };
+    },
+  });
+  handOvers = answeredHandOvers;
   const front = new SwitchableFront(frontPort, appPort, tls);
   await front.start();
   const control = createHttpServer((request, response) => {
@@ -1310,6 +1370,11 @@ export async function startE2eBackend(
           handOverRequest: HAND_OVER_REQUEST,
           handedBack: HANDED_BACK,
           handOverDeclined: HAND_OVER_DECLINED,
+          handOverLeft: HAND_OVER_LEFT,
+          cartRequest: CART_REQUEST,
+          cartTitle: CART_CARD.title,
+          cartHost: CART_HOST,
+          cartCleared: CART_CLEARED,
           bookingParty: BOOKING_PARTY,
           bookingDay: BOOKING_DAY,
           bookingQuestion: BOOKING_QUESTION,
@@ -1420,6 +1485,13 @@ export async function startE2eBackend(
 }
 
 const BACKGROUND_WAIT_MS = 200_000;
+const BACKGROUND_SOURCE = {
+  kind: "ios_e2e",
+  describe: "端到端测试的后台事件",
+  externalContent: false,
+  fromOwner: false,
+  priority: 0,
+};
 
 function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
   const threads = h.repository.threadRepository();
@@ -1468,7 +1540,7 @@ function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
       .filter((run) => !["completed", "failed", "cancelled"].includes(run.status))
       .map((run) => `${run.runId}:${run.status}`);
   return {
-    start(text: string) {
+    start(text: string, source = BACKGROUND_SOURCE) {
       if (started.has(text)) return { started: false };
       const entry: Entry = {
         result: null,
@@ -1487,19 +1559,19 @@ function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
           entry.deliveringSince = Date.now();
           const result = await delivery.deliver({
             threadId: null,
-            fromOwner: false,
+            fromOwner: source.fromOwner,
             noteRun: async () => undefined,
             signal: AbortSignal.timeout(BACKGROUND_WAIT_MS),
             events: [
               {
                 entry: {
                   id: eventId,
-                  sourceKind: "ios_e2e",
+                  sourceKind: source.kind,
                   sourceRef: "ios-e2e",
                   sourceVersion: "1",
                   externalContent: false,
-                  fromOwner: false,
-                  priority: 0,
+                  fromOwner: source.fromOwner,
+                  priority: source.priority,
                   threadId: null,
                   subthreadId: null,
                   summaryRef: null,
@@ -1513,13 +1585,7 @@ function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
                   createdAt: now,
                   updatedAt: now,
                 },
-                source: {
-                  kind: "ios_e2e",
-                  describe: "端到端测试的后台事件",
-                  externalContent: false,
-                  fromOwner: false,
-                  priority: 0,
-                },
+                source,
                 summary: text,
               },
             ],

@@ -1,20 +1,12 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
 import type {
   GovernedCodingOperationsPort,
   HostDirectoryGrant,
   HostFileIdentity,
-  HostFilePublication,
 } from "@himawari-agent/application";
-import {
-  firstRejectedPathComponent,
-  type SandboxFileTarget,
-  type SandboxPreparedFile,
-  sandboxFileTargetSchema,
-  sandboxPreparedFileSchema,
-} from "@himawari-agent/execution-contracts";
+import { firstRejectedPathComponent } from "@himawari-agent/execution-contracts";
 import { waitForProcessOutput } from "../process-output.js";
 import { ConstrainedHostFileSystem } from "./constrained-file-system.js";
 
@@ -28,21 +20,12 @@ const SHELL_WRITE_OPERATIONS: readonly HostDirectoryGrant["operations"][number][
 export async function createSandboxedCodingOperations(input: {
   readonly grant: HostDirectoryGrant;
   readonly targetPath?: string;
-  readonly expectedTarget?: SandboxFileTarget;
-  readonly preparedFile?: SandboxPreparedFile;
   readonly shell: string;
   readonly privateDirectory: string;
-  readonly commandEnvironment?: Readonly<Record<string, string | undefined>>;
+  readonly commandEnvironment: Readonly<Record<string, string | undefined>>;
   readonly commandPath: string;
   readonly maxCommandOutputBytes: number;
   readonly signal?: AbortSignal;
-  readonly onPreparedWrite?: (proof: {
-    readonly relativePath: string;
-    readonly publication: HostFilePublication;
-    readonly contentDigest: string;
-    readonly byteLength: number;
-  }) => Promise<void>;
-  readonly onCommitStarting?: () => Promise<void>;
   readonly onVerifiedWrite?: (proof: {
     readonly path: string;
     readonly contentDigest: string;
@@ -52,17 +35,6 @@ export async function createSandboxedCodingOperations(input: {
   const platform = new ConstrainedHostFileSystem();
   const grant = structuredClone(input.grant);
   const fixedTarget = input.targetPath === undefined ? undefined : path.resolve(input.targetPath);
-  const expectedTarget =
-    input.expectedTarget === undefined
-      ? undefined
-      : sandboxFileTargetSchema.parse(structuredClone(input.expectedTarget));
-  const preparedFile =
-    input.preparedFile === undefined
-      ? undefined
-      : sandboxPreparedFileSchema.parse(structuredClone(input.preparedFile));
-  if (preparedFile && (!expectedTarget || !fixedTarget))
-    throw new Error("PI_PREPARED_TARGET_REQUIRED");
-  let writeStarted = false;
   const baseline = new Map<string, { identity: HostFileIdentity; bytes: Uint8Array } | null>();
   const check = () => {
     input.signal?.throwIfAborted();
@@ -98,50 +70,7 @@ export async function createSandboxedCodingOperations(input: {
     }
     return name;
   };
-  const assertExpectedParents = async () => {
-    if (!expectedTarget) return;
-    if (!fixedTarget || relative(fixedTarget) !== expectedTarget.relativePath)
-      throw new Error("PI_FIXED_TARGET_CHANGED");
-    let current = await realpath(grant.displayPath);
-    const directories = [current];
-    for (const part of expectedTarget.relativePath.split("/").slice(0, -1)) {
-      current = path.join(current, part);
-      directories.push(current);
-    }
-    if (directories.length !== expectedTarget.lineage.length + (expectedTarget.missingParents ?? 0))
-      throw new Error("PI_FILE_PARENT_CHANGED");
-    for (const [index, filename] of directories.entries()) {
-      const expected = expectedTarget.lineage[index];
-      const info = await lstat(filename, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
-        if (!expected && expectedTarget.missingParents && error.code === "ENOENT") return undefined;
-        throw error;
-      });
-      if (!info) return;
-      if (
-        !info.isDirectory() ||
-        info.isSymbolicLink() ||
-        String(info.dev) !== expectedTarget.lineage[0]?.device ||
-        (expected && String(info.ino) !== expected.inode)
-      )
-        throw new Error("PI_FILE_PARENT_CHANGED");
-    }
-  };
-  await assertExpectedParents();
   if (fixedTarget) await capture(fixedTarget);
-  if (expectedTarget) {
-    const observed = baseline.get(expectedTarget.relativePath);
-    const before = expectedTarget.before;
-    if (
-      before === null
-        ? observed !== null
-        : !observed ||
-          observed.identity.device !== before.device ||
-          observed.identity.inode !== before.inode ||
-          createHash("sha256").update(observed.bytes).digest("hex") !== before.contentDigest
-    )
-      throw new Error("PI_FILE_VERSION_CHANGED");
-    await assertExpectedParents();
-  }
   return {
     async access(absolute, mode) {
       if (!grant.operations.includes(mode === "read" ? "read" : "update"))
@@ -174,8 +103,6 @@ export async function createSandboxedCodingOperations(input: {
     },
     async writeFile(absolute, content) {
       const name = relative(absolute);
-      if (preparedFile && writeStarted) throw new Error("PI_MULTIPLE_WRITES_UNSUPPORTED");
-      writeStarted = true;
       if (!baseline.has(name)) throw new Error("PI_WRITE_BASELINE_MISSING");
       const previous = baseline.get(name);
       if (!grant.operations.includes(previous ? "update" : "create"))
@@ -186,43 +113,10 @@ export async function createSandboxedCodingOperations(input: {
       if (storage.availableBytes < bytes.length + 64 * 1024 * 1024)
         throw new Error("PI_STORAGE_RESERVE");
       const hooks = {
-        ...(input.onCommitStarting ? { commitStarting: input.onCommitStarting } : {}),
-        beforePublish: async (publication: HostFilePublication) => {
-          check();
-          await assertExpectedParents();
-          await input.onPreparedWrite?.({
-            relativePath: name,
-            publication,
-            contentDigest: createHash("sha256").update(bytes).digest("hex"),
-            byteLength: bytes.byteLength,
-          });
-        },
-        assertCurrentAuthority: async () => {
-          check();
-          await assertExpectedParents();
-        },
+        beforePublish: async () => check(),
+        assertCurrentAuthority: async () => check(),
       };
-      if (preparedFile) {
-        if (
-          previous &&
-          (previous.identity.mode & 0o777) !== (preparedFile.content.identity.mode & 0o777)
-        )
-          throw new Error("PI_FILE_METADATA_CHANGED");
-        const staged = await platform.readPublication(grant, preparedFile.content);
-        if (
-          createHash("sha256").update(staged).digest("hex") !== preparedFile.contentDigest ||
-          !Buffer.from(staged).equals(bytes)
-        )
-          throw new Error("PI_PREPARED_CONTENT_CHANGED");
-        await platform.publishPrepared(
-          grant,
-          name,
-          preparedFile.content,
-          previous?.identity ?? null,
-          previous?.bytes ?? new Uint8Array(),
-          hooks,
-        );
-      } else if (previous)
+      if (previous)
         await platform.replaceAtomic(grant, name, previous.identity, bytes, previous.bytes, hooks);
       else await platform.createExclusive(grant, name, bytes, hooks);
       const observed = await platform.read(grant, name, Math.max(1, bytes.length));
@@ -245,7 +139,6 @@ export async function createSandboxedCodingOperations(input: {
       const child = spawn(input.shell, ["--noprofile", "--norc", "-c", command.command], {
         cwd: grant.displayPath,
         env: {
-          HOME: input.privateDirectory,
           ...input.commandEnvironment,
           PATH: input.commandPath,
           TMPDIR: input.privateDirectory,

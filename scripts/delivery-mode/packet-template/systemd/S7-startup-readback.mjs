@@ -51,7 +51,7 @@ async function loadCatalogReader() {
 
 function startupFailureEvents(records) {
   const nonFatal = new Set(["memory.embedding_catch_up_failed", "magpie-models.discovery_failed"]);
-  const ownFailures = new Set(["service.failed", "runtime.failed", "authority.lost", "authority.lost_handler_failed", "sandbox_runtime.content_audit_failed", "sandbox_runtime.content_audit_retryable"]);
+  const ownFailures = new Set(["service.failed", "runtime.failed", "authority.lost", "authority.lost_handler_failed"]);
   const connected = new Set();
   const failures = [];
   for (const item of records) {

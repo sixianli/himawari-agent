@@ -1826,6 +1826,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its model usage observation",
   ),
   entry(
+    "model_request_tool_loading",
+    "ModelUsageStorePort",
+    "one row per model request that could load tools on demand: the names of the tools it opened with, the names and estimated sizes of the ones left out until searched for, whether loaded ones are added at the end or by resending the list, and how many times the list was resent; no arguments or results",
+    "metadata_only",
+    "cascade with its model usage observation",
+  ),
+  entry(
     "model_request_texts",
     "ModelRequestTextIndexPort",
     "one row per distinct text sent to the model on an operator instance: the hash of the text, the encrypted payload that holds it, and when it was first and last sent",
