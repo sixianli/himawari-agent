@@ -45,11 +45,14 @@ enum AvatarCourierLook {
         let x = across * 512
         let y = below * 256
         if y < 12 || y > 244 { return AvatarLook.paper }
+        let lean = SIMD2<Double>(cos(0.35), sin(0.35))
         let ground = continents.map { spot -> Double in
             let dx = x - spot.x
             let dy = y - spot.y
-            let u = (dx * cos(0.35) + dy * sin(0.35)) / spot.w
-            let v = (dy * cos(0.35) - dx * sin(0.35)) / spot.h
+            let along: Double = dx * lean.x + dy * lean.y
+            let aside: Double = dy * lean.x - dx * lean.y
+            let u: Double = along / spot.w
+            let v: Double = aside / spot.h
             return (1 - hypot(u, v)) * 4 + 0.5
         }.max() ?? 0
         return sea.mixed(with: land, min(1, max(0, ground)))

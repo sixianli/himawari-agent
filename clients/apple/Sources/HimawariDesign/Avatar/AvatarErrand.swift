@@ -27,10 +27,12 @@ struct AvatarFlightPath: Sendable {
             let first = Self.gap(before, from) ?? middle
             let final = Self.gap(to, after) ?? middle
             let straight: AvatarPoint = (to - from) / middle
-            var leaving: AvatarPoint = (from - before) / first - (to - before) / (first + middle)
-            leaving = (leaving + straight) * middle
-            var arriving: AvatarPoint = (after - to) / final - (after - from) / (middle + final)
-            arriving = (arriving + straight) * middle
+            let intoFrom: AvatarPoint = (from - before) / first
+            let pastFrom: AvatarPoint = (to - before) / (first + middle)
+            let leaving: AvatarPoint = (intoFrom - pastFrom + straight) * middle
+            let outOfTo: AvatarPoint = (after - to) / final
+            let pastTo: AvatarPoint = (after - from) / (middle + final)
+            let arriving: AvatarPoint = (outOfTo - pastTo + straight) * middle
             let across: AvatarPoint = to - from
             let c2: AvatarPoint = across * 3 - leaving * 2 - arriving
             let c3: AvatarPoint = leaving + arriving - across * 2
@@ -322,9 +324,10 @@ struct AvatarErrand: Sendable {
             goal.y += 0.055 * sin(clock * 7.3) + 0.03 * sin(clock * 12.1)
             goal.x += 0.035 * sin(clock * 5.1 + 1)
         }
-        let pull = leaving ? 60.0 : sits ? 170 : 125
-        let drag = leaving ? 12.0 : sits ? 17 : 15
-        speed += ((goal - position) * pull - speed * drag) * dt
+        let pull: Double = leaving ? 60 : sits ? 170 : 125
+        let drag: Double = leaving ? 12 : sits ? 17 : 15
+        let drawn: AvatarPoint = (goal - position) * pull
+        speed += (drawn - speed * drag) * dt
         position += speed * dt
         let crouching = sits && c > Self.gone - 0.25
         squash.to = crouching ? -1 : 0

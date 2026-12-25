@@ -49,8 +49,12 @@ extension AvatarMesh {
             let a = index > 0 ? stops[index - 1] : b + b - c
             let d = index + 2 <= last ? stops[index + 2] : c + c - b
             let straight: Point = b * 2 + (c - a) * t
-            let bent: Point = (a * 2 - b * 5 + c * 4 - d) * (t * t)
-            let cubic: Point = (b * 3 - a - c * 3 + d) * (t * t * t)
+            let near: Point = a * 2 - b * 5
+            let far: Point = c * 4 - d
+            let bent: Point = (near + far) * (t * t)
+            let middle: Point = (b - c) * 3
+            let ends: Point = d - a
+            let cubic: Point = (middle + ends) * (t * t * t)
             return (straight + bent + cubic) * 0.5
         }
     }

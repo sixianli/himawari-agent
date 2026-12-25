@@ -152,7 +152,8 @@ enum AvatarFlower {
             let r = hypot(x / size.x, y / size.y)
             var color = AvatarMesh.mixed(light, warm, smooth((r - 0.45) / 0.45))
             color = AvatarMesh.mixed(color, deep, smooth((r - 0.86) / 0.16) * 0.9)
-            color = AvatarMesh.mixed(color, shade, 0.62 * smooth((x * 0.62 - y * 0.78 + 0.1) / 1.15))
+            let aside: Double = x * 0.62 - y * 0.78 + 0.1
+            color = AvatarMesh.mixed(color, shade, 0.62 * smooth(aside / 1.15))
             if z < 0.02 { color = deep }
             return (SIMD3(Float(x), Float(y), Float(z)), color, SIMD2(Float((d.x + 1) / 2), Float((1 - d.y) / 2)))
         }

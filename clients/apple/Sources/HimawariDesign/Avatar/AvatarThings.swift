@@ -144,8 +144,9 @@ final class AvatarToolkit {
     private func folder() -> AvatarToy {
         let toy = AvatarToy()
         toy.node.addChildNode(part(Clay.box(0.94, 0.64, 0.07, 0.03, 0x2F86D6), Clay.box(0.36, 0.2, 0.06, 0.03, 0x2F86D6).placed(-0.27, 0.32)))
-        let sheets = [(UInt32(0xFFFFFF), Float(-0.05), Float(0.05)), (0xEAF4FF, 0.08, -0.04)].map { color, x, lean in
-            hinge(x, 0, 0.03 + abs(x) * 0.2, in: toy.node, part(Clay.box(0.62, 0.54, 0.04, 0.012, color).placed(0, 0, 0, turned: SIMD3(0, 0, lean))))
+        let sheets = [(UInt32(0xFFFFFF), Float(-0.05), Float(0.05)), (0xEAF4FF, 0.08, -0.04)].map { color, x, lean -> SCNNode in
+            let z: Float = 0.03 + abs(x) * 0.2
+            return hinge(x, 0, z, in: toy.node, part(Clay.box(0.62, 0.54, 0.04, 0.012, color).placed(0, 0, 0, turned: SIMD3(0, 0, lean))))
         }
         let front = hinge(0, -0.33, 0.09, in: toy.node, part(Clay.box(0.98, 0.54, 0.08, 0.03, 0x5DB2F5).placed(0, 0.27)))
         return toy.shows { s in
@@ -179,10 +180,12 @@ final class AvatarToolkit {
         var earth = Clay()
         earth.painted(0.36, around: 40, down: 24, color: AvatarCourierLook.globe)
         let ball = part(earth, of: glossy)
-        let puffs = [(Float(0.5), Float(0.35)), (2.7, -0.1), (4.6, 0.25)].map { angle, up in
-            Clay.joined([(Float(-0.075), Float(0), Float(0.055)), (0, 0.018, 0.075), (0.08, 0, 0.05)].map { x, y, size in
-                Clay.ball(size, 0xFFFFFF, squash: SIMD3(1, 1, 0.6), around: 10, down: 7).placed(x, y)
-            }).placed(sin(angle) * cos(up) * 0.405, sin(up) * 0.405, cos(angle) * cos(up) * 0.405, turned: SIMD3(0, angle, 0))
+        let tufts: [(x: Float, y: Float, size: Float)] = [(-0.075, 0, 0.055), (0, 0.018, 0.075), (0.08, 0, 0.05)]
+        let puff = Clay.joined(tufts.map { Clay.ball($0.size, 0xFFFFFF, squash: SIMD3(1, 1, 0.6), around: 10, down: 7).placed($0.x, $0.y) })
+        let places: [(angle: Float, up: Float)] = [(0.5, 0.35), (2.7, -0.1), (4.6, 0.25)]
+        let puffs = places.map { angle, up -> Clay in
+            let out: Float = cos(up) * 0.405
+            return puff.placed(sin(angle) * out, sin(up) * 0.405, cos(angle) * out, turned: SIMD3(0, angle, 0))
         }
         let clouds = part(Clay.joined(puffs), of: paper)
         let axis = hinge(0, 0, 0, in: toy.node, ball, clouds)
@@ -241,7 +244,8 @@ final class AvatarToolkit {
             let rise = Self.clamp((u - 0.24) / 0.2)
             Self.turn(flap, x: -open * 2.85)
             Self.put(flap, 0, 0.27, AvatarErrand.mix(0.04, -0.04, open))
-            Self.put(page, 0, 0.36 * AvatarMotion.ease(rise) * (1 + 0.18 * sin(rise * Double.pi)), -0.012)
+            let stretch: Double = 1 + 0.18 * sin(rise * Double.pi)
+            Self.put(page, 0, 0.36 * AvatarMotion.ease(rise) * stretch, -0.012)
         }
     }
 
@@ -257,8 +261,12 @@ final class AvatarToolkit {
             return wave
         }
         return toy.shows { s in
-            Self.turn(body, z: 0.5 + (s.busy ? 0.14 * sin(s.time * 17) * max(0, sin(s.time * 3.2)) : 0))
-            for (index, wave) in waves.enumerated() { wave.isHidden = !s.busy || sin(s.time * 6 - Double(index) * 1.2) <= -0.1 }
+            let shake: Double = s.busy ? 0.14 * sin(s.time * 17) * max(0, sin(s.time * 3.2)) : 0
+            Self.turn(body, z: 0.5 + shake)
+            for (index, wave) in waves.enumerated() {
+                let beat: Double = sin(s.time * 6 - Double(index) * 1.2)
+                wave.isHidden = !s.busy || beat <= -0.1
+            }
         }
     }
 
@@ -277,7 +285,8 @@ final class AvatarToolkit {
         toy.node.addChildNode(theirs)
         return toy.shows { s in
             for (index, dot) in dots.enumerated() {
-                dot.simdPosition.y = Float(0.05 * max(0, sin(s.time * 6 - Double(index) * 0.8)))
+                let hop: Double = max(0, sin(s.time * 6 - Double(index) * 0.8))
+                dot.simdPosition.y = Float(0.05 * hop)
                 dot.isHidden = s.ink * 3 <= Double(index)
             }
             Self.grow(theirs, s.open)
@@ -315,8 +324,10 @@ final class AvatarToolkit {
         }
         return toy.shows { s in
             for card in cards {
-                Self.turn(card.node, z: -card.place * 0.52 * (0.25 + 0.75 * s.open))
-                Self.put(card.node, 0, -0.52 + (s.busy ? 0.07 * max(0, sin(s.time * 4 - card.place * 1.6)) : 0), card.place * 0.045)
+                let fan: Double = 0.52 * (0.25 + 0.75 * s.open)
+                let hop: Double = s.busy ? 0.07 * max(0, sin(s.time * 4 - card.place * 1.6)) : 0
+                Self.turn(card.node, z: -card.place * fan)
+                Self.put(card.node, 0, hop - 0.52, card.place * 0.045)
             }
         }
     }
@@ -345,9 +356,11 @@ final class AvatarToolkit {
             hinge(0, 0, 0.1, in: body, part(Clay.box(width, length, width / 2.2, 0.02, 0x25333D).placed(0, length / 2)))
         }
         return toy.shows { s in
-            Self.turn(hands[0], z: -s.ink * 9 - s.time * 0.7 * (s.busy ? 6 : 1))
+            let pace: Double = s.busy ? 4.2 : 0.7
+            Self.turn(hands[0], z: -s.ink * 9 - s.time * pace)
             Self.turn(hands[1], z: -1.2 - s.ink * 0.9)
-            Self.turn(body, z: s.ring ? 0.13 * sin(s.time * 18) * max(0, sin(s.time * 4)) : 0)
+            let shake: Double = s.ring ? 0.13 * sin(s.time * 18) * max(0, sin(s.time * 4)) : 0
+            Self.turn(body, z: shake)
         }
     }
 
@@ -355,13 +368,17 @@ final class AvatarToolkit {
         let toy = AvatarToy()
         let loops = [Float(-0.22), 0.22].map { Clay.box(0.06, 0.16, 0.028, 0.05, 0x7A2A22).placed($0, 0.41, 0.05) }
         toy.node.addChildNode(part(Clay.box(0.84, 0.8, 0.08, 0.05, 0xFFFFFF), Clay.box(0.84, 0.21, 0.07, 0.02, 0xF2503F).placed(0, 0.3, 0.045), Clay.joined(loops)))
-        let days = (0 ..< 9).map { index in
-            hinge(-0.22 + Float(index % 3) * 0.22, 0.08 - Float(index / 3) * 0.16, 0.04, in: toy.node, part(Clay.box(0.13, 0.11, 0.03, 0.01, index == 5 ? 0xFFB020 : 0xD5DDE6)))
+        let days = (0 ..< 9).map { index -> SCNNode in
+            let x: Float = Float(index % 3) * 0.22 - 0.22
+            let y: Float = 0.08 - Float(index / 3) * 0.16
+            let color: UInt32 = index == 5 ? 0xFFB020 : 0xD5DDE6
+            return hinge(x, y, 0.04, in: toy.node, part(Clay.box(0.13, 0.11, 0.03, 0.01, color)))
         }
         let ring = hinge(0.22, -0.08, 0.08, in: toy.node, part(Clay.ring(0.115, 0.022, 0xF2503F)))
         return toy.shows { s in
             for (index, day) in days.enumerated() { Self.grow(day, Self.clamp(s.ink * 10 - Double(index))) }
-            Self.grow(ring, Self.clamp(s.ink * 4 - 3) * (1 + 0.08 * sin(s.time * 6)))
+            let beat: Double = 1 + 0.08 * sin(s.time * 6)
+            Self.grow(ring, Self.clamp(s.ink * 4 - 3) * beat)
         }
     }
 
@@ -386,8 +403,10 @@ final class AvatarToolkit {
         let toy = AvatarToy()
         let bands = [Float(-0.08), 0.1].map { Clay.ring(0.265, 0.045, 0x4A2713).placed($0 + 0.1, 0, 0, turned: SIMD3(0, .pi / 2, 0), scaled: SIMD3(repeating: $0 > 0 ? 0.86 : 1)) }
         let blush = [Float(-0.38), -0.12].map { Clay.ball(0.03, 0xFF9A86, around: 8, down: 6).placed($0, 0, 0.26) }
-        let horns = [(Float(-0.32), Float(-0.05)), (-0.17, 0.04)].map { x, lean in
-            Clay.joined([Clay.rope([SIMD3(x, 0.22, 0.1), SIMD3(x + lean, 0.38, 0.12)], 0.015, 0x4A2713, pieces: 2, around: 6), Clay.ball(0.034, 0x4A2713, around: 8, down: 6).placed(x + lean, 0.39, 0.12)])
+        let horns = [(Float(-0.32), Float(-0.05)), (-0.17, 0.04)].map { x, lean -> Clay in
+            let tip: Float = x + lean
+            let stalk = Clay.rope([SIMD3(x, 0.22, 0.1), SIMD3(tip, 0.38, 0.12)], 0.015, 0x4A2713, pieces: 2, around: 6)
+            return Clay.joined([stalk, Clay.ball(0.034, 0x4A2713, around: 8, down: 6).placed(tip, 0.39, 0.12)])
         }
         let body = hinge(0, 0, 0, in: toy.node, part(
             Clay.ball(0.27, 0xFFC62E, squash: SIMD3(1.12, 0.95, 0.95), around: 18, down: 12), Clay.joined(bands),
@@ -396,10 +415,13 @@ final class AvatarToolkit {
         let eyes = part(Clay.joined([Float(-0.33), -0.17].map { Clay.ball(0.035, 0x2A150A, around: 8, down: 6).placed($0, 0, 0.28) }))
         eyes.simdPosition = SIMD3(0, 0.08, 0)
         body.addChildNode(eyes)
-        let wings = [Float(-1), 1].map { side in
-            let wing = part(Clay.ball(0.22, 0xE8F3FF, squash: SIMD3(0.55, 1, 0.16)).placed(0, 0, 0, turned: SIMD3(0, 0, -0.35 * side - 0.2)), of: glass, order: 8)
+        let wings = [Float(-1), 1].map { side -> (node: SCNNode, side: Double) in
+            let lean: Float = -0.35 * side - 0.2
+            let x: Float = 0.08 + side * 0.09
+            let z: Float = side * 0.1 - 0.05
+            let wing = part(Clay.ball(0.22, 0xE8F3FF, squash: SIMD3(0.55, 1, 0.16)).placed(0, 0, 0, turned: SIMD3(0, 0, lean)), of: glass, order: 8)
             wing.opacity = 0.85
-            wing.simdPosition = SIMD3(0.08 + side * 0.09, 0.33, side * 0.1 - 0.05)
+            wing.simdPosition = SIMD3(x, 0.33, z)
             body.addChildNode(wing)
             return (node: wing, side: Double(side))
         }
@@ -418,13 +440,15 @@ final class AvatarToolkit {
         toy.node.addChildNode(part(
             Clay.box(0.76, 0.92, 0.08, 0.05, 0xB06A35), Clay.box(0.64, 0.76, 0.04, 0.012, 0xFFFFFF).placed(0, -0.04, 0.045), Clay.box(0.32, 0.13, 0.05, 0.05, 0x8FA3B5).placed(0, 0.42, 0.05)
         ))
-        let bars = [(UInt32(0x35B56A), Float(0.2)), (0x3F8CF0, 0.36), (0xFFB020, 0.28)].enumerated().map { index, bar in
-            hinge(-0.19 + Float(index) * 0.19, -0.02, 0.07, in: toy.node, part(Clay.box(0.12, bar.1, 0.03, 0.02, bar.0).placed(0, bar.1 / 2)))
+        let bars = [(UInt32(0x35B56A), Float(0.2)), (0x3F8CF0, 0.36), (0xFFB020, 0.28)].enumerated().map { index, bar -> SCNNode in
+            let x: Float = Float(index) * 0.19 - 0.19
+            return hinge(x, -0.02, 0.07, in: toy.node, part(Clay.box(0.12, bar.1, 0.03, 0.02, bar.0).placed(0, bar.1 / 2)))
         }
         let lines = [(Float(-0.15), Float(0.48)), (-0.27, 0.32)].map { line(-0.24, $0, 0.05, $1, 0.055, 0xC3CBD6, in: toy.node) }
         return toy.shows { s in
             for (index, bar) in bars.enumerated() {
-                let tall = Self.clamp(s.ink * 3 - Double(index)) * (s.busy ? 0.7 + 0.3 * sin(s.time * 5 + Double(index)) : 1)
+                let sway: Double = s.busy ? 0.7 + 0.3 * sin(s.time * 5 + Double(index)) : 1
+                let tall: Double = Self.clamp(s.ink * 3 - Double(index)) * sway
                 bar.isHidden = tall < 0.02
                 bar.simdScale = SIMD3(1, Float(max(0.02, tall)), 1)
             }
@@ -482,8 +506,10 @@ final class AvatarToolkit {
         let toy = AvatarToy()
         toy.node.addChildNode(part(Clay.box(0.06, 0.66, 0.028, 0.05, 0xA86A3A).placed(0, -0.24, -0.06)))
         let sail = Clay.curve(.zero, SIMD2(0.02, 0.307), SIMD2(0.14, 0.447), SIMD2(0.36, 0.42), pieces: 7) + Clay.curve(SIMD2(0.36, 0.42), SIMD2(0.347, 0.207), SIMD2(0.227, 0.067), .zero, pieces: 7)
-        let sails = [UInt32(0xF2594B), 0xFFFFFF, 0x3F8CF0, 0x35B56A].enumerated().map { index, color in
-            Clay.slab(sail, from: SIMD2(0.17, 0.24), depth: 0.03, color).placed(0, 0, 0, turned: SIMD3(0, 0.25, 0)).placed(0, 0, 0, turned: SIMD3(0, 0, Float(index) * .pi / 2))
+        let sails = [UInt32(0xF2594B), 0xFFFFFF, 0x3F8CF0, 0x35B56A].enumerated().map { index, color -> Clay in
+            let round: Float = Float(index) * Float.pi / 2
+            let blade = Clay.slab(sail, from: SIMD2(0.17, 0.24), depth: 0.03, color).placed(0, 0, 0, turned: SIMD3(0, 0.25, 0))
+            return blade.placed(0, 0, 0, turned: SIMD3(0, 0, round))
         }
         let rotor = part(Clay.joined(sails), Clay.ball(0.07, 0xFFD23C).placed(0, 0, 0.05))
         rotor.simdPosition = SIMD3(0, 0.12, 0)
@@ -502,13 +528,20 @@ final class AvatarToolkit {
         let skin = AvatarScene.glaze(roughness: 0.12, coat: 1, coatRoughness: 0.05)
         let profile = [SIMD2<Float>(0.001, 0.36), SIMD2(0.16, 0.33), SIMD2(0.28, 0.2), SIMD2(0.3, 0.05), SIMD2(0.22, -0.1), SIMD2(0.14, -0.2), SIMD2(0.001, -0.2)]
         let glass = part(Clay.turnedOnLathe(profile, 0xFFFFFF, around: 24), of: skin)
-        let cap = (0 ..< 3).map { Clay.ring(0.115 - Float($0) * 0.012, 0.035, 0x7D8B99, around: 16).placed(0, -0.24 - Float($0) * 0.06, 0, turned: SIMD3(.pi / 2, 0, 0)) }
+        let cap = (0 ..< 3).map { index -> Clay in
+            let radius: Float = 0.115 - Float(index) * 0.012
+            let y: Float = -0.24 - Float(index) * 0.06
+            return Clay.ring(radius, 0.035, 0x7D8B99, around: 16).placed(0, y, 0, turned: SIMD3(Float.pi / 2, 0, 0))
+        }
         let wire = Clay.rope([SIMD3(-0.07, -0.16, 0.16), SIMD3(-0.09, 0.04, 0.26), SIMD3(0, 0.12, 0.28), SIMD3(0.09, 0.04, 0.26), SIMD3(0.07, -0.16, 0.16)], 0.02, 0xE07A00)
         toy.node.addChildNode(glass)
         toy.node.addChildNode(part(Clay.joined(cap), Clay.ball(0.07, 0x4E5A66).placed(0, -0.4), wire))
-        let rays = (0 ..< 7).map { index in
-            let angle = -0.35 + Float(index) / 6 * (.pi + 0.7)
-            return hinge(cos(angle) * 0.46, 0.07 + sin(angle) * 0.46, 0, in: toy.node, part(Clay.box(0.055, 0.14, 0.025, 0.03, 0xFFFFFF).placed(0, 0, 0, turned: SIMD3(0, 0, angle - .pi / 2))))
+        let rays = (0 ..< 7).map { index -> SCNNode in
+            let angle: Float = Float(index) / 6 * (Float.pi + 0.7) - 0.35
+            let x: Float = cos(angle) * 0.46
+            let y: Float = sin(angle) * 0.46 + 0.07
+            let ray = Clay.box(0.055, 0.14, 0.025, 0.03, 0xFFFFFF).placed(0, 0, 0, turned: SIMD3(0, 0, angle - Float.pi / 2))
+            return hinge(x, y, 0, in: toy.node, part(ray))
         }
         skin.emission.contents = AvatarRGB(0xFFD21C).cg()
         var wasFrozen: Bool?
@@ -575,12 +608,15 @@ final class AvatarToolkit {
         toy.node.addChildNode(part(
             Clay.box(0.54, 0.96, 0.12, 0.06, 0x26323E), Clay.box(0.46, 0.84, 0.08, 0.012, 0x5CC3FF).placed(0, 0, 0.045), Clay.box(0.16, 0.045, 0.02, 0.012, 0x26323E).placed(0, 0.36, 0.06)
         ))
-        let apps = [UInt32(0xFF6A5C), 0xFFC63A, 0x57D163, 0xFFFFFF, 0xB468E6, 0xFF9A3C].enumerated().map { index, color in
-            hinge(index % 2 == 0 ? -0.1 : 0.1, 0.2 - Float(index / 2) * 0.2, 0.065, in: toy.node, part(Clay.box(0.15, 0.15, 0.045, 0.02, color)))
+        let apps = [UInt32(0xFF6A5C), 0xFFC63A, 0x57D163, 0xFFFFFF, 0xB468E6, 0xFF9A3C].enumerated().map { index, color -> SCNNode in
+            let x: Float = index % 2 == 0 ? -0.1 : 0.1
+            let y: Float = 0.2 - Float(index / 2) * 0.2
+            return hinge(x, y, 0.065, in: toy.node, part(Clay.box(0.15, 0.15, 0.045, 0.02, color)))
         }
         return toy.shows { s in
             for (index, app) in apps.enumerated() {
-                Self.grow(app, Self.clamp(s.ink * 7 - Double(index)) * (s.busy ? 1 + 0.22 * max(0, sin(s.time * 6 - Double(index))) : 1))
+                let swell: Double = s.busy ? 1 + 0.22 * max(0, sin(s.time * 6 - Double(index))) : 1
+                Self.grow(app, Self.clamp(s.ink * 7 - Double(index)) * swell)
             }
         }
     }
@@ -626,7 +662,8 @@ final class AvatarToolkit {
         return toy.shows { s in
             Self.turn(lid, x: -1.25 * s.open)
             for (index, tool) in tools.enumerated() {
-                Self.put(tool.node, tool.x, -0.1 + 0.34 * s.open + 0.05 * sin(s.time * 6 + Double(index) * 2) * s.open, -0.02)
+                let bob: Double = 0.34 + 0.05 * sin(s.time * 6 + Double(index) * 2)
+                Self.put(tool.node, tool.x, bob * s.open - 0.1, -0.02)
                 tool.node.isHidden = s.open <= 0.05
             }
         }
@@ -638,8 +675,9 @@ final class AvatarToolkit {
         let print = [(Float(0.12), Float(0.3), UInt32(0x3F8CF0)), (0.01, 0.3, 0xC3CBD6), (-0.1, 0.2, 0xC3CBD6)].map { Clay.box($1, 0.05, 0.02, 0.01, $2).placed(0, $0, 0.02) }
         let sheet = part(Clay.box(0.44, 0.5, 0.04, 0.02, 0xFFFFFF), Clay.joined(print))
         toy.node.addChildNode(sheet)
-        let flaps = [Float(-1), 1].map { side in
-            (node: hinge(side * 0.43, 0.17, 0, in: toy.node, part(Clay.box(0.42, 0.4, 0.03, 0.03, 0xDDA566).placed(-side * 0.21, 0, 0, turned: SIMD3(.pi / 2, 0, 0)))), side: Double(side))
+        let flaps = [Float(-1), 1].map { side -> (node: SCNNode, side: Double) in
+            let flap = Clay.box(0.42, 0.4, 0.03, 0.03, 0xDDA566).placed(side * -0.21, 0, 0, turned: SIMD3(Float.pi / 2, 0, 0))
+            return (hinge(side * 0.43, 0.17, 0, in: toy.node, part(flap)), Double(side))
         }
         return toy.shows { s in
             for flap in flaps { Self.turn(flap.node, z: -flap.side * 2.1 * s.open) }
@@ -679,7 +717,8 @@ final class AvatarToolkit {
         let toy = AvatarToy()
         toy.node.addChildNode(part(Clay.turnedOnLathe([SIMD2(0.001, -0.06), SIMD2(0.2, -0.06), SIMD2(0.33, -0.28), SIMD2(0.31, -0.33), SIMD2(0.001, -0.33)], 0xA34DF0)))
         let fizz = (0 ..< 4).map { index in
-            let drop = part(Clay.ball(0.045 + 0.012 * Float(index % 2), 0xE3B8FF, around: 10, down: 7))
+            let radius: Float = 0.045 + 0.012 * Float(index % 2)
+            let drop = part(Clay.ball(radius, 0xE3B8FF, around: 10, down: 7))
             toy.node.addChildNode(drop)
             return drop
         }
@@ -728,7 +767,10 @@ final class AvatarToolkit {
         let toy = AvatarToy()
         toy.node.addChildNode(part(Clay.box(0.86, 0.8, 0.08, 0.3, 0x5B6F86), Clay.box(0.68, 0.62, 0.05, 0.01, 0x25323F).placed(0, 0, 0.17), Clay.ball(0.14, 0xFFD23C).placed(0, -0.08, 0.2)))
         let door = hinge(-0.37, 0, 0.2, in: toy.node, part(Clay.box(0.74, 0.68, 0.06, 0.05, 0x7C93AD).placed(0.37, 0)))
-        let spokes = (0 ..< 3).map { Clay.box(0.05, 0.36, 0.022, 0.03, 0xFF6A5C).placed(0, 0, 0.03, turned: SIMD3(0, 0, Float($0) * .pi / 3)) }
+        let spokes = (0 ..< 3).map { index -> Clay in
+            let round: Float = Float(index) * Float.pi / 3
+            return Clay.box(0.05, 0.36, 0.022, 0.03, 0xFF6A5C).placed(0, 0, 0.03, turned: SIMD3(0, 0, round))
+        }
         let dial = hinge(0.37, 0, 0.07, in: door, part(Clay.disc(0.15, 0.05, 0xDFE7EE), Clay.joined(spokes)))
         return toy.shows { s in
             Self.turn(dial, z: -s.ink * 7)
@@ -777,7 +819,9 @@ final class AvatarToolkit {
             let i = Float(index)
             let angle = i / 10 * 2 * .pi + 0.3
             let far = 0.8 + 0.4 * abs(sin(i * 5.3))
-            let grain = Clay.ball((0.03 + 0.025 * abs(sin(i * 2.7))) * Float(AvatarErrand.smallGrowth), index % 2 == 1 ? 0xFFFFFF : 0xFFD23C, around: 8, down: 6)
+            let size: Float = 0.03 + 0.025 * abs(sin(i * 2.7))
+            let color: UInt32 = index % 2 == 1 ? 0xFFFFFF : 0xFFD23C
+            let grain = Clay.ball(size * Float(AvatarErrand.smallGrowth), color, around: 8, down: 6)
             return grain.placed(cos(angle) * far * 0.85, sin(angle) * far * 0.75)
         }))
     }

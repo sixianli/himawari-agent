@@ -174,8 +174,11 @@ struct AvatarMesh: Sendable {
                     let direction = Self.direction(theta: below * Double.pi, phi: across * 2 * Double.pi, axis: axis)
                     let normal = Self.unit(direction / size)
                     let droop = Point(0, -fur.sag * height * height, 0)
-                    let row = (Float(layer) + 0.02 + 0.96 * Float(below)) / Float(fur.layers)
-                    add(center + direction * size + normal * fur.length * height + droop, normal: normal, color: tint, uv: SIMD2(Float(across) * fur.combs, row))
+                    let depth: Float = Float(layer) + 0.02 + 0.96 * Float(below)
+                    let uv = SIMD2<Float>(Float(across) * fur.combs, depth / Float(fur.layers))
+                    let skin: Point = center + direction * size
+                    let hair: Point = normal * (fur.length * height)
+                    add(skin + hair + droop, normal: normal, color: tint, uv: uv)
                 }
             }
             grid(from: base, columns: around, rows: down)
@@ -231,9 +234,19 @@ struct AvatarMesh: Sendable {
 
     mutating func lathe(_ profile: [SIMD2<Float>], around: Int, sharp: Bool, color: SIMD4<Float>) {
         let slopes = zip(profile, profile.dropFirst()).map { from, to in SIMD2(from.y - to.y, to.x - from.x) }
-        let rims: [(at: SIMD2<Float>, lean: SIMD2<Float>)] = sharp
-            ? zip(slopes.indices, slopes).flatMap { [(profile[$0], $1), (profile[$0 + 1], $1)] }
-            : profile.indices.map { (profile[$0], slopes[max(0, $0 - 1)] + slopes[min(slopes.count - 1, $0)]) }
+        var rims: [(at: SIMD2<Float>, lean: SIMD2<Float>)] = []
+        if sharp {
+            for (index, slope) in slopes.enumerated() {
+                rims.append((profile[index], slope))
+                rims.append((profile[index + 1], slope))
+            }
+        } else {
+            for (index, point) in profile.enumerated() {
+                let before = slopes[max(0, index - 1)]
+                let after = slopes[min(slopes.count - 1, index)]
+                rims.append((point, before + after))
+            }
+        }
         let base = points.count
         for rim in rims {
             for step in 0 ... around {
@@ -315,7 +328,9 @@ struct AvatarMesh: Sendable {
             add(Point(corner.x, corner.y, z), normal: Point(0, 0, 1), color: Self.linear(color(corner)))
         }
         for index in outline.indices {
-            indices += [middle, middle + 1 + UInt16(index), middle + 1 + UInt16((index + 1) % outline.count)]
+            let here = middle + 1 + UInt16(index)
+            let next = middle + 1 + UInt16((index + 1) % outline.count)
+            indices += [middle, here, next]
         }
     }
 }

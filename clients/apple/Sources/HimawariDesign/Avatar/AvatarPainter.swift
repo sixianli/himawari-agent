@@ -619,7 +619,8 @@ struct AvatarGlyph {
     private func done() {
         let st = moodTime
         let p = min(1, max(0, (st - 0.15) / 0.45))
-        let bounce = 1 + 0.18 * sin(min(1, st / 0.9) * Double.pi) * (st > 0.6 ? 1 : 0)
+        let spring: Double = st > 0.6 ? sin(min(1, st / 0.9) * Double.pi) : 0
+        let bounce: Double = 1 + 0.18 * spring
         context.saveGState()
         context.translateBy(x: 128, y: 128)
         context.scaleBy(x: CGFloat(bounce), y: CGFloat(bounce))
