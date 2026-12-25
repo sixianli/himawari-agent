@@ -290,9 +290,9 @@
     }
   },
   "chat.identity": {
-    "sha256": "96285361224e870b91a506ae9831b47f615bb1e2b56e7bec6e26421165928048",
-    "changedIn": "ADR 0369、0377、0390、0397、0400",
-    "reason": "六处改动合在一起：小事不再每件开子线程，按每件活的大小判断；前后相连的长活不管多久都自己做到底；动手前先用一句真话说去做什么；欠着的事有了本事回来问一次；停下来等用户之前先说已有的结果；做事一节末尾加四句：走不通先换路，几种办法里有不用用户动手的就先做，交之前自己打开看过、跑过，小事拿不准选最合理的做完再说选了什么"
+    "sha256": "4dfbc5d08cfc5e87f61ec3702099131ea511891a553222d3c584665dddb4dcac",
+    "changedIn": "ADR 0369、0377、0390、0397、0400、0410",
+    "reason": "七处改动合在一起：小事不再每件开子线程，按每件活的大小判断；前后相连的长活不管多久都自己做到底；动手前先用一句真话说去做什么；欠着的事有了本事回来问一次；停下来等用户之前先说已有的结果；做事一节末尾加四句：走不通先换路，几种办法里有不用用户动手的就先做，交之前自己打开看过、跑过，小事拿不准选最合理的做完再说选了什么；做一样东西时第一次回复只说一句、建好文件夹，内容之后再想"
   },
   "chat.named-skill.attached": {
     "sha256": "eaa4353c4cd463bd8025ee5bfaf413b03bd1e297870c5c01d2f01a56355b5edb",
@@ -548,6 +548,16 @@
     "sha256": "416e3116482c6598effaba06a667fc7955765d1d5a39e4d25d64ef70267972da",
     "changedIn": "ADR 0368",
     "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "chat.turn.speak-first-reminder": {
+    "sha256": "1615f8776dd34573ee8c9068289c1a97071c1d81e1a984ff5c8e17e79f22c337",
+    "changedIn": "ADR 0410",
+    "reason": "旧对话里全是闷头用工具的轮次时，模型照着学，不先开口；每轮在最新一条消息里提醒先说一句，直到这些轮次被压缩掉"
+  },
+  "chat.turn.speak-first-reminder-marker": {
+    "sha256": "e7f5161e5e3711a7f540de2e9150d7ce096bf81e18ddfe2e765008ec5f05cff8",
+    "changedIn": "ADR 0410",
+    "reason": "旧对话里全是闷头用工具的轮次时，模型照着学，不先开口；每轮在最新一条消息里提醒先说一句，直到这些轮次被压缩掉"
   },
   "chat.turn.time": {
     "sha256": "bb247998f7bbc43c91dfe8e29e276863576c7cbb34e2b1de8aa143065778b882",
@@ -905,9 +915,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-memories": {
-    "sha256": "7af21f2fbd57fc4f42f54b87d4aae8982627860def29b29b4613521f37678b4c",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "b38d0f54344c18604f1c805fd217d513794b3950438c858dae0296f08ee5dc2c",
+    "changedIn": "ADR 0370",
+    "reason": "sync_memories 也照这个接入的「直接存」设置办；等用户同意的内容现在放在 App 的「等你同意」页，说明里用同一个名字"
   },
   "mcp.propose-memories-result": {
     "sha256": "2b482bf32681a23c325a4f0db87c872ab42a7ae1f8ca8710e55c95deb1250b9e",
@@ -915,9 +925,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "mcp.propose-memory": {
-    "sha256": "f8d2a13ba68f24b671454eae95c20a14b6f60dda01f288731d7de4de329bdcd2",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "712e324741198f1a1c31539f077641d095bb4188c57d25dec097c0910b67ed4a",
+    "changedIn": "ADR 0370",
+    "reason": "sync_memories 也照这个接入的「直接存」设置办；等用户同意的内容现在放在 App 的「等你同意」页，说明里用同一个名字"
   },
   "mcp.propose-memory-already-saved": {
     "sha256": "f213567f4ace8b14f14d2f753e32498763ecc2f9008501e2c1a9ee51aaf37921",
@@ -955,9 +965,9 @@
     "reason": "分类不在允许范围时也回这句，文字写明两种原因"
   },
   "mcp.propose-memory-pending": {
-    "sha256": "55b6048249d250103a663dc5346b98af54f24db64efc06f0384024b2f8b6e868",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "818c1cc8fdf826f2736e7f95d8622620ae2fede5930604a32f3e86e0efc7f636",
+    "changedIn": "ADR 0370",
+    "reason": "sync_memories 也照这个接入的「直接存」设置办；等用户同意的内容现在放在 App 的「等你同意」页，说明里用同一个名字"
   },
   "mcp.propose-memory-saved": {
     "sha256": "4e8da64e106c3bf0f60c65c1b1704a37386afd0988062b0a3437597976d0cb30",
@@ -990,9 +1000,9 @@
     "reason": "外部 agent 读记忆：新增 start_here 概况段截断时的提示"
   },
   "mcp.sync-memories": {
-    "sha256": "98821edf670b5c235d37d79713d99ab5cf0c04a1fe13a578e67a5440f010308d",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "f47e6efdd57d06954c48053ee71d7c7f9e2b66f94be733d983a054dbb639898f",
+    "changedIn": "ADR 0370",
+    "reason": "sync_memories 也照这个接入的「直接存」设置办；等用户同意的内容现在放在 App 的「等你同意」页，说明里用同一个名字"
   },
   "mcp.sync-memories-failed": {
     "sha256": "ff394d7cd440a07139a4a3f9e55dc42b5fb588375b080634befa85b390cb0a6f",
@@ -1010,9 +1020,9 @@
     "reason": "P5-C: 新增 sync_memories 写工具、结果说明和项目笔记的固定标签；find_memories 加 project 参数"
   },
   "mcp.sync-memories-result": {
-    "sha256": "961309cdf7948ab7124bb57df51ddd59e93c01b28c4db6514babf74514043912",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "7b88b3daf6655ba1bb7879fae5f3de66df1e733a2c42f921d62a5f56c6bd8267",
+    "changedIn": "ADR 0370",
+    "reason": "sync_memories 也照这个接入的「直接存」设置办；等用户同意的内容现在放在 App 的「等你同意」页，说明里用同一个名字"
   },
   "mcp.today-context": {
     "sha256": "885c1f5693cb39f3e72d1d4f1d705d26f602d741adcc12f38cd386fb4be74182",

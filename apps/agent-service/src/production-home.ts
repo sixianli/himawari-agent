@@ -23,7 +23,6 @@ import {
   approvalCommand,
   decodeHomeBinding,
   encodeHomeBinding,
-  externalCommand,
   type HomeCommand,
   insightCommand,
   reminderCommand,
@@ -58,8 +57,6 @@ export const HOME_TEXT = {
       cancel: "取消这个提醒",
       approved: "同意",
       denied: "不同意",
-      keep: "记下",
-      reject: "不记",
       reconnect: "重新连接",
     },
   },
@@ -74,8 +71,6 @@ export const HOME_TEXT = {
       cancel: "Cancel this reminder",
       approved: "Approve",
       denied: "Deny",
-      keep: "Remember",
-      reject: "Don’t remember",
       reconnect: "Reconnect",
     },
   },
@@ -90,8 +85,6 @@ export const HOME_TEXT = {
       cancel: "このリマインダーを取り消す",
       approved: "同意する",
       denied: "同意しない",
-      keep: "覚える",
-      reject: "覚えない",
       reconnect: "再接続",
     },
   },
@@ -122,10 +115,7 @@ function action(
   };
 }
 
-type MemorySources = Pick<
-  ProductionMemoryControl,
-  "dueReminderViews" | "externalProposalViews" | "upcomingViews"
->;
+type MemorySources = Pick<ProductionMemoryControl, "dueReminderViews" | "upcomingViews">;
 
 export interface ProductionHomeOptions {
   readonly settings: HomeFeedConfiguration;
@@ -138,6 +128,7 @@ export interface ProductionHomeOptions {
     readonly title: string | null;
     readonly dataClassification?: DataClassification;
   } | null>;
+  readonly waitingCount: () => Promise<number>;
   readonly clock: ClockPort;
   readonly onSourceFailure: (source: HomeSourceName, error: unknown) => void;
 }
@@ -285,50 +276,6 @@ function memorySources(memory: MemorySources): HomeSource[] {
               ],
               ruleHit: false,
               dataClassification: reminder.dataClassification,
-            }),
-          ),
-        };
-      },
-    },
-    {
-      name: "external_proposals",
-      awaitsOwner: true,
-      async read({ limit, locale }) {
-        const { items, total } = await memory.externalProposalViews(limit);
-        return {
-          unread: Math.max(0, total - items.length),
-          items: items.map(
-            (proposal): HomeCandidate => ({
-              key: `external_proposal:${proposal.proposalId}`,
-              kind: "memory_confirm",
-              awaitsOwner: true,
-              ...recorded(line(proposal.text, 2000)),
-              target: {
-                type: "external_proposal",
-                id: proposal.proposalId,
-                threadId: null,
-                link: null,
-              },
-              source: {
-                type: "agent",
-                from: line(proposal.client, 320),
-                label: null,
-                threadId: null,
-                decisionId: null,
-                at: proposal.receivedAt,
-              },
-              deadline: null,
-              createdAt: proposal.receivedAt,
-              actions: [
-                action(locale, "keep", "positive", {
-                  command: externalCommand(proposal.proposalId, "keep"),
-                }),
-                action(locale, "reject", "negative", {
-                  command: externalCommand(proposal.proposalId, "reject"),
-                }),
-              ],
-              ruleHit: false,
-              dataClassification: proposal.dataClassification,
             }),
           ),
         };
@@ -503,15 +450,12 @@ export class ProductionHomeControl {
             },
           }
         : {}),
+      waitingCount: options.waitingCount,
       settings,
       clock: options.clock,
       digest: sha256,
       onSourceFailure: options.onSourceFailure,
     });
-  }
-
-  awaitingCount(): Promise<number | undefined> {
-    return this.#service.awaitingCount();
   }
 
   async resolveAction(input: {

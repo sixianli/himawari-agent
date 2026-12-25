@@ -273,6 +273,7 @@ export class SqliteApplePushOperations {
             WHERE r.owner_id = ? AND r.agent_id = ? AND r.push_type = ? AND r.status = 'active'
               AND (? IS NULL OR r.activity_ref = ?)
               AND (? IS NULL OR r.device_id = ?)
+              AND (? IS NULL OR d.kind = ?)
             ORDER BY r.created_at, r.id`,
         )
         .all(
@@ -283,6 +284,8 @@ export class SqliteApplePushOperations {
           input.activityRef ?? null,
           input.deviceId ?? null,
           input.deviceId ?? null,
+          input.deviceKind ?? null,
+          input.deviceKind ?? null,
         ) as ApplePushRegistration[]
     ).map((row) => Object.freeze(row));
   }

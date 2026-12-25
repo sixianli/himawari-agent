@@ -890,6 +890,21 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     ).toEqual([]);
   });
 
+  it("[I-261212-hijf] reads a mail whose stored words are gone from Gmail again, word for word as it arrived, and says so when Gmail no longer has it", async () => {
+    const h = await setup();
+    await connect(h);
+    await h.proactive.stop();
+    const arrived = h.submitted[0];
+    expect(h.submitted).toHaveLength(1);
+    const signal = new AbortController().signal;
+    expect(await h.proactive.rereadMailForInbox(arrived?.sourceRef ?? "", signal)).toEqual({
+      kind: "found",
+      summary: arrived?.summary,
+    });
+    expect(await h.proactive.rereadMailForInbox("deleted-since", signal)).toEqual({ kind: "gone" });
+    expect(await h.proactive.rereadMailForInbox("sale", signal)).toEqual({ kind: "gone" });
+  });
+
   it("[PG-12] lets the owner tune, rate and disconnect, which revokes Google access and forgets the mail", async () => {
     const h = await setup();
     await connect(h);

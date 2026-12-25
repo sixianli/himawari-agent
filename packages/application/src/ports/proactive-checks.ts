@@ -467,6 +467,13 @@ export interface ProactiveMailReader extends ProactiveSourceReader<ProactiveMail
         readonly signal: AbortSignal;
       }) => Promise<readonly ProactiveMailItem[] | undefined>)
     | undefined;
+  message?:
+    | ((input: {
+        readonly token: string;
+        readonly messageId: string;
+        readonly signal: AbortSignal;
+      }) => Promise<ProactiveMailItem | undefined>)
+    | undefined;
   search?:
     | ((input: {
         readonly token: string;

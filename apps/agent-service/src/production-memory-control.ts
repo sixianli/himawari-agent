@@ -55,6 +55,7 @@ import {
 } from "./memory-import-preview.js";
 import type { OwnerAllowances } from "./owner-allowances.js";
 import { type DecisionChainMemoryView, readDecisionChain } from "./production-decision-chain.js";
+import { type McpAgentNames, mcpConnectionSubject } from "./production-mcp-connections.js";
 import {
   externalProposalBatchId,
   type ProductionMcpMemoryWriter,
@@ -115,7 +116,6 @@ export const PRODUCTION_MEMORY_OPERATIONS = Object.freeze([
   "memory.external.respond",
   "memory.external.undo",
   "memory.mcpSync.projectDecide",
-  "memory.mcpSync.noteDecide",
   "memory.mcpSync.attentionResolve",
 ] as const);
 const PINNABLE_CATEGORIES: ReadonlySet<MemoryCategory> = new Set([
@@ -143,9 +143,6 @@ const OWNER_POLICY_VERSION = "memory-owner:v1";
 const OWNER_RULE_IMPORTANCE = 800;
 const OWNER_MEMORY_IMPORTANCE = 500;
 const IMPORT_POLICY_VERSION = "memory-import:v1";
-const EXTERNAL_PROPOSALS_SHOWN = 100;
-const EXTERNAL_BATCHES_SHOWN = 10;
-const MCP_SYNC_ENTRIES_SHOWN = 200;
 
 function nextYear(instant: string): string {
   const date = new Date(instant);
@@ -272,9 +269,10 @@ export class ProductionMemoryControl {
     readonly timeZone: OwnerTimeZoneReader;
     readonly externalProposals?: Pick<
       ProductionMcpMemoryWriter,
-      "listPending" | "pendingSummary" | "listBatches" | "undoBatch" | "respond"
+      "undoBatch" | "respond" | "sourcesOf"
     >;
-    readonly mcpSync?: McpMemorySyncStorePort;
+    readonly agentNames?: () => Promise<McpAgentNames>;
+    readonly mcpSync?: Pick<McpMemorySyncStorePort, "decideProject" | "resolveAttention">;
     readonly classifier?: Pick<ProductionMemoryClassifier, "classify" | "split">;
     readonly importDuplicates?: Pick<ProductionImportDuplicateChecker, "check" | "existingLimit">;
     readonly onAudit: (record: MemoryExtractionAuditRecord) => void;
@@ -442,11 +440,6 @@ export class ProductionMemoryControl {
     const imports = await this.options.book.listImportBatches({ ...scope, limit: IMPORTS_SHOWN });
     const pins = await this.options.book.listProfilePins(scope);
     const due = await this.#dueReminders();
-    const external = (await this.options.externalProposals?.pendingSummary(
-      EXTERNAL_PROPOSALS_SHOWN,
-    )) ?? { total: 0, items: [] };
-    const externalBatches =
-      (await this.options.externalProposals?.listBatches(EXTERNAL_BATCHES_SHOWN)) ?? [];
     return JSON.stringify([
       active.map(({ id, revision }) => [id, revision, historyCount.get(id) ?? 0]),
       due.map(({ id, updatedAt }) => [id, updatedAt]),
@@ -457,15 +450,7 @@ export class ProductionMemoryControl {
       suggestions.map(({ id }) => id),
       imports.map(({ id, undoneAt }) => [id, undoneAt]),
       pins.map(({ memoryId, pinned, updatedAt }) => [memoryId, pinned, updatedAt]),
-      external.total,
-      external.items.map(({ id, dataClassification }) => [id, dataClassification]),
-      externalBatches.map(({ batchId, decidedAt }) => [batchId, decidedAt]),
     ]);
-  }
-
-  async externalProposalViews(limit: number) {
-    const { total, items } = await this.#externalProposals(limit);
-    return { total, items };
   }
 
   async dueReminderViews(limit: number) {
@@ -681,94 +666,8 @@ export class ProductionMemoryControl {
     return { text, trashed: request.trashed };
   }
 
-  async #externalProposals(limit: number) {
-    const writer = this.options.externalProposals;
-    if (!writer) return { total: 0, items: [], batches: [] };
-    const { items, total } = await writer.listPending(limit);
-    return {
-      total,
-      items: items.map(({ id, text, category, dataClassification, client, receivedAt }) => ({
-        proposalId: id,
-        text,
-        category,
-        dataClassification,
-        client,
-        receivedAt,
-      })),
-      batches: (await writer.listBatches(EXTERNAL_BATCHES_SHOWN)).map(
-        ({ batchId, decidedAt, committed, rejected }) => ({
-          batchId,
-          decidedAt,
-          committed,
-          rejected,
-        }),
-      ),
-    };
-  }
-
-  async #mcpSyncView() {
-    const store = this.options.mcpSync;
-    if (!store) return { entriesTotal: 0, entries: [], projects: [], attention: [] };
-    const { ownerId, agentId } = this.options.configuration;
-    const overview = await store.overview({ ownerId, agentId, limit: MCP_SYNC_ENTRIES_SHOWN });
-    const entries = [];
-    for (const row of overview.entries) {
-      let text: string;
-      try {
-        text = await this.readText(row.contentRef);
-      } catch {
-        continue;
-      }
-      let previousText: string | null = null;
-      if (row.previousContentRef !== null)
-        try {
-          previousText = await this.readText(row.previousContentRef);
-        } catch {
-          previousText = null;
-        }
-      entries.push({
-        entryId: row.entryId,
-        connectionName: row.connectionName,
-        projectName: row.projectName,
-        category: row.category,
-        classification: row.classification,
-        state: row.state,
-        version: row.version,
-        text,
-        previousText,
-        sourceDeleted: row.sourceDeleted,
-        lastSyncedAt: row.lastSyncedAt,
-      });
-    }
-    return {
-      entriesTotal: overview.entriesTotal,
-      entries,
-      projects: overview.projects.map((project) => ({
-        connectionId: project.connectionId,
-        projectId: project.projectId,
-        connectionName: project.connectionName,
-        projectName: project.projectName,
-        approval: project.approval,
-      })),
-      attention: overview.attention.map(
-        ({ attentionId, projectName, heldEntries, baseline, createdAt, connectionName }) => ({
-          attentionId,
-          connectionName,
-          projectName,
-          heldEntries,
-          baseline,
-          createdAt,
-        }),
-      ),
-    };
-  }
-
   async #mcpSyncCommand(
-    command: Command<
-      | "memory.mcpSync.projectDecide"
-      | "memory.mcpSync.noteDecide"
-      | "memory.mcpSync.attentionResolve"
-    >,
+    command: Command<"memory.mcpSync.projectDecide" | "memory.mcpSync.attentionResolve">,
   ) {
     const store = this.options.mcpSync;
     if (!store)
@@ -781,23 +680,17 @@ export class ProductionMemoryControl {
     const missing = () =>
       new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_MCP_SYNC_TARGET_NOT_FOUND");
     if (command.type === "memory.mcpSync.projectDecide") {
-      const { connectionId, projectId, decision } = command.payload;
+      const { connectionId, projectId, approve } = command.payload;
       const result = await store.decideProject({
         ownerId,
         agentId,
         connectionId,
         projectId,
-        decision,
+        decision: approve ? "approve" : "decline",
         now,
       });
       if (!result.found) throw missing();
       return { resultRef: projectId, replayed: false };
-    }
-    if (command.type === "memory.mcpSync.noteDecide") {
-      const { entryId, decision } = command.payload;
-      const result = await store.decideNote({ ownerId, agentId, entryId, decision, now });
-      if (!result.found) throw missing();
-      return { resultRef: entryId, replayed: false };
     }
     const { attentionId, decision } = command.payload;
     const result = await store.resolveAttention({ ownerId, agentId, attentionId, decision, now });
@@ -945,6 +838,14 @@ export class ProductionMemoryControl {
     });
   }
 
+  async #savedBy(memoryIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    const { externalProposals, agentNames } = this.options;
+    const sources = await externalProposals?.sourcesOf(memoryIds);
+    if (!sources || sources.size === 0 || !agentNames) return new Map();
+    const names = await agentNames();
+    return new Map([...sources].map(([memoryId, source]) => [memoryId, names.of(source)] as const));
+  }
+
   async #memoryViews(
     records: readonly ProductMemoryRecord[],
     keepUnreadable: boolean,
@@ -985,6 +886,7 @@ export class ProductionMemoryControl {
       }))
         history.set(event.memoryId, [...(history.get(event.memoryId) ?? []), event]);
     const sourceMessageIds = await findSourceMessageIds(this.options.book, scope, records);
+    const savedBy = await this.#savedBy(records.map(({ id }) => id));
     for (const memory of records) {
       if (
         memory.status !== "active" &&
@@ -1035,6 +937,7 @@ export class ProductionMemoryControl {
           recordedAt: memory.recordedAt ?? memory.updatedAt,
           lastUsedAt: memory.lastUsedAt,
           importBatchId: memory.attributes?.importBatchId ?? null,
+          savedBy: savedBy.get(memory.id) ?? null,
           importance: memory.attributes?.importancePermille ?? 0,
           profilePin: pins.get(memory.id) ?? null,
           stance: memory.attributes?.stance ?? null,
@@ -1199,8 +1102,6 @@ export class ProductionMemoryControl {
       createdAt,
       undone: undoneAt !== null,
     }));
-    const externalProposals = await this.#externalProposals(EXTERNAL_PROPOSALS_SHOWN);
-    const mcpSync = await this.#mcpSyncView();
     const { capturePaused, lastViewedAt } = await this.options.book.readSettings(scope);
     return {
       ...query,
@@ -1209,8 +1110,6 @@ export class ProductionMemoryControl {
       payload: {
         memories,
         profile,
-        externalProposals,
-        mcpSync,
         changeBatches,
         reminders,
         upcoming,
@@ -1666,22 +1565,28 @@ export class ProductionMemoryControl {
 
   async #externalRespond(command: Command<"memory.external.respond">) {
     const writer = this.#externalWriter();
-    for (const { editedText } of command.payload.items)
-      if (editedText !== null) this.assertStorable(editedText);
+    const { connectionId, through, total, keep, except } = command.payload;
     const batchId = externalProposalBatchId(command.idempotencyKey);
-    await writer.respond(command.payload.items, batchId);
+    await writer.respond(
+      { subjectRef: mcpConnectionSubject(connectionId), through, total, keep, except },
+      batchId,
+    );
     return { resultRef: batchId, replayed: false };
   }
 
   async #externalUndo(command: Command<"memory.external.undo">) {
     const writer = this.#externalWriter();
-    const { batchId } = command.payload;
-    const reopened = await writer.undoBatch(batchId, async (memoryId) => {
-      const memory = await this.options.state.read(memoryId);
-      if (memory && (memory.status === "active" || memory.status === "archived"))
-        await this.options.memory.trash(memory.id, await this.#generationFor(memory.id));
-    });
-    if (reopened === undefined)
+    const { batchId, askAgain } = command.payload;
+    const undone = await writer.undoBatch(
+      batchId,
+      askAgain ? "pending" : "rejected",
+      async (memoryId) => {
+        const memory = await this.options.state.read(memoryId);
+        if (memory && (memory.status === "active" || memory.status === "archived"))
+          await this.options.memory.trash(memory.id, await this.#generationFor(memory.id));
+      },
+    );
+    if (undone === undefined)
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "MEMORY_EXTERNAL_BATCH_NOT_FOUND");
     return { resultRef: batchId, replayed: false };
   }
@@ -1697,7 +1602,6 @@ export class ProductionMemoryControl {
     if (command.type === "memory.external.undo") return this.#externalUndo(command);
     if (
       command.type === "memory.mcpSync.projectDecide" ||
-      command.type === "memory.mcpSync.noteDecide" ||
       command.type === "memory.mcpSync.attentionResolve"
     )
       return this.#mcpSyncCommand(command);

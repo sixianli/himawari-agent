@@ -7,7 +7,12 @@ import {
 } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
 import { CLEARED_IN_HISTORY } from "../src/cleared-in-history.js";
-import { attachedMaterial, materialToAttach, sentMaterial } from "../src/turn-material.js";
+import {
+  attachedMaterial,
+  materialToAttach,
+  sentMaterial,
+  speakFirstReminder,
+} from "../src/turn-material.js";
 
 const TIME_ZONE = "Asia/Tokyo";
 
@@ -192,5 +197,53 @@ describe("[ADR-0361-D1] a recalled passage already in the context is pointed at 
       }
     }
     for (const topic of topics) expect(shown.join("\n").split(said(topic))).toHaveLength(2);
+  });
+});
+
+describe("[ADR-0410-D1] reminding the model to speak before its first tool", () => {
+  const answer = (...content: unknown[]) => ({ role: "assistant", content });
+  const says = (text: string) => ({ type: "text", text });
+  const thinks = { type: "thinking", thinking: "先查一下" };
+  const looks = { type: "toolCall", id: "call-1", name: "web_search", arguments: {} };
+  const found = { role: "toolResult", toolCallId: "call-1", content: [says("晴")] };
+  const outside = {
+    role: "user",
+    content: [
+      says(
+        "<himawari-context>\n时间\n</himawari-context>\n\n<outside-events>\n新邮件\n</outside-events>",
+      ),
+    ],
+  };
+  const silent = [turn(), answer(thinks, looks), found, answer(says("不用带伞"))];
+  const spoken = [turn(), answer(thinks, says("我查下天气。"), looks), found, answer(says("晴"))];
+
+  it("reminds while the conversation still shows a round that used a tool without a word", () => {
+    expect(speakFirstReminder([...silent, ...spoken])).toContain("先用一句短话说你去做什么");
+  });
+
+  it("does not make later rounds attach their material again", () => {
+    const reminder = speakFirstReminder(silent) ?? "";
+    const [message] = turn(agenda).content;
+    const text = message?.text.replace(
+      "\n</himawari-context>",
+      `\n${reminder}\n</himawari-context>`,
+    );
+    expect(text).toContain(reminder);
+    expect(
+      materialToAttach([agenda], [{ role: "user", content: [{ type: "text", text }] }], TIME_ZONE),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["every round spoke first", spoken],
+    ["nothing needed a tool", [turn(), answer(thinks, says("你好"))]],
+    ["the tool came after the answer", [turn(), answer(says("好的")), answer(looks), found]],
+    ["only an outside event was handled quietly", [...spoken, outside, answer(looks), found]],
+    [
+      "the silent round was summarized away",
+      [...silent, { role: "compactionSummary", summary: "聊过天气", tokensBefore: 1 }, ...spoken],
+    ],
+  ])("REVERSE: says nothing when %s", (_name, history) => {
+    expect(speakFirstReminder(history)).toBeUndefined();
   });
 });
