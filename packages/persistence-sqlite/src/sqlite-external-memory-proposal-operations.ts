@@ -1,9 +1,12 @@
 import type {
   ExternalMemoryProposalBatch,
+  ExternalMemoryProposalItem,
   ExternalMemoryProposalRecord,
-  ExternalMemoryProposalScope,
+  ExternalMemoryProposalSaved,
+  ExternalMemoryProposalStorePort,
   ExternalMemoryProposalSubmission,
   ExternalMemoryProposalSubmitResult,
+  ExternalMemoryProposalWaiting,
 } from "@himawari-agent/application";
 import {
   classificationRank,
@@ -14,7 +17,10 @@ import {
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
-type Scope = ExternalMemoryProposalScope;
+type Input<Operation extends keyof ExternalMemoryProposalStorePort> = Parameters<
+  ExternalMemoryProposalStorePort[Operation]
+>[0];
+type Scope = Input<"listWaiting">;
 
 interface Row {
   readonly id: string;
@@ -36,12 +42,19 @@ interface Row {
   readonly supersededBy: string | null;
 }
 
-const select = `SELECT id, owner_id AS ownerId, agent_id AS agentId, subject_ref AS subjectRef,
+const columns = `id, owner_id AS ownerId, agent_id AS agentId, subject_ref AS subjectRef,
   client, source_key AS sourceKey, text_sha256 AS textSha256, normalization,
   content_ref AS contentRef, category, classification AS dataClassification, status,
   received_at AS receivedAt, decided_at AS decidedAt, batch_id AS batchId,
-  memory_id AS memoryId, superseded_by AS supersededBy
-  FROM external_memory_proposals`;
+  memory_id AS memoryId, superseded_by AS supersededBy`;
+const select = `SELECT ${columns} FROM external_memory_proposals`;
+const selectItem = `SELECT ${columns}, rowid AS position FROM external_memory_proposals`;
+
+const savedFrom = `FROM external_memory_proposals p
+  JOIN memory_records m ON m.id = p.memory_id
+  WHERE p.owner_id = ? AND p.agent_id = ? AND p.status = 'committed' AND p.batch_id IS NOT NULL
+    AND p.memory_id = 'memory:mcp:' || p.id || ':' || p.batch_id
+    AND m.status IN ('active', 'archived') AND m.superseded_by IS NULL`;
 
 const DIGEST = /^[0-9a-f]{64}$/u;
 
@@ -82,6 +95,12 @@ function record(row: Row): ExternalMemoryProposalRecord {
   return Object.freeze({ ...row, dataClassification });
 }
 
+type ItemRow = Row & { readonly position: number };
+
+function item(row: ItemRow): ExternalMemoryProposalItem {
+  return Object.freeze({ ...record(row), position: row.position });
+}
+
 export class SqliteExternalMemoryProposalOperations {
   private readonly database: Database.Database;
   private readonly fail: SqliteApplicationFailure;
@@ -100,36 +119,29 @@ export class SqliteExternalMemoryProposalOperations {
   execute(operation: string, payload: unknown): unknown {
     switch (operation) {
       case "externalMemoryProposal.submit":
-        return this.submit(payload as ExternalMemoryProposalSubmission);
+        return this.submit(payload as Input<"submit">);
       case "externalMemoryProposal.read":
-        return this.read(payload as Scope & { id: string });
+        return this.read(payload as Input<"read">);
+      case "externalMemoryProposal.readMany":
+        return this.readMany(payload as Input<"readMany">);
+      case "externalMemoryProposal.listWaiting":
+        return this.listWaiting(payload as Input<"listWaiting">);
       case "externalMemoryProposal.listPending":
-        return this.listPending(payload as Scope & { limit: number });
+        return this.listPending(payload as Input<"listPending">);
       case "externalMemoryProposal.decide":
-        return this.decide(
-          payload as Scope & {
-            id: string;
-            status: "committed" | "rejected";
-            decidedAt: string;
-            batchId: string | null;
-            memoryId: MemoryId | null;
-          },
-        );
+        return this.decide(payload as Input<"decide">);
       case "externalMemoryProposal.listBatch":
-        return this.listBatch(payload as Scope & { batchId: string });
+        return this.listBatch(payload as Input<"listBatch">);
       case "externalMemoryProposal.listBatches":
-        return this.listBatches(payload as Scope & { limit: number });
-      case "externalMemoryProposal.reopenBatch":
-        return this.reopenBatch(
-          payload as Scope & {
-            batchId: string;
-            reopen: readonly string[];
-            trashed: readonly string[];
-            complete: boolean;
-          },
-        );
+        return this.listBatches(payload as Input<"listBatches">);
+      case "externalMemoryProposal.countSaved":
+        return this.countSaved(payload as Input<"countSaved">);
+      case "externalMemoryProposal.listSaved":
+        return this.listSaved(payload as Input<"listSaved">);
+      case "externalMemoryProposal.undoBatch":
+        return this.undoBatch(payload as Input<"undoBatch">);
       case "externalMemoryProposal.dropDiscardedText":
-        return this.dropDiscardedText(payload as Scope & { decidedBefore: string });
+        return this.dropDiscardedText(payload as Input<"dropDiscardedText">);
       default:
         return this.fail(
           "PORT_INVALID_OPERATION",
@@ -295,47 +307,61 @@ export class SqliteExternalMemoryProposalOperations {
     })();
   }
 
-  private read(input: Scope & { id: string }): ExternalMemoryProposalRecord | undefined {
+  private read(input: Input<"read">): ExternalMemoryProposalRecord | undefined {
     const row = this.database
       .prepare(`${select} WHERE id = ? AND owner_id = ? AND agent_id = ?`)
       .get(input.id, input.ownerId, input.agentId) as Row | undefined;
     return row ? record(row) : undefined;
   }
 
-  private listPending(input: Scope & { limit: number }): {
-    items: readonly ExternalMemoryProposalRecord[];
+  private readMany(input: Input<"readMany">): readonly ExternalMemoryProposalRecord[] {
+    const read = this.database.prepare(`${select} WHERE id = ? AND owner_id = ? AND agent_id = ?`);
+    return [...new Set(input.ids)].flatMap((id) => {
+      const row = read.get(id, input.ownerId, input.agentId) as Row | undefined;
+      return row ? [record(row)] : [];
+    });
+  }
+
+  private listWaiting(input: Scope): readonly ExternalMemoryProposalWaiting[] {
+    return this.database
+      .prepare(
+        `SELECT subject_ref AS subjectRef, client, COUNT(*) AS total, MAX(rowid) AS through,
+          MAX(received_at) AS receivedAt
+        FROM external_memory_proposals
+        WHERE owner_id = ? AND agent_id = ? AND status = 'pending'
+        GROUP BY subject_ref ORDER BY MIN(received_at), subject_ref`,
+      )
+      .all(input.ownerId, input.agentId) as ExternalMemoryProposalWaiting[];
+  }
+
+  private listPending(input: Input<"listPending">): {
+    items: readonly ExternalMemoryProposalItem[];
     total: number;
   } {
-    if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 1000)
-      this.fail("PORT_INVALID_OPERATION", "External Memory proposal limit is invalid");
+    this.assertLimit(input.limit);
+    const subject = input.subjectRef === undefined ? "" : " AND subject_ref = ?";
+    const through = input.through === undefined ? "" : " AND rowid <= ?";
+    const where = `WHERE owner_id = ? AND agent_id = ? AND status = 'pending'${subject}${through}`;
+    const bound = [
+      input.ownerId,
+      input.agentId,
+      ...(input.subjectRef === undefined ? [] : [input.subjectRef]),
+      ...(input.through === undefined ? [] : [input.through]),
+    ];
     return this.database.transaction(() => ({
       items: (
         this.database
-          .prepare(
-            `${select} WHERE owner_id = ? AND agent_id = ? AND status = 'pending'
-            ORDER BY received_at, rowid LIMIT ?`,
-          )
-          .all(input.ownerId, input.agentId, input.limit) as Row[]
-      ).map(record),
+          .prepare(`${selectItem} ${where} AND rowid > ? ORDER BY rowid LIMIT ?`)
+          .all(...bound, input.after ?? 0, input.limit) as ItemRow[]
+      ).map(item),
       total: this.database
-        .prepare(
-          `SELECT COUNT(*) FROM external_memory_proposals
-          WHERE owner_id = ? AND agent_id = ? AND status = 'pending'`,
-        )
+        .prepare(`SELECT COUNT(*) FROM external_memory_proposals ${where}`)
         .pluck()
-        .get(input.ownerId, input.agentId) as number,
+        .get(...bound) as number,
     }))();
   }
 
-  private decide(
-    input: Scope & {
-      id: string;
-      status: "committed" | "rejected";
-      decidedAt: string;
-      batchId: string | null;
-      memoryId: MemoryId | null;
-    },
-  ): boolean {
+  private decide(input: Input<"decide">): boolean {
     this.assertDiskHeadroom();
     if (
       !valid(input.decidedAt) ||
@@ -363,94 +389,138 @@ export class SqliteExternalMemoryProposalOperations {
     );
   }
 
-  private listBatch(input: Scope & { batchId: string }): readonly ExternalMemoryProposalRecord[] {
+  private listBatch(input: Input<"listBatch">): readonly ExternalMemoryProposalItem[] {
     return (
       this.database
         .prepare(
-          `${select} WHERE owner_id = ? AND agent_id = ? AND batch_id = ?
-          ORDER BY received_at, id`,
+          `${selectItem} WHERE owner_id = ? AND agent_id = ? AND batch_id = ? ORDER BY rowid`,
         )
-        .all(input.ownerId, input.agentId, input.batchId) as Row[]
-    ).map(record);
+        .all(input.ownerId, input.agentId, input.batchId) as ItemRow[]
+    ).map(item);
   }
 
-  private listBatches(input: Scope & { limit: number }): readonly ExternalMemoryProposalBatch[] {
-    if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 1000)
-      this.fail("PORT_INVALID_OPERATION", "External Memory proposal limit is invalid");
+  private listBatches(input: Input<"listBatches">): readonly ExternalMemoryProposalBatch[] {
+    this.assertLimit(input.limit);
+    const except = input.exceptPrefix;
     return (
       this.database
         .prepare(
-          `SELECT batch_id AS batchId, MAX(decided_at) AS decidedAt,
+          `SELECT batch_id AS batchId, subject_ref AS subjectRef, client,
+            MAX(decided_at) AS decidedAt,
             SUM(status = 'committed') AS committed, SUM(status = 'rejected') AS rejected
           FROM external_memory_proposals
-          WHERE owner_id = ? AND agent_id = ? AND batch_id IS NOT NULL
+          WHERE owner_id = ? AND agent_id = ? AND batch_id IS NOT NULL${
+            except === undefined ? "" : " AND substr(batch_id, 1, length(?)) <> ?"
+          }
           GROUP BY batch_id ORDER BY MAX(decided_at) DESC, batch_id LIMIT ?`,
         )
-        .all(input.ownerId, input.agentId, input.limit) as ExternalMemoryProposalBatch[]
+        .all(
+          input.ownerId,
+          input.agentId,
+          ...(except === undefined ? [] : [except, except]),
+          input.limit,
+        ) as ExternalMemoryProposalBatch[]
     ).map((batch) => Object.freeze({ ...batch }));
   }
 
-  private reopenBatch(
-    input: Scope & {
-      batchId: string;
-      reopen: readonly string[];
-      trashed: readonly string[];
-      complete: boolean;
-    },
-  ): readonly string[] {
+  private countSaved(input: Scope): readonly { subjectRef: string; saved: number }[] {
+    return this.database
+      .prepare(
+        `SELECT p.subject_ref AS subjectRef, COUNT(*) AS saved ${savedFrom} GROUP BY p.subject_ref`,
+      )
+      .all(input.ownerId, input.agentId) as { subjectRef: string; saved: number }[];
+  }
+
+  private listSaved(input: Input<"listSaved">): readonly ExternalMemoryProposalSaved[] {
+    this.assertLimit(input.limit);
+    const { after } = input;
+    return this.database
+      .prepare(
+        `WITH saved AS (
+          SELECT p.memory_id AS memoryId, m.content_ref AS contentRef, p.batch_id AS batchId,
+            p.rowid AS position,
+            MAX(p.decided_at) OVER (PARTITION BY p.batch_id) AS decidedAt,
+            COUNT(*) OVER (PARTITION BY p.batch_id) AS batchSize
+          ${savedFrom} AND p.subject_ref = ?
+        )
+        SELECT * FROM saved${
+          after === null ? "" : " WHERE (decidedAt, batchId, -position) < (?, ?, ?)"
+        }
+        ORDER BY decidedAt DESC, batchId DESC, position LIMIT ?`,
+      )
+      .all(
+        input.ownerId,
+        input.agentId,
+        input.subjectRef,
+        ...(after === null ? [] : [after.decidedAt, after.batchId, -after.position]),
+        input.limit,
+      ) as ExternalMemoryProposalSaved[];
+  }
+
+  private undoBatch(input: Input<"undoBatch">): readonly string[] {
     this.assertDiskHeadroom();
-    if (!Array.isArray(input.reopen) || !Array.isArray(input.trashed))
+    if (
+      !Array.isArray(input.undo) ||
+      !Array.isArray(input.trashed) ||
+      !valid(input.undoneAt) ||
+      (input.target !== "pending" && input.target !== "rejected")
+    )
       this.fail("PORT_INVALID_OPERATION", "External Memory proposal batch is invalid");
-    const wanted = new Set(input.reopen);
+    const wanted = new Set(input.undo);
+    interface Member {
+      readonly id: string;
+      readonly status: string;
+      readonly contentRef: string | null;
+    }
     return this.database.transaction(() => {
       const members = this.database
         .prepare(
           `SELECT id, status, content_ref AS contentRef FROM external_memory_proposals
-          WHERE owner_id = ? AND agent_id = ? AND batch_id = ?
-          ORDER BY received_at, id`,
+          WHERE owner_id = ? AND agent_id = ? AND batch_id = ? ORDER BY rowid`,
         )
-        .all(input.ownerId, input.agentId, input.batchId) as {
-        id: string;
-        status: string;
-        contentRef: string | null;
-      }[];
+        .all(input.ownerId, input.agentId, input.batchId) as Member[];
       const linked = this.database.prepare(
         `SELECT id, status, content_ref AS contentRef FROM external_memory_proposals
         WHERE owner_id = ? AND agent_id = ? AND status = 'committed' AND memory_id = ?
-        ORDER BY received_at, id`,
+        ORDER BY rowid`,
       );
       const followers = input.trashed.flatMap(
-        (memoryId) =>
-          linked.all(input.ownerId, input.agentId, memoryId) as {
-            id: string;
-            status: string;
-            contentRef: string | null;
-          }[],
+        (memoryId) => linked.all(input.ownerId, input.agentId, memoryId) as Member[],
       );
       const reopen = this.database.prepare(
         `UPDATE external_memory_proposals SET status = 'pending', decided_at = NULL,
           batch_id = NULL, memory_id = NULL
         WHERE id = ? AND owner_id = ? AND agent_id = ?`,
       );
+      const reject = this.database.prepare(
+        `UPDATE external_memory_proposals SET status = 'rejected', decided_at = ?, memory_id = NULL
+        WHERE id = ? AND owner_id = ? AND agent_id = ?`,
+      );
       const detach = this.database.prepare(
         `UPDATE external_memory_proposals SET batch_id = NULL
         WHERE id = ? AND owner_id = ? AND agent_id = ?`,
       );
-      const reopened: string[] = [];
-      for (const member of followers)
-        if (!reopened.includes(member.id) && member.contentRef !== null) {
-          reopen.run(member.id, input.ownerId, input.agentId);
-          reopened.push(member.id);
-        }
-      for (const member of members) {
-        if (reopened.includes(member.id)) continue;
-        if (wanted.has(member.id) && member.contentRef !== null) {
-          reopen.run(member.id, input.ownerId, input.agentId);
-          reopened.push(member.id);
-        } else if (input.complete) detach.run(member.id, input.ownerId, input.agentId);
-      }
-      return reopened;
+      const undone = new Set<string>();
+      const undo = (member: Member) => {
+        if (undone.has(member.id) || member.contentRef === null) return;
+        if (input.target === "pending") reopen.run(member.id, input.ownerId, input.agentId);
+        else if (member.status === "committed")
+          reject.run(input.undoneAt, member.id, input.ownerId, input.agentId);
+        else return;
+        undone.add(member.id);
+      };
+      for (const member of followers) undo(member);
+      for (const member of members) if (wanted.has(member.id)) undo(member);
+      if (input.target === "pending" && input.complete)
+        for (const member of members)
+          if (!undone.has(member.id)) detach.run(member.id, input.ownerId, input.agentId);
+      return [...undone];
     })();
+  }
+
+  private assertLimit(limit: number): void {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
+      this.fail("PORT_INVALID_OPERATION", "External Memory proposal limit is invalid");
   }
 
   private dropPayload(contentRef: string, scope: Scope): void {
@@ -467,7 +537,7 @@ export class SqliteExternalMemoryProposalOperations {
     );
   }
 
-  private dropDiscardedText(input: Scope & { decidedBefore: string }): number {
+  private dropDiscardedText(input: Input<"dropDiscardedText">): number {
     if (!valid(input.decidedBefore))
       this.fail("PORT_INVALID_OPERATION", "External Memory proposal time is invalid");
     return this.database.transaction(() => {

@@ -25,6 +25,8 @@
 "process.failure.PI_MODEL_RATE_LIMITED" = "モデル側が混み合っていて制限されました";
 "process.failure.PI_MODEL_AUTH_FAILED" = "モデルに接続する鍵が無効になりました";
 "process.failure.PI_MODEL_UNAVAILABLE" = "モデル側で一時的な障害が起きています";
+"process.failure.PI_MODEL_STREAM_CUT" = "モデルとの接続が途中で切れました";
+"process.failure.PI_MODEL_UNREACHABLE" = "モデルに接続できませんでした";
 "process.failure.PI_MODEL_QUOTA_EXCEEDED" = "モデルの利用枠を使い切りました";
 "process.failure.PI_MODEL_KEY_REJECTED" = "モデルの提供元がこのキーを受け付けません";
 "process.failure.PI_MODEL_REFUSED" = "モデルの提供元が利用を拒否しました（よくあるのはプランの期限切れ）";

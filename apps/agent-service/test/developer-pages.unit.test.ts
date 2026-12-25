@@ -605,6 +605,22 @@ describe("[ADR-0386] 出错", () => {
     ).toHaveLength(1);
   });
 
+  it("柱子加起来等于两段时间失败的总数：范围开头那天只有半天也画，范围以外的不画", async () => {
+    const scene = world.scene();
+    scene.run({ at: "2026-12-08T02:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    scene.run({ at: "2026-12-08T04:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    scene.run({ at: "2026-12-08T12:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    scene.run({ at: "2026-12-10T00:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    scene.run({ at: "2026-12-18T00:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    const page = await scene.read("failed");
+    expect(verdictOf(page).detail).toContain("前 7 天失败过 3 轮");
+    const columns = blocksOf(page, "columns")[0]?.columns ?? [];
+    expect(columns[0]?.spoken).toBe("12 月 8 日，失败 2 轮");
+    expect(
+      columns.flatMap((column) => column.segments).reduce((sum, segment) => sum + segment.value, 0),
+    ).toBe(4);
+  });
+
   it("工具动手后出错和没动手就被拦下分开数，按错误码列原因，点进去是那几次", async () => {
     const scene = world.scene();
     scene.run({
@@ -823,6 +839,23 @@ describe("[ADR-0386] 记忆找得对不对", () => {
     const missed = await scene.read("suite", "memory-retrieval|inferential");
     expect(missed.title).toBe("没直说，要自己联想");
     expect(rowsUnder(missed, "错的题").map((row) => row.title)).toEqual(["题目 i"]);
+  });
+
+  it("图的两头就是第一次和最后一次考试的时间，不写成还没到的时间", async () => {
+    const scene = world.scene();
+    const seed = { suite: "memory-retrieval", title: "记忆检索", questions: [direct, linked] };
+    const exams = [
+      "2026-12-19T09:42:00.000Z",
+      "2026-12-20T02:00:00.000Z",
+      "2026-12-21T02:39:00.000Z",
+    ];
+    for (const at of exams) scene.evalRound({ ...seed, at });
+    const chart = blocksOf(await scene.read("recall"), "timeline")[0];
+    expect(chart).toMatchObject({
+      from: Date.parse("2026-12-19T09:42:00.000Z"),
+      to: Date.parse("2026-12-21T02:39:00.000Z"),
+      points: exams.map((at) => ({ t: Date.parse(at) })),
+    });
   });
 
   it("全答对写好，没有成绩写还看不出来", async () => {

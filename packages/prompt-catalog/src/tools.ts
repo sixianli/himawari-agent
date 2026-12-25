@@ -488,7 +488,7 @@ export const MCP_TOOL_PROPOSE_MEMORY = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-mcp-read.ts"],
   layer: "tools",
   output: "free-text",
-  text: "向用户提议在 Himawari 里新存一条长期记忆。用户给这个接入设了「直接存」时，这条会马上存下，用户之后可以在 Himawari 里整批撤销，回执会写明已经存下。没设直接存时：客户端能弹确认框时，用户在确认框里选同意就存下、选拒绝就不存；客户端不能弹框、用户没回答或关掉了确认框时，这条先存进「待确认」，用户之后在 Himawari 里确认了才会保存，确认前 Himawari 不会用它。text 写一条完整、单独看也能懂的事实或偏好；category 选最贴近的分类；key 可选，写这条在你那边的固定编号（例如记忆文件里的条目路径），同一个 key 带来新内容时，还没确认的旧内容会被替换。同样的内容只会存一条，用户拒绝过的不会再出现。「以后每次都怎样做」这类规则不要用这个工具提。",
+  text: "向用户提议在 Himawari 里新存一条长期记忆。用户给这个接入设了「直接存」时，这条会马上存下，用户之后可以在 Himawari 里整批撤销，回执会写明已经存下。没设直接存时：客户端能弹确认框时，用户在确认框里选同意就存下、选拒绝就不存；客户端不能弹框、用户没回答或关掉了确认框时，这条先放进「等你同意」，用户在 Himawari 里点了存下才会保存，之前 Himawari 不会用它。text 写一条完整、单独看也能懂的事实或偏好；category 选最贴近的分类；key 可选，写这条在你那边的固定编号（例如记忆文件里的条目路径），同一个 key 带来新内容时，还没确认的旧内容会被替换。同样的内容只会存一条，用户拒绝过的不会再出现。「以后每次都怎样做」这类规则不要用这个工具提。",
 });
 
 export const MCP_TOOL_PROPOSE_MEMORIES = fixedPrompt({
@@ -498,7 +498,7 @@ export const MCP_TOOL_PROPOSE_MEMORIES = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-mcp-read.ts"],
   layer: "tools",
   output: "free-text",
-  text: "一次向用户提议多条长期记忆（最多 50 条），适合定时把你那边新记下的内容搬给 Himawari。用户给这个接入设了「直接存」时，条目马上存下，这一次调用存下的可以在 Himawari 里整批撤销；没设直接存时，所有条目先存进「待确认」，用户之后在 Himawari 里确认了才会保存，确认前 Himawari 不会用它们；这个工具不弹确认框。每条的 text、category、key 和 propose_memory 的意思相同。结果按顺序逐条列出：saved 是已经存下，pending 是已存进待确认，replaced 是被同一次调用里后面同一个 key 的条目替换了，already_saved 是同样的内容已经保存过，declined_before 是用户拒绝过同样的内容，invalid 是正文为空或超过 2000 字（分类不在九种里、超过 50 条时整次调用被拒），secret 是正文或 key 里像有密码、密钥或令牌，full 是用户那边待确认或刚处理过的内容太多，这一条没有存。同样的内容只会存一条，可以放心重发。",
+  text: "一次向用户提议多条长期记忆（最多 50 条），适合定时把你那边新记下的内容搬给 Himawari。用户给这个接入设了「直接存」时，条目马上存下，这一次调用存下的可以在 Himawari 里整批撤销；没设直接存时，所有条目先放进「等你同意」，用户在 Himawari 里点了存下才会保存，之前 Himawari 不会用它们；这个工具不弹确认框。每条的 text、category、key 和 propose_memory 的意思相同。结果按顺序逐条列出：saved 是已经存下，pending 是已放进等你同意，replaced 是被同一次调用里后面同一个 key 的条目替换了，already_saved 是同样的内容已经保存过，declined_before 是用户拒绝过同样的内容，invalid 是正文为空或超过 2000 字（分类不在九种里、超过 50 条时整次调用被拒），secret 是正文或 key 里像有密码、密钥或令牌，full 是用户那边待确认或刚处理过的内容太多，这一条没有存。同样的内容只会存一条，可以放心重发。",
 });
 
 export const MCP_TOOL_SYNC_MEMORIES = fixedPrompt({
@@ -508,7 +508,7 @@ export const MCP_TOOL_SYNC_MEMORIES = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-mcp-read.ts"],
   layer: "tools",
   output: "free-text",
-  text: "把你那边记下的内容同步给 Himawari，可以放心重发。entries 是要新增或更新的条目，每条有：id（你那边的稳定编号，例如笔记文件路径，同一条每次用同一个）、text（正文）、kind（about_owner 是关于用户的话，project_note 是某个项目的笔记、不是关于用户的话）、category（可不填；要填只能是 identity、preference、relationship、goal、project、health、finance、event、other）、project（项目名，项目笔记要填；不要带登录名、令牌或查询参数，带了这一条会被拒）。about_owner 的条目先存进「待确认」，用户在 Himawari 里确认了才会保存，确认前 Himawari 不会用；project_note 第一次同步某个项目时要用户批准一次。正文里不要写密码、密钥、令牌。deletes 只有用户电脑上的助手程序用，报告某条在你那边已经删了，每条带 project、id 和你上次收到的 versionTag；模型自己调用时会返回 not_accepted。结果按提交顺序逐条列出，status 是：pending（待确认）、saved（已存）、unchanged（没变）、updated（已更新，新内容按上面的规则处理）、declined_before（用户拒绝过同样的内容）、owner_deleted（用户已删除，不再接收）、awaiting_project_approval（等用户批准这个项目）、invalid（不合格，reason 写原因）；成功的带 versionTag。一次最多的条数超过时整次被拒，分成几次发。",
+  text: "把你那边记下的内容同步给 Himawari，可以放心重发。entries 是要新增或更新的条目，每条有：id（你那边的稳定编号，例如笔记文件路径，同一条每次用同一个）、text（正文）、kind（about_owner 是关于用户的话，project_note 是某个项目的笔记、不是关于用户的话）、category（可不填；要填只能是 identity、preference、relationship、goal、project、health、finance、event、other）、project（项目名，项目笔记要填；不要带登录名、令牌或查询参数，带了这一条会被拒）。about_owner 的条目：用户给这个接入设了「直接存」时马上存下，用户之后可以在 Himawari 里整批撤销；没设直接存时先放进「等你同意」，用户在 Himawari 里点了存下才会保存，之前 Himawari 不会用；project_note 第一次同步某个项目时要用户批准一次。正文里不要写密码、密钥、令牌。deletes 只有用户电脑上的助手程序用，报告某条在你那边已经删了，每条带 project、id 和你上次收到的 versionTag；模型自己调用时会返回 not_accepted。结果按提交顺序逐条列出，status 是：pending（在等用户同意）、saved（已存下）、unchanged（没变）、updated（已更新，新内容按上面的规则处理）、declined_before（用户拒绝过同样的内容）、owner_deleted（用户已删除，不再接收）、awaiting_project_approval（等用户批准这个项目）、invalid（不合格，reason 写原因）；成功的带 versionTag。一次最多的条数超过时整次被拒，分成几次发。",
 });
 
 export const MCP_SYNC_MEMORIES_RESULT = fixedPrompt({
@@ -517,7 +517,7 @@ export const MCP_SYNC_MEMORIES_RESULT = fixedPrompt({
   usedBy: ["apps/agent-service/src/production-mcp-read.ts"],
   layer: "tool-result",
   output: "free-text",
-  text: "entries 和 deletes 按提交顺序逐条列出结果。pending、awaiting_project_approval 的条目要等用户在 Himawari 里确认或批准后才会保存，不要告诉用户已经存好了。owner_deleted 的条目用户已经删除，不要再推。",
+  text: "entries 和 deletes 按提交顺序逐条列出结果。saved 的条目已经存下。pending、awaiting_project_approval 的条目要等用户在 Himawari 里确认或批准后才会保存，不要告诉用户已经存好了。owner_deleted 的条目用户已经删除，不要再推。",
 });
 
 export const MCP_SYNC_MEMORIES_INVALID = fixedPrompt({
@@ -609,7 +609,7 @@ export const MCP_PROPOSE_MEMORY_PENDING = templatePrompt({
   output: "free-text",
   segments: [
     text(
-      "已收到，这条记忆存进了 Himawari 的「待确认」，用户在 Himawari 里确认后才会保存，在那之前 Himawari 不会用它。不要告诉用户已经存好了，也不用重复提议。提议编号：",
+      "已收到，这条记忆放进了 Himawari 的「等你同意」，用户在 Himawari 里确认后才会保存，在那之前 Himawari 不会用它。不要告诉用户已经存好了，也不用重复提议。提议编号：",
     ),
     slot("proposalId"),
     text("；收到时间："),

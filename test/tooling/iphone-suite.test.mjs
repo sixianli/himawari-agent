@@ -111,6 +111,8 @@ describe("整套 iPhone 测试的清单", () => {
       "sheet-memory.cellConfigures=0",
       "sheet-memory.cellSizings=0",
       "realistic.mostSizingsOfOneRow=1",
+      "realistic.mostRowsBuiltForOlder=2",
+      "realistic.jumpButtonsBuilt=0",
     ])
       expect(joined).toContain(count);
     for (const measured of ["--max-over-baseline", "--max-main-cpu", "--max-worst-ms"])

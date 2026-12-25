@@ -25,6 +25,8 @@
 "process.failure.PI_MODEL_RATE_LIMITED" = "模型那边请求太多，暂时被限流";
 "process.failure.PI_MODEL_AUTH_FAILED" = "连模型用的密钥失效了";
 "process.failure.PI_MODEL_UNAVAILABLE" = "模型那边暂时出故障了";
+"process.failure.PI_MODEL_STREAM_CUT" = "模型写到一半断线了";
+"process.failure.PI_MODEL_UNREACHABLE" = "连不上模型服务";
 "process.failure.PI_MODEL_QUOTA_EXCEEDED" = "模型的额度用完了";
 "process.failure.PI_MODEL_KEY_REJECTED" = "模型供应商不认这个密钥";
 "process.failure.PI_MODEL_REFUSED" = "模型供应商拒绝使用（常见是套餐到期）";

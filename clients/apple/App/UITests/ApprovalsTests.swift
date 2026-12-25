@@ -4,6 +4,8 @@ import XCTest
 final class ApprovalsTests: XCTestCase {
     private static let readableContrast = 4.5
     private let module = "HimawariManage"
+    private let agentCardTitle = "Claude Code 送来 3 条记忆"
+    private let projectAsk = "Claude Code 想放一个项目的笔记进来"
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -30,6 +32,201 @@ final class ApprovalsTests: XCTestCase {
         back.tap()
         XCTAssertTrue(waitingSegment(in: app).waitForExistence(timeout: 5), "going back from the request did not return to the waiting list")
         XCTAssertTrue(firstCard(in: app).exists, "the alarm request is gone from the waiting list after going back")
+    }
+
+    func testAnAnswerThatCannotBeSentStaysInTheListAndSaysWhy() {
+        let app = DemoApp.launch("next-20-her-approvals-offline")
+        let card = firstCard(in: app)
+        let confirm = app.buttons["定好"].firstMatch
+        let notice = app.staticTexts["answer-not-done"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the card has no button to agree")
+        XCTAssertFalse(notice.exists, "a failure shows before anything was answered")
+        confirm.tap()
+        XCTAssertTrue(notice.waitForExistence(timeout: 5), "the list does not say that the answer was not sent")
+        XCTAssertEqual(notice.label, SourceText.zh(module, "actions.notSent"))
+        XCTAssertTrue(card.exists, "a request whose answer was not sent left the list")
+    }
+
+    func testAnAnswerThatCannotBeSentKeepsTheRequestPageOpen() {
+        let app = DemoApp.launch("next-20-her-approvals-offline")
+        firstCard(in: app).tap()
+        let confirm = app.buttons["定好"].firstMatch
+        let notice = app.staticTexts["answer-not-done"].firstMatch
+        let why = app.staticTexts[SourceText.zh(module, "approval.why")].firstMatch
+        XCTAssertTrue(why.waitForExistence(timeout: 5), "the request did not open")
+        XCTAssertFalse(notice.exists, "a failure shows before anything was answered")
+        confirm.tap()
+        XCTAssertTrue(notice.waitForExistence(timeout: 5), "the request page does not say that the answer was not sent")
+        XCTAssertTrue(why.exists, "the page closed although the answer was not sent")
+        XCTAssertTrue(confirm.isEnabled, "the answer can't be tried again")
+    }
+
+    func testAListThatCouldNotBeReadSaysSoInsteadOfNothingWaiting() {
+        let app = DemoApp.launch("next-20-her-approvals-unread")
+        let retry = app.buttons["再试一次"].firstMatch
+        XCTAssertTrue(app.staticTexts[SourceText.zh(module, "approval.unread")].firstMatch.waitForExistence(timeout: 10), "the page does not say that it could not be read")
+        XCTAssertTrue(retry.exists, "there is no way to try again")
+        XCTAssertFalse(app.staticTexts[SourceText.zh(module, "approval.empty")].exists, "a list that was not read is called empty")
+        handledSegment(in: app).tap()
+        XCTAssertTrue(retry.waitForExistence(timeout: 5), "the handled list does not say that it could not be read")
+        XCTAssertFalse(app.staticTexts[SourceText.zh(module, "approval.handled.empty")].exists, "a handled list that was not read is called empty")
+    }
+
+    func testAnAnswerThatWasSentClosesThePageAndTakesTheCardAway() throws {
+        let app = DemoApp.launch("next-3-her-approvals")
+        let card = firstCard(in: app)
+        let before = try waitingCount(in: app)
+        card.tap()
+        XCTAssertTrue(app.staticTexts[SourceText.zh(module, "approval.why")].firstMatch.waitForExistence(timeout: 5), "the request did not open")
+        app.buttons["定好"].firstMatch.tap()
+        XCTAssertTrue(waitingSegment(in: app).waitForExistence(timeout: 5), "the page did not close after the answer was sent")
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5), "the answered request is still waiting")
+        XCTAssertEqual(try waitingCount(in: app), before - 1, "answering did not lower the number by one")
+        XCTAssertFalse(app.staticTexts["answer-not-done"].exists, "a failure shows although the answer was sent")
+    }
+
+    func testANotificationOpensTheRequestItIsAboutAndGoingBackStaysOnTheList() {
+        let app = DemoApp.launch("next-20-her-approval-from-push")
+        let title = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "牙医复诊")).firstMatch
+        let why = app.staticTexts[SourceText.zh(module, "approval.why")].firstMatch
+        XCTAssertTrue(why.waitForExistence(timeout: 10), "the notification did not lead to a request")
+        XCTAssertTrue(title.exists, "the notification led to another request than its own")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(waitingSegment(in: app).waitForExistence(timeout: 5), "going back did not show the waiting list")
+        XCTAssertTrue(firstCard(in: app).exists, "the waiting list is empty after going back")
+        XCTAssertFalse(why.waitForExistence(timeout: 3), "the request opened again by itself after going back")
+    }
+
+    func testAnAgentsMemoriesAreOneCardThatCanBeSavedInPartAndAskedAgain() throws {
+        let app = DemoApp.launch("next-15-her-waiting")
+        let card = button(startingWith: agentCardTitle, in: app)
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "the memories one agent sent are not one card")
+        let before = try waitingCount(in: app)
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(card, in: app), "the agent's card can't be scrolled into view")
+
+        let save = app.buttons["waiting-agent-save"]
+        XCTAssertTrue(DemoApp.tap(card, until: save), "opening the card did not list what the agent sent")
+        XCTAssertEqual(save.label, "存下 3 条", "not every memory is picked at first")
+        for text in ["报销单用公司给的模板", "正在学做拉花"] {
+            let row = app.buttons[text]
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "“\(text)” is not listed")
+            XCTAssertTrue(row.isSelected, "“\(text)” is not picked at first")
+            row.tap()
+            XCTAssertFalse(row.isSelected, "tapping “\(text)” did not leave it out")
+        }
+        XCTAssertEqual(save.label, "存下 1 条", "the button does not count what is still picked")
+        save.tap()
+
+        XCTAssertTrue(card.waitForNonExistence(timeout: 10), "the card is still waiting after it was answered")
+        XCTAssertEqual(try waitingCount(in: app), before - 1, "answering one card did not lower the number by one")
+
+        handledSegment(in: app).tap()
+        let batch = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "存下 1 条，2 条没要")).firstMatch
+        XCTAssertTrue(batch.waitForExistence(timeout: 5), "the answered batch is not under handled with what was saved and what was not")
+        let reopen = app.buttons["handled-batch-reopen"]
+        XCTAssertTrue(DemoApp.tap(batch, until: reopen), "the handled batch does not open")
+        XCTAssertTrue(app.staticTexts["下周去大阪出差，住难波附近"].exists, "the handled batch does not list what was saved")
+        XCTAssertTrue(app.staticTexts["正在学做拉花"].exists, "the handled batch does not list what was left out")
+        let confirm = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "撤销，重新选", "handled-batch-reopen")).firstMatch
+        XCTAssertTrue(DemoApp.tap(reopen, until: confirm), "undoing does not ask first")
+        confirm.tap()
+
+        XCTAssertTrue(batch.waitForNonExistence(timeout: 10), "the batch is still handled after undoing")
+        waitingSegment(in: app).tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "undoing did not bring the whole card back")
+        XCTAssertEqual(try waitingCount(in: app), before, "undoing did not bring the number back")
+    }
+
+    func testAProjectsFirstNotesAreOneCardAndTheAnswerIsUnderHandled() throws {
+        let app = DemoApp.launch("next-15-her-waiting")
+        let ask = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", projectAsk)).firstMatch
+        XCTAssertTrue(ask.waitForExistence(timeout: 10), "a new project's notes are not a card")
+        let before = try waitingCount(in: app)
+        let approve = app.buttons["放进来"]
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(approve, in: app), "the project card has no button to let the notes in")
+        approve.tap()
+        XCTAssertTrue(ask.waitForNonExistence(timeout: 10), "the project card is still waiting after it was answered")
+        XCTAssertEqual(try waitingCount(in: app), before - 1, "answering the project card did not lower the number by one")
+        XCTAssertTrue(button(startingWith: agentCardTitle, in: app).exists, "answering the project card also took the memories card away")
+        handledSegment(in: app).tap()
+        let answered = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "大阪行程", "放进来了")).firstMatch
+        XCTAssertTrue(answered.waitForExistence(timeout: 5), "the answered project is not under handled")
+    }
+
+    func testWithoutAnythingFromAgentsOnlyHimawarisOwnRequestsWait() throws {
+        let app = DemoApp.launch("next-3-her-approvals")
+        XCTAssertTrue(waitingSegment(in: app).waitForExistence(timeout: 10), "the waiting list did not open")
+        XCTAssertGreaterThan(try waitingCount(in: app), 0, "Himawari's own requests are not counted")
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "送来")).firstMatch.exists, "a card for memories shows although no agent sent any")
+        XCTAssertFalse(app.buttons["放进来"].exists, "a card for project notes shows although no agent asked")
+    }
+
+    func testAnAgentsPageLeadsToWhatItSavedAndUndoingABatchEmptiesIt() throws {
+        let app = DemoApp.launch("next-15-her-agent")
+        let saved = app.buttons["agent-saved-memories"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 10), "the agent's page has no row for the memories it saved")
+        XCTAssertTrue(saved.label.contains("2"), "the row does not count the two saved memories: \(saved.label)")
+        let memory = app.buttons["写代码时喜欢先写测试"]
+        XCTAssertTrue(DemoApp.tap(saved, until: memory), "the row did not open what the agent saved")
+        XCTAssertFalse(app.buttons["周三下午不开会"].exists, "a memory the owner did not want is listed as saved")
+        let undo = app.buttons["agent-batch-undo"]
+        let confirm = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "撤销这批", "agent-batch-undo")).firstMatch
+        XCTAssertTrue(DemoApp.tap(undo, until: confirm), "undoing a batch does not ask first")
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["还没有它存下的记忆"].waitForExistence(timeout: 10), "undoing the only batch did not empty the list")
+        XCTAssertFalse(memory.exists, "an undone memory is still listed")
+    }
+
+    func testAnAgentsPageSwitchesOnlyProjectsAlreadyAnswered() throws {
+        let app = DemoApp.launch("next-15-her-agent")
+        let project = app.switches.matching(NSPredicate(format: "label CONTAINS %@", "旧博客")).firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 10), "the approved project has no switch")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(project, in: app), "the project's switch can't be scrolled into view")
+        XCTAssertEqual(project.value as? String, "1", "the approved project is not on")
+        XCTAssertFalse(app.switches.matching(NSPredicate(format: "label CONTAINS %@", "大阪行程")).firstMatch.exists, "a project that still waits for an answer already has a switch")
+        XCTAssertTrue(DemoApp.flip(project, to: "0"), "turning the project off did not stick")
+        XCTAssertTrue(DemoApp.flip(project, to: "1"), "turning the project back on did not stick")
+    }
+
+    func testThePagesForWhatAgentsSendScrollToTheirLastLineAtTheLargestTextSize() throws {
+        for (scene, last) in [("next-15-her-waiting", "放进来"), ("next-15-her-agent-memories", "撤销这批"), ("next-15-her-agent", "agent-revoke")] {
+            let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
+            let row = app.buttons.matching(NSPredicate(format: "label == %@ OR identifier == %@", last, last)).firstMatch
+            XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), "\(scene) did not open its page")
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app, swipes: 20), "\(scene) can't be scrolled to “\(last)” at the largest text size")
+        }
+    }
+
+    func testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize() {
+        let pairs = [
+            ("next-19-chat-held-file", "同意删除", "不要"),
+            ("17-today-more-2-detail", "定好", SourceText.zh(module, "approval.deny")),
+        ]
+        for (scene, main, other) in pairs {
+            let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
+            let (yes, no) = (answer(main, in: app), answer(other, in: app))
+            XCTAssertTrue(yes.waitForExistence(timeout: 10) && no.exists, "\(scene) does not show both answers")
+            XCTAssertTrue(DemoApp.scrollUntilOnScreen(no, in: app, swipes: 20), "\(scene): “\(other)” can't be scrolled into view")
+            attachScreenshot("\(scene) answers at the largest text size", app: app)
+            let window = app.windows.firstMatch.frame
+            XCTAssertLessThanOrEqual(yes.frame.maxY, no.frame.minY, "\(scene): the two answers share a row: \(yes.frame) \(no.frame)")
+            for button in [yes, no] {
+                XCTAssertGreaterThan(button.frame.width, window.width * 0.7, "\(scene): “\(button.label)” does not take the whole row: \(button.frame)")
+            }
+            app.terminate()
+        }
+    }
+
+    func testTheTwoAnswersShareARowAtTheStandardTextSize() {
+        let app = DemoApp.launch("next-19-chat-held-file")
+        let (yes, no) = (answer("同意删除", in: app), answer("不要", in: app))
+        XCTAssertTrue(yes.waitForExistence(timeout: 10) && no.exists, "the card does not show both answers")
+        XCTAssertEqual(yes.frame.midY, no.frame.midY, accuracy: 1, "the two answers do not share a row: \(yes.frame) \(no.frame)")
+        XCTAssertLessThanOrEqual(no.frame.maxX, yes.frame.minX, "agreeing is not on the right: \(yes.frame) \(no.frame)")
+    }
+
+    private func answer(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@ OR identifier == %@", name, name)).firstMatch
     }
 
     func testPressingTheLoginButtonWhileTheLivePictureChangesOpensTheLoginForm() {
@@ -154,9 +351,26 @@ final class ApprovalsTests: XCTestCase {
         return card
     }
 
+    private func button(startingWith text: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
+    }
+
+    private func handledSegment(in app: XCUIApplication) -> XCUIElement {
+        app.buttons[SourceText.zh(module, "approval.segment.handled")].firstMatch
+    }
+
     private func waitingSegment(in app: XCUIApplication) -> XCUIElement {
-        let prefix = SourceText.zh(module, "approval.segment.pending").components(separatedBy: "%d")[0]
-        return app.buttons.matching(NSPredicate(format: "label MATCHES %@", NSRegularExpression.escapedPattern(for: prefix) + "[0-9]+")).firstMatch
+        app.buttons.matching(NSPredicate(format: "label MATCHES %@", NSRegularExpression.escapedPattern(for: waitingPrefix) + "[0-9]+")).firstMatch
+    }
+
+    private var waitingPrefix: String {
+        SourceText.zh(module, "approval.segment.pending").components(separatedBy: "%d")[0]
+    }
+
+    private func waitingCount(in app: XCUIApplication) throws -> Int {
+        let segment = waitingSegment(in: app)
+        XCTAssertTrue(segment.waitForExistence(timeout: 5), "the waiting list shows no number")
+        return try XCTUnwrap(Int(segment.label.dropFirst(waitingPrefix.count)))
     }
 
     func testTappingANotificationBannerKeepsTheAppRunning() {
