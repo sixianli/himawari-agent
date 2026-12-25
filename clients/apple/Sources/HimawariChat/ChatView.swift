@@ -1206,6 +1206,9 @@ struct ChatRowView: View, @MainActor Equatable {
                 ForEach(message.memoryNotices) { notice in
                     MemoryNoticeLine(notice: notice)
                 }
+                if !message.letters.isEmpty {
+                    LettersLine(letters: message.letters)
+                }
                 if let substitution = model.substitution {
                     ModelSubstitutionLine(substitution: substitution)
                         .frame(maxWidth: model.herWidth, alignment: .leading)

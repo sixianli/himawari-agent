@@ -578,7 +578,7 @@ describe("[ADR-0392] the page on the owner's screen", () => {
       live.send({ type: "control", mode: "takeover", asks: true });
       await live.next((message) => message.type === "control");
       live.send({ type: "shape", desk: true, screen: PHONE });
-      while ((await live.frame()).width !== PAGE_MADE_FOR_A_COMPUTER) continue;
+      while ((await live.frame()).width !== PAGE_MADE_FOR_A_COMPUTER);
       const deskHeight = (PHONE.height * PAGE_MADE_FOR_A_COMPUTER) / PHONE.width;
       const at = (x: number) => x / PAGE_MADE_FOR_A_COMPUTER;
       const y = (SLIDER.top + 20 + FRAME_TOP) / deskHeight;

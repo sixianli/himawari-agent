@@ -496,6 +496,14 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static func signUp() -> DemoChatState {
+        osaka(
+            messages: [message("m1", 1, role: "owner", runId: bookingRunId, at: todayAt(18, 2))],
+            runs: [.waiting(bookingRunId, for: "m1", status: "awaiting_approval")],
+            texts: ["text:m1": "帮我在天气网站弄个免费的账号，以后你查天气用"]
+        )
+    }
+
     public static let paymentRunId = "run:own:demo-payment"
 
     public static func payment() -> DemoChatState {
@@ -599,6 +607,18 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let macChromeRunId = "run:own:demo-mac-chrome"
+
+    public static func macChrome(away: Bool) -> DemoChatState {
+        let start = todayAt(18, 2)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", runId: macChromeRunId, at: start)]
+                + (away ? [message("m2", 2, role: "agent", runId: macChromeRunId, at: start.addingTimeInterval(14))] : []),
+            runs: [away ? .done(macChromeRunId, for: "m1") : .waiting(macChromeRunId, for: "m1")],
+            texts: ["text:m1": "查 12 月 29 日东京到大阪的航班", "text:m2": "jal.example 不让云端浏览器进，要用你 Mac 的 Chrome，但 Mac 现在没连着。"]
+        )
+    }
+
     static let longTripLines = 40
 
     public static func longTrip() -> DemoChatState {
@@ -625,6 +645,19 @@ public enum DemoChatFixtures {
             messages: [message("m1", 1, role: "owner", at: start), reply],
             runs: [.done("run:0a", for: "m1")],
             texts: ["text:m1": question, "text:m2": answer]
+        )
+        state.executions["run:0a"] = steps(runId: "run:0a", start: start)
+        return state
+    }
+
+    public static func forwardedLetter() -> DemoChatState {
+        let start = todayAt(9, 12)
+        var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
+        reply["letters"] = [["mailId": "mail-forwarded", "sender": "owner"]]
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", at: start.addingTimeInterval(-60)), reply],
+            runs: [.done("run:0a", for: "m1")],
+            texts: ["text:m1": "一会儿转你一封信", "text:m2": "你转来的信看完了：山田的报价，星期五之前要回。"]
         )
         state.executions["run:0a"] = steps(runId: "run:0a", start: start)
         return state

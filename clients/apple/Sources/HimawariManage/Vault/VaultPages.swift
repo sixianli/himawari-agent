@@ -688,21 +688,15 @@ public struct VaultApprovalView: View {
     @ViewBuilder
     private func approval(_ request: VaultPendingRequest) -> some View {
         let items = request.itemIds.compactMap(model.item)
+        let made = items.isEmpty ? request.newLogin : nil
         VStack(alignment: .leading, spacing: VL.formGap) {
             ForEach(items, id: \.id) { item in
-                HStack(spacing: VL.buttonGap) {
-                    RowIcon(item.kind == .apiKey ? .key : .lock)
-                        .frame(width: VL.tile, height: VL.tile)
-                        .background(Color.hmFill, in: RoundedRectangle(cornerRadius: VL.tileRadius))
-                    VStack(alignment: .leading, spacing: SL.rowTextGap) {
-                        Text(item.name).hmType(VL.itemTitle).foregroundStyle(Color.hmText)
-                        Text(M.vaultOnlyFor(request.origin)).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
-                    }
-                }
+                requested(item.name, icon: item.kind == .apiKey ? .key : .lock, on: request.origin)
             }
+            if let made { requested(made.name, icon: .lock, on: request.origin) }
             HStack(spacing: SL.rowTextGap) {
                 Icon(.check, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmText)
-                Text(M.vaultMatches).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
+                Text(made.map { M.vaultMakesNew($0.username) } ?? M.vaultMatches).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
             }
             Divider()
             VStack(alignment: .leading, spacing: SL.rowTextGap) {
@@ -713,7 +707,7 @@ public struct VaultApprovalView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         VaultNote(M.vaultApproveFooter)
         ButtonPair {
-            Button { approve(items.map(\.name)) } label: {
+            Button { approve(made.map { [$0.name] } ?? items.map(\.name)) } label: {
                 HStack(spacing: VL.buttonGap) {
                     RowIcon(.faceId)
                     Text(M.vaultApprove)
@@ -726,6 +720,18 @@ public struct VaultApprovalView: View {
         }
         .disabled(busy)
         .outsideRowCard()
+    }
+
+    private func requested(_ name: String, icon: IconName, on origin: String) -> some View {
+        HStack(spacing: VL.buttonGap) {
+            RowIcon(icon)
+                .frame(width: VL.tile, height: VL.tile)
+                .background(Color.hmFill, in: RoundedRectangle(cornerRadius: VL.tileRadius))
+            VStack(alignment: .leading, spacing: SL.rowTextGap) {
+                Text(name).hmType(VL.itemTitle).foregroundStyle(Color.hmText)
+                Text(M.vaultOnlyFor(origin)).hmType(DesignTokens.TypeScale.caption).foregroundStyle(Color.hmMuted)
+            }
+        }
     }
 
     private func approve(_ names: [String]) {

@@ -820,6 +820,25 @@ describe("[IOS-4] push channels", () => {
     ).toEqual([["approve", "present", "hash-present"]]);
   });
 
+  it("[ADR-0381] tells the owner a site needs the Mac that is away, and leaves its three answers to the app", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.approval("mac-away", false, {
+      displayTitle: "这个网站要用你的 Mac，但它现在没连着",
+      bodyPreview: "sora-air.example 不让云端浏览器进。",
+      macChrome: { state: "away", site: "sora-air.example" },
+    });
+    await context.push.tick();
+    const [alert] = context.apns.ofType("alert");
+    expect(alert?.json["aps"]).toMatchObject({
+      category: "himawari.plain",
+      alert: { title: "需要你来一下", body: "这个网站要用你的 Mac，但它现在没连着" },
+    });
+    expect((alert?.json["himawari"] as { actions: unknown[] }).actions).toEqual([]);
+  });
+
   it("[ADR-0330] puts no lock-screen buttons on a request to take over the browser, so tapping it opens the app where the browser is", async () => {
     const context = await setup();
     context.device(IPHONE, "iphone");

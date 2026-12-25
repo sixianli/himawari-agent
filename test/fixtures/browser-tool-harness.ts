@@ -45,9 +45,14 @@ import {
 } from "../../apps/agent-service/src/production-browser-tools.js";
 import { purchaseRecords } from "../../apps/agent-service/src/production-purchases.js";
 import {
+  declinedByOwner,
+  macAwayAsk,
+} from "../../apps/agent-service/src/production-mac-chrome-cards.js";
+import {
   browserCardRow,
   browserHandOverRow,
   browserPaymentRow,
+  browserMacAwayRow,
   browserSignInRow,
   browserStepRow,
   productionToolActionRegistry,
@@ -368,6 +373,7 @@ export function browserTools(
     maxDownloadBytes: 8 * 1024 * 1024,
     leftHandOvers: handOvers,
     purchases: storedPurchases(),
+    macWaits: { again: async () => undefined },
     publicKeepMs: PUBLIC_KEEP_MS,
     runFinished: async () => false,
     refusalKeepMs: REFUSAL_KEEP_MS,
@@ -501,7 +507,25 @@ export async function use(
           intentParameters: parameters,
         },
       );
+      if (signIn.onMac && declinedByOwner(decision)) return "declined";
       if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
+      return undefined;
+    },
+    standsOnMac: (site) =>
+      ownerScope.coveredByAllowance(
+        invocation,
+        browserSignInRow(row, true),
+        browserSignInAsk({ site, onMac: true }),
+      ),
+    waitForMac: async (site, display) => {
+      const decision = await ownerScope.authorize(
+        invocation,
+        browserMacAwayRow(row),
+        freeze,
+        undefined,
+        { ...macAwayAsk(site), display },
+      );
+      if (decision.decision === "DENY") throw new Stopped(JSON.stringify(decision).slice(0, 300));
     },
     leaveForOwner: async (handOver, display) => {
       const decision = await ownerScope.authorize(

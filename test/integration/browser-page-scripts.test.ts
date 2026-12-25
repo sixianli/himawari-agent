@@ -4,12 +4,20 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as pageScripts from "../../packages/runtime-sandbox/computer-image/browser-page-scripts.mjs";
 import { chromiumExecutable } from "../fixtures/browser-tool-harness.ts";
 
-const { focusedRef, onElement, paymentTarget, snapshotScript } = pageScripts as {
-  readonly focusedRef: (input: { attribute: string }) => unknown;
-  readonly onElement: (input: unknown) => unknown;
-  readonly paymentTarget: (element: unknown) => { readonly paysTo: string | null };
-  readonly snapshotScript: (input: { attribute: string; prefix: string }) => string;
-};
+const { focusedRef, hiddenOnPage, hideValue, hrefOf, onElement, paymentTarget, snapshotScript } =
+  pageScripts as {
+    readonly focusedRef: (input: { attribute: string }) => unknown;
+    readonly hiddenOnPage: (hidden: string) => { filled: boolean; text: string };
+    readonly hideValue: (element: unknown, hidden: string) => void;
+    readonly hrefOf: (element: unknown) => string | null;
+    readonly onElement: (input: unknown) => unknown;
+    readonly paymentTarget: (element: unknown) => { readonly paysTo: string | null };
+    readonly snapshotScript: (input: {
+      attribute: string;
+      hidden?: string;
+      prefix: string;
+    }) => string;
+  };
 
 const ATTRIBUTE = "data-himawari-ref";
 const RUN_MS = 60_000;
@@ -169,6 +177,57 @@ describe("the steps Himawari's Chrome extension does inside the owner's page", (
       expect(await on(refIn(text, "Pay"), "inTheWay")).toEqual({
         problem: expect.stringContaining('something is on top of it: "Please wait"'),
       });
+    },
+    RUN_MS,
+  );
+});
+
+describe("[ADR-0382] what Himawari's own browser keeps from the model", () => {
+  const HIDDEN = "data-himawari-hidden";
+  const seen = () =>
+    page.evaluate(snapshotScript, { attribute: ATTRIBUTE, hidden: HIDDEN, prefix: "" });
+
+  it(
+    "says a code box is filled without saying the code, and shows what was typed elsewhere",
+    async () => {
+      await show(
+        `<form><label>Code <input id="code"></label><label>Name <input id="name"></label></form>`,
+      );
+      await page.locator("#code").evaluate(hideValue, HIDDEN);
+      expect((await page.evaluate(hiddenOnPage, HIDDEN)).filled).toBe(false);
+      await page.fill("#code", "482913");
+      await page.fill("#name", "Himawari");
+      const text = await seen();
+      expect(text).toContain("value hidden");
+      expect(text).not.toContain("482913");
+      expect(text).toContain("Himawari");
+      expect((await page.evaluate(hiddenOnPage, HIDDEN)).filled).toBe(true);
+    },
+    RUN_MS,
+  );
+
+  it(
+    "hides all six boxes when a site takes the code one digit at a time",
+    async () => {
+      await show(
+        `<form>${'<input maxlength="1" aria-label="digit">'.repeat(6)}<input id="name" aria-label="Name"></form>`,
+      );
+      await page.locator("input").first().evaluate(hideValue, HIDDEN);
+      expect(await page.locator(`[${HIDDEN}]`).count()).toBe(6);
+      expect(await page.locator("#name").getAttribute(HIDDEN)).toBeNull();
+    },
+    RUN_MS,
+  );
+
+  it(
+    "tells where a web link leads, and nothing for a link that is no web page",
+    async () => {
+      await show(
+        `<a href="https://shop.example/terms"><b id="terms">Terms</b></a><a id="mail" href="mailto:a@shop.example">Mail</a><i id="plain">x</i>`,
+      );
+      expect(await page.locator("#terms").evaluate(hrefOf)).toBe("https://shop.example/terms");
+      expect(await page.locator("#mail").evaluate(hrefOf)).toBeNull();
+      expect(await page.locator("#plain").evaluate(hrefOf)).toBeNull();
     },
     RUN_MS,
   );

@@ -31,8 +31,8 @@
   },
   "authorization.outside-effect-question": {
     "sha256": "13d05f1e8417fee1bffe4e495bcf73c60e636d4013a00bb96f09f683c48a1176",
-    "changedIn": "ADR 0403",
-    "reason": "按钮写着“返信”时被当成没有后果（换判断模型考试时发现）：写明别的语言照意思算，只写着“回复”的分不清时当作有后果"
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "authorization.owner-intent-question": {
     "sha256": "7f356095c7b12bf871dc4d55d6e1ed5674dc2a0418c5725d6954d88ccdb2c368",
@@ -113,6 +113,21 @@
     "sha256": "ab01ca7508b1fe52bb48d0b6ad0c734b2ef94c34a5e473431cb51fbe17d2c80c",
     "changedIn": "ADR 0403",
     "reason": "写明什么情况算能直接判定，说不准的一律选不放行的那一项；原来写对的卡和正常内容常只填 85 到 88 的把握，够不到 90 的放行线；中文的星期和日文的曜日写明对应，免得把（二）和（火）当成两天"
+  },
+  "authorization.submission-sign-up-note": {
+    "sha256": "3ef43f071a838b04b5cd62d38bb6ce624a1d86abc8010359dd5a58cf76d474d9",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+  },
+  "authorization.submission-sign-up-question": {
+    "sha256": "7368c7d32fef7393555774b7c1e33971e1c922f5e51f809024508bb428119be6",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+  },
+  "authorization.submission-sign-up-unsaid-question": {
+    "sha256": "fcb60aa97fde01562d1fb99596f744aa4fbe3bc60a3f79088272df4ea4149c17",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "authorization.submission-step-question": {
     "sha256": "03c13735afecc40b98bd2b803728d70a1b277b8983c33793307c4ad332d22675",
@@ -764,6 +779,26 @@
     "changedIn": "ADR 0392",
     "reason": "只有一个云端浏览器，接手的事件里不再写浏览器参数"
   },
+  "inbox.browser-mac-back": {
+    "sha256": "8355ea2a504c465b02cc536d1c89496775e47ca7dca5c982a1f72b87b2313d20",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
+  },
+  "inbox.browser-mac-declined": {
+    "sha256": "f2c452d1a1ab15e750afb5690cae7cb8582f5c8e29ee78356650ef3b2bdd47c2",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户的 Mac 没连着时留一张没有时限的卡，由用户选等、自己打开还是不办"
+  },
+  "inbox.browser-mac-owner-opens": {
+    "sha256": "b128bb031914cf59413cc589fe73093fbfb1e97ffea7edde74a5c16ecccff726",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户的 Mac 没连着时留一张没有时限的卡，由用户选等、自己打开还是不办"
+  },
+  "inbox.browser-mac-waiting": {
+    "sha256": "b85bfced11f2156ac9f9ba0dc0c59b65cd0ce0d98fc4f35a317390ff7d2b5b12",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
+  },
   "inbox.device-late-read": {
     "sha256": "3407a1df4efaec31490d78f63d7aeeab593c343f30206acfd2c090d68e031ec0",
     "changedIn": "I-261222-gmc4",
@@ -792,7 +827,7 @@
   "inbox.events.owner-mail.again": {
     "sha256": "f5cd8787a436f2673e0075932fbc27c6471f73c9940bdd4856b725c5f0ce25ec",
     "changedIn": "ADR 0382",
-    "reason": "转来的信那一轮答成了用户别的问题（I-261223-bvaa 第 2 次）：写明这一轮只办列出的事，没读过的信再交回来时先打开读"
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "inbox.events.preface": {
     "sha256": "2c8da35ecb91f4ecade3654c6baea0c8e3542249a8d39a95f3d2c383bcc6a9ff",
@@ -804,6 +839,11 @@
     "changedIn": "ADR 0381",
     "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
   },
+  "inbox.events.preface.browser-mac-back": {
+    "sha256": "c35311b811967e307f965a7f3ab42f34f4070d0c7a548992e0020f43602cdeb9",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
+  },
   "inbox.events.preface.device-late-reads": {
     "sha256": "19791ed26814de5a285fa50f949e49b82f3212505191a2ead643c1f7b42ea836",
     "changedIn": "I-261222-gmc4",
@@ -812,7 +852,7 @@
   "inbox.events.preface.owner-mail": {
     "sha256": "4e314c2a268339734b0b073225b6faf6a4d5b86164981a330c4b65899f03ae91",
     "changedIn": "ADR 0382",
-    "reason": "转来的信那一轮答成了用户别的问题（I-261223-bvaa 第 2 次）：写明这一轮只办列出的事，没读过的信再交回来时先打开读"
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "inbox.events.preface.phone-call": {
     "sha256": "97ada2f2d7f25ae782c33981d59a56418e24af6027a623dfe32bb6bf823a060d",
@@ -956,8 +996,8 @@
   },
   "judgment.one-of-several": {
     "sha256": "6bd9bccf304312bada8e618f702f7ac79aaf6dee44384fde5ce7f7d934bb4ed6",
-    "changedIn": "ADR 0403",
-    "reason": "判断改问套餐里的判断模型，它对每一项自己给出概率，不再要模型自报把握；一次问好几条时，每一道题写明问的是哪一条"
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "mcp.find-memories": {
     "sha256": "e4055e30e32bc523e66e7af0c53462f3c0b3df83094baf693b7fb3551eb0e8fc",
@@ -1434,6 +1474,11 @@
     "changedIn": "ADR 0377",
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
+  "owed.board.state.agreed": {
+    "sha256": "c4a9f64d68cc89c76724c1299e79a260d10b132e9e03200378cfb8c5bd2ba528",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
+  },
   "owed.board.state.asked": {
     "sha256": "ac874161d7d1d8bd72085b23afa658bd69de737d96daf2c85e9823379efce708",
     "changedIn": "ADR 0377",
@@ -1443,6 +1488,21 @@
     "sha256": "55cdbce29df0450cd49c0a48ee1aa32b952837e5c6a8187ce17f045fed825ba9",
     "changedIn": "ADR 0377",
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "owed.board.state.resumed": {
+    "sha256": "30ccd1c54b11dad0e1bb9f91db2ff2e54be16c7f30899bca2985462fcec1b37e",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
+  },
+  "owed.browser-mac.missing": {
+    "sha256": "796f6e08f1e727f2fa868b9254af164602b41cf507f763f7a53b1650b270c28c",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
+  },
+  "owed.browser-mac.progress": {
+    "sha256": "df609cfb9c3e33cc530932224b83208f64463ee221e58fca2c1f47a45dbb85d2",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
   },
   "owed.more": {
     "sha256": "acc6ea386e5e1983687cf205ec5f9818f49dab4a7e32ec2e92562c6c0ea7b4f2",
@@ -2455,24 +2515,54 @@
     "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
   },
   "tool-result.browser-mac-chrome-gone": {
-    "sha256": "0e0972ac60ec1456b7b97bc00ce1dfa1f7b44c27418c600a203cbbdf6c1a7a5c",
-    "changedIn": "ADR 0392",
-    "reason": "只剩一个浏览器：去掉选哪个浏览器和逐个放行网站的参数，写明登录着的网站点名就直接用、没点名系统会问一次；进不去时用 where 改在 Mac 的 Chrome 里开"
+    "sha256": "20c4e2f0283a8beeffe8500be2f3b9d9437e7b369b737e1ea6333a937bf61255",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户的 Mac 没连着时留一张没有时限的卡，由用户选等、自己打开还是不办"
   },
   "tool-result.browser-mac-chrome-outdated": {
     "sha256": "4742b22806cb6b88c665a6b885d4cfa986efa263a296a887fb9aea7761c101db",
     "changedIn": "ADR 0383",
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
+  "tool-result.browser-mac-declined": {
+    "sha256": "23797dd08bce161a40eb1b638f8a367f580b0b65da2c89b06b02052a6d2c660f",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "不绕：点了不用、写明不许 AI 代办、Mac 上也被拒，都停下说明，不来回换"
+  },
+  "tool-result.browser-mac-left": {
+    "sha256": "86c3f256d762f3a81034da3511fc692076510776275c479956587f21f2449cd7",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户的 Mac 没连着时留一张没有时限的卡，由用户选等、自己打开还是不办"
+  },
+  "tool-result.browser-mac-no-way-back": {
+    "sha256": "3f884439dac73b2fc068f84128bfc148cbded6197cddcd13ea7c3f558ee5ddc4",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "不绕：点了不用、写明不许 AI 代办、Mac 上也被拒，都停下说明，不来回换"
+  },
+  "tool-result.browser-mac-opened": {
+    "sha256": "d8387c769c15988d3bd77cc3d0fb95b2793e21a2375d8e8ffd27e37b8028dae5",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "不绕：点了不用、写明不许 AI 代办、Mac 上也被拒，都停下说明，不来回换"
+  },
   "tool-result.browser-mac-sign-in": {
     "sha256": "d2cb605ee3d7efe7120579304eddc493078602417bee4109ae5fffe10624c0a1",
     "changedIn": "work-step6",
     "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
   },
+  "tool-result.browser-mac-still-waiting": {
+    "sha256": "03c834b6827a15278b4c8c448ddae5dbb8ef3e53423b19a822959daa3a3faee2",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
+  },
   "tool-result.browser-mac-stopped": {
     "sha256": "18e7708be44f52597e0c8c2ed12533fdc72166e7c019f362dc3a2ab6ef3e8660",
     "changedIn": "work-step6",
     "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
+  },
+  "tool-result.browser-mail-refused": {
+    "sha256": "67d24f984df2bb16d00a36d18de9f3fc5dda8b020f8cf25012421e6154404679",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tool-result.browser-no-page": {
     "sha256": "965e09677b87a9d0e89b999f8868c6217ad90121a8edcd5af4aac7cf41ab7662",
@@ -2493,6 +2583,11 @@
     "sha256": "8732f48f0b822e67f3c9f07b16b75745825e399554875d1f1175416fdc1fcbdf",
     "changedIn": "ADR 0392",
     "reason": "ADR 0392 决定 6：手机和模型看同一份状态。以前模型不知道用户屏幕上有没有画面，会说手机上看不到"
+  },
+  "tool-result.browser-own-account-wanted": {
+    "sha256": "6302ca07e35b12a583c5cd6e1916dbcef675bdc19f5bde01acc5fb5159400280",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tool-result.browser-own-network": {
     "sha256": "9c70308fd7b7faea47d5b2b094e2b16ad6b198c338830db5163681d5b2225179",
@@ -2565,19 +2660,29 @@
     "reason": "只剩一个浏览器，登录着的网站点名就直接用；店里存着卡的付款由 Himawari 做完，不用再换到登录着的浏览器"
   },
   "tool-result.browser-refused": {
-    "sha256": "e8a69b269f8ad8c590fb3697b893006af266b875ba3fce2080d1200703702b72",
-    "changedIn": "ADR 0392",
-    "reason": "ADR 0392 决定 6：网站拒绝时把状态码交给模型，让它照实说是哪个网站不让进，不反复重试"
+    "sha256": "b551ba6a26b7a84aa3a170b25a0b4f55373eef131c09bdb276d772155ca27bc3",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户点名的网站被拒就换到 Mac；原来写“只是要答案时先联网搜索”，考试里有一次搜不到就停了，没换过去"
   },
   "tool-result.browser-refused-lately": {
-    "sha256": "d3ff76726faee3d8f3f755d18958ab9f782351ea1333f94c5e582e527b425161",
-    "changedIn": "ADR 0392",
-    "reason": "网站拒绝或没回应时，告诉模型用户能用自己设备的网络打开，最近拒绝过的不再白等"
+    "sha256": "dc03fcb5b7a1ba08714e8e29811e9f07fefd11e1371faffdc55f5e1c0900e44a",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "最近拒绝过、没真去打开的网站，用户点了名就照 ADR 0381 换到 Mac 的 Chrome，和当场被拒一样"
   },
   "tool-result.browser-screenshot-text-only": {
     "sha256": "def9aa2d6934585a7262471cd29031968d659c59995cb5c28e5ab21c5d581173",
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
+  },
+  "tool-result.browser-secret-on-page": {
+    "sha256": "74ac6e71e30d5bc1f80add92b5c6e199d7bc923889828a0ae51e344d0a077088",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+  },
+  "tool-result.browser-sign-up-sent": {
+    "sha256": "a92cce552c95ba7c1e1bae5668dfae51dafed96e8bee7ff18e49c7bc309653d7",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tool-result.browser-site-not-allowed": {
     "sha256": "e6dcfb44a913ccd0917a802ead1f9d86ead3cb85ff81649f99d62f97f862ebbe",
@@ -2945,14 +3050,29 @@
     "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
   },
   "tools.browser": {
-    "sha256": "37a478a27f13a4067f269908bc348719e8fb92c7186457e666c6993d9a5248cb",
-    "changedIn": "ADR 0392、ADR 0398",
-    "reason": "只剩一个浏览器，登录着的网站点名就直接用；店里存着卡的付款由 Himawari 做完，不用再换到登录着的浏览器"
+    "sha256": "d24ec28d6bc183fccfec6f70948c668ae59c1772ef5e9bca6d2a434b947e0372",
+    "changedIn": "ADR 0398",
+    "reason": "合上换 Mac 的 Chrome、用 Himawari 自己的名义注册和付款三处改动以后的浏览器工具说明；三边各自的句子都没变"
+  },
+  "tools.browser.accepts": {
+    "sha256": "757fd497f65854613398efd5be09cc3268f1736c5ee62db69359883868cac635",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+  },
+  "tools.browser.account": {
+    "sha256": "e880acc9640f20ff50eeccb3cf802cbdfdad23f60f4c097adb6cb10992290c50",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tools.browser.action": {
-    "sha256": "0cf6c030a3055df1c2c77cd81d01dd681fb9c415b9267c318df2b5666d4384b6",
-    "changedIn": "ADR 0398",
-    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
+    "sha256": "f92e2a6091052eea63f5369672f1a52401981169b3a4e34ac3fb4e0b6f42d333",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+  },
+  "tools.browser.because": {
+    "sha256": "d2459f157af1e0937b533a8b3586461229cebdab4af6621945ed05ca89095f93",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "写清只点名网站不算用户要用 Mac；考试里有一次云端被拒后换过去却填了 asked，卡片会错写成是用户要用 Mac"
   },
   "tools.browser.card": {
     "sha256": "94ac56c5d04918ca968100bd85c00538371be5badd1c86cba280b439aa8e8ee9",
@@ -2965,9 +3085,9 @@
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tools.browser.fields": {
-    "sha256": "c1566c8ca05a29f5cc337119e277c04dd0acefda2132cdc46543f7c010cacfd4",
-    "changedIn": "ADR 0330",
-    "reason": "ADR 0330 第 5 步：保险箱里没有的网站，接手卡上可以让你在手机上输入账号密码，直接填进云端浏览器"
+    "sha256": "396bf0f5b70e59490dbb6373458bfa33d3a4a0379ac1fdedd23ce0ad4613e974",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tools.browser.file": {
     "sha256": "9145184463b83d3fa20b30119b3f0f98e1f4fc95c341547e95e1956a88b6062f",
@@ -2983,6 +3103,16 @@
     "sha256": "42ff2eaff8b09e003a279148874acab112cef686bbdd340b23ba73131d9191c4",
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
+  },
+  "tools.browser.mail": {
+    "sha256": "215fe3a395c2e20544225089766d457705978d428ca20c2e25dc3549262267a8",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+  },
+  "tools.browser.number": {
+    "sha256": "aa527e0b2beb67a94a5226803dae402d9f31795a5632eaa1d9ead18fdbcba2c4",
+    "changedIn": "ADR 0382",
+    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tools.browser.offset": {
     "sha256": "2bdf7c8fc2f4ac889594aeb93fa1e36ec2314b9ab8c6e4e6c4c8c76cac8bfd6a",
@@ -3000,9 +3130,9 @@
     "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
   },
   "tools.browser.purpose": {
-    "sha256": "049bd7057669d8d2ff8b576ee826ec28fb0b93120fc4b5d1cea24e49586fb88a",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "d59afa9beb8a005cf6af161b15e6da0a84b5a9254a35f10adc625300893299b7",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "网站不让云端浏览器进时换到用户 Mac 的 Chrome：一张卡三个选项"
   },
   "tools.browser.reason": {
     "sha256": "955894e1dbef5cbce12dd2cbc6aa438b5ae4615a27110680b242b9d4183aabc0",
@@ -3040,9 +3170,9 @@
     "reason": "新增浏览器工具的定义和结果文字"
   },
   "tools.browser.where": {
-    "sha256": "ab5e46c520a43894bedda8f4e8b50b3336b98edccd4f06ebdd3734838b213c75",
-    "changedIn": "ADR 0392",
-    "reason": "只剩一个浏览器：去掉选哪个浏览器和逐个放行网站的参数，写明登录着的网站点名就直接用、没点名系统会问一次；进不去时用 where 改在 Mac 的 Chrome 里开"
+    "sha256": "b0d092462cc660c671323e164d0712ce256508ccdd7709046f771c3aac0d10ef",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "网站不让云端浏览器进时换到用户 Mac 的 Chrome：一张卡三个选项"
   },
   "tools.builtin.bash": {
     "sha256": "e1c490299a52e9f2034e4de25f98fffbf7cc0c96ef5dc432c0efd454cd800d44",

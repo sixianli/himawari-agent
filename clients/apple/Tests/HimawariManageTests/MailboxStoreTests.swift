@@ -10,6 +10,7 @@ private actor MailboxServer: DeviceTransport {
     private var refusesChanges = false
     private var letterFailures = 0
     private var signedFor = "Andy"
+    private var accountClosed = false
 
     func set(installed: Bool = true, refusesChanges: Bool = false, letterFailures: Int = 0) {
         self.installed = installed
@@ -35,7 +36,7 @@ private actor MailboxServer: DeviceTransport {
         guard installed else { return DeviceResponse(status: 501, body: Data("{}".utf8)) }
         switch body["type"] {
         case .string("mailbox.read"):
-            return payload(#"{"address":"himawari@siyi.win","paused":\#(paused),"domain":"siyi.win","domainExpiresAt":null,"ownerMailboxes":[{"address":"andy@example.com"}],"signature":{"onBehalfOf":"\#(signedFor)","line":"line for \#(signedFor)"},"generatedAt":"2026-12-22T06:00:00.000Z"}"#)
+            return payload(#"{"address":"himawari@siyi.win","paused":\#(paused),"domain":"siyi.win","domainExpiresAt":null,"ownerMailboxes":[{"address":"andy@example.com"}],"signature":{"onBehalfOf":"\#(signedFor)","line":"line for \#(signedFor)"},"accounts":[{"site":"shop.example","address":"a1@siyi.win","closed":\#(accountClosed),"passwordKept":true}],"generatedAt":"2026-12-22T06:00:00.000Z"}"#)
         case .string("mailbox.mails.read"):
             guard case let .object(asked)? = body["payload"] else { return payload("{}") }
             if asked["direction"] == .string("sent") { return payload(#"{"mails":[\#(mail("s-1"))],"more":null}"#) }
@@ -56,6 +57,10 @@ private actor MailboxServer: DeviceTransport {
         case .string("mailbox.signature.change"):
             if refusesChanges { return DeviceResponse(status: 409, body: Data("{}".utf8)) }
             if case let .object(asked)? = body["payload"], case let .string(name)? = asked["onBehalfOf"] { signedFor = name } else { signedFor = "Andy" }
+            return DeviceResponse(status: 200, body: Data(#"{"type":"command.accepted"}"#.utf8))
+        case .string("mailbox.address.change"):
+            if refusesChanges { return DeviceResponse(status: 409, body: Data("{}".utf8)) }
+            if case let .object(asked)? = body["payload"] { accountClosed = asked["action"] == .string("close") }
             return DeviceResponse(status: 200, body: Data(#"{"type":"command.accepted"}"#.utf8))
         default:
             return DeviceResponse(status: 400, body: Data("{}".utf8))
@@ -140,6 +145,24 @@ final class MailboxStoreTests: XCTestCase {
         XCTAssertEqual(mailbox.mailbox?.signature?.onBehalfOf, "Andy")
         let changes = await server.payloads(of: "mailbox.signature.change")
         XCTAssertEqual(changes, [["onBehalfOf": "A. Li"], ["onBehalfOf": .null]])
+    }
+
+    func testClosingTheAddressOfOneWebsiteAsksTheServerAndARefusalPutsItBack() async {
+        let server = MailboxServer()
+        let mailbox = store(server)
+        await mailbox.load()
+        XCTAssertEqual(mailbox.account("a1@siyi.win")?.closed, false)
+        await mailbox.setAccountClosed("a1@siyi.win", true)
+        XCTAssertEqual(mailbox.account("a1@siyi.win")?.closed, true)
+        await mailbox.setAccountClosed("a1@siyi.win", true)
+        await mailbox.setAccountClosed("unknown@siyi.win", true)
+        let changes = await server.payloads(of: "mailbox.address.change")
+        XCTAssertEqual(changes, [["address": "a1@siyi.win", "action": "close"]])
+        XCTAssertFalse(mailbox.failedChange)
+        await server.set(refusesChanges: true)
+        await mailbox.setAccountClosed("a1@siyi.win", false)
+        XCTAssertEqual(mailbox.account("a1@siyi.win")?.closed, true)
+        XCTAssertTrue(mailbox.failedChange)
     }
 
     func testARefusedNameKeepsTheOldOne() async {

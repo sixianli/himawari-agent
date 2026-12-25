@@ -30,27 +30,44 @@ public struct Mailbox: Decodable, Sendable, Equatable {
         }
     }
 
+    public struct Account: Decodable, Sendable, Equatable, Identifiable {
+        public let site: String
+        public let address: String
+        public var closed: Bool
+        public let passwordKept: Bool
+        public var id: String { address }
+
+        public init(site: String, address: String, closed: Bool, passwordKept: Bool) {
+            self.site = site
+            self.address = address
+            self.closed = closed
+            self.passwordKept = passwordKept
+        }
+    }
+
     public let address: String
     public var paused: Bool
     public let domain: String
     public let domainExpiresAt: Date?
     public let ownerMailboxes: [OwnerMailbox]
     public var signature: Signature?
+    public var accounts: [Account]?
 
-    public init(address: String, paused: Bool, domain: String, domainExpiresAt: Date?, ownerMailboxes: [OwnerMailbox], signature: Signature? = nil) {
+    public init(address: String, paused: Bool, domain: String, domainExpiresAt: Date?, ownerMailboxes: [OwnerMailbox], signature: Signature? = nil, accounts: [Account]? = nil) {
         self.address = address
         self.paused = paused
         self.domain = domain
         self.domainExpiresAt = domainExpiresAt
         self.ownerMailboxes = ownerMailboxes
         self.signature = signature
+        self.accounts = accounts
     }
 
     public static func decode(_ data: Data) throws -> Mailbox { try mailboxPayload(data) }
 }
 
 public struct MailboxMail: Decodable, Sendable, Equatable, Identifiable {
-    public enum Sender: String, Decodable, Sendable {
+    public enum Sender: String, Codable, Sendable {
         case owner, site, other, himawari, delivery
 
         public init(from decoder: Decoder) throws {

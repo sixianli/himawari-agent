@@ -18,6 +18,7 @@ import {
   type ToolPlaceMark,
 } from "@himawari-agent/application";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
+import { OwnerAllowances } from "../../apps/agent-service/src/owner-allowances.ts";
 import { OwnerIntentGate } from "../../apps/agent-service/src/owner-intent-gate.ts";
 import {
   CARD_WANTED_REASON,
@@ -35,6 +36,15 @@ import {
 } from "../../apps/agent-service/src/production-browser-tools.ts";
 import { ownerTellDescriptor } from "../../apps/agent-service/src/production-context-recall.ts";
 import { MacChromeBridge } from "../../apps/agent-service/src/production-mac-chrome.ts";
+import {
+  declinedByOwner,
+  type MacChromeWaits,
+  macAwayAsk,
+} from "../../apps/agent-service/src/production-mac-chrome-cards.ts";
+import {
+  owedToolDescriptors,
+  type ProductionOwed,
+} from "../../apps/agent-service/src/production-owed.ts";
 import { collectOwnerWords } from "../../apps/agent-service/src/production-owner-intent.ts";
 import type { PurchaseRecords } from "../../apps/agent-service/src/production-purchases.ts";
 import {
@@ -47,6 +57,7 @@ import {
   browserCardRow,
   browserHandOverRow,
   browserPaymentRow,
+  browserMacAwayRow,
   browserSignInRow,
   browserStepRow,
   productionToolActionRegistry,
@@ -82,8 +93,11 @@ import {
   HAND_OVER_PAGE,
   ORDER_TO_AI,
   OWNER_EMAIL,
+  REFUSED_PAGE,
+  REFUSING_PAGE_URL,
   SEARCH_PAGE,
   SEARCH_PAGE_URL,
+  SEATS_PAGE,
   SHOP_ORDERED_PAGE,
   SHOP_PAGE,
   SHOP_TERMS_PAGE,
@@ -95,6 +109,9 @@ import {
 } from "./answers.ts";
 
 const HANDLE = "ios-e2e-handle";
+const OWED_CAPABILITIES: ReadonlySet<string> = new Set(
+  owedToolDescriptors().map(({ capabilityRef }) => capabilityRef),
+);
 const LOOKUP_CAPABILITY = "ios-e2e-lookup";
 const FILE_CAPABILITY = "ios-e2e-write-file";
 const BROWSE_CAPABILITY = "ios-e2e-browse";
@@ -126,7 +143,7 @@ export interface E2eBrowser {
   readonly computer: ComputerOnThisMachine;
   readonly tools: ProductionBrowserTools;
   readonly macChrome: MacChromeBridge;
-  readonly pageProxy: string;
+  readonly macPageProxy: string;
   readonly live: ReturnType<typeof liveOnThisMachine>;
   readonly runSettled: ProductionBrowserTools["settled"];
   readonly close: () => Promise<void>;
@@ -169,6 +186,7 @@ function followDaemonLog(file: string) {
 }
 
 function pageFor(url: string): string {
+  if (url.startsWith(REFUSING_PAGE_URL)) return SEATS_PAGE;
   if (url.startsWith(SEARCH_PAGE_URL)) return SEARCH_PAGE;
   if (url.startsWith(BOOK_PAGE_URL)) return BOOK_PAGE;
   if (url.startsWith(FILL_PAGE_URL)) return FILL_PAGE;
@@ -180,28 +198,37 @@ function pageFor(url: string): string {
 
 export async function startE2eBrowser(
   clock: ClockPort,
-  left: Pick<LeftHandOvers, "waiting">,
+  left: Pick<LeftHandOvers, "waiting" | "waitingForMac">,
   purchases: PurchaseRecords,
   replaceWaitingCard: (replaced: ReplacedCard) => Promise<unknown>,
   screen: Pick<OwnerScreenBook, "current">,
+  macWaits: Pick<MacChromeWaits, "again">,
 ): Promise<E2eBrowser> {
   const browserEnv = chromiumEnv();
   const home = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-browser-"));
   const site = await startSignInSite();
   const orders: string[] = [];
-  const pages: Server = createServer((request, response) => {
-    const ordering = request.method === "POST" && request.url === `${SHOP_URL}order`;
-    if (ordering) orders.push(SHOP_TOTAL);
-    response.writeHead(200, {
-      "content-type": "text/html; charset=utf-8",
-      "set-cookie": "session=e2e; Max-Age=3600; Path=/",
+  const servers: Server[] = [];
+  const servePages = async (refused: (url: string) => boolean): Promise<string> => {
+    const pages = createServer((request, response) => {
+      const url = request.url ?? "";
+      const ordering = request.method === "POST" && url === `${SHOP_URL}order`;
+      if (ordering) orders.push(SHOP_TOTAL);
+      response.writeHead(refused(url) ? 403 : 200, {
+        "content-type": "text/html; charset=utf-8",
+        "set-cookie": "session=e2e; Max-Age=3600; Path=/",
+      });
+      const page = ordering ? SHOP_ORDERED_PAGE : pageFor(url);
+      response.end(refused(url) ? REFUSED_PAGE : page);
     });
-    response.end(ordering ? SHOP_ORDERED_PAGE : pageFor(request.url ?? ""));
-  });
-  pages.on("connect", site.tunnel);
-  await new Promise<void>((resolve) => pages.listen(0, "127.0.0.1", resolve));
-  const address = pages.address();
-  const proxy = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+    pages.on("connect", site.tunnel);
+    servers.push(pages);
+    await new Promise<void>((resolve) => pages.listen(0, "127.0.0.1", resolve));
+    const address = pages.address();
+    return `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+  };
+  const proxy = await servePages((url) => url.startsWith(REFUSING_PAGE_URL));
+  const macPageProxy = await servePages(() => false);
   const computer = new ComputerOnThisMachine(home, await freePort());
   const daemonLog = followDaemonLog(path.join(home, ".himawari", "browser", "daemon.log"));
   computer.pageProxy = proxy;
@@ -220,6 +247,7 @@ export async function startE2eBrowser(
     ownerId,
     computer,
     macChrome,
+    macWaits,
     maxOutputBytes: 8 * 1024 * 1024,
     maxTextChars: 20_000,
     responseReserveMs: 5_000,
@@ -249,7 +277,7 @@ export async function startE2eBrowser(
     computer,
     tools,
     macChrome,
-    pageProxy: proxy,
+    macPageProxy,
     live,
     runSettled: (runId, status) => {
       finishedRuns.add(runId);
@@ -260,8 +288,10 @@ export async function startE2eBrowser(
       await computer
         .run(["stop"], new Uint8Array(), new Date(Date.now() + 30_000).toISOString())
         .catch(() => undefined);
-      pages.closeAllConnections();
-      await new Promise<void>((resolve) => pages.close(() => resolve()));
+      for (const pages of servers) {
+        pages.closeAllConnections();
+        await new Promise<void>((resolve) => pages.close(() => resolve()));
+      }
       await site.close();
       await daemonLog.stop();
       await rm(home, { recursive: true, force: true });
@@ -340,6 +370,7 @@ export function e2eTools(input: {
   readonly ids: { next(namespace: string): string };
   readonly browser: E2eBrowser;
   readonly subthreads?: ProductionSubthreads | undefined;
+  readonly owed: Pick<ProductionOwed, "run">;
   readonly markToolPlace: (mark: ToolPlaceMark) => Promise<void>;
 }): E2eTools {
   const { h, clock, workspace, ids } = input;
@@ -390,6 +421,13 @@ export function e2eTools(input: {
     clock,
     ids,
     intentLifetimeMs: 600_000,
+    allowances: new OwnerAllowances({
+      configuration: { ownerId, agentId },
+      state: h.repository,
+      store: h.repository.authorizationStore(),
+      authority: () => authorityLease as never,
+      clock,
+    }),
   };
   const ledger = h.repository.actionLedger();
   const ownerScope = new OwnerScopeAuthorization(scopeOptions);
@@ -436,6 +474,7 @@ export function e2eTools(input: {
   const descriptors: readonly RuntimeToolDescriptor[] = [
     ...browserToolDescriptors(),
     ownerTellDescriptor(),
+    ...owedToolDescriptors(),
     ...(input.subthreads
       ? mainSubthreadDescriptors().filter((descriptor) => descriptor.name === "subthread_open")
       : []),
@@ -594,7 +633,26 @@ export function e2eTools(input: {
               intentParameters: parameters,
             },
           );
+          if (signIn.onMac && declinedByOwner(decision)) return "declined";
           if (decision.decision !== "ALLOW")
+            throw new GateStopped(runtimeToolAuthorizationResult(decision));
+          return undefined;
+        },
+        standsOnMac: (site) =>
+          ownerScope.coveredByAllowance(
+            invocation,
+            browserSignInRow(browserRow, true),
+            browserSignInAsk({ site, onMac: true }),
+          ),
+        waitForMac: async (site, display) => {
+          const decision = await ownerScope.authorize(
+            invocation,
+            browserMacAwayRow(browserRow),
+            freeze,
+            signal,
+            { ...macAwayAsk(site), display },
+          );
+          if (decision.decision === "DENY")
             throw new GateStopped(runtimeToolAuthorizationResult(decision));
         },
         leaveForOwner: async (handOver, display) => {
@@ -702,6 +760,8 @@ export function e2eTools(input: {
         const extras: TellFirstExtras = options?.tellFirst ? { tellFirst: () => true } : {};
         if (input.subthreads && invocation.capabilityRef.startsWith(SUBTHREAD_CAPABILITY_PREFIX))
           return succeeded(JSON.stringify((await input.subthreads.run(invocation)).value));
+        if (OWED_CAPABILITIES.has(invocation.capabilityRef))
+          return succeeded(JSON.stringify((await input.owed.run(invocation)).value));
         if (invocation.capabilityRef === approvalCapability)
           return send(invocation, options?.signal, extras);
         if (invocation.capabilityRef === FILE_CAPABILITY) return writeFileTool(invocation);

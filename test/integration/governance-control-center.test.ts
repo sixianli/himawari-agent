@@ -593,6 +593,71 @@ describe("S4 Task 11 governance Control Center boundary", () => {
     });
   });
 
+  it("[ADR-0381] records that the owner opens the site themselves as a no, only on a card waiting for the Mac", async () => {
+    const setup = await fixture();
+    const intent = {
+      ...setup.approval.intentSnapshot,
+      id: "intent-mac-away",
+      idempotencyKey: createIdempotencyKey("intent-mac-away"),
+    };
+    const semanticSnapshotHash = actionIntentFingerprint(intent);
+    await setup.authorization.createApproval({
+      ...setup.approval,
+      id: "approval-mac-away",
+      intentId: intent.id,
+      intentSnapshot: intent,
+      semanticSnapshotHash,
+      display: {
+        displayTitle: "这个网站要用你的 Mac，但它现在没连着",
+        bodyPreview: null,
+        askedBecause: { kind: "no_rule_allows" },
+        origin: null,
+        macChrome: {
+          state: "away",
+          site: "sora-air.example",
+          url: "https://sora-air.example/",
+          task: "查票",
+          standingTitle: "用你 Mac 的 Chrome 打开 sora-air.example",
+        },
+      },
+    } as typeof setup.approval);
+    expect(
+      await setup.reads.query(
+        query("approval.detail", "mac-away-detail", { approvalRequestId: "approval-mac-away" }),
+      ),
+    ).toMatchObject({
+      payload: {
+        display: {
+          macChrome: { state: "away", site: "sora-air.example", url: "https://sora-air.example/" },
+        },
+      },
+    });
+    const opens = (id: string, approvalRequestId: string, hash: string) =>
+      setup.control.execute({
+        authentication: AUTHENTICATION,
+        command: command("approval.respond", id, id, {
+          approvalRequestId,
+          expectedRevision: 1,
+          decision: "owner_opens",
+          semanticSnapshotHash: hash,
+          editedPayloadRef: null,
+          recentAuthenticationRef: null,
+        }),
+      });
+    await opens("open-myself", "approval-mac-away", semanticSnapshotHash);
+    expect(await setup.authorization.getApproval("approval-mac-away")).toMatchObject({
+      status: "denied",
+      grantId: null,
+      ownerOpens: true,
+    });
+    await expect(
+      opens("open-other", setup.approval.id, setup.approval.semanticSnapshotHash),
+    ).rejects.toMatchObject({ code: "PORT_INVALID_OPERATION" });
+    expect(await setup.authorization.getApproval(setup.approval.id)).toMatchObject({
+      status: "pending",
+    });
+  });
+
   it("labels a Grant with the body preview frozen on its source approval, capped at 301 characters", async () => {
     const setup = await fixture({ bodyPreview: "x".repeat(400) });
     await setup.control.execute({

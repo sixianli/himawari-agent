@@ -24,6 +24,7 @@ const OWNER_ID = createOwnerId("owner-vault");
 const AGENT_ID = createAgentId("agent-vault");
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
 const BANK = "https://bank.example.com";
+const SHOP = "https://shop.example.com";
 const DEVICE = "device-vault-phone-0001";
 
 function override<T extends object>(real: T, replacements: Partial<T>): T {
@@ -149,6 +150,158 @@ describe("[vault-approval] one approval releases exactly the requested items onc
     await expect(
       context.service.approve(scope, { deviceId: DEVICE, confirmed: true }, body),
     ).rejects.toMatchObject({ code: "VAULT_REQUEST_CLOSED" });
+  });
+
+  async function pendingNewLogin(
+    context: Awaited<ReturnType<typeof setup>>,
+    changes: Partial<Parameters<VaultService["requestNewLogin"]>[0]> = {},
+  ) {
+    const before = context.notified.length;
+    const outcome = context.service.requestNewLogin({
+      ...scope,
+      runId: "run-1",
+      name: "shop.example.com",
+      username: "k3v9q2@siyi.win",
+      origin: SHOP,
+      pageVersion: "page-1",
+      purpose: "注册 shop.example.com",
+      maximumLength: 16,
+      ...changes,
+    });
+    await vi.waitFor(() => expect(context.notified.length).toBe(before + 1), { timeout: 10_000 });
+    const { pending: listed } = await context.service.snapshot(scope);
+    const request = listed.find((entry) => entry.id === context.notified.at(-1));
+    if (!request) throw new Error("no pending request");
+    return { outcome, request };
+  }
+
+  it("lets the phone make and keep a new password, then releases it for that page only", async () => {
+    const context = await setup();
+    const { outcome, request } = await pendingNewLogin(context);
+    expect(request).toMatchObject({
+      itemVersions: [1],
+      origin: SHOP,
+      newLogin: { name: "shop.example.com", username: "k3v9q2@siyi.win", maximumLength: 16 },
+    });
+    const change = context.phone.createFor(request, bankPw);
+    const body = { ...(await context.phone.approval({ request, deviceId: DEVICE })), change };
+    await expect(
+      context.service.approve(scope, { deviceId: DEVICE, confirmed: false }, body),
+    ).rejects.toMatchObject({ code: "VAULT_CONFIRMATION_REQUIRED" });
+    expect(await context.service.listForModel(scope)).toEqual([]);
+    await context.service.approve(scope, { deviceId: DEVICE, confirmed: true }, body);
+    const result = (await outcome) as Extract<VaultReleaseOutcome, { kind: "approved" }>;
+    expect(result.secrets.items[0]?.fields.get("password")?.toString("utf8")).toBe(bankPw);
+    expect(await context.service.listForModel(scope)).toEqual([
+      { id: request.itemIds[0], name: "shop.example.com", kind: "login", sites: [SHOP] },
+    ]);
+  });
+
+  it("releases the password it already made when the same registration asks again", async () => {
+    const context = await setup();
+    const first = await pendingNewLogin(context);
+    await context.service.applyDeviceChange(scope, context.phone.createFor(first.request, bankPw));
+    await context.service.deny(scope, { requestId: first.request.id, nonce: first.request.nonce });
+    const again = await pendingNewLogin(context);
+    expect(again.request).toMatchObject({ itemIds: first.request.itemIds, newLogin: null });
+    const other = await pendingNewLogin(context, { username: "other@siyi.win" });
+    expect(other.request.itemIds).not.toEqual(first.request.itemIds);
+    expect(other.request.newLogin).toMatchObject({ username: "other@siyi.win" });
+  });
+
+  it("refuses a release that does not bring the new password to keep", async () => {
+    const context = await setup();
+    const { outcome, request } = await pendingNewLogin(context);
+    context.phone.createFor(request, bankPw);
+    await expect(
+      context.service.approve(
+        scope,
+        { deviceId: DEVICE, confirmed: true },
+        await context.phone.approval({ request, deviceId: DEVICE }),
+      ),
+    ).rejects.toMatchObject({ code: "VAULT_REQUEST_MISMATCH" });
+    expect((await outcome).kind).toBe("denied");
+  });
+
+  it("refuses a new password kept under another address than the one being registered", async () => {
+    const context = await setup();
+    const { outcome, request } = await pendingNewLogin(context);
+    const change = context.phone.createFor(
+      {
+        ...request,
+        newLogin: { name: "shop.example.com", username: "andy@gmail.com", maximumLength: null },
+      },
+      bankPw,
+    );
+    const body = { ...(await context.phone.approval({ request, deviceId: DEVICE })), change };
+    await expect(
+      context.service.approve(scope, { deviceId: DEVICE, confirmed: true }, body),
+    ).rejects.toMatchObject({ code: "VAULT_REQUEST_MISMATCH" });
+    expect((await outcome).kind).toBe("denied");
+  });
+
+  it("keeps nothing but the one new login an approval is about", async () => {
+    const context = await setup();
+    const itemId = await withItem(context);
+    const { request } = await pendingNewLogin(context);
+    const change = context.phone.createFor(request, bankPw);
+    const body = await context.phone.approval({ request, deviceId: DEVICE });
+    const confirmed = { deviceId: DEVICE, confirmed: true };
+    for (const altered of [
+      { ...change, deletes: [itemId] },
+      { ...change, rotation: true },
+      { ...change, upserts: [] },
+      { ...change, upserts: [{ ...change.upserts[0], id: itemId, version: 2 }] },
+      { ...change, upserts: [{ ...change.upserts[0], origins: [SHOP, BANK] }] },
+      { ...change, upserts: [{ ...change.upserts[0], backgroundAllowed: true }] },
+    ])
+      await expect(
+        context.service.approve(scope, confirmed, { ...body, change: altered }),
+      ).rejects.toMatchObject({ code: "VAULT_REQUEST_MISMATCH" });
+    expect((await context.service.listForModel(scope)).map(({ id }) => id)).toEqual([itemId]);
+    await context.service.approve(scope, confirmed, { ...body, change });
+    expect(await context.service.listForModel(scope)).toHaveLength(2);
+  });
+
+  it("does not let an ordinary approval change the vault", async () => {
+    const context = await setup();
+    const itemId = await withItem(context);
+    const { request } = await pending(context, [itemId]);
+    const body = await context.phone.approval({ request, deviceId: DEVICE });
+    const { change } = context.phone.add({
+      name: "论坛",
+      kind: "login",
+      origins: [BANK],
+      values: { password: "forum-pw" },
+    });
+    await expect(
+      context.service.approve(scope, { deviceId: DEVICE, confirmed: true }, { ...body, change }),
+    ).rejects.toMatchObject({ code: "VAULT_REQUEST_MISMATCH" });
+    expect(await context.service.listForModel(scope)).toHaveLength(1);
+  });
+
+  it.each([
+    ["an empty name", { name: "" }],
+    ["a hidden character in the address", { username: "a\u202eb@siyi.win" }],
+    ["an empty address", { username: "" }],
+    ["a page that is not https", { origin: "http://shop.example.com" }],
+    ["a length no password fits in", { maximumLength: 0 }],
+  ])("does not ask the phone for a new login with %s", async (_name, changes) => {
+    const context = await setup();
+    await expect(
+      context.service.requestNewLogin({
+        ...scope,
+        runId: null,
+        name: "shop.example.com",
+        username: "k3v9q2@siyi.win",
+        origin: SHOP,
+        pageVersion: null,
+        purpose: "注册",
+        maximumLength: null,
+        ...changes,
+      }),
+    ).rejects.toMatchObject({ code: "VAULT_INPUT_INVALID" });
+    expect(context.notified).toEqual([]);
   });
 
   it("refuses an approval without the Face ID confirmation signature", async () => {
@@ -516,6 +669,18 @@ describe("[vault-approval] one approval releases exactly the requested items onc
         pageVersion: "page-1",
         purpose: "登录查余额",
         background: false,
+      }),
+    ).toEqual({ kind: "ask_again" });
+    expect(
+      await context.service.requestNewLogin({
+        ...scope,
+        runId: "run-1",
+        name: "shop.example",
+        username: "shop@example.com",
+        origin: BANK,
+        pageVersion: "page-1",
+        purpose: "注册账号",
+        maximumLength: null,
       }),
     ).toEqual({ kind: "ask_again" });
     expect(context.notified.length).toBe(asked);

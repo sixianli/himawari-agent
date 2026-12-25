@@ -76,13 +76,13 @@ final class ChatComposerTests: XCTestCase {
     func testJumpingToTheLatestShowsTheWholeLastMessageAboveTheInputBar() {
         let app = DemoApp.launch("motion-scroll-under-glass")
         let jump = app.buttons["chat.jumpLatest"].firstMatch
-        if !jump.waitForExistence(timeout: 12) {
-            for _ in 0..<4 where !jump.exists { app.swipeDown() }
+        if !DemoApp.waitUntil(timeout: 12, { jump.isHittable }) {
+            for _ in 0..<4 where !jump.isHittable { app.swipeDown() }
         }
-        XCTAssertTrue(jump.waitForExistence(timeout: 5), "scrolling up the long chat did not bring up the jump-to-latest button")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { jump.isHittable }, "scrolling up the long chat did not bring up the jump-to-latest button")
         Thread.sleep(forTimeInterval: 1)
         jump.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !jump.exists }, "the jump-to-latest button stayed after tapping it")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !jump.isHittable }, "the jump-to-latest button stayed after tapping it")
         let field = input(in: app)
         let answers = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门"))
         let lastBottom = answers.allElementsBoundByIndex.filter(\.exists).map(\.frame.maxY).max() ?? 0
@@ -439,6 +439,20 @@ final class ChatComposerTests: XCTestCase {
         attachScreenshot("booking card details", app: app)
     }
 
+    func testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree() {
+        let app = DemoApp.launch("next-20-chat-sign-up-card")
+        XCTAssertTrue(app.staticTexts["用 Himawari 的名义注册天气网站？"].waitForExistence(timeout: 10), "a website about to be registered on shows no card in the chat")
+        let said = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        for words in ["k3v9q2@siyi.example", "你的 iPhone 当场生成，存进保险箱", "不花钱"] {
+            XCTAssertTrue(said(words).exists, "the card does not say \(words)")
+        }
+        let terms = app.descendants(matching: .any)["approval.link"].firstMatch
+        XCTAssertTrue(terms.exists, "the terms on the card are not a link")
+        XCTAssertGreaterThanOrEqual(terms.frame.height, 44, "the terms link is too small to tap")
+        XCTAssertTrue(app.buttons["注册"].exists && app.buttons["先不注册"].exists, "the card does not offer to register or hold off")
+        attachScreenshot("sign-up card", app: app)
+    }
+
     func testAPaymentCardSaysTheShopTheTotalAndWhatItIsPaidWithAndOpensThePage() {
         let app = DemoApp.launch("next-23-chat-payment-card")
         let total = app.descendants(matching: .any)["payment.total"].firstMatch
@@ -472,6 +486,30 @@ final class ChatComposerTests: XCTestCase {
         attachScreenshot("payment card changed", app: app)
     }
 
+    func testASiteThatRefusesTheCloudBrowserAsksOnceForYourMacWithThreeAnswers() {
+        let app = DemoApp.launch("next-21-chat-mac-card")
+        XCTAssertTrue(app.staticTexts["用你 Mac 的 Chrome 打开 jal.example？"].waitForExistence(timeout: 10), "no card asks to open the refused site on the Mac")
+        let said = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        for words in ["查 12 月 29 日东京到大阪的航班", "你家的网络，你在这个网站的登录", "Chrome 的历史记录"] {
+            XCTAssertTrue(said(words).exists, "the card does not say \(words)")
+        }
+        XCTAssertTrue(app.buttons["只这一次"].exists && app.buttons["不用"].exists, "the card does not offer once or no")
+        XCTAssertTrue(app.buttons[SourceText.zh("HimawariManage", "macChrome.always")].exists, "the card does not offer to always use the Mac for this site")
+        XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "macChrome.openMyself")].exists, "a Mac that is connected offers opening the site yourself")
+        XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "allowance.thisTask")].exists, "the card also shows the general picker")
+        attachScreenshot("mac chrome card", app: app)
+    }
+
+    func testAMacThatIsAwayOffersToGoOnLaterOrToOpenTheSiteYourselfAndNeverSaysItIsWorking() {
+        let app = DemoApp.launch("next-21-chat-mac-away-card")
+        XCTAssertTrue(app.staticTexts["这个网站要用你的 Mac，但它现在没连着"].waitForExistence(timeout: 10), "no card says the Mac is not connected")
+        XCTAssertTrue(app.buttons["Mac 连上后接着办"].exists && app.buttons["不用"].exists, "the card does not offer to go on later or to drop it")
+        XCTAssertTrue(app.buttons[SourceText.zh("HimawariManage", "macChrome.openMyself")].exists, "the card does not offer opening the site yourself")
+        XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "macChrome.always")].exists, "a Mac that is away offers to always use it")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.process.inProgress"].firstMatch.exists, "the chat says it is working while the Mac is away")
+        attachScreenshot("mac away card", app: app)
+    }
+
     func testTheWorkingRowOpensThisRoundsSteps() {
         let app = DemoApp.launch("16-chat-states-5-answering")
         let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
@@ -494,10 +532,10 @@ final class ChatComposerTests: XCTestCase {
         let app = DemoApp.launch("next-17-chat-live")
         let field = input(in: app)
         let jump = app.buttons["chat.jumpLatest"].firstMatch
-        for _ in 0..<6 where !jump.exists {
+        for _ in 0..<6 where !jump.isHittable {
             app.swipeDown()
         }
-        XCTAssertTrue(jump.waitForExistence(timeout: 5), "scrolling up the chat did not leave the latest message")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { jump.isHittable }, "scrolling up the chat did not leave the latest message")
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "tapping the input did not bring up the keyboard")
         let said = "回程订几点"

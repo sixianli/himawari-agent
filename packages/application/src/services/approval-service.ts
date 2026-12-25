@@ -13,7 +13,7 @@ import { grantCoversIntent } from "./permission-service.js";
 import { samePurchase } from "./purchase.js";
 
 export type GovernedApprovalResponse =
-  | { readonly decision: "denied" }
+  | { readonly decision: "denied"; readonly ownerOpens?: true }
   | {
       readonly decision: "approved";
       readonly grant: GovernedGrantRecord;
@@ -121,6 +121,9 @@ export class ApprovalService {
       grant: input.response.decision === "approved" ? input.response.grant : null,
       recentAuthenticationRef:
         input.response.decision === "approved" ? input.response.recentAuthenticationRef : null,
+      ...(input.response.decision === "denied" && input.response.ownerOpens
+        ? { ownerOpens: input.response.ownerOpens }
+        : {}),
     }) as Promise<GovernedApprovalRequest>;
   }
 

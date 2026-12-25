@@ -227,11 +227,11 @@ export class BrowserPlace {
       .map(([name, { at }]) => ({ name, at }));
   }
 
-  async remember({ name, task }, page, now = Date.now()) {
+  async remember({ name, task, url }, page, now = Date.now()) {
     const host = webHost(page);
     if (host === null) return;
     const at = new Date(now).toISOString();
-    const tab = { url: page.url(), at, task };
+    const tab = { url: url ?? page.url(), at, task };
     await this.#change((kept) => ({
       ...kept,
       tabs: { ...kept.tabs, [name]: tab },

@@ -86,8 +86,8 @@ export {
   type JudgmentPort,
   type JudgmentQuestion,
   type JudgmentSettings,
-  type JudgmentTogether,
   type JudgmentsConfiguration,
+  type JudgmentTogether,
 } from "./ports/judgment.js";
 export type { MemoryDates } from "./ports/memory-dates.js";
 export { memoryDateNote } from "./ports/memory-dates.js";

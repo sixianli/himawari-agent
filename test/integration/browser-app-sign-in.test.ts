@@ -65,8 +65,10 @@ beforeAll(async () => {
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
     purchases: NO_PURCHASES,
+    macWaits: { again: async () => undefined },
     leftHandOvers: {
       waiting: async (threadId) => waiting.filter((left) => left.threadId === threadId),
+      waitingForMac: async () => [],
     },
     publicKeepMs: 30 * 86_400_000,
     runFinished: async () => false,
@@ -110,6 +112,10 @@ const hooks = {
   },
   authorizeSites: async () => undefined,
   useSignIn: async () => undefined,
+  standsOnMac: async () => false,
+  waitForMac: async (): Promise<never> => {
+    throw new Error("BROWSER_WAIT_FOR_MAC_NOT_EXPECTED");
+  },
   leaveForOwner: async (handOver: ApprovalHandOver) => {
     waiting.unshift({ id: `card:${++sequence}`, threadId: THREAD, runId: RUN, handOver });
   },

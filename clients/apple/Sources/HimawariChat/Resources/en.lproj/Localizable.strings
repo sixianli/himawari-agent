@@ -208,6 +208,9 @@
 "chat.memory.separator" = ", ";
 "chat.memory.dot" = " · ";
 "chat.memory.view" = "View";
+"chat.letters.owner" = "The email you forwarded";
+"chat.letters.one" = "That email";
+"chat.letters.many" = "%d emails it opened";
 "chat.model.substituted" = "%1$@, your chosen model, isn't available (%2$@: %3$@), so %4$@ answered this time";
 "chat.model.change" = "Change model";
 "chat.model.reason.keyRejected" = "key rejected";
