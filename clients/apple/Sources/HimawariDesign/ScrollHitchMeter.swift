@@ -1,8 +1,10 @@
 import HimawariCore
 import SwiftUI
 #if os(iOS)
+import MetricKit
 import QuartzCore
 import UIKit
+import os
 
 @MainActor
 public final class ScrollHitchMeter: NSObject {
@@ -13,8 +15,12 @@ public final class ScrollHitchMeter: NSObject {
     private var active: [String] = []
     private var link: CADisplayLink?
     private var pace = FramePace()
+    private var logs: [String: OSLog] = [:]
 
     public func began(_ screen: String) {
+        if !active.contains(screen) {
+            mxSignpostAnimationIntervalBegin(log: log(for: screen), name: "scroll")
+        }
         active.removeAll { $0 == screen }
         active.append(screen)
         guard link == nil else { return }
@@ -26,11 +32,27 @@ public final class ScrollHitchMeter: NSObject {
     }
 
     public func ended(_ screen: String) {
+        if active.contains(screen) {
+            mxSignpost(.end, log: log(for: screen), name: "scroll")
+        }
         active.removeAll { $0 == screen }
         tally.stopped(screen)
         guard active.isEmpty else { return }
         link?.invalidate()
         link = nil
+    }
+
+    private func log(for screen: String) -> OSLog {
+        if let log = logs[screen] { return log }
+        let info = Bundle.main.infoDictionary
+        let signpost = ScrollSignpost(
+            appVersion: info?["CFBundleShortVersionString"] as? String ?? "unknown",
+            appBuild: info?["CFBundleVersion"] as? String ?? "unknown",
+            screen: screen
+        )
+        let log = MXMetricManager.makeLogHandle(category: signpost.category)
+        logs[screen] = log
+        return log
     }
 
     public func drain() -> [ScrollHitchSample] {
