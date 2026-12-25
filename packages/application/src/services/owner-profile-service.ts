@@ -11,6 +11,9 @@ import {
   OWNER_AGENDA_ENDING,
   OWNER_AGENDA_OMITTED,
   OWNER_AGENDA_UNREMINDED,
+  OWNER_RULE_LINE,
+  OWNER_RULES_HEADER,
+  OWNER_RULES_HEADER_WITH_NAME,
   ownerLocalTimeForModel,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
@@ -266,7 +269,7 @@ export class OwnerProfileService implements OwnerProfilePort {
       ),
       true,
     );
-    const pinnedUsed = [...ruleLines, ...factLines]
+    const pinnedUsed = factLines
       .filter(({ memory }) => pinned.has(memory.id))
       .reduce((sum, { length }) => sum + length, 0);
     let remaining = limit - pinnedUsed;
@@ -281,7 +284,6 @@ export class OwnerProfileService implements OwnerProfilePort {
         remaining -= length;
         return true;
       });
-    const rules = fit(ruleLines);
     const chosen = fit(factLines);
     const sections: {
       category: MemoryCategory;
@@ -300,7 +302,7 @@ export class OwnerProfileService implements OwnerProfilePort {
       pinned: pinnedUsed,
       queued: Object.freeze(queued),
     });
-    return { rules, sections, eligible: valid, declined, usage, listed, ceiling };
+    return { rules: ruleLines, sections, eligible: valid, declined, usage, listed, ceiling };
   }
 
   #agendaTimeNote(): string {
@@ -432,21 +434,28 @@ export class OwnerProfileService implements OwnerProfilePort {
       classificationRank(input.maxClassification) >= classificationRank("private")
         ? (await this.#options.ownerName?.(input))?.replace(/\s+/gu, " ").trim()
         : undefined;
+    const numbers = await this.#numbers(
+      input,
+      rules.map(({ memory }) => memory),
+    );
     if (rules.length > 0 || name)
       blocks.push(
         await this.#block(
           input,
           "owner-rules",
           [
-            name
-              ? "用户对 Himawari 的要求（用户亲口说过或在设置里填写的，回答时遵守）："
-              : "用户对 Himawari 的要求（用户亲口说过的，回答时遵守）：",
+            name ? OWNER_RULES_HEADER_WITH_NAME.text : OWNER_RULES_HEADER.text,
             ...(name
               ? [
                   `- 用户在设置里填写的称呼是「${name}」，称呼用户时用它；对话里出现过不同的称呼时，以最后出现的为准。`,
                 ]
               : []),
-            ...rules.map(({ text }) => `- ${text}`),
+            ...rules.map(({ memory, text }) => {
+              const number = numbers.get(memory.id);
+              return number === undefined
+                ? `- ${text}`
+                : `- ${renderPrompt(OWNER_RULE_LINE, { text, number: String(number) })}`;
+            }),
           ].join("\n"),
           rules.map(({ memory }) => memory),
           name ? "private" : undefined,
@@ -488,6 +497,22 @@ export class OwnerProfileService implements OwnerProfilePort {
     });
   }
 
+  async #numbers(
+    input: { readonly ownerId: OwnerId; readonly agentId: AgentId },
+    memories: readonly ProductMemoryRecord[],
+  ): Promise<ReadonlyMap<MemoryId, number>> {
+    const numbers = new Map<MemoryId, number>();
+    for (let start = 0; start < memories.length; start += MEMORY_NUMBER_BATCH) {
+      const found = await this.#options.state.numbers({
+        ownerId: input.ownerId,
+        agentId: input.agentId,
+        memoryIds: memories.slice(start, start + MEMORY_NUMBER_BATCH).map(({ id }) => id),
+      });
+      for (const { memoryId, number } of found) numbers.set(memoryId, number);
+    }
+    return numbers;
+  }
+
   async #snapshot(
     input: { readonly ownerId: OwnerId; readonly agentId: AgentId },
     valid: readonly ProductMemoryRecord[],
@@ -501,15 +526,7 @@ export class OwnerProfileService implements OwnerProfilePort {
     | undefined
   > {
     const listed = valid.filter((memory) => memory.attributes?.category !== "rule");
-    const numbers = new Map<MemoryId, number>();
-    for (let start = 0; start < listed.length; start += MEMORY_NUMBER_BATCH) {
-      const found = await this.#options.state.numbers({
-        ownerId: input.ownerId,
-        agentId: input.agentId,
-        memoryIds: listed.slice(start, start + MEMORY_NUMBER_BATCH).map(({ id }) => id),
-      });
-      for (const { memoryId, number } of found) numbers.set(memoryId, number);
-    }
+    const numbers = await this.#numbers(input, listed);
     const lines: {
       memory: ProductMemoryRecord;
       number: number;

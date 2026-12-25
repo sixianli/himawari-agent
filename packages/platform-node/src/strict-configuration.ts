@@ -959,8 +959,6 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
       "intervalMs",
       "perCheckMs",
       "dailyCostMicros",
-      "ruleReplayDays",
-      "ruleReplayMailsPerOutcome",
       "reviewBudgetSeconds",
       "reviewSecondsPerItem",
       "reviewSilentSharePermille",
@@ -991,8 +989,6 @@ function parseProactive(value: unknown): NonNullable<RunPolicyConfiguration["pro
     intervalMs: optional("intervalMs", 900_000, 60_000, 86_400_000),
     perCheckMs: optional("perCheckMs", 180_000, 10_000, 900_000),
     dailyCostMicros,
-    ruleReplayDays: optional("ruleReplayDays", 30, 1, 365),
-    ruleReplayMailsPerOutcome: optional("ruleReplayMailsPerOutcome", 300, 10, 5_000),
   });
 }
 

@@ -47,7 +47,6 @@ function mail(subject: string, snippet = "开头的话"): Event {
         attachments: [],
         snippet,
       } as unknown as Parameters<typeof mailInboxSummary>[0],
-      [],
       "Asia/Tokyo",
     ),
   );

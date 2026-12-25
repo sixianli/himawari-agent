@@ -241,7 +241,6 @@ import {
   PRODUCTION_OWNER_PREFERENCE_OPERATIONS,
   ProductionOwnerPreferencesControl,
 } from "./production-owner-preferences-control.js";
-import { ProductionOwnerRuleWriter } from "./production-owner-rules.js";
 import type { ProductionOwnerSteering } from "./production-owner-steering.js";
 import { recordingOwnerStops } from "./production-owner-stops.js";
 import {
@@ -255,6 +254,7 @@ import {
   type ProductionProactive,
 } from "./production-proactive.js";
 import type { ProjectGithub } from "./production-project-github.js";
+import { ProductionQuietHours } from "./production-quiet-hours.js";
 import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   ProductionQuietHoursControl,
@@ -1608,21 +1608,11 @@ export async function createProductionHttpComposition(
     ownMailbox.registerSources(inbox.inbox.sources);
     await ownMailbox.attachInbox(inbox.inbox);
   }
-  const ownerRuleWriter = options.memory
-    ? new ProductionOwnerRuleWriter({
+  const quietHours = options.memory
+    ? new ProductionQuietHours({
         configuration,
         rules: repository.ownerRules(),
-        reviews: repository.ruleReviews(),
-        memory: options.memory.service,
-        memories: repository.productMemoryState(),
-        book: repository.memoryBook(),
-        threads,
-        payloads: memoryPayloads,
-        protector: payloadProtector,
         clock: { now: clock },
-        ...(options.proactive
-          ? { replay: (rule) => options.proactive?.replayRule(rule) ?? Promise.reject(rule) }
-          : {}),
       })
     : undefined;
   const agentNames = () => mcpAgentNames(repository.mcpConnections(), { ownerId, agentId });
@@ -1666,8 +1656,7 @@ export async function createProductionHttpComposition(
               : Promise.resolve(),
         },
         reminders: repository.memoryReminders(),
-        ...(ownerRuleWriter ? { ownerRules: ownerRuleWriter } : {}),
-        reviews: { memories: repository.memoryReviews(), rules: repository.ruleReviews() },
+        reviews: repository.memoryReviews(),
         book: repository.memoryBook(),
         ledger: repository.decisionLedger(),
         ...(options.memory.actionRules ? { actionRules: options.memory.actionRules } : {}),
@@ -1835,7 +1824,6 @@ export async function createProductionHttpComposition(
         agentId,
         provider: options.memory.search.provider,
         state: repository.productMemoryState(),
-        ...(ownerRuleWriter ? { rules: ownerRuleWriter } : {}),
         readText: async (record) => {
           const payload = await memoryPayloads.get(record.contentRef);
           if (!payload || payload.contentType !== "text/plain") return undefined;
@@ -1972,11 +1960,11 @@ export async function createProductionHttpComposition(
     }),
     ...(options.proactive ? { proactiveControl: options.proactive } : {}),
     ...(options.decisionEmail ? { decisionEmailControl: options.decisionEmail } : {}),
-    ...(ownerRuleWriter
+    ...(quietHours
       ? {
           quietHoursControl: new ProductionQuietHoursControl({
             configuration,
-            rules: ownerRuleWriter,
+            quietHours,
             clock: { now: clock },
           }),
         }

@@ -30,10 +30,6 @@ import {
   ProductionMemoryWriteTools,
 } from "../../apps/agent-service/src/production-memory-write.js";
 import {
-  ProductionOwnerRuleTools,
-  ProductionOwnerRuleWriter,
-} from "../../apps/agent-service/src/production-owner-rules.js";
-import {
   ProductionReminderTools,
   ProductionReminderWriter,
 } from "../../apps/agent-service/src/production-reminder-writer.js";
@@ -150,18 +146,6 @@ async function setup() {
     clock,
     timeZone: fixedTimeZone("Asia/Tokyo"),
   });
-  const ruleWriter = new ProductionOwnerRuleWriter({
-    configuration: scope,
-    rules: repository.ownerRules(),
-    reviews: repository.ruleReviews(),
-    memory,
-    memories: repository.productMemoryState(),
-    book: repository.memoryBook(),
-    threads: repository.threadRepository(),
-    payloads,
-    protector,
-    clock,
-  });
   const f = runtimeToolFixture();
   const registry = productionToolActionRegistry();
   const source = repository.runExecutionSource(OWNER_ID, AGENT_ID);
@@ -199,7 +183,6 @@ async function setup() {
       runSources: repository.runExecutionSource(OWNER_ID, AGENT_ID),
     }),
     memoryWrite: { tools: new ProductionMemoryWriteTools({ writer: memoryWriter }), limits },
-    ownerRules: new ProductionOwnerRuleTools(ruleWriter),
     ownerScope,
     ledger: repository.actionLedger(),
     externalContent,
@@ -222,7 +205,6 @@ async function setup() {
     handlers: actionUndoHandlers({
       memory: memoryWriter,
       reminders: reminderWriter,
-      rules: ruleWriter,
     }),
     output: recordedOutput,
     clock,
@@ -285,14 +267,11 @@ async function setup() {
         things: actionThingReaders({
           memory: memoryWriter,
           reminders: reminderWriter,
-          rules: ruleWriter,
         }),
         output: recordedOutput,
         ask: runAskReader({ scope, sources: source, payloads, protector }),
         source: (runId) => source.read(runId as never),
         sourceLabel: (kind) => inbox.sources.get(kind)?.label,
-        ruleSummary: async (ruleId) =>
-          (await ruleWriter.list()).find((rule) => rule.ruleId === ruleId)?.summary ?? null,
       }),
     clock,
   });
@@ -308,8 +287,6 @@ async function setup() {
     state,
     reminders: repository.memoryReminders(),
     reminderWriter,
-    rules: repository.ownerRules(),
-    ruleWriter,
     advance,
     clock,
     close: async () => {
@@ -524,82 +501,6 @@ it("[ADR-0322] only finished one-tap entries can be undone: unknown ids, undo en
       at: T1,
     });
     expect(await s.undo.undo(app.id)).toEqual({ kind: "not_undoable" });
-  } finally {
-    await s.close();
-  }
-});
-
-const RULE = {
-  quote: "扣款邮件以后必须通知我",
-  inferred: false,
-  standing: true,
-  type: "mail_must_notify",
-  summary: "扣款邮件一律提醒",
-  params: { phrases: ["扣款"] },
-};
-
-it("[ADR-0322] undoing a new rule retires it, and undoing the revoke of a rule turns it back on", async () => {
-  const s = await setup();
-  try {
-    const created = await s.run("rule.set", "call:rule", RULE);
-    expect(created.result).toMatchObject({ status: "active" });
-    expect(created.entry).toMatchObject({ tool: "rule_create", undo: "program", state: "done" });
-    const ruleId = created.result["ruleId"] as string;
-    s.advance(1_000);
-    expect(await s.undo.undo(created.entry.id)).toMatchObject({
-      entry: { undoOf: created.entry.id, state: "done", errorCode: null },
-    });
-    expect((await s.rules.read({ ...scope, ruleId }))?.status).toBe("retired");
-    expect(await s.ruleWriter.list()).toEqual([]);
-
-    const again = await s.run("rule.set", "call:rule-2", RULE);
-    const second = again.result["ruleId"] as string;
-    s.advance(1_000);
-    const revoked = await s.run("rule.undo", "call:revoke", { ruleId: second });
-    expect(revoked.entry).toMatchObject({ tool: "rule_revoke", undo: "program", state: "done" });
-    expect(await s.ruleWriter.list()).toEqual([]);
-    s.advance(1_000);
-    expect(await s.undo.undo(revoked.entry.id)).toMatchObject({ entry: { state: "done" } });
-    expect(await s.ruleWriter.list()).toMatchObject([
-      { ruleId: second, status: "active", enforced: true },
-    ]);
-  } finally {
-    await s.close();
-  }
-});
-
-it("[ADR-0322] undoing a new rule stops when the owner changed the rule since, and reports a rule they already turned off as gone", async () => {
-  const s = await setup();
-  try {
-    const created = await s.run("rule.set", "call:rule-changed", RULE);
-    const ruleId = created.result["ruleId"] as string;
-    s.advance(60_000);
-    await s.ruleWriter.undo(ruleId);
-    s.advance(1_000);
-    expect(await s.undo.undo(created.entry.id)).toMatchObject({
-      entry: { state: "not_done", errorCode: "UNDO_TARGET_GONE" },
-    });
-
-    const other = await s.run("rule.set", "call:rule-other", RULE);
-    const otherId = other.result["ruleId"] as string;
-    s.advance(60_000);
-    await s.ruleWriter.undo(otherId);
-    const retired = await s.rules.read({ ...scope, ruleId: otherId });
-    s.advance(1_000);
-    await s.rules.setStatus({
-      ...scope,
-      ruleId: otherId,
-      status: "active",
-      expectedRevision: retired?.revision ?? 0,
-      reason: "owner_confirmed",
-      now: new Date(Date.parse(T1) + 600_000).toISOString(),
-    });
-    const current = await s.rules.read({ ...scope, ruleId: otherId });
-    expect(current?.status).toBe("active");
-    expect(await s.undo.undo(other.entry.id)).toMatchObject({
-      entry: { state: "not_done", errorCode: "UNDO_TARGET_CHANGED" },
-    });
-    expect(await s.rules.read({ ...scope, ruleId: otherId })).toEqual(current);
   } finally {
     await s.close();
   }

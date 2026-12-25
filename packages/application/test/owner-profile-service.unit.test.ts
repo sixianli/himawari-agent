@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MEMORY_ATTRIBUTES,
   fixedTimeZone,
-  importantSenderRule,
   type MemoryCategory,
   memoryDateNote,
   memoryDatesOf,
@@ -16,7 +15,6 @@ import {
   OwnerTimeZoneBook,
   type OwnerTimeZoneReader,
   type ProductMemoryRecord,
-  RuleJudge,
 } from "../src/index.js";
 
 const OWNER_ID = createOwnerId("owner-profile");
@@ -125,7 +123,7 @@ describe("owner name from settings", () => {
     const { profile, stored } = named(" 小 安 ", [memory("memory-language", "rule", 300)]);
     const result = await profile.compose(request("private"));
     expect(stored[0]?.text).toBe(
-      "用户对 Himawari 的要求（用户亲口说过或在设置里填写的，回答时遵守）：\n- 用户在设置里填写的称呼是「小 安」，称呼用户时用它；对话里出现过不同的称呼时，以最后出现的为准。\n- 回答一律用简体中文",
+      "用户对 Himawari 的要求（用户亲口说过或在设置里填写的，每一轮都照着做；编号是记忆编号，用户要改用 memory_update，要撤用 memory_delete）：\n- 用户在设置里填写的称呼是「小 安」，称呼用户时用它；对话里出现过不同的称呼时，以最后出现的为准。\n- 回答一律用简体中文（编号 1）",
     );
     expect(result.blocks[0]).toMatchObject({ kind: "owner-rules", dataClassification: "private" });
     expect(result.memoryIds).toEqual(["memory-language"]);
@@ -177,7 +175,7 @@ describe("owner profile composition", () => {
       ["memory-snapshot", "memory-snapshot:agent-profile", "private"],
     ]);
     expect(stored.map(({ text }) => text)).toEqual([
-      "用户对 Himawari 的要求（用户亲口说过的，回答时遵守）：\n- 回答一律用简体中文",
+      "用户对 Himawari 的要求（用户亲口说过的，每一轮都照着做；编号是记忆编号，用户要改用 memory_update，要撤用 memory_delete）：\n- 回答一律用简体中文（编号 1）",
       [
         "记忆清单（每条前面是编号；要看日期、原话和旧版本，用 memory_open 按编号打开）：",
         "身份",
@@ -303,7 +301,7 @@ describe("owner profile composition", () => {
       now: NOW,
     });
     expect(stored).toEqual([
-      "用户对 Himawari 的要求（用户亲口说过的，回答时遵守）：\n- 回答一律用简体中文",
+      "用户对 Himawari 的要求（用户亲口说过的，每一轮都照着做；编号是记忆编号，用户要改用 memory_update，要撤用 memory_delete）：\n- 回答一律用简体中文（编号 1）",
       [
         "记忆清单（每条前面是编号；要看日期、原话和旧版本，用 memory_open 按编号打开）：",
         "身份",
@@ -466,31 +464,22 @@ describe("owner profile composition", () => {
       expect(text.length).toBeLessThanOrEqual(budget);
     }
   });
-  it("[P2-2] a profile block that is too long drops the rule memory text but never a hard rule", async () => {
-    const { profile } = service(records, 5);
+  it("[ADR-0374] gives the model every rule however little room the memory list has", async () => {
+    const rules = Array.from({ length: 40 }, (_, index) => ({
+      ...memory("memory-language", "rule", 300),
+      id: createMemoryId(`memory-rule-${index + 10}`),
+    }));
+    for (const [index, { id }] of rules.entries()) TEXT[id] = `第 ${index} 条要求`;
+    const { profile, stored } = service([...rules, memory("memory-name", "identity", 900)], 30);
     const result = await profile.compose({
       ownerId: OWNER_ID,
       agentId: AGENT_ID,
       maxClassification: "private",
       now: NOW,
     });
-    expect(result.memoryIds).not.toContain("memory-language");
-    const hardRule = importantSenderRule(["bank.example"], 3);
-    const facts = {
-      sender_address: "a@bank.example",
-      sender_domain: "bank.example",
-      text: "",
-      content_folded: "",
-      text_words: [],
-      content_words: [],
-      money_state: "unknown",
-      amount_state: "missing",
-      amount_minor: 0,
-      amount_currency: "",
-    };
-    expect(
-      new RuleJudge().decide("mail_item", facts, [{ ...hardRule, status: "needs_review" }]).hits,
-    ).toEqual([{ id: hardRule.id, revision: 3, outcome: "raise_floor" }]);
+    expect(result.memoryIds).toEqual([...rules.map(({ id }) => id), "memory-name"]);
+    expect(stored[0]?.text.split("\n")).toHaveLength(rules.length + 1);
+    expect(result.usage?.queued).toEqual([]);
   });
 
   it("[MEM-PIN] leaves what the Owner switched off, and a pinned secret, out of the memory list and keeps the picks in the outline", async () => {
@@ -529,7 +518,6 @@ describe("owner profile composition", () => {
     ]);
     expect(outline.usage).toEqual({
       used: [
-        TEXT["memory-language"],
         `${TEXT["memory-name"]}（记于 2026-10-25）`,
         `${TEXT["memory-daughter"]}（记于 2026-10-25）`,
         `${TEXT["memory-snack"]}（记于 2026-10-25）`,
@@ -560,7 +548,7 @@ describe("owner profile composition", () => {
     expect(outline.usage.queued).toEqual(["memory-name"]);
   });
 
-  it("[P2-5] never drops a pinned memory to make room for rules and reports only unpinned ones", async () => {
+  it("[P2-5] never drops a pinned memory and reports only unpinned ones that did not fit", async () => {
     const { profile } = service(
       [
         memory("memory-language", "rule", 900),
@@ -582,7 +570,7 @@ describe("owner profile composition", () => {
     };
     const composed = await profile.compose(request);
     expect(composed.memoryIds).toEqual(expect.arrayContaining(["memory-snack", "memory-allergy"]));
-    expect(composed.usage?.queued).toEqual(["memory-language", "memory-name"]);
+    expect(composed.usage?.queued).toEqual(["memory-name"]);
     expect(composed.usage?.used).toBe(composed.usage?.pinned);
     expect(composed.usage?.used).toBeLessThanOrEqual(60);
   });

@@ -7,7 +7,7 @@ import type { MessageMemoryNoticeV3 } from "@himawari-agent/gateway-contracts";
 
 const RUNS_PER_LOOKUP = 200;
 
-type BatchReader = Pick<MemoryChangeBatchStorePort, "listItems" | "listFlags" | "listRules">;
+type BatchReader = Pick<MemoryChangeBatchStorePort, "listItems" | "listFlags">;
 
 async function noticeFor(
   store: BatchReader,
@@ -20,9 +20,6 @@ async function noticeFor(
   const trashed = new Set<string>();
   const unsure = new Set<string>();
   const stale = new Set<string>();
-  const rulesChanged = new Set<string>();
-  const rulesWaiting = new Set<string>();
-  const rulesUnsure = new Set<string>();
   for (const batch of kept) {
     for (const item of await store.listItems(batch.id))
       if (item.undoneRevision === null)
@@ -30,11 +27,6 @@ async function noticeFor(
     for (const flag of await store.listFlags(batch.id))
       if (flag.flag === "unsure") unsure.add(flag.memoryId);
       else if (flag.flag === "stale") stale.add(flag.memoryId);
-    for (const rule of await store.listRules(batch.id))
-      if (rule.undoneRevision === null)
-        if (rule.action === "updated") rulesChanged.add(rule.ruleId);
-        else if (rule.action === "suspended") rulesWaiting.add(rule.ruleId);
-        else if (rule.action === "unsure") rulesUnsure.add(rule.ruleId);
   }
   for (const memoryId of trashed) changed.delete(memoryId);
   const notice = {
@@ -45,21 +37,14 @@ async function noticeFor(
     trashed: trashed.size,
     unsure: unsure.size,
     stale: stale.size,
-    rulesChanged: rulesChanged.size,
-    rulesWaiting: rulesWaiting.size,
-    rulesUnsure: rulesUnsure.size,
+    rulesChanged: 0,
+    rulesWaiting: 0,
+    rulesUnsure: 0,
   };
   const shown =
     first.kind === "dream"
       ? notice.trashed > 0
-      : notice.changed +
-          notice.trashed +
-          notice.unsure +
-          notice.stale +
-          notice.rulesChanged +
-          notice.rulesWaiting +
-          notice.rulesUnsure >
-        0;
+      : notice.changed + notice.trashed + notice.unsure + notice.stale > 0;
   return shown ? notice : undefined;
 }
 
@@ -73,7 +58,7 @@ export function answersOfRuns(
 }
 
 export function memoryNoticesReader(
-  store: Pick<MemoryChangeBatchStorePort, "listForRuns" | "listItems" | "listFlags" | "listRules">,
+  store: Pick<MemoryChangeBatchStorePort, "listForRuns" | "listItems" | "listFlags">,
 ): ThreadMemoryNoticesPort {
   return {
     async notices({ ownerId, agentId, messages }) {

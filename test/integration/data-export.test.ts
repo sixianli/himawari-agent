@@ -153,6 +153,7 @@ describe("data export: round trip", () => {
       historyEventsWithoutOriginal: 0,
       decisionTextsWithoutOriginal: 0,
       rulesWithoutOriginal: 0,
+      obsoleteRules: 0,
       externalProposalsWithoutOriginal: 0,
       evidenceNotImported: false,
     });

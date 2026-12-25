@@ -92,7 +92,6 @@ verified_at: "83ed6acf0034135ee8120adaf62f5397455be2b0"
 | `tell_main` / `tell_owner` | `main_thread_notify` / `user_notify` |
 | `offer_options` | `reply_options_create` |
 | `record_proposal_outcome` | `proposal_outcome_record` |
-| `rule_set` / `rule_undo` | `rule_create` / `rule_revoke` |
 | `tool_result_recall` | `tool_result_get` |
 
 <a id="industry"></a>

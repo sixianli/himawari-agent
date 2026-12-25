@@ -11,7 +11,6 @@ import {
   openQualifiedDatabase,
 } from "../src/index.ts";
 import { SqliteCorrectionReviewOperations } from "../src/sqlite-correction-review-operations.ts";
-import { SqliteMemoryChangeBatchOperations } from "../src/sqlite-memory-change-batch-operations.ts";
 import { migratedDatabaseBuiltOnce } from "./support/database-built-once.ts";
 
 const directories: string[] = [];
@@ -28,7 +27,6 @@ const BOSS = {
   summary: "老板",
   params: { senderAddresses: ["a@x.com"] },
 };
-const NEW_BOSS = { ...BOSS, params: { senderAddresses: ["b@x.com"] } };
 
 type Database = ReturnType<typeof openQualifiedDatabase>;
 
@@ -90,15 +88,6 @@ function edit(database: Database, id: string, at: string) {
     .run(ref, at, id);
 }
 
-function rule(database: Database, source: string) {
-  database
-    .prepare(
-      `INSERT INTO rule_book_rules (owner_id, agent_id, rule_id, revision, parameters, status, source,
-        source_memory_id, updated_at) VALUES (?, ?, ?, 1, ?, 'active', 'owner sentence', ?, ?)`,
-    )
-    .run(OWNER, AGENT, RULE, JSON.stringify(BOSS), source, T0);
-}
-
 function ruleRow(database: Database) {
   return database
     .prepare(
@@ -139,18 +128,10 @@ async function openLatest() {
     },
     () => undefined,
   );
-  const batches = new SqliteMemoryChangeBatchOperations(
-    database,
-    (code, message) => {
-      throw new Error(`${code}: ${message}`);
-    },
-    () => undefined,
-  );
   return {
     database,
     run: (operation: string, input: object) =>
       operations.execute(operation, { ...SCOPE, ...input }),
-    batch: (operation: string, input: object) => batches.execute(operation, input),
   };
 }
 
@@ -265,7 +246,6 @@ describe("[P4-1] correction propagation in SQLite", () => {
       agreed: 1,
       missed: 1,
       openMemories: 0,
-      openRules: 0,
     });
     database.close();
   });
@@ -277,136 +257,7 @@ describe("[P4-1] correction propagation in SQLite", () => {
       agreed: 0,
       missed: 0,
       openMemories: 0,
-      openRules: 0,
     });
-    database.close();
-  });
-
-  it("puts the rule up for recheck when its source changes and suspends it with a suggestion", async () => {
-    const { database, run } = await openLatest();
-    memory(database, "m:rule", "rule");
-    rule(database, "m:rule");
-    edit(database, "m:rule", T1);
-    expect(ruleRow(database)).toMatchObject({
-      status: "needs_review",
-      revision: 2,
-      reviewAfter: T1,
-    });
-    expect(run("ruleReview.listDue", { now: T0, limit: 3 })).toEqual([]);
-    const [due] = run("ruleReview.listDue", { now: T1, limit: 3 }) as { revision: number }[];
-    expect(due).toMatchObject({ ruleId: RULE, revision: 2, status: "needs_review" });
-    const resolve = (expectedRevision: number) =>
-      run("ruleReview.resolve", {
-        ruleId: RULE,
-        expectedRevision,
-        sourceMemoryId: "m:rule",
-        sourceRevision: 2,
-        resolution: { outcome: "suspended", reason: "parameters_changed", suggestion: NEW_BOSS },
-        now: T2,
-      });
-    expect(resolve(1)).toBe(false);
-    expect(resolve(2)).toBe(true);
-    expect(ruleRow(database)).toMatchObject({
-      status: "suspended",
-      suspendReason: "parameters_changed",
-      reviewAfter: null,
-    });
-    const [open] = run("ruleReview.listOpen", { limit: 10 }) as {
-      suggestion: unknown;
-      rechecking: boolean;
-    }[];
-    expect(open?.suggestion).toEqual(NEW_BOSS);
-    expect(open?.rechecking).toBe(false);
-    expect(
-      run("ruleReview.act", { ruleId: RULE, expectedRevision: 3, action: "adopt", now: T3 }),
-    ).toBe(true);
-    expect(ruleRow(database)).toMatchObject({ status: "active", suspendReason: null });
-    expect(JSON.parse(ruleRow(database).parameters)).toEqual(NEW_BOSS);
-    expect(ledger(database, "rule_review")).toEqual([
-      { outcome: "needs_review", reasonCode: "memory_edited", subjectRef: RULE },
-      { outcome: "suspended", reasonCode: "parameters_changed", subjectRef: RULE },
-      { outcome: "owner_adopted", reasonCode: "from_suspended", subjectRef: RULE },
-    ]);
-    expect(run("memoryReview.agreement", {})).toMatchObject({ handled: 1, agreed: 1 });
-    database.close();
-  });
-
-  it("keeps a suspended rule suspended but due again when the owner edits the source once more", async () => {
-    const { database, run } = await openLatest();
-    memory(database, "m:rule", "rule");
-    rule(database, "m:rule");
-    edit(database, "m:rule", T1);
-    run("ruleReview.resolve", {
-      ruleId: RULE,
-      expectedRevision: 2,
-      sourceMemoryId: "m:rule",
-      sourceRevision: 2,
-      resolution: { outcome: "suspended", reason: "no_longer_standing", suggestion: null },
-      now: T2,
-    });
-    edit(database, "m:rule", T3);
-    expect(ruleRow(database)).toMatchObject({ status: "suspended", reviewAfter: T3, revision: 4 });
-    expect(run("ruleReview.listDue", { now: T3, limit: 3 })).toHaveLength(1);
-    database.close();
-  });
-
-  it("drops an old suggestion when the source changes again so it cannot be adopted before the new check, and writes one wait per cycle", async () => {
-    const { database, run } = await openLatest();
-    memory(database, "m:rule", "rule");
-    rule(database, "m:rule");
-    edit(database, "m:rule", T1);
-    edit(database, "m:rule", T2);
-    run("ruleReview.resolve", {
-      ruleId: RULE,
-      expectedRevision: 3,
-      sourceMemoryId: "m:rule",
-      sourceRevision: 3,
-      resolution: { outcome: "suspended", reason: "parameters_changed", suggestion: NEW_BOSS },
-      now: T2,
-    });
-    edit(database, "m:rule", T3);
-    expect(ruleRow(database)).toMatchObject({ status: "suspended", revision: 5, reviewAfter: T3 });
-    expect(
-      database
-        .prepare("SELECT suggestion FROM rule_book_rules WHERE rule_id = ?")
-        .pluck()
-        .get(RULE),
-    ).toBeNull();
-    expect(run("ruleReview.listOpen", { limit: 10 })).toMatchObject([
-      { ruleId: RULE, status: "suspended", suggestion: null, rechecking: true },
-    ]);
-    expect(
-      run("ruleReview.act", { ruleId: RULE, expectedRevision: 5, action: "adopt", now: T3 }),
-    ).toBe(false);
-    expect(ledger(database, "rule_review")).toEqual([
-      { outcome: "needs_review", reasonCode: "memory_edited", subjectRef: RULE },
-      { outcome: "suspended", reasonCode: "parameters_changed", subjectRef: RULE },
-      { outcome: "needs_review", reasonCode: "memory_edited", subjectRef: RULE },
-    ]);
-    database.close();
-  });
-
-  it("stores a failed attempt whose reason is that the source memory could not be read", async () => {
-    const { database, run } = await openLatest();
-    memory(database, "m:rule", "rule");
-    rule(database, "m:rule");
-    edit(database, "m:rule", T1);
-    expect(
-      run("ruleReview.recordFailure", {
-        ruleId: RULE,
-        expectedRevision: 2,
-        reason: "source_unreadable",
-        retryAfter: T2,
-        now: T1,
-      }),
-    ).toBe(true);
-    expect(
-      database
-        .prepare("SELECT review_failure FROM rule_book_rules WHERE rule_id = ?")
-        .pluck()
-        .get(RULE),
-    ).toBe("source_unreadable");
-    expect(ruleRow(database)).toMatchObject({ status: "needs_review", attempts: 1 });
     database.close();
   });
 
@@ -429,48 +280,6 @@ describe("[P4-1] correction propagation in SQLite", () => {
       { memoryId: "m:b", upstream: "m:a", depth: 1, status: "open" },
       { memoryId: "m:c", upstream: "m:a", depth: 2, status: "open" },
     ]);
-    database.close();
-  });
-
-  it("stops retrying after three failures, records it once and keeps the rule enforced", async () => {
-    const { database, run } = await openLatest();
-    memory(database, "m:rule", "rule");
-    rule(database, "m:rule");
-    edit(database, "m:rule", T1);
-    for (let attempt = 0; attempt < 4; attempt += 1)
-      run("ruleReview.recordFailure", {
-        ruleId: RULE,
-        expectedRevision: 2,
-        reason: "model_failed",
-        retryAfter: T1,
-        now: T1,
-      });
-    expect(ruleRow(database)).toMatchObject({ status: "needs_review", attempts: 4 });
-    expect(run("ruleReview.listDue", { now: T3, limit: 3 })).toEqual([]);
-    expect(run("ruleReview.listOpen", { limit: 10 })).toMatchObject([
-      { ruleId: RULE, status: "needs_review", rechecking: false },
-    ]);
-    expect(
-      ledger(database, "rule_review").filter(
-        (row) => (row as { outcome: string }).outcome === "recheck_failed",
-      ),
-    ).toHaveLength(1);
-    database.close();
-  });
-
-  it("does not count the owner's answer on a rule the system never judged", async () => {
-    const { database, run } = await openLatest();
-    memory(database, "m:rule", "rule");
-    rule(database, "m:rule");
-    edit(database, "m:rule", T1);
-    expect(
-      run("ruleReview.act", { ruleId: RULE, expectedRevision: 2, action: "adopt", now: T2 }),
-    ).toBe(false);
-    expect(
-      run("ruleReview.act", { ruleId: RULE, expectedRevision: 2, action: "restore", now: T2 }),
-    ).toBe(true);
-    expect(ruleRow(database)).toMatchObject({ status: "active", reviewAfter: null });
-    expect(run("memoryReview.agreement", {})).toMatchObject({ handled: 0, agreed: 0 });
     database.close();
   });
 });
@@ -529,117 +338,4 @@ describe("[P4-1] migration 0095 keeps existing data", () => {
     );
     database.close();
   }, 30_000);
-
-  it("[ADR-0318-rules] a recheck that only changes a reminder-only rule's parameters applies them and stays active", async () => {
-    const { database, run } = await openLatest();
-    memory(database, "m:rule", "rule");
-    rule(database, "m:rule");
-    edit(database, "m:rule", T1);
-    expect(
-      run("ruleReview.resolve", {
-        ruleId: RULE,
-        expectedRevision: 2,
-        sourceMemoryId: "m:rule",
-        sourceRevision: 2,
-        resolution: { outcome: "updated", parameters: NEW_BOSS },
-        now: T2,
-      }),
-    ).toBe(true);
-    expect(ruleRow(database)).toMatchObject({
-      status: "active",
-      revision: 3,
-      suspendReason: null,
-      reviewAfter: null,
-    });
-    expect(JSON.parse(ruleRow(database).parameters)).toEqual(NEW_BOSS);
-    expect(ledger(database, "rule_review")).toEqual([
-      { outcome: "needs_review", reasonCode: "memory_edited", subjectRef: RULE },
-      { outcome: "cleared", reasonCode: "parameters_updated", subjectRef: RULE },
-    ]);
-    database.close();
-  });
-
-  it("[ADR-0318-rules] a cascade that suspends a rule with a suggestion lets the owner adopt it in one tap, and the batch undo then no longer touches it", async () => {
-    const { database, run, batch } = await openLatest();
-    memory(database, "m:rule", "rule");
-    rule(database, "m:rule");
-    batch("memoryChangeBatch.begin", {
-      ...SCOPE,
-      id: "cascade:1",
-      kind: "cascade",
-      startedAt: T1,
-      claimedBy: "lease-correction-propagation",
-    });
-    const change = (expectedRevision: number) =>
-      batch("memoryChangeBatch.changeRule", {
-        batchId: "cascade:1",
-        ruleId: RULE,
-        expectedRevision,
-        action: "suspended",
-        parameters: NEW_BOSS,
-        now: T1,
-      });
-    expect(change(2)).toBeUndefined();
-    expect(change(1)).toMatchObject({ action: "suspended", beforeRevision: 1, afterRevision: 2 });
-    expect(change(1)).toMatchObject({ action: "suspended", afterRevision: 2 });
-    expect(ruleRow(database)).toMatchObject({
-      status: "suspended",
-      revision: 2,
-      suspendReason: "parameters_changed",
-    });
-    expect(JSON.parse(ruleRow(database).parameters)).toEqual(BOSS);
-    const [open] = run("ruleReview.listOpen", { limit: 10 }) as { suggestion: unknown }[];
-    expect(open?.suggestion).toEqual(NEW_BOSS);
-    expect(
-      run("ruleReview.act", { ruleId: RULE, expectedRevision: 2, action: "adopt", now: T2 }),
-    ).toBe(true);
-    expect(ruleRow(database)).toMatchObject({ status: "active", revision: 3 });
-    expect(JSON.parse(ruleRow(database).parameters)).toEqual(NEW_BOSS);
-    expect(
-      batch("memoryChangeBatch.undoRule", { batchId: "cascade:1", ruleId: RULE, now: T3 }),
-    ).toBe(false);
-    expect(JSON.parse(ruleRow(database).parameters)).toEqual(NEW_BOSS);
-    expect(
-      database
-        .prepare(
-          "SELECT revision, change_reason AS reason FROM rule_book_history WHERE rule_id = ? ORDER BY revision",
-        )
-        .all(RULE),
-    ).toEqual(expect.arrayContaining([{ revision: 2, reason: "cascade_suspended" }]));
-    database.close();
-  });
-
-  it("[ADR-0318-rules] the batch undo puts a cascade-suspended rule back as it was", async () => {
-    const { database, run, batch } = await openLatest();
-    memory(database, "m:rule", "rule");
-    rule(database, "m:rule");
-    batch("memoryChangeBatch.begin", {
-      ...SCOPE,
-      id: "cascade:1",
-      kind: "cascade",
-      startedAt: T1,
-      claimedBy: "lease-correction-propagation",
-    });
-    batch("memoryChangeBatch.changeRule", {
-      batchId: "cascade:1",
-      ruleId: RULE,
-      expectedRevision: 1,
-      action: "suspended",
-      parameters: NEW_BOSS,
-      now: T1,
-    });
-    expect(
-      batch("memoryChangeBatch.undoRule", { batchId: "cascade:1", ruleId: RULE, now: T2 }),
-    ).toBe(true);
-    expect(ruleRow(database)).toMatchObject({ status: "active", revision: 3, suspendReason: null });
-    expect(JSON.parse(ruleRow(database).parameters)).toEqual(BOSS);
-    expect(run("ruleReview.listOpen", { limit: 10 })).toEqual([]);
-    expect(batch("memoryChangeBatch.listRules", { batchId: "cascade:1" })).toEqual([
-      expect.objectContaining({ ruleId: RULE, undoneRevision: 3 }),
-    ]);
-    expect(
-      batch("memoryChangeBatch.undoRule", { batchId: "cascade:1", ruleId: RULE, now: T3 }),
-    ).toBe(false);
-    database.close();
-  });
 });

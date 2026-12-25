@@ -4,8 +4,7 @@ import { HOME_BINDING_MAXIMUM } from "@himawari-agent/gateway-contracts";
 export type HomeCommandType =
   | "approval.respond"
   | "proactive.insight.respond"
-  | "memory.reminder.respond"
-  | "memory.rule.respond";
+  | "memory.reminder.respond";
 
 export interface HomeCommand {
   readonly type: HomeCommandType;
@@ -17,7 +16,6 @@ const COMMAND_TYPES: ReadonlySet<string> = new Set<HomeCommandType>([
   "approval.respond",
   "proactive.insight.respond",
   "memory.reminder.respond",
-  "memory.rule.respond",
 ]);
 
 export function encodeHomeBinding(command: HomeCommand): string | null {
@@ -52,11 +50,6 @@ export const reminderCommand = (
 ): HomeCommand => ({
   type: "memory.reminder.respond",
   payload: { reminderId, action },
-});
-
-export const ruleCommand = (target: string, action: "reconfirm" | "undo"): HomeCommand => ({
-  type: "memory.rule.respond",
-  payload: { target, action },
 });
 
 export const approvalCommand = (
