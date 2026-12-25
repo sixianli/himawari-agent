@@ -2,7 +2,13 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { RuntimeSteerNote } from "@himawari-agent/application";
-import { createAgentId, createMessageId, createOwnerId, createRunId } from "@himawari-agent/domain";
+import {
+  createAgentId,
+  createMessageId,
+  createOwnerId,
+  createRunId,
+  createThreadId,
+} from "@himawari-agent/domain";
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import {
   EnvelopePayloadProtector,
@@ -107,15 +113,19 @@ async function steerWith(content: string, extra: Extra[]) {
     notes.push(note);
     return true;
   });
-  await steering.deliver(RUN_ID, [
-    {
-      runId: createRunId("run-folded"),
-      messageId: createMessageId("message-folded"),
-      contentRef: "payload-follow-up" as never,
-      dataClassification: "private" as const,
-      position: 1,
-    },
-  ]);
+  await steering.deliver({
+    threadId: createThreadId("thread-steering-images"),
+    runId: RUN_ID,
+    folded: [
+      {
+        runId: createRunId("run-folded"),
+        messageId: createMessageId("message-folded"),
+        contentRef: "payload-follow-up" as never,
+        dataClassification: "private" as const,
+        position: 1,
+      },
+    ],
+  });
   return notes;
 }
 

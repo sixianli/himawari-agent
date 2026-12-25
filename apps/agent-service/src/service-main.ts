@@ -2905,12 +2905,7 @@ export async function startTenantRuntime(
       const steering = new ProductionOwnerSteering({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
-        threads: {
-          readCallSpeech: (input) =>
-            requireValue(repository).threadRepository().readCallSpeech(input),
-          readCallTalkBefore: (input) =>
-            requireValue(repository).threadRepository().readCallTalkBefore(input),
-        },
+        threads: repository.threadRepository(),
         payloads,
         protector,
         readCarried: (input) =>

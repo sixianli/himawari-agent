@@ -474,6 +474,7 @@ export async function projectLineBench(
       payloads,
       protector,
       threads: repository.threadRepository(),
+      skills: { readNamedSkill: async () => undefined },
     });
     const systemRef = `system:${instanceId}`;
     await payloads.put(

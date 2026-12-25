@@ -771,6 +771,7 @@ describe("asking Himawari from LINE", () => {
       threads: f.threads,
       payloads: f.payloads,
       protector: f.protector,
+      skills: { readNamedSkill: async () => undefined },
       readCarried: (input) => f.threads.readCarriedOwnerWords(input),
     });
     const [note] = await steering.carriedNotes(job);

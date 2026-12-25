@@ -168,6 +168,7 @@ describe("the owner's messages go through the inbox", () => {
       threads,
       payloads,
       protector,
+      skills: { readNamedSkill: async () => undefined },
     });
     let released = 0;
     const ownerMessages = new ProductionOwnerMessages({
@@ -523,6 +524,25 @@ describe("the owner's messages go through the inbox", () => {
       ["steered", firstRun],
     ]);
     expect(await f.status(third.message.runId)).toBe("completed");
+  });
+
+  it("[REPLY] quotes the message a follow-up sent while her answer runs replies to", async () => {
+    const f = await fixture();
+    const first = await f.send("a", "帮我比较三家牙科诊所");
+    await f.deliver();
+    const firstRun = first.message.runId as RunId;
+    f.exec("UPDATE runs SET status = 'running' WHERE id = ?", firstRun);
+    const notes: string[] = [];
+    const stop = f.steering.subscribe(firstRun, (note) => notes.push(note.modelContent) > 0);
+    const reply = await f.send("b", `<reply to="${first.message.id}"/>\n改成两家就行`);
+    await f.deliver();
+    const lost = await f.send("c", '<reply to="message-gone"/>\n要能刷卡');
+    await f.deliver();
+    stop();
+    expect(notes).toEqual([
+      `<owner-message id="${reply.message.id}">\n<reply-to role="user">\n帮我比较三家牙科诊所\n</reply-to>\n\n改成两家就行\n</owner-message>`,
+      `<owner-message id="${lost.message.id}">\n要能刷卡\n</owner-message>`,
+    ]);
   });
 
   it("marks a voice message and adds the spoken-turn note when steering it", async () => {
@@ -929,6 +949,24 @@ describe("the owner's messages go through the inbox", () => {
       ]);
       expect(f.rows().at(-1)).toMatchObject({ outcome: "steered", runId: jobRun });
       expect(asides()).toEqual([]);
+    });
+
+    it("[REPLY] quotes the replied-to message when the step picks the follow-up up", async () => {
+      const f = await fixture();
+      const job = await f.send("job", "用浏览器依次试五个网站");
+      await f.deliver();
+      const jobRun = job.message.runId as RunId;
+      f.exec("UPDATE runs SET status = 'running' WHERE id = ?", jobRun);
+      const step = f.steering.follow(jobRun);
+      const later = await f.send("later", `<reply to="${job.message.id}"/>\n只要周六开门的`);
+      const delivered = f.deliver();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const notes = await step.take();
+      await delivered;
+      expect(notes.map(({ modelContent }) => modelContent)).toEqual([
+        `<owner-message id="${later.message.id}">\n<reply-to role="user">\n用浏览器依次试五个网站\n</reply-to>\n\n只要周六开门的\n</owner-message>`,
+      ]);
+      step.close();
     });
 
     it("[I-261224-c1ej] a tool the standing permission let through is not a stop: the reply still joins the same round", async () => {

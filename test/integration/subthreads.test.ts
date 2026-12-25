@@ -229,6 +229,7 @@ describe("subthreads opened by the main conversation", () => {
         payloads,
         protector,
         readCarried: (input) => threads.readCarriedOwnerWords(input),
+        skills: { readNamedSkill: async () => undefined },
       });
     const steering = newSteering();
     let runsWoken = 0;
@@ -4222,6 +4223,21 @@ describe("subthreads opened by the main conversation", () => {
       { messageId: job.messageId, came: "asked" },
       { messageId: change.messageId, came: "passed_on" },
     ]);
+  });
+
+  it("passes on what the owner quoted, now and after a restart, instead of a bare message id", async () => {
+    const { f, job, tell } = await jobInBackground("订下周去大阪的酒店，要能看到河");
+    const heard: { modelContent: string }[] = [];
+    f.steering.subscribe(job.runId, (note) => heard.push(note) > 0);
+    const change = await f.ownerSays("change", `<reply to="${job.messageId}"/>\n改成下下周`);
+
+    await tell(change.runId);
+    const [afterRestart] = await f.newSteering().carriedNotes(job.runId);
+    for (const note of [heard[0], afterRestart]) {
+      expect(note?.modelContent).toContain("订下周去大阪的酒店，要能看到河\n</reply-to>");
+      expect(note?.modelContent).toContain("改成下下周");
+      expect(note?.modelContent).not.toContain("<reply to=");
+    }
   });
 
   it.each([

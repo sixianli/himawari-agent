@@ -141,12 +141,16 @@ export interface CarryOwnerWordsInput {
   readonly now: string;
 }
 
+export interface CarriedOwnerWord extends FoldedOwnerMessage {
+  readonly threadId: ThreadId;
+}
+
 export type CarriedOwnerWords =
   | { readonly state: "not_in_background" | "finished" | "nothing_said" }
   | {
       readonly state: "carried";
       readonly waitingForOwner: boolean;
-      readonly words: readonly FoldedOwnerMessage[];
+      readonly words: readonly CarriedOwnerWord[];
     };
 
 export interface RunOwnerMessage {
@@ -536,7 +540,7 @@ export interface ThreadRepositoryPort {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
     readonly runId: RunId;
-  }): Promise<readonly FoldedOwnerMessage[]>;
+  }): Promise<readonly CarriedOwnerWord[]>;
   readRetryableQuestion(input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;

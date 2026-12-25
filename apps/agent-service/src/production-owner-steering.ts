@@ -1,19 +1,21 @@
 import {
   type AttachmentImage,
   type CallSpeechReader,
+  type CarriedOwnerWord,
   classificationRank,
   type DataClassification,
-  expandAttachmentTags,
-  expandNamedSkills,
+  expandOwnerMessages,
   highestClassification,
   isModelVisible,
   type NamedSkillPort,
   ownerMessagesPrompt,
   type PayloadProtectorPort,
   type PayloadStorePort,
+  type QuotedMessage,
   type RuntimeSteerNote,
   type RuntimeStepEnd,
   readOwnerMessageCallParts,
+  readQuotableMessage,
   type ThreadRepositoryPort,
 } from "@himawari-agent/application";
 import { OWNER_WORDS_PASSED_ON, renderPrompt } from "@himawari-agent/prompt-catalog";
@@ -22,15 +24,16 @@ type FoldedOwnerMessage = Awaited<
   ReturnType<ThreadRepositoryPort["readFoldedOwnerMessages"]>
 >[number];
 type Scope = Parameters<ThreadRepositoryPort["readFoldedOwnerMessages"]>[0];
+type ThreadId = Parameters<ThreadRepositoryPort["readCommittedMessagesByIds"]>[0]["threadId"];
 
 export interface ProductionOwnerSteeringOptions {
   readonly ownerId: Scope["ownerId"];
   readonly agentId: Scope["agentId"];
-  readonly threads: CallSpeechReader;
+  readonly threads: CallSpeechReader & Pick<ThreadRepositoryPort, "readCommittedMessagesByIds">;
   readonly payloads: Pick<PayloadStorePort, "get">;
   readonly protector: PayloadProtectorPort;
   readonly readCarried?: ThreadRepositoryPort["readCarriedOwnerWords"];
-  readonly skills?: NamedSkillPort;
+  readonly skills: NamedSkillPort;
 }
 
 export type FollowUpState = "waiting" | "taking" | "taken" | "refused" | "gone";
@@ -40,8 +43,15 @@ export interface FollowUpOffer {
   withdraw(): boolean;
 }
 
+interface OwnerFollowUp {
+  readonly threadId: ThreadId;
+  readonly runId: string;
+  readonly folded: readonly FoldedOwnerMessage[];
+}
+
 interface Offered {
   state: FollowUpState;
+  readonly threadId: ThreadId;
   readonly fold: () => Promise<readonly FoldedOwnerMessage[]>;
 }
 
@@ -83,7 +93,11 @@ export class ProductionOwnerSteering {
         for (const offer of follower.offers.splice(0)) {
           offer.state = "taking";
           try {
-            const note = await this.#note(runId, await offer.fold());
+            const note = await this.#note({
+              threadId: offer.threadId,
+              runId,
+              folded: await offer.fold(),
+            });
             offer.state = note ? "taken" : "refused";
             if (note) notes.push(note);
           } catch {
@@ -104,13 +118,15 @@ export class ProductionOwnerSteering {
     return follower !== undefined && (follower.answering || follower.abandonTidying !== null);
   }
 
-  offer(
-    runId: string,
-    fold: () => Promise<readonly FoldedOwnerMessage[]>,
-  ): FollowUpOffer | undefined {
+  offer(input: {
+    readonly threadId: ThreadId;
+    readonly runId: string;
+    readonly fold: () => Promise<readonly FoldedOwnerMessage[]>;
+  }): FollowUpOffer | undefined {
+    const { threadId, runId, fold } = input;
     const follower = this.#followers.get(runId);
     if (!follower) return undefined;
-    const offered: Offered = { state: "waiting", fold };
+    const offered: Offered = { state: "waiting", threadId, fold };
     follower.offers.push(offered);
     follower.abandonTidying?.();
     return {
@@ -140,14 +156,14 @@ export class ProductionOwnerSteering {
     return Promise.all(words.map((word) => this.#carriedNote(runId, word)));
   }
 
-  async passOn(runId: string, words: readonly FoldedOwnerMessage[]): Promise<boolean> {
+  async passOn(runId: string, words: readonly CarriedOwnerWord[]): Promise<boolean> {
     if (!this.listening(runId)) return false;
     const notes = await Promise.all(words.map((word) => this.#carriedNote(runId, word)));
     return notes.length > 0 && notes.every((note) => this.steer(runId, note));
   }
 
-  async #carriedNote(runId: string, word: FoldedOwnerMessage): Promise<RuntimeSteerNote> {
-    const note = await this.#note(runId, [word]);
+  async #carriedNote(runId: string, word: CarriedOwnerWord): Promise<RuntimeSteerNote> {
+    const note = await this.#note({ threadId: word.threadId, runId, folded: [word] });
     return {
       ...note,
       ref: `owner-words-passed-on:${runId}:${word.messageId}`,
@@ -155,17 +171,14 @@ export class ProductionOwnerSteering {
     };
   }
 
-  async deliver(runId: string, folded: readonly FoldedOwnerMessage[]): Promise<boolean> {
-    const listener = this.#listeners.get(runId);
+  async deliver(input: OwnerFollowUp): Promise<boolean> {
+    const listener = this.#listeners.get(input.runId);
     if (!listener) return false;
-    const note = await this.#note(runId, folded);
-    return note !== undefined && this.#listeners.get(runId) === listener && listener(note);
+    const note = await this.#note(input);
+    return note !== undefined && this.#listeners.get(input.runId) === listener && listener(note);
   }
 
-  async #note(
-    runId: string,
-    folded: readonly FoldedOwnerMessage[],
-  ): Promise<RuntimeSteerNote | undefined> {
+  async #note({ threadId, runId, folded }: OwnerFollowUp): Promise<RuntimeSteerNote | undefined> {
     const first = folded[0];
     if (!first) return undefined;
     const calls = await readOwnerMessageCallParts({
@@ -191,27 +204,48 @@ export class ProductionOwnerSteering {
       ...folded.map(({ dataClassification }) => dataClassification),
       ...[...calls.values()].flatMap(({ classifications }) => classifications),
     ]);
-    const expanded = await expandAttachmentTags(
+    const { text: modelContent } = await expandOwnerMessages(
       ownerMessagesPrompt(parts),
-      (ref, contentType) => this.#attachment(ref, contentType, ceiling),
+      {
+        attachment: (ref, contentType) =>
+          this.#visible(ref, (stored) => stored === contentType, ceiling),
+        quoted: (messageId) => this.#quoted(threadId, messageId, ceiling),
+        skill: (name) => this.#options.skills.readNamedSkill({ name, runId }),
+      },
       images,
     );
     return {
       ref: `owner-follow-up:${runId}:${first.position}`,
-      modelContent: await expandNamedSkills(expanded.text, runId, this.#options.skills),
+      modelContent,
       ...(images.length ? { images } : {}),
     };
   }
 
-  async #attachment(
+  async #quoted(
+    threadId: ThreadId,
+    messageId: string,
+    ceiling: DataClassification,
+  ): Promise<QuotedMessage | undefined> {
+    const { ownerId, agentId, threads } = this.#options;
+    const original = await readQuotableMessage(threads, { ownerId, agentId, threadId, messageId });
+    if (!original) return undefined;
+    const text = await this.#visible(
+      original.contentRef,
+      (stored) => stored.startsWith("text/"),
+      ceiling,
+    );
+    return text === null ? undefined : { role: original.role, text };
+  }
+
+  async #visible(
     ref: string,
-    contentType: string,
+    readable: (contentType: string) => boolean,
     ceiling: DataClassification,
   ): Promise<string | null> {
     const payload = await this.#options.payloads.get(ref as never);
     if (
       !payload ||
-      payload.contentType !== contentType ||
+      !readable(payload.contentType) ||
       !isModelVisible(payload.dataClassification) ||
       classificationRank(payload.dataClassification) > classificationRank(ceiling)
     )
