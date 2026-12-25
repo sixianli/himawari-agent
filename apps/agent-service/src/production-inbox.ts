@@ -59,11 +59,11 @@ export type InboxSubmitResult =
     }
   | { readonly accepted: false; readonly reason: string };
 
-const VERBATIM_LIMIT = 100_000;
+export const INBOX_VERBATIM_CHARACTERS = 100_000;
 
 function verbatim(text: string): string | undefined {
   const trimmed = text.trim();
-  return [...trimmed].length <= VERBATIM_LIMIT ? trimmed : undefined;
+  return [...trimmed].length <= INBOX_VERBATIM_CHARACTERS ? trimmed : undefined;
 }
 
 export function clip(text: string, maximum: number): string {

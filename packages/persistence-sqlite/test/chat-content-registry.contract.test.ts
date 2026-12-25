@@ -8,7 +8,7 @@ import {
   type ChatContentHandling,
 } from "../src/chat-deletion/chat-content-registry.ts";
 import { chatContentRegistryProblems } from "../src/chat-deletion/registry-problems.ts";
-import { openQualifiedDatabase } from "../src/index.ts";
+import { openQualifiedDatabase, schemaCatalog } from "../src/index.ts";
 import { copyMigratedDatabase } from "./support/migrated-database.ts";
 
 let directory: string;
@@ -28,6 +28,18 @@ afterAll(async () => {
 describe("[ADR-0375] every table says what happens to it when a round is deleted", () => {
   it("covers exactly the tables the migrations create", () => {
     expect(chatContentRegistryProblems(database, CHAT_CONTENT_REGISTRY)).toEqual([]);
+  });
+
+  it("has the schema catalog say what every deletion record holds", () => {
+    const records = Object.entries(CHAT_CONTENT_REGISTRY).flatMap(
+      ([table, { handling, ...rest }]) =>
+        handling === "kept" && "because" in rest && rest.because === "deletion-record"
+          ? [table]
+          : [],
+    );
+    const described = new Set(schemaCatalog.map(({ table }) => table));
+    expect(records).toContain("chat_deletions");
+    expect(records.filter((table) => !described.has(table))).toEqual([]);
   });
 
   it("stops a new table that nobody registered", () => {

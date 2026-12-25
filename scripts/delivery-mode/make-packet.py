@@ -559,10 +559,18 @@ def judgment_kinds():
     return frozenset(kinds)
 
 
+def judgments_used_together():
+    declared = re.search(r'export const JUDGMENTS_USED_TOGETHER\b.*?Object\.freeze\(\[(.*?)\]\);', JUDGMENT_KINDS_SOURCE.read_text(), re.S)
+    pairs = re.findall(r'\["([A-Za-z]+)", "([A-Za-z]+)"\]', declared.group(1)) if declared else []
+    if not pairs:
+        refuse('PACKET_JUDGMENT_PAIRS_UNREADABLE', str(JUDGMENT_KINDS_SOURCE))
+    return pairs
+
+
 def judgments_target(target):
     if target is None:
         return None
-    if not isinstance(target, dict) or not target or not set(target) <= judgment_kinds() or ('ownerIntent' in target) != ('outsideEffect' in target):
+    if not isinstance(target, dict) or not target or not set(target) <= judgment_kinds() or any((one in target) != (other in target) for one, other in judgments_used_together()):
         refuse('PACKET_JUDGMENTS_TARGET_INVALID', target)
     for kind, settings in target.items():
         if not isinstance(settings, dict) or set(settings) != set(JUDGMENT_SETTINGS) or not all(accept(settings[key]) for key, accept in JUDGMENT_SETTINGS.items()):
@@ -570,7 +578,15 @@ def judgments_target(target):
     return target
 
 
-def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None, judgments=None, projects_github=None):
+def run_endings_target(target):
+    if target is None:
+        return None
+    if not isinstance(target, dict) or set(target) != {'goOn'} or type(target['goOn']) is not bool:
+        refuse('PACKET_RUN_ENDINGS_TARGET_INVALID', target)
+    return dict(target)
+
+
+def run_policy_target(target, app_connections=None, apple_push=None, operator=None, mailbox=None, judgments=None, projects_github=None, run_endings=None):
     optional = {
         'appConnections': app_connections_target(app_connections)[0],
         'applePush': apple_push_target(apple_push)[0],
@@ -578,6 +594,7 @@ def run_policy_target(target, app_connections=None, apple_push=None, operator=No
         'mailbox': mailbox_target(mailbox),
         'judgments': judgments_target(judgments),
         'projectsGithub': projects_github_target(projects_github)[0],
+        'runEndings': run_endings_target(run_endings),
     }
     additions = {**computers_target(target), **{key: value for key, value in optional.items() if value is not None}}
     return json.dumps(additions, separators=(',', ':'), ensure_ascii=False)
@@ -672,7 +689,7 @@ def base_parameters(instance, commit, date, discovered):
         'TARGET_PUBLIC_FETCH_BYTES': targets['publicFetchMaximumBytes'],
         'TARGET_EMBEDDING_JSON': embedding_target(targets.get('embedding')),
         'TARGET_SPEECH_JSON': speech_target(targets.get('speech')),
-        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments'), targets.get('projectsGithub')),
+        'TARGET_RUN_POLICY_JSON': run_policy_target(targets.get('computers'), targets.get('appConnections'), targets.get('applePush'), targets.get('operator'), targets.get('mailbox'), targets.get('judgments'), targets.get('projectsGithub'), targets.get('runEndings')),
         'TARGET_SECRET_REFERENCES_JSON': secret_references_target(targets.get('appConnections'), targets.get('applePush'), targets.get('projectsGithub')),
         'TARGET_HTTP_SOCKET_JSON': json.dumps((instance.get('door') or {}).get('socket')),
         'TARGET_RUNTIME_DIRECTORY_JSON': json.dumps('/var/lib/himawari/state/runtime/' + label + '-' + date.replace('-', '') if (instance.get('door') or {}).get('socket') else None),

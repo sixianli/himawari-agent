@@ -7,6 +7,7 @@ export interface ProviderResponse {
   readonly shouldRetry: string | null;
   readonly host: string | null;
   readonly provider: string | null;
+  readonly model: string | null;
   readonly detail: string;
   readonly refusal: ProviderRefusal | null;
 }
@@ -57,6 +58,7 @@ export async function readProviderResponse(
     shouldRetry: headerText(response.headers.get("x-should-retry")),
     host: hostOf(input),
     provider: headerText(response.headers.get("x-magpie-provider")),
+    model: headerText(response.headers.get("x-magpie-model")),
     detail: providerDetail(body),
     refusal: response.ok ? null : readProviderRefusal(response.status, body),
   };

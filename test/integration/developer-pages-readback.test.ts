@@ -1,0 +1,107 @@
+import { spawnSync } from "node:child_process";
+import { chmod, copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { testTemporaryRoot } from "@himawari-agent/testing/temporary-root";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { developerWorld } from "../../apps/agent-service/test/support/developer-scene.ts";
+import { installTestNodeRuntime } from "../fixtures/node-runtime.ts";
+
+const HOUR = 3_600_000;
+const MAIL_SUBJECT = "佐藤的晚饭";
+const RELEASE = "2026-12-24-507b6f5c";
+
+let installation: Awaited<ReturnType<typeof installTestNodeRuntime>>;
+let world: Awaited<ReturnType<typeof developerWorld>>;
+let directory: string;
+
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
+
+beforeAll(async () => {
+  installation = await installTestNodeRuntime();
+  world = await developerWorld(new Date().toISOString());
+  const scene = world.scene();
+  scene.run({ at: hoursAgo(5), text: MAIL_SUBJECT, tools: [{ tool: "web_fetch" }] });
+  for (const hours of [3, 2])
+    scene.action({
+      at: hoursAgo(hours),
+      capability: "workspace.file.change",
+      state: "not_done",
+      title: MAIL_SUBJECT,
+    });
+  directory = await mkdtemp(path.join(testTemporaryRoot(), "developer-pages-"));
+  await mkdir(path.join(directory, "mirror/scripts/operations"), { recursive: true });
+  await mkdir(path.join(directory, "opt/releases"), { recursive: true });
+  const release = path.join(directory, "opt/releases", RELEASE);
+  await symlink(installation.runtimeRoot, release);
+  await writeFile(
+    path.join(directory, "unit.service"),
+    `[Service]\nExecStart=${release}/bin/himawari-service\n`,
+  );
+  await writeFile(path.join(directory, "runuser"), '#!/bin/bash\nshift 3\nexec "$@"\n');
+  await chmod(path.join(directory, "runuser"), 0o755);
+  await writeFile(path.join(directory, "public.pem"), "unused");
+  await copyFile(
+    "scripts/operations/developer-pages.mjs",
+    path.join(directory, "mirror/scripts/operations/developer-pages.mjs"),
+  );
+  await writeFile(
+    path.join(directory, "config.json"),
+    JSON.stringify({ ownerId: "o1", agentId: "a1", stateRoot: world.stateRoot }),
+  );
+  const mirror = path.join(directory, "mirror");
+  for (const args of [
+    ["init", "--quiet", "--initial-branch=main"],
+    ["add", "."],
+    ["commit", "--quiet", "-m", "main"],
+  ])
+    expect(
+      spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-C", mirror, ...args]).status,
+    ).toBe(0);
+}, 240_000);
+
+afterAll(async () => {
+  await world?.close();
+  await installation?.close();
+  if (directory) await rm(directory, { recursive: true, force: true });
+});
+
+function readBack(environment: Readonly<Record<string, string>> = {}) {
+  const child = spawnSync("bash", ["scripts/operations/production-ops.sh", "developer-pages"], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      HIMAWARI_OPS_INSTALL_ROOT: path.join(directory, "opt"),
+      HIMAWARI_OPS_UNIT_PATH: path.join(directory, "unit.service"),
+      HIMAWARI_OPS_RUNUSER: path.join(directory, "runuser"),
+      HIMAWARI_OPS_MIRROR: path.join(directory, "mirror"),
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: path.join(world.stateRoot, "product.sqlite"),
+      HIMAWARI_OPS_CONFIG: path.join(directory, "config.json"),
+      HIMAWARI_OPS_PUBLIC_KEY: path.join(directory, "public.pem"),
+      ...environment,
+    },
+  });
+  return { status: child.status, lines: child.stdout.split("\n"), stderr: child.stderr };
+}
+
+it("用正在服务的版本把开发者每一页打开一遍，说出耗时和结论，不带主人的内容", () => {
+  const { status, lines, stderr } = readBack();
+  expect(stderr).toBe("");
+  expect(lines[0]).toBe(`OPS_DEVPAGES_RELEASE ${RELEASE}`);
+  expect(lines.filter((line) => line.startsWith("OPS_DEVPAGE_FAILED"))).toEqual([]);
+  expect(lines.find((line) => line.startsWith("OPS_DEVPAGE errands "))).toMatch(
+    /^OPS_DEVPAGE errands ms=\d+ blocks=\d+ judgement=bad title="改文件：没办成 2 次" /u,
+  );
+  expect(lines.some((line) => /^OPS_DEVPAGE run ms=\d+ /u.test(line))).toBe(true);
+  expect(lines.some((line) => /^OPS_DEVPAGES opened=\d+ failed=0 /u.test(line))).toBe(true);
+  expect(lines.join("\n")).not.toContain(MAIL_SUBJECT);
+  expect(status).toBe(0);
+});
+
+it("有一页读不出来就说是哪一页，并以失败结束", async () => {
+  const broken = path.join(directory, "empty.sqlite");
+  await writeFile(broken, "");
+  const { status, lines } = readBack({ HIMAWARI_OPS_DATABASE: broken });
+  expect(lines).toContain("OPS_DEVPAGE_FAILED home SQLITE_ERROR");
+  expect(status).not.toBe(0);
+});

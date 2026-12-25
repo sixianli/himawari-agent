@@ -131,12 +131,13 @@
         "next-18-chat-attachments-4",
         "next-18-chat-attachments-10"
       ],
-      "checks": "带 2、4、10 个附件（含一个位置、一个文件）的消息，每个方块左右都在屏幕里、整组不比气泡宽（屏宽 78%）、方块一样大且是正方形；系统字号调到最大时，位置和文件各占一整行、字能换行，照片不变；点第 2 个全屏打开，标题“2 / 4”，左滑两次到“4 / 4”，文件页点“打开”看到文件内容，点“好”关掉；不带附件的聊天没有方块",
+      "checks": "带 2、4、10 个附件（含一个位置、一个文件）的消息，每个方块左右都在屏幕里、整组不比气泡宽（屏宽 78%）、方块一样大且是正方形；系统字号调到最大时，位置和文件各占一整行、字能换行，照片不变；最大字号下拉到顶，4 个附件全部露在顶上小圆的下面；点第 2 个全屏打开，标题“2 / 4”，左滑两次到“4 / 4”，文件页点“打开”看到文件内容，点“好”关掉；不带附件的聊天没有方块",
       "tests": [
         "HimawariUITests/ChatAttachmentsTests/testTwoAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
         "HimawariUITests/ChatAttachmentsTests/testFourAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
         "HimawariUITests/ChatAttachmentsTests/testTenAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
         "HimawariUITests/ChatAttachmentsTests/testAtTheLargestTextSizeThePlaceAndTheFileEachTakeAWholeRowSoTheirWordsFit",
+        "HimawariUITests/ChatAttachmentsTests/testAtTheLargestTextSizeScrollingToTheTopBringsEveryAttachmentOutFromUnderHimawari",
         "HimawariUITests/ChatAttachmentsTests/testTappingTheSecondTileOpensEveryAttachmentFullScreenSwipingReachesTheLastAndTheFileOpens",
         "HimawariUITests/ChatAttachmentsTests/testAMessageWithoutAttachmentsShowsNoTiles"
       ]

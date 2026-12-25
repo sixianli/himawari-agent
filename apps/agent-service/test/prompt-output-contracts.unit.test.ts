@@ -100,6 +100,8 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "phone.talk-rules",
         "review.prereview",
         "rule.review",
+        "run-ending.proof-question",
+        "run-ending.question",
         "voice.sight-question",
       ].sort(),
     );

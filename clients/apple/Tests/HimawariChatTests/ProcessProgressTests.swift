@@ -44,6 +44,16 @@ struct ProcessProgressTests {
         #expect(step(place: .ownerMac, title: "").said == "")
     }
 
+    @Test func whereTheStepIsNeverBreaksInTheMiddle() {
+        #expect("在你 Mac 上".keptOnOneLine == "\u{2060}在\u{2060}你\u{00A0}Mac\u{00A0}\u{2060}上")
+        #expect("on your Mac".keptOnOneLine == "on\u{00A0}your\u{00A0}Mac")
+        let place = L.format("process.onOwnerMac", "")
+        let whole = "登上账号\(place)".placeOnOneLine
+        #expect(whole == "登上账号 ·\u{00A0}\(place.dropFirst(3).keptOnOneLine)")
+        #expect(whole.placeOnOneLine == whole)
+        #expect("查周五早上的新干线".placeOnOneLine == "查周五早上的新干线")
+    }
+
     @Test func onlyTheLineThatStartsWaitingOrFailsCallsTheOwner() {
         let working = ProcessLine.working(ProcessLine.Doing(activity: .step, text: "查路线", startedAt: start))
         let failed = ProcessLine.failed(RunFailure(reasonCode: "PI_MODEL_ERROR", triedAgain: false))

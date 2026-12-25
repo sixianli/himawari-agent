@@ -628,3 +628,16 @@ describe("[PROMPT-WORDING] episode summaries name Himawari instead of 她 or 他
     );
   });
 });
+
+describe("[PROMPT-WORDING] [ADR-0400] the main conversation is told to see a job through", () => {
+  it("asks it to try another way, do what needs no user, open what it made, and settle small choices", () => {
+    expect(HIMAWARI_IDENTITY).toContain("一条路走不通，先换一条再试");
+    expect(HIMAWARI_IDENTITY).toContain("不用用户动手就能先做的，就先做那一种");
+    expect(HIMAWARI_IDENTITY).toContain("交出去之前自己先打开看过");
+    expect(HIMAWARI_IDENTITY).toContain("小事拿不准，就选最合理的一种做完");
+  });
+
+  it("REVERSE: a refusal by the user or by others is not a way to get around", () => {
+    expect(HIMAWARI_IDENTITY).toContain("用户拒绝过的事、别人明确拒绝的事不算走不通，不绕着试");
+  });
+});

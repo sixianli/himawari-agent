@@ -378,6 +378,8 @@ export class ProductionInboxWorker {
 type InboxLoopWorker = Pick<ProductionInboxWorker, "claim" | "handle"> &
   Partial<Pick<ProductionInboxWorker, "lookAgain" | "lookAgainInMs" | "finishSettling">>;
 
+const FIRST_LOOK_AFTER_FAILURE_MS = 1_000;
+
 export class InboxLoop {
   readonly #worker: InboxLoopWorker;
   readonly #intervalMs: number;
@@ -388,6 +390,7 @@ export class InboxLoop {
   #ticking: Promise<void> | undefined;
   #again = false;
   #dueAt = 0;
+  #failedLooks = 0;
 
   constructor(options: {
     readonly worker: InboxLoopWorker;
@@ -436,7 +439,9 @@ export class InboxLoop {
       let claim: InboxClaim | undefined;
       try {
         claim = await this.#worker.claim(started);
+        this.#failedLooks = 0;
       } catch (error) {
+        this.#failedLooks += 1;
         this.#fail(error);
         break;
       }
@@ -463,7 +468,16 @@ export class InboxLoop {
 
   #lookLater(signal: AbortSignal): void {
     if (signal.aborted) return;
-    const delayMs = Math.min(this.#intervalMs, this.#worker.lookAgainInMs ?? this.#intervalMs);
+    const delayMs = Math.min(
+      this.#intervalMs,
+      this.#worker.lookAgainInMs ?? this.#intervalMs,
+      this.#failedLooks === 0
+        ? this.#intervalMs
+        : retryDelayMs(this.#failedLooks, {
+            firstRetryMs: FIRST_LOOK_AFTER_FAILURE_MS,
+            longestRetryMs: this.#intervalMs,
+          }),
+    );
     const dueAt = Date.now() + delayMs;
     if (this.#timer) {
       if (this.#dueAt <= dueAt) return;

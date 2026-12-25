@@ -11,6 +11,7 @@ import {
   UserComputerError,
   type UserComputerExecInput,
   type UserComputers,
+  type UserComputerTrialDrafts,
 } from "@himawari-agent/runtime-sandbox/computers";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -35,7 +36,12 @@ function computers(
     const result = respond(input);
     return { stderr: new Uint8Array(), truncated: false, ...result };
   });
-  return { exec, port: { exec, ...unusedDrafts } as UserComputers & UserComputerDrafts };
+  return {
+    exec,
+    port: { exec, ...unusedDrafts } satisfies UserComputers &
+      UserComputerDrafts &
+      UserComputerTrialDrafts,
+  };
 }
 
 const unused = async (): Promise<never> => {
@@ -49,6 +55,9 @@ const unusedDrafts = {
   applyDraftChange: unused,
   dropDraftChange: unused,
   readDraftChange: unused,
+  inspectTrialDraft: unused,
+  readTrialDraftFile: unused,
+  dropTrialDraft: unused,
 };
 
 describe("电脑里的文件", () => {
@@ -85,6 +94,65 @@ describe("电脑里的文件", () => {
       },
     ]);
     expect(closed).toEqual([{ ...settled[0], settleId: DRAFT_RUN_END_CALL }]);
+  });
+
+  it("试跑的草稿：收和关都不往工作目录里写，只能看、读、丢；反向：别的运行照常收", async () => {
+    const calls: unknown[] = [];
+    const files = createProductionComputerFiles({
+      computers: {
+        ...unusedDrafts,
+        exec: vi.fn(),
+        settleDraft: async ({ draft }) => {
+          calls.push(["settle", draft]);
+          return { changes: [], truncated: false, pendingUntil: null };
+        },
+        closeDraft: async ({ draft }) => {
+          calls.push(["close", draft]);
+          return { changes: [], truncated: false, pendingUntil: null };
+        },
+        inspectTrialDraft: async ({ draft, report }) => {
+          calls.push(["inspect", draft, report.scope]);
+          return {
+            changes: [{ path: "a.txt", kind: "created", sha256: "0".repeat(64), sizeBytes: 5 }],
+            truncated: false,
+          };
+        },
+        readTrialDraftFile: async ({ draft, scope, path, maxBytes }) => {
+          calls.push(["read", draft, scope, path, maxBytes]);
+          if (path === "gone.txt") return { content: null, truncated: false };
+          return {
+            content: Buffer.from("hello").toString("base64"),
+            truncated: path === "big.bin",
+          };
+        },
+        dropTrialDraft: async ({ draft }) => {
+          calls.push(["drop", draft]);
+          return { dropped: true };
+        },
+      },
+      draftOf: async (runId) => (runId === "run:tried" ? "trial:one" : runId),
+    });
+    const nothing = { changes: [], truncated: false, pendingUntil: null };
+    const tried = { ownerId: "owner", runId: "run:tried" };
+    expect(await files.settle({ ...tried, settleId: "call-1" })).toEqual(nothing);
+    expect(await files.close(tried)).toEqual(nothing);
+    expect(calls).toEqual([]);
+    const trial = { ownerId: "owner", draft: "trial:one" };
+    expect((await files.trials.inspect(trial)).changes.map(({ path }) => path)).toEqual(["a.txt"]);
+    const read = (path: string) => files.trials.read({ ...trial, path, maxBytes: 5 });
+    expect(new TextDecoder().decode((await read("a.txt")) ?? undefined)).toBe("hello");
+    expect(await read("big.bin")).toBeNull();
+    expect(await read("gone.txt")).toBeNull();
+    await files.trials.drop(trial);
+    await files.settle({ ownerId: "owner", runId: "run:other", settleId: "call-1" });
+    expect(calls).toEqual([
+      ["inspect", "trial:one", "workspace"],
+      ["read", "trial:one", "workspace", "a.txt", 5],
+      ["read", "trial:one", "workspace", "big.bin", 5],
+      ["read", "trial:one", "workspace", "gone.txt", 5],
+      ["drop", "trial:one"],
+      ["settle", "run:other"],
+    ]);
   });
 
   it("读文件：原样返回内容；太大报超长；不存在报找不到", async () => {
@@ -175,8 +243,12 @@ describe("电脑里的工具调用", () => {
     pathPolicy: "same_filesystem_no_links",
     mountPolicy: "fixed_device",
   };
-  const tools = (signalSeen: (signal: AbortSignal | undefined, draft?: string) => void) =>
+  const tools = (
+    signalSeen: (signal: AbortSignal | undefined, draft?: string) => void,
+    draftOf?: (runId: string) => Promise<string>,
+  ) =>
     createProductionComputerTools({
+      ...(draftOf ? { draftOf } : {}),
       computers: {
         ...unusedDrafts,
         exec: async (input) => {
@@ -219,7 +291,46 @@ describe("电脑里的工具调用", () => {
     expect(drafts).toEqual(["run-a"]);
   });
 
-  function kept(attach: UserComputerCommands["attach"]) {
+  it("开跑前往试跑的草稿里放文件、删文件：只动那份草稿，用的是同一套程序；放不进去就报错", async () => {
+    const { exec, port } = computers((input) => ({
+      exitCode: input.argv.includes("full.txt") ? 1 : 0,
+      stdout: new Uint8Array(),
+    }));
+    const files = createProductionComputerFiles({ computers: port, runtimeRoot: () => "/release" });
+    const trial = { ownerId: "owner", draft: "trial:one" };
+    await files.trials.put({ ...trial, path: "out/a.txt", bytes: bytes("hello") });
+    await files.trials.put({ ...trial, path: "old.txt", bytes: null });
+    expect(
+      exec.mock.calls.map(([input]) => [input.draft, input.runtime, input.argv.slice(-2)]),
+    ).toEqual([
+      ["trial:one", "/release", ["himawari-restore", "out/.a.txt.himawari-restore"]],
+      ["trial:one", "/release", ["out/.a.txt.himawari-restore", "out/a.txt"]],
+      ["trial:one", "/release", ["--", "old.txt"]],
+    ]);
+    expect(exec.mock.calls[0]?.[0].stdin).toEqual(bytes("hello"));
+    await expect(files.trials.put({ ...trial, path: "full.txt", bytes: null })).rejects.toThrow();
+  });
+
+  it("试跑里的命令和技能文件都进试跑自己的草稿", async () => {
+    const drafts: (string | undefined)[] = [];
+    const inTrial = tools(
+      (_signal, draft) => drafts.push(draft),
+      async () => "trial:one",
+    );
+    await inTrial.execute(input);
+    await inTrial.placeSkill?.({
+      ownerId: "owner-a",
+      runId: "run-a",
+      grant,
+      name: "expense-report",
+      digest: "0123456789abcdef".repeat(4),
+      files: [{ path: "SKILL.md", bytes: bytes("x") }],
+      deadlineAt: input.deadlineAt,
+    });
+    expect(drafts).toEqual(["trial:one", "trial:one"]);
+  });
+
+  function kept(attach: UserComputerCommands["attach"], draftOf?: () => Promise<string>) {
     const execs: UserComputerExecInput[] = [];
     const stopped: object[] = [];
     const port = createProductionComputerTools({
@@ -241,6 +352,7 @@ describe("电脑里的工具调用", () => {
         },
       },
       runtimeRoot: () => "/opt/himawari",
+      ...(draftOf ? { draftOf } : {}),
     });
     return { execs, stopped, port };
   }
@@ -282,6 +394,24 @@ describe("电脑里的工具调用", () => {
     expect(stopped).toEqual([{ ownerId: input.ownerId, draft: input.runId }]);
   });
 
+  it("[ADR-0369] 试跑里的命令，接回和停掉都找试跑自己的那份草稿", async () => {
+    const attached: (string | undefined)[] = [];
+    const { execs, stopped, port } = kept(
+      async (command) => {
+        attached.push(command.draft);
+        throw new UserComputerError("COMPUTER_COMMAND_UNKNOWN");
+      },
+      async () => "trial:one",
+    );
+    const { ownerId, runId, toolCallId, maximumOutputBytes, deadlineAt } = input;
+    await port.execute(input);
+    await port.attach?.({ ownerId, runId, toolCallId, maximumOutputBytes, deadlineAt });
+    await port.stopRun?.({ ownerId, runId });
+    expect(execs.map(({ draft }) => draft)).toEqual(["trial:one"]);
+    expect(attached).toEqual(["trial:one"]);
+    expect(stopped).toEqual([{ ownerId, draft: "trial:one" }]);
+  });
+
   it("[ADR-0369] 反向：电脑不认识这条命令时说不知道，不当成命令失败；别的错照样抛出", async () => {
     const { ownerId, runId, toolCallId, maximumOutputBytes, deadlineAt } = input;
     const request = { ownerId, runId, toolCallId, maximumOutputBytes, deadlineAt };
@@ -305,7 +435,7 @@ describe("computer tools configured for an installed release", () => {
     "/opt/himawari/releases/2026-12-12-abc1234/lib/himawari-agent/node_modules/@himawari-agent/agent-service/dist/production-computer-tools.js";
 
   it("mounts the release the service itself was installed from", () => {
-    const tools = createConfiguredComputerTools({ runPolicy }, installed);
+    const tools = createConfiguredComputerTools({ runPolicy }, { moduleFile: installed });
     expect(
       tools?.computerPath?.(
         "/opt/himawari/releases/2026-12-12-abc1234/lib/himawari-agent/node_modules/@himawari-agent/agent-service/dist/skills/a",
@@ -320,7 +450,10 @@ describe("computer tools configured for an installed release", () => {
     expect(() =>
       createConfiguredComputerTools(
         { runPolicy },
-        "/home/user/himawari-agent/apps/agent-service/src/production-computer-tools.ts",
+        {
+          moduleFile:
+            "/home/user/himawari-agent/apps/agent-service/src/production-computer-tools.ts",
+        },
       ),
     ).toThrow("COMPUTER_RUNTIME_UNAVAILABLE");
   });
@@ -329,7 +462,7 @@ describe("computer tools configured for an installed release", () => {
     expect(
       createConfiguredComputerTools(
         { runPolicy: { ...runPolicy, coding: undefined } as unknown as typeof runPolicy },
-        installed,
+        { moduleFile: installed },
       ),
     ).toBeUndefined();
   });
