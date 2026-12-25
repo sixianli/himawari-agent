@@ -5,12 +5,11 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
-const workflow = parse(
-  readFileSync(
-    path.resolve(import.meta.dirname, "../../.github/workflows/production-ops.yml"),
-    "utf8",
-  ),
+const workflowText = readFileSync(
+  path.resolve(import.meta.dirname, "../../.github/workflows/production-ops.yml"),
+  "utf8",
 );
+const workflow = parse(workflowText);
 const step = workflow.jobs.ops.steps.find((candidate) => candidate.name === "在生产机上运行");
 const script = path.resolve(import.meta.dirname, "../../scripts/operations/production-ops.sh");
 const directories = [];
@@ -96,6 +95,11 @@ describe("Production ops waits for a deploy instead of failing", () => {
 
 describe("every action the workflow offers can be run", () => {
   const actions = workflow.on.workflow_dispatch.inputs.action.options;
+
+  it("gives each action its own line of description, in the order of the options, so two changes do not collide on one long line", () => {
+    const [, block] = workflowText.match(/\n {8}description: >-\n((?: {10}\S.*\n)+)/u) ?? [];
+    expect(block?.match(/^ {10}[a-z0-9-]+(?= )/gmu)?.map((name) => name.trim())).toEqual(actions);
+  });
 
   it.each(actions)("%s reaches the host and the host knows it", (action) => {
     const result = runStep({ answers: [0], action });
