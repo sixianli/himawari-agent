@@ -3738,6 +3738,15 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       agentId: request.agentId,
       since,
     });
+    const appendOutcomes = await store.toolAppendOutcomes?.({
+      ownerId: request.ownerId,
+      agentId: request.agentId,
+      since,
+      provider: model.provider,
+      model: model.id,
+      searchTool: TOOL_SEARCH_TOOL_NAME,
+    });
+    if (appendOutcomes) this.#toolChangeSupport.learnFromUsage(model, appendOutcomes);
     const always = new Set(
       descriptors
         .filter((descriptor) => "alwaysResident" in descriptor && descriptor.alwaysResident)
