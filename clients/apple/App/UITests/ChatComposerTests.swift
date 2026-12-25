@@ -172,14 +172,21 @@ final class ChatComposerTests: XCTestCase {
     }
 
     func testTheStillAvatarIsDrawnAndNeverLeavesTheCircleEmpty() {
-        let app = DemoApp.launch("16-chat-states-5-answering", appearance: "light")
-        let still = avatar("working.pollen.run", in: app)
-        XCTAssertTrue(still.waitForExistence(timeout: 10), "the answering chat shows no avatar")
-        let asked = Date()
-        let isDrawn = DemoApp.waitUntil(timeout: 30) { sunflowerShare(of: still) > 0.15 }
-        attachScreenshot("avatar-still-after-\(Int(Date().timeIntervalSince(asked)))s", app: app)
-        XCTAssertTrue(isDrawn, "30 seconds later the circle at the top is still empty")
-        XCTAssertLessThan(sunflowerShare(of: input(in: app)), 0.01, "the empty input bar counts as a sunflower, so this test would pass without one")
+        var emptyOpenings: [String] = []
+        for opening in 1 ... 24 {
+            let app = DemoApp.launch("16-chat-states-5-answering", appearance: opening.isMultiple(of: 2) ? "dark" : "light")
+            let still = avatar("working.pollen.run", in: app)
+            XCTAssertTrue(still.waitForExistence(timeout: 10), "the answering chat shows no avatar")
+            if opening == 1 {
+                XCTAssertLessThan(sunflowerShare(of: input(in: app)), 0.01, "the empty input bar counts as a sunflower, so this test would pass without one")
+            }
+            if !DemoApp.waitUntil(timeout: 8, { sunflowerShare(of: still) > 0.15 }) {
+                emptyOpenings.append("\(opening)")
+                attachScreenshot("avatar-empty-\(opening)", app: app)
+            }
+            app.terminate()
+        }
+        XCTAssertEqual(emptyOpenings, [], "openings that left the circle at the top empty for 8 seconds")
     }
 
     private func sunflowerShare(of element: XCUIElement) -> Double {
