@@ -524,6 +524,7 @@ enum M {
         switch basis {
         case .inferred: return text("从记录看出来的。", ja: "記録から読み取りました。", en: "Inferred from records.")
         case .imported(let source): return imported(source) + text("。", ja: "。", en: ".")
+        case .savedBy(let agent): return savedByAgent(agent) + text("。", ja: "。", en: ".")
         case .said(let date, let quote):
             let day = date.map(shortDate)
             switch (day, quote) {

@@ -1,3 +1,4 @@
+import HimawariManage
 import SwiftUI
 
 struct StableContent<Key: Equatable, Content: View>: View, @MainActor Equatable {
@@ -18,12 +19,6 @@ struct HerSheetKey: Equatable {
     let actions: ObjectIdentifier?
     let senses: ObjectIdentifier?
     let passkeys: Bool
-    let opensDevices: Bool
-    let highlightsDevice: String?
-    let opensMemoryBatch: [String]?
-    let opensDataExport: Bool
-    let opensModels: Bool
-    let opensSkill: String?
-    let opensDoneActions: Bool
+    let opening: HerOpening?
     let threadId: String?
 }

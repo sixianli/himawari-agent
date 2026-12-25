@@ -3789,6 +3789,13 @@ export async function startTenantRuntime(
         protector: recallProtector,
         clock: { now: () => clock.now() },
         timeZone: ownerTimeZone,
+        proposals: externalProposals,
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "mcp-sync.save_failed",
+            code: stableErrorCode(error),
+          }),
       });
       {
         const mcpScope = { ownerId: configuration.ownerId, agentId: configuration.agentId };
@@ -4062,7 +4069,7 @@ export async function startTenantRuntime(
               .listApprovals(configuration.ownerId, configuration.agentId, {
                 status: "pending",
               }),
-          awaitingCount: async () => http?.home.awaitingCount(),
+          awaitingCount: async () => http?.waiting.count(),
           ...(proactive && proactiveStore && proactiveSeal
             ? {
                 proactive: createProactivePushSource({

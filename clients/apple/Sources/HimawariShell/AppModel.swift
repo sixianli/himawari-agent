@@ -137,6 +137,9 @@ public final class AppModel {
         PushBridge.sync = pushSync
         BackgroundWorkActivityTokens.watch(pushSync)
         NotificationRouter.shared.transport = api
+        NotificationRouter.shared.waitingCountChanged = { [weak self] in
+            Task { await self?.actions?.refresh() }
+        }
         #endif
         if restoring { restore() }
     }
@@ -336,6 +339,14 @@ public final class AppModel {
         senses.roundOpener = { [weak chat] use in
             guard let chat, let messageId = use.messageId, chat.canReveal(messageId: messageId, in: use.threadId) else { return nil }
             return { chat.reveal(messageId: messageId, in: use.threadId) }
+        }
+    }
+
+    var badgeCount: Int? {
+        switch phase {
+        case .active: actions?.waiting.count
+        case .signingIn: nil
+        case .signedOut(let problem): problem == .keysUnreadable || problem == .storageUnavailable ? nil : 0
         }
     }
 
