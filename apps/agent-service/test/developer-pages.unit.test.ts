@@ -65,6 +65,27 @@ describe("[ADR-0386] 快不快", () => {
     expect(rowsUnder(slow, "先去用工具 · 20 轮")[0]?.title).toBe("查一下天气");
   });
 
+  it("[I-261225-yftc] 开口以后才压缩的，不算中途压缩拖慢了开口", async () => {
+    const scene = world.scene();
+    const seed = { tools: [{ tool: "web_fetch" }], firstTextAfterSeconds: 30, compacted: true };
+    chats(scene, 3, { ...seed, text: "压缩完才开口", compactedAfterSeconds: 20 });
+    chats(scene, 2, {
+      ...seed,
+      text: "开口以后才压缩",
+      compactedAfterSeconds: 40,
+      from: "2026-12-20T06:00:00.000Z",
+    });
+    const page = await scene.read("ttft");
+    expect(shown(rowsUnder(page, "慢的 5 轮，慢在哪"))).toEqual([
+      ["先去用工具", "2 轮", null],
+      ["用工具，又中途压缩以前的对话", "3 轮", null],
+    ]);
+    const tagged = rowsUnder(page, "最慢的").filter((row) => row.detail?.includes("中途压缩"));
+    expect(tagged.map((row) => row.title)).toEqual(Array(3).fill("压缩完才开口"));
+    const slow = await scene.read("runs", "slow:compacted");
+    expect(rowsUnder(slow, "用工具，又中途压缩以前的对话 · 3 轮")).toHaveLength(3);
+  });
+
   it("不标坏：轮数够而且都快", async () => {
     const scene = world.scene();
     chats(scene, 60, {});
