@@ -16,6 +16,7 @@ import * as perception from "./perception.js";
 import * as phone from "./phone.js";
 import * as proactive from "./proactive.js";
 import * as projects from "./projects.js";
+import * as realJobs from "./real-jobs.js";
 import * as review from "./review.js";
 import * as runEnding from "./run-ending.js";
 import * as runtime from "./runtime.js";
@@ -55,6 +56,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     runtime,
     settings,
     sitePost,
+    realJobs,
     skillTrials,
     skills,
     subthreads,

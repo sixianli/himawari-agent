@@ -259,6 +259,7 @@ import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   ProductionQuietHoursControl,
 } from "./production-quiet-hours-control.js";
+import type { ProductionRealJobs } from "./production-real-jobs.js";
 import type { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import type { ProductionReviews } from "./production-reviews.js";
 import { ProductionRoundRetry } from "./production-round-retry.js";
@@ -496,6 +497,7 @@ export interface ProductionHttpCompositionOptions {
       readonly recovery?: ProductionToolRecovery;
       readonly trials?: Pick<ProductionTrials, "registerSource" | "attach" | "wake">;
       readonly skillTrials?: Pick<SkillTrialServices, "trials" | "reports">;
+      readonly realJobs?: Pick<ProductionRealJobs, "wake">;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<
@@ -1586,6 +1588,7 @@ export async function createProductionHttpComposition(
     skillTrials.reports.attach(inbox.inbox);
     skillTrials.trials.wake();
   }
+  mainThreadInbox?.realJobs?.wake();
   const proactive = options.proactive;
   if (proactive) {
     inbox.inbox.sources.register({

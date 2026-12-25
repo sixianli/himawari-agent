@@ -1989,6 +1989,31 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "real-jobs.avoid": {
+    "sha256": "55435e1851937069ed3898c6c276de66e4fd2e7e903e8653184a976de1847010",
+    "changedIn": "ADR 0400",
+    "reason": "20 件真事从头再办一遍：做的人只看到用户原话，不知道怎样算办成；验的人知道试跑里本来就停在提交前"
+  },
+  "real-jobs.background": {
+    "sha256": "6b5fd1b828ff0794788d0f9256c5336fc29630371cf282d97a648f2492f791cc",
+    "changedIn": "ADR 0400",
+    "reason": "20 件真事从头再办一遍：做的人只看到用户原话，不知道怎样算办成；验的人知道试跑里本来就停在提交前"
+  },
+  "real-jobs.deliver": {
+    "sha256": "f89d917baf733da1b2d27fbfdf727244b444685c41ead621fcaae0320409d1b4",
+    "changedIn": "ADR 0400",
+    "reason": "20 件真事从头再办一遍：做的人只看到用户原话，不知道怎样算办成；验的人知道试跑里本来就停在提交前"
+  },
+  "real-jobs.done-when": {
+    "sha256": "9c235d72a771bf15cfeec08414bd2931c339496c4bbaf58552e405814b9d401f",
+    "changedIn": "ADR 0400",
+    "reason": "20 件真事从头再办一遍：做的人只看到用户原话，不知道怎样算办成；验的人知道试跑里本来就停在提交前"
+  },
+  "real-jobs.goal": {
+    "sha256": "af8055e460844fb342f640636da6f7084af361b2bd4d6f87af0a376499d6df80",
+    "changedIn": "ADR 0400",
+    "reason": "20 件真事从头再办一遍：做的人只看到用户原话，不知道怎样算办成；验的人知道试跑里本来就停在提交前"
+  },
   "review.prereview": {
     "sha256": "dbd24a93b5d00bca98bcc23b6c7178d7f9bfc408b829a77b3a8ee7907dd63e68",
     "changedIn": "提示词改版 PR④",
