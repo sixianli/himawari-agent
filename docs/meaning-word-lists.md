@@ -3,7 +3,7 @@ status: active
 supersedes: ""
 superseded_by: ""
 date: "2026-11-13"
-covers: "apps/agent-service/src/production-owner-rules.ts, packages/application/src/services/thread-prompt-bundle-service.ts, packages/memory-engine/src/segmentation.ts, packages/runtime-pi/src/provider-refusal.ts, packages/sensitive-capture/src/external.ts, packages/sensitive-capture/src/identifiers.ts, packages/sensitive-capture/src/machine-secrets.ts, packages/sensitive-capture/src/mail-codes.ts, packages/sensitive-capture/src/redaction.ts, packages/sensitive-capture/src/secret-labels.ts, packages/sensitive-capture/src/secret-like.ts, scripts/check-meaning-word-lists.mjs, packages/application/src/services/phone-call-run.ts"
+covers: "packages/application/src/services/thread-prompt-bundle-service.ts, packages/memory-engine/src/segmentation.ts, packages/runtime-pi/src/provider-refusal.ts, packages/sensitive-capture/src/external.ts, packages/sensitive-capture/src/identifiers.ts, packages/sensitive-capture/src/machine-secrets.ts, packages/sensitive-capture/src/mail-codes.ts, packages/sensitive-capture/src/redaction.ts, packages/sensitive-capture/src/secret-labels.ts, packages/sensitive-capture/src/secret-like.ts, scripts/check-meaning-word-lists.mjs, packages/application/src/services/phone-call-run.ts"
 verified_at: "f01a76013ecd1f8c89cf8177430f9cb928701b40"
 ---
 

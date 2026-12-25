@@ -557,22 +557,6 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Cancelling a reminder",
     ja: "リマインダー取消",
   }),
-  rule_create: entry(
-    "list-check",
-    "scroll.make",
-    { "zh-CN": "立一条长期规则", en: "Setting a standing rule", ja: "常設ルールを設定" },
-    plain("text", { "zh-CN": "立规则：{}", en: "Rule: {}", ja: "ルール：{}" }),
-  ),
-  rule_list: entry("list-check", "scroll.read", {
-    "zh-CN": "查看长期规则",
-    en: "Checking standing rules",
-    ja: "常設ルールを確認",
-  }),
-  rule_revoke: entry("list-check", "scroll.drop", {
-    "zh-CN": "撤销长期规则",
-    en: "Undoing a standing rule",
-    ja: "常設ルールを取消",
-  }),
   tool_search: entry(
     "stack-2",
     "toolbox.find",
@@ -772,8 +756,6 @@ const PREVIOUS_TOOL_NAMES: Readonly<Record<string, string>> = {
   tell_owner: "user_notify",
   offer_options: "reply_options_create",
   record_proposal_outcome: "proposal_outcome_record",
-  rule_set: "rule_create",
-  rule_undo: "rule_revoke",
   tool_result_recall: "tool_result_get",
 };
 

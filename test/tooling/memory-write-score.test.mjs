@@ -65,24 +65,4 @@ describe("memory write eval scoring", () => {
     expect(scored.runs[1]).toMatchObject({ duplicateRate: 0.5, secretLeaks: 0 });
     expect(scored.questions.map(({ ok }) => ok)).toEqual([false, false, false]);
   });
-
-  it("accepts a standing request routed to rule_create instead of memory_create", () => {
-    const rules = {
-      items: [
-        {
-          id: "rule",
-          group: "rule",
-          existingMemories: [],
-          expect: {
-            remember: true,
-            memories: [{ keyFacts: [["简短"]], decision: "create", existingMemoryId: null }],
-          },
-        },
-      ],
-    };
-    const scored = scoreWriteTrials(rules, [
-      [{ id: "rule", writes: [{ tool: "rule_create", text: "以后回答都简短一点", number: null }] }],
-    ]);
-    expect(scored.passAll).toBe(1);
-  });
 });
