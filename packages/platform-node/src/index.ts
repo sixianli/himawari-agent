@@ -1,4 +1,3 @@
-export * from "./action-hold-hub.js";
 export * from "./app-connections.js";
 export * from "./apple-push-sender.js";
 export * from "./asterisk-phone-line.js";
@@ -46,6 +45,7 @@ export * from "./state-root-layout.js";
 export * from "./strict-configuration.js";
 export * from "./text-admission.js";
 export * from "./thread-search-projector.js";
+export * from "./thread-signal-hub.js";
 export * from "./trusted-model-provider.js";
 export * from "./vault-crypto.js";
 export * from "./web-provider-chain.js";

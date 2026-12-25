@@ -813,7 +813,7 @@
     "type": "function",
     "function": {
       "name": "skill_write",
-      "description": "用户要你把一类事的做法存成技能，或者要改、停用、恢复某个技能时用。一句喜好归记忆，要一直照办的归规矩，到点要做的归定时任务，一类事该怎么做才归技能。只在用户开口要的时候用：你自己觉得值得存，先问一句。动手前先用 skill 读 writing-skills，看怎么写才好用；再用 describe 看有没有能改进的旧技能，有就改它，不新建。action：create 新建；change 改已有的（自带的也能改，会存成用户自己的版本），没填的部分保持原样；disable 停用；enable 重新启用；restore 换回以前的某一版，不写 version 就是换回自带的那份。name 用小写英文、数字和连字符。title 是给用户看的中文名字，写成在做的事，例如“做报销表”。description 一行写清什么时候该用，你以后只看这一行决定读不读。body 是全文（不要写开头的 --- 部分）。files 放脚本、模板等文字文件，同名的替换，removeFiles 写要去掉的文件。quotes 逐字引用用户说过的话：用户这次的要求，和这套做法来自的每一次要求或纠正；程序会去对话里核对，对不上就不收。reason 一句话写为什么这样写或改了什么，用户在版本记录里看得到。密码和密钥不能写进去。存好后立刻能用，也进“做过的事”，用户能撤回。",
+      "description": "把一类事的做法存成技能，或者改、停用、恢复某个技能时用。一句喜好归记忆，要一直照办的归规矩，到点要做的归定时任务，一类事该怎么做才归技能。动手前先用 skill 读 writing-skills，看怎么写才好用；再用 describe 看有没有能改进的旧技能，有就改它，不新建。action：create 新建，change 改已有的（自带的也能改，会存成用户自己的版本；没填的部分保持原样），这两个只在用户开口要的时候用，存好立刻能用；propose 是你自己觉得值得存或值得改的，不等用户开口，名字已有就是改它，程序先在后台试，确实比不带它更好才留下；disable 停用；enable 重新启用；restore 换回以前的某一版，不写 version 就是换回自带的那份。name 用小写英文、数字和连字符。title 是给用户看的中文名字，写成在做的事，例如“做报销表”。description 一行写清什么时候该用，你以后只看这一行决定读不读。body 是全文（不要写开头的 --- 部分）。files 放脚本、模板等文字文件，同名的替换，removeFiles 写要去掉的文件。quotes 逐字引用用户说过的话：用户这次的要求，和这套做法来自的每一次要求或纠正；程序会去对话里核对，对不上就不收。reason 一句话写为什么这样写或改了什么，用户在版本记录里看得到。create、change、propose 都要写 trial 或 untried 里的一个。trial 是拿来试它的题：tasks 两道，第一道是原来那件事，第二道换一份同类的材料，做题的人看不到这次对话，所以 objective 写清做成什么、materials 写全材料或文件路径、deliver 写交回什么，不要把检查项透露进题里；checks 是用户当时的每一条要求和纠正，text 写成看得出做没做到的一句，quote 逐字引用用户说的那句；readFor 和 notFor 各写几句用户可能说的话，前者该用到这个技能，后者听着像但不该用。没法试的写 untried，一句话说为什么，例如结果只在外面、当时的材料没有了、只改了错别字；propose 没法试时会先给用户看全文，由用户定。密码和密钥不能写进去。存下的都进“做过的事”，用户能撤回。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -822,6 +822,7 @@
             "enum": [
               "create",
               "change",
+              "propose",
               "disable",
               "enable",
               "restore"
@@ -891,6 +892,99 @@
           "version": {
             "type": "integer",
             "minimum": 1
+          },
+          "trial": {
+            "type": "object",
+            "properties": {
+              "tasks": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "objective": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    "materials": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    "deliver": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    }
+                  },
+                  "required": [
+                    "objective",
+                    "materials",
+                    "deliver"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "checks": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "quote": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "quote"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "readFor": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 2,
+                "maxItems": 5
+              },
+              "notFor": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "minItems": 2,
+                "maxItems": 5
+              }
+            },
+            "required": [
+              "tasks",
+              "checks",
+              "readFor",
+              "notFor"
+            ],
+            "additionalProperties": false
+          },
+          "untried": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
           },
           "why": {
             "type": "string",

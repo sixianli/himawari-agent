@@ -44,6 +44,7 @@ async function judging(verdicts: readonly Verdict[], proofs: readonly RunProofCh
       service.asked.filter(({ system }) => !asksForProof(system)).map(({ data }) => data),
     askedProofs: () =>
       service.asked.filter(({ system }) => asksForProof(system)).map(({ data }) => data),
+    askedWords: () => service.asked.map(({ system }) => system).sort(),
   };
 }
 
@@ -256,6 +257,17 @@ describe("[ADR-0400] asking how a run ended", () => {
     });
     expect(askedEndings()).toEqual([request]);
     expect(askedProofs()).toEqual([{ reply: request.reply, steps: request.steps }]);
+  });
+
+  it("leaves whether it was tried to one question only, so the two never split a hand-over", async () => {
+    const { judge, askedWords } = await judging(["delivered"]);
+    await new RunEndingJudgment(judge).check(request);
+    const [ending, proof] = askedWords().sort((left, right) =>
+      asksForProof(left) === asksForProof(right) ? 0 : asksForProof(left) ? 1 : -1,
+    );
+    expect(ending).toContain("东西已经做出来交给用户（做好以后有没有试过、核对过，由另一道题管");
+    expect(ending).not.toContain("自己去试");
+    expect(proof).toContain("让用户自己去试才知道对不对");
   });
 
   it("sends no raw secret from any of the words", async () => {
