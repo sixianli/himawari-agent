@@ -119,6 +119,30 @@ export const BOOK_SUBMIT = "提交";
 export const BOOK_KEEP = "先不提交";
 export const BOOKED = "订好了，页面标题：";
 export const NOT_BOOKED = "预约没有提交。";
+export const PAY_REQUEST = "请在测试商店买两包咖啡豆";
+export const SHOP_URL = "http://shop-e2e.invalid/";
+export const SHOP_NAME = "豆の店";
+export const SHOP_TOTAL = "¥3,480";
+export const SHOP_ORDER = "B-20931";
+export const SHOP_PAGE = `<!doctype html><title>ご注文内容の確認</title><h1>${SHOP_NAME}</h1>
+<p>中煎り 200g × 2</p><p>送料 ¥480</p><p>合計（税込） ${SHOP_TOTAL}</p><p>お支払い：Visa 末尾 4242</p>
+<form method="post" action="/order"><button>注文を確定する</button></form><a href="/terms">利用規約</a>`;
+export const SHOP_ORDERED_PAGE = `<!doctype html><title>ご注文完了</title><p>注文番号 ${SHOP_ORDER}</p><p>お支払い ${SHOP_TOTAL}</p>`;
+export const SHOP_TERMS_PAGE =
+  "<!doctype html><title>利用規約</title><p>本規約は当店の利用条件を定めます。</p>";
+export const SHOP_PURCHASE = {
+  shop: SHOP_NAME,
+  items: [{ what: "中焙咖啡豆 200 g，2 包", quote: "中煎り 200g × 2" }],
+  total: `合計（税込） ${SHOP_TOTAL}`,
+  paidWith: { what: "店里存着的 Visa ••4242", quote: "Visa 末尾 4242" },
+  shipping: { what: "¥480，已算在内", quote: "送料 ¥480" },
+};
+export const PAY_CARD = `付给 ${SHOP_NAME} ${SHOP_TOTAL}？`;
+export const PAY_CONFIRM = `付 ${SHOP_TOTAL}`;
+export const PAY_DECLINE = "不买";
+export const PAID = `付好了，订单号 ${SHOP_ORDER}。`;
+export const NOT_PAID = "没有付款。";
+export const PAID_ENTRY = `付好了：${SHOP_NAME} ${SHOP_TOTAL}`;
 export const FILL_REQUEST = "请在测试网站上看看这一页";
 export const FILL_PAGE_URL = "http://fill-e2e.invalid/";
 export const OWNER_EMAIL = "owner-e2e@example.com";
@@ -217,6 +241,8 @@ export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none", result 
     return `${ANSWER_OPENING}“${text}”。${SEARCH_DONE}${/"title":"([^"]*)"/u.exec(result)?.[1] ?? ""}。${ANSWER_ENDING}`;
   if (text.startsWith(BOOK_REQUEST) || text.startsWith(REBOOK_REQUEST))
     return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? `${BOOKED}${/"title":"([^"]*)"/u.exec(result)?.[1] ?? ""}。` : NOT_BOOKED}${ANSWER_ENDING}`;
+  if (text.startsWith(PAY_REQUEST))
+    return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? PAID : NOT_PAID}${ANSWER_ENDING}`;
   if (text.startsWith(FILL_REQUEST))
     return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? FILLED : NOT_FILLED}${ANSWER_ENDING}`;
   if (

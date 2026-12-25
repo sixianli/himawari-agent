@@ -31,6 +31,7 @@ import {
   createProductionComputerTools,
   type ProductionComputerTools,
 } from "../../apps/agent-service/src/production-computer-tools.ts";
+import { NO_PAYMENT_HOOKS, NO_PURCHASES } from "../fixtures/no-purchases.js";
 
 const enabled = process.env["HIMAWARI_COMPUTER_QUALIFICATION"] === "1";
 const computerDescribe = enabled ? describe : describe.skip;
@@ -1433,6 +1434,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       {
         sendOut: async () => ({ approved: false }),
         refuseSecrets: async () => undefined,
+        ...NO_PAYMENT_HOOKS,
         approveCard: async (): Promise<never> => {
           throw new Error("UNEXPECTED_CARD");
         },
@@ -1497,6 +1499,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       reopenAfterMs: 20_000,
       giveUpAfterMs: 30_000,
       maxDownloadBytes: 1024 * 1024,
+      purchases: NO_PURCHASES,
       leftHandOvers: { waiting: async () => [] },
       publicKeepMs: 30 * 86_400_000,
       runFinished: async () => false,

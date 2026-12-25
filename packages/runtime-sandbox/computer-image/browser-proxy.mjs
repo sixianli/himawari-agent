@@ -4,13 +4,27 @@ import { connect } from "node:net";
 const LOOPBACK = "127.0.0.1";
 const HTTP_PORT = 80;
 
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
+  }
+}
+
 export async function openProxyWithoutPassword({ server, username, password = "" }) {
   const { hostname, port } = new URL(server);
   const upstream = { host: hostname, port: Number(port) || HTTP_PORT };
   const authorization = `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`;
   const sockets = new Set();
+  const reaches = new Map();
+  const answering = new Set();
 
   const relay = createServer({ requestTimeout: 0 }, (incoming, answer) => {
+    const { socket } = incoming;
+    reaches.set(socket, hostOf(incoming.url));
+    answering.add(socket);
+    answer.on("close", () => answering.delete(socket));
     const onward = send({
       ...upstream,
       agent: false,
@@ -31,10 +45,15 @@ export async function openProxyWithoutPassword({ server, username, password = ""
 
   relay.on("connection", (socket) => {
     sockets.add(socket);
-    socket.on("close", () => sockets.delete(socket));
+    socket.on("close", () => {
+      sockets.delete(socket);
+      reaches.delete(socket);
+      answering.delete(socket);
+    });
   });
 
   relay.on("connect", (incoming, client, head) => {
+    reaches.set(client, hostOf(`https://${incoming.url}`));
     let reached = false;
     const onward = connect({ ...upstream, allowHalfOpen: true, noDelay: true }, () => {
       reached = true;
@@ -62,6 +81,20 @@ export async function openProxyWithoutPassword({ server, username, password = ""
   });
   return {
     server: `http://${LOOPBACK}:${relay.address().port}`,
+    renew: async (host) => {
+      const idle = [...sockets].filter(
+        (socket) => !answering.has(socket) && (reaches.get(socket) ?? host) === host,
+      );
+      await Promise.all(
+        idle.map(
+          (socket) =>
+            new Promise((resolve) => {
+              socket.once("close", resolve);
+              socket.destroy();
+            }),
+        ),
+      );
+    },
     close: async () => {
       const closed = new Promise((resolve) => relay.close(resolve));
       for (const socket of sockets) socket.destroy();

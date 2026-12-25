@@ -16,9 +16,11 @@ import {
   isModelVisible,
   OutboundContentJudgment,
   OwnerIntentJudgment,
+  PurchaseJudgment,
   SubmissionJudgment,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import type { BrowserPurchaseCheck } from "./browser-payment.js";
 import type { BrowserSubmissionCheck } from "./browser-submission.js";
 import {
   OutboundContentGate,
@@ -250,6 +252,14 @@ export function productionSubmissionCheck(
   const settings = judge?.settings("browserSubmission");
   if (!judge || !settings) return undefined;
   return { check: new SubmissionJudgment(judge), minConfidence: settings.minConfidence };
+}
+
+export function productionPurchaseCheck(
+  judge: JudgmentPort | undefined,
+): BrowserPurchaseCheck | undefined {
+  const settings = judge?.settings("purchase");
+  if (!judge || !settings) return undefined;
+  return { check: new PurchaseJudgment(judge), minConfidence: settings.minConfidence };
 }
 
 export function productionOwnerIntentGate(

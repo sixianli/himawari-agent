@@ -136,6 +136,7 @@ import {
 import { BrowserFileError, type ProductionBrowserFiles } from "./production-browser-files.js";
 import {
   BROWSER_CARD_STEP,
+  BROWSER_PURCHASE_TARGET,
   BROWSER_SITE_TARGET,
   type BrowserStep,
   BrowserToolError,
@@ -295,6 +296,7 @@ import {
 import {
   browserCardRow,
   browserHandOverRow,
+  browserPaymentRow,
   browserStepRow,
   productionToolActionRegistry,
   WEB_SEND_CAPABILITY_REF,
@@ -844,7 +846,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
   readonly ownerScope?: Pick<OwnerScopeAuthorization, "authorize"> &
     Partial<Pick<OwnerScopeAuthorization, "coveredByAllowance">>;
-  readonly ledger?: Pick<ActionLedgerStorePort, "settle">;
+  readonly ledger?: Pick<ActionLedgerStorePort, "settle" | "confirm">;
   readonly externalContent?: Pick<
     ContextExternalContent,
     "mark" | "read" | "readThread" | "markWorkspace" | "readWorkspace" | "originsOfRuns"
@@ -1364,6 +1366,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           (step) => gateFor?.(browserStepRow(row, step)),
           gateFor?.(browserHandOverRow(row)),
           (isPublic) => gateFor?.(browserCardRow(row, isPublic)),
+          gateFor?.(browserPaymentRow(row)),
           signal,
           tellFirst,
           webHistory,
@@ -1538,6 +1541,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     gateForStep: (step: BrowserStep | undefined) => OwnerScopeGate,
     handOverGate: OwnerScopeGate,
     cardGate: (isPublic: boolean) => OwnerScopeGate,
+    paymentGate: OwnerScopeGate,
     signal?: AbortSignal,
     tellFirst?: TellFirst,
     webHistory?: RuntimeWebHistory,
@@ -1565,6 +1569,30 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   display,
                 });
                 if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              approvePayment: async (purchase, step, display) => {
+                if (!paymentGate) reject();
+                const stopped = await paymentGate({
+                  alwaysAsk: true,
+                  step,
+                  targets: [{ type: BROWSER_PURCHASE_TARGET, ref: purchase.site }],
+                  display,
+                });
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              settlePayment: (step, outcome) => this.#settle(call, outcome, step),
+              confirmPayment: async ({ runId, toolCallId, step }, { state, display }) => {
+                await this.#options.ledger?.confirm({
+                  ownerId: this.#options.ownerId,
+                  agentId: this.#options.agentId,
+                  runId,
+                  toolCallId,
+                  step,
+                  state,
+                  title: display.displayTitle,
+                  preview: display.bodyPreview,
+                  at: this.#options.clock.now(),
+                });
               },
               authorizeSites: async (sites, display, step) => {
                 const chosen = gateForStep(step);

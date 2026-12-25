@@ -6,10 +6,10 @@ approved_version: "9877d8832557"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr9XyFTSxeJqnF7YuHiiFX49"
 approved_at: "2026-12-23T11:55:12Z"
 approved_choice: "同意，这类店我自己点"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
-amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md, docs/prd-v0.4.md"
+amends: "docs/adr/0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md, docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0288-passwords-and-keys-live-in-a-vault-the-phone-unlocks.md, docs/prd-v0.4.md"
 date: "2026-12-23"
 covers: ""
 verified_at: "e6ef55b3c947170bc434d9d0b8baabdc7227c191"
@@ -115,16 +115,22 @@ Link 是 Stripe（美国的网上收款公司）给个人用的付款服务：�
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 付款线程写完，等 PR 1627、ADR 0383、0381、0392 进 main 后推 | 2027-01-06 |
-| 2 | 没做 | 店里存着的卡：付款线程写完，等 PR 1627、ADR 0383、0381、0392 进 main 后推；Link 那条路等决定 10 试过 | 2027-01-06 |
-| 3 | 没做 | 付款线程写完，等 PR 1627、ADR 0383、0381、0392 进 main 后推 | 2027-01-06 |
-| 4 | 没做 | 付款线程写完，等 PR 1627、ADR 0383、0381、0392 进 main 后推 | 2027-01-06 |
-| 5 | 没做 | 付款线程写完，等 PR 1627、ADR 0383、0381、0392 进 main 后推 | 2027-01-06 |
-| 6 | 没做 | 一次性卡号随 Link 一起做，等决定 10 试过 | 2027-01-06 |
-| 7 | 没做 | 银行页面用已有的接手卡和手机上填验证码；付款线程写完，等 PR 1627、ADR 0383、0381、0392 进 main 后推，在付款路上验一次 | 2027-01-06 |
-| 8 | 没做 | 付款线程写完，等 PR 1627、ADR 0383、0381、0392 进 main 后推 | 2027-01-06 |
-| 9 | 没做 | 付款线程写完，等 PR 1627、ADR 0383、0381、0392 进 main 后推 | 2027-01-06 |
-| 10 | 没做 | 付款卡在生产走通后，写好步骤和花费请 Andy 注册 | 2027-01-06 |
+| 1 | 已做 | `test/integration/browser-payment.test.ts`「copies the shop, the things and the total from the page, asks once with no lasting permission, presses once and closes the books against the order」；`test/integration/browser-payment.test.ts`「asks nothing while the card says a number or a sentence the page does not have」 | |
+| 2 | 没做 | 店里存着的卡、会自动续费和没存卡时交回 Andy 点，都随决定 1 做了；Link 这条路等决定 10 试过再接，由付款线程做 | 2027-01-06 |
+| 3 | 已做 | `test/integration/browser-payment.test.ts`「ordinary clicks and keys cannot press the pay button」；`test/integration/ios-e2e-backend.test.ts`「[ADR-0398][reverse] a no to the payment card, or a yes for another total, places no order」 | |
+| 4 | 已做 | `test/integration/browser-payment.test.ts`「pays nothing when %s, although the page on screen still looks the same」；`test/integration/browser-payment.test.ts`「asks with a new card that says what was agreed, what it is now and what changed」；`test/integration/browser-payment.test.ts`「a restart does not let an old yes cover a new total」 | |
+| 5 | 已做 | `test/integration/browser-payment.test.ts`「after the shop goes silent nothing presses again, on any later turn, until the order list settles it」；`test/integration/browser-payment.test.ts`「only says it was not placed after ten minutes and an order list without it, and then may ask again」 | |
+| 6 | 没做 | 真卡号没有地方能存；一次性卡号随 Link 一起做，由付款线程做 | 2027-01-06 |
+| 7 | 已做 | `test/integration/browser-payment.test.ts`「follows the shop to the bank's own page, leaves the check to the owner and closes the books once the owner is through」 | |
+| 8 | 已做 | `test/integration/browser-payment.test.ts`「tells at once when the order carries another amount than the one agreed」；`test/integration/browser-payment.test.ts`「takes no order number, amount or cancelling date the order page does not show」；`test/integration/action-undo.test.ts`「[ADR-0398] the payments list holds what was paid and what may have been paid, and nothing else」；取消和退货走提交卡：`test/integration/browser-submission.test.ts`「shows time, people, price, what is handed over and what else happens, and one yes fills the form, submits it and passes the site's own confirm page」 | |
+| 9 | 已做 | `test/integration/browser-payment.test.ts`「leaves the last step to the owner, with the shop's own words, when its terms keep AI from ordering」 | |
+| 10 | 没做 | 付款卡在生产走通后，由付款线程写好步骤和花费请 Andy 注册 | 2027-01-06 |
+
+三处照实说明：
+
+- 决定 3 写“只有保险箱程序拿着对得上的签名才能按”。店里存着的卡不用填任何东西，所以由浏览器工具按下按钮，签名由服务器先核对，对不上就不按。要填一次性卡号时才用保险箱程序，随 Link 一起做。
+- 决定 8 的“跟确认邮件比”由模型照工具里的话去做，程序只核对订单页，没有程序保证它每次都看了邮件。
+- 付之前店、东西、总价对不对，由程序和判断模型两道核对。判断模型考过 71 道合成的页面，每道 3 遍：不该放行的 159 次一次没放行，该放行的 54 次放行 53 次（`evals/browser-purchase-check/result.json`）。充值、转账、投资、捐款、买礼品卡不算买东西，也请你自己点。真商店没有测过。
 
 [↑ 回到阅读导航](#contents)
 

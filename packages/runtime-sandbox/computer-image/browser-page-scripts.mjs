@@ -865,3 +865,14 @@ export function releasePickers(held) {
   for (const undo of held.undo) undo();
   return held.asked;
 }
+
+export function paymentTarget(element) {
+  const form = element.form ?? element.closest("form");
+  if (!form) return { paysTo: null };
+  const written = element.getAttribute("formaction") ?? form.getAttribute("action") ?? "";
+  try {
+    return { paysTo: new URL(written || document.URL, document.baseURI).href.split("#")[0] };
+  } catch {
+    return { paysTo: written };
+  }
+}

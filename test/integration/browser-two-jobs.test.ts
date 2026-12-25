@@ -18,6 +18,7 @@ import {
   refOf,
 } from "../fixtures/browser-tool-harness.ts";
 import { Live, WATCH } from "../fixtures/live-browser.ts";
+import { NO_PAYMENT_HOOKS } from "../fixtures/no-purchases.ts";
 import { randomFrom } from "../fixtures/random-from.ts";
 
 installBrowserToolHarness();
@@ -45,6 +46,7 @@ let thread = "";
 const finished = new Set<string>();
 
 const allow: BrowserToolHooks = {
+  ...NO_PAYMENT_HOOKS,
   sendOut: async () => ({ approved: false }),
   tellBeforeOwnerWait: () => undefined,
   markPlace: async () => undefined,

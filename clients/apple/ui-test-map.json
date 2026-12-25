@@ -159,6 +159,23 @@
       ]
     },
     {
+      "feature": "付款前的卡：店、东西、总价、用什么付，变价了说没付并重新问（ADR 0398）",
+      "scenes": ["next-23-chat-payment-card", "next-23-chat-payment-changed"],
+      "checks": "买东西那一轮下面有付款卡：店名和网址、大字总价、东西、运费、用什么付、送达、退货、以后扣不扣钱各一行，按钮是“付 ¥3,480”和“不买”，没有“以后都行”；点“看网页上这一页”打开那一页；没变过价的卡不说变价；变价的卡第一句是“没付，总价变了”，写你同意的、现在的和差在哪，按钮写新的总价，不再给旧的总价",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAPaymentCardSaysTheShopTheTotalAndWhatItIsPaidWithAndOpensThePage",
+        "HimawariUITests/ChatComposerTests/testAPaymentWhoseTotalChangedSaysItWasNotPaidAndAsksForTheNewTotal"
+      ]
+    },
+    {
+      "feature": "保险箱里“付过的”（ADR 0398）",
+      "scenes": ["next-23-vault-payments", "next-23-vault-no-payments"],
+      "checks": "付过东西以后保险箱多一行“付过的”，写几笔；点进去每笔写店和金额，没确认的写“可能付了，还没确认”，确认了的不写；点开一笔看得到订单号；一笔都没付过时这一行不出现",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheVaultListsWhatWasPaidAndSaysWhichPaymentIsNotConfirmed"
+      ]
+    },
+    {
       "feature": "改了文件之后没说话：这一轮结束系统补一条，列出改了哪些文件，点开看差异、撤回这个文件（ADR 0338 第 5 步）",
       "scenes": ["next-20-chat-file-note"],
       "checks": "中途停下的那一轮下面有“系统补充”卡，标题“这一轮改了 1 个文件，Himawari 没提”，文件行写“改了”和加 3 删 2；点开是这一轮的改动和“撤回这个文件”，撤回后关掉回到聊天，那一行写“已撤回”；“在‘做过的事’里看”打开做过的事；改完说过话的那一轮（next-18）没有补充卡",
@@ -594,6 +611,14 @@
       "tests": [
         "HimawariUITests/EndToEndTests/testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted",
         "HimawariUITests/EndToEndTests/testANoSubmitsNoBookingAndAPageThatOrdersHimawariAboutGetsNeitherTheEmailNorACard"
+      ]
+    },
+    {
+      "feature": "让 Himawari 买东西：一张付款卡，点一次就付好，记进保险箱的“付过的”（ADR 0398）",
+      "scenes": [],
+      "checks": "反向：请 Himawari 在测试商店买东西，卡上写店名和总价，点“不买”后回答说没有付款，商店没收到订单。再请一次，点“付 ¥3,480”后回答说付好了，商店正好收到一单、金额就是卡上那个数，保险箱页多出“付过的”，点开列出这一笔",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testOneYesOnThePaymentCardPlacesOneOrderAndANoPlacesNone"
       ]
     },
     {

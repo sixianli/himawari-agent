@@ -13,6 +13,7 @@ import {
   PURCHASE_TOTAL_QUESTION,
 } from "@himawari-agent/prompt-catalog";
 import { afterEach, describe, expect, it } from "vitest";
+import { productionPurchaseCheck } from "../../apps/agent-service/src/production-owner-intent.js";
 import {
   type AskedJudgment,
   type JudgmentService,
@@ -208,5 +209,27 @@ describe("[ADR-0398] the shop's terms and the page of orders", () => {
       page: { url: PAGE.url, text: `${PAGE.above}${PAGE.below}` },
     });
     expect(asked[0]?.system).toContain(PURCHASE_ORDER_QUESTION.text);
+  });
+});
+
+describe("[ADR-0398] whether this installation checks payments", () => {
+  it("has no check while the installation did not turn purchases on", async () => {
+    service = await startJudgmentService({ kinds: ["ownerIntent"], answer: answersWell });
+
+    expect(productionPurchaseCheck(undefined)).toBeUndefined();
+    expect(productionPurchaseCheck(service.judge)).toBeUndefined();
+  });
+
+  it("uses the configured threshold once it is there", async () => {
+    service = await startJudgmentService({
+      kinds: ["purchase"],
+      settings: { minConfidence: 950 },
+      answer: answersWell,
+    });
+
+    const configured = productionPurchaseCheck(service.judge);
+
+    expect(configured?.minConfidence).toBe(950);
+    expect(await configured?.check.check(REQUEST)).toMatchObject({ total: { verdict: "final" } });
   });
 });

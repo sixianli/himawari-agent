@@ -22,6 +22,7 @@
 "approval.from.unnamed" = "まだ名前のない会話";
 "approval.from.task" = "バックグラウンドの用事「%@」";
 "approval.from.subthread" = "サブスレッド「%@」";
+"payment.page" = "このページを見る";
 "approval.asked.in" = "%@ で頼んだこと";
 "approval.status.approved" = "承認しました";
 "approval.status.denied" = "やめました";

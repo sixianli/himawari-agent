@@ -1004,7 +1004,8 @@ export class ProductionApplePush implements PushCompanionChannel {
     approval: ApprovalRequest | undefined,
   ): Promise<readonly ApplePushAction[]> {
     if (entry.item.kind !== "approval" || !approval) return [];
-    if ((approval as GovernedApprovalRequest).display?.handOver) return [];
+    const { display } = approval as GovernedApprovalRequest;
+    if (display?.handOver || display?.purchase) return [];
     const ownerPresence =
       (approval as ApprovalRequest & { recentAuthenticationRequired?: boolean })
         .recentAuthenticationRequired === true;

@@ -251,7 +251,8 @@ describe("browser tool in the owner's own computer", () => {
     expect(text).toContain("能打开所有公网网站");
     expect(text).toContain("没有后果的（搜索、翻页、选日期、关弹窗、播放）直接做");
     expect(text).toContain("用户点一次同意，就把 entries 填好、按 ref 指的按钮提交，中间不再问");
-    expect(text).toContain("最后付款、单独注册账号、单独接受服务条款由用户自己做");
+    expect(text).toContain("当场付款的最后一步用 pay");
+    expect(text).toContain("还有单独注册账号、单独接受服务条款，都用 hand_over 请用户接手");
     expect(text).toContain("一张表有好几格时用 fill 一次填完");
     expect(text).not.toContain("点按钮、输入、按键时系统会先请用户同意");
     expect(text).toContain("公开浏览器碰到验证码");

@@ -37,6 +37,7 @@ import {
 import {
   BROWSER_CAPABILITY_REF,
   BROWSER_CARD_STEP,
+  BROWSER_PURCHASE_TARGET,
   BROWSER_SITE_TARGET,
   type BrowserComputer,
   type BrowserComputerExecInput,
@@ -45,9 +46,11 @@ import {
   ProductionBrowserTools,
   type ProductionBrowserToolsOptions,
 } from "../../apps/agent-service/src/production-browser-tools.js";
+import { purchaseRecords } from "../../apps/agent-service/src/production-purchases.js";
 import {
   browserCardRow,
   browserHandOverRow,
+  browserPaymentRow,
   browserStepRow,
   productionToolActionRegistry,
 } from "../../apps/agent-service/src/production-tool-actions.js";
@@ -326,6 +329,7 @@ export function installBrowserToolHarness(): void {
       clock,
       ids,
       intentLifetimeMs: 600_000,
+      ledger: ledger(),
     });
     home = await mkdtemp(path.join(testTemporaryRoot(), "browser-home-"));
     computer = new ComputerOnThisMachine(home, await freePort());
@@ -341,6 +345,16 @@ export function installBrowserToolHarness(): void {
     if (home) await rm(home, { recursive: true, force: true });
   }, CALL_MS);
 }
+
+export const ledger = () => resource.repository.actionLedger();
+
+export const storedPurchases = () =>
+  purchaseRecords({
+    configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
+    state: resource.repository,
+    authority: () => SERVICE_AUTHORITY.lease,
+    clock: { now: () => new Date().toISOString() },
+  });
 
 export function browserTools(
   overrides: Partial<ProductionBrowserToolsOptions> = {},
@@ -362,6 +376,7 @@ export function browserTools(
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 8 * 1024 * 1024,
     leftHandOvers: handOvers,
+    purchases: storedPurchases(),
     publicKeepMs: PUBLIC_KEEP_MS,
     runFinished: async () => false,
     acceptsImages: (modelRef) => modelRef === "model-with-images",
@@ -423,6 +438,47 @@ export async function use(
         },
       );
       if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
+    },
+    approvePayment: async (purchase, step, display) => {
+      const decision = await ownerScope.authorize(
+        invocation,
+        browserPaymentRow(row),
+        freeze,
+        undefined,
+        {
+          alwaysAsk: true,
+          step,
+          targets: [{ type: BROWSER_PURCHASE_TARGET, ref: purchase.site }],
+          display,
+        },
+      );
+      if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
+    },
+    settlePayment: async (step, outcome) => {
+      const { runId, toolCallId } = invocation;
+      const at = new Date().toISOString();
+      await ledger().settle({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        runId,
+        toolCallId,
+        step,
+        at,
+        ...outcome,
+      });
+    },
+    confirmPayment: async ({ runId, toolCallId, step }, { state, display }) => {
+      await ledger().confirm({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        runId,
+        toolCallId,
+        step,
+        state,
+        title: display.displayTitle,
+        preview: display.bodyPreview,
+        at: new Date().toISOString(),
+      });
     },
     authorizeSites: async (sites, display, step) => {
       const decision = await ownerScope.authorize(
@@ -495,7 +551,12 @@ export async function pendingCount(): Promise<number> {
   return (await pendingAll()).length;
 }
 
-export async function respond(approval: GovernedApprovalRequest, decision: "approved" | "denied") {
+export async function respond(
+  approval: GovernedApprovalRequest,
+  decision: "approved" | "denied",
+  recentAuthenticationRef: string | null = null,
+  purchase = approval.display?.purchase ?? null,
+) {
   const store = resource.repository.authorizationStore();
   const clock = { now: () => new Date().toISOString() };
   const ids = { next: (scope: string) => `${scope}:respond:${++sequence}` };
@@ -530,7 +591,9 @@ export async function respond(approval: GovernedApprovalRequest, decision: "appr
     approvalRequestId: approval.id,
     expectedRevision: approval.revision,
     semanticSnapshotHash: approval.semanticSnapshotHash,
-    response: grant ? { decision, grant, recentAuthenticationRef: null } : { decision: "denied" },
+    response: grant
+      ? { decision, grant, recentAuthenticationRef, purchase }
+      : { decision: "denied" },
   } as never);
 }
 

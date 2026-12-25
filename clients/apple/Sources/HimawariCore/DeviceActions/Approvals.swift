@@ -46,6 +46,21 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public let origin: Origin?
         public var handOver: HandOver? = nil
         public var card: Card? = nil
+        public var purchase: Purchase? = nil
+    }
+
+    public struct Purchase: Codable, Sendable, Equatable {
+        public let site: String
+        public let page: String
+        public let shop: String
+        public let items: [Item]
+        public let total: String
+        public let paidWith: String
+
+        public struct Item: Codable, Sendable, Equatable {
+            public let what: String
+            public let quote: String
+        }
     }
 
     public struct Card: Codable, Sendable, Equatable {

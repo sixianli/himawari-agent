@@ -247,6 +247,7 @@ export interface ApprovalDisplay {
   readonly origin: ApprovalDisplayOrigin | null;
   readonly handOver?: ApprovalHandOver;
   readonly card?: ApprovalCard;
+  readonly purchase?: ApprovalPurchase;
 }
 
 export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause">;

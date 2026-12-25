@@ -6,6 +6,8 @@ import {
   type ApprovalDisplayInput,
   type ApprovalHandOver,
   type ApprovalHandOverInput,
+  type ApprovalPurchase,
+  moneyIn,
   type OutgoingContent,
   OWN_COMPUTER_PLACE,
   OWNER_MAC_PLACE,
@@ -14,6 +16,7 @@ import {
   ownerLocalTimestamp,
   PORT_ERROR_CODES,
   type ProductConfiguration,
+  purchaseClaimsOf,
   type ReleasedVaultSecrets,
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
@@ -35,12 +38,15 @@ import {
   TOOL_BROWSER_ITEM,
   TOOL_BROWSER_KEY,
   TOOL_BROWSER_OFFSET,
+  TOOL_BROWSER_ORDER,
   TOOL_BROWSER_PROFILE,
+  TOOL_BROWSER_PURCHASE,
   TOOL_BROWSER_PURPOSE,
   TOOL_BROWSER_REASON,
   TOOL_BROWSER_REF,
   TOOL_BROWSER_SHOW,
   TOOL_BROWSER_SUBMIT,
+  TOOL_BROWSER_TERMS,
   TOOL_BROWSER_TEXT,
   TOOL_BROWSER_URL,
   TOOL_RESULT_BROWSER_CARD_DIFFERS,
@@ -58,12 +64,22 @@ import {
   TOOL_RESULT_BROWSER_MAC_SIGN_IN,
   TOOL_RESULT_BROWSER_MAC_STOPPED,
   TOOL_RESULT_BROWSER_NO_PAGE,
+  TOOL_RESULT_BROWSER_NO_PAYMENT_WAITING,
   TOOL_RESULT_BROWSER_NOT_ON_PHONE,
   TOOL_RESULT_BROWSER_ON_PHONE,
   TOOL_RESULT_BROWSER_PAGE_REOPENED,
   TOOL_RESULT_BROWSER_PAGE_TAKEN,
   TOOL_RESULT_BROWSER_OWNER_CAME,
+  TOOL_RESULT_BROWSER_PAY_BUTTON,
+  TOOL_RESULT_BROWSER_PAYMENT_AMOUNT_DIFFERS,
+  TOOL_RESULT_BROWSER_PAYMENT_CHANGED,
+  TOOL_RESULT_BROWSER_PAYMENT_NOT_PLACED,
+  TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP,
+  TOOL_RESULT_BROWSER_PAYMENT_PRESSED,
+  TOOL_RESULT_BROWSER_PAYMENT_SETTLED,
+  TOOL_RESULT_BROWSER_PAYMENT_UNCONFIRMED,
   TOOL_RESULT_BROWSER_POP_UP,
+  TOOL_RESULT_BROWSER_PURCHASE_NOT_READY,
   TOOL_RESULT_BROWSER_REFUSED,
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
@@ -86,6 +102,15 @@ import {
   type UserComputerLiveChannel,
   type UserComputerLiveOpening,
 } from "@himawari-agent/runtime-sandbox/computers";
+import {
+  BrowserPayments,
+  type BrowserPurchaseCheck,
+  notPlacedDisplay,
+  type PaymentRefusal,
+  PaymentRefused,
+  type PaymentResponse,
+  paidDisplay,
+} from "./browser-payment.js";
 import {
   type BrowserEntry,
   type BrowserField,
@@ -119,12 +144,14 @@ import {
   MacChromeError,
   type MacChromeStatus,
 } from "./production-mac-chrome.js";
+import type { PurchaseOrder, PurchaseRecord, PurchaseRecords } from "./production-purchases.js";
 import { THREAD_ARTIFACT_COPY_LIMIT_BYTES } from "./production-thread-artifacts.js";
 import type { ReplacedCard } from "./production-waiting-cards.js";
 
 export const BROWSER_CAPABILITY_REF = "browser.use";
 export const BROWSER_SITE_TARGET = "browser-site";
 export const BROWSER_CARD_STEP = "browser:card";
+export const BROWSER_PURCHASE_TARGET = "browser-purchase";
 
 const MODEL_ACTIONS = [
   "open",
@@ -133,6 +160,8 @@ const MODEL_ACTIONS = [
   "type",
   "fill",
   "submit",
+  "pay",
+  "check_payment",
   "press",
   "back",
   "screenshot",
@@ -152,6 +181,8 @@ const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freez
   type: ["action", "browser", "ref", "text", "submit"],
   fill: ["action", "browser", "entries", "card"],
   submit: ["action", "browser", "entries", "ref", "card"],
+  pay: ["action", "browser", "ref", "purchase", "terms"],
+  check_payment: ["action", "browser", "order"],
   press: ["action", "browser", "key"],
   back: ["action", "browser"],
   screenshot: ["action", "browser"],
@@ -198,6 +229,10 @@ const BASE64_SHARE = 3 / 4;
 
 const NEARBY_CHARACTERS = 600;
 const BROWSER_INPUT_INVALID = "BROWSER_INPUT_INVALID";
+export const BROWSER_PAYMENT_CHANGED = "BROWSER_PAYMENT_CHANGED";
+const TERMS_URL_CHARACTERS = 2_048;
+const TERMS_CHARACTERS = 400_000;
+const PRESSING_ACTIONS: readonly ModelAction[] = ["click", "press", "type", "submit"];
 
 interface LastPage {
   readonly page: { readonly url: string; readonly title: string };
@@ -245,6 +280,22 @@ function entriesOf(raw: unknown): readonly BrowserEntry[] | undefined {
   );
   const refs = new Set(entries.map((entry) => entry?.["ref"]));
   return valid && refs.size === entries.length ? (raw as readonly BrowserEntry[]) : undefined;
+}
+
+function orderOf(raw: unknown): PurchaseOrder | undefined {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const { number, total, cancel, ...rest } = raw as Record<string, unknown>;
+  const said = (value: unknown): value is string =>
+    typeof value === "string" && value.trim() !== "" && value.length <= ELEMENT_CHARACTERS;
+  if (Object.keys(rest).length > 0 || !said(number) || !said(total)) return undefined;
+  if (cancel !== undefined && !said(cancel)) return undefined;
+  return moneyIn(total).length === 1
+    ? {
+        number: number.trim(),
+        total: total.trim(),
+        ...(cancel === undefined ? {} : { cancel: cancel.trim() }),
+      }
+    : undefined;
 }
 
 function browserStepOf(
@@ -351,6 +402,19 @@ export interface BrowserToolHooks {
     isPublic: boolean,
     display: () => Promise<ApprovalDisplayInput>,
   ) => Promise<void>;
+  readonly approvePayment: (
+    purchase: ApprovalPurchase,
+    step: string,
+    display: () => Promise<ApprovalDisplayInput>,
+  ) => Promise<void>;
+  readonly settlePayment: (
+    step: string,
+    outcome: { readonly state: "not_done" | "unknown"; readonly errorCode: string },
+  ) => Promise<void>;
+  readonly confirmPayment: (
+    pressed: Pick<PurchaseRecord, "runId" | "toolCallId" | "step">,
+    outcome: { readonly state: "done" | "not_done"; readonly display: ApprovalDisplayInput },
+  ) => Promise<void>;
   readonly leaveForOwner: (
     handOver: ApprovalHandOver,
     display: () => Promise<ApprovalDisplayInput>,
@@ -402,6 +466,8 @@ export interface ProductionBrowserToolsOptions {
   readonly vault?: BrowserVault;
   readonly macChrome?: Pick<MacChromeBridge, "connected" | "exec" | "release">;
   readonly submissionCheck?: BrowserSubmissionCheck;
+  readonly purchaseCheck?: BrowserPurchaseCheck;
+  readonly purchases: PurchaseRecords;
   readonly replaceWaitingCard?: (replaced: ReplacedCard) => Promise<unknown>;
   readonly onTrouble?: (trouble: BrowserTrouble) => void;
   readonly runFinished: (runId: string) => Promise<boolean>;
@@ -428,6 +494,13 @@ const askAgain = () =>
 
 const invalid = (detail: string) =>
   new BrowserToolError(BROWSER_INPUT_INVALID, TOOL_RESULT_BROWSER_UNAVAILABLE.text, detail);
+
+const QUOTED_WORDS = Object.freeze({
+  type: "object",
+  properties: { what: { type: "string" }, quote: { type: "string" } },
+  required: ["what", "quote"],
+  additionalProperties: false,
+});
 
 export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
   return [
@@ -488,6 +561,33 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
             required: ["title", "rows", "shares", "also"],
             additionalProperties: false,
             description: TOOL_BROWSER_CARD.text,
+          },
+          purchase: {
+            type: "object",
+            properties: {
+              shop: { type: "string" },
+              items: { type: "array", items: QUOTED_WORDS },
+              total: { type: "string" },
+              paidWith: QUOTED_WORDS,
+              shipping: QUOTED_WORDS,
+              arrives: QUOTED_WORDS,
+              returns: QUOTED_WORDS,
+            },
+            required: ["shop", "items", "total", "paidWith"],
+            additionalProperties: false,
+            description: TOOL_BROWSER_PURCHASE.text,
+          },
+          terms: { type: "string", description: TOOL_BROWSER_TERMS.text },
+          order: {
+            type: "object",
+            properties: {
+              number: { type: "string" },
+              total: { type: "string" },
+              cancel: { type: "string" },
+            },
+            required: ["number", "total"],
+            additionalProperties: false,
+            description: TOOL_BROWSER_ORDER.text,
           },
           key: { type: "string", description: TOOL_BROWSER_KEY.text },
           show: { type: "boolean", description: TOOL_BROWSER_SHOW.text },
@@ -568,6 +668,8 @@ const BODIES: Readonly<Record<ModelAction, Readonly<Record<BrowserLocale, string
     type: { "zh-CN": "输入", en: "Type", ja: "入力" },
     fill: { "zh-CN": "填写", en: "Fill in", ja: "まとめて入力" },
     submit: { "zh-CN": "填写并提交", en: "Fill in and submit", ja: "入力して送信" },
+    pay: { "zh-CN": "付款", en: "Pay", ja: "支払う" },
+    check_payment: { "zh-CN": "核对付款", en: "Check a payment", ja: "支払いを確認" },
     press: { "zh-CN": "按键", en: "Press a key", ja: "キーを押す" },
     back: { "zh-CN": "后退", en: "Go back", ja: "戻る" },
     screenshot: { "zh-CN": "截图", en: "Screenshot", ja: "スクリーンショット" },
@@ -608,7 +710,7 @@ function stateForModel({ phase, site, status, why, attempt, ms, onPhone }: Progr
   };
 }
 
-interface ProgramResponse {
+interface ProgramResponse extends PaymentResponse {
   readonly state?: ProgramState;
   readonly ok: boolean;
   readonly tabs?: readonly BrowserTabRecord[];
@@ -649,6 +751,32 @@ interface ReportedStep {
 
 interface CardStep extends ReportedStep {
   readonly sites: readonly string[];
+}
+
+const PAYMENT_REFUSALS: Readonly<Record<PaymentRefusal, readonly [code: string, note: string]>> =
+  Object.freeze({
+    numbers: ["BROWSER_PURCHASE_NUMBERS", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+    not_on_page: ["BROWSER_PURCHASE_NOT_ON_PAGE", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+    differs: ["BROWSER_PURCHASE_DIFFERS", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+    closed: ["BROWSER_PURCHASE_CLOSED", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+    not_paying: ["BROWSER_PURCHASE_NOT_PAYING", TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text],
+    not_a_purchase: [
+      "BROWSER_PAYMENT_NOT_A_PURCHASE",
+      TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text,
+    ],
+    charges_again: ["BROWSER_PAYMENT_CHARGES_AGAIN", TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text],
+    not_stored: ["BROWSER_PAYMENT_NOT_STORED", TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text],
+    shop_terms: ["BROWSER_PAYMENT_SHOP_TERMS", TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text],
+    page_instructs: ["BROWSER_CARD_PAGE_INSTRUCTS", TOOL_RESULT_BROWSER_CARD_PAGE_INSTRUCTS.text],
+    not_checked: ["BROWSER_CARD_NOT_CHECKED", TOOL_RESULT_BROWSER_CARD_NOT_CHECKED.text],
+    changed: [BROWSER_PAYMENT_CHANGED, TOOL_RESULT_BROWSER_PAYMENT_CHANGED.text],
+    unconfirmed: ["BROWSER_PAYMENT_UNCONFIRMED", TOOL_RESULT_BROWSER_PAYMENT_UNCONFIRMED.text],
+  });
+
+function paymentError(error: unknown): unknown {
+  if (!(error instanceof PaymentRefused)) return error;
+  const [code, note] = PAYMENT_REFUSALS[error.refusal];
+  return new BrowserToolError(code, note, error.detail);
 }
 
 const CARD_KEEPING_ACTIONS: readonly ModelAction[] = ["read", "screenshot", "submit"];
@@ -916,6 +1044,7 @@ export class ProductionBrowserTools {
   readonly #macRuns = new Set<string>();
   readonly #cards = new SubmissionCards();
   readonly #tabs: BrowserTabs;
+  readonly #payments: BrowserPayments;
   readonly #stopping = new AsyncLocalStorage<AbortSignal | undefined>();
   readonly noticeTrouble: (state: BrowserSightReport) => void;
   #ownerRoute: "cloud" | "mac" = "cloud";
@@ -951,6 +1080,11 @@ export class ProductionBrowserTools {
     )
       throw new Error("BROWSER_TOOL_LIMITS_INVALID");
     this.#options = options;
+    this.#payments = new BrowserPayments({
+      check: options.purchaseCheck,
+      records: options.purchases,
+      now: options.now,
+    });
     this.noticeTrouble = onceEach(options.slowAfterMs, (trouble) => options.onTrouble?.(trouble));
     this.#tabs = new BrowserTabs({
       finished: options.runFinished,
@@ -1104,6 +1238,27 @@ export class ProductionBrowserTools {
     if (!CARD_KEEPING_ACTIONS.includes(action))
       this.#cards.movedOn(siteKey, action === "hand_over");
     if (action === "hand_over") return this.#handOver(invocation, target, sites, hooks);
+    this.#refusePayButton(action, args, siteKey);
+    if (action === "pay" || action === "check_payment") {
+      const step = { invocation, action, target, siteKey, onMac, sites, deadline, hooks };
+      if (onMac)
+        throw new BrowserToolError(
+          "BROWSER_PAYMENT_ON_MAC",
+          TOOL_RESULT_BROWSER_PAYMENT_OWNERS_STEP.text,
+        );
+      if (action === "pay" && target.profile === "public")
+        throw new BrowserToolError(
+          "BROWSER_PURCHASE_NOT_SIGNED_IN",
+          TOOL_RESULT_BROWSER_PURCHASE_NOT_READY.text,
+        );
+      if (sites.length === 0)
+        throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
+      try {
+        return await (action === "pay" ? this.#pay(step) : this.#checkPayment(step));
+      } catch (error) {
+        throw paymentError(error);
+      }
+    }
     if (args["card"] !== undefined || action === "submit")
       return this.#submit({ invocation, action, target, siteKey, onMac, sites, deadline, hooks });
     const isPublic = target.profile === "public";
@@ -1291,6 +1446,143 @@ export class ProductionBrowserTools {
     this.#cards.pressed(siteKey);
     return this.#report(step, await exec({ action: "click", ref: press }), [
       TOOL_RESULT_BROWSER_SUBMITTED.text,
+    ]);
+  }
+
+  #refusePayButton(
+    action: ModelAction,
+    args: RuntimeToolInvocation["arguments"],
+    siteKey: string,
+  ): void {
+    if (!PRESSING_ACTIONS.includes(action)) return;
+    const last = this.#lastPages.get(siteKey);
+    const element = elementIn(last?.text ?? "", action === "press" ? last?.focused : args["ref"]);
+    if (last && this.#payments.isPayButton(siteKey, last.page.url, element))
+      throw new BrowserToolError("BROWSER_PAY_BUTTON", TOOL_RESULT_BROWSER_PAY_BUTTON.text);
+  }
+
+  #cloudExec(
+    { target, sites, deadline }: CardStep,
+    reaches: readonly string[] = target.profile === "public"
+      ? [ANY_PUBLIC_SITE]
+      : browserAllowedDomains(sites),
+  ) {
+    return (request: Record<string, unknown>) =>
+      this.#exec(
+        {
+          ...request,
+          ...targetFields(target),
+          ...this.#limits(deadline),
+          maxDownloadBytes: this.#options.maxDownloadBytes,
+          stepImageQuality: this.#options.stepImageQuality,
+        },
+        reaches,
+        deadline,
+      );
+  }
+
+  async #pay(step: CardStep): Promise<BrowserToolResult> {
+    const { invocation, siteKey, sites, hooks, deadline } = step;
+    const { runId, toolCallId, arguments: args } = invocation;
+    const claims = purchaseClaimsOf(args["purchase"]);
+    if (!claims) throw invalid("purchase");
+    const terms = args["terms"];
+    if (typeof terms !== "string" || (terms !== "" && siteOf(terms) === null))
+      throw invalid("terms");
+    if (terms.length > TERMS_URL_CHARACTERS) throw invalid("terms");
+    if (terms !== "")
+      await hooks.refuseSecrets({
+        kind: "web_address",
+        to: new URL(terms).hostname,
+        content: terms,
+      });
+    const response = await this.#payments.pay({
+      browser: siteKey,
+      runId,
+      toolCallId,
+      ref: args["ref"] as string,
+      claims,
+      terms: terms === "" ? null : terms,
+      locale: () => this.#locale(),
+      signal: this.#stopping.getStore(),
+      exec: this.#cloudExec(step),
+      press: this.#cloudExec(step, [ANY_PUBLIC_SITE]),
+      readTerms: (url) => this.#readTerms(url, deadline),
+      approve: (purchase, name, display) =>
+        hooks.approvePayment(purchase, name, async () => display),
+      settle: hooks.settlePayment,
+    });
+    this.#sites.set(siteKey, sites[0] ?? null);
+    return this.#report(step, response, [TOOL_RESULT_BROWSER_PAYMENT_PRESSED.text]);
+  }
+
+  async #readTerms(url: string, deadline: string): Promise<string> {
+    const read = (request: Record<string, unknown>) =>
+      this.#exec(
+        {
+          ...request,
+          profile: "public",
+          session: browserSession("shop-terms"),
+          keepMs: this.#options.publicKeepMs,
+          ...this.#limits(deadline),
+        },
+        [ANY_PUBLIC_SITE],
+        deadline,
+      );
+    let part = await read({ action: "open", url });
+    let text = part.text ?? "";
+    while (part.nextOffset !== undefined && text.length < TERMS_CHARACTERS) {
+      part = await read({ action: "read", offset: part.nextOffset });
+      text += part.text ?? "";
+    }
+    return text;
+  }
+
+  async #checkPayment(step: CardStep): Promise<BrowserToolResult> {
+    const { invocation, siteKey, sites, hooks } = step;
+    const raw = invocation.arguments["order"];
+    const order = raw === undefined ? null : orderOf(raw);
+    if (order === undefined) throw invalid("order");
+    const record = await this.#payments.pressed(siteKey, sites[0] as string);
+    if (!record)
+      throw new BrowserToolError(
+        "BROWSER_NO_PAYMENT_WAITING",
+        TOOL_RESULT_BROWSER_NO_PAYMENT_WAITING.text,
+      );
+    const quotes = order
+      ? [order.number, order.total, ...(order.cancel === undefined ? [] : [order.cancel])]
+      : [];
+    const seen = await this.#cloudExec(step)({
+      action: "read",
+      ...(order ? { quotes } : {}),
+    });
+    if (order === null) {
+      const outcome = await this.#payments.notPlaced(
+        record,
+        {
+          url: seen.page?.url ?? "",
+          title: seen.page?.title ?? "",
+          above: "",
+          below: seen.text ?? "",
+        },
+        this.#stopping.getStore(),
+      );
+      if (outcome !== "not_placed") throw new PaymentRefused("unconfirmed", outcome);
+      await hooks.confirmPayment(record, {
+        state: "not_done",
+        display: notPlacedDisplay(await this.#locale(), record.purchase),
+      });
+      return this.#report(step, seen, [TOOL_RESULT_BROWSER_PAYMENT_NOT_PLACED.text]);
+    }
+    const missing = quotes.filter((_, index) => !seen.quoted?.[index]);
+    if (missing.length > 0) throw new PaymentRefused("not_on_page", missing.join(" / "));
+    const { same, paid } = await this.#payments.placed(record, order);
+    const display = paidDisplay(await this.#locale(), record.purchase, paid, same);
+    await hooks.confirmPayment(record, { state: "done", display });
+    return this.#report(step, seen, [
+      same
+        ? TOOL_RESULT_BROWSER_PAYMENT_SETTLED.text
+        : `${TOOL_RESULT_BROWSER_PAYMENT_AMOUNT_DIFFERS.text}（${display.bodyPreview}）`,
     ]);
   }
 
@@ -1806,6 +2098,9 @@ export class ProductionBrowserTools {
         if (typeof ref !== "string" || !(REF.test(ref) || POP_UP_REF.test(ref)))
           throw invalid("ref");
         return { action };
+      case "pay":
+        if (typeof ref !== "string" || !REF.test(ref)) throw invalid("ref");
+        return { action };
       case "press":
         if (typeof key !== "string") throw invalid("key");
         return { action, key };
@@ -2115,6 +2410,7 @@ export class ProductionBrowserTools {
   settled(runId: string, status: "completed" | "failed" | "cancelled"): void {
     this.#cards.settled(runId);
     this.#tabs.settled(runId);
+    this.#payments.settled(runId);
     if (!this.#macRuns.delete(runId)) return;
     this.#options.macChrome?.release(runId, status === "completed");
   }
@@ -2308,6 +2604,8 @@ export function createConfiguredBrowserTools(
     | "vault"
     | "macChrome"
     | "submissionCheck"
+    | "purchaseCheck"
+    | "purchases"
     | "replaceWaitingCard"
     | "onTrouble"
     | "runFinished"

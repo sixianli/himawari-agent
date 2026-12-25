@@ -19,6 +19,7 @@ import {
   type ProductionBrowserToolsOptions,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
 import { ComputerOnThisMachine, freePort } from "../fixtures/browser-tool-harness.ts";
+import { NO_PAYMENT_HOOKS, NO_PURCHASES } from "../fixtures/no-purchases.ts";
 import { openRestartableService, type ServiceForTools } from "../fixtures/restartable-service.ts";
 import { SIGN_IN_SITE, type SignInSite, startSignInSite } from "../fixtures/sign-in-site.ts";
 
@@ -58,6 +59,7 @@ function browserTools(options: Partial<ProductionBrowserToolsOptions> = {}) {
     leftHandOvers: { waiting: async () => [] },
     publicKeepMs: 30 * 86_400_000,
     runFinished: async () => true,
+    purchases: NO_PURCHASES,
     acceptsImages: () => false,
     now: () => Date.now(),
     ...options,
@@ -78,6 +80,7 @@ function step(args: Record<string, unknown>): RuntimeToolInvocation {
 }
 
 const allowed = {
+  ...NO_PAYMENT_HOOKS,
   sendOut: async () => ({ approved: false }),
   tellBeforeOwnerWait: () => undefined,
   refuseSecrets: async () => undefined,

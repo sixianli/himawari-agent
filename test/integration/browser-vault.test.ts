@@ -19,6 +19,7 @@ import {
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.js";
 import { ComputerOnThisMachine, freePort } from "../fixtures/browser-tool-harness.ts";
+import { NO_PAYMENT_HOOKS, NO_PURCHASES } from "../fixtures/no-purchases.js";
 
 const CALL_MS = 90_000;
 const SITE = "https://the-internet.herokuapp.com";
@@ -101,6 +102,7 @@ beforeAll(async () => {
     reopenAfterMs: 20_000,
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
+    purchases: NO_PURCHASES,
     leftHandOvers: { waiting: async () => [] },
     publicKeepMs: 30 * 86_400_000,
     runFinished: async () => false,
@@ -148,6 +150,7 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
 const hooks = {
   sendOut: async () => ({ approved: false }),
   refuseSecrets: async () => undefined,
+  ...NO_PAYMENT_HOOKS,
   approveCard: async (): Promise<never> => {
     throw new Error("UNEXPECTED_CARD");
   },

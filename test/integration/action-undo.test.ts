@@ -311,6 +311,7 @@ async function setup() {
     rules: repository.ownerRules(),
     ruleWriter,
     advance,
+    clock,
     close: async () => {
       await repository.close();
       await rm(resource.stateRoot, { recursive: true, force: true });
@@ -636,6 +637,69 @@ function actionsRead(threadId: string | null = null) {
     payload: { threadId, before: null },
   } as never;
 }
+
+it("[ADR-0398] the payments list holds what was paid and what may have been paid, and nothing else", async () => {
+  const s = await setup();
+  try {
+    const { entry } = await s.run("memory.save", "call:payments-other", {
+      text: "周日要买玩具",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+    });
+    const pay = async (name: string, state?: "done" | "unknown" | "not_done") => {
+      const step = `browser:payment:${name}`;
+      await s.ledger.record({
+        ...scope,
+        id: `action:${name}`,
+        runId: entry.runId,
+        toolCallId: `call:${name}`,
+        step,
+        threadId: entry.threadId,
+        tool: "browser",
+        capabilityRef: "browser",
+        detail: entry.detail,
+        title: `付给 豆の店 ${name}`,
+        preview: null,
+        undo: "none",
+        createdAt: s.clock.now(),
+        state: "started",
+        basis: "approved",
+        basisRef: null,
+        holdUntil: null,
+      });
+      s.advance(1_000);
+      if (state)
+        await s.ledger.settle({
+          ...scope,
+          runId: entry.runId,
+          toolCallId: `call:${name}`,
+          step,
+          state,
+          errorCode: state === "done" ? null : "BROWSER_PAYMENT_UNCONFIRMED",
+          at: s.clock.now(),
+        });
+    };
+    await pay("first", "done");
+    await pay("refused", "not_done");
+    await pay("silent", "unknown");
+    await pay("underway");
+    const read = async (payload: { readonly only?: "payments" }) => {
+      const query = {
+        ...(actionsRead(null) as object),
+        payload: { threadId: null, before: null, ...payload },
+      };
+      expect(() => gatewayV2MessageSchema.parse(query)).not.toThrow();
+      const { payload: found } = (await s.control.query(query as never)) as unknown as {
+        payload: { entries: { title: string | null }[] };
+      };
+      return found.entries.map(({ title }) => title);
+    };
+    expect(await read({ only: "payments" })).toEqual(["付给 豆の店 silent", "付给 豆の店 first"]);
+    expect(await read({})).toContain(entry.title);
+  } finally {
+    await s.close();
+  }
+});
 
 async function entriesOf(s: Awaited<ReturnType<typeof setup>>, threadId: string | null = null) {
   const snapshot = (await s.control.query(actionsRead(threadId))) as unknown as {

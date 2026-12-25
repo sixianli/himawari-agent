@@ -1,13 +1,13 @@
 import { type Browser, chromium, type Page } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+// @ts-expect-error
+import * as pageScripts from "../../packages/runtime-sandbox/computer-image/browser-page-scripts.mjs";
 import { chromiumExecutable } from "../fixtures/browser-tool-harness.ts";
 
-const { focusedRef, onElement, snapshotScript } = (await import(
-  new URL("../../packages/runtime-sandbox/computer-image/browser-page-scripts.mjs", import.meta.url)
-    .href
-)) as {
+const { focusedRef, onElement, paymentTarget, snapshotScript } = pageScripts as {
   readonly focusedRef: (input: { attribute: string }) => unknown;
   readonly onElement: (input: unknown) => unknown;
+  readonly paymentTarget: (element: unknown) => { readonly paysTo: string | null };
   readonly snapshotScript: (input: { attribute: string; prefix: string }) => string;
 };
 
@@ -169,6 +169,39 @@ describe("the steps Himawari's Chrome extension does inside the owner's page", (
       expect(await on(refIn(text, "Pay"), "inTheWay")).toEqual({
         problem: expect.stringContaining('something is on top of it: "Please wait"'),
       });
+    },
+    RUN_MS,
+  );
+});
+
+describe("[ADR-0398] where a pay button sends the order", () => {
+  const paysTo = async (body: string) => {
+    const text = await show(`<base href="https://mame.example/cart/">${body}`);
+    return page.locator(`[${ATTRIBUTE}="${refIn(text, "Pay")}"]`).evaluate(paymentTarget);
+  };
+
+  it.each([
+    ["the form it is in", `<form action="order#top"><button>Pay</button></form>`],
+    [
+      "a form elsewhere on the page",
+      `<form id="f" action="order"></form><button form="f">Pay</button>`,
+    ],
+    [
+      "its own address over the form's",
+      `<form action="save"><button formaction="/cart/order">Pay</button></form>`,
+    ],
+  ])(
+    "reads it from %s",
+    async (_, body) => {
+      expect(await paysTo(body)).toEqual({ paysTo: "https://mame.example/cart/order" });
+    },
+    RUN_MS,
+  );
+
+  it(
+    "[reverse] names no address for a button in no form",
+    async () => {
+      expect(await paysTo("<button>Pay</button>")).toEqual({ paysTo: null });
     },
     RUN_MS,
   );

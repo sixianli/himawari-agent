@@ -319,7 +319,7 @@ describe("[IOS-4] push channels", () => {
         updatedAt: START,
       });
     };
-    const approval = (id: string, presenceRequired: boolean, handOver = false) =>
+    const approval = (id: string, presenceRequired: boolean, display?: Record<string, unknown>) =>
       approvals.push({
         id,
         ...scope,
@@ -330,16 +330,8 @@ describe("[IOS-4] push channels", () => {
         finalRisk: "high",
         semanticSnapshotHash: `hash-${id}`,
         recentAuthenticationRequired: presenceRequired,
-        ...(handOver
-          ? {
-              display: {
-                displayTitle: "需要你来一下",
-                bodyPreview: "哔哩哔哩登录要先拖滑块验证",
-                askedBecause: { kind: "no_rule_allows" },
-                origin: null,
-                handOver: { browser: "owner" },
-              },
-            }
+        ...(display
+          ? { display: { askedBecause: { kind: "no_rule_allows" }, origin: null, ...display } }
           : {}),
       } as unknown as ApprovalRequest);
     return {
@@ -833,7 +825,11 @@ describe("[IOS-4] push channels", () => {
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
     context.setClock(T0);
-    context.approval("hand-over", false, true);
+    context.approval("hand-over", false, {
+      displayTitle: "需要你来一下",
+      bodyPreview: "哔哩哔哩登录要先拖滑块验证",
+      handOver: { browser: "owner" },
+    });
     context.approval("plain", false);
     await context.push.tick();
     const alerts = context.apns.ofType("alert");
@@ -854,6 +850,26 @@ describe("[IOS-4] push channels", () => {
         .all(),
     ) as { approvalId: string }[];
     expect(stored.map(({ approvalId }) => approvalId)).toEqual(["plain", "plain"]);
+  });
+
+  it("[ADR-0398] cannot say yes to a payment from the lock screen: its notification has no buttons and only opens the card", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.approval("payment", true, {
+      displayTitle: "付给 豆の店 ¥3,480？",
+      bodyPreview: "豆の店 · mame.example",
+      purchase: { site: "mame.example", total: "¥3,480" },
+    });
+    await context.push.tick();
+    const [alert] = context.apns.ofType("alert");
+    expect((alert?.json["himawari"] as { actions: unknown[] }).actions).toEqual([]);
+    expect(
+      context.sql((database) =>
+        database.prepare("SELECT action FROM notification_action_tokens").all(),
+      ),
+    ).toEqual([]);
   });
 
   it("[IOS-4] REVERSE: sends nothing while no iPhone can take the alert, never targets a watch or a revoked phone, and delivers once an iPhone registers", async () => {

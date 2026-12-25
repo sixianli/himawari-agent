@@ -28,7 +28,12 @@ import {
   ScriptedWorkerRunPort,
   testModelEgress,
 } from "@himawari-agent/testing";
+import { ActionUndoService } from "../../apps/agent-service/src/action-undo.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
+import {
+  ownerActionHold,
+  ProductionActionControl,
+} from "../../apps/agent-service/src/production-action-control.ts";
 import {
   type LeftHandOvers,
   leftHandOvers,
@@ -46,6 +51,7 @@ import {
 import type { InboxDeliveryResult } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { threadMessageFilesReader } from "../../apps/agent-service/src/production-message-files.ts";
+import { purchaseRecords } from "../../apps/agent-service/src/production-purchases.ts";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import { ProductionSubthreads } from "../../apps/agent-service/src/production-subthreads.ts";
 import { ProductionThreadTasks } from "../../apps/agent-service/src/production-thread-tasks.ts";
@@ -125,9 +131,16 @@ import {
   MAC_CHROME_STOP_REQUEST,
   NOT_BOOKED,
   NOT_FILLED,
+  NOT_PAID,
   NOT_SENT,
   OWNER_EMAIL,
   OWNER_HAND_OVER_REQUEST,
+  PAID,
+  PAID_ENTRY,
+  PAY_CARD,
+  PAY_CONFIRM,
+  PAY_DECLINE,
+  PAY_REQUEST,
   REBOOK_CARD,
   REBOOK_REQUEST,
   SEARCH_DONE,
@@ -135,6 +148,11 @@ import {
   SEARCH_REQUEST,
   SEARCH_WORD,
   SENT,
+  SHOP_NAME,
+  SHOP_ORDER,
+  SHOP_PURCHASE,
+  SHOP_TOTAL,
+  SHOP_URL,
   SIGNED_IN_FROM_APP,
   SIGNED_IN_HOST,
   SPLIT_ACTIVITY,
@@ -538,6 +556,7 @@ function handOverCalls(owner: string, results: readonly { content?: unknown }[])
   if (owner.startsWith(BOOK_REQUEST)) return bookingCalls(results, BOOK_CARD);
   if (owner.startsWith(REBOOK_REQUEST)) return bookingCalls(results, REBOOK_CARD);
   if (owner.startsWith(FILL_REQUEST)) return fillCalls(results);
+  if (owner.startsWith(PAY_REQUEST)) return payCalls(results);
   if (!owner.startsWith(APP_SIGN_IN_REQUEST)) return [];
   const open = {
     name: BROWSER_TOOL,
@@ -605,6 +624,33 @@ function bookingCalls(
     {
       name: BROWSER_TOOL,
       input: { action: "submit", entries, ref: button, card },
+    },
+  ];
+}
+
+function payCalls(results: readonly { content?: unknown }[]): ScriptedCall[] {
+  const open = { name: BROWSER_TOOL, input: { action: "open", browser: "owner", url: SHOP_URL } };
+  const button = refOf(contentText(results[0]?.content), /^button "?注文を確定する/u);
+  if (!button) return [open];
+  return [
+    open,
+    {
+      name: BROWSER_TOOL,
+      input: {
+        action: "pay",
+        browser: "owner",
+        ref: button,
+        purchase: SHOP_PURCHASE,
+        terms: `${SHOP_URL}terms`,
+      },
+    },
+    {
+      name: BROWSER_TOOL,
+      input: {
+        action: "check_payment",
+        browser: "owner",
+        order: { number: SHOP_ORDER, total: `お支払い ${SHOP_TOTAL}` },
+      },
     },
   ];
 }
@@ -1071,9 +1117,19 @@ export async function startE2eBackend(
   const waiting: LeftHandOvers["waiting"] = async (threadId) =>
     (await left?.waiting(threadId)) ?? [];
   let screens: Pick<OwnerScreenBook, "current"> | undefined;
+  const purchases = purchaseRecords({
+    configuration: { ownerId, agentId },
+    state: {
+      readScopedState: (...scope) => h.repository.readScopedState(...scope),
+      commitStateAndEvents: (commit) => h.repository.commitStateAndEvents(commit),
+    },
+    authority: () => authorityLease as never,
+    clock,
+  });
   const browser = await startE2eBrowser(
     clock,
     { waiting },
+    purchases,
     async (replaced) => {
       if (!waitingCards) throw new Error("WAITING_CARDS_UNAVAILABLE");
       return replaceWaitingCard({ ...waitingCards, cancelRun: stopRun }, replaced);
@@ -1146,6 +1202,29 @@ export async function startE2eBackend(
     browserOwnerOnMac: () => browser.tools.ownerOnMac(),
     browserShownSession: (threadId) => browser.tools.shownSession(threadId),
     mainThread: true,
+    actionControl: ({ repository }) => {
+      const scope = { ownerId, agentId };
+      const ledger = repository.actionLedger();
+      return new ProductionActionControl({
+        scope,
+        ledger,
+        undo: new ActionUndoService({
+          scope,
+          ledger,
+          handlers: new Map(),
+          output: async () => undefined,
+          clock,
+        }),
+        hold: ownerActionHold({
+          state: repository,
+          configuration: scope,
+          authority: () => authorityLease,
+          clock,
+        }),
+        threadTitle: async () => null,
+        clock,
+      });
+    },
     chatAttachments: { images: true },
     chatFiles: ({ repository, protector, admission, stateRoot, now }) =>
       productionChatFiles({
@@ -1392,6 +1471,15 @@ export async function startE2eBackend(
           notBooked: NOT_BOOKED,
           submitBooking: BOOK_SUBMIT,
           keepBooking: BOOK_KEEP,
+          payRequest: PAY_REQUEST,
+          payCard: PAY_CARD,
+          payConfirm: PAY_CONFIRM,
+          payDecline: PAY_DECLINE,
+          paid: PAID,
+          notPaid: NOT_PAID,
+          paidEntry: PAID_ENTRY,
+          shopName: SHOP_NAME,
+          shopTotal: SHOP_TOTAL,
           fillRequest: FILL_REQUEST,
           filled: FILLED,
           notFilled: NOT_FILLED,
@@ -1460,6 +1548,7 @@ export async function startE2eBackend(
             }),
           ),
         });
+      if (route === "GET /orders") return reply(200, { orders: browser.orders() });
       if (route === "GET /files") return reply(200, { written: tools.written() });
       if (route === "GET /health")
         return reply(200, { online: front.online, failures: failures.length });

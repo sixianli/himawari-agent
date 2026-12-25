@@ -594,6 +594,20 @@ export class ActionPolicyService {
       bodyPreview: input.bodyPreview,
       origin: input.origin,
       askedBecause: Object.freeze(askedBecause ?? { kind: "no_rule_allows" as const }),
+      ...(input.purchase
+        ? {
+            purchase: Object.freeze({
+              site: input.purchase.site,
+              page: input.purchase.page,
+              shop: input.purchase.shop,
+              items: Object.freeze(
+                input.purchase.items.map(({ what, quote }) => Object.freeze({ what, quote })),
+              ),
+              total: input.purchase.total,
+              paidWith: input.purchase.paidWith,
+            }),
+          }
+        : {}),
       ...(input.card
         ? {
             card: Object.freeze({
