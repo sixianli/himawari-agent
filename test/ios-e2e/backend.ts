@@ -19,7 +19,11 @@ import {
 import { threadGatewayMessageSchema } from "@himawari-agent/gateway-contracts";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { BrowserThreadFiles } from "@himawari-agent/platform-node";
-import { OWNER_TELL_DONE, OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
+import {
+  OWNER_TELL_DONE,
+  OWNER_TELL_FIRST,
+  TOOL_RESULT_BROWSER_REFUSED_LATELY,
+} from "@himawari-agent/prompt-catalog";
 import type { PiModelBindingPort } from "@himawari-agent/runtime-pi";
 import {
   createReferenceAdapterSet,
@@ -685,9 +689,12 @@ function refusingSiteCalls(
       ? [onMac(moved.task), { name: OWED_UPDATE_TOOL, input: { item: moved.item, status: "done" } }]
       : [];
   const open = { name: BROWSER_TOOL, input: { action: "open", url: REFUSING_PAGE_URL } };
-  const first = contentText(results[0]?.content);
-  return first.includes("Access Denied") ? [open, onMac(owner)] : [open];
+  const refused = contentText(results[0]?.content).includes("Access Denied");
+  return refused || sparedAsRefusedLately(results[0]) ? [open, onMac(owner)] : [open];
 }
+
+const sparedAsRefusedLately = (result: { content?: unknown } | undefined): boolean =>
+  contentText(result?.content).includes(TOOL_RESULT_BROWSER_REFUSED_LATELY.text);
 
 function macChromeCalls(owner: string, results: readonly { content?: unknown }[]): ScriptedCall[] {
   const open = {
@@ -784,7 +791,7 @@ function nextToolCall(context: unknown): ScriptedCall | null {
     return results.some((result) => result.isError) ? null : (mac[results.length] ?? null);
   const moved = macChromeEvent(owner);
   if (moved || owner.startsWith(REFUSING_REQUEST))
-    return results.some((result) => result.isError)
+    return results.some((result) => result.isError && !sparedAsRefusedLately(result))
       ? null
       : (refusingSiteCalls(moved, owner, results)[results.length] ?? null);
   const event = handOverEvent(owner);

@@ -105,6 +105,7 @@ beforeAll(async () => {
     leftHandOvers: { waiting: async () => [], waitingForMac: async () => [] },
     publicKeepMs: 30 * 86_400_000,
     runFinished: async () => false,
+    refusalKeepMs: 6 * 3_600_000,
     acceptsImages: () => false,
     now: () => Date.now(),
     vault: { scope, service },

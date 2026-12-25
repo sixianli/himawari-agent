@@ -59,6 +59,7 @@ function browserTools(options: Partial<ProductionBrowserToolsOptions> = {}) {
     leftHandOvers: { waiting: async () => [], waitingForMac: async () => [] },
     macWaits: { again: async () => undefined },
     publicKeepMs: 30 * 86_400_000,
+    refusalKeepMs: 6 * 3_600_000,
     runFinished: async () => true,
     acceptsImages: () => false,
     now: () => Date.now(),

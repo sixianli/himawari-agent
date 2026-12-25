@@ -246,6 +246,7 @@ export async function startE2eBrowser(
     maxDownloadBytes: 1024 * 1024,
     leftHandOvers: left,
     publicKeepMs: 30 * 86_400_000,
+    refusalKeepMs: 6 * 3_600_000,
     acceptsImages: () => false,
     replaceWaitingCard,
     submissionCheck: { check: cardAgainstPageCheck, minConfidence: 900 },

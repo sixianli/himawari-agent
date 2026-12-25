@@ -2489,6 +2489,11 @@
     "changedIn": "ADR 0392",
     "reason": "ADR 0392 决定 6：手机和模型看同一份状态。以前模型不知道用户屏幕上有没有画面，会说手机上看不到"
   },
+  "tool-result.browser-own-network": {
+    "sha256": "9c70308fd7b7faea47d5b2b094e2b16ad6b198c338830db5163681d5b2225179",
+    "changedIn": "ADR 0392",
+    "reason": "网站拒绝或没回应时，告诉模型用户能用自己设备的网络打开，最近拒绝过的不再白等"
+  },
   "tool-result.browser-owner-came": {
     "sha256": "68709814b3acf64e882d793a9814fe82778f55d8ffc23fa5f306765bf9c63b75",
     "changedIn": "ADR 0392",
@@ -2513,6 +2518,11 @@
     "sha256": "b551ba6a26b7a84aa3a170b25a0b4f55373eef131c09bdb276d772155ca27bc3",
     "changedIn": "ADR 0381 决定 7",
     "reason": "用户点名的网站被拒就换到 Mac；原来写“只是要答案时先联网搜索”，考试里有一次搜不到就停了，没换过去"
+  },
+  "tool-result.browser-refused-lately": {
+    "sha256": "dc03fcb5b7a1ba08714e8e29811e9f07fefd11e1371faffdc55f5e1c0900e44a",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "最近拒绝过、没真去打开的网站，用户点了名就照 ADR 0381 换到 Mac 的 Chrome，和当场被拒一样"
   },
   "tool-result.browser-screenshot-text-only": {
     "sha256": "def9aa2d6934585a7262471cd29031968d659c59995cb5c28e5ab21c5d581173",

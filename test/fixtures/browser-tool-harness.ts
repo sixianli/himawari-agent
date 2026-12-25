@@ -78,6 +78,7 @@ export const PROGRAM = path.join(
 export const CALL_MS = 90_000;
 const RESERVE_MS = 5_000;
 const PUBLIC_KEEP_MS = 30 * 86_400_000;
+const REFUSAL_KEEP_MS = 6 * 3_600_000;
 
 export const NO_CHROMIUM = "NO_CHROMIUM";
 
@@ -370,6 +371,7 @@ export function browserTools(
     macWaits: { again: async () => undefined },
     publicKeepMs: PUBLIC_KEEP_MS,
     runFinished: async () => false,
+    refusalKeepMs: REFUSAL_KEEP_MS,
     acceptsImages: (modelRef) => modelRef === "model-with-images",
     now: () => Date.now(),
     readLocale: async () =>
