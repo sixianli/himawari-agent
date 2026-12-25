@@ -54,6 +54,7 @@ import type {
   ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
+  ModelJobEventStorePort,
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
@@ -889,6 +890,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerTimeZones(): OwnerTimeZoneStorePort {
     return this.durable.ownerTimeZones();
+  }
+
+  modelJobEvents(): ModelJobEventStorePort {
+    return this.durable.modelJobEvents();
   }
 
   modelAvailability(): ModelAvailabilityStorePort {

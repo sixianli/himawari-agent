@@ -29,6 +29,7 @@ import {
   writeServiceDiagnostic,
 } from "@himawari-agent/platform-node";
 import { BROWSER_USE_FILE, buildBrowserUseExport } from "./browser-use-export.js";
+import { buildOwedExport, OWED_EXPORT_FILE } from "./owed-export.js";
 import { buildRunTraceExport, RUN_TRACE_FILE } from "./run-trace-export.js";
 import { lockStoppedTarget } from "./stopped-target-lock.js";
 
@@ -49,11 +50,12 @@ const ACTIONS = [
   "export-chats",
   "export-run-trace",
   "export-browser-use",
+  "export-owed",
   "inspect",
   "import",
 ] as const;
 const WINDOW_ACTIONS: readonly DataAction[] = ["export-run-trace", "export-browser-use"];
-const LIVE_ACTIONS: readonly DataAction[] = ["export-chats", ...WINDOW_ACTIONS];
+const LIVE_ACTIONS: readonly DataAction[] = ["export-chats", "export-owed", ...WINDOW_ACTIONS];
 
 type DataAction = (typeof ACTIONS)[number];
 
@@ -99,6 +101,8 @@ function parse(arguments_: readonly string[]): ParsedData {
   if (flags.has("--live") && !LIVE_ACTIONS.includes(action))
     throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
   if (WINDOW_ACTIONS.includes(action) && (!flags.has("--live") || !values.has("--since")))
+    throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
+  if (action === "export-owed" && !flags.has("--live"))
     throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
   return { action, values, flags };
 }
@@ -303,6 +307,24 @@ export async function runDataCommand(
         return Object.freeze({
           outputSchemaVersion: 1,
           command: "data.export-browser-use",
+          operator,
+          out,
+          counts: result.counts,
+        });
+      }
+      if (action === "export-owed") {
+        const out = values.get("--out");
+        if (!out) throw new Error(DATA_COMMAND_ERROR_CODES.ARGUMENT_INVALID);
+        const result = await buildOwedExport({
+          database,
+          scope,
+          protector,
+          policy: createDataExportTextPolicy(),
+        });
+        await writePortableDirectory(out, new Map([[OWED_EXPORT_FILE, result.file]]));
+        return Object.freeze({
+          outputSchemaVersion: 1,
+          command: "data.export-owed",
           operator,
           out,
           counts: result.counts,

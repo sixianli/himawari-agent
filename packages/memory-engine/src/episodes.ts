@@ -114,6 +114,15 @@ export function localDay(instant: string, zone: OwnerTimeZoneReader): string {
   }).format(new Date(instant));
 }
 
+export function episodeSummaryFrom(answer: string): string {
+  const summary = answer
+    .replace(/^```[a-z]*\s*|\s*```$/giu, "")
+    .trim()
+    .slice(0, MAXIMUM_SUMMARY_CHARACTERS);
+  if (summary.length === 0) throw new Error("MEMORY_EPISODE_SUMMARY_EMPTY");
+  return summary;
+}
+
 export function episodeSummaryPrompt(segment: EpisodeSegment): string {
   let budget = MAXIMUM_TRANSCRIPT_CHARACTERS;
   const lines: { role: string; text: string; at: string }[] = [];
@@ -335,11 +344,9 @@ export class MemoryEpisodeService {
     const summary =
       segment.lines.length === 0
         ? UNSUMMARIZED
-        : (await generate(episodeSummaryPrompt(segment), segment.dataClassification))
-            .replace(/^```[a-z]*\s*|\s*```$/giu, "")
-            .trim()
-            .slice(0, MAXIMUM_SUMMARY_CHARACTERS);
-    if (summary.length === 0) throw new Error("MEMORY_EPISODE_SUMMARY_EMPTY");
+        : episodeSummaryFrom(
+            await generate(episodeSummaryPrompt(segment), segment.dataClassification),
+          );
     return this.#record({
       ownerId: segment.ownerId,
       agentId: segment.agentId,

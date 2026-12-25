@@ -111,12 +111,15 @@ export interface ModelUsageRecording {
   readonly onFailure: (error: unknown) => void;
 }
 
+export const AGAIN_ON_MAIN_MODEL = ":main-model";
+
 export interface ProductionModelComposition {
   readonly model: ModelPort;
   generateTitle?(
     request: AuxiliaryTextRequest,
     prompt: string,
     admission: TrustedModelAdmissionGate,
+    again?: boolean,
   ): Promise<string>;
   generateText?(
     request: AuxiliaryTextRequest,
@@ -671,10 +674,11 @@ export function createProductionModelComposition(
       request: AuxiliaryTextRequest,
       prompt: string,
       gate: TrustedModelAdmissionGate,
+      again = false,
     ) =>
       generateText(request, prompt, gate, {
         purpose: "thread-title",
-        invocationId: `thread-title:${request.runId}`,
+        invocationId: `thread-title:${request.runId}${again ? AGAIN_ON_MAIN_MODEL : ""}`,
         maxOutputTokens: 128,
         disableThinking: true,
         reasoningOutputTokens: 1024,
