@@ -92,9 +92,10 @@ describe("要占 Mac 的定时工作不能压在白天（I-261205-eiit 第 3 次
     expect(started.map(([name]) => name)).toEqual([
       "main-iphone.yml",
       "mac-release.yml",
-      "apple.yml",
+      "main-iphone.yml",
     ]);
     expect(started[0][1]).toEqual({ nightly: "true" });
+    expect(started[2][1]).toEqual({ audit: "true" });
   });
   it("生产机带的参数，那些工作流都认得，而且认得出这是每晚那次", () => {
     for (const [name, inputs] of started) {
