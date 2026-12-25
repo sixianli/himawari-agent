@@ -1,7 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
+decision_status: accepted
+approved_version: "332f8bbb9ec9"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrE5TKqeDKchcTanXTskbBbX"
+approved_at: "2026-12-25T05:04:29Z"
+approved_choice: "同意，照方案改"
 implementation: not_started
 supersedes: ""
 superseded_by: ""
