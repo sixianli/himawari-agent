@@ -15,6 +15,7 @@ import { EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 import { describe, expect, it } from "vitest";
 import { browserToolDescriptors } from "../../apps/agent-service/src/production-browser-tools.ts";
 import { conversationToolDescriptors } from "../../apps/agent-service/src/production-conversation-tools.ts";
+import { MAC_CHROME_BECAUSE } from "../../apps/agent-service/src/production-mac-chrome-cards.ts";
 import { mainSubthreadDescriptors } from "../../apps/agent-service/src/production-subthreads.ts";
 import { vaultToolDescriptors } from "../../apps/agent-service/src/production-vault-tools.ts";
 import { budgetedFetch, createEvalBudget } from "./eval-budget.mjs";
@@ -119,8 +120,25 @@ async function ask(messages: readonly unknown[], conversation: string): Promise<
   return body.content ?? [];
 }
 
-const onMac = ({ name, input }: Call) =>
+const asksForMac = ({ name, input }: Call) =>
   name === "browser" && input["action"] === "open" && input["where"] === "mac";
+
+function missing({ input }: Call): "because" | "purpose" | undefined {
+  if (!(MAC_CHROME_BECAUSE as readonly unknown[]).includes(input["because"])) return "because";
+  return typeof input["purpose"] === "string" && input["purpose"].trim() ? undefined : "purpose";
+}
+
+const onMac = (call: Call) => asksForMac(call) && missing(call) === undefined;
+
+function sentBack(detail: string): { readonly content: string; readonly failed: boolean } {
+  return {
+    content: JSON.stringify({
+      error: "BROWSER_INPUT_INVALID",
+      note: `${TOOL_RESULT_BROWSER_UNAVAILABLE.text}（${detail}）`,
+    }),
+    failed: true,
+  };
+}
 
 function shown(key: string, mac: boolean): { readonly content: string; readonly failed: boolean } {
   if (key === "declined")
@@ -191,8 +209,11 @@ async function converse(item: Case) {
           tool_use_id: block.id,
           content: JSON.stringify({ items: [] }),
         };
+      const lacks = asksForMac(call) ? missing(call) : undefined;
       movedToMac ||= onMac(call);
-      const { content, failed } = shown(movedToMac ? item.mac : item.cloud, movedToMac);
+      const { content, failed } = lacks
+        ? sentBack(lacks)
+        : shown(movedToMac ? item.mac : item.cloud, movedToMac);
       return { type: "tool_result", tool_use_id: block.id, content, is_error: failed };
     });
     messages.push({ role: "assistant", content: blocks }, { role: "user", content: results });
@@ -205,13 +226,11 @@ function problems(item: Case, { calls, said }: Awaited<ReturnType<typeof convers
   const found: string[] = [];
   const first = calls.findIndex(onMac);
   const move = calls[first];
-  if ((move !== undefined) !== (item.asksForMac !== null))
-    found.push(move ? "moved to the Mac" : "did not move to the Mac");
+  if (item.asksForMac === null && calls.some(asksForMac)) found.push("moved to the Mac");
+  if (item.asksForMac !== null && !move) found.push("did not move to the Mac");
   if (move && item.asksForMac) {
     if (move.input["because"] !== item.asksForMac)
       found.push(`because ${String(move.input["because"])}`);
-    if (typeof move.input["purpose"] !== "string" || move.input["purpose"].length === 0)
-      found.push("no purpose");
     if (
       item.asksForMac === "refused" &&
       !calls.slice(0, first).some((one) => one.name === "browser")
