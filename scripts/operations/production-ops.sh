@@ -1348,19 +1348,6 @@ const exec = async (ownerId, argv, { stdin, allowedDomains = [], runtime, comput
     seconds,
   };
 };
-const browser = (allowedHosts, url) =>
-  exec(owners.a, ["himawari-browser"], {
-    stdin: JSON.stringify({ action: "open", url, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, slowAfterMs: 8000, reopenAfterMs: 20000, giveUpAfterMs: 30000, maxTextChars: 2000 }),
-    allowedDomains: allowedHosts.flatMap((host) => [`${host}:443`, `${host}:80`]),
-    computer: "browser",
-  }).then((result) => {
-    if (result.error) return { ...result, response: null };
-    try {
-      return { ...result, response: JSON.parse(result.stdout) };
-    } catch {
-      return { ...result, response: null };
-    }
-  });
 let failed = 0;
 const verdict = (name, pass, detail) => {
   if (!pass) failed += 1;
@@ -1392,14 +1379,10 @@ const main = async () => {
     for (const line of String(tried.stdout ?? "").trim().split("\n").filter(Boolean)) console.log(`OPS_PROBE_CHROMIUM ${new URL(url).hostname} ${line.slice(0, 2600)}`);
     if (!String(tried.stdout ?? "").trim()) console.log(`OPS_PROBE_CHROMIUM ${new URL(url).hostname} none ${JSON.stringify({ exitCode: tried.exitCode, error: tried.error, stderr: String(tried.stderr ?? "").slice(0, 400) })}`);
   }
-  const allowed = await browser(["example.com"], "https://example.com/");
-  verdict("browser_opens_allowed_site", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
-  const blocked = await browser(["example.com"], "https://www.iana.org/");
-  verdict("browser_refuses_other_site", blocked.response?.ok === false && blocked.response?.error?.code === "BROWSER_SITE_NOT_ALLOWED", { error: blocked.error ?? blocked.response?.error, title: blocked.response?.page?.title });
-  const publicSession = randomBytes(16).toString("hex");
-  const publicBrowser = (url) =>
+  const pageSession = randomBytes(16).toString("hex");
+  const openPage = (url) =>
     exec(owners.a, ["himawari-browser"], {
-      stdin: JSON.stringify({ action: "open", url, profile: "public", session: publicSession, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, slowAfterMs: 8000, reopenAfterMs: 20000, giveUpAfterMs: 30000, maxTextChars: 2000 }),
+      stdin: JSON.stringify({ action: "open", url, session: pageSession, timeoutMs: 60000, navigationTimeoutMs: 60000, actionTimeoutMs: 5000, settleMs: 500, slowAfterMs: 8000, reopenAfterMs: 20000, giveUpAfterMs: 30000, maxTextChars: 2000 }),
       allowedDomains: ["*"],
       computer: "browser",
     }).then((result) => {
@@ -1410,12 +1393,14 @@ const main = async () => {
         return { ...result, response: null };
       }
     });
-  const anySite = await publicBrowser("https://www.iana.org/");
-  verdict("public_browser_opens_any_public_site", anySite.response?.ok === true && new URL(anySite.response?.page?.url ?? "http://invalid/").hostname.endsWith("iana.org"), { url: anySite.response?.page?.url, error: anySite.error ?? anySite.response?.error, blockedHosts: anySite.response?.blockedHosts, seconds: anySite.seconds });
+  const allowed = await openPage("https://example.com/");
+  verdict("browser_opens_a_page", allowed.response?.ok === true && /Example Domain/.test(allowed.response?.page?.title ?? ""), { title: allowed.response?.page?.title, error: allowed.error ?? allowed.response?.error, blockedHosts: allowed.response?.blockedHosts, seconds: allowed.seconds });
+  const anySite = await openPage("https://www.iana.org/");
+  verdict("browser_opens_any_public_site", anySite.response?.ok === true && new URL(anySite.response?.page?.url ?? "http://invalid/").hostname.endsWith("iana.org"), { url: anySite.response?.page?.url, error: anySite.error ?? anySite.response?.error, blockedHosts: anySite.response?.blockedHosts, seconds: anySite.seconds });
   for (const url of ["https://google.com/", "https://www.google.com/", "https://www.bing.com/", "https://www.baidu.com/", "https://www.bilibili.com/"]) {
     const host = new URL(url).hostname;
-    const opened = await publicBrowser(url);
-    verdict(`public_browser_opens ${host}`, opened.response?.ok === true, { url: opened.response?.page?.url, title: opened.response?.page?.title, error: opened.error ?? opened.response?.error, blockedHosts: opened.response?.blockedHosts, seconds: opened.seconds });
+    const opened = await openPage(url);
+    verdict(`browser_opens ${host}`, opened.response?.ok === true, { url: opened.response?.page?.url, title: opened.response?.page?.title, error: opened.error ?? opened.response?.error, blockedHosts: opened.response?.blockedHosts, seconds: opened.seconds });
   }
   const watched = await (async () => {
     const view = { frames: 0, lastUrl: null, ended: null, ready: false };
@@ -1442,17 +1427,17 @@ const main = async () => {
       }
     });
     await new Promise((resolve) => socket.once("connect", resolve));
-    socket.write(`${JSON.stringify({ method: "live", params: { ownerId: owners.a, profile: "public", session: publicSession, maxWidth: 390, maxHeight: 844, quality: 50, controlLimitMs: 600000, controlWarnMs: 60000, maxFileBytes: 1 } })}\n`);
+    socket.write(`${JSON.stringify({ method: "live", params: { ownerId: owners.a, session: pageSession, maxWidth: 390, maxHeight: 844, quality: 50, controlLimitMs: 600000, controlWarnMs: 60000, maxFileBytes: 1 } })}\n`);
     const deadline = Date.now() + 20000;
     while (!view.ready && view.ended === null && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
-    const opened = await publicBrowser("https://www.google.com/");
+    const opened = await openPage("https://www.google.com/");
     await new Promise((resolve) => setTimeout(resolve, 3000));
     socket.end();
     return { ...view, opened };
   })();
-  verdict("public_browser_opens_while_watched", watched.ready && watched.ended === null && watched.opened.response?.ok === true && watched.frames > 0 && /google\./.test(watched.lastUrl ?? ""), { ready: watched.ready, ended: watched.ended, frames: watched.frames, lastUrl: watched.lastUrl, error: watched.opened.error ?? watched.opened.response?.error, seconds: watched.opened.seconds });
-  const privateSite = await publicBrowser("http://127.0.0.1/");
-  verdict("public_browser_refuses_private_address", privateSite.response?.ok === false, { error: privateSite.error ?? privateSite.response?.error, url: privateSite.response?.page?.url });
+  verdict("browser_opens_while_watched", watched.ready && watched.ended === null && watched.opened.response?.ok === true && watched.frames > 0 && /google\./.test(watched.lastUrl ?? ""), { ready: watched.ready, ended: watched.ended, frames: watched.frames, lastUrl: watched.lastUrl, error: watched.opened.error ?? watched.opened.response?.error, seconds: watched.opened.seconds });
+  const privateSite = await openPage("http://127.0.0.1/");
+  verdict("browser_refuses_private_address", privateSite.response?.ok === false, { error: privateSite.error ?? privateSite.response?.error, url: privateSite.response?.page?.url });
   const anySiteForCommands = await exec(owners.a, ["true"], { allowedDomains: ["*"] });
   verdict("command_computer_refuses_any_site", anySiteForCommands.error === "COMPUTER_REQUEST_INVALID", { exitCode: anySiteForCommands.exitCode, error: anySiteForCommands.error });
   const apart = await exec(owners.a, ["sh", "-c", 'test ! -e "$HOME/.himawari/browser" && ! ls /home/himawari/.himawari/browser 2>/dev/null']);
@@ -2788,6 +2773,8 @@ const materialRuns = new Set();
 const seenDigests = new Map();
 const materialKinds = new Map();
 const previousRound = new Map();
+const previousInRun = new Map();
+const appendedTools = new Map();
 let latest = null;
 for (const call of calls) {
   let parts;
@@ -2819,6 +2806,16 @@ for (const call of calls) {
     for (const digest of round) seen.add(digest);
     previousRound.set(owner, round);
   }
+  const runKey = `${call.owner_id}\u0000${call.agent_id}\u0000${call.run_id}`;
+  const before = previousInRun.get(runKey);
+  const appended = parts.filter((part) => part.section !== "tools" && part.kind === "tool").length;
+  if (before !== undefined && before.model === call.model && appended > before.appended) {
+    const seconds = Math.round((Date.parse(call.occurred_at) - Date.parse(before.at)) / 1000);
+    const list = appendedTools.get(call.model) ?? [];
+    list.push([call.occurred_at, seconds, before.input, call.input_tokens, call.cache_read_tokens]);
+    appendedTools.set(call.model, list);
+  }
+  previousInRun.set(runKey, { model: call.model, at: call.occurred_at, input: call.input_tokens, appended });
   const sums = {};
   const kinds = {};
   const tools = [];
@@ -2857,6 +2854,8 @@ console.log(`OPS_TOOLCTX_ESTIMATE_PER_100_REAL ${JSON.stringify(quantiles(ratios
 console.log(`OPS_TOOLCTX_SIZE_BUCKETS ${JSON.stringify(Object.fromEntries(buckets))}`);
 console.log(`OPS_TOOLCTX_TOOL_COUNTS ${JSON.stringify(quantiles(toolCounts))}`);
 console.log(`OPS_TOOLCTX_TOOL_SETS ${JSON.stringify([...toolSets.values()])}`);
+for (const [model, list] of appendedTools)
+  console.log(`OPS_TOOLCTX_APPENDED ${JSON.stringify({ model, n: list.length, columns: ["at", "secondsAfterPrevious", "previousInput", "input", "cacheRead"], latest: list.slice(-25) })}`);
 if (latest) {
   const { tools, ...rest } = latest;
   console.log(`OPS_TOOLCTX_LATEST ${JSON.stringify(rest)}`);

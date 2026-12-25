@@ -50,6 +50,7 @@ export interface UserComputerConfig {
   };
   readonly idle: {
     readonly stopAfterMs: number;
+    readonly browserStopAfterMs: number;
     readonly checkIntervalMs: number;
     readonly staleAfterMs: number;
     readonly draftAbandonAfterMs: number;
@@ -199,6 +200,7 @@ export function parseUserComputerConfig(input: unknown): UserComputerConfig {
   ]);
   const idle = record(root["idle"], "idle", [
     "stopAfterMs",
+    "browserStopAfterMs",
     "checkIntervalMs",
     "staleAfterMs",
     "draftAbandonAfterMs",
@@ -256,6 +258,7 @@ export function parseUserComputerConfig(input: unknown): UserComputerConfig {
     }),
     idle: Object.freeze({
       stopAfterMs: positive(idle["stopAfterMs"], "idle.stopAfterMs"),
+      browserStopAfterMs: positive(idle["browserStopAfterMs"], "idle.browserStopAfterMs"),
       checkIntervalMs: positive(idle["checkIntervalMs"], "idle.checkIntervalMs"),
       staleAfterMs: positive(idle["staleAfterMs"], "idle.staleAfterMs"),
       draftAbandonAfterMs: positive(idle["draftAbandonAfterMs"], "idle.draftAbandonAfterMs"),

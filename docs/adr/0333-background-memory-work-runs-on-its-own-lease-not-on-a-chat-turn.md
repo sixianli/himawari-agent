@@ -23,6 +23,7 @@ verified_at: "f02b01194e615a77c1cdf5a8044a26edaea17193"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -62,6 +63,19 @@ verified_at: "f02b01194e615a77c1cdf5a8044a26edaea17193"
 4. **上线换进程。** 收到停止时不再认领新工作，手上这份在停服等待时间内做完就交，做不完就留着；新进程启动后，认领到期的工作自动接着做。模型已经回了内容的，用存下的输出接着落库（现有 `output_ref`），不重新调用；这种被打断的那次不算花钱的尝试。
 5. **删掉过时的部分。** 轮次里起动级联、做梦、片段总结和为它们等准入的那段（`production-titled-runtime.ts` 里的 `memoryAdmission`），级联的 10 分钟冷却，后台记忆工作挂在这一轮账户上的路径。标题仍随这一轮生成，不在本 ADR 范围。
 6. **门槛。** 用真实 SQLite 和真实准入的集成测试：一轮对话结束后还有 3 条待做级联，全部做完（旧代码上第二条以 `PORT_CONFLICT` 失败，用这次的生产时序复现）；做到一半停掉服务、换一个进程，接着做完，花钱次数不涨；反向：认领过期的旧进程再申请模型调用被拒。另在 `npm run check` 加一步：后台记忆工作的源码不许再用这一轮的准入（`admission(request)`）。事故 I-261214-dt9k 以这道门槛关闭。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/memory-cascade.test.ts`「[I-261214-dt9k] follows every cascade still pending after the turn that asked for it has ended, each charged to its own claimed batch」；`npm run check:background-memory-budget` | |
+| 2 | 已做 | `apps/agent-service/test/production-titled-runtime.unit.test.ts`「wakes background memory work even when the Run throws」；`test/integration/memory-dream.test.ts`「dreams once a night, again only when enough new owner messages piled up, and not while memory is paused」 | |
+| 3 | 已做 | `test/integration/memory-cascade.test.ts`「keeps a cascade pending through refused model calls without counting them, and follows it once the model answers」；`test/integration/memory-cascade.test.ts`「skips a cascade only after three tries the model was paid for」 | |
+| 4 | 已做 | `test/integration/memory-cascade.test.ts`「[I-261214-dt9k] finishes a cascade a stopped service left running without counting the interruption, and the old holder can no longer spend on it」 | |
+| 5 | 已做 | 不再出现「memoryAdmission」 | |
+| 6 | 已做 | `test/integration/memory-cascade.test.ts`「[I-261214-dt9k] follows every cascade still pending after the turn that asked for it has ended, each charged to its own claimed batch」；`test/tooling/background-memory-budget.test.mjs`「[I-261214-dt9k] 拦下 cascade:17 那种写法：级联借那一轮对话的预算、对话一结束就被拒」 | |
 
 <a id="delivery-order"></a>
 

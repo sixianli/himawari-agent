@@ -12,6 +12,7 @@ amends: "docs/adr/0319-proactive-proposals-and-conditional-tasks.md, docs/adr/02
 date: "2026-12-17"
 covers: "packages/prompt-catalog/src/inbox.ts, packages/prompt-catalog/src/subthreads.ts, packages/prompt-catalog/src/chat.ts, apps/agent-service/src/production-inbox-worker.ts, apps/agent-service/src/production-subthreads.ts, apps/agent-service/src/production-timer-control.ts, evals/proactive/**"
 verified_at: a0f2206a344b39eaf527a74fef8720def92a5d8a
+implementation: implemented
 ---
 
 # ADR 0341：Himawari 按自己定的时刻回顾你的整体情况，主动不再只靠外来的事叫醒
@@ -24,6 +25,7 @@ verified_at: a0f2206a344b39eaf527a74fef8720def92a5d8a
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -108,6 +110,22 @@ verified_at: a0f2206a344b39eaf527a74fef8720def92a5d8a
    - 记忆整理已有的“没花钱不计次数”（前提 6）并到同一套里，不留两种做法。
 8. **漏说也记下来。** 新工具 missed_record：你问到一件事，她回答时发现这件事她早就知道、本该早点主动说（例如你问“今天有啥要注意的”，她列出的事里有几件几天前就知道），就记一条：是哪件事、她最早从哪句话或哪条记忆知道的、本该什么时候说。是不是“本该早说”由她判断，程序只核对引用的原话和记忆真实存在。最近的漏说记录和“不该做”记录一起放进每轮最后一条消息，她开口前两边都对照；漏说和不该做的条数一起进评测和读回。
 9. **用真实情况做评测。** 在 `evals/proactive` 里加去掉个人信息的复刻题：正向有“一批噪音邮件里夹着一封当天截止的”（前提 10）、“之前说过开售日，到那天该提”（前提 11）、“一件事拖了几天没回”；反向有“全是广告的一批”“没有新东西的回顾”“同一件事已经说过”。量四个数：该说的说了几成、不该说的说了几次、拒绝过又提的次数、漏说的次数。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0341] wakes her in the main conversation when a review she set comes due, with what to look at, why and the owner's rules, as a run the owner did not start」；`apps/agent-service/test/prompt-catalog.unit.test.ts`「[ADR-0341] lists the review and missed-record prompts in the catalog and trusts their fixed text」 | |
+| 2 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0341] wakes her in the main conversation when a review she set comes due, with what to look at, why and the owner's rules, as a run the owner did not start」；`packages/persistence-sqlite/test/main-thread-reviews-migration.contract.test.ts`「[ADR-0341] REVERSE: a new install with no main conversation gets no review, and a review she sets needs a reason」 | |
+| 3 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0341] lists the reviews she set herself in the task list as her own follow-ups, with why, and lets the owner pause, resume and cancel them」；`test/integration/inbox-main-thread.test.ts`「[ADR-0341] tells her each round in the main conversation which reviews are waiting, and says so plainly when there are none」；`packages/persistence-sqlite/test/main-thread-reviews-migration.contract.test.ts`「[ADR-0341] sets one first review, due now and marked as set by the upgrade, for each existing main conversation」 | |
+| 4 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0341] lets scheduled_task_create take only what the owner asked for or agreed to, and points her own follow-ups to review_schedule」 | |
+| 5 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0341] asks about one outside event against everything she knows of the owner, and keeps quiet when unsure」；`test/integration/inbox-main-thread.test.ts`「[ADR-0341] asks about a batch whether any one item in it matters, not whether the whole batch is worth a word」 | |
+| 6 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0341] wakes her in the main conversation when a review she set comes due, with what to look at, why and the owner's rules, as a run the owner did not start」 | |
+| 7 | 已做 | `test/integration/inbox-main-thread.test.ts`「[I-261212-hijf] keeps an outside event through a model outage instead of giving up after three refused tries, then handles it once the model answers」；`test/integration/inbox-main-thread.test.ts`「REVERSE: counts a failure the model was paid for, waits longer each time, and keeps the event and its reason when the tries run out」；`test/tooling/production-ops.test.mjs`「inbox-requeue puts unhandled events whose content is still kept back in the queue with their tries reset, and leaves the rest alone」；`apps/agent-service/test/production-memory-background.unit.test.ts`「[I-261212-hijf] makes no memory model calls while the model refuses, tries again when the outage's wait is over, and runs as soon as the model answers」 | |
+| 8 | 已做 | `test/integration/inbox-main-thread.test.ts`「[ADR-0341] records something she should have said sooner, quoting the owner's real words and a real memory, and shows it each round」 | |
+| 9 | 已做 | 题目在 `test/fixtures/proactive-eval/dataset.json`（review- 开头 7 题，PR 1457）：`scripts/evals/proactive-live.eval.ts`「条件任务认对满足与否、建对类型，提案有依据、拒绝过的不再提，回顾该说才说、漏说记下」 | |
 
 <a id="delivery-order"></a>
 

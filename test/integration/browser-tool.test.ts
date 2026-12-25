@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import path from "node:path";
+import { createServer, type Server } from "node:http";
 import type { GovernedActionIntent, RuntimeToolInvocation } from "@himawari-agent/application";
 import { createRunId } from "@himawari-agent/domain";
 import { ANY_PUBLIC_SITE } from "@himawari-agent/runtime-sandbox/computers";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   BROWSER_SITE_TARGET,
   browserToolDescriptors,
@@ -14,8 +13,8 @@ import {
   call,
   computer,
   externalContent,
-  home,
   installBrowserToolHarness,
+  ownerSignedInTo,
   pending,
   pendingCount,
   resource,
@@ -28,7 +27,31 @@ import { AGENT_ID, OWNER_ID, RUN_ID } from "../fixtures/sqlite-capability-invoca
 installBrowserToolHarness();
 
 const SITE = "https://unreachable-site.invalid/";
-const KEPT_PROFILE = () => path.join(home, ".himawari/browser/public-kept");
+const MEMBERS = "http://members.invalid/";
+const CLUB = "http://club.invalid/";
+
+let pageServer: Server;
+let asked = 0;
+
+beforeAll(async () => {
+  pageServer = createServer((_request, response) => {
+    asked += 1;
+    response.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "set-cookie": "member=yes; Max-Age=3600; Path=/",
+    });
+    response.end("<!doctype html><title>Members</title><p>Hello member</p>");
+  });
+  await new Promise<void>((resolve) => pageServer.listen(0, "127.0.0.1", resolve));
+  const address = pageServer.address();
+  computer.pageProxy = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
+}, CALL_MS);
+
+afterAll(async () => {
+  computer.pageProxy = null;
+  pageServer.closeAllConnections();
+  await new Promise<void>((resolve) => pageServer.close(() => resolve()));
+}, CALL_MS);
 
 function sessionOf(threadId: string): string {
   return createHash("sha256").update(threadId).digest("hex").slice(0, 32);
@@ -38,37 +61,61 @@ function inThread(invocation: RuntimeToolInvocation, threadId: string): RuntimeT
   return { ...invocation, context: { ...invocation.context, threadId } as never };
 }
 
+const properties = (descriptor: unknown) =>
+  (descriptor as { parameters: { properties: Record<string, unknown> } }).parameters.properties;
+
 async function openPublicly(invocation: RuntimeToolInvocation) {
   await use(invocation).catch((error: unknown) => {
     if (error instanceof Stopped) throw error;
   });
   const sent = computer.calls.at(-1);
   return JSON.parse(new TextDecoder().decode(sent?.stdin)) as {
-    profile?: string;
     session: string;
   };
 }
 
 describe("browser tool in the owner's own computer", () => {
   it(
-    "asks the owner before the first visit to a site and opens nothing when the owner says no",
+    "[ADR-0392] opens a site nobody signed in to without asking, asks before it uses one the owner is signed in to, and reads nothing there when the owner says no",
     async () => {
-      const before = computer.calls.length;
-      await expect(
-        use(call("call:denied", { action: "open", browser: "owner", url: "https://example.org/" })),
-      ).rejects.toBeInstanceOf(Stopped);
+      const opened = await use(call("call:member-new", { action: "open", url: MEMBERS }));
+      expect((opened.value as { text: string }).text).toContain("Hello member");
+      expect(await pendingCount()).toBe(0);
+      await use(call("call:club-new", { action: "open", url: CLUB }));
+      await ownerSignedInTo("members.invalid", "club.invalid");
+      const opening = call("call:member", { action: "open", url: MEMBERS });
+      const before = asked;
+      await expect(use(opening)).rejects.toBeInstanceOf(Stopped);
       const approval = await pending();
-      expect(approval.display).toMatchObject({ displayTitle: "用浏览器访问 example.org" });
+      expect(approval.display).toMatchObject({
+        displayTitle: "用你登录着的 members.invalid",
+      });
       expect(
         (approval.intentSnapshot as GovernedActionIntent).targets.filter(
           ({ type }) => type === BROWSER_SITE_TARGET,
         ),
-      ).toEqual([{ type: BROWSER_SITE_TARGET, ref: "example.org" }]);
+      ).toEqual([{ type: BROWSER_SITE_TARGET, ref: "members.invalid" }]);
       await respond(approval, "denied");
+      await expect(use(opening)).rejects.toBeInstanceOf(Stopped);
+      expect(asked).toBe(before);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "[ADR-0392] asks once per site for a whole task, and again for another site",
+    async () => {
+      const opening = call("call:member-yes", { action: "open", url: MEMBERS });
+      await expect(use(opening)).rejects.toBeInstanceOf(Stopped);
+      await respond(await pending(), "approved");
+      expect(((await use(opening)).value as { text: string }).text).toContain("Hello member");
+      const read = await use(call("call:member-read", { action: "read" }));
+      expect((read.value as { text: string }).text).toContain("Hello member");
+      await use(call("call:elsewhere", { action: "open", url: "http://elsewhere.invalid/" }));
       await expect(
-        use(call("call:denied", { action: "open", browser: "owner", url: "https://example.org/" })),
-      ).rejects.toBeInstanceOf(Stopped);
-      expect(computer.calls.length).toBe(before);
+        use(call("call:member-again", { action: "open", url: MEMBERS })),
+      ).resolves.toBeDefined();
+      expect(await pendingCount()).toBe(0);
     },
     CALL_MS,
   );
@@ -92,12 +139,12 @@ describe("browser tool in the owner's own computer", () => {
       });
       try {
         await expect(
-          use(
-            call("call:english", { action: "open", browser: "owner", url: "https://example.net/" }),
-          ),
+          use(call("call:english", { action: "open", url: CLUB })),
         ).rejects.toBeInstanceOf(Stopped);
         const approval = await pending();
-        expect(approval.display).toMatchObject({ displayTitle: "Use the browser on example.net" });
+        expect(approval.display).toMatchObject({
+          displayTitle: "Use club.invalid, where you are signed in",
+        });
         await respond(approval, "denied");
       } finally {
         const latest = await preferences.read({ ownerId: OWNER_ID, agentId: AGENT_ID });
@@ -131,7 +178,6 @@ describe("browser tool in the owner's own computer", () => {
           .subarray(1, 4)
           .toString(),
       ).toBe("PNG");
-      expect(computer.calls.at(-1)?.allowedDomains).toEqual([]);
       const blind = await use(call("call:shot-text", { action: "screenshot" }));
       expect(blind.images).toBeUndefined();
       expect(blind.value).toMatchObject({ note: expect.stringContaining("read") });
@@ -163,19 +209,11 @@ describe("browser tool in the owner's own computer", () => {
     const before = computer.calls.length;
     for (const args of [
       { action: "open", url: "file:///etc/passwd" },
-      { action: "open", url: "https://example.com/", hosts: ["not a host"] },
-      { action: "open", browser: "owner", url: "https://example.com/", hosts: ["*"] },
       { action: "click" },
       { action: "read", url: "https://example.com/" },
       { action: "delete" },
-      { action: "open", browser: "guest", url: "https://example.com/" },
-      {
-        action: "sign_in",
-        browser: "public",
-        item: "item-1",
-        fields: { password: "e1" },
-        purpose: "登录",
-      },
+      { action: "open", where: "phone", url: "https://example.com/" },
+      { action: "read", where: "mac" },
     ])
       await expect(use(call(`call:invalid:${JSON.stringify(args)}`, args))).rejects.toMatchObject({
         code: "BROWSER_INPUT_INVALID",
@@ -184,7 +222,7 @@ describe("browser tool in the owner's own computer", () => {
   });
 
   it(
-    "[ADR-0350] opens a site in the no-login public browser without asking the owner, lets it reach every public site, and keeps what it holds when the computer turns off",
+    "[ADR-0392] is one browser for every conversation, reaches every public site, and still takes the arguments an older conversation knows",
     async () => {
       await externalContent.mark(createRunId(RUN_ID), "browser_page");
       const before = computer.calls.length;
@@ -192,47 +230,29 @@ describe("browser tool in the owner's own computer", () => {
         computer.calls
           .slice(before)
           .filter(({ stdin }) => JSON.parse(new TextDecoder().decode(stdin)).action === "open");
-      const first = await openPublicly(call("call:public-open", { action: "open", url: SITE }));
+      const old = { action: "open", browser: "owner", hosts: ["*"], url: SITE };
+      const first = await openPublicly(call("call:one-open", old));
       const other = await openPublicly(
-        inThread(call("call:public-other", { action: "open", url: SITE }), "thread-other-task"),
+        inThread(call("call:one-other", { action: "open", url: SITE }), "thread-other-task"),
       );
       expect(await pendingCount()).toBe(0);
       expect(opened().map(({ allowedDomains }) => allowedDomains)).toEqual([
         [ANY_PUBLIC_SITE],
         [ANY_PUBLIC_SITE],
       ]);
-      expect(first).toMatchObject({
-        profile: "public",
-        session: sessionOf("thread-capability-invocation"),
-      });
-      expect(other).toMatchObject({ profile: "public", session: sessionOf("thread-other-task") });
-      expect(existsSync(KEPT_PROFILE())).toBe(true);
-      await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
-      expect(existsSync(KEPT_PROFILE())).toBe(true);
+      expect(first).toMatchObject({ session: sessionOf("thread-capability-invocation") });
+      expect(first).not.toHaveProperty("profile");
+      expect(other).toMatchObject({ session: sessionOf("thread-other-task") });
     },
     CALL_MS * 2,
   );
 
-  it(
-    "still asks before the owner's own browser, which carries the owner's sign-ins, opens a new site",
-    async () => {
-      await expect(
-        use(call("call:owner-open", { action: "open", browser: "owner", url: SITE })),
-      ).rejects.toBeInstanceOf(Stopped);
-      const approval = await pending();
-      expect(approval.display).toMatchObject({
-        displayTitle: "用浏览器访问 unreachable-site.invalid",
-      });
-      await respond(approval, "denied");
-    },
-    CALL_MS,
-  );
-
-  it("tells the model to read pages with web_fetch first, because every new site here waits for the owner to approve and a background task would stall", () => {
+  it("tells the model to read pages with web_fetch first, because a background task that needs a signed-in site would stall until the owner answers", () => {
     const description = browserToolDescriptors().find(({ name }) => name === "browser");
     const text = description && "description" in description ? description.description : "";
     expect(text).toContain("只是查资料、读网页文字时先用 web_fetch");
     expect(text).toContain("web_fetch 读不到");
+    expect(text).toContain("能不用登录就办成的就不用登录着的网站");
   });
 
   it("tells the model the browser runs in the user's cloud computer, where sites the user signed in to on the phone or Mac are not signed in (ADR 0330)", () => {
@@ -241,22 +261,22 @@ describe("browser tool in the owner's own computer", () => {
     expect(text).toContain("不是用户的 iPhone 或 Mac");
     expect(text).toContain("这里都没有登录");
     expect(text).not.toContain("用户自己的电脑");
-    expect(JSON.stringify(descriptor)).toContain("owner 是云端电脑里专给用户用的浏览器");
+    expect(text).toContain("只有一个浏览器，用户和你共用");
+    expect(Object.keys(properties(descriptor))).not.toContain("browser");
+    expect(Object.keys(properties(descriptor))).not.toContain("hosts");
   });
 
-  it("[ADR-0383] tells the model the public browser opens every public site, asks with one full card only before steps with consequences, and hands a captcha over instead of passing it", () => {
+  it("[ADR-0383] tells the model the browser opens every public site, asks with one full card only before steps with consequences, and hands a captcha over instead of passing it", () => {
     const descriptor = browserToolDescriptors().find(({ name }) => name === "browser");
     const text = descriptor && "description" in descriptor ? descriptor.description : "";
-    const whole = JSON.stringify(descriptor);
     expect(text).toContain("能打开所有公网网站");
-    expect(text).toContain("没有后果的（搜索、翻页、选日期、关弹窗、播放）直接做");
+    expect(text).toContain("没有后果的操作（搜索、翻页、选日期、关弹窗、播放）都直接做");
     expect(text).toContain("用户点一次同意，就把 entries 填好、按 ref 指的按钮提交，中间不再问");
     expect(text).toContain("最后付款、单独注册账号、单独接受服务条款由用户自己做");
     expect(text).toContain("一张表有好几格时用 fill 一次填完");
     expect(text).not.toContain("点按钮、输入、按键时系统会先请用户同意");
-    expect(text).toContain("公开浏览器碰到验证码");
+    expect(text).toContain("人机验证不要自己去过");
     expect(text).toContain("web_search");
-    expect(whole).toContain("只用于 owner：open 时一起打开的其他网址主机名");
   });
 
   it("[ADR-0330] tells the model hand_over can name the block the owner has to handle, so the phone zooms there", () => {
@@ -280,7 +300,7 @@ describe("browser tool in the owner's own computer", () => {
 
   it("[I-261222-2kpb] tells the model the phone shows the browser even when a page would not open", () => {
     const whole = JSON.stringify(browserToolDescriptors());
-    expect(whole).toContain("用户在手机上的 Himawari 里都能看到实时画面");
+    expect(whole).toContain("用户在手机上的 Himawari 里能看到这个浏览器的实时画面");
     expect(whole).toContain("包括网页没打开、打开失败时，不要说用户在手机上看不到它");
   });
 

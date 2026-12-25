@@ -167,9 +167,7 @@ function fakeComputers(directory, { leak = false, browserDataInMain = false } = 
     if (argv[0] === "himawari-browser" && computer === "browser") {
       const request = JSON.parse(Buffer.from(stdin, "base64").toString("utf8"));
       const host = new URL(request.url).host;
-      const permitted =
-        allowedDomains.includes(`${host}:443`) ||
-        (allowedDomains.includes("*") && request.profile === "public" && host !== "127.0.0.1");
+      const permitted = allowedDomains.includes("*") && host !== "127.0.0.1";
       return reply({
         stdout: JSON.stringify(
           permitted
@@ -1308,6 +1306,49 @@ db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', 'run:d
       expect(refused.status, wrong).toBe(64);
       expect(refused.stderr, wrong).toContain("OPS_REFUSED TOOLCTX_SINCE_INVALID");
     }
+  });
+
+  it("tool-context lists, per model, how much cache was left right after a tool was appended mid-round", () => {
+    const directory = temporary();
+    const database = path.join(directory, "product.sqlite");
+    const seeded = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "-e",
+        `const { DatabaseSync } = require("node:sqlite");
+const db = new DatabaseSync(process.argv[1]);
+db.exec("CREATE TABLE model_usage_observations (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, purpose TEXT, model TEXT, input_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
+db.exec("CREATE TABLE model_request_parts (owner_id TEXT, agent_id TEXT, run_id TEXT, invocation_id TEXT, parts TEXT)");
+db.exec("CREATE TABLE tool_call_observations (run_id TEXT, tool_call_id TEXT, tool TEXT, outcome TEXT, occurred_at TEXT)");
+const at = (seconds) => new Date(Date.now() - 60000 + seconds * 1000).toISOString();
+const listed = ["tools", "tool", "web_search", 800, "a"];
+const loaded = ["steps", "tool", "calendar_read", 300, "b"];
+for (const [run, model, read] of [["lost", "deepseek", 8192], ["kept", "claude", 222000], ["none", "gemini", 0]])
+  for (const [step, seconds, input, cached, sent] of [[1, 0, 223000, 222000, [listed]], [2, 20, 223627, read, run === "none" ? [listed] : [listed, loaded]], [3, 30, 224000, 223600, run === "none" ? [listed] : [listed, loaded]]]) {
+    db.prepare("INSERT INTO model_usage_observations VALUES ('owner:a', 'agent:a', ?, ?, 'chat', ?, ?, ?, ?)").run(run, run + step, model, input, cached, at(seconds));
+    db.prepare("INSERT INTO model_request_parts VALUES ('owner:a', 'agent:a', ?, ?, ?)").run(run, run + step, JSON.stringify(sent));
+  }`,
+        database,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(seeded.status, seeded.stderr).toBe(0);
+    const { child } = run("tool-context", directory, {
+      HIMAWARI_OPS_NODE: process.execPath,
+      HIMAWARI_OPS_DATABASE: database,
+    });
+    expect(child.status).toBe(0);
+    const appended = child.stdout
+      .split("\n")
+      .filter((line) => line.startsWith("OPS_TOOLCTX_APPENDED "))
+      .map((line) => JSON.parse(line.slice("OPS_TOOLCTX_APPENDED ".length)));
+    expect(
+      appended.map(({ model, n, latest }) => [model, n, latest.map((row) => row.slice(1))]),
+    ).toEqual([
+      ["deepseek", 1, [[20, 223000, 223627, 8192]]],
+      ["claude", 1, [[20, 223000, 223627, 222000]]],
+    ]);
   });
 
   it("tool-context sizes each part of main-thread requests and counts tool use per round, without conversation text", () => {
@@ -4116,7 +4157,7 @@ else if (!held[verb]) process.exit(1);
         stateDirectory,
         resources: { memoryBytes: 2147483648, cpus: 2, maxProcesses: 512 },
         disk: { kind: "loop", bytes: 10737418240 },
-        idle: { stopAfterMs: 900000 },
+        idle: { stopAfterMs: 900000, browserStopAfterMs: 259200000 },
       }),
     );
     const { child } = run("computers", directory, {
@@ -4712,10 +4753,9 @@ else if (!held[verb]) process.exit(1);
         "other_user_cannot_see_files",
         "network_closed_without_allowed_sites",
         "proxy_allows_listed_site",
-        "browser_opens_allowed_site",
-        "browser_refuses_other_site",
-        "public_browser_opens_any_public_site",
-        "public_browser_refuses_private_address",
+        "browser_opens_a_page",
+        "browser_opens_any_public_site",
+        "browser_refuses_private_address",
         "command_computer_refuses_any_site",
         "commands_cannot_see_browser_data",
         "browser_computer_runs_only_the_browser",
@@ -4731,8 +4771,8 @@ else if (!held[verb]) process.exit(1);
       );
       expect(
         seen.filter((call) => call.argv[0] === "himawari-browser").map((call) => call.computer),
-      ).toEqual(Array(10).fill("browser"));
-      expect(child.stdout).toContain("OPS_PROBE public_browser_opens_while_watched PASS");
+      ).toEqual(Array(9).fill("browser"));
+      expect(child.stdout).toContain("OPS_PROBE browser_opens_while_watched PASS");
       for (const host of [
         "google.com",
         "www.google.com",
@@ -4740,7 +4780,7 @@ else if (!held[verb]) process.exit(1);
         "www.baidu.com",
         "www.bilibili.com",
       ])
-        expect(child.stdout).toContain(`OPS_PROBE public_browser_opens ${host} PASS`);
+        expect(child.stdout).toContain(`OPS_PROBE browser_opens ${host} PASS`);
       for (const host of ["www.google.com", "www.gstatic.com", "www.bing.com"]) {
         expect(child.stdout).toContain(`OPS_PROBE_PROXY_REACH ${host} http=200`);
         expect(child.stdout).toContain(`OPS_PROBE_PROXY_BIG_UPLOAD ${host} http=200`);
@@ -4766,7 +4806,7 @@ else if (!held[verb]) process.exit(1);
         seen
           .filter((call) => call.allowedDomains?.includes("*"))
           .map((call) => [call.argv[0], call.computer]),
-      ).toEqual([...Array(8).fill(["himawari-browser", "browser"]), ["true", undefined]]);
+      ).toEqual([...Array(9).fill(["himawari-browser", "browser"]), ["true", undefined]]);
       expect(
         seen
           .filter((call) => call.argv[0] !== "himawari-browser")
@@ -5281,7 +5321,7 @@ else if (!held[verb]) process.exit(1);
       const request = runInNewContext(`(${params})`, {
         owners: { a: "owner-a" },
         ownerId: "owner-a",
-        publicSession: "a".repeat(32),
+        pageSession: "a".repeat(32),
         session: "a".repeat(32),
         browser: { stepImageQuality: 50 },
         ITS_PICTURE,

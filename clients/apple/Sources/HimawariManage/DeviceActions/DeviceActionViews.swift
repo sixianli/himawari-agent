@@ -50,15 +50,12 @@ struct ApprovalCard: View {
                 HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
             }
             AllowancePicker(approval: approval, days: allowanceDays, selection: $allowFor)
-            HStack(spacing: 8) {
+            AnswerButtons(spacing: 8) {
                 Button(ApprovalWords.decline(approval)) { respond(false, .once) }
                     .buttonStyle(.glass)
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
+            } confirm: {
                 Button(ApprovalWords.confirm(approval)) { respond(true, allowFor) }
                     .prominentButton()
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
             }
             .disabled(busy)
         }
@@ -121,7 +118,7 @@ struct ApprovalRows: View {
 extension BrowserLiveOpening {
     init?(takingOver approval: PendingApproval) {
         guard let handOver = approval.display?.handOver else { return nil }
-        self.init(threadId: approval.intent.threadId, runId: approval.intent.runId, browser: handOver.browser, takeOver: true, spot: handOver.spot, card: approval.id)
+        self.init(threadId: approval.intent.threadId, runId: approval.intent.runId, takeOver: true, spot: handOver.spot, card: approval.id)
     }
 }
 
@@ -156,12 +153,11 @@ struct HandOverCard: View {
                         .buttonSizing(.flexible)
                         .accessibilityIdentifier("handOver.signIn")
                 }
-                HStack(spacing: 10) {
+                AnswerButtons(spacing: 10) {
                     Button(ApprovalWords.decline(approval), action: decline)
                         .buttonStyle(.glass)
-                        .controlSize(.large)
-                        .buttonSizing(.flexible)
                         .accessibilityIdentifier("handOver.decline")
+                } confirm: {
                     Group {
                         if signIn == nil {
                             Button(ApprovalWords.confirm(approval), action: takeOver)
@@ -171,14 +167,37 @@ struct HandOverCard: View {
                                 .buttonStyle(.glass)
                         }
                     }
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
                     .accessibilityIdentifier("handOver.takeOver")
                 }
             }
             .disabled(busy)
         }
         .himawariCard(padding: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18))
+    }
+}
+
+struct AnswerButtons<Decline: View, Confirm: View>: View {
+    let spacing: CGFloat
+    @ViewBuilder let decline: Decline
+    @ViewBuilder let confirm: Confirm
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(spacing: spacing) {
+                    confirm
+                    decline
+                }
+            } else {
+                HStack(spacing: spacing) {
+                    decline
+                    confirm
+                }
+            }
+        }
+        .controlSize(.large)
+        .buttonSizing(.flexible)
     }
 }
 
@@ -473,21 +492,16 @@ public struct ApprovalDetailView: View {
                     if approval.display?.handOver == nil {
                         AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
                     }
-                    HStack(spacing: 8) {
+                    AnswerButtons(spacing: 8) {
                         Button(ApprovalWords.decline(approval)) { decide(false) }
                             .buttonStyle(.glass)
-                            .controlSize(.large)
-                            .buttonSizing(.flexible)
+                    } confirm: {
                         if let opening = BrowserLiveOpening(takingOver: approval) {
                             Button(ApprovalWords.confirm(approval)) { takeOver(opening) }
                                 .prominentButton()
-                                .controlSize(.large)
-                                .buttonSizing(.flexible)
                         } else {
                             Button(ApprovalWords.confirm(approval)) { decide(true) }
                                 .prominentButton()
-                                .controlSize(.large)
-                                .buttonSizing(.flexible)
                         }
                     }
                 }

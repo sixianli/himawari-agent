@@ -152,8 +152,6 @@ export const CART_CARD = {
   also: [],
 };
 export const CART_CLEARED = "清掉了。";
-export const OWNER_HAND_OVER_REQUEST = "请在我自己的浏览器里接手这个网页";
-export const SIGNED_IN_HOST = "hand-over-e2e.invalid";
 export const APP_SIGN_IN_REQUEST = "请用手机帮我登录测试站";
 export { SIGN_IN_SITE as APP_SIGN_IN_SITE } from "../fixtures/sign-in-site.ts";
 export const SIGNED_IN_FROM_APP = "你在手机上填好了，我接着办。页面地址：";
@@ -182,20 +180,18 @@ export function handOverReason(asked: string): string {
 
 export interface HandOverEvent {
   readonly asked: string;
-  readonly browser: string;
   readonly answered: "handed_back" | "declined" | "cleared";
 }
 
 export function handOverEvent(text: string): HandOverEvent | null {
   const asked = /请用户来，是因为：“[^”]*（([^）]*)）”/u.exec(text)?.[1];
-  const browser = /browser 参数是 (\w+)/u.exec(text)?.[1];
-  if (!asked || !browser) return null;
+  if (!asked) return null;
   const answered = text.includes("已经交还给你")
     ? "handed_back"
     : text.includes("清掉了。")
       ? "cleared"
       : "declined";
-  return { asked, browser, answered };
+  return { asked, answered };
 }
 
 export function handOverEventAnswer({ asked, answered }: HandOverEvent, result: string): string {
@@ -221,7 +217,6 @@ export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none", result 
     return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? FILLED : NOT_FILLED}${ANSWER_ENDING}`;
   if (
     text.startsWith(HAND_OVER_REQUEST) ||
-    text.startsWith(OWNER_HAND_OVER_REQUEST) ||
     text.startsWith(CART_REQUEST) ||
     text.startsWith(APP_SIGN_IN_REQUEST)
   )
