@@ -1,0 +1,23 @@
+{
+  "port": 8088,
+  "user": "himawari",
+  "secret": { "ref": "phone-line", "version": "v1" },
+  "endpoint": "PJSIP/{number}@line",
+  "ringSeconds": 40,
+  "sip": {
+    "port": 5060,
+    "expiresSeconds": 300,
+    "retrySeconds": 60,
+    "refusedRetrySeconds": 600,
+    "keepAliveSeconds": 60
+  },
+  "sound": { "firstPort": 10000, "lastPort": 10099 },
+  "host": {
+    "image": "himawari-phone-line",
+    "container": "himawari-phone-line",
+    "service": "himawari-phone-line.service",
+    "configDirectory": "/etc/himawari/phone-line",
+    "memory": "256m",
+    "readySeconds": 30
+  }
+}

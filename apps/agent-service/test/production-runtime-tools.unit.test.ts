@@ -2437,7 +2437,14 @@ it("[ADR-0257] throws instead of reporting a failed check when the run has stopp
 });
 
 it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, settings and skill read tools skip the authorization exit among the built-in tools", () => {
-  const builtin = PRODUCTION_TOOL_ACTION_ROWS.filter(({ family }) => family === "builtin");
+  const phone = PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool.startsWith("phone_call_"));
+  expect(phone.map(({ tool, authorization }) => [tool, authorization])).toEqual([
+    ["phone_call_place", "owner_scope"],
+    ["phone_call_stop", "owner_scope"],
+  ]);
+  const builtin = PRODUCTION_TOOL_ACTION_ROWS.filter(
+    (row) => row.family === "builtin" && !phone.includes(row),
+  );
   expect(
     builtin.filter(({ authorization }) => authorization === "read").map(({ tool }) => tool),
   ).toEqual([
@@ -2479,6 +2486,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "memory_delete",
     "memory_update",
     "missed_record",
+    "online_computer",
     "owed_record",
     "owed_update",
     "plan_item_create",
@@ -2504,7 +2512,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(55);
+  expect(builtin).toHaveLength(56);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
