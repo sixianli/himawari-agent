@@ -81,20 +81,12 @@ async function setup(
         .run(THREAD_ID, ownerId, agentId, now, now);
       database
         .prepare(
-          `INSERT INTO thread_checkpoint_jobs (
-            id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-            policy_version, status, attempt_count, requested_at
-          ) VALUES ('checkpoint-perception', ?, ?, ?, ?, 1, 1, 'memory-policy-v1', 'completed', 1, ?)`,
-        )
-        .run(GENERATION_ID, ownerId, agentId, THREAD_ID, now);
-      database
-        .prepare(
           `INSERT INTO memory_generations (
-            id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+            id, owner_id, agent_id, status,
             model_descriptor_ref, policy_version, output_ref
-          ) VALUES (?, 'checkpoint-perception', ?, ?, ?, 'completed', 'model-fixture', 'memory-policy-v1', NULL)`,
+          ) VALUES (?, ?, ?, 'completed', 'model-fixture', 'memory-policy-v1', NULL)`,
         )
-        .run(GENERATION_ID, ownerId, agentId, THREAD_ID);
+        .run(GENERATION_ID, ownerId, agentId);
     } finally {
       database.close();
     }

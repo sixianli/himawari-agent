@@ -95,7 +95,6 @@ async function fixture(): Promise<Fixture> {
     { ref: "payload-trigger" },
     { ref: "payload-run-checkpoint" },
     { ref: "payload-trace" },
-    { ref: "payload-inbox" },
     { ref: "payload-task" },
     { ref: "payload-memory" },
     { ref: "payload-round-title" },
@@ -177,13 +176,6 @@ async function fixture(): Promise<Fixture> {
     .run(OWNER_ID, AGENT_ID, T0, T0);
   database
     .prepare(
-      `INSERT INTO inbox_deliveries (
-        id, owner_id, agent_id, run_id, revision, result_ref, status, created_at, updated_at
-      ) VALUES ('inbox-delete', ?, ?, 'run-delete', 0, 'payload-inbox', 'pending', ?, ?)`,
-    )
-    .run(OWNER_ID, AGENT_ID, T0, T0);
-  database
-    .prepare(
       `INSERT INTO round_titles (run_id, owner_id, agent_id, thread_id, title_ref, created_at)
       VALUES ('run-delete', ?, ?, 'thread-delete', 'payload-round-title', ?)`,
     )
@@ -228,7 +220,7 @@ async function fixture(): Promise<Fixture> {
         id, owner_id, agent_id, idempotency_key, topic, payload_ref,
         publication_state, occurred_at
       ) VALUES ('event-delete', ?, ?, 'event-delete', 'inbox.changed',
-        'payload-inbox', 'pending', ?)`,
+        'payload-trace', 'pending', ?)`,
     )
     .run(OWNER_ID, AGENT_ID, T0);
   database
@@ -418,7 +410,6 @@ describe("SQLite governed deletion", () => {
         "SELECT COUNT(*) FROM model_budget_allocations WHERE account_id = 'run:run-delete'",
       ),
     ).toBe(0);
-    expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM inbox_deliveries")).toBe(0);
     expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM round_titles")).toBe(0);
     expect(schemaCatalog.find(({ table }) => table === "round_titles")).toMatchObject({
       productPort: "SubthreadStorePort",
@@ -443,7 +434,7 @@ describe("SQLite governed deletion", () => {
       scalar(resource.databasePath, "SELECT COUNT(*) FROM payloads WHERE ref = 'payload-memory'"),
     ).toBe(1);
     expect(
-      scalar(resource.databasePath, "SELECT COUNT(*) FROM payloads WHERE ref = 'payload-inbox'"),
+      scalar(resource.databasePath, "SELECT COUNT(*) FROM payloads WHERE ref = 'payload-trace'"),
     ).toBe(0);
     await expect(
       writeFile(resource.payloadFile, "deleted-before-derived-retry", { flag: "wx" }),
@@ -957,7 +948,6 @@ describe("SQLite governed deletion", () => {
     expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM job_occurrences")).toBe(0);
     expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM runs")).toBe(0);
     expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM trace_events")).toBe(0);
-    expect(scalar(resource.databasePath, "SELECT COUNT(*) FROM inbox_deliveries")).toBe(0);
     expect(
       scalar(
         resource.databasePath,

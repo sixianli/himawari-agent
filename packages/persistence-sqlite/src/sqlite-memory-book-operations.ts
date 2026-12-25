@@ -212,9 +212,9 @@ export class SqliteMemoryBookOperations {
     this.database
       .prepare(
         `INSERT INTO memory_generations (
-          id, checkpoint_job_id, owner_id, agent_id, thread_id, status, model_descriptor_ref,
+          id, owner_id, agent_id, thread_id, status, model_descriptor_ref,
           policy_version, output_ref
-        ) VALUES (?, NULL, ?, ?, NULL, 'completed', 'owner-direct', 'memory-direct.v1', NULL)
+        ) VALUES (?, ?, ?, NULL, 'completed', 'owner-direct', 'memory-direct.v1', NULL)
         ON CONFLICT (id) DO NOTHING`,
       )
       .run(id, scope.ownerId, scope.agentId);

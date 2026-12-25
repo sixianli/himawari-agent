@@ -1,35 +1,10 @@
 import * as application from "@himawari-agent/application";
-import { fixedTimeZone } from "@himawari-agent/application";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
-import * as capture from "../src/production-memory-candidates.js";
 import * as cascade from "../src/production-memory-cascade.js";
 import * as classification from "../src/production-memory-classification.js";
 import * as dream from "../src/production-memory-dream.js";
-
-const message = "我下周三要去大阪出差，记得提醒我前一天订酒店。";
-const memory = {
-  kind: "commitment",
-  decision: "create",
-  text: "主人下周三去大阪出差，前一天要订酒店",
-  classification: "private",
-  confidence: 950,
-  category: "plan",
-  importance: 600,
-  entities: ["大阪"],
-  quote: "我下周三要去大阪出差",
-};
-
-const captured = (output: string) =>
-  capture.parseMemoryCandidates({
-    timeZone: fixedTimeZone("UTC"),
-    output,
-    sourceRef: "payload-source",
-    sourceClassification: "private",
-    existingIds: new Set(),
-    ownerMessage: message,
-  });
 
 const isEntry = (value: unknown): value is PromptEntry =>
   typeof value === "object" &&
@@ -38,8 +13,6 @@ const isEntry = (value: unknown): value is PromptEntry =>
   Array.isArray((value as { segments?: unknown }).segments);
 
 const PARSERS: Readonly<Record<string, unknown>> = {
-  parseMemoryCandidates: capture.parseMemoryCandidates,
-  parseSupportVerdict: capture.parseSupportVerdict,
   parseMemoryClassifications: classification.parseMemoryClassifications,
   parseImportSplit: classification.parseImportSplit,
   parseCascade: cascade.parseCascade,
@@ -88,7 +61,6 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "memory.cascade.rules",
         "perception.extract",
         "memory.classification",
-        "memory.confirmation-judge",
         "memory.dream",
         "memory.import-duplicate-question",
         "memory.import.split",
@@ -221,25 +193,6 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         related: new Set(),
       }),
     ).toMatchObject({ rules: [], invalid: 1 });
-  });
-
-  it("memory capture: accepts the JSON the prompt asks for, also inside a Markdown fence", () => {
-    expect(captured(JSON.stringify({ memories: [memory] })).candidates).toHaveLength(1);
-    expect(
-      captured(`\`\`\`json\n${JSON.stringify({ memories: [memory] })}\n\`\`\``).candidates,
-    ).toHaveLength(1);
-    expect(captured(JSON.stringify({ memories: [] })).returnedNone).toBe(true);
-  });
-
-  it("memory capture: rejects a renamed top-level key, a missing field and plain text", () => {
-    expect(() => captured(JSON.stringify({ items: [memory] }))).toThrow(
-      "MEMORY_CAPTURE_RESPONSE_INVALID",
-    );
-    const { text: _text, ...withoutText } = memory;
-    const missing = captured(JSON.stringify({ memories: [withoutText] }));
-    expect(missing.candidates).toHaveLength(0);
-    expect(missing.invalidCandidates).toBe(1);
-    expect(() => captured("好的，我记下了。")).toThrow("MEMORY_CAPTURE_RESPONSE_INVALID");
   });
 
   it("memory classification: accepts the items JSON the prompt asks for and rejects anything else", () => {

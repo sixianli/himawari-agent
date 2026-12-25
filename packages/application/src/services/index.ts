@@ -8,7 +8,6 @@ export * from "./approval-display.js";
 export * from "./approval-service.js";
 export * from "./attachment-tags.js";
 export * from "./automatic-action-review.js";
-export * from "./automatic-memory-service.js";
 export * from "./capability-handle-service.js";
 export * from "./capability-lifecycle-service.js";
 export * from "./capability-runner-upgrade.js";

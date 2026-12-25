@@ -7,7 +7,6 @@ import {
   fixedTimeZone,
   IMPORT_DUPLICATE_DEFAULTS,
   type ImportDuplicateAnswer,
-  type MemoryExtractionAuditRecord,
   type MemoryProviderProjectionPort,
   OwnerProfileService,
   type ProactiveModelInvoker,
@@ -173,7 +172,6 @@ describe("memory page, reminders and rules", () => {
       workerId: "memory-capture-test",
       now: () => T0,
     });
-    const audits: MemoryExtractionAuditRecord[] = [];
     const writes: MemoryWriteAuditRecord[] = [];
     const writer = new ProductionMemoryWriter({
       configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
@@ -383,7 +381,6 @@ describe("memory page, reminders and rules", () => {
       protector: adapters.payloadProtector,
       clock: { now: () => clock.value },
       timeZone: fixedTimeZone("Asia/Shanghai"),
-      onAudit: (record) => audits.push(record),
     });
     const reminderTools = new ProductionReminderTools({
       writer: new ProductionReminderWriter({
@@ -468,7 +465,6 @@ describe("memory page, reminders and rules", () => {
       request: requestFor("run-memory-capture"),
       requestFor,
       turn,
-      audits,
       classifyOutputs,
       classifyPrompts,
       classifyFailures,

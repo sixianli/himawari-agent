@@ -73,18 +73,11 @@ describe("hard rule review after a rule memory changes", () => {
       payload.run(ref, OWNER_ID, AGENT_ID, `sha256:${ref}`, T0);
     database
       .prepare(
-        `INSERT INTO thread_checkpoint_jobs (id, generation_id, owner_id, agent_id, thread_id, revision,
-          source_watermark, policy_version, status, attempt_count, requested_at)
-         VALUES ('checkpoint-rule-memory', ?, ?, ?, ?, 1, 1, 'p', 'completed', 1, ?)`,
-      )
-      .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID, T0);
-    database
-      .prepare(
-        `INSERT INTO memory_generations (id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+        `INSERT INTO memory_generations (id, owner_id, agent_id, status,
           model_descriptor_ref, policy_version, output_ref)
-         VALUES (?, 'checkpoint-rule-memory', ?, ?, ?, 'completed', 'model', 'p', NULL)`,
+         VALUES (?, ?, ?, 'completed', 'model', 'p', NULL)`,
       )
-      .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID);
+      .run(GENERATION_ID, OWNER_ID, AGENT_ID);
     database.close();
     const repository = await SqliteProductStateRepository.open({
       stateRoot,

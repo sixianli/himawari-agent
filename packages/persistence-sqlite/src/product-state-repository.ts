@@ -6,7 +6,6 @@ import type {
   ActionLedgerStorePort,
   AppConnectionStorePort,
   ApplePushStorePort,
-  AttentionStatePort,
   AuditLedgerPort,
   AuthorityFence,
   AuthorityLeasePort,
@@ -41,7 +40,6 @@ import type {
   McpOAuthStorePort,
   MemoryBasisStorePort,
   MemoryBookStorePort,
-  MemoryCaptureBacklogPort,
   MemoryChangeBatchStorePort,
   MemoryCheckupStorePort,
   MemoryEpisodeStorePort,
@@ -680,10 +678,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.backgroundWorkState();
   }
 
-  attentionState(): AttentionStatePort {
-    return this.durable.attentionState();
-  }
-
   sessionDeletionState(): SessionDeletionStatePort {
     return this.durable.sessionDeletionState();
   }
@@ -798,10 +792,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   mcpMemorySync(): McpMemorySyncStorePort {
     return this.durable.mcpMemorySync();
-  }
-
-  memoryCaptureBacklog(): MemoryCaptureBacklogPort {
-    return this.durable.memoryCaptureBacklog();
   }
 
   ruleReviews(): RuleReviewStorePort & RuleReviewOwnerStorePort {

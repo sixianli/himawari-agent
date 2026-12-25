@@ -9,7 +9,7 @@ approved_choice: "同意(版本 56b7738531d7)"
 supersedes: ""
 superseded_by: ""
 date: "2026-12-13"
-covers: "packages/application/src/services/model-visibility.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/application/src/services/thread-execution-projection.ts, packages/application/src/services/automatic-memory-service.ts, apps/agent-service/src/production-mcp-memory-writer.ts, packages/persistence-sqlite/src/sqlite-external-memory-proposal-operations.ts, scripts/check-classification-gates.mjs"
+covers: "packages/application/src/services/model-visibility.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/application/src/services/thread-execution-projection.ts, apps/agent-service/src/production-mcp-memory-writer.ts, packages/persistence-sqlite/src/sqlite-external-memory-proposal-operations.ts, scripts/check-classification-gates.mjs"
 verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 ---
 
@@ -41,7 +41,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 2. 模型能看的范围是 public、private、sensitive 三级，只有 restricted 不给：`packages/application/src/services/model-visibility.ts` 的 `MODEL_VISIBLE = ["public", "private", "sensitive"]`。
 3. 运行时会把一轮的等级往上抬：`packages/runtime-pi/src/pi-runtime-adapter.ts` 的 `#raiseVisible` 在上下文或工具结果带进更高等级时，把这一轮之后写的消息和工具载荷都升级；过程记录事件仍按这一轮原来的等级记（`run-coordinator.ts` 的 `traceScope` 用 `input.context.dataClassification`）。
 4. 生产实测：2026-12-12 23:30–23:41Z 主对话里主人消息都是 private，回答全是 sensitive（production-ops run-timeline，运行 49043104501）；2026-12-12 16:14Z 和 2026-12-10 00:14Z、01:04Z 的回答也都是 sensitive（run-timeline 运行 49043175219、49043273137），所以至少从 12-10 起主对话每一轮都被抬成 sensitive。
-5. 11-28 的清理没做完：`ci/classification-gates-pending.json` 里还登记着 3 个文件“记忆仍按‘敏感’分流，第二个 PR 删”（`production-mcp-memory-writer.ts`、`automatic-memory-service.ts`、`sqlite-external-memory-proposal-operations.ts`）。
+5. 11-28 的清理没做完：`ci/classification-gates-pending.json` 里还登记着 3 个文件“记忆仍按‘敏感’分流，第二个 PR 删”（`production-mcp-memory-writer.ts`、[`automatic-memory-service.ts`](https://github.com/sixianli/himawari-agent/blob/f84bec09d539f99169fd4319a51e42651a2c751e/packages/application/src/services/automatic-memory-service.ts)、`sqlite-external-memory-proposal-operations.ts`）。
 6. 记忆早已不再判断“敏感”：`docs/adr/0300-how-memory-works-now.md` 第 145 行，“2026-11-28 起（I-129），手动添加、导入、提醒、外部 agent 推送和同步也一样，不再判断‘敏感’、不再要主人批准；改动前已经存成 sensitive 的记录照旧可读”。外部接入也一样：`docs/adr/0307-external-agents-and-the-memory-hub.md` 第 82 行。
 7. 模型配置里的 `allowedDataClassifications` 只在 `packages/platform-node/src/strict-configuration.ts` 里被允许出现，全仓库没有读它的地方（I-129 门槛：“线上旧配置里留着这一栏也不再起作用”）。
 8. 工具权限只在等级不给模型看时才查范围：`packages/application/src/services/action-policy-service.ts` 的 `!isModelVisible(intent.dataClassification) && !…includes(…)`。

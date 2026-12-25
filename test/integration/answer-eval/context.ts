@@ -77,28 +77,17 @@ export function insertCaseMemoryGeneration(
   input: {
     readonly ownerId: OwnerId;
     readonly agentId: AgentId;
-    readonly threadId: ThreadId;
-    readonly today: string;
   },
 ): void {
   database
     .prepare(
-      `INSERT INTO thread_checkpoint_jobs (
-        id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-        policy_version, status, attempt_count, requested_at
-      ) VALUES ('checkpoint-answer-eval', ?, ?, ?, ?, 1, 1,
-        'memory-policy-v1', 'completed', 1, ?)`,
-    )
-    .run(GENERATION_ID, input.ownerId, input.agentId, input.threadId, input.today);
-  database
-    .prepare(
       `INSERT INTO memory_generations (
-        id, checkpoint_job_id, owner_id, agent_id, thread_id, status,
+        id, owner_id, agent_id, status,
         model_descriptor_ref, policy_version, output_ref
-      ) VALUES (?, 'checkpoint-answer-eval', ?, ?, ?, 'completed',
+      ) VALUES (?, ?, ?, 'completed',
         'model-memory-fixture', 'memory-policy-v1', NULL)`,
     )
-    .run(GENERATION_ID, input.ownerId, input.agentId, input.threadId);
+    .run(GENERATION_ID, input.ownerId, input.agentId);
 }
 
 export async function applyCaseMemories(input: {
@@ -184,8 +173,6 @@ export async function assembleContext(
   insertCaseMemoryGeneration(database, {
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
-    threadId: THREAD_ID,
-    today: dataset.today,
   });
   database.close();
 

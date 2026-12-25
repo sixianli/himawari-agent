@@ -215,8 +215,7 @@ export async function openToolUseWorld(input: {
   database
     .prepare("UPDATE triggers SET payload_ref = ? WHERE thread_id = ?")
     .run(OWNER_MESSAGE_REF, SOURCE_THREAD);
-  if ((input.memories ?? []).length > 0)
-    insertCaseMemoryGeneration(database, { ...scope, threadId: SOURCE_THREAD, today: input.now });
+  if ((input.memories ?? []).length > 0) insertCaseMemoryGeneration(database, scope);
   database.close();
   for (const [index, file] of (input.conversationFiles ?? []).entries()) {
     const bytes = new TextEncoder().encode(file.content);

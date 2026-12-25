@@ -541,7 +541,7 @@ export async function importPortableExport(
       const indexable = plans.filter(({ memory: item }) => item.status === "active");
       const suffix = randomUUID();
       const threadId = `data-import-thread-${suffix}`;
-      if (indexable.length > 0 || keptReviews.length > 0)
+      if (keptReviews.length > 0)
         database
           .prepare(
             `INSERT INTO threads (
@@ -550,24 +550,15 @@ export async function importPortableExport(
           )
           .run(threadId, ownerId, agentId, now, now, now);
       if (indexable.length > 0) {
-        const checkpointId = `data-import-checkpoint-${suffix}`;
         const generationId = `data-import-generation-${suffix}`;
         database
           .prepare(
-            `INSERT INTO thread_checkpoint_jobs (
-              id, generation_id, owner_id, agent_id, thread_id, revision, source_watermark,
-              policy_version, status, attempt_count, requested_at
-            ) VALUES (?, ?, ?, ?, ?, 1, 1, 'data-import', 'completed', 1, ?)`,
-          )
-          .run(checkpointId, generationId, ownerId, agentId, threadId, now);
-        database
-          .prepare(
             `INSERT INTO memory_generations (
-              id, checkpoint_job_id, owner_id, agent_id, thread_id, status, model_descriptor_ref,
+              id, owner_id, agent_id, status, model_descriptor_ref,
               policy_version, output_ref
-            ) VALUES (?, ?, ?, ?, ?, 'completed', 'data-import', 'data-import', NULL)`,
+            ) VALUES (?, ?, ?, 'completed', 'data-import', 'data-import', NULL)`,
           )
-          .run(generationId, checkpointId, ownerId, agentId, threadId);
+          .run(generationId, ownerId, agentId);
         const job = database.prepare(
           `INSERT INTO memory_projection_jobs (
             id, memory_id, memory_revision, generation_id, operation, status, attempt_count

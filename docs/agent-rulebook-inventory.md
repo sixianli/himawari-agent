@@ -3,7 +3,7 @@ status: active
 supersedes: ""
 superseded_by: ""
 date: "2026-11-10"
-covers: "apps/agent-service/src/production-memory-candidates.ts, apps/agent-service/src/production-memory-write.ts, apps/agent-service/test/production-memory-evidence.unit.test.ts, apps/agent-service/test/prompt-rendering-golden.unit.test.ts, packages/application/src/services/proactive-rules.ts, packages/application/test/tentative-memory-capture.unit.test.ts, packages/calibration/src/thresholds.ts, packages/platform-node/src/strict-configuration.ts, scripts/operations/prod-read.sh, test/integration/automatic-memory-golden.test.ts"
+covers: "apps/agent-service/src/production-memory-candidates.ts, apps/agent-service/src/production-memory-write.ts, apps/agent-service/test/production-memory-evidence.unit.test.ts, apps/agent-service/test/prompt-rendering-golden.unit.test.ts, packages/application/src/services/proactive-rules.ts, packages/calibration/src/thresholds.ts, packages/platform-node/src/strict-configuration.ts, scripts/operations/prod-read.sh"
 verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 ---
 
@@ -72,7 +72,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 | H-8 | 静默时段内不推送，延后到时段结束后合并成一条。缺省值是每天 23:00 到 07:00 | [ADR 0106](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0106-proactive-loop-v1-gmail-read-only.md) | `proactive-rules.ts` 的 `quietEnd`，由 `proactive-source-runtime.ts` 给别的程序写入的来源条目推送时调用（是不是静默由规则手册的 `quiet_hours` 规则判断，静默到几点仍用 `quietUntil` 算）；设置存在 `rule_book_rules`，缺省值在 `sqlite-proactive-operations.ts` 的 `readSettings` | 硬 | 静默时段 | `rule-book-legacy-equivalence.unit.test.ts` |
 | H-10 | 垃圾邮件分类的邮件和主人自己发出的邮件不交给她，只记作已跳过 | [ADR 0106](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0106-proactive-loop-v1-gmail-read-only.md)；主人自己发的邮件不交给她是 ADR 0285 第 1 步的做法 | `proactive-mail-check-service.ts` 里 `categories.includes("spam")` 和 `sentByOwner` | 硬 | 某类事不提醒 | `test/integration/proactive-sources.test.ts` 里“spam and the owner's own mail are recorded as skipped and never reach her” |
 | H-12 | 自动整理出的记忆不再因为“敏感”先出确认卡：含密码、密钥的标“受限”直接丢弃，健康、财务、证件号等按“私有”直接存；以前已经挂起的确认卡照旧能处理 | [ADR 0300](adr/0300-how-memory-works-now.md) 记“自动整理这部分已改”的那段、[ADR 0286](adr/0286-the-main-model-reads-and-writes-memory-itself.md) 决定 4（除密码密钥外都记）；丢弃原因码见 [ADR 0302](adr/0302-decision-records-and-calibration.md)；立这条规矩的那次对话无出处（Andy 2026-11-10 说想不起来） | `production-memory-write.ts` 存记忆前的 `containsCredential`（拒绝码 `MEMORY_WRITE_SECRET`）；2026-12-06 后台提炼删除后，记忆只由主模型的记忆工具和 Dream 经这一处写入 | 硬 | 尚无（记忆写入门槛） | `test/integration/memory-write-tools.test.ts` 的“refuses what is not safe or not the owner's” |
-| H-13 | 待存的记忆的把握低于 850（千分制）时：能保留为“待确认”的存成待确认，否则丢弃；待确认的记忆不进主人档案，也不被邮件判断当事实用 | [ADR 0300](adr/0300-how-memory-works-now.md) | `automatic-memory-service.ts`（`canBeKeptTentatively`）；`owner-profile-service.ts`（`tentative === true` 排除） | 硬 | 尚无（记忆写入门槛） | `packages/application/test/tentative-memory-capture.unit.test.ts`、`owner-profile-service.unit.test.ts` 的 PA-2 |
+| H-13 | 主人只是同意了 Himawari 的说法、或内容来自外来材料的记忆，存成“待确认”；待确认的记忆不进主人档案，也不被邮件判断当事实用 | [ADR 0300](adr/0300-how-memory-works-now.md) | `production-memory-write.ts`（`owner_agreed` 或外来材料时 `tentative` 为 true）；`owner-profile-service.ts`（`tentative === true` 排除） | 硬 | 尚无（记忆写入门槛） | `test/integration/memory-write-tools.test.ts`、`owner-profile-service.unit.test.ts` 的 PA-2 |
 | H-14 | 提醒时间的换算：有钟点的默认准点提醒，提前量由模型按主人的话和事情本身判断（`remindBefore` 分钟，程序只检查是整数、不为负），提前后已过去的马上发，只有日期的当天早上 9 点提醒，两年以后的拒绝，每年的日子顺延到下一次 | [ADR 0303](adr/0303-what-the-model-is-sent.md)（每年顺延）、[ADR 0150](adr/0150-let-the-model-set-list-and-cancel-reminders.md)（已过去和超过两年的拒绝） | `apps/agent-service/src/production-memory-candidates.ts` 的 `DATE_ONLY_REMIND_HOUR`、`MAXIMUM_REMINDER_HORIZON` | 硬 | 尚无（提醒时间换算） | `apps/agent-service/test/production-memory-evidence.unit.test.ts`；`prompt-wording.unit.test.ts` 的 C6 W-09 |
 
 [↑ 回到阅读导航](#contents)
@@ -81,7 +81,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 ## B 写在提示词里的规则（软偏好）
 
-所有文字都在提示词目录 `packages/prompt-catalog/src/` 里，完整原文看对应文件和编号；表里只摘关键句。它们只能靠模型自觉，程序不检查模型有没有照做。测试只能证明“这段文字在提示词里”，证明不了模型行为。`apps/agent-service/test/prompt-rendering-golden.unit.test.ts` 给 `chat.identity`、`memory.capture` 等整段提示词存了逐字快照，改一个字就失败；下面“测试”列写“无”的软规则，意思是除了这份快照之外没有专门的用例。
+所有文字都在提示词目录 `packages/prompt-catalog/src/` 里，完整原文看对应文件和编号；表里只摘关键句。它们只能靠模型自觉，程序不检查模型有没有照做。测试只能证明“这段文字在提示词里”，证明不了模型行为。`apps/agent-service/test/prompt-rendering-golden.unit.test.ts` 给 `chat.identity` 等整段提示词存了逐字快照，改一个字就失败；下面“测试”列写“无”的软规则，意思是除了这份快照之外没有专门的用例。
 
 <a id="soft-mail"></a>
 
@@ -125,7 +125,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 | 编号 | 原文 | 出处 | 生效位置 | 硬/软 | 规则类型（暂称） | 测试 |
 | --- | --- | --- | --- | --- | --- | --- |
-| M-1 | 产生：每条主人消息之后，由模型判断有没有“对 Himawari 的要求”，有就写成 `rule` 类候选。主人明确说“以后都这样”才标明确；只是这一次的纠正，或模型自己从对话里看出的习惯，标不明确，“先作为待确认的规矩，再出现一次或主人确认后才生效” | [ADR 0301](adr/0301-the-owners-rule-book.md) 背景；愿景 v2.2 附录第 10 条 | `memory.capture` 提示词；转正逻辑在 `durable-memory-service.ts`（重复出现或 `confirm` 时 `tentative` 改为 false） | 软（是否判成规则由模型决定；转正是程序） | 尚无 | `tentative-memory-capture.unit.test.ts` |
+| M-1 | 产生：主人在聊天里对 Himawari 提的长期要求，由主模型用规则工具立成规则或用 `memory_create` 存成 `rule` 类记忆；每条消息之后自动抽取的旧做法已删除 | [ADR 0301](adr/0301-the-owners-rule-book.md) 背景；愿景 v2.2 附录第 10 条 | 记忆工具说明；转正逻辑在 `durable-memory-service.ts`（重复出现或 `confirm` 时 `tentative` 改为 false） | 软（是否判成规则由模型决定；转正是程序） | 尚无 | `test/integration/memory-write-tools.test.ts` |
 | M-2 | 注入：每轮把有效的 `rule` 记忆放进“主人的要求”资料块，标记为“回答时照做；主人本轮另有说法时以本轮为准” | [愿景 v2.5](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/product-vision.md) 附录第 10 条记着这条的缺口 | `owner-profile-service.ts` 的 `compose`；标记在 `chat.turn.owner-rules-marker` | 软（块是程序放的，模型是否照做是概率） | 尚无 | `owner-profile-service.unit.test.ts` |
 | M-3 | 预算：规则和档案共用 2000 字。主人打开“每次对话都带上”的记忆先占字数、永不挤掉（它们本身就超过上限时照放，并在记忆页提示）；其余的规则在前、档案在后，放不下的挤掉。被挤掉的规则那一轮模型看不到；档案记忆自 [ADR 0286](adr/0286-the-main-model-reads-and-writes-memory-itself.md) 起不再单独成块，都列在记忆清单里（清单另按 `snapshotCharacterBudget` 计字数，表头、类别行、“你还能查到的”和省略行都算在内），所以被挤掉的档案记忆模型照样能在清单里看到，挤掉它们只影响记忆页的用量提示和下面的记录。有条目被挤掉时写一条“上下文截断”决策记录（只写编号），同一组被挤掉只记一次 | 同 M-2（愿景 v2.5 附录第 10 条原话：“与档案共用的 2000 字预算有没有超”）、[ADR 0302](adr/0302-decision-records-and-calibration.md) | `owner-profile-service.ts` 的 `OWNER_PROFILE_CHARACTER_BUDGET` 和 `#select`；`context-formation-service.ts` 写记录 | 硬（程序会丢） | 尚无 | `owner-profile-service.unit.test.ts` 的“stays within the character budget”和 `[P2-5]`；`decision-ledger.test.ts` 的 `[P2-5]` |
 | M-4 | 资格：只有状态有效、当前有效、不是待确认、没被取代的记忆才进规则块；分类不得高于本次请求的上限，也不得高于模型可见上限（[ADR 0300](adr/0300-how-memory-works-now.md) 起是敏感：公开、私有、敏感的规则会注入，受限的不会） | [ADR 0300](adr/0300-how-memory-works-now.md)（模型可见上限）、[ADR 0185](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0185-mark-passwords-and-keys-sensitive-instead-of-dropping-them.md)（密码、密钥标敏感）、[ADR 0300](adr/0300-how-memory-works-now.md)（档案挑选规则） | `owner-profile-service.ts` 的 `#select`（用 `CLASSIFICATION_RANK` 和 `model-visibility.ts` 的 `modelVisibleCeiling`） | 硬 | 尚无 | PA-2（待确认不进档案）、PA-2b（被取代、过期、非生效状态不进）、PA-2c（敏感规则只在请求上限允许时进，受限的不进） |

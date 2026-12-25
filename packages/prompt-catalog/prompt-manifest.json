@@ -1134,11 +1134,6 @@
     "changedIn": "I-129",
     "reason": "只有密码、密钥不给模型：记忆不再判断敏感、健康财务不再先放待确认"
   },
-  "memory.confirmation-judge": {
-    "sha256": "34cc58d299f3339aa04ce8615462b94478c0393c43191021d05ed7f592b65732",
-    "changedIn": "ADR 0249",
-    "reason": "新增：判断主人原话是否确认待确认规矩的裁判提示词"
-  },
   "memory.conversation-recall.header": {
     "sha256": "668750f864f3c2106f033367eddd196966193ad11dfc7047405553e38832f185",
     "changedIn": "提示词改版 PR②",

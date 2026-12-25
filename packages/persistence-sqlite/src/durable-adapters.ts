@@ -3,7 +3,6 @@ import type {
   ActionLedgerStorePort,
   AppConnectionStorePort,
   ApplePushStorePort,
-  AttentionStatePort,
   AuditLedgerPort,
   AuthorityFence,
   AuthorizationStorePort,
@@ -31,7 +30,6 @@ import type {
   McpOAuthStorePort,
   MemoryBasisStorePort,
   MemoryBookStorePort,
-  MemoryCaptureBacklogPort,
   MemoryChangeBatchStorePort,
   MemoryCheckupStorePort,
   MemoryEpisodeStorePort,
@@ -923,18 +921,6 @@ export class SqliteDurableAdapters {
     });
   }
 
-  attentionState(): AttentionStatePort {
-    return Object.freeze<AttentionStatePort>({
-      readPolicyState: (ownerId, agentId) =>
-        this.context.read("attention.readPolicy", { ownerId, agentId }),
-      commitDecision: (input) => this.context.write("attention.commitDecision", { input }),
-      readDelivery: (requestId) => this.context.read("attention.readDelivery", { requestId }),
-      claimDelivery: (requestId, clientId, claimedAt) =>
-        this.context.write("attention.claimDelivery", { requestId, clientId, claimedAt }),
-      settleDelivery: (input) => this.context.write("attention.settleDelivery", { input }),
-    });
-  }
-
   sessionDeletionState(): SessionDeletionStatePort {
     return Object.freeze<SessionDeletionStatePort>({
       create: (record) => this.context.write("deletion.create", { record }),
@@ -1393,16 +1379,6 @@ export class SqliteDurableAdapters {
       resolve: (input) => this.context.write("memoryReview.resolve", input),
       reportMissed: (input) => this.context.write("memoryReview.reportMissed", input),
       agreement: (input) => this.context.read("memoryReview.agreement", input),
-    });
-  }
-
-  memoryCaptureBacklog(): MemoryCaptureBacklogPort {
-    return Object.freeze<MemoryCaptureBacklogPort>({
-      enqueue: (entry) => this.context.write("memoryCaptureBacklog.enqueue", { entry }),
-      oldest: (input) => this.context.read("memoryCaptureBacklog.oldest", input),
-      recordAttempt: (input) => this.context.write("memoryCaptureBacklog.recordAttempt", input),
-      has: (generationId) => this.context.read("memoryCaptureBacklog.has", { generationId }),
-      remove: (generationId) => this.context.write("memoryCaptureBacklog.remove", { generationId }),
     });
   }
 

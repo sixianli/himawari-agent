@@ -16,7 +16,6 @@ import {
   type MemoryBookStorePort,
   type MemoryCategory,
   type MemoryChangeBatchStorePort,
-  type MemoryExtractionAuditRecord,
   type MemoryHistoryEvent,
   type MemoryProjectionJobStatePort,
   type MemoryReminderStorePort,
@@ -312,7 +311,6 @@ export class ProductionMemoryControl {
     readonly mcpSync?: McpMemorySyncStorePort;
     readonly classifier?: Pick<ProductionMemoryClassifier, "classify" | "split">;
     readonly importDuplicates?: Pick<ProductionImportDuplicateChecker, "check" | "existingLimit">;
-    readonly onAudit: (record: MemoryExtractionAuditRecord) => void;
   };
 
   constructor(options: ProductionMemoryControl["options"]) {

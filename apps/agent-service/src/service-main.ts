@@ -11,7 +11,6 @@ import type {
 } from "@himawari-agent/application";
 import {
   APPROVAL_WAIT_DEFAULT_MS,
-  autoCommitThreshold,
   type ClockPort,
   claimFromRunExecutionLease,
   classificationRank,
@@ -50,6 +49,7 @@ import {
 } from "@himawari-agent/application";
 import { MACHINE_SAMPLE_RETENTION_DAYS } from "@himawari-agent/application/developer-metrics";
 import { storedClassification } from "@himawari-agent/application/runtime-port";
+import { MEMORY_AUTO_COMMIT_GATE, thresholdFor } from "@himawari-agent/calibration";
 import type { ExecutionAdmissionPeerBinding } from "@himawari-agent/execution-contracts";
 import { chatSettingsCatalog } from "@himawari-agent/gateway-contracts";
 import { ConversationTurnService, MemoryEpisodeService } from "@himawari-agent/memory-engine";
@@ -3376,7 +3376,7 @@ export async function startTenantRuntime(
                   ([memoryId, relatedMemoryId]) => ({ memoryId, relatedMemoryId }),
                 ),
               unusedDays: proactiveConfiguration.reviewMemoryUnusedDays,
-              lowConfidenceThreshold: (category) => autoCommitThreshold(category),
+              lowConfidenceThreshold: (category) => thresholdFor(MEMORY_AUTO_COMMIT_GATE, category),
               capacity: () =>
                 reviewCapacity(
                   proactiveConfiguration.reviewBudgetSeconds,
@@ -4516,7 +4516,6 @@ export async function startTenantRuntime(
         ...(modelComposition.composition.generateText
           ? {
               memoryCapture: {
-                product: durableMemory,
                 timeZone: ownerTimeZone,
                 ...(memoryEpisodes
                   ? {
@@ -5073,15 +5072,6 @@ export async function startTenantRuntime(
           }),
           ...(memoryClassifier ? { classifier: memoryClassifier } : {}),
           ...(memoryImportDuplicates ? { importDuplicates: memoryImportDuplicates } : {}),
-          onAudit: (record) => {
-            writeServiceDiagnostic(errorOutput, {
-              component: "agent-service",
-              event: "memory-capture.audit",
-              outcome: record.outcome,
-              candidateOrdinal: record.candidateOrdinal ?? -1,
-              classification: record.classification,
-            });
-          },
         },
         modelAvailability: availability,
         modelJobs: {
@@ -5287,7 +5277,6 @@ export async function startTenantRuntime(
       recoverableOccurrences: recovery.retryableJobOccurrenceIds.length,
       expiredWorkLeases: recovery.expiredWorkLeaseOccurrenceIds.length,
       blockedOccurrences: recovery.blockedOccurrenceIds.length,
-      pendingDeliveries: recovery.pendingDeliveryRequestIds.length,
       modelPath: modelComposition === undefined ? "deterministic-descriptor-only" : "pi-production",
       memoryPath:
         memoryComposition === undefined
