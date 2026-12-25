@@ -13,6 +13,7 @@ on:
           - scripts/evals/compaction-summary-live.eval.ts
           - scripts/evals/short-reply-live.eval.ts
           - scripts/evals/whole-projects-live.eval.ts
+          - scripts/evals/whole-projects-github-live.eval.ts
           - scripts/evals/proactive-live.eval.ts
           - scripts/evals/long-job-live.eval.ts
           - scripts/evals/proactive-prepare-live.eval.ts
@@ -241,6 +242,7 @@ jobs:
     if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    environment: ${{ inputs.suite == 'scripts/evals/whole-projects-github-live.eval.ts' && 'production' || '' }}
     env:
       CI_NODE: 22.22.3
     steps:
@@ -273,6 +275,20 @@ jobs:
           sudo bash scripts/evals/start-eval-computers.sh "$PWD/.ci-output/tools/bin/node" "$HIMAWARI_EVAL_COMPUTER_IMAGE" "$HIMAWARI_EVAL_PROJECT_IMAGE" "$(id -g)" "$RUNNER_TEMP/computers"
           echo "HIMAWARI_EVAL_COMPUTERS_SOCKET=${RUNNER_TEMP}/computers/socket/computers.sock" >> "$GITHUB_ENV"
           echo "HIMAWARI_EVAL_PROJECT_MODELS_SOCKET=${RUNNER_TEMP}/computers/models/project-models.sock" >> "$GITHUB_ENV"
+      - name: 写项目用的 GitHub 私钥只进这个转接程序，产品拿到的是临时钥匙，只够碰测试仓库
+        if: ${{ inputs.suite == 'scripts/evals/whole-projects-github-live.eval.ts' }}
+        env:
+          PROJECTS_APP_KEY: ${{ secrets.HIMAWARI_PROJECTS_APP_KEY }}
+        run: |
+          [ -n "$PROJECTS_APP_KEY" ] || { echo "::error::production 环境还没有 HIMAWARI_PROJECTS_APP_KEY 密钥"; exit 1; }
+          node="$PWD/.ci-output/tools/bin/node"
+          exam="$RUNNER_TEMP/project-github-exam.json"
+          app_id=$("$node" -p 'JSON.parse(require("node:fs").readFileSync("scripts/delivery-mode/instances/andy-production.json", "utf8")).configTargets.projectsGithub.appId')
+          printf '%s' "$PROJECTS_APP_KEY" | sudo nohup "$node" scripts/evals/project-github-gateway.mjs "$app_id" "$GITHUB_REPOSITORY" "$exam" > "$RUNNER_TEMP/project-github-gateway.log" 2>&1 &
+          for _ in $(seq 1 60); do [ -s "$exam" ] && break; sleep 1; done
+          [ -s "$exam" ] || { grep -oE 'EXAM_GITHUB_[A-Z0-9_]+' "$RUNNER_TEMP/project-github-gateway.log" | head -1; echo "::error::GitHub 转接程序没起来"; exit 1; }
+          "$node" -e 'const { repository } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); for (const word of [repository, repository.split("/")[1]]) console.log(`::add-mask::${word}`)' "$exam"
+          echo "EVAL_PROJECT_GITHUB=${exam}" >> "$GITHUB_ENV"
       - name: 经真实产品路径跑题集，模型走 OpenCode Go 套餐，接口和生产一样
         env:
           EVAL_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
@@ -293,6 +309,7 @@ jobs:
           case "$SUITE" in
             */proactive-prepare-live.eval.ts | */tell-before-stop-live.eval.ts | */finish-the-job-live.eval.ts)
               export EVAL_BASE_URL=https://opencode.ai/inference/go/anthropic/v1 ;;
+            */whole-projects-github-live.eval.ts) unset EVAL_REQUEST_DIR ;;
           esac
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           mkdir -p "$EVAL_OUT" "$EVAL_LOG_DIR"
