@@ -44,6 +44,7 @@ import type {
   ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
+  ModelJobEventStorePort,
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
@@ -90,6 +91,7 @@ import type {
   ThreadPromptBundleStorePort,
   ThreadRepositoryPort,
   TraceStorePort,
+  TrialStorePort,
   VaultStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
@@ -1284,6 +1286,24 @@ export class SqliteDurableAdapters {
     });
   }
 
+  trials(): TrialStorePort {
+    return Object.freeze<TrialStorePort>({
+      start: (input) => this.context.write("trial.start", input),
+      read: (input) => this.context.read("trial.read", input),
+      listUnfinished: (input) => this.context.read("trial.listUnfinished", input),
+      listBySubject: (input) => this.context.read("trial.listBySubject", input),
+      noteSkillRead: (input) => this.context.write("trial.noteSkillRead", input),
+      recordAction: (input) => this.context.write("trial.recordAction", input),
+      listActions: (input) => this.context.read("trial.listActions", input),
+      settle: (input) => this.context.write("trial.settle", input),
+      listFiles: (input) => this.context.read("trial.listFiles", input),
+      listGivenFiles: (input) => this.context.read("trial.listGivenFiles", input),
+      listRuns: (input) => this.context.read("trial.listRuns", input),
+      noteDraftDropped: (input) => this.context.write("trial.noteDraftDropped", input),
+      expire: (input) => this.context.write("trial.expire", input),
+    });
+  }
+
   missedRecords(): MissedRecordStorePort {
     return Object.freeze<MissedRecordStorePort>({
       create: (input) => this.context.write("mainThreadReview.missed.create", input),
@@ -1537,6 +1557,13 @@ export class SqliteDurableAdapters {
     });
   }
 
+  modelJobEvents(): ModelJobEventStorePort {
+    return Object.freeze<ModelJobEventStorePort>({
+      list: (input) => this.context.read("modelJobEvents.list", input),
+      append: (input) => this.context.write("modelJobEvents.append", input),
+    });
+  }
+
   modelRouteAlerts(): ModelRouteAlertPort {
     return Object.freeze<ModelRouteAlertPort>({
       read: (input) => this.context.read("modelRouteAlerts.read", input),
@@ -1587,6 +1614,7 @@ export class SqliteDurableAdapters {
     return Object.freeze<RunObservationStorePort>({
       recordToolCall: (input) => this.context.write("runObservations.recordToolCall", input),
       recordFirstText: (input) => this.context.write("runObservations.recordFirstText", input),
+      recordEnding: (input) => this.context.write("runObservations.recordEnding", input),
     });
   }
 

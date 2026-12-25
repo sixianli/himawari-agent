@@ -12,7 +12,7 @@ struct StepRow: View {
         HStack(spacing: DesignTokens.Size.rowGap) {
             Icon(StepLook.icon(step), size: DesignTokens.IconSize.listRow)
                 .foregroundStyle(Color.hmText)
-            Text(step.said)
+            Text(step.said.placeOnOneLine)
                 .hmType(DesignTokens.TypeScale.body)
                 .foregroundStyle(Color.hmText)
                 .lineLimit(step.isOnOwnerMac ? 3 : 2)

@@ -88,6 +88,12 @@ async function computer() {
     }
   };
   const files = {
+    trials: {
+      inspect: async () => ({ changes: [], truncated: false }),
+      read: async () => null,
+      put: async () => undefined,
+      drop: async () => undefined,
+    },
     settle: (input) =>
       settleDraft({
         lower,

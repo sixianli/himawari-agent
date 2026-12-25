@@ -798,8 +798,31 @@ export class ProductionMemoryDream {
       retryToolCall: false,
       maxOutputTokens: settings.maximumOutputTokens,
       requestTimeoutMs: settings.requestTimeoutMs,
+      job: "memory-dream",
+      check: async (answer) => {
+        const { changes, invalid } = await this.#parse(plan, answer);
+        const misquoted = changes.some(
+          (change) =>
+            (change.action === "save" || change.action === "update") &&
+            change.quote !== null &&
+            !plan.owners.some((owner) => quoteFromOwnerMessage(change.quote ?? "", owner.text)),
+        );
+        if (invalid > 0 || misquoted) throw new Error("MEMORY_DREAM_ANSWER_UNFIT");
+      },
     });
     return { text, fresh: true };
+  }
+
+  async #parse(plan: DreamPlan, output: string): Promise<ParsedDream> {
+    const table = placeholderTable(plan.prompt, await this.#options.externalTag(), {
+      trusted: TRUSTED_PROMPT_TEXTS,
+    });
+    return parseDream({
+      output,
+      numbers: plan.numbers,
+      checks: plan.checks,
+      restore: (text) => restorePlaceholders(text, table),
+    });
   }
 
   async #keep(plan: DreamPlan, batch: MemoryChangeBatch, output: string): Promise<void> {
@@ -825,15 +848,7 @@ export class ProductionMemoryDream {
     settings: DreamSettings,
   ): Promise<DreamResult> {
     const output = await this.#output(plan, batch, settings);
-    const table = placeholderTable(plan.prompt, await this.#options.externalTag(), {
-      trusted: TRUSTED_PROMPT_TEXTS,
-    });
-    const parsed = parseDream({
-      output: output.text,
-      numbers: plan.numbers,
-      checks: plan.checks,
-      restore: (text) => restorePlaceholders(text, table),
-    });
+    const parsed = await this.#parse(plan, output.text);
     if (output.fresh) await this.#keep(plan, batch, output.text);
     const written: Record<MemoryChangeBatchAction, number> = { created: 0, updated: 0, trashed: 0 };
     const skipped: Record<string, number> = parsed.invalid > 0 ? { INVALID: parsed.invalid } : {};
