@@ -1647,6 +1647,7 @@ export async function startTenantRuntime(
         admission: modelAdmission,
         onModelResponse: observeModelResponse,
       });
+      void availability.checkUnseen();
       const memoryFactory = dependencies.memoryCompositionFactory ?? createDefaultMemoryComposition;
       memoryComposition = await memoryFactory({
         configuration,
@@ -5137,7 +5138,10 @@ export async function startTenantRuntime(
         },
         modelCatalog: {
           entries: () => modelCatalogEntries,
-          refresh: () => modelCatalog.refresh(),
+          refresh: async () => {
+            await modelCatalog.refresh();
+            void availability.checkUnseen();
+          },
         },
         onCommandAccepted: () => {
           runs?.loop.wakeup();
