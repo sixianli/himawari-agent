@@ -34,6 +34,16 @@ describe("[ADR-0401-D5] who should look at the picture for a sentence", () => {
     });
   });
 
+  it("is told that what a stranger without the internet cannot answer from the picture has to be looked up", async () => {
+    const judgment = await judged({ choice: "needs_work", confidence: 95 });
+    const owner = { text: "上回医生说我不能碰的就是这个吧", alsoHeard: [] };
+    expect(await judgment.kindOf({ ...QUESTION, owner }, forever())).toBe("act");
+    expect(service?.asked[0]?.system).toContain(
+      "不认识用户也不能上网的人，只拿着这张画面，答得准吗",
+    );
+    expect(service?.asked[0]?.system).toContain("答不准就是要查");
+  });
+
   it("does not send a password that was said out loud", async () => {
     const judgment = await judged({ choice: "one_look", confidence: 95 });
     const owner = { text: "我的银行卡密码是 Qz7mWx42Lp，这上面写的什么", alsoHeard: [] };
