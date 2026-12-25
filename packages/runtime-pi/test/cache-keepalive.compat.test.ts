@@ -17,6 +17,7 @@ import {
   ConfiguredPiModelBindingPort,
   PiAgentRuntimeAdapter,
 } from "../src/index.js";
+import { requestPartsOf } from "../src/request-parts.js";
 import { allowAdmission, fixtureExecutionLease } from "./helpers/admission.js";
 import { testModelEgress } from "./helpers/model-egress.js";
 
@@ -757,18 +758,26 @@ describe("[ADR-0410-D1] the reminder to speak first reaches the model only when 
     f.projection.systemInstruction = CHAT_IDENTITY.text;
     change(f.projection);
     await f.turn("明天呢");
-    const messages = f.seen.at(-1)?.body["messages"] as { role: string; content: unknown }[];
-    return JSON.stringify(messages.at(-1));
+    return f.seen.at(-1)?.body as { messages: { role: string; content: unknown }[] };
   }
+  const newest = async (...input: Parameters<typeof asked>) =>
+    JSON.stringify((await asked(...input)).messages.at(-1));
+
+  it("is named on its own in the parts the developer page lists", async () => {
+    const parts = requestPartsOf(JSON.stringify(await asked(lookedUp())));
+    expect(parts?.filter(({ section }) => section === "material").at(-1)?.kind).toBe(
+      "speak-first-reminder",
+    );
+  });
 
   it("is part of the newest message while a silent round is still in view", async () => {
-    expect(await asked(lookedUp())).toContain(CHAT_SPEAK_FIRST_REMINDER.text);
+    expect(await newest(lookedUp())).toContain(CHAT_SPEAK_FIRST_REMINDER.text);
   });
 
   it("REVERSE: is not sent when the rounds in view spoke first, or when an outside event woke it", async () => {
-    expect(await asked(lookedUp(spoke))).not.toContain(CHAT_SPEAK_FIRST_REMINDER.text);
+    expect(await newest(lookedUp(spoke))).not.toContain(CHAT_SPEAK_FIRST_REMINDER.text);
     expect(
-      await asked(lookedUp(), (projection) => {
+      await newest(lookedUp(), (projection) => {
         projection.outside = true;
       }),
     ).not.toContain(CHAT_SPEAK_FIRST_REMINDER.text);
