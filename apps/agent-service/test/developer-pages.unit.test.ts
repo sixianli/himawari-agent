@@ -849,7 +849,6 @@ describe("[ADR-0386] 首页", () => {
       "你好",
       "你好",
       "全部轮次",
-      "有没有办到底",
     ]);
     expect(shown(rowsUnder(home, "替你做的事"))).toEqual([
       ["主动", "开口 0 次", "看了 7 件事"],
@@ -1146,6 +1145,14 @@ describe("[ADR-0400] 有没有办到底", () => {
     expect((await scene.read("endings", "gap")).title).toBe("会催的");
     expect(await homeIssues(scene)).not.toContain("有没有办到底");
     expect(await homeRow(scene)).toMatchObject({ value: "先记着看", valueTone: "ink" });
+  });
+
+  it("一轮都没核对过时，首页不放这一行；记下第一轮以后才放", async () => {
+    const scene = world.scene();
+    chats(scene, 3, {});
+    expect(await homeRow(scene)).toBeUndefined();
+    scene.run({ at: "2026-12-21T06:00:00.000Z", ending: { kind: "chat" } });
+    expect(await homeRow(scene)).toMatchObject({ value: "先记着看" });
   });
 
   it("一轮的最上面写怎么停的、凭什么、停下前发现了什么；只是聊天的不写", async () => {

@@ -160,26 +160,29 @@ export function endingsFinding(context: ScreenContext): Finding {
   };
 }
 
-export function endingsRow(context: ScreenContext): DeveloperRow {
+export function endingsRows(context: ScreenContext): DeveloperRow[] {
+  if (!context.facts.runs.some((run) => run.ending)) return [];
   const { judgement, issues } = endingsFinding(context);
   const settled = endedRuns(context).filter(
     ({ group }) => group !== "none" && group !== "unsure",
   ).length;
-  return row({
-    title: "有没有办到底",
-    icon: "done",
-    value:
-      issues[0]?.value ??
-      (!context.endingsGoOn
-        ? "先记着看"
-        : judgement === "good"
-          ? "都有着落"
-          : settled
-            ? `${settled} 件`
-            : "还没有"),
-    valueTone: judgement === "bad" ? "red" : "ink",
-    open: { screen: "endings", target: null },
-  });
+  return [
+    row({
+      title: "有没有办到底",
+      icon: "done",
+      value:
+        issues[0]?.value ??
+        (!context.endingsGoOn
+          ? "先记着看"
+          : judgement === "good"
+            ? "都有着落"
+            : settled
+              ? `${settled} 件`
+              : "还没有"),
+      valueTone: judgement === "bad" ? "red" : "ink",
+      open: { screen: "endings", target: null },
+    }),
+  ];
 }
 
 function groupRows(context: ScreenContext, ended: readonly EndedRun[]): DeveloperRow[] {

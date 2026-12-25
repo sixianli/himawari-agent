@@ -2,7 +2,7 @@ import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contr
 import { cacheFinding } from "./cache.js";
 import { changesFinding } from "./changes.js";
 import { fastTally, runsAcross, runsIn, type ScreenContext, spendIn, within } from "./context.js";
-import { endingsFinding, endingsRow } from "./endings.js";
+import { endingsFinding, endingsRows } from "./endings.js";
 import { errandIssues, errandsDone } from "./errands.js";
 import { recallFinding, recallScore } from "./evals.js";
 import { failedCount, failedFinding } from "./failed.js";
@@ -223,7 +223,7 @@ function latestRows(context: ScreenContext): DeveloperRow[] {
       value: String(runsIn(context).length),
       open: { screen: "runs", target: null },
     }),
-    endingsRow(context),
+    ...endingsRows(context),
   ];
 }
 
