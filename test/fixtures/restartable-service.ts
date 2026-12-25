@@ -181,7 +181,6 @@ export async function openRestartableService(script: RestartableServiceScript) {
     });
     const tools = new ProductionRuntimeTools({
       ...runtimeToolFixture().options,
-      fileReadEnabled: false,
       ownerId,
       agentId,
       peer: () => peer,
