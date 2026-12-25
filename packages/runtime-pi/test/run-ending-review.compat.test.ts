@@ -277,8 +277,7 @@ it("[ADR-0400] adds the words that clear up how it ended to the same answer", as
     [{ text: "恢复以后我再告诉你。" }, { text: "我不会自己回来，要你再问一次。" }],
     [GO_ON, SHOW],
   );
-  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
-  const events = await round.run().finally(() => clock.mockRestore());
+  const events = await round.run();
   expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
   expect(round.projection.answers).toEqual([
     "恢复以后我再告诉你。\n\n我不会自己回来，要你再问一次。",
@@ -288,6 +287,23 @@ it("[ADR-0400] adds the words that clear up how it ended to the same answer", as
     "我不会自己回来，要你再问一次。",
   ]);
   expect(customTypes(round.projection.histories.at(-1))).toEqual(["himawari.run.go-on"]);
+});
+
+it("[I-261225-ymnh] keeps two sentences apart when both are written within one tick of the clock", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
+  try {
+    const round = await running(
+      [{ text: "恢复以后我再告诉你。" }, { text: "我不会自己回来，要你再问一次。" }],
+      [GO_ON, SHOW],
+    );
+    await round.run();
+    expect([...round.shown.values()]).toEqual([
+      "恢复以后我再告诉你。",
+      "我不会自己回来，要你再问一次。",
+    ]);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it("[ADR-0400] keeps the answer when the model fails while going on", async () => {

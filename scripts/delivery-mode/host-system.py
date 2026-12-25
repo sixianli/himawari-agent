@@ -14,7 +14,7 @@ def preflight():
 
 
 REMOTE = r'''
-import os, pathlib, shutil, subprocess, sys, tempfile
+import os, pathlib, shutil, subprocess, sys
 settings = json.loads(SETTINGS)
 environment = {**os.environ, 'DEBIAN_FRONTEND': 'noninteractive', 'LANG': 'C.UTF-8'}
 
@@ -34,32 +34,10 @@ def run(arguments):
     return child.stdout
 
 
-def document_tools_ready():
-    return 'documentTools=ok' in subprocess.run(['/bin/bash', '-c', settings['documentCheck']], capture_output=True, text=True).stdout
-
-
 def boot_facts():
     output = run(['/usr/bin/python3', '-I', '-c', settings['bootReader'], *settings['bootPaths']])
     facts = dict(line.split('=', 1) for line in output.splitlines() if '=' in line)
     return facts.get('nextBootKernel', ''), facts.get('savedBootKernel', '')
-
-
-def ensure_document_tools():
-    if document_tools_ready():
-        print('HOST_SYSTEM_DOCUMENT_TOOLS already', flush=True)
-        return
-    run(['/usr/bin/apt-get', 'update', '-qq'])
-    run(['/usr/bin/apt-get', 'install', '-y', '-qq', '--no-install-recommends', *settings['packages']])
-    venv = pathlib.Path(settings['documentPython'])
-    run(['/usr/bin/python3', '-m', 'venv', '--clear', str(venv)])
-    with tempfile.NamedTemporaryFile('w', suffix='.txt') as requirements:
-        requirements.write(settings['requirements'])
-        requirements.flush()
-        run([str(venv / 'bin/python'), '-I', '-m', 'pip', 'install', '--no-cache-dir', '--disable-pip-version-check', '--require-hashes', '--only-binary=:all:', '--no-deps', '-r', requirements.name])
-    run(['/usr/bin/chmod', '-R', 'go-w', str(venv)])
-    if not document_tools_ready():
-        fail('DOCUMENT_TOOLS_STILL_MISSING', 'the packages and ' + str(venv) + ' were installed but the preflight check still fails')
-    print('HOST_SYSTEM_DOCUMENT_TOOLS installed', flush=True)
 
 
 def running_entry_path(running):
@@ -104,7 +82,6 @@ def ensure_boot_pinned():
 if __name__ == '__main__':
     if os.getuid() != 0:
         fail('NOT_ROOT', str(os.getuid()))
-    ensure_document_tools()
     ensure_boot_pinned()
     print('HOST_SYSTEM_OK', flush=True)
 '''
@@ -113,10 +90,6 @@ if __name__ == '__main__':
 def remote_program():
     module = preflight()
     settings = {
-        'documentCheck': module.DOCUMENT_TOOLS_CHECK,
-        'packages': list(module.DOCUMENT_PACKAGES),
-        'documentPython': module.DOCUMENT_PYTHON,
-        'requirements': (HERE.parents[1] / 'packages/runtime-sandbox/computer-image/document-python-requirements.txt').read_text(),
         'bootReader': module.READ_NEXT_BOOT_KERNEL,
         'bootPaths': [module.GRUB_CONFIG, module.GRUB_ENVIRONMENT, module.BOOT_DIRECTORY],
     }
