@@ -4,6 +4,20 @@ import HimawariCore
 extension M {
     static var doneActionsTitle: String { text("做过的事", ja: "やったこと", en: "What Himawari Did") }
 
+    static var paymentsGroup: String { text("付款", ja: "支払い", en: "Payments") }
+    static var paymentsTitle: String { text("付过的", ja: "支払ったもの", en: "Payments Made") }
+    static var paymentsFootnote: String {
+        text(
+            "用的是店里存着的卡，不用在这里加。Himawari 没有你的卡号。",
+            ja: "お店に登録済みのカードを使うので、ここで追加する必要はありません。Himawari はカード番号を持っていません。",
+            en: "Himawari uses the card saved at the shop, so there's nothing to add here. It never has your card number."
+        )
+    }
+    static func paymentStatus(_ entry: DoneAction) -> String? {
+        entry.state == .unknown
+            ? text("可能付了，还没确认", ja: "支払い済みか未確認", en: "May have been paid, not confirmed yet")
+            : doneActionListStatus(entry)
+    }
     static var doneActionsLoadFailed: String { text("读不到做过的事", ja: "読み込めません", en: "Couldn't Load") }
     static var doneActionsEmpty: String { text("还没有做过的事", ja: "まだ記録はありません", en: "Nothing Yet") }
     static var doneActionsLoadMore: String { text("再往前看", ja: "さらに前を見る", en: "Show earlier") }

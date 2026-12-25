@@ -24,6 +24,7 @@
 "approval.from.unnamed" = "まだ名前のない会話";
 "approval.from.task" = "バックグラウンドの用事「%@」";
 "approval.from.subthread" = "サブスレッド「%@」";
+"payment.page" = "このページを見る";
 "approval.asked.in" = "%@ で頼んだこと";
 "approval.status.approved" = "承認しました";
 "approval.status.denied" = "やめました";
@@ -72,3 +73,5 @@
 "abilities.allowedBySystem" = "システムで許可したこと";
 "handOver.signIn" = "アカウントとパスワードを入力";
 "handOver.loginNotSaved" = "ページには入力しましたが、金庫には保存できませんでした。";
+"macChrome.always" = "このサイトは今後も Mac を使う";
+"macChrome.openMyself" = "自分でサイトを開く";

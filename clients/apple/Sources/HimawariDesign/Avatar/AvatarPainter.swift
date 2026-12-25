@@ -32,33 +32,24 @@ struct AvatarRGB: Sendable, Equatable {
 }
 
 enum AvatarLook {
-    static let dome = AvatarRGB(0xFBE3B6)
-    static let domeGlow = AvatarRGB(0xE8703C)
-    static let eye = AvatarRGB(0x3A2212)
-    static let closedEye = AvatarRGB(0x2A170C)
-    static let brow = AvatarRGB(0x4A2410)
-    static let cheek = AvatarRGB(0xFF8576)
-    static let mouth = AvatarRGB(0x7A4022)
-    static let mouthInside = AvatarRGB(0x6E2318)
+    static let closedEye = AvatarRGB(0x3A1804)
+    static let brow = AvatarRGB(0x241004)
+    static let cheek = AvatarRGB(0xFF4A14)
+    static let mouth = AvatarRGB(0x4A1004)
+    static let mouthInside = AvatarRGB(0xA02A1C)
     static let mouthDeep = AvatarRGB(0x3E0F0A)
     static let lip = AvatarRGB(0xFFAA96)
-    static let dimple = AvatarRGB(0x965032)
-    static let tongue = AvatarRGB(0xFF8A87)
+    static let dent = AvatarRGB(0xAA3E00)
+    static let dentEdge = AvatarRGB(0xC85A00)
+    static let tongue = AvatarRGB(0xFF94A0)
     static let tongueTip = AvatarRGB(0xFF8F8C)
-    static let nose = AvatarRGB(0xF9CFA4)
-    static let noseGlow = AvatarRGB(0xE0603A)
-    static let frontPetals = [AvatarRGB(0xD9780A), AvatarRGB(0xFFB000), AvatarRGB(0xFFD12A)]
-    static let backPetals = [AvatarRGB(0xC86A08), AvatarRGB(0xF2A000), AvatarRGB(0xFFC31E)]
-    static let backShade = 0.82
-    static let bracts = [AvatarRGB(0x2F6A22), AvatarRGB(0x4F8F30), AvatarRGB(0x78B44C)]
+    static let skinGlow = AvatarRGB(0xFF9200)
     static let paper = AvatarRGB(0xFFFFFF)
     static let outline = AvatarRGB(0x542E0C)
     static let outlineAlpha = 0.95
     static let drop = AvatarRGB(0x3C1E08)
     static let dropAlpha = 0.45
     static let ripple = AvatarRGB(0xF59E00)
-    static let headSize = (x: 1.2, y: 1.12, z: 0.82)
-    static let discGrowth = 0.13
 
     static func halo(for mood: AvatarMood) -> AvatarRGB? {
         switch mood {
@@ -69,16 +60,10 @@ enum AvatarLook {
         case .answering: AvatarRGB(0xFFB428)
         case .waiting: AvatarRGB(0xFF9F2A)
         case .failed: AvatarRGB(0x7FA8FF)
+        case .stopped: AvatarRGB(0xFFD27A)
         case .offline: AvatarRGB(0x9FB6FF)
         case .idle, .finished: nil
         }
-    }
-
-    static func rayColor(_ colors: [AvatarRGB], along t: Double, across u: Double, shade: Double) -> AvatarRGB {
-        let base = t < 0.35 ? colors[0].mixed(with: colors[1], t / 0.35) : colors[1].mixed(with: colors[2], (t - 0.35) / 0.65)
-        let vein = 1 - 0.07 * pow(max(0, cos(u * Double.pi * 2.5)), 6) * sin(Double.pi * min(t * 1.1, 1))
-        let edge = 1 - 0.12 * pow(abs(u), 3)
-        return base.scaled(vein * edge * shade)
     }
 }
 
@@ -111,46 +96,58 @@ enum AvatarPainter {
         guard let context = context(side: side) else { return nil }
         let s = Double(side)
         let k = s / 2
-        let head = AvatarLook.headSize
+        let head = AvatarFlower.size
         let px: (Double) -> CGFloat = { CGFloat(($0 / head.x + 1) / 2 * s) }
         let py: (Double) -> CGFloat = { CGFloat((1 - ($0 / head.y + 1) / 2) * s) }
         cheeks(features.blush, in: context, k: k, x: px, y: py)
-        arcEyes(features, in: context, k: k, x: px, y: py)
+        shutEyes(features, in: context, k: k, x: px, y: py)
         brows(features, in: context, k: k, x: px, y: py)
         mouth(features, in: context, k: k, x: px, y: py)
         return context.makeImage()
     }
 
-    private static func cheeks(_ blush: Double, in context: CGContext, k: Double, x: (Double) -> CGFloat, y: (Double) -> CGFloat) {
-        guard blush > 0.02, let gradient = makeGradient([(AvatarLook.cheek, 1, 0), (AvatarLook.cheek, 0, 1)]) else { return }
-        for direction in [-1.0, 1.0] {
-            let center = CGPoint(x: x(direction * 0.66), y: y(-0.24))
-            context.saveGState()
-            context.setAlpha(min(1, 0.2 + blush * 0.6))
-            context.addEllipse(in: CGRect(x: center.x - 0.27 * k, y: center.y - 0.17 * k, width: 0.54 * k, height: 0.34 * k))
-            context.clip()
-            context.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: CGFloat(0.24 * k), options: [])
-            context.restoreGState()
+    private static func glow(_ center: CGPoint, _ radius: Double, _ stops: [(AvatarRGB, Double, CGFloat)], in context: CGContext) {
+        guard let gradient = makeGradient(stops) else { return }
+        context.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center, endRadius: CGFloat(radius), options: [])
+    }
+
+    private static func brush(_ pieces: Int, in context: CGContext, width: (Double) -> Double, point: (Double) -> CGPoint) {
+        for piece in 0 ..< pieces {
+            let from = Double(piece) / Double(pieces)
+            context.setLineWidth(CGFloat(width(from)))
+            context.move(to: point(from))
+            context.addLine(to: point(Double(piece + 1) / Double(pieces)))
+            context.strokePath()
         }
     }
 
-    private static func arcEyes(_ f: AvatarFeatures, in context: CGContext, k: Double, x: (Double) -> CGFloat, y: (Double) -> CGFloat) {
-        let amount = max(f.arc, f.arcDown)
-        guard amount > 0.03 else { return }
+    private static func cheeks(_ blush: Double, in context: CGContext, k: Double, x: (Double) -> CGFloat, y: (Double) -> CGFloat) {
+        guard blush > 0.02 else { return }
         context.saveGState()
-        context.setAlpha(min(1, amount))
-        context.setStrokeColor(AvatarLook.closedEye.cg())
-        context.setLineWidth(CGFloat(0.065 * k))
-        let direction: CGFloat = f.arc >= f.arcDown ? -1 : 1
-        for side in [-1.0, 1.0] {
-            let cx = x(side * 0.39)
-            let cy = y(0.03)
-            let half = CGFloat(0.16 * k)
-            context.move(to: CGPoint(x: cx - half, y: cy + direction * CGFloat(-0.02 * k)))
-            context.addQuadCurve(to: CGPoint(x: cx + half, y: cy + direction * CGFloat(-0.02 * k)), control: CGPoint(x: cx, y: cy + direction * CGFloat(0.13 * k)))
-            context.strokePath()
+        context.setAlpha(CGFloat(min(1, 0.1 + blush * 0.6)))
+        for direction in [-1.0, 1.0] {
+            glow(CGPoint(x: x(direction * 0.7), y: y(-0.17)), 0.12 * k, [(AvatarLook.cheek, 1, 0), (AvatarLook.cheek, 0, 1)], in: context)
         }
         context.restoreGState()
+    }
+
+    private static func shutEyes(_ f: AvatarFeatures, in context: CGContext, k: Double, x: (Double) -> CGFloat, y: (Double) -> CGFloat) {
+        for (side, shut) in [(-1.0, f.shutLeft), (1.0, f.shutRight)] where shut >= 0.02 {
+            let cx = Double(x(side * AvatarEye.spot.x))
+            let cy = Double(y(AvatarEye.spot.y - 0.04))
+            let half = 0.2 * k
+            let rise = (f.sleeps ? -0.1 : 0.17) * k
+            context.saveGState()
+            context.setAlpha(CGFloat(shut))
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            context.setStrokeColor(AvatarLook.closedEye.cg())
+            brush(18, in: context, width: { (0.022 + 0.03 * sin(Double.pi * ($0 + 0.5 / 18))) * k }, point: { q in
+                let across = q * 2 - 1
+                return CGPoint(x: cx + across * half, y: cy + rise * 0.45 - rise * (1 - across * across))
+            })
+            context.endTransparencyLayer()
+            context.restoreGState()
+        }
     }
 
     private static func brows(_ f: AvatarFeatures, in context: CGContext, k: Double, x: (Double) -> CGFloat, y: (Double) -> CGFloat) {
@@ -160,27 +157,17 @@ enum AvatarPainter {
         context.setStrokeColor(AvatarLook.brow.cg())
         for sign in [-1.0, 1.0] {
             let raise = sign < 0 ? f.browLeft : f.browRight
-            let cx = Double(x(sign * 0.39 + f.browShift))
-            let cy = Double(y(0.37 + raise))
+            let cx = Double(x(sign * 0.5 + f.browShift))
+            let cy = Double(y(0.76 + raise * 0.9))
             let w = 0.15 * k * (1 + 0.06 * happy)
-            let arch = (0.045 + 0.04 * happy + 0.02 * f.browUp - 0.03 * max(0, worry) - 0.02 * f.browA) * k
+            let arch = (0.05 + 0.01 * happy + 0.02 * f.browUp - 0.03 * max(0, worry) - 0.02 * f.browA) * k
             let inner = (x: cx - sign * w, y: cy - worry * 0.075 * k + f.browA * 0.02 * k)
-            let outer = (x: cx + sign * w * 0.95, y: cy + worry * 0.035 * k + 0.018 * k - happy * 0.01 * k)
-            let mid = (x: cx + sign * 0.01 * k, y: min(inner.y, outer.y) - arch * 2)
-            let point: (Double) -> CGPoint = { q in
-                CGPoint(
-                    x: (1 - q) * (1 - q) * inner.x + 2 * (1 - q) * q * mid.x + q * q * outer.x,
-                    y: (1 - q) * (1 - q) * inner.y + 2 * (1 - q) * q * mid.y + q * q * outer.y
-                )
-            }
-            let pieces = 16
-            for i in 0 ..< pieces {
-                let a = Double(i) / Double(pieces)
-                context.setLineWidth(CGFloat((0.062 - 0.026 * a) * k))
-                context.move(to: point(a))
-                context.addLine(to: point(Double(i + 1) / Double(pieces)))
-                context.strokePath()
-            }
+            let outer = (x: cx + sign * w * 0.95, y: cy + worry * 0.035 * k + 0.1 * k)
+            let mid = (x: cx + sign * 0.01 * k, y: inner.y - arch * 1.5)
+            brush(16, in: context, width: { (0.086 - 0.06 * pow($0, 1.6)) * min(1, 0.7 + $0 * 2) * k }, point: { q in
+                let (a, b, c) = ((1 - q) * (1 - q), 2 * (1 - q) * q, q * q)
+                return CGPoint(x: a * inner.x + b * mid.x + c * outer.x, y: a * inner.y + b * mid.y + c * outer.y)
+            })
         }
         context.restoreGState()
     }
@@ -189,55 +176,57 @@ enum AvatarPainter {
         let open = max(0, f.open)
         let wide = max(0.45, f.wide)
         let smile = f.smile
+        let grin = max(0, smile)
         let round = min(1, max(0, f.round))
-        let mx = Double(x(f.side * 0.07))
-        let my = Double(y(-0.4))
-        let halfW = 0.25 * k * wide * (1 - 0.4 * round)
-        let lift = smile * 0.055 * k
+        let mx = Double(x(f.side * 0.09))
+        let my = Double(y(-0.3))
+        let halfW = 0.48 * k * (0.55 + 0.45 * wide) * (1 - 0.62 * round) * (1 - 0.42 * min(1, open * 1.6))
+        let lift = smile * 0.03 * k
         let left = (x: mx - halfW, y: my - lift + f.side * 0.03 * k)
         let right = (x: mx + halfW, y: my - lift - f.side * 0.03 * k)
+        if smile > 0.3 {
+            for corner in [left, right] {
+                glow(CGPoint(x: corner.x, y: corner.y), 0.12 * k, [(AvatarLook.dent, 0.6 * min(1, smile), 0), (AvatarLook.dentEdge, 0, 1)], in: context)
+            }
+        }
+        context.setStrokeColor(AvatarLook.mouth.cg())
         if open < 0.06 {
-            context.setStrokeColor(AvatarLook.mouth.cg())
-            context.setLineWidth(CGFloat(0.06 * k))
-            let depth = (0.05 + max(0, smile) * 0.1 - max(0, -smile) * 0.13) * k
+            context.setLineWidth(CGFloat(0.03 * k))
+            let depth = (0.015 + grin * 0.155 - max(0, -smile) * 0.16) * k
             context.move(to: CGPoint(x: left.x, y: left.y))
-            if min(1, max(0, f.cat)) > 0.5 {
-                let midY = my - lift * 0.4 + 0.012 * k
-                context.addQuadCurve(to: CGPoint(x: mx, y: midY), control: CGPoint(x: (left.x + mx) / 2, y: my + depth * 1.15))
-                context.addQuadCurve(to: CGPoint(x: right.x, y: right.y), control: CGPoint(x: (right.x + mx) / 2, y: my + depth * 1.15))
-            } else {
-                context.addQuadCurve(to: CGPoint(x: right.x, y: right.y), control: CGPoint(x: mx, y: my + depth * 1.6 - lift))
-            }
+            context.addCurve(
+                to: CGPoint(x: right.x, y: right.y),
+                control1: CGPoint(x: left.x + halfW * 0.42, y: left.y + depth * 1.75),
+                control2: CGPoint(x: right.x - halfW * 0.42, y: right.y + depth * 1.75)
+            )
             context.strokePath()
-            if f.poke > 0.05 {
-                let rect = CGRect(x: -0.055 * k, y: -0.065 * k * f.poke, width: 0.11 * k, height: 0.13 * k * f.poke)
-                context.saveGState()
-                context.translateBy(x: right.x - 0.06 * k, y: right.y + 0.045 * k * f.poke)
-                context.rotate(by: -0.4)
-                context.setFillColor(AvatarLook.tongueTip.cg())
-                context.fillEllipse(in: rect)
-                context.setStrokeColor(AvatarLook.mouth.cg())
-                context.setLineWidth(CGFloat(0.025 * k))
-                context.strokeEllipse(in: rect)
-                context.restoreGState()
-            }
+            guard f.poke > 0.05 else { return }
+            let tip = CGRect(x: -0.055 * k, y: -0.065 * k * f.poke, width: 0.11 * k, height: 0.13 * k * f.poke)
+            context.saveGState()
+            context.translateBy(x: right.x - 0.06 * k, y: right.y + 0.045 * k * f.poke)
+            context.rotate(by: -0.4)
+            context.setFillColor(AvatarLook.tongueTip.cg())
+            context.fillEllipse(in: tip)
+            context.setLineWidth(CGFloat(0.025 * k))
+            context.strokeEllipse(in: tip)
+            context.restoreGState()
             return
         }
-        let h = open * 0.34 * k * (1 + 0.25 * max(0, smile))
+        let h = (open * 0.42 + 0.1 * grin) * k * (1 + 0.25 * grin)
         let n = 24
         var top: [CGPoint] = []
         var bottom: [CGPoint] = []
         for i in 0 ... n {
             let s = Double(i) / Double(n)
-            let px = left.x + (right.x - left.x) * s
+            let across = left.x + (right.x - left.x) * s
             let base = left.y + (right.y - left.y) * s
-            let arch = sin(Double.pi * s)
-            let flat = pow(arch, 0.55)
-            let topY = base + arch * 0.025 * k * smile - flat * h * 0.5 * round
-            let bottomY = base + pow(arch, 0.85 - 0.3 * round) * h * (1 - 0.2 * round) + arch * max(0, -smile) * -0.02 * k
-            top.append(CGPoint(x: px, y: topY))
-            bottom.append(CGPoint(x: px, y: max(bottomY, topY + 0.004 * k)))
+            let arch = max(0, sin(Double.pi * s))
+            let topY = base + arch * 0.025 * k * smile - pow(arch, 0.55) * h * 0.5 * round
+            let bottomY = base + pow(arch, 0.85 - 0.3 * round) * h * (1 - 0.2 * round) - arch * max(0, -smile) * 0.02 * k
+            top.append(CGPoint(x: across, y: topY))
+            bottom.append(CGPoint(x: across, y: max(bottomY, topY + 0.004 * k)))
         }
+        let low = Double(bottom[n / 2].y)
         let shape = CGMutablePath()
         shape.addLines(between: top + bottom.reversed())
         shape.closeSubpath()
@@ -245,41 +234,24 @@ enum AvatarPainter {
         context.addPath(shape)
         context.clip()
         if let inside = makeGradient([(AvatarLook.mouthDeep, 1, 0), (AvatarLook.mouthInside, 1, 1)]) {
-            context.drawLinearGradient(inside, start: CGPoint(x: 0, y: top[n / 2].y), end: CGPoint(x: 0, y: bottom[n / 2].y), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            context.drawLinearGradient(inside, start: CGPoint(x: 0, y: top[n / 2].y), end: CGPoint(x: 0, y: low), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
         }
-        let tongue = max(0, f.tongue)
-        if tongue > 0.04 {
-            let centerY = Double(bottom[n / 2].y) + 0.01 * k
+        if f.tongue > 0.04 {
             let rx = halfW * 0.62
-            let ry = max(0.02 * k, h * 0.5 * tongue)
+            let ry = max(0.02 * k, h * 0.5 * f.tongue)
             context.setFillColor(AvatarLook.tongue.cg())
-            context.fillEllipse(in: CGRect(x: mx + f.side * 0.04 * k - rx, y: centerY - ry, width: rx * 2, height: ry * 2))
+            context.fillEllipse(in: CGRect(x: mx + f.side * 0.04 * k - rx, y: low + 0.01 * k - ry, width: rx * 2, height: ry * 2))
         }
         context.restoreGState()
         context.addPath(shape)
-        context.setStrokeColor(AvatarLook.mouth.cg())
-        context.setLineWidth(CGFloat(0.028 * k))
+        context.setLineWidth(CGFloat(0.026 * k))
         context.strokePath()
-        let lipY = Double(bottom[n / 2].y) + 0.035 * k
-        if let lip = makeGradient([(AvatarLook.lip, 0.45, 0), (AvatarLook.lip, 0, 1)]) {
-            context.saveGState()
-            context.addEllipse(in: CGRect(x: mx - halfW * 0.6, y: lipY - 0.03 * k, width: halfW * 1.2, height: 0.06 * k))
-            context.clip()
-            let center = CGPoint(x: mx, y: lipY)
-            context.drawRadialGradient(lip, startCenter: center, startRadius: 0, endCenter: center, endRadius: CGFloat(halfW * 0.6), options: [])
-            context.restoreGState()
-        }
-        if smile > 0.3 {
-            context.setStrokeColor(AvatarLook.dimple.cg(0.45))
-            context.setLineWidth(CGFloat(0.014 * k))
-            for (corner, d) in [(left, -1.0), (right, 1.0)] {
-                let center = CGPoint(x: corner.x + d * 0.012 * k, y: corner.y - 0.004 * k)
-                let start = d > 0 ? -1.1 : Double.pi - 0.4
-                let end = d > 0 ? 0.4 : Double.pi + 1.1
-                context.addArc(center: center, radius: CGFloat(0.026 * k), startAngle: CGFloat(start), endAngle: CGFloat(end), clockwise: false)
-                context.strokePath()
-            }
-        }
+        let lip = CGPoint(x: mx, y: low + 0.035 * k)
+        context.saveGState()
+        context.addEllipse(in: CGRect(x: lip.x - halfW * 0.6, y: lip.y - 0.03 * k, width: halfW * 1.2, height: 0.06 * k))
+        context.clip()
+        glow(lip, halfW * 0.6, [(AvatarLook.lip, 0.45, 0), (AvatarLook.lip, 0, 1)], in: context)
+        context.restoreGState()
     }
 
     static func symbol(for mood: AvatarMood, time t: Double, moodTime st: Double, side: Int) -> CGImage? {
@@ -306,93 +278,78 @@ enum AvatarPainter {
         return shaded.makeImage()
     }
 
-    static func iris(side: Int) -> CGImage? {
-        guard let context = context(side: side) else { return nil }
-        let unit = CGFloat(side) / 256
-        context.scaleBy(x: unit, y: unit)
-        let center = CGPoint(x: 128, y: 128)
-        let ring: [(AvatarRGB, Double, CGFloat)] = [
-            (AvatarRGB(0x100703), 1, 0), (AvatarRGB(0x170A04), 1, 0.46), (AvatarRGB(0x4A240C), 1, 0.54),
-            (AvatarRGB(0x7A4418), 1, 0.78), (AvatarRGB(0x3A1C0A), 1, 0.94), (AvatarRGB(0x1E0E06), 0, 1),
-        ]
-        context.saveGState()
-        context.addPath(circle(128, 128, 126))
-        context.clip()
-        if let gradient = makeGradient(ring) {
-            context.drawRadialGradient(gradient, startCenter: center, startRadius: 20, endCenter: center, endRadius: 126, options: [.drawsBeforeStartLocation])
-        }
-        context.restoreGState()
-        context.setLineWidth(2)
-        context.setLineCap(.butt)
-        for i in 0 ..< 60 {
-            let a = Double(i) / 60 * Double.pi * 2
-            context.setStrokeColor(i % 2 == 1 ? AvatarRGB(0xFFBE6E).cg(0.22) : AvatarRGB(0x1E0A02).cg(0.25))
-            context.move(to: CGPoint(x: 128 + cos(a) * 48, y: 128 + sin(a) * 48))
-            context.addLine(to: CGPoint(x: 128 + cos(a) * 112, y: 128 + sin(a) * 112))
-            context.strokePath()
-        }
-        if let glow = makeGradient([(AvatarRGB(0xFFAA50), 0.55, 0), (AvatarRGB(0xFFAA50), 0, 1)]) {
-            context.setBlendMode(.sourceAtop)
-            let spot = CGPoint(x: 128, y: 190)
-            context.drawRadialGradient(glow, startCenter: spot, startRadius: 0, endCenter: spot, endRadius: 80, options: [])
-        }
-        return context.makeImage()
-    }
-
-    static func seeds(side: Int) -> CGImage? {
+    static func eye(side: Int) -> CGImage? {
         guard let context = context(side: side) else { return nil }
         let unit = CGFloat(side) / 512
         context.scaleBy(x: unit, y: unit)
-        context.setFillColor(AvatarRGB(0x4A2410).cg())
+        context.setFillColor(AvatarLook.paper.cg())
         context.fill(CGRect(x: 0, y: 0, width: 512, height: 512))
-        let golden = Double.pi * (3 - 5.0.squareRoot())
-        let light = makeGradient([(AvatarRGB(0xB0742E), 1, 0), (AvatarRGB(0x5C2E12), 1, 0.65), (AvatarRGB(0x1E0C04), 0.95, 1)])
-        let dark = makeGradient([(AvatarRGB(0x8E5420), 1, 0), (AvatarRGB(0x5C2E12), 1, 0.65), (AvatarRGB(0x1E0C04), 0.95, 1)])
-        for i in 0 ..< 700 {
-            let r = (Double(i) / 700).squareRoot() * 256
-            let a = Double(i) * golden
-            let x = 256 + cos(a) * r
-            let y = 256 + sin(a) * r
-            let s = 4 + r / 256 * 5
-            guard let dot = i % 3 == 0 ? dark : light else { continue }
-            context.saveGState()
-            context.addPath(circle(x, y, s))
-            context.clip()
-            context.drawRadialGradient(dot, startCenter: CGPoint(x: x - s * 0.35, y: y - s * 0.35), startRadius: 0, endCenter: CGPoint(x: x, y: y), endRadius: CGFloat(s), options: [.drawsAfterEndLocation])
-            context.restoreGState()
+        context.translateBy(x: 256, y: 256)
+        context.scaleBy(x: 1, y: 0.86)
+        let r = 198.0
+        let haze = AvatarRGB(0x143264)
+        let rim = AvatarRGB(0x0B1238)
+        if let halo = makeGradient([(haze, 0.5, 0), (haze, 0, 1)]) {
+            context.drawRadialGradient(halo, startCenter: .zero, startRadius: CGFloat(r - 6), endCenter: .zero, endRadius: CGFloat(r + 16), options: [.drawsBeforeStartLocation])
+        }
+        context.setFillColor(rim.cg())
+        context.addPath(circle(0, 0, r))
+        context.fillPath()
+        context.saveGState()
+        context.addPath(circle(0, 0, r - 15))
+        context.clip()
+        if let body = makeGradient([(rim, 1, 0), (AvatarRGB(0x103A9C), 1, 0.42), (AvatarRGB(0x22B0FF), 1, 0.85)]) {
+            context.drawLinearGradient(body, start: CGPoint(x: 0, y: -r), end: CGPoint(x: 0, y: r), options: [.drawsAfterEndLocation])
+        }
+        context.setLineWidth(4)
+        context.setLineCap(.butt)
+        for i in 0 ..< 72 {
+            let a = Double(i) / 72 * Double.pi * 2
+            context.setStrokeColor(i % 2 == 1 ? AvatarLook.paper.cg(0.07) : AvatarRGB(0x000A28).cg(0.09))
+            context.move(to: CGPoint(x: cos(a) * 110, y: sin(a) * 110))
+            context.addLine(to: CGPoint(x: cos(a) * r, y: sin(a) * r))
+            context.strokePath()
+        }
+        glow(CGPoint(x: 0, y: 170), 120, [(AvatarRGB(0xA6F2FF), 1, 0), (AvatarRGB(0xA6F2FF), 0, 1)], in: context)
+        context.restoreGState()
+        if let well = makeGradient([(AvatarRGB(0x060414), 1, 0), (AvatarRGB(0x06051A), 0.96, 0.45), (AvatarRGB(0x080A32), 0, 1)]) {
+            let center = CGPoint(x: 0, y: -14)
+            context.drawRadialGradient(well, startCenter: center, startRadius: 70, endCenter: center, endRadius: 150, options: [.drawsBeforeStartLocation])
         }
         return context.makeImage()
     }
 
-    static func bumps(from image: CGImage, strength: Double) -> CGImage? {
-        let side = image.width
-        guard image.height == side, let source = context(side: side, flipped: false), let target = context(side: side, flipped: false),
-              let input = source.data, let output = target.data
-        else { return nil }
-        source.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-        let inRow = source.bytesPerRow
-        let outRow = target.bytesPerRow
-        let pixels = input.bindMemory(to: UInt8.self, capacity: inRow * side)
-        let result = output.bindMemory(to: UInt8.self, capacity: outRow * side)
-        func height(_ x: Int, _ y: Int) -> Double {
-            let cx = min(side - 1, max(0, x))
-            let cy = min(side - 1, max(0, y))
-            let at = cy * inRow + cx * 4
-            return (0.299 * Double(pixels[at]) + 0.587 * Double(pixels[at + 1]) + 0.114 * Double(pixels[at + 2])) / 255
+    static func gloss(_ strength: Double) -> CGImage? {
+        let steps = 64
+        guard let context = context(width: 1, height: steps), let data = context.data else { return nil }
+        let row = context.bytesPerRow
+        let pixels = data.bindMemory(to: UInt8.self, capacity: row * steps)
+        let tones = AvatarFlower.petalTones.map(AvatarMesh.linear)
+        for step in 0 ..< steps {
+            let red = Double(AvatarFlower.tone(tones, along: 1 - pow(1 - (Double(step) + 0.5) / Double(steps), 1.3)).x)
+            let nook = AvatarFlower.smooth((red - 0.24) / 0.68)
+            for channel in 0 ..< 3 { pixels[step * row + channel] = UInt8(255 * nook * strength) }
+            pixels[step * row + 3] = 255
         }
-        for y in 0 ..< side {
-            for x in 0 ..< side {
-                let dx = (height(x + 1, y) - height(x - 1, y)) * strength
-                let dy = (height(x, y + 1) - height(x, y - 1)) * strength
-                let length = (dx * dx + dy * dy + 1).squareRoot()
-                let at = y * outRow + x * 4
-                result[at] = UInt8(((-dx / length) * 0.5 + 0.5) * 255)
-                result[at + 1] = UInt8(((dy / length) * 0.5 + 0.5) * 255)
-                result[at + 2] = UInt8(((1 / length) * 0.5 + 0.5) * 255)
-                result[at + 3] = 255
+        return context.makeImage()
+    }
+
+    static func room() -> [CGImage] {
+        let side = AvatarStage.roomSide
+        return (0 ..< 6).compactMap { face in
+            guard let context = context(width: side, height: side), let data = context.data else { return nil }
+            let row = context.bytesPerRow
+            let pixels = data.bindMemory(to: UInt8.self, capacity: row * side)
+            for y in 0 ..< side {
+                for x in 0 ..< side {
+                    let direction = AvatarStage.wall(face, across: (Double(x) + 0.5) / Double(side), down: (Double(y) + 0.5) / Double(side))
+                    let light = AvatarStage.shut(AvatarStage.room(toward: direction) / AvatarStage.brightest)
+                    for channel in 0 ..< 3 { pixels[y * row + x * 4 + channel] = UInt8(255 * light) }
+                    pixels[y * row + x * 4 + 3] = 255
+                }
             }
+            return context.makeImage()
         }
-        return target.makeImage()
     }
 
     static func sun(side: Int) -> CGImage? {
@@ -457,6 +414,7 @@ struct AvatarGlyph {
         case .waiting: hand()
         case .finished: done()
         case .failed: alert()
+        case .stopped: halt()
         case .offline: noSignal()
         case .idle, .working: break
         }
@@ -661,7 +619,8 @@ struct AvatarGlyph {
     private func done() {
         let st = moodTime
         let p = min(1, max(0, (st - 0.15) / 0.45))
-        let bounce = 1 + 0.18 * sin(min(1, st / 0.9) * Double.pi) * (st > 0.6 ? 1 : 0)
+        let spring: Double = st > 0.6 ? sin(min(1, st / 0.9) * Double.pi) : 0
+        let bounce: Double = 1 + 0.18 * spring
         context.saveGState()
         context.translateBy(x: 128, y: 128)
         context.scaleBy(x: CGFloat(bounce), y: CGFloat(bounce))
@@ -696,6 +655,15 @@ struct AvatarGlyph {
         dot(0, -26, 19)
         fill()
         context.restoreGState()
+    }
+
+    private func halt() {
+        let half = 30 * AvatarMotion.ease(moodTime * 3)
+        dot(128, 128, 78)
+        stroke(18)
+        guard half > 1 else { return }
+        rounded(128 - half, 128 - half, half * 2, half * 2, min(half, 10))
+        fill()
     }
 
     private func noSignal() {

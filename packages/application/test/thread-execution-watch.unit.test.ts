@@ -230,6 +230,7 @@ describe("product thread execution watch", () => {
             activity: "",
             activityIcon: "",
             fields: [],
+            motion: "",
             occurredAt: at(0),
           },
           {
@@ -245,6 +246,7 @@ describe("product thread execution watch", () => {
             activity: "",
             activityIcon: "",
             fields: [],
+            motion: "",
             occurredAt: at(0),
           },
           {
@@ -260,6 +262,7 @@ describe("product thread execution watch", () => {
             activity: "",
             activityIcon: "",
             fields: [],
+            motion: "",
             occurredAt: at(0),
           },
         ],

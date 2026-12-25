@@ -639,14 +639,21 @@ export function findReturningScrollers(source, file) {
 
 const SIDE_BY_SIDE = /\bHStack\b[^{]*\{/u;
 const WIDE_BUTTON = /\.buttonSizing\(\s*\.flexible\s*\)/u;
+const A_BUTTON = /\bButton\b\s*[({]/u;
+const FILLS_ITS_BUTTON = /\.frame\(\s*maxWidth:\s*\.infinity\s*\)/u;
+
+const squeezes = (inside) =>
+  inside.filter((line) => WIDE_BUTTON.test(line)).length > 1 ||
+  [A_BUTTON, FILLS_ITS_BUTTON].every(
+    (wanted) => inside.filter((line) => wanted.test(line)).length > 1,
+  );
 export const BUTTON_PAIR_FILE = "Sources/HimawariDesign/ButtonPair.swift";
 
 export function findSqueezedButtons(source, file) {
   if (file === BUTTON_PAIR_FILE) return [];
   const lines = source.split("\n");
   return lines.flatMap((line, index) =>
-    SIDE_BY_SIDE.test(line) &&
-    block(lines, index).filter((inside) => WIDE_BUTTON.test(inside)).length > 1
+    SIDE_BY_SIDE.test(line) && squeezes(block(lines, index))
       ? [{ file, line: index + 1, code: "squeezed-buttons", text: line.trim() }]
       : [],
   );

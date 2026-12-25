@@ -76,6 +76,8 @@ public struct HerPage: View {
         case mailboxSignature
         case mailboxLetter(String)
         case mailboxOwners
+        case mailboxAccounts
+        case mailboxAccount(String)
         case doneActions
         case doneAction(String)
         case doneActionBatch(String)
@@ -151,6 +153,8 @@ public struct HerPage: View {
             case .mailboxSignature: "mailbox-signature"
             case .mailboxLetter: "mailbox-letter"
             case .mailboxOwners: "mailbox-owners"
+            case .mailboxAccounts: "mailbox-accounts"
+            case .mailboxAccount: "mailbox-account"
             case .doneActions: "done-actions"
             case .doneAction: "done-action"
             case .doneActionBatch: "done-action-batch"
@@ -289,11 +293,13 @@ public struct HerPage: View {
         let vaultModel = VaultAssembly.model(api: api, confirmKey: confirmKey)
         let vaultSettings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
         let browserSites = BrowserSitesModel(api: api)
+        let payments = VaultAssembly.payments(api: api, confirmKey: confirmKey)
         vault = { route, nav in
-            AnyView(VaultRouteView(route: route, model: vaultModel, sites: browserSites, settings: vaultSettings, nav: nav, close: nil).task {
+            AnyView(VaultRouteView(route: route, model: vaultModel, sites: browserSites, settings: vaultSettings, payments: payments, nav: nav, close: nil).task {
                 if route == .list {
                     await vaultModel.load()
                     await browserSites.load()
+                    await payments.load()
                 }
             })
         }
@@ -567,6 +573,10 @@ public struct HerPage: View {
             MailboxLetterPage(store: mailbox, mailId: id)
         case .mailboxOwners:
             MailboxOwnersPage(store: mailbox)
+        case .mailboxAccounts:
+            MailboxAccountsPage(store: mailbox)
+        case .mailboxAccount(let address):
+            MailboxAccountPage(store: mailbox, address: address)
         case .doneActions:
             DoneActionsPage(store: doneActions, files: files)
         case .doneAction(let id):

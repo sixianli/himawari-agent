@@ -70,6 +70,8 @@ export * from "./proactive-rules.js";
 export * from "./proactive-seal.js";
 export * from "./proactive-source-runtime.js";
 export * from "./product-thread-gateway-adapter.js";
+export * from "./purchase.js";
+export * from "./purchase-answer.js";
 export * from "./real-memory-eval.js";
 export * from "./real-memory-eval-service.js";
 export * from "./recall-citations.js";

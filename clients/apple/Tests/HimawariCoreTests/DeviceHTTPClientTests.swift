@@ -255,7 +255,7 @@ final class RecordingExchange: HTTPExchange, @unchecked Sendable {
             HTTPExchangeResponse(status: 201, body: Data(#"{"challenge":"\#(challenge)","expiresAt":"2026-11-13T06:40:00.000Z"}"#.utf8)),
             HTTPExchangeResponse(status: 200, body: Data(#"{"payload":{}}"#.utf8)),
         ])
-        let reply = try await api(exchange).respond(to: approval(presence: true), approved: true, confirm: try SoftwareKeySigner(), reason: "r")
+        let reply = try await api(exchange).respond(to: approval(presence: true), answer: .approved, confirm: try SoftwareKeySigner(), reason: "r")
         #expect(reply == .recorded(status: "approved"))
         #expect(exchange.requests.count == 2)
         #expect(exchange.requests[0].url?.path.hasSuffix("approvals/challenge") == true)
@@ -276,7 +276,7 @@ final class RecordingExchange: HTTPExchange, @unchecked Sendable {
     @Test func decliningOrApprovingAnApprovalThatNeedsNoPresenceSendsNoFaceSignature() async throws {
         for approved in [false, true] {
             let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(#"{"payload":{}}"#.utf8))])
-            let reply = try await api(exchange).respond(to: approval(presence: false), approved: approved, confirm: try SoftwareKeySigner(), reason: "r")
+            let reply = try await api(exchange).respond(to: approval(presence: false), answer: approved ? .approved : .denied, confirm: try SoftwareKeySigner(), reason: "r")
             #expect(reply == .recorded(status: approved ? "approved" : "denied"))
             #expect(exchange.requests.count == 1)
             #expect(try body(exchange.requests[0])["type"] as? String == "approval.respond")
@@ -286,7 +286,7 @@ final class RecordingExchange: HTTPExchange, @unchecked Sendable {
 
     @Test func decliningAnApprovalThatWouldHaveNeededPresenceStillSendsNoFaceSignature() async throws {
         let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(#"{"payload":{}}"#.utf8))])
-        let reply = try await api(exchange).respond(to: approval(presence: true), approved: false, confirm: try SoftwareKeySigner(), reason: "r")
+        let reply = try await api(exchange).respond(to: approval(presence: true), answer: .denied, confirm: try SoftwareKeySigner(), reason: "r")
         #expect(reply == .recorded(status: "denied"))
         #expect(exchange.requests.count == 1)
         #expect(exchange.requests[0].value(forHTTPHeaderField: "Signature-Input")?.contains("confirm=(") != true)
@@ -295,7 +295,7 @@ final class RecordingExchange: HTTPExchange, @unchecked Sendable {
     @Test func respondingWithoutAConfirmKeySendsNothing() async throws {
         let exchange = RecordingExchange([])
         await #expect(throws: DeviceAPIError.self) {
-            _ = try await api(exchange).respond(to: approval(presence: false), approved: true, confirm: nil, reason: "r")
+            _ = try await api(exchange).respond(to: approval(presence: false), answer: .approved, confirm: nil, reason: "r")
         }
         #expect(exchange.requests.isEmpty)
     }
@@ -305,7 +305,7 @@ final class RecordingExchange: HTTPExchange, @unchecked Sendable {
             HTTPExchangeResponse(status: 201, body: Data(#"{"challenge":"\#(challenge)","expiresAt":"2026-11-13T06:40:00.000Z"}"#.utf8)),
             HTTPExchangeResponse(status: 409, body: Data(#"{"error":{"code":"PORT_CONFLICT"}}"#.utf8)),
         ])
-        let reply = try await api(exchange).respond(to: approval(presence: true), approved: true, confirm: try SoftwareKeySigner(), reason: "r")
+        let reply = try await api(exchange).respond(to: approval(presence: true), answer: .approved, confirm: try SoftwareKeySigner(), reason: "r")
         #expect(reply == .changed)
     }
 

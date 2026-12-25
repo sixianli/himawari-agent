@@ -97,16 +97,16 @@ flowchart LR
 | 3 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] is one browser for every conversation, each with its own page」；`test/integration/browser-kept.test.ts`「[ADR-0381] goes back to the page a conversation was on, and asks for a fresh look before a number from the old page is used」 | |
 | 4 | 已做 | `test/integration/browser-hand-over.test.ts`「[ADR-0381] leaves a card with no deadline that says where it stopped, and tells the model to end this turn instead of waiting」；`test/integration/browser-hand-over.test.ts`「[ADR-0381] loads the page again from the card after the computer was turned off, lets the owner work on it, and queues what happened for Himawari to read」；`test/integration/browser-card-outlives-turn.test.ts`「tells the model the page was shut in between, instead of doing the step blind」；`clients/apple/App/UITests/EndToEndTests.swift`「testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite」 | |
 | 5 | 已做 | `test/integration/browser-kept.test.ts`「[ADR-0381] empties one site the owner cleared and leaves the others as they were」；`clients/apple/Tests/HimawariCoreTests/BrowserLiveTests.swift`「theOwnerSeesWhichSitesKeepThingsAndClearsOneOrAllOfThem」 | |
-| 6 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
-| 7 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
-| 8 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
-| 9 | 没做 | 按第 9 条先在 Andy 的 Mac 上试五个网站，试过三个以上能看才写代码；现在等 Andy 在 Mac 边装扩展 | 2027-01-05 |
+| 6 | 已做 | `test/integration/browser-mac-cards.test.ts`「the card says what will be done, what it uses and what it leaves, and a yes covers this once」；`test/integration/browser-mac-switch.test.ts`「[ADR-0381] yes to one time opens the site on the Mac now and asks again next time; always stops the asking until it is taken back」；`test/integration/browser-mac-cards.test.ts`「[reverse] a no is final for this run: no second card, no cloud try, no Mac try」 | |
+| 7 | 已做 | `test/integration/browser-mac-switch.test.ts`「[ADR-0381] while the Mac is away the refused site leaves one card, and once the Mac connects Himawari finishes by itself without asking again」；`test/integration/browser-mac-switch.test.ts`「[reverse] [ADR-0381] a no, or the owner opening the page, ends it: nothing goes on when the Mac connects」；`test/integration/browser-mac-cards.test.ts`「when the Mac is back the owner's earlier yes is enough, and losing it again keeps waiting without a new card」 | |
+| 8 | 已做 | `test/integration/browser-mac-cards.test.ts`「[reverse] once a refused site moved to the Mac, it does not bounce back to the cloud」；`test/integration/browser-mac-cards.test.ts`「[reverse] a site the cloud browser can open, or one that answers 403 only, brings no card by itself」；不许 AI 代办的不换、Mac 上也被拒就停，写在工具说明里，由模型判断 | |
+| 9 | 已做 | 试验在 2026-12-22 到 24 日做完，三个网站能看，结果在[实现说明](#implementation-notes)；照结果写的代码由 `test/integration/browser-mac-switch.test.ts`「[ADR-0381] while the Mac is away the refused site leaves one card, and once the Mac connects Himawari finishes by itself without asking again」盯着 | |
 
 <a id="implementation-notes"></a>
 
 ## 实现说明
 
-第 1 到 5 条已按下面做；第 6、7 条等第 9 条的试验，还没写。
+第 1 到 8 条已按下面做。第 9 条的试验在 2026-12-22 到 24 日做完：JAL、JR 东日本、trip.com 能在 Mac 的 Chrome 里打开，Uniqlo 拒绝，ヨドバシ 没有回应，够三个。
 
 - **只剩一个浏览器。** 公开、登录两个浏览器已由 [ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md#implementation-notes) 第 3 步合成一个，下面写的“公开浏览器”都指它：资料搬到 `~/.himawari/browser/profile` 和 `owner-pages.json`，天数和清理照旧；你登录着的网站不按天数清。
 - **资料放哪。** 公开浏览器的资料在浏览器电脑的 `~/.himawari/browser/public-kept`，旁边的 `public-kept.json` 记哪些网站停留过、什么时候用过、“关浏览器就失效”的 cookie、每个对话停在哪一页（`packages/runtime-sandbox/computer-image/browser-place.mjs`）。只记经过公开网址检查的主页面。天数是配置 `browser.publicKeepDays`（生产 30）。主人浏览器收起、电脑关机后，也按同样的办法回到停下的那一页。
@@ -115,8 +115,12 @@ flowchart LR
 - **从卡片打开网页。** 和 Himawari 自己打开网页走同一条路（[ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md)），所以隔天点开时也看得到“正在打开”，网站不回应会说清楚，点“再试一次”有用。点开只是看一眼、没碰网页就收起画面，不算交还，卡还留着；碰过网页再收起，才当成交还（`BrowserLiveModel` 的 `putAway`）。
 - **卡上写什么。** 停在哪一页、当时看到的时间由程序填；商店、东西、价钱、放在谁的购物车由模型按页面写，格式和提交前那张卡一样（[ADR 0383](0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md#decision)）。公开浏览器里带内容的卡，“不要”那个按钮是“清掉”。
 - **看和清。** 设备接口 `GET browser/kept-sites` 和 `POST browser/kept-sites/clear`（带 `host` 清一个，带 `everything: true` 全清），界面在 `clients/apple/Sources/HimawariManage/Vault/BrowserSitesSection.swift`。清一个网站时清掉它所在域名下的 cookie、站点存储和另存的那一页，别的网站不动。
+- **什么算被拒。** 工具说明写清：页面写着拒绝访问、把云端浏览器当成机器人拦下才算；只是慢、一时出错、内容没找到不算；网站写明不许 AI 代办的不换。换到 Mac 时模型必须写 `because`（被拒，还是你点名要用）和 `purpose`（要做什么），少一个就退回。意思由模型判断，程序不看词。
+- **问你的卡。** `apps/agent-service/src/production-mac-chrome-cards.ts` 写卡。“这个网站以后都用 Mac”用现成的放行记录，记在“不用再问”页，能撤销；撤销后又会问。同意按网站算，子域名算同一个网站。点了“不用”，这一轮里这个网站不再试，云端也不试；换到 Mac 以后不再回云端。同意了用 Mac 不等于同意花钱和提交，那些照样另问。
+- **Mac 没连着。** 留一张没有时限的卡，这一轮结束。点“连上后接着办”，记进欠着的事（`apps/agent-service/src/production-owed.ts` 的 `keep`），写明你已经同意；每 30 秒看一次，Mac 一连上就开新的一轮，不再问你。办到一半又断了就接着等，从 1 分钟起每次等的时间加倍，最长 6 小时；Himawari 自己把它放回欠着，或者你说不要了，就不再自动接着办。点“我自己打开网站”，手机直接打开网页，Himawari 等你告诉它结果。
+- **Mac 上也被拒。** 扩展不报告网站的回应码，所以由模型看页面文字判断；工具说明要求停下照实说，标成过时并写明停在哪里。
 - **没有核实的。** 只用自己写的测试网页测过，没拿真的商店测；sessionStorage（标签页关掉就没的那种存储）留不住，靠它记购物车的网站会是空的，这时照实说。
-- **测试。** `test/integration/browser-kept.test.ts`（停掉程序再开还在、清一个不影响别的、30 天、各对话共用、主人浏览器的登录不进公开浏览器）、`test/integration/browser-hand-over.test.ts`、`test/integration/ios-e2e-backend.test.ts` 和 iPhone 界面测试里的购物车那条。
+- **测试。** `test/integration/browser-kept.test.ts`（停掉程序再开还在、清一个不影响别的、30 天、各对话共用、主人浏览器的登录不进公开浏览器）、`test/integration/browser-hand-over.test.ts`、`test/integration/ios-e2e-backend.test.ts` 和 iPhone 界面测试里的购物车那条。换到 Mac 的部分在 `test/integration/browser-mac-cards.test.ts`、`test/integration/browser-mac-switch.test.ts`（真的服务器加真的扩展：没连着的卡、连上后自己办完、三个选项和撤销）、`test/integration/browser-mac-chrome.test.ts`（真的扩展）、`apps/agent-service/test/production-mac-chrome-cards.unit.test.ts`、`test/integration/inbox-main-thread.test.ts` 和 iPhone 端到端测试里“拒绝云端浏览器的网站”两条。
 
 <a id="options"></a>
 

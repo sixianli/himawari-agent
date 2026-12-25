@@ -543,7 +543,7 @@ export async function harness(
     recentAuthentication,
     clock,
     authority: () => authority,
-    executionAuthority: () => authority as never,
+    executionAuthority: () => authorityLease,
     ...(options.searchControl ? { searchControl: options.searchControl } : {}),
     ...(options.memorySearch ? { memorySearchControl: options.memorySearch({ repository }) } : {}),
     ...(options.actionControl

@@ -29,6 +29,7 @@ public struct ExecutionRecord: Codable, Sendable, Equatable, Identifiable {
     public let occurredAt: Date
     public let activity: String?
     public let activityIcon: String?
+    public let motion: String?
     public let output: String?
     public let input: String?
     public let fields: [JSONField]?
@@ -44,6 +45,7 @@ public struct ExecutionRecord: Codable, Sendable, Equatable, Identifiable {
         occurredAt: Date,
         activity: String? = nil,
         activityIcon: String? = nil,
+        motion: String? = nil,
         output: String? = nil,
         input: String? = nil,
         fields: [JSONField]? = nil
@@ -58,6 +60,7 @@ public struct ExecutionRecord: Codable, Sendable, Equatable, Identifiable {
         self.occurredAt = occurredAt
         self.activity = activity
         self.activityIcon = activityIcon
+        self.motion = motion
         self.output = output
         self.input = input
         self.fields = fields
@@ -200,6 +203,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var input: String? = nil
     public var inputFields: [JSONField] = []
     public var tool: String? = nil
+    public var motion: String? = nil
     public var output: String? = nil
     public var outputFields: [JSONField] = []
     public var imageSequence: Int? = nil
@@ -220,6 +224,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
         input: String? = nil,
         inputFields: [JSONField] = [],
         tool: String? = nil,
+        motion: String? = nil,
         output: String? = nil,
         outputFields: [JSONField] = [],
         imageSequence: Int? = nil,
@@ -239,6 +244,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
         self.input = input
         self.inputFields = inputFields
         self.tool = tool
+        self.motion = motion
         self.output = output
         self.outputFields = outputFields
         self.imageSequence = imageSequence
@@ -357,6 +363,7 @@ public extension ProcessStep {
                 occurredAt: record.occurredAt,
                 activity: Self.present(record.activity) ?? previous?.activity,
                 activityIcon: Self.present(record.activityIcon) ?? previous?.activityIcon,
+                motion: Self.present(record.motion) ?? previous?.motion,
                 output: Self.present(record.output) ?? previous?.output,
                 input: Self.present(record.input) ?? previous?.input
             )
@@ -376,6 +383,7 @@ public extension ProcessStep {
                 input: last.input,
                 inputFields: inputFields[itemId] ?? [],
                 tool: last.kind == .tool ? last.name : nil,
+                motion: last.motion,
                 output: last.output,
                 outputFields: outputFields[itemId] ?? [],
                 imageSequence: images[itemId],

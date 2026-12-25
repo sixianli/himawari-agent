@@ -288,7 +288,10 @@ export class OwnerAllowances {
         PORT_ERROR_CODES.INVALID_OPERATION,
         "ALLOWANCE_TASK_UNAVAILABLE",
       );
-    const calls = allowedCalls(intent, approval.display?.displayTitle ?? null);
+    const calls = allowedCalls(
+      intent,
+      approval.display?.macChrome?.standingTitle ?? approval.display?.displayTitle ?? null,
+    );
     const ids: string[] = [];
     for (const call of calls)
       ids.push(await this.#allow(approval, intent, call, input.allowFor, threadId, days));

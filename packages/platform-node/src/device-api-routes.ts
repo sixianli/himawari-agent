@@ -661,6 +661,7 @@ function presentVaultSnapshot(snapshot: Awaited<ReturnType<VaultService["snapsho
       expiresAt: request.expiresAt,
       createdAt: request.createdAt,
       purpose: request.purpose,
+      newLogin: request.newLogin,
     })),
   };
 }

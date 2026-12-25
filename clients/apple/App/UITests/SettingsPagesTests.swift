@@ -445,6 +445,7 @@ final class SettingsPagesTests: XCTestCase {
         mine.tap()
         XCTAssertTrue(app.staticTexts["转发：山田的报价"].waitForExistence(timeout: 5), "the mail did not open")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["报价单.pdf"].firstMatch, in: app), "the mail does not list its attachment")
+        XCTAssertEqual(app.staticTexts["报价单.pdf"].firstMatch.value as? String, "182 KB", "the first thing named after the attachment is not its row")
         app.terminate()
 
         let empty = DemoApp.launch("next-20-mailbox-received-empty")
@@ -492,6 +493,29 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(receiveOnly.buttons["信末那一行"].exists, "a mailbox that cannot send offers a last line")
     }
 
+    func testWebsiteAccountsSayWhichAddressIsClosedAndOneTapClosesOrReopensIt() throws {
+        let app = DemoApp.launch("next-20-mailbox-accounts")
+        let open = app.buttons["mailbox-account-shop.example"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the list has no account")
+        XCTAssertNotEqual(open.value as? String, "地址关了", "an open address says it is closed")
+        let closed = app.buttons["mailbox-account-salon.example"]
+        XCTAssertEqual(closed.value as? String, "地址关了", "a closed address does not say so: \(closed.label)")
+        open.tap()
+        let power = app.buttons["mailbox-account-power"]
+        XCTAssertTrue(power.waitForExistence(timeout: 5), "the account page has no close button")
+        XCTAssertEqual(power.label, "关掉这个地址")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "重新打开" }, "closing the address did not offer opening it")
+        XCTAssertTrue(app.staticTexts["关掉以后，寄到这个地址的信一律拒收。"].exists, "the page does not say what closing does")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "关掉这个地址" }, "reopening the address did not take")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-20-mailbox-accounts-empty")
+        XCTAssertTrue(empty.staticTexts["还没有注册过网站"].waitForExistence(timeout: 10), "an empty list says nothing")
+        XCTAssertFalse(empty.buttons["mailbox-account-shop.example"].exists, "an empty list shows an account")
+    }
+
     func testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays() throws {
         let app = DemoApp.launch("next-16-done-actions")
         let page = app.collectionViews.firstMatch
@@ -527,6 +551,28 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(undo.staticTexts["已删除，到时不会再提醒你"].waitForExistence(timeout: 5), "deleting did not show the reminder deleted in place")
         XCTAssertFalse(undo.buttons["done-action-undo"].exists, "the undo button stays after undoing")
         XCTAssertFalse(undo.buttons["done-action-open"].exists, "a deleted reminder still opens as if it were there")
+    }
+
+    func testTheVaultListsWhatWasPaidAndSaysWhichPaymentIsNotConfirmed() throws {
+        let app = DemoApp.launch("next-23-vault-payments")
+        let made = app.buttons["payments-made"]
+        XCTAssertTrue(made.waitForExistence(timeout: 10), "the vault has no row for payments made")
+        XCTAssertTrue(made.label.contains("2"), "the row does not count the payments: \(made.label)")
+        attachScreenshot("vault payments", app: app)
+        made.tap()
+        let paid = app.buttons["payment-payment-beans"]
+        XCTAssertTrue(paid.waitForExistence(timeout: 5), "the payments page does not list the payment")
+        XCTAssertTrue(paid.label.contains("¥3,480"), "a payment does not say how much: \(paid.label)")
+        XCTAssertFalse(paid.label.contains("还没确认"), "a confirmed payment says it is not confirmed: \(paid.label)")
+        XCTAssertTrue(app.buttons["payment-payment-unknown"].label.contains("可能付了，还没确认"), "an unconfirmed payment does not say so")
+        attachScreenshot("payments made", app: app)
+        paid.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "M-20261201")).firstMatch.waitForExistence(timeout: 5), "a payment's page does not show its order number")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-23-vault-no-payments")
+        XCTAssertTrue(empty.navigationBars.firstMatch.waitForExistence(timeout: 10), "the vault did not open")
+        XCTAssertFalse(empty.buttons["payments-made"].exists, "the vault offers a payments page when nothing was paid")
     }
 
     func testAllowancesAreGroupedByHowLongTheyLastAndTakenBackFromTheirOwnPage() throws {

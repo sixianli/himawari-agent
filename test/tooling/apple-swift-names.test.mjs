@@ -57,6 +57,67 @@ it("fails the 2026-12-23 merge where one branch removed a parameter the other st
   ).toEqual([]);
 });
 
+it("[I-112] fails the 2026-12-25 merge whose extension still handed self.init a parameter the type had dropped", () => {
+  const opening = (parameter) => ({
+    "Sources/HimawariCore/BrowserLive.swift": `
+public struct BrowserLiveOpening: Identifiable, Equatable, Sendable {
+    public let threadId: String
+    public let takeOver: Bool
+    public let spot: String?
+
+    public init(threadId: String,${parameter} takeOver: Bool, spot: String? = nil) {
+        self.threadId = threadId
+        self.takeOver = takeOver
+        self.spot = spot
+    }
+}
+`,
+    "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift": `
+extension BrowserLiveOpening {
+    init?(takingOver approval: PendingApproval) {
+        self.init(threadId: approval.threadId,${parameter && " browser: .owner,"} takeOver: true, spot: approval.spot)
+    }
+
+    init?(lookingAtPaymentOf approval: PendingApproval) {
+        self.init(threadId: approval.threadId, browser: .owner, takeOver: false)
+    }
+}
+`,
+  });
+  expect(found(opening(""))).toEqual([
+    "call Sources/HimawariManage/DeviceActions/DeviceActionViews.swift:8 BrowserLiveOpening.self.init(threadId:browser:takeOver:)",
+  ]);
+  expect(found(opening(" browser: BrowserPlace,"))).toEqual([]);
+});
+
+const respondsTo = (call, parameter = "answer: ApprovalAnswer") => ({
+  "Sources/HimawariCore/DeviceActionAPI.swift": `
+public struct DeviceActionAPI: Sendable {
+    public func respond(to approval: PendingApproval, ${parameter}, days: Int? = nil, confirm: DeviceKeySigner?, reason: String?) async throws {}
+}
+`,
+  "Sources/HimawariCore/Handover.swift": `
+enum HandoverPart { case reply(to: String, reason: String) }
+extension Handover { func reply(to: String, reason: String, days: Int) {} }
+`,
+  "Tests/HimawariCoreTests/ApprovalAllowanceTests.swift": `
+@Test func paying() async throws {
+    _ = try await api(exchange).${call}
+    parts.append(.reply(to: "a", reason: "r"))
+}
+`,
+});
+
+it("[I-112] fails the 2026-12-26 merge whose new tests called a method by the parameter the other pull request renamed", () => {
+  const old = 'respond(to: payment(), approved: true, confirm: signer, reason: "r")';
+  const now = 'respond(to: payment(), answer: .approved, confirm: signer, reason: "r")';
+  expect(found(respondsTo(old))).toEqual([
+    "call Tests/HimawariCoreTests/ApprovalAllowanceTests.swift:3 .respond(to:approved:confirm:reason:)",
+  ]);
+  expect(found(respondsTo(now))).toEqual([]);
+  expect(found(respondsTo(old, "approved: Bool"))).toEqual([]);
+});
+
 const transcript = (inset) => `
 struct TranscriptState { var bottomInset: CGFloat = 0 }
 struct TranscriptStage: View {

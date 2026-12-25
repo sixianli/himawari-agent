@@ -105,6 +105,7 @@ public enum ClientCapabilities {
         ClientCapability(gateway: .v2, type: "mailbox.mail.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "mailbox.change", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "mailbox.signature.change", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
+        ClientCapability(gateway: .v2, type: "mailbox.address.change", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "actions.read", kind: .query, tier: .read, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "actions.change", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),
         ClientCapability(gateway: .v2, type: "actions.hold.set", kind: .command, tier: .routine, tightenPayload: nil, tightenOpenKeys: []),

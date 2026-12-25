@@ -154,6 +154,7 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "mailbox.mail.read"),
   routine("v2", "mailbox.change"),
   routine("v2", "mailbox.signature.change"),
+  routine("v2", "mailbox.address.change"),
   query("v2", "actions.read"),
   routine("v2", "actions.change"),
   routine("v2", "actions.hold.set"),

@@ -60,6 +60,14 @@ public final class MailboxStore {
                     payload: ["onBehalfOf": name.map { .string($0) } ?? .null],
                     options: ManageCommandOptions(confirmReason: M.mailboxSignature)
                 )
+            },
+            changeAccount: { address, close in
+                _ = try await gateway.command(
+                    .v2,
+                    "mailbox.address.change",
+                    payload: ["address": .string(address), "action": .string(close ? "close" : "open")],
+                    options: ManageCommandOptions(confirmReason: close ? M.mailboxAccountClose : M.mailboxAccountOpen)
+                )
             }
         )
     }
@@ -127,8 +135,24 @@ public final class MailboxStore {
         changing = true
         defer { changing = false }
         mailbox?.paused = paused
+        await finish(from: before) { try await backend.change(paused) }
+    }
+
+    public func account(_ address: String) -> Mailbox.Account? {
+        mailbox?.accounts?.first { $0.address == address }
+    }
+
+    public func setAccountClosed(_ address: String, _ closed: Bool) async {
+        guard !changing, let before = mailbox, let index = before.accounts?.firstIndex(where: { $0.address == address }), before.accounts?[index].closed != closed else { return }
+        changing = true
+        defer { changing = false }
+        mailbox?.accounts?[index].closed = closed
+        await finish(from: before) { try await backend.changeAccount(address, closed) }
+    }
+
+    private func finish(from before: Mailbox, _ change: @MainActor () async throws -> Void) async {
         do {
-            try await backend.change(paused)
+            try await change()
         } catch {
             mailbox = before
             failedChange = true
@@ -144,4 +168,5 @@ struct MailboxBackend {
     var letter: @MainActor (String) async throws -> MailboxLetter
     var change: @MainActor (Bool) async throws -> Void
     var sign: @MainActor (String?) async throws -> Void
+    var changeAccount: @MainActor (String, Bool) async throws -> Void
 }

@@ -162,6 +162,75 @@ final class FakeVaultServer: VaultTransport, @unchecked Sendable {
         #expect(server.approvals.count == 1)
     }
 
+    private func newLogin(origin: String = "https://shop.example.com", maximumLength: Int? = nil, ephemeral: P256.KeyAgreement.PrivateKey) -> VaultPendingRequest {
+        VaultPendingRequest(id: "vr_BBBBBBBBBBBBBBBBBBBBBB", nonce: String(repeating: "n", count: 43), itemIds: ["vi_BBBBBBBBBBBBBBBBBBBBBB"], itemVersions: [1], origin: origin, pageVersion: "page-1", ephemeralPublicKey: ephemeral.publicKey.x963Representation.base64EncodedString(), expiresAt: "2026-11-25T00:02:00.000Z", createdAt: "2026-11-25T00:00:00.000Z", purpose: "注册", newLogin: VaultNewLogin(name: "shop.example.com", username: "k3v9q2@siyi.win", maximumLength: maximumLength))
+    }
+
+    @Test func approvingANewLoginMakesThePasswordHereAndSendsItSealedWithTheApproval() async throws {
+        let server = FakeVaultServer()
+        let keys = MemoryVaultKeys()
+        let vault = session(server, keys)
+        let ephemeral = P256.KeyAgreement.PrivateKey()
+        server.pending = [newLogin(ephemeral: ephemeral)]
+        #expect(try await vault.load().pending.map(\.id) == ["vr_BBBBBBBBBBBBBBBBBBBBBB"])
+        try await vault.approve(requestId: "vr_BBBBBBBBBBBBBBBBBBBBBB", reason: "注册")
+        let approval = try #require(server.approvals.first)
+        #expect(server.items.isEmpty)
+        let change = try #require(approval.change)
+        #expect(change.expectedManifestVersion == 0)
+        #expect(change.deletes.isEmpty)
+        #expect(!change.rotation)
+        let item = try #require(change.upserts.first)
+        #expect(change.upserts.count == 1)
+        #expect(item.id == "vi_BBBBBBBBBBBBBBBBBBBBBB")
+        #expect(item.origins == ["https://shop.example.com"])
+        #expect(!item.backgroundAllowed)
+        let keyring = try VaultKeyring(masterKey: try #require(try keys.read(.current)))
+        let opened = try keyring.open(item)
+        #expect(opened.values["username"] == "k3v9q2@siyi.win")
+        #expect(opened.values["password"]?.count == 20)
+        #expect(keyring.manifestValid(change.manifest, items: [item]))
+        let release = try #require(approval.sealed.first)
+        var recipient = try HPKE.Recipient(privateKey: ephemeral, ciphersuite: .P256_SHA256_AES_GCM_256, info: VaultContract.releaseInfo, encapsulatedKey: try #require(Data(base64Encoded: release.enc)))
+        let plain = try recipient.open(try #require(Data(base64Encoded: release.ciphertext)), authenticating: VaultContract.releaseAAD(requestId: approval.requestId, itemId: item.id, version: 1))
+        let object = try #require(try JSONSerialization.jsonObject(with: plain) as? [String: String])
+        let itemKey = try keyring.itemKey(item)
+        #expect(object["itemKey"] == itemKey.base64EncodedString())
+    }
+
+    @Test func aNewLoginAlreadyKeptIsReleasedWithoutMakingAnotherPassword() async throws {
+        let server = FakeVaultServer()
+        let vault = session(server)
+        server.pending = [newLogin(ephemeral: P256.KeyAgreement.PrivateKey())]
+        try await vault.approve(requestId: "vr_BBBBBBBBBBBBBBBBBBBBBB", reason: "注册")
+        _ = try await server.change(try #require(server.approvals.first?.change))
+        try await vault.approve(requestId: "vr_BBBBBBBBBBBBBBBBBBBBBB", reason: "注册")
+        #expect(server.approvals.count == 2)
+        #expect(server.approvals.last?.change == nil)
+    }
+
+    @Test func aPageThatOnlyTakesAVeryShortPasswordGetsNone() async throws {
+        let server = FakeVaultServer()
+        let vault = session(server)
+        server.pending = [newLogin(maximumLength: 7, ephemeral: P256.KeyAgreement.PrivateKey())]
+        await #expect(throws: VaultSessionError.requestMismatch) { try await vault.approve(requestId: "vr_BBBBBBBBBBBBBBBBBBBBBB", reason: "注册") }
+        #expect(server.approvals.isEmpty)
+    }
+
+    @Test(arguments: [(nil, 20), (64, 20), (20, 20), (16, 16), (14, 14), (13, 13), (8, 8)] as [(Int?, Int)])
+    func aMadePasswordFitsThePageAndHasEveryKindOfCharacter(maximumLength: Int?, length: Int) throws {
+        for _ in 0 ..< 200 {
+            let made = VaultPassword.make(maximumLength: maximumLength)
+            let password = try #require(made)
+            #expect(password.count == length)
+            let kinds = [password.filter(\.isLowercase), password.filter(\.isUppercase), password.filter(\.isNumber)]
+            #expect(kinds.allSatisfy { !$0.isEmpty })
+            #expect(password.contains("-"))
+            #expect(password.first != "-" && password.last != "-")
+        }
+        #expect(VaultPassword.make(maximumLength: maximumLength) != VaultPassword.make(maximumLength: maximumLength))
+    }
+
     @Test func aRequestForAnOlderVersionIsNotShown() async throws {
         let server = FakeVaultServer()
         let vault = session(server)

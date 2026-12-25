@@ -24,6 +24,7 @@
 "approval.from.unnamed" = "一个还没起名的对话";
 "approval.from.task" = "后台任务“%@”";
 "approval.from.subthread" = "子线程“%@”";
+"payment.page" = "看网页上这一页";
 "approval.asked.in" = "你在 %@ 里要的";
 "approval.status.approved" = "你点了同意";
 "approval.status.denied" = "你点了不用";
@@ -72,3 +73,5 @@
 "abilities.allowedBySystem" = "系统里允许的";
 "handOver.signIn" = "输入账号密码";
 "handOver.loginNotSaved" = "账号密码已经填进网页，但没存进保险箱。";
+"macChrome.always" = "这个网站以后都用 Mac";
+"macChrome.openMyself" = "我自己打开网站";

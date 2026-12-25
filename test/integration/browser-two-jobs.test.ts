@@ -18,6 +18,7 @@ import {
   refOf,
 } from "../fixtures/browser-tool-harness.ts";
 import { Live, WATCH } from "../fixtures/live-browser.ts";
+import { NO_PAYMENT_HOOKS } from "../fixtures/no-purchases.ts";
 import { randomFrom } from "../fixtures/random-from.ts";
 
 installBrowserToolHarness();
@@ -45,8 +46,13 @@ let thread = "";
 const finished = new Set<string>();
 
 const allow: BrowserToolHooks = {
+  ...NO_PAYMENT_HOOKS,
   sendOut: async () => ({ approved: false }),
   tellBeforeOwnerWait: () => undefined,
+  standsOnMac: async () => false,
+  waitForMac: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_CARD");
+  },
   useSignIn: async () => undefined,
   markPlace: async () => undefined,
   refuseSecrets: async () => undefined,
@@ -62,8 +68,11 @@ const allow: BrowserToolHooks = {
   },
 };
 
-function newTools(): ProductionBrowserTools {
+function newTools(
+  macChrome?: NonNullable<Parameters<typeof browserTools>[0]>["macChrome"],
+): ProductionBrowserTools {
   return browserTools({
+    ...(macChrome ? { macChrome } : {}),
     runFinished: async (runId) => finished.has(runId),
     submissionCheck: {
       check: { check: async () => MATCHES },
@@ -410,6 +419,85 @@ describe("[I-261223-xkg9] whose page it is when a job is over, waits, or was sta
       const later = job("later");
       expect(urlOf(await later.use({ action: "read" }))).toBe(`${SITE}/camera`);
       later.finish();
+    },
+    CALL_MS,
+  );
+});
+
+describe("[ADR-0382] pages with Himawari's own accounts next to the owner's", () => {
+  const open = (name: string) => ({ action: "open", url: `${SITE}/${name}` });
+  const openOwn = (name: string) => ({ ...open(name), account: "himawari" });
+  const read = { action: "read" };
+
+  it(
+    "each step goes on in the page opened last, and opening on one side leaves the page of the other as it was",
+    async () => {
+      const working = job("working");
+      await working.use(open("mail"));
+      const button = buttonOf(await working.use(openOwn("camera")));
+      expect(urlOf(await working.use({ action: "click", ref: button }))).toBe(`${SITE}/camera`);
+      expect(clicks).toEqual(["camera"]);
+      expect(urlOf(await working.use(read))).toBe(`${SITE}/camera`);
+      await working.use(open("lens"));
+      expect(urlOf(await working.use(read))).toBe(`${SITE}/lens`);
+      working.finish();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "REVERSE: a website the owner always opens on their Mac still opens Himawari's own account in the cloud browser",
+    async () => {
+      const onMac: string[] = [];
+      tools = newTools({
+        connected: () => true,
+        exec: async (request) => {
+          onMac.push(String((request as { readonly url?: unknown }).url));
+          throw new Error("MAC_ASKED");
+        },
+        release: () => undefined,
+      });
+      const always = { standsOnMac: async () => true };
+      expect(urlOf(await job("own").use(openOwn("camera"), always))).toBe(`${SITE}/camera`);
+      expect(onMac).toEqual([]);
+      await expect(job("owner").use(open("camera"), always)).rejects.toThrow();
+      expect(onMac).toEqual([`${SITE}/camera`]);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "gives two jobs a page each, also after the service restarts",
+    async () => {
+      const earlier = job("earlier");
+      const later = job("later");
+      const button = buttonOf(await earlier.use(openOwn("camera")));
+      await later.use(openOwn("mail"));
+      tools = newTools();
+      expect(urlOf(await later.use(read))).toBe(`${SITE}/mail`);
+      expect(urlOf(await earlier.use({ action: "click", ref: button }))).toBe(`${SITE}/camera`);
+      earlier.finish();
+      later.finish();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "opens a card on Himawari's own page in that page, though the same job went on with the owner's",
+    async () => {
+      const earlier = job("earlier");
+      const next = job("next");
+      await earlier.use(openOwn("camera"));
+      const left = await leavesCard(earlier, {});
+      expect(left.handOver).toMatchObject({ own: true, url: `${SITE}/camera` });
+      await earlier.use(open("mail"));
+      const owners = await tools.shownSession(thread);
+      const { session } = await tools.openingAgain(left);
+      expect(session).not.toBe(owners);
+      earlier.finish();
+      await ownerOpens(left);
+      expect(urlOf(await next.use(read))).toBe(`${SITE}/camera`);
+      next.finish();
     },
     CALL_MS,
   );
