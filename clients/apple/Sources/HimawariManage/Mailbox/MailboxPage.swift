@@ -80,7 +80,6 @@ struct MailboxPage: View {
             } label: {
                 Text(mailbox.paused ? M.mailboxTurnOn : M.mailboxTurnOff)
                     .foregroundStyle(mailbox.paused ? Color.hmText : Color.hmDanger)
-                    .frame(maxWidth: .infinity)
             }
             .disabled(store.changing)
             .accessibilityIdentifier("mailbox-power")
@@ -170,7 +169,6 @@ struct MailboxMailLabel: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, SL.rowTextGap)
     }
 }
 
@@ -361,7 +359,6 @@ struct MailboxAccountPage: View {
             } label: {
                 Text(account.closed ? M.mailboxAccountOpen : M.mailboxAccountClose)
                     .foregroundStyle(account.closed ? Color.hmText : Color.hmDanger)
-                    .frame(maxWidth: .infinity)
             }
             .disabled(store.changing)
             .accessibilityIdentifier("mailbox-account-power")

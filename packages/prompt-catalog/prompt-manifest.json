@@ -749,6 +749,11 @@
     "changedIn": "ADR 0332",
     "reason": "用户发来的文件放进电脑，消息里给文件卡（够小才放全文），转不出、放不进照实说（I-261213-bbux）"
   },
+  "files.labels": {
+    "sha256": "e93a4e1bd07f3c3fa7abb677d55402ed1b70f5c6b58995140b9936fc516639bb",
+    "changedIn": "ADR 0385",
+    "reason": "照片和文件页要用人看得懂的标题，并把干活时留下的脚本和中间文件分开放：没有自带标题的文件由后台模型起名并判断是不是成品"
+  },
   "files.mail.not-placed": {
     "sha256": "7dc6f370088dbe55cb11c14d6c64da6c334ae0e55b22fd462705d8721310c5fe",
     "changedIn": "ADR 0382",

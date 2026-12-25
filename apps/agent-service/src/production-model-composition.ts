@@ -43,6 +43,7 @@ import {
   type PiModelTransportOptions,
   ProtectedPiModelPayloadBoundary,
 } from "@himawari-agent/runtime-pi";
+import { FILE_LABEL_OUTPUT_TOKENS_PER_FILE } from "./production-file-labels.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -121,6 +122,12 @@ export interface ProductionModelComposition {
     prompt: string,
     admission: TrustedModelAdmissionGate,
     again?: boolean,
+  ): Promise<string>;
+  generateFileLabels?(
+    request: AuxiliaryTextRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+    files: number,
   ): Promise<string>;
   generateText?(
     request: AuxiliaryTextRequest,
@@ -695,6 +702,21 @@ export function createProductionModelComposition(
         reasoningOutputTokens: 1024,
         requestTimeoutMs: 20000,
         errorPrefix: "THREAD_TITLE",
+      }),
+    generateFileLabels: (
+      request: AuxiliaryTextRequest,
+      prompt: string,
+      gate: TrustedModelAdmissionGate,
+      files: number,
+    ) =>
+      generateText(request, prompt, gate, {
+        purpose: "thread-title",
+        invocationId: `file-labels:${request.runId}`,
+        maxOutputTokens: 128 + files * FILE_LABEL_OUTPUT_TOKENS_PER_FILE,
+        disableThinking: true,
+        reasoningOutputTokens: 1024,
+        requestTimeoutMs: 60000,
+        errorPrefix: "FILE_LABELS",
       }),
     generateText,
     proactiveModel,

@@ -72,8 +72,9 @@ struct SettingsRow: View {
                 } label: {
                     label
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if chevron {
-                    Icon(.chevronRight, size: DesignTokens.IconSize.chevron).foregroundStyle(Color.hmMuted)
+                    RowChevron()
                 }
             }
             .contentShape(Rectangle())
@@ -125,15 +126,16 @@ extension View {
 
 struct DestructiveRow: View {
     let title: String
+    var consequence: String? = nil
     let action: () -> Void
 
     var body: some View {
         Section {
             Button(role: .destructive, action: action) {
-                Text(title)
-                    .foregroundStyle(Color.hmDanger)
-                    .frame(maxWidth: .infinity)
+                Text(title).foregroundStyle(Color.hmDanger)
             }
+        } footer: {
+            if let consequence { Text(consequence).foregroundStyle(Color.hmMuted) }
         }
     }
 }
