@@ -167,9 +167,7 @@ function fakeComputers(directory, { leak = false, browserDataInMain = false } = 
     if (argv[0] === "himawari-browser" && computer === "browser") {
       const request = JSON.parse(Buffer.from(stdin, "base64").toString("utf8"));
       const host = new URL(request.url).host;
-      const permitted =
-        allowedDomains.includes(`${host}:443`) ||
-        (allowedDomains.includes("*") && request.profile === "public" && host !== "127.0.0.1");
+      const permitted = allowedDomains.includes("*") && host !== "127.0.0.1";
       return reply({
         stdout: JSON.stringify(
           permitted
@@ -4116,7 +4114,7 @@ else if (!held[verb]) process.exit(1);
         stateDirectory,
         resources: { memoryBytes: 2147483648, cpus: 2, maxProcesses: 512 },
         disk: { kind: "loop", bytes: 10737418240 },
-        idle: { stopAfterMs: 900000 },
+        idle: { stopAfterMs: 900000, browserStopAfterMs: 259200000 },
       }),
     );
     const { child } = run("computers", directory, {
@@ -4712,10 +4710,9 @@ else if (!held[verb]) process.exit(1);
         "other_user_cannot_see_files",
         "network_closed_without_allowed_sites",
         "proxy_allows_listed_site",
-        "browser_opens_allowed_site",
-        "browser_refuses_other_site",
-        "public_browser_opens_any_public_site",
-        "public_browser_refuses_private_address",
+        "browser_opens_a_page",
+        "browser_opens_any_public_site",
+        "browser_refuses_private_address",
         "command_computer_refuses_any_site",
         "commands_cannot_see_browser_data",
         "browser_computer_runs_only_the_browser",
@@ -4731,8 +4728,8 @@ else if (!held[verb]) process.exit(1);
       );
       expect(
         seen.filter((call) => call.argv[0] === "himawari-browser").map((call) => call.computer),
-      ).toEqual(Array(10).fill("browser"));
-      expect(child.stdout).toContain("OPS_PROBE public_browser_opens_while_watched PASS");
+      ).toEqual(Array(9).fill("browser"));
+      expect(child.stdout).toContain("OPS_PROBE browser_opens_while_watched PASS");
       for (const host of [
         "google.com",
         "www.google.com",
@@ -4740,7 +4737,7 @@ else if (!held[verb]) process.exit(1);
         "www.baidu.com",
         "www.bilibili.com",
       ])
-        expect(child.stdout).toContain(`OPS_PROBE public_browser_opens ${host} PASS`);
+        expect(child.stdout).toContain(`OPS_PROBE browser_opens ${host} PASS`);
       for (const host of ["www.google.com", "www.gstatic.com", "www.bing.com"]) {
         expect(child.stdout).toContain(`OPS_PROBE_PROXY_REACH ${host} http=200`);
         expect(child.stdout).toContain(`OPS_PROBE_PROXY_BIG_UPLOAD ${host} http=200`);
@@ -4766,7 +4763,7 @@ else if (!held[verb]) process.exit(1);
         seen
           .filter((call) => call.allowedDomains?.includes("*"))
           .map((call) => [call.argv[0], call.computer]),
-      ).toEqual([...Array(8).fill(["himawari-browser", "browser"]), ["true", undefined]]);
+      ).toEqual([...Array(9).fill(["himawari-browser", "browser"]), ["true", undefined]]);
       expect(
         seen
           .filter((call) => call.argv[0] !== "himawari-browser")
@@ -5281,7 +5278,7 @@ else if (!held[verb]) process.exit(1);
       const request = runInNewContext(`(${params})`, {
         owners: { a: "owner-a" },
         ownerId: "owner-a",
-        publicSession: "a".repeat(32),
+        pageSession: "a".repeat(32),
         session: "a".repeat(32),
         browser: { stepImageQuality: 50 },
         ITS_PICTURE,

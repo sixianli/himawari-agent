@@ -117,7 +117,7 @@ public struct ChatView: View {
     }
 
     private func openFromPage(_ opening: BrowserLiveOpening) {
-        guard let live, !live.ended, live.opening.runId == opening.runId, live.opening.browser == opening.browser else {
+        guard let live, !live.ended, live.opening.runId == opening.runId else {
             showLive(opening)
             return
         }
@@ -140,13 +140,13 @@ public struct ChatView: View {
     }
 
     private func showPageAskedFor() {
-        guard let step = pageAskedFor, let browser = step.browser, let runId = store.latestBrowserUse(in: threadId)?.runId, pagesShown.insert(step.id).inserted else { return }
-        guard live?.opening.browser != browser else { return }
-        showLive(BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false, waitsForBrowser: true), keepsTyping: draft.hasContent)
+        guard let step = pageAskedFor, let runId = store.latestBrowserRun(in: threadId), pagesShown.insert(step.id).inserted else { return }
+        guard live == nil else { return }
+        showLive(BrowserLiveOpening(threadId: threadId, runId: runId, takeOver: false, waitsForBrowser: true), keepsTyping: draft.hasContent)
     }
 
     private var pictured: ThreadRunSummary? {
-        store.watchedRun(store.latestBrowserUse(in: threadId)?.runId ?? live?.opening.runId, in: threadId)
+        store.watchedRun(store.latestBrowserRun(in: threadId) ?? live?.opening.runId, in: threadId)
     }
 
     private var liveSaying: String? {
@@ -708,12 +708,12 @@ public struct ChatView: View {
             openNoteFile: fileChanges == nil ? nil : { noting = $0 },
             openApprovals: openApprovals,
             approvalCard: approvalCard.map { make in { runId in make(runId, { openApprovals?() }, {}) } },
-            browserPreview: { [store, threadId] runId, browser in
-                let opening = BrowserLiveOpening(threadId: threadId, runId: runId, browser: browser, takeOver: false, waitsForBrowser: true)
+            browserPreview: { [store, threadId] runId in
+                let opening = BrowserLiveOpening(threadId: threadId, runId: runId, takeOver: false, waitsForBrowser: true)
                 return AnyView(BrowserLiveCard(
                     opening: opening,
                     connect: store.browserLiveConnect,
-                    standing: { store.latestBrowserUse(in: threadId)?.runId == runId ? store.browserLiveStanding(in: threadId, watching: runId) : .idle },
+                    standing: { store.latestBrowserRun(in: threadId) == runId ? store.browserLiveStanding(in: threadId, watching: runId) : .idle },
                     paused: { [transcriptState] in transcriptState.pictureOpen },
                     open: { showLive(opening) },
                     gone: { [transcriptState] in transcriptState.closedBrowsers.insert(runId) }
@@ -999,7 +999,7 @@ struct ChatRowActions {
     let openNoteFile: ((MessageFile) -> Void)?
     let openApprovals: (() -> Void)?
     let approvalCard: ((String) -> AnyView)?
-    let browserPreview: ((String, BrowserProfile) -> AnyView)?
+    let browserPreview: ((String) -> AnyView)?
     let openSteps: (String) -> Void
     let streamingBubble: (_ runId: String, _ quote: BubbleQuote?, _ width: CGFloat) -> AnyView
     let endSelect: () -> Void
@@ -1085,9 +1085,9 @@ struct ChatRowView: View, @MainActor Equatable {
             if let card = actions.approvalCard {
                 card(runId)
             }
-        case let .browser(runId, browser):
+        case let .browser(runId):
             if let card = actions.browserPreview {
-                card(runId, browser)
+                card(runId)
             }
         case let .streaming(runId):
             actions.streamingBubble(runId, model.quote, model.herWidth)
