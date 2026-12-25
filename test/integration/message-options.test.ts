@@ -152,7 +152,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
         {
           name: "tools",
           read: async () => [
-            { key: "tool:rule_create", label: "工具 rule_create", definition: "v1" },
+            { key: `tool:${CHANGE.tool}`, label: `工具 ${CHANGE.tool}`, definition: "v1" },
           ],
         },
       ],
@@ -163,6 +163,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     clock: { now },
     timeZone: fixedTimeZone(timeZone),
     mainThread: { read: async () => mainId },
+    runs: { get: () => undefined },
   });
   const options = new ProductionMessageOptions({
     timeZone: fixedTimeZone(timeZone),
@@ -693,15 +694,15 @@ describe("options under her messages", () => {
 
   it("[ADR-0377] a button for an owed thing still works after the owner talked about something else, as the owner's words instead of a prior yes to the action", async () => {
     const f = await fixture();
-    const run = await f.ownerSays("帮我立条规则");
+    const run = await f.ownerSays("帮我改一件事");
     const item = await f.owe(run);
     const offered = await f.offer(run, [
       {
         label: "x",
-        action: { tool: "rule_create", arguments: { text: "周末不推送" } },
-        owed: { item, because: "tool:rule_create" },
+        action: { tool: CHANGE.tool, arguments: { text: "周末不推送" } },
+        owed: { item, because: `tool:${CHANGE.tool}` },
       },
-      { label: "y", action: { tool: "rule_create", arguments: { text: "晚上不推送" } } },
+      { label: "y", action: { tool: CHANGE.tool, arguments: { text: "晚上不推送" } } },
     ]);
     await f.answer(run, "现在能办了，还要吗？");
     await f.ownerSays("算了，换个话题");

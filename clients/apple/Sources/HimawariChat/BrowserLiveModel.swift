@@ -2,8 +2,8 @@ import Foundation
 import HimawariCore
 import Observation
 
-public typealias BrowserLiveConnect = @Sendable (_ threadId: String, _ browser: BrowserProfile, _ size: BrowserLiveSize) async throws -> BrowserLiveChannel
-public typealias BrowserHandBack = @MainActor (_ runId: String) async -> Void
+public typealias BrowserLiveConnect = @Sendable (_ opening: BrowserLiveOpening, _ size: BrowserLiveSize) async throws -> BrowserLiveChannel
+public typealias BrowserHandBack = @MainActor (_ opening: BrowserLiveOpening) async -> Void
 
 @MainActor
 @Observable
@@ -55,8 +55,10 @@ public final class BrowserLiveModel {
     @ObservationIgnored private let pause: @Sendable (TimeInterval) async -> Void
     @ObservationIgnored private var wantsTakeOver: Bool
     @ObservationIgnored private var spot: String?
+    @ObservationIgnored private var touched = false
     @ObservationIgnored private var size: BrowserLiveSize?
     @ObservationIgnored private var lastTouch: Task<Void, Never>?
+    @ObservationIgnored private var leftCard: String?
 
     public init(
         opening: BrowserLiveOpening,
@@ -72,6 +74,7 @@ public final class BrowserLiveModel {
         self.pause = pause
         wantsTakeOver = opening.takeOver
         spot = opening.spot
+        leftCard = opening.card
     }
 
     public static let onMacReason = "BROWSER_ON_MAC_CHROME"
@@ -143,7 +146,7 @@ public final class BrowserLiveModel {
     private func watch(size: BrowserLiveSize) async -> Watch {
         let channel: BrowserLiveChannel
         do {
-            channel = try await connect(opening.threadId, opening.browser, size)
+            channel = try await connect(opening, size)
         } catch {
             return .lost(Self.reason(error), wasLive: false)
         }
@@ -269,8 +272,12 @@ public final class BrowserLiveModel {
         }
     }
 
-    public func takeOver(spot: String? = nil) async {
+    public func takeOver(spot: String? = nil, card: String? = nil) async {
         notice = nil
+        if let card, card != leftCard {
+            leftCard = card
+            touched = false
+        }
         self.spot = spot
         wantsTakeOver = true
         guard phase == .live, let channel else { return }
@@ -287,6 +294,7 @@ public final class BrowserLiveModel {
             BrowserLiveSends.shared.unconnected += 1
             return nil
         }
+        touched = true
         if mode == .takeover { return channel }
         guard phase == .live, frame != nil, sight?.hasPicture != false else { return nil }
         notice = nil
@@ -325,13 +333,22 @@ public final class BrowserLiveModel {
 
     public func giveBack() async {
         guard mode == .takeover else { return }
+        await letGo()
+        await returnToHimawari()
+    }
+
+    public func putAway() async {
+        guard leftCard != nil, !touched else { return await giveBack() }
+        guard mode == .takeover else { return }
+        await letGo()
+    }
+
+    private func letGo() async {
         mode = .view
         leaveDriving()
-        if let channel {
-            try? await channel.send(.control(.view))
-            await askForFrames(on: channel)
-        }
-        await returnToHimawari()
+        guard let channel else { return }
+        try? await channel.send(.control(.view))
+        await askForFrames(on: channel)
     }
 
     private func leaveDriving() {
@@ -355,7 +372,7 @@ public final class BrowserLiveModel {
     }
 
     private func returnToHimawari() async {
-        if let runId = opening.runId, let handBack { await handBack(runId) }
+        await handBack?(opening)
     }
 
     public func answer(_ ask: BrowserLiveAsk, with value: String?) async {

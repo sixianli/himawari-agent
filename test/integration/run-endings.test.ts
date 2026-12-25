@@ -1,4 +1,5 @@
 import {
+  fixedTimeZone,
   type RunEndingCheckRequest,
   type RunEndingChoice,
   RunEndingJudgment,
@@ -6,6 +7,7 @@ import {
 } from "@himawari-agent/application";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
 import { afterEach, describe, expect, it } from "vitest";
+import { ProductionOwed } from "../../apps/agent-service/src/production-owed.ts";
 import { productionRunEndings } from "../../apps/agent-service/src/production-run-ending.ts";
 import { startJudgmentService } from "../fixtures/judgment-service.ts";
 import { runProductionTurn } from "../fixtures/production-run-harness.ts";
@@ -232,6 +234,106 @@ describe("[ADR-0400] a run does not stop while there is another way to try", () 
     );
     expect(ran.answers).toEqual(["写好了，你试试看。\n\n我自己打开试一遍。\n\n试过了，能用。"]);
     expect(ran.endings).toMatchObject([{ wentOn: 1, firstGap: "unproven" }]);
+  });
+});
+
+describe("[I-261225-k1df] a look back over what was left owed is done only once it is handed in", () => {
+  async function lookBack(
+    replies: NonNullable<Parameters<typeof runProductionTurn>[0]["replies"]>,
+    sourceKind = "review",
+  ) {
+    let owed: ProductionOwed | undefined;
+    const settled: Promise<unknown>[] = [];
+    const ran = await runProductionTurn(
+      {
+        prompt: "你给自己定的回顾到了",
+        answer: "",
+        toolBatches: [],
+        replies,
+        execute: (invocation) => {
+          if (owed && (invocation.arguments as { city?: string }).city === "handed in")
+            settled.push(
+              owed.run({
+                ...invocation,
+                capabilityRef: "owner.owed.review-done",
+                arguments: { recorded: [], note: "用三种说法查过" },
+              }),
+            );
+          return {
+            outcome: "succeeded" as const,
+            resultRef: null,
+            errorCode: null,
+            externalActionId: null,
+            modelContent: "好了",
+          };
+        },
+        observe: true,
+        endings: ({ ownerId, agentId, repository, protector, now }) => {
+          owed = new ProductionOwed({
+            ownerId,
+            agentId,
+            store: repository.owed(),
+            abilities: { present: async () => [] },
+            payloads: repository.payloadStore(ownerId, agentId),
+            protector,
+            clock: { now },
+            timeZone: fixedTimeZone("Asia/Tokyo"),
+            mainThread: { read: async () => undefined },
+            runs: {
+              get: (runId) => ({
+                runId,
+                threadId: "thread:main",
+                events: [
+                  {
+                    entryId: "inbox:review",
+                    sourceKind,
+                    sourceRef: "review:first",
+                    sourceVersion: "1",
+                    createdAt: "2026-12-25T01:00:05.762Z",
+                  },
+                ],
+              }),
+            },
+          });
+          return owed.endings(undefined);
+        },
+      },
+      cleanups,
+    );
+    await Promise.all(settled);
+    return { ...ran, requests: ran.modelRequests.map((asked) => JSON.stringify(asked)) };
+  }
+
+  it("goes on in the same run when it only wrote that it had written things down, and tells it what really happened", async () => {
+    const ran = await lookBack([
+      { tools: [look("call-search", "past conversations")] },
+      { text: "我还补记了 5 条欠着的事，也已经提醒用户了。" },
+      { tools: [look("call-hand-in", "handed in")] },
+      { text: "刚才没有真的记，现在交代完了。" },
+    ]);
+    expect(ran.failure).not.toHaveBeenCalled();
+    expect(ran.status).toBe("completed");
+    expect(ran.requests).toHaveLength(4);
+    expect(ran.requests[1]).not.toContain("这一轮还不能结束");
+    expect(ran.requests[2]).toContain("这一轮真正做成的步骤只有：weather 1 次");
+  });
+
+  it("REVERSE: a review that was handed in ends as it did before", async () => {
+    const ran = await lookBack([
+      { tools: [look("call-hand-in", "handed in")] },
+      { text: "看过了，没有漏的。" },
+    ]);
+    expect(ran.status).toBe("completed");
+    expect(ran.requests).toHaveLength(2);
+  });
+
+  it("REVERSE: asks only once, and leaves runs that were not asked to look back alone", async () => {
+    const ignored = await lookBack([{ text: "补好了。" }, { text: "真的补好了。" }]);
+    expect(ignored.status).toBe("completed");
+    expect(ignored.requests).toHaveLength(2);
+    expect(ignored.requests[1]).toContain("这一轮真正做成的步骤只有：一步也没有");
+    const mail = await lookBack([{ text: "这封不要紧。" }], "mail");
+    expect(mail.requests).toHaveLength(1);
   });
 });
 

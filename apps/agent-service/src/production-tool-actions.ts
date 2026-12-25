@@ -37,7 +37,11 @@ import {
 import { OFFER_OPTIONS_CAPABILITY_REF } from "./production-message-options.js";
 import { MISSED_RECORD_CAPABILITY_REF } from "./production-missed-records.js";
 import { ONLINE_CAPABILITY_REF } from "./production-online-work.js";
-import { OWED_RECORD_CAPABILITY_REF, OWED_UPDATE_CAPABILITY_REF } from "./production-owed.js";
+import {
+  OWED_RECORD_CAPABILITY_REF,
+  OWED_REVIEW_DONE_CAPABILITY_REF,
+  OWED_UPDATE_CAPABILITY_REF,
+} from "./production-owed.js";
 import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
@@ -506,6 +510,21 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       },
       "note",
     ),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "owed_review_done",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: OWED_REVIEW_DONE_CAPABILITY_REF,
+    operation: "settle_review",
+    targetType: "owner-owed",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "看完有没有漏记的欠着的事",
+      en: "Finish checking for things it forgot to note",
+      ja: "記録漏れの確認を終える",
+    }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,

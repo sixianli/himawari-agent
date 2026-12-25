@@ -23,7 +23,7 @@ struct BrowserSightTests {
         let start = start
         return BrowserLiveModel(
             opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: false),
-            connect: { _, _, _ in SentCommands() },
+            connect: { _, _ in SentCommands() },
             handBack: nil,
             now: { start }
         )

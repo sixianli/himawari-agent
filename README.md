@@ -39,14 +39,14 @@ Agent Service ── 网关（HTTP 接口、事件流）
    │
    ├──► 模型：经本机的 Magpie 路由，先用已付费套餐，再用低价按量模型
    │
-   └──► Execution Worker ──► Job Host（每次调用一个，SRT 沙箱里执行命令和写文件）
+   └──► 电脑管理程序 ──► 每人一台自己的电脑（gVisor 隔离的容器，命令、写文件、开网页都在里面执行）
 ```
 
 几条贯穿全局的决定：
 
 - **产品状态以 SQLite 为准**，Pi 的会话只是运行时的投影（[ADR 0296](docs/adr/0296-foundational-architecture-principles.md)、[ADR 0296](docs/adr/0296-foundational-architecture-principles.md)）。
 - **授权在模型之外判断**，模型只能提出要做什么（[ADR 0296](docs/adr/0296-foundational-architecture-principles.md)、[ADR 0257](docs/adr/0257-consequential-tool-calls-go-through-one-authorization-exit.md)）。
-- **会执行代码的工具不在主进程里跑**，由 Worker 起沙箱执行（[ADR 0298](docs/adr/0298-where-tools-run.md)、[ADR 0298](docs/adr/0298-where-tools-run.md)）。
+- **会执行代码的工具不在服务器的进程里跑**，只在每人自己的电脑里执行（[ADR 0298](docs/adr/0298-where-tools-run.md)）。
 - **发给模型的内容只追加**，固定内容在前、每轮会变的在最后，让 KV 缓存命中（[ADR 0303](docs/adr/0303-what-the-model-is-sent.md)、[KV 缓存规范](docs/kv-cache-guide.md)）。
 - **需要理解意思的判断交给模型**，程序只做格式、出处、额度这类固定校验，不用关键词表猜意思（[ADR 0249](docs/adr/0249-the-model-judges-meaning-where-word-lists-guessed-it.md)）。
 
@@ -60,13 +60,13 @@ TypeScript monorepo（npm workspaces），Node.js `>=22.22.3`，Agent 循环用 
 | 目录 | 放什么 |
 | --- | --- |
 | `apps/agent-service` | 主服务：网关、运行调度、把各个包组装起来 |
-| `apps/execution-worker` | 执行工具的独立进程，管理沙箱 |
+| `apps/execution-worker` | 只剩启动握手的独立进程，现在不执行任何工具 |
 | `apps/admin-cli` | 管理命令：建库和迁移、备份恢复、换机器迁移、诊断 |
 | `packages/domain` | 领域对象和不变量 |
 | `packages/gateway-contracts`、`packages/execution-contracts` | 客户端协议和 Worker 协议 |
 | `packages/application` | 产品端口和应用服务：运行、授权、记忆、提醒、规则、决策记录 |
 | `packages/runtime-pi` | 对接 Pi 的适配层，全仓只有这里直接用 Pi |
-| `packages/runtime-sandbox` | SRT 沙箱、Job Host、网络出口 |
+| `packages/runtime-sandbox` | 每人一台电脑的管理程序、电脑镜像、网络出口 |
 | `packages/memory-engine` | 记忆引擎 |
 | `packages/persistence-sqlite` | SQLite 存储和迁移 |
 | `packages/platform-node` | Node.js 上的基础设施适配器：HTTP、模型请求、推送、联网搜索 |

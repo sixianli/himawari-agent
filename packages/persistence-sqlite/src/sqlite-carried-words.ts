@@ -1,7 +1,7 @@
 import type {
+  CarriedOwnerWord,
   CarriedOwnerWords,
   CarryOwnerWordsInput,
-  FoldedOwnerMessage,
   RunOwnerMessage,
 } from "@himawari-agent/application";
 import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
@@ -49,12 +49,12 @@ export function readRunOwnerMessages(
 export function readCarriedOwnerWords(
   database: Database.Database,
   input: RunScope,
-): readonly FoldedOwnerMessage[] {
+): readonly CarriedOwnerWord[] {
   const rows = database
     .prepare(
       `WITH RECURSIVE ${TRIED_ROUNDS_SQL}
       SELECT c.from_run_id AS runId, c.message_id AS messageId, c.position AS position,
-        m.content_ref AS contentRef, m.classification AS dataClassification,
+        m.thread_id AS threadId, m.content_ref AS contentRef, m.classification AS dataClassification,
         (SELECT t.source_proof_ref FROM triggers t
           WHERE t.source_id = c.message_id AND t.source_type = 'user_message'
             AND t.owner_id = c.owner_id AND t.agent_id = c.agent_id) AS sourceProofRef
@@ -63,7 +63,7 @@ export function readCarriedOwnerWords(
       WHERE c.owner_id = @ownerId AND c.agent_id = @agentId
       ORDER BY tried.steps_back DESC, c.position`,
     )
-    .all(input) as (Omit<FoldedOwnerMessage, "viaPhoneVoice" | "viaTalk" | "chatApp"> & {
+    .all(input) as (Omit<CarriedOwnerWord, "viaPhoneVoice" | "viaTalk" | "chatApp"> & {
     readonly sourceProofRef: string | null;
   })[];
   return Object.freeze(

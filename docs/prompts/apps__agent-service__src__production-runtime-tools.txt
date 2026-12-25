@@ -184,19 +184,6 @@
 ----
 这次没有查到保险箱，原因见 error。不要猜保险箱里有什么，也不要向用户要密码原文；如实告诉用户现在查不了。
 
-== tools.authorized ==
-用途：按本轮授权句柄生成的 authorized_* 工具的描述
-位置：tools　输出：free-text
-运行时填入：capabilityRef、operation（下面用 ⟦名字⟧ 标出）
-----
-执行一项已经授权的操作（⟦capabilityRef⟧/⟦operation⟧）。只在要做的正是这项操作时调用；inputRef 只能从列出的取值里选一个。
-
-== tools.execution-task-start ==
-用途：background_task_start 工具的描述
-位置：tools　输出：free-text
-----
-在后台启动一项已经授权的任务。capabilityHandleRef 从列出的授权里选一个，inputRef 填这项授权给出的输入编号。返回 started 只表示任务已经开始，不表示已经完成；之后用 background_task_status 查状态。
-
 == tools.result.owed.not-offered ==
 用途：因为多了新本事被叫醒时，没先给选项就要开口，拒绝时给模型的说明
 位置：tools　输出：free-text
@@ -204,10 +191,10 @@
 没有发出：这次是因为多了新本事叫醒你的，只有要问用户某件欠着的事还要不要时才开口。先用 reply_options_create 给每件能办的事做一个选项，在选项的 owed 里写明是哪件、靠哪样本事，成功后再发这条消息；没有真能办的就不发。
 
 == tools.result.owed.rejected ==
-用途：owed_record、owed_update 被拒绝时给模型的说明
+用途：owed_record、owed_update、owed_review_done 被拒绝时给模型的说明
 位置：tools　输出：free-text
 ----
-没有记下：参数不对、编号不存在，引用的消息不是用户发的，或者缺了该写的原因、该引用的用户消息。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。
+没有记下：参数不对、编号不存在，引用的消息不是用户发的，缺了该写的原因、该引用的用户消息，或者 owed_review_done 里有这一轮没真的记下的编号、系统这一轮并没有让你回头看。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。
 
 == tools.result.review.rejected ==
 用途：review_schedule、missed_record 被拒绝时给模型的说明

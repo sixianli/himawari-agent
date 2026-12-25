@@ -149,16 +149,7 @@ export interface ModelPort {
   invoke(request: ModelInvocationRequest): AsyncIterable<ModelInvocationEvent>;
 }
 
-export interface RuntimeKnownToolResult {
-  readonly capabilityRef: string;
-  readonly jobId: string;
-  readonly invocationId: string;
-  readonly continuationRef: PayloadRef;
-  readonly toolCallId: string;
-}
-
 export interface RuntimeRequest {
-  readonly knownToolResult?: RuntimeKnownToolResult;
   readonly thinkingLevel?: import("./run-execution-source.js").RunThinkingLevel;
   readonly continuationRef?: PayloadRef;
   readonly executionDeadlineAt?: string;
@@ -561,7 +552,6 @@ export interface RuntimeQuotedToolResult {
 
 export interface RuntimeToolInvocation {
   readonly quotedFrom?: readonly RuntimeQuotedToolResult[];
-  readonly fileConflictOf?: string;
   readonly toolBatchRef?: string;
   readonly context?: Pick<
     RuntimeRequest,
@@ -652,10 +642,6 @@ export interface RuntimeToolPort {
   ): () => void;
   backgroundTaskRefs?(runId: RunId): readonly string[];
   resumeBackground?(runId: RunId, taskRefs: readonly string[]): Promise<void>;
-  recoverResult?(
-    invocation: RuntimeToolInvocation,
-    recovery: RuntimeKnownToolResult,
-  ): Promise<RuntimeToolSettledResult>;
   listAuthorized(
     runId: RunId,
     capabilityHandleRefs: readonly string[],
