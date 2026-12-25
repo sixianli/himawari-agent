@@ -47,6 +47,10 @@ const finished = new Set<string>();
 const allow: BrowserToolHooks = {
   sendOut: async () => ({ approved: false }),
   tellBeforeOwnerWait: () => undefined,
+  standsOnMac: async () => false,
+  waitForMac: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_CARD");
+  },
   useSignIn: async () => undefined,
   markPlace: async () => undefined,
   refuseSecrets: async () => undefined,

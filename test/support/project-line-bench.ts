@@ -97,7 +97,7 @@ import {
   openReviewedEgress,
   type ReviewedEgress,
 } from "../../packages/runtime-sandbox/src/user-computer/reviewed-egress.ts";
-import { trafficLogClosedBy } from "../../packages/runtime-sandbox/test/support/closed-traffic-log.ts";
+import { trafficLogClosedAfterTest } from "../../packages/runtime-sandbox/test/traffic-log.ts";
 import { answerApproval } from "./answer-approval.ts";
 import { localFileComputer } from "./local-file-computer.ts";
 import {
@@ -313,8 +313,8 @@ export async function projectLineBench(
   const socketPath = path.join(root, "project-models.sock");
   const machines = new Map<string, Promise<{ home: string; proxyUrl: string }>>();
   const doors: ReviewedEgress[] = [];
+  const closings: (() => Promise<unknown>)[] = [];
   const traffic = new Map<string, EgressTrafficLog>();
-  const logsToClose: (() => Promise<void>)[] = [];
   const { authority } = await openEgressAuthority(path.join(root, "egress"), Date.now());
   let onlineNow: ProductionOnlineWork | undefined;
   const home = (threadId: string) =>
@@ -344,9 +344,9 @@ export async function projectLineBench(
         ]);
       }
       const place = { ownerId, project, line };
-      const log = await trafficLogClosedBy(
-        logsToClose,
+      const log = await trafficLogClosedAfterTest(
         path.join(root, "traffic", `${home(line).split("/").at(-1)}.jsonl`),
+        closings,
       );
       traffic.set(line, log);
       const door = await openReviewedEgress({
@@ -1090,7 +1090,7 @@ export async function projectLineBench(
           })
           .catch(() => undefined);
       for (const door of doors) await door.close();
-      for (const closeLog of logsToClose) await closeLog();
+      for (const close of closings) await close();
       upstream.closeAllConnections();
       await new Promise((resolve) => upstream.close(resolve));
       await fileComputer.close();

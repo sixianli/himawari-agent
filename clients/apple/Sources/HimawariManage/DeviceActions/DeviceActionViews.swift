@@ -259,6 +259,8 @@ public struct ApprovalsView: View {
                                 } decline: {
                                     Task { await model.respond(approval, approved: false) }
                                 }
+                            } else if let macChrome = approval.display?.macChrome {
+                                MacChromeCard(model: model, approval: approval, macChrome: macChrome)
                             } else {
                                 ApprovalCard(approval: approval, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, open: { open(approval) }) { approved, allowFor in
                                     Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
@@ -408,6 +410,8 @@ public struct InlineApprovalCard: View {
             } decline: {
                 Task { await model.respond(approval, approved: false) }
             }
+        } else if let macChrome = approval.display?.macChrome {
+            MacChromeCard(model: model, approval: approval, macChrome: macChrome)
         } else {
             ApprovalCard(
                 approval: approval,
@@ -508,7 +512,12 @@ public struct ApprovalDetailView: View {
                 FailureNote(notice.text)
                     .padding(.horizontal, 20)
             }
-            if approval.status == ApprovalStatus.pending.rawValue && model.pending.contains(where: { $0.id == approval.id }) {
+            let waiting = approval.status == ApprovalStatus.pending.rawValue && model.pending.contains { $0.id == approval.id }
+            if waiting, let macChrome = approval.display?.macChrome {
+                MacChromeActions(model: model, approval: approval, macChrome: macChrome, answered: back)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+            } else if waiting {
                 VStack(spacing: DesignTokens.Allowance.actionsGap) {
                     if approval.display?.handOver == nil {
                         AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)

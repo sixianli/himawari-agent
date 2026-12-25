@@ -21,7 +21,7 @@ import {
 } from "../src/user-computer/egress-review.ts";
 import { serveUserComputers } from "../src/user-computer/protocol.ts";
 import { openReviewedEgress, publicAddressesOnly } from "../src/user-computer/reviewed-egress.ts";
-import { trafficLogClosedBy } from "./support/closed-traffic-log.ts";
+import { trafficLogClosedAfterTest } from "./traffic-log.ts";
 
 const run = promisify(execFile);
 const LINE = { ownerId: "owner-1", project: "shop", line: "one" };
@@ -78,7 +78,7 @@ async function door(
   const state = await directory();
   const { authority, trustDirectory } = await openEgressAuthority(state, Date.now());
   const trafficFile = path.join(state, "traffic.jsonl");
-  const traffic = await trafficLogClosedBy(cleanups, trafficFile);
+  const traffic = await trafficLogClosedAfterTest(trafficFile, cleanups);
   const proxy = await openReviewedEgress({
     host: "127.0.0.1",
     port: 0,
@@ -207,13 +207,13 @@ describe("[ADR-0376] 能上网的电脑的出口看得见每个请求", () => {
       more: false,
     };
     expect(await traffic.read()).toEqual(expected);
-    expect(await (await trafficLogClosedBy(cleanups, trafficFile)).read()).toEqual(expected);
+    expect(await (await trafficLogClosedAfterTest(trafficFile, cleanups)).read()).toEqual(expected);
     expect(await readFile(trafficFile, "utf8")).not.toContain("secret");
   });
 
   it("记录写到上限就停，并标明没有记全；收掉以后不再写", async () => {
     const file = path.join(await directory(), "line/traffic.jsonl");
-    const log = await trafficLogClosedBy(cleanups, file);
+    const log = await trafficLogClosedAfterTest(file, cleanups);
     for (let number = 0; number < 1200; number += 1)
       log.visited({ host: `site-${number}.example`, submitted: false });
     const { sites, more } = await log.read();
@@ -352,7 +352,7 @@ describe("[ADR-0376] 电脑开出来的出口", () => {
       line: LINE,
       authority,
       review: judged(seen, "deny"),
-      traffic: await trafficLogClosedBy(cleanups, path.join(state, "traffic.jsonl")),
+      traffic: await trafficLogClosedAfterTest(path.join(state, "traffic.jsonl"), cleanups),
       github: async () => null,
       relay: { host: "models.example", handle: (_request, response) => response.end() },
     });

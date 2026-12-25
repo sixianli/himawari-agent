@@ -23,7 +23,7 @@ import {
 import { projectSubnets } from "../src/user-computer/project-network.ts";
 import { projectRelay } from "../src/user-computer/project-relay.ts";
 import { openReviewedEgress } from "../src/user-computer/reviewed-egress.ts";
-import { trafficLogClosedBy } from "./support/closed-traffic-log.ts";
+import { trafficLogClosedAfterTest } from "./traffic-log.ts";
 
 const MIB = 1024 * 1024;
 const LINE = { ownerId: "owner-1", project: "shop", line: "one" };
@@ -245,7 +245,10 @@ describe("模型请求从出口转给 Himawari", () => {
       authority,
       allows: () => false,
       review: async () => ({ action: "deny", reason: "NOT_JUDGED" }),
-      traffic: await trafficLogClosedBy(cleanups, path.join(await directory(), "traffic.jsonl")),
+      traffic: await trafficLogClosedAfterTest(
+        path.join(await directory(), "traffic.jsonl"),
+        cleanups,
+      ),
       relay: projectRelay({
         line: LINE,
         socketPath,
