@@ -26,6 +26,7 @@ verified_at: "f84bec09d539f99169fd4319a51e42651a2c751e"
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [对比结果](#comparison)
 - [花多少钱](#cost)
 - [上线顺序](#delivery-order)
@@ -116,6 +117,23 @@ flowchart LR
 9. **权限跟着走。** 让到后台的那一轮和从空白开始的子线程，都带着原来的“读过外来内容”标记，同一套授权；要你同意的照样出卡片，写明是哪件活。子线程的层数照 [ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md)。
 10. **比过了，分身不做。** 2026-12-23 拿同一批题比了三种办法：主对话自己做、分身、从空白开始的。事先定的线是“分身的交回率更高、中位用时不更长”，两条都没过：主对话自己做 9 次全办成，分身不可能更高；三件几分钟的长活，分身每件慢 28 到 81 秒，花费是 1.4 到 2 倍。分身剩下的长处是中途插话马上有人答，这由第 4 条的让路来给。让路上线后，用同样三件长活各量一次插话；有一件 8 秒内没开始回答，就带着数据回来重新定。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 让到后台的那一轮、子线程和公用的试跑已经走同一个收件箱、同一套叫停和花费上限。差：技能试跑（[ADR 0368](0368-himawari-writes-its-own-skills-and-keeps-only-the-ones-that-prove-better.md) 第 2 步）和语音里交代的事（[PR 1564](https://github.com/sixianli/himawari-agent/pull/1564)）还没接，由各自的线程接 | 2027-01-05 |
+| 2 | 已做 | 分身没有进 main。`test/integration/subthreads.test.ts`「[ADR-0369] keeps one long job in the main conversation, because it now makes way when the user says something else」 | |
+| 3 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0369] tells the main conversation to split by how big each part is, not by how many things were asked, and never asks it for message ids it cannot see」；`test/integration/subthreads.test.ts`「[ADR-0369] keeps one long job in the main conversation, because it now makes way when the user says something else」 | |
+| 4 | 已做 | `test/integration/owner-messages-inbox.test.ts`「goes ahead on its own after 3 seconds, and the old job never sees it」；`clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「theOldJobsStepStaysUnderItsOwnWordsWhenANewQuestionIsAsked」；什么时候让见 [ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 决定 4 | |
+| 5 | 已做 | `test/integration/run-coordinator.test.ts`「keeps working through many rounds and completes instead of failing at the first one」；`test/integration/run-coordinator.test.ts`「interrupts a step that has gone silent for longer than a whole round and never accepts its late answer」；`test/integration/subthreads.test.ts`「[ADR-0369] tells a long main run to go on until its own spending reaches the owner's limit, then to wrap up」；`test/integration/subthreads.test.ts`「[ADR-0369] measures a subthread's round against its own budget and tells the main conversation once」；`test/integration/subthreads.test.ts`「[ADR-0369] lets a subthread's run go on for as long as it needs, however long it has been queued or running」 | |
+| 6 | 已做 | `apps/agent-service/test/production-run-dispatcher-concurrency.unit.test.ts`「[ADR-0395] starts the owner's question at once while other work fills every slot」；`test/integration/background-work-at-once.test.ts`「runs eight jobs at once when the machine still fits them, not the three the configuration names」；`test/integration/background-work-at-once.test.ts`「fills the memory that is free, keeps a computer for the main conversation, and starts the next job when one ends」；`test/integration/background-work-at-once.test.ts`「halves what it runs at once when the model provider says too many requests, and carries on once requests succeed」 | |
+| 7 | 没做 | 公用的验收已经做了，做项目在用（`packages/persistence-sqlite/test/acceptance-checks.unit.test.ts`「[ADR-0366-D6][ADR-0369-D7] a piece of work only counts as done when someone else checked this version and showed evidence」）。差：技能还没接上，由 [ADR 0368](0368-himawari-writes-its-own-skills-and-keeps-only-the-ones-that-prove-better.md) 第 2 步接 | 2027-01-05 |
+| 8 | 没做 | 公用的试跑做好了（`apps/agent-service/test/production-trials-tools.unit.test.ts`「定提醒、立规则：记下打算做什么，不问授权出口，也不去做；只读的照常真做」；`test/integration/trials.test.ts`「做完一遍：任务说明带“这是一次试跑”，交回结论、产出文件、打算做没真做的动作、花费和有没有读技能」）。差：评测那一侧还没换过来，技能还没接上 | 2027-01-05 |
+| 9 | 没做 | 让到后台的那一轮照旧带着授权和“读过外来内容”的标记（`test/integration/owner-messages-inbox.test.ts`），同意卡放在要它的那句话下面（`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testAnEarlierJobWaitingForYouStaysUnderItsOwnQuestionAndTheStripCountsIt」）。差：技能试跑、语音接到这一套以后才算全 | 2027-01-05 |
+| 10 | 已做 | 比过了，结果见[对比结果](#comparison)，分身没进 main；让路上线后用同样三件长活量过插话，7.4、5.1、6.3 秒就有回答（[PR 1776](https://github.com/sixianli/himawari-agent/pull/1776)）。`test/integration/subthreads.test.ts`「[ADR-0369] keeps one long job in the main conversation, because it now makes way when the user says something else」 | |
+
 <a id="comparison"></a>
 
 ## 对比结果
@@ -134,7 +152,7 @@ flowchart LR
 - 分身多花的时间里，有 16 到 20 秒是把活交出去、再把结果转述回来，按每次运行的起止时间算。其余是它自己做得慢一些，只跑了 1 次，说不准是不是总这样。
 - 每件只有 1 次，差几秒的不能当真；分身比主对话自己做慢、贵，三件方向一致。最长的一件约 5 分钟，几十分钟的没量过。
 - 从空白开始的做回信那次，带着两处后来才修的毛病（[PR 1650](https://github.com/sixianli/himawari-agent/pull/1650)、[PR 1653](https://github.com/sixianli/himawari-agent/pull/1653)），用时、花费和插话那几个数偏高。
-- 让路以后插话能马上答，是照做法推出来的，还没量过，所以第 10 条留了一次复核。
+- 让路上线后用同样三件长活又各量了一次插话：7.4、5.1、6.3 秒就有回答（[PR 1776](https://github.com/sixianli/himawari-agent/pull/1776)），第 10 条留的那次复核做完了。
 
 <a id="cost"></a>
 

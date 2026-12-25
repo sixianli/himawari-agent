@@ -2845,9 +2845,9 @@
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tools.browser.show": {
-    "sha256": "69c592c9a8e19e47d26890eb3662fab1f0c492f03ec57a7a6ff7b47eac61c37b",
-    "changedIn": "ADR 0392",
-    "reason": "ADR 0392 决定 2、3：说“打开”就让网页占满用户的屏幕；用户一碰网页 Himawari 就停手，交还后从当前网页接着办"
+    "sha256": "6c50b0eccbe808c516dd3b54b5b06969f7a259952cca38d622ee525f24fbdeb9",
+    "changedIn": "PR 1783",
+    "reason": "换成 DeepSeek 后，说“用浏览器打开某网站，告诉我某事”时会把网页占满用户屏幕（10 次里 2 次，补一句后还有 1 次）：把填不填改成看用户这句话要的是网页还是答案"
   },
   "tools.browser.submit": {
     "sha256": "4483fe952475bec8f97854e774f79f2afba4cd3bf54b5401527291a059f1040b",

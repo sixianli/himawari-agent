@@ -155,6 +155,11 @@ describe("a label and its value on separate lines", () => {
     const text = `用户：密码：\n你：好的，发我\n用户：${PASSWORD}\n你：记下了`;
     expect(redactForEgress(text).text).not.toContain(PASSWORD);
   });
+
+  it.each([1, 2, 3])("also covers conversations still on masking ruleset %i", (ruleset) => {
+    const text = `密码：\n${PASSWORD}`;
+    expect(redactForEgress(text, { ruleset }).text).not.toContain(PASSWORD);
+  });
 });
 
 describe("a password that was labelled once is known wherever it stands alone", () => {
