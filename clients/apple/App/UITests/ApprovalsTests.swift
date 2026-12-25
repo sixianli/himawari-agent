@@ -78,6 +78,25 @@ final class ApprovalsTests: XCTestCase {
         }
     }
 
+    func testTheAnswerButtonsStandOnTopOfEachOtherWhenTheTextIsLargestAndSideBySideOtherwise() {
+        for (size, stacked) in [(DemoApp.largestText, true), (nil, false)] {
+            let app = DemoApp.launch("next-20-chat-hand-over-live", textSize: size)
+            let confirm = app.buttons["handOver.takeOver"].firstMatch
+            let decline = app.buttons["handOver.decline"].firstMatch
+            XCTAssertTrue(confirm.waitForExistence(timeout: 10) && decline.exists, "the hand-over card has no buttons")
+            attachScreenshot("the hand-over card, text size \(size ?? "standard")", app: app)
+            for button in [confirm, decline] {
+                XCTAssertGreaterThan(button.frame.width, button.frame.height, "“\(button.label)” is squeezed until each character has its own line")
+            }
+            if stacked {
+                XCTAssertLessThanOrEqual(confirm.frame.maxY, decline.frame.minY, "the buttons still share one line at the largest text")
+            } else {
+                XCTAssertEqual(confirm.frame.midY, decline.frame.midY, accuracy: 1, "the buttons are not on one line at the standard text size")
+            }
+            app.terminate()
+        }
+    }
+
     func testPressingTakeOverWhileTheLivePictureChangesOpensTheLiveBrowser() {
         let app = DemoApp.launch("next-20-chat-hand-over-live")
         openLiveBrowser(in: app, pressing: app.buttons["handOver.takeOver"].firstMatch)

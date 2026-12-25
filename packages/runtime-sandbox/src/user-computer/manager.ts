@@ -180,7 +180,6 @@ const DIRECT_ENVIRONMENT = Object.freeze({
   no_proxy: LOCAL_ADDRESSES,
 });
 const LINE_ENVIRONMENT = Object.freeze({ ...TRUST_ENVIRONMENT, NODE_USE_ENV_PROXY: "1" });
-const LIVE_PROFILES = new Set(["owner", "public"]);
 
 async function dropHostReservedEntries(workspace: string): Promise<void> {
   for (const name of await readdir(workspace))
@@ -198,6 +197,7 @@ export function computerKey(ownerId: string, kind: UserComputerKind = "main"): s
 }
 
 const isLineKey = (key: string) => key.includes("-project-");
+const isBrowserKey = (key: string) => key.endsWith("-browser");
 
 const mebibytes = (bytes: number) => Math.max(0, Math.floor(bytes / (1024 * 1024)));
 
@@ -420,9 +420,7 @@ export function execRequest(
 export function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLiveInput, "ownerId"> {
   if (typeof input.ownerId !== "string" || input.ownerId.trim() === "")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "ownerId");
-  if (!LIVE_PROFILES.has(input.profile))
-    throw new UserComputerError("COMPUTER_REQUEST_INVALID", "profile");
-  if (input.session !== undefined && typeof input.session !== "string")
+  if (typeof input.session !== "string")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "session");
   if (input.open !== undefined && typeof input.open?.url !== "string")
     throw new UserComputerError("COMPUTER_REQUEST_INVALID", "open");
@@ -437,8 +435,7 @@ export function liveRequest(input: UserComputerLiveInput): Omit<UserComputerLive
     if (!Number.isSafeInteger(input[name]))
       throw new UserComputerError("COMPUTER_REQUEST_INVALID", name);
   return {
-    profile: input.profile,
-    ...(input.session === undefined ? {} : { session: input.session }),
+    session: input.session,
     ...(input.open === undefined ? {} : { open: input.open }),
     maxWidth: input.maxWidth,
     maxHeight: input.maxHeight,
@@ -464,16 +461,6 @@ function reportsPaths(report: UserComputerDraftNewsInput["report"] | null | unde
     Number.isSafeInteger(report.limit) &&
     report.limit >= 0
   );
-}
-
-function controlMode(line: string): "takeover" | "view" | null {
-  try {
-    const message = JSON.parse(line) as { type?: unknown; mode?: unknown };
-    if (message.type !== "control") return null;
-    return message.mode === "takeover" || message.mode === "view" ? message.mode : null;
-  } catch {
-    return null;
-  }
 }
 
 export class UserComputerManager
@@ -790,7 +777,6 @@ export class UserComputerManager
     const entry = this.entry(ownerKey);
     entry.activeCalls++;
     entry.lastActivityMs = this.now();
-    const opened: { release: (() => void) | null } = { release: null };
     try {
       const running = await this.withLock(entry, async () => {
         const container = await this.inspect(names.container);
@@ -808,7 +794,6 @@ export class UserComputerManager
           stream.end(`${JSON.stringify({ type: "end", reason: "BROWSER_NO_PAGE" })}\n`);
         return;
       }
-      if (first.open !== undefined) opened.release = egress.allowlist.open([ANY_PUBLIC_SITE]);
       const execId = randomUUID();
       const environment: Record<string, string> = {
         [EXEC_ID_VARIABLE]: execId,
@@ -836,7 +821,6 @@ export class UserComputerManager
           },
         );
         let buffer = "";
-        let shown = "";
         let stopping: NodeJS.Timeout | null = null;
         const hangUp = () => {
           if (stopping) return;
@@ -848,20 +832,7 @@ export class UserComputerManager
         child.stdin.on("error", () => undefined);
         child.stdin.write(`${JSON.stringify(first)}\n`);
         child.stdout.on("data", (chunk: Buffer) => {
-          const text = chunk.toString("utf8");
-          shown += text;
-          for (;;) {
-            const end = shown.indexOf("\n");
-            if (end < 0) break;
-            const line = shown.slice(0, end);
-            shown = shown.slice(end + 1);
-            if (line.length <= LIVE_LINE_LIMIT && controlMode(line) === "view") {
-              opened.release?.();
-              opened.release = null;
-            }
-          }
-          if (shown.length > LIVE_LINE_LIMIT) shown = "";
-          if (!stream.destroyed) stream.write(text);
+          if (!stream.destroyed) stream.write(chunk);
         });
         stream.on("data", (chunk) => {
           buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
@@ -870,13 +841,6 @@ export class UserComputerManager
             if (end < 0) break;
             const line = buffer.slice(0, end);
             buffer = buffer.slice(end + 1);
-            const mode = controlMode(line);
-            if (mode === "takeover" && !opened.release)
-              opened.release = egress.allowlist.open([ANY_PUBLIC_SITE]);
-            if (mode === "view") {
-              opened.release?.();
-              opened.release = null;
-            }
             entry.lastActivityMs = this.now();
             child.stdin.write(`${line}\n`);
           }
@@ -891,7 +855,6 @@ export class UserComputerManager
         });
       });
     } finally {
-      opened.release?.();
       entry.activeCalls--;
       entry.lastActivityMs = this.now();
     }
@@ -1673,10 +1636,11 @@ export class UserComputerManager
         if (!ownerKey) continue;
         const entry = this.entry(ownerKey);
         if (entry.activeCalls > 0) continue;
-        if (this.now() - entry.lastActivityMs < this.config.idle.stopAfterMs) continue;
+        const stopAfterMs = this.stopAfterMs(ownerKey);
+        if (this.now() - entry.lastActivityMs < stopAfterMs) continue;
         await this.withLock(entry, async () => {
           if (entry.activeCalls > 0) return;
-          if (this.now() - entry.lastActivityMs < this.config.idle.stopAfterMs) return;
+          if (this.now() - entry.lastActivityMs < stopAfterMs) return;
           await this.stopComputer(ownerKey, entry);
           stopped.push(ownerKey);
         });
@@ -1691,6 +1655,11 @@ export class UserComputerManager
     });
     await this.idleCheck;
     return stopped;
+  }
+
+  private stopAfterMs(ownerKey: string): number {
+    const { stopAfterMs, browserStopAfterMs } = this.config.idle;
+    return isBrowserKey(ownerKey) ? browserStopAfterMs : stopAfterMs;
   }
 
   private entry(ownerKey: string): Entry {
@@ -1909,7 +1878,7 @@ export class UserComputerManager
       },
     );
     entry.egressHost = gateway;
-    if (line)
+    if (line || isBrowserKey(key))
       entry.egress.allowlist.open((await this.readState(key))?.project?.sites ?? [ANY_PUBLIC_SITE]);
   }
 

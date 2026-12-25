@@ -121,6 +121,7 @@ verified_at: "7f43756643b7fb3a5f6a0d4c9ca1ff3cb5039ce0"
 - 2026-12-22 起，[ADR 0376](0376-every-job-can-use-a-computer-that-goes-online-and-holds-nothing-private.md#decision) 决定 3、7 在这些动作前面多加一道检查：模型自己拼的网址和要填进网页的字，先看有没有这件活用不着的、关于你的内容，有就退回去重写。你说过的、搜索结果和看过的网页里原样出现的网址照旧直接打开。把文件交给网页一律先问，见 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md#spend-send-delete) 决定 7。
 - 2026-12-22 起，[ADR 0383](0383-the-browser-asks-only-before-steps-with-consequences-and-shows-one-full-card.md#decision) 改了第 1 条：公开浏览器只看这一步有没有后果，不再看是不是你明说的；有后果的一步先给一张写清楚的卡。
 - 2026-12-22 起，[ADR 0381](0381-carts-stay-in-the-signed-out-browser-and-refusing-sites-open-in-your-mac-chrome.md#decision) 改了公开浏览器“用完就删”的做法：资料留着，所有对话共用；要不要问仍看这一步有没有后果。
+- 2026-12-22 起，[ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md#implementation-notes) 第 3 步把两种浏览器合成一个：没登录的网站照本文不问；你登录着的网站，你点了名就直接用，没点名按网站问一次。
 - 你说“在某网站搜一下”时，公开浏览器从打开、输入到点搜索按钮一路不弹卡，每一步也少了 10 秒的等一等窗口。
 - 网页里藏着让 Himawari 往外填你资料的指令时，那一步不是你明说的，仍会弹卡问你。
 - 公开浏览器的页面能正常加载第三方的脚本和图片，跳到验证页时看到的是验证页，而不是“网站不允许”的报错。

@@ -3308,7 +3308,7 @@ describe("subthreads opened by the main conversation", () => {
     await handOvers.answered(clearing("card:stuck", "stuck.example"));
     expect(cleared).toEqual(["shop.example"]);
     const [shop, stuck] = await Promise.all(queued().map(({ summary_ref }) => f.text(summary_ref)));
-    expect(shop).toContain("已经把公开浏览器里这个网站留着的东西清掉了");
+    expect(shop).toContain("已经把浏览器里这个网站留着的东西清掉了");
     expect(stuck).toContain("这次没清成");
   });
 

@@ -584,10 +584,8 @@ export const BROWSER_HANDED_BACK_EVENT = templatePrompt({
     slot("leftAt"),
     text(" 请用户来，是因为：“"),
     slot("reason"),
-    text("”。你看不到用户刚才做了什么，先用 browser 的 read（browser 参数是 "),
-    slot("browser"),
     text(
-      "）读一次现在的页面；没有打开的页面就 open 当时的网址。办成了，就把结果（订单号、时间、价钱这类）记下来并告诉用户，还没做完的接着做；没办成就照实说停在哪里。东西或名额已经没了，就说没了，问用户要不要重做。当时的网址：",
+      "”。你看不到用户刚才做了什么，先用 browser 的 read 读一次现在的页面；没有打开的页面就 open 当时的网址。办成了，就把结果（订单号、时间、价钱这类）记下来并告诉用户，还没做完的接着做；没办成就照实说停在哪里。东西或名额已经没了，就说没了，问用户要不要重做。当时的网址：",
     ),
     slot("url"),
   ],
@@ -604,10 +602,8 @@ export const BROWSER_HAND_OVER_DECLINED_EVENT = templatePrompt({
     slot("leftAt"),
     text(" 请用户来，是因为：“"),
     slot("reason"),
-    text("”（browser 参数是 "),
-    slot("browser"),
     text(
-      "）。这一步先不做：不要再请求，也不要换办法绕开。用一句话告诉用户停在哪里，想接着做时说一声就行；和这一步无关、还没做完的事可以接着做。当时的网址：",
+      "”。这一步先不做：不要再请求，也不要换办法绕开。用一句话告诉用户停在哪里，想接着做时说一声就行；和这一步无关、还没做完的事可以接着做。当时的网址：",
     ),
     slot("url"),
   ],
@@ -620,16 +616,12 @@ export const BROWSER_HAND_OVER_CLEARED_EVENT = templatePrompt({
   layer: "last-user-message",
   output: "free-text",
   segments: [
-    text(
-      "用户在你留下的浏览器卡片上选了“清掉”，系统已经把公开浏览器里这个网站留着的东西清掉了。你在 ",
-    ),
+    text("用户在你留下的浏览器卡片上选了“清掉”，系统已经把浏览器里这个网站留着的东西清掉了。你在 "),
     slot("leftAt"),
     text(" 请用户来，是因为：“"),
     slot("reason"),
-    text("”（browser 参数是 "),
-    slot("browser"),
     text(
-      "）。这件事不用再办，也不要重新放一遍。用一句话告诉用户清掉了；和它无关、还没做完的事可以接着做。当时的网址：",
+      "”。这件事不用再办，也不要重新放一遍。用一句话告诉用户清掉了；和它无关、还没做完的事可以接着做。当时的网址：",
     ),
     slot("url"),
   ],
@@ -643,15 +635,13 @@ export const BROWSER_HAND_OVER_NOT_CLEARED_EVENT = templatePrompt({
   output: "free-text",
   segments: [
     text(
-      "用户在你留下的浏览器卡片上选了“清掉”，可是系统这次没清成，这个网站的东西还留在公开浏览器里。你在 ",
+      "用户在你留下的浏览器卡片上选了“清掉”，可是系统这次没清成，这个网站的东西还留在浏览器里。你在 ",
     ),
     slot("leftAt"),
     text(" 请用户来，是因为：“"),
     slot("reason"),
-    text("”（browser 参数是 "),
-    slot("browser"),
     text(
-      "）。这件事不用再办。告诉用户没清成、东西还在，可以在 App 的保险箱页“没登录、留着东西的网站”里再清一次；和它无关、还没做完的事可以接着做。当时的网址：",
+      "”。这件事不用再办。告诉用户没清成、东西还在，可以在 App 的保险箱页“没登录、留着东西的网站”里再清一次；和它无关、还没做完的事可以接着做。当时的网址：",
     ),
     slot("url"),
   ],
