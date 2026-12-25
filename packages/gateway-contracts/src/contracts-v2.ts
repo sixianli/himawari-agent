@@ -115,7 +115,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "capability.update.respond",
   "capability.disable",
   "capability.rollback",
-  "capability.reactivate",
   "thread.list",
   "approval.list",
   "approval.detail",
@@ -3352,16 +3351,6 @@ export const rollbackCapabilityCommandSchema = object({
   }),
 });
 
-export const reactivateCapabilityCommandSchema = object({
-  ...commandEnvelope("capability.reactivate"),
-  payload: object({
-    capabilityRef: machineString,
-    expectedRevision: integer(1),
-    reasonCode: machineString,
-    recentAuthenticationRef: nullable(machineString),
-  }),
-});
-
 const pagePayload = {
   afterCursor: nullable(machineString),
   limit: integer(1, 500),
@@ -3917,7 +3906,6 @@ const schemasByType = {
   "capability.update.respond": respondCapabilityUpdateCommandSchema,
   "capability.disable": disableCapabilityCommandSchema,
   "capability.rollback": rollbackCapabilityCommandSchema,
-  "capability.reactivate": reactivateCapabilityCommandSchema,
   "thread.list": listThreadsQuerySchema,
   "approval.list": listApprovalsQuerySchema,
   "approval.detail": approvalDetailQuerySchema,
