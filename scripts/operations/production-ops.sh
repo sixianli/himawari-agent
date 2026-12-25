@@ -3442,6 +3442,15 @@ for (const rows of grouped(scrolls, (row) => `${row.platform}|${row.app_build}|$
 const worstScrolls = scrolls.filter((row) => row.source === "app" && row.hitch_ms > 0).sort((left, right) => right.hitch_ms - left.hitch_ms).slice(0, 40);
 for (const row of worstScrolls)
   console.log(`OPS_APP_SCROLL_WORST ${JSON.stringify({ build: row.app_build, screen: row.screen, start: row.period_start, end: row.period_end, scroll_ms: row.scroll_ms, hitch_ms: row.hitch_ms, ratio: row.ratio })}`);
+const newestBuilds = [...new Set(scrolls.filter((row) => row.source === "app" && row.platform === "ios").map((row) => row.app_build))].sort((left, right) => right.localeCompare(left, "en", { numeric: true })).slice(0, 2);
+for (const row of scrolls.filter((row) => row.source === "app" && row.platform === "ios" && newestBuilds.includes(row.app_build)).slice(-400))
+  console.log(`OPS_APP_SCROLL_EACH ${JSON.stringify({ build: row.app_build, screen: row.screen, start: row.period_start, end: row.period_end, scroll_ms: row.scroll_ms, hitch_ms: row.hitch_ms })}`);
+for (const day of scrolls.filter((row) => row.source === "metrickit")) {
+  const own = scrolls.filter((row) => row.source === "app" && row.platform === day.platform && row.period_end > day.period_start && row.period_end <= day.period_end);
+  const scrollMs = own.reduce((sum, row) => sum + (row.scroll_ms ?? 0), 0);
+  const hitchMs = own.reduce((sum, row) => sum + (row.hitch_ms ?? 0), 0);
+  console.log(`OPS_APP_SCROLL_SAME_DAY ${JSON.stringify({ platform: day.platform, start: day.period_start, end: day.period_end, apple: day.ratio, apple_build: day.app_build, own: scrollMs > 0 ? Math.round((hitchMs * 10000) / scrollMs) / 10 : null, own_scroll_ms: scrollMs, own_builds: [...new Set(own.map((row) => row.app_build))] })}`);
+}
 const tables = new Map();
 const words = (encoded) => {
   const bytes = Buffer.from(encoded, "base64");
