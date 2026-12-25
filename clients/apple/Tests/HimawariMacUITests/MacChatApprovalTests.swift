@@ -47,7 +47,7 @@ private final class AnswerRecordingServer: HTTPExchange, @unchecked Sendable {
 @Suite(.serialized) struct MacChatApprovalTests {
     private static let runId = DemoChatFixtures.opensSiteRunId
     private static let redInkOfAFewWords = 40
-    private static let confirm: [CGFloat] = [0.75, 0.62]
+    private static let confirm: [CGFloat] = [0.06, 0.1]
 
     private func mac(waiting: Bool) throws -> (MacMainModel, AnswerRecordingServer) {
         let server = AnswerRecordingServer()
