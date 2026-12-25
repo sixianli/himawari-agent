@@ -532,6 +532,24 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(list.buttons["用它"].exists, "a skill that is off can still be named")
     }
 
+    func testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial() throws {
+        let app = DemoApp.launch("next-20-her-skill")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "6 条里，带着它做到 6 条，不带 3 条")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "the skill does not say how the trial went")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["分类各有小计，带着，2 次做到 2 次，不带，2 次做到 0 次"].waitForExistence(timeout: 5), "the trial does not compare the two sides check by check")
+        app.buttons["看两边做出来的"].tap()
+        XCTAssertTrue(app.staticTexts["交通和吃饭下面都有小计"].waitForExistence(timeout: 5), "the side with the skill does not show why a check was met")
+        XCTAssertFalse(app.staticTexts["只有一个总数，没有分类"].exists, "the two sides are mixed together")
+        app.buttons["不带"].tap()
+        XCTAssertTrue(app.staticTexts["只有一个总数，没有分类"].waitForExistence(timeout: 5), "the side without the skill does not show why a check was missed")
+        app.terminate()
+
+        let bundled = DemoApp.launch("next-20-her-skill-bundled")
+        XCTAssertTrue(bundled.buttons["在对话里改"].waitForExistence(timeout: 10), "the built-in skill page did not open")
+        XCTAssertFalse(bundled.staticTexts["试跑"].exists, "a skill that was never tried shows a trial")
+    }
+
     func testDeletingASkillAsksFirstAndTakesItOffTheList() throws {
         let app = DemoApp.launch("next-20-her-skill")
         let page = app.collectionViews.firstMatch

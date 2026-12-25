@@ -645,6 +645,18 @@ export class SqliteDeveloperMetricsOperations {
           ORDER BY createdAt`,
       )
       .all(scope) as DeveloperUsageFacts["proposals"][number][];
+    const skillTrials = this.database
+      .prepare(
+        `SELECT t.name, t.source, t.state, t.created_at AS createdAt,
+                  t.run_id AS runId,
+                  coalesce((SELECT sum(g.spent_micros) FROM skill_trial_grades g
+                    WHERE g.trial_id = t.id), 0) AS spentMicros
+             FROM skill_trials t
+            WHERE t.owner_id = @ownerId AND t.agent_id = @agentId
+              AND t.created_at >= @since AND t.created_at < @until
+            ORDER BY t.created_at, t.id`,
+      )
+      .all(scope) as DeveloperUsageFacts["skillTrials"];
     return {
       wakes,
       stuckWakes,
@@ -658,6 +670,7 @@ export class SqliteDeveloperMetricsOperations {
       undoneMemoryBatches,
       reconnects,
       proposals,
+      skillTrials,
     };
   }
 

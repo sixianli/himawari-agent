@@ -476,7 +476,20 @@ export interface SkillsConfiguration {
   readonly indexWindowShare: number;
   readonly maximumFiles: number;
   readonly maximumBytes: number;
+  readonly trials?: SkillTrialsConfiguration;
 }
+
+export interface SkillTrialsConfiguration {
+  readonly attemptMicros: number;
+  readonly dailyMicros: number;
+  readonly askForDays: number;
+}
+
+export const SKILL_TRIALS_CONFIGURATION_DEFAULTS: SkillTrialsConfiguration = Object.freeze({
+  attemptMicros: 1_000_000,
+  dailyMicros: 5_000_000,
+  askForDays: 7,
+});
 
 export const SKILLS_CONFIGURATION_DEFAULTS: SkillsConfiguration = Object.freeze({
   indexWindowShare: 0.02,

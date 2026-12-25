@@ -1004,6 +1004,7 @@ const NOTHING_USED = {
   undoneMemoryBatches: [],
   reconnects: [],
   proposals: [],
+  skillTrials: [],
 };
 
 describe("machine load and feature use read for the developer server and feature pages", () => {
@@ -1135,6 +1136,28 @@ describe("machine load and feature use read for the developer server and feature
       proposal("proposal:p-0000000002", inside, true, null);
       proposal("proposal:p-0000000003", outside, false, null);
       proposal("proposal-run:x", inside, false, null);
+      for (const [id, owner, createdAt] of [
+        ["trial-in", "o", inside],
+        ["trial-out", "o", outside],
+        ["trial-other", "o2", inside],
+      ] as const)
+        database
+          .prepare(
+            `INSERT INTO skill_trials (id, owner_id, agent_id, name, source, content_ref, digest,
+               plan_ref, evidence_ref, run_id, tool_call_id, state, created_at)
+             VALUES (?, ?, 'a', 'expense-report', 'self_proposed', 'p', ?, 'p', 'p', 'run-sent', ?, 'running', ?)`,
+          )
+          .run(id, owner, "0".repeat(64), id, createdAt);
+      for (const [arm, spent] of [
+        ["candidate", 400],
+        ["baseline", 300],
+      ] as const)
+        database
+          .prepare(
+            `INSERT INTO skill_trial_grades (trial_id, task_id, arm, grade_ref, spent_micros, graded_at)
+             VALUES ('trial-in', 'task', ?, 'p', ?, ?)`,
+          )
+          .run(arm, spent, inside);
       database.close();
       const facts = await repository.developerMetrics().readFacts({
         ownerId: "o",
@@ -1149,6 +1172,16 @@ describe("machine load and feature use read for the developer server and feature
         undoneMemoryBatches: [{ id: "b-in", kind: "dream", undoneAt: inside, runId: "run-dream" }],
         reconnects: [{ name: "gmail", since: inside }],
         proposals: [{ runId: "run-proposal:p-0000000001", createdAt: inside, outcome: "accepted" }],
+        skillTrials: [
+          {
+            name: "expense-report",
+            source: "self_proposed",
+            state: "running",
+            createdAt: inside,
+            runId: "run-sent",
+            spentMicros: 700,
+          },
+        ],
       });
     } finally {
       if (database.open) database.close();
