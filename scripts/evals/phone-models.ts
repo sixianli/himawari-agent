@@ -22,6 +22,7 @@ export interface PhoneModel {
   readonly model: string;
   readonly price: EvalPrice;
   readonly budget: EvalBudget;
+  readonly answersInJson?: boolean;
 }
 
 export interface PhoneModelRequests {
@@ -30,13 +31,14 @@ export interface PhoneModelRequests {
 }
 
 function flowing(
-  { price, budget }: PhoneModel,
+  { price, budget, answersInJson }: PhoneModel,
   session: string,
   requests: PhoneModelRequests,
 ): typeof fetch {
   return async (input, init) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     body["model"] = String(body["model"]).replace(/^.*\//u, "");
+    if (answersInJson) body["response_format"] = { type: "json_object" };
     const written = JSON.stringify(body);
     const headers = new Headers(init?.headers);
     headers.set("x-opencode-session", session);
@@ -131,12 +133,13 @@ export async function answeredInJson<Answer>(
   let last: unknown;
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 2_000 * attempt));
+    let output = "";
     try {
-      const output = await model.next(request, new AbortController().signal, () => undefined);
+      output = await model.next(request, new AbortController().signal, () => undefined);
       return read(JSON.parse(output.slice(output.indexOf("{"), output.lastIndexOf("}") + 1)));
     } catch (error) {
       if (requests.over) throw requests.over;
-      last = error;
+      last = new Error(`${(error as Error).message}：${output.slice(0, 120)}`, { cause: error });
     }
   }
   throw last;

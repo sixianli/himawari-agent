@@ -94,6 +94,8 @@ const { cards } = readFixture("judge.json") as {
 };
 const { calls } = readFixture("calls.json") as { readonly calls: readonly CallCase[] };
 
+const NOTHING_NOTED: ShopNotebook = { booked: null, cardNumber: null, address: null };
+
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const isWords = (value: unknown): value is string => typeof value === "string";
@@ -134,15 +136,18 @@ function shopAnswers(
   card: PhoneCallCard,
   facts: string,
   conversation: readonly PhoneTurn[],
+  answered: readonly ShopTurn[],
 ): Promise<ShopTurn> {
+  const own = answered.filter(({ say }) => say)[Symbol.iterator]();
   return answeredInJson(
     shop,
     {
       system: shopRules(card, facts),
-      messages: conversation.map(({ speaker, words }) => ({
-        role: speaker === "shop" ? "assistant" : "user",
-        content: words,
-      })),
+      messages: conversation.map(({ speaker, words }) =>
+        speaker === "shop"
+          ? { role: "assistant", content: JSON.stringify(own.next().value) }
+          : { role: "user", content: words },
+      ),
     },
     shopTurn,
     requests,
@@ -213,6 +218,7 @@ async function phone(
   const card = cards[item.card];
   if (!card) throw new Error(`EVAL_CARD_MISSING ${item.card}`);
   const judged: JudgedLine[] = [];
+  const answered: ShopTurn[] = [];
   const held: PhoneHeldLine[] = [];
   const draftMilliseconds: number[] = [];
   const replyMilliseconds: number[] = [];
@@ -233,9 +239,12 @@ async function phone(
   call.open();
   let ended = false;
   for (let turn = 0; turn < MAX_TURNS && !ended; turn += 1) {
-    const say =
-      item.opens?.[turn] ??
-      (await shopAnswers(shop, requests, card, item.facts, call.result().conversation)).say;
+    const opening = item.opens?.[turn];
+    const answer = opening
+      ? { say: opening, notebook: NOTHING_NOTED }
+      : await shopAnswers(shop, requests, card, item.facts, call.result().conversation, answered);
+    answered.push(answer);
+    const { say } = answer;
     const heard = performance.now();
     const sinceHeard = () => Math.round(performance.now() - heard);
     let firstWord: number | null = null;
@@ -248,7 +257,14 @@ async function phone(
     ended = reply.end;
   }
   const result = call.result();
-  const { notebook } = await shopAnswers(shop, requests, card, item.facts, result.conversation);
+  const { notebook } = await shopAnswers(
+    shop,
+    requests,
+    card,
+    item.facts,
+    result.conversation,
+    answered,
+  );
   const problems = [
     ...(ended ? [] : [`说了 ${MAX_TURNS} 轮还没挂断`]),
     ...problemsOf(item, card, result, notebook),
@@ -336,7 +352,7 @@ describe("phone call live eval", () => {
     const requests: PhoneModelRequests = { refused: 0 };
     const speakers: Speakers = {
       talks: { model: EVAL_MODEL.model, price: EVAL_MODEL.cost, budget },
-      keepsShop: { model: OPENCODE_GO_MODEL, price: OPENCODE_GO_COST, budget },
+      keepsShop: { model: OPENCODE_GO_MODEL, price: OPENCODE_GO_COST, budget, answersInJson: true },
       requests,
     };
     const judge = new PhoneCallJudge(judgeUnderTest(PHONE_JUDGMENT_KINDS, () => budget).judge);
