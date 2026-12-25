@@ -91,6 +91,7 @@ export {
   type UserComputerExecResult,
   type UserComputerKind,
   type UserComputerLiveInput,
+  type UserComputerLiveOpening,
   type UserComputerProjectName,
   type UserComputerProjects,
   type UserComputerRoom,

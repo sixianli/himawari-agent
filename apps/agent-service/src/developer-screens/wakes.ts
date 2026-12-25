@@ -2,6 +2,7 @@ import { MAIL_INBOX_SOURCE_KIND } from "@himawari-agent/application";
 import type { DeveloperWakeFact } from "@himawari-agent/application/developer-metrics";
 import { ACTION_TRY_UNDO_EVENT_KIND } from "../production-action-control.js";
 import { APPROVAL_ANSWER_EVENT_KIND } from "../production-approval-answers.js";
+import { BROWSER_HAND_OVER_EVENT_KIND } from "../production-browser-hand-overs.js";
 import {
   DEVICE_LATE_READ_EVENT_KIND,
   DEVICE_LATE_READ_UNASKED_EVENT_KIND,
@@ -34,6 +35,7 @@ export const WAKE_NAMES: Readonly<Record<string, string>> = {
   [REVIEW_EVENT_KIND]: "自己回顾",
   [ACTION_TRY_UNDO_EVENT_KIND]: "你点了撤回",
   [APPROVAL_ANSWER_EVENT_KIND]: "你答了它的请示",
+  [BROWSER_HAND_OVER_EVENT_KIND]: "你处理了它留下的浏览器卡片",
   [DEVICE_LATE_READ_EVENT_KIND]: "设备上读的结果晚到了",
   [DEVICE_LATE_READ_UNASKED_EVENT_KIND]: "设备上读的结果晚到了",
   [MEMORY_SAVED_EVENT_KIND]: "存下了新记忆",

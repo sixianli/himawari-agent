@@ -379,7 +379,7 @@ struct MainChat: View {
 
     private var browserHandBack: BrowserHandBack? {
         guard let actions else { return nil }
-        return { runId in await actions.handBack(runId: runId) }
+        return { opening in await actions.handBack(opening) }
     }
 
     private var approvalCard: (@MainActor (String, @escaping () -> Void, @escaping () -> Void) -> AnyView)? {

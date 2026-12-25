@@ -543,6 +543,101 @@ export const ACTION_TRY_UNDO_EVENT = templatePrompt({
   ],
 });
 
+export const INBOX_HAND_OVER_PREFACE = fixedPrompt({
+  id: "inbox.events.preface.browser-hand-over",
+  purpose:
+    "用户处理了你留下的浏览器卡片时，事件消息的开头：这是用户交代的事的后续，这一轮最后写的回答直接显示给用户",
+  usedBy: ["apps/agent-service/src/production-inbox-delivery.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "以下是系统送来的事：用户处理了你留在对话里的浏览器卡片。这是用户交代的事的后续，所以这一轮你最后写的回答会直接显示给用户，不用再调 user_notify。",
+});
+
+export const BROWSER_HANDED_BACK_EVENT = templatePrompt({
+  id: "inbox.browser-handed-back",
+  purpose:
+    "用户点开你留下的浏览器卡片、自己操作完交还以后送进对话的那件事的正文：当时为什么请用户来、是哪一页，要模型读一遍页面、记下结果",
+  usedBy: ["apps/agent-service/src/production-browser-hand-overs.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户接手操作过浏览器，已经交还给你。你在 "),
+    slot("leftAt"),
+    text(" 请用户来，是因为：“"),
+    slot("reason"),
+    text("”。你看不到用户刚才做了什么，先用 browser 的 read（browser 参数是 "),
+    slot("browser"),
+    text(
+      "）读一次现在的页面；没有打开的页面就 open 当时的网址。办成了，就把结果（订单号、时间、价钱这类）记下来并告诉用户，还没做完的接着做；没办成就照实说停在哪里。东西或名额已经没了，就说没了，问用户要不要重做。当时的网址：",
+    ),
+    slot("url"),
+  ],
+});
+
+export const BROWSER_HAND_OVER_DECLINED_EVENT = templatePrompt({
+  id: "inbox.browser-hand-over-declined",
+  purpose: "用户在你留下的浏览器卡片上选了“先不用”时送进对话的那件事的正文",
+  usedBy: ["apps/agent-service/src/production-browser-hand-overs.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("用户在你留下的浏览器卡片上选了“先不用”。你在 "),
+    slot("leftAt"),
+    text(" 请用户来，是因为：“"),
+    slot("reason"),
+    text("”（browser 参数是 "),
+    slot("browser"),
+    text(
+      "）。这一步先不做：不要再请求，也不要换办法绕开。用一句话告诉用户停在哪里，想接着做时说一声就行；和这一步无关、还没做完的事可以接着做。当时的网址：",
+    ),
+    slot("url"),
+  ],
+});
+
+export const BROWSER_HAND_OVER_CLEARED_EVENT = templatePrompt({
+  id: "inbox.browser-hand-over-cleared",
+  purpose: "用户在你留下的浏览器卡片上选了“清掉”、系统已经清掉时送进对话的那件事的正文",
+  usedBy: ["apps/agent-service/src/production-browser-hand-overs.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text(
+      "用户在你留下的浏览器卡片上选了“清掉”，系统已经把公开浏览器里这个网站留着的东西清掉了。你在 ",
+    ),
+    slot("leftAt"),
+    text(" 请用户来，是因为：“"),
+    slot("reason"),
+    text("”（browser 参数是 "),
+    slot("browser"),
+    text(
+      "）。这件事不用再办，也不要重新放一遍。用一句话告诉用户清掉了；和它无关、还没做完的事可以接着做。当时的网址：",
+    ),
+    slot("url"),
+  ],
+});
+
+export const BROWSER_HAND_OVER_NOT_CLEARED_EVENT = templatePrompt({
+  id: "inbox.browser-hand-over-not-cleared",
+  purpose: "用户在你留下的浏览器卡片上选了“清掉”、但系统没清成时送进对话的那件事的正文",
+  usedBy: ["apps/agent-service/src/production-browser-hand-overs.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text(
+      "用户在你留下的浏览器卡片上选了“清掉”，可是系统这次没清成，这个网站的东西还留在公开浏览器里。你在 ",
+    ),
+    slot("leftAt"),
+    text(" 请用户来，是因为：“"),
+    slot("reason"),
+    text("”（browser 参数是 "),
+    slot("browser"),
+    text(
+      "）。这件事不用再办。告诉用户没清成、东西还在，可以在 App 的保险箱页“没登录、留着东西的网站”里再清一次；和它无关、还没做完的事可以接着做。当时的网址：",
+    ),
+    slot("url"),
+  ],
+});
+
 export const UNHANDLED_BOARD_HEADER = templatePrompt({
   id: "inbox.unhandled-board.header",
   purpose:

@@ -23,6 +23,7 @@ import type {
   DeliveryRequest,
   DeliverySettlement,
   GovernanceMutationReceipt,
+  GovernedApprovalRequest,
   GovernedCapabilityExecutionHandle,
   GovernedGrantRecord,
   GrantRecord,
@@ -2188,11 +2189,11 @@ export class SqliteDurableOperations {
         const run = this.database
           .prepare("SELECT status FROM runs WHERE id=? AND owner_id=? AND agent_id=?")
           .get(current.runId, current.ownerId, current.agentId) as { status: string } | undefined;
+        const { display, intentSnapshot } = current as GovernedApprovalRequest;
         if (
           !run ||
-          terminalRunStatuses(
-            (current.intentSnapshot as { capabilityRef?: string }).capabilityRef ?? "",
-          ).includes(run.status)
+          (!display?.handOver &&
+            terminalRunStatuses(intentSnapshot.capabilityRef ?? "").includes(run.status))
         )
           this.fail(
             "PORT_NOT_AUTHORITATIVE",
