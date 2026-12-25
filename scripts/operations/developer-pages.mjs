@@ -45,6 +45,12 @@ function routesIn(value, found = []) {
   return found;
 }
 
+const monthlyNotes = (blocks) =>
+  blocks
+    .filter((block) => block.kind === "card")
+    .flatMap((block) => block.rows)
+    .filter((entry) => entry.open?.screen !== "run" && entry.value !== null);
+
 const config = JSON.parse(readFileSync(configPath, "utf8"));
 const Database = createRequire(path.join(modules, "persistence-sqlite", "package.json"))(
   "better-sqlite3",
@@ -85,6 +91,7 @@ const control = new ProductionDeveloperControl({
   ...(developerJudgement === undefined ? {} : { judgement: developerJudgement }),
   ...(dailySpendBudgetMicros === undefined ? {} : { dailySpendBudgetMicros }),
   contextLimits: contextLimitsOf(config.modelDescriptors ?? []),
+  models: config.modelDescriptors ?? [],
 });
 
 const queue = START.map((screen) => ({ screen, target: null }));
@@ -109,6 +116,10 @@ while (queue.length > 0) {
     say(
       `OPS_DEVPAGE ${route.screen} ms=${elapsed} blocks=${payload.blocks.length} judgement=${verdict?.judgement ?? "none"}${words}`,
     );
+    for (const entry of route.screen === "money" ? monthlyNotes(payload.blocks) : [])
+      say(
+        `OPS_DEVPAGE_NOTE ${route.screen} ${JSON.stringify([entry.title, entry.value, entry.detail])}`,
+      );
     queue.push(...routesIn(payload.blocks));
   } catch (error) {
     failed += 1;
