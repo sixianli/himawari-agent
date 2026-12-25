@@ -29,9 +29,12 @@ struct TranscriptCollection: UIViewRepresentable {
 
     func updateUIView(_ view: TranscriptCollectionView, context: Context) {
         let coordinator = context.coordinator
-        MainWork.shared.measure(coordinator.isAboutToShowOlderRows(models) ? "older-rows" : "list-update") {
+        let bringsOlder = coordinator.isAboutToShowOlderRows(models)
+        let built = TranscriptCost.shared.configures
+        MainWork.shared.measure(bringsOlder ? "older-rows" : "list-update") {
             coordinator.update(with: self, environment: context.environment)
         }
+        if bringsOlder { TranscriptCost.shared.olderArrived(building: TranscriptCost.shared.configures - built) }
     }
 }
 
@@ -278,7 +281,9 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 }
                 return finishUpdate(transcript)
             }
-            source.apply(snapshot, animatingDifferences: false)
+            MainWork.shared.measure("rows-apply") {
+                source.apply(snapshot, animatingDifferences: false)
+            }
         } else if !changed.isEmpty {
             var snapshot = source.snapshot()
             snapshot.reconfigureItems(changed)
@@ -286,7 +291,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
 
         if let anchor {
-            keep(anchor, in: view)
+            MainWork.shared.measure("rows-hold") { keep(anchor, in: view) }
         } else if stayPinned, !settling, !userMoving {
             followLatest()
         }
@@ -464,6 +469,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         let far = gap > view.bounds.height
         if far != wasFar {
             wasFar = far
+            MainWork.shared.note(far ? "jump-button-in" : "jump-button-out")
             farFromLatest(far)
         }
         if userHasScrolled, view.contentOffset.y + view.adjustedContentInset.top < view.bounds.height * Self.nearTopRatio,
@@ -501,6 +507,7 @@ public final class TranscriptCost {
     public private(set) var layoutSeconds: Double = 0
     public private(set) var longestLayoutSeconds: Double = 0
     public private(set) var mostSizingsOfOneRow = 0
+    public private(set) var mostRowsBuiltForOlder: Int?
     private var sizingsByRow: [String: Int]?
 
     func sized(_ key: String?, since started: CFTimeInterval) {
@@ -520,6 +527,14 @@ public final class TranscriptCost {
     public func countSizingsPerRow() {
         sizingsByRow = [:]
         mostSizingsOfOneRow = 0
+    }
+
+    func olderArrived(building rows: Int) {
+        mostRowsBuiltForOlder = max(mostRowsBuiltForOlder ?? 0, rows)
+    }
+
+    public func forgetOlderArrivals() {
+        mostRowsBuiltForOlder = nil
     }
 
     func laidOut(since started: CFTimeInterval) {
