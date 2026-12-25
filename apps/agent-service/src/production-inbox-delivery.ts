@@ -228,7 +228,7 @@ export interface InboxDeliveryOptions {
   readonly mainThread: Pick<ProductionMainThread, "ensure">;
   readonly threads: Pick<
     ThreadRepositoryPort,
-    "read" | "listRuns" | "readRunThought" | "makeWay" | "listSetAside"
+    "read" | "listRuns" | "readRunThought" | "makeWay" | "listSetAside" | "setRunAside"
   >;
   readonly commands: Pick<ThreadCommandService, "admitOwnerMessage">;
   readonly runs: Pick<RunLifecyclePort, "readRun">;
@@ -394,7 +394,6 @@ export class ProductionInboxDelivery implements InboxDelivery {
         await this.#remind(run).catch(() => undefined);
         throw error;
       }
-      if (status === "yielded") return { status: "yield" };
       const reminded = await this.#remind(run);
       if (status !== "completed") {
         if (reminded && run.events.every(isReminderEvent))
@@ -793,7 +792,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     runId: RunId,
     contentRef: string,
     signal: AbortSignal,
-    yieldToOwner: boolean,
+    forMain: boolean,
     parkOnApproval = false,
     whenSlow?: () => Promise<unknown>,
   ): Promise<string> {
@@ -826,19 +825,13 @@ export class ProductionInboxDelivery implements InboxDelivery {
       const stored = await this.#options.runs.readRun(runId);
       if (stored && TERMINAL.has(stored.run.status)) return stored.run.status;
       if (parkOnApproval && stored?.run.status === "awaiting_approval") return stored.run.status;
-      if (
-        yieldToOwner &&
-        this.#options.cancelRun &&
-        (await this.#ownerWaiting(threadId)) &&
-        !(await this.#madeWay(runId)) &&
-        (await cancel())
-      )
-        return "yielded";
+      if (forMain && (await this.#ownerWaiting(threadId)) && !(await this.#madeWay(runId)))
+        await this.#makeWayForOwner(runId);
       if (approval.tooLong(stored?.run.status)) {
         await cancel();
         return "approval_overdue";
       }
-      if (yieldToOwner) await this.#pause(this.#options.pollMs ?? POLL_MS, signal);
+      if (forMain) await this.#pause(this.#options.pollMs ?? POLL_MS, signal);
       else await sleep(this.#options.pollMs ?? POLL_MS, signal);
     }
   }
@@ -865,6 +858,17 @@ export class ProductionInboxDelivery implements InboxDelivery {
       runIds: [runId],
     });
     return aside.length > 0;
+  }
+
+  async #makeWayForOwner(runId: RunId): Promise<void> {
+    const setAside = await this.#options.threads.setRunAside({
+      ownerId: this.#options.ownerId as OwnerId,
+      agentId: this.#options.agentId as AgentId,
+      runId,
+      reason: "owner_message",
+      now: this.#options.clock.now(),
+    });
+    if (setAside) this.#options.madeWay?.();
   }
 
   async #ownerWaiting(main: ThreadId): Promise<boolean> {
