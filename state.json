@@ -1167,7 +1167,8 @@
     "runs": [
       "51810036719",
       "51839577525",
-      "51841479971"
+      "51841479971",
+      "51842876092"
     ],
     "tasks": [
       {
@@ -1196,8 +1197,8 @@
           "ui:HimawariUITests/SensesPageTests/testTheCalendarSwitchTurnsOnWhenTheSystemAlreadyAllowsCalendar",
           "ui:HimawariUITests/PhotoUploadTests/testAPhotoBeingSentSaysHowMuchTheServerHas"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "51842876092",
         "failures": 0,
         "results": null
       },
