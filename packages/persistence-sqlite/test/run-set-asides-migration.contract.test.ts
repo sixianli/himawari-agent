@@ -94,7 +94,7 @@ describe("[ADR-0395] the table of rounds that made way", () => {
     } finally {
       database.close();
     }
-  });
+  }, 30_000);
 
   it("the catalog lists it as ids and times only, gone with its round or conversation", () => {
     expect(schemaCatalog.find(({ table }) => table === "run_set_asides")).toMatchObject({

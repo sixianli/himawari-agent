@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkPull,
   fragmentProblems,
+  notesQuotedInTests,
   touchesApp,
 } from "../../clients/apple/scripts/check-changelog-fragments.mjs";
 
@@ -19,6 +20,20 @@ describe("changelog fragments", () => {
     expect(fragmentProblems("2026-12-10-a.txt", "字".repeat(81))).not.toEqual([]);
     expect(fragmentProblems("2026-12-10-a.txt", "  ")).not.toEqual([]);
     expect(fragmentProblems("notes.txt", "好")).not.toEqual([]);
+  });
+
+  it("[I-261213-llxh] REVERSE: refuses a screen test that waits for one fixed note of the growing list", () => {
+    const notes = ["健康页重做，每天只给一条摘要", "无"];
+    const waits = (line) => [{ file: "SettingsPagesTests.swift", text: line }];
+    expect(
+      notesQuotedInTests(
+        notes,
+        waits('scrollUntilOnScreen(app.staticTexts["健康页重做，每天只给一条摘要"].firstMatch)'),
+      ),
+    ).toEqual([expect.stringContaining("CHANGELOG_NOTE_IN_UI_TEST SettingsPagesTests.swift")]);
+    expect(notesQuotedInTests(notes, waits('app.staticTexts[newest.note]; note == "无"'))).toEqual(
+      [],
+    );
   });
 
   it("requires a fragment when a pull changes app code, but not for tests or server code", () => {

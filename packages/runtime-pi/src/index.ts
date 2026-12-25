@@ -5,6 +5,7 @@ export {
 } from "./cache-keepalive.js";
 export { type ShrunkChatImage, shrinkChatImage } from "./chat-image.js";
 export {
+  approximateTokens,
   compactionTriggerTokens,
   idleCompactionTokens,
   toolResultClearingTriggerTokens,
@@ -42,7 +43,7 @@ export {
   type PiResultOutputFitter,
   truncationMetadata,
 } from "./model-output-budget.js";
-export { getPiModelPresentation } from "./model-presentation.js";
+export { getPiModelPresentation, leastThinkingLevel } from "./model-presentation.js";
 export { createPiFilePreparationPool } from "./pi-file-preparation-pool.js";
 export { type JudgmentUsage, PiJudge, type PiJudgeOptions } from "./pi-judge.js";
 export {
@@ -94,4 +95,7 @@ export {
   loadPiSkillDirectory,
   type PiSkillDirectory,
   type PiSkillEntry,
+  type PiSkillText,
+  parsePiSkillText,
+  SKILL_TITLE_METADATA_KEY,
 } from "./skill-directory.js";
