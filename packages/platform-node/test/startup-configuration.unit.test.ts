@@ -1095,7 +1095,17 @@ it("[ADR-0368] reads the skill limits from the run policy and rejects a partial 
     ...skills,
     trials,
   });
+  const incoming = { maximumFiles: 20, maximumBytes: 65_536 };
+  raw["runPolicy"] = { ...policy, skills: { ...skills, import: incoming } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual({
+    ...skills,
+    import: incoming,
+  });
   for (const rejected of [
+    { ...skills, import: { maximumFiles: 20 } },
+    { ...skills, import: { ...incoming, maximumFiles: 0 } },
+    { ...skills, import: { ...incoming, maximumBytes: 1023 } },
+    { ...skills, import: { ...incoming, extra: 1 } },
     { ...skills, trials: { ...trials, dailyMicros: 499_999 } },
     { ...skills, trials: { attemptMicros: 1 } },
     { ...skills, trials: { ...trials, askForDays: 0 } },

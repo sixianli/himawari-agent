@@ -26,6 +26,11 @@ const TRIAL_PROMPTS = [
   prompts.SKILL_TRIAL_VERDICT_NOT_BETTER,
   prompts.SKILL_TRIAL_VERDICT_NOT_NEEDED,
   prompts.SKILL_TRIAL_VERDICT_UNDECIDED,
+  prompts.SKILL_PLANNING_BRIEF,
+  prompts.TOOL_SKILL_TRIAL_PLAN,
+  prompts.TOOL_RESULT_SKILL_TRIAL_PLAN_INVALID,
+  prompts.SKILL_TRIAL_VERDICT_UNTRIED,
+  prompts.SKILL_IMPORT_REPORT_EVENT,
 ];
 
 describe("[ADR-0368] what the model is told about skills it proposes and tries", () => {
