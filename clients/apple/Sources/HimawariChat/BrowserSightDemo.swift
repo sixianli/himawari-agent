@@ -16,6 +16,14 @@ public enum BrowserSightDemo {
 
     static let site = "fruit.example"
     static let pixelsPerPoint = 3
+    static let address = "https://\(site)/order"
+
+    @MainActor
+    static func ownPage(_ address: URL) -> PhoneBrowser {
+        PhoneBrowser(address) { web in
+            web.loadSimulatedRequest(URLRequest(url: address), responseHTML: "<meta name=viewport content='width=device-width'><title>Fruit</title><h1>\(address.absoluteString)</h1>")
+        }
+    }
 
     @MainActor
     public static func view(_ scene: Scene) -> some View {
@@ -30,11 +38,17 @@ public enum BrowserSightDemo {
 
     struct DemoPage: View {
         @State var model: BrowserLiveModel
+        @State private var phone: PhoneBrowser?
         let standing: BrowserLiveStanding
 
         var body: some View {
-            BrowserLiveView(model: model, standing: standing, saying: nil, bottomInset: DesignTokens.Size.composerBottom, close: {}, resume: nil, card: nil)
-                .ignoresSafeArea(.container, edges: .bottom)
+            if let phone {
+                BrowserPhoneView(browser: phone, bottomInset: DesignTokens.Size.composerBottom, close: {}, backToCloud: { self.phone = nil }, give: { _ in })
+                    .ignoresSafeArea(.container, edges: .bottom)
+            } else {
+                BrowserLiveView(model: model, standing: standing, saying: nil, bottomInset: DesignTokens.Size.composerBottom, close: {}, resume: nil, card: nil, openOnPhone: { phone = BrowserSightDemo.ownPage($0) })
+                    .ignoresSafeArea(.container, edges: .bottom)
+            }
         }
     }
 
@@ -76,9 +90,9 @@ private actor BrowserSightDemoChannel: BrowserLiveChannel {
         case .opening:
             feed.yield(.sight(BrowserSight(phase: .opening, site: BrowserSightDemo.site, waited: 9, slowAfter: 8)))
         case .unanswered:
-            feed.yield(.sight(BrowserSight(phase: .unanswered, site: BrowserSightDemo.site, waited: 30, attempt: 2)))
+            feed.yield(.sight(BrowserSight(phase: .unanswered, site: BrowserSightDemo.site, waited: 30, attempt: 2, url: BrowserSightDemo.address)))
         case .refused:
-            feed.yield(.sight(BrowserSight(phase: .refused, site: BrowserSightDemo.site, shape: .phone)))
+            feed.yield(.sight(BrowserSight(phase: .refused, site: BrowserSightDemo.site, shape: .phone, url: BrowserSightDemo.address)))
             show()
         case .working:
             feed.yield(.sight(BrowserSight(phase: .shown, site: BrowserSightDemo.site, shape: .phone)))
