@@ -119,6 +119,24 @@ export const OWED_MORE = templatePrompt({
   segments: [text("（另有 "), slot("count"), text(" 条没列在这里）")],
 });
 
+export const OWED_STATE_AGREED = fixedPrompt({
+  id: "owed.board.state.agreed",
+  purpose: "欠着的事里用户已经在卡片上同意、只等那样本事回来的那一条后面加的说明",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "（用户已经同意，那样本事一回来系统就叫你接着办；不再问用户，也不说正在办）",
+});
+
+export const OWED_STATE_RESUMED = fixedPrompt({
+  id: "owed.board.state.resumed",
+  purpose: "欠着的事里用户早就同意、那样本事回来后正在接着办的那一条后面加的说明",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "（用户早就同意，正在接着办；办成标 done，这条路也走不通就标 outdated 并写明原因）",
+});
+
 export const OWED_ABILITY_EVENT = templatePrompt({
   id: "inbox.owed-ability",
   purpose: "多了没见过的本事、而且还有欠着的事时，送进主对话的正文：多了什么、欠着什么、怎么问",

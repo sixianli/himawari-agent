@@ -66,3 +66,5 @@
 "abilities.allowedBySystem" = "システムで許可したこと";
 "handOver.signIn" = "アカウントとパスワードを入力";
 "handOver.loginNotSaved" = "ページには入力しましたが、金庫には保存できませんでした。";
+"macChrome.always" = "このサイトは今後も Mac を使う";
+"macChrome.openMyself" = "自分でサイトを開く";

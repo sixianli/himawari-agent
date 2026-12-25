@@ -101,7 +101,8 @@ beforeAll(async () => {
     reopenAfterMs: 20_000,
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
-    leftHandOvers: { waiting: async () => [] },
+    macWaits: { again: async () => undefined },
+    leftHandOvers: { waiting: async () => [], waitingForMac: async () => [] },
     publicKeepMs: 30 * 86_400_000,
     runFinished: async () => false,
     acceptsImages: () => false,
@@ -153,6 +154,10 @@ const hooks = {
   },
   authorizeSites: async () => undefined,
   useSignIn: async () => undefined,
+  standsOnMac: async () => false,
+  waitForMac: async (): Promise<never> => {
+    throw new Error("BROWSER_WAIT_FOR_MAC_NOT_EXPECTED");
+  },
   leaveForOwner: async (): Promise<never> => {
     throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");
   },

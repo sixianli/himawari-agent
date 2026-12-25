@@ -61,6 +61,10 @@ import {
 } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { ProductionInboxUnhandledBoard } from "../../apps/agent-service/src/production-inbox-unhandled-board.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
+import {
+  MacChromeCards,
+  type WaitingForMac,
+} from "../../apps/agent-service/src/production-mac-chrome-cards.ts";
 import { ProductionMailRead } from "../../apps/agent-service/src/production-mail-read.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import {
@@ -132,6 +136,7 @@ describe("outside events in the main conversation", () => {
       readonly modelOutage?: boolean;
       readonly makeWay?: boolean;
       readonly handedBack?: (runId: string, approvalId: string) => Promise<void>;
+      readonly macBack?: (runId: string, approvalId: string) => Promise<void>;
     } = {},
   ) {
     const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-inbox-main-"));
@@ -246,6 +251,7 @@ describe("outside events in the main conversation", () => {
       ledger,
       externalContent,
       ...(options.handedBack ? { handedBack: options.handedBack } : {}),
+      ...(options.macBack ? { macBack: options.macBack } : {}),
       registry,
       searchTexts,
       payloads,
@@ -1711,6 +1717,116 @@ describe("outside events in the main conversation", () => {
     await handled;
   });
 
+  const away = (id: string, answer: Record<string, unknown>, threadId: string) =>
+    ({
+      id,
+      requestedAt: START,
+      display: {
+        macChrome: {
+          state: "away",
+          site: "sora-air.example",
+          url: "https://www.sora-air.example/flights",
+          task: "查 1 月 3 日东京到札幌的票，不订",
+        },
+      },
+      intentSnapshot: { threadId },
+      ...answer,
+    }) as never;
+
+  async function macCards(f: Awaited<ReturnType<typeof fixture>>, approvals: readonly never[]) {
+    const waited: WaitingForMac[] = [];
+    const cards = new MacChromeCards({
+      store: {
+        getApproval: async (id) =>
+          (approvals as readonly { readonly id: string }[]).find((one) => one.id === id) as never,
+      },
+      waits: {
+        wait: async (waiting) => {
+          waited.push(waiting);
+          return { resumed: false };
+        },
+      },
+    });
+    cards.registerSource(f.inbox.sources);
+    cards.attach(f.inbox, {
+      mainThread: { read: async () => f.mainThread.ensure() },
+      openSubthread: async () => false,
+    });
+    return { cards, waited };
+  }
+
+  async function told(f: Awaited<ReturnType<typeof fixture>>, answer: string) {
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    const message = f.query<{ content_ref: string }>(
+      "SELECT content_ref FROM thread_messages WHERE run_id = ? AND role <> 'agent'",
+      runId,
+    )[0];
+    const text = await f.text(message?.content_ref ?? "");
+    await f.finish(runId, answer);
+    expect(await handled).toMatchObject({ status: "done", result: "handled" });
+    expect(
+      f.query("SELECT internal FROM thread_messages WHERE run_id = ? AND role = 'agent'", runId),
+    ).toEqual([{ internal: 0 }]);
+    return { runId, text };
+  }
+
+  it.each([
+    ["waits for the Mac", { status: "approved" }, "Mac 一连上就会叫你接着办", 1],
+    [
+      "opens the site themselves",
+      { status: "denied", ownerOpens: true },
+      "App 已经替用户打开了网页",
+      0,
+    ],
+    ["drops it", { status: "denied" }, "这件事不办了", 0],
+  ])(
+    "[ADR-0381] the owner answers a card left while the Mac was away: %s",
+    async (_case, answer, said, waits) => {
+      const f = await fixture();
+      const approval = away("approval:away", answer, await f.mainThread.ensure());
+      const { cards, waited } = await macCards(f, [approval]);
+      expect(await cards.answered(approval)).toBe(true);
+      expect(waited).toHaveLength(waits);
+      const { text } = await told(f, "好。");
+      expect(text).toContain(said);
+      expect(text).toContain("https://www.sora-air.example/flights");
+      expect(text).toContain("你最后写的回答会直接显示给用户");
+    },
+  );
+
+  it("[ADR-0381] the Mac comes back: the turn that goes on may use the site without another card", async () => {
+    const back: string[][] = [];
+    const f = await fixture({
+      macBack: async (...one) => {
+        back.push(one);
+      },
+    });
+    const approval = away("approval:away", { status: "approved" }, await f.mainThread.ensure());
+    const { cards } = await macCards(f, [approval]);
+    expect(await cards.back({ approvalId: "approval:away", item: "owed:1", times: 1 })).toBe(true);
+    const { runId, text } = await told(f, "查到 3 班。");
+    expect(back).toEqual([[runId, "approval:away"]]);
+    expect(text).toContain("用户的 Mac 连上了");
+    expect(text).toContain("owed:1");
+    expect(text).toContain("https://www.sora-air.example/flights");
+  });
+
+  it("[reverse] [ADR-0381] an unanswered or refused card never brings the work back", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const { cards } = await macCards(f, [
+      away("approval:pending", { status: "pending" }, main),
+      away("approval:no", { status: "denied" }, main),
+    ]);
+    for (const approvalId of ["approval:pending", "approval:no", "approval:none"])
+      expect(await cards.back({ approvalId, item: "owed:1", times: 1 })).toBe(false);
+    expect(await cards.answered({ id: "approval:other", status: "approved" } as never)).toBe(false);
+    expect(f.query("SELECT id FROM inbox_events")).toEqual([]);
+  });
+
   it("names outside events by their kind, so the origin list does not grow with every event", () => {
     const origin = (sourceId: string) =>
       externalEventOrigin({ sourceType: "external_event", sourceId } as never);
@@ -2565,6 +2681,153 @@ describe("outside events in the main conversation", () => {
       owedCall("update", "call-back", { item, status: "owed", owner_message: back }),
     );
     expect(await f.owed.tick()).toBe(1);
+  });
+
+  const agreedCard = async (f: Awaited<ReturnType<typeof fixture>>, status = "approved") => {
+    const said = await ownerSays(f, "flights", "查 1 月 3 日东京到札幌的票");
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle
+        .prepare(
+          `INSERT INTO approval_requests (id, owner_id, agent_id, run_id, revision, status, risk,
+             intent_ref, semantic_snapshot_hash, requested_at, decided_at)
+           SELECT 'approval:away', owner_id, agent_id, run_id, 1, ?, 'low', content_ref, 'hash',
+             committed_at, committed_at FROM thread_messages WHERE id = ?`,
+        )
+        .run(status, said);
+    } finally {
+      handle.close();
+    }
+    return said;
+  };
+  const agreedWait = {
+    approvalId: "approval:away",
+    ability: "app:notion",
+    what: "查 1 月 3 日东京到札幌的票",
+    missing: "Mac 连上",
+    progress: "网站不让云端浏览器进",
+  };
+  const later = (f: Awaited<ReturnType<typeof fixture>>, ms: number) => {
+    f.clock.value = new Date(Date.parse(f.clock.value) + ms).toISOString();
+  };
+
+  it("[ADR-0381] what the owner agreed to on a card starts by itself once the ability is back, and never asks again", async () => {
+    const f = await fixture();
+    const main = await f.mainThread.ensure();
+    const said = await agreedCard(f);
+    const started: { approvalId: string; item: string; times: number }[] = [];
+    f.owed.attachResume(async (back) => {
+      started.push(back);
+      return true;
+    });
+    expect(await f.owed.keep(agreedWait)).toEqual({ resumed: false });
+    expect(await f.owed.keep(agreedWait)).toEqual({ resumed: false });
+    const [{ id: item } = { id: "" }] = f.query<{ id: string }>("SELECT id FROM owed_things");
+    expect(f.query("SELECT message_id FROM owed_requests")).toEqual([{ message_id: said }]);
+    expect(await f.owed.board(main)).toContain("不再问用户，也不说正在办");
+    expect(await f.owed.tick()).toBe(0);
+    expect(started).toEqual([]);
+    connectNotion(f);
+    expect(await f.owed.tick()).toBe(1);
+    expect(started).toEqual([{ approvalId: "approval:away", item, times: 1 }]);
+    expect(statusOf(f, item)).toBe("doing");
+    expect(await f.owed.board(main)).toContain("用户早就同意，正在接着办");
+    expect(await f.owed.tick()).toBe(0);
+    expect(f.query("SELECT 1 FROM inbox_events")).toEqual([]);
+    await f.owed.again("approval:away");
+    expect(statusOf(f, item)).toBe("owed");
+    expect(await f.owed.tick()).toBe(0);
+    later(f, 60_000 * 2);
+    expect(await f.owed.tick()).toBe(1);
+    expect(started.at(-1)).toEqual({ approvalId: "approval:away", item, times: 3 });
+    await f.owed.run(owedCall("update", "call-done", { item, status: "done" }));
+    await f.owed.again("approval:away");
+    later(f, 24 * 60 * 60_000);
+    expect(await f.owed.tick()).toBe(0);
+    expect(statusOf(f, item)).toBe("done");
+  });
+
+  it("[ADR-0381] an ability that is already back starts the thing in the same step", async () => {
+    const f = await fixture();
+    await agreedCard(f);
+    connectNotion(f);
+    const started: string[] = [];
+    f.owed.attachResume(async ({ approvalId }) => {
+      started.push(approvalId);
+      return true;
+    });
+    expect(await f.owed.keep(agreedWait)).toEqual({ resumed: true });
+    expect(await f.owed.keep(agreedWait)).toEqual({ resumed: false });
+    expect(started).toEqual(["approval:away"]);
+  });
+
+  it("REVERSE: [ADR-0381] no yes, a dropped thing, a card that is gone, or Himawari putting it back starts nothing", async () => {
+    const f = await fixture();
+    await agreedCard(f, "denied");
+    let known = true;
+    let started = 0;
+    f.owed.attachResume(async () => {
+      started += 1;
+      return known;
+    });
+    await expect(f.owed.keep(agreedWait)).rejects.toMatchObject({ code: "OWED_NOT_AGREED" });
+    expect(f.query("SELECT 1 FROM owed_things")).toEqual([]);
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle.prepare("UPDATE approval_requests SET status = 'approved'").run();
+    } finally {
+      handle.close();
+    }
+    await f.owed.keep(agreedWait);
+    const [{ id: item } = { id: "" }] = f.query<{ id: string }>("SELECT id FROM owed_things");
+    const drop = await ownerSays(f, "drop-flights", "那张票不查了");
+    await f.owed.run(
+      owedCall("update", "call-drop", { item, status: "dropped", owner_message: drop }),
+    );
+    connectNotion(f);
+    expect(await f.owed.tick()).toBe(0);
+    expect(started).toBe(0);
+    const back = await ownerSays(f, "back-flights", "还是查一下");
+    await f.owed.run(
+      owedCall("update", "call-back", { item, status: "owed", owner_message: back }),
+    );
+    later(f, 24 * 60 * 60_000);
+    await f.owed.tick();
+    expect(started).toBe(0);
+    known = false;
+    const other = openQualifiedDatabase(f.file);
+    try {
+      other
+        .prepare(
+          `INSERT INTO approval_requests (id, owner_id, agent_id, run_id, revision, status, risk,
+             intent_ref, semantic_snapshot_hash, requested_at, decided_at)
+           SELECT 'approval:gone', owner_id, agent_id, run_id, revision, status, risk, intent_ref,
+             semantic_snapshot_hash, requested_at, decided_at FROM approval_requests`,
+        )
+        .run();
+    } finally {
+      other.close();
+    }
+    expect(await f.owed.keep({ ...agreedWait, approvalId: "approval:gone" })).toEqual({
+      resumed: false,
+    });
+    expect(started).toBe(1);
+    expect(f.query<{ status: string }>("SELECT status FROM owed_things ORDER BY status")).toEqual([
+      { status: "outdated" },
+      { status: "owed" },
+    ]);
+  });
+
+  it("REVERSE: [ADR-0381] a thing already agreed to is never offered to the owner as a question", async () => {
+    const f = await fixture();
+    await agreedCard(f);
+    f.owed.attachResume(async () => true);
+    await f.owed.keep(agreedWait);
+    const [{ id: item } = { id: "" }] = f.query<{ id: string }>("SELECT id FROM owed_things");
+    connectNotion(f);
+    await expect(
+      offerOwed(f, "run:owner-flights", [{ label: "查票", owed: { item, because: "app:notion" } }]),
+    ).rejects.toMatchObject({ code: "OWED_NOT_WAITING" });
   });
 
   it("REVERSE: [ADR-0377] an app that drops and reconnects, or a tool whose description changes, is not a new ability", async () => {

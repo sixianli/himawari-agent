@@ -66,3 +66,5 @@
 "abilities.allowedBySystem" = "Allowed in Settings";
 "handOver.signIn" = "Type account and password";
 "handOver.loginNotSaved" = "The account was filled into the page but not saved to the vault.";
+"macChrome.always" = "Always use my Mac for this site";
+"macChrome.openMyself" = "I’ll open the site myself";

@@ -588,6 +588,17 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let macChromeRunId = "run:own:demo-mac-chrome"
+
+    public static func macChrome(away: Bool) -> DemoChatState {
+        let start = todayAt(18, 2)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", runId: macChromeRunId, at: start)],
+            runs: [away ? .done(macChromeRunId, for: "m1") : .waiting(macChromeRunId, for: "m1")],
+            texts: ["text:m1": "查 12 月 29 日东京到大阪的航班"]
+        )
+    }
+
     static let longTripLines = 40
 
     public static func longTrip() -> DemoChatState {

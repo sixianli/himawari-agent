@@ -26,6 +26,7 @@ import {
 import {
   TOOL_BROWSER,
   TOOL_BROWSER_ACTION,
+  TOOL_BROWSER_BECAUSE,
   TOOL_BROWSER_CARD,
   TOOL_BROWSER_ENTRIES,
   TOOL_BROWSER_FIELDS,
@@ -53,7 +54,12 @@ import {
   TOOL_RESULT_BROWSER_LEFT_FOR_OWNER,
   TOOL_RESULT_BROWSER_MAC_CHROME_GONE,
   TOOL_RESULT_BROWSER_MAC_CHROME_OUTDATED,
+  TOOL_RESULT_BROWSER_MAC_DECLINED,
+  TOOL_RESULT_BROWSER_MAC_LEFT,
+  TOOL_RESULT_BROWSER_MAC_NO_WAY_BACK,
+  TOOL_RESULT_BROWSER_MAC_OPENED,
   TOOL_RESULT_BROWSER_MAC_SIGN_IN,
+  TOOL_RESULT_BROWSER_MAC_STILL_WAITING,
   TOOL_RESULT_BROWSER_MAC_STOPPED,
   TOOL_RESULT_BROWSER_NO_PAGE,
   TOOL_RESULT_BROWSER_NOT_ON_PHONE,
@@ -115,6 +121,17 @@ import {
   MacChromeError,
   type MacChromeStatus,
 } from "./production-mac-chrome.js";
+import {
+  isMacChromeAsk,
+  MAC_CHROME_BECAUSE,
+  MAC_TASK_CHARACTERS,
+  type MacChromeAsk,
+  type MacChromeBecause,
+  type MacChromeWaits,
+  macAwayDisplay,
+  macChromeDisplay,
+  macChromeTitle,
+} from "./production-mac-chrome-cards.js";
 import { THREAD_ARTIFACT_COPY_LIMIT_BYTES } from "./production-thread-artifacts.js";
 import type { ReplacedCard } from "./production-waiting-cards.js";
 
@@ -135,6 +152,18 @@ export function browserSignInAsk({ site, onMac }: BrowserSignIn) {
     step: `${onMac ? MAC_SIGN_IN_STEP : BROWSER_SIGN_IN_STEP}:${site}`,
     targets: [{ type: onMac ? MAC_CHROME_SITE_TARGET : BROWSER_SITE_TARGET, ref: site }],
   };
+}
+
+function macSiteOf(host: string): string {
+  return host.replace(/^www\./u, "");
+}
+
+function withinSite(host: string, site: string): boolean {
+  return host === site || host.endsWith(`.${site}`);
+}
+
+function addTo(sites: Map<string, Set<string>>, runId: string, site: string): void {
+  sites.set(runId, (sites.get(runId) ?? new Set()).add(site));
 }
 
 const MODEL_ACTIONS = [
@@ -158,7 +187,7 @@ const IGNORED_ARGUMENTS: readonly string[] = ["browser", "hosts"];
 const ON_MAC = "mac";
 const HAND_OVER_BROWSER = "public";
 const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freeze({
-  open: ["action", "url", "show", "where"],
+  open: ["action", "url", "show", "where", "because", "purpose"],
   read: ["action", "offset", "show"],
   click: ["action", "ref", "file"],
   type: ["action", "ref", "text", "submit"],
@@ -200,6 +229,8 @@ const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]
 const CLICK_NEEDS_APPROVAL = "BROWSER_CLICK_NEEDS_APPROVAL";
 const OWNER_IN_CONTROL = "BROWSER_USER_IN_CONTROL";
 const SIGNED_IN_SITE = "BROWSER_SIGNED_IN_SITE";
+const SITE_NOT_ALLOWED = "BROWSER_SITE_NOT_ALLOWED";
+const MAC_CHROME_GONE = "BROWSER_MAC_CHROME_GONE";
 const ELEMENT_CHARACTERS = 200;
 const LAST_PAGES_LIMIT = 64;
 const DETAIL_CHARACTERS = 1_500;
@@ -362,6 +393,11 @@ export interface BrowserToolHooks {
     signIn: BrowserSignIn,
     display: () => Promise<ApprovalDisplayInput>,
     parameters: Readonly<Record<string, unknown>>,
+  ) => Promise<"declined" | undefined>;
+  readonly standsOnMac: (site: string) => Promise<boolean>;
+  readonly waitForMac: (
+    site: string,
+    display: () => Promise<ApprovalDisplayInput>,
   ) => Promise<void>;
   readonly approveCard: (
     site: string,
@@ -408,7 +444,7 @@ export interface ProductionBrowserToolsOptions {
   readonly reopenAfterMs: number;
   readonly giveUpAfterMs: number;
   readonly maxDownloadBytes: number;
-  readonly leftHandOvers: Pick<LeftHandOvers, "waiting">;
+  readonly leftHandOvers: Pick<LeftHandOvers, "waiting" | "waitingForMac">;
   readonly publicKeepMs: number;
   readonly acceptsImages: (modelRef: string) => boolean | Promise<boolean>;
   readonly now: () => number;
@@ -418,6 +454,7 @@ export interface ProductionBrowserToolsOptions {
   readonly memory?: BrowserMemory;
   readonly vault?: BrowserVault;
   readonly macChrome?: Pick<MacChromeBridge, "connected" | "exec" | "release">;
+  readonly macWaits: Pick<MacChromeWaits, "again">;
   readonly onTrouble?: (trouble: BrowserTrouble) => void;
   readonly submissionCheck?: BrowserSubmissionCheck;
   readonly replaceWaitingCard?: (replaced: ReplacedCard) => Promise<unknown>;
@@ -464,6 +501,11 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
           },
           url: { type: "string", description: TOOL_BROWSER_URL.text },
           where: { type: "string", enum: [ON_MAC], description: TOOL_BROWSER_WHERE.text },
+          because: {
+            type: "string",
+            enum: [...MAC_CHROME_BECAUSE],
+            description: TOOL_BROWSER_BECAUSE.text,
+          },
           ref: { type: "string", description: TOOL_BROWSER_REF.text },
           text: { type: "string", description: TOOL_BROWSER_TEXT.text },
           submit: { type: "boolean", description: TOOL_BROWSER_SUBMIT.text },
@@ -558,12 +600,6 @@ const SIGNED_IN_BODIES: Readonly<Record<BrowserLocale, string>> = Object.freeze(
   "zh-CN": "Himawari 会看到你账号里的内容。花钱、提交、发给别人之前还会再问你。",
   en: "Himawari will see what is in your account. It still asks before paying, submitting or sending.",
   ja: "アカウントの内容が Himawari に見えます。支払い・送信・提出の前には改めて確認します。",
-});
-
-const MAC_TITLES: Readonly<Record<BrowserLocale, (sites: string) => string>> = Object.freeze({
-  "zh-CN": (sites: string) => `在你 Mac 的 Chrome 里访问 ${sites}`,
-  en: (sites: string) => `Use Chrome on your Mac for ${sites}`,
-  ja: (sites: string) => `Mac の Chrome で ${sites} を使う`,
 });
 
 const BODIES: Readonly<Record<ModelAction, Readonly<Record<BrowserLocale, string>>>> =
@@ -898,12 +934,17 @@ interface MacTab {
   readonly task: string;
   readonly run: string;
   readonly usedAt: number;
+  readonly ask: MacChromeAsk;
 }
 
 function isMacTab(stored: unknown): stored is MacTab {
   if (typeof stored !== "object" || stored === null) return false;
-  const { session, task, run, usedAt } = stored as Partial<Record<keyof MacTab, unknown>>;
-  return [session, task, run].every((id) => typeof id === "string") && typeof usedAt === "number";
+  const { session, task, run, usedAt, ask } = stored as Partial<Record<keyof MacTab, unknown>>;
+  return (
+    [session, task, run].every((id) => typeof id === "string") &&
+    typeof usedAt === "number" &&
+    isMacChromeAsk(ask)
+  );
 }
 
 export class ProductionBrowserTools {
@@ -917,6 +958,9 @@ export class ProductionBrowserTools {
   readonly #mayUse = new Map<string, Set<string>>();
   readonly #mayUseOnMac = new Map<string, Set<string>>();
   readonly #handedBack = new Map<string, string>();
+  readonly #macBack = new Map<string, { readonly approvalId: string; readonly site: string }>();
+  readonly #movedToMac = new Map<string, Set<string>>();
+  readonly #macDeclined = new Map<string, Set<string>>();
   readonly #landed = new Set<string>();
   readonly #signedInAt = new Map<string, string>();
   readonly #memory: BrowserMemory;
@@ -1011,7 +1055,9 @@ export class ProductionBrowserTools {
 
   run(invocation: RuntimeToolInvocation, hooks: BrowserToolHooks): Promise<BrowserToolResult> {
     return this.#stopping.run(hooks.signal, () =>
-      this.#run(invocation, hooks).catch((error: unknown) => {
+      this.#run(invocation, hooks).catch(async (error: unknown) => {
+        if (error instanceof BrowserToolError && error.code === MAC_CHROME_GONE)
+          throw await this.#macGone(invocation.runId, error);
         if (
           !(error instanceof BrowserToolError) ||
           error.code !== OWNER_IN_CONTROL ||
@@ -1072,11 +1118,14 @@ export class ProductionBrowserTools {
     if (!deadline || !Number.isFinite(Date.parse(deadline))) throw invalid("deadline");
     const request = this.#request(action, args);
     await this.restore();
+    const macAsk = action === "open" ? await this.#macAskOf(invocation, hooks) : undefined;
     const turn = await this.turnOf(invocation, action === "open");
     const { session } = turn;
-    const onMac = this.#wantsMac(session, action, args["where"]);
+    const onMac = action === "open" ? macAsk !== undefined : this.#onMac.has(session);
     await hooks.markPlace(onMac ? OWNER_MAC_PLACE : OWN_COMPUTER_PLACE);
-    await this.#settleTab(turn, onMac);
+    if (macAsk && this.#waitsForMac(invocation.runId))
+      return this.#leaveForMac(invocation, session, macAsk, hooks);
+    await this.#settleTab(turn, onMac, macAsk);
     if (onMac) this.#macRuns.add(invocation.runId);
     if (onMac && (action === "hand_over" || VAULT_ACTIONS.includes(action)))
       return {
@@ -1148,8 +1197,7 @@ export class ProductionBrowserTools {
   }
 
   #allow(runId: string, site: string, onMac = false): void {
-    const granted = onMac ? this.#mayUseOnMac : this.#mayUse;
-    granted.set(runId, (granted.get(runId) ?? new Set()).add(site));
+    addTo(onMac ? this.#mayUseOnMac : this.#mayUse, runId, site);
   }
 
   #arrive(session: string, response: ProgramResponse): void {
@@ -1165,17 +1213,84 @@ export class ProductionBrowserTools {
     return !onMac && action !== "open" && left === session;
   }
 
+  #waitsForMac(runId: string): boolean {
+    return !this.#macBack.has(runId) && !this.#macConnected();
+  }
+
+  async #macAskOf(
+    { runId, arguments: args }: RuntimeToolInvocation,
+    hooks: BrowserToolHooks,
+  ): Promise<MacChromeAsk | undefined> {
+    const { url, where, because, purpose } = args;
+    if (where !== undefined && where !== ON_MAC) throw invalid("where");
+    const target = siteOf(url);
+    if (!target) throw invalid("url");
+    const site = macSiteOf(target.host);
+    const among = (sites: Map<string, Set<string>>) =>
+      [...(sites.get(runId) ?? [])].some((one) => withinSite(site, one));
+    if (among(this.#macDeclined))
+      throw new BrowserToolError("BROWSER_MAC_DECLINED", TOOL_RESULT_BROWSER_MAC_DECLINED.text);
+    if (where === ON_MAC) {
+      if (!(MAC_CHROME_BECAUSE as readonly unknown[]).includes(because)) throw invalid("because");
+      if (
+        typeof purpose !== "string" ||
+        purpose.trim().length === 0 ||
+        [...purpose].length > MAC_TASK_CHARACTERS
+      )
+        throw invalid("purpose");
+      if (because === "refused") addTo(this.#movedToMac, runId, site);
+      return {
+        site,
+        url: url as string,
+        task: purpose.trim(),
+        because: because as MacChromeBecause,
+      };
+    }
+    if (among(this.#movedToMac))
+      throw new BrowserToolError(
+        "BROWSER_MAC_NO_WAY_BACK",
+        TOOL_RESULT_BROWSER_MAC_NO_WAY_BACK.text,
+      );
+    if (!this.#macConnected() || !(await hooks.standsOnMac(site))) return undefined;
+    return { site, url: url as string, task: url as string, because: "refused" };
+  }
+
+  async #leaveForMac(
+    invocation: RuntimeToolInvocation,
+    session: string,
+    ask: MacChromeAsk,
+    hooks: BrowserToolHooks,
+  ): Promise<BrowserToolResult> {
+    await this.#moveToCloud(session);
+    const threadId = invocation.context?.threadId;
+    const waiting = threadId ? await this.#options.leftHandOvers.waitingForMac(threadId) : [];
+    if (!waiting.includes(ask.site))
+      await hooks.waitForMac(ask.site, async () => macAwayDisplay(await this.#locale(), ask));
+    return {
+      value: { outcome: "left", site: ask.site, note: TOOL_RESULT_BROWSER_MAC_LEFT.text },
+    };
+  }
+
+  async #macGone(runId: string, gone: BrowserToolError): Promise<BrowserToolError> {
+    const back = this.#macBack.get(runId);
+    if (!back) return gone;
+    await this.#options.macWaits.again(back.approvalId);
+    return new BrowserToolError(MAC_CHROME_GONE, TOOL_RESULT_BROWSER_MAC_STILL_WAITING.text);
+  }
+
   async #useSignIn(step: ReportedStep, site: string): Promise<void> {
     const { invocation, onMac, hooks, session } = step;
     const { runId, arguments: args } = invocation;
-    if (this.#allowed(runId, onMac).includes(site)) return;
+    if (this.#mayEnter(runId, site, onMac)) return;
     const url = args["url"] ?? this.#lastPages.get(session)?.page.url;
-    await hooks.useSignIn(
+    const ask = onMac ? this.#onMac.get(session)?.ask : undefined;
+    const answer = await hooks.useSignIn(
       { site, onMac },
       async () => {
         const locale = await this.#locale();
+        if (ask) return macChromeDisplay(locale, { ...ask, site });
         return {
-          displayTitle: (onMac ? MAC_TITLES : SIGNED_IN_TITLES)[locale](site),
+          displayTitle: SIGNED_IN_TITLES[locale](site),
           bodyPreview: SIGNED_IN_BODIES[locale],
           origin: null,
         };
@@ -1185,7 +1300,21 @@ export class ProductionBrowserTools {
         ...(typeof url === "string" ? { page: url } : {}),
       },
     );
+    if (answer === "declined") {
+      addTo(this.#macDeclined, runId, site);
+      await this.#moveToCloud(session);
+      throw new BrowserToolError("BROWSER_MAC_DECLINED", TOOL_RESULT_BROWSER_MAC_DECLINED.text);
+    }
     this.#allow(runId, site, onMac);
+  }
+
+  #mayEnter(runId: string, site: string, onMac: boolean): boolean {
+    const allowed = this.#allowed(runId, onMac);
+    return onMac ? allowed.some((one) => withinSite(site, one)) : allowed.includes(site);
+  }
+
+  #macHosts(runId: string): readonly string[] {
+    return [...new Set(this.#allowed(runId, true).flatMap((site) => [site, `www.${site}`]))];
   }
 
   async #act(step: ReportedStep, request: Record<string, unknown>): Promise<ProgramResponse> {
@@ -1201,7 +1330,10 @@ export class ProductionBrowserTools {
           mayUse,
           ...limits,
           ...(onMac
-            ? { timeoutMs: limits.giveUpAfterMs, allowedHosts: mayUse }
+            ? {
+                timeoutMs: limits.giveUpAfterMs,
+                allowedHosts: this.#macHosts(invocation.runId),
+              }
             : { keepMs: this.#options.publicKeepMs }),
           maxDownloadBytes: this.#options.maxDownloadBytes,
           stepImageQuality: this.#options.stepImageQuality,
@@ -1212,13 +1344,25 @@ export class ProductionBrowserTools {
     };
     if (onMac) {
       const site = siteOf(request["url"])?.host ?? this.#sites.get(session);
-      if (site) await this.#useSignIn(step, site);
+      if (site) await this.#useSignIn(step, macSiteOf(site));
     }
     for (;;) {
       let response: ProgramResponse;
       try {
         response = await send(this.#landed.has(key) ? { action: "read" } : request);
       } catch (error) {
+        const refusedHost =
+          onMac && error instanceof BrowserToolError && error.code === SITE_NOT_ALLOWED
+            ? error.detail
+            : undefined;
+        if (
+          refusedHost !== undefined &&
+          !this.#macHosts(invocation.runId).includes(refusedHost) &&
+          this.#mayEnter(invocation.runId, refusedHost, onMac)
+        ) {
+          this.#allow(invocation.runId, refusedHost, onMac);
+          continue;
+        }
         if (
           !(error instanceof BrowserToolError) ||
           error.code !== SIGNED_IN_SITE ||
@@ -1359,7 +1503,12 @@ export class ProductionBrowserTools {
       ...textOf(response),
       ...(files.length > 0 ? { files } : {}),
       blockedHosts: response.blockedHosts ?? [],
-      ...noteOf(response, notes),
+      ...noteOf(
+        response,
+        onMac && action === "open" && this.#onMac.get(session)?.ask.because === "refused"
+          ? [...notes, TOOL_RESULT_BROWSER_MAC_OPENED.text]
+          : notes,
+      ),
       ...(onMac ? { where: OWNER_MAC_PLACE } : {}),
     };
     const shown = response.stepImage
@@ -2056,20 +2205,20 @@ export class ProductionBrowserTools {
     return this.#sites.get(session) ?? null;
   }
 
-  #wantsMac(session: string, action: ModelAction, where: unknown): boolean {
-    if (where !== undefined && where !== ON_MAC) throw invalid("where");
-    return action === "open" ? where === ON_MAC : this.#onMac.has(session);
-  }
-
-  async #settleTab({ session, task, run }: BrowserTabTurn, onMac: boolean): Promise<void> {
-    if (!onMac) await this.#moveToCloud(session);
-    else if (!this.#macConnected()) await this.#leaveMac(session);
-    else if (this.#onMac.get(session)?.run !== run) {
-      if (!this.#onMac.has(session)) this.#forgetPage(session);
-      this.#onMac.delete(session);
-      this.#onMac.set(session, { session, task, run, usedAt: this.#options.now() });
-      await this.#rememberMacTabs();
-    }
+  async #settleTab(
+    { session, task, run }: BrowserTabTurn,
+    onMac: boolean,
+    macAsk: MacChromeAsk | undefined,
+  ): Promise<void> {
+    const before = this.#onMac.get(session);
+    const ask = macAsk ?? before?.ask;
+    if (!onMac || !ask) return this.#moveToCloud(session);
+    if (!this.#macConnected()) return this.#leaveMac(session);
+    if (before?.run === run && !macAsk) return;
+    if (!before) this.#forgetPage(session);
+    this.#onMac.delete(session);
+    this.#onMac.set(session, { session, task, run, usedAt: this.#options.now(), ask });
+    await this.#rememberMacTabs();
   }
 
   #macConnected(): boolean {
@@ -2096,7 +2245,7 @@ export class ProductionBrowserTools {
 
   async #leaveMac(session: string): Promise<never> {
     await this.#moveToCloud(session);
-    throw new BrowserToolError("BROWSER_MAC_CHROME_GONE", TOOL_RESULT_BROWSER_MAC_CHROME_GONE.text);
+    throw new BrowserToolError(MAC_CHROME_GONE, TOOL_RESULT_BROWSER_MAC_CHROME_GONE.text);
   }
 
   onMac(session: string): boolean {
@@ -2112,10 +2261,18 @@ export class ProductionBrowserTools {
     if (session !== null) this.#handedBack.set(runId, session);
   }
 
+  macBack(runId: string, back: { readonly approvalId: string; readonly site: string }): void {
+    this.#macBack.set(runId, back);
+    this.#allow(runId, back.site, true);
+  }
+
   settled(runId: string, status: "completed" | "failed" | "cancelled"): void {
     this.#cards.settled(runId);
     this.#mayUse.delete(runId);
     this.#mayUseOnMac.delete(runId);
+    this.#macBack.delete(runId);
+    this.#movedToMac.delete(runId);
+    this.#macDeclined.delete(runId);
     this.#handedBack.delete(runId);
     for (const key of this.#landed) if (key.startsWith(`${runId}:`)) this.#landed.delete(key);
     if (!this.#macRuns.delete(runId)) return;
@@ -2134,7 +2291,9 @@ export class ProductionBrowserTools {
       const body = (upload ? UPLOAD_BODY : BODIES[action])[locale];
       const about = upload?.name ?? element;
       return {
-        displayTitle: (onMac ? MAC_TITLES : TITLES)[locale](sites.join("、")),
+        displayTitle: onMac
+          ? macChromeTitle(locale, sites.map(macSiteOf).join("、"))
+          : TITLES[locale](sites.join("、")),
         bodyPreview: about ? `${body}${locale === "en" ? ": " : "："}${about}` : body,
         origin: null,
       };
@@ -2261,7 +2420,7 @@ export class ProductionBrowserTools {
         "BROWSER_MAC_CHROME_OUTDATED",
         TOOL_RESULT_BROWSER_MAC_CHROME_OUTDATED.text,
       );
-    if (code === "BROWSER_SITE_NOT_ALLOWED")
+    if (code === SITE_NOT_ALLOWED)
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED.text, detail, state);
     if (code === "BROWSER_NAVIGATION_FAILED")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_SITE_NOT_OPENED.text, detail, state);
@@ -2298,6 +2457,7 @@ export function createConfiguredBrowserTools(
     | "screen"
     | "vault"
     | "macChrome"
+    | "macWaits"
     | "onTrouble"
     | "submissionCheck"
     | "replaceWaitingCard"

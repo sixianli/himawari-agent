@@ -1356,6 +1356,7 @@ export class SqliteDurableAdapters {
     return Object.freeze<OwedStorePort>({
       syncAbilities: (input) => this.context.write("owed.syncAbilities", input),
       record: (input) => this.context.write("owed.record", input),
+      keep: (input) => this.context.write("owed.keep", input),
       change: (input) => this.context.write("owed.change", input),
       undo: (input) => this.context.write("owed.undo", input),
       readChange: (input) => this.context.read("owed.readChange", input),

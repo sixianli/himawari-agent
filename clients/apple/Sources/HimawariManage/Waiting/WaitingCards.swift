@@ -7,6 +7,23 @@ struct ConsentChoice {
     let action: () -> Void
 }
 
+struct ConsentFrame<Heading: View, Extra: View, Answers: View>: View {
+    let notice: String?
+    @ViewBuilder let heading: Heading
+    @ViewBuilder let extra: Extra
+    @ViewBuilder let answers: Answers
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            heading
+            extra
+            if let notice { FailureNote(notice) }
+            answers
+        }
+        .himawariCard(padding: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18))
+    }
+}
+
 struct ConsentCard<Heading: View, Extra: View>: View {
     let busy: Bool
     let notice: String?
@@ -16,10 +33,11 @@ struct ConsentCard<Heading: View, Extra: View>: View {
     @ViewBuilder let extra: Extra
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        ConsentFrame(notice: notice) {
             heading
+        } extra: {
             extra
-            if let notice { FailureNote(notice) }
+        } answers: {
             ButtonPair {
                 Button(confirm.label, action: confirm.action).prominentButton()
             } other: {
@@ -27,7 +45,6 @@ struct ConsentCard<Heading: View, Extra: View>: View {
             }
             .disabled(busy)
         }
-        .himawariCard(padding: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18))
     }
 }
 
