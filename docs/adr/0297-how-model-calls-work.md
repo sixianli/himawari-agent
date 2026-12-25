@@ -25,6 +25,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
   - [念出来的声音](#speech)
   - [限流时重试](#retry)
   - [记下每次请求的缓存命中](#cache)
+- [实现对照](#implementation-map)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
 
@@ -37,6 +38,16 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 <a id="decision"></a>
 
 ## 决定
+
+七条决定的编号和要点如下，细节在下面对应的小节：
+
+1. **请求经 Magpie 发出，用 Andy 已付费套餐里的模型。** 协议用 Pi 的接口，不另写。
+2. **不通过按 token 付费的渠道调用 Claude、OpenAI 或同价位模型。** 花钱的评测先定上限。
+3. **花费只记账，不设上限。**
+4. **结果不确定的调用不重发，也不挡住同一轮里别的调用。**
+5. **唯一的出口负责遮盖密码和密钥。**
+6. **念出来的声音经 Magpie 合成，带密码或密钥的句子不出机器。**
+7. **限流时只重发字节相同的请求；每次请求都记下缓存命中。**
 
 <a id="routes"></a>
 
@@ -63,7 +74,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - 配置里没有 `budgets` 段，出现就以 `UNKNOWN_FIELD` 拒绝启动；准入不因费用拒绝任何调用。
 - 预算账本（`model_budget_accounts`、`model_budget_allocations` 和调用身份）照旧记每次调用的预估、实际花费和 `reserved → started → settled | unknown | released` 状态，用作用量统计和防重复发送的门禁。
 - Magpie 不返回账单字段，所以自己用单价乘以 token 数记账。单价取实际回答的那个型号的：型号看响应头 `x-magpie-model`，价格看 Magpie 的模型目录；选的是路由组也一样，和 [OpenRouter 的做法](https://openrouter.ai/docs/guides/routing/model-fallbacks)相同。响应头没说是谁答的，或目录里没有这个型号，才按所选模型的配置价记，后一种另写一条诊断 `model-price.answer_not_listed`；连配置价也没有就拒绝。结算后，调用身份里的单价就是这次用的单价。套餐内的实际花费是 0。
-- 对话模型返回 402（额度用完）时记为 `PI_MODEL_QUOTA_EXCEEDED`，网页说明是额度用完、不是网络问题。
+- 对话模型返回 402（额度用完）时记为 `PI_MODEL_QUOTA_EXCEEDED`，App 说明是额度用完、不是网络问题。
 
 <a id="unknown"></a>
 
@@ -89,7 +100,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 - 手机要把她的回答念出来时，一句一句调用签名接口 `POST /api/device/v1/speech`（请求体只有 `{"text"}`）。服务端经 Magpie 的原样转发入口 `/v1/magpie/native/{服务方}/…` 调阿里云百炼国际站的 `qwen3-tts-flash`（HTTP 流式，SSE 即服务器一段段推送的事件流），把收到的 PCM 音频（未压缩的原始采样）原样流给手机。不用 WebSocket 版实时接口，因为 Magpie 的原样转发只转 HTTP。
 - 模型、声音、语言、首包等待上限和每句字数上限都写在配置的 `speech` 一节，由 `strict-configuration.ts` 严格校验，并经上线包的 `TARGET_SPEECH_JSON` 写入生产；不写这一节就不开这项功能，接口回 `503 SPEECH_UNAVAILABLE`。
-- 这条出口不经 `ModelEgress`：发出前用 `redactForExternalText` 检查，只要检出任何敏感内容就整句拒绝（`422 SPEECH_SENSITIVE_TEXT`），由手机用系统声音在本机念，原文不出机器。`npm run check:egress-redaction` 只允许 `speech-synthesis.ts` 发这种请求，且必须带这道检查。
+- 这条出口不经 `ModelEgress`：发出前用 `redactForExternalText` 检查，只要检出密码或密钥就整句拒绝（`422 SPEECH_SENSITIVE_TEXT`），由手机用系统声音在本机念，原文不出机器。`npm run check:egress-redaction` 只允许 `speech-synthesis.ts` 发这种请求，且必须带这道检查。
 - 首包超过配置的上限回 `504`，服务方拒绝回 `502`；手机遇到任何错误都改用本机声音念这一句。每句的字数、首包毫秒数、流式时长和字节数写进 `speech.synthesized` 日志。
 
 <a id="retry"></a>
@@ -108,6 +119,20 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 - 每次正常请求结束后在 `model_usage_observations` 记一行：输入、输出、缓存读、缓存写 token，加用途、来源、服务方、模型和时间。服务方没上报缓存字段时记 `cache_reported = 0`，和“命中 0”分开。
 - 命中率 = 已上报且输入不少于 1024 token 的请求的缓存读取之和 ÷ 输入之和，样本少于 5 条不出数。记录在预算结算之后写，失败只写诊断，不影响回答。报告用 `scripts/operations/cache-hit-report.mjs`。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「accepts a Magpie primary on a loopback address」；`apps/agent-service/test/production-magpie-models.unit.test.ts`「[ADR-0339-D1] sends a model Magpie lists with the Messages endpoint on Pi's Anthropic API, and the rest on Chat Completions」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「sends one routing key for every run of a thread, whichever entry point started the run」 | |
+| 2 | 已做 | `npm run check:expensive-models`；`test/tooling/answer-eval-history.test.mjs`「refuses a live round until a spending cap is confirmed」 | |
+| 3 | 已做 | `test/integration/sqlite-model-budget-operations.test.ts`「never caps Run allocations by cost and keeps an overrun account usable」 | |
+| 4 | 已做 | `test/integration/sqlite-model-budget-operations.test.ts`「keeps an uncertain model call from being sent again while other calls in the same run go on」；`test/integration/sqlite-model-budget-operations.test.ts`「keeps an unknown external result reservation for reconciliation」 | |
+| 5 | 已做 | `packages/application/test/model-egress.unit.test.ts`「masks message text, tool results and every string inside tool-call arguments」；`packages/application/test/model-egress.unit.test.ts`「refuses a body sent to an unknown path」；`packages/application/test/model-egress.unit.test.ts`「never restores a machine secret」；`npm run check:egress-redaction` | |
+| 6 | 已做 | `test/integration/device-speech.test.ts`「streams the voice's PCM audio and sends the configured model, voice and language through Magpie」；`test/integration/device-speech.test.ts`「keeps a password on the phone: the sentence is refused before anything leaves」；`test/integration/device-speech.test.ts`「answers within the first-audio limit when the voice stays silent, so the phone can speak instead」 | |
+| 7 | 已做 | `packages/application/test/model-egress.unit.test.ts`「[RETRY-429] resends the same bytes and reports once when the identical request is sent again」；`packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「records one chat usage observation after durable settlement」 | |
 
 <a id="rejected"></a>
 

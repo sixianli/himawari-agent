@@ -39,6 +39,11 @@
     "changedIn": "提示词改版 PR④",
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
+  "authorization.signed-in-site-question": {
+    "sha256": "3b3e1dc91cf960246e53e2508408de90a95c8ea3224423a2aed2c7190833bfa9",
+    "changedIn": "ADR 0392",
+    "reason": "判断用户有没有点名这个登录着的网站；第一次考试把名字相像的别家网站当成了点名，写明只看网址结尾的主域名，问网站本身的事也不算点名"
+  },
   "authorization.submission-plain-question": {
     "sha256": "f4b5a71b91c05ec224f4eb2d14141c4434524a0568114646b79275695e1102be",
     "changedIn": "ADR 0383",
@@ -675,24 +680,24 @@
     "reason": "新增“试着撤回”送进主对话的事件正文"
   },
   "inbox.browser-hand-over-cleared": {
-    "sha256": "ad631366c3fd52c5c0a51cf8a02b0442d3477930ba5587a088302d7f3fbaea18",
-    "changedIn": "ADR 0381",
-    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+    "sha256": "bc9ace3e9c4982b71b1e77c5d9cf8a5d75db9e3056a11917a57e728e90af250a",
+    "changedIn": "ADR 0392",
+    "reason": "只有一个云端浏览器，接手的事件里不再写浏览器参数"
   },
   "inbox.browser-hand-over-declined": {
-    "sha256": "54c8bfb8562eb2b8f98984bfb049d92b8727db8990d50cb61e034f22dd7e9481",
-    "changedIn": "ADR 0381",
-    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+    "sha256": "da60b20f296a13bb0fe07e88434f3b118b7c165660fea199c43b5f7340531d5c",
+    "changedIn": "ADR 0392",
+    "reason": "只有一个云端浏览器，接手的事件里不再写浏览器参数"
   },
   "inbox.browser-hand-over-not-cleared": {
-    "sha256": "fc3605fab692133088edf85a94a59b2af072251dd5837c3632ba29f91efe1e23",
-    "changedIn": "ADR 0381",
-    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+    "sha256": "ae2800e791b90b5ae4987119f539e4f1086b84580c6aa89b3e532e69be5d6d98",
+    "changedIn": "ADR 0392",
+    "reason": "只有一个云端浏览器，接手的事件里不再写浏览器参数"
   },
   "inbox.browser-handed-back": {
-    "sha256": "d14b170de147803e06ef3c0477a08b95bdcbb30cff22b6ec1978d4edb36232db",
-    "changedIn": "ADR 0381",
-    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+    "sha256": "c7980d94ce3c923466cc4815d8348b830d510e5e0b4365eb308c908b24ee5097",
+    "changedIn": "ADR 0392",
+    "reason": "只有一个云端浏览器，接手的事件里不再写浏览器参数"
   },
   "inbox.device-late-read": {
     "sha256": "3407a1df4efaec31490d78f63d7aeeab593c343f30206acfd2c090d68e031ec0",
@@ -774,6 +779,11 @@
     "changedIn": "ADR 0377",
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
+  "inbox.owed-lookback": {
+    "sha256": "064393eb19427955db9681b805ab120301c3ea2a76d093c3ebed223387c27631",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾只在话里写了已经补记，其实没记：看完要用 owed_review_done 交代，系统核对过才算；没交就在同一轮叫回来真的做"
+  },
   "inbox.own-mail.from-stranger": {
     "sha256": "a23eeb99eedbb8f8acaf5252abc5a75ef5cef12ba13a3b3cffa6cf47ec8a5324",
     "changedIn": "ADR 0382",
@@ -810,9 +820,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "inbox.review-due.owed": {
-    "sha256": "310880d3c2aa71a5941e8fc97cfa75a5e8183c4a31d78a3d64d21d7b9ecd2ab7",
-    "changedIn": "ADR 0377",
-    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+    "sha256": "c3f71c05b13f7192bd11879c6730ea05909d39c3fb1d6606325a6a988838c42f",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾只在话里写了已经补记，其实没记：看完要用 owed_review_done 交代，系统核对过才算；没交就在同一轮叫回来真的做"
   },
   "inbox.review-due.owed.backfill": {
     "sha256": "258030778b93d5ececf9f2839e3a558aa8acc9c0de84ecfe5714d643cefbdc84",
@@ -1363,6 +1373,16 @@
     "sha256": "acc6ea386e5e1983687cf205ec5f9818f49dab4a7e32ec2e92562c6c0ea7b4f2",
     "changedIn": "ADR 0377",
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "owed.review.unsettled": {
+    "sha256": "02e2a738a5aaf91ca7aee7f925efb48e7281f318c6b05c1b37eabeea668e8d80",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾只在话里写了已经补记，其实没记：看完要用 owed_review_done 交代，系统核对过才算；没交就在同一轮叫回来真的做"
+  },
+  "owed.review.unsettled.none": {
+    "sha256": "af24d7ff22120e4f6fa4e4870439a1eb073490e3e0368b9fb6fa4e87558cdc2e",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾只在话里写了已经补记，其实没记：看完要用 owed_review_done 交代，系统核对过才算；没交就在同一轮叫回来真的做"
   },
   "perception.data-notice": {
     "sha256": "bf12b6d7efc199dfd7b6481b6485c1959f770d082c3bc438fad82f74dbebf836",
@@ -2330,9 +2350,9 @@
     "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
   },
   "tool-result.browser-mac-chrome-gone": {
-    "sha256": "9df212f9c806bb181f393326e2d5535f925f3856c46b3e6b17d3e7d951fb85d8",
-    "changedIn": "work-step6",
-    "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
+    "sha256": "0e0972ac60ec1456b7b97bc00ce1dfa1f7b44c27418c600a203cbbdf6c1a7a5c",
+    "changedIn": "ADR 0392",
+    "reason": "只剩一个浏览器：去掉选哪个浏览器和逐个放行网站的参数，写明登录着的网站点名就直接用、没点名系统会问一次；进不去时用 where 改在 Mac 的 Chrome 里开"
   },
   "tool-result.browser-mac-chrome-outdated": {
     "sha256": "4742b22806cb6b88c665a6b885d4cfa986efa263a296a887fb9aea7761c101db",
@@ -2395,9 +2415,9 @@
     "reason": "新增浏览器工具的定义和结果文字"
   },
   "tool-result.browser-site-not-allowed": {
-    "sha256": "3575a65531ad797dabca0762bd2e73aa1b67e2fecaa1675b93abf08ffac0ee09",
-    "changedIn": "ADR 0350",
-    "reason": "公开浏览器改成按后果问：用户明说的输入和点按钮直接做，能打开所有公网网站；碰到人机验证直接请用户接手"
+    "sha256": "e6dcfb44a913ccd0917a802ead1f9d86ead3cb85ff81649f99d62f97f862ebbe",
+    "changedIn": "ADR 0392",
+    "reason": "只剩一个浏览器：去掉选哪个浏览器和逐个放行网站的参数，写明登录着的网站点名就直接用、没点名系统会问一次；进不去时用 where 改在 Mac 的 Chrome 里开"
   },
   "tool-result.browser-site-not-opened": {
     "sha256": "ceba3a025baa72f47324323c566fdb9fee50447b48f23bd3ca1f2ebd3cd28e32",
@@ -2750,9 +2770,9 @@
     "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
   },
   "tools.browser": {
-    "sha256": "490b12eceb412a566d15cd45d322b95f8e0a4da224f4ca4af409de86577145bc",
-    "changedIn": "ADR 0381、ADR 0392",
-    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车；用户一碰网页 Himawari 就停手，交还后接着办"
+    "sha256": "233234b40521bc95ffe7103cc94f86d5dd417d581c5d752c9662d527f7bb2557",
+    "changedIn": "ADR 0392",
+    "reason": "只剩一个浏览器：去掉选哪个浏览器和逐个放行网站的参数，写明登录着的网站点名就直接用、没点名系统会问一次；进不去时用 where 改在 Mac 的 Chrome 里开"
   },
   "tools.browser.action": {
     "sha256": "e99f335f2b7799960418267e06c2d1ae84c84b4d18eced32b23701481597dc04",
@@ -2760,9 +2780,9 @@
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tools.browser.card": {
-    "sha256": "ad80ad6453e8cf88f2b86952e14431bb4bbe4d566fd7da86e89a9c39b0c29e91",
-    "changedIn": "ADR 0381",
-    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+    "sha256": "94ac56c5d04918ca968100bd85c00538371be5badd1c86cba280b439aa8e8ee9",
+    "changedIn": "ADR 0392",
+    "reason": "只剩一个浏览器：去掉选哪个浏览器和逐个放行网站的参数，写明登录着的网站点名就直接用、没点名系统会问一次；进不去时用 where 改在 Mac 的 Chrome 里开"
   },
   "tools.browser.entries": {
     "sha256": "39e181948f60439599f9c4b5e357a4ee1d1e90981b6d381e424f977cf406393d",
@@ -2779,11 +2799,6 @@
     "changedIn": "事故 I-261220-qou7",
     "reason": "事故 I-261220-qou7：网页要选文件时能把电脑里的文件交给它"
   },
-  "tools.browser.hosts": {
-    "sha256": "402c5b8083493f854fec1160341489c424cb36d883509cd8521de094170c7976",
-    "changedIn": "ADR 0350",
-    "reason": "公开浏览器改成按后果问：用户明说的输入和点按钮直接做，能打开所有公网网站；碰到人机验证直接请用户接手"
-  },
   "tools.browser.item": {
     "sha256": "0a9fa9b9242b059e46d705f9b844c4535b78a3f235748e6f69d43a60c4bf8d8a",
     "changedIn": "ADR 0288",
@@ -2798,11 +2813,6 @@
     "sha256": "2bdf7c8fc2f4ac889594aeb93fa1e36ec2314b9ab8c6e4e6c4c8c76cac8bfd6a",
     "changedIn": "事故 I-261220-qou7",
     "reason": "事故 I-261220-qou7：长网页只给前两万字、后面读不到；现在 read 用 offset 接着读，和 web_fetch 的写法一样"
-  },
-  "tools.browser.profile": {
-    "sha256": "2e580cf453cf81ad5d69a18bf0bc8f6410b3794c6b0e24dee954bcae187c3c82",
-    "changedIn": "ADR 0381",
-    "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
   },
   "tools.browser.purpose": {
     "sha256": "049bd7057669d8d2ff8b576ee826ec28fb0b93120fc4b5d1cea24e49586fb88a",
@@ -2820,9 +2830,9 @@
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tools.browser.show": {
-    "sha256": "69c592c9a8e19e47d26890eb3662fab1f0c492f03ec57a7a6ff7b47eac61c37b",
-    "changedIn": "ADR 0392",
-    "reason": "ADR 0392 决定 2、3：说“打开”就让网页占满用户的屏幕；用户一碰网页 Himawari 就停手，交还后从当前网页接着办"
+    "sha256": "6c50b0eccbe808c516dd3b54b5b06969f7a259952cca38d622ee525f24fbdeb9",
+    "changedIn": "PR 1783",
+    "reason": "换成 DeepSeek 后，说“用浏览器打开某网站，告诉我某事”时会把网页占满用户屏幕（10 次里 2 次，补一句后还有 1 次）：把填不填改成看用户这句话要的是网页还是答案"
   },
   "tools.browser.submit": {
     "sha256": "4483fe952475bec8f97854e774f79f2afba4cd3bf54b5401527291a059f1040b",
@@ -2838,6 +2848,11 @@
     "sha256": "b38deaf33509804d822ba74e561e96b773b08ce38e3c75a178c6e49eb2e5bd4e",
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
+  },
+  "tools.browser.where": {
+    "sha256": "ab5e46c520a43894bedda8f4e8b50b3336b98edccd4f06ebdd3734838b213c75",
+    "changedIn": "ADR 0392",
+    "reason": "只剩一个浏览器：去掉选哪个浏览器和逐个放行网站的参数，写明登录着的网站点名就直接用、没点名系统会问一次；进不去时用 where 改在 Mac 的 Chrome 里开"
   },
   "tools.builtin.bash": {
     "sha256": "e1c490299a52e9f2034e4de25f98fffbf7cc0c96ef5dc432c0efd454cd800d44",
@@ -3028,6 +3043,11 @@
     "sha256": "4328c1b3135bf1e5bc0f4ec3aad560f937982f6037fcd6e3afcc37e771b5c6d7",
     "changedIn": "ADR 0377",
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "tools.owed-review-done": {
+    "sha256": "1c6670155709e94aa6ada5368ae9b78e247e6cfab482c136464f66a5f5580fc8",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾只在话里写了已经补记，其实没记：看完要用 owed_review_done 交代，系统核对过才算；没交就在同一轮叫回来真的做"
   },
   "tools.owed-update": {
     "sha256": "69bab51eed7b695717d2ac5deb08c49e953a3f4c20ecd6410a5699845582cc6a",
@@ -3470,9 +3490,9 @@
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "tools.result.owed.rejected": {
-    "sha256": "f684a8612da38dbfe54dec3396b0f4d1c5f7de0cc203fa96a9477019a1b8ac46",
-    "changedIn": "ADR 0377",
-    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+    "sha256": "cb8c24d158eee5cdf5bd4570ed6eb1070ca07b20e5db823ebcb28da7564ff381",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾只在话里写了已经补记，其实没记：看完要用 owed_review_done 交代，系统核对过才算；没交就在同一轮叫回来真的做"
   },
   "tools.result.owner-tell-first": {
     "sha256": "a3f1edcffae736c343024c3176b4d69f1e183144380976460bbaa731676d84df",

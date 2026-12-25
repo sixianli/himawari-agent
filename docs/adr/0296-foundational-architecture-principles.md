@@ -23,6 +23,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
   - [记忆、模型和注意力](#memory-models-attention)
   - [记录和服务边界](#trace-boundaries)
   - [语言和仓库](#language-repo)
+- [实现对照](#implementation-map)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
 
@@ -58,8 +59,8 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 7. **授权在模型之外（0004）。** 每个行动执行前由确定性的授权组件判为 `ALLOW`、`ASK` 或 `DENY`；模型只能提出行动和理由，不能批准自己、改生效策略，也不能把没有界面的 `ASK` 自动升级为允许。批准形成范围明确、可过期、可撤销、可审计的授权。
 8. **能力统一登记，扩权要主人批准（0008）。** 所有可执行或外部能力登记在产品的能力注册表里，记来源、固定版本、完整性、权限、网络和文件范围、凭据需求、隔离方式和批准记录；安装、首次授权、来源变化、权限扩大和新增可执行代码都要主人批准。Pi 扩展、MCP、普通 API 只是不同的适配器，不是权限边界。
-9. **自我改进和生效的信任根分开（0009）。** Agent 可以分析、写候选补丁、在隔离环境测试，但候选版本要主人批准才能进入正式运行。身份认证、授权策略、密钥管理、审计记录、系统级约束和升级机制是 Agent 无权自己改或绕过的信任根。
-10. **一个主 Agent 加受限的工作单元（0006）。** 主人只看到一个持续存在的主 Agent；它可以为具体任务委派临时的工作单元，工作单元只拿任务需要的上下文、工具、时间、费用和数据，不默认有自己的长期记忆，不能自己扩权，外部行动仍走统一授权。
+9. **信任根 Agent 改不了（0009）。** 身份认证、授权策略、密钥管理、审计记录、系统级约束和升级机制是 Agent 无权自己改或绕过的信任根。让 Agent 自己写补丁改进自己的那部分暂不做，代码已在 PR 621 删掉；以后要做另写 ADR。
+10. **一个主 Agent 加子任务树（0006）。** 主人只看到一个持续存在的主 Agent；它可以为具体任务开子任务，子任务还能再往下开，层数和整棵树的费用由程序限制（[ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md)）。子任务不能自己扩权，外部行动仍走统一授权。
 
 <a id="memory-models-attention"></a>
 
@@ -67,7 +68,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 11. **长期记忆经产品自己的记忆端口（0005）。** 端口表达写入、检索、纠正、删除、来源和上下文选择，不暴露供应商的对象；所有触发源走同一个上下文形成流程，注入了什么、来自哪里都进记录。现在端口背后是自研的记忆引擎（[ADR 0075](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0075-self-built-memory-engine.md)）。
 12. **模型按策略路由（0007）。** 一个主要推理模型负责主 Agent 的判断和最终回答；受限子任务可以由产品的路由策略选别的模型。候选要经系统批准；故障降级不能悄悄降低隐私等级或扩大数据发送范围；每次选择和调用都进记录。
-13. **注意力由一处统一决定（0014）。** 权威服务把结果分成 `SILENT`、`INBOX`、`DIGEST`、`NOTIFY`、`INTERRUPT`；Agent 可以提出相关性、紧急度和把握，最终级别由确定性的注意力策略结合授权、安静时间、设备状态、重复程度和频率决定。立即打断只用于主人明确授权的高优先级情况。她主动说的话推不推，后来由 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定 4、6 改成交给主对话判断，程序只按主人定的安静时段规则延后，这部分以 ADR 0285 为准。
+13. **要不要打扰主人只由主对话一处决定（0014）。** 说不说、推不推、推多急由主对话里的模型判断，程序只按主人定的安静时段延后，见 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定 4、6。原来由程序分成 `SILENT` 到 `INTERRUPT` 五档的做法不再用。
 
 <a id="trace-boundaries"></a>
 
@@ -82,6 +83,30 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 16. **服务用 TypeScript 和 Node.js（0016）。** 只用可以直接擦除的 TypeScript 语法；Node 版本跟随 Pi 的要求和生产实际版本。原生客户端用各自合适的技术，经网关接入。
 17. **仓库是 TypeScript 工作区单仓（0017）。** 领域契约、应用服务、基础设施适配器和可部署入口各是一个工作区包；逻辑服务是否单独部署，不由它在不在同一仓库决定。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `npm run check:boundaries` | |
+| 2 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「does not call the model when native history cannot be persisted」 | |
+| 3 | 已做 | `packages/application/test/agent-thread-gateway-service.unit.test.ts`「rejects cross-owner scope before dispatch」；`test/integration/subthreads.test.ts`「[ADR-0320] the App's stop command reaches the same stop routine through the thread gateway」 | |
+| 4 | 已做 | `packages/domain/test/authority-lease.unit.test.ts`「rejects a simultaneous second lease for the same Agent」 | |
+| 5 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0285] schedules a daily task in its own subthread and wakes it once per due time」 | |
+| 6 | 已做 | `packages/persistence-sqlite/test/migration-engine.contract.test.ts`「creates the complete normalized schema with qualified pragmas and catalog coverage」；`packages/persistence-sqlite/test/migration-engine.contract.test.ts`「rejects corrupted ledger rows, unknown newer schema and an old writer」；`test/integration/sqlite-product-state.test.ts`「runs synchronous driver work outside the service event loop and serializes writers」 | |
+| 7 | 已做 | `test/integration/authorization-capability-governance.test.ts`「orders active/health/scope and deterministic DENY before Grant or bounded READ ALLOW」；`test/integration/authorization-capability-governance.test.ts`「does not turn a recorded approval into policy authority after the grant is revoked」 | |
+| 8 | 已做 | `test/integration/authorization-capability-governance.test.ts`「requires explicit approval for scope expansion or new executable code and rejection preserves the active version」；`test/integration/authorization-capability-governance.test.ts`「makes the Worker revalidate active Grant, scope and current authority fence before invocation」 | |
+| 9 | 已做 | `test/integration/vault-canary.test.ts`「[vault-canary] a stored value never shows up outside the release」；`test/integration/tool-action-registry.test.ts`「[ADR-0285] treats an external-event run as external content before any tool reads anything: its reminder goes ahead with the event as source, a rule change asks」 | |
+| 10 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0320] lets a subthread open one below it, recording its parent, root, layer and the layers allowed then」；`test/integration/subthreads.test.ts`「[ADR-0320] counts what lower subthreads spend against the task's one budget and pauses the whole task when it is reached」 | |
+| 11 | 已做 | `test/integration/context-formation.test.ts`「selects relevant permitted memories with provenance and traces each formation phase」 | |
+| 12 | 已做 | `test/integration/thread-gateway-control-center.test.ts`「rejects uninstalled model selection and cancellation outside the selected Thread」；`packages/runtime-pi/test/configured-model-binding.compat.test.ts`「[R2-L5] binds one primary DeepSeek model without a fallback or ambient key」；`test/integration/thread-run-lifecycle.test.ts`「persists selected model and depth at admission across repository reopen」 | |
+| 13 | 已做 | `test/integration/push-channels.test.ts`「[ADR-0285] rings her words on the iPhone at the urgency she chose, and leaves words without one at the plain level」；`test/integration/inbox-main-thread.test.ts`「[ADR-0285] wakes her for a due reminder, once, and lets her leave it in the main conversation without pushing」 | |
+| 14 | 已做 | `test/integration/session-trace.test.ts`「records ordered model, tool, and approval payload references with causal relationships」；`test/integration/session-trace.test.ts`「redacts structured secrets, headers, URLs, errors, and nested tool results before protection」；`test/integration/session-trace.test.ts`「keeps partial deletion incomplete until payload, search, cache, and archive all verify」 | |
+| 15 | 已做 | `npm run check:boundaries` | |
+| 16 | 已做 | `npm run check:boundaries`；`test/tooling/type-stripping-hook.test.mjs`「type stripping does not depend on Node's WebAssembly type stripper」 | |
+| 17 | 已做 | `npm run check:boundaries` | |
 
 <a id="rejected"></a>
 

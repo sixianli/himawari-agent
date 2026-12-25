@@ -24,6 +24,7 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -79,6 +80,19 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 4. **第三块是一个写明后果的按钮。** 按钮文字由撤回登记表里每种动作自带（删除这个提醒、恢复这条记忆、改回原来的样子、停掉这个任务……），服务端下发，App 不写死。会删掉东西的用系统红，加回东西的用正文色；点了直接做，不弹确认框；做完按钮消失，第一块原地变成撤回后的样子。撤不回或撤回失败，按钮换成一行灰字说清为什么、还能怎么办（沿用现有说明）。
 5. **清单的行跟着改。** 行标题是“建了提醒：内容”，第二行是时间和现状（“12/20 09:00 提醒你”“已删除”），不再用状态颜色。
 6. **同时删掉的旧东西。** 详情页的状态字和 `DoneActionTone`、导航栏用整句说明、“凭什么做的”和 `doneActionBasis` 的五句话、`BUILT_IN_RULE_NOTES` 里只给这一页用的说明（批量页若还用则保留）。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays」 | |
+| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/DoneActionsTests.swift`「readsTheThingItselfWhereItCameFromAndWhatTheButtonDoesFromTheServer」；`test/integration/action-undo.test.ts`「[I-261216-fy47] each memory entry in the list says which memory it was, what it said before a change, what the owner asked, and adds no grant line when only a built-in rule let it through」 | |
+| 3 | 已做 | `test/integration/action-undo.test.ts`「[ADR-0356] the why a tool call carries is kept out of the tool's own arguments and is offered only on tools that land in the list of what Himawari did」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays」 | |
+| 4 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testDoneActionsOfferNoUndoWhereNoneExistsAndTryingHandsItToHimawari」；`clients/apple/Tests/HimawariCoreTests/DoneActionsTests.swift`「anUndoThatBrokeOffCanBeTappedAgainAndOneThatCannotGoThroughHasNoButton」 | |
+| 5 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll」 | |
+| 6 | 已做 | 不再出现「DoneActionTone、doneActionBasis、BUILT_IN_RULE_NOTES、basisNote」 | |
 
 <a id="delivery-order"></a>
 
