@@ -882,7 +882,8 @@
     "51842873681",
     "51848490640",
     "51846635956",
-    "51857669415"
+    "51857669415",
+    "51857667386"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -1248,10 +1249,61 @@
           "ui:HimawariUITests/SettingsPagesTests/testACleanCachePageHasNothingToAvoidAndOpensNoCause",
           "ui:HimawariUITests/PhotoUploadTests/testAPhotoCutOffByTheNetworkSaysItWillPickUpAndOffersNoResend"
         ],
-        "state": "running",
+        "state": "done",
         "run": "51857667386",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize",
+            "state": "failed",
+            "seconds": 1974.074
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testTappingAnywhereOnTheInputBarBringsUpTheKeyboard",
+            "state": "passed",
+            "seconds": 32.024
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testFilesThatCannotBeComparedByLineShowNoLineRows",
+            "state": "passed",
+            "seconds": 31.947
+          },
+          {
+            "unit": "ui:HimawariUITests/ApprovalsTests/testTheListSwitchesBetweenWaitingAndHandled",
+            "state": "passed",
+            "seconds": 40.417
+          },
+          {
+            "unit": "ui:HimawariUITests/PerceptionDeletionTests/testDeletingAWholeEpisodeAsksFirst",
+            "state": "passed",
+            "seconds": 30.421
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testAHeldDeletionShowsItsCardUnderThatRoundWithTheWholeFileAsRemoved",
+            "state": "passed",
+            "seconds": 20.29
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testTheWorkingRowOpensThisRoundsSteps",
+            "state": "passed",
+            "seconds": 20.453
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testFileVersionsLinkEachLaterVersionToItsChangesAndTheFirstToNothing",
+            "state": "passed",
+            "seconds": 14.112
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testACleanCachePageHasNothingToAvoidAndOpensNoCause",
+            "state": "passed",
+            "seconds": 14.511
+          },
+          {
+            "unit": "ui:HimawariUITests/PhotoUploadTests/testAPhotoCutOffByTheNetworkSaysItWillPickUpAndOffersNoResend",
+            "state": "passed",
+            "seconds": 15.571
+          }
+        ]
       },
       {
         "id": "part-2",
