@@ -165,7 +165,6 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
       ".github/workflows/release-acceptance.yml",
       "ci/policy.json",
       "scripts/platform-assumptions.json",
-      "test/fixtures/product-path-device-client.ts",
     ],
     "PR 962 改事故检查脚本": [
       ".claude/rules/incident-gates.md",
@@ -205,6 +204,10 @@ describe("iPhone 端到端测试只在改动碰得到 App 或它的后端时才�
     ];
     expect(endToEndPlan(files, workspaces)).toBe("graph");
     expect(await backendImportsChange(files)).toBe(false);
+    expect(await decideEndToEnd(files, { workspaces })).toBe(true);
+  });
+  it("[ADR-0381] 端到端后台里那台 Mac 用到的设备程序，改了照跑", async () => {
+    const files = ["test/fixtures/product-path-device-client.ts"];
     expect(await decideEndToEnd(files, { workspaces })).toBe(true);
   });
   it("按路径提到改动文件的代码，只有它本身在端到端引用链上才算", async () => {

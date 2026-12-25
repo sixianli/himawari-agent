@@ -561,6 +561,14 @@ export const governanceMessages = [
     domainExpiresAt: "2027-09-10T04:43:41.000Z",
     ownerMailboxes: [{ address: "andy@gmail.com" }],
     signature: { onBehalfOf: "Andy", line: "我是 AI，替Andy办事。" },
+    accounts: [
+      {
+        site: "salon.example",
+        address: "h0f5b7c1e9d2a@mail.example",
+        closed: false,
+        passwordKept: true,
+      },
+    ],
     generatedAt: "2026-12-22T05:00:00.000Z",
   }),
   fixture("query", "mailbox.mails.read", { direction: "sent", before: null }),
@@ -593,6 +601,10 @@ export const governanceMessages = [
   }),
   fixture("command", "mailbox.change", { action: "pause" }),
   fixture("command", "mailbox.signature.change", { onBehalfOf: null }),
+  fixture("command", "mailbox.address.change", {
+    address: "h0f5b7c1e9d2a@mail.example",
+    action: "close",
+  }),
   fixture("query", "actions.read", { threadId: null, before: null }),
   fixture("snapshot", "actions.snapshot", {
     entries: [

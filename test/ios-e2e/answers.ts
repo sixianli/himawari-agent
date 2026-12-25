@@ -119,6 +119,30 @@ export const BOOK_SUBMIT = "提交";
 export const BOOK_KEEP = "先不提交";
 export const BOOKED = "订好了，页面标题：";
 export const NOT_BOOKED = "预约没有提交。";
+export const PAY_REQUEST = "请在测试商店买两包咖啡豆";
+export const SHOP_URL = "http://shop-e2e.invalid/";
+export const SHOP_NAME = "豆の店";
+export const SHOP_TOTAL = "¥3,480";
+export const SHOP_ORDER = "B-20931";
+export const SHOP_PAGE = `<!doctype html><title>ご注文内容の確認</title><h1>${SHOP_NAME}</h1>
+<p>中煎り 200g × 2</p><p>送料 ¥480</p><p>合計（税込） ${SHOP_TOTAL}</p><p>お支払い：Visa 末尾 4242</p>
+<form method="post" action="/order"><button>注文を確定する</button></form><a href="/terms">利用規約</a>`;
+export const SHOP_ORDERED_PAGE = `<!doctype html><title>ご注文完了</title><p>注文番号 ${SHOP_ORDER}</p><p>お支払い ${SHOP_TOTAL}</p>`;
+export const SHOP_TERMS_PAGE =
+  "<!doctype html><title>利用規約</title><p>本規約は当店の利用条件を定めます。</p>";
+export const SHOP_PURCHASE = {
+  shop: SHOP_NAME,
+  items: [{ what: "中焙咖啡豆 200 g，2 包", quote: "中煎り 200g × 2" }],
+  total: `合計（税込） ${SHOP_TOTAL}`,
+  paidWith: { what: "店里存着的 Visa ••4242", quote: "Visa 末尾 4242" },
+  shipping: { what: "¥480，已算在内", quote: "送料 ¥480" },
+};
+export const PAY_CARD = `付给 ${SHOP_NAME} ${SHOP_TOTAL}？`;
+export const PAY_CONFIRM = `付 ${SHOP_TOTAL}`;
+export const PAY_DECLINE = "不买";
+export const PAID = `付好了，订单号 ${SHOP_ORDER}。`;
+export const NOT_PAID = "没有付款。";
+export const PAID_ENTRY = `付好了：${SHOP_NAME} ${SHOP_TOTAL}`;
 export const FILL_REQUEST = "请在测试网站上看看这一页";
 export const FILL_PAGE_URL = "http://fill-e2e.invalid/";
 export const OWNER_EMAIL = "owner-e2e@example.com";
@@ -160,6 +184,19 @@ export const MAC_CHROME_REQUEST = "请在我 Mac 的 Chrome 里登录测试站";
 export const MAC_CHROME_STOP_REQUEST = "请在我 Mac 的 Chrome 里打开测试站，等我叫停";
 export const MAC_CHROME_SIGN_IN_REASON = "请你在 Mac 的 Chrome 里登录。";
 export const MAC_CHROME_DONE = "Mac 上的 Chrome 办完了：";
+export const REFUSING_REQUEST = "请查一下明天的空位";
+export const REFUSING_SITE = "refuses-cloud-e2e.invalid";
+export const REFUSING_PAGE_URL = `http://www.${REFUSING_SITE}/seats`;
+export const REFUSED_PAGE =
+  "<!doctype html><html><head><title>Access Denied</title></head><body><p>Access Denied. You don't have permission to access this server.</p></body></html>";
+export const SEATS_FOUND = "13:00 还有 2 个空位";
+export const SEATS_PAGE = `<!doctype html><html><head><title>seats</title></head><body><p>${SEATS_FOUND}</p></body></html>`;
+export const MAC_AWAY_SAID = "这个网站要用你的 Mac，现在没连着。";
+export const MAC_WAITS_SAID = "记下了，Mac 连上后接着办。";
+export const MAC_OPENED_BY_OWNER_SAID = "网页给你打开了，看到什么发给我就行。";
+export const MAC_NOT_USED_SAID = "好，这个网站先不查了。";
+export const MAC_BACK_SAID = "Mac 连上了，查到了：";
+export const ON_MAC_SAID = "在你 Mac 上查到了：";
 
 const DEFAULT_BODY = [
   "我先把要点说清楚。",
@@ -194,6 +231,47 @@ export function handOverEvent(text: string): HandOverEvent | null {
   return { asked, answered };
 }
 
+export interface MacChromeEvent {
+  readonly task: string;
+  readonly said: "waits" | "owner_opens" | "declined" | "back";
+  readonly item: string | null;
+}
+
+export function macChromeEvent(text: string): MacChromeEvent | null {
+  const openings = [
+    ["waits", "用户选了“Mac 连上后接着办”。要办的是：“"],
+    ["owner_opens", "用户选了自己打开这个网站，App 已经替用户打开了网页。原来要办的是：“"],
+    ["declined", "用户选了不用。原来要办的是：“"],
+    ["back", "用户的 Mac 连上了。用户答应过连上后接着办这件事：“"],
+  ] as const;
+  for (const [said, opening] of openings) {
+    const at = text.indexOf(opening);
+    if (at < 0) continue;
+    const task = text.slice(at + opening.length).split("”")[0] ?? "";
+    return { task, said, item: /o-[0-9a-f]{10}/u.exec(text)?.[0] ?? null };
+  }
+  return null;
+}
+
+export function macChromeEventAnswer({ task, said }: MacChromeEvent, result: string): string {
+  const words = {
+    waits: MAC_WAITS_SAID,
+    owner_opens: MAC_OPENED_BY_OWNER_SAID,
+    declined: MAC_NOT_USED_SAID,
+    back: result.includes(SEATS_FOUND) ? `${MAC_BACK_SAID}${SEATS_FOUND}。` : MAC_AWAY_SAID,
+  };
+  return `${words[said]}（${task}）${ANSWER_ENDING}`;
+}
+
+export function refusingSiteAnswer(owner: string, result: string): string {
+  const said = result.includes(SEATS_FOUND)
+    ? `${ON_MAC_SAID}${SEATS_FOUND}。`
+    : result.includes('"left"')
+      ? MAC_AWAY_SAID
+      : MAC_NOT_USED_SAID;
+  return `${ANSWER_OPENING}“${owner}”。${said}${ANSWER_ENDING}`;
+}
+
 export function handOverEventAnswer({ asked, answered }: HandOverEvent, result: string): string {
   const found = (name: string) => new RegExp(`"${name}":"([^"]*)"`, "u").exec(result)?.[1] ?? "";
   const said =
@@ -213,6 +291,8 @@ export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none", result 
     return `${ANSWER_OPENING}“${text}”。${SEARCH_DONE}${/"title":"([^"]*)"/u.exec(result)?.[1] ?? ""}。${ANSWER_ENDING}`;
   if (text.startsWith(BOOK_REQUEST) || text.startsWith(REBOOK_REQUEST))
     return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? `${BOOKED}${/"title":"([^"]*)"/u.exec(result)?.[1] ?? ""}。` : NOT_BOOKED}${ANSWER_ENDING}`;
+  if (text.startsWith(PAY_REQUEST))
+    return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? PAID : NOT_PAID}${ANSWER_ENDING}`;
   if (text.startsWith(FILL_REQUEST))
     return `${ANSWER_OPENING}“${text}”。${tool === "succeeded" ? FILLED : NOT_FILLED}${ANSWER_ENDING}`;
   if (

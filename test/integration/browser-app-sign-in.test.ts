@@ -17,6 +17,7 @@ import {
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.js";
 import { ComputerOnThisMachine, freePort } from "../fixtures/browser-tool-harness.ts";
+import { NO_PAYMENT_HOOKS, NO_PURCHASES } from "../fixtures/no-purchases.js";
 import {
   SIGN_IN_SITE,
   SIGN_IN_SITE_HOST,
@@ -63,8 +64,11 @@ beforeAll(async () => {
     reopenAfterMs: 20_000,
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
+    purchases: NO_PURCHASES,
+    macWaits: { again: async () => undefined },
     leftHandOvers: {
       waiting: async (threadId) => waiting.filter((left) => left.threadId === threadId),
+      waitingForMac: async () => [],
     },
     publicKeepMs: 30 * 86_400_000,
     runFinished: async () => false,
@@ -102,11 +106,16 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
 const hooks = {
   sendOut: async () => ({ approved: false }),
   refuseSecrets: async () => undefined,
+  ...NO_PAYMENT_HOOKS,
   approveCard: async (): Promise<never> => {
     throw new Error("UNEXPECTED_CARD");
   },
   authorizeSites: async () => undefined,
   useSignIn: async () => undefined,
+  standsOnMac: async () => false,
+  waitForMac: async (): Promise<never> => {
+    throw new Error("BROWSER_WAIT_FOR_MAC_NOT_EXPECTED");
+  },
   leaveForOwner: async (handOver: ApprovalHandOver) => {
     waiting.unshift({ id: `card:${++sequence}`, threadId: THREAD, runId: RUN, handOver });
   },

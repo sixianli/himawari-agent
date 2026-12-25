@@ -319,7 +319,7 @@ describe("[IOS-4] push channels", () => {
         updatedAt: START,
       });
     };
-    const approval = (id: string, presenceRequired: boolean, handOver = false) =>
+    const approval = (id: string, presenceRequired: boolean, display?: Record<string, unknown>) =>
       approvals.push({
         id,
         ...scope,
@@ -330,16 +330,8 @@ describe("[IOS-4] push channels", () => {
         finalRisk: "high",
         semanticSnapshotHash: `hash-${id}`,
         recentAuthenticationRequired: presenceRequired,
-        ...(handOver
-          ? {
-              display: {
-                displayTitle: "需要你来一下",
-                bodyPreview: "哔哩哔哩登录要先拖滑块验证",
-                askedBecause: { kind: "no_rule_allows" },
-                origin: null,
-                handOver: { browser: "owner" },
-              },
-            }
+        ...(display
+          ? { display: { askedBecause: { kind: "no_rule_allows" }, origin: null, ...display } }
           : {}),
       } as unknown as ApprovalRequest);
     return {
@@ -828,12 +820,35 @@ describe("[IOS-4] push channels", () => {
     ).toEqual([["approve", "present", "hash-present"]]);
   });
 
+  it("[ADR-0381] tells the owner a site needs the Mac that is away, and leaves its three answers to the app", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.approval("mac-away", false, {
+      displayTitle: "这个网站要用你的 Mac，但它现在没连着",
+      bodyPreview: "sora-air.example 不让云端浏览器进。",
+      macChrome: { state: "away", site: "sora-air.example" },
+    });
+    await context.push.tick();
+    const [alert] = context.apns.ofType("alert");
+    expect(alert?.json["aps"]).toMatchObject({
+      category: "himawari.plain",
+      alert: { title: "需要你来一下", body: "这个网站要用你的 Mac，但它现在没连着" },
+    });
+    expect((alert?.json["himawari"] as { actions: unknown[] }).actions).toEqual([]);
+  });
+
   it("[ADR-0330] puts no lock-screen buttons on a request to take over the browser, so tapping it opens the app where the browser is", async () => {
     const context = await setup();
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
     context.setClock(T0);
-    context.approval("hand-over", false, true);
+    context.approval("hand-over", false, {
+      displayTitle: "需要你来一下",
+      bodyPreview: "哔哩哔哩登录要先拖滑块验证",
+      handOver: { browser: "owner" },
+    });
     context.approval("plain", false);
     await context.push.tick();
     const alerts = context.apns.ofType("alert");
@@ -854,6 +869,26 @@ describe("[IOS-4] push channels", () => {
         .all(),
     ) as { approvalId: string }[];
     expect(stored.map(({ approvalId }) => approvalId)).toEqual(["plain", "plain"]);
+  });
+
+  it("[ADR-0398] cannot say yes to a payment from the lock screen: its notification has no buttons and only opens the card", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.approval("payment", true, {
+      displayTitle: "付给 豆の店 ¥3,480？",
+      bodyPreview: "豆の店 · mame.example",
+      purchase: { site: "mame.example", total: "¥3,480" },
+    });
+    await context.push.tick();
+    const [alert] = context.apns.ofType("alert");
+    expect((alert?.json["himawari"] as { actions: unknown[] }).actions).toEqual([]);
+    expect(
+      context.sql((database) =>
+        database.prepare("SELECT action FROM notification_action_tokens").all(),
+      ),
+    ).toEqual([]);
   });
 
   it("[ADR 0370] says which request an approval alert is about, so tapping it opens that one, and nothing on other alerts", async () => {

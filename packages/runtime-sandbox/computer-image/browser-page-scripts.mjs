@@ -24,10 +24,36 @@ export function describeVaultTarget(element) {
     disabled: Boolean(element.disabled || element.readOnly),
     formOrigin,
     formIndex: form ? [...document.forms].indexOf(form) : -1,
+    maximumLength: element.maxLength > 0 ? element.maxLength : null,
   };
 }
 
-export function snapshotScript({ attribute, prefix }) {
+export function takesOneCharacter(element) {
+  return element.maxLength === 1;
+}
+
+export function hideValue(element, hidden) {
+  element.setAttribute(hidden, "");
+  if (element.maxLength !== 1) return;
+  const around = element.form ?? document;
+  for (const box of around.querySelectorAll('input[maxlength="1"]')) box.setAttribute(hidden, "");
+}
+
+export function hiddenOnPage(hidden) {
+  const boxes = [...document.querySelectorAll(`[${hidden}]`)];
+  return {
+    filled: boxes.some((box) => box.type !== "password" && Boolean(box.value)),
+    text: `${location.href}\n${document.title}\n${document.body?.innerText ?? ""}`,
+  };
+}
+
+export function hrefOf(element) {
+  const link = element.closest("a[href]");
+  const url = link ? new URL(link.href, location.href) : null;
+  return url && (url.protocol === "https:" || url.protocol === "http:") ? url.href : null;
+}
+
+export function snapshotScript({ attribute, hidden, prefix }) {
   const ROLES = new Set([
     "button",
     "link",
@@ -237,7 +263,8 @@ export function snapshotScript({ attribute, prefix }) {
           : element.isContentEditable
             ? element.innerText
             : (element.value ?? element.innerText);
-      if (type === "password") parts.push(value ? "value hidden" : "empty");
+      if (type === "password" || element.hasAttribute(hidden))
+        parts.push(value ? "value hidden" : "empty");
       else parts.push(value ? `value "${cut(tidy(value), 100)}"` : "empty");
       if (element.tagName === "SELECT") parts.push(optionsOf(element));
       if (element.tagName === "INPUT" && FORMATS[type]) parts.push(`write as ${FORMATS[type]}`);
@@ -877,4 +904,15 @@ export function pressedAfterLifting(held) {
 export function releasePickers(held) {
   for (const undo of held.undo) undo();
   return held.asked;
+}
+
+export function paymentTarget(element) {
+  const form = element.form ?? element.closest("form");
+  if (!form) return { paysTo: null };
+  const written = element.getAttribute("formaction") ?? form.getAttribute("action") ?? "";
+  try {
+    return { paysTo: new URL(written || document.URL, document.baseURI).href.split("#")[0] };
+  } catch {
+    return { paysTo: written };
+  }
 }
