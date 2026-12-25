@@ -82,6 +82,7 @@ function snapshot(overrides: Partial<CacheKeepaliveSnapshot> = {}): CacheKeepali
     sentAt: SENT,
     nextAt: "2026-12-17T00:54:00.000Z",
     rewriteCostMicros: 1_000,
+    compactAhead: false,
     request: replayed,
     ...overrides,
   };
@@ -89,6 +90,11 @@ function snapshot(overrides: Partial<CacheKeepaliveSnapshot> = {}): CacheKeepali
 
 const HISTORY = [{ role: "user", content: "明天要带伞吗" }];
 const COMPACTED = [{ role: "compactionSummary", summary: "聊过天气。" }];
+const compactedOutcome = (): IdleCompactionOutcome => ({
+  outcome: "compacted",
+  messages: COMPACTED,
+  messagesLater: (history) => [...COMPACTED, ...history.slice(HISTORY.length)],
+});
 const HEAD: RuntimeHistoryReference = {
   runId: "run-latest" as RuntimeRequest["runId"],
   segmentId: "segment-latest",
@@ -118,6 +124,8 @@ async function fixture(outcomes: CacheWarmOutcome[], idle: IdleSteps = {}) {
   const compactions: IdleCompactionInput[] = [];
   const saved: { base: RuntimeHistoryReference; messages: readonly unknown[] }[] = [];
   const observed: IdleCompactionObservation[] = [];
+  const conversation = { messages: HISTORY as readonly unknown[], reference: HEAD };
+  const beforeHistory: { wait?: () => Promise<void> } = {};
   const store = repository.cacheKeepalive();
   const create = () =>
     new ProductionCacheKeepalive({
@@ -156,7 +164,10 @@ async function fixture(outcomes: CacheWarmOutcome[], idle: IdleSteps = {}) {
         return outcome;
       },
       idleCompaction: {
-        history: async () => ({ messages: HISTORY, coveredRunIds: [], reference: HEAD }),
+        history: async () => {
+          await beforeHistory.wait?.();
+          return { ...conversation, coveredRunIds: [] };
+        },
         compact: async (input) => {
           compactions.push(input);
           return idle.compact ? idle.compact(input) : { outcome: "not_needed" };
@@ -205,9 +216,11 @@ async function fixture(outcomes: CacheWarmOutcome[], idle: IdleSteps = {}) {
     due,
     fire,
     clock,
+    beforeHistory,
     compactions,
     saved,
     observed,
+    conversation,
   };
 }
 
@@ -344,7 +357,7 @@ describe("[ADR-0387-D1] the main thread compacts while you are away", () => {
 
   it("compacts instead of the first warm-up, saves the shorter history and keeps that one warm", async () => {
     const f = await fixture([{ outcome: "warmed", costMicros: 7 }], {
-      compact: async () => ({ outcome: "compacted", messages: COMPACTED }),
+      compact: async () => compactedOutcome(),
       cache: async () => smaller(),
     });
     const keepalive = f.create();
@@ -421,7 +434,7 @@ describe("[ADR-0387-D1] the main thread compacts while you are away", () => {
     const f = await fixture([{ outcome: "stop", reason: "failed", costMicros: 1 }], {
       compact: () =>
         new Promise((resolve) => {
-          giveUp = () => resolve({ outcome: "compacted", messages: COMPACTED });
+          giveUp = () => resolve(compactedOutcome());
           started();
         }),
     });
@@ -465,7 +478,7 @@ describe("[ADR-0387-D1] the main thread compacts while you are away", () => {
         ...overrides,
       });
     const compacts: IdleSteps = {
-      compact: async () => ({ outcome: "compacted", messages: COMPACTED }),
+      compact: async () => compactedOutcome(),
       cache: async () => {
         throw new Error("paid to cache a conversation nobody can keep warm");
       },
@@ -576,7 +589,7 @@ describe("[ADR-0387-D1] the main thread compacts while you are away", () => {
 
   it("stops replaying the old conversation when the shorter one could not be cached", async () => {
     const f = await fixture([], {
-      compact: async () => ({ outcome: "compacted", messages: COMPACTED }),
+      compact: async () => compactedOutcome(),
     });
     const keepalive = f.create();
     await keepalive.start();
@@ -592,7 +605,7 @@ describe("[ADR-0387-D1] the main thread compacts while you are away", () => {
     const asked: string[] = [];
     const cached: string[] = [];
     const f = await fixture([], {
-      compact: async () => ({ outcome: "compacted", messages: COMPACTED }),
+      compact: async () => compactedOutcome(),
       cache: async () => {
         cached.push("cache");
         return smaller();
@@ -631,5 +644,185 @@ describe("[ADR-0387-D1] the main thread compacts while you are away", () => {
     f.clock.now = minutesAfter(SENT, 60);
     expect(await keepalive.historyStillCached()).toBe(false);
     await keepalive.stop();
+  });
+});
+
+describe("[ADR-0410-D3] the main thread is summarized behind the chat, which never stops for it", () => {
+  const large = (overrides: Partial<CacheKeepaliveSnapshot> = {}) =>
+    snapshot({
+      modelRef: "magpie:opencode-go/deepseek-v4.1-flash",
+      model: "opencode-go/deepseek-v4.1-flash",
+      promptTokens: 250_000,
+      compactAhead: true,
+      request: { ...replayed, keepWarm: false },
+      ...overrides,
+    });
+  const said = (content: string) => ({ role: "user", content });
+
+  async function writing(outcome: () => IdleCompactionOutcome = compactedOutcome) {
+    const summaries: { finish: () => void; signal: AbortSignal | undefined }[] = [];
+    const f = await fixture([], {
+      compact: (input) =>
+        new Promise((resolve) => {
+          input.signal?.addEventListener("abort", () => resolve({ outcome: "abandoned" }));
+          summaries.push({ finish: () => resolve(outcome()), signal: input.signal });
+        }),
+    });
+    const keepalive = f.create();
+    await keepalive.start();
+    const talk = (words: string) => {
+      const ended = keepalive.turnStarted(f.request(MAIN));
+      return async (remembered: CacheKeepaliveSnapshot | undefined) => {
+        f.conversation.messages = [...f.conversation.messages, said(words)];
+        if (remembered) await keepalive.remember(f.request(MAIN), remembered);
+        ended();
+      };
+    };
+    return { ...f, keepalive, summaries, talk };
+  }
+
+  it("starts when a round ends near the line, lets two messages through meanwhile and keeps their words after the summary", async () => {
+    const f = await writing();
+    await f.talk("第一句")(large());
+    await expect.poll(() => f.summaries.length).toBe(1);
+    expect(f.compactions).toMatchObject([{ threadId: MAIN, ahead: true, promptTokens: 250_000 }]);
+    await f.talk("写摘要时说的第一条")(large({ promptTokens: 255_000 }));
+    const second = f.talk("写摘要时说的第二条");
+    expect(f.summaries[0]?.signal?.aborted).toBe(false);
+    f.summaries[0]?.finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(f.saved).toEqual([]);
+    await second(large({ promptTokens: 260_000 }));
+    await expect.poll(() => f.saved.length).toBe(1);
+    expect(f.saved[0]?.messages).toEqual([
+      ...COMPACTED,
+      said("第一句"),
+      said("写摘要时说的第一条"),
+      said("写摘要时说的第二条"),
+    ]);
+    await expect.poll(() => f.observed).toMatchObject([{ when: "ahead", outcome: "compacted" }]);
+    expect(f.summaries).toHaveLength(1);
+    expect(await f.store.active(scope)).toEqual([]);
+    expect(f.failures).toEqual([]);
+    await f.keepalive.stop();
+  });
+
+  it("swaps at once when nobody is talking", async () => {
+    const f = await writing();
+    await f.talk("第一句")(large());
+    await expect.poll(() => f.summaries.length).toBe(1);
+    f.summaries[0]?.finish();
+    await expect.poll(() => f.saved.length).toBe(1);
+    await f.keepalive.stop();
+  });
+
+  it("does not wait for an older round that went on in the background", async () => {
+    const f = await writing();
+    const longJob = f.talk("做一件很久的事");
+    await f.talk("顺便问一句")(large());
+    await expect.poll(() => f.summaries.length).toBe(1);
+    f.summaries[0]?.finish();
+    await expect.poll(() => f.saved.length).toBe(1);
+    await longJob(undefined);
+    await f.keepalive.stop();
+  });
+
+  it("puts the same summary in again when the next round had already read the long history", async () => {
+    const f = await writing();
+    await f.talk("第一句")(large());
+    await expect.poll(() => f.summaries.length).toBe(1);
+    f.summaries[0]?.finish();
+    await expect.poll(() => f.saved.length).toBe(1);
+    await f.talk("已经带着旧对话发出去的一句")(large({ promptTokens: 256_000 }));
+    await expect.poll(() => f.saved.length).toBe(2);
+    expect(f.saved[1]?.messages.at(-1)).toEqual(said("已经带着旧对话发出去的一句"));
+    expect(f.summaries).toHaveLength(1);
+    await f.talk("换上以后的一句")(large({ promptTokens: 90_000, compactAhead: false }));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(f.saved).toHaveLength(2);
+    await f.keepalive.stop();
+  });
+
+  it("[ADR-0375-D6] a deletion throws away what was being summarized, finished or not, and starts none until it is over", async () => {
+    const f = await writing();
+    await f.talk("第一句")(large());
+    await expect.poll(() => f.summaries.length).toBe(1);
+    const first = f.keepalive.pauseCompaction();
+    expect(f.summaries[0]?.signal?.aborted).toBe(true);
+    await f.talk("删除时说的一句")(large());
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(f.summaries).toHaveLength(1);
+    first.end();
+    const next = f.talk("第二句");
+    await f.keepalive.remember(f.request(MAIN), large());
+    await expect.poll(() => f.summaries.length).toBe(2);
+    f.summaries[1]?.finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    f.keepalive.pauseCompaction().end();
+    await next(undefined);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(f.saved).toEqual([]);
+    expect(f.failures).toEqual([]);
+    await f.keepalive.stop();
+  });
+
+  it("[ADR-0375-D6] a deletion stops a finished summary on its way in, and waits until it let go", async () => {
+    const f = await writing();
+    await f.talk("第一句")(large());
+    await expect.poll(() => f.summaries.length).toBe(1);
+    let read: () => void = () => undefined;
+    let reading = false;
+    f.beforeHistory.wait = () => {
+      reading = true;
+      return new Promise<void>((resolve) => {
+        read = resolve;
+      });
+    };
+    f.summaries[0]?.finish();
+    await expect.poll(() => reading).toBe(true);
+    const pause = f.keepalive.pauseCompaction();
+    expect(pause.stillWriting([])).toBe(true);
+    read();
+    await expect.poll(() => pause.stillWriting([])).toBe(false);
+    expect(f.saved).toEqual([]);
+    pause.end();
+    await f.keepalive.stop();
+  });
+
+  it("REVERSE: writes nothing while the conversation is short of the line", async () => {
+    const f = await writing();
+    await f.talk("第一句")(large({ promptTokens: 200_000, compactAhead: false }));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(f.compactions).toEqual([]);
+    await f.keepalive.stop();
+  });
+
+  it("REVERSE: leaves the history alone when the summary fails and tries again after the next round", async () => {
+    const f = await writing(() => ({ outcome: "failed", reason: "summary_empty" }));
+    await f.talk("第一句")(large());
+    await expect.poll(() => f.summaries.length).toBe(1);
+    f.summaries[0]?.finish();
+    await expect
+      .poll(() => f.observed)
+      .toMatchObject([{ when: "ahead", outcome: "failed", reason: "summary_empty" }]);
+    expect(f.saved).toEqual([]);
+    await f.talk("第二句")(large());
+    await expect.poll(() => f.summaries.length).toBe(2);
+    await f.keepalive.stop();
+  });
+
+  it("REVERSE: throws the summary away when the history was already shortened another way", async () => {
+    const f = await writing(() => ({
+      outcome: "compacted",
+      messages: COMPACTED,
+      messagesLater: () => undefined,
+    }));
+    await f.talk("第一句")(large());
+    await expect.poll(() => f.summaries.length).toBe(1);
+    f.summaries[0]?.finish();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(f.saved).toEqual([]);
+    expect(f.failures).toEqual([]);
+    await f.keepalive.stop();
   });
 });

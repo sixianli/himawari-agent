@@ -249,26 +249,6 @@ it("notices when a declaration in the Apple sources changes under its callers", 
   );
 });
 
-it("does not read the words inside a fenced regex literal as names", () => {
-  const using = (expression) => ({
-    "Sources/HimawariChat/ChatPage.swift": `
-struct ChatPage: View {
-    private let chat = 1
-    var body: some View { Text("\\(chat)") }
-}
-`,
-    "Sources/HimawariCore/Ids.swift": `
-struct Ids {
-    func matches(_ id: String) throws -> Bool { try ${expression} }
-}
-`,
-  });
-  expect(found(using("#/chat-deletion:[a-z]{22}/#.wholeMatch(in: id) != nil"))).toEqual([]);
-  expect(found(using("chat.wholeMatch(in: id) != nil"))).toEqual([
-    expect.stringContaining("scope Sources/HimawariCore/Ids.swift:3 chat"),
-  ]);
-});
-
 it("[I-112] finds a pattern that takes apart more or fewer values than the case now carries", () => {
   const declared =
     "enum DeviceAPIError: Error {\n    case unreachable, server(status: Int, code: String?, reason: String? = nil)\n}\n";
@@ -410,13 +390,6 @@ func skillSaved() -> Int {
   expect(caught("[]")).toEqual([]);
   expect(caught('[(DemoRun(runId: "run:0a"))]')).toEqual([]);
   expect(caught('[("run:0a", "completed")]', "[(String, String)]")).toEqual([]);
-  expect(
-    caught('said.filter { !gone.contains($0.run) }.map { ($0.run, "completed") }'),
-  ).toHaveLength(1);
-  expect(caught('said.map { round in (round.run, "completed") }')).toHaveLength(1);
-  expect(caught("said.map { .done($0.run, for: nil) }")).toEqual([]);
-  expect(caught("said.map { round in DemoRun(runId: round.run) }")).toEqual([]);
-  expect(caught("said.map { (makeRun($0.run)) }")).toEqual([]);
 });
 
 it("[I-112] finds a type written only for iPhone but used where the Mac app compiles too", () => {

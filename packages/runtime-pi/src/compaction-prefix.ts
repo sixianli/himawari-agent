@@ -30,6 +30,7 @@ export function fullSummaryContext(input: {
   readonly lastRequest: Context | undefined;
   readonly since: readonly Message[];
   readonly keptMessages: number | undefined;
+  readonly measuredTokens?: number;
   readonly contextWindow: number;
   readonly maxTokens: number;
 }): Context | undefined {
@@ -41,11 +42,14 @@ export function fullSummaryContext(input: {
     COMPACTION_SUMMARY_INSTRUCTION.text,
     renderPrompt(COMPACTION_SUMMARY_KEPT_NOTE, { count: String(keptMessages) }),
   ].join("\n\n");
-  const estimated =
+  const messageTokens = (messages: readonly Message[]) =>
+    messages.reduce((total, message) => total + approximateTokens(JSON.stringify(message)), 0);
+  const requestTokens =
+    input.measuredTokens ??
     approximateTokens(lastRequest.systemPrompt ?? "") +
-    approximateTokens(JSON.stringify(lastRequest.tools ?? [])) +
-    approximateTokens(instruction) +
-    history.reduce((total, message) => total + approximateTokens(JSON.stringify(message)), 0);
+      approximateTokens(JSON.stringify(lastRequest.tools ?? [])) +
+      messageTokens(lastRequest.messages);
+  const estimated = requestTokens + approximateTokens(instruction) + messageTokens(since);
   if (estimated + COMPACTION_REQUEST_ROOM_TOKENS + input.maxTokens > input.contextWindow)
     return undefined;
   return {
@@ -75,12 +79,23 @@ export function summaryReply(
 export const COMPACTION_TRIGGER_CAP_TOKENS = 300_000;
 const PI_DEFAULT_RESERVE_TOKENS = 16_384;
 const IDLE_TO_MID_CHAT_RATIO = 1 / 2;
+const AHEAD_TO_MID_CHAT_RATIO = 4 / 5;
 const CLEARING_TO_IDLE_RATIO = 2 / 3;
 
-export function compactionTriggerTokens(contextWindow: number): number | undefined {
+export function windowFullTokens(contextWindow: number): number | undefined {
   if (!Number.isSafeInteger(contextWindow) || contextWindow <= PI_DEFAULT_RESERVE_TOKENS)
     return undefined;
-  return Math.min(COMPACTION_TRIGGER_CAP_TOKENS, contextWindow - PI_DEFAULT_RESERVE_TOKENS);
+  return contextWindow - PI_DEFAULT_RESERVE_TOKENS;
+}
+
+export function compactionTriggerTokens(contextWindow: number): number | undefined {
+  const full = windowFullTokens(contextWindow);
+  return full === undefined ? undefined : Math.min(COMPACTION_TRIGGER_CAP_TOKENS, full);
+}
+
+export function aheadCompactionTokens(contextWindow: number): number | undefined {
+  const midChat = compactionTriggerTokens(contextWindow);
+  return midChat === undefined ? undefined : Math.floor(midChat * AHEAD_TO_MID_CHAT_RATIO);
 }
 
 export function idleCompactionTokens(contextWindow: number): number | undefined {
