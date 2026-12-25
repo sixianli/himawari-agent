@@ -65,18 +65,28 @@ struct ApprovalRows: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 16) {
-                        label(row)
-                        Spacer(minLength: 0)
-                        value(row).lineLimit(1)
+                if let link = row.link {
+                    Link(destination: link) {
+                        line(row).frame(minHeight: DesignTokens.Size.minTapTarget).contentShape(Rectangle())
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        label(row)
-                        value(row).frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    .accessibilityIdentifier("approval.link")
+                } else {
+                    line(row).accessibilityElement(children: .combine)
                 }
-                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func line(_ row: PendingApproval.Card.Row) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                label(row)
+                Spacer(minLength: 0)
+                value(row).lineLimit(1)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                label(row)
+                value(row).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -88,9 +98,14 @@ struct ApprovalRows: View {
     }
 
     private func value(_ row: PendingApproval.Card.Row) -> some View {
-        Text(row.value)
+        Text(row.link.map(Self.shown) ?? row.value)
             .hmType(DesignTokens.TypeScale.secondary)
             .foregroundStyle(Color.hmText)
+            .underline(row.link != nil)
+    }
+
+    private static func shown(_ link: URL) -> String {
+        String(link.absoluteString.dropFirst("https://".count))
     }
 }
 
@@ -259,6 +274,8 @@ public struct ApprovalsView: View {
                                 } decline: {
                                     Task { await model.respond(approval, approved: false) }
                                 }
+                            } else if let macChrome = approval.display?.macChrome {
+                                MacChromeCard(model: model, approval: approval, macChrome: macChrome)
                             } else {
                                 ApprovalCard(approval: approval, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, open: { open(approval) }) { approved, allowFor in
                                     Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
@@ -408,6 +425,8 @@ public struct InlineApprovalCard: View {
             } decline: {
                 Task { await model.respond(approval, approved: false) }
             }
+        } else if let macChrome = approval.display?.macChrome {
+            MacChromeCard(model: model, approval: approval, macChrome: macChrome)
         } else {
             ApprovalCard(
                 approval: approval,
@@ -508,7 +527,12 @@ public struct ApprovalDetailView: View {
                 FailureNote(notice.text)
                     .padding(.horizontal, 20)
             }
-            if approval.status == ApprovalStatus.pending.rawValue && model.pending.contains(where: { $0.id == approval.id }) {
+            let waiting = approval.status == ApprovalStatus.pending.rawValue && model.pending.contains { $0.id == approval.id }
+            if waiting, let macChrome = approval.display?.macChrome {
+                MacChromeActions(model: model, approval: approval, macChrome: macChrome, answered: back)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+            } else if waiting {
                 VStack(spacing: DesignTokens.Allowance.actionsGap) {
                     if approval.display?.handOver == nil {
                         AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)

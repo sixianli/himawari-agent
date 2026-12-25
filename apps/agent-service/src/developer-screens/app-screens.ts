@@ -39,6 +39,8 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   "mailbox-sent": "发出的信",
   "mailbox-letter": "一封信",
   "mailbox-owners": "你的邮箱",
+  "mailbox-accounts": "网站上的账号",
+  "mailbox-account": "一个网站上的账号",
   "mailbox-signature": "信末那一行",
   "server-status": "服务器状态",
   "memory-background": "记忆后台整理",
@@ -65,6 +67,10 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   "skill-version": "技能的一版改动",
   "skill-trial": "技能的试跑",
   "skill-trial-work": "试跑两边做出来的",
+  "skill-import": "装技能或插件包",
+  "skill-import-skill": "要装的一个技能",
+  "skill-import-file": "要装的技能带的文件",
+  "skill-package": "一个插件包",
 });
 
 export function appScreenName(screen: string | null): string {

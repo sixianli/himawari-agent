@@ -167,10 +167,8 @@ export async function walkProjectMerge({
       const log = await readFailedLog(run);
       verdict("reads_why_the_check_failed", log.said.includes(LOG_MARK), log);
     }
-    verdict(
-      "sees_that_the_checks_themselves_changed",
-      (await github.changesChecks(home, number)) && !(await github.hasMergeQueue(home)),
-    );
+    verdict("sees_that_the_checks_themselves_changed", await github.changesChecks(home, number));
+    verdict("knows_whether_there_is_a_merge_queue", !(await github.hasMergeQueue(home)));
 
     await write(base, "himawari-probe-other.txt", "two\n");
     const { headCommit: from } = watched.record;

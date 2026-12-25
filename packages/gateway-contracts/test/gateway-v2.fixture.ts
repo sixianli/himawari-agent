@@ -561,6 +561,14 @@ export const governanceMessages = [
     domainExpiresAt: "2027-09-10T04:43:41.000Z",
     ownerMailboxes: [{ address: "andy@gmail.com" }],
     signature: { onBehalfOf: "Andy", line: "我是 AI，替Andy办事。" },
+    accounts: [
+      {
+        site: "salon.example",
+        address: "h0f5b7c1e9d2a@mail.example",
+        closed: false,
+        passwordKept: true,
+      },
+    ],
     generatedAt: "2026-12-22T05:00:00.000Z",
   }),
   fixture("query", "mailbox.mails.read", { direction: "sent", before: null }),
@@ -593,6 +601,10 @@ export const governanceMessages = [
   }),
   fixture("command", "mailbox.change", { action: "pause" }),
   fixture("command", "mailbox.signature.change", { onBehalfOf: null }),
+  fixture("command", "mailbox.address.change", {
+    address: "h0f5b7c1e9d2a@mail.example",
+    action: "close",
+  }),
   fixture("query", "actions.read", { threadId: null, before: null }),
   fixture("snapshot", "actions.snapshot", {
     entries: [
@@ -707,6 +719,13 @@ export const governanceMessages = [
         { text: "分类算小计", candidate: null, baseline: 1, tasks: 1 },
       ],
     },
+    package: {
+      name: "office",
+      title: "办公",
+      version: "1.2.0",
+      skills: ["expense-report"],
+      connections: [{ name: "calendar", url: "https://calendar.example/mcp" }],
+    },
     generatedAt: "2026-12-22T00:31:00.000Z",
   }),
   fixture("query", "skills.trial.read", { name: "expense-report" }),
@@ -774,6 +793,45 @@ export const governanceMessages = [
     ],
     generatedAt: "2026-12-22T00:31:00.000Z",
   }),
+  fixture("query", "skills.import.read", { archiveBase64: "UEsFBg==" }),
+  fixture("snapshot", "skills.import.snapshot", {
+    digest: "a".repeat(64),
+    problem: null,
+    package: {
+      format: "agent-plugins",
+      name: "office",
+      title: "办公",
+      version: "1.2.0",
+      skills: [
+        {
+          name: "expense-report",
+          title: "做报销表",
+          description: "把收据整理成报销表时用",
+          state: "changed",
+          replaces: "做报销表",
+          files: [{ path: "SKILL.md", text: "分类算小计", sizeBytes: 15 }],
+          changes: [
+            {
+              path: "SKILL.md",
+              text: "分类算小计",
+              kind: "lines",
+              added: 1,
+              removed: 0,
+              beforeLineCount: 0,
+              afterLineCount: 1,
+              hunks: [],
+            },
+          ],
+        },
+      ],
+      unreadable: [{ name: "broken", problem: "缺 description" }],
+      connections: [{ name: "calendar", url: "https://calendar.example/mcp" }],
+      leftOut: [{ kind: "automatic-command", count: 1 }],
+    },
+    generatedAt: "2026-12-22T00:31:00.000Z",
+  }),
+  fixture("command", "skills.import", { archiveBase64: "UEsFBg==", digest: "a".repeat(64) }),
+  fixture("command", "skills.package.change", { package: "office", enabled: false }),
   fixture("command", "skills.change", { name: "expense-report", action: "restore", version: 1 }),
   fixture("query", "server.status.read", {}),
   fixture("snapshot", "server.status.snapshot", {

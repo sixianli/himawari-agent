@@ -482,7 +482,7 @@ export async function developerWorld(now: string) {
     const trial = (seed: {
       readonly at: string;
       readonly name: string;
-      readonly source: "self_proposed" | "owner_asked";
+      readonly source: "self_proposed" | "owner_asked" | "imported";
       readonly state: "running" | "better" | "not_better";
       readonly run: string;
       readonly spentMicros?: number;

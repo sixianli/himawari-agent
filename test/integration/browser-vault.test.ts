@@ -101,7 +101,8 @@ beforeAll(async () => {
     reopenAfterMs: 20_000,
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
-    leftHandOvers: { waiting: async () => [] },
+    macWaits: { again: async () => undefined },
+    leftHandOvers: { waiting: async () => [], waitingForMac: async () => [] },
     publicKeepMs: 30 * 86_400_000,
     runFinished: async () => false,
     refusalKeepMs: 6 * 3_600_000,
@@ -154,6 +155,10 @@ const hooks = {
   },
   authorizeSites: async () => undefined,
   useSignIn: async () => undefined,
+  standsOnMac: async () => false,
+  waitForMac: async (): Promise<never> => {
+    throw new Error("BROWSER_WAIT_FOR_MAC_NOT_EXPECTED");
+  },
   leaveForOwner: async (): Promise<never> => {
     throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");
   },
@@ -262,7 +267,7 @@ describe("browser signs in from the vault after one Face ID approval", () => {
       ).value as Awaited<ReturnType<typeof use>>;
       expect(approvals.length).toBe(before);
       expect(filled.filled).toEqual(["code"]);
-      expect(filled.text).toContain('value "[hidden]"');
+      expect(filled.text).toContain("(value hidden");
       const now = Math.floor(Date.now() / 1000);
       for (const at of [now - 30, now, now + 30])
         expect(filled.text).not.toContain(totpCode(SEED, at));
@@ -365,7 +370,7 @@ describe("browser asks the owner for a code the vault does not hold", () => {
       const request = codeRequests.at(-1);
       expect(request).toMatchObject({ origin: SITE, purpose: "测试站发到你手机的短信验证码" });
       expect(filled.filled).toEqual(["code"]);
-      expect(filled.text).toContain(`[${field} textbox "" (value "[hidden]", number)]`);
+      expect(filled.text).toContain(`[${field} textbox "" (value hidden, number)]`);
       expect(filled.text).not.toContain("482910");
       expect(service.pendingCodes(scope)).toEqual([]);
     },

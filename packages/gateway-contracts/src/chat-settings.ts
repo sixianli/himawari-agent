@@ -178,6 +178,11 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     en: "Whose name ends the mail Himawari writes from its own mailbox",
     ja: "Himawari が自分のメールボックスから送る文末の名前",
   }),
+  setting("mailbox.address.change", "mailbox.read", 2, {
+    zh: "关掉或重新打开 Himawari 只给一个网站用的地址",
+    en: "Close or reopen the address Himawari uses for one website",
+    ja: "Himawari が一つのサイト専用に使うアドレスの停止・再開",
+  }),
   setting(
     "actions.hold.set",
     { type: "actions.read", payload: { threadId: null, before: null } },
@@ -195,6 +200,14 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting(
     "skills.change",
     "聊天里改、停用、恢复和换回技能走技能工具 skill_write；彻底删除只能由用户在技能页上点（ADR 0368 决定 9）",
+  ),
+  notSetting(
+    "skills.import",
+    "装别人写的技能要用户在拆开的那一页上自己点；聊天里没有代点的入口（ADR 0368 决定 5、11）",
+  ),
+  notSetting(
+    "skills.package.change",
+    "按包停用是用户在插件包那一页上拨的；聊天里停用走技能工具 skill_write，一个个停",
   ),
   setting(
     "sensitive.interceptions.clear",

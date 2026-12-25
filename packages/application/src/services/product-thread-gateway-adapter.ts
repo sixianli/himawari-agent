@@ -15,6 +15,7 @@ import {
 import {
   type MessageCallV3,
   type MessageFileV3,
+  type MessageLetterV3,
   type MessageMemoryNoticeV3,
   type MessageOptionsV3,
   type MessageSkillNoticeV3,
@@ -99,6 +100,12 @@ export interface ThreadMemoryNoticesPort {
   }): Promise<ReadonlyMap<string, readonly MessageMemoryNoticeV3[]>>;
 }
 
+export interface ThreadLettersPort {
+  letters(input: {
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly MessageLetterV3[]>>;
+}
+
 export interface ThreadSkillNoticesPort {
   notices(input: {
     readonly ownerId: string;
@@ -121,6 +128,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly messageOptions?: ThreadMessageOptionsPort;
   readonly spokenMessages?: ThreadSpokenMessagesPort;
   readonly memoryNotices?: ThreadMemoryNoticesPort;
+  readonly letters?: ThreadLettersPort;
   readonly skillNotices?: ThreadSkillNoticesPort;
   readonly chatAppTitle?: (app: string) => string;
   readonly execution?: {
@@ -620,6 +628,7 @@ export class ProductThreadGatewayAdapter
               messages: result.messages,
             })
           : new Map<string, readonly MessageMemoryNoticeV3[]>();
+        const letters = await this.#dependencies.letters?.letters({ messages: result.messages });
         const skillNotices = this.#dependencies.skillNotices
           ? await this.#dependencies.skillNotices.notices({
               ownerId,
@@ -650,6 +659,7 @@ export class ProductThreadGatewayAdapter
               call: calls.get(message.id) ?? null,
               files: files.get(message.id) ?? [],
               memoryNotices: memoryNotices.get(message.id) ?? [],
+              letters: letters?.get(message.id) ?? [],
               skillNotices: skillNotices.get(message.id) ?? [],
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),

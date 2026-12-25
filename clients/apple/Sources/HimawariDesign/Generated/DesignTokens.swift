@@ -489,9 +489,11 @@ public enum DesignTokens {
         public static let stepOutputLines: CGFloat = 12
         public static let stepThumbHeight: CGFloat = 40
         public static let stepThumbWidth: CGFloat = 64
-        public static let tableCellPaddingVertical: CGFloat = 10
-        public static let tableCellPaddingHorizontal: CGFloat = 14
+        public static let tableColumnGap: CGFloat = 16
         public static let tableFontSize: CGFloat = 15
+        public static let tableLabelGap: CGFloat = 12
+        public static let tableRecordPadding: CGFloat = 10
+        public static let tableRowPadding: CGFloat = 8
         public static let uploadRingSize: CGFloat = 38
         public static let uploadRingStroke: CGFloat = 3
         public static let uploadTrackOpacity: CGFloat = 0.35

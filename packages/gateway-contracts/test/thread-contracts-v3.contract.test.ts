@@ -630,6 +630,7 @@ describe("Thread Gateway v3 contracts", () => {
                   rulesUnsure: 0,
                 },
               ],
+              letters: [{ mailId: "own-mail:one", sender: "owner" }],
               skillNotices: [{ name: "expense-report", title: "做报销表", version: 1 }],
               fromChatApp: "LINE",
               sentToChatApp: null,
@@ -728,6 +729,7 @@ describe("displayable execution records", () => {
     output: "",
     activity: "",
     activityIcon: "",
+    motion: "",
     occurredAt: "2026-09-14T00:00:00.000Z",
   };
   it("preserves empty and bounded display content without treating it as a machine identifier", () => {
@@ -748,6 +750,11 @@ describe("displayable execution records", () => {
     expect(() => threadExecutionRecordSchema.parse({ ...step, activityIcon: 7 })).toThrow(
       "$.activityIcon",
     );
+  });
+  it("[ADR-0413] carries which motion the sunflower plays, empty for a tool nobody listed", () => {
+    const step = { ...record, motion: "globe.find" };
+    expect(threadExecutionRecordSchema.parse(step)).toEqual(step);
+    expect(() => threadExecutionRecordSchema.parse({ ...step, motion: 7 })).toThrow("$.motion");
   });
   it.each([null, 42, "a".repeat(65537)])(
     "rejects non-text or oversized execution input",

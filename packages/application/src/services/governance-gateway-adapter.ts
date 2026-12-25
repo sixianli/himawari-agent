@@ -429,6 +429,12 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     })),
                     confirm: approval.display.card.confirm,
                     decline: approval.display.card.decline,
+                    newLogin: approval.display.card.newLogin
+                      ? {
+                          name: approval.display.card.newLogin.name,
+                          username: approval.display.card.newLogin.username,
+                        }
+                      : null,
                   }
                 : null,
               handOver: approval.display.handOver
@@ -441,6 +447,13 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                           fields: approval.display.handOver.signIn.fields.map(({ name }) => name),
                         }
                       : null,
+                  }
+                : null,
+              macChrome: approval.display.macChrome
+                ? {
+                    state: approval.display.macChrome.state,
+                    site: approval.display.macChrome.site,
+                    url: approval.display.macChrome.url,
                   }
                 : null,
             }
@@ -857,23 +870,30 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "Governed Approval not found");
     }
     this.#assertAuthorizationScope(current.ownerId, current.agentId, "Approval");
+    const ownerOpens = command.payload.decision === "owner_opens";
+    if (ownerOpens && current.display?.macChrome?.state !== "away")
+      throw new ApplicationPortError(
+        PORT_ERROR_CODES.INVALID_OPERATION,
+        "Only a card waiting for the Mac can be left to the Owner",
+      );
+    const decision = command.payload.decision === "approved" ? "approved" : "denied";
     if (
       current.revision === command.payload.expectedRevision + 1 &&
-      current.status === command.payload.decision &&
+      current.status === decision &&
       current.semanticSnapshotHash === command.payload.semanticSnapshotHash
     ) {
       await this.#dependencies.onApprovalResolved?.(current).catch(() => undefined);
       return `approval:${current.id}:revision-${current.revision}`;
     }
-    if (command.payload.decision === "approved" && current.recentAuthenticationRequired) {
+    if (decision === "approved" && current.recentAuthenticationRequired) {
       await this.#assertRecentAuthentication(
         authentication,
         command.payload.recentAuthenticationRef,
       );
     }
     const response =
-      command.payload.decision === "denied"
-        ? ({ decision: "denied" } as const)
+      decision === "denied"
+        ? ({ decision, ...(ownerOpens ? { ownerOpens } : {}) } as const)
         : ({
             decision: "approved" as const,
             grant: this.#dependencies.grantService.create({
@@ -921,7 +941,7 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
         winner.ownerId !== current.ownerId ||
         winner.agentId !== current.agentId ||
         winner.revision !== command.payload.expectedRevision + 1 ||
-        winner.status !== command.payload.decision ||
+        winner.status !== decision ||
         winner.semanticSnapshotHash !== command.payload.semanticSnapshotHash
       )
         throw error;

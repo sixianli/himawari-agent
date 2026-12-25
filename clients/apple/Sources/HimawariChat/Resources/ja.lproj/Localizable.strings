@@ -208,6 +208,9 @@
 "chat.memory.separator" = "、";
 "chat.memory.dot" = " · ";
 "chat.memory.view" = "見る";
+"chat.letters.owner" = "あなたが転送したメール";
+"chat.letters.one" = "そのメール";
+"chat.letters.many" = "開いたメール %d 通";
 "chat.model.substituted" = "選んだ %1$@ は使えません（%2$@：%3$@）。今回は %4$@ が答えました";
 "chat.model.change" = "モデルを変える";
 "chat.model.reason.keyRejected" = "キーが無効";
