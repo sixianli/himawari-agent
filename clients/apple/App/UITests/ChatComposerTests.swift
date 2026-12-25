@@ -181,8 +181,8 @@ final class ChatComposerTests: XCTestCase {
             ("stopped", "being told to stop"),
             ("idle", "having stopped a few seconds ago"),
         ] {
-            XCTAssertTrue(avatar(doing, in: app).waitForExistence(timeout: 20), "\(meaning) does not show \(doing)")
-            for moment in 1...3 { attachScreenshot("avatar-\(doing)-\(moment)", app: app) }
+            XCTAssertTrue(avatar(doing, in: app).waitForExistence(timeout: 60), "\(meaning) does not show \(doing)")
+            attachScreenshot("avatar-\(doing)", app: app)
         }
     }
 

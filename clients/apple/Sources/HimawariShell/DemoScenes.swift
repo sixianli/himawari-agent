@@ -744,16 +744,21 @@ struct DemoBookingChat: View {
 
 struct DemoStepsChat: View {
     static let stepTakes: Duration = .seconds(5)
+    static let restsFor: Duration = .seconds(10)
 
     @State private var chat = ChatStore.demo(DemoChatFixtures.working(.searchesTheWeb))
 
     var body: some View {
         ChatView(store: chat, threadId: DemoChatFixtures.osakaThreadId)
             .task {
-                for step in DemoChatFixtures.Working.round.dropFirst().map(Optional.some) + [nil] {
-                    try? await Task.sleep(for: Self.stepTakes)
-                    guard !Task.isCancelled else { return }
-                    DemoChatFixtures.goOn(with: step, in: chat)
+                while !Task.isCancelled {
+                    for step in DemoChatFixtures.Working.round {
+                        DemoChatFixtures.goOn(with: step, in: chat)
+                        try? await Task.sleep(for: Self.stepTakes)
+                        guard !Task.isCancelled else { return }
+                    }
+                    DemoChatFixtures.goOn(with: nil, in: chat)
+                    try? await Task.sleep(for: Self.restsFor)
                 }
             }
     }
