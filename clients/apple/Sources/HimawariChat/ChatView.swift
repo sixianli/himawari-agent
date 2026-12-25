@@ -274,6 +274,8 @@ public struct ChatView: View {
                 .allowsHitTesting(false)
             RowHeightProbe()
                 .allowsHitTesting(false)
+            PulledAsideProbe()
+                .allowsHitTesting(false)
             #endif
         }
         #if os(iOS)
