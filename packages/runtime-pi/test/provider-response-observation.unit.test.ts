@@ -22,6 +22,7 @@ it("records status, retry hints, the answering provider, its words and only the 
         "retry-after": "7",
         "x-should-retry": "true",
         "x-magpie-provider": "opencode-go",
+        "x-magpie-model": "opencode-go/model-1",
       },
     }),
   );
@@ -34,6 +35,7 @@ it("records status, retry hints, the answering provider, its words and only the 
       shouldRetry: "true",
       host: "provider.test:8443",
       provider: "opencode-go",
+      model: "opencode-go/model-1",
       detail: '{"error":{"message":"subscription has ended"}}',
       refusal: { reason: "refused", words: "subscription has ended" },
     },
@@ -88,6 +90,7 @@ it("REVERSE: a successful response is reported without reading its body and neve
       shouldRetry: null,
       host: "provider.test:8443",
       provider: null,
+      model: null,
       detail: "",
       refusal: null,
     },

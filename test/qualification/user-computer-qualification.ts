@@ -545,6 +545,106 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
     await shell(userA, "echo original > workspace/notes/hello.txt");
   }, 300_000);
 
+  it("[ADR-0369] 试跑的草稿只能看和读、不收回工作目录：真文件一个字都不变，丢掉后草稿电脑和改动都没了；反向：普通草稿照常收回，也不能当试跑来看", async () => {
+    const report = {
+      scope: "workspace",
+      skipNames: ["node_modules"],
+      limit: 200,
+      hashLimitBytes: 32 * 1024 * 1024,
+    };
+    const trial = { ownerId: userA, draft: "trial:thread:trial:one" };
+    const inDraft = (draft: string, script: string) =>
+      client.exec({
+        ownerId: userA,
+        argv: ["sh", "-c", script],
+        allowedDomains: [],
+        deadlineAt: deadline(),
+        maxOutputBytes: 64 * 1024,
+        draft,
+      });
+    const real = async () =>
+      decode((await shell(userA, "cd workspace && ls -R notes && cat notes/*")).stdout);
+    await shell(userA, "echo keep > workspace/notes/keep.txt");
+    const untouched = await real();
+    expect(
+      (
+        await inDraft(
+          trial.draft,
+          "cd workspace && echo tried > notes/tried.txt && echo changed > notes/hello.txt && rm notes/keep.txt && echo home > ~/outside.txt",
+        )
+      ).exitCode,
+    ).toBe(0);
+    expect(decode((await inDraft(trial.draft, "cat workspace/notes/tried.txt")).stdout)).toBe(
+      "tried\n",
+    );
+    expect(await real()).toBe(untouched);
+    const other = { ownerId: userA, draft: "run-beside-the-trial" };
+    const beside = async (text: string) => {
+      await inDraft(other.draft, `echo ${text} > workspace/notes/beside.txt`);
+      await client.settleDraft({ ...other, settleId: text, report });
+    };
+    await beside("first");
+    expect(decode((await inDraft(trial.draft, "cat workspace/notes/beside.txt")).stdout)).toBe(
+      "first\n",
+    );
+    await beside("second");
+    await client.closeDraft({ ...other, settleId: "run-end", report });
+    const before = await real();
+    expect(before).toContain("second");
+    const seen = await client.inspectTrialDraft({ ...trial, report });
+    expect(seen.truncated).toBe(false);
+    expect(seen.changes.map(({ path, kind }) => [path, kind]).sort()).toEqual([
+      ["notes/hello.txt", "modified"],
+      ["notes/keep.txt", "deleted"],
+      ["notes/tried.txt", "created"],
+    ]);
+    const read = (path: string) =>
+      client.readTrialDraftFile({ ...trial, scope: "workspace", path, maxBytes: 1024 });
+    expect(Buffer.from((await read("notes/tried.txt")).content ?? "", "base64").toString()).toBe(
+      "tried\n",
+    );
+    expect((await read("notes/keep.txt")).content).toBeNull();
+    await expect(
+      client.settleDraft({ ...trial, settleId: "call-1", report }),
+    ).rejects.toMatchObject({ code: "COMPUTER_REQUEST_INVALID" });
+    await expect(
+      client.closeDraft({ ...trial, settleId: "run-end", report }),
+    ).rejects.toMatchObject({ code: "COMPUTER_REQUEST_INVALID" });
+    await expect(
+      client.inspectTrialDraft({ ownerId: userA, draft: "run-ordinary", report }),
+    ).rejects.toMatchObject({ code: "COMPUTER_REQUEST_INVALID" });
+    expect(await real()).toBe(before);
+    expect((await shell(userA, "test -e ~/outside.txt")).exitCode).toBe(1);
+    const { execFileSync } = await import("node:child_process");
+    const container = () =>
+      execFileSync(
+        dockerExecutable,
+        [
+          "container",
+          "ls",
+          "--all",
+          "--quiet",
+          "--filter",
+          `name=${computerNames(computerDraftKey(userA, trial.draft)).container}`,
+        ],
+        { encoding: "utf8" },
+      ).trim();
+    expect(container()).toBe("");
+    expect(decode((await inDraft(trial.draft, "cat workspace/notes/tried.txt")).stdout)).toBe(
+      "tried\n",
+    );
+    expect(container()).not.toBe("");
+    expect(await client.dropTrialDraft(trial)).toEqual({ dropped: true });
+    expect(container()).toBe("");
+    expect(await client.dropTrialDraft(trial)).toEqual({ dropped: false });
+    expect(await client.inspectTrialDraft({ ...trial, report })).toEqual({
+      changes: [],
+      truncated: false,
+    });
+    expect(await real()).toBe(before);
+    await shell(userA, "rm workspace/notes/keep.txt workspace/notes/beside.txt");
+  }, 300_000);
+
   it("内存不够时先关最久没用的空闲电脑，还不够就报在等什么", async () => {
     clock += 20 * 60 * 1000;
     await manager.stopIdle();

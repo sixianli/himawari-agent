@@ -311,6 +311,7 @@ export class ActionPolicyService {
     source: GovernedActionIntent,
     options: {
       readonly uiAvailable: boolean;
+      readonly mayAsk?: boolean;
       readonly approvalExpiresAt: string;
       readonly display?: () => Promise<ApprovalDisplayInput>;
       readonly askedBecause?: ApprovalAskedBecause;
@@ -333,6 +334,7 @@ export class ActionPolicyService {
     source: GovernedActionIntent,
     options: {
       readonly uiAvailable: boolean;
+      readonly mayAsk?: boolean;
       readonly approvalExpiresAt: string;
       readonly display?: () => Promise<ApprovalDisplayInput>;
       readonly askedBecause?: ApprovalAskedBecause;
@@ -458,6 +460,8 @@ export class ActionPolicyService {
         });
       }
 
+      if (options.mayAsk === false)
+        return this.finish(intent, "DENY", "approval_not_asked", now, true);
       if (options.approvalExpiresAt <= now || options.approvalExpiresAt > intent.expiresAt) {
         return this.finish(intent, "DENY", "approval_expiry_invalid", now, true);
       }

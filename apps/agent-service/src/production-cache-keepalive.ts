@@ -74,6 +74,10 @@ export interface ProductionCacheKeepaliveOptions {
     ) => Promise<CacheKeepaliveSnapshot | undefined>;
     readonly onOutcome: (observation: IdleCompactionObservation) => void;
   };
+  readonly mainModel?: {
+    consider(): Promise<void>;
+    afterCompaction(compactedOn: string): Promise<boolean>;
+  };
   readonly onFailure: (error: unknown) => void;
   readonly setTimer?: (run: () => Promise<void>, delayMs: number) => { cancel(): void };
 }
@@ -146,6 +150,15 @@ export class ProductionCacheKeepalive {
       (state) => state.threadId === request.threadId,
     );
     return kept === undefined ? undefined : Date.parse(kept.sentAt) + kept.retentionMs;
+  }
+
+  async historyStillCached(): Promise<boolean> {
+    if (this.#turnsRunning.size > 0) return true;
+    const { ownerId, agentId, store, now } = this.#options;
+    const at = Date.parse(now());
+    return (await store.active({ ownerId, agentId })).some(
+      ({ sentAt, retentionMs }) => Date.parse(sentAt) + retentionMs > at,
+    );
   }
 
   async remember(
@@ -233,6 +246,7 @@ export class ProductionCacheKeepalive {
         at: this.#options.now(),
         reason,
       });
+    await this.#options.mainModel?.consider();
     const lateAfterMs = cacheKeepaliveLateAfterMs(state.retentionMs);
     const now = this.#options.now();
     if (lateAfterMs === undefined || Date.parse(now) > Date.parse(state.sentAt) + lateAfterMs) {
@@ -338,13 +352,17 @@ export class ProductionCacheKeepalive {
       }
       await this.#options.assertActive();
       await save(saved.reference, result.messages);
-      const next = abort.signal.aborted
-        ? undefined
-        : await cache({
-            ...this.#idleRequest("cache-keepalive", state, dataClassification, request),
-            signal: abort.signal,
-            history: result.messages,
-          });
+      const switched =
+        !abort.signal.aborted &&
+        ((await this.#options.mainModel?.afterCompaction(state.modelRef)) ?? false);
+      const next =
+        abort.signal.aborted || switched
+          ? undefined
+          : await cache({
+              ...this.#idleRequest("cache-keepalive", state, dataClassification, request),
+              signal: abort.signal,
+              history: result.messages,
+            });
       observed("compacted", next ? { promptTokensAfter: next.promptTokens } : {});
       if (abort.signal.aborted) return true;
       if (next === undefined) await stopKeeping();

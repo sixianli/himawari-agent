@@ -81,6 +81,22 @@ export function saidInMessage(content: unknown): string {
   return parts.filter((part) => part.trim()).join("\n\n");
 }
 
+function isMainThreadTellCall(part: unknown): boolean {
+  const call = record(part);
+  return call["type"] === "toolCall" && call["name"] === MAIN_THREAD_TELL_TOOL_NAME;
+}
+
+function passedOnInMessage(content: readonly unknown[]): string {
+  return content
+    .flatMap((part) => {
+      const words = isMainThreadTellCall(part)
+        ? record(record(part)["arguments"])["text"]
+        : undefined;
+      return typeof words === "string" && words.trim() ? [words] : [];
+    })
+    .join("\n\n");
+}
+
 function replyKey(timestamp: unknown, content: readonly unknown[]): string {
   const calls = content.flatMap((part) =>
     record(part)["type"] === "toolCall" ? [record(part)["id"]] : [],
@@ -93,7 +109,10 @@ export function joinedWords(words: readonly SaidWords[]): string {
 }
 
 export class RunAccount {
-  readonly #replies = new Map<string, { timestamp: unknown; text: string; finished: boolean }>();
+  readonly #replies = new Map<
+    string,
+    { timestamp: unknown; text: string; passedOn: string; finished: boolean }
+  >();
   readonly #calls = new Map<
     string,
     { name: string; arguments: unknown; reply: number; outcome?: RunStep["outcome"] | "held" }
@@ -123,6 +142,14 @@ export class RunAccount {
   get said(): readonly SaidWords[] {
     const last = [...this.#replies.keys()].at(-1);
     return this.#words(({ finished }, key) => finished || key === last);
+  }
+
+  get reported(): readonly SaidWords[] {
+    return [...this.#replies.values()].flatMap(({ timestamp, text, passedOn, finished }) =>
+      finished
+        ? [text, passedOn].flatMap((words) => (words ? [{ timestamp, text: words }] : []))
+        : [],
+    );
   }
 
   get steps(): readonly RunStep[] {
@@ -156,10 +183,10 @@ export class RunAccount {
     const finished = FINISHED_REPLIES.has(message["stopReason"]);
     const text = saidInMessage(content);
     if (!finished && !text) return;
-    this.#replies.set(key, { timestamp, text, finished });
+    this.#replies.set(key, { timestamp, text, passedOn: passedOnInMessage(content), finished });
     this.#reply += 1;
     if (!finished) return;
-    if (text || content.some((part) => record(part)["name"] === MAIN_THREAD_TELL_TOOL_NAME)) {
+    if (text || content.some(isMainThreadTellCall)) {
       this.#untold = false;
       this.#heldInReply = undefined;
     }
@@ -235,7 +262,7 @@ function kept(value: unknown): Record<string, unknown> {
     content: Array.isArray(message["content"])
       ? message["content"].flatMap((part) => {
           const type = record(part)["type"];
-          if (type === "text" || isOwnerTellCall(part)) return [part];
+          if (type === "text" || isOwnerTellCall(part) || isMainThreadTellCall(part)) return [part];
           return type === "toolCall"
             ? [{ ...record(part), arguments: shortened(record(part)["arguments"]) }]
             : [];
@@ -282,6 +309,7 @@ export class RunAccountReader {
         const envelope = record(await this.#payload(event.payloadRef));
         if (
           envelope["phase"] !== "ended" ||
+          envelope["unshown"] === true ||
           !["assistant", "toolResult"].includes(String(envelope["role"])) ||
           typeof envelope["payloadRef"] !== "string"
         )

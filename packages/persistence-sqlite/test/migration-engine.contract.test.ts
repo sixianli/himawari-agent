@@ -259,6 +259,32 @@ describe("immutable SQLite migration engine", () => {
     database.close();
   });
 
+  it("[I-261224-2kai] leaves an existing database untouched when it is only opened, so a writer half way through its work is not refused", async () => {
+    const { databasePath } = await temporaryDatabase();
+    const writer = openQualifiedDatabase(databasePath);
+    try {
+      writer.exec(
+        "CREATE TABLE counters (value INTEGER NOT NULL); INSERT INTO counters VALUES (1)",
+      );
+      const openAndClose = () => {
+        const other = openQualifiedDatabase(databasePath);
+        expect(other.pragma("auto_vacuum", { simple: true })).toBe(2);
+        other.close();
+      };
+      const before = writer.pragma("data_version", { simple: true });
+      openAndClose();
+      expect(writer.pragma("data_version", { simple: true })).toBe(before);
+      writer.transaction(() => {
+        const value = writer.prepare("SELECT value FROM counters").pluck().get() as number;
+        openAndClose();
+        writer.prepare("UPDATE counters SET value = ?").run(value + 1);
+      })();
+      expect(writer.prepare("SELECT value FROM counters").pluck().get()).toBe(2);
+    } finally {
+      writer.close();
+    }
+  });
+
   it("bounds concurrent startup contention without leaving partial schema", async () => {
     const { databasePath } = await temporaryDatabase();
     const first = openQualifiedDatabase(databasePath);

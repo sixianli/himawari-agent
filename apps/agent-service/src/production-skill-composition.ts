@@ -14,6 +14,7 @@ import { ProductionSkillBook } from "./production-skill-book.js";
 import { ProductionSkillControl } from "./production-skill-control.js";
 import { ProductionSkillWriter } from "./production-skill-writer.js";
 import { ProductionSkillTools } from "./production-skills.js";
+import type { ProductionTrials } from "./production-trials.js";
 import { loadSkillCatalog } from "./skill-catalog.js";
 
 export interface ProductionSkills {
@@ -31,6 +32,7 @@ export function createProductionSkills(input: {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly computer: ProductionComputerTools | undefined;
+  readonly trials?: Pick<ProductionTrials, "skillIn" | "noteSkillRead">;
   readonly diagnostic: (event: Readonly<Record<string, string | number>>) => void;
 }): ProductionSkills {
   const { configuration, computer, clock, payloads, protector, diagnostic } = input;
@@ -73,6 +75,7 @@ export function createProductionSkills(input: {
         });
       },
       now: () => clock.now(),
+      ...(input.trials ? { trials: input.trials } : {}),
       onPlaceFailure: (error) =>
         diagnostic({ event: "skill.place-failed", code: failureCode(error) }),
     }),

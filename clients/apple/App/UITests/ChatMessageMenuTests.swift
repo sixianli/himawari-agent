@@ -386,6 +386,11 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertTrue(footer.label.contains("7 天内可以从回收站放回"), "the sheet does not say it can be put back, it reads \(footer.label)")
         XCTAssertTrue(footer.label.contains("提醒会留着"), "the sheet does not say the reminder stays, it reads \(footer.label)")
         attachScreenshot("chat-deletion-sheet", app: app)
+        let memory = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "不喜欢太早的新干线")).firstMatch
+        XCTAssertFalse(memory.exists, "the memories are listed before anyone asked to see them")
+        app.buttons.matching(identifier: "chat.deletion.lines").firstMatch.tap()
+        XCTAssertTrue(memory.waitForExistence(timeout: 5), "tapping the line does not show which memories are forgotten")
+        XCTAssertEqual(app.switches["一起忘掉 2 条记忆"].firstMatch.value as? String, "1", "looking at the memories turned the switch off")
         let mention = app.buttons["chat.deletion.mention"].firstMatch
         XCTAssertTrue(mention.waitForExistence(timeout: 5), "the later mention is not listed")
         XCTAssertTrue(mention.label.contains("后面还有 1 处说到同一件事") && mention.label.contains("大阪那趟改成周六去了"), "the later mention does not say what it is, it reads \(mention.label)")

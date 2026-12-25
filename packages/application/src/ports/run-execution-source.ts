@@ -9,10 +9,19 @@ import type {
 } from "@himawari-agent/domain";
 import type { DataClassification, PayloadRef } from "./common.js";
 
-export type RunThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export const RUN_THINKING_LEVELS = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
+export type RunThinkingLevel = (typeof RUN_THINKING_LEVELS)[number];
 export interface RunModelSelection {
   readonly modelRef: string;
-  readonly thinkingLevel: RunThinkingLevel;
+  readonly thinkingLevel: RunThinkingLevel | null;
   readonly inherited?: true;
 }
 

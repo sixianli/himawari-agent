@@ -14,6 +14,7 @@ import {
   SkillDigestError,
   type SkillListing,
 } from "./production-skill-book.js";
+import type { ProductionTrials, TrialSkill } from "./production-trials.js";
 import { SKILL_FILE } from "./skill-catalog.js";
 import { type SkillFile, skillText } from "./skill-package.js";
 
@@ -74,8 +75,25 @@ export interface ProductionSkillToolsOptions {
   readonly commandPath: (hostDirectory: string) => Promise<string | null>;
   readonly place: (input: SkillPlacement) => Promise<string | null>;
   readonly now: () => string;
+  readonly trials?: Pick<ProductionTrials, "skillIn" | "noteSkillRead">;
   readonly onPlaceFailure?: (error: unknown) => void;
 }
+
+interface ReadableSkill {
+  readonly name: string;
+  readonly title: string;
+  readonly description: string;
+  readonly version: number | null;
+  readonly bundled: SkillListing["bundled"];
+}
+
+const readableTrial = ({ name, title, description }: TrialSkill): ReadableSkill => ({
+  name,
+  title,
+  description,
+  version: null,
+  bundled: null,
+});
 
 interface PlacedSkill {
   readonly directory: string | null;
@@ -91,7 +109,7 @@ export class ProductionSkillTools {
 
   async #placed(
     invocation: RuntimeToolInvocation,
-    skill: SkillListing,
+    skill: ReadableSkill,
     content: { readonly files: readonly SkillFile[]; readonly digest: string },
   ): Promise<PlacedSkill> {
     if (skill.version === null && skill.bundled) {
@@ -120,11 +138,18 @@ export class ProductionSkillTools {
     const input = invocation.arguments;
     const keys = Object.keys(input);
     const action = input["action"];
-    const { book } = this.#options;
+    const { book, trials } = this.#options;
+    const trial = await trials?.skillIn(invocation.runId);
+    const tried = trial?.skill ?? undefined;
     if (action === "describe") {
       if (keys.some((key) => key !== "action")) throw new SkillToolError("SKILL_INPUT_INVALID");
+      const usable: readonly ReadableSkill[] = await book.usable();
+      const listed = [
+        ...usable.filter((skill) => skill.name !== trial?.name),
+        ...(tried ? [readableTrial(tried)] : []),
+      ].sort((left, right) => (left.name < right.name ? -1 : 1));
       return {
-        skills: (await book.usable()).map(({ name, title, description, version }) => ({
+        skills: listed.map(({ name, title, description, version }) => ({
           name,
           title,
           description,
@@ -139,17 +164,21 @@ export class ProductionSkillTools {
       keys.some((key) => key !== "action" && key !== "name")
     )
       throw new SkillToolError("SKILL_INPUT_INVALID");
-    const skill = await book.find(name);
-    if (!skill?.enabled) throw new SkillToolError("SKILL_UNKNOWN");
-    const content = await this.#content(skill);
+    const isTried = tried?.name === name;
+    const kept = trial?.name === name ? undefined : await book.find(name);
+    if (!isTried && !kept?.enabled) throw new SkillToolError("SKILL_UNKNOWN");
+    const skill: ReadableSkill = tried && isTried ? readableTrial(tried) : (kept as SkillListing);
+    const content = tried && isTried ? tried : await this.#content(kept as SkillListing);
     const { directory, note } = await this.#placed(invocation, skill, content);
-    await book.recordRead({
-      name,
-      version: skill.version,
-      runId: invocation.runId,
-      toolCallId: invocation.toolCallId,
-      now: this.#options.now(),
-    });
+    if (isTried) await trials?.noteSkillRead(invocation.runId);
+    if (!trial)
+      await book.recordRead({
+        name,
+        version: skill.version,
+        runId: invocation.runId,
+        toolCallId: invocation.toolCallId,
+        now: this.#options.now(),
+      });
     return {
       name: skill.name,
       title: skill.title,
