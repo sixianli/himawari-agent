@@ -47,14 +47,17 @@ function spoken(text: string, stop: string): string {
   ].join("");
 }
 
-async function talker(answer: "never" | number | { text: string; stop: string }) {
+type Answer = "never" | number | { text: string; stop: string };
+
+async function talker(...answers: readonly [Answer, ...Answer[]]) {
   const seen: Body[] = [];
   const used: PhoneTalkUsage[] = [];
   const server = createServer(async (incoming, response) => {
     const chunks: Buffer[] = [];
     for await (const chunk of incoming) chunks.push(chunk as Buffer);
     seen.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Body);
-    if (answer === "never") return;
+    const answer = answers[Math.min(seen.length, answers.length) - 1];
+    if (answer === undefined || answer === "never") return;
     if (typeof answer === "number") {
       response.writeHead(answer, { "content-type": "application/json" });
       response.end(JSON.stringify({ error: { message: "no" } }));
@@ -96,7 +99,8 @@ async function talker(answer: "never" | number | { text: string; stop: string })
     modelRef: TALKER,
     egress: testModelEgress(),
     maxOutputTokens: 1_500,
-    timeoutMs: 500,
+    timeoutMs: 1_500,
+    asksAgainAfterMs: 600,
     onUsage: (usage) => used.push(usage),
   });
   return { talk, seen, used };
@@ -147,15 +151,31 @@ describe("PiPhoneTalk", () => {
   });
 
   it.each([
-    { name: "a reply that was cut off", answer: { text: REPLY, stop: "max_tokens" } },
-    { name: "a refused request", answer: 429 },
-    { name: "a model that never answers", answer: "never" as const },
-  ])("[ADR-0402] does not take $name for something to say", async ({ answer }) => {
+    { name: "a reply that was cut off", answer: { text: REPLY, stop: "max_tokens" }, asked: 1 },
+    { name: "a refused request", answer: 429, asked: 2 },
+    { name: "a model that never answers", answer: "never" as const, asked: 2 },
+  ])("[ADR-0402] does not take $name for something to say", async ({ answer, asked }) => {
     const { talk, seen } = await talker(answer);
     await expect(
       talk.next(SO_FAR, new AbortController().signal, () => undefined),
     ).rejects.toThrow();
-    expect(seen).toHaveLength(1);
+    expect(seen).toHaveLength(asked);
+  });
+
+  it.each([
+    { name: "keeps the shop waiting", first: "never" as const },
+    { name: "is refused", first: 503 },
+  ])("[ADR-0402] asks once more when the first request $name", async ({ first }) => {
+    const { talk, seen, used } = await talker(first, { text: REPLY, stop: "end_turn" });
+    const written: string[] = [];
+    const reply = await talk.next(SO_FAR, new AbortController().signal, (soFar) =>
+      written.push(soFar),
+    );
+    expect(reply).toBe(REPLY);
+    expect(written.at(-1)).toBe(REPLY);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toEqual(seen[0]);
+    expect(used).toHaveLength(1);
   });
 
   it("stops at once when the shop talks over it", async () => {

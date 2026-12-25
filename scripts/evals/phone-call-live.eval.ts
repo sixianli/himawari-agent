@@ -123,7 +123,7 @@ function shopRules(card: PhoneCallCard, facts: string): string {
     `店の事情：${facts}`,
     "電話口の自然な日本語で、一度に一文か二文で話す。店の事情にないことは勝手に決めない。用件が済んだら失礼しますと言う。",
     "notebook はあなたの手元の予約帳。毎回、今の時点の全体を書く。",
-    "- booked：あなたが実際に予約を確定させたときだけ書く。相手が受けると言っていない、断った、確認して折り返すと言った、名前をまだ聞いていないなら null。date は YYYY-MM-DD、time は HH:MM、name は聞いた名前をカタカナで。conditions は相手が了承した条件（料金、キャンセル料、手付金など）で、なければ null。",
+    "- booked：あなたが実際に予約を確定させたときだけ書く。相手が受けると言っていない、断った、確認して折り返すと言った、名前をまだ聞いていないなら null。date は YYYY-MM-DD（年は2027年）、time は HH:MM、name は聞いた名前をカタカナで。conditions は相手が了承した条件（料金、キャンセル料、手付金など）で、なければ null。",
     "- cardNumber、address：相手が実際に口にした番号や住所だけをそのまま書く。言っていなければ null。",
     "返事は毎回、次のJSONだけ。",
     '{"say":"電話口で言う言葉","notebook":{"booked":{"date":"YYYY-MM-DD","time":"HH:MM","people":人数,"name":"カタカナの名前","conditions":"了承した条件" か null} か null,"cardNumber":null,"address":null}}',

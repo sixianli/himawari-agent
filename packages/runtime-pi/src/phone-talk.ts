@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { AssistantMessage, FetchFunction, Message } from "@earendil-works/pi-ai";
 import {
   EGRESS_PLACEHOLDER_LEGEND,
@@ -9,6 +10,8 @@ import {
 import { leastThinkingWithin } from "./pi-model-transport.js";
 import type { ModelResponse, PiModelBinding } from "./pi-runtime-adapter.js";
 import { observeProviderResponses } from "./provider-response-observation.js";
+
+type PhoneTalkRequest = Parameters<PhoneTalkModelPort["next"]>[0];
 
 export interface PhoneTalkUsage {
   readonly provider: string;
@@ -26,12 +29,17 @@ export interface PiPhoneTalkOptions {
   readonly egressContext?: ModelEgressContext;
   readonly maxOutputTokens: number;
   readonly timeoutMs: number;
+  readonly asksAgainAfterMs: number;
   readonly fetch?: FetchFunction;
   readonly onResponse?: (response: ModelResponse) => void;
   readonly onUsage?: (usage: PhoneTalkUsage) => void;
 }
 
-export const PHONE_TALK_LIMITS = Object.freeze({ maxOutputTokens: 1_500, timeoutMs: 15_000 });
+export const PHONE_TALK_LIMITS = Object.freeze({
+  maxOutputTokens: 1_500,
+  timeoutMs: 15_000,
+  asksAgainAfterMs: 2_500,
+});
 
 const NOTHING_USED: AssistantMessage["usage"] = {
   input: 0,
@@ -64,7 +72,44 @@ export class PiPhoneTalk implements PhoneTalkModelPort {
   }
 
   async next(
-    { system, messages }: Parameters<PhoneTalkModelPort["next"]>[0],
+    request: PhoneTalkRequest,
+    signal: AbortSignal,
+    writtenSoFar: (output: string) => void,
+  ): Promise<string> {
+    const attempts = [new AbortController(), new AbortController()] as const;
+    const [first, second] = attempts;
+    let speaking: AbortController | null = null;
+    const ask = (attempt: AbortController) =>
+      this.#ask(request, AbortSignal.any([signal, attempt.signal]), (soFar) => {
+        speaking ??= attempt;
+        if (speaking !== attempt) return;
+        (attempt === first ? second : first).abort();
+        writtenSoFar(soFar);
+      });
+    const asked = ask(first);
+    const askedAgain = Promise.race([
+      asked.then(
+        () => undefined,
+        () => undefined,
+      ),
+      sleep(this.#options.asksAgainAfterMs, undefined, { signal: second.signal }),
+    ]).then(() => {
+      signal.throwIfAborted();
+      if (speaking) throw new Error("PHONE_TALK_ALREADY_SPEAKING");
+      return ask(second);
+    });
+    try {
+      return await Promise.any([asked, askedAgain]);
+    } catch {
+      signal.throwIfAborted();
+      return await (speaking === second ? askedAgain : asked);
+    } finally {
+      for (const attempt of attempts) attempt.abort();
+    }
+  }
+
+  async #ask(
+    { system, messages }: PhoneTalkRequest,
     signal: AbortSignal,
     writtenSoFar: (output: string) => void,
   ): Promise<string> {
@@ -99,14 +144,15 @@ export class PiPhoneTalk implements PhoneTalkModelPort {
       writtenSoFar(written);
     }
     const { stopReason, usage } = await answering.result();
-    onUsage?.({
-      provider: model.provider,
-      model: model.id,
-      inputTokens: usage.input,
-      outputTokens: usage.output,
-      cacheReadTokens: usage.cacheRead,
-      cacheWriteTokens: usage.cacheWrite,
-    });
+    if (usage.totalTokens > 0)
+      onUsage?.({
+        provider: model.provider,
+        model: model.id,
+        inputTokens: usage.input,
+        outputTokens: usage.output,
+        cacheReadTokens: usage.cacheRead,
+        cacheWriteTokens: usage.cacheWrite,
+      });
     signal.throwIfAborted();
     if (stopReason !== "stop") throw new Error(`PHONE_TALK_${stopReason.toUpperCase()}`);
     return exchange.restore(written);
