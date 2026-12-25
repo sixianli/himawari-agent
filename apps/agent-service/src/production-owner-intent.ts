@@ -66,7 +66,7 @@ function wireBytes(text: string): number {
   return Buffer.byteLength(JSON.stringify(text), "utf8") - 2;
 }
 
-function withinBytes(text: string, limit: number): string {
+export function withinBytes(text: string, limit: number): string {
   let bytes = 0;
   let kept = "";
   for (const character of text) {
@@ -81,7 +81,7 @@ type StartingMessage = Awaited<
   ReturnType<OwnerWordsDependencies["threads"]["readCommittedMessagesByIds"]>
 >[number];
 
-async function startingMessage(
+export async function startingMessage(
   { ownerId, agentId, threads }: OwnerWordsDependencies,
   source: RunExecutionSource,
 ): Promise<StartingMessage | undefined> {
@@ -195,7 +195,7 @@ function wordsForJudge(messages: readonly string[]): readonly string[] {
   return words;
 }
 
-function ownerWordsDependencies(
+export function ownerWordsDependencies(
   options: Pick<
     ProductionOwnerIntentOptions,
     "configuration" | "threads" | "payloads" | "protector"

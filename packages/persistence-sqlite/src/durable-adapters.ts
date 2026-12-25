@@ -43,6 +43,7 @@ import type {
   ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
+  ModelJobEventStorePort,
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
@@ -1552,6 +1553,13 @@ export class SqliteDurableAdapters {
     });
   }
 
+  modelJobEvents(): ModelJobEventStorePort {
+    return Object.freeze<ModelJobEventStorePort>({
+      list: (input) => this.context.read("modelJobEvents.list", input),
+      append: (input) => this.context.write("modelJobEvents.append", input),
+    });
+  }
+
   modelRouteAlerts(): ModelRouteAlertPort {
     return Object.freeze<ModelRouteAlertPort>({
       read: (input) => this.context.read("modelRouteAlerts.read", input),
@@ -1602,6 +1610,7 @@ export class SqliteDurableAdapters {
     return Object.freeze<RunObservationStorePort>({
       recordToolCall: (input) => this.context.write("runObservations.recordToolCall", input),
       recordFirstText: (input) => this.context.write("runObservations.recordFirstText", input),
+      recordEnding: (input) => this.context.write("runObservations.recordEnding", input),
     });
   }
 

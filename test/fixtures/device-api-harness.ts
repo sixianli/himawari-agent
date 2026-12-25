@@ -109,6 +109,7 @@ import {
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
 import {
   type DeviceChatCatalogEntry,
+  type DeviceChatModelJobs,
   deviceChatModels,
 } from "../../apps/agent-service/src/production-device-chat-models.ts";
 import { ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
@@ -274,6 +275,7 @@ export async function harness(
       readonly recheckWaitMs?: number;
       readonly catalogWaitMs?: number;
       readonly refreshCatalog?: () => Promise<void>;
+      readonly jobs?: DeviceChatModelJobs;
     };
   } = {},
 ): Promise<Harness> {
@@ -854,12 +856,13 @@ export async function harness(
                   (one, other) =>
                     Number(other.ref === models.primaryRef) - Number(one.ref === models.primaryRef),
                 )
-                .map(({ ref }) => ({ ref, role: "primary" })) as unknown as Parameters<
+                .map(({ ref }) => ({ ref, model: ref, role: "primary" })) as unknown as Parameters<
                 typeof deviceChatModels
               >[0]["configuration"]["modelDescriptors"];
             },
           },
           preferences: repository.ownerPreferences(),
+          ...(models.jobs ? { modelJobs: models.jobs } : {}),
         });
         return port ? { chatModels: port } : {};
       })(),

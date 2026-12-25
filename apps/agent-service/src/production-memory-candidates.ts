@@ -23,6 +23,7 @@ import {
 import { localDayStart } from "@himawari-agent/memory-engine";
 import { MEMORY_CONFIRMATION_JUDGE } from "@himawari-agent/prompt-catalog";
 import { containsCredential, isSafeToIndex } from "@himawari-agent/sensitive-capture";
+import type { ModelJob } from "./model-jobs.js";
 import { putPayloadOnce } from "./payload-once.js";
 
 type MemoryId = NonNullable<ExtractedMemoryCandidate["existingMemoryId"]>;
@@ -579,6 +580,8 @@ export interface MemoryCaptureCall {
   readonly retryToolCall: boolean;
   readonly maxOutputTokens?: number;
   readonly requestTimeoutMs?: number;
+  readonly job: ModelJob;
+  readonly check: (answer: string) => void | Promise<void>;
 }
 
 const UNKNOWN_CAPTURE_ERROR = "MEMORY_CAPTURE_FAILED";

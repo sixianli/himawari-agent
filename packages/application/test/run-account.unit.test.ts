@@ -82,6 +82,15 @@ describe("[I-261223-74o2] the account of one run: what was said and what is stil
     ).toBe(false);
   });
 
+  it("[ADR-0400] keeps what a subthread passed on to the main conversation apart from its own answer", () => {
+    const account = accountOf(
+      reply(1, [text("查到了。"), call("n", "main_thread_notify", { text: "三家都没货。" })]),
+      result("n"),
+    );
+    expect(joinedWords(account.answered)).toBe("查到了。");
+    expect(joinedWords(account.reported)).toBe("查到了。\n\n三家都没货。");
+  });
+
   it("holds a stop only once: asked again in silence it goes through, and after another finished step it holds again", () => {
     const messages = [
       reply(1, [call("a")]),
@@ -233,13 +242,14 @@ describe("[I-261223-74o2] reading the account back from what was stored", () => 
           new TextEncoder().encode(JSON.stringify(payloads.get(payload.ref))),
       },
     });
-    const add = (message: unknown) => {
+    const add = (message: unknown, marks: Record<string, unknown> = {}) => {
       const index = events.length;
       payloads.set(`message:${index}`, message);
       payloads.set(`envelope:${index}`, {
         phase: "ended",
         role: (message as { role: string }).role,
         payloadRef: `message:${index}`,
+        ...marks,
       });
       events.push({
         sequence: index + 1,
@@ -268,5 +278,15 @@ describe("[I-261223-74o2] reading the account back from what was stored", () => 
     f.reader.forget(runId);
     await f.reader.read(runId);
     expect(f.reads.at(-1)).toBe(0);
+  });
+
+  it("[ADR-0400] leaves out words the owner was never shown, and counts them once they are shown", async () => {
+    const f = stored([reply(1, [text("没查到。")], "stop")]);
+    const runId = createRunId("run-news");
+    const words = reply(2, [text("我想不出别的路。")], "stop");
+    f.add(words, { unshown: true });
+    expect(joinedWords((await f.reader.read(runId)).answered)).toBe("没查到。");
+    f.add(words);
+    expect(joinedWords((await f.reader.read(runId)).answered)).toBe("没查到。\n\n我想不出别的路。");
   });
 });

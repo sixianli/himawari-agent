@@ -3,7 +3,9 @@ import {
   ApplicationPortError,
   type CapabilityExecutionHandleStorePort,
   type ClockPort,
+  closestThinkingLevel,
   type DataClassification,
+  defaultThinkingLevel,
   type HostDirectoryGrant,
   hostDirectoryGrantStateKey,
   type IdGeneratorPort,
@@ -44,6 +46,7 @@ import {
   SUBTHREAD_IDENTITY,
 } from "@himawari-agent/prompt-catalog";
 import { COMPUTER_WORKSPACE } from "@himawari-agent/runtime-sandbox/computers";
+import type { MainModelChoice } from "./main-model.js";
 import type { SandboxCommandInventory } from "./sandbox-command-inventory.js";
 
 export function createProductionRunPolicy(options: {
@@ -53,6 +56,8 @@ export function createProductionRunPolicy(options: {
   readonly handles: Pick<CapabilityExecutionHandleStorePort, "listRunExecutionHandles">;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
+  readonly mainModel?: { forRun(): Promise<MainModelChoice> };
+  readonly thinkingLevelsOf?: (modelRef: string) => readonly string[];
   readonly workspaceRoot?: () => Promise<string | null>;
   readonly sandboxCommands?: () => Promise<SandboxCommandInventory>;
   readonly statusBoard?: (input: {
@@ -98,7 +103,12 @@ export function createProductionRunPolicy(options: {
       : undefined;
     const selection =
       chosen || !source.modelSelection?.inherited ? source.modelSelection : undefined;
-    const selected = selection ? chosen : primary;
+    const requested = selection ? chosen : primary;
+    const automatic =
+      requested?.ref === primary.ref ? await options.mainModel?.forRun() : undefined;
+    const selected =
+      (automatic && configuration.modelDescriptors.find(({ ref }) => ref === automatic.modelRef)) ??
+      requested;
     if (!selected || !isModelVisible(source.dataClassification))
       throw new ApplicationPortError(
         PORT_ERROR_CODES.INVALID_OPERATION,
@@ -121,6 +131,12 @@ export function createProductionRunPolicy(options: {
             dataClassification: source.dataClassification,
           })
         : undefined;
+    const modelRef = automatic?.modelRef ?? selected.ref;
+    const levels = options.thinkingLevelsOf?.(modelRef) ?? [];
+    const ownerLevel = selection?.thinkingLevel;
+    const thinkingLevel = ownerLevel
+      ? (closestThinkingLevel(levels, ownerLevel) ?? ownerLevel)
+      : (automatic?.thinkingLevel ?? defaultThinkingLevel(levels));
     const notice = runtimeEnvironmentNotice({
       coding: policy.coding !== undefined,
       workspaceRoot: policy.coding && options.workspaceRoot ? await options.workspaceRoot() : null,
@@ -234,8 +250,8 @@ export function createProductionRunPolicy(options: {
     }
     const handles = await listHandles(source.runId, options.clock.now());
     return Object.freeze({
-      modelRef: selected.ref,
-      ...(selection ? { thinkingLevel: selection.thinkingLevel } : {}),
+      modelRef,
+      ...(thinkingLevel ? { thinkingLevel } : {}),
       systemInstructionRef: instruction.payloadRef,
       policyVersion: policy.version,
       policies: [],
