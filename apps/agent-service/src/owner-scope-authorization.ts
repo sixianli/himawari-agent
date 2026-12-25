@@ -273,6 +273,7 @@ function deterministicFactCodes(
     ...(row.ownerPresenceRequired ? [POLICY_FACT_CODES.ownerPresenceRequired] : []),
     ...(row.standingRuleChange ? [POLICY_FACT_CODES.standingRuleChange] : []),
     ...(row.himawariSideOnly ? [POLICY_FACT_CODES.himawariSideOnly] : []),
+    ...(row.usesSignIn ? [POLICY_FACT_CODES.signedInSite] : []),
   ];
 }
 

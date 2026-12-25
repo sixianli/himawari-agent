@@ -137,7 +137,7 @@ afterAll(async () => {
 async function step(args: Record<string, unknown>, through = tools) {
   steps += 1;
   const invocation = {
-    ...call(`mac-${steps}`, { ...args, browser: "owner" }),
+    ...call(`mac-${steps}`, { ...args, ...(args["action"] === "open" ? { where: "mac" } : {}) }),
     executionDeadlineAt: new Date(Date.now() + RUN_LEFT_MS).toISOString(),
   };
   const attempt = async () => {

@@ -7,6 +7,9 @@ import HimawariManage
 import HimawariSenses
 import HimawariShare
 import SwiftUI
+#if os(iOS)
+import UserNotifications
+#endif
 
 public struct HimawariRootView: View {
     @State private var model = AppModel.launched
@@ -88,6 +91,12 @@ public struct HimawariRootView: View {
             }
             if phase == .background { model.movedToBackground() }
         }
+        #if os(iOS)
+        .onChange(of: model.badgeCount, initial: true) { _, count in
+            guard let count else { return }
+            Task { try? await UNUserNotificationCenter.current().setBadgeCount(count) }
+        }
+        #endif
     }
 }
 
@@ -107,13 +116,7 @@ struct MainShell: View {
     @State private var listening: ListeningController?
     @State private var herOpen: Bool
     @State private var herListenOpen = false
-    @State private var herOpensDevices = false
-    @State private var herOpensMemoryBatch: [String]?
-    @State private var herOpensDataExport = false
-    @State private var herOpensModels = false
-    @State private var herOpensSkill: String?
-    @State private var herOpensDoneActions = false
-    @State private var herHighlightsDevice: String?
+    @State private var herOpening: HerOpening?
     @State private var herVoiceprintOpen = false
     #if os(iOS)
     @State private var dictation = ChatDictation()
@@ -177,23 +180,10 @@ struct MainShell: View {
         .onChange(of: chat.revealRequest) { _, request in
             if request != nil { herOpen = false }
         }
-        .onChange(of: NotificationRouter.shared.approvalsRequested, initial: true) { _, requested in
-            guard requested else { return }
-            NotificationRouter.shared.approvalsRequested = false
-            herOpen = true
-        }
-        .onChange(of: NotificationRouter.shared.devicesRequested, initial: true) { _, requested in
-            guard requested else { return }
-            NotificationRouter.shared.devicesRequested = false
-            herHighlightsDevice = NotificationRouter.shared.signedInDeviceId
-            NotificationRouter.shared.signedInDeviceId = nil
-            herOpensDevices = true
-            herOpen = true
-        }
-        .onChange(of: NotificationRouter.shared.dataExportRequested, initial: true) { _, requested in
-            guard requested else { return }
-            NotificationRouter.shared.dataExportRequested = false
-            herOpensDataExport = true
+        .onChange(of: NotificationRouter.shared.opening, initial: true) { _, asked in
+            guard let asked else { return }
+            NotificationRouter.shared.opening = nil
+            herOpening = asked
             herOpen = true
         }
         .agentGrantPrompt(
@@ -216,24 +206,17 @@ struct MainShell: View {
     private var doors: MainChatDoors {
         MainChatDoors(
             herPage: { herOpen = true },
-            approvals: { herOpen = true },
-            memoryBatch: { batchIds in
-                herOpensMemoryBatch = batchIds
-                herOpen = true
-            },
-            models: {
-                herOpensModels = true
-                herOpen = true
-            },
-            skill: { name in
-                herOpensSkill = name
-                herOpen = true
-            },
-            doneActions: {
-                herOpensDoneActions = true
-                herOpen = true
-            }
+            approvals: { openHer(.approvals(approvalId: nil)) },
+            memoryBatch: { batchIds in openHer(.memoryBatch(batchIds)) },
+            models: { openHer(.models) },
+            skill: { name in openHer(.skill(name)) },
+            doneActions: { openHer(.doneActions) }
         )
+    }
+
+    private func openHer(_ target: HerOpening.Target) {
+        herOpening = HerOpening(target)
+        herOpen = true
     }
 
     private var herSheetKey: HerSheetKey {
@@ -242,13 +225,7 @@ struct MainShell: View {
             actions: actions.map(ObjectIdentifier.init),
             senses: model.senses.map(ObjectIdentifier.init),
             passkeys: model.passkeyCeremony != nil,
-            opensDevices: herOpensDevices,
-            highlightsDevice: herHighlightsDevice,
-            opensMemoryBatch: herOpensMemoryBatch,
-            opensDataExport: herOpensDataExport,
-            opensModels: herOpensModels,
-            opensSkill: herOpensSkill,
-            opensDoneActions: herOpensDoneActions,
+            opening: herOpening,
             threadId: fixedThreadId ?? lookup.threadId
         )
     }
@@ -285,13 +262,7 @@ struct MainShell: View {
             },
             unsentMessages: { model.unsentMessages },
             passkeyCeremony: model.passkeyCeremony,
-            opensDevices: herOpensDevices,
-            highlightsDevice: herHighlightsDevice,
-            opensMemoryBatch: herOpensMemoryBatch,
-            opensDataExport: herOpensDataExport,
-            opensModels: herOpensModels,
-            opensSkill: herOpensSkill,
-            opensDoneActions: herOpensDoneActions,
+            opening: herOpening,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
             messageOpener: { [chat] threadId, messageId in
                 guard chat.canReveal(messageId: messageId, in: threadId) else { return nil }
@@ -299,13 +270,7 @@ struct MainShell: View {
             }
         )
         .onDisappear {
-            herOpensDevices = false
-            herHighlightsDevice = nil
-            herOpensMemoryBatch = nil
-            herOpensDataExport = false
-            herOpensModels = false
-            herOpensSkill = nil
-            herOpensDoneActions = false
+            herOpening = nil
         }
         .sheet(isPresented: $herListenOpen) {
             if let listening {
@@ -341,6 +306,7 @@ struct MainChat: View {
     #if os(iOS)
     let dictation: ChatDictation
     #endif
+    @Environment(\.stillFrames) private var stillFrames
     @State fileprivate var browserSignIn: PendingApproval?
     @State private var files: OwnerFilesStore?
     @State private var doneActions: DoneActionsStore?
@@ -352,7 +318,7 @@ struct MainChat: View {
                 if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) }
                 if doneActions == nil { doneActions = DoneActionsStore(api: model.api, confirmKey: model.confirmKey) }
             }
-            .environment(\.stillFrames, covered)
+            .environment(\.stillFrames, covered || stillFrames)
             .environment(\.chatStopRun, stopRun)
             .environment(\.chatTryAgain, tryAgain)
             .environment(\.chatStopBackground, stopBackground)
@@ -361,7 +327,7 @@ struct MainChat: View {
             .environment(\.chatOwnerAwaited, (actions?.waitingCount ?? 0) > 0)
             .environment(\.chatApprovalCard, approvalCard)
             .environment(\.heldFileStore, files)
-            .environment(\.chatApprovalRuns, Set(actions?.pending.map(\.intent.runId) ?? []))
+            .environment(\.chatApprovalRuns, actions?.runsToShow ?? [])
             .environment(\.chatBrowserHandBack, browserHandBack)
             .environment(\.chatKeepsSecret, SecretKeeping.sheet(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)

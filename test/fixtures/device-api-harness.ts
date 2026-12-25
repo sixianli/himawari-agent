@@ -114,6 +114,7 @@ import {
   deviceChatModels,
 } from "../../apps/agent-service/src/production-device-chat-models.ts";
 import { ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
+import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import {
   ProductionHttpPayloadAdmission,
   ProductionThreadGatewayAccessPolicy,
@@ -271,7 +272,7 @@ export async function harness(
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
     readonly macChrome?: MacChromeBridge;
     readonly program?: (repository: SqliteProductStateRepository) => DeviceProgramPort;
-    readonly browserOwnerOnMac?: () => boolean;
+    readonly browserOnMac?: Parameters<typeof deviceBrowserLive>[0]["onMac"];
     readonly chatModels?: {
       readonly primaryRef: string;
       readonly catalog: readonly DeviceChatCatalogEntry[];
@@ -495,10 +496,17 @@ export async function harness(
     })(),
   });
   const threadAccess = new ProductionThreadGatewayAccessPolicy({ ownerId, agentId, sessions });
+  const listApprovals = () =>
+    repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" });
+  const waiting = new ProductionWaitingControl({
+    configuration: { ownerId, agentId },
+    listApprovals,
+    clock,
+  });
   const home = new ProductionHomeControl({
     settings: DEFAULT_HOME_FEED,
-    listApprovals: () =>
-      repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" }),
+    listApprovals,
+    waitingCount: () => waiting.count(),
     runThread: async () => null,
     threadTitle: async () => null,
     clock,
@@ -511,6 +519,7 @@ export async function harness(
       await approvalResolved.current?.();
     },
     homeControl: home,
+    waitingControl: waiting,
     configuration: { ownerId, agentId },
     repository,
     access: threadAccess,
@@ -716,7 +725,7 @@ export async function harness(
                   throw new Error("BROWSER_OPENING_AGAIN_NOT_CONFIGURED");
                 }),
               control: options.browserControl ?? { limitMs: 600_000, warnMs: 60_000 },
-              ...(options.browserOwnerOnMac ? { ownerOnMac: options.browserOwnerOnMac } : {}),
+              ...(options.browserOnMac ? { onMac: options.browserOnMac } : {}),
               ...(options.browserShownSession ? { shownSession: options.browserShownSession } : {}),
             }),
           }

@@ -12,6 +12,11 @@ extension CGFloat {
     }
 }
 
+struct HeldRow: Equatable {
+    let id: String
+    let top: CGFloat
+}
+
 struct TranscriptStack {
     static let guess: CGFloat = 80
     static let slack: CGFloat = 0.5
@@ -60,6 +65,11 @@ struct TranscriptStack {
         let frame = frames[index]
         let growsAboveTheReader = frame.maxY <= visibleTop || (firstTime && frame.minY < visibleTop)
         return growsAboveTheReader ? self.height(of: id) - before : 0
+    }
+
+    func offset(holding row: HeldRow) -> CGFloat? {
+        guard let index = order.firstIndex(of: row.id), frames.indices.contains(index) else { return nil }
+        return frames[index].minY - row.top
     }
 
     mutating func doubtAll() {

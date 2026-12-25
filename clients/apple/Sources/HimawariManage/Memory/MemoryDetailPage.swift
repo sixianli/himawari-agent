@@ -1,6 +1,59 @@
 import HimawariDesign
 import SwiftUI
 
+struct MemoryItemPage: View {
+    let store: MemoryStore
+    let memoryId: String
+    var opened: MemoryItem? = nil
+    let close: () -> Void
+    @State private var shown: MemoryItem?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let item = store.memory(memoryId) ?? shown ?? opened {
+                MemoryDetailPage(
+                    store: store,
+                    shown: item,
+                    useVersion: { item, historyId in
+                        leave { try await store.restoreVersion(item, historyId: historyId, reason: M.confirmRestoreVersion) }
+                    },
+                    delete: { item in
+                        leave { try await store.delete(item, reason: M.confirmDelete) }
+                    },
+                    save: { item, text in
+                        await perform { try await store.correct(item, text: text, reason: M.confirmEdit) }
+                    }
+                )
+                .onAppear { shown = item }
+            } else if store.phase == .loading {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                EmptyStateView(Text(store.phase == .loaded ? M.memoryGone : M.loadFailed))
+            }
+        }
+        .pageBackground()
+        .task { if store.memory(memoryId) == nil { await store.load() } }
+        .alert(M.actionFailed, isPresented: $failed) {}
+    }
+
+    private func leave(_ action: @escaping () async throws -> Void) {
+        Task {
+            if await perform(action) { close() }
+        }
+    }
+
+    private func perform(_ action: () async throws -> Void) async -> Bool {
+        do {
+            try await action()
+            return true
+        } catch {
+            failed = true
+            return false
+        }
+    }
+}
+
 struct MemoryDetailPage: View {
     let store: MemoryStore
     let shown: MemoryItem

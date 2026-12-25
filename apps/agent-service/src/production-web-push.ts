@@ -157,6 +157,7 @@ export interface PushCompanionChannel {
     readonly now: string;
     readonly approvals: readonly ApprovalRequest[];
     readonly reminders: readonly MemoryReminder[];
+    readonly badge: () => Promise<number | undefined>;
     readonly accountLocale: WebPushLocale | null;
     readonly visible: boolean;
   }): Promise<void>;
@@ -271,11 +272,17 @@ export class ProductionWebPush {
       })
     ).filter(({ remindAt }) => Date.parse(now) - Date.parse(remindAt) <= REMINDER_WINDOW_MS);
     await this.#collect(now, approvals, reminders);
-    await this.#deliver(now, approvals);
+    let counted: Promise<number | undefined> | undefined;
+    const badge = () => {
+      counted ??= this.#awaiting();
+      return counted;
+    };
+    await this.#deliver(now, approvals, badge);
     await this.#options.companion?.maintain({
       now,
       approvals,
       reminders,
+      badge,
       accountLocale: (await this.#options.readLocale?.()) ?? null,
       visible: this.#options.presence.anyVisible(now),
     });
@@ -382,7 +389,11 @@ export class ProductionWebPush {
     }
   }
 
-  async #deliver(now: string, approvals: readonly ApprovalRequest[]): Promise<void> {
+  async #deliver(
+    now: string,
+    approvals: readonly ApprovalRequest[],
+    badge: () => Promise<number | undefined>,
+  ): Promise<void> {
     const { ownerId, agentId, store } = this.#options;
     const kinds = await store.readKinds({ ownerId, agentId });
     const accountLocale = (await this.#options.readLocale?.()) ?? null;
@@ -409,16 +420,11 @@ export class ProductionWebPush {
       if (await this.#deferred(item, now, gated, decisions)) return true;
       return !visible && (await this.#place(item, contentOf, accountLocale));
     };
-    let counted: Promise<number | undefined> | undefined;
-    const awaiting = () => {
-      counted ??= this.#awaiting();
-      return counted;
-    };
     await this.#options.companion
       ?.deliver({
         now,
         approvals,
-        badge: awaiting,
+        badge,
         kinds,
         accountLocale,
         visible,

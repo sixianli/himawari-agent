@@ -122,6 +122,7 @@ import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { actionThingReaders } from "./action-things.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
+import { BrowserWarmth } from "./browser-warmth.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { ContextExternalContent } from "./context-external-content.js";
@@ -163,7 +164,7 @@ import { backgroundCommandLimits } from "./production-background-commands.js";
 import { ProductionBrowserFiles } from "./production-browser-files.js";
 import { leftHandOvers } from "./production-browser-hand-overs.js";
 import { DurableBrowserMemory } from "./production-browser-memory.js";
-import { createConfiguredBrowserTools } from "./production-browser-tools.js";
+import { BrowserToolError, createConfiguredBrowserTools } from "./production-browser-tools.js";
 import { chatFileInlineTokens } from "./production-chat-files.js";
 import { createConfiguredComputerTools } from "./production-computer-tools.js";
 import { ProductionConversationRecall } from "./production-conversation-recall.js";
@@ -988,6 +989,7 @@ export async function startTenantRuntime(
   let deviceActions: ReturnType<typeof createProductionDeviceActions> | undefined;
   let deviceLateReads: ProductionDeviceLateReads | undefined;
   let vault: VaultService | undefined;
+  let browserWarmth: BrowserWarmth | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
   let runDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
@@ -2837,6 +2839,16 @@ export async function startTenantRuntime(
         readLocale,
       });
       await browser?.restore().catch(() => undefined);
+      if (browser)
+        browserWarmth = new BrowserWarmth({
+          warm: () => browser.warm(),
+          onFailure: (error) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "browser.warm_failed",
+              code: error instanceof BrowserToolError ? error.code : "BROWSER_UNAVAILABLE",
+            }),
+        });
       const computers = configuration.runPolicy?.userComputers;
       let online: ProductionOnlineWork | undefined;
       if (computers)
@@ -2847,7 +2859,8 @@ export async function startTenantRuntime(
             productionEgressReview(judge),
           ),
           egressReviewing.signal,
-          ...(projectGithub ? [githubAccessOf(projectGithub)] : []),
+          projectGithub ? githubAccessOf(projectGithub) : undefined,
+          () => browserWarmth?.computersConnected(),
         );
       const workspaceFiles =
         computer?.placeFile && fileReadServices.fileChanges
@@ -3722,6 +3735,13 @@ export async function startTenantRuntime(
         protector: recallProtector,
         clock: { now: () => clock.now() },
         timeZone: ownerTimeZone,
+        proposals: externalProposals,
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "mcp-sync.save_failed",
+            code: stableErrorCode(error),
+          }),
       });
       {
         const mcpScope = { ownerId: configuration.ownerId, agentId: configuration.agentId };
@@ -3995,7 +4015,7 @@ export async function startTenantRuntime(
               .listApprovals(configuration.ownerId, configuration.agentId, {
                 status: "pending",
               }),
-          awaitingCount: async () => http?.home.awaitingCount(),
+          awaitingCount: async () => http?.waiting.count(),
           ...(proactive && proactiveStore && proactiveSeal
             ? {
                 proactive: createProactivePushSource({
@@ -4399,6 +4419,14 @@ export async function startTenantRuntime(
             event: "compaction.summary_request",
             runId: request.runId,
             sharedHead: summary.sharedHead,
+          }),
+        onModelStreamResent: (request, failure) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "model.stream_resent",
+            runId: request.runId,
+            code: failure.code,
+            message: failure.message,
           }),
         onModelStreamFailed: (request, failure) =>
           writeServiceDiagnostic(errorOutput, {
@@ -5288,6 +5316,7 @@ export async function startTenantRuntime(
         modelComposition?.descriptors.embedding.dimensions ??
         embedding.dimensions,
     });
+    browserWarmth?.serviceStarted();
     let stopping: Promise<void> | undefined;
     return Object.freeze({
       tenantId: input.tenantId,

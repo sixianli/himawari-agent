@@ -34,6 +34,7 @@ function validConfig(): Record<string, unknown> {
     admission: { startBytes: 512 * MIB, reserveBytes: 4096 * MIB, waitMs: 120_000, pollMs: 2000 },
     idle: {
       stopAfterMs: 900_000,
+      browserStopAfterMs: 259_200_000,
       checkIntervalMs: 60_000,
       staleAfterMs: 2_592_000_000,
       draftAbandonAfterMs: 86_400_000,
@@ -224,7 +225,7 @@ describe("浏览器电脑", () => {
     expect(
       await watchLive({
         ownerId: "owner-a",
-        profile: "owner",
+        session: "0".repeat(32),
         maxWidth: 800,
         maxHeight: 600,
         quality: 60,
@@ -239,7 +240,7 @@ describe("浏览器电脑", () => {
     expect(
       await watchLive({
         ownerId: "owner-a",
-        profile: "owner",
+        session: "0".repeat(32),
         maxWidth: 800,
         maxHeight: 600,
         quality: 60,
@@ -251,7 +252,7 @@ describe("浏览器电脑", () => {
     expect(
       await watchLive({
         ownerId: "owner-a",
-        profile: "owner",
+        session: "0".repeat(32),
         maxWidth: 800,
         maxHeight: 600,
         quality: 60,
@@ -265,7 +266,7 @@ describe("浏览器电脑", () => {
     expect(
       await watchLive({
         ownerId: "owner-a",
-        profile: "someone-else",
+        session: 7,
         maxWidth: 800,
         maxHeight: 600,
         quality: 60,

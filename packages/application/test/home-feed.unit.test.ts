@@ -43,9 +43,11 @@ function service(
   sources: readonly HomeSource[],
   settings = DEFAULT_HOME_FEED,
   failures: string[] = [],
+  waitingCount: () => Promise<number> = async () => 0,
 ) {
   return new HomeFeedService({
     sources,
+    waitingCount,
     settings,
     clock: { now: () => NOW },
     digest: (text) => {
@@ -72,10 +74,10 @@ describe("home feed ordering", () => {
     candidate("approval:soon", { kind: "approval", deadline: at(20) }),
     candidate("reminder:overdue", { deadline: at(-10) }),
     candidate("approval:later", { kind: "approval", deadline: at(3 * 1440) }),
-    candidate("external_proposal:new", { kind: "memory_confirm", createdAt: at(-5) }),
-    candidate("external_proposal:old", { kind: "memory_confirm", createdAt: at(-500) }),
-    candidate("external_proposal:tie-b", { kind: "memory_confirm", createdAt: at(-90) }),
-    candidate("external_proposal:tie-a", { kind: "memory_confirm", createdAt: at(-90) }),
+    candidate("note:new", { kind: "problem", createdAt: at(-5) }),
+    candidate("note:old", { kind: "problem", createdAt: at(-500) }),
+    candidate("note:tie-b", { kind: "problem", createdAt: at(-90) }),
+    candidate("note:tie-a", { kind: "problem", createdAt: at(-90) }),
     candidate("tidy:new", { kind: "done", awaitsOwner: false, createdAt: at(-1) }),
     candidate("run:old", { kind: "running", awaitsOwner: false, createdAt: at(-300) }),
   ];
@@ -85,10 +87,10 @@ describe("home feed ordering", () => {
     ["reminder:overdue", "deadline"],
     ["approval:soon", "deadline"],
     ["approval:later", "awaiting"],
-    ["external_proposal:new", "awaiting"],
-    ["external_proposal:tie-a", "awaiting"],
-    ["external_proposal:tie-b", "awaiting"],
-    ["external_proposal:old", "awaiting"],
+    ["note:new", "awaiting"],
+    ["note:tie-a", "awaiting"],
+    ["note:tie-b", "awaiting"],
+    ["note:old", "awaiting"],
     ["tidy:new", "recency"],
     ["run:old", "recency"],
   ];
@@ -120,86 +122,81 @@ describe("home feed ordering", () => {
     const ordered = orderHomeItems(
       [
         candidate("run:newest", { kind: "running", awaitsOwner: false, createdAt: at(0) }),
-        candidate("external_proposal:ancient", { kind: "memory_confirm", createdAt: at(-99_999) }),
+        candidate("note:ancient", { kind: "problem", createdAt: at(-99_999) }),
       ],
       NOW,
       DEFAULT_HOME_FEED.deadlineLeadMinutes,
     );
-    expect(ordered.map(({ key }) => key)).toEqual(["external_proposal:ancient", "run:newest"]);
+    expect(ordered.map(({ key }) => key)).toEqual(["note:ancient", "run:newest"]);
   });
 });
 
 describe("home feed count", () => {
-  const awaiting = [
-    candidate("insight:1"),
-    candidate("approval:1", { kind: "approval" }),
-    candidate("external_proposal:1", { kind: "memory_confirm" }),
-  ];
+  const awaiting = [candidate("insight:1"), candidate("approval:1", { kind: "approval" })];
   const others = [
     candidate("tidy:1", { kind: "done", awaitsOwner: false }),
     candidate("run:1", { kind: "running", awaitsOwner: false }),
   ];
 
-  it("equals the awaiting entries in the list and is the number the badge function returns", async () => {
-    const feed = service([fixed("mail", true, awaiting), fixed("done", false, others)]);
-    const read = await feed.read({ locale: "en" });
-    expect(read.awaitingCount).toBe(3);
-    expect(read.items.filter(({ awaitsOwner }) => awaitsOwner)).toHaveLength(3);
-    expect(read.items).toHaveLength(5);
+  it("[ADR 0370] is the number of cards waiting for consent, whatever else the list holds", async () => {
+    const read = await service(
+      [fixed("mail", true, awaiting), fixed("done", false, others)],
+      DEFAULT_HOME_FEED,
+      [],
+      async () => 7,
+    ).read({ locale: "en" });
+    expect(read.awaitingCount).toBe(7);
+    expect(read.items).toHaveLength(4);
     expect(read.awaitingTruncated).toBe(false);
-    expect(await feed.awaitingCount()).toBe(3);
   });
 
-  it("is zero when only finished and running things exist", async () => {
-    const feed = service([fixed("done", false, others), fixed("runs", false, [])]);
-    expect((await feed.read({ locale: "en" })).awaitingCount).toBe(0);
-    expect(await feed.awaitingCount()).toBe(0);
+  it("[ADR 0370] says the count could not be read and still answers with a number the installed apps can decode", async () => {
+    const failures: string[] = [];
+    const read = await service(
+      [fixed("mail", true, awaiting)],
+      DEFAULT_HOME_FEED,
+      failures,
+      async () => {
+        throw new Error("down");
+      },
+    ).read({ locale: "en" });
+    expect(read.awaitingCount).toBe(2);
+    expect(read.items).toHaveLength(2);
+    expect(read.incompleteSources).toEqual(["waiting"]);
+    expect(failures).toEqual(["waiting"]);
   });
 
   it("ignores an awaiting flag that contradicts the source it came from", async () => {
-    const feed = service([
+    const read = await service([
       fixed("done", false, [candidate("tidy:lying", { kind: "done", awaitsOwner: true })]),
       fixed("mail", true, [candidate("insight:lying", { awaitsOwner: false })]),
-    ]);
-    const read = await feed.read({ locale: "en" });
+    ]).read({ locale: "en" });
     expect(read.items).toEqual([]);
-    expect(read.awaitingCount).toBe(0);
-    expect(await feed.awaitingCount()).toBe(0);
   });
 
-  it("keeps the true count when the list is cut at the limit", async () => {
+  it("says so when the list is cut at the limit or a source could not read everything", async () => {
     const many = Array.from({ length: 7 }, (_, index) => candidate(`insight:${index}`));
-    const feed = service([fixed("mail", true, many), fixed("done", false, others)], {
+    const cut = await service([fixed("mail", true, many), fixed("done", false, others)], {
       ...DEFAULT_HOME_FEED,
       awaitingLimit: 4,
-    });
-    const read = await feed.read({ locale: "en" });
-    expect(read.items.filter(({ awaitsOwner }) => awaitsOwner)).toHaveLength(4);
-    expect(read.awaitingCount).toBe(7);
-    expect(read.awaitingTruncated).toBe(true);
-    expect(await feed.awaitingCount()).toBe(7);
+    }).read({ locale: "en" });
+    expect(cut.items.filter(({ awaitsOwner }) => awaitsOwner)).toHaveLength(4);
+    expect(cut.awaitingTruncated).toBe(true);
+    const unread = await service([fixed("reminders", true, awaiting, 12)]).read({ locale: "en" });
+    expect(unread.awaitingTruncated).toBe(true);
   });
 
-  it("adds what a source could not read within its own limit", async () => {
-    const feed = service([fixed("reminders", true, awaiting, 12)]);
-    const read = await feed.read({ locale: "en" });
-    expect(read.awaitingCount).toBe(15);
-    expect(read.awaitingTruncated).toBe(true);
-    expect(await feed.awaitingCount()).toBe(15);
-  });
-
-  it("counts one entry once when two sources return the same key", async () => {
-    const feed = service([
+  it("lists one entry once when two sources return the same key", async () => {
+    const read = await service([
       fixed("mail", true, [candidate("insight:1")]),
       fixed("reminders", true, [candidate("insight:1")]),
-    ]);
-    expect((await feed.read({ locale: "en" })).awaitingCount).toBe(1);
-    expect(await feed.awaitingCount()).toBe(1);
+    ]).read({ locale: "en" });
+    expect(read.items).toHaveLength(1);
   });
 
-  it("names a source that failed instead of dropping its entries silently", async () => {
+  it("names a source that failed or says its own answer is incomplete", async () => {
     const failures: string[] = [];
-    const feed = service(
+    const read = await service(
       [
         fixed("mail", true, awaiting),
         {
@@ -209,58 +206,26 @@ describe("home feed count", () => {
             throw new Error("down");
           },
         },
+        {
+          name: "rules",
+          awaitsOwner: true,
+          read: async () => ({ items: [], unread: 0, incomplete: true }),
+        },
       ],
       DEFAULT_HOME_FEED,
       failures,
-    );
-    const read = await feed.read({ locale: "en" });
-    expect(read.incompleteSources).toEqual(["approvals"]);
-    expect(read.awaitingCount).toBe(3);
+    ).read({ locale: "en" });
+    expect(read.incompleteSources).toEqual(["approvals", "rules"]);
+    expect(read.items).toHaveLength(2);
     expect(failures).toEqual(["approvals"]);
-    expect(await feed.awaitingCount()).toBeUndefined();
   });
 
-  it("gives no badge number when a source says its own answer is incomplete", async () => {
-    const feed = service([
-      fixed("mail", true, awaiting),
-      {
-        name: "rules",
-        awaitsOwner: true,
-        read: async () => ({ items: [], unread: 0, incomplete: true }),
-      },
-    ]);
-    const read = await feed.read({ locale: "en" });
-    expect(read.incompleteSources).toEqual(["rules"]);
-    expect(read.awaitingCount).toBe(3);
-    expect(await feed.awaitingCount()).toBeUndefined();
-  });
-
-  it("counts an awaiting entry even when something that does not wait shares its key and was read first", async () => {
-    const feed = service([
+  it("keeps an awaiting entry even when something that does not wait shares its key and was read first", async () => {
+    const read = await service([
       fixed("done", false, [candidate("shared:1", { kind: "done", awaitsOwner: false })]),
       fixed("mail", true, [candidate("shared:1")]),
-    ]);
-    const read = await feed.read({ locale: "en" });
-    expect(read.awaitingCount).toBe(1);
+    ]).read({ locale: "en" });
     expect(read.items.map(({ awaitsOwner }) => awaitsOwner)).toEqual([true]);
-    expect(await feed.awaitingCount()).toBe(1);
-  });
-
-  it("does not read finished and running sources for the badge", async () => {
-    let reads = 0;
-    const feed = service([
-      fixed("mail", true, awaiting),
-      {
-        name: "done",
-        awaitsOwner: false,
-        read: async () => {
-          reads += 1;
-          return { items: others, unread: 0 };
-        },
-      },
-    ]);
-    await feed.awaitingCount();
-    expect(reads).toBe(0);
   });
 });
 

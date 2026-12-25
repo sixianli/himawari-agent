@@ -4,6 +4,10 @@ public enum PageLayout {
     public static let firstGroupTop: CGFloat = 8
 }
 
+public enum ButtonPairLayout {
+    public static let gap: CGFloat = 8
+}
+
 public enum DeveloperLayout {
     public static let tileRadius: CGFloat = 26
     public static let tileGap: CGFloat = 12

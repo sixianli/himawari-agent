@@ -34,12 +34,37 @@ struct AgentPage: View {
                 }
                 .disabled(store.working)
                 Section {
+                    NavigationLink(value: HerPage.Page.agentMemories(agentId)) {
+                        HerLinkLabel(title: M.agentMemories, value: "\(agent.savedMemories)")
+                    }
+                    .accessibilityIdentifier("agent-saved-memories")
+                }
+                if !agent.decidedProjects.isEmpty {
+                    Section {
+                        ForEach(agent.decidedProjects) { project in
+                            ServerSwitch(isOn: project.approval == .approved) { on in
+                                await finish { try await store.setProject(project, of: agent, approved: on) }
+                            } label: {
+                                Text(project.name ?? M.unnamedProject).foregroundStyle(Color.hmText)
+                                Text(M.projectNotesCount(project.notes)).foregroundStyle(Color.hmMuted)
+                            }
+                        }
+                    } header: {
+                        Text(M.projectNotes).foregroundStyle(Color.hmMuted)
+                    } footer: {
+                        Text(M.projectNotesFoot).foregroundStyle(Color.hmMuted)
+                    }
+                    .disabled(store.working)
+                }
+                Section {
                     Button(M.agentRevoke, role: .destructive) { revoking = true }
                         .foregroundStyle(Color.hmDanger)
                         .disabled(store.working)
+                        .accessibilityIdentifier("agent-revoke")
                 }
             }
         }
+        .task { await store.load() }
         .refreshable { await store.load() }
         .overlay {
             if shown == nil {

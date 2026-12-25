@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { InboxReread } from "@himawari-agent/application";
 import {
   createAgentId,
   createAuthorityLeaseId,
@@ -468,6 +469,51 @@ describe("inbox", () => {
     });
     expect(calls).toHaveLength(0);
     expect(rows()[0]).toMatchObject({ status: "failed" });
+  });
+
+  it("[I-261212-hijf] an event whose stored words are gone is read from its source again, one the source no longer has is closed, and one that cannot be read now is tried again", async () => {
+    const { make, worker, rows, file } = await fixture();
+    const inbox = make();
+    const reread: Record<string, InboxReread> = {
+      still: { kind: "found", summary: "重新取来的信" },
+      deleted: { kind: "gone" },
+      offline: { kind: "unreadable" },
+    };
+    const asked: string[] = [];
+    inbox.sources.register({
+      kind: "mail",
+      describe: "新邮件",
+      externalContent: true,
+      fromOwner: false,
+      priority: 5,
+      reread: async (sourceRef) => {
+        asked.push(sourceRef);
+        return reread[sourceRef] ?? { kind: "gone" };
+      },
+    });
+    for (const ref of ["still", "deleted", "offline", "kept"])
+      await inbox.submit(mail(ref, { sourceKind: "mail" }));
+    await inbox.submit(mail("no-source"));
+    const handle = openQualifiedDatabase(file);
+    handle.exec("UPDATE inbox_events SET summary_ref = NULL WHERE source_ref <> 'kept'");
+    handle.close();
+    const { calls, delivery } = recorder();
+    const work = worker(inbox, delivery);
+    await work.handle((await work.claim()) as never);
+    expect(asked.sort()).toEqual(["deleted", "offline", "still"]);
+    expect(calls.map(({ summaries }) => [...summaries].sort())).toEqual([
+      ["重新取来的信", "邮件 kept 的简要"].sort(),
+    ]);
+    expect(
+      Object.fromEntries(rows().map((row) => [row.ref, [row.status, row.reasonCode]])),
+    ).toEqual({
+      still: ["done", "nothing_new"],
+      kept: ["done", "nothing_new"],
+      deleted: ["done", "source_gone"],
+      offline: ["queued", null],
+      "no-source": ["failed", "summary_missing"],
+    });
+    expect(rows().find(({ ref }) => ref === "offline")).toMatchObject({ failures: 1 });
   });
 
   it("[ADR-0369] keeps an event this process is still working on, however long it takes, and still takes back one whose process died", async () => {

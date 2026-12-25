@@ -15,9 +15,7 @@ import {
   type McpSyncItemResult,
   type McpSyncItemStatus,
   type McpSyncLimits,
-  type McpSyncNoteDecision,
   type McpSyncOverview,
-  type McpSyncPendingEntry,
   type McpSyncProjectDecision,
   type McpSyncProjectView,
   type McpSyncPushDelete,
@@ -74,7 +72,6 @@ const STATE_ACTIVE = "active";
 const STATE_DELETED = "deleted";
 const STATE_OWNER_DELETED = "owner_deleted";
 const STATE_AWAITING_APPROVAL = "awaiting_project_approval";
-const STATE_AWAITING_CONFIRMATION = "awaiting_confirmation";
 const STATE_REFUSED = "refused";
 
 function instant(value: unknown): value is string {
@@ -121,7 +118,7 @@ export class SqliteMcpMemorySyncOperations {
       case "mcpMemorySync.replacedMemory":
         return this.replacedMemory(payload as Scope & { proposalId: string });
       case "mcpMemorySync.overview":
-        return this.overview(payload as Scope & { limit: number });
+        return this.overview(payload as Scope);
       case "mcpMemorySync.decideProject":
         return this.decideProject(
           payload as Scope & {
@@ -130,10 +127,6 @@ export class SqliteMcpMemorySyncOperations {
             decision: McpSyncProjectDecision;
             now: string;
           },
-        );
-      case "mcpMemorySync.decideNote":
-        return this.decideNote(
-          payload as Scope & { entryId: string; decision: McpSyncNoteDecision; now: string },
         );
       case "mcpMemorySync.resolveAttention":
         return this.resolveAttention(
@@ -248,7 +241,6 @@ export class SqliteMcpMemorySyncOperations {
       !Number.isInteger(input.brakePermille) ||
       input.brakePermille < 0 ||
       input.brakePermille > 1000 ||
-      (input.pushPolicy !== "ask" && input.pushPolicy !== "direct") ||
       input.items.some((item) => !this.itemValid(item))
     )
       return this.invalid();
@@ -549,8 +541,16 @@ export class SqliteMcpMemorySyncOperations {
     item: McpSyncPushItem,
     entryId: string,
     projectId: string,
+    proposal?: ProposalRow,
   ): McpSyncItemResult {
-    return { index: item.index, status, versionTag: item.textSha256, entryId, projectId };
+    return {
+      index: item.index,
+      status,
+      versionTag: item.textSha256,
+      entryId,
+      projectId,
+      pendingProposalId: proposal?.status === "pending" ? proposal.id : null,
+    };
   }
 
   private applyItem(input: McpSyncPushInput, item: McpSyncPushItem): McpSyncItemResult | null {
@@ -608,8 +608,8 @@ export class SqliteMcpMemorySyncOperations {
         )
         .run(STATE_ACTIVE, input.now, existing.entryId);
       const status: McpSyncItemStatus =
-        previous?.status === "rejected" ? "declined_before" : "unchanged";
-      return this.result(status, item, existing.entryId, projectId);
+        previous.status === "rejected" ? "declined_before" : "unchanged";
+      return this.result(status, item, existing.entryId, projectId, previous);
     }
     const submitted = this.proposals.execute("externalMemoryProposal.submit", {
       ownerId: input.ownerId,
@@ -665,7 +665,7 @@ export class SqliteMcpMemorySyncOperations {
           input.now,
         );
       this.writeVersion(input, item, entryId, 1, proposal.id);
-      return this.result(status, item, entryId, projectId);
+      return this.result(status, item, entryId, projectId, proposal);
     }
     const version = existing.version + 1;
     this.database
@@ -700,7 +700,7 @@ export class SqliteMcpMemorySyncOperations {
            WHERE id = ? AND status = 'pending'`,
         )
         .run(input.now, proposal.id, previous.id);
-    return this.result(status, item, existing.entryId, projectId);
+    return this.result(status, item, existing.entryId, projectId, proposal);
   }
 
   private applyNote(
@@ -745,11 +745,9 @@ export class SqliteMcpMemorySyncOperations {
       const status: McpSyncItemStatus =
         settled === STATE_ACTIVE
           ? "unchanged"
-          : settled === STATE_AWAITING_CONFIRMATION
-            ? "pending"
-            : settled === STATE_REFUSED
-              ? "declined_before"
-              : "awaiting_project_approval";
+          : settled === STATE_REFUSED
+            ? "declined_before"
+            : "awaiting_project_approval";
       return this.result(status, item, existing.entryId, projectId);
     }
     if (existing === undefined) {
@@ -814,70 +812,30 @@ export class SqliteMcpMemorySyncOperations {
     );
   }
 
-  private overview(input: Scope & { limit: number }): McpSyncOverview {
-    if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 1000) this.invalid();
-    const pendingStates = [STATE_AWAITING_APPROVAL, STATE_AWAITING_CONFIRMATION, STATE_REFUSED];
-    const marks = pendingStates.map(() => "?").join(", ");
-    const total = this.database
+  private overview(input: Scope): McpSyncOverview {
+    const projects = this.database
       .prepare(
-        `SELECT COUNT(*) FROM mcp_sync_entries
-         WHERE owner_id = ? AND agent_id = ? AND state IN (${marks})
-           AND kind = 'project_note'`,
+        `SELECT p.connection_id AS connectionId, c.name AS connectionName,
+           c.status AS connectionStatus, p.project_id AS projectId, j.display_name AS projectName,
+           p.status AS approval, p.created_at AS createdAt, p.decided_at AS decidedAt,
+           (SELECT COUNT(*) FROM mcp_sync_entries e
+             WHERE e.owner_id = p.owner_id AND e.agent_id = p.agent_id
+               AND e.connection_id = p.connection_id AND e.project_id = p.project_id
+               AND e.kind = 'project_note' AND e.state NOT IN (?, ?)
+               AND e.source_deleted_at IS NULL) AS notes
+         FROM mcp_project_approvals p
+         JOIN mcp_connections c ON c.id = p.connection_id
+         JOIN mcp_projects j ON j.owner_id = p.owner_id AND j.agent_id = p.agent_id
+           AND j.id = p.project_id
+         WHERE p.owner_id = ? AND p.agent_id = ?
+         ORDER BY p.created_at, p.connection_id, p.project_id`,
       )
-      .pluck()
-      .get(input.ownerId, input.agentId, ...pendingStates) as number;
-    const rows = this.database
-      .prepare(
-        `SELECT e.entry_id AS entryId, e.connection_id AS connectionId,
-           c.name AS connectionName, e.project_id AS projectId, e.kind, e.category,
-           e.classification, e.state, e.version, e.content_ref AS contentRef,
-           e.source_deleted_at AS sourceDeletedAt, e.last_synced_at AS lastSyncedAt,
-           (SELECT v.content_ref FROM mcp_sync_versions v
-             WHERE v.entry_id = e.entry_id AND v.version < e.version
-             ORDER BY v.version DESC LIMIT 1) AS previousContentRef
-         FROM mcp_sync_entries e JOIN mcp_connections c ON c.id = e.connection_id
-         WHERE e.owner_id = ? AND e.agent_id = ? AND e.state IN (${marks})
-           AND e.kind = 'project_note'
-         ORDER BY e.connection_id, e.project_id, e.last_synced_at DESC, e.entry_id
-         LIMIT ?`,
-      )
-      .all(input.ownerId, input.agentId, ...pendingStates, input.limit) as {
-      entryId: string;
-      connectionId: string;
-      connectionName: string;
-      projectId: string;
-      kind: McpSyncPendingEntry["kind"];
-      category: string;
-      classification: string;
-      state: McpSyncPendingEntry["state"];
-      version: number;
-      contentRef: string;
-      sourceDeletedAt: string | null;
-      lastSyncedAt: string;
-      previousContentRef: string | null;
-    }[];
-    const entries: McpSyncPendingEntry[] = rows.map(({ sourceDeletedAt, ...row }) => ({
-      ...row,
-      classification: syncClassification(row.classification),
-      projectName: this.projectName(input, row.projectId),
-      sourceDeleted: sourceDeletedAt !== null,
-    }));
-    const projects = (
-      this.database
-        .prepare(
-          `SELECT p.connection_id AS connectionId, c.name AS connectionName,
-             p.project_id AS projectId, p.status AS approval
-           FROM mcp_project_approvals p JOIN mcp_connections c ON c.id = p.connection_id
-           WHERE p.owner_id = ? AND p.agent_id = ?
-           ORDER BY p.connection_id, p.project_id`,
-        )
-        .all(input.ownerId, input.agentId) as {
-        connectionId: string;
-        connectionName: string;
-        projectId: string;
-        approval: McpSyncProjectView["approval"];
-      }[]
-    ).map((row) => ({ ...row, projectName: this.projectName(input, row.projectId) }));
+      .all(
+        STATE_DELETED,
+        STATE_OWNER_DELETED,
+        input.ownerId,
+        input.agentId,
+      ) as McpSyncProjectView[];
     const attention = (
       this.database
         .prepare(
@@ -896,7 +854,7 @@ export class SqliteMcpMemorySyncOperations {
         )
         .all(input.ownerId, input.agentId) as Omit<McpSyncAttentionView, "projectName">[]
     ).map((row) => ({ ...row, projectName: this.projectName(input, row.projectId) }));
-    return { projects, entries, entriesTotal: total, attention };
+    return { projects, attention };
   }
 
   private decideProject(
@@ -917,80 +875,23 @@ export class SqliteMcpMemorySyncOperations {
       )
       .run(status, input.now, input.ownerId, input.agentId, input.connectionId, input.projectId);
     if (found.changes === 0) return { found: false, changed: 0 };
-    const rows = this.database
+    const changed = this.database
       .prepare(
-        `SELECT entry_id AS entryId, classification FROM mcp_sync_entries
+        `UPDATE mcp_sync_entries SET state = ?
          WHERE owner_id = ? AND agent_id = ? AND connection_id = ? AND project_id = ?
            AND kind = 'project_note' AND state IN (?, ?, ?)`,
       )
-      .all(
+      .run(
+        input.decision === "approve" ? STATE_ACTIVE : STATE_REFUSED,
         input.ownerId,
         input.agentId,
         input.connectionId,
         input.projectId,
         STATE_AWAITING_APPROVAL,
         STATE_REFUSED,
-        input.decision === "decline" ? STATE_AWAITING_CONFIRMATION : STATE_REFUSED,
-      ) as { entryId: string; classification: string }[];
-    const move = this.database.prepare(
-      "UPDATE mcp_sync_entries SET state = ? WHERE entry_id = ? AND state IN (?, ?, ?)",
-    );
-    let changed = 0;
-    for (const row of rows) {
-      const state = input.decision === "decline" ? STATE_REFUSED : STATE_ACTIVE;
-      changed += move.run(
-        state,
-        row.entryId,
-        STATE_AWAITING_APPROVAL,
-        STATE_REFUSED,
-        input.decision === "decline" ? STATE_AWAITING_CONFIRMATION : STATE_REFUSED,
+        STATE_ACTIVE,
       ).changes;
-    }
     return { found: true, changed };
-  }
-
-  private decideNote(
-    input: Scope & { entryId: string; decision: McpSyncNoteDecision; now: string },
-  ): { found: boolean; state: string | null } {
-    if (
-      !instant(input.now) ||
-      !["confirm", "refuse", "restore"].includes(input.decision) ||
-      typeof input.entryId !== "string"
-    )
-      this.invalid();
-    const row = this.database
-      .prepare(
-        `SELECT state, connection_id AS connectionId, project_id AS projectId
-         FROM mcp_sync_entries
-         WHERE owner_id = ? AND agent_id = ? AND entry_id = ? AND kind = 'project_note'`,
-      )
-      .get(input.ownerId, input.agentId, input.entryId) as
-      | { state: string; connectionId: string; projectId: string }
-      | undefined;
-    if (row === undefined) return { found: false, state: null };
-    let next: string = row.state;
-    if (input.decision === "confirm" && row.state === STATE_AWAITING_CONFIRMATION)
-      next = STATE_ACTIVE;
-    else if (
-      input.decision === "refuse" &&
-      (row.state === STATE_AWAITING_CONFIRMATION || row.state === STATE_ACTIVE)
-    )
-      next = STATE_REFUSED;
-    else if (input.decision === "restore" && row.state === STATE_REFUSED) {
-      const approval = this.database
-        .prepare(
-          `SELECT status FROM mcp_project_approvals
-           WHERE owner_id = ? AND agent_id = ? AND connection_id = ? AND project_id = ?`,
-        )
-        .pluck()
-        .get(input.ownerId, input.agentId, row.connectionId, row.projectId) as string | undefined;
-      next = approval === "approved" ? STATE_AWAITING_CONFIRMATION : STATE_AWAITING_APPROVAL;
-    }
-    if (next !== row.state)
-      this.database
-        .prepare("UPDATE mcp_sync_entries SET state = ? WHERE entry_id = ?")
-        .run(next, input.entryId);
-    return { found: true, state: next };
   }
 
   private resolveAttention(

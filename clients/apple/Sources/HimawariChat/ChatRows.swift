@@ -20,7 +20,7 @@ enum ChatRow: Identifiable, Equatable {
     case sent(OutgoingMessage)
     case awaiting(messageId: String)
     case approvals(runId: String, under: String)
-    case browser(runId: String, browser: BrowserProfile)
+    case browser(runId: String)
 
     static let lone = BubblePlacement(timeAbove: nil, gapAbove: .newSpeaker)
 
@@ -74,7 +74,7 @@ enum ChatRow: Identifiable, Equatable {
         case let .sent(message): Self.id(ofMessage: message.listedId)
         case let .awaiting(messageId): Self.id(ofJob: messageId)
         case let .approvals(runId, _): "approvals:\(runId)"
-        case let .browser(runId, _): "browser:\(runId)"
+        case let .browser(runId): "browser:\(runId)"
         }
     }
 
@@ -307,14 +307,14 @@ extension ChatStore {
     }
 
     private func browserSpot(closed: Set<String>, in threadId: String, index: TranscriptIndex) -> BrowserSpot? {
-        guard let use = latestBrowserUse(in: threadId), !closed.contains(use.runId) else { return nil }
-        let row = ChatRow.browser(runId: use.runId, browser: use.browser)
+        guard let runId = latestBrowserRun(in: threadId), !closed.contains(runId) else { return nil }
+        let row = ChatRow.browser(runId: runId)
         for (position, entry) in index.entries.enumerated() {
-            if case let .process(round) = entry, round.runId == use.runId, let job = jobRow(round, in: threadId), job.line != .done {
+            if case let .process(round) = entry, round.runId == runId, let job = jobRow(round, in: threadId), job.line != .done {
                 return BrowserSpot(position: position, underItsStep: true, row: row)
             }
         }
-        let answer = index.entries.firstIndex { if case let .message(message) = $0 { message.role == .agent && message.runId == use.runId } else { false } }
+        let answer = index.entries.firstIndex { if case let .message(message) = $0 { message.role == .agent && message.runId == runId } else { false } }
         return answer.map { BrowserSpot(position: $0, underItsStep: false, row: row) }
     }
 

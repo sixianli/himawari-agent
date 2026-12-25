@@ -114,7 +114,6 @@ describe("[P5-C][check] one list of external memory categories, one set of keys"
           ops.execute("mcpMemorySync.replacedMemory", input) as never,
         overview: async (input) => ops.execute("mcpMemorySync.overview", input) as never,
         decideProject: async (input) => ops.execute("mcpMemorySync.decideProject", input) as never,
-        decideNote: async (input) => ops.execute("mcpMemorySync.decideNote", input) as never,
         resolveAttention: async (input) =>
           ops.execute("mcpMemorySync.resolveAttention", input) as never,
       };
@@ -132,6 +131,10 @@ describe("[P5-C][check] one list of external memory categories, one set of keys"
         protector: adapters.payloadProtector,
         clock: { now: () => NOW },
         timeZone: fixedTimeZone("Asia/Tokyo"),
+        proposals: {} as never,
+        onFailure: (error) => {
+          throw error;
+        },
       });
       const ids = [
         "~/.claude/projects/a b/memory/偏好.md",
@@ -140,7 +143,7 @@ describe("[P5-C][check] one list of external memory categories, one set of keys"
         "plain",
       ];
       const result = await sync.sync(
-        { id: "conn-check", entry: "oauth" },
+        { id: "conn-check", entry: "oauth", pushPolicy: "ask" },
         {
           entries: ids.map((id, index) => ({
             id,

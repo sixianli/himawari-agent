@@ -125,6 +125,43 @@ final class AppReporterTests: XCTestCase {
         ])])
     }
 
+    func testAnOutageNobodyCouldSeeIsNotReported() async throws {
+        let server = ReportServer()
+        let clock = Clock()
+        let reports = try reporter(server, clock: clock)
+
+        reports.screenChanged(onScreen: false)
+        reports.connectionChanged(online: false, offlineShown: true)
+        clock.date = clock.date.addingTimeInterval(900)
+        reports.connectionChanged(online: true, offlineShown: false)
+        await settle(reports)
+
+        let delivered = await server.sent
+        XCTAssertEqual(entries(delivered), [])
+    }
+
+    func testAnOutageIsCountedOnlyWhileItIsOnScreen() async throws {
+        let server = ReportServer()
+        let clock = Clock()
+        let reports = try reporter(server, clock: clock)
+
+        reports.connectionChanged(online: false, offlineShown: true)
+        clock.date = clock.date.addingTimeInterval(5)
+        reports.screenChanged(onScreen: false)
+        clock.date = clock.date.addingTimeInterval(900)
+        reports.screenChanged(onScreen: true)
+        clock.date = clock.date.addingTimeInterval(7)
+        reports.connectionChanged(online: true, offlineShown: false)
+        await settle(reports)
+
+        let delivered = await server.sent
+        let lasted = entries(delivered).compactMap { entry -> JSONValue? in
+            guard case let .object(fields) = entry else { return nil }
+            return fields["durationMs"]
+        }
+        XCTAssertEqual(lasted, [.number(5000), .number(7000)])
+    }
+
     func testEntriesThatCouldNotBeSentAreKeptAcrossRestartsAndSentLater() async throws {
         let server = ReportServer()
         await server.fail(true)
