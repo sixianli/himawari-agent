@@ -43,6 +43,9 @@ extension M {
     static var projectUnreadable: String { text("启动说明写错了，回聊天里让 Himawari 改", ja: "起動の設定に誤りがあります。チャットで Himawari に直してもらってください", en: "Its start settings are wrong. Ask Himawari in chat to fix them") }
     static var projectDidNotStart: String { text("没跑起来", ja: "起動しませんでした", en: "It Didn't Start") }
     static var projectTryAgain: String { text("再试一次", ja: "もう一度", en: "Try Again") }
+    static func projectPortTaken(_ port: Int) -> String {
+        text("这台设备上别的程序占着它要用的端口 \(port)，关掉那个程序再打开", ja: "この端末の別のプログラムがポート \(port) を使っています。終了してからもう一度開いてください", en: "Another program on this device is using port \(port), which it needs. Quit that program, then open again")
+    }
     static var projectOpenFailed: String { text("没连上，稍后再试", ja: "接続できませんでした。あとでもう一度", en: "Couldn't connect. Try again later") }
 
     static var projectRepositoryPrivate: String { text("私有仓库", ja: "非公開リポジトリ", en: "Private Repository") }

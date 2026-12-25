@@ -29,7 +29,7 @@ final class ProjectRunningTests: XCTestCase {
     }
 
     private func view(_ state: ProjectProgram.State, log: String? = nil) throws -> ProjectProgramView {
-        let url = try XCTUnwrap(URL(string: "http://localhost:3000"))
+        let url = try XCTUnwrap(URL(string: "http://localhost:47311"))
         return ProjectProgramView(state: .known, programs: [ProjectProgram(name: "web", url: url, state: state, log: log)])
     }
 
@@ -46,13 +46,26 @@ final class ProjectRunningTests: XCTestCase {
     func testAProgramThatIsStillStartingIsWaitedForAndThenOpened() async throws {
         let (model, looks) = model([try view(.starting), try view(.starting), try view(.ready)])
         await model.open()
-        XCTAssertEqual(model.shown, .open(try XCTUnwrap(URL(string: "http://localhost:3000"))))
-        XCTAssertEqual(model.dataStore?.proxyConfigurations.count, 1)
+        XCTAssertEqual(model.shown, .open(try XCTUnwrap(URL(string: "http://localhost:47311"))))
         XCTAssertEqual(model.dataStore?.isPersistent, false)
         let asked = await looks.asked
         XCTAssertEqual(asked, 3)
-        model.close()
+        await model.returned()
+        XCTAssertEqual(model.shown, .open(try XCTUnwrap(URL(string: "http://localhost:47311"))))
+        await model.close()
         XCTAssertNil(model.dataStore)
+    }
+
+    func testTheFirstProgramIsThePageAndTheOthersKeepTheirOwnPorts() throws {
+        func program(_ url: String) throws -> ProjectProgram {
+            ProjectProgram(name: url, url: try XCTUnwrap(URL(string: url)), state: .ready)
+        }
+        let ports = try XCTUnwrap(ProjectProgramPorts([try program("http://localhost:5173"), try program("http://localhost:8000"), try program("http://localhost")]))
+        XCTAssertEqual(ports.page, 5173)
+        XCTAssertEqual(ports.others, [8000, 80])
+        XCTAssertEqual(ports.address(at: 5173).absoluteString, "http://localhost:5173")
+        XCTAssertEqual(ports.address(at: 60001).absoluteString, "http://localhost:60001")
+        XCTAssertNil(ProjectProgramPorts([]))
     }
 
     func testAnOlderVersionIsAskedForByItsNumberAndNeverSwappedForTheCurrentOne() async throws {

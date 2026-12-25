@@ -43,6 +43,7 @@ final class ProjectRunningModel {
     @ObservationIgnored private let access: ProjectProgramAccess
     @ObservationIgnored private let pause: @Sendable () async throws -> Void
     @ObservationIgnored private var tunnel: ProjectProgramTunnel?
+    @ObservationIgnored private var ports: ProjectProgramPorts?
 
     init(threadId: String, version: Int? = nil, access: ProjectProgramAccess, pause: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: ProjectRunningModel.retryDelay) }) {
         self.threadId = threadId
@@ -62,16 +63,25 @@ final class ProjectRunningModel {
                 tries += 1
             }
             try await settle(view)
-        } catch is CancellationError {
         } catch {
-            shown = .unreachable
+            await told(error)
         }
     }
 
-    func close() {
-        tunnel?.stop()
+    func close() async {
+        let made = tunnel
         tunnel = nil
         dataStore = nil
+        await made?.stop()
+    }
+
+    func returned() async {
+        guard let tunnel, let ports else { return }
+        do {
+            try await show(through: tunnel, ports: ports)
+        } catch {
+            await told(error)
+        }
     }
 
     private func settle(_ view: ProjectProgramView) async throws {
@@ -89,21 +99,59 @@ final class ProjectRunningModel {
                 shown = .broken(log: program.log)
                 return
             }
-            try await connect(program.url)
+            try await connect(view.programs)
         }
     }
 
-    private func connect(_ url: URL) async throws {
-        close()
-        let made = try ProjectProgramTunnel { [threadId, access] port in
+    private func connect(_ programs: [ProjectProgram]) async throws {
+        await close()
+        let ports = ProjectProgramPorts(programs)
+        let made = ProjectProgramTunnel { [threadId, access] port in
             try await access.connect(threadId, port)
         }
-        let address = try await made.start()
-        let store = WKWebsiteDataStore.nonPersistent()
-        store.proxyConfigurations = [address.proxy]
         tunnel = made
-        dataStore = store
-        shown = .open(url)
+        self.ports = ports
+        dataStore = WKWebsiteDataStore.nonPersistent()
+        try await show(through: made, ports: ports)
+    }
+
+    private func show(through tunnel: ProjectProgramTunnel, ports: ProjectProgramPorts?) async throws {
+        guard let ports else { throw URLError(.badURL) }
+        let port = try await tunnel.start(page: ports.page, others: ports.others)
+        shown = .open(ports.address(at: port))
+    }
+
+    private func told(_ error: any Error) async {
+        if error is CancellationError { return }
+        await close()
+        if let taken = error as? ProjectProgramPortTaken {
+            shown = .told(M.projectPortTaken(taken.port))
+        } else {
+            shown = .unreachable
+        }
+    }
+}
+
+struct ProjectProgramPorts: Equatable {
+    let url: URL
+    let page: Int
+    let others: [Int]
+
+    init?(_ programs: [ProjectProgram]) {
+        guard let first = programs.first else { return nil }
+        url = first.url
+        page = Self.port(of: first.url)
+        others = programs.dropFirst().map { Self.port(of: $0.url) }
+    }
+
+    func address(at port: Int) -> URL {
+        guard port != page, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        parts.port = port
+        return parts.url ?? url
+    }
+
+    private static func port(of url: URL) -> Int {
+        url.port ?? (url.scheme == "https" ? 443 : 80)
     }
 }
 
@@ -133,7 +181,8 @@ struct ProjectRunningPage: View {
                 }
         }
         .task { await model.open() }
-        .onDisappear { model.close() }
+        .rereadsOnReturn { await model.returned() }
+        .onDisappear { Task { await model.close() } }
     }
 
     @ViewBuilder
@@ -150,6 +199,7 @@ struct ProjectRunningPage: View {
         case .open(let url):
             if let store = model.dataStore {
                 ProjectProgramScreen(url: url, dataStore: store)
+                    .id(url)
                     .ignoresSafeArea(edges: .bottom)
             }
         }
