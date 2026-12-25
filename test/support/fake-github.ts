@@ -328,7 +328,7 @@ export async function fakeGithub(): Promise<FakeGithub> {
         PATH: process.env["PATH"],
         GIT_PROJECT_ROOT: root,
         GIT_HTTP_EXPORT_ALL: "1",
-        PATH_INFO: url.pathname.replace(/^\/git/u, ""),
+        PATH_INFO: url.pathname.replace(/^\/git\/([^/]+\/[^/]+?)(?:\.git)?(?=\/)/u, "/$1.git"),
         QUERY_STRING: url.search.slice(1),
         REQUEST_METHOD: incoming.method,
         CONTENT_TYPE: incoming.headers["content-type"] ?? "",

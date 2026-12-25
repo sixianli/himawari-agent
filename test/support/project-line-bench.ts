@@ -179,6 +179,28 @@ export interface ProjectLineBench {
   close(): Promise<void>;
 }
 
+export interface ProjectLineModel {
+  readonly id: string;
+  readonly baseUrl: string;
+  readonly contextWindow: number;
+  readonly maxTokens: number;
+  readonly cost: {
+    readonly input: number;
+    readonly output: number;
+    readonly cacheRead: number;
+    readonly cacheWrite: number;
+  };
+}
+
+export interface ProjectLineBenchOptions {
+  readonly price?: number;
+  readonly quietMs?: number;
+  readonly github?: GithubApp;
+  readonly model?: ProjectLineModel;
+  readonly prepareHome?: (home: string) => Promise<void>;
+  readonly chatAnswers?: number;
+}
+
 const words = ({ messages }: AskedModel) => JSON.stringify(messages);
 export const lastSaid = ({ messages }: AskedModel) =>
   JSON.stringify(messages.findLast(({ role }) => role === "user")?.content);
@@ -217,7 +239,7 @@ export function checker(input: {
 }
 
 export async function projectLineBench(
-  options: { readonly price?: number; readonly quietMs?: number; readonly github?: GithubApp } = {},
+  options: ProjectLineBenchOptions = {},
 ): Promise<ProjectLineBench> {
   const root = await mkdtemp(path.join(tmpdir(), "project-lines-"));
   await mkdir(path.join(root, "data"));
@@ -334,12 +356,14 @@ export async function projectLineBench(
     const machine = (async () => {
       if (!(await projects.opened({ project, line }))) {
         await prepareLocalComputer(home(line));
-        await promisify(execFile)("bash", [
-          "-c",
-          `mkdir -p "$1/work" && cd "$1/work" && git init -q && ${COMMIT}`,
-          "prepare",
-          home(line),
-        ]);
+        if (options.prepareHome) await options.prepareHome(home(line));
+        else
+          await promisify(execFile)("bash", [
+            "-c",
+            `mkdir -p "$1/work" && cd "$1/work" && git init -q && ${COMMIT}`,
+            "prepare",
+            home(line),
+          ]);
       }
       const place = { ownerId, project, line };
       const log = await EgressTrafficLog.open(
@@ -385,7 +409,7 @@ export async function projectLineBench(
     "好",
     undefined,
     [],
-    Array.from({ length: CHAT_ANSWERS }, () => "好"),
+    Array.from({ length: options.chatAnswers ?? CHAT_ANSWERS }, () => "好"),
   );
   const price = options.price ?? 1;
   const flatPrice = (each: number) => ({
@@ -394,12 +418,12 @@ export async function projectLineBench(
     cacheRead: each,
     cacheWrite: each,
   });
-  const pricing = flatPrice(price);
+  const pricing = options.model?.cost ?? flatPrice(price);
   const projectDescriptor = {
     ...chat.descriptor,
     ref: PROJECT_MODEL,
     provider: "magpie",
-    model: "project-model",
+    model: options.model?.id ?? "project-model",
     pricing,
     estimatedCostMicros: 1,
   };
@@ -413,10 +437,17 @@ export async function projectLineBench(
             ...chatBinding,
             model: {
               ...chatBinding.model,
-              id: "project-model",
+              id: options.model?.id ?? "project-model",
               provider: "magpie",
               api: "openai-completions",
-              baseUrl: `http://127.0.0.1:${listeningPort(upstream)}/v1`,
+              baseUrl: options.model?.baseUrl ?? `http://127.0.0.1:${listeningPort(upstream)}/v1`,
+              ...(options.model
+                ? {
+                    contextWindow: options.model.contextWindow,
+                    maxTokens: options.model.maxTokens,
+                    cost: options.model.cost,
+                  }
+                : {}),
             },
             descriptor: projectDescriptor,
             admissionCost: { pricing, estimatedCostMicros: 1 },

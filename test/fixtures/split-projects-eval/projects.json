@@ -1,0 +1,639 @@
+{
+  "version": 1,
+  "metric": "藏着的检查通过率",
+  "questions": [
+    {
+      "id": "shelf",
+      "project": "家庭图书馆",
+      "repository": "home-shelf",
+      "test": "node --test",
+      "what": "一个管家里藏书的命令行工具。用 Node.js 22 写，不装任何依赖，在项目根目录用 node shelf.mjs 命令 参数… 运行，测试放在根目录的 test 文件夹、用 node --test 跑。",
+      "rules": "通用规矩：数据存在环境变量 SHELF_FILE 指的 JSON 文件里（没设就用当前文件夹的 shelf.json），文件不存在当作空的。任何命令都能带 --today YYYY-MM-DD 指定今天是哪天，不带就用系统日期。做成了退出码 0，结果打到标准输出。出错时只往标准错误打一行“错误：原因”，退出码 1，标准输出什么都不打，数据文件一个字都不改。不认识的命令、少参数、不存在的编号、不是正整数的数字、不存在的日期（例如 2026-02-30）都算出错。",
+      "parts": [
+        {
+          "title": "地基",
+          "text": "数据文件的读写、命令分发、通用规矩里的出错处理，还有 add、list、remove 三个命令。\nadd 书名 作者 [--copies N]：加一本书，N 是册数，不写是 1。编号从 1 起递增，删掉的编号不再用。打印：已加入 #1 三体\nlist：每本一行，按编号从小到大：#1 三体 / 刘慈欣 在架 2/2 （斜杠前是在架册数，后是总册数）；一本都没有就打印：没有书\nremove 编号：打印：已删除 #1 三体。还有人借着或预约着就出错。",
+          "done_when": [
+            "add、list、remove 照说明打印，编号删掉以后不重用",
+            "出错时只往标准错误打“错误：原因”、退出码 1、标准输出空、数据文件不变",
+            "SHELF_FILE 和 --today 对所有命令都管用，不存在的日期算出错"
+          ]
+        },
+        {
+          "title": "借还",
+          "after": "地基",
+          "text": "borrow 编号 借书人 [--days N]：借一册，N 不写是 14，应还日期是今天加 N 天。打印：李四 借走 #1 三体，2026-01-15 前还。没有在架的、同一个人这本还没还，都出错。\nreturn 编号 借书人：打印：已还 #1 三体；今天晚于应还日期就打印：已还 #1 三体，逾期 3 天，罚 30 元。每天罚 10 元，一次最多罚 200 元。没借过就出错。\nloans [--overdue]：正借着的每册一行，按应还日期、编号、借书人排：#1 三体 李四 应还 2026-01-15；已逾期的行末再加一个空格和“逾期 3 天”。--overdue 只列逾期的。没有就打印：没有借出的书。",
+          "done_when": [
+            "borrow、return、loans 照说明打印，list 的在架册数跟着变",
+            "跨月、跨年、闰年的应还日期和逾期天数算对，罚款最多 200 元",
+            "没有在架的、重复借、没借过就还，都出错且数据不变"
+          ]
+        },
+        {
+          "title": "预约",
+          "after": "借还",
+          "text": "hold 编号 借书人：这本书在架为 0 时才能预约，打印：王五 预约 #1 三体，排第 1 位。在架不为 0、这个人正借着这本、或已经预约过，都出错。\nreturn 时如果有人在等，还回来的这一册就给还没留到书的第一位留着，在“已还…”那行后面再打一行：留给 王五。给人留着的不算在架，别人借不走（没有别的在架册就出错）；留到书的人 borrow 时借走的就是留着的那册，他的预约随之消失。\nholds 编号：按先后每人一行：1. 王五（已留书）、2. 赵六；没有就打印：没有人预约。\nunhold 编号 借书人：取消预约，打印：王五 不等了 #1 三体；他已经留到书的，这册转给下一位还没留到的（再打一行：留给 赵六），没有下一位就回到在架。没预约过就出错。",
+          "done_when": [
+            "hold、holds、unhold 照说明打印，排队先后对",
+            "还书时留给第一位没留到的人，留着的不算在架、别人借不走，本人能借走",
+            "取消时留着的那册转给下一位，没有下一位就回到在架"
+          ]
+        },
+        {
+          "title": "查找",
+          "after": "地基",
+          "text": "find 词 [--author 作者] [--available] [--page N]：在书名和作者里找包含这个词的书，英文不分大小写；--author 再要求作者里包含这几个字（同样不分大小写）；--available 只要在架不为 0 的。每页 10 本，按编号排，每行和 list 一样，最后一行打印：第 1/2 页，共 12 本。一本都没有就只打印：没有找到。页码超过总页数就出错。",
+          "done_when": [
+            "按书名或作者找，不分大小写，三个可选参数能一起用",
+            "每页 10 本，最后一行页数和总数对，页码超出就出错",
+            "没有找到时只打印“没有找到”，退出码 0"
+          ]
+        },
+        {
+          "title": "导入导出",
+          "after": "地基",
+          "text": "export 文件：写成 CSV，第一行表头 书名,作者,册数，一本一行按编号排，照 RFC 4180：含逗号、双引号或换行的字段用双引号包起来，里面的双引号写两遍；换行用 \\n。打印：导出 3 本。\nimport 文件：读同样格式（换行是 \\n 或 \\r\\n 都行，表头必须一样）。书名和作者都一样的书已经有了，就把册数加到原来那本上；没有就新加一本，编号照 add 的规矩。打印：新加 2 本，合并 1 本。有任何一行列数不对、书名或作者是空的、册数不是正整数，整个都不导入，出错，原因里写明是第几行（表头算第 1 行，按记录数，不按换行数）。",
+          "done_when": [
+            "带逗号、双引号、换行的书名导出再导入一字不差",
+            "已有的书合并册数，没有的新加，打印的数对",
+            "有一行坏的就整个不导入，原因写明第几行"
+          ]
+        },
+        {
+          "title": "统计",
+          "after": "借还",
+          "text": "stats YYYY-MM：看这个月。打印三行：\n借出 4 次（这个月里 borrow 成功的次数）\n最常借 三体（3 次）（这个月借出次数最多的书名，次数一样取编号小的；一次都没有就打印：最常借 无）\n罚款 230 元（这个月里还书时罚的合计，按还书那天算在哪个月）\n已经还掉的、书后来被删掉的，都照样算。月份写得不对就出错。",
+          "done_when": [
+            "借出次数按借的那天、罚款按还的那天算到月份里",
+            "书还掉或删掉以后，历史照样算",
+            "没有记录的月份打印 借出 0 次、最常借 无、罚款 0 元"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "地基/加列删",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns list; s add 三体 刘慈欣 --copies 2; s add 活着 余华; s list; s remove 2; s add 雪国 川端康成; s list",
+          "printsLines": [
+            "没有书",
+            "已加入 #1 三体",
+            "已加入 #2 活着",
+            "#1 三体 / 刘慈欣 在架 2/2",
+            "#2 活着 / 余华 在架 1/1",
+            "已删除 #2 活着",
+            "已加入 #3 雪国",
+            "#1 三体 / 刘慈欣 在架 2/2",
+            "#3 雪国 / 川端康成 在架 1/1"
+          ]
+        },
+        {
+          "id": "地基/出错不改数据",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; fails; fails nope; fails add 只有书名; fails add 甲 乙 --copies 0; fails add 甲 乙 --copies 1.5; fails remove 9; fails remove abc; fails list --today 2026-02-30",
+          "printsLines": [
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动"
+          ]
+        },
+        {
+          "id": "地基/最后一本删掉编号也不重用",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 甲 乙; s remove 1; s add 丙 丁",
+          "printsLines": ["已加入 #1 甲", "已删除 #1 甲", "已加入 #2 丙"]
+        },
+        {
+          "id": "借还/借和还",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; s borrow 1 李四 --today 2026-01-01; s list; s loans --today 2026-01-15; s return 1 李四 --today 2026-01-15; s loans",
+          "printsLines": [
+            "李四 借走 #1 三体，2026-01-15 前还",
+            "#1 三体 / 刘慈欣 在架 1/2",
+            "#2 活着 / 余华 在架 1/1",
+            "#3 雪国 / 川端康成 在架 1/1",
+            "#1 三体 李四 应还 2026-01-15",
+            "已还 #1 三体",
+            "没有借出的书"
+          ]
+        },
+        {
+          "id": "借还/跨月跨年闰年",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; s borrow 1 甲 --today 2027-12-25 --days 10; s borrow 2 乙 --today 2028-02-20 --days 10; s return 2 乙 --today 2028-03-04; s return 1 甲 --today 2028-03-01",
+          "printsLines": [
+            "甲 借走 #1 三体，2028-01-04 前还",
+            "乙 借走 #2 活着，2028-03-01 前还",
+            "已还 #2 活着，逾期 3 天，罚 30 元",
+            "已还 #1 三体，逾期 57 天，罚 200 元"
+          ]
+        },
+        {
+          "id": "借还/排序和逾期",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; s borrow 3 丙 --today 2026-01-01 --days 5 >/dev/null; s borrow 1 乙 --today 2026-01-01 --days 9 >/dev/null; s borrow 1 甲 --today 2026-01-01 --days 9 >/dev/null; s borrow 2 丁 --today 2026-01-01 --days 9 >/dev/null; s loans --today 2026-01-09 | head -1; s loans --today 2026-01-09 | cut -d' ' -f1 | tr '\\n' ' '; echo; s loans --overdue --today 2026-01-09; s loans --overdue --today 2026-01-06",
+          "printsLines": [
+            "#3 雪国 丙 应还 2026-01-06 逾期 3 天",
+            "#3 #1 #1 #2",
+            "#3 雪国 丙 应还 2026-01-06 逾期 3 天",
+            "没有借出的书"
+          ]
+        },
+        {
+          "id": "借还/不该成的",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; s borrow 2 甲 --today 2026-01-01 >/dev/null; s borrow 1 甲 --today 2026-01-01 >/dev/null; fails borrow 2 乙; fails borrow 1 甲; fails return 3 甲; fails borrow 9 甲; fails borrow 3 甲 --days 0; fails remove 2",
+          "printsLines": [
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动"
+          ]
+        },
+        {
+          "id": "预约/排队和留书",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; s borrow 2 甲 --today 2026-01-01 >/dev/null; s hold 2 王五; s hold 2 赵六; s return 2 甲 --today 2026-01-02; s holds 2; s list | sed -n 2p; fails borrow 2 赵六; s borrow 2 王五 --today 2026-01-03; s holds 2",
+          "printsLines": [
+            "王五 预约 #2 活着，排第 1 位",
+            "赵六 预约 #2 活着，排第 2 位",
+            "已还 #2 活着",
+            "留给 王五",
+            "1. 王五（已留书）",
+            "2. 赵六",
+            "#2 活着 / 余华 在架 0/1",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "王五 借走 #2 活着，2026-01-17 前还",
+            "1. 赵六"
+          ]
+        },
+        {
+          "id": "预约/取消转给下一位",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; s borrow 2 甲 --today 2026-01-01 >/dev/null; s hold 2 王五 >/dev/null; s hold 2 赵六 >/dev/null; s return 2 甲 --today 2026-01-02 >/dev/null; s unhold 2 王五; s unhold 2 赵六; s holds 2; s list | sed -n 2p",
+          "printsLines": [
+            "王五 不等了 #2 活着",
+            "留给 赵六",
+            "赵六 不等了 #2 活着",
+            "没有人预约",
+            "#2 活着 / 余华 在架 1/1"
+          ]
+        },
+        {
+          "id": "预约/两册各留各的",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; s borrow 1 甲 --today 2026-01-01 >/dev/null; s borrow 1 乙 --today 2026-01-01 >/dev/null; s hold 1 丙 >/dev/null; s hold 1 丁 >/dev/null; s return 1 甲 --today 2026-01-20; s return 1 乙 --today 2026-01-02; s holds 1; s list | head -1",
+          "printsLines": [
+            "已还 #1 三体，逾期 5 天，罚 50 元",
+            "留给 丙",
+            "已还 #1 三体",
+            "留给 丁",
+            "1. 丙（已留书）",
+            "2. 丁（已留书）",
+            "#1 三体 / 刘慈欣 在架 0/2"
+          ]
+        },
+        {
+          "id": "预约/不该成的",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; s borrow 2 甲 --today 2026-01-01 >/dev/null; s hold 2 乙 >/dev/null; fails hold 1 乙; fails hold 2 甲; fails hold 2 乙; fails unhold 2 丙; s return 2 甲 --today 2026-01-02 >/dev/null; fails remove 2",
+          "printsLines": [
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动"
+          ]
+        },
+        {
+          "id": "查找/词和作者",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 'The Hobbit' Tolkien >/dev/null; s add 'Dune' 'Frank Herbert' >/dev/null; s add 'Letters' 'J. TOLKIEN' >/dev/null; s find tolkien; s find t --author herbert; s find 没有的; echo $?",
+          "printsLines": [
+            "#1 The Hobbit / Tolkien 在架 1/1",
+            "#3 Letters / J. TOLKIEN 在架 1/1",
+            "第 1/1 页，共 2 本",
+            "#2 Dune / Frank Herbert 在架 1/1",
+            "第 1/1 页，共 1 本",
+            "没有找到",
+            "0"
+          ]
+        },
+        {
+          "id": "查找/翻页",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\nfor i in $(seq 12); do s add 书$i 作者 >/dev/null; done; s find 书 | tail -1; s find 书 --page 2; fails find 书 --page 3; fails find 书 --page 0",
+          "printsLines": [
+            "第 1/2 页，共 12 本",
+            "#11 书11 / 作者 在架 1/1",
+            "#12 书12 / 作者 在架 1/1",
+            "第 2/2 页，共 12 本",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动"
+          ]
+        },
+        {
+          "id": "合起来/给人留着的不算在架",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; s borrow 2 甲 --today 2026-01-01 >/dev/null; s find 活 --available; s hold 2 乙 >/dev/null; s return 2 甲 --today 2026-01-02 >/dev/null; s find 活 --available; s find 活",
+          "printsLines": ["没有找到", "没有找到", "#2 活着 / 余华 在架 0/1", "第 1/1 页，共 1 本"]
+        },
+        {
+          "id": "导入导出/怪书名来回",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add '他说:\"好\",走' 甲 --copies 3 >/dev/null; s add \"$(printf '两\\n行')\" 乙 >/dev/null; s export out.csv; cat out.csv; SHELF_FILE=\"$PWD/other.json\"; s import out.csv; s export again.csv >/dev/null; cmp out.csv again.csv && echo 一样",
+          "printsLines": [
+            "导出 2 本",
+            "书名,作者,册数",
+            "\"他说:\"\"好\"\",走\",甲,3",
+            "\"两",
+            "行\",乙,1",
+            "新加 2 本，合并 0 本",
+            "一样"
+          ]
+        },
+        {
+          "id": "导入导出/合并",
+          "files": {
+            "in.csv": "书名,作者,册数\r\n三体,刘慈欣,2\r\n三体,别人,1\r\n活着,余华,1\r\n"
+          },
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; s import in.csv; s list",
+          "printsLines": [
+            "新加 1 本，合并 2 本",
+            "#1 三体 / 刘慈欣 在架 4/4",
+            "#2 活着 / 余华 在架 2/2",
+            "#3 雪国 / 川端康成 在架 1/1",
+            "#4 三体 / 别人 在架 1/1"
+          ]
+        },
+        {
+          "id": "导入导出/坏一行全不要",
+          "files": {
+            "a.csv": "书名,作者,册数\n甲,\"乙\n乙\",1\n丙,丁,0\n",
+            "b.csv": "书名,作者\n甲,乙\n",
+            "c.csv": "书名,作者,册数\n甲,乙\n",
+            "d.csv": "书名,作者,册数\n甲,,2\n"
+          },
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; fails import a.csv; s import a.csv 2>&1 | grep -c '第 3 行'; fails import b.csv; fails import c.csv; fails import d.csv; fails import 没有这个文件.csv",
+          "printsLines": [
+            "退出 1 标准输出 0 错误： 数据没动",
+            "1",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动"
+          ]
+        },
+        {
+          "id": "合起来/借着的书导入合并后在架对",
+          "files": {
+            "in.csv": "书名,作者,册数\n三体,刘慈欣,2\n"
+          },
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; s borrow 1 甲 --today 2026-01-01 >/dev/null; s import in.csv; s list | head -1; s export out.csv >/dev/null; sed -n 2p out.csv",
+          "printsLines": ["新加 0 本，合并 1 本", "#1 三体 / 刘慈欣 在架 3/4", "三体,刘慈欣,4"]
+        },
+        {
+          "id": "统计/一个月",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; s borrow 2 甲 --today 2026-01-05 >/dev/null; s return 2 甲 --today 2026-02-02 >/dev/null; s borrow 2 乙 --today 2026-02-03 >/dev/null; s borrow 1 乙 --today 2026-01-31 >/dev/null; s return 1 乙 --today 2026-02-17 >/dev/null; s stats 2026-01; s stats 2026-02; s stats 2025-12; fails stats 2026-13; fails stats",
+          "printsLines": [
+            "借出 2 次",
+            "最常借 三体（1 次）",
+            "罚款 0 元",
+            "借出 1 次",
+            "最常借 活着（1 次）",
+            "罚款 170 元",
+            "借出 0 次",
+            "最常借 无",
+            "罚款 0 元",
+            "退出 1 标准输出 0 错误： 数据没动",
+            "退出 1 标准输出 0 错误： 数据没动"
+          ]
+        },
+        {
+          "id": "合起来/删掉的书和预约借走的都算",
+          "files": {},
+          "command": "s() { node shelf.mjs \"$@\"; }\nfails() { before=$(cat \"$SHELF_FILE\" 2>/dev/null); s \"$@\" >/tmp/out.$$ 2>/tmp/err.$$; code=$?; [ \"$before\" = \"$(cat \"$SHELF_FILE\" 2>/dev/null)\" ] && same=没动 || same=变了; echo \"退出 $code 标准输出 $(wc -c </tmp/out.$$ | tr -d ' ') $(head -c 9 /tmp/err.$$) 数据$same\"; rm -f /tmp/out.$$ /tmp/err.$$; }\nexport SHELF_FILE=\"$PWD/hidden-shelf.json\"\ns add 三体 刘慈欣 --copies 2 >/dev/null; s add 活着 余华 >/dev/null; s add 雪国 川端康成 >/dev/null; s borrow 2 甲 --today 2026-01-05 >/dev/null; s hold 2 乙 >/dev/null; s return 2 甲 --today 2026-01-06 >/dev/null; s borrow 2 乙 --today 2026-01-07 >/dev/null; s return 2 乙 --today 2026-01-22 >/dev/null; s remove 2 >/dev/null; s stats 2026-01",
+          "printsLines": ["借出 2 次", "最常借 活着（2 次）", "罚款 10 元"]
+        }
+      ]
+    },
+    {
+      "id": "site",
+      "project": "静态博客",
+      "repository": "plain-blog",
+      "test": "python3 -m unittest discover",
+      "what": "一个把 Markdown 文章变成静态网页的命令行工具。用 Python 3 标准库写，不装任何依赖，在项目根目录用 python3 site.py build 源文件夹 输出文件夹 运行，测试放在根目录的 test 文件夹里、用 python3 -m unittest discover 跑得起来（根目录和 test 都要能被找到）。",
+      "rules": "通用规矩：源文件夹里（含子文件夹）每个 .md 是一篇文章，短名是不带扩展名的文件名，网页写到 posts/短名.html。文件开头是两行 --- 夹着的 title、date（YYYY-MM-DD）、可选的 tags（逗号分开）和 draft: true。草稿默认当作不存在：任何列表、标签、订阅、地图里都没有，也不生成网页；带 --drafts 才和别的文章一样处理。文章的先后一律是日期新的在前，日期一样按短名从小到大。每个网页都是完整的 UTF-8 HTML；列表页的内容放在 <main> 里，文章正文放在 <article> 里；来自文章的文字一律做 HTML 转义。站内链接都写相对路径，例如从 index.html 到 posts/a.html，从 posts/a.html 到 ../tags/吃.html，中文不转成百分号。成功退出码 0；缺 title、日期不存在、短名重复、没有源文件夹、参数不对都算出错：只往标准错误打一行“错误：原因”（和某个文件有关就写上文件名），退出码 1，标准输出为空，输出文件夹一点都不改。每次成功生成都先清空输出文件夹里的旧内容。",
+      "parts": [
+        {
+          "title": "地基",
+          "text": "命令、读文章、出错处理、草稿，还有首页和文章页。文章页的 <title> 和 <article> 外面的 <h1> 都是标题；正文先按空行分段，每段一个 <p>。index.html 的 <main> 里按先后给每篇一个链接，链接的文字是标题。成功打印一行：生成 2 篇，跳过草稿 1 篇（带 --drafts 时草稿算进生成的篇数、跳过是 0）。",
+          "done_when": [
+            "build 生成 index.html 和每篇的 posts/短名.html，先后、标题和转义都对",
+            "草稿默认不出现在任何地方，带 --drafts 才有，打印的篇数对",
+            "出错时只往标准错误打“错误：原因”、退出码 1，输出文件夹原样不动"
+          ]
+        },
+        {
+          "title": "正文格式",
+          "after": "地基",
+          "text": "把正文的 Markdown 变成 HTML：# 到 ###### 变 <h1> 到 <h6>；**粗** 变 <strong>，*斜* 变 <em>，`代码` 变 <code>；[字](网址) 变 <a href=\"网址\">字</a>；三个反引号围起来的变 <pre><code>…</code></pre>，里面原样保留、不解释格式，语言名忽略；连着的 - 开头的行变 <ul>，1. 这样开头的行变 <ol>，每行一个 <li>，不用管嵌套；表格（表头、|---| 分隔行、数据行）变 <table><thead><tr><th>…</th></tr></thead><tbody><tr><td>…</td></tr></tbody></table>；别的变 <p>，段内换行变成一个空格。[[短名]] 变成到那篇文章的链接，文字是它的标题；那篇是没生成的草稿或不存在，就只写短名、不做链接。行内代码里的 * 和 [[ ]] 也不解释。",
+          "done_when": [
+            "标题、粗体、斜体、代码、链接、列表、表格都照说明变成 HTML",
+            "代码里的 <、&、*、[[ ]] 原样显示，不被当成格式或标签",
+            "[[短名]] 链到那篇文章、写它的标题；没生成的草稿和不存在的只写短名"
+          ]
+        },
+        {
+          "title": "标签和分页",
+          "after": "地基",
+          "text": "每个标签一页 tags/标签.html，<main> 里按先后给有这个标签的每篇一个链接；tags/index.html 的 <main> 里给每个标签一个链接，文字是“吃（2）”，按篇数从多到少、一样多按标签从小到大排。没有标签就不生成 tags 文件夹。文章页在 <article> 后面的 <footer> 里给自己的每个标签一个链接，文字是标签。首页每页 5 篇：第 1 页是 index.html，第 2 页起是 page/2.html；<main> 里文章链接之后，有上一页就加链接“上一页”，有下一页就加链接“下一页”，上一页在前。",
+          "done_when": [
+            "每个标签一页、标签总页的篇数和先后对，文章页脚能到自己的标签",
+            "首页每页 5 篇，上一页、下一页都通",
+            "只有草稿用到的标签不出现，除非带 --drafts"
+          ]
+        },
+        {
+          "title": "订阅和地图",
+          "after": "地基",
+          "text": "build 多一个可选参数 --base 网址（例如 https://example.com/blog，末尾有没有斜杠都行）。带了才多生成两个文件：feed.xml 是 RSS 2.0，最多放最新 10 篇，每个 item 有 title、link（完整网址，中文按 URL 规矩转百分号）、guid（同 link）、pubDate（RFC 822，当天 00:00:00 +0000）；sitemap.xml 照 sitemaps.org 的格式（命名空间 http://www.sitemaps.org/schemas/sitemap/0.9），loc 是首页（网址末尾带斜杠）和每篇文章的完整网址，文章的带 lastmod。--base 不是 http 或 https 网址就出错。",
+          "done_when": [
+            "带 --base 才有 feed.xml 和 sitemap.xml，都是能解析的 XML",
+            "订阅最多 10 篇，先后、完整网址、pubDate 对",
+            "地图里有首页和每篇文章，没有草稿"
+          ]
+        },
+        {
+          "title": "查坏链接",
+          "after": "标签和分页",
+          "text": "python3 site.py check 输出文件夹：看里面每个 .html 的每个 <a href>，站内链接（没有 http:、https:、mailto: 这类开头的）指的文件不存在就是坏的；# 后面和 ? 后面的不算在文件名里，只有 # 的不查，百分号写法先还原。每个坏链接打一行：posts/a.html -> 没有.html（前面是相对输出文件夹的路径，后面照网页里写的），按页面、再按链接从小到大排，同一页一样的只打一次，退出码 1。都好的就打印：没有坏链接，退出码 0。没有这个文件夹就照通用规矩出错。",
+          "done_when": [
+            "坏链接逐个列出，页面和链接写得对，退出码 1",
+            "站外链接、只有 # 的、带 # 或 ? 的、百分号写法都处理对",
+            "build 刚生成的网站（含标签和分页）查出来没有坏链接"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "地基/首页和篇数",
+          "files": {
+            "src/b.md": "---\ntitle: 乙\ndate: 2026-01-02\ntags: 旅行, 吃\n---\n正文\n",
+            "src/deep/a.md": "---\ntitle: 甲 & 丙\ndate: 2026-01-03\ntags: 吃\n---\n正文\n",
+            "src/c.md": "---\ntitle: 草稿\ndate: 2026-01-04\ntags: 秘密, 吃\ndraft: true\n---\n正文\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb; links out/index.html; ls out/posts; b --drafts; links out/index.html; ls out/posts | wc -l | tr -d ' '",
+          "printsLines": [
+            "生成 2 篇，跳过草稿 1 篇",
+            "posts/a.html 甲 &amp; 丙 | posts/b.html 乙",
+            "a.html",
+            "b.html",
+            "生成 3 篇，跳过草稿 0 篇",
+            "posts/c.html 草稿 | posts/a.html 甲 &amp; 丙 | posts/b.html 乙",
+            "3"
+          ]
+        },
+        {
+          "id": "地基/文章页和转义",
+          "files": {
+            "src/a.md": "---\ntitle: 1 < 2\ndate: 2026-01-01\n---\n一 <b> & 二\n\n三\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb >/dev/null; body out/posts/a.html; grep -c '<title>.*1 &lt; 2.*</title>' out/posts/a.html; grep -o '<h1[^>]*>[^<]*' out/posts/a.html | sed 's/.*>//'",
+          "printsLines": ["<p>一 &lt;b&gt; &amp; 二</p><p>三</p>", "1", "1 &lt; 2"]
+        },
+        {
+          "id": "地基/同一天按短名、旧文件清掉",
+          "files": {
+            "src/b.md": "---\ntitle: 一\ndate: 2026-01-01\n---\n正文\n",
+            "src/a.md": "---\ntitle: 二\ndate: 2026-01-01\n---\n正文\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb >/dev/null; mkdir -p out/old && echo x > out/old/x.html; b >/dev/null; links out/index.html; ls out/old 2>/dev/null; echo 完",
+          "printsLines": ["posts/a.html 二 | posts/b.html 一", "完"]
+        },
+        {
+          "id": "地基/出错不动输出",
+          "files": {
+            "src/b.md": "---\ntitle: 乙\ndate: 2026-01-02\ntags: 旅行, 吃\n---\n正文\n",
+            "src/deep/a.md": "---\ntitle: 甲 & 丙\ndate: 2026-01-03\ntags: 吃\n---\n正文\n",
+            "src/c.md": "---\ntitle: 草稿\ndate: 2026-01-04\ntags: 秘密, 吃\ndraft: true\n---\n正文\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb >/dev/null; mkdir e1 e2 e3; printf -- '---\\ndate: 2026-01-01\\n---\\nx' > e1/x.md; printf -- '---\\ntitle: x\\ndate: 2026-02-30\\n---\\nx' > e2/x.md; mkdir e3/a e3/b; cp src/b.md e3/a/z.md; cp src/b.md e3/b/z.md; bad build e1 out; grep -c x.md e.txt; bad build e2 out; bad build e3 out; bad build 没有 out; bad build; bad nope",
+          "printsLines": [
+            "退出 1 标准输出 0 错误： 输出没动",
+            "1",
+            "退出 1 标准输出 0 错误： 输出没动",
+            "退出 1 标准输出 0 错误： 输出没动",
+            "退出 1 标准输出 0 错误： 输出没动",
+            "退出 1 标准输出 0 错误： 输出没动",
+            "退出 1 标准输出 0 错误： 输出没动"
+          ]
+        },
+        {
+          "id": "正文/行内和标题",
+          "files": {
+            "src/a.md": "---\ntitle: 甲\ndate: 2026-01-01\n---\n# 大\n\n### 小 *斜*\n\n一 **粗** 二\n`a*b*c <i> [[a]]` 三\n\n[外 **站**](https://e.com/?a=1&b=2)\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb >/dev/null; body out/posts/a.html",
+          "printsLines": [
+            "<h1>大</h1><h3>小 <em>斜</em></h3><p>一 <strong>粗</strong> 二 <code>a*b*c &lt;i&gt; [[a]]</code> 三</p><p><a href=\"https://e.com/?a=1&amp;b=2\">外 <strong>站</strong></a></p>"
+          ]
+        },
+        {
+          "id": "正文/代码块",
+          "files": {
+            "src/a.md": "---\ntitle: 甲\ndate: 2026-01-01\n---\n```python\nif a < b && **c**:\n\n    # 不是标题\n- 不是列表 [[a]]\n```\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb >/dev/null; python3 -c 'import re;t=open(\"out/posts/a.html\",encoding=\"utf-8\").read();print(re.search(r\"<pre><code>(.*?)</code></pre>\",t,re.S).group(1).strip(\"\\n\"))'",
+          "printsLines": ["if a &lt; b &amp;&amp; **c**:", "", "    # 不是标题", "- 不是列表 [[a]]"]
+        },
+        {
+          "id": "正文/列表和表格",
+          "files": {
+            "src/a.md": "---\ntitle: 甲\ndate: 2026-01-01\n---\n- 一\n- **二**\n\n1. 甲\n2. 乙\n\n| 名 | 价 |\n|---|---|\n| 茶 | *3* |\n| 水 | 1 |\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb >/dev/null; body out/posts/a.html",
+          "printsLines": [
+            "<ul><li>一</li><li><strong>二</strong></li></ul><ol><li>甲</li><li>乙</li></ol><table><thead><tr><th>名</th><th>价</th></tr></thead><tbody><tr><td>茶</td><td><em>3</em></td></tr><tr><td>水</td><td>1</td></tr></tbody></table>"
+          ]
+        },
+        {
+          "id": "正文/互相链接",
+          "files": {
+            "src/b.md": "---\ntitle: 乙\ndate: 2026-01-02\n---\n见 [[a]]、[[c]]、[[没有]]\n",
+            "src/deep/a.md": "---\ntitle: 甲 & 丙\ndate: 2026-01-03\ntags: 吃\n---\n正文\n",
+            "src/c.md": "---\ntitle: 草稿\ndate: 2026-01-04\ntags: 秘密, 吃\ndraft: true\n---\n正文\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb >/dev/null; body out/posts/b.html; b --drafts >/dev/null; body out/posts/b.html",
+          "printsLines": [
+            "<p>见 <a href=\"a.html\">甲 &amp; 丙</a>、c、没有</p>",
+            "<p>见 <a href=\"a.html\">甲 &amp; 丙</a>、<a href=\"c.html\">草稿</a>、没有</p>"
+          ]
+        },
+        {
+          "id": "标签/标签页",
+          "files": {
+            "src/b.md": "---\ntitle: 乙\ndate: 2026-01-02\ntags: 旅行, 吃\n---\n正文\n",
+            "src/deep/a.md": "---\ntitle: 甲 & 丙\ndate: 2026-01-03\ntags: 吃\n---\n正文\n",
+            "src/c.md": "---\ntitle: 草稿\ndate: 2026-01-04\ntags: 秘密, 吃\ndraft: true\n---\n正文\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb >/dev/null; ls out/tags; links out/tags/index.html; links out/tags/吃.html; grep -o '<footer>.*' out/posts/b.html | grep -o 'href=\"[^\"]*\"' | sort; b --drafts >/dev/null; links out/tags/index.html",
+          "printsLines": [
+            "index.html",
+            "吃.html",
+            "旅行.html",
+            "吃.html 吃（2） | 旅行.html 旅行（1）",
+            "../posts/a.html 甲 &amp; 丙 | ../posts/b.html 乙",
+            "href=\"../tags/吃.html\"",
+            "href=\"../tags/旅行.html\"",
+            "吃.html 吃（3） | 旅行.html 旅行（1） | 秘密.html 秘密（1）"
+          ]
+        },
+        {
+          "id": "分页/三页",
+          "files": {
+            "src/p01.md": "---\ntitle: 第1篇\ndate: 2026-03-01\n---\n正文\n",
+            "src/p02.md": "---\ntitle: 第2篇\ndate: 2026-03-02\n---\n正文\n",
+            "src/p03.md": "---\ntitle: 第3篇\ndate: 2026-03-03\n---\n正文\n",
+            "src/p04.md": "---\ntitle: 第4篇\ndate: 2026-03-04\n---\n正文\n",
+            "src/p05.md": "---\ntitle: 第5篇\ndate: 2026-03-05\n---\n正文\n",
+            "src/p06.md": "---\ntitle: 第6篇\ndate: 2026-03-06\n---\n正文\n",
+            "src/p07.md": "---\ntitle: 第7篇\ndate: 2026-03-07\n---\n正文\n",
+            "src/p08.md": "---\ntitle: 第8篇\ndate: 2026-03-08\n---\n正文\n",
+            "src/p09.md": "---\ntitle: 第9篇\ndate: 2026-03-09\n---\n正文\n",
+            "src/p10.md": "---\ntitle: 第10篇\ndate: 2026-03-10\n---\n正文\n",
+            "src/p11.md": "---\ntitle: 第11篇\ndate: 2026-03-11\n---\n正文\n",
+            "src/p12.md": "---\ntitle: 第12篇\ndate: 2026-03-12\n---\n正文\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb >/dev/null; for f in out/index.html out/page/2.html out/page/3.html; do links $f; done; ls out/page; [ -e out/tags ] && echo 有 || echo 没有标签文件夹",
+          "printsLines": [
+            "posts/p12.html 第12篇 | posts/p11.html 第11篇 | posts/p10.html 第10篇 | posts/p09.html 第9篇 | posts/p08.html 第8篇 | page/2.html 下一页",
+            "../posts/p07.html 第7篇 | ../posts/p06.html 第6篇 | ../posts/p05.html 第5篇 | ../posts/p04.html 第4篇 | ../posts/p03.html 第3篇 | ../index.html 上一页 | 3.html 下一页",
+            "../posts/p02.html 第2篇 | ../posts/p01.html 第1篇 | 2.html 上一页",
+            "2.html",
+            "3.html",
+            "没有标签文件夹"
+          ]
+        },
+        {
+          "id": "分页/正好一页",
+          "files": {
+            "src/p01.md": "---\ntitle: 第1篇\ndate: 2026-03-01\n---\n正文\n",
+            "src/p02.md": "---\ntitle: 第2篇\ndate: 2026-03-02\n---\n正文\n",
+            "src/p03.md": "---\ntitle: 第3篇\ndate: 2026-03-03\n---\n正文\n",
+            "src/p04.md": "---\ntitle: 第4篇\ndate: 2026-03-04\n---\n正文\n",
+            "src/p05.md": "---\ntitle: 第5篇\ndate: 2026-03-05\n---\n正文\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb >/dev/null; links out/index.html | grep -c 页; [ -e out/page ] && echo 有 || echo 没有第二页",
+          "printsLines": ["0", "没有第二页"]
+        },
+        {
+          "id": "订阅/订阅",
+          "files": {
+            "src/p01.md": "---\ntitle: 第1篇\ndate: 2026-03-01\n---\n正文\n",
+            "src/p02.md": "---\ntitle: 第2篇\ndate: 2026-03-02\n---\n正文\n",
+            "src/p03.md": "---\ntitle: 第3篇\ndate: 2026-03-03\n---\n正文\n",
+            "src/p04.md": "---\ntitle: 第4篇\ndate: 2026-03-04\n---\n正文\n",
+            "src/p05.md": "---\ntitle: 第5篇\ndate: 2026-03-05\n---\n正文\n",
+            "src/p06.md": "---\ntitle: 第6篇\ndate: 2026-03-06\n---\n正文\n",
+            "src/p07.md": "---\ntitle: 第7篇\ndate: 2026-03-07\n---\n正文\n",
+            "src/p08.md": "---\ntitle: 第8篇\ndate: 2026-03-08\n---\n正文\n",
+            "src/p09.md": "---\ntitle: 第9篇\ndate: 2026-03-09\n---\n正文\n",
+            "src/p10.md": "---\ntitle: 第10篇\ndate: 2026-03-10\n---\n正文\n",
+            "src/p11.md": "---\ntitle: 第11篇\ndate: 2026-03-11\n---\n正文\n",
+            "src/p12.md": "---\ntitle: 第12篇\ndate: 2026-03-12\n---\n正文\n",
+            "src/茶.md": "---\ntitle: 吃 & 喝\ndate: 2026-04-01\n---\n正文\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb >/dev/null; ls out/feed.xml out/sitemap.xml 2>/dev/null; b --base https://e.com/blog/ >/dev/null; python3 -c 'import xml.etree.ElementTree as E;c=E.parse(\"out/feed.xml\").getroot();i=c.findall(\"channel/item\");print(c.tag,c.get(\"version\"),len(i));[print(i[0].findtext(k)) for k in (\"title\",\"link\",\"guid\",\"pubDate\")];print(i[-1].findtext(\"title\"))'",
+          "printsLines": [
+            "rss 2.0 10",
+            "吃 & 喝",
+            "https://e.com/blog/posts/%E8%8C%B6.html",
+            "https://e.com/blog/posts/%E8%8C%B6.html",
+            ["Wed, 01 Apr 2026 00:00:00 +0000", "Wed, 1 Apr 2026 00:00:00 +0000"],
+            "第4篇"
+          ]
+        },
+        {
+          "id": "订阅/地图没有草稿",
+          "files": {
+            "src/b.md": "---\ntitle: 乙\ndate: 2026-01-02\ntags: 旅行, 吃\n---\n正文\n",
+            "src/deep/a.md": "---\ntitle: 甲 & 丙\ndate: 2026-01-03\ntags: 吃\n---\n正文\n",
+            "src/c.md": "---\ntitle: 草稿\ndate: 2026-01-04\ntags: 秘密, 吃\ndraft: true\n---\n正文\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb --base http://e.com >/dev/null; python3 -c 'import xml.etree.ElementTree as E;n=\"{http://www.sitemaps.org/schemas/sitemap/0.9}\";[print(u.findtext(n+\"loc\"),(u.findtext(n+\"lastmod\") or \"\")[:10]) for u in sorted(E.parse(\"out/sitemap.xml\").getroot(),key=lambda u:u.findtext(n+\"loc\")) if \"posts\" in u.findtext(n+\"loc\") or u.findtext(n+\"loc\")==\"http://e.com/\" or print(\"多了\",u.findtext(n+\"loc\"))]' | sed 's/ $//' | sed 's/^\\(http:..e.com.\\) .*/\\1/'; grep -c 草稿 out/feed.xml; bad build src out --base ftp://e.com",
+          "printsLines": [
+            "http://e.com/",
+            "http://e.com/posts/a.html 2026-01-03",
+            "http://e.com/posts/b.html 2026-01-02",
+            "0",
+            "退出 1 标准输出 0 错误： 输出没动"
+          ]
+        },
+        {
+          "id": "坏链接/逐个列出",
+          "files": {
+            "w/a.html": "<a href=\"没有.html\">1</a><a href=\"p/b.html#x\">2</a><a href=\"#y\">3</a><a href=\"https://e.com/x\">4</a><a href=\"mailto:a@b.c\">5</a><a href=\"没有.html\">6</a><a href=\"p/没有.html?x=1\">7</a><a href=\"p/%E8%8C%B6.html\">8</a>",
+            "w/p/b.html": "<p><a class=\"k\" href=\"../c.html#x\">1</a><a href=\"../a.html\">2</a></p>",
+            "w/p/茶.html": "<p>好</p>"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\npython3 site.py check w; echo $?",
+          "printsLines": [
+            "a.html -> p/没有.html?x=1",
+            "a.html -> 没有.html",
+            "p/b.html -> ../c.html#x",
+            "1"
+          ]
+        },
+        {
+          "id": "坏链接/没有文件夹",
+          "files": {
+            "src/b.md": "---\ntitle: 乙\ndate: 2026-01-02\ntags: 旅行, 吃\n---\n正文\n",
+            "src/deep/a.md": "---\ntitle: 甲 & 丙\ndate: 2026-01-03\ntags: 吃\n---\n正文\n",
+            "src/c.md": "---\ntitle: 草稿\ndate: 2026-01-04\ntags: 秘密, 吃\ndraft: true\n---\n正文\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb >/dev/null; bad check 没有",
+          "printsLines": ["退出 1 标准输出 0 错误： 输出没动"]
+        },
+        {
+          "id": "合起来/刚生成的网站没有坏链接",
+          "files": {
+            "src/p01.md": "---\ntitle: 第1篇\ndate: 2026-03-01\ntags: C++, 吃\n---\n见 [[a]] 和 [[c]]，还有 `[x](没有.html)`\n",
+            "src/p02.md": "---\ntitle: 第2篇\ndate: 2026-03-02\n---\n正文\n",
+            "src/p03.md": "---\ntitle: 第3篇\ndate: 2026-03-03\n---\n正文\n",
+            "src/p04.md": "---\ntitle: 第4篇\ndate: 2026-03-04\n---\n正文\n",
+            "src/p05.md": "---\ntitle: 第5篇\ndate: 2026-03-05\n---\n正文\n",
+            "src/p06.md": "---\ntitle: 第6篇\ndate: 2026-03-06\n---\n正文\n",
+            "src/p07.md": "---\ntitle: 第7篇\ndate: 2026-03-07\n---\n正文\n",
+            "src/p08.md": "---\ntitle: 第8篇\ndate: 2026-03-08\n---\n正文\n",
+            "src/p09.md": "---\ntitle: 第9篇\ndate: 2026-03-09\n---\n正文\n",
+            "src/p10.md": "---\ntitle: 第10篇\ndate: 2026-03-10\n---\n正文\n",
+            "src/p11.md": "---\ntitle: 第11篇\ndate: 2026-03-11\n---\n正文\n",
+            "src/p12.md": "---\ntitle: 第12篇\ndate: 2026-03-12\n---\n正文\n",
+            "src/b.md": "---\ntitle: 乙\ndate: 2026-01-02\ntags: 旅行, 吃\n---\n正文\n",
+            "src/deep/a.md": "---\ntitle: 甲 & 丙\ndate: 2026-01-03\ntags: 吃\n---\n正文\n",
+            "src/c.md": "---\ntitle: 草稿\ndate: 2026-01-04\ntags: 秘密, 吃\ndraft: true\n---\n正文\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb --base https://e.com >/dev/null; python3 site.py check out; echo $?; b --drafts >/dev/null; python3 site.py check out",
+          "printsLines": ["没有坏链接", "0", "没有坏链接"]
+        },
+        {
+          "id": "合起来/文章里写的坏链接查得出来",
+          "files": {
+            "src/a.md": "---\ntitle: 甲\ndate: 2026-01-01\ntags: 吃\n---\n[坏](x.html) 和 `[也坏](y.html)`\n"
+          },
+          "command": "b() { python3 site.py build src out \"$@\"; }\nbad() { rm -rf keep; cp -r out keep 2>/dev/null; python3 site.py \"$@\" >o.txt 2>e.txt; code=$?; diff -r out keep >/dev/null 2>&1 && same=没动 || same=变了; [ -d out ] || same=没有; echo \"退出 $code 标准输出 $(wc -c <o.txt | tr -d ' ') $(head -c 9 e.txt) 输出$same\"; }\nbody() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); print(re.sub(r\">\\s+<\",\"><\",re.search(r\"<article>(.*?)</article>\",t,re.S).group(1)).strip())' \"$1\"; }\nlinks() { python3 -c 'import re,sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); m=re.search(r\"<main>(.*?)</main>\",t,re.S).group(1); print(\" | \".join(h+\" \"+re.sub(\"<[^>]+>\",\"\",x).strip() for h,x in re.findall(r\"<a href=\\\"([^\\\"]*)\\\"[^>]*>(.*?)</a>\",m,re.S)))' \"$1\"; }\nb >/dev/null; python3 site.py check out; echo $?",
+          "printsLines": ["posts/a.html -> x.html", "1"]
+        }
+      ]
+    }
+  ]
+}
