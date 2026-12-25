@@ -5,13 +5,7 @@ import { ghApi, jobsWithoutMachine, SUITE_WORKFLOW } from "./capacity-retry.mjs"
 import { BUILD_UNIT } from "./iphone-suite.mjs";
 import { macQueue } from "./mac-queue.mjs";
 import { gh } from "./main-green.mjs";
-import {
-  changedFiles,
-  gitIn,
-  onlyDocumentsSince,
-  planRound,
-  suiteItselfChanged,
-} from "./main-iphone.mjs";
+import { changedFiles, gitIn, onlyDocumentsSince, planRound } from "./main-iphone.mjs";
 import { roundClaim } from "./main-iphone-claim.mjs";
 import {
   buildOf,
@@ -28,6 +22,12 @@ import {
 import { createStateStore } from "./main-iphone-state.mjs";
 
 const NIGHT_MS = 5 * 3600 * 1000;
+const DECIDES_RESULTS = [
+  /^\.github\/workflows\/main-iphone\.yml$/u,
+  /^scripts\/ci\/(?:iphone-suite|main-iphone|main-iphone-round)\.mjs$/u,
+];
+
+const decidesResults = (file) => DECIDES_RESULTS.some((pattern) => pattern.test(file));
 
 export const onlyPackagesGoFirst = (round, now) =>
   round.nightly && now - Date.parse(round.at) < NIGHT_MS;
@@ -35,7 +35,7 @@ export const onlyPackagesGoFirst = (round, now) =>
 export function wantsNewRound({ state, head, nightly, git }) {
   if (nightly) return true;
   return state.current
-    ? suiteItselfChanged(changedFiles(state.current.head, head, git))
+    ? changedFiles(state.current.head, head, git).some(decidesResults)
     : !onlyDocumentsSince(state, head, git);
 }
 
@@ -85,16 +85,18 @@ async function macsToTake({ round, repo, api, now }) {
   const ready = startable(round).length;
   if (ready === 0) return { macs: 0, why: "nothing-to-start-now" };
   const fromBefore = await stillRunning({ runs: round.replacedRuns, repo, api });
-  const free = round.macs - running(round).length - fromBefore.length;
+  const counted = [...running(round).map(({ run }) => run), ...fromBefore];
+  const free = round.macs - counted.length;
   if (free <= 0) return { macs: 0, why: "enough-macs-in-use" };
-  const { waiting, suiteRunsNotStarted } = await macQueue({
+  const { waiting, queuedSuiteRuns } = await macQueue({
     repo,
     api,
     onlyPackages: onlyPackagesGoFirst(round, now),
   });
-  return waiting.length > 0
-    ? { macs: 0, why: `others-wait-for-a-mac runs=${waiting.join(",")}` }
-    : { macs: Math.min(free, ready), suiteRunsNotStarted };
+  if (waiting.length > 0)
+    return { macs: 0, why: `others-wait-for-a-mac runs=${waiting.join(",")}` };
+  const onTheirWay = queuedSuiteRuns.filter((run) => !counted.includes(run)).length;
+  return { macs: Math.min(free, ready), onTheirWay };
 }
 
 export async function pick({ store, repo, run, head, git, plan, nightly, macs, api = ghApi, now }) {
@@ -182,11 +184,11 @@ export async function goOn({ store, repo, ref, afterRound, dispatch, now, api = 
     await dispatch();
     return "started the conclusion";
   }
-  const { macs, why, suiteRunsNotStarted } = await macsToTake({ round, repo, api, now });
+  const { macs, why, onTheirWay } = await macsToTake({ round, repo, api, now });
   if (macs === 0) return why;
-  const more = Math.max(0, macs - suiteRunsNotStarted);
+  const more = Math.max(0, macs - onTheirWay);
   for (let started = 0; started < more; started += 1) await dispatch();
-  return `started ${more}, already on their way ${suiteRunsNotStarted}`;
+  return `started ${more}, already on their way ${onTheirWay}`;
 }
 
 export function taskResults({ kind, directory, build }) {

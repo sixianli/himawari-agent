@@ -121,11 +121,14 @@ import Testing
     }
 
     @Test func theToolbarSaysWhatIsHappeningAndNothingOnceItIsDone() {
-        let step = ProcessStep(id: "s", title: "查车次", icon: .train, phase: .started, startedAt: .now, endedAt: .now)
-        #expect(ChatNow.status(.working(current: step, setback: nil)) == "查车次")
-        #expect(ChatNow.status(.thinking) != nil)
-        #expect(ChatNow.status(.finished(steps: [step], seconds: 3)) == nil)
-        #expect(ChatNow.status(.stopped(steps: [step], seconds: 3)) == nil)
+        func doing(_ activity: ProcessLine.Doing.Activity, _ text: String? = nil) -> ProcessLine {
+            .working(.init(activity: activity, text: text, startedAt: .now))
+        }
+        #expect(ChatNow.status(doing(.step, "查车次")) == "查车次")
+        #expect(ChatNow.status(doing(.thinking)) != nil)
+        #expect(ChatNow.status(.waiting) != nil)
+        #expect(ChatNow.status(.done) == nil)
+        #expect(ChatNow.status(.stopped) == nil)
         #expect(ChatNow.status(store: .demo(DemoChatFixtures.answered()), threadId: DemoChatFixtures.osakaThreadId) == nil)
     }
 }

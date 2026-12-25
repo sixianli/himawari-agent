@@ -47,6 +47,7 @@ public struct HerPage: View {
         case gmail
         case app(String)
         case addApp
+        case chatApp(String)
         case devices
         case device(String)
         case approvals
@@ -70,7 +71,10 @@ public struct HerPage: View {
         case changelog
         case name
         case model
+        case refusedModels
         case refusedModel(String)
+        case modelJobs
+        case modelJob(String)
         case appearance
         case bubbleColor
         case chatText
@@ -111,6 +115,7 @@ public struct HerPage: View {
             case .gmail: "gmail"
             case .app: "app"
             case .addApp: "add-app"
+            case .chatApp: "chat-app"
             case .devices: "devices"
             case .device: "device"
             case .approvals: "approvals"
@@ -134,7 +139,10 @@ public struct HerPage: View {
             case .changelog: "changelog"
             case .name: "name"
             case .model: "model"
+            case .refusedModels: "refused-models"
             case .refusedModel: "refused-model"
+            case .modelJobs: "model-jobs"
+            case .modelJob: "model-job"
             case .appearance: "appearance"
             case .bubbleColor: "bubble-color"
             case .chatText: "chat-text"

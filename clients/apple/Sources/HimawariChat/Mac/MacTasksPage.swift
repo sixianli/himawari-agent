@@ -75,7 +75,7 @@ public struct MacTasksPage: View {
     private var runIds: [String] { store.rounds(in: threadId).compactMap(\.runId) }
 
     private var matters: [BackgroundWork.Matter] {
-        store.backgroundWork?.visibleMatters(now: Date(), calendar: calendar) ?? []
+        store.ongoing(in: threadId).jobs.flatMap(\.matters) + (store.backgroundWork?.finishedToday(now: Date(), calendar: calendar) ?? [])
     }
 
     private func line(_ subthread: BackgroundWork.Subthread) -> String {

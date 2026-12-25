@@ -33,6 +33,7 @@ import {
   PORT_ERROR_CODES,
   type ProductConfiguration,
   RECOVERY_SETTLE_WAIT_MS,
+  RESULTS_NOT_TOLD,
   type RunPayloadArtifactPort,
   type RuntimeBackgroundCommandNotice,
   type RuntimeRequest,
@@ -45,7 +46,6 @@ import {
   type RuntimeToolSettledResult,
   type RuntimeWebHistory,
   runArtifactKey,
-  RESULTS_NOT_TOLD,
   runCarriedAuthorities,
   runtimeToolAuthorizationResult,
   type SandboxExecutionPreparationPort,
@@ -130,6 +130,7 @@ import {
 } from "./production-app-tools.js";
 import {
   type BackgroundCommandLimits,
+  type BackgroundCommandReceipt,
   ProductionBackgroundCommands,
 } from "./production-background-commands.js";
 import { BrowserFileError, type ProductionBrowserFiles } from "./production-browser-files.js";
@@ -145,6 +146,7 @@ import {
 import {
   executeProductionCodingRequest,
   fileVersionConflictResult,
+  resumeProductionComputerCommand,
 } from "./production-coding-workflow.js";
 import {
   OWNER_TELL_CAPABILITY_REF,
@@ -298,6 +300,7 @@ import {
   productionToolActionRegistry,
   WEB_SEND_CAPABILITY_REF,
 } from "./production-tool-actions.js";
+import type { ProductionTrials } from "./production-trials.js";
 import {
   type ProductionVaultTools,
   VaultToolInputError,
@@ -836,6 +839,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly settings?: Pick<ProductionSettingsTools, "run">;
   readonly skills?: Pick<ProductionSkillTools, "run">;
   readonly skillWriter?: Pick<ProductionSkillWriter, "run">;
+  readonly trials?: Pick<ProductionTrials, "of" | "recordAction">;
   readonly runSessionId?: (runId: RuntimeRequest["runId"]) => Promise<string | undefined>;
   readonly toolActions?: ToolActionRegistry;
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
@@ -859,6 +863,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly peer: () => ExecutionAdmissionPeerBinding;
   readonly authority: () => CapabilityInvocationAuthority;
   readonly assertRunActive: (runId: RuntimeRequest["runId"]) => Promise<void>;
+  readonly assertAuthority?: () => Promise<void>;
   readonly results: Pick<CapabilityInvocationResultPort, "lookupOutput">;
   readonly artifacts: RunPayloadArtifactPort;
   readonly payloads: Pick<PayloadStorePort, "get">;
@@ -870,6 +875,11 @@ export interface ProductionRuntimeToolsOptions {
   ) => Promise<CapabilityResourceCeiling | undefined>;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
+}
+
+interface SavedBackgroundCommand {
+  readonly invocation: RuntimeToolInvocation;
+  readonly command: BackgroundCommandReceipt;
 }
 
 const NO_ONE_WAITING: RuntimeStepEnd = Object.freeze({
@@ -925,8 +935,47 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     return this.#background?.subscribe(runId, listener) ?? (() => undefined);
   }
 
-  interruptBackground(runId: RuntimeRequest["runId"]): void {
-    this.#background?.interruptRun(runId);
+  backgroundTaskRefs(runId: RuntimeRequest["runId"]): readonly string[] {
+    return this.#background?.held(runId).map(({ taskRef }) => taskRef) ?? [];
+  }
+
+  async resumeBackground(
+    runId: RuntimeRequest["runId"],
+    taskRefs: readonly string[],
+  ): Promise<void> {
+    const background = this.#background;
+    if (!background) return;
+    for (const taskRef of taskRefs) {
+      if (background.tracks(taskRef)) continue;
+      const saved = await this.#options.artifacts.lookup({
+        runId,
+        purpose: "trace",
+        operationKey: runArtifactKey("runtime-background-invocation", taskRef),
+      });
+      if (!saved) continue;
+      const { invocation, command } = (await this.#readJson(
+        saved.payloadRef,
+      )) as SavedBackgroundCommand;
+      background.resume(
+        {
+          taskRef,
+          invocation,
+          ...(command.commandRef ? { commandRef: command.commandRef } : {}),
+          startedAt: Date.parse(command.startedAt),
+          deadlineAt: Date.parse(command.deadlineAt),
+        },
+        async (signal) => {
+          const services = this.#options.fileRead;
+          if (!services) return undefined;
+          const key = digest([invocation.runId, invocation.toolCallId]);
+          return resumeProductionComputerCommand(
+            invocation,
+            services,
+            this.#toolContext(invocation, key, signal),
+          );
+        },
+      );
+    }
   }
 
   get background(): ProductionBackgroundCommands | undefined {
@@ -1212,11 +1261,12 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return;
     }
     const { runId } = invocation;
-    if (workspace.writes)
+    const draftOnly = (await this.#options.trials?.of(runId)) !== undefined;
+    if (workspace.writes && !draftOnly)
       for (const origin of originsOf(await marker.read(runId)))
         await marker.markWorkspace(workspace.grantId, runId, origin);
     if (workspace.command && this.#commandReachesNetwork()) {
-      await marker.markWorkspace(workspace.grantId, runId, "bash");
+      if (!draftOnly) await marker.markWorkspace(workspace.grantId, runId, "bash");
       await marker.mark(runId, "bash");
     }
     if (workspace.readsResult)
@@ -1336,6 +1386,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.authorization !== "owner_scope") return undefined;
     const ownerScope = this.#options.ownerScope;
     return async (extras) => {
+      const trial = await this.#options.trials?.of(invocation.runId);
+      if (trial)
+        return row.ownThreadOnly || this.#background?.manages(invocation)
+          ? undefined
+          : this.#options.trials?.recordAction(trial, invocation, row, extras);
       if (!ownerScope) reject();
       let permission: PermissionDecision;
       try {
@@ -2668,6 +2723,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     const tellFirst =
       options.tellFirst && !this.#options.quietRun?.(value.runId) ? new TellFirst() : undefined;
     signal?.throwIfAborted();
+    const held = await this.#heldInTrial(value);
+    if (held) return held;
     const invocation = takeActionReason(this.#registry, await this.#taskStart(value));
     signal?.throwIfAborted();
     try {
@@ -2746,8 +2803,14 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         command,
         signal,
         (combined) => this.#executeCanonical(command, combined, tellFirst),
-        (value) =>
-          this.#writeJson(command, runArtifactKey("runtime-background-command", key), value),
+        async (value) => {
+          await this.#writeJson(
+            command,
+            runArtifactKey("runtime-background-invocation", value.taskRef),
+            { invocation: command, command: value } satisfies SavedBackgroundCommand,
+          );
+          return this.#writeJson(command, runArtifactKey("runtime-background-command", key), value);
+        },
         (text) =>
           this.#writeText(command, runArtifactKey("runtime-background-command-label", key), text),
         async () => (await this.#queuedPhase(command, key, "bash"))?.status === "queued",
@@ -2862,6 +2925,25 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     return (await this.#outboundCheck(invocation, key)) ?? record;
   }
 
+  async #heldInTrial(
+    invocation: RuntimeToolInvocation,
+  ): Promise<RuntimeToolExecutionResult | undefined> {
+    const trials = this.#options.trials;
+    const trial = await trials?.of(invocation.runId);
+    if (!trials || !trial) return undefined;
+    const named = this.#codingTool(invocation);
+    const row = named
+      ? this.#registry.forTool(named)
+      : this.#registry.forCapability(invocation.capabilityRef);
+    const governed =
+      row !== undefined &&
+      invocation.capabilityHandleRef === null &&
+      invocation.capabilityRef !== "execution.task.start";
+    if (governed) return undefined;
+    await this.#options.assertRunActive(invocation.runId);
+    return trials.recordAction(trial, invocation, row);
+  }
+
   async #commandDeadline(
     invocation: RuntimeToolInvocation,
     create: boolean,
@@ -2952,6 +3034,16 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     tellFirst?: TellFirst,
   ): FileReadExecutionContext {
     if (!this.#exposed.has(invocation.runId) || !this.#options.fileRead) reject();
+    return this.#toolContext(invocation, key, signal, tellFirst);
+  }
+
+  #toolContext(
+    invocation: RuntimeToolInvocation,
+    key: string,
+    signal?: AbortSignal,
+    tellFirst?: TellFirst,
+  ): FileReadExecutionContext {
+    const assertAuthority = this.#options.assertAuthority;
     const operationKey = (suffix: string) =>
       runArtifactKey("runtime-file-read", `${key}:${suffix}`);
     return {
@@ -3023,6 +3115,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         await this.#options.assertRunActive(invocation.runId);
         signal?.throwIfAborted();
       },
+      ...(assertAuthority ? { assertAuthority } : {}),
       load: async (suffix) => {
         const record = await this.#options.artifacts.lookup({
           runId: invocation.runId,

@@ -2223,24 +2223,29 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
     return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.judgments;
   };
   const small = {
-    modelRef: "magpie:claude-2/claude-haiku-5-5",
-    reasonFirst: true,
+    modelRef: "magpie:jev/jev-1.16",
     minConfidence: 800,
     timeoutMs: 5000,
   };
-  const valid = { ownerIntent: small, outsideEffect: { ...small, reasonFirst: false } };
+  const valid = { ownerIntent: small, outsideEffect: { ...small, minConfidence: 900 } };
   expect(parse(undefined)).toBeUndefined();
   expect(parse({})).toEqual({});
   expect(parse(valid)).toEqual(valid);
   expect(parse({ importDuplicate: small })).toEqual({ importDuplicate: small });
+  expect(parse({ runEnding: small, runProof: small })).toEqual({
+    runEnding: small,
+    runProof: small,
+  });
   const { modelRef: _modelRef, ...withoutModel } = small;
   for (const invalid of [
     { ownerIntent: small },
     { outsideEffect: small },
+    { runEnding: small },
+    { runProof: small },
     { stranger: small },
     { importDuplicate: withoutModel },
     { importDuplicate: { ...small, modelRef: "bad ref" } },
-    { importDuplicate: { ...small, reasonFirst: "yes" } },
+    { importDuplicate: { ...small, reasonFirst: true } },
     { importDuplicate: { ...small, minConfidence: 1001 } },
     { importDuplicate: { ...small, timeoutMs: 100 } },
     { importDuplicate: { ...small, secretRef: "secret:any" } },
@@ -2252,6 +2257,19 @@ it("[ADR-0403] reads which model answers each judgment and rejects a gap, a stra
         }),
       }),
     );
+});
+
+it("[ADR-0400] goes on after a run stopped short only when the configuration says so in full", () => {
+  const raw = config("/tmp/himawari-run-endings-config");
+  const parse = (runEndings: unknown) => {
+    raw["runPolicy"] = { version: "1", memoryLimit: 10, runEndings };
+    return parseProductConfiguration(raw, "2026-12-23T00:00:00.000Z").runPolicy?.runEndings;
+  };
+  expect(parse(undefined)).toBeUndefined();
+  expect(parse({ goOn: true })).toEqual({ goOn: true });
+  expect(parse({ goOn: false })).toEqual({ goOn: false });
+  for (const invalid of [{}, { goOn: "yes" }, { goOn: true, times: 2 }, true])
+    expect(() => parse(invalid)).toThrow();
 });
 
 it("[ADR-0403] refuses the retired owner intent check route", () => {

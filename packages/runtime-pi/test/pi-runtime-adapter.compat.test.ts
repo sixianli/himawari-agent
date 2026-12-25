@@ -40,6 +40,7 @@ import { fixedTimeZone } from "@himawari-agent/application/runtime-port";
 import {
   CHAT_PROCESS_ICONS_SECTION,
   CHAT_TOOL_LOOP_STOPPED,
+  CHAT_TOOL_PATH_CLOSED,
   TOOL_ACTIVITY_ICON_PARAMETER,
   TOOL_ACTIVITY_PARAMETER,
   TOOL_BUILTIN_READ,
@@ -2513,20 +2514,25 @@ describe("Pi Agent Runtime adapter compatibility", () => {
   );
 
   it.each([
-    ["429: provider overloaded PRIVATE_PROVIDER_DATA", "PI_MODEL_RATE_LIMITED"],
-    ["401: PRIVATE_CREDENTIAL", "PI_MODEL_KEY_REJECTED"],
-    ["403: subscription has ended PRIVATE_ACCOUNT", "PI_MODEL_REFUSED"],
-    ["402: User budget exceeded PRIVATE_SPEND", "PI_MODEL_QUOTA_EXCEEDED"],
-    ["503: provider unavailable", "PI_MODEL_UNAVAILABLE"],
+    [
+      "429: provider overloaded PRIVATE_PROVIDER_DATA",
+      "PI_MODEL_RATE_LIMITED",
+      "PROVIDER_STATUS_429",
+    ],
+    ["401: PRIVATE_CREDENTIAL", "PI_MODEL_KEY_REJECTED", "PROVIDER_STATUS_401"],
+    ["403: subscription has ended PRIVATE_ACCOUNT", "PI_MODEL_REFUSED", "PROVIDER_STATUS_403"],
+    ["402: User budget exceeded PRIVATE_SPEND", "PI_MODEL_QUOTA_EXCEEDED", "PROVIDER_STATUS_402"],
+    ["503: provider unavailable", "PI_MODEL_UNAVAILABLE", "PROVIDER_STATUS_503"],
     [
       "Server requested 120s retry delay (max: 10s). 429 slow down PRIVATE_PROVIDER_DATA",
       "PI_MODEL_RATE_LIMITED",
+      "PROVIDER_STATUS_429",
     ],
-    ["arbitrary message containing 429", "PI_MODEL_ERROR"],
-    ["Server requested 120s retry delay (max: 10s). arbitrary", "PI_MODEL_ERROR"],
+    ["arbitrary message containing 429", "PI_MODEL_ERROR", undefined],
+    ["Server requested 120s retry delay (max: 10s). arbitrary", "PI_MODEL_ERROR", undefined],
   ])(
     "classifies provider failure without exposing raw data: %s",
-    async (errorMessage, errorCode) => {
+    async (errorMessage, errorCode, causeCode) => {
       const adapter = createAdapter(
         new RecordingProjection(),
         new RecordingRuntimeTools(),
@@ -2549,6 +2555,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         type: "runtime.failed",
         runId: request.runId,
         errorCode,
+        ...(causeCode ? { causeCode } : {}),
         occurredAt: NOW,
       });
       expect(JSON.stringify(events)).not.toContain("PRIVATE_");
@@ -2580,7 +2587,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     expect(JSON.stringify(events)).not.toContain(secretShapedOutput);
   });
 
-  it("runs the pinned Pi 1.5.0 session with its deterministic faux provider", async () => {
+  it("runs the pinned Pi 1.11.0 session with its deterministic faux provider", async () => {
     const piSpecifier: string = "@earendil-works/pi-coding-agent";
     const piEntry = fileURLToPath(import.meta.resolve(piSpecifier));
     const aiSpecifier = pathToFileURL(resolvePiAiEntry(piEntry)).href;
@@ -2602,7 +2609,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       fauxAssistantMessage(content: unknown, options?: unknown): unknown;
       fauxToolCall(name: string, input: unknown, options?: unknown): unknown;
     };
-    expect(pi.VERSION).toBe("1.5.0");
+    expect(pi.VERSION).toBe("1.11.0");
 
     const faux = ai.fauxProvider();
     let observedContext: unknown;
@@ -2964,7 +2971,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     };
     const faux = ai.fauxProvider();
     faux.setResponses([
-      ...[1, 2, 3, 4, 5].map((index) =>
+      ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((index) =>
         ai.fauxAssistantMessage(
           [
             ai.fauxToolCall(
@@ -4633,7 +4640,7 @@ it.each([
 );
 
 it("summarizes confirmed results once after a loop without declaring task success", async () => {
-  const calls = Array.from({ length: 4 }, (_, index) => ({
+  const calls = Array.from({ length: 8 }, (_, index) => ({
     name: "restaurant_search",
     id: `repeat-${index}`,
     arguments: { query: "same request" },
@@ -4663,7 +4670,7 @@ it("summarizes confirmed results once after a loop without declaring task succes
   });
   expect(events.some((event) => event.type === "runtime.completed")).toBe(false);
   expect(tools.execute).toHaveBeenCalledTimes(4);
-  expect(model.observed).toHaveLength(5);
+  expect(model.observed).toHaveLength(9);
   const finalContext = model.observed.at(-1) as {
     tools: unknown[];
     messages: unknown[];
@@ -4672,7 +4679,7 @@ it("summarizes confirmed results once after a loop without declaring task succes
   expectLoopStoppedByAppendedMessage(model.observed);
   expect(
     finalContext.messages.filter((m) => (m as { role: string }).role === "toolResult"),
-  ).toHaveLength(4);
+  ).toHaveLength(8);
   const saved = JSON.stringify(projection.histories.at(-1));
   expect(saved).toContain('"customType":"himawari.tool-loop.stopped"');
   expect(saved).toContain(CHAT_TOOL_LOOP_STOPPED.text);
@@ -4877,16 +4884,12 @@ it.each([
       logicalSlot: (_request, ordinal) => `provenance:${ordinal}`,
     });
     const events = await collect(adapter.run({ ...request, modelRef: model.descriptor.ref }));
-    expect(events.at(-1)).toMatchObject(
-      !["matching-id", "worker-id"].includes(change)
-        ? { type: "runtime.completed" }
-        : { type: "runtime.failed", errorCode: "PI_TOOL_LOOP_DETECTED" },
-    );
+    expect(events.at(-1)).toMatchObject({ type: "runtime.completed" });
     expect(tools.execute).toHaveBeenCalledTimes(4);
     expect(model.observed).toHaveLength(5);
     const context = model.observed.at(-1) as { tools: unknown[]; messages: unknown[] };
     expect(context.tools.length).toBeGreaterThan(0);
-    expect(JSON.stringify(context.messages.at(-1)).includes(CHAT_TOOL_LOOP_STOPPED.text)).toBe(
+    expect(JSON.stringify(context.messages.at(-1)).includes(CHAT_TOOL_PATH_CLOSED.text)).toBe(
       ["matching-id", "worker-id"].includes(change),
     );
     expect(JSON.stringify(context.messages)).toContain("provenance-3");
@@ -4894,12 +4897,14 @@ it.each([
 );
 
 it("preserves loop detection across approval without counting local result replay", async () => {
-  const calls = Array.from({ length: 4 }, (_, index) => ({
+  const calls = Array.from({ length: 8 }, (_, index) => ({
     name: "restaurant_search",
     id: `approval-loop-${index}`,
     arguments: { query: "same request" },
   }));
-  const model = await createFauxModelFixture("Partial results after approval", calls);
+  const model = await createFauxModelFixture("Partial results after approval", calls.slice(0, 4), [
+    calls.slice(4),
+  ]);
   const projection = new HistoryRecordingProjection();
   const tools = new RecordingRuntimeTools();
   let approved = false;
@@ -4958,7 +4963,7 @@ it("preserves loop detection across approval without counting local result repla
     errorCode: "PI_TOOL_LOOP_DETECTED",
   });
   expect(tools.execute).toHaveBeenCalledTimes(5);
-  expect(model.observed).toHaveLength(2);
+  expect(model.observed).toHaveLength(3);
   expectLoopStoppedByAppendedMessage(model.observed);
   expect(projection.finalAnswers).toHaveLength(0);
 });
@@ -5047,7 +5052,7 @@ it("allows ordinary multi-step work and repeated reads below the loop threshold"
 });
 
 it("does not execute tools or pay for a second summary if the finalizer requests a tool", async () => {
-  const calls = Array.from({ length: 5 }, (_, index) => ({
+  const calls = Array.from({ length: 9 }, (_, index) => ({
     name: "restaurant_search",
     id: `stubborn-${index}`,
     arguments: { query: "same request" },
@@ -5076,13 +5081,13 @@ it("does not execute tools or pay for a second summary if the finalizer requests
     errorCode: "PI_TOOL_LOOP_DETECTED",
   });
   expect(tools.execute).toHaveBeenCalledTimes(4);
-  expect(model.observed).toHaveLength(5);
+  expect(model.observed).toHaveLength(9);
   expectLoopStoppedByAppendedMessage(model.observed);
   expect(projection.finalAnswers).toHaveLength(0);
 });
 
 it("keeps summary generation behind the model admission gate", async () => {
-  const calls = Array.from({ length: 4 }, (_, index) => ({
+  const calls = Array.from({ length: 8 }, (_, index) => ({
     name: "restaurant_search",
     id: `budget-loop-${index}`,
     arguments: { query: "same request" },
@@ -5104,7 +5109,7 @@ it("keeps summary generation behind the model admission gate", async () => {
     now: () => NOW,
     admission: async (scope) => {
       admissions++;
-      if (admissions === 5) throw new Error("budget exhausted");
+      if (admissions === 9) throw new Error("budget exhausted");
       return allowAdmission(scope);
     },
     logicalSlot: (_request, ordinal) => `budget-loop:${ordinal}`,
@@ -5114,8 +5119,8 @@ it("keeps summary generation behind the model admission gate", async () => {
     type: "runtime.failed",
     errorCode: "PI_TOOL_LOOP_DETECTED",
   });
-  expect(admissions).toBe(5);
-  expect(model.observed).toHaveLength(4);
+  expect(admissions).toBe(9);
+  expect(model.observed).toHaveLength(8);
   expect(tools.execute).toHaveBeenCalledTimes(4);
 });
 
@@ -5418,7 +5423,7 @@ it("forwards Pi cancellation to a product tool without persisting the signal in 
 });
 
 it("links regenerated file calls through native Pi history and stops changing-content conflicts", async () => {
-  const calls = Array.from({ length: 4 }, (_, index) => ({
+  const calls = Array.from({ length: 8 }, (_, index) => ({
     name: "write",
     id: `file-conflict-${index}`,
     arguments: { path: "note.txt", content: `new candidate ${index}` },
@@ -5470,12 +5475,16 @@ it("links regenerated file calls through native Pi history and stops changing-co
     "file-conflict-0",
     "file-conflict-1",
     "file-conflict-2",
+    "file-conflict-3",
+    "file-conflict-4",
+    "file-conflict-5",
+    "file-conflict-6",
   ]);
   expect(events.at(-1)).toMatchObject({
     type: "runtime.failed",
     errorCode: "PI_TOOL_LOOP_DETECTED",
   });
-  expect(model.observed).toHaveLength(8);
+  expect(model.observed).toHaveLength(16);
   expectLoopStoppedByAppendedMessage(model.observed);
 });
 
@@ -6256,60 +6265,78 @@ it("[ADR-0395] a round started over after a crash hears the words stored for it,
   expect(messageText(model.observed.at(-1)).split(note.modelContent)).toHaveLength(2);
 });
 
-it("[ADR-0351] tells the next service's model that a background command was cut off by the handover", async () => {
-  const model = await createFauxModelFixture(
-    "测试被打断了，我重新核实",
-    { name: "restaurant_search", id: "long-test", arguments: { query: "run tests" } },
-    [[{ name: "restaurant_search", id: "after-test", arguments: { query: "next step" } }]],
-  );
-  const interrupted: string[] = [];
-  class InterruptibleRuntimeTools extends BackgroundRuntimeTools {
-    interruptBackground(runId: string) {
-      interrupted.push(runId);
-      this.finish("后台命令被中断，结果没有拿到");
+it.each([
+  { running: true, attached: [["background-command:test"]], times: 2 },
+  { running: false, attached: [], times: 1 },
+])(
+  "[ADR-0369] 换版本时后台命令照跑（在跑=$running）：新版本按编号接回，结果只告诉模型一次",
+  async ({ running, attached, times }) => {
+    const model = await createFauxModelFixture(
+      "测试跑完了",
+      { name: "restaurant_search", id: "long-test", arguments: { query: "run tests" } },
+      [[{ name: "restaurant_search", id: "after-test", arguments: { query: "next step" } }]],
+    );
+    const attachedRefs: (readonly string[])[] = [];
+    class KeptRuntimeTools extends BackgroundRuntimeTools {
+      backgroundTaskRefs() {
+        return running ? ["background-command:test"] : [];
+      }
+      async resumeBackground(_runId: string, taskRefs: readonly string[]) {
+        attachedRefs.push(taskRefs);
+      }
+      override subscribeBackground(
+        runId: string,
+        listener: (notice: RuntimeBackgroundCommandNotice) => boolean,
+      ) {
+        const unsubscribe = super.subscribeBackground(runId, listener);
+        if (attachedRefs.length > 0) this.finish("Tests 42 passed");
+        return unsubscribe;
+      }
     }
-  }
-  const tools = new InterruptibleRuntimeTools();
-  const snapshots: string[] = [];
-  const projection = new HistoryRecordingProjection({ ...DEFAULT_CONTEXT, history: [] });
-  const create = () =>
-    new PiAgentRuntimeAdapter({
-      timeZone: fixedTimeZone("UTC"),
-      egress: testModelEgress(),
-      projection,
-      tools,
-      models: model.models,
-      cwd: process.cwd(),
-      now: () => NOW,
-      admission: async (scope) => allowAdmission(scope),
-      logicalSlot: (_request, ordinal) => `interrupted:${ordinal}`,
-      continuations: {
-        save: async (_request, value) => {
-          snapshots.push(JSON.stringify(value));
-          return `continuation:${snapshots.length - 1}`;
+    const snapshots: string[] = [];
+    const projection = new HistoryRecordingProjection({ ...DEFAULT_CONTEXT, history: [] });
+    const create = (tools: KeptRuntimeTools) =>
+      new PiAgentRuntimeAdapter({
+        timeZone: fixedTimeZone("UTC"),
+        egress: testModelEgress(),
+        projection,
+        tools,
+        models: model.models,
+        cwd: process.cwd(),
+        now: () => NOW,
+        admission: async (scope) => allowAdmission(scope),
+        logicalSlot: (_request, ordinal) => `kept:${ordinal}`,
+        continuations: {
+          save: async (_request, value) => {
+            snapshots.push(JSON.stringify(value));
+            return `continuation:${snapshots.length - 1}`;
+          },
+          load: async (_request, ref) => JSON.parse(snapshots[Number(ref.split(":")[1])] ?? "null"),
         },
-        load: async (_request, ref) => JSON.parse(snapshots[Number(ref.split(":")[1])] ?? "null"),
-      },
+      });
+    const before = new KeptRuntimeTools();
+    const stopping = create(before);
+    before.execute.mockImplementationOnce(async () => {
+      stopping.pauseForHandover();
+      return movedToBackground();
     });
-  const stopping = create();
-  tools.execute.mockImplementationOnce(async () => {
-    stopping.pauseForHandover();
-    return movedToBackground();
-  });
-  const input = { ...request, modelRef: model.descriptor.ref };
-  const paused = (await collect(stopping.run(input))).at(-1);
-  if (paused?.type !== "runtime.handover_paused") throw new Error("Expected a handover pause");
-  expect(paused.toolCallId).toBe("after-test");
-  expect(interrupted).toEqual([request.runId]);
-  expect(tools.delivered).toEqual([true]);
+    const input = { ...request, modelRef: model.descriptor.ref };
+    const paused = (await collect(stopping.run(input))).at(-1);
+    if (paused?.type !== "runtime.handover_paused") throw new Error("Expected a handover pause");
+    expect(paused.toolCallId).toBe("after-test");
+    expect(before.delivered).toEqual([]);
+    expect(attachedRefs).toEqual([]);
 
-  const resumed = await collect(
-    create().run({ ...input, continuationRef: paused.continuationRef }),
-  );
-  expect(resumed.at(-1)?.type).toBe("runtime.completed");
-  expect(messageText(model.observed.at(-1)).split("后台命令被中断，结果没有拿到")).toHaveLength(2);
-  expect(interrupted).toHaveLength(1);
-});
+    const after = new KeptRuntimeTools();
+    const resumed = await collect(
+      create(after).run({ ...input, continuationRef: paused.continuationRef }),
+    );
+    expect(resumed.at(-1)?.type).toBe("runtime.completed");
+    expect(attachedRefs).toEqual(attached);
+    expect(after.delivered).toEqual(running ? [true] : []);
+    expect(messageText(model.observed.at(-1)).split("Tests 42 passed")).toHaveLength(times);
+  },
+);
 
 it.each([
   { offered: "one more tool", pinned: true, end: "runtime.completed" },
@@ -6534,6 +6561,7 @@ describe("[ADR-0369] rounds inside one run", () => {
       [repeat(1)],
       [repeat(2)],
       [repeat(3)],
+      [repeat(4), repeat(5), repeat(6), repeat(7)],
     ]);
     const kept: string[] = [];
     const projection = Object.assign(new HistoryRecordingProjection(), {

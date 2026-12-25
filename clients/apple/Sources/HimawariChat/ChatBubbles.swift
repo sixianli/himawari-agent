@@ -81,6 +81,19 @@ extension View {
     }
 }
 
+struct ChatAppCaption: View {
+    let text: String
+    let side: BubbleSide
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(Color.hmMuted)
+            .padding(.horizontal, DesignTokens.Chat.bubblePaddingX)
+            .frame(maxWidth: .infinity, alignment: side == .owner ? .trailing : .leading)
+    }
+}
+
 struct BubbleTimeLine: View {
     let date: Date
 

@@ -583,11 +583,14 @@ export class ThreadExecutionProjection {
                     ? "stopped"
                     : "completed",
             name: text(message["model"]),
-            text: text(
-              envelope["phase"] === "ended"
-                ? splitRecallCitations(saidInMessage(message["content"])).answer
-                : withoutPendingRecallCitation(saidInMessage(message["content"])),
-            ),
+            text:
+              envelope["unshown"] === true
+                ? ""
+                : text(
+                    envelope["phase"] === "ended"
+                      ? splitRecallCitations(saidInMessage(message["content"])).answer
+                      : withoutPendingRecallCitation(saidInMessage(message["content"])),
+                  ),
           });
           const content = Array.isArray(message["content"]) ? message["content"] : [];
           if (envelope["phase"] === "ended") {

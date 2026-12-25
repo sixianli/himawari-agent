@@ -324,3 +324,96 @@ it("leaves Apple's own cases alone when one shares its name with a case we once 
     ).filter((problem) => problem.startsWith("case ")),
   ).toEqual([]);
 });
+
+it("[I-112] finds a closure written for an environment entry that now hands over another number of values", () => {
+  const declared = `
+extension EnvironmentValues {
+    @Entry public var chatApprovalCard: (@MainActor (_ runId: String, _ openList: @escaping () -> Void, _ leavePage: @escaping () -> Void) -> AnyView)? = nil
+    @Entry public var chatStopRun: (@MainActor @Sendable (_ threadId: String) async throws -> Void)? = nil
+}
+`;
+  const caught = (use) =>
+    found({
+      "Sources/HimawariChat/ChatVoice.swift": declared,
+      "Sources/HimawariShell/DemoScenes.swift": `
+struct DemoChatFromLine: View {
+    var actions = 1
+    var body: some View {
+        Text("x")
+            ${use}
+    }
+}
+`,
+    });
+  expect(
+    caught(
+      ".environment(\\.chatApprovalCard, { [actions] runId, openList in AnyView(Text(runId)) })",
+    ),
+  ).toEqual([
+    "closure Sources/HimawariShell/DemoScenes.swift:6 chatApprovalCard takes=3 written=2",
+  ]);
+  expect(
+    caught(".environment(\\.chatApprovalCard) { runId, openList in AnyView(Text(runId)) }"),
+  ).toHaveLength(1);
+  expect(
+    caught(
+      ".environment(\\.chatApprovalCard, { [actions] runId, openList, _ in AnyView(Text(runId)) })",
+    ),
+  ).toEqual([]);
+  expect(caught(".environment(\\.chatStopRun, { _ in })")).toEqual([]);
+  expect(caught(".environment(\\.chatStopRun) { (threadId: String) in }")).toEqual([]);
+  expect(caught(".environment(\\.chatStopRun, { print($0) })")).toEqual([]);
+});
+
+it("[I-112] finds a list still written as tuples after its parameter became a list of our own type", () => {
+  const caught = (runs, declared = "[DemoRun]") =>
+    found({
+      "Sources/HimawariChat/DemoChat.swift": `
+struct DemoRun {
+    let runId: String
+    static func done(_ runId: String, for question: String?) -> DemoRun { DemoRun(runId: runId) }
+}
+private func osaka(messages: [[String: Any]], runs: ${declared}, texts: [String: String]) -> Int { 1 }
+func skillSaved() -> Int {
+    osaka(
+        messages: [["id": "m1"]],
+        runs: ${runs},
+        texts: ["text:m1": "存成技能"]
+    )
+}
+`,
+    }).filter((problem) => problem.startsWith("element "));
+  expect(caught('[("run:0a", "completed")]')).toEqual([
+    "element Sources/HimawariChat/DemoChat.swift:8 osaka(runs:) takes=[DemoRun] written=[(…)]",
+  ]);
+  expect(caught('[.done("run:0a", for: "m1"), ("run:0b", "queued")]')).toHaveLength(1);
+  expect(caught('[.done("run:0a", for: "m1")]')).toEqual([]);
+  expect(caught("[]")).toEqual([]);
+  expect(caught('[(DemoRun(runId: "run:0a"))]')).toEqual([]);
+  expect(caught('[("run:0a", "completed")]', "[(String, String)]")).toEqual([]);
+});
+
+it("fails the 2026-12-25 commit whose Mac test put one #require inside another", () => {
+  const caught = (body) =>
+    found({
+      "Tests/HimawariMacUITests/MacChatApprovalTests.swift": `
+func redInk() throws -> Int {
+${body}
+    return 0
+}
+`,
+    }).filter((problem) => problem.startsWith("macro "));
+  expect(
+    caught(`    let canvas = try #require(CGContext(
+        data: nil,
+        space: try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    ))`),
+  ).toEqual([
+    "macro Tests/HimawariMacUITests/MacChatApprovalTests.swift:5 #require(… #require(…))",
+  ]);
+  expect(
+    caught(`    let colours = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let canvas = try #require(CGContext(data: nil, space: colours))`),
+  ).toEqual([]);
+  expect(caught("    #expect(try #require(state.items.first).key == 1)")).toEqual([]);
+});

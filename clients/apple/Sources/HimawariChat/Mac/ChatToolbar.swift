@@ -15,12 +15,12 @@ struct ChatToolbar: ToolbarContent {
             ChatNow(mood: mood, cargo: cargo, status: ChatNow.status(store: store, threadId: threadId))
         }
         .sharedBackgroundVisibility(.hidden)
-        if let work = store.shownBackgroundWork {
+        if let strip = store.ongoing(in: threadId).strip {
             ToolbarSpacer(.flexible)
             ToolbarItem {
                 Button(action: toggleBackground) {
                     Label {
-                        Text(L.format("background.toolbar", work.openMatterCount))
+                        Text(Self.words(strip))
                     } icon: {
                         Icon(.stack2, size: DesignTokens.Mac.toolbarIcon)
                     }
@@ -29,6 +29,13 @@ struct ChatToolbar: ToolbarContent {
                 .help(L.text("background.title"))
                 .accessibilityIdentifier("chat.backgroundWork")
             }
+        }
+    }
+
+    static func words(_ strip: OngoingWork.Strip) -> String {
+        switch strip {
+        case let .waiting(count, _): L.format("background.waiting", count)
+        case let .working(count): L.format("background.toolbar", count)
         }
     }
 }
@@ -62,7 +69,7 @@ struct ChatNow: View {
 
     static func status(store: ChatStore, threadId: String) -> String? {
         if store.offlineShown { return L.text("chat.reconnecting") }
-        guard let line = store.latestProcessLine(in: threadId) else {
+        guard let line = store.newestLine(in: threadId) else {
             return store.awaitsReply(in: threadId) ? L.text("process.preparing") : nil
         }
         return status(line) ?? (store.awaitsReply(in: threadId) ? L.text("process.preparing") : nil)
@@ -70,12 +77,16 @@ struct ChatNow: View {
 
     static func status(_ line: ProcessLine) -> String? {
         switch line {
-        case .preparing: L.text("process.preparing")
-        case .thinking: L.text("process.thinking")
-        case .answering: L.text("process.answering")
-        case .working(let current, _): current.title
-        case .waiting(let step): step.title.isEmpty ? L.text("process.waiting") : step.title
-        case .finished, .stopped, .failed, .unconfirmed: nil
+        case .queued: L.text("process.queued")
+        case .working(let doing):
+            switch doing.activity {
+            case .preparing: L.text("process.preparing")
+            case .thinking: L.text("process.thinking")
+            case .answering: L.text("process.answering")
+            case .step: ProcessRowView.stepText(doing)
+            }
+        case .waiting: L.text("process.waiting")
+        case .failed, .stopped, .done: nil
         }
     }
 }

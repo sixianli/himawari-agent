@@ -22,6 +22,7 @@ public final class HerWorkspace {
     let files: OwnerFilesStore
     let personal: PersonalStore
     let connections: ConnectionsStore
+    let chatApps: ChatAppsStore
     let agents: AgentsStore
     let gmail: GmailStore
     let dataExport: DataExportStore
@@ -45,8 +46,9 @@ public final class HerWorkspace {
         mailbox = MailboxStore(gateway: gateway)
         doneActions = DoneActionsStore(gateway: gateway)
         files = OwnerFilesStore(gateway: gateway, api: api)
-        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) })
+        personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() })
         connections = ConnectionsStore(gateway: gateway)
+        chatApps = ChatAppsStore(gateway: gateway)
         agents = AgentsStore(gateway: gateway)
         gmail = GmailStore(gateway: gateway)
         dataExport = DataExportStore(gateway: gateway, downloader: DataExportDownloader { try await api.dataExportPart(exportId: $0, offset: $1, length: $2) })
@@ -90,6 +92,7 @@ public final class HerWorkspace {
         mailbox: MailboxStore? = nil,
         doneActions: DoneActionsStore? = nil,
         connections: ConnectionsStore? = nil,
+        chatApps: ChatAppsStore? = nil,
         agents: AgentsStore? = nil,
         gmail: GmailStore? = nil,
         personal: PersonalStore? = nil,
@@ -106,6 +109,7 @@ public final class HerWorkspace {
         self.mailbox = mailbox ?? MailboxStore(gateway: gateway)
         self.doneActions = doneActions ?? DoneActionsStore(snapshot: nil)
         self.connections = connections ?? ConnectionsStore(connections: nil)
+        self.chatApps = chatApps ?? ChatAppsStore(apps: [])
         self.agents = agents ?? AgentsStore(agents: nil)
         self.gmail = gmail ?? GmailStore(overview: nil)
         self.personal = personal ?? PersonalStore(gateway: gateway, loadModels: { nil })

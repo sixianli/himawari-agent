@@ -270,6 +270,16 @@ export const CHAT_TURN_ABORTED = fixedPrompt({
   text: "<turn_aborted>用户打断了上一轮。有些工具可能只执行了一部分：以记录下来的工具结果为准，结果不明的效果先核实再说。处理用户的新请求；只有用户要求时才继续之前的工作。</turn_aborted>",
 });
 
+export const CHAT_EARLIER_TALK_LEFT_OUT = fixedPrompt({
+  id: "chat.earlier-talk-left-out",
+  purpose:
+    "以前的完整对话记录一份都读不回、只能用问答原文重拼而且装不下全部时，放在重拼的历史最前面的说明（ADR 0405 决定 4）",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  text: "[Himawari 系统记录：下面只有最近的问答原文，没有当时用工具查到的内容；更早的对话没有附上。需要更早的内容时，用 conversation_search 搜当时的原话，用 conversation_open 打开前后文。]",
+});
+
 export const CHAT_TURN_ABORTED_LEGACY = fixedPrompt({
   id: "chat.turn-aborted.legacy",
   purpose: "从旧格式历史恢复被打断的轮次时追加的说明",
@@ -295,6 +305,25 @@ export const CHAT_TOOL_LOOP_REJECTED = fixedPrompt({
   layer: "tool-result",
   output: "free-text",
   text: "工具未执行：这一轮的工具调用因为反复调用没有进展已经停止。不要再调用工具，直接总结已经确认的结果。",
+});
+
+export const CHAT_TOOL_PATH_CLOSED = fixedPrompt({
+  id: "chat.tool-path-closed",
+  purpose:
+    "同一步反复没有新结果时，在工具结果后面追加的一条说明：只拦这一条路，要它换别的办法（ADR 0400 决定 5）",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "appended-message",
+  output: "free-text",
+  text: "刚才反复做的那一步没有带来新结果，这条路先走到这里，同样的调用先不会再执行。换一条路接着办：换个工具，换个来源，或者换个问法。换过的办法有了新结果，或者你改了什么、这一步的结果会不一样了，可以再试一次。真的没有别的办法，就停下来，说清已经确认了什么、哪些没有办成。",
+});
+
+export const CHAT_TOOL_PATH_REJECTED = fixedPrompt({
+  id: "chat.tool-path-rejected",
+  purpose: "一条路已经先拦下、模型又发起同样的调用时返回的工具结果（ADR 0400 决定 5）",
+  usedBy: ["packages/runtime-pi/src/pi-runtime-adapter.ts"],
+  layer: "tool-result",
+  output: "free-text",
+  text: "工具未执行：同样的调用已经反复做过，没有带来新结果。换个工具、换个来源或者换个问法；没有别的办法，就说清已经确认了什么、哪些没有办成。",
 });
 
 export const CHAT_ROUND_FINISHED = templatePrompt({

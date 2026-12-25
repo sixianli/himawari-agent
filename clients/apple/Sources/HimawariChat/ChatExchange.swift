@@ -11,10 +11,10 @@ public struct ChatExchange: Equatable, Sendable {
         let replies = detail.messages.filter { $0.role == .agent && $0.sequence > asked.sequence }
         let answering = replies.first?.runId ?? streaming.flatMap { live in following.first { $0.runId == live.runId }?.runId }
         var pieces = replies.filter { $0.runId == answering }.compactMap { text($0.contentRef) }
-        let settled = following.contains { $0.runId == answering && ProcessLine.terminalRunStatuses.contains($0.status) }
+        let settled = following.contains { $0.runId == answering && $0.hasEnded }
         if let streaming, streaming.runId == answering, pieces.isEmpty || !settled { pieces.append(streaming.text) }
         let whole = pieces.joined(separator: "\n\n")
         answer = whole.isEmpty ? nil : whole
-        openRunId = following.first { !ProcessLine.terminalRunStatuses.contains($0.status) }?.runId
+        openRunId = following.first { !$0.hasEnded }?.runId
     }
 }

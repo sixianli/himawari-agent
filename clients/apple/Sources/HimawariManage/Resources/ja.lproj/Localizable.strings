@@ -25,6 +25,7 @@
 "approval.from.unnamed" = "まだ名前のない会話";
 "approval.from.task" = "バックグラウンドの用事「%@」";
 "approval.from.subthread" = "サブスレッド「%@」";
+"approval.asked.in" = "%@ で頼んだこと";
 "approval.result" = "結果";
 "approval.showInChat" = "会話で見る";
 "approval.status.approved" = "承認しました";

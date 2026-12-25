@@ -27,7 +27,7 @@ struct HerDestination: View {
                 VoicePage(listening: listening, openListening: doors.openListening, openVoiceprint: doors.openVoiceprint)
             }
         case .dataAndApps:
-            DataAndAppsPage(connections: workspace.connections, agents: workspace.agents, actions: doors.actions, senses: doors.senses)
+            DataAndAppsPage(connections: workspace.connections, chatApps: workspace.chatApps, agents: workspace.agents, actions: doors.actions, senses: doors.senses)
         case .sense(let item):
             if let senses = doors.senses {
                 senses.screen(item) { path.leave(page) }
@@ -45,6 +45,8 @@ struct HerDestination: View {
             SkillPages(store: workspace.skills, page: page, talk: doors.talk) { path.leave(page) }
         case .notifications:
             NotificationsPage(store: workspace.quietHours) { path.leave(page) }
+        case .chatApp(let name):
+            ChatAppPage(store: workspace.chatApps, name: name)
         case .agent(let id):
             AgentPage(store: workspace.agents, agentId: id) { path.leave(page) }
         case .connectAgent:
@@ -131,7 +133,13 @@ struct HerDestination: View {
         case .name:
             NamePage(store: workspace.personal) { path.leave(page) }
         case .model:
-            ModelPage(store: workspace.personal) { path.leave(page) }
+            ModelPage(store: workspace.personal)
+        case .refusedModels:
+            RefusedModelsPage(store: workspace.personal)
+        case .modelJobs:
+            ModelJobsPage(store: workspace.personal)
+        case .modelJob(let job):
+            ModelJobPage(store: workspace.personal, job: job)
         case .refusedModel(let ref):
             RefusedModelPage(store: workspace.personal, modelRef: ref)
         case .appearance:

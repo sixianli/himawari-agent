@@ -67,6 +67,20 @@ export const REVIEW_LAUNCH_BASIS = fixedPrompt({
   text: "这是回顾功能上线后的第一次回顾，是系统交的，不是你定的",
 });
 
+export const REVIEW_CARRIED_ON_BASIS = templatePrompt({
+  id: "inbox.review-due.carried-on-basis",
+  purpose:
+    "上一次回顾结束后一个回顾都没排、用户也没有撤销时，程序补上的那一次，代替“为什么定这个时刻”的一句",
+  usedBy: [REVIEWS],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("上一次回顾（定的时间："),
+    slot("last"),
+    text("）过去以后没有定下一次，那次要看的事也可能没看完，所以系统补上这一次，不是你定的"),
+  ],
+});
+
 export const REVIEW_TASK_WHOLE = fixedPrompt({
   id: "timers.review.whole",
   purpose: "任务清单里一条没有专门要看的事的回顾，用户看到的“要做的事”",

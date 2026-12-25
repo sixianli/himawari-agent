@@ -66,6 +66,7 @@ import {
   BrowserTextPayloadReader,
   buildHttpGatewayServer,
   DeviceActionHub,
+  type DeviceChatAppsPort,
   type DeviceChatFiles,
   type DeviceConnectionsPort,
   DeviceNotificationHub,
@@ -108,6 +109,7 @@ import {
 import { createProductionDeviceActions } from "../../apps/agent-service/src/production-device-actions.ts";
 import {
   type DeviceChatCatalogEntry,
+  type DeviceChatModelJobs,
   deviceChatModels,
 } from "../../apps/agent-service/src/production-device-chat-models.ts";
 import { ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
@@ -212,6 +214,7 @@ export async function harness(
     readonly revokeHookFails?: "prepare" | "wipe";
     readonly withoutNotifications?: boolean;
     readonly connections?: DeviceConnectionsPort;
+    readonly chatApps?: DeviceChatAppsPort;
     readonly indexTermLimit?: number;
     readonly indexReadText?: (
       contentRef: string,
@@ -273,6 +276,7 @@ export async function harness(
       readonly recheckWaitMs?: number;
       readonly catalogWaitMs?: number;
       readonly refreshCatalog?: () => Promise<void>;
+      readonly jobs?: DeviceChatModelJobs;
     };
   } = {},
 ): Promise<Harness> {
@@ -791,6 +795,12 @@ export async function harness(
                 : undefined,
           }
         : {}),
+      ...(options.chatApps
+        ? {
+            chatApps: (scope) =>
+              scope.ownerId === ownerId && scope.agentId === agentId ? options.chatApps : undefined,
+          }
+        : {}),
       actions: {
         service: (scope) =>
           scope.ownerId === ownerId && scope.agentId === agentId ? actions.service : undefined,
@@ -855,12 +865,13 @@ export async function harness(
                   (one, other) =>
                     Number(other.ref === models.primaryRef) - Number(one.ref === models.primaryRef),
                 )
-                .map(({ ref }) => ({ ref, role: "primary" })) as unknown as Parameters<
+                .map(({ ref }) => ({ ref, model: ref, role: "primary" })) as unknown as Parameters<
                 typeof deviceChatModels
               >[0]["configuration"]["modelDescriptors"];
             },
           },
           preferences: repository.ownerPreferences(),
+          ...(models.jobs ? { modelJobs: models.jobs } : {}),
         });
         return port ? { chatModels: port } : {};
       })(),

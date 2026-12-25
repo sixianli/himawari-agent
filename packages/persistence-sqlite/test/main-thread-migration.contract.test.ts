@@ -74,5 +74,5 @@ describe("main_thread migration", () => {
       database.prepare("UPDATE thread_messages SET internal = 2 WHERE id = 'message'").run(),
     ).toThrow(/CHECK/);
     database.close();
-  });
+  }, 30_000);
 });

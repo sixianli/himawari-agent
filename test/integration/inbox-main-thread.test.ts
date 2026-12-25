@@ -29,6 +29,7 @@ import {
   INBOX_DEVICE_LATE_READS_PREFACE,
   INBOX_EVENTS_ASK_ONE,
   INBOX_EVENTS_PREFACE,
+  INBOX_OWNER_MAIL_AGAIN,
   INBOX_OWNER_MAIL_PREFACE,
   INBOX_UNTOLD_RESULTS_PREFACE,
   UNTOLD_RESULTS_EVENT,
@@ -59,6 +60,7 @@ import {
 } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { ProductionInboxUnhandledBoard } from "../../apps/agent-service/src/production-inbox-unhandled-board.ts";
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
+import { ProductionMailRead } from "../../apps/agent-service/src/production-mail-read.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import {
   MEMORY_SAVED_EVENT_KIND,
@@ -79,6 +81,7 @@ import {
   ProductionOwed,
 } from "../../apps/agent-service/src/production-owed.ts";
 import { ProductionOwnMailbox } from "../../apps/agent-service/src/production-own-mailbox.ts";
+import { ProductionOwnerLetters } from "../../apps/agent-service/src/production-owner-letters.ts";
 import { ProductionProposals } from "../../apps/agent-service/src/production-proposals.ts";
 import {
   ProductionReminderInbox,
@@ -227,6 +230,16 @@ describe("outside events in the main conversation", () => {
       mainThread,
       threads,
       commands,
+      ownerLetters: new ProductionOwnerLetters({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        mailbox: () => ownMailbox,
+        commands,
+        push: repository.webPush(),
+        payloads,
+        protector,
+        clock: { now },
+      }),
       runs: repository.runLifecycle(OWNER_ID, AGENT_ID, authority),
       ledger,
       externalContent,
@@ -338,6 +351,8 @@ describe("outside events in the main conversation", () => {
       payloads,
       protector,
       clock: { now },
+      answersInChatApp: async (runId) =>
+        (await repository.chatApps().appOfRun({ ...scope, runId })) !== null,
       messageExists,
       owed,
     });
@@ -615,6 +630,30 @@ describe("outside events in the main conversation", () => {
     await ownMailbox.prepare();
     ownMailbox.registerSources(inbox.sources);
     await ownMailbox.attachInbox(inbox);
+    const mailRead = new ProductionMailRead(
+      () => ownMailbox,
+      fixedTimeZone("Asia/Tokyo"),
+      (runId, mailIds) => ownMailbox.opened(runId, mailIds),
+    );
+    const openMail = (runId: string, threadId: string) =>
+      mailRead.run({
+        runId,
+        toolCallId: `call:${runId}:${threadId}`,
+        arguments: { threadId },
+      } as never);
+    const visibleTexts = async () =>
+      Promise.all(
+        (await threads.listMessages(OWNER_ID, AGENT_ID, await mainThread.ensure(), 0, 50)).map(
+          ({ contentRef }) => text(contentRef),
+        ),
+      );
+    const eventText = async (runId: string) =>
+      (await text(
+        query<{ content_ref: string }>(
+          "SELECT content_ref FROM thread_messages WHERE run_id = ? AND role <> 'agent'",
+          runId,
+        )[0]?.content_ref ?? "",
+      )) ?? "";
     const mailArrives = (from: string, subject: string, body: string) =>
       ownMailbox.accept({
         to: "himawari@mail.example",
@@ -689,6 +728,9 @@ describe("outside events in the main conversation", () => {
       messageOptions,
       lateRead,
       mailArrives,
+      openMail,
+      visibleTexts,
+      eventText,
       registry,
       attachUntoldResults,
       breaks,
@@ -770,6 +812,10 @@ describe("outside events in the main conversation", () => {
     expect(eventText).toContain("Look at this for me");
     expect(eventText).not.toContain(INBOX_EVENTS_PREFACE.text);
     expect(eventText).not.toContain(INBOX_EVENTS_ASK_ONE.text);
+    expect(await f.openMail(runId, "own-mail:mail-1")).toMatchObject({
+      status: "thread",
+      mails: [{ text: "Look at this for me" }],
+    });
     await f.finish(runId, "你转来的那封信是信用卡公司的安全提醒，不用办什么");
     expect((await handled).status).toBe("done");
     const visible = await f.threads.listMessages(OWNER_ID, AGENT_ID, main, 0, 20);
@@ -780,6 +826,77 @@ describe("outside events in the main conversation", () => {
     expect((await f.externalContent.readThread(main)).map(({ origin }) => origin)).toEqual([
       "external_event:own_mail_owner",
     ]);
+  });
+
+  it("[I-261223-bvaa] a letter she answered without opening it is not done: it comes back, and the rest of the batch does not", async () => {
+    const f = await fixture();
+    await f.mainThread.ensure();
+    await f.mailArrives("Andy <andy@gmail.com>", "Fwd: card safety", "Look at this for me");
+    await f.mailArrives("Andy <andy@gmail.com>", "Fwd: rent", "Pay this one");
+    await f.mail("mail-other", "a parcel is on its way");
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    expect(claim.entries).toHaveLength(3);
+    const handled = f.worker.handle(claim);
+    const first = await f.admitted();
+    expect(await f.eventText(first)).not.toContain(INBOX_OWNER_MAIL_AGAIN.text);
+    await f.openMail(first, "own-mail:mail-2");
+    await f.finish(first, "昆明今天多云，不下雨");
+    expect((await handled).status).toBe("done");
+    const states = () =>
+      f.query("SELECT source_ref, status, outcome, failures FROM inbox_events ORDER BY source_ref");
+    expect(states()).toEqual([
+      { source_ref: "mail-other", status: "done", outcome: "answered", failures: 0 },
+      { source_ref: "own-mail:mail-1", status: "queued", outcome: null, failures: 1 },
+      { source_ref: "own-mail:mail-2", status: "done", outcome: "answered", failures: 0 },
+    ]);
+
+    f.clock.value = "2026-11-25T00:05:00.000Z";
+    const again = await f.worker.claim();
+    if (!again) throw new Error("the letter did not come back");
+    expect(again.entries.map(({ sourceRef }) => sourceRef)).toEqual(["own-mail:mail-1"]);
+    const handledAgain = f.worker.handle(again);
+    const second = await f.admitted();
+    expect(second).not.toBe(first);
+    expect(await f.eventText(second)).toContain(INBOX_OWNER_MAIL_AGAIN.text);
+    await f.openMail(second, "own-mail:mail-1");
+    await f.finish(second, "你转来的那封信是信用卡公司的安全提醒，不用办什么");
+    expect((await handledAgain).status).toBe("done");
+    expect(states()).toContainEqual({
+      source_ref: "own-mail:mail-1",
+      status: "done",
+      outcome: "answered",
+      failures: 1,
+    });
+    expect(await f.visibleTexts()).toEqual([
+      "昆明今天多云，不下雨",
+      "你转来的那封信是信用卡公司的安全提醒，不用办什么",
+    ]);
+  });
+
+  it("[I-261223-bvaa] when a letter still is not opened after every try, the owner is told, once", async () => {
+    const f = await fixture();
+    await f.mainThread.ensure();
+    await f.mailArrives("Andy <andy@gmail.com>", "Fwd: card safety", "Look at this for me");
+    for (const [index, at] of ["00:00", "01:00", "03:00"].entries()) {
+      f.clock.value = `2026-11-25T${at}:00.000Z`;
+      const claim = await f.worker.claim();
+      if (!claim) throw new Error(`no claim ${index}`);
+      const handled = f.worker.handle(claim);
+      await f.finish(await f.admitted(), `答非所问 ${index}`);
+      expect((await handled).status).toBe("done");
+    }
+    expect(f.query("SELECT status, reason_code FROM inbox_events")).toEqual([
+      { status: "failed", reason_code: "letter_unopened" },
+    ]);
+    expect(await f.visibleTexts()).toEqual([
+      "答非所问 0",
+      "答非所问 1",
+      "答非所问 2",
+      "你转来的信“Fwd: card safety”我没办成，试了几次都没有办完。信还在我的邮箱里，跟我说一声“看看那封信”，我就接着办。",
+    ]);
+    f.clock.value = "2026-11-25T09:00:00.000Z";
+    expect(await f.worker.claim()).toBeUndefined();
   });
 
   it("[ADR-0382][reverse] a stranger's letter stays an outside event: her closing words are not shown to the owner", async () => {
@@ -2134,42 +2251,6 @@ describe("outside events in the main conversation", () => {
     expect(text).not.toContain("只在真有新东西");
   });
 
-  it("[ADR-0341] asks about a batch whether any one item in it matters, not whether the whole batch is worth a word", async () => {
-    const f = await fixture();
-    for (let index = 1; index <= 3; index += 1)
-      await f.mail(`gmail:ad-${index}`, `发件人 shop${index}@example.com：年末大促`);
-    await f.mail("gmail:due", "发件人 school@example.com：报名表今天截止");
-    const text = await eventMessage(f);
-    expect(text).toContain("这一批里有没有用户该知道、该拿主意、或你能替他办的");
-    expect(text).toContain(
-      "一件要紧的夹在一堆不要紧的里，也要把它挑出来说；不按整批值不值得打扰来定。",
-    );
-    expect(text).not.toContain("这件事来了");
-    expect(text.match(/【事件 /gu)).toHaveLength(4);
-  });
-
-  it("REVERSE: a review on its own carries only its own question, not the outside-event one", async () => {
-    const f = await fixture();
-    const handle = openQualifiedDatabase(f.file);
-    try {
-      handle
-        .prepare(
-          `INSERT INTO main_thread_reviews (id, owner_id, agent_id, due_at, about_ref, basis_ref,
-             set_by, status, created_by_run_id, fired_at, created_at, updated_at)
-           VALUES ('review:launch:only', ?, ?, ?, NULL, NULL, 'launch', 'active', NULL, NULL, ?, ?)`,
-        )
-        .run(OWNER_ID, AGENT_ID, f.clock.value, f.clock.value, f.clock.value);
-    } finally {
-      handle.close();
-    }
-    expect(await f.reviews.tick()).toBe(1);
-    const text = await eventMessage(f);
-    expect(text).toContain("回顾功能上线后的第一次回顾");
-    expect(text).toContain("用 subthread_open 开到后台办，started_by 填 self");
-    expect(text).not.toContain("这件事来了");
-    expect(text).not.toContain("这一批事来了");
-  });
-
   const ownerSays = async (f: Awaited<ReturnType<typeof fixture>>, key: string, words: string) => {
     const main = await f.mainThread.ensure();
     const thread = await f.threads.read(OWNER_ID, AGENT_ID, main);
@@ -2600,5 +2681,134 @@ describe("outside events in the main conversation", () => {
     expect(second).toContain("- tool:web_search：工具 web_search");
     const third = await review("2026-11-25T11:30:00+09:00", "call-third");
     expect(third).not.toContain("tool:web_search");
+  });
+
+  it("[ADR-0341] asks about a batch whether any one item in it matters, not whether the whole batch is worth a word", async () => {
+    const f = await fixture();
+    for (let index = 1; index <= 3; index += 1)
+      await f.mail(`gmail:ad-${index}`, `发件人 shop${index}@example.com：年末大促`);
+    await f.mail("gmail:due", "发件人 school@example.com：报名表今天截止");
+    const text = await eventMessage(f);
+    expect(text).toContain("这一批里有没有用户该知道、该拿主意、或你能替他办的");
+    expect(text).toContain(
+      "一件要紧的夹在一堆不要紧的里，也要把它挑出来说；不按整批值不值得打扰来定。",
+    );
+    expect(text).not.toContain("这件事来了");
+    expect(text.match(/【事件 /gu)).toHaveLength(4);
+  });
+
+  it("REVERSE: a review on its own carries only its own question, not the outside-event one", async () => {
+    const f = await fixture();
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle
+        .prepare(
+          `INSERT INTO main_thread_reviews (id, owner_id, agent_id, due_at, about_ref, basis_ref,
+             set_by, status, created_by_run_id, fired_at, created_at, updated_at)
+           VALUES ('review:launch:only', ?, ?, ?, NULL, NULL, 'launch', 'active', NULL, NULL, ?, ?)`,
+        )
+        .run(OWNER_ID, AGENT_ID, f.clock.value, f.clock.value, f.clock.value);
+    } finally {
+      handle.close();
+    }
+    expect(await f.reviews.tick()).toBe(1);
+    const text = await eventMessage(f);
+    expect(text).toContain("回顾功能上线后的第一次回顾");
+    expect(text).toContain("用 subthread_open 开到后台办，started_by 填 self");
+    expect(text).not.toContain("这件事来了");
+    expect(text).not.toContain("这一批事来了");
+  });
+
+  const reviewRows = (f: Awaited<ReturnType<typeof fixture>>) =>
+    f.query<{ due_at: string; status: string; created_by_run_id: string | null }>(
+      "SELECT due_at, status, created_by_run_id FROM main_thread_reviews ORDER BY created_at, rowid",
+    );
+
+  const setReview = async (
+    f: Awaited<ReturnType<typeof fixture>>,
+    toolCallId: string,
+    at: string,
+    about?: string,
+  ) =>
+    (
+      (await f.reviews.run(
+        call(`run:${toolCallId}`, toolCallId, {
+          at,
+          basis: "晚上 9 点的飞机，出门前看一眼",
+          ...(about ? { about } : {}),
+        }),
+      )) as { value: { review: string } }
+    ).value.review;
+
+  it("[I-261224-dl9g] a review due together with the owner's letter runs on its own, and when it ends without setting the next one the reviews still go on", async () => {
+    const f = await fixture();
+    await setReview(f, "call-flight", "2026-11-25T09:30:00+09:00", "出发准备好了没有");
+    f.clock.value = "2026-11-25T00:30:00.000Z";
+    expect(await f.reviews.tick()).toBe(1);
+    await f.mailArrives("Andy <andy@gmail.com>", "Fwd: card safety", "Look at this for me");
+    const messages = [await eventMessage(f), await eventMessage(f)];
+    expect(messages.filter((text) => text.includes("来源：你给自己定的回顾到了"))).toHaveLength(1);
+    expect(messages.filter((text) => text.includes(INBOX_OWNER_MAIL_PREFACE.text))).toHaveLength(1);
+    expect(
+      messages.some(
+        (text) =>
+          text.includes("来源：你给自己定的回顾到了") &&
+          text.includes(INBOX_OWNER_MAIL_PREFACE.text),
+      ),
+    ).toBe(false);
+    expect(await f.reviews.tick()).toBe(1);
+    const again = await eventMessage(f);
+    expect(again).toContain(
+      "上一次回顾（定的时间：2026-11-25 09:30（Asia/Tokyo））过去以后没有定下一次",
+    );
+    expect(again).toContain("不是你定的");
+    expect(again).toContain("这次专门看：出发准备好了没有");
+    expect(reviewRows(f).map(({ created_by_run_id }) => created_by_run_id)).toEqual([
+      "run:call-flight",
+      null,
+    ]);
+  });
+
+  it("[I-261224-dl9g] waits for the review to finish, and when she misses it again keeps to the pace she set herself instead of waking her at once", async () => {
+    const f = await fixture();
+    await setReview(f, "call-first", "2026-11-25T17:00:00+09:00");
+    f.clock.value = "2026-11-25T08:00:00.000Z";
+    expect(await f.reviews.tick()).toBe(1);
+    expect(await f.reviews.tick()).toBe(0);
+    expect(reviewRows(f)).toHaveLength(1);
+    await eventMessage(f);
+    f.clock.value = "2026-11-25T08:05:00.000Z";
+    expect(await f.reviews.tick()).toBe(1);
+    await eventMessage(f);
+    expect(await f.reviews.tick()).toBe(0);
+    expect(await f.reviews.tick()).toBe(0);
+    expect(reviewRows(f).map(({ due_at, status }) => [due_at, status])).toEqual([
+      ["2026-11-25T08:00:00.000Z", "fired"],
+      ["2026-11-25T08:05:00.000Z", "fired"],
+      ["2026-11-25T16:05:00.000Z", "active"],
+    ]);
+    f.clock.value = "2026-11-25T16:05:00.000Z";
+    expect(await f.reviews.tick()).toBe(1);
+  });
+
+  it("[I-261224-dl9g][reverse] adds nothing when she set the next one, when the owner paused or cancelled the last one, or when there never was one", async () => {
+    const f = await fixture();
+    expect(await f.reviews.tick()).toBe(0);
+    expect(reviewRows(f)).toEqual([]);
+    await setReview(f, "call-first", "2026-11-25T09:30:00+09:00");
+    f.clock.value = "2026-11-25T00:30:00.000Z";
+    expect(await f.reviews.tick()).toBe(1);
+    const next = await setReview(f, "call-next", "2026-11-25T18:00:00+09:00");
+    await eventMessage(f);
+    expect(await f.reviews.tick()).toBe(0);
+    expect(reviewRows(f)).toHaveLength(2);
+    f.clock.value = "2026-11-25T00:40:00.000Z";
+    await f.reviews.change(next, "pause");
+    expect(await f.reviews.tick()).toBe(0);
+    expect(reviewRows(f)).toHaveLength(2);
+    f.clock.value = "2026-11-25T00:50:00.000Z";
+    await f.reviews.change(next, "cancel");
+    expect(await f.reviews.tick()).toBe(0);
+    expect(reviewRows(f).map(({ status }) => status)).toEqual(["fired", "cancelled"]);
   });
 });

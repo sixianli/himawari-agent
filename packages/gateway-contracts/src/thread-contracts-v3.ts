@@ -37,6 +37,7 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.task.resolve",
   "thread.option.choose",
   "thread.background.stop",
+  "thread.run.retry",
   "thread.deletion_impact",
   "thread.events",
   "thread.execution_events",
@@ -110,6 +111,7 @@ const threadCommandTypeSchema = enumeration([
   "thread.task.resolve",
   "thread.option.choose",
   "thread.background.stop",
+  "thread.run.retry",
 ]);
 const runStatusSchema = enumeration([
   "accepted",
@@ -192,7 +194,9 @@ export const submitConfiguredThreadMessageSchema = object({
   ...commandEnvelope("thread.message.submit_configured"),
   payload: object({
     modelRef: modelRefString,
-    thinkingLevel: enumeration(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
+    thinkingLevel: nullable(
+      enumeration(["off", "minimal", "low", "medium", "high", "xhigh", "max"]),
+    ),
     threadId: machineString,
     expectedRevision: integer(1),
     messageId: machineString,
@@ -213,6 +217,15 @@ const cancelThreadRunSchema = object({
     threadId: machineString,
     runId: machineString,
     expectedRunRevision: integer(1),
+    resultRef: machineString,
+  }),
+});
+
+const retryThreadRunSchema = object({
+  ...commandEnvelope("thread.run.retry"),
+  payload: object({
+    threadId: machineString,
+    runId: machineString,
     resultRef: machineString,
   }),
 });
@@ -481,6 +494,8 @@ export const threadMessageSummaryV3Schema = object({
   files: array(messageFileV3Schema),
   memoryNotices: array(messageMemoryNoticeV3Schema),
   skillNotices: array(messageSkillNoticeV3Schema),
+  fromChatApp: nullable(boundedString(64)),
+  sentToChatApp: nullable(boundedString(64)),
 });
 
 const displayText: Schema<string> = {
@@ -1058,6 +1073,7 @@ const schemasByType = {
   "thread.task.resolve": resolveThreadTaskV3CommandSchema,
   "thread.option.choose": chooseThreadOptionV3CommandSchema,
   "thread.background.stop": stopBackgroundWorkV3CommandSchema,
+  "thread.run.retry": retryThreadRunSchema,
   "thread.deletion_impact": threadDeletionImpactV3QuerySchema,
   "thread.events": threadEventsV3SubscriptionSchema,
   "thread.execution_events": threadExecutionEventsSubscriptionSchema,

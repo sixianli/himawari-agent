@@ -164,15 +164,15 @@ describe("ConfiguredPiModelBindingPort", () => {
       secretSource: { productionSuitable: true, resolve: async () => SECRET },
     });
     const primary = await binding.resolve(PRIMARY_REF);
-    expect(getPiModelPresentation(primary).thinkingLevels).toEqual(["off", "low", "high", "max"]);
+    expect(getPiModelPresentation(primary).thinkingLevels).toEqual(["low", "high", "max"]);
     const payloads: unknown[] = [];
-    for (const level of ["off", "low", "high", "max"] as const) {
+    for (const level of ["low", "high", "max"] as const) {
       const stream = streamSimple(
         primary.model as Parameters<typeof streamSimple>[0],
         normalizeContext({ messages: [{ role: "user", content: "ping", timestamp: 0 }] }),
         {
           apiKey: SECRET,
-          ...(level === "off" ? {} : { reasoning: level }),
+          reasoning: level,
           onPayload: (payload) => {
             payloads.push(payload);
             throw new Error("PAYLOAD_CAPTURED");
@@ -185,7 +185,7 @@ describe("ConfiguredPiModelBindingPort", () => {
     }
     expect(
       payloads.map((payload) => (payload as Record<string, unknown>)["reasoning_effort"]),
-    ).toEqual([undefined, "low", "high", "max"]);
+    ).toEqual(["low", "high", "max"]);
     await binding.close();
   });
 

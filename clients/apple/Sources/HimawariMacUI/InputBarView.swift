@@ -88,7 +88,7 @@ struct InputBarView: View {
             .accessibilityIdentifier("input.answer")
         } else if let line = model.runningProcess {
             Divider()
-            ProcessRowView(line: line, failed: false)
+            ProcessRowView(line: line)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, DesignTokens.Mac.inputPaddingX)
                 .padding(.vertical, DesignTokens.Mac.inputAnswerPaddingY)

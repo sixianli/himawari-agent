@@ -225,7 +225,8 @@ final class InputBarModel {
 
     var runningProcess: ProcessLine? {
         guard let asked, let runId = exchange?.openRunId else { return nil }
-        return chat()?.processLine(for: runId, in: asked.threadId)
+        guard let line = chat()?.run(runId, in: asked.threadId)?.progress?.line, line.isUnderWay else { return nil }
+        return line
     }
 
     var waits: Bool { asked != nil && answer == nil && runningProcess == nil && !queuedOffline }

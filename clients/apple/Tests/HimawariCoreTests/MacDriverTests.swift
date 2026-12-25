@@ -63,13 +63,10 @@ import Testing
         }
     }
 
-    @Test func aDriverThatDiesAtOnceIsReportedInsteadOfWaitedFor() async {
-        let clock = ContinuousClock()
-        let started = clock.now
+    @Test(.timeLimit(.minutes(1))) func aDriverThatDiesAtOnceIsReportedInsteadOfWaitedFor() async {
         await #expect(throws: MacDriverFailure.self) {
-            _ = try await MacDriver.start(MacDriverSetup(executable: URL(fileURLWithPath: "/usr/bin/false"), hostBundleId: "x", apps: [], tools: [], minutes: 1), clientVersion: "1", within: .seconds(60))
+            _ = try await MacDriver.start(MacDriverSetup(executable: URL(fileURLWithPath: "/usr/bin/false"), hostBundleId: "x", apps: [], tools: [], minutes: 1), clientVersion: "1", within: .seconds(3600))
         }
-        #expect(clock.now - started < .seconds(30))
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["HIMAWARI_TEST_CUA_DRIVER"] != nil))

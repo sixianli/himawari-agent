@@ -8,11 +8,12 @@ import type {
   PayloadStorePort,
   RunCheckpointStore,
   RunLifecyclePort,
+  StoredInboxEvent,
   ThreadCommandService,
   ThreadRepositoryPort,
 } from "@himawari-agent/application";
 import { INBOX_LOOP_DEFAULTS, threadCommandFingerprint } from "@himawari-agent/application";
-import { storedClassification } from "@himawari-agent/application/runtime-port";
+import { chatAppProof, storedClassification } from "@himawari-agent/application/runtime-port";
 import {
   INBOX_DEVICE_LATE_READS_PREFACE,
   INBOX_EVENT_ENTRY,
@@ -21,6 +22,7 @@ import {
   INBOX_EVENTS_PREFACE,
   INBOX_OWN_WORK_ASK,
   INBOX_OWN_WORK_SOURCE,
+  INBOX_OWNER_MAIL_AGAIN,
   INBOX_OWNER_MAIL_PREFACE,
   INBOX_SUBTHREAD_RESULTS_PREFACE,
   INBOX_UNTOLD_RESULTS_PREFACE,
@@ -43,6 +45,7 @@ import type {
 import type { ProductionMainThread } from "./production-main-thread.js";
 import { OWED_EVENT_KIND } from "./production-owed.js";
 import { OWN_MAIL_OWNER_EVENT_KIND } from "./production-own-mailbox.js";
+import type { ProductionOwnerLetters } from "./production-owner-letters.js";
 import { isOwnerMessageEvent, type ProductionOwnerMessages } from "./production-owner-messages.js";
 import {
   isReminderEvent,
@@ -67,6 +70,7 @@ const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 const OWN_QUESTION_KINDS: ReadonlySet<string> = new Set([REVIEW_EVENT_KIND, OWED_EVENT_KIND]);
 const POLL_MS = 1_000;
 const ADMIT_ATTEMPTS = 3;
+const LETTER_UNOPENED = "letter_unopened";
 const INBOX_RUN_PREFIX = "run:inbox:";
 const DAY_MS = 86_400_000;
 const REMINDER_GRACE_MS = 90_000;
@@ -162,6 +166,9 @@ function answeredPrefaces(events: readonly InboxDeliveryEvent[], own: OwnWork): 
   return ANSWERED_KINDS.filter(({ kind }) => asked.has(kind)).map(({ preface }) => preface);
 }
 
+const isOwnerLetter = ({ entry }: InboxDeliveryEvent): boolean =>
+  entry.sourceKind === OWN_MAIL_OWNER_EVENT_KIND;
+
 export function answersOwner(
   events: readonly InboxDeliveryEvent[],
   own: OwnWork = new Map(),
@@ -195,7 +202,11 @@ export function inboxEventsMessage(
         source: neutralized(
           thought ? renderPrompt(INBOX_OWN_WORK_SOURCE, thought) : event.source.describe,
         ),
-        summary: neutralized(event.summary),
+        summary: neutralized(
+          isOwnerLetter(event) && event.entry.failures > 0
+            ? `${INBOX_OWNER_MAIL_AGAIN.text}\n${event.summary}`
+            : event.summary,
+        ),
       });
     }),
   ].join("\n\n");
@@ -243,6 +254,7 @@ export interface InboxDeliveryOptions {
   readonly eventsHeldBack?: () => boolean;
   readonly madeWay?: () => void;
   readonly ownerMessages?: Pick<ProductionOwnerMessages, "deliver">;
+  readonly ownerLetters?: Pick<ProductionOwnerLetters, "unopened" | "tellUndone">;
   readonly wakeRuns: () => void;
   readonly pollMs?: number;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -382,10 +394,21 @@ export class ProductionInboxDelivery implements InboxDelivery {
           };
         if (run.events.every(isUntoldResults))
           return { status: "handled", outcome: "untold", reasonCode: `run_${status}`, runId };
-        return { status: "retry", reasonCode: `run_${status}` };
+        return { status: "retry", reasonCode: `run_${status}`, runId };
       }
+      const unopened = await this.#unopenedLetters(runId, events);
+      if (unopened.length === events.length)
+        return { status: "retry", reasonCode: LETTER_UNOPENED, runId };
       if (answering)
-        return { status: "handled", outcome: "answered", reasonCode: "answered_owner", runId };
+        return {
+          status: "handled",
+          outcome: "answered",
+          reasonCode: "answered_owner",
+          runId,
+          ...(unopened.length > 0
+            ? { unfinished: { entryIds: unopened, reasonCode: LETTER_UNOPENED } }
+            : {}),
+        };
       const told = await this.#recordSilence(run);
       return {
         status: "handled",
@@ -397,6 +420,32 @@ export class ProductionInboxDelivery implements InboxDelivery {
       this.#options.registry.close(runId);
       this.#options.searchTexts.delete(runId);
     }
+  }
+
+  async #unopenedLetters(
+    runId: RunId,
+    events: readonly InboxDeliveryEvent[],
+  ): Promise<readonly string[]> {
+    const letters = events.filter(isOwnerLetter);
+    if (letters.length === 0 || !this.#options.ownerLetters) return [];
+    const unopened = new Set(
+      await this.#options.ownerLetters.unopened(
+        runId,
+        letters.map(({ entry }) => entry.sourceRef),
+      ),
+    );
+    return letters
+      .filter(({ entry }) => unopened.has(entry.sourceRef))
+      .map(({ entry }) => entry.id);
+  }
+
+  async gaveUp(input: { readonly entry: StoredInboxEvent; readonly runId: string }): Promise<void> {
+    if (input.entry.sourceKind !== OWN_MAIL_OWNER_EVENT_KIND) return;
+    await this.#options.ownerLetters?.tellUndone({
+      threadId: await this.#options.mainThread.ensure(),
+      runId: input.runId,
+      mailId: input.entry.sourceRef,
+    });
   }
 
   async #ownWork(events: readonly InboxDeliveryEvent[]): Promise<OwnWork> {
@@ -684,6 +733,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
     const agentId = this.#options.agentId as AgentId;
     const kind = events[0]?.entry.sourceKind ?? "inbox";
     const outside = events.some(({ entry }) => entry.externalContent);
+    const chatApp = internal ? events[0]?.entry.chatApp : undefined;
     let lastError: unknown;
     for (let attempt = 0; attempt < ADMIT_ATTEMPTS; attempt += 1) {
       const thread = await this.#options.threads.read(ownerId, agentId, threadId);
@@ -700,7 +750,7 @@ export class ProductionInboxDelivery implements InboxDelivery {
           sessionId: `session:inbox:${key}` as Admission["sessionId"],
           idempotencyKey: `inbox-run:${key}`,
           contentRef: contentRef as never,
-          sourceProofRef: `inbox:${key}`,
+          sourceProofRef: chatApp ? chatAppProof(chatApp, `inbox:${key}`) : `inbox:${key}`,
           dataClassification,
           resultRef: contentRef as never,
           messageId: `${INBOX_EVENT_MESSAGE_PREFIX}${kind}:${key}` as NonNullable<

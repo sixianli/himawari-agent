@@ -19,6 +19,7 @@ import type {
   CapabilityInvocationReceiptPort,
   CapabilityInvocationResultPort,
   CapabilityRegistryStorePort,
+  ChatAppStorePort,
   ClockPort,
   CommandResultLookup,
   CommandResultRecord,
@@ -53,6 +54,7 @@ import type {
   ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
+  ModelJobEventStorePort,
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
@@ -99,6 +101,7 @@ import type {
   ThreadRepositoryPort,
   ThreadSearchProjectionSourcePort,
   TraceStorePort,
+  TrialStorePort,
   VaultStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
@@ -496,7 +499,7 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
   }
 
   commitStateAndEvents(input: CommitStateAndEventsInput): Promise<CommitStateAndEventsResult> {
-    return this.writeRequest("commit", { input, now: this.now() });
+    return this.writeRequest("commit", { input });
   }
 
   authorityLeasePort(clock: ClockPort): AuthorityLeasePort {
@@ -729,6 +732,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.ownMailbox();
   }
 
+  trials(): TrialStorePort {
+    return this.durable.trials();
+  }
+
   missedRecords(): MissedRecordStorePort {
     return this.durable.missedRecords();
   }
@@ -845,6 +852,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.appConnections();
   }
 
+  chatApps(): ChatAppStorePort {
+    return this.durable.chatApps();
+  }
+
   pendingAuthorizations(): PendingAuthorizationStorePort {
     return this.durable.pendingAuthorizations();
   }
@@ -875,6 +886,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerTimeZones(): OwnerTimeZoneStorePort {
     return this.durable.ownerTimeZones();
+  }
+
+  modelJobEvents(): ModelJobEventStorePort {
+    return this.durable.modelJobEvents();
   }
 
   modelAvailability(): ModelAvailabilityStorePort {

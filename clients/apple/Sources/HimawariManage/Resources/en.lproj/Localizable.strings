@@ -25,6 +25,7 @@
 "approval.from.unnamed" = "A chat without a title yet";
 "approval.from.task" = "Background task \"%@\"";
 "approval.from.subthread" = "Subthread \"%@\"";
+"approval.asked.in" = "You asked in %@";
 "approval.result" = "Result";
 "approval.showInChat" = "Show in Chat";
 "approval.status.approved" = "You said OK";

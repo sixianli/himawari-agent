@@ -10,8 +10,6 @@ import {
   type ApplePushConfiguration,
   type ApplePushEnvironment,
   type CacheAlertConfiguration,
-  DEVELOPER_JUDGEMENT_DEFAULTS,
-  type DeveloperJudgementConfiguration,
   type CapabilityDeploymentConfiguration,
   type ConfigurationPort,
   type ConfiguredCompletionsGenerationModelDescriptor,
@@ -25,9 +23,11 @@ import {
   DEFAULT_HOME_FEED,
   DEFAULT_REVIEW_PREREVIEW,
   DEFAULT_SEARCH_ASK,
+  DEVELOPER_JUDGEMENT_DEFAULTS,
   DEVICE_CONFIGURATION_DEFAULTS,
   DEVICE_HARD_LIMIT_KEYS,
   DEVICE_HARD_LIMITS,
+  type DeveloperJudgementConfiguration,
   type DeviceConfiguration,
   type DeviceHardLimitKey,
   type FileDiffConfiguration,
@@ -41,6 +41,7 @@ import {
   isWebProviderId,
   JUDGMENT_CONFIDENCE_MAXIMUM,
   JUDGMENT_KINDS,
+  JUDGMENTS_USED_TOGETHER,
   type JudgmentSettings,
   type JudgmentsConfiguration,
   LOCAL_ONNX_EMBEDDING_PROVIDER,
@@ -1480,6 +1481,13 @@ function parsePerception(value: unknown): PerceptionConfiguration {
   return Object.freeze(parsed);
 }
 
+function parseRunEndings(value: unknown): NonNullable<RunPolicyConfiguration["runEndings"]> {
+  const field = "configuration.runPolicy.runEndings";
+  const input = record(value, field);
+  rejectUnknown(input, ["goOn"], field);
+  return Object.freeze({ goOn: boolean(input["goOn"], `${field}.goOn`) });
+}
+
 function parseRealEval(value: unknown): NonNullable<RunPolicyConfiguration["realEval"]> {
   const field = "configuration.runPolicy.realEval";
   const input = record(value, field);
@@ -1529,17 +1537,17 @@ function parseJudgments(value: unknown): JudgmentsConfiguration {
       parseJudgmentSettings(input[kind], `${field}.${kind}`),
     ]),
   );
-  if ((judgments.ownerIntent === undefined) !== (judgments.outsideEffect === undefined))
-    throw invalid(field, "must configure ownerIntent and outsideEffect together");
+  for (const [one, other] of JUDGMENTS_USED_TOGETHER)
+    if ((judgments[one] === undefined) !== (judgments[other] === undefined))
+      throw invalid(field, `must configure ${one} and ${other} together`);
   return Object.freeze(judgments);
 }
 
 function parseJudgmentSettings(value: unknown, field: string): JudgmentSettings {
   const input = record(value, field);
-  rejectUnknown(input, ["modelRef", "reasonFirst", "minConfidence", "timeoutMs"], field);
+  rejectUnknown(input, ["modelRef", "minConfidence", "timeoutMs"], field);
   return Object.freeze({
     modelRef: safeReference(input["modelRef"], `${field}.modelRef`),
-    reasonFirst: boolean(input["reasonFirst"], `${field}.reasonFirst`),
     minConfidence: integer(
       input["minConfidence"],
       `${field}.minConfidence`,
@@ -1577,6 +1585,7 @@ function parseDeveloperJudgement(value: unknown): DeveloperJudgementConfiguratio
     repeatedFailures: limit("repeatedFailures", 1, 100),
     repeatedFailureDays: limit("repeatedFailureDays", 1, 90),
     followUpMinutes: limit("followUpMinutes", 1, 1440),
+    waitedForOthersSeconds: limit("waitedForOthersSeconds", 1, 600),
   });
 }
 
@@ -1628,6 +1637,7 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "dailySpendBudgetMicros",
       "developerJudgement",
       "memoryLimit",
+      "runEndings",
       "fileRead",
       "coding",
       "publicSearch",
@@ -1666,6 +1676,9 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       ? {}
       : { toolRefusals: parseToolRefusals(input["toolRefusals"]) }),
     ...(input["judgments"] === undefined ? {} : { judgments: parseJudgments(input["judgments"]) }),
+    ...(input["runEndings"] === undefined
+      ? {}
+      : { runEndings: parseRunEndings(input["runEndings"]) }),
     ...(input["publicSearch"] === undefined
       ? {}
       : { publicSearch: parsePublicSearchRoute(input["publicSearch"]) }),

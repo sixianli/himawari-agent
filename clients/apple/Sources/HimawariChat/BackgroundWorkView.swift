@@ -3,34 +3,34 @@ import HimawariDesign
 import SwiftUI
 
 struct BackgroundWorkCapsule: View {
-    let work: BackgroundWork
+    let strip: OngoingWork.Strip
+    var overBudget = 0
     let open: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var doing: String? {
-        guard let now = work.workingNow, now.doingIcon != nil else { return nil }
-        return now.currentDoing ?? BackgroundWorkText.name(now)
+    private var title: String {
+        switch strip {
+        case let .waiting(count, _): L.format("background.waiting", count)
+        case let .working(count): L.format("background.capsule", count)
+        }
     }
 
-    private var title: String { doing ?? L.format("background.capsule", work.openMatterCount) }
-
-    private var andMore: String? {
-        doing != nil && work.openMatterCount > 1 ? L.format("background.capsule.andMore", work.openMatterCount) : nil
+    private var ofAll: String? {
+        guard case let .waiting(_, all?) = strip else { return nil }
+        return L.format("background.waiting.all", all)
     }
 
     private var over: String? {
-        work.overBudgetCount > 0 ? L.format("background.capsule.over", work.overBudgetCount) : nil
+        overBudget > 0 ? L.format("background.capsule.over", overBudget) : nil
     }
 
     private var spoken: String {
-        [[title, andMore].compactMap { $0 }.joined(separator: " "), over].compactMap { $0 }.joined(separator: " · ")
+        [[title, ofAll].compactMap { $0 }.joined(separator: " "), over].compactMap { $0 }.joined(separator: " · ")
     }
 
     var body: some View {
         Button(action: open) {
             HStack(spacing: DesignTokens.Avatar.backgroundPillGap) {
-                icon
                 if dynamicTypeSize.isAccessibilitySize { stackedWords } else { words }
                 Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
                     .foregroundStyle(Color.hmMuted)
@@ -48,32 +48,19 @@ struct BackgroundWorkCapsule: View {
     }
 
     @ViewBuilder
-    private var icon: some View {
-        if let icon = work.workingNow?.doingIcon {
-            Icon(ProcessRowView.icon(icon), size: DesignTokens.IconSize.chevron)
-                .foregroundStyle(Color.hmText)
-                .symbolEffect(.pulse, options: .repeat(.continuous), isActive: !reduceMotion)
-        } else if work.isWorking {
-            Icon(.working, size: DesignTokens.IconSize.chevron)
-                .foregroundStyle(Color.hmText)
-                .symbolEffect(.variableColor.iterative.dimInactiveLayers.nonReversing, options: .repeat(.continuous), isActive: !reduceMotion)
-        }
-    }
-
-    @ViewBuilder
     private var words: some View {
         Text(title)
             .foregroundStyle(Color.hmText)
             .lineLimit(1)
-        if let andMore {
-            Text(andMore)
+        if let ofAll {
+            Text(ofAll)
                 .foregroundStyle(Color.hmMuted)
                 .fixedSize()
         }
         if let over {
             Text("·")
                 .foregroundStyle(Color.hmMuted)
-            overBudget(over)
+            warning(over)
         }
     }
 
@@ -82,19 +69,19 @@ struct BackgroundWorkCapsule: View {
             Text(title)
                 .foregroundStyle(Color.hmText)
                 .lineLimit(2)
-            if let andMore {
-                Text(andMore)
+            if let ofAll {
+                Text(ofAll)
                     .foregroundStyle(Color.hmMuted)
             }
             if let over {
-                HStack(spacing: DesignTokens.Avatar.backgroundPillGap) { overBudget(over) }
+                HStack(spacing: DesignTokens.Avatar.backgroundPillGap) { warning(over) }
             }
         }
         .multilineTextAlignment(.leading)
     }
 
     @ViewBuilder
-    private func overBudget(_ words: String) -> some View {
+    private func warning(_ words: String) -> some View {
         Circle()
             .fill(Color.hmWarning)
             .frame(width: DesignTokens.Chat.backgroundAlertDot, height: DesignTokens.Chat.backgroundAlertDot)
@@ -172,20 +159,24 @@ enum BackgroundWorkText {
 
 public struct BackgroundWorkSheet: View {
     let store: ChatStore
-    let threadId: String?
+    let threadId: String
     let now: () -> Date
+    let jump: ((String) -> Void)?
+    let openApprovals: () -> Void
     let close: () -> Void
 
-    public init(store: ChatStore, threadId: String? = nil, now: @escaping () -> Date = { Date() }, close: @escaping () -> Void) {
+    public init(store: ChatStore, threadId: String, now: @escaping () -> Date = { Date() }, jump: ((String) -> Void)? = nil, openApprovals: @escaping () -> Void = {}, close: @escaping () -> Void) {
         self.store = store
         self.threadId = threadId
         self.now = now
+        self.jump = jump
+        self.openApprovals = openApprovals
         self.close = close
     }
 
     public var body: some View {
         NavigationStack {
-            BackgroundWorkPage(store: store, threadId: threadId)
+            BackgroundWorkPage(store: store, threadId: threadId, now: now, jump: jump, openApprovals: openApprovals, close: close)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         SystemCloseButton(action: close)
@@ -197,40 +188,33 @@ public struct BackgroundWorkSheet: View {
 
 struct BackgroundWorkPage: View {
     let store: ChatStore
-    let threadId: String?
+    let threadId: String
+    var now: () -> Date = { Date() }
+    let jump: ((String) -> Void)?
+    let openApprovals: () -> Void
+    let close: () -> Void
     @Environment(\.calendar) private var calendar
     @Environment(\.chatStopBackground) private var stopBackground
+    @Environment(\.chatStopRun) private var stopRun
+    @Environment(\.chatApprovalCard) private var approvalCard
     @State private var stopFailed = false
+    @State private var stopping: Set<String> = []
 
     var body: some View {
+        let jobs = store.ongoing(in: threadId).jobs
+        let finished = store.backgroundWork?.finishedToday(now: now(), calendar: calendar) ?? []
         GroupedPage(L.text("background.title")) {
-            ForEach(matters) { matter in
+            if jobs.isEmpty {
+                ContentUnavailableView(L.text("background.allDone"), systemImage: "checkmark")
+                    .listRowBackground(Color.clear)
+            }
+            ForEach(jobs) { job in section(job) }
+            ForEach(finished) { matter in
                 Section {
                     MatterRow(matter: matter)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            stopButton(threadId, matter: matter.matter, open: matter.isOpen)
-                        }
-                        .contextMenu {
-                            stopButton(threadId, matter: matter.matter, open: matter.isOpen)
-                        }
-                    ForEach(matter.subthreads) { subthread in
-                        PageLink {
-                            SubthreadPage(store: store, subthreadId: subthread.subthreadId)
-                        } label: {
-                            SubthreadRow(subthread: subthread, icon: icon(for: subthread))
-                                .padding(.leading, CGFloat(matter.depth(of: subthread)) * DesignTokens.Chat.backgroundLayerIndent)
-                        }
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            stopButton(subthread.subthreadId, open: subthread.status == .open)
-                        }
-                        .contextMenu {
-                            stopButton(subthread.subthreadId, open: subthread.status == .open)
-                        }
-                        .task(id: subthread.runsNewestFirst.first?.runId) {
-                            guard let run = subthread.runsNewestFirst.first else { return }
-                            await store.loadExecution(run.runId, in: subthread.subthreadId)
-                        }
-                    }
+                    subthreadRows(matter)
+                } header: {
+                    if matter.id == finished.first?.id { Text(L.text("background.doneToday")).foregroundStyle(Color.hmMuted) }
                 }
             }
         }
@@ -238,25 +222,100 @@ struct BackgroundWorkPage: View {
         .task { await store.refreshBackgroundWork() }
     }
 
-    private var matters: [BackgroundWork.Matter] {
-        store.backgroundWork?.visibleMatters(now: now(), calendar: calendar) ?? []
-    }
-
-    @ViewBuilder private func stopButton(_ threadId: String?, matter: String? = nil, open: Bool) -> some View {
-        if open, let threadId, stopBackground != nil {
-            Button(role: .destructive) {
-                stop(threadId, matter: matter)
-            } label: {
-                Label(L.text("background.stop"), systemImage: "stop.circle")
+    private func section(_ job: OngoingJob) -> some View {
+        Section {
+            JobTitle(words: words(of: job), spent: spent(on: job), jump: job.question.flatMap { question in jump.map { jump in { jump(question) } } })
+            if let round = job.round {
+                PageLink {
+                    RoundPage(store: store, threadId: round.threadId, runId: round.run.runId)
+                } label: {
+                    ProcessRowView(line: round.progress.line, step: store.steps(ofRun: round.run.runId).last)
+                }
+                .accessibilityIdentifier("background.job.line")
+                .task(id: round.run.runId) { await store.showExecution(round.run.runId, in: round.threadId) }
+            }
+            if let approvalCard {
+                ForEach(job.waitingRuns, id: \.self) { runId in
+                    approvalCard(runId, openApprovals, close)
+                }
+            }
+            ForEach(job.matters) { matter in subthreadRows(matter) }
+            if canStop(job) {
+                Button(L.text("background.stopJob"), role: .destructive) { stop(job) }
+                    .foregroundStyle(Color.hmDanger)
+                    .rowButton()
+                    .disabled(stopping.contains(job.id))
+                    .accessibilityIdentifier("background.job.stop")
             }
         }
     }
 
-    private func stop(_ threadId: String, matter: String?) {
+    private func subthreadRows(_ matter: BackgroundWork.Matter) -> some View {
+        ForEach(matter.subthreads) { subthread in
+            PageLink {
+                SubthreadPage(store: store, subthreadId: subthread.subthreadId)
+            } label: {
+                SubthreadRow(subthread: subthread, icon: icon(for: subthread))
+                    .padding(.leading, CGFloat(matter.depth(of: subthread)) * DesignTokens.Chat.backgroundLayerIndent)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if canStop(subthread) {
+                    Button(role: .destructive) { stop(subthread) } label: { Label(L.text("background.stop"), systemImage: "stop.circle") }
+                }
+            }
+            .contextMenu {
+                if canStop(subthread) {
+                    Button(role: .destructive) { stop(subthread) } label: { Label(L.text("background.stop"), systemImage: "stop.circle") }
+                }
+            }
+            .task(id: subthread.runsNewestFirst.first?.runId) {
+                guard let run = subthread.runsNewestFirst.first else { return }
+                await store.loadExecution(run.runId, in: subthread.subthreadId)
+            }
+        }
+    }
+
+    private func canStop(_ subthread: BackgroundWork.Subthread) -> Bool {
+        subthread.status == .open && stopBackground != nil
+    }
+
+    private func words(of job: OngoingJob) -> String {
+        if let question = job.question.flatMap({ store.message($0, in: threadId) }), let raw = store.texts[question.contentRef] {
+            let shown = MessageReply.quoteLine(raw)
+            if !shown.isEmpty { return shown }
+        }
+        return job.title ?? L.text("background.ownIdea")
+    }
+
+    private func spent(on job: OngoingJob) -> String? {
+        job.matters.isEmpty ? nil : BackgroundWorkText.spent(job.matters.reduce(0) { $0 + $1.spentMicros })
+    }
+
+    private func canStop(_ job: OngoingJob) -> Bool {
+        (job.rounds.isEmpty || stopRun != nil) && (job.matters.isEmpty || stopBackground != nil)
+    }
+
+    private func stop(_ job: OngoingJob) {
+        guard stopping.insert(job.id).inserted else { return }
+        Haptics.shared.report(.stopPressed)
+        Task {
+            do {
+                for round in job.rounds { try await stopRun?(round.threadId, round.run) }
+                for matter in job.matters { try await stopBackground?(threadId, matter.matter) }
+            } catch {
+                stopFailed = true
+            }
+            await store.load(threadId)
+            await store.refreshBackgroundWork()
+            stopping.remove(job.id)
+        }
+    }
+
+    private func stop(_ subthread: BackgroundWork.Subthread) {
         guard let stopBackground else { return }
         Task {
             do {
-                try await stopBackground(threadId, matter)
+                try await stopBackground(subthread.subthreadId, nil)
             } catch {
                 stopFailed = true
             }
@@ -266,10 +325,49 @@ struct BackgroundWorkPage: View {
 
     private func icon(for subthread: BackgroundWork.Subthread) -> IconName {
         if let icon = subthread.doingIcon { return ProcessRowView.icon(icon) }
-        guard let run = subthread.runsNewestFirst.first,
-              let step = ProcessLine.steps(from: store.executions[run.runId] ?? []).last
-        else { return .subtask }
+        guard let run = subthread.runsNewestFirst.first, let step = store.steps(ofRun: run.runId).last else { return .subtask }
         return ProcessRowView.icon(step.icon)
+    }
+}
+
+private struct JobTitle: View {
+    let words: String
+    let spent: String?
+    let jump: (() -> Void)?
+
+    var body: some View {
+        if let jump {
+            Button(action: jump) {
+                HStack(spacing: DesignTokens.Size.rowGap) {
+                    title
+                    Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+                        .foregroundStyle(Color.hmMuted)
+                }
+            }
+            .rowButton()
+            .accessibilityHint(Text(L.text("background.jump.hint")))
+            .accessibilityIdentifier("background.job.title")
+        } else {
+            title
+        }
+    }
+
+    private var title: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
+            Text(words)
+                .hmType(DesignTokens.TypeScale.rowAction)
+                .foregroundStyle(Color.hmText)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            if let spent {
+                Text(spent)
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .monospacedDigit()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, DesignTokens.Chat.backgroundRowPaddingY)
     }
 }
 
@@ -552,7 +650,7 @@ struct SubthreadSections: View {
     }
 
     private func runSteps(_ run: BackgroundWork.Run) -> some View {
-        let steps = ProcessLine.steps(from: store.executions[run.runId] ?? [])
+        let steps = store.steps(ofRun: run.runId)
         return ForEach(StepTreeRow.rows(runId: run.runId, steps: steps, work: source, under: subthreadId)) { row in
             StepTreeRowLink(store: store, row: row, threadId: subthreadId, work: source)
         }
