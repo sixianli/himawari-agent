@@ -4876,6 +4876,7 @@ else if (!held[verb]) process.exit(1);
   function fakeProjectComputers(directory, changed = {}) {
     const socketPath = path.join(directory, "computers.sock");
     const answers = {
+      "www.iana.org": "200 000 ",
       "pi --version": "4.19.0-gvisor\n1.10.0\ngh version 2.108.0\n",
       "apt-get install": "/usr/bin/figlet\nnpm true\npip 1.16.0\n",
       "setsid sleep": "42\n",
@@ -4892,6 +4893,12 @@ else if (!held[verb]) process.exit(1);
       "himawari-project-program start":
         '{"state":"known","programs":[{"name":"web","url":"http://localhost:8231","state":"ready"}]}\n',
       "door one 8231": "HTTP/1.1 200 OK\r\n\r\nshown-by-the-program",
+      "read-traffic": {
+        sites: [{ host: "example.com", submitted: false }],
+        blocked: [{ host: "www.iana.org", method: null, path: null, reason: "SITE_NOT_ALLOWED" }],
+        more: false,
+      },
+      "widen refused": true,
       ...changed,
     };
     const seen = [];
@@ -4915,6 +4922,17 @@ else if (!held[verb]) process.exit(1);
           return;
         }
         seen.push({ method, ...params });
+        if (method === "limit-line" && params.sites.length > 1 && answers["widen refused"]) {
+          socket.end(
+            `${JSON.stringify({ ok: false, error: { code: "COMPUTER_REQUEST_INVALID" } })}\n`,
+          );
+          return;
+        }
+        if (method === "limit-line" || method === "read-traffic") {
+          const result = method === "limit-line" ? { sites: params.sites } : answers[method];
+          socket.end(`${JSON.stringify({ ok: true, result })}\n`);
+          return;
+        }
         const script = params.argv?.[2] ?? "";
         const stdout = answers[Object.keys(answers).find((part) => script.includes(part))] ?? "";
         const result =
@@ -4945,6 +4963,29 @@ else if (!held[verb]) process.exit(1);
         { "door two 8231": "HTTP/1.1 200 OK\r\n\r\nshown-by-the-program" },
         "the_door_stays_shut_for_other_ports_and_lines",
       ],
+      [{ "widen refused": false }, "a_site_limit_cannot_be_widened"],
+      [{ "www.iana.org": "200 200 " }, "a_limited_line_reaches_only_its_sites"],
+      [
+        { "read-traffic": { sites: [], blocked: [], more: false } },
+        "a_limited_line_records_visits_and_blocks_without_queries",
+      ],
+      [
+        {
+          "read-traffic": {
+            sites: [{ host: "example.com", submitted: false }],
+            blocked: [
+              {
+                host: "www.iana.org",
+                method: "GET",
+                path: "/?q=ops-probe-query",
+                reason: "SITE_NOT_ALLOWED",
+              },
+            ],
+            more: false,
+          },
+        },
+        "a_limited_line_records_visits_and_blocks_without_queries",
+      ],
     ]) {
       const directory = temporary();
       const { socketPath, seen, server } = await fakeProjectComputers(directory, changed);
@@ -4962,7 +5003,7 @@ else if (!held[verb]) process.exit(1);
         server.close();
       }
     }
-  }, 30000);
+  }, 60000);
 
   function draftProbeHost(directory, { computers = "himawari-computer-abc" } = {}) {
     const bin = path.join(directory, "draft-probe-bin");

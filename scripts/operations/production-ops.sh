@@ -1935,6 +1935,17 @@ const main = async () => {
   verdict("the_door_stays_shut_for_other_ports_and_lines", refusals.every((answer) => answer.includes("COMPUTER_PROGRAM_NOT_RUNNING")), { stdout: refusals.join(" ") });
   const apart = await on("two", 'command -v figlet; test ! -e "$HOME/work" && echo apart');
   verdict("lines_do_not_share_files", apart.stdout.trim() === "apart", apart);
+  const two = { ownerId, project, line: "two" };
+  const answer = (reply) => ({ stdout: JSON.stringify(reply) });
+  const limited = await call({ method: "limit-line", params: { ...two, sites: ["example.com:443"] } });
+  verdict("line_takes_a_site_limit", limited.ok === true && limited.result?.sites?.join() === "example.com:443", answer(limited));
+  const widened = await call({ method: "limit-line", params: { ...two, sites: ["example.com:443", "www.iana.org:443"] } });
+  verdict("a_site_limit_cannot_be_widened", widened.ok === false && widened.error?.code === "COMPUTER_REQUEST_INVALID", answer(widened));
+  const kept = await on("two", "for url in 'https://example.com/?q=ops-probe-query' 'https://www.iana.org/?q=ops-probe-query'; do curl -s -m 20 -o /dev/null -w '%{http_code} ' \"$url\"; done; true");
+  verdict("a_limited_line_reaches_only_its_sites", /^200 (000|403)$/.test(kept.stdout.trim()), kept);
+  const traffic = await call({ method: "read-traffic", params: two });
+  const recorded = JSON.stringify(traffic);
+  verdict("a_limited_line_records_visits_and_blocks_without_queries", traffic.ok === true && traffic.result?.sites?.some((site) => site.host === "example.com") && traffic.result?.blocked?.some((block) => block.host === "www.iana.org" && block.reason === "SITE_NOT_ALLOWED") && !recorded.includes("ops-probe-query"), answer(traffic));
   const closed = await call({ method: "close-project", params: { ownerId, project } });
   verdict("closing_the_project_removes_its_lines", closed.ok === true && closed.result?.closed === 2, { stdout: JSON.stringify(closed) });
   console.log(`OPS_PROJECT_PROBE_RESULT failed=${failed}`);
