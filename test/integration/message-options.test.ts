@@ -150,6 +150,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     clock: { now },
     timeZone: fixedTimeZone(timeZone),
     mainThread: { read: async () => mainId },
+    runs: { get: () => undefined },
   });
   const options = new ProductionMessageOptions({
     chats,

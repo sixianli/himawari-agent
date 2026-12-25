@@ -22,6 +22,16 @@ export const TOOL_OWED_UPDATE = fixedPrompt({
   text: "改一件欠着的事，item 填【欠着的事】里的编号。status：done 办成了；doing 用户说了要、正在办；owed 还欠着；outdated 早就过时、再办也没用了，要在 note 写明原因，不用来问用户；dropped 用户说不要了，或者用户要把划掉的放回来（status 填 owed），这两种都要在 owner_message 填用户说这话的那条消息的编号，系统会核对。what、missing、progress 改写法或进展时填，不改的不填。发现两件事差的是同一样本事、说法却不一样时，把 missing 改成同一个说法。",
 });
 
+export const TOOL_OWED_REVIEW_DONE = fixedPrompt({
+  id: "tools.owed-review-done",
+  purpose:
+    "owed_review_done 工具的描述：回头看有没有漏记的欠着的事，看完交代结果，系统核对过才算看完",
+  usedBy: [OWED],
+  layer: "tools",
+  output: "free-text",
+  text: "交代这一遍漏记的欠着的事看完了。只在系统让你回头看有没有漏记时用；平时记一件只用 owed_record。先把漏的一件件用 owed_record 记成功，再交这个：recorded 填这一轮里 owed_record 真的记下的每一件的编号（它返回的 recorded），一件都没有就填空数组；note 写你用哪几种说法查过、查到了却没记的各是为什么。系统会核对每个编号都是这一轮记下的，对不上就不收；没收下，这一遍就不算看过，以后还要重来。",
+});
+
 export const TOOL_OWED_OPTION = fixedPrompt({
   id: "tools.offer-options.owed",
   purpose: "reply_options_create 里 owed 字段的说明：这个选项问的是哪件欠着的事、靠哪样本事办",
@@ -33,11 +43,11 @@ export const TOOL_OWED_OPTION = fixedPrompt({
 
 export const TOOL_RESULT_OWED_REJECTED = fixedPrompt({
   id: "tools.result.owed.rejected",
-  purpose: "owed_record、owed_update 被拒绝时给模型的说明",
+  purpose: "owed_record、owed_update、owed_review_done 被拒绝时给模型的说明",
   usedBy: [RUNTIME_TOOLS],
   layer: "tools",
   output: "free-text",
-  text: "没有记下：参数不对、编号不存在，引用的消息不是用户发的，或者缺了该写的原因、该引用的用户消息。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。",
+  text: "没有记下：参数不对、编号不存在，引用的消息不是用户发的，缺了该写的原因、该引用的用户消息，或者 owed_review_done 里有这一轮没真的记下的编号、系统这一轮并没有让你回头看。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。",
 });
 
 export const TOOL_RESULT_OWED_NOT_OFFERED = fixedPrompt({
@@ -132,7 +142,15 @@ export const OWED_REVIEW = templatePrompt({
   usedBy: [OWED],
   layer: "last-user-message",
   output: "free-text",
-  segments: [text("\n顺带看欠着的事。"), slot("missed"), slot("others"), slot("changed")],
+  segments: [
+    text("\n顺带看欠着的事。"),
+    slot("missed"),
+    text(
+      "漏记的都记成功、或者确实没有漏的，就用 owed_review_done 交代结果；只在最后的话里写“补记了”不算，系统里什么也不会有。",
+    ),
+    slot("others"),
+    slot("changed"),
+  ],
 });
 
 export const OWED_REVIEW_MISSED = templatePrompt({
@@ -157,6 +175,48 @@ export const OWED_REVIEW_BACKFILL = fixedPrompt({
   layer: "last-user-message",
   output: "free-text",
   text: "这是你第一次带着欠着的事回顾：用 conversation_search 换几种说法把以前的对话过一遍，找出你跟用户说过办不到、现在仍然差一样本事的事，用 owed_record 补上；现在已经能办的、过时的不补。owner_messages 填查到的那几行用户消息的 message。",
+});
+
+export const OWED_LOOKBACK_EVENT = templatePrompt({
+  id: "inbox.owed-lookback",
+  purpose: "以前的对话还没过过一遍时，单独叫醒主对话去补漏记的欠着的事",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("这次只做一件事：补上以前漏记的欠着的事。"),
+    slot("backfill"),
+    text(
+      "一件件记成功以后，用 owed_review_done 交代结果；只在最后的话里写“补记了”不算，系统里什么也不会有。这次不用告诉用户，用户在欠着的事里看得到。",
+    ),
+  ],
+});
+
+export const OWED_REVIEW_UNSETTLED = templatePrompt({
+  id: "owed.review.unsettled",
+  purpose:
+    "回头看漏记的欠着的事的那一轮要结束了，却没有成功交代 owed_review_done 时，让它在同一轮里真的做完",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text(
+      "这一轮还不能结束：系统没有收到成功的 owed_review_done，漏记的欠着的事不算看过。这一轮真正做成的步骤只有：",
+    ),
+    slot("done"),
+    text(
+      "。你刚才的话里说已经做了、这里却没有的，都没有发生。还该做的现在就用工具真的做（漏记的用 owed_record，该告诉用户的用 user_notify），不该做的就不做；然后用 owed_review_done 交代结果，最后照实写一句。",
+    ),
+  ],
+});
+
+export const OWED_REVIEW_UNSETTLED_NONE = fixedPrompt({
+  id: "owed.review.unsettled.none",
+  purpose: "上面那句里，这一轮一个工具都没做成时填的说法",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "一步也没有",
 });
 
 export const OWED_REVIEW_OTHERS = fixedPrompt({
