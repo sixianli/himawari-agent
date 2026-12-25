@@ -57,6 +57,8 @@ export const APP_SCREEN_NAMES: Readonly<Record<string, string>> = Object.freeze(
   "import-preview": "导入预览",
   files: "照片和文件",
   tasks: "任务",
+  projects: "项目",
+  project: "一个项目",
   vault: "密码",
   permission: "权限",
   "done-actions": "做过的事",
