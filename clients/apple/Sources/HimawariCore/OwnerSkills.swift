@@ -168,3 +168,31 @@ public enum SkillReturn: Equatable, Sendable {
         return earlier.map(SkillReturn.version) ?? (detail.hasBundled ? .bundled : nil)
     }
 }
+
+public struct OwnerSkillArchive: Decodable, Sendable, Equatable {
+    public enum Format: String, Decodable, Sendable, CaseIterable {
+        case skill
+        case plugin
+    }
+
+    public let fileName: String
+    public let data: Data
+
+    private enum CodingKeys: String, CodingKey {
+        case fileName
+        case data = "archiveBase64"
+    }
+
+    public init(fileName: String, data: Data) {
+        self.fileName = fileName
+        self.data = data
+    }
+
+    public static func decode(_ data: Data) throws -> OwnerSkillArchive {
+        try gatewayPayload(OwnerSkillArchive.self, from: data)
+    }
+
+    public func write() throws -> URL {
+        try LocalFileName.write(data, fileId: "skill-export-\(UUID().uuidString)", name: fileName, mediaType: "application/zip")
+    }
+}

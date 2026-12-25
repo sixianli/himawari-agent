@@ -219,6 +219,19 @@ it("rejects a pill whose height stays the same when the text size goes up (I-121
   expect(codes(".frame(minHeight: DesignTokens.Avatar.backgroundPillHeight)")).toEqual([]);
 });
 
+it("rejects a menu titled with plain words, which opens only where the words are and not on the rest of the row", () => {
+  const codes = (line) => findViolations(line, "X.swift").map((v) => v.code);
+  for (const line of ["Menu(M.skillExport) {", 'Menu("导出", systemImage: "square") {'])
+    expect(codes(line), line).toEqual(["menu-row-opens-only-on-its-words"]);
+  for (const line of [
+    "Button(M.skillExport) { choosingFormat = true }",
+    "Menu {",
+    "GlassCircleMenu(Text(M.more)) {",
+    ".contextMenu(menuItems: items)",
+  ])
+    expect(codes(line), line).toEqual([]);
+});
+
 it("rejects an empty page's explanation left in the system grey, which comes to about 3.4:1 on the light page", () => {
   const codes = (source) => findViolations(source, "X.swift").map((v) => v.code);
   expect(

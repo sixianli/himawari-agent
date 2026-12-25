@@ -29,6 +29,7 @@ import {
   seedArtifact,
   seedMail,
   seedOwed,
+  seedPhoneCall,
   seedProject,
   seedSkill,
   storedPayloads,
@@ -325,11 +326,91 @@ describe("全部导出的压缩包", () => {
     }
   });
 
+  it("[ADR-0402] 打过的电话：结果、通话文字、话费、还没打的和不接 AI 电话的店都在，密码遮掉", async () => {
+    const side = await seededSide("pack-phone");
+    const plan = {
+      number: "+81335411151",
+      numberFrom: "https://sushi.example/",
+      purpose: "订周六晚上，两位",
+      card: {
+        shop: "鮨みなと",
+        onBehalfOf: "林",
+        errand: "席の予約",
+        openingRequest: "19時から2名で予約できますでしょうか。",
+        mayAgreeTo: null,
+        bookingName: "ハヤシ",
+        callbackNumber: "050-0000-0000",
+        mayAlsoTell: [],
+      },
+      callAt: null,
+      triesAllowed: 2,
+      retryAfterMinutes: 30,
+    };
+    await seedPhoneCall(side, {
+      id: "call-1",
+      createdAt: "2026-12-20T01:00:00.000Z",
+      papers: {
+        plan,
+        tries: [
+          {
+            at: "2026-12-20T01:00:00.000Z",
+            talkedFor: 0,
+            report: { answered: false, why: "busy" },
+          },
+          {
+            at: "2026-12-20T01:30:00.000Z",
+            talkedFor: 60,
+            report: {
+              answered: true,
+              over: {
+                endedBy: "himawari",
+                result: {
+                  outcome: "booked",
+                  agreed: {
+                    date: "2026-12-26",
+                    time: "19:00",
+                    people: 2,
+                    yenPerPerson: null,
+                    otherTerms: null,
+                  },
+                  conversation: [{ speaker: "shop", words: `承りました。${SECRET_API_KEY}` }],
+                },
+              },
+            },
+          },
+        ],
+      },
+    });
+    await seedPhoneCall(side, {
+      id: "call-2",
+      createdAt: "2026-12-21T01:00:00.000Z",
+      callAt: "2026-12-21T06:00:00.000Z",
+      papers: { plan: { ...plan, purpose: "问停车" }, tries: [] },
+    });
+    side.database
+      .prepare("INSERT INTO phone_shops_refusing_ai VALUES (?, ?, '+81300000000', '床屋', ?)")
+      .run(side.ownerId, side.agentId, "2026-12-19T01:00:00.000Z");
+    const { summary, files, text } = await pack(side);
+    expect(summary).toMatchObject({ withheld: 1, leftOut: 0 });
+    const calls = text("做过的事/打过的电话.md");
+    expect(calls).toContain("共 2 通");
+    expect(calls.indexOf("定在 2026-12-21 06:00 打")).toBeLessThan(calls.indexOf("占线"));
+    expect(calls.indexOf("占线")).toBeLessThan(calls.indexOf("店家确认订好了"));
+    expect(calls).toContain("店家：承りました。");
+    expect(calls).toContain("话费 11 日元");
+    expect(calls).toContain("- 床屋，+81300000000");
+    expect(text("打开看.html")).toContain("鮨みなと");
+    expect(text("做过的事/data/phone-calls.jsonl").trim().split("\n")).toHaveLength(2);
+    for (const content of files.values())
+      expect(new TextDecoder().decode(content)).not.toContain(SECRET_API_KEY);
+  });
+
   it("[P1-6] 没收过信、没做过项目时写明是空的；信读不出来写进“没放进去的”", async () => {
     const empty = await pack(await seededSide("pack-no-mail"));
     expect(empty.text("Himawari 的邮箱/信.md")).toContain("共 0 封");
     expect(empty.text("做过的事/项目.md")).toContain("共 0 个");
     expect(empty.text("技能/技能.md")).toContain("共 0 个");
+    expect(empty.text("做过的事/打过的电话.md")).toContain("共 0 通");
     const side = await seededSide("pack-lost-mail");
     await seedMail(side, {
       id: "mail-1",

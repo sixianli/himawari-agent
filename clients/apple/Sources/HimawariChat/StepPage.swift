@@ -166,7 +166,7 @@ struct StepPicture: View {
     }
 }
 
-private struct FoldedText: View {
+struct FoldedText: View {
     let text: String
     let lines: Int
     @State private var open = false

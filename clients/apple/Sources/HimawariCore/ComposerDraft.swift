@@ -28,13 +28,18 @@ public final class ComposerDraft {
         didSet { if quoting != oldValue { changed?() } }
     }
 
-    public init(text: String = "", quoting: String? = nil) {
+    public var skill: NamedSkill? {
+        didSet { if skill != oldValue { changed?() } }
+    }
+
+    public init(text: String = "", quoting: String? = nil, skill: NamedSkill? = nil) {
         self.text = text
         self.quoting = quoting
+        self.skill = skill
         hasWords = Self.hasWords(text)
     }
 
-    public var hasContent: Bool { hasWords || !attachments.isEmpty }
+    public var hasContent: Bool { hasWords || !attachments.isEmpty || skill != nil }
 
     public func attach(_ picked: [ChatAttachment], limit: Int) -> Bool {
         let known = Set(attachments.map(\.id))
@@ -63,7 +68,15 @@ public final class ComposerDraft {
         text = hasWords ? words + " " + text : words
     }
 
+    public func name(_ chosen: NamedSkill) {
+        skill = chosen
+        text = ""
+    }
+
     public func add(_ words: String) {
+        let named = NamedSkill.split(words)
+        if let chosen = named.skill { skill = chosen }
+        let words = named.text
         guard Self.hasWords(words) else { return }
         text = hasWords ? text + "\n" + words : words
     }

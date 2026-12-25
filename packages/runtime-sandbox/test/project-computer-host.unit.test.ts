@@ -191,6 +191,20 @@ describe("[ADR-0366] 电脑管理重新启动以后的项目电脑", { timeout: 
     ).rejects.toMatchObject({ code: "COMPUTER_WAITING_FOR_DISK" });
   });
 
+  it("[ADR-0376] 隔着接口限定网站、读连过哪些网站；反向：想放开成更多网站不行", async () => {
+    const { computers } = await restartedHost();
+    expect(await computers.readProjectTraffic(LINE)).toEqual({
+      sites: [],
+      blocked: [],
+      more: false,
+    });
+    const sites = ["data.example.com:443"];
+    expect(await computers.limitProjectLine({ ...LINE, sites })).toEqual({ sites });
+    await expect(
+      computers.limitProjectLine({ ...LINE, sites: [...sites, "evil.example:443"] }),
+    ).rejects.toMatchObject({ code: "COMPUTER_REQUEST_INVALID" });
+  });
+
   it("[I-261225-8szz] 留作起点时，复制磁盘比等内存的时限久也照样复制完；复制被停掉时说清原因，不留半份", async () => {
     const copies = (state: string) =>
       readdir(path.join(state, "projects"), { recursive: true }).then((names) =>

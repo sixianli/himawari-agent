@@ -1,9 +1,14 @@
 import type { OwnerRuleScope } from "./owner-rules.js";
 
+export const PROJECT_KINDS = ["project", "online"] as const;
+export type ProjectKind = (typeof PROJECT_KINDS)[number];
+
 export interface ProjectLineRecord {
   readonly threadId: string;
   readonly projectId: string;
   readonly projectName: string;
+  readonly kind: ProjectKind;
+  readonly computer: string | null;
   readonly requirementsRef: string | null;
   readonly checksThreadId: string | null;
   readonly reminders: number;
@@ -17,6 +22,12 @@ export interface EndedProjectRun {
   readonly runId: string;
   readonly status: "completed" | "failed" | "cancelled";
   readonly failuresInARow: number;
+}
+
+export interface LeftOnlineComputer {
+  readonly projectId: string;
+  readonly threadId: string;
+  readonly jobRef: string | null;
 }
 
 export interface ProjectOrderRecord {
@@ -74,6 +85,20 @@ export interface ProjectStorePort {
       readonly now: string;
     },
   ): Promise<ProjectLineRecord>;
+  openOnline(
+    input: OwnerRuleScope & {
+      readonly threadId: string;
+      readonly jobRef: string;
+      readonly now: string;
+    },
+  ): Promise<ProjectLineRecord>;
+  setComputer(
+    input: OwnerRuleScope & { readonly threadId: string; readonly computer: string },
+  ): Promise<void>;
+  listLeftOnline(input: OwnerRuleScope): Promise<readonly LeftOnlineComputer[]>;
+  closeOnline(
+    input: OwnerRuleScope & { readonly projectId: string; readonly now: string },
+  ): Promise<void>;
   readBudget(
     input: OwnerRuleScope & { readonly threadId: string },
   ): Promise<{ readonly capMicros: number; readonly spentMicros: number } | undefined>;
@@ -100,7 +125,9 @@ export interface ProjectStorePort {
       readonly now: string;
     },
   ): Promise<ProjectVersionRecord>;
-  listEndedRuns(input: OwnerRuleScope): Promise<readonly EndedProjectRun[]>;
+  listEndedRuns(
+    input: OwnerRuleScope & { readonly kind: ProjectKind },
+  ): Promise<readonly EndedProjectRun[]>;
   markReported(
     input: OwnerRuleScope & { readonly threadId: string; readonly runId: string },
   ): Promise<void>;

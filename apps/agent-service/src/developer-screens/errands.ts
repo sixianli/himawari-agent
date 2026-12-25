@@ -6,8 +6,8 @@ import {
 } from "@himawari-agent/application";
 import type { DeveloperActionFact } from "@himawari-agent/application/developer-metrics";
 import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contracts";
-import { type ScreenContext, within } from "./context.js";
-import { DAY_MS, row, stamp } from "./format.js";
+import { repeatedWithin, type ScreenContext, within } from "./context.js";
+import { row, stamp } from "./format.js";
 import { noneRow } from "./runs.js";
 import { type Finding, type Issue, section, thisRange, verdict } from "./say.js";
 
@@ -84,17 +84,6 @@ function errands(context: ScreenContext): Errand[] {
     );
 }
 
-function repeated(context: ScreenContext, failures: readonly DeveloperActionFact[]): boolean {
-  const { repeatedFailures, repeatedFailureDays } = context.judgement;
-  const times = failures
-    .map((action) => Date.parse(action.createdAt))
-    .sort((left, right) => left - right);
-  return times.some((at, index) => {
-    const nth = times[index + repeatedFailures - 1];
-    return nth !== undefined && nth - at <= repeatedFailureDays * DAY_MS;
-  });
-}
-
 function why(action: DeveloperActionFact): string | null {
   return FAILURES[action.errorCode ?? ""] ?? null;
 }
@@ -128,10 +117,15 @@ function lastFailure(context: ScreenContext, errand: Errand): string | null {
   );
 }
 
-function repeatedErrands(context: ScreenContext): Errand[] {
-  return errands(context).filter((errand) =>
-    repeated(context, [...errand.failed, ...errand.undoFailed]),
+function keepsFailing(context: ScreenContext, errand: Errand): boolean {
+  return repeatedWithin(
+    context,
+    [...errand.failed, ...errand.undoFailed].map((action) => action.createdAt),
   );
+}
+
+function repeatedErrands(context: ScreenContext): Errand[] {
+  return errands(context).filter((errand) => keepsFailing(context, errand));
 }
 
 export function errandIssues(context: ScreenContext): Issue[] {
@@ -260,7 +254,7 @@ export function errandsScreen(context: ScreenContext): DeveloperBlock[] {
         row({
           title: errand.name,
           value: `${errand.failed.length + errand.undoFailed.length} 次`,
-          valueTone: repeated(context, [...errand.failed, ...errand.undoFailed]) ? "red" : "ink",
+          valueTone: keepsFailing(context, errand) ? "red" : "ink",
           detail: failureText([errand]),
           open: { screen: "errand", target: errand.name },
         }),

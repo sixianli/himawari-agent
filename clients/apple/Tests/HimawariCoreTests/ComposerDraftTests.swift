@@ -36,6 +36,24 @@ import Testing
         #expect(draft.hasContent)
     }
 
+    @Test func choosingASkillTakesThePlaceOfTheSlashAndCanBeSentAlone() {
+        let draft = ComposerDraft(text: "/报")
+        draft.name(NamedSkill(name: "expense-report", title: "做报销表"))
+        #expect(draft.text.isEmpty)
+        #expect(!draft.hasWords)
+        #expect(draft.hasContent)
+        draft.skill = nil
+        #expect(!draft.hasContent)
+    }
+
+    @Test func aSkillNamedOnItsPageJoinsWhatIsAlreadyWrittenAndNeverShowsItsTag() {
+        let skill = NamedSkill(name: "expense-report", title: "做报销表")
+        let draft = ComposerDraft(text: "这个月的收据")
+        draft.add(NamedSkill.compose(skill, text: ""))
+        #expect(draft.skill == skill)
+        #expect(draft.text == "这个月的收据")
+    }
+
     @Test func choosingPastTheLimitKeepsWhatFitsAndSaysSo() {
         let draft = ComposerDraft()
         #expect(draft.attach([file("a"), file("b")], limit: 3))

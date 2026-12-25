@@ -22,7 +22,7 @@ public enum MessageReply {
 
     public static func quoteLine(_ raw: String) -> String {
         let shown = MessageAttachments.shown(raw)
-        let body = shown.text.isEmpty ? (shown.attachments.first?.name ?? "") : String(shown.text.prefix(quotedCharacters))
+        let body = shown.text.isEmpty ? (shown.attachments.first?.name ?? NamedSkill.inMessage(raw)?.title ?? "") : String(shown.text.prefix(quotedCharacters))
         let linked = body.replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         let plain = linked.replacingOccurrences(of: #"[#*_`>~|]"#, with: "", options: .regularExpression)
         return plain.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)

@@ -418,3 +418,32 @@ func skillSaved() -> Int {
   expect(caught("said.map { round in DemoRun(runId: round.run) }")).toEqual([]);
   expect(caught("said.map { (makeRun($0.run)) }")).toEqual([]);
 });
+
+it("[I-112] finds a type written only for iPhone but used where the Mac app compiles too", () => {
+  const style = "struct RowStyle { let row: Int }";
+  const caught = (declared, file, used) =>
+    found({
+      "Sources/HimawariChat/MessageLift.swift": declared,
+      [file]: used,
+    }).filter((problem) => problem.startsWith("not_on_"));
+  const offers = "Sources/HimawariChat/SkillNaming.swift";
+  const use = "func offers() -> Int { RowStyle(row: 1).row }";
+  expect(caught(`#if os(iOS)\n${style}\n#endif`, offers, use)).toEqual([
+    "not_on_macOS Sources/HimawariChat/SkillNaming.swift:1 RowStyle",
+  ]);
+  expect(caught(`#if os(macOS)\n${style}\n#endif`, offers, use)).toEqual([
+    "not_on_iOS Sources/HimawariChat/SkillNaming.swift:1 RowStyle",
+  ]);
+  expect(caught(style, offers, use)).toEqual([]);
+  expect(caught(`#if os(iOS)\n${style}\n#else\n${style}\n#endif`, offers, use)).toEqual([]);
+  expect(caught(`#if os(iOS)\n${style}\n#endif`, offers, `#if os(iOS)\n${use}\n#endif`)).toEqual(
+    [],
+  );
+  expect(caught(`#if os(iOS)\n${style}\n#endif`, "App/iOS/HimawariApp.swift", use)).toEqual([]);
+  expect(caught(`#if os(macOS)\n${style}\n#endif`, "App/macOS/HimawariMacApp.swift", use)).toEqual(
+    [],
+  );
+  expect(
+    caught(`#if os(macOS)\n${style}\n#endif`, "Tests/HimawariCoreTests/MacTests.swift", use),
+  ).toEqual([]);
+});

@@ -203,6 +203,20 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "发邮件", en: "Sending email", ja: "メール送信" },
     plain("subject", { "zh-CN": "发邮件：{}", en: "Sending email: {}", ja: "メール送信：{}" }),
   ),
+  phone_call_place: entry(
+    "phone",
+    { "zh-CN": "准备打电话", en: "Preparing a phone call", ja: "電話の準備" },
+    plain("shop", {
+      "zh-CN": "准备打电话给{}",
+      en: "Preparing to call {}",
+      ja: "{}への電話を準備",
+    }),
+  ),
+  phone_call_stop: entry("phone", {
+    "zh-CN": "停下电话",
+    en: "Stopping a phone call",
+    ja: "電話を止める",
+  }),
   user_tell: entry("message-2", {
     "zh-CN": "先告诉你已有的结果",
     en: "Telling you the results so far",
@@ -228,6 +242,30 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Recording your answer to a proposal",
     ja: "提案への返事を記録",
   }),
+  online_computer: {
+    ...entry(
+      "world",
+      {
+        "zh-CN": "用能上网的电脑",
+        en: "Using an online computer",
+        ja: "ネットにつながるパソコンを使用",
+      },
+      plain("title", {
+        "zh-CN": "开一台能上网的电脑「{}」",
+        en: "Opening an online computer: “{}”",
+        ja: "ネットにつながるパソコンを開く「{}」",
+      }),
+    ),
+    actions: {
+      change: {
+        text: {
+          "zh-CN": "给能上网的电脑补一句话",
+          en: "Adding a note for the online computer",
+          ja: "ネットにつながるパソコンに追加で伝える",
+        },
+      },
+    },
+  },
   project_manage: {
     ...entry(
       "terminal-2",

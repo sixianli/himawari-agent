@@ -1094,6 +1094,7 @@ export async function createProductionHttpComposition(
             read: () => backgroundWork.backgroundWork(),
             roundsInBackground: () => backgroundWork.roundsInBackground(),
             taskTree: (runId: string) => backgroundWork.taskTree(runId),
+            onlineComputer: (subthreadId: string) => backgroundWork.onlineComputer(subthreadId),
             rounds: (runIds: readonly string[]) => backgroundWork.rounds(runIds),
             stop: (input: { readonly threadId: string; readonly matter: string | null }) =>
               backgroundWork.stopByOwner(input),
@@ -2112,6 +2113,7 @@ export async function createProductionHttpComposition(
             ...(configuration.runPolicy?.developerJudgement
               ? { judgement: configuration.runPolicy.developerJudgement }
               : {}),
+            endingsGoOn: configuration.runPolicy?.runEndings?.goOn === true,
             ...(configuration.runPolicy?.dailySpendBudgetMicros === undefined
               ? {}
               : { dailySpendBudgetMicros: configuration.runPolicy.dailySpendBudgetMicros }),

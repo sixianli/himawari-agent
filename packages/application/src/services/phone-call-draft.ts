@@ -1,16 +1,20 @@
+import { PHONE_LEADS, type PhoneLead } from "@himawari-agent/prompt-catalog";
 import type { PhoneCommitment } from "../ports/phone-call.js";
 
-export const PHONE_ENDINGS = Object.freeze(["done", "ask_owner"] as const);
+export const PHONE_ENDINGS = Object.freeze(["done", "ask_owner", "no_ai"] as const);
 export type PhoneEnding = (typeof PHONE_ENDINGS)[number];
 
 export interface PhoneDraft {
+  readonly lead: PhoneLead | null;
   readonly say: string;
   readonly commit: PhoneCommitment | null;
+  readonly offer: PhoneCommitment | null;
   readonly end: PhoneEnding | null;
 }
 
 const MAXIMUM_LINE_LENGTH = 300;
 const DATE = /^\d{4}-\d{2}-\d{2}$/u;
+const WRITTEN_LEAD = /^\s*(?:```(?:json)?\s*)?\{\s*"lead"\s*:\s*"([^"\\]*)"/u;
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/u;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -43,6 +47,14 @@ function parseCommitment(raw: unknown): PhoneCommitment | undefined {
   });
 }
 
+function knownLead(value: unknown): PhoneLead | null {
+  return PHONE_LEADS.find((lead) => lead === value) ?? null;
+}
+
+export function phoneLeadWrittenIn(output: string): PhoneLead | null {
+  return knownLead(WRITTEN_LEAD.exec(output)?.[1]);
+}
+
 export function parsePhoneDraft(output: string): PhoneDraft | undefined {
   const start = output.indexOf("{");
   const stop = output.lastIndexOf("}");
@@ -55,11 +67,15 @@ export function parsePhoneDraft(output: string): PhoneDraft | undefined {
   }
   if (!isRecord(raw)) return undefined;
   const { say, commit = null } = raw;
+  const lead = knownLead(raw["lead"]);
   const end = PHONE_ENDINGS.find((ending) => ending === raw["end"]) ?? null;
   if (typeof say !== "string" || (end === null && (raw["end"] ?? null) !== null)) return undefined;
   const line = say.trim();
   if (line.length === 0 || line.length > MAXIMUM_LINE_LENGTH) return undefined;
-  if (commit === null) return Object.freeze({ say: line, commit: null, end });
+  const offer = end === "ask_owner" ? (parseCommitment(raw["offer"]) ?? null) : null;
+  if (commit === null) return Object.freeze({ lead, say: line, commit: null, offer, end });
   const commitment = parseCommitment(commit);
-  return commitment ? Object.freeze({ say: line, commit: commitment, end }) : undefined;
+  return commitment
+    ? Object.freeze({ lead, say: line, commit: commitment, offer, end })
+    : undefined;
 }

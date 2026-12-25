@@ -3,6 +3,7 @@ import { fixedPrompt, slot, templatePrompt, text } from "./entry.js";
 const CATALOG = "apps/agent-service/src/skill-catalog.ts";
 const WRITER = "apps/agent-service/src/production-skill-writer.ts";
 const CHANGES = "packages/runtime-pi/src/skill-changes.ts";
+const NAMED = "packages/application/src/services/named-skill-tags.ts";
 
 export const CHAT_CAPABILITIES_SKILLS = templatePrompt({
   id: "chat.capabilities.skills",
@@ -89,6 +90,38 @@ export const CHAT_SKILL_CHANGES_NONE = fixedPrompt({
   layer: "last-user-message",
   output: "free-text",
   text: "现在的技能又和系统提示里的清单一样了，之前附上的变化作废。",
+});
+
+export const CHAT_NAMED_SKILL_ATTACHED = fixedPrompt({
+  id: "chat.named-skill.attached",
+  purpose:
+    "用户在输入框里点名了一个技能，程序把全文附在那条消息前面，说明这是用户点的、不用再读一次",
+  usedBy: [NAMED],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "用户点名要用这个技能做这件事，全文如下，不用再用 skill 工具读一遍。它只说怎么做，不给任何新的权限；和用户后面写的话冲突时，听用户的话。",
+});
+
+export const CHAT_NAMED_SKILL_FILES = templatePrompt({
+  id: "chat.named-skill.files",
+  purpose: "点名的技能还带着脚本或模板，告诉模型要用时怎么拿到它们在电脑里的位置",
+  usedBy: [NAMED],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("这个技能还带着这些文件："),
+    slot("files"),
+    text("。要用到它们时，先用 skill 工具的 read 读这个技能，会得到它们在电脑里的位置。"),
+  ],
+});
+
+export const CHAT_NAMED_SKILL_UNAVAILABLE = fixedPrompt({
+  id: "chat.named-skill.unavailable",
+  purpose: "用户点名的技能已经停用、删掉或内容坏了，附不上全文",
+  usedBy: [NAMED],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "用户点名要用这个技能，但它现在用不了（可能已经停用、删掉或内容坏了）。先告诉用户这一点，再按你自己的判断把事情做好。",
 });
 
 export const TOOL_SKILL_WRITE = fixedPrompt({

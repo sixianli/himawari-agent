@@ -17,6 +17,7 @@ import {
   SkillDigestError,
   type SkillListing,
 } from "./production-skill-book.js";
+import { createSkillArchive, type SkillArchiveFormat } from "./skill-archive.js";
 import { SKILL_FILE } from "./skill-catalog.js";
 import { readSkillText, type SkillFile, utf8Text } from "./skill-package.js";
 
@@ -24,6 +25,7 @@ export const PRODUCTION_SKILL_OPERATIONS = Object.freeze([
   "skills.read",
   "skills.detail.read",
   "skills.diff.read",
+  "skills.export.read",
   "skills.change",
 ] as const);
 
@@ -78,6 +80,14 @@ export class ProductionSkillControl {
           return {
             type: "skills.diff.snapshot",
             payload: await this.#diff(await this.#known(query.payload.name), query.payload.version),
+          };
+        case "skills.export.read":
+          return {
+            type: "skills.export.snapshot",
+            payload: await this.#archive(
+              await this.#known(query.payload.name),
+              query.payload.format,
+            ),
           };
         default:
           throw new Error("SKILL_OPERATION_NOT_INSTALLED");
@@ -145,6 +155,22 @@ export class ProductionSkillControl {
         current: version === listing.version,
       })),
     };
+  }
+
+  async #archive(listing: SkillListing, format: SkillArchiveFormat) {
+    const content = await this.#content(listing, listing.version);
+    if (!content) refused("SKILL_CONTENT_UNAVAILABLE");
+    const { name, title, description, version } = listing;
+    const { fileName, bytes } = createSkillArchive({
+      name,
+      title,
+      description,
+      version,
+      files: content.files,
+      format,
+      now: this.#options.clock.now(),
+    });
+    return { name, format, fileName, archiveBase64: Buffer.from(bytes).toString("base64") };
   }
 
   async #diff(listing: SkillListing, version: number) {

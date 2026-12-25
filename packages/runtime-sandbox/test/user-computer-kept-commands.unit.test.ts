@@ -13,6 +13,7 @@ import { serveUserComputers } from "../src/user-computer/protocol.ts";
 import type { UserComputerExecInput } from "../src/user-computer/types.ts";
 
 const MIB = 1024 * 1024;
+const EVERY_PROCESS = "/proc/[0-9]*";
 const HOST_PROGRAM = fileURLToPath(new URL("../src/user-computer/host-main.ts", import.meta.url));
 
 function fakeDocker(directory: string): string {
@@ -73,9 +74,13 @@ if (group === "exec") {
     process.stderr.write("Error response from daemon: No such container: " + args[index] + "\\n");
     process.exit(1);
   }
-  const [program, ...rest] = args.slice(index + 1).map((part) =>
-    part.replaceAll(${JSON.stringify(KEPT_COMMANDS_DIRECTORY)}, directory + "/commands"),
-  );
+  const childrenFirst = fs.existsSync(directory + "/children-first");
+  const [program, ...rest] = args.slice(index + 1).map((part) => {
+    const script = part.replaceAll(${JSON.stringify(KEPT_COMMANDS_DIRECTORY)}, directory + "/commands");
+    if (!childrenFirst || !script.includes(${JSON.stringify(EVERY_PROCESS)})) return script;
+    fs.appendFileSync(directory + "/children-first", "listed\\n");
+    return script.replaceAll(${JSON.stringify(EVERY_PROCESS)}, "$(ls -d /proc/[0-9]* | sort -t / -k 3 -n -r)");
+  });
   const inner = spawn(program, rest, { stdio: ["ignore", "pipe", "pipe"], detached: true });
   inner.stdout.pipe(process.stdout);
   inner.stderr.pipe(process.stderr);
@@ -104,7 +109,9 @@ afterEach(async () => {
 
 async function host() {
   const directory = await mkdtemp(path.join(tmpdir(), "computer-kept-"));
-  cleanups.push(() => rm(directory, { recursive: true, force: true }));
+  cleanups.push(() =>
+    rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }),
+  );
   const executable = path.join(directory, "docker");
   await writeFile(executable, fakeDocker(directory));
   await chmod(executable, 0o755);
@@ -232,7 +239,21 @@ const again = (more: { keep?: string } = {}) => ({
   ...more,
 });
 
+const STOPPED = /^COMPUTER_(?:COMMAND_UNKNOWN|CANCELLED)$/;
+
+const codeOf = (error: { code?: string }) => error.code;
+
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+
+const gate = (directory: string) => {
+  const file = path.join(directory, "gate");
+  return {
+    wait: `while [ -d ${directory} ] && [ ! -e ${file} ]; do sleep 0.05; done`,
+    open: () => writeFile(file, ""),
+  };
+};
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 500));
 
 const lines = async (file: string) =>
   (await readFile(file, "utf8").catch(() => "")).split("\n").filter(Boolean);
@@ -250,15 +271,17 @@ describe("电脑服务重启时，正在跑的命令不断", () => {
     const { directory, start, client } = await host();
     const first = await start();
     const steps = path.join(directory, "steps");
+    const { wait, open } = gate(directory);
     const running = client.exec(
       command(
-        `echo begin >>${steps}; echo out; echo err >&2; sleep 3; echo end >>${steps}; exit 7`,
+        `echo begin >>${steps}; echo out; echo err >&2; ${wait}; echo end >>${steps}; exit 7`,
       ),
     );
     await until(async () => (await lines(steps)).includes("begin"));
     await first.crash();
     const second = await start();
     expect(second.adopted).toBe(1);
+    await open();
     const result = await running;
     expect(result.exitCode).toBe(7);
     expect(text(result.stdout)).toBe("out\n");
@@ -270,14 +293,17 @@ describe("电脑服务重启时，正在跑的命令不断", () => {
     const { directory, start, client, socketPath } = await host();
     const first = await start();
     const steps = path.join(directory, "steps");
+    const { wait, open } = gate(directory);
     const abandoned = client
-      .exec(command(`echo begin >>${steps}; sleep 1; echo finished`))
+      .exec(command(`echo begin >>${steps}; ${wait}; echo finished`))
       .catch(() => null);
     await until(async () => (await lines(steps)).includes("begin"));
     await first.crash();
     await start();
     const newer = new UserComputerClient(socketPath);
-    expect(text((await newer.attach(again())).stdout)).toBe("finished\n");
+    const attached = newer.attach(again());
+    await open();
+    expect(text((await attached).stdout)).toBe("finished\n");
     expect(text((await newer.attach(again())).stdout)).toBe("finished\n");
     await abandoned;
     expect(await lines(steps)).toEqual(["begin"]);
@@ -287,13 +313,15 @@ describe("电脑服务重启时，正在跑的命令不断", () => {
     const { directory, start, client, container } = await host();
     const first = await start();
     const steps = path.join(directory, "steps");
-    void client.exec(command(`echo begin >>${steps}; sleep 2`)).catch(() => undefined);
+    const { wait, open } = gate(directory);
+    void client.exec(command(`echo begin >>${steps}; ${wait}`)).catch(() => undefined);
     await until(async () => (await lines(steps)).includes("begin"));
     await first.crash();
     const { manager } = await start();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await manager.stopIdle()).toEqual([]);
     expect((await container()).State.Running).toBe(true);
+    await open();
     await until(async () => (await manager.stopIdle()).length === 1);
     expect((await container()).State.Running).toBe(false);
   }, 30_000);
@@ -303,12 +331,13 @@ describe("电脑服务重启时，正在跑的命令不断", () => {
     const first = await startInstalled();
     expect(first.events()).toBe("");
     const steps = path.join(directory, "steps");
+    const { wait, open } = gate(directory);
     const gone = connect(socketPath);
     gone.on("error", () => undefined);
     gone.write(
       `${JSON.stringify({
         method: "exec",
-        params: command(`echo begin >>${steps}; sleep 4; echo finished`),
+        params: command(`echo begin >>${steps}; ${wait}; echo finished`),
       })}\n`,
     );
     await until(async () => (await lines(steps)).includes("begin"));
@@ -321,9 +350,11 @@ describe("电脑服务重启时，正在跑的命令不断", () => {
       event: "computer.commands_adopted",
       commands: 1,
     });
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await settle();
     expect((await container()).State.Running).toBe(true);
-    expect(text((await client.attach(again())).stdout)).toBe("finished\n");
+    const attached = client.attach(again());
+    await open();
+    expect(text((await attached).stdout)).toBe("finished\n");
     expect(await lines(steps)).toEqual(["begin"]);
     await until(async () => !(await container()).State.Running);
   }, 30_000);
@@ -347,14 +378,16 @@ describe("换版本时，旧版本留下的命令还在跑", () => {
     const label = "io.himawari.computer.runtime";
     const old = path.join(releases, "old");
     const next = path.join(releases, "new");
+    const { wait, open } = gate(directory);
     const running = client.exec(
-      command(`echo begin >>${steps}; sleep 2; echo finished`, { runtime: old }),
+      command(`echo begin >>${steps}; ${wait}; echo finished`, { runtime: old }),
     );
     await until(async () => (await lines(steps)).includes("begin"));
     const kept = await container();
     const beside = await client.exec(command("echo beside", { keep: "call-2", runtime: next }));
     expect(text(beside.stdout)).toBe("beside\n");
     expect((await container()).Id).toBe(kept.Id);
+    await open();
     expect(text((await running).stdout)).toBe("finished\n");
     await client.exec(command("true", { keep: "call-3", runtime: next }));
     expect((await container()).Config.Labels[label]).toBe(next);
@@ -365,14 +398,16 @@ describe("换版本时，旧版本留下的命令还在跑", () => {
     await start();
     const steps = path.join(directory, "steps");
     const old = path.join(releases, "old");
+    const { wait, open } = gate(directory);
     const running = client.exec(
-      command(`echo begin >>${steps}; sleep 2; echo finished`, { runtime: old }),
+      command(`echo begin >>${steps}; ${wait}; echo finished`, { runtime: old }),
     );
     await until(async () => (await lines(steps)).includes("begin"));
     await rm(old, { recursive: true, force: true });
     await expect(
       client.exec(command("true", { keep: "call-2", runtime: path.join(releases, "new") })),
     ).rejects.toMatchObject({ code: "COMPUTER_UNAVAILABLE" });
+    await open();
     expect(text((await running).stdout)).toBe("finished\n");
   }, 30_000);
 });
@@ -382,16 +417,19 @@ describe("明确叫停才停命令", () => {
     const { directory, start, client } = await host();
     await start();
     const steps = path.join(directory, "steps");
+    const { wait, open } = gate(directory);
     const controller = new AbortController();
     const running = client.exec(
-      command(`echo begin >>${steps}; sleep 2; echo end >>${steps}`, {
+      command(`echo begin >>${steps}; ${wait}; echo end >>${steps}`, {
         signal: controller.signal,
       }),
     );
     await until(async () => (await lines(steps)).includes("begin"));
     controller.abort();
     await expect(running).rejects.toMatchObject({ code: "COMPUTER_CANCELLED" });
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    expect(await client.attach(again()).catch(codeOf)).toMatch(STOPPED);
+    await open();
+    await settle();
     expect(await lines(steps)).toEqual(["begin"]);
     await expect(client.attach(again())).rejects.toMatchObject({
       code: "COMPUTER_COMMAND_UNKNOWN",
@@ -402,9 +440,10 @@ describe("明确叫停才停命令", () => {
     const { directory, start, client } = await host();
     const first = await start();
     const steps = path.join(directory, "steps");
+    const { wait, open } = gate(directory);
     const controller = new AbortController();
     const running = client.exec(
-      command(`echo begin >>${steps}; sleep 4; echo end >>${steps}`, {
+      command(`echo begin >>${steps}; ${wait}; echo end >>${steps}`, {
         signal: controller.signal,
       }),
     );
@@ -413,8 +452,30 @@ describe("明确叫停才停命令", () => {
     controller.abort();
     await expect(running).rejects.toMatchObject({ code: "COMPUTER_CANCELLED" });
     await start();
-    await new Promise((resolve) => setTimeout(resolve, 5000));
+    expect(await client.attach(again()).catch(codeOf)).toMatch(STOPPED);
+    await open();
+    await settle();
     expect(await lines(steps)).toEqual(["begin"]);
+  }, 30_000);
+
+  it("子进程排在父进程前面被停时，命令后面的步骤也不会被放出来跑，更不会报成做完了", async () => {
+    const { directory, start, client } = await host();
+    const { manager } = await start();
+    const steps = path.join(directory, "steps");
+    const order = path.join(directory, "children-first");
+    const running = client
+      .exec(command(`echo begin >>${steps}; sleep 60; echo end >>${steps}`))
+      .catch(codeOf);
+    await until(async () => (await lines(steps)).includes("begin"));
+    await writeFile(order, "");
+    await manager.stopCommand({ ownerId: "owner-1", draft: "run-1", keep: "call-1" });
+    expect(await running).toBe("COMPUTER_CANCELLED");
+    await settle();
+    expect(await lines(order)).toContain("listed");
+    expect(await lines(steps)).toEqual(["begin"]);
+    await expect(client.attach(again())).rejects.toMatchObject({
+      code: "COMPUTER_COMMAND_UNKNOWN",
+    });
   }, 30_000);
 });
 
@@ -426,24 +487,25 @@ describe("没人接手的一轮，它的命令一起停", () => {
     expect(text((await client.exec(command("echo done", { keep: "call-0" }))).stdout)).toBe(
       "done\n",
     );
+    const { wait, open } = gate(directory);
     const running = ["call-1", "call-2"].map((keep) =>
       client
-        .exec(command(`echo ${keep} >>${steps}; sleep 6; echo end >>${steps}`, { keep }))
-        .catch((error: { code?: string }) => error.code),
+        .exec(command(`echo ${keep} >>${steps}; ${wait}; echo end >>${steps}`, { keep }))
+        .catch(codeOf),
     );
     await until(async () => (await lines(steps)).length === 2);
     await first.crash();
     await start();
     await client.stopCommand({ ownerId: "owner-1", draft: "run-1" });
-    for (const code of await Promise.all(running))
-      expect(code).toMatch(/^COMPUTER_(?:COMMAND_UNKNOWN|CANCELLED)$/);
-    await new Promise((resolve) => setTimeout(resolve, 6500));
+    for (const code of await Promise.all(running)) expect(code).toMatch(STOPPED);
+    await open();
+    await settle();
     expect((await lines(steps)).sort()).toEqual(["call-1", "call-2"]);
     expect(text((await client.attach(again({ keep: "call-0" }))).stdout)).toBe("done\n");
     await expect(
       client.stopCommand({ ownerId: "owner-1", draft: "run-1" }),
     ).resolves.toBeUndefined();
-  }, 40_000);
+  }, 30_000);
 });
 
 describe("接不回来时如实说", () => {

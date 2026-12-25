@@ -1,4 +1,5 @@
 import {
+  type HandedBackArtifact,
   HELD_FILE_CHANGE_STATES,
   type HeldFileChange,
   type HeldFileChangeRegistration,
@@ -93,6 +94,10 @@ export class SqliteThreadArtifactOperations {
         );
       case "threadArtifact.list":
         return this.list(payload as ThreadArtifactListQuery);
+      case "threadArtifact.handedBack":
+        return this.handedBack(
+          payload as ThreadArtifactScope & { readonly runIds: readonly string[] },
+        );
       case "threadArtifact.markDeleted":
         return this.markDeleted(
           payload as ThreadArtifactScope & {
@@ -373,6 +378,44 @@ export class SqliteThreadArtifactOperations {
         )
         .all(input.ownerId, input.agentId, input.threadId, input.path) as Row[]
     ).map(fromRow);
+  }
+
+  private handedBack(
+    input: ThreadArtifactScope & { readonly runIds: readonly string[] },
+  ): readonly HandedBackArtifact[] {
+    const rows = this.database
+      .prepare(
+        `WITH RECURSIVE result AS (
+           SELECT id, run_id, subthread_id, created_at FROM inbox_events
+           WHERE owner_id = @ownerId AND agent_id = @agentId AND subthread_id IS NOT NULL
+             AND run_id IN (SELECT value FROM json_each(@runIds))
+             AND source_ref LIKE 'result:%'
+         ), below (event_id, thread_id) AS (
+           SELECT id, subthread_id FROM result
+           UNION
+           SELECT below.event_id, child.thread_id FROM subthreads child
+           JOIN below ON child.parent_thread_id = below.thread_id
+         )
+         SELECT result.run_id AS toRunId, ${columns} FROM result
+         JOIN below ON below.event_id = result.id
+         JOIN project_lines line ON line.thread_id = below.thread_id
+         JOIN projects project ON project.id = line.project_id AND project.kind = 'online'
+         JOIN ${source} ON a.thread_id = line.thread_id AND a.created_at <= result.created_at
+         WHERE NOT EXISTS (
+           SELECT 1 FROM inbox_events before
+           WHERE before.owner_id = @ownerId AND before.agent_id = @agentId
+             AND before.subthread_id = result.subthread_id AND before.source_ref LIKE 'result:%'
+             AND before.id <> result.id
+             AND before.created_at >= a.created_at AND before.created_at < result.created_at
+         )
+         ORDER BY a.created_at, a.id`,
+      )
+      .all({
+        ownerId: input.ownerId,
+        agentId: input.agentId,
+        runIds: JSON.stringify(input.runIds),
+      }) as (Row & { readonly toRunId: string })[];
+    return rows.map(({ toRunId, ...row }) => ({ toRunId, artifact: fromRow(row) }));
   }
 
   private list(input: ThreadArtifactListQuery): ThreadArtifactPage {
