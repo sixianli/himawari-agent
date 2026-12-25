@@ -13,11 +13,7 @@ import { UserComputerClient } from "@himawari-agent/runtime-sandbox/computers";
 import Database from "better-sqlite3";
 import { EnvHttpProxyAgent, fetch as proxiedFetch } from "undici";
 import { ProductPathDevice } from "../../test/fixtures/product-path-device-client.ts";
-import {
-  type ExamGithub,
-  installProductPath,
-  type ProductPathInstallation,
-} from "../../test/fixtures/product-path-harness.ts";
+import { installProductPath } from "../../test/fixtures/product-path-harness.ts";
 import {
   assertToolLoading,
   requestToolNames,
@@ -75,10 +71,6 @@ export interface TrialInput {
   readonly stopWhen?: (progress: Pick<TrialOutcome, "interjections" | "modelCalls">) => boolean;
   readonly inspect?: (made: MadeProjects) => Promise<unknown>;
   readonly ownerAtHand?: OwnerAtHand;
-  readonly installed?: (
-    door: Pick<ProductPathInstallation, "origin" | "frontPort" | "certificateAuthority">,
-  ) => void;
-  readonly stillWaiting?: (databasePath: string) => boolean;
 }
 
 export interface MadeProjects {
@@ -219,7 +211,6 @@ async function settle(
   answerApprovals: () => Promise<boolean>,
   ownerAnswers = false,
   stopNow: () => boolean = () => false,
-  stillWaiting: (databasePath: string) => boolean = () => false,
 ): Promise<{ readonly ending: Ending; readonly calmAt: number }> {
   let calm: { state: Exclude<Ending, "timeout">; since: number } | null = null;
   const done = await until(async () => {
@@ -237,11 +228,7 @@ async function settle(
       awaitingApprovalRuns: counts.awaitingApproval,
       pendingInbox: counts.inbox + counts.lineEndings,
     });
-    if (
-      state === "busy" ||
-      stillWaiting(databasePath) ||
-      (ownerAnswers && state === "waiting_owner")
-    ) {
+    if (state === "busy" || (ownerAnswers && state === "waiting_owner")) {
       calm = null;
       return false;
     }
@@ -341,7 +328,6 @@ export async function openProductPathBench(build: {
   readonly capUsd: number;
   readonly projectModelSocketPath?: string;
   readonly browser?: Readonly<Record<string, unknown>>;
-  readonly projectsGithub?: ExamGithub;
 }): Promise<ProductPathBench> {
   const computers = new UserComputerClient(requireEvalComputers());
   const budget = createEvalBudget({ capUsd: build.capUsd, price: PRODUCT_PATH_MODEL.cost });
@@ -436,7 +422,6 @@ export async function openProductPathBench(build: {
           : {}),
       },
       ...(build.browser ? { browser: build.browser } : {}),
-      ...(build.projectsGithub ? { projectsGithub: build.projectsGithub } : {}),
     });
     let summary: unknown;
     let ending: Ending = "timeout";
@@ -474,7 +459,6 @@ export async function openProductPathBench(build: {
         usageDatabase.close();
       }
       await installation.start();
-      input.installed?.(installation);
       const device = await ProductPathDevice.connect(installation);
       await device.signIn(await installation.issueSetupCode());
       const main = (await device.mainThread()).thread.threadId;
@@ -504,7 +488,6 @@ export async function openProductPathBench(build: {
           answerApprovals,
           attending !== null,
           () => input.stopWhen?.({ interjections, modelCalls }) ?? false,
-          input.stillWaiting,
         );
         measures.push({
           sentAt,

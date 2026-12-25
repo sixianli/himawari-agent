@@ -55,15 +55,6 @@ const workerInstanceId = `execution-worker:${deploymentId}`;
 const grantId = "directory:product-path-workspace";
 const authority = { deploymentId, authorityEpoch: 1, fencingToken: 1 };
 
-export interface ExamGithub {
-  readonly url: string;
-  readonly appId: string;
-  readonly repository: string;
-  readonly defaultBranch: string;
-  readonly privateKey: string;
-}
-const PROJECTS_GITHUB_SECRET = "projects-github-app-key";
-
 export type ModelRequest = {
   readonly path: string;
   readonly model: string | undefined;
@@ -353,7 +344,6 @@ export async function installProductPath(options: {
     readonly projectModelSocketPath?: string;
   };
   readonly browser?: Readonly<Record<string, unknown>>;
-  readonly projectsGithub?: ExamGithub;
 }): Promise<ProductPathInstallation> {
   if (options.realMagpie) assertLoopbackMagpieUrl(options.realMagpie.url);
   const testRoot = await realpath(await mkdtemp(productPathTemporaryPrefix()));
@@ -711,20 +701,7 @@ export async function installProductPath(options: {
     primaryModel: options.realMagpie?.model,
     userComputers: options.userComputers,
     browser: options.browser,
-    projectsGithub: options.projectsGithub && {
-      secretRef: PROJECTS_GITHUB_SECRET,
-      appId: options.projectsGithub.appId,
-    },
   });
-  if (options.projectsGithub) {
-    const stateSecrets = path.join(stateRoot, "secrets");
-    await mkdir(stateSecrets, { recursive: true, mode: 0o700 });
-    await writeFile(
-      path.join(stateSecrets, `${PROJECTS_GITHUB_SECRET}.v1`),
-      options.projectsGithub.privateKey,
-      { mode: 0o600 },
-    );
-  }
   await writeFile(configurationPath, JSON.stringify(configuration), { mode: 0o600 });
 
   const cli = path.join(runtimePrefix, "bin/himawari");
@@ -760,7 +737,6 @@ export async function installProductPath(options: {
     HIMAWARI_TEST_SECRET_DIRECTORY: secretDirectory,
     HIMAWARI_TEST_MODEL_URL: magpieUrl,
     HIMAWARI_TEST_EMBEDDING_URL: providerUrl,
-    ...(options.projectsGithub ? { HIMAWARI_TEST_GITHUB_URL: options.projectsGithub.url } : {}),
   };
   const serviceArgs = [
     "--config",

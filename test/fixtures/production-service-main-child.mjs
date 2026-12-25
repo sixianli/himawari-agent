@@ -23,18 +23,6 @@ const providerUrl = process.env.HIMAWARI_TEST_MODEL_URL;
 if (!providerUrl?.startsWith("http://127.0.0.1:")) throw new Error("LOCAL_PROVIDER_REQUIRED");
 const embeddingUrl = process.env.HIMAWARI_TEST_EMBEDDING_URL ?? providerUrl;
 if (!embeddingUrl.startsWith("http://127.0.0.1:")) throw new Error("LOCAL_EMBEDDING_REQUIRED");
-const githubUrl = process.env.HIMAWARI_TEST_GITHUB_URL;
-if (githubUrl) {
-  if (!githubUrl.startsWith("http://127.0.0.1:")) throw new Error("LOCAL_GITHUB_GATEWAY_REQUIRED");
-  const throughNetwork = globalThis.fetch;
-  globalThis.fetch = (target, init) =>
-    throughNetwork(
-      typeof target === "string" && target.startsWith(`${platform.GITHUB_API_ORIGIN}/`)
-        ? `${githubUrl}${target.slice(platform.GITHUB_API_ORIGIN.length)}`
-        : target,
-      init,
-    );
-}
 const localEmbeddingLoader = (configuration) => async () => {
   const { model, dimensions } = configuration.modelDescriptors.find(
     ({ role }) => role === "embedding",

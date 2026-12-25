@@ -33,7 +33,6 @@ export interface ProductPathConfigurationInput {
     | { readonly socketPath: string; readonly projectModelSocketPath?: string }
     | undefined;
   readonly browser?: Readonly<Record<string, unknown>> | undefined;
-  readonly projectsGithub?: { readonly secretRef: string; readonly appId: string } | undefined;
 }
 
 export interface ProductPathPrimaryModel {
@@ -135,16 +134,6 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
         purpose: "worker-auth",
         scope: "local-services",
       },
-      ...(input.projectsGithub
-        ? [
-            {
-              ref: input.projectsGithub.secretRef,
-              version: "v1",
-              purpose: "projects-github",
-              scope: "agent",
-            },
-          ]
-        : []),
     ],
     concurrency: { totalRuns: 4, foregroundReserved: 1, perCategory: { foreground: 2 } },
     deadlines: { runMs: 900_000, workerRequestMs: 300_000, providerRequestMs: 120_000 },
@@ -169,7 +158,6 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
         : {}),
       ...(input.userComputers ? { userComputers: input.userComputers } : {}),
       ...(input.browser ? { browser: input.browser } : {}),
-      ...(input.projectsGithub ? { projectsGithub: input.projectsGithub } : {}),
     },
   };
 }
