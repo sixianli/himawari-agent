@@ -61,7 +61,6 @@ import {
 } from "@himawari-agent/persistence-sqlite";
 import {
   AccountDeletion,
-  APP_CONNECTION_CLIENT_SECRET_PURPOSE,
   APPLE_PUSH_SECRET_PURPOSE,
   agentServiceHandoverStopMarker,
   agentServiceStandbyMarker,
