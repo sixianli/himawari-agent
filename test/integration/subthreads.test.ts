@@ -51,6 +51,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { backgroundWorkEntries } from "../../apps/agent-service/src/background-work-activity.ts";
 import { ContextExternalContent } from "../../apps/agent-service/src/context-external-content.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
+import { ProductionBrowserHandOvers } from "../../apps/agent-service/src/production-browser-hand-overs.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import {
   InboxRunRegistry,
@@ -636,7 +637,7 @@ describe("subthreads opened by the main conversation", () => {
         },
       });
     };
-    const createApproval = (id: string, runId: string) => {
+    const createApproval = (id: string, runId: string, leftIn?: string) => {
       const intent = {
         id: `intent-${id}`,
         ...scope,
@@ -651,6 +652,7 @@ describe("subthreads opened by the main conversation", () => {
         idempotencyKey: createIdempotencyKey(`intent-${id}`),
         reversible: false,
         requestedAt: now(),
+        ...(leftIn ? { threadId: leftIn } : {}),
       };
       const request: ApprovalRequest = {
         id,
@@ -666,6 +668,17 @@ describe("subthreads opened by the main conversation", () => {
         expiresAt: "2026-11-28T00:00:00.000Z",
         decidedAt: null,
         grantId: null,
+        ...(leftIn
+          ? {
+              display: {
+                displayTitle: "需要你来一下",
+                bodyPreview: "车票选好了，付款要你本人点。",
+                askedBecause: { kind: "default_policy" },
+                origin: null,
+                handOver: { browser: "public", url: "https://tickets.example/pay" },
+              },
+            }
+          : {}),
       };
       return repository.authorizationStore().createApproval(request);
     };
@@ -3167,6 +3180,105 @@ describe("subthreads opened by the main conversation", () => {
     ).toEqual([{ n: 1 }]);
     await answers.answered(approval);
     expect(rows()).toHaveLength(1);
+  });
+
+  const leftInSubthread = async () => {
+    const f = await fixture();
+    const opened = await f.open();
+    await f.finish(await f.mainThread.ensure(), opened.runId);
+    const first = await f.started(opened.subthread);
+    await f.call(first.runId, "plan_item_create", {
+      subject: "订票",
+      description: "订最便宜的一班",
+      active_form: "正在订票",
+    });
+    const card = await f.createApproval("approval-left", first.runId, opened.subthread);
+    await f.finish(opened.subthread, first.runId);
+    expect(await first.handled).toMatchObject({ status: "done", result: "handled" });
+    const cleared: string[] = [];
+    const stopped: unknown[] = [];
+    const handOvers = new ProductionBrowserHandOvers({
+      mainThread: f.mainThread,
+      openSubthread: async (threadId) => Boolean(await f.subthreads.open(threadId)),
+      clearSite: async (host) => {
+        if (host === "stuck.example") throw new Error("BROWSER_UNAVAILABLE");
+        cleared.push(host);
+      },
+      stopAsking: async (left) => {
+        stopped.push(left);
+      },
+    });
+    handOvers.registerSource(f.inbox.sources);
+    handOvers.attach(f.inbox);
+    const queued = () =>
+      f.query<{ thread_id: string | null; from_owner: number; summary_ref: string }>(
+        "SELECT thread_id, from_owner, summary_ref FROM inbox_events WHERE source_kind = 'browser_hand_over'",
+      );
+    return { f, opened, card, handOvers, queued, cleared, stopped };
+  };
+
+  it("[ADR-0381] ends a subthread's round when it left a browser card for the owner, says it is waiting, and does not carry on by itself", async () => {
+    const { f, opened } = await leftInSubthread();
+    expect(f.query("SELECT status FROM runs WHERE thread_id = ?", opened.subthread)).toEqual([
+      { status: "completed" },
+    ]);
+    expect(
+      f.query("SELECT thread_id FROM inbox_events WHERE source_ref LIKE 'approval:%'"),
+    ).toEqual([{ thread_id: null }]);
+    expect(
+      f.query("SELECT COUNT(*) AS n FROM inbox_events WHERE source_kind = 'subthread_continue'"),
+    ).toEqual([{ n: 0 }]);
+    const work = await f.subthreads.backgroundWork();
+    expect(work.matters[0]?.subthreads[0]?.waitingApproval).toBe(true);
+  });
+
+  it("[ADR-0381] hands the owner's answer to the browser card back to the subthread that left it, once, and tells it to read the page", async () => {
+    const { f, opened, card, handOvers, queued, stopped } = await leftInSubthread();
+    expect(await handOvers.answered(card)).toBe(true);
+    expect(queued()).toEqual([]);
+    expect(await handOvers.answered({ ...card, status: "approved" })).toBe(true);
+    expect(await handOvers.answered({ ...card, status: "approved" })).toBe(true);
+    expect(queued()).toMatchObject([{ thread_id: opened.subthread, from_owner: 1 }]);
+    const summary = await f.text(queued()[0]?.summary_ref ?? "");
+    expect(stopped).toEqual([]);
+    expect(summary).toContain("车票选好了，付款要你本人点。");
+    expect(summary).toContain("已经交还给你");
+    expect(summary).toMatch(/https:\/\/tickets\.example\/pay$/u);
+  });
+
+  it("[ADR-0381] sends a not now to the main conversation when the subthread that left the card is over, and leaves other cards to their own way", async () => {
+    const { f, opened, card, handOvers, queued, stopped } = await leftInSubthread();
+    const handle = openQualifiedDatabase(f.file);
+    try {
+      handle
+        .prepare("UPDATE subthreads SET status = 'stopped' WHERE thread_id = ?")
+        .run(opened.subthread);
+    } finally {
+      handle.close();
+    }
+    expect(await handOvers.answered({ ...card, status: "denied" })).toBe(true);
+    expect(queued()).toMatchObject([{ thread_id: null, from_owner: 1 }]);
+    expect(await f.text(queued()[0]?.summary_ref ?? "")).toContain("选了“先不用”");
+    expect(stopped).toMatchObject([{ threadId: opened.subthread }]);
+    const other = await f.createApproval("approval-mail", card.runId);
+    expect(await handOvers.answered({ ...other, status: "approved" })).toBe(false);
+  });
+
+  it("[ADR-0381] empties the site when the owner chose to clear it, and says so when that did not work", async () => {
+    const { f, card, handOvers, queued, cleared } = await leftInSubthread();
+    const clearing = (id: string, clears: string) =>
+      ({
+        ...card,
+        id,
+        status: "denied",
+        display: { handOver: { browser: "public", url: `https://${clears}/cart`, clears } },
+      }) as never;
+    await handOvers.answered(clearing("card:shop", "shop.example"));
+    await handOvers.answered(clearing("card:stuck", "stuck.example"));
+    expect(cleared).toEqual(["shop.example"]);
+    const [shop, stuck] = await Promise.all(queued().map(({ summary_ref }) => f.text(summary_ref)));
+    expect(shop).toContain("已经把公开浏览器里这个网站留着的东西清掉了");
+    expect(stuck).toContain("这次没清成");
   });
 
   it("REVERSE: does not carry a subthread on after its approval run was cancelled", async () => {

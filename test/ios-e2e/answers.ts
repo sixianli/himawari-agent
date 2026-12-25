@@ -136,12 +136,26 @@ export const FILL_CARD = {
 export const FILLED = "邮箱填进去了。";
 export const NOT_FILLED = "邮箱没有填。";
 export const HAND_OVER_DECLINED = "好，这次先不登录。";
-export const HAND_OVER_NOT_TAKEN = "你没有接手，这件事先停在登录页。";
+export const HAND_OVER_LEFT = "停在这一步，卡片留着，你有空再来。";
+export const CART_REQUEST = "请把帐篷放进购物车";
+export const CART_PAGE_URL = "http://cart-e2e.invalid/";
+export const CART_HOST = "cart-e2e.invalid";
+export const CART_PAGE =
+  "<!doctype html><html><head><title>cart</title></head><body><p>帐篷 1 顶，24,800 日元</p></body></html>";
+export const CART_CARD = {
+  title: "购物车放好了，等你付款",
+  rows: [
+    { label: "东西", value: "双人帐篷 1 顶" },
+    { label: "合计", value: "24,800 日元" },
+  ],
+  shares: [],
+  also: [],
+};
+export const CART_CLEARED = "清掉了。";
 export const OWNER_HAND_OVER_REQUEST = "请在我自己的浏览器里接手这个网页";
 export const SIGNED_IN_HOST = "hand-over-e2e.invalid";
 export const APP_SIGN_IN_REQUEST = "请用手机帮我登录测试站";
 export { SIGN_IN_SITE as APP_SIGN_IN_SITE } from "../fixtures/sign-in-site.ts";
-export const APP_SIGN_IN_REASON = "保险箱里没有这个网站，请你在手机上输入账号密码。";
 export const SIGNED_IN_FROM_APP = "你在手机上填好了，我接着办。页面地址：";
 export const MAC_CHROME_READ_ACTIVITY = "看看登录以后的页面";
 export const MAC_CHROME_REQUEST = "请在我 Mac 的 Chrome 里登录测试站";
@@ -159,12 +173,42 @@ const DEFAULT_BODY = [
 export type ToolOutcome = "none" | "succeeded" | "failed";
 
 export function handOverAnswer(result: string): string {
-  if (result.includes('"filledFromApp"'))
-    return `${SIGNED_IN_FROM_APP}${/"url":"([^"]*)"/u.exec(result)?.[1] ?? ""}。`;
-  if (result.includes('"handed_back"'))
-    return `${HANDED_BACK}${/"title":"([^"]*)"/u.exec(result)?.[1] ?? ""}。`;
-  if (result.includes('"declined"')) return HAND_OVER_DECLINED;
-  return HAND_OVER_NOT_TAKEN;
+  return result.includes('"left"') ? HAND_OVER_LEFT : "";
+}
+
+export function handOverReason(asked: string): string {
+  return `${HAND_OVER_REASON}（${asked}）`;
+}
+
+export interface HandOverEvent {
+  readonly asked: string;
+  readonly browser: string;
+  readonly answered: "handed_back" | "declined" | "cleared";
+}
+
+export function handOverEvent(text: string): HandOverEvent | null {
+  const asked = /请用户来，是因为：“[^”]*（([^）]*)）”/u.exec(text)?.[1];
+  const browser = /browser 参数是 (\w+)/u.exec(text)?.[1];
+  if (!asked || !browser) return null;
+  const answered = text.includes("已经交还给你")
+    ? "handed_back"
+    : text.includes("清掉了。")
+      ? "cleared"
+      : "declined";
+  return { asked, browser, answered };
+}
+
+export function handOverEventAnswer({ asked, answered }: HandOverEvent, result: string): string {
+  const found = (name: string) => new RegExp(`"${name}":"([^"]*)"`, "u").exec(result)?.[1] ?? "";
+  const said =
+    answered === "cleared"
+      ? CART_CLEARED
+      : answered === "declined"
+        ? HAND_OVER_DECLINED
+        : asked.startsWith(APP_SIGN_IN_REQUEST)
+          ? `${SIGNED_IN_FROM_APP}${found("url")}`
+          : `${HANDED_BACK}${found("title")}`;
+  return `${said}（${asked}）${ANSWER_ENDING}`;
 }
 
 export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none", result = ""): string {
@@ -178,6 +222,7 @@ export function e2eAnswer(ownerText: string, tool: ToolOutcome = "none", result 
   if (
     text.startsWith(HAND_OVER_REQUEST) ||
     text.startsWith(OWNER_HAND_OVER_REQUEST) ||
+    text.startsWith(CART_REQUEST) ||
     text.startsWith(APP_SIGN_IN_REQUEST)
   )
     return `${ANSWER_OPENING}“${text}”。${handOverAnswer(result)}${ANSWER_ENDING}`;
