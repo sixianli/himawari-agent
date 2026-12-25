@@ -2164,6 +2164,79 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     ).toEqual(["succeeded"]);
   });
 
+  it.each([
+    ["an interface that takes tool changes mid-conversation", "anthropic-messages"],
+    ["an interface that does not", undefined],
+  ] as const)(
+    "[COMPACT-6] a turn that loaded a tool and then compacts midway keeps going with that tool, on %s",
+    async (_name, nativeApi) => {
+      const failures: { code: string; message: string }[] = [];
+      const recorded: ModelUsageObservation[] = [];
+      const { bodies, turnEvents } = await conversation(
+        [
+          { prompt: `第一问${"alpha bravo ".repeat(9000)}` },
+          { prompt: `第二问${"charlie delta ".repeat(9000)}` },
+          { prompt: "第三问" },
+        ],
+        (index, body) => {
+          PROMPT_TOKENS = index === 2 ? 90_000 : 30_000;
+          if (body.includes("不要接着对话")) return { text: "摘要：已聊过。" };
+          if (index === 1)
+            return { tool: "tool_search", input: JSON.stringify({ query: "calendar" }) };
+          if (index === 2 || index === 4)
+            return { tool: "calendar_read", input: JSON.stringify({ day: "2026-11-03" }) };
+          return { text: `回答${index}` };
+        },
+        () => undefined,
+        {
+          tools: new SearchableTools(),
+          promptBundles: new FrozenPromptBundles(),
+          usage: usageStore({ reminder_create: 60 }, { recorded }),
+          onModelStreamFailed: (_request, failure) => failures.push(failure),
+        },
+        false,
+        nativeApi,
+      );
+      expect(failures).toEqual([]);
+      expect(turnEvents.map((events) => events.at(-1)?.type)).toEqual([
+        "runtime.completed",
+        "runtime.completed",
+        "runtime.completed",
+      ]);
+      const summaryAt = bodies.findIndex((body) => body.includes("不要接着对话"));
+      expect(summaryAt).toBe(3);
+      const offered = (index: number) =>
+        (
+          JSON.parse(bodies[index] ?? "{}").tools as {
+            name?: string;
+            function?: { name: string };
+          }[]
+        )
+          .map((tool) => tool.function?.name ?? tool.name)
+          .filter((name) => name !== "__pi_deferred_placeholder__");
+      expect(bodies).toHaveLength(7);
+      const listed = [2, 4, 5].map(offered);
+      const appended = [2, 4, 5].map((index) => toolChanges(bodies[index] ?? "{}"));
+      if (nativeApi === undefined) {
+        expect(listed).toEqual(
+          listed.map(() => ["reminder_create", "tool_search", "calendar_read"]),
+        );
+        expect(appended.flat()).toEqual([]);
+      } else {
+        expect(listed).toEqual(listed.map(() => ["reminder_create", "tool_search"]));
+        expect(appended).toEqual(appended.map(() => ["tool_addition:calendar_read"]));
+      }
+      expect(offered(6)).toEqual(["reminder_create", "tool_search"]);
+      expect(toolChanges(bodies[6] ?? "{}")).toEqual([]);
+      expect(findConversationBreak(bodies.slice(4, 6))).toBeNull();
+      expect(
+        recorded
+          .filter(({ purpose }) => purpose === "chat")
+          .map(({ toolLoading }) => toolLoading?.reloads),
+      ).toEqual(nativeApi === undefined ? [0, 0, 1, 0, 0, 0] : [0, 0, 0, 0, 0, 0]);
+    },
+  );
+
   it("[I-261223-cpcw] a tool every conversation it is offered to must call is in the opening list and runs on the first call, while other unused tools still wait to be loaded", async () => {
     class HandBackTools extends SearchableTools {
       override async listAuthorized() {
