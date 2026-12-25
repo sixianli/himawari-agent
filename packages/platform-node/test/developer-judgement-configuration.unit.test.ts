@@ -88,6 +88,7 @@ it("[ADR-0386] reads the developer page thresholds from the run policy and fills
     followUpMinutes: 60,
     waitedForOthersSeconds: 8,
     endingsToReview: 50,
+    scrollSecondsToJudge: 20,
   });
 });
 

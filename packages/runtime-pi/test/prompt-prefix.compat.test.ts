@@ -1987,9 +1987,13 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     {
       recorded = [],
       calledSinceEarlierCompaction = [],
+      appendOutcomes = { kept: 0, lost: 0 },
+      months = 1,
     }: {
       readonly recorded?: ModelUsageObservation[];
       readonly calledSinceEarlierCompaction?: readonly string[];
+      readonly appendOutcomes?: { readonly kept: number; readonly lost: number };
+      readonly months?: number;
     } = {},
   ) => ({
     store: {
@@ -1997,13 +2001,14 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         recorded.push(observation);
       },
       toolsCalledSinceEarlierCompaction: async () => calledSinceEarlierCompaction,
+      toolAppendOutcomes: async () => appendOutcomes,
       toolUsageStats: async () => ({
-        runs: 100,
-        modelCalls: 220,
-        inputTokens: 220 * 100_000,
-        compactions: 4,
-        compactionInputTokens: 600_000,
-        compactionOutputTokens: 12_000,
+        runs: 100 * months,
+        modelCalls: 220 * months,
+        inputTokens: 220 * 100_000 * months,
+        compactions: 4 * months,
+        compactionInputTokens: 600_000 * months,
+        compactionOutputTokens: 12_000 * months,
         toolRuns,
       }),
     },
@@ -2014,6 +2019,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     toolRuns: Record<string, number>,
     nativeApi: "anthropic-messages" | null = "anthropic-messages",
     recorded: ModelUsageObservation[] = [],
+    learned: { appendOutcomes?: { kept: number; lost: number }; months?: number } = {},
   ) =>
     conversation(
       THREE_TURNS,
@@ -2027,7 +2033,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       {
         tools: new SearchableTools(),
         promptBundles: new FrozenPromptBundles(),
-        usage: usageStore(toolRuns, { recorded }),
+        usage: usageStore(toolRuns, { recorded, ...learned }),
       },
       true,
       nativeApi ?? undefined,
@@ -2056,6 +2062,26 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       .map(({ content }) => JSON.stringify(content))
       .join("");
     expect(results).toContain("已加载下面这些工具");
+  });
+
+  it("[ADR-0360] a model whose cache was lost each time a tool was appended keeps its used tools resident and gets later ones merged into its list", async () => {
+    const lost = { appendOutcomes: { kept: 1, lost: 4 }, months: 10 };
+    const used = await searchConversation({ calendar_read: 1 }, "anthropic-messages", [], lost);
+    for (const body of used.bodies) expect(requestTools(body)).toContain("calendar_read");
+    expect(used.bodies.flatMap(toolChanges)).toEqual([]);
+    const unused = await searchConversation({}, "anthropic-messages", [], lost);
+    expect(unused.bodies.flatMap(toolChanges)).toEqual([]);
+    expect(requestTools(unused.bodies[0] ?? "{}")).not.toContain("calendar_read");
+    expect(requestTools(unused.bodies[2] ?? "{}")).toContain("calendar_read");
+  });
+
+  it("[ADR-0360] REVERSE: a model whose cache survived the appended tools still gets them at the end", async () => {
+    const { bodies } = await searchConversation({ calendar_read: 1 }, "anthropic-messages", [], {
+      appendOutcomes: { kept: 4, lost: 1 },
+      months: 10,
+    });
+    expect(requestTools(bodies[0] ?? "{}")).not.toContain("calendar_read");
+    expect(bodies.at(-1)).toContain('"tool_addition"');
   });
 
   const calledBeforeLoading = (

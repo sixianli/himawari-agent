@@ -27,20 +27,10 @@ export function greenBase(runs, jobsByRun, prefixes, currentRunId) {
   return null;
 }
 
-export async function findGreenBase({
-  repo,
-  workflow,
-  prefixes,
-  runId,
-  getJson,
-  getPages,
-  event,
-  counts = () => true,
-}) {
-  const { workflow_runs: listed } = await getJson(
-    `repos/${repo}/actions/workflows/${workflow}/runs?branch=main&${event ? `event=${event}&` : ""}status=completed&per_page=40`,
+export async function findGreenBase({ repo, workflow, prefixes, runId, getJson, getPages, event }) {
+  const { workflow_runs: runs } = await getJson(
+    `repos/${repo}/actions/workflows/${workflow}/runs?branch=main&event=${event}&status=completed&per_page=40`,
   );
-  const runs = listed.filter(counts);
   const jobsByRun = new Map();
   for (const run of runs) {
     jobsByRun.set(
