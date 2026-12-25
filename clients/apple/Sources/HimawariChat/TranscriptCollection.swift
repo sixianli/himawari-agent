@@ -281,9 +281,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 }
                 return finishUpdate(transcript)
             }
+            let layout = view.collectionViewLayout as? TranscriptStackLayout
+            layout?.held = anchor
             MainWork.shared.measure("rows-apply") {
                 source.apply(snapshot, animatingDifferences: false)
             }
+            layout?.held = nil
         } else if !changed.isEmpty {
             var snapshot = source.snapshot()
             snapshot.reconfigureItems(changed)
@@ -298,22 +301,17 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         finishUpdate(transcript)
     }
 
-    private struct ReadingAnchor {
-        let id: String
-        let top: CGFloat
-    }
-
-    private func readingAnchor(in view: UICollectionView, keeping ids: Set<String>) -> ReadingAnchor? {
+    private func readingAnchor(in view: UICollectionView, keeping ids: Set<String>) -> HeldRow? {
         let visibleTop = view.contentOffset.y + view.adjustedContentInset.top
         let candidates = view.indexPathsForVisibleItems.sorted().compactMap { path -> (id: String, frame: CGRect)? in
             guard path.item < order.count, ids.contains(order[path.item]), let frame = view.layoutAttributesForItem(at: path)?.frame else { return nil }
             return (order[path.item], frame)
         }
         guard let held = candidates.first(where: { $0.frame.maxY > visibleTop }) ?? candidates.last else { return nil }
-        return ReadingAnchor(id: held.id, top: held.frame.minY - view.contentOffset.y)
+        return HeldRow(id: held.id, top: held.frame.minY - view.contentOffset.y)
     }
 
-    private func keep(_ anchor: ReadingAnchor, in view: UICollectionView) {
+    private func keep(_ anchor: HeldRow, in view: UICollectionView) {
         guard let index = order.firstIndex(of: anchor.id) else { return }
         view.layoutIfNeeded()
         guard let frame = view.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else { return }
