@@ -2,28 +2,27 @@
   "version": 1,
   "stopped": null,
   "candidate": {
-    "branch": "mq/51730913693-1",
-    "sha": "6ace40c3b903dace9af93e5da07d54bad03ee71f",
-    "base": "b94f8f7c8fa74c07e35fcf30b305c8120f07d8d3",
+    "branch": "mq/51732113495-1",
+    "sha": "a6871192c99eaa8c59afc65f36b3bf17187ced80",
+    "base": "b18b7936f29e4c511c537d8b5a879747b4c97336",
     "prs": [
       {
-        "number": 1851,
-        "head": "dedcbc1ed7b42e71888961cb12cf5709d92dfb36",
-        "tree": "fabf99b778500e12d9df5a81e200fa76388006d4"
+        "number": 1853,
+        "head": "025f967ad4d6562171b7e426d4cbed9986d73010",
+        "tree": "22d5ea2652da9975c7202482adbe7d3f1de83516"
+      },
+      {
+        "number": 1837,
+        "head": "8ada2fd99fa3a130be2117f7e64109cf81544a81",
+        "tree": "ecdc858fa41fbf4bc50db62f292c6f575a16e8ed"
       }
     ],
-    "createdAt": "2026-12-25T05:22:39.170Z",
-    "runId": 51731334208,
+    "createdAt": "2026-12-25T05:50:23.000Z",
+    "runId": null,
     "fromGroup": true,
     "rehearse": true
   },
   "groups": [
-    [
-      1851
-    ],
-    [
-      1824
-    ],
     [
       1853,
       1837
