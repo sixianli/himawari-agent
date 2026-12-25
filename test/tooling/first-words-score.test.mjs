@@ -103,8 +103,8 @@ describe("多久说出第一句的判分", () => {
   });
 
   it("按档位和题型分开汇总", () => {
-    const row = (effort, firstTextMs, spokeBeforeTool) => ({
-      effort,
+    const row = (arm, firstTextMs, spokeBeforeTool) => ({
+      arm,
       kind: "lookup",
       ok: spokeBeforeTool,
       firstTextMs,
