@@ -2,6 +2,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { DEPLOY_STEP } from "../delivery-mode/deploy-brake.mjs";
+import { CANDIDATE_PREFIX } from "../delivery-mode/tested-commit.mjs";
 import {
   hadRunner,
   listRuns,
@@ -39,6 +40,7 @@ const LISTS = [
   "deploys",
   "iphone",
   "macWaits",
+  "slowestJobs",
   "load",
   "packages",
   "seen",
@@ -50,20 +52,23 @@ const time = (value) => Date.parse(value);
 const iso = (value) => new Date(value).toISOString();
 const minutesBetween = (from, to) => (time(to) - time(from)) / MINUTE;
 
+const emptyLists = () => Object.fromEntries(LISTS.map((name) => [name, []]));
+
 export function emptyTargets(now) {
   return {
     version: 1,
     startedAt: iso(now),
     collectedUntil: null,
     evaluatedAt: null,
-    ...Object.fromEntries(LISTS.map((name) => [name, []])),
+    ...emptyLists(),
   };
 }
 
 export function checkedTargets(value) {
-  if (value?.version !== 1 || LISTS.some((name) => !Array.isArray(value[name])))
+  const state = { ...emptyLists(), ...value };
+  if (state.version !== 1 || LISTS.some((name) => !Array.isArray(state[name])))
     throw new Error("CI_TARGETS_STATE_INVALID");
-  return value;
+  return state;
 }
 
 export function readyAt(events, createdAt) {
@@ -140,6 +145,20 @@ export function macWaits(_run, jobs) {
   return waits;
 }
 
+export function slowestJob(run, jobs) {
+  if (!run.head_branch?.startsWith(CANDIDATE_PREFIX) || run.conclusion === "cancelled") return [];
+  const slowest = eachOnce(jobs)
+    .filter((job) => hadRunner(job) && job.conclusion !== "cancelled")
+    .map((job) => ({
+      job: job.id,
+      name: job.name,
+      at: job.completed_at,
+      minutes: minutesBetween(job.started_at, job.completed_at),
+    }))
+    .sort((a, b) => b.minutes - a.minutes)[0];
+  return slowest ? [slowest] : [];
+}
+
 export function loadSlice(now) {
   const day = Math.floor(now / DAY);
   const from = (day - 1) * DAY + (day % (DAY / LOAD_SLICE)) * LOAD_SLICE;
@@ -202,6 +221,7 @@ const SOURCES = [
     query: "&event=pull_request",
     reads: { iphone: iphoneResults, macWaits },
   },
+  { workflow: "ci.yml", query: "&event=workflow_dispatch", reads: { slowestJobs: slowestJob } },
   { workflow: "deploy-production.yml", query: "", reads: { deploys: deployResults } },
   { workflow: "testflight.yml", query: "", reads: { packages: packageResults } },
 ];
@@ -307,6 +327,7 @@ export function trimmed(state, now, { reachBackDays }) {
     packages: state.packages.filter(young(reachBackDays)),
     iphone: state.iphone.filter(young(reachBackDays)),
     macWaits: state.macWaits.filter(young(reachBackDays)),
+    slowestJobs: state.slowestJobs.filter(young(reachBackDays)),
     load: state.load.filter(young(reachBackDays)),
     deploys: state.deploys.filter(young(RUNS_REMEMBERED_FOR / DAY)),
     seen: state.seen.filter(young(RUNS_REMEMBERED_FOR / DAY + 1)),
@@ -334,6 +355,7 @@ export function seriesOf(state) {
       pull.iphone.map((entry) => ({ at: pull.mergedAt, value: Number(entry.unrelated) })),
     ),
     macWait: state.macWaits.map((entry) => ({ at: entry.at, value: entry.minutes })),
+    slowestJob: state.slowestJobs.map((entry) => ({ at: entry.at, value: entry.minutes })),
     ordinaryCrowded: state.load.map((entry) => ({
       at: entry.at,
       value: entry.crowded,

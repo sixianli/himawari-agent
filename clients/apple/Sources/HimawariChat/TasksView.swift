@@ -115,6 +115,9 @@ public struct RoundPage: View {
                     sectionTitle(L.text("tasks.round.asked"))
                 }
             }
+            if let refusal = store.refusal(ofRun: runId, in: threadId) {
+                ModelRefusalSections(refusal: refusal)
+            }
             ForEach(runs) { run in
                 Section {
                     runRows(run.runId)
@@ -153,11 +156,13 @@ public struct RoundPage: View {
 
     @ViewBuilder
     private func runRows(_ id: String) -> some View {
-        switch RoundSteps.of(records: store.executions[id], failed: failedRuns.contains(id)) {
+        switch RoundSteps.of(records: store.executions[id], failed: failedRuns.contains(id), line: store.run(id, in: threadId)?.progress?.line) {
         case let .steps(steps):
             ForEach(StepTreeRow.rows(runId: id, steps: steps, work: tree?.work, under: nil)) { row in
                 StepTreeRowLink(store: store, row: row, threadId: threadId, work: tree?.work)
             }
+        case let .underWay(line):
+            ProcessRowView(line: line)
         case .noTools:
             Text(L.text("tasks.round.noSteps"))
                 .hmType(DesignTokens.TypeScale.body)
@@ -276,10 +281,10 @@ struct TreeSubthreadRow: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
-            Icon(.subtask, size: DesignTokens.IconSize.listRow)
+            Icon(subthread.onlineComputer == true ? .world : .subtask, size: DesignTokens.IconSize.listRow)
                 .foregroundStyle(Color.hmText)
             VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
-                Text(BackgroundWorkText.name(subthread))
+                Text(BackgroundWorkText.place(subthread))
                     .hmType(DesignTokens.TypeScale.body)
                     .foregroundStyle(Color.hmText)
                 if let detail {
@@ -303,9 +308,9 @@ struct TreeSubthreadRow: View {
         let status = subthread.tag.map(BackgroundWorkText.tag)
         let loaded = subthread.runs.compactMap { store.executions[$0.runId] }
         let steps = loaded.count == subthread.runs.count && !subthread.runs.isEmpty
-            ? L.format("tasks.subthread.steps", loaded.reduce(0) { $0 + ProcessLine.steps(from: $1).count })
+            ? L.format("tasks.subthread.steps", loaded.reduce(0) { $0 + ProcessStep.all(in: $1).count })
             : nil
-        let parts = [status, steps].compactMap { $0 }
+        let parts = [subthread.onlineComputer == true ? subthread.title : nil, status, steps].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

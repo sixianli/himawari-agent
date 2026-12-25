@@ -417,6 +417,7 @@ export async function buildChatExport(options: ChatExportOptions): Promise<ChatE
       const attachments: ChatMessageLine["attachments"][number][] = [];
       const body = raw
         .replace(/^<reply to="[^"<>\n]*"\/>\n?/u, "")
+        .replace(/^<skill name="[^"<>\s]*" title="([^"<>\n]*)"\/>\n?/u, "[技能 $1]\n")
         .replace(ATTACHMENT_TAG, (_match, name: string, ref: string, rest: string) => {
           const attributes = attributesOf(rest);
           const packed = options.packedFiles?.uploaded(ref, name) ?? null;

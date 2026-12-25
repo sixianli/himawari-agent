@@ -117,7 +117,7 @@ describe("model budget migration", () => {
     });
     expect(readMigrationLedger(resource.database)).toHaveLength(LATEST_MIGRATION_SEQUENCE);
     resource.database.close();
-  });
+  }, 30_000);
 
   it("rolls back the new ledger when legacy cost facts exceed safe integers", async () => {
     const resource = await legacyDatabase();

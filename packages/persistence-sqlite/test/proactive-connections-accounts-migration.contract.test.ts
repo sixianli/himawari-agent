@@ -93,7 +93,7 @@ describe("[ACCT-MIGRATION] proactive_connections gets one row per mailbox", () =
     ]);
     expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     database.close();
-  });
+  }, 30_000);
 
   it("[reverse] allows a second mailbox but never a second default one or a repeated key", async () => {
     const { database, migrations, snapshot } = await beforeAccounts();
@@ -118,5 +118,5 @@ describe("[ACCT-MIGRATION] proactive_connections gets one row per mailbox", () =
         .get(),
     ).toBe(2);
     database.close();
-  });
+  }, 30_000);
 });

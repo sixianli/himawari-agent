@@ -571,6 +571,7 @@ describe("HTTP Gateway contract and security boundary", () => {
       get: async ({ id }) => artifacts.find((artifact) => artifact.id === id) ?? null,
       versions: async ({ path }) => artifacts.filter((artifact) => artifact.path === path),
       list: async () => ({ items: artifacts, nextCursor: null }),
+      handedBack: async () => [],
       markDeleted: async () => {
         throw new Error("unused");
       },

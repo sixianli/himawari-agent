@@ -84,6 +84,46 @@ const framedSlider = (
 <iframe src="http://check.elsewhere/slider-${listensTo}" style="border: 0; display: block; margin-top: ${FRAME_TOP}px; width: ${PAGE_MADE_FOR_A_COMPUTER}px; height: 720px"></iframe>
 <script>addEventListener("message", ({ data }) => { document.title = data; });</script></body></html>`;
 
+const COVER_COMES_WITHIN_MS = 500;
+let cover = () => {};
+const coveringSlider = sliderPage("touch").replace(
+  "<script>",
+  `<script>
+const listen = window.addEventListener;
+listen.call(window, "pointercancel", () => parent.postMessage("taken away", "*"));
+window.addEventListener = (type, ...rest) => {
+  listen.call(window, type, ...rest);
+  if (type !== "pointercancel") return;
+  window.addEventListener = listen;
+  const waiting = new XMLHttpRequest();
+  waiting.open("GET", "/until-covered", false);
+  waiting.send();
+};
+`,
+);
+const COVERED_SLIDER = framedSlider("covering").replace(
+  /<script>.*<\/script>/u,
+  `<div id="cover" hidden style="position: absolute; inset: 0; height: 780px; background: #0f08"></div>
+<script>
+addEventListener("message", ({ data }) => { if (data !== "taken away") document.title = data; });
+fetch("/cover-now").then(() => { cover.hidden = false; });
+cover.addEventListener("touchstart", () => { cover.hidden = true; });
+</script>`,
+);
+
+const MOVED_SLIDER = framedSlider("covering").replace(
+  /<script>.*<\/script>/u,
+  `<script>
+const slider = document.querySelector("iframe");
+const putAt = (px) => { slider.style.marginTop = px + "px"; };
+addEventListener("message", ({ data }) => {
+  if (data === "taken away") putAt(${FRAME_TOP});
+  else document.title = data;
+});
+fetch("/cover-now").then(() => putAt(${FRAME_TOP + 200}));
+</script>`,
+);
+
 const TICKING_PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>ticking</title></head>
 <body style="font-size: 40px"><p id="clock">0</p><script>setInterval(() => { clock.textContent = Number(clock.textContent) + 1; }, 40)</script></body></html>`;
 const ROUND_TRIP_MS = 200;
@@ -161,9 +201,21 @@ beforeAll(
         setTimeout(() => response.writeHead(200, { "content-type": "text/css" }).end(), LATE_MS);
         return;
       }
+      if (path === "/cover-now") {
+        cover = () => response.writeHead(200).end();
+        return;
+      }
+      if (path === "/until-covered") {
+        cover();
+        setTimeout(() => response.writeHead(200).end(), COVER_COMES_WITHIN_MS);
+        return;
+      }
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       const [, framed, slider] = /\/(framed-)?slider-(\w+)$/u.exec(path) ?? [];
       if (path === "/wide-form") response.end(WIDE_FORM);
+      else if (path === "/covered-slider") response.end(COVERED_SLIDER);
+      else if (path === "/moved-slider") response.end(MOVED_SLIDER);
+      else if (path === "/slider-covering") response.end(coveringSlider);
       else if (slider)
         response.end(
           framed ? framedSlider(slider) : slider === "late" ? LATE_PAGE : sliderPage(slider),
@@ -505,6 +557,39 @@ describe("[ADR-0392] the page on the owner's screen", () => {
       live.send({ type: "control", mode: "view" });
       await live.next((message) => message.type === "control" && message.mode === "view");
       expect(await browser.titleBecomes("touched the knob")).toBe("touched the knob");
+    },
+    CALL_MS,
+  );
+
+  it.each([
+    ["gave the finger to the page around another site's frame", "covered"],
+    ["put the finger down elsewhere in another site's frame", "moved"],
+  ])(
+    "[I-261224-hrhi] presses again when Chromium %s",
+    async (_, slider) => {
+      await act({
+        action: "open",
+        url: `http://shape.invalid/${slider}-slider`,
+        place: placeOf(PHONE),
+      });
+      const live = browser.watch(PHONE_WATCH);
+      onTestFinished(() => live.close());
+      await live.next((message) => message.type === "ready");
+      live.send({ type: "control", mode: "takeover", asks: true });
+      await live.next((message) => message.type === "control");
+      live.send({ type: "shape", desk: true, screen: PHONE });
+      while ((await live.frame()).width !== PAGE_MADE_FOR_A_COMPUTER) continue;
+      const deskHeight = (PHONE.height * PAGE_MADE_FOR_A_COMPUTER) / PHONE.width;
+      const at = (x: number) => x / PAGE_MADE_FOR_A_COMPUTER;
+      const y = (SLIDER.top + 20 + FRAME_TOP) / deskHeight;
+      const start = SLIDER.left + SLIDER.knob / 2;
+      live.send({ type: "press", phase: "down", x: at(start), y });
+      for (let step = 1; step <= 10; step += 1)
+        live.send({ type: "press", phase: "move", x: at(start + (SLIDER.by * step) / 10), y });
+      live.send({ type: "press", phase: "up", x: at(start + SLIDER.by), y });
+      live.send({ type: "control", mode: "view" });
+      await live.next((message) => message.type === "control" && message.mode === "view");
+      expect(await browser.titleBecomes(`let go at ${SLIDER.by}`)).toBe(`let go at ${SLIDER.by}`);
     },
     CALL_MS,
   );

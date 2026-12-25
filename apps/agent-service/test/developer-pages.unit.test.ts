@@ -269,6 +269,38 @@ describe("[ADR-0386] 接应用办事", () => {
     });
   });
 
+  it("办的结果说不准时写“不知道办没办成”，不算成没办成；真没办成的分开数", async () => {
+    const unknown = world.scene();
+    unknown.action({ at: "2026-12-19T00:00:00.000Z", capability: FILE, state: "unknown" });
+    unknown.action({ at: "2026-12-19T01:00:00.000Z", capability: FILE, state: "unknown" });
+    const page = await unknown.read("errands");
+    expect(verdictOf(page)).toMatchObject({
+      judgement: "bad",
+      title: "改文件：不知道办没办成 2 次",
+    });
+    expect(shown(rowsUnder(page, "没办成，或不知道办没办成"))).toEqual([
+      ["改文件", "2 次", "不知道办没办成 2 次"],
+    ]);
+    const home = await unknown.read("home");
+    expect(blocksOf(home, "card")[0]?.rows.map((row) => row.title)).toContain(
+      "接应用办事：改文件不知道办没办成",
+    );
+
+    const both = world.scene();
+    both.action({ at: "2026-12-19T00:00:00.000Z", capability: FILE, state: "not_done" });
+    both.action({ at: "2026-12-19T01:00:00.000Z", capability: FILE, state: "unknown" });
+    expect(verdictOf(await both.read("errands"))).toMatchObject({
+      title: "改文件：没办成 1 次，不知道办没办成 1 次",
+    });
+
+    const once = world.scene();
+    once.action({ at: "2026-12-19T00:00:00.000Z", capability: FILE, state: "unknown" });
+    expect(verdictOf(await once.read("errands"))).toMatchObject({
+      judgement: "unsure",
+      title: "不知道办没办成 1 次，还看不出是不是老毛病",
+    });
+  });
+
   it("只有 1 次没办成，或 2 次隔了超过 7 天，都不标坏", async () => {
     for (const days of [["2026-12-19"], ["2026-12-01", "2026-12-09"]]) {
       const scene = world.scene();
@@ -354,7 +386,7 @@ describe("[ADR-0386] 后台的活", () => {
       kind: "verdict",
       judgement: "good",
       title: "这 7 天没有，这是正常的",
-      detail: "没有一步卡住被打断。上一次是 12-08 09:00",
+      detail: "没有一步卡住被打断，你的话也没有等太久。上一次是 12-08 09:00",
     });
     expect(shown(rowsUnder(page, "更早的"))).toEqual([
       ["以前的一件", null, "12-08 09:00 · 停掉了 · $0"],
@@ -585,6 +617,63 @@ describe("[ADR-0386] 每一轮", () => {
       judgement: "bad",
       detail: "目标 10 秒。一多半在排队和准备，花了不到 $0.01",
     });
+  });
+
+  it("[ADR-0395] 记下了几点真正开始的一轮，分清是在排队还是在准备", async () => {
+    const scene = world.scene();
+    const slow = { firstTextAfterSeconds: 200, lastsSeconds: 222 };
+    const report = scene.run({ at: "2026-12-20T00:00:00.000Z", text: "写月结报告" });
+    const waited = scene.run({
+      ...slow,
+      at: "2026-12-20T00:01:00.000Z",
+      startedAfterSeconds: 190,
+      waitedFor: report,
+    });
+    const atOnce = scene.run({ ...slow, at: "2026-12-20T00:10:00.000Z", startedAfterSeconds: 0 });
+    const detailOf = async (id: string) =>
+      (blocksOf(await scene.read("run", id), "verdict")[0] as { detail: string }).detail;
+    expect(await detailOf(waited)).toBe("目标 10 秒。一多半在排队，花了不到 $0.01");
+    expect(await detailOf(atOnce)).toBe("目标 10 秒。一多半在准备，花了不到 $0.01");
+  });
+
+  it("[ADR-0395] 标坏：你的话因为别的活等过了上限，写明几句、最久多久，点进去就是那几轮", async () => {
+    const scene = world.scene();
+    const at = "2026-12-20T00:00:00.000Z";
+    const report = scene.run({ at, text: "写月结报告" });
+    scene.run({ at, startedAfterSeconds: 8, waitedFor: report });
+    scene.run({ at, startedAfterSeconds: 60, waitedFor: report, source: "schedule" });
+    scene.run({ at, startedAfterSeconds: 60 });
+    expect(verdictOf(await scene.read("jobs"))).not.toMatchObject({ judgement: "bad" });
+    const mail = scene.run({
+      at,
+      text: "有什么新邮件",
+      startedAfterSeconds: 223,
+      waitedFor: report,
+    });
+    expect(verdictOf(await scene.read("jobs"))).toMatchObject({
+      judgement: "bad",
+      title: "你的话等别的活等太久：1 句",
+      detail: "最久等了 3.7 分钟，上限 8 秒",
+    });
+    const listed = rowsUnder(await scene.read("runs", "only:waited"), "等别的活等太久的 · 1 轮");
+    expect(listed.map((entry) => entry.open?.target)).toEqual([mail]);
+  });
+
+  it("[ADR-0395] 让到后台的活没做成，标成停在半路；做完的不标", async () => {
+    const scene = world.scene();
+    const at = "2026-12-20T00:00:00.000Z";
+    scene.setAside(scene.run({ at, text: "写月结报告" }));
+    expect(verdictOf(await scene.read("jobs"))).toMatchObject({
+      judgement: "good",
+      title: "1 件都结束了",
+    });
+    scene.setAside(scene.run({ at, text: "订机票", status: "failed" }));
+    expect(verdictOf(await scene.read("jobs"))).toMatchObject({
+      judgement: "bad",
+      title: "2 件里 1 件停在半路",
+      detail: "没做成",
+    });
+    expect(JSON.stringify(await scene.read("jobs"))).toContain("订机票");
   });
 });
 
@@ -905,5 +994,190 @@ describe("[ADR-0386] 手机上还没更新的包问旧页名", () => {
     expect([...new Set(SUCCESSORS.map(([screen]) => screen))].sort()).toEqual(
       [...RETIRED_DEVELOPER_SCREENS].sort(),
     );
+  });
+});
+
+describe("[ADR-0400] 有没有办到底", () => {
+  const LIVE = { endingsGoOn: true } as const;
+  const done = { kind: "done", succeeded: 3 } as const;
+  const fell = {
+    kind: "untried",
+    succeeded: 1,
+    failed: 2,
+    wentOn: 1,
+    firstGap: "untried",
+  } as const;
+  const homeIssues = async (scene: DeveloperScene) => {
+    const { blocks } = await scene.read("home");
+    const issues = blocks[1];
+    return issues?.kind === "card" ? issues.rows.map(({ title }) => title) : [];
+  };
+  const homeRow = async (scene: DeveloperScene) =>
+    rowsUnder(await scene.read("home"), "每一轮").find(({ title }) => title === "有没有办到底");
+
+  it("标坏：7 天里 2 件接着办过还是没成，上首页，点进去就是那两件", async () => {
+    const scene = world.scene(LIVE);
+    chats(scene, 22, { ending: done });
+    chats(scene, 3, { from: "2026-12-19T00:00:00.000Z", ending: { kind: "chat" } });
+    scene.run({ at: "2026-12-20T12:40:00.000Z", text: "把名单整理成表格", ending: fell });
+    scene.run({ at: "2026-12-21T01:12:00.000Z", text: "周六哪家牙医能约", ending: fell });
+    scene.run({ at: "2026-12-18T11:05:00.000Z", ending: { kind: "unchecked" } });
+    const page = await scene.read("endings");
+    expect(verdictOf(page)).toEqual({
+      kind: "verdict",
+      judgement: "bad",
+      title: "2 件没办到底就停了",
+      detail: "这 7 天 24 件，另有 1 件没核对",
+    });
+    expect(shown(rowsUnder(page, "怎么停下的"))).toEqual([
+      ["没办到底", "2 件", "四种都不是就停了"],
+      ["办成了", "22 件", null],
+      ["没核对", "1 件", "那会儿没核对成，不算好也不算坏"],
+    ]);
+    expect(shown(rowsUnder(page, "停下前发现没办到底，接着办"))).toEqual([
+      ["接着办过", "2 件", null],
+      ["后来办成了", "0 件", null],
+    ]);
+    expect(blocksOf(page, "text").map(({ body }) => body)).toEqual(["只是聊天的 3 轮不算。"]);
+    const listed = await scene.read("endings", "gap");
+    expect(listed.title).toBe("没办到底");
+    expect(shown(blocksOf(listed, "card")[0]?.rows ?? [])).toEqual([
+      ["周六哪家牙医能约", null, "12-21 10:12 · 差在：还有没试过的路就停了"],
+      ["把名单整理成表格", null, "12-20 21:40 · 差在：还有没试过的路就停了"],
+    ]);
+    expect(blocksOf(await scene.read("home"), "card")[0]?.rows).toContainEqual(
+      expect.objectContaining({
+        title: "有没有办到底",
+        value: "2 件没有",
+        valueTone: "red",
+        detail: "最近一件差在：还有没试过的路就停了",
+        open: { screen: "endings", target: null },
+      }),
+    );
+    expect(await homeRow(scene)).toMatchObject({ value: "2 件没有", valueTone: "red" });
+  });
+
+  it("只有 1 件，或 2 件隔了超过 7 天，要看一眼但不标坏；不满 20 件也照样提醒", async () => {
+    for (const days of [["2026-12-20"], ["2026-12-02", "2026-12-20"]]) {
+      const scene = world.scene(LIVE);
+      for (const day of days) scene.run({ at: `${day}T00:00:00.000Z`, ending: fell });
+      const page = await scene.read("endings", null, { from: "2026-11-25T00:00:00.000Z" });
+      expect(verdictOf(page)).toMatchObject({
+        judgement: "unsure",
+        title: `${days.length} 件没办到底就停了`,
+      });
+    }
+  });
+
+  it("不标坏：接着办以后都办成了，首页最上面不出现它", async () => {
+    const scene = world.scene(LIVE);
+    chats(scene, 18, { ending: done });
+    chats(scene, 2, {
+      from: "2026-12-21T00:00:00.000Z",
+      ending: { ...done, wentOn: 1, firstGap: "unproven" },
+    });
+    scene.run({ at: "2026-12-21T03:00:00.000Z", ending: { kind: "needs_owner", succeeded: 1 } });
+    scene.run({ at: "2026-12-21T04:00:00.000Z", ending: { kind: "waiting", waiting: 1 } });
+    scene.run({ at: "2026-12-21T05:00:00.000Z", ending: { kind: "cannot", failed: 1 } });
+    const page = await scene.read("endings");
+    expect(verdictOf(page)).toEqual({
+      kind: "verdict",
+      judgement: "good",
+      title: "每件都有着落",
+      detail: "这 7 天 23 件，接着办过 2 件，办成 2 件",
+    });
+    expect(shown(rowsUnder(page, "怎么停下的"))).toEqual([
+      ["办成了", "20 件", null],
+      ["差你一步", "1 件", "有卡或问题在等你"],
+      ["在等", "1 件", "挂着提醒或任务，会自己回来"],
+      ["办不到", "1 件", "说清了为什么"],
+    ]);
+    expect(await homeIssues(scene)).not.toContain("有没有办到底");
+    expect(await homeRow(scene)).toMatchObject({ value: "都有着落", valueTone: "ink" });
+    const nudged = await scene.read("endings", "on");
+    expect(nudged.title).toBe("接着办过的");
+    expect(blocksOf(nudged, "card")[0]?.rows).toHaveLength(2);
+  });
+
+  it("不满 20 件写还看不出来；模型没把握的单独一行，不算没办到底", async () => {
+    const scene = world.scene(LIVE);
+    chats(scene, 19, { ending: done });
+    scene.run({ at: "2026-12-21T03:00:00.000Z", ending: { kind: "untried", succeeded: 1 } });
+    const page = await scene.read("endings");
+    expect(verdictOf(page)).toEqual({
+      kind: "verdict",
+      judgement: "unsure",
+      title: "还看不出来：只有 19 件",
+      detail: "满 20 件才判好坏",
+    });
+    expect(shown(rowsUnder(page, "怎么停下的"))).toEqual([
+      ["办成了", "19 件", null],
+      ["拿不准", "1 件", "核对的模型没把握，没有催"],
+    ]);
+    expect(await homeIssues(scene)).not.toContain("有没有办到底");
+    expect(verdictOf(await world.scene(LIVE).read("endings"))).toMatchObject({
+      judgement: "unsure",
+      title: "还看不出来：这 7 天一件都没有",
+    });
+  });
+
+  it("还没打开时只记着看：会催的不标坏、不上首页", async () => {
+    const scene = world.scene();
+    chats(scene, 25, { ending: done });
+    chats(scene, 4, {
+      from: "2026-12-21T00:00:00.000Z",
+      text: "查机场怎么走",
+      ending: { kind: "promised", succeeded: 1, wouldGoOn: true },
+    });
+    const page = await scene.read("endings");
+    expect(verdictOf(page)).toEqual({
+      kind: "verdict",
+      judgement: "unsure",
+      title: "先记着看，还没开始催",
+      detail: "不用催的攒了 25 件，满 50 件、逐条看过才打开",
+    });
+    expect(rowsUnder(page, "怎么停下的")[0]).toMatchObject({
+      title: "会催的",
+      value: "4 件",
+      valueTone: "ink",
+      detail: "打开以后，这几件会接着办",
+    });
+    expect((await scene.read("endings", "gap")).title).toBe("会催的");
+    expect(await homeIssues(scene)).not.toContain("有没有办到底");
+    expect(await homeRow(scene)).toMatchObject({ value: "先记着看", valueTone: "ink" });
+  });
+
+  it("一轮都没核对过时，首页不放这一行；记下第一轮以后才放", async () => {
+    const scene = world.scene();
+    chats(scene, 3, {});
+    expect(await homeRow(scene)).toBeUndefined();
+    scene.run({ at: "2026-12-21T06:00:00.000Z", ending: { kind: "chat" } });
+    expect(await homeRow(scene)).toMatchObject({ value: "先记着看" });
+  });
+
+  it("一轮的最上面写怎么停的、凭什么、停下前发现了什么；只是聊天的不写", async () => {
+    const scene = world.scene(LIVE);
+    const nudged = scene.run({
+      at: "2026-12-21T06:03:00.000Z",
+      ending: { ...done, failed: 1, wentOn: 1, firstGap: "unproven" },
+    });
+    const short = scene.run({ at: "2026-12-21T07:00:00.000Z", ending: fell });
+    const talk = scene.run({ at: "2026-12-21T08:00:00.000Z", ending: { kind: "chat" } });
+    const page = await scene.read("run", nudged);
+    expect(verdictOf(page)).toEqual({
+      kind: "verdict",
+      judgement: "good",
+      title: "办成了",
+      detail: "4 步里成了 3 步",
+    });
+    expect(shown(rowsUnder(page, "停下前发现"))).toEqual([
+      ["交之前没打开看过", null, "接着办了一次"],
+    ]);
+    expect(verdictOf(await scene.read("run", short))).toMatchObject({
+      judgement: "bad",
+      title: "没办到底",
+      detail: "接着办过一次，还是没成",
+    });
+    expect((await scene.read("run", talk)).blocks[0]?.kind).toBe("text");
   });
 });

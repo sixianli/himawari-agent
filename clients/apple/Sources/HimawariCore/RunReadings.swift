@@ -1,10 +1,10 @@
 import Foundation
 
 public struct RunReadings {
-    private struct Line {
-        let records: [ExecutionRecord]?
-        let status: String
-        let line: ProcessLine?
+    private struct Read {
+        let records: [ExecutionRecord]
+        let steps: [ProcessStep]
+        let refusal: RunFailure.Refusal?
         let substitution: ModelSubstitution?
     }
 
@@ -13,30 +13,34 @@ public struct RunReadings {
         let conversations: [RecalledConversation]
     }
 
-    private var lines: [String: Line] = [:]
+    private var reads: [String: Read] = [:]
     private var recalled: [String: Recalled] = [:]
     public private(set) var worked = 0
 
     public init() {}
 
-    public mutating func line(of runId: String, records: [ExecutionRecord]?, status: String) -> ProcessLine? {
-        reading(of: runId, records: records, status: status).line
+    public mutating func steps(of runId: String, records: [ExecutionRecord]) -> [ProcessStep] {
+        read(runId, records: records).steps
     }
 
-    public mutating func substitution(of runId: String, records: [ExecutionRecord]?, status: String) -> ModelSubstitution? {
-        reading(of: runId, records: records, status: status).substitution
+    public mutating func refusal(of runId: String, records: [ExecutionRecord]) -> RunFailure.Refusal? {
+        read(runId, records: records).refusal
     }
 
-    private mutating func reading(of runId: String, records: [ExecutionRecord]?, status: String) -> Line {
-        if let held = lines[runId], held.status == status, held.records == records { return held }
+    public mutating func substitution(of runId: String, records: [ExecutionRecord]) -> ModelSubstitution? {
+        read(runId, records: records).substitution
+    }
+
+    private mutating func read(_ runId: String, records: [ExecutionRecord]) -> Read {
+        if let held = reads[runId], held.records == records { return held }
         worked += 1
-        let read = Line(
+        let read = Read(
             records: records,
-            status: status,
-            line: TranscriptLayout.line(records: records, runStatus: status),
-            substitution: ModelSubstitution.last(in: records ?? [])
+            steps: ProcessStep.all(in: records),
+            refusal: RunFailure.refusal(in: records),
+            substitution: ModelSubstitution.last(in: records)
         )
-        lines[runId] = read
+        reads[runId] = read
         return read
     }
 

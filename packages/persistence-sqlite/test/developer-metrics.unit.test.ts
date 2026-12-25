@@ -58,6 +58,16 @@ function seed(database: SqliteDatabase): void {
     approval("ap-denied", "o", "r-first", "denied");
     approval("ap-approved", "o", "r-first", "approved");
     approval("ap-other", "o2", "r-other", "denied");
+    const ending = (owner: string, runId: string, kind: string) =>
+      database
+        .prepare(
+          `INSERT INTO run_ending_observations (owner_id, agent_id, run_id, ending, confidence,
+             steps_succeeded, steps_failed, waiting, went_on, would_go_on, first_gap, recorded_at)
+           VALUES (?, ?, ?, ?, 900, 3, 1, 0, 1, 0, 'unproven', ?)`,
+        )
+        .run(owner, agentOf(owner), runId, kind, SINCE);
+    ending("o", "r-first", "done");
+    ending("o2", "r-other", "untried");
     const usage = (owner: string, runId: string, invocation: string, at: string) =>
       database
         .prepare(
@@ -244,6 +254,8 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           status: "completed",
           source: "user_message",
           firstTextAt: null,
+          startedAt: null,
+          waitedForOthers: false,
           toolCalls: 0,
           toolFailures: 0,
           stopped: false,
@@ -251,6 +263,15 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           failureCode: null,
           questionRef: "p",
           subthreadTitle: null,
+          ending: {
+            kind: "done",
+            stepsSucceeded: 3,
+            stepsFailed: 1,
+            waiting: 0,
+            wentOn: 1,
+            wouldGoOn: false,
+            firstGap: "unproven",
+          },
         },
         {
           id: "r-inbox",
@@ -259,6 +280,8 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           status: "failed",
           source: "schedule",
           firstTextAt: null,
+          startedAt: null,
+          waitedForOthers: false,
           toolCalls: 0,
           toolFailures: 0,
           stopped: false,
@@ -266,6 +289,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           failureCode: null,
           questionRef: "p",
           subthreadTitle: null,
+          ending: null,
         },
       ]);
       expect(facts.calls.map((call) => call.invocationId)).toEqual([
@@ -1445,6 +1469,104 @@ describe("machine load and feature use read for the developer server and feature
         },
       ]);
       expect(facts.usage.lastJobAt).toBe(inside);
+    } finally {
+      if (database.open) database.close();
+      await repository.close();
+    }
+  });
+
+  it("[ADR-0395] lists a round that made way with the background jobs, under the owner's words, and leaves out rounds that never did", async () => {
+    const { repository, database } = await openBare();
+    try {
+      const minute = (at: number) => `2026-12-03T00:${String(at).padStart(2, "0")}:00.000Z`;
+      const round = (id: string, status: string, from: number, to: number, setAside: boolean) => {
+        database
+          .prepare(
+            `INSERT INTO triggers (id, owner_id, agent_id, thread_id, idempotency_key, source_type,
+               source_id, payload_ref, source_proof_ref, occurred_at)
+             VALUES (?, 'o', 'a', 'main', ?, 'user_message', ?, 'p', 'proof', ?)`,
+          )
+          .run(`t-${id}`, `key-${id}`, `said-${id}`, minute(from));
+        database
+          .prepare(
+            `INSERT INTO runs (id, owner_id, agent_id, thread_id, session_id, trigger_id, revision,
+               status, created_at, updated_at)
+             VALUES (?, 'o', 'a', 'main', 'session', ?, 0, ?, ?, ?)`,
+          )
+          .run(id, `t-${id}`, status, minute(from), minute(to));
+        database
+          .prepare(
+            `INSERT INTO thread_messages (id, owner_id, agent_id, thread_id, revision, sequence, role,
+               content_ref, classification, committed_at, run_id)
+             VALUES (?, 'o', 'a', 'main', 0, ?, 'owner', ?, 'private', ?, NULL)`,
+          )
+          .run(`said-${id}`, from, `words-${id}`, minute(from));
+        if (setAside)
+          database
+            .prepare(
+              `INSERT INTO run_set_asides (run_id, owner_id, agent_id, thread_id, set_aside_at,
+                 reason, after_sequence)
+               VALUES (?, 'o', 'a', 'main', ?, 'owner_words', 1)`,
+            )
+            .run(id, minute(from));
+      };
+      round("slow-report", "completed", 1, 11, true);
+      round("quick-mail", "completed", 2, 3, false);
+      round("asks-first", "awaiting_approval", 4, 5, true);
+      round("broke", "failed", 6, 7, true);
+      round("broke-again", "completed", 8, 9, false);
+      database
+        .prepare(
+          `INSERT INTO run_starts (run_id, owner_id, agent_id, waited_for_run_id, started_at)
+           VALUES ('quick-mail', 'o', 'a', 'slow-report', '2026-12-03T00:02:03.000Z')`,
+        )
+        .run();
+      const metrics = repository.developerMetrics();
+      const usage = async () =>
+        (
+          await metrics.readFacts({
+            ownerId: "o",
+            agentId: "a",
+            since: SINCE,
+            until: UNTIL,
+            spendSince: MONTH,
+            actionsSince: SINCE,
+          })
+        ).usage;
+      const first = await usage();
+      expect(
+        first.jobs.map((job) => [
+          job.lastRunId,
+          job.briefRef,
+          job.status,
+          job.waitingApproval,
+          job.workedMs,
+        ]),
+      ).toEqual([
+        ["slow-report", "words-slow-report", "returned", false, 600_000],
+        ["asks-first", "words-asks-first", "open", true, 60_000],
+        ["broke", "words-broke", "failed", false, 60_000],
+      ]);
+      expect(first.lastJobAt).toBe(minute(6));
+      database
+        .prepare(
+          `INSERT INTO run_retries (run_id, owner_id, agent_id, retry_of_run_id, message_id)
+           VALUES ('broke-again', 'o', 'a', 'broke', 'said-broke')`,
+        )
+        .run();
+      expect((await usage()).jobs.map((job) => job.lastRunId)).toEqual([
+        "slow-report",
+        "asks-first",
+      ]);
+      expect(
+        await metrics.readRun({ ownerId: "o", agentId: "a", runId: "quick-mail" }),
+      ).toMatchObject({
+        startedAt: "2026-12-03T00:02:03.000Z",
+        waitedFor: { runId: "slow-report", wordsRef: "words-slow-report" },
+      });
+      expect(
+        await metrics.readRun({ ownerId: "o", agentId: "a", runId: "slow-report" }),
+      ).toMatchObject({ startedAt: null, waitedFor: null });
     } finally {
       if (database.open) database.close();
       await repository.close();

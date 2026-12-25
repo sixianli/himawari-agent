@@ -1,9 +1,11 @@
 // biome-ignore-all lint/complexity/useLiteralKeys: provider metadata is parsed as an untrusted record
 import type {
+  Api,
   AssistantMessage,
   AssistantMessageEvent,
   Context,
   FetchFunction,
+  Model,
 } from "@earendil-works/pi-ai";
 import {
   type ClockPort,
@@ -21,8 +23,13 @@ import {
 } from "@himawari-agent/application/runtime-port";
 import { observeCacheFields } from "./cache-usage-observation.js";
 import { backgroundModelContext } from "./egress-context.js";
+import { leastThinkingLevel } from "./model-presentation.js";
 import type { ModelResponse, PiModelBindingPort } from "./pi-runtime-adapter.js";
-import { readProviderResponse } from "./provider-response-observation.js";
+import {
+  answeredPricing,
+  readProviderResponse,
+  servedModelFromHeaders,
+} from "./provider-response-observation.js";
 
 export interface PiModelPayloadBoundary {
   readText(payloadRef: string): Promise<string>;
@@ -132,13 +139,35 @@ export interface PiModelTransportObservation {
   readonly costMicros: number;
 }
 
-export function thinkingOff(api: string): Record<string, unknown> {
-  if (api === "anthropic-messages") return { thinkingEnabled: false };
+const THINKING_TOKENS = 4_096;
+
+export function leastThinking(model: Model<Api>): Record<string, unknown> {
+  if (model.api === "anthropic-messages") {
+    const least = leastThinkingLevel(model);
+    return least === "off"
+      ? { thinkingEnabled: false }
+      : {
+          thinkingEnabled: true,
+          effort: model.thinkingLevelMap?.[least] ?? (least === "minimal" ? "low" : least),
+        };
+  }
   return {
     onPayload: (payload: unknown) => ({
       ...(payload as Record<string, unknown>),
       reasoning_effort: "none",
     }),
+  };
+}
+
+export function leastThinkingWithin(
+  model: Model<Api>,
+  answerTokens: number,
+): Record<string, unknown> & { readonly maxTokens: number } {
+  const least = leastThinking(model);
+  const thinks = least["thinkingEnabled"] === true;
+  return {
+    ...least,
+    maxTokens: Math.min(answerTokens + (thinks ? THINKING_TOKENS : 0), model.maxTokens),
   };
 }
 
@@ -364,6 +393,7 @@ export class PiModelTransport {
     const exchange = this.#egress.exchange(await this.#egressContextFor(request));
     const redactingFetch = exchange.wrapFetch(this.#fetch);
     const upstreamHeaders: Record<string, string> = {};
+    let answeredBy: string | undefined;
     let rejectionDetail = "";
     const logRequestRejected = (code: string) =>
       console.error(
@@ -389,6 +419,7 @@ export class PiModelTransport {
       }
       responseStatus = response.status;
       if (response.ok) responseAccepted = true;
+      answeredBy = response.ok ? servedModelFromHeaders(response.headers) : undefined;
       const observed = await readProviderResponse(fetchInput, response);
       rejectionDetail = observed.detail;
       for (const name of ["x-magpie-model", "x-magpie-provider"]) {
@@ -434,7 +465,7 @@ export class PiModelTransport {
         apiKey: secret,
         fetch: cacheFields.fetch,
         sessionId: request.runId,
-        ...(this.#disableThinking ? thinkingOff(binding.model.api) : {}),
+        ...(this.#disableThinking ? leastThinking(binding.model) : {}),
         maxTokens: Math.min(this.#maxOutputTokens, binding.model.maxTokens),
         maxRetries: 0,
         timeoutMs: this.#requestTimeoutMs,
@@ -580,7 +611,8 @@ export class PiModelTransport {
     }
 
     const usage = terminalMessage.usage;
-    const costMicros = pricedCostMicros(usage, binding.admissionCost?.pricing);
+    const pricing = answeredPricing(binding, answeredBy);
+    const costMicros = pricedCostMicros(usage, pricing ?? binding.admissionCost?.pricing);
     if (costMicros === undefined) {
       yield failed(request, "MODEL_PRICING_UNAVAILABLE", false, Date.now() - startedAt, now());
       return;
@@ -610,6 +642,7 @@ export class PiModelTransport {
       cacheReadTokens: usage.cacheRead,
       cacheWriteTokens: usage.cacheWrite,
       cacheReported: await cacheFields.reported(),
+      ...(pricing === null ? {} : { answeredPricing: pricing }),
       costMicros,
       latencyMs: Date.now() - startedAt,
       providerObservation,

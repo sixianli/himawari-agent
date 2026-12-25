@@ -53,17 +53,21 @@ import type {
   ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
+  ModelJobEventStorePort,
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
+  OwedStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerSkillStorePort,
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
+  PhoneCallStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
   ProductStateRepositoryPort,
@@ -97,6 +101,7 @@ import type {
   ThreadRepositoryPort,
   ThreadSearchProjectionSourcePort,
   TraceStorePort,
+  TrialStorePort,
   VaultStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
@@ -715,16 +720,32 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.mainThreadReviews();
   }
 
+  ownerSkills(): OwnerSkillStorePort {
+    return this.durable.ownerSkills();
+  }
+
   mailAllowance(): MailAllowanceStorePort {
     return this.durable.mailAllowance();
+  }
+
+  phoneCalls(): PhoneCallStorePort {
+    return this.durable.phoneCalls();
   }
 
   ownMailbox(): OwnMailboxStorePort {
     return this.durable.ownMailbox();
   }
 
+  trials(): TrialStorePort {
+    return this.durable.trials();
+  }
+
   missedRecords(): MissedRecordStorePort {
     return this.durable.missedRecords();
+  }
+
+  owed(): OwedStorePort {
+    return this.durable.owed();
   }
 
   inbox(): InboxStorePort {
@@ -869,6 +890,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerTimeZones(): OwnerTimeZoneStorePort {
     return this.durable.ownerTimeZones();
+  }
+
+  modelJobEvents(): ModelJobEventStorePort {
+    return this.durable.modelJobEvents();
   }
 
   modelAvailability(): ModelAvailabilityStorePort {

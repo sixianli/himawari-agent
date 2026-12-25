@@ -62,7 +62,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 
 - 配置里没有 `budgets` 段，出现就以 `UNKNOWN_FIELD` 拒绝启动；准入不因费用拒绝任何调用。
 - 预算账本（`model_budget_accounts`、`model_budget_allocations` 和调用身份）照旧记每次调用的预估、实际花费和 `reserved → started → settled | unknown | released` 状态，用作用量统计和防重复发送的门禁。
-- Magpie 不返回账单字段，所以按配置里的单价乘以 token 数记账，没有单价就拒绝；单价按保守的公开价格写，套餐内的实际花费是 0。
+- Magpie 不返回账单字段，所以自己用单价乘以 token 数记账。单价取实际回答的那个型号的：型号看响应头 `x-magpie-model`，价格看 Magpie 的模型目录；选的是路由组也一样，和 [OpenRouter 的做法](https://openrouter.ai/docs/guides/routing/model-fallbacks)相同。响应头没说是谁答的，或目录里没有这个型号，才按所选模型的配置价记，后一种另写一条诊断 `model-price.answer_not_listed`；连配置价也没有就拒绝。结算后，调用身份里的单价就是这次用的单价。套餐内的实际花费是 0。
 - 对话模型返回 402（额度用完）时记为 `PI_MODEL_QUOTA_EXCEEDED`，网页说明是额度用完、不是网络问题。
 
 <a id="unknown"></a>

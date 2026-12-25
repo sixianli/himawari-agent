@@ -6,13 +6,13 @@ approved_version: "5408d357b280"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrDAMumWNaQSV9k2b4SwweYg"
 approved_at: "2026-12-23T07:39:11Z"
 approved_choice: "同意，照原型改"
-implementation: in_progress
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0327-a-developer-entry-in-the-apps-for-the-operator.md"
 date: "2026-12-22"
 covers: "apps/agent-service/src/developer-screens/home.ts, apps/agent-service/src/developer-screens/money.ts, apps/agent-service/src/developer-screens/proactive.ts, apps/agent-service/src/developer-screens/errands.ts, apps/agent-service/src/developer-screens/jobs.ts, apps/agent-service/src/developer-screens/judge.ts, apps/agent-service/src/developer-screens/run.ts, packages/gateway-contracts/src/developer-screens.ts, packages/persistence-sqlite/src/sqlite-developer-metrics-operations.ts"
-verified_at: "aa96d6e6"
+verified_at: "880d75be"
 ---
 
 # ADR 0386：开发者页一页只帮你做一个决定，第一句先说好坏
@@ -170,7 +170,7 @@ verified_at: "aa96d6e6"
 
 ## 实现对照
 
-服务器和 App 一起合（[PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)）；上线并在生产上读回后，本文状态改成已完成。
+服务器和 App 一起合（[PR 1606](https://github.com/sixianli/himawari-agent/pull/1606)），2026-12-24 20:26（日本时间）上线；验收时看到的几处小毛病由 [PR 1784](https://github.com/sixianli/himawari-agent/pull/1784) 修好，2026-12-25 08:04 上线并在生产上读回，见本节末尾。
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
@@ -190,7 +190,7 @@ verified_at: "aa96d6e6"
 | 14 | 已做 | `clients/apple/Tests/HimawariManageTests/DeveloperStoreTests.swift`「testTheRangeButtonNamesTheRangeThePageReallyCovers」 | |
 | 15 | 已做 | `packages/platform-node/test/developer-judgement-configuration.unit.test.ts`「[ADR-0386] reads the developer page thresholds from the run policy and fills the ones left out」 | |
 | 16 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「点得动的每一行打开都有东西，看不见内部代号」 | |
-| 17 | 没做 | 上线前的核对已做（见下面）；还差上线后在生产页面上读回一次，由 [PR 1606](https://github.com/sixianli/himawari-agent/pull/1606) 的线程做 | 2027-01-05 |
+| 17 | 已做 | `test/integration/developer-pages-readback.test.ts`「用正在服务的版本把开发者每一页打开一遍，说出耗时和结论，不带主人的内容」；上线前后的核对见下面 | |
 
 决定 15 里“有一轮因为时间太长被掐断”，页面写成“一步卡住被打断”：[ADR 0369](0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md) 决定 5 上线后，一轮不再因为总时间长被停，同一个错误码只在某一步超过时限、又没有任何动静时才出现。标坏的条件没变。
 
@@ -201,6 +201,13 @@ verified_at: "aa96d6e6"
 - 12 月 15 日到 21 日，“主动”页看了 74 件、开口 13 次，自己回顾 6 次没有开口。不是 75 件：12 月 17 日有一个定时任务在后台子对话里自己跑，方案把它那一轮和结果交回主对话的那一轮各数了一次，页面只数主对话看的那一次。
 - 同样这 7 天，“接应用办事”页办成 17 件、当面问过 3 次、撤回没撤成 2 次。23 日的核对把 21 件、5 次也写成这 7 天的，写错了：那是[前面查到的事实](#premises)第 8 条里 12 月 4 日到 21 日的数。
 - 12 月 4 日到 21 日，页面办成 25 件、当面问过 5 次、撤回没撤成 2 次。比前面的 21 件多 4 件，是它定的跟进和周期任务，那里没数，页面按决定 3 算作办事，和建提醒一样。这 4 件的工具后来改过名字，页面合入时找不到旧名字，写成了“接着的应用里的事”；重算时发现，已改成认得旧名字（`apps/agent-service/test/developer-pages.unit.test.ts`「改过名字的工具留下的旧记录，和改名后的算同一类事，不说成接着的应用」）。
+
+上线后又核对了两次：
+
+- 2026-12-24 用 `developer-facts`（[运行 51577459335](https://github.com/sixianli/himawari-agent/actions/runs/51577459335)）重算 12 月 18 日到 24 日：看了 90 件、开口 13 次、办成 21 件、当面问过 7 次、同意 6 次、撤回没撤成 2 次，和原始记录对得上。这次发现用浏览器有 2 次结果说不准，页面写成了“没办成”，已改成“不知道办没办成”。失败的原因不在这份原始记录里，没有核对。
+- 2026-12-25 用运维命令 `developer-pages`（[运行 51684046765](https://github.com/sixianli/himawari-agent/actions/runs/51684046765)）把正在服务的版本在生产数据上只读打开一遍：打开了 30 种页，没有一页报错，最慢 0.6 秒。另有两种（一次卡住、一次没读到缓存的调用）当时没有能点进去的记录，没打开过。
+
+决定 15 里等 ADR 0395 上线后再加的那条（你的话因为别的活多等了 8 秒以上）已经加上，证明是 `apps/agent-service/test/developer-pages.unit.test.ts`「[ADR-0395] 标坏：你的话因为别的活等过了上限，写明几句、最久多久，点进去就是那几轮」。
 
 <a id="options"></a>
 

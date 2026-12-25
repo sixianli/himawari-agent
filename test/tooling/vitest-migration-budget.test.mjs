@@ -78,6 +78,22 @@ it.each([1, 2, 3, 4, 5, 6])("case %i copies the migrated database", async () => 
 });
 `;
 
+const casesThatMigrateFromEmpty = `
+import path from "node:path";
+import { it } from "vitest";
+import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from ${literal("packages/persistence-sqlite/src/index.ts")};
+
+const migrate = async (name, count) => {
+  const database = openQualifiedDatabase(path.join(process.cwd(), \`\${name}.sqlite\`));
+  applyMigrations(database, (await loadBundledMigrations()).slice(0, count));
+  database.close();
+};
+
+it("runs every migration under the default limit", () => migrate("default"));
+it("runs every migration with room to spare", () => migrate("roomy"), 60_000);
+it("runs a few migrations under the default limit", () => migrate("few", 20));
+`;
+
 function runSuite(files) {
   const root = mkdtempSync(path.join(tmpdir(), "vitest-migration-budget-"));
   directories.push(root);
@@ -115,7 +131,12 @@ function runSuite(files) {
     suites: Object.fromEntries(
       testResults.map(({ name, status, message, assertionResults }) => [
         path.basename(name),
-        { status, message, cases: assertionResults.map((entry) => entry.status) },
+        {
+          status,
+          message,
+          cases: assertionResults.map((entry) => entry.status),
+          failures: assertionResults.flatMap((entry) => entry.failureMessages),
+        },
       ]),
     ),
   };
@@ -139,6 +160,15 @@ describe("[I-261216-2qxj] a test file may not migrate an empty database in every
     expect(suites["copied.test.mjs"].cases).toHaveLength(6);
     expect(suites["template.test.mjs"].status).toBe("passed");
     expect(suites["template.test.mjs"].cases).toHaveLength(migrationHistoriesPerTestFile + 1);
+  }, 60_000);
+
+  it("fails a case that runs the whole history under the 5 second limit even when this machine was fast enough", () => {
+    const { suites } = runSuite({ "limits.test.mjs": casesThatMigrateFromEmpty });
+    const { cases, failures } = suites["limits.test.mjs"];
+    expect(cases).toEqual(["failed", "passed", "passed"]);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain("TEST_MIGRATION_CASE_LIMIT");
+    expect(failures[0]).toContain("runs every migration under the default limit");
   }, 60_000);
 
   it("counts migrations in every project whose tests keep the 5 second limit", () => {
