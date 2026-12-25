@@ -7,12 +7,31 @@ final class SkillShelf {
     private(set) var details: [String: OwnerSkillDetail]
     let diffs: [OwnerSkillDiff]
     let trials: [OwnerSkillTrialWork]
+    private(set) var preview: SkillImportPreview?
 
-    init(skills: [OwnerSkill], details: [OwnerSkillDetail] = [], diffs: [OwnerSkillDiff] = [], trials: [OwnerSkillTrialWork] = []) {
+    init(skills: [OwnerSkill], details: [OwnerSkillDetail] = [], diffs: [OwnerSkillDiff] = [], trials: [OwnerSkillTrialWork] = [], preview: SkillImportPreview? = nil) {
         self.skills = skills
         self.details = Dictionary(uniqueKeysWithValues: details.map { ($0.name, $0) })
         self.diffs = diffs
         self.trials = trials
+        self.preview = preview
+    }
+
+    func install() {
+        guard let package = preview?.package else { return }
+        let connections = package.connections
+        let owned = OwnerSkillPackage(name: package.name, title: package.title, version: package.version, skills: package.skills.map(\.name), connections: connections)
+        for skill in package.skills where skill.state != .same {
+            skills.removeAll { $0.name == skill.name }
+            skills.append(OwnerSkill(name: skill.name, title: skill.title, description: skill.description, origin: .owner, version: 1))
+            details[skill.name] = OwnerSkillDetail(name: skill.name, hasBundled: false, quotes: [], reads: 0, lastReadAt: nil, files: skill.files, versions: [], trial: OwnerSkillTrial(state: .running, checks: []), package: package.format == .skill ? nil : owned)
+        }
+    }
+
+    func changePackage(_ name: String, enabled: Bool) {
+        for index in skills.indices where details[skills[index].name]?.package?.name == name {
+            skills[index].enabled = enabled
+        }
     }
 
     func change(_ name: String, _ action: OwnerSkill.Action, version: Int?) {
@@ -47,6 +66,8 @@ final class SkillShelf {
 extension SkillShelf {
     static let expenseName = "expense-report"
     static let documentsName = "documents"
+    static let packageName = "meetings"
+    static let notesName = "meeting-notes"
     private static let dates = "日期用收据上的"
     private static let totals = "分类各有小计"
     private static let complete = "每张收据都在"
@@ -104,8 +125,27 @@ extension SkillShelf {
                     trialTask("把 12 月出差的 4 张收据整理成报销表", dates: .failed),
                     trialTask("换一份：把 11 月的 5 张收据整理成报销表", dates: .passed),
                 ]),
-            ]
+            ],
+            preview: SkillImportPreview(digest: "demo", problem: nil, package: .init(
+                format: .agentPlugins,
+                name: packageName,
+                title: "开会",
+                version: "1.0.0",
+                skills: [
+                    .init(name: notesName, title: "写会议纪要", description: "整理会议记录时用", state: .new, replaces: nil, files: [.init(path: OwnerSkillDetail.File.bodyPath, text: "先写结论，再写谁要做什么、哪天之前。没定下来的单独列。", sizeBytes: 78)]),
+                    .init(name: "follow-ups", title: "追待办", description: "会后列出谁要做什么时用", state: .new, replaces: nil, files: [.init(path: OwnerSkillDetail.File.bodyPath, text: "每件事写人、事、日期三样，缺哪样就问。", sizeBytes: 57)]),
+                ],
+                connections: [.init(name: "日历", url: "https://calendar.example/mcp")],
+                leftOut: [.init(kind: .automaticCommand, count: 1)]
+            ))
         )
+    }
+
+    static func demoInstalled() -> SkillShelf {
+        let shelf = demo()
+        shelf.install()
+        shelf.preview = nil
+        return shelf
     }
 
     private static func trialTask(_ objective: String, dates outcome: OwnerSkillTrialWork.Outcome) -> OwnerSkillTrialWork.Task {

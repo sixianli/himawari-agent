@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, request } from "node:http";
-import { type AddressInfo, createServer as createPlainServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +11,7 @@ import {
   PROJECT_LINE_HEADER,
   PROJECT_RELAY_HOST,
 } from "../src/user-computer/project-line.ts";
+import { ownPort } from "./own-port.ts";
 
 const MIB = 1024 * 1024;
 const LINE = { ownerId: "owner-1", project: "shop", line: "one" };
@@ -25,14 +25,6 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function freePort() {
-  const server = createPlainServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
-
 async function program(file: string, script: string) {
   await writeFile(file, `#!/bin/sh\n${script}\n`);
   await chmod(file, 0o755);
@@ -44,7 +36,7 @@ async function restartedHost(extra: Readonly<Record<string, string>> = {}) {
   const state = await mkdtemp(path.join(tmpdir(), "project-host-"));
   cleanups.push(() => rm(state, { recursive: true, force: true }));
   const key = projectLineKey(computerOwnerKey(LINE.ownerId), LINE.project, LINE.line);
-  const proxyPort = await freePort();
+  const proxyPort = await ownPort();
   const relaySocket = path.join(state, "models.sock");
   const socketPath = path.join(state, "socket", "computers.sock");
   const image = { reference: null, digest: `sha256:${"b".repeat(64)}` };

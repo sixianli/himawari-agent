@@ -89,6 +89,11 @@ public final class BrowserLiveModel {
         url.flatMap { URL(string: $0)?.host }
     }
 
+    public var ownAddress: URL? {
+        let shown = sight?.phase == .shown ? url ?? sight?.url : sight?.url ?? url
+        return shown.flatMap { URL(string: $0) }.flatMap { PhonePage.opens($0) ? $0 : nil }
+    }
+
     public func himawariStands(aside standing: BrowserLiveStanding) -> Bool {
         mode == .takeover && (opening.takeOver || sight?.himawariWaits == true || standing.isUnderWay)
     }

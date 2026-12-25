@@ -418,6 +418,7 @@ export interface BrowserConfiguration {
   readonly slowAfterMs: number;
   readonly reopenAfterMs: number;
   readonly giveUpAfterMs: number;
+  readonly refusalKeepHours: number;
   readonly handOver: BrowserHandOverConfiguration;
 }
 
@@ -477,7 +478,18 @@ export interface SkillsConfiguration {
   readonly maximumFiles: number;
   readonly maximumBytes: number;
   readonly trials?: SkillTrialsConfiguration;
+  readonly import?: SkillImportConfiguration;
 }
+
+export interface SkillImportConfiguration {
+  readonly maximumFiles: number;
+  readonly maximumBytes: number;
+}
+
+export const SKILL_IMPORT_CONFIGURATION_DEFAULTS: SkillImportConfiguration = Object.freeze({
+  maximumFiles: 400,
+  maximumBytes: 8 * 1024 * 1024,
+});
 
 export interface SkillTrialsConfiguration {
   readonly attemptMicros: number;

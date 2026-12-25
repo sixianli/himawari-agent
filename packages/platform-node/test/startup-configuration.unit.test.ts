@@ -1119,7 +1119,17 @@ it("[ADR-0368] reads the skill limits from the run policy and rejects a partial 
     ...skills,
     trials,
   });
+  const incoming = { maximumFiles: 20, maximumBytes: 65_536 };
+  raw["runPolicy"] = { ...policy, skills: { ...skills, import: incoming } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual({
+    ...skills,
+    import: incoming,
+  });
   for (const rejected of [
+    { ...skills, import: { maximumFiles: 20 } },
+    { ...skills, import: { ...incoming, maximumFiles: 0 } },
+    { ...skills, import: { ...incoming, maximumBytes: 1023 } },
+    { ...skills, import: { ...incoming, extra: 1 } },
     { ...skills, trials: { ...trials, dailyMicros: 499_999 } },
     { ...skills, trials: { attemptMicros: 1 } },
     { ...skills, trials: { ...trials, askForDays: 0 } },
@@ -1561,6 +1571,7 @@ describe("每人一台电脑的配置", () => {
       slowAfterMs: 8_000,
       reopenAfterMs: 20_000,
       giveUpAfterMs: 30_000,
+      refusalKeepHours: 6,
       handOver: { controlSeconds: 600, warnSeconds: 60 },
     };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
@@ -1589,6 +1600,7 @@ describe("每人一台电脑的配置", () => {
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 600, warnSeconds: 60 },
         extra: 1,
       },
@@ -1603,6 +1615,7 @@ describe("每人一台电脑的配置", () => {
         responseReserveMs: 0,
         stepImageQuality: 101,
         publicKeepDays: 30,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
@@ -1619,6 +1632,7 @@ describe("每人一台电脑的配置", () => {
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
@@ -1636,6 +1650,7 @@ describe("每人一台电脑的配置", () => {
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
@@ -1651,6 +1666,7 @@ describe("每人一台电脑的配置", () => {
         responseReserveMs: 0,
         stepImageQuality: 50,
         publicKeepDays: 30,
+        refusalKeepHours: 6,
         handOver: { controlSeconds: 60, warnSeconds: 60 },
       },
     ],

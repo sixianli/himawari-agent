@@ -2,6 +2,8 @@ const REFUSED_STATUSES = new Set([403, 429, 451]);
 const CHALLENGE_HEADER = "cf-mitigated";
 const BLANK_URL = "about:blank";
 const SAME_PAGE_MOVES = new Set(["sameDocument", "historySameDocument"]);
+const NO_PICTURE = new Set(["idle", "opening", "unanswered", "failed"]);
+export const REFUSED_LATELY = "lately";
 const NOT_DRAWN = Number.POSITIVE_INFINITY;
 const HALF_A_FRAME_MS = 8;
 const UNSEEN = {
@@ -54,6 +56,7 @@ export class Sight {
   #changed;
   #drawable;
   #opening = null;
+  #asked = null;
   #over = null;
   #asking = false;
   #slowMs = null;
@@ -154,7 +157,7 @@ export class Sight {
     this.#asking = false;
     this.#lastStatus = null;
     const doc = this.#view()?.doc ?? UNSEEN;
-    this.#opening = { site: siteName(url), at: Date.now(), attempt: 1, left: doc.loader };
+    this.#opening = { site: siteName(url), url, at: Date.now(), attempt: 1, left: doc.loader };
     this.look();
   }
 
@@ -164,17 +167,18 @@ export class Sight {
   }
 
   opened() {
+    if (this.#opening) this.#asked = { url: this.#opening.url, loader: this.document };
     this.#opening = null;
     this.look();
   }
 
   giveUp(phase, why) {
     if (!this.#opening) return;
-    const { site, at, attempt } = this.#opening;
-    const loader = this.#view()?.doc.loader ?? null;
+    const { site, url, at, attempt } = this.#opening;
+    const loader = this.document;
     this.#opening = null;
     const ended = phase === "failed" ? this.#notOpened(why) : { phase, ...(why ? { why } : {}) };
-    this.#over = { ...ended, site, attempt, ms: Date.now() - at, loader };
+    this.#over = { ...ended, site, url, attempt, ms: Date.now() - at, loader };
     this.look();
   }
 
@@ -201,7 +205,17 @@ export class Sight {
   }
 
   get picture() {
-    return !["idle", "opening", "unanswered", "failed"].includes(this.#facts().phase);
+    const { phase, why } = this.#facts();
+    return !NO_PICTURE.has(phase) && why !== REFUSED_LATELY;
+  }
+
+  get address() {
+    const { phase, url } = this.#facts();
+    if (url) return url;
+    const asked = this.#opening ?? (this.#asked?.loader === this.document ? this.#asked : null);
+    if (phase === "refused" && asked) return asked.url;
+    const at = this.#currentPage()?.url() ?? BLANK_URL;
+    return at === BLANK_URL ? null : at;
   }
 
   get document() {
@@ -232,7 +246,7 @@ export class Sight {
   }
 
   report() {
-    const { at, quiet: _quiet, loading, ...facts } = this.#facts();
+    const { at, quiet: _quiet, url: _url, loading, ...facts } = this.#facts();
     const now = Date.now();
     return {
       ...facts,
@@ -301,15 +315,16 @@ export class Sight {
       return over;
     }
     if (this.#opening && !(visible && doc.loader !== this.#opening.left)) {
-      const { site, at, attempt } = this.#opening;
-      return { phase: "opening", site, at, attempt };
+      const { site, url, at, attempt } = this.#opening;
+      return { phase: "opening", site, url, at, attempt };
     }
     if (!view) return { phase: "idle" };
     const next = view.next ? { site: siteName(view.next.url), at: view.next.at } : null;
     if (!visible) {
       if (doc.url === BLANK_URL && !next) return { phase: "idle" };
-      const site = next?.site ?? siteName(doc.url);
-      return { phase: "opening", site, at: next?.at ?? view.since, attempt: 1, quiet: true };
+      const url = view.next?.url ?? doc.url;
+      const site = siteName(url);
+      return { phase: "opening", site, url, at: next?.at ?? view.since, attempt: 1, quiet: true };
     }
     const site = siteName(doc.url);
     if (doc.unreachable) return { ...this.#notOpened("other"), site };

@@ -352,7 +352,7 @@ export const ACTION_UNDO_WORDING: ReadonlyMap<string, ActionUndoWording> = new M
   [
     OWED_RECORD_CAPABILITY_REF,
     wording(
-      { zh: "不记这件欠着的事", en: "Don't keep this as owed", ja: "この件を記録しない" },
+      { zh: "不用记着了", en: "No need to keep this", ja: "もう記録しなくていい" },
       {
         zh: "已不再记着这件事",
         en: "No longer kept as owed",

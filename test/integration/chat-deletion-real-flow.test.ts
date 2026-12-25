@@ -1,11 +1,16 @@
 import { rm } from "node:fs/promises";
 import { DurableMemoryService, ThreadCommandService } from "@himawari-agent/application";
 import { HybridMemoryProvider } from "@himawari-agent/memory-engine";
+import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import { ProductionChatDeletion } from "../../apps/agent-service/src/production-chat-deletion.ts";
 import { encodeSkillFiles, skillDigest } from "../../apps/agent-service/src/skill-package.ts";
 import { readSkillTrialPlan } from "../../apps/agent-service/src/skill-trial-plan.ts";
-import { PLAN, SKILL, skillTrialBench } from "./skill-trial-bench.fixture.ts";
+import {
+  SKILL_PLANNING_KIND,
+  SKILL_TRIAL_PLAN_CAPABILITY_REF,
+} from "../../apps/agent-service/src/skill-trial-planner.ts";
+import { PLAN, type Play, SKILL, skillTrialBench } from "./skill-trial-bench.fixture.ts";
 import { player } from "./skill-trial-play.fixture.ts";
 
 const directories: string[] = [];
@@ -38,7 +43,13 @@ const TRIAL_TABLES = [
 ] as const;
 
 async function deletingBench() {
-  const f = await skillTrialBench({ play: player({}), directories, closers });
+  const play = player({});
+  const planning: Play = async (turn) => {
+    if (turn.report.kind !== SKILL_PLANNING_KIND) return play(turn);
+    await turn.use(SKILL_TRIAL_PLAN_CAPABILITY_REF, { trial: PLAN });
+    return "出好了";
+  };
+  const f = await skillTrialBench({ play: planning, directories, closers });
   const { repository, clock, payloads, protector, skillTrials } = f;
   const scope = f.book.scope as { readonly ownerId: never; readonly agentId: never };
   const letGo: string[][] = [];
@@ -319,6 +330,35 @@ describe("[ADR-0375] 真的发一句话、真的跑一轮，再删掉", () => {
     expect(f.failures).toEqual([]);
     await f.deletion.restore("running");
     expect(await f.stateOf(trial.id)).toBe("stopped");
+  });
+
+  it("装来的同名技能重做了被删的题：它的试跑连同出题那一轮一起删，装好的技能留着", async () => {
+    const f = await deletingBench();
+    const trial = await f.propose();
+    await f.settled(trial.id);
+    const archive = zipSync({
+      [`skills/${SKILL}/SKILL.md`]: strToU8(
+        `---\nname: ${SKILL}\ndescription: 要做报销表时用\n---\n\n日期要写成 2026/12/22。最后要有合计。\n`,
+      ),
+    });
+    const { digest } = await f.imports.preview(archive);
+    f.setNow("2026-12-22T00:01:00.000Z");
+    await f.imports.install({ archive, digest, key: "tap" });
+    await f.playUntil(
+      async () => f.query("SELECT id FROM skill_trials WHERE state = 'running'").length === 0,
+    );
+    await f.drafted();
+    expect(f.count("skill_trials")).toBe(2);
+    const planned = () => f.query("SELECT 1 FROM trials WHERE kind = ?", SKILL_PLANNING_KIND);
+    expect(planned()).toHaveLength(1);
+
+    await f.remove("first", trial.runId);
+    expect(planned()).toEqual([]);
+    for (const table of ["skill_trials", "skill_trial_grades", "trials", "subthreads"] as const)
+      expect([table, f.count(table)]).toEqual([table, 0]);
+    expect(f.query("SELECT id FROM threads WHERE id LIKE 'thread:trial%'")).toEqual([]);
+    expect(await f.book.find(SKILL)).toMatchObject({ version: 2, enabled: true });
+    expect(f.failures).toEqual([]);
   });
 
   it("别的轮写的技能引用了这句话：那次试跑和重做它的题的后一次试跑一起删；没引用的试跑不动", async () => {

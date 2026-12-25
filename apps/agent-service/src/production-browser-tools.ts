@@ -58,11 +58,13 @@ import {
   TOOL_RESULT_BROWSER_NO_PAGE,
   TOOL_RESULT_BROWSER_NOT_ON_PHONE,
   TOOL_RESULT_BROWSER_ON_PHONE,
+  TOOL_RESULT_BROWSER_OWN_NETWORK,
   TOOL_RESULT_BROWSER_OWNER_CAME,
   TOOL_RESULT_BROWSER_PAGE_REOPENED,
   TOOL_RESULT_BROWSER_PAGE_TAKEN,
   TOOL_RESULT_BROWSER_POP_UP,
   TOOL_RESULT_BROWSER_REFUSED,
+  TOOL_RESULT_BROWSER_REFUSED_LATELY,
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
   TOOL_RESULT_BROWSER_SITE_NOT_OPENED,
@@ -176,6 +178,8 @@ const isAppSignInField = (name: string): name is ApprovalHandOverInput["name"] =
 const APP_SIGN_IN_VALUE_CHARACTERS = 4096;
 const DEVICE_REQUEST_MS = 60_000;
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+const NOT_LET_IN: ReadonlySet<string> = new Set(["refused", "unanswered"]);
 const HAND_OVER_REASON_CHARACTERS = 300;
 const VAULT_ACTIONS: readonly ModelAction[] = ["sign_in", "ask_code"];
 const BROWSER_ON_MAC_CHROME = "BROWSER_ON_MAC_CHROME";
@@ -410,6 +414,7 @@ export interface ProductionBrowserToolsOptions {
   readonly maxDownloadBytes: number;
   readonly leftHandOvers: Pick<LeftHandOvers, "waiting">;
   readonly publicKeepMs: number;
+  readonly refusalKeepMs: number;
   readonly acceptsImages: (modelRef: string) => boolean | Promise<boolean>;
   readonly now: () => number;
   readonly readLocale?: () => Promise<BrowserLocale | null>;
@@ -857,7 +862,9 @@ function noteOf(response: ProgramResponse, more: readonly string[] = []): Record
   const notes = [
     ...(response.popUp ? [TOOL_RESULT_BROWSER_POP_UP.text] : []),
     ...(response.unfinished ? [TOOL_RESULT_BROWSER_UNFINISHED.text] : []),
-    ...(response.state?.phase === "refused" ? [TOOL_RESULT_BROWSER_REFUSED.text] : []),
+    ...(response.state?.phase === "refused"
+      ? [TOOL_RESULT_BROWSER_REFUSED.text, TOOL_RESULT_BROWSER_OWN_NETWORK.text]
+      : []),
     ...(response.downloads?.length ? [TOOL_RESULT_BROWSER_FILES.text] : []),
     ...(response.unfilled?.length ? [TOOL_RESULT_BROWSER_UNFILLED.text] : []),
     ...more,
@@ -953,7 +960,9 @@ export class ProductionBrowserTools {
       !Number.isSafeInteger(options.maxDownloadBytes) ||
       options.maxDownloadBytes < 1 ||
       !Number.isSafeInteger(options.publicKeepMs) ||
-      options.publicKeepMs < 1
+      options.publicKeepMs < 1 ||
+      !Number.isSafeInteger(options.refusalKeepMs) ||
+      options.refusalKeepMs < 1
     )
       throw new Error("BROWSER_TOOL_LIMITS_INVALID");
     this.#options = options;
@@ -1202,7 +1211,10 @@ export class ProductionBrowserTools {
           ...limits,
           ...(onMac
             ? { timeoutMs: limits.giveUpAfterMs, allowedHosts: mayUse }
-            : { keepMs: this.#options.publicKeepMs }),
+            : {
+                keepMs: this.#options.publicKeepMs,
+                refusalKeepMs: this.#options.refusalKeepMs,
+              }),
           maxDownloadBytes: this.#options.maxDownloadBytes,
           stepImageQuality: this.#options.stepImageQuality,
         },
@@ -2263,8 +2275,20 @@ export class ProductionBrowserTools {
       );
     if (code === "BROWSER_SITE_NOT_ALLOWED")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED.text, detail, state);
-    if (code === "BROWSER_NAVIGATION_FAILED")
-      throw new BrowserToolError(code, TOOL_RESULT_BROWSER_SITE_NOT_OPENED.text, detail, state);
+    if (code === "BROWSER_NAVIGATION_FAILED") {
+      const notes = [
+        TOOL_RESULT_BROWSER_SITE_NOT_OPENED.text,
+        ...(state && NOT_LET_IN.has(state.phase) ? [TOOL_RESULT_BROWSER_OWN_NETWORK.text] : []),
+      ];
+      throw new BrowserToolError(code, notes.join("\n"), detail, state);
+    }
+    if (code === "BROWSER_SITE_REFUSED_LATELY")
+      throw new BrowserToolError(
+        code,
+        [TOOL_RESULT_BROWSER_REFUSED_LATELY.text, TOOL_RESULT_BROWSER_OWN_NETWORK.text].join("\n"),
+        detail,
+        state,
+      );
     if (code === "BROWSER_NO_PAGE")
       throw new BrowserToolError(code, TOOL_RESULT_BROWSER_NO_PAGE.text);
     if (code === "BROWSER_PAGE_REOPENED")
@@ -2322,6 +2346,7 @@ export function createConfiguredBrowserTools(
     giveUpAfterMs: browser.giveUpAfterMs,
     maxDownloadBytes: THREAD_ARTIFACT_COPY_LIMIT_BYTES,
     publicKeepMs: browser.publicKeepDays * DAY_MS,
+    refusalKeepMs: browser.refusalKeepHours * HOUR_MS,
     ...options,
   });
 }

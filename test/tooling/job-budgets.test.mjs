@@ -1,12 +1,16 @@
+import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseDocument } from "yaml";
 import { githubExpression, repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import {
+  checkoutStallProblems,
   jobBudgetProblems,
   neverOnPullRequests,
   preMergeJobs,
+  validateCheckoutStalls,
   validateJobBudgets,
 } from "../../scripts/ci/job-budgets.mjs";
 
@@ -119,5 +123,51 @@ describe("合并前每个作业都有时间上限 [ADR-0373]", () => {
         longer: [{ workflow: "a.yml", job: "slow", minutes: 10 }],
       }),
     ).toEqual(["登记的例外 a.yml 的 slow 没有超过上限，把这一条删掉"]);
+  });
+});
+
+describe("下载代码卡住时断开重试 [I-261225-utz5]", () => {
+  const settings = parseDocument(workflows["ci.yml"]).toJS().env;
+
+  it("合并前要下载代码的工作流都写了，去掉或放宽任何一个都拦下", () => {
+    expect(checkoutStallProblems(workflows)).toEqual([]);
+    for (const [name, value] of [
+      ["GIT_HTTP_LOW_SPEED_LIMIT", 1],
+      ["GIT_HTTP_LOW_SPEED_TIME", 600],
+    ]) {
+      const loose = parseDocument(workflows["ci.yml"]);
+      loose.setIn(["env", name], value);
+      const missing = parseDocument(workflows["ci.yml"]);
+      missing.deleteIn(["env", name]);
+      for (const changed of [loose, missing])
+        expect(() =>
+          validateCheckoutStalls({ ...workflows, "ci.yml": changed.toString() }),
+        ).toThrow("CHECKOUT_CAN_STALL");
+    }
+  });
+
+  it("服务器答了一半就不动时，git 按这个设置自己断开", async () => {
+    const server = http.createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "application/x-git-upload-pack-advertisement" });
+      response.write("001e# service=git-upload-pack\n0000");
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const git = spawn("git", ["ls-remote", `http://127.0.0.1:${server.address().port}/x`], {
+      env: {
+        PATH: process.env.PATH,
+        NO_PROXY: "127.0.0.1",
+        GIT_HTTP_LOW_SPEED_LIMIT: String(settings.GIT_HTTP_LOW_SPEED_LIMIT),
+        GIT_HTTP_LOW_SPEED_TIME: "1",
+      },
+    });
+    let said = "";
+    git.stderr.on("data", (part) => {
+      said += part;
+    });
+    const code = await new Promise((resolve) => git.on("close", resolve));
+    server.closeAllConnections();
+    server.close();
+    expect(code).not.toBe(0);
+    expect(said).toContain("Operation too slow");
   });
 });

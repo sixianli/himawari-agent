@@ -105,6 +105,7 @@
         "slowAfterMs": 8000,
         "reopenAfterMs": 20000,
         "giveUpAfterMs": 30000,
+        "refusalKeepHours": 6,
         "handOver": {
           "controlSeconds": 600,
           "warnSeconds": 60

@@ -429,7 +429,7 @@ describe("[ADR-0386] 后台的活", () => {
     scene.trial({
       ...seed,
       at: "2026-12-21T00:10:00.000Z",
-      source: "owner_asked",
+      source: "imported",
       state: "running",
     });
     scene.trial({
@@ -440,13 +440,10 @@ describe("[ADR-0386] 后台的活", () => {
     });
     const rows = rowsUnder(await scene.read("jobs"), "试技能");
     expect(shown(rows)).toEqual([
-      ["expense-report", "正在试", "12-21 09:10 · 你要的 · $0"],
+      ["expense-report", "正在试", "12-21 09:10 · 装来的 · $0"],
       ["expense-report", "没有更好", "12-20 09:10 · 自己沉淀的 · $0.70"],
     ]);
-    expect(rows.map(({ open }) => open)).toEqual([
-      { screen: "run", target: run },
-      { screen: "run", target: run },
-    ]);
+    expect(rows.map(({ open }) => open)).toEqual([null, { screen: "run", target: run }]);
     expect(JSON.stringify(await world.scene().read("jobs"))).not.toContain("试技能");
   });
 });

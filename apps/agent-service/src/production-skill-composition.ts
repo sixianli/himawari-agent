@@ -21,6 +21,7 @@ import type { ProductionComputerTools } from "./production-computer-tools.js";
 import { configuredWorkspaceGrant } from "./production-run-policy.js";
 import { ProductionSkillBook } from "./production-skill-book.js";
 import { ProductionSkillControl } from "./production-skill-control.js";
+import { ProductionSkillImports } from "./production-skill-imports.js";
 import { SkillTrialReports, skillTrialAsker } from "./production-skill-trial-reports.js";
 import { ProductionSkillTrials, SKILL_TRIAL_KIND } from "./production-skill-trials.js";
 import { ProductionSkillWriter, SKILL_WRITE_CAPABILITY_REF } from "./production-skill-writer.js";
@@ -34,6 +35,11 @@ import {
   SKILL_READING_KIND,
   SkillReadingTest,
 } from "./skill-reading-test.js";
+import {
+  SKILL_PLANNING_KIND,
+  SKILL_TRIAL_PLAN_CAPABILITY_REF,
+  SkillTrialPlanner,
+} from "./skill-trial-planner.js";
 
 export interface SkillTrialParts {
   readonly trials: ProductionTrials;
@@ -85,6 +91,14 @@ export function createSkillTrials(
     protector,
   });
   const reading = new SkillReadingTest({ ...scope, trials, payloads, protector, clock });
+  const planner = new SkillTrialPlanner({
+    ...scope,
+    trials,
+    payloads,
+    protector,
+    clock,
+    skillOf: (id) => skillTrials.files(id),
+  });
   const reports = new SkillTrialReports();
   const row = registry.forCapability(SKILL_WRITE_CAPABILITY_REF);
   if (!row) throw new Error("SKILL_WRITE_ROW_MISSING");
@@ -94,6 +108,7 @@ export function createSkillTrials(
     trials,
     checks,
     reading,
+    planner,
     book: input.book,
     ledger: repository.actionLedger(),
     threadOf: input.threadOf,
@@ -112,7 +127,7 @@ export function createSkillTrials(
     timeZone: input.timeZone,
     clock,
     limits,
-    report: (outcome) => reports.report(outcome),
+    report: (outcomes) => reports.report(outcomes),
     ask: skillTrialAsker({
       ownerScope: input.ownerScope,
       registry,
@@ -125,13 +140,14 @@ export function createSkillTrials(
         code: error instanceof Error ? error.message : "UNKNOWN",
       }),
   });
-  for (const kind of [SKILL_TRIAL_KIND, TRIAL_CHECK_KIND, SKILL_READING_KIND])
+  for (const kind of [SKILL_TRIAL_KIND, TRIAL_CHECK_KIND, SKILL_READING_KIND, SKILL_PLANNING_KIND])
     trials.onSettled(kind, () => skillTrials.wake());
   const byCapability = new Map<string, Pick<SkillReadingTest, "run">>([
     [SKILL_CHOICE_CAPABILITY_REF, reading],
     [SKILL_DESCRIPTION_CAPABILITY_REF, reading],
+    [SKILL_TRIAL_PLAN_CAPABILITY_REF, planner],
   ]);
-  const offers = [checks, reading];
+  const offers = [checks, reading, planner];
   return {
     trials: skillTrials,
     reports,
@@ -233,6 +249,15 @@ export function createProductionSkills(input: {
       clock,
       ...(input.skillTrials ? { trials: input.skillTrials } : {}),
       fileDiff,
+      imports: new ProductionSkillImports({
+        book,
+        payloads,
+        protector,
+        clock,
+        limits,
+        fileDiff,
+        ...(input.skillTrials ? { trials: input.skillTrials } : {}),
+      }),
     }),
   };
 }

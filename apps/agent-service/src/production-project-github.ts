@@ -90,6 +90,9 @@ const object = (value: unknown) =>
   (value !== null && typeof value === "object" ? value : {}) as Json;
 const list = (value: unknown): readonly Json[] => (Array.isArray(value) ? value.map(object) : []);
 const time = (value: unknown) => new Date(String(value)).toISOString();
+const notOnThisPlan = ({ status, body }: GithubAnswer) =>
+  status === 403 &&
+  /make this repository public to enable this feature/iu.test(String(object(body)["message"]));
 const digest = (value: unknown, length: number) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, length);
 
@@ -557,6 +560,7 @@ export class ProjectGithub {
       await this.#get(
         repository,
         `/repos/${repository}/rules/branches/${encodeURIComponent(defaultBranch)}?per_page=${PAGE}`,
+        notOnThisPlan,
       ),
     );
     return rules.some(({ type }) => type === "merge_queue");
@@ -758,11 +762,16 @@ export class ProjectGithub {
       .sort((one, other) => one.at.localeCompare(other.at));
   }
 
-  async #get(repository: string, path: string): Promise<unknown> {
+  async #get(
+    repository: string,
+    path: string,
+    hasNothing: (answer: GithubAnswer) => boolean = () => false,
+  ): Promise<unknown> {
     const now = Date.parse(this.#options.clock.now());
     if (now < this.#quietUntil) throw new GithubAppError("GITHUB_UNREACHABLE");
     try {
       const answer = await this.#request(repository, "GET", path);
+      if (hasNothing(answer)) return undefined;
       if (answer.status !== 200) throw new GithubAppError("GITHUB_REFUSED", answer.status);
       return answer.body;
     } catch (error) {

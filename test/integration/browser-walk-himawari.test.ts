@@ -30,6 +30,7 @@ const LIMITS = {
   reopenAfterMs: 2_000,
   giveUpAfterMs: 4_000,
   publicKeepDays: 30,
+  refusalKeepHours: 6,
   handOver: { controlSeconds: 600, warnSeconds: 60 },
 };
 

@@ -197,6 +197,14 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     "skills.change",
     "聊天里改、停用、恢复和换回技能走技能工具 skill_write；彻底删除只能由用户在技能页上点（ADR 0368 决定 9）",
   ),
+  notSetting(
+    "skills.import",
+    "装别人写的技能要用户在拆开的那一页上自己点；聊天里没有代点的入口（ADR 0368 决定 5、11）",
+  ),
+  notSetting(
+    "skills.package.change",
+    "按包停用是用户在插件包那一页上拨的；聊天里停用走技能工具 skill_write，一个个停",
+  ),
   setting(
     "sensitive.interceptions.clear",
     { type: "sensitive.interceptions.read", payload: { before: null } },
