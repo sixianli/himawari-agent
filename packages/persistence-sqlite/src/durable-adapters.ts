@@ -86,6 +86,7 @@ import type {
   SensitiveInterceptionStorePort,
   SessionDeletionStatePort,
   SessionDeviceStatePort,
+  SkillTrialStorePort,
   SubthreadStorePort,
   ThreadArtifactStorePort,
   ThreadPromptBundleStorePort,
@@ -1240,6 +1241,18 @@ export class SqliteDurableAdapters {
     });
   }
 
+  skillTrials(): SkillTrialStorePort {
+    return Object.freeze<SkillTrialStorePort>({
+      open: (input) => this.context.write("skillTrial.open", input),
+      read: (input) => this.context.read("skillTrial.read", input),
+      list: (input) => this.context.read("skillTrial.list", input),
+      grades: (input) => this.context.read("skillTrial.grades", input),
+      grade: (input) => this.context.write("skillTrial.grade", input),
+      settle: (input) => this.context.write("skillTrial.settle", input),
+      spentMicros: (input) => this.context.read("skillTrial.spentMicros", input),
+    });
+  }
+
   ownerSkills(): OwnerSkillStorePort {
     return Object.freeze<OwnerSkillStorePort>({
       list: (input) => this.context.read("ownerSkill.list", input),
@@ -1352,8 +1365,9 @@ export class SqliteDurableAdapters {
       releaseUnsaid: (input) => this.context.write("owed.releaseUnsaid", input),
       chose: (input) => this.context.write("owed.chose", input),
       markSeen: (input) => this.context.write("owed.markSeen", input),
+      spokeBeforeKeeping: (input) => this.context.read("owed.spokeBeforeKeeping", input),
       readReview: (input) => this.context.read("owed.readReview", input),
-      noteReviewed: (input) => this.context.write("owed.noteReviewed", input),
+      settleReview: (input) => this.context.write("owed.settleReview", input),
     });
   }
 
@@ -1628,6 +1642,7 @@ export class SqliteDurableAdapters {
       record: (input) => this.context.write("modelUsage.record", input),
       isFollowUpTurn: (input) => this.context.read("modelUsage.isFollowUpTurn", input),
       toolUsageStats: (input) => this.context.read("modelUsage.toolUsageStats", input),
+      toolAppendOutcomes: (input) => this.context.read("modelUsage.toolAppendOutcomes", input),
       toolsCalledSinceEarlierCompaction: (input) =>
         this.context.read("modelUsage.toolsCalledSinceEarlierCompaction", input),
     });

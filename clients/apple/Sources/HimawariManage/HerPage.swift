@@ -27,6 +27,8 @@ public struct HerPage: View {
         case skillFile(String, String)
         case skillVersions(String)
         case skillVersion(String, Int)
+        case skillTrial(String)
+        case skillTrialWork(String)
         case personalization
         case notifications
         case voice
@@ -87,6 +89,8 @@ public struct HerPage: View {
             case .skillFile: "skill-file"
             case .skillVersions: "skill-versions"
             case .skillVersion: "skill-version"
+            case .skillTrial: "skill-trial"
+            case .skillTrialWork: "skill-trial-work"
             case .personalization: "personalization"
             case .notifications: "notifications"
             case .voice: "voice"
@@ -436,7 +440,7 @@ public struct HerPage: View {
                 rulesShownElsewhere: Set(quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
-        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion:
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork:
             SkillPages(store: skills, page: page, talk: talk) { path.leave(page) }
         case .notifications:
             NotificationsPage(store: quietHours) { path.leave(page) }
@@ -564,20 +568,25 @@ public struct HerPage: View {
     }
 
     private func load() async {
-        async let settingsLoaded: Void = settings.load()
-        async let memoryLoaded: Void = memory.load()
-        async let skillsLoaded: Void = skills.load()
-        async let quietLoaded: Void = quietHours.load()
-        async let timersLoaded: Void = timers.load()
-        async let mailboxLoaded: Void = mailbox.load()
-        async let doneActionsLoaded: Void = doneActions.load()
-        async let filesLoaded: Void = files.load()
-        async let personalLoaded: Void = personal.load()
-        async let connectionsLoaded: Void = connections.load()
-        async let agentsLoaded: Void = agents.load()
-        async let developerLoaded: Void = developer.load()
+        async let settingsLoaded: Void = read("settings") { await settings.load() }
+        async let memoryLoaded: Void = read("memory") { await memory.load() }
+        async let skillsLoaded: Void = read("skills") { await skills.load() }
+        async let quietLoaded: Void = read("quiet-hours") { await quietHours.load() }
+        async let timersLoaded: Void = read("timers") { await timers.load() }
+        async let mailboxLoaded: Void = read("mailbox") { await mailbox.load() }
+        async let doneActionsLoaded: Void = read("done-actions") { await doneActions.load() }
+        async let filesLoaded: Void = read("files") { await files.load() }
+        async let personalLoaded: Void = read("personal") { await personal.load() }
+        async let connectionsLoaded: Void = read("connections") { await connections.load() }
+        async let agentsLoaded: Void = read("agents") { await agents.load() }
+        async let developerLoaded: Void = read("developer") { await developer.load() }
         await actions?.refreshPermissions()
         vaultCount = await countVault()
         _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+    }
+
+    private func read(_ name: String, _ load: @MainActor () async -> Void) async {
+        await load()
+        MainWork.shared.note("read-\(name)")
     }
 }

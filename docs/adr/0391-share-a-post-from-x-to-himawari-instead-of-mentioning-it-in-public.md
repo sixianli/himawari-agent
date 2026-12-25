@@ -6,7 +6,7 @@ approved_version: "875a4ba02a5d"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr4wgUHeGNNnSWQsX4DSDxdv"
 approved_at: "2026-12-22T06:06:12Z"
 approved_choice: "同意，用分享"
-implementation: in_progress
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 date: "2026-12-22"
@@ -24,6 +24,7 @@ verified_at: "7f43756643b7fb3a5f6a0d4c9ca1ff3cb5039ce0"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序和验收](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -88,6 +89,25 @@ flowchart LR
 10. **不花钱。** 不用推特的收费接口。哪天免费接口关了，就改成截屏分享，并告诉你。
 11. **微信、LINE 那张方案同意以后，从推特分享到那边的 Himawari，也照这里处理。**
 12. **公开 @ 默认不做。只有你在卡上选了“再加评论区 @”才做这一条：** 账号由你注册和充值，每月花多少你定上限，到了就停；只认你的账号，别人 @ 它不理；公开回复只写“收到”，内容发到 App。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/App/UITests/EndToEndTests.swift`「testASharedScreenshotLandsInTheMainChatWithOrWithoutWordsAndACancelledOneDoesNot」；`apps/agent-service/test/production-http-composition.unit.test.ts`「[ADR 0355] lands what the share extension sends in the main thread and opens no other thread」 | |
+| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「[I-261224-vj48] a shared link is written in the message」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「whatYouWriteAndThePictureArriveTogetherInOneMainThreadMessage」 | |
+| 3 | 已做 | `clients/apple/App/UITests/ShareToHimawariTests.swift`「testWhatYouSaidOnThisSiteBeforeFillsTheFieldWithOneTapAndThenGetsOutOfTheWay」；`clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheFirstShareFromASiteOffersNoPhrases」；`clients/apple/Tests/HimawariCoreTests/HandoverPhrasesTests.swift`「whatYouSaidOnASiteComesBackNewestFirstAndOnlyOnThatSite」 | |
+| 4 | 已做 | `packages/platform-node/test/site-post.unit.test.ts`「reads the registry once and asks the site's own endpoint」；`test/integration/site-post.test.ts`「gives the words, author, date and link when the page reader cannot open the post」 | |
+| 5 | 已做 | `test/integration/site-post.test.ts`「says so when the words are cut and when there are no words at all」；`test/integration/site-post.test.ts`「asks for a screenshot instead of another address when the site refuses」 | |
+| 6 | 已做 | `test/integration/site-post.test.ts`「gives every address of one post the same file name ending and different posts different ones」；`test/integration/site-post.test.ts`「finds the kept file in the real store in any conversation, and forgets it once deleted」 | |
+| 7 | 已做 | 这几句写在随正文附上的说明里（`packages/prompt-catalog/src/site-post.ts`）：`apps/agent-service/test/prompt-catalog.unit.test.ts`「[ADR-0391] lists every word said about a shared post in the catalog and trusts its fixed text」；读过外来内容以后存的记忆只算待确认：`test/integration/memory-write-tools.test.ts`「a memory saved after reading outside content is only tentative, and one run cannot loop forever」 | |
+| 8 | 已做 | 这几句写在随正文附上的说明里（`packages/prompt-catalog/src/site-post.ts`）：`apps/agent-service/test/prompt-catalog.unit.test.ts`「[ADR-0391] lists every word said about a shared post in the catalog and trusts its fixed text」；读过外来内容以后不会自己花钱、发送、改外部的东西：`packages/application/test/policy-fact-registry.unit.test.ts`「[ADR-0285] never lets a step that may spend, send or change something outside go ahead on its own, whether or not outside content was read and even when the owner asked for it」 | |
+| 9 | 已做 | 没有接推特的收费接口：不再出现「api.x.com、api.twitter.com」 | |
+| 10 | 已做 | 没有接推特的收费接口：不再出现「api.x.com、api.twitter.com」 | |
+| 11 | 已做 | `test/integration/chat-apps-line.test.ts`「[ADR-0391] hands over a post shared from X exactly as its link, marked as outside content」 | |
+| 12 | 已做 | Andy 选的是只用分享，所以不做公开 @：不再出现「api.x.com、api.twitter.com」 | |
 
 <a id="delivery-order"></a>
 

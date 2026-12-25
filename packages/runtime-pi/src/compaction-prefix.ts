@@ -27,10 +27,23 @@ export function approximateTokens(text: string): number {
   return Math.ceil(ascii / 3 + (text.length - ascii) / 1.2);
 }
 
+function messageTokens(messages: readonly Message[]): number {
+  return messages.reduce((total, message) => total + approximateTokens(JSON.stringify(message)), 0);
+}
+
+function contextTokens(request: Context): number {
+  return (
+    approximateTokens(request.systemPrompt ?? "") +
+    approximateTokens(JSON.stringify(request.tools ?? [])) +
+    messageTokens(request.messages)
+  );
+}
+
 export function fullSummaryContext(input: {
   readonly lastRequest: Context | undefined;
   readonly since: readonly Message[];
   readonly keptMessages: number | undefined;
+  readonly measuredTokens?: number;
   readonly contextWindow: number;
   readonly maxTokens: number;
 }): Context | undefined {
@@ -38,12 +51,16 @@ export function fullSummaryContext(input: {
   if (!lastRequest || since[0]?.role !== "assistant") return undefined;
   return summaryRequestOf({
     ...input,
+    ...(input.measuredTokens === undefined
+      ? {}
+      : { requestTokens: input.measuredTokens + messageTokens(since) }),
     request: { ...lastRequest, messages: [...lastRequest.messages, ...since] },
   });
 }
 
 export function summaryRequestOf(input: {
   readonly request: Context;
+  readonly requestTokens?: number;
   readonly notes?: readonly string[];
   readonly keptMessages: number | undefined;
   readonly contextWindow: number;
@@ -57,13 +74,7 @@ export function summaryRequestOf(input: {
     ...(input.notes ?? []),
   ].join("\n\n");
   const estimated =
-    approximateTokens(request.systemPrompt ?? "") +
-    approximateTokens(JSON.stringify(request.tools ?? [])) +
-    approximateTokens(instruction) +
-    request.messages.reduce(
-      (total, message) => total + approximateTokens(JSON.stringify(message)),
-      0,
-    );
+    (input.requestTokens ?? contextTokens(request)) + approximateTokens(instruction);
   if (estimated + COMPACTION_REQUEST_ROOM_TOKENS + input.maxTokens > input.contextWindow)
     return undefined;
   return {
@@ -97,12 +108,23 @@ export function summaryReply(
 export const COMPACTION_TRIGGER_CAP_TOKENS = 300_000;
 const PI_DEFAULT_RESERVE_TOKENS = 16_384;
 const IDLE_TO_MID_CHAT_RATIO = 1 / 2;
+const AHEAD_TO_MID_CHAT_RATIO = 4 / 5;
 const CLEARING_TO_IDLE_RATIO = 2 / 3;
 
-export function compactionTriggerTokens(contextWindow: number): number | undefined {
+export function windowFullTokens(contextWindow: number): number | undefined {
   if (!Number.isSafeInteger(contextWindow) || contextWindow <= PI_DEFAULT_RESERVE_TOKENS)
     return undefined;
-  return Math.min(COMPACTION_TRIGGER_CAP_TOKENS, contextWindow - PI_DEFAULT_RESERVE_TOKENS);
+  return contextWindow - PI_DEFAULT_RESERVE_TOKENS;
+}
+
+export function compactionTriggerTokens(contextWindow: number): number | undefined {
+  const full = windowFullTokens(contextWindow);
+  return full === undefined ? undefined : Math.min(COMPACTION_TRIGGER_CAP_TOKENS, full);
+}
+
+export function aheadCompactionTokens(contextWindow: number): number | undefined {
+  const midChat = compactionTriggerTokens(contextWindow);
+  return midChat === undefined ? undefined : Math.floor(midChat * AHEAD_TO_MID_CHAT_RATIO);
 }
 
 export function idleCompactionTokens(contextWindow: number): number | undefined {

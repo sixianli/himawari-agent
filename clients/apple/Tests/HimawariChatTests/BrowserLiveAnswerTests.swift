@@ -27,8 +27,8 @@ private final class OpenChannel: BrowserLiveChannel, @unchecked Sendable {
 struct BrowserLiveAnswerTests {
     private func driving(_ channel: OpenChannel, runId: String? = nil, handBack: BrowserHandBack? = nil) async throws -> (BrowserLiveModel, Task<Void, Never>) {
         let model = BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "thread", runId: runId, browser: .public, takeOver: true),
-            connect: { _, _, _ in channel },
+            opening: BrowserLiveOpening(threadId: "thread", runId: runId, takeOver: true),
+            connect: { _, _ in channel },
             handBack: handBack
         )
         let running = Task { await model.run(size: BrowserLiveSize(width: 390, height: 844, scale: 1, quality: 50)) }
@@ -79,8 +79,8 @@ struct BrowserLiveAnswerTests {
 
     private func watching(_ channel: OpenChannel, takeOver: Bool = false) async throws -> (BrowserLiveModel, Task<Void, Never>) {
         let model = BrowserLiveModel(
-            opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: takeOver),
-            connect: { _, _, _ in channel },
+            opening: BrowserLiveOpening(threadId: "thread", runId: nil, takeOver: takeOver),
+            connect: { _, _ in channel },
             handBack: nil
         )
         let running = Task { await model.run(size: BrowserLiveSize(width: 390, height: 844, scale: 1, quality: 50)) }
@@ -169,6 +169,55 @@ struct BrowserLiveAnswerTests {
         #expect(model.mode == .view)
         #expect(channel.sent.contains(.control(.view)))
         await model.giveBack()
+        #expect(handedBack == 1)
+    }
+
+    @Test func lookingAtTheLeftCardAndPuttingThePictureAwayKeepsTheCardWhileATouchHandsItBack() async throws {
+        let channel = OpenChannel()
+        var handedBack: [String?] = []
+        func opened() async throws -> (BrowserLiveModel, Task<Void, Never>) {
+            let model = BrowserLiveModel(
+                opening: BrowserLiveOpening(threadId: "thread", runId: "run", takeOver: true, card: "card"),
+                connect: { _, _ in channel },
+                handBack: { handedBack.append($0.card) }
+            )
+            let running = Task { await model.run(size: BrowserLiveSize(width: 390, height: 844, scale: 1, quality: 50)) }
+            try await Task.sleep(for: .milliseconds(50))
+            await model.apply(.ready(mode: .view, url: nil), on: channel)
+            await model.apply(.control(mode: .takeover, secondsLeft: nil, reason: nil), on: channel)
+            try await model.apply(frame, on: channel)
+            return (model, running)
+        }
+        let (looked, lookedRunning) = try await opened()
+        defer { lookedRunning.cancel() }
+        await looked.putAway()
+        #expect(looked.mode == .view)
+        #expect(channel.sent.contains(.control(.view)))
+        #expect(handedBack.isEmpty)
+
+        let (used, usedRunning) = try await opened()
+        defer { usedRunning.cancel() }
+        await used.tap(x: 0.5, y: 0.5)
+        await used.putAway()
+        #expect(handedBack == ["card"])
+    }
+
+    @Test func answeringTheCardUnderAPageTheOwnerWasAlreadyWatchingAlsoKeepsItUntilATouch() async throws {
+        let channel = OpenChannel()
+        var handedBack = 0
+        let (model, running) = try await driving(channel, runId: "run", handBack: { _ in handedBack += 1 })
+        defer { running.cancel() }
+        await model.apply(.ready(mode: .view, url: nil), on: channel)
+        await model.apply(.control(mode: .takeover, secondsLeft: nil, reason: nil), on: channel)
+        try await model.apply(frame, on: channel)
+        await model.tap(x: 0.5, y: 0.5)
+        await model.takeOver(spot: "e3", card: "card")
+        await model.putAway()
+        #expect(handedBack == 0)
+
+        await model.apply(.control(mode: .takeover, secondsLeft: nil, reason: nil), on: channel)
+        await model.tap(x: 0.5, y: 0.5)
+        await model.putAway()
         #expect(handedBack == 1)
     }
 

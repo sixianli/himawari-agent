@@ -22,7 +22,7 @@ Acquire::https::Timeout "30";
 APT::Keep-Downloaded-Packages "true";
 Dir::Cache::archives "$archives";
 APT
-sandbox_packages=(bubblewrap socat ripgrep apparmor-utils restic)
+system_packages=(restic)
 packages_from=saved
 if [ -z "$saved" ] || ! bash scripts/ci/saved-packages.sh install "$saved" "$archives" "$node_bin"; then
   packages_from=network
@@ -33,10 +33,10 @@ if [ -z "$saved" ] || ! bash scripts/ci/saved-packages.sh install "$saved" "$arc
     sleep $((attempt * 30))
   done
   if [ -n "$saved" ]; then
-    names=$(bash scripts/ci/saved-packages.sh list "$saved" "$archives" "$node_bin" "${sandbox_packages[@]}")
+    names=$(bash scripts/ci/saved-packages.sh list "$saved" "$archives" "$node_bin" "${system_packages[@]}")
   fi
   for attempt in 1 2 3; do
-    timeout -k 10 300 apt-get install -y -q -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 --no-install-recommends "${sandbox_packages[@]}" && break
+    timeout -k 10 300 apt-get install -y -q -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 --no-install-recommends "${system_packages[@]}" && break
     [ "$attempt" = 3 ] && { echo "CI_HOSTED_PREPARE_APT_INSTALL_FAILED after $attempt attempts" >&2; exit 100; }
     dpkg --configure -a || true
     sleep $((attempt * 30))
@@ -52,21 +52,4 @@ if [ -z "$saved" ] || ! bash scripts/ci/saved-packages.sh install "$saved" "$arc
   fi
 fi
 
-profile=/etc/apparmor.d/bwrap
-cat > "$profile" <<'PROFILE'
-abi <abi/4.0>,
-include <tunables/global>
-
-profile bwrap /usr/bin/bwrap flags=(unconfined) {
-  userns,
-  include if exists <local/bwrap>
-}
-PROFILE
-if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
-  apparmor_parser -r "$profile"
-fi
-
-printf 'CI_HOSTED_PREPARED packages=%s bwrap=%s userns_restrict=%s\n' \
-  "$packages_from" \
-  "$(/usr/bin/bwrap --version | awk '{print $2}')" \
-  "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo none)"
+printf 'CI_HOSTED_PREPARED packages=%s\n' "$packages_from"

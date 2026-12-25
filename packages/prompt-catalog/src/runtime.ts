@@ -32,6 +32,28 @@ export const CHAT_MATERIAL_NOW_EMPTY = fixedPrompt({
   text: "（这一项现在已经没有内容，之前附上的那份已作废）",
 });
 
+export const CHAT_SPEAK_FIRST_REMINDER_MARKER = fixedPrompt({
+  id: "chat.turn.speak-first-reminder-marker",
+  purpose: "“先说一句再动手”那条提醒前面的标记，和本轮资料分开（ADR 0410 决定 1）",
+  usedBy: [
+    "packages/runtime-pi/src/runtime-environment-block.ts",
+    "packages/runtime-pi/src/turn-material.ts",
+  ],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "[Himawari 提醒：由本系统生成，约束本轮的回复]",
+});
+
+export const CHAT_SPEAK_FIRST_REMINDER = fixedPrompt({
+  id: "chat.turn.speak-first-reminder",
+  purpose:
+    "这段对话里还留着没说话就先调工具的轮次时，提醒模型这次先说一句；那些轮次压缩掉以后不再附（ADR 0410 决定 1）",
+  usedBy: ["packages/runtime-pi/src/turn-material.ts"],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "要先调工具才能答这条消息的话，先用一句短话说你去做什么，再调工具；以前有几轮没说，这次要说。",
+});
+
 export const CHAT_TURN_TIME = templatePrompt({
   id: "chat.turn.time",
   purpose:

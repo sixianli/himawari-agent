@@ -12,6 +12,7 @@ amends: ""
 date: "2026-12-18"
 covers: "clients/apple/Sources/HimawariShare/**, clients/apple/Sources/HimawariCore/Handover.swift, clients/apple/App/ShareExtension/**"
 verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
+implementation: implemented
 ---
 
 # ADR 0355：分享给 Himawari 的东西一律进主对话，分享面板改成系统发送样式
@@ -24,6 +25,7 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -76,6 +78,19 @@ verified_at: 629582e79ac5f803956d67a0cb806cbed6e6a83a
 4. **一次能分享多张。** 系统分享入口放宽到多张；面板里按服务器给的 `perMessage` 判断，超出时说清能发几张，不在客户端写死张数。
 5. **语言跟 App 走。** App 启动时把自己实际在用的语言写进和扩展共享的 App Group，扩展的文字从这个语言的资源里取；读不到时才退回系统语言。发进主对话后回答语言照主对话原有设置，不再由扩展另定。
 6. **门槛。** iPhone UI 测试覆盖：不写字直接发送后，主对话里出现这条带图的消息；写字发送后正文和图都在；扩展界面语言和 App 设定语言一致。服务器端加一条测试：分享扩展的请求只能落在主对话。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「aScreenshotSharedWithoutWordsIsSentToTheMainThreadAsAPictureMessage」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「[I-261224-vj48] a shared link is written in the message」 | |
+| 2 | 已做 | `clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords」 | |
+| 3 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「theDeskRefusesASwitchedOffEntryAndQueuesWhenTheServerIsUnreachable」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「theQueueKeepsWhatCouldNotBeSentAndDropsWhatWasDelivered」 | |
+| 4 | 已做 | `clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「severalScreenshotsGoInOneMessageEachWithItsOwnUpload」；`clients/apple/App/UITests/ShareToHimawariTests.swift`「testMoreItemsThanTheServerAllowsSaysHowManyAndCannotBeSent」 | |
+| 5 | 已做 | `clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheSheetSpeaksTheLanguageTheAppUsesNotTheSystemOne」 | |
+| 6 | 已做 | `clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheShareSheetShowsThePictureOpensTheKeyboardAndCanSendWithoutWords」；`clients/apple/Tests/HimawariCoreTests/HandoverTests.swift`「whatYouWriteAndThePictureArriveTogetherInOneMainThreadMessage」；`clients/apple/App/UITests/ShareToHimawariTests.swift`「testTheSheetSpeaksTheLanguageTheAppUsesNotTheSystemOne」；`apps/agent-service/test/production-http-composition.unit.test.ts`「[ADR 0355] lands what the share extension sends in the main thread and opens no other thread」 | |
 
 <a id="delivery-order"></a>
 

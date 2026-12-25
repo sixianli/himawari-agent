@@ -24,6 +24,7 @@ on:
           - scripts/evals/phone-judge-live.eval.ts
           - scripts/evals/integrity-exam.mjs
           - scripts/evals/owner-intent-live.eval.ts
+          - scripts/evals/signed-in-site-live.eval.ts
           - scripts/evals/browser-step-live.eval.ts
           - scripts/evals/browser-submission-live.eval.ts
           - scripts/evals/outbound-content-live.eval.ts
@@ -34,11 +35,11 @@ on:
           - scripts/evals/browser-errands-live.eval.ts
           - scripts/evals/browser-hand-over-live.eval.ts
       model:
-        description: Anthropic 模型名（照 Anthropic 文档原样填）；判断题的题集填 OpenCode Go 套餐里的模型名
+        description: OpenCode Go 套餐里的模型名；评测保护裁判、看画面、打电话、请用户接手浏览器这几套仍填 Anthropic 模型名
         required: true
         type: string
       cost:
-        description: '每百万 token 的美元价格 JSON，例如 {"input":3,"output":15,"cacheRead":0.3,"cacheWrite":3.75}，照 Anthropic 价格页原样填'
+        description: '每百万 token 的美元价格 JSON，例如 {"input":3,"output":15,"cacheRead":0.3,"cacheWrite":3.75}，照模型供应商的价格页原样填'
         required: true
         type: string
       runs:
@@ -135,7 +136,7 @@ jobs:
           retention-days: 30
   judgments:
     name: eval/judgments
-    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts"]'), inputs.suite) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -277,7 +278,7 @@ jobs:
           retention-days: 30
   eval:
     name: eval/claude-manual
-    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && inputs.suite != 'scripts/evals/after-compaction-live.eval.ts' && inputs.suite != 'scripts/evals/recall-openings-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts"]'), inputs.suite) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && inputs.suite != 'scripts/evals/after-compaction-live.eval.ts' && inputs.suite != 'scripts/evals/recall-openings-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -294,10 +295,8 @@ jobs:
         run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
       - name: 隔离安装依赖及 SQLite 探针
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation
-      - name: 准备 GitHub 托管机器上的沙箱依赖
+      - name: 准备 GitHub 托管机器上的系统包和浏览器依赖
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
-      - name: 安装编码工具要的 fd
-        run: sudo apt-get install -y -q --no-install-recommends fd-find
       - name: 照生产装 gVisor、建每人一台电脑的镜像（install-computers.sh prepare）
         run: |
           sudo groupadd -f himawari-prod
@@ -314,11 +313,10 @@ jobs:
           sudo bash scripts/evals/start-eval-computers.sh "$PWD/.ci-output/tools/bin/node" "$HIMAWARI_EVAL_COMPUTER_IMAGE" "$HIMAWARI_EVAL_PROJECT_IMAGE" "$(id -g)" "$RUNNER_TEMP/computers"
           echo "HIMAWARI_EVAL_COMPUTERS_SOCKET=${RUNNER_TEMP}/computers/socket/computers.sock" >> "$GITHUB_ENV"
           echo "HIMAWARI_EVAL_PROJECT_MODELS_SOCKET=${RUNNER_TEMP}/computers/models/project-models.sock" >> "$GITHUB_ENV"
-      - name: 经真实产品路径跑题集，模型走 Anthropic 的 Messages 接口
+      - name: 经真实产品路径跑题集，模型走 OpenCode Go 套餐，接口和生产一样
         env:
-          EVAL_API_KEY: ${{ secrets.EVAL_ANTHROPIC_API_KEY }}
-          EVAL_BASE_URL: https://api.anthropic.com/v1
-          EVAL_MODEL_API: anthropic-messages
+          EVAL_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+          EVAL_BASE_URL: https://opencode.ai/inference/go/v1
           EVAL_MODEL: ${{ inputs.model }}
           EVAL_MODEL_COST: ${{ inputs.cost }}
           EVAL_RUNS: ${{ inputs.runs }}
@@ -331,7 +329,11 @@ jobs:
           EVAL_SPLIT: all
           SUITE: ${{ inputs.suite }}
         run: |
-          [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; }
+          [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
+          case "$SUITE" in
+            */proactive-prepare-live.eval.ts | */tell-before-stop-live.eval.ts | */finish-the-job-live.eval.ts)
+              export EVAL_BASE_URL=https://opencode.ai/inference/go/anthropic/v1 ;;
+          esac
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           mkdir -p "$EVAL_OUT" "$EVAL_LOG_DIR"
           echo "提交 $(git rev-parse HEAD)，题集 ${SUITE}，模型 ${EVAL_MODEL}，每题 ${EVAL_RUNS} 次，工具 ${EVAL_TOOL_LOADING}，上限 ${EVAL_CONFIRM_COST} 美元" >> "$GITHUB_STEP_SUMMARY"

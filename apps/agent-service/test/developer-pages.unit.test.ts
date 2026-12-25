@@ -1,4 +1,4 @@
-import type { DeveloperScreenName } from "@himawari-agent/gateway-contracts";
+import type { DeveloperScreen, DeveloperScreenName } from "@himawari-agent/gateway-contracts";
 import { RETIRED_DEVELOPER_SCREENS } from "@himawari-agent/gateway-contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -63,6 +63,27 @@ describe("[ADR-0386] 快不快", () => {
     const slow = await scene.read("runs", "slow:tool");
     expect(rowsUnder(slow, "先去用工具 · 20 轮")).toHaveLength(20);
     expect(rowsUnder(slow, "先去用工具 · 20 轮")[0]?.title).toBe("查一下天气");
+  });
+
+  it("[I-261225-yftc] 开口以后才压缩的，不算中途压缩拖慢了开口", async () => {
+    const scene = world.scene();
+    const seed = { tools: [{ tool: "web_fetch" }], firstTextAfterSeconds: 30, compacted: true };
+    chats(scene, 3, { ...seed, text: "压缩完才开口", compactedAfterSeconds: 20 });
+    chats(scene, 2, {
+      ...seed,
+      text: "开口以后才压缩",
+      compactedAfterSeconds: 40,
+      from: "2026-12-20T06:00:00.000Z",
+    });
+    const page = await scene.read("ttft");
+    expect(shown(rowsUnder(page, "慢的 5 轮，慢在哪"))).toEqual([
+      ["先去用工具", "2 轮", null],
+      ["用工具，又中途压缩以前的对话", "3 轮", null],
+    ]);
+    const tagged = rowsUnder(page, "最慢的").filter((row) => row.detail?.includes("中途压缩"));
+    expect(tagged.map((row) => row.title)).toEqual(Array(3).fill("压缩完才开口"));
+    const slow = await scene.read("runs", "slow:compacted");
+    expect(rowsUnder(slow, "用工具，又中途压缩以前的对话 · 3 轮")).toHaveLength(3);
   });
 
   it("不标坏：轮数够而且都快", async () => {
@@ -393,6 +414,41 @@ describe("[ADR-0386] 后台的活", () => {
     ]);
     expect(verdictOf(await world.scene().read("jobs")).judgement).toBe("unsure");
   });
+
+  it("[ADR-0368] 试过的技能写结果、谁提的和花费，没过的也留着；没试过就没有这一段", async () => {
+    const scene = world.scene();
+    const run = scene.run({ at: "2026-12-20T00:00:00.000Z" });
+    const seed = { name: "expense-report", run } as const;
+    scene.trial({
+      ...seed,
+      at: "2026-12-20T00:10:00.000Z",
+      source: "self_proposed",
+      state: "not_better",
+      spentMicros: 700_000,
+    });
+    scene.trial({
+      ...seed,
+      at: "2026-12-21T00:10:00.000Z",
+      source: "owner_asked",
+      state: "running",
+    });
+    scene.trial({
+      ...seed,
+      at: "2026-12-01T00:10:00.000Z",
+      source: "owner_asked",
+      state: "better",
+    });
+    const rows = rowsUnder(await scene.read("jobs"), "试技能");
+    expect(shown(rows)).toEqual([
+      ["expense-report", "正在试", "12-21 09:10 · 你要的 · $0"],
+      ["expense-report", "没有更好", "12-20 09:10 · 自己沉淀的 · $0.70"],
+    ]);
+    expect(rows.map(({ open }) => open)).toEqual([
+      { screen: "run", target: run },
+      { screen: "run", target: run },
+    ]);
+    expect(JSON.stringify(await world.scene().read("jobs"))).not.toContain("试技能");
+  });
 });
 
 describe("[ADR-0386] 花费", () => {
@@ -438,6 +494,40 @@ describe("[ADR-0386] 花费", () => {
     expect(shown(rowsUnder(await scene.read("unconfirmed"), "哪几天"))).toEqual([
       ["12 月 10 日", "$0.50", "1 次调用"],
     ]);
+  });
+
+  it("选路由组又没记下是谁答的，本月按固定单价算的钱单独写明；知道实际单价的、直接选模型的不算在里面", async () => {
+    const fixed = { input: 0.45, output: 1.8, cacheRead: 0.055, cacheWrite: 0.45 };
+    const listed = { input: 0.14, output: 0.28, cacheRead: 0.0028, cacheWrite: 0 };
+    const group = "group/himawari-main";
+    const scene = world.scene({
+      models: [
+        { model: group, cost: fixed },
+        { model: "deepseek-direct", cost: fixed },
+      ],
+    });
+    const at = "2026-12-05T00:00:00.000Z";
+    scene.run({ at, costMicros: 600_000, pricedAs: { model: group, price: fixed } });
+    scene.run({ at, costMicros: 400_000, pricedAs: { model: group, price: fixed } });
+    scene.run({ at, costMicros: 80_000, pricedAs: { model: group, price: listed } });
+    scene.run({ at, costMicros: 70_000, pricedAs: { model: "deepseek-direct", price: fixed } });
+    scene.run({
+      at: "2026-11-29T00:00:00.000Z",
+      costMicros: 900_000,
+      pricedAs: { model: group, price: fixed },
+    });
+    const guessed = (page: DeveloperScreen) =>
+      page.blocks
+        .flatMap((block) => (block.kind === "card" ? block.rows : []))
+        .filter((row) => row.title === "按固定单价估的");
+    expect(shown(guessed(await scene.read("money")))).toEqual([
+      ["按固定单价估的", "$1.00", "本月 2 次选了路由组，没记下是哪个模型答的，实际可能多也可能少"],
+    ]);
+
+    const known = world.scene({ models: [{ model: group, cost: fixed }] });
+    known.run({ at, costMicros: 80_000, pricedAs: { model: group, price: listed } });
+    known.run({ at, unconfirmedMicros: 500_000, pricedAs: { model: group, price: fixed } });
+    expect(guessed(await known.read("money"))).toEqual([]);
   });
 
   it("预计超过上限标坏；不满 7 天不预计，写还看不出", async () => {

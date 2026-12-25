@@ -6,6 +6,9 @@ import type {
   DeveloperRunCall,
   DeveloperRunDetail,
   DeveloperRunInput,
+  DeveloperSizeSample,
+  DeveloperSpendFact,
+  DeveloperSpendPricing,
   DeveloperUsageFacts,
   MachineSample,
   MachineSampleExpiry,
@@ -25,11 +28,14 @@ import {
 import {
   MODEL_REQUEST_PART_SECTIONS,
   type ModelRequestPart,
+  type ModelToolLoading,
   ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER,
+  TOOL_USAGE_WINDOW_DAYS,
 } from "@himawari-agent/application/model-usage";
 import { OWNER_MESSAGE_INBOX_KIND } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
+import { MODEL_INVOCATION_OPERATION_PREFIX } from "./sqlite-model-invocation-operations.ts";
 
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 const MINUTE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/u;
@@ -141,6 +147,36 @@ function runInput(value: unknown, fail: SqliteApplicationFailure): DeveloperRunI
 
 const SECTIONS: ReadonlySet<string> = new Set(MODEL_REQUEST_PART_SECTIONS);
 
+const TOOL_USAGE_WINDOW = `-${TOOL_USAGE_WINDOW_DAYS} days`;
+const SIZE_SAMPLE_CALLS = 60;
+
+interface SpendRow
+  extends Omit<DeveloperSpendFact, "confirmed" | "pricedAs">,
+    Omit<DeveloperSpendPricing, "model"> {
+  readonly confirmed: number;
+  readonly pricedModel: string | null;
+}
+
+interface StoredToolLoading {
+  readonly opening: string | null;
+  readonly deferred: string | null;
+  readonly appended: number | null;
+  readonly reloads: number | null;
+}
+
+function storedToolLoading(row: StoredToolLoading): ModelToolLoading | null {
+  if (row.opening === null || row.deferred === null) return null;
+  return {
+    opening: JSON.parse(row.opening) as string[],
+    deferred: (JSON.parse(row.deferred) as [string, number][]).map(([name, weight]) => ({
+      name,
+      weight,
+    })),
+    appended: row.appended === 1,
+    reloads: row.reloads ?? 0,
+  };
+}
+
 function storedParts(value: string | null): ModelRequestPart[] | null {
   if (value === null) return null;
   const parsed: unknown = JSON.parse(value);
@@ -243,7 +279,7 @@ export class SqliteDeveloperMetricsOperations {
                   u.output_tokens AS outputTokens,
                   CASE WHEN u.cache_reported = 1 THEN u.cache_read_tokens END AS cacheReadTokens,
                   i.actual_cost_micros AS costMicros,
-                  p.parts AS parts
+                  p.parts AS parts, l.opening, l.deferred, l.appended, l.reloads
              FROM model_invocation_identities i
              LEFT JOIN model_usage_observations u
                ON u.owner_id = i.owner_id AND u.agent_id = i.agent_id AND u.run_id = i.run_id
@@ -251,12 +287,70 @@ export class SqliteDeveloperMetricsOperations {
              LEFT JOIN model_request_parts p
                ON p.owner_id = i.owner_id AND p.agent_id = i.agent_id AND p.run_id = i.run_id
               AND p.invocation_id = i.invocation_id
+             LEFT JOIN model_request_tool_loading l
+               ON l.owner_id = i.owner_id AND l.agent_id = i.agent_id AND l.run_id = i.run_id
+              AND l.invocation_id = i.invocation_id
             WHERE i.owner_id = @ownerId AND i.agent_id = @agentId AND i.run_id = @runId
               AND i.started_at IS NOT NULL AND i.source <> 'embedding'
             ORDER BY i.started_at, i.ordinal, i.invocation_id`,
         )
-        .all(input) as (Omit<DeveloperRunCall, "parts"> & { parts: string | null })[]
-    ).map((call) => ({ ...call, parts: storedParts(call.parts) }));
+        .all(input) as (Omit<DeveloperRunCall, "parts" | "toolLoading"> & {
+        parts: string | null;
+      } & StoredToolLoading)[]
+    ).map(({ opening, deferred, appended, reloads, ...call }) => ({
+      ...call,
+      parts: storedParts(call.parts),
+      toolLoading: storedToolLoading({ opening, deferred, appended, reloads }),
+    }));
+    const models = new Map(
+      calls.map(({ provider, model }) => [`${provider}/${model}`, { provider, model }]),
+    );
+    const samplesOf = this.database.prepare(
+      `SELECT @provider AS provider, @model AS model, c.inputTokens,
+              sum(CASE WHEN json_extract(e.value, '$[0]') = 'tools'
+                         OR json_extract(e.value, '$[1]') = 'tool'
+                       THEN json_extract(e.value, '$[3]') ELSE 0 END) AS definitionWeight,
+              sum(CASE WHEN json_extract(e.value, '$[0]') = 'tools'
+                         OR json_extract(e.value, '$[1]') = 'tool'
+                       THEN 0 ELSE json_extract(e.value, '$[3]') END) AS otherWeight
+         FROM (SELECT u.run_id, u.invocation_id, u.input_tokens AS inputTokens, p.parts
+                 FROM model_usage_observations u
+                 JOIN model_request_parts p
+                   ON p.owner_id = u.owner_id AND p.agent_id = u.agent_id AND p.run_id = u.run_id
+                  AND p.invocation_id = u.invocation_id
+                WHERE u.owner_id = @ownerId AND u.agent_id = @agentId AND u.purpose = 'chat'
+                  AND u.provider = @provider AND u.model = @model AND u.input_tokens > 0
+                  AND p.parts IS NOT NULL
+                ORDER BY u.occurred_at DESC LIMIT ${SIZE_SAMPLE_CALLS}) c,
+              json_each(c.parts) e
+        GROUP BY c.run_id, c.invocation_id`,
+    );
+    const sizeSamples = [...models.values()].flatMap(
+      ({ provider, model }) =>
+        samplesOf.all({
+          ownerId: input.ownerId,
+          agentId: input.agentId,
+          provider,
+          model,
+        }) as DeveloperSizeSample[],
+    );
+    const toolRuns = Object.fromEntries(
+      (
+        this.database
+          .prepare(
+            `SELECT tool, count(DISTINCT run_id) AS runs FROM tool_call_observations
+              WHERE owner_id = @ownerId AND agent_id = @agentId
+                AND occurred_at >= strftime('%Y-%m-%dT%H:%M:%fZ', @until, '${TOOL_USAGE_WINDOW}')
+                AND occurred_at <= @until
+              GROUP BY tool`,
+          )
+          .all({
+            ownerId: input.ownerId,
+            agentId: input.agentId,
+            until: run.updatedAt,
+          }) as { tool: string; runs: number }[]
+      ).map(({ tool, runs }) => [tool, runs]),
+    );
     const tools = this.database
       .prepare(
         `SELECT tool_call_id AS toolCallId, tool, outcome, error_code AS errorCode,
@@ -323,6 +417,8 @@ export class SqliteDeveloperMetricsOperations {
       approvals,
       events,
       summariesFirstSeen,
+      sizeSamples,
+      toolRuns,
     };
   }
 
@@ -559,6 +655,18 @@ export class SqliteDeveloperMetricsOperations {
           ORDER BY createdAt`,
       )
       .all(scope) as DeveloperUsageFacts["proposals"][number][];
+    const skillTrials = this.database
+      .prepare(
+        `SELECT t.name, t.source, t.state, t.created_at AS createdAt,
+                  t.run_id AS runId,
+                  coalesce((SELECT sum(g.spent_micros) FROM skill_trial_grades g
+                    WHERE g.trial_id = t.id), 0) AS spentMicros
+             FROM skill_trials t
+            WHERE t.owner_id = @ownerId AND t.agent_id = @agentId
+              AND t.created_at >= @since AND t.created_at < @until
+            ORDER BY t.created_at, t.id`,
+      )
+      .all(scope) as DeveloperUsageFacts["skillTrials"];
     return {
       wakes,
       stuckWakes,
@@ -572,6 +680,7 @@ export class SqliteDeveloperMetricsOperations {
       undoneMemoryBatches,
       reconnects,
       proposals,
+      skillTrials,
     };
   }
 
@@ -715,12 +824,18 @@ export class SqliteDeveloperMetricsOperations {
            SELECT a.reserved_at AS at,
                 coalesce(a.actual_cost_micros, a.estimated_cost_micros) AS costMicros,
                 a.actual_cost_micros IS NOT NULL AS confirmed,
-                t.source_type AS source, b.run_id AS runId, a.model_ref AS model
+                t.source_type AS source, b.run_id AS runId, a.model_ref AS model,
+                i.model AS pricedModel, i.pricing_input AS input, i.pricing_output AS output,
+                i.pricing_cache_read AS cacheRead, i.pricing_cache_write AS cacheWrite
            FROM model_budget_allocations a
            LEFT JOIN model_budget_accounts b
              ON b.owner_id = a.owner_id AND b.agent_id = a.agent_id AND b.account_id = a.account_id
            LEFT JOIN runs r ON r.owner_id = b.owner_id AND r.agent_id = b.agent_id AND r.id = b.run_id
            LEFT JOIN triggers t ON t.id = r.trigger_id
+           LEFT JOIN model_invocation_identities i
+             ON i.owner_id = a.owner_id AND i.agent_id = a.agent_id
+            AND i.invocation_id = substr(a.operation_key, length(@operationPrefix) + 1)
+            AND i.budget_operation_key = a.operation_key
           WHERE a.owner_id = @ownerId AND a.agent_id = @agentId
             AND a.status IN ('settled', 'unknown', 'started')
             AND a.reserved_at >= @spendSince AND a.reserved_at < @until
@@ -731,7 +846,7 @@ export class SqliteDeveloperMetricsOperations {
                    + (u.cache_write_tokens - coalesce(u.cache_write_1h_tokens, 0)) * p.cacheWrite
                    + (u.input_tokens - u.cache_read_tokens - u.cache_write_tokens) * p.input
                    + u.output_tokens * p.output) AS INTEGER),
-                 1, u.purpose, NULL, u.model
+                 1, u.purpose, NULL, u.model, NULL, NULL, NULL, NULL, NULL
             FROM model_usage_observations u
             JOIN prices p ON p.provider = u.provider AND p.model = u.model
            WHERE u.owner_id = @ownerId AND u.agent_id = @agentId
@@ -744,8 +859,14 @@ export class SqliteDeveloperMetricsOperations {
           spendSince: input.spendSince,
           unbudgetedPurpose: CACHE_KEEPALIVE_SPEND,
           oneHourWriteMultiplier: ONE_HOUR_CACHE_WRITE_INPUT_MULTIPLIER,
-        }) as (Omit<DeveloperFacts["spend"][number], "confirmed"> & { confirmed: number })[]
-    ).map((entry) => ({ ...entry, confirmed: entry.confirmed === 1 }));
+          operationPrefix: MODEL_INVOCATION_OPERATION_PREFIX,
+        }) as SpendRow[]
+    ).map(({ pricedModel, input, output, cacheRead, cacheWrite, ...entry }) => ({
+      ...entry,
+      confirmed: entry.confirmed === 1,
+      pricedAs:
+        pricedModel === null ? null : { model: pricedModel, input, output, cacheRead, cacheWrite },
+    }));
     const releases = this.database
       .prepare(
         `SELECT release, started_at AS startedAt FROM service_release_starts
@@ -760,7 +881,7 @@ export class SqliteDeveloperMetricsOperations {
     const appReports = this.database
       .prepare(
         `SELECT entry_id AS entryId, kind, occurred_at AS occurredAt, duration_ms AS durationMs,
-                app_version AS appVersion, app_build AS appBuild, call_stack AS callStack
+                platform, app_version AS appVersion, app_build AS appBuild, call_stack AS callStack
            FROM app_reports
           WHERE owner_id = @ownerId AND agent_id = @agentId
             AND occurred_at >= @since AND occurred_at < @until
@@ -771,7 +892,7 @@ export class SqliteDeveloperMetricsOperations {
       .prepare(
         `SELECT source, screen, period_start AS periodStart, period_end AS periodEnd,
                 scroll_ms AS scrollMs, hitch_ms AS hitchMs,
-                hitch_ratio_ms_per_s AS hitchRatioMsPerS, app_version AS appVersion,
+                hitch_ratio_ms_per_s AS hitchRatioMsPerS, platform, app_version AS appVersion,
                 app_build AS appBuild
            FROM app_scroll_hitches
           WHERE owner_id = @ownerId AND agent_id = @agentId

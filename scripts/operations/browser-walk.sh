@@ -35,6 +35,9 @@ for option in "$@"; do
   esac
 done
 
+exam_key=""
+[[ "$ask" == 0 ]] || IFS= read -r -t 5 exam_key || true
+
 [[ -x "$node_bin" ]] || refuse NODE_MISSING "$node_bin"
 [[ -S "$computers_socket" ]] || refuse COMPUTERS_SOCKET_MISSING "$computers_socket"
 [[ -s "$seal_key" ]] || refuse BROWSER_WALK_KEY_MISSING "$seal_key"
@@ -63,38 +66,64 @@ read_what_he_used() {
   echo "OPS_WALK_USED $(printf '%s' "$outcome" | tail -1 | grep -oE '"counts":\{[^}]*\}')"
 }
 
+room_of_its_own=(
+  --quiet --wait --collect --pipe
+  -p DynamicUser=yes -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes -p NoNewPrivileges=yes
+  -p "InaccessiblePaths=-$state_root -/etc/himawari -/run/himawari"
+  -p "BindReadOnlyPaths=$work/code:$room/code"
+  -p OOMScoreAdjust=1000 -p Nice=19 -p CPUWeight=20
+)
+
 say_it_to_a_second_himawari() {
-  local status
+  local status relay_token relay_url relay_in relay_out relay_pid
+  if [[ -z "$exam_key" ]]; then
+    echo "OPS_ASK_NOT_TODAY 没跑，这次没有带考试钥匙"
+    return 0
+  fi
   mkdir -p "$work/code/scripts/operations" "$work/code/packages/testing/src" "$work/models"
   cp -r "$here/browser-walk" "$work/code/scripts/operations/" \
     && cp "$here/../../packages/testing/src/device-test-client.ts" "$here/../../packages/testing/src/passkey-authenticator.ts" "$work/code/packages/testing/src/" \
     || refuse BROWSER_WALK_ASK_MISSING "the device client is not next to the walk"
   [[ ! -d "$state_root/state/models" ]] || cp -r "$state_root/state/models/." "$work/models/"
   chmod -R a+rX "$work/code" "$work/models"
-  "$node_bin" -e '
-const { readFileSync } = require("node:fs");
-const [config, secrets, use, limits, prefix, socketPath, room] = process.argv.slice(1);
-const read = (file) => JSON.parse(readFileSync(file, "utf8"));
-const live = read(config);
+  "$node_bin" --input-type=module -e '
+import { readFileSync } from "node:fs";
+const [config, secrets] = process.argv.slice(1);
+const live = JSON.parse(readFileSync(config, "utf8"));
 const primary = live.modelDescriptors.find(({ role }) => role === "primary");
 const { ref, version } = live.secretReferences.find((entry) => entry.ref === primary.secretRef);
-const key = readFileSync(`${secrets}/${ref}.${version}`, "utf8").trim();
-process.stdout.write(JSON.stringify({ live, key, use: read(use), limits: read(limits), prefix, socketPath, modelsDirectory: `${room}/models` }));
-' "$config" "$state_root/state/secrets" "$work/use.json" "$work/limits.json" "$serving" "$computers_socket" "$room" 2> /dev/null \
-    | "$systemd_run_bin" --quiet --wait --collect --pipe --unit "himawari-browser-ask-$$" \
-      -p DynamicUser=yes -p "SupplementaryGroups=$(stat -c %g "$computers_socket")" \
-      -p ProtectSystem=strict -p ProtectHome=yes -p PrivateTmp=yes -p PrivateDevices=yes -p NoNewPrivileges=yes \
-      -p "InaccessiblePaths=-$state_root -/etc/himawari -/run/himawari" \
-      -p "BindReadOnlyPaths=$work/code:$room/code" -p "BindReadOnlyPaths=$work/models:$room/models" \
+const authorization = `Bearer ${readFileSync(`${secrets}/${ref}.${version}`, "utf8").trim()}`;
+const listed = await fetch(`${primary.baseUrl.replace(/\/$/u, "")}/models`, { headers: { authorization }, signal: AbortSignal.timeout(10_000) });
+process.stdout.write(JSON.stringify((await listed.json()).data ?? []));
+' "$config" "$state_root/state/secrets" > "$work/catalog.json" 2> /dev/null || echo '[]' > "$work/catalog.json"
+  relay_token="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+  coproc RELAY { exec "$systemd_run_bin" "${room_of_its_own[@]}" --unit "himawari-browser-ask-relay-$$" \
+    -p MemoryMax=512M -p TasksMax=64 -p RuntimeMaxSec=1900 \
+    -- "$node_bin" --no-warnings "$room/code/scripts/operations/browser-walk/relay-outside.mjs" 2> "$work/relay-error"; }
+  relay_in="${RELAY[1]}" relay_out="${RELAY[0]}" relay_pid="$RELAY_PID"
+  trap '' PIPE
+  printf '%s\n%s\n%s\n' "$exam_key" "$relay_token" "$(cat "$work/catalog.json")" >&"$relay_in"
+  trap - PIPE
+  IFS= read -r -t 20 relay_url <&"$relay_out" || relay_url=""
+  RELAY_TOKEN="$relay_token" "$node_bin" -e '
+const { readFileSync } = require("node:fs");
+const [config, use, limits, prefix, socketPath, room, url] = process.argv.slice(1);
+const read = (file) => JSON.parse(readFileSync(file, "utf8"));
+process.stdout.write(JSON.stringify({ live: read(config), relay: { url, token: process.env.RELAY_TOKEN }, use: read(use), limits: read(limits), prefix, socketPath, modelsDirectory: `${room}/models` }));
+' "$config" "$work/use.json" "$work/limits.json" "$serving" "$computers_socket" "$room" "$relay_url" 2> /dev/null \
+    | "$systemd_run_bin" "${room_of_its_own[@]}" --unit "himawari-browser-ask-$$" \
+      -p "SupplementaryGroups=$(stat -c %g "$computers_socket")" -p "BindReadOnlyPaths=$work/models:$room/models" \
       -p IPAddressDeny=any -p IPAddressAllow=localhost \
-      -p MemoryMax=2G -p MemorySwapMax=0 -p TasksMax=512 -p OOMScoreAdjust=1000 -p Nice=19 -p CPUWeight=20 -p RuntimeMaxSec=1800 \
+      -p MemoryMax=2G -p MemorySwapMax=0 -p TasksMax=512 -p RuntimeMaxSec=1800 \
       -- "$node_bin" --no-warnings "$room/code/scripts/operations/browser-walk/ask.mjs" > "$work/asked" 2> "$work/ask-error"
   status=$?
+  exec {relay_in}>&-
+  wait "$relay_pid" 2> /dev/null
   grep -E '^OPS_ASK(_RESULT|_NOT_TODAY|_NO_QUESTIONS)? ' "$work/asked"
   sed -n 's/^OPS_ASK_DETAILS //p' "$work/asked" > "$work/ask-details.json"
   if ! grep -qE '^OPS_ASK_(RESULT|NOT_TODAY|NO_QUESTIONS) ' "$work/asked"; then
     echo "OPS_ASK_RESULT {\"broke\":true,\"status\":$status}"
-    "$node_bin" -p 'JSON.stringify({ broke: require("node:fs").readFileSync(process.argv[1], "utf8").slice(-4000) })' "$work/ask-error" > "$work/ask-details.json"
+    "$node_bin" -p 'JSON.stringify({ broke: require("node:fs").readFileSync(process.argv[1], "utf8").slice(-4000) })' <(cat "$work/relay-error" "$work/ask-error") > "$work/ask-details.json"
     return 1
   fi
   [[ "$status" == 0 || "$status" == 69 || "$status" == 70 ]]

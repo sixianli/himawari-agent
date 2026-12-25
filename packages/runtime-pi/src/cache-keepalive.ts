@@ -6,6 +6,8 @@ export const CACHE_KEEPALIVE_REQUEST_VERSION = "cache-keepalive-request.v1";
 const FIVE_MINUTES_MS = 300_000;
 const ONE_HOUR_MS = 3_600_000;
 
+export const RETENTION_WHEN_UNSTATED_MS = ONE_HOUR_MS;
+
 export interface CacheKeepaliveModelIdentity {
   readonly api: string;
   readonly provider: string;
@@ -19,6 +21,7 @@ export interface CacheKeepaliveRequest {
   readonly context: Context;
   readonly options: SimpleStreamOptions;
   readonly redactionRuleset: number | null;
+  readonly keepWarm?: boolean;
 }
 
 export interface CacheKeepaliveSnapshot {
@@ -30,6 +33,7 @@ export interface CacheKeepaliveSnapshot {
   readonly sentAt: string;
   readonly nextAt: string;
   readonly rewriteCostMicros: number;
+  readonly compactAhead: boolean;
   readonly request: CacheKeepaliveRequest;
 }
 
@@ -139,7 +143,8 @@ export function parseCacheKeepaliveRequest(value: unknown): CacheKeepaliveReques
     !Array.isArray(request.context?.messages) ||
     typeof request.options !== "object" ||
     request.options === null ||
-    (request.redactionRuleset !== null && !Number.isSafeInteger(request.redactionRuleset))
+    (request.redactionRuleset !== null && !Number.isSafeInteger(request.redactionRuleset)) ||
+    (request.keepWarm !== undefined && typeof request.keepWarm !== "boolean")
   )
     throw new Error("CACHE_KEEPALIVE_REQUEST_INVALID");
   return request as CacheKeepaliveRequest;

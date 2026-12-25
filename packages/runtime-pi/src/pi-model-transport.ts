@@ -25,7 +25,11 @@ import { observeCacheFields } from "./cache-usage-observation.js";
 import { backgroundModelContext } from "./egress-context.js";
 import { leastThinkingLevel } from "./model-presentation.js";
 import type { ModelResponse, PiModelBindingPort } from "./pi-runtime-adapter.js";
-import { readProviderResponse } from "./provider-response-observation.js";
+import {
+  answeredPricing,
+  readProviderResponse,
+  servedModelFromHeaders,
+} from "./provider-response-observation.js";
 
 export interface PiModelPayloadBoundary {
   readText(payloadRef: string): Promise<string>;
@@ -117,6 +121,7 @@ export interface PiModelTransportOptions {
   readonly requestTimeoutMs?: number;
   readonly temperature?: number;
   readonly disableThinking?: boolean;
+  readonly omitThinking?: boolean;
   readonly egressContext?: ModelEgressContext;
   readonly egressThreadOf?: (
     runId: ModelInvocationRequest["runId"],
@@ -154,6 +159,13 @@ export function leastThinking(model: Model<Api>): Record<string, unknown> {
     }),
   };
 }
+
+const NO_THINKING_SETTINGS = Object.freeze({
+  onPayload: (payload: unknown) => {
+    const { reasoning_effort: _effort, ...rest } = payload as Record<string, unknown>;
+    return rest;
+  },
+});
 
 export function leastThinkingWithin(
   model: Model<Api>,
@@ -241,6 +253,7 @@ export class PiModelTransport {
   readonly #requestTimeoutMs: number;
   readonly #temperature: number | undefined;
   readonly #disableThinking: boolean;
+  readonly #omitThinking: boolean;
   readonly #onResponse: ((response: ModelResponse) => void) | undefined;
   readonly #observations: PiModelTransportObservation[] = [];
 
@@ -276,6 +289,7 @@ export class PiModelTransport {
     this.#requestTimeoutMs = requestTimeoutMs;
     this.#temperature = options.temperature;
     this.#disableThinking = options.disableThinking === true;
+    this.#omitThinking = options.omitThinking === true;
     this.#onResponse = options.onResponse;
   }
 
@@ -389,6 +403,7 @@ export class PiModelTransport {
     const exchange = this.#egress.exchange(await this.#egressContextFor(request));
     const redactingFetch = exchange.wrapFetch(this.#fetch);
     const upstreamHeaders: Record<string, string> = {};
+    let answeredBy: string | undefined;
     let rejectionDetail = "";
     const logRequestRejected = (code: string) =>
       console.error(
@@ -414,6 +429,7 @@ export class PiModelTransport {
       }
       responseStatus = response.status;
       if (response.ok) responseAccepted = true;
+      answeredBy = response.ok ? servedModelFromHeaders(response.headers) : undefined;
       const observed = await readProviderResponse(fetchInput, response);
       rejectionDetail = observed.detail;
       for (const name of ["x-magpie-model", "x-magpie-provider"]) {
@@ -460,6 +476,7 @@ export class PiModelTransport {
         fetch: cacheFields.fetch,
         sessionId: request.runId,
         ...(this.#disableThinking ? leastThinking(binding.model) : {}),
+        ...(this.#omitThinking ? NO_THINKING_SETTINGS : {}),
         maxTokens: Math.min(this.#maxOutputTokens, binding.model.maxTokens),
         maxRetries: 0,
         timeoutMs: this.#requestTimeoutMs,
@@ -605,7 +622,8 @@ export class PiModelTransport {
     }
 
     const usage = terminalMessage.usage;
-    const costMicros = pricedCostMicros(usage, binding.admissionCost?.pricing);
+    const pricing = answeredPricing(binding, answeredBy);
+    const costMicros = pricedCostMicros(usage, pricing ?? binding.admissionCost?.pricing);
     if (costMicros === undefined) {
       yield failed(request, "MODEL_PRICING_UNAVAILABLE", false, Date.now() - startedAt, now());
       return;
@@ -635,6 +653,7 @@ export class PiModelTransport {
       cacheReadTokens: usage.cacheRead,
       cacheWriteTokens: usage.cacheWrite,
       cacheReported: await cacheFields.reported(),
+      ...(pricing === null ? {} : { answeredPricing: pricing }),
       costMicros,
       latencyMs: Date.now() - startedAt,
       providerObservation,
