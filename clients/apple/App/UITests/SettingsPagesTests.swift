@@ -442,6 +442,28 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(undo.buttons["done-action-open"].exists, "a deleted reminder still opens as if it were there")
     }
 
+    func testTheVaultListsWhatWasPaidAndSaysWhichPaymentIsNotConfirmed() throws {
+        let app = DemoApp.launch("next-23-vault-payments")
+        let made = app.buttons["payments-made"]
+        XCTAssertTrue(made.waitForExistence(timeout: 10), "the vault has no row for payments made")
+        XCTAssertTrue(made.label.contains("2"), "the row does not count the payments: \(made.label)")
+        attachScreenshot("vault payments", app: app)
+        made.tap()
+        let paid = app.buttons["payment-payment-beans"]
+        XCTAssertTrue(paid.waitForExistence(timeout: 5), "the payments page does not list the payment")
+        XCTAssertTrue(paid.label.contains("¥3,480"), "a payment does not say how much: \(paid.label)")
+        XCTAssertFalse(paid.label.contains("还没确认"), "a confirmed payment says it is not confirmed: \(paid.label)")
+        XCTAssertTrue(app.buttons["payment-payment-unknown"].label.contains("可能付了，还没确认"), "an unconfirmed payment does not say so")
+        attachScreenshot("payments made", app: app)
+        paid.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "M-20261201")).firstMatch.waitForExistence(timeout: 5), "a payment's page does not show its order number")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-23-vault-no-payments")
+        XCTAssertTrue(empty.navigationBars.firstMatch.waitForExistence(timeout: 10), "the vault did not open")
+        XCTAssertFalse(empty.buttons["payments-made"].exists, "the vault offers a payments page when nothing was paid")
+    }
+
     func testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll() throws {
         let app = DemoApp.launch("next-16-done-actions")
         let page = app.collectionViews.firstMatch

@@ -244,6 +244,15 @@ export interface ApprovalCard {
   readonly newLogin?: { readonly name: string; readonly username: string };
 }
 
+export interface ApprovalPurchase {
+  readonly site: string;
+  readonly page: string;
+  readonly shop: string;
+  readonly items: readonly { readonly what: string; readonly quote: string }[];
+  readonly total: string;
+  readonly paidWith: string;
+}
+
 export interface ApprovalDisplay {
   readonly displayTitle: string | null;
   readonly bodyPreview: string | null;
@@ -252,6 +261,7 @@ export interface ApprovalDisplay {
   readonly handOver?: ApprovalHandOver;
   readonly macChrome?: ApprovalMacChrome;
   readonly card?: ApprovalCard;
+  readonly purchase?: ApprovalPurchase;
 }
 
 export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause">;

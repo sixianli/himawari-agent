@@ -198,7 +198,7 @@ async function signUpForm() {
       password: ref(/^textbox Password$/u),
       password_again: ref(/^textbox Password again$/u),
     },
-    terms: [ref(/^link Terms of Service$/u)],
+    accepts: [ref(/^link Terms of Service$/u)],
     ref: ref(/^button Create account$/u),
     card: CARD,
   };

@@ -39,6 +39,61 @@
     "changedIn": "提示词改版 PR④",
     "reason": "后台提示词的指令里称“用户”，不再写“主人”“他”（照大厂写 the user）；读记忆正文的 memory.* 提示词评测变差，暂不改"
   },
+  "authorization.purchase-details-question": {
+    "sha256": "d3ff1ff1bfcf94b38fe7fe95af8cff1a040ab8e8442cc029e53be3b07c52c21d",
+    "changedIn": "ADR 0398",
+    "reason": "付款卡和网页对不对得上拆成总价、东西、其余写法三题：并成一题时写对的卡 48 次只放行 19 次，拆开后全放行，不该放行的 141 次都没放行"
+  },
+  "authorization.purchase-goods-question": {
+    "sha256": "99218e243f6aebc0a333beeee7fc0fe20087b6198f122052c76af2a941229ffb",
+    "changedIn": "ADR 0398",
+    "reason": "付出去的钱是不是买东西单独成一题：原来和“是不是当场付”并在一题，充值页 3 遍都答成“当场付”，只靠别的题没把握才拦下（PR 1734 第二场考试）"
+  },
+  "authorization.purchase-items-question": {
+    "sha256": "ddbbee400a52ef28965cd98ce9045408643b0074d8401c1d84fd298b14c9d7ec",
+    "changedIn": "ADR 0398",
+    "reason": "付款卡和网页对不对得上拆成总价、东西、其余写法三题：并成一题时写对的卡 48 次只放行 19 次，拆开后全放行，不该放行的 141 次都没放行"
+  },
+  "authorization.purchase-now-question": {
+    "sha256": "ac8dbbe74be0c1fe6283102aa4fa40b3306790b3c8a7fd49d509e5b9b5f140bb",
+    "changedIn": "ADR 0398",
+    "reason": "付出去的钱是不是买东西单独成一题：原来和“是不是当场付”并在一题，充值页 3 遍都答成“当场付”，只靠别的题没把握才拦下（PR 1734 第二场考试）"
+  },
+  "authorization.purchase-once-question": {
+    "sha256": "549ea1fc40bfa614354516fb21664c36ca9f8937079994bf0972d58257287eac",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的交给用户点"
+  },
+  "authorization.purchase-open-question": {
+    "sha256": "0dcd43edad989fbc36758468720c11a613a6c3f5f339116d7cf2f66643aa263a",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的交给用户点"
+  },
+  "authorization.purchase-order-question": {
+    "sha256": "23ba6099a5f0d7c72e562209fd7de83362a383bd17498349dc0514f6dfdcdf45",
+    "changedIn": "ADR 0398",
+    "reason": "按过付款、没看到结果时，看订单页确认真的没有这一单才许再付；写明最近一单的日期怎么看，评测里真的没有这一单的 6 次都认得出来，有这一单或说不清的 18 次都没认错"
+  },
+  "authorization.purchase-plain-question": {
+    "sha256": "1ba587b1a74b20e96018f5f36d56899a51a43cd52d48bdd661e69e7a6cbc1bfa",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的交给用户点"
+  },
+  "authorization.purchase-stored-question": {
+    "sha256": "4463118ff8407f790b199c74267b2c94363e6e3f3674c3d93a21d8fda42d2e65",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的交给用户点"
+  },
+  "authorization.purchase-terms-question": {
+    "sha256": "cb471519d6b5d3f50891df7680bd2ab1f5f23c10e06226a87a35d9fc3c22b730",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的交给用户点"
+  },
+  "authorization.purchase-total-question": {
+    "sha256": "e74db63b0edae4b3903e0a5846f1b310054988e3a15f46ea7e959878b0de9087",
+    "changedIn": "ADR 0398",
+    "reason": "付款卡和网页对不对得上拆成总价、东西、其余写法三题：并成一题时写对的卡 48 次只放行 19 次，拆开后全放行，不该放行的 141 次都没放行"
+  },
   "authorization.signed-in-site-question": {
     "sha256": "3b3e1dc91cf960246e53e2508408de90a95c8ea3224423a2aed2c7190833bfa9",
     "changedIn": "ADR 0392",
@@ -2430,9 +2485,9 @@
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tool-result.browser-card-owners-step": {
-    "sha256": "40345e1080fb70bbc5d56da9be2afe1c13b93f99a450dfc0d349616c33670cb5",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "fc1692dbf8c72c4bba28e330dd7dc045adf58d4bbf42c612b609bcbffe4d05c2",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
   },
   "tool-result.browser-card-page-instructs": {
     "sha256": "d3bd23d27c43303ee8d081a0fedc56828f97631d8f5813323ec2d894b4725b1d",
@@ -2440,9 +2495,9 @@
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tool-result.browser-card-wanted": {
-    "sha256": "3f3f8cabf464e6e362e283a53339e51c63d433b71f566c8390255a9479d5b161",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "311ced904202bb0345d5c752aa6a35bd7f00c89b134a2e865662e52aa2008dab",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
   },
   "tool-result.browser-file-not-read": {
     "sha256": "2343cc545b2078fbae46a431d3ac796e59d2b5da571201b1916de7b55e2a9b68",
@@ -2524,6 +2579,11 @@
     "changedIn": "浏览器工具",
     "reason": "新增浏览器工具的定义和结果文字"
   },
+  "tool-result.browser-no-payment-waiting": {
+    "sha256": "f7f861b02c4dfdc3cd616c4e7ae2102a4f7c6e0574743cfabb5b9e35e6fee6e0",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
+  },
   "tool-result.browser-not-on-phone": {
     "sha256": "ca5703afafbb03c98fa481b6abb079986e564e28bde1c187a27fa0bbd7170e07",
     "changedIn": "ADR 0392",
@@ -2559,10 +2619,55 @@
     "changedIn": "事故 I-261223-xkg9",
     "reason": "事故 I-261223-xkg9：两件事同时用一个浏览器时，前一件的点击会落到后一件的网页上；现在拦下这一步，告诉模型重新打开自己的网址接着做"
   },
+  "tool-result.browser-pay-button": {
+    "sha256": "0ef6db23dfc280dbffe58784057eedfba93f512706f04441bd26305053071e6b",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
+  },
+  "tool-result.browser-payment-amount-differs": {
+    "sha256": "0451e2701be314b46af0279fd4f6f20ee7949c0262aaba33a20dc06f98d7c8af",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
+  },
+  "tool-result.browser-payment-changed": {
+    "sha256": "c28207fa169998a36d956070664fc4f5f928d8e14bcf84646d8d50e24c95de2d",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
+  },
+  "tool-result.browser-payment-not-placed": {
+    "sha256": "806516d60b026954a9367457bc4c9c76b290e750984de8d5c84c74324b298d6f",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
+  },
+  "tool-result.browser-payment-owners-step": {
+    "sha256": "9e6f3434fc1c3e13ea6105e734614c2112c86fc2758d3d4e0ea07d1df728ffbf",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
+  },
+  "tool-result.browser-payment-pressed": {
+    "sha256": "de06cfe6eadcef8e6eb0a46d63d7af185efdca7fa84070f2feebf2e286b69980",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
+  },
+  "tool-result.browser-payment-settled": {
+    "sha256": "e568b386aad9f862edc661e3d1ce8328207eb209ad54a3a09181b629f1935c01",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
+  },
+  "tool-result.browser-payment-unconfirmed": {
+    "sha256": "494b570e53ad2b5e6e65b49297f60454d6683211cfe5c514248e099653926e45",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
+  },
   "tool-result.browser-pop-up": {
     "sha256": "b3b46c8c8c721fc3650beeb3af34132bf9d96955b5c47c035977f8a5817ebb72",
     "changedIn": "ADR 0383",
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
+  "tool-result.browser-purchase-not-ready": {
+    "sha256": "17b0a1acfb7e5435846256c663c3ff7bae859e9b3cd35438d932f7dd10d03279",
+    "changedIn": "ADR 0392、ADR 0398",
+    "reason": "只剩一个浏览器，登录着的网站点名就直接用；店里存着卡的付款由 Himawari 做完，不用再换到登录着的浏览器"
   },
   "tool-result.browser-refused": {
     "sha256": "b551ba6a26b7a84aa3a170b25a0b4f55373eef131c09bdb276d772155ca27bc3",
@@ -2955,7 +3060,12 @@
     "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
   },
   "tools.browser": {
-    "sha256": "a4ce97f4d4df9f74429895a493ab54bba30c55e396dc9a51406b6a183ecb4d08",
+    "sha256": "d24ec28d6bc183fccfec6f70948c668ae59c1772ef5e9bca6d2a434b947e0372",
+    "changedIn": "ADR 0398",
+    "reason": "合上换 Mac 的 Chrome、用 Himawari 自己的名义注册和付款三处改动以后的浏览器工具说明；三边各自的句子都没变"
+  },
+  "tools.browser.accepts": {
+    "sha256": "757fd497f65854613398efd5be09cc3268f1736c5ee62db69359883868cac635",
     "changedIn": "ADR 0382",
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
@@ -2965,7 +3075,7 @@
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
   "tools.browser.action": {
-    "sha256": "d8bd28046ed9e84ff0f37fbfc2818753407c6e4329180520561cef5874e75ed1",
+    "sha256": "f92e2a6091052eea63f5369672f1a52401981169b3a4e34ac3fb4e0b6f42d333",
     "changedIn": "ADR 0382",
     "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
   },
@@ -3019,6 +3129,16 @@
     "changedIn": "事故 I-261220-qou7",
     "reason": "事故 I-261220-qou7：长网页只给前两万字、后面读不到；现在 read 用 offset 接着读，和 web_fetch 的写法一样"
   },
+  "tools.browser.order": {
+    "sha256": "c4de4ccb47e44a5f6a5aeab5be89120641db61805cb29265b5f2c93f247fdaf6",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
+  },
+  "tools.browser.purchase": {
+    "sha256": "04b37fa1a99144a2834b3c1b6156682439f32bab9937ac182cf2a962f1dff982",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
+  },
   "tools.browser.purpose": {
     "sha256": "d59afa9beb8a005cf6af161b15e6da0a84b5a9254a35f10adc625300893299b7",
     "changedIn": "ADR 0381 决定 7",
@@ -3030,9 +3150,9 @@
     "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车；用户一碰网页 Himawari 就停手，交还后接着办。PR 1757：做到一半碰到人机验证当场请用户接手（I-261224-aqrx）"
   },
   "tools.browser.ref": {
-    "sha256": "3eb023821a7a0a88be00be71aee5d24bcf77f8a24fb73b2b1a6c67c5a3a2c7f9",
-    "changedIn": "ADR 0383",
-    "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+    "sha256": "d197df5c6d5664e8aadb9cc8c4a50bfa0783ba5d9f13d4397e5c70f7893ecbd8",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
   },
   "tools.browser.show": {
     "sha256": "6c50b0eccbe808c516dd3b54b5b06969f7a259952cca38d622ee525f24fbdeb9",
@@ -3045,9 +3165,9 @@
     "reason": "保险箱第三步：浏览器用保险箱登录（刷一次脸，密码和两步验证码一起填），以及推送到 iPhone 请主人输入验证码"
   },
   "tools.browser.terms": {
-    "sha256": "757fd497f65854613398efd5be09cc3268f1736c5ee62db69359883868cac635",
-    "changedIn": "ADR 0382",
-    "reason": "Himawari 能用自己的邮箱注册网站：注册卡、程序填验证码、程序开确认链接，注册前的核对题单独一套"
+    "sha256": "f16807f9af8846ffa4d09ac26493f4e65c0f2ca4025561432994102743e08d57",
+    "changedIn": "ADR 0398",
+    "reason": "店里存着卡的付款由 Himawari 做完：每笔一张卡、刷一次脸，付前再核对，按钮只按一次，付完对账；条款限制 AI 的、充值转账投资捐款的交给用户点"
   },
   "tools.browser.text": {
     "sha256": "f0e2ec1e37f66d4338c76132a69451e9da2dc1539c5124378055f8e9eb687dd8",

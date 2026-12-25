@@ -123,6 +123,16 @@ describe("测试不许断言某一步在几秒内做完", () => {
     ).toEqual([]);
   });
 
+  it("[I-261226-bo93] 拿定时器自己的时长当下限的也拦：500 不大于 500，把 1873 踢出队列", () => {
+    const file = "apps/execution-worker/test/service-main.unit.test.ts";
+    const red =
+      "    expect(outcome).toBe(1);\n    expect(Date.now() - started).toBeGreaterThan(TIMING.waitMs * 5);";
+    expect(run({ [file]: red })).toEqual([`TEST_EXACT_WAIT ${file}:2`]);
+    expect(
+      run({ [file]: "    expect(Date.now() - started).toBeGreaterThan(700);\n    done(TIMING);" }),
+    ).toEqual([]);
+  });
+
   it("[I-261222-pt1s] 拦下两次误红的写法：假时钟转够圈数就不再等真实的文件", () => {
     expect(run({ [STARTUP]: RED_ON_A_BUSY_MACHINE })).toEqual([
       `TEST_TURN_COUNT_WAIT ${STARTUP}:2`,

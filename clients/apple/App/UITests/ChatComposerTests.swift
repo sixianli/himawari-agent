@@ -507,6 +507,39 @@ final class ChatComposerTests: XCTestCase {
         attachScreenshot("sign-up card", app: app)
     }
 
+    func testAPaymentCardSaysTheShopTheTotalAndWhatItIsPaidWithAndOpensThePage() {
+        let app = DemoApp.launch("next-23-chat-payment-card")
+        let total = app.descendants(matching: .any)["payment.total"].firstMatch
+        XCTAssertTrue(total.waitForExistence(timeout: 10), "a payment waiting for approval shows no total in the chat")
+        XCTAssertTrue(total.label.contains("¥3,480"), "the card's total is \(total.label)")
+        let said = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        for words in ["豆の店 · mame.example", "中焙咖啡豆 200 g，2 包", "¥480", "店里存着的 Visa ••4242", "12 月 26 日，家里", "没拆封 8 天内能退", "不会再扣钱"] {
+            XCTAssertTrue(said(words).exists, "the card does not say \(words)")
+        }
+        XCTAssertTrue(app.buttons["付 ¥3,480"].exists && app.buttons["不买"].exists, "the card does not offer to pay or not to buy")
+        XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "allowance.always")].exists, "a payment offers to allow it from now on")
+        XCTAssertFalse(app.descendants(matching: .any)["payment.notice"].exists, "a first payment card says something changed")
+        attachScreenshot("payment card", app: app)
+        let close = app.buttons["browser.live.close"].firstMatch
+        XCTAssertFalse(close.exists, "the page opened before it was asked for")
+        app.descendants(matching: .any)["payment.page"].firstMatch.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "the card does not open the page it was read from")
+    }
+
+    func testAPaymentWhoseTotalChangedSaysItWasNotPaidAndAsksForTheNewTotal() {
+        let app = DemoApp.launch("next-23-chat-payment-changed")
+        let notice = app.descendants(matching: .any)["payment.notice"].firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 10), "a changed total does not say nothing was paid")
+        XCTAssertEqual(notice.label, "没付，总价变了")
+        let said = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        for words in ["你同意的", "¥3,480", "运费从“¥480”变成“¥980”"] {
+            XCTAssertTrue(said(words).exists, "the card does not say \(words)")
+        }
+        XCTAssertTrue(app.buttons["付 ¥3,980"].exists, "the button does not name the new total")
+        XCTAssertFalse(app.buttons["付 ¥3,480"].exists, "the card still offers the old total")
+        attachScreenshot("payment card changed", app: app)
+    }
+
     func testASiteThatRefusesTheCloudBrowserAsksOnceForYourMacWithThreeAnswers() {
         let app = DemoApp.launch("next-21-chat-mac-card")
         XCTAssertTrue(app.staticTexts["用你 Mac 的 Chrome 打开 jal.example？"].waitForExistence(timeout: 10), "no card asks to open the refused site on the Mac")
