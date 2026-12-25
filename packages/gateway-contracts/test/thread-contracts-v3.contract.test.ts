@@ -15,7 +15,6 @@ import {
   threadConflictV3Schema,
   threadDetailSnapshotV3Schema,
   threadEventsV3SubscriptionSchema,
-  threadExecutionEnvironmentSchema,
   threadExecutionRecordSchema,
   threadExecutionStateSchema,
   threadGatewayMessageSchema,
@@ -79,58 +78,6 @@ describe("Thread Gateway v3 contracts", () => {
     ).toThrow();
   });
 
-  it("describes the execution environment without internal identities or command text", () => {
-    const query = {
-      ...envelope,
-      kind: "query",
-      type: "thread.execution_environment",
-      payload: {},
-    };
-    expect(threadGatewayMessageSchema.parse(query)).toEqual(query);
-    expect(() =>
-      threadGatewayMessageSchema.parse({ ...query, payload: { threadId: "thread-s2" } }),
-    ).toThrow();
-    const environment = {
-      mode: "strict",
-      programs: [
-        {
-          threadId: "thread-s2",
-          kind: "service",
-          toolName: "bash",
-          startedAt: "2026-09-27T00:00:00.000Z",
-        },
-        {
-          threadId: null,
-          kind: "background",
-          toolName: "bash",
-          startedAt: "2026-09-27T00:01:00.000Z",
-        },
-      ],
-      unavailableTools: [
-        { toolName: "bash", reasonCode: "SANDBOX_OPERATION_SRT_ONLY" },
-        { toolName: "read", reasonCode: "SANDBOX_BINDING_SRT_ONLY" },
-      ],
-    };
-    expect(threadExecutionEnvironmentSchema.parse(environment)).toEqual(environment);
-    const snapshot = {
-      ...envelope,
-      kind: "snapshot",
-      type: "thread.execution_environment_snapshot",
-      payload: { environment, generatedAt: "2026-09-27T00:00:00.000Z" },
-    };
-    expect(threadGatewayMessageSchema.parse(snapshot)).toEqual(snapshot);
-    const [program] = environment.programs;
-    for (const patch of [
-      { mode: "default" },
-      { programs: [{ ...program, kind: "foreground" }] },
-      { programs: [{ ...program, command: "npm run dev" }] },
-      { programs: [{ ...program, jobId: "job-s2" }] },
-      { programs: [{ ...program, startedAt: null }] },
-      { unavailableTools: [{ toolName: "bash", reasonCode: "SANDBOX_STRICT_MODE_UNAVAILABLE" }] },
-    ])
-      expect(() => threadExecutionEnvironmentSchema.parse({ ...environment, ...patch })).toThrow();
-  });
-
   it("[ADR-0395] knows six kinds of round lines, and only a working one carries a clock", () => {
     const doing = {
       activity: "step",
@@ -172,6 +119,7 @@ describe("Thread Gateway v3 contracts", () => {
       openedByRunId: "run:owner-1",
       forMessageId: "message:owner-1",
       openedByStepId: "tool:abc",
+      onlineComputer: false,
       layer: 2,
       waitingApproval: false,
       doing: { text: "在查新干线时刻", icon: "train" },
@@ -245,6 +193,44 @@ describe("Thread Gateway v3 contracts", () => {
     };
     expect(threadGatewayMessageSchema.parse(tree)).toEqual(tree);
     expect(() => threadGatewayMessageSchema.parse({ ...tree, payload: {} })).toThrow();
+    const computer = {
+      ...envelope,
+      kind: "snapshot",
+      type: "thread.online_computer_snapshot",
+      payload: {
+        subthreadId: "thread:sub:1",
+        computer: {
+          putAway: true,
+          onlyTheseSites: ["data.example.com"],
+          files: [{ name: "书单.xlsx", sizeBytes: 12, because: "agreed" }],
+          traffic: {
+            sites: [{ host: "data.example.com", submitted: false, agreed: false }],
+            blocked: [
+              {
+                host: "pages.example.com",
+                method: "POST",
+                path: "/publish",
+                reason: "LEAVES_SOMETHING_BEHIND",
+              },
+              { host: "x.example.com", method: null, path: null, reason: "SITE_NOT_ALLOWED" },
+            ],
+            more: false,
+          },
+          back: [{ path: "/srv/work/downloads/表.csv", sizeBytes: 3 }],
+          left: [],
+        },
+        generatedAt: "2026-11-25T00:02:00.000Z",
+      },
+    };
+    expect(threadGatewayMessageSchema.parse(computer)).toEqual(computer);
+    const ask = {
+      ...envelope,
+      kind: "query",
+      type: "thread.online_computer",
+      payload: { subthreadId: "thread:sub:1" },
+    };
+    expect(threadGatewayMessageSchema.parse(ask)).toEqual(ask);
+    expect(() => threadGatewayMessageSchema.parse({ ...ask, payload: {} })).toThrow();
     const treeSnapshot = {
       ...envelope,
       kind: "snapshot",

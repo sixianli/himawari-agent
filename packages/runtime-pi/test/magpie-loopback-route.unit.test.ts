@@ -26,7 +26,7 @@ async function body(request: IncomingMessage): Promise<Record<string, unknown>> 
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
 }
 
-async function fakeMagpie(): Promise<{
+async function fakeMagpie(answeredBy?: string): Promise<{
   readonly baseUrl: string;
   readonly requests: {
     url: string;
@@ -48,7 +48,10 @@ async function fakeMagpie(): Promise<{
       session: request.headers["x-session-affinity"],
       body: await body(request),
     });
-    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.writeHead(200, {
+      "content-type": "text/event-stream",
+      ...(answeredBy === undefined ? {} : { "x-magpie-model": answeredBy }),
+    });
     const frames = [
       {
         id: "chatcmpl-magpie-01",
@@ -71,8 +74,8 @@ async function fakeMagpie(): Promise<{
   return { baseUrl: `http://127.0.0.1:${port}/v1`, requests };
 }
 
-it("streams through a loopback Magpie route with the pinned Pi runtime and prices tokens locally", async () => {
-  const magpie = await fakeMagpie();
+async function backgroundCall(answeredBy?: string) {
+  const magpie = await fakeMagpie(answeredBy);
   const descriptor: ConfiguredPiModelDescriptor = {
     ref: "magpie-primary",
     routingClass: "primary",
@@ -100,7 +103,15 @@ it("streams through a loopback Magpie route with the pinned Pi runtime and price
   const transport = new PiModelTransport({
     egress: testModelEgress(),
     models: new ConfiguredPiModelBindingPort({
-      descriptors: [descriptor],
+      descriptors: [
+        descriptor,
+        {
+          ...descriptor,
+          ref: "magpie:opencode-go/deepseek-v4.1-flash",
+          model: "opencode-go/deepseek-v4.1-flash",
+          cost: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
+        },
+      ],
       secretSource: { productionSuitable: true, resolve: async () => GATEWAY_KEY },
     }),
     payloads: {
@@ -132,6 +143,23 @@ it("streams through a loopback Magpie route with the pinned Pi runtime and price
     events.push(event);
   }
 
+  return { events, magpie, writes };
+}
+
+it("prices a background call by the listed price of the model that answered", async () => {
+  const { events } = await backgroundCall("opencode-go/deepseek-v4.1-flash");
+
+  expect(events.at(-1)).toMatchObject({
+    type: "model.completed",
+    costMicros: 210,
+    answeredPricing: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
+  });
+});
+
+it("streams through a loopback Magpie route with the pinned Pi runtime and prices tokens locally", async () => {
+  const { events, magpie, writes } = await backgroundCall();
+
+  expect(events.at(-1)).not.toHaveProperty("answeredPricing");
   expect(events.at(-1)).toMatchObject({
     type: "model.completed",
     inputTokens: 1000,

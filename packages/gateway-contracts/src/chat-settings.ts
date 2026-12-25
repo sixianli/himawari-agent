@@ -225,7 +225,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("memory.external.respond", ANSWERS_A_CARD),
   notSetting("memory.external.undo", MEMORY_CONTENT),
   notSetting("memory.mcpSync.projectDecide", ANSWERS_A_CARD),
-  notSetting("memory.mcpSync.noteDecide", ANSWERS_A_CARD),
   notSetting("memory.mcpSync.attentionResolve", ANSWERS_A_CARD),
   notSetting("memory.batch.undo", MEMORY_CONTENT),
   notSetting("memory.review.respond", ACTS_ON_ONE_ITEM),
@@ -277,7 +276,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
   notSetting("capability.install.approve", OPERATIONS),
   notSetting("capability.update.respond", OPERATIONS),
   notSetting("capability.disable", OPERATIONS),
-  notSetting("capability.reactivate", OPERATIONS),
   notSetting("capability.rollback", OPERATIONS),
 ]);
 

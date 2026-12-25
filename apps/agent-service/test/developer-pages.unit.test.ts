@@ -1,4 +1,4 @@
-import type { DeveloperScreenName } from "@himawari-agent/gateway-contracts";
+import type { DeveloperScreen, DeveloperScreenName } from "@himawari-agent/gateway-contracts";
 import { RETIRED_DEVELOPER_SCREENS } from "@himawari-agent/gateway-contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -63,6 +63,27 @@ describe("[ADR-0386] 快不快", () => {
     const slow = await scene.read("runs", "slow:tool");
     expect(rowsUnder(slow, "先去用工具 · 20 轮")).toHaveLength(20);
     expect(rowsUnder(slow, "先去用工具 · 20 轮")[0]?.title).toBe("查一下天气");
+  });
+
+  it("[I-261225-yftc] 开口以后才压缩的，不算中途压缩拖慢了开口", async () => {
+    const scene = world.scene();
+    const seed = { tools: [{ tool: "web_fetch" }], firstTextAfterSeconds: 30, compacted: true };
+    chats(scene, 3, { ...seed, text: "压缩完才开口", compactedAfterSeconds: 20 });
+    chats(scene, 2, {
+      ...seed,
+      text: "开口以后才压缩",
+      compactedAfterSeconds: 40,
+      from: "2026-12-20T06:00:00.000Z",
+    });
+    const page = await scene.read("ttft");
+    expect(shown(rowsUnder(page, "慢的 5 轮，慢在哪"))).toEqual([
+      ["先去用工具", "2 轮", null],
+      ["用工具，又中途压缩以前的对话", "3 轮", null],
+    ]);
+    const tagged = rowsUnder(page, "最慢的").filter((row) => row.detail?.includes("中途压缩"));
+    expect(tagged.map((row) => row.title)).toEqual(Array(3).fill("压缩完才开口"));
+    const slow = await scene.read("runs", "slow:compacted");
+    expect(rowsUnder(slow, "用工具，又中途压缩以前的对话 · 3 轮")).toHaveLength(3);
   });
 
   it("不标坏：轮数够而且都快", async () => {
@@ -393,6 +414,41 @@ describe("[ADR-0386] 后台的活", () => {
     ]);
     expect(verdictOf(await world.scene().read("jobs")).judgement).toBe("unsure");
   });
+
+  it("[ADR-0368] 试过的技能写结果、谁提的和花费，没过的也留着；没试过就没有这一段", async () => {
+    const scene = world.scene();
+    const run = scene.run({ at: "2026-12-20T00:00:00.000Z" });
+    const seed = { name: "expense-report", run } as const;
+    scene.trial({
+      ...seed,
+      at: "2026-12-20T00:10:00.000Z",
+      source: "self_proposed",
+      state: "not_better",
+      spentMicros: 700_000,
+    });
+    scene.trial({
+      ...seed,
+      at: "2026-12-21T00:10:00.000Z",
+      source: "owner_asked",
+      state: "running",
+    });
+    scene.trial({
+      ...seed,
+      at: "2026-12-01T00:10:00.000Z",
+      source: "owner_asked",
+      state: "better",
+    });
+    const rows = rowsUnder(await scene.read("jobs"), "试技能");
+    expect(shown(rows)).toEqual([
+      ["expense-report", "正在试", "12-21 09:10 · 你要的 · $0"],
+      ["expense-report", "没有更好", "12-20 09:10 · 自己沉淀的 · $0.70"],
+    ]);
+    expect(rows.map(({ open }) => open)).toEqual([
+      { screen: "run", target: run },
+      { screen: "run", target: run },
+    ]);
+    expect(JSON.stringify(await world.scene().read("jobs"))).not.toContain("试技能");
+  });
 });
 
 describe("[ADR-0386] 花费", () => {
@@ -438,6 +494,40 @@ describe("[ADR-0386] 花费", () => {
     expect(shown(rowsUnder(await scene.read("unconfirmed"), "哪几天"))).toEqual([
       ["12 月 10 日", "$0.50", "1 次调用"],
     ]);
+  });
+
+  it("选路由组又没记下是谁答的，本月按固定单价算的钱单独写明；知道实际单价的、直接选模型的不算在里面", async () => {
+    const fixed = { input: 0.45, output: 1.8, cacheRead: 0.055, cacheWrite: 0.45 };
+    const listed = { input: 0.14, output: 0.28, cacheRead: 0.0028, cacheWrite: 0 };
+    const group = "group/himawari-main";
+    const scene = world.scene({
+      models: [
+        { model: group, cost: fixed },
+        { model: "deepseek-direct", cost: fixed },
+      ],
+    });
+    const at = "2026-12-05T00:00:00.000Z";
+    scene.run({ at, costMicros: 600_000, pricedAs: { model: group, price: fixed } });
+    scene.run({ at, costMicros: 400_000, pricedAs: { model: group, price: fixed } });
+    scene.run({ at, costMicros: 80_000, pricedAs: { model: group, price: listed } });
+    scene.run({ at, costMicros: 70_000, pricedAs: { model: "deepseek-direct", price: fixed } });
+    scene.run({
+      at: "2026-11-29T00:00:00.000Z",
+      costMicros: 900_000,
+      pricedAs: { model: group, price: fixed },
+    });
+    const guessed = (page: DeveloperScreen) =>
+      page.blocks
+        .flatMap((block) => (block.kind === "card" ? block.rows : []))
+        .filter((row) => row.title === "按固定单价估的");
+    expect(shown(guessed(await scene.read("money")))).toEqual([
+      ["按固定单价估的", "$1.00", "本月 2 次选了路由组，没记下是哪个模型答的，实际可能多也可能少"],
+    ]);
+
+    const known = world.scene({ models: [{ model: group, cost: fixed }] });
+    known.run({ at, costMicros: 80_000, pricedAs: { model: group, price: listed } });
+    known.run({ at, unconfirmedMicros: 500_000, pricedAs: { model: group, price: fixed } });
+    expect(guessed(await known.read("money"))).toEqual([]);
   });
 
   it("预计超过上限标坏；不满 7 天不预计，写还看不出", async () => {
@@ -513,6 +603,22 @@ describe("[ADR-0386] 出错", () => {
     expect(
       rowsUnder(await scene.read("runs", "tool:web_fetch"), "打开网页没办成 · 1 轮"),
     ).toHaveLength(1);
+  });
+
+  it("柱子加起来等于两段时间失败的总数：范围开头那天只有半天也画，范围以外的不画", async () => {
+    const scene = world.scene();
+    scene.run({ at: "2026-12-08T02:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    scene.run({ at: "2026-12-08T04:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    scene.run({ at: "2026-12-08T12:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    scene.run({ at: "2026-12-10T00:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    scene.run({ at: "2026-12-18T00:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    const page = await scene.read("failed");
+    expect(verdictOf(page).detail).toContain("前 7 天失败过 3 轮");
+    const columns = blocksOf(page, "columns")[0]?.columns ?? [];
+    expect(columns[0]?.spoken).toBe("12 月 8 日，失败 2 轮");
+    expect(
+      columns.flatMap((column) => column.segments).reduce((sum, segment) => sum + segment.value, 0),
+    ).toBe(4);
   });
 
   it("工具动手后出错和没动手就被拦下分开数，按错误码列原因，点进去是那几次", async () => {
@@ -733,6 +839,23 @@ describe("[ADR-0386] 记忆找得对不对", () => {
     const missed = await scene.read("suite", "memory-retrieval|inferential");
     expect(missed.title).toBe("没直说，要自己联想");
     expect(rowsUnder(missed, "错的题").map((row) => row.title)).toEqual(["题目 i"]);
+  });
+
+  it("图的两头就是第一次和最后一次考试的时间，不写成还没到的时间", async () => {
+    const scene = world.scene();
+    const seed = { suite: "memory-retrieval", title: "记忆检索", questions: [direct, linked] };
+    const exams = [
+      "2026-12-19T09:42:00.000Z",
+      "2026-12-20T02:00:00.000Z",
+      "2026-12-21T02:39:00.000Z",
+    ];
+    for (const at of exams) scene.evalRound({ ...seed, at });
+    const chart = blocksOf(await scene.read("recall"), "timeline")[0];
+    expect(chart).toMatchObject({
+      from: Date.parse("2026-12-19T09:42:00.000Z"),
+      to: Date.parse("2026-12-21T02:39:00.000Z"),
+      points: exams.map((at) => ({ t: Date.parse(at) })),
+    });
   });
 
   it("全答对写好，没有成绩写还看不出来", async () => {
@@ -994,5 +1117,190 @@ describe("[ADR-0386] 手机上还没更新的包问旧页名", () => {
     expect([...new Set(SUCCESSORS.map(([screen]) => screen))].sort()).toEqual(
       [...RETIRED_DEVELOPER_SCREENS].sort(),
     );
+  });
+});
+
+describe("[ADR-0400] 有没有办到底", () => {
+  const LIVE = { endingsGoOn: true } as const;
+  const done = { kind: "done", succeeded: 3 } as const;
+  const fell = {
+    kind: "untried",
+    succeeded: 1,
+    failed: 2,
+    wentOn: 1,
+    firstGap: "untried",
+  } as const;
+  const homeIssues = async (scene: DeveloperScene) => {
+    const { blocks } = await scene.read("home");
+    const issues = blocks[1];
+    return issues?.kind === "card" ? issues.rows.map(({ title }) => title) : [];
+  };
+  const homeRow = async (scene: DeveloperScene) =>
+    rowsUnder(await scene.read("home"), "每一轮").find(({ title }) => title === "有没有办到底");
+
+  it("标坏：7 天里 2 件接着办过还是没成，上首页，点进去就是那两件", async () => {
+    const scene = world.scene(LIVE);
+    chats(scene, 22, { ending: done });
+    chats(scene, 3, { from: "2026-12-19T00:00:00.000Z", ending: { kind: "chat" } });
+    scene.run({ at: "2026-12-20T12:40:00.000Z", text: "把名单整理成表格", ending: fell });
+    scene.run({ at: "2026-12-21T01:12:00.000Z", text: "周六哪家牙医能约", ending: fell });
+    scene.run({ at: "2026-12-18T11:05:00.000Z", ending: { kind: "unchecked" } });
+    const page = await scene.read("endings");
+    expect(verdictOf(page)).toEqual({
+      kind: "verdict",
+      judgement: "bad",
+      title: "2 件没办到底就停了",
+      detail: "这 7 天 24 件，另有 1 件没核对",
+    });
+    expect(shown(rowsUnder(page, "怎么停下的"))).toEqual([
+      ["没办到底", "2 件", "四种都不是就停了"],
+      ["办成了", "22 件", null],
+      ["没核对", "1 件", "那会儿没核对成，不算好也不算坏"],
+    ]);
+    expect(shown(rowsUnder(page, "停下前发现没办到底，接着办"))).toEqual([
+      ["接着办过", "2 件", null],
+      ["后来办成了", "0 件", null],
+    ]);
+    expect(blocksOf(page, "text").map(({ body }) => body)).toEqual(["只是聊天的 3 轮不算。"]);
+    const listed = await scene.read("endings", "gap");
+    expect(listed.title).toBe("没办到底");
+    expect(shown(blocksOf(listed, "card")[0]?.rows ?? [])).toEqual([
+      ["周六哪家牙医能约", null, "12-21 10:12 · 差在：还有没试过的路就停了"],
+      ["把名单整理成表格", null, "12-20 21:40 · 差在：还有没试过的路就停了"],
+    ]);
+    expect(blocksOf(await scene.read("home"), "card")[0]?.rows).toContainEqual(
+      expect.objectContaining({
+        title: "有没有办到底",
+        value: "2 件没有",
+        valueTone: "red",
+        detail: "最近一件差在：还有没试过的路就停了",
+        open: { screen: "endings", target: null },
+      }),
+    );
+    expect(await homeRow(scene)).toMatchObject({ value: "2 件没有", valueTone: "red" });
+  });
+
+  it("只有 1 件，或 2 件隔了超过 7 天，要看一眼但不标坏；不满 20 件也照样提醒", async () => {
+    for (const days of [["2026-12-20"], ["2026-12-02", "2026-12-20"]]) {
+      const scene = world.scene(LIVE);
+      for (const day of days) scene.run({ at: `${day}T00:00:00.000Z`, ending: fell });
+      const page = await scene.read("endings", null, { from: "2026-11-25T00:00:00.000Z" });
+      expect(verdictOf(page)).toMatchObject({
+        judgement: "unsure",
+        title: `${days.length} 件没办到底就停了`,
+      });
+    }
+  });
+
+  it("不标坏：接着办以后都办成了，首页最上面不出现它", async () => {
+    const scene = world.scene(LIVE);
+    chats(scene, 18, { ending: done });
+    chats(scene, 2, {
+      from: "2026-12-21T00:00:00.000Z",
+      ending: { ...done, wentOn: 1, firstGap: "unproven" },
+    });
+    scene.run({ at: "2026-12-21T03:00:00.000Z", ending: { kind: "needs_owner", succeeded: 1 } });
+    scene.run({ at: "2026-12-21T04:00:00.000Z", ending: { kind: "waiting", waiting: 1 } });
+    scene.run({ at: "2026-12-21T05:00:00.000Z", ending: { kind: "cannot", failed: 1 } });
+    const page = await scene.read("endings");
+    expect(verdictOf(page)).toEqual({
+      kind: "verdict",
+      judgement: "good",
+      title: "每件都有着落",
+      detail: "这 7 天 23 件，接着办过 2 件，办成 2 件",
+    });
+    expect(shown(rowsUnder(page, "怎么停下的"))).toEqual([
+      ["办成了", "20 件", null],
+      ["差你一步", "1 件", "有卡或问题在等你"],
+      ["在等", "1 件", "挂着提醒或任务，会自己回来"],
+      ["办不到", "1 件", "说清了为什么"],
+    ]);
+    expect(await homeIssues(scene)).not.toContain("有没有办到底");
+    expect(await homeRow(scene)).toMatchObject({ value: "都有着落", valueTone: "ink" });
+    const nudged = await scene.read("endings", "on");
+    expect(nudged.title).toBe("接着办过的");
+    expect(blocksOf(nudged, "card")[0]?.rows).toHaveLength(2);
+  });
+
+  it("不满 20 件写还看不出来；模型没把握的单独一行，不算没办到底", async () => {
+    const scene = world.scene(LIVE);
+    chats(scene, 19, { ending: done });
+    scene.run({ at: "2026-12-21T03:00:00.000Z", ending: { kind: "untried", succeeded: 1 } });
+    const page = await scene.read("endings");
+    expect(verdictOf(page)).toEqual({
+      kind: "verdict",
+      judgement: "unsure",
+      title: "还看不出来：只有 19 件",
+      detail: "满 20 件才判好坏",
+    });
+    expect(shown(rowsUnder(page, "怎么停下的"))).toEqual([
+      ["办成了", "19 件", null],
+      ["拿不准", "1 件", "核对的模型没把握，没有催"],
+    ]);
+    expect(await homeIssues(scene)).not.toContain("有没有办到底");
+    expect(verdictOf(await world.scene(LIVE).read("endings"))).toMatchObject({
+      judgement: "unsure",
+      title: "还看不出来：这 7 天一件都没有",
+    });
+  });
+
+  it("还没打开时只记着看：会催的不标坏、不上首页", async () => {
+    const scene = world.scene();
+    chats(scene, 25, { ending: done });
+    chats(scene, 4, {
+      from: "2026-12-21T00:00:00.000Z",
+      text: "查机场怎么走",
+      ending: { kind: "promised", succeeded: 1, wouldGoOn: true },
+    });
+    const page = await scene.read("endings");
+    expect(verdictOf(page)).toEqual({
+      kind: "verdict",
+      judgement: "unsure",
+      title: "先记着看，还没开始催",
+      detail: "不用催的攒了 25 件，满 50 件、逐条看过才打开",
+    });
+    expect(rowsUnder(page, "怎么停下的")[0]).toMatchObject({
+      title: "会催的",
+      value: "4 件",
+      valueTone: "ink",
+      detail: "打开以后，这几件会接着办",
+    });
+    expect((await scene.read("endings", "gap")).title).toBe("会催的");
+    expect(await homeIssues(scene)).not.toContain("有没有办到底");
+    expect(await homeRow(scene)).toMatchObject({ value: "先记着看", valueTone: "ink" });
+  });
+
+  it("一轮都没核对过时，首页不放这一行；记下第一轮以后才放", async () => {
+    const scene = world.scene();
+    chats(scene, 3, {});
+    expect(await homeRow(scene)).toBeUndefined();
+    scene.run({ at: "2026-12-21T06:00:00.000Z", ending: { kind: "chat" } });
+    expect(await homeRow(scene)).toMatchObject({ value: "先记着看" });
+  });
+
+  it("一轮的最上面写怎么停的、凭什么、停下前发现了什么；只是聊天的不写", async () => {
+    const scene = world.scene(LIVE);
+    const nudged = scene.run({
+      at: "2026-12-21T06:03:00.000Z",
+      ending: { ...done, failed: 1, wentOn: 1, firstGap: "unproven" },
+    });
+    const short = scene.run({ at: "2026-12-21T07:00:00.000Z", ending: fell });
+    const talk = scene.run({ at: "2026-12-21T08:00:00.000Z", ending: { kind: "chat" } });
+    const page = await scene.read("run", nudged);
+    expect(verdictOf(page)).toEqual({
+      kind: "verdict",
+      judgement: "good",
+      title: "办成了",
+      detail: "4 步里成了 3 步",
+    });
+    expect(shown(rowsUnder(page, "停下前发现"))).toEqual([
+      ["交之前没打开看过", null, "接着办了一次"],
+    ]);
+    expect(verdictOf(await scene.read("run", short))).toMatchObject({
+      judgement: "bad",
+      title: "没办到底",
+      detail: "接着办过一次，还是没成",
+    });
+    expect((await scene.read("run", talk)).blocks[0]?.kind).toBe("text");
   });
 });

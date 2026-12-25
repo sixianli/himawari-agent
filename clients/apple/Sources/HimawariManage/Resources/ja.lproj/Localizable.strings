@@ -12,6 +12,8 @@
 "approval.open" = "内容を見る";
 "approval.deny" = "やめる";
 "approval.openList" = "承認リストで見る";
+"approval.unread" = "読み込めませんでした";
+"approval.partlyUnread" = "一部を読み込めませんでした";
 "approval.confirm" = "承認";
 "approval.why" = "確認する理由";
 "approval.fields" = "ページに入力する内容";
@@ -62,8 +64,5 @@
 "allowance.notSaved" = "今回は承認しましたが、承認の範囲を記録できませんでした。次に同じことがあればまた確認します";
 "abilities.systemAccess" = "システムの許可";
 "abilities.allowedBySystem" = "システムで許可したこと";
-"handOver.caption" = "少し代わってほしい";
-"handOver.takeOver" = "代わる";
-"handOver.decline" = "ログインしない";
 "handOver.signIn" = "アカウントとパスワードを入力";
 "handOver.loginNotSaved" = "ページには入力しましたが、金庫には保存できませんでした。";

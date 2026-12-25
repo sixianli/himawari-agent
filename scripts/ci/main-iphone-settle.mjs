@@ -491,6 +491,8 @@ export const settledOnTop = (settled) => (latest) => ({
   ...settled,
   settledRuns: [...new Set([...latest.settledRuns, ...settled.settledRuns])],
   current: latest.current?.id === settled.current?.id ? null : latest.current,
+  audit: latest.audit,
+  audits: latest.audits,
 });
 
 async function main() {

@@ -519,7 +519,6 @@ function createAdapter(
   createSession: ReturnType<typeof fakeSessionFactory>,
   model: Partial<Model<Api>> = {},
   now: () => string = () => NOW,
-  onToolCallStarted?: PiAgentRuntimeAdapterDependencies["onToolCallStarted"],
   onModelStreamFailed?: PiAgentRuntimeAdapterDependencies["onModelStreamFailed"],
   onAssistantText?: PiAgentRuntimeAdapterDependencies["onAssistantText"],
   onToolCallProgress?: PiAgentRuntimeAdapterDependencies["onToolCallProgress"],
@@ -527,7 +526,6 @@ function createAdapter(
   return new PiAgentRuntimeAdapter({
     timeZone: fixedTimeZone("UTC"),
     egress: testModelEgress(),
-    ...(onToolCallStarted ? { onToolCallStarted } : {}),
     ...(onAssistantText ? { onAssistantText } : {}),
     ...(onToolCallProgress ? { onToolCallProgress } : {}),
     ...(onModelStreamFailed ? { onModelStreamFailed } : {}),
@@ -1534,64 +1532,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
     expect(boundaries[1]?.occurredAt).toBe(expected["toolcall_start"]);
   });
 
-  it("announces a streamed tool call by name as soon as it starts, before its events are recorded", async () => {
-    const projection = new RecordingProjection();
-    const started: [string, string][] = [];
-    let startedWhenArgumentsBegan = -1;
-    const message = {
-      role: "assistant",
-      timestamp: 456,
-      content: [
-        { type: "thinking", thinking: "plan" },
-        { type: "toolCall", id: "call-1", name: "write", arguments: {} },
-        { type: "toolCall", id: "call-2", name: "bash", arguments: {} },
-      ],
-    };
-    const adapter = createAdapter(
-      projection,
-      new RecordingRuntimeTools(),
-      fakeSessionFactory((emit) => {
-        emit({ type: "agent_start" });
-        emit({ type: "message_start", message });
-        emit({
-          type: "message_update",
-          message,
-          assistantMessageEvent: { type: "thinking_start", contentIndex: 0 },
-        });
-        emit({
-          type: "message_update",
-          message,
-          assistantMessageEvent: { type: "toolcall_start", contentIndex: 1 },
-        });
-        startedWhenArgumentsBegan = started.length;
-        emit({
-          type: "message_update",
-          message,
-          assistantMessageEvent: { type: "toolcall_delta", contentIndex: 1 },
-        });
-        emit({
-          type: "message_update",
-          message,
-          assistantMessageEvent: { type: "toolcall_start", contentIndex: 2 },
-        });
-        emit({
-          type: "message_end",
-          message: { ...message, content: [{ type: "text", text: "Done" }], stopReason: "stop" },
-        });
-        emit({ type: "agent_settled" });
-      }),
-      {},
-      () => NOW,
-      (runRequest, toolName) => started.push([runRequest.runId, toolName]),
-    );
-    await collect(adapter.run(request));
-    expect(startedWhenArgumentsBegan).toBe(1);
-    expect(started).toEqual([
-      [request.runId, "write"],
-      [request.runId, "bash"],
-    ]);
-  });
-
   it("hands every growing answer text to the live feed as the model writes it", async () => {
     const projection = new RecordingProjection();
     const seen: Array<[string, unknown, string]> = [];
@@ -1628,7 +1568,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       }),
       {},
       () => NOW,
-      undefined,
       undefined,
       (runRequest, message) => seen.push([runRequest.runId, message.timestamp, message.text]),
     );
@@ -1700,7 +1639,6 @@ describe("Pi Agent Runtime adapter compatibility", () => {
       }),
       {},
       () => NOW,
-      undefined,
       undefined,
       undefined,
       (_request, progress) => {
@@ -2483,13 +2421,25 @@ describe("Pi Agent Runtime adapter compatibility", () => {
   });
 
   it.each([
-    ["Model invocation admission was blocked", "Model invocation admission was blocked"],
-    ["400: PRIVATE_PROVIDER_DATA", "provider_status_400"],
-    ["PI_REQUEST_HEAD_DIVERGED", "PI_REQUEST_HEAD_DIVERGED"],
-    ["provider included an unsafe raw failure", "provider_message_withheld"],
+    [
+      "Model invocation admission was blocked",
+      "PI_MODEL_CALL_BLOCKED",
+      "Model invocation admission was blocked",
+    ],
+    ["Model budget settlement failed", "PI_MODEL_CALL_BLOCKED", "Model budget settlement failed"],
+    ["400: PRIVATE_PROVIDER_DATA", "PI_MODEL_ERROR", "provider_status_400"],
+    ["PI_REQUEST_HEAD_DIVERGED", "PI_REQUEST_HEAD_DIVERGED", "PI_REQUEST_HEAD_DIVERGED"],
+    [
+      "Model provider stream ended without a terminal event",
+      "PI_MODEL_STREAM_CUT",
+      "Model provider stream ended without a terminal event",
+    ],
+    ["Connection error.", "PI_MODEL_UNREACHABLE", "Connection error."],
+    ["fetch failed PRIVATE_HOST", "PI_MODEL_ERROR", "provider_message_withheld"],
+    ["provider included an unsafe raw failure", "PI_MODEL_ERROR", "provider_message_withheld"],
   ])(
     "reports why the model stream failed without provider text: %s",
-    async (errorMessage, logged) => {
+    async (errorMessage, code, logged) => {
       const failures: { code: string; message: string }[] = [];
       const adapter = createAdapter(
         new RecordingProjection(),
@@ -2505,11 +2455,10 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         }),
         {},
         () => NOW,
-        undefined,
         (_request, failure) => failures.push(failure),
       );
       await collect(adapter.run(request));
-      expect(failures).toEqual([{ code: "PI_MODEL_ERROR", message: logged }]);
+      expect(failures).toEqual([{ code, message: logged }]);
     },
   );
 
@@ -5253,107 +5202,6 @@ it.each(["saved", "storage-failed"] as const)(
   },
 );
 
-it.each(["known", "rejected", "missing-reader", "wrong-call"] as const)(
-  "restores a known result without reentering tool execution: %s",
-  async (scenario) => {
-    const model = await createFauxModelFixture("已收到原结果", {
-      name: "controlled_action",
-      id: "late-result-call",
-      arguments: { value: "original" },
-    });
-    const projection = new HistoryRecordingProjection();
-    const snapshots = new Map<string, unknown>();
-    const slots: number[] = [];
-    const preflight = vi.fn(async () => ({
-      allowed: true,
-      permissionDecisionRef: "test",
-      reasonCode: "test",
-    }));
-    const execute = vi.fn(async () => ({
-      outcome: "result_unknown" as const,
-      resultRef: null,
-      errorCode: "WAIT_EXPIRED",
-      externalActionId: "original-job",
-      modelContent: "结果待核查",
-    }));
-    const recoverResult = vi.fn(async () => {
-      if (scenario === "rejected") throw new Error("RESULT_NO_LONGER_DISCLOSABLE");
-      return {
-        outcome: "succeeded" as const,
-        resultRef: "original-output",
-        errorCode: null,
-        externalActionId: "original-job",
-        modelContent: "原工具的确定结果",
-      };
-    });
-    const tools = {
-      listAuthorized: async () => [
-        {
-          name: "controlled_action",
-          description: "test",
-          capabilityRef: "test.late-result",
-          capabilityHandleRef: null,
-          parameters: { type: "object", properties: { value: { type: "string" } } },
-        },
-      ],
-      preflight,
-      execute,
-      ...(scenario === "missing-reader" ? {} : { recoverResult }),
-    };
-    const create = () =>
-      new PiAgentRuntimeAdapter({
-        timeZone: fixedTimeZone("UTC"),
-        egress: testModelEgress(),
-        projection,
-        tools,
-        models: model.models,
-        cwd: process.cwd(),
-        now: () => NOW,
-        admission: async (scope) => allowAdmission(scope),
-        logicalSlot: (_request, ordinal) => {
-          slots.push(ordinal);
-          return `late-result:${ordinal}`;
-        },
-        continuations: {
-          save: async (_request, value) => {
-            const ref = `late-snapshot:${snapshots.size}`;
-            snapshots.set(ref, structuredClone(value));
-            return ref;
-          },
-          load: async (_request, ref) => structuredClone(snapshots.get(ref)),
-        },
-      });
-    const input = { ...request, modelRef: model.descriptor.ref };
-    expect((await collect(create().run(input))).at(-1)?.type).toBe("runtime.result_unknown");
-    expect(execute).toHaveBeenCalledTimes(1);
-    const resumedInput = {
-      ...input,
-      continuationRef: "late-snapshot:0",
-      knownToolResult: {
-        capabilityRef: "test.late-result",
-        continuationRef: "late-snapshot:0",
-        toolCallId: scenario === "wrong-call" ? "different-call" : "late-result-call",
-        jobId: "original-job",
-        invocationId: "original-invocation",
-      },
-    };
-    const resumed = await collect(create().run(resumedInput));
-    expect(execute).toHaveBeenCalledTimes(1);
-    expect(preflight).toHaveBeenCalledTimes(1);
-    expect(snapshots.size).toBe(1);
-    if (scenario === "known") {
-      expect(recoverResult).toHaveBeenCalledTimes(1);
-      expect(resumed.at(-1)?.type).toBe("runtime.completed");
-      expect(slots).toEqual([1, 2]);
-      expect(JSON.stringify(model.observed.at(-1))).toContain("原工具的确定结果");
-    } else {
-      expect(resumed.at(-1)?.type).not.toBe("runtime.completed");
-      expect(slots).toEqual([1]);
-      expect(model.observed).toHaveLength(1);
-    }
-  },
-);
-
 it("forwards Pi cancellation to a product tool without persisting the signal in its identity", async () => {
   const model = await createFauxModelFixture("Must not answer after Stop", {
     name: "restaurant_search",
@@ -5422,7 +5270,7 @@ it("forwards Pi cancellation to a product tool without persisting the signal in 
   }
 });
 
-it("links regenerated file calls through native Pi history and stops changing-content conflicts", async () => {
+it("stops a turn whose file writes keep conflicting even though every candidate differs", async () => {
   const calls = Array.from({ length: 8 }, (_, index) => ({
     name: "write",
     id: `file-conflict-${index}`,
@@ -5470,16 +5318,7 @@ it("links regenerated file calls through native Pi history and stops changing-co
   const writes = tools.execute.mock.calls
     .map(([call]) => call)
     .filter((call) => call.capabilityRef === "coding.write");
-  expect(writes.map((call) => call.fileConflictOf)).toEqual([
-    undefined,
-    "file-conflict-0",
-    "file-conflict-1",
-    "file-conflict-2",
-    "file-conflict-3",
-    "file-conflict-4",
-    "file-conflict-5",
-    "file-conflict-6",
-  ]);
+  expect(writes).toHaveLength(8);
   expect(events.at(-1)).toMatchObject({
     type: "runtime.failed",
     errorCode: "PI_TOOL_LOOP_DETECTED",

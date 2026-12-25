@@ -26,6 +26,10 @@ private actor SkillsServer: DeviceTransport {
             return DeviceResponse(status: 200, body: Data(#"{"payload":{"skills":[{\#(item)}]}}"#.utf8))
         case .string("skills.detail.read"):
             return DeviceResponse(status: 200, body: Data(#"{"payload":{\#(item),"hasBundled":false,"quotes":[],"reads":0,"lastReadAt":null,"files":[],"versions":[]}}"#.utf8))
+        case .string("skills.trial.read") where !refusing:
+            return DeviceResponse(status: 200, body: Data(#"{"payload":{"name":"expense-report","tasks":[{"objective":"整理收据","candidate":null,"baseline":null}]}}"#.utf8))
+        case .string("skills.export.read") where !refusing:
+            return DeviceResponse(status: 200, body: Data(#"{"payload":{"name":"expense-report","format":"plugin","fileName":"expense-report-plugin.zip","archiveBase64":"UEsFBg==","generatedAt":"2026-12-22T00:31:00.000Z"}}"#.utf8))
         default:
             return DeviceResponse(status: refusing ? 409 : 200, body: Data("{}".utf8))
         }
@@ -47,6 +51,34 @@ final class SkillsStoreTests: XCTestCase {
         let changes = await server.changes()
         XCTAssertEqual(changes, [.object(["name": .string("expense-report"), "action": .string("restore"), "version": .number(1)])])
         XCTAssertNotNil(store.details["expense-report"])
+    }
+
+    func testAnExportIsAFileNamedByTheServerInTheFormatThatWasAskedFor() async throws {
+        let server = SkillsServer()
+        let store = SkillsStore(gateway: ManageGateway(transport: server))
+        let exported = await store.export("expense-report", as: .plugin)
+        let file = try XCTUnwrap(exported)
+        XCTAssertEqual(file.lastPathComponent, "expense-report-plugin.zip")
+        XCTAssertEqual(try Data(contentsOf: file), Data([0x50, 0x4B, 0x05, 0x06]))
+        let asked = await server.sent.last?["payload"]
+        XCTAssertEqual(asked, .object(["name": .string("expense-report"), "format": .string("plugin")]))
+        XCTAssertTrue(store.working.isEmpty)
+    }
+
+    func testWhatATrialMadeIsReadByTheNameOfTheSkill() async throws {
+        let server = SkillsServer()
+        let store = SkillsStore(gateway: ManageGateway(transport: server))
+        let work = try await store.trial("expense-report")
+        XCTAssertEqual(work.tasks.map(\.objective), ["整理收据"])
+        let asked = await server.sent.last?["payload"]
+        XCTAssertEqual(asked, .object(["name": .string("expense-report")]))
+    }
+
+    func testAnExportTheServerRefusesLeavesNoFile() async {
+        let store = SkillsStore(gateway: ManageGateway(transport: SkillsServer(refusing: true)))
+        let exported = await store.export("expense-report", as: .skill)
+        XCTAssertNil(exported)
+        XCTAssertTrue(store.working.isEmpty)
     }
 
     func testAChangeTheServerRefusesPutsTheSwitchBack() async {

@@ -1,0 +1,20 @@
+调用点：apps/agent-service/src/production-skill-trials.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== skill-trials.avoid ==
+用途：试一个技能时重做的那件事“不要做什么”一格
+位置：last-user-message　输出：free-text
+----
+材料里没有的不要编。
+
+== skill-trials.done-when ==
+用途：试一个技能时重做的那件事“怎样算做完”一格：带不带技能两边写的一样，不透露检查项
+位置：last-user-message　输出：free-text
+----
+照“要做成什么”做完，要交回的都交回了。
+
+== skill-trials.owner-words ==
+用途：试一个技能时重做的那件事“用户的原话”一格：原话里有纠正，写出来等于把检查项告诉做的人
+位置：last-user-message　输出：free-text
+----
+（没有附）

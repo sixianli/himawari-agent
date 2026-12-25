@@ -21,6 +21,8 @@ public final class SkillsStore {
     @ObservationIgnored private let read: () async throws -> SkillsSnapshot
     @ObservationIgnored private let readDetail: (String) async throws -> OwnerSkillDetail
     @ObservationIgnored private let readDiff: (String, Int) async throws -> OwnerSkillDiff
+    @ObservationIgnored private let readTrial: (String) async throws -> OwnerSkillTrialWork
+    @ObservationIgnored private let readArchive: (String, OwnerSkillArchive.Format) async throws -> OwnerSkillArchive
     @ObservationIgnored private let send: (String, OwnerSkill.Action, Int?, String) async throws -> Void
 
     public init(gateway: ManageGateway) {
@@ -32,6 +34,12 @@ public final class SkillsStore {
         }
         readDiff = { name, version in
             try OwnerSkillDiff.decode(try await gateway.read(.v2, "skills.diff.read", payload: ["name": .string(name), "version": .number(Double(version))]))
+        }
+        readTrial = { name in
+            try OwnerSkillTrialWork.decode(try await gateway.read(.v2, "skills.trial.read", payload: ["name": .string(name)]))
+        }
+        readArchive = { name, format in
+            try OwnerSkillArchive.decode(try await gateway.read(.v2, "skills.export.read", payload: ["name": .string(name), "format": .string(format.rawValue)]))
         }
         send = { name, action, version, reason in
             _ = try await gateway.command(
@@ -59,6 +67,14 @@ public final class SkillsStore {
         readDiff = { name, version in
             guard let diff = shelf?.diffs.first(where: { $0.name == name && $0.version == version }) else { throw ManageGatewayError.malformedResponse }
             return diff
+        }
+        readTrial = { name in
+            guard let work = shelf?.trials.first(where: { $0.name == name }) else { throw ManageGatewayError.malformedResponse }
+            return work
+        }
+        readArchive = { name, _ in
+            guard shelf?.details[name] != nil else { throw ManageGatewayError.malformedResponse }
+            return OwnerSkillArchive(fileName: "\(name).zip", data: Data())
         }
         send = { name, action, version, _ in
             if failing { throw ManageGatewayError.rejected(status: 409, code: nil) }
@@ -100,6 +116,17 @@ public final class SkillsStore {
 
     public func diff(_ name: String, version: Int) async throws -> OwnerSkillDiff {
         try await readDiff(name, version)
+    }
+
+    public func trial(_ name: String) async throws -> OwnerSkillTrialWork {
+        try await readTrial(name)
+    }
+
+    public func export(_ name: String, as format: OwnerSkillArchive.Format) async -> URL? {
+        guard !working.contains(name) else { return nil }
+        working.insert(name)
+        defer { working.remove(name) }
+        return try? await readArchive(name, format).write()
     }
 
     public func change(_ name: String, _ action: OwnerSkill.Action, version: Int? = nil, reason: String) async -> Bool {

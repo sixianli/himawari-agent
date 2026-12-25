@@ -25,6 +25,7 @@ implementation: in_progress
   - [版本从哪来](#versions)
   - [服务器状态挪位](#status)
   - [只读和管控的边界](#controls)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -95,6 +96,24 @@ implementation: in_progress
 11. 缓存命中率照 Anthropic 和 OpenAI 的缓存诊断做（<https://platform.claude.com/docs/en/build-with-claude/cache-diagnostics>、<https://developers.openai.com/api/docs/guides/prompt-caching/diagnostics>）：每次模型请求按真正发出去的内容，分段记下指纹（系统提示、工具定义、其他请求设置、每条消息各一个哈希，不记原文），和同一对话、同一用途的上一次请求比，报最早不一样的那一段：换了模型、系统提示变了、工具定义变了、对话被压缩、历史消息被改、请求设置变了；什么都没变却没命中（命中低于上一次输入的 `FOLLOW_UP_CACHE_HIT_FLOOR`），算缓存过期或内容太短，和 Anthropic 的判法一样。白算的 token 记成上一次的输入减去这次从缓存读到的部分。后台按天、按模型画命中率（从缓存读的输入 ÷ 全部输入，只算服务方报了缓存的调用），标出每次上线，按版本列出命中率和没命中的原因，低于同一条线标红。我们走的服务方没有这种诊断接口，所以由服务自己算，字段照抄这两家。
 
 分几步做、每一页放什么、每个数字的定义和数据来源，见[开发者后台方案](https://claude.ai/artifact/1oTs8of2Rcv5Qfr7ibLv63)。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `apps/agent-service/test/production-http-composition.unit.test.ts`「[ADR-0327] refuses developer screens on an instance that is not the operator's」；`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0327] reads the operator switch only as a boolean and leaves it off when absent」 | |
+| 2 | 已做 | `clients/apple/Tests/HimawariManageTests/DeveloperStoreTests.swift`「testAnInstanceWithoutTheOperationHidesTheEntry」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus」 | |
+| 3 | 已做 | `apps/agent-service/test/developer-run-screens.unit.test.ts`「shows a tool step's input and output, a model step's reply and an item's original text」；`apps/agent-service/test/production-developer-control.unit.test.ts`「lists the runs of one cause with the first line of what was asked, and withholds secret text」 | |
+| 4 | 已做 | 现在每份实例只看自己这一份：`packages/persistence-sqlite/test/developer-metrics.unit.test.ts`「reads this owner's runs, calls, spend, releases, reports and processes for the window」。多人时按人汇总的只读接口由 ADR 0348 改写，随多人一起做 | |
+| 5 | 已做 | `apps/agent-service/test/production-release-start.unit.test.ts`「records the release directory once per change and nothing when the service runs outside a release」 | |
+| 6 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheDeveloperEntryShowsOnlyWhenTheServerAnswersAndOpensTheOverviewAndStatus」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheAboutPageListsWhatChangedEachDayInPlainWords」 | |
+| 7 | 已做 | `apps/agent-service/test/developer-server-screens.unit.test.ts`「names the suites that went backwards, the questions newly wrong and how each wrong one fails」；`packages/gateway-contracts/test/developer-screens.contract.test.ts`「accepts every kind of block the screens are drawn from」 | |
+| 8 | 没做 | 没做：服务器只有只读的 `developer.screen.read`，6 个管控动作一个都没有。协调者在问 Andy 还要不要做 | 2027-01-05 |
+| 9 | 已做 | “主动”“接应用办事”“后台的活”三页各数真实用量，由 [ADR 0386](0386-the-developer-pages-answer-one-decision-each.md) 重排：`apps/agent-service/test/developer-pages.unit.test.ts`「数的是看了几件、开口几次和原因：同一轮里的几件算一次，撤回说明也算」；`apps/agent-service/test/developer-pages.unit.test.ts`「只把当面问过的算成问过你，按规则放行的和没问的分开写；记忆改动不算办事」 | |
+| 10 | 已做 | `apps/agent-service/test/production-developer-control.unit.test.ts`「plots every chat run that answered, marks the deploys and leaves out inbox runs」；`apps/agent-service/test/developer-pages.unit.test.ts`「问模型之前就等了很久的一轮，写排队和准备，不说成都在准备」 | |
+| 11 | 已做 | `apps/agent-service/test/developer-cost-screens.unit.test.ts`「shows where one missed call first differs from the call before it and marks the changed characters」；`apps/agent-service/test/cache-misses.unit.test.ts`「the five rows add up to all missed input tokens, chat and compaction together」 | |
 
 <a id="options"></a>
 

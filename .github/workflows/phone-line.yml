@@ -1,0 +1,132 @@
+name: Phone line
+on:
+  pull_request:
+    paths:
+      - scripts/phone-line/**
+      - packages/platform-node/src/asterisk-phone-line.ts
+      - test/qualification/phone-line-qualification.ts
+      - test/qualification/phone-line-provider/**
+      - test/qualification/vitest.phone-line.config.ts
+      - .github/workflows/phone-line.yml
+  workflow_dispatch:
+    inputs:
+      install:
+        description: 考过以后装到生产机上：把这次编译的程序送过去，登上 production 环境 PHONE_LINE_ACCOUNT 写的号码公司账号（用户名:密码@服务器）；不填 PHONE_LINE_ACCOUNT 就沿用生产机上已有的账号。只能从 main 装
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: phone-line-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+defaults:
+  run:
+    shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
+jobs:
+  qualify:
+    name: phone-line/qualify
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 编译 Asterisk，和生产机一样是 arm64
+        run: |
+          repository="$(jq -r .host.image scripts/phone-line/phone-line.json)"
+          docker build -t "$repository:$GITHUB_SHA" scripts/phone-line/image
+          docker save "$repository:$GITHUB_SHA" | gzip > "$RUNNER_TEMP/phone-line.tar.gz"
+          ls -l "$RUNNER_TEMP/phone-line.tar.gz"
+      - name: 开一台扮成号码公司的 Asterisk
+        run: |
+          repository="$(jq -r .host.image scripts/phone-line/phone-line.json)"
+          docker run -d --name provider --network host --tmpfs /run/asterisk -v "$PWD/test/qualification/phone-line-provider:/etc/asterisk:ro" "$repository:$GITHUB_SHA"
+      - name: 照生产机的装法装一遍，登上那台号码公司
+        run: |
+          sudo install -d -m 700 -o "$USER" /tmp/phone-line-secrets
+          { echo 'himawari-line:trial;password@127.0.0.1:5070'; echo 203.0.113.9; cat "$RUNNER_TEMP/phone-line.tar.gz"; } | sudo bash scripts/phone-line/install-phone-line.sh install --secrets /tmp/phone-line-secrets --owner "$USER"
+          sudo bash scripts/phone-line/install-phone-line.sh status
+      - name: 不给账号再装一遍，沿用原来的账号
+        run: |
+          { echo -; echo 203.0.113.9; cat "$RUNNER_TEMP/phone-line.tar.gz"; } | sudo bash scripts/phone-line/install-phone-line.sh install --secrets /tmp/phone-line-secrets --owner "$USER"
+      - name: 账号登不上时要报错，并换回原来那一套
+        run: |
+          status=0
+          { echo 'himawari-line:wrong@127.0.0.1:5070'; echo 203.0.113.9; cat "$RUNNER_TEMP/phone-line.tar.gz"; } | sudo bash scripts/phone-line/install-phone-line.sh install --secrets /tmp/phone-line-secrets --owner "$USER" || status=$?
+          test "$status" = 5
+          now="$(sudo bash scripts/phone-line/install-phone-line.sh status)"
+          echo "$now"
+          [[ "$now" == *registration=Registered* ]]
+      - name: 安装依赖
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:node
+      - name: 用生产那段拨号程序打每一种电话
+        run: |
+          HIMAWARI_PHONE_LINE_PASSWORD_FILE="$(ls /tmp/phone-line-secrets/*)" npx vitest run --config test/qualification/vitest.phone-line.config.ts
+      - name: 出错时看两边的日志
+        if: ${{ failure() }}
+        run: |
+          sudo journalctl -u "$(jq -r .host.service scripts/phone-line/phone-line.json)" --no-pager -n 60 || true
+          docker logs --tail 60 provider || true
+      - name: 留下考过的程序给安装那一步
+        if: ${{ inputs.install }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phone-line
+          path: ${{ runner.temp }}/phone-line.tar.gz
+          retention-days: 1
+          compression-level: 0
+  install:
+    name: phone-line/install
+    needs: qualify
+    if: ${{ inputs.install && github.ref == 'refs/heads/main' && github.repository == 'sixianli/himawari-agent' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: production
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: phone-line
+          path: ${{ runner.temp }}
+      - name: 装好 SSH 钥匙并固定服务器指纹
+        env:
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_HOST: ${{ vars.PROD_HOST }}
+          PROD_HOST_KEY: ${{ vars.PROD_HOST_KEY }}
+        run: |
+          [ -n "$PROD_SSH_KEY" ] && [ -n "$PROD_HOST" ] && [ -n "$PROD_HOST_KEY" ] || { echo "::error::production 环境缺部署钥匙"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$PROD_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s %s\n' "$PROD_HOST" "$PROD_HOST_KEY" > ~/.ssh/known_hosts
+          printf 'Host *\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  UserKnownHostsFile ~/.ssh/known_hosts\n' > ~/.ssh/config
+          chmod 600 ~/.ssh/config
+      - name: 送到生产机上装好，登上号码公司
+        env:
+          PROD_HOST: ${{ vars.PROD_HOST }}
+          PHONE_LINE_ACCOUNT: ${{ secrets.PHONE_LINE_ACCOUNT }}
+          BUSY_ATTEMPTS: 8
+          BUSY_WAIT_SECONDS: 60
+        run: |
+          account="$(printf '%s' "$PHONE_LINE_ACCOUNT" | tr -d '[:space:]')"
+          [ -z "$account" ] || echo "::add-mask::$account"
+          public_address="$(getent ahostsv4 "$PROD_HOST" | awk 'NR == 1 {print $1}')"
+          set +e
+          for attempt in $(seq 1 "$BUSY_ATTEMPTS"); do
+            { printf '%s\n%s\n' "${account:--}" "$public_address"; cat "$RUNNER_TEMP/phone-line.tar.gz"; } | ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "himawari-deploy@$PROD_HOST" "ops phone-line-install"
+            status="${PIPESTATUS[1]}"
+            [ "$status" = 75 ] && [ "$attempt" -lt "$BUSY_ATTEMPTS" ] || break
+            echo "正在打电话或上线，${BUSY_WAIT_SECONDS} 秒后再试（第 $attempt 次）"
+            sleep "$BUSY_WAIT_SECONDS"
+          done
+          exit "$status"
+      - name: 清掉钥匙
+        if: ${{ always() }}
+        run: rm -rf ~/.ssh

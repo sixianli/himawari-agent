@@ -10,7 +10,6 @@ import {
   type ApplePushConfiguration,
   type ApplePushEnvironment,
   type CacheAlertConfiguration,
-  type CapabilityDeploymentConfiguration,
   type ConfigurationPort,
   type ConfiguredCompletionsGenerationModelDescriptor,
   type ConfiguredEmbeddingModelDescriptor,
@@ -58,12 +57,12 @@ import {
   type RecentAuthenticationConfiguration,
   type RunPolicyConfiguration,
   type SkillsConfiguration,
+  type SkillTrialsConfiguration,
   SPEECH_ADAPTERS,
   type SpeechAdapter,
   type SpeechConfiguration,
-  type TaskEnvironmentConfiguration,
-  type TaskEnvironmentImageConfiguration,
   type ToolRefusalConfiguration,
+  type ToolRouteConfiguration,
   WEB_FETCH_MAXIMUM_BYTES,
   WEB_PROVIDER_IDS,
   WEB_PROVIDERS,
@@ -321,71 +320,6 @@ function sha256Digest(value: unknown, field: string): string {
   if (!/^[a-f0-9]{64}$/.test(candidate) || /^0{64}$/.test(candidate))
     throw invalid(field, "must be a lowercase sha256 digest");
   return candidate;
-}
-
-function sha256Reference(value: unknown, field: string): string {
-  const candidate = string(value, field);
-  if (!/^sha256:[a-f0-9]{64}$/.test(candidate) || /^sha256:0{64}$/.test(candidate)) {
-    throw invalid(field, "must be a lowercase sha256 reference");
-  }
-  return candidate;
-}
-
-function parseCapabilityDeploymentConfiguration(value: unknown): CapabilityDeploymentConfiguration {
-  const field = "configuration.capabilityDeployment";
-  const input = record(value, field);
-  rejectUnknown(input, ["snapshotPath", "sha256"], field);
-  return Object.freeze({
-    snapshotPath: absolutePath(input["snapshotPath"], `${field}.snapshotPath`),
-    sha256: sha256Reference(input["sha256"], `${field}.sha256`),
-  });
-}
-
-function hexDigest(value: unknown, field: string): string {
-  const candidate = string(value, field);
-  if (!/^[a-f0-9]{64}$/.test(candidate) || /^0{64}$/.test(candidate)) {
-    throw invalid(field, "must be a lowercase 64-character hex digest");
-  }
-  return candidate;
-}
-
-function parseTaskEnvironmentImage(
-  value: unknown,
-  field: string,
-): TaskEnvironmentImageConfiguration {
-  const input = record(value, field);
-  rejectUnknown(input, ["reference", "digest", "pin"], field);
-  const pin = input["pin"];
-  if (pin !== "registry-digest" && pin !== "image-id") {
-    throw invalid(`${field}.pin`, "must be registry-digest or image-id");
-  }
-  return Object.freeze({
-    reference: safeReference(input["reference"], `${field}.reference`),
-    digest: hexDigest(input["digest"], `${field}.digest`),
-    pin,
-  });
-}
-
-function parseTaskEnvironmentConfiguration(value: unknown): TaskEnvironmentConfiguration {
-  const field = "configuration.taskEnvironments";
-  const input = record(value, field);
-  rejectUnknown(
-    input,
-    ["backendRef", "dockerExecutable", "dockerHost", "image", "egressImage"],
-    field,
-  );
-  const backendRef = safeReference(input["backendRef"], `${field}.backendRef`);
-  if (backendRef === "srt") throw invalid(`${field}.backendRef`, "must not be the SRT backend");
-  return Object.freeze({
-    backendRef,
-    dockerExecutable: absolutePath(input["dockerExecutable"], `${field}.dockerExecutable`),
-    dockerHost:
-      input["dockerHost"] === null || input["dockerHost"] === undefined
-        ? null
-        : safeReference(input["dockerHost"], `${field}.dockerHost`),
-    image: parseTaskEnvironmentImage(input["image"], `${field}.image`),
-    egressImage: parseTaskEnvironmentImage(input["egressImage"], `${field}.egressImage`),
-  });
 }
 
 function stringArray(value: unknown, field: string): readonly string[] {
@@ -733,8 +667,7 @@ function assertIdentitySecretReference(
   }
 }
 
-function parseFileReadRoute(value: unknown): NonNullable<RunPolicyConfiguration["fileRead"]> {
-  const field = "configuration.runPolicy.fileRead";
+function parseToolRoute(value: unknown, field: string): ToolRouteConfiguration {
   const input = record(value, field);
   rejectUnknown(
     input,
@@ -851,7 +784,7 @@ function parsePublicSearchRoute(
   const input = record(value, field);
   if (input["scopeSource"] === undefined) {
     const { providers, providerSecrets, ...route } = input;
-    const parsed = parseFileReadRoute(route);
+    const parsed = parseToolRoute(route, field);
     const chain = parseWebProviders(providers, `${field}.providers`);
     const secrets = parseWebProviderSecrets(providerSecrets, chain, `${field}.providerSecrets`);
     return Object.freeze({
@@ -886,7 +819,7 @@ function parseCodingRoute(value: unknown): NonNullable<RunPolicyConfiguration["c
   if (approval !== undefined && approval !== "workspace_auto" && approval !== "ask")
     throw invalid("configuration.runPolicy.coding.approval", "must be workspace_auto or ask");
   return {
-    ...parseFileReadRoute(route),
+    ...parseToolRoute(route, "configuration.runPolicy.coding"),
     enabledTools: enabledTools as NonNullable<RunPolicyConfiguration["coding"]>["enabledTools"],
     approval: approval === undefined ? "workspace_auto" : approval,
   };
@@ -1221,6 +1154,7 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
       "navigationTimeoutMs",
       "actionTimeoutMs",
       "settleMs",
+      "publicKeepDays",
       "slowAfterMs",
       "reopenAfterMs",
       "giveUpAfterMs",
@@ -1242,6 +1176,7 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
     ),
     actionTimeoutMs: integer(input["actionTimeoutMs"], `${field}.actionTimeoutMs`, 500, 600_000),
     settleMs: integer(input["settleMs"], `${field}.settleMs`, 50, 60_000),
+    publicKeepDays: integer(input["publicKeepDays"], `${field}.publicKeepDays`, 1, 365),
     slowAfterMs: integer(input["slowAfterMs"], `${field}.slowAfterMs`, 500, 600_000),
     reopenAfterMs,
     giveUpAfterMs: integer(
@@ -1259,10 +1194,9 @@ function parseBrowserHandOver(
   field: string,
 ): NonNullable<RunPolicyConfiguration["browser"]>["handOver"] {
   const input = record(value, field);
-  rejectUnknown(input, ["waitSeconds", "controlSeconds", "warnSeconds"], field);
+  rejectUnknown(input, ["controlSeconds", "warnSeconds"], field);
   const controlSeconds = integer(input["controlSeconds"], `${field}.controlSeconds`, 1, 3600);
   return Object.freeze({
-    waitSeconds: integer(input["waitSeconds"], `${field}.waitSeconds`, 1, 86_400),
     controlSeconds,
     warnSeconds: integer(input["warnSeconds"], `${field}.warnSeconds`, 0, controlSeconds - 1),
   });
@@ -1586,6 +1520,8 @@ function parseDeveloperJudgement(value: unknown): DeveloperJudgementConfiguratio
     repeatedFailureDays: limit("repeatedFailureDays", 1, 90),
     followUpMinutes: limit("followUpMinutes", 1, 1440),
     waitedForOthersSeconds: limit("waitedForOthersSeconds", 1, 600),
+    endingsToReview: limit("endingsToReview", 1, 1000),
+    scrollSecondsToJudge: limit("scrollSecondsToJudge", 1, 3600),
   });
 }
 
@@ -1607,7 +1543,7 @@ function parseFileDiff(value: unknown): FileDiffConfiguration {
 function parseSkills(value: unknown): SkillsConfiguration {
   const field = "configuration.runPolicy.skills";
   const input = record(value, field);
-  rejectUnknown(input, ["indexWindowShare", "maximumFiles", "maximumBytes"], field);
+  rejectUnknown(input, ["indexWindowShare", "maximumFiles", "maximumBytes", "trials"], field);
   const indexWindowShare = unitInterval(input["indexWindowShare"], `${field}.indexWindowShare`);
   if (indexWindowShare <= 0 || indexWindowShare > 0.2)
     throw invalid(`${field}.indexWindowShare`, "must be greater than 0 and at most 0.2");
@@ -1615,6 +1551,25 @@ function parseSkills(value: unknown): SkillsConfiguration {
     indexWindowShare,
     maximumFiles: integer(input["maximumFiles"], `${field}.maximumFiles`, 1, 1000),
     maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1024, 16 * 1024 * 1024),
+    ...(input["trials"] === undefined
+      ? {}
+      : { trials: parseSkillTrials(input["trials"], `${field}.trials`) }),
+  });
+}
+
+function parseSkillTrials(value: unknown, field: string): SkillTrialsConfiguration {
+  const input = record(value, field);
+  rejectUnknown(input, ["attemptMicros", "dailyMicros", "askForDays"], field);
+  const attemptMicros = integer(input["attemptMicros"], `${field}.attemptMicros`, 1, 1_000_000_000);
+  return Object.freeze({
+    attemptMicros,
+    dailyMicros: integer(
+      input["dailyMicros"],
+      `${field}.dailyMicros`,
+      attemptMicros,
+      1_000_000_000_000,
+    ),
+    askForDays: integer(input["askForDays"], `${field}.askForDays`, 1, 90),
   });
 }
 
@@ -1638,7 +1593,6 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       "developerJudgement",
       "memoryLimit",
       "runEndings",
-      "fileRead",
       "coding",
       "publicSearch",
       "publicFetch",
@@ -1686,7 +1640,6 @@ function parseRunPolicy(value: unknown): RunPolicyConfiguration {
       ? {}
       : { publicFetch: parsePublicFetchRoute(input["publicFetch"]) }),
     ...(input["coding"] === undefined ? {} : { coding: parseCodingRoute(input["coding"]) }),
-    ...(input["fileRead"] === undefined ? {} : { fileRead: parseFileReadRoute(input["fileRead"]) }),
     ...(input["automaticReview"] === undefined
       ? {}
       : { automaticReview: parseAutomaticReview(input["automaticReview"]) }),
@@ -1792,8 +1745,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
       "publicOrigin",
       "publicMode",
       "runPolicy",
-      "capabilityDeployment",
-      "taskEnvironments",
       "http",
       "identity",
       "speech",
@@ -1855,14 +1806,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
   const http = input["http"] === undefined ? undefined : parseHttpConfiguration(input["http"]);
   const identity =
     input["identity"] === undefined ? undefined : parseIdentityConfiguration(input["identity"]);
-  const capabilityDeployment =
-    input["capabilityDeployment"] === undefined
-      ? undefined
-      : parseCapabilityDeploymentConfiguration(input["capabilityDeployment"]);
-  const taskEnvironments =
-    input["taskEnvironments"] === undefined
-      ? undefined
-      : parseTaskEnvironmentConfiguration(input["taskEnvironments"]);
   const speech =
     input["speech"] === undefined ? undefined : parseSpeechConfiguration(input["speech"]);
   if ((http === undefined) !== (identity === undefined)) {
@@ -2116,8 +2059,6 @@ export function parseProductConfiguration(value: unknown, loadedAt: string): Pro
     publicOrigin,
     publicMode,
     ...(runPolicy === undefined ? {} : { runPolicy }),
-    ...(capabilityDeployment === undefined ? {} : { capabilityDeployment }),
-    ...(taskEnvironments === undefined ? {} : { taskEnvironments }),
     ...(http === undefined ? {} : { http }),
     ...(identity === undefined ? {} : { identity }),
     ...(speech === undefined ? {} : { speech }),

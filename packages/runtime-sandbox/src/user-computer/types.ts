@@ -1,5 +1,6 @@
 import type { Duplex } from "node:stream";
 import { PI_COMPUTER_WORKSPACE } from "@himawari-agent/execution-contracts";
+import type { EgressTraffic } from "./egress-traffic.ts";
 import type { ProjectLine } from "./project-line.ts";
 
 export interface UserComputerExecInput {
@@ -64,6 +65,32 @@ export interface UserComputers {
   exec(input: UserComputerExecInput): Promise<UserComputerExecResult>;
 }
 
+export interface UserComputerLiveOpening {
+  readonly url: string;
+  readonly run: string;
+  readonly task: string;
+  readonly place: {
+    readonly locale: string;
+    readonly timeZone: string;
+    readonly screen?:
+      | {
+          readonly width: number;
+          readonly height: number;
+          readonly scale: number;
+          readonly mobile: boolean;
+        }
+      | undefined;
+  };
+  readonly timeoutMs: number;
+  readonly navigationTimeoutMs: number;
+  readonly actionTimeoutMs: number;
+  readonly settleMs: number;
+  readonly slowAfterMs: number;
+  readonly reopenAfterMs: number;
+  readonly giveUpAfterMs: number;
+  readonly maxTextChars: number;
+}
+
 export interface UserComputerCommands {
   attach(input: UserComputerAttachInput): Promise<UserComputerExecResult>;
   stopCommand(input: UserComputerStopInput): Promise<void>;
@@ -71,8 +98,8 @@ export interface UserComputerCommands {
 
 export interface UserComputerLiveInput {
   readonly ownerId: string;
-  readonly profile: "owner" | "public";
-  readonly session?: string;
+  readonly session: string;
+  readonly open?: UserComputerLiveOpening;
   readonly maxWidth: number;
   readonly maxHeight: number;
   readonly quality: number;
@@ -227,6 +254,10 @@ export interface UserComputerDrafts {
   ): Promise<UserComputerDraftFile>;
 }
 
+export interface ProjectLineLimit extends ProjectLine {
+  readonly sites: readonly string[];
+}
+
 export interface UserComputerRoomInput {
   readonly drafts: readonly Pick<UserComputerDraftInput, "ownerId" | "draft">[];
 }
@@ -241,6 +272,8 @@ export interface UserComputerRoom {
 
 export interface UserComputerProjects {
   keepProjectLine(line: ProjectLine): Promise<{ readonly kept: boolean }>;
+  limitProjectLine(input: ProjectLineLimit): Promise<{ readonly sites: readonly string[] }>;
+  readProjectTraffic(line: ProjectLine): Promise<EgressTraffic>;
   closeProjectLine(line: ProjectLine): Promise<{ readonly closed: boolean }>;
   closeProject(
     project: Pick<ProjectLine, "ownerId" | "project">,

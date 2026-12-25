@@ -54,6 +54,7 @@ public final class ChatStore {
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
     public internal(set) var taskTrees: [String: TaskTree] = [:]
+    public internal(set) var onlineComputers: [String: OnlineComputer] = [:]
     public internal(set) var roundSummaries: [String: RoundSummary] = [:]
     public internal(set) var held: [String: [DoneAction]] = [:]
     public private(set) var withdrawingHeld = false
@@ -114,6 +115,7 @@ public final class ChatStore {
     @ObservationIgnored private var heldExpiry: [String: Task<Void, Never>] = [:]
     @ObservationIgnored public var onConnectionChange: (@MainActor (_ online: Bool, _ offlineShown: Bool) -> Void)?
     @ObservationIgnored public var onOwnerSent: (@MainActor () -> Void)?
+    @ObservationIgnored public var onRunEnded: (@MainActor () -> Void)?
 
     public init(
         api: DeviceAPI,
@@ -363,18 +365,8 @@ public final class ChatStore {
 
     public var serverNow: Date { api.http.correctedNow }
 
-    public struct BrowserUse: Equatable, Sendable {
-        public let runId: String
-        public let browser: BrowserProfile
-    }
-
-    public func latestBrowserUse(in threadId: String) -> BrowserUse? {
-        for run in details[threadId]?.runs.reversed() ?? [] {
-            if let browser = ProcessStep.inBrowser(executions[run.runId] ?? []).last?.browser {
-                return BrowserUse(runId: run.runId, browser: browser)
-            }
-        }
-        return nil
+    public func latestBrowserRun(in threadId: String) -> String? {
+        details[threadId]?.runs.last { !ProcessStep.inBrowser(executions[$0.runId] ?? []).isEmpty }?.runId
     }
 
     public func pageToShow(in threadId: String, since: Date) -> ProcessStep? {
@@ -470,7 +462,7 @@ public final class ChatStore {
         if streaming[threadId]?.contains(where: { Self.handsOver($0, to: detail) }) == true {
             await fetchTexts(detail.messages.map(\.contentRef))
         }
-        if details[threadId] != detail { details[threadId] = detail }
+        hold(detail, in: threadId)
         for reply in streaming[threadId] ?? [] where Self.handsOver(reply, to: detail) {
             StreamingLog.cleared(runId: reply.runId, ownRunListed: detail.runs.contains { $0.runId == reply.runId }, runs: detail.runs.count, characters: reply.text.count)
             dropStreaming(reply.runId, in: threadId)
@@ -482,6 +474,15 @@ public final class ChatStore {
             threads[index] = detail.thread
         }
         await fetchTexts(detail.messages.map(\.contentRef) + [detail.thread.titleRef].compactMap { $0 })
+    }
+
+    private func hold(_ detail: ThreadDetail, in threadId: String) {
+        let held = details[threadId]
+        guard held != detail else { return }
+        details[threadId] = detail
+        guard let held else { return }
+        let ended = Set(held.runs.filter(\.hasEnded).map(\.runId))
+        if detail.runs.contains(where: { $0.hasEnded && !ended.contains($0.runId) }) { onRunEnded?() }
     }
 
     func dropStreaming(_ runId: String, in threadId: String) {
@@ -596,7 +597,7 @@ public final class ChatStore {
         if let demoBrowserLive { return demoBrowserLive }
         #endif
         let api = api
-        return { threadId, browser, size in try await api.browserLive(threadId: threadId, browser: browser, size: size) }
+        return { opening, size in try await api.browserLive(opening, size: size) }
     }
 
     public func stepImage(threadId: String, runId: String, sequence: Int) async -> StepImage {
@@ -673,7 +674,7 @@ public final class ChatStore {
         guard current != listed else { return }
         var runs = detail.runs
         runs[index] = current
-        details[push.threadId] = ThreadDetail(thread: detail.thread, messages: detail.messages, runs: runs, nextSequence: detail.nextSequence)
+        hold(ThreadDetail(thread: detail.thread, messages: detail.messages, runs: runs, nextSequence: detail.nextSequence), in: push.threadId)
         if current.hasEnded, !listed.hasEnded {
             Task { [weak self] in
                 await self?.reload(push.threadId)
@@ -687,6 +688,17 @@ public final class ChatStore {
         do {
             let tree = try await api.taskTree(runId: runId)
             if taskTrees[runId] != tree { taskTrees[runId] = tree }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    public func loadOnlineComputer(_ subthreadId: String) async -> Bool {
+        guard !frozen else { return onlineComputers[subthreadId] != nil }
+        do {
+            let computer = try await api.onlineComputer(subthreadId: subthreadId)
+            if onlineComputers[subthreadId] != computer { onlineComputers[subthreadId] = computer }
             return true
         } catch {
             return false
@@ -1101,6 +1113,11 @@ public final class ChatStore {
             onDeviceActions()
         case let .actionsHeld(threadId):
             await refreshHeld(threadId)
+        case let .noticesChanged(threadId):
+            Task { [weak self] in
+                guard let self, details[threadId] != nil else { return }
+                await reload(threadId)
+            }
         case .disconnected:
             connection = .connecting
         case let .thread(threadEvent):

@@ -337,6 +337,15 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(empty.buttons["mailbox-mail-mail-forwarded"].exists, "an empty mailbox lists a mail")
     }
 
+    func testAMailSaysWhatEachAddressIsWhenItIsReadOut() {
+        let app = DemoApp.launch("next-20-mailbox-stranger")
+        for (name, address) in [("从", "someone@example.net"), ("寄到", "himawari@example.com")] {
+            let line = app.staticTexts.matching(NSPredicate(format: "label == %@ AND value == %@", name, address)).firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 10), "VoiceOver reads \(address) without saying it is \(name)")
+        }
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label == %@", "someone@example.net")).firstMatch.exists, "the address is read out a second time on its own")
+    }
+
     func testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine() throws {
         let app = DemoApp.launch("next-20-mailbox-sent")
         let sent = app.buttons["mailbox-mail-mail-sent"]
@@ -502,6 +511,43 @@ final class SettingsPagesTests: XCTestCase {
         back.tap()
         XCTAssertTrue(app.buttons["换回第 2 版"].waitForExistence(timeout: 5), "going back to version 1 does not offer version 2 again")
         XCTAssertFalse(app.buttons["换回第 1 版"].exists, "version 1 is still offered after going back to it")
+    }
+
+    func testASkillCanBeNamedInTheChatAndTakenOutInTwoFormatsAndOneThatIsOffCannotBeNamed() throws {
+        let app = DemoApp.launch("next-20-her-skill")
+        let use = app.buttons["用它"].firstMatch
+        XCTAssertTrue(use.waitForExistence(timeout: 10), "a skill that is on cannot be named in the chat from its page")
+        let export = app.buttons["导出"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(export, in: app), "the skill cannot be taken out")
+        export.tap()
+        XCTAssertTrue(app.buttons["技能（zip）"].waitForExistence(timeout: 5), "exporting does not offer the skill by itself")
+        XCTAssertTrue(app.buttons["插件包（zip）"].exists, "exporting does not offer a plugin package")
+        app.terminate()
+
+        let list = DemoApp.launch("next-20-her-skills")
+        let off = list.buttons.matching(NSPredicate(format: "label CONTAINS %@", "写技能")).firstMatch
+        XCTAssertTrue(off.waitForExistence(timeout: 10), "the skill that is off is not listed")
+        off.tap()
+        XCTAssertTrue(list.switches["启用"].firstMatch.waitForExistence(timeout: 5), "the skill page did not open")
+        XCTAssertFalse(list.buttons["用它"].exists, "a skill that is off can still be named")
+    }
+
+    func testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial() throws {
+        let app = DemoApp.launch("next-20-her-skill")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "6 条里，带着它做到 6 条，不带 3 条")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(row, in: app), "the skill does not say how the trial went")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["分类各有小计，带着，2 次做到 2 次，不带，2 次做到 0 次"].waitForExistence(timeout: 5), "the trial does not compare the two sides check by check")
+        app.buttons["看两边做出来的"].tap()
+        XCTAssertTrue(app.staticTexts["交通和吃饭下面都有小计"].waitForExistence(timeout: 5), "the side with the skill does not show why a check was met")
+        XCTAssertFalse(app.staticTexts["只有一个总数，没有分类"].exists, "the two sides are mixed together")
+        app.buttons["不带"].tap()
+        XCTAssertTrue(app.staticTexts["只有一个总数，没有分类"].waitForExistence(timeout: 5), "the side without the skill does not show why a check was missed")
+        app.terminate()
+
+        let bundled = DemoApp.launch("next-20-her-skill-bundled")
+        XCTAssertTrue(bundled.buttons["在对话里改"].waitForExistence(timeout: 10), "the built-in skill page did not open")
+        XCTAssertFalse(bundled.staticTexts["试跑"].exists, "a skill that was never tried shows a trial")
     }
 
     func testDeletingASkillAsksFirstAndTakesItOffTheList() throws {
@@ -746,11 +792,13 @@ final class SettingsPagesTests: XCTestCase {
     func testTheDeveloperAppPageComparesBuildsAndOpensAHangDownToItsFrames() {
         let app = DemoApp.launch("next-14-her-developer-app")
         let line = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch }
-        XCTAssertTrue(line("滚动掉帧 · 2026.1209.1").waitForExistence(timeout: 10), "the app page does not lead with the newest build's scroll hitches")
+        XCTAssertTrue(line("iPhone 滚动掉帧 · 12 月 7 日").waitForExistence(timeout: 10), "the app page does not lead with the iPhone's latest day")
         XCTAssertTrue(line("目标 < 5 ms/s").exists, "the app page does not say the target")
         XCTAssertTrue(app.descendants(matching: .any)["developer.timeline"].firstMatch.exists, "the app page has no MetricKit line")
+        XCTAssertTrue(line("太短不判断").exists, "a page scrolled for a few seconds is judged")
+        XCTAssertTrue(line("等苹果的数").exists, "a build Apple has not measured yet does not say so")
         let worse = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "比上一版多", "比上一版多"))
-        XCTAssertTrue(worse.firstMatch.exists, "the newest build is not compared with the one before")
+        XCTAssertTrue(worse.firstMatch.exists, "a build that got worse is not compared with the one before")
         XCTAssertEqual(worse.count, 1, "a build that did not get worse is marked worse")
         let hangs = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "卡死")).firstMatch
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(hangs, in: app), "the app page has no hang line")
@@ -813,6 +861,31 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(environment, in: app), "the environment row scrolls away")
         environment.tap()
         XCTAssertTrue(app.staticTexts["原文"].firstMatch.waitForExistence(timeout: 10), "a kind of earlier material does not open its text")
+    }
+
+    func testToolDefinitionsShowWhichStayAndWhichCanBeLoaded() {
+        let app = DemoApp.launch("next-14-her-developer-step-tools")
+        let element = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        let definitions = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "工具定义")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(definitions, in: app), "the step has no tool definitions row")
+        XCTAssertTrue(definitions.label.contains("常驻 8 个"), "the row does not say how many tools stay: \(definitions.label)")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(element("追加在末尾"), in: app), "the row does not say how a found tool is loaded")
+        let loadable = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "可按需加载 10 个")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(loadable, in: app), "the row does not say how many tools can be loaded")
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(element("rule_create"), in: app), "the loadable tools are not listed")
+        XCTAssertTrue(DemoApp.scrollBackUntilOnScreen(loadable, in: app), "the loadable row scrolls away")
+        loadable.tap()
+        XCTAssertFalse(element("rule_create").waitForExistence(timeout: 2), "the loadable tools do not close again")
+    }
+
+    func testToolDefinitionsRecordedWithoutLoadingClaimNothingAboutIt() {
+        let app = DemoApp.launch("next-14-her-developer-step")
+        let definitions = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "工具定义")).firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(definitions, in: app), "the step has no tool definitions row")
+        XCTAssertFalse(definitions.label.contains("常驻"), "a call without a loading record claims which tools stay")
+        definitions.tap()
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "web_search")).firstMatch, in: app), "the tool definitions do not open")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "可按需加载")).firstMatch.exists, "a call without a loading record offers loadable tools")
     }
 
     func testTheCachePageSplitsMissedMoneyByCauseAndLeadsToEachMiss() {

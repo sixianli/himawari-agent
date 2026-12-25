@@ -6,10 +6,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./conformance": "./src/conformance/index.ts",
-    "./read-only-toolchain": {
-      "types": "./src/read-only-toolchain.d.mts",
-      "default": "./src/read-only-toolchain.mjs"
-    },
     "./generated-files": {
       "types": "./src/generated-files.d.mts",
       "default": "./src/generated-files.mjs"

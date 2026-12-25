@@ -35,16 +35,8 @@ export interface ClientCapabilityEntry {
   readonly tier: ClientCapabilityTier;
   readonly tightenPayload?: Readonly<Record<string, boolean>>;
   readonly tightenOpenKeys?: readonly string[];
-  readonly tightenEveryItem?: ClientItemTighten;
   readonly ownSide?: true;
   readonly reason?: string;
-}
-
-export interface ClientItemTighten {
-  readonly key: string;
-  readonly equals: Readonly<Record<string, string>>;
-  readonly nulls: readonly string[];
-  readonly openKeys: readonly string[];
 }
 
 const READ = "read" as const;
@@ -84,14 +76,6 @@ function tightenOrChange(
     tightenPayload,
     ...(tightenOpenKeys.length > 0 ? { tightenOpenKeys } : {}),
   };
-}
-
-function tightenWhenEveryItem(
-  gateway: ClientGateway,
-  type: string,
-  tightenEveryItem: ClientItemTighten,
-): ClientCapabilityEntry {
-  return { gateway, type, kind: "command", tier: CHANGE, tightenEveryItem };
 }
 
 function notOnPhone(
@@ -171,6 +155,8 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("v2", "skills.read"),
   query("v2", "skills.detail.read"),
   query("v2", "skills.diff.read"),
+  query("v2", "skills.export.read"),
+  query("v2", "skills.trial.read"),
   routine("v2", "skills.change"),
   query("v2", "sensitive.interceptions.read"),
   change("v2", "sensitive.interceptions.clear"),
@@ -190,15 +176,17 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   tightenOrChange("v2", "memory.settings.set", { capturePaused: true }),
   routine("v2", "memory.page.viewed"),
   change("v2", "memory.person.respond"),
-  tightenWhenEveryItem("v2", "memory.external.respond", {
-    key: "items",
-    equals: { decision: "reject" },
-    nulls: ["editedText"],
-    openKeys: ["proposalId"],
-  }),
+  tightenOrChange("v2", "memory.external.respond", { keep: false }, [
+    "connectionId",
+    "through",
+    "total",
+    "except",
+  ]),
   change("v2", "memory.external.undo"),
-  change("v2", "memory.mcpSync.projectDecide"),
-  change("v2", "memory.mcpSync.noteDecide"),
+  tightenOrChange("v2", "memory.mcpSync.projectDecide", { approve: false }, [
+    "connectionId",
+    "projectId",
+  ]),
   change("v2", "memory.mcpSync.attentionResolve"),
   change("v2", "memory.batch.undo"),
   query("v2", "memory.review.read"),
@@ -220,6 +208,11 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   change("v2", "login.device.revoke"),
   change("v2", "login.devices.revoke_others"),
   query("v2", "mcp.connections.read"),
+  query("v2", "mcp.connection.memories.read"),
+  query("v2", "waiting.read"),
+  query("v2", "waiting.agent.read"),
+  query("v2", "waiting.handled.read"),
+  query("v2", "waiting.batch.read"),
   change("v2", "mcp.connection.change"),
   query("v2", "mcp.grants.read"),
   change("v2", "mcp.grant.approve"),
@@ -242,7 +235,6 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   change("v2", "capability.install.approve"),
   change("v2", "capability.update.respond"),
   change("v2", "capability.disable"),
-  change("v2", "capability.reactivate"),
   change("v2", "capability.rollback"),
   query("v2", "thread.list"),
   query("v2", "approval.list"),
@@ -275,9 +267,9 @@ export const CLIENT_CAPABILITY_TABLE: readonly ClientCapabilityEntry[] = Object.
   query("thread-v3", "thread.main"),
   query("thread-v3", "thread.execution"),
   query("thread-v3", "thread.execution_state"),
-  query("thread-v3", "thread.execution_environment"),
   query("thread-v3", "thread.background_work"),
   query("thread-v3", "thread.task_tree"),
+  query("thread-v3", "thread.online_computer"),
   query("thread-v3", "thread.rounds"),
   query("thread-v3", "thread.search"),
   query("thread-v3", "thread.lineage"),
@@ -297,9 +289,9 @@ export const CLIENT_RESPONSE_ONLY_TYPES: Readonly<Record<ClientGateway, readonly
       "thread.detail_snapshot",
       "thread.execution_snapshot",
       "thread.execution_state_snapshot",
-      "thread.execution_environment_snapshot",
       "thread.background_work_snapshot",
       "thread.task_tree_snapshot",
+      "thread.online_computer_snapshot",
       "thread.rounds_snapshot",
       "thread.search_snapshot",
       "thread.lineage_snapshot",
@@ -356,28 +348,7 @@ export function requiredClientTier(
 ): ClientCapabilityTier {
   if (entry.tightenPayload && sameFlags(payload, entry.tightenPayload, entry.tightenOpenKeys ?? []))
     return "tighten";
-  if (entry.tightenEveryItem && everyItemTightens(payload, entry.tightenEveryItem))
-    return "tighten";
   return entry.tier;
-}
-
-function everyItemTightens(payload: unknown, rule: ClientItemTighten): boolean {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
-  const fields = payload as Record<string, unknown>;
-  const keys = Object.keys(fields);
-  const items = fields[rule.key];
-  if (keys.length !== 1 || keys[0] !== rule.key || !Array.isArray(items) || items.length === 0)
-    return false;
-  const expectedKeys = [...Object.keys(rule.equals), ...rule.nulls, ...rule.openKeys].sort();
-  return items.every((item) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
-    const entry = item as Record<string, unknown>;
-    return (
-      Object.keys(entry).sort().join("\n") === expectedKeys.join("\n") &&
-      Object.entries(rule.equals).every(([key, value]) => entry[key] === value) &&
-      rule.nulls.every((key) => entry[key] === null)
-    );
-  });
 }
 
 export type ClientPageEntry =

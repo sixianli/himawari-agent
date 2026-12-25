@@ -691,6 +691,25 @@ function wrongElements({ file, code }, types, lists) {
   return problems;
 }
 
+const TEST_MACRO = /#(require|expect)\(/gu;
+
+function macrosInsideThemselves({ code }) {
+  const problems = [];
+  for (const match of code.matchAll(TEST_MACRO)) {
+    const open = match.index + match[0].length - 1;
+    const inside = code.slice(open + 1, matching(code, open));
+    for (const inner of inside.matchAll(TEST_MACRO)) {
+      if (inner[1] !== match[1]) continue;
+      problems.push({
+        index: open + 1 + inner.index,
+        kind: "macro",
+        text: `#${inner[1]}(… #${inner[1]}(…))`,
+      });
+    }
+  }
+  return problems;
+}
+
 function missingMembers({ file, code }, types) {
   const renamed = renamedIn(code);
   const problems = [];
@@ -756,6 +775,17 @@ function typesGone(files, onceDeclared) {
         text,
       })),
   );
+}
+
+function builtFor(platform, file) {
+  if (file.startsWith("App/")) return (platform === "macOS") === file.startsWith("App/macOS/");
+  return platform === "macOS" || !file.startsWith("Tests/");
+}
+
+function typesMissingOn(platform, files, declaredAnywhere) {
+  return typesGone(files, declaredAnywhere)
+    .filter(({ file }) => builtFor(platform, file))
+    .map((problem) => ({ ...problem, kind: `not_on_${platform}` }));
 }
 
 const ENUM_CASES_ADDED = /^\+[ \t]*(?:indirect\s+)?case\s+(?!let\b|var\b)(`?[a-z][^\n]*)$/gmu;
@@ -854,6 +884,7 @@ function problemsIn(files) {
       ...wrongCalls(read, types),
       ...wrongClosures(read, entries),
       ...wrongElements(read, types, lists),
+      ...macrosInsideThemselves(read),
       ...missingMembers(read, types),
       ...missingNestedMembers(read, types),
     ].map(({ index, kind, text }) => ({
@@ -873,10 +904,17 @@ export function findSwiftNameProblems(sources, { onceDeclared = [], onceCases = 
       problem,
     ]),
   );
+  const declaredAnywhere = new Set(
+    read.flatMap(({ code }) =>
+      typeBodies(code).flatMap(({ kind, name }) => (kind === "extension" ? [] : [name])),
+    ),
+  );
   for (const platform of PLATFORMS) {
-    for (const problem of problemsIn(
-      read.map(({ file, code }) => ({ file, code: codeOn(platform, code) })),
-    )) {
+    const files = read.map(({ file, code }) => ({ file, code: codeOn(platform, code) }));
+    for (const problem of [
+      ...problemsIn(files),
+      ...typesMissingOn(platform, files, declaredAnywhere),
+    ]) {
       found.set(`${problem.file}:${problem.line} ${problem.text}`, problem);
     }
   }
@@ -896,10 +934,14 @@ const WHAT_IT_MEANS = {
     "写在这里的闭包收的参数个数，和 @Entry 现在声明的不一样（多半是别的 PR 给它加了或减了一个）",
   element:
     "这个参数现在收的是一列我们自己的类型，这里写的还是一列圆括号（多半是别的 PR 把它从圆括号换成了那个类型）",
+  macro:
+    "#require 里又套了一个 #require（#expect 同理），编译器报 recursive expansion；先把里面那个存成常量",
   member: "这个类型里现在没有这个名字",
   pattern: "这里拆开的个数和这个枚举项现在声明的不一样（多半是别的 PR 给它加了或减了一项）",
   gone: "这个类型以前在这里声明过，现在没有一处声明它（多半是搬家时只删没带走，或被别的 PR 删了；要是苹果也有同名的类型、这里用的是苹果的，把名字加进 APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER）",
   case: "这个枚举项以前在这里声明过，现在没有一处声明它，这个 switch 别的项都还在（多半是别的 PR 删了它，合并时又带了回来）",
+  not_on_iOS: "这个类型只写在 iPhone 编不到的 #if 里，用它的地方 iPhone 也要编",
+  not_on_macOS: "这个类型只写在 Mac 编不到的 #if 里，用它的地方 Mac 也要编",
   scope: "这个名字在这个类型里看不见（可能挪走了，或属于另一个类型）",
 };
 

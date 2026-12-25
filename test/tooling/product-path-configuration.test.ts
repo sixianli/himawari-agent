@@ -20,7 +20,6 @@ const input = (
   hostId: "host-product-path",
   workerInstanceId: "worker-product-path",
   grantId: "grant-product-path",
-  capabilityDeployment: undefined,
   ...extra,
 });
 

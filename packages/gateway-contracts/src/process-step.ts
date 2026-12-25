@@ -203,6 +203,20 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "发邮件", en: "Sending email", ja: "メール送信" },
     plain("subject", { "zh-CN": "发邮件：{}", en: "Sending email: {}", ja: "メール送信：{}" }),
   ),
+  phone_call_place: entry(
+    "phone",
+    { "zh-CN": "准备打电话", en: "Preparing a phone call", ja: "電話の準備" },
+    plain("shop", {
+      "zh-CN": "准备打电话给{}",
+      en: "Preparing to call {}",
+      ja: "{}への電話を準備",
+    }),
+  ),
+  phone_call_stop: entry("phone", {
+    "zh-CN": "停下电话",
+    en: "Stopping a phone call",
+    ja: "電話を止める",
+  }),
   user_tell: entry("message-2", {
     "zh-CN": "先告诉你已有的结果",
     en: "Telling you the results so far",
@@ -223,6 +237,30 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Recording your answer to a proposal",
     ja: "提案への返事を記録",
   }),
+  online_computer: {
+    ...entry(
+      "world",
+      {
+        "zh-CN": "用能上网的电脑",
+        en: "Using an online computer",
+        ja: "ネットにつながるパソコンを使用",
+      },
+      plain("title", {
+        "zh-CN": "开一台能上网的电脑「{}」",
+        en: "Opening an online computer: “{}”",
+        ja: "ネットにつながるパソコンを開く「{}」",
+      }),
+    ),
+    actions: {
+      change: {
+        text: {
+          "zh-CN": "给能上网的电脑补一句话",
+          en: "Adding a note for the online computer",
+          ja: "ネットにつながるパソコンに追加で伝える",
+        },
+      },
+    },
+  },
   project_manage: {
     ...entry(
       "terminal-2",
@@ -346,6 +384,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Updating something it still owes you",
     ja: "できなかったことを更新",
   }),
+  owed_review_done: entry("list-check", {
+    "zh-CN": "看完有没有漏记的欠着的事",
+    en: "Finished checking for things it forgot to note",
+    ja: "記録漏れの確認を完了",
+  }),
   scheduled_task_create: entry("calendar", {
     "zh-CN": "定一个跟进任务",
     en: "Scheduling a follow-up",
@@ -461,6 +504,26 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "读技能", en: "Reading a skill", ja: "スキルを読む" },
     plain("name", { "zh-CN": "读技能「{}」", en: "Reading skill “{}”", ja: "スキル「{}」を読む" }),
   ),
+  skill_choice: entry("bulb", {
+    "zh-CN": "答会先读哪个技能",
+    en: "Saying which skill to read",
+    ja: "どのスキルを読むか答える",
+  }),
+  skill_description: entry("bulb", {
+    "zh-CN": "重写技能的简介",
+    en: "Rewriting a skill's summary",
+    ja: "スキルの紹介を書き直す",
+  }),
+  trial_work: entry("clipboard-list", {
+    "zh-CN": "打开试跑做出来的东西",
+    en: "Opening what the trial made",
+    ja: "試行の成果を開く",
+  }),
+  acceptance_report: entry("list-check", {
+    "zh-CN": "记一条验收结果",
+    en: "Recording a check result",
+    ja: "確認の結果を記録",
+  }),
   skill_write: {
     ...entry(
       "bulb",
@@ -472,6 +535,14 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
       }),
     ),
     actions: {
+      propose: {
+        text: { "zh-CN": "总结一个技能", en: "Working out a skill", ja: "スキルをまとめる" },
+        about: plain("title", {
+          "zh-CN": "总结技能「{}」",
+          en: "Working out skill “{}”",
+          ja: "スキル「{}」をまとめる",
+        }),
+      },
       change: {
         text: { "zh-CN": "改技能", en: "Changing a skill", ja: "スキルを変更" },
         about: plain("name", {

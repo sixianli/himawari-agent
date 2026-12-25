@@ -17,6 +17,7 @@ on:
       - apps/agent-service/src/owner-intent-gate.ts
       - apps/agent-service/src/owner-scope-authorization.ts
       - apps/agent-service/src/production-browser-files.ts
+      - apps/agent-service/src/production-browser-hand-overs.ts
       - apps/agent-service/src/production-browser-tools.ts
       - apps/agent-service/src/production-host-web.ts
       - apps/agent-service/src/production-tool-actions.ts
@@ -30,6 +31,7 @@ on:
       - test/integration/browser-tool-real-sites.test.ts
       - test/integration/browser-vault.test.ts
       - test/integration/web-fetch-real-sites.test.ts
+      - test/support/answer-approval.ts
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,6 +41,9 @@ concurrency:
 defaults:
   run:
     shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
 jobs:
   run:
     name: real-sites/run
@@ -58,7 +63,7 @@ jobs:
         run: node scripts/ci/install-tools.mjs --directory .ci-output/tools
       - name: 隔离安装依赖及 SQLite 探针
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation
-      - name: 准备 GitHub 托管机器上的沙箱和浏览器依赖
+      - name: 准备 GitHub 托管机器上的系统包和浏览器依赖
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
       - name: 安装浏览器工具测试用的 Chromium
         run: .ci-output/tools/bin/node node_modules/playwright/cli.js install chromium

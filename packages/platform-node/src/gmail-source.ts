@@ -273,6 +273,21 @@ export function createGmailReader(options: {
         return item ? [item] : [];
       });
     },
+    async message({ token, messageId, signal }) {
+      const access = await options.oauth.accessToken(token, signal);
+      const response = await send(
+        `${GMAIL_API}/messages/${encodeURIComponent(messageId)}?format=full`,
+        {
+          method: "GET",
+          headers: { authorization: `Bearer ${access}`, accept: "application/json" },
+          signal: withTimeout(signal),
+        },
+      );
+      if (response.status === 404) return undefined;
+      if (response.status === 401) throw new GoogleUnauthorizedError();
+      if (!response.ok) throw new GoogleRequestError("message", response.status);
+      return gmailItem((await response.json()) as GmailMessage, { history: true });
+    },
     async search({ token, query, limit, pageToken, signal }) {
       const access = await options.oauth.accessToken(token, signal);
       const get = async <T>(step: string, url: string): Promise<T | undefined> => {

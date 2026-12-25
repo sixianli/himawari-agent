@@ -15,6 +15,7 @@ import {
   findDrillInViolations,
   findEmptyStateViolations,
   findEndlessPictures,
+  findReturningScrollers,
   findFontViolations,
   findForgetfulSwitches,
   findMainThreadReads,
@@ -22,6 +23,7 @@ import {
   findPasteboardWrites,
   findPronounViolations,
   findSilentCopies,
+  findSqueezedButtons,
   findSqueezedTiles,
   findStructureViolations,
   findSwallowedFailures,
@@ -29,6 +31,7 @@ import {
   findUncappedLoops,
   findViolations,
   findWebViolations,
+  findWokenStills,
   findWordlessFailures,
   TEXT_CONTRAST,
 } from "../../clients/apple/scripts/check-design.mjs";
@@ -185,10 +188,15 @@ it("rejects a main button whose words keep the color for the filled state while 
       .map((v) => v.text)
       .filter((text) => text.includes("over systemGroupedBackground ")),
   ).toEqual([
-    "light onText on a disabled button over systemGroupedBackground 1.30:1 < 4.5:1",
-    "dark onText on a disabled button over systemGroupedBackground 1.11:1 < 4.5:1",
+    "light onText on a disabled button over systemGroupedBackground 1.22:1 < 4.5:1",
+    "dark onText on a disabled button over systemGroupedBackground 1.08:1 < 4.5:1",
   ]);
-  expect(codes(follows("hmMuted"))).toEqual([]);
+  expect(
+    findDisabledLabelProblems(follows("hmMuted"), tokens)
+      .map((v) => v.text)
+      .filter((text) => text.includes("over systemGroupedBackground ")),
+  ).toEqual(["light muted on a disabled button over systemGroupedBackground 3.25:1 < 4.5:1"]);
+  expect(codes(follows("hmText"))).toEqual([]);
 });
 
 it("rejects a list section titled through its initializer, which the system draws at 3.29:1 on the light page (I-121)", () => {
@@ -216,6 +224,19 @@ it("rejects a pill whose height stays the same when the text size goes up (I-121
     "pill-height-ignores-text-size",
   ]);
   expect(codes(".frame(minHeight: DesignTokens.Avatar.backgroundPillHeight)")).toEqual([]);
+});
+
+it("rejects a menu titled with plain words, which opens only where the words are and not on the rest of the row", () => {
+  const codes = (line) => findViolations(line, "X.swift").map((v) => v.code);
+  for (const line of ["Menu(M.skillExport) {", 'Menu("导出", systemImage: "square") {'])
+    expect(codes(line), line).toEqual(["menu-row-opens-only-on-its-words"]);
+  for (const line of [
+    "Button(M.skillExport) { choosingFormat = true }",
+    "Menu {",
+    "GlassCircleMenu(Text(M.more)) {",
+    ".contextMenu(menuItems: items)",
+  ])
+    expect(codes(line), line).toEqual([]);
 });
 
 it("rejects an empty page's explanation left in the system grey, which comes to about 3.4:1 on the light page", () => {
@@ -1022,6 +1043,60 @@ it("catches chat pictures that stay in memory for as long as the app runs", () =
   expect(findEndlessPictures(fixed, file)).toEqual([]);
 });
 
+it("catches a hidden scroller that a mouse brings back next to lazy rows", () => {
+  const file = "Sources/HimawariChat/ChatTranscript.swift";
+  const shipped = `        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) { rows }
+        }
+        .scrollIndicators(.hidden)
+        ScrollView(.vertical, showsIndicators: false) { other }`;
+  expect(findReturningScrollers(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["scroller-comes-back", 4],
+    ["scroller-comes-back", 5],
+  ]);
+  expect(
+    findReturningScrollers(
+      shipped.replace("(.hidden)", "(.never)").split("\n").slice(0, 4).join("\n"),
+      file,
+    ),
+  ).toEqual([]);
+  const fixedRows = `        ScrollView {
+            VStack(spacing: 0) { rows }
+        }
+        .scrollIndicators(.hidden)`;
+  expect(findReturningScrollers(fixedRows, file)).toEqual([]);
+});
+
+it("catches two wide buttons that share one row at every text size", () => {
+  const file = "Sources/HimawariManage/Waiting/WaitingCards.swift";
+  const shipped = `            HStack(spacing: 8) {
+                Button(decline.label, action: decline.action)
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
+                Button(confirm.label, action: confirm.action)
+                    .prominentButton()
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
+            }`;
+  expect(findSqueezedButtons(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["squeezed-buttons", 1],
+  ]);
+  const paired = `            ButtonPair {
+                Button(confirm.label, action: confirm.action).prominentButton()
+            } other: {
+                Button(decline.label, action: decline.action).buttonStyle(.glass)
+            }`;
+  expect(findSqueezedButtons(paired, file)).toEqual([]);
+  expect(findSqueezedButtons(shipped.replace("HStack(spacing: 8)", "VStack"), file)).toEqual([]);
+  const oneWide = `            HStack(spacing: 8) {
+                Image(systemName: "bell")
+                Button("好") {}
+                    .buttonSizing(.flexible)
+            }`;
+  expect(findSqueezedButtons(oneWide, file)).toEqual([]);
+});
+
 it("catches a notice that the second tap puts away at once", () => {
   const file = "Sources/HimawariChat/ChatView.swift";
   const shipped = `            .task(id: copiedCount) {
@@ -1069,6 +1144,17 @@ it("catches a looping animation that asks for every frame the screen can draw", 
             withAnimation(step.animation) { stage = step.stage }
             case .idling: .animation(minimumInterval: SunflowerSeeds.idleFrameInterval)`;
   expect(findUncappedLoops(fixed, file)).toEqual([]);
+});
+
+it("catches a page that sets still things moving again, so its screenshot never settled", () => {
+  const file = "Sources/HimawariShell/RootView.swift";
+  const shipped = "            .environment(\\.stillFrames, covered)";
+  expect(findWokenStills(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["wakes-stills", 1],
+  ]);
+  for (const kept of ["covered || stillFrames", "environment.stillFrames"])
+    expect(findWokenStills(`            .environment(\\.stillFrames, ${kept})`, file)).toEqual([]);
+  expect(findWokenStills(shipped, "Sources/HimawariShell/DemoScenes.swift")).toEqual([]);
 });
 
 it("catches a switch that jumps back until the server answers", () => {

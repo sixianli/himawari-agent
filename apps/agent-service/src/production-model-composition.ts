@@ -103,6 +103,7 @@ export interface ProductionModelCompositionOptions {
   readonly usage?: ModelUsageRecording;
   readonly egressThreadOf?: PiModelTransportOptions["egressThreadOf"];
   readonly onModelResponse?: PiModelTransportOptions["onResponse"];
+  readonly onUnpricedAnswer?: (answeredBy: string) => void;
 }
 
 export interface ModelUsageRecording {
@@ -149,6 +150,7 @@ export interface ProductionModelComposition {
 
 export const MODEL_CHECK_PROMPT = "ping";
 export const MODEL_CHECK_TIMEOUT_MS = 20_000;
+export const MODEL_CHECK_OUTPUT_TOKENS = 16;
 
 export interface AuxiliaryTextOptions {
   readonly purpose: ModelUsagePurpose;
@@ -158,6 +160,7 @@ export interface AuxiliaryTextOptions {
   readonly requestTimeoutMs: number;
   readonly errorPrefix: string;
   readonly disableThinking?: boolean;
+  readonly omitThinking?: boolean;
   readonly retryToolCall?: boolean;
 }
 
@@ -333,6 +336,9 @@ export function createProductionModelComposition(
     descriptors: options.descriptors,
     secretSource: options.secretSource,
     ...(options.runtimeFactory === undefined ? {} : { runtimeFactory: options.runtimeFactory }),
+    ...(options.onUnpricedAnswer === undefined
+      ? {}
+      : { onUnpricedAnswer: options.onUnpricedAnswer }),
   });
   const payloadBoundary = new ProtectedPiModelPayloadBoundary({
     ownerId: options.ownerId,
@@ -377,9 +383,11 @@ export function createProductionModelComposition(
       | "reasoningOutputTokens"
       | "requestTimeoutMs"
       | "disableThinking"
+      | "omitThinking"
     >,
     admission: TrustedModelAdmissionResolver,
     threadId: RuntimeRequest["threadId"] = null,
+    onResponse = options.onModelResponse,
   ): TrustedModelProviderAdapter =>
     new TrustedModelProviderAdapter({
       ownerId: options.ownerId,
@@ -404,12 +412,13 @@ export function createProductionModelComposition(
           descriptor.reasoning ? text.reasoningOutputTokens : text.maxOutputTokens,
         ),
         ...(text.disableThinking === true ? { disableThinking: true } : {}),
+        ...(text.omitThinking === true ? { omitThinking: true } : {}),
         requestTimeoutMs: Math.min(
           options.requestTimeoutMs ?? text.requestTimeoutMs,
           text.requestTimeoutMs,
         ),
         ...(options.fetch ? { fetch: options.fetch } : {}),
-        ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
+        ...(onResponse === undefined ? {} : { onResponse }),
       }),
       clock: options.clock,
       admission,
@@ -495,15 +504,17 @@ export function createProductionModelComposition(
       descriptor,
       {
         purpose: "other",
-        maxOutputTokens: 1,
-        reasoningOutputTokens: 1,
+        maxOutputTokens: MODEL_CHECK_OUTPUT_TOKENS,
+        reasoningOutputTokens: MODEL_CHECK_OUTPUT_TOKENS,
         requestTimeoutMs: MODEL_CHECK_TIMEOUT_MS,
-        disableThinking: true,
+        omitThinking: true,
       },
       () => ({
         context: { ownerId: options.ownerId, agentId: options.agentId, runId },
         begin: async () => ({ disposition: "fresh" as const, permit: UNMETERED_PERMIT }),
       }),
+      null,
+      (response) => options.onModelResponse?.({ ...response, smallestRequest: true }),
     );
     const inputRef = await payloadBoundary.writeText({
       invocationId,

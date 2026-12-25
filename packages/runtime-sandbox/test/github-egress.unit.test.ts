@@ -13,6 +13,7 @@ import { UserComputerClient } from "../src/user-computer/client.ts";
 import { parseUserComputerConfig } from "../src/user-computer/config.ts";
 import { openEgressAuthority } from "../src/user-computer/egress-authority.ts";
 import { type EgressReview, EgressReviewDesk } from "../src/user-computer/egress-review.ts";
+import { EgressTrafficLog } from "../src/user-computer/egress-traffic.ts";
 import {
   GITHUB_PLACEHOLDER_TOKEN,
   type GithubAccessOf,
@@ -145,6 +146,7 @@ const managed = (stateDirectory: string, executable: string, image: object, prox
     admission: { startBytes: MIB, reserveBytes: MIB, waitMs: 100, pollMs: 50 },
     idle: {
       stopAfterMs: 900_000,
+      browserStopAfterMs: 259_200_000,
       checkIntervalMs: 60_000,
       staleAfterMs: 2_592_000_000,
       draftAbandonAfterMs: 86_400_000,
@@ -173,6 +175,7 @@ const managed = (stateDirectory: string, executable: string, image: object, prox
 async function computer(access: GithubAccessOf, review: EgressReview = nobodyJudges) {
   const hub = await github();
   const { authority, trustDirectory } = await openEgressAuthority(await directory(), Date.now());
+  const traffic = await EgressTrafficLog.open(path.join(await directory(), "traffic.jsonl"));
   const proxy = await openReviewedEgress({
     host: "127.0.0.1",
     port: 0,
@@ -181,6 +184,7 @@ async function computer(access: GithubAccessOf, review: EgressReview = nobodyJud
     authority,
     allows: () => true,
     review,
+    traffic,
     github: access,
     relay: null,
     lookup: toThisMachine,
@@ -218,7 +222,7 @@ async function computer(access: GithubAccessOf, review: EgressReview = nobodyJud
     shell(
       `curl -sS --cacert ${trust} -w ' %{http_code}' -H 'Authorization: token ${GITHUB_PLACEHOLDER_TOKEN}' -X ${method} ${sent ? `-d '${JSON.stringify(sent)}'` : ""} '${url}'`,
     ).then(({ said }) => said);
-  return { ...hub, home, shell, call };
+  return { ...hub, home, shell, call, traffic };
 }
 
 describe("[ADR-0366] 项目电脑连 GitHub：凭据只在出口换上", () => {
@@ -262,12 +266,13 @@ describe("[ADR-0366] 项目电脑连 GitHub：凭据只在出口换上", () => {
   });
 
   it("开 PR 换上真凭据；反向：合并、改设置不放行，并说清该怎么办", async () => {
-    const { api, call, heard } = await computer(async () => ACCESS);
+    const { api, call, heard, traffic } = await computer(async () => ACCESS);
     const home = `${api}/repos/andy/ledger`;
     expect(await call("POST", `${home}/pulls`, { head: "himawari/one/add" })).toBe("{} 200");
     expect(heard).toEqual([
       { line: "POST /repos/andy/ledger/pulls", authorization: "Bearer ghs_real" },
     ]);
+    expect((await traffic.read()).sites).toEqual([{ host: new URL(api).host, submitted: true }]);
     const merged = await call("PUT", `${home}/pulls/1/merge`, {});
     expect(merged).toContain("合并不由你做");
     expect(merged).toMatch(/403$/u);
@@ -286,6 +291,12 @@ describe("[ADR-0366] 项目电脑连 GitHub：凭据只在出口换上", () => {
       /过一会儿再试一次。\s+503$/u,
     );
     expect(broken.heard).toEqual([]);
+    const { host } = new URL(broken.api);
+    expect(await broken.traffic.read()).toEqual({
+      sites: [],
+      blocked: [{ host, method: "GET", path: "/repos/andy/ledger", reason: "NOT_JUDGED" }],
+      more: false,
+    });
     const asked: string[] = [];
     const none = await computer(
       async () => null,
@@ -298,6 +309,10 @@ describe("[ADR-0366] 项目电脑连 GitHub：凭据只在出口换上", () => {
     expect(await none.call("POST", `${none.api}/repos/someone/public/issues`, {})).toMatch(/403$/u);
     expect(asked).toEqual([`${none.api}/repos/someone/public/issues`]);
     expect(none.heard.map(({ authorization }) => authorization)).toEqual([undefined]);
+    expect(await none.traffic.read()).toMatchObject({
+      sites: [{ host: new URL(none.api).host, submitted: false }],
+      blocked: [{ method: "POST", reason: "LEAVES_SOMETHING_BEHIND" }],
+    });
   });
 
   it("出口问主程序要这条线的权限；反向：答得不完整、没人答都当拿不到，别人的主程序答不了", async () => {

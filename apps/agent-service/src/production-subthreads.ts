@@ -6,10 +6,10 @@ import type {
   AuthorizationStorePort,
   BackgroundRounds,
   CancelCoordinatedRunInput,
+  CarriedOwnerWord,
   ClockPort,
   DataClassification,
   FinishedRound,
-  FoldedOwnerMessage,
   OwnerRuleScope,
   OwnerTimeZoneReader,
   PayloadProtectorPort,
@@ -58,6 +58,7 @@ import {
 import type { RecordedClassification } from "@himawari-agent/application/runtime-port";
 import type {
   ThreadBackgroundWork,
+  ThreadOnlineComputer,
   ThreadRounds,
   ThreadTaskTreeRuns,
 } from "@himawari-agent/gateway-contracts";
@@ -109,6 +110,7 @@ import {
   TOOL_WAIT_RESULT,
 } from "@himawari-agent/prompt-catalog";
 import type { ContextExternalContent } from "./context-external-content.js";
+import { handedOverThreads } from "./production-browser-hand-overs.js";
 import {
   CONDITION_TASK_TOOLS,
   conditionTaskDescriptors,
@@ -546,6 +548,16 @@ function listArgument(value: unknown, required: boolean): readonly string[] {
   return value.map((item: string) => textArgument(item, 1000));
 }
 
+export function titleArgument(value: unknown): string {
+  const title = oneLine(textArgument(value, SUBTHREAD_TITLE_LIMIT * 4));
+  if (title.length === 0 || [...title].length > SUBTHREAD_TITLE_LIMIT)
+    throw new SubthreadToolError("INPUT_INVALID");
+  return title;
+}
+
+export const matterArgument = (value: unknown) =>
+  textArgument(value, MATTER_LIMIT).replace(/\s+/gu, " ");
+
 export function onlyArguments(args: Readonly<Record<string, unknown>>, allowed: readonly string[]) {
   if (Object.keys(args).some((name) => !allowed.includes(name)))
     throw new SubthreadToolError("INPUT_INVALID");
@@ -677,7 +689,7 @@ export interface ProductionSubthreadsOptions {
   >;
   readonly account?: (runId: string) => Promise<Pick<RunAccount, "said">>;
   readonly ownerWords?: {
-    passOn(runId: string, words: readonly FoldedOwnerMessage[]): Promise<boolean>;
+    passOn(runId: string, words: readonly CarriedOwnerWord[]): Promise<boolean>;
     wakeRuns(): void;
   };
   readonly commands: Pick<ThreadCommandService, "create">;
@@ -762,12 +774,18 @@ export interface ProjectDesk {
   }): Promise<SubthreadRecord>;
   conversation(runId: string): ReturnType<ProductionSubthreads["conversation"]>;
   defaultBudgetMicros(): Promise<number>;
+  room(
+    conversation: { readonly threadId: string; readonly kind: ConversationKind },
+    requestedMicros: number | undefined,
+  ): Promise<{ readonly layers: number; readonly budgetMicros: number | undefined }>;
+  child(parentThreadId: string, threadId: unknown): Promise<SubthreadRecord>;
+  fund(line: SubthreadRecord, budgetMicros: number | undefined): Promise<void>;
   say(threadId: string, text: string, key: unknown): Promise<void>;
   setBudget(threadId: string, budgetMicros: number): Promise<void>;
   remainingMicros(threadId: string): Promise<number>;
   overBudget(threadId: string): Promise<boolean>;
   continueAfterFailure(threadId: string, runId: string): Promise<void>;
-  stuck(threadId: string, runId: string, failures: number): Promise<void>;
+  stuck(threadId: string, runId: string, failures: number, tool: string): Promise<void>;
   settle(threadId: string, runId: string, text: string): Promise<void>;
   handBack(threadId: string, runId: string, text: string): Promise<void>;
   stop(threadId: string): Promise<void>;
@@ -775,6 +793,8 @@ export interface ProjectDesk {
 
 export interface ProjectRunEndings {
   settleRuns(answer: (runId: string) => Promise<string | undefined>): Promise<void>;
+  isOnline?(threadId: string): Promise<boolean>;
+  record?(threadId: string, runIds: readonly string[]): Promise<ThreadOnlineComputer | undefined>;
 }
 
 type Result = { readonly value: unknown; readonly contentClassification?: DataClassification };
@@ -789,7 +809,7 @@ export class ProductionSubthreads {
     }
   >();
   #attached: SubthreadInboxAttachment | undefined;
-  #projectWork: ProjectRunEndings | undefined;
+  readonly #lineWork: ProjectRunEndings[] = [];
   #draining: Promise<void> = Promise.resolve();
   #timerLoop: ReturnType<typeof setInterval> | undefined;
   #ticking: Promise<void> | undefined;
@@ -1240,10 +1260,14 @@ export class ProductionSubthreads {
         approvalRunId: input.runId,
         now: this.#options.clock.now(),
       });
-    const results = joinedWords((await this.#options.account?.(input.runId))?.said ?? []);
+    await this.#tellWaiting(subthread, input.runId);
+  }
+
+  async #tellWaiting(subthread: SubthreadRecord, runId: string) {
+    const results = joinedWords((await this.#options.account?.(runId))?.said ?? []);
     await this.#submit({
       kind: SUBTHREAD_EVENT_KIND,
-      sourceRef: `approval:${digest([input.threadId, input.runId, ...(results ? [results] : [])])}`,
+      sourceRef: `approval:${digest([subthread.threadId, runId, ...(results ? [results] : [])])}`,
       text: this.#event(
         subthread,
         "approval",
@@ -1252,9 +1276,17 @@ export class ProductionSubthreads {
           : SUBTHREAD_APPROVAL_WAITING.text,
       ),
       threadId: null,
-      subthreadId: input.threadId,
-      externalContent: await this.#marked(input.threadId),
+      subthreadId: subthread.threadId,
+      externalContent: await this.#marked(subthread.threadId),
     });
+  }
+
+  async #leftForOwner(): Promise<ReadonlySet<string>> {
+    const { approvals, ownerId, agentId } = this.#options;
+    if (!approvals) return new Set();
+    return handedOverThreads(
+      await approvals.listApprovals(ownerId as never, agentId as never, { status: "pending" }),
+    );
   }
 
   listAwaitingApproval(): Promise<readonly SubthreadRecord[]> {
@@ -1284,6 +1316,10 @@ export class ProductionSubthreads {
       parentThreadId: subthread.parentThreadId,
     });
     if (waiting.includes(subthread.threadId)) return "settled";
+    if ((await this.#leftForOwner()).has(input.threadId)) {
+      await this.#tellWaiting(subthread, input.runId);
+      return "settled";
+    }
     const open = (await this.#options.tasks.tasks(input.threadId)).some(
       (task) => task.status === "pending" || task.status === "in_progress",
     );
@@ -1306,21 +1342,54 @@ export class ProductionSubthreads {
   }
 
   attachProjects(work: ProjectRunEndings): void {
-    this.#projectWork = work;
+    this.#lineWork.push(work);
   }
 
   projectRunEnded(): void {
     this.#attached?.inbox.wake();
   }
 
-  settleProjectRuns(answer: (runId: string) => Promise<string | undefined>): Promise<void> {
-    return this.#projectWork?.settleRuns(answer) ?? Promise.resolve();
+  async onlineComputer(threadId: string): Promise<ThreadOnlineComputer | undefined> {
+    if (!(await this.#options.store.read({ ...this.#scope, threadId }))) return undefined;
+    const runs = await this.#options.threads.listRuns(
+      this.#options.ownerId as never,
+      this.#options.agentId as never,
+      threadId as never,
+    );
+    for (const work of this.#lineWork) {
+      const record = await work.record?.(
+        threadId,
+        runs.map(({ runId }) => runId),
+      );
+      if (record) return record;
+    }
+    return undefined;
+  }
+
+  async #isOnline(threadId: string): Promise<boolean> {
+    for (const work of this.#lineWork) if (await work.isOnline?.(threadId)) return true;
+    return false;
+  }
+
+  async settleProjectRuns(answer: (runId: string) => Promise<string | undefined>): Promise<void> {
+    const settled = await Promise.allSettled(this.#lineWork.map((work) => work.settleRuns(answer)));
+    const failed = settled.find((one) => one.status === "rejected");
+    if (failed) throw failed.reason;
   }
 
   get projectDesk(): ProjectDesk {
     return {
       line: (threadId) => this.#options.store.read({ ...this.#scope, threadId }),
-      open: (input) => this.#openThread(input),
+      open: async (input) => {
+        const above = await this.#options.store.read({
+          ...this.#scope,
+          threadId: input.parentThreadId,
+        });
+        return this.#openThread({
+          ...input,
+          ...(above ? await this.#keepOrigin(input.openKey, await this.#originOf(above)) : {}),
+        });
+      },
       say: async (threadId, text, key) => {
         const subthread = await this.#options.store.read({ ...this.#scope, threadId });
         if (!subthread) throw new SubthreadToolError("UNKNOWN_SUBTHREAD");
@@ -1336,13 +1405,17 @@ export class ProductionSubthreads {
       },
       conversation: (runId) => this.conversation(runId),
       defaultBudgetMicros: () => this.#treeBudgetMicros(),
+      room: (conversation, requestedMicros) => this.#room(conversation, requestedMicros),
+      child: (parentThreadId, threadId) => this.#child(parentThreadId, threadId),
+      fund: (line, budgetMicros) => this.#fund(line, budgetMicros),
       remainingMicros: async (threadId) => {
         const line = await this.#options.store.read({ ...this.#scope, threadId });
         return line ? this.#remaining(line) : 0;
       },
       overBudget: (threadId) => this.overBudget(threadId),
       continueAfterFailure: (threadId, runId) => this.#continueProject(threadId, runId),
-      stuck: (threadId, runId, failures) => this.#projectStuck(threadId, runId, failures),
+      stuck: (threadId, runId, failures, tool) =>
+        this.#projectStuck(threadId, runId, failures, tool),
       settle: (threadId, runId, text) => this.#settleProject(threadId, runId, text),
       handBack: (threadId, runId, text) => this.#handBack(threadId, runId, text),
       stop: async (threadId) => {
@@ -1362,10 +1435,15 @@ export class ProductionSubthreads {
     });
   }
 
-  async #projectStuck(threadId: string, runId: string, failures: number): Promise<void> {
+  async #projectStuck(
+    threadId: string,
+    runId: string,
+    failures: number,
+    tool: string,
+  ): Promise<void> {
     const line = await this.open(threadId);
     if (!line) return;
-    const text = renderPrompt(PROJECT_LINE_FAILED, { times: String(failures) });
+    const text = renderPrompt(PROJECT_LINE_FAILED, { times: String(failures), tool });
     await this.#exchange({
       threadId,
       direction: "to_main",
@@ -1533,6 +1611,7 @@ export class ProductionSubthreads {
   async #queues(parentThreadId: string) {
     const scope = { ...this.#scope, parentThreadId };
     return {
+      left: await this.#leftForOwner(),
       waiting: new Set(await this.#options.store.listWaiting(scope)),
       queued: new Set(await this.#options.store.listQueued(scope)),
     };
@@ -1540,7 +1619,11 @@ export class ProductionSubthreads {
 
   async #activity(
     subthread: SubthreadRecord,
-    queues: { readonly waiting: ReadonlySet<string>; readonly queued: ReadonlySet<string> },
+    queues: {
+      readonly left: ReadonlySet<string>;
+      readonly waiting: ReadonlySet<string>;
+      readonly queued: ReadonlySet<string>;
+    },
   ): Promise<{
     readonly activity: BackgroundActivity;
     readonly runCount: number;
@@ -1557,7 +1640,8 @@ export class ProductionSubthreads {
         ? "finished"
         : subthread.budgetHitAt !== null
           ? "over_budget"
-          : active.some((run) => run.status === "awaiting_approval")
+          : active.some((run) => run.status === "awaiting_approval") ||
+              queues.left.has(subthread.threadId)
             ? "waiting_approval"
             : subthread.askedAt !== null
               ? "waiting_answer"
@@ -1778,6 +1862,7 @@ export class ProductionSubthreads {
           ? null
           : executionToolItemId(subthread.openedByToolCallId),
       layer: subthreadLayer(subthread),
+      onlineComputer: await this.#isOnline(subthread.threadId),
       waitingApproval,
       doing: activity === "running" ? await this.#doing(runs) : null,
       status: subthread.status,
@@ -1947,6 +2032,16 @@ export class ProductionSubthreads {
     return { startedBy: subthread.startedBy, basis: basis ?? "" };
   }
 
+  async #keepOrigin(
+    openKey: string,
+    { startedBy, basis }: SubthreadOrigin,
+  ): Promise<{ readonly startedBy: SubthreadStarter; readonly basisRef?: string }> {
+    if (startedBy !== "self") return { startedBy };
+    const basisRef = `subthread-basis:${openKey}`;
+    await this.#put(basisRef, basis);
+    return { startedBy, basisRef };
+  }
+
   async #ownIdea(
     subthread: SubthreadRecord,
   ): Promise<ThreadBackgroundWork["matters"][number]["subthreads"][number]["own"]> {
@@ -1979,6 +2074,28 @@ export class ProductionSubthreads {
     return ids.length === 0 ? undefined : this.#ownerWords(main, ids);
   }
 
+  async #room(
+    conversation: { readonly threadId: string; readonly kind: ConversationKind },
+    requested: number | undefined,
+  ): Promise<{
+    readonly layers: number;
+    readonly budgetMicros: number | undefined;
+    readonly above?: SubthreadRecord;
+  }> {
+    const layers = await this.#layers();
+    if (conversation.kind !== "subthread")
+      return { layers, budgetMicros: requested ?? (await this.#treeBudgetMicros()) };
+    const above = await this.open(conversation.threadId);
+    if (!above) throw new SubthreadToolError("SUBTHREAD_CLOSED");
+    if (subthreadLayer(above) + 1 > Math.min(above.maxLayers, layers))
+      throw new SubthreadToolError("TOO_DEEP");
+    const remaining = await this.#remaining(above);
+    if (remaining <= 0) throw new SubthreadToolError("OVER_BUDGET");
+    if (requested !== undefined && requested > remaining)
+      throw new SubthreadToolError("BUDGET_TOO_HIGH");
+    return { layers, budgetMicros: requested, above };
+  }
+
   async #open(
     invocation: RuntimeToolInvocation,
     conversation: { readonly threadId: string; readonly kind: ConversationKind },
@@ -2000,26 +2117,11 @@ export class ProductionSubthreads {
     const openKey = digest([invocation.runId, invocation.toolCallId]);
     const existing = await this.#options.store.readByOpenKey({ ...this.#scope, openKey });
     if (existing) return { value: { subthread: existing.threadId, matter: existing.matter } };
-    const layers = await this.#layers();
-    const above = nested
-      ? await this.#options.store.read({ ...this.#scope, threadId: parent })
-      : undefined;
-    if (nested) {
-      if (!above || above.status !== "open") throw new SubthreadToolError("SUBTHREAD_CLOSED");
-      if (subthreadLayer(above) + 1 > Math.min(above.maxLayers, layers))
-        throw new SubthreadToolError("TOO_DEEP");
-    }
-    const requested = budgetArgument(args["budget"]);
-    if (above) {
-      const remaining = await this.#remaining(above);
-      if (remaining <= 0) throw new SubthreadToolError("OVER_BUDGET");
-      if (requested !== undefined && requested > remaining)
-        throw new SubthreadToolError("BUDGET_TOO_HIGH");
-    }
-    const budgetMicros = nested ? requested : (requested ?? (await this.#treeBudgetMicros()));
-    const title = oneLine(textArgument(args["title"], SUBTHREAD_TITLE_LIMIT * 4));
-    if (title.length === 0 || [...title].length > SUBTHREAD_TITLE_LIMIT)
-      throw new SubthreadToolError("INPUT_INVALID");
+    const { layers, budgetMicros, above } = await this.#room(
+      conversation,
+      budgetArgument(args["budget"]),
+    );
+    const title = titleArgument(args["title"]);
     const brief = {
       objective: textArgument(args["objective"], FIELD_LIMIT),
       background: textArgument(args["background"], FIELD_LIMIT),
@@ -2027,7 +2129,7 @@ export class ProductionSubthreads {
       avoid: textArgument(args["avoid"], FIELD_LIMIT),
       deliver: textArgument(args["deliver"], FIELD_LIMIT),
     };
-    const matter = textArgument(args["matter"], MATTER_LIMIT).replace(/\s+/gu, " ");
+    const matter = matterArgument(args["matter"]);
     const origin = above
       ? await this.#originOf(above)
       : this.#originArgument(args["started_by"], args["basis"]);
@@ -2051,8 +2153,7 @@ export class ProductionSubthreads {
       : ids === undefined
         ? SUBTHREAD_OWN_WORK_WORDS.text
         : await this.#ownerWords(parent, ids as string[]);
-    const basisRef = origin.startedBy === "self" ? `subthread-basis:${openKey}` : undefined;
-    if (basisRef) await this.#put(basisRef, origin.basis);
+    const kept = await this.#keepOrigin(openKey, origin);
     const { threadId } = await this.#openThread({
       openKey,
       parentThreadId: parent,
@@ -2061,13 +2162,12 @@ export class ProductionSubthreads {
       title,
       text: [
         ...(nested ? [SUBTHREAD_NESTED_NOTICE.text] : []),
-        ...(basisRef ? [renderPrompt(SUBTHREAD_OWN_WORK, { basis: origin.basis })] : []),
+        ...(kept.basisRef ? [renderPrompt(SUBTHREAD_OWN_WORK, { basis: origin.basis })] : []),
         renderPrompt(SUBTHREAD_BRIEF, { ...brief, ownerWords }),
       ].join("\n\n"),
       runId: invocation.runId,
       toolCallId: invocation.toolCallId,
-      startedBy: origin.startedBy,
-      ...(basisRef ? { basisRef } : {}),
+      ...kept,
       ...(budgetMicros === undefined ? {} : { budgetMicros }),
     });
     return { value: { subthread: threadId, matter } };
@@ -2184,22 +2284,7 @@ export class ProductionSubthreads {
     const budgetMicros = budgetArgument(args["budget"]);
     if (await this.isProjectLine(subthread.threadId)) throw new SubthreadToolError("PROJECT_LINE");
     if (subthread.status !== "open") throw new SubthreadToolError("SUBTHREAD_CLOSED");
-    const spent = await this.#spent(subthread);
-    if (budgetMicros !== undefined) {
-      if (budgetMicros <= spent) throw new SubthreadToolError("BUDGET_TOO_LOW");
-      const above =
-        subthread.depth > 1
-          ? await this.#options.store.read({ ...this.#scope, threadId: subthread.parentThreadId })
-          : undefined;
-      if (above && budgetMicros > spent + (await this.#remaining(above)))
-        throw new SubthreadToolError("BUDGET_TOO_HIGH");
-      await this.#options.store.noteActivity({
-        ...this.#scope,
-        threadId: subthread.threadId,
-        budgetMicros,
-        now: this.#options.clock.now(),
-      });
-    } else if ((await this.#remaining(subthread)) <= 0) throw new SubthreadToolError("OVER_BUDGET");
+    await this.#fund(subthread, budgetMicros);
     const asking =
       subthread.startedBy === "self" && subthread.depth === 1
         ? await this.#wordsAsking(invocation, main)
@@ -2220,6 +2305,27 @@ export class ProductionSubthreads {
         : renderPrompt(SUBTHREAD_NOW_OWNERS, { ownerWords: asking, text }),
     );
     return { value: { sent: true, subthread: subthread.threadId } };
+  }
+
+  async #fund(subthread: SubthreadRecord, budgetMicros: number | undefined): Promise<void> {
+    if (budgetMicros === undefined) {
+      if ((await this.#remaining(subthread)) <= 0) throw new SubthreadToolError("OVER_BUDGET");
+      return;
+    }
+    const spent = await this.#spent(subthread);
+    if (budgetMicros <= spent) throw new SubthreadToolError("BUDGET_TOO_LOW");
+    const above =
+      subthread.depth > 1
+        ? await this.#options.store.read({ ...this.#scope, threadId: subthread.parentThreadId })
+        : undefined;
+    if (above && budgetMicros > spent + (await this.#remaining(above)))
+      throw new SubthreadToolError("BUDGET_TOO_HIGH");
+    await this.#options.store.noteActivity({
+      ...this.#scope,
+      threadId: subthread.threadId,
+      budgetMicros,
+      now: this.#options.clock.now(),
+    });
   }
 
   async #say(
@@ -2533,11 +2639,9 @@ export class ProductionSubthreads {
       budgetArgument(args["budget"]) ??
       this.#options.defaultBudgetMicros ??
       DEFAULT_SUBTHREAD_BUDGET_MICROS;
-    const title = oneLine(textArgument(args["title"], SUBTHREAD_TITLE_LIMIT * 4));
-    if (title.length === 0 || [...title].length > SUBTHREAD_TITLE_LIMIT)
-      throw new SubthreadToolError("INPUT_INVALID");
+    const title = titleArgument(args["title"]);
     const task = textArgument(args["task"], FIELD_LIMIT);
-    const matter = textArgument(args["matter"], MATTER_LIMIT).replace(/\s+/gu, " ");
+    const matter = matterArgument(args["matter"]);
     const createdBy = args["created_by"];
     if (!TIMER_CREATORS.includes(createdBy as SubthreadTimerCreator))
       throw new SubthreadToolError("INPUT_INVALID");
@@ -3187,7 +3291,7 @@ export class ProductionSubthreads {
       if (args["matter"] === undefined) throw new SubthreadToolError("INPUT_INVALID");
       return {
         parentThreadId: conversation.threadId,
-        matter: textArgument(args["matter"], MATTER_LIMIT).replace(/\s+/gu, " "),
+        matter: matterArgument(args["matter"]),
       };
     }
     const own = await this.#options.store.read({ ...this.#scope, threadId: conversation.threadId });

@@ -391,3 +391,57 @@ func skillSaved() -> Int {
   expect(caught('[(DemoRun(runId: "run:0a"))]')).toEqual([]);
   expect(caught('[("run:0a", "completed")]', "[(String, String)]")).toEqual([]);
 });
+
+it("fails the 2026-12-25 commit whose Mac test put one #require inside another", () => {
+  const caught = (body) =>
+    found({
+      "Tests/HimawariMacUITests/MacChatApprovalTests.swift": `
+func redInk() throws -> Int {
+${body}
+    return 0
+}
+`,
+    }).filter((problem) => problem.startsWith("macro "));
+  expect(
+    caught(`    let canvas = try #require(CGContext(
+        data: nil,
+        space: try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    ))`),
+  ).toEqual([
+    "macro Tests/HimawariMacUITests/MacChatApprovalTests.swift:5 #require(… #require(…))",
+  ]);
+  expect(
+    caught(`    let colours = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let canvas = try #require(CGContext(data: nil, space: colours))`),
+  ).toEqual([]);
+  expect(caught("    #expect(try #require(state.items.first).key == 1)")).toEqual([]);
+});
+
+it("[I-112] finds a type written only for iPhone but used where the Mac app compiles too", () => {
+  const style = "struct RowStyle { let row: Int }";
+  const caught = (declared, file, used) =>
+    found({
+      "Sources/HimawariChat/MessageLift.swift": declared,
+      [file]: used,
+    }).filter((problem) => problem.startsWith("not_on_"));
+  const offers = "Sources/HimawariChat/SkillNaming.swift";
+  const use = "func offers() -> Int { RowStyle(row: 1).row }";
+  expect(caught(`#if os(iOS)\n${style}\n#endif`, offers, use)).toEqual([
+    "not_on_macOS Sources/HimawariChat/SkillNaming.swift:1 RowStyle",
+  ]);
+  expect(caught(`#if os(macOS)\n${style}\n#endif`, offers, use)).toEqual([
+    "not_on_iOS Sources/HimawariChat/SkillNaming.swift:1 RowStyle",
+  ]);
+  expect(caught(style, offers, use)).toEqual([]);
+  expect(caught(`#if os(iOS)\n${style}\n#else\n${style}\n#endif`, offers, use)).toEqual([]);
+  expect(caught(`#if os(iOS)\n${style}\n#endif`, offers, `#if os(iOS)\n${use}\n#endif`)).toEqual(
+    [],
+  );
+  expect(caught(`#if os(iOS)\n${style}\n#endif`, "App/iOS/HimawariApp.swift", use)).toEqual([]);
+  expect(caught(`#if os(macOS)\n${style}\n#endif`, "App/macOS/HimawariMacApp.swift", use)).toEqual(
+    [],
+  );
+  expect(
+    caught(`#if os(macOS)\n${style}\n#endif`, "Tests/HimawariCoreTests/MacTests.swift", use),
+  ).toEqual([]);
+});
