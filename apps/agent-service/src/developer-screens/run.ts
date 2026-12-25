@@ -21,6 +21,7 @@ import { type Finding, verdict } from "./say.js";
 
 export interface ContextLimits {
   readonly compaction: number;
+  readonly aheadCompaction: number;
   readonly clearing: number;
 }
 
@@ -63,6 +64,7 @@ export const MATERIALS: Readonly<Record<string, string>> = {
   "memory-snapshot": "记忆清单",
   "memory-changes": "记忆变化",
   "skill-changes": "技能的变化",
+  "speak-first-reminder": "提醒先说一句再动手",
   memory: "找到的记忆",
   "owner-rules": "你定的规则",
   "owner-profile": "用户概况",
@@ -411,7 +413,10 @@ export function contextBlock(
     );
   const used = size(parts);
   const limits = input.limits(call.provider, call.model);
-  const limit = Math.max(limits.compaction, 1);
+  const summarized = input.fact?.subthreadTitle
+    ? { key: "到这个数，自动压缩成摘要", at: limits.compaction }
+    : { key: "答完时到了这个数，在后台写摘要", at: limits.aheadCompaction };
+  const limit = Math.max(summarized.at, 1);
   const hit = call.cacheReadTokens;
   const mark = (from: number, to: number): Mark | null =>
     hit === null ? null : to <= hit ? "hit" : from >= hit ? "full" : "partial";
@@ -497,7 +502,7 @@ export function contextBlock(
       free: { tokens: tokens(free), share: share(free, limit) },
       lines: [
         { key: "超过这个数，先清掉较早的工具结果", value: tokens(limits.clearing) },
-        { key: "到这个数，自动压缩成摘要", value: tokens(limits.compaction) },
+        { key: summarized.key, value: tokens(summarized.at) },
         {
           key: "这个对话上次压缩",
           value: compacted
