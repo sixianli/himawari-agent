@@ -33,7 +33,7 @@ on:
           - scripts/evals/browser-errands-live.eval.ts
           - scripts/evals/browser-hand-over-live.eval.ts
       model:
-        description: Anthropic 模型名（照 Anthropic 文档原样填）；判断题和请用户接手浏览器的题集填 OpenCode Go 套餐里的模型名
+        description: Anthropic 模型名（照 Anthropic 文档原样填）；判断题的题集填 OpenCode Go 套餐里的模型名
         required: true
         type: string
       cost:
@@ -168,10 +168,13 @@ jobs:
           SUITE: ${{ inputs.suite }}
         run: |
           case "$SUITE" in
-            */phone-call-live.eval.ts)
+            */phone-call-live.eval.ts | */browser-hand-over-live.eval.ts)
               [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_ANTHROPIC_API_KEY 密钥"; exit 1; } ;;
           esac
-          [ -n "$EVAL_JUDGE_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
+          case "$SUITE" in
+            */browser-hand-over-live.eval.ts) ;;
+            *) [ -n "$EVAL_JUDGE_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; } ;;
+          esac
           if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
           .ci-output/tools/bin/node node_modules/vitest/vitest.mjs run --config scripts/evals/vitest.config.mts "$SUITE"
       - name: 成绩（只有题集自己的题，没有用户数据）
