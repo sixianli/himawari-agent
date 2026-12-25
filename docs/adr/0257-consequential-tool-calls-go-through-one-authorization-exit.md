@@ -120,7 +120,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 
 现有工具这样登记：`reminder_list`、`rule_list`、`memory_search` 是读取；`reminder_create`、`reminder_cancel` 是新建或修改、可撤销；`rule_create`、`rule_revoke` 也是新建或修改、可撤销，另带一条事实“改的是长期规则”。不把改规则登记成“改权限”那一类：那一类是最高档，会让主人明说的“以后一律……”也要点头加验证，违反[前提 18](#premises)。
 
-权限引擎要求每个工具在能力登记里有清单（[前提 9](#premises)）。内置工具的清单写在代码里，查清单时先查安装的能力、再查内置清单，格式相同，权限引擎的校验不放松。
+权限引擎要求每个工具在能力登记里有清单（[前提 9](#premises)）。内置工具的清单写在代码里，权限引擎只查这一份，校验不放松。
 
 给一轮运行出工具的那一处（[前提 35](#premises)）只从登记表出；`preflight` 里按工具写的分支（[前提 1](#premises)）换成查登记表。
 
@@ -216,7 +216,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 | 值 | 产生处 | 使用处 | 两端校验 | 自动检查 |
 | --- | --- | --- | --- | --- |
 | 工具动作登记表的行（家族、能力名、动作类别、能否撤销、结果算谁的内容、要不要本人在场、能不能由外来内容引出、明细函数、执行器） | 各工具家族的模块，启动时汇成一张表 | 出工具的函数、`preflight`、统一出口、审批卡片、以后的设备动作和提议 | 汇表时拒绝重复的能力名和缺字段的行；出工具时表里没有的不出 | `apps/agent-service/test/production-runtime-tools.unit.test.ts` 里带 `[ADR-0257]` 的用例（真实工具表的名字和定义哈希与改动前一致；表里没有的工具不给模型；没接统一出口时拒绝）；`packages/application/test/policy-fact-registry.unit.test.ts`（缺字段、重复、读取却有后果的行被拒）；`test/integration/tool-action-registry.test.ts` |
-| 内置能力清单（能力名、版本、操作、数据范围） | 代码里的常量 | 权限引擎查清单 | 先查安装的能力、再查内置清单，格式同一种校验 | `test/integration/tool-action-registry.test.ts`（反向：内置清单缺一项时调用被以“能力未登记”拒绝） |
+| 内置能力清单（能力名、版本、操作、数据范围） | 代码里的常量 | 权限引擎查清单 | 只有这一份；查不到就以“能力未登记”拒绝 | `test/integration/tool-action-registry.test.ts`（反向：内置清单缺一项时调用被以“能力未登记”拒绝） |
 | 事实代码 `run_source_user_message`、`run_source_schedule`、`run_source_external_event`、`run_source_owner_approved_task`、`context_external_content`、`owner_presence_required`、`standing_rule_change`，以及现有的 `external_model_disclosure`、`external_provider_disclosure` 等 | 统一出口组动作意图时 | 动作闸门、审批快照、决策记录、卡片上的原因文字 | 事实代码表之外的代码在校验动作意图时被拒；每个代码必须有三种语言的文字 | `packages/application/test/policy-fact-registry.unit.test.ts`（反向：表外代码被拒；没排序的事实被拒，所以同一组事实只有一种指纹）；`test/tooling/policy-fact-codes.test.ts`（扫描源码里写出的事实代码都在表里；反向：表外代码被报出） |
 | 内容来源标记（`owner_data`、`external`） | 登记表每行的“结果算谁的内容”；查不到的工具算外来，记成 `unregistered:<能力名>`，用授权句柄调的工具记成 `authorized:<能力名>` | `ProductionRuntimeTools.execute` 在工具真正执行之前读这一列，外来的记进对话状态（`apps/agent-service/src/production-runtime-tools.ts`） | 只认这两个值；缺省按外来。任务取消改为 `owner_data`，取任务输出仍是 `external` | `test/integration/tool-action-registry.test.ts`（取任务输出后建提醒等主人点头；列提醒不记；反向：把取任务输出改成 `owner_data`，下一条提醒直接做） |
 | 对话的“上下文里有外来内容”状态：`product_state_records` 里键 `context-external-content:thread:<对话编号>`（没有对话时 `context-external-content:run:<运行编号>`），值 `{sources:[{origin, firstRunId, firstSeenAt}]}`，按来源去重；来源值是工具名、`external_event`（外部事件发起的一轮，在授权时记）、`owner_attachment`（主人消息带附件，在组上下文时记）、`recalled_external_record`（读到带来源标记的记录） | `apps/agent-service/src/context-external-content.ts` 的 `mark`，命令类型 `context.external_content.mark`；同一进程里同一对话的标记排队写，跨进程修订号冲突时重试 5 次 | 统一出口读对话和运行两处的并集，有来源就加事实 `context_external_content` | 只追加不删除，所以服务重启、压缩、删除消息后都还在；同一对话的后续轮次都读得到，别的对话读不到 | `test/integration/tool-action-registry.test.ts`（重启后仍问；压缩后的新一轮仍读到；外部事件发起的一轮不读任何东西也算外来）；`test/integration/context-projection.test.ts`（附件计数） |
