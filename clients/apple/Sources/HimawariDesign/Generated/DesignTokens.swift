@@ -722,20 +722,30 @@ public enum DesignTokens {
         #else
         public static let sentTileRadius: CGFloat = 14
         #endif
+        public static let skillOffersMaxHeight: CGFloat = 264
+        public static let skillTagIcon: CGFloat = 12
+        public static let skillTagOnBubbleOpacity: CGFloat = 0.18
         public static let stepFieldLines: CGFloat = 6
         public static let stepOutputLines: CGFloat = 12
         #if os(macOS)
         public static let stepThumbHeight: CGFloat = 30
         public static let stepThumbWidth: CGFloat = 48
-        public static let tableCellPaddingVertical: CGFloat = 6
-        public static let tableCellPaddingHorizontal: CGFloat = 10
-        public static let tableFontSize: CGFloat = 13
         #else
         public static let stepThumbHeight: CGFloat = 40
         public static let stepThumbWidth: CGFloat = 64
-        public static let tableCellPaddingVertical: CGFloat = 10
-        public static let tableCellPaddingHorizontal: CGFloat = 14
+        #endif
+        public static let tableColumnGap: CGFloat = 16
+        #if os(macOS)
+        public static let tableFontSize: CGFloat = 13
+        #else
         public static let tableFontSize: CGFloat = 15
+        #endif
+        public static let tableLabelGap: CGFloat = 12
+        public static let tableRecordPadding: CGFloat = 10
+        #if os(macOS)
+        public static let tableRowPadding: CGFloat = 6
+        #else
+        public static let tableRowPadding: CGFloat = 8
         #endif
         public static let uploadRingSize: CGFloat = 38
         public static let uploadRingStroke: CGFloat = 3

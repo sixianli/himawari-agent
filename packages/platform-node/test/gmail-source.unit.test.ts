@@ -251,6 +251,32 @@ describe("[PG-11] Gmail read-only source", () => {
     for (const call of gmailCalls) expect(call.method).toBe("GET");
   });
 
+  it("reads one message by its number, and says nothing is there when it was deleted or thrown away", async () => {
+    const fake = fakeGoogle((url) => {
+      if (url.href === "https://oauth2.googleapis.com/token")
+        return json({ access_token: "access-1", expires_in: 3600 });
+      if (url.pathname.endsWith("/messages/m1")) return json(message("m1", ["INBOX"]));
+      if (url.pathname.endsWith("/messages/m2")) return json(message("m2", ["TRASH"]));
+      if (url.pathname.endsWith("/messages/m3")) return json({}, 500);
+      return json({}, 404);
+    });
+    const reader = flatMailReader(
+      createGmailReader({ oauth: oauth(fake.fetch), fetch: fake.fetch }),
+    );
+    const read = (messageId: string) =>
+      reader.message?.({
+        token: "refresh-1",
+        messageId,
+        signal: new AbortController().signal,
+      });
+    expect(await read("m1")).toMatchObject({ messageId: "m1", body: "body m1" });
+    expect(await read("m2")).toBeUndefined();
+    expect(await read("missing")).toBeUndefined();
+    await expect(read("m3")).rejects.toThrow();
+    for (const call of fake.calls.filter(({ url }) => url.includes("gmail.googleapis.com")))
+      expect(call.method).toBe("GET");
+  });
+
   it("searches the mailbox with the owner's Gmail query using read-only calls", async () => {
     const fake = fakeGoogle((url, call) => {
       if (url.href === "https://oauth2.googleapis.com/token")

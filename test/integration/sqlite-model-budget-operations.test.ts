@@ -1496,6 +1496,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           outputTokens: 4,
           cacheReadTokens: 0,
           cacheWriteTokens: 0,
+          answeredPricing: null,
         });
         expect((await call("memory-search")).disposition).toBe("replay");
         const snapshot = await budget.read({ parent: { kind: "run", runId: RUN_ID }, limit: 10 });
@@ -1723,6 +1724,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           outputTokens: 4,
           cacheReadTokens: 2,
           cacheWriteTokens: 3,
+          answeredPricing: null,
         });
 
         const snapshot = await budget.read({ parent: { kind: "run", runId: RUN_ID }, limit: 10 });
@@ -1859,6 +1861,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
             outputTokens: 4,
             cacheReadTokens: 2,
             cacheWriteTokens: 3,
+            answeredPricing: null,
           };
           if (outcome === "unknown") await first.permit.markUnknown("provider_unresolved");
           else {
@@ -2038,6 +2041,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
               budgetOperationKey: first.identity.budgetOperationKey,
               executionLease: fixtureState.claim,
               actualCostMicros: 100,
+              pricing: INVOCATION_PRICING,
               at: LATER,
             }),
           ).resolves.toMatchObject({ status: "settled", actualCostMicros: 100 });
@@ -2243,6 +2247,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           invocationId: second.identity.invocationId,
           budgetOperationKey: second.identity.budgetOperationKey,
           actualCostMicros: 9,
+          pricing: INVOCATION_PRICING,
         });
         expect(await fixtureState.identity.begin(identityInput(fixtureState.claim))).toMatchObject({
           disposition: "replay",
@@ -2480,6 +2485,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           fixtureState.identity.settle({
             ...transition,
             actualCostMicros: 40,
+            pricing: INVOCATION_PRICING,
             at: LATER,
           }),
         ).resolves.toMatchObject({ status: "settled", actualCostMicros: 40 });
@@ -2492,6 +2498,86 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
         await fixtureState.resource.repository.close();
       }
     });
+
+    it.each([
+      {
+        name: "the model that answered is known",
+        answeredPricing: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
+        costMicros: 55_436,
+        keptPricing: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
+      },
+      {
+        name: "REVERSE: nobody said which model answered",
+        answeredPricing: null,
+        costMicros: 166_308,
+        keptPricing: { input: 0.45, output: 1.8, cacheRead: 0.055, cacheWrite: 0.45 },
+      },
+    ])(
+      "charges a routing-group call by who answered and keeps that price: $name",
+      async ({ answeredPricing, costMicros, keptPricing }) => {
+        const state = await identityFixture();
+        try {
+          const group: ModelInvocationAdmissionDescriptor = {
+            ref: "magpie-primary",
+            provider: "magpie",
+            model: "group/main",
+            version: "v1",
+            routingClass: "primary",
+            priority: 1,
+            disclosure: "external_remote",
+            capabilities: ["text"],
+            secretRequirement: null,
+            pricing: { input: 0.45, output: 1.8, cacheRead: 0.055, cacheWrite: 0.45 },
+            estimatedCostMicros: 500_000,
+          };
+          const admission = new ModelInvocationAdmissionService({
+            ownerId: OWNER_ID,
+            agentId: AGENT_ID,
+            runId: RUN_ID,
+            executionLease: state.claim,
+            dispatch: state.dispatch,
+            invocations: state.identity,
+            clock: { now: () => NOW },
+            registry: [group],
+          });
+          const call = () =>
+            admission.begin({
+              modelRef: group.ref,
+              provider: group.provider,
+              model: group.model,
+              modelVersion: group.version,
+              dataClassification: "private",
+              logicalSlot: "answer-1",
+              source: "agent-stream",
+              ordinal: 1,
+              estimatedCostMicros: group.estimatedCostMicros,
+              pricing: group.pricing,
+            });
+          const admitted = await call();
+          if (admitted.disposition !== "fresh") throw new Error("Expected a fresh call");
+          await admitted.permit.markStarted();
+          await admitted.permit.settle({
+            inputTokens: 367_093,
+            outputTokens: 620,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+            answeredPricing,
+          });
+
+          const spent = await state.budget.read({
+            parent: { kind: "run", runId: RUN_ID },
+            limit: 10,
+          });
+          expect(spent?.account.spentCostMicros).toBe(costMicros);
+          expect(await call()).toMatchObject({
+            disposition: "replay",
+            identity: { status: "settled", actualCostMicros: costMicros, pricing: keptPricing },
+          });
+        } finally {
+          await state.resource.repository.close();
+        }
+      },
+    );
 
     it("rejects semantic conflicts and preserves settled identity facts", async () => {
       const fixtureState = await identityFixture();
@@ -2511,6 +2597,7 @@ describe.each(["worker", "direct"] as const)("SQLite budget contracts (%s)", (ex
           budgetOperationKey: first.identity.budgetOperationKey,
           executionLease: fixtureState.claim,
           actualCostMicros: 17,
+          pricing: INVOCATION_PRICING,
           at: LATER,
         });
         expect(settled).toMatchObject({ status: "settled", actualCostMicros: 17 });

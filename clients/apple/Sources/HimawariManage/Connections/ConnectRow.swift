@@ -8,10 +8,12 @@ struct ConnectRow: View {
 
     var body: some View {
         Button(action: action) {
-            LabeledContent {
-                if connecting { ProgressView() }
-            } label: {
+            HStack {
                 Text(title)
+                if connecting {
+                    Spacer()
+                    ProgressView()
+                }
             }
         }
         .rowButton()

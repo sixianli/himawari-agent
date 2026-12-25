@@ -24,7 +24,16 @@ final class InputBarModel {
         let threadId: String
     }
 
-    var draft = ""
+    var draft = "" {
+        didSet {
+            guard draft != oldValue else { return }
+            held = nil
+            if !draft.isEmpty { justKept = false }
+        }
+    }
+    private(set) var held: TypedSecret?
+    private(set) var justKept = false
+    var keeping: SecretToKeep?
     private(set) var pieces: [ContextPiece] = []
     private(set) var sending = false
     private(set) var loading = 0
@@ -53,7 +62,9 @@ final class InputBarModel {
         if asked != nil { chat()?.unwatch(by: .quickInput) }
         session += 1
         sending = false
+        keeping = nil
         draft = ""
+        justKept = false
         problem = nil
         asked = nil
         pendingRequestId = nil
@@ -110,9 +121,22 @@ final class InputBarModel {
         asked == nil && !sending && loading == 0 && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pieces.isEmpty)
     }
 
-    func send() {
+    func secretKept() {
+        keeping = nil
+        guard let held else { return }
+        draft = held.rest(of: draft, standing: HeldSecretWords.standing)
+        justKept = true
+        if !draft.isEmpty { send() }
+    }
+
+    func send(checked: Bool = false) {
         guard canSend else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        held = checked ? nil : TypedSecret.find(in: text)
+        guard held == nil else {
+            problem = nil
+            return
+        }
         let limits = limits()
         if !pieces.isEmpty {
             guard let limits else {

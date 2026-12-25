@@ -55,11 +55,18 @@ export interface OwedReviewRecord {
   readonly reviewedSeq: number;
   readonly firstReviewedAt: string;
   readonly lastReviewedAt: string;
+  readonly settledByRun: string;
 }
+
+export type OwedSettleResult = "settled" | "not_recorded";
 
 export type OwedWriteResult =
   | { readonly outcome: "written"; readonly thing: OwedThing }
   | { readonly outcome: "not_found" | "message_not_owners" };
+
+export type OwedKeepResult =
+  | { readonly outcome: "written"; readonly thing: OwedThing }
+  | { readonly outcome: "not_agreed" };
 
 export type OwedAskResult =
   | { readonly outcome: "asked" }
@@ -103,6 +110,7 @@ export interface OwedStorePort {
       readonly messageIds: readonly string[];
     },
   ): Promise<OwedWriteResult>;
+  keep(input: OwedChangeInput & { readonly approvalId: string }): Promise<OwedKeepResult>;
   change(
     input: OwedChangeInput & {
       readonly to: OwedStatus;
@@ -151,8 +159,14 @@ export interface OwedStorePort {
   markSeen(
     input: OwnerRuleScope & { readonly ids: readonly string[]; readonly seq: number },
   ): Promise<void>;
+  spokeBeforeKeeping(input: OwnerRuleScope): Promise<boolean>;
   readReview(input: OwnerRuleScope): Promise<OwedReviewRecord | undefined>;
-  noteReviewed(
-    input: OwnerRuleScope & { readonly seq: number; readonly now: string },
-  ): Promise<void>;
+  settleReview(
+    input: OwnerRuleScope & {
+      readonly runId: string;
+      readonly recorded: readonly string[];
+      readonly seq: number;
+      readonly reviewedAt: string;
+    },
+  ): Promise<OwedSettleResult>;
 }

@@ -2,7 +2,7 @@ import XCTest
 
 @MainActor
 final class ApprovalsTests: XCTestCase {
-    private static let readableContrast = 3.0
+    private static let readableContrast = 4.5
     private let module = "HimawariManage"
     private let agentCardTitle = "Claude Code 送来 3 条记忆"
     private let projectAsk = "Claude Code 想放一个项目的笔记进来"
@@ -201,7 +201,6 @@ final class ApprovalsTests: XCTestCase {
         let pairs = [
             ("next-19-chat-held-file", "同意删除", "不要"),
             ("17-today-more-2-detail", "定好", SourceText.zh(module, "approval.deny")),
-            ("next-20-chat-hand-over-live", "handOver.takeOver", "handOver.decline"),
         ]
         for (scene, main, other) in pairs {
             let app = DemoApp.launch(scene, textSize: DemoApp.largestText)
@@ -273,6 +272,25 @@ final class ApprovalsTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.4))
             defer { last = element.frame }
             return element.frame == last
+        }
+    }
+
+    func testTheAnswerButtonsStandOnTopOfEachOtherWhenTheTextIsLargestAndSideBySideOtherwise() {
+        for (size, stacked) in [(DemoApp.largestText, true), (nil, false)] {
+            let app = DemoApp.launch("next-20-chat-hand-over-live", textSize: size)
+            let confirm = app.buttons["handOver.takeOver"].firstMatch
+            let decline = app.buttons["handOver.decline"].firstMatch
+            XCTAssertTrue(confirm.waitForExistence(timeout: 10) && decline.exists, "the hand-over card has no buttons")
+            attachScreenshot("the hand-over card, text size \(size ?? "standard")", app: app)
+            for button in [confirm, decline] {
+                XCTAssertGreaterThan(button.frame.width, button.frame.height, "“\(button.label)” is squeezed until each character has its own line")
+            }
+            if stacked {
+                XCTAssertLessThanOrEqual(confirm.frame.maxY, decline.frame.minY, "the buttons still share one line at the largest text")
+            } else {
+                XCTAssertEqual(confirm.frame.midY, decline.frame.midY, accuracy: 1, "the buttons are not on one line at the standard text size")
+            }
+            app.terminate()
         }
     }
 

@@ -42,7 +42,7 @@ step() { echo "FIRST_INSTALL_STEP $1"; }
 step packages
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq git build-essential python3 curl ca-certificates bubblewrap >/dev/null
+apt-get install -y -qq git build-essential python3 curl ca-certificates >/dev/null
 
 step accounts
 id "$build_user" >/dev/null 2>&1 || useradd --system --create-home --home-dir "$build_home" --shell /bin/bash "$build_user"
@@ -125,7 +125,6 @@ if 'thinkInbox' in policy:
     policy.setdefault('inbox', inbox)
 if isinstance(policy.get('inbox'), dict):
     policy['inbox'].pop('worth', None)
-config.pop('capabilityDeployment', None)
 config['http'].pop('staticRoot', None)
 if origin:
     config['publicOrigin'] = origin

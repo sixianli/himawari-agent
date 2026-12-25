@@ -12,8 +12,8 @@ import { ONE_TAP_UNDO_CAPABILITY_REFS } from "./action-undo.js";
 import { APP_ACTION_CAPABILITY_REF } from "./production-app-tools.js";
 import { BROWSER_CAPABILITY_REF } from "./production-browser-tools.js";
 import {
-  RUNTIME_CONTEXT_EXECUTOR,
   OWNER_TELL_CAPABILITY_REF,
+  RUNTIME_CONTEXT_EXECUTOR,
   TOOL_RESULT_RECALL_CAPABILITY_REF,
   TOOL_SEARCH_CAPABILITY_REF,
 } from "./production-context-recall.js";
@@ -34,7 +34,13 @@ import {
 } from "./production-memory-write.js";
 import { OFFER_OPTIONS_CAPABILITY_REF } from "./production-message-options.js";
 import { MISSED_RECORD_CAPABILITY_REF } from "./production-missed-records.js";
-import { OWED_RECORD_CAPABILITY_REF, OWED_UPDATE_CAPABILITY_REF } from "./production-owed.js";
+import { ONLINE_CAPABILITY_REF } from "./production-online-work.js";
+import {
+  ABILITY_LIST_CAPABILITY_REF,
+  OWED_RECORD_CAPABILITY_REF,
+  OWED_REVIEW_DONE_CAPABILITY_REF,
+  OWED_UPDATE_CAPABILITY_REF,
+} from "./production-owed.js";
 import {
   RULE_LIST_CAPABILITY_REF,
   RULE_SET_CAPABILITY_REF,
@@ -44,6 +50,10 @@ import {
   DEVICE_ACTION_CAPABILITY_REF,
   PERCEPTION_READ_CAPABILITY_REF,
 } from "./production-perception-tools.js";
+import {
+  PHONE_CALL_PLACE_CAPABILITY_REF,
+  PHONE_CALL_STOP_CAPABILITY_REF,
+} from "./production-phone-call-tool.js";
 import { PROJECT_CAPABILITY_REF } from "./production-project-work.js";
 import { RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF } from "./production-proposals.js";
 import {
@@ -62,7 +72,16 @@ import { SKILL_CAPABILITY_REF } from "./production-skills.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
 import { TELL_OWNER_CAPABILITY_REF } from "./production-tell-owner.js";
 import { THREAD_TASK_CAPABILITY_PREFIX } from "./production-thread-tasks.js";
+import {
+  ACCEPTANCE_REPORT_CAPABILITY_REF,
+  TRIAL_WORK_CAPABILITY_REF,
+} from "./production-trial-checks.js";
 import { VAULT_LIST_CAPABILITY_REF } from "./production-vault-tools.js";
+import {
+  SKILL_CHOICE_CAPABILITY_REF,
+  SKILL_DESCRIPTION_CAPABILITY_REF,
+} from "./skill-reading-test.js";
+import { SKILL_TRIAL_PLAN_CAPABILITY_REF } from "./skill-trial-planner.js";
 
 export const BUILT_IN_CAPABILITY_VERSION = "1.0.0";
 export const WEB_SEND_CAPABILITY_REF = "web.send";
@@ -80,11 +99,20 @@ function clip(value: unknown): string {
 
 const SKILL_WRITE_WORDING: Readonly<Record<string, Wording>> = {
   create: { zh: "存技能", en: "Save a skill", ja: "スキルを保存" },
+  propose: {
+    zh: "存自己总结的技能",
+    en: "Save a skill of her own",
+    ja: "自分でまとめたスキルを保存",
+  },
   change: { zh: "改技能", en: "Change a skill", ja: "スキルを変更" },
   disable: { zh: "停用技能", en: "Turn a skill off", ja: "スキルを無効化" },
   enable: { zh: "启用技能", en: "Turn a skill on", ja: "スキルを有効化" },
   restore: { zh: "换回技能的旧版本", en: "Restore a skill version", ja: "スキルの版を戻す" },
 };
+
+export function skillTrialRow(row: ToolActionRow): ToolActionRow {
+  return { ...row, undo: "not_listed" };
+}
 
 const skillWriteDetail: ToolActionRow["detail"] = (input, locale) => {
   const wording = SKILL_WRITE_WORDING[String(input["action"])] ?? {
@@ -124,6 +152,16 @@ const OWNER_WRITE_DEFAULTS = {
   authorization: "owner_scope",
   executor: "owner_scoped",
   deduplication: "run_and_tool_call",
+} as const;
+
+const TRIAL_ANSWER_DEFAULTS = {
+  ...OWNER_WRITE_DEFAULTS,
+  undo: "not_listed",
+  himawariSideOnly: true,
+  ownThreadOnly: true,
+  operation: "record",
+  targetType: "himawari-trial",
+  standingRuleChange: false,
 } as const;
 
 const GOVERNED_DEFAULTS = {
@@ -392,6 +430,37 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     detail: detail({ zh: "发邮件", en: "Send an email", ja: "メールを送る" }, "subject"),
   },
   {
+    tool: "phone_call_place",
+    undo: "none",
+    family: "builtin",
+    capabilityRef: PHONE_CALL_PLACE_CAPABILITY_REF,
+    operation: "call",
+    actionKind: "CREATE_OR_UPDATE",
+    reversible: false,
+    sideEffect: "irreversible",
+    targetType: "owner-phone-call",
+    disclosure: "named_recipients",
+    ownerPresenceRequired: false,
+    standingRuleChange: false,
+    resultOrigin: "owner_data",
+    mayFollowExternalContent: true,
+    authorization: "owner_scope",
+    executor: "owner_scoped",
+    deduplication: "run_and_tool_call",
+    detail: detail({ zh: "打电话", en: "Make a phone call", ja: "電話をかける" }, "shop"),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "phone_call_stop",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: PHONE_CALL_STOP_CAPABILITY_REF,
+    operation: "stop",
+    targetType: "owner-phone-call",
+    standingRuleChange: false,
+    detail: detail({ zh: "停下电话", en: "Stop a phone call", ja: "電話を止める" }),
+  },
+  {
     ...OWNER_WRITE_DEFAULTS,
     tool: "user_notify",
     undo: "not_listed",
@@ -425,6 +494,59 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     detail: skillWriteDetail,
   },
   {
+    ...READ_DEFAULTS,
+    tool: "trial_work",
+    family: "builtin",
+    capabilityRef: TRIAL_WORK_CAPABILITY_REF,
+    operation: "view",
+    targetType: "himawari-trial",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: "owner_scoped",
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "打开试跑做出来的东西",
+      en: "Open what the trial made",
+      ja: "試行の成果を開く",
+    }),
+  },
+  {
+    ...TRIAL_ANSWER_DEFAULTS,
+    tool: "acceptance_report",
+    capabilityRef: ACCEPTANCE_REPORT_CAPABILITY_REF,
+    detail: detail({ zh: "记一条验收结果", en: "Record a check result", ja: "確認の結果を記録" }),
+  },
+  {
+    ...TRIAL_ANSWER_DEFAULTS,
+    tool: "skill_choice",
+    capabilityRef: SKILL_CHOICE_CAPABILITY_REF,
+    detail: detail({
+      zh: "答会先读哪个技能",
+      en: "Say which skill to read",
+      ja: "どのスキルを読むか答える",
+    }),
+  },
+  {
+    ...TRIAL_ANSWER_DEFAULTS,
+    tool: "skill_trial_plan",
+    capabilityRef: SKILL_TRIAL_PLAN_CAPABILITY_REF,
+    detail: detail({
+      zh: "给技能出试跑的题",
+      en: "Write a skill's trial tasks",
+      ja: "スキルの試し課題を作る",
+    }),
+  },
+  {
+    ...TRIAL_ANSWER_DEFAULTS,
+    tool: "skill_description",
+    capabilityRef: SKILL_DESCRIPTION_CAPABILITY_REF,
+    detail: detail({
+      zh: "重写技能的简介",
+      en: "Rewrite a skill's summary",
+      ja: "スキルの紹介を書き直す",
+    }),
+  },
+  {
     ...OWNER_WRITE_DEFAULTS,
     tool: "missed_record",
     undo: "not_listed",
@@ -441,6 +563,23 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       },
       "what",
     ),
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "ability_list",
+    family: "builtin",
+    capabilityRef: ABILITY_LIST_CAPABILITY_REF,
+    operation: "list",
+    targetType: "owner-owed",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: "owner_scoped",
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "看自己现在会什么",
+      en: "Check what it can do right now",
+      ja: "いまできることを確認",
+    }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
@@ -473,6 +612,21 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       },
       "note",
     ),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "owed_review_done",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: OWED_REVIEW_DONE_CAPABILITY_REF,
+    operation: "settle_review",
+    targetType: "owner-owed",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "看完有没有漏记的欠着的事",
+      en: "Finish checking for things it forgot to note",
+      ja: "記録漏れの確認を終える",
+    }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
@@ -510,6 +664,24 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     targetType: "owner-project",
     standingRuleChange: false,
     detail: detail({ zh: "管理项目", en: "Manage a project", ja: "プロジェクトを管理" }, "project"),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "online_computer",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: ONLINE_CAPABILITY_REF,
+    operation: "use",
+    targetType: "owner-online-computer",
+    standingRuleChange: false,
+    detail: detail(
+      {
+        zh: "用能上网的电脑做一件活",
+        en: "Do a piece of work on an online computer",
+        ja: "ネットにつながるパソコンで作業する",
+      },
+      "title",
+    ),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
@@ -1096,39 +1268,109 @@ export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
   };
 }
 
-export function ownerBrowserStepRow(row: ToolActionRow): ToolActionRow {
-  return { ...row, outsideEffect: "judged", asksWithCard: true };
-}
-
-export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
+export function browserMacAwayRow(row: ToolActionRow): ToolActionRow {
   return {
-    ...ownerBrowserStepRow(row),
+    ...row,
     reversible: true,
     sideEffect: "none",
     undo: "not_listed",
+    detail: detail(
+      {
+        zh: "等你的 Mac 连上",
+        en: "Wait for your Mac",
+        ja: "Mac がつながるのを待つ",
+      },
+      "purpose",
+    ),
+  };
+}
+
+function browserPageRow(row: ToolActionRow, signedIn: boolean): ToolActionRow {
+  return {
+    ...row,
+    reversible: true,
+    sideEffect: "none",
+    undo: signedIn ? "assisted" : "not_listed",
+    detail: signedIn
+      ? detail({
+          zh: "在你登录着的网站上操作",
+          en: "Act on a site where you are signed in",
+          ja: "ログイン中のサイトで操作する",
+        })
+      : detail({
+          zh: "在网页上操作",
+          en: "Act on a web page",
+          ja: "ウェブページで操作する",
+        }),
+  };
+}
+
+export function browserSignInRow(row: ToolActionRow, onMac: boolean): ToolActionRow {
+  return {
+    ...browserPageRow(row, false),
+    usesSignIn: onMac ? "mac_chrome" : "cloud_browser",
     detail: detail({
-      zh: "在公开浏览器里操作网页",
-      en: "Act on a page in the public browser",
-      ja: "公開ブラウザでページを操作する",
+      zh: "用你登录着的网站",
+      en: "Use a site where you are signed in",
+      ja: "ログイン中のサイトを使う",
     }),
+  };
+}
+
+export function onlineFilesRow(row: ToolActionRow): ToolActionRow {
+  const { himawariSideOnly: _side, ...rest } = row;
+  return {
+    ...rest,
+    outsideEffect: "certain",
+    detail: detail({
+      zh: "把你的文件放进能上网的电脑",
+      en: "Put your files on an online computer",
+      ja: "あなたのファイルをネットにつながるパソコンに入れる",
+    }),
+  };
+}
+
+export function onlineSubmitRow(row: ToolActionRow): ToolActionRow {
+  const { himawariSideOnly: _side, ...rest } = row;
+  return {
+    ...rest,
+    reversible: false,
+    sideEffect: "irreversible",
+    undo: "none",
+    detail: detail(
+      {
+        zh: "用能上网的电脑提交到网上",
+        en: "Submit something online from an online computer",
+        ja: "ネットにつながるパソコンからネットに送信する",
+      },
+      "publish_what",
+    ),
   };
 }
 
 export function browserStepRow(
   row: ToolActionRow,
-  step: { readonly isPublic: boolean; readonly givesFile: boolean } | undefined,
+  step: { readonly signedIn: boolean; readonly givesFile: boolean },
 ): ToolActionRow {
-  if (!step) return row;
-  const stepRow = step.isPublic ? publicBrowserRow(row) : ownerBrowserStepRow(row);
-  if (!step.givesFile) return stepRow;
-  const { asksWithCard: _, ...withoutCard } = stepRow;
-  return { ...withoutCard, outsideEffect: "certain" };
+  const page = browserPageRow(row, step.signedIn);
+  return step.givesFile
+    ? { ...page, outsideEffect: "certain" }
+    : { ...page, outsideEffect: "judged", asksWithCard: true };
 }
 
-export function browserCardRow(row: ToolActionRow, isPublic: boolean): ToolActionRow {
+export function browserPaymentRow(row: ToolActionRow): ToolActionRow {
   return {
     ...row,
-    ...(isPublic ? { reversible: true, sideEffect: "none" as const } : {}),
+    actionKind: "PURCHASE_OR_FUNDS",
+    ownerPresenceRequired: true,
+    detail: detail({ zh: "付款", en: "Pay", ja: "支払う" }),
+  };
+}
+
+export function browserCardRow(row: ToolActionRow, signedIn: boolean): ToolActionRow {
+  return {
+    ...row,
+    ...(signedIn ? {} : { reversible: true, sideEffect: "none" as const }),
     detail: detail({
       zh: "在网页上填写并提交",
       en: "Fill in and submit a page",

@@ -68,6 +68,7 @@ import type {
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
+  PhoneCallStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
   ProductStateRepositoryPort,
@@ -94,6 +95,7 @@ import type {
   SensitiveInterceptionStorePort,
   SessionDeletionStatePort,
   SessionDeviceStatePort,
+  SkillTrialStorePort,
   StateRecord,
   SubthreadStorePort,
   ThreadArtifactStorePort,
@@ -720,12 +722,20 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.mainThreadReviews();
   }
 
+  skillTrials(): SkillTrialStorePort {
+    return this.durable.skillTrials();
+  }
+
   ownerSkills(): OwnerSkillStorePort {
     return this.durable.ownerSkills();
   }
 
   mailAllowance(): MailAllowanceStorePort {
     return this.durable.mailAllowance();
+  }
+
+  phoneCalls(): PhoneCallStorePort {
+    return this.durable.phoneCalls();
   }
 
   ownMailbox(): OwnMailboxStorePort {

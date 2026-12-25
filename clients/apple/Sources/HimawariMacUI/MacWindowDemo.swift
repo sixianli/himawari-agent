@@ -21,18 +21,29 @@ enum MacWindowShot {
         case narrowSteps = "narrow-steps"
     }
 
+    enum Asking: String, CaseIterable {
+        case payment
+        case handOver = "hand-over"
+        case chrome
+    }
+
     case page(MacDestination)
+    case asking(Asking)
+    case installing
     case chat(Chat)
     case settings(MacSettingsTab)
 
     static let all: [MacWindowShot] =
         ([.chat] + HerSection.allCases.map(MacDestination.her)).map(MacWindowShot.page)
+        + Asking.allCases.map(MacWindowShot.asking) + [.installing]
         + Chat.allCases.map(MacWindowShot.chat)
         + MacSettingsTab.all.map(MacWindowShot.settings)
 
     var name: String {
         switch self {
         case .page(let destination): "main-\(destination.id)"
+        case .asking(let shot): "asking-\(shot.rawValue)"
+        case .installing: "skills-installing"
         case .chat(let shot): "chat-\(shot.rawValue)"
         case .settings(let tab): "settings-\(tab.id)"
         }
@@ -75,14 +86,17 @@ enum MacWindowDemo {
         try? Data(expected.joined(separator: "\n").utf8).write(to: folder.appendingPathComponent(list))
         let main = delegate.main
         remember(DemoChatFixtures.osakaThreadId, in: main.app)
-        let workspace = HerWorkspace.macDemo()
-        main.useDemo(workspace)
-        await workspace.load()
+        let usualWorkspace = HerWorkspace.macDemo()
+        let installing = HerWorkspace.macDemo(installing: true)
+        main.useDemo(usualWorkspace)
+        await usualWorkspace.load()
+        await installing.load()
         NSApp.activate(ignoringOtherApps: true)
         try? await Task.sleep(for: .seconds(2))
         for look in looks {
             NSApp.appearance = NSAppearance(named: look.appearance)
             for shot in MacWindowShot.all {
+                if case .installing = shot { main.useDemo(installing) } else { main.useDemo(usualWorkspace) }
                 guard let window = await prepare(shot, with: delegate) else { continue }
                 await capture(window, as: folder.appendingPathComponent("\(shot.name)-\(look.name).png"))
             }
@@ -103,6 +117,20 @@ enum MacWindowDemo {
             main.go(to: destination)
             guard main.selection == destination else { return nil }
             return place(usual)
+        case .asking(let asking):
+            main.side.close()
+            main.selection = .her(.memory)
+            await settle()
+            show(DemoChatFixtures.answered(), in: main.app, actions: actions(asking))
+            await settle()
+            main.go(to: .her(.approvals))
+            return place(usual)
+        case .installing:
+            main.side.close()
+            main.selection = .her(.memory)
+            await settle()
+            main.go(to: .her(.skills))
+            return place(usual)
         case .chat(let shot):
             main.side.close()
             main.selection = .her(.memory)
@@ -117,6 +145,14 @@ enum MacWindowDemo {
             delegate.showSettings(tab)
             await settle()
             return settingsWindow
+        }
+    }
+
+    private static func actions(_ asking: MacWindowShot.Asking) -> DeviceActionsModel {
+        switch asking {
+        case .payment: .demoPayment(runId: DemoChatFixtures.opensSiteRunId)
+        case .handOver: .demoHandOver(runId: DemoChatFixtures.opensSiteRunId)
+        case .chrome: .demoMacChrome(away: false)
         }
     }
 

@@ -19,7 +19,7 @@ import {
   legacySharedPlace,
 } from "@himawari-agent/platform-node/legacy-shared-places";
 import { hideMailLinks } from "@himawari-agent/platform-node/raw-mail";
-import { stableCodeOf } from "./data-pack-messages.js";
+import { stableCodeOf } from "./data-pack-messages.ts";
 import {
   listMailFiles,
   listMails,
@@ -31,20 +31,29 @@ import {
   mailTitle,
   type PackedMail,
   parseStoredMail,
-} from "./pack-mailbox.js";
-import { UniquePaths } from "./pack-names.js";
-import { listProjects, projectsMarkdown, projectText } from "./pack-projects.js";
+} from "./pack-mailbox.ts";
+import { UniquePaths } from "./pack-names.ts";
+import {
+  listPhoneCalls,
+  listShopsRefusingAi,
+  type PackedPhoneCall,
+  parsePhoneCallPapers,
+  phoneCallNote,
+  phoneCallsMarkdown,
+  phoneCallText,
+} from "./pack-phone-calls.ts";
+import { listProjects, projectsMarkdown, projectText } from "./pack-projects.ts";
 import {
   type PackReaderChat,
   type PackReaderEntry,
   type PackReaderFile,
   type PackReaderMail,
   readerPage,
-} from "./pack-reader-page.js";
-import { PackReport, type PackReportItem, reportMarkdown } from "./pack-report.js";
-import { fileSource, memorySource, type PackSource } from "./pack-source.js";
-import { checkString, checkText, textSource } from "./pack-text.js";
-import { ZipFileWriter } from "./zip-file-writer.js";
+} from "./pack-reader-page.ts";
+import { PackReport, type PackReportItem, reportMarkdown } from "./pack-report.ts";
+import { fileSource, memorySource, type PackSource } from "./pack-source.ts";
+import { checkString, checkText, textSource } from "./pack-text.ts";
+import { ZipFileWriter } from "./zip-file-writer.ts";
 
 export const DATA_PACK_ROOT = "himawari-export";
 export const DATA_PACK_DISK_FULL = "DATA_EXPORT_DISK_FULL";
@@ -302,6 +311,7 @@ class DataPackBuild {
     this.#options.onProgress({ stage: "files", done: total, total });
     const chats = await this.#packChats();
     const actions = await this.#packActions(exportedAt);
+    const phoneCalls = await this.#packPhoneCalls(exportedAt);
     const memory = await this.#packMemory();
     this.#options.onProgress({ stage: "finishing", done: 0, total: 1 });
     const left = this.#report.sections(this.#neverIncluded(chats));
@@ -314,6 +324,7 @@ class DataPackBuild {
         files: this.#files,
         actions: actions.read,
         projects: actions.projects,
+        phoneCalls,
         mails,
         memories: memory.memories,
         rules: memory.rules,
@@ -816,6 +827,51 @@ class DataPackBuild {
         }),
       ),
     };
+  }
+
+  async #packPhoneCalls(exportedAt: string): Promise<readonly PackReaderEntry[]> {
+    const { policy, ports, scope } = this.#options;
+    let hidden = 0;
+    const calls: PackedPhoneCall[] = [];
+    for (const { contentRef, ...row } of listPhoneCalls(this.#database, scope)) {
+      const stored = await ports.readPayload(contentRef);
+      if (stored === null) {
+        this.#report.missing(
+          `${row.createdAt.slice(0, 10)} 的一通电话`,
+          "通话文字已经不在服务器上了",
+        );
+        continue;
+      }
+      const shown = (value: unknown): unknown => {
+        if (typeof value === "string") {
+          const checked = checkString(value, policy);
+          if (checked.kind !== "clean") hidden += 1;
+          return checked.kind === "withheld" ? WITHHELD_PLACEHOLDER : checked.text;
+        }
+        if (Array.isArray(value)) return value.map(shown);
+        if (value === null || typeof value !== "object") return value;
+        return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, shown(inner)]));
+      };
+      const papers = parsePhoneCallPapers(new TextDecoder().decode(stored.bytes));
+      calls.push({ ...row, ...(shown(papers) as typeof papers) });
+    }
+    const directory = DATA_PACK_DIRECTORIES.actions;
+    await this.#putText(
+      `${directory}/data/phone-calls.jsonl`,
+      calls.map((call) => `${JSON.stringify(call)}\n`).join(""),
+    );
+    await this.#putText(
+      `${directory}/打过的电话.md`,
+      phoneCallsMarkdown(calls, listShopsRefusingAi(this.#database, scope), exportedAt),
+    );
+    if (hidden > 0)
+      this.#report.masked(`通话文字里的 ${hidden} 处`, "密码和密钥换成了占位符", hidden);
+    return calls.toReversed().map((call) => ({
+      title: call.plan.card.shop,
+      text: phoneCallText(call),
+      at: call.createdAt,
+      note: phoneCallNote(call),
+    }));
   }
 
   async #packMemory() {

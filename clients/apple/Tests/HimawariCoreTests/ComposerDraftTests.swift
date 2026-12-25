@@ -27,6 +27,38 @@ import Testing
         #expect(changes.count == 1)
     }
 
+    @Test func aPasswordIsHeldUntilTheWordsChange() {
+        let draft = ComposerDraft(text: "Blue7River")
+        #expect(draft.holdBack(draft.text))
+        #expect(draft.held?.value == "Blue7River")
+        draft.text = "Blue7River "
+        #expect(draft.held == nil)
+        draft.text = "帮我查 RTX4090 多少钱"
+        #expect(!draft.holdBack(draft.text))
+        #expect(draft.held == nil)
+    }
+
+    @Test func takingThePasswordOutLeavesTheRestAndFindsTheNextOne() {
+        let draft = ComposerDraft(text: "旧密码是Blue7River，新密码是Green8Lake")
+        #expect(draft.holdBack(draft.text))
+        draft.takeOutHeld(standing: "（在保险箱里）")
+        #expect(draft.text == "旧密码是（在保险箱里），新密码是Green8Lake")
+        #expect(draft.held == nil)
+        #expect(draft.holdBack(draft.text))
+        #expect(draft.held?.value == "Green8Lake")
+    }
+
+    @Test func aSpokenPasswordIsHeldAndNothingTypedMeanwhileIsLost() {
+        let draft = ComposerDraft(text: "")
+        #expect(draft.holdBack("Blue7River"))
+        #expect(draft.text == "Blue7River")
+        draft.text = "周五"
+        #expect(draft.holdBack("Blue7River"))
+        #expect(draft.held?.value == "Blue7River")
+        draft.takeOutHeld(standing: "（在保险箱里）")
+        #expect(draft.text == "（在保险箱里） 周五")
+    }
+
     @Test func spacesAreNotWordsAndAnAttachmentAloneCanBeSent() {
         let draft = ComposerDraft(text: "  \n")
         #expect(!draft.hasWords)
@@ -34,6 +66,24 @@ import Testing
         draft.attachments = [file("a")]
         #expect(!draft.hasWords)
         #expect(draft.hasContent)
+    }
+
+    @Test func choosingASkillTakesThePlaceOfTheSlashAndCanBeSentAlone() {
+        let draft = ComposerDraft(text: "/报")
+        draft.name(NamedSkill(name: "expense-report", title: "做报销表"))
+        #expect(draft.text.isEmpty)
+        #expect(!draft.hasWords)
+        #expect(draft.hasContent)
+        draft.skill = nil
+        #expect(!draft.hasContent)
+    }
+
+    @Test func aSkillNamedOnItsPageJoinsWhatIsAlreadyWrittenAndNeverShowsItsTag() {
+        let skill = NamedSkill(name: "expense-report", title: "做报销表")
+        let draft = ComposerDraft(text: "这个月的收据")
+        draft.add(NamedSkill.compose(skill, text: ""))
+        #expect(draft.skill == skill)
+        #expect(draft.text == "这个月的收据")
     }
 
     @Test func choosingPastTheLimitKeepsWhatFitsAndSaysSo() {

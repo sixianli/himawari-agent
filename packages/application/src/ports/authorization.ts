@@ -199,14 +199,35 @@ export interface ApprovalDisplayOrigin {
 export const APPROVAL_HAND_OVER_BROWSERS = ["owner", "public"] as const;
 export const APPROVAL_HAND_OVER_SIGN_IN_FIELDS = ["username", "password"] as const;
 export const APPROVAL_HAND_OVER_TARGET = "browser-hand-over";
+export const APPROVAL_HAND_OVER_UNTIL = "9999-12-31T23:59:59.000Z";
+
+export interface ApprovalHandOverInput {
+  readonly name: (typeof APPROVAL_HAND_OVER_SIGN_IN_FIELDS)[number];
+  readonly ref: string;
+  readonly words: string;
+}
 
 export interface ApprovalHandOver {
   readonly browser: (typeof APPROVAL_HAND_OVER_BROWSERS)[number];
+  readonly url: string;
+  readonly own?: true;
+  readonly clears?: string;
   readonly spot?: string;
   readonly signIn?: {
     readonly host: string;
-    readonly fields: readonly (typeof APPROVAL_HAND_OVER_SIGN_IN_FIELDS)[number][];
+    readonly fields: readonly ApprovalHandOverInput[];
   };
+}
+
+export const APPROVAL_MAC_CHROME_STATES = ["connected", "away"] as const;
+export const APPROVAL_MAC_AWAY_TARGET = "mac-chrome-away";
+
+export interface ApprovalMacChrome {
+  readonly state: (typeof APPROVAL_MAC_CHROME_STATES)[number];
+  readonly site: string;
+  readonly url: string;
+  readonly task: string;
+  readonly standingTitle: string;
 }
 
 export interface ApprovalCardRow {
@@ -220,6 +241,16 @@ export interface ApprovalCard {
   readonly fields: readonly ApprovalCardRow[];
   readonly confirm: string;
   readonly decline: string;
+  readonly newLogin?: { readonly name: string; readonly username: string };
+}
+
+export interface ApprovalPurchase {
+  readonly site: string;
+  readonly page: string;
+  readonly shop: string;
+  readonly items: readonly { readonly what: string; readonly quote: string }[];
+  readonly total: string;
+  readonly paidWith: string;
 }
 
 export interface ApprovalDisplay {
@@ -228,12 +259,15 @@ export interface ApprovalDisplay {
   readonly askedBecause: ApprovalAskedBecause;
   readonly origin: ApprovalDisplayOrigin | null;
   readonly handOver?: ApprovalHandOver;
+  readonly macChrome?: ApprovalMacChrome;
   readonly card?: ApprovalCard;
+  readonly purchase?: ApprovalPurchase;
 }
 
 export type ApprovalDisplayInput = Omit<ApprovalDisplay, "askedBecause">;
 
 export interface GovernedApprovalRequest extends ApprovalRequest {
+  readonly ownerOpens?: true;
   readonly display?: ApprovalDisplay;
   readonly intentSnapshot: GovernedActionIntent;
   readonly finalRisk: ActionRiskLevel;
@@ -249,6 +283,7 @@ export interface ResolveApprovalInput {
   readonly decidedAt: string;
   readonly grant: GrantRecord | null;
   readonly recentAuthenticationRef?: string | null;
+  readonly ownerOpens?: true;
 }
 
 export interface ConsumeGrantInput {

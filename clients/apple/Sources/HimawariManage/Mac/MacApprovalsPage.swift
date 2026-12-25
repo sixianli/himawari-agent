@@ -173,6 +173,14 @@ private struct MacApprovalDetail: View {
 
     var body: some View {
         DetailPane(approval.title, note: approval.display?.bodyPreview ?? model.source(of: approval)) {
+            if let purchase = approval.display?.purchase {
+                PaymentHeadline(purchase: purchase, notices: approval.display?.card?.warnings ?? [])
+            }
+            if let card = approval.display?.card {
+                ApprovalCardFacts(card: card, showsWarnings: approval.display?.purchase == nil)
+                if !card.fields.isEmpty { ApprovalRows(rows: card.fields) }
+            }
+            if waiting { PaymentPageButton(approval: approval) {} }
             DetailRows {
                 DetailRow(L.text("approval.why"), ApprovalWords.why(approval))
                 if let origin = approval.display?.origin {
@@ -186,19 +194,20 @@ private struct MacApprovalDetail: View {
                 HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
             }
             if waiting {
-                if approval.display?.handOver == nil {
+                if approval.display?.handOver == nil, approval.display?.macChrome == nil {
                     AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
                         .fixedSize(horizontal: approval.allowanceLimit == nil, vertical: false)
                 }
                 DetailButtons {
-                    if let handOver = approval.display?.handOver {
-                        Button(L.text("handOver.takeOver")) { takeOver(handOver) }
+                    if let opening = BrowserLiveOpening(takingOver: approval) {
+                        Button(ApprovalWords.confirm(approval)) { takeOver(opening) }
                             .prominentButton(.bordered)
                     } else {
                         Button(ApprovalWords.confirm(approval)) { decide(true) }
                             .prominentButton(.bordered)
                             .accessibilityIdentifier("approval.confirm")
                     }
+                    if let macChrome = approval.display?.macChrome { MacChromeOtherWay(model: model, approval: approval, macChrome: macChrome) }
                     Button(ApprovalWords.decline(approval)) { decide(false) }
                         .accessibilityIdentifier("approval.decline")
                 }
@@ -211,9 +220,9 @@ private struct MacApprovalDetail: View {
         }
     }
 
-    private func takeOver(_ handOver: PendingApproval.HandOver) {
+    private func takeOver(_ opening: BrowserLiveOpening) {
         guard let openBrowserLive else { return openChat() }
-        openBrowserLive(BrowserLiveOpening(threadId: approval.intent.threadId, runId: approval.intent.runId, browser: handOver.browser, takeOver: true, spot: handOver.spot))
+        openBrowserLive(opening)
     }
 
     private func decide(_ approved: Bool) {

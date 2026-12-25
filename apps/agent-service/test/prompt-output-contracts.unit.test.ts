@@ -74,11 +74,27 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.outbound-content-question",
         "authorization.outside-effect-question",
         "authorization.owner-intent-question",
+        "authorization.purchase-details-question",
+        "authorization.purchase-goods-question",
+        "authorization.purchase-items-question",
+        "authorization.purchase-now-question",
+        "authorization.purchase-once-question",
+        "authorization.purchase-open-question",
+        "authorization.purchase-order-question",
+        "authorization.purchase-plain-question",
+        "authorization.purchase-stored-question",
+        "authorization.purchase-terms-question",
+        "authorization.purchase-total-question",
+        "authorization.signed-in-site-question",
         "authorization.submission-plain-question",
         "authorization.submission-ready-question",
         "authorization.submission-same-question",
+        "authorization.submission-sign-up-note",
+        "authorization.submission-sign-up-question",
+        "authorization.submission-sign-up-unsaid-question",
         "authorization.submission-step-question",
         "authorization.submission-unsaid-question",
+        "authorization.task-brief-question",
         "authorization.web-request-question",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
@@ -386,5 +402,21 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         ?.candidates,
     ).toEqual([]);
     expect(application.parsePerceptionExtraction("没有值得记的。", 12)).toBeNull();
+  });
+});
+
+describe("[ADR-0376] prompts about the online computer", () => {
+  it("are listed in the catalog and count as Himawari's own words", () => {
+    expect(catalog.promptCatalogEntries()).toContain(catalog.ONLINE_PI_INSTRUCTIONS);
+    expect(catalog.TRUSTED_PROMPT_TEXTS).toContain(catalog.ONLINE_PI_INSTRUCTIONS.text);
+  });
+
+  it("tell the model to go back through the tool that opened the computer", () => {
+    expect(
+      catalog.renderPrompt(catalog.PROJECT_LINE_FAILED, { times: "3", tool: "online_computer" }),
+    ).toContain("用 online_computer 的 change");
+    expect(catalog.TOOL_RESULT_SUBTHREAD_REJECTED.text).toContain(
+      "project_manage 或 online_computer",
+    );
   });
 });

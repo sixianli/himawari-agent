@@ -21,6 +21,7 @@ implementation: in_progress
 - [Andy 的原话](#owner-words)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [业界怎么做](#industry)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -58,6 +59,7 @@ implementation: in_progress
 - 2026-11-24 20:06，说 App：“打开就是一个主对话，没有新建线程这个入口，只有一个主对话”；21:59：“不要过分分散用户的注意力，用户的注意力一定要用在刀刃上。”
 - 2026-11-24 22:29，看过 iPhone 下一版清单后：“按推荐”（今天页去掉；搜索问答页不做；“你答应过的事”并进后台在办和定时）。
 - 2026-11-24 22:39，看过有输入条又有底栏的原型：“这里输入栏和这个 Tab 栏并在一起，你不觉得这个设计不优雅吗？你不觉得太占空间了吗？”；23:44，看过名字加小箭头的入口：“我不喜欢这个入口设计，感觉没有设计感”；2026-11-25 00:06，在六种头像底和圈里选了“深色圆底，忙时背后一团暖光一明一暗”：“我选这一个”。
+- 2026-12-17，协调者转来的要点（不是逐字原话）：后续 iPhone、Watch、Mac 三端都要做，Mac 必须有聊天窗口。第 1 条里 Mac 那一行照这个改了；原来写的是不做聊天窗口和对话历史，要看就用网页，而网页已按 [ADR 0309](0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md) 整个删掉。
 - 21:13，说费用：“贵不是问题，我要的是极致的体验”；21:17 补充：“我没有说在 Himawari 这个应用里面把设上限这个功能去掉。我是说你在设计、思考方案的时候，不要老是想着有一个费用上限，然后就去想一些折中的方案来”。
 
 [↑ 回到阅读导航](#contents)
@@ -68,10 +70,10 @@ implementation: in_progress
 
 1. 原则冲突时的顺序。来源 `docs/product-vision.md:55` 原话：“原则冲突时，按序优先：用户主权 > 边界与可逆性 > 记忆可靠性 > 主动性与效率。”
 2. 主动要算打扰成本。来源 `docs/product-vision.md:60` 原话：“预判的收益必须大于打扰我的成本”。
-3. ADR 0247 要求 iPhone 上做全部页面。来源 ADR 0247 决定第 1 条原话：“聊天、语音、记忆、规则、设置、审批、提醒记录、文件、用量、“感知到的”、设备管理、数据导出，以及网页上的能力、授权、帮手、待采纳的改进、工作区、服务器状态，在 iPhone 上都是原生页面”。
+3. ADR 0247 要求 iPhone 上做全部页面。来源 [ADR 0247 旧版](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/adr/0247-apple-clients-are-fully-native-with-a-capability-table.md) 决定第 1 条原话：“聊天、语音、记忆、规则、设置、审批、提醒记录、文件、用量、“感知到的”、设备管理、数据导出，以及网页上的能力、授权、帮手、待采纳的改进、工作区、服务器状态，在 iPhone 上都是原生页面”。
 4. 网页的页面清单里有这三页。来源 `apps/control-center/src/app/control-center-inventory.ts:31`、`:34`、`:39` 的 `"host-workspaces"`、`"workers"`、`"health-deployment"`。
 5. ADR 0247 的能力表本来就有“手机上不做”这一档。来源 ADR 0247 决定第 2 条原话：“手机上不做：写明原因，设备接口拒绝。”
-6. ADR 0247 要求补画的原型先给 Andy 看。来源 ADR 0247 决定第 5 条原话：“原型没画到的页面由设计线程补原型给 Andy 看过再做。”
+6. ADR 0247 要求补画的原型先给 Andy 看。来源 [ADR 0247 旧版](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/adr/0247-apple-clients-are-fully-native-with-a-capability-table.md) 决定第 5 条原话：“原型没画到的页面由设计线程补原型给 Andy 看过再做。”
 7. ADR 0230 让感知这一路自己建提醒，并另有“建议”。来源 ADR 0230 决定第 6 条原话：“时间和对象清楚、并且是主人本人说出口或答应了的：直接建提醒或日历事件并告诉主人，可一键撤销；说不清的问一句。来自“其他”的只能生成建议，主人点一下才建。”第 3 条原话：“只能产生待确认记忆和“建议”。”
 8. ADR 0230 按“这一轮”管读过外来内容之后的动作。来源 ADR 0230 决定第 3 条原话：“模型用 `perception_read` 读过“其他”来源的内容之后，这一轮里有后果的动作要过一道程序检查。”
 9. ADR 0230 让每个来源各带一套判断。来源 ADR 0230 决定第 7 条原话：“每个来源登记自己的提示词、解析器、去重键、预算、开关和评测集”。
@@ -83,7 +85,7 @@ implementation: in_progress
 
 15. Andy 同意了“有后果的工具调用走同一个出口”的方案，它按上下文而不是按一轮记外来内容。来源项目共享文件夹 owner-scope-approval/integrated-plan.md（它的 ADR 是 [ADR 0257](0257-consequential-tool-calls-go-through-one-authorization-exit.md)）第 3 行原话：“状态：定稿。Andy 2026-11-12 22:11 JST 在卡片上选了 A”；第 76 行原话：“事实按**模型现在还看得到的上下文**记，不只按一轮记”；第 65 行原话：“`device_action` 做的时候，苹果端设计里那张动作登记表的每一行就是这张表的一行。”
 
-16. 锁屏推送改成显示全文。来源 [ADR 0286](0286-the-main-model-reads-and-writes-memory-itself.md) 决定第 4 条原话：“取消敏感内容审批，不再给记忆标“敏感”：健康、财务、人际关系、银行卡号、证件号都直接记、原样给模型，锁屏推送显示全文”。ADR 0229 决定第 9 条原话：“苹果推送的内容经苹果的服务器，所以锁屏规则里“敏感或受限的只显示一句提示”同样适用于它。”后果原话：“苹果推送的内容经过苹果的服务器，所以沿用锁屏规则，正文不放进推送。”
+16. 锁屏推送改成显示全文。来源 [ADR 0286](0286-the-main-model-reads-and-writes-memory-itself.md) 决定第 4 条原话：“取消敏感内容审批，不再给记忆标“敏感”：健康、财务、人际关系、银行卡号、证件号都直接记、原样给模型，锁屏推送显示全文”。[ADR 0229 旧版](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/adr/0229-native-apple-clients-and-device-api.md) 决定第 9 条原话：“苹果推送的内容经苹果的服务器，所以锁屏规则里“敏感或受限的只显示一句提示”同样适用于它。”后果原话：“苹果推送的内容经过苹果的服务器，所以沿用锁屏规则，正文不放进推送。”
 
 第 12 到 16 条引的方案和 ADR，这份 ADR 只依赖引出的这几句；细节以它们为准。
 
@@ -120,9 +122,9 @@ implementation: in_progress
 
 7. **上限是防失控的保险，不是省钱的办法。** ADR 0230 决定第 9 条不变：每个上限都看得见、能改。补一句定位：上限不参与决定功能怎么做，默认值按“正常用不会碰到”来定，实测以后重定；设计方案时不因为有上限就先做打折的版本。她开口几次不设条数上限，靠她判断有没有真正的新东西（前提 12）。
 
-8. **客户端界面不按事情的种类写死。** 主对话里的同意卡片和选项、锁屏通知上，一件事都按“一句话、明细、肯定按钮、否定按钮、要不要本人在场”通用地画；没见过的种类和动作名照这个样子显示，点了把服务器给的绑定原样发回去。服务器多一种事，客户端不用跟着改。锁屏通知显示全文（前提 16）：她的话是她写的原话，同意卡片是程序写的真实动作和明细；ADR 0229 决定第 9 条和后果里从 ADR 0089 沿用的“敏感或受限的只显示一句提示”“正文不放进推送”两句，按 ADR 0286 决定第 4 条不再适用于苹果推送。保险箱的批准推送是例外：正文只写“Himawari 请你批准一次使用”，不写是哪一项，点开批准页才显示项的名字和网站（保险箱方案 v5，见详细设计前提 S14）。
+8. **客户端界面不按事情的种类写死。** 主对话里的同意卡片和选项、锁屏通知上，一件事都按“一句话、明细、肯定按钮、否定按钮、要不要本人在场”通用地画；没见过的种类和动作名照这个样子显示，点了把服务器给的绑定原样发回去。服务器多一种事，客户端不用跟着改。锁屏通知显示全文（前提 16）：她的话是她写的原话，同意卡片是程序写的真实动作和明细；[ADR 0229 旧版](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/adr/0229-native-apple-clients-and-device-api.md) 决定第 9 条和后果里从 ADR 0089 沿用的“敏感或受限的只显示一句提示”“正文不放进推送”两句，按 ADR 0286 决定第 4 条不再适用于苹果推送。保险箱的批准推送是例外：正文只写“Himawari 请你批准一次使用”，不写是哪一项，点开批准页才显示项的名字和网站（保险箱方案 v5，见详细设计前提 S14）。
 
-9. **界面基线换成第 4 版，补画的屏由设计线程定。** 现行基线是 `docs/assets/apple-clients/2026-11-25-v4/`，按打开 App 后的顺序排成九组，说明里写清每一屏的出处。第 1 到第 3 版留着，只作历史参照。ADR 0247 决定第 5 条里“补原型给 Andy 看过再做”（前提 6）改成：补画的屏由设计线程照已认可的样子定，不逐屏等 Andy 确认；会改变产品目标的、做了收不回的，仍然先问他。他随时可以看在线原型并提意见。
+9. **界面基线换成第 4 版，补画的屏由设计线程定。** 现行基线是 `docs/assets/apple-clients/2026-11-25-v4/`，按打开 App 后的顺序排成九组，说明里写清每一屏的出处。第 1 到第 3 版留着，只作历史参照。[ADR 0247 旧版](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/adr/0247-apple-clients-are-fully-native-with-a-capability-table.md) 决定第 5 条里“补原型给 Andy 看过再做”（前提 6）改成：补画的屏由设计线程照已认可的样子定，不逐屏等 Andy 确认；会改变产品目标的、做了收不回的，仍然先问他。他随时可以看在线原型并提意见。
 
 10. **iPhone 打开就是一个主对话，没有底栏。**
     - 整屏只有：顶上正中她的头像和一行小字 himawari，头像下面一条“后台在办”（有事在办才出现），中间是对话，底下是输入条。没有“今天”页、对话列表、“新对话”、搜索问答页，也没有底部页签栏和角上的按钮（Andy 嫌底栏和输入条叠在一起太占地方，嫌名字加箭头没有设计感）。
@@ -140,12 +142,29 @@ implementation: in_progress
 
 [↑ 回到阅读导航](#contents)
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | iPhone 和 Mac 两端已做，Mac 主窗口就是聊天（`clients/apple/Sources/HimawariMacUI/MacMainView.swift`）。差：Apple Watch 没有 App（main 上没有 watchOS 目标），随身麦克风的配对页没有。PRD v0.4 把 Apple Watch 排到下一版（`docs/prd-v0.4.md`：“以后要做，排到下一版”），开下一版时再改到期日 | 2027-01-05 |
+| 2 | 已做 | 网页整个删掉了：不再出现「control-center、webapp」；App 里感知到的内容放在“数据和应用”页：`clients/apple/App/UITests/SensesPageTests.swift`「testEveryRowOnDataAndAppsWithTheSensesOpensAPageYouCanGoBackFrom」 | |
+| 3 | 已做 | `test/tooling/client-parity.test.ts`「Swift 的消息清单和原生页清单由能力表生成，没有手改」；代码和文件夹那组操作：不再出现「host-workspaces」。服务器状态后来放进 App 的开发者入口（ADR 0327 决定 6） | |
+| 4 | 已做 | `test/integration/perception-extraction.test.ts`「puts the episode in the inbox once, with its id, time and kinds but none of what was heard」；`test/integration/perception-extraction.test.ts`「hands next-step proposals and finished to-dos to the proposal port without acting on them」 | |
+| 5 | 已做 | `npm run check:proactive-sources` | |
+| 6 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0285] an external-event run that read outside content asks the owner too, instead of being refused」；`test/integration/perception-extraction.test.ts`「keeps things that were not said by the owner, or scored low, only as tentative memories」 | |
+| 7 | 没做 | 服务器有每天上限和读数（`test/integration/perception-extraction.test.ts`「stops at the daily cost limit, says so, and picks the episode up the next day」）。差：手机上看不见也改不了感知的上限和用量，`perception.usage.read` 在 `ci/operations-pending.json` 里登记“缺：调用方”。还没派线程，协调者排在后面（和 ADR 0230 决定 9 是同一件事） | 2027-01-05 |
+| 8 | 已做 | `clients/apple/Tests/HimawariCoreTests/ServerValueTests.swift`「aNewKindOfStepNeverSpinsOrAsksForApprovalWhateverItsPhase」；`test/integration/push-channels.test.ts`「[IOS-4] gives each approval button its own one-time token and marks the presence-required approve button」；`clients/apple/Tests/HimawariCoreTests/ApprovalPushTests.swift`「readsTheServersButtonsInOrder」 | |
+| 9 | 已做 | `npm run check:design-sources`；`npm run check:apple-design`。基线后来换成 Andy 2026-12-05 定的 Claude iOS 风格，见 docs/ui-ux-design-guide.md | |
+| 10 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testTheHimawariPageShowsItsEntriesAndNoOldOnes」；`clients/apple/App/UITests/EndToEndTests.swift`「testEveryRowOnTheHimawariPageOpensAndSwipesBack」。头像样子后来由 ADR 0328、0347 改定 | |
+
 <a id="industry"></a>
 
 ## 业界怎么做
 
 - 苹果对手表的要求是短、一眼看完、一两下做完。人机界面指南“Designing for watchOS”原话：“Support quick, glanceable, single-screen interactions that deliver critical information succinctly and help people perform targeted actions with a simple gesture or two.”“Use notifications to deliver timely, high-value information and let people perform important actions without opening your app.”（<https://developer.apple.com/design/human-interface-guidelines/designing-for-watchos>）手表端的四样照这个定。
-- 苹果对 Mac 的描述是久坐、键盘和指针、同时开着几个 App。“Designing for macOS”原话：“People frequently have multiple apps open at the same time”“People primarily interact with macOS using a keyboard and a pointing device.”（<https://developer.apple.com/design/human-interface-guidelines/designing-for-macos>）所以 Mac 端做成随时能用快捷键唤出来、不占一个窗口的样子。
+- 苹果对 Mac 的描述是久坐、键盘和指针、同时开着几个 App。“Designing for macOS”原话：“People frequently have multiple apps open at the same time”“People primarily interact with macOS using a keyboard and a pointing device.”（<https://developer.apple.com/design/human-interface-guidelines/designing-for-macos>）所以 Mac 端除了聊天主窗口，还有一条随时能用快捷键唤出来、不占窗口的输入条。
 - 菜单栏图标点开，苹果首选菜单。“The menu bar”原话：“Display a menu — not a popover — when people click your menu bar extra.”“Unless the app functionality you want to expose is too complex for a menu, avoid presenting it in a popover.”（<https://developer.apple.com/design/human-interface-guidelines/the-menu-bar>）我们的面板里有带“停下”的进度和一件带两个按钮的事，菜单放不下，所以用的是原话里留的那个例外；面板里不放更多东西。
 - 一条通知只在一处出现，是苹果自己的做法。苹果支持文档“Notifications on your Apple Watch”原话：“Notifications appear on your Apple Watch or iPhone, but not both.”“When you read or dismiss notifications on your Apple Watch, they're also dismissed from your iPhone.”（<https://support.apple.com/en-us/108369>）接力规则是把这一条延伸到 Mac。
 
@@ -155,8 +174,8 @@ implementation: in_progress
 
 ## 放弃的做法
 
-- Mac 端把 iPhone 的页面全做一遍：电脑上已经有网页能看这些，Andy 明确说不要照搬。
-- 不做 Mac 端，电脑上只用网页：网页动不了主人 Mac 上的文件，也看不到主人眼前开着什么，这正是 Mac 最有用的地方。
+- Mac 端把 iPhone 的页面全做一遍：Andy 明确说不要照搬。
+- 不做 Mac 端，电脑上只用网页（2026-12 已删）：网页动不了主人 Mac 上的文件，也看不到主人眼前开着什么，这正是 Mac 最有用的地方。
 - Mac 上收听和定时截屏：见上面的原则取舍。
 - 手表上做对话列表和设置：屏幕太小，苹果的指南也不这样用手表。
 - iPhone 上照样做三张运维页：这三页是在电脑前干活时才看的；其中“派出去的帮手”线上现在没有内容。
@@ -176,7 +195,7 @@ implementation: in_progress
 - 详细设计和实施计划已照这份 ADR 改：分批表里 Mac 端的范围变小；收件箱、选项、同意卡片、统一授权出口由各自的方案和线程做，iPhone 只接它们的接口。iPhone 下一版的编码按 ADR 0285 的五步分三段跟着做。
 - 客户端能力表里三张运维页已经登记成“手机上不做”；能力和待采纳的改进还要改成“手机上不做”，审批和建议还要改到主对话（第 3 条），由 iPhone 照第 4 版改外壳的那个 PR 一起改。
 - 主对话、选项和“后台在办”能不能用，取决于 ADR 0285 的服务器部分合并进 main；在那之前，iPhone 先做不依赖服务器的部分（输入条、头像、她的页面、Markdown 显示、字号）。
-- 2026-11-16 起手表和 Mac 暂停（见 Andy 原话），第 1 条里手表和 Mac 的部分等他说重开再做。
+- 2026-11-16 起手表和 Mac 暂停过（见 Andy 原话）。Mac 已经重开并做了；手表 2026-12-17 起又在要做的范围里，什么时候做还没定。
 - 没有网页版以后，“感知到的”页、新的上限和用量只能在 iPhone 上看。手机丢了时，在网页上移除那台设备，感知随之停止；感知记录要等新手机配对后才能看和删。
 - 听到主人答应别人的事以后，要主人点一下才会建提醒。这一步值不值，上线后看这类选项被点“不用了”的比例。
 - 没验证：接力规则里怎样判断“主人在电脑前”“戴着表”，要真机上试；Mac 靠辅助功能权限读前台 App 和选中的内容，在各个 App 里读不读得到要逐个试（详细设计“还没核实的事”）。

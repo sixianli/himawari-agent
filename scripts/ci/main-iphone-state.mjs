@@ -19,6 +19,8 @@ export function emptyState() {
     reverts: [],
     settledRuns: [],
     current: null,
+    audits: [],
+    audit: null,
   };
 }
 
@@ -30,7 +32,7 @@ export function checkedState(value) {
     typeof value.seconds !== "object"
   )
     throw new Error("MAIN_IPHONE_STATE_INVALID");
-  return value;
+  return { audits: [], audit: null, ...value };
 }
 
 export function trimmedState(state, now) {

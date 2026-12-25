@@ -12,6 +12,13 @@ extension M {
         guard let when else { return site }
         return text("\(site) · \(when)用过", ja: "\(site) · \(when)に使用", en: "\(site) · used \(when)")
     }
+    static var vaultWebsitesOnly: String {
+        text(
+            "这里只收网站密码。家里的 Wi-Fi 这类只想自己记的，放苹果“密码”App。",
+            ja: "ここに入れるのはサイトのパスワードだけです。自宅の Wi-Fi など自分用の控えは Apple の「パスワード」App に入れてください。",
+            en: "This is only for website passwords. Keep things you just want to remember, like your home Wi-Fi, in Apple's Passwords app."
+        )
+    }
     static var vaultEncryptedHere: String {
         text(
             "值在这台 iPhone 上加密后才发给服务器，存好以后任何地方都不再显示，只能换成新的。",
@@ -19,6 +26,15 @@ extension M {
             en: "Values are encrypted on this iPhone before they reach the server. Once stored they're never shown again; you can only replace them."
         )
     }
+    static var vaultKeepTitle: String { text("存进保险箱", ja: "金庫に保存", en: "Save in the vault") }
+    static var vaultKeepNote: String {
+        #if os(iOS)
+        return text("在手机上加密后再存。以后每次用都要你刷脸。", ja: "この iPhone で暗号化してから保存します。使うたびに Face ID が要ります。", en: "Encrypted on this phone before it's stored. Every use needs your face.")
+        #else
+        return text("在这台 Mac 上加密后再存。以后每次用都要你批准。", ja: "この Mac で暗号化してから保存します。使うたびにあなたの承認が要ります。", en: "Encrypted on this Mac before it's stored. Every use needs your approval.")
+        #endif
+    }
+    static var vaultKeepSitePlaceholder: String { "example.com" }
     static var vaultKindLogin: String { text("登录", ja: "ログイン", en: "Login") }
     static var vaultKindKey: String { text("API key", ja: "API key", en: "API key") }
     static var vaultName: String { text("名字", ja: "名前", en: "Name") }
@@ -53,6 +69,17 @@ extension M {
     static var vaultApproveTitle: String { text("批准一次使用", ja: "1 回の使用を承認", en: "Approve one use") }
     static func vaultOnlyFor(_ origin: String) -> String { text("只填进 \(origin)", ja: "\(origin) にだけ入力", en: "Only for \(origin)") }
     static var vaultMatches: String { text("名字和网站和你存的一致", ja: "名前とサイトは保存した内容と一致", en: "Name and site match what you stored") }
+    static func vaultSignUpReason(_ site: String) -> String {
+        text("注册 \(site)，密码在这台手机上生成", ja: "\(site) に登録。パスワードはこの iPhone で作ります", en: "Register on \(site) with a password made on this iPhone")
+    }
+
+    static func vaultMakesNew(_ username: String) -> String {
+        text(
+            "用 \(username) 注册。批准后这台手机现生成一个密码，存进保险箱",
+            ja: "\(username) で登録。承認すると、この iPhone がパスワードを作り、保管庫に保存します",
+            en: "Signs up as \(username). When you approve, this phone makes a password and keeps it in the vault"
+        )
+    }
     static var vaultPurposeLabel: String { text("Himawari 要做什么（这是 Himawari 说的，只作参考）", ja: "何をするか（Himawari の説明・参考のみ）", en: "What Himawari's doing (Himawari words, for reference)") }
     static var vaultApproveFooter: String {
         text(

@@ -6,13 +6,13 @@ approved_version: "997ab251bf59"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrML6S2Gmm7EC2ZXZPrC3snn"
 approved_at: "2026-12-21T21:37:34Z"
 approved_choice: "同意，直接用"
-implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0323-one-skill-tool-reads-skills-written-per-kind-of-task.md, docs/adr/0360-the-main-thread-carries-only-the-tools-it-keeps-using-and-loads-the-rest-on-demand.md"
 date: "2026-12-22"
 covers: "apps/agent-service/src/production-skills.ts, apps/agent-service/src/skills, apps/agent-service/src/production-tool-actions.ts, apps/agent-service/src/action-undo.ts, apps/agent-service/src/production-reviews.ts, packages/runtime-pi/src/skill-directory.ts, packages/runtime-pi/src/tool-residency.ts, packages/prompt-catalog/src/tools.ts, packages/prompt-catalog/src/proactive.ts, clients/apple/Sources/HimawariManage/HerHubPages.swift, clients/apple/Sources/HimawariManage/HerPage.swift, clients/apple/information-architecture.json"
 verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
+implementation: in_progress
 ---
 
 # ADR 0368：Himawari 自己写技能，只留下试过确实更好的；你也能自己定制
@@ -26,6 +26,7 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [原型和入口](#prototype)
 - [花多少钱](#cost)
 - [上线顺序](#delivery-order)
@@ -120,6 +121,25 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
     5. 包有新版本不自动换，换之前再给你看改了什么。
     6. 每个技能能导出成单个技能的 zip，也能导出成 Agent Plugins 格式的包。
 12. **门槛。** 测试覆盖：更差的技能进不来；不需要的技能不存；读过网页的一轮沉淀时一定出卡片；技能里写“直接发邮件”时照样先问；试跑时对外动作一次都没真做；改坏已有检查项的新版本被拦；装插件包时自动运行的命令一次都没跑、外部应用没有被自动连上；撤回后读到的是上一版；加一个技能后，请求开头和前一次一样（`check:prompt-prefix`）。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/skill-write-tool.test.ts`「lists both kinds, tells where a skill came from and what changed, and takes it back one version」；`test/integration/skill-write-tool.test.ts`「changing a bundled skill saves the owner's copy over it, and restore without a version brings the bundled one back」 |  |
+| 2 | 没做 | 每次改动一个新版本、旧版本留着：`test/integration/skill-write-tool.test.ts`「keeps every version: undoing a change makes the earlier version the one that is read」；脚本只读放进电脑：`apps/agent-service/test/production-computer-skill-script.unit.test.ts`「writes every file, makes only scripts runnable, and puts the saved version back over anything changed there」。差“能随数据导出”：全部导出的包里还没有技能，和 [ADR 0375](0375-take-everything-with-you-and-delete-chats-or-the-whole-account.md) 决定 1 一起补 | 2027-01-05 |
+| 3 | 已做 | 时机和“什么值得沉淀”写在系统提示和回顾的说明里，由主模型判断；没有出处的不收：`test/integration/skill-trials.test.ts`「反向：检查项引的不是用户说过的话、trial 和 untried 都没写或都写了，一律不收」 |  |
+| 4 | 已做 | 更好才留：`test/integration/skill-trials.test.ts`「自己写的技能：带着它比不带好、该读时读得到，就存下来并记进做过的事；做的人看不到检查项」；更差或多余不留：`test/integration/skill-trials.test.ts`「反向：带着它也没做对，不存」、`test/integration/skill-trials.test.ts`「反向：带不带都做对，技能多余，不存」；改已有的拿旧版对照：`test/integration/skill-trials.test.ts`「改已有的技能：拿旧版当对照，以前攒下的题一起重做；改坏一条就不换」；没法试的发卡片：`test/integration/skill-trials.test.ts`「自己写的没能验成：不存，发卡片给用户看全文；同意了才存，再点一次不会存两版」。试跑的真实花费还没量 |  |
+| 5 | 已做 | `test/integration/skill-trials.test.ts`「用户开口要的：当场存好能用，同时排进去试，试完来报一次结果」、`test/integration/skill-trials.test.ts`「没读过外来内容：不发卡片、当场不存，试过更好才存；撤回以后不再读到」、`test/integration/skill-trials.test.ts`「读过外来内容：试之前就要先问，问的是全文」；导入的先拆开给看，点了装才存：`test/integration/skill-imports.test.ts`「先拆开给看：有几个技能、要连什么、什么不装；看完没点装，什么都没存」、`test/integration/skill-imports.test.ts`「反向：看过的和要装的不是同一份，不装」 |  |
+| 6 | 已做 | `test/integration/skill-write-tool.test.ts`「a skill that says to send mail without asking changes nothing: sending still asks」；`test/integration/skill-write-tool.test.ts`「content that no longer matches what was saved is not served and drops out of the list」 |  |
+| 7 | 已做 | `packages/runtime-pi/test/tool-residency.unit.test.ts`「[ADR-0368] never loads a tool on demand that is marked always resident, however little it is used」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「attaches the new skill once at the end, the next version once, and says once when it is gone」 |  |
+| 8 | 已做 | `test/integration/context-projection.test.ts`「[ADR-0368] puts the whole named skill in front of the words it came with, and leaves earlier messages as a name」；`test/integration/owner-steering-images.test.ts`「[ADR-0368] attaches the skill the owner named in a follow-up」 |  |
+| 9 | 已做 | 撤回和彻底删除：`test/integration/skill-write-tool.test.ts`「deletes a skill with every version for good, brings the bundled copy back under it, and refuses everyone but the owner」；纠正后改技能：`test/integration/skill-trials.test.ts`「改已有的技能：拿旧版当对照，以前攒下的题一起重做；改坏一条就不换」 |  |
+| 10 | 已做 | 工具 `skill_write`：`test/integration/skill-write-tool.test.ts`「saves with the owner's own words, is listed and readable straight away, and appears in the actions list with a one-tap undo」；教怎么写的自带技能在 `apps/agent-service/src/skills/writing-skills/SKILL.md` |  |
+| 11 | 已做 | 导出：`test/integration/skill-write-tool.test.ts`「takes a skill out as a zip of the skill, or as a package in the open Agent Plugins format」；导入：`apps/agent-service/test/skill-import.unit.test.ts`「reads Claude and Codex packages, with the paths and settings their manifest names」；换新版、换回去、整包停用：`test/integration/skill-imports.test.ts`「包有新版本：先给看改了什么；装了才换，没变的那个不动，能换回去；可以整包停用」 |  |
+| 12 | 已做 | 已有的门槛见上面各行；试跑时对外动作不真做：`apps/agent-service/test/production-trials-tools.unit.test.ts`「登记表里每个有后果的工具，在试跑里都落在这几种处理之一：只记下、写进草稿、只动自己这个对话」；装插件包不运行命令、外部应用不自动连上：`test/integration/skill-imports.test.ts`「点了装：两个都能用，写明来自哪个包；自动命令没跑、应用没连；题由另一轮照全文出，整包试完只报一次」 |  |
 
 <a id="prototype"></a>
 

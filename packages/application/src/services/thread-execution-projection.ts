@@ -167,6 +167,7 @@ export function shownToolActivity(
   readonly fields: ThreadExecutionRecord["fields"];
   readonly activity: string;
   readonly activityIcon: string;
+  readonly motion: string;
 } {
   const {
     [TOOL_ACTIVITY_PARAMETER_NAME]: _activity,
@@ -174,6 +175,7 @@ export function shownToolActivity(
     ...rest
   } = object(value);
   const said = modelToolActivity(value, toolName);
+  const step = processStep(toolName, locale, object(value));
   const input = text(
     JSON.stringify(
       value && typeof value === "object" && !Array.isArray(value) ? rest : (value ?? {}),
@@ -190,8 +192,9 @@ export function shownToolActivity(
       text: input,
       appTitles: appTitlesOf(toolName, value, titles),
     }),
-    activity: said.text ?? processStep(toolName, locale, object(value))?.text ?? toolName,
+    activity: said.text ?? step?.text ?? toolName,
     activityIcon: said.icon,
+    motion: step?.motion ?? "",
   };
 }
 
@@ -203,6 +206,7 @@ function toldFirstStep(toolName: string, locale: string) {
     name: toolName,
     activity: step?.text ?? "",
     activityIcon: step?.icon ?? "",
+    motion: step?.motion ?? "",
   };
 }
 
@@ -431,6 +435,7 @@ export class ThreadExecutionProjection {
         activity: "",
         activityIcon: "",
         fields: [],
+        motion: "",
         occurredAt: event.occurredAt,
       };
       if (
@@ -873,6 +878,8 @@ export class ThreadExecutionProjection {
                       "PI_MODEL_QUOTA_EXCEEDED",
                       "PI_CONTEXT_WINDOW_EXHAUSTED",
                       "PI_MODEL_ERROR",
+                      "PI_MODEL_STREAM_CUT",
+                      "PI_MODEL_UNREACHABLE",
                       "PI_TOOL_LOOP_DETECTED",
                       "PI_FINAL_ANSWER_EMPTY",
                       "PI_FINAL_ANSWER_INCOMPLETE",
@@ -906,6 +913,7 @@ export class ThreadExecutionProjection {
           activity: "",
           activityIcon: "",
           fields: [],
+          motion: "",
           occurredAt: progress.emittedAt,
         };
         records.push({
@@ -1218,6 +1226,7 @@ export class ThreadExecutionProjection {
         activity: "",
         activityIcon: "",
         fields: [],
+        motion: "",
       }));
     this.stateRecords.delete(key);
     const sequence = settled.at(-1)?.sequence;

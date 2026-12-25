@@ -3,11 +3,11 @@ import HimawariCore
 import SwiftUI
 
 extension HerWorkspace {
-    public static func macDemo(skills: Bool = true) -> HerWorkspace {
+    public static func macDemo(skills: Bool = true, installing: Bool = false) -> HerWorkspace {
         HerWorkspace(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(batches: true),
-            skills: SkillsStore(shelf: skills ? .demo() : nil),
+            skills: SkillsStore(shelf: skills ? (installing ? .demo() : .demoInstalled()) : nil),
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
             gateway: ManageDemo.gateway(),
             timers: .demo(),

@@ -25,16 +25,22 @@ struct DevicePage: View {
                         draftName = device.name
                         renaming = true
                     } label: {
-                        LabeledContent(M.deviceName, value: device.name)
+                        LabeledContent(M.deviceName) {
+                            Text(device.name).foregroundStyle(Color.hmMuted)
+                        }
                     }
                     .rowButton()
                     .foregroundStyle(Color.hmText)
                     presenceRow(store.presence(device))
                     if let signedIn = Timestamp.parse(device.pairedAt) {
-                        LabeledContent(M.signedInOn, value: M.pairedDay(signedIn))
+                        LabeledContent(M.signedInOn) {
+                            Text(M.pairedDay(signedIn)).foregroundStyle(Color.hmMuted)
+                        }
                     }
                     if let channel = M.channel(device.releaseChannel) {
-                        LabeledContent(M.deviceVersion, value: channel)
+                        LabeledContent(M.deviceVersion) {
+                            Text(channel).foregroundStyle(Color.hmMuted)
+                        }
                     }
                 }
                 if let actions, store.isThisDevice(device) {

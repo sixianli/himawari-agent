@@ -34,6 +34,13 @@ public struct HerPage: View {
         case skillFile(String, String)
         case skillVersions(String)
         case skillVersion(String, Int)
+        case skillTrial(String)
+        case skillTrialWork(String)
+        case skillImport
+        case skillImportSkill(String)
+        case skillImportFile(String, String)
+        case skillPackage(String)
+        case addSkillApp(String, String)
         case personalization
         case notifications
         case voice
@@ -63,6 +70,8 @@ public struct HerPage: View {
         case mailboxSignature
         case mailboxLetter(String)
         case mailboxOwners
+        case mailboxAccounts
+        case mailboxAccount(String)
         case doneActions
         case doneAction(String)
         case doneActionBatch(String)
@@ -102,6 +111,13 @@ public struct HerPage: View {
             case .skillFile: "skill-file"
             case .skillVersions: "skill-versions"
             case .skillVersion: "skill-version"
+            case .skillTrial: "skill-trial"
+            case .skillTrialWork: "skill-trial-work"
+            case .skillImport: "skill-import"
+            case .skillImportSkill: "skill-import-skill"
+            case .skillImportFile: "skill-import-file"
+            case .skillPackage: "skill-package"
+            case .addSkillApp: "add-app"
             case .personalization: "personalization"
             case .notifications: "notifications"
             case .voice: "voice"
@@ -131,6 +147,8 @@ public struct HerPage: View {
             case .mailboxSignature: "mailbox-signature"
             case .mailboxLetter: "mailbox-letter"
             case .mailboxOwners: "mailbox-owners"
+            case .mailboxAccounts: "mailbox-accounts"
+            case .mailboxAccount: "mailbox-account"
             case .doneActions: "done-actions"
             case .doneAction: "done-action"
             case .doneActionBatch: "done-action-batch"
@@ -230,7 +248,8 @@ public struct HerPage: View {
     }
 
     public var body: some View {
-        NavigationStack(path: $path) {
+        MainWork.shared.note("her-view")
+        return NavigationStack(path: $path) {
             GroupedPage(closeSections: true) {
                 Section {
                     HerPortrait(mood: doing.mood)

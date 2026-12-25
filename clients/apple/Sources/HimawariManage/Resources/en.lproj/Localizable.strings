@@ -25,6 +25,7 @@
 "approval.from.unnamed" = "A chat without a title yet";
 "approval.from.task" = "Background task \"%@\"";
 "approval.from.subthread" = "Subthread \"%@\"";
+"payment.page" = "See this page";
 "approval.asked.in" = "You asked in %@";
 "approval.result" = "Result";
 "approval.showInChat" = "Show in Chat";
@@ -67,8 +68,7 @@
 "allowance.notSaved" = "This one is approved, but how long it lasts wasn't saved, so Himawari will ask again next time";
 "abilities.systemAccess" = "System access";
 "abilities.allowedBySystem" = "Allowed in Settings";
-"handOver.caption" = "Himawari needs you for a moment";
-"handOver.takeOver" = "I'll do it";
-"handOver.decline" = "Skip sign-in";
 "handOver.signIn" = "Type account and password";
 "handOver.loginNotSaved" = "The account was filled into the page but not saved to the vault.";
+"macChrome.always" = "Always use my Mac for this site";
+"macChrome.openMyself" = "I’ll open the site myself";

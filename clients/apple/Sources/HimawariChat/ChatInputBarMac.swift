@@ -19,15 +19,18 @@ extension ChatInputBar {
             }
             HStack(alignment: .bottom, spacing: DesignTokens.Mac.composerGap) {
                 if let attachFrom { attachButton(attachFrom) }
-                field
-                    .textFieldStyle(.plain)
-                    .onKeyPress(keys: [.return], phases: .down) { press in
-                        guard press.modifiers.contains(.shift) else { return .ignored }
-                        return NSApp.sendAction(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), to: nil, from: nil) ? .handled : .ignored
-                    }
-                    .padding(.vertical, DesignTokens.Mac.composerTextInset)
-                    .padding(.leading, attachFrom == nil ? DesignTokens.Mac.composerTextInset * 2 : 0)
-                    .frame(minHeight: DesignTokens.Mac.composerButton)
+                HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Chat.listMarkerGap) {
+                    skillTag
+                    field
+                        .textFieldStyle(.plain)
+                        .onKeyPress(keys: [.return], phases: .down) { press in
+                            guard press.modifiers.contains(.shift) else { return .ignored }
+                            return NSApp.sendAction(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), to: nil, from: nil) ? .handled : .ignored
+                        }
+                }
+                .padding(.vertical, DesignTokens.Mac.composerTextInset)
+                .padding(.leading, attachFrom == nil ? DesignTokens.Mac.composerTextInset * 2 : 0)
+                .frame(minHeight: DesignTokens.Mac.composerButton)
                 if buttons.stopBeside {
                     Button { stop?() } label: {
                         Icon(.playerStop, size: DesignTokens.Mac.composerIcon)

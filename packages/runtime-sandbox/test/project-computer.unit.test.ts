@@ -23,6 +23,7 @@ import {
 import { projectSubnets } from "../src/user-computer/project-network.ts";
 import { projectRelay } from "../src/user-computer/project-relay.ts";
 import { openReviewedEgress } from "../src/user-computer/reviewed-egress.ts";
+import { trafficLogClosedAfterTest } from "./traffic-log.ts";
 
 const MIB = 1024 * 1024;
 const LINE = { ownerId: "owner-1", project: "shop", line: "one" };
@@ -51,6 +52,7 @@ function computerConfig(stateDirectory: string, projects: unknown) {
     admission: { startBytes: MIB, reserveBytes: MIB, waitMs: 100, pollMs: 50 },
     idle: {
       stopAfterMs: 900_000,
+      browserStopAfterMs: 259_200_000,
       checkIntervalMs: 60_000,
       staleAfterMs: 2_592_000_000,
       draftAbandonAfterMs: 86_400_000,
@@ -143,6 +145,41 @@ describe("项目电脑的配置和请求", () => {
   });
 });
 
+describe("[ADR-0376] 放了文件的线只能连同意过的网站", () => {
+  it("限定以后记在这台电脑上，管理程序重开也还在；只能减少，不能加，也不能放开成全部", async () => {
+    const config = parseUserComputerConfig({
+      ...computerConfig(await directory(), projectSettings),
+      disk: { mode: "directory", sizeBytes: 64 * MIB, draftSizeBytes: 64 * MIB },
+    });
+    const opened = () => {
+      const manager = new UserComputerManager(config);
+      cleanups.push(() => manager.close());
+      return manager;
+    };
+    const both = ["data.example.com:443", "data.example.com:80", "www.example.org:443"];
+    expect(
+      await opened().limitProjectLine({
+        ...LINE,
+        sites: ["Data.Example.com", "www.example.org:443"],
+      }),
+    ).toEqual({ sites: both });
+    const reopened = opened();
+    for (const sites of [
+      ["*"],
+      ["data.example.com", "evil.example"],
+      ["https://data.example.com/x"],
+      "data.example.com" as never,
+    ])
+      await expect(reopened.limitProjectLine({ ...LINE, sites })).rejects.toMatchObject({
+        code: "COMPUTER_REQUEST_INVALID",
+      });
+    expect(await reopened.limitProjectLine({ ...LINE, sites: ["www.example.org:443"] })).toEqual({
+      sites: ["www.example.org:443"],
+    });
+    expect(await reopened.limitProjectLine({ ...LINE, sites: [] })).toEqual({ sites: [] });
+  });
+});
+
 describe("每条线自己的名字和网段", () => {
   it("不同的人、项目、线各不相同，也不和平时的电脑重名", () => {
     const owner = computerOwnerKey("owner-1");
@@ -208,6 +245,10 @@ describe("模型请求从出口转给 Himawari", () => {
       authority,
       allows: () => false,
       review: async () => ({ action: "deny", reason: "NOT_JUDGED" }),
+      traffic: await trafficLogClosedAfterTest(
+        path.join(await directory(), "traffic.jsonl"),
+        cleanups,
+      ),
       relay: projectRelay({
         line: LINE,
         socketPath,

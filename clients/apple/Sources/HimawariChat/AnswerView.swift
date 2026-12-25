@@ -73,11 +73,11 @@ enum AnswerPainter {
     }
 
     static func image(for table: AnswerTableBox, palette: AnswerPalette, scale: CGFloat) -> CGImage? {
-        paint(size: table.contentSize, scale: scale) { context, height in
+        paint(size: table.frame.size, scale: scale) { context, height in
             context.setFillColor(palette.separator)
             let hairline = 1 / max(scale, 1)
             for y in table.separators {
-                context.fill(CGRect(x: 0, y: height - y - hairline, width: table.contentSize.width, height: hairline))
+                context.fill(CGRect(x: 0, y: height - y - hairline, width: table.frame.width, height: hairline))
             }
             for cell in table.cells {
                 draw(cell, offset: cell.frame.origin, in: context, height: height, palette: palette)
@@ -360,7 +360,7 @@ final class AnswerView: UIView {
 }
 
 @MainActor
-final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
+final class AnswerCodeView: UIView, UIGestureRecognizerDelegate, HoldsStillWhenPulled {
     var copy: (String) -> Void = { _ in }
     var open: (OpenedCode) -> Void = { _ in }
     var menu: (String) -> MessageMenuActions? = { _ in nil }
@@ -515,22 +515,16 @@ final class AnswerCodeView: UIView, UIGestureRecognizerDelegate {
 }
 
 @MainActor
-final class AnswerTableView: UIView {
+final class AnswerTableView: UIView, HoldsStillWhenPulled {
     private let box: AnswerTableBox
 
     init(box: AnswerTableBox, palette: AnswerPalette, scale: CGFloat, key: String) {
         self.box = box
         super.init(frame: box.frame)
-        let scroller = UIScrollView(frame: bounds)
-        scroller.showsHorizontalScrollIndicator = false
-        scroller.showsVerticalScrollIndicator = false
-        scroller.contentSize = box.contentSize
-        scroller.isScrollEnabled = box.contentSize.width > box.frame.width + 0.5
         let content = AnswerPaintedLayer()
-        content.frame = CGRect(origin: .zero, size: box.contentSize)
+        content.frame = bounds
         content.show(key: key + "#table", scale: scale) { AnswerPainter.image(for: box, palette: palette, scale: scale) }
-        scroller.layer.addSublayer(content)
-        addSubview(scroller)
+        layer.addSublayer(content)
         isAccessibilityElement = false
     }
 
@@ -539,22 +533,16 @@ final class AnswerTableView: UIView {
         fatalError()
     }
 
-    private lazy var spokenRows: [UIAccessibilityElement] = box.rows.enumerated().map { index, row in
+    private lazy var spokenRows: [UIAccessibilityElement] = box.rows.map { row in
         let element = UIAccessibilityElement(accessibilityContainer: self)
-        element.accessibilityLabel = row
-        element.accessibilityTraits = index == 0 ? [.staticText, .header] : .staticText
+        element.accessibilityLabel = row.spoken
+        element.accessibilityTraits = row.header ? [.staticText, .header] : .staticText
+        element.accessibilityFrameInContainerSpace = CGRect(x: 0, y: row.top, width: box.frame.width, height: row.height)
         return element
     }
 
     override var accessibilityElements: [Any]? {
-        get {
-            guard !spokenRows.isEmpty else { return [] }
-            let rowHeight = bounds.height / CGFloat(spokenRows.count)
-            for (index, element) in spokenRows.enumerated() {
-                element.accessibilityFrameInContainerSpace = CGRect(x: 0, y: CGFloat(index) * rowHeight, width: bounds.width, height: rowHeight)
-            }
-            return spokenRows
-        }
+        get { spokenRows }
         set {}
     }
 }

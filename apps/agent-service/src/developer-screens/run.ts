@@ -1,5 +1,9 @@
 import type { DeveloperRunFact } from "@himawari-agent/application/developer-metrics";
-import type { ModelRequestPart } from "@himawari-agent/application/model-usage";
+import {
+  type ModelRequestPart,
+  type ModelToolLoading,
+  TOOL_USAGE_WINDOW_DAYS,
+} from "@himawari-agent/application/model-usage";
 import type {
   DEVELOPER_CONTEXT_MARKS,
   DEVELOPER_SWATCHES,
@@ -8,13 +12,16 @@ import type {
 } from "@himawari-agent/gateway-contracts";
 import { causeOf } from "./causes.js";
 import { firstTextMs, isChat, isHalted, runVersion, type ScreenContext } from "./context.js";
+import { runEndingBlocks } from "./endings.js";
 import { dollars, row, seconds, stamp } from "./format.js";
+import { isToolDefinition, partScales } from "./part-sizes.js";
 import { commitOfRelease } from "./release-history.js";
 import { activeAt, type RunView, type Span, waitInside } from "./run-spans.js";
 import { type Finding, verdict } from "./say.js";
 
 export interface ContextLimits {
   readonly compaction: number;
+  readonly aheadCompaction: number;
   readonly clearing: number;
 }
 
@@ -32,7 +39,9 @@ const TARGET_LIMIT = 200;
 const WAIT_GAP_SHARE = 0.04;
 const MIN_BAR_SHARE = 0.008;
 const CONTEXT_ITEMS = 600;
-const CONTEXT_CHILDREN = 40;
+const CONTEXT_CHILDREN = 200;
+const PLACEHOLDER_TOOL = "__pi_deferred_placeholder__";
+const SEARCH_TOOL = "tool_search";
 const TEXT_JOINER = "\n\n———\n\n";
 
 type Swatch = (typeof DEVELOPER_SWATCHES)[number];
@@ -55,6 +64,7 @@ export const MATERIALS: Readonly<Record<string, string>> = {
   "memory-snapshot": "记忆清单",
   "memory-changes": "记忆变化",
   "skill-changes": "技能的变化",
+  "speak-first-reminder": "提醒先说一句再动手",
   memory: "找到的记忆",
   "owner-rules": "你定的规则",
   "owner-profile": "用户概况",
@@ -70,6 +80,7 @@ export const HISTORY: Readonly<Record<string, string>> = {
   tool_call: "Himawari 调的工具",
   tool_result: "工具的结果",
   material: "以前各轮附的资料",
+  tool: "加载进来的工具",
 };
 
 const RESULTS: Readonly<Record<string, string>> = {
@@ -108,6 +119,7 @@ export function tokens(count: number): string {
 
 function share(count: number, of: number): string {
   const value = of > 0 ? (100 * count) / of : 0;
+  if (count === 0) return "0%";
   return `${value >= 10 ? Math.round(value) : value >= 0.1 ? value.toFixed(1) : "<0.1"}%`;
 }
 
@@ -211,6 +223,7 @@ function waterfall(view: RunView): DeveloperBlock {
 
 interface ContextItem {
   readonly name: string;
+  readonly detail?: string;
   readonly key: string;
   readonly parts: readonly ModelRequestPart[];
   readonly children: readonly ContextItem[];
@@ -255,7 +268,9 @@ export function partName(part: ModelRequestPart): string {
             ? `调用 ${part.name}`
             : part.kind === "tool_result"
               ? `${part.name} 的结果`
-              : "模型写的话"
+              : part.kind === "tool"
+                ? `加载进来的工具 ${part.name}`
+                : "模型写的话"
           : section === "system" && part.name === "preface"
             ? "开头"
             : part.name;
@@ -272,7 +287,19 @@ function itemsOf(section: ModelRequestPart["section"], parts: readonly ModelRequ
           name: HISTORY[kind] ?? kind,
           key: `h.${kind}`,
           parts: own,
-          children: kind === "material" ? historyMaterials(own) : [],
+          children:
+            kind === "material"
+              ? historyMaterials(own)
+              : kind === "tool"
+                ? largestFirst(
+                    own.map((part) => ({
+                      name: part.name,
+                      key: `p.${part.digest}`,
+                      parts: [part],
+                      children: [],
+                    })),
+                  )
+                : [],
         };
       }),
     );
@@ -283,6 +310,84 @@ function itemsOf(section: ModelRequestPart["section"], parts: readonly ModelRequ
   });
 }
 
+interface ToolGroup {
+  readonly count: string;
+  readonly facts: readonly { readonly key: string; readonly value: string }[];
+  readonly detail: string | null;
+  readonly items: readonly ContextItem[];
+  readonly deferred: ModelToolLoading["deferred"];
+}
+
+function usedNote(name: string, toolRuns: Readonly<Record<string, number>>): string {
+  return `${TOOL_USAGE_WINDOW_DAYS} 天里 ${toolRuns[name] ?? 0} 轮用过`;
+}
+
+function toolGroup(
+  parts: readonly ModelRequestPart[],
+  loading: ModelToolLoading | null,
+  toolRuns: Readonly<Record<string, number>>,
+): ToolGroup {
+  const opening = new Set(loading?.opening);
+  const merged = (name: string) => loading !== null && !opening.has(name);
+  const real = parts.filter((part) => part.name !== PLACEHOLDER_TOOL);
+  const added = real.filter((part) => merged(part.name));
+  const items = parts.map((part): ContextItem => {
+    if (part.name === PLACEHOLDER_TOOL)
+      return {
+        name: "给追加工具留的占位",
+        detail: "模型看不到",
+        key: `p.${part.digest}`,
+        parts: [part],
+        children: [],
+      };
+    const detail =
+      part.name === SEARCH_TOOL
+        ? "找工具，永远常驻"
+        : merged(part.name)
+          ? `这一代加载 · ${usedNote(part.name, toolRuns)}`
+          : usedNote(part.name, toolRuns);
+    return { name: part.name, detail, key: `p.${part.digest}`, parts: [part], children: [] };
+  });
+  if (loading === null)
+    return { count: `${real.length} 个`, facts: [], detail: null, items, deferred: [] };
+  const sent = new Set(real.map((part) => part.name));
+  const deferred = loading.deferred
+    .filter(({ name }) => !sent.has(name))
+    .sort((left, right) => right.weight - left.weight);
+  return {
+    count: [
+      `常驻 ${real.length - added.length} 个`,
+      ...(added.length ? [`这一代加载 ${added.length} 个`] : []),
+    ].join(" + "),
+    facts: [
+      { key: "加载方式", value: loading.appended ? "追加在末尾" : "并进列表" },
+      { key: "这一代因加载重写过", value: `${loading.reloads} 次` },
+    ],
+    detail: loading.appended
+      ? "搜到后追加在对话末尾，开头的工具列表不动（这个模型的接口能在对话中途加工具）。常驻名单在换新一代时按用量和这个模型的价格算。"
+      : "搜到后从下一次调用起并进工具列表，这一代里只增不减（这个模型的接口不能在对话中途加工具）。常驻名单在换新一代时按用量和这个模型的价格算。",
+    items,
+    deferred,
+  };
+}
+
+function deferredRow(deferred: ModelToolLoading["deferred"], scale: number, input: RunScreenInput) {
+  const outside = { share: share(0, 1), width: 0, mark: null, open: null };
+  const size = (weight: number) => tokens(Math.round(weight * scale));
+  return {
+    name: `可按需加载 ${deferred.length} 个`,
+    detail: "不占上下文",
+    tokens: size(deferred.reduce((sum, { weight }) => sum + weight, 0)),
+    ...outside,
+    items: deferred.slice(0, CONTEXT_CHILDREN).map(({ name, weight }) => ({
+      name,
+      detail: usedNote(name, input.view.detail.toolRuns),
+      tokens: size(weight),
+      ...outside,
+    })),
+  };
+}
+
 export function contextBlock(
   input: RunScreenInput,
   span: Span,
@@ -291,13 +396,27 @@ export function contextBlock(
   const call = span.call;
   if (!call?.parts?.length) return [];
   const parts = call.parts;
-  const weight = parts.reduce((sum, part) => sum + part.weight, 0);
-  const scale = call.inputTokens && weight > 0 ? call.inputTokens / weight : 1;
+  const scales = partScales(
+    parts,
+    call.inputTokens,
+    input.view.detail.sizeSamples.filter(
+      (sample) => sample.provider === call.provider && sample.model === call.model,
+    ),
+  );
   const size = (list: readonly ModelRequestPart[]) =>
-    Math.round(list.reduce((sum, part) => sum + part.weight, 0) * scale);
+    Math.round(
+      list.reduce(
+        (sum, part) =>
+          sum + part.weight * (isToolDefinition(part) ? scales.definitions : scales.other),
+        0,
+      ),
+    );
   const used = size(parts);
   const limits = input.limits(call.provider, call.model);
-  const limit = Math.max(limits.compaction, 1);
+  const summarized = input.fact?.subthreadTitle
+    ? { key: "到这个数，自动压缩成摘要", at: limits.compaction }
+    : { key: "答完时到了这个数，在后台写摘要", at: limits.aheadCompaction };
+  const limit = Math.max(summarized.at, 1);
   const hit = call.cacheReadTokens;
   const mark = (from: number, to: number): Mark | null =>
     hit === null ? null : to <= hit ? "hit" : from >= hit ? "full" : "partial";
@@ -312,6 +431,7 @@ export function contextBlock(
       : runTarget(input.view.detail.id, span.index, item.key);
     return {
       name: item.name,
+      detail: item.detail ?? null,
       tokens: tokens(itemTokens),
       share: share(itemTokens, limit),
       width: parentTokens > 0 ? Math.min(1, itemTokens / parentTokens) : 0,
@@ -328,38 +448,44 @@ export function contextBlock(
     before += tokensOf;
     const partMark = mark(from, before);
     let inner = from;
-    const items = itemsOf(section, own);
+    const tools =
+      section === "tools" ? toolGroup(own, call.toolLoading, input.view.detail.toolRuns) : null;
+    const items = tools?.items ?? itemsOf(section, own);
     const shown = items.slice(0, CONTEXT_ITEMS);
     return {
       swatch: SECTIONS[section].swatch,
       name: SECTIONS[section].name,
-      count:
-        section === "tools" ? `${own.length} 个` : section === "system" ? `${own.length} 节` : null,
+      count: tools ? tools.count : section === "system" ? `${own.length} 节` : null,
+      facts: [...(tools?.facts ?? [])],
+      detail: tools?.detail ?? null,
       tokens: tokens(tokensOf),
       share: share(tokensOf, limit),
       width: Math.min(1, tokensOf / limit),
       mark: partMark,
-      items: shown.map((item) => {
-        const itemTokens = size(item.parts);
-        const itemFrom = inner;
-        inner += itemTokens;
-        const itemMark = partMark === "partial" ? mark(itemFrom, inner) : null;
-        let childFrom = itemFrom;
-        return {
-          ...contextRow(item, itemTokens, tokensOf, itemMark),
-          items: item.children.slice(0, CONTEXT_CHILDREN).map((child) => {
-            const childTokens = size(child.parts);
-            const from = childFrom;
-            childFrom += childTokens;
-            return contextRow(
-              child,
-              childTokens,
-              itemTokens,
-              itemMark === "partial" ? mark(from, childFrom) : null,
-            );
-          }),
-        };
-      }),
+      items: [
+        ...shown.map((item) => {
+          const itemTokens = size(item.parts);
+          const itemFrom = inner;
+          inner += itemTokens;
+          const itemMark = partMark === "partial" ? mark(itemFrom, inner) : null;
+          let childFrom = itemFrom;
+          return {
+            ...contextRow(item, itemTokens, tokensOf, itemMark),
+            items: item.children.slice(0, CONTEXT_CHILDREN).map((child) => {
+              const childTokens = size(child.parts);
+              const from = childFrom;
+              childFrom += childTokens;
+              return contextRow(
+                child,
+                childTokens,
+                itemTokens,
+                itemMark === "partial" ? mark(from, childFrom) : null,
+              );
+            }),
+          };
+        }),
+        ...(tools?.deferred.length ? [deferredRow(tools.deferred, scales.definitions, input)] : []),
+      ],
     };
   });
   const free = Math.max(0, limit - used);
@@ -376,7 +502,7 @@ export function contextBlock(
       free: { tokens: tokens(free), share: share(free, limit) },
       lines: [
         { key: "超过这个数，先清掉较早的工具结果", value: tokens(limits.clearing) },
-        { key: "到这个数，自动压缩成摘要", value: tokens(limits.compaction) },
+        { key: summarized.key, value: tokens(summarized.at) },
         {
           key: "这个对话上次压缩",
           value: compacted
@@ -527,6 +653,7 @@ export function runScreen(context: ScreenContext): DeveloperBlock[] {
   const runId = input.view.detail.id;
   const chat = input.fact === null || isChat(input.fact);
   return [
+    ...runEndingBlocks(context, input.fact),
     {
       kind: "text",
       label: `${chat ? "你说的" : "它自己在处理的"} · ${stamp(input.view.created, context.timeZone)}`,

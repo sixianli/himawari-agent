@@ -15,14 +15,15 @@ import {
   findDrillInViolations,
   findEmptyStateViolations,
   findEndlessPictures,
-  findReturningScrollers,
   findFontViolations,
   findForgetfulSwitches,
+  findMainOnlyComparisons,
   findMainThreadReads,
   findPageSkeletonViolations,
   findPasteboardWrites,
   findPhoneOnTheMac,
   findPronounViolations,
+  findReturningScrollers,
   findSilentCopies,
   findSqueezedButtons,
   findSqueezedTiles,
@@ -32,6 +33,7 @@ import {
   findUncappedLoops,
   findViolations,
   findWebViolations,
+  findWokenStills,
   findWordlessFailures,
   phoneSizes,
   TEXT_CONTRAST,
@@ -125,10 +127,12 @@ it("rejects the system secondary text colours, which nearly fail contrast on the
     "Text(detail).font(.subheadline).foregroundStyle(.secondary)",
     "label.foregroundColor(.tertiary)",
     ".foregroundStyle(.quaternary)",
+    "LabeledContent(M.skillReads, value: M.skillReads(detail.reads, last: detail.lastReadAt, now: now()))",
   ]) {
     expect(findViolations(line, "X.swift").map((v) => v.code)).toContain("system-secondary-text");
   }
   expect(findViolations("Text(detail).foregroundStyle(Color.hmMuted)", "X.swift")).toEqual([]);
+  expect(findViolations("LabeledContent(M.lastUsed) {", "X.swift")).toEqual([]);
   expect(findViolations(".foregroundStyle(.secondaryAccent)", "X.swift")).toEqual([]);
 });
 
@@ -189,10 +193,15 @@ it("rejects a main button whose words keep the color for the filled state while 
       .map((v) => v.text)
       .filter((text) => text.includes("over systemGroupedBackground ")),
   ).toEqual([
-    "light onText on a disabled button over systemGroupedBackground 1.30:1 < 4.5:1",
-    "dark onText on a disabled button over systemGroupedBackground 1.11:1 < 4.5:1",
+    "light onText on a disabled button over systemGroupedBackground 1.22:1 < 4.5:1",
+    "dark onText on a disabled button over systemGroupedBackground 1.08:1 < 4.5:1",
   ]);
-  expect(codes(follows("hmMuted"))).toEqual([]);
+  expect(
+    findDisabledLabelProblems(follows("hmMuted"), tokens)
+      .map((v) => v.text)
+      .filter((text) => text.includes("over systemGroupedBackground ")),
+  ).toEqual(["light muted on a disabled button over systemGroupedBackground 3.25:1 < 4.5:1"]);
+  expect(codes(follows("hmText"))).toEqual([]);
 });
 
 it("rejects a list section titled through its initializer, which the system draws at 3.29:1 on the light page (I-121)", () => {
@@ -220,6 +229,19 @@ it("rejects a pill whose height stays the same when the text size goes up (I-121
     "pill-height-ignores-text-size",
   ]);
   expect(codes(".frame(minHeight: DesignTokens.Avatar.backgroundPillHeight)")).toEqual([]);
+});
+
+it("rejects a menu titled with plain words, which opens only where the words are and not on the rest of the row", () => {
+  const codes = (line) => findViolations(line, "X.swift").map((v) => v.code);
+  for (const line of ["Menu(M.skillExport) {", 'Menu("导出", systemImage: "square") {'])
+    expect(codes(line), line).toEqual(["menu-row-opens-only-on-its-words"]);
+  for (const line of [
+    "Button(M.skillExport) { choosingFormat = true }",
+    "Menu {",
+    "GlassCircleMenu(Text(M.more)) {",
+    ".contextMenu(menuItems: items)",
+  ])
+    expect(codes(line), line).toEqual([]);
 });
 
 it("rejects an empty page's explanation left in the system grey, which comes to about 3.4:1 on the light page", () => {
@@ -1134,6 +1156,21 @@ it("catches two wide buttons that share one row at every text size", () => {
   expect(findSqueezedButtons(shipped, file).map((v) => [v.code, v.line])).toEqual([
     ["squeezed-buttons", 1],
   ]);
+  const wideWords = `        HStack(spacing: 10) {
+            Button(action: close) {
+                Text(L.text("browser.phone.noNeed"))
+                    .frame(maxWidth: .infinity)
+            }
+            .prominentButton(.secondary)
+            Button { openOnPhone(address) } label: {
+                Text(OwnDevice.text("browser.phone.open"))
+                    .frame(maxWidth: .infinity)
+            }
+            .prominentButton()
+        }`;
+  expect(findSqueezedButtons(wideWords, file).map((v) => [v.code, v.line])).toEqual([
+    ["squeezed-buttons", 1],
+  ]);
   const paired = `            ButtonPair {
                 Button(confirm.label, action: confirm.action).prominentButton()
             } other: {
@@ -1196,6 +1233,31 @@ it("catches a looping animation that asks for every frame the screen can draw", 
             withAnimation(step.animation) { stage = step.stage }
             case .idling: .animation(minimumInterval: SunflowerSeeds.idleFrameInterval)`;
   expect(findUncappedLoops(fixed, file)).toEqual([]);
+});
+
+it("catches a view that can only be compared on the main thread, so the page over the chat was rebuilt in some launches", () => {
+  const file = "Sources/HimawariShell/StableContent.swift";
+  const shipped = `struct StableContent<Key: Equatable, Content: View>: View, @MainActor Equatable {
+    let key: Key
+    static func == (lhs: StableContent, rhs: StableContent) -> Bool { lhs.key == rhs.key }`;
+  expect(findMainOnlyComparisons(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["compared-on-main-only", 1],
+  ]);
+  const fixed = `struct StableContent<Key: Equatable & Sendable, Content: View>: View, Equatable {
+    nonisolated let key: Key
+    nonisolated static func == (lhs: StableContent, rhs: StableContent) -> Bool { lhs.key == rhs.key }`;
+  expect(findMainOnlyComparisons(fixed, file)).toEqual([]);
+});
+
+it("catches a page that sets still things moving again, so its screenshot never settled", () => {
+  const file = "Sources/HimawariShell/RootView.swift";
+  const shipped = "            .environment(\\.stillFrames, covered)";
+  expect(findWokenStills(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["wakes-stills", 1],
+  ]);
+  for (const kept of ["covered || stillFrames", "environment.stillFrames"])
+    expect(findWokenStills(`            .environment(\\.stillFrames, ${kept})`, file)).toEqual([]);
+  expect(findWokenStills(shipped, "Sources/HimawariShell/DemoScenes.swift")).toEqual([]);
 });
 
 it("catches a switch that jumps back until the server answers", () => {

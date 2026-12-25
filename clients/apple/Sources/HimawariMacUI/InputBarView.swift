@@ -10,27 +10,45 @@ struct InputBarView: View {
     let submit: () -> Void
     let openMain: () -> Void
     let close: () -> Void
+    @Environment(\.chatKeepsSecret) private var keepsSecret
     @FocusState private var focused: Bool
 
     var body: some View {
         GlassPanel(radius: DesignTokens.Mac.inputBarRadius) {
-            VStack(alignment: .leading, spacing: 0) {
-                if let asked = model.asked {
-                    question(asked.text)
-                    answer
-                } else {
-                    if !model.pieces.isEmpty { chips }
-                    field
-                }
-                Divider()
-                foot
+            if let secret = model.keeping, let keepsSecret {
+                keepsSecret(secret.password, model.secretKept) { model.keeping = nil }
+            } else {
+                asking
             }
         }
         .frame(width: DesignTokens.Mac.inputBarWidth)
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            guard model.asked == nil else { return false }
+            guard model.asked == nil, model.keeping == nil else { return false }
             Self.loadFiles(providers) { model.add(files: $0) }
             return true
+        }
+    }
+
+    private var asking: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let asked = model.asked {
+                question(asked.text)
+                answer
+            } else {
+                if !model.pieces.isEmpty { chips }
+                field
+                if let held = model.held {
+                    HeldSecretBar(place: held.place) {
+                        model.send(checked: true)
+                    } keep: {
+                        model.keeping = SecretToKeep(password: held.value)
+                    }
+                    .padding(.horizontal, DesignTokens.Mac.inputPaddingX)
+                    .padding(.bottom, DesignTokens.Mac.inputPaddingY)
+                }
+            }
+            Divider()
+            foot
         }
     }
 
@@ -128,6 +146,8 @@ struct InputBarView: View {
             Text(Self.text(for: problem)).foregroundStyle(Color.hmDanger)
         } else if model.queuedOffline {
             Text(L.text("input.offline"))
+        } else if model.justKept {
+            Text(HeldSecretWords.kept)
         } else if model.asked != nil {
             Text(L.text("input.alsoInChat"))
         } else {

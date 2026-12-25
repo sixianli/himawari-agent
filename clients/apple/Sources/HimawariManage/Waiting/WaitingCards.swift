@@ -12,14 +12,12 @@ enum ConsentPlace {
     case page
 }
 
-struct ConsentCard<Heading: View, Extra: View>: View {
+struct ConsentFrame<Heading: View, Extra: View, Answers: View>: View {
     var place = ConsentPlace.page
-    let busy: Bool
     let notice: String?
-    let decline: ConsentChoice
-    let confirm: ConsentChoice
     @ViewBuilder let heading: Heading
     @ViewBuilder let extra: Extra
+    @ViewBuilder let answers: Answers
 
     var body: some View {
         switch place {
@@ -39,36 +37,45 @@ struct ConsentCard<Heading: View, Extra: View>: View {
         heading
         extra
         if let notice { FailureNote(notice) }
-        ButtonPair {
-            Button(confirm.label, action: confirm.action).prominentButton()
-        } other: {
-            Button(decline.label, action: decline.action).buttonStyle(.glass)
-        }
-        .disabled(busy)
+        answers
     }
 }
 
-struct ConsentHeading: View {
-    let title: String
-    let lines: [String]
+struct ConsentCard<Heading: View, Extra: View>: View {
+    var place = ConsentPlace.page
+    let busy: Bool
+    let notice: String?
+    let decline: ConsentChoice
+    let confirm: ConsentChoice
+    @ViewBuilder let heading: Heading
+    @ViewBuilder let extra: Extra
+
+    var body: some View {
+        ConsentFrame(place: place, notice: notice) {
+            heading
+        } extra: {
+            extra
+        } answers: {
+            ButtonPair {
+                Button(confirm.label, action: confirm.action).prominentButton()
+            } other: {
+                Button(decline.label, action: decline.action).buttonStyle(.glass)
+            }
+            .disabled(busy)
+        }
+    }
+}
+
+struct ConsentHeadingRow<Words: View>: View {
     var origin: String? = nil
     var opens = true
     var chevron = true
+    @ViewBuilder let words: Words
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .hmType(DesignTokens.TypeScale.navTitle)
-                    .foregroundStyle(Color.hmText)
-                    .multilineTextAlignment(.leading)
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(line)
-                        .hmType(DesignTokens.TypeScale.secondary)
-                        .foregroundStyle(Color.hmMuted)
-                        .lineLimit(opens ? 2 : nil)
-                        .multilineTextAlignment(.leading)
-                }
+                words
                 if let origin {
                     Text(origin)
                         .hmType(DesignTokens.TypeScale.caption)
@@ -81,6 +88,30 @@ struct ConsentHeading: View {
             }
         }
         .contentShape(Rectangle())
+    }
+}
+
+struct ConsentHeading: View {
+    let title: String
+    let lines: [String]
+    var origin: String? = nil
+    var opens = true
+    var chevron = true
+
+    var body: some View {
+        ConsentHeadingRow(origin: origin, opens: opens, chevron: chevron) {
+            Text(title)
+                .hmType(DesignTokens.TypeScale.navTitle)
+                .foregroundStyle(Color.hmText)
+                .multilineTextAlignment(.leading)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(line)
+                    .hmType(DesignTokens.TypeScale.secondary)
+                    .foregroundStyle(Color.hmMuted)
+                    .lineLimit(opens ? 2 : nil)
+                    .multilineTextAlignment(.leading)
+            }
+        }
     }
 }
 

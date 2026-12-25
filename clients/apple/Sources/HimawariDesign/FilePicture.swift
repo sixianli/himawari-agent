@@ -25,7 +25,7 @@ public struct FilePicture: View {
 
     public var body: some View {
         Color.hmFill
-            .overlay {
+            .overlay(alignment: isPhoto ? .center : .top) {
                 if let image {
                     shown(image)
                         .resizable()
@@ -51,6 +51,10 @@ public struct FilePicture: View {
     #else
     private func shown(_ image: NSImage) -> Image { Image(nsImage: image) }
     #endif
+
+    private var isPhoto: Bool {
+        mediaType?.hasPrefix("image/") ?? false
+    }
 
     private var kind: some View {
         Icon(FileType.icon(forName: name, mimeType: mediaType), size: DesignTokens.IconSize.listRow)

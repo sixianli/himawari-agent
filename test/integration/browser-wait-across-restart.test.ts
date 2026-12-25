@@ -14,10 +14,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { ProcessBrowserMemory } from "../../apps/agent-service/src/production-browser-memory.ts";
 import {
   BROWSER_CAPABILITY_REF,
+  deviceBrowser,
   ProductionBrowserTools,
   type ProductionBrowserToolsOptions,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
 import { ComputerOnThisMachine, freePort } from "../fixtures/browser-tool-harness.ts";
+import { NO_PAYMENT_HOOKS, NO_PURCHASES } from "../fixtures/no-purchases.ts";
 import { openRestartableService, type ServiceForTools } from "../fixtures/restartable-service.ts";
 import { SIGN_IN_SITE, type SignInSite, startSignInSite } from "../fixtures/sign-in-site.ts";
 
@@ -37,6 +39,7 @@ const MATCHES = {
   plain: { verdict: "plain", confidence: 980 },
 } as const;
 
+const LOOKING = "thread-browser-look";
 const pageWaits = { slowAfterMs: 8_000, reopenAfterMs: 20_000, giveUpAfterMs: 30_000 };
 
 function browserTools(options: Partial<ProductionBrowserToolsOptions> = {}) {
@@ -54,37 +57,47 @@ function browserTools(options: Partial<ProductionBrowserToolsOptions> = {}) {
     screen: { current: () => undefined },
     settleMs: 200,
     maxDownloadBytes: 1024 * 1024,
-    handOverWaitMs: 600_000,
+    leftHandOvers: { waiting: async () => [], waitingForMac: async () => [] },
+    macWaits: { again: async () => undefined },
+    publicKeepMs: 30 * 86_400_000,
+    refusalKeepMs: 6 * 3_600_000,
     runFinished: async () => true,
+    purchases: NO_PURCHASES,
     acceptsImages: () => false,
     now: () => Date.now(),
     ...options,
   });
 }
 
-function step(args: Record<string, unknown>): RuntimeToolInvocation {
+function step(args: Record<string, unknown>, threadId = LOOKING): RuntimeToolInvocation {
   return {
     runId: createRunId("run-browser-look"),
     toolCallId: `look:${JSON.stringify(args)}`,
     capabilityRef: BROWSER_CAPABILITY_REF,
     capabilityHandleRef: null,
-    arguments: { browser: "owner", ...args } as RuntimeToolInvocation["arguments"],
+    arguments: args as RuntimeToolInvocation["arguments"],
     dataClassification: "private",
     executionDeadlineAt: new Date(Date.now() + 90_000).toISOString(),
-    context: { threadId: "thread-browser-look", modelRef: "model" } as never,
+    context: { threadId, modelRef: "model" } as never,
   };
 }
 
 const allowed = {
+  ...NO_PAYMENT_HOOKS,
   sendOut: async () => ({ approved: false }),
   tellBeforeOwnerWait: () => undefined,
   refuseSecrets: async () => undefined,
   approveCard: async (): Promise<never> => {
     throw new Error("UNEXPECTED_CARD");
   },
+  standsOnMac: async () => false,
+  waitForMac: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_CARD");
+  },
+  useSignIn: async () => undefined,
   markPlace: async () => undefined,
   authorizeSites: async () => undefined,
-  handOver: async (): Promise<never> => {
+  leaveForOwner: async (): Promise<never> => {
     throw new Error("UNEXPECTED_HAND_OVER");
   },
   markExternalContent: async () => undefined,
@@ -100,11 +113,21 @@ async function turnOff() {
   await computer?.run(["stop"], new Uint8Array(), new Date(Date.now() + 90_000).toISOString());
 }
 
-async function look(args: Record<string, unknown>) {
-  return (await browserTools().run(step(args), allowed)).value as {
+async function look(args: Record<string, unknown>, threadId = LOOKING) {
+  return (await browserTools().run(step(args, threadId), allowed)).value as {
     readonly page: { readonly url: string };
     readonly text: string;
   };
+}
+
+async function openLogin(threadId: string) {
+  const { text } = await look({ action: "open", url: `${SIGN_IN_SITE}/login` }, threadId);
+  const [username, password] = [...text.matchAll(/\[(e\d+) textbox "[^"]*"/gu)].map(
+    (match) => match[1] as string,
+  );
+  const button = /\[(e\d+) button "Login"/u.exec(text)?.[1];
+  if (!username || !password || !button) throw new Error(`LOGIN_PAGE_UNREADABLE ${text}`);
+  return { username, password, button };
 }
 
 beforeAll(async () => {
@@ -124,13 +147,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await turnOff();
   await look({ action: "open", url: `${SIGN_IN_SITE}/logout` });
-  const { text } = await look({ action: "open", url: `${SIGN_IN_SITE}/login` });
-  const [username, password] = [...text.matchAll(/\[(e\d+) textbox "[^"]*"/gu)].map(
-    (match) => match[1] as string,
-  );
-  const button = /\[(e\d+) button "Login"/u.exec(text)?.[1];
-  if (!username || !password || !button) throw new Error(`LOGIN_PAGE_UNREADABLE ${text}`);
-  loginRefs = { username, password, button };
+  loginRefs = await openLogin(LOOKING);
 }, TEST_MS);
 
 afterEach(async () => {
@@ -140,7 +157,7 @@ afterEach(async () => {
 const browserCall = (id: string, args: Record<string, unknown>) => ({
   id,
   name: "browser",
-  arguments: { browser: "owner", ...args },
+  arguments: args,
 });
 
 const sentToModel = (request: unknown) =>
@@ -156,20 +173,34 @@ async function open(
     answers: ["办好了"],
     systemClock: true,
     tools: (parts) => {
-      running.browser = browserTools({ memory: parts.browserMemory, ...options(parts) });
+      running.browser = browserTools({
+        memory: parts.browserMemory,
+        leftHandOvers: parts.leftHandOvers,
+        ...options(parts),
+      });
       return { browser: running.browser };
     },
   });
   closers.push(() => service.close());
-  return { service };
+  expect(await openLogin(service.threadId)).toEqual(loginRefs);
+  return {
+    service,
+    signInFromPhone: (values: Record<string, string>) =>
+      deviceBrowser({
+        ownerId: service.ownerId,
+        agentId: service.agentId,
+        threads: { threadVisible: async ({ threadId }) => threadId === service.threadId },
+        tools: running.browser as ProductionBrowserTools,
+      }).signIn({ threadId: service.threadId, values }),
+  };
 }
 
 describe("a browser step that waits for the owner survives a new version taking over", () => {
   it(
-    "goes on once the owner hands the browser back after two restarts",
+    "keeps the hand-over card through two restarts and still takes the login typed on the phone",
     async () => {
       const { username, password } = loginRefs;
-      const { service } = await open([
+      const { service, signInFromPhone } = await open([
         [
           browserCall("hand", {
             action: "hand_over",
@@ -181,14 +212,21 @@ describe("a browser step that waits for the owner survives a new version taking 
       const runId = await service.ownerSays();
       await service.pump();
       const [card] = await service.waitingCards();
-      expect(card).toBeDefined();
+      expect(card?.display?.handOver?.url).toBe(`${SIGN_IN_SITE}/login`);
+      expect(await service.statusOf(runId)).toBe("completed");
+      const before = site.signIns();
       await service.restart();
       await service.restart();
+      expect((await service.waitingCards()).map(({ id }) => id)).toEqual([card?.id]);
+      expect(await signInFromPhone(site.login)).toMatchObject({
+        kind: "filled",
+        filled: ["username", "password"],
+      });
+      expect(site.signIns()).toBe(before + 1);
       await service.answer(card, true);
       await service.pump();
       expect(service.failures).toEqual([]);
-      expect(await service.statusOf(runId)).toBe("completed");
-      expect(sentToModel(service.observed.at(-1))).toContain("handed_back");
+      expect(await service.waitingCards()).toEqual([]);
     },
     TEST_MS,
   );
@@ -296,14 +334,6 @@ describe("a browser step that waits for the owner survives a new version taking 
       await (running.vault as VaultService).applyDeviceChange(scope, login.change);
       const before = site.signIns();
       const runId = await service.ownerSays();
-      const approveSites = async () => {
-        await vi.waitFor(async () => expect(await service.waitingCards()).toHaveLength(1), {
-          timeout: 60_000,
-        });
-        await service.answer((await service.waitingCards())[0], true);
-      };
-      await service.pump();
-      if ((await service.waitingCards()).length > 0) await approveSites();
       const working = service.pump();
       await vi.waitFor(() => expect(asked).toHaveLength(1), { timeout: 60_000 });
       const oldVault = running.vault as VaultService;
@@ -312,14 +342,6 @@ describe("a browser step that waits for the owner survives a new version taking 
       expect(settled).toEqual({ paused: 1, unsettled: 0 });
       expect(sentToModel(service.observed.at(-1))).toContain("VAULT_ASK_AGAIN");
       const resumed = service.pump();
-      if (asked.length < 2) {
-        await Promise.race([
-          resumed,
-          vi.waitFor(() => expect(asked).toHaveLength(2), { timeout: 60_000 }),
-        ]);
-      }
-      if ((await service.waitingCards()).length > 0) await approveSites();
-      const finishing = service.pump();
       await vi.waitFor(() => expect(asked).toHaveLength(2), { timeout: 60_000 });
       const again = asked[1] as (typeof asked)[number];
       const request = (await again.vault.snapshot(scope)).pending.find(
@@ -331,7 +353,7 @@ describe("a browser step that waits for the owner survives a new version taking 
         { deviceId: "device-vault-phone-0001", confirmed: true },
         await phone.approval({ request, deviceId: "device-vault-phone-0001" }),
       );
-      await Promise.all([resumed, finishing]);
+      await resumed;
       expect(await service.statusOf(runId)).toBe("completed");
       expect(site.signIns()).toBe(before + 1);
       expect(service.failures).toEqual([]);
@@ -353,12 +375,17 @@ describe("the owner's own Chrome on the Mac", () => {
       },
     };
     await browserTools({ memory, macChrome }).run(
-      step({ action: "open", url: `${SIGN_IN_SITE}/login` }),
+      step({
+        action: "open",
+        where: "mac",
+        because: "asked",
+        purpose: "看有没有新消息",
+        url: `${SIGN_IN_SITE}/login`,
+      }),
       allowed,
     );
     const restarted = browserTools({ memory, macChrome });
-    await restarted.restore();
-    expect(restarted.ownerOnMac()).toBe(true);
+    expect(restarted.onMac(await restarted.shownSession(LOOKING))).toBe(true);
     await restarted.run(step({ action: "click", ref: "e1" }), allowed);
     expect(steps).toEqual(["open", "status", "click"]);
   });

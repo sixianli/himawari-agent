@@ -25,6 +25,8 @@ import Testing
         #expect(sight(#"{"phase":"failed","site":"nowhere.example","why":"no_such_site","ms":120,"attempt":1,"slowMs":8000,"driver":"himawari"}"#) == BrowserSight(phase: .failed, site: "nowhere.example", waited: 0.12, slowAfter: 8, why: "no_such_site"))
         #expect(sight(#"{"phase":"shown","site":"a.example","loading":{"site":"b.example","ms":3000},"driver":"owner"}"#) == BrowserSight(phase: .shown, site: "a.example", loading: .init(site: "b.example", waited: 3)))
         #expect(sight(#"{"phase":"refused","site":"jal.co.jp","status":403}"#)?.hasPicture == true)
+        #expect(sight(#"{"phase":"refused","site":"jal.co.jp","why":"lately","url":"https://www.jal.co.jp/seats"}"#) == BrowserSight(phase: .refused, site: "jal.co.jp", why: "lately", url: "https://www.jal.co.jp/seats"))
+        #expect(sight(#"{"phase":"refused","site":"jal.co.jp","why":"lately"}"#)?.hasPicture == false)
         #expect(sight(#"{"phase":"needs_you","site":"a.example"}"#)?.phase == .needsYou)
         #expect(sight(#"{"phase":"unanswered","site":"a.example","ms":30000,"attempt":2}"#)?.hasPicture == false)
         #expect(sight(#"{"phase":"shown","site":"a.example","shape":"phone","himawariWaits":true}"#) == BrowserSight(phase: .shown, site: "a.example", shape: .phone, himawariWaits: true))
@@ -90,17 +92,17 @@ import Testing
         #expect(huge.quality == 100)
     }
 
-    @Test func aBrowserStepSaysWhichBrowserItUsedSoTheChatCanShowThatOne() {
+    @Test func aStepThatUsedTheBrowserIsToldApartWhateverAnOlderConversationNamed() {
         let at = Date(timeIntervalSince1970: 1_800_000_000)
         let records = [
             ExecutionRecord(id: "a", sequence: 1, itemId: "call-1", kind: .tool, phase: .started, name: "browser", occurredAt: at, input: #"{"action":"open","browser":"owner","url":"https://www.bilibili.com"}"#),
             ExecutionRecord(id: "b", sequence: 2, itemId: "call-2", kind: .tool, phase: .started, name: "browser", occurredAt: at, input: #"{"action":"open","url":"https://example.com"}"#),
             ExecutionRecord(id: "c", sequence: 3, itemId: "call-3", kind: .tool, phase: .started, name: "web_search", occurredAt: at, input: #"{"browser":"owner"}"#),
         ]
-        #expect(ProcessStep.all(in: records).map(\.browser) == [.owner, .public, nil])
+        #expect(ProcessStep.all(in: records).map(\.usesBrowser) == [true, true, false])
         let here = ExecutionRecord(id: "d", sequence: 4, itemId: "call-1", kind: .status, phase: .updated, name: BrowserPlace.ownComputer.recordName, occurredAt: at)
-        #expect(ProcessStep.inBrowser(records + [here]).map(\.id) == ["call-1", "call-2"])
-        #expect(ProcessStep.inBrowser(records).map(\.id) == ["call-2"])
+        #expect(ProcessStep.inBrowser(records + [here]).map(\.id) == ["call-1"])
+        #expect(ProcessStep.inBrowser(records).isEmpty)
         #expect(ProcessStep.inBrowser([records[2]]).isEmpty)
     }
 
@@ -115,11 +117,11 @@ import Testing
         #expect(shows(#"{"show":true}"#, by: "web_search") == false)
     }
 
-    @Test func aHandOverCardNamesItsBrowserAndOtherCardsHaveNone() throws {
+    @Test func aHandOverCardIsToldApartFromOtherCards() throws {
         let plain = #"{"displayTitle":"发邮件","bodyPreview":null,"askedBecause":{"kind":"rule","ruleId":null,"ruleText":null},"origin":null}"#
         let handOver = #"{"displayTitle":"需要你来一下","bodyPreview":"滑块验证要你本人来","askedBecause":{"kind":"rule","ruleId":null,"ruleText":null},"origin":null,"handOver":{"browser":"owner"}}"#
         #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(plain.utf8)).handOver == nil)
-        #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(handOver.utf8)).handOver?.browser == .owner)
+        #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(handOver.utf8)).handOver != nil)
         #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(handOver.utf8)).handOver?.signIn == nil)
         #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(handOver.utf8)).handOver?.spot == nil)
         let pointing = #"{"displayTitle":"需要你来一下","bodyPreview":"拖滑块","askedBecause":{"kind":"rule","ruleId":null,"ruleText":null},"origin":null,"handOver":{"browser":"public","spot":"e7","signIn":null}}"#
@@ -133,6 +135,30 @@ import Testing
         #expect(signIn?.host == "passport.bilibili.com")
         #expect(signIn?.fields == [.username, .password])
         #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(notAsking.utf8)).handOver?.signIn == nil)
+    }
+
+    @Test func openingFromACardNamesTheCardSoItsPageIsLoadedAgain() {
+        let size = BrowserLiveSize(width: 390, height: 844, scale: 1, quality: 50)
+        func query(_ card: String?) -> [String] {
+            let opening = BrowserLiveOpening(threadId: "thread", runId: "run", takeOver: true, card: card)
+            return DeviceAPI.browserLiveRequest(opening, size: size).query.map { "\($0.name)=\($0.value ?? "")" }
+        }
+        #expect(query("apr:1") == ["card=apr:1", "maxHeight=844", "maxWidth=390", "quality=50"])
+        #expect(query(nil) == ["maxHeight=844", "maxWidth=390", "quality=50"])
+    }
+
+    @Test func theOwnerSeesWhichSitesKeepThingsAndClearsOneOrAllOfThem() async throws {
+        let kept = #"{"sites":[{"host":"shop.example","usedAt":"2026-12-22T04:10:00.000Z"},{"host":"seats.example","usedAt":"2026-12-21T04:10:00.000Z"}]}"#
+        let one = #"{"sites":[{"host":"seats.example","usedAt":"2026-12-21T04:10:00.000Z"}]}"#
+        let exchange = RecordingExchange([kept, one, #"{"sites":[]}"#].map { HTTPExchangeResponse(status: 200, body: Data($0.utf8)) })
+        let http = DeviceHTTPClient(exchange: exchange)
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
+        let api = DeviceAPI(http: http)
+        #expect(try await api.browserKeptSites().map(\.host) == ["shop.example", "seats.example"])
+        #expect(try await api.clearBrowserKeptSites(.site("shop.example")) == [BrowserKeptSite(host: "seats.example", usedAt: "2026-12-21T04:10:00.000Z")])
+        #expect(try await api.clearBrowserKeptSites(.everything).isEmpty)
+        #expect(exchange.requests.map { $0.url?.path } == ["/api/device/v1/browser/kept-sites", "/api/device/v1/browser/kept-sites/clear", "/api/device/v1/browser/kept-sites/clear"])
+        #expect(exchange.requests.dropFirst().map { String(decoding: $0.httpBody ?? Data(), as: UTF8.self) } == [#"{"host":"shop.example"}"#, #"{"everything":true}"#])
     }
 
     @Test func signedInSitesDecodeFromTheServerList() throws {

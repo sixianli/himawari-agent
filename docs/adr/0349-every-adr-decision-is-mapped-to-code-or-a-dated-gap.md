@@ -95,7 +95,7 @@ verified_at: 2e9a8efe5
 | 3 | 已做 | `test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] reports a not-done row with no owner or no due date」；`test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] leaves an old ADR without a table alone, but wants one on a newly added ADR and refuses to drop one」 | |
 | 4 | 已做 | `test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] blocks an overdue row only for a change inside the ADR's covers, the daily main check, and nothing else」；每天的检查是 `.github/workflows/adr-implementation.yml` | |
 | 5 | 已做 | `test/tooling/check-adr-implementation.test.mjs`「[ADR-0349] wants the field to say what the table says」 | |
-| 6 | 没做 | 第一步已补 0285、0348、0349、0364；其余实施中、没开工的 ADR（0258、0286、0288、0309、0311、0312、0313、0315、0322、0326、0327、0329、0332、0335、0337、0338、0339、0351、0353、0356、0358、0360、0361、0362、0363）和第二步的其余已同意 ADR 由协调者 12-22 另开的补表线程分批补，补出的缺口交协调者派线程 | 2027-01-04 |
+| 6 | 没做 | 该补的都补了，main 上 118 份已同意的 ADR 有表，查出的缺口已交协调者派线程。只差 0365，它的表已经在 [PR 1564](https://github.com/sixianli/himawari-agent/pull/1564) 里 | 2027-01-04 |
 | 7 | 已做 | 2026-12-17 PR 1379 合入：`test/integration/owner-messages-inbox.test.ts`「[ADR-0285] answers three messages sent in a row in one run and completes the others」 | |
 
 <a id="delivery-order"></a>

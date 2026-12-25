@@ -7,12 +7,12 @@ struct ChatToolbar: ToolbarContent {
     let store: ChatStore
     let threadId: String
     let mood: AvatarMood
-    let cargo: AvatarCargo
+    let step: AvatarStep
     let toggleBackground: () -> Void
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
-            ChatNow(mood: mood, cargo: cargo, status: ChatNow.status(store: store, threadId: threadId))
+            ChatNow(mood: mood, step: step, status: ChatNow.status(store: store, threadId: threadId))
         }
         .sharedBackgroundVisibility(.hidden)
         if let strip = store.ongoing(in: threadId).strip {
@@ -42,13 +42,13 @@ struct ChatToolbar: ToolbarContent {
 
 struct ChatNow: View {
     let mood: AvatarMood
-    let cargo: AvatarCargo
+    let step: AvatarStep
     let status: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: DesignTokens.Mac.toolbarGap) {
-            ChatPuck(mood: mood, cargo: cargo, open: nil, side: DesignTokens.Mac.toolbarAvatar)
+            ChatPuck(mood: mood, step: step, open: nil, side: DesignTokens.Mac.toolbarAvatar)
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: "Himawari")
                     .hmType(DesignTokens.TypeScale.macToolbarTitle)

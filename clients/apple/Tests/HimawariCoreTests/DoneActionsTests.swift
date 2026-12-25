@@ -74,6 +74,9 @@ import Testing
         let held = DeviceEventDecoder.decode(ServerSentEvent(event: "actions.held", data: #"{"threadId":"t-3"}"#, id: nil))
         #expect(held == .actionsHeld(threadId: "t-3"))
         #expect(DeviceEventDecoder.decode(ServerSentEvent(event: "actions.held", data: "{}", id: nil)) == nil)
+        let noticed = DeviceEventDecoder.decode(ServerSentEvent(event: "thread.notices_changed", data: #"{"threadId":"t-3"}"#, id: nil))
+        #expect(noticed == .noticesChanged(threadId: "t-3"))
+        #expect(DeviceEventDecoder.decode(ServerSentEvent(event: "thread.notices_changed", data: "{}", id: nil)) == nil)
     }
 
     @Test func titlesFallBackToTheDetailInTheOwnersLanguage() throws {

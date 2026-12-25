@@ -6,6 +6,7 @@ import SwiftUI
 struct MacMailboxPage: View {
     enum Row: Hashable {
         case address
+        case account(String)
         case mail(String)
     }
 
@@ -19,9 +20,11 @@ struct MacMailboxPage: View {
         store.mailbox?.signature == nil ? [.received] : [.received, .sent]
     }
 
+    private var accounts: [Mailbox.Account] { store.mailbox?.accounts ?? [] }
+
     private var rows: [Row] {
         guard store.mailbox != nil else { return [] }
-        return [.address] + directions.flatMap { store.listing($0).mails }.map { .mail($0.mailId) }
+        return [.address] + accounts.map { .account($0.address) } + directions.flatMap { store.listing($0).mails }.map { .mail($0.mailId) }
     }
 
     var body: some View {
@@ -31,11 +34,24 @@ struct MacMailboxPage: View {
                     ListedTitle(mailbox.address, detail: mailbox.paused ? M.mailboxPaused : nil)
                 }
             }
+            if !accounts.isEmpty {
+                Section {
+                    ForEach(accounts) { account in
+                        ListedRow(Row.account(account.address)) {
+                            ListedTitle(account.site, detail: account.closed ? M.mailboxAccountClosed : account.address)
+                        }
+                    }
+                } header: {
+                    ListedHeader(M.mailboxAccounts)
+                }
+            }
             ForEach(directions, id: \.self) { mails($0) }
         } detail: { row in
             switch row {
             case .address:
                 if let mailbox = store.mailbox { address(mailbox) }
+            case .account(let address):
+                if let account = store.account(address) { self.account(account) }
             case .mail(let id):
                 letter(id)
                     .task { await store.loadLetter(id) }
@@ -132,6 +148,27 @@ struct MacMailboxPage: View {
                     .disabled(store.changing)
                 }
                 note(M.mailboxOwnersNote)
+            }
+        }
+    }
+
+    private func account(_ account: Mailbox.Account) -> some View {
+        DetailPane(account.site, note: account.closed ? M.mailboxAccountClosedNote : M.mailboxAccountOpenNote) {
+            DetailRows {
+                DetailRow(M.mailboxAccountAddress, account.address)
+                if account.passwordKept {
+                    DetailRow(M.mailboxAccountPassword, M.mailboxAccountPasswordKept)
+                }
+            }
+            DetailButtons {
+                Button(role: account.closed ? nil : .destructive) {
+                    Task { await store.setAccountClosed(account.address, !account.closed) }
+                } label: {
+                    Text(account.closed ? M.mailboxAccountOpen : M.mailboxAccountClose)
+                        .foregroundStyle(account.closed ? Color.hmText : Color.hmDanger)
+                }
+                .disabled(store.changing)
+                .accessibilityIdentifier("mailbox-account-power")
             }
         }
     }

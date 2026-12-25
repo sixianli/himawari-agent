@@ -30,7 +30,7 @@ final class MenuBarController: NSObject, NSWindowDelegate, NSDraggingDestination
             chat: { [weak app = model.app] in app?.chat },
             mainThread: mainThread,
             limits: { [weak app = model.app] in app?.configuration?.attachments }
-        ))
+        ), keepsSecret: SecretKeeping.form(api: model.app.api, confirmKey: model.app.confirmKey))
         messages = MessagesSensor(settings: model.settings, app: model.app)
         presence = PresenceSensor(app: model.app)
         super.init()
@@ -220,11 +220,13 @@ final class MenuBarController: NSObject, NSWindowDelegate, NSDraggingDestination
 @MainActor
 final class InputBarWindow {
     private let model: InputBarModel
+    private let keepsSecret: KeepsSecret
     private var panel: InputPanel?
     var openMain: () -> Void = {}
 
-    init(model: InputBarModel) {
+    init(model: InputBarModel, keepsSecret: @escaping KeepsSecret) {
         self.model = model
+        self.keepsSecret = keepsSecret
     }
 
     func show(snapshot: ContextSnapshot, seesFrontmost: Bool, files: [URL]) {
@@ -251,9 +253,11 @@ final class InputBarWindow {
                 self?.openMain()
             },
             close: { [weak self] in self?.close() }
-        ))
+        )
+        .environment(\.chatKeepsSecret, keepsSecret))
         host.sizingOptions = [.preferredContentSize]
         panel.contentView = host
+        panel.staysOpen = { [weak model] in model?.keeping != nil }
         return panel
     }
 
@@ -265,6 +269,7 @@ final class InputBarWindow {
 
 final class InputPanel: NSPanel {
     var onClose: () -> Void = {}
+    var staysOpen: () -> Bool = { false }
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: true)
@@ -286,7 +291,7 @@ final class InputPanel: NSPanel {
 
     override func resignKey() {
         super.resignKey()
-        onClose()
+        if !staysOpen() { onClose() }
     }
 }
 

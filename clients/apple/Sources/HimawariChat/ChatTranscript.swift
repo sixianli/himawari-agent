@@ -27,7 +27,10 @@ struct ChatTranscript: View, @MainActor Equatable {
 
     var body: some View {
         let window = state.window(minRowHeight: minRowHeight)
-        let page = store.rowPage(in: threadId, approvals: approvals, closedBrowsers: state.closedBrowsers, limit: window.rowLimit)
+        let (page, models) = MainWork.shared.measure("chat-rows") {
+            let page = store.rowPage(in: threadId, approvals: approvals, closedBrowsers: state.closedBrowsers, limit: window.rowLimit)
+            return (page, store.rowModels(of: page.rows, in: threadId, look: look))
+        }
         MainThreadWatch.setContext("rows=\(page.rows.count)/\(store.messages(in: threadId).count)")
         #if DEBUG
         TranscriptBuilds.shared.built()
@@ -36,7 +39,7 @@ struct ChatTranscript: View, @MainActor Equatable {
             store: store,
             threadId: threadId,
             state: state,
-            models: store.rowModels(of: page.rows, in: threadId, look: look),
+            models: models,
             actions: actions,
             showMore: page.hidesOlder ? { state.showMore(than: window) } : nil
         )
@@ -252,15 +255,16 @@ struct TranscriptStage: View {
 struct JumpToLatestSpot: View {
     let state: TranscriptState
     let edge: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if state.farFromLatest {
-            JumpToLatestButton { state.goToLatest() }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.horizontal, edge)
-                .padding(.bottom, DesignTokens.Chat.listMarkerGap)
-                .transition(reduceMotion ? .identity : .opacity)
-        }
+        JumpToLatestButton { state.goToLatest() }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, edge)
+            .padding(.bottom, DesignTokens.Chat.listMarkerGap)
+            .onAppear { MainWork.shared.note(MainWork.jumpButtonBuilt) }
+            .opacity(state.farFromLatest ? 1 : 0)
+            .disabled(!state.farFromLatest)
+            .allowsHitTesting(state.farFromLatest)
+            .accessibilityHidden(!state.farFromLatest)
     }
 }

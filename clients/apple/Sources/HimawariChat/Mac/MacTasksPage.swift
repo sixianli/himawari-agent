@@ -105,6 +105,7 @@ public struct MacTasksPage: View {
                 DetailButtons { stopButton(subthread) }
             }
         }
+        .loadsOnlineComputer(of: subthread, in: store)
     }
 
     @ViewBuilder

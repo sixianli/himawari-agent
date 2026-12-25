@@ -109,6 +109,10 @@ enum BackgroundWorkText {
         subthread.title ?? L.text("background.untitled")
     }
 
+    static func place(_ subthread: BackgroundWork.Subthread) -> String {
+        subthread.onlineComputer == true ? L.text("online.title") : name(subthread)
+    }
+
     static func starter(_ subthread: BackgroundWork.Subthread) -> String? {
         guard subthread.isTaskRoot, let startedBy = subthread.startedBy else { return nil }
         return switch startedBy {
@@ -361,7 +365,7 @@ private struct JobTitle: View {
                 .multilineTextAlignment(.leading)
             if let spent {
                 Text(spent)
-                    .hmType(DesignTokens.TypeScale.caption)
+                    .font(.footnote)
                     .foregroundStyle(Color.hmMuted)
                     .monospacedDigit()
             }
@@ -393,32 +397,45 @@ private struct MatterRow: View {
 struct SubthreadRow: View {
     let subthread: BackgroundWork.Subthread
     let icon: IconName
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var tagPlacement: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: DesignTokens.Size.rowGap))
+            : AnyLayout(HStackLayout(spacing: DesignTokens.Size.rowGap))
+    }
 
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
             Icon(icon, size: DesignTokens.IconSize.listRow)
                 .foregroundStyle(Color.hmText)
-            VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
-                Text(BackgroundWorkText.name(subthread))
-                    .foregroundStyle(Color.hmText)
-                if let starter = BackgroundWorkText.starter(subthread) {
-                    Text(starter)
-                        .font(.footnote)
-                        .foregroundStyle(Color.hmMuted)
+            tagPlacement {
+                words
+                if let tag = subthread.tag {
+                    BackgroundTag(tag: tag)
                 }
-                if let detail = BackgroundWorkText.detail(subthread) {
-                    Text(detail)
-                        .font(.footnote)
-                        .foregroundStyle(Color.hmMuted)
-                        .lineLimit(2)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let tag = subthread.tag {
-                BackgroundTag(tag: tag)
             }
         }
         .contentShape(Rectangle())
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
+            Text(BackgroundWorkText.name(subthread))
+                .foregroundStyle(Color.hmText)
+            if let starter = BackgroundWorkText.starter(subthread) {
+                Text(starter)
+                    .font(.footnote)
+                    .foregroundStyle(Color.hmMuted)
+            }
+            if let detail = BackgroundWorkText.detail(subthread) {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(Color.hmMuted)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -459,13 +476,14 @@ public struct SubthreadPage: View {
     }
 
     public var body: some View {
-        GroupedPage(subthread.map(BackgroundWorkText.name) ?? "") {
+        GroupedPage(subthread.map(BackgroundWorkText.place) ?? "") {
             SubthreadSections(store: store, subthreadId: subthreadId, work: work, exchangesOpen: exchangesOpen)
             if work == nil, subthread?.own != nil, subthread?.status == .open, let stopBackground {
                 stopRow(stopBackground)
             }
         }
         .alert(L.text("background.stopFailed"), isPresented: $stopFailed) {}
+        .loadsOnlineComputer(of: subthread, in: store)
     }
 
     private var subthread: BackgroundWork.Subthread? { (work ?? store.backgroundWork)?.subthread(subthreadId) }
@@ -510,13 +528,14 @@ struct SubthreadSections: View {
         if let subthread {
             about(subthread)
             if let own = subthread.own { origin(own) }
+            if subthread.onlineComputer == true { OnlineComputerRecord(store: store, subthread: subthread) }
             if !subthread.tasks.isEmpty { plan(subthread) }
             if let outcome = subthread.outcome { result(outcome) }
             if let progress = subthread.progress, !progress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 latest(progress, at: subthread.progressAt)
             }
             process(subthread)
-            if !subthread.exchanges.isEmpty { exchanges(subthread) }
+            if !subthread.exchanges.isEmpty, subthread.onlineComputer != true { exchanges(subthread) }
         }
     }
 

@@ -319,7 +319,7 @@ enum M {
     static var allowanceDaysFailed: String { text("没改成，再试一次", ja: "変更できませんでした。もう一度試してください", en: "Couldn't change it. Try again") }
     static var revokeFailed: String { text("没撤掉，再试一次", ja: "取り消せませんでした。もう一度試してください", en: "Couldn't revoke. Try again") }
     static var allowancesFoot: String {
-        text("读过网页或邮件后、要花钱时，照样先问你。", ja: "ウェブやメールを読んだ後とお金を使う時は、毎回確認します。", en: "Himawari still asks after reading a web page or email, and before spending.")
+        text("要花钱时照样先问你。读过网页或邮件后也会再问，选过“以后都行”的登录网站除外。", ja: "お金を使う時は毎回確認します。ウェブやメールを読んだ後も確認しますが、「今後ずっと」を選んだログイン中のサイトは除きます。", en: "Himawari still asks before spending. It also asks after reading a web page or email, except for signed-in sites you always allow.")
     }
     static var allowancesBeforeActing: String { text("动手前等不等你", ja: "実行前に待つか", en: "Before Acting") }
     static var allowanceSubject: String { text("不用问你就能", ja: "聞かずにできること", en: "Can Do Without Asking") }

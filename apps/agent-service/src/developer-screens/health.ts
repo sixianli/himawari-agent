@@ -3,7 +3,7 @@ import type {
   DeveloperRow,
   DeveloperScreenRoute,
 } from "@himawari-agent/gateway-contracts";
-import { HITCH_TARGET_MS_PER_S, latestHitch, msPerSecond, reportsIn } from "./app.js";
+import { hitchProblem, reportsIn } from "./app.js";
 import {
   MODEL_ERROR_RATE_RED,
   modelErrorRate,
@@ -32,7 +32,7 @@ export function liveVersion(context: ScreenContext): string | null {
 function parts(context: ScreenContext): Part[] {
   const crashes = reportsIn(context, "crash").length;
   const hangs = reportsIn(context, "hang").length;
-  const hitch = latestHitch(context)?.app ?? null;
+  const hitch = hitchProblem(context);
   const restarts = unexpectedRestarts(context).length;
   const lastAttempt = context.history.attempts
     .filter((attempt) => attempt.outcome !== "skipped")
@@ -46,9 +46,7 @@ function parts(context: ScreenContext): Part[] {
     {
       title: "App",
       problems: [
-        ...(hitch !== null && hitch >= HITCH_TARGET_MS_PER_S
-          ? [`滚动掉帧 ${msPerSecond(hitch)}`]
-          : []),
+        ...(hitch ? [hitch] : []),
         ...(crashes ? [`闪退 ${crashes} 次`] : []),
         ...(hangs ? [`卡死 ${hangs} 次`] : []),
       ],

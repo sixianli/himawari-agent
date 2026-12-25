@@ -19,6 +19,7 @@ public struct DemoChatState {
     public var photos: [String: IconName] = [:]
     public var keptSentFiles: [(original: String, name: String, text: String)] = []
     public var photoUpload: DemoPhotoUpload?
+    public var onlineComputers: [String: OnlineComputer] = [:]
 
     public init() {}
 }
@@ -104,6 +105,7 @@ extension ChatStore {
         store.roundSummaries = state.roundSummaries
         store.taskTrees = state.taskTrees
         if let upload = state.photoUpload { store.demoShow(upload) }
+        store.onlineComputers = state.onlineComputers
         if !state.held.isEmpty { store.heldActions = DemoHeldActions(state.held) }
         for (ref, icon) in state.photos {
             if let picture = DemoPhoto.data(icon) { store.attachmentImages.keep(picture, for: ref) }
@@ -239,6 +241,36 @@ public enum DemoChatFixtures {
     | --- | --- | --- |
     | 9:30 | 12:03 | 还有 |
     | 11:00 | 13:33 | 只剩靠过道 |
+    """
+    static let phraseQuestion = "讲解句子：ぶっちゃけ日本人の自分もXやるまでこんなヤバい連中の国だと思ってなかった"
+    static let phraseAnswer = """
+    词和语法拆开看：
+
+    | 部分 | 意思 |
+    | --- | --- |
+    | **ぶっちゃけ** | 口语，等于“坦白说”“说真的”。 |
+    | **日本人の自分も** | “身为日本人的我自己也”。 |
+    | **Xやるまで** | “直到玩 X 之前”。 |
+    | **こんなヤバい連中の国** | “这种危险/离谱家伙的国家”。 |
+    | **だと思ってなかった** | “（之前）没想过是……”。 |
+
+    所以整句的主张是：“我以前没意识到日本是这种地方，用了 X 才发现。”
+
+    ```
+    lsof -nP -iTCP:8080 -sTCP:LISTEN | awk '{print $1, $2, $9}' | sort | uniq
+    ```
+    """
+    static let laptopQuestion = "帮我比一下这三台笔记本"
+    static let laptopAnswer = """
+    按你要写代码、常带出门来比：
+
+    | 型号 | 屏幕 | 内存 | 重量 | 续航 | 适合谁 |
+    | --- | --- | --- | --- | --- | --- |
+    | 轻薄款 A | 13.6 英寸，亮度够在窗边用 | 16 GB，买后不能加 | 1.24 kg | 看视频约 15 小时 | 每天背着走，主要写代码、开会的人 |
+    | 性能款 B | 14.2 英寸，刷新率高，滚动更顺 | 24 GB，可选到 48 GB | 1.55 kg | 看视频约 22 小时 | 要跑本地模型或剪视频的人 |
+    | 大屏款 C | 16 英寸，两个窗口并排不挤 | 32 GB，有空插槽可以再加 | 2.1 kg | 办公约 9 小时 | 基本放在桌上，偶尔带走的人 |
+
+    常带出门选第一台。
     """
     static let richQuestion = "写个 Swift 函数算两站之间的车程，顺便给我官网链接"
     static let richAnswer = """
@@ -494,6 +526,25 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static func signUp() -> DemoChatState {
+        osaka(
+            messages: [message("m1", 1, role: "owner", runId: bookingRunId, at: todayAt(18, 2))],
+            runs: [.waiting(bookingRunId, for: "m1", status: "awaiting_approval")],
+            texts: ["text:m1": "帮我在天气网站弄个免费的账号，以后你查天气用"]
+        )
+    }
+
+    public static let paymentRunId = "run:own:demo-payment"
+
+    public static func payment() -> DemoChatState {
+        let start = todayAt(18, 2)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", runId: paymentRunId, at: start)],
+            runs: [.waiting(paymentRunId, for: "m1")],
+            texts: ["text:m1": "上次那款咖啡豆，再买两包"]
+        )
+    }
+
     public static let handOverRunId = "run:own:demo-hand-over"
 
     public static func handOver(stepLeavesWaiting: Bool = false) -> DemoChatState {
@@ -510,7 +561,7 @@ public enum DemoChatFixtures {
     private static func handOverStep(waiting: Bool) -> [ExecutionRecord] {
         [
             ExecutionRecord(id: "h0", sequence: 0, itemId: "hand-over", kind: .status, phase: .updated, name: BrowserPlace.ownComputer.recordName, occurredAt: todayAt(14, 48).addingTimeInterval(9)),
-            ExecutionRecord(id: "h1", sequence: 1, itemId: "hand-over", kind: .tool, phase: waiting ? .waiting : .started, name: ProcessStep.browserToolName, occurredAt: todayAt(14, 48).addingTimeInterval(9), activity: "请你接手：在手机上输入账号密码", activityIcon: "hand-stop", input: #"{"action":"hand_over","browser":"owner"}"#),
+            ExecutionRecord(id: "h1", sequence: 1, itemId: "hand-over", kind: .tool, phase: waiting ? .waiting : .started, name: ProcessStep.browserToolName, occurredAt: todayAt(14, 48).addingTimeInterval(9), activity: "请你接手：在手机上输入账号密码", activityIcon: "hand-stop", input: #"{"action":"hand_over"}"#),
         ]
     }
 
@@ -540,7 +591,7 @@ public enum DemoChatFixtures {
             texts: ["text:m1": "用我的 Chrome 看一下 JAL 的里程"]
         )
         state.executions[opensSiteRunId] = [
-            ExecutionRecord(id: "s1", sequence: 1, itemId: "open-site", kind: .tool, phase: waiting ? .waiting : .started, name: ProcessStep.browserToolName, occurredAt: start.addingTimeInterval(4), activity: "用浏览器打开 jal.co.jp", activityIcon: "world-search", input: #"{"action":"open","browser":"owner"}"#),
+            ExecutionRecord(id: "s1", sequence: 1, itemId: "open-site", kind: .tool, phase: waiting ? .waiting : .started, name: ProcessStep.browserToolName, occurredAt: start.addingTimeInterval(4), activity: "用浏览器打开 jal.co.jp", activityIcon: "world-search", input: #"{"action":"open"}"#),
         ]
         return state
     }
@@ -567,8 +618,35 @@ public enum DemoChatFixtures {
         store.executions[browsingRunId] = [
             ExecutionRecord(id: "b1", sequence: 1, itemId: "calendar", kind: .tool, phase: .started, name: "calendar", occurredAt: start, activity: "在看日历", activityIcon: "calendar"),
             ExecutionRecord(id: "b2", sequence: 2, itemId: "calendar", kind: .tool, phase: .completed, name: "calendar", occurredAt: start.addingTimeInterval(2), activity: "看了日历", activityIcon: "calendar"),
-            ExecutionRecord(id: "b3", sequence: 3, itemId: "page", kind: .tool, phase: .started, name: ProcessStep.browserToolName, occurredAt: start.addingTimeInterval(3), activity: "在看车票网页", activityIcon: "world-search", input: #"{"action":"open","browser":"public"}"#),
+            ExecutionRecord(id: "b3", sequence: 3, itemId: "page", kind: .tool, phase: .started, name: ProcessStep.browserToolName, occurredAt: start.addingTimeInterval(3), activity: "在看车票网页", activityIcon: "world-search", input: #"{"action":"open"}"#),
+            ExecutionRecord(id: "b4", sequence: 4, itemId: "page", kind: .status, phase: .updated, name: BrowserPlace.ownComputer.recordName, occurredAt: start.addingTimeInterval(3)),
         ]
+    }
+
+    public static let onlineConsentRunId = "run:online-consent"
+
+    public static func onlineConsent(asking: String, saying: String) -> DemoChatState {
+        let start = todayAt(10, 0)
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", runId: onlineConsentRunId, at: start),
+                message("m2", 2, role: "agent", runId: onlineConsentRunId, at: start.addingTimeInterval(20)),
+            ],
+            runs: [.waiting(onlineConsentRunId, for: "m1")],
+            texts: ["text:m1": asking, "text:m2": saying]
+        )
+    }
+
+    public static let macChromeRunId = "run:own:demo-mac-chrome"
+
+    public static func macChrome(away: Bool) -> DemoChatState {
+        let start = todayAt(18, 2)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", runId: macChromeRunId, at: start)]
+                + (away ? [message("m2", 2, role: "agent", runId: macChromeRunId, at: start.addingTimeInterval(14))] : []),
+            runs: [away ? .done(macChromeRunId, for: "m1") : .waiting(macChromeRunId, for: "m1")],
+            texts: ["text:m1": "查 12 月 29 日东京到大阪的航班", "text:m2": "jal.example 不让云端浏览器进，要用你 Mac 的 Chrome，但 Mac 现在没连着。"]
+        )
     }
 
     static let longTripLines = 40
@@ -602,6 +680,19 @@ public enum DemoChatFixtures {
         return state
     }
 
+    public static func forwardedLetter() -> DemoChatState {
+        let start = todayAt(9, 12)
+        var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
+        reply["letters"] = [["mailId": "mail-forwarded", "sender": "owner"]]
+        var state = osaka(
+            messages: [message("m1", 1, role: "owner", at: start.addingTimeInterval(-60)), reply],
+            runs: [.done("run:0a", for: "m1")],
+            texts: ["text:m1": "一会儿转你一封信", "text:m2": "你转来的信看完了：山田的报价，星期五之前要回。"]
+        )
+        state.executions["run:0a"] = steps(runId: "run:0a", start: start)
+        return state
+    }
+
     public static func skillSaved() -> DemoChatState {
         let start = todayAt(14, 48)
         var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
@@ -610,6 +701,20 @@ public enum DemoChatFixtures {
             messages: [message("m1", 1, role: "owner", at: start), reply],
             runs: [.done("run:0a", for: "m1")],
             texts: ["text:m1": "把刚才的做法存成技能", "text:m2": "存好了，下次做报销表就照这个来。"]
+        )
+    }
+
+    public static let namableSkills = [
+        NamedSkill(name: "expense-report", title: "做报销表", description: "把收据整理成报销表时用"),
+        NamedSkill(name: "documents", title: "做文档", description: "做 Word、Excel、PDF，或读 PDF 时用"),
+    ]
+
+    public static func skillNamed() -> DemoChatState {
+        let start = todayAt(14, 48)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", at: start), message("m2", 2, role: "agent", at: start.addingTimeInterval(13))],
+            runs: [],
+            texts: ["text:m1": NamedSkill.compose(namableSkills.first, text: "这个月的收据也做一份"), "text:m2": "做好了，12 张收据，分类小计都在表里。"]
         )
     }
 
@@ -625,6 +730,26 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static func phraseTable() -> DemoChatState {
+        table(phraseQuestion, phraseAnswer)
+    }
+
+    public static func laptopTable() -> DemoChatState {
+        table(laptopQuestion, laptopAnswer)
+    }
+
+    private static func table(_ asked: String, _ said: String) -> DemoChatState {
+        let start = todayAt(14, 48)
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", at: start),
+                message("m2", 2, role: "agent", at: start.addingTimeInterval(13)),
+            ],
+            runs: [],
+            texts: ["text:m1": asked, "text:m2": said]
+        )
+    }
+
     public static func rich() -> DemoChatState {
         let start = todayAt(14, 48)
         return osaka(
@@ -634,33 +759,6 @@ public enum DemoChatFixtures {
             ],
             runs: [],
             texts: ["text:m1": richQuestion, "text:m2": richAnswer]
-        )
-    }
-
-    static let jsonQuestion = "把三班车整理成 JSON，再给我一行查询命令"
-    static let jsonAnswer = """
-    整理好了：
-
-    ```json
-    {"city":"大阪","trains":[{"leave":"7:00","arrive":"9:33","seat":true},{"leave":"9:30","arrive":"12:03","seat":true},{"leave":"11:00","arrive":"13:33","seat":false}]}
-    ```
-
-    查询命令：
-
-    ```
-    trains --to osaka
-    ```
-    """
-
-    public static func json() -> DemoChatState {
-        let start = todayAt(14, 48)
-        return osaka(
-            messages: [
-                message("m1", 1, role: "owner", at: start),
-                message("m2", 2, role: "agent", at: start.addingTimeInterval(13)),
-            ],
-            runs: [],
-            texts: ["text:m1": jsonQuestion, "text:m2": jsonAnswer]
         )
     }
 
@@ -818,17 +916,44 @@ public enum DemoChatFixtures {
         return state
     }
 
-    public static func working(with tool: String, activity: String, icon: String) -> DemoChatState {
+    public struct Working: Sendable {
+        let tool: String
+        let activity: String
+        let icon: String
+        let motion: String
+
+        public static let searchesTheWeb = Working(tool: "web_search", activity: "正在查周五的新干线", icon: "world-search", motion: "globe.find")
+        public static let readsMail = Working(tool: "mail_read", activity: "正在看订票邮件", icon: "mail", motion: "letter.read")
+        public static let editsAFile = Working(tool: "edit", activity: "正在改行程表", icon: "file-pencil", motion: "paper.edit")
+        public static let doesSomethingNew = Working(tool: "a_tool_added_later", activity: "正在办一件新本事", icon: "world-search", motion: "rocket.launch")
+        public static let round = [searchesTheWeb, readsMail, editsAFile, doesSomethingNew]
+    }
+
+    private static let workingRunId = "run:0e"
+
+    private static func records(_ step: Working, at start: Date) -> [ExecutionRecord] {
+        [ExecutionRecord(id: "\(workingRunId)-0", sequence: 1, itemId: step.tool, kind: .tool, phase: .started, name: step.tool, occurredAt: start, activity: step.activity, activityIcon: step.icon, motion: step.motion)]
+    }
+
+    public static func working(_ step: Working) -> DemoChatState {
         let start = now.addingTimeInterval(-6)
         var state = osaka(
             messages: [message("m1", 1, role: "owner", at: start)],
-            runs: [.step("run:0e", for: "m1", activity, icon: icon, since: start)],
+            runs: [.step(workingRunId, for: "m1", step.activity, icon: step.icon, since: start)],
             texts: ["text:m1": question]
         )
-        state.executions["run:0e"] = [
-            ExecutionRecord(id: "run:0e-0", sequence: 1, itemId: tool, kind: .tool, phase: .started, name: tool, occurredAt: start, activity: activity, activityIcon: icon),
-        ]
+        state.executions[workingRunId] = records(step, at: start)
         return state
+    }
+
+    @MainActor
+    public static func goOn(with step: Working?, in store: ChatStore) {
+        guard let step else {
+            show(DemoRun(runId: workingRunId, question: "m1", status: "cancelled", line: .stopped), in: store)
+            return
+        }
+        show(.step(workingRunId, for: "m1", step.activity, icon: step.icon, since: now), in: store)
+        store.executions[workingRunId] = records(step, at: now)
     }
 
     public static func preparing() -> DemoChatState {
@@ -882,7 +1007,7 @@ public enum DemoChatFixtures {
             "登上你的 smart-ex 账号",
             tool: ProcessStep.browserToolName,
             icon: "world",
-            input: #"{"action": "open", "browser": "owner", "show": true, "url": "https://smart-ex.jp/"}"#,
+            input: #"{"action": "open", "show": true, "url": "https://smart-ex.jp/"}"#,
             place: .ownerMac
         )
     }
@@ -1167,7 +1292,7 @@ public extension DemoChatFixtures {
         }
         var state = osaka(messages: messages, runs: runs, texts: texts)
         state.executions[sitesRunId] = [
-            ExecutionRecord(id: "sites-1", sequence: 1, itemId: "jal", kind: .tool, phase: .started, name: ProcessStep.browserToolName, occurredAt: asked, activity: "打开 jal.co.jp", activityIcon: "world-search", input: #"{"action": "open", "browser": "owner", "url": "https://www.jal.co.jp/"}"#),
+            ExecutionRecord(id: "sites-1", sequence: 1, itemId: "jal", kind: .tool, phase: .started, name: ProcessStep.browserToolName, occurredAt: asked, activity: "打开 jal.co.jp", activityIcon: "world-search", input: #"{"action": "open", "url": "https://www.jal.co.jp/"}"#),
             ExecutionRecord(id: "sites-2", sequence: 2, itemId: "jal", kind: .status, phase: .updated, name: BrowserPlace.ownerMac.recordName, occurredAt: asked),
             ExecutionRecord(id: "sites-3", sequence: 3, itemId: "jal", kind: .tool, phase: .completed, name: ProcessStep.browserToolName, occurredAt: asked.addingTimeInterval(9)),
         ]
@@ -1260,6 +1385,72 @@ public extension DemoChatFixtures {
             records.append(ExecutionRecord(id: "\(runId)-\(index)-b", sequence: index * 2 + 2, itemId: step.item, kind: .tool, phase: .completed, name: step.name, occurredAt: at, activity: "", activityIcon: ""))
         }
         return records
+    }
+
+    static let onlineRoundRunId = "run:online"
+    static let onlineComputerId = "thread-sub-0000000000000000000000000000000e"
+    static let onlineBlockedId = "thread-sub-0000000000000000000000000000000f"
+
+    static func onlineComputer() -> DemoChatState {
+        var state = backgroundWork()
+        let asked = todayAt(10, 0)
+        let back = todayAt(10, 6)
+        state.executions[onlineRoundRunId] = timed(runId: onlineRoundRunId, start: asked, [
+            ("open-online", "online_computer", "去网上下载房租数据画图", "world", 1),
+        ])
+        typealias Sub = BackgroundWork.Subthread
+        func computer(_ id: String, title: String, brief: String, said: String) -> Sub {
+            Sub(
+                subthreadId: id,
+                status: .returned,
+                activity: .finished,
+                openedAt: asked.addingTimeInterval(8),
+                updatedAt: back,
+                runCount: 1,
+                spentMicros: 60_000,
+                budgetMicros: 300_000,
+                title: title,
+                runs: [.init(runId: "run:\(id)", status: "completed", startedAt: asked.addingTimeInterval(9), updatedAt: back)],
+                exchanges: [
+                    .init(direction: .toSubthread, kind: .brief, text: brief, at: asked.addingTimeInterval(8)),
+                    .init(direction: .toMain, kind: .result, text: said, at: back),
+                ],
+                openedByRunId: onlineRoundRunId,
+                openedByStepId: "open-online",
+                onlineComputer: true
+            )
+        }
+        let chart = computer(onlineComputerId, title: "下载房租画图", brief: "下载东京近几年的房租公开数据，画成折线图，交回图和数据", said: "图和数据都做好了，数据来自政府统计的公开表。")
+        let page = computer(onlineBlockedId, title: "查图书馆的书", brief: "按书名查现在能不能借", said: "24 本里有 9 本现在能借。")
+        for one in [chart, page] {
+            state.executions["run:\(one.subthreadId)"] = timed(runId: "run:\(one.subthreadId)", start: asked.addingTimeInterval(9), [
+                ("bash", "bash", "下载并整理数据", "terminal-2", 12),
+            ])
+        }
+        let work = BackgroundWork(matters: [.init(matter: "网上的活", subthreads: [chart, page])])
+        state.backgroundWork = work
+        state.taskTrees[onlineRoundRunId] = TaskTree(work: work, runs: [
+            .init(runId: onlineRoundRunId, startedAt: asked, kind: .owner, causedBy: []),
+        ])
+        state.onlineComputers[onlineComputerId] = OnlineComputer(
+            putAway: true,
+            traffic: .init(sites: [.init(host: "pypi.org"), .init(host: "www.e-stat.go.jp")]),
+            back: [.init(path: "/srv/work/downloads/东京房租.png", sizeBytes: 182_000), .init(path: "/srv/work/downloads/东京房租.csv", sizeBytes: 4_200)]
+        )
+        state.onlineComputers[onlineBlockedId] = OnlineComputer(
+            putAway: true,
+            onlyTheseSites: ["library.example.jp"],
+            files: [.init(name: "想读的书.xlsx", sizeBytes: 18_000, because: .agreed)],
+            traffic: .init(
+                sites: [.init(host: "library.example.jp")],
+                blocked: [
+                    .init(host: "library.example.jp", method: "POST", path: "/reserve", reason: .leavesSomethingBehind),
+                    .init(host: "stats.example.com", reason: .siteNotAllowed),
+                ]
+            ),
+            back: [.init(path: "/srv/work/downloads/能借的书.xlsx", sizeBytes: 9_000)]
+        )
+        return state
     }
 
     static func taskRounds() -> DemoChatState {

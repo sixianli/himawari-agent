@@ -101,4 +101,13 @@ struct TranscriptStackTests {
         #expect(abs(CGFloat(56.1).roundedUp(to: 3) - 56 - CGFloat(1) / 3) < 0.0001)
         #expect(CGFloat(56.1).roundedUp(to: 0) == 56.1)
     }
+
+    @Test func olderRowsArrivingAboveLeaveTheRowBeingReadWhereItWas() {
+        var stack = stack([("reading", 300), ("next", 500)])
+        let held = HeldRow(id: "reading", top: stack.frames[0].minY - 40)
+        #expect(stack.offset(holding: held) == 40)
+        stack.arrange((0..<64).map { "old-\($0)" } + ["reading", "next"], width: 400)
+        #expect(stack.offset(holding: held) == 64 * TranscriptStack.guess + 40)
+        #expect(stack.offset(holding: HeldRow(id: "gone", top: 0)) == nil)
+    }
 }

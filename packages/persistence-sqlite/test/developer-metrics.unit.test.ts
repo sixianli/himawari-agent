@@ -58,6 +58,16 @@ function seed(database: SqliteDatabase): void {
     approval("ap-denied", "o", "r-first", "denied");
     approval("ap-approved", "o", "r-first", "approved");
     approval("ap-other", "o2", "r-other", "denied");
+    const ending = (owner: string, runId: string, kind: string) =>
+      database
+        .prepare(
+          `INSERT INTO run_ending_observations (owner_id, agent_id, run_id, ending, confidence,
+             steps_succeeded, steps_failed, waiting, went_on, would_go_on, first_gap, recorded_at)
+           VALUES (?, ?, ?, ?, 900, 3, 1, 0, 1, 0, 'unproven', ?)`,
+        )
+        .run(owner, agentOf(owner), runId, kind, SINCE);
+    ending("o", "r-first", "done");
+    ending("o2", "r-other", "untried");
     const usage = (owner: string, runId: string, invocation: string, at: string) =>
       database
         .prepare(
@@ -98,7 +108,8 @@ function seed(database: SqliteDatabase): void {
              execution_fencing_token, execution_consumer_id, status, reserved_at, started_at,
              observed_at, settled_at, released_at, actual_cost_micros, reason_code)
            VALUES (@owner, @agent, @runId, 'slot', @sequence, @id, 'm', 'opencode', 'deepseek',
-             'private', 'agent-stream', 1, 1, 1, 1, 1, 'f', 10, 'run:' || @runId, @id, 'lease',
+             'private', 'agent-stream', 1, 0.45, 1.8, 0.055, 0.45, 'f', 10, 'run:' || @runId,
+             'model-invocation:' || @id, 'lease',
              'deployment', 1, 1, 'exec', 0, 'lease', 1, 'deployment', 1, 1, 'consumer', @status,
              @reservedAt, @startedAt, @observedAt, @settledAt, @releasedAt, @cost, @reason)`,
         )
@@ -168,7 +179,15 @@ function seed(database: SqliteDatabase): void {
           status === "unknown" ? reservedAt : null,
           status === "unknown" ? "provider_unresolved" : null,
         );
-    allocation("o", "r-first", "settled", "settled", "2026-12-01T00:00:02.000Z", 900, 1200);
+    allocation(
+      "o",
+      "r-first",
+      "model-invocation:call-in",
+      "settled",
+      "2026-12-01T00:00:02.000Z",
+      900,
+      1200,
+    );
     allocation("o", "r-inbox", "unknown", "unknown", "2026-12-03T10:00:01.000Z", 700, null);
     allocation("o", "r-first", "released", "released", "2026-12-01T00:00:03.000Z", 500, null);
     allocation("o", "r-first", "last-month", "settled", "2026-11-30T14:00:00.000Z", 1, 1);
@@ -253,6 +272,15 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           failureCode: null,
           questionRef: "p",
           subthreadTitle: null,
+          ending: {
+            kind: "done",
+            stepsSucceeded: 3,
+            stepsFailed: 1,
+            waiting: 0,
+            wentOn: 1,
+            wouldGoOn: false,
+            firstGap: "unproven",
+          },
         },
         {
           id: "r-inbox",
@@ -270,6 +298,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           failureCode: null,
           questionRef: "p",
           subthreadTitle: null,
+          ending: null,
         },
       ]);
       expect(facts.calls.map((call) => call.invocationId)).toEqual([
@@ -294,9 +323,9 @@ describe("[ADR-0327] developer facts read from the product database", () => {
         comparedInvocationId: null,
         missCause: null,
         missedTokens: null,
-        inputPrice: 1,
-        cacheReadPrice: 1,
-        cacheWritePrice: 1,
+        inputPrice: 0.45,
+        cacheReadPrice: 0.055,
+        cacheWritePrice: 0.45,
       });
       expect(facts.invocations).toEqual([
         {
@@ -326,6 +355,13 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           source: "user_message",
           runId: "r-first",
           model: "m",
+          pricedAs: {
+            model: "deepseek",
+            input: 0.45,
+            output: 1.8,
+            cacheRead: 0.055,
+            cacheWrite: 0.45,
+          },
         },
         {
           at: "2026-12-03T10:00:01.000Z",
@@ -334,6 +370,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           source: "schedule",
           runId: "r-inbox",
           model: "m",
+          pricedAs: null,
         },
       ]);
       expect(facts.releases).toEqual([
@@ -346,6 +383,7 @@ describe("[ADR-0327] developer facts read from the product database", () => {
           kind: "crash",
           occurredAt: "2026-12-02T00:00:00.000Z",
           durationMs: null,
+          platform: "ios",
           appVersion: "1.0",
           appBuild: "1",
           callStack: null,
@@ -593,6 +631,13 @@ describe("[ADR-0327] one run read for the developer run page", () => {
               ["nowhere", "x", "x", 1, "d-bad"],
             ]),
           );
+        database
+          .prepare(
+            `INSERT INTO model_request_tool_loading (owner_id, agent_id, run_id, invocation_id,
+               opening, deferred, appended, reloads)
+             VALUES ('o', 'a', 'r-first', 'call-in', '["web_search"]', '[["calendar_read",300]]', 0, 2)`,
+          )
+          .run();
       } finally {
         database.close();
       }
@@ -607,6 +652,22 @@ describe("[ADR-0327] one run read for the developer run page", () => {
         durationMs: 700,
         occurredAt: "2026-12-01T00:00:04.000Z",
       });
+      for (const [toolCallId, tool, occurredAt] of [
+        ["u1", "calendar_read", "2026-11-20T00:00:00.000Z"],
+        ["u2", "calendar_read", "2026-11-20T00:00:01.000Z"],
+        ["u3", "browser_open", "2026-10-20T00:00:00.000Z"],
+      ] as const)
+        await repository.runObservations().recordToolCall({
+          ownerId: "o" as never,
+          agentId: "a" as never,
+          runId: "r-inbox" as never,
+          toolCallId,
+          tool,
+          outcome: "succeeded",
+          errorCode: null,
+          durationMs: 1,
+          occurredAt,
+        });
       const metrics = repository.developerMetrics();
       const run = await metrics.readRun({ ownerId: "o", agentId: "a", runId: "r-first" });
       expect(run).toMatchObject({ id: "r-first", createdAt: SINCE, answerRef: null });
@@ -631,12 +692,23 @@ describe("[ADR-0327] one run read for the developer run page", () => {
             digest: "d-summary",
           },
         ],
+        toolLoading: {
+          opening: ["web_search"],
+          deferred: [{ name: "calendar_read", weight: 300 }],
+          appended: false,
+          reloads: 2,
+        },
       });
+      expect(run?.sizeSamples).toEqual([
+        expect.objectContaining({ definitionWeight: 40, otherWeight: 31, inputTokens: 2000 }),
+      ]);
+      expect(run?.toolRuns).toEqual({ calendar_read: 1 });
       expect(run?.calls[1]).toMatchObject({
         inputTokens: null,
         reasonCode: "provider_unresolved",
         costMicros: null,
         parts: null,
+        toolLoading: null,
       });
       expect(run?.tools).toEqual([
         {
@@ -756,6 +828,7 @@ describe("scroll hitches the owner's App reported", () => {
           scrollMs: null,
           hitchMs: null,
           hitchRatioMsPerS: 6.2,
+          platform: "ios",
           appVersion: "2026.1212.1",
           appBuild: "490",
         },
@@ -767,6 +840,7 @@ describe("scroll hitches the owner's App reported", () => {
           scrollMs: 4000,
           hitchMs: 18,
           hitchRatioMsPerS: 4.5,
+          platform: "ios",
           appVersion: "2026.1212.1",
           appBuild: "490",
         },
@@ -950,6 +1024,7 @@ const NOTHING_USED = {
   undoneMemoryBatches: [],
   reconnects: [],
   proposals: [],
+  skillTrials: [],
 };
 
 describe("machine load and feature use read for the developer server and feature pages", () => {
@@ -1081,6 +1156,28 @@ describe("machine load and feature use read for the developer server and feature
       proposal("proposal:p-0000000002", inside, true, null);
       proposal("proposal:p-0000000003", outside, false, null);
       proposal("proposal-run:x", inside, false, null);
+      for (const [id, owner, createdAt] of [
+        ["trial-in", "o", inside],
+        ["trial-out", "o", outside],
+        ["trial-other", "o2", inside],
+      ] as const)
+        database
+          .prepare(
+            `INSERT INTO skill_trials (id, owner_id, agent_id, name, source, content_ref, digest,
+               plan_ref, evidence_ref, run_id, tool_call_id, state, created_at)
+             VALUES (?, ?, 'a', 'expense-report', 'self_proposed', 'p', ?, 'p', 'p', 'run-sent', ?, 'running', ?)`,
+          )
+          .run(id, owner, "0".repeat(64), id, createdAt);
+      for (const [arm, spent] of [
+        ["candidate", 400],
+        ["baseline", 300],
+      ] as const)
+        database
+          .prepare(
+            `INSERT INTO skill_trial_grades (trial_id, task_id, arm, grade_ref, spent_micros, graded_at)
+             VALUES ('trial-in', 'task', ?, 'p', ?, ?)`,
+          )
+          .run(arm, spent, inside);
       database.close();
       const facts = await repository.developerMetrics().readFacts({
         ownerId: "o",
@@ -1095,6 +1192,16 @@ describe("machine load and feature use read for the developer server and feature
         undoneMemoryBatches: [{ id: "b-in", kind: "dream", undoneAt: inside, runId: "run-dream" }],
         reconnects: [{ name: "gmail", since: inside }],
         proposals: [{ runId: "run-proposal:p-0000000001", createdAt: inside, outcome: "accepted" }],
+        skillTrials: [
+          {
+            name: "expense-report",
+            source: "self_proposed",
+            state: "running",
+            createdAt: inside,
+            runId: "run-sent",
+            spentMicros: 700,
+          },
+        ],
       });
     } finally {
       if (database.open) database.close();

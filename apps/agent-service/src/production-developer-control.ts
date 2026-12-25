@@ -27,6 +27,7 @@ import {
   type RetiredDeveloperScreenName,
 } from "@himawari-agent/gateway-contracts";
 import {
+  aheadCompactionTokens,
   compactionTriggerTokens,
   toolResultClearingTriggerTokens,
 } from "@himawari-agent/runtime-pi";
@@ -53,6 +54,7 @@ import {
   type ScreenContext,
   type ToolErrorText,
 } from "./developer-screens/context.js";
+import { endingsScreen, endingsTitle } from "./developer-screens/endings.js";
 import { errandScreen, errandsScreen } from "./developer-screens/errands.js";
 import { type EvalRound, readEvalRounds } from "./developer-screens/eval-rounds.js";
 import { recallScreen, suiteName, suiteScreen } from "./developer-screens/evals.js";
@@ -144,6 +146,12 @@ const SCREENS: Readonly<
   failed: { title: "出错", build: failedScreen, compare: true, questions: true },
   cause: { title: "失败原因", build: causeScreen, questions: true },
   runs: { title: "每一轮", build: runsScreen, questions: true },
+  endings: {
+    title: "有没有办到底",
+    build: endingsScreen,
+    questions: true,
+    named: endingsTitle,
+  },
   ttft: { title: "快不快", build: speedScreen, questions: true },
   app: { title: "App", build: appScreen },
   appbuild: { title: "这一版 App", build: appBuildScreen, stacks: true },
@@ -213,11 +221,13 @@ export interface ProductionDeveloperControlOptions {
   readonly clock: ClockPort;
   readonly cacheAlert?: CacheAlertConfiguration;
   readonly judgement?: DeveloperJudgementConfiguration;
+  readonly endingsGoOn?: boolean;
   readonly dailySpendBudgetMicros?: number;
   readonly question?: (ref: string) => Promise<string | null>;
   readonly symbols?: (uuids: readonly string[]) => Promise<FrameResolver>;
   readonly requestText?: (digest: string) => Promise<string | null>;
   readonly contextLimits: (provider: string, model: string) => ContextLimits;
+  readonly models: ScreenContext["models"];
 }
 
 export const BUILT_DEVELOPER_SCREENS: ReadonlySet<DeveloperScreenName> = new Set(
@@ -297,6 +307,7 @@ export class ProductionDeveloperControl {
       facts,
       earlier,
       judgement: this.#options.judgement ?? DEVELOPER_JUDGEMENT_DEFAULTS,
+      endingsGoOn: this.#options.endingsGoOn === true,
       actionsFrom,
       errandName: (ref) => errandName(this.#toolActions, ref),
       toolName: (tool) => this.#toolActions.forTool(tool)?.detail({}, "zh") ?? tool,
@@ -312,6 +323,7 @@ export class ProductionDeveloperControl {
       toolErrors: new Map(),
       evalRounds,
       machine,
+      models: this.#options.models,
     };
     const [questions, briefs, resolveFrame, runInput, missCall, toolErrors] = await Promise.all([
       page.questions ? this.#questions(base) : base.questions,
@@ -561,6 +573,8 @@ export function contextLimitsOf(
       compactionTriggerTokens(window) ?? compactionTriggerTokens(Number.MAX_SAFE_INTEGER) ?? 0;
     return {
       compaction,
+      aheadCompaction:
+        aheadCompactionTokens(window) ?? aheadCompactionTokens(Number.MAX_SAFE_INTEGER) ?? 0,
       clearing:
         toolResultClearingTriggerTokens(window) ??
         toolResultClearingTriggerTokens(Number.MAX_SAFE_INTEGER) ??

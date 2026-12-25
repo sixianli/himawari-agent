@@ -69,11 +69,13 @@ public final class HerWorkspace {
         let vaultModel = VaultAssembly.model(api: api, confirmKey: confirmKey)
         let vaultSettings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
         let browserSites = BrowserSitesModel(api: api)
+        let payments = VaultAssembly.payments(api: api, confirmKey: confirmKey)
         vault = { route, nav in
-            AnyView(VaultRouteView(route: route, model: vaultModel, sites: browserSites, settings: vaultSettings, nav: nav, close: nil).task {
+            AnyView(VaultRouteView(route: route, model: vaultModel, sites: browserSites, settings: vaultSettings, payments: payments, nav: nav, close: nil).task {
                 if route == .list {
                     await vaultModel.load()
                     await browserSites.load()
+                    await payments.load()
                 }
             })
         }
@@ -125,20 +127,25 @@ public final class HerWorkspace {
     }
 
     public func load() async {
-        async let settingsLoaded: Void = settings.load()
-        async let memoryLoaded: Void = memory.load()
-        async let skillsLoaded: Void = skills.load()
-        async let quietLoaded: Void = quietHours.load()
-        async let timersLoaded: Void = timers.load()
-        async let mailboxLoaded: Void = mailbox.load()
-        async let doneActionsLoaded: Void = doneActions.load()
-        async let filesLoaded: Void = files.loadLatest()
-        async let personalLoaded: Void = personal.load()
-        async let connectionsLoaded: Void = connections.load()
-        async let agentsLoaded: Void = agents.load()
-        async let developerLoaded: Void = developer.load()
+        async let settingsLoaded: Void = read("settings") { await settings.load() }
+        async let memoryLoaded: Void = read("memory") { await memory.load() }
+        async let skillsLoaded: Void = read("skills") { await skills.load() }
+        async let quietLoaded: Void = read("quiet-hours") { await quietHours.load() }
+        async let timersLoaded: Void = read("timers") { await timers.load() }
+        async let mailboxLoaded: Void = read("mailbox") { await mailbox.load() }
+        async let doneActionsLoaded: Void = read("done-actions") { await doneActions.load() }
+        async let filesLoaded: Void = read("files") { await files.loadLatest() }
+        async let personalLoaded: Void = read("personal") { await personal.load() }
+        async let connectionsLoaded: Void = read("connections") { await connections.load() }
+        async let agentsLoaded: Void = read("agents") { await agents.load() }
+        async let developerLoaded: Void = read("developer") { await developer.load() }
         await recountVault()
         _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, filesLoaded, personalLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+    }
+
+    private func read(_ name: String, _ load: @MainActor () async -> Void) async {
+        await load()
+        MainWork.shared.note("read-\(name)")
     }
 
     public func rereadSettings() async {

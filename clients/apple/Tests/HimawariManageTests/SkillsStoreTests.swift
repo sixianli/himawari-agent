@@ -26,13 +26,22 @@ private actor SkillsServer: DeviceTransport {
             return DeviceResponse(status: 200, body: Data(#"{"payload":{"skills":[{\#(item)}]}}"#.utf8))
         case .string("skills.detail.read"):
             return DeviceResponse(status: 200, body: Data(#"{"payload":{\#(item),"hasBundled":false,"quotes":[],"reads":0,"lastReadAt":null,"files":[],"versions":[]}}"#.utf8))
+        case .string("skills.import.read") where refusing:
+            return DeviceResponse(status: 200, body: Data(#"{"payload":{"digest":"abc","problem":"zip 解不开","package":null}}"#.utf8))
+        case .string("skills.import.read"):
+            let skill = #"{"name":"notes","title":"写会议纪要","description":"d","state":"new","replaces":null,"files":[{"path":"SKILL.md","text":"先写结论","sizeBytes":12}],"changes":[]}"#
+            return DeviceResponse(status: 200, body: Data(#"{"payload":{"digest":"abc","problem":null,"package":{"format":"agent-plugins","name":"meetings","title":"开会","version":null,"skills":[\#(skill)],"unreadable":[],"connections":[{"name":"calendar","url":"https://calendar.example/mcp"}],"leftOut":[{"kind":"automatic-command","count":1}]}}}"#.utf8))
+        case .string("skills.trial.read") where !refusing:
+            return DeviceResponse(status: 200, body: Data(#"{"payload":{"name":"expense-report","tasks":[{"objective":"整理收据","candidate":null,"baseline":null}]}}"#.utf8))
+        case .string("skills.export.read") where !refusing:
+            return DeviceResponse(status: 200, body: Data(#"{"payload":{"name":"expense-report","format":"plugin","fileName":"expense-report-plugin.zip","archiveBase64":"UEsFBg==","generatedAt":"2026-12-22T00:31:00.000Z"}}"#.utf8))
         default:
             return DeviceResponse(status: refusing ? 409 : 200, body: Data("{}".utf8))
         }
     }
 
-    func changes() -> [JSONValue] {
-        sent.filter { $0["type"] == .string("skills.change") }.compactMap { $0["payload"] }
+    func changes(_ type: String = "skills.change") -> [JSONValue] {
+        sent.filter { $0["type"] == .string(type) }.compactMap { $0["payload"] }
     }
 }
 
@@ -47,6 +56,127 @@ final class SkillsStoreTests: XCTestCase {
         let changes = await server.changes()
         XCTAssertEqual(changes, [.object(["name": .string("expense-report"), "action": .string("restore"), "version": .number(1)])])
         XCTAssertNotNil(store.details["expense-report"])
+    }
+
+    private func file(_ bytes: [UInt8]) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).zip")
+        try Data(bytes).write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    func testAFileIsOpenedFirstAndInstallingSendsTheSameBytesWithWhatWasSeen() async throws {
+        let server = SkillsServer()
+        let store = SkillsStore(gateway: ManageGateway(transport: server))
+        await store.preview(try file([1, 2, 3]))
+        XCTAssertEqual(store.importedSkills.map(\.title), ["写会议纪要"])
+        let before = await server.changes("skills.import")
+        XCTAssertEqual(before, [])
+        let installed = await store.install(reason: "装上")
+        XCTAssertTrue(installed)
+        let sent = await server.changes("skills.import")
+        XCTAssertEqual(sent, [.object(["archiveBase64": .string("AQID"), "digest": .string("abc")])])
+    }
+
+    #if canImport(Darwin)
+    func testAFolderIsSentAsAZip() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        try Data("---\nname: notes\n---\n".utf8).write(to: folder.appendingPathComponent("SKILL.md"))
+        let server = SkillsServer()
+        let store = SkillsStore(gateway: ManageGateway(transport: server))
+        await store.preview(folder)
+        guard case .object(let payload)? = await server.sent.last?["payload"], case .string(let archive)? = payload["archiveBase64"] else {
+            return XCTFail("the folder was not sent")
+        }
+        XCTAssertEqual(Data(base64Encoded: archive)?.prefix(2), Data([0x50, 0x4B]))
+    }
+    #endif
+
+    func testAFileThatCannotBeInstalledSaysWhyAndOffersNothingToInstall() async throws {
+        let server = SkillsServer(refusing: true)
+        let store = SkillsStore(gateway: ManageGateway(transport: server))
+        await store.preview(try file([1]))
+        XCTAssertEqual(store.importing, .refused("zip 解不开"))
+        let installed = await store.install(reason: "装上")
+        XCTAssertFalse(installed)
+        let sent = await server.changes("skills.import")
+        XCTAssertEqual(sent, [])
+        await store.preview(URL(fileURLWithPath: "/nowhere/missing.zip"))
+        XCTAssertEqual(store.importing, .failed)
+    }
+
+    func testAFileThatCouldNotBeReadCanBeReadAgainWithoutChoosingItTwice() async throws {
+        let server = SkillsServer()
+        let store = SkillsStore(gateway: ManageGateway(transport: server))
+        let late = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).zip")
+        await store.preview(late)
+        XCTAssertEqual(store.importing, .failed)
+        addTeardownBlock { try? FileManager.default.removeItem(at: late) }
+        try Data([1, 2, 3]).write(to: late)
+        await store.previewAgain()
+        XCTAssertEqual(store.importedSkills.map(\.title), ["写会议纪要"])
+    }
+
+    func testClosingAnInstallForgetsTheFileAndLeavesNothingToInstall() async throws {
+        let server = SkillsServer()
+        let store = SkillsStore(gateway: ManageGateway(transport: server))
+        await store.preview(try file([1]))
+        XCTAssertFalse(store.importedSkills.isEmpty)
+        store.dropImport()
+        XCTAssertNil(store.importing)
+        await store.previewAgain()
+        XCTAssertNil(store.importing)
+        let installed = await store.install(reason: "装上")
+        XCTAssertFalse(installed)
+    }
+
+    func testAFileStillBeingReadStaysClosedOnceItIsClosed() async throws {
+        let store = SkillsStore(gateway: ManageGateway(transport: SkillsServer()))
+        let picked = try file([1])
+        let reading = Task { await store.preview(picked) }
+        while store.importing != .reading { await Task.yield() }
+        store.dropImport()
+        await reading.value
+        XCTAssertNil(store.importing)
+    }
+
+    func testAWholePluginIsTurnedOffTogetherAndNothingElseIs() async throws {
+        let store = SkillsStore(shelf: .demoInstalled())
+        await store.loadDetail(SkillShelf.notesName)
+        let package = try XCTUnwrap(store.details[SkillShelf.notesName]?.package)
+        let done = await store.changePackage(package, enabled: false, reason: "停用")
+        XCTAssertTrue(done)
+        XCTAssertEqual(Set(store.skills.filter { !$0.enabled }.map(\.name)), Set(package.skills + ["writing-skills"]))
+    }
+
+    func testAnExportIsAFileNamedByTheServerInTheFormatThatWasAskedFor() async throws {
+        let server = SkillsServer()
+        let store = SkillsStore(gateway: ManageGateway(transport: server))
+        let exported = await store.export("expense-report", as: .plugin)
+        let file = try XCTUnwrap(exported)
+        XCTAssertEqual(file.lastPathComponent, "expense-report-plugin.zip")
+        XCTAssertEqual(try Data(contentsOf: file), Data([0x50, 0x4B, 0x05, 0x06]))
+        let asked = await server.sent.last?["payload"]
+        XCTAssertEqual(asked, .object(["name": .string("expense-report"), "format": .string("plugin")]))
+        XCTAssertTrue(store.working.isEmpty)
+    }
+
+    func testWhatATrialMadeIsReadByTheNameOfTheSkill() async throws {
+        let server = SkillsServer()
+        let store = SkillsStore(gateway: ManageGateway(transport: server))
+        let work = try await store.trial("expense-report")
+        XCTAssertEqual(work.tasks.map(\.objective), ["整理收据"])
+        let asked = await server.sent.last?["payload"]
+        XCTAssertEqual(asked, .object(["name": .string("expense-report")]))
+    }
+
+    func testAnExportTheServerRefusesLeavesNoFile() async {
+        let store = SkillsStore(gateway: ManageGateway(transport: SkillsServer(refusing: true)))
+        let exported = await store.export("expense-report", as: .skill)
+        XCTAssertNil(exported)
+        XCTAssertTrue(store.working.isEmpty)
     }
 
     func testAChangeTheServerRefusesPutsTheSwitchBack() async {

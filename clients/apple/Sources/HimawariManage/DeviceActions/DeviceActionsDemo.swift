@@ -17,15 +17,19 @@ public extension DeviceActionsModel {
             permissionOfAction: DeviceActionsDemo.permissionOfAction,
             readOnlyActions: ["calendar.read", "device_reminder.read"],
             allowanceDays: 7,
-            send: { _, approved, _, _ in
+            send: { _, answer, _, _ in
                 if offline { throw URLError(.notConnectedToInternet) }
-                return .recorded(status: approved ? "approved" : "denied")
+                return .recorded(status: answer.rawValue)
             }
         )
     }
 
     static func demoHeldFile() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
+    static func demoSignUp() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.signUp, handled: [], recent: [], policy: nil, permissions: [])
     }
 
     static func demoAskedInLine() -> DeviceActionsModel {
@@ -36,12 +40,28 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.booking, handled: [], recent: [], policy: nil, permissions: [])
     }
 
+    static func demoPayment(runId: String, changed: Bool = false) -> DeviceActionsModel {
+        DeviceActionsModel(pending: changed ? DeviceActionsDemo.changedPayment(runId: runId) : DeviceActionsDemo.payment(runId: runId), handled: [], recent: [], policy: nil, permissions: [])
+    }
+
     static func demoHandOver(runId: String) -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.handOver(runId: runId), handled: [], recent: [], policy: nil, permissions: [])
     }
 
     static func demoOpensSite(runId: String, waiting: Bool = true) -> DeviceActionsModel {
         DeviceActionsModel(pending: waiting ? DeviceActionsDemo.opensSite(runId: runId) : [], handled: [], recent: [], policy: nil, permissions: [])
+    }
+
+    static func demoOnlineFile() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.onlineFile, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
+    static func demoOnlineSubmit() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.onlineSubmit, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
+    static func demoMacChrome(away: Bool) -> DeviceActionsModel {
+        DeviceActionsModel(pending: away ? DeviceActionsDemo.macChromeAway : DeviceActionsDemo.macChromeConnected, handled: [], recent: [], policy: nil, permissions: [])
     }
 
     static var demoPermission: PermissionState { DeviceActionsDemo.permissions[0] }
@@ -120,6 +140,56 @@ enum DeviceActionsDemo {
     ]
     """)
 
+    static let signUp: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_sign_up","revision":1,"status":"pending","semanticSnapshotHash":"h7","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T09:11:00.000Z","expiresAt":"2026-12-23T09:11:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"用 Himawari 的名义注册天气网站？","bodyPreview":"网站：weather.example.com","askedBecause":{"kind":"no_rule_allows"},
+                  "card":{"rows":[{"label":"显示的名字","value":"Himawari"},{"label":"用的地址","value":"k3v9q2@siyi.example"},
+                                  {"label":"密码","value":"你的 iPhone 当场生成，存进保险箱"},{"label":"价钱","value":"不花钱"},
+                                  {"label":"条款","value":"https://weather.example.com/terms"},{"label":"网站","value":"weather.example.com"}],
+                          "warnings":["注册后就算接受服务条款。"],"fields":[{"label":"Email","value":"k3v9q2@siyi.example"}],
+                          "confirm":"注册","decline":"先不注册","newLogin":{"name":"weather.example.com","username":"k3v9q2@siyi.example"}}},
+       "intent":{"capabilityRef":"owner.browser.public","operation":"sign_up","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-booking",
+                 "intentId":"always-ask:sign-up","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["outside_effect_unknown"]}}
+    ]
+    """)
+
+    static func payment(runId: String) -> [PendingApproval] {
+        payment(runId: runId, title: "付给 豆の店 ¥3,480？", total: "¥3,480", rows: "", shipping: "¥480", warnings: "")
+    }
+
+    static func changedPayment(runId: String) -> [PendingApproval] {
+        payment(
+            runId: runId,
+            title: "没付，总价变了",
+            total: "¥3,980",
+            rows: """
+            {"label":"你同意的","value":"¥3,480"},{"label":"现在","value":"¥3,980"},{"label":"差在哪","value":"运费从“¥480”变成“¥980”"},
+            """,
+            shipping: "¥980",
+            warnings: "\"没付，总价变了\""
+        )
+    }
+
+    private static func payment(runId: String, title: String, total: String, rows: String, shipping: String, warnings: String) -> [PendingApproval] {
+        decode("""
+        [
+          {"approvalRequestId":"apr_demo_payment","revision":1,"status":"pending","semanticSnapshotHash":"h8","finalRisk":"critical",
+           "recentAuthenticationRequired":true,"requestedAt":"2026-12-23T09:11:00.000Z","expiresAt":"2026-12-24T09:11:00.000Z","decidedAt":null,
+           "display":{"displayTitle":"\(title)","bodyPreview":"豆の店 · mame.example","askedBecause":{"kind":"no_rule_allows"},
+                      "card":{"rows":[\(rows){"label":"东西","value":"中焙咖啡豆 200 g，2 包"},{"label":"运费","value":"\(shipping)"},
+                                      {"label":"用","value":"店里存着的 Visa ••4242"},{"label":"送到","value":"12 月 26 日，家里"},
+                                      {"label":"能不能退","value":"没拆封 8 天内能退"},{"label":"以后","value":"不会再扣钱"}],
+                              "warnings":[\(warnings)],"fields":[],"confirm":"付 \(total)","decline":"不买"},
+                      "purchase":{"site":"mame.example","page":"https://mame.example/checkout/confirm","shop":"豆の店",
+                                  "items":[{"what":"中焙咖啡豆 200 g，2 包","quote":"中煎り 200g × 2"}],"total":"\(total)","paidWith":"Visa 末尾 4242"}},
+           "intent":{"capabilityRef":"browser","operation":"pay","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)",
+                     "intentId":"always-ask:payment","actionKind":"PURCHASE_OR_FUNDS","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["owner_presence_required"]}}
+        ]
+        """)
+    }
+
     static func opensSite(runId: String) -> [PendingApproval] {
         decode("""
         [
@@ -137,12 +207,68 @@ enum DeviceActionsDemo {
         [
           {"approvalRequestId":"apr_demo_hand_over","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"low",
            "recentAuthenticationRequired":false,"requestedAt":"2026-12-15T09:11:00.000Z","expiresAt":"2026-12-16T09:11:00.000Z","decidedAt":null,
-           "display":{"displayTitle":"请你接手浏览器","bodyPreview":"保险箱里没有这个网站，请你在手机上输入账号密码。","askedBecause":{"kind":"no_rule_allows"},
+           "display":{"displayTitle":"需要你来一下","bodyPreview":"保险箱里没有这个网站，请你在手机上输入账号密码。","askedBecause":{"kind":"no_rule_allows"},
+                      "card":{"rows":[{"label":"停在","value":"登录 · sign-in.example.com"},{"label":"当时看到的时间","value":"12月15日 18:11"}],
+                              "warnings":[],"fields":[],"confirm":"我来操作","decline":"先不用"},
                       "handOver":{"browser":"owner","signIn":{"host":"sign-in.example.com","fields":["username","password"]}}},
            "intent":{"capabilityRef":"browser","operation":"hand_over","threadId":"thread-device-0000000000000000000000000000000a","runId":"\(runId)"}}
         ]
         """)
     }
+
+    static let onlineFile: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_online_file","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T01:00:00.000Z","expiresAt":"2026-12-23T01:00:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"把“想读的书.xlsx”放进能上网的电脑？","bodyPreview":"拿去做什么：按书名查能不能借\\n只能连：library.example.jp\\n做完以后：电脑和里面的文件一起删掉",
+                  "askedBecause":{"kind":"no_rule_allows"},"origin":null,
+                  "card":{"rows":[{"label":"拿去做什么","value":"按书名查能不能借"},{"label":"只能连","value":"library.example.jp"},{"label":"做完以后","value":"电脑和里面的文件一起删掉"}],"warnings":[],"fields":[],"confirm":"放进去","decline":"不要"}},
+       "intent":{"capabilityRef":"owner.online-computer.use","operation":"use","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:online-consent",
+                 "intentId":"always-ask:online-file","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
+    ]
+    """)
+
+    static let onlineSubmit: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_online_submit","revision":1,"status":"pending","semanticSnapshotHash":"h7","finalRisk":"high",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T01:00:00.000Z","expiresAt":"2026-12-23T01:00:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"发布到网上？","bodyPreview":"发到：example-pages.com\\n谁能看：任何有链接的人\\n内容：一张图和数据来源",
+                  "askedBecause":{"kind":"no_rule_allows"},"origin":null,
+                  "card":{"rows":[{"label":"发到","value":"example-pages.com"},{"label":"谁能看","value":"任何有链接的人"},{"label":"内容","value":"一张图和数据来源"}],"warnings":[],"fields":[],"confirm":"发布","decline":"先不发"}},
+       "intent":{"capabilityRef":"owner.online-computer.use","operation":"use","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:online-consent",
+                 "intentId":"always-ask:online-submit","actionKind":"CREATE_OR_UPDATE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
+    ]
+    """)
+
+    static let macChromeConnected: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_mac","revision":1,"status":"pending","semanticSnapshotHash":"apr_demo_mac","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-24T09:11:00.000Z","expiresAt":"2026-12-25T09:11:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"用你 Mac 的 Chrome 打开 jal.example？","bodyPreview":"这个网站不让云端浏览器进。","askedBecause":{"kind":"no_rule_allows"},
+                  "origin":{"threadId":"thread-device-0000000000000000000000000000000a","threadTitle":"周五去大阪"},
+                  "macChrome":{"state":"connected","site":"jal.example","url":"https://www.jal.example/flights"},
+                  "card":{"rows":[{"label":"要做","value":"查 12 月 29 日东京到大阪的航班"},
+                                  {"label":"会用到","value":"你家的网络，你在这个网站的登录"},
+                                  {"label":"会留下","value":"Chrome 的历史记录"}],
+                          "warnings":[],"fields":[],"confirm":"只这一次","decline":"不用"}},
+       "intent":{"capabilityRef":"owner.browser.public","operation":"sign_in","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-mac-chrome",
+                 "intentId":"owner-scope:mac-chrome","actionKind":"READ","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
+    ]
+    """)
+
+    static let macChromeAway: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_mac_away","revision":1,"status":"pending","semanticSnapshotHash":"apr_demo_mac_away","finalRisk":"medium",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-24T09:11:00.000Z","expiresAt":"9999-12-31T23:59:59.999Z","decidedAt":null,
+       "display":{"displayTitle":"这个网站要用你的 Mac，但它现在没连着","bodyPreview":"jal.example 不让云端浏览器进。","askedBecause":{"kind":"no_rule_allows"},
+                  "origin":{"threadId":"thread-device-0000000000000000000000000000000a","threadTitle":"周五去大阪"},
+                  "macChrome":{"state":"away","site":"jal.example","url":"https://www.jal.example/flights"},
+                  "card":{"rows":[{"label":"要做","value":"查 12 月 29 日东京到大阪的航班"}],
+                          "warnings":[],"fields":[],"confirm":"Mac 连上后接着办","decline":"不用"}},
+       "intent":{"capabilityRef":"owner.browser.public","operation":"mac_away","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:own:demo-mac-chrome",
+                 "intentId":"always-ask:mac-chrome-away","actionKind":"READ","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]}}
+    ]
+    """)
 
     static let handled: [PendingApproval] = decode("""
     [

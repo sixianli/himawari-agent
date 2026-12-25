@@ -3,8 +3,10 @@ import type {
   OwedAsk,
   OwedAskResult,
   OwedChangeRecord,
+  OwedKeepResult,
   OwedRequest,
   OwedReviewRecord,
+  OwedSettleResult,
   OwedStatus,
   OwedStorePort,
   OwedThing,
@@ -67,6 +69,8 @@ export class SqliteOwedOperations {
         return this.syncAbilities(payload as Input<"syncAbilities">);
       case "owed.record":
         return this.record(payload as Input<"record">);
+      case "owed.keep":
+        return this.keep(payload as Input<"keep">);
       case "owed.change":
         return this.change(payload as Input<"change">);
       case "owed.undo":
@@ -91,10 +95,12 @@ export class SqliteOwedOperations {
         return this.chose(payload as Input<"chose">);
       case "owed.markSeen":
         return this.markSeen(payload as Input<"markSeen">);
+      case "owed.spokeBeforeKeeping":
+        return this.spokeBeforeKeeping(payload as Input<"spokeBeforeKeeping">);
       case "owed.readReview":
         return this.readReview(payload as Input<"readReview">);
-      case "owed.noteReviewed":
-        return this.noteReviewed(payload as Input<"noteReviewed">);
+      case "owed.settleReview":
+        return this.settleReview(payload as Input<"settleReview">);
       default:
         return this.fail("PORT_INVALID_OPERATION", `Unknown owed operation ${operation}`);
     }
@@ -270,6 +276,49 @@ export class SqliteOwedOperations {
       );
       for (const messageId of messageIds)
         request.run(id, messageId, input.changeKey, input.runId, now);
+      return { outcome: "written", thing: this.required(ownerId, agentId, id) };
+    })();
+  }
+
+  private keep(input: Input<"keep">): OwedKeepResult {
+    this.assertDiskHeadroom();
+    const now = this.time(input.now);
+    const { ownerId, agentId, id, changeKey, approvalId } = input;
+    return this.database.transaction((): OwedKeepResult => {
+      const current = this.fetch(ownerId, agentId, id);
+      if (current) return { outcome: "written", thing: current };
+      const approval = this.database
+        .prepare(
+          `SELECT run_id AS runId FROM approval_requests
+           WHERE id = ? AND owner_id = ? AND agent_id = ? AND status = 'approved'`,
+        )
+        .get(approvalId, ownerId, agentId) as { runId: string } | undefined;
+      if (!approval) return { outcome: "not_agreed" };
+      this.database
+        .prepare(
+          `INSERT INTO owed_things (id, owner_id, agent_id, status, seen_seq, revision,
+             created_at, updated_at) VALUES (?, ?, ?, 'owed', ?, 1, ?, ?)`,
+        )
+        .run(id, ownerId, agentId, this.latestSeq(ownerId, agentId), now, now);
+      this.append({
+        owedId: id,
+        revision: 1,
+        changeKey,
+        runId: approval.runId,
+        status: "owed",
+        contentRef: input.contentRef,
+        ownerMessageId: null,
+        now,
+      });
+      this.database
+        .prepare(
+          `INSERT INTO owed_requests (owed_id, message_id, change_key, run_id, recorded_at)
+           SELECT ?, id, ?, run_id, ? FROM thread_messages
+           WHERE run_id = ? AND owner_id = ? AND agent_id = ? AND role = 'owner' AND internal = 0
+             AND message_status = 'committed'
+             AND thread_id NOT IN (SELECT thread_id FROM subthreads)`,
+        )
+        .run(id, changeKey, now, approval.runId, ownerId, agentId);
       return { outcome: "written", thing: this.required(ownerId, agentId, id) };
     })();
   }
@@ -559,25 +608,59 @@ export class SqliteOwedOperations {
       .run(input.seq, input.ownerId, input.agentId, input.seq, ...ids);
   }
 
+  private spokeBeforeKeeping(input: Input<"spokeBeforeKeeping">): boolean {
+    return (
+      this.database
+        .prepare(
+          `SELECT 1 FROM thread_messages WHERE owner_id = @ownerId AND agent_id = @agentId
+             AND role = 'owner' AND internal = 0 AND message_status = 'committed'
+             AND committed_at < (SELECT MIN(first_seen_at) FROM abilities
+               WHERE owner_id = @ownerId AND agent_id = @agentId)
+             AND thread_id NOT IN (SELECT thread_id FROM subthreads)
+           LIMIT 1`,
+        )
+        .get({ ownerId: input.ownerId, agentId: input.agentId }) !== undefined
+    );
+  }
+
   private readReview(input: Input<"readReview">): OwedReviewRecord | undefined {
     return this.database
       .prepare(
         `SELECT reviewed_seq AS reviewedSeq, first_reviewed_at AS firstReviewedAt,
-           last_reviewed_at AS lastReviewedAt FROM owed_reviews
-         WHERE owner_id = ? AND agent_id = ?`,
+           last_reviewed_at AS lastReviewedAt, settled_by_run AS settledByRun FROM owed_reviews
+         WHERE owner_id = ? AND agent_id = ? AND settled_by_run IS NOT NULL`,
       )
       .get(input.ownerId, input.agentId) as OwedReviewRecord | undefined;
   }
 
-  private noteReviewed(input: Input<"noteReviewed">): void {
-    const now = this.time(input.now);
-    this.database
-      .prepare(
-        `INSERT INTO owed_reviews (owner_id, agent_id, reviewed_seq, first_reviewed_at,
-           last_reviewed_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (owner_id, agent_id) DO UPDATE SET reviewed_seq = excluded.reviewed_seq,
-           last_reviewed_at = excluded.last_reviewed_at`,
-      )
-      .run(input.ownerId, input.agentId, input.seq, now, now);
+  private settleReview(input: Input<"settleReview">): OwedSettleResult {
+    const reviewedAt = this.time(input.reviewedAt);
+    const recorded = this.ids(input.recorded);
+    return this.database.transaction((): OwedSettleResult => {
+      const written = this.database
+        .prepare(
+          `SELECT DISTINCT c.owed_id AS id FROM owed_changes c
+             JOIN owed_things t ON t.id = c.owed_id
+           WHERE t.owner_id = ? AND t.agent_id = ? AND c.run_id = ?`,
+        )
+        .all(input.ownerId, input.agentId, input.runId) as { id: string }[];
+      const known = new Set(written.map(({ id }) => id));
+      if (recorded.some((id) => !known.has(id))) return "not_recorded";
+      this.database
+        .prepare(
+          `INSERT INTO owed_reviews (owner_id, agent_id, reviewed_seq, first_reviewed_at,
+             last_reviewed_at, settled_by_run) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT (owner_id, agent_id) DO UPDATE SET
+             reviewed_seq = CASE WHEN settled_by_run IS NULL THEN excluded.reviewed_seq
+               ELSE MAX(reviewed_seq, excluded.reviewed_seq) END,
+             first_reviewed_at = CASE WHEN settled_by_run IS NULL THEN excluded.first_reviewed_at
+               ELSE first_reviewed_at END,
+             last_reviewed_at = CASE WHEN settled_by_run IS NULL THEN excluded.last_reviewed_at
+               ELSE MAX(last_reviewed_at, excluded.last_reviewed_at) END,
+             settled_by_run = excluded.settled_by_run`,
+        )
+        .run(input.ownerId, input.agentId, input.seq, reviewedAt, reviewedAt, input.runId);
+      return "settled";
+    })();
   }
 }

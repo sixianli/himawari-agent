@@ -104,7 +104,7 @@ case "$*" in
   *collect-installer-dependencies.mjs*)
     echo $$ > "$root/collect.started"
     [[ ! -e "$root/break-collect" ]] || exit 1
-    [[ ! -e "$root/slow-collect" ]] || sleep 30
+    [[ ! -e "$root/slow-collect" ]] || { trap 'kill "$!"; sleep 1; exit 143' TERM; sleep 30 & wait "$!"; }
     while [[ "$#" -gt 0 ]]; do [[ "$1" == --output ]] && output="$2"; shift; done
     mkdir -p "$output"
     for name in node-modules.tar.gz node-modules.json npm-ls.json; do echo "$name" > "$output/$name"; done

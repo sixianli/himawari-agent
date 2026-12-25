@@ -48,6 +48,29 @@ import Testing
         #expect(try approval().display?.card == nil)
     }
 
+    @Test func aMacCardSaysWhetherTheMacIsThereAndOnlyOpensWebPages() throws {
+        func display(_ state: String, _ url: String) throws -> PendingApproval.MacChrome {
+            let json = #"{"displayTitle":"t","askedBecause":{"kind":"no_rule_allows"},"macChrome":{"state":"\#(state)","site":"jal.example","url":"\#(url)"}}"#
+            return try #require(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(json.utf8)).macChrome)
+        }
+        #expect(try display("away", "https://jal.example/a?b=1").isAway)
+        #expect(try display("away", "https://jal.example/a?b=1").page?.absoluteString == "https://jal.example/a?b=1")
+        #expect(try !display("connected", "https://jal.example/").isAway)
+        #expect(try display("away", "javascript:alert(1)").page == nil)
+        #expect(try display("away", "tel:110").page == nil)
+        #expect(try approval().display?.macChrome == nil)
+    }
+
+    @Test func openingTheSiteYourselfIsItsOwnAnswerWithNoScopeAndNoFaceSignature() async throws {
+        let exchange = RecordingExchange([ok])
+        let reply = try await api(exchange).respond(to: approval(), answer: .ownerOpens, allowFor: .always, confirm: try SoftwareKeySigner(), reason: "r")
+        #expect(reply == .recorded(status: "owner_opens"))
+        #expect(exchange.requests.count == 1)
+        let payload = try #require(try body(exchange.requests[0])["payload"] as? [String: Any])
+        #expect(payload["decision"] as? String == "owner_opens")
+        #expect(exchange.requests[0].value(forHTTPHeaderField: "Signature-Input")?.contains("confirm=(") != true)
+    }
+
     @Test func anOwnerScopeActionOffersEveryChoice() throws {
         #expect(try approval().allowanceChoices(days: 7) == [.once, .thisTask, .days, .always])
         #expect(try approval().allowanceLimit == nil)
@@ -79,9 +102,49 @@ import Testing
         }
     }
 
+    func payment() throws -> PendingApproval {
+        let json = """
+        {"approvalRequestId":"apr_pay","revision":1,"status":"pending","semanticSnapshotHash":"h","finalRisk":"critical",
+         "recentAuthenticationRequired":true,"requestedAt":"2026-12-23T06:38:00.000Z","expiresAt":"2026-12-24T06:38:00.000Z","decidedAt":null,
+         "display":{"displayTitle":"付给 豆の店 ¥3,480？","askedBecause":{"kind":"no_rule_allows"},
+                    "purchase":{"site":"mame.example","page":"https://mame.example/checkout/confirm","shop":"豆の店",
+                                "items":[{"what":"中焙咖啡豆 200 g，2 包","quote":"中煎り 200g × 2"}],"total":"¥3,480","paidWith":"Visa 末尾 4242"}},
+         "intent":{"capabilityRef":"browser","operation":"pay","threadId":"thr_1","runId":"run_1","actionKind":"PURCHASE_OR_FUNDS"}}
+        """
+        return try JSONDecoder().decode(PendingApproval.self, from: Data(json.utf8))
+    }
+
+    @Test func payingSignsTheShopTheItemsAndTheTotalShownOnTheCard() async throws {
+        let exchange = RecordingExchange([challengeReply, ok])
+        let reply = try await api(exchange).respond(to: payment(), answer: .approved, confirm: try SoftwareKeySigner(), reason: "r")
+        #expect(reply == .recorded(status: "approved"))
+        let request = try #require(exchange.requests.last)
+        #expect(request.value(forHTTPHeaderField: "Signature-Input")?.contains("confirm=(") == true)
+        #expect(request.value(forHTTPHeaderField: "Content-Digest") != nil)
+        let sent = try #require(try body(request)["payload"] as? [String: Any])
+        let purchase = try #require(sent["purchase"] as? [String: Any])
+        #expect(purchase["site"] as? String == "mame.example")
+        #expect(purchase["page"] as? String == "https://mame.example/checkout/confirm")
+        #expect(purchase["shop"] as? String == "豆の店")
+        #expect(purchase["total"] as? String == "¥3,480")
+        #expect(purchase["paidWith"] as? String == "Visa 末尾 4242")
+        #expect(purchase["items"] as? [[String: String]] == [["what": "中焙咖啡豆 200 g，2 包", "quote": "中煎り 200g × 2"]])
+    }
+
+    @Test func aPaymentCanOnlyBeAllowedOnce() throws {
+        #expect(try payment().allowanceChoices(days: 7) == [.once])
+    }
+
+    @Test func anythingElseSendsNoPurchase() async throws {
+        let exchange = RecordingExchange([ok])
+        _ = try await api(exchange).respond(to: approval(), answer: .approved, confirm: try SoftwareKeySigner(), reason: "r")
+        let sent = try #require(try body(exchange.requests[0])["payload"] as? [String: Any])
+        #expect(sent["purchase"] == nil)
+    }
+
     @Test func approvingForTheOwnersDaysRecordsTheScopeAfterTheApproval() async throws {
         let exchange = RecordingExchange([challengeReply, ok, challengeReply, ok])
-        let reply = try await api(exchange).respond(to: approval(), approved: true, allowFor: .days, days: 14, confirm: try SoftwareKeySigner(), reason: "r")
+        let reply = try await api(exchange).respond(to: approval(), answer: .approved, allowFor: .days, days: 14, confirm: try SoftwareKeySigner(), reason: "r")
         #expect(reply == .recorded(status: "approved"))
         let gateway = exchange.requests.filter { $0.url?.path == "/api/device/v1/gateway" }
         #expect(try gateway.map { try body($0)["type"] as? String } == ["approval.respond", "approval.allowance.set"])
@@ -95,14 +158,14 @@ import Testing
 
     @Test func pickingDaysWithoutAKnownCountSendsNoScope() async throws {
         let exchange = RecordingExchange([ok])
-        let reply = try await api(exchange).respond(to: approval(), approved: true, allowFor: .days, days: nil, confirm: try SoftwareKeySigner(), reason: "r")
+        let reply = try await api(exchange).respond(to: approval(), answer: .approved, allowFor: .days, days: nil, confirm: try SoftwareKeySigner(), reason: "r")
         #expect(reply == .recorded(status: "approved"))
         #expect(exchange.requests.count == 1)
     }
 
     @Test func allowingForThisTaskSendsNullDays() async throws {
         let exchange = RecordingExchange([challengeReply, ok, challengeReply, ok])
-        _ = try await api(exchange).respond(to: approval(), approved: true, allowFor: .thisTask, confirm: try SoftwareKeySigner(), reason: "r")
+        _ = try await api(exchange).respond(to: approval(), answer: .approved, allowFor: .thisTask, confirm: try SoftwareKeySigner(), reason: "r")
         let payload = try #require(try body(exchange.requests[3])["payload"] as? [String: Any])
         #expect(payload["allowFor"] as? String == "this_task")
         #expect(payload["days"] is NSNull)
@@ -110,7 +173,7 @@ import Testing
 
     @Test func onlyThisTimeSendsNoScope() async throws {
         let exchange = RecordingExchange([ok])
-        let reply = try await api(exchange).respond(to: approval(), approved: true, allowFor: .once, confirm: try SoftwareKeySigner(), reason: "r")
+        let reply = try await api(exchange).respond(to: approval(), answer: .approved, allowFor: .once, confirm: try SoftwareKeySigner(), reason: "r")
         #expect(reply == .recorded(status: "approved"))
         #expect(exchange.requests.count == 1)
         #expect(exchange.requests[0].value(forHTTPHeaderField: "Signature-Input")?.contains("confirm=(") != true)
@@ -118,16 +181,16 @@ import Testing
 
     @Test func decliningOrAnOnceOnlyCardSendsNoScopeWhateverWasPicked() async throws {
         let declined = RecordingExchange([ok])
-        _ = try await api(declined).respond(to: approval(), approved: false, allowFor: .always, confirm: try SoftwareKeySigner(), reason: "r")
+        _ = try await api(declined).respond(to: approval(), answer: .denied, allowFor: .always, confirm: try SoftwareKeySigner(), reason: "r")
         #expect(declined.requests.count == 1)
         let spending = RecordingExchange([ok])
-        _ = try await api(spending).respond(to: approval(intent: #""intentId":"owner-scope:a","estimatedCostMicros":1"#), approved: true, allowFor: .always, confirm: try SoftwareKeySigner(), reason: "r")
+        _ = try await api(spending).respond(to: approval(intent: #""intentId":"owner-scope:a","estimatedCostMicros":1"#), answer: .approved, allowFor: .always, confirm: try SoftwareKeySigner(), reason: "r")
         #expect(spending.requests.count == 1)
     }
 
     @Test func aFailedScopeStillCountsTheApproval() async throws {
         let exchange = RecordingExchange([challengeReply, ok, challengeReply, HTTPExchangeResponse(status: 400, body: Data(#"{"error":{"code":"ALLOWANCE_ACTION_ASKS_EVERY_TIME"}}"#.utf8))])
-        let reply = try await api(exchange).respond(to: approval(), approved: true, allowFor: .always, confirm: try SoftwareKeySigner(), reason: "r")
+        let reply = try await api(exchange).respond(to: approval(), answer: .approved, allowFor: .always, confirm: try SoftwareKeySigner(), reason: "r")
         #expect(reply == .allowanceNotSaved)
     }
 

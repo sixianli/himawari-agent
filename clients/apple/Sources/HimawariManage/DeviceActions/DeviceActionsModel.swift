@@ -32,12 +32,13 @@ public final class DeviceActionsModel {
     public internal(set) var allowanceDays: Int?
     public internal(set) var busy: Set<String> = []
     public internal(set) var problem: String?
+    public private(set) var agreedLogins = VaultAgreedLogins()
     public private(set) var notices: [String: ApprovalNotice] = [:]
     private var pendingRead = ReadPhase.loading
     private var handledRead = ReadPhase.loading
     public let waiting: WaitingStore
 
-    typealias Send = @MainActor (_ approval: PendingApproval, _ approved: Bool, _ allowFor: ApprovalAllowFor, _ days: Int?) async throws -> ApprovalResponse
+    typealias Send = @MainActor (_ approval: PendingApproval, _ answer: ApprovalAnswer, _ allowFor: ApprovalAllowFor, _ days: Int?) async throws -> ApprovalResponse
 
     @ObservationIgnored private let api: DeviceAPI?
     @ObservationIgnored private let send: Send?
@@ -56,8 +57,8 @@ public final class DeviceActionsModel {
         self.executor = executor
         self.confirm = confirm
         self.store = store
-        send = { approval, approved, allowFor, days in
-            try await api.respond(to: approval, approved: approved, allowFor: allowFor, days: days, confirm: confirm, reason: approval.title)
+        send = { approval, answer, allowFor, days in
+            try await api.respond(to: approval, answer: answer, allowFor: allowFor, days: days, confirm: confirm, reason: approval.title)
         }
         waiting = WaitingStore(gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirm)))
         runner = DeviceActionRunner(executor: executor) { [weak self] in await self?.refresh() }
@@ -197,19 +198,30 @@ public final class DeviceActionsModel {
 
     @discardableResult
     public func respond(_ approval: PendingApproval, approved: Bool, allowFor: ApprovalAllowFor = .once) async -> Bool {
+        await respond(approval, answer: approved ? .approved : .denied, allowFor: allowFor)
+    }
+
+    @discardableResult
+    public func ownerOpens(_ approval: PendingApproval) async -> Bool {
+        await respond(approval, answer: .ownerOpens, allowFor: .once)
+    }
+
+    private func respond(_ approval: PendingApproval, answer: ApprovalAnswer, allowFor: ApprovalAllowFor) async -> Bool {
+        let approved = answer == .approved
         guard let send, !busy.contains(approval.id) else { return false }
         busy.insert(approval.id)
         problem = nil
         notices = notices.filter { id, _ in id != approval.id && pending.contains { $0.id == id } }
         let notice: String?
         do {
-            let reply = try await send(approval, approved, allowFor, allowanceDays)
+            let reply = try await send(approval, answer, allowFor, allowanceDays)
             if approved && approval.recentAuthenticationRequired { Haptics.shared.report(.faceIDSucceeded) }
             switch reply {
             case .recorded: notice = nil
             case .changed: notice = DeviceActionsText.changed
             case .allowanceNotSaved: notice = DeviceActionsText.allowanceNotSaved
             }
+            if approved && reply != .changed { agreedLogins.add(approval, now: Date()) }
             remove(approval, answered: reply != .changed)
         } catch {
             if approved && approval.recentAuthenticationRequired { Haptics.shared.report(.faceIDFailed) }
@@ -231,10 +243,21 @@ public final class DeviceActionsModel {
         if settled { waiting.oneFewer() }
     }
 
-    public func handBack(runId: String) async {
+    func takeAgreedLogin(_ waiting: [VaultPendingRequest]) -> VaultPendingRequest? {
+        agreedLogins.take(waiting, now: Date())
+    }
+
+    public func handBack(_ opening: BrowserLiveOpening) async {
         await refresh()
-        guard let approval = pending.first(where: { $0.intent.runId == runId && $0.display?.handOver != nil }) else { return }
+        guard let approval = Self.handOver(for: opening, in: pending) else { return }
         await respond(approval, approved: true)
+    }
+
+    static func handOver(for opening: BrowserLiveOpening, in pending: [PendingApproval]) -> PendingApproval? {
+        let left = pending.filter { $0.display?.handOver != nil }
+        if let card = opening.card { return left.first { $0.id == card } }
+        guard let runId = opening.runId else { return nil }
+        return left.filter { $0.intent.runId == runId }.max { $0.requestedAt < $1.requestedAt }
     }
 
     public func signIn(_ approval: PendingApproval, values: [BrowserSignInField: String]) async -> BrowserSignInOutcome? {

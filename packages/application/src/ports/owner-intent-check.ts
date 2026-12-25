@@ -18,6 +18,7 @@ export interface OwnerIntentCheckRequest {
     readonly operation: string;
     readonly parameters: unknown;
     readonly outsideEffectUnknown?: true;
+    readonly usesSignIn?: true;
   };
 }
 

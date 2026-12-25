@@ -41,8 +41,8 @@ struct HerDestination: View {
                 rulesShownElsewhere: workspace.rulesShownInNotifications,
                 talk: doors.talk
             )
-        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion:
-            SkillPages(store: workspace.skills, page: page, talk: doors.talk) { path.leave(page) }
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork, .skillImport, .skillImportSkill, .skillImportFile, .skillPackage:
+            SkillPages(store: workspace.skills, page: page, talk: doors.talk, open: { path.append($0) }) { path.leave(page) }
         case .notifications:
             NotificationsPage(store: workspace.quietHours) { path.leave(page) }
         case .chatApp(let name):
@@ -65,7 +65,9 @@ struct HerDestination: View {
         case .app(let name):
             AppConnectionPage(store: workspace.connections, name: name) { path.leave(page) }
         case .addApp:
-            AddAppConnectionPage(store: workspace.connections, added: { path.replace(page, with: .app($0.name)) }) { path.leave(page) }
+            addApp()
+        case .addSkillApp(let name, let url):
+            addApp(NewAppConnection(serverUrl: url, title: name))
         case .devices:
             HerDevicesPage(store: workspace.settings, passkeys: workspace.passkeys, unsentMessages: doors.unsentMessages, removedThisDevice: doors.removedThisDevice, highlighted: doors.opening?.highlightedDevice)
         case .device(let id):
@@ -90,6 +92,10 @@ struct HerDestination: View {
             MailboxLetterPage(store: workspace.mailbox, mailId: id)
         case .mailboxOwners:
             MailboxOwnersPage(store: workspace.mailbox)
+        case .mailboxAccounts:
+            MailboxAccountsPage(store: workspace.mailbox)
+        case .mailboxAccount(let address):
+            MailboxAccountPage(store: workspace.mailbox, address: address)
         case .doneActions:
             DoneActionsPage(store: workspace.doneActions, files: workspace.files)
         case .doneAction(let id):
@@ -171,6 +177,10 @@ struct HerDestination: View {
                 pop: { path.leave(page) },
                 backToList: { if path.last == page { path.removeAll { if case .vault(let r) = $0 { r != .list } else { false } } } }))
         }
+    }
+
+    private func addApp(_ starting: NewAppConnection = NewAppConnection()) -> some View {
+        AddAppConnectionPage(store: workspace.connections, starting: starting, added: { path.replace(page, with: .app($0.name)) }) { path.leave(page) }
     }
 
     private func finishImport() {

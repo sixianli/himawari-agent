@@ -121,7 +121,7 @@ public struct HerSectionView: View {
         case .memory:
             MacMemoryPage(store: workspace.memory, rulesShownElsewhere: workspace.rulesShownInNotifications, opening: doors.opening?.memoryOpening, talk: doors.talk)
         case .skills:
-            MacSkillsPage(store: workspace.skills, opening: doors.opening, talk: doors.talk)
+            MacSkillsPage(store: workspace.skills, connections: workspace.connections, opening: doors.opening, talk: doors.talk)
         case .files:
             MacFilesPage(store: workspace.files)
         case .tasks:

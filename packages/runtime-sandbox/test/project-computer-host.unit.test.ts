@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, request } from "node:http";
-import { type AddressInfo, createServer as createPlainServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +11,7 @@ import {
   PROJECT_LINE_HEADER,
   PROJECT_RELAY_HOST,
 } from "../src/user-computer/project-line.ts";
+import { ownPort } from "./own-port.ts";
 
 const MIB = 1024 * 1024;
 const LINE = { ownerId: "owner-1", project: "shop", line: "one" };
@@ -25,14 +25,6 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-async function freePort() {
-  const server = createPlainServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
-
 async function program(file: string, script: string) {
   await writeFile(file, `#!/bin/sh\n${script}\n`);
   await chmod(file, 0o755);
@@ -44,7 +36,7 @@ async function restartedHost(extra: Readonly<Record<string, string>> = {}) {
   const state = await mkdtemp(path.join(tmpdir(), "project-host-"));
   cleanups.push(() => rm(state, { recursive: true, force: true }));
   const key = projectLineKey(computerOwnerKey(LINE.ownerId), LINE.project, LINE.line);
-  const proxyPort = await freePort();
+  const proxyPort = await ownPort();
   const relaySocket = path.join(state, "models.sock");
   const socketPath = path.join(state, "socket", "computers.sock");
   const image = { reference: null, digest: `sha256:${"b".repeat(64)}` };
@@ -86,6 +78,7 @@ async function restartedHost(extra: Readonly<Record<string, string>> = {}) {
       admission: { startBytes: MIB, reserveBytes: MIB, waitMs: 100, pollMs: 50 },
       idle: {
         stopAfterMs: 900_000,
+        browserStopAfterMs: 259_200_000,
         checkIntervalMs: 60_000,
         staleAfterMs: 2_592_000_000,
         draftAbandonAfterMs: 86_400_000,
@@ -189,6 +182,20 @@ describe("[ADR-0366] 电脑管理重新启动以后的项目电脑", { timeout: 
         project: { project: NEVER_OPENED.project, line: NEVER_OPENED.line },
       }),
     ).rejects.toMatchObject({ code: "COMPUTER_WAITING_FOR_DISK" });
+  });
+
+  it("[ADR-0376] 隔着接口限定网站、读连过哪些网站；反向：想放开成更多网站不行", async () => {
+    const { computers } = await restartedHost();
+    expect(await computers.readProjectTraffic(LINE)).toEqual({
+      sites: [],
+      blocked: [],
+      more: false,
+    });
+    const sites = ["data.example.com:443"];
+    expect(await computers.limitProjectLine({ ...LINE, sites })).toEqual({ sites });
+    await expect(
+      computers.limitProjectLine({ ...LINE, sites: [...sites, "evil.example:443"] }),
+    ).rejects.toMatchObject({ code: "COMPUTER_REQUEST_INVALID" });
   });
 
   it("[I-261225-8szz] 留作起点时，复制磁盘比等内存的时限久也照样复制完；复制被停掉时说清原因，不留半份", async () => {

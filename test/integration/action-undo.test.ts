@@ -206,7 +206,7 @@ async function setup() {
     toolActions: registry,
     clock,
   });
-  await tools.listAuthorized(RUN_ID, []);
+  await tools.listAuthorized(RUN_ID);
   const ledger = repository.actionLedger();
   const recordedOutput = (runId: string, toolCallId: string) =>
     recordedToolOutput({
@@ -311,6 +311,7 @@ async function setup() {
     rules: repository.ownerRules(),
     ruleWriter,
     advance,
+    clock,
     close: async () => {
       await repository.close();
       await rm(resource.stateRoot, { recursive: true, force: true });
@@ -637,6 +638,94 @@ function actionsRead(threadId: string | null = null) {
   } as never;
 }
 
+it("[ADR-0398] the payments list holds what was paid and what may have been paid, and nothing else", async () => {
+  const s = await setup();
+  try {
+    const { entry } = await s.run("memory.save", "call:payments-other", {
+      text: "周日要买玩具",
+      quote: "我下个月搬到东京",
+      source: "owner_said",
+    });
+    const pay = async (name: string, state?: "done" | "unknown" | "not_done") => {
+      const step = `browser:payment:${name}`;
+      await s.ledger.record({
+        ...scope,
+        id: `action:${name}`,
+        runId: entry.runId,
+        toolCallId: `call:${name}`,
+        step,
+        threadId: entry.threadId,
+        tool: "browser",
+        capabilityRef: "browser",
+        detail: entry.detail,
+        title: `付给 豆の店 ${name}`,
+        preview: null,
+        undo: "none",
+        createdAt: s.clock.now(),
+        state: "started",
+        basis: "approved",
+        basisRef: null,
+        holdUntil: null,
+      });
+      s.advance(1_000);
+      if (state)
+        await s.ledger.settle({
+          ...scope,
+          runId: entry.runId,
+          toolCallId: `call:${name}`,
+          step,
+          state,
+          errorCode: state === "done" ? null : "BROWSER_PAYMENT_UNCONFIRMED",
+          at: s.clock.now(),
+        });
+    };
+    await pay("first", "done");
+    await pay("refused", "not_done");
+    await pay("silent", "unknown");
+    await pay("underway");
+    const read = async (payload: { readonly only?: "payments" }) => {
+      const query = {
+        ...(actionsRead(null) as object),
+        payload: { threadId: null, before: null, ...payload },
+      };
+      expect(() => gatewayV2MessageSchema.parse(query)).not.toThrow();
+      const { payload: found } = (await s.control.query(query as never)) as unknown as {
+        payload: {
+          entries: {
+            title: string | null;
+            state: string;
+            thing: { text: { zh: string } } | null;
+          }[];
+        };
+      };
+      return found.entries;
+    };
+    const titles = async (payload: { readonly only?: "payments" }) =>
+      (await read(payload)).map(({ title }) => title);
+    expect(await titles({ only: "payments" })).toEqual(["付给 豆の店 silent", "付给 豆の店 first"]);
+    expect(await titles({})).toContain(entry.title);
+    await s.ledger.confirm({
+      ...scope,
+      runId: entry.runId,
+      toolCallId: "call:silent",
+      step: "browser:payment:silent",
+      state: "done",
+      title: "付好了：豆の店 ¥3,480",
+      preview: "订单号：M-20261201\n取消：发货前能取消",
+      at: s.clock.now(),
+    });
+    const [confirmed] = await read({ only: "payments" });
+    expect(confirmed?.state).toBe("done");
+    expect(confirmed?.thing?.text.zh.split("\n")).toEqual([
+      "付好了：豆の店 ¥3,480",
+      "订单号：M-20261201",
+      "取消：发货前能取消",
+    ]);
+  } finally {
+    await s.close();
+  }
+});
+
 async function entriesOf(s: Awaited<ReturnType<typeof setup>>, threadId: string | null = null) {
   const snapshot = (await s.control.query(actionsRead(threadId))) as unknown as {
     payload: {
@@ -944,7 +1033,7 @@ it("[I-261222-b3b8] an undo that broke off can be tapped again, and one that wen
 it("[ADR-0356] the why a tool call carries is kept out of the tool's own arguments and is offered only on tools that land in the list of what Himawari did", async () => {
   const s = await setup();
   try {
-    const offered = await s.tools.listAuthorized(RUN_ID, []);
+    const offered = await s.tools.listAuthorized(RUN_ID);
     const parameters = (name: string) =>
       (offered.find((tool) => tool.name === name) as { parameters?: { properties?: object } })
         ?.parameters?.properties ?? {};
