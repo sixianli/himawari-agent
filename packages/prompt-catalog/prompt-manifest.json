@@ -3070,7 +3070,7 @@
     "reason": "一件长活不管多久，只要前后相连，主对话自己做到底，不再交给从空白开始的子线程"
   },
   "tools.owed-record": {
-    "sha256": "35db4b780322958981e2ae695cd86c0033dd6043f033ed5fd7e942d48c456307",
+    "sha256": "3f72dc33b9cae5136487e208fc5ffbad022c1ddb8c4f64ebb2920d23b666df7e",
     "changedIn": "I-261225-f0qx",
     "reason": "记欠着的事之前先看此刻真有的本事，只认系统里真记着的"
   },
