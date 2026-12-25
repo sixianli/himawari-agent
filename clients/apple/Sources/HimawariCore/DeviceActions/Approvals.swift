@@ -53,11 +53,22 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public let fields: [Row]
         public let confirm: String
         public let decline: String
+        public var newLogin: NewLogin? = nil
 
         public struct Row: Codable, Sendable, Equatable {
             public let label: String
             public let value: String
+
+            public var link: URL? {
+                guard value.hasPrefix("https://"), let url = URL(string: value), url.host()?.isEmpty == false else { return nil }
+                return url
+            }
         }
+    }
+
+    public struct NewLogin: Codable, Sendable, Equatable {
+        public let name: String
+        public let username: String
     }
 
     public struct Intent: Codable, Sendable, Equatable {

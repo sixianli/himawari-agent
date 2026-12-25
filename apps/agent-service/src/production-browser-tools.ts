@@ -13,7 +13,6 @@ import {
   type OwnerTimeZoneReader,
   PORT_ERROR_CODES,
   type ProductConfiguration,
-  type ReleasedVaultSecrets,
   type RuntimeToolDescriptor,
   type RuntimeToolInvocation,
   type ToolPlace,
@@ -23,8 +22,10 @@ import {
   type VaultTotpCode,
   vaultOrigin,
 } from "@himawari-agent/application";
+import { registrableSite } from "@himawari-agent/platform-node";
 import {
   TOOL_BROWSER,
+  TOOL_BROWSER_ACCOUNT,
   TOOL_BROWSER_ACTION,
   TOOL_BROWSER_CARD,
   TOOL_BROWSER_ENTRIES,
@@ -32,12 +33,15 @@ import {
   TOOL_BROWSER_FILE,
   TOOL_BROWSER_ITEM,
   TOOL_BROWSER_KEY,
+  TOOL_BROWSER_MAIL,
+  TOOL_BROWSER_NUMBER,
   TOOL_BROWSER_OFFSET,
   TOOL_BROWSER_PURPOSE,
   TOOL_BROWSER_REASON,
   TOOL_BROWSER_REF,
   TOOL_BROWSER_SHOW,
   TOOL_BROWSER_SUBMIT,
+  TOOL_BROWSER_TERMS,
   TOOL_BROWSER_TEXT,
   TOOL_BROWSER_URL,
   TOOL_BROWSER_WHERE,
@@ -55,9 +59,11 @@ import {
   TOOL_RESULT_BROWSER_MAC_CHROME_OUTDATED,
   TOOL_RESULT_BROWSER_MAC_SIGN_IN,
   TOOL_RESULT_BROWSER_MAC_STOPPED,
+  TOOL_RESULT_BROWSER_MAIL_REFUSED,
   TOOL_RESULT_BROWSER_NO_PAGE,
   TOOL_RESULT_BROWSER_NOT_ON_PHONE,
   TOOL_RESULT_BROWSER_ON_PHONE,
+  TOOL_RESULT_BROWSER_OWN_ACCOUNT_WANTED,
   TOOL_RESULT_BROWSER_OWN_NETWORK,
   TOOL_RESULT_BROWSER_OWNER_CAME,
   TOOL_RESULT_BROWSER_PAGE_REOPENED,
@@ -66,6 +72,8 @@ import {
   TOOL_RESULT_BROWSER_REFUSED,
   TOOL_RESULT_BROWSER_REFUSED_LATELY,
   TOOL_RESULT_BROWSER_SCREENSHOT_TEXT_ONLY,
+  TOOL_RESULT_BROWSER_SECRET_ON_PAGE,
+  TOOL_RESULT_BROWSER_SIGN_UP_SENT,
   TOOL_RESULT_BROWSER_SITE_NOT_ALLOWED,
   TOOL_RESULT_BROWSER_SITE_NOT_OPENED,
   TOOL_RESULT_BROWSER_STEP_FAILED,
@@ -86,6 +94,14 @@ import {
   type UserComputerLiveChannel,
   type UserComputerLiveOpening,
 } from "@himawari-agent/runtime-sandbox/computers";
+import {
+  type BrowserOwnMailbox,
+  type SignUpFields,
+  type SignUpPasswordField,
+  signUpCard,
+  signUpFieldsOf,
+  signUpPurpose,
+} from "./browser-sign-up.js";
 import {
   type BrowserEntry,
   type BrowserField,
@@ -151,6 +167,9 @@ const MODEL_ACTIONS = [
   "screenshot",
   "sign_in",
   "ask_code",
+  "sign_up",
+  "mail_code",
+  "mail_link",
   "hand_over",
 ] as const;
 type ModelAction = (typeof MODEL_ACTIONS)[number];
@@ -158,9 +177,10 @@ const OFFLINE_ACTIONS: readonly ModelAction[] = ["read", "screenshot"];
 const LOOKING_ACTIONS: readonly ModelAction[] = ["open", "read", "screenshot", "back"];
 const IGNORED_ARGUMENTS: readonly string[] = ["browser", "hosts"];
 const ON_MAC = "mac";
+const OWN_ACCOUNT = "himawari";
 const HAND_OVER_BROWSER = "public";
 const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freeze({
-  open: ["action", "url", "show", "where"],
+  open: ["action", "url", "show", "where", "account"],
   read: ["action", "offset", "show"],
   click: ["action", "ref", "file"],
   type: ["action", "ref", "text", "submit"],
@@ -171,6 +191,9 @@ const ARGUMENTS: Readonly<Record<ModelAction, readonly string[]>> = Object.freez
   screenshot: ["action"],
   sign_in: ["action", "item", "fields", "submit", "purpose"],
   ask_code: ["action", "ref", "submit", "purpose"],
+  sign_up: ["action", "entries", "fields", "terms", "ref", "card"],
+  mail_code: ["action", "mail", "number", "ref", "submit"],
+  mail_link: ["action", "mail", "number"],
   hand_over: ["action", "reason", "fields", "ref", "card"],
 });
 const isAppSignInField = (name: string): name is ApprovalHandOverInput["name"] =>
@@ -182,6 +205,8 @@ const HOUR_MS = 3_600_000;
 const NOT_LET_IN: ReadonlySet<string> = new Set(["refused", "unanswered"]);
 const HAND_OVER_REASON_CHARACTERS = 300;
 const VAULT_ACTIONS: readonly ModelAction[] = ["sign_in", "ask_code"];
+const OWN_ACCOUNT_ACTIONS: readonly ModelAction[] = ["sign_up", "mail_code", "mail_link"];
+const TERMS_LIMIT = 5;
 const BROWSER_ON_MAC_CHROME = "BROWSER_ON_MAC_CHROME";
 const MAC_CHROME_ACTIONS = new Set([
   "open",
@@ -196,6 +221,7 @@ const MAC_CHROME_ACTIONS = new Set([
 ]);
 const VAULT_FIELD_NAMES = ["username", "password", "code"] as const;
 type VaultFieldName = (typeof VAULT_FIELD_NAMES)[number];
+type FilledFieldName = VaultFieldName | SignUpPasswordField;
 const REF = /^(?:f[1-9][0-9]{0,2})?e[1-9][0-9]{0,5}$/u;
 const POP_UP_REF = /^d[1-3]$/u;
 const HIDDEN_MARK = "[hidden]";
@@ -313,7 +339,7 @@ function outgoingOf(
 function writtenOf(action: ModelAction, args: RuntimeToolInvocation["arguments"]): unknown {
   if (action === "type") return args["text"];
   if (action === "press") return characterOf(args["key"]);
-  if (action === "fill" || action === "submit")
+  if (action === "fill" || action === "submit" || action === "sign_up")
     return (entriesOf(args["entries"]) ?? []).flatMap(({ text }) => text ?? []).join("\n");
   return undefined;
 }
@@ -395,7 +421,10 @@ export interface BrowserToolResult {
 
 export interface BrowserVault {
   readonly scope: VaultScope;
-  readonly service: Pick<VaultService, "requestRelease" | "recordFill" | "requestCode">;
+  readonly service: Pick<
+    VaultService,
+    "newLoginId" | "requestNewLogin" | "requestRelease" | "recordFill" | "requestCode"
+  >;
 }
 
 export interface ProductionBrowserToolsOptions {
@@ -422,6 +451,7 @@ export interface ProductionBrowserToolsOptions {
   readonly screen: Pick<OwnerScreenBook, "current">;
   readonly memory?: BrowserMemory;
   readonly vault?: BrowserVault;
+  readonly ownMailbox?: () => BrowserOwnMailbox | undefined;
   readonly macChrome?: Pick<MacChromeBridge, "connected" | "exec" | "release">;
   readonly onTrouble?: (trouble: BrowserTrouble) => void;
   readonly submissionCheck?: BrowserSubmissionCheck;
@@ -469,6 +499,11 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
           },
           url: { type: "string", description: TOOL_BROWSER_URL.text },
           where: { type: "string", enum: [ON_MAC], description: TOOL_BROWSER_WHERE.text },
+          account: {
+            type: "string",
+            enum: [OWN_ACCOUNT],
+            description: TOOL_BROWSER_ACCOUNT.text,
+          },
           ref: { type: "string", description: TOOL_BROWSER_REF.text },
           text: { type: "string", description: TOOL_BROWSER_TEXT.text },
           submit: { type: "boolean", description: TOOL_BROWSER_SUBMIT.text },
@@ -516,7 +551,9 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
             type: "object",
             properties: {
               username: { type: "string" },
+              username_again: { type: "string" },
               password: { type: "string" },
+              password_again: { type: "string" },
               code: { type: "string" },
             },
             additionalProperties: false,
@@ -524,6 +561,13 @@ export function browserToolDescriptors(): readonly RuntimeToolDescriptor[] {
           },
           purpose: { type: "string", description: TOOL_BROWSER_PURPOSE.text },
           reason: { type: "string", description: TOOL_BROWSER_REASON.text },
+          mail: { type: "string", description: TOOL_BROWSER_MAIL.text },
+          number: { type: "integer", minimum: 1, description: TOOL_BROWSER_NUMBER.text },
+          terms: {
+            type: "array",
+            items: { type: "string" },
+            description: TOOL_BROWSER_TERMS.text,
+          },
         },
         required: ["action"],
         additionalProperties: false,
@@ -584,6 +628,17 @@ const BODIES: Readonly<Record<ModelAction, Readonly<Record<BrowserLocale, string
     screenshot: { "zh-CN": "截图", en: "Screenshot", ja: "スクリーンショット" },
     sign_in: { "zh-CN": "用保险箱登录", en: "Sign in from the vault", ja: "金庫でログイン" },
     ask_code: { "zh-CN": "填验证码", en: "Enter a code", ja: "コードを入力" },
+    sign_up: { "zh-CN": "注册账号", en: "Sign up", ja: "アカウント登録" },
+    mail_code: {
+      "zh-CN": "填邮件里的验证码",
+      en: "Enter the mailed code",
+      ja: "メールのコードを入力",
+    },
+    mail_link: {
+      "zh-CN": "打开邮件里的链接",
+      en: "Open the mailed link",
+      ja: "メールのリンクを開く",
+    },
     hand_over: { "zh-CN": "请你接手", en: "Take over", ja: "代わって操作" },
   });
 
@@ -634,8 +689,11 @@ interface ProgramResponse {
   readonly blockedHosts?: readonly string[];
   readonly screenshot?: { readonly mimeType: string; readonly data: string };
   readonly stepImage?: { readonly mimeType: string; readonly data: string };
+  readonly secretOnPage?: boolean;
   readonly origin?: string;
   readonly pageVersion?: string;
+  readonly maximumLength?: number | null;
+  readonly hrefs?: Readonly<Record<string, string | null>>;
   readonly filled?: readonly string[];
   readonly unfilled?: readonly { readonly ref: string; readonly problem: string }[];
   readonly focused?: string;
@@ -664,7 +722,12 @@ interface CardStep extends ReportedStep {
   readonly sites: readonly string[];
 }
 
-const CARD_KEEPING_ACTIONS: readonly ModelAction[] = ["read", "screenshot", "submit"];
+const CARD_KEEPING_ACTIONS: readonly ModelAction[] = [
+  "read",
+  "screenshot",
+  "submit",
+  ...OWN_ACCOUNT_ACTIONS,
+];
 const CARD_REFUSALS = Object.freeze({
   differs: ["BROWSER_CARD_DIFFERS", TOOL_RESULT_BROWSER_CARD_DIFFERS.text],
   owners_step: ["BROWSER_CARD_OWNERS_STEP", TOOL_RESULT_BROWSER_CARD_OWNERS_STEP.text],
@@ -697,6 +760,20 @@ interface HeldCodes {
   readonly period: number;
 }
 
+interface SignUp {
+  readonly mailbox: BrowserOwnMailbox;
+  readonly fields: SignUpFields;
+  readonly site: string;
+  readonly address: string;
+  readonly terms: readonly string[];
+}
+
+const NO_SIGN_UP_FIELDS: SignUpFields = Object.freeze({ addresses: [], passwords: {} });
+const SIGN_UP_SHARES_ADDRESS = "Himawari 自己的邮箱地址";
+
+const mailRefused = (why: string) =>
+  new BrowserToolError("BROWSER_MAIL_REFUSED", TOOL_RESULT_BROWSER_MAIL_REFUSED.text, why);
+
 const vaultRefused = (code: string, detail?: string) =>
   new BrowserToolError(code, TOOL_RESULT_BROWSER_VAULT_REFUSED.text, detail);
 
@@ -710,6 +787,12 @@ function totpPeriod(codes: readonly VaultTotpCode[]): number {
   const gaps = sorted.slice(1).map((code, index) => code.at - (sorted[index] as VaultTotpCode).at);
   const gap = gaps.find((value) => value > 0);
   return gap ?? DEFAULT_TOTP_PERIOD_SECONDS;
+}
+
+function namedRefs(
+  fields: Readonly<Partial<Record<FilledFieldName, string>>>,
+): readonly { readonly name: string; readonly ref: string }[] {
+  return Object.entries(fields).map(([name, ref]) => ({ name, ref }));
 }
 
 function maskValues(value: string, secrets: readonly string[]): string {
@@ -731,6 +814,17 @@ function maskValues(value: string, secrets: readonly string[]): string {
 
 function taskOf({ context, runId }: RuntimeToolInvocation): string {
   return context?.threadId ?? `run:${runId}`;
+}
+
+function ownTabFor(
+  action: ModelAction,
+  args: RuntimeToolInvocation["arguments"],
+): boolean | undefined {
+  const { account } = args;
+  if (account !== undefined && (account !== OWN_ACCOUNT || args["where"] !== undefined))
+    throw invalid("account");
+  if (action === "mail_link") return true;
+  return action === "open" ? account === OWN_ACCOUNT : undefined;
 }
 
 function pageTaken(): BrowserToolError {
@@ -867,6 +961,7 @@ function noteOf(response: ProgramResponse, more: readonly string[] = []): Record
       : []),
     ...(response.downloads?.length ? [TOOL_RESULT_BROWSER_FILES.text] : []),
     ...(response.unfilled?.length ? [TOOL_RESULT_BROWSER_UNFILLED.text] : []),
+    ...(response.secretOnPage ? [TOOL_RESULT_BROWSER_SECRET_ON_PAGE.text] : []),
     ...more,
   ];
   return {
@@ -979,11 +1074,16 @@ export class ProductionBrowserTools {
     return this.#tabs.shown(threadId, this.#deviceDeadline());
   }
 
-  async turnOf(invocation: RuntimeToolInvocation, opening: boolean): Promise<BrowserTabTurn> {
+  async turnOf(
+    invocation: RuntimeToolInvocation,
+    opening: boolean,
+    own?: boolean,
+  ): Promise<BrowserTabTurn> {
     const turn = await this.#tabs.take({
       task: taskOf(invocation),
       run: invocation.runId,
       opening,
+      ...(own === undefined ? {} : { own }),
       deadline: invocation.executionDeadlineAt as string,
     });
     if (!turn) throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
@@ -998,9 +1098,16 @@ export class ProductionBrowserTools {
       if (error instanceof BrowserToolError && error.code === BROWSER_INPUT_INVALID) return {};
       throw error;
     });
-    const macTabs = [...this.#onMac.values()].filter((tab) => tab.task === task);
+    const macTabs: readonly BrowserTabRecord[] = [...this.#onMac.values()].filter(
+      (tab) => tab.task === task,
+    );
     const cloudTabs = (answer.tabs ?? []).filter(({ session }) => !this.#onMac.has(session));
-    return [...macTabs, ...cloudTabs].map(({ session, run, usedAt }) => ({ session, run, usedAt }));
+    return [...macTabs, ...cloudTabs].map(({ session, run, usedAt, own = false }) => ({
+      session,
+      run,
+      usedAt,
+      own,
+    }));
   }
 
   restore(): Promise<void> {
@@ -1036,7 +1143,9 @@ export class ProductionBrowserTools {
     invocation: RuntimeToolInvocation,
     refused: BrowserToolError,
   ): Promise<BrowserToolResult> {
-    const turn = await this.turnOf(invocation, false).catch(() => {
+    const { action } = invocation.arguments;
+    const own = ownTabFor(action as ModelAction, invocation.arguments);
+    const turn = await this.turnOf(invocation, false, own).catch(() => {
       throw refused;
     });
     const { session } = turn;
@@ -1081,7 +1190,16 @@ export class ProductionBrowserTools {
     if (!deadline || !Number.isFinite(Date.parse(deadline))) throw invalid("deadline");
     const request = this.#request(action, args);
     await this.restore();
-    const turn = await this.turnOf(invocation, action === "open");
+    const turn = await this.turnOf(
+      invocation,
+      action === "open" || action === "mail_link",
+      ownTabFor(action, args),
+    );
+    if (OWN_ACCOUNT_ACTIONS.includes(action) && !turn.own)
+      throw new BrowserToolError(
+        "BROWSER_OWN_ACCOUNT_WANTED",
+        TOOL_RESULT_BROWSER_OWN_ACCOUNT_WANTED.text,
+      );
     const { session } = turn;
     const onMac = this.#wantsMac(session, action, args["where"]);
     await hooks.markPlace(onMac ? OWNER_MAC_PLACE : OWN_COMPUTER_PLACE);
@@ -1101,15 +1219,18 @@ export class ProductionBrowserTools {
       const target = siteOf(args["url"]);
       if (!target) throw invalid("url");
       sites = [target.host];
-    } else if (!OFFLINE_ACTIONS.includes(action)) {
+    } else if (action !== "mail_link" && !OFFLINE_ACTIONS.includes(action)) {
       const current = this.#sites.get(session) ?? (await this.#currentSite(turn, deadline));
       sites = current ? [current] : [];
     }
     if (!CARD_KEEPING_ACTIONS.includes(action))
       this.#cards.movedOn(session, action === "hand_over");
     if (action === "hand_over") return this.#handOver(invocation, turn, sites, hooks);
-    const step = { invocation, action, session, turn, onMac, deadline, hooks };
-    if (args["card"] !== undefined || action === "submit") return this.#submit({ ...step, sites });
+    const step: CardStep = { invocation, action, session, turn, onMac, deadline, hooks, sites };
+    if (args["card"] !== undefined || action === "submit" || action === "sign_up")
+      return this.#submit(step);
+    if (action === "mail_code") return this.#fillMailCode(step);
+    if (action === "mail_link") return this.#openMailLink(step);
     const file = args["file"] as string | undefined;
     if (file !== undefined && onMac)
       throw new BrowserToolError("BROWSER_FILE_ON_MAC", TOOL_RESULT_BROWSER_FILE_ON_MAC.text);
@@ -1263,9 +1384,14 @@ export class ProductionBrowserTools {
       );
     const card = submissionCardOf(args["card"]);
     if (!card) throw invalid("card");
-    const entries = entriesOf(args["entries"] ?? []);
-    if (!entries) throw invalid("entries");
-    const press = action === "submit" ? (args["ref"] as string) : null;
+    const written = entriesOf(args["entries"] ?? []);
+    if (!written) throw invalid("entries");
+    const signUp = action === "sign_up" ? await this.#signUpOf(args, written, sites) : undefined;
+    const entries: readonly BrowserEntry[] = [
+      ...written,
+      ...(signUp?.fields.addresses.map((ref) => ({ ref, text: signUp.address })) ?? []),
+    ];
+    const press = action === "fill" ? null : (args["ref"] as string);
     const around = press ?? entries[0]?.ref;
     if (around === undefined) throw invalid("entries");
     const [site] = sites;
@@ -1273,6 +1399,8 @@ export class ProductionBrowserTools {
       throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
     const words = entries.map(wordsOf);
     const describe = [...entries.map(({ ref }) => ref), ...(press === null ? [] : [press])];
+    const locale = await this.#locale();
+    let shownCard = card;
     const exec = (request: Record<string, unknown>) => this.#act(step, request);
     const fieldsOn = ({ described }: ProgramResponse): readonly BrowserField[] => {
       if (!described)
@@ -1298,8 +1426,11 @@ export class ProductionBrowserTools {
       const finding = await judgeSubmission(
         this.#options.submissionCheck,
         {
-          card,
+          card: signUp
+            ? { ...shownCard, shares: [SIGN_UP_SHARES_ADDRESS, ...shownCard.shares] }
+            : shownCard,
           fields,
+          signsUp: signUp !== undefined,
           press: press === null ? null : (response.described?.[press] ?? null),
           filled,
           page: submissionPage(
@@ -1325,10 +1456,24 @@ export class ProductionBrowserTools {
     if (shown) await approve(shown);
     const outgoing = outgoingOf(action, args, sites);
     if (outgoing) await hooks.refuseSecrets(outgoing);
-    const before = await exec({ action: "read", describe, around });
+    const before = await exec({
+      action: "read",
+      describe,
+      around,
+      ...(signUp?.terms.length ? { hrefs: signUp.terms } : {}),
+    });
+    if (signUp)
+      shownCard = signUpCard(locale, card, {
+        address: signUp.address,
+        makesPassword: signUp.fields.passwords.password !== undefined,
+        terms: signUp.terms.map((ref) => {
+          const url = before.hrefs?.[ref];
+          if (typeof url !== "string") throw invalid("terms");
+          return url;
+        }),
+      });
     const fields = await judge(before, entries.length === 0);
     if (!this.#cards.covers(session, runId, site, card, words)) {
-      const locale = await this.#locale();
       const threadId = invocation.context?.threadId;
       if (threadId && replacesWaitingCard(args["card"]))
         await this.#options.replaceWaitingCard?.({
@@ -1337,17 +1482,185 @@ export class ProductionBrowserTools {
           capabilityRef: BROWSER_CAPABILITY_REF,
           target: { type: BROWSER_SITE_TARGET, ref: site },
         });
-      await approve(submissionDisplay(locale, site, card, fields, press !== null));
+      const kind = signUp ? "signUp" : press === null ? "fill" : "submit";
+      const newLogin =
+        signUp?.fields.passwords.password === undefined
+          ? undefined
+          : { name: sites[0] as string, username: signUp.address };
+      await approve(submissionDisplay(locale, site, shownCard, fields, kind, newLogin));
     }
     if (entries.length > 0) {
       const filled = await exec({ action: "fill", entries, describe, around });
       if (press === null || filled.unfilled) return this.#report(step, filled);
-      await judge(filled, true);
+      if (!signUp) await judge(filled, true);
+    }
+    if (signUp) {
+      if (signUp.fields.passwords.password !== undefined)
+        await this.#fillNewPassword(step, signUp, signUpPurpose(locale, site)).catch(
+          (error: unknown) => {
+            this.#cards.movedOn(session, true);
+            throw error;
+          },
+        );
+      await judge(await exec({ action: "read", describe, around }), true);
+      await signUp.mailbox.startRegistration(signUp.site);
     }
     this.#cards.pressed(session);
     return this.#report(step, await exec({ action: "click", ref: press }), [
-      TOOL_RESULT_BROWSER_SUBMITTED.text,
+      signUp ? TOOL_RESULT_BROWSER_SIGN_UP_SENT.text : TOOL_RESULT_BROWSER_SUBMITTED.text,
     ]);
+  }
+
+  #ownMailbox(): BrowserOwnMailbox {
+    const mailbox = this.#options.ownMailbox?.();
+    if (!mailbox)
+      throw new BrowserToolError(
+        "BROWSER_OWN_MAILBOX_UNAVAILABLE",
+        TOOL_RESULT_BROWSER_UNAVAILABLE.text,
+      );
+    return mailbox;
+  }
+
+  #siteOfPage(sites: readonly string[]): string {
+    const site = sites[0] === undefined ? null : registrableSite(sites[0]);
+    if (site === null)
+      throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
+    return site;
+  }
+
+  async #signUpOf(
+    args: RuntimeToolInvocation["arguments"],
+    written: readonly BrowserEntry[],
+    sites: readonly string[],
+  ): Promise<SignUp> {
+    const mailbox = this.#ownMailbox();
+    const fields =
+      args["fields"] === undefined
+        ? NO_SIGN_UP_FIELDS
+        : signUpFieldsOf(args["fields"], (ref) => REF.test(ref));
+    if (!fields) throw invalid("fields");
+    const filled = [
+      ...written.map(({ ref }) => ref),
+      ...fields.addresses,
+      ...Object.values(fields.passwords),
+    ];
+    if (filled.length === 0 || new Set(filled).size !== filled.length) throw invalid("entries");
+    const terms = args["terms"] ?? [];
+    if (
+      !Array.isArray(terms) ||
+      terms.length > TERMS_LIMIT ||
+      terms.some((ref) => typeof ref !== "string" || !REF.test(ref))
+    )
+      throw invalid("terms");
+    const site = this.#siteOfPage(sites);
+    const registering = await mailbox.addressToRegister(site);
+    if (registering.kind !== "ready") throw mailRefused(registering.kind);
+    return { mailbox, fields, site, terms, address: registering.address };
+  }
+
+  async #fillNewPassword(step: CardStep, signUp: SignUp, purpose: string): Promise<void> {
+    const vault = this.#options.vault;
+    if (!vault) throw vaultRefused("VAULT_UNAVAILABLE");
+    const { invocation, turn, deadline, sites } = step;
+    const fields = signUp.fields.passwords;
+    const { origin, pageVersion, maximumLength } = await this.#checkForm(
+      namedRefs(fields),
+      turn,
+      deadline,
+    );
+    if (registrableSite(new URL(origin).hostname) !== signUp.site)
+      throw vaultRefused("VAULT_PAGE_CHANGED");
+    const secrets = await this.#released(() =>
+      vault.service.requestNewLogin({
+        ...vault.scope,
+        runId: invocation.runId,
+        name: sites[0] as string,
+        username: signUp.address,
+        origin,
+        pageVersion,
+        purpose,
+        maximumLength,
+      }),
+    );
+    let filled = false;
+    try {
+      const made = secrets.items[0]?.fields.get("password")?.toString("utf8");
+      if (!made) throw vaultRefused("VAULT_FIELD_MISSING", "password");
+      await this.#exec(
+        {
+          action: "vault_fill",
+          fields,
+          values: Object.fromEntries(Object.keys(fields).map((name) => [name, made])),
+          origin,
+          pageVersion,
+          submit: false,
+          ...turn,
+          ...this.#limits(deadline),
+        },
+        deadline,
+      ).catch((error: unknown) => {
+        throw this.#vaultProgramError(error, [made]);
+      });
+      filled = true;
+    } finally {
+      await vault.service
+        .recordFill(vault.scope, secrets, filled ? "filled" : "failed")
+        .catch(() => undefined);
+      secrets.wipe();
+    }
+  }
+
+  async #released(ask: () => ReturnType<VaultService["requestRelease"]>) {
+    try {
+      const outcome = await ask();
+      if (outcome.kind === "ask_again") throw askAgain();
+      if (outcome.kind !== "approved")
+        throw new BrowserToolError(
+          outcome.kind === "denied" ? "VAULT_DENIED" : "VAULT_EXPIRED",
+          TOOL_RESULT_BROWSER_VAULT_DECLINED.text,
+        );
+      return outcome.secrets;
+    } catch (error) {
+      throw this.#vaultServiceError(error);
+    }
+  }
+
+  async #mailed(
+    args: RuntimeToolInvocation["arguments"],
+    kind: "code" | "link",
+    site: string | null,
+  ): Promise<string> {
+    const { mail, number } = args;
+    if (typeof mail !== "string" || mail.length === 0) throw invalid("mail");
+    if (!Number.isSafeInteger(number) || (number as number) < 1) throw invalid("number");
+    const secret = await this.#ownMailbox().siteSecret({
+      site,
+      mailId: mail,
+      kind,
+      number: number as number,
+    });
+    if (secret.kind !== "found") throw mailRefused(secret.kind);
+    return secret.value;
+  }
+
+  async #fillMailCode(step: CardStep): Promise<BrowserToolResult> {
+    const { ref, submit } = step.invocation.arguments;
+    if (typeof ref !== "string" || !REF.test(ref)) throw invalid("ref");
+    if (submit !== undefined && typeof submit !== "boolean") throw invalid("submit");
+    const args = step.invocation.arguments;
+    const code = await this.#mailed(args, "code", this.#siteOfPage(step.sites));
+    const { origin, pageVersion } = await this.#checkForm(
+      [{ name: "code", ref }],
+      step.turn,
+      step.deadline,
+    );
+    return this.#vaultFill({ code }, { code: ref }, { origin, pageVersion, submit }, step);
+  }
+
+  async #openMailLink(step: CardStep): Promise<BrowserToolResult> {
+    const link = await this.#mailed(step.invocation.arguments, "link", null);
+    if (!link.startsWith("https://") || !siteOf(link)) throw mailRefused("not_https");
+    return this.#report(step, await this.#act(step, { action: "open", url: link, secret: true }));
   }
 
   async #report(
@@ -1532,12 +1845,13 @@ export class ProductionBrowserTools {
       deadline,
     );
     if (!page) throw new BrowserToolError("BROWSER_NO_PAGE", TOOL_RESULT_BROWSER_NO_PAGE.text);
-    const clears = card !== undefined && !this.#signedInAt.has(turn.session);
+    const clears = card !== undefined && !turn.own && !this.#signedInAt.has(turn.session);
     const seenAt = new Date(this.#options.now()).toISOString();
     await hooks.leaveForOwner(
       {
         browser: HAND_OVER_BROWSER,
         url: page.url,
+        ...(turn.own ? { own: turn.own } : {}),
         ...(clears ? { clears: new URL(page.url).hostname } : {}),
         ...(spot ? { spot } : {}),
         ...(signIn ? { signIn } : {}),
@@ -1557,7 +1871,7 @@ export class ProductionBrowserTools {
   }
 
   async #askOwner(
-    turn: Pick<BrowserTabTurn, "session">,
+    turn: Pick<BrowserTabTurn, "session" | "own">,
     waiting: boolean,
     deadline: string,
   ): Promise<void> {
@@ -1567,10 +1881,12 @@ export class ProductionBrowserTools {
     );
   }
 
-  async ownerDeclined({ threadId, runId }: Omit<LeftHandOver, "id">): Promise<void> {
+  async ownerDeclined({ threadId, runId, handOver }: Omit<LeftHandOver, "id">): Promise<void> {
     const deadline = this.#deviceDeadline();
-    const session = await this.#tabs.leftBy(threadId, runId, deadline);
-    if (session !== null) await this.#askOwner({ session }, false, deadline);
+    const own = handOver.own === true;
+    const session = await this.#tabs.leftBy(threadId, runId, own, deadline);
+    if (session !== null)
+      await this.#askOwner({ session, ...(own ? { own } : {}) }, false, deadline);
   }
 
   async openingAgain({ threadId, runId, handOver }: Omit<LeftHandOver, "id">): Promise<{
@@ -1579,12 +1895,18 @@ export class ProductionBrowserTools {
   }> {
     await this.restore();
     const deadline = this.#deviceDeadline();
-    const { session, run, task } = await this.#tabs.giveTabTo(runId, threadId, deadline);
+    const { session, run, task, own } = await this.#tabs.giveTabTo(
+      runId,
+      threadId,
+      handOver.own === true,
+      deadline,
+    );
     await this.#moveToCloud(session);
     const open = {
       url: handOver.url,
       run,
       task,
+      ...(own ? { own } : {}),
       place: await this.#place(),
       ...this.#stepLimits(this.#options.navigationTimeoutMs),
       maxTextChars: this.#options.maxTextChars,
@@ -1609,6 +1931,7 @@ export class ProductionBrowserTools {
     turn: BrowserTabTurn,
   ): Promise<NonNullable<ApprovalHandOver["signIn"]>> {
     const raw = invocation.arguments["fields"];
+    if (turn.own) throw invalid("fields");
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw invalid("fields");
     const entries = Object.entries(raw as Record<string, unknown>);
     if (entries.length === 0) throw invalid("fields");
@@ -1638,7 +1961,11 @@ export class ProductionBrowserTools {
     fields: readonly { readonly name: string; readonly ref: string }[],
     turn: BrowserTabTurn,
     deadline: string,
-  ): Promise<{ readonly origin: string; readonly pageVersion: string }> {
+  ): Promise<{
+    readonly origin: string;
+    readonly pageVersion: string;
+    readonly maximumLength: number | null;
+  }> {
     const checked = await this.#exec(
       {
         action: "vault_check",
@@ -1652,7 +1979,11 @@ export class ProductionBrowserTools {
     });
     const origin = vaultOrigin(checked.origin);
     if (!origin || !checked.pageVersion) throw vaultRefused("VAULT_PAGE_NOT_HTTPS");
-    return { origin, pageVersion: checked.pageVersion };
+    return {
+      origin,
+      pageVersion: checked.pageVersion,
+      maximumLength: checked.maximumLength ?? null,
+    };
   }
 
   async #formOnPage(
@@ -1722,7 +2053,7 @@ export class ProductionBrowserTools {
     const deadline = this.#deviceDeadline();
     this.#signingIn.add(left.id);
     try {
-      const turn = await this.#tabs.giveTabTo(left.runId, threadId, deadline);
+      const turn = await this.#tabs.giveTabTo(left.runId, threadId, false, deadline);
       const { session } = turn;
       const fields = await this.#formOnPage({ ...left.handOver, signIn }, turn, deadline);
       const { origin, pageVersion } = await this.#checkForm(fields, turn, deadline);
@@ -1829,6 +2160,7 @@ export class ProductionBrowserTools {
         if (!entriesOf(args["entries"])?.length) throw invalid("entries");
         return { action, entries: args["entries"] };
       case "submit":
+      case "sign_up":
         if (typeof ref !== "string" || !(REF.test(ref) || POP_UP_REF.test(ref)))
           throw invalid("ref");
         return { action };
@@ -1847,8 +2179,9 @@ export class ProductionBrowserTools {
     }
   }
 
-  async #vaultAction(step: ReportedStep): Promise<BrowserToolResult> {
+  async #vaultAction(step: CardStep): Promise<BrowserToolResult> {
     const { invocation, action, turn, deadline, hooks } = step;
+    if (turn.own && action === "ask_code") throw invalid("action");
     const vault = this.#options.vault;
     if (!vault) throw vaultRefused("VAULT_UNAVAILABLE");
     const args = invocation.arguments;
@@ -1857,11 +2190,7 @@ export class ProductionBrowserTools {
     const submit = args["submit"];
     if (submit !== undefined && typeof submit !== "boolean") throw invalid("submit");
     const fields = this.#vaultFields(action, args);
-    const { origin, pageVersion } = await this.#checkForm(
-      Object.entries(fields).map(([name, ref]) => ({ name, ref })),
-      turn,
-      deadline,
-    );
+    const { origin, pageVersion } = await this.#checkForm(namedRefs(fields), turn, deadline);
     if (action === "ask_code") {
       hooks.tellBeforeOwnerWait();
       let outcome: Awaited<ReturnType<BrowserVault["service"]["requestCode"]>>;
@@ -1880,6 +2209,11 @@ export class ProductionBrowserTools {
     }
     const item = args["item"];
     if (typeof item !== "string" || item.length === 0) throw invalid("item");
+    if (turn.own) {
+      const username = await this.#ownMailbox().addressForSite(this.#siteOfPage(step.sites));
+      if (item !== vault.service.newLoginId({ ...vault.scope, origin, username }))
+        throw vaultRefused("VAULT_ORIGIN_NOT_ALLOWED");
+    }
     const heldKey = JSON.stringify([invocation.runId, item, origin]);
     const onlyCode = Object.keys(fields).length === 1 && fields["code"] !== undefined;
     const held = this.#heldCodes.get(heldKey);
@@ -1887,9 +2221,8 @@ export class ProductionBrowserTools {
     if (onlyCode && heldCode !== null)
       return this.#vaultFill({ code: heldCode }, fields, { origin, pageVersion, submit }, step);
     hooks.tellBeforeOwnerWait();
-    let secrets: ReleasedVaultSecrets;
-    try {
-      const outcome = await vault.service.requestRelease({
+    const secrets = await this.#released(() =>
+      vault.service.requestRelease({
         ...vault.scope,
         runId: invocation.runId,
         itemIds: [item],
@@ -1897,17 +2230,8 @@ export class ProductionBrowserTools {
         pageVersion,
         purpose,
         background: false,
-      });
-      if (outcome.kind === "ask_again") throw askAgain();
-      if (outcome.kind !== "approved")
-        throw new BrowserToolError(
-          outcome.kind === "denied" ? "VAULT_DENIED" : "VAULT_EXPIRED",
-          TOOL_RESULT_BROWSER_VAULT_DECLINED.text,
-        );
-      secrets = outcome.secrets;
-    } catch (error) {
-      throw this.#vaultServiceError(error);
-    }
+      }),
+    );
     let filled = false;
     try {
       const released = secrets.items[0];
@@ -1979,7 +2303,7 @@ export class ProductionBrowserTools {
     step: ReportedStep,
   ): Promise<BrowserToolResult> {
     const { invocation, session, turn, deadline, hooks } = step;
-    this.#allow(invocation.runId, new URL(expected.origin).hostname);
+    if (!turn.own) this.#allow(invocation.runId, new URL(expected.origin).hostname);
     const secrets = Object.values(values).filter((value): value is string => Boolean(value));
     let response: ProgramResponse;
     try {
@@ -2117,10 +2441,16 @@ export class ProductionBrowserTools {
 
   async handedBack(
     runId: string,
-    left: { readonly threadId: string; readonly runId: string; readonly url: string },
+    left: {
+      readonly threadId: string;
+      readonly runId: string;
+      readonly url: string;
+      readonly own?: boolean;
+    },
   ): Promise<void> {
-    this.#allow(runId, new URL(left.url).hostname);
-    const session = await this.#tabs.leftBy(left.threadId, left.runId, this.#deviceDeadline());
+    const { threadId, runId: leftBy, url, own = false } = left;
+    if (!own) this.#allow(runId, new URL(url).hostname);
+    const session = await this.#tabs.leftBy(threadId, leftBy, own, this.#deviceDeadline());
     if (session !== null) this.#handedBack.set(runId, session);
   }
 
@@ -2321,6 +2651,7 @@ export function createConfiguredBrowserTools(
     | "timeZone"
     | "screen"
     | "vault"
+    | "ownMailbox"
     | "macChrome"
     | "onTrouble"
     | "submissionCheck"

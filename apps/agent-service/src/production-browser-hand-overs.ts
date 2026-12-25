@@ -173,7 +173,12 @@ export function handedBackTo(
     const handOver = approval && handOverOf(approval);
     if (!handOver) return;
     const { threadId, runId: leftBy } = (approval as GovernedApprovalRequest).intentSnapshot;
-    await browser.handedBack(runId, { threadId, runId: leftBy, url: handOver.url });
+    await browser.handedBack(runId, {
+      threadId,
+      runId: leftBy,
+      url: handOver.url,
+      own: handOver.own === true,
+    });
   };
 }
 

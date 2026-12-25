@@ -445,6 +445,7 @@ final class SettingsPagesTests: XCTestCase {
         mine.tap()
         XCTAssertTrue(app.staticTexts["转发：山田的报价"].waitForExistence(timeout: 5), "the mail did not open")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["报价单.pdf"].firstMatch, in: app), "the mail does not list its attachment")
+        XCTAssertEqual(app.staticTexts["报价单.pdf"].firstMatch.value as? String, "182 KB", "the first thing named after the attachment is not its row")
         app.terminate()
 
         let empty = DemoApp.launch("next-20-mailbox-received-empty")
@@ -490,6 +491,29 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(receiveOnly.buttons["收到的信"].waitForExistence(timeout: 10), "the mailbox page did not load")
         XCTAssertFalse(receiveOnly.buttons["发出的信"].exists, "a mailbox that cannot send lists sent mail")
         XCTAssertFalse(receiveOnly.buttons["信末那一行"].exists, "a mailbox that cannot send offers a last line")
+    }
+
+    func testWebsiteAccountsSayWhichAddressIsClosedAndOneTapClosesOrReopensIt() throws {
+        let app = DemoApp.launch("next-20-mailbox-accounts")
+        let open = app.buttons["mailbox-account-shop.example"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the list has no account")
+        XCTAssertNotEqual(open.value as? String, "地址关了", "an open address says it is closed")
+        let closed = app.buttons["mailbox-account-salon.example"]
+        XCTAssertEqual(closed.value as? String, "地址关了", "a closed address does not say so: \(closed.label)")
+        open.tap()
+        let power = app.buttons["mailbox-account-power"]
+        XCTAssertTrue(power.waitForExistence(timeout: 5), "the account page has no close button")
+        XCTAssertEqual(power.label, "关掉这个地址")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "重新打开" }, "closing the address did not offer opening it")
+        XCTAssertTrue(app.staticTexts["关掉以后，寄到这个地址的信一律拒收。"].exists, "the page does not say what closing does")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "关掉这个地址" }, "reopening the address did not take")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-20-mailbox-accounts-empty")
+        XCTAssertTrue(empty.staticTexts["还没有注册过网站"].waitForExistence(timeout: 10), "an empty list says nothing")
+        XCTAssertFalse(empty.buttons["mailbox-account-shop.example"].exists, "an empty list shows an account")
     }
 
     func testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays() throws {

@@ -207,6 +207,9 @@
 "chat.memory.separator" = "，";
 "chat.memory.dot" = " · ";
 "chat.memory.view" = "看看";
+"chat.letters.owner" = "你转来的信";
+"chat.letters.one" = "那封信";
+"chat.letters.many" = "打开过的 %d 封信";
 "chat.model.substituted" = "你选的 %1$@ 用不了（%2$@：%3$@），这次改用 %4$@ 回答";
 "chat.model.change" = "换模型";
 "chat.model.reason.keyRejected" = "密钥不对";

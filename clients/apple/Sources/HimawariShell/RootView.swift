@@ -198,6 +198,7 @@ struct MainShell: View {
         .vaultPrompt(
             api: model.api,
             confirmKey: model.confirmKey,
+            actions: actions,
             requested: NotificationRouter.shared.vaultRequested
         ) {
             NotificationRouter.shared.vaultRequested = false
@@ -314,11 +315,13 @@ struct MainChat: View {
     @State private var files: OwnerFilesStore?
     @State private var doneActions: DoneActionsStore?
     @State private var launchAttachments: [ChatAttachment] = []
+    @State private var mailbox: MailboxStore?
 
     var body: some View {
         ChatView(store: chat, threadId: threadId, openHerPage: doors.herPage, openApprovals: doors.approvals, explainSpoken: explainSpoken, fileChanges: files.map { ChatFileChangesLink.make(store: $0, doneActions: doneActions) })
             .task {
                 if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) }
+                if mailbox == nil { mailbox = MailboxStore(api: model.api, confirmKey: model.confirmKey) }
                 if doneActions == nil { doneActions = DoneActionsStore(api: model.api, confirmKey: model.confirmKey) }
             }
             .environment(\.stillFrames, covered || stillFrames)
@@ -334,6 +337,7 @@ struct MainChat: View {
             .environment(\.chatBrowserHandBack, browserHandBack)
             .environment(\.chatKeepsSecret, SecretKeeping.sheet(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
+            .modifier(OpensLetters(mailbox: mailbox))
             .environment(\.chatOpensModels, doors.models)
             .environment(\.chatOpensSkill, doors.skill)
             .environment(\.chatOpensDoneActions, doors.doneActions)

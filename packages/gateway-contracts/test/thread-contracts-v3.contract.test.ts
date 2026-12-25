@@ -629,6 +629,7 @@ describe("Thread Gateway v3 contracts", () => {
                   rulesUnsure: 0,
                 },
               ],
+              letters: [{ mailId: "own-mail:one", sender: "owner" }],
               skillNotices: [{ name: "expense-report", title: "做报销表", version: 1 }],
               fromChatApp: "LINE",
               sentToChatApp: null,

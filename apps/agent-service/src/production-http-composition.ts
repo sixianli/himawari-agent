@@ -190,6 +190,7 @@ import {
 import { type InboxRunRegistry, ProductionInboxDelivery } from "./production-inbox-delivery.js";
 import type { InboxDelivery } from "./production-inbox-worker.js";
 import { registerIncomingMailRoute } from "./production-incoming-mail-route.js";
+import { lettersInChatReader } from "./production-letters-in-chat.js";
 import {
   PRODUCTION_LOGIN_DEVICE_OPERATIONS,
   ProductionLoginDevicesControl,
@@ -1110,6 +1111,7 @@ export async function createProductionHttpComposition(
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches()),
+    ...(options.ownMailbox ? { letters: lettersInChatReader(options.ownMailbox.mailbox) } : {}),
     ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
     chatAppTitle,
     messageFiles,
@@ -1979,6 +1981,7 @@ export async function createProductionHttpComposition(
           mailboxControl: new ProductionMailboxControl({
             scope: { ownerId, agentId },
             mailbox: ownMailbox,
+            ...(options.vault ? { vault: options.vault } : {}),
             signature: async () => {
               const { locale } = await repository.ownerPreferences().read({ ownerId, agentId });
               return (await options.ownMailbox?.sending?.signature(locale ?? "zh-CN")) ?? null;

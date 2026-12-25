@@ -179,6 +179,11 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
     en: "Whose name ends the mail Himawari writes from its own mailbox",
     ja: "Himawari が自分のメールボックスから送る文末の名前",
   }),
+  setting("mailbox.address.change", "mailbox.read", 2, {
+    zh: "关掉或重新打开 Himawari 只给一个网站用的地址",
+    en: "Close or reopen the address Himawari uses for one website",
+    ja: "Himawari が一つのサイト専用に使うアドレスの停止・再開",
+  }),
   setting(
     "actions.hold.set",
     { type: "actions.read", payload: { threadId: null, before: null } },

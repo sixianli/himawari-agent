@@ -606,6 +606,14 @@ export class ActionPolicyService {
               ),
               confirm: input.card.confirm,
               decline: input.card.decline,
+              ...(input.card.newLogin
+                ? {
+                    newLogin: Object.freeze({
+                      name: input.card.newLogin.name,
+                      username: input.card.newLogin.username,
+                    }),
+                  }
+                : {}),
             }),
           }
         : {}),
@@ -614,6 +622,7 @@ export class ActionPolicyService {
             handOver: Object.freeze({
               browser: input.handOver.browser,
               url: input.handOver.url,
+              ...(input.handOver.own ? { own: input.handOver.own } : {}),
               ...(input.handOver.clears ? { clears: input.handOver.clears } : {}),
               ...(input.handOver.spot ? { spot: input.handOver.spot } : {}),
               ...(input.handOver.signIn

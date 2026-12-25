@@ -414,3 +414,61 @@ describe("[I-261223-xkg9] whose page it is when a job is over, waits, or was sta
     CALL_MS,
   );
 });
+
+describe("[ADR-0382] pages with Himawari's own accounts next to the owner's", () => {
+  const open = (name: string) => ({ action: "open", url: `${SITE}/${name}` });
+  const openOwn = (name: string) => ({ ...open(name), account: "himawari" });
+  const read = { action: "read" };
+
+  it(
+    "each step goes on in the page opened last, and opening on one side leaves the page of the other as it was",
+    async () => {
+      const working = job("working");
+      await working.use(open("mail"));
+      const button = buttonOf(await working.use(openOwn("camera")));
+      expect(urlOf(await working.use({ action: "click", ref: button }))).toBe(`${SITE}/camera`);
+      expect(clicks).toEqual(["camera"]);
+      expect(urlOf(await working.use(read))).toBe(`${SITE}/camera`);
+      await working.use(open("lens"));
+      expect(urlOf(await working.use(read))).toBe(`${SITE}/lens`);
+      working.finish();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "gives two jobs a page each, also after the service restarts",
+    async () => {
+      const earlier = job("earlier");
+      const later = job("later");
+      const button = buttonOf(await earlier.use(openOwn("camera")));
+      await later.use(openOwn("mail"));
+      tools = newTools();
+      expect(urlOf(await later.use(read))).toBe(`${SITE}/mail`);
+      expect(urlOf(await earlier.use({ action: "click", ref: button }))).toBe(`${SITE}/camera`);
+      earlier.finish();
+      later.finish();
+    },
+    CALL_MS,
+  );
+
+  it(
+    "opens a card on Himawari's own page in that page, though the same job went on with the owner's",
+    async () => {
+      const earlier = job("earlier");
+      const next = job("next");
+      await earlier.use(openOwn("camera"));
+      const left = await leavesCard(earlier, {});
+      expect(left.handOver).toMatchObject({ own: true, url: `${SITE}/camera` });
+      await earlier.use(open("mail"));
+      const owners = await tools.shownSession(thread);
+      const { session } = await tools.openingAgain(left);
+      expect(session).not.toBe(owners);
+      earlier.finish();
+      await ownerOpens(left);
+      expect(urlOf(await next.use(read))).toBe(`${SITE}/camera`);
+      next.finish();
+    },
+    CALL_MS,
+  );
+});

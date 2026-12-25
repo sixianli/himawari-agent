@@ -55,6 +55,9 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herMailboxLetterSent = "next-20-mailbox-letter-sent"
     case herMailboxSignature = "next-20-mailbox-signature"
     case herMailboxReceiveOnly = "next-20-mailbox-receive-only"
+    case herMailboxAccounts = "next-20-mailbox-accounts"
+    case herMailboxNoAccounts = "next-20-mailbox-accounts-empty"
+    case herMailboxAccount = "next-20-mailbox-account"
     case herNoMailbox = "next-20-her-no-mailbox"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
@@ -276,6 +279,12 @@ public struct ManageDemoView: View {
             her([.mailbox, .mailboxSignature])
         case .herMailboxReceiveOnly:
             her([.mailbox], mailbox: .demo(sends: false))
+        case .herMailboxAccounts:
+            her([.mailbox, .mailboxAccounts])
+        case .herMailboxNoAccounts:
+            her([.mailbox, .mailboxAccounts], mailbox: .demo(accounts: []))
+        case .herMailboxAccount:
+            her([.mailbox, .mailboxAccounts, .mailboxAccount(MailboxStore.demoAccountAddress)])
         case .herNoMailbox:
             her([], mailbox: MailboxStore(gateway: ManageGateway(transport: NoTransport())))
         case .herName:
@@ -611,19 +620,30 @@ private final class MailboxDemoServer {
     }
 }
 
+@MainActor
+public enum MailboxDemo {
+    public static func store() -> MailboxStore { .demo() }
+}
+
 extension MailboxStore {
     static let demoForwardedId = "mail-forwarded"
     static let demoStrangerId = "mail-stranger"
     static let demoSentId = "mail-sent"
+    static let demoAccountAddress = "h1a2b3c4d5e6@example.com"
+    static let demoAccounts = [
+        Mailbox.Account(site: "shop.example", address: demoAccountAddress, closed: false, passwordKept: true),
+        Mailbox.Account(site: "salon.example", address: "h9f8e7d6c5b4@example.com", closed: true, passwordKept: true),
+    ]
 
-    static func demo(paused: Bool = false, letters: [MailboxLetter] = demoLetters(), sends: Bool = true) -> MailboxStore {
+    static func demo(paused: Bool = false, letters: [MailboxLetter] = demoLetters(), accounts: [Mailbox.Account] = demoAccounts, sends: Bool = true) -> MailboxStore {
         let shown = MailboxDemoServer(mailbox: Mailbox(
             address: "himawari@example.com",
             paused: paused,
             domain: "example.com",
             domainExpiresAt: Calendar.current.date(byAdding: .month, value: 9, to: Date()),
             ownerMailboxes: [Mailbox.OwnerMailbox(address: "andy@example.org")],
-            signature: sends ? demoSignature("Andy") : nil
+            signature: sends ? demoSignature("Andy") : nil,
+            accounts: accounts
         ))
         return MailboxStore(
             backend: MailboxBackend(
@@ -634,7 +654,11 @@ extension MailboxStore {
                     return letter
                 },
                 change: { shown.mailbox.paused = $0 },
-                sign: { shown.mailbox.signature = demoSignature($0 ?? "Andy") }
+                sign: { shown.mailbox.signature = demoSignature($0 ?? "Andy") },
+                changeAccount: { address, close in
+                    guard let index = shown.mailbox.accounts?.firstIndex(where: { $0.address == address }) else { return }
+                    shown.mailbox.accounts?[index].closed = close
+                }
             ),
             mailbox: shown.mailbox
         )
