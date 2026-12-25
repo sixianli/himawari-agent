@@ -565,8 +565,13 @@ function renamedIn(code) {
 function wrongCalls({ file, code }, types) {
   const renamed = renamedIn(code);
   const problems = [];
-  for (const match of code.matchAll(/(?<![\w@.])([A-Z]\w*)(?:<[^>()\n]*>)?\(/gu)) {
-    const type = renamed.has(match[1]) ? null : resolve(types, match[1], file);
+  const bodies = typeBodies(code);
+  for (const match of code.matchAll(
+    /(?<![\w@.])(?:([A-Z]\w*)(?:<[^>()\n]*>)?|self\s*\.\s*init)\(/gu,
+  )) {
+    const name =
+      match[1] ?? bodies.findLast(({ open, end }) => open < match.index && match.index < end)?.name;
+    const type = renamed.has(name) ? null : resolve(types, name, file);
     if (!type || type.kinds.has("enum") || type.kinds.has("protocol")) continue;
     if (DECLARES_IT.test(code.slice(Math.max(0, match.index - 24), match.index))) continue;
     const open = match.index + match[0].length - 1;
@@ -575,7 +580,7 @@ function wrongCalls({ file, code }, types) {
       (part) => /^`?(\w+)`?\s*:(?!:)/u.exec(part)?.[1] ?? "_",
     );
     if (labels.some((label) => GIVEN_BY_SWIFT.has(label))) continue;
-    if (inheritsUnseen(types, match[1], file) && type.inits.every((init) => init.length === 0))
+    if (inheritsUnseen(types, name, file) && type.inits.every((init) => init.length === 0))
       continue;
     const inherited = [...type.parents].flatMap(
       (parent) => resolve(types, parent, file)?.inits ?? [],
@@ -585,7 +590,45 @@ function wrongCalls({ file, code }, types) {
     problems.push({
       index: match.index,
       kind: "call",
-      text: `${match[1]}(${labels.map((label) => `${label}:`).join("")})`,
+      text: `${match[1] ? name : `${name}.self.init`}(${labels.map((label) => `${label}:`).join("")})`,
+    });
+  }
+  return problems;
+}
+
+function methodsDeclared(files) {
+  const declared = new Map();
+  for (const { code } of files) {
+    for (const match of code.matchAll(/\bfunc\s+`?(\w+)`?\s*(?:<[^>(]*>)?\s*\(/gu)) {
+      const open = match.index + match[0].length - 1;
+      const written = parameters(code.slice(open + 1, matching(code, open)));
+      declared.set(match[1], [...(declared.get(match[1]) ?? []), written]);
+    }
+  }
+  return declared;
+}
+
+const LABELS_THAT_MAKE_IT_OURS = 2;
+
+function wrongMethodCalls({ code }, methods) {
+  const problems = [];
+  for (const match of code.matchAll(/\.\s*`?([a-z]\w*)`?\(/gu)) {
+    const declared = methods.get(match[1]);
+    if (!declared) continue;
+    const open = match.index + match[0].length - 1;
+    const close = matching(code, open);
+    const labels = topLevelParts(code.slice(open + 1, close)).map(
+      (part) => /^`?(\w+)`?\s*:(?!:)/u.exec(part)?.[1] ?? "_",
+    );
+    const ours = new Set(declared.flatMap((list) => list.map(({ label }) => label)));
+    const known = new Set(labels.filter((label) => label !== "_" && ours.has(label)));
+    if (known.size < LABELS_THAT_MAKE_IT_OURS) continue;
+    const call = { labels, trailing: trailingClosures(code, close + 1) };
+    if (declared.some((list) => fits(call, list))) continue;
+    problems.push({
+      index: match.index,
+      kind: "call",
+      text: `.${match[1]}(${labels.map((label) => `${label}:`).join("")})`,
     });
   }
   return problems;
@@ -685,6 +728,25 @@ function wrongElements({ file, code }, types, lists) {
         index: match.index,
         kind: "element",
         text: `${match[1]}(${written[1]}:) takes=[${[...new Set(wanted)].join("|")}] written=[(…)]`,
+      });
+    }
+  }
+  return problems;
+}
+
+const TEST_MACRO = /#(require|expect)\(/gu;
+
+function macrosInsideThemselves({ code }) {
+  const problems = [];
+  for (const match of code.matchAll(TEST_MACRO)) {
+    const open = match.index + match[0].length - 1;
+    const inside = code.slice(open + 1, matching(code, open));
+    for (const inner of inside.matchAll(TEST_MACRO)) {
+      if (inner[1] !== match[1]) continue;
+      problems.push({
+        index: open + 1 + inner.index,
+        kind: "macro",
+        text: `#${inner[1]}(… #${inner[1]}(…))`,
       });
     }
   }
@@ -850,6 +912,8 @@ function problemsIn(files) {
   const parts = [...types.values()].flat();
   const entries = closureEntries(files);
   const lists = listParameters(files);
+  const methods = methodsDeclared(files);
+  for (const { payloads } of parts) for (const name of payloads.keys()) methods.delete(name);
   const everywhere = {
     everyone: new Set(
       parts.flatMap(({ kind, names, members }) =>
@@ -863,8 +927,10 @@ function problemsIn(files) {
       ...wrongPatterns(read, types),
       ...namesOutOfScope(read, types, everywhere),
       ...wrongCalls(read, types),
+      ...wrongMethodCalls(read, methods),
       ...wrongClosures(read, entries),
       ...wrongElements(read, types, lists),
+      ...macrosInsideThemselves(read),
       ...missingMembers(read, types),
       ...missingNestedMembers(read, types),
     ].map(({ index, kind, text }) => ({
@@ -914,6 +980,8 @@ const WHAT_IT_MEANS = {
     "写在这里的闭包收的参数个数，和 @Entry 现在声明的不一样（多半是别的 PR 给它加了或减了一个）",
   element:
     "这个参数现在收的是一列我们自己的类型，这里写的还是一列圆括号（多半是别的 PR 把它从圆括号换成了那个类型）",
+  macro:
+    "#require 里又套了一个 #require（#expect 同理），编译器报 recursive expansion；先把里面那个存成常量",
   member: "这个类型里现在没有这个名字",
   pattern: "这里拆开的个数和这个枚举项现在声明的不一样（多半是别的 PR 给它加了或减了一项）",
   gone: "这个类型以前在这里声明过，现在没有一处声明它（多半是搬家时只删没带走，或被别的 PR 删了；要是苹果也有同名的类型、这里用的是苹果的，把名字加进 APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER）",

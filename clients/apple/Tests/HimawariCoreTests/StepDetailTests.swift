@@ -25,6 +25,19 @@ import Testing
         #expect(ProcessStep.all(in: records).map(\.tool) == ["memory_search", nil])
     }
 
+    @Test func aStepKeepsTheMotionItStartedWithAndTakesTheMoreExactOneThatFollows() throws {
+        let line = #"{"id":"a","sequence":1,"itemId":"call-1","kind":"tool","phase":"started","name":"browser","text":"","motion":"window.read","occurredAt":"2026-12-25T00:00:00Z"}"#
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let started = try decoder.decode(ExecutionRecord.self, from: Data(line.utf8))
+        let fromAnOlderServer = try decoder.decode(ExecutionRecord.self, from: Data(line.replacingOccurrences(of: #""motion":"window.read","#, with: "").utf8))
+        let exact = ExecutionRecord(id: "b", sequence: 2, itemId: "call-1", kind: .tool, phase: .updated, name: "browser", occurredAt: started.occurredAt, motion: "window.edit")
+        let ended = ExecutionRecord(id: "c", sequence: 3, itemId: "call-1", kind: .tool, phase: .completed, name: "browser", occurredAt: started.occurredAt, motion: "")
+        #expect(ProcessStep.all(in: [started]).map(\.motion) == ["window.read"])
+        #expect(ProcessStep.all(in: [started, exact, ended]).map(\.motion) == ["window.edit"])
+        #expect(ProcessStep.all(in: [fromAnOlderServer]).map(\.motion) == [nil])
+    }
+
     @Test func aBrowserStepPointsAtThePictureTakenThenAndOtherStepsHaveNone() {
         let at = Date(timeIntervalSince1970: 1_800_000_000)
         let records = [

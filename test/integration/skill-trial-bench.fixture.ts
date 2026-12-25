@@ -4,6 +4,7 @@ import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  FILE_DIFF_CONFIGURATION_DEFAULTS,
   fixedTimeZone,
   type OwnerSkillSource,
   SKILLS_CONFIGURATION_DEFAULTS,
@@ -37,6 +38,7 @@ import {
 import { ProductionInboxWorker } from "../../apps/agent-service/src/production-inbox-worker.ts";
 import { ProductionMainThread } from "../../apps/agent-service/src/production-main-thread.ts";
 import { ProductionSkillBook } from "../../apps/agent-service/src/production-skill-book.ts";
+import { ProductionSkillImports } from "../../apps/agent-service/src/production-skill-imports.ts";
 import {
   ProductionSkillTrials,
   SKILL_TRIAL_KIND,
@@ -71,6 +73,11 @@ import {
   SkillReadingTest,
 } from "../../apps/agent-service/src/skill-reading-test.ts";
 import { readSkillTrialPlan } from "../../apps/agent-service/src/skill-trial-plan.ts";
+import {
+  SKILL_PLANNING_KIND,
+  SKILL_TRIAL_PLAN_CAPABILITY_REF,
+  SkillTrialPlanner,
+} from "../../apps/agent-service/src/skill-trial-planner.ts";
 import { copyMigratedDatabase } from "../fixtures/sqlite-migrated-template.ts";
 
 const OWNER_ID = createOwnerId("owner-skill-trials");
@@ -354,7 +361,15 @@ export async function skillTrialBench(input: {
     protector,
   });
   const reading = new SkillReadingTest({ ...scope, trials, payloads, protector, clock });
-  const reports: SkillTrialOutcome[] = [];
+  const planner = new SkillTrialPlanner({
+    ...scope,
+    trials,
+    payloads,
+    protector,
+    clock,
+    skillOf: (id) => skillTrials.files(id),
+  });
+  const reports: (readonly SkillTrialOutcome[])[] = [];
   const asked: SkillTrialAsk[] = [];
   const noticed: string[] = [];
   const skillTrials: ProductionSkillTrials = new ProductionSkillTrials({
@@ -363,6 +378,7 @@ export async function skillTrialBench(input: {
     trials,
     checks,
     reading,
+    planner,
     book,
     ledger: repository.actionLedger(),
     threadOf,
@@ -377,15 +393,15 @@ export async function skillTrialBench(input: {
     timeZone: fixedTimeZone("Asia/Tokyo"),
     clock,
     limits: { attemptMicros: 1_000_000, dailyMicros: input.dailyMicros ?? 100_000_000 },
-    report: async (outcome) => {
-      reports.push(outcome);
+    report: async (outcomes) => {
+      reports.push(outcomes);
     },
     ask: async (request) => {
       asked.push(request);
     },
     onFailure: (error) => failed("skill-trials", error),
   });
-  for (const kind of [SKILL_TRIAL_KIND, TRIAL_CHECK_KIND, SKILL_READING_KIND])
+  for (const kind of [SKILL_TRIAL_KIND, TRIAL_CHECK_KIND, SKILL_READING_KIND, SKILL_PLANNING_KIND])
     trials.onSettled(kind, () => skillTrials.wake());
   closers.push(async () => {
     await skillTrials.close();
@@ -488,9 +504,12 @@ export async function skillTrialBench(input: {
         new TextDecoder().decode(draftOf(`trial:${run.thread_id}`).get(name) ?? new Uint8Array()),
       see: (tool, seen) => see(run.id, run.thread_id, tool, seen),
       use: (capabilityRef, args) =>
-        (capabilityRef.startsWith("trial.skill.") ? reading : checks).run(
-          call(run.id, capabilityRef, args, `call-${next()}`),
-        ),
+        (capabilityRef === SKILL_TRIAL_PLAN_CAPABILITY_REF
+          ? planner
+          : capabilityRef.startsWith("trial.skill.")
+            ? reading
+            : checks
+        ).run(call(run.id, capabilityRef, args, `call-${next()}`)),
     });
     change(
       `INSERT INTO model_budget_accounts (owner_id, agent_id, account_id, parent_kind, run_id,
@@ -650,6 +669,15 @@ export async function skillTrialBench(input: {
         }),
       ),
   });
+  const imports = new ProductionSkillImports({
+    book,
+    payloads,
+    protector,
+    clock,
+    limits: SKILLS_CONFIGURATION_DEFAULTS,
+    fileDiff: FILE_DIFF_CONFIGURATION_DEFAULTS,
+    trials: skillTrials,
+  });
   const cards: SkillWriteApproval[] = [];
   const skillWrite = async (runId: string, toolCallId: string, args: Record<string, unknown>) =>
     (await writer.run(call(runId, SKILL_WRITE_CAPABILITY_REF, args, toolCallId), {
@@ -670,6 +698,8 @@ export async function skillTrialBench(input: {
     skillTrials,
     noticed,
     book,
+    imports,
+    planner,
     reports,
     failures,
     payloads,

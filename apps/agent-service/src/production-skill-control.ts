@@ -15,6 +15,7 @@ import {
   SkillDigestError,
   type SkillListing,
 } from "./production-skill-book.js";
+import { type ProductionSkillImports, SkillImportError } from "./production-skill-imports.js";
 import type { ProductionSkillTrials } from "./production-skill-trials.js";
 import { createSkillArchive, type SkillArchiveFormat } from "./skill-archive.js";
 import { shownSkillFile, skillFilesDiff } from "./skill-diff.js";
@@ -26,6 +27,9 @@ export const PRODUCTION_SKILL_OPERATIONS = Object.freeze([
   "skills.export.read",
   "skills.trial.read",
   "skills.change",
+  "skills.import.read",
+  "skills.import",
+  "skills.package.change",
 ] as const);
 
 type SkillsChange = Extract<GatewayV2Command, { type: "skills.change" }>["payload"];
@@ -34,6 +38,10 @@ export interface ProductionSkillControlOptions {
   readonly book: ProductionSkillBook;
   readonly clock: ClockPort;
   readonly trials?: Pick<ProductionSkillTrials, "shown" | "made">;
+  readonly imports: Pick<
+    ProductionSkillImports,
+    "preview" | "install" | "changePackage" | "members"
+  >;
   readonly fileDiff: FileDiffConfiguration;
 }
 
@@ -82,6 +90,13 @@ export class ProductionSkillControl {
           return {
             type: "skills.trial.snapshot",
             payload: await this.#trial(await this.#known(query.payload.name)),
+          };
+        case "skills.import.read":
+          return {
+            type: "skills.import.snapshot",
+            payload: await this.#options.imports.preview(
+              Buffer.from(query.payload.archiveBase64, "base64"),
+            ),
           };
         default:
           throw new Error("SKILL_OPERATION_NOT_INSTALLED");
@@ -150,6 +165,7 @@ export class ProductionSkillControl {
     return {
       ...item(listing),
       trial: trial ?? null,
+      package: await this.#package(listing),
       hasBundled: listing.bundled !== null,
       quotes: [...quotes.values()].sort((left, right) => (left.saidAt < right.saidAt ? -1 : 1)),
       reads: read?.reads ?? 0,
@@ -162,6 +178,14 @@ export class ProductionSkillControl {
         current: version === listing.version,
       })),
     };
+  }
+
+  async #package(listing: SkillListing) {
+    const origin = await this.#options.book.origin(listing);
+    if (!origin || origin.format === "skill") return null;
+    const { name, title, version, connections } = origin;
+    const members = await this.#options.imports.members(name);
+    return { name, title, version, connections, skills: members.map((member) => member.name) };
   }
 
   async #archive(listing: SkillListing, format: SkillArchiveFormat) {
@@ -199,6 +223,13 @@ export class ProductionSkillControl {
       command.scope.agentId !== scope.agentId
     )
       throw new ApplicationPortError(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "SKILL_OWNER_REQUIRED");
+    if (command.type === "skills.import") return this.#install(command);
+    if (command.type === "skills.package.change") {
+      const { package: name, enabled } = command.payload;
+      if ((await this.#options.imports.members(name)).length === 0) refused("SKILL_NOT_FOUND");
+      const changed = await this.#options.imports.changePackage(name, enabled);
+      return { resultRef: `skill-package:${command.idempotencyKey}`, replayed: changed === 0 };
+    }
     if (command.type !== "skills.change") throw new Error("SKILL_OPERATION_NOT_INSTALLED");
     const { name, action, version } = command.payload as SkillsChange;
     const listing = await this.#known(name);
@@ -222,5 +253,23 @@ export class ProductionSkillControl {
       now: this.#options.clock.now(),
     });
     return { resultRef: `${name}:${changed.revision}`, replayed: false };
+  }
+
+  async #install(command: Extract<GatewayV2Command, { type: "skills.import" }>) {
+    const { archiveBase64, digest } = command.payload;
+    try {
+      const installed = await this.#options.imports.install({
+        archive: Buffer.from(archiveBase64, "base64"),
+        digest,
+        key: command.idempotencyKey,
+      });
+      return {
+        resultRef: `skill-import:${digest.slice(0, 32)}`,
+        replayed: installed.length === 0,
+      };
+    } catch (error) {
+      if (error instanceof SkillImportError) refused(error.code);
+      throw error;
+    }
   }
 }

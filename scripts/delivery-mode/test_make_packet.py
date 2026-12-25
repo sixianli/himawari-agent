@@ -1217,7 +1217,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assert_maintenance_fixtures_pass(packet)
         self.assertNotIn('speech', static_root_configuration(self.render())(copy.deepcopy(original)))
 
-    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'navigationTimeoutMs': 60000, 'actionTimeoutMs': 5000, 'settleMs': 500, 'slowAfterMs': 8000, 'reopenAfterMs': 20000, 'giveUpAfterMs': 30000, 'publicKeepDays': 30, 'handOver': {'controlSeconds': 600, 'warnSeconds': 60}}}
+    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'navigationTimeoutMs': 60000, 'actionTimeoutMs': 5000, 'settleMs': 500, 'slowAfterMs': 8000, 'reopenAfterMs': 20000, 'giveUpAfterMs': 30000, 'publicKeepDays': 30, 'refusalKeepHours': 6, 'handOver': {'controlSeconds': 600, 'warnSeconds': 60}}}
 
     def test_a_computers_target_turns_on_user_computers_and_the_browser_only(self):
         additions = json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET))
@@ -1242,7 +1242,7 @@ class DerivedExpectationsTest(RenderedPacket):
             {'browser': {key: value for key, value in browser.items() if key != 'stepImageQuality'}},
             {'browser': {key: value for key, value in browser.items() if key != 'handOver'}},
             {'browser': {**browser, 'handOver': {**browser['handOver'], 'warnSeconds': 600}}},
-            {'browser': {**browser, 'publicKeepDays': 0}}, {'browser': {**browser, 'handOver': {**browser['handOver'], 'waitSeconds': 600}}},
+            {'browser': {**browser, 'publicKeepDays': 0}}, {'browser': {**browser, 'refusalKeepHours': 0}}, {'browser': {**browser, 'handOver': {**browser['handOver'], 'waitSeconds': 600}}},
             {'browser': {**browser, 'handOver': {**browser['handOver'], 'extra': 1}}},
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_COMPUTERS_TARGET_INVALID'):
@@ -1387,6 +1387,11 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assertEqual(switched['runPolicy']['judgments'], judgments)
         self.assertNotIn('ownerIntentCheck', switched['runPolicy'])
         self.assertEqual(switched['runPolicy']['importDuplicates'], {'pairsPerCall': 8})
+
+    def test_every_judgment_the_production_instance_turns_on_is_accepted(self):
+        judgments = INSTANCE['configTargets']['judgments']
+        self.assertIn('purchase', judgments)
+        self.assertEqual(json.loads(packet_maker.run_policy_target(None, judgments=judgments)), {'judgments': judgments})
 
     def test_a_judgments_target_outside_the_supported_shape_is_refused(self):
         valid = self.JUDGMENT_SETTINGS

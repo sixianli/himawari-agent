@@ -330,6 +330,7 @@ final class SettingsPagesTests: XCTestCase {
         mine.tap()
         XCTAssertTrue(app.staticTexts["转发：山田的报价"].waitForExistence(timeout: 5), "the mail did not open")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["报价单.pdf"].firstMatch, in: app), "the mail does not list its attachment")
+        XCTAssertEqual(app.staticTexts["报价单.pdf"].firstMatch.value as? String, "182 KB", "the first thing named after the attachment is not its row")
         app.terminate()
 
         let empty = DemoApp.launch("next-20-mailbox-received-empty")
@@ -377,6 +378,29 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(receiveOnly.buttons["信末那一行"].exists, "a mailbox that cannot send offers a last line")
     }
 
+    func testWebsiteAccountsSayWhichAddressIsClosedAndOneTapClosesOrReopensIt() throws {
+        let app = DemoApp.launch("next-20-mailbox-accounts")
+        let open = app.buttons["mailbox-account-shop.example"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the list has no account")
+        XCTAssertNotEqual(open.value as? String, "地址关了", "an open address says it is closed")
+        let closed = app.buttons["mailbox-account-salon.example"]
+        XCTAssertEqual(closed.value as? String, "地址关了", "a closed address does not say so: \(closed.label)")
+        open.tap()
+        let power = app.buttons["mailbox-account-power"]
+        XCTAssertTrue(power.waitForExistence(timeout: 5), "the account page has no close button")
+        XCTAssertEqual(power.label, "关掉这个地址")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "重新打开" }, "closing the address did not offer opening it")
+        XCTAssertTrue(app.staticTexts["关掉以后，寄到这个地址的信一律拒收。"].exists, "the page does not say what closing does")
+        power.tap()
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { power.label == "关掉这个地址" }, "reopening the address did not take")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-20-mailbox-accounts-empty")
+        XCTAssertTrue(empty.staticTexts["还没有注册过网站"].waitForExistence(timeout: 10), "an empty list says nothing")
+        XCTAssertFalse(empty.buttons["mailbox-account-shop.example"].exists, "an empty list shows an account")
+    }
+
     func testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays() throws {
         let app = DemoApp.launch("next-16-done-actions")
         let page = app.collectionViews.firstMatch
@@ -416,6 +440,28 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertTrue(undo.staticTexts["已删除，到时不会再提醒你"].waitForExistence(timeout: 5), "deleting did not show the reminder deleted in place")
         XCTAssertFalse(undo.buttons["done-action-undo"].exists, "the undo button stays after undoing")
         XCTAssertFalse(undo.buttons["done-action-open"].exists, "a deleted reminder still opens as if it were there")
+    }
+
+    func testTheVaultListsWhatWasPaidAndSaysWhichPaymentIsNotConfirmed() throws {
+        let app = DemoApp.launch("next-23-vault-payments")
+        let made = app.buttons["payments-made"]
+        XCTAssertTrue(made.waitForExistence(timeout: 10), "the vault has no row for payments made")
+        XCTAssertTrue(made.label.contains("2"), "the row does not count the payments: \(made.label)")
+        attachScreenshot("vault payments", app: app)
+        made.tap()
+        let paid = app.buttons["payment-payment-beans"]
+        XCTAssertTrue(paid.waitForExistence(timeout: 5), "the payments page does not list the payment")
+        XCTAssertTrue(paid.label.contains("¥3,480"), "a payment does not say how much: \(paid.label)")
+        XCTAssertFalse(paid.label.contains("还没确认"), "a confirmed payment says it is not confirmed: \(paid.label)")
+        XCTAssertTrue(app.buttons["payment-payment-unknown"].label.contains("可能付了，还没确认"), "an unconfirmed payment does not say so")
+        attachScreenshot("payments made", app: app)
+        paid.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "M-20261201")).firstMatch.waitForExistence(timeout: 5), "a payment's page does not show its order number")
+        app.terminate()
+
+        let empty = DemoApp.launch("next-23-vault-no-payments")
+        XCTAssertTrue(empty.navigationBars.firstMatch.waitForExistence(timeout: 10), "the vault did not open")
+        XCTAssertFalse(empty.buttons["payments-made"].exists, "the vault offers a payments page when nothing was paid")
     }
 
     func testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll() throws {
@@ -548,6 +594,49 @@ final class SettingsPagesTests: XCTestCase {
         let bundled = DemoApp.launch("next-20-her-skill-bundled")
         XCTAssertTrue(bundled.buttons["在对话里改"].waitForExistence(timeout: 10), "the built-in skill page did not open")
         XCTAssertFalse(bundled.staticTexts["试跑"].exists, "a skill that was never tried shows a trial")
+    }
+
+    func testAPluginIsOpenedFirstAndOnlyInstallsWhenAsked() throws {
+        func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        }
+        let app = DemoApp.launch("next-23-her-skill-import")
+        XCTAssertTrue(app.staticTexts["里面有 2 个技能"].waitForExistence(timeout: 10), "opening a plugin does not say how many skills are inside")
+        XCTAssertTrue(app.staticTexts["装好以后你自己登录"].exists, "the app to connect does not say signing in comes later")
+        XCTAssertTrue(app.staticTexts["1 条自动运行的命令"].exists, "what is left out is not listed")
+        row("写会议纪要", in: app).tap()
+        XCTAssertTrue(app.staticTexts["先写结论，再写谁要做什么、哪天之前。没定下来的单独列。"].waitForExistence(timeout: 5), "the full text of a skill cannot be read before installing")
+        app.navigationBars.buttons.firstMatch.tap()
+        let cancel = app.buttons["取消"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "the plugin page has no cancel button")
+        cancel.tap()
+        XCTAssertTrue(app.navigationBars["技能"].waitForExistence(timeout: 5), "cancelling did not go back to the list")
+        XCTAssertFalse(row("写会议纪要", in: app).exists, "cancelling still installed a skill")
+        app.terminate()
+
+        let installing = DemoApp.launch("next-23-her-skill-import")
+        XCTAssertTrue(installing.buttons["装上"].waitForExistence(timeout: 10), "the plugin page has no install button")
+        installing.buttons["装上"].tap()
+        XCTAssertTrue(row("追待办", in: installing).waitForExistence(timeout: 5), "installing did not add the second skill")
+        row("写会议纪要", in: installing).tap()
+        let trying = installing.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "正在试")).firstMatch
+        XCTAssertTrue(trying.waitForExistence(timeout: 5), "an installed skill does not say it is being tried")
+    }
+
+    func testAPluginCanBeTurnedOffAsAWhole() throws {
+        let app = DemoApp.launch("next-23-her-skill-package")
+        let toggle = app.switches["启用"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "the plugin page has no switch")
+        let off = app.descendants(matching: .staticText).matching(NSPredicate(format: "label CONTAINS %@", "已停用"))
+        XCTAssertEqual(off.count, 0, "a plugin that is on shows a skill as off")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertTrue(off.firstMatch.waitForExistence(timeout: 5), "turning the plugin off left its skills on")
+        XCTAssertEqual(off.count, 2, "turning the plugin off did not turn off both skills")
+        app.terminate()
+
+        let bundled = DemoApp.launch("next-20-her-skill-bundled")
+        XCTAssertTrue(bundled.buttons["在对话里改"].waitForExistence(timeout: 10), "the built-in skill page did not open")
+        XCTAssertFalse(bundled.staticTexts["来自插件包"].exists, "a built-in skill says it came from a plugin")
     }
 
     func testDeletingASkillAsksFirstAndTakesItOffTheList() throws {

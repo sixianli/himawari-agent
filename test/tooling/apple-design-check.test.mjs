@@ -15,6 +15,7 @@ import {
   findDrillInViolations,
   findEmptyStateViolations,
   findEndlessPictures,
+  findReturningScrollers,
   findFontViolations,
   findForgetfulSwitches,
   findMainThreadReads,
@@ -22,6 +23,7 @@ import {
   findPasteboardWrites,
   findPronounViolations,
   findSilentCopies,
+  findSqueezedButtons,
   findSqueezedTiles,
   findStructureViolations,
   findSwallowedFailures,
@@ -1039,6 +1041,75 @@ it("catches chat pictures that stay in memory for as long as the app runs", () =
     public internal(set) var texts: [String: String] = [:]
     let images: [String: Data]`;
   expect(findEndlessPictures(fixed, file)).toEqual([]);
+});
+
+it("catches a hidden scroller that a mouse brings back next to lazy rows", () => {
+  const file = "Sources/HimawariChat/ChatTranscript.swift";
+  const shipped = `        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) { rows }
+        }
+        .scrollIndicators(.hidden)
+        ScrollView(.vertical, showsIndicators: false) { other }`;
+  expect(findReturningScrollers(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["scroller-comes-back", 4],
+    ["scroller-comes-back", 5],
+  ]);
+  expect(
+    findReturningScrollers(
+      shipped.replace("(.hidden)", "(.never)").split("\n").slice(0, 4).join("\n"),
+      file,
+    ),
+  ).toEqual([]);
+  const fixedRows = `        ScrollView {
+            VStack(spacing: 0) { rows }
+        }
+        .scrollIndicators(.hidden)`;
+  expect(findReturningScrollers(fixedRows, file)).toEqual([]);
+});
+
+it("catches two wide buttons that share one row at every text size", () => {
+  const file = "Sources/HimawariManage/Waiting/WaitingCards.swift";
+  const shipped = `            HStack(spacing: 8) {
+                Button(decline.label, action: decline.action)
+                    .buttonStyle(.glass)
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
+                Button(confirm.label, action: confirm.action)
+                    .prominentButton()
+                    .controlSize(.large)
+                    .buttonSizing(.flexible)
+            }`;
+  expect(findSqueezedButtons(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["squeezed-buttons", 1],
+  ]);
+  const wideWords = `        HStack(spacing: 10) {
+            Button(action: close) {
+                Text(L.text("browser.phone.noNeed"))
+                    .frame(maxWidth: .infinity)
+            }
+            .prominentButton(.secondary)
+            Button { openOnPhone(address) } label: {
+                Text(OwnDevice.text("browser.phone.open"))
+                    .frame(maxWidth: .infinity)
+            }
+            .prominentButton()
+        }`;
+  expect(findSqueezedButtons(wideWords, file).map((v) => [v.code, v.line])).toEqual([
+    ["squeezed-buttons", 1],
+  ]);
+  const paired = `            ButtonPair {
+                Button(confirm.label, action: confirm.action).prominentButton()
+            } other: {
+                Button(decline.label, action: decline.action).buttonStyle(.glass)
+            }`;
+  expect(findSqueezedButtons(paired, file)).toEqual([]);
+  expect(findSqueezedButtons(shipped.replace("HStack(spacing: 8)", "VStack"), file)).toEqual([]);
+  const oneWide = `            HStack(spacing: 8) {
+                Image(systemName: "bell")
+                Button("好") {}
+                    .buttonSizing(.flexible)
+            }`;
+  expect(findSqueezedButtons(oneWide, file)).toEqual([]);
 });
 
 it("catches a notice that the second tap puts away at once", () => {

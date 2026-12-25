@@ -34,7 +34,7 @@ import {
   REVIEW_BOARD_HEADER,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   approximateTokens,
   COMPACTION_TRIGGER_CAP_TOKENS,
@@ -77,8 +77,9 @@ afterEach(async () => {
 });
 
 type Reply =
-  | { readonly text: string }
+  | { readonly text: string; readonly cut?: true }
   | {
+      readonly cut?: true;
       readonly tool: string;
       readonly input: string;
       readonly also?: readonly { readonly tool: string; readonly input: string }[];
@@ -199,9 +200,17 @@ async function loopback(reply: (index: number, body: string) => Reply) {
           ],
         }),
       );
+      if (answer.cut) {
+        response.end();
+        return;
+      }
       response.write(frame({}, "tool_calls"));
     } else {
       response.write(frame({ role: "assistant", content: answer.text }));
+      if (answer.cut) {
+        response.end();
+        return;
+      }
       response.write(frame({}, "stop"));
     }
     response.end("data: [DONE]\n\n");
@@ -1565,7 +1574,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     );
     expect(bodies).toHaveLength(0);
     expect(turnEvents[0]?.filter((event) => event.type === "runtime.failed")).toEqual([
-      expect.objectContaining({ errorCode: "PI_MODEL_ERROR" }),
+      expect.objectContaining({ errorCode: "PI_REQUEST_HEAD_DIVERGED" }),
     ]);
     expect(JSON.stringify(projection.saved)).toContain("PI_REQUEST_HEAD_DIVERGED");
   });
@@ -2652,6 +2661,117 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(server.bodies[3]).toBe(server.bodies[1]);
     expect(server.bodies.join("\n")).not.toContain("context_edit");
     expect(findPrefixBreak(server.bodies[0] ?? "", server.bodies[4] ?? "")).toBeNull();
+  });
+
+  const lineCutConversation = async (reply: (index: number, body: string) => Reply) => {
+    const resent: { code: string; message: string }[] = [];
+    const said: { timestamp: unknown; text: string }[] = [];
+    const tools = new SearchTools();
+    const execute = vi.spyOn(tools, "execute");
+    const outcome = await conversation(
+      [{ prompt: "写个小游戏" }],
+      reply,
+      () => undefined,
+      {
+        tools,
+        onModelStreamResent: (_request, failure) => resent.push(failure),
+        onAssistantText: (_request, message) => said.push(message),
+      },
+      false,
+    );
+    return { ...outcome, resent, said, ran: execute.mock.calls.length };
+  };
+  const SEARCH = { tool: "web_search", input: JSON.stringify({ query: "打砖块" }) } as const;
+
+  it("[LINE-CUT] a line that drops while the model writes its next tool call is taken up again with the same bytes, and nothing runs twice", async () => {
+    const { bodies, turnEvents, resent, ran, projection } = await lineCutConversation((index) =>
+      index === 0
+        ? SEARCH
+        : index === 1
+          ? { ...SEARCH, input: '{"query":"写到一', cut: true }
+          : index === 2
+            ? SEARCH
+            : { text: "写好了" },
+    );
+    expect(turnEvents[0]?.at(-1)?.type).toBe("runtime.completed");
+    expect(bodies).toHaveLength(4);
+    expect(bodies[2]).toBe(bodies[1]);
+    expect(ran).toBe(2);
+    expect(resent).toEqual([
+      { code: "PI_MODEL_STREAM_CUT", message: "Stream ended without finish_reason" },
+    ]);
+    expect(JSON.stringify(projection.saved)).not.toContain("写到一");
+    expect(turnEvents[0]?.filter(({ type }) => type === "runtime.failed")).toEqual([]);
+  });
+
+  it("[LINE-CUT] words already shown are replaced in place, not said twice", async () => {
+    const { turnEvents, said, projection } = await lineCutConversation((index) =>
+      index === 0
+        ? SEARCH
+        : index === 1
+          ? { text: "我先把球", cut: true }
+          : { text: "写好了，可以玩了。" },
+    );
+    expect(turnEvents[0]?.at(-1)?.type).toBe("runtime.completed");
+    expect([...new Set(said.map(({ text }) => text))]).toEqual(["我先把球", "写好了，可以玩了。"]);
+    expect(said.at(-1)?.text).toBe("写好了，可以玩了。");
+    expect(new Set(said.map(({ timestamp }) => timestamp)).size).toBe(1);
+    expect(JSON.stringify(projection.saved)).not.toContain("我先把球");
+  });
+
+  it("REVERSE [LINE-CUT] a line that drops twice in a row fails, and says the line dropped", async () => {
+    const { bodies, turnEvents, resent } = await lineCutConversation((index) =>
+      index === 0 ? SEARCH : { text: "我先", cut: true },
+    );
+    expect(bodies).toHaveLength(3);
+    expect(resent).toHaveLength(1);
+    expect(turnEvents[0]).toContainEqual(
+      expect.objectContaining({ type: "runtime.failed", errorCode: "PI_MODEL_STREAM_CUT" }),
+    );
+  });
+
+  it("[LINE-CUT] the half already shown never shrinks while the same request is written again, also when that drops too", async () => {
+    const lengths = (said: readonly { text: string }[]) => said.map(({ text }) => text.length);
+    const failed = await lineCutConversation((index) =>
+      index === 0
+        ? SEARCH
+        : index === 1
+          ? { text: "我先把球和板子写好", cut: true }
+          : { text: "我先", cut: true },
+    );
+    expect(failed.turnEvents[0]?.some(({ type }) => type === "runtime.failed")).toBe(true);
+    expect(failed.said.at(-1)?.text).toBe("我先把球和板子写好");
+    expect(lengths(failed.said)).toEqual(lengths(failed.said).toSorted((a, b) => a - b));
+    const finished = await lineCutConversation((index) =>
+      index === 0
+        ? SEARCH
+        : index === 1
+          ? { text: "我先把球和板子写好", cut: true }
+          : { text: "写好了。" },
+    );
+    expect(finished.turnEvents[0]?.at(-1)?.type).toBe("runtime.completed");
+    expect(JSON.stringify(finished.projection.saved)).not.toContain("我先把球和板子");
+    expect(JSON.stringify(finished.projection.saved)).toContain("写好了。");
+  });
+
+  it("REVERSE [LINE-CUT] before any tool ran the whole turn is started over by the coordinator, so nothing is resent here", async () => {
+    const { bodies, turnEvents, resent } = await lineCutConversation(() => ({
+      text: "我先",
+      cut: true,
+    }));
+    expect(bodies).toHaveLength(1);
+    expect(resent).toEqual([]);
+    expect(turnEvents[0]).toContainEqual(
+      expect.objectContaining({ type: "runtime.failed", errorCode: "PI_MODEL_STREAM_CUT" }),
+    );
+  });
+
+  it("REVERSE [LINE-CUT] a request the provider turned down is not sent again", async () => {
+    const { bodies, resent } = await lineCutConversation((index) =>
+      index === 0 ? SEARCH : { status: 400 },
+    );
+    expect(bodies).toHaveLength(2);
+    expect(resent).toEqual([]);
   });
 
   it("[RETRY-429] a rate-limited request is resent once the provider allows it and the turn completes", async () => {

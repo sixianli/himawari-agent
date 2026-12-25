@@ -7,6 +7,36 @@
   ],
   "features": [
     {
+      "feature": "同意卡、同意详情页：两个回答按钮在最大字号下上下排",
+      "scenes": [],
+      "checks": "字号调到最大时，两个按钮上下排、各占一整行，字不会挤成一字一行；平常字号下照旧左右并排，同意在右边",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize",
+        "HimawariUITests/ApprovalsTests/testTheTwoAnswersShareARowAtTheStandardTextSize"
+      ]
+    },
+    {
+      "feature": "等你同意：别的 agent 送来的记忆和项目笔记（ADR 0370）",
+      "scenes": ["next-15-her-waiting"],
+      "checks": "一个 agent 送来的记忆是一张卡，点开逐条列出、默认全选、能去掉几条，按钮数字跟着变；存下后卡没了、“等你同意”的数字减一，“处理过的”里写存下几条、几条没要；点开能撤销，先问再撤，整张卡和数字都回来；项目笔记也是一张卡，点“放进来”后出现在“处理过的”；没有 agent 送东西时一张这样的卡都没有",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testAnAgentsMemoriesAreOneCardThatCanBeSavedInPartAndAskedAgain",
+        "HimawariUITests/ApprovalsTests/testAProjectsFirstNotesAreOneCardAndTheAnswerIsUnderHandled",
+        "HimawariUITests/ApprovalsTests/testWithoutAnythingFromAgentsOnlyHimawarisOwnRequestsWait",
+        "HimawariUITests/ApprovalsTests/testThePagesForWhatAgentsSendScrollToTheirLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
+      "feature": "agent 页：它存下的记忆、按批撤销、项目笔记开关（ADR 0370）",
+      "scenes": ["next-15-her-agent", "next-15-her-agent-memories"],
+      "checks": "“它存下的记忆”写条数，点开按批列出，没要的不列；撤销一批先问再撤，撤完是空的；回答过的项目各有一个开关，能关能开；还在等你回答的项目没有开关",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testAnAgentsPageLeadsToWhatItSavedAndUndoingABatchEmptiesIt",
+        "HimawariUITests/ApprovalsTests/testAnAgentsPageSwitchesOnlyProjectsAlreadyAnswered",
+        "HimawariUITests/ApprovalsTests/testThePagesForWhatAgentsSendScrollToTheirLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
       "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
       "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
       "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页有“最近的整理”一组，点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一组（演示里撤回不会真发出去）",
@@ -24,11 +54,12 @@
         "16-chat-states-9-result-unconfirmed",
         "16-chat-states-10-failed"
       ],
-      "checks": "点输入栏里文字的上方、下方、左边和文字本身，每次都弹出键盘、输入框拿到焦点；打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示；顶上的形象跟着状态变：安静时空闲、查东西时在办事、没连上时睡觉；顶上会动的 3D 形象不往无障碍树里放任何场景零件（正在办事的聊天里，形象范围内没有类型不明的元素）；要深色打开的演示场景真的画成深色、浅色的是浅色；字号调到最大时顶上的形象跟着变大、但最多大到默认的一倍半，聊天记录里每一行字占的面积都比默认字号大一半以上（单行短字变宽、长字换行变高）；回答到一半断线时过程行不再说“正在查路线”，改说没连上，连上的回答照常显示进度",
+      "checks": "点输入栏里文字的上方、下方、左边和文字本身，每次都弹出键盘、输入框拿到焦点；打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示；顶上的形象跟着状态变：安静时空闲、查东西时在办事、没连上时睡觉；开了“减弱动态效果”用的静止画面里向日葵一定画得出来，圆里不会一直是空的；顶上会动的 3D 形象不往无障碍树里放任何场景零件（正在办事的聊天里，形象范围内没有类型不明的元素）；要深色打开的演示场景真的画成深色、浅色的是浅色；字号调到最大时顶上的形象跟着变大、但最多大到默认的一倍半，聊天记录里每一行字占的面积都比默认字号大一半以上（单行短字变宽、长字换行变高）；回答到一半断线时过程行不再说“正在查路线”，改说没连上，连上的回答照常显示进度",
       "tests": [
         "HimawariUITests/ChatComposerTests/testTappingAnywhereOnTheInputBarBringsUpTheKeyboard",
         "HimawariUITests/ChatComposerTests/testTypingBringsUpTheSendButton",
         "HimawariUITests/ChatComposerTests/testTheAvatarAtTheTopShowsWhatHimawariIsDoing",
+        "HimawariUITests/ChatComposerTests/testTheStillAvatarIsDrawnAndNeverLeavesTheCircleEmpty",
         "HimawariUITests/ChatComposerTests/testTheMovingHimawariAtTheTopAddsNothingToTheAccessibilityTree",
         "HimawariUITests/ChatComposerTests/testTheChatAvatarGrowsWithTheTextSizeAndStopsShortOfCrowdingTheChat",
         "HimawariUITests/ChatComposerTests/testADemoSceneAskedForTheDarkLookIsDrawnDarkWhateverTheSavedAppearance",
@@ -160,12 +191,37 @@
       ]
     },
     {
+      "feature": "付款前的卡：店、东西、总价、用什么付，变价了说没付并重新问（ADR 0398）",
+      "scenes": ["next-23-chat-payment-card", "next-23-chat-payment-changed"],
+      "checks": "买东西那一轮下面有付款卡：店名和网址、大字总价、东西、运费、用什么付、送达、退货、以后扣不扣钱各一行，按钮是“付 ¥3,480”和“不买”，没有“以后都行”；点“看网页上这一页”打开那一页；没变过价的卡不说变价；变价的卡第一句是“没付，总价变了”，写你同意的、现在的和差在哪，按钮写新的总价，不再给旧的总价",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAPaymentCardSaysTheShopTheTotalAndWhatItIsPaidWithAndOpensThePage",
+        "HimawariUITests/ChatComposerTests/testAPaymentWhoseTotalChangedSaysItWasNotPaidAndAsksForTheNewTotal"
+      ]
+    },
+    {
+      "feature": "保险箱里“付过的”（ADR 0398）",
+      "scenes": ["next-23-vault-payments", "next-23-vault-no-payments"],
+      "checks": "付过东西以后保险箱多一行“付过的”，写几笔；点进去每笔写店和金额，没确认的写“可能付了，还没确认”，确认了的不写；点开一笔看得到订单号；一笔都没付过时这一行不出现",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheVaultListsWhatWasPaidAndSaysWhichPaymentIsNotConfirmed"
+      ]
+    },
+    {
       "feature": "改了文件之后没说话：这一轮结束系统补一条，列出改了哪些文件，点开看差异、撤回这个文件（ADR 0338 第 5 步）",
       "scenes": ["next-20-chat-file-note"],
       "checks": "中途停下的那一轮下面有“系统补充”卡，标题“这一轮改了 1 个文件，Himawari 没提”，文件行写“改了”和加 3 删 2；点开是这一轮的改动和“撤回这个文件”，撤回后关掉回到聊天，那一行写“已撤回”；“在‘做过的事’里看”打开做过的事；改完说过话的那一轮（next-18）没有补充卡",
       "tests": [
         "HimawariUITests/ChatComposerTests/testARoundThatChangedAFileAndSaidNothingGetsANoteThatOpensTheChangesAndUndoesIt",
         "HimawariUITests/ChatComposerTests/testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot"
+      ]
+    },
+    {
+      "feature": "Himawari 用自己的名义注册网站，点一次卡（ADR 0382）",
+      "scenes": ["next-20-chat-sign-up-card"],
+      "checks": "那一轮下面有“用 Himawari 的名义注册天气网站？”卡：显示的名字、用的地址、密码在 iPhone 上当场生成、不花钱、条款、网站各一行，条款带下划线、能点开；按钮是“注册”和“先不注册”。点“注册”以后手机直接弹出刷脸，刷完不再出保险箱的单子；取消刷脸才出现那张单子",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree"
       ]
     },
     {
@@ -225,6 +281,17 @@
       ]
     },
     {
+      "feature": "网站不让云端浏览器进时换到你 Mac 的 Chrome（ADR 0381 决定 6～8）",
+      "scenes": ["next-21-chat-mac-card", "next-21-chat-mac-away-card"],
+      "checks": "Mac 连着时卡上写要做什么、会用到什么、会留下什么，按钮是“只这一次”“这个网站以后都用 Mac”“不用”，没有通用的放行选择；Mac 没连着时写明没连着，按钮是“Mac 连上后接着办”“我自己打开网站”“不用”，没有“以后都用”，也没有正在办的那一行",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testASiteThatRefusesTheCloudBrowserAsksOnceForYourMacWithThreeAnswers",
+        "HimawariUITests/ChatComposerTests/testAMacThatIsAwayOffersToGoOnLaterOrToOpenTheSiteYourselfAndNeverSaysItIsWorking",
+        "HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
+        "HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框里显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
@@ -238,9 +305,10 @@
     {
       "feature": "左滑聊天看每条消息的时间",
       "scenes": ["next-5-chat-sent-times"],
-      "checks": "没滑时屏幕右边缘没有时间露出来的笔画；滑开后每条消息右边有时间，而且没有被屏幕边切掉（手指滑动那一下还没测）",
+      "checks": "没滑时屏幕右边缘没有时间露出来的笔画；滑开后每条消息右边有时间，而且没有被屏幕边切掉；手指在正文上左滑会露出时间，在表格或代码框上左滑，消息原地不动",
       "tests": [
-        "HimawariUITests/ChatMessageMenuTests/testTheTimeOfAMessageStaysOffTheScreenUntilTheChatIsPulledAside"
+        "HimawariUITests/ChatMessageMenuTests/testTheTimeOfAMessageStaysOffTheScreenUntilTheChatIsPulledAside",
+        "HimawariUITests/ChatMessageMenuTests/testPullingATableOrACodeBlockSidewaysLeavesTheMessagesWhereTheyAre"
       ]
     },
     {
@@ -248,6 +316,8 @@
       "scenes": [
         "next-2-chat-format",
         "next-2-chat-format-streaming",
+        "next-2-chat-table",
+        "next-2-chat-table-records",
         "next-5-chat-rich",
         "next-5-chat-replied"
       ],
@@ -357,10 +427,26 @@
     },
     {
       "feature": "要你同意：Himawari 页里的待同意列表",
-      "scenes": ["next-3-her-approvals"],
-      "checks": "在最大字号下能滑到最后一行（同意、拒绝还没测）",
+      "scenes": [
+        "next-3-her-approvals",
+        "next-20-her-approvals-offline",
+        "next-20-her-approvals-unread"
+      ],
+      "checks": "在最大字号下能滑到最后一行；点开一件事，同意发出去后页面关掉、卡没了、数字减一；没发出去时卡和页面都留着，写明没送出去，按钮还能再点；没答过时不显示失败；读不到时写明没读出来、能再试一次，不说“没有”",
       "tests": [
+        "HimawariUITests/ApprovalsTests/testAnAnswerThatCannotBeSentStaysInTheListAndSaysWhy",
+        "HimawariUITests/ApprovalsTests/testAnAnswerThatCannotBeSentKeepsTheRequestPageOpen",
+        "HimawariUITests/ApprovalsTests/testAListThatCouldNotBeReadSaysSoInsteadOfNothingWaiting",
+        "HimawariUITests/ApprovalsTests/testAnAnswerThatWasSentClosesThePageAndTakesTheCardAway",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
+      ]
+    },
+    {
+      "feature": "点“等你同意”的通知，直接打开那一件事",
+      "scenes": ["next-20-her-approval-from-push"],
+      "checks": "带着那件事的编号打开 Himawari 页，直接到那件事的详情；返回后停在“等你同意”列表，不会自己又弹开",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testANotificationOpensTheRequestItIsAboutAndGoingBackStaysOnTheList"
       ]
     },
     {
@@ -603,6 +689,14 @@
       ]
     },
     {
+      "feature": "让 Himawari 买东西：一张付款卡，点一次就付好，记进保险箱的“付过的”（ADR 0398）",
+      "scenes": [],
+      "checks": "反向：请 Himawari 在测试商店买东西，卡上写店名和总价，点“不买”后回答说没有付款，商店没收到订单。再请一次，点“付 ¥3,480”后回答说付好了，商店正好收到一单、金额就是卡上那个数，保险箱页多出“付过的”，点开列出这一笔",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testOneYesOnThePaymentCardPlacesOneOrderAndANoPlacesNone"
+      ]
+    },
+    {
       "feature": "接手卡上“输入账号密码”：在手机上填，直接登进云端浏览器",
       "scenes": [],
       "checks": "保险箱里没有的网站，Himawari 停在登录页请你来时，卡片上有“输入账号密码”；填好点填入，回答说你在手机上填好了、页面到了登录后的地址，回答里没有你填的密码，也没打开实时画面，服务器记同意。反向：不是登录的接手卡没有这个按钮",
@@ -647,7 +741,7 @@
       ]
     },
     {
-      "feature": "Himawari 的邮箱：地址、收到的信、发出的信、信末那一行、停用和重新启用",
+      "feature": "Himawari 的邮箱：地址、收到的信、发出的信、网站上的账号、信末那一行、停用和重新启用",
       "scenes": [
         "next-20-mailbox",
         "next-20-mailbox-off",
@@ -659,16 +753,22 @@
         "next-20-mailbox-letter-sent",
         "next-20-mailbox-signature",
         "next-20-mailbox-receive-only",
-        "next-20-her-no-mailbox"
+        "next-20-mailbox-accounts",
+        "next-20-mailbox-accounts-empty",
+        "next-20-mailbox-account",
+        "next-20-her-no-mailbox",
+        "next-20-chat-letter"
       ],
-      "checks": "写出地址，点复制变成“复制好了”，有“存进通讯录”；停用后换成“重新启用”，再点换回来；Himawari 页那一行停用时写“停用了”，没有邮箱的服务器不出现这一行；每封信写是谁来的，陌生人的信不写“你转来的”；打开转来的信能看到标题和附件名；没有信时说“还没有信”；发出的信写着写给谁，打开能看到信末那一行；信末那一行能改名字；还不能发信的邮箱不出现这两行；每一页都在最大字号下能滑到最后一行（系统的新建联系人页要通讯录权限，还没测）",
+      "checks": "照着信写的回答下面有一行“你转来的信”，点开就是那封信，关掉回到对话，普通回答没有这一行；写出地址，点复制变成“复制好了”，有“存进通讯录”；停用后换成“重新启用”，再点换回来；Himawari 页那一行停用时写“停用了”，没有邮箱的服务器不出现这一行；每封信写是谁来的，陌生人的信不写“你转来的”；打开转来的信能看到标题和附件名；没有信时说“还没有信”；发出的信写着写给谁，打开能看到信末那一行；信末那一行能改名字；还不能发信的邮箱不出现这两行；网站上的账号一个网站一行，关掉的写“地址关了”，点进去能关掉和重新打开那个专用地址，没注册过时说“还没有注册过网站”；每一页都在最大字号下能滑到最后一行（系统的新建联系人页要通讯录权限，还没测）",
       "tests": [
+        "HimawariUITests/ChatOptionsTests/testAnAnswerToAForwardedLetterOpensThatLetterAndAnOrdinaryAnswerOffersNone",
         "HimawariUITests/SettingsPagesTests/testHimawarisMailboxShowsItsAddressCopiesItAndTurnsOffAndOnAgain",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageSaysTheMailboxIsOffAndHidesItWhereThereIsNone",
         "HimawariUITests/SettingsPagesTests/testAMailSaysWhatEachAddressIsWhenItIsReadOut",
         "HimawariUITests/SettingsPagesTests/testReceivedMailSaysWhoEachIsFromAndOnlyTheOwnersIsCalledTheirs",
         "HimawariUITests/SettingsPagesTests/testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine",
         "HimawariUITests/SettingsPagesTests/testTheNameInTheLastLineChangesAndIsHiddenWhereNothingIsSent",
+        "HimawariUITests/SettingsPagesTests/testWebsiteAccountsSayWhichAddressIsClosedAndOneTapClosesOrReopensIt",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
@@ -678,6 +778,15 @@
       "checks": "技能页写“6 条里，带着它做到 6 条，不带 3 条”；点开逐条写带着和不带各做到几次；看两边做出来的，默认是带着的那边，切到不带才出现不带那边的理由；没试过的自带技能不显示试跑",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial"
+      ]
+    },
+    {
+      "feature": "装技能和插件包：先拆开看，点了才装，能整包停用",
+      "scenes": ["next-23-her-skill-import", "next-23-her-skill-package"],
+      "checks": "拆开的那一页写着里面有几个技能、要连的应用、不装的 1 条自动运行的命令；点一个技能看得到全文；点取消，技能列表里没有它们；点装上，列表里出现这两个，点进去写着正在试；插件包页关掉启用，两个都停用；自带的技能没有“来自插件包”",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testAPluginIsOpenedFirstAndOnlyInstallsWhenAsked",
+        "HimawariUITests/SettingsPagesTests/testAPluginCanBeTurnedOffAsAWhole"
       ]
     },
     {
@@ -908,13 +1017,16 @@
         "next-21-browser-opening",
         "next-21-browser-unanswered",
         "next-21-browser-refused",
+        "next-21-browser-on-phone",
         "motion-browser-opening",
         "next-22-browser-working"
       ],
-      "checks": "正在打开时写网站名和已等的秒数、秒数会走、没有“再试一次”；一直没回应时写等了多久、点“再试一次”后重新打开、网页回来后按钮消失；不让进时画面还在、写明是哪个网站；没有“我来接手”，点一下网页就归你、写“我停手了”，点“让它继续”还回去；右上角菜单能换成电脑版、再换回来",
+      "checks": "正在打开时写网站名和已等的秒数、秒数会走、没有“再试一次”；一直没回应时写等了多久、点“再试一次”后重新打开、网页回来后按钮消失；不让进时画面还在、写明是哪个网站；网站不让进或没回应时能“用手机打开”，手机上开的是同一个网址、写明 Himawari 看不见，点“给它看这一页”才给文字，能换回云端浏览器，正常的网页在菜单里也能换；没有“我来接手”，点一下网页就归你、写“我停手了”，点“让它继续”还回去；右上角菜单能换成电脑版、再换回来",
       "tests": [
         "HimawariUITests/BrowserSightTests/testASiteThatNeverAnsweredSaysSoAndTryingAgainBringsThePage",
         "HimawariUITests/BrowserSightTests/testAnOpeningPageCountsTheWaitAndARefusedOneKeepsItsPictureWithTheReason",
+        "HimawariUITests/BrowserSightTests/testARefusedSiteOpensOnThePhoneItselfAndHimawariSeesItOnlyWhenAsked",
+        "HimawariUITests/BrowserSightTests/testASiteThatNeverAnsweredCanBeOpenedOnThePhoneAndAnOrdinaryPageOffersItInTheMenu",
         "HimawariUITests/BrowserSightTests/testTouchingThePageTakesItAndLettingHimawariGoOnGivesItBack",
         "HimawariUITests/BrowserSightTests/testTheMenuTurnsThePageIntoTheComputerVersionAndBack"
       ]
@@ -964,11 +1076,12 @@
       ]
     },
     {
-      "feature": "在办事：小蜜蜂叼着当时在用的工具对应的东西飞回来",
-      "scenes": ["motion-bee-web", "motion-bee-mail", "motion-bee-file"],
-      "checks": "搜网页时顶上的形象去叼地球、不叼信封；读邮件时叼信封；改文件时叼纸、不叼地球（别的工具叼花粉球、安静时没有蜜蜂由“顶上的形象跟着状态变”那条用例查）",
+      "feature": "在办事：小蜜蜂叼着这一步在碰的东西飞回来，花照这一步的动作做；步骤一换就跟着换，点了停下会点头",
+      "scenes": ["motion-bee-web", "motion-bee-mail", "motion-bee-file", "motion-bee-round"],
+      "checks": "搜网页时顶上的形象找地球、不读信；读邮件时读信；改文件时改纸、不找地球；一轮里步骤从搜网页换到读邮件、改文件，形象跟着换；这个版本的 App 不认识的步骤叼花粉球；停下以后先显示“停下了”，几秒后回到安静（安静时没有蜜蜂由“顶上的形象跟着状态变”那条用例查）",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testTheBeeAtTheTopFetchesWhatTheToolInUseWorksOn"
+        "HimawariUITests/ChatComposerTests/testTheBeeAtTheTopFetchesWhatTheStepWorksOn",
+        "HimawariUITests/ChatComposerTests/testTheAvatarFollowsEachStepThenNodsAtAStopAndRests"
       ]
     },
     {
@@ -1059,6 +1172,12 @@
         "HimawariUITests/ChatPasswordTests/testTheNoticeAndItsButtonsFitAtTheLargestText",
         "HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway"
       ]
+    },
+    {
+      "feature": "密码页“手动加”：只收网站密码",
+      "scenes": [],
+      "checks": "“加一项”写明只收网站密码、Wi-Fi 这类放苹果“密码”App；“手动加”的表单有隐藏输入的密码框，没有第二种类型可选，也没有 API key",
+      "tests": ["HimawariUITests/EndToEndTests/testAddingByHandTakesOnlyWebsitePasswords"]
     }
   ]
 }

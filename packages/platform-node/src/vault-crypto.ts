@@ -1,10 +1,10 @@
-import { createDecipheriv, randomBytes } from "node:crypto";
-import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from "@hpke/core";
+import { createDecipheriv, createHash, randomBytes } from "node:crypto";
 import {
   VAULT_RELEASE_INFO,
   type VaultCryptoPort,
   type VaultEphemeralKey,
 } from "@himawari-agent/application";
+import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from "@hpke/core";
 
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
@@ -77,5 +77,9 @@ export class NodeVaultCrypto implements VaultCryptoPort {
 
   randomToken(bytes: number): string {
     return randomBytes(bytes).toString("base64url");
+  }
+
+  digest(text: string, bytes: number): string {
+    return createHash("sha256").update(text).digest().subarray(0, bytes).toString("base64url");
   }
 }

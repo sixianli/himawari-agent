@@ -1,0 +1,128 @@
+import HimawariDesign
+import SwiftUI
+
+struct WaitingAgentItemsPage: View {
+    let store: WaitingStore
+    let agent: WaitingAgent
+    let close: () -> Void
+    @State private var latest: WaitingAgent?
+    @State private var items: [WaitingAgentPage.Item]?
+    @State private var left: Set<String> = []
+    @State private var failed = false
+
+    private var current: WaitingAgent { latest ?? agent }
+    private var chosen: Int { (items?.count ?? 0) - left.count }
+
+    var body: some View {
+        GroupedPage(M.agentSentTitle(agent.name)) {
+            if let items {
+                Section {
+                    ForEach(items) { item in
+                        ChoiceRow(text: item.text, chosen: !left.contains(item.id)) { toggle(item) }
+                    }
+                } footer: {
+                    if let problem = store.notices[agent.id] {
+                        Text(problem).foregroundStyle(Color.hmDanger)
+                    }
+                }
+            }
+        }
+        .overlay {
+            if items == nil {
+                if failed {
+                    LoadFailedState(title: M.loadFailed) { await load() }
+                } else {
+                    ProgressView()
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if items != nil { answers.pinnedBar("waiting-agent.answers") }
+        }
+        .task { await load() }
+        .refreshable { await reload() }
+    }
+
+    private var answers: some View {
+        ButtonPair {
+            Button(M.saveSomeMemories(chosen)) { answer(keep: true) }
+                .prominentButton()
+                .disabled(chosen == 0)
+                .accessibilityIdentifier("waiting-agent-save")
+        } other: {
+            Button(M.declineAllMemories) { answer(keep: false) }
+                .buttonStyle(.glass)
+                .accessibilityIdentifier("waiting-agent-decline-all")
+        }
+        .disabled(store.busy.contains(agent.id))
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func toggle(_ item: WaitingAgentPage.Item) {
+        if left.remove(item.id) == nil { left.insert(item.id) }
+    }
+
+    private func load() async {
+        do {
+            let loaded = try await store.items(from: current)
+            items = loaded
+            left.formIntersection(loaded.map(\.id))
+            failed = false
+        } catch {
+            if items == nil { failed = true }
+        }
+    }
+
+    private func reload() async {
+        await store.load()
+        guard let found = store.agents.first(where: { $0.id == agent.id }) else {
+            close()
+            return
+        }
+        latest = found
+        await load()
+    }
+
+    private func answer(keep: Bool) {
+        let except = keep ? (items ?? []).map(\.id).filter(left.contains) : []
+        Task {
+            if await store.answer(current, keep: keep, except: except) {
+                close()
+            } else {
+                await reload()
+            }
+        }
+    }
+}
+
+struct ChoiceRow: View {
+    let text: String
+    let chosen: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: DesignTokens.Size.rowGap) {
+                RowIcon(.circleCheck)
+                    .opacity(chosen ? 1 : 0)
+                    .background {
+                        if !chosen {
+                            Circle()
+                                .strokeBorder(Color.hmMuted)
+                                .padding(RowIcon.size / 8)
+                        }
+                    }
+                Text(text)
+                    .hmType(DesignTokens.TypeScale.body)
+                    .foregroundStyle(chosen ? Color.hmText : Color.hmMuted)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}

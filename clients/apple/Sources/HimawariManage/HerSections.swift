@@ -45,11 +45,13 @@ public final class HerWorkspace {
     let settings: SettingsStore
     let memory: MemoryStore
     let skills: SkillsStore
+    let connections: ConnectionsStore
     let quietHours: QuietHoursStore
     let timers: TimersStore
     let doneActions: DoneActionsStore
     let files: OwnerFilesStore
     let personal: PersonalStore
+    let agents: AgentsStore
     let serverStatus: ServerStatusStore
     let developer: DeveloperStore
     public private(set) var vaultCount: HerVaultCount = .unknown
@@ -65,11 +67,13 @@ public final class HerWorkspace {
         settings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
         memory = MemoryStore(gateway: gateway)
         skills = SkillsStore(gateway: gateway)
+        connections = ConnectionsStore(gateway: gateway)
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
         doneActions = DoneActionsStore(gateway: gateway)
         files = OwnerFilesStore(gateway: gateway, api: api)
         personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() })
+        agents = AgentsStore(gateway: gateway)
         serverStatus = ServerStatusStore(gateway: gateway)
         developer = DeveloperStore(gateway: gateway)
     }
@@ -242,8 +246,26 @@ public struct HerSectionView: View {
                 rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
-        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork:
-            SkillPages(store: workspace.skills, page: page, talk: talk) { path.leave(page) }
+        case .agent(let id):
+            AgentPage(store: workspace.agents, agentId: id) { path.leave(page) }
+        case .waitingAgent(let agent):
+            if let actions {
+                WaitingAgentItemsPage(store: actions.waiting, agent: agent) { path.leave(page) }
+            }
+        case .handledBatch(let batch):
+            if let actions {
+                HandledBatchItemsPage(store: actions.waiting, batch: batch) { path.leave(page) }
+            }
+        case .agentMemories(let id):
+            AgentMemoriesPage(store: workspace.agents, agentId: id)
+        case .memoryItem(let id):
+            MemoryItemPage(store: workspace.memory, memoryId: id) { path.leave(page) }
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork, .skillImport, .skillImportSkill, .skillImportFile, .skillPackage:
+            SkillPages(store: workspace.skills, page: page, talk: talk, open: { path.append($0) }) { path.leave(page) }
+        case .addSkillApp(let name, let url):
+            AddAppConnectionPage(store: workspace.connections, starting: NewAppConnection(serverUrl: url, title: name), added: { path.replace(page, with: .app($0.name)) }) { path.leave(page) }
+        case .app(let name):
+            AppConnectionPage(store: workspace.connections, name: name) { path.leave(page) }
         case .timers:
             TimersPage(store: workspace.timers)
         case .notifications:

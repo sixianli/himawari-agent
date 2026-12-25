@@ -22,9 +22,9 @@ import {
   type WebPushLocale,
   type WebPushOutboxItem,
 } from "@himawari-agent/application";
+import { approvalOutlivesRun } from "@himawari-agent/application/action-intent-snapshot";
 import type { ThreadBackgroundWork } from "@himawari-agent/gateway-contracts";
 import { notificationActionHash } from "@himawari-agent/platform-node";
-import { DATA_EXPORT_RETENTION_MS } from "./data-pack/data-export-jobs.js";
 import {
   BACKGROUND_WORK_ACTIVITY_ATTRIBUTES_TYPE,
   type BackgroundWorkEntry,
@@ -34,6 +34,7 @@ import {
   isBackgroundWorkFinished,
   isBackgroundWorkLive,
 } from "./background-work-activity.js";
+import { DATA_EXPORT_RETENTION_MS } from "./data-pack/data-export-jobs.js";
 import type { ModelRouteAnnouncement } from "./model-route-monitor.js";
 import type { MemoryBackgroundAnnouncement } from "./production-memory-background-status.js";
 import {
@@ -46,6 +47,8 @@ const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000] as const;
 const RATE_LIMIT_DELAY_MS = 60_000;
 const PAYLOAD_BYTES = 4_096;
 const WIDGET_EXPIRY_SECONDS = 3_600;
+const BADGE_EXPIRY_SECONDS = 30 * 86_400;
+const BADGE_COLLAPSE_ID = "himawari-badge";
 const ACTIVITY_BATCH = 20;
 const ACTIVITY_READ_BATCH = 500;
 const BACKGROUND_END_LINGER_SECONDS = 30;
@@ -243,6 +246,7 @@ export function applePushAlertPayload(input: {
   readonly navigate: string;
   readonly tag: string;
   readonly kind: WebPushOutboxItem["kind"];
+  readonly approvalRequestId?: string | undefined;
   readonly badge?: number | undefined;
   readonly actions: readonly ApplePushAction[];
   readonly urgency?: MessageUrgency | undefined;
@@ -269,6 +273,9 @@ export function applePushAlertPayload(input: {
         tag: input.tag,
         kind: input.kind,
         navigate: input.navigate,
+        ...(input.approvalRequestId === undefined
+          ? {}
+          : { approvalRequestId: input.approvalRequestId }),
         actions: input.actions,
       },
     });
@@ -543,6 +550,10 @@ export class ProductionApplePush implements PushCompanionChannel {
   >();
   readonly #backgroundLiveSince = new Map<string, number>();
   readonly #backgroundIdleSince = new Map<string, number>();
+  readonly #badges = new Map<
+    string,
+    { readonly shown?: number; readonly attempts: number; readonly notBefore: number }
+  >();
   #widgetsDirtyForAll = true;
   #homeDigest: string | undefined;
 
@@ -1004,7 +1015,8 @@ export class ProductionApplePush implements PushCompanionChannel {
     approval: ApprovalRequest | undefined,
   ): Promise<readonly ApplePushAction[]> {
     if (entry.item.kind !== "approval" || !approval) return [];
-    if ((approval as GovernedApprovalRequest).display?.handOver) return [];
+    const { display } = approval as GovernedApprovalRequest;
+    if (approvalOutlivesRun(display) || display?.purchase) return [];
     const ownerPresence =
       (approval as ApprovalRequest & { recentAuthenticationRequired?: boolean })
         .recentAuthenticationRequired === true;
@@ -1086,12 +1098,15 @@ export class ProductionApplePush implements PushCompanionChannel {
           : "/",
         tag,
         kind: item.kind,
+        approvalRequestId: approval?.id,
         badge,
         urgency,
         actions: await this.#actions(entry, now, locale, approval),
       }),
     });
     const attempts = (attempt?.attempts ?? 0) + 1;
+    if (result.kind === "sent" && badge !== undefined)
+      this.#badges.set(registration.id, { shown: badge, attempts: 0, notBefore: 0 });
     if (result.kind === "sent") await this.#record(entry, now, "sent", null, attempts);
     else if (result.kind === "gone") await this.#record(entry, now, "gone", result.code, attempts);
     else if (result.kind === "rejected" || result.kind === "too_large")
@@ -1148,9 +1163,52 @@ export class ProductionApplePush implements PushCompanionChannel {
       this.#homeDigest = digest;
       this.#widgetsDirtyForAll = true;
     }
+    await this.#refreshBadges(input.now, input.badge);
     await this.#refreshWidgets(input.now);
     await this.#updateActivities(input.now, input.accountLocale, input.visible);
     await this.#updateBackgroundActivities(input.now, input.accountLocale, input.visible);
+  }
+
+  async #refreshBadges(now: string, count: () => Promise<number | undefined>): Promise<void> {
+    const registrations = (
+      await this.#options.store.listRegistrations({
+        ...this.#scope(),
+        pushType: "alert",
+        deviceKind: "iphone",
+      })
+    ).filter((registration) => registration.status === "active" && this.#configured(registration));
+    const registered = new Set(registrations.map(({ id }) => id));
+    for (const id of this.#badges.keys()) if (!registered.has(id)) this.#badges.delete(id);
+    if (registrations.length === 0) return;
+    const badge = await count();
+    if (badge === undefined) return;
+    const at = Date.parse(now);
+    for (const registration of registrations) {
+      const last = this.#badges.get(registration.id);
+      if (last && (last.shown === badge || at < last.notBefore)) continue;
+      const result = await this.#transmit("alert", "badge", {
+        token: registration.token,
+        environment: registration.environment,
+        topic: registration.topic,
+        pushType: "alert",
+        priority: 5,
+        expiresAtSeconds: Math.floor(at / 1_000) + BADGE_EXPIRY_SECONDS,
+        collapseId: BADGE_COLLAPSE_ID,
+        payload: JSON.stringify({ aps: { badge } }),
+      });
+      if (result.kind === "sent")
+        this.#badges.set(registration.id, { shown: badge, attempts: 0, notBefore: 0 });
+      else {
+        const attempts = (last?.attempts ?? 0) + 1;
+        const delay = RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length) - 1] ?? 0;
+        this.#badges.set(registration.id, {
+          ...(last?.shown === undefined ? {} : { shown: last.shown }),
+          attempts,
+          notBefore: at + delay,
+        });
+      }
+      await this.#applyRegistrationOutcome(registration, result, now);
+    }
   }
 
   async #refreshWidgets(now: string): Promise<void> {

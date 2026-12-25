@@ -116,6 +116,7 @@ import {
 import { BrowserFileError, type ProductionBrowserFiles } from "./production-browser-files.js";
 import {
   BROWSER_CARD_STEP,
+  BROWSER_PURCHASE_TARGET,
   BROWSER_SITE_TARGET,
   type BrowserStep,
   BrowserToolError,
@@ -144,6 +145,7 @@ import type {
   FileReadExecutionContext,
   ProductionFileReadServices,
 } from "./production-file-read-workflow.js";
+import { APPROVAL_DENIED, macAwayAsk } from "./production-mac-chrome-cards.js";
 import {
   MailReadInputError,
   mailReadDescriptor,
@@ -267,6 +269,8 @@ import {
 import {
   browserCardRow,
   browserHandOverRow,
+  browserMacAwayRow,
+  browserPaymentRow,
   browserSignInRow,
   browserStepRow,
   onlineFilesRow,
@@ -283,6 +287,7 @@ import {
   vaultToolDescriptors,
 } from "./production-vault-tools.js";
 import { SkillReadingToolError } from "./skill-reading-test.js";
+import { SkillPlanningToolError } from "./skill-trial-planner.js";
 import { saveToolDisplayImage } from "./tool-display-images.js";
 import { withToolGuidelines } from "./tool-guidelines.js";
 import type { CodingNetworkFacts } from "./workspace-auto-authorization.js";
@@ -767,7 +772,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
   readonly ownerScope?: Pick<OwnerScopeAuthorization, "authorize"> &
     Partial<Pick<OwnerScopeAuthorization, "coveredByAllowance">>;
-  readonly ledger?: Pick<ActionLedgerStorePort, "settle">;
+  readonly ledger?: Pick<ActionLedgerStorePort, "settle" | "confirm">;
   readonly externalContent?: Pick<
     ContextExternalContent,
     "mark" | "read" | "readThread" | "markWorkspace" | "readWorkspace" | "originsOfRuns"
@@ -1182,6 +1187,16 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           gateFor?.(browserHandOverRow(row)),
           (signedIn) => gateFor?.(browserCardRow(row, signedIn)),
           (onMac) => gateFor?.(browserSignInRow(row, onMac)),
+          gateFor?.(browserPaymentRow(row)),
+          {
+            awayGate: gateFor?.(browserMacAwayRow(row)),
+            stands: async (call, site) =>
+              (await this.#options.ownerScope?.coveredByAllowance?.(
+                call,
+                browserSignInRow(row, true),
+                browserSignInAsk({ site, onMac: true }),
+              )) === true,
+          },
           signal,
           tellFirst,
           webHistory,
@@ -1360,6 +1375,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     handOverGate: OwnerScopeGate,
     cardGate: (signedIn: boolean) => OwnerScopeGate,
     signInGate: (onMac: boolean) => OwnerScopeGate,
+    paymentGate: OwnerScopeGate,
+    mac: {
+      readonly awayGate: OwnerScopeGate;
+      readonly stands: (invocation: RuntimeToolInvocation, site: string) => Promise<boolean>;
+    },
     signal?: AbortSignal,
     tellFirst?: TellFirst,
     webHistory?: RuntimeWebHistory,
@@ -1386,7 +1406,16 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   display,
                   intentParameters: parameters,
                 });
+                if (signIn.onMac && stopped?.errorCode === APPROVAL_DENIED) return "declined";
                 if (stopped) throw new OwnerScopeStop(stopped);
+                return undefined;
+              },
+              standsOnMac: (site) => mac.stands(call, site),
+              waitForMac: async (site, display) => {
+                if (!mac.awayGate) reject();
+                const stopped = await mac.awayGate({ ...macAwayAsk(site), display });
+                if (stopped && stopped.outcome !== "awaiting_approval")
+                  throw new OwnerScopeStop(stopped);
               },
               approveCard: async (site, signedIn, display) => {
                 const chosen = cardGate(signedIn);
@@ -1398,6 +1427,30 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                   display,
                 });
                 if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              approvePayment: async (purchase, step, display) => {
+                if (!paymentGate) reject();
+                const stopped = await paymentGate({
+                  alwaysAsk: true,
+                  step,
+                  targets: [{ type: BROWSER_PURCHASE_TARGET, ref: purchase.site }],
+                  display,
+                });
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              settlePayment: (step, outcome) => this.#settle(call, outcome, step),
+              confirmPayment: async ({ runId, toolCallId, step }, { state, display }) => {
+                await this.#options.ledger?.confirm({
+                  ownerId: this.#options.ownerId,
+                  agentId: this.#options.agentId,
+                  runId,
+                  toolCallId,
+                  step,
+                  state,
+                  title: display.displayTitle,
+                  preview: display.bodyPreview,
+                  at: this.#options.clock.now(),
+                });
               },
               authorizeSites: async (sites, display, step) => {
                 const chosen = gateForStep(step);
@@ -1582,7 +1635,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       gate,
       tools ? async (call) => ({ value: await tools.run(call) }) : undefined,
       (error) =>
-        error instanceof TrialCheckError || error instanceof SkillReadingToolError
+        error instanceof TrialCheckError ||
+        error instanceof SkillReadingToolError ||
+        error instanceof SkillPlanningToolError
           ? { errorCode: error.code, note: error.note }
           : { errorCode: "TRIAL_TOOL_FAILED", note: TOOL_RESULT_TRIAL_TOOL_FAILED.text },
     );

@@ -19,6 +19,7 @@ import {
   type ProductionBrowserToolsOptions,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
 import { ComputerOnThisMachine, freePort } from "../fixtures/browser-tool-harness.ts";
+import { NO_PAYMENT_HOOKS, NO_PURCHASES } from "../fixtures/no-purchases.ts";
 import { openRestartableService, type ServiceForTools } from "../fixtures/restartable-service.ts";
 import { SIGN_IN_SITE, type SignInSite, startSignInSite } from "../fixtures/sign-in-site.ts";
 
@@ -56,9 +57,12 @@ function browserTools(options: Partial<ProductionBrowserToolsOptions> = {}) {
     screen: { current: () => undefined },
     settleMs: 200,
     maxDownloadBytes: 1024 * 1024,
-    leftHandOvers: { waiting: async () => [] },
+    leftHandOvers: { waiting: async () => [], waitingForMac: async () => [] },
+    macWaits: { again: async () => undefined },
     publicKeepMs: 30 * 86_400_000,
+    refusalKeepMs: 6 * 3_600_000,
     runFinished: async () => true,
+    purchases: NO_PURCHASES,
     acceptsImages: () => false,
     now: () => Date.now(),
     ...options,
@@ -79,10 +83,15 @@ function step(args: Record<string, unknown>, threadId = LOOKING): RuntimeToolInv
 }
 
 const allowed = {
+  ...NO_PAYMENT_HOOKS,
   sendOut: async () => ({ approved: false }),
   tellBeforeOwnerWait: () => undefined,
   refuseSecrets: async () => undefined,
   approveCard: async (): Promise<never> => {
+    throw new Error("UNEXPECTED_CARD");
+  },
+  standsOnMac: async () => false,
+  waitForMac: async (): Promise<never> => {
     throw new Error("UNEXPECTED_CARD");
   },
   useSignIn: async () => undefined,
@@ -366,7 +375,13 @@ describe("the owner's own Chrome on the Mac", () => {
       },
     };
     await browserTools({ memory, macChrome }).run(
-      step({ action: "open", where: "mac", url: `${SIGN_IN_SITE}/login` }),
+      step({
+        action: "open",
+        where: "mac",
+        because: "asked",
+        purpose: "看有没有新消息",
+        url: `${SIGN_IN_SITE}/login`,
+      }),
       allowed,
     );
     const restarted = browserTools({ memory, macChrome });
