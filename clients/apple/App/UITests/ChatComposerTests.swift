@@ -171,6 +171,38 @@ final class ChatComposerTests: XCTestCase {
         file.terminate()
     }
 
+    func testTheStillAvatarIsDrawnAndNeverLeavesTheCircleEmpty() {
+        let app = DemoApp.launch("16-chat-states-5-answering", appearance: "light")
+        let still = avatar("working.pollen.run", in: app)
+        XCTAssertTrue(still.waitForExistence(timeout: 10), "the answering chat shows no avatar")
+        let asked = Date()
+        let isDrawn = DemoApp.waitUntil(timeout: 30) { sunflowerShare(of: still) > 0.15 }
+        attachScreenshot("avatar-still-after-\(Int(Date().timeIntervalSince(asked)))s", app: app)
+        XCTAssertTrue(isDrawn, "30 seconds later the circle at the top is still empty")
+        XCTAssertLessThan(sunflowerShare(of: input(in: app)), 0.01, "the empty input bar counts as a sunflower, so this test would pass without one")
+    }
+
+    private func sunflowerShare(of element: XCUIElement) -> Double {
+        let side = 40
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        guard let image = element.screenshot().image.cgImage else { return 0 }
+        let isRead = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard isRead else { return 0 }
+        let golden = (0 ..< side * side).count { pixel in
+            let red = Int(bytes[pixel * 4])
+            let blue = Int(bytes[pixel * 4 + 2])
+            return red > 170 && red - blue > 90
+        }
+        return Double(golden) / Double(side * side)
+    }
+
     func testTheAvatarFollowsEachStepThenNodsAtAStopAndRests() {
         let app = DemoApp.launch("motion-bee-round")
         for (doing, meaning) in [

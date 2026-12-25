@@ -6,7 +6,6 @@ import SceneKit
 enum AvatarSkin {
     static let throughKey = "through"
     static let strengthKey = "strength"
-    static let screenCurve = 2.2
 
     private static let carryTint = """
     #pragma varyings
@@ -51,7 +50,10 @@ enum AvatarSkin {
         #pragma transparent
         #pragma body
         float cover = saturate(_output.color.a * \(strengthKey));
-        _output.color = float4(_output.color.rgb * \(strengthKey) * pow(cover, \(screenCurve - 1)), cover);
+        float3 pure = saturate(_output.color.rgb / max(_output.color.a, 0.0001));
+        float3 shown = select(1.055 * pow(pure, float3(1.0 / 2.4)) - 0.055, pure * 12.92, pure <= 0.0031308) * cover;
+        float3 light = select(pow((shown + 0.055) / 1.055, float3(2.4)), shown / 12.92, shown <= 0.04045);
+        _output.color = float4(light, cover);
         """]
         glow(0, from: material)
     }
