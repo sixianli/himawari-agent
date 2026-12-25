@@ -196,6 +196,7 @@ describe("Gateway v2 approval display limits", () => {
       decline: "先不发",
     },
     handOver: null,
+    macChrome: null,
     ...overrides,
   });
 
@@ -217,6 +218,17 @@ describe("Gateway v2 approval display limits", () => {
       withDisplay(display({ handOver: { browser: "public", spot, signIn: null } }));
     expect(() => gatewayV2MessageSchema.parse(pointing("f2e12"))).not.toThrow();
     expect(() => gatewayV2MessageSchema.parse(pointing("e".repeat(17)))).toThrow(
+      ContractValidationError,
+    );
+  });
+
+  it("[ADR-0381] lets a card say whether the owner's Mac is connected and which page it is about, and refuses any other state", () => {
+    const mac = (state: string, url = "https://sora-air.example/") =>
+      withDisplay(display({ macChrome: { state, site: "sora-air.example", url } }));
+    expect(() => gatewayV2MessageSchema.parse(mac("connected"))).not.toThrow();
+    expect(() => gatewayV2MessageSchema.parse(mac("away"))).not.toThrow();
+    expect(() => gatewayV2MessageSchema.parse(mac("asleep"))).toThrow(ContractValidationError);
+    expect(() => gatewayV2MessageSchema.parse(mac("away", "x".repeat(501)))).toThrow(
       ContractValidationError,
     );
   });

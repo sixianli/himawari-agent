@@ -3,6 +3,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type {
   ActionIntent,
+  ApprovalDisplay,
   ApprovalRequest,
   GovernedActionIntent,
   GovernedGrantRecord,
@@ -107,6 +108,10 @@ export function legacyActionIntentFingerprint(intent: ActionIntent): string {
         : {}),
     }),
   );
+}
+
+export function approvalOutlivesRun(display: ApprovalDisplay | undefined): boolean {
+  return display?.handOver !== undefined || display?.macChrome?.state === "away";
 }
 
 export function isApprovalResolutionReplay(
