@@ -810,7 +810,8 @@
     "51646631266",
     "51648613936",
     "51710323383",
-    "51713772922"
+    "51713772922",
+    "51715067207"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -1103,10 +1104,51 @@
           "ui:HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeTheWordsSitAboveTheButtons",
           "ui:HimawariUITests/PhotoUploadTests/testAChatWithoutAPhotoOnItsWayShowsNoUploadLine"
         ],
-        "state": "running",
+        "state": "done",
         "run": "51715067207",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize",
+            "state": "passed",
+            "seconds": 1279.417
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatMessageMenuTests/testReplyingQuotesTheAnswerAboveTheInputAndCancelTakesItAway",
+            "state": "passed",
+            "seconds": 28.523
+          },
+          {
+            "unit": "ui:HimawariUITests/SettingsPagesTests/testFileChangesShowTheRoundsChangedLinesAndAFoldOpensOnTap",
+            "state": "passed",
+            "seconds": 11.84
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatComposerTests/testTheWorkingRowOpensThisRoundsSteps",
+            "state": "passed",
+            "seconds": 17.429
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatAttachmentsTests/testTwoAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
+            "state": "passed",
+            "seconds": 13.442
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatAttachmentsTests/testTenAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble",
+            "state": "passed",
+            "seconds": 25.208
+          },
+          {
+            "unit": "ui:HimawariUITests/ChatInputLayoutTests/testAtTheLargestTextSizeTheWordsSitAboveTheButtons",
+            "state": "passed",
+            "seconds": 15.294
+          },
+          {
+            "unit": "ui:HimawariUITests/PhotoUploadTests/testAChatWithoutAPhotoOnItsWayShowsNoUploadLine",
+            "state": "passed",
+            "seconds": 11.218
+          }
+        ]
       },
       {
         "id": "part-2",
