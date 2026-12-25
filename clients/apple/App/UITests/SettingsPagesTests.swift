@@ -330,9 +330,7 @@ final class SettingsPagesTests: XCTestCase {
         mine.tap()
         XCTAssertTrue(app.staticTexts["转发：山田的报价"].waitForExistence(timeout: 5), "the mail did not open")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(app.staticTexts["报价单.pdf"].firstMatch, in: app), "the mail does not list its attachment")
-        for name in ["报价单.pdf", "寄到"] {
-            XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", name)).count, 1, "VoiceOver stops at \(name) more than once")
-        }
+        XCTAssertEqual(app.staticTexts["报价单.pdf"].firstMatch.value as? String, "182 KB", "the first thing named after the attachment is not its row")
         app.terminate()
 
         let empty = DemoApp.launch("next-20-mailbox-received-empty")
@@ -384,9 +382,9 @@ final class SettingsPagesTests: XCTestCase {
         let app = DemoApp.launch("next-20-mailbox-accounts")
         let open = app.buttons["mailbox-account-shop.example"]
         XCTAssertTrue(open.waitForExistence(timeout: 10), "the list has no account")
-        XCTAssertFalse(open.label.contains("地址关了"), "an open address says it is closed: \(open.label)")
+        XCTAssertNotEqual(open.value as? String, "地址关了", "an open address says it is closed")
         let closed = app.buttons["mailbox-account-salon.example"]
-        XCTAssertTrue(closed.label.contains("地址关了"), "a closed address does not say so: \(closed.label)")
+        XCTAssertEqual(closed.value as? String, "地址关了", "a closed address does not say so: \(closed.label)")
         open.tap()
         let power = app.buttons["mailbox-account-power"]
         XCTAssertTrue(power.waitForExistence(timeout: 5), "the account page has no close button")
