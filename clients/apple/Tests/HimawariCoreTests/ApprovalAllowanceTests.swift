@@ -116,7 +116,7 @@ import Testing
 
     @Test func payingSignsTheShopTheItemsAndTheTotalShownOnTheCard() async throws {
         let exchange = RecordingExchange([challengeReply, ok])
-        let reply = try await api(exchange).respond(to: payment(), approved: true, confirm: try SoftwareKeySigner(), reason: "r")
+        let reply = try await api(exchange).respond(to: payment(), answer: .approved, confirm: try SoftwareKeySigner(), reason: "r")
         #expect(reply == .recorded(status: "approved"))
         let request = try #require(exchange.requests.last)
         #expect(request.value(forHTTPHeaderField: "Signature-Input")?.contains("confirm=(") == true)
@@ -137,7 +137,7 @@ import Testing
 
     @Test func anythingElseSendsNoPurchase() async throws {
         let exchange = RecordingExchange([ok])
-        _ = try await api(exchange).respond(to: approval(), approved: true, confirm: try SoftwareKeySigner(), reason: "r")
+        _ = try await api(exchange).respond(to: approval(), answer: .approved, confirm: try SoftwareKeySigner(), reason: "r")
         let sent = try #require(try body(exchange.requests[0])["payload"] as? [String: Any])
         #expect(sent["purchase"] == nil)
     }

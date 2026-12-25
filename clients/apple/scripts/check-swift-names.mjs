@@ -596,6 +596,44 @@ function wrongCalls({ file, code }, types) {
   return problems;
 }
 
+function methodsDeclared(files) {
+  const declared = new Map();
+  for (const { code } of files) {
+    for (const match of code.matchAll(/\bfunc\s+`?(\w+)`?\s*(?:<[^>(]*>)?\s*\(/gu)) {
+      const open = match.index + match[0].length - 1;
+      const written = parameters(code.slice(open + 1, matching(code, open)));
+      declared.set(match[1], [...(declared.get(match[1]) ?? []), written]);
+    }
+  }
+  return declared;
+}
+
+const LABELS_THAT_MAKE_IT_OURS = 2;
+
+function wrongMethodCalls({ code }, methods) {
+  const problems = [];
+  for (const match of code.matchAll(/\.\s*`?([a-z]\w*)`?\(/gu)) {
+    const declared = methods.get(match[1]);
+    if (!declared) continue;
+    const open = match.index + match[0].length - 1;
+    const close = matching(code, open);
+    const labels = topLevelParts(code.slice(open + 1, close)).map(
+      (part) => /^`?(\w+)`?\s*:(?!:)/u.exec(part)?.[1] ?? "_",
+    );
+    const ours = new Set(declared.flatMap((list) => list.map(({ label }) => label)));
+    const known = new Set(labels.filter((label) => label !== "_" && ours.has(label)));
+    if (known.size < LABELS_THAT_MAKE_IT_OURS) continue;
+    const call = { labels, trailing: trailingClosures(code, close + 1) };
+    if (declared.some((list) => fits(call, list))) continue;
+    problems.push({
+      index: match.index,
+      kind: "call",
+      text: `.${match[1]}(${labels.map((label) => `${label}:`).join("")})`,
+    });
+  }
+  return problems;
+}
+
 const CLOSURE_HEAD =
   /^\{\s*(?:@\w+\s+)*(?:\[[^\]]*\]\s*)?(\([^()]*\)|\w+(?:\s*,\s*\w+)*)\s*(?:async\s*)?(?:throws\s*)?(?:->[^\n{]*?)?\s*\bin\b/u;
 
@@ -874,6 +912,8 @@ function problemsIn(files) {
   const parts = [...types.values()].flat();
   const entries = closureEntries(files);
   const lists = listParameters(files);
+  const methods = methodsDeclared(files);
+  for (const { payloads } of parts) for (const name of payloads.keys()) methods.delete(name);
   const everywhere = {
     everyone: new Set(
       parts.flatMap(({ kind, names, members }) =>
@@ -887,6 +927,7 @@ function problemsIn(files) {
       ...wrongPatterns(read, types),
       ...namesOutOfScope(read, types, everywhere),
       ...wrongCalls(read, types),
+      ...wrongMethodCalls(read, methods),
       ...wrongClosures(read, entries),
       ...wrongElements(read, types, lists),
       ...macrosInsideThemselves(read),
