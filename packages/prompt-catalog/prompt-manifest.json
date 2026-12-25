@@ -2139,8 +2139,18 @@
     "changedIn": "ADR 0368",
     "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
+  "skill-trials.import-report": {
+    "sha256": "5cbf1becb5a881452d4ac996b7af177a3216c0b73be4482389b5d43168ee0efd",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
   "skill-trials.owner-words": {
     "sha256": "7822c64dd7005499a6187e6df652376281605f075c80bab1c1ac2aec53d463e7",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "skill-trials.planning": {
+    "sha256": "6f50fe8e4b585ff30f27fe73f8dc565ab1642cee5847ac86b9b52bc2613e1915",
     "changedIn": "ADR 0368",
     "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
@@ -2176,6 +2186,11 @@
   },
   "skill-trials.verdict-undecided": {
     "sha256": "7b83133d51ebcc4f1af2a0d1c8aac1f121bb0647205814eee76e6e08b89021fc",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "skill-trials.verdict-untried": {
+    "sha256": "ac4a112ff29f100871195b82ab8e25ce593f257f296895474305ba438112d590",
     "changedIn": "ADR 0368",
     "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
@@ -2826,6 +2841,11 @@
   },
   "tool-results.skill-description-invalid": {
     "sha256": "11afc97dbf75373ac775c80671d12c090ba019189c5b9645dee3f697b7d53696",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tool-results.skill-trial-plan-invalid": {
+    "sha256": "5ce1021c1b8aa0c9dcb6c8752b208dd8734648fafc1ee547b86715a812c6a1d4",
     "changedIn": "ADR 0368",
     "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
@@ -3901,6 +3921,11 @@
   },
   "tools.skill_description": {
     "sha256": "2d9d3a7028afae8b35f81696dcd5a5f63f9c952177b90a3be927d36fd778596d",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tools.skill_trial_plan": {
+    "sha256": "6a4b10199f298f6a8aa452ae04663d6ceee138c91cb29e5897fa8e2368838542",
     "changedIn": "ADR 0368",
     "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },

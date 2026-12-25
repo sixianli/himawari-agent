@@ -172,6 +172,10 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "skills.trial.read",
   "skills.trial.snapshot",
   "skills.change",
+  "skills.import.read",
+  "skills.import.snapshot",
+  "skills.import",
+  "skills.package.change",
   "server.status.read",
   "server.status.snapshot",
   "developer.screen.read",
@@ -1661,6 +1665,15 @@ const filesDiffSnapshotSchema = object({
 });
 export const SKILL_ORIGINS = ["owner", "bundled"] as const;
 export const SKILL_ARCHIVE_FORMATS = ["skill", "plugin"] as const;
+export const SKILL_IMPORT_FORMATS = ["skill", "agent-plugins", "claude", "codex"] as const;
+export const SKILL_IMPORT_STATES = ["new", "changed", "same"] as const;
+export const SKILL_IMPORT_LEFT_OUT = [
+  "automatic-command",
+  "command",
+  "agent",
+  "interface",
+  "local-program",
+] as const;
 export const SKILL_CHANGE_ACTIONS = ["enable", "disable", "restore", "delete"] as const;
 export const SKILL_TRIAL_STATES = [
   "running",
@@ -1676,6 +1689,9 @@ const skillFileSchema = object({
   text: nullable(fileDiffTextSchema),
   sizeBytes: integer(0),
 });
+const skillConnectionsSchema = array(
+  object({ name: codePointString(200), url: codePointString(2048) }),
+);
 const skillItemFields = {
   name: machineString,
   title: codePointString(200),
@@ -1727,6 +1743,15 @@ const skillsDetailSnapshotSchema = object({
             tasks: integer(1),
           }),
         ),
+      }),
+    ),
+    package: nullable(
+      object({
+        name: codePointString(200),
+        title: codePointString(200),
+        version: nullable(codePointString(64)),
+        skills: array(machineString),
+        connections: skillConnectionsSchema,
       }),
     ),
     generatedAt: timestamp,
@@ -1805,6 +1830,48 @@ const skillsExportSnapshotSchema = object({
     archiveBase64: base64String,
     generatedAt: timestamp,
   }),
+});
+const skillsImportQuerySchema = object({
+  ...envelope("query", "skills.import.read"),
+  payload: object({ archiveBase64: base64String }),
+});
+const skillsImportSnapshotSchema = object({
+  ...envelope("snapshot", "skills.import.snapshot"),
+  payload: object({
+    digest: machineString,
+    problem: nullable(codePointString(500)),
+    package: nullable(
+      object({
+        format: enumeration(SKILL_IMPORT_FORMATS),
+        name: codePointString(200),
+        title: codePointString(200),
+        version: nullable(codePointString(64)),
+        skills: array(
+          object({
+            name: machineString,
+            title: codePointString(200),
+            description: codePointString(2000, { allowLineBreaks: true }),
+            state: enumeration(SKILL_IMPORT_STATES),
+            replaces: nullable(codePointString(200)),
+            files: array(skillFileSchema),
+            changes: array(skillFileChangeSchema),
+          }),
+        ),
+        unreadable: array(object({ name: codePointString(200), problem: codePointString(500) })),
+        connections: skillConnectionsSchema,
+        leftOut: array(object({ kind: enumeration(SKILL_IMPORT_LEFT_OUT), count: integer(1) })),
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const skillsImportCommandSchema = object({
+  ...commandEnvelope("skills.import"),
+  payload: object({ archiveBase64: base64String, digest: machineString }),
+});
+const skillsPackageChangeCommandSchema = object({
+  ...commandEnvelope("skills.package.change"),
+  payload: object({ package: codePointString(200), enabled: booleanValue }),
 });
 const skillsChangeCommandSchema = object({
   ...commandEnvelope("skills.change"),
@@ -3891,6 +3958,10 @@ const schemasByType = {
   "skills.trial.read": skillsTrialQuerySchema,
   "skills.trial.snapshot": skillsTrialSnapshotSchema,
   "skills.change": skillsChangeCommandSchema,
+  "skills.import.read": skillsImportQuerySchema,
+  "skills.import.snapshot": skillsImportSnapshotSchema,
+  "skills.import": skillsImportCommandSchema,
+  "skills.package.change": skillsPackageChangeCommandSchema,
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,
   "developer.screen.read": developerScreenQuerySchema,

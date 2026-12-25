@@ -285,6 +285,7 @@ import {
   vaultToolDescriptors,
 } from "./production-vault-tools.js";
 import { SkillReadingToolError } from "./skill-reading-test.js";
+import { SkillPlanningToolError } from "./skill-trial-planner.js";
 import { saveToolDisplayImage } from "./tool-display-images.js";
 import { withToolGuidelines } from "./tool-guidelines.js";
 import type { CodingNetworkFacts } from "./workspace-auto-authorization.js";
@@ -1610,7 +1611,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       gate,
       tools ? async (call) => ({ value: await tools.run(call) }) : undefined,
       (error) =>
-        error instanceof TrialCheckError || error instanceof SkillReadingToolError
+        error instanceof TrialCheckError ||
+        error instanceof SkillReadingToolError ||
+        error instanceof SkillPlanningToolError
           ? { errorCode: error.code, note: error.note }
           : { errorCode: "TRIAL_TOOL_FAILED", note: TOOL_RESULT_TRIAL_TOOL_FAILED.text },
     );
