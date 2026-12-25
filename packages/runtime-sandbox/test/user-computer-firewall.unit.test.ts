@@ -1,6 +1,6 @@
 import { connect } from "node:net";
 import { describe, expect, it } from "vitest";
-import type { DockerCommand } from "../src/user-computer/docker-command.ts";
+import type { DockerCommand } from "../src/execution-backend/docker-command.ts";
 import { openComputerEgress } from "../src/user-computer/egress.ts";
 import {
   type ComputerFirewall,
