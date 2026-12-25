@@ -362,6 +362,19 @@ struct DemoChatFromLine: View {
   expect(caught(".environment(\\.chatStopRun, { _ in })")).toEqual([]);
   expect(caught(".environment(\\.chatStopRun) { (threadId: String) in }")).toEqual([]);
   expect(caught(".environment(\\.chatStopRun, { print($0) })")).toEqual([]);
+
+  const kept = (type) =>
+    caught(`.environment(\\.chatApprovalCard, approvalCard)
+    }
+
+    private var approvalCard: ${type} {
+        return nil`);
+  expect(kept("(@MainActor (String, @escaping () -> Void) -> AnyView)?")).toEqual([
+    "closure Sources/HimawariShell/DemoScenes.swift:6 chatApprovalCard takes=3 written=2",
+  ]);
+  expect(
+    kept("(@MainActor (String, @escaping () -> Void, @escaping () -> Void) -> AnyView)?"),
+  ).toEqual([]);
 });
 
 it("[I-112] finds a list still written as tuples after its parameter became a list of our own type", () => {

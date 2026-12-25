@@ -47,9 +47,9 @@ struct DemoVoiceChat: View {
             .task { if moment != .entry { call.start(in: DemoChatFixtures.osakaThreadId) } }
     }
 
-    private var approvalCard: (@MainActor (String, @escaping () -> Void) -> AnyView)? {
+    private var approvalCard: (@MainActor (String, @escaping () -> Void, @escaping () -> Void) -> AnyView)? {
         guard moment == .asking else { return nil }
-        return { [actions] runId, openList in
+        return { [actions] runId, openList, _ in
             AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
         }
     }
