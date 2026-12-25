@@ -13,31 +13,38 @@ import {
 
 afterEach(removeDeviceHarnessDirectories);
 
+const LISTED = [
+  {
+    ref: "magpie-main",
+    name: "himawari-main",
+    provider: "magpie",
+    thinkingLevels: ["off", "low", "medium", "high"],
+    automatic: true,
+  },
+  {
+    ref: "deepseek-flash",
+    name: "DeepSeek V4.1 Flash",
+    provider: "magpie",
+    thinkingLevels: ["off", "high"],
+    price: { input: 0.1, output: 0.4 },
+    priceTier: "low" as const,
+  },
+  {
+    ref: "public-only",
+    name: "Public only",
+    provider: "magpie",
+    thinkingLevels: ["off"],
+  },
+];
+
+const RAISABLE: Record<string, readonly string[]> = { "magpie-main": ["low", "medium"] };
+
 const MODELS = {
   primaryRef: "magpie-main",
-  catalog: [
-    {
-      ref: "magpie-main",
-      name: "himawari-main",
-      provider: "magpie",
-      thinkingLevels: ["off", "low", "medium", "high"],
-      automatic: true,
-    },
-    {
-      ref: "deepseek-flash",
-      name: "DeepSeek V4.1 Flash",
-      provider: "magpie",
-      thinkingLevels: ["off", "high"],
-      price: { input: 0.1, output: 0.4 },
-      priceTier: "low" as const,
-    },
-    {
-      ref: "public-only",
-      name: "Public only",
-      provider: "magpie",
-      thinkingLevels: ["off"],
-    },
-  ],
+  catalog: LISTED.map((model) => ({
+    ...model,
+    raisableThinkingLevels: RAISABLE[model.ref] ?? [],
+  })),
 };
 
 type H = Awaited<ReturnType<typeof harness>>;
@@ -98,7 +105,7 @@ describe("[MODELS] the model the owner picks on the phone", () => {
     const client = await pairAndConfirm(h);
     expect((await config(h, client))["chatModels"]).toEqual({
       defaultRef: "magpie-main",
-      options: MODELS.catalog,
+      options: LISTED,
     });
     await h.repository.close();
   });
@@ -115,6 +122,7 @@ describe("[MODELS] the model the owner picks on the phone", () => {
         name: "New provider large",
         provider: "magpie",
         thinkingLevels: ["off", "high"],
+        raisableThinkingLevels: [],
       };
       let switched = false;
       const probed: string[] = [];
@@ -234,7 +242,7 @@ describe("[MODELS] the model the owner picks on the phone", () => {
     };
     const asked: string[] = [];
     const jobs = {
-      hardMessagesThinkMore: true,
+      hardMessagesJudged: true,
       main: async () => ({
         modelRef: "magpie-main",
         thinkingLevel: null,
@@ -294,6 +302,17 @@ describe("[MODELS] the model the owner picks on the phone", () => {
         ],
       });
       expect(asked).toEqual(["magpie-main"]);
+      await h.repository.close();
+    });
+
+    it("REVERSE: 判断开着，但“自动”用的型号中途换不了档，就不说难的那句会多想", async () => {
+      const catalog = MODELS.catalog.map((model) => ({ ...model, raisableThinkingLevels: [] }));
+      const h = await harness({ chatModels: { ...MODELS, catalog, jobs } });
+      const response = await read(h, await pairAndConfirm(h));
+      expect(response.json().automatic).toMatchObject({
+        thinkingLevel: "medium",
+        hardMessagesThinkMore: false,
+      });
       await h.repository.close();
     });
 

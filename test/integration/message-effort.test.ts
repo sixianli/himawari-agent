@@ -1,6 +1,9 @@
 import type { JudgmentKind, RunExecutionSource } from "@himawari-agent/application";
 import { afterEach, expect, it } from "vitest";
-import { productionMessageEffort } from "../../apps/agent-service/src/production-message-effort.js";
+import {
+  modelMayThinkMore,
+  productionMessageEffort,
+} from "../../apps/agent-service/src/production-message-effort.js";
 import { type JudgmentService, startJudgmentService } from "../fixtures/judgment-service.js";
 
 const RUN = "run:a" as never;
@@ -17,6 +20,7 @@ async function judged(
     readonly minConfidence?: number;
     readonly kinds?: readonly JudgmentKind[];
     readonly ownLevel?: "low" | null;
+    readonly raisable?: readonly string[];
   } = {},
 ) {
   const text = options.text ?? "三张账单对不上，帮我找出差在哪几笔";
@@ -44,6 +48,17 @@ async function judged(
     contentRef: "ref:1",
   } as never;
   const effort = productionMessageEffort({
+    mayThinkMore: modelMayThinkMore({
+      automaticRef: () => "magpie:automatic",
+      main: async () => ({ modelRef: "magpie:best", thinkingLevel: "high" }),
+      catalog: () => [
+        {
+          ref: "magpie:model-a",
+          thinkingLevels: ["low", "medium", "high"],
+          raisableThinkingLevels: options.raisable ?? ["low", "medium"],
+        },
+      ],
+    }),
     configuration: { ownerId: "owner:a", agentId: "agent:a" } as never,
     judge: service.judge,
     source: { read: async () => source },
@@ -84,6 +99,34 @@ it("[ADR-0396] REVERSE: a level the owner set is kept, and nothing is judged", a
   );
   expect(await needsMoreThought()).toBe(false);
   expect(asked).toEqual([]);
+});
+
+it("[ADR-0396] REVERSE: a model that cannot change level between messages is not worth a judgment", async () => {
+  const { asked, needsMoreThought } = await judged(
+    { choice: "hard", confidence: 96 },
+    { raisable: [] },
+  );
+  expect(await needsMoreThought()).toBe(false);
+  expect(asked).toEqual([]);
+});
+
+it("[ADR-0396] looks at the level “自动” really uses, and at the picked model when the owner picked one", async () => {
+  const model = (ref: string, raisableThinkingLevels: readonly string[]) => ({
+    ref,
+    thinkingLevels: ["low", "medium", "high"],
+    raisableThinkingLevels,
+  });
+  const mayThinkMore = (thinkingLevel?: "high") =>
+    modelMayThinkMore({
+      automaticRef: () => "automatic",
+      main: async () => ({ modelRef: "best", ...(thinkingLevel ? { thinkingLevel } : {}) }),
+      catalog: () => [model("best", ["low", "medium"]), model("picked", [])],
+    });
+  expect(await mayThinkMore()(undefined)).toBe(true);
+  expect(await mayThinkMore()("automatic")).toBe(true);
+  expect(await mayThinkMore("high")("automatic")).toBe(false);
+  expect(await mayThinkMore()("picked")).toBe(false);
+  expect(await mayThinkMore()("no-longer-listed")).toBe(false);
 });
 
 it("[ADR-0396] REVERSE: a message that carries a password is never sent out to be judged", async () => {

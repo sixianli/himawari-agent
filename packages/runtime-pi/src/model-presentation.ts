@@ -29,12 +29,16 @@ export function oneLevelMoreThought(model: Model<Api>, level: ModelThinkingLevel
 
 export function getPiModelPresentation(binding: PiModelBinding) {
   if (!binding.descriptor) throw new Error("MODEL_DESCRIPTOR_REQUIRED");
+  const thinkingLevels = getSupportedThinkingLevels(binding.model);
   return {
     ref: binding.descriptor.ref,
     model: binding.model.id,
     name: binding.model.name,
     provider: binding.model.provider,
-    thinkingLevels: getSupportedThinkingLevels(binding.model),
+    thinkingLevels,
+    raisableThinkingLevels: thinkingLevels.filter(
+      (level) => oneLevelMoreThought(binding.model, level) !== level,
+    ),
     images: binding.model.input.includes("image"),
   };
 }
