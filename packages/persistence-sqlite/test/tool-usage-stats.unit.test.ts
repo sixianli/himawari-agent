@@ -227,6 +227,99 @@ describe("[ADR-0360-D1] tool usage over the last 30 days, for choosing which too
     expect(await tools()).toEqual(["calendar_read", "memory_create", "memory_update"]);
   });
 
+  const appendedTool = (name: string) => ({
+    section: "steps" as const,
+    kind: "tool" as const,
+    name,
+    weight: 300,
+    digest: "0123456789abcdef".repeat(2),
+  });
+  const listedTool = { ...appendedTool("tool_search"), section: "tools" as const };
+
+  async function appendOutcomes(
+    calls: readonly {
+      readonly at: string;
+      readonly input: number;
+      readonly read: number;
+      readonly appended?: readonly string[];
+      readonly extra?: Record<string, unknown>;
+    }[],
+    loadedBy = { tool: "tool_search", outcome: "succeeded" },
+  ) {
+    const { repository, databasePath } = await opened();
+    const database = openQualifiedDatabase(databasePath);
+    database.pragma("foreign_keys = OFF");
+    try {
+      database
+        .prepare(
+          `INSERT INTO tool_call_observations (owner_id, agent_id, run_id, tool_call_id, tool, outcome, duration_ms, occurred_at)
+           VALUES ('o', 'a', 'loading', 'search', ?, ?, 10, ?)`,
+        )
+        .run(loadedBy.tool, loadedBy.outcome, day("08:59:00"));
+    } finally {
+      database.close();
+    }
+    const usage = repository.modelUsage();
+    for (const [index, { at, input, read, appended = [], extra = {} }] of calls.entries())
+      await usage.record(
+        observation("loading", `loading-${index}`, {
+          model: "opencode-go/deepseek-v4.1-flash",
+          inputTokens: input,
+          cacheReadTokens: read,
+          occurredAt: day(at),
+          requestParts: [listedTool, ...appended.map(appendedTool)],
+          ...extra,
+        }),
+      );
+    return usage.toolAppendOutcomes?.({
+      ownerId: "o" as never,
+      agentId: "a" as never,
+      since: "2026-11-24T00:00:00.000Z",
+      provider: "magpie",
+      model: "opencode-go/deepseek-v4.1-flash",
+      searchTool: "tool_search",
+    });
+  }
+
+  it("[ADR-0360] tells a model that loses its cache when a tool is appended, as DeepSeek did in production, from one that keeps it", async () => {
+    expect(
+      await appendOutcomes([
+        { at: "08:59:00", input: 223_000, read: 222_000 },
+        { at: "08:59:20", input: 223_627, read: 8_192, appended: ["calendar_read"] },
+        { at: "08:59:40", input: 224_000, read: 223_600, appended: ["calendar_read"] },
+      ]),
+    ).toEqual({ kept: 0, lost: 1 });
+    expect(
+      await appendOutcomes([
+        { at: "08:59:00", input: 223_000, read: 222_000 },
+        { at: "08:59:20", input: 223_627, read: 222_900, appended: ["calendar_read"] },
+      ]),
+    ).toEqual({ kept: 1, lost: 0 });
+    expect(
+      await appendOutcomes(
+        [
+          { at: "08:59:00", input: 223_000, read: 222_000 },
+          { at: "08:59:20", input: 223_627, read: 8_192, appended: ["calendar_read"] },
+        ],
+        { tool: "calendar_read", outcome: "not_dispatched" },
+      ),
+    ).toEqual({ kept: 0, lost: 1 });
+  });
+
+  it("[ADR-0360] REVERSE: a cache lost for another reason is not blamed on an appended tool", async () => {
+    const before = { at: "08:59:00", input: 223_000, read: 222_000 };
+    const loaded = { at: "08:59:20", input: 223_627, read: 8_192, appended: ["calendar_read"] };
+    const none = { kept: 0, lost: 0 };
+    expect(await appendOutcomes([before, { ...loaded, appended: [] }])).toEqual(none);
+    expect(await appendOutcomes([before, { ...loaded, at: "09:30:00" }])).toEqual(none);
+    expect(await appendOutcomes([before, { ...loaded, input: 90_000 }])).toEqual(none);
+    expect(
+      await appendOutcomes([before, { ...loaded, read: 0, extra: { cacheReported: false } }]),
+    ).toEqual(none);
+    expect(await appendOutcomes([before, { ...loaded, extra: { model: "other" } }])).toEqual(none);
+    expect(await appendOutcomes([loaded])).toEqual(none);
+  });
+
   it("describes the reference list of request purposes in the schema catalog", () => {
     expect(schemaCatalog.find(({ table }) => table === "model_usage_purposes")).toMatchObject({
       productPort: "ModelUsageStorePort",
