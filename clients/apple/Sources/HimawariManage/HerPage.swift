@@ -27,6 +27,13 @@ public struct HerPage: View {
         case skillFile(String, String)
         case skillVersions(String)
         case skillVersion(String, Int)
+        case skillTrial(String)
+        case skillTrialWork(String)
+        case skillImport
+        case skillImportSkill(String)
+        case skillImportFile(String, String)
+        case skillPackage(String)
+        case addSkillApp(String, String)
         case personalization
         case notifications
         case voice
@@ -91,6 +98,13 @@ public struct HerPage: View {
             case .skillFile: "skill-file"
             case .skillVersions: "skill-versions"
             case .skillVersion: "skill-version"
+            case .skillTrial: "skill-trial"
+            case .skillTrialWork: "skill-trial-work"
+            case .skillImport: "skill-import"
+            case .skillImportSkill: "skill-import-skill"
+            case .skillImportFile: "skill-import-file"
+            case .skillPackage: "skill-package"
+            case .addSkillApp: "add-app"
             case .personalization: "personalization"
             case .notifications: "notifications"
             case .voice: "voice"
@@ -305,7 +319,8 @@ public struct HerPage: View {
     }
 
     public var body: some View {
-        NavigationStack(path: $path) {
+        MainWork.shared.note("her-view")
+        return NavigationStack(path: $path) {
             GroupedPage(M.herPage) {
                 if let actions, actions.waitingCount > 0 {
                     Section {
@@ -403,6 +418,10 @@ public struct HerPage: View {
         }
     }
 
+    private func addApp(on page: Page, _ starting: NewAppConnection = NewAppConnection()) -> some View {
+        AddAppConnectionPage(store: connections, starting: starting, added: { path.replace(page, with: .app($0.name)) }) { path.leave(page) }
+    }
+
     @ViewBuilder
     private func destination(_ page: Page) -> some View {
         switch page {
@@ -427,8 +446,8 @@ public struct HerPage: View {
                 rulesShownElsewhere: Set(quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
-        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion:
-            SkillPages(store: skills, page: page, talk: talk) { path.leave(page) }
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork, .skillImport, .skillImportSkill, .skillImportFile, .skillPackage:
+            SkillPages(store: skills, page: page, talk: talk, open: { path.append($0) }) { path.leave(page) }
         case .notifications:
             NotificationsPage(store: quietHours) { path.leave(page) }
         case .agent(let id):
@@ -443,7 +462,9 @@ public struct HerPage: View {
         case .app(let name):
             AppConnectionPage(store: connections, name: name) { path.leave(page) }
         case .addApp:
-            AddAppConnectionPage(store: connections, added: { path.replace(page, with: .app($0.name)) }) { path.leave(page) }
+            addApp(on: page)
+        case .addSkillApp(let name, let url):
+            addApp(on: page, NewAppConnection(serverUrl: url, title: name))
         case .chatApp(let name):
             ChatAppPage(store: chatApps, name: name)
         case .devices:
@@ -573,20 +594,25 @@ public struct HerPage: View {
     }
 
     private func load() async {
-        async let settingsLoaded: Void = settings.load()
-        async let memoryLoaded: Void = memory.load()
-        async let skillsLoaded: Void = skills.load()
-        async let quietLoaded: Void = quietHours.load()
-        async let timersLoaded: Void = timers.load()
-        async let mailboxLoaded: Void = mailbox.load()
-        async let doneActionsLoaded: Void = doneActions.load()
-        async let filesLoaded: Void = files.load()
-        async let personalLoaded: Void = personal.load()
-        async let connectionsLoaded: Void = connections.load()
-        async let agentsLoaded: Void = agents.load()
-        async let developerLoaded: Void = developer.load()
+        async let settingsLoaded: Void = read("settings") { await settings.load() }
+        async let memoryLoaded: Void = read("memory") { await memory.load() }
+        async let skillsLoaded: Void = read("skills") { await skills.load() }
+        async let quietLoaded: Void = read("quiet-hours") { await quietHours.load() }
+        async let timersLoaded: Void = read("timers") { await timers.load() }
+        async let mailboxLoaded: Void = read("mailbox") { await mailbox.load() }
+        async let doneActionsLoaded: Void = read("done-actions") { await doneActions.load() }
+        async let filesLoaded: Void = read("files") { await files.load() }
+        async let personalLoaded: Void = read("personal") { await personal.load() }
+        async let connectionsLoaded: Void = read("connections") { await connections.load() }
+        async let agentsLoaded: Void = read("agents") { await agents.load() }
+        async let developerLoaded: Void = read("developer") { await developer.load() }
         await actions?.refresh()
         vaultCount = await countVault()
         _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+    }
+
+    private func read(_ name: String, _ load: @MainActor () async -> Void) async {
+        await load()
+        MainWork.shared.note("read-\(name)")
     }
 }

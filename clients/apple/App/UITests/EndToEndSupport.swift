@@ -32,11 +32,14 @@ struct EndToEndBackend: Sendable {
         let browseActivity: String
         let handOverRequest: String
         let handedBack: String
-        let handOverDeclined: String
+        let handOverLeft: String
+        let cartRequest: String
+        let cartTitle: String
+        let cartHost: String
+        let cartCleared: String
         let bookingParty: String
         let bookingDay: String
         let bookingQuestion: String
-        let ownerHandOverRequest: String
         let signedInHost: String
         let appSignInRequest: String
         let signedInFromApp: String
@@ -206,7 +209,7 @@ enum AppStrings {
 
     private static let manageTable: [String: String] = {
         let module = appleRoot.appendingPathComponent("Sources/HimawariManage")
-        guard let pattern = try? NSRegularExpression(pattern: #"static var ([A-Za-z]+): String \{\s*text\("([^"\\]+)""#),
+        guard let pattern = try? NSRegularExpression(pattern: #"static var ([A-Za-z]+): String \{\s*text\(\s*"([^"\\]+)""#),
               let enumerator = FileManager.default.enumerator(at: module, includingPropertiesForKeys: nil)
         else { return [:] }
         let files = enumerator.compactMap { $0 as? URL }

@@ -118,8 +118,10 @@ export type {
   ModelRequestShape,
   ModelRequestText,
   ModelRequestTextKeeperPort,
+  ModelToolLoading,
   ModelUsageObservation,
   ModelUsageStorePort,
+  ToolAppendOutcomes,
   ToolUsageStats,
 } from "./ports/model-usage.js";
 export { cacheMiss, TOOL_USAGE_WINDOW_DAYS } from "./ports/model-usage.js";

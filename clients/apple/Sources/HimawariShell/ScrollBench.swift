@@ -247,8 +247,10 @@ struct FrameLog {
     var hitchSeconds: Double = 0
     var worst: Double = 0
     var durations: [Double] = []
+    var late: [(milliseconds: Int, work: String)] = []
+    static let lateFramesNamed = 8
 
-    mutating func add(_ delta: Double, expected: Double) {
+    mutating func add(_ delta: Double, expected: Double, work: MainWorkTotals) {
         frames += 1
         seconds += delta
         durations.append(delta)
@@ -256,6 +258,9 @@ struct FrameLog {
         if delta > expected * 1.5 {
             hitches += 1
             hitchSeconds += delta - expected
+            if delta - expected >= ScrollHitchTally.namedFromSeconds {
+                late.append((Int((delta * 1000).rounded()), work.label))
+            }
         }
     }
 
@@ -270,6 +275,7 @@ struct FrameLog {
             "hitchRatioMsPerS": seconds > 0 ? ((hitchSeconds * 1000 / seconds) * 10).rounded() / 10 : 0,
             "worstFrameMs": (worst * 1000 * 10).rounded() / 10,
             "p95FrameMs": (p95 * 1000 * 10).rounded() / 10,
+            "lateFrames": late.sorted { $0.milliseconds > $1.milliseconds }.prefix(Self.lateFramesNamed).map { "\($0.milliseconds) \($0.work)" },
         ]
     }
 }
@@ -307,6 +313,9 @@ struct CPUSpan {
     var longestLayoutSeconds: Double = 0
     var answerLayoutsBuilt = 0
     var mostSizingsOfOneRow = 0
+    var mostRowsBuiltForOlder: Int?
+    var jumpButtonsBuilt = 0
+    private var jumpButtonsAtStart = 0
     private var answerLayoutsAtStart = 0
     private var started: (main: Double, process: Double, wall: CFTimeInterval)?
     private var cellsAtStart: (sizing: Double, sizings: Int, configure: Double, configures: Int, layout: Double)?
@@ -317,6 +326,8 @@ struct CPUSpan {
         cellsAtStart = (cost.sizingSeconds, cost.sizings, cost.configureSeconds, cost.configures, cost.layoutSeconds)
         cost.resetLongest()
         cost.countSizingsPerRow()
+        cost.forgetOlderArrivals()
+        jumpButtonsAtStart = Self.jumpButtonsSoFar
         answerLayoutsAtStart = cost.answerLayoutsBuiltWhileShowing
         started = (CPUClock.mainThread(), CPUClock.process(), CACurrentMediaTime())
     }
@@ -328,6 +339,7 @@ struct CPUSpan {
         processSeconds = CPUClock.process() - started.process
         wallSeconds = CACurrentMediaTime() - started.wall
         self.started = nil
+        jumpButtonsBuilt = Self.jumpButtonsSoFar - jumpButtonsAtStart
         if let cellsAtStart {
             let cost = TranscriptCost.shared
             sizingSeconds = cost.sizingSeconds - cellsAtStart.sizing
@@ -338,12 +350,18 @@ struct CPUSpan {
             longestLayoutSeconds = cost.longestLayoutSeconds
             answerLayoutsBuilt = cost.answerLayoutsBuiltWhileShowing - answerLayoutsAtStart
             mostSizingsOfOneRow = cost.mostSizingsOfOneRow
+            mostRowsBuiltForOlder = cost.mostRowsBuiltForOlder
         }
+    }
+
+    @MainActor
+    private static var jumpButtonsSoFar: Int {
+        MainWork.shared.totals.notes[MainWork.jumpButtonBuilt, default: 0]
     }
 
     var json: [String: Any] {
         let per = { (seconds: Double) in wallSeconds > 0 ? ((seconds * 1000 / wallSeconds) * 10).rounded() / 10 : 0 }
-        return [
+        var counted: [String: Any] = [
             "mainCpuMsPerS": per(mainSeconds),
             "processCpuMsPerS": per(processSeconds),
             "wallSeconds": (wallSeconds * 1000).rounded() / 1000,
@@ -353,9 +371,12 @@ struct CPUSpan {
             "cellConfigures": configures,
             "answerLayoutsBuiltWhileShowing": answerLayoutsBuilt,
             "mostSizingsOfOneRow": mostSizingsOfOneRow,
+            "jumpButtonsBuilt": jumpButtonsBuilt,
             "cellLayoutMsPerS": per(layoutSeconds),
             "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
         ]
+        if let mostRowsBuiltForOlder { counted["mostRowsBuiltForOlder"] = mostRowsBuiltForOlder }
+        return counted
     }
 }
 
@@ -377,6 +398,7 @@ struct ScrollReport {
             all.hitchSeconds += log.hitchSeconds
             all.worst = max(all.worst, log.worst)
             all.durations += log.durations
+            all.late += log.late
         }
         var object: [String: Any] = [
             "load": load,
@@ -401,6 +423,7 @@ final class ScrollDriver: NSObject {
     private weak var scrollView: UIScrollView?
     private var pace = FramePace()
     private var goingUp = true
+    private var workSeen = MainWorkTotals()
     private var report = ScrollReport()
     private var finish: CheckedContinuation<ScrollReport, Never>?
     private var started: CFTimeInterval = 0
@@ -421,6 +444,7 @@ final class ScrollDriver: NSObject {
         return await withCheckedContinuation { continuation in
             finish = continuation
             started = CACurrentMediaTime()
+            workSeen = MainWork.shared.totals
             report.cpu.start()
             ScrollBench.markStarted()
             scrollView.delegate?.scrollViewWillBeginDragging?(scrollView)
@@ -435,7 +459,10 @@ final class ScrollDriver: NSObject {
         let now = link.timestamp
         guard let frame = pace.tick(shown: now, due: link.targetTimestamp) else { return }
         let delta = frame.interval
-        if goingUp { report.up.add(delta, expected: frame.promised) } else { report.down.add(delta, expected: frame.promised) }
+        let done = MainWork.shared.totals
+        let work = done.since(workSeen)
+        workSeen = done
+        if goingUp { report.up.add(delta, expected: frame.promised, work: work) } else { report.down.add(delta, expected: frame.promised, work: work) }
         let top = -scrollView.adjustedContentInset.top
         let bottom = max(top, scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
         let step = speed * CGFloat(delta)
@@ -503,6 +530,7 @@ final class IdleDriver: NSObject {
     private var link: CADisplayLink?
     private var pace = FramePace()
     private var started: CFTimeInterval?
+    private var workSeen = MainWorkTotals()
     private var report = ScrollReport()
     private var finish: CheckedContinuation<ScrollReport, Never>?
 
@@ -524,7 +552,11 @@ final class IdleDriver: NSObject {
     @objc private func tick(_ link: CADisplayLink) {
         let now = link.timestamp
         if started == nil { started = now }
-        if let frame = pace.tick(shown: now, due: link.targetTimestamp) { report.up.add(frame.interval, expected: frame.promised) }
+        let done = MainWork.shared.totals
+        if let frame = pace.tick(shown: now, due: link.targetTimestamp) {
+            report.up.add(frame.interval, expected: frame.promised, work: done.since(workSeen))
+        }
+        workSeen = done
         guard let started, now - started >= seconds else { return }
         report.cpu.stop()
         link.invalidate()

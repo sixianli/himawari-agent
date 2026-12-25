@@ -61,7 +61,6 @@ import {
   sqliteLibraryVersion,
 } from "@himawari-agent/persistence-sqlite";
 import {
-  ActionHoldHub,
   APP_CONNECTION_CLIENT_SECRET_PURPOSE,
   APPLE_PUSH_SECRET_PURPOSE,
   agentServiceHandoverStopMarker,
@@ -107,6 +106,7 @@ import {
   SystemdCredentialSecretSource,
   SystemdProviderSecretSource,
   stableErrorCode,
+  ThreadSignalHub,
   writeAgentServiceBootBinding,
   writeAuthorityFile,
   writeServiceDiagnostic,
@@ -123,6 +123,7 @@ import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { actionThingReaders } from "./action-things.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
+import { BrowserWarmth } from "./browser-warmth.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { ContextExternalContent } from "./context-external-content.js";
@@ -162,8 +163,9 @@ import { createProductionAuthorityLifecycle } from "./production-authority-lifec
 import { createProductionAutomaticReview } from "./production-automatic-review.js";
 import { backgroundCommandLimits } from "./production-background-commands.js";
 import { ProductionBrowserFiles } from "./production-browser-files.js";
+import { leftHandOvers } from "./production-browser-hand-overs.js";
 import { DurableBrowserMemory } from "./production-browser-memory.js";
-import { createConfiguredBrowserTools } from "./production-browser-tools.js";
+import { BrowserToolError, createConfiguredBrowserTools } from "./production-browser-tools.js";
 import { chatFileInlineTokens } from "./production-chat-files.js";
 import { createConfiguredComputerTools } from "./production-computer-tools.js";
 import { ProductionConversationRecall } from "./production-conversation-recall.js";
@@ -329,7 +331,11 @@ import {
   ProductionSettingsTools,
   scopedSettingsChangeRecords,
 } from "./production-settings-tools.js";
-import { createProductionSkills } from "./production-skill-composition.js";
+import {
+  createProductionSkills,
+  createSkillTrials,
+  type SkillTrialServices,
+} from "./production-skill-composition.js";
 import { skillNoticesReader } from "./production-skill-notices.js";
 import { ProductionSubthreads } from "./production-subthreads.js";
 import { ProductionTellOwner } from "./production-tell-owner.js";
@@ -972,7 +978,7 @@ export async function startTenantRuntime(
   let standbyEmbedding: LocalOnnxEmbeddingRuntime | null = null;
   let memoryWorker: ProductionMemoryWorker | undefined;
   let http: ProductionHttpComposition | undefined;
-  const actionHoldHub = new ActionHoldHub();
+  const threadSignals = new ThreadSignalHub();
   const deviceActionHub = new DeviceActionHub();
   const deviceNotificationHub = new DeviceNotificationHub();
   const devicePresence = new DevicePresence();
@@ -985,6 +991,7 @@ export async function startTenantRuntime(
   let deviceActions: ReturnType<typeof createProductionDeviceActions> | undefined;
   let deviceLateReads: ProductionDeviceLateReads | undefined;
   let vault: VaultService | undefined;
+  let browserWarmth: BrowserWarmth | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
   let runDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
@@ -1009,6 +1016,7 @@ export async function startTenantRuntime(
   let reviews: ProductionReviews | undefined;
   let owedThings: ProductionOwed | undefined;
   let trials: ProductionTrials | undefined;
+  let skillTrials: SkillTrialServices | undefined;
   let timerSubthreads: ProductionSubthreads | undefined;
   let applePush: ProductionApplePush | undefined;
   let applePushSender: ReturnType<typeof createApplePushSender> | undefined;
@@ -1084,6 +1092,11 @@ export async function startTenantRuntime(
     name: "subthread-timers",
     stopAccepting: () => timerSubthreads?.stopTimers(),
     close: () => undefined,
+  });
+  lifecycle.register({
+    name: "skill-trials",
+    stopAccepting: () => skillTrials?.trials.stopAccepting(),
+    close: () => skillTrials?.trials.close(),
   });
   lifecycle.register({
     name: "trials",
@@ -1634,6 +1647,7 @@ export async function startTenantRuntime(
         admission: modelAdmission,
         onModelResponse: observeModelResponse,
       });
+      void availability.checkUnseen();
       const memoryFactory = dependencies.memoryCompositionFactory ?? createDefaultMemoryComposition;
       memoryComposition = await memoryFactory({
         configuration,
@@ -2099,6 +2113,15 @@ export async function startTenantRuntime(
           skillIn: async (runId) => trials?.skillIn(runId),
           noteSkillRead: async (runId) => trials?.noteSkillRead(runId),
         },
+        skillTrials: {
+          open: async (input) => {
+            if (!skillTrials) throw new Error("SKILL_TRIALS_UNAVAILABLE");
+            return skillTrials.trials.open(input);
+          },
+          kept: async (trial) => skillTrials?.trials.kept(trial),
+          shown: async (version) => (await skillTrials?.trials.shown(version)) ?? null,
+          made: async (version) => (await skillTrials?.trials.made(version)) ?? [],
+        },
         diagnostic: (event) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
       });
@@ -2232,7 +2255,7 @@ export async function startTenantRuntime(
         },
         registry: toolActions,
         ledger: announcingHolds(repository.actionLedger(), (threadId) =>
-          actionHoldHub.held(threadId),
+          threadSignals.held(threadId),
         ),
         hold: { seconds: ownerActionHoldSeconds(repository, configuration) },
         clock,
@@ -2464,6 +2487,7 @@ export async function startTenantRuntime(
         clock: { now: () => clock.now() },
         timeZone: ownerTimeZone,
         mainThread: mainThreadOf,
+        runs: inboxRuns,
         onFailure: (error) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -2592,6 +2616,7 @@ export async function startTenantRuntime(
       const steering = new ProductionOwnerSteering({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
+        threads: repository.threadRepository(),
         payloads,
         protector,
         readCarried: (input) =>
@@ -2730,6 +2755,22 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      skillTrials = createSkillTrials({
+        configuration,
+        repository,
+        trials,
+        book: skills.book,
+        threadOf: threadOfRun,
+        onKept: (threadId) => threadSignals.noticesChanged(threadId),
+        timeZone: ownerTimeZone,
+        ownerScope,
+        registry: toolActions,
+        payloads,
+        protector: recallProtector,
+        clock: { now: () => clock.now() },
+        diagnostic: (event) =>
+          writeServiceDiagnostic(errorOutput, { component: "agent-service", ...event }),
+      });
       void followOwnerTimeZone(
         ownerTimeZone,
         [() => reminderWriter.followOwnerTimeZone(), () => subthreads.followOwnerTimeZone()],
@@ -2787,6 +2828,11 @@ export async function startTenantRuntime(
         }),
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
         ...(macChrome ? { macChrome } : {}),
+        leftHandOvers: leftHandOvers({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          store: requireValue(repository).authorizationStore(),
+        }),
         onTrouble: (trouble) =>
           writeServiceDiagnostic(errorOutput, { component: "agent-service", ...trouble }),
         now: () => Date.parse(clock.now()),
@@ -2800,6 +2846,16 @@ export async function startTenantRuntime(
         readLocale,
       });
       await browser?.restore().catch(() => undefined);
+      if (browser)
+        browserWarmth = new BrowserWarmth({
+          warm: () => browser.warm(),
+          onFailure: (error) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "browser.warm_failed",
+              code: error instanceof BrowserToolError ? error.code : "BROWSER_UNAVAILABLE",
+            }),
+        });
       const computers = configuration.runPolicy?.userComputers;
       let online: ProductionOnlineWork | undefined;
       if (computers)
@@ -2810,7 +2866,8 @@ export async function startTenantRuntime(
             productionEgressReview(judge),
           ),
           egressReviewing.signal,
-          ...(projectGithub ? [githubAccessOf(projectGithub)] : []),
+          projectGithub ? githubAccessOf(projectGithub) : undefined,
+          () => browserWarmth?.computersConnected(),
         );
       const workspaceFiles =
         computer?.placeFile && fileReadServices.fileChanges
@@ -2932,6 +2989,7 @@ export async function startTenantRuntime(
         skills: skills.tools,
         skillWriter: skills.writer,
         trials,
+        trialTools: skillTrials.tools,
         vault: new ProductionVaultTools({
           scope: perceptionScope,
           list: (scope) => activeVault.listForModel(scope),
@@ -4309,7 +4367,7 @@ export async function startTenantRuntime(
           }),
       });
       runs = createProductionRunComposition({
-        ...(endings ? { endings } : {}),
+        endings: owedThings.endings(endings),
         searchText: ({ runId }) => inboxSearchTexts.get(runId),
         ...(projects
           ? {
@@ -4419,6 +4477,14 @@ export async function startTenantRuntime(
             event: "compaction.summary_request",
             runId: request.runId,
             sharedHead: summary.sharedHead,
+          }),
+        onModelStreamResent: (request, failure) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "model.stream_resent",
+            runId: request.runId,
+            code: failure.code,
+            message: failure.message,
           }),
         onModelStreamFailed: (request, failure) =>
           writeServiceDiagnostic(errorOutput, {
@@ -4912,7 +4978,7 @@ export async function startTenantRuntime(
         skillControl: skills.control,
         skillNotices: skillNoticesReader(skills.book),
         ...(computer?.placeFile ? { computer } : {}),
-        actionHolds: actionHoldHub,
+        threadSignals,
         actionTryUndo,
         ...(input.listen?.kind === "unix" ? { listenUnixSocketPath: input.listen.path } : {}),
         live,
@@ -5004,6 +5070,7 @@ export async function startTenantRuntime(
             ...(reviews ? { reviews } : {}),
             owed,
             ...(trials ? { trials } : {}),
+            ...(skillTrials ? { skillTrials } : {}),
             ...(perceptionInbox ? { perception: perceptionInbox } : {}),
             timerReminders: {
               writer: reminderWriter,
@@ -5089,7 +5156,10 @@ export async function startTenantRuntime(
         },
         modelCatalog: {
           entries: () => modelCatalogEntries,
-          refresh: () => modelCatalog.refresh(),
+          refresh: async () => {
+            await modelCatalog.refresh();
+            void availability.checkUnseen();
+          },
         },
         onCommandAccepted: () => {
           runs?.loop.wakeup();
@@ -5309,6 +5379,7 @@ export async function startTenantRuntime(
         modelComposition?.descriptors.embedding.dimensions ??
         embedding.dimensions,
     });
+    browserWarmth?.serviceStarted();
     let stopping: Promise<void> | undefined;
     return Object.freeze({
       tenantId: input.tenantId,

@@ -94,26 +94,37 @@ struct ApprovalRows: View {
     }
 }
 
+extension BrowserLiveOpening {
+    init?(takingOver approval: PendingApproval) {
+        guard let handOver = approval.display?.handOver else { return nil }
+        self.init(threadId: approval.intent.threadId, runId: approval.intent.runId, takeOver: true, spot: handOver.spot, card: approval.id)
+    }
+}
+
 struct HandOverCard: View {
     let approval: PendingApproval
     let busy: Bool
     let notice: String?
-    var signIn: (() -> Void)? = nil
+    let signIn: (() -> Void)?
     let takeOver: () -> Void
     let decline: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(L.text("handOver.caption"))
-                .hmType(DesignTokens.TypeScale.caption)
-                .foregroundStyle(Color.hmMuted)
-            if let body = approval.display?.bodyPreview {
-                Text(body)
-                    .hmType(DesignTokens.TypeScale.body)
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(approval.title)
+                    .hmType(DesignTokens.TypeScale.navTitle)
                     .foregroundStyle(Color.hmText)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("handOver.title")
+                if let body = approval.display?.bodyPreview {
+                    Text(body)
+                        .hmType(DesignTokens.TypeScale.secondary)
+                        .foregroundStyle(Color.hmMuted)
+                }
             }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let card = approval.display?.card { ApprovalCardFacts(card: card) }
             if let notice { FailureNote(notice) }
             VStack(spacing: 10) {
                 if let signIn {
@@ -123,26 +134,26 @@ struct HandOverCard: View {
                         .buttonSizing(.flexible)
                         .accessibilityIdentifier("handOver.signIn")
                 }
-                ButtonPair(mainSide: .leading) {
+                ButtonPair {
                     Group {
                         if signIn == nil {
-                            Button(L.text("handOver.takeOver"), action: takeOver)
+                            Button(ApprovalWords.confirm(approval), action: takeOver)
                                 .prominentButton()
                         } else {
-                            Button(L.text("handOver.takeOver"), action: takeOver)
+                            Button(ApprovalWords.confirm(approval), action: takeOver)
                                 .buttonStyle(.glass)
                         }
                     }
                     .accessibilityIdentifier("handOver.takeOver")
                 } other: {
-                    Button(L.text("handOver.decline"), action: decline)
+                    Button(ApprovalWords.decline(approval), action: decline)
                         .buttonStyle(.glass)
                         .accessibilityIdentifier("handOver.decline")
                 }
             }
             .disabled(busy)
         }
-        .himawariCard(padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16))
+        .himawariCard(padding: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18))
     }
 }
 
@@ -190,6 +201,7 @@ public struct ApprovalsView: View {
     let openThread: ((String) -> Void)?
     let close: () -> Void
     @State private var segment = 0
+    @Environment(\.openBrowserLive) private var openBrowserLive
     @State private var opened: PendingApproval?
     @State private var revealed: HerOpening?
 
@@ -241,8 +253,16 @@ public struct ApprovalsView: View {
                     if segment == 0 {
                         readState(model.pendingPhase, empty: nothingWaiting ? "approval.empty" : nil)
                         ForEach(model.pending) { approval in
-                            ApprovalCard(approval: approval, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, open: { open(approval) }) { approved, allowFor in
-                                Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
+                            if let opening = BrowserLiveOpening(takingOver: approval) {
+                                HandOverCard(approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: nil) {
+                                    if let openBrowserLive { openBrowserLive(opening) } else { openThread?(opening.threadId) }
+                                } decline: {
+                                    Task { await model.respond(approval, approved: false) }
+                                }
+                            } else {
+                                ApprovalCard(approval: approval, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, open: { open(approval) }) { approved, allowFor in
+                                    Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
+                                }
                             }
                         }
                         ForEach(model.waiting.agents) { agent in
@@ -358,24 +378,11 @@ public struct InlineApprovalCard: View {
 
     public var body: some View {
         Group {
-            if let approval = model.pending.first(where: { $0.intent.runId == runId }), let handOver = approval.display?.handOver, let openBrowserLive {
-                HandOverCard(approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: signInAction(approval)) {
-                    openBrowserLive(BrowserLiveOpening(threadId: approval.intent.threadId, runId: runId, browser: handOver.browser, takeOver: true, spot: handOver.spot))
-                } decline: {
-                    Task { await model.respond(approval, approved: false) }
-                }
-            } else if model.pending.contains(where: { $0.intent.runId == runId }) {
+            let waiting = model.pending.filter { $0.intent.runId == runId }
+            if !waiting.isEmpty {
                 VStack(spacing: 12) {
-                    ForEach(model.pending.filter { $0.intent.runId == runId }) { approval in
-                        ApprovalCard(
-                            approval: approval,
-                            allowanceDays: model.allowanceDays,
-                            busy: model.busy.contains(approval.id),
-                            notice: model.notices[approval.id]?.text,
-                            open: { detail = approval }
-                        ) { approved, allowFor in
-                            Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
-                        }
+                    ForEach(waiting) { approval in
+                        card(approval)
                     }
                 }
             } else {
@@ -390,6 +397,27 @@ public struct InlineApprovalCard: View {
         .sheet(item: $detail) { approval in
             ApprovalDetailView(model: model, approval: approval, openThread: nil) { detail = nil }
                 .roomOnMac()
+        }
+    }
+
+    @ViewBuilder
+    private func card(_ approval: PendingApproval) -> some View {
+        if let opening = BrowserLiveOpening(takingOver: approval), let openBrowserLive {
+            HandOverCard(approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: signInAction(approval)) {
+                openBrowserLive(opening)
+            } decline: {
+                Task { await model.respond(approval, approved: false) }
+            }
+        } else {
+            ApprovalCard(
+                approval: approval,
+                allowanceDays: model.allowanceDays,
+                busy: model.busy.contains(approval.id),
+                notice: model.notices[approval.id]?.text,
+                open: { detail = approval }
+            ) { approved, allowFor in
+                Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
+            }
         }
     }
 
@@ -486,8 +514,8 @@ public struct ApprovalDetailView: View {
                         AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
                     }
                     ButtonPair {
-                        if let handOver = approval.display?.handOver {
-                            Button(L.text("handOver.takeOver")) { takeOver(handOver) }.prominentButton()
+                        if let opening = BrowserLiveOpening(takingOver: approval) {
+                            Button(ApprovalWords.confirm(approval)) { takeOver(opening) }.prominentButton()
                         } else {
                             Button(ApprovalWords.confirm(approval)) { decide(true) }.prominentButton()
                         }
@@ -503,12 +531,12 @@ public struct ApprovalDetailView: View {
         .pageBackground()
     }
 
-    private func takeOver(_ handOver: PendingApproval.HandOver) {
+    private func takeOver(_ opening: BrowserLiveOpening) {
         if let openBrowserLive {
             back()
-            openBrowserLive(BrowserLiveOpening(threadId: approval.intent.threadId, runId: approval.intent.runId, browser: handOver.browser, takeOver: true, spot: handOver.spot))
+            openBrowserLive(opening)
         } else {
-            openThread?(approval.intent.threadId)
+            openThread?(opening.threadId)
         }
     }
 
@@ -524,6 +552,11 @@ public struct ApprovalDetailView: View {
                         .foregroundStyle(Color.hmMuted)
                 }
                 if let card = approval.display?.card {
+                    if approval.display?.handOver != nil, let body {
+                        Text(body)
+                            .hmType(DesignTokens.TypeScale.body)
+                            .foregroundStyle(Color.hmText)
+                    }
                     ApprovalCardFacts(card: card)
                     if !card.fields.isEmpty {
                         RowSeparator()

@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chown, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -56,6 +57,7 @@ function configuration(stateDirectory: string, socketPath: string, hostRoot: str
     admission: { startBytes: 64 * 1024 * 1024, reserveBytes: 0, waitMs: 1500, pollMs: 250 },
     idle: {
       stopAfterMs: 15 * 60 * 1000,
+      browserStopAfterMs: 3 * 24 * 60 * 60 * 1000,
       checkIntervalMs: 60_000,
       staleAfterMs: 30 * 86_400_000,
       draftAbandonAfterMs: 86_400_000,
@@ -739,7 +741,7 @@ computerDescribe("每人一台电脑（真实 Docker）", () => {
   it("反向：浏览器电脑没开着时要看实时画面，直接说没有页面，不去开机", async () => {
     const channel = client.live({
       ownerId: userB,
-      profile: "owner",
+      session: "0".repeat(32),
       maxWidth: 640,
       maxHeight: 480,
       quality: 50,
@@ -1016,6 +1018,7 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
       admission: { startBytes: 64 * 1024 * 1024, reserveBytes: 0, waitMs: 1000, pollMs: 250 },
       idle: {
         stopAfterMs: 900_000,
+        browserStopAfterMs: 900_000,
         checkIntervalMs: 60_000,
         staleAfterMs: 30 * 86_400_000,
         draftAbandonAfterMs: 86_400_000,
@@ -1414,7 +1417,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
   let closeServer = async () => {};
   let client: UserComputerClient;
   let browser: ProductionBrowserTools;
-  const authorized: string[][] = [];
+  const asked: string[] = [];
   const browserHome = () =>
     computerDiskPaths(path.join(root, "state"), computerKey(owner, "browser")).home;
 
@@ -1436,11 +1439,11 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
         approveCard: async (): Promise<never> => {
           throw new Error("UNEXPECTED_CARD");
         },
-        authorizeSites: async (sites) => {
-          authorized.push([...sites]);
-          return undefined;
+        authorizeSites: async () => undefined,
+        useSignIn: async ({ site }) => {
+          asked.push(site);
         },
-        handOver: async () => "taken",
+        leaveForOwner: async () => undefined,
         tellBeforeOwnerWait: () => undefined,
         markExternalContent: async () => {},
         markPlace: async () => {},
@@ -1468,6 +1471,7 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       admission: { startBytes: 64 * 1024 * 1024, reserveBytes: 0, waitMs: 1000, pollMs: 250 },
       idle: {
         stopAfterMs: 1,
+        browserStopAfterMs: 1,
         checkIntervalMs: 3_600_000,
         staleAfterMs: 30 * 86_400_000,
         draftAbandonAfterMs: 86_400_000,
@@ -1497,8 +1501,10 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       reopenAfterMs: 20_000,
       giveUpAfterMs: 30_000,
       maxDownloadBytes: 1024 * 1024,
-      handOverWaitMs: 60_000,
+      leftHandOvers: { waiting: async () => [] },
+      publicKeepMs: 30 * 86_400_000,
       runFinished: async () => false,
+      refusalKeepMs: 6 * 3_600_000,
       acceptsImages: (modelRef) => modelRef === "sees-images",
       now: () => Date.now(),
     });
@@ -1514,44 +1520,34 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
   it("正向：打开允许的网站、读到正文、截图交给能看图的模型", async () => {
     const opened = await use("open", {
       action: "open",
-      browser: "owner",
       url: "https://example.com/",
     });
-    expect(authorized.at(-1)).toEqual(["example.com"]);
+    expect(asked).toEqual([]);
     const page = opened.value as { page: { title: string }; text: string };
     expect(page.page.title).toBe("Example Domain");
     expect(page.text).toContain("documentation examples");
-    const shot = await use("shot", { action: "screenshot", browser: "owner" }, "sees-images");
+    const shot = await use("shot", { action: "screenshot" }, "sees-images");
     expect(shot.images?.[0]?.mimeType).toBe("image/png");
     expect(shot.images?.[0]?.data.length ?? 0).toBeGreaterThan(1000);
   }, 300_000);
 
-  it("反向：点去没放行的网站，电脑的出网代理拦下，工具说出是哪个网站", async () => {
-    const read = await use("read", { action: "read", browser: "owner" });
+  it("点链接去了别的公开网站也照样打开；反向：内网地址照样拒绝", async () => {
+    const read = await use("read", { action: "read" });
     const link = /\[((?:f\d+)?e\d+) link /u.exec((read.value as { text: string }).text)?.[1];
     expect(link).toBeDefined();
-    const clicked = use("click", { action: "click", browser: "owner", ref: link });
-    await expect(clicked).rejects.toBeInstanceOf(BrowserToolError);
-    await clicked.catch((error: BrowserToolError) => {
-      expect(error.code).toBe("BROWSER_SITE_NOT_ALLOWED");
-      expect(error.note).toMatch(/iana\.org/u);
-    });
-  }, 300_000);
-
-  it("公开浏览器不登录，打开网站不问主人，用的是另一个资料目录", async () => {
-    const before = authorized.length;
-    const opened = await use("public-open", { action: "open", url: "https://example.com/" });
-    expect(authorized.length).toBe(before);
-    expect((opened.value as { page: { title: string } }).page.title).toBe("Example Domain");
-    expect(await readdir(path.join(browserHome(), ".himawari/browser/public"))).toEqual([
-      expect.stringMatching(/^[0-9a-f]{32}$/u),
-    ]);
+    const clicked = await use("click", { action: "click", ref: link });
+    expect((clicked.value as { page: { url: string } }).page.url).toMatch(/iana\.org/u);
+    const inside = use("inside", { action: "open", url: "http://169.254.169.254/" });
+    await expect(inside).rejects.toBeInstanceOf(BrowserToolError);
   }, 300_000);
 
   const watch = () => {
     const channel = client.live({
       ownerId: owner,
-      profile: "owner",
+      session: createHash("sha256")
+        .update("thread-browser-qualification")
+        .digest("hex")
+        .slice(0, 32),
       maxWidth: 640,
       maxHeight: 480,
       quality: 50,
@@ -1584,13 +1580,13 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
   };
 
   it("实时画面：看得到页面；接手后点按和中文输入进得去，期间 Himawari 自己的动作被拒绝；反向：没接手时点按不算数", async () => {
-    await use("live-open", { action: "open", browser: "owner", url: "https://www.wikipedia.org/" });
-    const read = await use("live-read", { action: "read", browser: "owner" });
+    await use("live-open", { action: "open", url: "https://www.wikipedia.org/" });
+    const read = await use("live-read", { action: "read" });
     const box = /\[((?:f\d+)?e\d+) (?:searchbox|textbox|combobox)/u.exec(
       (read.value as { text: string }).text,
     )?.[1];
     expect(box).toBeDefined();
-    await use("live-focus", { action: "click", browser: "owner", ref: box });
+    await use("live-focus", { action: "click", ref: box });
     const live = watch();
     expect(await live.next("ready")).toMatchObject({ mode: "view" });
     const frame = await live.frame();
@@ -1602,38 +1598,15 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
     expect(await live.next("refused")).toMatchObject({ reason: "BROWSER_NOT_IN_CONTROL" });
     live.channel.send({ type: "control", mode: "takeover" });
     expect(await live.next("control")).toMatchObject({ mode: "takeover" });
-    const refused = await use("live-during", { action: "read", browser: "owner" }).catch(
-      (error: unknown) => error,
-    );
+    const refused = await use("live-during", { action: "read" }).catch((error: unknown) => error);
     expect((refused as BrowserToolError).code).toBe("BROWSER_USER_IN_CONTROL");
     live.channel.send({ type: "text", text: "向日葵" });
     live.channel.send({ type: "control", mode: "view" });
     expect(await live.next("control")).toMatchObject({ mode: "view" });
-    const after = await use("live-after", { action: "read", browser: "owner" });
+    const after = await use("live-after", { action: "read" });
     expect((after.value as { text: string }).text).toContain("向日葵");
     expect((after.value as { text: string }).text).not.toContain("没接手");
     live.channel.close();
-  }, 300_000);
-
-  it("接手时可以去别的网站（出网只放行网页端口和公网地址）；交还后又只认放行过的网站", async () => {
-    await use("live-example", { action: "open", browser: "owner", url: "https://example.com/" });
-    const live = watch();
-    await live.next("ready");
-    await live.frame();
-    live.channel.send({ type: "control", mode: "takeover" });
-    await live.next("control");
-    live.channel.send({ type: "key", key: "Tab" });
-    live.channel.send({ type: "key", key: "Enter" });
-    const deadline = Date.now() + 60_000;
-    let url = "";
-    while (!/iana\.org/u.test(url) && Date.now() < deadline)
-      url = String((await live.frame())["url"]);
-    expect(url).toMatch(/iana\.org/u);
-    live.channel.send({ type: "control", mode: "view" });
-    await live.next("control");
-    live.channel.close();
-    const status = await use("live-status", { action: "read", browser: "owner" });
-    expect((status.value as { page: { url: string } }).page.url).toMatch(/iana\.org/u);
   }, 300_000);
 
   it("反向：跑命令的电脑里读不到浏览器的资料目录，也连不到它的控制口", async () => {
@@ -1654,16 +1627,15 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
     expect(decode(probe.stdout)).toBe("0\n");
   }, 300_000);
 
-  it("关机前把浏览器收好，网站数据留在主人自己的磁盘上，公开浏览器的目录删掉", async () => {
+  it("[ADR-0381] 关机前把浏览器收好，网站数据留在主人自己的磁盘上，再开机回到停下的那一页", async () => {
     const memory = (await manager.status()).map((item) => [item.ownerKey, item.memoryBytes]);
     console.log(`COMPUTER_MEMORY_BYTES ${JSON.stringify(memory)}`);
     expect([...(await manager.stopIdle())].sort()).toEqual(
       [computerKey(owner), computerKey(owner, "browser")].sort(),
     );
     const data = path.join(browserHome(), ".himawari/browser");
-    await expect(readdir(path.join(data, "public"))).rejects.toThrow();
     expect(await readdir(path.join(data, "profile/Default"))).toContain("Preferences");
-    const again = await use("again", { action: "read", browser: "owner" });
-    expect((again.value as { page: { url: string } }).page.url).toBe("about:blank");
+    const again = await use("again", { action: "read" });
+    expect((again.value as { page: { url: string } }).page.url).toMatch(/wikipedia\.org/u);
   }, 300_000);
 });

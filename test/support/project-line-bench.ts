@@ -469,7 +469,13 @@ export async function projectLineBench(
       threadOf: async (runId) => (await runSources.read(createRunId(runId)))?.threadId,
       projects: repository.projects(),
     });
-    const steering = new ProductionOwnerSteering({ ...scope, payloads, protector });
+    const steering = new ProductionOwnerSteering({
+      ...scope,
+      payloads,
+      protector,
+      threads: repository.threadRepository(),
+      skills: { readNamedSkill: async () => undefined },
+    });
     const systemRef = `system:${instanceId}`;
     await payloads.put(
       await protector.protect({

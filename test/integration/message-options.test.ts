@@ -142,6 +142,7 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     clock: { now },
     timeZone: fixedTimeZone(timeZone),
     mainThread: { read: async () => mainId },
+    runs: { get: () => undefined },
   });
   const options = new ProductionMessageOptions({
     timeZone: fixedTimeZone(timeZone),
@@ -380,6 +381,9 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
         missing: "立规则",
         progress: "写好了规则的话",
         owner_messages: [said],
+        closest: ["tool:rule_create"],
+        why_not: "当时还没有这样本事",
+        still_wanted: "用户还想要这条规则",
       },
     } as never);
     return (recorded.value as { recorded: string }).recorded;

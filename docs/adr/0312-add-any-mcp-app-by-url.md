@@ -5,7 +5,6 @@ decision_status: accepted
 supersedes: ""
 superseded_by: ""
 date: "2026-11-27"
-implementation: in_progress
 covers: "packages/platform-node/src/app-connections.ts, packages/platform-node/src/device-api-routes.ts, packages/persistence-sqlite/src/sqlite-app-connection-operations.ts, apps/agent-service/src/production-http-composition.ts, clients/apple/Sources/HimawariManage/Connections"
 verified_at: "b05988a45"
 ---
@@ -22,6 +21,7 @@ verified_at: "b05988a45"
   - [添加](#add)
   - [客户端身份](#client)
   - [什么时候先问](#ask)
+- [实现对照](#implementation-map)
 - [和大厂不同的地方](#differences)
 - [后果](#consequences)
 
@@ -73,6 +73,22 @@ verified_at: "b05988a45"
 ### 什么时候先问
 
 9. 不改 ADR 0311 第 6、7 条：只有上线配置里标了信任的官方服务器上自称只读的工具直接用；用户自己加的应用，所有工具先问。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/Tests/HimawariManageTests/ConnectionsStoreTests.swift`「testAddingAnAppAsksForFaceIDSendsOnlyWhatWasTypedAndListsItAsAdded」；`test/integration/app-connections-added.test.ts`「uses the client ID the owner typed, and connects a server that needs no sign-in with its own name」 | |
+| 2 | 已做 | `test/integration/app-connections-added.test.ts`「[reverse] only public https names pass the production address rule」 | |
+| 3 | 已做 | `test/integration/app-connections-added.test.ts`「uses the client ID the owner typed, and connects a server that needs no sign-in with its own name」；`test/integration/app-connections-added.test.ts`「[reverse] a refused, unreachable or non-MCP address is never added, and configured apps cannot be removed」 | |
+| 4 | 已做 | `test/integration/app-connections-added.test.ts`「removing an added app deletes its tokens and its client identity」 | |
+| 5 | 已做 | `test/integration/app-connections-added.test.ts`「uses its client ID metadata document when the sign-in server accepts one, without registering」；`test/integration/app-connections-added.test.ts`「[reverse] a sign-in server with no way to give Himawari a client asks the owner for one and stores nothing」 | |
+| 6 | 已做 | `test/integration/app-connections-added.test.ts`「uses its client ID metadata document when the sign-in server accepts one, without registering」 | |
+| 7 | 已做 | `test/integration/app-connections-added.test.ts`「registers itself dynamically once, keeps the registration sealed and reuses it on the next sign-in」 | |
+| 8 | 已做 | `test/integration/app-connections-added.test.ts`「registers itself dynamically once, keeps the registration sealed and reuses it on the next sign-in」 | |
+| 9 | 已做 | `test/integration/app-code-mode.test.ts`「[CODE-3][reverse] code that calls with different arguments on replay is stopped, and a call to an app that asks never goes out without a yes」 | |
 
 <a id="differences"></a>
 

@@ -68,7 +68,6 @@ import {
   type SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import {
-  type ActionHoldHub,
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
   assertProductionSecretSource,
@@ -105,6 +104,7 @@ import {
   sealUnixSocket,
   ThreadSearchBackgroundIndexer,
   ThreadSearchProjector,
+  type ThreadSignalHub,
   type UnixSocketIdentity,
   type UtterancePrefetchPort,
 } from "@himawari-agent/platform-node";
@@ -132,6 +132,11 @@ import {
   PRODUCTION_APPROVAL_OPERATIONS,
   PRODUCTION_CAPABILITY_OPERATIONS,
 } from "./production-approval-gateway.js";
+import {
+  handedBackTo,
+  leftHandOvers,
+  ProductionBrowserHandOvers,
+} from "./production-browser-hand-overs.js";
 import {
   deviceBrowser,
   deviceBrowserLive,
@@ -270,10 +275,12 @@ import {
   type OwnerSettingsGatewayPort,
   ProductionOwnerSettingsGateway,
 } from "./production-settings-gateway.js";
+import type { SkillTrialServices } from "./production-skill-composition.js";
 import {
   PRODUCTION_SKILL_OPERATIONS,
   type ProductionSkillControl,
 } from "./production-skill-control.js";
+import { skillTrialAnswered } from "./production-skill-trial-reports.js";
 import { createProductionSpeech } from "./production-speech.js";
 import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
@@ -383,16 +390,22 @@ export interface ProductionHttpCompositionOptions {
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
   readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
   readonly skillNotices?: ThreadSkillNoticesPort;
-  readonly actionHolds?: ActionHoldHub;
+  readonly threadSignals?: ThreadSignalHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly vault?: VaultService;
   readonly browserTools?: Pick<
     ProductionBrowserTools,
     | "signedInSites"
     | "signOutSite"
+    | "keptSites"
+    | "clearKeptSite"
+    | "clearAllKeptSites"
     | "signInFromApp"
-    | "ownerOnMac"
+    | "onMac"
+    | "handedBack"
     | "noticeTrouble"
+    | "openingAgain"
+    | "ownerDeclined"
     | "shownSession"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
@@ -467,6 +480,7 @@ export interface ProductionHttpCompositionOptions {
       readonly reviews?: ProductionReviews;
       readonly owed?: ProductionOwed;
       readonly trials?: Pick<ProductionTrials, "registerSource" | "attach" | "wake">;
+      readonly skillTrials?: Pick<SkillTrialServices, "trials" | "reports">;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<
@@ -1311,6 +1325,9 @@ export async function createProductionHttpComposition(
             }
           : {}),
         wakeRuns: mainThreadInbox.wakeRuns,
+        ...(options.browserTools
+          ? { handedBack: handedBackTo(repository.authorizationStore(), options.browserTools) }
+          : {}),
       })
     : undefined;
   if (mainInboxDelivery) ownerSpoke = () => mainInboxDelivery.ownerSpoke();
@@ -1415,6 +1432,20 @@ export async function createProductionHttpComposition(
     approvalAnswers.registerSource(inbox.inbox.sources);
     approvalAnswers.attach(inbox.inbox);
   }
+  const ownBrowser = options.browserTools;
+  const browserHandOvers =
+    mainThreadInbox && ownBrowser
+      ? new ProductionBrowserHandOvers({
+          mainThread,
+          clearSite: (host) => ownBrowser.clearKeptSite(host),
+          stopAsking: (left) => ownBrowser.ownerDeclined(left),
+          openSubthread: async (threadId) => Boolean(await subthreads?.open(threadId)),
+        })
+      : undefined;
+  if (browserHandOvers) {
+    browserHandOvers.registerSource(inbox.inbox.sources);
+    browserHandOvers.attach(inbox.inbox);
+  }
   if (mainThreadInbox && options.untoldResults) {
     options.untoldResults.registerSources(inbox.inbox.sources);
     await options.untoldResults.attach({ inbox: inbox.inbox, mainThread });
@@ -1504,7 +1535,14 @@ export async function createProductionHttpComposition(
     trials.attach(inbox.inbox);
     trials.wake();
   }
-  if (options.proactive) {
+  const skillTrials = mainThreadInbox?.skillTrials;
+  if (skillTrials) {
+    skillTrials.reports.registerSource(inbox.inbox.sources);
+    skillTrials.reports.attach(inbox.inbox);
+    skillTrials.trials.wake();
+  }
+  const proactive = options.proactive;
+  if (proactive) {
     inbox.inbox.sources.register({
       kind: MAIL_INBOX_SOURCE_KIND,
       describe: "新邮件",
@@ -1516,8 +1554,9 @@ export async function createProductionHttpComposition(
       externalContent: true,
       fromOwner: false,
       priority: 5,
+      reread: (sourceRef, signal) => proactive.rereadMailForInbox(sourceRef, signal),
     });
-    options.proactive.attachInbox(inbox.inbox);
+    proactive.attachInbox(inbox.inbox);
   }
   const ownMailbox = options.ownMailbox?.mailbox;
   if (ownMailbox) {
@@ -1842,12 +1881,18 @@ export async function createProductionHttpComposition(
     recentAuthentication,
     clock: { now: clock },
     authority: options.authority,
-    ...(options.deviceActions || approvalAnswers || options.heldFiles
+    ...(options.deviceActions ||
+    approvalAnswers ||
+    browserHandOvers ||
+    options.heldFiles ||
+    skillTrials
       ? {
           onApprovalResolved: async (approval) => {
+            if (await browserHandOvers?.answered(approval)) return;
             await approvalAnswers?.answered(approval);
             await options.deviceActions?.service.reconcile(approval.id);
             await options.heldFiles?.(approval);
+            if (skillTrials) await skillTrialAnswered(approval, skillTrials.trials);
           },
         }
       : {}),
@@ -2035,6 +2080,7 @@ export async function createProductionHttpComposition(
               payloads: memoryPayloads,
               protector: payloadProtector,
             }),
+            models: configuration.modelDescriptors,
             contextLimits: contextLimitsOf(
               configuration.modelDescriptors.map((descriptor) => ({
                 provider: descriptor.provider,
@@ -2153,7 +2199,9 @@ export async function createProductionHttpComposition(
           );
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
       },
-      ...(configuration.runPolicy?.userComputers && configuration.runPolicy.browser
+      ...(configuration.runPolicy?.userComputers &&
+      configuration.runPolicy.browser &&
+      options.browserTools
         ? {
             ...(options.macChrome
               ? {
@@ -2166,17 +2214,19 @@ export async function createProductionHttpComposition(
               agentId,
               threads: execution,
               computers: new UserComputerClient(configuration.runPolicy.userComputers.socketPath),
+              leftHandOvers: leftHandOvers({
+                ownerId,
+                agentId,
+                store: repository.authorizationStore(),
+              }),
+              openingAgain: options.browserTools.openingAgain.bind(options.browserTools),
               control: {
                 limitMs: configuration.runPolicy.browser.handOver.controlSeconds * 1000,
                 warnMs: configuration.runPolicy.browser.handOver.warnSeconds * 1000,
               },
-              ...(options.browserTools
-                ? {
-                    ownerOnMac: () => options.browserTools?.ownerOnMac() === true,
-                    noticeTrouble: options.browserTools.noticeTrouble,
-                    shownSession: options.browserTools.shownSession.bind(options.browserTools),
-                  }
-                : {}),
+              onMac: options.browserTools.onMac.bind(options.browserTools),
+              noticeTrouble: options.browserTools.noticeTrouble,
+              shownSession: options.browserTools.shownSession.bind(options.browserTools),
             }),
           }
         : {}),
@@ -2195,7 +2245,7 @@ export async function createProductionHttpComposition(
             },
           }
         : {}),
-      ...(options.actionHolds ? { holds: options.actionHolds } : {}),
+      ...(options.threadSignals ? { threadSignals: options.threadSignals } : {}),
       ...(options.deviceActions
         ? {
             actions: {

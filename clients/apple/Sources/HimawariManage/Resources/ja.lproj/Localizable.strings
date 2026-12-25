@@ -69,8 +69,5 @@
 "allowance.notSaved" = "今回は承認しましたが、承認の範囲を記録できませんでした。次に同じことがあればまた確認します";
 "abilities.systemAccess" = "システムの許可";
 "abilities.allowedBySystem" = "システムで許可したこと";
-"handOver.caption" = "少し代わってほしい";
-"handOver.takeOver" = "代わる";
-"handOver.decline" = "ログインしない";
 "handOver.signIn" = "アカウントとパスワードを入力";
 "handOver.loginNotSaved" = "ページには入力しましたが、金庫には保存できませんでした。";

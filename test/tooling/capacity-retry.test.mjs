@@ -11,7 +11,6 @@ import {
   WATCHED_WORKFLOWS,
 } from "../../scripts/ci/capacity-retry.mjs";
 import { macRunnerLabel, repositoryRoot } from "../../scripts/ci/contracts.mjs";
-import { NIGHTLY_RUN_TITLE } from "../../scripts/ci/main-green.mjs";
 
 const SHA = "a".repeat(40);
 const NOT_ACQUIRED =
@@ -217,29 +216,6 @@ describe("Mac 作业因 GitHub 机器容量不够被取消时自动重跑", () =
     expect(await answer({ "br-2": SHA })).toEqual({ action: "none", why: "branch-moved" });
     expect(await answer({ main: moved }, { head_branch: "main" })).toMatchObject({
       action: "rerun",
-    });
-  });
-
-  it("准点触发的那晚没分到 Mac：后来手动跑的一次不算更新的一轮，照样补；下一晚的才算", async () => {
-    const nightly = run({
-      event: "workflow_dispatch",
-      display_title: NIGHTLY_RUN_TITLE,
-      head_branch: "main",
-      pull_requests: [],
-    });
-    const next = (display_title) =>
-      later({ event: "workflow_dispatch", display_title, head_branch: "main" });
-    const answer = (sibling) =>
-      decide({
-        repo: "o/r",
-        workflow: "apple.yml",
-        run: nightly,
-        api: fake({ siblings: [sibling] }).api,
-      });
-    expect(await answer(next("Apple"))).toMatchObject({ action: "rerun" });
-    expect(await answer(next(NIGHTLY_RUN_TITLE))).toEqual({
-      action: "none",
-      why: "superseded-by=8",
     });
   });
 

@@ -30,6 +30,7 @@ describe("read-only tool offer", () => {
     for (const name of all.filter((item) => !readOnly.includes(item)))
       expect(readOnlyRow(registry.forTool(name) as never)).toBe(false);
     expect([...readOnly].sort()).toEqual([
+      "ability_list",
       "conversation_open",
       "conversation_search",
       "mail_read",
@@ -46,6 +47,7 @@ describe("read-only tool offer", () => {
       "subthread_view",
       "tool_result_get",
       "tool_search",
+      "trial_work",
       "user_tell",
       "vault_list",
       "web_fetch",

@@ -79,7 +79,7 @@ implements: "docs/adr/0258-each-apple-device-plays-to-its-strength.md"
 | S6  | 现有每天模型费上限是配置项，默认 1 美元                                                                                            | `packages/platform-node/src/strict-configuration.ts:1146` `optional("dailyCostMicros", 1_000_000, 1, 100_000_000)`                                                                                                                                                                                                  |
 | S7  | 测试里的模型输出用脚本化的模型端口注入                                                                                             | `packages/testing/src/reference-adapters.ts:170` `model: new ScriptedModelPort(...)`；ADR 0106 决定第 9 条：“自动测试里的模型判断一律用 `ScriptedModelPort` 注入固定结果”                                                                                                                                           |
 | S8  | 已读原文的苹果接口（运动状态、健康数据后台送达、通知级别、专注状态、屏幕采集、剪贴板提示、手表后台会话、本机转文字、录音恢复通知） | `/mnt/project-files/ambient-sensing/verified-apis.md`，每条带链接和原话                                                                                                                                                                                                                                             |
-| S9  | 一个主对话、收件箱、她什么时候开口、消息下的选项和同意卡片由另一份方案定，这份文档只定它们在苹果端的样子 | `docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md` 决定第 1 条：“**一个主对话。** App 和网页只有一个主对话，没有新建对话的入口。”决定第 5 条：“开口时可以在消息下给可点的下一步选项”。设计规格是 `docs/execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md` |
+| S9  | 一个主对话、收件箱、她什么时候开口、消息下的选项和同意卡片由另一份方案定，这份文档只定它们在苹果端的样子 | `docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md` 决定第 1 条：“**一个主对话。** App 和网页只有一个主对话，没有新建对话的入口。”决定第 5 条：“开口时可以在消息下给可点的下一步选项”。设计规格是 [规格（代码做完后已删，看这个固定链接）](https://github.com/sixianli/himawari-agent/blob/b6fa2255f19243ffdc9ba2c762a9131756a57654/docs/execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md) |
 | S10 | 有后果的工具调用怎样授权是另一份方案定的                                                                                           | `/mnt/project-files/owner-scope-approval/integrated-plan.md` 第 3 行：“状态：定稿。Andy 2026-11-12 22:11 JST 在卡片上选了 A（加主人意图核对，评测过了才打开）”。它的 ADR 是 0257，写这份文档时还在草稿 PR 里，没有进 main                                                                                           |
 | S11 | 首页要紧度打分和“想一想”都删了，没有“今天”页要排的条目 | 同一份 ADR 决定第 4 条：“删掉 7 处替她做决定的小判断和公式：……首页要紧度打分（ADR 0255）……“值不值得想”（ADR 0274）” |
 | S12 | 界面基线第 4 版是 Andy 2026-11-24 到 25 日看过、定过入口和头像的那一版 | Andy 2026-11-24 22:29（JST）在设计线程：“按推荐”（今天页去掉等三项）；2026-11-25 00:06 选头像样式：“我选这一个”；对应在线原型第 64 版（第 62 版在第 2 排补了按住说话、听写和“和她说话”六屏，第 63、64 版照保险箱方案 v5 重画了第 5 排，第 66 版在第 1 排补了“展开往来”一屏，都由设计线程补画） |
@@ -96,7 +96,7 @@ implements: "docs/adr/0258-each-apple-device-plays-to-its-strength.md"
 
 - 服务器：设备配对和接口、连接、感知记录、感知抽取、来源登记、送达时机、苹果推送、设备工具、上限和用量、删除规则。网页不加新页面（Andy 2026-11-12：“有 APP 版就不再做网页版啦”）；网页现有的“设置 → 设备”保留，第一台设备的配对和手机丢了以后的移除都靠它。
 - 客户端：iPhone、Apple Watch、Mac 三个 App 和它们的扩展（小组件、通知按钮、分享、Safari 扩展）；随身麦克风经蓝牙接入。每一端只做它最擅长的那几样，见[客户端的结构和发布渠道](#clients)里的“每一端做什么”。
-- 测试规则的改写（ADR 0229 决定第 8 条）。
+- 测试规则的改写（[ADR 0229 旧版](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/adr/0229-native-apple-clients-and-device-api.md) 决定第 8 条）。
 
 不包括：
 
@@ -663,7 +663,7 @@ App 在后台时的提醒和审批走系统通知，震法由系统定，不归�
 
 **后台办事的实时活动**单独走一套，不和上面按运行的实时活动混用：属性类型是 `BackgroundWorkAttributes`（属性 `subthreadId`、`matter`、`title`），一件后台在办的事（一个子线程）对应一个活动，数据取自 `thread.background_work`。登记用 `POST push/register`，`pushType` 填 `liveactivity`，再加 `activityKind: "background_work"`：`activityRef` 为空登记这台设备的启动令牌，填子线程编号登记那个活动的更新令牌。一件事在办满配置的“开实时活动前要等多久”、主人又没在看，才用启动令牌发“开始”；内容（`content-state`）里 `phase`（`working`、`waiting_for_owner`、`finished`）、`step`、`stepCount`、`completedCount`、`activity` 变了才发“更新”，两次更新有最短间隔；事办完（或闲置超过同一段时间）发一次“结束”，30 秒后收起，并删掉那个活动的登记。手机一直没报更新令牌时不重发“开始”。后台办事的运行不再触发按运行的实时活动。
 
-**锁屏内容**：她的话全文显示，不遮盖，不再有“敏感或受限的只显示一句提示”（Andy 2026-11-24 定，前提 S13：ADR 0286 决定第 4 条“锁屏推送显示全文”）。ADR 0229 决定第 9 条和后果里从 ADR 0089 第 5 条沿用的两句（“敏感或受限的只显示一句提示”“正文不放进推送”）因此不再适用，这一修改记在 ADR 0258 决定第 8 条。同意卡片的推送正文是程序写的真实动作和明细，带“不要”“同意”两个按钮。保险箱的批准推送是例外：正文只写“Himawari 请你批准一次使用”，不写是哪一项、不带按钮，点开批准页才显示项的名字和网站（前提 S14，见[主对话和她的页面](#main-chat)里的保险箱一段）。
+**锁屏内容**：她的话全文显示，不遮盖，不再有“敏感或受限的只显示一句提示”（Andy 2026-11-24 定，前提 S13：ADR 0286 决定第 4 条“锁屏推送显示全文”）。[ADR 0229 旧版](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/adr/0229-native-apple-clients-and-device-api.md) 决定第 9 条和后果里从 ADR 0089 第 5 条沿用的两句（“敏感或受限的只显示一句提示”“正文不放进推送”）因此不再适用，这一修改记在 ADR 0258 决定第 8 条。同意卡片的推送正文是程序写的真实动作和明细，带“不要”“同意”两个按钮。保险箱的批准推送是例外：正文只写“Himawari 请你批准一次使用”，不写是哪一项、不带按钮，点开批准页才显示项的名字和网站（前提 S14，见[主对话和她的页面](#main-chat)里的保险箱一段）。
 
 **按钮和凭据**。每个带按钮的通知，服务器为每个按钮生成一个凭据。表 `notification_action_tokens`：凭据的哈希、动作（现在只有 `approve`、`deny`；动作名由代码校验，不写死在表的约束里，以后有别的动作时不用改表）、是否要主人本人在场、绑定的审批编号和它当时的版本与内容指纹（前提 S3）、绑定的设备、过期时间、使用时间。通知里每个按钮带：动作名、按钮文字、文字来源（`catalog` 通用文字或 `model` 模型写的；普通审批的“同意”按钮用模型写的文字，读不到或不合格时退回通用文字，其余按钮都是通用文字）、肯定还是否定、要不要本人在场、凭据。
 
@@ -1075,7 +1075,7 @@ Mac 的动作只在 `device_policies` 允许的范围内（见[设备身份和�
 
 ## 检查和验收怎样做
 
-**在哪跑**。服务器端的测试照旧在 Hermes 或云服务器的测试账号上跑，不在 MacBook 上跑。Swift 的构建和单元测试在 Andy 的 Mac 上用 Xcode 跑（ADR 0229 决定第 8 条）。
+**在哪跑**。服务器端的测试照旧在 Hermes 或云服务器的测试账号上跑，不在 MacBook 上跑。Swift 的构建和单元测试在 Andy 的 Mac 上用 Xcode 跑（[ADR 0229 旧版](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/adr/0229-native-apple-clients-and-device-api.md) 决定第 8 条）。
 
 **服务器端测试怎样不依赖真机**。测试里的“设备”是一个测试客户端：用真的 P-256 密钥按 RFC 9421 签名，经真的 HTTP 路由打进真的服务和 SQLite。模型输出用脚本化的模型端口注入（前提 S7）。不用假的存储和假的验签。
 

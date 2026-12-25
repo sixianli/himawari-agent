@@ -7,6 +7,7 @@ superseded_by: ""
 date: "2026-11-26"
 covers: ".github/workflows/ci.yml, .github/workflows/main-iphone.yml, .github/workflows/ci-targets.yml, scripts/ci/ci-targets.mjs, scripts/ci/job-budgets.mjs, ci/speed-budgets.json, .github/workflows/ci-cache.yml, scripts/memory-retrieval-eval/ensure-model.sh, .github/workflows/mac-release.yml, .github/workflows/merge-queue.yml, .github/workflows/apple.yml, ci/policy.json, scripts/ci/check-policy.mjs, scripts/ci/run.mjs, scripts/run-all-checks.mjs, scripts/ci/test-shards.mjs, scripts/ci/aggregate.mjs, scripts/ci/install-gate-dependencies.mjs, scripts/ci/required.mjs, scripts/ci/member-report.mjs, scripts/ci/draft-rounds.mjs, scripts/ci/ci-summary.mjs, .github/workflows/deploy-production.yml, scripts/delivery-mode/tested-commit.mjs, scripts/ci/merge-queue.mjs, scripts/ci/prepare-hosted.sh, scripts/ci/apple-scope.mjs, .github/workflows/real-sites.yml, scripts/ci/main-claim.mjs, scripts/ci/main-green.mjs, scripts/ci/generated-files.mjs, ci/generated-files.json, scripts/ci/test-concurrency.mjs, scripts/ci/vitest-migration-budget.mjs, scripts/ci/vitest-sqlite-worker.mjs"
 verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
+implementation: in_progress
 ---
 
 # ADR 0292：CI 的现行做法
@@ -25,6 +26,7 @@ verified_at: "409377c44c6792ea22e4f23ac90e7f4b2ea914ec"
   - [合并，以及合进 main 后马上上线](#merging)
   - [合并队列](#merge-queue)
   - [密钥扫描的误报怎样放行](#gitleaks)
+- [实现对照](#implementation-map)
 - [还没做到的](#not-yet)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
@@ -38,6 +40,18 @@ CI（持续集成，每次推送和开 PR 时自动跑检查和测试的那套�
 <a id="decision"></a>
 
 ## 决定
+
+九条决定的编号和要点如下，细节、起因和日期在下面对应的小节：
+
+1. **只用 GitHub 免费的三种托管机器。** 不占付费机器和自建机器。
+2. **苹果检查按改动决定占不占 Mac、跑哪些。** 每一步有自己的时限；容量不够被取消时自动重跑，Linux 检查红了就停掉同一提交的 Mac 运行。
+3. **审计、滚动测速、Mac 安装包和 TestFlight 不在 PR 上跑，每天定时跑一次。**
+4. **PR 上只跑改动牵动的测试，草稿 PR 不跑。** 集成测试只在合并队列的候选上跑（[ADR 0353](0353-integration-tests-run-in-queue-candidates-not-on-every-pull-request-push.md)）。
+5. **不用 GitHub 产物。** 作业之间用本次运行的缓存传文件，结论和诊断写进日志。
+6. **合并只看 `ci/required`、`apple/iphone` 和 `eval-integrity`，main 上再确认一次。** 失败要有人认领。
+7. **一律走合并队列。** 以当前 main 为底合成候选，跑完整 CI 后逐个合并。
+8. **密钥扫描的误报逐条放行，每块白名单都有测试。**
+9. **每天夜里在 main 上统计一次覆盖率。**
 
 <a id="runners"></a>
 
@@ -72,13 +86,13 @@ CI（持续集成，每次推送和开 PR 时自动跑检查和测试的那套�
   - 放弃的做法：一轮占住两台 Mac 从头跑到尾（2026-12-22 上线，一天半里占了全部 Mac 时间的 32%，PR 等 Mac 中位 37 分钟，中途没分到机器整轮等着）；用普通机器守着等 Mac 空出来（占着的普通作业会让 GitHub 少给 Mac）；GitHub 自带的“排队只留最新”（没分到 Mac 的一轮会被后来的合并顶掉，一直没有结论，I-261209-l9v2 第 3 次）。
 - 合并前每个作业有时间上限（2026-12-22，[ADR 0373](0373-the-full-iphone-suite-runs-after-merge-and-packages-no-longer-wait-for-it.md) 决定 6）：Linux 12 分钟、Mac 30 分钟，写在 `ci/speed-budgets.json` 的 `preMergeMinutes`。上限就是作业自己的 `timeout-minutes`，跑超了 GitHub 直接取消，这个 PR 就红。`npm run check:ci-policy`（`scripts/ci/job-budgets.mjs`）看每个在 PR 上触发的工作流，作业没写 `timeout-minutes` 或写得比上限大，就以 `PRE_MERGE_JOB_OVER_BUDGET` 失败；只在定时、手动或贴标签时跑的不管。作业里写了愿意等 GitHub 恢复读取次数的（`GITHUB_LIMIT_WAIT_MINUTES`），等的分钟数加在上限外面。上线演练的两个作业另外登记了更长的上限和实测依据，用不着了这项检查会要求删掉。
 - 每周自动重算提速的验收数字（2026-12-22，ADR 0373 决定 6）：`.github/workflows/ci-targets.yml` 每天收一次数据（GitHub 上的运行只留几天，不收就没了），存在分支 `ci-targets-state`；每满 7 天用 `scripts/ci/ci-targets.mjs` 算一遍 `ci/speed-budgets.json` 的 `weekly`。数字的定义：准备合并从 PR 第一次标成准备合并算起，贴过 `hold` 标签（等 Andy 过目）的不算；上线是第一次真的上线且包含它的那次；出包从拿到 Mac 算到手机能装，失败的只记失败；iPhone 变红以后 PR 没再改过 App 代码就合进去了，算和 PR 无关；合并候选里最慢的作业看每趟 `ci.yml` 里用时最长的那个，跑满时限被掐的算，被取消的不算（2026-12-25，I-261225-ci0o）。取最近 7 天的，不够 ADR 要求的个数就往前找最近的，最多 28 天，还不够就不下结论。超标就自动开一个 PR 登记事故，那个事故没关之前同一项不重复登记。
-- 审计的几份不各自编译：`apple/iphone-accessibility-build` 编译一次（`suite-build.sh`），打包成本次运行的产物（保留 1 天，名字带编译作业自己的重跑轮次，只重跑审计时也找得到），每份审计下载后用 `test-without-building` 跑。这里用 GitHub 产物而不用运行内缓存，是因为编译结果有几百 MB，放进缓存会挤掉依赖缓存（缓存总共 10 GB）。`main-iphone.yml` 也是编译一次、每份下载后再跑，只是跨几次运行取同一份产物（保留 1 天，每晚那轮重新编译）。
-- 苹果无障碍审计改成每天凌晨跑一次（2026-11-28，Andy 原话：“改吧，这个审计太耗时间了，改成每晚跑一次就行了。时间定在每天凌晨 3 点跑一次。如果 main 分支没有新的代码推送，就不用跑；有新代码才跑”）。`Apple` 工作流加了定时触发 `cron: "0 18 * * *"`，也就是每天 03:00 JST。2026-12-23 起改由生产机准点触发：GitHub 的定时每天晚 3 到 6 小时（12-21 06:21、12-22 09:18、12-23 07:53 才开始），审计加测速要连续占一台 Mac 约 5 小时，正好压在白天和 PR 抢机器（[I-261205-eiit](../incidents-and-gates.md#incidents) 第 3 次）。现在 `scripts/operations/testflight-daily/` 的 `nightly` 定时器每天 00:30 JST 带 `nightly` 触发 `main-iphone.yml`、带 `mode=nightly` 触发 `mac-release.yml`，`audit` 定时器每天 02:45 JST 带 `nightly` 触发 `apple.yml`，这几种运行的名字都叫“每晚准点触发”（`NIGHTLY_RUN_TITLE`，`scripts/ci/main-green.mjs`），脚本靠它和手动运行分开；两个时间错开，是为了 0 点半到 3 点的 Mac 先给整套 iPhone 测试和 Mac 安装包用，不和审计抢（2026-12-23）。审计夜里用两台 Mac，白天仍只用一台：2026-12-23 实测每份 31～38 分钟，6 份两台一起跑约两小时，加上编译，5 点前后跑完，赶在 05:30 出 TestFlight 包之前；万一只拿到一台 Mac、跑到了 7 点多，出包也只要等手头那一份跑完（最多 60 分钟），拿到 Mac 后约 17 分钟传完，苹果处理最长见过 33 分钟，仍在 08:30 之前。GitHub 的定时留着兜底：20 小时内准点触发过就直接跳过（`apple-scope.mjs`）。`test/tooling/testflight-daily.test.mjs` 要求每个用 `schedule` 又占 Mac 的工作流都在这张准点触发的名单里。定时运行跑编译、几份审计和滚动测速；份数由 `node scripts/ci/apple-audit-scenes.mjs --nightly-shards` 按场景数算（每个场景按 80 秒、每份不超过 45 分钟，也就是每份最多 33 个整场景；2026-12-24 场景到 202 个，分 7 份，两台一起跑我们估计比 6 份晚约 20 分钟跑完，还没实测；2026-12-18 之前写死三份，每晚都有一两份跑满 60 分钟被取消，一条结果都没有）。`apple/changes` 用 `scripts/ci/apple-scope.mjs --since-audit`：从上一次真的跑过审计的定时运行的提交算起，这之后 `main` 没改苹果客户端就跳过，上次审计失败也一样，查不到上一次时照跑。手动触发可选 `only=audit`（加 `scenes` 只审指定场景）或 `only=scroll`。它只报告，不挡任何 PR：`apple/claim` 把每份审计列出的、超出登记表的场景合在一起，用页面引用关系找出上次通过以来改了那一页的 PR，在它们下面留言请认领；指不到具体 PR 时留给这期间改了苹果客户端的全部 PR。`main-claim.mjs` 和 `main-green.mjs` 按作业全名比对，矩阵作业名后面带的“ 0/3”这类后缀也认。
+- 手动审计的几份不各自编译：`apple/iphone-accessibility-build` 编译一次（`suite-build.sh`），打包成本次运行的产物（保留 1 天，名字带编译作业自己的重跑轮次，只重跑审计时也找得到），每份审计下载后用 `test-without-building` 跑。这里用 GitHub 产物而不用运行内缓存，是因为编译结果有几百 MB，放进缓存会挤掉依赖缓存（缓存总共 10 GB）。`main-iphone.yml` 也是编译一次、每份下载后再跑，只是跨几次运行取同一份产物（保留 1 天，每晚那轮重新编译）。
+- 苹果无障碍审计改成每天凌晨跑一次（2026-11-28，Andy 原话：“改吧，这个审计太耗时间了，改成每晚跑一次就行了。时间定在每天凌晨 3 点跑一次。如果 main 分支没有新的代码推送，就不用跑；有新代码才跑”）。`Apple` 工作流加了定时触发 `cron: "0 18 * * *"`，也就是每天 03:00 JST。2026-12-23 起改由生产机准点触发：GitHub 的定时每天晚 3 到 6 小时（12-21 06:21、12-22 09:18、12-23 07:53 才开始），审计加测速要连续占一台 Mac 约 5 小时，正好压在白天和 PR 抢机器（[I-261205-eiit](../incidents-and-gates.md#incidents) 第 3 次）。现在 `scripts/operations/testflight-daily/` 的 `nightly` 定时器每天 00:30 JST 带 `nightly` 触发 `main-iphone.yml`、带 `mode=nightly` 触发 `mac-release.yml`，`audit` 定时器每天 02:45 JST 带 `audit` 触发 `main-iphone.yml`，这几种运行的名字都叫“每晚准点触发”（`NIGHTLY_RUN_TITLE`，`scripts/ci/main-green.mjs`），脚本靠它和手动运行分开；两个时间错开，是为了 0 点半到 3 点的 Mac 先给整套 iPhone 测试和 Mac 安装包用，不和审计抢（2026-12-23）。2026-12-25 起审计和滚动测速也由 `main-iphone.yml` 一份一份领，和整套测试合用两台 Mac、共用一份进度（`main-iphone-state` 分支的 `audit`）：GitHub 免费 Mac 不够时会取消排队的作业，之前 7 份放在一次运行里，12-24、12-25 两晚只测到 2 份和 1 份，没人补（[I-261209-l9v2](../incidents-and-gates.md#incidents) 第 6、7 次）；现在没分到 Mac 的份放回去，由下一次运行再领，到了白天还没测完就和整套测试一样给 PR 检查和出包让路。夜里先领完整套测试的份再领审计的，白天两边各用一台。2026-12-23 实测每份 31～38 分钟，6 份两台一起跑约两小时，加上编译，5 点前后跑完，赶在 05:30 出 TestFlight 包之前；万一只拿到一台 Mac、跑到了 7 点多，出包也只要等手头那一份跑完（最多 60 分钟），拿到 Mac 后约 17 分钟传完，苹果处理最长见过 33 分钟，仍在 08:30 之前。GitHub 的定时留着兜底：12 小时内开过一轮审计就不再开（`scripts/ci/main-iphone-turns.mjs`）。`test/tooling/testflight-daily.test.mjs` 要求每个用 `schedule` 又占 Mac 的工作流都在这张准点触发的名单里。每晚那轮跑编译、几份审计和滚动测速；份数由 `node scripts/ci/apple-audit-scenes.mjs --nightly-shards` 按场景数算（每个场景按 80 秒、每份不超过 45 分钟，也就是每份最多 33 个整场景；2026-12-24 场景到 202 个，分 7 份，两台一起跑我们估计比 6 份晚约 20 分钟跑完，还没实测；2026-12-18 之前写死三份，每晚都有一两份跑满 60 分钟被取消，一条结果都没有）。`scripts/ci/main-iphone-audit.mjs` 从上一轮测过的提交算起，这之后 `main` 没改苹果客户端就跳过；上一轮有没测到的份时照跑。`Apple` 工作流只剩手动审计：可选 `only=audit`（加 `scenes` 只审指定场景）或 `only=scroll`。它只报告，不挡任何 PR：每份都有结果以后，同一个程序把超出登记表的场景合在一起，去掉上一次测全以后已经报过的，用页面引用关系找出这期间改了那一页的 PR，在它们下面留言请认领；指不到具体 PR、或者滚动测速没过时，留给这期间改了苹果客户端的全部 PR。`main-claim.mjs` 和 `main-green.mjs` 按作业全名比对，矩阵作业名后面带的“ 0/3”这类后缀也认。
 - 滚动测速挪到凌晨、Mac 安装包改成每天凌晨出一次（2026-11-28，Andy 原话：“上面要我定的两件事情，都按照你推荐的”，指的是这两项：滚动检查挪到凌晨和审计一起跑；Mac 安装包每天凌晨出一次，急用时手动出；`TestFlight` 照旧每次合并都出）。起因是 11-27 19:00 到 11-28 01:20（UTC）的实测：`main` 上每次推送，测速约 28 分钟，Mac 安装包约 22 分钟，分别占全部 Mac 时间的 9% 和 17%；`TestFlight` 只占 2%，所以不动。`Mac release` 工作流不再由推送触发，改成定时 `cron: "0 18 * * *"`（03:00 JST；2026-12-23 起由生产机 00:30 准点触发，这个定时只兜底）。`mac-release/changes`（`ubuntu-24.04`）用 `scripts/ci/apple-scope.mjs --since-release` 判断：从上一次凌晨成功出包的提交算起，改了苹果客户端才出包，上次出包失败的不算；查不到时照出。手动触发（`workflow_dispatch`，选 `build`）随时出包。每半小时一次查公证的定时运行照旧，用 `github.event.schedule` 区分两种定时。`validateMacReleaseNightly`（`scripts/ci/check-policy.mjs`）拒绝推送触发、去掉凌晨定时、客户端没改也出包、不按 `--since-release` 判断改动。代价是新版本第二天才自动推到 Mac 上。
 - `TestFlight` 改成每天 07:00 JST 定时出一次（2026-12-10，Andy 原话：“那就第二种，除非我主动让你打破这个规则单独出”，第二种指“每天出一个内部包，再加上需要时手动出”）。起因：每次合并都出包时包号乱跳，每次出包又占 GitHub 的 Mac 一个多小时，和 PR 的 `apple/iphone` 抢机器。`TestFlight` 工作流不再由推送触发，改成每天一次加手动触发（2026-12-13 更正：不再用 GitHub 的 `schedule`，它在本仓库实测晚 13 小时以上，[I-261205-eiit](../incidents-and-gates.md#incidents)；改由生产机 systemd 定时器每天 05:30 JST 带 `daily` 触发 `workflow_dispatch`、07:50 JST 自查没触发、没跑完或失败就重新触发并留下告警，见 `scripts/operations/testflight-daily/`，Andy 要求每天 08:30 起床时 TestFlight 已有最新版）；`testflight/changes`（`ubuntu-24.04`）用 `scripts/ci/package-commit.mjs` 先选这次出哪个提交：带 `daily` 的取最近 24 小时内整套 iPhone 测试全绿、而且不比上一个包旧的那次；最近一轮红了而且每条都找到了是哪次合并弄坏的，就取最早那次合并之前的版本，它比上一个包旧时今天不出新包；说不清是谁弄坏的、24 小时内又没有全绿过，才取最新的 `main`；不带 `daily` 的（Andy 随时要的）总是取最新的 `main`。选定的提交记在这个作业的提示 `testflight-commit` 里，下次出包从那里读上一个包是哪个提交。从上一个包到选定的提交之间改了会编进 App 的文件才出包（`package-commit.mjs` 从 Xcode 工程和 `Package.swift` 找出编译用到的目录，不算 `Tests`、`UITests`；只改测试、检查脚本或测试用的后端不出，2026-12-25），找不到上一个包时照出；带 `daily` 的触发才按这个判断，不带的手动触发总是出包。上传成功后就在那台 Mac 上用 `clients/apple/scripts/asc-build-state.mjs` 等苹果处理完，读回这个 build 能不能装（处理完、没过期、出口合规齐），省掉再排一台机器；Mac 上最多等 8 分钟，没等到才由 `testflight/installable`（`ubuntu-24.04`）接着等，40 分钟内不能装就判失败；能装后把上一个包以来改了 App 的 PR 标题写进这个 build 的“测试内容”（起因：12-09 Andy 点更新 473 报装不上，又问 477 里“新特性一个也没有”，而出包流程从来不读回处理状态、不写测试内容）。2026-12-22 起出包不再先跑端到端：`testflight/upload` 只归档、上传，时限 30 分钟（Andy 同意 [ADR 0373](https://github.com/sixianli/himawari-agent/pull/1521)；那之前最近 5 次出包红了 3 次，全红在端到端这一步，没有一次证实是 App 的错）。整套 iPhone 测试在这个提交上过没过由 `scripts/ci/full-suite-status.mjs` 从合并后那一轮存下的结果读出来，写在测试内容第一行，读不到或没跑过就照实写；合并后那一轮每次有了结论，`main-iphone/notes` 用 `scripts/ci/refresh-package-notes.mjs` 把最近几个包的这一行改成现在的结果，写着“正在跑”的包不用人去改。
-- `Apple` 工作流每次运行同时只占一台 Mac（2026-11-28）。免费账号同时最多给 5 台 Mac（[GitHub Actions 限制](https://docs.github.com/en/actions/reference/limits)），GitHub 又不能给作业排优先级，所以只能限制 `main` 一次拿几台：11-28 之前 `main` 推送一次会同时占 4 台，PR 的 `apple/iphone` 就分不到机器。每晚那次的 Mac 作业排成一条队：审计编译、几份审计逐个跑（`max-parallel: 1`）、测速。前一个失败时后面的照跑（`!cancelled()`），只有审计在编译失败时跳过，因为没有可用的 App。`scripts/ci/check-policy.mjs` 里有两道检查：`validateAppleMacSlots` 拒绝 PR 上开第二台 Mac、一次运行里同时开两个以上 Mac 作业、矩阵并行、前一个失败就跳过后面的；`validateAppleAuditSchedule` 拒绝去掉凌晨定时、在推送或 PR 上跑审计、不按 `--since-audit` 跳过、凌晨审计失败没人认领。
+- `Apple` 工作流每次运行同时只占一台 Mac（2026-11-28）。免费账号同时最多给 5 台 Mac（[GitHub Actions 限制](https://docs.github.com/en/actions/reference/limits)），GitHub 又不能给作业排优先级，所以只能限制 `main` 一次拿几台：11-28 之前 `main` 推送一次会同时占 4 台，PR 的 `apple/iphone` 就分不到机器。手动审计和测速时 Mac 作业排成一条队：审计编译、几份审计逐个跑（`max-parallel: 1`）、测速；每晚那次 2026-12-25 起不在这里跑（见上面审计那一条）。前一个失败时后面的照跑（`!cancelled()`），只有审计在编译失败时跳过，因为没有可用的 App。`scripts/ci/check-policy.mjs` 里有两道检查：`validateAppleMacSlots` 拒绝 PR 上开第二台 Mac、一次运行里同时开两个以上 Mac 作业、矩阵并行、前一个失败就跳过后面的；`validateAppleAuditSchedule` 拒绝去掉凌晨定时、在 PR 上跑审计、`main-iphone.yml` 里没有一份一份领的审计或测速，也拒绝别的工作流定时在一次运行里审完。
 - 手动触发的 Mac 运行，同一分支新的一次取消旧的（2026-11-28）。11-27 19:00 到 11-28 01:20（UTC），线程在自己的分支上手动触发的 `Apple` 全套和 `Apple screens` 截图占了全部 Mac 时间的 27%，比 `main` 上的审计还多，而且同一分支连着触发时旧的那次照样跑完。GitHub 的做法是用并发组取消被取代的运行（[Control the concurrency of workflows and jobs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)）。现在 `Apple` 在分支上手动触发时，取消同一分支还在跑的上一次，`main` 上的不取消。`Apple screens` 和 `Send bench` 在自己的分支上只留最新一次；`main` 是各个线程共用的，2026-12-24 起在 `main` 上每次运行各跑各的，不互相取消（[I-261224-u4be](../incidents/I-261224-u4be.md)），所以要截几个场景就一次写进 `scenes`，用逗号隔开；2026-12-23 起 PR 改到的页面在 `apple/iphone` 里顺手截了，只有要最大字号、390 点宽、或者还没有 PR 时才手动开它。`validateManualMacRunsSupersede`（`scripts/ci/check-policy.mjs`）检查每个能手动触发、又会在分支上占 Mac 的工作流，并发组必须按 `github.ref` 分，在分支上要取消旧运行，在 `main` 上不许取消别人的。只在 `main` 上出包的 `Mac release` 不受这条限制。
-- `main` 上苹果检查失败要有人认领：`Apple` 工作流的审计编译、审计或测速失败，或 `TestFlight` 工作流的 `testflight/upload` 失败时，同一次运行里的 `apple/claim`、`testflight/claim`（`ubuntu-24.04`，只有这一步能在 PR 上写留言）运行 `scripts/ci/main-claim.mjs`：往回找这些作业上一次在 `main` 上全部通过的提交，列出从那以后合进 `main`、改了苹果客户端的 PR，在每个 PR 上留言（带失败的作业名、运行链接和上次通过的提交），请做这个 PR 的线程认领并修；找不到上一次通过时，只留在这次提交所属的 PR 上。同一次运行不在同一个 PR 上留两次言。审计因页面改动多出问题时修页面，不调高登记表的数（[I-121](../incidents-and-gates.md#incidents)）。
+- `main` 上苹果检查失败要有人认领：每晚的审计和测速由 `scripts/ci/main-iphone-audit.mjs` 留言（见上面审计那一条）；`TestFlight` 工作流的 `testflight/upload` 失败时，同一次运行里的 `testflight/claim`（`ubuntu-24.04`，只有这一步能在 PR 上写留言）运行 `scripts/ci/main-claim.mjs`：往回找这些作业上一次在 `main` 上全部通过的提交，列出从那以后合进 `main`、改了苹果客户端的 PR，在每个 PR 上留言（带失败的作业名、运行链接和上次通过的提交），请做这个 PR 的线程认领并修；找不到上一次通过时，只留在这次提交所属的 PR 上。同一次运行不在同一个 PR 上留两次言。审计因页面改动多出问题时修页面，不调高登记表的数（[I-121](../incidents-and-gates.md#incidents)）。
 - 浏览器要的系统包和 restic（供集成测试跑真实的机外备份和恢复演练），由 `scripts/ci/prepare-hosted.sh` 在每个作业开头装好。系统包的 `apt-get update` 和 `apt-get install` 各自限时 5 分钟、失败后隔一会儿重试（update 最多 4 次，install 最多 3 次），Ubuntu 镜像慢一次不会让整个作业失败。这些包每周由 `ci-cache.yml` 在 `main` 上存一份（约 30 MB 的包和软件源索引），作业先用存好的那份断网安装（`scripts/ci/saved-packages.sh`），没有、不全或者新的 Playwright 多要一个库时才走网络（2026-12-23）。起因：12-22 晚上镜像掉到每秒 65～160 KB，4 个作业光装这些包就花了 5 到 15 分钟，平时约 25 秒。
 
 <a id="jobs"></a>
@@ -152,7 +166,7 @@ CI（持续集成，每次推送和开 PR 时自动跑检查和测试的那套�
 ### 合并，以及合进 main 后马上上线
 
 - 合并前 PR 最新提交上的 `ci/required` 和 `apple/iphone` 必须都是成功（跳过算通过）。CI 本身坏了（GitHub 故障，并已确认失败和这个 PR 无关）时，只有 Andy 明确说这次不等 CI，才能在没变绿时合并，线程把他的原话和失败原因写进 PR 描述。什么时候由线程自己合并，见[交付模式](../../.agents/instructions/delivery-mode.md#fast-mode)。
-- 合进 `main` 后不再重测，马上上线（ADR 0373，PR 1521）。`deploy-production.yml` 由 `main` 的推送触发，`scripts/delivery-mode/tested-commit.mjs` 拿 `main` 最新提交的源代码树（git 里一个提交全部文件内容的指纹）去找一次通过的候选 CI：必须是本仓库 `mq/` 分支上手动触发的 `ci.yml`，测的提交源代码树一模一样。找到就上线这个提交。合并队列一批几个 PR 是隔几秒一个个合进来的，中间那几个提交没有单独测过，所以第一次对不上时等 60 秒、重新取 `main` 再看一次；还对不上就以 `DEPLOY_UNTESTED` 失败，不上线。这次核对和“上一次上线失败没有”的核对都用合并队列 App 的令牌去读 GitHub：Actions 自带的令牌每个仓库每小时只能读 1000 次，所有工作流共用，别的巡检用完了，上线就会被拒（12-23 连续 3 次）；App 的令牌有自己单独的一份。App 的令牌拿不到或也用完时改用自带的那份，两份都用完就等到 GitHub 写明的恢复时刻再问，最多等 61 分钟（`scripts/github-reader.mjs`）。`ci/required` 和候选里分片的集成测试只有自带的那份，用完时也这样等，所以这两种作业的时限是 12 分钟加上等的 61 分钟，测试本身仍由 `scripts/ci/run.mjs` 按 12 分钟掐断；分片不能读不到就换一种分法，几片分得不一样会漏跑测试。量过：12-19 到 12-22 每一批候选合进来的最后一个提交都能对上，一批里第一个和最后一个最多隔 13 秒。原来的 `Main confirmation`（重新核对、再构建一遍）和它之后固定的 10 分钟等待一起删掉。同一时间只排一个待上线的运行，所以连续合并时，正在上线的那次结束后只再上线一次最新的。
+- 合进 `main` 后不再重测，马上上线（ADR 0373，PR 1521）。`deploy-production.yml` 由 `main` 的推送触发，`scripts/delivery-mode/tested-commit.mjs` 拿 `main` 最新提交的源代码树（git 里一个提交全部文件内容的指纹）去找一次通过的候选 CI：必须是本仓库 `mq/` 分支上手动触发的 `ci.yml`，测的提交源代码树一模一样。GitHub 按条件查运行走的是搜索，会比真实状态晚几分钟，所以列表里找到内容一样、却没写着通过的候选，再直接读那一次运行。找到就上线这个提交。合并队列一批几个 PR 是隔几秒一个个合进来的，中间那几个提交没有单独测过，所以第一次对不上时等 60 秒、重新取 `main` 再看一次；还对不上就以 `DEPLOY_UNTESTED` 失败，不上线。这次核对和“上一次上线失败没有”的核对都用合并队列 App 的令牌去读 GitHub：Actions 自带的令牌每个仓库每小时只能读 1000 次，所有工作流共用，别的巡检用完了，上线就会被拒（12-23 连续 3 次）；App 的令牌有自己单独的一份。App 的令牌拿不到或也用完时改用自带的那份，两份都用完就等到 GitHub 写明的恢复时刻再问，最多等 61 分钟（`scripts/github-reader.mjs`）。`ci/required` 和候选里分片的集成测试只有自带的那份，用完时也这样等，所以这两种作业的时限是 12 分钟加上等的 61 分钟，测试本身仍由 `scripts/ci/run.mjs` 按 12 分钟掐断；分片不能读不到就换一种分法，几片分得不一样会漏跑测试。量过：12-19 到 12-22 每一批候选合进来的最后一个提交都能对上，一批里第一个和最后一个最多隔 13 秒。原来的 `Main confirmation`（重新核对、再构建一遍）和它之后固定的 10 分钟等待一起删掉。同一时间只排一个待上线的运行，所以连续合并时，正在上线的那次结束后只再上线一次最新的。
 
 <a id="merge-queue"></a>
 
@@ -183,11 +197,27 @@ Gitleaks 是 CI 里扫描仓库有没有误提交密钥的工具。它把不是�
 - 每块白名单都要有测试（`test/tooling/gitleaks-config.test.mjs`、`test/tooling/gitleaks-allowlist.test.mjs`），用锁定版本的真实 Gitleaks 核对误报不报、真格式的密钥照报、改一个字符就不放行。
 - 只放行已经核实不是密钥的值；真密钥误入仓库时轮换，不加白名单。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `npm run check:ci-policy`；`test/tooling/policy.test.mjs`「矩阵里有一个成员不在白名单就被拒」 | |
+| 2 | 已做 | `test/tooling/apple-scope.test.mjs`「改了 iPhone 客户端、Apple 工作流或这个判断脚本时要跑」；`test/tooling/apple-ui-tests.test.mjs`「合并前只跑这个 PR 新增或改动的界面测试（ADR 0373）」；`test/tooling/apple-step-budget.test.mjs`「有一步没写时限，或者时限和作业一样长，就拦下」；`test/tooling/capacity-retry.test.mjs`「只要还有别的作业是真失败，就不重跑」 | |
+| 3 | 已做 | `test/tooling/main-iphone-audit.test.mjs`「上次测全以后没改 App 就不审；改了、上次没测全、或者昨晚的还没测完，都从头审最新的 main」；`test/tooling/apple-scope.test.mjs`「Mac 安装包从上次凌晨成功出包算起，失败的那次不算」；`test/tooling/testflight-daily.test.mjs`「TestFlight 工作流没有 schedule，只能手动或由生产机定时器触发；每日触发时没改 App 就不出」 | |
+| 4 | 已做 | `test/tooling/ci-optimization.test.mjs`「草稿和被取消的运行不占 runner」；`test/tooling/policy.test.mjs`「PR 推送跑静态检查、编译、安全、工具测试和单元测试；合并队列候选跑集成测试，外加两个 PR 合在一起才会坏的静态检查和单元测试」；`test/tooling/real-sites-workflow.test.mjs`「不进 PR 的合并门槛：从 integration 排除，单独登记成自己的项目」 | |
+| 5 | 已做 | `test/tooling/policy.test.mjs`「rejects artifact steps even when the actions are locked, and the repository no longer locks them」；`test/tooling/ci-optimization.test.mjs`「[I-261222-lc80] 结果作为作业输出交给汇总作业，不经过会被清掉的缓存」；`test/tooling/ci-summary.test.mjs`「按路径排序，文本只留最后几行并先遮盖密钥，二进制只列名字和大小」 | |
+| 6 | 已做 | `test/tooling/merge-queue.test.mjs`「PR 上三项必需检查（ci/required、apple/iphone、eval-integrity）没全过时不进候选，也不摘标签，失败的也一样；之后过了才进候选」；`test/tooling/main-claim.test.mjs`「只把失败或超时的被看作业列为失败，取消和其他工作流的作业不算」；`test/tooling/main-iphone.test.mjs`「全过是全绿，用时记下来给下一轮分份用」 | |
+| 7 | 已做 | `test/tooling/merge-queue.test.mjs`「把就绪的 PR 按加标签顺序合成候选，推到唯一的 mq 分支并以当前 main 为基线触发 CI」；`test/tooling/merge-queue.test.mjs`「多个 PR 的候选失败后拆成两半分别测；单个 PR 的候选失败才移出队列」；`test/tooling/merge-queue.test.mjs`「候选的 CI 通过后逐个合并，每次合并后核对 main 的树和候选一致，去掉标签并删掉候选分支」 | |
+| 8 | 已做 | `test/tooling/gitleaks-allowlist.test.mjs`「其余每条白名单都同时限定规则、文件路径和值的形状」；`test/tooling/gitleaks-allowlist.test.mjs`「反向：路径限定的白名单不覆盖别的文件，值的形状限定也不放过真实形状的密钥」；`npm run check:gitleaks` | |
+| 9 | 没做 | 差：没有工作流按时间跑覆盖率，`.github/workflows/quality.yml` 的定时触发没开。要不要还做，由 CI 提速线程一起定，还没派线程，协调者排在后面 | 2027-01-05 |
+
 <a id="not-yet"></a>
 
 ## 还没做到的
 
-- 每天夜里在 main 上统计一次覆盖率（ADR 0267 定的第 2 步）没有排上：没有任何工作流按时间触发，`quality.yml` 的定时触发也还没开。
+- 每天夜里在 main 上统计一次覆盖率（ADR 0267 定的第 2 步）没有排上：没有工作流按时间跑它，`quality.yml` 的定时触发也还没开。
 
 <a id="rejected"></a>
 

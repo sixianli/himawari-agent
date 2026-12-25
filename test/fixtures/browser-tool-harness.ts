@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
@@ -28,6 +27,10 @@ import {
 } from "../../apps/agent-service/src/owner-scope-authorization.js";
 import { BrowserFileError } from "../../apps/agent-service/src/production-browser-files.js";
 import {
+  type LeftHandOvers,
+  leftHandOvers,
+} from "../../apps/agent-service/src/production-browser-hand-overs.js";
+import {
   BROWSER_CAPABILITY_REF,
   BROWSER_CARD_STEP,
   BROWSER_SITE_TARGET,
@@ -35,13 +38,14 @@ import {
   type BrowserComputerExecInput,
   type BrowserComputerExecResult,
   type BrowserToolHooks,
-  browserHandOverOutcome,
+  browserSignInAsk,
   ProductionBrowserTools,
   type ProductionBrowserToolsOptions,
 } from "../../apps/agent-service/src/production-browser-tools.js";
 import {
   browserCardRow,
   browserHandOverRow,
+  browserSignInRow,
   browserStepRow,
   productionToolActionRegistry,
 } from "../../apps/agent-service/src/production-tool-actions.js";
@@ -50,6 +54,7 @@ import {
   CallAllowlist,
   normalizeAllowedDomains,
 } from "../../packages/runtime-sandbox/src/user-computer/egress.ts";
+import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
 import { answerApproval } from "../support/answer-approval.ts";
 import { PREINSTALLED_CHROMIUM } from "./chromium-launch.ts";
 import { repositoryRoot } from "./product-path-harness.ts";
@@ -67,6 +72,8 @@ export const PROGRAM = path.join(
 );
 export const CALL_MS = 90_000;
 const RESERVE_MS = 5_000;
+const PUBLIC_KEEP_MS = 30 * 86_400_000;
+const REFUSAL_KEEP_MS = 6 * 3_600_000;
 
 export const NO_CHROMIUM = "NO_CHROMIUM";
 
@@ -97,17 +104,7 @@ export function chromiumEnv(): Record<string, string> {
   };
 }
 
-export async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => resolve(port));
-    });
-  });
-}
+export const freePort = ownPort;
 
 export function liveOnThisMachine(
   environment: () => Record<string, string>,
@@ -167,6 +164,7 @@ function allowing(domains: readonly string[]): (target: string) => boolean {
 export class ComputerOnThisMachine implements BrowserComputer {
   readonly calls: BrowserComputerExecInput[] = [];
   readonly home: string;
+  started = false;
   readonly #port: number;
   readonly #token = "a".repeat(64);
   pageProxy: string | null = null;
@@ -178,6 +176,7 @@ export class ComputerOnThisMachine implements BrowserComputer {
   }
 
   run(argv: readonly string[], stdin: Uint8Array, deadlineAt: string, signal?: AbortSignal) {
+    this.started = true;
     const proxy = this.pageProxy ?? `http://job:${this.#token}@127.0.0.1:${this.#port}`;
     return new Promise<BrowserComputerExecResult>((resolve, reject) => {
       const child = spawn(process.execPath, [PROGRAM, ...argv], {
@@ -253,6 +252,7 @@ export let ownerScope: OwnerScopeAuthorization;
 export let allowances: OwnerAllowances;
 export let externalContent: ContextExternalContent;
 export let tools: ProductionBrowserTools;
+export let handOvers: LeftHandOvers;
 export let home = "";
 let sequence = 0;
 const registry = productionToolActionRegistry();
@@ -320,11 +320,13 @@ export function installBrowserToolHarness(): void {
     });
     home = await mkdtemp(path.join(testTemporaryRoot(), "browser-home-"));
     computer = new ComputerOnThisMachine(home, await freePort());
+    handOvers = leftHandOvers({ ownerId: OWNER_ID, agentId: AGENT_ID, store });
     tools = browserTools();
   }, CALL_MS);
 
   afterAll(async () => {
-    await computer?.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
+    if (computer?.started)
+      await computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
     await resource?.repository.close();
     if (resource) await rm(resource.stateRoot, { recursive: true, force: true });
     if (home) await rm(home, { recursive: true, force: true });
@@ -350,8 +352,10 @@ export function browserTools(
     reopenAfterMs: 20_000,
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 8 * 1024 * 1024,
-    handOverWaitMs: 60_000,
+    leftHandOvers: handOvers,
+    publicKeepMs: PUBLIC_KEEP_MS,
     runFinished: async () => false,
+    refusalKeepMs: REFUSAL_KEEP_MS,
     acceptsImages: (modelRef) => modelRef === "model-with-images",
     now: () => Date.now(),
     readLocale: async () =>
@@ -397,10 +401,10 @@ export async function use(
     refuseSecrets: async (outgoing) => {
       if (outboundContent.carriesSecret(outgoing)) throw new Stopped("OUTBOUND_SECRET_NOT_SENT");
     },
-    approveCard: async (site, isPublic, display) => {
+    approveCard: async (site, signedIn, display) => {
       const decision = await ownerScope.authorize(
         invocation,
-        browserCardRow(row, isPublic),
+        browserCardRow(row, signedIn),
         freeze,
         undefined,
         {
@@ -421,7 +425,7 @@ export async function use(
         {
           targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })),
           display,
-          ...(step ? { intentParameters: step.parameters } : {}),
+          intentParameters: step.parameters,
         },
       );
       if (decision.decision === "DENY" && decision.reasonCode === CARD_WANTED_REASON)
@@ -429,7 +433,21 @@ export async function use(
       if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
       return undefined;
     },
-    handOver: async (handOver, display) => {
+    useSignIn: async (signIn, display, parameters) => {
+      const decision = await ownerScope.authorize(
+        invocation,
+        browserSignInRow(row, signIn.onMac),
+        freeze,
+        undefined,
+        {
+          ...browserSignInAsk(signIn),
+          display,
+          intentParameters: parameters,
+        },
+      );
+      if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
+    },
+    leaveForOwner: async (handOver, display) => {
       const decision = await ownerScope.authorize(
         invocation,
         browserHandOverRow(row),
@@ -437,15 +455,7 @@ export async function use(
         undefined,
         { display, handOver },
       );
-      const outcome = browserHandOverOutcome(
-        decision.decision === "ALLOW"
-          ? undefined
-          : decision.decision === "DENY"
-            ? decision.reasonCode
-            : "",
-      );
-      if (!outcome) throw new Stopped(JSON.stringify(decision).slice(0, 300));
-      return outcome;
+      if (decision.decision === "DENY") throw new Stopped(JSON.stringify(decision).slice(0, 300));
     },
     tellBeforeOwnerWait: () => undefined,
     markExternalContent: async () => {
@@ -465,20 +475,38 @@ export async function use(
   });
 }
 
-export async function pending(): Promise<GovernedApprovalRequest> {
+export async function ownerSignedInTo(...hosts: readonly string[]): Promise<void> {
+  const at = new Date().toISOString();
+  await writeFile(
+    path.join(home, ".himawari/browser/signed-in.json"),
+    JSON.stringify(Object.fromEntries(hosts.map((host) => [host, at]))),
+  );
+}
+
+export async function pendingAll(): Promise<readonly GovernedApprovalRequest[]> {
   const all = (await resource.repository
     .authorizationStore()
     .listApprovals(OWNER_ID, AGENT_ID)) as readonly GovernedApprovalRequest[];
-  const waiting = all.filter(({ status }) => status === "pending");
+  return all.filter(({ status }) => status === "pending");
+}
+
+export function endRun(): void {
+  const database = openQualifiedDatabase(path.join(resource.stateRoot, "product.sqlite"));
+  try {
+    database.prepare("UPDATE runs SET status = 'completed' WHERE id = ?").run(RUN_ID);
+  } finally {
+    database.close();
+  }
+}
+
+export async function pending(): Promise<GovernedApprovalRequest> {
+  const waiting = await pendingAll();
   expect(waiting).toHaveLength(1);
   return waiting[0] as GovernedApprovalRequest;
 }
 
 export async function pendingCount(): Promise<number> {
-  const all = (await resource.repository
-    .authorizationStore()
-    .listApprovals(OWNER_ID, AGENT_ID)) as readonly GovernedApprovalRequest[];
-  return all.filter(({ status }) => status === "pending").length;
+  return (await pendingAll()).length;
 }
 
 export function respond(approval: GovernedApprovalRequest, decision: "approved" | "denied") {

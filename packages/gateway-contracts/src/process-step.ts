@@ -374,6 +374,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Noting something she should have said sooner",
     ja: "早く言うべきだったことを記録",
   }),
+  ability_list: entry("list-check", {
+    "zh-CN": "看自己现在会什么",
+    en: "Checking what it can do right now",
+    ja: "いまできることを確認",
+  }),
   owed_record: entry("list-check", {
     "zh-CN": "记下一件欠着的事",
     en: "Noting something it still owes you",
@@ -383,6 +388,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     "zh-CN": "更新欠着的事",
     en: "Updating something it still owes you",
     ja: "できなかったことを更新",
+  }),
+  owed_review_done: entry("list-check", {
+    "zh-CN": "看完有没有漏记的欠着的事",
+    en: "Finished checking for things it forgot to note",
+    ja: "記録漏れの確認を完了",
   }),
   scheduled_task_create: entry("calendar", {
     "zh-CN": "定一个跟进任务",
@@ -499,6 +509,31 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "读技能", en: "Reading a skill", ja: "スキルを読む" },
     plain("name", { "zh-CN": "读技能「{}」", en: "Reading skill “{}”", ja: "スキル「{}」を読む" }),
   ),
+  skill_choice: entry("bulb", {
+    "zh-CN": "答会先读哪个技能",
+    en: "Saying which skill to read",
+    ja: "どのスキルを読むか答える",
+  }),
+  skill_trial_plan: entry("bulb", {
+    "zh-CN": "给技能出试跑的题",
+    en: "Writing a skill's trial tasks",
+    ja: "スキルの試し課題を作る",
+  }),
+  skill_description: entry("bulb", {
+    "zh-CN": "重写技能的简介",
+    en: "Rewriting a skill's summary",
+    ja: "スキルの紹介を書き直す",
+  }),
+  trial_work: entry("clipboard-list", {
+    "zh-CN": "打开试跑做出来的东西",
+    en: "Opening what the trial made",
+    ja: "試行の成果を開く",
+  }),
+  acceptance_report: entry("list-check", {
+    "zh-CN": "记一条验收结果",
+    en: "Recording a check result",
+    ja: "確認の結果を記録",
+  }),
   skill_write: {
     ...entry(
       "bulb",
@@ -510,6 +545,14 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
       }),
     ),
     actions: {
+      propose: {
+        text: { "zh-CN": "总结一个技能", en: "Working out a skill", ja: "スキルをまとめる" },
+        about: plain("title", {
+          "zh-CN": "总结技能「{}」",
+          en: "Working out skill “{}”",
+          ja: "スキル「{}」をまとめる",
+        }),
+      },
       change: {
         text: { "zh-CN": "改技能", en: "Changing a skill", ja: "スキルを変更" },
         about: plain("name", {

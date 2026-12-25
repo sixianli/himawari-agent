@@ -1002,6 +1002,30 @@ it("[ADR-0327] reads the operator switch only as a boolean and leaves it off whe
   }
 });
 
+it("[ADR-0312] accepts a configured app without a client id, and refuses a client secret that has no client id", () => {
+  const raw = config("/tmp/himawari-app-connections-config");
+  const app = {
+    name: "linear",
+    title: "Linear",
+    serverUrl: "https://mcp.linear.app/mcp",
+    trustsReadOnlyLabels: true,
+  };
+  const withApps = (appConnections: readonly unknown[]) => {
+    raw["runPolicy"] = { version: "policy-v1", memoryLimit: 10, appConnections };
+    return parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.appConnections;
+  };
+  expect(withApps([app])).toEqual([app]);
+  expect(withApps([{ ...app, clientId: "client-1" }])).toEqual([{ ...app, clientId: "client-1" }]);
+  expect(() => withApps([{ ...app, clientSecretRef: "linear-client" }])).toThrow(
+    expect.objectContaining({
+      details: {
+        field: "configuration.runPolicy.appConnections[0].clientSecretRef",
+        reason: "needs a clientId",
+      },
+    }),
+  );
+});
+
 it("[ADR-0382] reads the address of Himawari's own mailbox and refuses one that is not an address", () => {
   const raw = config("/tmp/himawari-mailbox-config");
   const policy = { version: "policy-v1", memoryLimit: 10 };
@@ -1089,7 +1113,27 @@ it("[ADR-0368] reads the skill limits from the run policy and rejects a partial 
   expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual(
     skills,
   );
+  const trials = { attemptMicros: 500_000, dailyMicros: 2_000_000, askForDays: 3 };
+  raw["runPolicy"] = { ...policy, skills: { ...skills, trials } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual({
+    ...skills,
+    trials,
+  });
+  const incoming = { maximumFiles: 20, maximumBytes: 65_536 };
+  raw["runPolicy"] = { ...policy, skills: { ...skills, import: incoming } };
+  expect(parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.skills).toEqual({
+    ...skills,
+    import: incoming,
+  });
   for (const rejected of [
+    { ...skills, import: { maximumFiles: 20 } },
+    { ...skills, import: { ...incoming, maximumFiles: 0 } },
+    { ...skills, import: { ...incoming, maximumBytes: 1023 } },
+    { ...skills, import: { ...incoming, extra: 1 } },
+    { ...skills, trials: { ...trials, dailyMicros: 499_999 } },
+    { ...skills, trials: { attemptMicros: 1 } },
+    { ...skills, trials: { ...trials, askForDays: 0 } },
+    { ...skills, trials: { ...trials, extra: 1 } },
     { ...skills, indexWindowShare: 0 },
     { ...skills, indexWindowShare: 0.5 },
     { indexWindowShare: 0.01 },
@@ -1523,10 +1567,12 @@ describe("每人一台电脑的配置", () => {
       navigationTimeoutMs: 60_000,
       actionTimeoutMs: 5_000,
       settleMs: 500,
+      publicKeepDays: 30,
       slowAfterMs: 8_000,
       reopenAfterMs: 20_000,
       giveUpAfterMs: 30_000,
-      handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+      refusalKeepHours: 6,
+      handOver: { controlSeconds: 600, warnSeconds: 60 },
     };
     const raw = withComputers({ socketPath: "/run/computers.sock" });
     (raw["runPolicy"] as Record<string, unknown>)["browser"] = browser;
@@ -1550,10 +1596,12 @@ describe("每人一台电脑的配置", () => {
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 5_000,
         settleMs: 500,
+        publicKeepDays: 30,
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
         extra: 1,
       },
     ],
@@ -1566,7 +1614,9 @@ describe("每人一台电脑的配置", () => {
         maxTextChars: 1000,
         responseReserveMs: 0,
         stepImageQuality: 101,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        publicKeepDays: 30,
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1578,10 +1628,12 @@ describe("每人一台电脑的配置", () => {
         stepImageQuality: 50,
         actionTimeoutMs: 5_000,
         settleMs: 500,
+        publicKeepDays: 30,
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1594,10 +1646,12 @@ describe("每人一台电脑的配置", () => {
         navigationTimeoutMs: 60_000,
         actionTimeoutMs: 0,
         settleMs: 500,
+        publicKeepDays: 30,
         slowAfterMs: 8_000,
         reopenAfterMs: 20_000,
         giveUpAfterMs: 30_000,
-        handOver: { waitSeconds: 600, controlSeconds: 600, warnSeconds: 60 },
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 600, warnSeconds: 60 },
       },
     ],
     [
@@ -1611,7 +1665,9 @@ describe("每人一台电脑的配置", () => {
         maxTextChars: 1000,
         responseReserveMs: 0,
         stepImageQuality: 50,
-        handOver: { waitSeconds: 600, controlSeconds: 60, warnSeconds: 60 },
+        publicKeepDays: 30,
+        refusalKeepHours: 6,
+        handOver: { controlSeconds: 60, warnSeconds: 60 },
       },
     ],
     [

@@ -101,8 +101,10 @@ beforeAll(async () => {
     reopenAfterMs: 20_000,
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
-    handOverWaitMs: 60_000,
+    leftHandOvers: { waiting: async () => [] },
+    publicKeepMs: 30 * 86_400_000,
     runFinished: async () => false,
+    refusalKeepMs: 6 * 3_600_000,
     acceptsImages: () => false,
     now: () => Date.now(),
     vault: { scope, service },
@@ -137,7 +139,7 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
     toolCallId: `call:${++sequence}`,
     capabilityRef: BROWSER_CAPABILITY_REF,
     capabilityHandleRef: null,
-    arguments: { browser: "owner", ...args } as RuntimeToolInvocation["arguments"],
+    arguments: args as RuntimeToolInvocation["arguments"],
     dataClassification: "private",
     executionDeadlineAt: new Date(Date.now() + CALL_MS).toISOString(),
     context: { threadId: "thread-browser-vault", modelRef: "model-text-only" } as never,
@@ -151,7 +153,8 @@ const hooks = {
     throw new Error("UNEXPECTED_CARD");
   },
   authorizeSites: async () => undefined,
-  handOver: async (): Promise<never> => {
+  useSignIn: async () => undefined,
+  leaveForOwner: async (): Promise<never> => {
     throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");
   },
   tellBeforeOwnerWait: () => undefined,

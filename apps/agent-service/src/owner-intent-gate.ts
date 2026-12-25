@@ -89,6 +89,7 @@ export function ownerIntentEligible(input: {
     | "standingRuleChange"
     | "targetType"
     | "outsideEffect"
+    | "usesSignIn"
   >;
   readonly finalRisk: GovernedActionIntent["finalRisk"];
   readonly externalSources: readonly string[];
@@ -96,7 +97,10 @@ export function ownerIntentEligible(input: {
   const { source, row, finalRisk, externalSources } = input;
   return (
     source.sourceType === "user_message" &&
-    (externalSources.length > 0 || row.outsideEffect === "judged") &&
+    row.usesSignIn !== "mac_chrome" &&
+    (externalSources.length > 0 ||
+      row.outsideEffect === "judged" ||
+      row.usesSignIn === "cloud_browser") &&
     row.actionKind === "CREATE_OR_UPDATE" &&
     finalRisk === "MEDIUM" &&
     row.reversible &&
@@ -169,6 +173,7 @@ export class OwnerIntentGate {
           operation: input.row.operation,
           parameters: input.parameters ?? input.invocation.arguments,
           ...(outsideEffectUnknown ? { outsideEffectUnknown } : {}),
+          ...(input.row.usesSignIn ? { usesSignIn: true as const } : {}),
         },
       });
       const outcome = judgeOwnerIntent(raw, words, settings.minConfidence);

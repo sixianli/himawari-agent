@@ -1,4 +1,8 @@
-import { OUTSIDE_EFFECT_QUESTION, OWNER_INTENT_QUESTION } from "@himawari-agent/prompt-catalog";
+import {
+  OUTSIDE_EFFECT_QUESTION,
+  OWNER_INTENT_QUESTION,
+  SIGNED_IN_SITE_QUESTION,
+} from "@himawari-agent/prompt-catalog";
 import type { JudgmentPort } from "../ports/judgment.js";
 import {
   OUTSIDE_EFFECT_VERDICTS,
@@ -100,7 +104,7 @@ export class OwnerIntentJudgment implements OwnerIntentCheckPort {
   }
 
   async check(request: OwnerIntentCheckRequest, signal?: AbortSignal): Promise<OwnerIntentAnswer> {
-    const { tool, operation, parameters, outsideEffectUnknown } = request.action;
+    const { tool, operation, parameters, outsideEffectUnknown, usesSignIn } = request.action;
     const data = {
       now: request.now,
       ownerWords: request.ownerWords,
@@ -111,7 +115,7 @@ export class OwnerIntentJudgment implements OwnerIntentCheckPort {
       this.#judge.judge(
         {
           kind: "ownerIntent",
-          instructions: OWNER_INTENT_QUESTION.text,
+          instructions: (usesSignIn ? SIGNED_IN_SITE_QUESTION : OWNER_INTENT_QUESTION).text,
           choices: INTENT_CHOICES,
           data,
         },

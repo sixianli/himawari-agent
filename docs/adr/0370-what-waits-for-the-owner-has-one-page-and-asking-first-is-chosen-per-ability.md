@@ -27,6 +27,7 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 - [根因](#root-cause)
 - [入口放哪、为什么](#architecture)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -99,6 +100,25 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 10. **同一样能力只有一个答案。** 选“先问我”时，收回这样能力还在生效的“以后都行”“几天内”；你在同意卡片上选了“以后都行”，这一行就跟着显示不用再问。
 11. **不做内置规则清单，删掉按内置规则分的“每次都问”开关**和它的接口。每次为什么问你，照旧写在同意卡片的“为什么问你”里。取代 ADR 0257 决定 5 的“规则页加一块只读的内置规则”。
 12. **删除刹车的卡片和助手程序一起做。** 现在没有东西能触发它，先不放。到时也进“等你同意”。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/App/UITests/ApprovalsTests.swift`「testAnAgentsMemoriesAreOneCardThatCanBeSavedInPartAndAskedAgain」；`clients/apple/App/UITests/ApprovalsTests.swift`「testAProjectsFirstNotesAreOneCardAndTheAnswerIsUnderHandled」；`clients/apple/App/UITests/ApprovalsTests.swift`「testWithoutAnythingFromAgentsOnlyHimawarisOwnRequestsWait」 | |
+| 2 | 已做 | `test/integration/mcp-write.test.ts`「[P5-3][ADR 0370] one agent's waiting memories are one card the owner saves with some left out, and can undo」；`clients/apple/Tests/HimawariManageTests/WaitingStoreTests.swift`「testSavingPartOfABatchNamesWhatWasLeftOutAndAsksForFaceID」；`test/integration/mcp-write.test.ts`「[ADR 0370] a first project note is one card, and the owner can take the approval back on the agent's page」 | |
+| 3 | 已做 | `test/integration/mcp-write.test.ts`「[P5-3][ADR 0370] one agent's waiting memories are one card the owner saves with some left out, and can undo」；`clients/apple/Tests/HimawariManageTests/WaitingStoreTests.swift`「testUndoingFromHandledAsksAgain」 | |
+| 4 | 已做 | `test/integration/home-feed.test.ts`「[ADR 0370] counts one agent's waiting memories as one, the same on every surface, and leaves them out of the list」；`test/integration/push-channels.test.ts`「[ADR 0370] the badge on the iPhone follows the count up and down without an alert, once for each change」 | |
+| 5 | 已做 | `test/integration/mcp-write.test.ts`「[direct][ADR 0370] saves synced memories at once on a connection set to direct save」；`test/integration/mcp-write.test.ts`「[direct][ADR 0370] saves what was still waiting when the owner switches the connection to direct save and it is sent again」 | |
+| 6 | 已做 | `clients/apple/App/UITests/ApprovalsTests.swift`「testAnAgentsPageLeadsToWhatItSavedAndUndoingABatchEmptiesIt」；`clients/apple/App/UITests/ApprovalsTests.swift`「testAnAgentsPageSwitchesOnlyProjectsAlreadyAnswered」；`test/integration/mcp-write.test.ts`「[ADR 0370] undoing from the agent's page counts as declined, so the same text does not ask again」 | |
+| 7 | 已做 | `clients/apple/Tests/HimawariManageTests/MemoryBasisTests.swift`「testWhatAnAgentSavedNamesThatAgentInsteadOfTheOwner」 | |
+| 8 | 已做 | `test/integration/device-actions.test.ts`「[ADR 0370] every ability has one of three answers, the choices come from the registry, and nothing that deletes offers doing it directly」；`test/integration/device-action-approval.test.ts`「[ADR 0370] an ability set to ask first asks even for what never asked before, and the card says the owner set it that way」；`packages/persistence-sqlite/test/device-ability-choices-migration.contract.test.ts`「[ADR 0370] carries every ability the owner had turned off over as not allowed, and leaves the rest unanswered」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheCalendarPageOffersThreeAnswersPerAbilityAndKeepsTheOneChosen」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testTheRemindersPageOffersTheSameThreeAnswers」 | |
+| 9 | 已做 | `test/integration/device-action-approval.test.ts`「[ADR 0370] doing it directly still asks after outside content, for a delete, for sending to people and for owner presence」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testDeletingCalendarEventsCanNeverBeDoneWithoutAsking」 | |
+| 10 | 已做 | `test/integration/device-action-approval.test.ts`「[ADR 0370] saying from now on on a card answers for the whole ability, and setting it back to ask first takes that back」；`test/integration/device-action-approval.test.ts`「[ADR 0370] a few days on a card counts for the ability until it ends」 | |
+| 11 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[ADR-0370] the rule command no longer takes the per-rule ask-every-time switch」；`test/integration/tool-action-registry.test.ts`「[ADR-0370] a new revision of a built-in rule renews its standing authorization, and an off switch left by the deleted per-rule switches no longer asks」 | |
+| 12 | 没做 | 照原文先不放：删除刹车的卡片和 Mac 上的助手程序一起做，现在没有东西能触发它。到期时重新看助手程序有没有排上 | 2027-01-05 |
 
 <a id="options"></a>
 

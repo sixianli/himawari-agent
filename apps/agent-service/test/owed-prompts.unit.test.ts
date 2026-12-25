@@ -1,8 +1,11 @@
 import {
+  OWED_BOARD_EMPTY,
   OWED_BOARD_HEADER,
   promptCatalogEntries,
   SUBTHREAD_IDENTITY,
+  TOOL_ABILITY_LIST,
   TOOL_OWED_RECORD,
+  TOOL_OWED_REVIEW_DONE,
   TOOL_OWED_UPDATE,
   TRUSTED_PROMPT_TEXTS,
 } from "@himawari-agent/prompt-catalog";
@@ -25,13 +28,22 @@ describe("[ADR-0377] what the model is told about things it still owes", () => {
 
   it("lists every owed prompt for review and sends the fixed ones to the model unmasked", () => {
     const reviewed = new Set(promptCatalogEntries().map(({ id }) => id));
-    for (const { id, text } of [TOOL_OWED_RECORD, TOOL_OWED_UPDATE, OWED_BOARD_HEADER]) {
+    for (const { id, text } of [
+      TOOL_OWED_RECORD,
+      TOOL_OWED_UPDATE,
+      TOOL_OWED_REVIEW_DONE,
+      OWED_BOARD_HEADER,
+      OWED_BOARD_EMPTY,
+      TOOL_ABILITY_LIST,
+    ]) {
       expect(reviewed).toContain(id);
       expect(TRUSTED_PROMPT_TEXTS).toContain(text);
     }
     expect(owedToolDescriptors()).toMatchObject([
+      { name: "ability_list", description: TOOL_ABILITY_LIST.text },
       { name: "owed_record", description: TOOL_OWED_RECORD.text },
       { name: "owed_update", description: TOOL_OWED_UPDATE.text },
+      { name: "owed_review_done", description: TOOL_OWED_REVIEW_DONE.text },
     ]);
   });
 });

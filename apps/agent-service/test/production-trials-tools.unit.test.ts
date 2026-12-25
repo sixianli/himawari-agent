@@ -53,6 +53,10 @@ describe("[ADR-0369] 试跑里有后果的工具只记下、不真做", () => {
     expect(outcomes.get("没人管") ?? []).toEqual([]);
     expect(outcomes.get("草稿")).toEqual(["write", "edit", "bash"]);
     expect(outcomes.get("自己这个对话")).toEqual([
+      "acceptance_report",
+      "skill_choice",
+      "skill_trial_plan",
+      "skill_description",
       "subthread_return",
       "result_board_post",
       "plan_item_create",

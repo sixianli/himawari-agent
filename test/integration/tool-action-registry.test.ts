@@ -40,18 +40,18 @@ import {
   OwnerScopeAuthorization,
   parameterFingerprint,
 } from "../../apps/agent-service/src/owner-scope-authorization.js";
-import { MAIL_READ_CAPABILITY_REF } from "../../apps/agent-service/src/production-mail-read.js";
 import { ProductionApprovalBoard } from "../../apps/agent-service/src/production-approval-board.js";
 import { backgroundCommandRef } from "../../apps/agent-service/src/production-background-commands.js";
+import { browserSignInAsk } from "../../apps/agent-service/src/production-browser-tools.js";
+import { MAIL_READ_CAPABILITY_REF } from "../../apps/agent-service/src/production-mail-read.js";
 import { ProductionRuntimeTools } from "../../apps/agent-service/src/production-runtime-tools.js";
 import {
   browserCardRow,
   browserHandOverRow,
+  browserSignInRow,
   browserStepRow,
-  ownerBrowserStepRow,
   PRODUCTION_TOOL_ACTION_ROWS,
   productionToolActionRegistry,
-  publicBrowserRow,
 } from "../../apps/agent-service/src/production-tool-actions.js";
 import type { CodingNetworkFacts } from "../../apps/agent-service/src/workspace-auto-authorization.js";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.js";
@@ -1440,7 +1440,11 @@ it("[ADR-0330] asks the owner to take over the browser on a card every time, eve
       handOverRow,
       freeze,
       undefined,
-      { display, handOver: { browser: "owner", waitMs: 30_000 }, tellFirst: () => true },
+      {
+        display,
+        handOver: { browser: "owner", url: "https://passport.example/" },
+        tellFirst: () => true,
+      },
     );
     expect(untold).toMatchObject({ decision: "DENY", reasonCode: RESULTS_NOT_TOLD });
     expect(await s.approvals()).toHaveLength(cards);
@@ -1449,7 +1453,7 @@ it("[ADR-0330] asks the owner to take over the browser on a card every time, eve
       handOverRow,
       freeze,
       undefined,
-      { display, handOver: { browser: "owner", waitMs: 30_000 } },
+      { display, handOver: { browser: "owner", url: "https://passport.example/" } },
     );
     expect(asked.decision).toBe("ASK");
     expect(check.mock.calls.length).toBe(calls);
@@ -1457,13 +1461,14 @@ it("[ADR-0330] asks the owner to take over the browser on a card every time, eve
       (approval) => approval.status === "pending",
     ) as GovernedApprovalRequest;
     expect(card.display).toMatchObject({ handOver: { browser: "owner" } });
+    expect(Date.parse(card.expiresAt)).toBeGreaterThan(Date.parse("9000-01-01"));
     expect(card.recentAuthenticationRequired).toBe(false);
   } finally {
     await s.close();
   }
 });
 
-it("[ADR-0350] lets the public browser type and press what the owner asked for after outside pages were read, judging the step with the element and page it acts on, and still asks before the owner's own browser does the same", async () => {
+it("[ADR-0350] lets the browser type and press what the owner asked for after outside pages were read, judging the step with the element and page it acts on", async () => {
   const check = vi.fn(async (_request: OwnerIntentCheckRequest) => ({
     ...EXPLICIT,
     outsideEffect: HARMLESS,
@@ -1477,12 +1482,12 @@ it("[ADR-0350] lets the public browser type and press what the owner asked for a
       if (!frozen.has(key)) frozen.set(key, value);
       return frozen.get(key);
     };
-    const invocation = (toolCallId: string, browser: string): RuntimeToolInvocation => ({
+    const invocation = (toolCallId: string): RuntimeToolInvocation => ({
       runId: RUN_ID,
       toolCallId,
       capabilityRef: row.capabilityRef as string,
       capabilityHandleRef: null,
-      arguments: { action: "click", browser, ref: "e7" },
+      arguments: { action: "click", ref: "e7" },
       dataClassification: "private",
       executionDeadlineAt: DEADLINE,
     });
@@ -1490,14 +1495,13 @@ it("[ADR-0350] lets the public browser type and press what the owner asked for a
     const targets = [{ type: "browser-site", ref: "www.baidu.com" }];
     const intentParameters = {
       action: "click",
-      browser: "public",
       ref: "e7",
       page: { url: "https://www.baidu.com/", title: "百度一下，你就知道" },
       element: 'button "百度一下"',
     };
     const allowed = await s.ownerScope.authorize(
-      invocation("call:public-click", "public"),
-      publicBrowserRow(row),
+      invocation("call:click"),
+      plainStep(row),
       freeze,
       undefined,
       { targets, intentParameters },
@@ -1508,21 +1512,12 @@ it("[ADR-0350] lets the public browser type and press what the owner asked for a
     expect(await s.approvals()).toEqual([
       expect.objectContaining({ status: "approved", policyAuthorization: expect.anything() }),
     ]);
-    const asked = await s.ownerScope.authorize(
-      invocation("call:owner-click", "owner"),
-      row,
-      freeze,
-      undefined,
-      { targets },
-    );
-    expect(asked.decision).toBe("ASK");
-    expect(check).toHaveBeenCalledTimes(1);
   } finally {
     await s.close();
   }
 });
 
-it("[ADR-0350][reverse] asks before the public browser types something the owner's words do not cover", async () => {
+it("[ADR-0350][reverse] asks before the browser types something the owner's words do not cover", async () => {
   const check = vi.fn(async (_request: OwnerIntentCheckRequest) => ({
     verdict: "not_explicit",
     confidence: 950,
@@ -1543,7 +1538,7 @@ it("[ADR-0350][reverse] asks before the public browser types something the owner
         dataClassification: "private",
         executionDeadlineAt: DEADLINE,
       },
-      publicBrowserRow(row),
+      plainStep(row),
       async (_key, value) => value,
       undefined,
       {
@@ -1563,9 +1558,140 @@ it("[ADR-0350][reverse] asks before the public browser types something the owner
   }
 });
 
+it("[ADR-0392] uses a site the owner is signed in to without asking when the owner's words name it, outside pages read or not, and asks once per site when they do not, when no message started the run, or when it is the owner's Mac Chrome", async () => {
+  const cases = [
+    { verdict: EXPLICIT, outsideRead: false, sourceType: "user_message", decision: "ALLOW" },
+    { verdict: EXPLICIT, outsideRead: true, sourceType: "user_message", decision: "ALLOW" },
+    {
+      verdict: { ...EXPLICIT, verdict: "not_explicit", quote: null },
+      outsideRead: false,
+      sourceType: "user_message",
+      decision: "ASK",
+    },
+    { verdict: EXPLICIT, outsideRead: false, sourceType: "schedule", decision: "ASK" },
+  ] as const;
+  for (const { verdict, outsideRead, sourceType, decision } of cases) {
+    const check = vi.fn(async (_request: OwnerIntentCheckRequest) => ({
+      ...verdict,
+      outsideEffect: HARMLESS,
+    }));
+    const s = await setup({
+      ownerIntent: sourceType === "schedule" ? { check, words: [] } : { check },
+      sourceType,
+    });
+    try {
+      const row = s.registry.forTool("browser");
+      if (!row) throw new Error("browser row missing");
+      if (outsideRead) await s.externalContent.mark(RUN_ID, "browser_page");
+      const frozen = new Map<string, unknown>();
+      const use = (site: string, onMac = false) =>
+        s.ownerScope.authorize(
+          {
+            runId: RUN_ID,
+            toolCallId: "call:open",
+            capabilityRef: row.capabilityRef as string,
+            capabilityHandleRef: null,
+            arguments: { action: "open", url: `https://${site}/` },
+            dataClassification: "private",
+            executionDeadlineAt: DEADLINE,
+          },
+          browserSignInRow(row, onMac),
+          async (key, value) => {
+            if (!frozen.has(key)) frozen.set(key, value);
+            return frozen.get(key);
+          },
+          undefined,
+          {
+            ...browserSignInAsk({ site, onMac }),
+            intentParameters: { action: "open", site },
+          },
+        );
+      expect((await use("shop.example.com")).decision).toBe(decision);
+      if (sourceType === "user_message")
+        expect(check.mock.calls[0]?.[0].action).toMatchObject({ usesSignIn: true });
+      const waiting = (await s.approvals()).filter(({ status }) => status === "pending");
+      expect((await use("shop.example.com", true)).decision).toBe("ASK");
+      if (decision !== "ASK") continue;
+      expect(waiting).toHaveLength(1);
+      await approve(s, waiting[0]);
+      expect((await use("shop.example.com")).decision).toBe("ALLOW");
+      expect((await use("shop.example.com", true)).decision).toBe("ASK");
+      expect((await use("mail.example.com")).decision).toBe("ASK");
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+it("[ADR-0392] after outside pages, a yes from now on still covers the site it was given for in the owner's own message, but not another site, a scheduled run, the Mac's Chrome, a yes for some days, or one taken back", async () => {
+  const unsure = async (_request: OwnerIntentCheckRequest) => ({
+    ...EXPLICIT,
+    verdict: "not_explicit",
+    quote: null,
+    outsideEffect: HARMLESS,
+  });
+  const cases = [
+    { sourceType: "user_message", allowFor: "always", decision: "ALLOW" },
+    { sourceType: "user_message", allowFor: "days", decision: "ASK" },
+    { sourceType: "schedule", allowFor: "always", decision: "ASK" },
+  ] as const;
+  for (const { sourceType, allowFor, decision } of cases) {
+    const s = await setup({ ownerIntent: { check: unsure }, sourceType });
+    try {
+      const row = s.registry.forTool("browser");
+      if (!row) throw new Error("browser row missing");
+      const use = async (toolCallId: string, site: string, onMac = false) =>
+        (
+          await s.ownerScope.authorize(
+            {
+              runId: RUN_ID,
+              toolCallId,
+              capabilityRef: row.capabilityRef as string,
+              capabilityHandleRef: null,
+              arguments: { action: "open", url: `https://${site}/` },
+              dataClassification: "private",
+              executionDeadlineAt: DEADLINE,
+            },
+            browserSignInRow(row, onMac),
+            async (_key, value) => value,
+            undefined,
+            {
+              targets: browserSignInAsk({ site, onMac }).targets,
+              intentParameters: { action: "open", site },
+            },
+          )
+        ).decision;
+      expect(await use("call:first", "shop.example.com")).toBe("ASK");
+      const card = (await s.approvals()).find(({ status }) => status === "pending");
+      await approve(s, card);
+      const allowanceId = await s.allowances.set({
+        approvalRequestId: card?.id ?? "",
+        allowFor,
+        days: null,
+      });
+      expect(await use("call:before", "shop.example.com")).toBe("ALLOW");
+      await s.externalContent.mark(RUN_ID, "browser_page");
+      expect(await use("call:after", "shop.example.com")).toBe(decision);
+      expect(await use("call:other", "mail.example.com")).toBe("ASK");
+      expect(await use("call:mac", "shop.example.com", true)).toBe("ASK");
+      await s.allowances.revoke(allowanceId);
+      expect(await use("call:revoked", "shop.example.com")).toBe("ASK");
+    } finally {
+      await s.close();
+    }
+  }
+});
+
+type ToolActionRow = Parameters<typeof browserStepRow>[0];
+
+const plainStep = (row: ToolActionRow) =>
+  browserStepRow(row, { signedIn: false, givesFile: false });
+const signedInStep = (row: ToolActionRow) =>
+  browserStepRow(row, { signedIn: true, givesFile: false });
+
 async function browserSteps(
   s: Awaited<ReturnType<typeof setup>>,
-  rowOf: typeof publicBrowserRow = publicBrowserRow,
+  rowOf: (row: ToolActionRow) => ToolActionRow = plainStep,
 ): Promise<{
   readonly step: (
     toolCallId: string,
@@ -1594,7 +1720,7 @@ async function browserSteps(
     card: (toolCallId) =>
       s.ownerScope.authorize(
         invocation(toolCallId, { action: "submit", ref: "e7" }),
-        browserCardRow(row, rowOf === publicBrowserRow),
+        browserCardRow(row, rowOf === signedInStep),
         freeze,
         undefined,
         {
@@ -1605,13 +1731,13 @@ async function browserSteps(
       ),
     step: (toolCallId, element) =>
       s.ownerScope.authorize(
-        invocation(toolCallId, { action: "click", browser: "public", ref: "e7" }),
+        invocation(toolCallId, { action: "click", ref: "e7" }),
         rowOf(row),
         freeze,
         undefined,
         {
           targets: [{ type: "browser-site", ref: "shop.example.com" }],
-          intentParameters: { action: "click", browser: "public", ref: "e7", element },
+          intentParameters: { action: "click", ref: "e7", element },
         },
       ),
     pending: async () => (await s.approvals()).find(({ status }) => status === "pending"),
@@ -1625,27 +1751,18 @@ const orderAware = async ({ action }: OwnerIntentCheckRequest) => ({
 
 const CARD_WANTED = { decision: "DENY", reasonCode: "card_wanted", alternativesAllowed: true };
 
-it("[ADR-0383] sends an order in either browser back for a full card even when the owner asked for it and allowed the site for good, and one yes covers one order", async () => {
+it("[ADR-0383] sends an order, signed in or not, back for a full card even when the owner asked for it and allowed the site for good, and one yes covers one order", async () => {
   for (const [rowOf, outsideRead] of [
-    [publicBrowserRow, false],
-    [publicBrowserRow, true],
-    [ownerBrowserStepRow, false],
+    [plainStep, false],
+    [plainStep, true],
+    [signedInStep, false],
+    [signedInStep, true],
   ] as const) {
     const check = vi.fn(orderAware);
     const s = await setup({ ownerIntent: { check } });
     try {
       if (outsideRead) await s.externalContent.mark(RUN_ID, "browser_page");
       const browser = await browserSteps(s, rowOf);
-      if (rowOf === ownerBrowserStepRow) {
-        expect((await browser.step("call:next", 'button "下一页"')).decision).toBe("ASK");
-        const site = await browser.pending();
-        await approve(s, site);
-        await s.allowances.set({
-          approvalRequestId: site?.id ?? "",
-          allowFor: "always",
-          days: null,
-        });
-      }
       expect((await browser.step("call:search", 'button "搜索"')).decision).toBe("ALLOW");
       expect(await browser.step("call:order", 'button "提交订单"')).toEqual(CARD_WANTED);
       expect(await browser.pending()).toBeUndefined();
@@ -1686,21 +1803,14 @@ it("[ADR-0383] a harmless public browser step after reading outside pages goes a
   }
 });
 
-it("[ADR-0285] handing a file to a site always asks, whatever the check says and even after a standing yes for that site", async () => {
-  for (const isPublic of [true, false]) {
+it("[ADR-0285] handing a file to a site always asks, whatever the check says", async () => {
+  for (const signedIn of [true, false]) {
     const check = vi.fn(async () => ({ ...EXPLICIT, outsideEffect: HARMLESS }));
     const s = await setup({ ownerIntent: { check } });
     try {
-      const looking = await browserSteps(s, (row) =>
-        browserStepRow(row, { isPublic: false, givesFile: false }),
-      );
-      expect((await looking.step("call:look", 'button "下一页"')).decision).toBe("ASK");
-      const card = await looking.pending();
-      await approve(s, card);
-      await s.allowances.set({ approvalRequestId: card?.id ?? "", allowFor: "always", days: null });
       const calls = check.mock.calls.length;
       const giving = await browserSteps(s, (row) =>
-        browserStepRow(row, { isPublic, givesFile: true }),
+        browserStepRow(row, { signedIn, givesFile: true }),
       );
       expect((await giving.step("call:file", 'button "上传简历"')).decision).toBe("ASK");
       const file = await giving.pending();
@@ -1754,7 +1864,7 @@ it("[ADR-0285] no registered tool that spends, sends, deletes or cannot be undon
   try {
     const browser = s.registry.forTool("browser");
     if (!browser) throw new Error("browser row missing");
-    const rows = [...s.registry.rows, publicBrowserRow(browser)].filter(
+    const rows = [...s.registry.rows, plainStep(browser)].filter(
       (row) => row.authorization === "owner_scope" && row.targetType !== "managed-task",
     );
     const mustAsk = rows.filter(

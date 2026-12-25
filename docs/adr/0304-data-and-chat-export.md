@@ -20,6 +20,7 @@ verified_at: "beb5effee578a7074cb9d57f1f225a89f5269b40"
   - [记忆、规则和决策记录：能导出也能导入](#data-export)
   - [聊天记录：只导出](#chat-export)
   - [机密怎样处理](#secrets)
+- [实现对照](#implementation-map)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
 
@@ -32,6 +33,12 @@ verified_at: "beb5effee578a7074cb9d57f1f225a89f5269b40"
 <a id="decision"></a>
 
 ## 决定
+
+每条的细节在下面各小节。
+
+1. **记忆、规则和决策记录能导出，也能导入。** 只往空库里导，全部在一个事务里原样写入，旧格式和被改过的文件整份拒绝。
+2. **聊天记录只导出。** 附件只导出清单，不带文件本体；加 `--live` 时只读打开正在用的库。
+3. **导出的明文里没有密码、密钥，也没有银行卡号和证件号。** 原文只进口令加密的封存文件；没设口令时扣留的原文不导出。文件会离开 Himawari，所以这里比发给模型时遮得多（[ADR 0305](0305-recognizing-and-masking-secrets.md) 第 5 条）。
 
 <a id="data-export"></a>
 
@@ -59,6 +66,16 @@ verified_at: "beb5effee578a7074cb9d57f1f225a89f5269b40"
 - 决策记录里模型的输入输出等证据默认不导出，只在 `--with-evidence` 并设了口令时进封存文件。
 
 [返回目录](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/data-export.test.ts`「[P1-6] exports, imports into an empty database and exports again with identical data」；`test/integration/data-cli.test.ts`「[P1-6][reverse] import needs the confirmation phrase and inspect rejects a tampered export」；`test/integration/data-export-rules.test.ts`「[P1-6] exports every stored rule with its full history and imports it byte for byte」；`clients/apple/Tests/HimawariManageTests/DataTransferTests.swift`「testExportStartsWithFaceIdFollowsThePackingAndSavesTheCheckedFileInParts」 | |
+| 2 | 已做 | `test/integration/chat-export.test.ts`「[多人7] exports threads and messages one-to-one with the database」；`test/integration/chat-export.test.ts`「[多人7] attachment tags become a list of name, size and kind, with no payload reference」；`test/integration/data-cli.test.ts`「[EVAL-CHATS] export-chats --live reads a running deployment read-only and keeps passwords out」 | |
+| 3 | 已做 | `test/integration/data-export.test.ts`「data export: no plaintext secrets outside the sealed file」；`test/integration/chat-export.test.ts`「[多人7] secrets never appear in the readable files, and the sealed file keeps the originals (negative case)」；`test/integration/data-cli.test.ts`「[P1-6][reverse] refuses an unsealed export that would lose withheld text, and an unsafe passphrase file」 | |
 
 <a id="rejected"></a>
 

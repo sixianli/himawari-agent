@@ -977,8 +977,21 @@ describe("main-iphone.yml", () => {
   const workflow = parseDocument(text, { uniqueKeys: true }).toJS();
   const mac = Object.entries(workflow.jobs).filter(([, job]) => job["runs-on"] === "macos-26");
 
+  it("审计和测速的机器也先关 Spotlight；审计等模拟器开完机、机器安静了才开始", () => {
+    const runs = (id) => workflow.jobs[id].steps.map((step) => String(step.run ?? ""));
+    const order = (id, parts) =>
+      parts.map((part) => runs(id).findIndex((each) => each.includes(part)));
+    for (const places of [
+      order("audit", ["ready-simulator.sh", "suite-machine.sh", "audit-scenes.sh", "--report"]),
+      order("scroll", ["spotlight-off.sh", "scroll-build.sh", "scroll-bench.sh"]),
+    ]) {
+      expect(places[0]).toBeGreaterThan(-1);
+      expect(places).toEqual([...places].sort((one, other) => one - other));
+    }
+  });
+
   it("每台开模拟器的机器都先关 Spotlight、等安静，跑端到端的装好真浏览器", () => {
-    for (const [, job] of mac.filter(([id]) => id !== "build")) {
+    for (const [, job] of mac.filter(([id]) => ["tests", "locate"].includes(id))) {
       const runs = job.steps.map((step) => String(step.run ?? ""));
       const at = (part) => runs.findIndex((each) => each.includes(part));
       expect(at("ready-simulator.sh")).toBeGreaterThan(-1);

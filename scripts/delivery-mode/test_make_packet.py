@@ -550,7 +550,9 @@ class PacketScriptTest(RenderedPacket):
         runner = (packet / 'steps' / 'run-step.py').read_text()
         self.assertIn("'S6_COMPUTER_CHECK': [node, '--no-global-search-paths', str(stage / 'acceptance/S6-computer-check.mjs')]", runner)
         scripts = [path for path in packet.rglob('*') if path.is_file() and path.suffix in ('.sh', '.py', '.mjs')]
-        self.assertEqual([path.name for path in scripts if re.search('runtime-fingerprints|runtime-protection', path.read_text())], [])
+        self.assertEqual([path.name for path in scripts if 'runtime-fingerprints' in path.read_text()], [])
+        for removed in ('runtime-protection', 'HIMAWARI_RUNTIME_PROTECTION', 'capabilityDeployment', 'sandbox_execution_records'):
+            self.assertEqual([path.name for path in scripts if removed in path.read_text()], [], removed)
         unit = (packet / 'systemd' / 'himawari-prod.service.draft').read_text()
         self.assertNotIn('ExecStartPre', unit)
         self.assertNotIn('HIMAWARI_RUNTIME_PROTECTION_FILE', unit)
@@ -936,15 +938,6 @@ class TemplateTest(RenderedPacket):
             with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_HOST_UNKNOWN'):
                 packet_maker.load_instance('andy-production', 'root@host; rm -rf /')
 
-    def test_fd_pins_follow_the_target_architecture(self):
-        x64, arm = packet_maker.fd_parameters('x64'), packet_maker.fd_parameters('arm64')
-        self.assertEqual(x64, {key: TWELFTH[key] for key in ('FD_TRIPLE', 'FD_ARCHIVE_SHA256', 'FD_BINARY_SHA256')})
-        self.assertEqual(arm['FD_TRIPLE'], 'aarch64-unknown-linux-musl')
-        self.assertNotEqual(arm['FD_ARCHIVE_SHA256'], x64['FD_ARCHIVE_SHA256'])
-        with self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_FD_NOT_PINNED'):
-            packet_maker.fd_parameters('riscv64')
-
-
     def test_a_unit_written_by_first_install_is_recognized(self):
         prefix = '/opt/himawari/releases/2026-11-25-0a1b2c3d'
         facts = production_facts(
@@ -1170,12 +1163,6 @@ class DerivedExpectationsTest(RenderedPacket):
                 self.assertEqual(static_root_configuration(packet)(without_static_root), switched)
                 self.assert_maintenance_fixtures_pass(packet)
 
-    def test_the_new_configuration_drops_the_capability_manifest(self):
-        packet = self.render()
-        original = {**production_config(TWELFTH['OLD_PREFIX'], TWELFTH['ORIGINAL_PUBLIC_FETCH_BYTES']), 'capabilityDeployment': {'snapshotPath': '/x', 'sha256': 'a' * 64}}
-        self.assertNotIn('capabilityDeployment', static_root_configuration(packet)(original))
-        self.assert_maintenance_fixtures_pass(packet)
-
     def test_adr_0351_the_switch_moves_the_service_from_the_port_to_the_socket_the_door_forwards_to(self):
         socket_path = INSTANCE['door']['socket']
         packet = self.render(TARGET_HTTP_SOCKET_JSON=json.dumps(socket_path))
@@ -1230,7 +1217,7 @@ class DerivedExpectationsTest(RenderedPacket):
         self.assert_maintenance_fixtures_pass(packet)
         self.assertNotIn('speech', static_root_configuration(self.render())(copy.deepcopy(original)))
 
-    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'navigationTimeoutMs': 60000, 'actionTimeoutMs': 5000, 'settleMs': 500, 'slowAfterMs': 8000, 'reopenAfterMs': 20000, 'giveUpAfterMs': 30000, 'handOver': {'waitSeconds': 600, 'controlSeconds': 600, 'warnSeconds': 60}}}
+    COMPUTERS_TARGET = {'browser': {'maxOutputBytes': 8388608, 'maxTextChars': 20000, 'responseReserveMs': 5000, 'stepImageQuality': 50, 'navigationTimeoutMs': 60000, 'actionTimeoutMs': 5000, 'settleMs': 500, 'slowAfterMs': 8000, 'reopenAfterMs': 20000, 'giveUpAfterMs': 30000, 'publicKeepDays': 30, 'refusalKeepHours': 6, 'handOver': {'controlSeconds': 600, 'warnSeconds': 60}}}
 
     def test_a_computers_target_turns_on_user_computers_and_the_browser_only(self):
         additions = json.loads(packet_maker.run_policy_target(self.COMPUTERS_TARGET))
@@ -1255,7 +1242,7 @@ class DerivedExpectationsTest(RenderedPacket):
             {'browser': {key: value for key, value in browser.items() if key != 'stepImageQuality'}},
             {'browser': {key: value for key, value in browser.items() if key != 'handOver'}},
             {'browser': {**browser, 'handOver': {**browser['handOver'], 'warnSeconds': 600}}},
-            {'browser': {**browser, 'handOver': {**browser['handOver'], 'waitSeconds': 0}}},
+            {'browser': {**browser, 'publicKeepDays': 0}}, {'browser': {**browser, 'refusalKeepHours': 0}}, {'browser': {**browser, 'handOver': {**browser['handOver'], 'waitSeconds': 600}}},
             {'browser': {**browser, 'handOver': {**browser['handOver'], 'extra': 1}}},
         ):
             with self.subTest(candidate=candidate), self.assertRaisesRegex(packet_maker.PacketError, 'PACKET_COMPUTERS_TARGET_INVALID'):

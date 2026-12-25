@@ -464,10 +464,17 @@ describe("[ADR-0322] the device stream says when an action starts waiting so the
     const heldFrames = () => device.frames.filter((frame) => frame.includes("event: actions.held"));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(heldFrames()).toEqual([]);
-    expect(h.holds.held("thread-quote")).toBe(1);
+    expect(h.threadSignals.held("thread-quote")).toBe(1);
     for (let tries = 0; tries < 50 && heldFrames().length === 0; tries += 1)
       await new Promise((resolve) => setTimeout(resolve, 20));
     expect(heldFrames()).toEqual(['event: actions.held\ndata: {"threadId":"thread-quote"}']);
+    const noticed = () =>
+      device.frames.filter((frame) => frame.includes("event: thread.notices_changed"));
+    expect(noticed()).toEqual([]);
+    expect(h.threadSignals.noticesChanged("thread-quote")).toBe(1);
+    for (let tries = 0; tries < 50 && noticed().length === 0; tries += 1)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(noticed()).toEqual(['event: thread.notices_changed\ndata: {"threadId":"thread-quote"}']);
     await device.close();
     await h.repository.close();
   });
