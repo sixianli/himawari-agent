@@ -75,6 +75,8 @@ struct BrowserLiveStatusLine: View {
                 .lineLimit(1)
             }
             Text(little.state ?? status.whole)
+                .lineLimit(1)
+            Text(little.state ?? status.whole)
                 .truncationMode(.middle)
                 .lineLimit(typeSize.isAccessibilitySize ? Self.linesOfLargeText : 1)
                 .minimumScaleFactor(typeSize.isAccessibilitySize ? Self.smallestShareOfLargeText : 1)
