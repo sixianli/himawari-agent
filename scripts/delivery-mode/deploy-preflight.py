@@ -76,9 +76,6 @@ READ_NEXT_BOOT_KERNEL = (
     '    print("nextBootKernel=")\n'
     '    print("savedBootKernel=")\n'
 )
-DOCUMENT_PACKAGES = ('python3-docx', 'python3-openpyxl', 'python3-pypdf', 'python3-pdfminer', 'weasyprint', 'fonts-noto-cjk', 'pandoc', 'python3-markdown', 'libharfbuzz-subset0', 'fonts-lxgw-wenkai', 'python3-venv')
-DOCUMENT_PYTHON = '/usr/lib/himawari-document-python'
-DOCUMENT_TOOLS_CHECK = 'if /usr/bin/python3 -I -c "import docx, openpyxl, pypdf, pdfminer, weasyprint, markdown" >/dev/null 2>&1 && /usr/bin/pandoc --version >/dev/null 2>&1 && /usr/bin/fc-list :lang=zh family 2>/dev/null | /usr/bin/grep -q "Noto Sans CJK" && /usr/bin/fc-list :lang=zh family 2>/dev/null | /usr/bin/grep -q "LXGW WenKai" && /usr/lib/himawari-document-python/bin/python -I -c "import weasyprint, pypdf; from weasyprint.text.ffi import harfbuzz_subset; assert weasyprint.__version__.split(chr(46))[0] == str(70) and harfbuzz_subset" >/dev/null 2>&1; then echo documentTools=ok; else echo documentTools=missing; fi'
 EMBEDDING_ARTIFACT_SCRIPT = (Path(__file__).resolve().parent / 'embedding-artifact-check.py').read_text()
 
 
@@ -120,7 +117,6 @@ def remote_script(binding, paths=(), base='', embedding=None):
         'echo "authority=$(/usr/bin/python3 -I -c \'import json, sys; mirror = json.load(open(sys.argv[1])); print(mirror["authorityEpoch"], mirror["fencingToken"])\' ' + shlex.quote(mirror) + ')"',
         'echo "rootFree=$(/usr/bin/df --output=avail -B1 / | /usr/bin/tail -n 1 | /usr/bin/tr -d \' \')"',
         'echo "lastInstallUsed=$(/usr/bin/python3 -I -c ' + shlex.quote(LAST_INSTALL_USED) + ' ' + shlex.quote(binding['service']['unitFragmentPath']) + ' ' + shlex.quote(str(Path(binding['paths']['evidenceRoot']).parent) if 'evidenceRoot' in binding['paths'] else '/var/lib/himawari') + ' 2>/dev/null)"',
-        DOCUMENT_TOOLS_CHECK,
         RUNNING_KERNEL,
         '/usr/bin/python3 -I -c ' + shlex.quote(READ_NEXT_BOOT_KERNEL) + ' ' + ' '.join(shlex.quote(path) for path in (GRUB_CONFIG, GRUB_ENVIRONMENT, BOOT_DIRECTORY)),
         *(['if /usr/bin/git -C ' + shlex.quote(source_cache(binding)) + ' cat-file -e ' + shlex.quote(base + '^{commit}') + ' 2>/dev/null; then echo sourceCacheBase=present; else echo sourceCacheBase=absent; fi'] if base else []),
@@ -157,7 +153,6 @@ def checks(binding, facts, size, paths=(), base='', embedding=None):
         ('UNIT_UNCHANGED_SINCE_FREEZE', facts.get('unitSha256') == binding['service']['oldUnitSha256']),
         ('AUTHORITY_UNCHANGED_SINCE_FREEZE', facts.get('authority') == authority),
         ('ROOT_FREE_AFTER_INSTALL', room['predictedFreeAfterInstall'] >= room['needAfterInstall']),
-        ('DOCUMENT_TOOLS_INSTALLED', facts.get('documentTools') == 'ok'),
         ('NEXT_BOOT_KERNEL_IS_RUNNING_KERNEL', bool(facts.get('runningKernel')) and facts.get('nextBootKernel') == facts.get('runningKernel') == facts.get('savedBootKernel')),
         *([('SOURCE_CACHE_HAS_BASE', facts.get('sourceCacheBase') == 'present')] if base else []),
         *([('LOCAL_EMBEDDING_ARTIFACT_INSTALLED', facts.get('embeddingArtifact') == 'ok')] if embedding else []),
@@ -184,8 +179,6 @@ def main():
     for name, passed in results:
         if not passed and name.startswith('TARGET_PATH_ABSENT '):
             print('PREFLIGHT_LEFTOVER_PATH an earlier attempt left this path and the cleanup before the preflight could not remove it; see what is left with: python3 ' + str(Path(__file__).resolve().parent / 'release-cleanup.py') + ' ' + str(packet) + ' plan: ' + name.split(' ', 1)[1])
-    if any(name == 'DOCUMENT_TOOLS_INSTALLED' and not passed for name, passed in results):
-        print('PREFLIGHT_DOCUMENT_TOOLS the model sandbox needs these system packages; with the owner\'s approval run as root: apt-get update && apt-get install --no-install-recommends ' + ' '.join(DOCUMENT_PACKAGES) + ', then install the pinned WeasyPrint 70 into /usr/lib/himawari-document-python as ADR 0118 describes')
     if any(name == 'NEXT_BOOT_KERNEL_IS_RUNNING_KERNEL' and not passed for name, passed in results):
         print('PREFLIGHT_NEXT_BOOT_KERNEL the server runs kernel ' + facts.get('runningKernel', '?') + ' but GRUB would start ' + (facts.get('nextBootKernel') or 'an unknown kernel') + ' on the next reboot and ' + (facts.get('savedBootKernel') or 'an unknown kernel') + ' on the reboots after it (unknown means ' + GRUB_CONFIG + ' or ' + GRUB_ENVIRONMENT + ' could not be read or parsed, grub.cfg does not boot only the saved entry, or the entry boots no kernel in ' + BOOT_DIRECTORY + '). The running release, the service and GRUB were not changed. With the owner\'s approval, as root: if grub.cfg does not boot the saved entry, first set GRUB_DEFAULT=saved in /etc/default/grub and run update-grub; run grub-editenv ' + GRUB_ENVIRONMENT + ' list; point GRUB at the running kernel with its full quoted entry path, submenu id, then >, then entry id, replacing both ids with the real ones from: grep menuentry_id_option ' + GRUB_CONFIG + ', for example: grub-set-default \'gnulinux-advanced-<uuid>>gnulinux-' + facts.get('runningKernel', '<kernel>') + '-advanced-<uuid>\'; remove a one-time choice with: grub-editenv ' + GRUB_ENVIRONMENT + ' unset next_entry; run grub-editenv list again and run this check again. Keep the other installed kernels, they are the fallback')
     if any(name == 'ROOT_FREE_AFTER_INSTALL' and not passed for name, passed in results):
