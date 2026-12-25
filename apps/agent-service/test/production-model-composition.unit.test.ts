@@ -1854,6 +1854,102 @@ it("retries an auxiliary text call once when the model answers with a tool call 
   }
 });
 
+it("reports once a routed answer whose model has no listed price, and REVERSE stays silent for a listed one", async () => {
+  const unlisted = "opencode-go/not-in-the-list";
+  const answeredBy = [primaryModel.model, unlisted, unlisted];
+  class TitleRuntime extends RecordingRuntime {
+    override getModel(providerId: string, modelId: string): unknown {
+      const value = super.getModel(providerId, modelId);
+      return value ? { ...(value as Record<string, unknown>), provider: providerId } : undefined;
+    }
+    stream(_model: unknown, _context: unknown, options: Record<string, unknown>) {
+      return (async function* () {
+        await (options["fetch"] as typeof fetch)("http://127.0.0.1:3425/v1/chat/completions");
+        yield {
+          type: "done",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: "日本今日头条" }],
+            api: "openai-completions",
+            provider: "magpie",
+            model: primaryModel.model,
+            stopReason: "stop",
+            timestamp: Date.now(),
+            usage: {
+              input: 30,
+              output: 10,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 40,
+              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.000001 },
+            },
+          },
+        };
+      })();
+    }
+  }
+  const settle = vi.fn(async () => {});
+  const permit: ModelInvocationPermit = {
+    assertActive: vi.fn(async () => {}),
+    markStarted: vi.fn(async () => {}),
+    releaseReserved: vi.fn(async () => {}),
+    settle,
+    settleRejected: vi.fn(async () => {}),
+    markUnknown: vi.fn(async () => {}),
+  };
+  const reported: string[] = [];
+  const prepared = compositionOptions(createReferenceAdapterSet(), {
+    runtimeFactory: { create: async () => new TitleRuntime() as unknown as PiModelRuntime },
+    onUnpricedAnswer: (model) => reported.push(model),
+    fetch: vi.fn(
+      async () =>
+        new Response(
+          `data: ${JSON.stringify({ id: "generation:title", model: primaryModel.model, choices: [] })}\n\ndata: [DONE]\n\n`,
+          {
+            headers: {
+              "content-type": "text/event-stream",
+              "x-magpie-model": answeredBy.shift() ?? "",
+            },
+          },
+        ),
+    ),
+  });
+  const composition = createProductionModelComposition(prepared.options);
+  const title = async (runId: string) => {
+    const request = {
+      ownerId: prepared.options.ownerId,
+      agentId: prepared.options.agentId,
+      runId,
+      threadId: "thread:routed-title",
+      modelRef: primaryModel.ref,
+      dataClassification: "private",
+      systemInstructionRef: "disclosure:title",
+      correlationId: runId,
+    };
+    const gate = {
+      context: { ownerId: request.ownerId, agentId: request.agentId, runId },
+      begin: async () => ({ disposition: "fresh", permit }),
+    };
+    return composition.generateTitle?.(request as never, "Generate a short title", gate as never);
+  };
+  try {
+    expect(await title("run:listed")).toBe("日本今日头条");
+    expect(reported).toEqual([]);
+    expect(settle).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        answeredPricing: { input: 0.3, output: 2.4, cacheRead: 0.3, cacheWrite: 0.3 },
+      }),
+    );
+
+    expect(await title("run:unlisted")).toBe("日本今日头条");
+    expect(await title("run:unlisted-again")).toBe("日本今日头条");
+    expect(reported).toEqual(["opencode-go/not-in-the-list"]);
+    expect(settle).toHaveBeenLastCalledWith(expect.objectContaining({ answeredPricing: null }));
+  } finally {
+    await composition.close();
+  }
+});
+
 it("[PG-12] judges mail through the selected Pi transport with its own invocation and no Run lease", async () => {
   const adapters = createReferenceAdapterSet();
   const streamOptions: Record<string, unknown>[] = [];
