@@ -31,6 +31,8 @@ export default defineConfig({
       "scripts/evals/phone-call-live.eval.ts",
       "scripts/evals/browser-errands-live.eval.ts",
       "scripts/evals/browser-hand-over-live.eval.ts",
+      "scripts/evals/finish-the-job-live.eval.ts",
+      "scripts/evals/run-ending-live.eval.ts",
     ],
     testTimeout: 3_600_000,
     fileParallelism: false,
