@@ -2773,6 +2773,8 @@ const materialRuns = new Set();
 const seenDigests = new Map();
 const materialKinds = new Map();
 const previousRound = new Map();
+const previousInRun = new Map();
+const appendedTools = new Map();
 let latest = null;
 for (const call of calls) {
   let parts;
@@ -2804,6 +2806,16 @@ for (const call of calls) {
     for (const digest of round) seen.add(digest);
     previousRound.set(owner, round);
   }
+  const runKey = `${call.owner_id}\u0000${call.agent_id}\u0000${call.run_id}`;
+  const before = previousInRun.get(runKey);
+  const appended = parts.filter((part) => part.section !== "tools" && part.kind === "tool").length;
+  if (before !== undefined && before.model === call.model && appended > before.appended) {
+    const seconds = Math.round((Date.parse(call.occurred_at) - Date.parse(before.at)) / 1000);
+    const list = appendedTools.get(call.model) ?? [];
+    list.push([call.occurred_at, seconds, before.input, call.input_tokens, call.cache_read_tokens]);
+    appendedTools.set(call.model, list);
+  }
+  previousInRun.set(runKey, { model: call.model, at: call.occurred_at, input: call.input_tokens, appended });
   const sums = {};
   const kinds = {};
   const tools = [];
@@ -2842,6 +2854,8 @@ console.log(`OPS_TOOLCTX_ESTIMATE_PER_100_REAL ${JSON.stringify(quantiles(ratios
 console.log(`OPS_TOOLCTX_SIZE_BUCKETS ${JSON.stringify(Object.fromEntries(buckets))}`);
 console.log(`OPS_TOOLCTX_TOOL_COUNTS ${JSON.stringify(quantiles(toolCounts))}`);
 console.log(`OPS_TOOLCTX_TOOL_SETS ${JSON.stringify([...toolSets.values()])}`);
+for (const [model, list] of appendedTools)
+  console.log(`OPS_TOOLCTX_APPENDED ${JSON.stringify({ model, n: list.length, columns: ["at", "secondsAfterPrevious", "previousInput", "input", "cacheRead"], latest: list.slice(-25) })}`);
 if (latest) {
   const { tools, ...rest } = latest;
   console.log(`OPS_TOOLCTX_LATEST ${JSON.stringify(rest)}`);
