@@ -1111,7 +1111,8 @@
       "51744851298",
       "51754155924",
       "51754158043",
-      "51758259487"
+      "51758259487",
+      "51758518874"
     ],
     "tasks": [
       {
@@ -1517,8 +1518,8 @@
           "ui:HimawariUITests/PhotoUploadTests/testAPhotoBeingSentSaysHowMuchTheServerHas",
           "ui:HimawariUITests/PhotoUploadTests/testAPhotoCutOffByTheNetworkSaysItWillPickUpAndOffersNoResend"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "51758518874",
         "failures": 0,
         "results": null
       },
