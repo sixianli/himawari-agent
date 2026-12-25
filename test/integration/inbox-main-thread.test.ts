@@ -51,6 +51,7 @@ import {
 } from "../../apps/agent-service/src/production-abilities.ts";
 import { ProductionActionTryUndo } from "../../apps/agent-service/src/production-action-control.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
+import { ProductionBrowserHandOvers } from "../../apps/agent-service/src/production-browser-hand-overs.ts";
 import { ProductionChatDays } from "../../apps/agent-service/src/production-chat-days.ts";
 import { ProductionDeviceLateReads } from "../../apps/agent-service/src/production-device-late-reads.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
@@ -1591,6 +1592,51 @@ describe("outside events in the main conversation", () => {
         "SELECT outcome, run_id AS runId FROM inbox_events WHERE source_kind = 'action_try_undo'",
       ),
     ).toEqual([{ outcome: "answered", runId }]);
+  });
+
+  it("[ADR-0381] starts a turn when the owner hands the browser back, and shows that turn's answer to the owner without user_notify", async () => {
+    const f = await fixture();
+    const handOvers = new ProductionBrowserHandOvers({
+      mainThread: { read: async () => f.mainThread.ensure() },
+      openSubthread: async () => false,
+      clearSite: async () => {
+        throw new Error("UNEXPECTED_CLEAR");
+      },
+      stopAsking: async () => {
+        throw new Error("UNEXPECTED_DECLINE");
+      },
+    });
+    handOvers.registerSource(f.inbox.sources);
+    handOvers.attach(f.inbox);
+    await handOvers.answered({
+      id: "approval:cart",
+      status: "approved",
+      requestedAt: START,
+      display: {
+        bodyPreview: "购物车放好了，付款要你本人点。",
+        handOver: { browser: "public", url: "https://shop.example/cart" },
+      },
+      intentSnapshot: { threadId: await f.mainThread.ensure() },
+    } as never);
+    const claim = await f.worker.claim();
+    if (!claim) throw new Error("no claim");
+    const handled = f.worker.handle(claim);
+    const runId = await f.admitted();
+    const eventMessage = f.query<{ content_ref: string }>(
+      "SELECT content_ref FROM thread_messages WHERE run_id = ? AND role <> 'agent'",
+      runId,
+    )[0];
+    const text = await f.text(eventMessage?.content_ref ?? "");
+    expect(text).toContain("你最后写的回答会直接显示给用户");
+    expect(text).toContain("https://shop.example/cart");
+    await f.finish(runId, "付好了，订单号 A-1024。");
+    expect(await handled).toMatchObject({ status: "done", result: "handled" });
+    expect(
+      f.query("SELECT internal FROM thread_messages WHERE run_id = ? AND role = 'agent'", runId),
+    ).toEqual([{ internal: 0 }]);
+    expect(
+      f.query("SELECT outcome FROM inbox_events WHERE source_kind = 'browser_hand_over'"),
+    ).toEqual([{ outcome: "answered" }]);
   });
 
   it("[ADR-0356] what Himawari did in a round woken by an event is shown with that event's own name and time", async () => {

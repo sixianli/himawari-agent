@@ -102,6 +102,7 @@ import {
   type ModelProbe,
 } from "../../apps/agent-service/src/model-availability.ts";
 import { createProductionApprovalGateway } from "../../apps/agent-service/src/production-approval-gateway.ts";
+import { leftHandOvers } from "../../apps/agent-service/src/production-browser-hand-overs.js";
 import {
   deviceBrowser,
   deviceBrowserLive,
@@ -243,6 +244,9 @@ export async function harness(
       readonly repository: SqliteProductStateRepository;
     }) => ThreadMessageFilesPort;
     readonly cancelRun?: ConstructorParameters<typeof ProductThreadGatewayAdapter>[0]["cancelRun"];
+    readonly onApprovalResolved?: Parameters<
+      typeof createProductionApprovalGateway
+    >[0]["onApprovalResolved"];
     readonly backgroundWork?: (input: {
       readonly repository: SqliteProductStateRepository;
       readonly protector: PayloadProtectorPort;
@@ -266,6 +270,7 @@ export async function harness(
       readonly now: () => Date;
     }) => DeviceChatFiles;
     readonly browserComputers?: Parameters<typeof deviceBrowserLive>[0]["computers"];
+    readonly browserOpeningAgain?: Parameters<typeof deviceBrowserLive>[0]["openingAgain"];
     readonly browserControl?: Parameters<typeof deviceBrowserLive>[0]["control"];
     readonly browserShownSession?: Parameters<typeof deviceBrowserLive>[0]["shownSession"];
     readonly browserTools?: Parameters<typeof deviceBrowser>[0]["tools"];
@@ -506,7 +511,8 @@ export async function harness(
   });
   const approvalResolved: { current: (() => Promise<void>) | undefined } = { current: undefined };
   const gatewayV2 = createProductionApprovalGateway({
-    onApprovalResolved: async () => {
+    onApprovalResolved: async (approval) => {
+      await options.onApprovalResolved?.(approval);
       await approvalResolved.current?.();
     },
     homeControl: home,
@@ -707,6 +713,16 @@ export async function harness(
               agentId,
               threads: execution,
               computers: options.browserComputers,
+              leftHandOvers: leftHandOvers({
+                ownerId,
+                agentId,
+                store: repository.authorizationStore(),
+              }),
+              openingAgain:
+                options.browserOpeningAgain ??
+                (async () => {
+                  throw new Error("BROWSER_OPENING_AGAIN_NOT_CONFIGURED");
+                }),
               control: options.browserControl ?? { limitMs: 600_000, warnMs: 60_000 },
               ...(options.browserOwnerOnMac ? { ownerOnMac: options.browserOwnerOnMac } : {}),
               ...(options.browserShownSession ? { shownSession: options.browserShownSession } : {}),

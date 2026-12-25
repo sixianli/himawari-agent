@@ -608,10 +608,17 @@
     {
       "feature": "对话里“需要你来一下”：接手 Himawari 的浏览器，画面放大到它指出的滑块，拖过去后交还",
       "scenes": [],
-      "checks": "Himawari 请你接手时对话里出现卡片；点“我来”打开实时画面且你在操作，卡片还没同意；画面自动放大到 Himawari 指出的滑块（没放大时同一个位置拖不到滑块），一根手指按住拖过去，再点“交还”，回答带出拖过之后的页面标题，服务器记一次同意。公共浏览器的卡片没有“输入账号密码”。反向：点“先不登录”不打开画面，回答说停下了，服务器记一次拒绝",
+      "checks": "Himawari 请你接手时对话里出现卡片；那一轮发完卡就答完，卡片还在；点“我来操作”打开实时画面且你在操作，卡片还没同意；画面自动放大到 Himawari 指出的滑块（没放大时同一个位置拖不到滑块），一根手指按住拖过去，再点“交还”，出一条新回答带出拖过之后的页面标题，卡片消失，服务器记一次同意。公共浏览器的卡片没有“输入账号密码”",
       "tests": [
-        "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack",
-        "HimawariUITests/EndToEndTests/testNotNowOnTheHandOverCardOpensNoBrowserAndHimawariStopsAtThePage"
+        "HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack"
+      ]
+    },
+    {
+      "feature": "对话里“购物车放好了，等你付款”：写清楚有什么，能清掉；保险箱页“没登录、留着东西的网站”看得见",
+      "scenes": [],
+      "checks": "Himawari 在公开浏览器里放好购物车后，那一轮答完，对话里留一张卡，写着标题、东西和停在哪个网站；密码页“没登录、留着东西的网站”列出这个网站。反向：在卡上点“清掉”不打开画面，出一条新回答说清掉了，服务器记一次拒绝，密码页不再列出这个网站",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite"
       ]
     },
     {

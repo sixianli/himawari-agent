@@ -144,7 +144,6 @@ import {
   BROWSER_SITE_TARGET,
   type BrowserStep,
   BrowserToolError,
-  browserHandOverOutcome,
   browserToolDescriptors,
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
@@ -1724,12 +1723,15 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 if (stopped) throw new OwnerScopeStop(stopped);
                 return undefined;
               },
-              handOver: async (handOver, display) => {
+              leaveForOwner: async (handOver, display) => {
                 if (!handOverGate) reject();
                 const stopped = await handOverGate({ display, handOver });
-                const outcome = browserHandOverOutcome(stopped && (stopped.errorCode ?? ""));
-                if (!outcome) throw new OwnerScopeStop(stopped as RuntimeToolExecutionResult);
-                return outcome;
+                if (
+                  stopped &&
+                  stopped.outcome !== "awaiting_approval" &&
+                  stopped.errorCode !== "approval_denied"
+                )
+                  throw new OwnerScopeStop(stopped);
               },
               tellBeforeOwnerWait: () => {
                 if (tellFirst)
