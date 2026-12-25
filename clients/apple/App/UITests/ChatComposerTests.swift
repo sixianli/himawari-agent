@@ -76,13 +76,13 @@ final class ChatComposerTests: XCTestCase {
     func testJumpingToTheLatestShowsTheWholeLastMessageAboveTheInputBar() {
         let app = DemoApp.launch("motion-scroll-under-glass")
         let jump = app.buttons["chat.jumpLatest"].firstMatch
-        if !jump.waitForExistence(timeout: 12) {
-            for _ in 0..<4 where !jump.exists { app.swipeDown() }
+        if !DemoApp.waitUntil(timeout: 12, { jump.isHittable }) {
+            for _ in 0..<4 where !jump.isHittable { app.swipeDown() }
         }
-        XCTAssertTrue(jump.waitForExistence(timeout: 5), "scrolling up the long chat did not bring up the jump-to-latest button")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { jump.isHittable }, "scrolling up the long chat did not bring up the jump-to-latest button")
         Thread.sleep(forTimeInterval: 1)
         jump.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !jump.exists }, "the jump-to-latest button stayed after tapping it")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !jump.isHittable }, "the jump-to-latest button stayed after tapping it")
         let field = input(in: app)
         let answers = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门"))
         let lastBottom = answers.allElementsBoundByIndex.filter(\.exists).map(\.frame.maxY).max() ?? 0
@@ -485,10 +485,10 @@ final class ChatComposerTests: XCTestCase {
         let app = DemoApp.launch("next-17-chat-live")
         let field = input(in: app)
         let jump = app.buttons["chat.jumpLatest"].firstMatch
-        for _ in 0..<6 where !jump.exists {
+        for _ in 0..<6 where !jump.isHittable {
             app.swipeDown()
         }
-        XCTAssertTrue(jump.waitForExistence(timeout: 5), "scrolling up the chat did not leave the latest message")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { jump.isHittable }, "scrolling up the chat did not leave the latest message")
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "tapping the input did not bring up the keyboard")
         let said = "回程订几点"

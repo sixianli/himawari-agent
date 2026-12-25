@@ -435,7 +435,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(app.waitFor(60) { app.shows(lastSeeded) }, "the newest old message is not on screen after opening a \(total)-message conversation")
         for _ in 0..<40 { app.swipeDown(velocity: .fast) }
         let jump = app.buttons["chat.jumpLatest"].firstMatch
-        XCTAssertTrue(jump.waitForExistence(timeout: 30), "scrolling up the long chat did not bring up the jump-to-latest button")
+        XCTAssertTrue(app.waitFor(30) { jump.isHittable }, "scrolling up the long chat did not bring up the jump-to-latest button")
         let started = Date()
         jump.tap()
         XCTAssertTrue(app.waitFor(30) { app.shows(lastSeeded) }, "the newest message did not come back within 30 seconds after jumping to the latest")
