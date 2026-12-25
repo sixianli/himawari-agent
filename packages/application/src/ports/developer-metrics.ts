@@ -1,3 +1,4 @@
+import type { ModelInvocationPricing } from "./model-invocation.js";
 import type { ModelRequestPart, ModelToolLoading, ModelUsagePurpose } from "./model-usage.js";
 import type { OwnerSkillSource } from "./owner-skills.js";
 import type { RunEndingGap, RunEndingKind } from "./run-endings.js";
@@ -168,6 +169,10 @@ export interface DeveloperInvocationFact {
 
 export const CACHE_KEEPALIVE_SPEND = "cache-keepalive" satisfies ModelUsagePurpose;
 
+export interface DeveloperSpendPricing extends ModelInvocationPricing {
+  readonly model: string;
+}
+
 export interface DeveloperSpendFact {
   readonly at: string;
   readonly costMicros: number;
@@ -175,6 +180,7 @@ export interface DeveloperSpendFact {
   readonly source: string | null;
   readonly runId: string | null;
   readonly model: string;
+  readonly pricedAs: DeveloperSpendPricing | null;
 }
 
 export interface DeveloperAppReportFact {
