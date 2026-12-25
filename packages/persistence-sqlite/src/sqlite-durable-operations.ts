@@ -107,6 +107,7 @@ import { SqliteMemoryReminderOperations } from "./sqlite-memory-reminder-operati
 import { SqliteModelAvailabilityOperations } from "./sqlite-model-availability-operations.ts";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
+import { SqliteModelJobEventOperations } from "./sqlite-model-job-event-operations.ts";
 import { SqliteModelRequestTextOperations } from "./sqlite-model-request-text-operations.ts";
 import { SqliteModelRouteAlertOperations } from "./sqlite-model-route-alert-operations.ts";
 import { SqliteModelUsageOperations } from "./sqlite-model-usage-operations.ts";
@@ -119,6 +120,7 @@ import { SqliteOwnerTimeZoneOperations } from "./sqlite-owner-time-zone-operatio
 import { SqlitePairedDeviceOperations } from "./sqlite-paired-device-operations.ts";
 import { SqlitePendingAuthorizationOperations } from "./sqlite-pending-authorization-operations.ts";
 import { SqlitePerceptionOperations } from "./sqlite-perception-operations.ts";
+import { SqlitePhoneCallOperations } from "./sqlite-phone-call-operations.ts";
 import {
   SqliteProactiveOperations,
   type SqliteProactiveSource,
@@ -391,6 +393,7 @@ export class SqliteDurableOperations {
   private readonly mainThreadReviews: SqliteMainThreadReviewOperations;
   private readonly ownerSkills: SqliteOwnerSkillOperations;
   private readonly ownMailbox: SqliteOwnMailboxOperations;
+  private readonly phoneCalls: SqlitePhoneCallOperations;
   private readonly mailAllowance: SqliteMailAllowanceOperations;
   private readonly owed: SqliteOwedOperations;
   private readonly projects: SqliteProjectOperations;
@@ -417,6 +420,7 @@ export class SqliteDurableOperations {
   private readonly decisionLedger: SqliteDecisionLedgerOperations;
   private readonly ownerPreferences: SqliteOwnerPreferencesOperations;
   private readonly modelAvailability: SqliteModelAvailabilityOperations;
+  private readonly modelJobEvents: SqliteModelJobEventOperations;
   private readonly modelRouteAlerts: SqliteModelRouteAlertOperations;
   private readonly ownerTimeZones: SqliteOwnerTimeZoneOperations;
   private readonly cacheKeepalive: SqliteCacheKeepaliveOperations;
@@ -512,6 +516,7 @@ export class SqliteDurableOperations {
       assertDiskHeadroom,
     );
     this.ownMailbox = new SqliteOwnMailboxOperations(database, fail, assertDiskHeadroom);
+    this.phoneCalls = new SqlitePhoneCallOperations(database, fail, assertDiskHeadroom);
     this.mailAllowance = new SqliteMailAllowanceOperations(database, fail);
     this.owed = new SqliteOwedOperations(database, fail, assertDiskHeadroom);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
@@ -570,6 +575,7 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
+    this.modelJobEvents = new SqliteModelJobEventOperations(database, fail, assertDiskHeadroom);
     this.modelRouteAlerts = new SqliteModelRouteAlertOperations(database, fail, assertDiskHeadroom);
     this.ownerTimeZones = new SqliteOwnerTimeZoneOperations(database, fail, assertDiskHeadroom);
     this.cacheKeepalive = new SqliteCacheKeepaliveOperations(database, fail, assertDiskHeadroom);
@@ -775,6 +781,7 @@ export class SqliteDurableOperations {
     if (operation.startsWith("mailAllowance."))
       return this.mailAllowance.execute(operation, payload);
     if (operation.startsWith("ownMailbox.")) return this.ownMailbox.execute(operation, payload);
+    if (operation.startsWith("phoneCalls.")) return this.phoneCalls.execute(operation, payload);
     if (operation.startsWith("trial.")) return this.trials.execute(operation, payload);
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
@@ -790,6 +797,8 @@ export class SqliteDurableOperations {
       return this.decisionLedger.execute(operation, payload);
     if (operation.startsWith("ownerPreferences."))
       return this.ownerPreferences.execute(operation, payload);
+    if (operation.startsWith("modelJobEvents."))
+      return this.modelJobEvents.execute(operation, payload);
     if (operation.startsWith("modelAvailability."))
       return this.modelAvailability.execute(operation, payload);
     if (operation.startsWith("modelRouteAlerts."))

@@ -10,12 +10,14 @@ import * as files from "./files.js";
 import * as inbox from "./inbox.js";
 import * as judgment from "./judgment.js";
 import * as memory from "./memory.js";
+import * as online from "./online.js";
 import * as owed from "./owed.js";
 import * as perception from "./perception.js";
 import * as phone from "./phone.js";
 import * as proactive from "./proactive.js";
 import * as projects from "./projects.js";
 import * as review from "./review.js";
+import * as runEnding from "./run-ending.js";
 import * as runtime from "./runtime.js";
 import * as settings from "./settings.js";
 import * as sitePost from "./site-post.js";
@@ -40,12 +42,14 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     inbox,
     judgment,
     memory,
+    online,
     perception,
     owed,
     phone,
     proactive,
     projects,
     review,
+    runEnding,
     runtime,
     settings,
     sitePost,

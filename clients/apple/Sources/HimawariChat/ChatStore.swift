@@ -54,6 +54,7 @@ public final class ChatStore {
     public internal(set) var executions: [String: [ExecutionRecord]] = [:]
     public internal(set) var backgroundWork: BackgroundWork?
     public internal(set) var taskTrees: [String: TaskTree] = [:]
+    public internal(set) var onlineComputers: [String: OnlineComputer] = [:]
     public internal(set) var roundSummaries: [String: RoundSummary] = [:]
     public internal(set) var held: [String: [DoneAction]] = [:]
     public private(set) var withdrawingHeld = false
@@ -687,6 +688,17 @@ public final class ChatStore {
         do {
             let tree = try await api.taskTree(runId: runId)
             if taskTrees[runId] != tree { taskTrees[runId] = tree }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    public func loadOnlineComputer(_ subthreadId: String) async -> Bool {
+        guard !frozen else { return onlineComputers[subthreadId] != nil }
+        do {
+            let computer = try await api.onlineComputer(subthreadId: subthreadId)
+            if onlineComputers[subthreadId] != computer { onlineComputers[subthreadId] = computer }
             return true
         } catch {
             return false
