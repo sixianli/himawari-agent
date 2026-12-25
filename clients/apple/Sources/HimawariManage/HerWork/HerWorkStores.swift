@@ -9,7 +9,7 @@ public enum LoadPhase: Equatable, Sendable {
     case failed
 }
 
-private func unsupported(_ error: Error) -> Bool {
+func unsupported(_ error: Error) -> Bool {
     guard let error = error as? ManageGatewayError else { return false }
     switch error {
     case .unknownType, .notOnPhone: return true

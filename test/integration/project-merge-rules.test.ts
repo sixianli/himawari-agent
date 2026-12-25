@@ -30,14 +30,29 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
   }, 60_000);
 
   const autoMerge = () => bench.manage({ action: "auto_merge", project: PROJECT, on: true });
+  const projectId = async () => {
+    const { projects } = (await bench.ask("projects.list.read", {})) as {
+      projects: { projectId: string }[];
+    };
+    return String(projects[0]?.projectId);
+  };
   const lineOf = async (title: string) => {
-    const seen = await bench.manage({ action: "view", project: PROJECT });
-    const lines = (seen["lines"] ?? []) as { line: string; status: string }[];
-    return lines.find(({ line }) => line === title);
+    const page = (await bench.ask("projects.page.read", { projectId: await projectId() })) as {
+      lines: { title: string; threadId: string; state: string }[];
+    };
+    return page.lines.find((line) => line.title === title);
   };
   const waiting = (count: number) => () =>
     work.pulls().filter(({ merge }) => merge === "asked").length === count;
-  const merge = (line: string) => bench.manage({ action: "merge", project: PROJECT, line });
+  const mergeInApp = async (title: string, changed: object = {}) => {
+    const id = await projectId();
+    const threadId = String((await lineOf(title))?.threadId);
+    const { pull } = (await bench.ask("projects.line.read", { projectId: id, threadId })) as {
+      pull: { number: number; mergeCommit: string };
+    };
+    const { number, mergeCommit: headCommit } = pull;
+    await bench.tell("projects.merge", { projectId: id, threadId, number, headCommit, ...changed });
+  };
 
   it("后一件要用前一件的：前一件验收过才开工、从它的分支起步，前一件没合它也不合；没开始的能去掉", async () => {
     await github.add(REPOSITORY);
@@ -75,11 +90,11 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
     ).rejects.toMatchObject({ code: "UNKNOWN_LINE", lines: ["退出"] });
     await bench.until(waiting(2));
     expect(bench.query("SELECT 1 FROM project_planned_lines")).toHaveLength(0);
-    expect((await lineOf("退出"))?.status).toBe("waiting_merge");
+    expect((await lineOf("退出"))?.state).toBe("waiting_merge");
     expect(await lineOf("改密码")).toBeUndefined();
-    await merge("退出");
+    await mergeInApp("退出");
     await work.stays(work.merged);
-    await merge("登录");
+    await mergeInApp("登录");
     await bench.until(() => work.merged().length === 2);
     expect(await work.onMain("logout.txt")).toBe("登录");
     expect(work.told("和主分支冲突了")).toHaveLength(0);
@@ -131,10 +146,10 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
     await work.stays(() => bench.query("SELECT thread_id FROM project_lines"));
     expect(bench.query("SELECT 1 FROM project_lines WHERE repairs_main = 1")).toHaveLength(2);
     expect(work.merged()).toHaveLength(2);
-    expect((await lineOf("做记账网页"))?.status).toBe("merging");
+    expect((await lineOf("做记账网页"))?.state).toBe("merging");
   });
 
-  it("开着自动合也先问：改了检查配置的、合了会对外发布的；用户说合并才合", async () => {
+  it("开着自动合也先问：改了检查配置的、合了会对外发布的；在聊天里和在 App 里都能点合并", async () => {
     await github.add(REPOSITORY);
     bench.check = checker({
       look: "ls",
@@ -158,14 +173,18 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
     await bench.until(waiting(2));
     await bench.until(async () => (await bench.mainMessages()).includes("改了 .github 里的检查"));
     expect(await bench.mainMessages()).toContain("推送主分支会把网站发到 ledger.example");
+    expect(await bench.mainMessages()).toContain("他在项目页点“合并”，或者在聊天里明确说合并以后");
     expect(await bench.mainMessages()).not.toContain("还差");
     await work.stays(work.merged);
-    await merge("换检查");
+    await bench.manage({ action: "merge", project: PROJECT, line: "换检查" });
     expect(bench.approvals.at(-1)?.title).toBe("合并：换检查");
     await bench.until(() => work.merged().length === 1);
-    await merge("做记账网页");
+    await expect(mergeInApp("做记账网页", { headCommit: "0".repeat(40) })).rejects.toThrow(
+      "NOT_ACCEPTED",
+    );
+    await mergeInApp("做记账网页");
     await bench.until(() => work.merged().length === 2);
-    expect(bench.approvals.filter(({ title }) => title.startsWith("合并："))).toHaveLength(2);
+    expect(bench.approvals.filter(({ title }) => title.startsWith("合并："))).toHaveLength(1);
     expect(work.mergedDeeds()).toMatchObject([
       { title: "换检查", state: "done", basis: "approved" },
       { title: "记一笔", state: "done", basis: "approved" },
@@ -184,14 +203,14 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
     await bench.until(waiting(2));
     await work.stays(work.merged);
     repository.refuseMerge = "At least 1 approving review is required";
-    await merge("做记账网页");
+    await mergeInApp("做记账网页");
     await bench.until(async () =>
       (await bench.mainMessages()).includes("At least 1 approving review is required"),
     );
     await bench.until(waiting(2));
     repository.refuseMerge = null;
     repository.mergeQueue = true;
-    await merge("第二件");
+    await mergeInApp("第二件");
     const { number } = await bench.until(() => {
       const queued = repository.pulls.find((pull) => pull.queued);
       return queued;
@@ -200,12 +219,16 @@ describe("什么时候合、什么时候先问（真的 Pi 程序、真的 git�
     await github.mergeQueued(REPOSITORY, number);
     await bench.until(() => work.merged().length === 1);
     expect(await work.onMain("b.txt")).toBe("b");
-    await autoMerge();
-    expect(await bench.manage({ action: "view", project: PROJECT })).toMatchObject({
-      github: { repository: `https://github.com/${REPOSITORY}`, auto_merge: true },
-      versions: [{ version: 1, title: "第二件" }],
+    const id = await projectId();
+    await bench.tell("projects.auto_merge.set", { projectId: id, on: true });
+    expect(await bench.ask("projects.page.read", { projectId: id })).toMatchObject({
+      github: { autoMerge: true },
     });
-    await merge("做记账网页");
+    expect(await bench.ask("projects.github.read", { projectId: id })).toMatchObject({
+      repository: REPOSITORY,
+      merged: [{ number, title: "第二件", version: 1 }],
+    });
+    await mergeInApp("做记账网页");
     const byHand = await bench.until(() =>
       repository.pulls.find((pull) => pull.queued && pull.number !== number),
     );

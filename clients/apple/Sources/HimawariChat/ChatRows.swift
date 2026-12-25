@@ -44,6 +44,17 @@ enum ChatRow: Identifiable, Equatable {
         if case let .message(message) = self { message.messageId } else { nil }
     }
 
+    static func latestProjects(in rows: [ChatRow]) -> [String: [String]] {
+        var shown: Set<String> = []
+        var latest: [String: [String]] = [:]
+        for row in rows.reversed() {
+            guard case let .message(message) = row, message.role == .agent else { continue }
+            let projects = message.projects.filter { shown.insert($0).inserted }
+            if !projects.isEmpty { latest[message.messageId] = projects }
+        }
+        return latest
+    }
+
     static func answeredOptions(in rows: [ChatRow]) -> Set<String> {
         var answered: Set<String> = []
         var ownerSpokeLater = false
@@ -112,6 +123,7 @@ struct ChatRowModel: Equatable {
     let online: Bool
     let hasSteps: Bool
     var optionsAnswered = false
+    var projects: [String] = []
     var selecting = false
     var substitution: ModelSubstitution? = nil
 }
@@ -214,6 +226,7 @@ extension ChatStore {
     func rowModels(of rows: [ChatRow], in threadId: String, look: ChatRowLook) -> [ChatRowModel] {
         let placed = BubbleLayout.place(rows.map(\.entry))
         let answered = ChatRow.answeredOptions(in: rows)
+        let projects = ChatRow.latestProjects(in: rows)
         let quotes = transcriptIndex(in: threadId).quotes
         return rows.map { row in
             var text: String?
@@ -250,6 +263,7 @@ extension ChatStore {
                 online: online,
                 hasSteps: hasSteps,
                 optionsAnswered: messageId.map(answered.contains) ?? false,
+                projects: messageId.flatMap { projects[$0] } ?? [],
                 selecting: messageId != nil && messageId == look.selecting,
                 substitution: substitution
             )
