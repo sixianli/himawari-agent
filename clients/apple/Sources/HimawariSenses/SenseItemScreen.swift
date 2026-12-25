@@ -37,6 +37,7 @@ struct SenseIntroView: View {
                 if let keepText { DetailText(L.text("intro.keep"), keepText) }
                 DetailText(L.text("intro.where"), L.text("intro.whereValue"))
             }
+            if let abilities { abilities }
             SenseActions(
                 primary: L.format("intro.open", item.name),
                 secondary: L.text("intro.later"),

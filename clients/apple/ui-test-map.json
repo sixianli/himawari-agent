@@ -38,11 +38,12 @@
     },
     {
       "feature": "日历、提醒事项页：每样能力选直接做、先问我、不许（ADR 0370）",
-      "scenes": ["next-15-her-calendar", "next-15-her-reminders"],
-      "checks": "日历页和提醒事项页各列自己的能力，点开能选直接做、先问我、不许，选完那一行就写着新选的；删日历里的事没有“直接做”；页上写着读过网页或邮件后照样先问；别的应用的能力不出现在这一页",
+      "scenes": ["next-15-her-calendar", "next-15-her-calendar-intro", "next-15-her-reminders"],
+      "checks": "日历页和提醒事项页各列自己的能力，日历还没开同步时也有，点开能选直接做、先问我、不许，选完那一行就写着新选的；删日历里的事没有“直接做”；页上写着读过网页或邮件后照样先问；别的应用的能力不出现在这一页",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersThreeAnswersPerAbilityAndKeepsTheOneChosen",
         "HimawariUITests/SettingsPagesTests/testDeletingCalendarEventsCanNeverBeDoneWithoutAsking",
+        "HimawariUITests/SettingsPagesTests/testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn",
         "HimawariUITests/SettingsPagesTests/testTheRemindersPageOffersTheSameThreeAnswers",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]

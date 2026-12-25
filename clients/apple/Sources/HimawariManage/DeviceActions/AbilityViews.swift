@@ -54,6 +54,19 @@ struct AbilitiesListSection: View {
     }
 }
 
+struct SenseAbilities: View {
+    let model: DeviceActionsModel
+    let permissionId: String
+
+    var body: some View {
+        let abilities = model.usableAbilities(under: permissionId)
+        if !abilities.isEmpty {
+            AbilitiesListSection(model: model, abilities: abilities)
+            AbilityProblemRow(store: model.abilityStore)
+        }
+    }
+}
+
 struct AbilityProblemRow: View {
     let store: AbilitiesStore
 

@@ -662,12 +662,7 @@ public struct HerPage: View {
 
     private func abilities(of item: SenseItem) -> AnyView? {
         guard let actions, let permissionId = item.permissionId else { return nil }
-        let abilities = actions.usableAbilities(under: permissionId)
-        guard !abilities.isEmpty else { return nil }
-        return AnyView(Group {
-            AbilitiesListSection(model: actions, abilities: abilities)
-            AbilityProblemRow(store: actions.abilityStore)
-        })
+        return AnyView(SenseAbilities(model: actions, permissionId: permissionId))
     }
 
     private func finishImport() {

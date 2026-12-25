@@ -964,6 +964,12 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(app.buttons["直接做"].exists, "deleting events offers to go ahead without asking")
     }
 
+    func testTheCalendarPageOffersTheAnswersBeforeSyncingIsTurnedOn() {
+        let app = DemoApp.launch("next-15-her-calendar-intro")
+        XCTAssertTrue(app.buttons["打开日历"].firstMatch.waitForExistence(timeout: 10), "the page is not the one shown before calendar syncing is turned on")
+        checkAbility("calendar.create", from: "直接做", to: "先问我", in: app)
+    }
+
     func testTheRemindersPageOffersTheSameThreeAnswers() {
         let app = DemoApp.launch("next-15-her-reminders")
         checkAbility("device_reminder.create", from: "直接做", to: "先问我", in: app)
