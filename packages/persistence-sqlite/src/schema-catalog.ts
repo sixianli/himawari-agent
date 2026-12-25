@@ -1065,14 +1065,14 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   entry(
     "projects",
     "ProjectStorePort",
-    "one row per software project Himawari builds on project computers: its name (unique for the Owner and Agent) and when it was started; no brief, code or conversation text",
+    "one row per software project Himawari builds on project computers: its name (unique for the Owner and Agent) and when it was started; or per online computer opened for one piece of work, named after its hidden conversation, with when it was put away; no brief, code or conversation text",
     "metadata_only",
     "cascade with Owner or Agent",
   ),
   entry(
     "project_lines",
     "ProjectStorePort",
-    "one row per line of work in a project: the hidden conversation it belongs to, the project, the last ended run whose outcome was already handed back, a reference to the encrypted requirements of the round in progress, the line it checks when it is a checking line, the line it builds on, how often it was reminded and whether it repairs a broken main branch; the code itself lives on the line's own project computer, not here",
+    "one row per line of work in a project: the hidden conversation it belongs to, the project, the last ended run whose outcome was already handed back, a reference to the encrypted requirements of the round in progress, the line it checks when it is a checking line, the line it builds on, how often it was reminded, whether it repairs a broken main branch, and the name of the computer it moved to when it left its first one; the code itself lives on the line's own project computer, not here",
     "metadata_only",
     "cascade with Owner, Agent, its conversation, its project or the line it checks",
   ),

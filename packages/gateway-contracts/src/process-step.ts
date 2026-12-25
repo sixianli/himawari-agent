@@ -223,6 +223,30 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Recording your answer to a proposal",
     ja: "提案への返事を記録",
   }),
+  online_computer: {
+    ...entry(
+      "world",
+      {
+        "zh-CN": "用能上网的电脑",
+        en: "Using an online computer",
+        ja: "ネットにつながるパソコンを使用",
+      },
+      plain("title", {
+        "zh-CN": "开一台能上网的电脑「{}」",
+        en: "Opening an online computer: “{}”",
+        ja: "ネットにつながるパソコンを開く「{}」",
+      }),
+    ),
+    actions: {
+      change: {
+        text: {
+          "zh-CN": "给能上网的电脑补一句话",
+          en: "Adding a note for the online computer",
+          ja: "ネットにつながるパソコンに追加で伝える",
+        },
+      },
+    },
+  },
   project_manage: {
     ...entry(
       "terminal-2",
