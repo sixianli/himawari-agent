@@ -774,6 +774,11 @@
     "changedIn": "ADR 0377",
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
+  "inbox.owed-lookback": {
+    "sha256": "064393eb19427955db9681b805ab120301c3ea2a76d093c3ebed223387c27631",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾只在话里写了已经补记，其实没记：看完要用 owed_review_done 交代，系统核对过才算；没交就在同一轮叫回来真的做"
+  },
   "inbox.own-mail.from-stranger": {
     "sha256": "a23eeb99eedbb8f8acaf5252abc5a75ef5cef12ba13a3b3cffa6cf47ec8a5324",
     "changedIn": "ADR 0382",
@@ -810,9 +815,9 @@
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
   "inbox.review-due.owed": {
-    "sha256": "310880d3c2aa71a5941e8fc97cfa75a5e8183c4a31d78a3d64d21d7b9ecd2ab7",
-    "changedIn": "ADR 0377",
-    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+    "sha256": "c3f71c05b13f7192bd11879c6730ea05909d39c3fb1d6606325a6a988838c42f",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾只在话里写了已经补记，其实没记：看完要用 owed_review_done 交代，系统核对过才算；没交就在同一轮叫回来真的做"
   },
   "inbox.review-due.owed.backfill": {
     "sha256": "258030778b93d5ececf9f2839e3a558aa8acc9c0de84ecfe5714d643cefbdc84",
@@ -1363,6 +1368,16 @@
     "sha256": "acc6ea386e5e1983687cf205ec5f9818f49dab4a7e32ec2e92562c6c0ea7b4f2",
     "changedIn": "ADR 0377",
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "owed.review.unsettled": {
+    "sha256": "02e2a738a5aaf91ca7aee7f925efb48e7281f318c6b05c1b37eabeea668e8d80",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾只在话里写了已经补记，其实没记：看完要用 owed_review_done 交代，系统核对过才算；没交就在同一轮叫回来真的做"
+  },
+  "owed.review.unsettled.none": {
+    "sha256": "af24d7ff22120e4f6fa4e4870439a1eb073490e3e0368b9fb6fa4e87558cdc2e",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾只在话里写了已经补记，其实没记：看完要用 owed_review_done 交代，系统核对过才算；没交就在同一轮叫回来真的做"
   },
   "perception.data-notice": {
     "sha256": "bf12b6d7efc199dfd7b6481b6485c1959f770d082c3bc438fad82f74dbebf836",
@@ -3029,6 +3044,11 @@
     "changedIn": "ADR 0377",
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
+  "tools.owed-review-done": {
+    "sha256": "1c6670155709e94aa6ada5368ae9b78e247e6cfab482c136464f66a5f5580fc8",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾只在话里写了已经补记，其实没记：看完要用 owed_review_done 交代，系统核对过才算；没交就在同一轮叫回来真的做"
+  },
   "tools.owed-update": {
     "sha256": "69bab51eed7b695717d2ac5deb08c49e953a3f4c20ecd6410a5699845582cc6a",
     "changedIn": "ADR 0377",
@@ -3470,9 +3490,9 @@
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
   "tools.result.owed.rejected": {
-    "sha256": "f684a8612da38dbfe54dec3396b0f4d1c5f7de0cc203fa96a9477019a1b8ac46",
-    "changedIn": "ADR 0377",
-    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+    "sha256": "cb8c24d158eee5cdf5bd4570ed6eb1070ca07b20e5db823ebcb28da7564ff381",
+    "changedIn": "I-261225-k1df",
+    "reason": "回顾只在话里写了已经补记，其实没记：看完要用 owed_review_done 交代，系统核对过才算；没交就在同一轮叫回来真的做"
   },
   "tools.result.owner-tell-first": {
     "sha256": "a3f1edcffae736c343024c3176b4d69f1e183144380976460bbaa731676d84df",
