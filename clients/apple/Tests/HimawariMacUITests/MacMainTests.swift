@@ -68,6 +68,16 @@ import Testing
         #expect(main.openedSkill == nil)
     }
 
+    @Test func theChatOpensTheOwedThingItRecordedAndForgetsItOnTheWayOut() {
+        let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
+        main.openOwed(["owed-1"])
+        #expect(main.selection == .her(.owed))
+        #expect(main.openedOwed == ["owed-1"])
+        #expect(main.sidebarSelection == nil)
+        main.selection = .chat
+        #expect(main.openedOwed == nil)
+    }
+
     @Test func aPageThatIsNotInTheSidebarStaysOpenWhenTheSidebarHasNothingSelected() {
         let main = MacMainModel(app: AppModel.demo(.active, host: "himawari.example.com", kind: .mac))
         main.openDoneActions()

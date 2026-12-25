@@ -711,7 +711,7 @@ export class ProductionOwed {
     const id = itemArgument(args["item"]);
     const current = await this.#options.store.read({ ...this.#scope, id });
     if (!current) throw new OwedInputError("OWED_ITEM_NOT_FOUND");
-    const before = await this.#content(current.contentRef);
+    const before = await this.content(current.contentRef);
     if (!before) throw new OwedInputError("OWED_ITEM_NOT_FOUND");
     const status = args["status"];
     if (status !== undefined && !UPDATE_STATUSES.includes(status as never))
@@ -769,7 +769,7 @@ export class ProductionOwed {
     });
     if (!found) return undefined;
     const state = async (at: OwedChangeState): Promise<OwedState | null> => {
-      const content = await this.#content(at.contentRef);
+      const content = await this.content(at.contentRef);
       return content ? { ...content, status: at.status } : null;
     };
     const now = await state(found);
@@ -913,7 +913,7 @@ export class ProductionOwed {
   async #agreed(id: string): Promise<OwedResume | undefined> {
     const thing = await this.#options.store.read({ ...this.#scope, id });
     if (!thing || !OPEN_OWED_STATUSES.some((status) => status === thing.status)) return undefined;
-    return (await this.#content(thing.contentRef))?.resume;
+    return (await this.content(thing.contentRef))?.resume;
   }
 
   async #closed(since: string | null): Promise<string> {
@@ -940,7 +940,7 @@ export class ProductionOwed {
     });
     const listed: Listed[] = [];
     for (const thing of things) {
-      const content = await this.#content(thing.contentRef);
+      const content = await this.content(thing.contentRef);
       if (content) listed.push({ ...thing, content });
     }
     return listed;
@@ -1026,7 +1026,7 @@ export class ProductionOwed {
     };
   }
 
-  async #content(ref: string): Promise<OwedContent | undefined> {
+  async content(ref: string): Promise<OwedContent | undefined> {
     const found = await this.#plain(ref);
     return found && (JSON.parse(found.text) as OwedContent);
   }

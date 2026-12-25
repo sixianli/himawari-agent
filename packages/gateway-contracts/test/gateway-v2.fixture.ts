@@ -865,6 +865,52 @@ export const governanceMessages = [
   fixture("command", "skills.import", { archiveBase64: "UEsFBg==", digest: "a".repeat(64) }),
   fixture("command", "skills.package.change", { package: "office", enabled: false }),
   fixture("command", "skills.change", { name: "expense-report", action: "restore", version: 1 }),
+  fixture("query", "owed.read", {}),
+  fixture("snapshot", "owed.snapshot", {
+    items: [
+      {
+        itemId: "o-0123456789",
+        status: "asked",
+        what: "帮我给餐厅打电话订周五的位子",
+        missing: "打电话",
+        progress: "餐厅电话查到了，周五 19:00 两个人",
+        note: null,
+        requests: [
+          {
+            messageId: "message-1",
+            threadId: "thread-main",
+            saidAt: "2026-12-12T00:31:00.000Z",
+            text: "帮我打电话订一下周五的位子",
+            tapped: false,
+          },
+        ],
+        question: {
+          threadId: "thread-main",
+          messageId: "message-2",
+          optionId: "o1",
+          options: {
+            setId: "set:0123456789",
+            items: [
+              {
+                optionId: "o1",
+                label: "打电话订位",
+                reason: null,
+                action: null,
+                ownerPresence: false,
+                launch: null,
+                state: "open",
+              },
+            ],
+          },
+        },
+        createdAt: "2026-12-12T00:31:00.000Z",
+        updatedAt: "2026-12-12T00:31:00.000Z",
+      },
+    ],
+    more: false,
+    generatedAt: "2026-12-12T00:31:00.000Z",
+  }),
+  fixture("command", "owed.change", { itemId: "o-0123456789", action: "drop" }),
   fixture("query", "server.status.read", {}),
   fixture("snapshot", "server.status.snapshot", {
     live: true,

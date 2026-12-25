@@ -1380,6 +1380,8 @@ export class SqliteDurableAdapters {
       change: (input) => this.context.write("owed.change", input),
       undo: (input) => this.context.write("owed.undo", input),
       readChange: (input) => this.context.read("owed.readChange", input),
+      restore: (input) => this.context.write("owed.restore", input),
+      recordedInRuns: (input) => this.context.read("owed.recordedInRuns", input),
       read: (input) => this.context.read("owed.read", input),
       list: (input) => this.context.read("owed.list", input),
       requests: (input) => this.context.read("owed.requests", input),

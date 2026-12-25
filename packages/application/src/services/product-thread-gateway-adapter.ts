@@ -17,6 +17,7 @@ import {
   type MessageLetterV3,
   type MessageMemoryNoticeV3,
   type MessageOptionsV3,
+  type MessageOwedNoticeV3,
   type MessageSkillNoticeV3,
   type ThreadBackgroundRounds,
   type ThreadExecutionEventsSubscription,
@@ -113,6 +114,14 @@ export interface ThreadSkillNoticesPort {
   }): Promise<ReadonlyMap<string, readonly MessageSkillNoticeV3[]>>;
 }
 
+export interface ThreadOwedNoticesPort {
+  notices(input: {
+    readonly ownerId: string;
+    readonly agentId: string;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly MessageOwedNoticeV3[]>>;
+}
+
 export interface ThreadMessageFilesPort {
   files(input: {
     readonly ownerId: ReturnType<typeof createOwnerId>;
@@ -130,6 +139,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly letters?: ThreadLettersPort;
   readonly skillNotices?: ThreadSkillNoticesPort;
   readonly chatAppTitle?: (app: string) => string;
+  readonly owedNotices?: ThreadOwedNoticesPort;
   readonly execution?: {
     readState?(input: {
       ownerId: string;
@@ -636,6 +646,13 @@ export class ProductThreadGatewayAdapter
           : new Map<string, readonly MessageSkillNoticeV3[]>();
         const chatAppTitle = (app: string | undefined) =>
           app === undefined ? null : (this.#dependencies.chatAppTitle?.(app) ?? app);
+        const owedNotices = this.#dependencies.owedNotices
+          ? await this.#dependencies.owedNotices.notices({
+              ownerId,
+              agentId,
+              messages: result.messages,
+            })
+          : new Map<string, readonly MessageOwedNoticeV3[]>();
         const rounds = await this.#progress(ownerId, agentId, result.thread, result.runs);
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.detail_snapshot"),
@@ -660,6 +677,7 @@ export class ProductThreadGatewayAdapter
               skillNotices: skillNotices.get(message.id) ?? [],
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),
+              owedNotices: owedNotices.get(message.id) ?? [],
             })),
             runs: result.runs.flatMap(({ setAside: _setAside, ...run }) => {
               const progress = rounds.get(run.runId);

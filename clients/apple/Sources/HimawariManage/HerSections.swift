@@ -12,6 +12,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
     case passwords
     case noMoreAsking
     case doneActions
+    case owed
     case about
     case developer
 
@@ -25,6 +26,7 @@ public enum HerSection: String, CaseIterable, Hashable, Sendable {
         case .passwords: .passwords
         case .noMoreAsking: .noMoreAsking
         case .doneActions: .doneActions
+        case .owed: .owed
         case .about: .about
         case .developer: .developer
         }
@@ -51,6 +53,7 @@ public final class HerWorkspace {
     let quietHours: QuietHoursStore
     let timers: TimersStore
     let doneActions: DoneActionsStore
+    let owed: OwedStore
     let files: OwnerFilesStore
     let personal: PersonalStore
     let agents: AgentsStore
@@ -73,6 +76,7 @@ public final class HerWorkspace {
         quietHours = QuietHoursStore(gateway: gateway)
         timers = TimersStore(gateway: gateway)
         doneActions = DoneActionsStore(gateway: gateway)
+        owed = OwedStore(gateway: gateway)
         files = OwnerFilesStore(gateway: gateway, api: api)
         personal = PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() })
         agents = AgentsStore(gateway: gateway)
@@ -106,6 +110,7 @@ public final class HerWorkspace {
         case .notifications: quietHours.hours != nil
         case .timers: timers.phase != .unsupported
         case .doneActions: doneActions.phase != .unsupported
+        case .owed: owed.phase != .unsupported
         case .passwords: vaultCount != .unsupported && Self.vaultBuilt
         case .developer: developer.confirmed
         }
@@ -157,11 +162,13 @@ public struct HerSectionView: View {
         messageOpener: DeveloperMessageOpener? = nil,
         opensMemoryBatch: [String]? = nil,
         opensModels: Bool = false,
-        opensSkill: String? = nil
+        opensSkill: String? = nil,
+        opensOwed: [String]? = nil
     ) {
         let opened: [HerPage.Page] =
             if opensModels { [.model] }
             else if let opensSkill { [.skills, .skill(opensSkill)] }
+            else if let opensOwed { HerPage.owedDetailPath(opensOwed) }
             else { [] }
         _path = State(initialValue: opened)
         memoryOpening = opensMemoryBatch.map { .batch($0) }
@@ -219,6 +226,8 @@ public struct HerSectionView: View {
             HerAllowancesPage(memory: workspace.memory, waiting: workspace.doneActions)
         case .doneActions:
             DoneActionsPage(store: workspace.doneActions, files: workspace.files)
+        case .owed:
+            OwedPage(store: workspace.owed)
         case .about:
             AboutPage(server: workspace.server, status: workspace.serverStatus)
         case .developer:
@@ -287,6 +296,10 @@ public struct HerSectionView: View {
             DoneActionBatchPage(store: workspace.doneActions, runId: runId)
         case .doneActionFile(let id):
             DoneActionFilePage(store: workspace.doneActions, files: workspace.files, entryId: id)
+        case .owedThing(let id):
+            OwedThingPage(store: workspace.owed, itemId: id, messageOpener: messageOpener)
+        case .owedPast:
+            OwedPastPage(store: workspace.owed)
         case .device(let id):
             DevicePage(store: workspace.settings, deviceId: id, actions: actions, unsentMessages: unsentMessages, removedThisDevice: removedThisDevice) { path.leave(page) }
         case .serverStatus:

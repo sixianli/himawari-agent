@@ -278,6 +278,7 @@ import { ProductionModelRequestTexts } from "./production-model-request-texts.js
 import { ProductionOnlineWork } from "./production-online-work.js";
 import { onlineWorkspace } from "./production-online-workspace.js";
 import { ProductionOwed } from "./production-owed.js";
+import { ProductionOwedControl } from "./production-owed-control.js";
 import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import {
@@ -5045,6 +5046,17 @@ export async function startTenantRuntime(
         actionControl,
         skillControl: skills.control,
         skillNotices: skillNoticesReader(skills.book),
+        owedControl: new ProductionOwedControl({
+          ownerId: configuration.ownerId,
+          agentId: configuration.agentId,
+          store: requireValue(repository).owed(),
+          owed,
+          threads: requireValue(repository).threadRepository(),
+          messageOptions,
+          payloads,
+          protector: requireValue(protector),
+          clock,
+        }),
         ...(computer?.placeFile ? { computer } : {}),
         threadSignals,
         actionTryUndo,

@@ -817,6 +817,73 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(attempt.buttons["done-action-try"].exists, "the try button stays after handing it over")
     }
 
+    private func owedText(_ app: XCUIApplication, containing words: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    func testOwedThingsAreGroupedByWhatIsMissingAndReadyOnesMoveToTheTop() throws {
+        let app = DemoApp.launch("next-21-her-owed")
+        let dinner = app.buttons["owed-owed-dinner"]
+        let newsletter = app.buttons["owed-owed-newsletter"]
+        XCTAssertTrue(dinner.waitForExistence(timeout: 10), "an owed thing has no row")
+        XCTAssertTrue(newsletter.exists, "the second owed thing has no row")
+        XCTAssertLessThan(dinner.frame.minY, newsletter.frame.minY, "the thing asked for more often is not first")
+        XCTAssertTrue(owedText(app, containing: "差：打电话").exists, "the group does not say what is missing")
+        XCTAssertTrue(owedText(app, containing: "要过 2 次").exists, "the group does not count how often it was asked for")
+        XCTAssertFalse(owedText(app, containing: "能办了，等你说").exists, "a thing that still lacks its ability is shown as ready")
+        XCTAssertFalse(app.buttons["owed-owed-concert"].exists, "an out-of-date thing is still among the owed ones")
+        app.terminate()
+
+        let ready = DemoApp.launch("next-21-her-owed-ready")
+        XCTAssertTrue(owedText(ready, containing: "能办了，等你说").waitForExistence(timeout: 10), "a thing that became possible is not at the top")
+        XCTAssertLessThan(ready.buttons["owed-owed-dinner"].frame.minY, ready.buttons["owed-owed-newsletter"].frame.minY)
+        XCTAssertFalse(owedText(ready, containing: "差：打电话").exists, "a thing that became possible still says what it lacked")
+        ready.buttons["owed-past"].tap()
+        let concert = ready.buttons["owed-owed-concert"]
+        XCTAssertTrue(concert.waitForExistence(timeout: 5), "an out-of-date thing is not kept in the past list")
+        XCTAssertTrue(concert.label.contains("演唱会已经过了"), "an out-of-date thing does not say why it was put away: \(concert.label)")
+    }
+
+    func testDroppingAnOwedThingKeepsItWhereItCanBePutBack() throws {
+        let app = DemoApp.launch("next-21-her-owed-thing")
+        XCTAssertTrue(app.staticTexts["那家店只接电话，帮我订位"].waitForExistence(timeout: 10), "the page does not name the thing")
+        XCTAssertTrue(owedText(app, containing: "“那家店订上了吗”").exists, "the page does not quote every time it was asked for")
+        let drop = app.buttons["owed-drop"]
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(drop, in: app), "an owed thing can't be dropped")
+        XCTAssertFalse(app.buttons["owed-put-back"].exists, "a thing still owed offers to be put back")
+        drop.tap()
+        let back = app.buttons["owed-put-back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "a dropped thing can't be put back")
+        XCTAssertFalse(app.buttons["owed-drop"].exists, "a dropped thing can be dropped again")
+        back.tap()
+        XCTAssertTrue(app.buttons["owed-drop"].waitForExistence(timeout: 5), "putting it back did not make it owed again")
+    }
+
+    func testAReadyThingOffersItsChoiceAndAMissingOneDoesNot() throws {
+        let missing = DemoApp.launch("next-21-her-owed-thing")
+        XCTAssertTrue(missing.staticTexts["那家店只接电话，帮我订位"].waitForExistence(timeout: 10))
+        XCTAssertFalse(missing.buttons["owed-accept"].exists, "a thing that still lacks its ability offers to be done")
+        missing.terminate()
+
+        let app = DemoApp.launch("next-21-her-owed-thing-ready")
+        XCTAssertTrue(app.staticTexts["那家店只接电话，帮我订位"].waitForExistence(timeout: 10))
+        let accept = app.buttons["owed-accept"]
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(accept, in: app), "a thing that became possible has no choice to do it")
+        XCTAssertEqual(accept.label, "打电话订位")
+        accept.tap()
+        XCTAssertTrue(owedText(app, containing: "在办").waitForExistence(timeout: 5), "choosing it did not mark it in progress")
+        XCTAssertFalse(app.buttons["owed-accept"].exists, "the choice stays after it was made")
+    }
+
+    func testSomeoneWhoWasNeverOwedAnythingSeesNoEntry() throws {
+        let never = DemoApp.launch("next-21-her-nothing-owed")
+        XCTAssertTrue(never.buttons["做过的事"].firstMatch.waitForExistence(timeout: 10) || owedText(never, containing: "做过的事").exists, "the Himawari page did not show")
+        XCTAssertFalse(owedText(never, containing: "欠着的事").exists, "the entry shows although nothing was ever owed")
+        never.terminate()
+        let some = DemoApp.launch("next-3-her")
+        XCTAssertTrue(owedText(some, containing: "欠着的事").waitForExistence(timeout: 10), "the entry is missing although something is owed")
+    }
+
     private func modelRow(_ app: XCUIApplication, _ name: String) -> XCUIElement {
         app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
     }

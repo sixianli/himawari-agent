@@ -21,6 +21,7 @@ import {
   createSessionId,
   type ProductAuthorityFence,
 } from "@himawari-agent/domain";
+import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import {
   openQualifiedDatabase,
   SqliteProductStateRepository,
@@ -86,6 +87,7 @@ import {
   OwedInputError,
   ProductionOwed,
 } from "../../apps/agent-service/src/production-owed.ts";
+import { ProductionOwedControl } from "../../apps/agent-service/src/production-owed-control.ts";
 import { ProductionOwnMailbox } from "../../apps/agent-service/src/production-own-mailbox.ts";
 import { ProductionOwnerLetters } from "../../apps/agent-service/src/production-owner-letters.ts";
 import { ProductionProposals } from "../../apps/agent-service/src/production-proposals.ts";
@@ -349,6 +351,17 @@ describe("outside events in the main conversation", () => {
       clock: { now },
       mainThread: { read: async () => mainThread.ensure() },
       owed: () => owed,
+    });
+    const owedControl = new ProductionOwedControl({
+      ownerId: OWNER_ID,
+      agentId: AGENT_ID,
+      store: repository.owed(),
+      owed,
+      threads,
+      messageOptions,
+      payloads,
+      protector,
+      clock: { now },
     });
     const tellOwner = new ProductionTellOwner({
       ownerId: OWNER_ID,
@@ -739,6 +752,7 @@ describe("outside events in the main conversation", () => {
       file,
       reviews,
       owed,
+      owedControl,
       abilities,
       apps,
       messageOptions,
@@ -2813,6 +2827,157 @@ describe("outside events in the main conversation", () => {
     await expect(
       offerOwed(f, "run:owner-flights", [{ label: "查票", owed: { item, because: "app:notion" } }]),
     ).rejects.toMatchObject({ code: "OWED_NOT_WAITING" });
+  });
+
+  const owedEnvelope = {
+    schemaVersion: "gateway.v2",
+    correlationId: "correlation-owed",
+    causationId: null,
+    dataClassification: "private",
+    risk: "low",
+    authorizationRef: null,
+    authority: { deploymentId: DEPLOYMENT_ID, authorityEpoch: 1, fencingToken: 1 },
+    scope: { ownerId: OWNER_ID, agentId: AGENT_ID },
+    actor: { actorType: "owner", actorId: OWNER_ID },
+  } as const;
+  const owedPage = async (f: Awaited<ReturnType<typeof fixture>>) => {
+    const snapshot = gatewayV2MessageSchema.parse(
+      await f.owedControl.query({
+        ...owedEnvelope,
+        kind: "query",
+        type: "owed.read",
+        messageId: "message-owed-read",
+        payload: {},
+      } as never),
+    );
+    if (snapshot.type !== "owed.snapshot") throw new Error("unexpected snapshot");
+    return snapshot.payload.items;
+  };
+  const owedTap = (
+    f: Awaited<ReturnType<typeof fixture>>,
+    itemId: string,
+    action: "drop" | "restore",
+    idempotencyKey = `tap-${action}`,
+    ownerId: string = OWNER_ID,
+  ) =>
+    f.owedControl.execute({
+      ...owedEnvelope,
+      scope: { ownerId, agentId: AGENT_ID },
+      kind: "command",
+      type: "owed.change",
+      messageId: "message-owed-change",
+      idempotencyKey,
+      payload: { itemId, action },
+    } as never);
+  const noticesFor = async (f: Awaited<ReturnType<typeof fixture>>, runId: string) =>
+    (
+      await f.owedControl.notices({
+        ownerId: OWNER_ID,
+        agentId: AGENT_ID,
+        messages: [{ id: "message-answer", role: "agent", runId }] as never,
+      })
+    ).get("message-answer");
+
+  it("[ADR-0377] the page lists each owed thing with the owner's own messages and the open question, and answering there starts it", async () => {
+    const f = await fixture();
+    expect(await owedPage(f)).toEqual([]);
+    const { item, said } = await calendarOwed(f);
+    f.clock.value = "2026-11-25T01:00:00.000Z";
+    const again = await ownerSays(f, "again", "会议记录整理进 Notion 了吗");
+    await f.owed.run(
+      owedCall("record", "call-again", {
+        what: "把会议记录整理进 Notion",
+        missing: "连上 Notion",
+        progress: "会议记录已经整理好，在 meeting.md",
+        owner_messages: [again],
+        item,
+      }),
+    );
+    const main = await f.mainThread.ensure();
+    expect(await owedPage(f)).toMatchObject([
+      {
+        itemId: item,
+        status: "owed",
+        what: "把会议记录整理进 Notion",
+        missing: "连上 Notion",
+        progress: "会议记录已经整理好，在 meeting.md",
+        note: null,
+        requests: [
+          { messageId: said, threadId: main, text: "把会议记录整理进我的 Notion", tapped: false },
+          { messageId: again, threadId: main, text: "会议记录整理进 Notion 了吗" },
+        ],
+        question: null,
+      },
+    ]);
+    connectNotion(f, ["create-pages"]);
+    await f.owed.tick();
+    const woken = await wokenRun(f);
+    const { setId } = await offerOwed(f, woken.runId, [
+      { label: "整理进 Notion", owed: { item, because: "app:notion" } },
+    ]);
+    expect((await owedPage(f))[0]).toMatchObject({ status: "asked", question: null });
+    const { messageId } = await tell(f, woken.runId, "Notion 连上了，还要整理吗");
+    await f.finish(woken.runId, "问了用户");
+    await woken.handled;
+    expect((await owedPage(f))[0]).toMatchObject({
+      status: "asked",
+      question: { threadId: main, messageId, optionId: "o1", options: { setId } },
+    });
+    await owedTap(f, item, "drop");
+    expect((await owedPage(f))[0]).toMatchObject({ status: "dropped", question: null });
+    await owedTap(f, item, "restore");
+    expect((await owedPage(f))[0]).toMatchObject({
+      status: "asked",
+      question: { messageId, optionId: "o1" },
+    });
+    await chooseOption(f, messageId, setId, "o1");
+    expect((await owedPage(f))[0]).toMatchObject({ status: "doing", question: null });
+    const [{ id: tap } = { id: "" }] = f.query<{ id: string }>(
+      "SELECT id FROM thread_messages WHERE id LIKE 'message:option:%'",
+    );
+    await f.owed.run(
+      owedCall("record", "call-tapped", {
+        what: "把整理好的记录发到 Slack",
+        missing: "连上 Slack",
+        progress: "记录已经在 Notion 里",
+        owner_messages: [tap],
+      }),
+    );
+    expect(
+      (await owedPage(f)).find(({ missing }) => missing === "连上 Slack")?.requests,
+    ).toMatchObject([{ messageId: tap, text: "整理进 Notion", tapped: true }]);
+  });
+
+  it("REVERSE: [ADR-0377] a thing dropped on the page leaves her sight and the line under the answer until it is put back, and only the owner can change it", async () => {
+    const f = await fixture();
+    const { item } = await calendarOwed(f);
+    const main = await f.mainThread.ensure();
+    expect(await noticesFor(f, "run:owner-said")).toEqual([
+      { itemId: item, missing: "连上 Notion" },
+    ]);
+    expect(await noticesFor(f, "run:another")).toBeUndefined();
+    await expect(owedTap(f, item, "drop", "tap-stranger", "owner-stranger")).rejects.toThrow(
+      "OWED_OWNER_REQUIRED",
+    );
+    await expect(owedTap(f, "o-0000000000", "drop")).rejects.toThrow("OWED_ITEM_NOT_FOUND");
+    await owedTap(f, item, "drop");
+    await owedTap(f, item, "drop");
+    expect(f.query("SELECT status FROM owed_changes ORDER BY revision")).toEqual([
+      { status: "owed" },
+      { status: "dropped" },
+    ]);
+    expect(await f.owed.board(main)).not.toContain(item);
+    expect(await noticesFor(f, "run:owner-said")).toBeUndefined();
+    connectNotion(f, ["create-pages"]);
+    expect(await f.owed.tick()).toBe(0);
+    await owedTap(f, item, "restore");
+    expect(await f.owed.board(main)).toContain(item);
+    expect(await noticesFor(f, "run:owner-said")).toHaveLength(1);
+    expect(await f.owed.tick()).toBe(1);
+    await f.owed.run(owedCall("update", "call-finish", { item, status: "done" }));
+    await expect(owedTap(f, item, "restore", "tap-late")).rejects.toThrow(
+      "OWED_ITEM_NOT_CHANGEABLE",
+    );
   });
 
   it("REVERSE: [ADR-0377] an app that drops and reconnects, or a tool whose description changes, is not a new ability", async () => {

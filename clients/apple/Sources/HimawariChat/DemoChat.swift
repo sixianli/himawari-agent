@@ -664,6 +664,17 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static func owed() -> DemoChatState {
+        let start = todayAt(14, 48)
+        var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))
+        reply["owedNotices"] = [["itemId": "owed-dinner", "missing": "打电话"]]
+        return osaka(
+            messages: [message("m1", 1, role: "owner", at: start), reply],
+            runs: [.done("run:0a", for: "m1")],
+            texts: ["text:m1": "那家店只接电话，帮我订位。", "text:m2": "我还打不了电话，先欠着。"]
+        )
+    }
+
     public static func memoryNoticed() -> DemoChatState {
         let start = todayAt(14, 48)
         var reply = message("m2", 2, role: "agent", runId: "run:0a", at: start.addingTimeInterval(13))

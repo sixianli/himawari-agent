@@ -26,6 +26,8 @@ struct MacSidebarIcon: View {
             Image(systemName: "checkmark.shield")
         case .her(.doneActions):
             Image(systemName: "clock.arrow.circlepath")
+        case .her(.owed):
+            Icon(.receipt, size: DesignTokens.Mac.settingsIcon)
         case .her(.developer):
             Image(systemName: "hammer")
         case .her(.about):

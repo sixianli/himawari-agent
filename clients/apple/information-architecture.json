@@ -63,6 +63,10 @@
     {
       "id": "G16",
       "text": "把信转给 Himawari，看它的邮箱收到了什么，不想让它收信时停掉"
+    },
+    {
+      "id": "G17",
+      "text": "看 Himawari 还欠着我哪些事、差什么本事，不要的划掉"
     }
   ],
   "groups": [
@@ -128,6 +132,15 @@
       "goal": "G14",
       "why": "做过的事和“任务”一样是 Himawari 替我办的事的记录，紧挨着“任务”放在第一组（Andy 2026-12-12 同意原型）；Gmail 的“撤消发送”同样是发出前等几秒、等的时候能撤回，等待秒数在设置里调",
       "benchmark": ["https://support.google.com/mail/answer/2819488"]
+    },
+    {
+      "id": "owed",
+      "group": "own",
+      "goal": "G17",
+      "why": "欠着的事和“做过的事”是同一件事的两面：一个是替我办成的，一个是还差本事没办成的，所以紧挨着放在它下面；页里按差什么分组、要过次数多的排前面，和 Intercom 把没解决的对话按影响大小排先后一样；从没欠过就不显示这一行（Andy 2026-12-22 在决策卡上同意 ADR 0377 的原型）",
+      "benchmark": [
+        "https://www.intercom.com/help/en/articles/11394959-use-ai-powered-content-recommendations-to-improve-fin"
+      ]
     },
     {
       "id": "timers",

@@ -82,6 +82,9 @@ public struct HerPage: View {
         case doneAction(String)
         case doneActionBatch(String)
         case doneActionFile(String)
+        case owed
+        case owedThing(String)
+        case owedPast
         case about
         case changelog
         case name
@@ -159,6 +162,9 @@ public struct HerPage: View {
             case .doneAction: "done-action"
             case .doneActionBatch: "done-action-batch"
             case .doneActionFile: "done-action-file"
+            case .owed: "owed"
+            case .owedThing: "owed-thing"
+            case .owedPast: "owed-past"
             case .about: "about"
             case .changelog: "changelog"
             case .name: "name"
@@ -194,6 +200,7 @@ public struct HerPage: View {
     @State private var timers: TimersStore
     @State private var mailbox: MailboxStore
     @State private var doneActions: DoneActionsStore
+    @State private var owed: OwedStore
     @State private var personal: PersonalStore
     @State private var files: OwnerFilesStore
     @State private var connections: ConnectionsStore
@@ -257,6 +264,7 @@ public struct HerPage: View {
         _timers = State(initialValue: TimersStore(gateway: gateway))
         _mailbox = State(initialValue: MailboxStore(gateway: gateway))
         _doneActions = State(initialValue: DoneActionsStore(gateway: gateway))
+        _owed = State(initialValue: OwedStore(gateway: gateway))
         _personal = State(initialValue: PersonalStore(gateway: gateway, loadModels: { try? await api.configuration().chatModels }, refreshModels: { try? await api.models() }, recheckModel: { try? await api.recheckModel($0) }, loadModelJobs: { try? await api.modelJobs() }))
         _files = State(initialValue: OwnerFilesStore(gateway: gateway, api: api))
         _connections = State(initialValue: ConnectionsStore(gateway: gateway))
@@ -308,13 +316,14 @@ public struct HerPage: View {
         #endif
     }
 
-    init(settings: SettingsStore, memory: MemoryStore, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, doneActions: DoneActionsStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), tasks: AnyView? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, path: [Page] = [], opening: HerOpening? = nil) {
+    init(settings: SettingsStore, memory: MemoryStore, skills: SkillsStore? = nil, quietHours: QuietHoursStore, timers: TimersStore? = nil, mailbox: MailboxStore? = nil, doneActions: DoneActionsStore? = nil, owed: OwedStore? = nil, connections: ConnectionsStore? = nil, chatApps: ChatAppsStore? = nil, agents: AgentsStore? = nil, gmail: GmailStore? = nil, personal: PersonalStore? = nil, files: OwnerFilesStore? = nil, gateway: ManageGateway? = nil, memoryImport: MemoryImportStore? = nil, listening: (any HerListening)? = nil, actions: DeviceActionsModel? = nil, senses: HerSenses? = nil, perceptionDeletion: AnyView? = nil, vault: AnyView? = nil, vaultItems: HerVaultCount = .items(3), tasks: AnyView? = nil, doing: HerNow = .quiet, messageOpener: DeveloperMessageOpener? = nil, path: [Page] = [], opening: HerOpening? = nil) {
         _settings = State(initialValue: settings)
         _memory = State(initialValue: memory)
         _skills = State(initialValue: skills ?? SkillsStore(shelf: nil))
         _quietHours = State(initialValue: quietHours)
         _timers = State(initialValue: timers ?? TimersStore(timers: nil))
         _doneActions = State(initialValue: doneActions ?? DoneActionsStore(snapshot: nil))
+        _owed = State(initialValue: owed ?? OwedStore(items: nil))
         let demoGateway = gateway ?? ManageGateway(transport: NoTransport())
         _mailbox = State(initialValue: mailbox ?? MailboxStore(gateway: demoGateway))
         _personal = State(initialValue: personal ?? PersonalStore(gateway: demoGateway, loadModels: { nil }))
@@ -346,6 +355,10 @@ public struct HerPage: View {
         countVault = { shown }
         server = "https://himawari.example"
         self.vault = vault.map { shown in { _, _ in shown } }
+    }
+
+    static func owedDetailPath(_ itemIds: [String]) -> [Page] {
+        itemIds.count == 1 ? [.owedThing(itemIds[0])] : []
     }
 
     public var body: some View {
@@ -446,6 +459,8 @@ public struct HerPage: View {
             return timers.nextAt().map { M.dayAndTime($0, now: Date()) }
         case .mailbox:
             return mailbox.mailbox?.paused == true ? M.mailboxPaused : nil
+        case .owed:
+            return owed.ready.isEmpty ? nil : M.owedReadyCount(owed.ready.count)
         default:
             return nil
         }
@@ -459,6 +474,7 @@ public struct HerPage: View {
         case .files: .files
         case .tasks: .tasks
         case .doneActions: .doneActions
+        case .owed: .owed
         case .timers: .timers
         case .mailbox: .mailbox
         case .personalization: .personalization
@@ -483,6 +499,7 @@ public struct HerPage: View {
         case .timers: timers.phase != .unsupported
         case .mailbox: mailbox.mailbox != nil
         case .doneActions: doneActions.phase != .unsupported
+        case .owed: owed.everOwed
         case .voice: listening != nil
         case .dataAndApps: connections.phase != .unavailable || agents.phase != .unavailable || actions != nil || senses != nil
         case .passwords: vault != nil && vaultCount != .unsupported
@@ -585,6 +602,12 @@ public struct HerPage: View {
             DoneActionBatchPage(store: doneActions, runId: runId)
         case .doneActionFile(let id):
             DoneActionFilePage(store: doneActions, files: files, entryId: id)
+        case .owed:
+            OwedPage(store: owed)
+        case .owedThing(let id):
+            OwedThingPage(store: owed, itemId: id, messageOpener: messageOpener)
+        case .owedPast:
+            OwedPastPage(store: owed)
         case .about:
             AboutPage(server: server, status: serverStatus, handover: senses?.handover)
         case .changelog:
@@ -683,6 +706,7 @@ public struct HerPage: View {
         async let timersLoaded: Void = read("timers") { await timers.load() }
         async let mailboxLoaded: Void = read("mailbox") { await mailbox.load() }
         async let doneActionsLoaded: Void = read("done-actions") { await doneActions.load() }
+        async let owedLoaded: Void = read("owed") { await owed.load() }
         async let filesLoaded: Void = read("files") { await files.loadLatest() }
         async let personalLoaded: Void = read("personal") { await personal.load() }
         async let connectionsLoaded: Void = read("connections") { await connections.load() }
@@ -690,7 +714,7 @@ public struct HerPage: View {
         async let developerLoaded: Void = read("developer") { await developer.load() }
         await actions?.refresh()
         vaultCount = await countVault()
-        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
+        _ = await (settingsLoaded, memoryLoaded, skillsLoaded, quietLoaded, timersLoaded, mailboxLoaded, doneActionsLoaded, owedLoaded, personalLoaded, filesLoaded, connectionsLoaded, agentsLoaded, developerLoaded)
     }
 
     private func read(_ name: String, _ load: @MainActor () async -> Void) async {

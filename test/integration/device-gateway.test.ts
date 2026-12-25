@@ -2,15 +2,22 @@ import {
   DEFAULT_SEARCH_ASK,
   fixedTimeZone,
   type ProductMemoryRecord,
+  type ThreadCommandService,
 } from "@himawari-agent/application";
+import { createSessionId } from "@himawari-agent/domain";
 import { HybridMemoryProvider } from "@himawari-agent/memory-engine";
 import { afterEach, describe, expect, it } from "vitest";
 import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/src/action-undo.ts";
+import { ProductionAbilities } from "../../apps/agent-service/src/production-abilities.ts";
 import {
   ownerActionHold,
   ProductionActionControl,
 } from "../../apps/agent-service/src/production-action-control.ts";
+import { InboxRunRegistry } from "../../apps/agent-service/src/production-inbox-delivery.ts";
 import { ProductionMemorySearch } from "../../apps/agent-service/src/production-memory-search.ts";
+import { ProductionMessageOptions } from "../../apps/agent-service/src/production-message-options.ts";
+import { ProductionOwed } from "../../apps/agent-service/src/production-owed.ts";
+import { ProductionOwedControl } from "../../apps/agent-service/src/production-owed-control.ts";
 import { ProductionSearchControl } from "../../apps/agent-service/src/production-search.ts";
 import { ProductionOwnerSettingsGateway } from "../../apps/agent-service/src/production-settings-gateway.ts";
 import {
@@ -18,6 +25,7 @@ import {
   SETTINGS_CHANGE_CAPABILITY_REF,
   scopedSettingsChangeRecords,
 } from "../../apps/agent-service/src/production-settings-tools.ts";
+import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.ts";
 import {
   agentId,
   authority,
@@ -28,6 +36,7 @@ import {
   ownerId,
   type PairedClient,
   pairAndConfirm,
+  protectPayload,
   removeDeviceHarnessDirectories,
   send,
   signedRequest,
@@ -894,5 +903,154 @@ describe("[ADR-0322] 手机“做过的事”经设备通道", () => {
     const client = await pairAndConfirm(h);
     const response = await read(h, client, null);
     expect(response.statusCode).not.toBe(200);
+  });
+});
+
+describe("[ADR-0377] 手机“欠着的事”经设备通道", () => {
+  const read = (h: Harness, client: PairedClient) =>
+    gateway(
+      h,
+      client,
+      gatewayBody({ gateway: "v2", type: "owed.read", command: false, payload: {} }),
+    );
+  const change = (h: Harness, client: PairedClient, itemId: string, action: "drop" | "restore") =>
+    gateway(
+      h,
+      client,
+      gatewayBody({ gateway: "v2", type: "owed.change", payload: { itemId, action } }),
+    );
+  const withOwed = async () => {
+    const mainThreadId = "thread-owed-main";
+    const wired: { owed?: ProductionOwed; commands?: ThreadCommandService } = {};
+    const h = await harness({
+      owedControl: ({ repository, clock, protector, commands }) => {
+        const shared = {
+          ownerId,
+          agentId,
+          payloads: repository.payloadStore(ownerId, agentId),
+          protector,
+          clock,
+          timeZone: fixedTimeZone("Asia/Tokyo"),
+          mainThread: { read: async () => mainThreadId },
+        };
+        const store = repository.owed();
+        const owed = new ProductionOwed({
+          ...shared,
+          store,
+          runs: new InboxRunRegistry(),
+          abilities: new ProductionAbilities({
+            ownerId,
+            agentId,
+            store,
+            sources: [
+              {
+                name: "built-in",
+                read: async () => [
+                  { key: "tool:web_search", label: "工具 web_search", definition: "v1" },
+                ],
+              },
+            ],
+            clock,
+          }),
+        });
+        Object.assign(wired, { owed, commands });
+        return new ProductionOwedControl({
+          ...shared,
+          store,
+          owed,
+          threads: repository.threadRepository(),
+          messageOptions: new ProductionMessageOptions({
+            ...shared,
+            state: repository,
+            authority: () => authorityLease,
+            registry: productionToolActionRegistry(),
+            threads: repository.threadRepository(),
+            commands,
+            owed: () => owed,
+          }),
+        });
+      },
+    });
+    const client = await pairAndConfirm(h);
+    await createThread(h, mainThreadId);
+    const threads = h.repository.threadRepository();
+    const thread = await threads.read(ownerId, agentId, mainThreadId as never);
+    const contentRef = await protectPayload(
+      h,
+      "owner-asks-to-call",
+      "帮我打电话问店里周五几点关门",
+    );
+    await wired.commands?.admitOwnerMessage({
+      ownerId,
+      agentId,
+      threadId: mainThreadId as never,
+      expectedThreadRevision: thread?.revision ?? 0,
+      sessionId: createSessionId("session-owner-asks"),
+      idempotencyKey: "owner-asks-to-call",
+      contentRef: contentRef as never,
+      sourceProofRef: "owner-proof",
+      dataClassification: "private",
+      resultRef: contentRef as never,
+    });
+    const [said] = await threads.listMessages(ownerId, agentId, mainThreadId as never, 0, 10);
+    const recorded = await wired.owed?.run({
+      runId: said?.runId,
+      toolCallId: "call-owe",
+      capabilityRef: "owner.owed.record",
+      capabilityHandleRef: null,
+      arguments: {
+        what: "问店里周五几点关门",
+        missing: "打电话",
+        progress: "查到了店里的电话",
+        owner_messages: [said?.id],
+        closest: ["tool:web_search"],
+        why_not: "只能搜网页，打不了电话",
+        still_wanted: "用户还等着用",
+      },
+    } as never);
+    const item = (recorded?.value as { recorded: string }).recorded;
+    return { h, client, item, said };
+  };
+
+  it("手机读到欠着的事和你当时的原话，点“不要了”和“放回去”只用设备密钥，不刷面容", async () => {
+    const { h, client, item, said } = await withOwed();
+    const before = await read(h, client);
+    expect(before.statusCode, before.body).toBe(200);
+    expect(before.json()).toMatchObject({
+      type: "owed.snapshot",
+      payload: {
+        items: [
+          {
+            itemId: item,
+            status: "owed",
+            what: "问店里周五几点关门",
+            missing: "打电话",
+            progress: "查到了店里的电话",
+            requests: [{ messageId: said?.id, text: "帮我打电话问店里周五几点关门" }],
+            question: null,
+          },
+        ],
+      },
+    });
+    const dropped = await change(h, client, item, "drop");
+    expect(dropped.statusCode, dropped.body).toBe(200);
+    expect((await read(h, client)).json()).toMatchObject({
+      payload: { items: [{ itemId: item, status: "dropped" }] },
+    });
+    const restored = await change(h, client, item, "restore");
+    expect(restored.statusCode, restored.body).toBe(200);
+    expect((await read(h, client)).json()).toMatchObject({
+      payload: { items: [{ itemId: item, status: "owed" }] },
+    });
+    expect(await audits(h)).toEqual([]);
+    await h.repository.close();
+  });
+
+  it("REVERSE: 没有装配“欠着的事”时读和改都不可用，不返回空清单", async () => {
+    const h = await harness();
+    const client = await pairAndConfirm(h);
+    expect((await read(h, client)).statusCode).not.toBe(200);
+    expect((await change(h, client, "o-0000000000", "drop")).statusCode).not.toBe(200);
+    await h.repository.close();
   });
 });
