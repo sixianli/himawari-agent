@@ -102,6 +102,7 @@ import type {
   ThreadPromptBundleStorePort,
   ThreadRepositoryPort,
   ThreadSearchProjectionSourcePort,
+  ToolRecoveryStorePort,
   TraceStorePort,
   TrialStorePort,
   VaultStorePort,
@@ -749,6 +750,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   missedRecords(): MissedRecordStorePort {
     return this.durable.missedRecords();
+  }
+
+  toolRecovery(): ToolRecoveryStorePort {
+    return this.durable.toolRecovery();
   }
 
   owed(): OwedStorePort {

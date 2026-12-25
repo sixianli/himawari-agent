@@ -43,6 +43,7 @@ export interface RunEndingContextOptions {
   readonly account: (runId: RunId) => Promise<Pick<RunAccount, "steps">>;
   readonly reminders: () => Promise<readonly { readonly text: string }[]>;
   readonly commands: (threadId: string) => readonly RunEndingWait[];
+  readonly recoveries: (threadId: string) => Promise<readonly RunEndingWait[]>;
 }
 
 export class ProductionRunEndingContext {
@@ -186,6 +187,7 @@ export class ProductionRunEndingContext {
       ...(await this.#options.subthreads.waitingFor(threadId)),
       ...(await this.#jobs(threadId, own)),
       ...this.#options.commands(threadId),
+      ...(await this.#options.recoveries(threadId)),
     ].map(({ kind, title }) => ({ kind, title: clipped(title) }));
   }
 

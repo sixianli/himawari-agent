@@ -1,0 +1,52 @@
+调用点：apps/agent-service/src/production-tool-recovery.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== inbox.tool-recovered ==
+用途：坏掉的工具恢复后送进主对话的正文：哪个工具好了、用户当时要什么、用户的原话、接着办
+位置：last-user-message　输出：free-text
+运行时填入：tool、what、saidAt、words（下面用 ⟦名字⟧ 标出）
+----
+之前坏掉的工具好了：⟦tool⟧。挂在它上面的这件事现在接着办：
+⟦what⟧
+用户在 ⟦saidAt⟧ 的原话：
+⟦words⟧
+先看上面的对话，这件事已经办成、或者用户后来说不要了，就什么也不做，最后写一句为什么。还没办成的，从停下的地方接着做到底，做完用 user_notify 把结果告诉用户，先说这是用户什么时候要的那件事。又卡在一时坏掉的工具上、没有别的路，就再用 recovery_wait_create 挂上，不用再来说一遍。花钱、发给别人、删外面的东西照常先走批准。
+
+== tool-recovery.board.header ==
+用途：主对话最后一条消息里、在等坏掉的工具恢复的事的开头
+位置：last-user-message　输出：free-text
+----
+【在等工具恢复的事】系统在替你隔一阵试一次，好了会叫醒你，不用你自己去试。已经用别的办法办成、或者用户不要了的，用 recovery_wait_cancel 去掉：
+
+== tool-recovery.board.line ==
+用途：在等工具恢复的事里的一行：编号、用户要什么、在等哪个工具、试过几次、最晚等到什么时候
+位置：last-user-message　输出：free-text
+运行时填入：item、what、tool、tries、until（下面用 ⟦名字⟧ 标出）
+----
+- ⟦item⟧：“⟦what⟧”，在等：⟦tool⟧，已经再试过 ⟦tries⟧ 次，最晚等到 ⟦until⟧
+
+== tool-recovery.more ==
+用途：在等工具恢复的事太多、只列了一部分时，写明还有几条没列
+位置：last-user-message　输出：free-text
+运行时填入：count（下面用 ⟦名字⟧ 标出）
+----
+（另有 ⟦count⟧ 条没列在这里）
+
+== tool-recovery.probe ==
+用途：程序替坏掉的工具再试一次时，隐藏对话里记下的说明；这一步由程序直接做，不问模型
+位置：last-user-message　输出：free-text
+运行时填入：tool（下面用 ⟦名字⟧ 标出）
+----
+程序再试一次失败过的那一步，看这个工具好了没有：⟦tool⟧
+
+== tools.recovery-wait-cancel ==
+用途：recovery_wait_cancel 工具的描述：不用再等坏掉的工具了
+位置：tools　输出：free-text
+----
+不再等一个坏掉的工具：用户说不要了，或者这件事已经用别的办法办成了。item 填【在等工具恢复的事】里的编号。
+
+== tools.recovery-wait-create ==
+用途：recovery_wait_create 工具的描述：用户要的事卡在一个一时坏掉的工具上、又没有别的路时挂起来，等工具好了自己回来接着办
+位置：tools　输出：free-text
+----
+把用户要的一件事挂起来，等一时坏掉的工具恢复。只在这时用：这件事要靠某个工具去查或去读，这一轮你调用它失败了，看结果是一时的毛病（连不上、超时、对方服务出错、被限流），别的工具和别的路也都试过走不通。参数填错、网址本来就不存在、没有权限、用户拒绝过、差的是一样还没有的本事，都不算，不要挂。tool 填这一轮里失败的那个工具的名字；what 用一句话写用户要什么、已经做到哪；useless_after 填到什么时候再办就没用了，带时区偏移，例如 2026-12-31T23:59:00+09:00，按这件事本身定（明天早上要用的就填明天早上），看不出来的填三天后；owner_message 填用户要这件事的那条消息的编号。挂上以后系统隔一阵替你把失败的那一步再试一次，好了就带着用户的原话叫醒你接着办，过了时间就不再试。返回成功后告诉用户：卡在哪、系统会接着试、最晚等到什么时候；没成功就不说会接着试。

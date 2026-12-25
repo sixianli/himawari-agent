@@ -475,9 +475,9 @@
     "reason": "每轮只附新的和变了的资料：资料怎么读的说明移进系统提示；常驻资料变空时附一次作废提示"
   },
   "chat.task-boundary": {
-    "sha256": "dec433fb6c49e1a945f65be94598f67a30039fc086dbc1eee513478037ac1930",
-    "changedIn": "ADR 0388",
-    "reason": "告诉模型哪些话是从 LINE、微信发来的：回答发回那边、转发的内容只当资料、点头只在 App"
+    "sha256": "b99907c72e94735695ebf57fff91f9b3c5b2d94972a6226725f8a44042f1691e",
+    "changedIn": "I-261225-f0qx",
+    "reason": "用户点选项的那句话要写明字是 Himawari 写的"
   },
   "chat.tool-guidelines-header": {
     "sha256": "0ef890121f71aa2b318b6292159fa3401d79e46d3c0fdd45d1ab768cd3851628",
@@ -994,6 +994,11 @@
     "changedIn": "ADR 0335 第 3 步",
     "reason": "提醒和每天的定时分跟着用户走和钉在某地两种，模型按用户原话判断填不填时区"
   },
+  "inbox.tool-recovered": {
+    "sha256": "d1981eb9c9bfd28ecfcdf93c81e31538d16348dcdaaf03ae2c562a388f929c77",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
+  },
   "inbox.unhandled-board.header": {
     "sha256": "fd584e6b6bd5956a183da5a223d212c4d0465a3819f011b916113380373b1632",
     "changedIn": "ADR 0341 决定 7",
@@ -1288,6 +1293,11 @@
     "sha256": "ec8c4c5d27063f5b40176f4f8ee36d227ffe3fffffa373a0c044a23028b55613",
     "changedIn": "自动带上原话",
     "reason": "新增：每轮自动带上的旧对话原话，第一行说明和每段的抬头"
+  },
+  "memory.conversation.tapped-option-speaker": {
+    "sha256": "a27c1f13eed2007b0b029e29e7515edd65d1972ffea753c5361c6732a8df89a9",
+    "changedIn": "I-261225-f0qx",
+    "reason": "用户点选项的那句话要写明字是 Himawari 写的"
   },
   "memory.date.ongoing": {
     "sha256": "2e254e51b948538ef3e6edf6362cafe1b73eb1b2ed73e9f6dc9ca31a4fd72ac1",
@@ -2454,6 +2464,26 @@
     "changedIn": "ADR 0341 决定 1–4、8",
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
+  "tool-recovery.board.header": {
+    "sha256": "0bb74aa637eb542bb701b8070b510fb2f7f34b079dc300cb60924f519138ffcf",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
+  },
+  "tool-recovery.board.line": {
+    "sha256": "00d9b6c147014d290bed834bd46e46f45627da6fe1a1eb3f44d1d107c08b3885",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
+  },
+  "tool-recovery.more": {
+    "sha256": "acc6ea386e5e1983687cf205ec5f9818f49dab4a7e32ec2e92562c6c0ea7b4f2",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
+  },
+  "tool-recovery.probe": {
+    "sha256": "b64758e8b968894305aab28b6a764eb7346972d3a20d4dc50400f1e238654771",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
+  },
   "tool-result.background-handoff.deadline": {
     "sha256": "6a9faf1bc71845cbd0726d9027025e4c5819b629bb6876befab761bb95268df3",
     "changedIn": "ADR 0161",
@@ -3504,6 +3534,16 @@
     "changedIn": "ADR 0285",
     "reason": "Always On 第 3 步：同一件大事的子线程用结果板共用结果，先看目录、要细节再取正文，等的结果到了或改版时叫醒"
   },
+  "tools.recovery-wait-cancel": {
+    "sha256": "1d4b0ed8eccc0bbaffd17742bad95b9c3a2ac69d89f9ab2477dd5a62c08f6a9e",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
+  },
+  "tools.recovery-wait-create": {
+    "sha256": "a81931fa7a1488fa9b256c5809d80a718eb92e449cd1059c0024351b3bfa488d",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
+  },
   "tools.reminder-cancel": {
     "sha256": "073f26c256fb8e1628b2a411c7eb3bb9f645dcab98eca53c96788963c1f9d3e4",
     "changedIn": "提示词改版 PR②",
@@ -3888,6 +3928,11 @@
     "sha256": "85115557fb73aa71300cbd0300412f2e40e5ca481a8d593042b6e3c466c9ed8b",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tools.result.recovery-wait.rejected": {
+    "sha256": "74721a60f6f063b57407563e34c79b0cbbc152f4610c9f9ada84a2019c26d8ff",
+    "changedIn": "ADR 0400",
+    "reason": "事情卡在一时坏掉的工具上时挂起来，工具好了带着用户的原话回来接着办"
   },
   "tools.result.review.rejected": {
     "sha256": "06810fc492c6a62d31de33e4971ac19fdc972f5212f9ac2631053c992bd2eabf",

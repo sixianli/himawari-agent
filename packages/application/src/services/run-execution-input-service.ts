@@ -61,6 +61,11 @@ interface FrozenRunInput {
 }
 
 export const PHONE_VOICE_SOURCE_ATTRIBUTE = 'source="phone-voice"';
+export const OPTION_CHOICE_MESSAGE_PREFIX = "message:option:";
+
+export function tappedOption(messageId: string): boolean {
+  return messageId.startsWith(OPTION_CHOICE_MESSAGE_PREFIX);
+}
 
 export const VOICE_CALL_SOURCE_ATTRIBUTE = 'source="voice-call"';
 
@@ -81,13 +86,15 @@ function enclosed(tag: string, attributes: string, text: string): string {
 
 function ownerMessageBlocks(message: OwnerMessagePart): string[] {
   const { id, text, viaPhoneVoice, chatApp, viaCall, notes, talkBefore } = message;
-  const source = viaCall
-    ? ` ${VOICE_CALL_SOURCE_ATTRIBUTE}`
-    : viaPhoneVoice
-      ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}`
-      : chatApp
-        ? ` source="chat-app" app="${chatApp}"`
-        : "";
+  const source = tappedOption(id)
+    ? ' source="tapped-option"'
+    : viaCall
+      ? ` ${VOICE_CALL_SOURCE_ATTRIBUTE}`
+      : viaPhoneVoice
+        ? ` ${PHONE_VOICE_SOURCE_ATTRIBUTE}`
+        : chatApp
+          ? ` source="chat-app" app="${chatApp}"`
+          : "";
   return [
     ...(talkBefore?.length
       ? [
@@ -398,7 +405,8 @@ export class RunExecutionInputService {
       !source.viaTalk &&
       !source.viaCall &&
       !source.chatApp &&
-      !source.retryOf
+      !source.retryOf &&
+      !tappedOption(source.sourceId)
     )
       return undefined;
     const parts: OwnerMessagePart[] = [

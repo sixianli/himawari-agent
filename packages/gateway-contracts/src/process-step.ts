@@ -485,6 +485,16 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Updating something it still owes you",
     ja: "できなかったことを更新",
   }),
+  recovery_wait_create: entry("history", "clock.wait", {
+    "zh-CN": "等工具恢复再接着办",
+    en: "Waiting for a tool to come back",
+    ja: "ツールの復旧を待つ",
+  }),
+  recovery_wait_cancel: entry("history", "clock.drop", {
+    "zh-CN": "不再等工具恢复",
+    en: "No longer waiting for a tool",
+    ja: "ツールの復旧待ちをやめる",
+  }),
   owed_review_done: entry("list-check", "note.read", {
     "zh-CN": "看完有没有漏记的欠着的事",
     en: "Finished checking for things it forgot to note",

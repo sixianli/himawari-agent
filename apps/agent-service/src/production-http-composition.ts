@@ -308,6 +308,7 @@ import {
   ProductionTimerControl,
   type TimerReminders,
 } from "./production-timer-control.js";
+import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import type { ProductionTrials } from "./production-trials.js";
 import type { ProductionUntoldResults } from "./production-untold-results.js";
 import { createProductionVoice, type ProductionVoiceOptions } from "./production-voice.js";
@@ -499,6 +500,7 @@ export interface ProductionHttpCompositionOptions {
       readonly reminders?: ProductionReminderInbox;
       readonly reviews?: ProductionReviews;
       readonly owed?: ProductionOwed;
+      readonly recovery?: ProductionToolRecovery;
       readonly trials?: Pick<ProductionTrials, "registerSource" | "attach" | "wake">;
       readonly skillTrials?: Pick<SkillTrialServices, "trials" | "reports">;
       readonly perception?: ProductionPerceptionInbox;
@@ -1397,6 +1399,12 @@ export async function createProductionHttpComposition(
     reviews.registerSource(inbox.inbox.sources);
     reviews.attach(inbox.inbox);
     reviews.start();
+  }
+  const recovery = mainThreadInbox?.recovery;
+  if (recovery) {
+    recovery.registerSource(inbox.inbox.sources);
+    recovery.attach(inbox.inbox);
+    recovery.start();
   }
   const owed = mainThreadInbox?.owed;
   if (owed) {

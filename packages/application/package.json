@@ -32,6 +32,7 @@
     "./rule-review": "./src/ports/rule-review.ts",
     "./rule-ref": "./src/rules/rule-ref.ts",
     "./proactive-sources": "./src/ports/proactive-sources.ts",
+    "./tool-recovery": "./src/ports/tool-recovery.ts",
     "./trials": "./src/ports/trials.ts"
   },
   "dependencies": {
