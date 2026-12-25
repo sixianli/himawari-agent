@@ -36,6 +36,16 @@ jobs:
       commit: ${{ steps.scope.outputs.commit }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -62,6 +72,17 @@ jobs:
       installable: ${{ steps.installable.outcome == 'success' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          ref: ${{ needs.changes.outputs.commit }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
         with:
           ref: ${{ needs.changes.outputs.commit }}
           persist-credentials: false
@@ -189,6 +210,17 @@ jobs:
       COMMIT: ${{ needs.changes.outputs.commit }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          ref: ${{ needs.changes.outputs.commit }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
         with:
           ref: ${{ needs.changes.outputs.commit }}
           persist-credentials: false
@@ -220,6 +252,15 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
         with:
           persist-credentials: false
       - name: main 上失败时找出改了苹果客户端的 PR，在 PR 上留言请它的线程认领

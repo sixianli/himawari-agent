@@ -6,10 +6,12 @@ import { describe, expect, it } from "vitest";
 import { parseDocument } from "yaml";
 import { githubExpression, repositoryRoot } from "../../scripts/ci/contracts.mjs";
 import {
+  checkoutRetryProblems,
   checkoutStallProblems,
   jobBudgetProblems,
   neverOnPullRequests,
   preMergeJobs,
+  validateCheckoutRetries,
   validateCheckoutStalls,
   validateJobBudgets,
 } from "../../scripts/ci/job-budgets.mjs";
@@ -145,6 +147,29 @@ describe("下载代码卡住时断开重试 [I-261225-utz5]", () => {
             validateCheckoutStalls({ ...workflows, [file]: changed.toString() }),
           ).toThrow("CHECKOUT_CAN_STALL");
       }
+  });
+
+  it("合并、上线、出包都要等的作业，下载代码限几分钟，没下好就自动再来一次，再不行才红", () => {
+    expect(checkoutRetryProblems(workflows)).toEqual([]);
+    const at = ["jobs", "queue", "steps"];
+    const first = parseDocument(workflows["merge-queue.yml"])
+      .toJS()
+      .jobs.queue.steps.findIndex(({ id }) => id === "checkout");
+    for (const change of [
+      (it) => it.deleteIn([...at, first + 1]),
+      (it) => it.deleteIn([...at, first, "timeout-minutes"]),
+      (it) => it.setIn([...at, first, "timeout-minutes"], 30),
+      (it) => it.setIn([...at, first + 1, "timeout-minutes"], 30),
+      (it) => it.setIn([...at, first + 1, "continue-on-error"], true),
+      (it) => it.setIn([...at, first + 1, "with", "ref"], "somewhere-else"),
+      (it) => it.setIn([...at, first + 1, "if"], githubExpression("false")),
+    ]) {
+      const changed = parseDocument(workflows["merge-queue.yml"]);
+      change(changed);
+      expect(() =>
+        validateCheckoutRetries({ ...workflows, "merge-queue.yml": changed.toString() }),
+      ).toThrow("CHECKOUT_NOT_RETRIED");
+    }
   });
 
   it("服务器答了一半就不动时，git 按这个设置自己断开", async () => {
