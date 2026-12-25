@@ -8,12 +8,40 @@ import UIKit
 @MainActor
 @Observable
 final class TimeReveal {
-    var offset: CGFloat = 0
+    var offset: CGFloat = 0 {
+        didSet {
+            #if DEBUG
+            PulledAside.shared.farthest = max(PulledAside.shared.farthest, offset)
+            #endif
+        }
+    }
 
     static func travel(labelWidth: CGFloat) -> CGFloat {
         labelWidth + DesignTokens.Chat.bubbleEdge
     }
 }
+
+#if DEBUG
+@MainActor
+@Observable
+final class PulledAside {
+    static let shared = PulledAside()
+    static let enabled = UserDefaults.standard.bool(forKey: "himawari.chat.pulled")
+    var farthest: CGFloat = 0
+}
+
+struct PulledAsideProbe: View {
+    var body: some View {
+        if PulledAside.enabled {
+            Color.clear
+                .frame(width: .zero, height: .zero)
+                .accessibilityElement()
+                .accessibilityIdentifier("chat.transcript.pulled")
+                .accessibilityValue("\(Int(PulledAside.shared.farthest))")
+        }
+    }
+}
+#endif
 
 extension EnvironmentValues {
     @Entry var timeRevealWidth: CGFloat = 0
