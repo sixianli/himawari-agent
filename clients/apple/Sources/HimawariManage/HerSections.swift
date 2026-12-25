@@ -242,7 +242,7 @@ public struct HerSectionView: View {
                 rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
-        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion:
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork:
             SkillPages(store: workspace.skills, page: page, talk: talk) { path.leave(page) }
         case .timers:
             TimersPage(store: workspace.timers)

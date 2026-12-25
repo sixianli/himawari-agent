@@ -7,12 +7,16 @@ import {
   type ModelToolLoading,
   type ModelUsageObservation,
   type ModelUsageStorePort,
+  type ToolAppendCall,
+  type ToolAppendOutcomes,
   type ToolUsageStats,
+  toolAppendOutcomes,
 } from "@himawari-agent/application/model-usage";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 type RecordInput = Parameters<ModelUsageStorePort["record"]>[0];
+type ToolAppendQuery = Parameters<NonNullable<ModelUsageStorePort["toolAppendOutcomes"]>>[0];
 
 function count(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -119,6 +123,8 @@ export class SqliteModelUsageOperations {
         return this.record(payload as RecordInput);
       case "modelUsage.toolUsageStats":
         return this.toolUsageStats(payload as { ownerId: string; agentId: string; since: string });
+      case "modelUsage.toolAppendOutcomes":
+        return this.toolAppendOutcomes(payload as ToolAppendQuery);
       case "modelUsage.toolsCalledSinceEarlierCompaction":
         return this.toolsCalledSinceEarlierCompaction(
           payload as { ownerId: string; agentId: string; threadId: string },
@@ -176,6 +182,62 @@ export class SqliteModelUsageOperations {
       ...compaction,
       toolRuns: Object.fromEntries(tools.map(({ tool, runs }) => [tool, runs])),
     };
+  }
+
+  private toolAppendOutcomes(input: ToolAppendQuery): ToolAppendOutcomes {
+    if (!validTime(input.since))
+      this.fail("PORT_INVALID_OPERATION", "Tool append window is invalid");
+    const calls = this.database
+      .prepare(
+        `SELECT u.run_id AS runId, u.input_tokens AS inputTokens,
+                u.cache_read_tokens AS cacheReadTokens, u.cache_reported AS cacheReported,
+                u.occurred_at AS occurredAt, p.parts AS parts
+           FROM (SELECT DISTINCT run_id FROM tool_call_observations
+                  WHERE owner_id = ? AND agent_id = ? AND occurred_at >= ?
+                    AND (tool = ? OR outcome = 'not_dispatched')) loading
+           JOIN model_usage_observations u
+             ON u.owner_id = ? AND u.agent_id = ? AND u.run_id = loading.run_id
+           JOIN model_request_parts p
+             ON p.owner_id = u.owner_id AND p.agent_id = u.agent_id
+            AND p.run_id = u.run_id AND p.invocation_id = u.invocation_id
+          WHERE u.purpose = 'chat' AND u.provider = ? AND u.model = ? AND p.parts IS NOT NULL
+          ORDER BY u.run_id, u.occurred_at`,
+      )
+      .all(
+        input.ownerId,
+        input.agentId,
+        input.since,
+        input.searchTool,
+        input.ownerId,
+        input.agentId,
+        input.provider,
+        input.model,
+      ) as {
+      runId: string;
+      inputTokens: number;
+      cacheReadTokens: number;
+      cacheReported: number;
+      occurredAt: string;
+      parts: string;
+    }[];
+    const runs = new Map<string, ToolAppendCall[]>();
+    for (const { runId, cacheReported, parts, ...call } of calls)
+      runs.set(runId, [
+        ...(runs.get(runId) ?? []),
+        {
+          ...call,
+          cacheReported: cacheReported === 1,
+          appendedTools: (JSON.parse(parts) as [string, string][]).filter(
+            ([section, kind]) => section !== "tools" && kind === "tool",
+          ).length,
+        },
+      ]);
+    return [...runs.values()]
+      .map(toolAppendOutcomes)
+      .reduce((total, { kept, lost }) => ({ kept: total.kept + kept, lost: total.lost + lost }), {
+        kept: 0,
+        lost: 0,
+      });
   }
 
   private toolsCalledSinceEarlierCompaction(input: {

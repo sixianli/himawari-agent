@@ -1,5 +1,5 @@
-const PASSWORD_ASCII_KEYWORDS = "PIN\\s?码|PIN\\s?碼|password|passwd|pwd";
-const PASSWORD_NON_ASCII_KEYWORDS =
+export const PASSWORD_ASCII_KEYWORDS = "PIN\\s?码|PIN\\s?碼|password|passwd|pwd";
+export const PASSWORD_NON_ASCII_KEYWORDS =
   "密码|密碼|口令|安全码|安全碼|授权码|授權碼|パスワード|暗証番号|비밀번호|암호|비번";
 export const PASSWORD_KEYWORDS = `${PASSWORD_NON_ASCII_KEYWORDS}|${PASSWORD_ASCII_KEYWORDS}`;
 export const PASSWORD_WORD_KEYWORDS = `(?:(?<![A-Za-z0-9_])(?:${PASSWORD_ASCII_KEYWORDS})|(?:${PASSWORD_NON_ASCII_KEYWORDS}))`;
@@ -28,21 +28,21 @@ const PASSWORD_LABEL_ONLY = new RegExp(
 );
 const PASSWORD_WORD_ONLY = new RegExp(`^\\s*(?:${PASSWORD_KEYWORDS})\\s*[:：]?\\s*$`, "iu");
 
-const PRINTABLE_ASCII = /^[\x21-\x7e]+$/u;
+export const PRINTABLE_ASCII = /^[\x21-\x7e]+$/u;
 const PRINTABLE_ASCII_RUN = /[\x21-\x7e]+/gu;
-const EMAIL_ADDRESS = /^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/u;
-const LETTER = /[A-Za-z]/u;
-const DIGIT = /\d/u;
-const PASSWORD_SYMBOL = /[!@#$%^&*~+=?]/u;
+export const EMAIL_ADDRESS = /^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/u;
+export const LETTER = /[A-Za-z]/u;
+export const DIGIT = /\d/u;
+export const PASSWORD_SYMBOL = /[!@#$%^&*~+=?]/u;
 const SENTENCE_MARK = /[，。？！、；：…]/u;
 const LEADING_WRAPPER = /^["'`(<]+/u;
 const TRAILING_WRAPPER = /[.,;:)"'`>]+$/u;
 const TOKEN_BREAK = /["'`()<>[\]{},;\\]+/u;
 const PLACEHOLDER_START = "[";
 const PLACEHOLDER_TAG = /^#[a-z]{8}$/u;
-const LONGEST_SECRET = 128;
+export const LONGEST_SECRET = 128;
 export const SHORTEST_SHAPED_SECRET = 6;
-const SHORTEST_ANSWER = 4;
+export const SHORTEST_ANSWER = 4;
 
 export type SplitSecretKind = "password" | "verification-code";
 

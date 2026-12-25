@@ -1,7 +1,6 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  approveThenUse,
   CALL_MS,
   call,
   computer,
@@ -108,7 +107,6 @@ async function step(request: Record<string, unknown>): Promise<Answer> {
     [],
     new TextEncoder().encode(
       JSON.stringify({
-        profile: "owner",
         timeoutMs: STEP_LIMIT_MS,
         navigationTimeoutMs: PAGE_WAIT_MS,
         actionTimeoutMs: ACTION_WAIT_MS,
@@ -213,11 +211,8 @@ describe("Himawari gets the files a page gives", () => {
       expect(Buffer.from((savedDownloads[0] as SavedDownload).bytes).equals(BIG)).toBe(true);
       expect(got.files).toEqual([{ name: "big.txt", saved: "saved big.txt" }]);
       expect(got.note).toContain("files");
-      const owned = (
-        await approveThenUse(
-          call("owner-pdf", { action: "open", browser: "owner", url: `${SITE}/bill.pdf` }),
-        )
-      ).value as { files: unknown };
+      const owned = (await use(call("owner-pdf", { action: "open", url: `${SITE}/bill.pdf` })))
+        .value as { files: unknown };
       expect(owned.files).toEqual([{ name: "bill.pdf", saved: "saved bill.pdf" }]);
     },
     CALL_MS,

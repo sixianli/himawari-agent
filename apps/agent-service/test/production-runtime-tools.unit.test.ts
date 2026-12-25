@@ -7,8 +7,8 @@ import {
   type RuntimeToolInvocation,
   ToolActionRegistry,
 } from "@himawari-agent/application";
-import { OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import { OWNER_TELL_FIRST } from "@himawari-agent/prompt-catalog";
 import { describe, expect, it, vi } from "vitest";
 import type {
   ProductionComputerToolInput,
@@ -1111,6 +1111,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "conversation_open",
     "memory_open",
     "mail_read",
+    "trial_work",
     "subthread_view",
     "result_board_read",
     "plan_item_list",
@@ -1131,6 +1132,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
       .map(({ tool }) => tool)
       .sort(),
   ).toEqual([
+    "acceptance_report",
     "app_action",
     "background_job_tell",
     "browser",
@@ -1146,6 +1148,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "missed_record",
     "online_computer",
     "owed_record",
+    "owed_review_done",
     "owed_update",
     "plan_item_create",
     "plan_item_update",
@@ -1162,6 +1165,8 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "scheduled_task_create",
     "settings_change",
     "settings_undo",
+    "skill_choice",
+    "skill_description",
     "skill_write",
     "subthread_open",
     "subthread_return",
@@ -1170,7 +1175,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(56);
+  expect(builtin).toHaveLength(61);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
@@ -1218,6 +1223,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
       "review_schedule",
       "missed_record",
       "owed_record",
+      "owed_review_done",
       "owed_update",
       ...plan,
     ]),
@@ -1254,6 +1260,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     "review_schedule",
     "missed_record",
     "owed_record",
+    "owed_review_done",
     "owed_update",
     ...plan,
   ])
@@ -1558,11 +1565,11 @@ it("[I-261223-74o2] refuses to wait for Face ID while there are untold results, 
     ...f.options,
     browser: {
       run: async (call, hooks) => {
-        await hooks.authorizeSites(["shop.example.com"], async () => ({
-          displayTitle: "登录",
-          bodyPreview: "登录",
-          origin: null,
-        }));
+        await hooks.authorizeSites(
+          ["shop.example.com"],
+          async () => ({ displayTitle: "登录", bodyPreview: "登录", origin: null }),
+          { signedIn: false, givesFile: false, parameters: {} },
+        );
         hooks.tellBeforeOwnerWait();
         waited.push(call.toolCallId);
         return { value: { filled: ["password"] } };

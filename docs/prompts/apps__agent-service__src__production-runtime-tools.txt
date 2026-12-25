@@ -115,6 +115,12 @@
 ----
 这次没有查到保险箱，原因见 error。不要猜保险箱里有什么，也不要向用户要密码原文；如实告诉用户现在查不了。
 
+== tool-results.trial-tool-failed ==
+用途：试跑和验收用的几个工具自己出错时返回给模型的说明
+位置：tool-result　输出：free-text
+----
+这次没有记下，是程序这边出错。再试一次；还不行就在交回的话里写明，不要当成已经记下。
+
 == tools.result.owed.not-offered ==
 用途：因为多了新本事被叫醒时，没先给选项就要开口，拒绝时给模型的说明
 位置：tools　输出：free-text
@@ -122,10 +128,10 @@
 没有发出：这次是因为多了新本事叫醒你的，只有要问用户某件欠着的事还要不要时才开口。先用 reply_options_create 给每件能办的事做一个选项，在选项的 owed 里写明是哪件、靠哪样本事，成功后再发这条消息；没有真能办的就不发。
 
 == tools.result.owed.rejected ==
-用途：owed_record、owed_update 被拒绝时给模型的说明
+用途：owed_record、owed_update、owed_review_done 被拒绝时给模型的说明
 位置：tools　输出：free-text
 ----
-没有记下：参数不对、编号不存在，引用的消息不是用户发的，或者缺了该写的原因、该引用的用户消息。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。
+没有记下：参数不对、编号不存在，引用的消息不是用户发的，缺了该写的原因、该引用的用户消息，或者 owed_review_done 里有这一轮没真的记下的编号、系统这一轮并没有让你回头看。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。
 
 == tools.result.review.rejected ==
 用途：review_schedule、missed_record 被拒绝时给模型的说明
