@@ -99,6 +99,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - 聊天请求和压缩摘要请求在请求层最多重试 2 次（`maxRetries: 2`，服务方要求等超过 10 秒就立刻失败），只重发字节完全相同的请求，失败的那次不进历史，不影响缓存。Pi 自己的自动重试仍然关着。
 - 出口对同一份请求的重发只遮盖一次，直接沿用上一次的请求体，保证重发的字节相同。
 - 每个被拒绝的响应写一行 `model.request_rejected` 日志（状态码、`retry-after`、服务方主机名）。
+- 服务方已经开始回答、中途断线时，这一步还没执行任何工具，所以可以重来：这一轮已经用过工具（或是暂停后接着跑）时，运行时用同样的字节把这一次调用重发一次（`packages/runtime-pi/src/dropped-model-line.ts`），断掉的半截不进历史，已经显示出来的字原地换掉，日志写 `model.stream_resent`；还没用过工具时，仍由协调者把整轮重跑一次（[ADR 0405](0405-an-unreadable-conversation-steps-back-one-round-instead-of-being-rebuilt.md) 决定 3）。两处不会叠加，再断就判失败，错误码写明是断线。
 - 后台单次调用（`pi-model-transport.ts`）仍是 `maxRetries: 0`。不在同一对话中途自动换模型或服务方，因为那会让缓存整段重算。
 
 <a id="cache"></a>
