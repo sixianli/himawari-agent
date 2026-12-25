@@ -313,6 +313,10 @@ export class ProductionProactive {
     return this.#mail.readThread(threadId, signal, account);
   }
 
+  rereadMailForInbox(sourceRef: string, signal: AbortSignal) {
+    return this.#mail.rereadForInbox(sourceRef, signal);
+  }
+
   searchMail(
     query: string,
     limit: number,

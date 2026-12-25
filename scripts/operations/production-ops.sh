@@ -1237,6 +1237,8 @@ if (typeof computers.stateDirectory === "string") {
     } catch {}
     if (log === null) continue;
     const traceFields = ["at", "event", "action", "profile", "while", "waitedMs", "ranMs", "code", "step", "ms"];
+    const moveFields = ["at", "event", "sites", "cookiesMissing", "storageMissing", "signedInAlready", "oldCopy"];
+    const moves = [];
     const traces = [];
     const problems = {};
     for (const line of log) {
@@ -1245,12 +1247,22 @@ if (typeof computers.stateDirectory === "string") {
         entry = JSON.parse(line);
       } catch {}
       if (entry && typeof entry.event === "string") {
+        if (entry.event === "browser.moved" || entry.event === "browser.move_failed")
+          moves.push(Object.fromEntries(moveFields.filter((field) => entry[field] !== undefined).map((field) => [field, entry[field]])));
         traces.push(Object.fromEntries(traceFields.filter((field) => entry[field] !== undefined).map((field) => [field, entry[field]])));
         continue;
       }
       for (const token of line.match(/net::ERR_[A-Z_]+|Timeout \d+ms exceeded|has been closed|crash(?:ed)?|SIG[A-Z]+|E[A-Z]{3,}(?=[:\s])/g) ?? [])
         problems[token] = (problems[token] ?? 0) + 1;
     }
+    const there = (name) => {
+      try {
+        return statSync(path.join(data, name)).isDirectory();
+      } catch {
+        return false;
+      }
+    };
+    console.log(`OPS_COMPUTERS_BROWSER_MOVED ${key} ${JSON.stringify({ last: moves.at(-1) ?? null, oldProfile: there("public-kept"), oldProfileKept: there("public-kept.left") })}`);
     for (const entry of traces.slice(-120)) console.log(`OPS_COMPUTERS_BROWSER_TRACE ${key} ${JSON.stringify(entry)}`);
     console.log(`OPS_COMPUTERS_BROWSER_LOG_PROBLEMS ${key} ${JSON.stringify(problems)}`);
   }
@@ -2773,6 +2785,8 @@ const materialRuns = new Set();
 const seenDigests = new Map();
 const materialKinds = new Map();
 const previousRound = new Map();
+const previousInRun = new Map();
+const appendedTools = new Map();
 let latest = null;
 for (const call of calls) {
   let parts;
@@ -2804,6 +2818,16 @@ for (const call of calls) {
     for (const digest of round) seen.add(digest);
     previousRound.set(owner, round);
   }
+  const runKey = `${call.owner_id}\u0000${call.agent_id}\u0000${call.run_id}`;
+  const before = previousInRun.get(runKey);
+  const appended = parts.filter((part) => part.section !== "tools" && part.kind === "tool").length;
+  if (before !== undefined && before.model === call.model && appended > before.appended) {
+    const seconds = Math.round((Date.parse(call.occurred_at) - Date.parse(before.at)) / 1000);
+    const list = appendedTools.get(call.model) ?? [];
+    list.push([call.occurred_at, seconds, before.input, call.input_tokens, call.cache_read_tokens]);
+    appendedTools.set(call.model, list);
+  }
+  previousInRun.set(runKey, { model: call.model, at: call.occurred_at, input: call.input_tokens, appended });
   const sums = {};
   const kinds = {};
   const tools = [];
@@ -2842,6 +2866,8 @@ console.log(`OPS_TOOLCTX_ESTIMATE_PER_100_REAL ${JSON.stringify(quantiles(ratios
 console.log(`OPS_TOOLCTX_SIZE_BUCKETS ${JSON.stringify(Object.fromEntries(buckets))}`);
 console.log(`OPS_TOOLCTX_TOOL_COUNTS ${JSON.stringify(quantiles(toolCounts))}`);
 console.log(`OPS_TOOLCTX_TOOL_SETS ${JSON.stringify([...toolSets.values()])}`);
+for (const [model, list] of appendedTools)
+  console.log(`OPS_TOOLCTX_APPENDED ${JSON.stringify({ model, n: list.length, columns: ["at", "secondsAfterPrevious", "previousInput", "input", "cacheRead"], latest: list.slice(-25) })}`);
 if (latest) {
   const { tools, ...rest } = latest;
   console.log(`OPS_TOOLCTX_LATEST ${JSON.stringify(rest)}`);
@@ -3415,6 +3441,8 @@ for (const rows of grouped(reports, (row) => `${row.platform}|${row.app_build}|$
   const durations = rows.map((row) => row.duration_ms);
   console.log(`OPS_APP_REPORTS ${JSON.stringify({ platform: rows[0].platform, build: rows[0].app_build, kind: rows[0].kind, n: rows.length, p50_ms: quantile(durations, 0.5), p95_ms: quantile(durations, 0.95), first: rows[0].occurred_at, last: rows.at(-1).occurred_at })}`);
 }
+for (const row of reports.filter(({ kind }) => kind === "server_unreachable"))
+  console.log(`OPS_APP_OFFLINE ${JSON.stringify({ at: row.occurred_at, platform: row.platform, build: row.app_build, ms: row.duration_ms })}`);
 const scrollRows = all("SELECT source, screen, period_start, period_end, scroll_ms, hitch_ms, hitch_ratio_ms_per_s AS ratio, platform, app_build FROM app_scroll_hitches WHERE period_end >= ? ORDER BY period_end");
 const isLateFrame = (row) => row.source === "app" && String(row.screen).includes(":late:");
 const scrolls = scrollRows.filter((row) => !isLateFrame(row));
@@ -3669,7 +3697,7 @@ database.exec("PRAGMA busy_timeout = 10000");
 const groups = database.prepare("SELECT source_kind AS source, COALESCE(reason_code, '"'"'unknown'"'"') AS reason, summary_ref IS NOT NULL AS kept, count(*) AS n FROM inbox_events WHERE status = '"'"'failed'"'"' GROUP BY 1, 2, 3 ORDER BY 4 DESC").all();
 console.log(`OPS_INBOX_UNHANDLED ${JSON.stringify(groups)}`);
 const now = new Date().toISOString();
-const moved = database.prepare("UPDATE inbox_events SET status = '"'"'queued'"'"', failures = 0, not_before = NULL, outcome = NULL, reason_code = NULL, run_id = NULL, updated_at = ? WHERE status = '"'"'failed'"'"' AND summary_ref IS NOT NULL").run(now).changes;
+const moved = database.prepare("UPDATE inbox_events SET status = '"'"'queued'"'"', failures = 0, not_before = NULL, outcome = NULL, reason_code = NULL, run_id = NULL, updated_at = ? WHERE status = '"'"'failed'"'"' AND (summary_ref IS NOT NULL OR source_kind = '"'"'mail'"'"')").run(now).changes;
 console.log(`OPS_INBOX_REQUEUED ${moved}`);
 ' "$database" 2>&1 | cut -c1-8000
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"

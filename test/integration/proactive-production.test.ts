@@ -925,6 +925,28 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     expect(h.failures).toEqual([]);
   });
 
+  it("[I-261212-hijf] reads a mail whose stored words are gone from Gmail again, word for word as it arrived, and says so when Gmail no longer has it", async () => {
+    const h = await setup();
+    await h.ownerRules.create({
+      ...scope,
+      ruleId: "owner:smbc",
+      parameters: smbcRule,
+      source: "chat:thread-1",
+      sourceMemoryId: "memory:rule:smbc",
+      now: h.clock.now(),
+    });
+    await checkInbox(h);
+    const arrived = h.submitted[0];
+    expect(arrived?.summary).toContain("主人立过的规则命中：SMBC 的邮件一律提醒");
+    const signal = new AbortController().signal;
+    expect(await h.proactive.rereadMailForInbox(arrived?.sourceRef ?? "", signal)).toEqual({
+      kind: "found",
+      summary: arrived?.summary,
+    });
+    expect(await h.proactive.rereadMailForInbox("deleted-since", signal)).toEqual({ kind: "gone" });
+    expect(await h.proactive.rereadMailForInbox("sale", signal)).toEqual({ kind: "gone" });
+  });
+
   it("[P2-3][reverse] a mail no rule matches carries no rule line", async () => {
     const h = await setup();
     await h.ownerRules.create({

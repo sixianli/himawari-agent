@@ -12,6 +12,13 @@ extension M {
         guard let when else { return site }
         return text("\(site) · \(when)用过", ja: "\(site) · \(when)に使用", en: "\(site) · used \(when)")
     }
+    static var vaultWebsitesOnly: String {
+        text(
+            "这里只收网站密码。家里的 Wi-Fi 这类只想自己记的，放苹果“密码”App。",
+            ja: "ここに入れるのはサイトのパスワードだけです。自宅の Wi-Fi など自分用の控えは Apple の「パスワード」App に入れてください。",
+            en: "This is only for website passwords. Keep things you just want to remember, like your home Wi-Fi, in Apple's Passwords app."
+        )
+    }
     static var vaultEncryptedHere: String {
         text(
             "值在这台 iPhone 上加密后才发给服务器，存好以后任何地方都不再显示，只能换成新的。",

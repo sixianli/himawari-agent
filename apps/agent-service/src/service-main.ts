@@ -127,6 +127,7 @@ import { ActionEntryDescriber, runAskReader } from "./action-entry-details.js";
 import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { actionThingReaders } from "./action-things.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
+import { BrowserWarmth } from "./browser-warmth.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { ContextExternalContent } from "./context-external-content.js";
@@ -994,7 +995,7 @@ export async function startTenantRuntime(
   let deviceActions: ReturnType<typeof createProductionDeviceActions> | undefined;
   let deviceLateReads: ProductionDeviceLateReads | undefined;
   let vault: VaultService | undefined;
-  let warmBrowser: (() => Promise<void>) | undefined;
+  let browserWarmth: BrowserWarmth | undefined;
   let runs: ReturnType<typeof createProductionRunComposition> | undefined;
   let runDrain: ReturnType<ProductionRunDispatchLoop["stop"]> | undefined;
   let health: RuntimeHealthModel | undefined;
@@ -2845,6 +2846,16 @@ export async function startTenantRuntime(
         readLocale,
       });
       await browser?.restore().catch(() => undefined);
+      if (browser)
+        browserWarmth = new BrowserWarmth({
+          warm: () => browser.warm(),
+          onFailure: (error) =>
+            writeServiceDiagnostic(errorOutput, {
+              component: "agent-service",
+              event: "browser.warm_failed",
+              code: error instanceof BrowserToolError ? error.code : "BROWSER_UNAVAILABLE",
+            }),
+        });
       const computers = configuration.runPolicy?.userComputers;
       let online: ProductionOnlineWork | undefined;
       if (computers)
@@ -2855,9 +2866,9 @@ export async function startTenantRuntime(
             productionEgressReview(judge),
           ),
           egressReviewing.signal,
-          ...(projectGithub ? [githubAccessOf(projectGithub)] : []),
+          projectGithub ? githubAccessOf(projectGithub) : undefined,
+          () => browserWarmth?.computersConnected(),
         );
-      if (browser) warmBrowser = () => browser.warm();
       const workspaceFiles =
         computer?.placeFile && fileReadServices.fileChanges
           ? new ProductionBrowserFiles({
@@ -4480,6 +4491,14 @@ export async function startTenantRuntime(
             runId: request.runId,
             sharedHead: summary.sharedHead,
           }),
+        onModelStreamResent: (request, failure) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "model.stream_resent",
+            runId: request.runId,
+            code: failure.code,
+            message: failure.message,
+          }),
         onModelStreamFailed: (request, failure) =>
           writeServiceDiagnostic(errorOutput, {
             component: "agent-service",
@@ -5384,13 +5403,7 @@ export async function startTenantRuntime(
         modelComposition?.descriptors.embedding.dimensions ??
         embedding.dimensions,
     });
-    void warmBrowser?.().catch((error: unknown) =>
-      writeServiceDiagnostic(errorOutput, {
-        component: "agent-service",
-        event: "browser.warm_failed",
-        code: error instanceof BrowserToolError ? error.code : "BROWSER_UNAVAILABLE",
-      }),
-    );
+    browserWarmth?.serviceStarted();
     let stopping: Promise<void> | undefined;
     return Object.freeze({
       tenantId: input.tenantId,

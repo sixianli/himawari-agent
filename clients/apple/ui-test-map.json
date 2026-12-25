@@ -1139,6 +1139,12 @@
         "HimawariUITests/ChatPasswordTests/testTheNoticeAndItsButtonsFitAtTheLargestText",
         "HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway"
       ]
+    },
+    {
+      "feature": "密码页“手动加”：只收网站密码",
+      "scenes": [],
+      "checks": "“加一项”写明只收网站密码、Wi-Fi 这类放苹果“密码”App；“手动加”的表单有隐藏输入的密码框，没有第二种类型可选，也没有 API key",
+      "tests": ["HimawariUITests/EndToEndTests/testAddingByHandTakesOnlyWebsitePasswords"]
     }
   ]
 }

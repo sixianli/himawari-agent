@@ -875,6 +875,19 @@ final class EndToEndTests: XCTestCase {
         return false
     }
 
+    func testAddingByHandTakesOnlyWebsitePasswords() {
+        openPasswords()
+        let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("vaultAdd"))).firstMatch
+        XCTAssertTrue(app.waitFor(20) { reveal(add) }, "the passwords page has no way to add an item")
+        add.tap()
+        XCTAssertTrue(app.texts(containing: AppStrings.manage("vaultWebsitesOnly")).firstMatch.waitForExistence(timeout: 10), "adding does not say that only website passwords belong here")
+        XCTAssertTrue(app.navigationBars[AppStrings.manage("vaultAdd")].exists, "the form did not open")
+        XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 5), "the form has no password field")
+        XCTAssertEqual(app.segmentedControls.count, 0, "the form still offers a second kind of item")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "API key")).firstMatch.exists, "the form still offers to store an API key")
+        attachScreenshot("add by hand", app: app)
+    }
+
     func testWhatABackgroundRoundWritesStaysOutOfTheMainConversation() async throws {
         let marker = "后台记号 \(UUID().uuidString.prefix(6))"
         try await backend.startBackgroundRound(saying: marker)

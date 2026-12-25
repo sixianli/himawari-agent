@@ -321,7 +321,6 @@ struct VaultFormPage: View {
     let model: VaultModel
     let done: () -> Void
     let back: () -> Void
-    @State private var kind: VaultItemKind = .login
     @State private var name: String
     @State private var site: String
     @State private var username: String
@@ -349,13 +348,6 @@ struct VaultFormPage: View {
     var body: some View {
         SettingsPage(title: M.vaultAdd) {
             if let note { VaultNote(note) }
-            Picker("", selection: $kind) {
-                Text(M.vaultKindLogin).tag(VaultItemKind.login)
-                Text(M.vaultKindKey).tag(VaultItemKind.apiKey)
-            }
-            .outsideRowCard()
-            .pickerStyle(.segmented)
-            .labelsHidden()
             SettingsGroup(label: nil) {
                 VaultFieldRow(label: M.vaultName) { TextField("", text: $name) }
                 VaultFieldRow(label: M.vaultSite, note: siteNote, noteIsWarning: origin == nil && !site.isEmpty) {
@@ -364,18 +356,14 @@ struct VaultFormPage: View {
                         .keyboardType(.URL)
                         #endif
                 }
-                if kind == .login {
-                    VaultFieldRow(label: M.vaultUsername) {
-                        TextField("", text: $username)
-                            #if os(iOS)
-                            .textContentType(.username)
-                            #endif
-                    }
-                    VaultSecretField(label: M.vaultPassword, value: $secret)
-                    VaultSecretField(label: M.vaultTOTP, value: $totp, scannable: true)
-                } else {
-                    VaultSecretField(label: M.vaultKey, value: $secret)
+                VaultFieldRow(label: M.vaultUsername) {
+                    TextField("", text: $username)
+                        #if os(iOS)
+                        .textContentType(.username)
+                        #endif
                 }
+                VaultSecretField(label: M.vaultPassword, value: $secret)
+                VaultSecretField(label: M.vaultTOTP, value: $totp, scannable: true)
             }
             if !totpValid { VaultNote(M.vaultTOTPInvalid, tone: .danger) }
             if let failure { VaultNote(failure, tone: .danger) }
@@ -385,6 +373,7 @@ struct VaultFormPage: View {
                 .buttonSizing(.flexible)
                 .disabled(!valid || busy)
                 .outsideRowCard()
+            VaultNote(M.vaultWebsitesOnly)
             VaultNote(M.vaultEncryptedHere)
         }
     }
@@ -396,15 +385,10 @@ struct VaultFormPage: View {
 
     private func save() {
         guard let origin else { return }
-        var values: [String: String] = [:]
-        if kind == .login {
-            values["password"] = secret
-            if !username.isEmpty { values["username"] = username }
-            if !totp.isEmpty, let stored = VaultTOTP.normalized(totp) { values["totp"] = stored }
-        } else {
-            values["api_key"] = secret
-        }
-        let item = VaultItemValues(name: name, kind: kind, origins: [origin], values: values, backgroundAllowed: false)
+        var values = ["password": secret]
+        if !username.isEmpty { values["username"] = username }
+        if !totp.isEmpty, let stored = VaultTOTP.normalized(totp) { values["totp"] = stored }
+        let item = VaultItemValues(name: name, kind: .login, origins: [origin], values: values, backgroundAllowed: false)
         busy = true
         failure = nil
         Task {

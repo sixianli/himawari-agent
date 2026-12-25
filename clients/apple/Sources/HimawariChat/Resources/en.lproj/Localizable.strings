@@ -25,6 +25,8 @@
 "process.failure.PI_MODEL_RATE_LIMITED" = "the model is getting too many requests right now";
 "process.failure.PI_MODEL_AUTH_FAILED" = "the key used to reach the model stopped working";
 "process.failure.PI_MODEL_UNAVAILABLE" = "the model is having a temporary outage";
+"process.failure.PI_MODEL_STREAM_CUT" = "the connection to the model dropped halfway";
+"process.failure.PI_MODEL_UNREACHABLE" = "the model couldn't be reached";
 "process.failure.PI_MODEL_QUOTA_EXCEEDED" = "the model's usage limit is used up";
 "process.failure.PI_MODEL_KEY_REJECTED" = "the model provider doesn't accept this key";
 "process.failure.PI_MODEL_REFUSED" = "the model provider refused (often an ended plan)";
