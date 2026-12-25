@@ -35,7 +35,6 @@ const RENEWAL_INTERVAL_MS = 10_000;
 const LEASE_DURATION_MS = 30_000;
 const FINISH_ATTEMPTS = 5;
 const FINISH_RETRY_MS = 2_000;
-const RELEASE_RETRY_MS = 2_000;
 
 export interface ProductionBackgroundRunsOptions {
   readonly ownerId: RunExecutionLease["ownerId"];
@@ -44,9 +43,6 @@ export interface ProductionBackgroundRunsOptions {
   readonly resume?: (runId: RunId, taskRefs: readonly string[]) => Promise<void>;
   readonly dispatch: Pick<RunDispatchPort, "renew">;
   readonly runs: Pick<RunLifecyclePort, "finishBackgroundRun" | "listBackgroundRuns">;
-  readonly resources?: {
-    stopRun(runId: RunId, reason: "run_finished" | "run_cancelled"): Promise<{ released: boolean }>;
-  };
   readonly storeNotice: (input: {
     readonly ref: string;
     readonly text: string;
@@ -59,7 +55,6 @@ export interface ProductionBackgroundRunsOptions {
   readonly renewalIntervalMs?: number;
   readonly leaseDurationMs?: number;
   readonly finishRetryMs?: number;
-  readonly releaseRetryMs?: number;
 }
 
 export class ProductionBackgroundRuns {
@@ -117,7 +112,8 @@ export class ProductionBackgroundRuns {
         continue;
       }
       try {
-        if (await this.#recoverOne(record)) finished += 1;
+        await this.#recoverOne(record);
+        finished += 1;
       } catch (error) {
         this.#options.onFailure?.(record.runId, error);
       }
@@ -134,17 +130,11 @@ export class ProductionBackgroundRuns {
       record.holds.map(({ taskRef }) => taskRef),
     );
     await this.#options.commands.settled(record.runId);
-    await this.#release(record.runId, () => this.#options.assertActive());
     await this.#finish(record.runId, this.#resultsOf(record), undefined);
   }
 
-  async #recoverOne(record: BackgroundRunRecord): Promise<boolean> {
-    if (record.runStatus === "running" && !record.resourcesReleased) {
-      const stopped = await this.#options.resources?.stopRun(record.runId, "run_finished");
-      if (stopped && !stopped.released) return false;
-    }
+  async #recoverOne(record: BackgroundRunRecord): Promise<void> {
     await this.#finish(record.runId, this.#resultsOf(record), undefined);
-    return true;
   }
 
   #resultsOf(record: BackgroundRunRecord): readonly BackgroundCommandResult[] {
@@ -203,29 +193,13 @@ export class ProductionBackgroundRuns {
       const held = new Set(this.#options.commands.held(lease.runId).map((hold) => hold.taskRef));
       const results = settled.filter((result) => held.has(result.taskRef) || !result.delivered);
       if (renewing) await renewing;
-      const assertHeld = async () => {
-        if (renewalFailure) throw renewalFailure;
-      };
-      await assertHeld();
-      await this.#release(lease.runId, assertHeld);
+      if (renewalFailure) throw renewalFailure;
       clearInterval(interval);
       if (renewing) await renewing;
       if (renewalFailure) throw renewalFailure;
       await this.#finish(lease.runId, results, current);
     } finally {
       clearInterval(interval);
-    }
-  }
-
-  async #release(runId: RunId, assertHeld: () => Promise<void>): Promise<void> {
-    const resources = this.#options.resources;
-    if (!resources) return;
-    for (;;) {
-      if ((await resources.stopRun(runId, "run_finished")).released) return;
-      await assertHeld();
-      await new Promise((resolve) =>
-        setTimeout(resolve, this.#options.releaseRetryMs ?? RELEASE_RETRY_MS),
-      );
     }
   }
 

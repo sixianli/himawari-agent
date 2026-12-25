@@ -531,8 +531,8 @@ export async function openToolUseWorld(input: {
     );
   };
   const tools: RuntimeToolPort = {
-    listAuthorized: async (runId, refs) => {
-      descriptors = await production.listAuthorized(runId, refs);
+    listAuthorized: async (runId) => {
+      descriptors = await production.listAuthorized(runId);
       return descriptors;
     },
     preflight: async (invocation) =>
