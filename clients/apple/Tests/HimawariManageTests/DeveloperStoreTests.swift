@@ -165,6 +165,15 @@ final class DeveloperStoreTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(DeveloperVerdict.self, from: Data(json.utf8)).judgement, .unsure)
     }
 
+    func testAChartTimeIsWrittenInThePhonesTimeZone() throws {
+        let exam: Int64 = 1_797_820_740_000
+        let shanghai = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let tokyo = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        XCTAssertEqual(DeveloperFormat.stamp(exam, in: shanghai), "12-21 10:39")
+        XCTAssertEqual(DeveloperFormat.stamp(exam, in: tokyo), "12-21 11:39")
+        XCTAssertEqual(DeveloperFormat.stamp(exam), DeveloperFormat.stamp(exam, in: .current))
+    }
+
     func testTheHomeScreenLeadsWithWhatNeedsALookAndFourTilesAndACalmOneListsNothing() async throws {
         let busy = try page("home")
         let groups = DeveloperGroup.list(busy.blocks)

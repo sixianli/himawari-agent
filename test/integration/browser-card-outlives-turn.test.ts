@@ -70,8 +70,13 @@ describe("[ADR-0381] a card that waits for the owner after the turn is over", ()
     );
     expect(left.value).toMatchObject({ outcome: "left", page: PAGE });
     const handOver = await pending();
+    const refused = {
+      ok: false,
+      error: { code: "BROWSER_SIGNED_IN_SITE", detail: "shop.example" },
+    };
+    const signedInTools = browserTools({ computer: scripted({ open: refused, status: showing }) });
     await expect(
-      use(call("site", { action: "open", url: CART, browser: "owner" }), tools),
+      use(call("site", { action: "open", url: CART }), signedInTools),
     ).rejects.toBeInstanceOf(Stopped);
     const siteCard = (await pendingAll()).find(({ id }) => id !== handOver.id);
     if (!siteCard) throw new Error("the site card is missing");

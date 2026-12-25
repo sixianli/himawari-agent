@@ -315,6 +315,7 @@ async function setup(
     marks,
     ledger,
     withdraw,
+    connections,
     allowances,
     allow,
     allowDirectly,
@@ -556,6 +557,47 @@ it("[ADR-0322] the approved calls wait out one hold window together, and taking 
     ["done", null],
     ["not_done", "OWNER_WITHDREW"],
   ]);
+});
+
+it("[ADR-0313] code that runs past the tool call's own deadline ends as a timeout, with no time limit of its own", async () => {
+  const s = await setup();
+  const endless = {
+    ...s.run("call:code-endless", "for (;;) {}"),
+    executionDeadlineAt: new Date(Date.now() + 1_500).toISOString(),
+  };
+  const ended = await s.tools.execute(endless);
+  expect(ended.outcome).toBe("failed");
+  expect(ended.errorCode).toBe("APP_CODE_TIMEOUT");
+  expect(s.app.calls).toEqual([]);
+});
+
+it("[ADR-0313] a call that went out but whose result was never written down is not sent again on replay", async () => {
+  const s = await setup();
+  const apps = new ProductionAppTools({
+    connections: s.connections,
+    code: { computer: localComputer, ownerId: OWNER_ID },
+  });
+  const saved = new Map<string, unknown>();
+  let crashBeforeResult = true;
+  const hooks = {
+    authorize: async () => undefined,
+    markExternalContent: async () => undefined,
+    recall: async (key: string) => saved.get(key),
+    record: async (key: string, value: unknown) => {
+      if (crashBeforeResult && !key.endsWith(":started")) throw new Error("the service stopped");
+      saved.set(key, value);
+    },
+  };
+  const job = s.run(
+    "call:code-crash",
+    'return await apps.github.create_issue({ title: "Only once" });',
+  );
+  await expect(apps.run(job, hooks)).rejects.toThrow("the service stopped");
+  expect(s.app.calls).toEqual(["create_issue:Only once"]);
+
+  crashBeforeResult = false;
+  await expect(apps.run(job, hooks)).rejects.toMatchObject({ code: "APP_ACTION_FAILED" });
+  expect(s.app.calls).toEqual(["create_issue:Only once"]);
 });
 
 const pendingCards = async (s: Awaited<ReturnType<typeof setup>>) =>

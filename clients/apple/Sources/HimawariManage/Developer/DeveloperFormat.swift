@@ -14,15 +14,13 @@ enum DeveloperFormat {
         }
     }
 
-    private static let stampFormat: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "M-dd HH:mm"
-        return formatter
-    }()
-
-    static func stamp(_ millis: Int64) -> String {
-        stampFormat.string(from: Date(millis: millis))
+    static func stamp(_ millis: Int64, in timeZone: TimeZone = .current) -> String {
+        Date(millis: millis).formatted(
+            Date.VerbatimFormatStyle(
+                format: "\(month: .defaultDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
+                locale: Locale(identifier: "en_US_POSIX"),
+                timeZone: timeZone,
+                calendar: Calendar(identifier: .gregorian)))
     }
 }
 

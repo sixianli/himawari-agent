@@ -7,6 +7,7 @@ superseded_by: ""
 date: "2026-12-04"
 covers: "apps/agent-service/src/production-skills.ts, apps/agent-service/src/skills/**, apps/agent-service/src/production-run-policy.ts, apps/agent-service/src/production-runtime-tools.ts, apps/agent-service/src/production-tool-actions.ts, apps/agent-service/src/production-computer-tools.ts, packages/runtime-pi/src/skill-directory.ts, packages/prompt-catalog/src/chat.ts, packages/prompt-catalog/src/tools.ts, scripts/check-new-tools.mjs"
 verified_at: "8abf611c"
+implementation: in_progress
 ---
 
 # ADR 0323：技能按一类事情写，由一个定义固定的 skill 工具读
@@ -18,6 +19,7 @@ verified_at: "8abf611c"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [复用了 Pi 的哪一块](#pi)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -54,6 +56,20 @@ verified_at: "8abf611c"
 5. **技能目录按命令实际运行的地方给出。**命令在主人电脑里跑时，把服务端路径换成电脑里看到的路径（程序目录挂在 `/opt/himawari`，见前提 6，`computerRuntimePath`）；没有电脑、命令在服务器沙箱里跑时给服务端路径；本轮不能运行命令时目录为空，并附一句“脚本和模板用不了，只按做法要点做”。技能带的脚本因此和 [ADR 0313](0313-app-code-mode.md) 的 Code Mode 一样，在主人的隔离电脑里运行，不在服务进程里运行。原来运行环境说明里的“文档技能目录”一行和能力说明里“用 bash cat 读 SKILL.md”一条删掉。
 6. **新增工具的 PR 要写理由（CI 检查）。**`ci/required` 运行 `node scripts/check-new-tools.mjs`：拿 PR 基准提交和最新提交的 `apps/agent-service/src/production-tool-actions.ts`（工具登记表，每个工具都必须登记在这里）比较工具名，多出来的工具，PR 说明里必须有 `## 新增工具` 一节，用反引号点名每个新工具，有一行 `并不进现有工具的原因：……`，有一行 `容易混的工具：……` 并用反引号点名至少一个已有工具。缺任何一项就失败。读不到 GitHub 时失败。`test/tooling/new-tools.test.mjs` 用真实的提交 `9d0e2769`（加设置工具的那次）证明：说明里没有这一节时报 `NEW_TOOL_REASON_MISSING`，补上后通过；`apps/agent-service/test/tool-list-names.unit.test.ts` 保证检查读出的工具名覆盖登记表里的每一个工具。这里只检查格式（有没有这几行、点名的是不是已有工具），理由写得好不好由审 PR 的人判断。
 7. **技能要过评测才上。**每个技能都要有“该读”和“不该读”的题。题集由评测体系线程做（放在 evals 下的工具题集，用生产的系统提示和完整工具列表跑真实的 Pi 循环）；本 PR 先带文档技能的题：做 Word、PDF 时先 `read documents`；只问天气、闲聊时不调 `skill`。Himawari 自己写技能属于 PRD 里的“自己造工具”，这一版不做。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `apps/agent-service/test/production-skills.unit.test.ts`「loads the repository skills sorted by name, each named after its directory」；`apps/agent-service/test/production-model-composition.unit.test.ts`「ships every file the document skill names next to it」 | |
+| 2 | 已做 | `apps/agent-service/test/production-skills.unit.test.ts`「picks up a new skill directory without any code change」；`apps/agent-service/test/production-skills.unit.test.ts`「REVERSE: refuses a skill whose name differs from its directory, has no description or is not lowercase」 | |
+| 3 | 已做 | `apps/agent-service/test/production-model-composition.unit.test.ts`「lists every skill by name and one-line description, without any path, whether or not commands exist」 | |
+| 4 | 已做 | `apps/agent-service/test/production-runtime-tools.unit.test.ts`「offers one fixed skill tool, describes every skill and returns the full text with the directory as commands see it」；`apps/agent-service/test/production-skills.unit.test.ts`「keeps skill names, descriptions and paths out of the fixed tool definition」 | |
+| 5 | 已做 | `apps/agent-service/test/production-skills.unit.test.ts`「maps a directory under the mounted runtime to /opt/himawari」；`apps/agent-service/test/production-skills.unit.test.ts`「REVERSE: a directory outside the mounted runtime has no path in the computer」 | |
+| 6 | 已做 | `test/tooling/new-tools.test.mjs`「REVERSE: refuses the real settings change when the description has no new-tool section」；`apps/agent-service/test/tool-list-names.unit.test.ts`「finds each registered tool name in the tool list source, literally or through its template」 | |
+| 7 | 没做 | 差：题集里没有一道“该读技能”或“不该读技能”的题，文档技能现在没有评测盯着。由写技能的线程在 [ADR 0368](0368-himawari-writes-its-own-skills-and-keeps-only-the-ones-that-prove-better.md) 第 2 步补，它要出的正是这种题 | 2027-01-05 |
 
 <a id="pi"></a>
 

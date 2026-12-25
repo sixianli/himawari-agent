@@ -225,7 +225,7 @@ struct TranscriptStage: View {
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.never)
     }
 
     private struct NearTop: Equatable {
@@ -238,15 +238,16 @@ struct TranscriptStage: View {
 struct JumpToLatestSpot: View {
     let state: TranscriptState
     let edge: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if state.farFromLatest {
-            JumpToLatestButton { state.goToLatest() }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.horizontal, edge)
-                .padding(.bottom, DesignTokens.Chat.listMarkerGap)
-                .transition(reduceMotion ? .identity : .opacity)
-        }
+        JumpToLatestButton { state.goToLatest() }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, edge)
+            .padding(.bottom, DesignTokens.Chat.listMarkerGap)
+            .onAppear { MainWork.shared.note(MainWork.jumpButtonBuilt) }
+            .opacity(state.farFromLatest ? 1 : 0)
+            .disabled(!state.farFromLatest)
+            .allowsHitTesting(state.farFromLatest)
+            .accessibilityHidden(!state.farFromLatest)
     }
 }

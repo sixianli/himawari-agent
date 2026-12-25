@@ -83,7 +83,7 @@ public struct MemoryRootView: View {
             }
         }
         .navigationDestination(item: $selected) { item in
-            memoryDetail(item) { selected = nil }
+            MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { selected = nil }
         }
         .navigationDestination(item: $selectedRule) { rule in
             RuleDetailPage(
@@ -96,7 +96,7 @@ public struct MemoryRootView: View {
                 openMemory: { id in ruleMemory = store.memory(id) }
             )
             .navigationDestination(item: $ruleMemory) { item in
-                memoryDetail(item) { ruleMemory = nil }
+                MemoryItemPage(store: store, memoryId: item.memoryId, opened: item) { ruleMemory = nil }
             }
         }
         .navigationDestination(item: $editing) { item in
@@ -109,24 +109,6 @@ public struct MemoryRootView: View {
         .navigationDestination(item: $openBatch) { batchIds in
             MemoryBatchPage(store: store, batchIds: batchIds, openMemory: openMemory) { openBatch = nil }
         }
-    }
-
-    private func memoryDetail(_ item: MemoryItem, close: @escaping () -> Void) -> some View {
-        MemoryDetailPage(
-            store: store,
-            shown: item,
-            useVersion: { item, historyId in
-                Task {
-                    if await perform({ try await store.restoreVersion(item, historyId: historyId, reason: M.confirmRestoreVersion) }) { close() }
-                }
-            },
-            delete: { item in
-                Task {
-                    if await perform({ try await store.delete(item, reason: M.confirmDelete) }) { close() }
-                }
-            },
-            save: save
-        )
     }
 
     private func respond(_ rule: RuleSummary, _ action: String) {
@@ -318,6 +300,7 @@ struct RememberedList: View {
         switch provenance {
         case .inferred: M.inferred
         case .imported(let source): M.imported(source)
+        case .savedBy(let agent): M.savedByAgent(agent)
         case .toldBy(let date): M.toldBy(date.map(M.shortDate))
         }
     }

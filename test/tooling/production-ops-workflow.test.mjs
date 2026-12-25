@@ -51,6 +51,7 @@ exit "$code"
         HEALTHCHECK_URL: "https://example.invalid/ping",
         TESTFLIGHT_DAILY_TOKEN: "unused",
         HIMAWARI_PROJECTS_APP_KEY: "unused",
+        EVAL_OPENCODE_API_KEY: "exam-key",
         OPS_BUSY_ATTEMPTS: String(attempts),
         OPS_BUSY_WAIT_SECONDS: "0",
         GITHUB_STEP_SUMMARY: path.join(directory, "summary"),
@@ -93,6 +94,12 @@ describe("Production ops waits for a deploy instead of failing", () => {
 describe("every action the workflow offers can be run", () => {
   const actions = workflow.on.workflow_dispatch.inputs.action.options;
 
+  it("gives each action its own line of description, in the order of the options, so two changes do not collide on one long line", () => {
+    const text = readFileSync(path.join(workflows, "production-ops.yml"), "utf8");
+    const [, block] = text.match(/\n {8}description: >-\n((?: {10}\S.*\n)+)/u) ?? [];
+    expect(block?.match(/^ {10}[a-z0-9-]+(?= )/gmu)?.map((name) => name.trim())).toEqual(actions);
+  });
+
   it.each(actions)("%s reaches the host and the host knows it", (action) => {
     const result = runStep({ answers: [0], action });
     expect(result.stdout).not.toContain("::error::");
@@ -109,6 +116,14 @@ describe("every action the workflow offers can be run", () => {
     expect(offered.heard).toBe("model-a model-b\n");
     expect(offered.summary).toContain("OPS_MODEL_GATEWAY now");
     expect(runStep({ answers: [0], action: "gateway-models", payload: "" }).heard).toBe("\n");
+  });
+
+  it("[ADR-0392] hands the browser walk the exam key and nobody else", () => {
+    const walked = runStep({ answers: [0], action: "browser-walk" });
+    expect(walked.heard).toBe("exam-key\n");
+    expect(walked.stdout).not.toContain("exam-key");
+    expect(runStep({ answers: [0], action: "browser-errands" }).heard).toBe("");
+    expect(step.env.EVAL_OPENCODE_API_KEY).toMatch(/secrets\.EVAL_OPENCODE_API_KEY/u);
   });
 
   it("[ADR-0392] walks the browser every day without anyone starting it", () => {
