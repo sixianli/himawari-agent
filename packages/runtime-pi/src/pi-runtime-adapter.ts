@@ -53,6 +53,7 @@ import type {
   ModelInvocationUsage,
   ModelRefusalReason,
   ModelRequestTextKeeperPort,
+  ModelToolLoading,
   ModelUsageStorePort,
   OwnerTimeZoneReader,
   PayloadRef,
@@ -146,6 +147,7 @@ import {
   cacheRetentionFromReceipt,
   cacheRewriteCostMicros,
   parseCacheKeepaliveRequest,
+  RETENTION_WHEN_UNSTATED_MS,
   replayableOptions,
   sameCacheKeepaliveModel,
 } from "./cache-keepalive.js";
@@ -185,10 +187,13 @@ import {
 import { promptCatalogVersion } from "./prompt-catalog-version.js";
 import { readProviderRefusal } from "./provider-refusal.js";
 import {
+  answeredPricing,
+  observeAnsweringModel,
   observeProviderAcceptance,
   observeProviderResponses,
   type ProviderAcceptance,
   type ProviderResponse,
+  servedModelFromHeaders,
 } from "./provider-response-observation.js";
 import { fitRebuiltHistory } from "./rebuilt-history.js";
 import { observeRequestShape } from "./request-shape-observation.js";
@@ -208,8 +213,10 @@ import { ToolChangeSupport } from "./tool-change-support.js";
 import {
   isToolChange,
   requestTranscript,
+  toolLoadsIn,
   toolsDeclaredSinceCompaction,
   withoutRequestHead,
+  withoutToolsKeptThroughCompaction,
 } from "./tool-loadout.js";
 import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
@@ -227,41 +234,6 @@ import { webHistoryOf } from "./web-history.js";
 
 function showsWebPages(descriptor: RuntimeToolDescriptor): boolean {
   return "showsWebPages" in descriptor && descriptor.showsWebPages === true;
-}
-
-function previousFileConflict(
-  messages: AgentSession["agent"]["state"]["messages"],
-  runId: string,
-  target: unknown,
-): string | undefined {
-  if (typeof target !== "string") return undefined;
-  const calls = new Map<string, string>();
-  let previous: string | undefined;
-  for (const message of messages) {
-    if (message.role === "assistant") {
-      for (const part of message.content)
-        if (
-          part.type === "toolCall" &&
-          ["write", "edit"].includes(part.name) &&
-          typeof part.arguments["path"] === "string"
-        )
-          calls.set(part.id, part.arguments["path"]);
-    } else if (message.role === "toolResult" && calls.get(message.toolCallId) === target) {
-      const details = message.details as
-        | {
-            productRunId?: unknown;
-            productOutcome?: unknown;
-            errorCode?: unknown;
-          }
-        | undefined;
-      if (details?.productRunId !== runId) continue;
-      previous =
-        details.productOutcome === "failed" && details.errorCode === "FILE_VERSION_CONFLICT"
-          ? message.toolCallId
-          : undefined;
-    }
-  }
-  return previous;
 }
 
 function toolBatchRef(
@@ -330,6 +302,7 @@ export interface PiModelBinding {
     readonly pricing: ModelInvocationPricing;
     readonly estimatedCostMicros: number;
   };
+  readonly pricingOfAnswer?: (answeredBy: string) => ModelInvocationPricing | null;
   readonly resolveSecret?: () => Promise<string>;
 }
 
@@ -414,7 +387,6 @@ export interface PiAgentRuntimeAdapterDependencies {
   readonly measure?: <T>(runId: string, name: string, work: () => Promise<T>) => Promise<T>;
   readonly account?: (runId: RuntimeRequest["runId"]) => Promise<RunAccount>;
   readonly endings?: RunEndingReviewPort;
-  readonly onToolCallStarted?: (request: RuntimeRequest, toolName: string) => void;
   readonly onRunEvent?: (event: RuntimeEvent) => Promise<void>;
   readonly onAssistantText?: (
     request: RuntimeRequest,
@@ -658,18 +630,6 @@ function sameExecutionLeaseClaim(
     left.fencingToken === right.fencingToken &&
     left.consumerId === right.consumerId
   );
-}
-
-const SERVED_MODEL_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._:-]{0,94}$/i;
-
-export function servedModelFromHeaders(
-  headers: Readonly<Record<string, string>>,
-): string | undefined {
-  for (const [name, value] of Object.entries(headers)) {
-    if (name.toLowerCase() === "x-magpie-model" && SERVED_MODEL_PATTERN.test(value.trim()))
-      return value.trim();
-  }
-  return undefined;
 }
 
 function runtimeFailure(
@@ -1264,7 +1224,9 @@ function prehydrateSession(
   const sessionManager = SessionManager.inMemory(cwd, { id: piSessionId(request) });
   sessionManager.appendMessage(head);
   if (projection.nativeHistory) {
-    for (const message of nativeHistoryMessages(projection.nativeHistory.messages))
+    for (const message of withoutToolsKeptThroughCompaction(
+      nativeHistoryMessages(projection.nativeHistory.messages),
+    ))
       sessionManager.appendMessage(message);
   }
   if (projection.interruptedRunId)
@@ -1317,7 +1279,9 @@ function authorizedPaths(paths: readonly string[], field: string): string[] {
   return [...paths];
 }
 
-function safePiUsage(message: AssistantMessage): ModelInvocationUsage | undefined {
+type ReportedUsage = Omit<ModelInvocationUsage, "answeredPricing">;
+
+function safePiUsage(message: AssistantMessage): ReportedUsage | undefined {
   const usage = message.usage;
   const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
   const outputTokens = usage.output;
@@ -1346,12 +1310,14 @@ function safePiUsage(message: AssistantMessage): ModelInvocationUsage | undefine
 function estimatedCallUsage(
   transcript: TranscriptContext,
   partial: AssistantMessage | undefined,
+  pricing: ModelInvocationPricing | null,
 ): ModelInvocationUsage {
   return Object.freeze({
     inputTokens: estimateContextTokens(transcript).tokens,
     outputTokens: partial === undefined ? 0 : estimateMessageTokens(partial),
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
+    answeredPricing: pricing,
   });
 }
 
@@ -1533,7 +1499,7 @@ function relayAdmittedPiStream(
   model: Model<Api>,
   signal: AbortSignal | undefined,
   recordUsage: (
-    usage: ModelInvocationUsage,
+    usage: ReportedUsage,
     cacheReported: boolean,
     firstChunkAt: string | undefined,
   ) => Promise<void>,
@@ -1542,6 +1508,7 @@ function relayAdmittedPiStream(
   runCancelled: () => boolean,
   rejectedBeforeOutput: ProviderAcceptance["rejectedBeforeOutput"],
   brokenCalls: BrokenCalls,
+  pricingOfAnswer: () => ModelInvocationPricing | null,
 ): AssistantMessageEventStream {
   const output = createAssistantMessageEventStream();
   let accounted = false;
@@ -1549,7 +1516,7 @@ function relayAdmittedPiStream(
   let firstChunkAt: string | undefined;
   const settleEstimate = async (): Promise<boolean> => {
     try {
-      await permit.settle(estimatedCallUsage(transcript, partial));
+      await permit.settle(estimatedCallUsage(transcript, partial, pricingOfAnswer()));
       accounted = true;
       return true;
     } catch {
@@ -1617,7 +1584,7 @@ function relayAdmittedPiStream(
             );
           } else {
             try {
-              await permit.settle(usage);
+              await permit.settle({ ...usage, answeredPricing: pricingOfAnswer() });
               accounted = true;
               await recordUsage(usage, await cacheFields.reported(), firstChunkAt);
               output.push(event);
@@ -1701,6 +1668,7 @@ async function admitPiStream<R extends AdmittedRequest>(
   onResponse: ((request: R, response: ModelResponse) => void) | undefined,
   runCancelled: () => boolean,
   brokenCalls: BrokenCalls,
+  toolLoadingOf: (messages: readonly { readonly role: string }[]) => ModelToolLoading | undefined,
 ): Promise<AssistantMessageEventStream> {
   let permit: ModelInvocationPermit | undefined;
   let started = false;
@@ -1808,7 +1776,9 @@ async function admitPiStream<R extends AdmittedRequest>(
           : (response) => onResponse(request, { ...response, modelRef: descriptor.ref }),
       ),
     );
-    withoutAmbientApiKey.fetch = cacheFields.fetch;
+    const answering = observeAnsweringModel(cacheFields.fetch);
+    const pricingOfAnswer = () => answeredPricing(binding, answering.answeredBy());
+    withoutAmbientApiKey.fetch = answering.fetch;
     const secret = binding.resolveSecret ? await binding.resolveSecret() : undefined;
     await permit.assertActive();
     if (options?.signal?.aborted) {
@@ -1822,7 +1792,8 @@ async function admitPiStream<R extends AdmittedRequest>(
     started = true;
     const startedCall = permit;
     if (brokenCalls === "settle_estimate")
-      settleBroken = () => startedCall.settle(estimatedCallUsage(transcript, undefined));
+      settleBroken = () =>
+        startedCall.settle(estimatedCallUsage(transcript, undefined, pricingOfAnswer()));
     if (options?.signal?.aborted) {
       if (runCancelled())
         await permit.settle({
@@ -1830,6 +1801,7 @@ async function admitPiStream<R extends AdmittedRequest>(
           outputTokens: 0,
           cacheReadTokens: 0,
           cacheWriteTokens: 0,
+          answeredPricing: null,
         });
       else await permit.markUnknown("cancel_unresolved");
       return failedPiStream(model, "Model invocation was cancelled");
@@ -1845,7 +1817,7 @@ async function admitPiStream<R extends AdmittedRequest>(
     );
     const invocationId = admission.identity.invocationId;
     const recordUsage = async (
-      usage: ModelInvocationUsage,
+      usage: ReportedUsage,
       cacheReported: boolean,
       firstChunkAt: string | undefined,
     ): Promise<void> => {
@@ -1853,6 +1825,7 @@ async function admitPiStream<R extends AdmittedRequest>(
       const shape = requestShape.latest();
       const parts = requestShape.latestParts();
       const texts = requestShape.latestTexts();
+      const toolLoading = toolLoadingOf(transcript.messages);
       const occurredAt = new Date().toISOString();
       const tiers = cacheReported ? await cacheFields.writeTiers() : undefined;
       try {
@@ -1874,6 +1847,7 @@ async function admitPiStream<R extends AdmittedRequest>(
           occurredAt,
           ...(shape === undefined ? {} : { requestShape: shape }),
           ...(parts === undefined ? {} : { requestParts: parts }),
+          ...(toolLoading === undefined ? {} : { toolLoading }),
           ...(firstChunkAt === undefined ? {} : { firstChunkAt }),
         });
       } catch (error) {
@@ -1901,6 +1875,7 @@ async function admitPiStream<R extends AdmittedRequest>(
       runCancelled,
       acceptance.rejectedBeforeOutput,
       brokenCalls,
+      pricingOfAnswer,
     );
   } catch (error) {
     onAdmissionFailed?.(request, admissionFailure(error));
@@ -1987,17 +1962,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
   ): CacheKeepaliveSnapshot | undefined {
     const { binding } = kept;
     if (binding.descriptor === undefined) return undefined;
-    const retentionMs = cacheRetentionFromReceipt(kept.usage, this.#keptRetention.get(threadId));
-    if (retentionMs === undefined) return undefined;
-    this.#keptRetention.set(threadId, retentionMs);
+    const stated = cacheRetentionFromReceipt(kept.usage, this.#keptRetention.get(threadId));
+    if (stated !== undefined) this.#keptRetention.set(threadId, stated);
+    const retentionMs = stated ?? RETENTION_WHEN_UNSTATED_MS;
+    const keepWarm = stated !== undefined && cacheKeepaliveReplayable(binding.model, kept.options);
     const delayMs = cacheKeepaliveDelayMs(retentionMs);
     const promptTokens = kept.usage.input + kept.usage.cacheRead + kept.usage.cacheWrite;
-    if (
-      delayMs === undefined ||
-      promptTokens < 1 ||
-      !cacheKeepaliveReplayable(binding.model, kept.options)
-    )
-      return undefined;
+    if (delayMs === undefined || promptTokens < 1) return undefined;
     return {
       modelRef: binding.descriptor.ref,
       provider: binding.descriptor.provider,
@@ -2013,6 +1984,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         context: JSON.parse(JSON.stringify(kept.context)) as Context,
         options: replayableOptions(kept.options),
         redactionRuleset,
+        keepWarm,
       },
     };
   }
@@ -2082,6 +2054,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       this.#dependencies.onModelResponse,
       () => input.signal?.aborted ?? false,
       "leave_unknown",
+      () => undefined,
     );
     return stream.result();
   }
@@ -2448,11 +2421,30 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
       const purposes = new Map(
         frozenDefinitions.map((definition) => [definition.name, toolPurpose(definition)]),
       );
+      const deferredTools = frozenDescriptors
+        .filter(({ name }) => deferredNames.has(name))
+        .map((descriptor) => ({
+          name: descriptor.name,
+          weight: approximateTokens(JSON.stringify(providerTool(runToolDefinition(descriptor)))),
+        }));
+      const toolLoadingOf = (
+        messages: readonly { readonly role: string }[],
+      ): ModelToolLoading | undefined => {
+        if (!searchOffered) return undefined;
+        const appended = this.#toolChangeSupport.appendable(binding.model);
+        return {
+          opening: [...headNames],
+          deferred: deferredTools,
+          appended,
+          reloads: appended ? 0 : toolLoadsIn(messages),
+        };
+      };
       let piToolSearch: ToolDefinition | undefined;
       let offeredNames: ReadonlySet<string> = new Set();
       const calledBeforeLoading = (name: string) =>
         deferredNames.has(name) && !offeredNames.has(name);
-      const persistedHistory = (messages: AgentSession["messages"]) => withoutRequestHead(messages);
+      const persistedHistory = (messages: AgentSession["messages"]) =>
+        withoutRequestHead(messages, head);
       if (handleDescriptors.length > 0)
         this.#dependencies.onHandleTools?.(request, {
           generation: bundle?.generation ?? null,
@@ -2512,13 +2504,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           continuation?.versionIndependentIdentity !== versionIndependentIdentity)
       )
         throw new Error("RUNTIME_CONTINUATION_BINDING_CHANGED");
-      if (
-        request.knownToolResult &&
-        (!continuation ||
-          request.knownToolResult.continuationRef !== request.continuationRef ||
-          request.knownToolResult.toolCallId !== continuation.batch.waitingToolCallId)
-      )
-        throw new Error("RUNTIME_KNOWN_RESULT_BATCH_MISMATCH");
       if (continuation) {
         if (
           !Number.isSafeInteger(continuation.turnIndex) ||
@@ -3082,6 +3067,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
               },
               () => this.#runsCancelledForGood.has(request.runId),
               "settle_estimate",
+              toolLoadingOf,
             );
             if (keepWarm)
               void stream.result().then(
@@ -3372,16 +3358,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         }
 
         if (
-          event.type === "message_update" &&
-          event.assistantMessageEvent?.type === "toolcall_start"
-        ) {
-          const content = event.message.role === "assistant" ? event.message.content : [];
-          const block = content[event.assistantMessageEvent.contentIndex];
-          if (block?.type === "toolCall" && block.name.length > 0)
-            this.#dependencies.onToolCallStarted?.(request, block.name);
-        }
-
-        if (
           event.type === "message_end" &&
           event.message.role === "custom" &&
           event.message.customType === OWNER_FOLLOW_UP_MESSAGE_TYPE
@@ -3622,23 +3598,13 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           ? "PI_UNKNOWN_EVENT_TYPE"
           : "PI_RUNTIME_ERROR";
       emit(
-        unknownTool ??
-          (request.knownToolResult
-            ? {
-                type: "runtime.result_unknown",
-                runId: request.runId,
-                toolCallId: request.knownToolResult.toolCallId,
-                capabilityRef: request.knownToolResult.capabilityRef,
-                externalActionId: request.knownToolResult.jobId,
-                occurredAt: this.now(),
-              }
-            : {
-                type: "runtime.failed",
-                runId: request.runId,
-                errorCode: code,
-                causeCode: failureCause(error),
-                occurredAt: this.now(),
-              }),
+        unknownTool ?? {
+          type: "runtime.failed",
+          runId: request.runId,
+          errorCode: code,
+          causeCode: failureCause(error),
+          occurredAt: this.now(),
+        },
       );
       this.#activeSessions.delete(request.runId);
     } finally {
@@ -3866,16 +3832,7 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           isError: completed.isError,
         };
       const messages = this.#activeSessions.get(request.runId)?.messages ?? [];
-      const conflictOf =
-        descriptor.definition === "builtin-coding" && ["write", "edit"].includes(descriptor.name)
-          ? previousFileConflict(
-              messages,
-              request.runId,
-              (parameters as Record<string, unknown>)["path"],
-            )
-          : undefined;
       let invocation: RuntimeToolInvocation = {
-        ...(conflictOf ? { fileConflictOf: conflictOf } : {}),
         toolBatchRef: toolBatchRef(messages, toolCallId),
         runId: request.runId,
         context: {
@@ -3900,156 +3857,138 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         dataClassification: request.dataClassification,
       };
       let result: Awaited<ReturnType<RuntimeToolPort["execute"]>>;
-      const recovery = request.knownToolResult;
-      if (recovery?.toolCallId === toolCallId) {
-        try {
-          if (!this.#dependencies.tools.recoverResult)
-            throw new Error("RUNTIME_KNOWN_RESULT_READER_UNAVAILABLE");
-          result = await this.#dependencies.tools.recoverResult(invocation, recovery);
-        } catch {
-          result = {
-            outcome: "result_unknown",
-            dispatchState: "possibly_sent",
+      const decision =
+        descriptor.capabilityRef === RETIRED_TOOL_CAPABILITY_REF
+          ? {
+              allowed: false,
+              permissionDecisionRef: `${RETIRED_TOOL_REASON}:${toolCallId}`,
+              reasonCode: RETIRED_TOOL_REASON,
+            }
+          : await this.#dependencies.tools.preflight(invocation);
+      signal?.throwIfAborted();
+      if (!decision.allowed) {
+        return {
+          content: [{ type: "text", text: policyBlockedText(decision.reasonCode) }],
+          details: {
+            permissionDecisionRef: decision.permissionDecisionRef,
+            reasonCode: decision.reasonCode,
+            productOutcome: "failed",
+            dispatchState: "not_sent",
+            refused: true,
+          },
+          isError: true,
+        };
+      }
+      if (descriptor.definition === "tool-search") {
+        const input = parameters as { readonly query: string; readonly limit?: number };
+        const loaded = (await reconciliation.searchTools?.(toolCallId, input, signal)) ?? [];
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                loaded.length === 0
+                  ? TOOL_SEARCH_NONE.text
+                  : [
+                      TOOL_SEARCH_LOADED.text,
+                      ...loaded.map(
+                        (name) => `- ${name}: ${reconciliation.purposeOf?.(name) ?? ""}`,
+                      ),
+                    ].join("\n"),
+            },
+          ],
+          details: {
+            productOutcome: "succeeded",
+            dispatchState: "accepted",
+            productRunId: request.runId,
             resultRef: null,
-            errorCode: "RUNTIME_KNOWN_RESULT_UNAVAILABLE",
-            externalActionId: recovery.jobId,
-            modelContent: "原工具结果仍需核验，未重新执行。",
-          };
-        }
-      } else {
-        const decision =
-          descriptor.capabilityRef === RETIRED_TOOL_CAPABILITY_REF
-            ? {
-                allowed: false,
-                permissionDecisionRef: `${RETIRED_TOOL_REASON}:${toolCallId}`,
-                reasonCode: RETIRED_TOOL_REASON,
-              }
-            : await this.#dependencies.tools.preflight(invocation);
-        signal?.throwIfAborted();
-        if (!decision.allowed) {
-          return {
-            content: [{ type: "text", text: policyBlockedText(decision.reasonCode) }],
-            details: {
-              permissionDecisionRef: decision.permissionDecisionRef,
-              reasonCode: decision.reasonCode,
-              productOutcome: "failed",
-              dispatchState: "not_sent",
-              refused: true,
-            },
-            isError: true,
-          };
-        }
-        if (descriptor.definition === "tool-search") {
-          const input = parameters as { readonly query: string; readonly limit?: number };
-          const loaded = (await reconciliation.searchTools?.(toolCallId, input, signal)) ?? [];
-          return {
-            content: [
-              {
-                type: "text",
-                text:
-                  loaded.length === 0
-                    ? TOOL_SEARCH_NONE.text
-                    : [
-                        TOOL_SEARCH_LOADED.text,
-                        ...loaded.map(
-                          (name) => `- ${name}: ${reconciliation.purposeOf?.(name) ?? ""}`,
-                        ),
-                      ].join("\n"),
-              },
-            ],
-            details: {
-              productOutcome: "succeeded",
-              dispatchState: "accepted",
-              productRunId: request.runId,
-              resultRef: null,
-              errorCode: null,
-              externalActionId: null,
-              loaded: [...loaded],
-            },
-            isError: false,
-          };
-        }
-        if (descriptor.definition === "owner-tell")
-          return {
-            content: [{ type: "text", text: OWNER_TELL_DONE.text }],
-            details: {
-              productOutcome: "succeeded",
-              dispatchState: "accepted",
-              productRunId: request.runId,
-              resultRef: null,
-              errorCode: null,
-              externalActionId: null,
-            },
-            isError: false,
-          };
-        if (descriptor.definition === "tool-result-recall") {
-          const recalled = recallToolResult(
-            this.#activeSessions.get(request.runId)?.messages ?? [],
-            (parameters as Record<string, unknown>)["toolCallId"],
-            (parameters as Record<string, unknown>)["segment"],
-            reconciliation.resultCapTokens,
-          );
-          return {
-            content: recalled.content,
-            details: {
-              productOutcome: recalled.found ? "succeeded" : "failed",
-              dispatchState: "accepted",
-              productRunId: request.runId,
-              resultRef: null,
-              errorCode: recalled.found ? null : "TOOL_RESULT_RECALL_NOT_FOUND",
-              externalActionId: null,
-            },
-            isError: !recalled.found,
-          };
-        }
-        reconciliation.assertKnown(toolCallId);
-        let continuationRef: string | undefined;
-        try {
-          continuationRef = await reconciliation.checkpoint(invocation);
-          if (continuationRef && invocation.context)
-            invocation = { ...invocation, context: { ...invocation.context, continuationRef } };
-        } catch {
-          return {
-            content: [{ type: "text", text: "工具未执行：无法保存恢复记录。" }],
-            details: {
-              productOutcome: "failed",
-              dispatchState: "not_sent",
-              errorCode: "RUNTIME_TOOL_CHECKPOINT_FAILED",
-            },
-            isError: true,
-          };
-        }
-        if (continuationRef && (await reconciliation.pauseForHandover(invocation)))
-          throw new Error("RUNTIME_TOOL_SUSPENDED");
-        signal?.throwIfAborted();
-        try {
-          const tellFirst = reconciliation.mustTellFirst();
-          const { webTools } = reconciliation;
-          const webHistory = webTools
-            ? webHistoryOf(() => this.#activeSessions.get(request.runId)?.messages ?? [], webTools)
-            : undefined;
-          result = await this.#dependencies.tools.execute(
-            invocation,
-            ...(signal || tellFirst || webHistory
-              ? [
-                  {
-                    ...(signal ? { signal } : {}),
-                    ...(tellFirst ? { tellFirst } : {}),
-                    ...(webHistory ? { webHistory } : {}),
-                  },
-                ]
-              : []),
-          );
-        } catch {
-          result = {
-            outcome: "result_unknown",
-            dispatchState: "possibly_sent",
-            resultRef: null,
-            errorCode: "RUNTIME_TOOL_EXECUTION_UNRESOLVED",
+            errorCode: null,
             externalActionId: null,
-            modelContent: "Tool execution needs reconciliation before continuing.",
-          };
-        }
+            loaded: [...loaded],
+          },
+          isError: false,
+        };
+      }
+      if (descriptor.definition === "owner-tell")
+        return {
+          content: [{ type: "text", text: OWNER_TELL_DONE.text }],
+          details: {
+            productOutcome: "succeeded",
+            dispatchState: "accepted",
+            productRunId: request.runId,
+            resultRef: null,
+            errorCode: null,
+            externalActionId: null,
+          },
+          isError: false,
+        };
+      if (descriptor.definition === "tool-result-recall") {
+        const recalled = recallToolResult(
+          this.#activeSessions.get(request.runId)?.messages ?? [],
+          (parameters as Record<string, unknown>)["toolCallId"],
+          (parameters as Record<string, unknown>)["segment"],
+          reconciliation.resultCapTokens,
+        );
+        return {
+          content: recalled.content,
+          details: {
+            productOutcome: recalled.found ? "succeeded" : "failed",
+            dispatchState: "accepted",
+            productRunId: request.runId,
+            resultRef: null,
+            errorCode: recalled.found ? null : "TOOL_RESULT_RECALL_NOT_FOUND",
+            externalActionId: null,
+          },
+          isError: !recalled.found,
+        };
+      }
+      reconciliation.assertKnown(toolCallId);
+      let continuationRef: string | undefined;
+      try {
+        continuationRef = await reconciliation.checkpoint(invocation);
+        if (continuationRef && invocation.context)
+          invocation = { ...invocation, context: { ...invocation.context, continuationRef } };
+      } catch {
+        return {
+          content: [{ type: "text", text: "工具未执行：无法保存恢复记录。" }],
+          details: {
+            productOutcome: "failed",
+            dispatchState: "not_sent",
+            errorCode: "RUNTIME_TOOL_CHECKPOINT_FAILED",
+          },
+          isError: true,
+        };
+      }
+      if (continuationRef && (await reconciliation.pauseForHandover(invocation)))
+        throw new Error("RUNTIME_TOOL_SUSPENDED");
+      signal?.throwIfAborted();
+      try {
+        const tellFirst = reconciliation.mustTellFirst();
+        const { webTools } = reconciliation;
+        const webHistory = webTools
+          ? webHistoryOf(() => this.#activeSessions.get(request.runId)?.messages ?? [], webTools)
+          : undefined;
+        result = await this.#dependencies.tools.execute(
+          invocation,
+          ...(signal || tellFirst || webHistory
+            ? [
+                {
+                  ...(signal ? { signal } : {}),
+                  ...(tellFirst ? { tellFirst } : {}),
+                  ...(webHistory ? { webHistory } : {}),
+                },
+              ]
+            : []),
+        );
+      } catch {
+        result = {
+          outcome: "result_unknown",
+          dispatchState: "possibly_sent",
+          resultRef: null,
+          errorCode: "RUNTIME_TOOL_EXECUTION_UNRESOLVED",
+          externalActionId: null,
+          modelContent: "Tool execution needs reconciliation before continuing.",
+        };
       }
       if (result.outcome === "awaiting_approval") {
         try {

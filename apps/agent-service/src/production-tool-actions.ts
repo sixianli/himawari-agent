@@ -71,7 +71,15 @@ import { SKILL_CAPABILITY_REF } from "./production-skills.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
 import { TELL_OWNER_CAPABILITY_REF } from "./production-tell-owner.js";
 import { THREAD_TASK_CAPABILITY_PREFIX } from "./production-thread-tasks.js";
+import {
+  ACCEPTANCE_REPORT_CAPABILITY_REF,
+  TRIAL_WORK_CAPABILITY_REF,
+} from "./production-trial-checks.js";
 import { VAULT_LIST_CAPABILITY_REF } from "./production-vault-tools.js";
+import {
+  SKILL_CHOICE_CAPABILITY_REF,
+  SKILL_DESCRIPTION_CAPABILITY_REF,
+} from "./skill-reading-test.js";
 
 export const BUILT_IN_CAPABILITY_VERSION = "1.0.0";
 export const WEB_SEND_CAPABILITY_REF = "web.send";
@@ -89,11 +97,20 @@ function clip(value: unknown): string {
 
 const SKILL_WRITE_WORDING: Readonly<Record<string, Wording>> = {
   create: { zh: "存技能", en: "Save a skill", ja: "スキルを保存" },
+  propose: {
+    zh: "存自己总结的技能",
+    en: "Save a skill of her own",
+    ja: "自分でまとめたスキルを保存",
+  },
   change: { zh: "改技能", en: "Change a skill", ja: "スキルを変更" },
   disable: { zh: "停用技能", en: "Turn a skill off", ja: "スキルを無効化" },
   enable: { zh: "启用技能", en: "Turn a skill on", ja: "スキルを有効化" },
   restore: { zh: "换回技能的旧版本", en: "Restore a skill version", ja: "スキルの版を戻す" },
 };
+
+export function skillTrialRow(row: ToolActionRow): ToolActionRow {
+  return { ...row, undo: "not_listed" };
+}
 
 const skillWriteDetail: ToolActionRow["detail"] = (input, locale) => {
   const wording = SKILL_WRITE_WORDING[String(input["action"])] ?? {
@@ -133,6 +150,16 @@ const OWNER_WRITE_DEFAULTS = {
   authorization: "owner_scope",
   executor: "owner_scoped",
   deduplication: "run_and_tool_call",
+} as const;
+
+const TRIAL_ANSWER_DEFAULTS = {
+  ...OWNER_WRITE_DEFAULTS,
+  undo: "not_listed",
+  himawariSideOnly: true,
+  ownThreadOnly: true,
+  operation: "record",
+  targetType: "himawari-trial",
+  standingRuleChange: false,
 } as const;
 
 const GOVERNED_DEFAULTS = {
@@ -463,6 +490,49 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
     targetType: "owner-skill",
     standingRuleChange: false,
     detail: skillWriteDetail,
+  },
+  {
+    ...READ_DEFAULTS,
+    tool: "trial_work",
+    family: "builtin",
+    capabilityRef: TRIAL_WORK_CAPABILITY_REF,
+    operation: "view",
+    targetType: "himawari-trial",
+    resultOrigin: "owner_data",
+    authorization: "read",
+    executor: "owner_scoped",
+    deduplication: "run_and_tool_call",
+    detail: detail({
+      zh: "打开试跑做出来的东西",
+      en: "Open what the trial made",
+      ja: "試行の成果を開く",
+    }),
+  },
+  {
+    ...TRIAL_ANSWER_DEFAULTS,
+    tool: "acceptance_report",
+    capabilityRef: ACCEPTANCE_REPORT_CAPABILITY_REF,
+    detail: detail({ zh: "记一条验收结果", en: "Record a check result", ja: "確認の結果を記録" }),
+  },
+  {
+    ...TRIAL_ANSWER_DEFAULTS,
+    tool: "skill_choice",
+    capabilityRef: SKILL_CHOICE_CAPABILITY_REF,
+    detail: detail({
+      zh: "答会先读哪个技能",
+      en: "Say which skill to read",
+      ja: "どのスキルを読むか答える",
+    }),
+  },
+  {
+    ...TRIAL_ANSWER_DEFAULTS,
+    tool: "skill_description",
+    capabilityRef: SKILL_DESCRIPTION_CAPABILITY_REF,
+    detail: detail({
+      zh: "重写技能的简介",
+      en: "Rewrite a skill's summary",
+      ja: "スキルの紹介を書き直す",
+    }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,

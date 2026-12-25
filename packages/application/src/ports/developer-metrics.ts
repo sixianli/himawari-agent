@@ -1,5 +1,7 @@
-import type { ModelRequestPart, ModelUsagePurpose } from "./model-usage.js";
+import type { ModelRequestPart, ModelToolLoading, ModelUsagePurpose } from "./model-usage.js";
+import type { OwnerSkillSource } from "./owner-skills.js";
 import type { RunEndingGap, RunEndingKind } from "./run-endings.js";
+import type { SkillTrialState } from "./skill-trials.js";
 
 export interface ServiceReleaseStart {
   readonly ownerId: string;
@@ -180,6 +182,7 @@ export interface DeveloperAppReportFact {
   readonly kind: string;
   readonly occurredAt: string;
   readonly durationMs: number | null;
+  readonly platform: "ios" | "macos";
   readonly appVersion: string;
   readonly appBuild: string;
   readonly callStack: string | null;
@@ -193,6 +196,7 @@ export interface DeveloperAppScrollFact {
   readonly scrollMs: number | null;
   readonly hitchMs: number | null;
   readonly hitchRatioMsPerS: number;
+  readonly platform: "ios" | "macos";
   readonly appVersion: string;
   readonly appBuild: string;
 }
@@ -305,6 +309,14 @@ export interface DeveloperUsageFacts {
     readonly createdAt: string;
     readonly outcome: string | null;
   }[];
+  readonly skillTrials: readonly {
+    readonly name: string;
+    readonly source: OwnerSkillSource;
+    readonly state: SkillTrialState;
+    readonly createdAt: string;
+    readonly runId: string;
+    readonly spentMicros: number;
+  }[];
 }
 
 export interface DeveloperMachineInput {
@@ -372,6 +384,15 @@ export interface DeveloperRunCall {
   readonly cacheReadTokens: number | null;
   readonly costMicros: number | null;
   readonly parts: readonly ModelRequestPart[] | null;
+  readonly toolLoading: ModelToolLoading | null;
+}
+
+export interface DeveloperSizeSample {
+  readonly provider: string;
+  readonly model: string;
+  readonly inputTokens: number;
+  readonly definitionWeight: number;
+  readonly otherWeight: number;
 }
 
 export interface DeveloperRunTool {
@@ -406,6 +427,8 @@ export interface DeveloperRunDetail {
   readonly approvals: readonly DeveloperRunApproval[];
   readonly events: readonly DeveloperRunEvent[];
   readonly summariesFirstSeen: readonly { readonly digest: string; readonly at: string }[];
+  readonly sizeSamples: readonly DeveloperSizeSample[];
+  readonly toolRuns: Readonly<Record<string, number>>;
 }
 
 export interface RunStepDurationInput {

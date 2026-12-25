@@ -21,6 +21,7 @@ import {
   cacheKeepaliveLateAfterMs,
   type IdleCompactionInput,
   type IdleCompactionOutcome,
+  parseCacheKeepaliveRequest,
 } from "@himawari-agent/runtime-pi";
 
 type OwnerId = RuntimeRequest["ownerId"];
@@ -222,16 +223,6 @@ export class ProductionCacheKeepalive {
         reason,
       });
     await this.#options.mainModel?.consider();
-    const lateAfterMs = cacheKeepaliveLateAfterMs(state.retentionMs);
-    const now = this.#options.now();
-    if (lateAfterMs === undefined || Date.parse(now) > Date.parse(state.sentAt) + lateAfterMs) {
-      await stop("expired");
-      return;
-    }
-    if (state.spentMicros >= state.rewriteCostMicros) {
-      await stop("spent_more_than_a_rewrite");
-      return;
-    }
     await this.#options.assertActive();
     const stored = await this.#options.payloads.get(payloadRef);
     if (stored === undefined || !isModelVisible(stored.dataClassification)) {
@@ -247,15 +238,33 @@ export class ProductionCacheKeepalive {
         }),
       ),
     ) as unknown;
+    const keepWarm = parseCacheKeepaliveRequest(request).keepWarm ?? true;
+    if (keepWarm) {
+      const lateAfterMs = cacheKeepaliveLateAfterMs(state.retentionMs);
+      const now = this.#options.now();
+      if (lateAfterMs === undefined || Date.parse(now) > Date.parse(state.sentAt) + lateAfterMs) {
+        await stop("expired");
+        return;
+      }
+      if (state.spentMicros >= state.rewriteCostMicros) {
+        await stop("spent_more_than_a_rewrite");
+        return;
+      }
+    }
     const threadId = state.threadId as ThreadId;
     if (state.warmCount === 0 && !this.#turnsRunning.has(threadId)) {
       const settled = await this.#compact(
         state,
         stored.dataClassification as DataClassification,
         request,
+        keepWarm,
         () => stop("superseded"),
       );
       if (settled) return;
+    }
+    if (!keepWarm) {
+      await stop("cannot_replay");
+      return;
     }
     let outcome: CacheWarmOutcome;
     try {
@@ -296,6 +305,7 @@ export class ProductionCacheKeepalive {
     state: CacheKeepaliveState,
     dataClassification: DataClassification,
     request: unknown,
+    keepWarm: boolean,
     stopKeeping: () => Promise<boolean>,
   ): Promise<boolean> {
     const threadId = state.threadId as ThreadId;
@@ -331,7 +341,7 @@ export class ProductionCacheKeepalive {
         !abort.signal.aborted &&
         ((await this.#options.mainModel?.afterCompaction(state.modelRef)) ?? false);
       const next =
-        abort.signal.aborted || switched
+        abort.signal.aborted || switched || !keepWarm
           ? undefined
           : await cache({
               ...this.#idleRequest("cache-keepalive", state, dataClassification, request),

@@ -48,6 +48,16 @@
         "modelRef": "magpie:jev/jev-1.16",
         "minConfidence": 900,
         "timeoutMs": 8000
+      },
+      "runEnding": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 800,
+        "timeoutMs": 10000
+      },
+      "runProof": {
+        "modelRef": "magpie:jev/jev-1.16",
+        "minConfidence": 800,
+        "timeoutMs": 10000
       }
     },
     "modelRef": "deepseek-primary",
@@ -91,11 +101,11 @@
         "navigationTimeoutMs": 60000,
         "actionTimeoutMs": 5000,
         "settleMs": 500,
+        "publicKeepDays": 30,
         "slowAfterMs": 8000,
         "reopenAfterMs": 20000,
         "giveUpAfterMs": 30000,
         "handOver": {
-          "waitSeconds": 600,
           "controlSeconds": 600,
           "warnSeconds": 60
         }

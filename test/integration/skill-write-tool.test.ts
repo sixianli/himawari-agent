@@ -27,9 +27,14 @@ import {
 } from "../../apps/agent-service/src/production-runtime-tools.js";
 import { createProductionSkills } from "../../apps/agent-service/src/production-skill-composition.js";
 import { skillNoticesReader } from "../../apps/agent-service/src/production-skill-notices.ts";
+import {
+  skillTrialAnswered,
+  skillTrialAsker,
+} from "../../apps/agent-service/src/production-skill-trial-reports.js";
 import { SKILL_WRITE_CAPABILITY_REF } from "../../apps/agent-service/src/production-skill-writer.js";
 import { SKILL_CAPABILITY_REF } from "../../apps/agent-service/src/production-skills.js";
 import { productionToolActionRegistry } from "../../apps/agent-service/src/production-tool-actions.js";
+import { skillDigest, writeSkillText } from "../../apps/agent-service/src/skill-package.js";
 import { runtimeToolFixture } from "../../apps/agent-service/test/runtime-tools.fixture.js";
 import {
   AGENT_ID,
@@ -47,6 +52,7 @@ const DEADLINE = new Date(Date.parse(T1) + 600_000).toISOString();
 const scope = { ownerId: OWNER_ID, agentId: AGENT_ID };
 const CORRECTION = "报销表的日期要写成 2026/12/22 这种格式，不要写月日。";
 const REQUEST = "把做报销表的方法存成技能吧，以后每个月都照这个做。";
+const UNTRIED = "当时的收据已经不在了";
 const HIMAWARI_SAID = "好的，我以后直接发给财务。";
 
 const closers: (() => Promise<void>)[] = [];
@@ -195,7 +201,7 @@ async function setup(limits?: { readonly maximumBytes: number }) {
     toolActions: registry,
     clock,
   });
-  const offered = await tools.listAuthorized(RUN_ID, []);
+  const offered = await tools.listAuthorized(RUN_ID);
   const call = (capabilityRef: string, toolCallId: string, args: Record<string, unknown>) =>
     tools.execute({
       runId: RUN_ID,
@@ -279,7 +285,10 @@ async function setup(limits?: { readonly maximumBytes: number }) {
   return {
     offered,
     write: (toolCallId: string, args: Record<string, unknown>) =>
-      call(SKILL_WRITE_CAPABILITY_REF, toolCallId, args),
+      call(SKILL_WRITE_CAPABILITY_REF, toolCallId, {
+        ...(["create", "change"].includes(String(args["action"])) ? { untried: UNTRIED } : {}),
+        ...args,
+      }),
     read: (toolCallId: string, name: string) =>
       call(SKILL_CAPABILITY_REF, toolCallId, { action: "read", name }),
     mail: (toolCallId: string) =>
@@ -309,6 +318,9 @@ async function setup(limits?: { readonly maximumBytes: number }) {
       }),
     fresh: skills,
     externalContent,
+    ownerScope,
+    registry,
+    clock,
     approvals,
     approve,
     advance,
@@ -512,6 +524,78 @@ describe("[ADR-0368] REVERSE: what must not become a skill", () => {
     });
     expect(next.outcome).toBe("awaiting_approval");
     expect(await s.book.find("expense-report")).toMatchObject({ version: 1 });
+  });
+
+  it("a skill Himawari proposes on its own that cannot be tried is always shown in full first, and says so", async () => {
+    const s = await setup();
+    const proposal = { ...report, action: "propose", untried: UNTRIED };
+    const waiting = await s.write("call:propose", proposal);
+    expect(waiting.outcome).toBe("awaiting_approval");
+    expect(await s.book.find("expense-report")).toBeUndefined();
+    const [pending] = await s.approvals();
+    if (!pending) throw new Error("approval expected");
+    expect(pending.display?.bodyPreview).toContain("不是你让它存的");
+    expect(pending.display?.bodyPreview).toContain(UNTRIED);
+    expect(pending.display?.bodyPreview).toContain("日期写成 2026/12/22 这种格式。");
+    await s.approve(pending);
+    s.advance();
+    expect(await s.write("call:propose", proposal)).toMatchObject({ outcome: "succeeded" });
+    const listing = await s.book.find("expense-report");
+    const [version] = await s.book.versions(listing?.skill?.id ?? "");
+    expect(version).toMatchObject({ version: 1, source: "self_proposed" });
+  });
+
+  it("a trial that could not tell posts one card with the whole skill, and only a yes reaches the trial", async () => {
+    const s = await setup();
+    const files = [
+      {
+        path: "SKILL.md",
+        bytes: new TextEncoder().encode(
+          writeSkillText({
+            name: "expense-report",
+            title: "做报销表",
+            description: report.description,
+            body: report.body,
+          }),
+        ),
+      },
+    ];
+    const trial = {
+      id: "skill-trial:1",
+      name: "expense-report",
+      digest: skillDigest(files),
+      runId: RUN_ID,
+      toolCallId: "call:tried",
+    };
+    const ask = skillTrialAsker({
+      ownerScope: s.ownerScope,
+      registry: s.registry,
+      clock: s.clock,
+      askForDays: 7,
+    });
+    const request = { trial, title: "做报销表", files, state: "undecided", result: {} } as never;
+    await ask(request);
+    await ask(request);
+    const [pending, ...more] = await s.approvals();
+    if (!pending) throw new Error("approval expected");
+    expect(more).toEqual([]);
+    expect(pending.display).toMatchObject({ displayTitle: "做报销表" });
+    expect(pending.display?.bodyPreview).toContain("后台试过了");
+    expect(pending.display?.bodyPreview).toContain("日期写成 2026/12/22 这种格式。");
+    const heard: string[] = [];
+    const trials = {
+      approved: async (id: string) => {
+        heard.push(id);
+        return true;
+      },
+    };
+    expect(await skillTrialAnswered(pending, trials)).toBe(false);
+    expect(await skillTrialAnswered({ ...pending, status: "denied" }, trials)).toBe(false);
+    await s.approve(pending);
+    const [approved] = await s.approvals();
+    if (!approved) throw new Error("approval expected");
+    expect(await skillTrialAnswered(approved, trials)).toBe(true);
+    expect(heard).toEqual(["skill-trial:1"]);
   });
 
   it("outside content read in the quoted round asks too, while other rounds of the same conversation do not count", async () => {

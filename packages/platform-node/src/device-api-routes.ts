@@ -57,7 +57,6 @@ import {
   threadGatewayMessageSchema,
 } from "@himawari-agent/gateway-contracts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { type ActionHoldHub, withActionHolds } from "./action-hold-hub.js";
 import { type DeviceActionHub, withDeviceActionSignals } from "./device-action-hub.js";
 import type { DeviceBrowserChromeTokens } from "./device-browser-chrome.js";
 import {
@@ -97,6 +96,7 @@ import {
   parseTextAdmission,
   type TextAdmissionClassification,
 } from "./text-admission.js";
+import { type ThreadSignalHub, withThreadSignals } from "./thread-signal-hub.js";
 
 const ISO_MILLISECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 
@@ -192,6 +192,8 @@ export const DEVICE_API_ROUTES = Object.freeze([
   { method: "POST", path: "vault/codes/decline", signed: true },
   { method: "GET", path: "browser/sites", signed: true },
   { method: "POST", path: "browser/sites/sign-out", signed: true },
+  { method: "GET", path: "browser/kept-sites", signed: true },
+  { method: "POST", path: "browser/kept-sites/clear", signed: true },
   { method: "POST", path: "browser/sign-in", signed: true },
   { method: "GET", path: "browser/chrome", signed: true },
   { method: "POST", path: "browser/chrome/token", signed: true },
@@ -399,10 +401,18 @@ export interface DeviceBrowserChromeStatus {
   readonly connectedAt: string | null;
 }
 
+export interface DeviceBrowserKeptSite {
+  readonly host: string;
+  readonly usedAt: string;
+}
+
 export interface DeviceBrowserPort {
   chrome(): DeviceBrowserChromeStatus;
   sites(): Promise<readonly DeviceBrowserSite[]>;
   signOut(host: string): Promise<readonly DeviceBrowserSite[]>;
+  keptSites(): Promise<readonly DeviceBrowserKeptSite[]>;
+  clearKeptSite(host: string): Promise<readonly DeviceBrowserKeptSite[]>;
+  clearAllKeptSites(): Promise<readonly DeviceBrowserKeptSite[]>;
   signIn(input: {
     readonly threadId: string;
     readonly values: Readonly<Record<string, string>>;
@@ -522,7 +532,7 @@ export interface DeviceApiRouteOptions {
     readonly service: (scope: PairedDeviceScope) => DeviceActionService | undefined;
     readonly hub: DeviceActionHub;
   };
-  readonly holds?: ActionHoldHub;
+  readonly threadSignals?: ThreadSignalHub;
   readonly notifications?: {
     readonly hub: DeviceNotificationHub;
     readonly presence: DevicePresence;
@@ -1945,6 +1955,28 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         });
       });
 
+      device.get("/browser/kept-sites", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        if (rawQuery(request) !== "") options.rejectBody(400);
+        return options.sendJson(reply, 200, { sites: await browser(authenticated).keptSites() });
+      });
+
+      device.post("/browser/kept-sites/clear", async (request, reply) => {
+        const authenticated = await authenticate(request);
+        const body = json(request);
+        only(body, ["host", "everything"]);
+        const { host, everything } = body;
+        if (everything === true && host === undefined)
+          return options.sendJson(reply, 200, {
+            sites: await browser(authenticated).clearAllKeptSites(),
+          });
+        if (everything !== undefined || typeof host !== "string" || !DEVICE_BROWSER_HOST.test(host))
+          options.rejectBody(400);
+        return options.sendJson(reply, 200, {
+          sites: await browser(authenticated).clearKeptSite(host as string),
+        });
+      });
+
       device.post("/browser/sign-in", async (request, reply) => {
         const authenticated = await authenticate(request);
         const body = json(request);
@@ -2981,10 +3013,12 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         }) as ThreadGatewaySubscription;
         const mac = authenticated.device.kind === "mac";
         const signalled = (source: AsyncGenerator<string>) => {
-          const withHolds = options.holds ? withActionHolds(source, options.holds) : source;
+          const withSignals = options.threadSignals
+            ? withThreadSignals(source, options.threadSignals)
+            : source;
           const withActions = options.actions
-            ? withDeviceActionSignals(withHolds, options.actions.hub, authenticated.device.id)
-            : withHolds;
+            ? withDeviceActionSignals(withSignals, options.actions.hub, authenticated.device.id)
+            : withSignals;
           return mac && options.notifications
             ? withDeviceNotifications(
                 withActions,
