@@ -11,6 +11,7 @@ on:
           - scripts/evals/tool-use-live.eval.ts
           - scripts/evals/task-tree-live.eval.ts
           - scripts/evals/compaction-summary-live.eval.ts
+          - scripts/evals/after-compaction-live.eval.ts
           - scripts/evals/short-reply-live.eval.ts
           - scripts/evals/whole-projects-live.eval.ts
           - scripts/evals/proactive-live.eval.ts
@@ -236,9 +237,48 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 30
+  after-compaction:
+    name: eval/after-compaction
+    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite == 'scripts/evals/after-compaction-live.eval.ts' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.3
+      - name: 安装依赖
+        run: npm ci --ignore-scripts
+      - name: 整理完旧对话后先办新消息，用聊天现在用的 OpenCode Go 套餐模型
+        env:
+          EVAL_API_KEY: ${{ secrets.EVAL_OPENCODE_API_KEY }}
+          EVAL_BASE_URL: https://opencode.ai/inference/go/v1
+          EVAL_MODEL: ${{ inputs.model }}
+          EVAL_MODEL_COST: ${{ inputs.cost }}
+          EVAL_RUNS: ${{ inputs.runs }}
+          EVAL_ARMS: both
+          ONLY: ${{ inputs.only }}
+          EVAL_CONFIRM_COST: ${{ inputs.cap_usd }}
+          EVAL_OUT: ${{ github.workspace }}/.ci-output/after-compaction
+        run: |
+          [ -n "$EVAL_API_KEY" ] || { echo "::error::仓库还没有 EVAL_OPENCODE_API_KEY 密钥"; exit 1; }
+          if [ -n "$ONLY" ]; then export EVAL_ONLY="$ONLY"; fi
+          npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/after-compaction-live.eval.ts
+      - name: 留下摘要、每一步和回答（只有题集自己编的对话，没有用户数据）
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: eval-after-compaction-${{ github.run_id }}
+          path: .ci-output/after-compaction
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
   eval:
     name: eval/claude-manual
-    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts"]'), inputs.suite) }}
+    if: ${{ github.repository == 'sixianli/himawari-agent' && github.ref != 'refs/heads/main' && inputs.suite != 'scripts/evals/integrity-exam.mjs' && inputs.suite != 'scripts/evals/live-view-live.eval.ts' && inputs.suite != 'scripts/evals/after-compaction-live.eval.ts' && inputs.suite != 'scripts/evals/recall-openings-live.eval.ts' && !contains(fromJSON('["scripts/evals/owner-intent-live.eval.ts","scripts/evals/signed-in-site-live.eval.ts","scripts/evals/browser-step-live.eval.ts","scripts/evals/browser-submission-live.eval.ts","scripts/evals/outbound-content-live.eval.ts","scripts/evals/egress-submission-live.eval.ts","scripts/evals/background-prompts-live.eval.ts","scripts/evals/phone-judge-live.eval.ts","scripts/evals/phone-call-live.eval.ts","scripts/evals/voice-sight-live.eval.ts","scripts/evals/run-ending-live.eval.ts","scripts/evals/browser-hand-over-live.eval.ts"]'), inputs.suite) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:

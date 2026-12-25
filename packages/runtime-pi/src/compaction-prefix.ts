@@ -1,6 +1,7 @@
 import type { AssistantMessage, Context, Message } from "@earendil-works/pi-ai";
 import { buildSessionProjection, convertToLlm } from "@earendil-works/pi-coding-agent";
 import {
+  COMPACTION_SUMMARY_CLOSING,
   COMPACTION_SUMMARY_INSTRUCTION,
   COMPACTION_SUMMARY_KEPT_NOTE,
   renderPrompt,
@@ -26,6 +27,18 @@ export function approximateTokens(text: string): number {
   return Math.ceil(ascii / 3 + (text.length - ascii) / 1.2);
 }
 
+function messageTokens(messages: readonly Message[]): number {
+  return messages.reduce((total, message) => total + approximateTokens(JSON.stringify(message)), 0);
+}
+
+function contextTokens(request: Context): number {
+  return (
+    approximateTokens(request.systemPrompt ?? "") +
+    approximateTokens(JSON.stringify(request.tools ?? [])) +
+    messageTokens(request.messages)
+  );
+}
+
 export function fullSummaryContext(input: {
   readonly lastRequest: Context | undefined;
   readonly since: readonly Message[];
@@ -34,31 +47,47 @@ export function fullSummaryContext(input: {
   readonly contextWindow: number;
   readonly maxTokens: number;
 }): Context | undefined {
-  const { lastRequest, since, keptMessages } = input;
-  if (!lastRequest || keptMessages === undefined || since[0]?.role !== "assistant")
-    return undefined;
-  const history = [...lastRequest.messages, ...since];
+  const { lastRequest, since } = input;
+  if (!lastRequest || since[0]?.role !== "assistant") return undefined;
+  return summaryRequestOf({
+    ...input,
+    ...(input.measuredTokens === undefined
+      ? {}
+      : { requestTokens: input.measuredTokens + messageTokens(since) }),
+    request: { ...lastRequest, messages: [...lastRequest.messages, ...since] },
+  });
+}
+
+export function summaryRequestOf(input: {
+  readonly request: Context;
+  readonly requestTokens?: number;
+  readonly notes?: readonly string[];
+  readonly keptMessages: number | undefined;
+  readonly contextWindow: number;
+  readonly maxTokens: number;
+}): Context | undefined {
+  const { request, keptMessages } = input;
+  if (keptMessages === undefined) return undefined;
   const instruction = [
     COMPACTION_SUMMARY_INSTRUCTION.text,
     renderPrompt(COMPACTION_SUMMARY_KEPT_NOTE, { count: String(keptMessages) }),
+    ...(input.notes ?? []),
   ].join("\n\n");
-  const messageTokens = (messages: readonly Message[]) =>
-    messages.reduce((total, message) => total + approximateTokens(JSON.stringify(message)), 0);
-  const requestTokens =
-    input.measuredTokens ??
-    approximateTokens(lastRequest.systemPrompt ?? "") +
-      approximateTokens(JSON.stringify(lastRequest.tools ?? [])) +
-      messageTokens(lastRequest.messages);
-  const estimated = requestTokens + approximateTokens(instruction) + messageTokens(since);
+  const estimated =
+    (input.requestTokens ?? contextTokens(request)) + approximateTokens(instruction);
   if (estimated + COMPACTION_REQUEST_ROOM_TOKENS + input.maxTokens > input.contextWindow)
     return undefined;
   return {
-    ...lastRequest,
+    ...request,
     messages: [
-      ...history,
-      { role: "user", content: instruction, timestamp: history.at(-1)?.timestamp ?? 0 },
+      ...request.messages,
+      { role: "user", content: instruction, timestamp: request.messages.at(-1)?.timestamp ?? 0 },
     ],
   };
+}
+
+export function closedSummary(summary: string): string {
+  return `${summary}\n\n${COMPACTION_SUMMARY_CLOSING.text}`;
 }
 
 export function summaryReply(
@@ -73,7 +102,7 @@ export function summaryReply(
     .flatMap((block) => (block.type === "text" ? [block.text] : []))
     .join("")
     .trim();
-  return summary.length === 0 ? { failure: "summary_empty" } : { summary };
+  return summary.length === 0 ? { failure: "summary_empty" } : { summary: closedSummary(summary) };
 }
 
 export const COMPACTION_TRIGGER_CAP_TOKENS = 300_000;

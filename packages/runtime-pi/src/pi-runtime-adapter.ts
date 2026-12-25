@@ -233,6 +233,7 @@ import {
 } from "./tool-result-clearing.js";
 import { capToolResults } from "./tool-result-segments.js";
 import { materialToAttach, sentMaterial, speakFirstReminder } from "./turn-material.js";
+import { textSummary, turnStartSummaryContext } from "./turn-start-compaction.js";
 import { webHistoryOf } from "./web-history.js";
 
 function showsWebPages(descriptor: RuntimeToolDescriptor): boolean {
@@ -1245,6 +1246,19 @@ function piSessionId(request: RuntimeRequest): string {
       ? ["pi-session.v1", request.ownerId, request.agentId, request.sessionId, request.threadId]
       : ["pi-thread.v1", request.ownerId, request.agentId, request.threadId];
   return `himawari-${createHash("sha256").update(JSON.stringify(conversation)).digest("hex")}`;
+}
+
+function summaryOptions(
+  request: RuntimeRequest,
+  session: AgentSession | undefined,
+  retention: CacheRetention | undefined,
+): SimpleStreamOptions {
+  const level = session?.thinkingLevel;
+  return {
+    sessionId: piSessionId(request),
+    ...(level === undefined || level === "off" ? {} : { reasoning: level }),
+    ...(retention === undefined ? {} : { cacheRetention: retention }),
+  };
 }
 
 function prehydrateSession(
@@ -2557,6 +2571,9 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
         turnIndex = continuation.turnIndex;
         messageSequence = continuation.messageSequence;
       }
+      const newMessage = continuation
+        ? undefined
+        : localizeUtcInstants(projection.prompt.content, this.#dependencies.timeZone.current());
       if (continuation) streamOrdinal = continuation.batch.completedStreamOrdinal;
       const toolProgress = new PiToolProgressGuard(
         continuation?.toolProgress,
@@ -2698,7 +2715,6 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
             hidden: true,
             factory: (pi: ExtensionAPI) => {
               pi.on("session_before_compact", async (event) => {
-                if (event.reason === "overflow") return undefined;
                 const session = this.#activeSessions.get(request.runId);
                 if (event.reason === "threshold" && clearing && session) {
                   const sent = capToolResults(session.messages, resultCapTokens);
@@ -2711,11 +2727,32 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                   )
                     return { cancel: true };
                 }
-                let context: Context | undefined;
-                try {
-                  const since = (session?.messages ?? []).slice(lastRequest?.messageCount ?? 0);
-                  context = fullSummaryContext({
-                    lastRequest: lastRequest?.context,
+                const failed = (reason: string) => {
+                  if (!event.signal.aborted)
+                    this.#dependencies.onModelStreamFailed?.(request, {
+                      code: "PI_COMPACTION_FAILED",
+                      message: loggableModelFailure(reason),
+                    });
+                  return { cancel: true };
+                };
+                const fits = {
+                  contextWindow: binding.model.contextWindow,
+                  maxTokens: lastRequest?.options?.maxTokens ?? binding.model.maxTokens,
+                };
+                const wholeConversation = () => {
+                  if (event.reason === "overflow") return undefined;
+                  if (!lastRequest)
+                    return turnStartSummaryContext({
+                      head,
+                      branchEntries: event.branchEntries,
+                      firstKeptEntryId: event.preparation.firstKeptEntryId,
+                      nextMessage: newMessage,
+                      resultCapTokens,
+                      ...fits,
+                    });
+                  const since = (session?.messages ?? []).slice(lastRequest.messageCount);
+                  return fullSummaryContext({
+                    lastRequest: lastRequest.context,
                     since: convertToLlm(capToolResults(since, resultCapTokens) ?? since).filter(
                       (message) => message.role !== "system" || isToolChange(message),
                     ),
@@ -2723,29 +2760,47 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
                       event.branchEntries,
                       event.preparation.firstKeptEntryId,
                     ),
-                    contextWindow: binding.model.contextWindow,
-                    maxTokens: lastRequest?.options?.maxTokens ?? binding.model.maxTokens,
+                    ...fits,
                   });
+                };
+                let context: Context | undefined;
+                try {
+                  context = wholeConversation();
                 } catch {
                   context = undefined;
                 }
-                if (!context) return undefined;
+                if (!context) {
+                  try {
+                    return {
+                      compaction: await textSummary({
+                        preparation: event.preparation,
+                        model: binding.model,
+                        nextMessage: lastRequest ? undefined : newMessage,
+                        signal: event.signal,
+                        thinkingLevel: session?.thinkingLevel,
+                        stream: (model, requested, options) =>
+                          governedRuntime.streamSimple(model, requested, options),
+                      }),
+                    };
+                  } catch (error) {
+                    return failed(error instanceof Error ? error.message : "compaction_failed");
+                  }
+                }
                 ownSummaryRequests.add(context);
                 const reply = await governedRuntime
                   .streamSimple(binding.model, context, {
-                    ...lastRequest?.options,
+                    ...(lastRequest
+                      ? lastRequest.options
+                      : summaryOptions(
+                          request,
+                          session,
+                          await this.#dependencies.cacheRetention?.(request),
+                        )),
                     signal: event.signal,
                   })
                   .result();
                 const outcome = summaryReply(reply);
-                if ("failure" in outcome) {
-                  if (!event.signal.aborted)
-                    this.#dependencies.onModelStreamFailed?.(request, {
-                      code: "PI_COMPACTION_FAILED",
-                      message: loggableModelFailure(outcome.failure),
-                    });
-                  return { cancel: true };
-                }
+                if ("failure" in outcome) return failed(outcome.failure);
                 return {
                   compaction: {
                     summary: outcome.summary,

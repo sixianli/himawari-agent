@@ -29,6 +29,8 @@ import {
   CHAT_SKILL_CHANGES_NONE,
   CHAT_TURN_CONTEXT_PREFACE,
   CHAT_TURN_MATERIAL_RULES,
+  COMPACTION_SUMMARY_CLOSING,
+  COMPACTION_TEXT_SUMMARY_FOCUS,
   CONVERSATION_RECALL_TURN,
   RECALLED_LINES_ALREADY_ATTACHED,
   REVIEW_BOARD_HEADER,
@@ -571,36 +573,40 @@ async function conversation(
   };
 }
 
-const OVER_THE_LINE_SAVED: readonly unknown[] = [
-  ["第一问", "alpha bravo ", 20_000],
-  ["第二问", "charlie delta ", 90_000],
-].flatMap(([question, filler, input], index) => {
-  const at = Date.parse("2026-11-02T00:10:00.000Z") + index * 60_000;
-  return [
-    {
-      role: "user",
-      content: [{ type: "text", text: `${question}${String(filler).repeat(9_000)}` }],
-      timestamp: at,
-    },
-    {
-      role: "assistant",
-      api: "openai-completions",
-      provider: "magpie",
-      model: "group/main",
-      content: [{ type: "text", text: `旧回答${index}` }],
-      usage: {
-        input,
-        output: 1,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: Number(input) + 1,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+const overTheLineSaved = (repeats: number): readonly unknown[] =>
+  [
+    ["第一问", "alpha bravo ", 20_000],
+    ["第二问", "charlie delta ", 90_000],
+  ].flatMap(([question, filler, input], index) => {
+    const at = Date.parse("2026-11-02T00:10:00.000Z") + index * 60_000;
+    return [
+      {
+        role: "user",
+        content: [{ type: "text", text: `${question}${String(filler).repeat(repeats)}` }],
+        timestamp: at,
       },
-      stopReason: "stop",
-      timestamp: at + 1_000,
-    },
-  ];
-});
+      {
+        role: "assistant",
+        api: "openai-completions",
+        provider: "magpie",
+        model: "group/main",
+        content: [{ type: "text", text: `旧回答${index}` }],
+        usage: {
+          input,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: Number(input) + 1,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "stop",
+        timestamp: at + 1_000,
+      },
+    ];
+  });
+
+const OVER_THE_LINE_SAVED = overTheLineSaved(9_000);
+const TOO_LONG_TO_REPEAT_SAVED = overTheLineSaved(14_000);
 
 const memoryBlock = (content: string, ref = "memory-1"): RuntimeProjectionContextBlock => ({
   authority: "non-authoritative",
@@ -1565,7 +1571,37 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(JSON.stringify(projection.saved)).toContain("PI_REQUEST_HEAD_DIVERGED");
   });
 
-  it("[COMPACT-1] lets Pi's automatic summary request out under frozen tools and keeps the next turn going", async () => {
+  it("[COMPACT-6] [I-261224-vdw1] a summary written when a new message arrives repeats the conversation, asks in our own words, and the new message follows a note that it comes first", async () => {
+    const shared: boolean[] = [];
+    const { bodies, turnEvents } = await conversation(
+      [{ prompt: "第三问" }, { prompt: "第四问" }],
+      (index, body) => {
+        PROMPT_TOKENS = 30_000;
+        return { text: body.includes("不要接着对话") ? "摘要：已聊过。" : `回答${index}` };
+      },
+      (projection) => {
+        projection.saved = OVER_THE_LINE_SAVED;
+      },
+      {
+        promptBundles: new FrozenPromptBundles(),
+        onCompactionSummaryRequest: (_request, summary) => shared.push(summary.sharedHead),
+      },
+    );
+    expect(shared).toEqual([true]);
+    const [summary, answered, next] = bodies.map((body) => JSON.parse(body));
+    expect(JSON.stringify(summary)).not.toContain("context summarization assistant");
+    expect(summary.messages[0]).toEqual(answered.messages[0]);
+    expect(answered.tools).toEqual(expect.arrayContaining(summary.tools));
+    expect(JSON.stringify(summary.messages[1])).toContain("第一问alpha bravo");
+    expect(JSON.stringify(summary.messages.at(-1))).toMatch(/最后 \d+ 条消息会原样留在对话里/);
+    expect(JSON.stringify(summary.messages.at(-1))).toContain("第三问");
+    expect(JSON.stringify(answered.messages[1])).toContain(COMPACTION_SUMMARY_CLOSING.text);
+    expect(JSON.stringify(answered.messages.at(-1))).toContain("第三问");
+    expect(next.messages.slice(0, answered.messages.length)).toEqual(answered.messages);
+    expect(turnEvents[0]?.some(({ type }) => type === "runtime.compaction_proposed")).toBe(true);
+  });
+
+  it("[COMPACT-1] [I-261224-vdw1] falls back to Pi's text summary when the conversation cannot be repeated whole, asks it to keep unanswered words apart, and keeps the next turn going", async () => {
     const turns: Turn[] = [{ prompt: "第三问" }, { prompt: "第四问" }];
     const failures: { code: string; message: string }[] = [];
     const purposes: string[] = [];
@@ -1577,7 +1613,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
         return { text: body.includes("<conversation>") ? "摘要：已聊过。" : `回答${index}` };
       },
       (projection) => {
-        projection.saved = OVER_THE_LINE_SAVED;
+        projection.saved = TOO_LONG_TO_REPEAT_SAVED;
       },
       {
         promptBundles: new FrozenPromptBundles(),
@@ -1603,7 +1639,11 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       expect(parsed.tools).toBeUndefined();
       expect(parsed.messages[0]).toMatchObject({ role: "system" });
       expect(parsed.messages[0].content).toContain("context summarization assistant");
+      expect(JSON.stringify(parsed.messages.at(-1))).toContain(COMPACTION_TEXT_SUMMARY_FOCUS.text);
+      expect(JSON.stringify(parsed.messages.at(-1))).toContain("第三问");
     }
+    const afterSummary = bodies.find((body) => body.includes("摘要：已聊过。"));
+    expect(afterSummary).toContain(COMPACTION_SUMMARY_CLOSING.text);
     expect(failures).toEqual([]);
     expect(turnEvents.flat().some((event) => event.type === "runtime.compaction_proposed")).toBe(
       true,
@@ -1617,7 +1657,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       turns,
       (index, body) => {
         PROMPT_TOKENS = 30_000;
-        if (body.includes("<conversation>")) return { status: 503 };
+        if (body.includes("不要接着对话")) return { status: 503 };
         return { text: `回答${index}` };
       },
       (projection) => {
