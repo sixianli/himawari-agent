@@ -14,7 +14,7 @@
     "packages/application/src/services/judgment-answer.ts"
   ],
   "prompts": ["authorization.task-brief-question"],
-  "weekly": false,
+  "weekly": true,
   "run": {
     "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/task-brief-live.eval.ts",
     "trials": 3,
