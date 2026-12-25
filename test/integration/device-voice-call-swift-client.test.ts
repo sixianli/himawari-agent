@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
+import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
 import { signInWithPasskey } from "../fixtures/device-api-harness.ts";
 import { recordedVoiceCall } from "../fixtures/recorded-voice-front.ts";
 import { closeVoiceCallServers, voiceCallServer } from "../fixtures/voice-call-server.ts";
@@ -26,19 +27,11 @@ function reply(response: ServerResponse, status: number, value: unknown) {
   response.end(JSON.stringify(value));
 }
 
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
-}
-
 describe("[ADR-0365] the iPhone's side of a voice call against the real device server", () => {
   it("talks, shows both sides' words, comes back after a lost connection, and leaves the last words behind", async () => {
     if (!swiftAvailable) return;
     const play = recordedVoiceCall("t02");
-    const s = await voiceCallServer({ play, port: await freePort() });
+    const s = await voiceCallServer({ play, port: await ownPort() });
     const phones = new Set<Duplex>();
     s.h.app.server.prependListener("upgrade", (request: IncomingMessage, socket: Duplex) => {
       if (request.url?.includes("/voice?call=")) phones.add(socket);
