@@ -26,6 +26,7 @@ verified_at: "d18df2a81e93774bf84e3b922665958aecacb83b"
   - [主人在记忆页能做什么](#owner-page)
   - [给模型看的内容](#model-view)
   - [改了记忆，推出来的东西跟着改](#downstream)
+- [实现对照](#implementation-map)
 - [和 ADR 0286 的关系](#adr-0286)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
@@ -41,6 +42,18 @@ verified_at: "d18df2a81e93774bf84e3b922665958aecacb83b"
 <a id="decision"></a>
 
 ## 决定
+
+每条的细节在下面各小节。
+
+1. **记忆引擎自研，数据全在主库。** 检索索引从正文派生，随时可以重建；Pi 的压缩摘要不进记忆。
+2. **向量在本机算，不出机器。** 向量的身份带上模型、前缀、文件和遮盖规则的版本，任一项变了就重算；模型没加载好或出错时退回关键词和实体检索，不让整轮失败。
+3. **三路检索合并，低于门槛的不带。** 向量、全文、实体三路用倒数排名融合；没有相关记忆就一条不带，过了门槛的都带，不按条数截；几乎一样的只留一条；长查询分段搜。
+4. **带给模型的记忆写上日期，时间范围只用模型填的日期。** 不用程序从问题里猜。
+5. **由主模型自己存、改、作废记忆，要有主人原话或依据。** 手动添加和导入的由服务端模型判断类别，密码、密钥不存成可见内容。
+6. **每次变化留一行只追加的历史，可以恢复到任何一版。**
+7. **主人能定哪些记忆每次对话都带上，每周体检的处理都能撤销。**
+8. **密码、密钥类的内容永远不给模型。** 建检索词表之前先遮盖。
+9. **改了一条记忆，推出来的记忆和规则跟着改，整批可撤回。** 会对外动手的规则先停用等主人采用。
 
 <a id="engine"></a>
 
@@ -76,8 +89,7 @@ verified_at: "d18df2a81e93774bf84e3b922665958aecacb83b"
 
 ### 怎样记下记忆
 
-- 主模型在聊天里用 `memory_create`、`memory_update`、`memory_delete` 自己存、改、作废记忆；存和改要附主人原话引文（程序核对最近几条主人消息里确有这句）或依据的记忆编号。每轮对话后的后台抽取已关掉，只在配置 `memory.write.enabled` 设成 `false` 时退回使用。
-- 抽取失败时同轮重试一次；再失败放进待补队列 `memory_capture_backlog`，下一轮补做一条，最多补 3 次。整轮写库在一个数据库事务里，出队和写记忆同时提交。
+- 主模型在聊天里用 `memory_create`、`memory_update`、`memory_delete` 自己存、改、作废记忆；存和改要附主人原话引文（程序核对最近几条主人消息里确有这句）或依据的记忆编号。原来每轮对话后的后台抽取和它的待补队列已经不用（[ADR 0286](0286-the-main-model-reads-and-writes-memory-itself.md) 第 1 条）。
 - 分数不够自动存入门槛、但有原话的新记忆，存成待确认记忆；转正必须有主人自己的原话。
 - 手动添加和导入的记忆，类别由服务端的模型判断（`memory.classify.read`），不再判断是否敏感：含密码、密钥、验证码的存成 restricted，其他一律存成 private；导入时“是不是已经记着了”也由服务端的模型判断（`memory.import.duplicates.read`，用 Jev），不用词表。
 - 粘贴导入（网关命令 `memory.import.paste`）：主人把别家 AI 列出的记忆整段贴回来，模型拆成一句一条并判类别，整次导入是一批，可以整批撤回，没有预览页。含密码、密钥的行在发给模型之前就丢掉，不存；重复的跳过；任何一段拆不出来就整次失败，什么都不留。和已有记忆冲突的不覆盖，见[改了记忆，推出来的东西跟着改](#downstream)。
@@ -132,6 +144,22 @@ verified_at: "d18df2a81e93774bf84e3b922665958aecacb83b"
 - **导入的新记忆。** 每条导入的记忆也排一次级联，请求里没有改前版本。这时级联不看规则，提示词追加一段说明它是刚导入的，程序再把对相关记忆的“改”一律换成“拿不准”：导入的说法不是主人在这里亲口说的，不能拿它覆盖主人已有的记忆。
 
 [返回目录](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `apps/admin-cli/test/memory-reindex-cli.unit.test.ts`「[RULE-memory-visible] reports the counts, then restores only untouched idle archives and empties the search index for a rebuild」；`apps/agent-service/test/local-embedding-composition.unit.test.ts`「[P3-1] finds a Memory by vector with the network cut off, and the model only sees redacted text」 | |
+| 2 | 已做 | `apps/agent-service/test/local-embedding-composition.unit.test.ts`「[P3-1] finds a Memory by vector with the network cut off, and the model only sees redacted text」；`apps/agent-service/test/local-embedding-composition.unit.test.ts`「[P3-1] changes when the model files, the prefixes or the redaction rules change」；`packages/memory-engine/test/hybrid-memory-provider.unit.test.ts`「falls back to full-text and entity recall when the query embedding fails」 | |
+| 3 | 已做 | `packages/memory-engine/test/fusion.unit.test.ts`「ranks a memory found by several signals above one found by a single signal」；`packages/memory-engine/test/fusion.unit.test.ts`「drops a keyword-only hit whose similarity is far below the line」；`packages/memory-engine/test/query-chunks.unit.test.ts`「[I-261129-u50o] finds the Memory that only the last part of a long mail points at」；`apps/agent-service/test/production-memory-recall.unit.test.ts`「drops a same-source near duplicate, refills the slot and lets a confirmed memory replace its tentative twin」 | |
+| 4 | 已做 | `test/integration/memory-model-visible.test.ts`「[MEMORY-DATE] writes the memory's date after it in the request, in the configured time zone」；`packages/memory-engine/test/fusion.unit.test.ts`「boosts a memory whose validity overlaps the asked time window」 | |
+| 5 | 已做 | `test/integration/memory-write-tools.test.ts`「saves a memory with the owner's own words as its source, and a replay does not save twice」；`test/integration/memory-write-tools.test.ts`「refuses what is not safe or not the owner's: a made-up quote, a secret, a long text, no evidence, a rule」 | |
+| 6 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[P3-7] rolls a memory edited three times back to its first version and keeps every earlier step」 | |
+| 7 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[MEM-PIN] lets the Owner decide which memories every conversation brings」；`test/integration/memory-checkup.test.ts`「stores confirm, delete and merge and undoes each back to the state before」 | |
+| 8 | 已做 | `packages/memory-engine/test/hybrid-memory-provider.unit.test.ts`「[RULE-memory-visible] indexes sensitive Memory words after masking and drops words that look like secrets」；`packages/memory-engine/test/hybrid-memory-provider.unit.test.ts`「keeps restricted Memory out of the full-text index」 | |
+| 9 | 已做 | `test/integration/memory-cascade.test.ts`「[ADR-0318-cascade] a changed memory carries its consequences to derived and related memories as one undoable batch」；`packages/persistence-sqlite/test/correction-propagation-migration.contract.test.ts`「[ADR-0318-rules] a cascade that suspends a rule with a suggestion lets the owner adopt it in one tap, and the batch undo then no longer touches it」 | |
 
 <a id="adr-0286"></a>
 

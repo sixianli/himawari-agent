@@ -23,6 +23,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -111,6 +112,20 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 5. **挪到 PRD v0.4 的两样，不丢：** 对手对比表，五个具体场景。
 6. **不再写进愿景的：** 跟求职有关的话；“大厂做不到”和四样资产那把尺子；每天要你介入的次数上限，和到时限就停；“数据放在自己的服务器上”“规则写进程序、必定执行”这两样做法，由 ADR 定。这一条不等于删任何功能。
 7. **取代 ADR 0317，在同一个改动里删掉它。** v2.5 的原文用固定链接留着；更早的文档里引用的原则编号和行号，都指 v2.5。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `docs/product-vision.md` 的正文就是第 1 条下面那一页（PR 1532，2026-12-23 逐段比对过，只有标题级别和锚点不同）；同意的版本由 `npm run check:adr-approval` 核对 | |
+| 2 | 已做 | 地位写在 `docs/product-vision.md` 开头的仓库注里；同意的版本由 `npm run check:adr-approval` 核对 | |
+| 3 | 已做 | 先做哪样写在 `docs/prd-v0.4.md`；文档里引用的代码和文件都要真有，由 `npm run check:docs-code-refs` 核对 | |
+| 4 | 已做 | 每个人一套自己的程序和数据库；程序里拿别人的身份来问也会被拒绝：`packages/application/test/agent-thread-gateway-service.unit.test.ts`「rejects cross-owner scope before dispatch」；`packages/application/test/agent-gateway-v2-service.unit.test.ts`「rejects cross-owner commands before Control Plane」 | |
+| 5 | 已做 | 两样都在 `docs/prd-v0.4.md`；`npm run check:docs-links` | |
+| 6 | 已做 | 这几样都不在 `docs/product-vision.md` 里了；同意的版本由 `npm run check:adr-approval` 核对 | |
+| 7 | 已做 | ADR 0317 的文件已删，没有文档还链到它：`npm run check:docs-links` | |
 
 <a id="options"></a>
 

@@ -6,7 +6,7 @@ approved_version: "bbcbeab575d1"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrU25Avxyq8Q8nrw4vhDwRRU"
 approved_at: "2026-12-19T00:56:36Z"
 approved_choice: "同意，照 v5 做"
-implementation: in_progress
+implementation: implemented
 supersedes: ""
 superseded_by: ""
 amends: ""
@@ -25,6 +25,7 @@ verified_at: b204f88de1a1c08f90087cdd1f8c23c0d361d864
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -74,6 +75,20 @@ verified_at: b204f88de1a1c08f90087cdd1f8c23c0d361d864
 5. **滑杆样子照 iPhone“文字大小”页。** 两端小 A、大 A；刻度画在轨道上，1 点宽、8 点高的细线；默认那档的刻度颜色深一点，不加长、不在下面另加一排字。每换一档用系统的选档震动轻震一下，回到默认档震得重一点；走项目的震动封装，跟着“震动”设置开关。
 6. **范围。** 她的回答、你发的气泡、输入框一起换；设置页等其他界面仍是系统字。选择存在 `AppearancePreferences`，iPhone 和 Mac App 各自存。
 7. **规范和检查一起改。** `docs/ui-ux-design-guide.md` 第 56 条改成本决定；`npm run check:apple-design` 的自定义字体放行从 `AnswerFont.swift` 一个文件改成聊天字体这一处。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | 入口是个性化页的“聊天文字”一行（`clients/apple/Sources/HimawariManage/Settings/AppearancePages.swift` 的 `ChatTextPage`）；`clients/apple/App/UITests/SettingsPagesTests.swift`「testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize」；`clients/apple/Tests/HimawariManageTests/AppearancePreferencesTests.swift`「testChatTextDefaultsToTheSystemFontAtTheSystemSize」 | |
+| 2 | 已做 | `clients/apple/Tests/HimawariChatTests/ChatFontTests.swift`「theDefaultIsTheSystemFontInEveryLanguage」；`clients/apple/Tests/HimawariChatTests/ChatFontTests.swift`「serifUsesNewYorkAndTheBundledSerifForEachLanguage」；`clients/apple/Tests/HimawariChatTests/ChatFontTests.swift`「anInstalledFamilyDrawsLatinAndTheSystemFillsInChineseAndJapanese」 | |
+| 3 | 已做 | `clients/apple/Tests/HimawariChatTests/ChatFontTests.swift`「theSystemFontDrawsJapaneseKanjiWithAJapaneseFontAndChineseWithAChineseFont」 | |
+| 4 | 已做 | `clients/apple/Tests/HimawariManageTests/AppearancePreferencesTests.swift`「testChatTextChoicesPersistAndStepsStayInRange」；`clients/apple/Tests/HimawariManageTests/AppearancePreferencesTests.swift`「testChatTextDefaultsToTheSystemFontAtTheSystemSize」；`clients/apple/App/UITests/ChatComposerTests.swift`「testEveryLineOfTheChatGrowsWithTheTextSize」 | |
+| 5 | 已做 | `clients/apple/Tests/HimawariCoreTests/HapticPolicyTests.swift`「theTextSizeSliderTicksOnEachStepAndKnocksHarderOnTheDefault」 | |
+| 6 | 已做 | `clients/apple/App/UITests/ChatMessageMenuTests.swift`「testALiftedMessageKeepsTheChatFontAndSizeYouChose」；`clients/apple/Tests/HimawariManageTests/AppearancePreferencesTests.swift`「testChatTextChoicesPersistAndStepsStayInRange」 | |
+| 7 | 已做 | `npm run check:apple-design`；`test/tooling/apple-design-check.test.mjs`「lets only the chat font file use the system serif, New York, and still rejects custom fonts there」 | |
 
 <a id="options"></a>
 
