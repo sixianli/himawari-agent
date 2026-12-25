@@ -45,6 +45,7 @@ import {
   RowBundleStore,
   type RowSelection,
   type StoredRow,
+  type StoredValue,
 } from "./row-bundle.ts";
 import { pointSkillEvidence, readSkillEvidence } from "./skill-evidence.ts";
 
@@ -67,6 +68,7 @@ interface SealedRounds {
   readonly rows: RowBundle;
   readonly cleared: readonly DetachedReference[];
   readonly quotes: readonly DetachedReference[];
+  readonly pointers: readonly DetachedReference[];
   readonly titles: readonly ChatTitle[];
   readonly skills: readonly RemovedSkillQuotes[];
 }
@@ -175,18 +177,33 @@ export class ChatDeletionStore {
     })();
   }
 
-  #gather(input: CollectRoundsInput): CollectedRounds & { readonly sealed: SealedRounds } {
+  #gather(input: CollectRoundsInput): CollectedRounds & {
+    readonly sealed: SealedRounds;
+    readonly copies: readonly string[];
+    readonly mentioned: readonly string[];
+  } {
     return this.#database.transaction(() => {
       const scope = this.scope(input);
-      if (scope.unfinishedRunIds.length > 0)
+      if (scope.unfinishedRunIds.length + scope.unfinishedTrialThreadIds.length > 0)
         throw new ChatDeletionError("CHAT_DELETION_ROUND_RUNNING");
+      this.#checkSkillTrials(input, scope);
       const versions = readSkillEvidence(this.#database, input, this.#saidBetween(scope).from);
       if (JSON.stringify(versions) !== JSON.stringify(input.skills.versions))
         throw new ChatDeletionError("CHAT_DELETION_CHANGED");
-      const sealed: SealedRounds = {
+      const found: Omit<SealedRounds, "pointers"> = {
         version: 1,
         rows: this.#rows.collect([
           ...this.#selections(input, scope),
+          {
+            table: "inbox_events",
+            where: `owner_id = ? AND agent_id = ? AND run_id IS NULL AND source_kind = 'skill_trial'
+              AND source_ref IN (SELECT value FROM json_each(?))`,
+            parameters: [
+              input.ownerId,
+              input.agentId,
+              JSON.stringify(input.skillTrials?.ids ?? []),
+            ],
+          },
           {
             table: "memory_history_events",
             where: "rowid IN (SELECT value FROM json_each(?))",
@@ -206,12 +223,26 @@ export class ChatDeletionStore {
         titles: this.#titlesFrom(scope),
         skills: input.skills.removed,
       };
+      const copies = this.#copiesOf(input, scope);
+      const mentioned = this.#payloadRefs(found, [
+        ...input.files.payloadRefs,
+        ...(input.skillTrials?.payloadRefs ?? []),
+        ...copies,
+      ]);
+      const sealed: SealedRounds = { ...found, pointers: this.#pointersTo(mentioned) };
       const bundle = JSON.stringify(sealed);
       const digest = createHash("sha256")
         .update(bundle)
-        .update(JSON.stringify([input.memories, input.files, input.copyRefs ?? []]))
+        .update(
+          JSON.stringify([
+            input.memories,
+            input.files,
+            input.copyRefs ?? [],
+            input.skillTrials?.payloadRefs ?? [],
+          ]),
+        )
         .digest("hex");
-      return { scope, sealed, bundle, digest };
+      return { scope, sealed, bundle, digest, copies, mentioned };
     })();
   }
 
@@ -219,7 +250,7 @@ export class ChatDeletionStore {
     return this.#database.transaction(() => {
       const existing = this.read(input.ownerId, input.agentId, input.deletionId);
       if (existing) return existing;
-      const { scope, sealed, digest } = this.#gather(input);
+      const { scope, sealed, digest, copies, mentioned } = this.#gather(input);
       if (digest !== input.digest) throw new ChatDeletionError("CHAT_DELETION_CHANGED");
       const said = this.#saidBetween(scope);
       this.#addPayload(input, input.bundle);
@@ -261,18 +292,24 @@ export class ChatDeletionStore {
           WHERE id IN (SELECT value FROM json_each(?))`,
         )
         .run(input.deletionId, JSON.stringify(scope.messageIds));
-      const copies = this.#copiesOf(input, scope);
-      const mentioned = this.#payloadRefs(sealed, [...input.files.payloadRefs, ...copies]);
       this.#recordMemories(input);
       this.#recordFiles(input);
       this.#markSources(scope.messageIds, 1);
       this.#dropBatchOutputs(input, said.from);
       this.#dropWaitingPrompts(input);
+      this.#announce(
+        input,
+        "thread.rounds_deleted",
+        this.#places(scope).map(({ threadId }) => threadId),
+        input.requestedAt,
+      );
       this.#rows.remove(sealed.rows);
       for (const { table, key, columns } of sealed.quotes) this.#clearQuote(table, key, columns);
       for (const title of sealed.titles) this.#setTitle({ ...title, titleRef: null });
-      this.#rewriteSkillEvidence(input, input.skillEvidence);
+      this.#rewriteSkillEvidence(input, input.skillEvidence, new Set(mentioned));
       for (const { table, key } of sealed.cleared) this.#clear(table, key, input.emptyPayload.ref);
+      for (const { table, key } of sealed.pointers)
+        this.#pointElsewhere(table, key, input.emptyPayload.ref);
       for (const place of this.#places(scope))
         this.#rebuildDerived({ ...input, threadId: place.threadId }, place.sequences);
       const hold = this.#database.prepare(
@@ -287,12 +324,6 @@ export class ChatDeletionStore {
         hold.run(input.deletionId, ref);
         mark.run(ref);
       }
-      this.#announce(
-        input,
-        "thread.rounds_deleted",
-        this.#places(scope).map(({ threadId }) => threadId),
-        input.requestedAt,
-      );
       return this.#required(input.ownerId, input.agentId, input.deletionId);
     })();
   }
@@ -327,7 +358,12 @@ export class ChatDeletionStore {
         tables: sealed.rows.tables
           .filter(({ table }) => historyIsWhole || !HISTORY_TABLES.has(table))
           .map((bundled) => this.#withoutPurgedCopies(bundled)),
-        detached: [...sealed.rows.detached, ...sealed.cleared, ...sealed.quotes],
+        detached: [
+          ...sealed.rows.detached,
+          ...sealed.cleared,
+          ...sealed.quotes,
+          ...this.#withPayloadHere(sealed.pointers),
+        ],
       });
       for (const title of sealed.titles) this.#setTitle(title);
       this.#rewriteSkillEvidence(input, input.skillEvidence);
@@ -593,15 +629,38 @@ export class ChatDeletionStore {
   #rewriteSkillEvidence(
     scope: ChatDeletionScope,
     rewritten: readonly RewrittenSkillEvidence[],
+    held: ReadonlySet<string> = new Set(),
   ): void {
     const remove = this.#database.prepare("DELETE FROM payloads WHERE ref = ?");
     for (const { payload, ...version } of rewritten) {
       this.#addPayload(scope, payload);
       if (!pointSkillEvidence(this.#database, version, payload.ref))
         throw new ChatDeletionError("CHAT_DELETION_CHANGED");
-      if (!this.#stillUsed([version.evidenceRef]).has(version.evidenceRef))
+      if (
+        !held.has(version.evidenceRef) &&
+        !this.#stillUsed([version.evidenceRef]).has(version.evidenceRef)
+      )
         remove.run(version.evidenceRef);
     }
+  }
+
+  #checkSkillTrials(input: ChatDeletionSelection, scope: RoundScope): void {
+    const chosen = new Set(input.skillTrials?.ids);
+    const trials = this.#database
+      .prepare(
+        `SELECT id, state FROM skill_trials WHERE owner_id = ? AND agent_id = ?
+          AND (run_id IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?)))`,
+      )
+      .all(
+        input.ownerId,
+        input.agentId,
+        JSON.stringify(scope.runIds),
+        JSON.stringify([...chosen]),
+      ) as { id: string; state: string }[];
+    if (trials.length !== chosen.size || trials.some(({ id }) => !chosen.has(id)))
+      throw new ChatDeletionError("CHAT_DELETION_CHANGED");
+    if (trials.some(({ state }) => state === "running"))
+      throw new ChatDeletionError("CHAT_DELETION_ROUND_RUNNING");
   }
 
   #clearQuote(table: string, key: StoredRow, columns: StoredRow): void {
@@ -747,14 +806,44 @@ export class ChatDeletionStore {
     return [...refs];
   }
 
-  #withoutPurgedCopies({ table, rows }: BundledRows): BundledRows {
-    if (!COPY_TABLES.has(table)) return { table, rows };
-    const here = new Set(
+  #pointersTo(refs: readonly string[]): readonly DetachedReference[] {
+    return Object.entries(this.#registry).flatMap(([table, entry]) =>
+      "pointer" in entry && entry.pointer
+        ? this.#rows.pointingAt(table, entry.pointer.column, refs)
+        : [],
+    );
+  }
+
+  #pointElsewhere(table: string, key: StoredRow, emptyRef: string): void {
+    const entry = this.#registry[table];
+    if (!entry || !("pointer" in entry) || !entry.pointer)
+      throw new TypeError(`${table} does not point at text`);
+    const { column, becomes } = entry.pointer;
+    const match = Object.keys(key).map((name) => `${quoted(name)} IS ?`);
+    this.#database
+      .prepare(`UPDATE ${quoted(table)} SET ${quoted(column)} = ? WHERE ${match.join(" AND ")}`)
+      .run(becomes === "null" ? null : emptyRef, ...Object.values(key));
+  }
+
+  #withPayloadHere(pointers: readonly DetachedReference[]): readonly DetachedReference[] {
+    const here = this.#payloadsHere(pointers.flatMap(({ columns }) => Object.values(columns)));
+    return pointers.filter(({ columns }) =>
+      Object.values(columns).every((ref) => here.has(String(ref))),
+    );
+  }
+
+  #payloadsHere(refs: readonly StoredValue[]): ReadonlySet<string> {
+    return new Set(
       this.#database
         .prepare("SELECT ref FROM payloads WHERE ref IN (SELECT value FROM json_each(?))")
         .pluck()
-        .all(JSON.stringify(rows.map((row) => row["payload_ref"]))) as string[],
+        .all(JSON.stringify(refs)) as string[],
     );
+  }
+
+  #withoutPurgedCopies({ table, rows }: BundledRows): BundledRows {
+    if (!COPY_TABLES.has(table)) return { table, rows };
+    const here = this.#payloadsHere(rows.map((row) => row["payload_ref"] ?? null));
     const gone = (row: StoredRow) =>
       row["payload_ref"] !== null && !here.has(String(row["payload_ref"]));
     return {
@@ -890,7 +979,9 @@ export class ChatDeletionStore {
       run: scope.runIds,
       message: scope.messageIds,
       "dispatched-thread": scope.dispatchedThreadIds,
+      "skill-trial": input.skillTrials?.ids ?? [],
     }[found.holds];
+    const where = found.at === undefined ? quoted(found.column) : `${quoted(found.column)} ->> ?`;
     const owned =
       found.ownerFrom === "run"
         ? `${quoted(found.column)} IN (SELECT id FROM runs WHERE owner_id = ? AND agent_id = ?)`
@@ -898,8 +989,13 @@ export class ChatDeletionStore {
     return {
       table,
       where: `${owned}
-        AND ${quoted(found.column)} IN (SELECT value FROM json_each(?))`,
-      parameters: [input.ownerId, input.agentId, JSON.stringify(values)],
+        AND ${where} IN (SELECT value FROM json_each(?))`,
+      parameters: [
+        input.ownerId,
+        input.agentId,
+        ...(found.at === undefined ? [] : [found.at]),
+        JSON.stringify(values),
+      ],
     };
   }
 
@@ -1010,7 +1106,10 @@ export class ChatDeletionStore {
     requestRebuild(this.#database, place, "index", joinedRanges([...turns, ...changed]));
   }
 
-  #payloadRefs(sealed: SealedRounds, others: readonly string[] = []): readonly string[] {
+  #payloadRefs(
+    sealed: Omit<SealedRounds, "pointers">,
+    others: readonly string[] = [],
+  ): readonly string[] {
     const texts = new Set(others);
     const add = (row: StoredRow) => {
       for (const value of Object.values(row)) if (typeof value === "string") texts.add(value);

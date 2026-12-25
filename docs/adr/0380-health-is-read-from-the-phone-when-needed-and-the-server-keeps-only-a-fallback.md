@@ -34,7 +34,7 @@ verified_at: "598b2ec9cdfc929f61814e18b0f889492e08c996"
 
 ## 定了什么
 
-健康改成当场读手机，服务器只留一份备用（Andy 2026-12-22 同意）。可点原型：<https://claude.ai/artifact/73ERHSbJSEdeeg2miguCyx>
+健康改成当场读手机，服务器只留一份备用（Andy 2026-12-22 同意）。可点原型：<https://claude.ai/artifact/73ERHSbJSEdeeg2miguCyx>。健康页里“以前”只列最近 7 天，更早的点进单独一页看（Andy 2026-12-25 同意，原型：<https://claude.ai/artifact/TpakByGFSYhM9ap34WiBnT>）
 
 ```mermaid
 flowchart LR

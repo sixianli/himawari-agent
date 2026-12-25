@@ -63,7 +63,6 @@ import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
 import {
   AccountDeletion,
-  ActionHoldHub,
   BrowserTextPayloadReader,
   buildHttpGatewayServer,
   DeviceActionHub,
@@ -85,6 +84,7 @@ import {
   type PerceptionLimitWarning,
   PerceptionService,
   ScopedThreadSearchTokenizer,
+  ThreadSignalHub,
   writeSetupCode,
 } from "@himawari-agent/platform-node";
 import {
@@ -203,7 +203,7 @@ export interface Harness {
   };
   readonly vault: VaultService;
   readonly vaultNotified: string[];
-  readonly holds: ActionHoldHub;
+  readonly threadSignals: ThreadSignalHub;
   readonly modelAvailability: ModelAvailability | undefined;
 }
 
@@ -621,7 +621,7 @@ export async function harness(
   });
   await perception.prepareDirectories();
   const hub = new DeviceActionHub();
-  const holds = new ActionHoldHub();
+  const threadSignals = new ThreadSignalHub();
   const notifications = {
     hub: new DeviceNotificationHub(),
     presence: new DevicePresence(),
@@ -828,7 +828,7 @@ export async function harness(
           scope.ownerId === ownerId && scope.agentId === agentId ? actions.service : undefined,
         hub,
       },
-      holds,
+      threadSignals,
       ...(options.withoutNotifications
         ? {}
         : {
@@ -952,7 +952,7 @@ export async function harness(
     vault,
     vaultNotified,
     notifications,
-    holds,
+    threadSignals,
     readText: async (contentRef) => {
       const payload = await repository.payloadStore(ownerId, agentId).get(contentRef);
       if (!payload) return undefined;

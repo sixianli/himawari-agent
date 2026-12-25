@@ -6,7 +6,7 @@ supersedes: ""
 superseded_by: ""
 amends: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0018-sqlite-product-state-authority.md"
 date: "2026-11-14"
-covers: ".claude/rules/incident-gates.md, .claude/rules/owner-standing-rules.md, packages/persistence-sqlite/src/migration-engine.ts, packages/persistence-sqlite/src/migrations/0095_correction_propagation.sql, packages/persistence-sqlite/src/sqlite-decision-ledger-operations.ts, packages/persistence-sqlite/src/sqlite-recovery-point.ts, scripts/check-audit-schema-range.mjs, scripts/delivery-mode/make-packet.py, scripts/delivery-mode/packet-template/s0-db/read-s0-db.mjs, scripts/operations/workspace-lifecycle-audit.mjs, scripts/run-all-checks.mjs"
+covers: ".claude/rules/incident-gates.md, .claude/rules/owner-standing-rules.md, packages/persistence-sqlite/src/migration-engine.ts, packages/persistence-sqlite/src/migrations/0095_correction_propagation.sql, packages/persistence-sqlite/src/sqlite-decision-ledger-operations.ts, packages/persistence-sqlite/src/sqlite-recovery-point.ts, scripts/delivery-mode/make-packet.py, scripts/delivery-mode/packet-template/s0-db/read-s0-db.mjs, scripts/run-all-checks.mjs"
 verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 ---
 
@@ -53,7 +53,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 7. 上线打包脚本按整数取目标版本并要求连续：`scripts/delivery-mode/make-packet.py:122` 原文 `if not numbers or numbers != list(range(1, len(numbers) + 1)):`；第 159 行用正则解析 `migration-engine.ts` 的数组；第 167 行检查每个待跑迁移有没有碰“受保护的表”。
 8. 生产机上的读库脚本要求记录是 1..N：`scripts/delivery-mode/packet-template/s0-db/read-s0-db.mjs:79` 原文 `assert(ledger.length === current && ledger.every((row, index) => row.sequence === index + 1), "__PKT_LABEL_UPPER___DB_LEDGER_INVALID");`。
 9. 备份恢复按整数比版本：`packages/persistence-sqlite/src/sqlite-recovery-point.ts:961` 原文 `if (manifest.schemaSequence !== expectedSchemaSequence) {`。
-10. 审计脚本写死支持的最高版本，并有检查要求它等于最新迁移号：`scripts/operations/workspace-lifecycle-audit.mjs:5` 原文 `export const SUPPORTED_SCHEMA_MAX = 95;`；`scripts/check-audit-schema-range.mjs` 不等就报 `AUDIT_SCHEMA_RANGE_STALE`（事故 I-46，`docs/incidents-and-gates.md:84`）。
+10. 审计脚本写死支持的最高版本，并有检查要求它等于最新迁移号：`scripts/operations/workspace-lifecycle-audit.mjs:5` 原文 `export const SUPPORTED_SCHEMA_MAX = 95;`；[scripts/check-audit-schema-range.mjs](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/scripts/check-audit-schema-range.mjs) 不等就报 [AUDIT_SCHEMA_RANGE_STALE](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/scripts/check-audit-schema-range.mjs)（事故 I-46，`docs/incidents-and-gates.md:84`）。
 11. 写死迁移号已经出过两次事故：I-46 和 I-61（`docs/incidents-and-gates.md:98`，“和 I-46 是同一类错误（写死迁移号范围）的另一处”）；`docs/lessons.md:667` 记了写死迁移编号的测试漏跑、main 上 16 个用例一直失败。
 12. 合并前本地基本检查必过：`.agents/instructions/delivery-mode.md:27` 原文“合并进 `main` 之前，PR 最新提交上的 `ci/required` 必须是成功……上面的本地基本检查照样必过”。
 13. `decision_ledger` 的 `kind` 列是写在 CHECK 里的枚举：`packages/persistence-sqlite/src/migrations/0095_correction_propagation.sql:23` 原文 `kind TEXT NOT NULL CHECK (`，下一行 `kind IN (`。
@@ -118,8 +118,8 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 ### 二、每加一个迁移只新增文件，不改任何共用的行（对应根因 3）
 
 - 引擎启动时扫描迁移目录，和冻结的旧清单合成一份清单，这是唯一的来源。0001 到冻结时 main 上最后一个四位号的数组原样冻结成“旧清单”，以后不再往里加；`LATEST_MIGRATION_SEQUENCE` 改成这份合成清单的个数（现在取数组最后一项，`migration-engine.ts:747`，冻结后就不会再变，必须改）。
-- 所有扫描迁移目录的脚本（`make-packet.py`、`check-audit-schema-range.mjs` 等）遇到既不是旧四位格式、也不是新时间戳格式的文件一律报错，不许静默跳过。现在它们只认四位号，新文件会被悄悄忽略，打包会以为没有新迁移。
-- 审计脚本 `workspace-lifecycle-audit.mjs` 不再按版本号判断：删掉 [SUPPORTED_SCHEMA_MAX](https://github.com/sixianli/himawari-agent/blob/4995b66c914aab45ffecc51fe8c9c7802139951e/scripts/delivery-mode/packet-template/acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs) 和 `version >= 33` 这类按号开关，改成数老清单（`LEGACY_MIGRATION_COUNT`，现在是 95）和检查它读的 16 张表（`AUDIT_READ_TABLES`）都在；版本不低于 95 时表缺了就拒绝，低于 95 的老库保留原来的按版本号读法，因为它们读的表本来就可能还没建。新迁移碰了这些表，`check-audit-schema-range.mjs` 要求在 `AUDIT_REVIEWED_MIGRATIONS` 里登记审计脚本已复核（I-46 要防的就是“新迁移改了审计读的表”）。代价：这道复核只在仓库检查里，生产机上直接跑审计脚本时，遇到带编号的新迁移不再像以前那样因“版本太高”而拒绝；这是有意的取舍，因为再写死一个上界就要每个迁移改一次共用的行，那正是要去掉的。
+- 所有扫描迁移目录的脚本（`make-packet.py`、[check-audit-schema-range.mjs](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/scripts/check-audit-schema-range.mjs) 等）遇到既不是旧四位格式、也不是新时间戳格式的文件一律报错，不许静默跳过。现在它们只认四位号，新文件会被悄悄忽略，打包会以为没有新迁移。
+- 审计脚本 `workspace-lifecycle-audit.mjs` 不再按版本号判断：删掉 [SUPPORTED_SCHEMA_MAX](https://github.com/sixianli/himawari-agent/blob/4995b66c914aab45ffecc51fe8c9c7802139951e/scripts/delivery-mode/packet-template/acceptance/cloud/probe-source/scripts/operations/workspace-lifecycle-audit.mjs) 和 `version >= 33` 这类按号开关，改成数老清单（`LEGACY_MIGRATION_COUNT`，现在是 95）和检查它读的 16 张表（[AUDIT_READ_TABLES](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/scripts/check-audit-schema-range.mjs)）都在；版本不低于 95 时表缺了就拒绝，低于 95 的老库保留原来的按版本号读法，因为它们读的表本来就可能还没建。新迁移碰了这些表，[check-audit-schema-range.mjs](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/scripts/check-audit-schema-range.mjs) 要求在 [AUDIT_REVIEWED_MIGRATIONS](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/scripts/check-audit-schema-range.mjs) 里登记审计脚本已复核（I-46 要防的就是“新迁移改了审计读的表”）。代价：这道复核只在仓库检查里，生产机上直接跑审计脚本时，遇到带编号的新迁移不再像以前那样因“版本太高”而拒绝；这是有意的取舍，因为再写死一个上界就要每个迁移改一次共用的行，那正是要去掉的。
 - 写死版本号的测试改成从清单推算（`docs/lessons.md:667` 已建议的方向）。
 
 ### 三、库里按“跑过哪些”记，晚合的也能补跑（对应根因 1、2）

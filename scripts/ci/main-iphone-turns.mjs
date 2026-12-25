@@ -6,22 +6,31 @@ import { BUILD_UNIT } from "./iphone-suite.mjs";
 import { macQueue } from "./mac-queue.mjs";
 import { gh } from "./main-green.mjs";
 import { changedFiles, gitIn, onlyDocumentsSince, planRound } from "./main-iphone.mjs";
+import { planAudit } from "./main-iphone-audit.mjs";
 import { roundClaim } from "./main-iphone-claim.mjs";
 import {
+  auditOutcome,
   buildOf,
   finishTask,
   giveBack,
   located,
   MACS_AT_ONCE,
+  onMacs,
+  openAudit,
   openRound,
   running,
+  SCROLL_UNIT,
   startable,
   takeTask,
   usesMac,
 } from "./main-iphone-round.mjs";
 import { createStateStore } from "./main-iphone-state.mjs";
 
-const NIGHT_MS = 5 * 3600 * 1000;
+const HOUR_MS = 3600 * 1000;
+const NIGHT_MS = 5 * HOUR_MS;
+const AUDIT_NIGHT_MS = 3 * HOUR_MS;
+const AUDITS_APART_MS = 12 * HOUR_MS;
+const SLOTS = ["current", "audit"];
 const DECIDES_RESULTS = [
   /^\.github\/workflows\/main-iphone\.yml$/u,
   /^scripts\/ci\/(?:iphone-suite|main-iphone|main-iphone-round)\.mjs$/u,
@@ -30,7 +39,7 @@ const DECIDES_RESULTS = [
 const decidesResults = (file) => DECIDES_RESULTS.some((pattern) => pattern.test(file));
 
 export const onlyPackagesGoFirst = (round, now) =>
-  round.nightly && now - Date.parse(round.at) < NIGHT_MS;
+  round.nightly && now - Date.parse(round.at) < (round.onlyReports ? AUDIT_NIGHT_MS : NIGHT_MS);
 
 export function wantsNewRound({ state, head, nightly, git }) {
   if (nightly) return true;
@@ -72,7 +81,7 @@ const withoutLost = (round, lost) =>
 
 const readyToConclude = (round) => startable(round).some((task) => !usesMac(task));
 
-async function stillRunning({ runs = [], repo, api }) {
+async function stillRunning({ runs, repo, api }) {
   const found = [];
   for (const run of runs) {
     const { status } = await api("GET", `repos/${repo}/actions/runs/${run}`);
@@ -81,124 +90,208 @@ async function stillRunning({ runs = [], repo, api }) {
   return found;
 }
 
-async function macsToTake({ round, repo, api, now }) {
-  const ready = startable(round).length;
-  if (ready === 0) return { macs: 0, why: "nothing-to-start-now" };
-  const fromBefore = await stillRunning({ runs: round.replacedRuns, repo, api });
-  const counted = [...running(round).map(({ run }) => run), ...fromBefore];
-  const free = round.macs - counted.length;
-  if (free <= 0) return { macs: 0, why: "enough-macs-in-use" };
-  const { waiting, queuedSuiteRuns } = await macQueue({
-    repo,
-    api,
-    onlyPackages: onlyPackagesGoFirst(round, now),
-  });
-  if (waiting.length > 0)
-    return { macs: 0, why: `others-wait-for-a-mac runs=${waiting.join(",")}` };
-  const onTheirWay = queuedSuiteRuns.filter((run) => !counted.includes(run)).length;
-  return { macs: Math.min(free, ready), onTheirWay };
+async function openRounds({ state, repo, run, api, now }) {
+  const open = [];
+  for (const slot of SLOTS.filter((each) => state[each])) {
+    const lost = await lostRuns({ round: state[slot], repo, run, api });
+    open.push({ slot, id: state[slot].id, lost, round: withoutLost(state[slot], lost) });
+  }
+  const suiteFirst = open[0]?.slot === "current" && onlyPackagesGoFirst(open[0].round, now);
+  return suiteFirst ? open : open.toSorted((one, other) => onMacs(one.round) - onMacs(other.round));
 }
 
-export async function pick({ store, repo, run, head, git, plan, nightly, macs, api = ghApi, now }) {
+async function nextTurn({ open, repo, api, now }) {
+  const concluding = open.find(({ round }) => readyToConclude(round));
+  if (concluding) return { turn: concluding, macs: 0, onTheirWay: 0 };
+  const ready = open.filter(({ round }) => startable(round).length > 0);
+  if (ready.length === 0) return { why: "nothing-to-start-now" };
+  const replaced = open.flatMap(({ round }) => round.replacedRuns ?? []);
+  const counted = [
+    ...open.flatMap(({ round }) => running(round).map(({ run }) => run)),
+    ...(await stillRunning({ runs: replaced, repo, api })),
+  ];
+  const free = Math.min(...open.map(({ round }) => round.macs)) - counted.length;
+  if (free <= 0) return { why: "enough-macs-in-use" };
+  const queues = new Map();
+  const queueFor = async (round) => {
+    const onlyPackages = onlyPackagesGoFirst(round, now);
+    if (!queues.has(onlyPackages))
+      queues.set(onlyPackages, await macQueue({ repo, api, onlyPackages }));
+    return queues.get(onlyPackages);
+  };
+  const allowed = [];
+  for (const each of ready)
+    if ((await queueFor(each.round)).waiting.length === 0) allowed.push(each);
+  if (allowed.length === 0) {
+    const { waiting } = await queueFor(ready[0].round);
+    return { why: `others-wait-for-a-mac runs=${waiting.join(",")}` };
+  }
+  const { queuedSuiteRuns } = await queueFor(allowed[0].round);
+  const wanted = allowed.reduce((sum, { round }) => sum + startable(round).length, 0);
+  return {
+    turn: allowed[0],
+    macs: Math.min(free, wanted),
+    onTheirWay: queuedSuiteRuns.filter((run) => !counted.includes(run)).length,
+  };
+}
+
+const runsOf = (round) => (round ? running(round).map((task) => task.run) : []);
+
+export function auditIsDue(state, now) {
+  const last = state.audit?.at ?? state.audits.at(-1)?.startedAt;
+  return !last || now - Date.parse(last) >= AUDITS_APART_MS;
+}
+
+async function startAudit({ store, shardsFor, run, head, macs, now }) {
+  const before = store.load().state;
+  if (!auditIsDue(before, now)) return;
+  const shards = await shardsFor(before);
+  if (shards.length === 0) return;
+  const at = new Date(now).toISOString();
+  store.change((state) =>
+    auditIsDue(state, now)
+      ? {
+          ...state,
+          audits: state.audit
+            ? [...state.audits, { ...auditOutcome(state.audit), at }]
+            : state.audits,
+          audit: {
+            ...openAudit({ head, shards, run, at, macs }),
+            replacedRuns: runsOf(state.audit),
+          },
+        }
+      : state,
+  );
+}
+
+export async function pick({
+  store,
+  repo,
+  run,
+  head,
+  git,
+  plan,
+  nightly,
+  shardsFor = null,
+  macs,
+  api = ghApi,
+  now,
+}) {
   const wants = (state) => wantsNewRound({ state, head, nightly, git });
   const before = store.load().state;
+  let sameAsLastRed = false;
   if (wants(before)) {
     const planned = await plan(before);
-    if (!planned) return { why: "same-as-the-last-red-round" };
-    const at = new Date(now).toISOString();
-    const round = openRound({ plan: planned, nightly, run, at, macs });
-    store.change((state) =>
-      wants(state)
-        ? {
-            ...state,
-            rounds: state.current
-              ? [...state.rounds, replacedRound(state.current, at)]
-              : state.rounds,
-            current: {
-              ...round,
-              replacedRuns: state.current ? running(state.current).map((task) => task.run) : [],
-            },
-          }
-        : state,
-    );
+    sameAsLastRed = !planned;
+    if (planned) {
+      const at = new Date(now).toISOString();
+      const round = openRound({ plan: planned, nightly, run, at, macs });
+      store.change((state) =>
+        wants(state)
+          ? {
+              ...state,
+              rounds: state.current
+                ? [...state.rounds, replacedRound(state.current, at)]
+                : state.rounds,
+              current: { ...round, replacedRuns: runsOf(state.current) },
+            }
+          : state,
+      );
+    }
   }
-  const { current } = store.load().state;
-  if (!current) return { why: "nothing-new-to-test" };
-  const lost = await lostRuns({ round: current, repo, run, api });
-  const round = withoutLost(current, lost);
-  if (!readyToConclude(round)) {
-    const { macs, why } = await macsToTake({ round, repo, api, now });
-    if (macs === 0) return { why };
-  }
+  if (shardsFor) await startAudit({ store, shardsFor, run, head, macs, now });
+  const { state: standing } = store.load();
+  const open = await openRounds({ state: standing, repo, run, api, now });
+  if (open.length === 0)
+    return { why: sameAsLastRed ? "same-as-the-last-red-round" : "nothing-new-to-test" };
+  const { turn, why } = await nextTurn({ open, repo, api, now });
+  if (!turn) return { why };
   let taken = null;
   store.change((state) => {
-    taken =
-      state.current?.id === current.id ? takeTask(withoutLost(state.current, lost), run) : null;
-    return taken ? { ...state, current: taken.round } : state;
+    taken = null;
+    if (state[turn.slot]?.id !== turn.id) return state;
+    const kept = open
+      .filter(({ slot, id }) => state[slot]?.id === id)
+      .map(({ slot, lost }) => [slot, withoutLost(state[slot], lost)]);
+    const macsInUse = kept.reduce((sum, [, round]) => sum + onMacs(round), 0);
+    taken = takeTask(new Map(kept).get(turn.slot), run, macsInUse);
+    return taken ? { ...state, [turn.slot]: taken.round } : state;
   });
   return taken ?? { why: "taken-by-another-run" };
 }
 
 const repeats = ({ id }) => !id.startsWith("part-") && id !== "build-1";
 
+const slotHolding = (state, held) => SLOTS.find((slot) => state[slot] && holds(state[slot], held));
+
 export async function record({ store, repo, run, id, results, claimOf, api = ghApi }) {
   const noMachine = results ? [] : await jobsWithoutMachine({ repo, runId: run, api });
   const machineFailed = noMachine.length === 0;
   const finished = (round) =>
     results ? finishTask(round, id, results) : giveBack(round, id, { machineFailed });
-  const { current } = store.load().state;
+  const { state: before } = store.load();
   const wouldRepeat =
-    current &&
-    holds(current, { id, run }) &&
-    startable(finished(current)).some((task) => usesMac(task) && repeats(task));
-  const claim = wouldRepeat ? await claimOf(current) : "";
-  let concluding = false;
+    slotHolding(before, { id, run }) === "current" &&
+    startable(finished(before.current)).some((task) => usesMac(task) && repeats(task));
+  const claim = wouldRepeat ? await claimOf(before.current) : "";
+  let concluding = "";
   store.change((state) => {
-    concluding = false;
+    concluding = "";
     const settledRuns = [...new Set([...state.settledRuns, run])];
-    if (!state.current || !holds(state.current, { id, run })) return { ...state, settledRuns };
-    const round = finished({ ...state.current, claim: state.current.claim || claim });
-    concluding = readyToConclude(round);
-    return {
-      ...state,
-      settledRuns,
-      current: concluding ? takeTask(round, run).round : round,
-    };
+    const slot = slotHolding(state, { id, run });
+    if (!slot) return { ...state, settledRuns };
+    const round = finished({ ...state[slot], claim: state[slot].claim || claim });
+    const last = readyToConclude(round);
+    concluding = last ? whatConcludes(round) : "";
+    return { ...state, settledRuns, [slot]: last ? takeTask(round, run).round : round };
   });
   return { concluding, noMachine: noMachine.map(({ name }) => name) };
 }
 
+const whatConcludes = (round) => (round.onlyReports ? "audit" : "suite");
+
+export const nextRunRequest = ({ repo, ref, only }) => [
+  "api",
+  "-X",
+  "POST",
+  `repos/${repo}/actions/workflows/${SUITE_WORKFLOW}/dispatches`,
+  "-f",
+  `ref=${ref}`,
+  ...(only ? ["-f", `inputs[only]=${only}`] : []),
+];
+
 export async function goOn({ store, repo, ref, afterRound, dispatch, now, api = ghApi }) {
   const { state } = store.load();
-  if (!state.current) {
-    const last = state.rounds.at(-1);
-    if (!afterRound || !last) return "no-round-is-open";
+  const last = state.rounds.at(-1);
+  if (!state.current && afterRound && last) {
     const { sha } = await api("GET", `repos/${repo}/commits/${ref}`);
-    if (sha === last.sha) return `${ref} is still ${sha.slice(0, 9)}`;
-    await dispatch();
-    return `started for ${sha.slice(0, 9)}, the last round tested ${last.sha.slice(0, 9)}`;
+    if (sha !== last.sha) {
+      await dispatch();
+      return `started for ${sha.slice(0, 9)}, the last round tested ${last.sha.slice(0, 9)}`;
+    }
+    if (!state.audit) return `${ref} is still ${sha.slice(0, 9)}`;
   }
-  const lost = await lostRuns({ round: state.current, repo, api });
-  const round = withoutLost(state.current, lost);
-  if (readyToConclude(round)) {
+  const open = await openRounds({ state, repo, api, now });
+  if (open.length === 0) return "no-round-is-open";
+  const { turn, macs, why, onTheirWay } = await nextTurn({ open, repo, api, now });
+  if (!turn) return why;
+  if (readyToConclude(turn.round)) {
     await dispatch();
     return "started the conclusion";
   }
-  const { macs, why, onTheirWay } = await macsToTake({ round, repo, api, now });
-  if (macs === 0) return why;
   const more = Math.max(0, macs - onTheirWay);
   for (let started = 0; started < more; started += 1) await dispatch();
   return `started ${more}, already on their way ${onTheirWay}`;
 }
 
-export function taskResults({ kind, directory, build }) {
-  if (kind === "build")
-    return (
-      {
-        success: [{ unit: BUILD_UNIT, state: "passed" }],
-        failure: [{ unit: BUILD_UNIT, state: "failed" }],
-      }[build] ?? null
-    );
+const ONE_JOB_ONE_ANSWER = { build: BUILD_UNIT, scroll: SCROLL_UNIT };
+
+export function taskResults({ kind, directory, job }) {
+  const unit = ONE_JOB_ONE_ANSWER[kind];
+  if (unit) {
+    const state = { success: "passed", failure: "failed" }[job];
+    return state ? [{ unit, state }] : null;
+  }
   const file = path.join(directory, "results.json");
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
 }
@@ -211,6 +304,7 @@ export function picked({ round, task }, now) {
     head: round.head,
     known: round.known,
     build_run: buildOf(round)?.run ?? "",
+    conclude: usesMac(task) ? "" : whatConcludes(round),
     search: {
       base: round.base,
       head: round.head,
@@ -254,6 +348,10 @@ async function main([command, ...rest]) {
       macs: env.GITHUB_REF === "refs/heads/main" ? MACS_AT_ONCE : 1,
       now: Date.now(),
       plan: (state) => planRound({ state, head, git, root, nightly, only: env.ONLY ?? "" }),
+      shardsFor:
+        env.AUDIT === "true"
+          ? (state) => planAudit({ state, head, git, root, only: env.ONLY ?? "" })
+          : null,
     });
     if (taken.task) output(picked(taken, Date.now()));
     say(
@@ -269,7 +367,7 @@ async function main([command, ...rest]) {
       repo,
       run,
       id: env.TASK,
-      results: taskResults({ kind: env.KIND, directory: rest[0], build: env.BUILD_RESULT }),
+      results: taskResults({ kind: env.KIND, directory: rest[0], job: env.JOB_RESULT }),
       claimOf: (round) =>
         roundClaim({
           runs: round.runs,
@@ -282,7 +380,7 @@ async function main([command, ...rest]) {
     });
     output({ conclude: concluding });
     say(
-      `MAIN_IPHONE_RECORD ${env.TASK} concluding=${concluding}${noMachine.length > 0 ? ` github-gave-no-mac=${noMachine.join(",")}` : ""}`,
+      `MAIN_IPHONE_RECORD ${env.TASK} concluding=${concluding || "no"}${noMachine.length > 0 ? ` github-gave-no-mac=${noMachine.join(",")}` : ""}`,
     );
     return;
   }
@@ -294,15 +392,7 @@ async function main([command, ...rest]) {
       ref,
       afterRound: rest[0] === "after-round",
       now: Date.now(),
-      dispatch: () =>
-        gh([
-          "api",
-          "-X",
-          "POST",
-          `repos/${repo}/actions/workflows/${SUITE_WORKFLOW}/dispatches`,
-          "-f",
-          `ref=${ref}`,
-        ]),
+      dispatch: () => gh(nextRunRequest({ repo, ref, only: env.ONLY ?? "" })),
     });
     say(`MAIN_IPHONE_CONTINUE ${said}`);
     return;

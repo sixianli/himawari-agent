@@ -78,11 +78,16 @@ export async function createScriptedModelFixture(replies: readonly ScriptedReply
     };
     fauxAssistantMessage(
       content: unknown,
-      options?: { stopReason: string; errorMessage?: string },
+      options?: { stopReason?: string; errorMessage?: string; timestamp?: number },
     ): unknown;
   };
   const faux = ai.fauxProvider();
   const observed: unknown[] = [];
+  let lastWritten = 0;
+  const writtenAt = () => {
+    lastWritten = Math.max(Date.now(), lastWritten + 1);
+    return lastWritten;
+  };
   faux.setResponses(
     replies.map(({ text, tools = [], failsWith, before }) => (context: unknown) => {
       observed.push(observedRequest(context));
@@ -91,14 +96,16 @@ export async function createScriptedModelFixture(replies: readonly ScriptedReply
         return ai.fauxAssistantMessage(text ?? "", {
           stopReason: "error",
           errorMessage: failsWith,
+          timestamp: writtenAt(),
         });
-      if (tools.length === 0) return ai.fauxAssistantMessage(text ?? "");
+      if (tools.length === 0)
+        return ai.fauxAssistantMessage(text ?? "", { timestamp: writtenAt() });
       return ai.fauxAssistantMessage(
         [
           ...(text === undefined ? [] : [{ type: "text", text }]),
           ...tools.map((call) => ({ type: "toolCall", ...call })),
         ],
-        { stopReason: "toolUse" },
+        { stopReason: "toolUse", timestamp: writtenAt() },
       );
     }),
   );

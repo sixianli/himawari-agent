@@ -27,6 +27,7 @@ import {
   type RemovedSkillQuotes,
   type RewrittenSkillEvidence,
   type SkillDeletionPlan,
+  type SkillTrialSelection,
   type SkillVersionEvidence,
   type ThreadCreateInput,
   withoutSkillQuotes,
@@ -37,6 +38,7 @@ import { type ProductionChatFiles, placedPathsOfCard } from "./production-chat-f
 import type { ProductionComputerTrash } from "./production-computer-tools.js";
 import { quoteFromOwnerMessage } from "./production-memory-candidates.js";
 import { parseSkillEvidence, type SkillEvidence } from "./production-skill-book.js";
+import type { ProductionSkillTrials } from "./production-skill-trials.js";
 import { uploadedArtifact, uploadedFiles } from "./production-uploaded-files.js";
 
 export const CHAT_TRASH_RETENTION_DAYS = 7;
@@ -70,6 +72,7 @@ export interface ProductionChatDeletionOptions {
   readonly computer?: () => ProductionComputerTrash;
   readonly authority: () => ThreadCreateInput["authority"];
   readonly stops?: ChatDeletionStops;
+  readonly skillTrials?: Pick<ProductionSkillTrials, "holding" | "letGo">;
   readonly list?: ChatDeletionList;
   readonly clock: ClockPort;
   readonly warn?: (event: Record<string, unknown>) => void;
@@ -92,7 +95,16 @@ export interface DeleteRoundsInput {
   readonly deleteFiles: boolean;
 }
 
-type SelectedRounds = DeleteRoundsInput & { readonly copyRefs: readonly string[] };
+type SelectedRounds = DeleteRoundsInput & {
+  readonly copyRefs: readonly string[];
+  readonly skillTrials: SkillTrialSelection;
+};
+
+const NO_SKILL_TRIALS: SkillTrialSelection = Object.freeze({
+  ids: [],
+  threadIds: [],
+  payloadRefs: [],
+});
 
 export class ProductionChatDeletion {
   readonly #options: ProductionChatDeletionOptions;
@@ -222,7 +234,9 @@ export class ProductionChatDeletion {
       try {
         for (let attempt = 1; ; attempt += 1)
           try {
-            const selected = { ...input, copyRefs: await this.#copies(input) };
+            const selected = { ...input, ...(await this.#copies(input)) };
+            if (selected.skillTrials.ids.length > 0)
+              await this.#options.skillTrials?.letGo(selected.skillTrials.ids);
             await this.#stopRounds(selected, until, pause?.stillWriting);
             await this.#moveToTrash(selected, times);
             break;
@@ -246,10 +260,15 @@ export class ProductionChatDeletion {
     return saved;
   }
 
-  async #copies(input: DeleteRoundsInput): Promise<readonly string[]> {
+  async #copies(
+    input: DeleteRoundsInput,
+  ): Promise<Pick<SelectedRounds, "copyRefs" | "skillTrials">> {
     const { store } = this.#options;
-    const selection = { ...this.#scope(), messageIds: input.messageIds };
-    const { evidence, plan, deletedMessages } = await this.#plan(input.messageIds, input);
+    const { evidence, skillTrials, plan, deletedMessages } = await this.#plan(
+      input.messageIds,
+      input,
+    );
+    const selection = { ...this.#scope(), messageIds: input.messageIds, skillTrials };
     const { threadId, elsewhere, dispatchedThreadIds, messageIds } = evidence.scope;
     const reworded = new Map(
       plan.reword.map(({ memoryId, contentRef }) => [memoryId, contentRef] as const),
@@ -284,7 +303,7 @@ export class ProductionChatDeletion {
       );
       copies.push(...refs.filter((_, index) => isCopy(texts[index] ?? "")));
     }
-    return copies;
+    return { copyRefs: copies, skillTrials };
   }
 
   async #moveToTrash(
@@ -292,13 +311,17 @@ export class ProductionChatDeletion {
     times?: Pick<ListedChatDeletion, "requestedAt" | "purgeAt">,
   ): Promise<void> {
     const { deletionId, messageIds, copyRefs, forgetMemories, deleteFiles } = input;
-    const { evidence, plan, files, filePlan, uploadRefs } = await this.#plan(messageIds, input);
+    const { evidence, skillTrials, plan, files, filePlan, uploadRefs } = await this.#plan(
+      messageIds,
+      input,
+    );
     const requestedAt = times?.requestedAt ?? this.#options.clock.now();
     const { skills, skillEvidence } = await this.#withoutQuotes(evidence, requestedAt);
     const selection = {
       ...this.#scope(),
       messageIds,
       copyRefs,
+      skillTrials,
       memories: plan,
       files: filePlan,
       skills,
@@ -377,7 +400,7 @@ export class ProductionChatDeletion {
   }
 
   async #stopRounds(
-    { messageIds, copyRefs, threadId }: SelectedRounds,
+    { messageIds, copyRefs, skillTrials, threadId }: SelectedRounds,
     until: number,
     stillWriting: (runIds: readonly string[]) => boolean = () => false,
   ): Promise<void> {
@@ -388,11 +411,12 @@ export class ProductionChatDeletion {
         ...this.#scope(),
         messageIds,
         copyRefs,
+        skillTrials,
       });
       if (threadId !== undefined && scope.threadId !== threadId)
         throw deletionFailure("CHAT_DELETION_NOT_FOUND");
       if (
-        scope.unfinishedRunIds.length === 0 &&
+        scope.unfinishedRunIds.length + scope.unfinishedTrialThreadIds.length === 0 &&
         !stillWriting([...scope.runIds, ...scope.laterRunIds])
       )
         return;
@@ -585,18 +609,35 @@ export class ProductionChatDeletion {
     });
   }
 
+  async #evidence(messageIds: readonly string[]): Promise<{
+    readonly evidence: ChatDeletionEvidence;
+    readonly skillTrials: SkillTrialSelection;
+  }> {
+    for (let skillTrials = NO_SKILL_TRIALS; ; ) {
+      const evidence = await this.#options.store.evidence({
+        ...this.#scope(),
+        messageIds,
+        skillTrials,
+      });
+      const held = (await this.#options.skillTrials?.holding(evidence.scope)) ?? NO_SKILL_TRIALS;
+      if (held.ids.length === skillTrials.ids.length) return { evidence, skillTrials };
+      skillTrials = held;
+    }
+  }
+
   async #plan(
     messageIds: readonly string[],
     wanted: { readonly forgetMemories: boolean; readonly deleteFiles: boolean },
   ): Promise<{
     readonly evidence: ChatDeletionEvidence;
+    readonly skillTrials: SkillTrialSelection;
     readonly plan: MemoryDeletionPlan;
     readonly deletedMessages: readonly string[];
     readonly files: readonly DeletedFile[];
     readonly filePlan: FileDeletionPlan;
     readonly uploadRefs: readonly string[];
   }> {
-    const evidence = await this.#options.store.evidence({ ...this.#scope(), messageIds });
+    const { evidence, skillTrials } = await this.#evidence(messageIds);
     const texts = new Map<string, string>();
     const refs = new Set([
       ...evidence.deletedMessageRefs,
@@ -622,6 +663,7 @@ export class ProductionChatDeletion {
     if (!wanted.deleteFiles)
       return {
         evidence,
+        skillTrials,
         plan,
         deletedMessages,
         files: [],
@@ -632,6 +674,7 @@ export class ProductionChatDeletion {
     const removals = [...taken.plan.removals, ...(await this.#placedUploads(taken.uploadRefs))];
     return {
       evidence,
+      skillTrials,
       plan,
       deletedMessages,
       files: taken.files,

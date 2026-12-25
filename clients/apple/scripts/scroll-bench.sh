@@ -4,6 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 app=""
 loads="realistic,plain"
+all_loads="baseline,realistic,realistic-systemfont,plain,plain-systemfont,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,sheet-list-alone,sheet-models-still,sheet-her-still,sheet-memory-still,idle-realistic,idle-realistic-still,idle-answering,idle-background"
 runs=2
 max_ratio=""
 max_worst_ms=""
@@ -15,7 +16,7 @@ profile=""
 out="${TMPDIR:-/tmp}/himawari-scroll-bench"
 
 usage() {
-  echo "usage: clients/apple/scripts/scroll-bench.sh --app PATH/Himawari.app [--loads realistic,plain] [--runs N] [--max-ratio MS_PER_S] [--max-worst-ms MS] [--baseline LOAD --max-over-baseline LOAD=MS_PER_S,...] [--max-main-cpu LOAD=MS_PER_S,...] [--max-count LOAD.FIELD=N,...] [--profile LOAD] [--out DIR]" >&2
+  echo "usage: clients/apple/scripts/scroll-bench.sh --app PATH/Himawari.app [--loads realistic,plain|all] [--runs N] [--max-ratio MS_PER_S] [--max-worst-ms MS] [--baseline LOAD --max-over-baseline LOAD=MS_PER_S,...] [--max-main-cpu LOAD=MS_PER_S,...] [--max-count LOAD.FIELD=N,...] [--profile LOAD] [--out DIR]" >&2
   exit 2
 }
 
@@ -35,6 +36,7 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
+if [ "$loads" = all ]; then loads="$all_loads"; fi
 [ -d "$app" ] || { echo "SCROLL_BENCH_FAILED no app at '$app'" >&2; exit 1; }
 mkdir -p "$out"
 

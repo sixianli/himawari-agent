@@ -1,16 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
-const workflow = parse(
-  readFileSync(
-    path.resolve(import.meta.dirname, "../../.github/workflows/production-ops.yml"),
-    "utf8",
-  ),
-);
+const workflows = path.resolve(import.meta.dirname, "../../.github/workflows");
+const workflow = parse(readFileSync(path.join(workflows, "production-ops.yml"), "utf8"));
 const step = workflow.jobs.ops.steps.find((candidate) => candidate.name === "在生产机上运行");
 const script = path.resolve(import.meta.dirname, "../../scripts/operations/production-ops.sh");
 const directories = [];
@@ -119,5 +115,22 @@ describe("every action the workflow offers can be run", () => {
     expect(workflow.on.schedule).toHaveLength(1);
     expect(step.env.ACTION).toMatch(/inputs\.action \|\| 'browser-walk'/u);
     expect(actions).toContain("browser-walk");
+  });
+});
+
+describe("the line for the production host", () => {
+  const inLine = readdirSync(workflows)
+    .filter((file) => file.endsWith(".yml"))
+    .map((file) => [file, parse(readFileSync(path.join(workflows, file), "utf8"))])
+    .filter(([, { concurrency }]) => concurrency?.group === "production-ops");
+
+  it("[I-261225-f1ar] keeps every waiting run instead of cancelling the one that came before", () => {
+    expect(inLine.map(([file]) => file)).toEqual(["prep-time.yml", "production-ops.yml"]);
+    for (const [file, { concurrency }] of inLine)
+      expect(concurrency, file).toEqual({
+        group: "production-ops",
+        "cancel-in-progress": false,
+        queue: "max",
+      });
   });
 });

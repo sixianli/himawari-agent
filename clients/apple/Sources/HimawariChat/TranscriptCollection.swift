@@ -28,7 +28,10 @@ struct TranscriptCollection: UIViewRepresentable {
     }
 
     func updateUIView(_ view: TranscriptCollectionView, context: Context) {
-        context.coordinator.update(with: self, environment: context.environment)
+        let coordinator = context.coordinator
+        MainWork.shared.measure(coordinator.isAboutToShowOlderRows(models) ? "older-rows" : "list-update") {
+            coordinator.update(with: self, environment: context.environment)
+        }
     }
 }
 
@@ -37,8 +40,10 @@ final class TranscriptCollectionView: UICollectionView {
     private var laidOutSize = CGSize.zero
 
     override func layoutSubviews() {
-        super.layoutSubviews()
-        if fitRowsToWhatTheyDraw() { super.layoutSubviews() }
+        MainWork.shared.measure("list-layout") {
+            super.layoutSubviews()
+            if fitRowsToWhatTheyDraw() { super.layoutSubviews() }
+        }
         if bounds.size != laidOutSize {
             laidOutSize = bounds.size
             sizeChanged()
@@ -127,10 +132,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.selfSizingInvalidation = .disabled
         let registration = UICollectionView.CellRegistration<TranscriptCell, String> { [weak self] cell, _, id in
             let started = CACurrentMediaTime()
-            cell.heights = self?.heights
-            cell.key = id
-            cell.model = self?.models[id]
-            self?.configure(cell, id: id)
+            MainWork.shared.measure("row-configure") {
+                cell.heights = self?.heights
+                cell.key = id
+                cell.model = self?.models[id]
+                self?.configure(cell, id: id)
+            }
             TranscriptCost.shared.configured(since: started)
         }
         source = UICollectionViewDiffableDataSource(collectionView: view) { collection, path, id in
@@ -201,6 +208,10 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         if !overridden || view.traitOverrides.preferredContentSizeCategory != textSize {
             view.traitOverrides.preferredContentSizeCategory = textSize
         }
+    }
+
+    func isAboutToShowOlderRows(_ next: [ChatRowModel]) -> Bool {
+        !order.isEmpty && next.count > order.count && next.last?.row.id == order.last
     }
 
     func update(with transcript: TranscriptCollection, environment: EnvironmentValues) {
@@ -543,8 +554,10 @@ final class TranscriptCell: UICollectionViewCell {
 
     override func layoutSubviews() {
         let started = CACurrentMediaTime()
-        super.layoutSubviews()
-        contentView.layoutIfNeeded()
+        MainWork.shared.measure("row-layout") {
+            super.layoutSubviews()
+            contentView.layoutIfNeeded()
+        }
         TranscriptCost.shared.laidOut(since: started)
     }
 
@@ -565,7 +578,9 @@ final class TranscriptCell: UICollectionViewCell {
         #endif
         let started = CACurrentMediaTime()
         let attributes = layoutAttributes.copy() as? UICollectionViewLayoutAttributes ?? layoutAttributes
-        let wanted = contentView.systemLayoutSizeFitting(CGSize(width: layoutAttributes.size.width, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        let wanted = MainWork.shared.measure("row-size") {
+            contentView.systemLayoutSizeFitting(CGSize(width: layoutAttributes.size.width, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        }
         attributes.size.height = wanted.height
         TranscriptCost.shared.sized(key, since: started)
         if let heights, let key, let model {

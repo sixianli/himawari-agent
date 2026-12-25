@@ -1,6 +1,6 @@
 import type { OwnerRuleScope } from "./owner-rules.js";
 
-export type OwnerSkillSource = "owner_asked";
+export type OwnerSkillSource = "owner_asked" | "self_proposed";
 
 export interface OwnerSkill {
   readonly id: string;

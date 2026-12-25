@@ -79,18 +79,30 @@ const WORDING: Readonly<
   },
 });
 
+function clockText(locale: Locale, at: string, timeZone: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    timeZone,
+    month: "long",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(at));
+}
+
 export function handOverDisplay(
   locale: Locale,
   left: {
     readonly reason: string;
     readonly page: { readonly url: string; readonly title: string };
     readonly seenAt: string;
+    readonly timeZone: string;
     readonly card: SubmissionCard | undefined;
     readonly clears: boolean;
   },
 ): ApprovalDisplayInput {
   const wording = WORDING[locale];
-  const { reason, page, seenAt, card, clears } = left;
+  const { reason, page, seenAt, timeZone, card, clears } = left;
   const place = [page.title.trim(), new URL(page.url).hostname].filter(Boolean).join(" · ");
   return {
     displayTitle: card?.title ?? wording.title,
@@ -103,7 +115,7 @@ export function handOverDisplay(
           label: wording.page,
           value: approvalBodyPreview(place, APPROVAL_CARD_TEXT_MAX_CHARACTERS) ?? "",
         },
-        { label: wording.seenAt, value: seenAt },
+        { label: wording.seenAt, value: clockText(locale, seenAt, timeZone) },
       ],
       warnings: card ? [...card.also] : [],
       fields: [],

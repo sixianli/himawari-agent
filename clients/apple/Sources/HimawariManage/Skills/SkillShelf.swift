@@ -6,11 +6,13 @@ final class SkillShelf {
     private(set) var skills: [OwnerSkill]
     private(set) var details: [String: OwnerSkillDetail]
     let diffs: [OwnerSkillDiff]
+    let trials: [OwnerSkillTrialWork]
 
-    init(skills: [OwnerSkill], details: [OwnerSkillDetail] = [], diffs: [OwnerSkillDiff] = []) {
+    init(skills: [OwnerSkill], details: [OwnerSkillDetail] = [], diffs: [OwnerSkillDiff] = [], trials: [OwnerSkillTrialWork] = []) {
         self.skills = skills
         self.details = Dictionary(uniqueKeysWithValues: details.map { ($0.name, $0) })
         self.diffs = diffs
+        self.trials = trials
     }
 
     func change(_ name: String, _ action: OwnerSkill.Action, version: Int?) {
@@ -34,7 +36,8 @@ final class SkillShelf {
                 files: detail.files,
                 versions: detail.versions.map {
                     OwnerSkillDetail.Version(version: $0.version, reason: $0.reason, createdAt: $0.createdAt, current: $0.version == version)
-                }
+                },
+                trial: nil
             )
         }
     }
@@ -44,6 +47,9 @@ final class SkillShelf {
 extension SkillShelf {
     static let expenseName = "expense-report"
     static let documentsName = "documents"
+    private static let dates = "日期用收据上的"
+    private static let totals = "分类各有小计"
+    private static let complete = "每张收据都在"
     private static let line = "按交通、吃饭、住宿分段，每段下面算小计；分不清归哪类的先问主人。"
 
     static func demo(now: Date = Date(), calendar: Calendar = .current) -> SkillShelf {
@@ -73,7 +79,12 @@ extension SkillShelf {
                     versions: [
                         .init(version: 2, reason: "你说要分类算小计之后改的", createdAt: daysAgo(8), current: true),
                         .init(version: 1, reason: "第一次存下", createdAt: daysAgo(9), current: false),
-                    ]
+                    ],
+                    trial: OwnerSkillTrial(state: .better, checks: [
+                        .init(text: dates, candidate: 2, baseline: 1, tasks: 2),
+                        .init(text: totals, candidate: 2, baseline: 0, tasks: 2),
+                        .init(text: complete, candidate: 2, baseline: 2, tasks: 2),
+                    ])
                 ),
                 OwnerSkillDetail(name: documentsName, hasBundled: true, quotes: [], reads: 1, lastReadAt: daysAgo(6), files: [.init(path: OwnerSkillDetail.File.bodyPath, text: "做文档", sizeBytes: 9)], versions: []),
             ],
@@ -87,7 +98,32 @@ extension SkillShelf {
                         ]),
                     ]),
                 ]),
+            ],
+            trials: [
+                OwnerSkillTrialWork(name: expenseName, tasks: [
+                    trialTask("把 12 月出差的 4 张收据整理成报销表", dates: .failed),
+                    trialTask("换一份：把 11 月的 5 张收据整理成报销表", dates: .passed),
+                ]),
             ]
+        )
+    }
+
+    private static func trialTask(_ objective: String, dates outcome: OwnerSkillTrialWork.Outcome) -> OwnerSkillTrialWork.Task {
+        func file(_ text: String) -> OwnerSkillDetail.File {
+            OwnerSkillDetail.File(path: "expenses.md", text: text, sizeBytes: text.utf8.count)
+        }
+        return OwnerSkillTrialWork.Task(
+            objective: objective,
+            candidate: .init(conclusion: "报销表在 expenses.md。", files: [file("交通\n12/03 出租车 2,400 日元\n小计 2,400 日元\n\n吃饭\n12/03 晚饭 1,800 日元\n小计 1,800 日元\n")], checks: [
+                .init(text: dates, outcome: .passed, reason: "每一行都是收据上的日期"),
+                .init(text: totals, outcome: .passed, reason: "交通和吃饭下面都有小计"),
+                .init(text: complete, outcome: .passed, reason: "收据几张，表里就几行"),
+            ]),
+            baseline: .init(conclusion: "整理好了，见 expenses.md。", files: [file("出租车 2,400 日元\n晚饭 1,800 日元\n合计 4,200 日元\n")], checks: [
+                .init(text: dates, outcome: outcome, reason: outcome == .passed ? "日期都对得上" : "日期写成了今天"),
+                .init(text: totals, outcome: .failed, reason: "只有一个总数，没有分类"),
+                .init(text: complete, outcome: .passed, reason: "收据几张，表里就几行"),
+            ])
         )
     }
 }

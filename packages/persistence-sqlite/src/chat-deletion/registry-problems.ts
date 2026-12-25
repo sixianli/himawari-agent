@@ -33,6 +33,12 @@ export function chatContentRegistryProblems(
         database.prepare("SELECT name FROM pragma_table_info(?)").pluck().all(table) as string[]
       ).map(String),
     );
+    const required = new Set(
+      database
+        .prepare(`SELECT name FROM pragma_table_info(?) WHERE "notnull" = 1`)
+        .pluck()
+        .all(table) as string[],
+    );
     const keys = database.prepare("SELECT * FROM pragma_foreign_key_list(?)").all(table) as {
       table: string;
       from: string;
@@ -44,6 +50,19 @@ export function chatContentRegistryProblems(
         if (ownerFrom === undefined ? !columns.has("owner_id") : holds !== ownerFrom)
           problems.push(`${table}: ${column} does not say whose row it is`);
       }
+    if ("pointer" in entry && entry.pointer) {
+      const { column, becomes } = entry.pointer;
+      if (!columns.has(column)) problems.push(`${table}: has no column ${column}`);
+      else if (becomes === "null" && required.has(column))
+        problems.push(`${table}: ${column} cannot be left empty`);
+    } else if (
+      entry.handling === "taken" &&
+      entry.found.every(({ column, holds }) => holds === "dispatched-thread" && column !== "id")
+    )
+      for (const { from } of keys.filter((key) => key.table === "payloads"))
+        problems.push(
+          `${table}: ${from} points at encrypted text, and rows of the main conversation stay; name it as a pointer`,
+        );
     if (entry.handling === "cleared") {
       const cleared = Object.keys(entry.columns);
       for (const column of [...cleared, ...entry.stays])

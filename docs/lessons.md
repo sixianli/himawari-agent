@@ -337,7 +337,7 @@ verified_at: ""
 - 硬约束（2026-10-24，G176，revision-06）：
   - 修法：两处插入改成逗号表达式 `phase = "x", __probeStage("x");`，在不带花括号的分支里仍是一句。
   - 演练入口 run-sixth-rehearsal.sh 加 `probe` 阶段，用真实的 `measurement/probe/run-service-probe.py --hermes-rehearsal` 在装好的候选上跑一次 S6_READ 的探针。最终演练 final-rehearsal.sh 要求它退出 0、probe-run.json 和 read-report.json 都通过、宿主 12 项和沙箱线程 6 项计时齐全（打印 PROBE_NEW_PASSED），否则判定 `FAIL`。
-  - 同一次最终演练再用 revision-05 的旧 `bootstrap.mjs`（摘要 `418b9592…`，开头核对摘要，不符时以 OLD_BOOTSTRAP_PROOF_CHANGED 停下）跑一遍，必须以生产上的同样特征失败：REAL_SANDBOX_READ_FAILED、`host_failure`、`taskStarted: false`、宿主只记下载入事件、宿主退出码 1（打印 PROBE_OLD_FAILED_AS_PRODUCTION），否则也判定 `FAIL`。这证明新阶段确实跑到了宿主加载这一步，不是在更早的地方通过或失败。
+  - 同一次最终演练再用 revision-05 的旧 `bootstrap.mjs`（摘要 `418b9592…`，开头核对摘要，不符时以 OLD_BOOTSTRAP_PROOF_CHANGED 停下）跑一遍，必须以生产上的同样特征失败：REAL_SANDBOX_READ_FAILED、[host_failure](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/execution-worker/src/production-sandbox-execution-v2.ts)、`taskStarted: false`、宿主只记下载入事件、宿主退出码 1（打印 PROBE_OLD_FAILED_AS_PRODUCTION），否则也判定 `FAIL`。这证明新阶段确实跑到了宿主加载这一步，不是在更早的地方通过或失败。
   - 验证（Hermes `rehearsal-87c2e3ec-r06/`，输出存于 `.ci-output/handoff/rev05/r06-rehearsal-output.txt`）：新 `bootstrap.mjs` 通过，旧的按生产上的方式失败，`REHEARSAL_VERDICT=PASS`。
   - 限制：演练用 `--hermes-rehearsal` 在普通账号下运行，不经过生产的 `systemd-run` 和服务账号，只证明改写结果能加载并完成一次读取。以后再对候选源码做文本改写时，检查要加载改写后的结果，不能只数锚点。
 
@@ -621,7 +621,7 @@ verified_at: ""
 - 再次发生的证据：
   - 2026-10-18 20:05 D-43：已保留、从未绑定的常驻调用在 Run 运行期间既不释放也不交付结果，“从未启动”判定只认一次性路径的三种依据（.agents/tasks/round2-tool-execution/plan.md 当天 20:05 一条）。
   - 2026-10-18 21:14 D-48：运行中资源投影没读任务环境调用登记，常驻调用一直显示“正在准备”。
-  - 2026-10-18 22:09 D-49：到期结果恢复无条件读一次性控制工件 `sandbox-control:`，常驻记录没有这个工件，抛错经调度循环让服务退出；存储层 `assertDeadlineArtifacts` 也对所有后端要求该工件。
+  - 2026-10-18 22:09 D-49：到期结果恢复无条件读一次性控制工件 `sandbox-control:`，常驻记录没有这个工件，抛错经调度循环让服务退出；存储层 [assertDeadlineArtifacts](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/packages/persistence-sqlite/src/sqlite-sandbox-execution-operations.ts) 也对所有后端要求该工件。
   - 2026-10-18 22:50 D-51：工作区被另一个 Run 未确认占用时，一次性路径排队等待，常驻路径直接拒绝（第四次）。
   - 2026-10-19 05:5x D-52：Worker 的常驻和容器路径在绑定之前失败时，`run` 的 `catch` 因诊断阶段从未赋值而直接返回“结果未知”，不写诊断、不释放预约，工作区一直被本 Run 占着；一次性路径同样的失败会写诊断并按“从未启动”结束（第五次，`.ci-output/handoff/2026-10-19-r2p2-d52-diag-stop.md`）。
 - 第三次的根因：每段共用逻辑写的时候只有一个后端，分支条件和证据要求是隐含的；加常驻后端时靠人逐处找调用点，没有任何东西在“某个后端没走到某段共用逻辑”时失败。测试按后端分别写，常驻路径的测试只覆盖了新写的代码，没有对共用逻辑逐项重跑。

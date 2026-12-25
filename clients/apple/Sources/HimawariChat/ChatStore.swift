@@ -1147,6 +1147,11 @@ public final class ChatStore {
             onDeviceActions()
         case let .actionsHeld(threadId):
             await refreshHeld(threadId)
+        case let .noticesChanged(threadId):
+            Task { [weak self] in
+                guard let self, details[threadId] != nil else { return }
+                await reload(threadId)
+            }
         case .disconnected:
             connection = .connecting
         case let .thread(threadEvent):

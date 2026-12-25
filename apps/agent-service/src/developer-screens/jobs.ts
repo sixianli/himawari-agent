@@ -1,7 +1,8 @@
+import type { OwnerSkillSource, SkillTrialState } from "@himawari-agent/application";
 import type { DeveloperJobFact } from "@himawari-agent/application/developer-metrics";
 import type { DeveloperBlock, DeveloperRow } from "@himawari-agent/gateway-contracts";
 import { causeOf } from "./causes.js";
-import { heldUpRuns, runsIn, type ScreenContext, waitedForOthersMs } from "./context.js";
+import { heldUpRuns, runsIn, type ScreenContext, waitedForOthersMs, within } from "./context.js";
 import { row, seconds, stamp } from "./format.js";
 import { ACTIVE_RUN_STATUSES } from "./run-spans.js";
 import { money } from "./runs.js";
@@ -136,6 +137,39 @@ function jobRow(context: ScreenContext, job: DeveloperJobFact, longest: number):
   });
 }
 
+const TRIAL_STATES: Readonly<Record<SkillTrialState, string>> = {
+  running: "正在试",
+  better: "更好，留下",
+  not_better: "没有更好",
+  not_needed: "不带也做得到",
+  not_read: "该用时没想起",
+  undecided: "没试出结果",
+  stopped: "中途停了",
+};
+
+const TRIAL_SOURCES: Readonly<Record<OwnerSkillSource, string>> = {
+  self_proposed: "自己沉淀的",
+  owner_asked: "你要的",
+};
+
+function trialRows(context: ScreenContext): DeveloperRow[] {
+  return context.facts.usage.skillTrials
+    .filter(({ createdAt }) => within(createdAt, context.from, context.to))
+    .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+    .map((trial) =>
+      row({
+        title: trial.name,
+        value: TRIAL_STATES[trial.state],
+        detail: [
+          stamp(Date.parse(trial.createdAt), context.timeZone),
+          TRIAL_SOURCES[trial.source],
+          money(trial.spentMicros),
+        ].join(" · "),
+        open: { screen: "run", target: trial.runId },
+      }),
+    );
+}
+
 export function jobsScreen(context: ScreenContext): DeveloperBlock[] {
   const jobs = jobsShown(context);
   const older = jobsBefore(context).filter((job) => !jobs.includes(job));
@@ -151,6 +185,7 @@ export function jobsScreen(context: ScreenContext): DeveloperBlock[] {
       "更早的",
       older.map((job) => jobRow(context, job, longest)),
     ),
+    ...section("试技能", trialRows(context)),
     ...section(
       "卡住或等太久的",
       cut.map((issue) =>

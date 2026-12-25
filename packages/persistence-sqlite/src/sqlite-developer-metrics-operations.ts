@@ -645,6 +645,18 @@ export class SqliteDeveloperMetricsOperations {
           ORDER BY createdAt`,
       )
       .all(scope) as DeveloperUsageFacts["proposals"][number][];
+    const skillTrials = this.database
+      .prepare(
+        `SELECT t.name, t.source, t.state, t.created_at AS createdAt,
+                  t.run_id AS runId,
+                  coalesce((SELECT sum(g.spent_micros) FROM skill_trial_grades g
+                    WHERE g.trial_id = t.id), 0) AS spentMicros
+             FROM skill_trials t
+            WHERE t.owner_id = @ownerId AND t.agent_id = @agentId
+              AND t.created_at >= @since AND t.created_at < @until
+            ORDER BY t.created_at, t.id`,
+      )
+      .all(scope) as DeveloperUsageFacts["skillTrials"];
     return {
       wakes,
       stuckWakes,
@@ -658,6 +670,7 @@ export class SqliteDeveloperMetricsOperations {
       undoneMemoryBatches,
       reconnects,
       proposals,
+      skillTrials,
     };
   }
 
@@ -846,7 +859,7 @@ export class SqliteDeveloperMetricsOperations {
     const appReports = this.database
       .prepare(
         `SELECT entry_id AS entryId, kind, occurred_at AS occurredAt, duration_ms AS durationMs,
-                app_version AS appVersion, app_build AS appBuild, call_stack AS callStack
+                platform, app_version AS appVersion, app_build AS appBuild, call_stack AS callStack
            FROM app_reports
           WHERE owner_id = @ownerId AND agent_id = @agentId
             AND occurred_at >= @since AND occurred_at < @until
@@ -857,7 +870,7 @@ export class SqliteDeveloperMetricsOperations {
       .prepare(
         `SELECT source, screen, period_start AS periodStart, period_end AS periodEnd,
                 scroll_ms AS scrollMs, hitch_ms AS hitchMs,
-                hitch_ratio_ms_per_s AS hitchRatioMsPerS, app_version AS appVersion,
+                hitch_ratio_ms_per_s AS hitchRatioMsPerS, platform, app_version AS appVersion,
                 app_build AS appBuild
            FROM app_scroll_hitches
           WHERE owner_id = @ownerId AND agent_id = @agentId

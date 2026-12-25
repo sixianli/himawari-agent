@@ -21,6 +21,7 @@ import * as runEndingEntries from "./run-ending.js";
 import * as runtimeEntries from "./runtime.js";
 import * as settingsEntries from "./settings.js";
 import * as sitePostEntries from "./site-post.js";
+import * as skillTrialsEntries from "./skill-trials.js";
 import * as skillsEntries from "./skills.js";
 import * as subthreadsEntries from "./subthreads.js";
 import * as toolsEntries from "./tools.js";
@@ -64,6 +65,7 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(runtimeEntries),
         ...Object.values(settingsEntries),
         ...Object.values(sitePostEntries),
+        ...Object.values(skillTrialsEntries),
         ...Object.values(skillsEntries),
         ...Object.values(subthreadsEntries),
         ...Object.values(toolsEntries),
