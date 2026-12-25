@@ -249,6 +249,15 @@ flowchart TD
 - **“点了名”判得准不准。** 用生产的判断模型测了 42 道编的题，每道问两遍，84 次全对；其中 3 道答对了但把握没到生产门槛（“谷歌”对 accounts.google.com，两道“スマートEX”），这种会多问你一次。这是一次性的小测，没有做成长期题集。
 - **测试。** 真 Chromium：`test/integration/browser-one.test.ts`、`test/integration/browser-kept.test.ts`、`test/integration/browser-tool.test.ts`；规则：`test/integration/tool-action-registry.test.ts`；交还后接着办：`test/integration/browser-hand-over.test.ts`；真扩展：`test/integration/browser-mac-chrome.test.ts`。
 
+### 第 4 步：进不去就换路
+
+- **用手机打开（决定 7）。** 网站拒绝或一直没回应时，画面上有“用手机打开”（Mac 上写“用这台 Mac 打开”）；网页好好开着时，它在右上角菜单里。点了以后 App 用手机自己的网络打开同一个网址，用的是系统自带的网页组件（WKWebView），网址里最初想去的地址不变，网站把人带去的“禁止访问”页不算。手机上的登录和 cookie 存在 App 自己的一份资料里，不和云端浏览器共用，也不传到服务器，右上角菜单能一次清掉。
+- **Himawari 看不见。** 手机自己打开时，云端画面的连接先断掉，所以浏览器程序不会报“用户正看着这个网页”。只有点“给它看这一页”，这一页的标题、去掉参数的网址和文字才会存成一个文本文件，作为你的一条消息发出去，走和分享附件同一条路（ADR 0355），内容照外来内容处理。输入框里填的字不在里面。
+- **哪些网站拒绝过。** 浏览器程序照实际结果记，不写名单：Himawari 打开一个网站收到 403 或 451，而且这段时间里这个网站没有成功打开过，才记一条。6 小时内（`refusalKeepHours`）再去同一个网站，不再白等，直接给出“用手机打开”，模型也会先用联网搜索回答。你点“再试一次”，或者让它再打开一次，就真的再去一次；打开成功，这条就删掉。429（太频繁）和人机验证不记，因为等一会儿或点一下就能过。
+- **Mac 的 Chrome。** 不变：模型在 `open` 上填 `where: "mac"`，每个网站先问你（ADR 0381）。
+- **做不到的。** Google [不允许](https://developers.googleblog.com/upcoming-security-changes-to-googles-oauth-20-authorization-endpoint-in-embedded-webviews/)在 App 里的网页组件登录 Google 账号，所以“用 Google 登录”在手机打开的页面里会被 Google 拒绝；这时右上角菜单的“用浏览器 App 打开”会换到你手机默认的浏览器（例如 Safari），但那里就不能点“给它看这一页”。
+- **测试。** `test/integration/browser-refused-site.test.ts`、`test/integration/browser-unanswered-page.test.ts`、`clients/apple/Tests/HimawariCoreTests/PhonePageTests.swift`、`clients/apple/Tests/HimawariChatTests/BrowserSightTests.swift`、`clients/apple/App/UITests/BrowserSightTests.swift`。
+
 <a id="cost"></a>
 
 ## 费用

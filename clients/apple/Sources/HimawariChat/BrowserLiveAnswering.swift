@@ -39,12 +39,13 @@ struct BrowserLiveAnswering: View {
 }
 
 struct BrowserLiveDialog: ViewModifier {
-    let model: BrowserLiveModel
+    let ask: BrowserLiveAsk?
+    let answer: (BrowserLiveAsk, String?) -> Void
     @State private var reply = ""
     @State private var closed: String?
 
     private var asking: BrowserLiveAsk? {
-        guard let ask = model.ask, ask.isDialog, ask.id != closed else { return nil }
+        guard let ask, ask.isDialog, ask.id != closed else { return nil }
         return ask
     }
 
@@ -52,12 +53,12 @@ struct BrowserLiveDialog: ViewModifier {
         content
             .alert(
                 asking?.host ?? "",
-                isPresented: Binding(get: { asking != nil }, set: { if !$0 { closed = model.ask?.id } }),
+                isPresented: Binding(get: { asking != nil }, set: { if !$0 { closed = ask?.id } }),
                 presenting: asking,
                 actions: actions,
                 message: { Text(Self.message($0)) }
             )
-            .onChange(of: model.ask) { _, ask in
+            .onChange(of: ask) { _, ask in
                 if case let .prompt(_, typed) = ask?.question { reply = typed }
             }
     }
@@ -84,10 +85,6 @@ struct BrowserLiveDialog: ViewModifier {
         case let .alert(message), let .confirm(message), let .prompt(message, _): message
         case .choose, .moment, .files: ""
         }
-    }
-
-    private func answer(_ ask: BrowserLiveAsk, _ value: String?) {
-        Task { await model.answer(ask, with: value) }
     }
 }
 
