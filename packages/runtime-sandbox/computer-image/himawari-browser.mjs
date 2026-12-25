@@ -11,14 +11,17 @@ import {
   describedIn,
   describeVaultTarget,
   elementAt,
+  feelAfresh,
+  feltWithin,
   focusedRef,
   holdPickers,
   insideFrame,
   isPlainLink,
-  offsetAround,
-  onElement,
   movedByNow,
+  offsetAround,
   onceDrawn,
+  onElement,
+  outFromUnder,
   pickerOf,
   pressedAfterLifting,
   releasePickers,
@@ -72,6 +75,9 @@ const DOWNLOADS_FOLDER = "himawari-downloads";
 const ATTACH_WITHIN_MS = 5_000;
 const ATTACH_AGAIN_MS = 50;
 const DRAWN_WITHIN_MS = 2_000;
+const FELT_WITHIN_MS = 100;
+const PRESSES_AGAIN = 3;
+const FELT_ASIDE = 4;
 const DOWNLOAD_LOOK_MS = 100;
 const DOWNLOAD_ID_PATTERN = /^w[1-9][0-9]{0,5}$/;
 const UPLOADS_FOLDER = "himawari-uploads";
@@ -1389,6 +1395,10 @@ class BrowserSession {
     return this.#shapes.finger(page);
   }
 
+  redraw(page, cdp) {
+    return this.#shapes.redraw(page, cdp);
+  }
+
   shapeOf(page) {
     return this.#shapes?.of(page) ?? DESKTOP;
   }
@@ -1483,6 +1493,9 @@ class BrowserSession {
     );
     if (!target) return null;
     await target.scrollIntoViewIfNeeded({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => undefined);
+    await target
+      .evaluate(outFromUnder, undefined, { timeout: LIVE_SPOT_TIMEOUT_MS })
+      .catch(() => undefined);
     const box = await target.boundingBox({ timeout: LIVE_SPOT_TIMEOUT_MS }).catch(() => null);
     const view = await page.evaluate(seenPart).catch(() => null);
     return box && view ? { box, view } : null;
@@ -2499,20 +2512,28 @@ class LiveView {
 
   showKept() {
     if (!this.#kept) return;
-    const { document, message } = this.#kept;
+    const { document, message, drawing } = this.#kept;
+    const { sight } = this.#session;
+    if (document === sight.document && !sight.drew(drawing)) {
+      this.#picture?.again();
+      return;
+    }
     this.#kept = null;
-    if (document !== this.#session.sight.document) return;
+    if (document !== sight.document) return;
     this.#send(message);
     this.#flight.sent();
   }
 
-  #offer(page, picture) {
+  #offer(page, picture, drawing) {
     const { sight } = this.#session;
     const { document } = sight;
     const message = { type: "frame", mimeType: "image/jpeg", ...picture, url: page.url() };
-    this.#kept = sight.picture ? null : { document, message };
-    if (sight.picture) this.#send(message);
-    return sight.picture;
+    const { picture: shown } = sight;
+    const sure = shown && sight.drew(drawing);
+    this.#kept = sure ? null : { document, message, drawing };
+    if (sure) this.#send(message);
+    else if (shown) this.#picture?.again();
+    return sure;
   }
 
   feed(chunk) {
@@ -2796,7 +2817,7 @@ class LiveView {
       shape: () => this.#session.shapeOf(page),
       flight: this.#flight,
       document: () => this.#session.sight.document,
-      offer: (taken) => this.#offer(page, taken),
+      offer: (taken, drawing) => this.#offer(page, taken, drawing),
       sharp: (wanted) => this.#session.sharp(page, cdp, { format: "jpeg", ...wanted }),
       finger: () => this.#session.finger(page),
     });
@@ -2936,6 +2957,7 @@ class LiveView {
       const held = this.#answers ? await this.#held(x, y) : null;
       this.#pressed = { hand, x, y, held, from: { x, y } };
       await hand.down(x, y);
+      await this.#pressUntilFelt(held, hand, x, y);
       return;
     }
     if (!this.#pressed) return;
@@ -2957,6 +2979,43 @@ class LiveView {
         )
       : null;
     if (!(await picking)) this.#reportFocus(cdp);
+  }
+
+  async #pressUntilFelt(held, hand, x, y) {
+    let before = null;
+    for (let again = 0; again < PRESSES_AGAIN; again += 1) {
+      const felt = await this.#feltBy(held);
+      const sameAside = before && felt && before.x === felt.x && before.y === felt.y;
+      if (felt === null || sameAside || (felt && !this.#feltAside(felt, held))) return;
+      before = felt;
+      trace("live.press_lost", { felt, aimed: held.aimed });
+      await this.#pressAgain(held, hand, x, y);
+    }
+  }
+
+  async #feltBy(held) {
+    if (!held?.framed || !this.#pressed) return null;
+    const feeling = held.hold.evaluate(feltWithin, FELT_WITHIN_MS).catch(() => null);
+    return (await this.#session.unlessLeaving(feeling, this.#control.limitMs)) ?? null;
+  }
+
+  #feltAside(felt, { aimed }) {
+    if (!aimed || !this.#session.touches(this.#page)) return false;
+    return Math.hypot(felt.x - aimed.x, felt.y - aimed.y) * this.#zoom > FELT_ASIDE;
+  }
+
+  async #pressAgain({ hold }, hand, x, y) {
+    const page = this.#page;
+    await hand.letGo(x, y);
+    this.#picture?.fingerUp();
+    const redrawing = this.#session.redraw(page, this.#cdp).catch(() => undefined);
+    await this.#session.unlessLeaving(redrawing, this.#control.limitMs);
+    if (!this.#pressed || page !== this.#page) return;
+    await this.#picture?.fingerDown();
+    const ready = hold.evaluate(feelAfresh).catch(() => undefined);
+    await this.#session.unlessLeaving(ready, this.#control.limitMs);
+    if (!this.#pressed || page !== this.#page) return;
+    await hand.down(x, y);
   }
 
   async #handMovingTo(cdp, x, y) {
@@ -3004,6 +3063,7 @@ class LiveView {
     const seen = await frame.evaluate(seenPart);
     const scrolled = await frame.evaluate(scrolledBy);
     const offset = { x: -seen.x, y: -seen.y };
+    let asDrawn = true;
     for (;;) {
       const point = { x: x - offset.x, y: y - offset.y };
       const element = (await frame.evaluateHandle(elementAt, point)).asElement();
@@ -3012,6 +3072,7 @@ class LiveView {
         const corner = await element.evaluate(insideFrame);
         offset.x += corner.x;
         offset.y += corner.y;
+        asDrawn &&= corner.asDrawn;
         frame = inner;
         await frame.evaluate(onceDrawn, DRAWN_WITHIN_MS);
         continue;
@@ -3021,6 +3082,8 @@ class LiveView {
         () => false,
       );
       return {
+        framed: frame !== this.#page.mainFrame(),
+        aimed: asDrawn ? point : null,
         picker,
         offset,
         byMouse,

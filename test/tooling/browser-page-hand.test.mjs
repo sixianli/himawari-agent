@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  feelAfresh,
+  feltWithin,
   holdPickers,
   onceDrawn,
   scrollsThePage,
@@ -24,6 +26,21 @@ describe("[ADR-0392] what a page tells about the owner's finger", () => {
     expect(scrollsThePage(held)).toBe(false);
     page.dispatchEvent(new Event("pointercancel"));
     expect(scrollsThePage(held)).toBe(true);
+  });
+
+  it("tells where on this page the finger came down, before or while it is asked, and forgets it before another press", async () => {
+    const down = (clientX, clientY) =>
+      page.dispatchEvent(Object.assign(new Event("pointerdown"), { clientX, clientY }));
+    const reached = holdPickers(null);
+    down(500, 485);
+    expect(await feltWithin(reached, 5)).toEqual({ x: 500, y: 485 });
+    page.dispatchEvent(new Event("pointercancel"));
+    feelAfresh(reached);
+    expect(scrollsThePage(reached)).toBe(false);
+    expect(await feltWithin(reached, 5)).toBe(false);
+    const answer = feltWithin(reached, 1_000);
+    down(250, 212.5);
+    expect(await answer).toEqual({ x: 250, y: 212.5 });
   });
 
   it("goes from the touched thing out of its component up to the window", () => {

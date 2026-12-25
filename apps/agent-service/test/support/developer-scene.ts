@@ -31,6 +31,8 @@ export interface RunSeed {
   readonly text?: string;
   readonly firstTextAfterSeconds?: number;
   readonly lastsSeconds?: number;
+  readonly startedAfterSeconds?: number;
+  readonly waitedFor?: string;
   readonly failure?: string;
   readonly costMicros?: number;
   readonly unconfirmedMicros?: number;
@@ -43,6 +45,15 @@ export interface RunSeed {
   readonly cacheRead?: number;
   readonly compacted?: boolean;
   readonly thread?: string;
+  readonly ending?: {
+    readonly kind: string;
+    readonly succeeded?: number;
+    readonly failed?: number;
+    readonly waiting?: number;
+    readonly wentOn?: number;
+    readonly wouldGoOn?: boolean;
+    readonly firstGap?: string;
+  };
 }
 
 export async function developerWorld(now: string) {
@@ -61,7 +72,7 @@ export async function developerWorld(now: string) {
   };
   let scenes = 0;
 
-  const scene = () => {
+  const scene = (settings: { readonly endingsGoOn?: boolean } = {}) => {
     scenes += 1;
     const owner = `o${scenes}`;
     const agent = `a${scenes}`;
@@ -149,6 +160,13 @@ export async function developerWorld(now: string) {
           run_id: id,
           first_text_at: later(seed.at, seed.firstTextAfterSeconds * SECOND),
         });
+      if (seed.startedAfterSeconds !== undefined)
+        insert("run_starts", {
+          ...scope,
+          run_id: id,
+          waited_for_run_id: seed.waitedFor ?? null,
+          started_at: later(seed.at, seed.startedAfterSeconds * SECOND),
+        });
       if (seed.failure)
         insert("run_coordination_checkpoints", {
           ...scope,
@@ -171,6 +189,21 @@ export async function developerWorld(now: string) {
           duration_ms: 1000,
           occurred_at: seed.at,
         });
+      if (seed.ending)
+        insert("run_ending_observations", {
+          ...scope,
+          run_id: id,
+          ending: seed.ending.kind,
+          confidence: seed.ending.kind === "unchecked" ? null : 900,
+          steps_succeeded: seed.ending.succeeded ?? 0,
+          steps_failed: seed.ending.failed ?? 0,
+          waiting: seed.ending.waiting ?? 0,
+          went_on: seed.ending.wentOn ?? 0,
+          would_go_on: seed.ending.wouldGoOn ? 1 : 0,
+          first_gap: seed.ending.firstGap ?? null,
+          unchecked_reason: seed.ending.kind === "unchecked" ? "UNAVAILABLE" : null,
+          recorded_at: seed.at,
+        });
       if (seed.costMicros !== undefined || seed.unconfirmedMicros !== undefined) {
         insert("model_budget_accounts", {
           ...scope,
@@ -191,6 +224,16 @@ export async function developerWorld(now: string) {
       if (seed.compacted) usage(id, later(seed.at, 2 * SECOND), "compaction", 10, 0);
       return id;
     };
+
+    const setAside = (runId: string) =>
+      insert("run_set_asides", {
+        ...scope,
+        run_id: runId,
+        thread_id: main,
+        set_aside_at: "2026-12-20T00:00:03.000Z",
+        reason: "owner_words",
+        after_sequence: 1,
+      });
 
     const price = (
       at: string,
@@ -394,7 +437,10 @@ export async function developerWorld(now: string) {
           title: `题目 ${entry.id}`,
           reason: null,
           kind: entry.kind ?? null,
+          ms: null,
+          usd: null,
         })),
+        exam: null,
       });
     };
 
@@ -408,6 +454,7 @@ export async function developerWorld(now: string) {
       clock: { now: () => now },
       question: async (ref) => texts.get(ref) ?? null,
       contextLimits: contextLimitsOf([]),
+      ...settings,
     });
 
     const read = async (
@@ -465,6 +512,7 @@ export async function developerWorld(now: string) {
 
     return {
       run,
+      setAside,
       price,
       keepWarm,
       wake,
@@ -481,6 +529,7 @@ export async function developerWorld(now: string) {
 
   return {
     scene,
+    stateRoot,
     close: async () => {
       database.close();
       await repository.close();

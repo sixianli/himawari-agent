@@ -57,6 +57,7 @@ export declare function budgetedFetch(
   init: RequestInit & { readonly body: string },
   options?: {
     readonly price?: EvalPrice;
+    readonly maxOutputTokens?: number;
     readonly fetch?: (url: string, init: RequestInit) => Promise<Response>;
   },
 ): Promise<Response>;

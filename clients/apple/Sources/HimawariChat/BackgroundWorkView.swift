@@ -3,34 +3,34 @@ import HimawariDesign
 import SwiftUI
 
 struct BackgroundWorkCapsule: View {
-    let work: BackgroundWork
+    let strip: OngoingWork.Strip
+    var overBudget = 0
     let open: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var doing: String? {
-        guard let now = work.workingNow, now.doingIcon != nil else { return nil }
-        return now.currentDoing ?? BackgroundWorkText.name(now)
+    private var title: String {
+        switch strip {
+        case let .waiting(count, _): L.format("background.waiting", count)
+        case let .working(count): L.format("background.capsule", count)
+        }
     }
 
-    private var title: String { doing ?? L.format("background.capsule", work.openMatterCount) }
-
-    private var andMore: String? {
-        doing != nil && work.openMatterCount > 1 ? L.format("background.capsule.andMore", work.openMatterCount) : nil
+    private var ofAll: String? {
+        guard case let .waiting(_, all?) = strip else { return nil }
+        return L.format("background.waiting.all", all)
     }
 
     private var over: String? {
-        work.overBudgetCount > 0 ? L.format("background.capsule.over", work.overBudgetCount) : nil
+        overBudget > 0 ? L.format("background.capsule.over", overBudget) : nil
     }
 
     private var spoken: String {
-        [[title, andMore].compactMap { $0 }.joined(separator: " "), over].compactMap { $0 }.joined(separator: " · ")
+        [[title, ofAll].compactMap { $0 }.joined(separator: " "), over].compactMap { $0 }.joined(separator: " · ")
     }
 
     var body: some View {
         Button(action: open) {
             HStack(spacing: DesignTokens.Avatar.backgroundPillGap) {
-                icon
                 if dynamicTypeSize.isAccessibilitySize { stackedWords } else { words }
                 Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
                     .foregroundStyle(Color.hmMuted)
@@ -48,32 +48,19 @@ struct BackgroundWorkCapsule: View {
     }
 
     @ViewBuilder
-    private var icon: some View {
-        if let icon = work.workingNow?.doingIcon {
-            Icon(ProcessRowView.icon(icon), size: DesignTokens.IconSize.chevron)
-                .foregroundStyle(Color.hmText)
-                .symbolEffect(.pulse, options: .repeat(.continuous), isActive: !reduceMotion)
-        } else if work.isWorking {
-            Icon(.working, size: DesignTokens.IconSize.chevron)
-                .foregroundStyle(Color.hmText)
-                .symbolEffect(.variableColor.iterative.dimInactiveLayers.nonReversing, options: .repeat(.continuous), isActive: !reduceMotion)
-        }
-    }
-
-    @ViewBuilder
     private var words: some View {
         Text(title)
             .foregroundStyle(Color.hmText)
             .lineLimit(1)
-        if let andMore {
-            Text(andMore)
+        if let ofAll {
+            Text(ofAll)
                 .foregroundStyle(Color.hmMuted)
                 .fixedSize()
         }
         if let over {
             Text("·")
                 .foregroundStyle(Color.hmMuted)
-            overBudget(over)
+            warning(over)
         }
     }
 
@@ -82,19 +69,19 @@ struct BackgroundWorkCapsule: View {
             Text(title)
                 .foregroundStyle(Color.hmText)
                 .lineLimit(2)
-            if let andMore {
-                Text(andMore)
+            if let ofAll {
+                Text(ofAll)
                     .foregroundStyle(Color.hmMuted)
             }
             if let over {
-                HStack(spacing: DesignTokens.Avatar.backgroundPillGap) { overBudget(over) }
+                HStack(spacing: DesignTokens.Avatar.backgroundPillGap) { warning(over) }
             }
         }
         .multilineTextAlignment(.leading)
     }
 
     @ViewBuilder
-    private func overBudget(_ words: String) -> some View {
+    private func warning(_ words: String) -> some View {
         Circle()
             .fill(Color.hmWarning)
             .frame(width: DesignTokens.Chat.backgroundAlertDot, height: DesignTokens.Chat.backgroundAlertDot)
@@ -120,6 +107,10 @@ enum BackgroundWorkText {
 
     static func name(_ subthread: BackgroundWork.Subthread) -> String {
         subthread.title ?? L.text("background.untitled")
+    }
+
+    static func place(_ subthread: BackgroundWork.Subthread) -> String {
+        subthread.onlineComputer == true ? L.text("online.title") : name(subthread)
     }
 
     static func starter(_ subthread: BackgroundWork.Subthread) -> String? {
@@ -172,46 +163,43 @@ enum BackgroundWorkText {
 
 public struct BackgroundWorkSheet: View {
     let store: ChatStore
-    let threadId: String?
+    let threadId: String
     let now: () -> Date
+    let jump: ((String) -> Void)?
+    let openApprovals: () -> Void
     let close: () -> Void
     @Environment(\.calendar) private var calendar
     @Environment(\.chatStopBackground) private var stopBackground
+    @Environment(\.chatStopRun) private var stopRun
+    @Environment(\.chatApprovalCard) private var approvalCard
     @State private var stopFailed = false
+    @State private var stopping: Set<String> = []
 
-    public init(store: ChatStore, threadId: String? = nil, now: @escaping () -> Date = { Date() }, close: @escaping () -> Void) {
+    public init(store: ChatStore, threadId: String, now: @escaping () -> Date = { Date() }, jump: ((String) -> Void)? = nil, openApprovals: @escaping () -> Void = {}, close: @escaping () -> Void) {
         self.store = store
         self.threadId = threadId
         self.now = now
+        self.jump = jump
+        self.openApprovals = openApprovals
         self.close = close
     }
 
     public var body: some View {
+        let jobs = store.ongoing(in: threadId).jobs
+        let finished = store.backgroundWork?.finishedToday(now: now(), calendar: calendar) ?? []
         NavigationStack {
             GroupedPage(L.text("background.title")) {
-                ForEach(matters) { matter in
+                if jobs.isEmpty {
+                    ContentUnavailableView(L.text("background.allDone"), systemImage: "checkmark")
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(jobs) { job in section(job) }
+                ForEach(finished) { matter in
                     Section {
                         MatterRow(matter: matter)
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                if matter.isOpen, let threadId, stopBackground != nil {
-                                    stopButton { stop(threadId, matter: matter.matter) }
-                                }
-                            }
-                        ForEach(matter.subthreads) { subthread in
-                            NavigationLink(value: SubthreadRoute(matter: matter.matter, subthreadId: subthread.subthreadId)) {
-                                SubthreadRow(subthread: subthread, icon: icon(for: subthread))
-                                    .padding(.leading, CGFloat(matter.depth(of: subthread)) * DesignTokens.Chat.backgroundLayerIndent)
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                if subthread.status == .open, stopBackground != nil {
-                                    stopButton { stop(subthread.subthreadId, matter: nil) }
-                                }
-                            }
-                            .task(id: subthread.runsNewestFirst.first?.runId) {
-                                guard let run = subthread.runsNewestFirst.first else { return }
-                                await store.loadExecution(run.runId, in: subthread.subthreadId)
-                            }
-                        }
+                        subthreadRows(matter)
+                    } header: {
+                        if matter.id == finished.first?.id { Text(L.text("background.doneToday")).foregroundStyle(Color.hmMuted) }
                     }
                 }
             }
@@ -228,21 +216,97 @@ public struct BackgroundWorkSheet: View {
         .task { await store.refreshBackgroundWork() }
     }
 
-    private var matters: [BackgroundWork.Matter] {
-        store.backgroundWork?.visibleMatters(now: now(), calendar: calendar) ?? []
-    }
-
-    private func stopButton(_ action: @escaping () -> Void) -> some View {
-        Button(role: .destructive, action: action) {
-            Label(L.text("background.stop"), systemImage: "stop.circle")
+    private func section(_ job: OngoingJob) -> some View {
+        Section {
+            JobTitle(words: words(of: job), spent: spent(on: job), jump: job.question.flatMap { question in jump.map { jump in { jump(question) } } })
+            if let round = job.round {
+                NavigationLink {
+                    RoundPage(store: store, threadId: round.threadId, runId: round.run.runId)
+                } label: {
+                    ProcessRowView(line: round.progress.line, step: store.steps(ofRun: round.run.runId).last)
+                }
+                .accessibilityIdentifier("background.job.line")
+                .task(id: round.run.runId) { await store.showExecution(round.run.runId, in: round.threadId) }
+            }
+            if let approvalCard {
+                ForEach(job.waitingRuns, id: \.self) { runId in
+                    approvalCard(runId, openApprovals, close)
+                }
+            }
+            ForEach(job.matters) { matter in subthreadRows(matter) }
+            if canStop(job) {
+                Button(L.text("background.stopJob"), role: .destructive) { stop(job) }
+                    .foregroundStyle(Color.hmDanger)
+                    .disabled(stopping.contains(job.id))
+                    .accessibilityIdentifier("background.job.stop")
+            }
         }
     }
 
-    private func stop(_ threadId: String, matter: String?) {
+    private func subthreadRows(_ matter: BackgroundWork.Matter) -> some View {
+        ForEach(matter.subthreads) { subthread in
+            NavigationLink(value: SubthreadRoute(matter: matter.matter, subthreadId: subthread.subthreadId)) {
+                SubthreadRow(subthread: subthread, icon: icon(for: subthread))
+                    .padding(.leading, CGFloat(matter.depth(of: subthread)) * DesignTokens.Chat.backgroundLayerIndent)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if canStop(subthread) {
+                    Button(role: .destructive) { stop(subthread) } label: { Label(L.text("background.stop"), systemImage: "stop.circle") }
+                }
+            }
+            .contextMenu {
+                if canStop(subthread) {
+                    Button(role: .destructive) { stop(subthread) } label: { Label(L.text("background.stop"), systemImage: "stop.circle") }
+                }
+            }
+            .task(id: subthread.runsNewestFirst.first?.runId) {
+                guard let run = subthread.runsNewestFirst.first else { return }
+                await store.loadExecution(run.runId, in: subthread.subthreadId)
+            }
+        }
+    }
+
+    private func canStop(_ subthread: BackgroundWork.Subthread) -> Bool {
+        subthread.status == .open && stopBackground != nil
+    }
+
+    private func words(of job: OngoingJob) -> String {
+        if let question = job.question.flatMap({ store.message($0, in: threadId) }), let raw = store.texts[question.contentRef] {
+            let shown = MessageReply.quoteLine(raw)
+            if !shown.isEmpty { return shown }
+        }
+        return job.title ?? L.text("background.ownIdea")
+    }
+
+    private func spent(on job: OngoingJob) -> String? {
+        job.matters.isEmpty ? nil : BackgroundWorkText.spent(job.matters.reduce(0) { $0 + $1.spentMicros })
+    }
+
+    private func canStop(_ job: OngoingJob) -> Bool {
+        (job.rounds.isEmpty || stopRun != nil) && (job.matters.isEmpty || stopBackground != nil)
+    }
+
+    private func stop(_ job: OngoingJob) {
+        guard stopping.insert(job.id).inserted else { return }
+        Haptics.shared.report(.stopPressed)
+        Task {
+            do {
+                for round in job.rounds { try await stopRun?(round.threadId, round.run) }
+                for matter in job.matters { try await stopBackground?(threadId, matter.matter) }
+            } catch {
+                stopFailed = true
+            }
+            await store.load(threadId)
+            await store.refreshBackgroundWork()
+            stopping.remove(job.id)
+        }
+    }
+
+    private func stop(_ subthread: BackgroundWork.Subthread) {
         guard let stopBackground else { return }
         Task {
             do {
-                try await stopBackground(threadId, matter)
+                try await stopBackground(subthread.subthreadId, nil)
             } catch {
                 stopFailed = true
             }
@@ -252,10 +316,48 @@ public struct BackgroundWorkSheet: View {
 
     private func icon(for subthread: BackgroundWork.Subthread) -> IconName {
         if let icon = subthread.doingIcon { return ProcessRowView.icon(icon) }
-        guard let run = subthread.runsNewestFirst.first,
-              let step = ProcessLine.steps(from: store.executions[run.runId] ?? []).last
-        else { return .point }
+        guard let run = subthread.runsNewestFirst.first, let step = store.steps(ofRun: run.runId).last else { return .point }
         return ProcessRowView.icon(step.icon)
+    }
+}
+
+private struct JobTitle: View {
+    let words: String
+    let spent: String?
+    let jump: (() -> Void)?
+
+    var body: some View {
+        if let jump {
+            Button(action: jump) {
+                HStack(spacing: DesignTokens.Size.rowGap) {
+                    title
+                    Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
+                        .foregroundStyle(Color.hmMuted)
+                }
+            }
+            .accessibilityHint(Text(L.text("background.jump.hint")))
+            .accessibilityIdentifier("background.job.title")
+        } else {
+            title
+        }
+    }
+
+    private var title: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
+            Text(words)
+                .hmType(DesignTokens.TypeScale.rowAction)
+                .foregroundStyle(Color.hmText)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            if let spent {
+                Text(spent)
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .monospacedDigit()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, DesignTokens.Chat.backgroundRowPaddingY)
     }
 }
 
@@ -292,34 +394,47 @@ private struct MatterRow: View {
 struct SubthreadRow: View {
     let subthread: BackgroundWork.Subthread
     let icon: IconName
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var tagPlacement: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: DesignTokens.Size.rowGap))
+            : AnyLayout(HStackLayout(spacing: DesignTokens.Size.rowGap))
+    }
 
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
             Icon(icon, size: DesignTokens.IconSize.listRow)
                 .foregroundStyle(Color.hmText)
-            VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
-                Text(BackgroundWorkText.name(subthread))
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmText)
-                if let starter = BackgroundWorkText.starter(subthread) {
-                    Text(starter)
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
+            tagPlacement {
+                words
+                if let tag = subthread.tag {
+                    BackgroundTag(tag: tag)
                 }
-                if let detail = BackgroundWorkText.detail(subthread) {
-                    Text(detail)
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                        .lineLimit(2)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let tag = subthread.tag {
-                BackgroundTag(tag: tag)
             }
         }
         .padding(.vertical, DesignTokens.Chat.backgroundRowPaddingY)
         .contentShape(Rectangle())
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
+            Text(BackgroundWorkText.name(subthread))
+                .hmType(DesignTokens.TypeScale.body)
+                .foregroundStyle(Color.hmText)
+            if let starter = BackgroundWorkText.starter(subthread) {
+                Text(starter)
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+            }
+            if let detail = BackgroundWorkText.detail(subthread) {
+                Text(detail)
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -339,6 +454,26 @@ private struct BackgroundTag: View {
         switch tag {
         case .done, .stopped: .hmMuted
         case .overBudget, .waitingApproval, .working, .waitingAnswer, .waitingResult: .hmText
+        }
+    }
+}
+
+struct BackgroundSection<Content: View>: View {
+    let title: String?
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundSectionGap) {
+            if let title {
+                Text(title)
+                    .hmType(DesignTokens.TypeScale.groupLabel)
+                    .foregroundStyle(Color.hmMuted)
+            }
+            VStack(alignment: .leading, spacing: 0) { content() }
+                .padding(.horizontal, DesignTokens.Size.cardPaddingX)
+                .padding(.vertical, DesignTokens.Chat.backgroundCardPaddingY)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous), fill: Color.hmSurface, shadow: DesignTokens.Shadows.lift)
         }
     }
 }
@@ -366,13 +501,14 @@ public struct SubthreadPage: View {
                 VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundPageGap) {
                     crumbs
                     if let own = subthread.own { origin(own) }
+                    if subthread.onlineComputer == true { OnlineComputerRecord(store: store, subthread: subthread) }
                     if !subthread.tasks.isEmpty { plan(subthread) }
                     if let outcome = subthread.outcome { result(outcome) }
                     if let progress = subthread.progress, !progress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         latest(progress, at: subthread.progressAt)
                     }
                     if !subthread.runs.isEmpty { process(subthread) }
-                    if !subthread.exchanges.isEmpty { exchanges(subthread) }
+                    if !subthread.exchanges.isEmpty, subthread.onlineComputer != true { exchanges(subthread) }
                     if work == nil, subthread.own != nil, subthread.status == .open, let stopBackground {
                         stopRow(stopBackground)
                     }
@@ -395,7 +531,7 @@ public struct SubthreadPage: View {
             ToolbarItem(placement: .principal) {
                 if let subthread {
                     VStack(spacing: 0) {
-                        Text(BackgroundWorkText.name(subthread))
+                        Text(BackgroundWorkText.place(subthread))
                             .hmType(DesignTokens.TypeScale.navTitle)
                             .foregroundStyle(Color.hmText)
                         header(subthread)
@@ -436,21 +572,6 @@ public struct SubthreadPage: View {
         .lineLimit(1)
     }
 
-    private func section<Content: View>(_ title: String?, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundSectionGap) {
-            if let title {
-                Text(title)
-                    .hmType(DesignTokens.TypeScale.groupLabel)
-                    .foregroundStyle(Color.hmMuted)
-            }
-            VStack(alignment: .leading, spacing: 0) { content() }
-                .padding(.horizontal, DesignTokens.Size.cardPaddingX)
-                .padding(.vertical, DesignTokens.Chat.backgroundCardPaddingY)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .hmRaised(RoundedRectangle(cornerRadius: DesignTokens.Radius.card, style: .continuous), fill: Color.hmSurface, shadow: DesignTokens.Shadows.lift)
-        }
-    }
-
     private func noted(_ title: String, _ note: String?) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
             Text(title)
@@ -468,7 +589,7 @@ public struct SubthreadPage: View {
     }
 
     private func origin(_ own: BackgroundWork.Subthread.OwnIdea) -> some View {
-        section(nil) {
+        BackgroundSection(title: nil) {
             noted(L.text("background.startedBy.himawari"), own.basis.map { L.format("background.own.basis", $0) })
         }
         .accessibilityElement(children: .combine)
@@ -476,7 +597,7 @@ public struct SubthreadPage: View {
     }
 
     private func result(_ outcome: OwnWorkOutcome) -> some View {
-        section(L.text("background.own.result")) {
+        BackgroundSection(title: L.text("background.own.result")) {
             switch outcome {
             case .told: noted(L.text("background.own.told"), nil)
             case let .keptQuiet(reason): noted(L.text("background.own.keptQuiet"), reason)
@@ -511,7 +632,7 @@ public struct SubthreadPage: View {
     }
 
     private func plan(_ subthread: BackgroundWork.Subthread) -> some View {
-        section(L.text("background.plan")) {
+        BackgroundSection(title: L.text("background.plan")) {
             ForEach(Array(subthread.tasks.enumerated()), id: \.element.id) { index, task in
                 HStack(spacing: DesignTokens.Size.rowGap) {
                     taskMark(task.status)
@@ -549,7 +670,7 @@ public struct SubthreadPage: View {
     }
 
     private func latest(_ progress: String, at: Date?) -> some View {
-        section(L.text("background.latest")) {
+        BackgroundSection(title: L.text("background.latest")) {
             VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
                 Text(progress)
                     .hmType(DesignTokens.TypeScale.body)
@@ -567,7 +688,7 @@ public struct SubthreadPage: View {
 
     private func process(_ subthread: BackgroundWork.Subthread) -> some View {
         let runs = subthread.runs.sorted { $0.startedAt < $1.startedAt }
-        return section(L.text("background.process")) {
+        return BackgroundSection(title: L.text("background.process")) {
             ForEach(Array(runs.enumerated()), id: \.element.id) { index, run in
                 if runs.count > 1 {
                     Text(L.format("background.run", BackgroundWorkText.dayTime(run.startedAt)))
@@ -583,7 +704,7 @@ public struct SubthreadPage: View {
     }
 
     private func runSteps(_ run: BackgroundWork.Run) -> some View {
-        let steps = ProcessLine.steps(from: store.executions[run.runId] ?? [])
+        let steps = store.steps(ofRun: run.runId)
         let rows = StepTreeRow.rows(runId: run.runId, steps: steps, work: source, under: subthreadId)
         return VStack(spacing: 0) {
             ForEach(rows) { row in
@@ -596,7 +717,7 @@ public struct SubthreadPage: View {
 
     private func exchanges(_ subthread: BackgroundWork.Subthread) -> some View {
         let items = subthread.exchangesInOrder
-        return section(nil) {
+        return BackgroundSection(title: nil) {
             Button {
                 exchangesOpen.toggle()
                 if !exchangesOpen { openedExchange = nil }

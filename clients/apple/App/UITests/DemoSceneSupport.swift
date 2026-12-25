@@ -179,8 +179,8 @@ enum DemoApp {
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.1)
     }
 
-    static func openEveryRow(in page: XCUIElement, of app: XCUIApplication, named name: String, atLeast minimum: Int) throws {
-        let rows = try rowLabels(in: page, of: app)
+    static func openEveryRow(in page: XCUIElement, of app: XCUIApplication, named name: String, atLeast minimum: Int, leavingAlone kept: Set<String> = []) throws {
+        let rows = try rowLabels(in: page, of: app).filter { !kept.contains($0) }
         XCTAssertGreaterThanOrEqual(rows.count, minimum, "found only these rows on \(name): \(rows)")
         for label in rows {
             let row = page.buttons[label].firstMatch
@@ -257,6 +257,20 @@ enum SourceText {
     private static func table(_ module: String) -> [String: String] {
         let url = appleRoot.appendingPathComponent("Sources/\(module)/Resources/zh-Hans.lproj/Localizable.strings")
         return NSDictionary(contentsOf: url) as? [String: String] ?? [:]
+    }
+
+    static func newestChanges() throws -> (headings: [String], note: String) {
+        let folder = appleRoot.appendingPathComponent("Sources/HimawariManage/Changes")
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".txt") }.sorted()
+        let written = try names.compactMap { name -> (day: String, note: String)? in
+            let note = try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+            return note == "无" ? nil : (String(name.prefix(10)), note)
+        }
+        let newest = try XCTUnwrap(written.last?.day, "no change note in \(folder.path)")
+        let first = try XCTUnwrap(written.first { $0.day == newest })
+        let date = newest.split(separator: "-").compactMap { Int($0) }
+        let monthAndDay = "\(date[1])月\(date[2])日"
+        return (["今天", "昨天", "明天", monthAndDay, "\(date[0])年\(monthAndDay)"], first.note)
     }
 
     static func cases(of name: String, in file: String) throws -> [String] {

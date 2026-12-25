@@ -21,12 +21,16 @@ import {
   PICTURE_KNOWN,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
-import { pricedCostMicros, thinkingOff } from "./pi-model-transport.js";
+import { leastThinkingWithin, pricedCostMicros } from "./pi-model-transport.js";
 import type { PiModelBinding } from "./pi-runtime-adapter.js";
+import { answeredPricing, observeAnsweringModel } from "./provider-response-observation.js";
 
 export interface PictureModel {
   readonly unlock: () => Promise<string>;
-  readonly costMicros: (usage: AssistantMessage["usage"]) => number | undefined;
+  readonly costMicros: (
+    usage: AssistantMessage["usage"],
+    answeredBy: string | undefined,
+  ) => number | undefined;
   readonly stream: (context: Context, options: StreamOptions) => AssistantMessageEventStream;
 }
 
@@ -35,11 +39,15 @@ export function boundPictureModel(binding: PiModelBinding): PictureModel {
   if (!resolveSecret) throw new Error("PICTURE_MODEL_SECRET_REQUIRED");
   return {
     unlock: resolveSecret,
-    costMicros: (usage) => pricedCostMicros(usage, binding.admissionCost?.pricing),
+    costMicros: (usage, answeredBy) =>
+      pricedCostMicros(
+        usage,
+        answeredPricing(binding, answeredBy) ?? binding.admissionCost?.pricing,
+      ),
     stream: (context, streamOptions) =>
       modelRuntime.stream(model, context, {
         ...streamOptions,
-        ...thinkingOff(model.api),
+        ...leastThinkingWithin(model, streamOptions.maxTokens ?? model.maxTokens),
       }) as AssistantMessageEventStream,
   };
 }
@@ -83,7 +91,8 @@ export class PiPictureGlance implements PictureGlancePort {
     const { egress, egressContext, model, prompt, maxOutputTokens, timeoutMs } = this.#options;
     const tooLate = AbortSignal.timeout(timeoutMs);
     const exchange = egress.exchange(egressContext);
-    const guarded = exchange.wrapFetch(globalThis.fetch);
+    const answering = observeAnsweringModel(globalThis.fetch);
+    const guarded = exchange.wrapFetch(answering.fetch);
     let status = 0;
     let refused = false;
     const fetch: FetchFunction = async (input, init) => {
@@ -140,7 +149,7 @@ export class PiPictureGlance implements PictureGlancePort {
     if (message.stopReason === "error" || message.stopReason === "aborted") throw fault();
     const text = exchange.restore(wordsOf(message));
     if (text === "") throw new PictureGlanceFailure("EMPTY");
-    const costMicros = model.costMicros(message.usage);
+    const costMicros = model.costMicros(message.usage, answering.answeredBy());
     if (costMicros === undefined) throw new PictureGlanceFailure("COST_UNKNOWN");
     return Object.freeze({
       text,

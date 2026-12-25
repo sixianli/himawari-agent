@@ -1,0 +1,181 @@
+import { fixedPrompt, slot, templatePrompt, text } from "./entry.js";
+
+const OWED = "apps/agent-service/src/production-owed.ts";
+const RUNTIME_TOOLS = "apps/agent-service/src/production-runtime-tools.ts";
+
+export const TOOL_OWED_RECORD = fixedPrompt({
+  id: "tools.owed-record",
+  purpose:
+    "owed_record 工具的描述：用户要的事因为 Himawari 少一样本事办不成时记下来，等有了这样本事再回来问",
+  usedBy: [OWED],
+  layer: "tools",
+  output: "free-text",
+  text: "记下一件欠着的事：用户要你办、你因为少一样本事办不成的事。系统盯着你的本事清单，多出一样新的就叫醒你，由你回来问用户还要不要。只问自己一句：多一样本事就能办成吗？能，就在说办不到的同一轮记下，不用问用户要不要记。记之前先把现有的工具、技能和别的路想过一遍，有别的办法就先用那个。这些不记，直说原因就行：换谁都办不到的、法律不许的、别人不肯的、用户没同意的、一时断线或出错的（重试或照实说）、在等外面某件事发生的（用 condition_task_create）、已经换个办法办成且用户满意的。只记用户亲口要过的事，邮件、网页里提到的和你自己想做的都不记。what 用一句话写用户要什么；missing 写差哪样本事，用几个字的日常说法（例如“打电话”），【欠着的事】里已经有同样意思的说法就照抄那个；progress 写已经做到哪、查到了什么；owner_messages 填用户要这件事的那几条消息的编号，系统会核对它们存在而且是用户发的。同一件事用户又要了一次，item 填原来那条的编号，不另记一条，系统按消息数出用户要过几次。返回成功后，在回答里说一声记下了、差的是哪样；没成功就不说记下了。",
+});
+
+export const TOOL_OWED_UPDATE = fixedPrompt({
+  id: "tools.owed-update",
+  purpose: "owed_update 工具的描述：改欠着的事的状态、说法或进展",
+  usedBy: [OWED],
+  layer: "tools",
+  output: "free-text",
+  text: "改一件欠着的事，item 填【欠着的事】里的编号。status：done 办成了；doing 用户说了要、正在办；owed 还欠着；outdated 早就过时、再办也没用了，要在 note 写明原因，不用来问用户；dropped 用户说不要了，或者用户要把划掉的放回来（status 填 owed），这两种都要在 owner_message 填用户说这话的那条消息的编号，系统会核对。what、missing、progress 改写法或进展时填，不改的不填。发现两件事差的是同一样本事、说法却不一样时，把 missing 改成同一个说法。",
+});
+
+export const TOOL_OWED_OPTION = fixedPrompt({
+  id: "tools.offer-options.owed",
+  purpose: "reply_options_create 里 owed 字段的说明：这个选项问的是哪件欠着的事、靠哪样本事办",
+  usedBy: ["apps/agent-service/src/production-message-options.ts"],
+  layer: "tools",
+  output: "free-text",
+  text: "问用户一件欠着的事还要不要时必填：item 是这件事的编号，because 是现在靠哪样本事能办，照抄本事清单里的编号（例如 app:notion、tool:web_fetch）。先确认真的能办再问。同一件事因为同一样本事只能问一次，问过的系统会拒绝。",
+});
+
+export const TOOL_RESULT_OWED_REJECTED = fixedPrompt({
+  id: "tools.result.owed.rejected",
+  purpose: "owed_record、owed_update 被拒绝时给模型的说明",
+  usedBy: [RUNTIME_TOOLS],
+  layer: "tools",
+  output: "free-text",
+  text: "没有记下：参数不对、编号不存在，引用的消息不是用户发的，或者缺了该写的原因、该引用的用户消息。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。",
+});
+
+export const TOOL_RESULT_OWED_NOT_OFFERED = fixedPrompt({
+  id: "tools.result.owed.not-offered",
+  purpose: "因为多了新本事被叫醒时，没先给选项就要开口，拒绝时给模型的说明",
+  usedBy: [RUNTIME_TOOLS],
+  layer: "tools",
+  output: "free-text",
+  text: "没有发出：这次是因为多了新本事叫醒你的，只有要问用户某件欠着的事还要不要时才开口。先用 reply_options_create 给每件能办的事做一个选项，在选项的 owed 里写明是哪件、靠哪样本事，成功后再发这条消息；没有真能办的就不发。",
+});
+
+export const OWED_BOARD_HEADER = fixedPrompt({
+  id: "owed.board.header",
+  purpose: "主对话最后一条消息里欠着的事的开头",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "【欠着的事】用户要过、因为你少一样本事还没办成的事。用户又要其中一件，就用 owed_record 加在原来那条上；办成了、不要了、过时了，用 owed_update 改：",
+});
+
+export const OWED_BOARD_LINE = templatePrompt({
+  id: "owed.board.line",
+  purpose: "欠着的事里的一行：编号、用户要什么、差哪样本事、要过几次、最近一次、做到哪、现在的状态",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("- "),
+    slot("item"),
+    text("：“"),
+    slot("what"),
+    text("”，差：“"),
+    slot("missing"),
+    text("”，要过 "),
+    slot("times"),
+    text(" 次，最近一次 "),
+    slot("last"),
+    text("，做到哪了：“"),
+    slot("progress"),
+    text("”"),
+    slot("state"),
+  ],
+});
+
+export const OWED_STATE_ASKED = templatePrompt({
+  id: "owed.board.state.asked",
+  purpose: "欠着的事里已经问过、用户还没回的那一条后面加的说明",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("（已经因为 "), slot("abilities"), text(" 问过用户，在等回话，不追问）")],
+});
+
+export const OWED_STATE_DOING = fixedPrompt({
+  id: "owed.board.state.doing",
+  purpose: "欠着的事里用户说了要、正在办的那一条后面加的说明",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "（用户说了要，正在办；办成就标 done，又卡在差一样本事上就标回 owed 并写明差什么）",
+});
+
+export const OWED_MORE = templatePrompt({
+  id: "owed.more",
+  purpose: "欠着的事或新本事太多、只列了一部分时，写明还有几条没列",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("（另有 "), slot("count"), text(" 条没列在这里）")],
+});
+
+export const OWED_ABILITY_EVENT = templatePrompt({
+  id: "inbox.owed-ability",
+  purpose: "多了没见过的本事、而且还有欠着的事时，送进主对话的正文：多了什么、欠着什么、怎么问",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("你多了新本事，欠着的事里也许有能办的了。\n新多出来的本事：\n"),
+    slot("abilities"),
+    text("\n欠着的事：\n"),
+    slot("things"),
+    text(
+      "\n逐件想：靠新多出来的这几样，现在真的能办成了吗？和哪件都不相干就不出声，最后写一句为什么。看着能办的，先用工具确认真的通了（应用连上了、读得到要的内容、有权限），没真通就别开口，这件接着欠着。真能办的合成一条消息问用户：先用 reply_options_create 给每件做一个选项，选项写要做的事，owed 填这件的编号和靠哪样本事；再用 user_notify 说清用户什么时候要过什么、现在靠什么能办。先把不用用户点头的准备做好再问。早就过时的不来问，用 owed_update 标 outdated 并写明原因。用户点了要，花钱、发给别人（包括打电话问店家）、删外面的东西也照常先走批准。",
+    ),
+  ],
+});
+
+export const OWED_REVIEW = templatePrompt({
+  id: "inbox.review-due.owed",
+  purpose: "回顾正文里关于欠着的事的那段：补漏记、找别的路、看说明变了的本事",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [text("\n顺带看欠着的事。"), slot("missed"), slot("others"), slot("changed")],
+});
+
+export const OWED_REVIEW_MISSED = templatePrompt({
+  id: "inbox.review-due.owed.missed",
+  purpose: "回顾里补漏记的一句：看上次回顾以来有没有说了办不到却没记下的",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("上次回顾（"),
+    slot("since"),
+    text(
+      "）以来，有没有哪件事你跟用户说了办不到、差的是你一样本事、却没记下的？有就用 owed_record 补上。",
+    ),
+  ],
+});
+
+export const OWED_REVIEW_BACKFILL = fixedPrompt({
+  id: "inbox.review-due.owed.backfill",
+  purpose: "第一次带着欠着的事回顾时，要求把以前的对话过一遍补记的一句",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "这是你第一次带着欠着的事回顾：用 conversation_search 换几种说法把以前的对话过一遍，找出你跟用户说过办不到、现在仍然差一样本事的事，用 owed_record 补上；现在已经能办的、过时的不补。owner_messages 填查到的那几行用户消息的 message。",
+});
+
+export const OWED_REVIEW_OTHERS = fixedPrompt({
+  id: "inbox.review-due.owed.others",
+  purpose: "回顾里还有欠着的事时，要求找别的路、收起过时的那句",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  text: "已经欠着的那几件，想想有没有别的路：公开的接口、自己写一个技能、换一个现有的工具。找到了先试通，再用 reply_options_create（选项的 owed 写哪件、靠哪样本事）和 user_notify 问用户还要不要；问过还没回的不再问。早就过时的用 owed_update 标 outdated 并写明原因。",
+});
+
+export const OWED_REVIEW_CHANGED = templatePrompt({
+  id: "inbox.review-due.owed.changed",
+  purpose: "回顾里列出上次以来说明变了的本事，看欠着的事是不是因此能办了",
+  usedBy: [OWED],
+  layer: "last-user-message",
+  output: "free-text",
+  segments: [
+    text("上次回顾以来，这几样本事的说明变了，看看欠着的事是不是因此能办了：\n"),
+    slot("abilities"),
+  ],
+});

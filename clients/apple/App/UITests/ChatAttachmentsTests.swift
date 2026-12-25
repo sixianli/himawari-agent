@@ -16,6 +16,15 @@ final class ChatAttachmentsTests: XCTestCase {
         assertInsideTheScreenAsEqualTiles(tiles, in: app)
     }
 
+    func testTheWordsOnAPlaceTileSitWhereTheyAreDrawnNotOverItsWholeMap() {
+        let app = DemoApp.launch("next-18-chat-attachments-2")
+        let tile = sentTiles(expected: 2, in: app)[0].frame
+        let words = app.staticTexts[SourceText.zh(module, "place.title")].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 5), "the place tile does not say what it is")
+        XCTAssertLessThan(words.frame.height, tile.height / 2, "the words on the place tile claim \(words.frame), as much as the map in \(tile)")
+        XCTAssertTrue(app.buttons.matching(identifier: "chat.attachment.tile").firstMatch.isHittable, "the place tile cannot be tapped")
+    }
+
     func testFourAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble() {
         let app = DemoApp.launch("next-18-chat-attachments-4")
         let tiles = sentTiles(expected: 4, in: app)
@@ -42,6 +51,23 @@ final class ChatAttachmentsTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(frames[3].minY, frames[2].maxY, "the file is not on a row of its own below the place")
         XCTAssertEqual(frames[0].width, normal[0].width, accuracy: roundingSlack, "the photos changed size although they carry no words")
+    }
+
+    func testAtTheLargestTextSizeScrollingToTheTopBringsEveryAttachmentOutFromUnderHimawari() {
+        let app = DemoApp.launch("next-18-chat-attachments-4", textSize: DemoApp.largestText)
+        let tiles = sentTiles(expected: 4, in: app)
+        let puck = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "chat.avatar.")).firstMatch
+        XCTAssertTrue(puck.waitForExistence(timeout: 10), "Himawari is not at the top of the chat")
+        XCTAssertLessThan(tiles[0].frame.minY, puck.frame.maxY, "the message fits on the screen at the largest text size, so this check cannot tell whether scrolling uncovers it")
+        let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        for _ in 0..<3 {
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 350)))
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        attachScreenshot("attachments-largest-text-scrolled-to-the-top", app: app)
+        let bottomOfHimawari = puck.frame.maxY
+        let covered = tiles.map(\.frame).filter { $0.minY < bottomOfHimawari }
+        XCTAssertEqual(covered, [], "Himawari still covers these attachments after scrolling to the top, the circle ends at \(bottomOfHimawari)")
     }
 
     func testTappingTheSecondTileOpensEveryAttachmentFullScreenSwipingReachesTheLastAndTheFileOpens() {
