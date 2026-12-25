@@ -8,6 +8,8 @@ import {
   CHAT_CONTEXT_MATERIAL_MARKER,
   CHAT_MATERIAL_NOW_EMPTY,
   CHAT_OWNER_RULES_MARKER,
+  CHAT_SPEAK_FIRST_REMINDER,
+  CHAT_SPEAK_FIRST_REMINDER_MARKER,
   CONVERSATION_RECALL_LINE_DAY,
   CONVERSATION_RECALL_MORE,
   CONVERSATION_RECALL_TURN,
@@ -127,6 +129,44 @@ export function attachedMaterial(messages: readonly unknown[]): ReadonlyMap<stri
     }
   }
   return latest;
+}
+
+const OWNER_ASKED = "\n<owner-message>\n";
+const OUTSIDE_CAME = "\n<outside-events>\n";
+
+type FirstMove = "spoke" | "used_tool" | undefined;
+
+function firstMove(content: unknown): FirstMove {
+  if (!Array.isArray(content)) return undefined;
+  for (const block of content) {
+    if (!record(block)) continue;
+    if (block["type"] === "toolCall") return "used_tool";
+    if ((textOf(block) ?? "").trim().length > 0) return "spoke";
+  }
+  return undefined;
+}
+
+function hasSilentStart(messages: readonly unknown[]): boolean {
+  let ownerIsWaiting = false;
+  for (const message of messages) {
+    if (!record(message)) continue;
+    if (message["role"] === "user") {
+      const texts = userTexts(message);
+      if (texts.some((text) => text.includes(OWNER_ASKED))) ownerIsWaiting = true;
+      else if (texts.some((text) => text.includes(OUTSIDE_CAME))) ownerIsWaiting = false;
+    }
+    if (message["role"] !== "assistant" || !ownerIsWaiting) continue;
+    const move = firstMove(message["content"]);
+    if (move === "used_tool") return true;
+    if (move === "spoke") ownerIsWaiting = false;
+  }
+  return false;
+}
+
+export function speakFirstReminder(messages: readonly unknown[]): string | undefined {
+  return hasSilentStart(messages.slice(generationStart(messages)))
+    ? `${CHAT_SPEAK_FIRST_REMINDER_MARKER.text}\n${CHAT_SPEAK_FIRST_REMINDER.text}`
+    : undefined;
 }
 
 export function materialToAttach(

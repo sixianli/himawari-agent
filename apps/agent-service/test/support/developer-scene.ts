@@ -46,6 +46,7 @@ export interface RunSeed {
   readonly input?: number;
   readonly cacheRead?: number;
   readonly compacted?: boolean;
+  readonly compactedAfterSeconds?: number;
   readonly thread?: string;
   readonly ending?: {
     readonly kind: string;
@@ -287,7 +288,8 @@ export async function developerWorld(now: string) {
       }
       if (seed.input !== undefined)
         usage(id, later(seed.at, SECOND), "chat", seed.input, seed.cacheRead ?? 0);
-      if (seed.compacted) usage(id, later(seed.at, 2 * SECOND), "compaction", 10, 0);
+      if (seed.compacted)
+        usage(id, later(seed.at, (seed.compactedAfterSeconds ?? 2) * SECOND), "compaction", 10, 0);
       return id;
     };
 

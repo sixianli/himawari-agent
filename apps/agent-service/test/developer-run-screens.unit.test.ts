@@ -330,6 +330,26 @@ function block<K extends DeveloperBlock["kind"]>(
 }
 
 describe("[ADR-0327] developer run, step and text screens", () => {
+  it("[ADR-0410-D3] says a subthread is still summarized at its own line", async () => {
+    const { read, close } = await developer((database) => {
+      database
+        .prepare(
+          `INSERT INTO subthreads (thread_id, owner_id, agent_id, parent_thread_id, matter, open_key,
+             opened_by_run_id, brief_ref, classification, status, title, created_at, updated_at)
+           VALUES ('th', 'o', 'a', 'main', 'weather', 'open', 'run:parent', 'brief', 'private',
+             'open', '查天气', ?, ?)`,
+        )
+        .run(at(0), at(0));
+    });
+    try {
+      const context = block(await read("run", `${RUN}|sent|5`), "context");
+      expect(context.total).toContain("/ 11.5 万");
+      expect(context.lines[1]).toEqual({ key: "到这个数，自动压缩成摘要", value: "11.5 万" });
+    } finally {
+      await close();
+    }
+  });
+
   it("opens a run from the list and shows its question, answer, time split, waterfall, money and context", async () => {
     const { read, close } = await developer();
     try {
@@ -481,7 +501,7 @@ describe("[ADR-0327] developer run, step and text screens", () => {
       ]);
       expect(context.lines).toEqual([
         { key: "超过这个数，先清掉较早的工具结果", value: "3.8 万" },
-        { key: "到这个数，自动压缩成摘要", value: "11.5 万" },
+        { key: "答完时到了这个数，在后台写摘要", value: "9.2 万" },
         { key: "这个对话上次压缩", value: "还没压缩过" },
       ]);
     } finally {
