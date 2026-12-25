@@ -398,7 +398,11 @@ public final class ChatStore {
     }
 
     public func streamingText(in threadId: String) -> String? {
-        streaming[threadId]?.last { $0.isShown(in: details[threadId]) && run($0.runId, in: threadId)?.inBackground != true }.flatMap(Self.words)
+        streamingReply(in: threadId).flatMap(Self.words)
+    }
+
+    private func streamingReply(in threadId: String) -> StreamingReply? {
+        streaming[threadId]?.last { $0.isShown(in: details[threadId]) && run($0.runId, in: threadId)?.inBackground != true }
     }
 
     public func streamingText(ofRun runId: String, in threadId: String) -> String? {
@@ -412,8 +416,8 @@ public final class ChatStore {
 
     public func exchange(_ messageId: String, in threadId: String) -> ChatExchange? {
         guard let detail = details[threadId] else { return nil }
-        return ChatExchange(messageId, in: detail, streaming: streamingRuns[threadId].flatMap { runId in
-            streamingText(in: threadId).map { (runId, $0) }
+        return ChatExchange(messageId, in: detail, streaming: streamingReply(in: threadId).flatMap { reply in
+            Self.words(of: reply).map { (reply.runId, $0) }
         }, text: { texts[$0] })
     }
 

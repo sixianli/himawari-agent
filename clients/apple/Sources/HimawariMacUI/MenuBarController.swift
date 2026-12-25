@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import HimawariChat
 import HimawariCore
 import HimawariDesign
 import HimawariShell

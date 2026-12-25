@@ -299,6 +299,7 @@ private struct MacMemoryDetail: View {
         switch store.provenance(item) {
         case .inferred: M.inferred
         case .imported(let source): M.imported(source)
+        case .savedBy(let agent): M.savedByAgent(agent)
         case .toldBy: M.toldBy(nil)
         }
     }
