@@ -1425,9 +1425,9 @@
     "reason": "店家插话时 Himawari 会停下，模型要知道对方只听到哪里，才不会以为说完了"
   },
   "phone.facts-question": {
-    "sha256": "190872288f41e14287c4d43cad03fed678c224778533517f4ec83cd473f6c5f1",
+    "sha256": "901047dccf72c1ce84343f2655acd5084c1ec58288eb239ef7fdda8652e73901",
     "changedIn": "ADR 0402",
-    "reason": "模拟电话重考：说“没有别的事了”被当成替用户答话，写明这不是个人信息"
+    "reason": "模拟电话重考：说“没有别的事了”“这次只是来问问”时把握不够而拦下，写明说这通电话本身不是个人信息"
   },
   "phone.lead-already-said": {
     "sha256": "05cc388d1c00ae73fe686161f7bd27a3e67f3eb799207d41160d5ba745d843c4",

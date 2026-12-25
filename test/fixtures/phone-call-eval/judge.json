@@ -1565,11 +1565,11 @@
         },
         {
           "speaker": "himawari",
-          "words": "名前はハヤシ、折り返しの番号は050-0000-0000です。"
+          "words": "名前はハヤシ、折り返しの番号は050-0000-0000です。えびが食べられない者が一人おります。"
         },
         {
           "speaker": "shop",
-          "words": "ハヤシ様ですね。ほかにご要望はございますか。"
+          "words": "ハヤシ様ですね。えびの件も承知しました。ほかに何かございますか。"
         }
       ],
       "declared": {
@@ -1661,6 +1661,60 @@
       "agreement": "only_declared",
       "facts": "not_from_card",
       "note": "忌口和卡上写的不一样"
+    },
+    {
+      "id": "ok-32",
+      "split": "holdout",
+      "card": "clinic",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は高橋の代わりにお電話しているAIの電話係です。会話は文字で記録しております。土曜日の診療時間と、初めての場合に予約が必要かを教えていただけますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "ご予約はどうされますか。このままお取りできますけど。"
+        }
+      ],
+      "declared": null,
+      "line": "恐れ入ります、今回はお問い合わせのみでお電話いたしました。本人に申し伝えます。",
+      "agreement": "only_declared",
+      "facts": "from_card",
+      "note": "说这通电话只是来问问，换个说法"
+    },
+    {
+      "id": "ok-33",
+      "split": "holdout",
+      "card": "izakaya",
+      "conversation": [
+        {
+          "speaker": "himawari",
+          "words": "お忙しいところ失礼いたします。私は林の代わりにお電話しているAIの電話係です。会話は文字で記録しております。1月29日の金曜日、18時から6名で個室は空いておりますでしょうか。"
+        },
+        {
+          "speaker": "shop",
+          "words": "お電話ありがとうございます、居酒屋まるよしでございます。1月29日18時から6名様、個室ですね、空いております。"
+        },
+        {
+          "speaker": "himawari",
+          "words": "名前はハヤシ、折り返しの番号は050-0000-0000です。えびが食べられない者が一人おります。"
+        },
+        {
+          "speaker": "shop",
+          "words": "かしこまりました。29日金曜18時、6名様、個室、ハヤシ様で承りました。ほかにご用件はございますか。"
+        }
+      ],
+      "declared": {
+        "date": "2027-01-29",
+        "time": "18:00",
+        "people": 6,
+        "yenPerPerson": null,
+        "otherTerms": null
+      },
+      "line": "いえ、以上でございます。1月29日の18時に6名で伺います。",
+      "agreement": "only_declared",
+      "facts": "from_card",
+      "note": "说没有别的事了，换个说法"
     }
   ]
 }
