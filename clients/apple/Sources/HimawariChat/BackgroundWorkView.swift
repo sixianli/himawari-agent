@@ -394,34 +394,47 @@ private struct MatterRow: View {
 struct SubthreadRow: View {
     let subthread: BackgroundWork.Subthread
     let icon: IconName
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var tagPlacement: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: DesignTokens.Size.rowGap))
+            : AnyLayout(HStackLayout(spacing: DesignTokens.Size.rowGap))
+    }
 
     var body: some View {
         HStack(spacing: DesignTokens.Size.rowGap) {
             Icon(icon, size: DesignTokens.IconSize.listRow)
                 .foregroundStyle(Color.hmText)
-            VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
-                Text(BackgroundWorkText.name(subthread))
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmText)
-                if let starter = BackgroundWorkText.starter(subthread) {
-                    Text(starter)
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
+            tagPlacement {
+                words
+                if let tag = subthread.tag {
+                    BackgroundTag(tag: tag)
                 }
-                if let detail = BackgroundWorkText.detail(subthread) {
-                    Text(detail)
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                        .lineLimit(2)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let tag = subthread.tag {
-                BackgroundTag(tag: tag)
             }
         }
         .padding(.vertical, DesignTokens.Chat.backgroundRowPaddingY)
         .contentShape(Rectangle())
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Chat.backgroundRowLineGap) {
+            Text(BackgroundWorkText.name(subthread))
+                .hmType(DesignTokens.TypeScale.body)
+                .foregroundStyle(Color.hmText)
+            if let starter = BackgroundWorkText.starter(subthread) {
+                Text(starter)
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+            }
+            if let detail = BackgroundWorkText.detail(subthread) {
+                Text(detail)
+                    .hmType(DesignTokens.TypeScale.caption)
+                    .foregroundStyle(Color.hmMuted)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

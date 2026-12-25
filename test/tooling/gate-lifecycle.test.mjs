@@ -437,7 +437,7 @@ describe("publication admission is atomic and workflow-bound", { timeout: 30000 
   it("every public job summary in both workflows requires successful admission and explicit tool identity", () => {
     for (const [name, expected] of [
       ["ci.yml", 5],
-      ["quality.yml", 5],
+      ["quality.yml", 4],
     ]) {
       const workflow = parse(
         readFileSync(path.join(originalRoot, ".github/workflows", name), "utf8"),

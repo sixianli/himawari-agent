@@ -25,7 +25,11 @@ import { observeCacheFields } from "./cache-usage-observation.js";
 import { backgroundModelContext } from "./egress-context.js";
 import { leastThinkingLevel } from "./model-presentation.js";
 import type { ModelResponse, PiModelBindingPort } from "./pi-runtime-adapter.js";
-import { readProviderResponse } from "./provider-response-observation.js";
+import {
+  answeredPricing,
+  readProviderResponse,
+  servedModelFromHeaders,
+} from "./provider-response-observation.js";
 
 export interface PiModelPayloadBoundary {
   readText(payloadRef: string): Promise<string>;
@@ -389,6 +393,7 @@ export class PiModelTransport {
     const exchange = this.#egress.exchange(await this.#egressContextFor(request));
     const redactingFetch = exchange.wrapFetch(this.#fetch);
     const upstreamHeaders: Record<string, string> = {};
+    let answeredBy: string | undefined;
     let rejectionDetail = "";
     const logRequestRejected = (code: string) =>
       console.error(
@@ -414,6 +419,7 @@ export class PiModelTransport {
       }
       responseStatus = response.status;
       if (response.ok) responseAccepted = true;
+      answeredBy = response.ok ? servedModelFromHeaders(response.headers) : undefined;
       const observed = await readProviderResponse(fetchInput, response);
       rejectionDetail = observed.detail;
       for (const name of ["x-magpie-model", "x-magpie-provider"]) {
@@ -605,7 +611,8 @@ export class PiModelTransport {
     }
 
     const usage = terminalMessage.usage;
-    const costMicros = pricedCostMicros(usage, binding.admissionCost?.pricing);
+    const pricing = answeredPricing(binding, answeredBy);
+    const costMicros = pricedCostMicros(usage, pricing ?? binding.admissionCost?.pricing);
     if (costMicros === undefined) {
       yield failed(request, "MODEL_PRICING_UNAVAILABLE", false, Date.now() - startedAt, now());
       return;
@@ -635,6 +642,7 @@ export class PiModelTransport {
       cacheReadTokens: usage.cacheRead,
       cacheWriteTokens: usage.cacheWrite,
       cacheReported: await cacheFields.reported(),
+      ...(pricing === null ? {} : { answeredPricing: pricing }),
       costMicros,
       latencyMs: Date.now() - startedAt,
       providerObservation,

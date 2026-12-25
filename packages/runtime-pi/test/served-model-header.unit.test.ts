@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { servedModelFromHeaders } from "../src/pi-runtime-adapter.js";
+import { servedModelFromHeaders } from "../src/provider-response-observation.js";
 
 it("reads the model that Magpie actually used from the response header", () => {
   expect(servedModelFromHeaders({ "X-Magpie-Model": "opencode-go/glm-5.3-flash" })).toBe(

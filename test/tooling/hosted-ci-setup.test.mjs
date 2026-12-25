@@ -34,7 +34,7 @@ describe("托管机器的准备脚本", () => {
     expect(result.stdout).toBe("");
     expect(result.stderr).toContain("usage: prepare-hosted.sh <node>");
   });
-  it("ci.yml 里要沙箱或浏览器的作业都先跑准备脚本", () => {
+  it("ci.yml 里要系统包或浏览器的作业都先跑准备脚本", () => {
     const workflow = parse(
       readFileSync(path.join(repositoryRoot, ".github/workflows/ci.yml"), "utf8"),
     );
@@ -55,11 +55,11 @@ describe("托管机器的准备脚本", () => {
     expect(result.status).toBe(64);
     expect(result.stderr).toContain("CI_HOSTED_PREPARE_NODE_MISSING /nonexistent/node");
   });
-  it("装沙箱测试要的包、只放宽 bwrap 的 AppArmor 限制，并装三种浏览器的系统依赖", () => {
+  it("装备份测试要的 restic 和浏览器的系统依赖，不装旧进程沙箱的包", () => {
     const text = readFileSync(script, "utf8");
-    expect(text).toMatch(/^sandbox_packages=\(bubblewrap socat ripgrep apparmor-utils restic\)$/mu);
-    expect(text).toMatch(/apt-get install .*"\$\{sandbox_packages\[@\]\}"/u);
-    expect(text).toContain("profile bwrap /usr/bin/bwrap flags=(unconfined) {");
+    expect(text).toMatch(/^system_packages=\(restic\)$/mu);
+    expect(text).toMatch(/apt-get install .*"\$\{system_packages\[@\]\}"/u);
+    expect(text).not.toMatch(/bubblewrap|bwrap|socat|apparmor/u);
     expect(text).toContain("install-deps chromium");
   });
   it("更新软件源时不下载翻译索引，镜像同步到一半对不上时隔一会儿重试，几次都不行才失败", () => {
@@ -74,7 +74,7 @@ describe("托管机器的准备脚本", () => {
     expect(text).toMatch(/for attempt in 1 2 3 4; do\n\s+timeout .*apt-get update/u);
     expect(text).toContain("CI_HOSTED_PREPARE_APT_UPDATE_FAILED");
   });
-  it("装沙箱测试要的包时镜像卡住超时就隔一会儿重试，几次都不行才失败，不再一次超时整个作业就红", () => {
+  it("装系统包时镜像卡住超时就隔一会儿重试，几次都不行才失败，不再一次超时整个作业就红", () => {
     const text = readFileSync(script, "utf8");
     const installs = text
       .split("\n")

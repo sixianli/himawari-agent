@@ -6,6 +6,7 @@ struct TextGrowth {
 
     private static let smallestHeightGrowth: CGFloat = 1.3
     private static let smallestAreaGrowth: CGFloat = 1.5
+    private static let smallestBarGrowth: CGFloat = 1.15
     private static let sameLineCount: CGFloat = 1.5
     private static let tallestSingleLineGrowth: CGFloat = 2
     private static let oneLineShare: CGFloat = 0.8
@@ -17,6 +18,12 @@ struct TextGrowth {
 
     var lettersGrew: Bool {
         heightGrew || (standard.height > 0 && standard.width > 0 && Self.area(largest) >= Self.area(standard) * Self.smallestAreaGrowth)
+    }
+
+    var grewAsFarAsASystemBarLets: Bool {
+        standard.height > 0 && standard.width > 0
+            && largest.height >= standard.height * Self.smallestBarGrowth
+            && largest.width >= standard.width * Self.smallestBarGrowth
     }
 
     var showsEveryWord: Bool {
@@ -55,4 +62,15 @@ struct TextGrowth {
     private static func nearestLine(to height: CGFloat) -> Line {
         commonLines.min { abs($0.standard - height) < abs($1.standard - height) } ?? body
     }
+}
+
+struct LetterGrowth {
+    let standard: CGFloat
+    let largest: CGFloat
+
+    private static let smallestGrowth: CGFloat = 1.3
+    private static let smallestBarGrowth: CGFloat = 1.1
+
+    var grew: Bool { standard > 0 && largest >= standard * Self.smallestGrowth }
+    var grewAsFarAsASystemBarLets: Bool { standard > 0 && largest >= standard * Self.smallestBarGrowth }
 }
