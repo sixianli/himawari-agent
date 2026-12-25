@@ -99,6 +99,23 @@ if [[ "$action" == masking-gap ]]; then
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
+if [[ "$action" == typed-secret-count ]]; then
+  [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
+  typed_release_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  typed_serving="$(grep -oE "$typed_release_pattern" "$unit_path" 2> /dev/null | head -1)"
+  typed_modules="$(find "${typed_serving:-$install_root/none}" -maxdepth 5 -type d -path '*/node_modules/@himawari-agent/platform-node' 2> /dev/null | head -1)"
+  [[ -n "$typed_modules" ]] || refuse TYPED_SECRET_RELEASE_UNKNOWN "$unit_path names no release with its packages under $install_root/releases" 70
+  typed_staging="$("$runuser_bin" -u "$service_account" -- mktemp -d)" || refuse TYPED_SECRET_STAGING_FAILED "the service account could not make a temporary directory" 70
+  trap '"$runuser_bin" -u "$service_account" -- rm -rf "$typed_staging"' EXIT
+  git -C "$mirror" archive main scripts/operations/typed-secret-count.mjs scripts/operations/masking-gap.mjs packages/sensitive-capture/src 2> /dev/null | "$runuser_bin" -u "$service_account" -- tar -x -C "$typed_staging" 2> /dev/null \
+    || refuse TYPED_SECRET_SOURCES_MISSING "main in $mirror lacks the script or the rules" 70
+  echo "OPS_TYPED_RULES at=$(git -C "$mirror" rev-parse main) serving=${typed_serving##*/}"
+  cd /tmp && "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings "$typed_staging/scripts/operations/typed-secret-count.mjs" "${typed_modules%/@himawari-agent/platform-node}" "$typed_staging" "$typed_staging/built" "$config" "$state_root/state/secrets" 2> /dev/null | grep -E '^OPS_TYPED_[A-Z]+ '
+  typed_status="${PIPESTATUS[0]}"
+  [[ "$typed_status" -eq 0 ]] || refuse TYPED_SECRET_COUNT_FAILED "the count exited $typed_status" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
 if [[ "$action" == exam-candidates ]]; then
   [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
   [[ -x "$node_bin" ]] || refuse EXAM_CANDIDATES_NODE_MISSING "$node_bin is not executable" 70
@@ -1918,6 +1935,17 @@ const main = async () => {
   verdict("the_door_stays_shut_for_other_ports_and_lines", refusals.every((answer) => answer.includes("COMPUTER_PROGRAM_NOT_RUNNING")), { stdout: refusals.join(" ") });
   const apart = await on("two", 'command -v figlet; test ! -e "$HOME/work" && echo apart');
   verdict("lines_do_not_share_files", apart.stdout.trim() === "apart", apart);
+  const two = { ownerId, project, line: "two" };
+  const answer = (reply) => ({ stdout: JSON.stringify(reply) });
+  const limited = await call({ method: "limit-line", params: { ...two, sites: ["example.com:443"] } });
+  verdict("line_takes_a_site_limit", limited.ok === true && limited.result?.sites?.join() === "example.com:443", answer(limited));
+  const widened = await call({ method: "limit-line", params: { ...two, sites: ["example.com:443", "www.iana.org:443"] } });
+  verdict("a_site_limit_cannot_be_widened", widened.ok === false && widened.error?.code === "COMPUTER_REQUEST_INVALID", answer(widened));
+  const kept = await on("two", "for url in 'https://example.com/?q=ops-probe-query' 'https://www.iana.org/?q=ops-probe-query'; do curl -s -m 20 -o /dev/null -w '%{http_code} ' \"$url\"; done; true");
+  verdict("a_limited_line_reaches_only_its_sites", /^200 (000|403)$/.test(kept.stdout.trim()), kept);
+  const traffic = await call({ method: "read-traffic", params: two });
+  const recorded = JSON.stringify(traffic);
+  verdict("a_limited_line_records_visits_and_blocks_without_queries", traffic.ok === true && traffic.result?.sites?.some((site) => site.host === "example.com") && traffic.result?.blocked?.some((block) => block.host === "www.iana.org" && block.reason === "SITE_NOT_ALLOWED") && !recorded.includes("ops-probe-query"), answer(traffic));
   const closed = await call({ method: "close-project", params: { ownerId, project } });
   verdict("closing_the_project_removes_its_lines", closed.ok === true && closed.result?.closed === 2, { stdout: JSON.stringify(closed) });
   console.log(`OPS_PROJECT_PROBE_RESULT failed=${failed}`);
@@ -3452,6 +3480,15 @@ for (const rows of grouped(scrolls, (row) => `${row.platform}|${row.app_build}|$
 const worstScrolls = scrolls.filter((row) => row.source === "app" && row.hitch_ms > 0).sort((left, right) => right.hitch_ms - left.hitch_ms).slice(0, 40);
 for (const row of worstScrolls)
   console.log(`OPS_APP_SCROLL_WORST ${JSON.stringify({ build: row.app_build, screen: row.screen, start: row.period_start, end: row.period_end, scroll_ms: row.scroll_ms, hitch_ms: row.hitch_ms, ratio: row.ratio })}`);
+const newestBuilds = [...new Set(scrolls.filter((row) => row.source === "app" && row.platform === "ios").map((row) => row.app_build))].sort((left, right) => right.localeCompare(left, "en", { numeric: true })).slice(0, 2);
+for (const row of scrolls.filter((row) => row.source === "app" && row.platform === "ios" && newestBuilds.includes(row.app_build)).slice(-400))
+  console.log(`OPS_APP_SCROLL_EACH ${JSON.stringify({ build: row.app_build, screen: row.screen, start: row.period_start, end: row.period_end, scroll_ms: row.scroll_ms, hitch_ms: row.hitch_ms })}`);
+for (const day of scrolls.filter((row) => row.source === "metrickit")) {
+  const own = scrolls.filter((row) => row.source === "app" && row.platform === day.platform && row.period_end > day.period_start && row.period_end <= day.period_end);
+  const scrollMs = own.reduce((sum, row) => sum + (row.scroll_ms ?? 0), 0);
+  const hitchMs = own.reduce((sum, row) => sum + (row.hitch_ms ?? 0), 0);
+  console.log(`OPS_APP_SCROLL_SAME_DAY ${JSON.stringify({ platform: day.platform, start: day.period_start, end: day.period_end, apple: day.ratio, apple_build: day.app_build, own: scrollMs > 0 ? Math.round((hitchMs * 10000) / scrollMs) / 10 : null, own_scroll_ms: scrollMs, own_builds: [...new Set(own.map((row) => row.app_build))] })}`);
+}
 const tables = new Map();
 const words = (encoded) => {
   const bytes = Buffer.from(encoded, "base64");
