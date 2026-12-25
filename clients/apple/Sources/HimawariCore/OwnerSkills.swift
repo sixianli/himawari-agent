@@ -91,8 +91,9 @@ public struct OwnerSkillDetail: Decodable, Sendable, Equatable {
     public let lastReadAt: Date?
     public let files: [File]
     public let versions: [Version]
+    public let trial: OwnerSkillTrial?
 
-    public init(name: String, hasBundled: Bool, quotes: [Quote], reads: Int, lastReadAt: Date?, files: [File], versions: [Version]) {
+    public init(name: String, hasBundled: Bool, quotes: [Quote], reads: Int, lastReadAt: Date?, files: [File], versions: [Version], trial: OwnerSkillTrial? = nil) {
         self.name = name
         self.hasBundled = hasBundled
         self.quotes = quotes
@@ -100,6 +101,7 @@ public struct OwnerSkillDetail: Decodable, Sendable, Equatable {
         self.lastReadAt = lastReadAt
         self.files = files
         self.versions = versions
+        self.trial = trial
     }
 
     public var body: String? { files.first { $0.path == File.bodyPath }?.text }
@@ -107,6 +109,109 @@ public struct OwnerSkillDetail: Decodable, Sendable, Equatable {
 
     public static func decode(_ data: Data) throws -> OwnerSkillDetail {
         try gatewayPayload(OwnerSkillDetail.self, from: data)
+    }
+}
+
+public struct OwnerSkillTrial: Decodable, Sendable, Equatable {
+    public enum State: String, Decodable, Sendable {
+        case running
+        case better
+        case notBetter = "not_better"
+        case notNeeded = "not_needed"
+        case notRead = "not_read"
+        case undecided
+    }
+
+    public struct Check: Decodable, Sendable, Equatable {
+        public let text: String
+        public let candidate: Int?
+        public let baseline: Int
+        public let tasks: Int
+
+        public init(text: String, candidate: Int?, baseline: Int, tasks: Int) {
+            self.text = text
+            self.candidate = candidate
+            self.baseline = baseline
+            self.tasks = tasks
+        }
+    }
+
+    public struct Score: Sendable, Equatable {
+        public let candidate: Int?
+        public let baseline: Int
+        public let total: Int
+    }
+
+    public let state: State
+    public let checks: [Check]
+
+    public init(state: State, checks: [Check]) {
+        self.state = state
+        self.checks = checks
+    }
+
+    public var score: Score? {
+        guard !checks.isEmpty else { return nil }
+        let candidates = checks.compactMap(\.candidate)
+        return Score(
+            candidate: candidates.count == checks.count ? candidates.reduce(0, +) : nil,
+            baseline: checks.map(\.baseline).reduce(0, +),
+            total: checks.map(\.tasks).reduce(0, +)
+        )
+    }
+}
+
+public struct OwnerSkillTrialWork: Decodable, Sendable, Equatable {
+    public enum Outcome: String, Decodable, Sendable {
+        case passed, failed, unverified
+    }
+
+    public struct Check: Decodable, Sendable, Equatable {
+        public let text: String
+        public let outcome: Outcome
+        public let reason: String
+
+        public init(text: String, outcome: Outcome, reason: String) {
+            self.text = text
+            self.outcome = outcome
+            self.reason = reason
+        }
+    }
+
+    public struct Made: Decodable, Sendable, Equatable {
+        public let conclusion: String?
+        public let files: [OwnerSkillDetail.File]
+        public let checks: [Check]
+
+        public init(conclusion: String?, files: [OwnerSkillDetail.File], checks: [Check]) {
+            self.conclusion = conclusion
+            self.files = files
+            self.checks = checks
+        }
+    }
+
+    public struct Task: Decodable, Sendable, Equatable {
+        public let objective: String
+        public let candidate: Made?
+        public let baseline: Made?
+
+        public init(objective: String, candidate: Made?, baseline: Made?) {
+            self.objective = objective
+            self.candidate = candidate
+            self.baseline = baseline
+        }
+    }
+
+    public let name: String
+    public let tasks: [Task]
+
+    public init(name: String, tasks: [Task]) {
+        self.name = name
+        self.tasks = tasks
+    }
+
+    public static func decode(_ data: Data) throws -> OwnerSkillTrialWork {
+        try gatewayPayload(OwnerSkillTrialWork.self, from: data)
     }
 }
 
