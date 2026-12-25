@@ -515,6 +515,22 @@ describe("[ADR-0386] 出错", () => {
     ).toHaveLength(1);
   });
 
+  it("柱子加起来等于两段时间失败的总数：范围开头那天只有半天也画，范围以外的不画", async () => {
+    const scene = world.scene();
+    scene.run({ at: "2026-12-08T02:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    scene.run({ at: "2026-12-08T04:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    scene.run({ at: "2026-12-08T12:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    scene.run({ at: "2026-12-10T00:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    scene.run({ at: "2026-12-18T00:00:00.000Z", failure: "PI_MODEL_UNAVAILABLE" });
+    const page = await scene.read("failed");
+    expect(verdictOf(page).detail).toContain("前 7 天失败过 3 轮");
+    const columns = blocksOf(page, "columns")[0]?.columns ?? [];
+    expect(columns[0]?.spoken).toBe("12 月 8 日，失败 2 轮");
+    expect(
+      columns.flatMap((column) => column.segments).reduce((sum, segment) => sum + segment.value, 0),
+    ).toBe(4);
+  });
+
   it("工具动手后出错和没动手就被拦下分开数，按错误码列原因，点进去是那几次", async () => {
     const scene = world.scene();
     scene.run({

@@ -2048,6 +2048,7 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
           ["hang", ago(3), 600, "510", null],
           ["hang", ago(2), 2400, "510", stack],
           ["launch_to_usable", ago(1), 900, "511", null],
+          ["server_unreachable", ago(0), 38000, "511", null],
           ["crash", ago(40), null, "400", stack],
         ]),
         JSON.stringify([
@@ -2072,6 +2073,9 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
     );
     expect(child.stdout).toMatch(
       /OPS_APP_REPORTS \{"platform":"ios","build":"511","kind":"launch_to_usable","n":1,"p50_ms":900,/u,
+    );
+    expect(child.stdout).toMatch(
+      /OPS_APP_OFFLINE \{"at":"[^"]+","platform":"ios","build":"511","ms":38000\}/u,
     );
     expect(child.stdout).toMatch(
       /OPS_APP_SCROLL \{"platform":"ios","build":"510","source":"app","screen":"chat","n":2,"scroll_ms":10000,"hitch_ms":130,"ratio_p50":25,"ratio_max":25,/u,
@@ -2113,7 +2117,7 @@ for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scrol
     expect(child.stdout).toMatch(
       /OPS_APP_STUCK \{"at":"[^"]+","kind":"hang","build":"510","ms":2400,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\]\}/u,
     );
-    expect(child.stdout).toContain("OPS_APP_HEALTH reports=3 scrolls=3 symbol_tables=1/2");
+    expect(child.stdout).toContain("OPS_APP_HEALTH reports=4 scrolls=3 symbol_tables=1/2");
     expect(child.stdout).not.toContain('"build":"400"');
     for (const leaked of ["dinner", "owner:a"]) expect(child.stdout).not.toContain(leaked);
   });
