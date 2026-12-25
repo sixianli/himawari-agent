@@ -2643,7 +2643,7 @@ db.prepare("INSERT INTO perception_records VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run
 db.exec("CREATE TABLE health_fallback (owner_id TEXT, agent_id TEXT, switched_on INTEGER, as_of_ms INTEGER)");
 db.exec("CREATE TABLE health_fallback_days (owner_id TEXT, agent_id TEXT, day TEXT, figures TEXT)");
 db.exec("INSERT INTO health_fallback VALUES ('o', 'a', 1, 0)");
-db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)").run(JSON.stringify({ stepCount: { value: 4242, unit: "count" } }));`,
+db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)").run(JSON.stringify({ stepCount: { value: 987654321987, unit: "count" } }));`,
         database,
       ],
       { encoding: "utf8" },
@@ -2669,7 +2669,7 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(opened.stdout).toContain(
       '"as_of":"1970-01-01 00:00:00","days":1,"first_day":"2026-11-28"',
     );
-    expect(opened.stdout).not.toContain("4242");
+    expect(opened.stdout).not.toContain("987654321987");
   });
 
   it("collects before it restarts and confirms the service came back", () => {
