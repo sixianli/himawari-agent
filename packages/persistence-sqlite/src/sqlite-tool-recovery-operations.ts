@@ -2,7 +2,7 @@ import {
   TOOL_RECOVERY_STATUSES,
   type ToolRecoveryStorePort,
   type ToolRecoveryWait,
-} from "@himawari-agent/application";
+} from "@himawari-agent/application/tool-recovery";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
