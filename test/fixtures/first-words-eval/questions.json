@@ -100,7 +100,7 @@
       "id": "make-doc",
       "kind": "make",
       "said": "写一份两天一夜箱根行程，存成文件。",
-      "tools": ["write", "bash"]
+      "tools": ["write", "bash", "web_search"]
     },
     {
       "id": "make-game-short",

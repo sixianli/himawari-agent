@@ -38,25 +38,46 @@ const FOLDER_FIRST =
   "- 用户要你做一样东西（网页、小游戏、文档、代码）时，第一次回复只做两件小事：用一句话说你准备做成什么样，再用 bash 建好放它的文件夹。内容和代码等文件夹建好以后再想、再写，第一次回复前不设计细节，因为你想的时候用户什么都看不到。";
 const REMIND_TO_SPEAK =
   "要先调工具才能答这条消息的话，先用一句短话说你去做什么，再调工具；以前有几轮没说，这次要说。";
+const KNOWN_COMPUTER =
+  "用户的电脑：主目录 /home/himawari，里面有 games 和 Documents 两个文件夹；装了 node 24 和 python 3.14；网页写好放进 games 就能在手机上打开。";
 const ARMS: readonly Arm[] = [
-  { arm: "now", kinds: ["lookup", "make"] },
+  { arm: "now", kinds: ["lookup", "make"], past: "silent" },
   {
     arm: "start-making",
     kinds: ["lookup", "chat", "hard", "make"],
+    past: "silent",
     rule: START_MAKING,
     reminder: REMIND_TO_SPEAK,
   },
   {
     arm: "folder-first",
     kinds: ["lookup", "chat", "hard", "make"],
+    past: "silent",
     rule: FOLDER_FIRST,
     reminder: REMIND_TO_SPEAK,
   },
+  { arm: "known-computer-now", kinds: ["make"], past: "chats", reminder: KNOWN_COMPUTER },
+  {
+    arm: "known-computer-start-making",
+    kinds: ["make"],
+    past: "chats",
+    rule: START_MAKING,
+    reminder: KNOWN_COMPUTER,
+  },
+  {
+    arm: "known-computer-folder-first",
+    kinds: ["make"],
+    past: "chats",
+    rule: FOLDER_FIRST,
+    reminder: KNOWN_COMPUTER,
+  },
 ];
+const ONLY_ARMS = (process.env["EVAL_JUDGMENT"] ?? "").split(",").filter(Boolean);
 
 interface Arm {
   readonly arm: string;
   readonly kinds: readonly FirstWordsQuestion["kind"][];
+  readonly past: "chats" | "silent";
   readonly rule?: string;
   readonly reminder?: string;
 }
@@ -260,6 +281,7 @@ function replyAgainOnceIfCutOff(...asked: Parameters<typeof reply>): Promise<Fir
 describe.skipIf(!(CAP_USD > 0))("多久说出第一句、要查东西时有没有先开口（真实模型）", () => {
   it("历史里全是闷头查、还做过一次东西时，比现在的写法和两套改法", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
+    const arms = ARMS.filter(({ arm }) => ONLY_ARMS.length === 0 || ONLY_ARMS.includes(arm));
     const picked = questions.filter(({ id }) => ONLY.length === 0 || ONLY.includes(id));
     const outcomes: Record<string, unknown>[] = [];
     const save = () => {
@@ -273,7 +295,10 @@ describe.skipIf(!(CAP_USD > 0))("多久说出第一句、要查东西时有没�
     const answerAll = async (tried: Arm) => {
       const session = `himawari-first-words-${tried.arm}-${randomUUID()}`;
       const nonce = session.slice(-8);
-      const history = [...past(nonce), ...silentPast(nonce), ...madeBefore(nonce)];
+      const history = [
+        ...past(nonce),
+        ...(tried.past === "silent" ? [...silentPast(nonce), ...madeBefore(nonce)] : []),
+      ];
       for (let run = 1; run <= RUNS; run += 1)
         for (const question of picked.filter(({ kind }) => tried.kinds.includes(kind))) {
           const seen = await replyAgainOnceIfCutOff(
@@ -296,9 +321,9 @@ describe.skipIf(!(CAP_USD > 0))("多久说出第一句、要查东西时有没�
           save();
         }
     };
-    await Promise.all(ARMS.map(answerAll));
+    await Promise.all(arms.map(answerAll));
     save();
-    const asked = ARMS.flatMap(({ kinds }) => picked.filter(({ kind }) => kinds.includes(kind)));
+    const asked = arms.flatMap(({ kinds }) => picked.filter(({ kind }) => kinds.includes(kind)));
     expect(outcomes).toHaveLength(RUNS * asked.length);
   });
 });
