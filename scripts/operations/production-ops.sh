@@ -89,8 +89,26 @@ if [[ "$action" == masking-gap ]]; then
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
+if [[ "$action" == exam-candidates ]]; then
+  [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
+  [[ -x "$node_bin" ]] || refuse EXAM_CANDIDATES_NODE_MISSING "$node_bin is not executable" 70
+  (cd /tmp && "$node_bin" - "$(dirname "$eval_rounds")/candidates.json" "$eval_rounds" <<'JS'
+const { existsSync, readFileSync } = require("node:fs");
+const [candidates, rounds] = process.argv.slice(2);
+if (existsSync(candidates)) console.log(`OPS_EVAL_EXAM_CANDIDATES ${JSON.stringify(JSON.parse(readFileSync(candidates, "utf8")))}`);
+else console.log("OPS_EVAL_EXAM_CANDIDATES_MISSING the service has not written its list yet");
+for (const line of existsSync(rounds) ? readFileSync(rounds, "utf8").split("\n").filter(Boolean) : []) {
+  const { suite, questionsSha256, recordedAt, exam, questions } = JSON.parse(line);
+  if (!exam) continue;
+  console.log(`OPS_EVAL_EXAM_ROUND ${JSON.stringify({ suite, questionsSha256, recordedAt, exam, questions: questions.map(({ id, ok, usd }) => ({ id, ok, usd })) })}`);
+}
+JS
+  ) || refuse EXAM_CANDIDATES_UNREADABLE "the list or the results could not be read" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
 
-[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, release-record, app-symbols"
+[[ "$action" == diagnose || "$action" == restart || "$action" == senses || "$action" == heartbeat-install || "$action" == testflight-daily-install || "$action" == phone-line-install || "$action" == phone-line-status || "$action" == testflight-daily-status || "$action" == testflight-daily-trigger || "$action" == computers || "$action" == browser-restart || "$action" == computers-probe || "$action" == project-computers-probe || "$action" == project-github-probe || "$action" == projects-github-key-install || "$action" == browser-errands || "$action" == browser-walk || "$action" == draft-layer-probe || "$action" == deploy-host || "$action" == backup-status || "$action" == backup-run || "$action" == push-test || "$action" == keepalive-status || "$action" == keepalive-install || "$action" == connection-probe || "$action" == cache-probe || "$action" == judge-check || "$action" == judge-install || "$action" == gateway-models || "$action" == eval-chats || "$action" == run-trace || "$action" == run-timeline || "$action" == run-steps || "$action" == budget-ledger || "$action" == action-ledger || "$action" == task-tree || "$action" == rule-book || "$action" == memory-tentative || "$action" == developer-facts || "$action" == developer-pages || "$action" == owed-things || "$action" == tool-context || "$action" == sandbox-operations || "$action" == developer-numbers || "$action" == db-size || "$action" == model-wait || "$action" == chat-apps || "$action" == speech-probe || "$action" == eval-record || "$action" == eval-record-key || "$action" == release-record || "$action" == app-symbols || "$action" == inbox-requeue || "$action" == request-shapes-restore ]] || refuse ACTION_INVALID "only request-shapes-restore, inbox-requeue, diagnose, restart, senses, heartbeat-install, testflight-daily-install, phone-line-install, phone-line-status, testflight-daily-status, testflight-daily-trigger, computers, browser-restart, computers-probe, project-computers-probe, project-github-probe, browser-errands, browser-walk, draft-layer-probe, deploy-host, backup-status, backup-run, push-test, keepalive-status or keepalive-install, connection-probe, cache-probe, judge-check, judge-install, gateway-models, eval-chats, run-trace, run-timeline, run-steps, budget-ledger, action-ledger, task-tree, rule-book, memory-tentative, developer-facts, developer-pages, owed-things, tool-context, sandbox-operations, developer-numbers, db-size, model-wait, chat-apps, speech-probe, eval-record, eval-record-key, release-record, app-symbols"
 [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
 
 service_line() {
@@ -387,6 +405,17 @@ if [[ "$action" == testflight-daily-install ]]; then
   git -C "$mirror" archive main scripts/operations/testflight-daily scripts/operations/heartbeat "scripts/delivery-mode/instances/$instance.json" 2> /dev/null | tar -x -C "$daily" 2> /dev/null || refuse TESTFLIGHT_DAILY_SCRIPT_MISSING "main in $mirror has no scripts/operations/testflight-daily or instance $instance" 70
   TESTFLIGHT_DAILY_SYSTEMCTL="$systemctl_bin" bash "$daily/scripts/operations/testflight-daily/install-testflight-daily.sh" install --instance "$daily/scripts/delivery-mode/instances/$instance.json" > /dev/null || refuse TESTFLIGHT_DAILY_INSTALL_FAILED "the GitHub token read from standard input was refused or the units could not be installed; see the TESTFLIGHT_DAILY_ line above" 70
   echo "OPS_TESTFLIGHT_DAILY_INSTALLED trigger=$("$systemctl_bin" is-active himawari-testflight-daily-trigger.timer 2>&1) verify=$("$systemctl_bin" is-active himawari-testflight-daily-verify.timer 2>&1) nightly=$("$systemctl_bin" is-active himawari-testflight-daily-nightly.timer 2>&1) audit=$("$systemctl_bin" is-active himawari-testflight-daily-audit.timer 2>&1) push=$("$systemctl_bin" is-active himawari-testflight-push.path 2>&1)"
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+
+if [[ "$action" == phone-line-install || "$action" == phone-line-status ]]; then
+  phone_line="$(mktemp -d)"
+  trap 'rm -rf "$phone_line"' EXIT
+  git -C "$mirror" archive main scripts/phone-line 2> /dev/null | tar -x -C "$phone_line" 2> /dev/null || refuse PHONE_LINE_SCRIPT_MISSING "main in $mirror has no scripts/phone-line" 70
+  phone_line_work=(status)
+  [[ "$action" == phone-line-status ]] || phone_line_work=(install --secrets "$state_root/state/secrets" --owner "$service_account")
+  bash "$phone_line/scripts/phone-line/install-phone-line.sh" "${phone_line_work[@]}" 2>&1 | sed -u 's/^PHONE_LINE_/OPS_PHONE_LINE_/' || exit "${PIPESTATUS[0]}"
   echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   exit 0
 fi
@@ -3365,6 +3394,9 @@ console.log(`OPS_DEVELOPER_PURPOSE_TOKENS ${JSON.stringify(Object.fromEntries(pu
 console.log(`OPS_DEVELOPER_MEMORY_UNDO ${JSON.stringify(all("SELECT kind, count(*) AS batches, sum(undone_at IS NOT NULL) AS undone FROM memory_change_batches WHERE started_at >= ? GROUP BY kind", since))}`);
 for (const call of all("SELECT run_id, tool, outcome, duration_ms AS d, occurred_at AS t FROM tool_call_observations WHERE outcome <> 'succeeded' AND occurred_at >= ? ORDER BY occurred_at", since))
   console.log(`OPS_DEVELOPER_TOOL_NOT_SUCCEEDED ${JSON.stringify({ run: call.run_id.slice(0, 18), tool: call.tool, outcome: call.outcome, d: call.d, t: call.t })}`);
+console.log(`OPS_DEVELOPER_ENDINGS ${JSON.stringify(all("SELECT ending, first_gap AS gap, unchecked_reason AS unchecked, count(*) AS runs, sum(went_on) AS went_on, sum(would_go_on) AS would FROM run_ending_observations WHERE recorded_at >= ? GROUP BY 1, 2, 3 ORDER BY 1, 2, 3", since))}`);
+for (const row of all("SELECT run_id, ending, confidence, steps_succeeded AS ok, steps_failed AS bad, waiting, went_on, would_go_on AS would, first_gap AS gap, unchecked_reason AS unchecked, recorded_at AS t FROM run_ending_observations WHERE recorded_at >= ? AND ending <> 'chat' ORDER BY recorded_at", since))
+  console.log(`OPS_DEVELOPER_ENDING ${JSON.stringify({ run: row.run_id.slice(0, 18), ending: row.ending, confidence: row.confidence, ok: row.ok, bad: row.bad, waiting: row.waiting, went_on: row.went_on, would: row.would, gap: row.gap, unchecked: row.unchecked, t: row.t })}`);
 console.log(`OPS_DEVELOPER_OWNERS ${JSON.stringify(all("SELECT count(DISTINCT owner_id) AS owners FROM runs WHERE created_at >= ?", since))}`);
 JS
   ) 2>&1 | cut -c1-4000

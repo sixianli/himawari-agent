@@ -8,6 +8,7 @@ import type {
   MemorySearchRequest,
   ModelInvocationPermit,
   RunExecutionSource,
+  RunThinkingLevel,
 } from "@himawari-agent/application";
 import {
   ApplicationPortError,
@@ -35,6 +36,7 @@ import {
   testModelEgress,
 } from "@himawari-agent/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MainModelChoice } from "../src/main-model.js";
 import {
   createProductionLocalEmbeddingRuntime,
   createProductionMemoryCompositionFromConfiguration,
@@ -696,6 +698,68 @@ it("keeps a conversation on the model the owner chose, and falls back to the def
   ).rejects.toThrow("RUN_POLICY_MODEL_DISCLOSURE_DENIED");
 });
 
+it("[ADR-0396-D3] runs “自动” on the examined model, REVERSE never touches a model the owner chose, and keeps the effort the owner set", async () => {
+  const adapters = createReferenceAdapterSet();
+  const base = selectedEmbeddingConfiguration(temporaryDirectory);
+  const primary = base.modelDescriptors.find(({ role }) => role === "primary");
+  if (!primary) throw new Error("PRIMARY_MISSING");
+  const configuration = {
+    ...base,
+    modelDescriptors: [
+      ...base.modelDescriptors,
+      { ...primary, ref: "model-chosen" },
+    ] as typeof base.modelDescriptors,
+    runPolicy: { version: "policy-v1", memoryLimit: 10 },
+  };
+  let automatic: MainModelChoice = { modelRef: "model-examined", thinkingLevel: "medium" };
+  const levels: Readonly<Record<string, readonly string[]>> = {
+    "model-primary": ["off", "low", "medium", "high"],
+    "model-examined": ["low", "medium", "high"],
+    "model-chosen": ["low", "high"],
+  };
+  const policy = createProductionRunPolicy({
+    configuration,
+    thinkingLevelsOf: (modelRef) => levels[modelRef] ?? [],
+    mainModel: { forRun: async () => automatic },
+    artifacts: adapters.runPayloadArtifacts,
+    protector: adapters.payloadProtector,
+    handles: { listRunExecutionHandles: async () => [] },
+    clock: adapters.clock,
+    ids: adapters.ids,
+  });
+  const run = (modelSelection?: RunExecutionSource["modelSelection"]) =>
+    policy({
+      ownerId: configuration.ownerId,
+      agentId: configuration.agentId,
+      runId: "automatic-run" as RunExecutionSource["runId"],
+      sessionId: "automatic-session" as RunExecutionSource["sessionId"],
+      threadId: null,
+      triggerId: "automatic-trigger" as RunExecutionSource["triggerId"],
+      sourceType: "user_message",
+      sourceId: "owner-message",
+      payloadRef: "owner-content",
+      dataClassification: "private",
+      occurredAt: "2026-09-10T23:04:00.000Z",
+      ...(modelSelection ? { modelSelection } : {}),
+    });
+  const examined = { modelRef: "model-examined", thinkingLevel: "medium" };
+  expect(await run()).toMatchObject(examined);
+  const ran = async (modelRef: string, thinkingLevel: RunThinkingLevel | null) => {
+    const policyFor = await run({ modelRef, thinkingLevel });
+    return [policyFor.modelRef, policyFor.thinkingLevel];
+  };
+  expect(await ran("model-primary", null)).toEqual(["model-examined", "medium"]);
+  expect(await ran("model-primary", "high")).toEqual(["model-examined", "high"]);
+  expect(await ran("model-primary", "off")).toEqual(["model-examined", "low"]);
+  expect(await ran("model-chosen", "high")).toEqual(["model-chosen", "high"]);
+  expect(await ran("model-chosen", "medium")).toEqual(["model-chosen", "low"]);
+  expect(await ran("model-chosen", null)).toEqual(["model-chosen", "low"]);
+  automatic = { modelRef: "model-primary" };
+  expect(await run()).toMatchObject({ modelRef: "model-primary", thinkingLevel: "medium" });
+  expect(await ran("model-primary", null)).toEqual(["model-primary", "medium"]);
+  expect(await ran("model-primary", "high")).toEqual(["model-primary", "high"]);
+});
+
 it("[S1] gives a subthread run its own system prompt, and REVERSE keeps the main conversation's for every other run", async () => {
   const adapters = createReferenceAdapterSet();
   const configuration = {
@@ -821,6 +885,15 @@ describe("Run capability notice", () => {
     expect(environment).toContain("工作目录：/var/lib/himawari/workspace。");
     expect(environment).toContain("联网搜索：本轮没有。");
     expect(environment).toContain("抓取网页：本轮没有。");
+  });
+
+  it("[ADR-0376] says what each of the two computers can do when an online computer can be opened, instead of only that downloads fail", () => {
+    const notice = runCapabilityNotice({ coding: true, online: true });
+    expect(notice).toContain("online_computer");
+    expect(notice).toContain("一直断着网");
+    expect(notice).not.toContain("不用尝试");
+    expect(runCapabilityNotice({ coding: true })).not.toContain("online_computer");
+    expect(runCapabilityNotice({ coding: false, online: true })).not.toContain("一直断着网");
   });
 
   it("states in the runtime environment that the workspace is gone after the grant expires", () => {
@@ -1773,6 +1846,17 @@ it("retries an auxiliary text call once when the model answers with a tool call 
     expect(begin).toHaveBeenCalledTimes(2);
     expect(begin).toHaveBeenLastCalledWith(
       expect.objectContaining({ logicalSlot: "thread-title:run:title-retry:retry" }),
+    );
+    expect(
+      await composition.generateTitle?.(
+        request as never,
+        "Generate a short title",
+        gate as never,
+        true,
+      ),
+    ).toBe("日本今日头条");
+    expect(begin).toHaveBeenLastCalledWith(
+      expect.objectContaining({ logicalSlot: "thread-title:run:title-retry:main-model" }),
     );
   } finally {
     await composition.close();

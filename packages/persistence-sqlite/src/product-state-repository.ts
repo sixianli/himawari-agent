@@ -53,6 +53,7 @@ import type {
   ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
+  ModelJobEventStorePort,
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
@@ -66,6 +67,7 @@ import type {
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
+  PhoneCallStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
   ProductStateRepositoryPort,
@@ -726,6 +728,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
     return this.durable.mailAllowance();
   }
 
+  phoneCalls(): PhoneCallStorePort {
+    return this.durable.phoneCalls();
+  }
+
   ownMailbox(): OwnMailboxStorePort {
     return this.durable.ownMailbox();
   }
@@ -884,6 +890,10 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   ownerTimeZones(): OwnerTimeZoneStorePort {
     return this.durable.ownerTimeZones();
+  }
+
+  modelJobEvents(): ModelJobEventStorePort {
+    return this.durable.modelJobEvents();
   }
 
   modelAvailability(): ModelAvailabilityStorePort {

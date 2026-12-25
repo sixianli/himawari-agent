@@ -45,6 +45,15 @@ export interface RunSeed {
   readonly cacheRead?: number;
   readonly compacted?: boolean;
   readonly thread?: string;
+  readonly ending?: {
+    readonly kind: string;
+    readonly succeeded?: number;
+    readonly failed?: number;
+    readonly waiting?: number;
+    readonly wentOn?: number;
+    readonly wouldGoOn?: boolean;
+    readonly firstGap?: string;
+  };
 }
 
 export async function developerWorld(now: string) {
@@ -63,7 +72,7 @@ export async function developerWorld(now: string) {
   };
   let scenes = 0;
 
-  const scene = () => {
+  const scene = (settings: { readonly endingsGoOn?: boolean } = {}) => {
     scenes += 1;
     const owner = `o${scenes}`;
     const agent = `a${scenes}`;
@@ -179,6 +188,21 @@ export async function developerWorld(now: string) {
           outcome: call.outcome ?? "succeeded",
           duration_ms: 1000,
           occurred_at: seed.at,
+        });
+      if (seed.ending)
+        insert("run_ending_observations", {
+          ...scope,
+          run_id: id,
+          ending: seed.ending.kind,
+          confidence: seed.ending.kind === "unchecked" ? null : 900,
+          steps_succeeded: seed.ending.succeeded ?? 0,
+          steps_failed: seed.ending.failed ?? 0,
+          waiting: seed.ending.waiting ?? 0,
+          went_on: seed.ending.wentOn ?? 0,
+          would_go_on: seed.ending.wouldGoOn ? 1 : 0,
+          first_gap: seed.ending.firstGap ?? null,
+          unchecked_reason: seed.ending.kind === "unchecked" ? "UNAVAILABLE" : null,
+          recorded_at: seed.at,
         });
       if (seed.costMicros !== undefined || seed.unconfirmedMicros !== undefined) {
         insert("model_budget_accounts", {
@@ -413,7 +437,10 @@ export async function developerWorld(now: string) {
           title: `题目 ${entry.id}`,
           reason: null,
           kind: entry.kind ?? null,
+          ms: null,
+          usd: null,
         })),
+        exam: null,
       });
     };
 
@@ -427,6 +454,7 @@ export async function developerWorld(now: string) {
       clock: { now: () => now },
       question: async (ref) => texts.get(ref) ?? null,
       contextLimits: contextLimitsOf([]),
+      ...settings,
     });
 
     const read = async (

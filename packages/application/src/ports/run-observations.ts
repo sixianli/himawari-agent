@@ -1,4 +1,5 @@
 import type { AgentId, OwnerId, RunId } from "@himawari-agent/domain";
+import type { RunEndingStorePort } from "./run-endings.js";
 
 export const TOOL_CALL_OUTCOMES = ["succeeded", "failed", "not_dispatched", "unresolved"] as const;
 
@@ -23,7 +24,7 @@ export interface FirstTextObservation {
   readonly firstTextAt: string;
 }
 
-export interface RunObservationStorePort {
+export interface RunObservationStorePort extends RunEndingStorePort {
   recordToolCall(observation: ToolCallObservation): Promise<void>;
   recordFirstText(observation: FirstTextObservation): Promise<void>;
 }
