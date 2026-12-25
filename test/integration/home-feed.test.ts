@@ -36,11 +36,10 @@ import {
 } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { HOME_TEXT, ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
-import { ProductionMcpMemoryWriter } from "../../apps/agent-service/src/production-mcp-memory-writer.ts";
-import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import { mcpAgentNames } from "../../apps/agent-service/src/production-mcp-connections.ts";
+import { ProductionMcpMemoryWriter } from "../../apps/agent-service/src/production-mcp-memory-writer.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
-import { ProductionOwnerRuleWriter } from "../../apps/agent-service/src/production-owner-rules.ts";
+import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import {
   ProductionWebPush,
   WebPushPresence,
@@ -167,18 +166,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       projectionLeaseMs: 10_000,
     });
     const threads = repository.threadRepository();
-    const ownerRules = new ProductionOwnerRuleWriter({
-      configuration: scope,
-      rules: repository.ownerRules(),
-      reviews: repository.ruleReviews(),
-      memory,
-      memories: repository.productMemoryState(),
-      book: repository.memoryBook(),
-      threads,
-      payloads,
-      protector,
-      clock,
-    });
     const externalProposals = new ProductionMcpMemoryWriter({
       configuration: scope,
       memory,
@@ -201,7 +188,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       ledger: repository.decisionLedger(),
       basis: repository.memoryBasis(),
       reminders: repository.memoryReminders(),
-      ownerRules,
       payloads,
       protector,
       clock,
@@ -867,73 +853,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       now: NOW,
     });
     expect((await f.read()).items).toEqual([]);
-  });
-
-  it("asks for a rule to be confirmed again when its source memory changed, and not while it is active", async () => {
-    const f = await fixture();
-    await f.remember("memory-rule-immigration", "入管局的邮件以后必须通知我");
-    f.sql((handle) =>
-      handle
-        .prepare("UPDATE memory_records SET category = 'rule' WHERE id = ?")
-        .run("memory-rule-immigration"),
-    );
-    expect(
-      await f.repository.ownerRules().create({
-        ...scope,
-        ruleId: "owner:immigration",
-        parameters: {
-          type: "mail_must_notify",
-          summary: "日本入管局相关的邮件一律提醒",
-          params: { senderDomains: ["isa.go.jp"], phrases: ["在留資格"] },
-        },
-        source: "chat:thread-home",
-        sourceMemoryId: "memory-rule-immigration",
-        now: START,
-      }),
-    ).toBe("created");
-    expect((await f.read()).items).toEqual([]);
-    f.sql((handle) =>
-      handle
-        .prepare("UPDATE memory_records SET status = 'archived', updated_at = ? WHERE id = ?")
-        .run(at(-5), "memory-rule-immigration"),
-    );
-    const snapshot = await f.read();
-    expect(snapshot.awaitingCount).toBe(0);
-    expect(snapshot.items[0]).toMatchObject({
-      key: "rule:owner:immigration",
-      kind: "problem",
-      awaitsOwner: true,
-      sentence: HOME_TEXT["zh-CN"].ruleReview,
-      sentenceBasis: "catalog",
-      target: { type: "rule", id: "owner:immigration" },
-      source: { type: "rule", label: "日本入管局相关的邮件一律提醒" },
-      actions: [{ action: "reconfirm" }, { action: "undo" }],
-    });
-    expect((await f.control.rulesNeedingReview())[0]?.dataClassification).toBe("private");
-    f.sql((handle) =>
-      handle
-        .prepare("UPDATE memory_records SET classification = 'sensitive' WHERE id = ?")
-        .run("memory-rule-immigration"),
-    );
-    expect((await f.control.rulesNeedingReview())[0]?.dataClassification).toBe("private");
-    f.sql((handle) =>
-      handle
-        .prepare("UPDATE memory_records SET classification = 'private' WHERE id = ?")
-        .run("memory-rule-immigration"),
-    );
-    expect((await f.control.rulesNeedingReview())[0]?.dataClassification).toBe("private");
-    f.sql((handle) =>
-      handle
-        .prepare("UPDATE memory_records SET status = 'trashed' WHERE id = ?")
-        .run("memory-rule-immigration"),
-    );
-    expect((await f.control.rulesNeedingReview())[0]?.dataClassification).toBe("private");
-    f.sql((handle) =>
-      handle
-        .prepare("UPDATE rule_book_rules SET source_memory_id = NULL WHERE rule_id = ?")
-        .run("owner:immigration"),
-    );
-    expect((await f.control.rulesNeedingReview())[0]?.dataClassification).toBe("private");
   });
 
   it("shows unattended runs and failures without counting them, and never an empty sentence", async () => {

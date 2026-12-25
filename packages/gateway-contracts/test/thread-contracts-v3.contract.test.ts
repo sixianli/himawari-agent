@@ -625,7 +625,7 @@ describe("Thread Gateway v3 contracts", () => {
                   trashed: 0,
                   unsure: 1,
                   stale: 0,
-                  rulesChanged: 1,
+                  rulesChanged: 0,
                   rulesWaiting: 0,
                   rulesUnsure: 0,
                 },

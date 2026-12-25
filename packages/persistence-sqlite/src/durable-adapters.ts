@@ -67,8 +67,6 @@ import type {
   ReliableEventPort,
   ReliableEventSinkPort,
   ReviewPrereviewStorePort,
-  RuleReviewOwnerStorePort,
-  RuleReviewStorePort,
   RunCheckpointStore,
   RunDispatchCandidate,
   RunDispatchPort,
@@ -1415,16 +1413,6 @@ export class SqliteDurableAdapters {
     });
   }
 
-  ruleReviews(): RuleReviewStorePort & RuleReviewOwnerStorePort {
-    return Object.freeze<RuleReviewStorePort & RuleReviewOwnerStorePort>({
-      listDue: (input) => this.context.read("ruleReview.listDue", input),
-      resolve: (input) => this.context.write("ruleReview.resolve", input),
-      recordFailure: (input) => this.context.write("ruleReview.recordFailure", input),
-      listOpen: (input) => this.context.read("ruleReview.listOpen", input),
-      act: (input) => this.context.write("ruleReview.act", input),
-    });
-  }
-
   memoryReviews(): MemoryReviewStorePort {
     return Object.freeze<MemoryReviewStorePort>({
       expand: (input) => this.context.write("memoryReview.expand", input),
@@ -1472,9 +1460,6 @@ export class SqliteDurableAdapters {
       writtenByBatch: (input) => this.context.read("memoryChangeBatch.writtenByBatch", input),
       recordFlag: (input) => this.context.write("memoryChangeBatch.recordFlag", input),
       listFlags: (batchId) => this.context.read("memoryChangeBatch.listFlags", { batchId }),
-      changeRule: (input) => this.context.write("memoryChangeBatch.changeRule", input),
-      listRules: (batchId) => this.context.read("memoryChangeBatch.listRules", { batchId }),
-      undoRule: (input) => this.context.write("memoryChangeBatch.undoRule", input),
     });
   }
 
@@ -1494,7 +1479,6 @@ export class SqliteDurableAdapters {
   proactive(): ProactiveStorePort {
     return Object.freeze<ProactiveStorePort>({
       readSettings: (input) => this.context.read("proactive.readSettings", input),
-      writeSettings: (input) => this.context.write("proactive.writeSettings", input),
       setEnabled: (input) => this.context.write("proactive.setEnabled", input),
       readConnection: (input) => this.context.read("proactive.readConnection", input),
       listConnections: (input) => this.context.read("proactive.listConnections", input),
@@ -1669,7 +1653,6 @@ export class SqliteDurableAdapters {
       rate: (input) => this.context.write("decisionLedger.rate", input),
       listReviewPool: (input) => this.context.read("decisionLedger.listReviewPool", input),
       rateMany: (input) => this.context.write("decisionLedger.rateMany", input),
-      lastRuleUses: (input) => this.context.read("decisionLedger.lastRuleUses", input),
       readCalibrationRows: (input) =>
         this.context.read("decisionLedger.readCalibrationRows", input),
       readMailTrace: (input) => this.context.read("decisionLedger.readMailTrace", input),

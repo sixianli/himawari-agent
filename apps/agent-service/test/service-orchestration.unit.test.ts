@@ -809,7 +809,6 @@ function web() {
     "acceptance",
     "memoryReminders",
     "ownerRules",
-    "ruleReviews",
     "memoryReviews",
     "memoryProjectionJobs",
     "runPayloadArtifactPort",

@@ -41,7 +41,6 @@ describe("read-only tool offer", () => {
       "plan_item_list",
       "reminder_list",
       "result_board_read",
-      "rule_list",
       "settings_list",
       "skill",
       "subthread_view",
@@ -53,7 +52,7 @@ describe("read-only tool offer", () => {
       "web_fetch",
       "web_search",
     ]);
-    for (const name of ["reminder_create", "rule_create", "bash", "write", "device_action"])
+    for (const name of ["reminder_create", "bash", "write", "device_action"])
       expect(readOnly).not.toContain(name);
   });
 });

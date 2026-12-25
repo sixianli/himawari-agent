@@ -12,7 +12,6 @@ import {
   type MemoryCategory,
   OwnerProfileService,
   type OwnerTimeZoneReader,
-  ruleBookFor,
 } from "@himawari-agent/application";
 import {
   createAgentId,
@@ -39,7 +38,6 @@ import {
   MCP_READ_PATH,
   MCP_READ_TOOL_CEILING_MISSING,
   MCP_READ_TOOLS,
-  type McpReadSources,
   type McpReadToolEntry,
   ProductionMcpRead,
   registerMcpReadRoute,
@@ -88,10 +86,10 @@ type Era = "legacy" | "modern";
 interface StartHere {
   readonly profile: {
     readonly version: string;
+    readonly requirements: readonly string[];
     readonly sections: readonly { readonly items: readonly string[] }[];
     readonly omitted?: string;
   };
-  readonly rules: { readonly note: string; readonly items: readonly string[] };
   readonly today: { readonly today: string; readonly recentDays: readonly unknown[] };
 }
 
@@ -116,9 +114,7 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       readonly failTokens?: boolean;
       readonly hookReadsPerMinute?: number;
       readonly sensitiveSummary?: boolean;
-      readonly hiddenRules?: boolean;
       readonly failProfile?: boolean;
-      readonly ruleBook?: McpReadSources["ruleBook"];
       readonly readTools?: readonly McpReadToolEntry[];
     } = {},
   ) {
@@ -151,95 +147,6 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
         ) VALUES (?, 'checkpoint-mcp', ?, ?, ?, 'completed', 'model-fixture', 'memory-policy-v1', NULL)`,
       )
       .run(GENERATION_ID, OWNER_ID, AGENT_ID, THREAD_ID);
-    const insertRule = database.prepare(
-      `INSERT INTO rule_book_rules (
-        owner_id, agent_id, rule_id, revision, parameters, status, source, source_memory_id,
-        updated_at, review_after
-      ) VALUES (?, ?, ?, 1, ?, ?, 'chat:thread-1', ?, ?, ?)`,
-    );
-    const ruleSources: [string, DataClassification][] = [];
-    for (const [ruleId, status, updatedAt, parameters] of [
-      [
-        "owner:immigration",
-        "active",
-        "2026-11-11T02:00:00.000Z",
-        {
-          type: "mail_must_notify",
-          summary: " 日本入管局相关的邮件一律提醒 ",
-          params: { senderDomains: ["@ISA.go.jp "] },
-        },
-      ],
-      [
-        "owner:a-refund",
-        "needs_review",
-        "2026-11-10T00:00:00.000Z",
-        {
-          type: "mail_read_whole_thread",
-          summary: "退款邮件先读完整串",
-          params: { phrases: ["退款"] },
-        },
-      ],
-      [
-        "owner:retired",
-        "retired",
-        "2026-11-11T01:00:00.000Z",
-        {
-          type: "mail_must_notify",
-          summary: "撤销了的规则",
-          params: { senderDomains: ["old.example"] },
-        },
-      ],
-      [
-        "owner:unknown",
-        "active",
-        NOW,
-        { type: "mail_unknown_kind", summary: "看不懂的规则", params: {} },
-      ],
-      [
-        "owner:empty",
-        "active",
-        NOW,
-        { type: "mail_must_notify", summary: "参数不全的规则", params: {} },
-      ],
-      ...(options.hiddenRules
-        ? ([
-            [
-              "owner:clinic",
-              "active",
-              NOW,
-              {
-                type: "mail_must_notify",
-                summary: "心理诊所的邮件一律提醒",
-                params: { senderDomains: ["clinic.example"] },
-              },
-            ],
-            [
-              "owner:orphan",
-              "active",
-              NOW,
-              {
-                type: "mail_must_notify",
-                summary: "找不到出处的规则",
-                params: { senderDomains: ["orphan.example"] },
-              },
-            ],
-          ] as const)
-        : []),
-    ] as const) {
-      const sourceMemoryId = ruleId === "owner:orphan" ? null : `memory-source-${ruleId}`;
-      if (sourceMemoryId)
-        ruleSources.push([sourceMemoryId, ruleId === "owner:clinic" ? "private" : "private"]);
-      insertRule.run(
-        OWNER_ID,
-        AGENT_ID,
-        ruleId,
-        JSON.stringify(parameters),
-        status,
-        sourceMemoryId,
-        updatedAt,
-        status === "needs_review" ? updatedAt : null,
-      );
-    }
     database.close();
     const clock = new ManualClock(NOW);
     const repository = await SqliteProductStateRepository.open({
@@ -391,7 +298,6 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
     const embeddingContexts: { deadlineAt: string; aborted: boolean }[] = [];
     const failures: unknown[] = [];
     const summaryFailures: unknown[] = [];
-    const settingsStore = repository.proactive();
     const oauth = createMcpOAuth({
       scope,
       clock,
@@ -438,18 +344,6 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
           if (options.failReminders) throw new Error("REMINDER_STORE_DOWN");
           return writer.list(windowMs, ceiling);
         },
-        settings: () => settingsStore.readSettings(scope),
-        ...(options.ruleBook ? { ruleBook: options.ruleBook } : {}),
-        ownerRules: () => repository.ownerRules().list({ ...scope, includeRetired: false }),
-        memoryClassifications: async (memoryIds) =>
-          new Map(
-            (
-              await repository.productMemoryState().readMany({
-                ...scope,
-                memoryIds: memoryIds.map((memoryId) => createMemoryId(memoryId)),
-              })
-            ).map((record) => [record.id as string, record.dataClassification]),
-          ),
         ...(options.withoutSummaries
           ? {}
           : {
@@ -570,15 +464,6 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
         null,
       );
     };
-    for (const [sourceMemoryId, classification] of ruleSources)
-      await seedProfile(
-        sourceMemoryId,
-        "rule",
-        800,
-        "主人定的规则原话",
-        classification,
-        "archived",
-      );
     return {
       url,
       token,
@@ -611,7 +496,6 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
         "start_here",
         "find_memories",
         "today_context",
-        "rule_book",
       ]);
       expect(tools.every(({ annotations }) => annotations?.readOnlyHint === true)).toBe(true);
     },
@@ -792,51 +676,6 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
     expect(f.summaryFailures).toEqual([]);
   });
 
-  it("lists the rule book with each rule's id, revision and origin but not its expression", async () => {
-    const f = await setup();
-    const client = await f.connect("legacy");
-    const book = await f.call(client, "rule_book");
-    const output = JSON.parse(book.text) as {
-      rules: { id: string; revision: number; origin: string; expression?: string }[];
-    };
-    expect(output.rules.map(({ id }) => id)).toEqual([
-      "floor_important_sender",
-      "floor_public_domain",
-      "floor_money_words",
-      "quiet_hours",
-      "owner:a-refund",
-      "owner:empty",
-      "owner:immigration",
-      "owner:unknown",
-    ]);
-    expect(output.rules.find(({ id }) => id === "owner:immigration")).toMatchObject({
-      origin: "owner_setting",
-      type: "mail_must_notify",
-      summary: "日本入管局相关的邮件一律提醒",
-      enforced: true,
-      gate: "mail_item",
-      outcome: "require_notify",
-      parameters: { senderDomains: ["isa.go.jp"], phrases: [] },
-    });
-    expect(output.rules.find(({ id }) => id === "owner:a-refund")).toMatchObject({
-      status: "needs_review",
-      enforced: true,
-      outcome: "require_whole_thread",
-      parameters: { phrases: ["退款"] },
-    });
-    const empty = output.rules.find(({ id }) => id === "owner:empty");
-    expect(empty).toMatchObject({ enforced: false, type: "mail_must_notify" });
-    expect(empty).not.toHaveProperty("parameters");
-    const unknown = output.rules.find(({ id }) => id === "owner:unknown");
-    expect(unknown).toMatchObject({ enforced: false, summary: "看不懂的规则" });
-    expect(unknown).not.toHaveProperty("gate");
-    expect(unknown).not.toHaveProperty("parameters");
-    expect(output.rules.every((rule) => rule.expression === undefined)).toBe(true);
-    expect(output.rules.find(({ id }) => id === "quiet_hours")).toHaveProperty("quietHours");
-    const [row] = await f.ledger();
-    expect(row).toMatchObject({ reasonCode: "rule_book", outcome: "read" });
-  });
-
   const listToolsBody = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
   const postWith = (target: URL, authorization: string | null, body = listToolsBody) =>
     fetch(target, {
@@ -977,53 +816,6 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       expect(shown.text).toContain("慢性病");
     });
 
-    it("rule_book shows rules from sentences saved as sensitive, and REVERSE: hides rules with no known source", async () => {
-      const open = await setup({ hiddenRules: true });
-      const openClient = await open.connect("modern");
-      const shown = await open.call(openClient, "rule_book");
-      expect(shown.text).toContain("心理诊所");
-      expect(shown.text).not.toContain("找不到出处");
-    });
-
-    it("start_here lists rules from sentences saved as sensitive in the rule summaries", async () => {
-      const open = await setup({ hiddenRules: true });
-      const openClient = await open.connect("modern");
-      const shown = JSON.parse((await open.call(openClient, "start_here")).text) as StartHere;
-      expect(shown.rules.items).toContain("心理诊所的邮件一律提醒");
-      expect(shown.rules.items).not.toContain("找不到出处的规则");
-    });
-
-    it("rule_book gives the parameters a built-in rule declares", async () => {
-      const extra = {
-        id: "floor_project_sender",
-        revision: 2,
-        gate: "mail_item" as const,
-        expression: "false",
-        outcome: "raise_floor" as const,
-        origin: "owner_setting" as const,
-        source: "测试用的内置规则",
-        status: "active" as const,
-        examples: [],
-        sharedParameters: {
-          classification: "private" as const,
-          values: { projects: ["京都"], id: "spoofed", revision: 9 },
-        },
-      };
-      const withRule: NonNullable<McpReadSources["ruleBook"]> = (settings) => [
-        ...ruleBookFor(settings),
-        extra,
-      ];
-      const f = await setup({ ruleBook: withRule });
-      const client = await f.connect("modern");
-      const output = JSON.parse((await f.call(client, "rule_book")).text) as {
-        rules: Record<string, unknown>[];
-      };
-      expect(output.rules.find(({ id }) => id === "floor_project_sender")).toMatchObject({
-        projects: ["京都"],
-        revision: 2,
-      });
-    });
-
     it("refuses to register a read tool that does not declare its read sources", async () => {
       const bare = {
         name: "peek",
@@ -1054,11 +846,11 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
         "MCP_READ_TOOL_DUPLICATE:start_here",
       );
       await expect(
-        setup({ readTools: [...MCP_READ_TOOLS, { ...first, name: "propose_rule" }] }),
-      ).rejects.toThrow("MCP_READ_TOOL_DUPLICATE:propose_rule");
+        setup({ readTools: [...MCP_READ_TOOLS, { ...first, name: "propose_memory" }] }),
+      ).rejects.toThrow("MCP_READ_TOOL_DUPLICATE:propose_memory");
       await expect(
-        setup({ readTools: [...MCP_READ_TOOLS, { ...first, name: "rule_book_failed" }] }),
-      ).rejects.toThrow("MCP_READ_TOOL_DUPLICATE:rule_book_failed");
+        setup({ readTools: [...MCP_READ_TOOLS, { ...first, name: "today_context_failed" }] }),
+      ).rejects.toThrow("MCP_READ_TOOL_DUPLICATE:today_context_failed");
       await expect(
         setup({
           readTools: [
@@ -1107,27 +899,32 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
   });
 
   describe("[P5-A] start_here and auto lookup", () => {
-    it("gives the profile, the rule summaries and today's context in a fixed order, and the server carries instructions", async () => {
+    it("gives the profile, every standing request and today's context in a fixed order, and the server carries instructions", async () => {
       const f = await setup();
       await f.seedProfile("memory-name", "identity", 800, "主人叫 Andy，住在东京");
       await f.seedProfile("memory-tea", "preference", 700, "只喝无糖绿茶");
+      const requests = Array.from(
+        { length: 60 },
+        (_, index) => `以后第 ${index + 1} 类账单的邮件都告诉我，别等我问，也别只写一句已收到`,
+      );
+      for (const [index, text] of requests.entries())
+        await f.seedProfile(`memory-request-${index}`, "rule", 800, text);
+      await f.seedProfile("memory-withdrawn", "rule", 800, "撤了的要求", "private", "archived");
       const client = await f.connect("modern");
       expect(client.getInstructions()).toContain("start_here");
       const first = await f.call(client, "start_here");
       expect(first.result.isError).not.toBe(true);
       const output = JSON.parse(first.text) as StartHere;
-      expect(Object.keys(output)).toEqual(["profile", "rules", "today"]);
+      expect(Object.keys(output)).toEqual(["profile", "today"]);
       expect(output["profile"].sections.flatMap((section) => section.items)).toEqual([
         expect.stringContaining("主人叫 Andy，住在东京"),
         expect.stringContaining("只喝无糖绿茶"),
       ]);
       expect(output["profile"].version).toMatch(/^[0-9a-f]{12}$/u);
-      expect(output["rules"].items).toEqual(["退款邮件先读完整串", "日本入管局相关的邮件一律提醒"]);
-      expect(first.text).not.toContain("撤销了的规则");
-      expect(output["rules"].note).toContain("必定执行");
-      expect(first.text).not.toContain("owner:");
+      expect([...output["profile"].requirements].sort()).toEqual([...requests].sort());
+      expect(first.text).not.toContain("撤了的要求");
+      expect(first.text).not.toContain("必定执行");
       expect(first.text).not.toContain("memory-name");
-      expect(first.text).not.toContain("senderDomains");
       expect(output["today"].today).toBe("2026-11-11");
       expect(output["today"].recentDays.length).toBeGreaterThan(0);
       const second = await f.call(client, "start_here");
@@ -1155,7 +952,6 @@ describe("[P5-1] read-only MCP entry over HTTP", () => {
       const after = JSON.parse((await f.call(client, "start_here")).text);
       expect(after.today).not.toEqual(before.today);
       expect(JSON.stringify(after.profile)).toBe(JSON.stringify(before.profile));
-      expect(JSON.stringify(after.rules)).toBe(JSON.stringify(before.rules));
     });
 
     it("[I-129] shows a profile memory saved as sensitive, and REVERSE: never a restricted one", async () => {
