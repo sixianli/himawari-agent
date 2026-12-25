@@ -5,9 +5,16 @@ struct AddAppConnectionPage: View {
     let store: ConnectionsStore
     let added: (AppConnection) -> Void
     let back: () -> Void
-    @State private var app = NewAppConnection()
+    @State private var app: NewAppConnection
     @State private var failure: String?
     @State private var advanced = false
+
+    init(store: ConnectionsStore, starting: NewAppConnection = NewAppConnection(), added: @escaping (AppConnection) -> Void, back: @escaping () -> Void) {
+        self.store = store
+        self.added = added
+        self.back = back
+        _app = State(initialValue: starting)
+    }
 
     var body: some View {
         SettingsPage(title: M.connectionAdd) {

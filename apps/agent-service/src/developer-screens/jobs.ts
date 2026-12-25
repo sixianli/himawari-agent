@@ -150,6 +150,7 @@ const TRIAL_STATES: Readonly<Record<SkillTrialState, string>> = {
 const TRIAL_SOURCES: Readonly<Record<OwnerSkillSource, string>> = {
   self_proposed: "自己沉淀的",
   owner_asked: "你要的",
+  imported: "装来的",
 };
 
 function trialRows(context: ScreenContext): DeveloperRow[] {
@@ -165,7 +166,7 @@ function trialRows(context: ScreenContext): DeveloperRow[] {
           TRIAL_SOURCES[trial.source],
           money(trial.spentMicros),
         ].join(" · "),
-        open: { screen: "run", target: trial.runId },
+        open: trial.source === "imported" ? null : { screen: "run", target: trial.runId },
       }),
     );
 }

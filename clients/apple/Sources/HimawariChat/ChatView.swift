@@ -46,6 +46,7 @@ public struct ChatView: View {
     @State private var liveAfter: String?
     @State private var lookingSince: Date = .distantFuture
     @State private var pagesShown: Set<String> = []
+    @State private var phone: PhoneBrowser?
     @State private var bottomBarHeight: CGFloat = 0
     @State private var stopping = false
     @State private var stopWanted = false
@@ -135,6 +136,50 @@ public struct ChatView: View {
         return Task { await closing.putAway() }
     }
 
+    private func openOnPhone(_ address: URL, runId: String?) {
+        inputFocused = false
+        closeLive()
+        if let runId { transcriptState.openedOnPhone[runId] = address }
+        let opened = PhoneBrowser(address)
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) {
+            phone = opened
+            transcriptState.pictureOpen = true
+        }
+    }
+
+    private func closePhone() {
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) {
+            phone = nil
+            transcriptState.pictureOpen = false
+        }
+    }
+
+    private func backToCloud() {
+        closePhone()
+        guard let runId = store.latestBrowserRun(in: threadId) else { return }
+        transcriptState.openedOnPhone[runId] = nil
+        showLive(BrowserLiveOpening(threadId: threadId, runId: runId, takeOver: false, waitsForBrowser: true))
+    }
+
+    private var givePhonePage: ((PhonePage) -> Void)? {
+        guard !store.isPreparing(in: threadId) else { return nil }
+        return { page in
+            let id = OutgoingMessage.newId()
+            guard let shelf = try? ChatFileShelf.applicationSupport(),
+                  let file = try? shelf.keep(Data(page.fileText.utf8), named: page.fileName, id: id)
+            else { return show(.fileUnreadable) }
+            let attachment = ChatAttachment(id: id, name: page.fileName, content: .file(file), originalBytes: file.count)
+            transcriptState.goToLatest()
+            Task {
+                do {
+                    try await store.send(L.text("browser.phone.giveWords"), attachments: [attachment], requestId: OutgoingMessage.newId(), in: threadId)
+                } catch {
+                    if let problem = error as? ChatAttachmentProblem { show(problem) }
+                }
+            }
+        }
+    }
+
     private var pageAskedFor: ProcessStep? {
         guard looking else { return nil }
         return store.pageToShow(in: threadId, since: lookingSince)
@@ -142,7 +187,7 @@ public struct ChatView: View {
 
     private func showPageAskedFor() {
         guard let step = pageAskedFor, let runId = store.latestBrowserRun(in: threadId), pagesShown.insert(step.id).inserted else { return }
-        guard live == nil else { return }
+        guard live == nil, phone == nil else { return }
         showLive(BrowserLiveOpening(threadId: threadId, runId: runId, takeOver: false, waitsForBrowser: true), keepsTyping: draft.hasContent)
     }
 
@@ -180,10 +225,23 @@ public struct ChatView: View {
                 bottomInset: live.typing ? 0 : bottomBarHeight,
                 close: { closeLive() },
                 resume: liveResume,
-                card: liveCard
+                card: liveCard,
+                openOnPhone: { openOnPhone($0, runId: live.opening.runId) }
             )
             .environment(\.openBrowserLive, openFromPage)
             .id(ObjectIdentifier(live))
+            .ignoresSafeArea(.container, edges: .bottom)
+            .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
+        }
+        if let phone {
+            BrowserPhoneView(
+                browser: phone,
+                bottomInset: DesignTokens.Size.composerBottom,
+                close: closePhone,
+                backToCloud: backToCloud,
+                give: givePhonePage
+            )
+            .id(ObjectIdentifier(phone))
             .ignoresSafeArea(.container, edges: .bottom)
             .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
         }
@@ -194,7 +252,7 @@ public struct ChatView: View {
             ChatTranscript(store: store, threadId: threadId, state: transcriptState, approvals: approvals, actions: rowActions, doors: doors)
                 .equatable()
                 .chatTextSetting()
-                .accessibilityHidden(live != nil)
+                .accessibilityHidden(showsBrowser)
             if store.isEmptyChat(threadId) {
                 EmptyChatFlower()
                     .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: DesignTokens.Chat.emptyFadeSeconds)))
@@ -238,17 +296,19 @@ public struct ChatView: View {
     }
     #endif
 
+    private var showsBrowser: Bool { live != nil || phone != nil }
+
     private var chrome: some View {
         VStack(spacing: 0) {
-            if live == nil { header }
+            if !showsBrowser { header }
             Spacer(minLength: 0)
-            if live == nil { JumpToLatestSpot(state: transcriptState, edge: Self.edge) }
+            if !showsBrowser { JumpToLatestSpot(state: transcriptState, edge: Self.edge) }
             if let toast {
                 ChatToast(text: toast)
                     .padding(.bottom, DesignTokens.Chat.copiedToastLift)
                     .transition(reduceMotion ? .identity : .opacity)
             }
-            if live?.typing != true { bottomBar }
+            if live?.typing != true, phone == nil { bottomBar }
         }
     }
 
@@ -718,7 +778,10 @@ public struct ChatView: View {
                     connect: store.browserLiveConnect,
                     standing: { store.latestBrowserRun(in: threadId) == runId ? store.browserLiveStanding(in: threadId, watching: runId) : .idle },
                     paused: { [transcriptState] in transcriptState.pictureOpen },
-                    open: { showLive(opening) },
+                    phoneAddress: { [transcriptState] in transcriptState.openedOnPhone[runId] },
+                    open: { [transcriptState] in
+                        if let address = transcriptState.openedOnPhone[runId] { openOnPhone(address, runId: runId) } else { showLive(opening) }
+                    },
                     gone: { [transcriptState] in transcriptState.closedBrowsers.insert(runId) }
                 ))
             },
