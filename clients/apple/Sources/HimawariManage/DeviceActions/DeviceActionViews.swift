@@ -65,18 +65,28 @@ struct ApprovalRows: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 16) {
-                        label(row)
-                        Spacer(minLength: 0)
-                        value(row).lineLimit(1)
+                if let link = row.link {
+                    Link(destination: link) {
+                        line(row).frame(minHeight: DesignTokens.Size.minTapTarget).contentShape(Rectangle())
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        label(row)
-                        value(row).frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    .accessibilityIdentifier("approval.link")
+                } else {
+                    line(row).accessibilityElement(children: .combine)
                 }
-                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func line(_ row: PendingApproval.Card.Row) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                label(row)
+                Spacer(minLength: 0)
+                value(row).lineLimit(1)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                label(row)
+                value(row).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -88,9 +98,14 @@ struct ApprovalRows: View {
     }
 
     private func value(_ row: PendingApproval.Card.Row) -> some View {
-        Text(row.value)
+        Text(row.link.map(Self.shown) ?? row.value)
             .hmType(DesignTokens.TypeScale.secondary)
             .foregroundStyle(Color.hmText)
+            .underline(row.link != nil)
+    }
+
+    private static func shown(_ link: URL) -> String {
+        String(link.absoluteString.dropFirst("https://".count))
     }
 }
 

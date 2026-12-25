@@ -2832,6 +2832,7 @@ export async function startTenantRuntime(
           clock,
         }),
         ...(vault ? { vault: { scope: perceptionScope, service: vault } } : {}),
+        ownMailbox: () => ownMailbox,
         ...(macChrome ? { macChrome } : {}),
         macWaits,
         leftHandOvers: leftHandOvers({

@@ -429,6 +429,12 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
                     })),
                     confirm: approval.display.card.confirm,
                     decline: approval.display.card.decline,
+                    newLogin: approval.display.card.newLogin
+                      ? {
+                          name: approval.display.card.newLogin.name,
+                          username: approval.display.card.newLogin.username,
+                        }
+                      : null,
                   }
                 : null,
               handOver: approval.display.handOver

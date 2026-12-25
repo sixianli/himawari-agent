@@ -1311,6 +1311,7 @@ export class SqliteDurableAdapters {
       readAddress: (input) => this.context.read("ownMailbox.readAddress", input),
       listAddresses: (input) => this.context.read("ownMailbox.listAddresses", input),
       setAddressClosed: (input) => this.context.write("ownMailbox.setAddressClosed", input),
+      startRegistration: (input) => this.context.write("ownMailbox.startRegistration", input),
       pausedAt: (input) => this.context.read("ownMailbox.pausedAt", input),
       setPaused: (input) => this.context.write("ownMailbox.setPaused", input),
       onBehalfOf: (input) => this.context.read("ownMailbox.onBehalfOf", input),
@@ -1324,6 +1325,7 @@ export class SqliteDurableAdapters {
       markTold: (input) => this.context.write("ownMailbox.markTold", input),
       markRead: (input) => this.context.write("ownMailbox.markRead", input),
       listRead: (input) => this.context.read("ownMailbox.listRead", input),
+      listReadInRuns: (input) => this.context.read("ownMailbox.listReadInRuns", input),
     });
   }
 
