@@ -12,6 +12,7 @@ amends: "docs/adr/0323-one-skill-tool-reads-skills-written-per-kind-of-task.md, 
 date: "2026-12-22"
 covers: "apps/agent-service/src/production-skills.ts, apps/agent-service/src/skills, apps/agent-service/src/production-tool-actions.ts, apps/agent-service/src/action-undo.ts, apps/agent-service/src/production-reviews.ts, packages/runtime-pi/src/skill-directory.ts, packages/runtime-pi/src/tool-residency.ts, packages/prompt-catalog/src/tools.ts, packages/prompt-catalog/src/proactive.ts, clients/apple/Sources/HimawariManage/HerHubPages.swift, clients/apple/Sources/HimawariManage/HerPage.swift, clients/apple/information-architecture.json"
 verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
+implementation: in_progress
 ---
 
 # ADR 0368：Himawari 自己写技能，只留下试过确实更好的；你也能自己定制
