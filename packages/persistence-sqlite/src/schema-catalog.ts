@@ -1266,6 +1266,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Owner or Agent",
   ),
   entry(
+    "tool_recovery_waits",
+    "ToolRecoveryStorePort",
+    "one row per thing the owner asked for that stopped because a tool was broken and is waiting for it to work again: which tool, the owner's message that asked, until when it is still useful, how many times the failed read was tried again and when next, and whether it recovered, expired or was cancelled; what was asked and the exact step to try stay in one protected payload the row points to",
+    "payload_reference",
+    "cascade with Owner or Agent, or with the owner's message that asked",
+  ),
+  entry(
     "owed_things",
     "OwedStorePort",
     "one row per thing the owner asked for that Himawari could not do for lack of an ability: whether it is still owed, asked about, being done, done, dropped or outdated, the ability order it has already been checked against and its current revision",
@@ -1353,6 +1360,27 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "trial_files",
     "TrialStorePort",
     "written once when a trial ends: the workspace files it created, changed or deleted in its own draft, which never reach the real files; their contents stay in protected payloads",
+    "payload_reference",
+    "cascade with the trial",
+  ),
+  entry(
+    "skill_trial_states",
+    "SkillTrialStorePort",
+    "reference list of how the trial of a skill stands or ended; a new one is one inserted row",
+    "none",
+    "kept with the schema",
+  ),
+  entry(
+    "skill_trials",
+    "SkillTrialStorePort",
+    "one row per version of a skill that was tried before it is kept: which version it was compared with, how the comparison ended and when; the skill's files, the tasks and checks, the owner's own words they came from and the result stay in protected payloads the row points to",
+    "payload_reference",
+    "cascade with Owner or Agent; deleted with the skill, together with its payloads",
+  ),
+  entry(
+    "skill_trial_grades",
+    "SkillTrialStorePort",
+    "append-only, one row per time a task was redone with or without the skill: what it cost and a pointer to the protected payload that says which checks it met and why",
     "payload_reference",
     "cascade with the trial",
   ),
@@ -1518,6 +1546,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with Run deletion",
   ),
   entry(
+    "file_labels",
+    "FileLabelStorePort",
+    "one row per file version that has been looked at once: whether it is a finished result or a working file left behind on the way, and a pointer to the protected payload holding the title shown in the file list",
+    "payload_reference",
+    "cascade with Owner, Agent, the Run or the file version",
+  ),
+  entry(
     "thread_artifact_sources",
     "ThreadArtifactStorePort",
     "reference list of how a file version came about (a tool, an upload, or an undo); a new source is one inserted row",
@@ -1670,6 +1705,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "the ids of spoken sentences that already entered a conversation as a command, so extraction skips the matching speech record; never exported",
     "metadata_only",
     "cascade with Owner or Agent deletion",
+  ),
+  entry(
+    "owner_place_names",
+    "PerceptionStorePort",
+    "one row per place the Owner renamed: the spot and the name; read into the place name of every visit at that spot, and exported that way",
+    "metadata_only",
+    "removed once no visit at that spot is left; cascade with Owner or Agent deletion",
   ),
   entry(
     "perception_uses",
@@ -1994,6 +2036,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "removed with the app's tokens and client identity when the owner removes the app",
   ),
   entry(
+    "app_connection_profiles",
+    "AppConnectionStorePort",
+    "one row per connected app: the app's own logo for light and dark backgrounds as it publishes it, whether any of its tools can change something, and when Himawari last read this from the app",
+    "none",
+    "removed when the owner removes the app; read again after a week",
+  ),
+  entry(
     "app_connection_clients",
     "AppConnectionStorePort",
     "one row per app whose OAuth client identity Himawari holds (typed by the owner, a client ID metadata document or dynamic registration); the client ID, any secret and the issuer live only in a protected payload",
@@ -2012,7 +2061,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "ActionLedgerStorePort",
     "one row per consequential action Himawari was asked to do or did for the owner: run, tool call and Code Mode step, tool, the plain-language description in three languages, how it can be undone, why it was allowed and how it ended; rows only move forward",
     "none",
-    "cascade with Owner or Agent deletion; otherwise kept, no update except moving the state forward",
+    "cascade with Owner or Agent deletion; otherwise kept, no update except moving the state forward and, once a payment is matched against the shop's order, what was confirmed",
   ),
   entry(
     "decision_ledger",

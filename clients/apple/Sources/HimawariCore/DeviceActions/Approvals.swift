@@ -7,6 +7,12 @@ public enum ApprovalStatus: String, Codable, Sendable {
     case expired
 }
 
+public enum ApprovalAnswer: String, Sendable {
+    case approved
+    case denied
+    case ownerOpens = "owner_opens"
+}
+
 public enum ApprovalResponse: Sendable, Equatable {
     case recorded(status: String)
     case changed
@@ -29,7 +35,6 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
     }
 
     public struct HandOver: Codable, Sendable, Equatable {
-        public let browser: BrowserProfile
         public var spot: String? = nil
         public var signIn: SignIn? = nil
     }
@@ -39,6 +44,22 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public let fields: [BrowserSignInField]
     }
 
+    public struct MacChrome: Codable, Sendable, Equatable {
+        public static let away = "away"
+        private static let webSchemes: Set<String> = ["http", "https"]
+
+        public let state: String
+        public let site: String
+        public let url: String
+
+        public var isAway: Bool { state == Self.away }
+
+        public var page: URL? {
+            guard let page = URL(string: url), let scheme = page.scheme?.lowercased(), Self.webSchemes.contains(scheme) else { return nil }
+            return page
+        }
+    }
+
     public struct Display: Codable, Sendable, Equatable {
         public let displayTitle: String?
         public let bodyPreview: String?
@@ -46,6 +67,22 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public let origin: Origin?
         public var handOver: HandOver? = nil
         public var card: Card? = nil
+        public var macChrome: MacChrome? = nil
+        public var purchase: Purchase? = nil
+    }
+
+    public struct Purchase: Codable, Sendable, Equatable {
+        public let site: String
+        public let page: String
+        public let shop: String
+        public let items: [Item]
+        public let total: String
+        public let paidWith: String
+
+        public struct Item: Codable, Sendable, Equatable {
+            public let what: String
+            public let quote: String
+        }
     }
 
     public struct Card: Codable, Sendable, Equatable {
@@ -54,11 +91,22 @@ public struct PendingApproval: Codable, Sendable, Equatable, Identifiable {
         public let fields: [Row]
         public let confirm: String
         public let decline: String
+        public var newLogin: NewLogin? = nil
 
         public struct Row: Codable, Sendable, Equatable {
             public let label: String
             public let value: String
+
+            public var link: URL? {
+                guard value.hasPrefix("https://"), let url = URL(string: value), url.host()?.isEmpty == false else { return nil }
+                return url
+            }
         }
+    }
+
+    public struct NewLogin: Codable, Sendable, Equatable {
+        public let name: String
+        public let username: String
     }
 
     public struct Intent: Codable, Sendable, Equatable {

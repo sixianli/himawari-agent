@@ -4,6 +4,7 @@ import {
   ContractValidationError,
   GATEWAY_V2_MESSAGE_TYPES,
   gatewayV2MessageSchema,
+  respondApprovalV2CommandSchema,
 } from "../src/index.ts";
 import messages from "./fixtures/v2/messages.json" with { type: "json" };
 
@@ -24,6 +25,14 @@ function collectKeys(value: unknown): string[] {
   if (value === null || typeof value !== "object") return [];
   return Object.entries(value).flatMap(([key, nested]) => [key, ...collectKeys(nested)]);
 }
+
+const WHOLE_BATCH = {
+  connectionId: "conn-0123456789abcdef01234567",
+  through: 12,
+  total: 3,
+  keep: true,
+  except: [],
+};
 
 describe("Gateway v2 compatibility fixtures", () => {
   it("round-trips every Thread, approval, task, inbox, Memory, Trace, identity and health message", () => {
@@ -146,33 +155,31 @@ describe("Gateway v2 fail-closed validation", () => {
       }),
     ],
     [
-      "[P5-3] external proposal rejected with edited text",
+      "[ADR 0370] a declined batch that leaves some out",
       fixture("command", "memory.external.respond", {
-        items: [{ proposalId: "external-proposal-01", decision: "reject", editedText: "改过的" }],
+        ...WHOLE_BATCH,
+        keep: false,
+        except: ["external-proposal-01"],
       }),
     ],
     [
-      "[P5-3] external proposal answered twice in one batch",
+      "[ADR 0370] the same proposal left out twice",
       fixture("command", "memory.external.respond", {
-        items: [
-          { proposalId: "external-proposal-01", decision: "keep", editedText: null },
-          { proposalId: "external-proposal-01", decision: "reject", editedText: null },
-        ],
+        ...WHOLE_BATCH,
+        except: ["external-proposal-01", "external-proposal-01"],
       }),
     ],
     [
-      "[P5-3] external proposal batch with no items",
-      fixture("command", "memory.external.respond", { items: [] }),
+      "[ADR 0370] a kept batch with nothing left to keep",
+      fixture("command", "memory.external.respond", {
+        ...WHOLE_BATCH,
+        total: 1,
+        except: ["external-proposal-01"],
+      }),
     ],
     [
-      "[P5-3] external proposal batch over 500 items",
-      fixture("command", "memory.external.respond", {
-        items: Array.from({ length: 501 }, (_unused, index) => ({
-          proposalId: `external-proposal-${index}`,
-          decision: "keep",
-          editedText: null,
-        })),
-      }),
+      "[ADR 0370] an answer to more proposals than one batch holds",
+      fixture("command", "memory.external.respond", { ...WHOLE_BATCH, total: 1001 }),
     ],
     [
       "[ADR-0285] taking back a yes goes through its own command, not the rule answer",
@@ -211,9 +218,44 @@ describe("Gateway v2 approval display limits", () => {
       fields: [{ label: "Phone", value: "090-0000-0000" }],
       confirm: "发布",
       decline: "先不发",
+      newLogin: null,
     },
     handOver: null,
+    purchase: null,
+    macChrome: null,
     ...overrides,
+  });
+
+  const PURCHASE = {
+    site: "mame.example",
+    page: "https://mame.example/checkout",
+    shop: "豆の店",
+    items: [{ what: "中焙咖啡豆 200 g，2 包", quote: "中煎り 200g × 2" }],
+    total: "¥3,480",
+    paidWith: "Visa 末尾 4242",
+  };
+  const answerTo = (payload: Record<string, unknown>) =>
+    respondApprovalV2CommandSchema.parse(
+      fixture("command", "approval.respond", {
+        approvalRequestId: "approval-1",
+        expectedRevision: 1,
+        decision: "approved",
+        semanticSnapshotHash: "hash",
+        editedPayloadRef: null,
+        recentAuthenticationRef: null,
+        ...payload,
+      }),
+    );
+
+  it("[ADR-0398] shows a purchase on its card and takes it back in the answer, while an App that knows no purchases still answers other cards", () => {
+    expect(() =>
+      gatewayV2MessageSchema.parse(withDisplay(display({ purchase: PURCHASE }))),
+    ).not.toThrow();
+    expect(answerTo({ purchase: PURCHASE }).payload.purchase).toEqual(PURCHASE);
+    expect(answerTo({ purchase: null }).payload.purchase).toBeNull();
+    expect(answerTo({}).payload).not.toHaveProperty("purchase");
+    const { total: _, ...withoutTotal } = PURCHASE;
+    expect(() => answerTo({ purchase: withoutTotal })).toThrow("$.payload.purchase.total");
   });
 
   it("names which browser a hand-over card opens and refuses any other browser", () => {
@@ -234,6 +276,17 @@ describe("Gateway v2 approval display limits", () => {
       withDisplay(display({ handOver: { browser: "public", spot, signIn: null } }));
     expect(() => gatewayV2MessageSchema.parse(pointing("f2e12"))).not.toThrow();
     expect(() => gatewayV2MessageSchema.parse(pointing("e".repeat(17)))).toThrow(
+      ContractValidationError,
+    );
+  });
+
+  it("[ADR-0381] lets a card say whether the owner's Mac is connected and which page it is about, and refuses any other state", () => {
+    const mac = (state: string, url = "https://sora-air.example/") =>
+      withDisplay(display({ macChrome: { state, site: "sora-air.example", url } }));
+    expect(() => gatewayV2MessageSchema.parse(mac("connected"))).not.toThrow();
+    expect(() => gatewayV2MessageSchema.parse(mac("away"))).not.toThrow();
+    expect(() => gatewayV2MessageSchema.parse(mac("asleep"))).toThrow(ContractValidationError);
+    expect(() => gatewayV2MessageSchema.parse(mac("away", "x".repeat(501)))).toThrow(
       ContractValidationError,
     );
   });

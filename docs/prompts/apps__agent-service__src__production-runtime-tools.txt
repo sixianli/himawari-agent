@@ -184,6 +184,12 @@
 ----
 这次没有查到保险箱，原因见 error。不要猜保险箱里有什么，也不要向用户要密码原文；如实告诉用户现在查不了。
 
+== tool-results.trial-tool-failed ==
+用途：试跑和验收用的几个工具自己出错时返回给模型的说明
+位置：tool-result　输出：free-text
+----
+这次没有记下，是程序这边出错。再试一次；还不行就在交回的话里写明，不要当成已经记下。
+
 == tools.result.owed.not-offered ==
 用途：因为多了新本事被叫醒时，没先给选项就要开口，拒绝时给模型的说明
 位置：tools　输出：free-text
@@ -194,7 +200,13 @@
 用途：owed_record、owed_update、owed_review_done 被拒绝时给模型的说明
 位置：tools　输出：free-text
 ----
-没有记下：参数不对、编号不存在，引用的消息不是用户发的，缺了该写的原因、该引用的用户消息，或者 owed_review_done 里有这一轮没真的记下的编号、系统这一轮并没有让你回头看。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。
+没有记下：参数不对、编号不存在，引用的消息不是用户发的，缺了该写的原因、该引用的用户消息，closest 里有 ability_list 清单上没有的编号，或者 owed_review_done 里有这一轮没真的记下的编号、系统里查不到的编号，系统这一轮并没有让你回头看。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。
+
+== tools.result.recovery-wait.rejected ==
+用途：recovery_wait_create、recovery_wait_cancel 被拒绝时给模型的说明
+位置：tools　输出：free-text
+----
+没有做成：参数不对、编号不存在、时间已经过了、引用的消息不是用户发的，或者这一轮里那个工具没有失败过、失败的那一步不是只查只读的。按工具说明改好再试；没挂上就不要告诉用户会接着试，照实说卡在哪。
 
 == tools.result.review.rejected ==
 用途：review_schedule、missed_record 被拒绝时给模型的说明

@@ -56,7 +56,9 @@ import {
   type RealEvalMode,
   type RecentAuthenticationConfiguration,
   type RunPolicyConfiguration,
+  type SkillImportConfiguration,
   type SkillsConfiguration,
+  type SkillTrialsConfiguration,
   SPEECH_ADAPTERS,
   type SpeechAdapter,
   type SpeechConfiguration,
@@ -1153,6 +1155,7 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
       "slowAfterMs",
       "reopenAfterMs",
       "giveUpAfterMs",
+      "refusalKeepHours",
       "handOver",
     ],
     field,
@@ -1180,6 +1183,7 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
       reopenAfterMs + 1,
       600_000,
     ),
+    refusalKeepHours: integer(input["refusalKeepHours"], `${field}.refusalKeepHours`, 1, 720),
     handOver: parseBrowserHandOver(input["handOver"], `${field}.handOver`),
   });
 }
@@ -1516,6 +1520,7 @@ function parseDeveloperJudgement(value: unknown): DeveloperJudgementConfiguratio
     followUpMinutes: limit("followUpMinutes", 1, 1440),
     waitedForOthersSeconds: limit("waitedForOthersSeconds", 1, 600),
     endingsToReview: limit("endingsToReview", 1, 1000),
+    scrollSecondsToJudge: limit("scrollSecondsToJudge", 1, 3600),
   });
 }
 
@@ -1537,7 +1542,11 @@ function parseFileDiff(value: unknown): FileDiffConfiguration {
 function parseSkills(value: unknown): SkillsConfiguration {
   const field = "configuration.runPolicy.skills";
   const input = record(value, field);
-  rejectUnknown(input, ["indexWindowShare", "maximumFiles", "maximumBytes"], field);
+  rejectUnknown(
+    input,
+    ["indexWindowShare", "maximumFiles", "maximumBytes", "trials", "import"],
+    field,
+  );
   const indexWindowShare = unitInterval(input["indexWindowShare"], `${field}.indexWindowShare`);
   if (indexWindowShare <= 0 || indexWindowShare > 0.2)
     throw invalid(`${field}.indexWindowShare`, "must be greater than 0 and at most 0.2");
@@ -1545,6 +1554,37 @@ function parseSkills(value: unknown): SkillsConfiguration {
     indexWindowShare,
     maximumFiles: integer(input["maximumFiles"], `${field}.maximumFiles`, 1, 1000),
     maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1024, 16 * 1024 * 1024),
+    ...(input["trials"] === undefined
+      ? {}
+      : { trials: parseSkillTrials(input["trials"], `${field}.trials`) }),
+    ...(input["import"] === undefined
+      ? {}
+      : { import: parseSkillImport(input["import"], `${field}.import`) }),
+  });
+}
+
+function parseSkillImport(value: unknown, field: string): SkillImportConfiguration {
+  const input = record(value, field);
+  rejectUnknown(input, ["maximumFiles", "maximumBytes"], field);
+  return Object.freeze({
+    maximumFiles: integer(input["maximumFiles"], `${field}.maximumFiles`, 1, 10_000),
+    maximumBytes: integer(input["maximumBytes"], `${field}.maximumBytes`, 1024, 64 * 1024 * 1024),
+  });
+}
+
+function parseSkillTrials(value: unknown, field: string): SkillTrialsConfiguration {
+  const input = record(value, field);
+  rejectUnknown(input, ["attemptMicros", "dailyMicros", "askForDays"], field);
+  const attemptMicros = integer(input["attemptMicros"], `${field}.attemptMicros`, 1, 1_000_000_000);
+  return Object.freeze({
+    attemptMicros,
+    dailyMicros: integer(
+      input["dailyMicros"],
+      `${field}.dailyMicros`,
+      attemptMicros,
+      1_000_000_000_000,
+    ),
+    askForDays: integer(input["askForDays"], `${field}.askForDays`, 1, 90),
   });
 }
 

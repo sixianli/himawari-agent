@@ -2,6 +2,7 @@ import * as application from "@himawari-agent/application";
 import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import { describe, expect, it } from "vitest";
+import { parseFileLabels } from "../src/production-file-labels.js";
 import * as cascade from "../src/production-memory-cascade.js";
 import * as classification from "../src/production-memory-classification.js";
 import * as dream from "../src/production-memory-dream.js";
@@ -24,6 +25,7 @@ const PARSERS: Readonly<Record<string, unknown>> = {
   parseLeakVerdict: application.parseLeakVerdict,
   parsePrereview: application.parsePrereview,
   parsePerceptionExtraction: application.parsePerceptionExtraction,
+  parseFileLabels,
   parsePhoneDraft: application.parsePhoneDraft,
 };
 
@@ -47,10 +49,25 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.outbound-content-question",
         "authorization.outside-effect-question",
         "authorization.owner-intent-question",
+        "authorization.purchase-details-question",
+        "authorization.purchase-goods-question",
+        "authorization.purchase-items-question",
+        "authorization.purchase-now-question",
+        "authorization.purchase-once-question",
+        "authorization.purchase-open-question",
+        "authorization.purchase-order-question",
+        "authorization.purchase-plain-question",
+        "authorization.purchase-stored-question",
+        "authorization.purchase-terms-question",
+        "authorization.purchase-total-question",
+        "authorization.signed-in-site-question",
         "authorization.standing-request-question",
         "authorization.submission-plain-question",
         "authorization.submission-ready-question",
         "authorization.submission-same-question",
+        "authorization.submission-sign-up-note",
+        "authorization.submission-sign-up-question",
+        "authorization.submission-sign-up-unsaid-question",
         "authorization.submission-step-question",
         "authorization.submission-unsaid-question",
         "authorization.task-brief-question",
@@ -58,6 +75,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
+        "files.labels",
         "judgment.one-of-several",
         "memory.cascade",
         "memory.cascade.imported",
@@ -77,6 +95,16 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "voice.sight-question",
       ].sort(),
     );
+  });
+
+  it("file labels: accepts the example JSON the prompt shows, keeps only files it was asked about, and rejects plain text", () => {
+    const example = catalog.FILE_LABELS.text.match(/(\{"files":\[\{.*?\}\]\})/u)?.[1];
+    expect(example).toBeDefined();
+    expect([...parseFileLabels(`\`\`\`json\n${example}\n\`\`\``, ["..."])]).toEqual([
+      ["...", { title: "...", role: "result" }],
+    ]);
+    expect(() => parseFileLabels(example ?? "", ["other"])).toThrow("FILE_LABELS_RESPONSE_INVALID");
+    expect(() => parseFileLabels("都是成品。", ["..."])).toThrow("FILE_LABELS_RESPONSE_INVALID");
   });
 
   it("dream: accepts the example JSON the prompt shows, also inside a Markdown fence, and rejects plain text", () => {

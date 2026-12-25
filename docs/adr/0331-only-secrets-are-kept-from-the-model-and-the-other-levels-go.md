@@ -11,6 +11,7 @@ superseded_by: ""
 date: "2026-12-13"
 covers: "packages/application/src/services/model-visibility.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/application/src/services/thread-execution-projection.ts, apps/agent-service/src/production-mcp-memory-writer.ts, packages/persistence-sqlite/src/sqlite-external-memory-proposal-operations.ts, scripts/check-classification-gates.mjs"
 verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
+implementation: implemented
 ---
 
 # ADR 0331：只剩“密码密钥不给模型”一条，其余数据等级删掉
@@ -22,6 +23,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -58,6 +60,18 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 3. 删掉所有按 public、private、sensitive 区分的逻辑：记忆里“敏感”的批准和重新抽取流程、外部记忆提议的“升级”、MCP 记忆写入的等级比较、步骤页带进记忆列表按等级过滤、各处排名表（`CLASSIFICATION_RANK`）、模型配置里不再读的 `allowedDataClassifications` 一栏（配置里出现就报错，生产配置同一个 PR 里删掉）。只留一个判断：是不是 restricted。
 4. 已经存成 public、sensitive 的旧数据不改写：等级写在加密认证数据里，改写要整库重新加密。读取时这两个旧值一律按 private 处理（只在一个读取函数里折算），ADR 0329 第 4、5 步重写过程记录、对话记录时顺带按新值存。
 5. 门槛：`scripts/check-classification-gates.mjs` 改成拦下源码里出现 `"public"`、`"sensitive"` 作为等级值的任何写法（折算旧值的那一个函数除外），以及两个等级之间的比较；`ci/classification-gates-pending.json` 清空后删掉。另加一条端到端测试：主对话历史里有旧的 sensitive 回答时，新一轮写下的回答和步骤都是 private，步骤页读得到。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/domain/test/data-classification.unit.test.ts`「[ADR 0331] only private and restricted remain」；`npm run check:classification-gates` | |
+| 2 | 已做 | 不再出现「raiseVisible」 | |
+| 3 | 已做 | 不再出现「CLASSIFICATION_RANK、SENSITIVE_MEMORY_TOPICS」；`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0331] refuses a model that still lists data classifications」 | |
+| 4 | 已做 | `test/integration/runtime-history.test.ts`「[ADR 0331] loads a history saved as sensitive before under the private ceiling and still keeps restricted history out」；`packages/platform-node/test/payload-protector.unit.test.ts`「[ADR 0331] still opens a payload stored in the frozen uncompressed v1 envelope under the old sensitive label」 | |
+| 5 | 已做 | `npm run check:classification-gates`；`test/integration/memory-model-visible.test.ts`「keeps the next model call and the saved history private when recall returns an old sensitive memory」；`test/integration/ios-e2e-backend.test.ts`「shows the steps of rounds that sensitive content was brought into」 | |
 
 <a id="delivery-order"></a>
 

@@ -20,6 +20,7 @@ import {
   modelRefString,
   nullable,
   object,
+  optional,
   parseJson,
   proactiveSourceName,
   type Schema,
@@ -109,7 +110,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "memory.external.respond",
   "memory.external.undo",
   "memory.mcpSync.projectDecide",
-  "memory.mcpSync.noteDecide",
   "memory.mcpSync.attentionResolve",
   "memory.mutate",
   "grant.revoke",
@@ -143,6 +143,11 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "perception.usage.snapshot",
   "perception.health.read",
   "perception.health.snapshot",
+  "perception.places.read",
+  "perception.places.snapshot",
+  "perception.place_days.read",
+  "perception.place_days.snapshot",
+  "perception.place.name",
   "perception.settings.change",
   "perception.deletion.plan",
   "perception.deletion.read",
@@ -159,6 +164,7 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "mailbox.mail.snapshot",
   "mailbox.change",
   "mailbox.signature.change",
+  "mailbox.address.change",
   "actions.read",
   "actions.snapshot",
   "actions.change",
@@ -171,7 +177,13 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "skills.diff.snapshot",
   "skills.export.read",
   "skills.export.snapshot",
+  "skills.trial.read",
+  "skills.trial.snapshot",
   "skills.change",
+  "skills.import.read",
+  "skills.import.snapshot",
+  "skills.import",
+  "skills.package.change",
   "server.status.read",
   "server.status.snapshot",
   "developer.screen.read",
@@ -188,7 +200,9 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "data.export.status.read",
   "data.export.status.snapshot",
   "files.list.read",
+  "files.section.read",
   "files.list.snapshot",
+  "files.section.snapshot",
   "files.versions.read",
   "files.versions.snapshot",
   "files.diff.read",
@@ -201,6 +215,16 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "mcp.connections.read",
   "mcp.connections.snapshot",
   "mcp.connection.change",
+  "mcp.connection.memories.read",
+  "mcp.connection.memories.snapshot",
+  "waiting.read",
+  "waiting.snapshot",
+  "waiting.agent.read",
+  "waiting.agent.snapshot",
+  "waiting.handled.read",
+  "waiting.handled.snapshot",
+  "waiting.batch.read",
+  "waiting.batch.snapshot",
   "mcp.grants.read",
   "mcp.grants.snapshot",
   "mcp.grant.approve",
@@ -258,15 +282,34 @@ export const submitThreadMessageCommandSchema = object({
   }),
 });
 
+export const APPROVAL_PURCHASE_SITE_MAX_CHARACTERS = 253;
+export const APPROVAL_PURCHASE_PAGE_MAX_CHARACTERS = 2_048;
+export const APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS = 500;
+
+const approvalPurchaseSchema = object({
+  site: boundedString(APPROVAL_PURCHASE_SITE_MAX_CHARACTERS),
+  page: boundedString(APPROVAL_PURCHASE_PAGE_MAX_CHARACTERS),
+  shop: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+  items: array(
+    object({
+      what: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+      quote: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+    }),
+  ),
+  total: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+  paidWith: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+});
+
 export const respondApprovalV2CommandSchema = object({
   ...commandEnvelope("approval.respond"),
   payload: object({
     approvalRequestId: machineString,
     expectedRevision: integer(1),
-    decision: enumeration(["approved", "denied"]),
+    decision: enumeration(["approved", "denied", "owner_opens"]),
     semanticSnapshotHash: machineString,
     editedPayloadRef: nullable(machineString),
     recentAuthenticationRef: nullable(machineString),
+    purchase: optional(nullable(approvalPurchaseSchema)),
   }),
 });
 
@@ -844,6 +887,55 @@ const perceptionHealthSnapshotSchema = object({
     generatedAt: timestamp,
   }),
 });
+export const PERCEPTION_PLACE_NAME_MAXIMUM = 64;
+const coordinateSchema = object({
+  latitude: numberInRange(-90, 90),
+  longitude: numberInRange(-180, 180),
+});
+const perceptionPlacesQuerySchema = object({
+  ...envelope("query", "perception.places.read"),
+  payload: object({ day: nullable(perceptionDaySchema) }),
+});
+const perceptionPlacesSnapshotSchema = object({
+  ...envelope("snapshot", "perception.places.snapshot"),
+  payload: object({
+    day: perceptionDaySchema,
+    places: array(
+      object({
+        recordIds: array(machineString),
+        name: nullable(boundedString(512)),
+        renamed: booleanValue,
+        latitude: numberInRange(-90, 90),
+        longitude: numberInRange(-180, 180),
+        accuracyMeters: nullable(numberInRange(0, 100_000)),
+        arrivedAt: nullable(timestamp),
+        departedAt: nullable(timestamp),
+        timeZone: nullable(boundedString(64)),
+      }),
+    ),
+    route: array(coordinateSchema),
+    generatedAt: timestamp,
+  }),
+});
+const perceptionPlaceDaysQuerySchema = object({
+  ...envelope("query", "perception.place_days.read"),
+  payload: object({ before: nullable(perceptionDaySchema) }),
+});
+const perceptionPlaceDaysSnapshotSchema = object({
+  ...envelope("snapshot", "perception.place_days.snapshot"),
+  payload: object({
+    days: array(object({ day: perceptionDaySchema, places: integer(1) })),
+    nextBefore: nullable(perceptionDaySchema),
+    generatedAt: timestamp,
+  }),
+});
+const perceptionPlaceNameCommandSchema = object({
+  ...commandEnvelope("perception.place.name"),
+  payload: object({
+    recordIds: array(machineString),
+    name: nullable(boundedString(PERCEPTION_PLACE_NAME_MAXIMUM)),
+  }),
+});
 const perceptionUsageQuerySchema = object({
   ...envelope("query", "perception.usage.read"),
   payload: object({}),
@@ -987,6 +1079,14 @@ const mailboxSnapshotSchema = object({
         line: codePointString(300),
       }),
     ),
+    accounts: array(
+      object({
+        site: codePointString(253),
+        address: codePointString(320),
+        closed: booleanValue,
+        passwordKept: booleanValue,
+      }),
+    ),
     generatedAt: timestamp,
   }),
 });
@@ -1032,6 +1132,13 @@ const mailboxChangeCommandSchema = object({
 const mailboxSignatureChangeCommandSchema = object({
   ...commandEnvelope("mailbox.signature.change"),
   payload: object({ onBehalfOf: nullable(codePointString(MAILBOX_NAME_LIMIT)) }),
+});
+const mailboxAddressChangeCommandSchema = object({
+  ...commandEnvelope("mailbox.address.change"),
+  payload: object({
+    address: codePointString(320),
+    action: enumeration(["close", "open"]),
+  }),
 });
 export const ACTION_LIST_LIMIT = 50;
 export const ACTION_ENTRY_STATES = [
@@ -1112,11 +1219,13 @@ const actionEntrySchema = object({
     object({ label: actionWording(80), destructive: booleanValue, done: actionWording(120) }),
   ),
 });
+export const ACTION_LIST_KINDS = ["payments"] as const;
 const actionsQuerySchema = object({
   ...envelope("query", "actions.read"),
   payload: object({
     threadId: nullable(machineString),
     before: nullable(object({ createdAt: timestamp, entryId: machineString })),
+    only: optional(enumeration(ACTION_LIST_KINDS)),
   }),
 });
 const actionsSnapshotSchema = object({
@@ -1159,33 +1268,19 @@ export const MEMORY_BACKGROUND_WORK = [
 export const MEMORY_BACKGROUND_DREAM_STATES = ["off", "waiting", "due"] as const;
 export const HOME_KEY_MAXIMUM = 160;
 export const HOME_BINDING_MAXIMUM = 2048;
-export const HOME_ITEM_KINDS = [
-  "heads_up",
-  "approval",
-  "memory_confirm",
-  "done",
-  "running",
-  "problem",
-] as const;
+export const HOME_ITEM_KINDS = ["heads_up", "approval", "done", "running", "problem"] as const;
 export const HOME_SENTENCE_BASES = ["recorded", "catalog", "none"] as const;
 export const HOME_RANKS = ["rule", "deadline", "awaiting", "recency"] as const;
-export const HOME_TARGET_TYPES = [
-  "mail",
-  "memory",
-  "thread",
-  "approval",
-  "external_proposal",
-  "connection",
-] as const;
-export const HOME_ORIGIN_TYPES = ["mail", "memory", "conversation", "agent", "connection"] as const;
+export const HOME_TARGET_TYPES = ["mail", "memory", "thread", "approval", "connection"] as const;
+export const HOME_ORIGIN_TYPES = ["mail", "memory", "conversation", "connection"] as const;
 export const HOME_SOURCE_NAMES = [
   "mail",
   "reminders",
   "approvals",
-  "external_proposals",
   "done",
   "runs",
   "upcoming",
+  "waiting",
 ] as const;
 export const HOME_LOCALES = ["zh-CN", "en", "ja"] as const;
 export const HOME_ACTIONS = [
@@ -1196,8 +1291,6 @@ export const HOME_ACTIONS = [
   "cancel",
   "approved",
   "denied",
-  "keep",
-  "reject",
   "reconnect",
 ] as const;
 export const HOME_LABEL_BASES = ["catalog"] as const;
@@ -1567,6 +1660,8 @@ export const FILE_LIST_KINDS = [
   "other",
 ] as const;
 export const FILE_LIST_ORIGINS = ["uploaded", "generated"] as const;
+export const FILE_LIST_SECTIONS = ["finished", "photos", "files", "working"] as const;
+export const FILE_ITEM_SECTIONS = ["photos", "files", "working"] as const;
 export const FILE_LIST_PAGE_LIMIT = 100;
 const fileListCursorSchema: Schema<string> = {
   parse(input, path = "$") {
@@ -1585,11 +1680,22 @@ const filesListQuerySchema = object({
     search: nullable(boundedString(200)),
   }),
 });
+const filesSectionQuerySchema = object({
+  ...envelope("query", "files.section.read"),
+  payload: object({
+    section: nullable(enumeration(FILE_LIST_SECTIONS)),
+    before: nullable(fileListCursorSchema),
+    limit: integer(1, FILE_LIST_PAGE_LIMIT),
+    search: nullable(boundedString(200)),
+  }),
+});
 const fileListItemSchema = object({
   fileId: machineString,
   threadId: machineString,
   threadTitle: nullable(boundedString(256)),
   name: boundedString(256),
+  title: nullable(boundedString(256)),
+  section: enumeration(FILE_ITEM_SECTIONS),
   kind: enumeration(FILE_LIST_KINDS),
   origin: enumeration(FILE_LIST_ORIGINS),
   mediaType: boundedString(128),
@@ -1601,6 +1707,14 @@ const fileListItemSchema = object({
 });
 const filesListSnapshotSchema = object({
   ...envelope("snapshot", "files.list.snapshot"),
+  payload: object({
+    files: array(fileListItemSchema),
+    nextCursor: nullable(fileListCursorSchema),
+    generatedAt: timestamp,
+  }),
+});
+const filesSectionSnapshotSchema = object({
+  ...envelope("snapshot", "files.section.snapshot"),
   payload: object({
     files: array(fileListItemSchema),
     nextCursor: nullable(fileListCursorSchema),
@@ -1666,7 +1780,33 @@ const filesDiffSnapshotSchema = object({
 });
 export const SKILL_ORIGINS = ["owner", "bundled"] as const;
 export const SKILL_ARCHIVE_FORMATS = ["skill", "plugin"] as const;
+export const SKILL_IMPORT_FORMATS = ["skill", "agent-plugins", "claude", "codex"] as const;
+export const SKILL_IMPORT_STATES = ["new", "changed", "same"] as const;
+export const SKILL_IMPORT_LEFT_OUT = [
+  "automatic-command",
+  "command",
+  "agent",
+  "interface",
+  "local-program",
+] as const;
 export const SKILL_CHANGE_ACTIONS = ["enable", "disable", "restore", "delete"] as const;
+export const SKILL_TRIAL_STATES = [
+  "running",
+  "better",
+  "not_better",
+  "not_needed",
+  "not_read",
+  "undecided",
+] as const;
+export const SKILL_TRIAL_OUTCOMES = ["passed", "failed", "unverified"] as const;
+const skillFileSchema = object({
+  path: codePointString(512),
+  text: nullable(fileDiffTextSchema),
+  sizeBytes: integer(0),
+});
+const skillConnectionsSchema = array(
+  object({ name: codePointString(200), url: codePointString(2048) }),
+);
 const skillItemFields = {
   name: machineString,
   title: codePointString(200),
@@ -1698,13 +1838,7 @@ const skillsDetailSnapshotSchema = object({
     ),
     reads: integer(0),
     lastReadAt: nullable(timestamp),
-    files: array(
-      object({
-        path: codePointString(512),
-        text: nullable(fileDiffTextSchema),
-        sizeBytes: integer(0),
-      }),
-    ),
+    files: array(skillFileSchema),
     versions: array(
       object({
         version: integer(1),
@@ -1713,8 +1847,70 @@ const skillsDetailSnapshotSchema = object({
         current: booleanValue,
       }),
     ),
+    trial: nullable(
+      object({
+        state: enumeration(SKILL_TRIAL_STATES),
+        checks: array(
+          object({
+            text: codePointString(200, { allowLineBreaks: true }),
+            candidate: nullable(integer(0)),
+            baseline: integer(0),
+            tasks: integer(1),
+          }),
+        ),
+      }),
+    ),
+    package: nullable(
+      object({
+        name: codePointString(200),
+        title: codePointString(200),
+        version: nullable(codePointString(64)),
+        skills: array(machineString),
+        connections: skillConnectionsSchema,
+      }),
+    ),
     generatedAt: timestamp,
   }),
+});
+const skillTrialMadeSchema = object({
+  conclusion: nullable(codePointString(20_000, { allowLineBreaks: true })),
+  files: array(
+    object({
+      path: codePointString(4096),
+      text: nullable(fileDiffTextSchema),
+      sizeBytes: integer(0),
+    }),
+  ),
+  checks: array(
+    object({
+      text: codePointString(200, { allowLineBreaks: true }),
+      outcome: enumeration(SKILL_TRIAL_OUTCOMES),
+      reason: codePointString(2000, { allowLineBreaks: true }),
+    }),
+  ),
+});
+const skillsTrialQuerySchema = object({
+  ...envelope("query", "skills.trial.read"),
+  payload: object({ name: machineString }),
+});
+const skillsTrialSnapshotSchema = object({
+  ...envelope("snapshot", "skills.trial.snapshot"),
+  payload: object({
+    name: machineString,
+    tasks: array(
+      object({
+        objective: codePointString(4000, { allowLineBreaks: true }),
+        candidate: nullable(skillTrialMadeSchema),
+        baseline: nullable(skillTrialMadeSchema),
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const skillFileChangeSchema = object({
+  path: codePointString(512),
+  text: nullable(fileDiffTextSchema),
+  ...fileDiffLineFields,
 });
 const skillsDiffQuerySchema = object({
   ...envelope("query", "skills.diff.read"),
@@ -1725,13 +1921,7 @@ const skillsDiffSnapshotSchema = object({
   payload: object({
     name: machineString,
     version: integer(1),
-    files: array(
-      object({
-        path: codePointString(512),
-        text: nullable(fileDiffTextSchema),
-        ...fileDiffLineFields,
-      }),
-    ),
+    files: array(skillFileChangeSchema),
     generatedAt: timestamp,
   }),
 });
@@ -1755,6 +1945,48 @@ const skillsExportSnapshotSchema = object({
     archiveBase64: base64String,
     generatedAt: timestamp,
   }),
+});
+const skillsImportQuerySchema = object({
+  ...envelope("query", "skills.import.read"),
+  payload: object({ archiveBase64: base64String }),
+});
+const skillsImportSnapshotSchema = object({
+  ...envelope("snapshot", "skills.import.snapshot"),
+  payload: object({
+    digest: machineString,
+    problem: nullable(codePointString(500)),
+    package: nullable(
+      object({
+        format: enumeration(SKILL_IMPORT_FORMATS),
+        name: codePointString(200),
+        title: codePointString(200),
+        version: nullable(codePointString(64)),
+        skills: array(
+          object({
+            name: machineString,
+            title: codePointString(200),
+            description: codePointString(2000, { allowLineBreaks: true }),
+            state: enumeration(SKILL_IMPORT_STATES),
+            replaces: nullable(codePointString(200)),
+            files: array(skillFileSchema),
+            changes: array(skillFileChangeSchema),
+          }),
+        ),
+        unreadable: array(object({ name: codePointString(200), problem: codePointString(500) })),
+        connections: skillConnectionsSchema,
+        leftOut: array(object({ kind: enumeration(SKILL_IMPORT_LEFT_OUT), count: integer(1) })),
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const skillsImportCommandSchema = object({
+  ...commandEnvelope("skills.import"),
+  payload: object({ archiveBase64: base64String, digest: machineString }),
+});
+const skillsPackageChangeCommandSchema = object({
+  ...commandEnvelope("skills.package.change"),
+  payload: object({ package: codePointString(200), enabled: booleanValue }),
 });
 const skillsChangeCommandSchema = object({
   ...commandEnvelope("skills.change"),
@@ -1837,6 +2069,7 @@ const loginDeviceRevokeCommandSchema = object({
     recentAuthenticationRef: nullable(machineString),
   }),
 });
+export const EXTERNAL_PROPOSAL_TEXT_MAXIMUM = 2000;
 export const MCP_CONNECTION_STATUS_NAMES = ["active", "paused", "revoked"] as const;
 export const MCP_CONNECTION_PUSH_POLICY_NAMES = ["ask", "direct"] as const;
 export const MCP_CONNECTION_CAPABILITY_NAMES = ["command_hooks", "mcp", "scheduled_tasks"] as const;
@@ -1849,6 +2082,8 @@ export const MCP_CONNECTION_LIMIT_KEYS = [
   "mcp.hook_reads_per_minute",
 ] as const;
 export const MCP_CONNECTION_NAME_CHARACTERS = 64;
+export const MCP_PROJECT_NAME_CHARACTERS = 256;
+export const MCP_PROJECT_APPROVAL_NAMES = ["pending", "approved", "declined"] as const;
 const mcpConnectionNameSchema: Schema<string> = {
   parse(input, path = "$") {
     if (typeof input !== "string")
@@ -1899,6 +2134,7 @@ const mcpConnectionsQuerySchema = object({
 const mcpConnectionsSnapshotSchema = object({
   ...envelope("snapshot", "mcp.connections.snapshot"),
   payload: object({
+    address: boundedString(2048),
     connections: array(
       object({
         id: machineString,
@@ -1914,6 +2150,15 @@ const mcpConnectionsSnapshotSchema = object({
         lastSeenAt: nullable(timestamp),
         minute: object({ reads: integer(0), hookReads: integer(0) }),
         usage: mcpConnectionUsageSchema,
+        savedMemories: integer(0),
+        projects: array(
+          object({
+            projectId: machineString,
+            name: nullable(codePointString(MCP_PROJECT_NAME_CHARACTERS)),
+            approval: enumeration(MCP_PROJECT_APPROVAL_NAMES),
+            notes: integer(0),
+          }),
+        ),
       }),
     ),
     window: object({ fromDay: mcpUsageDaySchema, toDay: mcpUsageDaySchema, days: integer(1) }),
@@ -1924,6 +2169,137 @@ const mcpConnectionsSnapshotSchema = object({
         used: nullable(integer(0)),
       }),
     ),
+    generatedAt: timestamp,
+  }),
+});
+const mcpConnectionMemoriesCursorSchema = object({
+  decidedAt: timestamp,
+  batchId: machineString,
+  position: integer(1),
+});
+const mcpConnectionMemoriesQuerySchema = object({
+  ...envelope("query", "mcp.connection.memories.read"),
+  payload: object({
+    connectionId: machineString,
+    after: nullable(mcpConnectionMemoriesCursorSchema),
+  }),
+});
+const mcpConnectionMemoriesSnapshotSchema = object({
+  ...envelope("snapshot", "mcp.connection.memories.snapshot"),
+  payload: object({
+    connectionId: machineString,
+    items: array(
+      object({
+        memoryId: machineString,
+        text: boundedString(EXTERNAL_PROPOSAL_TEXT_MAXIMUM),
+        batchId: machineString,
+        batchSize: integer(1),
+        savedAt: timestamp,
+      }),
+    ),
+    next: nullable(mcpConnectionMemoriesCursorSchema),
+    generatedAt: timestamp,
+  }),
+});
+export const WAITING_PREVIEWS = 2;
+export const WAITING_BATCH_OUTCOMES = ["saved", "declined"] as const;
+const waitingAgentFields = {
+  connectionId: machineString,
+  name: boundedString(MCP_CONNECTION_NAME_CHARACTERS),
+};
+const waitingProjectFields = {
+  connectionId: machineString,
+  connectionName: boundedString(MCP_CONNECTION_NAME_CHARACTERS),
+  projectId: machineString,
+  projectName: nullable(codePointString(MCP_PROJECT_NAME_CHARACTERS)),
+};
+const waitingQuerySchema = object({
+  ...envelope("query", "waiting.read"),
+  payload: object({}),
+});
+const waitingSnapshotSchema = object({
+  ...envelope("snapshot", "waiting.snapshot"),
+  payload: object({
+    count: integer(0),
+    agents: array(
+      object({
+        ...waitingAgentFields,
+        total: integer(1),
+        through: integer(1),
+        previews: array(boundedString(EXTERNAL_PROPOSAL_TEXT_MAXIMUM)),
+        receivedAt: timestamp,
+      }),
+    ),
+    projects: array(object({ ...waitingProjectFields, notes: integer(1), createdAt: timestamp })),
+    generatedAt: timestamp,
+  }),
+});
+const waitingAgentQuerySchema = object({
+  ...envelope("query", "waiting.agent.read"),
+  payload: object({
+    connectionId: machineString,
+    after: integer(0),
+    through: nullable(integer(1)),
+  }),
+});
+const waitingAgentSnapshotSchema = object({
+  ...envelope("snapshot", "waiting.agent.snapshot"),
+  payload: object({
+    ...waitingAgentFields,
+    total: integer(0),
+    through: integer(0),
+    items: array(
+      object({
+        proposalId: machineString,
+        text: boundedString(EXTERNAL_PROPOSAL_TEXT_MAXIMUM),
+        receivedAt: timestamp,
+      }),
+    ),
+    next: nullable(integer(1)),
+    generatedAt: timestamp,
+  }),
+});
+const waitingHandledQuerySchema = object({
+  ...envelope("query", "waiting.handled.read"),
+  payload: object({}),
+});
+const waitingBatchFields = {
+  batchId: machineString,
+  ...waitingAgentFields,
+  saved: integer(0),
+  declined: integer(0),
+  decidedAt: timestamp,
+};
+const waitingHandledSnapshotSchema = object({
+  ...envelope("snapshot", "waiting.handled.snapshot"),
+  payload: object({
+    batches: array(object(waitingBatchFields)),
+    projects: array(
+      object({
+        ...waitingProjectFields,
+        approval: enumeration(["approved", "declined"]),
+        decidedAt: timestamp,
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const waitingBatchQuerySchema = object({
+  ...envelope("query", "waiting.batch.read"),
+  payload: object({ batchId: machineString, after: integer(0) }),
+});
+const waitingBatchSnapshotSchema = object({
+  ...envelope("snapshot", "waiting.batch.snapshot"),
+  payload: object({
+    ...waitingBatchFields,
+    items: array(
+      object({
+        proposalId: machineString,
+        text: nullable(boundedString(EXTERNAL_PROPOSAL_TEXT_MAXIMUM)),
+        outcome: enumeration(WAITING_BATCH_OUTCOMES),
+      }),
+    ),
+    next: nullable(integer(1)),
     generatedAt: timestamp,
   }),
 });
@@ -2271,8 +2647,7 @@ export const MEMORY_EXTERNAL_CATEGORY_NAMES = MEMORY_CATEGORY_NAMES.filter(
   (category): category is Exclude<(typeof MEMORY_CATEGORY_NAMES)[number], "rule"> =>
     category !== "rule",
 );
-export const MEMORY_EXTERNAL_RESPOND_MAXIMUM = 500;
-export const MCP_SYNC_NOTE_TEXT_MAXIMUM = 60_000;
+export const MEMORY_EXTERNAL_RESPOND_MAXIMUM = 1000;
 export const MEMORY_TRASH_RETENTION_DAYS = 7;
 export const MEMORY_CHANGE_BATCH_KIND_NAMES = ["dream", "cascade"] as const;
 
@@ -2679,6 +3054,7 @@ const memoryOverviewSnapshotSchema = object({
         recordedAt: timestamp,
         lastUsedAt: nullable(timestamp),
         importBatchId: nullable(machineString),
+        savedBy: nullable(boundedString(MCP_CONNECTION_NAME_CHARACTERS)),
         importance: integer(0, 1000),
         profilePin: nullable(enumeration(["on", "off"])),
         stance: nullable(boundedString(16)),
@@ -2820,66 +3196,6 @@ const memoryOverviewSnapshotSchema = object({
         ),
       }),
     ),
-    externalProposals: object({
-      total: integer(0),
-      items: array(
-        object({
-          proposalId: machineString,
-          text: boundedString(2000),
-          category: enumeration(MEMORY_EXTERNAL_CATEGORY_NAMES),
-          dataClassification: enumeration(["private"]),
-          client: boundedString(64),
-          receivedAt: timestamp,
-        }),
-      ),
-      batches: array(
-        object({
-          batchId: machineString,
-          decidedAt: timestamp,
-          committed: integer(0),
-          rejected: integer(0),
-        }),
-      ),
-    }),
-    mcpSync: object({
-      entriesTotal: integer(0),
-      entries: array(
-        object({
-          entryId: machineString,
-          connectionName: codePointString(64),
-          projectName: nullable(codePointString(256)),
-          category: codePointString(32),
-          classification: enumeration(["private"]),
-          state: enumeration(["awaiting_project_approval", "awaiting_confirmation", "refused"]),
-          version: integer(1),
-          text: codePointString(MCP_SYNC_NOTE_TEXT_MAXIMUM, { allowLineBreaks: true }),
-          previousText: nullable(
-            codePointString(MCP_SYNC_NOTE_TEXT_MAXIMUM, { allowLineBreaks: true }),
-          ),
-          sourceDeleted: booleanValue,
-          lastSyncedAt: timestamp,
-        }),
-      ),
-      projects: array(
-        object({
-          connectionId: machineString,
-          projectId: machineString,
-          connectionName: codePointString(64),
-          projectName: nullable(codePointString(256)),
-          approval: enumeration(["pending", "approved", "declined"]),
-        }),
-      ),
-      attention: array(
-        object({
-          attentionId: machineString,
-          connectionName: codePointString(64),
-          projectName: nullable(codePointString(256)),
-          heldEntries: integer(0),
-          baseline: integer(0),
-          createdAt: timestamp,
-        }),
-      ),
-    }),
     generatedAt: timestamp,
   }),
 });
@@ -3110,48 +3426,38 @@ const memoryImportUndoCommandSchema = object({
   ...commandEnvelope("memory.import.undo"),
   payload: object({ batchId: machineString }),
 });
-export const EXTERNAL_PROPOSAL_TEXT_MAXIMUM = 2000;
-const memoryExternalRespondItemsSchema = array(
-  object({
-    proposalId: machineString,
-    decision: enumeration(["keep", "reject"]),
-    editedText: nullable(boundedString(EXTERNAL_PROPOSAL_TEXT_MAXIMUM)),
-  }),
-);
+const memoryExternalRespondPayloadSchema = object({
+  connectionId: machineString,
+  through: integer(1),
+  total: integer(1, MEMORY_EXTERNAL_RESPOND_MAXIMUM),
+  keep: booleanValue,
+  except: array(machineString),
+});
 const memoryExternalRespondCommandSchema = object({
   ...commandEnvelope("memory.external.respond"),
-  payload: object({
-    items: {
-      parse(input, path = "$.payload.items") {
-        const items = memoryExternalRespondItemsSchema.parse(input, path);
-        if (items.length < 1 || items.length > MEMORY_EXTERNAL_RESPOND_MAXIMUM)
-          throw new ContractValidationError(path, "must hold 1 to 500 items");
-        if (new Set(items.map(({ proposalId }) => proposalId)).size !== items.length)
-          throw new ContractValidationError(path, "must not repeat a proposal");
-        if (items.some(({ decision, editedText }) => decision === "reject" && editedText !== null))
-          throw new ContractValidationError(path, "a rejected proposal cannot carry edited text");
-        return items;
-      },
+  payload: {
+    parse(input, path = "$.payload") {
+      const payload = memoryExternalRespondPayloadSchema.parse(input, path);
+      if (new Set(payload.except).size !== payload.except.length)
+        throw new ContractValidationError(`${path}.except`, "must not repeat a proposal");
+      if (payload.except.length > 0 && !payload.keep)
+        throw new ContractValidationError(`${path}.except`, "only a kept batch can leave some out");
+      if (payload.except.length >= payload.total)
+        throw new ContractValidationError(`${path}.except`, "must leave at least one to keep");
+      return payload;
     },
-  }),
+  },
 });
 const memoryExternalUndoCommandSchema = object({
   ...commandEnvelope("memory.external.undo"),
-  payload: object({ batchId: machineString }),
+  payload: object({ batchId: machineString, askAgain: booleanValue }),
 });
 const memoryMcpSyncProjectDecideCommandSchema = object({
   ...commandEnvelope("memory.mcpSync.projectDecide"),
   payload: object({
     connectionId: machineString,
     projectId: machineString,
-    decision: enumeration(["approve", "decline"]),
-  }),
-});
-const memoryMcpSyncNoteDecideCommandSchema = object({
-  ...commandEnvelope("memory.mcpSync.noteDecide"),
-  payload: object({
-    entryId: machineString,
-    decision: enumeration(["confirm", "refuse", "restore"]),
+    approve: booleanValue,
   }),
 });
 const memoryMcpSyncAttentionResolveCommandSchema = object({
@@ -3383,6 +3689,7 @@ const approvalDisplayText = (maximum: number): Schema<string> => ({
 
 export const APPROVAL_DISPLAY_BODY_MAX_CHARACTERS = 20_001;
 export const APPROVAL_DISPLAY_TITLE_MAX_CHARACTERS = 301;
+export const APPROVAL_PAGE_URL_MAX_CHARACTERS = 500;
 export const APPROVAL_CARD_LABEL_MAX_CHARACTERS = 40;
 export const APPROVAL_CARD_TEXT_MAX_CHARACTERS = 4001;
 
@@ -3420,6 +3727,7 @@ const approvalDisplaySchema = object({
       ),
       confirm: boundedString(20),
       decline: boundedString(20),
+      newLogin: nullable(object({ name: boundedString(253), username: approvalDisplayText(320) })),
     }),
   ),
   handOver: nullable(
@@ -3432,6 +3740,14 @@ const approvalDisplaySchema = object({
           fields: array(enumeration(["username", "password"])),
         }),
       ),
+    }),
+  ),
+  purchase: nullable(approvalPurchaseSchema),
+  macChrome: nullable(
+    object({
+      state: enumeration(["connected", "away"]),
+      site: boundedString(253),
+      url: boundedString(APPROVAL_PAGE_URL_MAX_CHARACTERS),
     }),
   ),
 });
@@ -3700,6 +4016,11 @@ const schemasByType = {
   "perception.usage.snapshot": perceptionUsageSnapshotSchema,
   "perception.health.read": perceptionHealthQuerySchema,
   "perception.health.snapshot": perceptionHealthSnapshotSchema,
+  "perception.places.read": perceptionPlacesQuerySchema,
+  "perception.places.snapshot": perceptionPlacesSnapshotSchema,
+  "perception.place_days.read": perceptionPlaceDaysQuerySchema,
+  "perception.place_days.snapshot": perceptionPlaceDaysSnapshotSchema,
+  "perception.place.name": perceptionPlaceNameCommandSchema,
   "perception.settings.change": perceptionSettingsChangeCommandSchema,
   "perception.deletion.plan": perceptionDeletionPlanQuerySchema,
   "perception.deletion.read": perceptionDeletionReadQuerySchema,
@@ -3716,6 +4037,7 @@ const schemasByType = {
   "mailbox.mail.snapshot": mailboxMailSnapshotSchema,
   "mailbox.change": mailboxChangeCommandSchema,
   "mailbox.signature.change": mailboxSignatureChangeCommandSchema,
+  "mailbox.address.change": mailboxAddressChangeCommandSchema,
   "actions.read": actionsQuerySchema,
   "actions.snapshot": actionsSnapshotSchema,
   "actions.change": actionsChangeCommandSchema,
@@ -3728,7 +4050,13 @@ const schemasByType = {
   "skills.diff.snapshot": skillsDiffSnapshotSchema,
   "skills.export.read": skillsExportQuerySchema,
   "skills.export.snapshot": skillsExportSnapshotSchema,
+  "skills.trial.read": skillsTrialQuerySchema,
+  "skills.trial.snapshot": skillsTrialSnapshotSchema,
   "skills.change": skillsChangeCommandSchema,
+  "skills.import.read": skillsImportQuerySchema,
+  "skills.import.snapshot": skillsImportSnapshotSchema,
+  "skills.import": skillsImportCommandSchema,
+  "skills.package.change": skillsPackageChangeCommandSchema,
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,
   "developer.screen.read": developerScreenQuerySchema,
@@ -3745,7 +4073,9 @@ const schemasByType = {
   "data.export.status.read": dataExportStatusQuerySchema,
   "data.export.status.snapshot": dataExportStatusSnapshotSchema,
   "files.list.read": filesListQuerySchema,
+  "files.section.read": filesSectionQuerySchema,
   "files.list.snapshot": filesListSnapshotSchema,
+  "files.section.snapshot": filesSectionSnapshotSchema,
   "files.versions.read": filesVersionsQuerySchema,
   "files.versions.snapshot": filesVersionsSnapshotSchema,
   "files.diff.read": filesDiffQuerySchema,
@@ -3758,6 +4088,16 @@ const schemasByType = {
   "mcp.connections.read": mcpConnectionsQuerySchema,
   "mcp.connections.snapshot": mcpConnectionsSnapshotSchema,
   "mcp.connection.change": mcpConnectionChangeCommandSchema,
+  "mcp.connection.memories.read": mcpConnectionMemoriesQuerySchema,
+  "mcp.connection.memories.snapshot": mcpConnectionMemoriesSnapshotSchema,
+  "waiting.read": waitingQuerySchema,
+  "waiting.snapshot": waitingSnapshotSchema,
+  "waiting.agent.read": waitingAgentQuerySchema,
+  "waiting.agent.snapshot": waitingAgentSnapshotSchema,
+  "waiting.handled.read": waitingHandledQuerySchema,
+  "waiting.handled.snapshot": waitingHandledSnapshotSchema,
+  "waiting.batch.read": waitingBatchQuerySchema,
+  "waiting.batch.snapshot": waitingBatchSnapshotSchema,
   "mcp.grants.read": mcpGrantsQuerySchema,
   "mcp.grants.snapshot": mcpGrantsSnapshotSchema,
   "mcp.grant.approve": mcpGrantApproveCommandSchema,
@@ -3808,7 +4148,6 @@ const schemasByType = {
   "memory.external.respond": memoryExternalRespondCommandSchema,
   "memory.external.undo": memoryExternalUndoCommandSchema,
   "memory.mcpSync.projectDecide": memoryMcpSyncProjectDecideCommandSchema,
-  "memory.mcpSync.noteDecide": memoryMcpSyncNoteDecideCommandSchema,
   "memory.mcpSync.attentionResolve": memoryMcpSyncAttentionResolveCommandSchema,
   "memory.mutate": mutateMemoryCommandSchema,
   "grant.revoke": revokeGrantCommandSchema,

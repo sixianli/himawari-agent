@@ -8,6 +8,7 @@ import {
   MCP_CONNECTION_NAME_MAXIMUM,
   type McpConnectionChange,
   type McpConnectionStorePort,
+  type McpMemorySyncStorePort,
   type McpOAuthRegistration,
   PORT_ERROR_CODES,
   type ProductConfiguration,
@@ -23,7 +24,13 @@ import {
   MCP_DEFAULT_PUSH_POLICY,
   type ProductionMcpAuthorization,
 } from "./production-mcp-authorization.js";
-import { mcpConnectionView, mcpUsageDay } from "./production-mcp-connections.js";
+import {
+  mcpConnectionOfSubject,
+  mcpConnectionSubject,
+  mcpConnectionView,
+  mcpUsageDay,
+} from "./production-mcp-connections.js";
+import type { ProductionMcpMemoryWriter } from "./production-mcp-memory-writer.js";
 import {
   MCP_READ_BODY_LIMIT,
   MCP_READ_TOOL_NAMES,
@@ -32,6 +39,7 @@ import {
 
 export const PRODUCTION_MCP_CONNECTION_OPERATIONS = Object.freeze([
   "mcp.connections.read",
+  "mcp.connection.memories.read",
   "mcp.connection.change",
   "mcp.grants.read",
   "mcp.grant.approve",
@@ -44,10 +52,17 @@ export const MCP_TOOL_KINDS = Object.freeze({
   ruleProposals: [],
 });
 
+const SAVED_PAGE = 100;
+
 export interface ProductionMcpConnectionsControlOptions {
   readonly configuration: Pick<ProductConfiguration, "ownerId" | "agentId">;
   readonly store: McpConnectionStorePort;
-  readonly authorization: Pick<ProductionMcpAuthorization, "pendingGrants" | "approve" | "deny">;
+  readonly proposals?: Pick<ProductionMcpMemoryWriter, "savedCounts" | "savedPage">;
+  readonly projects?: Pick<McpMemorySyncStorePort, "overview">;
+  readonly authorization: Pick<
+    ProductionMcpAuthorization,
+    "resource" | "pendingGrants" | "approve" | "deny"
+  >;
   readonly minute: (connectionId: string) => {
     readonly reads: number;
     readonly hookReads: number;
@@ -111,6 +126,37 @@ export class ProductionMcpConnectionsControl {
         },
       };
     }
+    if (query.type === "mcp.connection.memories.read") {
+      this.#scope(context?.authentication, query.scope);
+      const { connectionId, after } = query.payload;
+      const items =
+        (await this.#options.proposals?.savedPage({
+          subjectRef: mcpConnectionSubject(connectionId),
+          after,
+          limit: SAVED_PAGE,
+        })) ?? [];
+      const last = items.length === SAVED_PAGE ? items.at(-1) : undefined;
+      return {
+        ...query,
+        kind: "snapshot",
+        type: "mcp.connection.memories.snapshot",
+        actor: { actorType: "system", actorId: "agent-service" },
+        payload: {
+          connectionId,
+          items: items.map(({ memoryId, text, batchId, batchSize, decidedAt }) => ({
+            memoryId,
+            text,
+            batchId,
+            batchSize,
+            savedAt: decidedAt,
+          })),
+          next: last
+            ? { decidedAt: last.decidedAt, batchId: last.batchId, position: last.position }
+            : null,
+          generatedAt: this.#options.clock.now(),
+        },
+      };
+    }
     if (query.type !== "mcp.connections.read")
       throw new Error("MCP_CONNECTIONS_OPERATION_NOT_INSTALLED");
     const scope = this.#scope(context?.authentication, query.scope);
@@ -128,6 +174,12 @@ export class ProductionMcpConnectionsControl {
       MCP_TOOL_KINDS,
       window,
     );
+    const saved = new Map(
+      ((await this.#options.proposals?.savedCounts()) ?? []).map(
+        (entry) => [mcpConnectionOfSubject(entry.subjectRef), entry.saved] as const,
+      ),
+    );
+    const projects = (await this.#options.projects?.overview(scope))?.projects ?? [];
     const minutes = connections.map(({ id }) => this.#options.minute(id));
     return {
       ...query,
@@ -135,6 +187,7 @@ export class ProductionMcpConnectionsControl {
       type: "mcp.connections.snapshot",
       actor: { actorType: "system", actorId: "agent-service" },
       payload: {
+        address: this.#options.authorization.resource,
         connections: connections.map((connection, index) => {
           const { connectionId: _connectionId, ...counts } = usage[index] as (typeof usage)[number];
           const view = mcpConnectionView(connection);
@@ -152,6 +205,15 @@ export class ProductionMcpConnectionsControl {
             lastSeenAt: view.lastSeenAt,
             minute: minutes[index] ?? { reads: 0, hookReads: 0 },
             usage: { ...counts, readsByTool: counts.readsByTool.map((entry) => ({ ...entry })) },
+            savedMemories: saved.get(view.id) ?? 0,
+            projects: projects
+              .filter(({ connectionId }) => connectionId === view.id)
+              .map(({ projectId, projectName, approval, notes }) => ({
+                projectId,
+                name: projectName,
+                approval,
+                notes,
+              })),
           };
         }),
         window,

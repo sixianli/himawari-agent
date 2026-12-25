@@ -1,6 +1,9 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
-import { Sight } from "../../packages/runtime-sandbox/computer-image/browser-sight.mjs";
+import {
+  REFUSED_LATELY,
+  Sight,
+} from "../../packages/runtime-sandbox/computer-image/browser-sight.mjs";
 
 const SITE = "https://closed.example/";
 const FRAME = "main-frame";
@@ -21,16 +24,19 @@ function newChannel() {
   return channel;
 }
 
-async function openedOnce({ status, waits = false }) {
-  const channel = newChannel();
-  const page = pageHeardOn(channel);
-  const sight = new Sight({
+const newSight = (page) =>
+  new Sight({
     currentPage: () => page,
     driver: () => "himawari",
     shape: () => "phone",
     changed: () => undefined,
     drawable: () => undefined,
   });
+
+async function openedOnce({ status, waits = false }) {
+  const channel = newChannel();
+  const page = pageHeardOn(channel);
+  const sight = newSight(page);
   sight.follow(page);
   await sight.listens(page);
   if (waits) sight.holdHimawari(true);
@@ -49,13 +55,15 @@ async function openedOnce({ status, waits = false }) {
       response: { status, headers: {} },
     });
   sight.giveUp("failed", "hung_up");
-  return sight.report();
+  return sight;
 }
+
+const saidOf = async (site) => (await openedOnce(site)).report();
 
 describe("[I-261220-qou7] what is said about a site that sends no page", () => {
   it("says the site refuses when its answer was a refusal", async () => {
     for (const status of [403, 429, 451])
-      expect(await openedOnce({ status })).toMatchObject({
+      expect(await saidOf({ status })).toMatchObject({
         phase: "refused",
         status,
         site: "closed.example",
@@ -64,18 +72,35 @@ describe("[I-261220-qou7] what is said about a site that sends no page", () => {
 
   it("[reverse] does not call it a refusal when the site answered otherwise or not at all", async () => {
     for (const status of [500, undefined])
-      expect(await openedOnce({ status })).toMatchObject({ phase: "failed", why: "hung_up" });
+      expect(await saidOf({ status })).toMatchObject({ phase: "failed", why: "hung_up" });
   });
 });
 
 describe("[ADR-0392] whose hands the page is in", () => {
   it("says so while Himawari waits for the owner, and which shape the page has", async () => {
-    expect(await openedOnce({ waits: true })).toMatchObject({
+    expect(await saidOf({ waits: true })).toMatchObject({
       driver: "himawari",
       shape: "phone",
       himawariWaits: true,
     });
-    expect(await openedOnce({})).not.toHaveProperty("himawariWaits");
+    expect(await saidOf({})).not.toHaveProperty("himawariWaits");
+  });
+});
+
+describe("[ADR-0392] the address the owner can open on their own phone", () => {
+  it("is the whole address that was asked for when the site refuses, and is not in what is told to the model", async () => {
+    const sight = await openedOnce({ status: 403 });
+    expect(sight.address).toBe(SITE);
+    expect(sight.report()).not.toHaveProperty("url");
+  });
+
+  it("shows no picture of the page before when a site is spared because it refused lately", () => {
+    const sight = newSight(pageHeardOn(newChannel()));
+    sight.open({ url: SITE, slowAfterMs: 8_000, settleMs: 0 });
+    sight.giveUp("refused", REFUSED_LATELY);
+    expect(sight.report()).toMatchObject({ phase: "refused", why: REFUSED_LATELY });
+    expect(sight.picture).toBe(false);
+    expect(sight.address).toBe(SITE);
   });
 });
 
@@ -161,8 +186,10 @@ describe("[I-261224-1qh9] a last picture of the page before that comes after the
     const sight = await newPageShown({});
     const loadedAt = Date.now();
     expect(sight.drew({ drawnAt: loadedAt + 5, asked: false })).toBe(false);
-    expect(sight.drew({ drawnAt: loadedAt - 100, asked: true })).toBe(false);
-    expect(sight.drew({ drawnAt: loadedAt + 20, asked: true })).toBe(true);
-    expect(sight.drew({ drawnAt: loadedAt + 40, asked: false })).toBe(true);
+    const answeredAt = loadedAt + 80;
+    expect(sight.drew({ drawnAt: loadedAt - 100, asked: true, answeredAt })).toBe(false);
+    expect(sight.drew({ drawnAt: loadedAt + 20, asked: true, answeredAt })).toBe(true);
+    expect(sight.drew({ drawnAt: loadedAt + 43, asked: false })).toBe(false);
+    expect(sight.drew({ drawnAt: answeredAt + 1, asked: false })).toBe(true);
   });
 });

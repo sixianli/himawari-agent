@@ -40,7 +40,6 @@ struct EndToEndBackend: Sendable {
         let bookingParty: String
         let bookingDay: String
         let bookingQuestion: String
-        let ownerHandOverRequest: String
         let signedInHost: String
         let appSignInRequest: String
         let signedInFromApp: String
@@ -54,9 +53,24 @@ struct EndToEndBackend: Sendable {
         let notBooked: String
         let submitBooking: String
         let keepBooking: String
+        let payRequest: String
+        let payConfirm: String
+        let payDecline: String
+        let paid: String
+        let notPaid: String
+        let paidEntry: String
+        let shopName: String
+        let shopTotal: String
         let fillRequest: String
         let filled: String
         let notFilled: String
+        let refusingRequest: String
+        let refusingSite: String
+        let macAway: String
+        let macWaits: String
+        let macBack: String
+        let macNotUsed: String
+        let seatsFound: String
     }
 
     struct Login: Decodable, Sendable {
@@ -129,6 +143,12 @@ struct EndToEndBackend: Sendable {
         return listed.approvals
     }
 
+    func orders() async throws -> [String] {
+        struct Placed: Decodable { let orders: [String] }
+        let placed: Placed = try await call("GET", "orders")
+        return placed.orders
+    }
+
     func startBackgroundRound(saying text: String) async throws {
         struct Started: Decodable { let started: Bool }
         let _: Started = try await call("POST", "background", query: [URLQueryItem(name: "text", value: text)])
@@ -163,6 +183,16 @@ struct EndToEndBackend: Sendable {
         let _: State = try await call("POST", "online")
     }
 
+    func connectMac() async throws {
+        struct State: Decodable { let connected: Bool }
+        let _: State = try await call("POST", "mac-chrome/connect", timeout: 60)
+    }
+
+    func disconnectMac() async throws {
+        struct State: Decodable { let connected: Bool }
+        let _: State = try await call("POST", "mac-chrome/disconnect", timeout: 60)
+    }
+
     func firstCharacterArrival(of text: String) async throws -> Date {
         struct Arrival: Decodable { let at: Double }
         let arrival: Arrival = try await call(
@@ -172,12 +202,12 @@ struct EndToEndBackend: Sendable {
         return Date(timeIntervalSince1970: arrival.at / 1000)
     }
 
-    private func call<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = []) async throws -> T {
+    private func call<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], timeout: TimeInterval = 20) async throws -> T {
         var components = URLComponents(url: control.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { components.queryItems = query }
         var request = URLRequest(url: components.url!)
         request.httpMethod = method
-        request.timeoutInterval = 20
+        request.timeoutInterval = timeout
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
             throw URLError(.badServerResponse)
@@ -210,7 +240,7 @@ enum AppStrings {
 
     private static let manageTable: [String: String] = {
         let module = appleRoot.appendingPathComponent("Sources/HimawariManage")
-        guard let pattern = try? NSRegularExpression(pattern: #"static var ([A-Za-z]+): String \{\s*text\("([^"\\]+)""#),
+        guard let pattern = try? NSRegularExpression(pattern: #"static var ([A-Za-z]+): String \{\s*text\(\s*"([^"\\]+)""#),
               let enumerator = FileManager.default.enumerator(at: module, includingPropertiesForKeys: nil)
         else { return [:] }
         let files = enumerator.compactMap { $0 as? URL }
@@ -325,7 +355,7 @@ extension XCUIApplication {
     }
 
     var himawariPageList: XCUIElement {
-        collectionViews.containing(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("personalizationTitle"))).firstMatch
+        collectionViews.containing(NSPredicate(format: "label BEGINSWITH %@", AppStrings.manage("settingsTitle"))).firstMatch
     }
 
     func shows(_ element: XCUIElement) -> Bool {

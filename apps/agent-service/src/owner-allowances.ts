@@ -124,6 +124,14 @@ function allowanceId(scopeKey: string, threadId: string | null): string {
   return `${ID_PREFIX}${digest([scopeKey, threadId]).slice(0, 48)}`;
 }
 
+function ownerUsesOwnSignIn(intent: GovernedActionIntent): boolean {
+  const facts = factCodes(intent);
+  return (
+    facts.includes(POLICY_FACT_CODES.signedInSite) &&
+    facts.includes(POLICY_FACT_CODES.runSourceUserMessage)
+  );
+}
+
 export function allowanceNotOffered(intent: GovernedActionIntent): string | null {
   if (intent.estimatedCostMicros > 0 || intent.actionKind === "PURCHASE_OR_FUNDS")
     return "ALLOWANCE_SPENDING_ONCE_ONLY";
@@ -265,7 +273,10 @@ export class OwnerAllowances {
         PORT_ERROR_CODES.INVALID_OPERATION,
         "ALLOWANCE_TASK_UNAVAILABLE",
       );
-    const calls = allowedCalls(intent, approval.display?.displayTitle ?? null);
+    const calls = allowedCalls(
+      intent,
+      approval.display?.macChrome?.standingTitle ?? approval.display?.displayTitle ?? null,
+    );
     const ids: string[] = [];
     for (const call of calls)
       ids.push(await this.#allow(approval, intent, call, input.allowFor, threadId, days));
@@ -433,7 +444,11 @@ export class OwnerAllowances {
     const { scopeKey } = call;
     const external = factCodes(intent).includes(POLICY_FACT_CODES.contextExternalContent);
     const now = this.#clock.now();
-    const threads = [...(intent.threadId ? [intent.threadId] : []), ...(external ? [] : [null])];
+    const onlyForGood = external && ownerUsesOwnSignIn(intent);
+    const threads = [
+      ...(intent.threadId ? [intent.threadId] : []),
+      ...(external && !onlyForGood ? [] : [null]),
+    ];
     const listed = new Set(await this.#listedKeys());
     for (const threadId of threads) {
       const key = `${KEY_PREFIX}${allowanceId(scopeKey, threadId)}`;
@@ -442,6 +457,7 @@ export class OwnerAllowances {
       const value = record?.value as Partial<AllowanceValue> | undefined;
       if (!record || !value || value.enabled !== true || value.scopeKey !== scopeKey) continue;
       if ((value.allowFor === "this_task") !== (threadId !== null)) continue;
+      if (onlyForGood && threadId === null && value.allowFor !== "always") continue;
       if (typeof value.expiresAt === "string" && value.expiresAt <= now) continue;
       return { key, revision: record.revision };
     }

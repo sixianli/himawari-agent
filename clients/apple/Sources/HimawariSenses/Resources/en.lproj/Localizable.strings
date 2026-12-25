@@ -1,6 +1,3 @@
-"senses.title" = "Let Himawari Sense";
-"senses.thisDevice" = "This iPhone";
-"senses.handedOver" = "Things you hand over";
 "senses.close" = "Close";
 
 "item.location.name" = "Location";
@@ -66,23 +63,15 @@
 
 "denied.body" = "Turn this on in iPhone Settings.";
 "denied.openSettings" = "Open Settings";
-"denied.skip" = "Never Mind";
 
 "detail.today" = "%d recorded today";
 "detail.todayList" = "Recorded today";
 "detail.keepSection" = "Keeping";
-"detail.track" = "Routes";
 "detail.days" = "%d days";
-"detail.route" = "Routes";
-"detail.routeDays" = "Kept %d days";
-"detail.places" = "Places you have been";
-"detail.placesKept" = "Kept until you delete them";
 "detail.stopTitle" = "Turn off “%@”?";
 "detail.stopBody" = "Changes on your iPhone will no longer sync. You can keep what is already on the server or delete it too; the originals on your iPhone stay as they are.";
 "detail.stopKeep" = "Stop syncing, keep what is saved";
 "detail.stopDelete" = "Stop syncing and delete it from the server";
-"detail.always" = "Always Allow";
-"detail.alwaysDetail" = "Records even when the app isn't open; iOS will ask you again";
 "detail.kept" = "Records";
 "detail.loadFailed" = "Can't reach your server right now. Today's records will show once it's back";
 "detail.deleteAll" = "Delete All %@ Records";
@@ -91,7 +80,6 @@
 "detail.delete" = "Delete";
 "detail.cancel" = "Cancel";
 "detail.deleted" = "Deleted %d";
-"detail.turnOffReason" = "Turn off %@";
 "detail.retentionReason" = "Change how long routes are kept";
 "detail.failed" = "Couldn't change it. Try again in a moment";
 
@@ -105,19 +93,11 @@
 "row.clipboard" = "Copied: %@";
 
 "record.time" = "Time";
-"record.place" = "Place";
-"record.coordinate" = "Location";
-"record.accuracy" = "Within about %@ m";
-"record.value" = "Value";
 "record.text" = "Text";
 
 "detail.ok" = "OK";
 "detail.nothingYet" = "Nothing recorded yet today";
-"detail.alwaysOn" = "Recording even when the app is closed";
 "detail.save" = "Save";
-"detail.daysUnit" = "days";
-"detail.defaultDays" = "Default is %d days.";
-"detail.range" = "Enter %d to %d.";
 "record.what" = "What happened";
 
 "demo.office" = "the office";
@@ -135,6 +115,7 @@
 "delete.confirmEpisode" = "Delete the episode “%@”?";
 "delete.confirmThisEpisode" = "Delete this episode?";
 "delete.confirmDay" = "Delete every perception record from %@?";
+"delete.confirmRecord" = "Delete the record “%@”?";
 "delete.reasonRecord" = "Delete one perception record";
 "delete.wholeEpisode" = "Delete the whole episode";
 "delete.episode" = "Episode";
@@ -165,7 +146,6 @@
 "detail.notOn.unsupported" = "Not turned on: your Himawari server doesn't support %@ yet. Update the server and try again.";
 "detail.notOn.off" = "Not turned on: the server didn't enable %@. Try again in a moment.";
 "detail.notOn.notAsked" = "Not turned on: iPhone didn't show the permission prompt for %@. Open iPhone Settings, find Himawari and allow it there.";
-"detail.alwaysSettings" = "Change Location to “Always” in Settings";
 
 "health.readAt" = "Read from this iPhone at %@";
 "health.readLocked" = "The iPhone is locked, so Health can’t be read";
@@ -176,6 +156,7 @@
 "health.nothingToday" = "Read nothing for today";
 "health.nothingRead" = "Nothing read";
 "health.before" = "Earlier";
+"health.older" = "Older days";
 "health.wokeAt" = "Woke at %@";
 "health.lineSleep" = "Slept %@";
 "health.hours" = "hours";
@@ -198,3 +179,44 @@
 "health.usedQuote" = "“%@”";
 "health.usedNone" = "Not used yet";
 "health.usedNoWords" = "This round left no conversation";
+"places.today" = "Places today: %d";
+"places.thatDay" = "Places: %d";
+"places.count" = "Places: %d";
+"places.past" = "Earlier Days";
+"places.nothingToday" = "Nowhere recorded yet today";
+"places.nothingThatDay" = "Nothing recorded that day";
+"places.nothingPast" = "Nothing recorded before today";
+"places.serverTooOld" = "Once you update your Himawari server, the places you have been appear here";
+"places.background" = "Record When Closed";
+"places.always" = "Always";
+"places.notAlways" = "Not Allowed";
+"places.alwaysNote" = "Change “Always” in iPhone Settings.";
+"places.keepRoute" = "Keep Routes";
+"places.unknownTime" = "—";
+"places.earlier" = "Earlier";
+"places.since" = "Arrived %@";
+"places.stayed" = "Stayed %@";
+"places.departureMissing" = "Departure not recorded";
+"places.arrivalMissing" = "Arrival not recorded, left at %@";
+"places.join" = ", ";
+"places.arrived" = "Arrived";
+"places.departed" = "Left";
+"places.notRecorded" = "Not recorded";
+"places.inZone" = "%1$@ (%2$@)";
+"places.address" = "Address";
+"places.addressUnknown" = "Not found";
+"places.rename" = "Rename";
+"places.namePrompt" = "For example, Office";
+"places.nameNote" = "Used every time you are here, and by Himawari too. Leave it empty to use the name on the map.";
+"places.openMaps" = "Open in Maps";
+"places.deleteOne" = "Delete This Visit";
+"places.deleteOneTitle" = "Delete this visit?";
+"places.deleteOneBody" = "This visit will be deleted, along with what Himawari remembered only from it. Anything already read into a conversation stays in that conversation.";
+"places.mapLabel" = "Map: %@";
+"demo.address" = "1-1 Sample Street
+Example Ward";
+"demo.station" = "Osaka Station";
+"demo.airport" = "Kansai Airport";
+"demo.landing" = "Taoyuan Airport";
+"demo.tower" = "Taipei 101";
+"demo.castle" = "Osaka Castle";

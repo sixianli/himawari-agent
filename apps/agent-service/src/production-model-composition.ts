@@ -43,6 +43,7 @@ import {
   type PiModelTransportOptions,
   ProtectedPiModelPayloadBoundary,
 } from "@himawari-agent/runtime-pi";
+import { FILE_LABEL_OUTPUT_TOKENS_PER_FILE } from "./production-file-labels.js";
 
 type OwnerId = PayloadProtectionRequest["ownerId"];
 type AgentId = PayloadProtectionRequest["agentId"];
@@ -122,6 +123,12 @@ export interface ProductionModelComposition {
     admission: TrustedModelAdmissionGate,
     again?: boolean,
   ): Promise<string>;
+  generateFileLabels?(
+    request: AuxiliaryTextRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+    files: number,
+  ): Promise<string>;
   generateText?(
     request: AuxiliaryTextRequest,
     prompt: string,
@@ -150,6 +157,7 @@ export interface ProductionModelComposition {
 
 export const MODEL_CHECK_PROMPT = "ping";
 export const MODEL_CHECK_TIMEOUT_MS = 20_000;
+export const MODEL_CHECK_OUTPUT_TOKENS = 16;
 
 export interface AuxiliaryTextOptions {
   readonly purpose: ModelUsagePurpose;
@@ -159,6 +167,7 @@ export interface AuxiliaryTextOptions {
   readonly requestTimeoutMs: number;
   readonly errorPrefix: string;
   readonly disableThinking?: boolean;
+  readonly omitThinking?: boolean;
   readonly retryToolCall?: boolean;
 }
 
@@ -381,9 +390,11 @@ export function createProductionModelComposition(
       | "reasoningOutputTokens"
       | "requestTimeoutMs"
       | "disableThinking"
+      | "omitThinking"
     >,
     admission: TrustedModelAdmissionResolver,
     threadId: RuntimeRequest["threadId"] = null,
+    onResponse = options.onModelResponse,
   ): TrustedModelProviderAdapter =>
     new TrustedModelProviderAdapter({
       ownerId: options.ownerId,
@@ -408,12 +419,13 @@ export function createProductionModelComposition(
           descriptor.reasoning ? text.reasoningOutputTokens : text.maxOutputTokens,
         ),
         ...(text.disableThinking === true ? { disableThinking: true } : {}),
+        ...(text.omitThinking === true ? { omitThinking: true } : {}),
         requestTimeoutMs: Math.min(
           options.requestTimeoutMs ?? text.requestTimeoutMs,
           text.requestTimeoutMs,
         ),
         ...(options.fetch ? { fetch: options.fetch } : {}),
-        ...(options.onModelResponse === undefined ? {} : { onResponse: options.onModelResponse }),
+        ...(onResponse === undefined ? {} : { onResponse }),
       }),
       clock: options.clock,
       admission,
@@ -499,15 +511,17 @@ export function createProductionModelComposition(
       descriptor,
       {
         purpose: "other",
-        maxOutputTokens: 1,
-        reasoningOutputTokens: 1,
+        maxOutputTokens: MODEL_CHECK_OUTPUT_TOKENS,
+        reasoningOutputTokens: MODEL_CHECK_OUTPUT_TOKENS,
         requestTimeoutMs: MODEL_CHECK_TIMEOUT_MS,
-        disableThinking: true,
+        omitThinking: true,
       },
       () => ({
         context: { ownerId: options.ownerId, agentId: options.agentId, runId },
         begin: async () => ({ disposition: "fresh" as const, permit: UNMETERED_PERMIT }),
       }),
+      null,
+      (response) => options.onModelResponse?.({ ...response, smallestRequest: true }),
     );
     const inputRef = await payloadBoundary.writeText({
       invocationId,
@@ -688,6 +702,21 @@ export function createProductionModelComposition(
         reasoningOutputTokens: 1024,
         requestTimeoutMs: 20000,
         errorPrefix: "THREAD_TITLE",
+      }),
+    generateFileLabels: (
+      request: AuxiliaryTextRequest,
+      prompt: string,
+      gate: TrustedModelAdmissionGate,
+      files: number,
+    ) =>
+      generateText(request, prompt, gate, {
+        purpose: "thread-title",
+        invocationId: `file-labels:${request.runId}`,
+        maxOutputTokens: 128 + files * FILE_LABEL_OUTPUT_TOKENS_PER_FILE,
+        disableThinking: true,
+        reasoningOutputTokens: 1024,
+        requestTimeoutMs: 60000,
+        errorPrefix: "FILE_LABELS",
       }),
     generateText,
     proactiveModel,

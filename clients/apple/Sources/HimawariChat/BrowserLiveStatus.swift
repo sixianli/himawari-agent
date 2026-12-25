@@ -5,15 +5,22 @@ import SwiftUI
 struct BrowserLiveStatus: Equatable {
     let host: String?
     let state: String?
+    let inLittleRoom: InLittleRoom
 
-    init(host: String? = nil, state: String?) {
+    struct InLittleRoom: Equatable {
+        let site: String?
+        let state: String?
+    }
+
+    init(host: String? = nil, state: String?, inLittleRoom: InLittleRoom? = nil) {
         self.host = host
         self.state = state
+        self.inLittleRoom = inLittleRoom ?? InLittleRoom(site: host, state: state)
     }
 
     init(sight: BrowserSight.Phase?, words: BrowserSightWords?, driving: Bool, standing: BrowserLiveStanding, host: String?) {
         if let words, !(driving && sight == .needsYou) {
-            self.init(state: words.short)
+            self.init(state: words.short, inLittleRoom: InLittleRoom(site: words.site, state: words.outcome))
         } else {
             let who = driving ? L.text("browser.live.driving") : Self.who(standing)
             self.init(host: host, state: who ?? (host == nil ? L.text("browser.sight.thePage") : nil))
@@ -44,25 +51,36 @@ struct BrowserLiveStatus: Equatable {
 
 struct BrowserLiveStatusLine: View {
     let status: BrowserLiveStatus
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric private var siteRoom = DesignTokens.Chat.liveHostRoom
+
+    private static let linesOfLargeText = 2
+    private static let smallestShareOfLargeText: CGFloat = 0.5
 
     var body: some View {
+        let little = status.inLittleRoom
         ViewThatFits(in: .horizontal) {
             Text(status.whole)
-            if let host = status.host {
+                .lineLimit(1)
+            if let site = little.site {
                 HStack(spacing: 0) {
-                    Text(host)
+                    Text(site)
                         .truncationMode(.head)
-                        .frame(minWidth: DesignTokens.Chat.liveHostRoom, idealWidth: DesignTokens.Chat.liveHostRoom, maxWidth: .infinity, alignment: .leading)
-                    if let state = status.state {
+                        .frame(minWidth: siteRoom, idealWidth: siteRoom, maxWidth: .infinity, alignment: .leading)
+                    if let state = little.state {
                         Text(" · \(state)")
                             .fixedSize()
                     }
                 }
+                .lineLimit(1)
             }
-            Text(status.state ?? status.whole)
+            Text(little.state ?? status.whole)
+                .lineLimit(1)
+            Text(little.state ?? status.whole)
                 .truncationMode(.middle)
+                .lineLimit(typeSize.isAccessibilitySize ? Self.linesOfLargeText : 1)
+                .minimumScaleFactor(typeSize.isAccessibilitySize ? Self.smallestShareOfLargeText : 1)
         }
-        .lineLimit(1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(status.spokenName))
         .accessibilityValue(Text(status.spokenValue))

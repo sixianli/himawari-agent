@@ -17,6 +17,7 @@ import type {
 } from "@himawari-agent/application";
 import {
   AgentThreadGatewayService,
+  type AppFieldTitles,
   ApplicationPortError,
   type ApprovalRequest,
   approvalBodyPreview,
@@ -67,14 +68,15 @@ import {
   type SqliteProductStateRepository,
 } from "@himawari-agent/persistence-sqlite";
 import {
-  type ActionHoldHub,
   APP_CONNECTIONS_CALLBACK_PATH,
   APP_CONNECTIONS_CLIENT_METADATA_PATH,
+  type AppConnectionProfiles,
   assertProductionSecretSource,
   assertUnixSocketPathLength,
   BrowserTextPayloadReader,
   BrowserThreadFiles,
   buildHttpGatewayServer,
+  connectionMark,
   type DeviceActionHub,
   type DeviceConnectionsPort,
   type DeviceGatewayAuditFailure,
@@ -85,6 +87,7 @@ import {
   DeviceSignInService,
   EnvelopePayloadProtector,
   FileSetupCodeSource,
+  GMAIL_WEB_MANIFEST,
   type HostProviderSecretSource,
   type HostSecretMaterialSource,
   type HttpGatewayClosedConnections,
@@ -99,11 +102,13 @@ import {
   type ProductionAppConnections,
   prepareUnixSocketPath,
   RuntimeHealthModel,
+  readWebManifestIcons,
   removeUnixSocketFile,
   ScopedThreadSearchTokenizer,
   sealUnixSocket,
   ThreadSearchBackgroundIndexer,
   ThreadSearchProjector,
+  type ThreadSignalHub,
   type UnixSocketIdentity,
   type UtterancePrefetchPort,
 } from "@himawari-agent/platform-node";
@@ -132,7 +137,11 @@ import {
   PRODUCTION_APPROVAL_OPERATIONS,
   PRODUCTION_CAPABILITY_OPERATIONS,
 } from "./production-approval-gateway.js";
-import { leftHandOvers, ProductionBrowserHandOvers } from "./production-browser-hand-overs.js";
+import {
+  handedBackTo,
+  leftHandOvers,
+  ProductionBrowserHandOvers,
+} from "./production-browser-hand-overs.js";
 import {
   deviceBrowser,
   deviceBrowserLive,
@@ -180,11 +189,13 @@ import {
 import { type InboxRunRegistry, ProductionInboxDelivery } from "./production-inbox-delivery.js";
 import type { InboxDelivery } from "./production-inbox-worker.js";
 import { registerIncomingMailRoute } from "./production-incoming-mail-route.js";
+import { lettersInChatReader } from "./production-letters-in-chat.js";
 import {
   PRODUCTION_LOGIN_DEVICE_OPERATIONS,
   ProductionLoginDevicesControl,
 } from "./production-login-devices-control.js";
 import type { MacChromeBridge, MacChromeIdentity } from "./production-mac-chrome.js";
+import { type MacChromeCards, macBackTo } from "./production-mac-chrome-cards.js";
 import {
   PRODUCTION_MAILBOX_OPERATIONS,
   ProductionMailboxControl,
@@ -192,6 +203,7 @@ import {
 import { ProductionMainThread } from "./production-main-thread.js";
 import type { ProductionMcpAuthorization } from "./production-mcp-authorization.js";
 import { registerMcpAuthorizationRoutes } from "./production-mcp-authorization-routes.js";
+import { mcpAgentNames } from "./production-mcp-connections.js";
 import {
   PRODUCTION_MCP_CONNECTION_OPERATIONS,
   ProductionMcpConnectionsControl,
@@ -246,6 +258,7 @@ import {
   PRODUCTION_QUIET_HOURS_OPERATIONS,
   ProductionQuietHoursControl,
 } from "./production-quiet-hours-control.js";
+import type { ProductionRealJobs } from "./production-real-jobs.js";
 import type { ProductionReminderInbox } from "./production-reminder-inbox.js";
 import type { ProductionReviews } from "./production-reviews.js";
 import { ProductionRoundRetry } from "./production-round-retry.js";
@@ -270,10 +283,12 @@ import {
   type OwnerSettingsGatewayPort,
   ProductionOwnerSettingsGateway,
 } from "./production-settings-gateway.js";
+import type { SkillTrialServices } from "./production-skill-composition.js";
 import {
   PRODUCTION_SKILL_OPERATIONS,
   type ProductionSkillControl,
 } from "./production-skill-control.js";
+import { skillTrialAnswered } from "./production-skill-trial-reports.js";
 import { createProductionSpeech } from "./production-speech.js";
 import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
@@ -292,8 +307,10 @@ import {
   ProductionTimerControl,
   type TimerReminders,
 } from "./production-timer-control.js";
+import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import type { ProductionTrials } from "./production-trials.js";
 import type { ProductionUntoldResults } from "./production-untold-results.js";
+import { PRODUCTION_WAITING_OPERATIONS, ProductionWaitingControl } from "./production-waiting.js";
 import { cancellingWithCards } from "./production-waiting-cards.js";
 import { WebPushPresence } from "./production-web-push.js";
 import {
@@ -364,6 +381,7 @@ export interface ProductionHttpCompositionOptions {
     ExecutionLiveFeed,
     "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
   >;
+  readonly appFieldTitles?: AppFieldTitles;
   readonly cancelRun?: (
     input: Pick<CancelCoordinatedRunInput, "runId" | "command">,
   ) => Promise<void>;
@@ -382,8 +400,9 @@ export interface ProductionHttpCompositionOptions {
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
   readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
   readonly skillNotices?: ThreadSkillNoticesPort;
-  readonly actionHolds?: ActionHoldHub;
+  readonly threadSignals?: ThreadSignalHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
+  readonly macChromeCards?: Pick<MacChromeCards, "registerSource" | "attach" | "answered">;
   readonly vault?: VaultService;
   readonly browserTools?: Pick<
     ProductionBrowserTools,
@@ -393,7 +412,9 @@ export interface ProductionHttpCompositionOptions {
     | "clearKeptSite"
     | "clearAllKeptSites"
     | "signInFromApp"
-    | "ownerOnMac"
+    | "onMac"
+    | "handedBack"
+    | "macBack"
     | "noticeTrouble"
     | "openingAgain"
     | "ownerDeclined"
@@ -449,6 +470,7 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly proactive?: ProductionProactive;
   readonly appConnections?: ProductionAppConnections;
+  readonly appProfiles?: AppConnectionProfiles;
   readonly chatApps?: {
     readonly adapters: readonly ChatAppAdapter[];
     readonly transcribe: ProductionChatAppsOptions["attachments"]["transcribe"];
@@ -470,7 +492,10 @@ export interface ProductionHttpCompositionOptions {
       readonly reminders?: ProductionReminderInbox;
       readonly reviews?: ProductionReviews;
       readonly owed?: ProductionOwed;
+      readonly recovery?: ProductionToolRecovery;
       readonly trials?: Pick<ProductionTrials, "registerSource" | "attach" | "wake">;
+      readonly skillTrials?: Pick<SkillTrialServices, "trials" | "reports">;
+      readonly realJobs?: Pick<ProductionRealJobs, "wake">;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<
@@ -505,7 +530,7 @@ export interface ProductionHttpComposition {
   readonly payloadProtector: PayloadProtectorPort;
   readonly payloadAdmission: HttpGatewayPayloadAdmissionPort;
   readonly health: RuntimeHealthModel;
-  readonly home: Pick<ProductionHomeControl, "awaitingCount">;
+  readonly waiting: Pick<ProductionWaitingControl, "count">;
   readonly perception: Pick<PerceptionService, "reserveModelCost" | "prune">;
   readonly ownerSettings: OwnerSettingsGatewayPort;
   listen(): Promise<string>;
@@ -759,10 +784,21 @@ function authorityForConfiguration(
 function deviceConnections(
   proactive: ProductionProactive | undefined,
   apps: ProductionAppConnections | undefined,
+  profiles: AppConnectionProfiles | undefined,
 ): DeviceConnectionsPort {
+  const gmail = async (source: ProductionProactive) => {
+    const [connection, known] = await Promise.all([source.connection(), profiles?.known()]);
+    const profile = known?.get(GMAIL_SOURCE.name);
+    if (connection.status === "connected")
+      profiles?.refresh(GMAIL_SOURCE.name, profile, async (fetchIcon) => ({
+        icons: await readWebManifestIcons(new URL(GMAIL_WEB_MANIFEST), fetchIcon),
+        canChange: null,
+      }));
+    return { ...connection, mark: connectionMark(profile) };
+  };
   return {
     list: async () => [
-      ...(proactive ? [await proactive.connection()] : []),
+      ...(proactive ? [await gmail(proactive)] : []),
       ...(apps ? await apps.list() : []),
     ],
     begin: async ({ connection, ...input }) =>
@@ -879,6 +915,7 @@ function routeOptions(
         ...PRODUCTION_CAPABILITY_OPERATIONS,
         ...PRODUCTION_DEVICE_OPERATIONS,
         ...PRODUCTION_HOME_OPERATIONS,
+        ...PRODUCTION_WAITING_OPERATIONS,
         ...(searchAvailable ? PRODUCTION_SEARCH_OPERATIONS : []),
         ...(searchAvailable ? PRODUCTION_MEMORY_SEARCH_OPERATIONS : []),
         ...PRODUCTION_DATA_EXPORT_OPERATIONS,
@@ -1036,6 +1073,7 @@ export async function createProductionHttpComposition(
     payloads: () => repository.payloadStore(ownerId, agentId),
     protector: payloadProtector,
     ...(options.live ? { live: options.live } : {}),
+    ...(options.appFieldTitles ? { appFieldTitles: options.appFieldTitles } : {}),
     resources: {
       readInventory: async (scope) => {
         if (scope.ownerId !== ownerId || scope.agentId !== agentId)
@@ -1078,6 +1116,7 @@ export async function createProductionHttpComposition(
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches(), repository.memoryBook()),
+    ...(options.ownMailbox ? { letters: lettersInChatReader(options.ownMailbox.mailbox) } : {}),
     ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
     chatAppTitle,
     messageFiles,
@@ -1314,6 +1353,12 @@ export async function createProductionHttpComposition(
             }
           : {}),
         wakeRuns: mainThreadInbox.wakeRuns,
+        ...(options.browserTools
+          ? {
+              handedBack: handedBackTo(repository.authorizationStore(), options.browserTools),
+              macBack: macBackTo(repository.authorizationStore(), options.browserTools),
+            }
+          : {}),
       })
     : undefined;
   if (mainInboxDelivery) ownerSpoke = () => mainInboxDelivery.ownerSpoke();
@@ -1347,6 +1392,12 @@ export async function createProductionHttpComposition(
     reviews.registerSource(inbox.inbox.sources);
     reviews.attach(inbox.inbox);
     reviews.start();
+  }
+  const recovery = mainThreadInbox?.recovery;
+  if (recovery) {
+    recovery.registerSource(inbox.inbox.sources);
+    recovery.attach(inbox.inbox);
+    recovery.start();
   }
   const owed = mainThreadInbox?.owed;
   if (owed) {
@@ -1441,6 +1492,14 @@ export async function createProductionHttpComposition(
     lateReads.registerSources(inbox.inbox.sources);
     lateReads.attach({ inbox: inbox.inbox, mainThread });
   }
+  const macChromeCards = mainThreadInbox && options.macChromeCards;
+  if (macChromeCards) {
+    macChromeCards.registerSource(inbox.inbox.sources);
+    macChromeCards.attach(inbox.inbox, {
+      mainThread,
+      openSubthread: async (threadId) => Boolean(await subthreads?.open(threadId)),
+    });
+  }
   if (mainThreadInbox && options.actionTryUndo) {
     options.actionTryUndo.registerSource(inbox.inbox.sources);
     options.actionTryUndo.attach(inbox.inbox);
@@ -1521,7 +1580,15 @@ export async function createProductionHttpComposition(
     trials.attach(inbox.inbox);
     trials.wake();
   }
-  if (options.proactive) {
+  const skillTrials = mainThreadInbox?.skillTrials;
+  if (skillTrials) {
+    skillTrials.reports.registerSource(inbox.inbox.sources);
+    skillTrials.reports.attach(inbox.inbox);
+    skillTrials.trials.wake();
+  }
+  mainThreadInbox?.realJobs?.wake();
+  const proactive = options.proactive;
+  if (proactive) {
     inbox.inbox.sources.register({
       kind: MAIL_INBOX_SOURCE_KIND,
       describe: "新邮件",
@@ -1533,8 +1600,9 @@ export async function createProductionHttpComposition(
       externalContent: true,
       fromOwner: false,
       priority: 5,
+      reread: (sourceRef, signal) => proactive.rereadMailForInbox(sourceRef, signal),
     });
-    options.proactive.attachInbox(inbox.inbox);
+    proactive.attachInbox(inbox.inbox);
   }
   const ownMailbox = options.ownMailbox?.mailbox;
   if (ownMailbox) {
@@ -1548,6 +1616,7 @@ export async function createProductionHttpComposition(
         clock: { now: clock },
       })
     : undefined;
+  const agentNames = () => mcpAgentNames(repository.mcpConnections(), { ownerId, agentId });
   const memoryControl = options.memory
     ? new ProductionMemoryControl({
         configuration,
@@ -1599,7 +1668,7 @@ export async function createProductionHttpComposition(
         timeZone: options.ownerTimeZone,
         ...(options.memory.mcpSync ? { mcpSync: options.memory.mcpSync } : {}),
         ...(options.memory.externalProposals
-          ? { externalProposals: options.memory.externalProposals }
+          ? { externalProposals: options.memory.externalProposals, agentNames }
           : {}),
         ...(options.memory.classifier ? { classifier: options.memory.classifier } : {}),
         ...(options.memory.importDuplicates
@@ -1639,12 +1708,28 @@ export async function createProductionHttpComposition(
       if (pushType === "widgets") applePush?.requestWidgetRefresh();
     },
   });
+  const listApprovals = () =>
+    repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" });
+  const waiting = new ProductionWaitingControl({
+    configuration,
+    listApprovals,
+    ...(options.memory?.externalProposals && options.memory.mcpSync
+      ? {
+          agents: {
+            proposals: options.memory.externalProposals,
+            projects: options.memory.mcpSync,
+            names: agentNames,
+          },
+        }
+      : {}),
+    clock: { now: clock },
+  });
   const home = new ProductionHomeControl({
     settings: configuration.runPolicy?.homeFeed ?? DEFAULT_HOME_FEED,
     ...(options.proactive ? { proactive: options.proactive } : {}),
     ...(memoryControl ? { memory: memoryControl } : {}),
-    listApprovals: () =>
-      repository.authorizationStore().listApprovals(ownerId, agentId, { status: "pending" }),
+    listApprovals,
+    waitingCount: () => waiting.count(),
     runThread: async (runId) =>
       (
         await repository
@@ -1824,18 +1909,26 @@ export async function createProductionHttpComposition(
     repository,
     access: threadAccess,
     homeControl: home,
+    waitingControl: waiting,
     ...(searchControl ? { searchControl } : {}),
     ...(memorySearchControl ? { memorySearchControl } : {}),
     recentAuthentication,
     clock: { now: clock },
     authority: options.authority,
-    ...(options.deviceActions || approvalAnswers || browserHandOvers || options.heldFiles
+    ...(options.deviceActions ||
+    approvalAnswers ||
+    browserHandOvers ||
+    macChromeCards ||
+    options.heldFiles ||
+    skillTrials
       ? {
           onApprovalResolved: async (approval) => {
             if (await browserHandOvers?.answered(approval)) return;
+            if (await macChromeCards?.answered(approval)) return;
             await approvalAnswers?.answered(approval);
             await options.deviceActions?.service.reconcile(approval.id);
             await options.heldFiles?.(approval);
+            if (skillTrials) await skillTrialAnswered(approval, skillTrials.trials);
           },
         }
       : {}),
@@ -1900,6 +1993,7 @@ export async function createProductionHttpComposition(
           mailboxControl: new ProductionMailboxControl({
             scope: { ownerId, agentId },
             mailbox: ownMailbox,
+            ...(options.vault ? { vault: options.vault } : {}),
             signature: async () => {
               const { locale } = await repository.ownerPreferences().read({ ownerId, agentId });
               return (await options.ownMailbox?.sending?.signature(locale ?? "zh-CN")) ?? null;
@@ -2022,6 +2116,7 @@ export async function createProductionHttpComposition(
               payloads: memoryPayloads,
               protector: payloadProtector,
             }),
+            models: configuration.modelDescriptors,
             contextLimits: contextLimitsOf(
               configuration.modelDescriptors.map((descriptor) => ({
                 provider: descriptor.provider,
@@ -2042,6 +2137,7 @@ export async function createProductionHttpComposition(
     filesControl: new ProductionFilesControl({
       configuration,
       store: repository.threadArtifacts(),
+      labels: repository.fileLabels(),
       contentSearch: {
         payloads: () => repository.payloadStore(ownerId, agentId),
         protector: payloadProtector,
@@ -2065,6 +2161,10 @@ export async function createProductionHttpComposition(
           mcpConnectionsControl: new ProductionMcpConnectionsControl({
             configuration,
             store: repository.mcpConnections(),
+            ...(options.memory?.externalProposals
+              ? { proposals: options.memory.externalProposals }
+              : {}),
+            ...(options.memory?.mcpSync ? { projects: options.memory.mcpSync } : {}),
             authorization: options.mcpRead.authorization,
             minute: (connectionId) =>
               options.mcpRead?.read.minuteUsage(connectionId) ?? {
@@ -2161,7 +2261,7 @@ export async function createProductionHttpComposition(
                 limitMs: configuration.runPolicy.browser.handOver.controlSeconds * 1000,
                 warnMs: configuration.runPolicy.browser.handOver.warnSeconds * 1000,
               },
-              ownerOnMac: () => options.browserTools?.ownerOnMac() === true,
+              onMac: options.browserTools.onMac.bind(options.browserTools),
               noticeTrouble: options.browserTools.noticeTrouble,
               shownSession: options.browserTools.shownSession.bind(options.browserTools),
             }),
@@ -2182,7 +2282,7 @@ export async function createProductionHttpComposition(
             },
           }
         : {}),
-      ...(options.actionHolds ? { holds: options.actionHolds } : {}),
+      ...(options.threadSignals ? { threadSignals: options.threadSignals } : {}),
       ...(options.deviceActions
         ? {
             actions: {
@@ -2222,7 +2322,7 @@ export async function createProductionHttpComposition(
         ? {
             connections: (scope: PairedDeviceScope) =>
               scope.ownerId === ownerId && scope.agentId === agentId
-                ? deviceConnections(options.proactive, options.appConnections)
+                ? deviceConnections(options.proactive, options.appConnections, options.appProfiles)
                 : undefined,
           }
         : {}),
@@ -2283,7 +2383,7 @@ export async function createProductionHttpComposition(
     payloadProtector,
     payloadAdmission,
     health,
-    home,
+    waiting,
     perception,
     ownerSettings: new ProductionOwnerSettingsGateway({
       ownerId,

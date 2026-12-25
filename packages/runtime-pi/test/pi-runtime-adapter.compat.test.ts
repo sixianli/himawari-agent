@@ -2421,13 +2421,25 @@ describe("Pi Agent Runtime adapter compatibility", () => {
   });
 
   it.each([
-    ["Model invocation admission was blocked", "Model invocation admission was blocked"],
-    ["400: PRIVATE_PROVIDER_DATA", "provider_status_400"],
-    ["PI_REQUEST_HEAD_DIVERGED", "PI_REQUEST_HEAD_DIVERGED"],
-    ["provider included an unsafe raw failure", "provider_message_withheld"],
+    [
+      "Model invocation admission was blocked",
+      "PI_MODEL_CALL_BLOCKED",
+      "Model invocation admission was blocked",
+    ],
+    ["Model budget settlement failed", "PI_MODEL_CALL_BLOCKED", "Model budget settlement failed"],
+    ["400: PRIVATE_PROVIDER_DATA", "PI_MODEL_ERROR", "provider_status_400"],
+    ["PI_REQUEST_HEAD_DIVERGED", "PI_REQUEST_HEAD_DIVERGED", "PI_REQUEST_HEAD_DIVERGED"],
+    [
+      "Model provider stream ended without a terminal event",
+      "PI_MODEL_STREAM_CUT",
+      "Model provider stream ended without a terminal event",
+    ],
+    ["Connection error.", "PI_MODEL_UNREACHABLE", "Connection error."],
+    ["fetch failed PRIVATE_HOST", "PI_MODEL_ERROR", "provider_message_withheld"],
+    ["provider included an unsafe raw failure", "PI_MODEL_ERROR", "provider_message_withheld"],
   ])(
     "reports why the model stream failed without provider text: %s",
-    async (errorMessage, logged) => {
+    async (errorMessage, code, logged) => {
       const failures: { code: string; message: string }[] = [];
       const adapter = createAdapter(
         new RecordingProjection(),
@@ -2446,7 +2458,7 @@ describe("Pi Agent Runtime adapter compatibility", () => {
         (_request, failure) => failures.push(failure),
       );
       await collect(adapter.run(request));
-      expect(failures).toEqual([{ code: "PI_MODEL_ERROR", message: logged }]);
+      expect(failures).toEqual([{ code, message: logged }]);
     },
   );
 

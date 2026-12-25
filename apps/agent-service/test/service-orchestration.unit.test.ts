@@ -297,6 +297,7 @@ beforeEach(() => {
     "owed",
   ])
     repository[key] = vi.fn(() => ({}));
+  repository["toolRecovery"] = vi.fn(() => ({}));
   repository["runLogRetention"] = vi.fn(() => ({
     expire: vi.fn(async () => ({
       runs: 0,
@@ -804,6 +805,8 @@ function web() {
     "productMemoryState",
     "memoryBook",
     "ownerSkills",
+    "skillTrials",
+    "acceptance",
     "unitOfWork",
     "memoryReminders",
     "ownerRules",
@@ -832,6 +835,11 @@ function web() {
     repository[key] = vi.fn(() => port);
   repository["memoryReminders"] = vi.fn(() => ({ ...port, listFloating: vi.fn(async () => []) }));
   repository["subthreads"] = vi.fn(() => ({ ...port, listActiveTimers: vi.fn(async () => []) }));
+  repository["toolRecovery"] = vi.fn(() => ({
+    ...port,
+    expire: vi.fn(async () => 0),
+    open: vi.fn(async () => []),
+  }));
   repository["trials"] = vi.fn(() => ({
     ...port,
     listUnfinished: vi.fn(async () => []),
@@ -1419,6 +1427,7 @@ describe("[MU-A] one tenant runtime started and stopped as a handle", () => {
         configuration,
         prices: new Map(),
         automaticRefs: new Set(),
+        owners: new Map(),
       } as never,
       sources,
       workerTokenPath: "/fixture-token.json",

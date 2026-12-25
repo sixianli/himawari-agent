@@ -169,7 +169,7 @@ verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
 这些是产品自带的安全和边界，不是 Andy 的个人规矩，但提示词里常有一句文字版（见 S-16、S-17、S-25），所以列在这里避免以后重复登记。详细规则不在本清单展开。
 
 - 审批：改文件、联网、后台命令等操作由 `action-policy-service.ts` 判断，批准过期、内容变了、额度不可用都会拒绝（`approval_expired`、`approval_hash_mismatch` 等）。配置键 `runPolicy.coding.approval`（`workspace_auto` 或 `ask`）和 `runPolicy.automaticReview` 决定自动批准的范围。
-- 文件和沙箱边界：只能读写主人授权的工作目录，`.git`、`.env`、`.himawari-recovery` 不能读写；对应 `chat.capabilities.*` 的文字和 `tools.policy-blocked.*` 的拒绝说明。
+- 文件边界：只能读写主人授权的工作目录，`.git`、`.env`、`.himawari-recovery` 不能读写；对应 `chat.capabilities.*` 的文字和 `tools.policy-blocked.*` 的拒绝说明。
 - 出站遮盖：密码、验证码、银行卡、证件号在发给模型前由程序遮住（[ADR 0305](adr/0305-recognizing-and-masking-secrets.md)、[ADR 0185](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0185-mark-passwords-and-keys-sensitive-instead-of-dropping-them.md)），`packages/sensitive-capture/`。
 - 工具反复调用没进展时停止并追加说明：`chat.tool-loop-stopped`。
 - 一件事做得久不会被掐断：每满一轮时限（配置键 `deadlines.runMs`）查一次花费并追加一条说明 `chat.round-finished`；花到上限时追加 `chat.round-spend-limit`，之后的工具调用一律返回 `chat.round-tool-refused`（[ADR 0369](adr/0369-long-jobs-move-to-one-background-layer-with-the-whole-conversation.md)）。

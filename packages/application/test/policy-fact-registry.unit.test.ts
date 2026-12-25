@@ -154,7 +154,7 @@ describe("action gate", () => {
     const base = intent(runtimePolicyFacts([POLICY_FACT_CODES.runSourceUserMessage]));
     expect(decideActionRules(judge, actionGateFacts(base, "user_message"))).toMatchObject({
       outcome: "allow_preauthorized",
-      hit: { id: ACTION_RULE_IDS.preauthorizeOwnerData, revision: 2 },
+      hit: { id: ACTION_RULE_IDS.preauthorizeOwnerData, revision: 3 },
     });
     const withExternal = intent(
       runtimePolicyFacts([

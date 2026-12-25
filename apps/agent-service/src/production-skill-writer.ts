@@ -3,6 +3,7 @@ import {
   type ActionUndoPlan,
   ApplicationPortError,
   type ClockPort,
+  type OwnerSkillVersion,
   type PayloadProtectorPort,
   type PayloadRef,
   type PayloadStorePort,
@@ -19,6 +20,8 @@ import {
   TOOL_RESULT_SKILL_WRITE_INVALID,
   TOOL_RESULT_SKILL_WRITE_MISSING,
   TOOL_RESULT_SKILL_WRITE_QUOTE,
+  TOOL_RESULT_SKILL_WRITE_SAVED_TRYING,
+  TOOL_RESULT_SKILL_WRITE_TRYING,
   TOOL_SKILL_WRITE,
 } from "@himawari-agent/prompt-catalog";
 import { INBOX_EVENT_MESSAGE_PREFIX } from "./context-external-content.js";
@@ -31,6 +34,7 @@ import {
   type SkillListing,
   type SkillState,
 } from "./production-skill-book.js";
+import type { ProductionSkillTrials } from "./production-skill-trials.js";
 import { quotesWholeClauses } from "./quoted-clauses.js";
 import { SKILL_FILE } from "./skill-catalog.js";
 import {
@@ -44,10 +48,23 @@ import {
   utf8Text,
   writeSkillText,
 } from "./skill-package.js";
+import {
+  readSkillTrialPlan,
+  SKILL_TRIAL_PLAN_SCHEMA,
+  SkillTrialPlanError,
+  type SkillTrialTaskPlan,
+} from "./skill-trial-plan.js";
 
 export const SKILL_WRITE_TOOL = "skill_write";
 export const SKILL_WRITE_CAPABILITY_REF = "skill.write";
-export const SKILL_WRITE_ACTIONS = ["create", "change", "disable", "enable", "restore"] as const;
+export const SKILL_WRITE_ACTIONS = [
+  "create",
+  "change",
+  "propose",
+  "disable",
+  "enable",
+  "restore",
+] as const;
 
 type SkillWriteAction = (typeof SKILL_WRITE_ACTIONS)[number];
 type MessageThread = Pick<ThreadRepositoryPort, "read" | "listMessages" | "readMain">;
@@ -61,10 +78,21 @@ const QUOTE_LIMIT = 2000;
 const QUOTES_LIMIT = 20;
 const MESSAGES_PER_READ = 200;
 const CARD_CHARACTERS = 18_000;
-const CONTENT_ARGUMENTS = ["title", "description", "body", "files", "removeFiles", "reason"];
+const UNTRIED_LIMIT = 300;
+const CONTENT_ARGUMENTS = [
+  "title",
+  "description",
+  "body",
+  "files",
+  "removeFiles",
+  "reason",
+  "trial",
+  "untried",
+];
 const ARGUMENTS: Readonly<Record<SkillWriteAction, readonly string[]>> = {
   create: ["action", "name", "quotes", ...CONTENT_ARGUMENTS],
   change: ["action", "name", "quotes", ...CONTENT_ARGUMENTS],
+  propose: ["action", "name", "quotes", ...CONTENT_ARGUMENTS],
   disable: ["action", "name", "quotes"],
   enable: ["action", "name", "quotes"],
   restore: ["action", "name", "quotes", "version"],
@@ -76,6 +104,21 @@ const NOTES = {
   SKILL_MISSING: TOOL_RESULT_SKILL_WRITE_MISSING,
   SKILL_CHANGED: TOOL_RESULT_SKILL_WRITE_CHANGED,
 } satisfies Record<string, Pick<PromptEntry, "id"> & { readonly text: string }>;
+
+export function messageText(contentType: string, text: string): string | undefined {
+  if (contentType === "text/plain") return text;
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (typeof parsed === "string") return parsed;
+    const inner =
+      parsed && typeof parsed === "object"
+        ? (parsed as Record<string, unknown>)["text"]
+        : undefined;
+    return typeof inner === "string" ? inner : undefined;
+  } catch {
+    return text;
+  }
+}
 
 export class SkillWriteError extends Error {
   readonly code: keyof typeof NOTES;
@@ -116,18 +159,13 @@ export function skillWriteDescriptor(): RuntimeToolDescriptor {
         removeFiles: { type: "array", items: { type: "string", minLength: 1 } },
         reason: text(REASON_LIMIT),
         version: { type: "integer", minimum: 1 },
+        trial: SKILL_TRIAL_PLAN_SCHEMA,
+        untried: text(UNTRIED_LIMIT),
       },
       required: ["action", "name", "quotes"],
       additionalProperties: false,
     },
   };
-}
-
-interface RecordedSkillChange {
-  readonly skill?: string;
-  readonly id?: string;
-  readonly before?: SkillState | null;
-  readonly after?: SkillState;
 }
 
 export interface SkillActionDescription {
@@ -143,6 +181,7 @@ export interface SkillWriteApproval {
   readonly title: string;
   readonly body: string | null;
   readonly askFor: string | null;
+  readonly saves: boolean;
 }
 
 export interface SkillWriteAccess {
@@ -160,6 +199,10 @@ export interface ProductionSkillWriterOptions {
   readonly protector: PayloadProtectorPort;
   readonly clock: ClockPort;
   readonly limits: SkillsConfiguration;
+  readonly trials?: Pick<ProductionSkillTrials, "open" | "kept">;
+  readonly checkScripts?: (
+    files: readonly SkillFile[],
+  ) => Promise<readonly { readonly path: string; readonly problem: string }[]>;
 }
 
 interface ContentArguments {
@@ -169,6 +212,33 @@ interface ContentArguments {
   readonly files: readonly { readonly path: string; readonly content: string }[];
   readonly removeFiles: readonly string[];
   readonly reason: string;
+  readonly trial: SkillTrialTaskPlan | undefined;
+  readonly untried: string | undefined;
+}
+
+interface WriteInput {
+  readonly action: SkillWriteAction;
+  readonly name: string;
+  readonly content: ContentArguments;
+  readonly quotes: SkillEvidence["quotes"];
+  readonly listing: SkillListing | undefined;
+}
+
+interface WrittenSkill {
+  readonly skill?: string;
+  readonly id?: string;
+  readonly before?: SkillState | null;
+  readonly after?: SkillState;
+  readonly trial?: string;
+}
+
+interface TrialOpening extends WriteInput {
+  readonly key: string;
+  readonly title: string;
+  readonly before: SkillState | null;
+  readonly contentRef: string;
+  readonly digest: string;
+  readonly evidenceRef: string;
 }
 
 function invalid(detail: string): never {
@@ -188,14 +258,30 @@ function listArgument(args: Readonly<Record<string, unknown>>, name: string): re
   return Array.isArray(value) ? value : invalid(`${name} 要写成列表`);
 }
 
+function trialArgument(args: Readonly<Record<string, unknown>>): SkillTrialTaskPlan | undefined {
+  if (args["trial"] === undefined) return undefined;
+  try {
+    return readSkillTrialPlan(args["trial"]);
+  } catch (error) {
+    if (error instanceof SkillTrialPlanError) invalid(error.problem);
+    throw error;
+  }
+}
+
 function contentArguments(args: Readonly<Record<string, unknown>>): ContentArguments {
   const reason = textArgument(args, "reason", REASON_LIMIT);
   if (reason === undefined) invalid("要写 reason");
+  const trial = trialArgument(args);
+  const untried = textArgument(args, "untried", UNTRIED_LIMIT);
+  if ((trial === undefined) === (untried === undefined))
+    invalid("trial 和 untried 写一个：能试就写 trial，没法试就在 untried 写为什么");
   return {
     title: textArgument(args, "title", TITLE_LIMIT),
     description: textArgument(args, "description", DESCRIPTION_LIMIT)?.replace(/\s+/gu, " "),
     body: textArgument(args, "body", Number.POSITIVE_INFINITY),
     reason,
+    trial,
+    untried,
     files: listArgument(args, "files").map((file) => {
       const { path, content } = (file ?? {}) as Record<string, unknown>;
       if (typeof path !== "string" || typeof content !== "string")
@@ -213,15 +299,20 @@ function keyOf(invocation: RuntimeToolInvocation): string {
     .slice(0, 32);
 }
 
-export function skillCardText(skill: SkillPackage): string {
-  return skill.files
+export function skillCardText(files: readonly SkillFile[]): string {
+  return files
     .map((file) => {
       const text = utf8Text(file.bytes) ?? "（不是文字文件）";
       return file.path === SKILL_FILE
-        ? `什么时候用：${skill.description}\n\n${readSkillText(text).body}`
+        ? `什么时候用：${readSkillText(text).description}\n\n${readSkillText(text).body}`
         : `【${file.path}】\n${text}`;
     })
     .join("\n\n");
+}
+
+export function proposalOrigin(untried: string | undefined): string {
+  const first = "这是 Himawari 从做过的事里总结的做法，不是你让它存的。";
+  return untried === undefined ? first : `${first}没法先试它有没有用：${untried}`;
 }
 
 export class ProductionSkillWriter {
@@ -240,8 +331,13 @@ export class ProductionSkillWriter {
     if (extra) invalid(`${action} 不收 ${extra}`);
     const name = textArgument(args, "name", NAME_LIMIT);
     if (name === undefined) invalid("要写 name");
-    const content = action === "create" || action === "change" ? contentArguments(args) : undefined;
-    const quotes = await this.#quotes(invocation, listArgument(args, "quotes").map(String));
+    const content = ["create", "change", "propose"].includes(action)
+      ? contentArguments(args)
+      : undefined;
+    const quotes = await this.#quotes(invocation, [
+      ...listArgument(args, "quotes").map(String),
+      ...(content?.trial?.checks.map(({ quote }) => quote) ?? []),
+    ]);
     const listing = await this.#options.book.find(name);
     if (content) return this.#write(invocation, access, { name, content, quotes, listing, action });
     if (!listing) throw new SkillWriteError("SKILL_MISSING");
@@ -266,6 +362,7 @@ export class ProductionSkillWriter {
       title: listing.title,
       body: null,
       askFor: null,
+      saves: true,
     });
     const skill = await this.#conflicts(() =>
       this.#options.book.set({
@@ -289,18 +386,8 @@ export class ProductionSkillWriter {
     if (!found) throw new SkillWriteError("SKILL_MISSING", `没有第 ${version} 版`);
   }
 
-  async #write(
-    invocation: RuntimeToolInvocation,
-    access: SkillWriteAccess,
-    input: {
-      readonly action: SkillWriteAction;
-      readonly name: string;
-      readonly content: ContentArguments;
-      readonly quotes: SkillEvidence["quotes"];
-      readonly listing: SkillListing | undefined;
-    },
-  ) {
-    const { name, content, quotes, listing } = input;
+  async #write(invocation: RuntimeToolInvocation, access: SkillWriteAccess, input: WriteInput) {
+    const { name, content, quotes, listing, action } = input;
     const key = keyOf(invocation);
     const { book } = this.#options;
     const saved = listing?.skill
@@ -309,43 +396,62 @@ export class ProductionSkillWriter {
             version.runId === invocation.runId && version.toolCallId === invocation.toolCallId,
         )
       : undefined;
-    if (saved && listing) {
-      const evidence = await book.evidence(saved);
-      return {
-        skill: name,
-        title: listing.title,
-        id: saved.skillId,
-        before: evidence?.before ?? null,
-        after: { version: saved.version, enabled: listing.enabled },
-      };
-    }
-    if (input.action === "create" && listing) throw new SkillWriteError("SKILL_EXISTS");
-    if (input.action === "change" && !listing) throw new SkillWriteError("SKILL_MISSING");
-    const base = input.action === "change" && listing ? await this.#current(listing) : undefined;
+    if (saved && listing) return this.#saved(invocation, input, listing, saved);
+    if (action === "create" && listing) throw new SkillWriteError("SKILL_EXISTS");
+    if (action === "change" && !listing) throw new SkillWriteError("SKILL_MISSING");
+    const before = listing ? { version: listing.version, enabled: listing.enabled } : null;
+    const base = listing && before ? await this.#contentAt(listing, before) : undefined;
     const skill = await this.#package(name, content, base);
     if (base && skill.digest === base.digest) invalid("和现在的一样，没有要改的");
+    const scripts = skill.files.filter(({ path }) => path !== SKILL_FILE);
+    const broken = scripts.length > 0 ? await this.#options.checkScripts?.(scripts) : undefined;
+    if (broken && broken.length > 0)
+      invalid(
+        `脚本写得不对，跑不起来：${broken.map(({ path, problem }) => `${path} ${problem}`).join("；")}`,
+      );
     const externalOrigins = await access.externalOrigins(
       [invocation.runId, ...quotes.flatMap(({ runId }) => (runId === null ? [] : [runId]))],
       await this.#mainThread(),
     );
-    const body = skillCardText(skill);
-    const outside = externalOrigins.length > 0;
-    if (outside && [...body].length > CARD_CHARACTERS)
-      invalid(
-        `这几轮读过外来内容，要先给用户看全文，现在太长，卡片放不下，缩到 ${CARD_CHARACTERS} 字以内`,
-      );
+    const proposed = action === "propose";
+    const { trials } = this.#options;
+    const tryFirst = proposed && content.trial !== undefined && trials !== undefined;
+    const ask = externalOrigins.length > 0 || (proposed && !tryFirst);
+    const text = skillCardText(skill.files);
+    const body = proposed ? `${proposalOrigin(content.untried)}\n\n${text}` : text;
+    if ((ask || proposed) && [...body].length > CARD_CHARACTERS)
+      invalid(`要先给用户看全文，现在太长，卡片放不下，缩到 ${CARD_CHARACTERS} 字以内`);
+    const title = skill.title ?? name;
     await access.authorize({
       name,
-      title: skill.title ?? name,
+      title,
       body,
-      askFor: outside ? skill.digest : null,
+      askFor: ask ? skill.digest : null,
+      saves: !tryFirst,
     });
     const contentRef = `skill-content:${key}:${skill.digest.slice(0, 16)}`;
-    const before = listing ? { version: listing.version, enabled: listing.enabled } : null;
-    const evidence: SkillEvidence = { reason: content.reason, quotes, externalOrigins, before };
+    const evidence: SkillEvidence = {
+      reason: content.reason,
+      quotes,
+      externalOrigins,
+      before,
+      ...(content.untried === undefined ? {} : { untried: content.untried }),
+    };
     const evidenceRef = `skill-evidence:${key}:${skill.digest.slice(0, 16)}`;
     await this.#store(contentRef, encodeSkillFiles(skill.files));
     await this.#store(evidenceRef, JSON.stringify(evidence));
+    if (tryFirst) {
+      const trial = await this.#try(invocation, {
+        ...input,
+        key,
+        title,
+        before,
+        contentRef,
+        digest: skill.digest,
+        evidenceRef,
+      });
+      return { skill: name, title, trial, note: TOOL_RESULT_SKILL_WRITE_TRYING.text };
+    }
     const result = await this.#conflicts(() =>
       book.save({
         id: listing?.skill?.id ?? `skill:${key}`,
@@ -353,29 +459,77 @@ export class ProductionSkillWriter {
         expectedRevision: listing?.skill?.revision ?? null,
         contentRef,
         digest: skill.digest,
-        source: "owner_asked",
+        source: proposed ? "self_proposed" : "owner_asked",
         evidenceRef,
         runId: invocation.runId,
         toolCallId: invocation.toolCallId,
         now: this.#options.clock.now(),
       }),
     );
-    return {
-      skill: name,
-      title: skill.title ?? name,
-      id: result.skill.id,
+    const current = await book.find(name);
+    if (!current) throw new SkillWriteError("SKILL_CHANGED");
+    return this.#saved(invocation, input, current, result.version);
+  }
+
+  async #saved(
+    invocation: RuntimeToolInvocation,
+    input: WriteInput,
+    listing: SkillListing,
+    saved: OwnerSkillVersion,
+  ) {
+    const evidence = await this.#options.book.evidence(saved);
+    const before = evidence?.before ?? null;
+    const trial = await this.#try(invocation, {
+      ...input,
+      listing,
+      key: keyOf(invocation),
+      title: listing.title,
       before,
-      after: { version: result.version.version, enabled: result.skill.enabled },
+      contentRef: saved.contentRef,
+      digest: saved.digest,
+      evidenceRef: saved.evidenceRef,
+    });
+    return {
+      skill: input.name,
+      title: listing.title,
+      id: saved.skillId,
+      before,
+      after: { version: saved.version, enabled: listing.enabled },
+      ...(trial === undefined ? {} : { trial, note: TOOL_RESULT_SKILL_WRITE_SAVED_TRYING.text }),
     };
   }
 
-  async #current(listing: SkillListing): Promise<SkillContent> {
+  async #try(
+    invocation: RuntimeToolInvocation,
+    opening: TrialOpening,
+  ): Promise<string | undefined> {
+    const { trials } = this.#options;
+    const plan = opening.content.trial;
+    if (!trials || !plan) return undefined;
+    const { before, listing, action, key, name, title, contentRef, digest, evidenceRef } = opening;
+    const base = listing && before ? await this.#contentAt(listing, before) : undefined;
+    const trial = await trials.open({
+      key,
+      name,
+      title,
+      source: action === "propose" ? "self_proposed" : "owner_asked",
+      plan,
+      base: base?.files ?? null,
+      baseVersion: before?.version ?? null,
+      contentRef,
+      digest,
+      evidenceRef,
+      runId: invocation.runId,
+      toolCallId: invocation.toolCallId,
+    });
+    return trial.id;
+  }
+
+  async #contentAt(listing: SkillListing, { version: wanted }: SkillState): Promise<SkillContent> {
     const { book } = this.#options;
-    if (listing.version === null && listing.bundled) return book.bundledContent(listing.bundled);
+    if (wanted === null && listing.bundled) return book.bundledContent(listing.bundled);
     const version =
-      listing.skill && listing.version !== null
-        ? await book.version(listing.skill.id, listing.version)
-        : undefined;
+      listing.skill && wanted !== null ? await book.version(listing.skill.id, wanted) : undefined;
     if (!version) throw new SkillWriteError("SKILL_MISSING");
     return book.content(version);
   }
@@ -498,22 +652,11 @@ export class ProductionSkillWriter {
     const text = new TextDecoder("utf-8", { fatal: false }).decode(
       await this.#options.protector.unprotect({ ...this.#options.book.scope, payload }),
     );
-    if (payload.contentType === "text/plain") return text;
-    try {
-      const parsed = JSON.parse(text) as unknown;
-      if (typeof parsed === "string") return parsed;
-      const inner =
-        parsed && typeof parsed === "object"
-          ? (parsed as Record<string, unknown>)["text"]
-          : undefined;
-      return typeof inner === "string" ? inner : undefined;
-    } catch {
-      return text;
-    }
+    return messageText(payload.contentType, text);
   }
 
   async describeAction(output: unknown): Promise<SkillActionDescription | undefined> {
-    const { skill, id, after } = (output ?? {}) as RecordedSkillChange;
+    const { skill, id, after } = await this.#written(output);
     if (typeof skill !== "string" || typeof id !== "string" || !after) return undefined;
     const { book } = this.#options;
     const listing = await book.find(skill);
@@ -544,8 +687,15 @@ export class ProductionSkillWriter {
     }
   }
 
+  async #written(output: unknown): Promise<WrittenSkill> {
+    const written = (output ?? {}) as WrittenSkill;
+    return written.after === undefined && typeof written.trial === "string"
+      ? ((await this.#options.trials?.kept(written.trial)) ?? {})
+      : written;
+  }
+
   async planUndo(output: unknown): Promise<ActionUndoPlan> {
-    const result = (output ?? {}) as RecordedSkillChange;
+    const result = await this.#written(output);
     if (typeof result.skill !== "string" || !result.after || result.before === undefined)
       return "gone";
     const listing = await this.#options.book.find(result.skill);

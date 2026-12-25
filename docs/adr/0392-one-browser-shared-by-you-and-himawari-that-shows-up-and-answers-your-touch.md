@@ -26,6 +26,7 @@ implementation: in_progress
 - [出过的问题和根因](#root-cause)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [哪些留、哪些换、哪些删](#keep-replace-delete)
 - [四个线程正在做的事](#other-threads)
 - [上线顺序和验收](#delivery-order)
@@ -127,6 +128,23 @@ flowchart TD
 9. **问你的规矩。** 花钱、提交、发给别人、删改，每次都先给你一张写清楚的卡，照 ADR 0383。打开没登录的网站不问。你登录着的网站：你这句话点名了就直接用；是 Himawari 自己想用时，按网站问一次。这一句取代 ADR 0383 第 5 条里的“主人浏览器每到一个新网站仍先问”。密码、密钥、验证码不经模型。
 10. **每天替你先用一遍。** 生产机上用测试账号，从发一句话开始走到手机收到画面，看四样：画面不是空白、网站对、点一下有反应、它的回答和画面不矛盾。考题从你真正用过的网站和公开的热门网站榜现取，不写死。每次上线后和每天各走一遍，上线后没过就自动退回。你自己用的时候只要出现空白超过 8 秒、打不开或程序重启，就自动记成事故，不等你来说。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 没做 | 第 3 步，本地写好了，等第 2 步在生产走通后开 PR | 2027-01-05 |
+| 2 | 已做 | `clients/apple/Tests/HimawariCoreTests/BrowserLiveTests.swift`「aPageIsPutInFrontOfTheOwnerOnlyWhenHimawariOpenedItForThemToSee」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「theSmallPictureSitsUnderTheQuestionOfTheJobThatUsesTheBrowserNotUnderTheNewestOne」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「onceTheJobIsDoneThePictureSitsAboveItsAnswerWhereverTheAnswerCameBack」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「onlyTheLatestPageIsInTheChatAndAClosedOneIsGone」 | |
+| 3 | 已做 | `clients/apple/Tests/HimawariChatTests/BrowserLiveAnswerTests.swift`「theFirstTouchTakesThePageAndReachesItInTheOrderTheFingerMoved」；`clients/apple/App/UITests/BrowserSightTests.swift`「testTouchingThePageTakesItAndLettingHimawariGoOnGivesItBack」；`test/integration/browser-hand-over.test.ts`「lets the owner's touch in at once while a step is still waiting for the page, then hands the page back to that step when the owner lets go」 | |
+| 4 | 已做 | `test/integration/browser-picture.test.ts`「opens a page in the shape of the phone, with touch and the phone version of the site, and says it is automated」；`test/integration/browser-picture.test.ts`「keeps the shape in a tab the page opens, and takes the desk shape when the next site is opened from a Mac」；`clients/apple/App/UITests/BrowserSightTests.swift`「testTheMenuTurnsThePageIntoTheComputerVersionAndBack」 | |
+| 5 | 已做 | `test/integration/browser-picture.test.ts`「sends smaller pictures while the page scrolls and one as sharp as the phone once it stands still, then nothing more」；`test/tooling/browser-picture.test.mjs`「does not pile pictures up on a narrow line, so a touch is seen soon」；`test/tooling/browser-picture.test.mjs`「does not let a far away phone slow the pictures down」 | |
+| 6 | 已做 | `test/integration/browser-state.test.ts`「says which site is opening, then that it can be seen, and sends no blank picture before that」；`test/integration/browser-state.test.ts`「opens a page in a new tab when the first try stays silent」；`test/integration/browser-state.test.ts`「tells apart a site that refuses, one that wants the owner and one that hangs up」；`test/integration/browser-state.test.ts`「says the phone shows the page once the phone received it」；`clients/apple/Tests/HimawariChatTests/BrowserSightTests.swift`「aPageThatIsOpeningNamesItsSiteAndCountsTheWaitOnceItIsSlow」；`clients/apple/Tests/HimawariChatTests/BrowserSightTests.swift`「whileTheOwnerDrivesTheTopSaysSoInsteadOfStillWaitingForThem」；`apps/agent-service/test/browser-trouble.unit.test.ts`「tells a long blank, a page that never opened and a browser that stopped, each once」 | |
+| 7 | 没做 | 第 4 步，本地写好了，等第 3 步上线走通后开 PR | 2027-01-05 |
+| 8 | 没做 | 第 3 步，本地写好了，等第 2 步在生产走通后开 PR | 2027-01-05 |
+| 9 | 没做 | 花钱、提交先给一张写清楚的卡已经做了（ADR 0383，`browser-submission.test.ts`）。差：登录着的网站点名了就直接用，在第 3 步，本地写好了 | 2027-01-05 |
+| 10 | 已做 | `test/integration/browser-walk.test.ts`「[ADR-0392] walks the sites the owner used, keeps their names out of the log, and fails on trouble he met himself」；`test/integration/browser-walk.test.ts`「[ADR-0392][reverse] fails a blank page and a silent one the machine itself can reach, and forgives one nobody can」；`test/integration/browser-walk.test.ts`「[ADR-0392][reverse] fails when the owner's touches never arrive though Himawari's do」；`test/integration/browser-walk-himawari.test.ts`「[ADR-0392] saying what he said to a second Himawari and looking at the phone」；`test/tooling/ci-deploy.test.mjs`「[ADR-0392] puts back only the browser that ran before when the new one does worse, and fails so no later deploy follows by itself」；`test/tooling/production-ops-workflow.test.mjs`「[ADR-0392] walks the browser every day without anyone starting it」 | |
+
 <a id="keep-replace-delete"></a>
 
 ## 哪些留、哪些换、哪些删
@@ -196,8 +214,8 @@ flowchart TD
 - **秒数。** 多久算慢、多久重开、多久停下，在生产配置里写 8、20、30 秒（`scripts/delivery-mode/instances/andy-production.json`），上线后照实测调。浏览器程序崩溃后，下一次打开会自己重启再试。
 - **手机上。** 没有画面时，画面区写网站名、等了几秒和原因，没回应时有“再试一次”。不让进、要你本人时网页还看得见，所以提示放在画面底部的卡上，不盖住网页。
 - **不用模型的走查（决定 10）。** `scripts/operations/browser-walk.sh` 用运维测试账号开它自己的浏览器电脑，看画面不是一片空白、网站对、点一下有反应。考题每次现取：最近 30 天你在浏览器里开过、并且打开成功的网站，加上公开热门榜（Tranco）里抽的几个，成人网站用 Cloudflare 的家庭版域名查询排掉。数量在 `scripts/operations/browser-walk/settings.json`。
-- **用模型的走查（决定 10）。** 同一个脚本加 `--ask`，在生产机上用当前版本另起一个临时的 Himawari：空的数据库、随机密钥、关在只能连本机的系统服务里，跑完就没。用你最近真说过的、只需要打开和读网页的话问它，再让模型看着手机收到的画面，判断它的回答和画面有没有矛盾。模型请求经过一道只认已付套餐的转发；生产里交给小判断模型的选择题（例如网址里有没有不该送出去的内容），也由这道转发改问套餐里的模型（`scripts/operations/browser-walk/decisions.mjs`），不调按量付费的那个；额度用完、被拒绝或请求数到顶，当天就停，记“今天没走”，不算失败。
-- **什么时候跑。** 每次上线后跑不用模型的部分；每天一次两部分都跑（`.github/workflows/production-ops.yml`，日本时间 4:50）。用模型的部分不放在每次上线后，因为它和你平时聊天共用同一份套餐额度，一天上线十几次会把额度用光。GitHub 的定时触发会晚几小时，晚到不影响用处。
+- **用模型的走查（决定 10）。** 同一个脚本加 `--ask`，在生产机上用当前版本另起一个临时的 Himawari：空的数据库、随机密钥、关在只能连本机的系统服务里，跑完就没。用你最近真说过的、只需要打开和读网页的话问它，再让模型看着手机收到的画面，判断它的回答和画面有没有矛盾。模型请求经过一道转发（`scripts/operations/browser-walk/plan-relay.mjs`）：它在另一个系统服务里跑，只把 `settings.json` 里写明的套餐模型送到 OpenCode Go，别的一律拒绝；额度用完、被拒绝或请求数到顶，当天就停，记“今天没走”，不算失败。转发只用考试钥匙 `EVAL_OPENCODE_API_KEY`（Andy 2026-12-25 10:44 JST 同意考试都用它），由每天的工作流从标准输入送进来，不落盘；没带钥匙就不跑，不会退回去用生产那把。生产的钥匙只用来读一次模型清单（能不能看图、上下文多大），不花额度；每天最多 2 句话、40 次模型请求（`scripts/operations/browser-walk/settings.json`）。
+- **什么时候跑。** 每次上线后跑不用模型的部分；每天一次两部分都跑（`.github/workflows/production-ops.yml`，日本时间 4:50）。用模型的部分不放在每次上线后，因为套餐有 5 小时和每周的用量上限，一天上线十几次会把考试的额度用光。GitHub 的定时触发会晚几小时，晚到不影响用处。
 - **没过就退回。** 上一版走得过、这一版走不过的网站，才算这次上线改坏了。`ci-deploy.sh` 这时跑 `install-computers.sh go-back`，换回上一版的浏览器镜像，用同一批考题再走一遍，并把上线记为失败。只退浏览器镜像，不退 Himawari 本身和数据库：回退数据库会丢掉切换后你说的话。
 - **日志不公开你的内容。** 运维日志是公开的，里面只有编号和过没过；网址、你的原话和回答用 `scripts/operations/eval-export.pub.pem` 加密。
 - **测试。** `test/integration/browser-walk.test.ts`、`test/integration/browser-walk-himawari.test.ts`、`test/tooling/browser-walk.test.mjs`、`clients/apple/App/UITests/BrowserSightTests.swift`。
@@ -216,6 +234,29 @@ flowchart TD
 - **画面（决定 5）。** 滚动时送 603 像素宽的帧，停下补一张 1206 像素宽的；同时在路上的帧数按来回时间自动调（`browser-picture.mjs`）。
 - **键盘弹出来时** 网页不缩小：盖住的部分用手指往上推就能看到，推到底再接着滚网页。
 - **测试。** 真 Chromium：`test/integration/browser-picture.test.ts`、`test/integration/browser-hand-over.test.ts`；App：`clients/apple/Tests/HimawariChatTests/BrowserLiveAnswerTests.swift`、`clients/apple/Tests/HimawariChatTests/BrowserPagePlacementTests.swift`、`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`、`clients/apple/App/UITests/BrowserSightTests.swift`、`clients/apple/App/UITests/ApprovalsTests.swift`。
+
+### 第 3 步：合成一个，一直热着
+
+- **一个浏览器（决定 1）。** 浏览器程序里只剩一个长期开着的 Chromium（`browser-place.mjs`），每个对话一个标签页，互不等待。工具说明里没有“选哪个浏览器”和“放行哪些网站”两个参数；旧对话里还按旧说明填的，程序不看。
+- **网站随便去，内网不行。** 浏览器那台电脑的出口一直开着，能连所有公网网站的网页端口，不再按每次调用开关；内网和本机地址照旧在出口代理里拒绝。跑命令的那台电脑还是一次一放行。
+- **旧资料搬过来。** 第一次启动时，把原来不登录的那个浏览器里的 cookie（网站存在浏览器里的小段数据）、网页存储和购物车搬进来，搬完读回核对。同一个网站两边都有时，用你登录过的那份。全部对上才删旧目录；有一样对不上，旧目录改名留着，你在“密码”页点“全部清掉”时才删。
+- **哪些网站算“你登录着”（决定 9）。** 看发生了什么，不看网站名单：你自己操作时网站新发了长期有效的登录 cookie，或者你往密码、验证码框里打了字，或者用保险箱、手机卡片填过账号，才算。只是你去过，不算。
+- **点了名就直接用，没点名问一次（决定 9）。** 网页落到你登录着的网站时，浏览器程序先不给内容，只报网站名；服务器让模型看你的原话，判断你有没有要用这个网站，有就直接接着做，没有就给你一张卡，同意后这一轮里不再问，卡上也能选以后几天或一直都行。定时任务、后台的活没有你的原话，一律先问。它请你来登录、你做完交还的那一次例外：交还就是让它接着办，那一轮里看你交还的那一页不再问。从别的网站的链接跳过去、网页里嵌着的你登录过的网站，也照这条办。
+- **选过“以后都行”就不再问。** Andy 2026-12-25 10:40 JST 定：对某个登录着的网站选过“以后都行”，之后就算 Himawari 刚读过别的网页，用这个网站也不再出卡。只在他自己发的消息叫起的那一轮里算；定时任务和后台的活、只选了“几天内”的、别的网站，读过外来内容后照旧问。花钱、提交、发给别人、删改仍然每次出卡。放弃的保护：网页里的字有可能引它去看这个网站，卡上写明了。规则在 `apps/agent-service/src/owner-allowances.ts` 的 `match`，收窄了 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定 7 的“长期同意在读过外来内容后不算数”。
+- **一直热着（决定 8）。** 浏览器那台电脑闲置 3 天才关（`scripts/operations/computers/settings.json` 的 `browserStopAfterMs`），服务启动时、以及管电脑的程序每次重启后，先把它热好（上线时管电脑的程序比服务晚几分钟换新，只在服务启动时热会热到旧浏览器上，事故 I-261225-jhdr）。每 10 秒看一次浏览器还答不答话，不答就关掉重启，把你正看着的网页放回来。
+- **标签页。** 闲置 15 分钟又没人看的标签页会收起，最近用的那个留着；内存剩不到 15% 时先收最久没用的。再回到那个对话时重新打开原来的网址。没有画面的 Chromium 冻不住标签页（实测），所以只能收起。
+- **Mac 的 Chrome。** 不再“连着就自动用”。模型在 `open` 上填 `where: "mac"` 才在你 Mac 上打开，仍按网站先出一张卡，你点了名也一样（ADR 0381 决定 6），答应过云端用某个网站不算答应了 Mac；Mac 连不上时照实说，不悄悄换成云端。
+- **“点了名”判得准不准。** 用生产的判断模型测了 42 道编的题，每道问两遍，84 次全对；其中 3 道答对了但把握没到生产门槛（“谷歌”对 accounts.google.com，两道“スマートEX”），这种会多问你一次。这是一次性的小测，没有做成长期题集。
+- **测试。** 真 Chromium：`test/integration/browser-one.test.ts`、`test/integration/browser-kept.test.ts`、`test/integration/browser-tool.test.ts`；规则：`test/integration/tool-action-registry.test.ts`；交还后接着办：`test/integration/browser-hand-over.test.ts`；真扩展：`test/integration/browser-mac-chrome.test.ts`。
+
+### 第 4 步：进不去就换路
+
+- **用手机打开（决定 7）。** 网站拒绝或一直没回应时，画面上有“用手机打开”（Mac 上写“用这台 Mac 打开”）；网页好好开着时，它在右上角菜单里。点了以后 App 用手机自己的网络打开同一个网址，用的是系统自带的网页组件（WKWebView），网址里最初想去的地址不变，网站把人带去的“禁止访问”页不算。手机上的登录和 cookie 存在 App 自己的一份资料里，不和云端浏览器共用，也不传到服务器，右上角菜单能一次清掉。
+- **Himawari 看不见。** 手机自己打开时，云端画面的连接先断掉，所以浏览器程序不会报“用户正看着这个网页”。只有点“给它看这一页”，这一页的标题、去掉参数的网址和文字才会存成一个文本文件，作为你的一条消息发出去，走和分享附件同一条路（ADR 0355），内容照外来内容处理。输入框里填的字不在里面。
+- **哪些网站拒绝过。** 浏览器程序照实际结果记，不写名单：Himawari 打开一个网站收到 403 或 451，而且这段时间里这个网站没有成功打开过，才记一条。6 小时内（`refusalKeepHours`）再去同一个网站，不再白等，直接给出“用手机打开”，模型也会先用联网搜索回答。你点“再试一次”，或者让它再打开一次，就真的再去一次；打开成功，这条就删掉。429（太频繁）和人机验证不记，因为等一会儿或点一下就能过。
+- **Mac 的 Chrome。** 不变：模型在 `open` 上填 `where: "mac"`，每个网站先问你（ADR 0381）。
+- **做不到的。** Google [不允许](https://developers.googleblog.com/upcoming-security-changes-to-googles-oauth-20-authorization-endpoint-in-embedded-webviews/)在 App 里的网页组件登录 Google 账号，所以“用 Google 登录”在手机打开的页面里会被 Google 拒绝；这时右上角菜单的“用浏览器 App 打开”会换到你手机默认的浏览器（例如 Safari），但那里就不能点“给它看这一页”。
+- **测试。** `test/integration/browser-refused-site.test.ts`、`test/integration/browser-unanswered-page.test.ts`、`clients/apple/Tests/HimawariCoreTests/PhonePageTests.swift`、`clients/apple/Tests/HimawariChatTests/BrowserSightTests.swift`、`clients/apple/App/UITests/BrowserSightTests.swift`。
 
 <a id="cost"></a>
 

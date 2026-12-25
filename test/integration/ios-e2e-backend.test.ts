@@ -52,13 +52,22 @@ import {
   NOBODY_WATCHES_TOKENS_PER_SECOND,
   NOT_BOOKED,
   NOT_FILLED,
+  NOT_PAID,
   NOT_SENT,
   OWNER_EMAIL,
+  PAID,
+  PAID_ENTRY,
+  PAY_CARD,
+  PAY_CONFIRM,
+  PAY_DECLINE,
+  PAY_REQUEST,
   REBOOK_REQUEST,
   SEARCH_DONE,
   SEARCH_REQUEST,
   SEARCH_WORD,
   SENT,
+  SHOP_NAME,
+  SHOP_TOTAL,
   SIGNED_IN_FROM_APP,
   SPLIT_ACTIVITY,
   SPLIT_REQUEST,
@@ -1144,13 +1153,13 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     const spotRef = approval.display?.handOver?.spot;
     const missing = device.browserLive(
       threadId,
-      "browser=public&card=approval-unknown&maxHeight=480&maxWidth=640&quality=50",
+      "card=approval-unknown&maxHeight=480&maxWidth=640&quality=50",
     );
     missing.on("error", () => undefined);
     await new Promise<void>((resolve) => missing.once("close", () => resolve()));
     const socket = device.browserLive(
       threadId,
-      `browser=public&card=${encodeURIComponent(approval.approvalRequestId)}&maxHeight=480&maxWidth=640&quality=50`,
+      `card=${encodeURIComponent(approval.approvalRequestId)}&maxHeight=480&maxWidth=640&quality=50`,
     );
     const next = liveInbox(socket);
     await next("ready");
@@ -1190,7 +1199,7 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     const approval = await pendingFor(left.run.runId);
     const socket = device.browserLive(
       threadId,
-      `browser=public&card=${encodeURIComponent(approval.approvalRequestId)}&maxHeight=720&maxWidth=1280&quality=50`,
+      `card=${encodeURIComponent(approval.approvalRequestId)}&maxHeight=720&maxWidth=1280&quality=50`,
     );
     const asked: unknown[] = [];
     socket.on("message", (data) => {
@@ -1326,6 +1335,69 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     expect((await approvalsAfter(before)).map(({ status }) => status)).toEqual(["approved"]);
   }, 180_000);
 
+  async function askToBuy(text: string) {
+    await device.send(threadId, text);
+    const opening = await runOf(text, (status) => status === "awaiting_approval");
+    const first = await pendingFor(opening.run.runId);
+    if (first.display?.purchase) return first;
+    await device.approve(first);
+    for (let attempt = 0; attempt < 600; attempt += 1) {
+      const card = (await device.approvals()).find(
+        ({ intent, display }) => intent.runId === opening.run.runId && display?.purchase,
+      );
+      if (card) return card;
+      await delay(100);
+    }
+    throw new Error(`IOS_E2E_NO_PAYMENT_CARD ${answerOf(await runOf(text, () => true)).text}`);
+  }
+  const orders = async () =>
+    (await control<{ orders: readonly string[] }>("GET", "/orders")).body.orders;
+  const payments = async () =>
+    (
+      await device.read<{ entries: { title: string | null; state: string }[] }>(
+        "v2",
+        "actions.read",
+        { threadId: null, before: null, only: "payments" },
+      )
+    ).entries.map(({ title, state }) => ({ title, state }));
+
+  it("[ADR-0398] one yes on the payment card places one order, and the payment is listed as paid", async () => {
+    const text = `${PAY_REQUEST} ${randomUUID().slice(0, 6)}`;
+    const card = await askToBuy(text);
+    expect(card.display).toMatchObject({
+      displayTitle: PAY_CARD,
+      card: { confirm: PAY_CONFIRM, decline: PAY_DECLINE },
+      purchase: { site: "shop-e2e.invalid", shop: SHOP_NAME, total: SHOP_TOTAL },
+    });
+    expect(await orders()).toEqual([]);
+    expect(await payments()).toEqual([]);
+    await device.approve(card);
+    const done = await runOf(text, (status) => status === "completed" || status === "failed");
+    expect(answerOf(done).text).toContain(PAID);
+    expect(await orders()).toEqual([SHOP_TOTAL]);
+    expect(await payments()).toEqual([{ title: PAID_ENTRY, state: "done" }]);
+  }, 180_000);
+
+  it("[ADR-0398][reverse] a no to the payment card, or a yes for another total, places no order", async () => {
+    const before = await orders();
+    const paidBefore = await payments();
+    const text = `${PAY_REQUEST} ${randomUUID().slice(0, 6)}`;
+    const card = await askToBuy(text);
+    const { display } = card;
+    if (!display) throw new Error("IOS_E2E_NO_PAYMENT_CARD");
+    const purchase = { ...display.purchase, total: "¥1" };
+    await expect(device.approve({ ...card, display: { ...display, purchase } })).rejects.toThrow(
+      /approval\.respond/u,
+    );
+    expect(await orders()).toEqual(before);
+    await device.approve(card, "denied");
+    const done = await runOf(text, (status) => status === "completed" || status === "failed");
+    expect(answerOf(done).text).toContain(NOT_PAID);
+    expect(answerOf(done).text).not.toContain(PAID);
+    expect(await orders()).toEqual(before);
+    expect(await payments()).toEqual(paidBefore);
+  }, 180_000);
+
   it("[ADR-0383][reverse] a no to the booking card submits nothing", async () => {
     const before = new Set((await approvalsAfter(new Set())).map(({ id }) => id));
     const text = `${BOOK_REQUEST} ${randomUUID().slice(0, 6)}`;
@@ -1434,10 +1506,10 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     const text = `${APP_SIGN_IN_REQUEST} 正向`;
     const host = new URL(APP_SIGN_IN_SITE).host;
     await device.send(threadId, text);
-    const opening = await runOf(text, (status) => status === "awaiting_approval");
+    const opening = await runOf(text, () => true);
     const card = await handOverCardAfterSites(opening.run.runId);
     expect(card.display).toMatchObject({
-      handOver: { browser: "owner", signIn: { host, fields: ["username", "password"] } },
+      handOver: { browser: "public", signIn: { host, fields: ["username", "password"] } },
     });
     const login = (await control<{ username: string; password: string }>("GET", "/app-sign-in"))
       .body;
@@ -1481,7 +1553,7 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     const otherCard = await pendingFor(otherRun.run.runId);
     const text = `${APP_SIGN_IN_REQUEST} 两件同时`;
     await device.send(threadId, text);
-    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const waiting = await runOf(text, () => true);
     const card = await handOverCardAfterSites(waiting.run.runId);
     const login = (await control<{ username: string; password: string }>("GET", "/app-sign-in"))
       .body;

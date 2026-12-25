@@ -8,6 +8,7 @@ amended_by: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr
 date: "2026-11-12"
 covers: ".agents/instructions/prompt-prefix.md, apps/agent-service/src/action-rule-switches.ts, apps/agent-service/src/context-external-content.ts, apps/agent-service/src/owner-intent-gate.ts, apps/agent-service/src/owner-policy-authorization.ts, apps/agent-service/src/owner-scope-authorization.ts, apps/agent-service/src/production-automatic-review.ts, apps/agent-service/src/production-coding-workflow.ts, apps/agent-service/src/production-file-read-services.ts, apps/agent-service/src/production-file-read-workflow.ts, apps/agent-service/src/production-reminder-writer.ts, apps/agent-service/src/production-runtime-tools.ts, apps/agent-service/test/context-external-content.unit.test.ts, apps/agent-service/test/production-memory-recall.unit.test.ts, apps/agent-service/test/production-runtime-tools.unit.test.ts, packages/application/src/ports/authorization.ts, packages/application/src/ports/run-execution-source.ts, packages/application/src/rules/field-catalog.ts, packages/application/src/rules/rule-book.ts, packages/application/src/services/action-intent-snapshot.ts, packages/application/src/services/action-policy-service.ts, packages/application/src/services/automatic-action-review-contract.ts, packages/application/src/services/automatic-action-review.ts, packages/application/src/services/context-formation-service.ts, packages/application/src/services/policy-fact-registry.ts, packages/application/src/services/runtime-tool-authorization.ts, packages/application/test/policy-fact-registry.unit.test.ts, packages/gateway-contracts/src/contracts-v2.ts, packages/gateway-contracts/src/memory-source.ts, packages/platform-node/test/startup-configuration.unit.test.ts, packages/runtime-pi/src/pi-judge.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts, packages/runtime-pi/test/pi-tool-progress-guard.compat.test.ts, scripts/evals/owner-intent-live.eval.ts, test/integration/memory-page-and-rules.test.ts, test/integration/tool-action-registry.test.ts, test/tooling/policy-fact-codes.test.ts, test/tooling/rule-ids-frozen.test.ts, test/tooling/rule-ids.frozen.json"
 verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
+implementation: in_progress
 ---
 
 # ADR 0257：有后果的工具调用走同一个授权出口，按登记表和事实判断
@@ -20,6 +21,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 - [先回答两个问题](#two-questions)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [新值清单](#new-values)
 - [第 3 步怎么分批](#step-3-implementation)
 - [分几步做](#steps)
@@ -103,6 +105,15 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 
 ## 决定
 
+六条决定的编号和要点如下，细节在下面同号的小节：
+
+1. **一张工具动作登记表。** 没登记的工具给不了模型。
+2. **记一条事实：模型现在看得到的上下文里有没有外来内容。**
+3. **一个出口，按事实判断。** 有后果的工具调用执行前都走同一个函数，按内置规则放行、等主人点头或不做。
+4. **读过外来内容后的中风险动作。** 主人意图核对说“是主人明说要做的”就直接做，否则出卡片。
+5. **主人看得到规则和原因。** 卡片写明做什么、为什么问、从哪个对话来；内置规则在 App 里看得到。
+6. **发给模型的开头不变。**
+
 <a id="decision-registry"></a>
 
 ### 1. 一张工具动作登记表，没登记的工具给不了模型
@@ -183,7 +194,6 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 
 - 平时没有变化：自己说要建的提醒、自己说的“以后一律”规则，照旧直接生效。
 - 多出来的卡片只有两种：读过外来内容后她想做一件事；设备上的高风险动作。卡片写明做什么、为什么问（命中的内置规则、读过哪份外来内容）、从哪个对话来。明细行由登记表生成；事实代码有三种语言的可读文字。
-- 网页上“一起同意”（[前提 29](#premises)）不把因外来内容而问的卡片和别的并成一组。
 - 规则页加一块只读的“内置规则”。
 
 <a id="decision-prompt"></a>
@@ -195,6 +205,19 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 要守住的一点：改成从登记表出工具以后，每个工具定义的字节和顺序必须和现在一模一样。为此加一条用真实工具表的快照测试。
 
 [返回阅读导航](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0257] refuses a built-in tool whose capability is missing from the built-in list」；`apps/agent-service/test/production-runtime-tools.unit.test.ts`「[ADR-0257] only the listing, recall, conversation, mail, perception, vault, settings and skill read tools skip the authorization exit among the built-in tools」 | |
+| 2 | 已做 | `apps/agent-service/test/context-external-content.unit.test.ts`「[ADR-0257] marks the run when context formation shows a memory written with external content」；`test/integration/tool-action-registry.test.ts`「[ADR-0257] counts a recalled memory written from external content as external, so the next outside write asks」；`test/integration/tool-action-registry.test.ts`「[ADR-0257] keeps a conversation's marks for every later run in it, so a new turn after compaction still asks」 | |
+| 3 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0257] waits for the owner when no rule preauthorizes the action, and runs once after the owner approves」；`test/integration/tool-action-registry.test.ts`「[ADR-0257] does nothing and asks nobody when an action rule refuses」；`test/integration/tool-action-registry.test.ts`「[ADR-0257] runs an approved call on the facts frozen when it asked, even if the conversation's marks change before the owner answers」 | |
+| 4 | 已做 | `test/integration/tool-action-registry.test.ts`「[ADR-0257] sets the reminder without a card after outside content when the owner's own words clearly asked for it, and records what was checked」；`test/integration/tool-action-registry.test.ts`「[ADR-0257] still asks the owner when the check says no, is unsure, is not confident, quotes words the owner never said, fails, or times out」；`apps/agent-service/test/production-owner-intent.unit.test.ts`「[ADR-0257][I-129] sends only the owner's own words, health and card numbers included: no agent text, no password or key, nothing after the triggering message」 | |
+| 5 | 没做 | 卡片已做（`test/integration/tool-action-registry.test.ts`「[ADR-0257] keeps the card's reason short when many outside sources were read」），服务器也给出内置规则（`test/integration/memory-page-and-rules.test.ts`「[ADR-0257] shows the built-in action rules on the rule list and switches one through the rule command」）。差：App 不显示服务器给的 `builtIn` 列表，也没有切换“每次都问”的地方。照 [ADR 0370](0370-what-waits-for-the-owner-has-one-page-and-asking-first-is-chosen-per-ability.md) 决定 11，这份清单不做、按内置规则分的开关删掉，还没有 PR，等 [PR 1526](https://github.com/sixianli/himawari-agent/pull/1526) 合并后接着做 | 2027-01-05 |
+| 6 | 已做 | `npm run check:prompt-prefix`；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「keeps turns that set a reminder append-only, with the reminder tool listed in every request」 | |
 
 <a id="new-values"></a>
 

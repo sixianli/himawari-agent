@@ -66,7 +66,7 @@ struct MemoryBackgroundPage: View {
         SettingsPage(title: M.memoryBackgroundName) {
             switch store.phase {
             case .loading:
-                ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+                LoadingState().fillsPage()
             case .failed(let failure):
                 ContentUnavailableView {
                     Label(M.statusFailureTitle(failure), systemImage: ServerStatusPage.failureSymbol(failure))
@@ -77,13 +77,13 @@ struct MemoryBackgroundPage: View {
                     Button(M.tryAgain) { Task { await store.load() } }
                         .buttonStyle(.bordered)
                 }
-                .frame(minHeight: DesignTokens.Size.emptyMinHeight)
+                .fillsPage()
             case .loaded(let status):
                 if let detail = status.memoryBackground {
                     loaded(MemoryBackgroundReport(detail))
                 } else {
                     ContentUnavailableView(M.statusLevelValue(.unchecked), systemImage: "questionmark.circle")
-                        .frame(minHeight: DesignTokens.Size.emptyMinHeight)
+                        .fillsPage()
                 }
             }
         }

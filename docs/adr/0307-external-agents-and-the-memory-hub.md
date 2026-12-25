@@ -6,7 +6,8 @@ supersedes: "https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941
 superseded_by: ""
 date: "2026-11-26"
 covers: "apps/agent-service/src/production-mcp-read.ts, apps/agent-service/src/production-mcp-authorization.ts, apps/agent-service/src/production-mcp-authorization-routes.ts, apps/agent-service/src/production-mcp-client-metadata.ts, apps/agent-service/src/production-mcp-memory-writer.ts, apps/agent-service/src/production-mcp-sync.ts, apps/agent-service/src/production-mcp-connections-control.ts, packages/persistence-sqlite/src/sqlite-mcp-oauth-operations.ts, packages/persistence-sqlite/src/sqlite-external-memory-proposal-operations.ts, packages/persistence-sqlite/src/sqlite-mcp-memory-sync-operations.ts, packages/persistence-sqlite/src/external-proposal-text.ts"
-verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
+verified_at: "f84bec09d539f99169fd4319a51e42651a2c751e"
+implementation: in_progress
 ---
 
 # ADR 0307：外部 agent 经一个 MCP 入口读写 Himawari 的记忆
@@ -27,6 +28,7 @@ verified_at: "2f0f9f248a3a71295db329d8919a2e182c27e8a9"
   - [怎样触发读和推](#triggers)
   - [用量和上限](#usage)
   - [数据导出和删除](#export)
+- [实现对照](#implementation-map)
 - [还没做到的](#not-yet)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -79,7 +81,7 @@ Andy 要 Himawari 当他的记忆中心：别的 AI agent（Claude Code、Codex�
     - `find_memories`：调用聊天里 `memory_search` 用的同一套检索。可选参数 `project` 只搜某个项目的笔记；`auto` 给钩子用，最多 3 条（`AUTO_FIND_LIMIT`），相关度不够就返回空，不带“没找到”这类文字。
     - `today_context`：主人时区的今天日期和时间、48 小时内的提醒、今天和昨天的对话摘要（最多 8 段，只读已生成的，不补生成）；摘要读失败不挡提醒，标 `recentDaysComplete: false`。
 11. 所有接入读到的范围一样：健康等以前存成 sensitive 的内容和普通记忆一样给，只有 restricted（密码、密钥）永远不给，提醒正文、对话摘要也一样（Andy 2026-11-28 定，I-129；原先每个接入有自己的读取上限，默认 `private`，已删掉。数据库里的 `read_ceiling` 列不再读写，新建的接入写 `private`（2026-12-16 起，ADR 0331），等以后一次迁移删掉）。
-12. 返回之前把全部文字一起交给 `maskSensitiveTexts` 遮盖（机器密钥、密码、验证码、银行卡号、证件号），一次返回里点名过的密码在别处单独出现也遮；占位符只写类别不带序号，所以同一段文字的遮法不随同批其他内容变。外部 agent 会把内容转给它自己的模型，这一段不经 Himawari 的出口，所以在这里先遮。
+12. 返回之前把全部文字一起交给 `maskSensitiveTexts` 遮盖（机器密钥、密码、验证码；银行卡号、证件号原样给，和 [ADR 0305](0305-recognizing-and-masking-secrets.md) 第 5 条一致），一次返回里点名过的密码在别处单独出现也遮；占位符只写类别不带序号，所以同一段文字的遮法不随同批其他内容变。外部 agent 会把内容转给它自己的模型，这一段不经 Himawari 的出口，所以在这里先遮。
 13. 每次交出了内容的读取写一条 `external_read` 决策记录：`reasonCode` 是工具名，`subjectRef` 是接入编号，`inputs.memoryIds` 只写返回了正文的记忆编号，`costMicros` 是算问题向量的钱。决策记录写不进去，这次读取按失败处理，不交出内容。钩子自动搜索空手而归的只在按天统计表里计数，不写决策记录。
 14. 服务带使用说明，同样的触发条件也写进每个工具的描述；这些文字是固定的，登记在提示词目录（`mcp.*`）。它们只发给外部客户端，Himawari 自己发给模型的请求一个字节都不变。
 
@@ -105,8 +107,8 @@ Andy 要 Himawari 当他的记忆中心：别的 AI agent（Claude Code、Codex�
 19. 推来的关于主人的内容先进待确认表 `external_memory_proposals`，主人确认后才成为正式记忆（Andy 2026-11-11：“推过来的记忆先让我确认，我觉得 OK 了，再存到我们自己的记忆里面去”）。这张表只有写工具和记忆页的确认操作读写，组装发给模型的内容的代码不读它：没确认的内容不进记忆、不进概况、不进对话请求。
 20. 外部提议一律存成 private，不信也不看对方标的种类（2026-12-14 起，[ADR 0331](0331-only-secrets-are-kept-from-the-model-and-the-other-levels-go.md) 删掉了 public 和 sensitive；原先健康、财务两类按敏感处理、同一句话再来时只升不降，已删）。以前存成 sensitive 的旧提议读出时按 private 算。像规则的话（“以后都不要……”）按偏好类记忆进待确认。
 21. 去重按正文摘要，不按客户端：同一作用域里除被替换的以外同一摘要只有一行；同样的正文再来，回原来那一行的结论（待确认、已保存过、主人没有同意）。带固定编号的，同一编号带来新正文时旧的待确认标为被替换（`superseded`）；编号按客户端分开，一段正文被几个编号同时指着时，全都换掉才算被替换。待确认最多 1000 条，待确认加 30 天内拒绝和被替换还留正文的合计最多 5000 条，满了不收新正文（回 `mcp.propose-memory-full`）。
-22. 直接存：接入设成 `direct` 时，先照常提交进待确认，再由写入器的 `keepDirect` 在同一把队列锁里按网页确认同一套代码保存，批次号 `batch-direct-` 开头，可以整批撤销。来源写“外部 agent 送来，未经确认直接保存”，决策记录原因码 `mcp_proposal_kept_direct`。原先敏感的留在待确认，ADR 0331 删掉敏感等级后不再区分。
-23. 网页确认：记忆页最上面一节“来自其他 agent · N 条待确认”（N 是 `status = 'pending'` 的行数，最多列 100 条），可以勾选后整批保存或不要、单条改一下再保存（最多 2000 字）；下面列最近 10 批，每批可以撤销。网关操作 `memory.external.respond`（一次 1 到 500 条）和 `memory.external.undo`。撤销把这批新建的记忆移进回收站，条目回到待确认。保存时用最终正文重算分级；已有一条正文完全相同、分级不低于它的正式记忆时，挂到那条上，不新建。记忆和“保存”决策记录在同一个事务里写（`DurableMemoryService.applyProposal`）。
+22. 直接存：接入设成 `direct` 时，`propose_memory`、`propose_memories` 和 `sync_memories` 都先照常提交进待确认，再由写入器的 `keepDirect` 在同一把队列锁里按主人确认同一套代码保存，批次号 `batch-direct-` 开头，可以整批撤销。来源写“外部 agent 送来，未经确认直接保存”，决策记录原因码 `mcp_proposal_kept_direct`。原先敏感的留在待确认，ADR 0331 删掉敏感等级后不再区分。
+23. 在哪确认、怎么存下、怎么撤销，按 [ADR 0370](0370-what-waits-for-the-owner-has-one-page-and-asking-first-is-chosen-per-ability.md#decision) 决定 1 到 4 和 6。网关操作 `memory.external.respond` 按“一个接入、到哪一条为止、去掉哪几条”处理整批；`memory.external.undo` 撤销一批，把这批新建的记忆移进回收站，`askAgain` 为真时条目回到待确认，为假时算不要。已有一条正文完全相同、分级不低于它的正式记忆时，挂到那条上，不新建。记忆和“保存”决策记录在同一个事务里写（`DurableMemoryService.applyProposal`）。
 24. 不支持确认框的客户端、确认框被关掉、或回答快于 1.5 秒（`MCP_PROPOSAL_UNSEEN_ANSWER_MS`，Claude 桌面 App 的 Code 标签声明支持确认框却约 10 毫秒自动回拒绝，见 anthropics/claude-code#105334）的，提议留在待确认，不当作主人拒绝；只有真正点了拒绝才记为已拒绝。确认框不是防恶意客户端的边界。
 25. 待确认不自动过期（过期等于悄悄丢掉主人的数据）。拒绝和被替换的条目 30 天后清掉正文和批次号，只留摘要挡重复提议。由提议保存成的记忆被彻底删除时，在同一个删除事务里把提议改为已拒绝并清掉正文；删除的是受限（restricted）记忆时，连同摘要相同的提议整行删掉，不留下能被试出原文的痕迹。
 26. 决策记录都是 `memory_candidate`：收到 `pending_approval`（`mcp_proposal_pending`）、保存 `kept`（`mcp_proposal_kept`，直接存是 `mcp_proposal_kept_direct`）、拒绝 `discarded`（`mcp_proposal_declined`）、被替换 `discarded`（`mcp_proposal_superseded`）。自动记忆的校准排除 `mcp_proposal_` 开头的原因码。
@@ -146,7 +148,7 @@ Andy 要 Himawari 当他的记忆中心：别的 AI agent（Claude Code、Codex�
 ### 用量和上限
 
 36. 用量存在按天统计表 `mcp_connection_usage_daily`，键是“接入 + 天 + 工具 + 进门方式（`oauth` 或 `service_token`）+ 是不是 `auto` + 计数项”，同一个键只累加。读取计调用、空手而归、有内容、失败、被限流；推送每次调用记一次，失败的也记。只统计认出了接入的调用。不用决策记录存这些数。
-37. App 的“接入的 agent”显示每个接入的用量和最近一次的时间。每个上限都在页面上显示当前用量。
+37. App 的“接入的 agent”显示每个接入最近一次的时间和推来记忆的次数；其余计数留在统计表里查问题用，不在 App 上摆出来。
 
 <a id="export"></a>
 
@@ -154,17 +156,59 @@ Andy 要 Himawari 当他的记忆中心：别的 AI agent（Claude Code、Codex�
 
 38. 待确认表随数据导出一起导出（全部状态），文件 `data/external-memory-proposals.jsonl` 和对应的结构文件，清单 `counts.externalProposals`。像机密的正文明文层只放遮盖后的样子，原文和摘要进封存文件。和任何一条受限记忆（含历史版本）正文相同的提议整条不导出，计入 `omitted`。没有正文的提议 `batchId` 置空。导入时目标库的这张表必须为空，按提议的规范化方式重算摘要，对不上整份拒绝（`DATA_IMPORT_SEAL_MISMATCH`）。现行导出格式见 [ADR 0289](https://github.com/sixianli/himawari-agent/blob/7d0ffcd52cbb69d4941871cf9bf08d93f3843da8/docs/adr/0289-data-export-v5-drops-owner-proposals.md)。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/production-http-composition-process.test.ts`「[P5-3] serves the MCP entry only to an OAuth access token and points a bare request to the sign-in details」 | |
+| 2 | 已做 | `test/integration/mcp-read.test.ts`「rejects requests without a valid access token, points to the sign-in details, and records nothing」；`test/integration/mcp-read.test.ts`「answers 503, not 401, when the token store cannot be read, and limits it like a signed-in request」；`test/integration/mcp-read.test.ts`「rejects a paused connection with 403 and a revoked one with 401 at once, and a resumed one works again」 | |
+| 3 | 已做 | `apps/agent-service/test/production-http-composition.unit.test.ts`「lets an agent connect through standard OAuth: discovery, registration, iPhone approval, tokens, refresh and revocation」；`test/integration/mcp-connections-store.test.ts`「rotates a refresh token once, and a second use revokes the whole family」；`test/integration/mcp-connections-store.test.ts`「forgets unused dynamic registrations after a day and caps how many wait unbound」 | |
+| 4 | 已做 | `test/integration/mcp-read.test.ts`「answers 429 after 30 signed-in requests a minute, without using up the rejected-request allowance」；`test/integration/mcp-read.test.ts`「answers 429 after 60 rejected tokens a minute and still serves a valid token」；`test/integration/mcp-read.test.ts`「limits automatic lookups on their own allowance and counts the refusals」 | |
+| 5 | 已做 | `test/integration/mcp-write.test.ts`「rejects a tampered confirmation or one reused for other content without saving」 | |
+| 6 | 已做 | `test/integration/mcp-connections-store.test.ts`「keeps registered clients unbound until a grant, then reuses the same connection」；`test/integration/mcp-read.test.ts`「never writes the token into failures, records, counts or replies」 | |
+| 7 | 已做 | `test/integration/mcp-connections-store.test.ts`「renames and pauses, and refuses any change once revoked」；`clients/apple/Tests/HimawariManageTests/AgentsStoreTests.swift`「testApprovingSendsTheChoiceWithFaceIDAndDropsTheGrant」；`clients/apple/Tests/HimawariManageTests/AgentsStoreTests.swift`「testChangingOneSettingSendsOnlyThatField」 | |
+| 8 | 已做 | `test/integration/mcp-write.test.ts`「records the connection as the source, not the client name on the answer」 | |
+| 9 | 已做 | `test/integration/mcp-read.test.ts`「never writes the token into failures, records, counts or replies」 | |
+| 10 | 已做 | `test/integration/mcp-read.test.ts`「refuses to register a read tool that does not declare its read sources」；`test/integration/mcp-read.test.ts`「gives the profile, every standing request and today's context in a fixed order, and the server carries instructions」；`test/integration/mcp-read.test.ts`「auto returns at most three memories where a plain lookup returns more」 | |
+| 11 | 已做 | `test/integration/mcp-read.test.ts`「[P5-B][I-129] every read tool reads memories saved as sensitive like any other」；`test/integration/mcp-read.test.ts`「[I-129] shows a profile memory saved as sensitive, and REVERSE: never a restricted one」 | |
+| 12 | 已做 | `apps/agent-service/test/production-mcp-read.unit.test.ts`「masks a named password wherever it appears in the response, before or after it is named」；`apps/agent-service/test/production-mcp-read.unit.test.ts`「masks a machine credential the text rules do not name」；`packages/sensitive-capture/test/redaction.unit.test.ts`「[I-129] keeps card and identity numbers from ruleset 3, and still masks passwords and codes next to them」 | |
+| 13 | 已做 | `test/integration/mcp-read.test.ts`「withholds the result when the read cannot be recorded」；`test/integration/mcp-read.test.ts`「counts an empty automatic lookup without a decision record, and records one that delivered」 | |
+| 14 | 已做 | `test/integration/mcp-read.test.ts`「gives the profile, every standing request and today's context in a fixed order, and the server carries instructions」；`npm run check:prompt-catalog` | |
+| 15 | 已做 | `test/integration/mcp-memory-sync.test.ts`「stores about-owner entries as pending, keeps versions and ignores a resend」；`test/integration/mcp-memory-sync.test.ts`「stores the business key in three columns and never merges two projects」；`test/integration/mcp-memory-sync.test.ts`「rolls the whole batch back when one entry cannot be stored」；`npm run check:mcp-sync` | |
+| 16 | 没做 | 服务器这一侧已做（`test/integration/mcp-memory-sync.test.ts`「brakes at more than half a day and cannot be walked around with several requests」；`test/integration/mcp-memory-sync.test.ts`「does not accept deletions that arrive through the OAuth login」；`test/integration/mcp-memory-sync.test.ts`「lists a brake hold and either releases the held deletions or keeps the entries」）。差：刹住以后要主人决定，App 里没有这一页，`memory.mcpSync.attentionResolve` 在 `ci/operations-pending.json` 里没有调用方。照 [ADR 0370](0370-what-waits-for-the-owner-has-one-page-and-asking-first-is-chosen-per-ability.md) 决定 12，和助手程序一起做 | 2027-01-05 |
+| 17 | 已做 | `test/integration/mcp-memory-sync.test.ts`「tells the connection when the owner deleted a confirmed memory and does not take it back」 | |
+| 18 | 已做 | `test/integration/mcp-write.test.ts`「[P5-3] counts proposal text the way the memory page does, and refuses secrets in the key」；`test/integration/mcp-write.test.ts`「[P5-3] the writer refuses long text, machine secrets and long keys itself」 | |
+| 19 | 已做 | `test/integration/mcp-write.test.ts`「[P5-3] keeps waiting text out of every memory the model can read」 | |
+| 20 | 已做 | `test/integration/mcp-write.test.ts`「[ADR 0331] a waiting proposal stored as sensitive before reads as private and saves directly, and the store takes only private」 | |
+| 21 | 已做 | `test/integration/mcp-write.test.ts`「[P5-3] replaces a waiting proposal when the same key brings new text, and counts each batch item on its own」；`test/integration/mcp-write.test.ts`「[P5-3] a key update from one client does not replace text another client sent without a key」；`test/integration/mcp-write.test.ts`「[P5-3] stops taking new text once 1000 proposals wait, without leaving its text behind」 | |
+| 22 | 已做 | `test/integration/mcp-write.test.ts`「[direct] saves a proposed memory at once on a connection set to direct save, with no confirmation box」；`test/integration/mcp-write.test.ts`「[direct] saves a whole propose_memories call as one batch the owner can undo, and does not save replaced ones」；`test/integration/mcp-write.test.ts`「[direct][ADR 0370] saves synced memories at once on a connection set to direct save」 | |
+| 23 | 已做 | `test/integration/mcp-write.test.ts`「[P5-3][ADR 0370] one agent's waiting memories are one card the owner saves with some left out, and can undo」；`test/integration/mcp-write.test.ts`「[ADR 0370] undoing from the agent's page counts as declined, so the same text does not ask again」；`test/integration/mcp-write.test.ts`「[ADR 0370] a card that grew since it was shown decides only what the owner saw, and a card that changed is refused」；`clients/apple/App/UITests/ApprovalsTests.swift`「testAnAgentsMemoriesAreOneCardThatCanBeSavedInPartAndAskedAgain」 | |
+| 24 | 已做 | `test/integration/mcp-write.test.ts`「[P5-3] keeps the proposal waiting for the owner when the client cannot show a dialog, and answers resends the same way」；`test/integration/mcp-write.test.ts`「[P5-2 desktop][P5-3] keeps a decline that comes back before anyone could read the dialog waiting in Himawari」 | |
+| 25 | 已做 | `test/integration/mcp-write.test.ts`「[P5-3] drops the text of a rejected proposal after 30 days but keeps blocking the same text」 | |
+| 26 | 已做 | `test/integration/mcp-write.test.ts`「asks the owner in the client, saves after a confirm and records the decision」；`test/integration/mcp-write.test.ts`「shows kept outside proposals in the daily review, hides declined ones and keeps both out of calibration」 | |
+| 27 | 已做 | `test/integration/mcp-write.test.ts`「[ADR-0374][direct] gives other agents no way to set a standing rule, even on a connection set to direct save」；不再出现「propose_rule」 | |
+| 31 | 已做 | `test/integration/mcp-memory-sync.test.ts`「approving a project activates its notes and later pushes land active」；`test/integration/mcp-write.test.ts`「hands project notes only to a search that names the project, after the owner approved it」；`test/integration/mcp-write.test.ts`「[ADR 0370] a first project note is one card, and the owner can take the approval back on the agent's page」；`clients/apple/App/UITests/ApprovalsTests.swift`「testAProjectsFirstNotesAreOneCardAndTheAnswerIsUnderHandled」 | |
+| 32 | 已做 | `test/integration/mcp-memory-sync.test.ts`「keeps ordinary names as plain text and groups NFC variants and padding」；`test/integration/mcp-memory-sync.test.ts`「refuses names that carry credentials without echoing them anywhere」 | |
+| 33 | 没做 | 第二、三档靠使用说明和工具描述，已做（`test/integration/mcp-read.test.ts`「gives the profile, every standing request and today's context in a fixed order, and the server carries instructions」）；第四档贴回已做（`clients/apple/Tests/HimawariManageTests/DataTransferTests.swift`「testPastedAnswerIsImportedInOneCommandWithoutAPreview」）。差：第一档的助手程序（见第 34 条）和第四档的“关于我”文本。还没派线程，协调者排在后面 | 2027-01-05 |
+| 34 | 没做 | 没有助手程序，服务令牌的进门方式也只在存储层有。还没派线程，协调者排在后面 | 2027-01-05 |
+| 35 | 已做 | `test/integration/mcp-read.test.ts`「gives the profile, every standing request and today's context in a fixed order, and the server carries instructions」 | |
+| 36 | 已做 | `test/integration/mcp-connections-store.test.ts`「only adds to the daily counts and reads them back in a fixed order within the day range」；`test/integration/mcp-write.test.ts`「[P5-B] counts every push call on the connection and the rejected ones as failed」 | |
+| 37 | 已做 | `clients/apple/Tests/HimawariManageTests/AgentsStoreTests.swift`「testNoAccessHidesTheRow」；`packages/calibration/test/mcp-connections.unit.test.ts`「covers the seven days ending today」 | |
+| 38 | 已做 | `test/integration/data-export-external-proposals.test.ts`「[ADR 0331] exports every proposal, imports it into an empty database and keeps rows, texts, keys and unkeyed clients identical, an old sensitive label read as private」；`test/integration/data-export-external-proposals.test.ts`「[reverse] leaves out every proposal whose text is a restricted memory's text, linked or not, in the plain files and the sealed file」 | |
+
 <a id="not-yet"></a>
 
 ## 还没做到的
 
-这些是已经定下、代码里还没有的部分，按 2026-11-26 的 main 核对：
+这些是已经定下、代码里还没有的部分，按 2026-12-22 的 main 核对：
 
 - 确认统一到 Himawari 里做：现在 `propose_memory` 在支持确认框的客户端里仍会弹框（`elicitationSupported`）；目标是去掉客户端里的确认框。
 - 第一档的助手程序和 Claude Code 插件不在本仓库里。
-- 网页上的“接入一个 agent”向导、待确认页的“先帮我筛一遍”（由低价模型给建议，要另出 ADR 定发给哪些模型、怎样遮盖）、第四档的“关于我”文本生成。
+- App 里没有地方处理第 16 条的删除刹车：照 [ADR 0370](0370-what-waits-for-the-owner-has-one-page-and-asking-first-is-chosen-per-ability.md#decision) 决定 12，和助手程序一起做。
+- 待确认页的“先帮我筛一遍”（由低价模型给建议，要另出 ADR 定发给哪些模型、怎样遮盖）、第四档的“关于我”文本生成。
 - Himawari 自己的日志、错误和指标里不出现令牌的自动检查。
-- iPhone 和 Mac App 上的批准页和“接入的 agent”页（服务端的网关操作已经有了）。
 
 <a id="options"></a>
 

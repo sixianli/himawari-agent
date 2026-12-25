@@ -8,6 +8,7 @@ import {
   type GatewayAuthenticationContext,
   type IdempotentAgentCommand,
   type JsonObject,
+  OPTION_CHOICE_MESSAGE_PREFIX,
   type PayloadProtectorPort,
   type PayloadStorePort,
   PORT_ERROR_CODES,
@@ -17,6 +18,7 @@ import {
   type ThreadRepositoryPort,
   type ToolActionRegistry,
   type ToolActionRow,
+  tappedOption,
 } from "@himawari-agent/application";
 import {
   MESSAGE_OPTION_DISMISS_ID,
@@ -47,7 +49,6 @@ type MessageId = NonNullable<Admission["messageId"]>;
 type ProductThreadMessage = Awaited<ReturnType<ThreadRepositoryPort["listMessages"]>>[number];
 
 export const OFFER_OPTIONS_CAPABILITY_REF = "owner.options.offer";
-export const OPTION_CHOICE_MESSAGE_PREFIX = "message:option:";
 
 const LABEL_LIMIT = 200;
 const REASON_LIMIT = 500;
@@ -429,8 +430,7 @@ export class ProductionMessageOptions {
       });
     }
     for (const message of input.messages) {
-      if (message.role !== "owner" || !message.id.startsWith(OPTION_CHOICE_MESSAGE_PREFIX))
-        continue;
+      if (message.role !== "owner" || !tappedOption(message.id)) continue;
       const choice = await this.#choice(message.id);
       if (choice) decorations.set(message.id, { options: null, chosenFrom: choice });
     }
@@ -645,9 +645,7 @@ export class ProductionMessageOptions {
     );
     const owner = later.find(({ role }) => role === "owner");
     if (owner) {
-      const choice = owner.id.startsWith(OPTION_CHOICE_MESSAGE_PREFIX)
-        ? await this.#choice(owner.id)
-        : undefined;
+      const choice = tappedOption(owner.id) ? await this.#choice(owner.id) : undefined;
       const chosen = choice?.setId === set.setId ? choice.optionId : undefined;
       return new Map(actions.map((id) => [id, id === chosen ? "chosen" : "stale"] as const));
     }

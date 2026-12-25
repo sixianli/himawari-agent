@@ -11,6 +11,7 @@ superseded_by: ""
 date: "2026-12-13"
 covers: "apps/agent-service/src/production-browser-tools.ts, packages/platform-node/src/device-browser-live.ts, packages/runtime-sandbox/src/user-computer/manager.ts, clients/apple/Sources/HimawariChat/BrowserLiveModel.swift, packages/runtime-sandbox/computer-image/himawari-browser.mjs, packages/runtime-sandbox/src/user-computer/client.ts, packages/gateway-contracts/src/process-step.ts, packages/prompt-catalog/src/tools.ts, packages/platform-node/src/device-api-routes.ts, clients/apple/Sources/HimawariManage/Vault/BrowserSitesSection.swift, clients/apple/Sources/HimawariManage/Vault/BrowserSignInSheet.swift, clients/chrome-extension/worker.js, clients/chrome-extension/page-guard.js, packages/platform-node/src/device-browser-chrome.ts, apps/agent-service/src/production-mac-chrome.ts, clients/apple/Sources/HimawariMacUI/MacChromeExtension.swift, clients/apple/Sources/HimawariCore/ChromeExtension.swift"
 verified_at: "5462c47d974b0ba61ca237a160f09a9f98871a49"
+implementation: implemented
 ---
 
 # ADR 0330：Himawari 用浏览器时你看得到画面、卡住时由你接手，浏览器和跑命令的电脑分开，Mac 上用你自己的浏览器
@@ -22,6 +23,7 @@ verified_at: "5462c47d974b0ba61ca237a160f09a9f98871a49"
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [上线顺序](#delivery-order)
 - [实现说明](#implementation-notes)
 - [放弃的做法](#options)
@@ -79,6 +81,24 @@ verified_at: "5462c47d974b0ba61ca237a160f09a9f98871a49"
 
 原型：<https://claude.ai/artifact/RLKS8s2Bb4ShxLE1iSg33k>（① 主流程可点，② 步骤页，③ 登录着的网站，④ 反向：没接手、只查公开网页，⑤ App 里的登录表单，⑥ Mac 上用你自己的浏览器）。
 
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/browser-live.test.ts`「reports there is nothing to watch before the browser has opened a page」；`test/integration/browser-live.test.ts`「streams the page, takes no input until the owner takes over, then lets their taps and Chinese text into the page while Himawari's own actions are refused」；`clients/apple/Tests/HimawariCoreTests/BrowserLiveTests.swift`「asksForFramesThatFitTheScreenWithinWhatTheServerAllows」 | |
+| 2 | 已做 | `test/integration/browser-live.test.ts`「streams the page, takes no input until the owner takes over, then lets their taps and Chinese text into the page while Himawari's own actions are refused」；`test/integration/browser-live.test.ts`「warns the owner before the takeover time runs out, then hands the browser back by itself」；`test/integration/browser-hand-over.test.ts`「lets the owner's touch in at once while a step is still waiting for the page, then hands the page back to that step when the owner lets go」 | |
+| 3 | 已做 | `test/integration/browser-live.test.ts`「does not leave the browser in the owner's hands when the screen that took over goes away while a small preview keeps watching」 | |
+| 4 | 已做 | 接手卡不设时限，发完卡这一轮就结束（[ADR 0381](0381-carts-stay-in-the-signed-out-browser-and-refusing-sites-open-in-your-mac-chrome.md) 决定 4 改的）：`test/integration/browser-hand-over.test.ts`「[ADR-0381] leaves a card with no deadline that says where it stopped, and tells the model to end this turn instead of waiting」；`test/integration/browser-hand-over.test.ts`「puts up a new card each time it asks, and none is waiting once the owner said not now」；`test/integration/tool-action-registry.test.ts`「[ADR-0330] asks the owner to take over the browser on a card every time, even when the owner's own words would let the same action through without one」 | |
+| 5 | 已做 | `test/integration/browser-app-sign-in.test.ts`「signs the site out when the owner asks, so the next visit lands on the login page and the list is empty」；`clients/apple/Tests/HimawariCoreTests/BrowserLiveTests.swift`「signedInSitesDecodeFromTheServerList」 | |
+| 6 | 已做 | `test/integration/browser-tool.test.ts`「keeps a picture of the page after each step for the steps page without giving it to the model」；`clients/apple/App/UITests/EndToEndTests.swift`「testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture」 | |
+| 7 | 已做 | `test/integration/browser-tool.test.ts`「tells the model the browser runs in the user's cloud computer, where sites the user signed in to on the phone or Mac are not signed in (ADR 0330)」；`test/integration/browser-tool.test.ts`「[ADR-0330] tells the model hand_over can name the block the owner has to handle, so the phone zooms there」 | |
+| 8 | 已做 | `test/integration/browser-live.test.ts`「streams frames over one WebSocket and carries the owner's takeover, text and hand-back」；`test/integration/browser-live.test.ts`「refuses an unsigned connection, a wrong host, an unknown thread and an unknown option, and tells a plain request to upgrade」 | |
+| 9 | 已做 | `packages/runtime-sandbox/test/user-computer.unit.test.ts`「同一个人的浏览器电脑和跑命令的电脑不是同一台」；`test/qualification/user-computer-qualification.ts`「反向：跑命令的电脑里读不到浏览器的资料目录，也连不到它的控制口」 | |
+| 10 | 已做 | `test/integration/browser-app-sign-in.test.ts`「fills and submits what the owner typed while the card waits, tells the model which boxes were filled but not what, and lists the site as signed in」；`test/integration/browser-app-sign-in.test.ts`「takes nothing from the phone when the card was not asking for a login, when the boxes do not match, or once it was used」；`clients/apple/App/UITests/EndToEndTests.swift`「testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver」 | |
+| 11 | 已做 | `test/integration/browser-mac-chrome.test.ts`「signs in on the site in the owner's Chrome: one card per site, typed password stays hidden, the login step goes back to the owner, steps have pictures, the tab closes when done, and the phone's live view says it is on the Mac」；`test/integration/browser-mac-chrome.test.ts`「[reverse] the owner clicks the page while Himawari works: Chrome stops at once, the next step reports the stop, and the tab stays with the owner」 | |
+
 <a id="delivery-order"></a>
 
 ## 上线顺序
@@ -103,6 +123,7 @@ verified_at: "5462c47d974b0ba61ca237a160f09a9f98871a49"
 - **请你接手卡（第 4 条）。** browser 工具的 `hand_over` 动作要写原因，没打开页面时拒绝。你说想自己看、自己点这个网页时，Himawari 也用它请你接手，不会说手机上看不到（事故 I-261222-2kpb）。卡片沿用同意卡的存储和推送，目标类型 `browser-hand-over`，每次都问、只批这一次，不给“以后都行”。卡没有时限，这一轮发完卡就结束，不占着等（[ADR 0381](0381-carts-stay-in-the-signed-out-browser-and-refusing-sites-open-in-your-mac-chrome.md#decision) 决定 4）；卡上写停在哪一页、什么时候看到的，购物车这类还写有什么、多少钱。“打开网页”或“我来操作”只打开画面并接手，不批卡，浏览器关了就重新加载那一页；“交还给 Himawari”先交回控制再批卡，收件箱据此开新的一轮，Himawari 读一遍页面再把结果告诉你，东西没了照实说。“先不用”拒卡，留着购物车的卡上是“清掉”，会清掉那个网站留下的东西；两种都开新的一轮告诉 Himawari，不重试。卡是那一轮留下的，所以那一轮结束后仍能同意，别的同意卡不行（`packages/persistence-sqlite/src/sqlite-durable-operations.ts` 的 `resolveApproval`）。
 - **记录。** `hand_over` 这一步按做过的事清单（ADR 0322）的规矩记一条“请你接手浏览器：原因”，撤不回；你操作了多少秒写在这一轮的过程记录里。你不经卡片、在画面里自己点“我来接手”不进清单，因为清单只记 Himawari 做的事；那段时间 Himawari 的浏览器动作都会被拒绝。
 - **浏览器里登录着的网站（第 5 条）。** 网页的 cookie（网站存在浏览器里的小段数据，登录凭据就在其中）分不出哪条是登录、哪条只是统计，全部列出来会混进大量没登录过的网站。所以浏览器程序在你接手后交还时记下当前页的网站、在保险箱填好登录时记下那个网站（存在浏览器电脑的 `$HOME/.himawari/browser/signed-in.json`），列表只显示其中现在还留着有效 cookie 的，过期的自动去掉。“退出登录”清掉这个网站所在域名下的全部 cookie 和站点存储（localStorage、IndexedDB、文件系统、Service Worker、Cache Storage），不清浏览器共用的缓存：按“全部类型”清会连整个浏览器的 GPU 缓存等一起清，Mac 上一次要好几秒（事故 I-261215-sksg）。两个动作都只对你自己的浏览器，设备接口是 `GET browser/sites` 和 `POST browser/sites/sign-out`。
+- **上面这条和下面 Mac 的 Chrome 那条已改（第 5、11 条）。** 只剩一个浏览器后，怎样算“登录着”、Mac 的 Chrome 什么时候用，以 [ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md#implementation-notes) 第 3 步为准：只是你去过不再算登录着；Mac 连着也不自动换过去，模型填 `where: "mac"` 才用。
 - **App 里的登录表单（第 10 条）。** 模型请你接手时可以带上用户名、密码两个输入框的编号（只限你自己的浏览器，不收验证码框），服务器先确认页面是 https，卡片上才出现“输入账号密码”。你在手机上填好，经 `POST browser/sign-in` 直接走保险箱填表那条路填进页面并提交；模型只知道填了哪几格，看不到值，记录里也没有。一次有效，填失败可以再填。卡片没有时限，所以卡里记着那两格当时的叫法；你填的时候浏览器可能已经关了，服务器重新打开那一页，按叫法找回两格再填，找不到或不止一个就报 `BROWSER_SIGN_IN_FORM_CHANGED`，不填。勾“存进保险箱”才另存一条登录项。
 - **对话里的画面、点开以后、“我来接手”（第 2、3 条）。** 这两处的做法已由 [ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md#implementation-notes) 取代：对话里是一张带活画面的卡，点开占满屏幕，碰到网页就归你，不用先点按钮。
 - **Mac 上的 Chrome（第 11 条）。** 扩展在 `clients/chrome-extension/`，读页面、找元素的脚本和云端浏览器共用 `packages/runtime-sandbox/computer-image/browser-page-scripts.mjs`。装法按 Andy 选的 A：Mac App 把扩展文件放进 `~/Library/Application Support/himawari-mac/chrome-extension/`，你在 Chrome 的扩展页打开开发者模式、加载这个文件夹；扩展编号由清单里的公钥固定（`bjebjooiodoppljijdjilbfkmmpfamap`），App 和测试都从清单现算。Mac App 每次启动时，文件夹里任何一个文件和 App 里带的不一样就换成新的，Chrome 重开后生效。扩展连服务器不保存任何钥匙：它经 Chrome 的本机程序通道（native messaging）叫起 Mac App 本身（Chrome 给的参数是扩展来源，App 只认这个编号），App 用这台 Mac 的设备签名向 `POST browser/chrome/token` 要一张 60 秒、只能用一次的票，只有 Mac 设备能要；扩展拿票连 `GET browser/chrome/socket`（WebSocket，票放在子协议里），连上后报扩展和 Chrome 版本。服务器同一时刻只认一条连接，后来的顶掉先前的。打开页面（`open`）时扩展连着，你自己的浏览器这一轮就走 Mac 的 Chrome，之后每一步都发给扩展；中途断了就报“Mac 上的 Chrome 断开了”，不悄悄换到云端。公开浏览器照旧在云端。扩展只在自己那组标签页里动，主页面跳到没同意过的网站会被拦下；你点它的页面、按 Esc、关掉或把标签页拖出那组，扩展立刻停，下一步告诉模型“你叫停了”，标签页留给你；这一轮结束时正常办完就关掉标签页，没办完就把标签页交还给你。Mac 上不用保险箱填表和接手卡，要登录时告诉你在 Chrome 里自己登。手机看你自己浏览器的画面时，如果在用 Mac 的 Chrome，画面直接说“在你 Mac 的 Chrome 里”。设置里的状态读 `GET browser/chrome`，“已装”还要本机程序被扩展叫起过一次。

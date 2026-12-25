@@ -36,8 +36,10 @@ import {
 } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { HOME_TEXT, ProductionHomeControl } from "../../apps/agent-service/src/production-home.ts";
+import { mcpAgentNames } from "../../apps/agent-service/src/production-mcp-connections.ts";
 import { ProductionMcpMemoryWriter } from "../../apps/agent-service/src/production-mcp-memory-writer.ts";
 import { ProductionMemoryControl } from "../../apps/agent-service/src/production-memory-control.ts";
+import { ProductionWaitingControl } from "../../apps/agent-service/src/production-waiting.ts";
 import {
   ProductionWebPush,
   WebPushPresence,
@@ -216,8 +218,19 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
         ?.run.threadId ?? null;
     const listApprovals = () =>
       repository.authorizationStore().listApprovals(OWNER_ID, AGENT_ID, { status: "pending" });
+    const waiting = new ProductionWaitingControl({
+      configuration: scope,
+      listApprovals,
+      agents: {
+        proposals: externalProposals,
+        projects: repository.mcpMemorySync(),
+        names: () => mcpAgentNames(repository.mcpConnections(), scope),
+      },
+      clock,
+    });
     const home = new ProductionHomeControl({
       settings,
+      waitingCount: () => waiting.count(),
       proactive: {
         overview: () =>
           readProactiveOverview({
@@ -520,7 +533,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
           : undefined;
       },
       listApprovals,
-      awaitingCount: () => home.awaitingCount(),
+      awaitingCount: () => waiting.count(),
       runThread,
       threadTitle: titled,
       readMessage: async () => undefined,
@@ -530,19 +543,20 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       onFailure: (error) => failures.push(error),
     });
 
-    const propose = (proposalId: string, text: string) =>
+    const propose = (proposalId: string, text: string, subjectRef = "mcp-connection:claude-code") =>
       externalProposals.submit({
         proposalId,
         text,
         category: "preference",
         client: "claude-code",
-        subjectRef: "mcp-client:claude-code",
+        subjectRef,
         sourceKey: null,
       });
 
     return {
       repository,
       home,
+      waiting,
       read,
       propose,
       failureNames,
@@ -577,7 +591,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     expect(snapshot.incompleteSources).toEqual([]);
     expect(snapshot.upcoming).toEqual([]);
     expect(snapshot.revision).toMatch(/^[0-9a-f]{64}$/u);
-    expect(await f.home.awaitingCount()).toBe(0);
+    expect(await f.waiting.count()).toBe(0);
   });
 
   it("shows a pending approval, also one queued without a screen, and drops it once it expires", async () => {
@@ -639,7 +653,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     const snapshot = await f.read();
     expect(keys(snapshot)).toEqual(["insight:insight-rule", "insight:insight-plain"]);
     expect(snapshot.items.map(({ rank }) => rank)).toEqual(["rule", "awaiting"]);
-    expect(snapshot.awaitingCount).toBe(2);
+    expect(snapshot.awaitingCount).toBe(0);
     expect(snapshot.items[1]).toMatchObject({
       kind: "heads_up",
       sentence: "田中把会改到 15:00",
@@ -668,7 +682,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     ).toBe(true);
     const after = await f.read();
     expect(keys(after)).toEqual(["insight:insight-rule"]);
-    expect(after.awaitingCount).toBe(1);
   });
 
   it("shows a memory reminder once it is due, lists the rest as upcoming, and drops one dismissed", async () => {
@@ -677,7 +690,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     await f.remind("reminder-later", "交报税材料", at(5 * 1440), at(6 * 1440));
     const snapshot = await f.read();
     expect(keys(snapshot)).toEqual(["reminder:reminder-due"]);
-    expect(snapshot.awaitingCount).toBe(1);
+    expect(snapshot.awaitingCount).toBe(0);
     expect(snapshot.items[0]).toMatchObject({
       kind: "heads_up",
       sentence: "给妈妈打电话",
@@ -713,7 +726,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     });
     const after = await f.read();
     expect(after.items).toEqual([]);
-    expect(after.awaitingCount).toBe(0);
   });
 
   it("gives every action that runs a command a binding the server resolves back to that command, and none to the ones it cannot run", async () => {
@@ -820,7 +832,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     });
     for (const locale of ["zh-CN", "en", "ja"] as const) {
       const snapshot = await f.read(locale);
-      expect(snapshot.awaitingCount).toBe(1);
+      expect(snapshot.awaitingCount).toBe(0);
       expect(snapshot.items[0]).toMatchObject({
         key: "connection:gmail",
         kind: "problem",
@@ -839,7 +851,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
       cursor: null,
       now: NOW,
     });
-    expect((await f.read()).awaitingCount).toBe(0);
+    expect((await f.read()).items).toEqual([]);
   });
 
   it("shows unattended runs and failures without counting them, and never an empty sentence", async () => {
@@ -873,7 +885,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
 
     const snapshot = await f.read();
     expect(snapshot.awaitingCount).toBe(0);
-    expect(await f.home.awaitingCount()).toBe(0);
+    expect(await f.waiting.count()).toBe(0);
     expect(snapshot.items.map(({ key, kind }) => [key, kind])).toEqual([
       ["run:run-background-failed", "problem"],
       ["run:run-failed", "problem"],
@@ -912,68 +924,35 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     ];
     const first = await f.read();
     expect(first.items.map(({ key, rank }) => [key, rank])).toEqual(expected);
-    expect(first.awaitingCount).toBe(5);
+    expect(first.awaitingCount).toBe(1);
     expect(first.items.filter(({ awaitsOwner }) => awaitsOwner)).toHaveLength(5);
     const second = await f.read();
     expect(second.revision).toBe(first.revision);
     expect(second.items).toEqual(first.items);
   });
 
-  it("keeps the real count and says so when the list is cut", async () => {
+  it("says so when the list is cut", async () => {
     const f = await fixture({ ...DEFAULT_HOME_FEED, awaitingLimit: 2, sourceReadLimit: 2 });
     for (let index = 0; index < 4; index += 1)
       await f.remind(`reminder-${index}`, `提醒 ${index}`, at(-10 - index), at(60 + index));
     await f.createApproval("approval-1");
     const snapshot = await f.read();
     expect(snapshot.items.filter(({ awaitsOwner }) => awaitsOwner)).toHaveLength(2);
-    expect(snapshot.awaitingCount).toBe(5);
+    expect(snapshot.awaitingCount).toBe(1);
     expect(snapshot.awaitingTruncated).toBe(true);
-    expect(await f.home.awaitingCount()).toBe(5);
   });
 
-  it("shows what another agent proposed to remember, keeps the real count past the read limit", async () => {
-    const f = await fixture({ ...DEFAULT_HOME_FEED, sourceReadLimit: 2 });
-    expect((await f.read()).items).toEqual([]);
+  it("[ADR 0370] counts one agent's waiting memories as one, the same on every surface, and leaves them out of the list", async () => {
+    const f = await fixture();
     await f.propose("proposal-1", "我喝咖啡不加糖");
     await f.propose("proposal-2", "我周三不开会");
-    await f.propose("proposal-3", "我住在东京");
-    const snapshot = await f.read();
-    expect(snapshot.items).toHaveLength(2);
-    expect(snapshot.awaitingCount).toBe(3);
-    expect(snapshot.awaitingTruncated).toBe(true);
-    expect(await f.home.awaitingCount()).toBe(3);
-    for (const item of snapshot.items) {
-      expect(item.key).toMatch(/^external_proposal:proposal-[123]$/u);
-      expect(item).toMatchObject({
-        kind: "memory_confirm",
-        awaitsOwner: true,
-        sentenceBasis: "recorded",
-        target: { type: "external_proposal" },
-        source: { type: "agent", from: "claude-code" },
-        actions: [{ action: "keep" }, { action: "reject" }],
-      });
-      expect(["我喝咖啡不加糖", "我周三不开会", "我住在东京"]).toContain(item.sentence);
-    }
-  });
-
-  it("still answers when one entry has an id the contract cannot carry, says the source is incomplete and sends no badge", async () => {
-    const f = await fixture();
-    await f.propose("proposal ok/1", "我喝咖啡不加糖");
-    await f.propose("proposal-2", "我周三不开会");
+    await f.propose("proposal-3", "我住在东京", "mcp-connection:other");
     await f.createApproval("approval-1", { expiresAt: at(60) });
+    await f.recordMail([{ id: "plain", summary: "普通邮件" }]);
     const snapshot = await f.read();
-    expect(keys(snapshot)).toEqual(["approval:approval-1", "external_proposal:proposal-2"]);
-    expect(snapshot.incompleteSources).toEqual(["external_proposals"]);
-    expect(snapshot.awaitingCount).toBe(2);
-    expect(await f.home.awaitingCount()).toBeUndefined();
-
-    await f.apple.pairIphone("dev_phone00000000000000000");
-    await f.repository.webPush().setKind({ ...scope, kind: "reminder", enabled: false, now: NOW });
-    await f.repository.webPush().setKind({ ...scope, kind: "run", enabled: false, now: NOW });
-    await f.push.tick();
-    await f.push.tick();
-    expect(f.apple.alerts()).toHaveLength(1);
-    expect(f.apple.alerts()[0]?.badge).toBeUndefined();
+    expect(keys(snapshot).sort()).toEqual(["approval:approval-1", "insight:insight-plain"]);
+    expect(snapshot.awaitingCount).toBe(3);
+    expect(await f.waiting.count()).toBe(3);
   });
 
   it("[ADR 0331] reads a mail insight and an upcoming reminder's memory stored as sensitive before as private", async () => {
@@ -1014,7 +993,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     await f.remind("reminder-later", "以后的提醒", at(1440), at(2 * 1440));
     const snapshot = await f.read();
     expect(snapshot.items).toHaveLength(1);
-    expect(snapshot.awaitingCount).toBe(2);
+    expect(snapshot.awaitingTruncated).toBe(true);
     expect(snapshot.upcoming.map(({ reminderId }) => reminderId)).toEqual(["reminder-later"]);
   });
 
@@ -1048,7 +1027,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     expect(snapshot.upcoming).toEqual([]);
     expect([...snapshot.incompleteSources].sort()).toEqual(["reminders", "upcoming"]);
     expect(new Set(f.failureNames)).toEqual(new Set(["HOME_ITEM_ID_NOT_SHOWABLE"]));
-    expect(await f.home.awaitingCount()).toBeUndefined();
   });
 
   it("still lists a later reminder as upcoming when due ones alone would fill the upcoming limit", async () => {
@@ -1089,7 +1067,6 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     const full = await f.read();
     expect(full.incompleteSources).toEqual([]);
     expect(full.items.map(({ key }) => key)).toEqual(["insight:insight-first"]);
-    expect(await f.home.awaitingCount()).toBe(1);
     f.sql((handle) =>
       handle
         .prepare(
@@ -1107,22 +1084,23 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     const cut = await f.read();
     expect(cut.incompleteSources).toEqual(["mail"]);
     expect(cut.items).toHaveLength(1);
-    expect(await f.home.awaitingCount()).toBeUndefined();
   });
 
   it("puts the same number on the iPhone badge as the home count", async () => {
     const f = await fixture();
     await f.apple.pairIphone("dev_phone00000000000000000");
     await f.createApproval("approval-1", { expiresAt: at(60) });
+    await f.propose("proposal-1", "我喝咖啡不加糖");
+    await f.propose("proposal-2", "我周三不开会");
     await f.recordMail([{ id: "plain", summary: "普通邮件" }]);
     await f.remind("reminder-old", "七小时前到点的提醒", at(-7 * 60), at(-6 * 60));
     f.seedRun("run-scheduled", { sourceType: "schedule", status: "running", when: at(-1) });
 
     const snapshot = await f.read();
-    expect(snapshot.awaitingCount).toBe(3);
+    expect(snapshot.awaitingCount).toBe(2);
     await f.push.tick();
     await f.push.tick();
     expect(f.failures).toEqual([]);
-    expect(f.apple.alerts().map(({ badge }) => badge)).toEqual([3]);
+    expect(f.apple.alerts().map(({ badge }) => badge)).toEqual([2]);
   });
 });

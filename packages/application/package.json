@@ -31,6 +31,7 @@
     "./apple-push": "./src/ports/apple-push.ts",
     "./rule-ref": "./src/rules/rule-ref.ts",
     "./proactive-sources": "./src/ports/proactive-sources.ts",
+    "./tool-recovery": "./src/ports/tool-recovery.ts",
     "./trials": "./src/ports/trials.ts"
   },
   "dependencies": {

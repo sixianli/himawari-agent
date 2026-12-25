@@ -144,15 +144,15 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 代码在第 1 个 PR（1754），上线时先不开；用 Jev 把 51 种停法考过，再把 `runEnding`、`runProof` 写进生产配置。打开后先只记不催：核对照跑，只记下“会不会接着办”。攒 50 次不该接着办的真实停法（最多 5 天）逐条看过、一次都没看错，由「照方案让 Himawari 把事情办到底」线程打开配置 `runPolicy.runEndings.goOn` | 2027-01-06 |
+| 1 | 没做 | 代码在 [PR 1754](https://github.com/sixianli/himawari-agent/pull/1754)。51 种停法 2026-12-25 用 jev-1.16 考过三遍（[运行 51718222437](https://github.com/sixianli/himawari-agent/actions/runs/51718222437)）：不该催的催了 0/93，没到头就停的接住 58/60，没答上来 0。`runEnding`、`runProof` 已写进生产配置，先只记不催：核对照跑，只记下“会不会接着办”。攒 50 次不该接着办的真实停法（最多 5 天）逐条看过、一次都没看错，而且两套题的登记进了 main（等 [PR 1780](https://github.com/sixianli/himawari-agent/pull/1780) 的评测裁判），由「照方案让 Himawari 把事情办到底」线程打开配置 `runPolicy.runEndings.goOn` | 2027-01-06 |
 | 2 | 没做 | 同决定 1 | 2027-01-06 |
 | 3 | 没做 | 同决定 1 | 2027-01-06 |
 | 4 | 没做 | 同决定 1 | 2027-01-06 |
 | 5 | 已做 | `packages/runtime-pi/test/run-ending-review.compat.test.ts`「[ADR-0400] closes only the step that leads nowhere and lets the run finish another way」 | — |
-| 6 | 没做 | 还没写；等 PR 1551 合入，由「照方案让 Himawari 把事情办到底」线程开第 2 个 PR | 2027-01-06 |
+| 6 | 没做 | 挂起、程序自己再试、好了带着原话回来，服务器部分已写，测试在 `test/integration/tool-recovery.test.ts`。还差回答下面那一行“在等：… · 查看”：它和“欠着的事”同一页，等 ADR 0377 的 App 部分进 main 再接，由「照方案让 Himawari 把事情办到底」线程做 | 2027-01-06 |
 | 7 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks it to try another way, do what needs no user, open what it made, and settle small choices」 | — |
 | 8 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「标坏：7 天里 2 件接着办过还是没成，上首页，点进去就是那两件」；开发者首页“每一轮”下面的“有没有办到底”，照 Andy 2026-12-24 11:11 JST 同意的原型做 | — |
-| 9 | 没做 | 还没写；等 ADR 0369 的试跑合入，由「照方案让 Himawari 把事情办到底」线程开第 3 个 PR；只批了先跑一次 | 2027-01-06 |
+| 9 | 没做 | 代码已写：一件件从原话重办、另一个人验、趁你没开着 App 时开下一件、钱到上限写“没跑”、重启接着跑、成绩进开发者页“评测”，测试在 `test/integration/real-jobs.test.ts`；清单只以密文经过运维动作 `real-jobs`，在生产机上也加密存，跑完就删。还没跑：上线后由「照方案让 Himawari 把事情办到底」线程只跑这一次，读完 20 件的过程，把成绩和花费给 Andy 看。“找你几次”程序只记下打算做却没真做的动作，这一次由线程读过程数。“上周办成、这周没办成先重跑”和每周跑，等 Andy 看过第一次再定 | 2027-01-06 |
 
 <a id="other-plans"></a>
 

@@ -88,7 +88,7 @@ async function fakeComputers(place, github, leak) {
           "base64",
         ),
       ];
-    return [1, `没有送出去 ${REPOSITORY} ${TOKEN}`];
+    return [1, `##[error]没有送出去 ${REPOSITORY} ${TOKEN}`];
   };
   const server = createServer((socket) => {
     socket.on("error", () => socket.destroy());
@@ -106,7 +106,22 @@ async function fakeComputers(place, github, leak) {
   return { socketPath, calls };
 }
 
-async function probe({ leak, configured = true, repositories, noticesGated } = {}) {
+function refusingRelease(refusal) {
+  const release = directory();
+  const modules = {
+    "platform-node/dist/index.js": `export class GithubApp { async repositoryToken() { throw new Error(${JSON.stringify(refusal)}); } }`,
+    "agent-service/dist/production-project-github.js":
+      "export class ProjectGithub {}\nexport const lineBranchPrefix = (id) => `himawari/`.concat(id, `/`);",
+  };
+  writeFileSync(path.join(release, "package.json"), JSON.stringify({ type: "module" }));
+  for (const [name, text] of Object.entries(modules)) {
+    mkdirSync(path.dirname(path.join(release, name)), { recursive: true });
+    writeFileSync(path.join(release, name), text);
+  }
+  return release;
+}
+
+async function probe({ leak, configured = true, repositories, noticesGated, refusal } = {}) {
   const place = directory();
   const [name] = REPOSITORY.split("/").slice(1);
   const one = { name, full_name: REPOSITORY, default_branch: "main", private: true };
@@ -136,6 +151,7 @@ async function probe({ leak, configured = true, repositories, noticesGated } = {
       secrets,
       computers.socketPath,
       github.origin,
+      ...(refusal ? [refusingRelease(refusal)] : []),
     ],
     { stdio: ["ignore", "pipe", "pipe"] },
   );
@@ -181,6 +197,17 @@ describe("[ADR-0366] 上线后在真的测试仓库上读回接 GitHub", () => {
     const { said, status } = await probe({ noticesGated: true });
     expect(said).toContain("OPS_PROJECT_GITHUB forged_notices_arrive_and_are_refused FAIL");
     expect(status).toBe(1);
+  });
+
+  it("[I-261225-c8tn] GitHub 半路拒绝时说得出拒绝的是哪一种，日志里也没有会被 GitHub 改写的记号", async () => {
+    const refused = await probe({ refusal: "GITHUB_REFUSED HTTP 403" });
+    expect(refused.said).toContain("OPS_PROJECT_GITHUB_STOPPED GITHUB_REFUSED HTTP 403\n");
+    expect(refused.said).toContain("## [error]没有送出去");
+    expect(refused.said).not.toContain("##[");
+    expect(refused.status).toBe(1);
+    const unknown = await probe({ refusal: `broke on ${REPOSITORY}` });
+    expect(unknown.said).toContain("OPS_PROJECT_GITHUB_STOPPED PROBE_BROKE\n");
+    expect(unknown.said).not.toContain("somebody");
   });
 
   it("没配置、或者认不准哪个是测试仓库时，什么都不碰", async () => {

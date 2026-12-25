@@ -23,6 +23,7 @@ struct BrowserSightClock<Content: View>: View {
 struct BrowserSightView: View {
     let model: BrowserLiveModel
     var offersAnotherTry = true
+    var openOnPhone: ((URL) -> Void)?
 
     var body: some View {
         BrowserSightClock(model: model) { words in
@@ -49,6 +50,30 @@ struct BrowserSightView: View {
         }
     }
 
+    private var ways: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { wayButtons }
+            VStack(spacing: 10) { wayButtons }
+        }
+        .padding(.top, 6)
+    }
+
+    @ViewBuilder
+    private var wayButtons: some View {
+        Button(L.text("browser.sight.again")) { Task { await model.openAgain() } }
+            .prominentButton(ownAddress == nil ? .glass : .secondary)
+            .fixedSize()
+            .accessibilityIdentifier("browser.sight.again")
+        if let openOnPhone, let ownAddress {
+            Button(OwnDevice.text("browser.phone.open")) { openOnPhone(ownAddress) }
+                .prominentButton()
+                .fixedSize()
+                .accessibilityIdentifier("browser.phone.open")
+        }
+    }
+
+    private var ownAddress: URL? { openOnPhone == nil ? nil : model.ownAddress }
+
     private var ending: String? {
         switch model.phase {
         case .connecting, .live: nil
@@ -68,13 +93,7 @@ struct BrowserSightView: View {
                     .foregroundStyle(Color.hmMuted)
                     .monospacedDigit()
             }
-            if offersAnotherTry, words.offersAnotherTry {
-                Button(L.text("browser.sight.again")) { Task { await model.openAgain() } }
-                    .prominentButton()
-                    .fixedSize()
-                    .padding(.top, 6)
-                    .accessibilityIdentifier("browser.sight.again")
-            }
+            if offersAnotherTry, words.offersAnotherTry { ways }
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)

@@ -731,6 +731,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       account: null,
       connectedAt: null,
       added: false,
+      access: null,
     });
 
     expect(await h.proactive.completeAppAuthorization({ deviceId: "device-a", state })).toBe(
@@ -740,6 +741,7 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
       name: "gmail",
       status: "connected",
       account: "andy@example.com",
+      access: ["read"],
     });
     await h.proactive.stop();
     expect((await h.overview()).connection).toMatchObject({
@@ -888,6 +890,21 @@ describe("[PG-12] proactive Gmail checks in the running service", () => {
     expect(
       late.google.calls.filter(({ url }) => url === "https://oauth2.googleapis.com/token"),
     ).toEqual([]);
+  });
+
+  it("[I-261212-hijf] reads a mail whose stored words are gone from Gmail again, word for word as it arrived, and says so when Gmail no longer has it", async () => {
+    const h = await setup();
+    await connect(h);
+    await h.proactive.stop();
+    const arrived = h.submitted[0];
+    expect(h.submitted).toHaveLength(1);
+    const signal = new AbortController().signal;
+    expect(await h.proactive.rereadMailForInbox(arrived?.sourceRef ?? "", signal)).toEqual({
+      kind: "found",
+      summary: arrived?.summary,
+    });
+    expect(await h.proactive.rereadMailForInbox("deleted-since", signal)).toEqual({ kind: "gone" });
+    expect(await h.proactive.rereadMailForInbox("sale", signal)).toEqual({ kind: "gone" });
   });
 
   it("[PG-12] lets the owner tune, rate and disconnect, which revokes Google access and forgets the mail", async () => {

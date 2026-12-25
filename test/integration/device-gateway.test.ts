@@ -227,25 +227,21 @@ describe("[第11批] 原生页面经设备接口走和网页同一个处理程�
     await h.repository.close();
   });
 
-  it("外部提议全部拒绝免面容；含保留或改写的要确认签名且不留审计", async () => {
+  it("别的 agent 送来的记忆整批不要免面容；存下要确认签名且不留审计", async () => {
     const h = await harness();
     const client = await pairAndConfirm(h);
-    const respond = (items: unknown[]) =>
-      gatewayBody({ gateway: "v2", type: "memory.external.respond", payload: { items } });
-    const keep = await gateway(
-      h,
-      client,
-      respond([{ proposalId: "p1", decision: "keep", editedText: null }]),
-    );
+    const respond = (keep: boolean) =>
+      gatewayBody({
+        gateway: "v2",
+        type: "memory.external.respond",
+        payload: { connectionId: "conn-a", through: 1, total: 1, keep, except: [] },
+      });
+    const keep = await gateway(h, client, respond(true));
     expect(keep.statusCode).toBe(403);
     expect(keep.json()).toEqual({ error: { code: "DEVICE_GATEWAY_CONFIRM_REQUIRED" } });
     expect(await auditTrail(h)).toEqual([]);
-    const reject = await gateway(
-      h,
-      client,
-      respond([{ proposalId: "p1", decision: "reject", editedText: null }]),
-    );
-    expect(reject.json()).not.toEqual({ error: { code: "DEVICE_GATEWAY_CONFIRM_REQUIRED" } });
+    const decline = await gateway(h, client, respond(false));
+    expect(decline.json()).not.toEqual({ error: { code: "DEVICE_GATEWAY_CONFIRM_REQUIRED" } });
     expect((await auditTrail(h))[0]).toContain(
       `device.gateway.tighten:${client.deviceId}:v2:memory.external.respond:accepted`,
     );

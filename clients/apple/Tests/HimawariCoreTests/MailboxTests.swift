@@ -10,13 +10,14 @@ import Testing
     private func at(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
 
     @Test func readsTheAddressTheOwnersMailboxesAndTheDomainExpiry() throws {
-        let mailbox = try Mailbox.decode(snapshot(#"{"address":"himawari@siyi.win","paused":true,"domain":"siyi.win","domainExpiresAt":"2027-09-10T00:00:00.000Z","ownerMailboxes":[{"address":"andy@example.com"}],"signature":{"onBehalfOf":"Andy","line":"我是 AI，替Andy办事。"},"generatedAt":"2026-12-22T06:00:00.000Z"}"#))
+        let mailbox = try Mailbox.decode(snapshot(#"{"address":"himawari@siyi.win","paused":true,"domain":"siyi.win","domainExpiresAt":"2027-09-10T00:00:00.000Z","ownerMailboxes":[{"address":"andy@example.com"}],"signature":{"onBehalfOf":"Andy","line":"我是 AI，替Andy办事。"},"accounts":[{"site":"shop.example","address":"h1@siyi.win","closed":true,"passwordKept":false}],"generatedAt":"2026-12-22T06:00:00.000Z"}"#))
         #expect(mailbox.address == "himawari@siyi.win")
         #expect(mailbox.paused)
         #expect(mailbox.domain == "siyi.win")
         #expect(mailbox.domainExpiresAt == at("2027-09-10T00:00:00Z"))
         #expect(mailbox.ownerMailboxes.map(\.address) == ["andy@example.com"])
         #expect(mailbox.signature == Mailbox.Signature(onBehalfOf: "Andy", line: "我是 AI，替Andy办事。"))
+        #expect(mailbox.accounts == [Mailbox.Account(site: "shop.example", address: "h1@siyi.win", closed: true, passwordKept: false)])
     }
 
     @Test func anExpiryNobodyCouldReadIsMissingInsteadOfGuessed() throws {
@@ -24,6 +25,7 @@ import Testing
         #expect(mailbox.domainExpiresAt == nil)
         #expect(mailbox.ownerMailboxes.isEmpty)
         #expect(mailbox.signature == nil)
+        #expect(mailbox.accounts == nil)
     }
 
     @Test func listsWhoEachMailIsFromAndWhereTheListGoesOn() throws {

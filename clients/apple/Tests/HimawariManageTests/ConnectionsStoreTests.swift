@@ -1,4 +1,5 @@
 import Foundation
+import HimawariCore
 import XCTest
 @testable import HimawariManage
 
@@ -86,6 +87,19 @@ final class ConnectionsStoreTests: XCTestCase {
         XCTAssertEqual(connections.shown.first?.account, "andy@example.com")
         XCTAssertEqual(connections.connectedTitles, ["Gmail"])
         XCTAssertFalse(connections.needsReconnect)
+    }
+
+    func testReadsTheLogoAndWhatHimawariMayDoAndLeavesThemOutWhenTheServerDoesNotKnow() async {
+        let server = ConnectionsServer()
+        await server.set(body: #"{"connections":[{"name":"github","title":"GitHub","status":"connected","account":null,"connectedAt":null,"mark":{"light":"data:image/png;base64,AQID","dark":null},"access":["read","change"]},{"name":"gmail","title":"Gmail","status":"connected","account":null,"connectedAt":null,"mark":{"light":"https://example.com/logo.png","dark":null},"access":null},{"name":"app_0123456789ab","title":"Linear","status":"connected","account":null,"connectedAt":null}]}"#)
+        let connections = store(server)
+        await connections.load()
+        XCTAssertEqual(connections.connection(named: "github")?.logo, AppConnection.Logo(light: "data:image/png;base64,AQID"))
+        XCTAssertEqual(connections.connection(named: "github")?.access, OwnerAccess(reads: true, changes: true))
+        XCTAssertNil(connections.connection(named: "gmail")?.logo?.light)
+        XCTAssertNil(connections.connection(named: "gmail")?.access)
+        XCTAssertNotNil(connections.connection(named: "app_0123456789ab"))
+        XCTAssertNil(connections.connection(named: "app_0123456789ab")?.logo)
     }
 
     func testExpiredGmailIsFlaggedAndNotCountedAsConnected() async {

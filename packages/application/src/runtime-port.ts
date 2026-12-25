@@ -77,6 +77,9 @@ export type {
 } from "./ports/intelligence.js";
 export {
   type JudgmentAnswer,
+  type JudgmentAnswers,
+  type JudgmentAsk,
+  type JudgmentChoices,
   JudgmentFailure,
   type JudgmentFailureCode,
   type JudgmentKind,
@@ -85,6 +88,7 @@ export {
   type JudgmentQuestion,
   type JudgmentSettings,
   type JudgmentsConfiguration,
+  type JudgmentTogether,
 } from "./ports/judgment.js";
 export type { MemoryDates } from "./ports/memory-dates.js";
 export { memoryDateNote } from "./ports/memory-dates.js";
@@ -122,6 +126,7 @@ export type {
   ModelToolLoading,
   ModelUsageObservation,
   ModelUsageStorePort,
+  ToolAppendOutcomes,
   ToolUsageStats,
 } from "./ports/model-usage.js";
 export { cacheMiss, TOOL_USAGE_WINDOW_DAYS } from "./ports/model-usage.js";

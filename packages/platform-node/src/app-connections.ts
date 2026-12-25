@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import type {
+  AppConnectionProfile,
   AppConnectionScope,
   AppConnectionStorePort,
   PendingAuthorizationStorePort,
@@ -18,6 +19,7 @@ import {
   type StoredOAuthTokens,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import type { AppConnectionProfiles } from "./app-connection-profiles.js";
 import {
   type DeviceConnection,
   type DeviceConnectionAddOutcome,
@@ -42,6 +44,19 @@ const SERVER_URL_MAXIMUM = 2048;
 const PROBE_TIMEOUT_MS = 15_000;
 const PUBLIC_CLIENT_AUTH = "none";
 
+export function connectionMark(
+  profile: AppConnectionProfile | undefined,
+): DeviceConnection["mark"] {
+  const light = profile?.light ?? null;
+  return light === null ? null : { light, dark: profile?.dark ?? null };
+}
+
+function connectionAccess(profile: AppConnectionProfile | undefined): DeviceConnection["access"] {
+  const canChange = profile?.canChange ?? null;
+  if (canChange === null) return null;
+  return canChange ? ["read", "change"] : ["read"];
+}
+
 export function isAllowedAppServerUrl(url: URL): boolean {
   const host = url.hostname.replace(/^\[|\]$/gu, "").toLowerCase();
   return (
@@ -62,6 +77,31 @@ export interface AppTool {
   readonly description: string;
   readonly inputSchema: Readonly<Record<string, unknown>>;
   readonly readOnly: boolean;
+}
+
+const FIELD_TITLE_LENGTH = 60;
+const FIELD_TITLE_DEPTH = 8;
+
+export function schemaTitles(schemas: readonly unknown[]): Readonly<Record<string, string>> {
+  const titles = new Map<string, string>();
+  const visit = (value: unknown, depth: number): void => {
+    if (depth > FIELD_TITLE_DEPTH || typeof value !== "object" || value === null) return;
+    if (Array.isArray(value)) {
+      for (const entry of value) visit(entry, depth + 1);
+      return;
+    }
+    const { properties, items, anyOf, oneOf, allOf } = value as Record<string, unknown>;
+    if (typeof properties === "object" && properties !== null)
+      for (const [key, property] of Object.entries(properties)) {
+        const title = (property as { title?: unknown } | null)?.title;
+        if (typeof title === "string" && title.trim() && !titles.has(key))
+          titles.set(key, title.trim().slice(0, FIELD_TITLE_LENGTH));
+        visit(property, depth + 1);
+      }
+    for (const nested of [items, anyOf, oneOf, allOf]) visit(nested, depth + 1);
+  };
+  for (const schema of schemas) visit(schema, 0);
+  return Object.fromEntries(titles);
 }
 
 export interface AppToolResult {
@@ -130,6 +170,7 @@ export interface ProductionAppConnectionsOptions {
   readonly seal: AppConnectionSealPort;
   readonly definitions: readonly AppConnectionDefinition[];
   readonly publicOrigin: string;
+  readonly profiles?: AppConnectionProfiles;
   readonly now: () => string;
   readonly fetch?: FetchLike;
   readonly serverUrlAllowed?: (url: URL) => boolean;
@@ -140,6 +181,7 @@ export class ProductionAppConnections {
   readonly #options: ProductionAppConnectionsOptions;
   readonly #definitions: ReadonlyMap<string, AppConnectionDefinition>;
   readonly #states = new Map<string, Pending>();
+  readonly #fieldTitles = new Map<string, ReadonlyMap<string, Readonly<Record<string, string>>>>();
   #writes: Promise<void> = Promise.resolve();
 
   constructor(options: ProductionAppConnectionsOptions) {
@@ -204,7 +246,8 @@ export class ProductionAppConnections {
   }
 
   async list(): Promise<readonly DeviceConnection[]> {
-    const { scope, store } = this.#options;
+    const { scope, store, profiles } = this.#options;
+    const known = await profiles?.known();
     const saved = new Map((await store.list(scope)).map((record) => [record.name, record]));
     const added = (await store.listApps(scope)).filter(({ name }) => !this.#definitions.has(name));
     return [
@@ -212,6 +255,9 @@ export class ProductionAppConnections {
       ...added.map((app) => ({ definition: this.#addedDefinition(app), added: true })),
     ].map(({ definition, added: isAdded }) => {
       const record = saved.get(definition.name);
+      const profile = known?.get(definition.name);
+      if (record?.status === "connected")
+        profiles?.refresh(definition.name, profile, () => this.#readProfile(definition.name));
       return {
         name: definition.name,
         title: definition.title,
@@ -219,6 +265,8 @@ export class ProductionAppConnections {
         account: null,
         connectedAt: record?.connectedAt ?? null,
         added: isAdded,
+        mark: connectionMark(profile),
+        access: connectionAccess(profile),
       };
     });
   }
@@ -380,6 +428,7 @@ export class ProductionAppConnections {
       return fail(`exchange_threw:${exchangeErrorCode(error)}`, "exchange_failed");
     }
     await this.#saveGrant(definition.name, granted, "connect");
+    this.#options.profiles?.forget(definition.name);
     return "connected";
   }
 
@@ -420,27 +469,55 @@ export class ProductionAppConnections {
     return client;
   }
 
+  async #readProfile(name: string) {
+    const client = await this.open(name);
+    if (!client) return undefined;
+    try {
+      const icons = client.getServerVersion()?.icons ?? [];
+      const tools = await this.#listTools(name, client);
+      return { icons, canChange: tools.some(({ readOnly }) => !readOnly) };
+    } finally {
+      await client.close();
+    }
+  }
+
+  fieldTitles(name: string, tool: string): Readonly<Record<string, string>> {
+    const known = this.#fieldTitles.get(name);
+    if (known) return known.get(tool) ?? {};
+    this.#fieldTitles.set(name, new Map());
+    void this.tools(name).catch(() => this.#fieldTitles.delete(name));
+    return {};
+  }
+
+  async #listTools(name: string, client: Client): Promise<readonly AppTool[]> {
+    const found: AppTool[] = [];
+    const titles = new Map<string, Readonly<Record<string, string>>>();
+    let cursor: string | undefined;
+    for (let page = 0; page < MAX_TOOL_PAGES; page += 1) {
+      const listed = await client.listTools(cursor === undefined ? {} : { cursor });
+      for (const tool of listed.tools) {
+        titles.set(tool.name, schemaTitles([tool.inputSchema, tool.outputSchema]));
+        found.push({
+          name: tool.name,
+          description: tool.description ?? "",
+          inputSchema: tool.inputSchema as Readonly<Record<string, unknown>>,
+          readOnly: tool.annotations?.readOnlyHint === true,
+        });
+      }
+      cursor = listed.nextCursor;
+      if (cursor === undefined) break;
+    }
+    this.#fieldTitles.set(name, titles);
+    return found.sort((left, right) =>
+      left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
+    );
+  }
+
   async tools(name: string): Promise<readonly AppTool[] | undefined> {
     const client = await this.open(name);
     if (!client) return undefined;
     try {
-      const found: AppTool[] = [];
-      let cursor: string | undefined;
-      for (let page = 0; page < MAX_TOOL_PAGES; page += 1) {
-        const listed = await client.listTools(cursor === undefined ? {} : { cursor });
-        for (const tool of listed.tools)
-          found.push({
-            name: tool.name,
-            description: tool.description ?? "",
-            inputSchema: tool.inputSchema as Readonly<Record<string, unknown>>,
-            readOnly: tool.annotations?.readOnlyHint === true,
-          });
-        cursor = listed.nextCursor;
-        if (cursor === undefined) break;
-      }
-      return found.sort((left, right) =>
-        left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
-      );
+      return await this.#listTools(name, client);
     } finally {
       await client.close();
     }

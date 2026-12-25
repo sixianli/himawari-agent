@@ -107,7 +107,7 @@ flowchart LR
 
 | 编号 | 前提 | 来源和原话 |
 | --- | --- | --- |
-| 1 | 提示词叫它不用逐步报告 | `packages/prompt-catalog/src/chat.ts` 的 `WORKLOAD_PREAMBLE`：“后面每一步也不用逐条报告”。[PR 1585](https://github.com/sixianli/himawari-agent/pull/1585)（ADR 0390，还没合）改写后仍是“只说这一句，后面每一步不用逐条报告” |
+| 1 | 提示词叫它不用逐步报告 | `packages/prompt-catalog/src/chat.ts` 的 `CHAT_SPEAK_BEFORE_TOOLS`（当时叫另一个名字）：“后面每一步也不用逐条报告”。[PR 1585](https://github.com/sixianli/himawari-agent/pull/1585)（ADR 0390，还没合）改写后仍是“只说这一句，后面每一步不用逐条报告” |
 | 2 | 所有要等你点头、接手、登录的动作，最后都走同一处发卡 | `packages/application/src/services/action-policy-service.ts` 第 556 行：`const stored = await this.dependencies.store.createApproval(request);`；让整轮停下的只有 `packages/runtime-pi/src/pi-runtime-adapter.ts` 第 3294 行：`if (result.outcome === "awaiting_approval") {` |
 | 3 | 重新打开 App 只补发最后一段 | `packages/application/src/services/execution-live-feed.ts` 的 `#texts` 按一轮存一条；`packages/application/src/services/product-thread-gateway-adapter.ts` 第 777 行：`for (const current of live?.current(threadId) ?? [])` |
 | 4 | 最后的回答每次接着做都从空的拼起 | `packages/runtime-pi/src/pi-runtime-adapter.ts` 第 1929 行：`const answeredTexts: string[] = [];`，第 2909 行：`const text = answeredTexts.join("\n\n");` |

@@ -159,7 +159,7 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
     chrome = await launchMacChrome({
       origin: backend.origin,
       token: macToken,
-      pageProxy: backend.pageProxy,
+      pageProxy: backend.macPageProxy,
     });
     expect(chrome.extensionId).toBe("bjebjooiodoppljijdjilbfkmmpfamap");
     const status = await until(chromeStatus, (value) => value.connected, "NOT_CONNECTED");
@@ -175,7 +175,7 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
       await phone.send(threadId, text);
       const done = await approveUntilDone(text);
       expect(done.run.status).toBe("completed");
-      expect(done.titles).toContain(`在你 Mac 的 Chrome 里访问 ${SITE_HOST}`);
+      expect(done.titles).toContain(`用你 Mac 的 Chrome 打开 ${SITE_HOST}？`);
       expect(done.answer).toContain(MAC_CHROME_DONE);
       expect(done.answer).toContain("mac_chrome:/login");
       expect(done.answer).toContain("mac_chrome:/login+hidden");
@@ -210,10 +210,7 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
         (tabs) => !tabs.some((tab) => tab.url.includes(SITE_HOST)),
         "TAB_NOT_CLOSED",
       );
-      const live = phone.browserLive(
-        threadId,
-        "browser=owner&maxHeight=480&maxWidth=640&quality=50",
-      );
+      const live = phone.browserLive(threadId, "maxHeight=480&maxWidth=640&quality=50");
       expect(await liveEnd(live)).toMatchObject({ type: "end", reason: "BROWSER_ON_MAC_CHROME" });
       live.close();
     },
@@ -272,7 +269,7 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
   );
 
   it(
-    "[reverse] once Chrome is closed, the owner's browser is the cloud one again",
+    "[reverse] once Chrome is closed, asking for the Mac leaves one card saying so instead of quietly working in the cloud browser",
     async () => {
       await chrome?.close();
       chrome = null;
@@ -280,14 +277,20 @@ describe("ADR 0330: Himawari works in the owner's own Chrome on the Mac", () => 
       const text = `${MAC_CHROME_STOP_REQUEST} 云端`;
       await phone.send(threadId, text);
       await fetch(`${backend.controlOrigin}/mac-chrome-stop`, { method: "POST" });
-      const done = await approveUntilDone(text);
-      expect(done.run.status).toBe("completed");
-      expect(done.answer).toContain("cloud:/login");
-      expect(done.answer).not.toContain("mac_chrome");
+      const done = await runOf(text, (status) => status === "completed");
+      expect(done.answer).toContain("cloud:left");
+      expect(done.answer).not.toContain("cloud:/");
+      expect(done.answer).not.toContain("mac_chrome:");
+      const cards = (await phone.approvals()).filter(
+        ({ intent }) => intent.runId === done.run.runId,
+      );
+      expect(cards.map(({ display }) => display)).toMatchObject([
+        { macChrome: { state: "away", site: SITE_HOST } },
+      ]);
       const places = (await phone.execution(threadId, done.run.runId))
         .map(({ name }) => name)
         .filter((name) => name.startsWith("runtime.tool_place."));
-      expect(new Set(places)).toEqual(new Set(["runtime.tool_place.own_computer"]));
+      expect(places[0]).toBe("runtime.tool_place.mac_chrome");
     },
     RUN_MS,
   );

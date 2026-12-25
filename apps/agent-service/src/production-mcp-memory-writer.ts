@@ -6,8 +6,11 @@ import {
   type DecisionLedgerWrite,
   type DurableMemoryService,
   EXTERNAL_PROPOSAL_REASON_CODES,
+  type ExternalMemoryProposalItem,
   type ExternalMemoryProposalRecord,
+  type ExternalMemoryProposalSavedCursor,
   type ExternalMemoryProposalStorePort,
+  type ExternalMemoryProposalUndoTarget,
   type MemoryBookStorePort,
   type MemoryCategory,
   type PayloadProtectorPort,
@@ -53,6 +56,7 @@ export const EXTERNAL_PROPOSAL_CATEGORIES = [
 ] as const satisfies readonly MemoryCategory[];
 const EXTERNAL_PROPOSAL_IMPORTANCE = 500;
 const DAY_MS = 86_400_000;
+const PENDING_READ_PAGE = 500;
 
 export type ExternalProposalCategory = (typeof EXTERNAL_PROPOSAL_CATEGORIES)[number];
 
@@ -75,10 +79,24 @@ export interface ExternalProposalSubmission {
 }
 
 export interface ExternalProposalDecisionInput {
-  readonly batchId: string | null;
+  readonly batchId: string;
   readonly direct?: true;
-  readonly editedText?: string;
   readonly started: number;
+}
+
+export interface ExternalProposalPageInput {
+  readonly after: number;
+  readonly limit: number;
+}
+
+export type ExternalProposalWithText = ExternalMemoryProposalItem & {
+  readonly text: string | null;
+};
+
+export const EXTERNAL_WAITING_CHANGED = "MEMORY_EXTERNAL_WAITING_CHANGED";
+
+export function isProposalAlreadyDecided(error: unknown): boolean {
+  return error instanceof Error && error.message === "MCP_PROPOSAL_ALREADY_DECIDED";
 }
 
 export { normalizeProposalText, proposalTextDigest };
@@ -95,10 +113,13 @@ export function externalDirectBatchId(callId: string): string {
   return `${EXTERNAL_DIRECT_BATCH_PREFIX}${createHash("sha256").update(callId).digest("hex").slice(0, 24)}`;
 }
 
-export function externalProposalMemoryId(proposalId: string, batchId: string | null): string {
-  return batchId === null
-    ? `${EXTERNAL_PROPOSAL_MEMORY_PREFIX}${proposalId}`
-    : `${EXTERNAL_PROPOSAL_MEMORY_PREFIX}${proposalId}:${batchId}`;
+export function externalProposalMemoryId(proposalId: string, batchId: string): string {
+  return `${EXTERNAL_PROPOSAL_MEMORY_PREFIX}${proposalId}:${batchId}`;
+}
+
+export function externalProposalIdOfMemory(memoryId: string): string | undefined {
+  if (!memoryId.startsWith(EXTERNAL_PROPOSAL_MEMORY_PREFIX)) return undefined;
+  return memoryId.slice(EXTERNAL_PROPOSAL_MEMORY_PREFIX.length).split(":", 1)[0];
 }
 
 function ledgerId(
@@ -279,7 +300,7 @@ export class ProductionMcpMemoryWriter {
       if (proposal.status === "committed" && proposal.memoryId) return proposal.memoryId;
       if (proposal.status !== "pending")
         throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "MCP_PROPOSAL_ALREADY_DECIDED");
-      const text = normalizeProposalText(input.editedText ?? (await this.readText(proposal)));
+      const text = normalizeProposalText(await this.readText(proposal));
       if (text.length === 0 || text.length > EXTERNAL_PROPOSAL_TEXT_MAXIMUM)
         throw new ApplicationPortError(PORT_ERROR_CODES.INVALID_OPERATION, "MEMORY_TEXT_REFUSED");
       if (proposalHasMachineSecret(text))
@@ -289,7 +310,16 @@ export class ProductionMcpMemoryWriter {
       const existing = linked ? await this.#options.state.read(linked as MemoryId) : undefined;
       const same = linked && existing?.status === "active" ? linked : undefined;
       if (same) {
-        await this.#commit(proposal, same, input.direct ? { ...input, batchId: null } : input);
+        await this.#appendOnce(
+          this.#ledgerWrite(
+            proposal,
+            input.batchId,
+            input.direct ? "keptDirect" : "kept",
+            same,
+            input.started,
+          ),
+        );
+        await this.#decideCommitted(proposal, same, input.direct ? null : input.batchId);
         return same;
       }
       const memoryId = externalProposalMemoryId(proposal.id, input.batchId) as MemoryId;
@@ -304,9 +334,7 @@ export class ProductionMcpMemoryWriter {
       if (stored && stored.status !== "active" && stored.status !== "archived")
         throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "MCP_PROPOSAL_MEMORY_REMOVED");
       if (!stored) {
-        const contentRef = `${EXTERNAL_PROPOSAL_CONTENT_PREFIX}${proposal.id}${
-          input.batchId === null ? "" : `:${input.batchId}`
-        }`;
+        const contentRef = `${EXTERNAL_PROPOSAL_CONTENT_PREFIX}${proposal.id}:${input.batchId}`;
         const generation: GenerationId = await this.#options.book.directGeneration(this.#scope());
         const dataClassification = "private";
         await this.#storeText(contentRef, text, dataClassification);
@@ -351,39 +379,22 @@ export class ProductionMcpMemoryWriter {
         if (digestCache) digestCache.memoryChanges = this.#memoryChanges;
       }
       await this.#appendOnce(write);
-      await this.#decideCommitted(proposal, memoryId, input);
+      await this.#decideCommitted(proposal, memoryId, input.batchId);
       return memoryId;
     }
-  }
-
-  async #commit(
-    proposal: ExternalMemoryProposalRecord,
-    memoryId: string,
-    input: ExternalProposalDecisionInput,
-  ): Promise<void> {
-    await this.#appendOnce(
-      this.#ledgerWrite(
-        proposal,
-        input.batchId,
-        input.direct ? "keptDirect" : "kept",
-        memoryId,
-        input.started,
-      ),
-    );
-    await this.#decideCommitted(proposal, memoryId, input);
   }
 
   async #decideCommitted(
     proposal: ExternalMemoryProposalRecord,
     memoryId: string,
-    input: ExternalProposalDecisionInput,
+    batchId: string | null,
   ): Promise<void> {
     const decided = await this.#options.proposals.decide({
       ...this.#scope(),
       id: proposal.id,
       status: "committed",
       decidedAt: this.#options.clock.now(),
-      batchId: input.batchId,
+      batchId,
       memoryId: memoryId as MemoryId,
     });
     if (!decided)
@@ -416,121 +427,181 @@ export class ProductionMcpMemoryWriter {
     });
   }
 
-  async pendingSummary(limit: number): Promise<{
-    readonly items: readonly Pick<ExternalMemoryProposalRecord, "id" | "dataClassification">[];
-    readonly total: number;
-  }> {
-    const { items, total } = await this.#options.proposals.listPending({ ...this.#scope(), limit });
-    return {
-      items: items.map(({ id, dataClassification }) => ({ id, dataClassification })),
-      total,
-    };
+  async waiting() {
+    return this.#options.proposals.listWaiting(this.#scope());
   }
 
-  async listPending(limit: number): Promise<{
-    readonly items: readonly (ExternalMemoryProposalRecord & { readonly text: string })[];
-    readonly total: number;
-  }> {
-    return this.#serially(async () => {
-      await this.#dropExpiredDiscardedText();
-      const { items, total } = await this.#options.proposals.listPending({
-        ...this.#scope(),
-        limit,
-      });
-      return {
-        items: await Promise.all(
-          items.map(async (item) => ({ ...item, text: await this.readText(item) })),
-        ),
-        total,
-      };
+  async waitingPage(
+    input: ExternalProposalPageInput & { readonly subjectRef: string; readonly through?: number },
+  ): Promise<{ readonly items: readonly ExternalProposalWithText[]; readonly total: number }> {
+    const { items, total } = await this.#options.proposals.listPending({
+      ...this.#scope(),
+      ...input,
+    });
+    return { items: await this.#withText(items), total };
+  }
+
+  async handledBatches(limit: number) {
+    return this.#options.proposals.listBatches({
+      ...this.#scope(),
+      limit,
+      exceptPrefix: EXTERNAL_DIRECT_BATCH_PREFIX,
     });
   }
 
-  async listBatches(limit: number) {
-    return this.#options.proposals.listBatches({ ...this.#scope(), limit });
+  async batch(batchId: string): Promise<readonly ExternalMemoryProposalItem[]> {
+    return this.#options.proposals.listBatch({ ...this.#scope(), batchId });
   }
 
-  async listBatch(batchId: string) {
-    return this.#options.proposals.listBatch({ ...this.#scope(), batchId });
+  async batchPage(
+    batchId: string,
+    input: ExternalProposalPageInput,
+  ): Promise<{
+    readonly items: readonly ExternalProposalWithText[];
+    readonly members: readonly ExternalMemoryProposalItem[];
+  }> {
+    const members = await this.batch(batchId);
+    return {
+      members,
+      items: await this.#withText(
+        members.filter(({ position }) => position > input.after).slice(0, input.limit),
+      ),
+    };
+  }
+
+  async savedCounts() {
+    return this.#options.proposals.countSaved(this.#scope());
+  }
+
+  async savedPage(input: {
+    readonly subjectRef: string;
+    readonly after: ExternalMemoryProposalSavedCursor | null;
+    readonly limit: number;
+  }) {
+    return Promise.all(
+      (await this.#options.proposals.listSaved({ ...this.#scope(), ...input })).map(
+        async (saved) => ({ ...saved, text: await this.readText(saved) }),
+      ),
+    );
+  }
+
+  async sourcesOf(
+    memoryIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Pick<ExternalMemoryProposalRecord, "subjectRef" | "client">>> {
+    const proposalIds = new Map(
+      memoryIds.flatMap((memoryId) => {
+        const id = externalProposalIdOfMemory(memoryId);
+        return id === undefined ? [] : [[memoryId, id] as const];
+      }),
+    );
+    if (proposalIds.size === 0) return new Map();
+    const found = new Map(
+      (
+        await this.#options.proposals.readMany({
+          ...this.#scope(),
+          ids: [...proposalIds.values()],
+        })
+      ).map((proposal) => [proposal.id, proposal]),
+    );
+    return new Map(
+      [...proposalIds].flatMap(([memoryId, id]) => {
+        const proposal = found.get(id);
+        return proposal
+          ? [[memoryId, { subjectRef: proposal.subjectRef, client: proposal.client }] as const]
+          : [];
+      }),
+    );
+  }
+
+  async #withText(
+    items: readonly ExternalMemoryProposalItem[],
+  ): Promise<readonly ExternalProposalWithText[]> {
+    return Promise.all(
+      items.map(async (item) => ({
+        ...item,
+        text: item.contentRef === null ? null : await this.readText(item),
+      })),
+    );
   }
 
   async undoBatch(
     batchId: string,
+    target: ExternalMemoryProposalUndoTarget,
     trash: (memoryId: MemoryId) => Promise<void>,
   ): Promise<readonly string[] | undefined> {
     return this.#serially(async () => {
-      const members = await this.#options.proposals.listBatch({ ...this.#scope(), batchId });
+      const started = Date.parse(this.#options.clock.now());
+      const members = await this.batch(batchId);
       if (members.length === 0) return undefined;
-      const reopen: string[] = [];
+      const own = members.filter(
+        ({ id, status, memoryId }) =>
+          status === "committed" && memoryId === externalProposalMemoryId(id, batchId),
+      );
       const trashed: string[] = [];
-      const settle = (complete: boolean) => {
+      const settle = async (complete: boolean) => {
         this.#memoryChanges += 1;
-        return this.#options.proposals.reopenBatch({
+        const undone = await this.#options.proposals.undoBatch({
           ...this.#scope(),
           batchId,
-          reopen,
+          target,
+          undoneAt: this.#options.clock.now(),
+          undo: [
+            ...own.slice(0, trashed.length).map(({ id }) => id),
+            ...(complete
+              ? members.filter(({ status }) => status === "rejected").map(({ id }) => id)
+              : []),
+          ],
           trashed,
           complete,
         });
+        if (target === "rejected")
+          for (const proposal of await this.#options.proposals.readMany({
+            ...this.#scope(),
+            ids: undone,
+          }))
+            await this.#appendOnce(this.#ledgerWrite(proposal, batchId, "declined", null, started));
+        return undone;
       };
       try {
-        for (const member of members) {
-          if (
-            member.status === "committed" &&
-            member.memoryId === externalProposalMemoryId(member.id, batchId)
-          ) {
-            await trash(member.memoryId);
-            trashed.push(member.memoryId);
-            reopen.push(member.id);
-          }
+        for (const { memoryId } of own) {
+          if (memoryId === null) continue;
+          await trash(memoryId);
+          trashed.push(memoryId);
         }
       } catch (error) {
         if (trashed.length > 0) await settle(false);
         throw error;
       }
-      for (const member of members) if (member.status === "rejected") reopen.push(member.id);
       return settle(true);
     });
   }
 
   async respond(
-    items: readonly {
-      readonly proposalId: string;
-      readonly decision: "keep" | "reject";
-      readonly editedText: string | null;
-    }[],
+    input: {
+      readonly subjectRef: string;
+      readonly through: number;
+      readonly total: number;
+      readonly keep: boolean;
+      readonly except: readonly string[];
+    },
     batchId: string,
   ): Promise<{ readonly decided: number; readonly failed: number }> {
     const started = Date.parse(this.#options.clock.now());
+    const items = await this.#waitingThrough(input);
+    const settled = await this.batch(batchId);
+    const except = new Set(input.except);
+    const known = new Set([...items, ...settled].map(({ id }) => id));
+    if (known.size !== input.total || input.except.some((id) => !known.has(id)))
+      throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, EXTERNAL_WAITING_CHANGED);
     const digestCache: ExternalProposalDigestCache = {};
-    let decided = 0;
+    let decided = settled.length;
     let failed = 0;
     let firstError: unknown;
-    for (const item of items) {
+    for (const { id } of items) {
       try {
-        const proposal = await this.#pending(item.proposalId);
-        if (proposal.batchId === batchId) {
-          decided += 1;
-          continue;
-        }
-        if (proposal.status !== "pending") {
-          failed += 1;
-          continue;
-        }
-        if (item.decision === "reject") {
-          if (await this.decline(item.proposalId, { batchId, started })) decided += 1;
-          else failed += 1;
-          continue;
-        }
-        await this.keep(
-          item.proposalId,
-          {
-            batchId,
-            started,
-            ...(item.editedText === null ? {} : { editedText: item.editedText }),
-          },
-          digestCache,
-        );
+        if (input.keep && !except.has(id)) await this.keep(id, { batchId, started }, digestCache);
+        else if (!(await this.decline(id, { batchId, started })))
+          throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "MCP_PROPOSAL_ALREADY_DECIDED");
         decided += 1;
       } catch (error) {
         firstError ??= error;
@@ -538,9 +609,25 @@ export class ProductionMcpMemoryWriter {
       }
     }
     if (decided === 0 && firstError !== undefined) throw firstError;
-    if (decided === 0 && failed > 0)
-      throw new ApplicationPortError(PORT_ERROR_CODES.CONFLICT, "MCP_PROPOSAL_ALREADY_DECIDED");
     return { decided, failed };
+  }
+
+  async #waitingThrough(input: {
+    readonly subjectRef: string;
+    readonly through: number;
+  }): Promise<readonly ExternalMemoryProposalItem[]> {
+    const found: ExternalMemoryProposalItem[] = [];
+    for (;;) {
+      const { items } = await this.#options.proposals.listPending({
+        ...this.#scope(),
+        subjectRef: input.subjectRef,
+        through: input.through,
+        after: found.at(-1)?.position ?? 0,
+        limit: PENDING_READ_PAGE,
+      });
+      found.push(...items);
+      if (items.length < PENDING_READ_PAGE) return found;
+    }
   }
 
   async #digests(cache?: ExternalProposalDigestCache): Promise<Map<string, string>> {

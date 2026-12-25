@@ -16,13 +16,16 @@ import * as perception from "./perception.js";
 import * as phone from "./phone.js";
 import * as proactive from "./proactive.js";
 import * as projects from "./projects.js";
+import * as realJobs from "./real-jobs.js";
 import * as review from "./review.js";
 import * as runEnding from "./run-ending.js";
 import * as runtime from "./runtime.js";
 import * as settings from "./settings.js";
 import * as sitePost from "./site-post.js";
+import * as skillTrials from "./skill-trials.js";
 import * as skills from "./skills.js";
 import * as subthreads from "./subthreads.js";
+import * as toolRecovery from "./tool-recovery.js";
 import * as tools from "./tools.js";
 import * as trials from "./trials.js";
 import * as view from "./view.js";
@@ -53,8 +56,11 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     runtime,
     settings,
     sitePost,
+    realJobs,
+    skillTrials,
     skills,
     subthreads,
+    toolRecovery,
     tools,
     trials,
     view,

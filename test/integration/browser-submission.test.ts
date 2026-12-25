@@ -315,15 +315,24 @@ describe("[ADR-0383] what stands between the yes and the site", () => {
           },
         },
       });
-      const owner = (args: Record<string, unknown>) => step({ ...args, browser: "owner" });
-      await approveThenUse(owner({ action: "open", url: page.url }), undefined, onMac);
+      await approveThenUse(
+        step({
+          action: "open",
+          where: "mac",
+          because: "asked",
+          purpose: "填表",
+          url: page.url,
+        }),
+        undefined,
+        onMac,
+      );
       const entries = [{ ref: "e1", text: "Osaka" }];
       await expect(
-        use(owner({ action: "submit", entries, ref: "e2", card: CARD }), onMac),
+        use(step({ action: "submit", entries, ref: "e2", card: CARD }), onMac),
       ).rejects.toMatchObject({ code: "BROWSER_MAC_CHROME_OUTDATED" });
-      await expect(
-        approveThenUse(owner({ action: "fill", entries }), undefined, onMac),
-      ).rejects.toMatchObject({ code: "BROWSER_MAC_CHROME_OUTDATED" });
+      await expect(use(step({ action: "fill", entries }), onMac)).rejects.toMatchObject({
+        code: "BROWSER_MAC_CHROME_OUTDATED",
+      });
       expect(actions).not.toContain("click");
     },
     CALL_MS,

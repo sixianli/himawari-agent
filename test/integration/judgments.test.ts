@@ -20,6 +20,7 @@ import {
   OUTSIDE_EFFECT_QUESTION,
   OWNER_INTENT_QUESTION,
   SUBMISSION_STEP_QUESTION,
+  TASK_BRIEF_QUESTION,
 } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
 import Database from "better-sqlite3";
@@ -28,6 +29,7 @@ import { JudgmentMonitor } from "../../apps/agent-service/src/judgment-monitor.j
 import { ModelAvailability } from "../../apps/agent-service/src/model-availability.js";
 import { productionImportDuplicateChecker } from "../../apps/agent-service/src/production-memory-import-duplicates.js";
 import { createProductionModelComposition } from "../../apps/agent-service/src/production-model-composition.js";
+import { productionOutboundContentGate } from "../../apps/agent-service/src/production-owner-intent.js";
 import {
   type AskedJudgment,
   HANGS_UP,
@@ -246,6 +248,39 @@ describe("[ADR-0403] whether outgoing content carries something private", () => 
   });
 });
 
+describe("[I-261225-emy9] whether a task brief may go to an online computer without asking", () => {
+  const verdicts = async (kinds: Parameters<typeof startJudgmentService>[0]["kinds"]) => {
+    service = await startJudgmentService({
+      kinds,
+      answer: () => ({ choice: "clean", confidence: 99 }),
+    });
+    const gate = productionOutboundContentGate({
+      judge: service.judge,
+      configuration: { ownerId: "owner:one", agentId: "agent:one" },
+      source: { read: async () => null },
+      readLocale: async () => "zh-CN",
+    } as unknown as Parameters<typeof productionOutboundContentGate>[0]);
+    const judge = (kind: "web_address" | "task_brief", content: string) =>
+      gate.judge({ runId: "run:a" as never, outgoing: { kind, to: "a.example", content } });
+    return {
+      address: await judge("web_address", "https://a.example/?q=osaka"),
+      brief: await judge("task_brief", "把大阪的房租画成图"),
+    };
+  };
+
+  it("asks the owner while only the web address question is turned on", async () => {
+    expect(await verdicts(["outboundContent"])).toEqual({ address: "clear", brief: "carries" });
+    expect(service?.asked).toHaveLength(1);
+  });
+
+  it("puts the brief to its own question once that one is turned on", async () => {
+    expect(await verdicts(["taskBrief"])).toEqual({ address: "carries", brief: "clear" });
+    expect(service?.asked.map(({ system }) => system.startsWith(TASK_BRIEF_QUESTION.text))).toEqual(
+      [true],
+    );
+  });
+});
+
 describe("[ADR-0403] whether the card the owner sees matches the page", () => {
   const request = {
     card: {
@@ -324,6 +359,25 @@ describe("[ADR-0403] whether the card the owner sees matches the page", () => {
     await expect(new SubmissionJudgment(service.judge).check(request)).rejects.toThrow(
       "JUDGMENT_REFUSED_402",
     );
+  });
+
+  it("[ADR-0382] asks about a registration in Himawari's own name with questions of its own, and REVERSE: not for anything else", async () => {
+    const opened = await submission((asked) => ({ choice: goodChoice(asked), confidence: 97 }));
+    service = opened;
+    const check = new SubmissionJudgment(service.judge);
+    const about = (words: string) =>
+      opened.asked.filter(({ system }) => system.includes(words)).length;
+
+    expect(submissionFinding(await check.check({ ...request, signsUp: true }), 900)).toBe("go");
+    expect(service.asked).toHaveLength(5);
+    expect(about("Himawari 用它自己的名义")).toBe(4);
+    expect(about("是不是只用邮箱就能做的免费注册")).toBe(1);
+    expect(about(SUBMISSION_STEP_QUESTION.text)).toBe(0);
+
+    service.asked.length = 0;
+    await check.check(request);
+    expect(about("Himawari 用它自己的名义")).toBe(0);
+    expect(about(SUBMISSION_STEP_QUESTION.text)).toBe(1);
   });
 
   it("keeps the words nearest the button, hides a password the cut would split, and refuses a card that cannot fit", async () => {
