@@ -1153,13 +1153,13 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     const spotRef = approval.display?.handOver?.spot;
     const missing = device.browserLive(
       threadId,
-      "browser=public&card=approval-unknown&maxHeight=480&maxWidth=640&quality=50",
+      "card=approval-unknown&maxHeight=480&maxWidth=640&quality=50",
     );
     missing.on("error", () => undefined);
     await new Promise<void>((resolve) => missing.once("close", () => resolve()));
     const socket = device.browserLive(
       threadId,
-      `browser=public&card=${encodeURIComponent(approval.approvalRequestId)}&maxHeight=480&maxWidth=640&quality=50`,
+      `card=${encodeURIComponent(approval.approvalRequestId)}&maxHeight=480&maxWidth=640&quality=50`,
     );
     const next = liveInbox(socket);
     await next("ready");
@@ -1199,7 +1199,7 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     const approval = await pendingFor(left.run.runId);
     const socket = device.browserLive(
       threadId,
-      `browser=public&card=${encodeURIComponent(approval.approvalRequestId)}&maxHeight=720&maxWidth=1280&quality=50`,
+      `card=${encodeURIComponent(approval.approvalRequestId)}&maxHeight=720&maxWidth=1280&quality=50`,
     );
     const asked: unknown[] = [];
     socket.on("message", (data) => {
@@ -1506,10 +1506,10 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     const text = `${APP_SIGN_IN_REQUEST} 正向`;
     const host = new URL(APP_SIGN_IN_SITE).host;
     await device.send(threadId, text);
-    const opening = await runOf(text, (status) => status === "awaiting_approval");
+    const opening = await runOf(text, () => true);
     const card = await handOverCardAfterSites(opening.run.runId);
     expect(card.display).toMatchObject({
-      handOver: { browser: "owner", signIn: { host, fields: ["username", "password"] } },
+      handOver: { browser: "public", signIn: { host, fields: ["username", "password"] } },
     });
     const login = (await control<{ username: string; password: string }>("GET", "/app-sign-in"))
       .body;
@@ -1553,7 +1553,7 @@ describe("iPhone end-to-end backend: approvals, background runs and files", () =
     const otherCard = await pendingFor(otherRun.run.runId);
     const text = `${APP_SIGN_IN_REQUEST} 两件同时`;
     await device.send(threadId, text);
-    const waiting = await runOf(text, (status) => status === "awaiting_approval");
+    const waiting = await runOf(text, () => true);
     const card = await handOverCardAfterSites(waiting.run.runId);
     const login = (await control<{ username: string; password: string }>("GET", "/app-sign-in"))
       .body;

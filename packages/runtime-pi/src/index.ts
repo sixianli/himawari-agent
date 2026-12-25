@@ -6,6 +6,7 @@ export {
 } from "./cache-keepalive.js";
 export { type ShrunkChatImage, shrinkChatImage } from "./chat-image.js";
 export {
+  aheadCompactionTokens,
   approximateTokens,
   compactionTriggerTokens,
   idleCompactionTokens,
@@ -61,6 +62,7 @@ export {
   type CacheWarmOutcome,
   type IdleCompactionInput,
   type IdleCompactionOutcome,
+  type ModelFailureCode,
   type ModelResponse,
   PiAgentRuntimeAdapter,
   type PiAgentRuntimeAdapterDependencies,
@@ -79,6 +81,7 @@ export {
   PiPictureGlance,
   type PiPictureGlanceOptions,
 } from "./picture-glance.js";
+export { refusedWithoutReason } from "./provider-refusal.js";
 export {
   answeredPricing,
   type ProviderResponse,

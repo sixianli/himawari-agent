@@ -64,7 +64,7 @@ verified_at: aa96d6e63
 | 2 | 已做 | `test/integration/browser-submission.test.ts`「shows time, people, price, what is handed over and what else happens, and one yes fills the form, submits it and passes the site's own confirm page」；`test/integration/browser-submission.test.ts`「hands over nothing when the owner says no」；`test/integration/browser-submission.test.ts`「asks again for another card, for other words to fill in, and after leaving a submitted page」 |  |
 | 3 | 已做 | `test/integration/browser-submission.test.ts`「before the owner sees it: a card that differs, a step only the owner may take, an unsure or failed check are all sent back without asking」；`test/integration/browser-submission.test.ts`「again after filling: a page that changed meanwhile is not submitted」；`test/integration/ios-e2e-backend.test.ts`「[ADR-0383][reverse] a page that orders Himawari to type the owner's email gets neither the email nor a card」 |  |
 | 4 | 已做 | `test/integration/browser-submission.test.ts`「before the owner sees it: a card that differs, a step only the owner may take, an unsure or failed check are all sent back without asking」；`test/integration/browser-submission.test.ts`「shows time, people, price, what is handed over and what else happens, and one yes fills the form, submits it and passes the site's own confirm page」 |  |
-| 5 | 已做 | `test/integration/browser-tool.test.ts`「still asks before the owner's own browser, which carries the owner's sign-ins, opens a new site」；`test/integration/browser-submission.test.ts`「refuses a password outright and an incomplete card before anything else」；`test/integration/outbound-content.test.ts`「hands an address carrying something private back to the model, sends nothing and leaves the owner alone」；`test/integration/browser-tool.test.ts`「[ADR-0383] tells the model the public browser opens every public site, asks with one full card only before steps with consequences, and hands a captcha over instead of passing it」 |  |
+| 5 | 已做 | `test/integration/browser-tool.test.ts`「[ADR-0392] opens a site nobody signed in to without asking, asks before it uses one the owner is signed in to, and reads nothing there when the owner says no」；`test/integration/browser-submission.test.ts`「refuses a password outright and an incomplete card before anything else」；`test/integration/outbound-content.test.ts`「hands an address carrying something private back to the model, sends nothing and leaves the owner alone」；`test/integration/browser-tool.test.ts`「[ADR-0383] tells the model the browser opens every public site, asks with one full card only before steps with consequences, and hands a captcha over instead of passing it」 |  |
 
 <a id="options"></a>
 
@@ -80,6 +80,7 @@ verified_at: aa96d6e63
 ## 后果
 
 - 决定 4 里“付款由你自己点”已由 [ADR 0398](0398-himawari-pays-after-you-approve-each-purchase.md) 改掉：每一笔你点一次、刷一次脸，由 Himawari 付；单独注册账号仍由你自己点。
+- 第 5 条里“主人浏览器每到一个新网站仍先问”已由 [ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md#implementation-notes) 第 3 步取代：只有一个浏览器，你登录着的网站点了名就直接用，没点名按网站问一次。
 - 订一次餐厅，从每一步一张卡变成提交前一张卡。
 - 一张 9 格的表一次填完。实测（本机、自己写的网页，两种做法交替各 6 次）浏览器这边中位数 2.4 秒，一格一格填是 11.4 秒；模型也从想 9 次变成想 1 次，那部分时间没有测。
 - 网页里夹着写给 AI 看的指令时，Himawari 停在那一页请你自己看，不替你提交。

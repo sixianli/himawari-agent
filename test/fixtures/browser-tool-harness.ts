@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -40,6 +40,7 @@ import {
   type BrowserComputerExecInput,
   type BrowserComputerExecResult,
   type BrowserToolHooks,
+  browserSignInAsk,
   ProductionBrowserTools,
   type ProductionBrowserToolsOptions,
 } from "../../apps/agent-service/src/production-browser-tools.js";
@@ -48,6 +49,7 @@ import {
   browserCardRow,
   browserHandOverRow,
   browserPaymentRow,
+  browserSignInRow,
   browserStepRow,
   productionToolActionRegistry,
 } from "../../apps/agent-service/src/production-tool-actions.js";
@@ -422,10 +424,10 @@ export async function use(
     refuseSecrets: async (outgoing) => {
       if (outboundContent.carriesSecret(outgoing)) throw new Stopped("OUTBOUND_SECRET_NOT_SENT");
     },
-    approveCard: async (site, isPublic, display) => {
+    approveCard: async (site, signedIn, display) => {
       const decision = await ownerScope.authorize(
         invocation,
-        browserCardRow(row, isPublic),
+        browserCardRow(row, signedIn),
         freeze,
         undefined,
         {
@@ -487,13 +489,27 @@ export async function use(
         {
           targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })),
           display,
-          ...(step ? { intentParameters: step.parameters } : {}),
+          intentParameters: step.parameters,
         },
       );
       if (decision.decision === "DENY" && decision.reasonCode === CARD_WANTED_REASON)
         return "card_wanted";
       if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
       return undefined;
+    },
+    useSignIn: async (signIn, display, parameters) => {
+      const decision = await ownerScope.authorize(
+        invocation,
+        browserSignInRow(row, signIn.onMac),
+        freeze,
+        undefined,
+        {
+          ...browserSignInAsk(signIn),
+          display,
+          intentParameters: parameters,
+        },
+      );
+      if (decision.decision !== "ALLOW") throw new Stopped(JSON.stringify(decision).slice(0, 300));
     },
     leaveForOwner: async (handOver, display) => {
       const decision = await ownerScope.authorize(
@@ -521,6 +537,16 @@ export async function use(
     },
     ...(signal ? { signal } : {}),
   });
+}
+
+export async function ownerSignedInTo(...hosts: readonly string[]): Promise<void> {
+  const at = new Date().toISOString();
+  const folder = path.join(home, ".himawari/browser");
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  await writeFile(
+    path.join(folder, "signed-in.json"),
+    JSON.stringify(Object.fromEntries(hosts.map((host) => [host, at]))),
+  );
 }
 
 export async function pendingAll(): Promise<readonly GovernedApprovalRequest[]> {

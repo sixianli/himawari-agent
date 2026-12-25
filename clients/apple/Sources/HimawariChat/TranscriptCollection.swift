@@ -28,7 +28,13 @@ struct TranscriptCollection: UIViewRepresentable {
     }
 
     func updateUIView(_ view: TranscriptCollectionView, context: Context) {
-        context.coordinator.update(with: self, environment: context.environment)
+        let coordinator = context.coordinator
+        let bringsOlder = coordinator.isAboutToShowOlderRows(models)
+        let built = TranscriptCost.shared.configures
+        MainWork.shared.measure(bringsOlder ? "older-rows" : "list-update") {
+            coordinator.update(with: self, environment: context.environment)
+        }
+        if bringsOlder { TranscriptCost.shared.olderArrived(building: TranscriptCost.shared.configures - built) }
     }
 }
 
@@ -37,8 +43,10 @@ final class TranscriptCollectionView: UICollectionView {
     private var laidOutSize = CGSize.zero
 
     override func layoutSubviews() {
-        super.layoutSubviews()
-        if fitRowsToWhatTheyDraw() { super.layoutSubviews() }
+        MainWork.shared.measure("list-layout") {
+            super.layoutSubviews()
+            if fitRowsToWhatTheyDraw() { super.layoutSubviews() }
+        }
         if bounds.size != laidOutSize {
             laidOutSize = bounds.size
             sizeChanged()
@@ -127,10 +135,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         view.selfSizingInvalidation = .disabled
         let registration = UICollectionView.CellRegistration<TranscriptCell, String> { [weak self] cell, _, id in
             let started = CACurrentMediaTime()
-            cell.heights = self?.heights
-            cell.key = id
-            cell.model = self?.models[id]
-            self?.configure(cell, id: id)
+            MainWork.shared.measure("row-configure") {
+                cell.heights = self?.heights
+                cell.key = id
+                cell.model = self?.models[id]
+                self?.configure(cell, id: id)
+            }
             TranscriptCost.shared.configured(since: started)
         }
         source = UICollectionViewDiffableDataSource(collectionView: view) { collection, path, id in
@@ -203,6 +213,10 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
     }
 
+    func isAboutToShowOlderRows(_ next: [ChatRowModel]) -> Bool {
+        !order.isEmpty && next.count > order.count && next.last?.row.id == order.last
+    }
+
     func update(with transcript: TranscriptCollection, environment: EnvironmentValues) {
         guard let view, let source else { return }
         #if DEBUG
@@ -267,7 +281,12 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
                 }
                 return finishUpdate(transcript)
             }
-            source.apply(snapshot, animatingDifferences: false)
+            let layout = view.collectionViewLayout as? TranscriptStackLayout
+            layout?.held = anchor
+            MainWork.shared.measure("rows-apply") {
+                source.apply(snapshot, animatingDifferences: false)
+            }
+            layout?.held = nil
         } else if !changed.isEmpty {
             var snapshot = source.snapshot()
             snapshot.reconfigureItems(changed)
@@ -275,29 +294,24 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         }
 
         if let anchor {
-            keep(anchor, in: view)
+            MainWork.shared.measure("rows-hold") { keep(anchor, in: view) }
         } else if stayPinned, !settling, !userMoving {
             followLatest()
         }
         finishUpdate(transcript)
     }
 
-    private struct ReadingAnchor {
-        let id: String
-        let top: CGFloat
-    }
-
-    private func readingAnchor(in view: UICollectionView, keeping ids: Set<String>) -> ReadingAnchor? {
+    private func readingAnchor(in view: UICollectionView, keeping ids: Set<String>) -> HeldRow? {
         let visibleTop = view.contentOffset.y + view.adjustedContentInset.top
         let candidates = view.indexPathsForVisibleItems.sorted().compactMap { path -> (id: String, frame: CGRect)? in
             guard path.item < order.count, ids.contains(order[path.item]), let frame = view.layoutAttributesForItem(at: path)?.frame else { return nil }
             return (order[path.item], frame)
         }
         guard let held = candidates.first(where: { $0.frame.maxY > visibleTop }) ?? candidates.last else { return nil }
-        return ReadingAnchor(id: held.id, top: held.frame.minY - view.contentOffset.y)
+        return HeldRow(id: held.id, top: held.frame.minY - view.contentOffset.y)
     }
 
-    private func keep(_ anchor: ReadingAnchor, in view: UICollectionView) {
+    private func keep(_ anchor: HeldRow, in view: UICollectionView) {
         guard let index = order.firstIndex(of: anchor.id) else { return }
         view.layoutIfNeeded()
         guard let frame = view.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else { return }
@@ -453,6 +467,7 @@ final class TranscriptCoordinator: NSObject, UICollectionViewDelegate {
         let far = gap > view.bounds.height
         if far != wasFar {
             wasFar = far
+            MainWork.shared.note(far ? "jump-button-in" : "jump-button-out")
             farFromLatest(far)
         }
         if userHasScrolled, view.contentOffset.y + view.adjustedContentInset.top < view.bounds.height * Self.nearTopRatio,
@@ -490,6 +505,7 @@ public final class TranscriptCost {
     public private(set) var layoutSeconds: Double = 0
     public private(set) var longestLayoutSeconds: Double = 0
     public private(set) var mostSizingsOfOneRow = 0
+    public private(set) var mostRowsBuiltForOlder: Int?
     private var sizingsByRow: [String: Int]?
 
     func sized(_ key: String?, since started: CFTimeInterval) {
@@ -509,6 +525,14 @@ public final class TranscriptCost {
     public func countSizingsPerRow() {
         sizingsByRow = [:]
         mostSizingsOfOneRow = 0
+    }
+
+    func olderArrived(building rows: Int) {
+        mostRowsBuiltForOlder = max(mostRowsBuiltForOlder ?? 0, rows)
+    }
+
+    public func forgetOlderArrivals() {
+        mostRowsBuiltForOlder = nil
     }
 
     func laidOut(since started: CFTimeInterval) {
@@ -543,8 +567,10 @@ final class TranscriptCell: UICollectionViewCell {
 
     override func layoutSubviews() {
         let started = CACurrentMediaTime()
-        super.layoutSubviews()
-        contentView.layoutIfNeeded()
+        MainWork.shared.measure("row-layout") {
+            super.layoutSubviews()
+            contentView.layoutIfNeeded()
+        }
         TranscriptCost.shared.laidOut(since: started)
     }
 
@@ -565,7 +591,9 @@ final class TranscriptCell: UICollectionViewCell {
         #endif
         let started = CACurrentMediaTime()
         let attributes = layoutAttributes.copy() as? UICollectionViewLayoutAttributes ?? layoutAttributes
-        let wanted = contentView.systemLayoutSizeFitting(CGSize(width: layoutAttributes.size.width, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        let wanted = MainWork.shared.measure("row-size") {
+            contentView.systemLayoutSizeFitting(CGSize(width: layoutAttributes.size.width, height: UIView.layoutFittingCompressedSize.height), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        }
         attributes.size.height = wanted.height
         TranscriptCost.shared.sized(key, since: started)
         if let heights, let key, let model {

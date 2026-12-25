@@ -27,6 +27,7 @@ import {
   type RetiredDeveloperScreenName,
 } from "@himawari-agent/gateway-contracts";
 import {
+  aheadCompactionTokens,
   compactionTriggerTokens,
   toolResultClearingTriggerTokens,
 } from "@himawari-agent/runtime-pi";
@@ -226,6 +227,7 @@ export interface ProductionDeveloperControlOptions {
   readonly symbols?: (uuids: readonly string[]) => Promise<FrameResolver>;
   readonly requestText?: (digest: string) => Promise<string | null>;
   readonly contextLimits: (provider: string, model: string) => ContextLimits;
+  readonly models: ScreenContext["models"];
 }
 
 export const BUILT_DEVELOPER_SCREENS: ReadonlySet<DeveloperScreenName> = new Set(
@@ -321,6 +323,7 @@ export class ProductionDeveloperControl {
       toolErrors: new Map(),
       evalRounds,
       machine,
+      models: this.#options.models,
     };
     const [questions, briefs, resolveFrame, runInput, missCall, toolErrors] = await Promise.all([
       page.questions ? this.#questions(base) : base.questions,
@@ -570,6 +573,8 @@ export function contextLimitsOf(
       compactionTriggerTokens(window) ?? compactionTriggerTokens(Number.MAX_SAFE_INTEGER) ?? 0;
     return {
       compaction,
+      aheadCompaction:
+        aheadCompactionTokens(window) ?? aheadCompactionTokens(Number.MAX_SAFE_INTEGER) ?? 0,
       clearing:
         toolResultClearingTriggerTokens(window) ??
         toolResultClearingTriggerTokens(Number.MAX_SAFE_INTEGER) ??

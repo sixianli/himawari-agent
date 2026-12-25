@@ -140,7 +140,7 @@ function call(args: Record<string, unknown>): RuntimeToolInvocation {
     toolCallId: `call:${++sequence}`,
     capabilityRef: BROWSER_CAPABILITY_REF,
     capabilityHandleRef: null,
-    arguments: { browser: "owner", ...args } as RuntimeToolInvocation["arguments"],
+    arguments: args as RuntimeToolInvocation["arguments"],
     dataClassification: "private",
     executionDeadlineAt: new Date(Date.now() + CALL_MS).toISOString(),
     context: { threadId: "thread-browser-vault", modelRef: "model-text-only" } as never,
@@ -155,6 +155,7 @@ const hooks = {
     throw new Error("UNEXPECTED_CARD");
   },
   authorizeSites: async () => undefined,
+  useSignIn: async () => undefined,
   leaveForOwner: async (): Promise<never> => {
     throw new Error("BROWSER_HAND_OVER_NOT_EXPECTED");
   },

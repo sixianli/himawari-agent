@@ -83,6 +83,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.purchase-stored-question",
         "authorization.purchase-terms-question",
         "authorization.purchase-total-question",
+        "authorization.signed-in-site-question",
         "authorization.submission-plain-question",
         "authorization.submission-ready-question",
         "authorization.submission-same-question",

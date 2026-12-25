@@ -50,6 +50,13 @@ public struct HealthPhoneReading: Sendable, Equatable {
         self.days = days
         self.hasEarlier = hasEarlier
     }
+
+    static let recentDayCount = 7
+
+    public var recentDays: [HealthDay] { days.dropFirst().prefix(Self.recentDayCount).filter { !$0.entries.isEmpty } }
+    public var olderDays: [HealthDay] { days.dropFirst(1 + Self.recentDayCount).filter { !$0.entries.isEmpty } }
+    public var hasOlderDays: Bool { hasEarlier || !olderDays.isEmpty }
+    public var hasEarlierDays: Bool { hasOlderDays || !recentDays.isEmpty }
 }
 
 public enum HealthPhoneProblem: Error, Equatable {

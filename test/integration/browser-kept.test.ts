@@ -8,9 +8,7 @@ import {
   computer,
   home,
   installBrowserToolHarness,
-  pending,
-  respond,
-  Stopped,
+  ownerSignedInTo,
   tools,
   use,
 } from "../fixtures/browser-tool-harness.ts";
@@ -19,6 +17,7 @@ installBrowserToolHarness();
 
 const SHOP = "http://shop.invalid";
 const OTHER_SHOP = "http://other-shop.invalid";
+const MEMBERS = "http://members.invalid";
 const SHOPPING = "thread-shopping";
 const COOKING = "thread-cooking";
 
@@ -29,10 +28,6 @@ const cartOf = (cookie: string | undefined) => /cart=([^;]*)/.exec(cookie ?? "")
 
 beforeAll(async () => {
   pageServer = createServer((request, response) => {
-    if (computer.calls.at(-1)?.allowedDomains.length === 0) {
-      response.writeHead(403, { "x-himawari-egress-error": "EGRESS_TARGET_DENIED" }).end();
-      return;
-    }
     const url = new URL(request.url ?? "", SHOP);
     const kept = cartOf(request.headers.cookie);
     const added = url.pathname === "/add" ? url.searchParams.get("item") : null;
@@ -65,21 +60,10 @@ async function pageText(threadId: string, args: Record<string, unknown>): Promis
   return JSON.stringify((await inThread(threadId, args)).value);
 }
 
-async function openInTheOwnersBrowser(id: string) {
-  const opening = call(id, {
-    action: "open",
-    browser: "owner",
-    url: "http://owner-only.invalid/",
-  });
-  await expect(use(opening)).rejects.toBeInstanceOf(Stopped);
-  await respond(await pending(), "approved");
-  await use(opening);
-}
-
 const turnTheComputerOff = () =>
   computer.run(["stop"], new Uint8Array(), new Date(Date.now() + CALL_MS).toISOString());
 
-describe("what the public browser keeps", () => {
+describe("what the browser keeps", () => {
   it(
     "[ADR-0381] still has the cart after the computer was turned off, even one the shop kept only until the browser closes",
     async () => {
@@ -127,8 +111,6 @@ describe("what the public browser keeps", () => {
       const read = await pageText(SHOPPING, { action: "read" });
       expect(read).toContain(`${SHOP}/checkout`);
       expect(read).toContain("Cart: milk+eggs");
-      await pageText(SHOPPING, { action: "read" });
-      expect(computer.calls.at(-1)?.allowedDomains).toEqual([]);
       await turnTheComputerOff();
       expect(await pageText(SHOPPING, { action: "screenshot" })).toContain(`${SHOP}/checkout`);
     },
@@ -136,32 +118,20 @@ describe("what the public browser keeps", () => {
   );
 
   it(
-    "[ADR-0381] lists the sites it stayed on, the last one first, and not what the owner opened in their own browser",
+    "[ADR-0381] lists the sites it stayed on, the last one first, and a site the owner signed in to is on the other list",
     async () => {
-      await openInTheOwnersBrowser("call:kept:owner");
+      await inThread(COOKING, { action: "open", url: `${MEMBERS}/add?item=card` });
+      expect((await tools.keptSites()).map(({ host }) => host)).toEqual([
+        "members.invalid",
+        "shop.invalid",
+        "other-shop.invalid",
+      ]);
+      await ownerSignedInTo("members.invalid");
       expect((await tools.keptSites()).map(({ host }) => host)).toEqual([
         "shop.invalid",
         "other-shop.invalid",
       ]);
-      expect(
-        await pageText(COOKING, { action: "open", url: "http://owner-only.invalid/cart" }),
-      ).toContain("Cart: empty");
-      expect((await tools.signedInSites()).map(({ host }) => host)).not.toContain("shop.invalid");
-    },
-    CALL_MS,
-  );
-
-  it(
-    "[ADR-0381] shows an empty page, not an error, when the owner's own browser is read after the computer was turned off: reading opens no site there",
-    async () => {
-      const read = (id: string) => use(call(id, { action: "read", browser: "owner" }));
-      expect(JSON.stringify((await read("call:kept:owner-before")).value)).toContain(
-        "owner-only.invalid",
-      );
-      await turnTheComputerOff();
-      for (const id of ["call:kept:owner-after", "call:kept:owner-after-again"])
-        expect((await read(id)).value).toMatchObject({ page: { url: "about:blank" } });
-      expect(computer.calls.at(-1)?.allowedDomains).toEqual([]);
+      expect((await tools.signedInSites()).map(({ host }) => host)).toEqual(["members.invalid"]);
     },
     CALL_MS,
   );
@@ -186,7 +156,7 @@ describe("what the public browser keeps", () => {
     "[ADR-0381] forgets a site nobody used for the number of days it was told, and keeps one used since",
     async () => {
       await turnTheComputerOff();
-      const file = path.join(home, ".himawari/browser/public-kept.json");
+      const file = path.join(home, ".himawari/browser/owner-pages.json");
       const kept = JSON.parse(await readFile(file, "utf8")) as { sites: Record<string, string> };
       const longAgo = new Date(Date.now() - 31 * 86_400_000).toISOString();
       kept.sites["other-shop.invalid"] = longAgo;
@@ -201,20 +171,15 @@ describe("what the public browser keeps", () => {
   );
 
   it(
-    "[ADR-0381] empties every site at once, and leaves the owner's own browser alone",
+    "[ADR-0381] empties every site at once, and leaves the ones the owner is signed in to",
     async () => {
-      await openInTheOwnersBrowser("call:kept:owner-reopened");
       await inThread(SHOPPING, { action: "open", url: `${SHOP}/add?item=milk` });
       expect(await tools.clearAllKeptSites()).toEqual([]);
       expect(await tools.keptSites()).toEqual([]);
       expect(await pageText(SHOPPING, { action: "open", url: `${SHOP}/cart` })).toContain(
         "Cart: empty",
       );
-      expect(
-        JSON.stringify(
-          (await use(call("call:kept:owner-read", { action: "read", browser: "owner" }))).value,
-        ),
-      ).toContain("owner-only.invalid");
+      expect((await tools.signedInSites()).map(({ host }) => host)).toEqual(["members.invalid"]);
     },
     CALL_MS,
   );

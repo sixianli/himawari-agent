@@ -1,0 +1,51 @@
+调用点：apps/agent-service/src/skill-reading-test.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== skill-trials.description ==
+用途：技能该读时没读到、不该读时读了，请模型重写它在清单里的那一行简介
+位置：last-user-message　输出：free-text
+运行时填入：skill、missed、mistaken（下面用 ⟦名字⟧ 标出）
+----
+一个技能在清单里只露出名字和 description 这一行，做事的人凭这一行决定要不要读全文。现在这一行写得不准，请重写。写清它管哪一类事、用户会怎么说起这类事，和容易混的事划清界限；不要只加上下面这几句原话，要让没列出来的同类说法也对。用 skill_description 交，再用 subthread_return 结束，别的都不用改。
+
+【技能全文】
+⟦skill⟧
+
+【该读却没读的说法】
+⟦missed⟧
+
+【不该读却读了的说法】
+⟦mistaken⟧
+
+== skill-trials.reading ==
+用途：试一个技能会不会在该读的时候被读到：给几句用户可能说的话，问每句动手前会先读哪个技能
+位置：last-user-message　输出：free-text
+运行时填入：sayings（下面用 ⟦名字⟧ 标出）
+----
+下面是用户可能对你说的几句话，每一句都当成单独的一次、你刚收到的话。照你现在的技能清单，每一句你动手之前会先读哪个技能？写那个技能的名字；和哪个技能都无关、会直接动手的，写 null。只回答会读哪个，不要真的去做这些事，也不要读技能。用 skill_choice 一次交完，再用 subthread_return 结束。
+
+⟦sayings⟧
+
+== tool-results.skill-choice-invalid ==
+用途：交的技能选择格式不对时返回给模型的说明
+位置：tool-result　输出：free-text
+----
+没有收下：choices 每项要有 number 和 skill，skill 写技能的名字或 null。改好再交。
+
+== tool-results.skill-description-invalid ==
+用途：交的技能简介是空的或太长时返回给模型的说明
+位置：tool-result　输出：free-text
+----
+没有收下：description 不能空，也不能超过 1024 个字符。改好再交。
+
+== tools.skill_choice ==
+用途：工具 skill_choice 的说明：试技能会不会被读到时，交每句话会先读哪个技能
+位置：tools　输出：free-text
+----
+交出每一句话动手前会先读哪个技能。choices 每项写 number（第几句）和 skill（技能的名字，都不读写 null），每一句都要有。只能交一次。
+
+== tools.skill_description ==
+用途：工具 skill_description 的说明：交重写的技能简介
+位置：tools　输出：free-text
+----
+交重写好的 description，一行，不超过 1024 个字符。只能交一次。

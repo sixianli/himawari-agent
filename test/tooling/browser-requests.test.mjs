@@ -6,7 +6,6 @@ import {
 } from "../../packages/runtime-sandbox/computer-image/himawari-browser.mjs";
 
 const common = {
-  profile: "public",
   session: "a".repeat(32),
   timeoutMs: 60_000,
   navigationTimeoutMs: 30_000,
@@ -61,24 +60,22 @@ describe("[ADR-0392] what the browser in the computer accepts", () => {
     expect(() => validateRequest({ ...listing, task: "every" })).toThrow(refused("task"));
   });
 
-  it("[ADR-0381] clears one site or everything the signed-out browser kept, and never everything of the owner's own", () => {
+  it("[ADR-0381] clears one site or everything kept from sites the owner is not signed in to, and asks which when neither is said", () => {
     const { session, ...anyone } = common;
     expect(session).toBeTruthy();
     const one = { ...anyone, action: "sign_out", host: "shop.example.com", keepMs: 1_000 };
     expect(validateRequest(one)).toEqual(one);
     const all = { ...anyone, action: "sign_out", everything: true };
     expect(validateRequest(all)).toEqual(all);
-    expect(() => validateRequest({ ...all, profile: "owner" })).toThrow(refused("host"));
     expect(() => validateRequest({ ...anyone, action: "sign_out" })).toThrow(refused("host"));
     expect(() => validateRequest({ ...one, keepMs: 0 })).toThrow(refused("keepMs"));
   });
 
   it("[ADR-0381] opens the page of a card for the phone only when told which job left it", () => {
-    const { profile, session, ...limits } = common;
+    const { session, ...limits } = common;
     const { action, ...page } = opening;
     expect(action).toBe("open");
     const looking = {
-      profile,
       session,
       maxWidth: 640,
       maxHeight: 480,

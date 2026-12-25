@@ -18,8 +18,12 @@ export interface ApnsStub {
   readonly publicKey: KeyObject;
   respond: (request: ApnsStubRequest) => { readonly status: number; readonly reason?: string };
   ofType(pushType: string): ApnsStubRequest[];
+  badgeOnly(): ApnsStubRequest[];
   close(): Promise<void>;
 }
+
+const onlyBadge = ({ json }: ApnsStubRequest) =>
+  Object.keys(json).join() === "aps" && Object.keys(json["aps"] as object).join() === "badge";
 
 export async function startApnsStub(): Promise<ApnsStub> {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
@@ -32,7 +36,11 @@ export async function startApnsStub(): Promise<ApnsStub> {
     ),
     publicKey,
     respond: () => ({ status: 200 }),
-    ofType: (pushType) => requests.filter(({ headers }) => headers["apns-push-type"] === pushType),
+    ofType: (pushType) =>
+      requests.filter(
+        (request) => request.headers["apns-push-type"] === pushType && !onlyBadge(request),
+      ),
+    badgeOnly: () => requests.filter(onlyBadge),
     close: () =>
       new Promise((resolve) => {
         server.close(() => resolve());

@@ -15,6 +15,7 @@ import {
   computer,
   installBrowserToolHarness,
   ledger,
+  ownerSignedInTo,
   pending,
   pendingAll,
   pendingCount,
@@ -45,11 +46,11 @@ interface Shop {
 }
 
 const shops = new Map<string, Shop>();
+const mayUse = new WeakSet<ReturnType<typeof browserTools>>();
 let shop: Shop;
 let steps = 0;
 let clock = 0;
 let pageServer: Server;
-let phoneHoldsBrowser = false;
 let tools: ReturnType<typeof browserTools>;
 let checked: PurchaseCheckRequest[] = [];
 let looked: OrderCheckRequest[] = [];
@@ -58,6 +59,7 @@ let answersOf: (request: PurchaseCheckRequest) => Partial<PurchaseCheckAnswer> =
 
 const CANCEL = "発送前（12月24日まで）はキャンセルできます";
 const BANK = "bank-check.invalid";
+const THREAD = "thread-capability-invocation";
 const FACE = "face-id:signed";
 const SURE = 980;
 const ALL_WELL: PurchaseCheckAnswer = {
@@ -92,11 +94,6 @@ const checkoutPage = (at: Shop) => `<!doctype html><title>ご注文内容の確�
   }><input type="hidden" name="cart" value="1"><button>注文を確定する</button></form>
   <a href="/terms">利用規約</a>`;
 
-const mayReach = (host: string) => {
-  const allowed = computer.calls.at(-1)?.allowedDomains ?? [];
-  return phoneHoldsBrowser || allowed.includes("*") || allowed.includes(`${host}:80`);
-};
-
 const orderPage = (at: Shop) => `<title>ご注文完了</title><p>ご注文ありがとうございます。</p>
   <p>注文番号 B-20931</p><p>お支払い ${at.charged}</p><p>${CANCEL}</p>`;
 
@@ -112,14 +109,12 @@ function serve(request: IncomingMessage, response: ServerResponse) {
     return;
   }
   const { pathname, host } = new URL(request.url ?? "");
-  if (!mayReach(host)) {
-    response.writeHead(403);
-    response.end();
-    return;
-  }
   const at = shops.get(host) ?? shop;
   const page = (body: string) => {
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      "set-cookie": "login=owner; Max-Age=86400",
+    });
     response.end(body);
   };
   if (host === BANK) {
@@ -200,7 +195,6 @@ beforeEach(async () => {
   for (const left of await pendingAll()) await respond(left, "denied");
   steps += 1;
   clock = 0;
-  phoneHoldsBrowser = false;
   checked = [];
   looked = [];
   answers = {};
@@ -221,6 +215,7 @@ beforeEach(async () => {
     orders: [],
   };
   shops.set(shop.host, shop);
+  await ownerSignedInTo(shop.host);
 });
 
 interface Answer {
@@ -230,13 +225,17 @@ interface Answer {
 
 const step = (args: Record<string, unknown>) => {
   steps += 1;
-  return call(`payment-${steps}`, { browser: "owner", ...args });
+  return call(`payment-${steps}`, args);
 };
 const act = async (args: Record<string, unknown>) => (await use(step(args), tools)).value as Answer;
 const at = (path: string) => `http://${shop.host}${path}`;
 
-const visit = async (path: string) =>
-  (await approveThenUse(step({ action: "open", url: at(path) }), undefined, tools)).value as Answer;
+async function visit(path: string) {
+  const opening = step({ action: "open", url: at(path) });
+  if (mayUse.has(tools)) return (await use(opening, tools)).value as Answer;
+  mayUse.add(tools);
+  return (await approveThenUse(opening, undefined, tools)).value as Answer;
+}
 
 async function checkout(changed: Record<string, unknown> = {}) {
   const { text } = await visit("/checkout");
@@ -458,19 +457,6 @@ describe("[ADR-0398] looked at again between the yes and the press", () => {
   );
 
   it(
-    "asks nobody to pay from the browser that is not signed in anywhere",
-    async () => {
-      const { pay } = await checkout();
-      await expect(act({ ...pay, browser: "public" })).rejects.toMatchObject({
-        code: "BROWSER_PURCHASE_NOT_SIGNED_IN",
-      });
-      expect(await pendingAll()).toEqual([]);
-      expect(shop.orders).toEqual([]);
-    },
-    CALL_MS,
-  );
-
-  it(
     "asks with a new card that says what was agreed, what it is now and what changed",
     async () => {
       const paying = await agreed();
@@ -500,7 +486,7 @@ describe("[ADR-0398] looked at again between the yes and the press", () => {
     async () => {
       const same = await agreed();
       tools = newTools();
-      await use(same, tools);
+      await approveThenUse(same, undefined, tools);
       expect(shop.orders).toHaveLength(1);
     },
     CALL_MS,
@@ -598,7 +584,6 @@ describe("[ADR-0398] the button is pressed once", () => {
 
       await act({ action: "hand_over", reason: "银行要你本人验证这笔 ¥3,480" });
       const card = await pending();
-      phoneHoldsBrowser = true;
       const phone = new Live(
         {
           PATH: process.env["PATH"] ?? "",
@@ -607,7 +592,7 @@ describe("[ADR-0398] the button is pressed once", () => {
           HTTPS_PROXY: computer.pageProxy ?? "",
           ...chromiumEnv(),
         },
-        WATCH,
+        { ...WATCH, session: await tools.shownSession(THREAD) },
       );
       await phone.next(({ type }) => type === "ready");
       const frame = await phone.frame();
@@ -619,7 +604,6 @@ describe("[ADR-0398] the button is pressed once", () => {
       await phone.next(({ type }) => type === "control");
       await respond(card, "approved");
       await phone.close();
-      phoneHoldsBrowser = false;
 
       const settled = await act({
         action: "check_payment",
@@ -628,6 +612,28 @@ describe("[ADR-0398] the button is pressed once", () => {
       expect(settled.note).toContain("对上了");
       expect(await done()).toMatchObject({ state: "done" });
       expect(shop.orders).toHaveLength(1);
+    },
+    CALL_MS,
+  );
+
+  it(
+    "asks once before reading the bank's page when the owner is signed in there too, and never presses again to get back to it",
+    async () => {
+      await ownerSignedInTo(shop.host, BANK);
+      shop.reply = "bank";
+      const paying = await agreed();
+      await expect(use(paying, tools)).rejects.toBeInstanceOf(Stopped);
+      expect(shop.orders).toHaveLength(1);
+      expect(await done()).toMatchObject({ state: "unknown" });
+      const mayUseBank = await pending();
+      expect(mayUseBank.display?.displayTitle).toContain(BANK);
+      await expect(use(paying, tools)).rejects.toBeInstanceOf(Stopped);
+      await respond(mayUseBank, "approved");
+      const paid = (await use(paying, tools)).value as Answer;
+      expect(paid.text).toContain("カード会社の本人認証です");
+      expect(paid.note).toContain("按了一次");
+      expect(shop.orders).toHaveLength(1);
+      expect(await record()).toMatchObject({ state: "pressed" });
     },
     CALL_MS,
   );

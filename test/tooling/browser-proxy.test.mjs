@@ -1,6 +1,6 @@
 import { Agent, createServer, request } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import { openProxyWithoutPassword } from "../../packages/runtime-sandbox/computer-image/browser-proxy.mjs";
+import { openWayOut } from "../../packages/runtime-sandbox/computer-image/browser-proxy.mjs";
 
 const SHOP = "mame.example";
 const opened = [];
@@ -19,7 +19,8 @@ async function relayTo(answerWith) {
         upstream.closeAllConnections();
       }),
   );
-  const relay = await openProxyWithoutPassword({
+  const relay = await openWayOut();
+  relay.leadTo({
     server: `http://127.0.0.1:${upstream.address().port}`,
     username: "job",
     password: "secret",

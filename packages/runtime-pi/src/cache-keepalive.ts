@@ -33,6 +33,7 @@ export interface CacheKeepaliveSnapshot {
   readonly sentAt: string;
   readonly nextAt: string;
   readonly rewriteCostMicros: number;
+  readonly compactAhead: boolean;
   readonly request: CacheKeepaliveRequest;
 }
 

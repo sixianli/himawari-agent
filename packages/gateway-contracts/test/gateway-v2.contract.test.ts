@@ -26,6 +26,14 @@ function collectKeys(value: unknown): string[] {
   return Object.entries(value).flatMap(([key, nested]) => [key, ...collectKeys(nested)]);
 }
 
+const WHOLE_BATCH = {
+  connectionId: "conn-0123456789abcdef01234567",
+  through: 12,
+  total: 3,
+  keep: true,
+  except: [],
+};
+
 describe("Gateway v2 compatibility fixtures", () => {
   it("round-trips every Thread, approval, task, inbox, Memory, Trace, identity and health message", () => {
     const byType = new Map(compatibilityMessages.map((message) => [message.type, message]));
@@ -124,33 +132,31 @@ describe("Gateway v2 fail-closed validation", () => {
       }),
     ],
     [
-      "[P5-3] external proposal rejected with edited text",
+      "[ADR 0370] a declined batch that leaves some out",
       fixture("command", "memory.external.respond", {
-        items: [{ proposalId: "external-proposal-01", decision: "reject", editedText: "改过的" }],
+        ...WHOLE_BATCH,
+        keep: false,
+        except: ["external-proposal-01"],
       }),
     ],
     [
-      "[P5-3] external proposal answered twice in one batch",
+      "[ADR 0370] the same proposal left out twice",
       fixture("command", "memory.external.respond", {
-        items: [
-          { proposalId: "external-proposal-01", decision: "keep", editedText: null },
-          { proposalId: "external-proposal-01", decision: "reject", editedText: null },
-        ],
+        ...WHOLE_BATCH,
+        except: ["external-proposal-01", "external-proposal-01"],
       }),
     ],
     [
-      "[P5-3] external proposal batch with no items",
-      fixture("command", "memory.external.respond", { items: [] }),
+      "[ADR 0370] a kept batch with nothing left to keep",
+      fixture("command", "memory.external.respond", {
+        ...WHOLE_BATCH,
+        total: 1,
+        except: ["external-proposal-01"],
+      }),
     ],
     [
-      "[P5-3] external proposal batch over 500 items",
-      fixture("command", "memory.external.respond", {
-        items: Array.from({ length: 501 }, (_unused, index) => ({
-          proposalId: `external-proposal-${index}`,
-          decision: "keep",
-          editedText: null,
-        })),
-      }),
+      "[ADR 0370] an answer to more proposals than one batch holds",
+      fixture("command", "memory.external.respond", { ...WHOLE_BATCH, total: 1001 }),
     ],
     [
       "[ADR-0285] taking back a yes goes through its own command, not the rule answer",

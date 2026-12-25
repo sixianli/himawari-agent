@@ -24,6 +24,7 @@ covers: ".github/workflows/ci.yml, ci/policy.json, scripts/ci/check-policy.mjs, 
 - [两个问题的回答](#answers)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -64,6 +65,19 @@ covers: ".github/workflows/ci.yml, ci/policy.json, scripts/ci/check-policy.mjs, 
 4. 线程想在进队列前先跑一遍集成测试，可以在自己的分支上手动触发 `CI`（`workflow_dispatch`，跑整套），写进交付模式说明；不加新标签、新开关。
 5. `scripts/ci/check-policy.mjs` 加检查：拦 PR 事件又起集成测试作业、候选或 main 上漏了集成测试；用这次改动之前的 `ci.yml` 证明它会拦。
 6. 验收：上线后连续 20 轮候选里，忙时（同时排队超过 3 个 PR）候选作业等机器的中位数不超过 3 分钟、整轮中位数不超过 30 分钟；同期因集成测试被踢出的 PR 每天不超过 2 个。达不到就回来重新看前提。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/tooling/policy.test.mjs`「PR 推送跑静态检查、编译、安全、工具测试和单元测试；合并队列候选跑集成测试，外加两个 PR 合在一起才会坏的静态检查和单元测试」；`npm run check:ci-policy` | |
+| 2 | 已做 | `test/tooling/aggregate.test.mjs`「每种事件只等自己该跑的那几台 [ADR-0353] [ADR-0373]」]；`test/tooling/aggregate.test.mjs`「反向：PR 上冒出集成测试的报告被拒，不当成多跑了一片」 | |
+| 3 | 已做 | `test/tooling/merge-queue.test.mjs`「[ADR-0353] 单个 PR 因集成测试没过被移出队列时，留言点名没过的作业和日志，并说明集成测试只在候选上跑」；`test/tooling/merge-queue.test.mjs`「多个 PR 的候选失败后拆成两半分别测；单个 PR 的候选失败才移出队列」 | |
+| 4 | 已做 | `test/tooling/policy.test.mjs`「仓库里的 ci.yml 照策略写：PR 上不起集成测试，候选上起齐每一片」 | |
+| 5 | 已做 | `test/tooling/policy.test.mjs`「反向：当前分支把集成测试拆漏了，基准再完整也被拒」；`test/tooling/policy.test.mjs`「仓库里的 ci.yml 照策略写：PR 上不起集成测试，候选上起齐每一片」 | |
+| 6 | 没做 | 2026-12-22 量过：候选作业等机器的中位数 0.1 分钟、整轮中位数 26 分钟，都达标；因集成测试被移出队列的 PR 12-18 有 3 个、12-19 有 2 个、12-20 有 3 个（JST），超过“每天不超过 2 个”。差：按这条要回来重看前提。还没派线程，协调者排在后面 | 2027-01-05 |
 
 <a id="options"></a>
 

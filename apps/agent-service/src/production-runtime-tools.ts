@@ -61,10 +61,10 @@ import {
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
   TOOL_RESULT_ONLINE_BRIEF_RETURNED,
   TOOL_RESULT_ONLINE_REJECTED,
-  TOOL_RESULT_OWED_NOT_OFFERED,
-  TOOL_RESULT_OWED_REJECTED,
   TOOL_RESULT_OUTBOUND_CONTENT_RETURNED,
   TOOL_RESULT_OUTBOUND_SECRET,
+  TOOL_RESULT_OWED_NOT_OFFERED,
+  TOOL_RESULT_OWED_REJECTED,
   TOOL_RESULT_PHONE_CALL_REJECTED,
   TOOL_RESULT_RECALL_INPUT_INVALID,
   TOOL_RESULT_RECALL_UNAVAILABLE,
@@ -79,6 +79,7 @@ import {
   TOOL_RESULT_SKILL_WRITE_INVALID,
   TOOL_RESULT_SUBTHREAD_REJECTED,
   TOOL_RESULT_TELL_OWNER_REJECTED,
+  TOOL_RESULT_TRIAL_TOOL_FAILED,
   TOOL_RESULT_VAULT_UNAVAILABLE,
   TOOL_WEB_FETCH,
   TOOL_WEB_FETCH_OFFSET,
@@ -119,6 +120,7 @@ import {
   BROWSER_SITE_TARGET,
   type BrowserStep,
   BrowserToolError,
+  browserSignInAsk,
   browserToolDescriptors,
   type ProductionBrowserTools,
 } from "./production-browser-tools.js";
@@ -179,7 +181,6 @@ import {
   missedRecordDescriptor,
   type ProductionMissedRecords,
 } from "./production-missed-records.js";
-import { OwedInputError, owedToolDescriptors, type ProductionOwed } from "./production-owed.js";
 import {
   ONLINE_TOOL,
   type OnlineConsent,
@@ -187,6 +188,7 @@ import {
   onlineToolDescriptor,
   type ProductionOnlineWork,
 } from "./production-online-work.js";
+import { OwedInputError, owedToolDescriptors, type ProductionOwed } from "./production-owed.js";
 import {
   OwnerRuleError,
   ownerRuleToolDescriptors,
@@ -267,18 +269,22 @@ import {
   browserCardRow,
   browserHandOverRow,
   browserPaymentRow,
+  browserSignInRow,
   browserStepRow,
   onlineFilesRow,
   onlineSubmitRow,
   productionToolActionRegistry,
+  skillTrialRow,
   WEB_SEND_CAPABILITY_REF,
 } from "./production-tool-actions.js";
+import { TrialCheckError } from "./production-trial-checks.js";
 import type { ProductionTrials } from "./production-trials.js";
 import {
   type ProductionVaultTools,
   VaultToolInputError,
   vaultToolDescriptors,
 } from "./production-vault-tools.js";
+import { SkillReadingToolError } from "./skill-reading-test.js";
 import { saveToolDisplayImage } from "./tool-display-images.js";
 import { withToolGuidelines } from "./tool-guidelines.js";
 import type { CodingNetworkFacts } from "./workspace-auto-authorization.js";
@@ -310,6 +316,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-perception": { prefix: "perception", reasonCode: "PERCEPTION_OWNER_SCOPE" },
   "owner-vault": { prefix: "vault", reasonCode: "VAULT_OWNER_SCOPE" },
   "himawari-skill": { prefix: "skill", reasonCode: "SKILL_READ" },
+  "himawari-trial": { prefix: "trial", reasonCode: "TRIAL_OWNER_SCOPE" },
   "owner-skill": { prefix: "skill-write", reasonCode: "SKILL_WRITE_OWNER_SCOPE" },
   "conversation-context": { prefix: "context-recall", reasonCode: "CONTEXT_RECALL_RUNTIME" },
 });
@@ -753,6 +760,10 @@ export interface ProductionRuntimeToolsOptions {
   readonly skills?: Pick<ProductionSkillTools, "run">;
   readonly skillWriter?: Pick<ProductionSkillWriter, "run">;
   readonly trials?: Pick<ProductionTrials, "of" | "recordAction">;
+  readonly trialTools?: {
+    descriptors(runId: string): Promise<readonly RuntimeToolDescriptor[]>;
+    run(invocation: RuntimeToolInvocation): Promise<unknown>;
+  };
   readonly runSessionId?: (runId: RuntimeRequest["runId"]) => Promise<string | undefined>;
   readonly toolActions?: ToolActionRegistry;
   readonly readOnlyRun?: (runId: RuntimeRequest["runId"]) => Promise<boolean>;
@@ -996,6 +1007,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.browser) descriptors.push(...browserToolDescriptors());
     if (this.#options.settings) descriptors.push(...settingsToolDescriptors());
     if (this.#options.skills) descriptors.push(...skillToolDescriptors());
+    if (runId !== null && this.#options.trialTools && kind === "subthread")
+      descriptors.push(...(await this.#options.trialTools.descriptors(runId)));
     if (runId !== null) this.#exposed.add(runId);
     const readOnly = runId !== null && (await this.#options.readOnlyRun?.(runId)) === true;
     const offered = this.#registry.offer(descriptors, { readOnly });
@@ -1169,7 +1182,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           invocation,
           (step) => gateFor?.(browserStepRow(row, step)),
           gateFor?.(browserHandOverRow(row)),
-          (isPublic) => gateFor?.(browserCardRow(row, isPublic)),
+          (signedIn) => gateFor?.(browserCardRow(row, signedIn)),
+          (onMac) => gateFor?.(browserSignInRow(row, onMac)),
           gateFor?.(browserPaymentRow(row)),
           signal,
           tellFirst,
@@ -1178,7 +1192,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (row.targetType === "owner-settings" && this.#options.settings)
       return (invocation, _gate, gateFor) => this.#settings(invocation, row, gateFor);
     if (row.targetType === "owner-skill" && this.#options.skillWriter)
-      return (invocation, gate) => this.#skillWrite(invocation, gate);
+      return (invocation, gate, gateFor) =>
+        this.#skillWrite(invocation, gate, gateFor?.(skillTrialRow(row)));
+    if (row.targetType === "himawari-trial" && this.#options.trialTools)
+      return (invocation, gate) => this.#trialTool(invocation, gate);
     if (row.targetType === "himawari-skill" && this.#options.skills)
       return (invocation, gate) => this.#skill(invocation, gate);
     return undefined;
@@ -1342,9 +1359,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
   }
   async #browser(
     invocation: RuntimeToolInvocation,
-    gateForStep: (step: BrowserStep | undefined) => OwnerScopeGate,
+    gateForStep: (step: BrowserStep) => OwnerScopeGate,
     handOverGate: OwnerScopeGate,
-    cardGate: (isPublic: boolean) => OwnerScopeGate,
+    cardGate: (signedIn: boolean) => OwnerScopeGate,
+    signInGate: (onMac: boolean) => OwnerScopeGate,
     paymentGate: OwnerScopeGate,
     signal?: AbortSignal,
     tellFirst?: TellFirst,
@@ -1364,8 +1382,18 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 if (this.#options.outboundContent.carriesSecret(outgoing))
                   throw new OwnerScopeStop(outboundRefusal("secret", outgoing.kind));
               },
-              approveCard: async (site, isPublic, display) => {
-                const chosen = cardGate(isPublic);
+              useSignIn: async (signIn, display, parameters) => {
+                const chosen = signInGate(signIn.onMac);
+                if (!chosen) reject();
+                const stopped = await chosen({
+                  ...browserSignInAsk(signIn),
+                  display,
+                  intentParameters: parameters,
+                });
+                if (stopped) throw new OwnerScopeStop(stopped);
+              },
+              approveCard: async (site, signedIn, display) => {
+                const chosen = cardGate(signedIn);
                 if (!chosen) reject();
                 const stopped = await chosen({
                   alwaysAsk: true,
@@ -1405,7 +1433,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 const stopped = await chosen({
                   targets: sites.map((ref) => ({ type: BROWSER_SITE_TARGET, ref })),
                   display,
-                  ...(step ? { intentParameters: step.parameters } : {}),
+                  intentParameters: step.parameters,
                 });
                 if (stopped?.errorCode === CARD_WANTED_REASON) return "card_wanted";
                 if (stopped) throw new OwnerScopeStop(stopped);
@@ -1571,9 +1599,26 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           : { errorCode: "SKILL_INPUT_INVALID", note: TOOL_RESULT_SKILL_INVALID.text },
     );
   }
+  async #trialTool(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const tools = this.#options.trialTools;
+    return this.#ownerScoped(
+      invocation,
+      "trial",
+      gate,
+      tools ? async (call) => ({ value: await tools.run(call) }) : undefined,
+      (error) =>
+        error instanceof TrialCheckError || error instanceof SkillReadingToolError
+          ? { errorCode: error.code, note: error.note }
+          : { errorCode: "TRIAL_TOOL_FAILED", note: TOOL_RESULT_TRIAL_TOOL_FAILED.text },
+    );
+  }
   async #skillWrite(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
+    trialGate: OwnerScopeGate,
   ): Promise<RuntimeToolExecutionResult> {
     const writer = this.#options.skillWriter;
     return this.#ownerScoped(
@@ -1589,8 +1634,9 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 return content.originsOfRuns(runIds as (typeof call.runId)[], mainThreadId);
               },
               authorize: async (approval) => {
-                if (!gate) reject();
-                const stopped = await gate(skillApproval(approval));
+                const asked = approval.saves ? gate : trialGate;
+                if (!asked) reject();
+                const stopped = await asked(skillApproval(approval));
                 if (stopped) throw new OwnerScopeStop(stopped);
               },
             }),
@@ -2053,7 +2099,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "memory-write"
       | "settings"
       | "skill"
-      | "skill-write",
+      | "skill-write"
+      | "trial",
     gate: OwnerScopeGate,
     run:
       | ((call: RuntimeToolInvocation) => Promise<{
@@ -2105,7 +2152,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "memory-write"
       | "settings"
       | "skill"
-      | "skill-write",
+      | "skill-write"
+      | "trial",
     gate: OwnerScopeGate,
     run: (call: RuntimeToolInvocation) => Promise<{
       readonly value: unknown;

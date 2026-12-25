@@ -35,6 +35,7 @@ import {
   ProductionActionControl,
 } from "../../apps/agent-service/src/production-action-control.ts";
 import {
+  handedBackTo,
   type LeftHandOvers,
   leftHandOvers,
   ProductionBrowserHandOvers,
@@ -134,7 +135,6 @@ import {
   NOT_PAID,
   NOT_SENT,
   OWNER_EMAIL,
-  OWNER_HAND_OVER_REQUEST,
   PAID,
   PAID_ENTRY,
   PAY_CARD,
@@ -154,7 +154,6 @@ import {
   SHOP_TOTAL,
   SHOP_URL,
   SIGNED_IN_FROM_APP,
-  SIGNED_IN_HOST,
   SPLIT_ACTIVITY,
   SPLIT_REQUEST,
   SPLIT_TITLE,
@@ -522,11 +521,10 @@ interface ScriptedCall {
 }
 
 function handOverCalls(owner: string, results: readonly { content?: unknown }[]): ScriptedCall[] {
-  if (owner.startsWith(HAND_OVER_REQUEST) || owner.startsWith(OWNER_HAND_OVER_REQUEST)) {
-    const browser = owner.startsWith(OWNER_HAND_OVER_REQUEST) ? "owner" : "public";
+  if (owner.startsWith(HAND_OVER_REQUEST)) {
     const open = {
       name: BROWSER_TOOL,
-      input: { action: "open", browser, url: HAND_OVER_PAGE_URL },
+      input: { action: "open", url: HAND_OVER_PAGE_URL },
     };
     const opened = results[0]?.content;
     if (opened === undefined) return [open];
@@ -537,7 +535,6 @@ function handOverCalls(owner: string, results: readonly { content?: unknown }[])
         name: BROWSER_TOOL,
         input: {
           action: "hand_over",
-          browser,
           reason: handOverReason(owner),
           ...(spot ? { ref: spot } : {}),
         },
@@ -560,7 +557,7 @@ function handOverCalls(owner: string, results: readonly { content?: unknown }[])
   if (!owner.startsWith(APP_SIGN_IN_REQUEST)) return [];
   const open = {
     name: BROWSER_TOOL,
-    input: { action: "open", browser: "owner", url: `${APP_SIGN_IN_SITE}/login` },
+    input: { action: "open", url: `${APP_SIGN_IN_SITE}/login` },
   };
   const page = loginPage(contentText(results[0]?.content));
   if (!page) return [open];
@@ -572,7 +569,6 @@ function handOverCalls(owner: string, results: readonly { content?: unknown }[])
       name: BROWSER_TOOL,
       input: {
         action: "hand_over",
-        browser: "owner",
         reason: handOverReason(owner),
         fields: { username, password },
       },
@@ -629,7 +625,7 @@ function bookingCalls(
 }
 
 function payCalls(results: readonly { content?: unknown }[]): ScriptedCall[] {
-  const open = { name: BROWSER_TOOL, input: { action: "open", browser: "owner", url: SHOP_URL } };
+  const open = { name: BROWSER_TOOL, input: { action: "open", url: SHOP_URL } };
   const button = refOf(contentText(results[0]?.content), /^button "?注文を確定する/u);
   if (!button) return [open];
   return [
@@ -638,7 +634,6 @@ function payCalls(results: readonly { content?: unknown }[]): ScriptedCall[] {
       name: BROWSER_TOOL,
       input: {
         action: "pay",
-        browser: "owner",
         ref: button,
         purchase: SHOP_PURCHASE,
         terms: `${SHOP_URL}terms`,
@@ -648,7 +643,6 @@ function payCalls(results: readonly { content?: unknown }[]): ScriptedCall[] {
       name: BROWSER_TOOL,
       input: {
         action: "check_payment",
-        browser: "owner",
         order: { number: SHOP_ORDER, total: `お支払い ${SHOP_TOTAL}` },
       },
     },
@@ -694,14 +688,14 @@ function releaseMacChromeStop() {
 function macChromeCalls(owner: string, results: readonly { content?: unknown }[]): ScriptedCall[] {
   const open = {
     name: BROWSER_TOOL,
-    input: { action: "open", browser: "owner", url: `${APP_SIGN_IN_SITE}/login` },
+    input: { action: "open", where: "mac", url: `${APP_SIGN_IN_SITE}/login` },
   };
   if (owner.startsWith(MAC_CHROME_STOP_REQUEST))
     return [
       open,
       {
         name: BROWSER_TOOL,
-        input: { action: "read", browser: "owner" },
+        input: { action: "read" },
         after: macChromeStopped,
       },
     ];
@@ -714,22 +708,21 @@ function macChromeCalls(owner: string, results: readonly { content?: unknown }[]
       name: BROWSER_TOOL,
       input: {
         action: "fill",
-        browser: "owner",
         entries: [{ ref: page.username, text: page.login.username }],
       },
     },
     {
       name: BROWSER_TOOL,
-      input: { action: "type", browser: "owner", ref: page.password, text: page.login.password },
+      input: { action: "type", ref: page.password, text: page.login.password },
     },
-    { name: BROWSER_TOOL, input: { action: "press", browser: "owner", key: "Enter" } },
+    { name: BROWSER_TOOL, input: { action: "press", key: "Enter" } },
     {
       name: BROWSER_TOOL,
-      input: { action: "read", browser: "owner", activity: MAC_CHROME_READ_ACTIVITY },
+      input: { action: "read", activity: MAC_CHROME_READ_ACTIVITY },
     },
     {
       name: BROWSER_TOOL,
-      input: { action: "hand_over", browser: "owner", reason: MAC_CHROME_SIGN_IN_REASON },
+      input: { action: "hand_over", reason: MAC_CHROME_SIGN_IN_REASON },
     },
   ];
 }
@@ -782,7 +775,7 @@ function nextToolCall(context: unknown): ScriptedCall | null {
   const event = handOverEvent(owner);
   if (event)
     return event.answered === "handed_back" && results.length === 0
-      ? { name: BROWSER_TOOL, input: { action: "read", browser: event.browser } }
+      ? { name: BROWSER_TOOL, input: { action: "read" } }
       : null;
   const steps = handOverCalls(owner, results);
   if (steps.length > 0)
@@ -1199,7 +1192,7 @@ export async function startE2eBackend(
     browserOpeningAgain: (left) => browser.tools.openingAgain(left),
     browserTools: browser.tools,
     macChrome: browser.macChrome,
-    browserOwnerOnMac: () => browser.tools.ownerOnMac(),
+    browserOnMac: (session) => browser.tools.onMac(session),
     browserShownSession: (threadId) => browser.tools.shownSession(threadId),
     mainThread: true,
     actionControl: ({ repository }) => {
@@ -1384,7 +1377,7 @@ export async function startE2eBackend(
     clock,
   };
   void runs.loop.start();
-  const background = backgroundRuns(h, clock, () => runs.loop.wakeup());
+  const background = backgroundRuns(h, clock, browser.tools, () => runs.loop.wakeup());
   const sources = new InboxSourceRegistry();
   left = leftHandOvers({ ownerId, agentId, store: h.repository.authorizationStore() });
   const answeredHandOvers = new ProductionBrowserHandOvers({
@@ -1398,10 +1391,10 @@ export async function startE2eBackend(
   });
   answeredHandOvers.registerSource(sources);
   answeredHandOvers.attach({
-    submit: async ({ sourceKind, sourceRef, summary }) => {
+    submit: async ({ sourceKind, sourceRef, sourceVersion, summary }) => {
       const source = sources.get(sourceKind);
       if (!source) throw new Error("IOS_E2E_UNKNOWN_SOURCE");
-      background.start(summary, source);
+      background.start(summary, source, { ref: sourceRef, version: sourceVersion });
       return { accepted: true, entryId: sourceRef, duplicate: false };
     },
   });
@@ -1457,8 +1450,7 @@ export async function startE2eBackend(
           bookingParty: BOOKING_PARTY,
           bookingDay: BOOKING_DAY,
           bookingQuestion: BOOKING_QUESTION,
-          ownerHandOverRequest: OWNER_HAND_OVER_REQUEST,
-          signedInHost: SIGNED_IN_HOST,
+          signedInHost: new URL(APP_SIGN_IN_SITE).hostname,
           appSignInRequest: APP_SIGN_IN_REQUEST,
           signedInFromApp: SIGNED_IN_FROM_APP,
           searchRequest: SEARCH_REQUEST,
@@ -1582,7 +1574,12 @@ const BACKGROUND_SOURCE = {
   priority: 0,
 };
 
-function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
+function backgroundRuns(
+  h: Harness,
+  clock: LiveClock,
+  browser: Parameters<typeof handedBackTo>[1],
+  wakeRuns: () => void,
+) {
   const threads = h.repository.threadRepository();
   const commands = new ThreadCommandService({
     repository: threads,
@@ -1607,6 +1604,7 @@ function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
     runs: h.repository.runLifecycle(ownerId, agentId, authority),
     ledger: h.repository.decisionLedger(),
     externalContent: h.externalContent,
+    handedBack: handedBackTo(h.repository.authorizationStore(), browser),
     registry: new InboxRunRegistry(),
     searchTexts: new Map(),
     payloads: h.repository.payloadStore(ownerId, agentId),
@@ -1629,7 +1627,7 @@ function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
       .filter((run) => !["completed", "failed", "cancelled"].includes(run.status))
       .map((run) => `${run.runId}:${run.status}`);
   return {
-    start(text: string, source = BACKGROUND_SOURCE) {
+    start(text: string, source = BACKGROUND_SOURCE, answered = { ref: "ios-e2e", version: "1" }) {
       if (started.has(text)) return { started: false };
       const entry: Entry = {
         result: null,
@@ -1656,8 +1654,8 @@ function backgroundRuns(h: Harness, clock: LiveClock, wakeRuns: () => void) {
                 entry: {
                   id: eventId,
                   sourceKind: source.kind,
-                  sourceRef: "ios-e2e",
-                  sourceVersion: "1",
+                  sourceRef: answered.ref,
+                  sourceVersion: answered.version,
                   externalContent: false,
                   fromOwner: source.fromOwner,
                   priority: source.priority,

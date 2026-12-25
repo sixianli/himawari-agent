@@ -12,8 +12,14 @@ public final class ComposerDraft {
         didSet {
             let now = Self.hasWords(text)
             if now != hasWords { hasWords = now }
-            if text != oldValue { changed?() }
+            guard text != oldValue else { return }
+            if held != nil { held = nil }
+            changed?()
         }
+    }
+
+    public private(set) var held: TypedSecret? {
+        didSet { if held != oldValue { changed?() } }
     }
 
     public var attachments: [ChatAttachment] = [] {
@@ -67,6 +73,20 @@ public final class ComposerDraft {
         guard Self.hasWords(words) else { return }
         text = hasWords ? words + " " + text : words
     }
+
+    public func holdBack(_ words: String, cardWaiting: Bool = false) -> Bool {
+        guard let found = TypedSecret.find(in: words, cardWaiting: cardWaiting) else { return false }
+        if text != words { putBack(words) }
+        held = TypedSecret.find(in: text, cardWaiting: cardWaiting) ?? TypedSecret(place: .inside, value: found.value)
+        return true
+    }
+
+    public func takeOutHeld(standing: String) {
+        guard let held else { return }
+        text = held.rest(of: text, standing: standing)
+    }
+
+    var wordsToKeep: String { held?.rest(of: text, standing: "") ?? text }
 
     public func name(_ chosen: NamedSkill) {
         skill = chosen

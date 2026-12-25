@@ -43,7 +43,7 @@ RUN mkdir -p /opt/himawari-browser \
  && ln -s "$chrome" /usr/local/bin/himawari-chromium \
  && rm -rf /ms-playwright/firefox-* /ms-playwright/webkit-*
 
-COPY himawari-browser.mjs browser-hand.mjs browser-one-send.mjs browser-page-scripts.mjs browser-payment.mjs browser-picture.mjs browser-place.mjs browser-proxy.mjs browser-shape.mjs browser-sight.mjs /opt/himawari-browser/
+COPY himawari-browser.mjs browser-hand.mjs browser-move.mjs browser-one-send.mjs browser-page-scripts.mjs browser-payment.mjs browser-picture.mjs browser-place.mjs browser-proxy.mjs browser-shape.mjs browser-sight.mjs browser-sign-in.mjs /opt/himawari-browser/
 COPY himawari-browser /usr/local/bin/himawari-browser
 RUN chmod 0755 /usr/local/bin/himawari-browser
 
