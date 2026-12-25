@@ -22,11 +22,11 @@ import {
   CARD_WANTED_REASON,
   OwnerScopeAuthorization,
 } from "../../apps/agent-service/src/owner-scope-authorization.ts";
+import type { LeftHandOvers } from "../../apps/agent-service/src/production-browser-hand-overs.ts";
 import {
   BROWSER_CAPABILITY_REF,
   BROWSER_CARD_STEP,
   BrowserToolError,
-  browserHandOverOutcome,
   browserToolDescriptors,
   ProductionBrowserTools,
 } from "../../apps/agent-service/src/production-browser-tools.ts";
@@ -67,6 +67,8 @@ import {
   BOOK_PAGE_URL,
   BROWSE_PAGE_JPEG,
   BROWSE_TOOL,
+  CART_PAGE,
+  CART_PAGE_URL,
   FILE_BODY,
   FILE_TOOL,
   FILL_PAGE,
@@ -91,7 +93,6 @@ export interface E2eTools {
   readonly written: () => readonly string[];
 }
 
-export const E2E_HAND_OVER_WAIT_MS = 180_000;
 export const E2E_BROWSER_WARM_MS = 180_000;
 
 async function warmOwnerBrowser(tools: ProductionBrowserTools): Promise<void> {
@@ -159,11 +160,13 @@ function pageFor(url: string): string {
   if (url.startsWith(SEARCH_PAGE_URL)) return SEARCH_PAGE;
   if (url.startsWith(BOOK_PAGE_URL)) return BOOK_PAGE;
   if (url.startsWith(FILL_PAGE_URL)) return FILL_PAGE;
+  if (url.startsWith(CART_PAGE_URL)) return CART_PAGE;
   return HAND_OVER_PAGE;
 }
 
 export async function startE2eBrowser(
   clock: ClockPort,
+  left: Pick<LeftHandOvers, "waiting">,
   replaceWaitingCard: (replaced: ReplacedCard) => Promise<unknown>,
   screen: Pick<OwnerScreenBook, "current">,
 ): Promise<E2eBrowser> {
@@ -212,7 +215,8 @@ export async function startE2eBrowser(
     reopenAfterMs: 20_000,
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
-    handOverWaitMs: E2E_HAND_OVER_WAIT_MS,
+    leftHandOvers: left,
+    publicKeepMs: 30 * 86_400_000,
     acceptsImages: () => false,
     replaceWaitingCard,
     submissionCheck: { check: cardAgainstPageCheck, minConfidence: 900 },
@@ -490,7 +494,7 @@ export function e2eTools(input: {
             throw new GateStopped(runtimeToolAuthorizationResult(decision));
           return undefined;
         },
-        handOver: async (handOver, display) => {
+        leaveForOwner: async (handOver, display) => {
           const decision = await ownerScope.authorize(
             invocation,
             browserHandOverRow(browserRow),
@@ -498,12 +502,8 @@ export function e2eTools(input: {
             signal,
             { ...extras, display, handOver },
           );
-          if (decision.decision === "ALLOW") return "taken";
-          const outcome = browserHandOverOutcome(
-            decision.decision === "DENY" ? decision.reasonCode : "",
-          );
-          if (!outcome) throw new GateStopped(runtimeToolAuthorizationResult(decision));
-          return outcome;
+          if (decision.decision === "DENY")
+            throw new GateStopped(runtimeToolAuthorizationResult(decision));
         },
         tellBeforeOwnerWait: () => undefined,
         markExternalContent: async () => {

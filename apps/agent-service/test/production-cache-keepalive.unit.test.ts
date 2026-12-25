@@ -454,6 +454,100 @@ describe("[ADR-0387-D1] the main thread compacts while you are away", () => {
     await keepalive.stop();
   });
 
+  describe("on a model that never says how long it keeps its cache", () => {
+    const unstated = (overrides: Partial<CacheKeepaliveSnapshot> = {}) =>
+      snapshot({
+        modelRef: "magpie:opencode-go/deepseek-v4.1-flash",
+        model: "opencode-go/deepseek-v4.1-flash",
+        promptTokens: 230_000,
+        rewriteCostMicros: 0,
+        request: { ...replayed, keepWarm: false },
+        ...overrides,
+      });
+    const compacts: IdleSteps = {
+      compact: async () => ({ outcome: "compacted", messages: COMPACTED }),
+      cache: async () => {
+        throw new Error("paid to cache a conversation nobody can keep warm");
+      },
+    };
+
+    it("compacts after 54 quiet minutes, saves the shorter history and pays for nothing else", async () => {
+      const f = await fixture([], compacts);
+      const keepalive = f.create();
+      await keepalive.start();
+      await keepalive.remember(f.request(MAIN), unstated());
+      expect(f.due().map(({ delayMs }) => delayMs)).toEqual([3_240_000]);
+      await f.fire(minutesAfter(SENT, 54));
+      expect(f.compactions).toMatchObject([{ threadId: MAIN, promptTokens: 230_000 }]);
+      expect(f.saved).toEqual([{ base: HEAD, messages: COMPACTED }]);
+      expect(f.observed).toMatchObject([{ outcome: "compacted", promptTokens: 230_000 }]);
+      expect(f.warms).toEqual([]);
+      expect(f.failures).toEqual([]);
+      expect(await f.store.active(scope)).toEqual([]);
+      expect(f.due()).toEqual([]);
+      await keepalive.stop();
+    });
+
+    it("still compacts when a release kept the service down past the hour", async () => {
+      const f = await fixture([], compacts);
+      const before = f.create();
+      await before.remember(f.request(MAIN), unstated());
+      await before.stop();
+      const after = f.create();
+      await after.start();
+      await f.fire(minutesAfter(SENT, 90));
+      expect(f.saved).toHaveLength(1);
+      await after.stop();
+    });
+
+    it("counts the quiet time again from a message that arrived in the 53rd minute", async () => {
+      const f = await fixture([], compacts);
+      const keepalive = f.create();
+      await keepalive.start();
+      await keepalive.remember(f.request(MAIN), unstated());
+      f.clock.now = minutesAfter(SENT, 53);
+      await keepalive.remember(
+        f.request(MAIN),
+        unstated({ sentAt: minutesAfter(SENT, 53), nextAt: minutesAfter(SENT, 107) }),
+      );
+      expect(f.due().map(({ delayMs }) => delayMs)).toEqual([3_240_000]);
+      expect(f.compactions).toEqual([]);
+      await keepalive.stop();
+    });
+
+    it.each([
+      ["does not need it", { outcome: "not_needed" } as const],
+      ["could not be summarized", { outcome: "failed", reason: "summary_empty" } as const],
+    ])(
+      "REVERSE: a conversation that %s is left as it was and never warmed",
+      async (_name, outcome) => {
+        const f = await fixture([], { compact: async () => outcome });
+        const keepalive = f.create();
+        await keepalive.start();
+        await keepalive.remember(f.request(MAIN), unstated());
+        await f.fire(minutesAfter(SENT, 54));
+        expect(f.saved).toEqual([]);
+        expect(f.warms).toEqual([]);
+        expect(f.failures).toEqual([]);
+        expect(f.due()).toEqual([]);
+        await keepalive.stop();
+      },
+    );
+
+    it("REVERSE: neither compacts nor warms while a turn is still running", async () => {
+      const f = await fixture([], compacts);
+      const keepalive = f.create();
+      await keepalive.start();
+      await keepalive.remember(f.request(MAIN), unstated());
+      keepalive.turnStarted(f.request(MAIN));
+      await f.fire(minutesAfter(SENT, 54));
+      expect(f.compactions).toEqual([]);
+      expect(f.warms).toEqual([]);
+      expect(f.failures).toEqual([]);
+      await keepalive.stop();
+    });
+  });
+
   it("REVERSE: does not compact while a turn is still running", async () => {
     const f = await fixture([{ outcome: "warmed", costMicros: 7 }]);
     const keepalive = f.create();

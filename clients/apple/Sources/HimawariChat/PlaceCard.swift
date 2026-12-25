@@ -20,6 +20,7 @@ struct PlaceTile: View {
                     .frame(maxWidth: .infinity)
                     .background(.regularMaterial)
             }
+            .accessibilityElement(children: .contain)
     }
 }
 

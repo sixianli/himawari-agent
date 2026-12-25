@@ -24,7 +24,6 @@ export interface ProductPathConfigurationInput {
   readonly hostId: string;
   readonly workerInstanceId: string;
   readonly grantId: string;
-  readonly capabilityDeployment: unknown;
   readonly approval?: "workspace_auto" | "ask" | undefined;
   readonly webSearch?: boolean | undefined;
   readonly modelCatalogUrl?: string | undefined;
@@ -58,7 +57,6 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
     hostId,
     workerInstanceId,
     grantId,
-    capabilityDeployment,
   } = input;
   const codingTools = PRODUCT_PATH_CODING_TOOLS;
   const options = { approval: input.approval, webSearch: input.webSearch };
@@ -139,7 +137,6 @@ export function buildProductPathConfiguration(input: ProductPathConfigurationInp
     ],
     concurrency: { totalRuns: 4, foregroundReserved: 1, perCategory: { foreground: 2 } },
     deadlines: { runMs: 900_000, workerRequestMs: 300_000, providerRequestMs: 120_000 },
-    capabilityDeployment,
     runPolicy: {
       version: "product-path-v1",
       memoryLimit: 5,

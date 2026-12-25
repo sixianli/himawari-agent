@@ -68,7 +68,7 @@ struct BrowserLiveReconnectTests {
     private func model(_ connections: Connections, takeOver: Bool = false, waitsForBrowser: Bool = false, waits: WaitLog = WaitLog()) -> BrowserLiveModel {
         BrowserLiveModel(
             opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: takeOver, waitsForBrowser: waitsForBrowser),
-            connect: { _, _, _ in try connections.connect() },
+            connect: { _, _ in try connections.connect() },
             handBack: nil,
             pause: { seconds in waits.add(seconds) }
         )
@@ -104,7 +104,7 @@ struct BrowserLiveReconnectTests {
         let waiting = ScriptedChannel([.ready(mode: .view, url: nil), .sight(BrowserSight(phase: .unanswered, site: "google.com", waited: 30, attempt: 2))], staysOpen: true)
         let live = BrowserLiveModel(
             opening: BrowserLiveOpening(threadId: "thread", runId: nil, browser: .public, takeOver: false),
-            connect: { _, _, _ in waiting },
+            connect: { _, _ in waiting },
             handBack: nil
         )
         let watching = Task { await live.run(size: size) }
@@ -119,7 +119,7 @@ struct BrowserLiveReconnectTests {
         let open = ScriptedChannel([.ready(mode: .view, url: nil)], staysOpen: true)
         let live = BrowserLiveModel(
             opening: BrowserLiveOpening(threadId: "thread", runId: "run", browser: .public, takeOver: false),
-            connect: { _, _, _ in open },
+            connect: { _, _ in open },
             handBack: nil
         )
         await live.takeOver(spot: "e3")
@@ -183,7 +183,7 @@ struct BrowserLiveReconnectTests {
         func opening(_ runId: String, _ browser: BrowserProfile) -> BrowserLiveOpening {
             BrowserLiveOpening(threadId: "thread", runId: runId, browser: browser, takeOver: false, waitsForBrowser: true)
         }
-        let connect: BrowserLiveConnect = { _, _, _ in throw URLError(.notConnectedToInternet) }
+        let connect: BrowserLiveConnect = { _, _ in throw URLError(.notConnectedToInternet) }
         let first = BrowserLiveModel.preview(of: opening("first", .public), keeping: nil, connect: connect)
         #expect(BrowserLiveModel.preview(of: opening("second", .public), keeping: first, connect: connect) === first)
         let signingIn = BrowserLiveModel.preview(of: opening("second", .owner), keeping: first, connect: connect)

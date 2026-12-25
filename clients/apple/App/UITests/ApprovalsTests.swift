@@ -2,7 +2,7 @@ import XCTest
 
 @MainActor
 final class ApprovalsTests: XCTestCase {
-    private static let readableContrast = 3.0
+    private static let readableContrast = 4.5
     private let module = "HimawariManage"
 
     override func setUp() async throws {

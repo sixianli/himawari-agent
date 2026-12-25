@@ -383,6 +383,7 @@ export function createProductionRunMemory(options: {
             cacheReadTokens: 0,
             cacheWriteTokens: 0,
             reportedCostMicros: descriptor.estimatedCostMicros,
+            answeredPricing: null,
           });
         } catch (accounting) {
           diagnose({

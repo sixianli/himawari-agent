@@ -302,23 +302,3 @@ export interface HostReadOnlyPort {
     readonly maximumBytes: number;
   }): Promise<Uint8Array>;
 }
-
-export interface HostWorkspaceSnapshotEntry {
-  readonly path: string;
-  readonly kind: "file" | "directory" | "symlink" | "other";
-  readonly size: string;
-  readonly modifiedAtNs: string;
-  readonly inode: string;
-}
-
-export interface HostWorkspaceSnapshot {
-  readonly entries: readonly HostWorkspaceSnapshotEntry[];
-  readonly complete: boolean;
-}
-
-export interface HostWorkspaceSnapshotPort {
-  snapshotWorkspace(input: {
-    readonly grant: HostDirectoryGrant;
-    readonly maximumEntries: number;
-  }): Promise<HostWorkspaceSnapshot>;
-}

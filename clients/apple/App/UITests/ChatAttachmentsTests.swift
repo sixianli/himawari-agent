@@ -16,6 +16,15 @@ final class ChatAttachmentsTests: XCTestCase {
         assertInsideTheScreenAsEqualTiles(tiles, in: app)
     }
 
+    func testTheWordsOnAPlaceTileSitWhereTheyAreDrawnNotOverItsWholeMap() {
+        let app = DemoApp.launch("next-18-chat-attachments-2")
+        let tile = sentTiles(expected: 2, in: app)[0].frame
+        let words = app.staticTexts[SourceText.zh(module, "place.title")].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 5), "the place tile does not say what it is")
+        XCTAssertLessThan(words.frame.height, tile.height / 2, "the words on the place tile claim \(words.frame), as much as the map in \(tile)")
+        XCTAssertTrue(app.buttons.matching(identifier: "chat.attachment.tile").firstMatch.isHittable, "the place tile cannot be tapped")
+    }
+
     func testFourAttachmentsAreEqualTilesInsideTheScreenAndNoWiderThanABubble() {
         let app = DemoApp.launch("next-18-chat-attachments-4")
         let tiles = sentTiles(expected: 4, in: app)

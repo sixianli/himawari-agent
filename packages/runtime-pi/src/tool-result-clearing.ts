@@ -5,6 +5,7 @@ import {
   TOOL_RESULT_RECALL_NOT_FOUND,
 } from "@himawari-agent/prompt-catalog";
 import { namesRememberedValue } from "@himawari-agent/sensitive-capture";
+import { RETENTION_WHEN_UNSTATED_MS } from "./cache-keepalive.js";
 import { CLEARED_IN_HISTORY, clearedBefore } from "./cleared-in-history.js";
 import { approximateTokens } from "./compaction-prefix.js";
 import { summaryPoint } from "./history-kept-since.js";
@@ -97,7 +98,7 @@ interface ModelCall {
   readonly at: number | undefined;
   readonly provider: string | undefined;
   readonly model: string | undefined;
-  readonly retentionMs: number | undefined;
+  readonly retentionMs: number;
   readonly stopReason: unknown;
 }
 
@@ -131,14 +132,14 @@ function modelCall(message: ClearableMessage, previous: ModelCall | undefined): 
   const written = count(usage["cacheWrite"]) ?? 0;
   const retentionMs =
     oneHour === undefined
-      ? undefined
+      ? RETENTION_WHEN_UNSTATED_MS
       : oneHour > 0
         ? ONE_HOUR_TIER_MS
         : written > 0
           ? FIVE_MINUTE_TIER_MS
           : previous && sameModel(previous, call)
             ? previous.retentionMs
-            : undefined;
+            : RETENTION_WHEN_UNSTATED_MS;
   return { ...call, retentionMs };
 }
 
@@ -278,7 +279,6 @@ export function contextClearing(
     requestsThisTurn === 0 &&
     (!sameModel(lastCall, next) ||
       (!keptWarm &&
-        lastCall.retentionMs !== undefined &&
         lastCall.at !== undefined &&
         turnStartedAt !== undefined &&
         turnStartedAt - lastCall.at > lastCall.retentionMs));

@@ -1,15 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import {
-  link,
-  mkdtemp,
-  readFile,
-  realpath,
-  rename,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { link, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { HostDirectoryGrant } from "@himawari-agent/application";
@@ -62,32 +52,13 @@ async function setup(initial?: string) {
     targetPath: file,
     shell: "/bin/bash",
     privateDirectory: root,
+    commandEnvironment: {},
     commandPath: "/usr/bin",
     maxCommandOutputBytes: 4096,
   });
   return { root, file, grant, port };
 }
 describe("sandboxed coding file operations", () => {
-  it("does not publish when durable preparation fails", async () => {
-    const { root, file, grant } = await setup("original");
-    let calls = 0;
-    const options = {
-      grant,
-      targetPath: file,
-      shell: "/bin/bash",
-      privateDirectory: root,
-      commandPath: "/usr/bin",
-      maxCommandOutputBytes: 4096,
-      async onPreparedWrite() {
-        calls++;
-        throw new Error("JOURNAL_UNAVAILABLE");
-      },
-    };
-    const port = await createSandboxedCodingOperations(options);
-    await expect(port.writeFile(file, "new bytes")).rejects.toThrow("JOURNAL_UNAVAILABLE");
-    expect(calls).toBe(1);
-    expect(await readFile(file, "utf8")).toBe("original");
-  });
   it("waits for durable write verification before reporting completion", async () => {
     const { root, file, grant } = await setup("original");
     let reached!: () => void;
@@ -103,6 +74,7 @@ describe("sandboxed coding file operations", () => {
       targetPath: file,
       shell: "/bin/bash",
       privateDirectory: root,
+      commandEnvironment: {},
       commandPath: "/usr/bin",
       maxCommandOutputBytes: 4096,
       async onVerifiedWrite() {
@@ -146,6 +118,7 @@ describe("sandboxed coding file operations", () => {
       targetPath: file,
       shell: "/bin/bash",
       privateDirectory: root,
+      commandEnvironment: {},
       commandPath: "/usr/bin",
       maxCommandOutputBytes: 4096,
     });
@@ -199,6 +172,7 @@ describe("sandboxed coding file operations", () => {
       grant,
       shell: "/bin/bash",
       privateDirectory: root,
+      commandEnvironment: {},
       commandPath: "/usr/bin:/bin",
       maxCommandOutputBytes: 4096,
     });
@@ -221,6 +195,7 @@ describe("sandboxed coding file operations", () => {
         grant: { ...grant, operations },
         shell: "/bin/bash",
         privateDirectory: root,
+        commandEnvironment: {},
         commandPath: "/usr/bin:/bin",
         maxCommandOutputBytes: 4096,
       });
@@ -271,7 +246,6 @@ describe("Pi output export", () => {
       privateDirectory: root,
       maxOutputBytes: 48 * 1024,
       fitOutput: (json, max) => (Buffer.byteLength(json) <= max ? json : null),
-      closing: {},
       source: {},
     });
     expect(output).toContain("完整输出不是文字且含疑似密钥，未保留");
@@ -299,6 +273,7 @@ describe("sandboxed shell result boundary", () => {
       grant: { ...grant, operations: ["read"] },
       shell: "/bin/bash",
       privateDirectory: root,
+      commandEnvironment: {},
       commandPath: "/usr/bin",
       maxCommandOutputBytes: 64,
     });
@@ -323,12 +298,12 @@ describe("sandboxed shell result boundary", () => {
 
   it("[I-COMPUTER-HOME] runs commands in the computer's own environment and keeps temporary files private", async () => {
     const { root, grant } = await setup();
-    const read = async (commandEnvironment?: Record<string, string>) => {
+    const read = async (commandEnvironment: Record<string, string>) => {
       const port = await createSandboxedCodingOperations({
         grant: { ...grant, operations: ["read"] },
         shell: "/bin/bash",
         privateDirectory: root,
-        ...(commandEnvironment ? { commandEnvironment } : {}),
+        commandEnvironment,
         commandPath: "/usr/bin",
         maxCommandOutputBytes: 4096,
       });
@@ -350,7 +325,7 @@ describe("sandboxed shell result boundary", () => {
         PATH: "/elsewhere/bin",
       }),
     ).toBe(`/home/owner|${root}|/usr/bin|/home/owner/.local|1`);
-    expect(await read()).toBe(`${root}|${root}|/usr/bin||1`);
+    expect(await read({})).toBe(`|${root}|/usr/bin||1`);
   });
 
   it("[R2-T14] tells a command timeout apart from the directory grant expiring first", async () => {
@@ -363,6 +338,7 @@ describe("sandboxed shell result boundary", () => {
       },
       shell: "/bin/bash",
       privateDirectory: root,
+      commandEnvironment: {},
       commandPath: "/usr/bin",
       maxCommandOutputBytes: 64,
     });
@@ -381,6 +357,7 @@ describe("sandboxed shell result boundary", () => {
       grant: { ...grant, operations: ["read"] },
       shell: "/bin/bash",
       privateDirectory: root,
+      commandEnvironment: {},
       commandPath: "/usr/bin",
       maxCommandOutputBytes: 4096,
     });
@@ -403,6 +380,7 @@ describe("sandboxed shell result boundary", () => {
       grant: { ...grant, operations: ["read"] },
       shell: "/bin/bash",
       privateDirectory: root,
+      commandEnvironment: {},
       commandPath: "/usr/bin",
       maxCommandOutputBytes: 64,
     });
@@ -410,75 +388,6 @@ describe("sandboxed shell result boundary", () => {
       port.executeCommand({ cwd: root, command: "printf '%100s' x", onData() {} }),
     ).rejects.toThrow("PI_COMMAND_OUTPUT_LIMIT");
   });
-});
-
-it.each(["unchanged", "create", "content", "inode", "created"] as const)(
-  "enforces a host-frozen baseline at runner startup: %s",
-  async (change) => {
-    const { root, file, grant } = await setup(
-      change === "created" || change === "create" ? undefined : "approved baseline",
-    );
-    const identity = await new ConstrainedHostFileSystem().inspect(grant, "file.txt");
-    const [device, inode] = grant.canonicalRootId.split(":");
-    if (!device || !inode) throw new Error("fixture root identity missing");
-    const expectedTarget = {
-      schemaVersion: "sandbox-file-target.v1" as const,
-      relativePath: "file.txt",
-      lineage: [{ device, inode }],
-      before: identity
-        ? {
-            device: identity.device,
-            inode: identity.inode,
-            contentDigest: createHash("sha256").update("approved baseline").digest("hex"),
-          }
-        : null,
-    };
-    if (change === "inode") await rename(file, path.join(root, "old.txt"));
-    const unchanged = change === "unchanged" || change === "create";
-    if (!unchanged) await writeFile(file, "other writer's version");
-    const starting = createSandboxedCodingOperations({
-      grant,
-      targetPath: file,
-      expectedTarget,
-      shell: "/bin/bash",
-      privateDirectory: root,
-      commandPath: "/usr/bin",
-      maxCommandOutputBytes: 4096,
-    });
-    if (unchanged) {
-      const port = await starting;
-      await port.writeFile(file, "approved result");
-      expect(await readFile(file, "utf8")).toBe("approved result");
-    } else {
-      await expect(starting).rejects.toThrow("PI_FILE_VERSION_CHANGED");
-      expect(await readFile(file, "utf8")).toBe("other writer's version");
-    }
-  },
-);
-
-it("keeps directory coordination while creating previously missing parents", async () => {
-  const { root, grant } = await setup();
-  const [device, inode] = grant.canonicalRootId.split(":");
-  if (!device || !inode) throw new Error("fixture root identity missing");
-  const file = path.join(root, "new", "notes", "file.txt");
-  const port = await createSandboxedCodingOperations({
-    grant,
-    targetPath: file,
-    expectedTarget: {
-      schemaVersion: "sandbox-file-target.v1",
-      relativePath: "new/notes/file.txt",
-      lineage: [{ device, inode }],
-      before: null,
-      missingParents: 2,
-    },
-    shell: "/bin/bash",
-    privateDirectory: root,
-    commandPath: "/usr/bin",
-    maxCommandOutputBytes: 4096,
-  });
-  await port.makeDirectory(path.dirname(file));
-  await port.writeFile(file, "complete nested file");
-  expect(await readFile(file, "utf8")).toBe("complete nested file");
 });
 
 async function inheritedOutputFixture(
@@ -531,6 +440,7 @@ const ready = setInterval(() => {
     grant: { ...grant, operations: ["read"] },
     shell: "/bin/bash",
     privateDirectory: root,
+    commandEnvironment: {},
     commandPath: "/usr/bin:/bin",
     maxCommandOutputBytes,
   });
@@ -753,6 +663,7 @@ const ready = setInterval(() => {
     grant: { ...grant, operations: ["read"] },
     shell: "/bin/bash",
     privateDirectory: root,
+    commandEnvironment: {},
     commandPath: "/usr/bin:/bin",
     maxCommandOutputBytes: 4096,
   });
@@ -795,9 +706,9 @@ describe("Bash background output delivery boundaries", () => {
       commandExitCode: 0,
       verifiedWrite: null,
       privateDirectory: "/tmp",
+      commandEnvironment: {},
       maxOutputBytes: 4096,
       fitOutput: fitBodyForTest,
-      closing: {},
       source: {
         workspace: "/workspace",
         toolCallId: "call",

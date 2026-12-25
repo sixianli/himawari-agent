@@ -53,6 +53,7 @@ export const DISABLED_BUTTON_FILL = {
   light: "rgba(120, 120, 128, 0.16)",
   dark: "rgba(120, 120, 128, 0.32)",
 };
+export const DISABLED_LABEL_OPACITY = 0.76;
 
 const WEB_RULES = [
   {
@@ -846,7 +847,9 @@ export function findDisabledLabelProblems(source, tokens, rule = TEXT_CONTRAST) 
       };
       for (const [page, value] of Object.entries(pages)) {
         const button = over(parseColor(fill), over(parseColor(value), base));
-        const ratio = contrastRatio(over(parseColor(palette[name]), button), button);
+        const [red, green, blue, alpha = 1] = parseColor(palette[name]);
+        const label = over([red, green, blue, alpha * DISABLED_LABEL_OPACITY], button);
+        const ratio = contrastRatio(label, button);
         if (ratio < rule.minimum)
           problems.push({
             file: BUTTON_STYLE_FILE,

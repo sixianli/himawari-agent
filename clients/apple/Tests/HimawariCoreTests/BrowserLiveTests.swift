@@ -135,6 +135,30 @@ import Testing
         #expect(try JSONDecoder().decode(PendingApproval.Display.self, from: Data(notAsking.utf8)).handOver?.signIn == nil)
     }
 
+    @Test func openingFromACardNamesTheCardSoItsPageIsLoadedAgain() {
+        let size = BrowserLiveSize(width: 390, height: 844, scale: 1, quality: 50)
+        func query(_ card: String?) -> [String] {
+            let opening = BrowserLiveOpening(threadId: "thread", runId: "run", browser: .public, takeOver: true, card: card)
+            return DeviceAPI.browserLiveRequest(opening, size: size).query.map { "\($0.name)=\($0.value ?? "")" }
+        }
+        #expect(query("apr:1") == ["browser=public", "card=apr:1", "maxHeight=844", "maxWidth=390", "quality=50"])
+        #expect(query(nil) == ["browser=public", "maxHeight=844", "maxWidth=390", "quality=50"])
+    }
+
+    @Test func theOwnerSeesWhichSitesKeepThingsAndClearsOneOrAllOfThem() async throws {
+        let kept = #"{"sites":[{"host":"shop.example","usedAt":"2026-12-22T04:10:00.000Z"},{"host":"seats.example","usedAt":"2026-12-21T04:10:00.000Z"}]}"#
+        let one = #"{"sites":[{"host":"seats.example","usedAt":"2026-12-21T04:10:00.000Z"}]}"#
+        let exchange = RecordingExchange([kept, one, #"{"sites":[]}"#].map { HTTPExchangeResponse(status: 200, body: Data($0.utf8)) })
+        let http = DeviceHTTPClient(exchange: exchange)
+        http.use(DeviceCredentials(origin: try #require(URL(string: "https://himawari.example.test")), deviceId: "dev_AAAAAAAAAAAAAAAAAAAAAA", deviceKey: try SoftwareKeySigner()))
+        let api = DeviceAPI(http: http)
+        #expect(try await api.browserKeptSites().map(\.host) == ["shop.example", "seats.example"])
+        #expect(try await api.clearBrowserKeptSites(.site("shop.example")) == [BrowserKeptSite(host: "seats.example", usedAt: "2026-12-21T04:10:00.000Z")])
+        #expect(try await api.clearBrowserKeptSites(.everything).isEmpty)
+        #expect(exchange.requests.map { $0.url?.path } == ["/api/device/v1/browser/kept-sites", "/api/device/v1/browser/kept-sites/clear", "/api/device/v1/browser/kept-sites/clear"])
+        #expect(exchange.requests.dropFirst().map { String(decoding: $0.httpBody ?? Data(), as: UTF8.self) } == [#"{"host":"shop.example"}"#, #"{"everything":true}"#])
+    }
+
     @Test func signedInSitesDecodeFromTheServerList() throws {
         let body = #"{"sites":[{"host":"www.bilibili.com","signedInAt":"2026-12-13T00:12:00.000Z"}]}"#
         struct Sites: Decodable { let sites: [BrowserSignedInSite] }

@@ -53,7 +53,7 @@ struct BrowserLiveLifetimeTests {
         let left = Waiting(channels)
         return BrowserLiveModel(
             opening: BrowserLiveOpening(threadId: "thread", runId: "run", browser: .public, takeOver: true),
-            connect: { _, _, _ in try left.next() },
+            connect: { _, _ in try left.next() },
             handBack: nil,
             pause: { _ in }
         )

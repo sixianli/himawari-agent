@@ -385,6 +385,8 @@ final class ChatMessageMenuTests: XCTestCase {
         let footer = app.staticTexts["chat.deletion.footer"].firstMatch
         XCTAssertTrue(footer.label.contains("7 天内可以从回收站放回"), "the sheet does not say it can be put back, it reads \(footer.label)")
         XCTAssertTrue(footer.label.contains("提醒会留着"), "the sheet does not say the reminder stays, it reads \(footer.label)")
+        let confirm = app.buttons["chat.deletion.confirm"].firstMatch
+        XCTAssertLessThanOrEqual(footer.frame.maxY, confirm.frame.minY, "the buttons cover the line that says what stays, line \(footer.frame), button \(confirm.frame)")
         attachScreenshot("chat-deletion-sheet", app: app)
         let memory = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "不喜欢太早的新干线")).firstMatch
         XCTAssertFalse(memory.exists, "the memories are listed before anyone asked to see them")
@@ -398,6 +400,7 @@ final class ChatMessageMenuTests: XCTestCase {
         mention.tap()
         XCTAssertTrue(app.staticTexts["删除这 2 轮聊天"].firstMatch.waitForExistence(timeout: 5), "ticking the later mention did not add its round")
         XCTAssertTrue(mention.isSelected, "the ticked mention does not read as ticked")
+        XCTAssertLessThanOrEqual(footer.frame.maxY, confirm.frame.minY, "opening the memories pushes the line under the buttons, line \(footer.frame), button \(confirm.frame)")
         attachScreenshot("chat-deletion-mention-ticked", app: app)
         mention.tap()
         XCTAssertTrue(app.staticTexts["删除这一轮聊天"].firstMatch.waitForExistence(timeout: 5), "unticking the later mention still deletes its round")

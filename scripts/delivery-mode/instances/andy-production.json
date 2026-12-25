@@ -91,11 +91,11 @@
         "navigationTimeoutMs": 60000,
         "actionTimeoutMs": 5000,
         "settleMs": 500,
+        "publicKeepDays": 30,
         "slowAfterMs": 8000,
         "reopenAfterMs": 20000,
         "giveUpAfterMs": 30000,
         "handOver": {
-          "waitSeconds": 600,
           "controlSeconds": 600,
           "warnSeconds": 60
         }

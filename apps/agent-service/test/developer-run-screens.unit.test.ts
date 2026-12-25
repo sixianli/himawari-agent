@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fixedTimeZone } from "@himawari-agent/application";
-import type { ModelRequestPart } from "@himawari-agent/application/model-usage";
+import type { ModelRequestPart, ModelToolLoading } from "@himawari-agent/application/model-usage";
 import {
   type DeveloperBlock,
   type DeveloperScreen,
@@ -179,8 +179,15 @@ function seed(database: ReturnType<typeof openQualifiedDatabase>): void {
     .run(RUN, at(3_500), at(4_500));
 }
 
+interface Sent {
+  readonly prefix: readonly Text[];
+  readonly steps: readonly Text[];
+  readonly toolLoading?: ModelToolLoading;
+}
+
 async function developer(
   before: (database: ReturnType<typeof openQualifiedDatabase>) => void = () => undefined,
+  { prefix, steps, toolLoading }: Sent = { prefix: PREFIX, steps: STEPS },
 ) {
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-developer-run-"));
   directories.push(stateRoot);
@@ -250,6 +257,7 @@ async function developer(
       occurredAt: at(first + 500),
       firstChunkAt: at(first),
       requestParts: parts(sent),
+      ...(toolLoading === undefined ? {} : { toolLoading }),
     });
     await texts.keep({
       ownerId,
@@ -261,8 +269,8 @@ async function developer(
       })),
     });
   };
-  await record("m1", PREFIX, 9_000, 1_800);
-  await record("m2", [...PREFIX, ...STEPS], 9_900, 7_000);
+  await record("m1", prefix, 9_000, 1_800);
+  await record("m2", [...prefix, ...steps], 9_900, 7_000);
   const releases = path.join(stateRoot, "releases");
   await mkdir(releases);
   const control = new ProductionDeveloperControl({
@@ -558,6 +566,111 @@ describe("[ADR-0327] developer run, step and text screens", () => {
       expect(text.blocks).toEqual([
         { kind: "text", label: null, body: ENVIRONMENT, style: "mono", mark: null },
       ]);
+    } finally {
+      await close();
+    }
+  });
+
+  const definition = (name: string, size: number): Text => ({
+    section: "tools",
+    kind: "tool",
+    name,
+    text: `{"name":"${name}"}`.repeat(size),
+  });
+  const RESIDENT = [definition("web_search", 40), definition("tool_search", 10)];
+  const CONVERSATION = PREFIX.filter(({ section }) => section !== "tools");
+  const DEFERRED = [
+    { name: "calendar_read", weight: 300 },
+    { name: "browser_open", weight: 900 },
+  ];
+  const LAST_CALL = `${RUN}|sent|5`;
+  const definitionsRow = (screen: DeveloperScreen) => {
+    const row = block(screen, "context").parts.find((part) => part.name === "工具定义");
+    if (!row) throw new Error("no tool definitions row");
+    return row;
+  };
+
+  it("[ADR-0360] shows how many tools stay in the list, how many can be loaded and which ones, for a model that takes tools appended at the end", async () => {
+    const appended: Text = {
+      section: "steps",
+      kind: "tool",
+      name: "calendar_read",
+      text: '{"name":"calendar_read"}'.repeat(12),
+    };
+    const { read, close } = await developer(undefined, {
+      prefix: [...RESIDENT, definition("__pi_deferred_placeholder__", 1), ...CONVERSATION],
+      steps: [...STEPS, appended],
+      toolLoading: {
+        opening: ["web_search", "tool_search"],
+        deferred: DEFERRED,
+        appended: true,
+        reloads: 0,
+      },
+    });
+    try {
+      const run = await read("run", LAST_CALL);
+      const tools = definitionsRow(run);
+      expect(tools.count).toBe("常驻 2 个");
+      expect(tools.facts).toEqual([
+        { key: "加载方式", value: "追加在末尾" },
+        { key: "这一代因加载重写过", value: "0 次" },
+      ]);
+      expect(tools.detail).toContain("开头的工具列表不动");
+      expect(tools.items.map(({ name, detail }) => [name, detail])).toEqual([
+        ["web_search", "30 天里 1 轮用过"],
+        ["tool_search", "找工具，永远常驻"],
+        ["给追加工具留的占位", "模型看不到"],
+        ["可按需加载 2 个", "不占上下文"],
+      ]);
+      const deferred = tools.items.at(-1);
+      expect(deferred).toMatchObject({ share: "0%", width: 0, mark: null, open: null });
+      expect(deferred?.items.map(({ name, detail }) => [name, detail])).toEqual([
+        ["browser_open", "30 天里 0 轮用过"],
+        ["calendar_read", "30 天里 0 轮用过"],
+      ]);
+      const steps = block(run, "context").parts.find((part) => part.name === "这一轮里前几步");
+      expect(steps?.items.map(({ name }) => name)).toContain("加载进来的工具 calendar_read");
+    } finally {
+      await close();
+    }
+  });
+
+  it("[ADR-0360] for a model whose tool list has to be rewritten, the tools this generation loaded are counted apart and leave the loadable list", async () => {
+    const { read, close } = await developer(undefined, {
+      prefix: [...RESIDENT, definition("calendar_read", 12), ...CONVERSATION],
+      steps: STEPS,
+      toolLoading: {
+        opening: ["web_search", "tool_search"],
+        deferred: DEFERRED,
+        appended: false,
+        reloads: 1,
+      },
+    });
+    try {
+      const tools = definitionsRow(await read("run", LAST_CALL));
+      expect(tools.count).toBe("常驻 2 个 + 这一代加载 1 个");
+      expect(tools.facts).toEqual([
+        { key: "加载方式", value: "并进列表" },
+        { key: "这一代因加载重写过", value: "1 次" },
+      ]);
+      expect(tools.items.map(({ name, detail }) => [name, detail])).toEqual([
+        ["web_search", "30 天里 1 轮用过"],
+        ["tool_search", "找工具，永远常驻"],
+        ["calendar_read", "这一代加载 · 30 天里 0 轮用过"],
+        ["可按需加载 1 个", "不占上下文"],
+      ]);
+      expect(tools.items.at(-1)?.items.map(({ name }) => name)).toEqual(["browser_open"]);
+    } finally {
+      await close();
+    }
+  });
+
+  it("[ADR-0360] REVERSE: a call recorded without tool loading only counts the tools it carried and claims nothing about loading", async () => {
+    const { read, close } = await developer();
+    try {
+      const tools = definitionsRow(await read("run", LAST_CALL));
+      expect(tools).toMatchObject({ count: "1 个", facts: [], detail: null });
+      expect(tools.items.map(({ name }) => name)).toEqual(["web_search"]);
     } finally {
       await close();
     }

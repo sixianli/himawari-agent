@@ -44,10 +44,6 @@ const KNOWN_TOOL_RESULT_STATUS: readonly (readonly [string, string])[] = [
   ["apps/agent-service/src/production-coding-workflow.ts", '"工具未执行：CODING_PATH_IS_DIRECTOR'],
   [
     "apps/agent-service/src/production-coding-workflow.ts",
-    '"目标文件已变化，已确认本次候选未发布。已准备的候选仍保留；',
-  ],
-  [
-    "apps/agent-service/src/production-coding-workflow.ts",
     '"这次工具调用已经发到你的电脑里，但服务中途重启，没拿到结果',
   ],
   [
@@ -62,52 +58,6 @@ const KNOWN_TOOL_RESULT_STATUS: readonly (readonly [string, string])[] = [
     "apps/agent-service/src/production-computer-tools.ts",
     '"工具在你的电脑里没有返回结果：PI_RUNNER_EXEC',
   ],
-  ["apps/agent-service/src/production-file-read-workflow.ts", "`文件读取未完成：$" + "{code}`"],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"执行结果尚未确认，不能重新执行该操作。"',
-  ],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"操作尚未派发：资源或请求状态发生冲突。"',
-  ],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"操作尚未派发：执行权限已失效或不再允许本次操作。"',
-  ],
-  ["apps/agent-service/src/production-runtime-tools.ts", '"操作尚未派发：当前执行权不可用。"'],
-  ["apps/agent-service/src/production-runtime-tools.ts", '"操作尚未派发：执行所需资源已不存在。"'],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"操作尚未派发：该请求已被记录，请先检查原请求状态。"',
-  ],
-  ["apps/agent-service/src/production-runtime-tools.ts", '"操作尚未派发：当前执行方式不可用。"'],
-  ["apps/agent-service/src/production-runtime-tools.ts", '"操作尚未派发：执行准入服务暂不可用。"'],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"操作未派发：执行期限已到。请重新检查当前期限后再决定是否发',
-  ],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"操作未派发：允许的资源上限已变化，请重新检查授权和资源上限',
-  ],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"操作尚未派发：当前执行权或授权范围已变化。"',
-  ],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"操作尚未派发：目录授权已失效或不可用。"',
-  ],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"操作未执行：当前是严格模式，所有工具都必须在容器里运行，这',
-  ],
-  ["apps/agent-service/src/production-runtime-tools.ts", '"操作尚未派发，未开始执行。"'],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"目标文件已变化。Worker 已结束发布检查，并核验本次未',
-  ],
   [
     "packages/application/src/services/runtime-tool-authorization.ts",
     "`自动审查建议调整本次请求（$" + "{decision.autom",
@@ -116,44 +66,9 @@ const KNOWN_TOOL_RESULT_STATUS: readonly (readonly [string, string])[] = [
     "packages/application/src/services/runtime-tool-authorization.ts",
     "`操作未执行：$" + "{decision.reasonCode}`",
   ],
-  ["packages/runtime-pi/src/pi-runtime-adapter.ts", '"原工具结果仍需核验，未重新执行。"'],
   ["packages/runtime-pi/src/pi-runtime-adapter.ts", '"Tool execution needs reconcil'],
-  [
-    "apps/agent-service/src/capability-programs/pi-coding-request.ts",
-    '"目标路径是目录，不是文件。查看目录内容请用 ls；找到具体',
-  ],
-  [
-    "packages/platform-node/src/files/pi-host-publication.ts",
-    '"目标文件已变化，候选保留，尚未开始发布。请读取最新内容并通',
-  ],
   ["packages/runtime-pi/src/pi-runtime-adapter.ts", '"工具未执行：无法保存恢复记录。"'],
-  ["packages/runtime-pi/src/prepare-file-mutation.ts", "`Successfully wrote $" + "{Buffer.b"],
   ["packages/runtime-pi/src/sandboxed-coding-executor.ts", "`Successfully wrote $" + "{new Text"],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"执行许可已失效，已请求停止；已产生的效果仍需核验。"',
-  ],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"执行许可已失效，停止尚未确认；不能重新执行该操作。"',
-  ],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"工具未启动：准备阶段失败，已确认清理完成。"',
-  ],
-  [
-    "apps/agent-service/src/production-runtime-tools.ts",
-    '"命令执行失败。Himawari 没有核验这条命令是否改动了',
-  ],
-  ["apps/agent-service/src/production-runtime-tools.ts", '"操作未确认成功。"'],
-  [
-    "apps/agent-service/src/production-sandbox-services.ts",
-    '"已核验原操作在发布前因版本冲突停止；候选保留，未重新执行。',
-  ],
-  [
-    "apps/agent-service/src/production-sandbox-services.ts",
-    '"已核验本次文件保存；结果来自原操作的持久发布记录，未再次执',
-  ],
   [
     "packages/application/src/services/context-projection-service.ts",
     '"[Himawari 系统记录：此历史请求所属任务已取消，仅',

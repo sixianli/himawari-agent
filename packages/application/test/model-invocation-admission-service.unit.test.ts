@@ -9,6 +9,7 @@ import {
   type ModelInvocationIdentityPort,
   type ModelInvocationPermit,
   type ModelInvocationPricing,
+  type ModelInvocationUsage,
   PORT_ERROR_CODES,
   type RunDispatchPort,
   type RunExecutionLease,
@@ -339,6 +340,7 @@ describe("ModelInvocationAdmissionService", () => {
       outputTokens: 3,
       cacheReadTokens: 2,
       cacheWriteTokens: 1,
+      answeredPricing: null,
     });
 
     expect(fixture.dispatch.assertHeldCalls).toHaveLength(3);
@@ -363,6 +365,7 @@ describe("ModelInvocationAdmissionService", () => {
         outputTokens: 100,
         cacheReadTokens: 0,
         cacheWriteTokens: 100_000,
+        answeredPricing: null,
         ...(cacheWriteOneHourTokens === undefined ? {} : { cacheWriteOneHourTokens }),
       });
       return fixture.invocations.settleCalls[0]?.actualCostMicros;
@@ -372,6 +375,29 @@ describe("ModelInvocationAdmissionService", () => {
     expect(await settled(40_000)).toBe(311_000);
     expect(await settled()).toBe(251_000);
     await expect(settled(100_001)).rejects.toMatchObject({
+      code: PORT_ERROR_CODES.INVALID_OPERATION,
+    });
+  });
+
+  it("charges by the price of the model that answered, and refuses one that is not a price", async () => {
+    const settled = async (answeredPricing: ModelInvocationUsage["answeredPricing"]) => {
+      const fixture = serviceFixture();
+      const permit = freshPermit(await fixture.service.begin(input()));
+      await permit.markStarted();
+      await permit.settle({
+        inputTokens: 1_000,
+        outputTokens: 100,
+        cacheReadTokens: 400,
+        cacheWriteTokens: 0,
+        answeredPricing,
+      });
+      return fixture.invocations.settleCalls[0];
+    };
+    const flash = { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 };
+
+    expect(await settled(flash)).toMatchObject({ actualCostMicros: 152, pricing: flash });
+    expect((await settled(null))?.pricing).toEqual(PRICING);
+    await expect(settled({ ...flash, input: -1 })).rejects.toMatchObject({
       code: PORT_ERROR_CODES.INVALID_OPERATION,
     });
   });
@@ -495,6 +521,7 @@ describe("ModelInvocationAdmissionService", () => {
       outputTokens: 1,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
+      answeredPricing: null,
     });
     await permit.markUnknown("cancel_unresolved");
 
@@ -539,7 +566,7 @@ describe("ModelInvocationAdmissionService", () => {
     const fixture = serviceFixture();
     const permit = freshPermit(await fixture.service.begin(input()));
 
-    await expect(permit.settle(usage)).rejects.toMatchObject({
+    await expect(permit.settle({ ...usage, answeredPricing: null })).rejects.toMatchObject({
       code: PORT_ERROR_CODES.INVALID_OPERATION,
     });
     expect(fixture.invocations.settleCalls).toHaveLength(0);

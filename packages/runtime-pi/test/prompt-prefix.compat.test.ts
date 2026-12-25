@@ -1984,10 +1984,18 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
 
   const usageStore = (
     toolRuns: Record<string, number>,
-    calledSinceEarlierCompaction: readonly string[] = [],
+    {
+      recorded = [],
+      calledSinceEarlierCompaction = [],
+    }: {
+      readonly recorded?: ModelUsageObservation[];
+      readonly calledSinceEarlierCompaction?: readonly string[];
+    } = {},
   ) => ({
     store: {
-      record: async () => undefined,
+      record: async (observation: ModelUsageObservation) => {
+        recorded.push(observation);
+      },
       toolsCalledSinceEarlierCompaction: async () => calledSinceEarlierCompaction,
       toolUsageStats: async () => ({
         runs: 100,
@@ -2005,6 +2013,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
   const searchConversation = (
     toolRuns: Record<string, number>,
     nativeApi: "anthropic-messages" | null = "anthropic-messages",
+    recorded: ModelUsageObservation[] = [],
   ) =>
     conversation(
       THREE_TURNS,
@@ -2018,7 +2027,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       {
         tools: new SearchableTools(),
         promptBundles: new FrozenPromptBundles(),
-        usage: usageStore(toolRuns),
+        usage: usageStore(toolRuns, { recorded }),
       },
       true,
       nativeApi ?? undefined,
@@ -2134,7 +2143,12 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       {
         tools: new SearchableTools(),
         promptBundles: new FrozenPromptBundles(),
-        usage: usageStore({ reminder_create: 60 }, ["calendar_read", "no_longer_offered"]),
+        usage: usageStore(
+          { reminder_create: 60 },
+          {
+            calledSinceEarlierCompaction: ["calendar_read", "no_longer_offered"],
+          },
+        ),
       },
       true,
       "anthropic-messages",
@@ -2227,7 +2241,48 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(findConversationBreak(bodies.slice(2))).toBeNull();
   });
 
+  const CHAT_ONLY = ({ purpose }: ModelUsageObservation) => purpose === "chat";
+  const definitionsOf = (observation: ModelUsageObservation, section: string) =>
+    (observation.requestParts ?? [])
+      .filter((part) => part.section === section && (section === "tools" || part.kind === "tool"))
+      .map(({ name }) => name);
+
+  it("[ADR-0360] what is recorded about each call's tools is what the request really carried: opening list, tools left out, tools appended later", async () => {
+    const recorded: ModelUsageObservation[] = [];
+    const { bodies } = await searchConversation(
+      { reminder_create: 60 },
+      "anthropic-messages",
+      recorded,
+    );
+    const calls = recorded.filter(CHAT_ONLY);
+    expect(calls).toHaveLength(bodies.length);
+    calls.forEach((call, index) => {
+      const sent = requestTools(bodies[index] ?? "{}");
+      expect(definitionsOf(call, "tools")).toEqual(sent);
+      expect(call.toolLoading).toMatchObject({
+        opening: sent.filter((name) => name !== "__pi_deferred_placeholder__"),
+        deferred: [{ name: "calendar_read" }],
+        appended: true,
+        reloads: 0,
+      });
+      expect(call.toolLoading?.deferred[0]?.weight).toBeGreaterThan(0);
+      const added = toolChanges(bodies[index] ?? "{}").map((change) => change.split(":")[1]);
+      expect([...definitionsOf(call, "history"), ...definitionsOf(call, "steps")]).toEqual(added);
+    });
+  });
+
+  it("[ADR-0360] when found tools join the list, each call records how many times this generation's list was rewritten", async () => {
+    const recorded: ModelUsageObservation[] = [];
+    const { bodies } = await searchConversation({ reminder_create: 60 }, null, recorded);
+    const calls = recorded.filter(CHAT_ONLY);
+    expect(calls).toHaveLength(bodies.length);
+    expect(calls.map(({ toolLoading }) => toolLoading?.appended)).toEqual(bodies.map(() => false));
+    expect(calls.map(({ toolLoading }) => toolLoading?.reloads)).toEqual([0, 0, 1, 1, 1]);
+    expect(calls.map((call) => definitionsOf(call, "tools").length)).toEqual([2, 2, 3, 3, 3]);
+  });
+
   it("[ADR-0360] REVERSE: when every tool is used in most turns all stay in the opening list and tool_search is not offered", async () => {
+    const recorded: ModelUsageObservation[] = [];
     const { bodies, requestsPerTurn } = await conversation(
       THREE_TURNS,
       (index) => ({ text: `回答${index}` }),
@@ -2235,7 +2290,7 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       {
         tools: new SearchableTools(),
         promptBundles: new FrozenPromptBundles(),
-        usage: usageStore({ reminder_create: 60, calendar_read: 60 }),
+        usage: usageStore({ reminder_create: 60, calendar_read: 60 }, { recorded }),
       },
       true,
       "anthropic-messages",
@@ -2251,6 +2306,8 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     expect(system).not.toContain("- calendar_read:");
     expect(system).not.toContain("tool_search");
     expect(bodies.flatMap(toolChanges)).toEqual([]);
+    expect(recorded).toHaveLength(bodies.length);
+    expect(recorded.filter(({ toolLoading }) => toolLoading !== undefined)).toEqual([]);
   });
 
   it("[ADR-0360] the tool list chosen when a generation starts stays for its later turns, even when the usage records change in between", async () => {

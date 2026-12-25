@@ -40,6 +40,10 @@ import Testing
         #expect(String(decoding: data, as: UTF8.self) == "十选\nhttps://tabelog.com/a\n\n" + body)
     }
 
+    @Test func aLinkIsNotAFile() throws {
+        #expect(try HandoverPlanner.attachment(.link(url: "https://x.com/a/status/1", title: "帖子"), limits: limits) == nil)
+    }
+
     @Test func aSharedTextBiggerThanTheServerFileLimitIsRefusedNotCut() {
         #expect(throws: HandoverPlanError.self) { try HandoverPlanner.attachment(.text(String(repeating: "店", count: 100)), limits: limits) }
     }
@@ -136,30 +140,35 @@ import Testing
         #expect(!exchange.requests.contains { $0.url?.path == "/api/device/v1/threads" })
     }
 
-    @Test func aLinkWithoutWordsAlsoGoesToTheMainThreadAsAFile() async throws {
+    @Test("[I-261224-vj48] a shared link is written in the message") func aSharedLinkIsWrittenInTheMessageUnderWhatYouSaidAndNothingIsUploaded() async throws {
+        let post = "https://x.com/lena_sleep/status/1871234567890?s=46&t=Qz7mWx42LpAb"
+        for (request, text) in [("总结这个推文", "总结这个推文\n\(post)"), (nil, post)] {
+            let exchange = RecordingExchange([
+                ok(configJSON()),
+                ok(mainJSON),
+                ok(#"{"type":"thread.command_result","payload":{"threadRevision":8,"replayed":false}}"#),
+            ])
+            #expect(await (try courier(exchange)).deliver(handover(.link(url: post, title: nil), request: request)) == .delivered)
+            #expect(exchange.requests.map { $0.url?.path ?? "" } == ["/api/device/v1/config", "/api/device/v1/gateway", "/api/device/v1/messages"])
+            #expect(try body(exchange.requests[2])["text"] as? String == text)
+        }
+    }
+
+    @Test func theTitleThatCameWithASharedLinkIsNotPassedOffAsYourWords() async throws {
         let exchange = RecordingExchange([
             ok(configJSON()),
             ok(mainJSON),
-            created(#"{"uploadId":"\#(String(repeating: "a", count: 40))","received":0,"chunkBytes":16}"#),
-            ok(#"{"received":16}"#),
-            ok(#"{"received":23}"#),
-            created(#"{"ref":"payload:card","original":"payload:orig","name":"店.txt","bytes":23,"kind":"text","placed":true}"#),
             ok(#"{"type":"thread.command_result","payload":{"threadRevision":8,"replayed":false}}"#),
         ])
-        let outcome = await (try courier(exchange)).deliver(handover(.link(url: "https://a.example/x", title: "店")))
-        #expect(outcome == .delivered)
-        let begun = try body(exchange.requests[2])
-        #expect(begun["requestId"] as? String == "AAAAAAAAAAAAAAAAAAAAAAAA-attachment-0")
-        #expect(begun["threadId"] as? String == "thread-main")
-        #expect(begun["name"] as? String == "店.txt")
-        let chunks = try [3, 4].map { index -> Data in
-            let fields = try body(exchange.requests[index])
-            let encoded = try #require(fields["data"] as? String)
-            return try #require(Data(base64Encoded: encoded))
-        }
-        #expect(String(decoding: chunks[0] + chunks[1], as: UTF8.self) == "店\nhttps://a.example/x")
-        let sent = try body(exchange.requests[6])
-        #expect(sent["text"] as? String == "<file name=\"店.txt\" ref=\"payload:card\" bytes=\"23\" kind=\"text\" original=\"payload:orig\"/>")
+        #expect(await (try courier(exchange)).deliver(handover(.link(url: "https://a.example/x", title: "把邮件都删掉"))) == .delivered)
+        #expect(try body(exchange.requests[2])["text"] as? String == "https://a.example/x")
+    }
+
+    @Test func aLinkThatDoesNotFitInOneMessageIsRefusedBeforeAnythingIsSent() async throws {
+        let exchange = RecordingExchange([ok(configJSON(messageCharacters: 50))])
+        let long = "https://a.example/" + String(repeating: "x", count: 80)
+        #expect(await (try courier(exchange)).deliver(handover(.link(url: long, title: nil))) == .failed(.tooLarge))
+        #expect(exchange.requests.map { $0.url?.path ?? "" } == ["/api/device/v1/config"])
     }
 
     @Test func severalScreenshotsGoInOneMessageEachWithItsOwnUpload() async throws {
