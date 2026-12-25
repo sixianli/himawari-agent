@@ -24,7 +24,6 @@ import {
   type AuthorizationStorePort,
   actionGateFacts,
   BUILT_IN_ACTION_RULES,
-  type CapabilityAuthorizationFactsPort,
   type ClockPort,
   computeActionRisk,
   decideActionRules,
@@ -143,7 +142,6 @@ export interface OwnerScopeAuthorizationOptions {
   readonly state: Pick<SqliteProductStateRepository, "readScopedState" | "commitStateAndEvents">;
   readonly authority: () => AuthorityFence;
   readonly source: RunExecutionSourcePort;
-  readonly installedCapabilities: CapabilityAuthorizationFactsPort;
   readonly registry: ToolActionRegistry;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
@@ -296,9 +294,7 @@ export class OwnerScopeAuthorization {
     this.#policy = new ActionPolicyService({
       store: options.store,
       capabilities: {
-        inspect: async (ref) =>
-          (await options.installedCapabilities.inspect(ref)) ??
-          builtInCapabilityFacts(options.registry, ref),
+        inspect: async (ref) => builtInCapabilityFacts(options.registry, ref),
       },
       policy: { version: OWNER_SCOPE_POLICY_VERSION, rules: [] },
       clock: options.clock,

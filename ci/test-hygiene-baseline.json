@@ -18,11 +18,6 @@
       "count": 2
     },
     {
-      "path": "packages/platform-node/test/http-gateway-server.contract.test.ts",
-      "kind": "real-wait",
-      "count": 2
-    },
-    {
       "path": "test/integration/durable-phase-process-recovery.test.ts",
       "kind": "real-wait",
       "count": 1

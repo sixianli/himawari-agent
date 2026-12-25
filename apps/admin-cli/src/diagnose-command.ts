@@ -67,7 +67,6 @@ export async function runDiagnoseCommand(args: readonly string[]): Promise<unkno
     outputSchemaVersion: 1,
     command: "diagnose.run",
     run: snapshot.run,
-    sandboxJobs: snapshot.sandboxJobs,
     diagnostics,
   };
 }

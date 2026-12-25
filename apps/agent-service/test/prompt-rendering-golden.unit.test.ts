@@ -109,14 +109,14 @@ describe("[PROMPT-GOLDEN] rendered prompts stay byte-identical while text moves 
       runtimeEnvironmentNotice({
         coding: true,
         workspaceRoot: null,
-        sandboxCommands: SANDBOX,
+        computerCommands: SANDBOX,
       }),
     ).toMatchFileSnapshot(golden("chat.runtime-environment.coding-without-workspace"));
     await expect(
       runtimeEnvironmentNotice({
         coding: true,
         workspaceRoot: "/home/andy/projects/demo",
-        sandboxCommands: SANDBOX,
+        computerCommands: SANDBOX,
       }),
     ).toMatchFileSnapshot(golden("chat.runtime-environment.coding-full"));
   });

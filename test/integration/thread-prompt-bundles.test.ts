@@ -187,8 +187,6 @@ function request(name: string, overrides: Partial<RuntimeRequest> = {}): Runtime
     modelRef: "model-primary",
     systemInstructionRef: "system",
     contextEnvelopeRef: "context",
-    workerResultRefs: [],
-    capabilityHandleRefs: [],
     budget: {},
     correlationId: `correlation-${name}`,
     dataClassification: "private",

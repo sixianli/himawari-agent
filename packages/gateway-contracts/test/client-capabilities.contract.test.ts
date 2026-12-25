@@ -238,6 +238,5 @@ describe("[第11批] 客户端能力表", () => {
       );
     }
     expect(findClientCapability("v2", "approval.respond")?.tier).toBe("tighten");
-    expect(findClientCapability("v2", "capability.list")?.tier).toBe("read");
   });
 });

@@ -64,7 +64,6 @@ const ANSWERS_A_CARD = "回答一张具体的确认卡或请求，不是设置�
 const ACTS_ON_ONE_ITEM =
   "对一条具体的提醒、记忆、建议或评分做一次操作，不是设置；聊天里已有专门的工具";
 const MEMORY_CONTENT = "改的是记忆内容，不是设置；记忆走记忆工具";
-const OPERATIONS = "装、停、回滚能力是运维操作，只在设置页做";
 const EXPORT_FILE = "导出的文件要在设置页下载，读回要带导出编号；聊天里先不做";
 const PAGE_SIGNAL = "设置页自己发的“看过了”信号，不是设置";
 const APP_REPORT = "App 自己上报的闪退、卡死、连不上和打开用时，不是设置";
@@ -273,11 +272,6 @@ export const CHAT_SETTINGS_TABLE: readonly ChatSettingsRow[] = Object.freeze([
       ja: "許可を取り消す",
     },
   ),
-  notSetting("capability.review", OPERATIONS),
-  notSetting("capability.install.approve", OPERATIONS),
-  notSetting("capability.update.respond", OPERATIONS),
-  notSetting("capability.disable", OPERATIONS),
-  notSetting("capability.rollback", OPERATIONS),
 ]);
 
 export function chatSettingsCommands(): readonly ClientCapabilityEntry[] {

@@ -83,7 +83,6 @@ import {
   WRITE_FILE_ACTIVITY,
 } from "./answers.ts";
 
-const HANDLE = "ios-e2e-handle";
 const LOOKUP_CAPABILITY = "ios-e2e-lookup";
 const FILE_CAPABILITY = "ios-e2e-write-file";
 const BROWSE_CAPABILITY = "ios-e2e-browse";
@@ -341,7 +340,6 @@ export function e2eTools(input: {
     state: h.repository,
     authority: () => authorityLease as never,
     source: h.repository.runExecutionSource(ownerId, agentId),
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     clock,
     ids,
@@ -395,28 +393,28 @@ export function e2eTools(input: {
     {
       name: TOOL_NAME,
       capabilityRef: LOOKUP_CAPABILITY,
-      capabilityHandleRef: HANDLE,
+      capabilityHandleRef: null,
       description: "Look something up for the end-to-end test.",
       parameters: { type: "object", properties: { query: { type: "string" } } },
     },
     {
       name: APPROVAL_TOOL,
       capabilityRef: approvalCapability,
-      capabilityHandleRef: HANDLE,
+      capabilityHandleRef: null,
       description: "Send an email for the end-to-end test once the owner agrees.",
       parameters: { type: "object", properties: { subject: { type: "string" } } },
     },
     {
       name: BROWSE_TOOL,
       capabilityRef: BROWSE_CAPABILITY,
-      capabilityHandleRef: HANDLE,
+      capabilityHandleRef: null,
       description: "Look at a web page for the end-to-end test.",
       parameters: { type: "object", properties: { query: { type: "string" } } },
     },
     {
       name: FILE_TOOL,
       capabilityRef: FILE_CAPABILITY,
-      capabilityHandleRef: HANDLE,
+      capabilityHandleRef: null,
       description: "Write a file for the end-to-end test.",
       parameters: { type: "object", properties: { name: { type: "string" } } },
     },

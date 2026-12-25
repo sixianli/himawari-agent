@@ -111,21 +111,13 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "memory.mcpSync.attentionResolve",
   "memory.mutate",
   "grant.revoke",
-  "capability.review",
-  "capability.install.approve",
-  "capability.update.respond",
-  "capability.disable",
-  "capability.rollback",
   "thread.list",
   "approval.list",
   "approval.detail",
-  "capability.list",
-  "capability.detail",
   "grant.list",
   "grant.detail",
   "collection.snapshot",
   "approval.snapshot",
-  "capability.snapshot",
   "grant.snapshot",
   "device.list.read",
   "device.list.snapshot",
@@ -3229,63 +3221,6 @@ export const revokeGrantCommandSchema = object({
   }),
 });
 
-export const reviewCapabilityCommandSchema = object({
-  ...commandEnvelope("capability.review"),
-  payload: object({ capabilityRef: machineString, expectedRevision: integer(1) }),
-});
-
-export const approveCapabilityInstallationCommandSchema = object({
-  ...commandEnvelope("capability.install.approve"),
-  payload: object({
-    capabilityRef: machineString,
-    expectedRevision: integer(1),
-    approvalRef: machineString,
-  }),
-});
-
-const capabilityUpdateResponsePayloadSchema = object({
-  capabilityRef: machineString,
-  expectedRevision: integer(1),
-  decision: enumeration(["approved", "denied"]),
-  approvalRef: nullable(machineString),
-});
-
-export const respondCapabilityUpdateCommandSchema = object({
-  ...commandEnvelope("capability.update.respond"),
-  payload: {
-    parse(input, path = "$.payload") {
-      const payload = capabilityUpdateResponsePayloadSchema.parse(input, path);
-      if ((payload.decision === "approved") !== (payload.approvalRef !== null)) {
-        throw new ContractValidationError(
-          `${path}.approvalRef`,
-          "must be present exactly when the update is approved",
-        );
-      }
-      return payload;
-    },
-  },
-});
-
-export const disableCapabilityCommandSchema = object({
-  ...commandEnvelope("capability.disable"),
-  payload: object({
-    capabilityRef: machineString,
-    expectedRevision: integer(1),
-    reasonCode: machineString,
-    recentAuthenticationRef: nullable(machineString),
-  }),
-});
-
-export const rollbackCapabilityCommandSchema = object({
-  ...commandEnvelope("capability.rollback"),
-  payload: object({
-    capabilityRef: machineString,
-    expectedRevision: integer(1),
-    reasonCode: machineString,
-    recentAuthenticationRef: nullable(machineString),
-  }),
-});
-
 const pagePayload = {
   afterCursor: nullable(machineString),
   limit: integer(1, 500),
@@ -3307,32 +3242,6 @@ export const listApprovalsQuerySchema = object({
 export const approvalDetailQuerySchema = object({
   ...envelope("query", "approval.detail"),
   payload: object({ approvalRequestId: machineString }),
-});
-
-export const capabilityListQuerySchema = object({
-  ...envelope("query", "capability.list"),
-  payload: object({
-    lifecycle: nullable(
-      enumeration([
-        "discovered",
-        "review_required",
-        "installation_proposed",
-        "installation_approved",
-        "active",
-        "update_proposed",
-        "update_approved",
-        "disabled",
-        "revoked",
-        "uninstalled",
-      ]),
-    ),
-    ...pagePayload,
-  }),
-});
-
-export const capabilityDetailQuerySchema = object({
-  ...envelope("query", "capability.detail"),
-  payload: object({ capabilityRef: machineString }),
 });
 
 export const grantListQuerySchema = object({
@@ -3504,106 +3413,6 @@ export const approvalSnapshotSchema = object({
       expiresAt: timestamp,
     }),
     trueResultRef: nullable(machineString),
-    generatedAt: timestamp,
-  }),
-});
-
-const runtimeQualificationSnapshotSchema = object({
-  platform: enumeration(["darwin", "linux", "other"]),
-  runtimeIdentity: boundedString(512),
-  productionSuitable: booleanValue,
-  reasonCodes: array(machineString),
-  checkedAt: timestamp,
-});
-
-const updateAssessmentSnapshotSchema = object({
-  fromVersion: machineString,
-  toVersion: machineString,
-  disposition: enumeration(["automatic", "approval_required"]),
-  risk: riskSchema,
-  sourceIdentityChanged: booleanValue,
-  integrityChanged: booleanValue,
-  semanticMajorChanged: booleanValue,
-  runtimeKindChanged: booleanValue,
-  executableIdentityChanged: booleanValue,
-  executableCodeChanged: booleanValue,
-  expansions: array(boundedString(512)),
-  contractions: array(boundedString(512)),
-  compatibilityPreserved: booleanValue,
-  reasonCodes: array(machineString),
-});
-
-export const capabilitySnapshotSchema = object({
-  ...envelope("snapshot", "capability.snapshot"),
-  payload: object({
-    capabilityRef: machineString,
-    revision: integer(1),
-    lifecycle: enumeration([
-      "discovered",
-      "review_required",
-      "installation_proposed",
-      "installation_approved",
-      "active",
-      "update_proposed",
-      "update_approved",
-      "disabled",
-      "revoked",
-      "uninstalled",
-    ]),
-    displayName: boundedString(512),
-    sourceType: enumeration([
-      "builtin",
-      "tool",
-      "skill",
-      "package",
-      "mcp",
-      "program",
-      "remote_api",
-      "adapter",
-    ]),
-    sourceLocator: boundedString(),
-    sourceIdentity: boundedString(512),
-    version: machineString,
-    integrity: machineString,
-    signatureStatus: enumeration(["verified", "not_applicable", "invalid", "unknown"]),
-    signerRef: nullable(machineString),
-    operations: array(machineString),
-    permissionRefs: array(machineString),
-    dataClassifications: array(classificationSchema),
-    networkScopes: array(boundedString(512)),
-    filesystemScopes: array(boundedString(2048)),
-    secretRefs: array(machineString),
-    isolation: enumeration(["trusted_process", "worker", "sandbox", "remote"]),
-    currency: boundedString(16),
-    maxMicrosPerInvocation: integer(0),
-    healthStatus: enumeration(["healthy", "degraded", "unhealthy", "unknown"]),
-    healthCheckedAt: nullable(timestamp),
-    reviewedBy: nullable(machineString),
-    reviewedAt: nullable(timestamp),
-    approvalRefs: array(machineString),
-    dependencyTaskRefs: array(machineString),
-    runtimeQualification: nullable(runtimeQualificationSnapshotSchema),
-    pendingVersion: nullable(machineString),
-    updateAssessment: nullable(updateAssessmentSnapshotSchema),
-    rollbackVersion: nullable(machineString),
-    rollbackAvailable: booleanValue,
-    lastInvalidation: nullable(
-      object({
-        lifecycle: enumeration(["disabled"]),
-        cancelledScheduledJobs: integer(0),
-        occurredAt: timestamp,
-      }),
-    ),
-    lastTransition: nullable(
-      object({
-        fromVersion: machineString,
-        toVersion: machineString,
-        outcome: enumeration(["activated", "rolled_back", "rejected"]),
-        occurredAt: timestamp,
-        externalEffectsRolledBack: literal(false),
-        productStateRolledBack: literal(false),
-      }),
-    ),
     generatedAt: timestamp,
   }),
 });
@@ -3827,21 +3636,13 @@ const schemasByType = {
   "memory.mcpSync.attentionResolve": memoryMcpSyncAttentionResolveCommandSchema,
   "memory.mutate": mutateMemoryCommandSchema,
   "grant.revoke": revokeGrantCommandSchema,
-  "capability.review": reviewCapabilityCommandSchema,
-  "capability.install.approve": approveCapabilityInstallationCommandSchema,
-  "capability.update.respond": respondCapabilityUpdateCommandSchema,
-  "capability.disable": disableCapabilityCommandSchema,
-  "capability.rollback": rollbackCapabilityCommandSchema,
   "thread.list": listThreadsQuerySchema,
   "approval.list": listApprovalsQuerySchema,
   "approval.detail": approvalDetailQuerySchema,
-  "capability.list": capabilityListQuerySchema,
-  "capability.detail": capabilityDetailQuerySchema,
   "grant.list": grantListQuerySchema,
   "grant.detail": grantDetailQuerySchema,
   "collection.snapshot": collectionSnapshotSchema,
   "approval.snapshot": approvalSnapshotSchema,
-  "capability.snapshot": capabilitySnapshotSchema,
   "grant.snapshot": grantSnapshotSchema,
   "stream.event": streamEventV2Schema,
 } as const satisfies Record<GatewayV2MessageType, Schema<unknown>>;

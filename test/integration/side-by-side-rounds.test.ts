@@ -321,7 +321,6 @@ describe("[ADR-0395] an old job and new questions side by side in one conversati
         threadId,
         systemInstructionRef: system,
         contextEnvelopeRef: formed.contextEnvelopeRef,
-        workerResultRefs: [],
         dataClassification: "private",
       });
       round.messages = [

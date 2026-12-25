@@ -27,7 +27,6 @@ export interface GovernanceMutationReceiptStorePort {
 }
 
 export interface GovernanceDependencyReadPort {
-  listTaskRefsByCapability(capabilityRef: string): Promise<readonly string[]>;
   listTaskRefsByGrant(grantId: string): Promise<readonly string[]>;
   trueResultRefForApproval(approvalRequestId: string): Promise<string | null>;
 }

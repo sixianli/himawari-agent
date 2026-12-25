@@ -95,7 +95,6 @@ export interface BackgroundRunRecord {
   readonly holds: readonly RunBackgroundHold[];
   readonly runStatus: RunStatus;
   readonly leaseLive: boolean;
-  readonly resourcesReleased: boolean;
 }
 
 export interface UnattendedRunRecord {

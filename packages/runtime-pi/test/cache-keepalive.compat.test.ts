@@ -178,12 +178,6 @@ class Projection implements RuntimeProjectionPort {
 }
 
 class Tools implements RuntimeToolPort {
-  readonly #handleRef: string | null;
-
-  constructor(handleRef: string | null) {
-    this.#handleRef = handleRef;
-  }
-
   async preflight() {
     return { allowed: true, permissionDecisionRef: "permission", reasonCode: "grant_allows" };
   }
@@ -202,7 +196,7 @@ class Tools implements RuntimeToolPort {
     return [
       {
         capabilityRef: "web-search",
-        capabilityHandleRef: this.#handleRef,
+        capabilityHandleRef: null,
         name: "web_search",
         description: "Search the web",
         parameters: {
@@ -272,7 +266,7 @@ async function setup(
   const adapter = new PiAgentRuntimeAdapter({
     egress: testModelEgress(),
     projection,
-    tools: new Tools(saved ? null : "handle-web-search"),
+    tools: new Tools(),
     models,
     cwd: process.cwd(),
     timeZone: fixedTimeZone("Asia/Tokyo"),
@@ -334,8 +328,6 @@ async function setup(
       modelRef: `magpie:${model}`,
       systemInstructionRef: "payload-system",
       contextEnvelopeRef: "payload-context",
-      workerResultRefs: [],
-      capabilityHandleRefs: ["handle-web-search"],
       budget: { maxTurns: 4 },
       correlationId: "correlation-cache",
       dataClassification: "private",

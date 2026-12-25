@@ -3,7 +3,6 @@ import type {
   RunDispatchPort,
   RunExecutionLease,
   RunReconciliationPort,
-  RunToolResultRecoveryClaim,
 } from "@himawari-agent/application";
 import {
   type AgentId,
@@ -20,28 +19,21 @@ import {
   type RunId,
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
+import { HANDOVER_PAUSE_SQL, hasHandoverPause } from "./sqlite-handover-pause.ts";
 import { SqliteModelBudgetOperations } from "./sqlite-model-budget-operations.ts";
 import { SqliteModelInvocationOperations } from "./sqlite-model-invocation-operations.ts";
-import {
-  HANDOVER_PAUSE_SQL,
-  hasHandoverPause,
-  QUEUED_TOOL_BATCH_SQL,
-  readQueuedToolBatch,
-} from "./sqlite-queued-tool-batch.ts";
 import { writeRunReceiptInTransaction } from "./sqlite-run-lifecycle-operations.ts";
-import { RUN_COMPLETION_RECOVERY_SQL } from "./sqlite-run-resource-guard.ts";
 import {
   BLOCKS_LATER_RUNS_SQL,
   HAS_OWN_ROOM_SQL,
   HELD_IN_INBOX_SQL,
   listSetAside,
 } from "./sqlite-run-set-aside.ts";
-import { noteRunStarted, noteRunWaitingFor } from "./sqlite-run-start.ts";
-import { SANDBOX_RESERVATION_NEVER_STARTED_SQL } from "./sqlite-sandbox-reservation-never-started.ts";
 import {
+  RUN_COMPLETION_RECOVERY_SQL,
   RUN_EXPIRED_RECONCILIATION_SQL,
-  SANDBOX_TOOL_RESULT_RECOVERY_SQL,
-} from "./sqlite-sandbox-tool-result-recovery.ts";
+} from "./sqlite-run-recovery.ts";
+import { noteRunStarted, noteRunWaitingFor } from "./sqlite-run-start.ts";
 
 type Failure = (code: string, message: string, details?: Readonly<Record<string, string>>) => never;
 
@@ -108,7 +100,6 @@ const RESUMABLE_CHECKPOINT_PHASES = [
   "awaiting_approval",
 ] as const;
 const RECONCILIATION_CHECKPOINT_PHASES = [
-  "workers_running",
   "runtime_running",
   "reconciling_external_result",
 ] as const;
@@ -270,7 +261,7 @@ export class SqliteRunDispatchOperations {
         `SELECT r.id, r.owner_id, r.agent_id, r.session_id, r.trigger_id, r.thread_id,
           r.revision, r.status, c.phase AS checkpoint_phase, c.terminal_status AS checkpoint_terminal_status,
           COALESCE(l.revision, 0) AS lease_revision,
-          current_turn.turn_index, (${SANDBOX_TOOL_RESULT_RECOVERY_SQL}) AS tool_result_recovery
+          current_turn.turn_index
          FROM runs r
          LEFT JOIN run_coordination_checkpoints c
            ON c.run_id = r.id AND c.owner_id = r.owner_id AND c.agent_id = r.agent_id
@@ -290,7 +281,6 @@ export class SqliteRunDispatchOperations {
              (r.status<>'reconciling_external_result' AND COALESCE(c.terminal_status,'')<>'completed' AND (
              (r.status = 'accepted' AND (c.phase IS NULL OR c.phase = 'accepted'))
              OR c.phase IN ('context_formed', 'runtime_settled')
-             OR (${QUEUED_TOOL_BATCH_SQL})
              OR (${HANDOVER_PAUSE_SQL})
              OR (c.phase = 'awaiting_approval' AND EXISTS (
                SELECT 1 FROM approval_requests approval
@@ -301,7 +291,6 @@ export class SqliteRunDispatchOperations {
              ))
              ))
              OR (${RUN_COMPLETION_RECOVERY_SQL})
-             OR (${SANDBOX_TOOL_RESULT_RECOVERY_SQL})
            )
            AND (l.run_id IS NULL OR l.released_at IS NOT NULL OR l.expires_at <= @resourceNow)
            AND NOT EXISTS (
@@ -420,8 +409,8 @@ export class SqliteRunDispatchOperations {
            AND NOT (r.status = 'reconciling_external_result'
              AND COALESCE(c.phase, '') = 'reconciling_external_result')
            AND (
-             (c.phase IN ('workers_running', 'runtime_running', 'reconciling_external_result')
-               AND NOT (${QUEUED_TOOL_BATCH_SQL}) AND NOT (${HANDOVER_PAUSE_SQL}))
+             (c.phase IN ('runtime_running', 'reconciling_external_result')
+               AND NOT (${HANDOVER_PAUSE_SQL}))
              OR (c.phase IS NULL AND r.status IN ('building_context', 'running'))
              OR EXISTS (
                SELECT 1 FROM model_budget_accounts budget
@@ -501,10 +490,6 @@ export class SqliteRunDispatchOperations {
           AND c.revision=@checkpointRevision
           AND (c.diagnostic_code='RUNTIME_TOOL_RESULT_UNKNOWN' OR @deadlineAt<=@resourceNow)
           AND (${RUN_EXPIRED_RECONCILIATION_SQL})
-          AND NOT EXISTS (SELECT 1 FROM sandbox_execution_records plan
-            WHERE plan.owner_id=r.owner_id AND plan.agent_id=r.agent_id AND plan.run_id=r.id
-              AND json_extract(plan.plan_json,'$.originalDeadlineAt')>@deadlineAt
-              AND json_extract(plan.plan_json,'$.operation')<>'bash')
           AND EXISTS (SELECT 1 FROM run_payload_artifacts input
             JOIN payloads payload ON payload.ref=input.payload_ref AND payload.owner_id=input.owner_id AND payload.agent_id=input.agent_id
             WHERE input.owner_id=r.owner_id AND input.agent_id=r.agent_id AND input.run_id=r.id
@@ -756,8 +741,6 @@ export class SqliteRunDispatchOperations {
                 AND input.operation_key='run-execution-input:v1')
             OR EXISTS (SELECT 1 FROM model_invocation_identities model
               WHERE model.owner_id=r.owner_id AND model.agent_id=r.agent_id AND model.run_id=r.id)
-            OR EXISTS (SELECT 1 FROM sandbox_execution_records sandbox
-              WHERE sandbox.owner_id=r.owner_id AND sandbox.agent_id=r.agent_id AND sandbox.run_id=r.id)
             OR EXISTS (SELECT 1 FROM run_coordination_checkpoints c
               WHERE c.owner_id=r.owner_id AND c.agent_id=r.agent_id AND c.run_id=r.id
                 AND (c.output_kind IS NOT NULL OR c.runtime_event_count>0)))`)
@@ -817,7 +800,6 @@ export class SqliteRunDispatchOperations {
   }
 
   async claim(input: {
-    readonly toolResultRecovery?: RunToolResultRecoveryClaim;
     readonly runId: string;
     readonly expectedRunRevision: number;
     readonly expectedLeaseRevision: number;
@@ -829,7 +811,6 @@ export class SqliteRunDispatchOperations {
   }
 
   private claimSync(input: {
-    readonly toolResultRecovery?: RunToolResultRecoveryClaim;
     readonly runId: string;
     readonly expectedRunRevision: number;
     readonly expectedLeaseRevision: number;
@@ -894,9 +875,7 @@ export class SqliteRunDispatchOperations {
       if (run.revision !== expectedRunRevision) {
         return this.fail("PORT_CONFLICT", "Run revision conflict", { runId });
       }
-      if (input.toolResultRecovery)
-        this.assertToolResultRecovery(run, input.toolResultRecovery, claimedAt);
-      this.assertDispatchable(run, claimedAt, input.toolResultRecovery !== undefined);
+      this.assertDispatchable(run, claimedAt);
       const revision = expectedLeaseRevision + 1;
       this.database
         .prepare(
@@ -934,16 +913,6 @@ export class SqliteRunDispatchOperations {
           expiresAt,
         );
       noteRunStarted(this.database, { ...this.scopeIds(), runId, startedAt: claimedAt });
-      if (input.toolResultRecovery) {
-        this.database
-          .prepare(`UPDATE runs SET status='running', revision=revision+1,
-          updated_at=? WHERE id=? AND owner_id=? AND agent_id=?`)
-          .run(claimedAt, runId, this.scope.ownerId, this.scope.agentId);
-        this.database
-          .prepare(`UPDATE run_coordination_checkpoints SET phase='runtime_running',
-          diagnostic_code='RUNTIME_TOOL_RESULT_UNKNOWN', revision=revision+1, updated_at=? WHERE run_id=? AND owner_id=? AND agent_id=?`)
-          .run(claimedAt, runId, this.scope.ownerId, this.scope.agentId);
-      }
       const created = this.readLease(runId);
       if (!created)
         return this.fail("PORT_INVALID_OPERATION", "Claimed lease could not be read", { runId });
@@ -1207,12 +1176,10 @@ export class SqliteRunDispatchOperations {
         ? reconciliation
           ? "reconcile"
           : "start"
-        : row["tool_result_recovery"] === 1
-          ? "resume_tool_result"
-          : checkpointPhase === "reconciling_external_result" ||
-              row["checkpoint_terminal_status"] === "completed"
-            ? "deliver_completed"
-            : "resume";
+        : checkpointPhase === "reconciling_external_result" ||
+            row["checkpoint_terminal_status"] === "completed"
+          ? "deliver_completed"
+          : "resume";
     return {
       ownerId: createOwnerId(text(row["owner_id"], "owner_id")),
       agentId: createAgentId(text(row["agent_id"], "agent_id")),
@@ -1346,59 +1313,13 @@ export class SqliteRunDispatchOperations {
     } as const;
   }
 
-  private assertToolResultRecovery(run: RunRow, input: RunToolResultRecoveryClaim, now: string) {
-    const checkpointRevision = safeInteger(input.checkpointRevision, "checkpointRevision", 1);
-    const operationRevision = safeInteger(input.operationRevision, "operationRevision");
-    const sequence = safeInteger(input.resourceSequence, "resourceSequence", 1);
-    const ordinal = safeInteger(input.completedStreamOrdinal, "completedStreamOrdinal", 1);
-    const deadline = instant(input.deadlineAt, "deadlineAt");
-    if (!isAfter(deadline, now))
-      this.fail("PORT_CONFLICT", "Original Run deadline has expired", { runId: run.id });
-    const matching = this.database
-      .prepare(`SELECT 1 FROM runs r
-      JOIN run_coordination_checkpoints c ON c.run_id=r.id AND c.owner_id=r.owner_id AND c.agent_id=r.agent_id
-      JOIN sandbox_execution_records result ON result.run_id=r.id AND result.owner_id=r.owner_id AND result.agent_id=r.agent_id
-      WHERE r.id=@runId AND r.owner_id=@ownerId AND r.agent_id=@agentId
-        AND (${SANDBOX_TOOL_RESULT_RECOVERY_SQL})
-        AND c.revision=@checkpointRevision
-        AND result.job_id=@jobId AND result.invocation_id=@invocationId
-        AND result.operation_revision=@operationRevision AND result.sequence=@sequence
-        AND json_extract(result.plan_json,'$.semanticFingerprint')=@fingerprint
-        AND json_extract(result.plan_json,'$.mode')='foreground'
-        AND ((@reservationDigest IS NULL AND result.preparation_state<>'reserved'
-          AND json_extract(result.facts_json,'$.result.kind') IN ('result','error')
-          AND json_extract(result.facts_json,'$.resource.supervision')='released')
-          OR (@reservationDigest IS NOT NULL AND result.preparation_state='reserved' AND EXISTS (
-            SELECT 1 FROM sandbox_reservation_release_receipts reservation WHERE reservation.job_id=result.job_id
-              AND reservation.accepted_at<=@resourceNow
-              AND ${SANDBOX_RESERVATION_NEVER_STARTED_SQL}
-              AND json_extract(reservation.verification_json,'$.evidence.digest')=@reservationDigest
-          )))
-        AND NOT EXISTS (SELECT 1 FROM model_invocation_identities model
-          WHERE model.owner_id=r.owner_id AND model.agent_id=r.agent_id AND model.run_id=r.id
-            AND model.source='agent-stream' AND model.ordinal>@ordinal AND model.status<>'released')`)
-      .get({
-        runId: run.id,
-        ownerId: this.scope.ownerId,
-        agentId: this.scope.agentId,
-        resourceNow: now,
-        checkpointRevision,
-        jobId: text(input.jobId, "jobId"),
-        invocationId: text(input.invocationId, "invocationId"),
-        operationRevision,
-        sequence,
-        reservationDigest: input.reservationReleaseDigest ?? null,
-        fingerprint: text(input.semanticFingerprint, "semanticFingerprint"),
-        ordinal,
-      });
-    if (!matching)
-      this.fail("PORT_CONFLICT", "Known tool result changed before recovery", { runId: run.id });
-  }
-
-  private assertDispatchable(run: RunRow, now: string, toolResultRecovery = false): void {
-    const queuedRecovery =
-      readQueuedToolBatch(this.database, this.scope.ownerId, this.scope.agentId, run.id) ??
-      hasHandoverPause(this.database, this.scope.ownerId, this.scope.agentId, run.id);
+  private assertDispatchable(run: RunRow, now: string): void {
+    const handoverRecovery = hasHandoverPause(
+      this.database,
+      this.scope.ownerId,
+      this.scope.agentId,
+      run.id,
+    );
     const completionRecovery =
       ["running", "reconciling_external_result"].includes(run.status) &&
       Boolean(
@@ -1432,16 +1353,14 @@ export class SqliteRunDispatchOperations {
       if (!ready) this.fail("PORT_CONFLICT", "Run approval is still pending", { runId: run.id });
     }
     if (
-      !toolResultRecovery &&
       !completionRecovery &&
       !RUN_DISPATCHABLE_STATUSES.includes(run.status as (typeof RUN_DISPATCHABLE_STATUSES)[number])
     ) {
       this.fail("PORT_CONFLICT", "Run is not execution-eligible", { runId: run.id });
     }
     if (
-      !toolResultRecovery &&
       !completionRecovery &&
-      !queuedRecovery &&
+      !handoverRecovery &&
       RECONCILIATION_CHECKPOINT_PHASES.includes(
         run.checkpointPhase as (typeof RECONCILIATION_CHECKPOINT_PHASES)[number],
       )
@@ -1451,9 +1370,8 @@ export class SqliteRunDispatchOperations {
       });
     }
     if (
-      !toolResultRecovery &&
       !completionRecovery &&
-      !queuedRecovery &&
+      !handoverRecovery &&
       run.checkpointPhase !== null &&
       !RESUMABLE_CHECKPOINT_PHASES.includes(
         run.checkpointPhase as (typeof RESUMABLE_CHECKPOINT_PHASES)[number],

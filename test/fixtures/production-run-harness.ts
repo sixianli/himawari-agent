@@ -26,12 +26,7 @@ import {
   EnvelopePayloadProtector,
   InMemoryDevelopmentSecretSource,
 } from "@himawari-agent/platform-node";
-import {
-  createReferenceAdapterSet,
-  ManualClock,
-  ScriptedWorkerRunPort,
-  testModelEgress,
-} from "@himawari-agent/testing";
+import { createReferenceAdapterSet, ManualClock, testModelEgress } from "@himawari-agent/testing";
 import { vi } from "vitest";
 import { createProductionRunComposition } from "../../apps/agent-service/src/production-run-composition.ts";
 import {
@@ -171,7 +166,7 @@ export async function runProductionTurn(
         {
           name: "weather",
           capabilityRef: "test.weather",
-          capabilityHandleRef: "weather-handle",
+          capabilityHandleRef: null,
           description: "Read the weather for a city",
           parameters: {
             type: "object",
@@ -187,14 +182,12 @@ export async function runProductionTurn(
       }),
       execute: async (invocation) => script.execute(invocation),
     },
-    workers: new ScriptedWorkerRunPort(),
     policy: async () => ({
       modelRef: model.descriptor.ref,
       systemInstructionRef: "production-turn-system",
       policyVersion: "production-turn-policy",
       policies: [],
       capabilities: [],
-      capabilityHandleRefs: ["weather-handle"],
       memoryLimit: 5,
     }),
     clock,

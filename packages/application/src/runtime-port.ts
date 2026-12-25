@@ -1,14 +1,7 @@
 export { chatAppProof } from "@himawari-agent/domain";
 export {
-  firstProtectedDirectoryEntry,
   firstRejectedPathComponent,
-  isProtectedDirectoryEntry,
-  isProtectedDirectoryName,
   isRejectedPathComponent,
-  PROTECTED_DIRECTORY_NAMES,
-  PROTECTED_DIRECTORY_PATH,
-  PROTECTED_DIRECTORY_PREFIXES,
-  PROTECTED_DIRECTORY_SUFFIXES,
   REJECTED_PATH_COMPONENT_PREFIX,
 } from "@himawari-agent/execution-contracts";
 export type { DataClassification, PayloadRef } from "./ports/common.js";
@@ -30,7 +23,6 @@ export { TURN_SEARCH_RESULT_KINDS } from "./ports/context-projection.js";
 export type {
   GovernedCodingOperationsPort,
   HostDirectoryGrant,
-  HostReadOnlyDirectoryEntry,
   HostReadOnlyEntryKind,
   HostReadOnlyPort,
 } from "./ports/host-files.js";
@@ -72,7 +64,6 @@ export type {
   RuntimeToolPort,
   RuntimeToolPreflightDecision,
   RuntimeWebHistory,
-  RuntimeWorkerResultReference,
 } from "./ports/intelligence.js";
 export {
   type JudgmentAnswer,

@@ -175,7 +175,6 @@ async function fixture(extraRows: readonly ToolActionRow[] = [], timeZone = "UTC
     state: repository,
     authority: lease,
     source: repository.runExecutionSource(OWNER_ID, AGENT_ID),
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     clock: { now },
     ids: { next: (scope: string) => `${scope}:options:${++sequence}` },

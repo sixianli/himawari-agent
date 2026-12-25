@@ -131,7 +131,6 @@ import { ProductionApprovalAnswers } from "./production-approval-answers.js";
 import {
   createProductionApprovalGateway,
   PRODUCTION_APPROVAL_OPERATIONS,
-  PRODUCTION_CAPABILITY_OPERATIONS,
 } from "./production-approval-gateway.js";
 import { leftHandOvers, ProductionBrowserHandOvers } from "./production-browser-hand-overs.js";
 import {
@@ -878,7 +877,6 @@ function routeOptions(
         ...PRODUCTION_SERVER_STATUS_OPERATIONS,
         ...(operatorInstance ? PRODUCTION_DEVELOPER_OPERATIONS : []),
         ...PRODUCTION_APP_REPORT_OPERATIONS,
-        ...PRODUCTION_CAPABILITY_OPERATIONS,
         ...PRODUCTION_DEVICE_OPERATIONS,
         ...PRODUCTION_HOME_OPERATIONS,
         ...(searchAvailable ? PRODUCTION_SEARCH_OPERATIONS : []),
@@ -1038,20 +1036,6 @@ export async function createProductionHttpComposition(
     payloads: () => repository.payloadStore(ownerId, agentId),
     protector: payloadProtector,
     ...(options.live ? { live: options.live } : {}),
-    resources: {
-      readInventory: async (scope) => {
-        if (scope.ownerId !== ownerId || scope.agentId !== agentId)
-          throw new ApplicationPortError(
-            PORT_ERROR_CODES.NOT_AUTHORITATIVE,
-            "THREAD_EXECUTION_RESOURCE_SCOPE_MISMATCH",
-          );
-        return repository
-          .sandboxExecutionPreparations(ownerId, agentId)
-          .readRunInventory({ runId: scope.runId });
-      },
-      now: clock,
-      digest: (bytes) => createHash("sha256").update(bytes).digest("hex"),
-    },
   });
   const messageFiles = threadMessageFilesReader(repository.threadArtifacts(), threads);
   const chatAppTitle = (app: string) =>

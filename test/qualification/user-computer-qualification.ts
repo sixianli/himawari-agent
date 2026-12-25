@@ -17,6 +17,7 @@ import {
   UserComputerManager,
 } from "@himawari-agent/runtime-sandbox";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { COMPUTER_COMMAND_CANDIDATES } from "../../apps/agent-service/src/computer-commands.ts";
 import {
   BROWSER_CAPABILITY_REF,
   BrowserToolError,
@@ -1052,6 +1053,24 @@ toolsDescribe("七个编码工具在主人自己的电脑里跑（真实镜像�
     expect(text(found)).toContain("docs/plan.md");
     const searched = await call(grantA, "grep", { pattern: "sunflower" });
     expect(text(searched)).toContain("plan.md");
+  }, 300_000);
+
+  it("列给模型的命令和电脑里 bash 真能跑的一致；反向：编出来的命令不算有", async () => {
+    if (!tools.commands) throw new Error("COMMANDS_MISSING");
+    const invented = "himawari-no-such-command";
+    const candidates = [...COMPUTER_COMMAND_CANDIDATES, invented];
+    const commands = await tools.commands({
+      ownerId: owner,
+      candidates,
+      deadlineAt: new Date(Date.now() + 120_000).toISOString(),
+    });
+    expect(commands.available).toEqual(expect.arrayContaining(["bash", "node", "python3", "awk"]));
+    expect(commands.unavailable).toContain(invented);
+    const shell = await call(grantA, "bash", {
+      command: `for name in ${candidates.join(" ")}; do command -v "$name" >/dev/null || echo "missing:$name"; done`,
+    });
+    const missing = [...text(shell).matchAll(/missing:([\w-]+)/gu)].map((match) => match[1]);
+    expect(missing).toEqual(commands.unavailable);
   }, 300_000);
 
   it("写和改落在电脑的家目录里，不碰原目录；bash 也在同一个工作目录", async () => {

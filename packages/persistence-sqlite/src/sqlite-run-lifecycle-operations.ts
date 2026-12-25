@@ -40,10 +40,7 @@ import {
 } from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
-import {
-  RUN_COMPLETION_RECOVERY_SQL,
-  RUN_RESOURCES_RELEASED_SQL,
-} from "./sqlite-run-resource-guard.ts";
+import { RUN_COMPLETION_RECOVERY_SQL } from "./sqlite-run-recovery.ts";
 import { setRunAside } from "./sqlite-run-set-aside.ts";
 import {
   appendThreadGatewayEventInTransaction,
@@ -744,21 +741,6 @@ export class SqliteRunLifecycleOperations {
             "PORT_INVALID_OPERATION",
             "Only a running Thread Run can keep background commands after its answer",
           );
-        const pendingResource = input.background
-          ? undefined
-          : this.database
-              .prepare(
-                `SELECT 1 FROM runs r WHERE r.owner_id=@ownerId AND r.agent_id=@agentId AND r.id=@runId
-              AND NOT (${RUN_RESOURCES_RELEASED_SQL})`,
-              )
-              .get({
-                ownerId: input.ownerId,
-                agentId: input.agentId,
-                runId: input.runId,
-                resourceNow: now,
-              });
-        if (pendingResource)
-          return this.fail("PORT_CONFLICT", "Run still owns unreleased sandbox resources");
         if (
           stored.run.status === "reconciling_external_result" ||
           input.recoveryCheckpointRevision !== undefined
@@ -932,8 +914,7 @@ export class SqliteRunLifecycleOperations {
         `SELECT h.run_id, h.thread_id, h.task_ref, h.started_at, h.deadline_at, r.status,
           EXISTS (SELECT 1 FROM run_execution_leases l
             WHERE l.run_id=r.id AND l.owner_id=r.owner_id AND l.agent_id=r.agent_id
-              AND l.released_at IS NULL AND l.expires_at > @resourceNow) AS lease_live,
-          (${RUN_RESOURCES_RELEASED_SQL}) AS resources_released
+              AND l.released_at IS NULL AND l.expires_at > @resourceNow) AS lease_live
         FROM run_background_holds h
         JOIN runs r ON r.id=h.run_id AND r.owner_id=h.owner_id AND r.agent_id=h.agent_id
         WHERE h.owner_id=@ownerId AND h.agent_id=@agentId AND h.released_at IS NULL
@@ -959,7 +940,6 @@ export class SqliteRunLifecycleOperations {
               holds: [hold],
               runStatus: status(row["status"]),
               leaseLive: row["lease_live"] === 1,
-              resourcesReleased: row["resources_released"] === 1,
             },
       );
     }
@@ -1061,19 +1041,6 @@ export class SqliteRunLifecycleOperations {
             );
           return { finished: false, noticeRunId: null };
         }
-        const pendingResource = this.database
-          .prepare(
-            `SELECT 1 FROM runs r WHERE r.owner_id=@ownerId AND r.agent_id=@agentId AND r.id=@runId
-              AND NOT (${RUN_RESOURCES_RELEASED_SQL})`,
-          )
-          .get({
-            ownerId: input.ownerId,
-            agentId: input.agentId,
-            runId: input.runId,
-            resourceNow: now,
-          });
-        if (pendingResource)
-          return this.fail("PORT_CONFLICT", "Run still owns unreleased sandbox resources");
         if (input.executionLease) this.assertExecutionLease(input, authority);
         else if (
           this.database

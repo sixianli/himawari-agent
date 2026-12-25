@@ -187,7 +187,6 @@ async function setup(
     state: repository,
     authority: () => SERVICE_AUTHORITY.lease,
     source,
-    installedCapabilities: { inspect: async () => undefined },
     registry,
     ledger: repository.actionLedger(),
     ...(options.hold

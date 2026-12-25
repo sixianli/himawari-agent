@@ -65,7 +65,7 @@ import Testing
 
     @Test func decodesExecutionStreamEventsNamedByType() {
         let changed = """
-        {"type":"thread.execution_changed","payload":{"threadId":"t1","runId":"r1","runRevision":2,"traceSequence":5,"resourceRevision":"x","observedAt":"2026-11-12T00:00:00Z"}}
+        {"type":"thread.execution_changed","payload":{"threadId":"t1","runId":"r1","runRevision":2,"traceSequence":5,"observedAt":"2026-11-12T00:00:00Z"}}
         """
         #expect(DeviceEventDecoder.decode(ServerSentEvent(event: "thread.execution_changed", data: changed, id: nil))
             == .executionChanged(threadId: "t1", runId: "r1"))

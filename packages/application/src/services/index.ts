@@ -9,9 +9,6 @@ export * from "./approval-service.js";
 export * from "./attachment-tags.js";
 export * from "./automatic-action-review.js";
 export * from "./automatic-memory-service.js";
-export * from "./capability-handle-service.js";
-export * from "./capability-lifecycle-service.js";
-export * from "./capability-runner-upgrade.js";
 export * from "./carried-run-authority.js";
 export * from "./context-formation-service.js";
 export * from "./context-projection-service.js";
@@ -24,8 +21,6 @@ export * from "./durable-memory-service.js";
 export * from "./durable-schedule.js";
 export * from "./egress-legend.js";
 export * from "./examined-model-choice.js";
-export * from "./execution-envelope-policy.js";
-export * from "./execution-worker-service.js";
 export * from "./file-operation-service.js";
 export * from "./governance-gateway-adapter.js";
 export * from "./grant-service.js";
@@ -73,7 +68,6 @@ export * from "./real-memory-eval-service.js";
 export * from "./recall-citations.js";
 export * from "./recent-authentication-service.js";
 export * from "./reliable-event-publisher.js";
-export * from "./remote-execution-backend.js";
 export * from "./review-prereview.js";
 export * from "./rule-review-service.js";
 export * from "./run-account.js";
@@ -87,27 +81,11 @@ export * from "./runtime-continuation-service.js";
 export * from "./runtime-history-service.js";
 export * from "./runtime-tool-authorization.js";
 export * from "./same-source-dedupe.js";
-export * from "./sandbox-action-grant.js";
-export {
-  createSandboxExecutionPlan,
-  createSandboxExecutionPlanCandidate,
-} from "./sandbox-execution-plan.js";
-export * from "./sandbox-execution-projection.js";
-export * from "./sandbox-execution-reconciliation.js";
-export {
-  type SandboxJobLifecycleOptions,
-  SandboxJobLifecycleService,
-} from "./sandbox-job-lifecycle-service.js";
-export { resolveSandboxNetworkAuthorization } from "./sandbox-network-authorization.js";
-export * from "./sandbox-resource-recovery.js";
-export * from "./sandbox-scope-service.js";
 export * from "./sensitive-interception-recorder.js";
 export * from "./session-deletion-coordinator.js";
 export * from "./session-trace-recorder.js";
 export * from "./submission-answer.js";
 export * from "./task-brief-judgment.js";
-export * from "./task-environment-call-evidence.js";
-export * from "./task-environment-coordinator.js";
 export * from "./thinking-levels.js";
 export * from "./thread-command-service.js";
 export * from "./thread-deletion-coordination-service.js";
@@ -120,8 +98,5 @@ export * from "./vault-contract.js";
 export * from "./vault-service.js";
 export * from "./voice-command.js";
 export * from "./voice-sight-decision.js";
-export * from "./web-capability-service.js";
 export * from "./web-push-gate.js";
 export * from "./web-request-judgment.js";
-export * from "./worker-delegation-service.js";
-export * from "./workspace-claims.js";

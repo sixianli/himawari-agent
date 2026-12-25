@@ -50,8 +50,6 @@ const RESUME_MUST_MATCH: Readonly<Record<ContinuationField, boolean>> = {
   thinkingLevel: true,
   systemInstructionRef: true,
   contextEnvelopeRef: true,
-  workerResultRefs: true,
-  capabilityHandleRefs: true,
   budget: true,
   correlationId: true,
   dataClassification: true,

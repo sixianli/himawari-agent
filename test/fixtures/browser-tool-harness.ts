@@ -319,7 +319,6 @@ export function installBrowserToolHarness(): void {
       state: repository,
       authority: () => SERVICE_AUTHORITY.lease,
       source: repository.runExecutionSource(OWNER_ID, AGENT_ID),
-      installedCapabilities: { inspect: async () => undefined },
       registry,
       clock,
       ids,

@@ -174,8 +174,6 @@ async function answers(
       modelRef: "loopback-primary",
       systemInstructionRef: "payload-system",
       contextEnvelopeRef: "payload-context",
-      workerResultRefs: [],
-      capabilityHandleRefs: [],
       budget: { maxTurns: 4 },
       correlationId: "correlation-served",
       dataClassification: "private",

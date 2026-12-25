@@ -189,8 +189,6 @@ describe.each(["worker", "direct"] as const)(
           modelRef: "controlled:model",
           systemInstructionRef: "system",
           contextEnvelopeRef: "context",
-          workerResultRefs: [],
-          capabilityHandleRefs: [],
           budget: { cost: 1000 },
           correlationId: "checkpoint-test",
           dataClassification: "private",

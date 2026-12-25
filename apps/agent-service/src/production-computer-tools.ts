@@ -33,6 +33,7 @@ import {
   type UserComputerTrialDrafts,
   type UserComputerWorkspaces,
 } from "@himawari-agent/runtime-sandbox/computers";
+import type { ComputerCommands } from "./computer-commands.js";
 import { createDataPackComputer, type DataPackComputer } from "./data-pack/pack-computer.js";
 import { COMPUTER_PLACE_FILE_SCRIPT } from "./production-computer-place-script.js";
 import {
@@ -137,6 +138,11 @@ export interface ProductionComputerTools {
     readonly deadlineAt: string;
   }): Promise<void>;
   computerPath?(hostPath: string): string | null;
+  commands?(input: {
+    readonly ownerId: string;
+    readonly candidates: readonly string[];
+    readonly deadlineAt: string;
+  }): Promise<ComputerCommands>;
   roomForMore?(
     runs: readonly { readonly ownerId: string; readonly runId: string }[],
   ): Promise<number>;
@@ -237,6 +243,10 @@ const SKILL_DIGEST_CHARACTERS = 12;
 const PLACE_OUTPUT_BYTES_PER_TOKEN = 12;
 const PLACE_OUTPUT_OVERHEAD_BYTES = 64 * 1024;
 
+const COMMANDS_OUTPUT_LIMIT_BYTES = 64 * 1024;
+const COMMANDS_PRESENT_SCRIPT =
+  'for name in "$@"; do if command -v "$name" >/dev/null 2>&1; then printf "%s\\n" "$name"; fi; done';
+
 const RESERVED_ROOTS = [COMPUTER_HOME, COMPUTER_RUNTIME, "/proc", "/sys", "/dev"];
 
 export function computerAliasPath(displayPath: string): string | null {
@@ -279,6 +289,10 @@ async function* placeChunks(source: ComputerPlaceSource): AsyncGenerator<Uint8Ar
   } finally {
     await handle.close();
   }
+}
+
+class ComputerCommandsUnreadable extends Error {
+  readonly code = "COMPUTER_COMMANDS_UNREADABLE";
 }
 
 function placeFailure(stderr: Uint8Array): ComputerPlaceError {
@@ -596,6 +610,21 @@ export function createProductionComputerTools(options: {
         resolved = root;
       }
       return computerRuntimePath(resolved, hostPath);
+    },
+    async commands({ ownerId, candidates, deadlineAt }) {
+      const executed = await options.computers.exec({
+        ownerId,
+        argv: ["sh", "-c", COMMANDS_PRESENT_SCRIPT, "himawari-commands", ...candidates],
+        allowedDomains: [],
+        deadlineAt,
+        maxOutputBytes: COMMANDS_OUTPUT_LIMIT_BYTES,
+      });
+      if (executed.exitCode !== 0 || executed.truncated) throw new ComputerCommandsUnreadable();
+      const present = new Set(new TextDecoder().decode(executed.stdout).split("\n"));
+      return {
+        available: candidates.filter((name) => present.has(name)),
+        unavailable: candidates.filter((name) => !present.has(name)),
+      };
     },
     async removePlacedFiles(input) {
       const removed = await options.computers.exec({

@@ -2,10 +2,10 @@ import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Writable } from "node:stream";
-import type { SandboxExecutionRecord } from "@himawari-agent/application";
 import { ApplicationPortError, type PortErrorCode } from "@himawari-agent/application";
 import {
   acquireStateRootLock,
+  openQualifiedDatabase,
   SqliteRunPayloadArtifactOperations,
 } from "@himawari-agent/persistence-sqlite";
 import {
@@ -17,13 +17,9 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import { runAdminCli } from "../../apps/admin-cli/src/index.ts";
 import {
-  sandboxV2Admission as admission,
-  sandboxV2Call as call,
-} from "../fixtures/sandbox-execution-v2-fixture.ts";
-import {
   AGENT_ID,
   OWNER_ID,
-  openSandboxJournal,
+  openRepository,
   RUN_ID,
   SERVICE_AUTHORITY,
   T1,
@@ -107,45 +103,28 @@ function configuration(stateRoot: string) {
   };
 }
 
-const CONTROL = `sandbox-control:${"a".repeat(64)}`;
 const DIAGNOSTICS = {
-  [`${CONTROL}:diagnostic:preparation-failure`]: {
-    command: "prepare",
-    stage: "prepare",
-    reasonCode: "SANDBOX_PREPARATION_FAILED",
-    hostStage: "sdk_initialize",
-    systemCode: "EIO",
-  },
   "runtime-tool-diagnostic:operation-cancelled": {
     stage: "accepted",
     reasonCode: "WORKER_CANCELLATION_OBSERVED",
   },
-  [`${CONTROL}:diagnostic:host-unreachable`]: {
-    command: "inspect",
-    stage: "host",
-    reasonCode: "SANDBOX_HOST_UNREACHABLE",
-    diagnostic: { name: "Error", message: "connect ENOENT control.sock" },
-  },
-  [`${CONTROL}:observation:3`]: {
-    resourceSequence: 3,
-    observation: { phase: "finished", taskProcessExited: true },
+  "runtime-tool-diagnostic:authorization-failed": {
+    stage: "authorize",
+    reasonCode: "authorization_component_error",
   },
 } as const;
 
 async function diagnosedState() {
-  const f = await openSandboxJournal();
-  cleanups.push(f.close);
-  const admitted = call(f, "admit", admission(f)).record;
-  call(f, "start", {
-    identity: admitted.plan.identity,
-    expectedSequence: 1,
-    policyDigest: admitted.facts.environment.policyDigest,
-    authority: SERVICE_AUTHORITY,
-    now: T1,
+  const resource = await openRepository();
+  await resource.repository.close();
+  const databasePath = path.join(resource.stateRoot, "product.sqlite");
+  const database = openQualifiedDatabase(databasePath);
+  cleanups.push(async () => {
+    database.close();
+    await rm(resource.stateRoot, { recursive: true, force: true });
   });
-  const record = call(f, "read", admitted.plan.identity) as SandboxExecutionRecord;
   const artifacts = new SqliteRunPayloadArtifactOperations(
-    f.database,
+    database,
     (code, message) => {
       throw new ApplicationPortError(code as PortErrorCode, message);
     },
@@ -190,23 +169,14 @@ async function diagnosedState() {
   for (const [operationKey, value] of Object.entries(DIAGNOSTICS))
     await commit(operationKey, "trace", value);
   await commit("runtime-tool-diagnostic:rotated-key", "trace", { stage: "lost" }, "v2");
-  await commit(CONTROL, "trace", { control: { token: "SECRET-CONTROL-TOKEN" } });
+  await commit("runtime-tool-output:call-1", "trace", { text: "PRIVATE-TOOL-OUTPUT" });
   await commit("model-input:turn-1", "context", { text: "PRIVATE-MODEL-INPUT" });
-  const observations = f.database
-    .prepare(
-      `SELECT sequence, json_extract(facts_json,'$.resource.supervision') AS supervision
-       FROM sandbox_execution_observations WHERE job_id=? ORDER BY sequence`,
-    )
-    .all(record.plan.identity.jobId);
-  f.database.pragma("wal_checkpoint(TRUNCATE)");
+  database.pragma("wal_checkpoint(TRUNCATE)");
 
   const root = await mkdtemp(path.join(tmpdir(), "himawari-admin-diagnose-"));
   roots.push(root);
   const layout = await initializeStateRoot(path.join(root, "state"));
-  await copyFile(
-    path.join(f.resource.stateRoot, "product.sqlite"),
-    path.join(layout.data, "product.sqlite"),
-  );
+  await copyFile(databasePath, path.join(layout.data, "product.sqlite"));
   const configurationPath = path.join(root, "configuration.json");
   await writeFile(
     configurationPath,
@@ -216,11 +186,11 @@ async function diagnosedState() {
   const secretDirectory = path.join(root, "secrets");
   await mkdir(secretDirectory, { mode: 0o700 });
   await writeFile(path.join(secretDirectory, "payload-kek.v1"), "11".repeat(32), { mode: 0o600 });
-  return { record, observations, configurationPath, secretDirectory, stateRoot: layout.root };
+  return { configurationPath, secretDirectory, stateRoot: layout.root };
 }
 
 describe("himawari diagnose run", () => {
-  it("prints one run's sandbox journal and decrypted diagnostics while the service holds the state lock", async () => {
+  it("prints one run's decrypted diagnostics while the service holds the state lock", async () => {
     const state = await diagnosedState();
     const lock = await acquireStateRootLock(state.stateRoot);
     cleanups.push(() => lock.release());
@@ -250,24 +220,6 @@ describe("himawari diagnose run", () => {
       command: "diagnose.run",
       run: { id: RUN_ID },
     });
-    expect(report.sandboxJobs).toHaveLength(1);
-    expect(report.sandboxJobs[0]).toMatchObject({
-      jobId: state.record.plan.identity.jobId,
-      toolCallId: state.record.plan.identity.toolCallId,
-      sequence: state.record.facts.resource.sequence,
-      supervision: state.record.facts.resource.supervision,
-      cleanup: state.record.facts.resource.cleanup,
-      recovery: null,
-      intents: [],
-    });
-    expect(
-      report.sandboxJobs[0].observations.map(
-        (observation: { sequence: number; supervision: string }) => ({
-          sequence: observation.sequence,
-          supervision: observation.supervision,
-        }),
-      ),
-    ).toEqual(state.observations);
     expect(report.diagnostics).toEqual(
       expect.arrayContaining(
         Object.entries(DIAGNOSTICS).map(([operationKey, content]) => ({
@@ -282,8 +234,8 @@ describe("himawari diagnose run", () => {
       createdAt: T1,
       errorCode: "PAYLOAD_KEY_UNAVAILABLE",
     });
-    expect(report.diagnostics).toHaveLength(5);
-    expect(output.value()).not.toContain("SECRET-CONTROL-TOKEN");
+    expect(report.diagnostics).toHaveLength(3);
+    expect(output.value()).not.toContain("PRIVATE-TOOL-OUTPUT");
     expect(output.value()).not.toContain("PRIVATE-MODEL-INPUT");
   });
 

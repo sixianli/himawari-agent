@@ -4,13 +4,10 @@ import {
   EXECUTION_BACKEND_PROTOCOL_V1,
   EXECUTION_ENVIRONMENT_V1,
   executionBackendCapabilitiesSchema,
-  executionDelegationListSchema,
   executionEnvelopeSchema,
   executionEnvironmentIdentitySchema,
   executionEnvironmentLocatorSchema,
   executionEnvironmentStopProofSchema,
-  SRT_TASK_ENVIRONMENT_BACKEND_REF,
-  SRT_TASK_ENVIRONMENT_GUARANTEES,
   TASK_ENVIRONMENT_GUARANTEES,
 } from "../src/index.ts";
 
@@ -157,44 +154,12 @@ describe("execution environment contract v1", () => {
       );
   });
 
-  it("[R2-P2] accepts the SRT task-environment guarantee set alongside the container set", () => {
-    expect(SRT_TASK_ENVIRONMENT_GUARANTEES).toEqual([
-      "immutable-environment-identity.v1",
-      "no-automatic-restart.v1",
-      "process-group-stop.v1",
-      "srt-egress-policy.v1",
-    ]);
-    const base = {
-      protocolVersion: EXECUTION_BACKEND_PROTOCOL_V1,
-      backendRef: SRT_TASK_ENVIRONMENT_BACKEND_REF,
-      runtimeInstanceId: "worker-instance-1",
-      guarantees: [...SRT_TASK_ENVIRONMENT_GUARANTEES],
-      checkedAt: "2026-09-25T01:00:00.000Z",
-    };
-    expect(executionBackendCapabilitiesSchema.parse(base).guarantees).toEqual(
-      SRT_TASK_ENVIRONMENT_GUARANTEES,
-    );
-    expect(
-      executionBackendCapabilitiesSchema.parse({
-        ...base,
-        guarantees: [...TASK_ENVIRONMENT_GUARANTEES, "process-group-stop.v1"],
-      }).guarantees,
-    ).toHaveLength(TASK_ENVIRONMENT_GUARANTEES.length + 1);
-    for (const guarantees of [
-      [...SRT_TASK_ENVIRONMENT_GUARANTEES, "srt-egress-policy.v1"],
-      [...SRT_TASK_ENVIRONMENT_GUARANTEES, "process-group-stop.v2"],
-    ])
-      expect(() => executionBackendCapabilitiesSchema.parse({ ...base, guarantees })).toThrow(
-        ContractValidationError,
-      );
-  });
-
   it("[R2-P2] accepts a process_group_gone stop proof only with its locator inside a valid window", () => {
     const { coverage: _coverage, ...withoutCoverage } = verifiedProof;
     const processGroupGone = {
       ...withoutCoverage,
       basis: "process_group_gone",
-      locator: { ...locator, backendRef: SRT_TASK_ENVIRONMENT_BACKEND_REF },
+      locator,
     };
     expect(executionEnvironmentStopProofSchema.parse(processGroupGone)).toEqual(processGroupGone);
     const { locator: _locator, ...withoutLocator } = processGroupGone;
@@ -209,32 +174,5 @@ describe("execution environment contract v1", () => {
       expect(() => executionEnvironmentStopProofSchema.parse(value)).toThrow(
         ContractValidationError,
       );
-  });
-
-  it("accepts only exact network targets and directory reads in a delegation list", () => {
-    const list = {
-      schemaVersion: "execution-delegation-list.v1",
-      ref: "delegation-list-1",
-      revision: 1,
-      items: [
-        { kind: "network", target: "registry.npmjs.org:443" },
-        { kind: "directory_read", hostId: "host-1", canonicalRootId: "root-docs" },
-      ],
-    };
-    expect(executionDelegationListSchema.parse(list)).toEqual(list);
-    for (const item of [
-      { kind: "directory_write", hostId: "host-1", canonicalRootId: "root-docs" },
-      { kind: "directory_read", hostId: "host-1", canonicalRootId: "root-docs", access: "write" },
-      { kind: "credential", secretRef: "secret-github" },
-      { kind: "network", target: "*:443" },
-      { kind: "network", target: "0.0.0.0:0" },
-      { kind: "network", target: "registry.npmjs.org" },
-    ])
-      expect(() => executionDelegationListSchema.parse({ ...list, items: [item] })).toThrow(
-        ContractValidationError,
-      );
-    expect(() =>
-      executionDelegationListSchema.parse({ ...list, items: [list.items[0], list.items[0]] }),
-    ).toThrow(ContractValidationError);
   });
 });

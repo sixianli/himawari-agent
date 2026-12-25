@@ -11,8 +11,6 @@ const request = {
   modelRef: "model-controlled",
   systemInstructionRef: "system-ref",
   contextEnvelopeRef: "context-ref",
-  workerResultRefs: [],
-  capabilityHandleRefs: [],
   budget: { cost: 1000 },
   correlationId: "correlation-continuation",
   executionDeadlineAt: "2026-09-07T12:00:00.000Z",
@@ -132,7 +130,6 @@ it("requires explicit queue proof for a changed authority and preserves every se
   });
   for (const mutation of [
     { budget: { cost: 2000 } },
-    { capabilityHandleRefs: ["another-handle"] },
     { contextEnvelopeRef: "another-context" },
     { modelRef: "another-model" },
   ]) {

@@ -1,10 +1,7 @@
-import type Database from "better-sqlite3";
 import type {
   ApprovalRequest,
   AuthorizationReservation,
-  CapabilityExecutionHandle,
   ConsumeGrantInput,
-  GovernedCapabilityExecutionHandle,
   GovernedGrantRecord,
   ReserveAuthorizationInput,
 } from "@himawari-agent/application";
@@ -14,6 +11,7 @@ import {
   canonicalAuthorizationSnapshot,
   governedGrantAuthorityCovers,
 } from "@himawari-agent/application/action-intent-snapshot";
+import type Database from "better-sqlite3";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
 
 const DEFERRED_APPROVAL_CAPABILITY_REF = "device.action";
@@ -63,16 +61,15 @@ export class SqliteAuthorizationReservations {
 
   private save(record: AuthorizationReservation): AuthorizationReservation {
     this.db
-      .prepare(`INSERT INTO authorization_reservations (id, grant_id, status, cost_micros, expires_at, handle_ref, record_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,
-      handle_ref=excluded.handle_ref, record_json=excluded.record_json`)
+      .prepare(`INSERT INTO authorization_reservations (id, grant_id, status, cost_micros, expires_at, record_json)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,
+      record_json=excluded.record_json`)
       .run(
         record.id,
         record.grantId,
         record.status,
         record.intent.estimatedCostMicros,
         record.expiresAt,
-        record.handleRef,
         JSON.stringify(record),
       );
     return record;
@@ -145,7 +142,6 @@ export class SqliteAuthorizationReservations {
           createdAt: input.now,
           expiresAt:
             grant.expiresAt < input.intent.expiresAt ? grant.expiresAt : input.intent.expiresAt,
-          handleRef: null,
           invocationRef: null,
           resolvedAt: null,
           reasonCode: null,
@@ -188,31 +184,6 @@ export class SqliteAuthorizationReservations {
         if (record.status === "released") return record;
         if (record.status === "committed")
           this.fail("PORT_CONFLICT", "Possibly dispatched quota cannot be refunded");
-        if (record.handleRef) {
-          const row = this.db
-            .prepare("SELECT record_json AS json FROM capability_handles WHERE id = ?")
-            .get(record.handleRef) as { json: string } | undefined;
-          const handle: GovernedCapabilityExecutionHandle | undefined = row
-            ? JSON.parse(row.json)
-            : undefined;
-          if (
-            handle?.uses ||
-            this.db
-              .prepare("SELECT 1 FROM capability_invocation_receipts WHERE handle_ref = ?")
-              .get(record.handleRef)
-          )
-            this.fail("PORT_CONFLICT", "Execution authority has already been committed");
-          if (handle)
-            this.db
-              .prepare(
-                "UPDATE capability_handles SET status='revoked', revoked_at=?, record_json=? WHERE id=?",
-              )
-              .run(
-                input.now,
-                JSON.stringify({ ...handle, revision: handle.revision + 1, revokedAt: input.now }),
-                handle.ref,
-              );
-        }
         return this.save({
           ...record,
           status: "released",
@@ -223,81 +194,6 @@ export class SqliteAuthorizationReservations {
       .immediate();
   }
 
-  bind(id: string, source: CapabilityExecutionHandle): CapabilityExecutionHandle | undefined {
-    const handle = source as GovernedCapabilityExecutionHandle;
-    if (handle.handleVersion !== "capability-handle.v2")
-      this.fail("PORT_NOT_AUTHORITATIVE", "Reservation requires a governed Handle");
-    const record = this.get(id);
-    if (!record || record.status !== "reserved")
-      this.fail("PORT_NOT_AUTHORITATIVE", "Reservation cannot issue a Handle");
-    this.live(record, handle.issuedAt);
-    if (
-      handle.authorization.type !== "grant" ||
-      handle.authorization.ref !== record.grantId ||
-      handle.ownerId !== record.intent.ownerId ||
-      handle.agentId !== record.intent.agentId ||
-      handle.runId !== record.intent.runId ||
-      handle.capabilityRef !== record.intent.capabilityRef ||
-      handle.capabilityVersion !== record.intent.capabilityVersion ||
-      handle.operations.length !== 1 ||
-      handle.operations[0] !== record.intent.operation ||
-      handle.maxUses !== 1 ||
-      handle.expiresAt > record.expiresAt ||
-      handle.maxTotalCostMicros > record.intent.estimatedCostMicros
-    )
-      this.fail("PORT_NOT_AUTHORITATIVE", "Handle exceeds its authorization reservation");
-    if (record.handleRef) {
-      const row = this.db
-        .prepare("SELECT record_json AS json FROM capability_handles WHERE id=?")
-        .get(record.handleRef) as { json: string };
-      const existing: CapabilityExecutionHandle = JSON.parse(row.json);
-      const comparable = (value: CapabilityExecutionHandle) => ({
-        ...value,
-        ref: "",
-        issuedAt: "",
-      });
-      if (
-        canonicalAuthorizationSnapshot(comparable(existing)) !==
-        canonicalAuthorizationSnapshot(comparable(handle))
-      )
-        this.fail("PORT_CONFLICT", "Reservation is already bound to different Handle inputs");
-      return existing;
-    }
-    return undefined;
-  }
-
-  bound(id: string, handleRef: string): void {
-    const record = this.get(id);
-    if (!record) this.fail("PORT_NOT_FOUND", "Reservation disappeared");
-    this.save({ ...record, handleRef });
-  }
-
-  releaseUnusedHandle(handleRef: string, now: string): void {
-    const row = this.db
-      .prepare("SELECT id FROM authorization_reservations WHERE handle_ref=? AND status='reserved'")
-      .get(handleRef) as { id: string } | undefined;
-    if (row)
-      this.release({ reservationId: row.id, now, reasonCode: "handle_withdrawn_before_dispatch" });
-  }
-
-  releaseRun(ownerId: string, agentId: string, runId: string, now: string): void {
-    const rows = this.db
-      .prepare(`SELECT id FROM authorization_reservations WHERE status='reserved'
-      AND json_extract(record_json, '$.intent.ownerId')=? AND json_extract(record_json, '$.intent.agentId')=?
-      AND json_extract(record_json, '$.intent.runId')=?`)
-      .all(ownerId, agentId, runId) as { id: string }[];
-    for (const row of rows)
-      this.release({ reservationId: row.id, now, reasonCode: "run_ended_before_dispatch" });
-  }
-
-  commit(handleRef: string, invocationRef: string, now: string): void {
-    const row = this.db
-      .prepare("SELECT id FROM authorization_reservations WHERE handle_ref=?")
-      .get(handleRef) as { id: string } | undefined;
-    if (!row) return;
-    this.settle(row.id, invocationRef, now, "invocation_admitted");
-  }
-
   commitDispatch(input: {
     reservationId: string;
     dispatchRef: string;
@@ -305,9 +201,6 @@ export class SqliteAuthorizationReservations {
   }): AuthorizationReservation {
     return this.db
       .transaction(() => {
-        const record = this.get(input.reservationId);
-        if (record?.handleRef)
-          this.fail("PORT_CONFLICT", "Handle-bound reservations commit through their invocation");
         return this.settle(input.reservationId, input.dispatchRef, input.now, "dispatched");
       })
       .immediate();

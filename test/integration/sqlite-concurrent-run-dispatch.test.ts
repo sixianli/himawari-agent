@@ -144,14 +144,12 @@ describe.each(["worker", "direct"] as const)(
         checkpoint: {
           phase: "completed",
           contextRef: null,
-          workerResults: {},
           runtimeEventCount: 0,
           lastTraceEventId: null,
           terminalStatus: "completed",
           output: null,
           diagnosticCode: null,
         },
-        workerResultRefs: [],
         resumed: false,
       } as unknown as CoordinatedRunResult;
     }
@@ -197,7 +195,6 @@ describe.each(["worker", "direct"] as const)(
             executionLease: claimFromRunExecutionLease(executionLease),
             context: {},
             runtime: {},
-            workers: [],
             delegableCapabilityHandleRefs: [],
             delegableContextRefs: [],
             commands: {},
@@ -275,7 +272,6 @@ describe.each(["worker", "direct"] as const)(
             executionLease: claimFromRunExecutionLease(executionLease),
             context: {},
             runtime: {},
-            workers: [],
             delegableCapabilityHandleRefs: [],
             delegableContextRefs: [],
             commands: {},

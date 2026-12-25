@@ -292,7 +292,6 @@ export interface AuthorizationReservation {
   readonly status: "reserved" | "committed" | "released";
   readonly createdAt: string;
   readonly expiresAt: string;
-  readonly handleRef: string | null;
   readonly invocationRef: string | null;
   readonly resolvedAt: string | null;
   readonly reasonCode: string | null;

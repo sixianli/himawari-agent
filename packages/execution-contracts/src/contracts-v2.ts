@@ -516,10 +516,6 @@ const schemasByType = {
 } as const satisfies Record<ExecutionV2MessageType, Schema<unknown>>;
 
 type SchemaByType = typeof schemasByType;
-
-export type SecretReferenceV2 = InferSchema<typeof secretReferenceSchema>;
-export type DelegatedCapabilityHandleV2 = InferSchema<typeof delegatedCapabilityHandleSchema>;
-export type ResourceCeiling = InferSchema<typeof resourceCeilingSchema>;
 export type ExecutionV2Message = InferSchema<SchemaByType[keyof SchemaByType]>;
 export type ExecutionV2Request = Extract<ExecutionV2Message, { kind: "request" }>;
 export type ExecutionV2Response = Extract<ExecutionV2Message, { kind: "response" }>;
