@@ -6,13 +6,13 @@ approved_version: "e6b3e1603540"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrAgY9QQ1vBTh8jCSnGub4Jc"
 approved_at: "2026-12-23T15:07:02Z"
 approved_choice: "同意，只修根因"
-implementation: not_started
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0303-what-the-model-is-sent.md"
 date: "2026-12-18"
 covers: "packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/configured-model-binding.ts, packages/runtime-pi/src/request-parts.ts, packages/prompt-catalog/src/tools.ts, apps/agent-service/src/production-magpie-models.ts, apps/agent-service/src/developer-screens/run.ts, scripts/operations/production-ops.sh"
 verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
+implementation: implemented
 ---
 
 # ADR 0360：主对话只常驻常用的几个工具，其余等要用时再在对话末尾补上
@@ -25,6 +25,7 @@ verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
 - [前提](#premises)
 - [生产上的事实](#facts)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [预计效果](#expected)
 - [上线顺序](#delivery-order)
 - [放弃的做法](#options)
@@ -81,6 +82,20 @@ verified_at: "f1a8d991d1feae32adf5477ecffe0a2297420f92"
 5. **开发者页照实显示。** 工具定义一行分成“常驻 N 个”和“可按需加载 M 个（不占上下文）”；本轮或以前各轮加载进来的定义算在它所在的那一部分（以前的对话、这一轮里前几步），点开能看到是哪几个。各部分大小改用每部分自己的估算比例换算到回执，不再整体等比放大（工具定义是英文 JSON，和中文的估算误差不同）。
 6. **压缩线不改，仍是 15 万。** 15 万是 Anthropic 阈值压缩的默认值，离 100 万的窗口很远，不是“快撑爆”；它是为了让上下文保持小、回答质量不掉。工具定义省下来的约 3.6 万 token 留给对话，同样的聊天要更晚才压缩。
 7. **加门槛。** `check:prompt-prefix`（`packages/runtime-pi/test/prompt-prefix.compat.test.ts`）加用例：一代里中途加载工具、出现授权句柄工具时，每次请求仍以前一次请求开头；反向用例是把加载写进开头列表，检查必须失败。开发者页那一行加接口测试：常驻数、按需数和加载进来的工具要和请求里实际发出的一致。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/runtime-pi/test/tool-residency.unit.test.ts`「keeps the tools used in most turns and loads the rarely used ones on demand where tools can be appended」；`apps/agent-service/test/cache-hit-monitor.unit.test.ts`「[ADR-0360] the monitored store still offers every method of the store it wraps, so tool usage for choosing resident tools is not lost」；2026-12-23 生产读回：主对话每次请求带 10 个工具，改之前是 56 个 | |
+| 2 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] on an interface that takes tool changes mid-conversation, tools that come and go are appended at the end and every request starts with the one before it」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] a rarely used tool is left out of the opening list, found with tool_search and appended at the end, and every request starts with the one before it」 | |
+| 3 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] on an interface that cannot take tool changes mid-conversation, a found tool joins the tool list from the next call and stays there」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] a model that refuses tool changes mid-conversation gets the tool merged into its list on the same request, and is not asked again」；`packages/runtime-pi/test/tool-residency.unit.test.ts`「keeps more tools resident where loading one rewrites the whole context」 | |
+| 4 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] a rarely used tool is left out of the opening list, found with tool_search and appended at the end, and every request starts with the one before it」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[I-261223-cpcw] a tool this conversation called before the last compaction starts the new stretch in the opening list and runs on the first call」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[I-261223-cpcw] tools called at once before they were loaded are all told they did not run, and none of them counts as failed」；`packages/persistence-sqlite/test/tool-usage-stats.unit.test.ts`「[I-261223-cpcw] REVERSE: a tool not called again for a whole stretch is let go, and other conversations' tools are never kept」；`npm run check:prompt-catalog` | |
+| 5 | 已做 | `apps/agent-service/test/developer-run-screens.unit.test.ts`「[ADR-0360] shows how many tools stay in the list, how many can be loaded and which ones, for a model that takes tools appended at the end」；`apps/agent-service/test/developer-run-screens.unit.test.ts`「[ADR-0360] for a model whose tool list has to be rewritten, the tools this generation loaded are counted apart and leave the loadable list」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testToolDefinitionsShowWhichStayAndWhichCanBeLoaded」 | |
+| 6 | 已做 | 这条后来改了：线由 [ADR 0387](0387-the-main-thread-compacts-while-you-are-away-and-not-while-you-wait.md) 放宽到 30 万，`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[COMPACT-4] caps the compaction trigger at 300K for a large window and leaves a small window on Pi's default」 | |
+| 7 | 已做 | `packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] REVERSE: the check fails when a tool loaded mid-conversation is written into the opening tool list」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「[ADR-0360] what is recorded about each call's tools is what the request really carried: opening list, tools left out, tools appended later」 | |
 
 <a id="expected"></a>
 

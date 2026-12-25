@@ -26,6 +26,7 @@ implementation: in_progress
 - [前提](#premises)
 - [根因](#root-cause)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -90,6 +91,25 @@ implementation: in_progress
 10. **删：没人读的旧东西。** 重要发件人、旧版勿扰时段、公共机构域名和钱相关词这几条邮件规则，以及对话里还能改它们的入口。
 11. **数据。** 上线时删掉生产上那 2 行旧设置，和已经作废的那 1 条安静时段规则及其历史。删之前先有一份机外备份。
 12. **先后。** 同意后直接编码，不再等别的决定。第 5 条里“先问我”的部分用 ADR 0370 的设置，和它一起上；在那之前，Himawari 如实说现在还改不了、在哪里改，不假装记下。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/application/test/policy-fact-registry.unit.test.ts`「[ADR-0257] preauthorizes a reversible change to the owner's own data and nothing riskier」 | |
+| 2 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
+| 3 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
+| 4 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
+| 5 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
+| 6 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
+| 7 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
+| 8 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
+| 9 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
+| 10 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
+| 11 | 没做 | [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552) 已写好，还没合进 main | 2027-01-05 |
+| 12 | 没做 | 编码在 [PR 1552](https://github.com/sixianli/himawari-agent/pull/1552)；第 5 条的“先问我”和 [ADR 0370](0370-what-waits-for-the-owner-has-one-page-and-asking-first-is-chosen-per-ability.md) 的设置一起上，还没有 PR | 2027-01-05 |
 
 <a id="options"></a>
 

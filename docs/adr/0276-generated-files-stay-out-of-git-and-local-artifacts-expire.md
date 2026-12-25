@@ -20,6 +20,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - [前提和来源](#premises)
 - [对标](#benchmarks)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [比较过的方案](#options)
 - [要 Andy 定的事](#owner-decisions)
 - [后果](#consequences)
@@ -81,26 +82,22 @@ Mac 克隆里的本机产物：
 
 ## 决定
 
-<a id="decision-repo"></a>
+### 一、仓库本身：截图不进 main
 
-### 一、仓库本身：截图不再进 main
+1. **截图输出不跟踪。** `clients/apple/ui-review/latest/` 和 `mac-latest/` 不进 git；快照基准 `clients/apple/Tests/Snapshots/` 照旧跟踪，`ui-review.sh --check` 要拿它逐像素比较。截图脚本的输出和编译缓存放在仓库外的 `~/Library/Caches/himawari/`（可用环境变量改）。
+2. **交截图走一次性引用。** `scripts/ui-review-artifacts.mjs` 把一批截图做成一个不接任何分支的单独提交，推到 `refs/review-artifacts/pr-<编号>/<批次>`，附 `manifest.json`（每个文件的路径、大小、SHA-256）。这类引用不在 `refs/heads/` 下，普通克隆、`git fetch` 和 CI 签出默认都不会下载它，合并 PR 时也不会带进 main。取图时按精确名字取下来、核对清单，只拷 `png` 和 `mp4`。验收结束后删掉这个引用；云端线程推不了 `refs/heads/` 以外的引用（2026-11-15 实测推送被断开），要在 Mac 上删。
+3. **阻断检查 `npm run check:repo-hygiene`**（在 `npm run check` 里，CI 和推送前钩子都会跑）：
+   - 新增或改动的单个文件超过上限就失败，一次改动新增的总量超过上限也失败；默认单文件 500KB、总量 5MB，写在配置文件里可改。确实需要的大文件在同一配置里按精确路径登记理由，不接受整目录通配。
+   - 比较基准是当前签出的 `HEAD` 和 `origin/main` 的共同祖先（可用环境变量 `HIMAWARI_REPO_HYGIENE_BASE` 换）；拿不到基准就失败，不跳过。合并队列的候选按里面的每个 PR 分别算。
+   - 截图输出目录、编译缓存目录、`*.mp4`、`*.mov` 被跟踪就失败；`.claude/worktrees/`、`.agents/local/`、`.cb-delegate/` 没有被忽略也失败。
 
-1. 取消跟踪 `clients/apple/ui-review/latest/` 和 `mac-latest/`（`git rm --cached`，Mac 上的文件不动）。快照基准 `clients/apple/Tests/Snapshots/` 照旧跟踪：`ui-review.sh --check` 要拿它逐像素比较。
-2. Mac 线程交截图改走一次性引用：新脚本把一批截图做成一个不接任何分支的单独提交，推到 `refs/review-artifacts/pr-<编号>/<批次>`，附 `manifest.json`（每个文件的路径、大小、SHA-256，按路径排序）。这类引用不在 `refs/heads/` 下，普通克隆、`git fetch` 和 CI 签出默认都不会下载它；它也不在任何分支的历史里，所以合并 PR 时不会带进 main。云端线程用对应的取图脚本按精确名字取下来、核对清单（引用名格式、文件路径不能越出目录、大小和 SHA-256），只拷 `png` 和 `mp4` 进项目文件夹给设计验收线程看。验收结束后由 Mac 线程删掉这个引用（云端线程经代理推不了 `refs/heads/` 以外的引用，2026-11-15 实测推送被断开）；Mac 本地那次提交的对象由 git 自带的定期 `git gc` 按默认期限回收，不做 `--prune=now`。
-3. 先建好新通道并试点一批，再取消跟踪 `latest/`、`mac-latest/`（第 1 项），免得切换期间丢图；`clients/apple/README.md` 同步改成新做法。
-4. 截图脚本的输出和编译缓存移出仓库目录：默认放在 `~/Library/Caches/himawari/`（可用环境变量改）。`--check` 的临时截图目录成功时在退出时删除，失败时保留并打印路径，留作诊断。`--approve` 先写到临时目录，全部场景齐了再整体替换快照，不再先删后拷。
-5. 新增阻断检查 `npm run check:repo-hygiene`（进 `npm run check` 的步骤列表，CI 的 static 作业和推送前钩子都会跑）：
-   - 新增或改动的单个文件超过上限就失败，一次改动新增的总量超过上限也失败；默认单文件 500KB、总量 5MB，写在配置文件里可改。确实需要的大文件（例如快照基准、已有的证据包）在同一配置里按精确路径登记理由，不接受整目录通配。
-   - 比较基准：推送前钩子和 CI 都检查当前签出的 `HEAD`，基准是它和 `origin/main` 的共同祖先（可用环境变量 `HIMAWARI_REPO_HYGIENE_BASE` 换成别的基准），算 `base...HEAD`；拿不到基准就失败，不跳过。推送没签出的分支时钩子查不到那个分支，由 CI 拦。
-   - 截图输出目录、编译缓存目录、`*.mp4`、`*.mov` 被跟踪就失败（用 `git ls-files` 列出被跟踪的文件，已被强制加入的也查得到）。
-   - `.claude/worktrees/`、`.agents/local/`、`.cb-delegate/` 没有被忽略就失败；同时把它们加进根 `.gitignore`。
-6. 不改写历史。已经在历史里的 153M 留着，见[要 Andy 定的事](#owner-decisions)第 3 项。
+不改写历史。已经在历史里的 153M 留着，见[要 Andy 定的事](#owner-decisions)第 3 项。
 
 <a id="decision-local"></a>
 
 ### 二、开发机上的产物：按期限自动回收
 
-所有期限和保留个数写在 `scripts/disk-hygiene/retention.json`，脚本启动时读并校验（缺失、版本不对、值不在合理范围就停下，不猜默认值），不写死；由 `install-schedule.sh` 装的每天 04:10 定时任务触发（`deploy.sh` 照旧只跑 `prune-rebuildable.py`）。整轮开始前沿用现有的“有构建或测试在跑就跳过”，进程名单加上 `xcodebuild`、`simctl`（iOS 模拟器命令）、`swiftc`、`swift-frontend`。`install-schedule.sh` 改成把新脚本和配置一起复制过去，并在日志里打印脚本和配置的摘要，免得定时任务一直跑旧副本。
+4. **由脚本按期限回收。** `scripts/disk-hygiene/prune-local.py` 清 Xcode 编译缓存、已合并的 git 工作副本和旧上线包里的大文件，由 `install-schedule.sh` 装的每天定时任务触发。所有期限和保留个数写在 `scripts/disk-hygiene/retention.json`，脚本启动时读并校验（缺失、版本不对、值不在合理范围就停下，不猜默认值）。有构建或测试在跑就跳过整轮。默认只预演，带 `--apply` 才真删。
 
 | 产物 | 回收规则 | 默认值 |
 | --- | --- | --- |
@@ -110,7 +107,18 @@ Mac 克隆里的本机产物：
 | `.ci-output/handoff`、`tool-execution-audit` 等证据目录 | 只报告大小、日期、有没有被文档引用，不自动删；删不删由 Andy 定（见下一节第 2 项）。`handoff/scripts` 永远不动 | — |
 | `.ci-output/tools` 工具缓存 | 不动：每次检查都要用 | — |
 
-每次运行把删了什么、释放多少、留下了哪些大的、为什么留，写成一行 `PRUNE_LOCAL_RESULT` 进日志。配置里的路径在启动时校验：`legacyXcodeDirs` 只能是仓库内的相对路径（不许绝对路径和 `..`），`appleCache` 必须是绝对路径、不能是根目录或主目录本身。删除前对每个路径再确认一次：不是符号链接、解析后仍在允许的根目录下；`--repo` 指向的目录本身（或包含它的工作副本）永远不当作可删的工作副本。第一次装好后先只预演（不带 `--apply`），把会删的清单给 Andy 看，他在 Mac 线程点头后才开始真删。`.agents/instructions/disk-space-hygiene.md` 和 `clients/apple/README.md` 跟着改成新规则。
+每次运行把删了什么、释放多少、留下了哪些大的、为什么留，写成一行 `PRUNE_LOCAL_RESULT` 进日志。配置里的路径在启动时校验：`legacyXcodeDirs` 只能是仓库内的相对路径（不许绝对路径和 `..`），`appleCache` 必须是绝对路径、不能是根目录或主目录本身。删除前对每个路径再确认一次：不是符号链接、解析后仍在允许的根目录下；`--repo` 指向的目录本身（或包含它的工作副本）永远不当作可删的工作副本。第一次装好后先只预演，把会删的清单给 Andy 看，他在 Mac 线程点头后才开始真删。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/tooling/repo-hygiene.test.mjs`「fails force-added screenshots and recordings even though .gitignore lists them」；`npm run check:repo-hygiene` | |
+| 2 | 已做 | `test/tooling/ui-review-artifacts.test.mjs`「hands a batch from the Mac clone to a cloud clone without putting it on any branch」；`test/tooling/ui-review-artifacts.test.mjs`「refuses a batch whose file no longer matches its manifest」 | |
+| 3 | 已做 | `test/tooling/repo-hygiene.test.mjs`「fails a new file over the size limit and passes once it is removed」；`test/tooling/repo-hygiene.test.mjs`「fails when many small files add up past the change limit」；`test/tooling/repo-hygiene.test.mjs`「fails when the base cannot be found instead of skipping the check」；`test/tooling/repo-hygiene.test.mjs`「rejects a config with a wildcard path, a missing reason or a zero limit」；`test/tooling/repo-hygiene.test.mjs`「judges a merge-queue candidate per PR: two PRs each under the change limit pass together (candidates 49986181650, 50012454356, 50018655296)」 | |
+| 4 | 已做 | `scripts/disk-hygiene/test_prune_local.py`「test_old_xcode_caches_go_and_recent_or_locked_ones_stay」；`scripts/disk-hygiene/test_prune_local.py`「test_only_merged_clean_idle_worktrees_are_removed」；`scripts/disk-hygiene/test_prune_local.py`「test_a_running_xcode_build_skips_the_whole_round」；`scripts/disk-hygiene/test_prune_local.py`「test_bad_config_stops_before_touching_anything」；`npm run check:disk-hygiene` | |
 
 <a id="options"></a>
 

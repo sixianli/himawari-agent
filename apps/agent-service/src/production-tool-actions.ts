@@ -35,7 +35,11 @@ import {
 import { OFFER_OPTIONS_CAPABILITY_REF } from "./production-message-options.js";
 import { MISSED_RECORD_CAPABILITY_REF } from "./production-missed-records.js";
 import { ONLINE_CAPABILITY_REF } from "./production-online-work.js";
-import { OWED_RECORD_CAPABILITY_REF, OWED_UPDATE_CAPABILITY_REF } from "./production-owed.js";
+import {
+  OWED_RECORD_CAPABILITY_REF,
+  OWED_REVIEW_DONE_CAPABILITY_REF,
+  OWED_UPDATE_CAPABILITY_REF,
+} from "./production-owed.js";
 import {
   RULE_LIST_CAPABILITY_REF,
   RULE_SET_CAPABILITY_REF,
@@ -579,6 +583,21 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       },
       "note",
     ),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "owed_review_done",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: OWED_REVIEW_DONE_CAPABILITY_REF,
+    operation: "settle_review",
+    targetType: "owner-owed",
+    standingRuleChange: false,
+    detail: detail({
+      zh: "看完有没有漏记的欠着的事",
+      en: "Finish checking for things it forgot to note",
+      ja: "記録漏れの確認を終える",
+    }),
   },
   {
     ...OWNER_WRITE_DEFAULTS,
@@ -1220,20 +1239,34 @@ export function browserHandOverRow(row: ToolActionRow): ToolActionRow {
   };
 }
 
-export function ownerBrowserStepRow(row: ToolActionRow): ToolActionRow {
-  return { ...row, outsideEffect: "judged", asksWithCard: true };
-}
-
-export function publicBrowserRow(row: ToolActionRow): ToolActionRow {
+function browserPageRow(row: ToolActionRow, signedIn: boolean): ToolActionRow {
   return {
-    ...ownerBrowserStepRow(row),
+    ...row,
     reversible: true,
     sideEffect: "none",
-    undo: "not_listed",
+    undo: signedIn ? "assisted" : "not_listed",
+    detail: signedIn
+      ? detail({
+          zh: "在你登录着的网站上操作",
+          en: "Act on a site where you are signed in",
+          ja: "ログイン中のサイトで操作する",
+        })
+      : detail({
+          zh: "在网页上操作",
+          en: "Act on a web page",
+          ja: "ウェブページで操作する",
+        }),
+  };
+}
+
+export function browserSignInRow(row: ToolActionRow, onMac: boolean): ToolActionRow {
+  return {
+    ...browserPageRow(row, false),
+    usesSignIn: onMac ? "mac_chrome" : "cloud_browser",
     detail: detail({
-      zh: "在公开浏览器里操作网页",
-      en: "Act on a page in the public browser",
-      ja: "公開ブラウザでページを操作する",
+      zh: "用你登录着的网站",
+      en: "Use a site where you are signed in",
+      ja: "ログイン中のサイトを使う",
     }),
   };
 }
@@ -1271,19 +1304,18 @@ export function onlineSubmitRow(row: ToolActionRow): ToolActionRow {
 
 export function browserStepRow(
   row: ToolActionRow,
-  step: { readonly isPublic: boolean; readonly givesFile: boolean } | undefined,
+  step: { readonly signedIn: boolean; readonly givesFile: boolean },
 ): ToolActionRow {
-  if (!step) return row;
-  const stepRow = step.isPublic ? publicBrowserRow(row) : ownerBrowserStepRow(row);
-  if (!step.givesFile) return stepRow;
-  const { asksWithCard: _, ...withoutCard } = stepRow;
-  return { ...withoutCard, outsideEffect: "certain" };
+  const page = browserPageRow(row, step.signedIn);
+  return step.givesFile
+    ? { ...page, outsideEffect: "certain" }
+    : { ...page, outsideEffect: "judged", asksWithCard: true };
 }
 
-export function browserCardRow(row: ToolActionRow, isPublic: boolean): ToolActionRow {
+export function browserCardRow(row: ToolActionRow, signedIn: boolean): ToolActionRow {
   return {
     ...row,
-    ...(isPublic ? { reversible: true, sideEffect: "none" as const } : {}),
+    ...(signedIn ? {} : { reversible: true, sideEffect: "none" as const }),
     detail: detail({
       zh: "在网页上填写并提交",
       en: "Fill in and submit a page",
