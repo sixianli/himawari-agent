@@ -503,7 +503,8 @@ extension DoneActionsStore {
         let browser = DoneAction.Detail(zh: "用浏览器", en: "Use the browser", ja: "ブラウザを使う")
         func paid(_ id: String, _ title: String, _ preview: String, _ state: DoneAction.State, days: Double) -> DoneAction {
             let at = now.addingTimeInterval(-days * 86_400)
-            return DoneAction(entryId: id, threadId: "thread-main", threadTitle: "买咖啡豆", tool: "browser", detail: browser, title: title, preview: preview, state: state, undo: .none, basis: .approved, createdAt: at, settledAt: at)
+            let words = title + "\n" + preview
+            return DoneAction(entryId: id, threadId: "thread-main", threadTitle: "买咖啡豆", tool: "browser", detail: browser, title: title, preview: preview, state: state, undo: .none, basis: .approved, createdAt: at, settledAt: at, thing: DoneAction.Thing(text: DoneAction.Detail(zh: words, en: words, ja: words)))
         }
         return [
             paid("payment-unknown", "付给 豆の店 ¥3,480", "mame.example", .unknown, days: 0.1),

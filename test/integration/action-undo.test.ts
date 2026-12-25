@@ -690,12 +690,37 @@ it("[ADR-0398] the payments list holds what was paid and what may have been paid
       };
       expect(() => gatewayV2MessageSchema.parse(query)).not.toThrow();
       const { payload: found } = (await s.control.query(query as never)) as unknown as {
-        payload: { entries: { title: string | null }[] };
+        payload: {
+          entries: {
+            title: string | null;
+            state: string;
+            thing: { text: { zh: string } } | null;
+          }[];
+        };
       };
-      return found.entries.map(({ title }) => title);
+      return found.entries;
     };
-    expect(await read({ only: "payments" })).toEqual(["付给 豆の店 silent", "付给 豆の店 first"]);
-    expect(await read({})).toContain(entry.title);
+    const titles = async (payload: { readonly only?: "payments" }) =>
+      (await read(payload)).map(({ title }) => title);
+    expect(await titles({ only: "payments" })).toEqual(["付给 豆の店 silent", "付给 豆の店 first"]);
+    expect(await titles({})).toContain(entry.title);
+    await s.ledger.confirm({
+      ...scope,
+      runId: entry.runId,
+      toolCallId: "call:silent",
+      step: "browser:payment:silent",
+      state: "done",
+      title: "付好了：豆の店 ¥3,480",
+      preview: "订单号：M-20261201\n取消：发货前能取消",
+      at: s.clock.now(),
+    });
+    const [confirmed] = await read({ only: "payments" });
+    expect(confirmed?.state).toBe("done");
+    expect(confirmed?.thing?.text.zh.split("\n")).toEqual([
+      "付好了：豆の店 ¥3,480",
+      "订单号：M-20261201",
+      "取消：发货前能取消",
+    ]);
   } finally {
     await s.close();
   }
