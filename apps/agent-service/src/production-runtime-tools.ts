@@ -74,7 +74,8 @@ import {
   TOOL_RESULT_REMINDER_REJECTED,
   TOOL_RESULT_REMINDER_UNAVAILABLE,
   TOOL_RESULT_REVIEW_REJECTED,
-  TOOL_RESULT_RULE_REJECTED,
+  TOOL_RESULT_RULE_ASK_OWNER,
+  TOOL_RESULT_RULE_QUOTE_WHOLE,
   TOOL_RESULT_SETTINGS_REJECTED,
   TOOL_RESULT_SKILL_INVALID,
   TOOL_RESULT_SKILL_WRITE_INVALID,
@@ -193,11 +194,6 @@ import {
   type ProductionOnlineWork,
 } from "./production-online-work.js";
 import { OwedInputError, owedToolDescriptors, type ProductionOwed } from "./production-owed.js";
-import {
-  OwnerRuleError,
-  ownerRuleToolDescriptors,
-  type ProductionOwnerRuleTools,
-} from "./production-owner-rules.js";
 import type { ProductionOwnerSteering } from "./production-owner-steering.js";
 import {
   PERCEPTION_READ_CAPABILITY_REF,
@@ -325,7 +321,6 @@ const BUILTIN_PREFLIGHT: Readonly<
     reasonCode: "ONLINE_COMPUTER_OWNER_SCOPE",
   },
   "owner-plan": { prefix: "thread-task", reasonCode: "THREAD_TASK_OWNER_SCOPE" },
-  "owner-rule": { prefix: "owner-rule", reasonCode: "OWNER_RULE_OWNER_SCOPE" },
   "owner-perception": { prefix: "perception", reasonCode: "PERCEPTION_OWNER_SCOPE" },
   "owner-vault": { prefix: "vault", reasonCode: "VAULT_OWNER_SCOPE" },
   "himawari-skill": { prefix: "skill", reasonCode: "SKILL_READ" },
@@ -761,7 +756,6 @@ export interface ProductionRuntimeToolsOptions {
     ProductionMessageOptions,
     "offer" | "offerLaunch" | "recordProposalOutcome"
   >;
-  readonly ownerRules?: Pick<ProductionOwnerRuleTools, "run">;
   readonly perception?: Pick<ProductionPerceptionTools, "run">;
   readonly vault?: Pick<ProductionVaultTools, "run">;
   readonly apps?: Pick<ProductionAppTools, "run" | "onlyReads">;
@@ -1017,7 +1011,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     }
     if (this.#options.threadTasks && (kind === "main" || kind === "subthread"))
       descriptors.push(...threadTaskDescriptors());
-    if (this.#options.ownerRules) descriptors.push(...ownerRuleToolDescriptors());
     if (this.#options.perception) descriptors.push(...perceptionToolDescriptors());
     if (this.#options.vault) descriptors.push(...vaultToolDescriptors());
     if (this.#options.apps) descriptors.push(...appToolDescriptors());
@@ -1187,8 +1180,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
         invocation.capabilityRef === RECORD_PROPOSAL_OUTCOME_CAPABILITY_REF
           ? this.#recordProposalOutcome(invocation, gate)
           : this.#offerOptions(invocation, gate);
-    if (row.targetType === "owner-rule" && this.#options.ownerRules)
-      return (invocation, gate) => this.#ownerRule(invocation, gate);
     if (row.targetType === "owner-perception" && this.#options.perception)
       return (invocation, gate) => this.#perception(invocation, gate);
     if (row.targetType === "owner-vault" && this.#options.vault)
@@ -1574,27 +1565,6 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
           : { errorCode: "SETTINGS_REJECTED", note: TOOL_RESULT_SETTINGS_REJECTED.text },
     );
   }
-  async #ownerRule(
-    invocation: RuntimeToolInvocation,
-    gate: OwnerScopeGate,
-  ): Promise<RuntimeToolExecutionResult> {
-    const rules = this.#options.ownerRules;
-    return this.#ownerScoped(
-      invocation,
-      "rule",
-      gate,
-      rules
-        ? async (call) => ({ value: await rules.run(call, await this.#provenance(call)) })
-        : undefined,
-      (error) => ({
-        errorCode: error instanceof OwnerRuleError ? error.code : "RULE_UNAVAILABLE",
-        note:
-          error instanceof OwnerRuleError && error.detail
-            ? `${TOOL_RESULT_RULE_REJECTED.text}（${error.detail.slice(0, 200)}）`
-            : TOOL_RESULT_RULE_REJECTED.text,
-      }),
-    );
-  }
   async #recall(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -1825,7 +1795,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
               ? TOOL_RESULT_MEMORY_WRITE_UNAVAILABLE.text
               : errorCode === "MEMORY_WRITE_PAUSED"
                 ? TOOL_RESULT_MEMORY_WRITE_PAUSED.text
-                : TOOL_RESULT_MEMORY_WRITE_REJECTED.text,
+                : errorCode === "MEMORY_WRITE_RULE_NOT_CONFIRMED" ||
+                    errorCode === "MEMORY_WRITE_RULE_CHECK_UNANSWERED"
+                  ? TOOL_RESULT_RULE_ASK_OWNER.text
+                  : errorCode === "MEMORY_WRITE_RULE_QUOTE_NOT_WHOLE" ||
+                      errorCode === "MEMORY_WRITE_RULE_NEEDS_OWNER_WORDS"
+                    ? TOOL_RESULT_RULE_QUOTE_WHOLE.text
+                    : TOOL_RESULT_MEMORY_WRITE_REJECTED.text,
         };
       },
     );
