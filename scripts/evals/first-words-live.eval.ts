@@ -39,21 +39,24 @@ const FOLDER_FIRST =
 const REMIND_TO_SPEAK =
   "要先调工具才能答这条消息的话，先用一句短话说你去做什么，再调工具；以前有几轮没说，这次要说。";
 const ARMS: readonly Arm[] = [
-  { arm: "low", kinds: ["lookup", "chat", "hard", "make"] },
-  { arm: "silent-past", kinds: ["lookup"], silentPast: true },
+  { arm: "now", kinds: ["lookup", "make"] },
   {
-    arm: "silent-past-reminded",
-    kinds: ["lookup", "chat"],
-    silentPast: true,
+    arm: "start-making",
+    kinds: ["lookup", "chat", "hard", "make"],
+    rule: START_MAKING,
     reminder: REMIND_TO_SPEAK,
   },
-  { arm: "start-making", kinds: ["make"], rule: START_MAKING },
-  { arm: "folder-first", kinds: ["lookup", "hard", "make"], rule: FOLDER_FIRST },
+  {
+    arm: "folder-first",
+    kinds: ["lookup", "chat", "hard", "make"],
+    rule: FOLDER_FIRST,
+    reminder: REMIND_TO_SPEAK,
+  },
 ];
+
 interface Arm {
   readonly arm: string;
   readonly kinds: readonly FirstWordsQuestion["kind"][];
-  readonly silentPast?: boolean;
   readonly rule?: string;
   readonly reminder?: string;
 }
@@ -141,6 +144,40 @@ function silentPast(nonce: string): Message[] {
   }).flat();
 }
 
+const MADE_BEFORE = [
+  {
+    name: "bash",
+    input: { command: "echo $HOME; ls ~; node -v" },
+    result: "/home/himawari\nDocuments\ngames\nv24.4.0",
+  },
+  {
+    name: "write",
+    input: {
+      path: "/home/himawari/games/guess.html",
+      content:
+        '<!doctype html><meta charset="utf-8"><title>猜数字</title><input id="n" type="number"><button onclick="t()">猜</button><p id="r"></p><script>const a=1+Math.floor(Math.random()*100);function t(){const v=+n.value;r.textContent=v===a?"猜对了":v<a?"大一点":"小一点"}</script>',
+    },
+    result: "已写入 /home/himawari/games/guess.html",
+  },
+] as const;
+
+function madeBefore(nonce: string): Message[] {
+  return [
+    said("写个猜数字的小网页。"),
+    ...MADE_BEFORE.flatMap(({ name, input, result }): Message[] => {
+      const id = `call_${nonce}_${name}`;
+      return [
+        { role: "assistant", content: [{ type: "tool_use", id, name, input }] },
+        { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: result }] },
+      ];
+    }),
+    {
+      role: "assistant",
+      content: [{ type: "text", text: "写好了，在 games/guess.html，浏览器打开就能玩。" }],
+    },
+  ];
+}
+
 function toolUse(id: string, query: string) {
   return { type: "tool_use", id, name: "web_search", input: { query } };
 }
@@ -212,8 +249,16 @@ async function reply(
   return seen;
 }
 
+function replyAgainOnceIfCutOff(...asked: Parameters<typeof reply>): Promise<FirstReply> {
+  return reply(...asked).catch((error: unknown) => {
+    if (!String(error).includes("Network connection lost")) throw error;
+    console.log("FIRST_WORDS 连接断了，重问一次");
+    return reply(...asked);
+  });
+}
+
 describe.skipIf(!(CAP_USD > 0))("多久说出第一句、要查东西时有没有先开口（真实模型）", () => {
-  it("同一段长历史下，比现在的写法、历史里全是闷头查、末尾提醒一句、做东西先动手的两种规则", async () => {
+  it("历史里全是闷头查、还做过一次东西时，比现在的写法和两套改法", async () => {
     setGlobalDispatcher(new EnvHttpProxyAgent());
     const picked = questions.filter(({ id }) => ONLY.length === 0 || ONLY.includes(id));
     const outcomes: Record<string, unknown>[] = [];
@@ -228,10 +273,10 @@ describe.skipIf(!(CAP_USD > 0))("多久说出第一句、要查东西时有没�
     const answerAll = async (tried: Arm) => {
       const session = `himawari-first-words-${tried.arm}-${randomUUID()}`;
       const nonce = session.slice(-8);
-      const history = [...past(nonce), ...(tried.silentPast ? silentPast(nonce) : [])];
+      const history = [...past(nonce), ...silentPast(nonce), ...madeBefore(nonce)];
       for (let run = 1; run <= RUNS; run += 1)
         for (const question of picked.filter(({ kind }) => tried.kinds.includes(kind))) {
-          const seen = await reply(
+          const seen = await replyAgainOnceIfCutOff(
             [...history, said(question.said, tried.reminder)],
             session,
             tried.rule,
