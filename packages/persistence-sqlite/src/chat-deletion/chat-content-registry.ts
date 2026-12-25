@@ -172,7 +172,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     `runs run_starts turns run_execution_leases run_log_expiries owner_run_stops perception_uses
     run_first_text_observations run_ending_observations tool_call_observations model_unavailability model_budget_accounts
     model_budget_allocations model_invocation_identities model_invocation_rejections
-    model_usage_observations model_job_events model_request_shapes model_request_parts model_route_alerts
+    model_usage_observations model_request_tool_loading model_job_events model_request_shapes model_request_parts model_route_alerts
     capability_handles authorization_reservations authorization_usage
     governance_mutation_receipts command_results job_occurrences deletion_tombstones
     recovery_points backup_restore_markers storage_health_samples service_heartbeats
