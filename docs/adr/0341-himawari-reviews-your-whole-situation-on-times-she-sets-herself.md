@@ -156,6 +156,8 @@ implementation: implemented
 ## 后果
 
 - 你会比现在多收到一些她主动说的话，来源是回顾；每条都能打“做对了 / 不该做”，打过的进她的上下文。觉得多了，可以直接说一句规矩，或在任务清单里撤掉回顾。
+- 决定 2 的“每次回顾结束前她要定下一次”由程序兜底（事故 I-261224-dl9g）：回顾那一轮结束后，一个排着的都没有、而你也没有撤销或暂停，程序就立刻补一次，带上原来要看的事，并写明是系统补的；她再漏，就照她以前自己排的平均间隔补，不写死时长。时刻仍由她定，你撤掉最后一条就不再有，和决定 3 一致。回顾也不和别的事并成一轮，因为“这一轮的回答直接给用户看”和“没有就不出声”不能同时照做。
 - 费用：每次回顾是一轮完整的主对话。按 [ADR 0339](0339-the-main-thread-keeps-its-prompt-cache-warm-and-sent-history-stays-put.md) 前提 1、4 的数（主对话平均每次约 11 万 token 输入，Sonnet 5.5 输入每百万 2 美元、缓存读 0.10 美元），缓存没命中时一次约 0.22 美元，命中时约 0.01 美元加输出。频率由她定，按一天 4 到 8 次、多数不命中估，每天约 1 到 2 美元；上线后 3 天读回实际数。
 - 工具定义变一次（加 review_schedule、missed_record，改 `scheduled_task_create` 的 `created_by`），按“发给模型的内容只追加”的规则只在新开或第一轮变。
 - 修改 ADR 0319 决定 1（“不加新的定时器去‘想提案’”）：改为她自己定回顾时刻；ADR 0319 其余决定不变。修改 ADR 0285 来源清单：加 review。
+- 2026-12-22 起，回顾多看一样：上次回顾以来有没有说过“办不到”却没记进欠着的事的，有就补记；上线后的第一次回顾把以前的对话过一遍，只补现在还差那样本事的（[ADR 0377](0377-what-himawari-cannot-do-yet-is-owed-and-asked-again-once-it-can.md) 决定 5、7，做在 `apps/agent-service/src/production-reviews.ts` 和 `apps/agent-service/src/production-owed.ts`）。

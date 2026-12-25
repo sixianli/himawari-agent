@@ -17,7 +17,7 @@ verified_at: "776cecbc"
 
 # ADR 0396：主对话固定用考得最好的模型，只拿一份材料就能做的活才按活选模型
 
-决定 5 里做判断的 Jev（专做选择题的小模型）改成 Claude，见 [ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)（2026-12-23 Andy 同意）。
+决定 5 里做判断的 Jev（专做选择题的小模型）不再经过 Vercel，改用 OpenCode Go 套餐里的 1.16 版，见 [ADR 0403](0403-judgments-leave-vercel-and-use-the-claude-plan.md)（2026-12-24 Andy 同意）。
 
 <a id="contents"></a>
 
@@ -142,18 +142,18 @@ flowchart TD
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
-| 2 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
-| 3 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
-| 4 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
-| 5 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
-| 6 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
-| 7 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
-| 8 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
-| 9 | 没做 | main 上还没有代码。先等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 把模型运行库升好、考完试再写 | 2027-01-06 |
-| 10 | 没做 | 升级模型运行库和 5.6 的考试准备在 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) | 2027-01-06 |
-| 11 | 没做 | 等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 合并后考，上限 25 美元，用下一个账单周期送的额度 | 2027-01-06 |
-| 12 | 没做 | 等 [PR 1680](https://github.com/sixianli/himawari-agent/pull/1680) 合并后考，上限 25 美元，用下一个账单周期送的额度 | 2027-01-06 |
+| 1 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 2 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 3 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 4 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 5 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 6 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 7 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 8 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 9 | 没做 | main 上还没有代码。模型运行库已经升好（[PR 1680](https://github.com/sixianli/himawari-agent/pull/1680)），考完试再写 | 2027-01-06 |
+| 10 | 没做 | 模型运行库升好了，关不掉思考的模型用最低一档也做了（`packages/runtime-pi/test/picture-glance.compat.test.ts`「[ADR-0396] gives an eye that cannot stop thinking its least effort, and room to think before the answer」；`apps/agent-service/test/production-projects-thinking.unit.test.ts`「starts a project at the lowest level the model has when nobody chose one」）。差：逐条换想多深并在生产网关上量缓存；12 道难题等 Claude 额度恢复后和考试一起进 | 2027-01-06 |
+| 11 | 没做 | 等第 10 条做完、Claude 额度恢复后考，上限 25 美元，用下一个账单周期送的额度 | 2027-01-06 |
+| 12 | 没做 | 等第 10 条做完、Claude 额度恢复后考，上限 25 美元，用下一个账单周期送的额度 | 2027-01-06 |
 
 <a id="acceptance"></a>
 

@@ -68,7 +68,7 @@ verified_at: "83ed6acf0034135ee8120adaf62f5397455be2b0"
 | 4 | 已做 | `packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「records the same steps for a streamed reply of %i pieces, however long the reply grows」 | |
 | 5 | 已做 | `packages/application/test/thread-execution-watch.unit.test.ts`「pushes the new steps of a Run in progress and never scans the Trace of a finished one」；`packages/application/test/thread-execution-watch.unit.test.ts`「does not ask the phone to reread the conversation while a Run only adds steps」 | |
 | 6 | 已做 | `clients/apple/Tests/HimawariCoreTests/ExecutionMergeTests.swift`「appendsPushedStepsAfterTheOnesAlreadyShown」；`clients/apple/Tests/HimawariCoreTests/ExecutionMergeTests.swift`「aGapAsksToCatchUpInsteadOfGuessing」；`clients/apple/Tests/HimawariChatTests/RoundStepsRefreshTests.swift`「aRoundWhoseStepsWereReadMidwayShowsItsToolOnceItHasEndedEvenWithoutAnyLiveUpdate」 | |
-| 7 | 已做 | `clients/apple/Tests/HimawariCoreTests/ProcessLineTests.swift`「onlyAThinkingOrWorkingRunIsInProgress」；`clients/apple/Tests/HimawariCoreTests/ProcessLineTests.swift`「aNewModelTurnAfterAStepShowsWhatTheModelIsDoingAndANewStepTakesOver」 | |
+| 7 | 已做 | `packages/gateway-contracts/test/thread-contracts-v3.contract.test.ts`「[ADR-0395] knows six kinds of round lines, and only a working one carries a clock」；`clients/apple/Tests/HimawariCoreTests/ProcessLineTests.swift`「theServersSixLinesReadBackAndOnlyWorkingCarriesAStartTime」；`clients/apple/Tests/HimawariCoreTests/ProcessLineTests.swift`「aRunKeepsTheNewerOfTwoStepsAtTheSameRevisionAndTheHigherRevisionAlwaysWins」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「theLineGivesWayToTheAnswerBeingWrittenAndComesBackWhenItStops」 | |
 
 <a id="options"></a>
 

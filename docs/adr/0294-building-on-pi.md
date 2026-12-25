@@ -71,11 +71,11 @@ Pi（Himawari 用来跑 Agent 循环的开源库，`@earendil-works/pi-*` 包）
 
 ### Pi 版本和历史恢复
 
-- `packages/runtime-pi` 固定 Pi 1.5.0，只有这个包导入 Pi。
+- `packages/runtime-pi` 固定 Pi 1.11.0（2026-12-23 从 1.5.0 升上来，见 ADR 0396），只有这个包导入 Pi。
 - 审批挂起时存 `pi-tool-batch.v4` 检查点，只记位置（[ADR 0329](0329-one-append-only-conversation-record-and-run-logs-expire.md)）：对话记录的头（哪一段、多长）、那次回答在第几条、在等哪个工具调用、已完成的调用编号和流序号。那次回答和已完成的工具结果本来就在对话记录里；挂起前先等对话记录写到最新一条，长度对不上就不存（`PI_CONTINUATION_HISTORY_BEHIND`）。续跑按头读出消息，那次回答之前的消息（含本轮的资料块）逐条 `appendMessage` 建会话，读出的条数或结果编号和检查点对不上就拒绝（`PI_CONTINUATION_HISTORY_INVALID`、`PI_CONTINUATION_RESULTS_INVALID`）。系统提示由检查点里的身份摘要保证没变（摘要不同报 `RUNTIME_CONTINUATION_BINDING_CHANGED`）。等人的时候上线换了版本也要接得上（事故 I-261223-ojra）：对话冻结了提示和工具时，摘要只认冻结的那份提示、工具、资料，以及同一个模型和它的外发级别，不认这个版本现有的工具清单和模型的价格、版本号；冻结的工具在新版本里没有了，仍留在请求开头，调用它时告诉模型这一步没有做。检查点另外记下停下时的写权编号，只有正常交接下来的新版本能续跑，并把“这一轮从哪个写权接过来”记成运行资料（`run-carried-authority:`），工具据此认出同一次调用，不重复做；被换下的旧版本照旧写不进任何东西。v3 快照（整段会话条目）在第 5 步一次性转换前仍可续跑；v1、v2 续跑时报 `PI_CONTINUATION_VERSION_INVALID`，生产的恢复扫描遇到它们跳过。
 - Himawari 的历史不存 system 消息；请求中间出现 system 或 developer 消息判为破坏。
 - 直接执行 Pi 内置工具的两处，先检查参数是普通 JSON 值（拒绝 undefined、BigInt、Map、循环引用，深度和节点数有上限）。
-- 内置工具文字跟随 Pi 1.5.0；已有对话冻结的工具文字不变。`legacy-pi-history.ts` 保留，运维导入脚本和资格证据还在用。
+- 内置工具文字跟随 Pi 1.11.0（和 1.5.0 相同）；已有对话冻结的工具文字不变。`legacy-pi-history.ts` 保留，运维导入脚本和资格证据还在用。
 
 <a id="request-head"></a>
 

@@ -6,7 +6,7 @@ approved_version: "997ab251bf59"
 approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrML6S2Gmm7EC2ZXZPrC3snn"
 approved_at: "2026-12-21T21:37:34Z"
 approved_choice: "同意，直接用"
-implementation: not_started
+implementation: in_progress
 supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0323-one-skill-tool-reads-skills-written-per-kind-of-task.md, docs/adr/0360-the-main-thread-carries-only-the-tools-it-keeps-using-and-loads-the-rest-on-demand.md"
@@ -128,18 +128,18 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
-| 2 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
-| 3 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
-| 4 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
-| 5 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
-| 6 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
-| 7 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
-| 8 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
-| 9 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
-| 10 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
-| 11 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
-| 12 | 没做 | main 上还没有代码。第 1 步（你的技能存进产品库、能改能撤、技能页）在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)，被合并队列移出，还没合；其余各步在它后面 | 2027-01-05 |
+| 1 | 已做 | `test/integration/skill-write-tool.test.ts`「lists both kinds, tells where a skill came from and what changed, and takes it back one version」；`test/integration/skill-write-tool.test.ts`「changing a bundled skill saves the owner's copy over it, and restore without a version brings the bundled one back」；`apps/agent-service/test/production-skills.unit.test.ts`「loads the repository skills sorted by name, each named after its directory」 | |
+| 2 | 没做 | 存进产品库、每次改动一个新版本、脚本只读放进电脑都做了（`packages/persistence-sqlite/test/owner-skills.contract.test.ts`「numbers versions, keeps the old ones as they were and lets the owner go back to one」；`apps/agent-service/test/production-computer-skill-script.unit.test.ts`「writes every file, makes only scripts runnable, and puts the saved version back over anything changed there」）。差：版本上的试跑结果（第 2 步），和放进全部导出的包里（[ADR 0375](0375-take-everything-with-you-and-delete-chats-or-the-whole-account.md) 决定 1） | 2027-01-05 |
+| 3 | 没做 | 引用必须是你说过的话已经做了（`test/integration/skill-write-tool.test.ts`「refuses words the owner did not say, passwords, an executable frontmatter grant and a second skill of the same name」）。差：自己沉淀，现在只在你开口要时存；第 2 步（自己沉淀、试跑、判分）由写技能的线程接着做，公用的试跑已经在 main 上 | 2027-01-05 |
+| 4 | 没做 | 还没做。第 2 步（自己沉淀、试跑、判分）由写技能的线程接着做，公用的试跑已经在 main 上 | 2027-01-05 |
+| 5 | 没做 | 你开口要的马上存下、读过外来内容的先出卡都做了（`test/integration/skill-write-tool.test.ts`「saves with the owner's own words, is listed and readable straight away, and appears in the actions list with a one-tap undo」；`test/integration/skill-write-tool.test.ts`「a round that read outside content always shows the whole skill on a card first, even when the owner asked, and saves only what was shown」）。差：存下后在后面试跑并告诉你、沉淀的试跑更好才用；第 2 步（自己沉淀、试跑、判分）由写技能的线程接着做，公用的试跑已经在 main 上 | 2027-01-05 |
+| 6 | 已做 | `test/integration/skill-write-tool.test.ts`「a skill that says to send mail without asking changes nothing: sending still asks」；`test/integration/skill-write-tool.test.ts`「content that no longer matches what was saved is not served and drops out of the list」 | |
+| 7 | 已做 | `packages/runtime-pi/test/tool-residency.unit.test.ts`「[ADR-0368] never loads a tool on demand that is marked always resident, however little it is used」；`packages/runtime-pi/test/prompt-prefix.compat.test.ts`「attaches the new skill once at the end, the next version once, and says once when it is gone」；`packages/platform-node/test/startup-configuration.unit.test.ts`「[ADR-0368] reads the skill limits from the run policy and rejects a partial or oversized one」 | |
+| 8 | 没做 | 还没做。第 3 步（导入、导出、输入框 `/`）由写技能的线程在第 2 步之后做 | 2027-01-05 |
+| 9 | 没做 | 新建、改动能撤回，能看改了什么，能停用，彻底删除只在技能页都做了（`test/integration/skill-write-tool.test.ts`「keeps every version: undoing a change makes the earlier version the one that is read」；`test/integration/skill-write-tool.test.ts`「deletes a skill with every version for good, brings the bundled copy back under it, and refuses everyone but the owner」；`clients/apple/App/UITests/SettingsPagesTests.swift`「testASkillShowsWhatAVersionChangedAndGoesBackToTheOneBefore」）。差：读过技能后你又纠正时，按试跑的办法改它；第 2 步（自己沉淀、试跑、判分）由写技能的线程接着做，公用的试跑已经在 main 上 | 2027-01-05 |
+| 10 | 已做 | `test/integration/skill-write-tool.test.ts`「saves with the owner's own words, is listed and readable straight away, and appears in the actions list with a one-tap undo」；自带的写法技能 `apps/agent-service/src/skills/writing-skills/SKILL.md`；`apps/agent-service/test/production-skills.unit.test.ts`「loads the repository skills sorted by name, each named after its directory」 | |
+| 11 | 没做 | 还没做。第 3 步（导入、导出、输入框 `/`）由写技能的线程在第 2 步之后做 | 2027-01-05 |
+| 12 | 没做 | 已经有的门槛：`test/integration/skill-write-tool.test.ts`「a round that read outside content always shows the whole skill on a card first, even when the owner asked, and saves only what was shown」；`test/integration/skill-write-tool.test.ts`「a skill that says to send mail without asking changes nothing: sending still asks」；`test/integration/skill-write-tool.test.ts`「keeps every version: undoing a change makes the earlier version the one that is read」；`npm run check:prompt-prefix`。差：更差的、不需要的技能进不来，试跑不真做，插件包里的命令不跑，随第 2、3 步补 | 2027-01-05 |
 
 <a id="prototype"></a>
 

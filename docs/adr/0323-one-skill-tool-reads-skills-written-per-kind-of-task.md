@@ -69,7 +69,7 @@ implementation: in_progress
 | 4 | 已做 | `apps/agent-service/test/production-runtime-tools.unit.test.ts`「offers one fixed skill tool, describes every skill and returns the full text with the directory as commands see it」；`apps/agent-service/test/production-skills.unit.test.ts`「keeps skill names, descriptions and paths out of the fixed tool definition」 | |
 | 5 | 已做 | `apps/agent-service/test/production-skills.unit.test.ts`「maps a directory under the mounted runtime to /opt/himawari」；`apps/agent-service/test/production-skills.unit.test.ts`「REVERSE: a directory outside the mounted runtime has no path in the computer」 | |
 | 6 | 已做 | `test/tooling/new-tools.test.mjs`「REVERSE: refuses the real settings change when the description has no new-tool section」；`apps/agent-service/test/tool-list-names.unit.test.ts`「finds each registered tool name in the tool list source, literally or through its template」 | |
-| 7 | 没做 | 差：题集里没有一道“该读技能”或“不该读技能”的题，文档技能现在没有评测盯着。由 [ADR 0368](0368-himawari-writes-its-own-skills-and-keeps-only-the-ones-that-prove-better.md) 的编码线程在 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528) 之后补 | 2027-01-05 |
+| 7 | 没做 | 差：题集里没有一道“该读技能”或“不该读技能”的题，文档技能现在没有评测盯着。由写技能的线程在 [ADR 0368](0368-himawari-writes-its-own-skills-and-keeps-only-the-ones-that-prove-better.md) 第 2 步补，它要出的正是这种题 | 2027-01-05 |
 
 <a id="pi"></a>
 

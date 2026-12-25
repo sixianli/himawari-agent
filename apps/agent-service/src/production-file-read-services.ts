@@ -73,6 +73,8 @@ export function createProductionFileReadServices(options: {
   readonly ids: IdGeneratorPort;
   readonly automaticReview?: AutomaticActionReviewPort;
   readonly workspaceAuto?: WorkspaceAutoAuthorization;
+  readonly trialDrafts?: WorkspaceAutoAuthorization;
+  readonly inTrial?: (runId: string) => Promise<boolean>;
   readonly fileChangeAsker?: () => FileChangeAsker | undefined;
   readonly fileChangeNotes?: () =>
     | Pick<ProductionFileChangeNotes, "tell" | "tellUnsaved">
@@ -133,6 +135,17 @@ export function createProductionFileReadServices(options: {
         purpose: reference.purpose,
       };
     });
+  const directoryGrant: ProductionFileReadServices["directoryGrant"] = async ({ id, hostId }) => {
+    const stored = await repository.readScopedState(
+      configuration.ownerId,
+      configuration.agentId,
+      hostDirectoryGrantStateKey(id),
+    );
+    const grant = stored?.value as unknown as HostDirectoryGrant | undefined;
+    return stored && grant?.id === id && grant.hostId === hostId
+      ? { revision: stored.revision, grant }
+      : undefined;
+  };
   return {
     ...(options.computer ? { computer: options.computer } : {}),
     ...(options.computer?.files
@@ -254,23 +267,19 @@ export function createProductionFileReadServices(options: {
         return { ...common, revision: 1, grant: null };
       }
       if (!("grantId" in route)) return undefined;
-      const stored = await repository.readScopedState(
-        configuration.ownerId,
-        configuration.agentId,
-        hostDirectoryGrantStateKey(route.grantId),
-      );
-      const grant = stored?.value as unknown as HostDirectoryGrant | undefined;
-      if (!stored || !grant || grant.id !== route.grantId || grant.hostId !== route.hostId)
-        return undefined;
-      return { ...common, revision: stored.revision, grant };
+      const granted = await directoryGrant({ id: route.grantId, hostId: route.hostId });
+      return granted && { ...common, ...granted };
     },
+    directoryGrant,
     approvalDisplay,
     authorize: async (intent, signal, display, tellFirst) => {
       signal?.throwIfAborted();
+      const trial = (await options.inTrial?.(intent.runId)) ?? false;
       await searchAuthorization.authorize(intent);
-      await options.workspaceAuto?.authorize(intent);
+      await (trial ? options.trialDrafts : options.workspaceAuto)?.authorize(intent);
       return policy.evaluate(intent, {
         uiAvailable: true,
+        mayAsk: !trial,
         approvalExpiresAt: intent.expiresAt,
         ...(display ? { display } : {}),
         ...(tellFirst ? { tellFirst } : {}),

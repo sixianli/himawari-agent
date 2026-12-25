@@ -2,8 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-
-import { applyMigrations, loadBundledMigrations, openQualifiedDatabase } from "../src/index.ts";
+import { openMigratedDatabase } from "./support/migrated-database.ts";
 
 const directories: string[] = [];
 const T0 = "2026-11-08T15:00:00.000Z";
@@ -18,8 +17,7 @@ describe("memory checkup migration", () => {
   it("[P4-6] keeps one row per memory and week, and refuses rows that cannot be undone", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "himawari-checkup-migration-"));
     directories.push(directory);
-    const database = openQualifiedDatabase(path.join(directory, "product.sqlite"));
-    applyMigrations(database, await loadBundledMigrations());
+    const database = await openMigratedDatabase(path.join(directory, "product.sqlite"));
     database.pragma("foreign_keys = OFF");
     database.prepare("INSERT INTO owners (id, revision) VALUES (?, 0)").run(OWNER);
     database

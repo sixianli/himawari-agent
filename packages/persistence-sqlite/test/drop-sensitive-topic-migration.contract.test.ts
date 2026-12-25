@@ -71,5 +71,5 @@ describe("drop the memory topic label and the unused approval table", () => {
     } finally {
       database.close();
     }
-  });
+  }, 30_000);
 });

@@ -19,6 +19,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   type IdleCompactionObservation,
   ProductionCacheKeepalive,
+  type ProductionCacheKeepaliveOptions,
 } from "../src/production-cache-keepalive.js";
 
 const OWNER = "owner-cache-keepalive" as RuntimeRequest["ownerId"];
@@ -98,6 +99,7 @@ const HEAD: RuntimeHistoryReference = {
 interface IdleSteps {
   readonly compact?: (input: IdleCompactionInput) => Promise<IdleCompactionOutcome>;
   readonly cache?: () => Promise<CacheKeepaliveSnapshot | undefined>;
+  readonly mainModel?: ProductionCacheKeepaliveOptions["mainModel"];
 }
 
 async function fixture(outcomes: CacheWarmOutcome[], idle: IdleSteps = {}) {
@@ -165,6 +167,7 @@ async function fixture(outcomes: CacheWarmOutcome[], idle: IdleSteps = {}) {
         cache: async () => idle.cache?.(),
         onOutcome: (observation) => observed.push(observation),
       },
+      ...(idle.mainModel ? { mainModel: idle.mainModel } : {}),
       onFailure: (error) => failures.push(error),
       setTimer: (run, delayMs) => {
         const timer = { run, delayMs, cancelled: false };
@@ -445,6 +448,51 @@ describe("[ADR-0387-D1] the main thread compacts while you are away", () => {
     expect(f.saved).toHaveLength(1);
     expect(await f.store.active(scope)).toEqual([]);
     expect(f.warms).toEqual([]);
+    await keepalive.stop();
+  });
+
+  it("[ADR-0396-D4] when the automatic model changes after compacting, the old model's cache is not paid for again", async () => {
+    const asked: string[] = [];
+    const cached: string[] = [];
+    const f = await fixture([], {
+      compact: async () => ({ outcome: "compacted", messages: COMPACTED }),
+      cache: async () => {
+        cached.push("cache");
+        return smaller();
+      },
+      mainModel: {
+        consider: async () => {
+          asked.push("consider");
+        },
+        afterCompaction: async (compactedOn) => {
+          asked.push(compactedOn);
+          return true;
+        },
+      },
+    });
+    const keepalive = f.create();
+    await keepalive.start();
+    await keepalive.remember(f.request(MAIN), snapshot({ promptTokens: 160_000 }));
+    await f.fire(minutesAfter(SENT, 54));
+    expect(asked).toEqual(["consider", "magpie:claude-2/claude-sonnet-5-5"]);
+    expect(f.saved).toHaveLength(1);
+    expect(cached).toEqual([]);
+    expect(await f.store.active(scope)).toEqual([]);
+    await keepalive.stop();
+  });
+
+  it("[ADR-0396-D4] says the history is cached while a turn runs or the last request is still kept, and not after", async () => {
+    const f = await fixture([]);
+    const keepalive = f.create();
+    expect(await keepalive.historyStillCached()).toBe(false);
+    const ended = keepalive.turnStarted(f.request(MAIN));
+    expect(await keepalive.historyStillCached()).toBe(true);
+    ended();
+    await keepalive.remember(f.request(MAIN), snapshot());
+    f.clock.now = minutesAfter(SENT, 59);
+    expect(await keepalive.historyStillCached()).toBe(true);
+    f.clock.now = minutesAfter(SENT, 60);
+    expect(await keepalive.historyStillCached()).toBe(false);
     await keepalive.stop();
   });
 });

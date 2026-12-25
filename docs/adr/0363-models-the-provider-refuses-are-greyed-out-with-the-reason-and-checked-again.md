@@ -12,7 +12,7 @@ superseded_by: ""
 amends: ""
 date: "2026-12-19"
 covers: "apps/agent-service/src/production-magpie-models.ts, apps/agent-service/src/production-device-chat-models.ts, apps/agent-service/src/service-main.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, packages/runtime-pi/src/pi-model-transport.ts, packages/runtime-pi/src/provider-refusal.ts, packages/platform-node/src/device-api-routes.ts, clients/apple/Sources/HimawariManage/Settings/PersonalPages.swift, clients/apple/Sources/HimawariChat/ProcessRowView.swift, apps/agent-service/src/model-availability.ts, apps/agent-service/src/production-model-catalog.ts, clients/apple/Sources/HimawariChat/ModelSubstitutionLine.swift"
-verified_at: d4f5b706417e80ac9852b0f108992c44c231417c
+verified_at: b677c95f5e394cde3cac92927ea14bff70014a93
 ---
 
 # ADR 0363：供应商拒绝的模型在选模型页灰掉、写明原因，并自动复查
@@ -72,7 +72,7 @@ verified_at: d4f5b706417e80ac9852b0f108992c44c231417c
 2. 进 App 列表的条件只有：在目录里、`tool_call` 为真、能收文字、不是 `auto/`、`group/` 开头（`production-magpie-models.ts` 第 236–251 行）。没有“能不能用”这一项。
 3. 主对话请求被拒时，HTTP 401、403 一律变成 `PI_MODEL_AUTH_FAILED`（`packages/runtime-pi/src/pi-runtime-adapter.ts` 第 572 行），日志只写 `provider_status_403`，供应商原话不留（同文件 `loggableModelFailure`）。聊天里显示“没做成：连模型用的密钥失效了”（`clients/apple/Sources/HimawariChat/Resources/zh-Hans.lproj/Localizable.strings` 第 21、24 行）。
 4. 后台请求被拒时记 `model.request_rejected`，带最多 400 字的原话（`packages/runtime-pi/src/pi-model-transport.ts` 第 134、367–399 行），只进日志，不回写。
-5. App 的选模型页是“Himawari → 模型”，每行一个 `CheckmarkRow`，点一下就选中（`clients/apple/Sources/HimawariManage/Settings/PersonalPages.swift` 的 `ModelPage`）。
+5. App 的选模型页是“Himawari → 模型”，每行一个模型，点一下就选中（`clients/apple/Sources/HimawariManage/Settings/PersonalPages.swift` 的 `ModelPage`）。
 6. 回执头 `x-magpie-provider` 告诉我们这次是哪家答的（`pi-model-transport.ts` 第 401 行读它；生产探测里也拿到了，见下节）。目录每条有 `owned_by` 字段（同一次探测的 `catalog_fields`）。
 7. Anthropic 额度用完有几种回法。官方错误页写：400 `invalid_request_error` 除了请求写错，也用于花费上限；402 是 `billing_error`；429（类型是限流）里 `error.details.error_code` 为 `enforced_spend_limit_reached` 的是到了月度上限（<https://platform.claude.com/docs/en/api/errors>）。自己设的花费上限用完时回 400，“The message starts with `You have reached your specified API usage limits`”（<https://platform.claude.com/docs/en/api/rate-limits>）。余额用完时回“Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.”（<https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers>）；官方没写这句配哪个状态码，用户贴出的真实回答是 400、类型只写 `invalid_request_error`（<https://github.com/anthropics/claude-code/issues/4207>），Magpie 源码里的测试样例也是这样。没有拿真账号试。
 8. OpenAI 把额度类拒绝写在 `error.code` 里，例如 `credit_balance_exhausted`、`project_spend_limit_exceeded`（<https://developers.openai.com/docs/guides/error-codes>）。
@@ -132,13 +132,15 @@ verified_at: d4f5b706417e80ac9852b0f108992c44c231417c
 | 5 | 已做 | `apps/agent-service/test/production-model-catalog.unit.test.ts`「adds a model Magpie starts listing when the model page opens, and the new model can be used straight away」；`apps/agent-service/test/production-model-catalog.unit.test.ts`「REVERSE: an unchanged list applies nothing, and a list Magpie fails to give keeps the models it had」 | |
 | 6 | 已做 | `apps/agent-service/test/model-fallback.unit.test.ts`「answers with the default model the first time the chosen model is refused, says so, and on the next turn asks the default model straight away」；`apps/agent-service/test/model-fallback.unit.test.ts`「REVERSE: a working chosen model answers itself with no note and no switch」；`clients/apple/App/UITests/ChatComposerTests.swift`「testARefusedChosenModelSaysThisAnswerUsedTheDefaultAndAWorkingOneSaysNothing」 | |
 | 7 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testARefusedTurnNamesTheProviderAndOpensItsWordsAndAnotherFailureDoesNot」；`clients/apple/App/UITests/ChatComposerTests.swift`「testAUsedUpQuotaSaysSoAndWhereToFixItAndThatTheDefaultModelIsOutToo」；`test/integration/model-route-alert.test.ts`「[ADR-0363-D7] says in the status and the push that the quota is used up when the provider answers 400 for it」 | |
-| 8 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testRefusedModelsSitInTheirOwnGroupWithTheReasonAndOpenTheProvidersWords」；`clients/apple/Tests/HimawariCoreTests/UnavailableModelsTests.swift`「refusedModelsAreSplitFromUsableOnesAndGroupedByProviderInListOrder」 | |
+| 8 | 已做 | `clients/apple/App/UITests/SettingsPagesTests.swift`「testRefusedModelsAreOneRowThatOpensTheirReasonAndTheProvidersWords」；`clients/apple/Tests/HimawariCoreTests/UnavailableModelsTests.swift`「refusedModelsAreSplitFromUsableOnesAndGroupedByProviderInListOrder」 | |
 
 <a id="prototype"></a>
 
 ## 原型
 
 可点原型：<https://claude.ai/artifact/CFnKULAbVbZWW2gGy3Fw18>（页面顶部写着“决定”一节版本号）。信息架构：入口不变，仍是 Himawari → 模型；“暂时用不了”是同一页最下面的一组，因为你会在选模型的地方找“为什么这个选不了”，和能用的模型是同一类东西。
+
+第 8 条的样子从 2026-12-24 起以[重新设计的第 4 版原型](https://claude.ai/artifact/EyUQHC2xW69u4cv86vynoV)为准，Andy 当天 21:50 JST 在决策卡（cmsg_01EE1hey9cboYNfwFnBv5dgr9TSBADcGyPWU4w65T45q2i）上选了“同意，照第 4 版做”：用不了的收成一行“暂时用不了 N”，点进去一页，按供应商分组写原因和“去供应商那里处理”；发现时间和上次复查时间只在单个模型的详情页写。能用的按供应商分组、能搜索，点一下就换；推理强度在最上面，只列这个模型有的档位。
 
 <a id="cost"></a>
 

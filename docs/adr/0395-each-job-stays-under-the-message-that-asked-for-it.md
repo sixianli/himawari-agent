@@ -27,7 +27,7 @@ verified_at: "b7dffbeefac7eef8dad1bf19f7e62009c82077e6"
 - [根因：为什么修过几次还会再出现](#root-cause)
 - [前提](#premises)
 - [决定](#decision)
-- [实现对照](#implementation-map)
+- [实现对照](#implementation)
 - [两件同时动手，会不会互相弄坏](#side-by-side)
 - [会删掉的旧代码](#removed)
 - [和别的线程怎么分工](#other-threads)
@@ -150,22 +150,24 @@ flowchart LR
 9. **没做成的随时能在原处再试。** 不用你重打，也不多发一条一样的话。
 10. **等了多久、在等哪一件，当场记下。** 每一轮几点收到、几点真正开始、中间在等哪一件，服务器当场记，不事后推算。聊天里的“在排队”和开发者页都读这一份；开发者页把“排队”和“准备”分成两行，“准备”只算真正开始以后。因为别的活多等了 8 秒以上（读配置），自动记成事故，不等你来发现。
 
-<a id="implementation-map"></a>
+<a id="implementation"></a>
 
 ## 实现对照
 
+四步的代码都写完了；在生产上读回、在 iPhone 上照下面的表验收完，开头的 `implementation` 才改成做完。
+
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 服务器写明每件事认哪句话已经做了：`test/integration/round-progress.test.ts`「[I-261223-ow8q] in the real order of 2026-12-23 keeps the old job's step off the new question and starts each clock at the round's own start」；`test/integration/subthreads.test.ts`「[ADR-0395] ties every subthread, and the round that reports back, to the message that asked for it」。差：App 照着画，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-06 |
-| 2 | 没做 | 六种样子由服务器算好已经做了：`packages/gateway-contracts/test/thread-contracts-v3.contract.test.ts`「[ADR-0395] knows six kinds of round lines, and only a working one carries a clock」。差：App 照着画，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-06 |
-| 3 | 没做 | 服务器只给“在做”带时间、算手上这一步已经做了：`test/integration/round-progress.test.ts`「does not count the wait for a yes as time spent on the step」；`test/integration/round-progress.test.ts`「says it is doing a failed step again, and REVERSE: not when the next step is a different one」。差：App 照着画，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-06 |
+| 1 | 已做 | `test/integration/round-progress.test.ts`「[I-261223-ow8q] in the real order of 2026-12-23 keeps the old job's step off the new question and starts each clock at the round's own start」；`test/integration/subthreads.test.ts`「[ADR-0395] ties every subthread, and the round that reports back, to the message that asked for it」；`clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「theOldJobsStepStaysUnderItsOwnWordsWhenANewQuestionIsAsked」 | |
+| 2 | 已做 | `packages/gateway-contracts/test/thread-contracts-v3.contract.test.ts`「[ADR-0395] knows six kinds of round lines, and only a working one carries a clock」；`clients/apple/Tests/HimawariCoreTests/ProcessLineTests.swift`「theServersSixLinesReadBackAndOnlyWorkingCarriesAStartTime」；`clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「[I-261223-ow8q] in any order, a line only ever follows its own question or that question's own words」 | |
+| 3 | 已做 | `test/integration/round-progress.test.ts`「does not count the wait for a yes as time spent on the step」；`test/integration/round-progress.test.ts`「says it is doing a failed step again, and REVERSE: not when the next step is a different one」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「onlyARoundThatJustGotDoneCountsAsFinishedWithTheWholeTimeTheOwnerWaited」 | |
 | 4 | 已做 | `test/integration/owner-messages-inbox.test.ts`「[I-261223-ow8q] in the real order of 2026-12-23, starts the next question at once after the old job got its yes」；`test/integration/owner-messages-inbox.test.ts`「joins the same round when the step ends within 3 seconds」；`test/integration/owner-messages-inbox.test.ts`「goes ahead on its own after 3 seconds, and the old job never sees it」；`test/integration/owner-messages-inbox.test.ts`「waits past 3 seconds while the old round writes its answer, then joins it」；`test/integration/inbox-main-thread.test.ts`「says a due reminder within 3 seconds while the job is %s, and leaves the job alone」；`test/integration/inbox-main-thread.test.ts`「holds a mail back for a whole minute before it goes ahead of the job」；`test/integration/side-by-side-rounds.test.ts`「in random orders, only ever adds to the end of the conversation, tells every result once and never leaves the newest question waiting (group %i)」；`apps/agent-service/test/production-run-dispatcher-concurrency.unit.test.ts`「[ADR-0395] starts the owner's question at once while other work fills every slot」 | |
 | 5 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0395] lists the rounds of the main conversation that went to the background, and only while they are still open」；`test/integration/subthreads.test.ts`「[ADR-0395] passes the owner's own words to the job in the background, now and again after a restart, once each」；`test/integration/subthreads.test.ts`「REVERSE: [ADR-0395] passes nothing on to a job that ended, that never moved to the background, that does not exist, or from a round the owner said nothing in」 | |
 | 6 | 没做 | 改同一个文件不互相盖掉（`packages/runtime-sandbox/test/user-computer-drafts.unit.test.ts`「[I-261223-xkg9] 两轮同时改同一个文件，没存上就绝不当成存上了」、`test/integration/file-change-note.test.ts`「[I-261223-xkg9] 轮结束时最后的改动没存上：补一条系统消息写明哪些文件；反向：都存上了、或只是工作目录外的，就不补」）、不登录的浏览器各用各的标签页（`test/integration/browser-two-jobs.test.ts`「gives the later job its own tab, so the earlier one still clicks its own page」）都做了。差：留登录的浏览器只有一页，后一件会换掉前一件的网页，前一件被告知后重开；各开标签页随 [ADR 0392](0392-one-browser-shared-by-you-and-himawari-that-shows-up-and-answers-your-touch.md) 第 3 步合成一个浏览器时做 | 2027-01-06 |
-| 7 | 没做 | 服务器这边结果只加在最后、只说一次、历史不改已经做了（`test/integration/side-by-side-rounds.test.ts`）。差：引用你当时那句话、点它跳回去、原处写“做完了 · 看结果”，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-06 |
-| 8 | 没做 | 在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-06 |
-| 9 | 没做 | 服务器底层已经做了：`test/integration/round-progress.test.ts`「REVERSE: [ADR-0395] a round that is still going, finished or was stopped is not tried again, one whose result nobody knows is」。差：命令和 App 上的按钮，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-06 |
-| 10 | 没做 | 等哪一件、等了多久当场记下，超过 8 秒每天的生产检查就红：`test/integration/round-progress.test.ts`「writes down which round a queued one waits for, only while it has not started」；`test/tooling/prep-time-gate.test.mjs`「[I-261223-ow8q] 12-23 那样因为旧任务等了 222.8 秒的一轮，一轮就红，说清哪一轮、在等谁、等了多久」。差：聊天里的“在排队”和开发者页都读这一份，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-06 |
+| 7 | 已做 | `test/integration/side-by-side-rounds.test.ts`「in random orders, only ever adds to the end of the conversation, tells every result once and never leaves the newest question waiting (group %i)」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「anAnswerToAnEarlierQuestionQuotesItAndTheAnswerRightBelowItsQuestionDoesNot」；`clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「aResultThatComesBackLateQuotesTheOldQuestionAndTheOldPlacePointsToIt」 | |
+| 8 | 已做 | `clients/apple/Tests/HimawariCoreTests/OngoingWorkTests.swift`「anOlderJobStillGoingShowsHowManyAreBehindTheNewQuestion」；`clients/apple/Tests/HimawariCoreTests/OngoingWorkTests.swift`「onlyTheQuestionBeingAnsweredShowsNoStrip」；`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testTheStripOpensEveryJobAndStoppingOneLeavesTheOthersGoing」 | |
+| 9 | 已做 | `test/integration/round-progress.test.ts`「[ADR-0395] tries a failed round again under the same words, adds no message, and puts one round in its place」；`clients/apple/Tests/HimawariChatTests/ChatRowsTests.swift`「tryingAgainShowsAtOnceInTheSamePlaceEvenWithLaterQuestionsAndComesBackIfItCouldNotStart」 | |
+| 10 | 已做 | `test/integration/round-progress.test.ts`「writes down which round a queued one waits for, only while it has not started」；`apps/agent-service/test/developer-run-screens.unit.test.ts`「[ADR-0395] shows the wait for an earlier job on its own line, names that job, and counts only what follows as preparing」；`test/tooling/prep-time-gate.test.mjs`「[I-261223-ow8q] 12-23 那样因为旧任务等了 222.8 秒的一轮，一轮就红，说清哪一轮、在等谁、等了多久」 | |
 
 <a id="side-by-side"></a>
 
@@ -193,8 +195,8 @@ flowchart LR
 | --- | --- | --- |
 | `Execution.swift` 的 `TranscriptLayout.entries` | 把没做完的轮接到最底下的循环，没做成、停了的单独分支 | 进度跟着那句话一起画 |
 | `Execution.swift` 的 `ProcessLine` | `startedAt`，从步骤记录推状态的那段，上一步没成时多出来的那一行 | 服务器给的一种样子 |
-| `ChatStore.swift` | 正在写的字“一个对话一份”，取最后一轮的 `latestProcessLine` | 每一轮各存各的 |
-| `ChatRows.swift` 的 `approvalSpots` | 找不到位置就放最底下 | 跟着那句话 |
+| `ChatStore.swift` | 正在写的字“一个对话一份”，取最后一轮的 [`latestProcessLine`](https://github.com/sixianli/himawari-agent/blob/b7dffbeefac7eef8dad1bf19f7e62009c82077e6/clients/apple/Sources/HimawariChat/ChatStore.swift) | 每一轮各存各的 |
+| [`ChatRows.swift` 的 `approvalSpots`](https://github.com/sixianli/himawari-agent/blob/b7dffbeefac7eef8dad1bf19f7e62009c82077e6/clients/apple/Sources/HimawariChat/ChatRows.swift) | 找不到位置就放最底下 | 跟着那句话 |
 | 开发者页 `run-spans.ts` 的“准备” | 从收到算到第一次问模型 | 从真正开始算；前面单独一行“排队” |
 | `sqlite-run-dispatch-operations.ts` 两处、`sqlite-thread-operations.ts` 的 `foldOwnerRuns` | 等同意、只剩后台命令、中间隔着一轮，三处各写一遍的例外 | 一个“已让到后台”的标记 |
 | `production-inbox-delivery.ts` 第 267 行和 `#ownerWaiting` | 有一轮没结束就退回去等 | 不算“已让到后台”的那轮 |

@@ -11,7 +11,7 @@ supersedes: ""
 superseded_by: ""
 amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md"
 date: "2026-12-22"
-covers: "apps/agent-service/src/production-subthreads.ts, apps/agent-service/src/production-inbox-delivery.ts, packages/prompt-catalog/src/subthreads.ts, packages/application/src/services/run-coordinator.ts, packages/application/src/services/run-execution-input-service.ts, packages/runtime-pi/src/pi-runtime-adapter.ts"
+covers: "apps/agent-service/src/production-subthreads.ts, apps/agent-service/src/production-inbox-delivery.ts, packages/prompt-catalog/src/subthreads.ts, packages/application/src/services/run-coordinator.ts, packages/application/src/services/run-execution-input-service.ts, packages/runtime-pi/src/pi-runtime-adapter.ts, apps/agent-service/src/production-background-room.ts"
 verified_at: "f84bec09d539f99169fd4319a51e42651a2c751e"
 ---
 
@@ -123,15 +123,15 @@ flowchart LR
 
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
-| 1 | 没做 | 让到后台的那一轮和子线程已经走同一个收件箱、同一套叫停和花费上限。差：技能试跑、语音里交代的事还没接，由各自的线程接（[PR 1528](https://github.com/sixianli/himawari-agent/pull/1528)、[PR 1564](https://github.com/sixianli/himawari-agent/pull/1564)） | 2027-01-05 |
+| 1 | 没做 | 让到后台的那一轮、子线程和公用的试跑已经走同一个收件箱、同一套叫停和花费上限。差：技能试跑（[ADR 0368](0368-himawari-writes-its-own-skills-and-keeps-only-the-ones-that-prove-better.md) 第 2 步）和语音里交代的事（[PR 1564](https://github.com/sixianli/himawari-agent/pull/1564)）还没接，由各自的线程接 | 2027-01-05 |
 | 2 | 已做 | 分身没有进 main。`test/integration/subthreads.test.ts`「[ADR-0369] keeps one long job in the main conversation, because it now makes way when the user says something else」 | |
 | 3 | 已做 | `test/integration/subthreads.test.ts`「[ADR-0369] tells the main conversation to split by how big each part is, not by how many things were asked, and never asks it for message ids it cannot see」；`test/integration/subthreads.test.ts`「[ADR-0369] keeps one long job in the main conversation, because it now makes way when the user says something else」 | |
-| 4 | 没做 | 让路已经做了（[ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 决定 4，`test/integration/owner-messages-inbox.test.ts`、`test/integration/side-by-side-rounds.test.ts`）。差：App 把进度画在它自己那句话下面，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-05 |
+| 4 | 已做 | `test/integration/owner-messages-inbox.test.ts`「goes ahead on its own after 3 seconds, and the old job never sees it」；`clients/apple/Tests/HimawariCoreTests/TranscriptLayoutTests.swift`「theOldJobsStepStaysUnderItsOwnWordsWhenANewQuestionIsAsked」；什么时候让见 [ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 决定 4 | |
 | 5 | 已做 | `test/integration/run-coordinator.test.ts`「keeps working through many rounds and completes instead of failing at the first one」；`test/integration/run-coordinator.test.ts`「interrupts a step that has gone silent for longer than a whole round and never accepts its late answer」；`test/integration/subthreads.test.ts`「[ADR-0369] tells a long main run to go on until its own spending reaches the owner's limit, then to wrap up」；`test/integration/subthreads.test.ts`「[ADR-0369] measures a subthread's round against its own budget and tells the main conversation once」；`test/integration/subthreads.test.ts`「[ADR-0369] lets a subthread's run go on for as long as it needs, however long it has been queued or running」 | |
-| 6 | 没做 | 主对话永远留一个位子已经做了（`apps/agent-service/test/production-run-dispatcher-concurrency.unit.test.ts`「[ADR-0395] starts the owner's question at once while other work fills every slot」）。差：同时做几件按空着的内存和模型额度现算，在 [PR 1777](https://github.com/sixianli/himawari-agent/pull/1777) | 2027-01-05 |
-| 7 | 没做 | 公用的验收已经做了，做项目在用（`packages/persistence-sqlite/test/acceptance-checks.unit.test.ts`「[ADR-0366-D6][ADR-0369-D7] a piece of work only counts as done when someone else checked this version and showed evidence」）。差：技能还没接上，由 [PR 1528](https://github.com/sixianli/himawari-agent/pull/1528) 那条线接 | 2027-01-05 |
-| 8 | 没做 | 公用的试跑还没有 PR，本地写着；做好后技能试跑和评测都接它 | 2027-01-05 |
-| 9 | 没做 | 让到后台的那一轮照旧带着授权和“读过外来内容”的标记（`test/integration/owner-messages-inbox.test.ts`）。差：同意卡上写明是哪件活，在 [PR 1774](https://github.com/sixianli/himawari-agent/pull/1774) | 2027-01-05 |
+| 6 | 已做 | `apps/agent-service/test/production-run-dispatcher-concurrency.unit.test.ts`「[ADR-0395] starts the owner's question at once while other work fills every slot」；`test/integration/background-work-at-once.test.ts`「runs eight jobs at once when the machine still fits them, not the three the configuration names」；`test/integration/background-work-at-once.test.ts`「fills the memory that is free, keeps a computer for the main conversation, and starts the next job when one ends」；`test/integration/background-work-at-once.test.ts`「halves what it runs at once when the model provider says too many requests, and carries on once requests succeed」 | |
+| 7 | 没做 | 公用的验收已经做了，做项目在用（`packages/persistence-sqlite/test/acceptance-checks.unit.test.ts`「[ADR-0366-D6][ADR-0369-D7] a piece of work only counts as done when someone else checked this version and showed evidence」）。差：技能还没接上，由 [ADR 0368](0368-himawari-writes-its-own-skills-and-keeps-only-the-ones-that-prove-better.md) 第 2 步接 | 2027-01-05 |
+| 8 | 没做 | 公用的试跑做好了（`apps/agent-service/test/production-trials-tools.unit.test.ts`「定提醒、立规则：记下打算做什么，不问授权出口，也不去做；只读的照常真做」；`test/integration/trials.test.ts`「做完一遍：任务说明带“这是一次试跑”，交回结论、产出文件、打算做没真做的动作、花费和有没有读技能」）。差：评测那一侧还没换过来，技能还没接上 | 2027-01-05 |
+| 9 | 没做 | 让到后台的那一轮照旧带着授权和“读过外来内容”的标记（`test/integration/owner-messages-inbox.test.ts`），同意卡放在要它的那句话下面（`clients/apple/App/UITests/JobsUnderTheirQuestionTests.swift`「testAnEarlierJobWaitingForYouStaysUnderItsOwnQuestionAndTheStripCountsIt」）。差：技能试跑、语音接到这一套以后才算全 | 2027-01-05 |
 | 10 | 已做 | 比过了，结果见[对比结果](#comparison)，分身没进 main；让路上线后用同样三件长活量过插话，7.4、5.1、6.3 秒就有回答（[PR 1776](https://github.com/sixianli/himawari-agent/pull/1776)）。`test/integration/subthreads.test.ts`「[ADR-0369] keeps one long job in the main conversation, because it now makes way when the user says something else」 | |
 
 <a id="comparison"></a>
@@ -195,7 +195,35 @@ flowchart LR
   - 后台的活由收件箱（把任务、邮件、提醒这些事件交给一次运行去做的那一层）投递，它以前另有一道总时限：10 分钟没做完就取消这次运行，过一会儿从头重做，三次后放弃。这道总时限已经拿掉。配置键 `runPolicy.inbox.runTimeoutMinutes` 没有改名，现在只管一件事：主对话里的一次运行停下来等你同意，或者你点了同意以后它迟迟没有接着做，最多等多久。
   - 上线或重启停下服务时，收件箱以前也会取消正在做的运行，新版本从头再做一遍。现在不取消：事件表的 `run_id` 列一开始就记下是哪次运行在做，新版本拿到同一个事件时接着等那一次运行；它在没人等的时候已经做完了，就从交回结果那一步接上。
   - 判断一个事件是不是卡死，不再按时间猜本进程在不在做，只看它是不是正在本进程手里。
-- **第 1 到 4、6 到 9 条还没上线。** 第 4 条由 [ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 的编码线程做。分身的代码只在评测分支上（[PR 1626](https://github.com/sixianli/himawari-agent/pull/1626)），不进 main。
+  - 上线时正在跑的命令不再被停掉。以前命令挂在主程序和电脑服务的连接上，哪一头换版本它都会停，停下来等你同意时也会停。现在命令在电脑里自己跑，输出先写在电脑里（`packages/runtime-sandbox/src/user-computer/kept-commands.ts`），按“哪次运行、哪次调用”算出的编号找回来：
+    - 连接断了，主程序在 60 秒内反复重连，接上同一条命令，不重跑。
+    - 主程序换了版本，恢复点里带着后台命令的编号，新版本接回去；这一轮已经答完、只剩命令在跑的，新版本等旧租约到期（最多 30 秒）后接回去，等它做完再照常另起一轮告诉你。这 30 秒里命令照跑。
+    - 旧版本等到上限还没停到能交接的地方，或者主程序突然崩溃，那一轮没人接手；新版本照旧按中断处理它，同时停掉它的命令，不让命令没人管地跑到时限。
+    - 停下来等你同意时，命令接着跑，你点完以后模型会看到它的结果。
+    - 你叫停，或者命令到了自己的时限（现在 30 分钟），照旧真的停掉。
+    - 接不回来（例如电脑整台重启过）就说“命令被中断，结果没有拿到”，不猜结果。
+    - 三处限制：第一次带着这个改动上线时，旧版本没有存编号，那一次仍会说中断；换版本那一刻还在排队、没真正开始的命令也接不回来；电脑服务重启后，电脑访问外网用的代理会换地址，正在联网的命令会断网。最后一条现在碰不到：你自己那台电脑里的命令不能上网；做项目的电脑能上网，但它的代理地址和凭据是固定的，重启后不变。
+- **第 6 条（同时做几件按当时算）已做。** 以前后台最多同时做 3 件，这个数写在生产配置里（`concurrency.totalRuns`），派活的程序（`apps/agent-service/src/production-run-dispatcher.ts`）照着它发。现在派活的程序不看这个数，有事在排队才问还能再做几件（`apps/agent-service/src/production-background-room.ts`），取下面两个数里小的：
+  - **机器还放得下几件。** 每件活都可能开一台自己的电脑，所以由管电脑的服务来答（`packages/runtime-sandbox/src/user-computer/memory.ts` 的 `computersThatFit`）：机器空着的内存，减去一直给系统留的那份，减去正在用的电脑以后还可能涨的部分，加上闲着的电脑收掉能还回来的，再除以一台电脑最多能用的内存。按上限算，不按刚开机要用的算：开机时要 512 MB，做起来能涨到 2 GB，几件一起涨会把内存占满，系统可能先停掉主程序。
+  - **模型还受得住几件。** 模型服务商没有说过“太多了”，就不限。说了（HTTP 429 或 529），就降到当时件数的一半，它写了等多久就等到那时；之后请求每成功一次加一点，慢慢加回去。这是网络拥塞控制用了几十年的办法，先慢慢加、出错就减半，Netflix 的 [concurrency-limits](https://github.com/Netflix/concurrency-limits) 也这样做。额度用完（不是一时太多）不算在内：那时程序会换别的模型接着做，不照它写的时间让后台一直等。
+  - **给主对话留一个位子。** 两个数都先减 1。你的话本来就不排队，留这一份是为了它要用电脑时有内存。
+  - **至少做一件。** 后台一件都没有时，不管内存和额度怎样，都先做一件，不会一直等下去。问不到管电脑的服务时，一次只做一件。
+  - **问的时候不耽误你的话。** 先派你的话，再算其余的；问电脑服务要一点时间，结果回来再派，读数最多用 5 秒。
+  - 一次外部故障会让正在做的几件一起失败。以前超过 4 次就停掉整个服务，现在这个上限跟着“最近一段时间里最多同时做过几件”走，免得件数多了以后，一次故障就把服务停掉。
+  - 排队的原因变了会记一条日志（`runs.waiting_for_room`，写明是内存、模型额度还是问不到电脑服务），用来在生产上核对。
+  - 配置里的 `concurrency.totalRuns` 还留着，只用来定一次恢复几件没做完的活，和上一条里失败次数的下限。
+- **第 8 条（试跑只做一套）已做**，入口是 `apps/agent-service/src/production-trials.ts`。
+  - 一遍试跑就是一个从空白开始的子线程，挂在一个只给它用的隐藏线程下面，所以交回、花费和提问都不会惊动主对话。写进任务说明的最后一段告诉模型这是试跑。
+  - 发出去、花钱、改外部账号、改你的数据和设置，都在授权出口那一处拦下：只记下工具名、参数和同意卡上会显示的内容，不问你，也不真做。工具动作登记表里标了 `ownThreadOnly` 的四个工具（交回结果、写共享结果、记计划）只动它自己这个对话，照常真做。登记表里没有的工具一律不真做。
+  - 文件和命令真做，写进工作区上面的一层副本。做完把改动和内容存下来（一遍合计 32 MB，再多只记大小和摘要），然后丢掉副本，真工作区不变。副本里写文件不看“写文件要先问”这个设置；别的本来要问你的动作直接拒绝，不留同意卡。
+  - 能带一份还没启用的技能，也能让这一遍看不到某个技能，用来比“有没有这个技能”。
+  - 开跑前能先往副本里放几个文件，用来另开一遍验收别人做出的东西。放进去的不算这一遍自己的改动；放不进去就不跑，记成没准备好。
+  - 每一遍自带花费上限，同时只跑一遍，服务重启后接着管。结果留 14 天。
+  - 技能（ADR 0368）来调用它；评测那一侧还没换过来。
+- **第 2、3 条（长活自己做，拆不拆看大小）已做**，改的是提示词：[PR 1661](https://github.com/sixianli/himawari-agent/pull/1661) 和 [PR 1776](https://github.com/sixianli/himawari-agent/pull/1776)。分身的代码只在评测分支上（[PR 1626](https://github.com/sixianli/himawari-agent/pull/1626)），不进 main。
+- **第 4 条（有别的事进来就让到后台）已做**，在 [ADR 0395](0395-each-job-stays-under-the-message-that-asked-for-it.md) 的编码里：[PR 1665](https://github.com/sixianli/himawari-agent/pull/1665) 和 [PR 1740](https://github.com/sixianli/himawari-agent/pull/1740)。
+- **第 7 条（验收只做一套）的公用件已有**，入口是 `apps/agent-service/src/production-acceptance.ts`，现在只有做项目在用。
+- **第 1、9 条还没做完**：要等技能、语音、浏览器都接到这一套上才算。
 
 <a id="options"></a>
 

@@ -427,6 +427,35 @@ describe("embeddings", () => {
   });
 });
 
+describe("decision requests", () => {
+  const questions = {
+    judgment: {
+      type: "choice",
+      instructions: "这一步是不是用户明说要做的？",
+      criteria: { explicit: "", not_explicit: "" },
+    },
+  };
+
+  it("masks what is judged and leaves the question and its options as they are", async () => {
+    const { raw, sent } = await send("/systemone", {
+      model: "m",
+      state: { said: "帮我登录", step: { fields: [`密码：${PASSWORD}`] } },
+      questions,
+    });
+    expect(raw).not.toContain(PASSWORD);
+    expect(sent["state"]).toMatchObject({ said: "帮我登录" });
+    expect(sent["questions"]).toEqual(questions);
+  });
+
+  it("REVERSE: refuses a decision request it cannot read", async () => {
+    for (const body of [
+      { model: "m", questions },
+      { model: "m", state: {}, questions: ["?"] },
+    ])
+      await expect(send("/systemone", body)).rejects.toBeInstanceOf(ModelEgressRefusedError);
+  });
+});
+
 describe("what is not sent", () => {
   it("refuses a body sent to an unknown path", async () => {
     await expect(send("/audio/speech", { input: `密码：${PASSWORD}` })).rejects.toBeInstanceOf(
