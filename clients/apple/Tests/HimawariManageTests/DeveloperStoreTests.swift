@@ -172,8 +172,8 @@ final class DeveloperStoreTests: XCTestCase {
             return XCTFail("expected a verdict with its rows, then the tiles")
         }
         XCTAssertEqual(verdict.judgement, .bad)
-        XCTAssertEqual(verdict.title, "7 件要看")
-        XCTAssertEqual(groups[0].items.count, 8)
+        XCTAssertEqual(verdict.title, "6 件要看")
+        XCTAssertEqual(groups[0].items.count, 7)
         XCTAssertEqual(tiles.map(\.open.screen), ["ttft", "money", "failed", "recall"])
         XCTAssertEqual(tiles[0].chart?.target, 0.9)
         XCTAssertEqual(tiles[1].chart?.style, "columns")

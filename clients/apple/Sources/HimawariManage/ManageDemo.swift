@@ -85,8 +85,6 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herDeveloperFirstTextFew = "next-14-her-developer-ttft-few"
     case herDeveloperRunSent = "next-14-her-developer-run-sent"
     case herDeveloperRuns = "next-14-her-developer-runs"
-    case herDeveloperEndings = "next-14-her-developer-endings"
-    case herDeveloperEndingsCalm = "next-14-her-developer-endings-calm"
     case herDeveloperProactive = "next-14-her-developer-proactive"
     case herDeveloperErrands = "next-14-her-developer-errands"
     case herDeveloperJobs = "next-14-her-developer-jobs"
@@ -313,10 +311,6 @@ public struct ManageDemoView: View {
             her([.developer, .developerScreen(DeveloperRoute(screen: "run", target: "run:weather|sent"))])
         case .herDeveloperRuns:
             her([.developer, .developerScreen(DeveloperRoute(screen: "runs"))])
-        case .herDeveloperEndings:
-            her([.developer, .developerScreen(DeveloperRoute(screen: "endings"))])
-        case .herDeveloperEndingsCalm:
-            her([.developer, .developerScreen(DeveloperRoute(screen: "endings"))], developerMood: .calm)
         case .herDeveloperProactive:
             her([.developer, .developerScreen(DeveloperRoute(screen: "proactive"))])
         case .herDeveloperErrands:
