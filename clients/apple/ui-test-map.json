@@ -1031,6 +1031,24 @@
       "tests": [
         "HimawariUITests/BrowserSightTests/testDraggingASmallSliderMovesItAsFarAsTheFingerAndDraggingBesideItMovesNothing"
       ]
+    },
+    {
+      "feature": "聊天框里像密码的先停一下：存进保险箱，或者照常发",
+      "scenes": [
+        "next-24-chat-password",
+        "next-24-chat-password-held",
+        "next-24-chat-password-inside",
+        "next-24-chat-password-card"
+      ],
+      "checks": "单独发 Blue7River 停住、聊天里没有它，点“存起来”弹出的卡里密码已经带好但看不见，没填网站不能存，存好后输入框空了、什么都没发；“密码是Blue7River，看看有没有新券”停住，存好后发出去的那句里是“（在保险箱里）”；改了字提示就消失、再发会重新看；点“照常发”原样发出；“好的”“帮我查 RTX4090 多少钱”“密码是什么时候改的？”直接发出；最大字号下两个按钮都点得到；真服务器上，点“照常发”之前服务器没收到",
+      "tests": [
+        "HimawariUITests/ChatPasswordTests/testAPasswordStopsBeforeItIsSentAndGoesIntoTheVaultInstead",
+        "HimawariUITests/ChatPasswordTests/testAPasswordInsideASentenceIsTakenOutAndTheRestIsSent",
+        "HimawariUITests/ChatPasswordTests/testChangingTheWordsLetsGoAndSendAnywaySendsThemAsWritten",
+        "HimawariUITests/ChatPasswordTests/testOrdinaryMessagesAreSentWithoutStopping",
+        "HimawariUITests/ChatPasswordTests/testTheNoticeAndItsButtonsFitAtTheLargestText",
+        "HimawariUITests/EndToEndTests/testAPasswordTypedIntoTheChatStaysOnThePhoneUntilItIsSentAnyway"
+      ]
     }
   ]
 }
