@@ -2900,6 +2900,7 @@ export async function startTenantRuntime(
         protector,
         readCarried: (input) =>
           requireValue(repository).threadRepository().readCarriedOwnerWords(input),
+        skills: skills.tools,
       });
       const subthreadCommands = new ThreadCommandService({
         repository: repository.threadRepository(),
@@ -5044,6 +5045,7 @@ export async function startTenantRuntime(
             }
           : {}),
         tools,
+        namedSkills: skills.tools,
         policy: observingRunPolicy(
           createProductionRunPolicy({
             configuration,

@@ -269,6 +269,21 @@
     "changedIn": "ADR 0369、0377、0390、0397、0400",
     "reason": "六处改动合在一起：小事不再每件开子线程，按每件活的大小判断；前后相连的长活不管多久都自己做到底；动手前先用一句真话说去做什么；欠着的事有了本事回来问一次；停下来等用户之前先说已有的结果；做事一节末尾加四句：走不通先换路，几种办法里有不用用户动手的就先做，交之前自己打开看过、跑过，小事拿不准选最合理的做完再说选了什么"
   },
+  "chat.named-skill.attached": {
+    "sha256": "eaa4353c4cd463bd8025ee5bfaf413b03bd1e297870c5c01d2f01a56355b5edb",
+    "changedIn": "ADR 0368",
+    "reason": "输入框点名技能：全文附在那条消息前面，带文件的说明怎么拿，用不了的如实说"
+  },
+  "chat.named-skill.files": {
+    "sha256": "f752f0dbacd9282ac8dacb9d84a5c8396e36946a9bf013d0b50136eea8848010",
+    "changedIn": "ADR 0368",
+    "reason": "输入框点名技能：全文附在那条消息前面，带文件的说明怎么拿，用不了的如实说"
+  },
+  "chat.named-skill.unavailable": {
+    "sha256": "1fc3cfeccc8c9893499a8b09ff0e6d66f1f5e730e656ddb6d8713047de013a74",
+    "changedIn": "ADR 0368",
+    "reason": "输入框点名技能：全文附在那条消息前面，带文件的说明怎么拿，用不了的如实说"
+  },
   "chat.owner-spoken-turn": {
     "sha256": "4300987ba822d59026e10c352404100cb5af8fe3ca1643220d83c464ae13a5b5",
     "changedIn": "提示词改版 PR②",

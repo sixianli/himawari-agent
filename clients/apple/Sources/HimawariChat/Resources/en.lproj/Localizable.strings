@@ -106,6 +106,10 @@
 "chat.reply.toOwner" = "Replying to yourself";
 "chat.reply.missing" = "Original message is gone";
 "chat.reply.cancel" = "Cancel reply";
+"chat.skill.placeholder" = "Say what to do";
+"chat.skill.choose" = "Choose a skill";
+"chat.skill.used" = "Used the skill %@";
+"chat.skill.remove" = "Remove the skill %@";
 "chat.copied" = "Copied";
 "background.capsule" = "In the background · %d";
 "background.capsule.over" = "%d over budget";

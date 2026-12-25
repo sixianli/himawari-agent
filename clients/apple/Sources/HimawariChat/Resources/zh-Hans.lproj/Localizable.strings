@@ -106,6 +106,10 @@
 "chat.reply.toOwner" = "回复你自己";
 "chat.reply.missing" = "原消息已不在";
 "chat.reply.cancel" = "取消回复";
+"chat.skill.placeholder" = "说要做什么";
+"chat.skill.choose" = "选一个技能";
+"chat.skill.used" = "用了技能 %@";
+"chat.skill.remove" = "不用技能 %@";
 "chat.copied" = "已复制";
 "background.capsule" = "后台在办 · %d 件";
 "background.capsule.over" = "%d 件超预算";
