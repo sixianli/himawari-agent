@@ -584,6 +584,12 @@ async function createDefaultModelComposition(
       ...(context.onModelResponse === undefined
         ? {}
         : { onModelResponse: context.onModelResponse }),
+      onUnpricedAnswer: (answeredBy) =>
+        writeServiceDiagnostic(process.stderr, {
+          component: "agent-service",
+          event: "model-price.answer_not_listed",
+          model: answeredBy,
+        }),
       usage: {
         store: repository.modelUsage(),
         onFailure: (error) =>

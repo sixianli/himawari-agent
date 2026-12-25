@@ -448,7 +448,12 @@ describe("outside events in the main conversation", () => {
       await identities.markStarted(transition);
       if ("refused" in answer)
         await identities.settleRejected({ ...transition, httpStatus: answer.refused });
-      else await identities.settle({ ...transition, actualCostMicros: answer.costMicros });
+      else
+        await identities.settle({
+          ...transition,
+          actualCostMicros: answer.costMicros,
+          pricing: begun.identity.pricing,
+        });
       await monitor.refresh();
     };
     const setRunStatus = (runId: ReturnType<typeof createRunId>, status: string) => {

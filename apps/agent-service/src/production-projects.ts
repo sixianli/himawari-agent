@@ -22,6 +22,7 @@ import {
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
 import {
+  answeredPricing,
   leastThinkingLevel,
   type ModelResponse,
   type PiModelBinding,
@@ -458,6 +459,7 @@ export class ProductionProjects {
     });
     if (admitted?.disposition !== "fresh") return SERVICE_AWAY;
     const { permit, identity } = admitted;
+    let answeredBy: string | undefined;
     try {
       const secret = await resolveSecret();
       await permit.markStarted();
@@ -468,6 +470,7 @@ export class ProductionProjects {
         secret,
         signal: call.stop.signal,
         answered: (response) => {
+          answeredBy = response.model ?? undefined;
           working.lastResponse = { ...response, modelRef: descriptor.ref };
           this.#options.onModelResponse(request, working.lastResponse);
         },
@@ -479,7 +482,10 @@ export class ProductionProjects {
               });
               return;
             }
-            await permit.settle(billed(outcome.usage));
+            await permit.settle({
+              ...billed(outcome.usage),
+              answeredPricing: answeredPricing(binding, answeredBy),
+            });
             await this.#record(working, identity.invocationId, outcome);
           } finally {
             call.finish();

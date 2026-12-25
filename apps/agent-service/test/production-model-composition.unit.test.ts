@@ -2088,6 +2088,7 @@ for (const mode of ["query", "projection"] as const) {
         cacheReadTokens: 0,
         cacheWriteTokens: 0,
         reportedCostMicros: 0,
+        answeredPricing: null,
       });
     } else {
       expect(fixture.budget.settle).toHaveBeenCalledWith(
