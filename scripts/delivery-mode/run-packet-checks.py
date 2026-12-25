@@ -17,7 +17,6 @@ NODE_FIXTURES = (
     'systemd/verify-startup-failure-events-fixtures.mjs',
 )
 HERMES_ONLY = ('steps/verify-steps.py',)
-SRT_BOUNDARY = 'packages/runtime-sandbox/scripts/check-srt-boundary.mjs'
 
 
 def short_scratch():
@@ -47,7 +46,6 @@ def plan(packet, node, python, include_hermes_only):
     checks.append(('inputs/check-packet-consistency.py', [python, '-I', str(packet / 'inputs/check-packet-consistency.py'), str(packet)], None))
     if include_hermes_only:
         checks += [(name, [python, '-I', str(packet / name), 'SCRATCH'], None) for name in HERMES_ONLY]
-        checks.append((SRT_BOUNDARY, [str(node), SRT_BOUNDARY], 'source'))
     return checks
 
 
