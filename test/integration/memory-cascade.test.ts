@@ -211,6 +211,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       ledger: repository.decisionLedger(),
     });
     const prompts: string[] = [];
+    const calls: MemoryCaptureCall[] = [];
     let answer = '{"changes":[]}';
     let refusals = 0;
     let failures = 0;
@@ -238,6 +239,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
       generate: async (callerRequest, prompt, call) => {
         prompts.push(prompt);
+        calls.push(call);
         await admitThrough?.(call, callerRequest);
         if (refusals > 0) {
           refusals -= 1;
@@ -342,6 +344,7 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
       jobs: repository.memoryProjectionJobs(),
       state,
       prompts,
+      calls,
       request,
       textOf,
       pendingCount,
@@ -454,6 +457,12 @@ describe("[ADR-0318-cascade] a changed memory carries its consequences to derive
     expect(world.pendingCount()).toBe(1);
     const [result] = await world.cascade.runPending(world.request);
     expect(result).toMatchObject({ updated: 2, stale: 0, unsure: 1, skipped: { INVALID: 1 } });
+    const [call] = world.calls;
+    expect(call?.job).toBe("memory-cascade");
+    const judged = async (number: number) =>
+      call?.check(JSON.stringify({ changes: [{ number, action: "unsure" }] }));
+    await expect(judged(school.number)).resolves.toBeUndefined();
+    await expect(judged(999)).rejects.toThrow("MEMORY_CASCADE_ANSWER_UNFIT");
     const [prompt] = world.prompts;
     expect(prompt?.startsWith(MEMORY_CASCADE.text)).toBe(true);
     expect(prompt).toContain(`（主人所在时区 ${TIME_ZONE}）`);

@@ -13,6 +13,7 @@ import type {
 } from "@anthropic-ai/sandbox-runtime/dist/sandbox/request-filter.js";
 import { isPublicEgressAddress } from "../public-egress-address.ts";
 import type { EgressReview, EgressSubmission } from "./egress-review.ts";
+import type { EgressRecorder } from "./egress-traffic.ts";
 import { GITHUB_REVIEWED_BYTES, type GithubAccessOf, githubDecision } from "./github-egress.ts";
 import type { ProjectLine } from "./project-line.ts";
 
@@ -46,6 +47,7 @@ export interface ReviewedEgressOptions {
   readonly authority: MitmCA;
   readonly allows: (target: string) => boolean;
   readonly review: EgressReview;
+  readonly traffic: EgressRecorder;
   readonly github?: GithubAccessOf;
   readonly relay: EgressRelay | null;
   readonly lookup?: LookupFunction;
@@ -149,35 +151,59 @@ async function openingOf(request: Request) {
   return { bytes: opened, complete: !start.truncated };
 }
 
-function reviewed({ line, review, github }: ReviewedEgressOptions): FilterRequestCallback {
-  const refuse = (reason: keyof typeof REFUSAL): RequestDecision => ({
-    action: "deny",
-    status: 403,
-    mark: reason,
-    reason: REFUSAL[reason],
-  });
+const siteName = (host: string, port: number) =>
+  `${host.toLowerCase().replace(/\.$/u, "")}${port === 443 || port === 80 ? "" : `:${port}`}`;
+
+function reviewed({
+  line,
+  review,
+  traffic,
+  github,
+}: Pick<ReviewedEgressOptions, "line" | "review" | "traffic" | "github">): FilterRequestCallback {
   return async (request, info) => {
-    const looking = LOOKING_ONLY.has(request.method);
-    if (looking && (await info?.unshownBody?.())) return refuse("BODY_NOT_SHOWN");
     if (!info?.target || !info.scheme || info.requestTarget === undefined)
-      return looking ? { action: "allow" } : refuse("NOT_JUDGED");
+      return { action: "deny", status: 403, mark: "NOT_JUDGED", reason: REFUSAL.NOT_JUDGED };
     const { host, port } = info.target;
-    if (github && info.scheme === "https") {
-      const bound = {
+    const site = siteName(host, port);
+    const looking = LOOKING_ONLY.has(request.method);
+    const allow = (submitted: boolean): RequestDecision => {
+      traffic.visited({ host: site, submitted });
+      return { action: "allow" };
+    };
+    const blocked = (reason: keyof typeof REFUSAL) =>
+      traffic.blocked({
+        host: site,
         method: request.method,
-        host,
-        path: info.requestTarget,
-        authorization: request.headers.get("authorization"),
-        opening: () => openingOf(request),
-      };
-      const decision = await githubDecision(line, github, bound, request.signal);
+        path: info.requestTarget?.split("?", 1)[0] ?? null,
+        reason,
+      });
+    const refuse = (reason: keyof typeof REFUSAL): RequestDecision => {
+      blocked(reason);
+      return { action: "deny", status: 403, mark: reason, reason: REFUSAL[reason] };
+    };
+    if (looking && (await info.unshownBody?.())) return refuse("BODY_NOT_SHOWN");
+    if (github && info.scheme === "https") {
+      const decision = await githubDecision(
+        line,
+        github,
+        {
+          method: request.method,
+          host,
+          path: info.requestTarget,
+          authorization: request.headers.get("authorization"),
+          opening: () => openingOf(request),
+        },
+        request.signal,
+      );
+      if (decision?.action === "allow") traffic.visited({ host: site, submitted: !looking });
+      else if (decision?.mark === "NOT_REACHED") blocked("NOT_JUDGED");
       if (decision) return decision;
     }
-    if (looking) return { action: "allow" };
+    if (looking) return allow(false);
     const standard = port === (info.scheme === "https" ? 443 : 80);
     const url = `${info.scheme}://${host}${standard ? "" : `:${port}`}${info.requestTarget}`;
     const verdict = await review(await submissionOf(line, request, url), request.signal);
-    return verdict.action === "allow" ? { action: "allow" } : refuse(verdict.reason);
+    return verdict.action === "allow" ? allow(true) : refuse(verdict.reason);
   };
 }
 
@@ -256,9 +282,18 @@ function relayInFront(
 export async function openReviewedEgress(options: ReviewedEgressOptions): Promise<ReviewedEgress> {
   if (!/^[a-f0-9]{64}$/u.test(options.token)) throw new Error("EGRESS_TOKEN_INVALID");
   const server = createHttpProxyServer({
-    filter: (port, host) =>
-      options.allows(`${host.toLowerCase().replace(/\.$/u, "")}:${port}`) &&
-      (isIP(host) === 0 || isPublicEgressAddress(host)),
+    filter: (port, host) => {
+      if (!options.allows(`${host.toLowerCase().replace(/\.$/u, "")}:${port}`)) {
+        options.traffic.blocked({
+          host: siteName(host, port),
+          method: null,
+          path: null,
+          reason: "SITE_NOT_ALLOWED",
+        });
+        return false;
+      }
+      return isIP(host) === 0 || isPublicEgressAddress(host);
+    },
     mitmCA: options.authority,
     refuseOpaqueTunnels: true,
     requireHostMatch: true,

@@ -48,15 +48,22 @@ async function noticeFor(
   return shown ? notice : undefined;
 }
 
+export function answersOfRuns(
+  messages: Parameters<ThreadMemoryNoticesPort["notices"]>[0]["messages"],
+): ReadonlyMap<string, string> {
+  const answers = new Map<string, string>();
+  for (const message of messages)
+    if (message.role === "agent" && message.runId) answers.set(message.runId, message.id);
+  return new Map([...answers].slice(-RUNS_PER_LOOKUP));
+}
+
 export function memoryNoticesReader(
   store: Pick<MemoryChangeBatchStorePort, "listForRuns" | "listItems" | "listFlags">,
 ): ThreadMemoryNoticesPort {
   return {
     async notices({ ownerId, agentId, messages }) {
-      const anchors = new Map<string, string>();
-      for (const message of messages)
-        if (message.role === "agent" && message.runId) anchors.set(message.runId, message.id);
-      const runIds = [...anchors.keys()].slice(-RUNS_PER_LOOKUP);
+      const anchors = answersOfRuns(messages);
+      const runIds = [...anchors.keys()];
       if (runIds.length === 0) return new Map();
       const batches = await store.listForRuns({
         ownerId: ownerId as never,

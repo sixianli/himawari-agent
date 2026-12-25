@@ -659,6 +659,26 @@
                   "minLength": 1,
                   "maxLength": 500
                 },
+                "owed": {
+                  "type": "object",
+                  "description": "问用户一件欠着的事还要不要时必填：item 是这件事的编号，because 是现在靠哪样本事能办，照抄本事清单里的编号（例如 app:notion、tool:web_fetch）。先确认真的能办再问。同一件事因为同一样本事只能问一次，问过的系统会拒绝。",
+                  "properties": {
+                    "item": {
+                      "type": "string",
+                      "pattern": "^o-[0-9a-f]{10}$"
+                    },
+                    "because": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    }
+                  },
+                  "required": [
+                    "item",
+                    "because"
+                  ],
+                  "additionalProperties": false
+                },
                 "action": {
                   "type": "object",
                   "properties": {
@@ -738,6 +758,112 @@
           "proposal",
           "outcome",
           "note"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "skill_write",
+      "description": "用户要你把一类事的做法存成技能，或者要改、停用、恢复某个技能时用。一句喜好归记忆，要一直照办的归规矩，到点要做的归定时任务，一类事该怎么做才归技能。只在用户开口要的时候用：你自己觉得值得存，先问一句。动手前先用 skill 读 writing-skills，看怎么写才好用；再用 describe 看有没有能改进的旧技能，有就改它，不新建。action：create 新建；change 改已有的（自带的也能改，会存成用户自己的版本），没填的部分保持原样；disable 停用；enable 重新启用；restore 换回以前的某一版，不写 version 就是换回自带的那份。name 用小写英文、数字和连字符。title 是给用户看的中文名字，写成在做的事，例如“做报销表”。description 一行写清什么时候该用，你以后只看这一行决定读不读。body 是全文（不要写开头的 --- 部分）。files 放脚本、模板等文字文件，同名的替换，removeFiles 写要去掉的文件。quotes 逐字引用用户说过的话：用户这次的要求，和这套做法来自的每一次要求或纠正；程序会去对话里核对，对不上就不收。reason 一句话写为什么这样写或改了什么，用户在版本记录里看得到。密码和密钥不能写进去。存好后立刻能用，也进“做过的事”，用户能撤回。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "change",
+              "disable",
+              "enable",
+              "restore"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "quotes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "content"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "removeFiles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "why": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "可选。用一句话告诉用户你为什么做这件事，会原样显示在用户的“做过的事”里，用户看到它就能明白这件事的来由。写给用户看，用用户的语言，不写工具名和编号；用户刚在对话里明说要你做的，可以不填。"
+          },
+          "activity": {
+            "type": "string",
+            "description": "可选。用回答的语言写一句话告诉用户这一步在做什么，说事情本身，不写工具名，例如“查东京明天的天气”。不超过 30 个字，不影响工具执行。"
+          },
+          "activityIcon": {
+            "type": "string",
+            "description": "可选。和 activity 一起给，从系统提示“过程图标”一节的名字里挑最贴近这一步的一个，原样照抄；都不贴近时用 puzzle。"
+          }
+        },
+        "required": [
+          "action",
+          "name",
+          "quotes"
         ],
         "additionalProperties": false
       }

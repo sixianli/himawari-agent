@@ -1284,7 +1284,7 @@ function notHimawariSideRegistry(rows: readonly ToolActionRow[] = PRODUCTION_TOO
   return new ToolActionRegistry(
     rows.map((row) => {
       if (!row.himawariSideOnly) return row;
-      const { himawariSideOnly: _ownSide, ...outside } = row;
+      const { himawariSideOnly: _ownSide, ownThreadOnly: _ownThread, ...outside } = row;
       return outside;
     }),
   );
@@ -2616,6 +2616,8 @@ it("[ADR-0322] every one-tap undo in the registry has an undo handler, and a row
     devices: {} as never,
     settings: {} as never,
     files: {} as never,
+    owed: {} as never,
+    skills: {} as never,
   });
   expect(new Set(handlers.keys())).toEqual(ONE_TAP_UNDO_CAPABILITY_REFS);
   const oneTap = productionToolActionRegistry().rows.filter(({ undo }) => undo === "program");

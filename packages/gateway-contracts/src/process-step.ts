@@ -203,6 +203,20 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "发邮件", en: "Sending email", ja: "メール送信" },
     plain("subject", { "zh-CN": "发邮件：{}", en: "Sending email: {}", ja: "メール送信：{}" }),
   ),
+  phone_call_place: entry(
+    "phone",
+    { "zh-CN": "准备打电话", en: "Preparing a phone call", ja: "電話の準備" },
+    plain("shop", {
+      "zh-CN": "准备打电话给{}",
+      en: "Preparing to call {}",
+      ja: "{}への電話を準備",
+    }),
+  ),
+  phone_call_stop: entry("phone", {
+    "zh-CN": "停下电话",
+    en: "Stopping a phone call",
+    ja: "電話を止める",
+  }),
   user_tell: entry("message-2", {
     "zh-CN": "先告诉你已有的结果",
     en: "Telling you the results so far",
@@ -223,6 +237,30 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Recording your answer to a proposal",
     ja: "提案への返事を記録",
   }),
+  online_computer: {
+    ...entry(
+      "world",
+      {
+        "zh-CN": "用能上网的电脑",
+        en: "Using an online computer",
+        ja: "ネットにつながるパソコンを使用",
+      },
+      plain("title", {
+        "zh-CN": "开一台能上网的电脑「{}」",
+        en: "Opening an online computer: “{}”",
+        ja: "ネットにつながるパソコンを開く「{}」",
+      }),
+    ),
+    actions: {
+      change: {
+        text: {
+          "zh-CN": "给能上网的电脑补一句话",
+          en: "Adding a note for the online computer",
+          ja: "ネットにつながるパソコンに追加で伝える",
+        },
+      },
+    },
+  },
   project_manage: {
     ...entry(
       "terminal-2",
@@ -336,6 +374,16 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Noting something she should have said sooner",
     ja: "早く言うべきだったことを記録",
   }),
+  owed_record: entry("list-check", {
+    "zh-CN": "记下一件欠着的事",
+    en: "Noting something it still owes you",
+    ja: "できなかったことを記録",
+  }),
+  owed_update: entry("list-check", {
+    "zh-CN": "更新欠着的事",
+    en: "Updating something it still owes you",
+    ja: "できなかったことを更新",
+  }),
   scheduled_task_create: entry("calendar", {
     "zh-CN": "定一个跟进任务",
     en: "Scheduling a follow-up",
@@ -436,6 +484,55 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     { "zh-CN": "读技能", en: "Reading a skill", ja: "スキルを読む" },
     plain("name", { "zh-CN": "读技能「{}」", en: "Reading skill “{}”", ja: "スキル「{}」を読む" }),
   ),
+  skill_write: {
+    ...entry(
+      "bulb",
+      { "zh-CN": "存技能", en: "Saving a skill", ja: "スキルを保存" },
+      plain("title", {
+        "zh-CN": "存技能「{}」",
+        en: "Saving skill “{}”",
+        ja: "スキル「{}」を保存",
+      }),
+    ),
+    actions: {
+      change: {
+        text: { "zh-CN": "改技能", en: "Changing a skill", ja: "スキルを変更" },
+        about: plain("name", {
+          "zh-CN": "改技能「{}」",
+          en: "Changing skill “{}”",
+          ja: "スキル「{}」を変更",
+        }),
+      },
+      disable: {
+        text: { "zh-CN": "停用技能", en: "Turning a skill off", ja: "スキルを無効化" },
+        about: plain("name", {
+          "zh-CN": "停用技能「{}」",
+          en: "Turning off skill “{}”",
+          ja: "スキル「{}」を無効化",
+        }),
+      },
+      enable: {
+        text: { "zh-CN": "启用技能", en: "Turning a skill on", ja: "スキルを有効化" },
+        about: plain("name", {
+          "zh-CN": "启用技能「{}」",
+          en: "Turning on skill “{}”",
+          ja: "スキル「{}」を有効化",
+        }),
+      },
+      restore: {
+        text: {
+          "zh-CN": "换回技能的旧版本",
+          en: "Restoring a skill version",
+          ja: "スキルの版を戻す",
+        },
+        about: plain("name", {
+          "zh-CN": "技能「{}」换回旧版本",
+          en: "Restoring skill “{}”",
+          ja: "スキル「{}」の版を戻す",
+        }),
+      },
+    },
+  },
   workspace_file_apply: entry("file-pencil", {
     "zh-CN": "把改动收进你的文件",
     en: "Applying a change to your file",
