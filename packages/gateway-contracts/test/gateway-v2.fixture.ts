@@ -1338,30 +1338,6 @@ export const governanceMessages = [
       ],
     },
   }),
-  fixture("query", "memory.classify.read", { contentRefs: ["payload-05", "payload-06"] }),
-  fixture("snapshot", "memory.classify.snapshot", {
-    items: [
-      {
-        contentRef: "payload-05",
-        category: "preference",
-        failed: false,
-      },
-      {
-        contentRef: "payload-06",
-        category: "other",
-        failed: true,
-      },
-    ],
-  }),
-  fixture("query", "memory.import.duplicates.read", {
-    contentRefs: ["payload-05", "payload-06"],
-  }),
-  fixture("snapshot", "memory.import.duplicates.snapshot", {
-    items: [
-      { contentRef: "payload-05", verdict: "same", memoryId: "memory-insight" },
-      { contentRef: "payload-06", verdict: "skipped", memoryId: null },
-    ],
-  }),
   fixture("query", "memory.import.preview.read", {
     source: "codex",
     files: [{ name: "MEMORY.md", contentRef: "payload-07" }],

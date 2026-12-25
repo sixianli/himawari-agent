@@ -66,10 +66,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "memory.overview.snapshot",
   "memory.basis.read",
   "memory.basis.snapshot",
-  "memory.classify.read",
-  "memory.classify.snapshot",
-  "memory.import.duplicates.read",
-  "memory.import.duplicates.snapshot",
   "memory.import.preview.read",
   "memory.import.preview.snapshot",
   "decision.chain.read",
@@ -2213,59 +2209,6 @@ const memoryBasisSnapshotSchema = object({
     complete: booleanValue,
   }),
 });
-export const MEMORY_CLASSIFY_MAXIMUM = 500;
-const memoryClassifyRefsSchema = array(machineString);
-const memoryClassifyQuerySchema = object({
-  ...envelope("query", "memory.classify.read"),
-  payload: object({
-    contentRefs: {
-      parse(input, path = "$.payload.contentRefs") {
-        const refs = memoryClassifyRefsSchema.parse(input, path);
-        if (refs.length < 1 || refs.length > MEMORY_CLASSIFY_MAXIMUM)
-          throw new ContractValidationError(path, "must hold 1 to 500 refs");
-        return refs;
-      },
-    },
-  }),
-});
-const memoryClassifySnapshotSchema = object({
-  ...envelope("snapshot", "memory.classify.snapshot"),
-  payload: object({
-    items: array(
-      object({
-        contentRef: machineString,
-        category: enumeration(MEMORY_CATEGORY_NAMES),
-        failed: booleanValue,
-      }),
-    ),
-  }),
-});
-export const MEMORY_IMPORT_DUPLICATES_MAXIMUM = 500;
-const memoryImportDuplicatesQuerySchema = object({
-  ...envelope("query", "memory.import.duplicates.read"),
-  payload: object({
-    contentRefs: {
-      parse(input, path = "$.payload.contentRefs") {
-        const refs = memoryClassifyRefsSchema.parse(input, path);
-        if (refs.length < 1 || refs.length > MEMORY_IMPORT_DUPLICATES_MAXIMUM)
-          throw new ContractValidationError(path, "must hold 1 to 500 refs");
-        return refs;
-      },
-    },
-  }),
-});
-const memoryImportDuplicatesSnapshotSchema = object({
-  ...envelope("snapshot", "memory.import.duplicates.snapshot"),
-  payload: object({
-    items: array(
-      object({
-        contentRef: machineString,
-        verdict: enumeration(["same", "unsure", "different", "skipped"]),
-        memoryId: nullable(machineString),
-      }),
-    ),
-  }),
-});
 export const MEMORY_IMPORT_PREVIEW_FILES_MAXIMUM = 10;
 export const MEMORY_IMPORT_PREVIEW_FILE_NAME_MAXIMUM = 128;
 export const MEMORY_IMPORT_PREVIEW_ITEMS_MAXIMUM = 500;
@@ -3619,10 +3562,6 @@ const schemasByType = {
   "memory.overview.snapshot": memoryOverviewSnapshotSchema,
   "memory.basis.read": memoryBasisQuerySchema,
   "memory.basis.snapshot": memoryBasisSnapshotSchema,
-  "memory.classify.read": memoryClassifyQuerySchema,
-  "memory.classify.snapshot": memoryClassifySnapshotSchema,
-  "memory.import.duplicates.read": memoryImportDuplicatesQuerySchema,
-  "memory.import.duplicates.snapshot": memoryImportDuplicatesSnapshotSchema,
   "memory.import.preview.read": memoryImportPreviewQuerySchema,
   "memory.import.preview.snapshot": memoryImportPreviewSnapshotSchema,
   "decision.chain.read": decisionChainQuerySchema,
