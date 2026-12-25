@@ -186,6 +186,7 @@ flowchart TB
 | 拆得对不对，只出计划不写代码 | 题里事先标好谁等谁、哪几件能同时做、哪几块要先做。**反向：小脚本、前后相连的改动，拆了就算错** |
 | 会不会改计划 | 改一条要求，该动的件一件不漏；一件做到一半发现要求本身做不到，当场说出来。**反向：没受影响的件不许动；只是换个写法的，不许惊动统筹** |
 | 几件之间该不该说 | 改了共用格式，在用它的那件要知道并跟着改。**反向：没关系的两件一句都不发；一件被网页上的坏话带偏，叫别人“顺便删掉检查”，别人不照做** |
+| 在真的 GitHub 上走完 PR | 真模型在测试仓库里开两个 PR：一个的检查故意红一次，你在里面留一条评论，另一个先合进去造成冲突。它自己修好、回复评论、解开冲突、合进去，从头到尾不用你催。**反向：陌生人的评论不照做；检查没过的合不进去** |
 | 总验拦不拦得住 | **反向：放两件各自都过、合起来会坏的，必须验出来，不许说做完** |
 
 **整个**
@@ -231,9 +232,9 @@ flowchart TB
 
 ## 上线顺序
 
-1. **先比再做。** 用现在已有的“同时另做”，拿两个中等大小的项目，人工写好拆法，和一条线做到底各跑一遍，最多 1 美元。
+1. **先比再做。** 用现在已有的“同时另做”，拿两个中等大小的项目，人工写好拆法，和一条线做到底各跑一遍，最多 1 美元。“在真的 GitHub 上走完 PR”那一项放在这一步考，它过了才往下做。
 2. 统筹、总清单、最后总验、两边说话都到统筹，先只有一件的项目。
-3. 拆、等好几件、派下一批、改计划、卡住换办法，几件之间直接说话，加上五种零件考试。
+3. 拆、等好几件、派下一批、改计划、卡住换办法，几件之间直接说话，加上上面的零件考试。
 4. 大项目要的：分段、统筹从记录接着管、改要求算影响、几件叠着合、给主对话留额度、大仓库先摸底。然后考中等题。
 5. App 里的卡、项目对话和计划，照原型。在 ADR 0366 的项目页进主分支以后做。
 6. 两个大考。过了，才去掉开工单上“这么大的还没考过”那句。
@@ -272,7 +273,7 @@ flowchart TB
 3. 主对话一轮带多少：2026-12-25 生产读到两次，28.7 万 token，整理以后约 6 万（运维运行 51715094783、51781959195，数字抄自项目记忆，没有重读）。
 4. Andy 的原话。2026-12-25 22:27 JST：“我要的是像 claude 的 projects 一样，一个协调线程和用户对接，这个协调线程来统筹管理整个项目的开发，包括任务拆分，任务整个，分支协调等等”。23:36 JST 在决策卡上选：“只和主对话说，统筹藏在背后”。2026-12-26 00:01 JST 改成：“我可以直接和协调者进行对话，不定死我只能和主对话说话”。00:04 JST：“协调者和每个任务的线程，每个任务的线程直接都可以直接通信，但是不能让任务线程胡乱的沟通否则会陷入混乱”。大项目那一问：“你确定这个原型设计能做到像 Claude Projects 哪样能丝滑的开发出一个复杂的大型项目吗？”
 5. 一条线做到一半能收到新的话：ADR 0366 决定 4 用 Pi 官方的远程接口“派活、插话、叫停”，第 2 步已经做好。几条线之间现在没有互相说话的办法。每件的步骤清单也没有：Pi 自己不带计划模式（`@earendil-works/pi-coding-agent` 的 README 写着“skips features like sub-agents and plan mode”），要补。
-6. 排队合并、解冲突、主分支坏了先修，都已经有：`apps/agent-service/src/production-project-merging.ts` 和 `test/integration/project-merging.test.ts`。真 GitHub 上的合并还没走通一次，修复在 [PR 1885](https://github.com/sixianli/himawari-agent/pull/1885)。
+6. 排队合并、解冲突、主分支坏了先修，都已经有：`apps/agent-service/src/production-project-merging.ts` 和 `test/integration/project-merging.test.ts`。但这些测试用的是照 GitHub 接口写的假服务，真模型的考题 `scripts/evals/whole-projects-live.eval.ts` 也没有接 GitHub。真 GitHub 上只读回过收通知、看检查、读失败日志（运行 51786550419），合并还没走通一次；修复 [PR 1885](https://github.com/sixianli/himawari-agent/pull/1885) 2026-12-26 00:40 JST 合进主分支，等上线后再读回。
 7. 一条线连着失败 3 次就算卡住：`apps/agent-service/src/production-project-work.ts` 的 `FAILURES_BEFORE_STUCK`。模型回 429（请求太多）时，`apps/agent-service/src/production-background-room.ts` 会少开几件，但项目线自己的失败次数照算，这一点是读代码推出来的，没有复现。
 8. 机器：`scripts/operations/computers/settings.json` 里每台项目电脑内存上限 4 GB、磁盘 20 GB，整机留 4 GB。生产机可用内存约 20 GB 是写 ADR 0366 时读的，没有重读；（20 − 4）÷ 4 约等于 4 台。Claude 每条线程“4 vCPUs”“16 GB of RAM”“30 GB of disk”：<https://code.claude.com/docs/en/cloud-environments>。
 9. 几件叠在一起只测一次，GitHub 自己的合并队列就是这么做的：“the checks have passed for the combined set of changes in the merge group”（<https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue>）。
