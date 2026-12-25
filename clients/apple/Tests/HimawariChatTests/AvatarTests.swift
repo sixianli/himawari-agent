@@ -536,7 +536,7 @@ struct AvatarPlaybackTests {
         return try reached()
     }
 
-    @Test func onScreenTheFlowerStopsWhenPagesCoverItAndMovesAgainWhenTheyClose() async throws {
+    @Test func onScreenTheFlowerStopsWhenCoveredOrScrolledAndMovesAgainAfterwards() async throws {
         _ = NSApplication.shared
         let host = NSHostingView(rootView: AvatarCanvas(mood: .thinking, step: .unlisted, still: false, pixels: 174))
         host.frame = NSRect(x: 0, y: 0, width: 87, height: 87)
@@ -548,7 +548,7 @@ struct AvatarPlaybackTests {
         host.layoutSubtreeIfNeeded()
         let view = try #require(surface(in: host))
 
-        for _ in 0 ..< 3 {
+        for scrolled in [false, true, false] {
             host.rootView = AvatarCanvas(mood: .thinking, step: .unlisted, still: false, pixels: 174)
             var last = try shapes(in: view)
             var moves = 0
@@ -561,9 +561,9 @@ struct AvatarPlaybackTests {
             #expect(moving, "the flower on screen does not move")
             #expect(view.isPlaying)
 
-            host.rootView = AvatarCanvas(mood: .thinking, step: .unlisted, still: true, pixels: 174)
+            host.rootView = AvatarCanvas(mood: .thinking, step: .unlisted, still: !scrolled, paused: scrolled, pixels: 174)
             let stopped = try await waitUntil { !view.isPlaying && !view.rendersContinuously }
-            #expect(stopped, "a covered flower keeps being drawn")
+            #expect(stopped, "the flower keeps being drawn when \(scrolled ? "the page scrolls" : "a page covers it")")
         }
     }
     #endif

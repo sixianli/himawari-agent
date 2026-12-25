@@ -8,29 +8,15 @@ extension M {
     }
     static var vaultAdd: String { text("加一项", ja: "追加", en: "Add an item") }
     static var vaultSecurityTitle: String { text("丢手机、换钥匙", ja: "紛失・鍵の交換", en: "Lost phone, new key") }
-    static var vaultSecuritySubtitle: String {
-        text("注销丢了的手机，或者换一把总钥匙", ja: "なくした iPhone を解除するか、マスターキーを交換", en: "Remove a lost phone or switch to a new master key")
-    }
     static func vaultUsedLine(_ site: String, _ when: String?) -> String {
         guard let when else { return site }
         return text("\(site) · \(when)用过", ja: "\(site) · \(when)に使用", en: "\(site) · used \(when)")
-    }
-    static var vaultManual: String { text("手动加", ja: "手入力で追加", en: "Add by hand") }
-    static var vaultManualSubtitle: String {
-        text("网站的用户名和密码", ja: "サイトのユーザー名とパスワード", en: "A site's username and password")
     }
     static var vaultWebsitesOnly: String {
         text(
             "这里只收网站密码。家里的 Wi-Fi 这类只想自己记的，放苹果“密码”App。",
             ja: "ここに入れるのはサイトのパスワードだけです。自宅の Wi-Fi など自分用の控えは Apple の「パスワード」App に入れてください。",
             en: "This is only for website passwords. Keep things you just want to remember, like your home Wi-Fi, in Apple's Passwords app."
-        )
-    }
-    static var vaultAddLater: String {
-        text(
-            "不先加也行：Himawari 用到一个没存过的网站时会来问你，你当场从“密码”里选。",
-            ja: "先に追加しなくても大丈夫。まだないサイトを使うとき、Himawari が聞きに来ます。",
-            en: "You can also skip this: when Himawari needs a site you haven't stored, Himawari will ask you then."
         )
     }
     static var vaultEncryptedHere: String {
@@ -49,6 +35,8 @@ extension M {
         #endif
     }
     static var vaultKeepSitePlaceholder: String { "example.com" }
+    static var vaultKindLogin: String { text("登录", ja: "ログイン", en: "Login") }
+    static var vaultKindKey: String { text("API key", ja: "API key", en: "API key") }
     static var vaultName: String { text("名字", ja: "名前", en: "Name") }
     static var vaultSite: String { text("网站", ja: "サイト", en: "Site") }
     static var vaultSitePlaceholder: String { "https://" }
@@ -61,6 +49,7 @@ extension M {
     static var vaultTOTPShort: String { text("两步验证密钥", ja: "2 段階認証の鍵", en: "Two-step key") }
     static var vaultSave: String { text("存好", ja: "保存", en: "Save") }
     static var vaultReplace: String { text("换一个", ja: "替える", en: "Replace") }
+    static func vaultReplaceField(_ field: String) -> String { text("换\(field)", ja: "\(field)を替える", en: "Replace \(field.lowercased())") }
     static var vaultReplaceWith: String { text("换成这个", ja: "これに替える", en: "Use this instead") }
     static var vaultStoredHidden: String { text("已存 · 不再显示", ja: "保存済み・表示しません", en: "Stored · never shown") }
     static var vaultSiteRow: String { text("能用在哪个网站", ja: "使えるサイト", en: "Works on") }
@@ -76,6 +65,7 @@ extension M {
         }
     }
     static var vaultDelete: String { text("删掉这一项", ja: "この項目を削除", en: "Delete this item") }
+    static var vaultDeleteNote: String { text("存的值一起删掉，找不回来。", ja: "保存した値も消え、元に戻せません。", en: "The stored value goes too and can't be brought back.") }
     static var vaultApproveTitle: String { text("批准一次使用", ja: "1 回の使用を承認", en: "Approve one use") }
     static func vaultOnlyFor(_ origin: String) -> String { text("只填进 \(origin)", ja: "\(origin) にだけ入力", en: "Only for \(origin)") }
     static var vaultMatches: String { text("名字和网站和你存的一致", ja: "名前とサイトは保存した内容と一致", en: "Name and site match what you stored") }

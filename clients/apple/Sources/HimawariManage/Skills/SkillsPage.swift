@@ -126,7 +126,9 @@ struct SkillDetailPage: View {
                     if skill.origin == .owner {
                         Section {
                             if let trial = detail.trial { trialRow(trial) }
-                            LabeledContent(M.skillReads, value: M.skillReads(detail.reads, last: detail.lastReadAt, now: now()))
+                            LabeledContent(M.skillReads) {
+                                Text(M.skillReads(detail.reads, last: detail.lastReadAt, now: now())).foregroundStyle(Color.hmMuted)
+                            }
                         } header: {
                             header(M.skillUse)
                         }
@@ -321,10 +323,6 @@ struct SkillFilePage: View {
     let name: String
     let path: String
 
-    private var text: String? {
-        store.details[name]?.files.first { $0.path == path }?.text
-    }
-
     var body: some View {
         SkillFileText(path: path, text: store.details[name]?.files.first { $0.path == path }?.text)
     }
@@ -337,7 +335,7 @@ struct SkillFileText: View {
     var body: some View {
         GroupedPage((path as NSString).lastPathComponent) {
             if let text {
-                Section {
+                ContentSections(nil, text: text, alwaysOffersRaw: true) {
                     Text(text)
                         .font(.footnote.monospaced())
                         .foregroundStyle(Color.hmText)

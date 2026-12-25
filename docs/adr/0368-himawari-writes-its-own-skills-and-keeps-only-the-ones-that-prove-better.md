@@ -147,7 +147,7 @@ implementation: in_progress
 
 可点原型：<https://claude.ai/artifact/3QSf8knosEHoMim3R6RzZY>（页面顶部写着“决定”一节的版本号）。
 
-入口在 Himawari 页 → 个性化 → 技能，紧挨着“记忆”。你会在“让它更懂我、照我的方式做事”的地方找它；[Gemini](https://support.google.com/gemini/answer/17094296) 放在 Customize 里，[Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude) 放在 Customize 里（有的版本侧栏写的是 Plugins）。页名用“技能”不用“插件”：Himawari 没有插件商店，页里放的就是技能；外部应用已经有自己的页，不放两处。编码时登记进 `clients/apple/information-architecture.json`。
+入口在 Himawari 页第一组，紧跟在“记忆”下面（[ADR 0385](0385-the-himawari-page-shows-himawari-first-and-every-second-level-page-uses-one-skeleton.md) 决定 2 从“个性化”挪出来；Mac 上还在“个性化”里，等 Mac 重新排版时挪）。你会在“让它更懂我、照我的方式做事”的地方找它；[Gemini](https://support.google.com/gemini/answer/17094296) 放在 Customize 里，[Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude) 放在 Customize 里（有的版本侧栏写的是 Plugins）。页名用“技能”不用“插件”：Himawari 没有插件商店，页里放的就是技能；外部应用已经有自己的页，不放两处。编码时登记进 `clients/apple/information-architecture.json`。
 
 <a id="cost"></a>
 

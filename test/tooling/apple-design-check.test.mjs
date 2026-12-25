@@ -15,13 +15,14 @@ import {
   findDrillInViolations,
   findEmptyStateViolations,
   findEndlessPictures,
-  findReturningScrollers,
   findFontViolations,
   findForgetfulSwitches,
+  findMainOnlyComparisons,
   findMainThreadReads,
   findPageSkeletonViolations,
   findPasteboardWrites,
   findPronounViolations,
+  findReturningScrollers,
   findSilentCopies,
   findSqueezedButtons,
   findSqueezedTiles,
@@ -124,10 +125,12 @@ it("rejects the system secondary text colours, which nearly fail contrast on the
     "Text(detail).font(.subheadline).foregroundStyle(.secondary)",
     "label.foregroundColor(.tertiary)",
     ".foregroundStyle(.quaternary)",
+    "LabeledContent(M.skillReads, value: M.skillReads(detail.reads, last: detail.lastReadAt, now: now()))",
   ]) {
     expect(findViolations(line, "X.swift").map((v) => v.code)).toContain("system-secondary-text");
   }
   expect(findViolations("Text(detail).foregroundStyle(Color.hmMuted)", "X.swift")).toEqual([]);
+  expect(findViolations("LabeledContent(M.lastUsed) {", "X.swift")).toEqual([]);
   expect(findViolations(".foregroundStyle(.secondaryAccent)", "X.swift")).toEqual([]);
 });
 
@@ -1008,6 +1011,29 @@ it("catches a picture decoded from base64 on the main thread", () => {
   ]);
 });
 
+it("catches an answer of the server decoded on the main thread", () => {
+  const file = "Sources/HimawariManage/Memory/MemoryStore.swift";
+  const shipped = `    public func load() async {
+        do {
+            async let overviewData = gateway.read(.v2, "memory.overview.read")
+            let decoder = JSONDecoder()
+            overview = try decoder.decode(Snapshot<MemoryOverview>.self, from: try await overviewData).payload
+            timers = try TimersSnapshot.decode(try await gateway.read(.v2, "timers.read"))
+        }
+    }`;
+  expect(findMainThreadReads(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["main-thread-read", 5],
+    ["main-thread-read", 6],
+  ]);
+  const fixed = `    public func load() async {
+        do {
+            overview = try await gateway.snapshot(.v2, "memory.overview.read", as: MemoryOverview.self)
+            timers = try await gateway.read(.v2, "timers.read", decode: TimersSnapshot.decode)
+        }
+    }`;
+  expect(findMainThreadReads(fixed, file)).toEqual([]);
+});
+
 it("catches a failed option that only vibrates", () => {
   const file = "Sources/HimawariChat/MessageOptionsView.swift";
   const shipped = `            do {
@@ -1159,6 +1185,20 @@ it("catches a looping animation that asks for every frame the screen can draw", 
             withAnimation(step.animation) { stage = step.stage }
             case .idling: .animation(minimumInterval: SunflowerSeeds.idleFrameInterval)`;
   expect(findUncappedLoops(fixed, file)).toEqual([]);
+});
+
+it("catches a view that can only be compared on the main thread, so the page over the chat was rebuilt in some launches", () => {
+  const file = "Sources/HimawariShell/StableContent.swift";
+  const shipped = `struct StableContent<Key: Equatable, Content: View>: View, @MainActor Equatable {
+    let key: Key
+    static func == (lhs: StableContent, rhs: StableContent) -> Bool { lhs.key == rhs.key }`;
+  expect(findMainOnlyComparisons(shipped, file).map((v) => [v.code, v.line])).toEqual([
+    ["compared-on-main-only", 1],
+  ]);
+  const fixed = `struct StableContent<Key: Equatable & Sendable, Content: View>: View, Equatable {
+    nonisolated let key: Key
+    nonisolated static func == (lhs: StableContent, rhs: StableContent) -> Bool { lhs.key == rhs.key }`;
+  expect(findMainOnlyComparisons(fixed, file)).toEqual([]);
 });
 
 it("catches a page that sets still things moving again, so its screenshot never settled", () => {

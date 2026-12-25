@@ -19,21 +19,20 @@ struct AgentPage: View {
                     Picker(M.agentPushLabel, selection: binding(agent, \.pushPolicy) { try await store.change(agent, pushPolicy: $0) }) {
                         ForEach(AgentPushPolicy.allCases) { Text(M.agentPush($0)).tag($0) }
                     }
+                    .tint(Color.hmMuted)
                     ServerSwitch(isOn: agent.status == .paused) { paused in
                         await finish { try await store.change(agent, status: paused ? .paused : .active) }
                     } label: {
                         Text(M.agentPaused)
                     }
-                } footer: {
-                    Text([
-                        agent.clientHost,
-                        agent.lastSeenAt.flatMap(Timestamp.parse).map { M.agentLastSeen(M.relative($0)) } ?? M.agentNeverSeen,
-                        M.agentPushes(agent.usage.memoryPushes),
-                    ].compactMap { $0 }.joined(separator: " · "))
-                    .foregroundStyle(Color.hmMuted)
                 }
                 .disabled(store.working)
                 Section {
+                    if let host = agent.clientHost {
+                        DetailFact(M.agentFrom, host)
+                    }
+                    DetailFact(M.agentLastUse, agent.lastSeenAt.flatMap(Timestamp.parse).map { M.relative($0) } ?? M.agentNeverSeen)
+                    DetailFact(M.agentPushesLabel, M.times(agent.usage.memoryPushes))
                     NavigationLink(value: HerPage.Page.agentMemories(agentId)) {
                         HerLinkLabel(title: M.agentMemories, value: "\(agent.savedMemories)")
                     }
@@ -61,6 +60,8 @@ struct AgentPage: View {
                         .foregroundStyle(Color.hmDanger)
                         .disabled(store.working)
                         .accessibilityIdentifier("agent-revoke")
+                } footer: {
+                    Text(M.agentRevokeDetail).foregroundStyle(Color.hmMuted)
                 }
             }
         }

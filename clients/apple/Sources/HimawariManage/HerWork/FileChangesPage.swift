@@ -10,7 +10,7 @@ struct FileVersionsPage: View {
     @State private var failed = false
 
     var body: some View {
-        GroupedPage(file.name) {
+        GroupedPage(file.shownName) {
             if let versions {
                 Section {
                     ForEach(Array(versions.enumerated()), id: \.element.fileId) { index, version in
@@ -145,14 +145,14 @@ struct FileChangesPage: View {
             }
             content
         }
-        .navigationTitle(file.name)
+        .navigationTitle(file.shownName)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
-                    Text(file.name)
+                    Text(file.shownName)
                         .font(.headline)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -214,13 +214,13 @@ struct FileChangesPage: View {
     private func expand(_ id: Int, diff: OwnerFileDiff) async {
         if afterLines == nil {
             guard let data = try? await store.content(of: diff.after) else { return }
-            afterLines = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
+            afterLines = OwnerFileDiff.lines(of: String(decoding: data, as: UTF8.self), count: diff.afterLineCount)
         }
         expanded.insert(id)
     }
 
     private func sideBySide(_ diff: OwnerFileDiff) -> some View {
-        ScrollView {
+        ReadingPage {
             if diff.after.kind == .image {
                 HStack(alignment: .top, spacing: 12) {
                     DiffImage(store: store, file: diff.before, label: M.diffBefore, tint: DiffPalette.removedText)
@@ -235,7 +235,13 @@ struct FileChangesPage: View {
 
     private func unavailable(_ diff: OwnerFileDiff, title: String, detail: String?) -> some View {
         VStack(spacing: 16) {
-            EmptyState(title: title, systemImage: "doc.text.magnifyingglass", detail: detail)
+            ContentUnavailableView {
+                Label(title, systemImage: "doc.text.magnifyingglass")
+            } description: {
+                if let detail {
+                    Text(detail).foregroundStyle(Color.hmMuted)
+                }
+            }
             if diff.kind != .unavailable {
                 HStack(spacing: 12) {
                     if let before = diff.before, before.canOpen {
@@ -283,7 +289,7 @@ struct DiffLinesList: View {
                 ContentUnavailableView(M.diffNothing, systemImage: "equal")
                     .frame(maxHeight: .infinity)
             } else {
-                ScrollView {
+                ReadingPage {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(rows) { row in
                             switch row {

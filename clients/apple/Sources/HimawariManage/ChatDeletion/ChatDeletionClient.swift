@@ -15,19 +15,16 @@ public struct ChatDeletionClient: Sendable {
     }
 
     func days() async throws -> ChatDays {
-        let data = try await gateway.read(.v2, "chat.deletion.days.read")
-        return try JSONDecoder().decode(Snapshot<ChatDays>.self, from: data).payload
+        try await gateway.snapshot(.v2, "chat.deletion.days.read", as: ChatDays.self)
     }
 
     func preview(_ pick: ChatDeletionPick, with mentions: [ChatMention] = []) async throws -> ChatDeletionPreview {
-        let data = try await gateway.read(.v2, "chat.deletion.preview.read", payload: ["rounds": Self.rounds(pick, with: mentions)])
-        return try JSONDecoder().decode(Snapshot<ChatDeletionPreview>.self, from: data).payload
+        try await gateway.snapshot(.v2, "chat.deletion.preview.read", payload: ["rounds": Self.rounds(pick, with: mentions)], as: ChatDeletionPreview.self)
     }
 
     func mentions(_ pick: ChatDeletionPick) async throws -> [ChatMention] {
-        struct Found: Decodable { let mentions: [ChatMention] }
-        let data = try await gateway.read(.v2, "chat.deletion.mentions.read", payload: ["rounds": Self.rounds(pick, with: [])])
-        return try JSONDecoder().decode(Snapshot<Found>.self, from: data).payload.mentions
+        struct Found: Decodable, Sendable { let mentions: [ChatMention] }
+        return try await gateway.snapshot(.v2, "chat.deletion.mentions.read", payload: ["rounds": Self.rounds(pick, with: [])], as: Found.self).mentions
     }
 
     private static func rounds(_ pick: ChatDeletionPick, with mentions: [ChatMention]) -> JSONValue {
@@ -84,8 +81,7 @@ public struct ChatDeletionClient: Sendable {
     }
 
     func trash() async throws -> [TrashedChat] {
-        struct Trash: Decodable { let deletions: [TrashedChat] }
-        let data = try await gateway.read(.v2, "chat.deletion.trash.read")
-        return try JSONDecoder().decode(Snapshot<Trash>.self, from: data).payload.deletions
+        struct Trash: Decodable, Sendable { let deletions: [TrashedChat] }
+        return try await gateway.snapshot(.v2, "chat.deletion.trash.read", as: Trash.self).deletions
     }
 }

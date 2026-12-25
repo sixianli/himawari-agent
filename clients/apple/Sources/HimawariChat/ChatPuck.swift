@@ -38,6 +38,24 @@ extension AvatarMood {
     var passes: Bool { self == .finished || self == .failed || self == .stopped }
 }
 
+extension ChatStore {
+    public func herPageMood(in threadId: String?, ownerAwaited: Bool) -> AvatarMood {
+        guard let threadId else { return offlineShown ? .offline : .idle }
+        let mood = AvatarMood.chat(
+            line: newestLine(in: threadId),
+            offline: offlineShown,
+            awaitingReply: awaitsReply(in: threadId),
+            composing: false,
+            ownerAwaited: ownerAwaited
+        )
+        return mood.passes ? .idle : mood
+    }
+
+    public func runningRounds(in threadId: String?) -> Int {
+        threadId.flatMap { details[$0] }?.runs.filter(\.isWorking).count ?? 0
+    }
+}
+
 extension AvatarStep {
     static func chat(line: ProcessLine?, motion: String?) -> AvatarStep {
         guard case let .working(doing) = line, doing.activity == .step else { return .unlisted }

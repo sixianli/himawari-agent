@@ -37,6 +37,7 @@ const record = (
   output: "",
   activity: "",
   activityIcon: "",
+  fields: [],
   motion: "",
   text: "",
   occurredAt: at(seconds),

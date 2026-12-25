@@ -173,6 +173,21 @@ public struct OwnerAllowance: Decodable, Sendable, Hashable, Identifiable {
     public let createdAt: String
 
     public var id: String { allowanceId }
+
+    public enum Term: String, CaseIterable, Sendable {
+        case always
+        case days
+        case thisTask = "this_task"
+        case other
+    }
+
+    public var term: Term { Term(rawValue: allowFor) ?? .other }
+}
+
+public struct AllowanceGroup: Identifiable, Sendable, Equatable {
+    public let term: OwnerAllowance.Term
+    public let allowances: [OwnerAllowance]
+    public var id: String { term.rawValue }
 }
 
 public enum MemoryEntry: Identifiable, Sendable, Equatable {
@@ -269,10 +284,11 @@ extension MemoryOrganizer {
 }
 
 enum Timestamp {
+    private static let precise = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let whole = Date.ISO8601FormatStyle()
+
     static func parse(_ value: String) -> Date? {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+        (try? precise.parse(value)) ?? (try? whole.parse(value))
     }
 }
 

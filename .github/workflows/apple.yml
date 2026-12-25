@@ -22,7 +22,7 @@ on:
         type: string
         default: ""
       compare_to:
-        description: 只跑滚动时，同一台机器上拿哪个提交做对照
+        description: 只跑滚动时，同一台机器上拿哪个提交做对照；填 none 就不编也不量对照，省一半 Mac 时间
         type: string
         default: origin/main
       profile:
@@ -33,6 +33,10 @@ on:
         description: 只跑滚动时，跑哪些场景（逗号分隔，空着跑全部；老提交里没有的场景别填）
         type: string
         default: ""
+      runs:
+        description: 只跑滚动时，每个场景量几遍（各场景轮流跑；机器忙闲差很多，要比两种做法至少 6 遍）
+        type: string
+        default: "2"
 permissions:
   contents: read
 concurrency:
@@ -328,7 +332,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: 分支上手动跑时，同一台机器再编一份对照版（默认 main）
-        if: ${{ github.ref != 'refs/heads/main' }}
+        if: ${{ github.ref != 'refs/heads/main' && inputs.compare_to != 'none' }}
         env:
           COMPARE_TO: ${{ inputs.compare_to || 'origin/main' }}
         run: |
@@ -347,26 +351,28 @@ jobs:
       - name: 长对话上下滚动，量掉帧
         env:
           PROFILE: ${{ inputs.profile || 'realistic' }}
+          RUNS: ${{ inputs.runs || '2' }}
           LOADS: ${{ inputs.loads || 'all' }}
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Himawari.app"
           --loads "$LOADS"
-          --runs 2
+          --runs "$RUNS"
           --max-worst-ms 2000
           --profile "$PROFILE"
           --out "$RUNNER_TEMP/scroll-bench"
       - name: 同一台机器上对照版跑同样的滚动，做改前对照
-        if: ${{ !cancelled() && github.ref != 'refs/heads/main' }}
+        if: ${{ !cancelled() && github.ref != 'refs/heads/main' && inputs.compare_to != 'none' }}
         env:
           PROFILE: ${{ inputs.profile || 'realistic' }}
+          RUNS: ${{ inputs.runs || '2' }}
           LOADS: ${{ inputs.loads || 'baseline,realistic,plain,long,table,code,sheet-memory,sheet-memory-alone,sheet-models,sheet-models-alone,sheet-her,sheet-her-alone,idle-realistic,idle-realistic-still,idle-answering,idle-background' }}
         run: >-
           bash clients/apple/scripts/scroll-bench.sh
           --app "$RUNNER_TEMP/dd-main/Build/Products/Debug-iphonesimulator/Himawari.app"
           --loads "$LOADS"
           --profile "$PROFILE"
-          --runs 2
+          --runs "$RUNS"
           --max-worst-ms 100000
           --out "$RUNNER_TEMP/scroll-bench/main"
       - if: ${{ always() }}

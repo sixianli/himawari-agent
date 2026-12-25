@@ -142,6 +142,11 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "perception.usage.snapshot",
   "perception.health.read",
   "perception.health.snapshot",
+  "perception.places.read",
+  "perception.places.snapshot",
+  "perception.place_days.read",
+  "perception.place_days.snapshot",
+  "perception.place.name",
   "perception.settings.change",
   "perception.deletion.plan",
   "perception.deletion.read",
@@ -205,7 +210,9 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "chat.deletion.restore",
   "chat.deletion.purge",
   "files.list.read",
+  "files.section.read",
   "files.list.snapshot",
+  "files.section.snapshot",
   "files.versions.read",
   "files.versions.snapshot",
   "files.diff.read",
@@ -863,6 +870,55 @@ const perceptionHealthSnapshotSchema = object({
       }),
     ),
     generatedAt: timestamp,
+  }),
+});
+export const PERCEPTION_PLACE_NAME_MAXIMUM = 64;
+const coordinateSchema = object({
+  latitude: numberInRange(-90, 90),
+  longitude: numberInRange(-180, 180),
+});
+const perceptionPlacesQuerySchema = object({
+  ...envelope("query", "perception.places.read"),
+  payload: object({ day: nullable(perceptionDaySchema) }),
+});
+const perceptionPlacesSnapshotSchema = object({
+  ...envelope("snapshot", "perception.places.snapshot"),
+  payload: object({
+    day: perceptionDaySchema,
+    places: array(
+      object({
+        recordIds: array(machineString),
+        name: nullable(boundedString(512)),
+        renamed: booleanValue,
+        latitude: numberInRange(-90, 90),
+        longitude: numberInRange(-180, 180),
+        accuracyMeters: nullable(numberInRange(0, 100_000)),
+        arrivedAt: nullable(timestamp),
+        departedAt: nullable(timestamp),
+        timeZone: nullable(boundedString(64)),
+      }),
+    ),
+    route: array(coordinateSchema),
+    generatedAt: timestamp,
+  }),
+});
+const perceptionPlaceDaysQuerySchema = object({
+  ...envelope("query", "perception.place_days.read"),
+  payload: object({ before: nullable(perceptionDaySchema) }),
+});
+const perceptionPlaceDaysSnapshotSchema = object({
+  ...envelope("snapshot", "perception.place_days.snapshot"),
+  payload: object({
+    days: array(object({ day: perceptionDaySchema, places: integer(1) })),
+    nextBefore: nullable(perceptionDaySchema),
+    generatedAt: timestamp,
+  }),
+});
+const perceptionPlaceNameCommandSchema = object({
+  ...commandEnvelope("perception.place.name"),
+  payload: object({
+    recordIds: array(machineString),
+    name: nullable(boundedString(PERCEPTION_PLACE_NAME_MAXIMUM)),
   }),
 });
 const perceptionUsageQuerySchema = object({
@@ -1594,6 +1650,8 @@ export const FILE_LIST_KINDS = [
   "other",
 ] as const;
 export const FILE_LIST_ORIGINS = ["uploaded", "generated"] as const;
+export const FILE_LIST_SECTIONS = ["finished", "photos", "files", "working"] as const;
+export const FILE_ITEM_SECTIONS = ["photos", "files", "working"] as const;
 export const FILE_LIST_PAGE_LIMIT = 100;
 const fileListCursorSchema: Schema<string> = {
   parse(input, path = "$") {
@@ -1742,11 +1800,22 @@ const filesListQuerySchema = object({
     search: nullable(boundedString(200)),
   }),
 });
+const filesSectionQuerySchema = object({
+  ...envelope("query", "files.section.read"),
+  payload: object({
+    section: nullable(enumeration(FILE_LIST_SECTIONS)),
+    before: nullable(fileListCursorSchema),
+    limit: integer(1, FILE_LIST_PAGE_LIMIT),
+    search: nullable(boundedString(200)),
+  }),
+});
 const fileListItemSchema = object({
   fileId: machineString,
   threadId: machineString,
   threadTitle: nullable(boundedString(256)),
   name: boundedString(256),
+  title: nullable(boundedString(256)),
+  section: enumeration(FILE_ITEM_SECTIONS),
   kind: enumeration(FILE_LIST_KINDS),
   origin: enumeration(FILE_LIST_ORIGINS),
   mediaType: boundedString(128),
@@ -1758,6 +1827,14 @@ const fileListItemSchema = object({
 });
 const filesListSnapshotSchema = object({
   ...envelope("snapshot", "files.list.snapshot"),
+  payload: object({
+    files: array(fileListItemSchema),
+    nextCursor: nullable(fileListCursorSchema),
+    generatedAt: timestamp,
+  }),
+});
+const filesSectionSnapshotSchema = object({
+  ...envelope("snapshot", "files.section.snapshot"),
   payload: object({
     files: array(fileListItemSchema),
     nextCursor: nullable(fileListCursorSchema),
@@ -2180,6 +2257,7 @@ const mcpConnectionsQuerySchema = object({
 const mcpConnectionsSnapshotSchema = object({
   ...envelope("snapshot", "mcp.connections.snapshot"),
   payload: object({
+    address: boundedString(2048),
     connections: array(
       object({
         id: machineString,
@@ -4097,6 +4175,11 @@ const schemasByType = {
   "perception.usage.snapshot": perceptionUsageSnapshotSchema,
   "perception.health.read": perceptionHealthQuerySchema,
   "perception.health.snapshot": perceptionHealthSnapshotSchema,
+  "perception.places.read": perceptionPlacesQuerySchema,
+  "perception.places.snapshot": perceptionPlacesSnapshotSchema,
+  "perception.place_days.read": perceptionPlaceDaysQuerySchema,
+  "perception.place_days.snapshot": perceptionPlaceDaysSnapshotSchema,
+  "perception.place.name": perceptionPlaceNameCommandSchema,
   "perception.settings.change": perceptionSettingsChangeCommandSchema,
   "perception.deletion.plan": perceptionDeletionPlanQuerySchema,
   "perception.deletion.read": perceptionDeletionReadQuerySchema,
@@ -4160,7 +4243,9 @@ const schemasByType = {
   "chat.deletion.restore": chatDeletionRestoreCommandSchema,
   "chat.deletion.purge": chatDeletionPurgeCommandSchema,
   "files.list.read": filesListQuerySchema,
+  "files.section.read": filesSectionQuerySchema,
   "files.list.snapshot": filesListSnapshotSchema,
+  "files.section.snapshot": filesSectionSnapshotSchema,
   "files.versions.read": filesVersionsQuerySchema,
   "files.versions.snapshot": filesVersionsSnapshotSchema,
   "files.diff.read": filesDiffQuerySchema,

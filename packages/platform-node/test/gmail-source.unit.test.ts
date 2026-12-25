@@ -186,6 +186,18 @@ describe("[PG-11] Gmail read-only source", () => {
     expect(fake.calls[1]).toMatchObject({ url: "https://oauth2.googleapis.com/revoke" });
   });
 
+  it("tells what the owner granted from Google's own answer, asking Google once after a restart", async () => {
+    const fake = fakeGoogle(() =>
+      json({ access_token: "access-new", scope: GMAIL_READONLY_SCOPE }),
+    );
+    const client = oauth(fake.fetch);
+    expect(await client.grantedScopes("refresh-kept")).toEqual([GMAIL_READONLY_SCOPE]);
+    expect(await client.grantedScopes("refresh-kept")).toEqual([GMAIL_READONLY_SCOPE]);
+    expect(fake.calls).toHaveLength(1);
+    const silent = oauth(fakeGoogle(() => json({ access_token: "access-new" })).fetch);
+    expect(await silent.grantedScopes("refresh-kept")).toEqual([]);
+  });
+
   it("[PG-10] never calls the Calendar API or any Gmail write endpoint", async () => {
     const fake = google();
     const reader = flatMailReader(

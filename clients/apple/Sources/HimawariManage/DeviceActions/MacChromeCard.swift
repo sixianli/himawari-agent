@@ -3,12 +3,13 @@ import HimawariDesign
 import SwiftUI
 
 struct MacChromeCard: View {
+    var place = ConsentPlace.page
     let model: DeviceActionsModel
     let approval: PendingApproval
     let macChrome: PendingApproval.MacChrome
 
     var body: some View {
-        ConsentFrame(notice: model.notices[approval.id]?.text) {
+        ConsentFrame(place: place, notice: model.notices[approval.id]?.text) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(approval.title)
                     .hmType(DesignTokens.TypeScale.navTitle)

@@ -952,6 +952,45 @@ describe("[ADR-0375] deleting a round", () => {
     expect(settled("run-after")).toMatchObject({ state: "done", preview: WORD });
   });
 
+  it("takes the title made from the chat off a file that stays, and puts it back", () => {
+    insert("thread_artifacts", {
+      id: "file",
+      thread_id: "t",
+      run_id: "run-gone",
+      tool_call_id: "call-file",
+      source: "write",
+      path: "list.md",
+      kind: "document",
+      media_type: "text/markdown",
+      size_bytes: 1,
+      version: 1,
+      overlapped: 0,
+      created_at: AT,
+    });
+    insert("file_labels", {
+      artifact_id: "file",
+      run_id: "run-gone",
+      title_ref: payload("p-file-title", `title ${WORD}`),
+      role: "result",
+      created_at: AT,
+    });
+    const labels = () => database.prepare("SELECT title_ref FROM file_labels").pluck().all();
+    const { record, bundle } = trash(["message-gone-owner"]);
+    expect(labels()).toEqual([]);
+    expect(placesHolding(WORD)).toEqual([]);
+    expect(database.prepare("SELECT id FROM thread_artifacts").pluck().all()).toEqual(["file"]);
+    store.restore({
+      ...SCOPE,
+      deletionId: record.id,
+      bundle,
+      skillEvidence: [],
+      authority: AUTHORITY,
+      settledAt: AT,
+    });
+    expect(labels()).toEqual(["p-file-title"]);
+    expect(placesHolding(WORD)).toContain("payloads.ciphertext");
+  });
+
   it("still refuses to rewrite the record of a round nobody deleted", () => {
     trash(["message-gone-owner"]);
     expect(() =>

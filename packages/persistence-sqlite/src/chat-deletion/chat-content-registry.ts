@@ -67,7 +67,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     approval_requests attention_decisions automatic_action_reviews capability_invocation_receipts
     gateway_run_snapshots gateway_stream_events inbox_deliveries round_titles missed_records
     held_file_changes run_background_holds conversation_heads conversation_segments
-    vault_release_requests device_actions run_set_asides`,
+    vault_release_requests device_actions run_set_asides file_labels`,
     taken(run()),
   ),
   thread_task_changes: taken(run()),
@@ -206,7 +206,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     recovery_points backup_restore_markers storage_health_samples service_heartbeats
     service_processes service_release_starts skill_reads abilities owed_asks owed_reviews machine_samples app_reports app_scroll_hitches
     ledger_observation_start ledger_observation_checks observation_events real_eval_runs
-    limit_usage own_mail_months own_mail_submissions own_mail_reads chat_app_turns chat_app_deliveries memory_number_counters sensitive_interceptions web_push_outbox web_push_attempts
+    app_connection_profiles limit_usage own_mail_months own_mail_submissions own_mail_reads chat_app_turns chat_app_deliveries memory_number_counters sensitive_interceptions web_push_outbox web_push_attempts
     web_push_feedback web_push_cursors background_work_activities notification_action_tokens
     reliable_event_consumptions developer_recording_starts vault_usage schema_metadata
     schema_migration_ledger gateway_read_model_metadata attention_policy_states main_threads
@@ -237,7 +237,7 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     health_fallback health_fallback_days location_track_points perception_records perception_episodes perception_extractions
     perception_media_items perception_media_links perception_search_terms
     perception_search_index_state perception_deletions perception_deletion_scopes
-    perception_command_utterances`,
+    perception_command_utterances owner_place_names`,
   ),
   ...kept(
     "other-source",
