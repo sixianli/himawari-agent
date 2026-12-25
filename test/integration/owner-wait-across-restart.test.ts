@@ -234,6 +234,7 @@ describe("a round that stopped to wait for the owner survives a new version taki
         answers: ["办好了"],
         tools: () => ({
           apps: {
+            onlyReads: async () => false,
             run: async (_call, hooks) => {
               for (const step of ["one", "two", "three"])
                 await hooks.authorize(

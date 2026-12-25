@@ -669,6 +669,34 @@ describe("SQLite governed deletion", () => {
       ).toBe(kept);
   });
 
+  it("[ADR-0400] deleting a Thread removes what was waiting there for a broken tool, with its text", async () => {
+    const resource = await fixture();
+    const database = openQualifiedDatabase(resource.databasePath);
+    insertPayload(database, { ref: "payload-waiting" });
+    database
+      .prepare(
+        `INSERT INTO tool_recovery_waits (id, owner_id, agent_id, message_id, tool, content_ref,
+           status, expires_at, next_try_at, created_at, updated_at)
+         SELECT 'r-0000000001', owner_id, agent_id, id, 'web_search', 'payload-waiting', 'waiting',
+           ?, ?, ?, ? FROM thread_messages WHERE thread_id = 'thread-delete' LIMIT 1`,
+      )
+      .run(T0, T0, T0, T0);
+    database
+      .prepare("UPDATE scheduled_jobs SET status = 'paused', revision = revision + 1 WHERE id = ?")
+      .run("task-delete");
+    database.close();
+    const count = (sql: string) => scalar(resource.databasePath, sql);
+    expect(count("SELECT COUNT(*) FROM tool_recovery_waits")).toBe(1);
+
+    const thread = await resource.adapter.deleteImmediately({
+      objectType: "thread",
+      objectId: "thread-delete",
+    });
+    expect(thread.lifecycle).toBe("deleted_verified");
+    expect(count("SELECT COUNT(*) FROM tool_recovery_waits")).toBe(0);
+    expect(count("SELECT COUNT(*) FROM payloads WHERE ref = 'payload-waiting'")).toBe(0);
+  });
+
   it("[ADR-0379] deleting the conversation of a background job also removes what Himawari based it on", async () => {
     const resource = await fixture();
     const database = openQualifiedDatabase(resource.databasePath);

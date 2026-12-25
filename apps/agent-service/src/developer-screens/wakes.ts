@@ -22,6 +22,7 @@ import {
   TIMER_EVENT_KIND,
 } from "../production-subthreads.js";
 import { TIME_ZONE_CHANGED_EVENT_KIND } from "../production-time-zone-inbox.js";
+import { TOOL_RECOVERED_EVENT_KIND } from "../production-tool-recovery.js";
 import { TRIAL_EVENT_KIND } from "../production-trials.js";
 import { UNTOLD_RESULTS_EVENT_KIND } from "../production-untold-results.js";
 import { earlierContext, isChat, type ScreenContext, within } from "./context.js";
@@ -32,6 +33,7 @@ export const WAKE_NAMES: Readonly<Record<string, string>> = {
   [OWN_MAIL_EVENT_KIND]: "它自己的邮箱来了信",
   [OWN_MAIL_OWNER_EVENT_KIND]: "你发给它一封信",
   [OWED_EVENT_KIND]: "欠着的事差的本事有了",
+  [TOOL_RECOVERED_EVENT_KIND]: "坏掉的工具好了，接着办挂着的事",
   [PHONE_CALL_EVENT_KIND]: "替你打的电话打完了",
   [REMINDER_EVENT_KIND]: "你定的事到点",
   [REVIEW_EVENT_KIND]: "自己回顾",

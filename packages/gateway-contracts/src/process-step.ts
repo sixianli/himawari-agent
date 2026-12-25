@@ -384,6 +384,16 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Updating something it still owes you",
     ja: "できなかったことを更新",
   }),
+  recovery_wait_create: entry("history", {
+    "zh-CN": "等工具恢复再接着办",
+    en: "Waiting for a tool to come back",
+    ja: "ツールの復旧を待つ",
+  }),
+  recovery_wait_cancel: entry("history", {
+    "zh-CN": "不再等工具恢复",
+    en: "No longer waiting for a tool",
+    ja: "ツールの復旧待ちをやめる",
+  }),
   scheduled_task_create: entry("calendar", {
     "zh-CN": "定一个跟进任务",
     en: "Scheduling a follow-up",

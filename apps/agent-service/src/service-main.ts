@@ -339,6 +339,7 @@ import { ProductionThreadTasks } from "./production-thread-tasks.js";
 import { parseThreadTitle } from "./production-thread-titles.js";
 import { followOwnerTimeZone } from "./production-time-zone-inbox.js";
 import { productionToolActionRegistry } from "./production-tool-actions.js";
+import { ProductionToolRecovery } from "./production-tool-recovery.js";
 import { ProductionTrials } from "./production-trials.js";
 import { ProductionUnneededBoard } from "./production-unneeded-board.js";
 import { ProductionUntoldResults } from "./production-untold-results.js";
@@ -1010,6 +1011,7 @@ export async function startTenantRuntime(
   let reminderInbox: ProductionReminderInbox | undefined;
   let reviews: ProductionReviews | undefined;
   let owedThings: ProductionOwed | undefined;
+  let toolRecovery: ProductionToolRecovery | undefined;
   let trials: ProductionTrials | undefined;
   let timerSubthreads: ProductionSubthreads | undefined;
   let applePush: ProductionApplePush | undefined;
@@ -1080,6 +1082,11 @@ export async function startTenantRuntime(
   lifecycle.register({
     name: "owed-things",
     stopAccepting: () => owedThings?.stop(),
+    close: () => undefined,
+  });
+  lifecycle.register({
+    name: "tool-recovery",
+    stopAccepting: () => toolRecovery?.stop(),
     close: () => undefined,
   });
   lifecycle.register({
@@ -2469,6 +2476,25 @@ export async function startTenantRuntime(
           }),
       });
       owedThings = owed;
+      const recovery = new ProductionToolRecovery({
+        ownerId: configuration.ownerId,
+        agentId: configuration.agentId,
+        store: repository.toolRecovery(),
+        actions: toolActions,
+        payloads,
+        protector,
+        clock: { now: () => clock.now() },
+        timeZone: ownerTimeZone,
+        mainThread: mainThreadOf,
+        backoff: inboxRetrySettings(configuration),
+        onFailure: (error) =>
+          writeServiceDiagnostic(errorOutput, {
+            component: "agent-service",
+            event: "tool_recovery.failed",
+            code: stableErrorCode(error),
+          }),
+      });
+      toolRecovery = recovery;
       reviews = new ProductionReviews({
         ownerId: configuration.ownerId,
         agentId: configuration.agentId,
@@ -2728,6 +2754,7 @@ export async function startTenantRuntime(
             code: stableErrorCode(error),
           }),
       });
+      recovery.attachTrials(trials);
       void followOwnerTimeZone(
         ownerTimeZone,
         [() => reminderWriter.followOwnerTimeZone(), () => subthreads.followOwnerTimeZone()],
@@ -2889,6 +2916,7 @@ export async function startTenantRuntime(
         talkOnlyRun: (runId) => inboxRuns.talkOnly(runId),
         reviews: { schedule: reviews, missed: missedRecords },
         owed,
+        recovery,
         subthreads,
         ...(projectWork ? { projects: projectWork } : {}),
         ...(onlineWork ? { online: onlineWork } : {}),
@@ -4295,6 +4323,7 @@ export async function startTenantRuntime(
         account: (runId) => accounts.read(runId),
         reminders: async () => (await reminderWriter.list()).reminders,
         commands: (threadId) => tools.background?.waitingFor(threadId) ?? [],
+        recoveries: (threadId) => recovery.waitingFor(threadId),
         store: repository.runObservations(),
         now: () => clock.now(),
         onFailure: (error) =>
@@ -4306,6 +4335,7 @@ export async function startTenantRuntime(
       });
       runs = createProductionRunComposition({
         ...(endings ? { endings } : {}),
+        recovery,
         searchText: ({ runId }) => inboxSearchTexts.get(runId),
         ...(projects
           ? {
@@ -4764,6 +4794,7 @@ export async function startTenantRuntime(
             missedBoard: (threadId) => missedRecords.board(threadId),
             reviewBoard: (threadId) => requireValue(reviews).board(threadId),
             owedBoard: (threadId) => owed.board(threadId),
+            recoveryBoard: (threadId) => recovery.board(threadId),
             skillIndex: async (contextWindow, runId) =>
               skills.book.indexText(contextWindow, await trials?.skillIn(runId)),
             runsInSubthread: async (runId) =>
@@ -4999,6 +5030,7 @@ export async function startTenantRuntime(
             ...(reminderInbox ? { reminders: reminderInbox } : {}),
             ...(reviews ? { reviews } : {}),
             owed,
+            recovery,
             ...(trials ? { trials } : {}),
             ...(perceptionInbox ? { perception: perceptionInbox } : {}),
             timerReminders: {

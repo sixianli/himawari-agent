@@ -127,6 +127,12 @@
 ----
 没有记下：参数不对、编号不存在，引用的消息不是用户发的，或者缺了该写的原因、该引用的用户消息。按工具说明改好再试，不要编造编号；没记成就不要告诉用户已经记下。
 
+== tools.result.recovery-wait.rejected ==
+用途：recovery_wait_create、recovery_wait_cancel 被拒绝时给模型的说明
+位置：tools　输出：free-text
+----
+没有做成：参数不对、编号不存在、时间已经过了、引用的消息不是用户发的，或者这一轮里那个工具没有失败过、失败的那一步不是只查只读的。按工具说明改好再试；没挂上就不要告诉用户会接着试，照实说卡在哪。
+
 == tools.result.review.rejected ==
 用途：review_schedule、missed_record 被拒绝时给模型的说明
 位置：tools　输出：free-text

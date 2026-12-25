@@ -61,14 +61,15 @@ import {
   TOOL_RESULT_OFFER_OPTIONS_REJECTED,
   TOOL_RESULT_ONLINE_BRIEF_RETURNED,
   TOOL_RESULT_ONLINE_REJECTED,
-  TOOL_RESULT_OWED_NOT_OFFERED,
-  TOOL_RESULT_OWED_REJECTED,
   TOOL_RESULT_OUTBOUND_CONTENT_RETURNED,
   TOOL_RESULT_OUTBOUND_SECRET,
+  TOOL_RESULT_OWED_NOT_OFFERED,
+  TOOL_RESULT_OWED_REJECTED,
   TOOL_RESULT_PHONE_CALL_REJECTED,
   TOOL_RESULT_RECALL_INPUT_INVALID,
   TOOL_RESULT_RECALL_UNAVAILABLE,
   TOOL_RESULT_RECORD_PROPOSAL_OUTCOME_REJECTED,
+  TOOL_RESULT_RECOVERY_REJECTED,
   TOOL_RESULT_REMINDER_MEMORY_NOT_READY,
   TOOL_RESULT_REMINDER_REJECTED,
   TOOL_RESULT_REMINDER_UNAVAILABLE,
@@ -104,6 +105,7 @@ import {
   type AppCallAccess,
   type AppCodeBatchRow,
   AppToolError,
+  appReportedError,
   appToolDescriptors,
   type ProductionAppTools,
 } from "./production-app-tools.js";
@@ -145,6 +147,7 @@ import type {
 import {
   MailReadInputError,
   mailReadDescriptor,
+  mailReadGaveOut,
   type ProductionMailRead,
 } from "./production-mail-read.js";
 import {
@@ -178,7 +181,6 @@ import {
   missedRecordDescriptor,
   type ProductionMissedRecords,
 } from "./production-missed-records.js";
-import { OwedInputError, owedToolDescriptors, type ProductionOwed } from "./production-owed.js";
 import {
   ONLINE_TOOL,
   type OnlineConsent,
@@ -186,6 +188,7 @@ import {
   onlineToolDescriptor,
   type ProductionOnlineWork,
 } from "./production-online-work.js";
+import { OwedInputError, owedToolDescriptors, type ProductionOwed } from "./production-owed.js";
 import {
   OwnerRuleError,
   ownerRuleToolDescriptors,
@@ -271,6 +274,12 @@ import {
   productionToolActionRegistry,
   WEB_SEND_CAPABILITY_REF,
 } from "./production-tool-actions.js";
+import {
+  type ProductionToolRecovery,
+  type ReadTool,
+  ToolRecoveryInputError,
+  toolRecoveryDescriptors,
+} from "./production-tool-recovery.js";
 import type { ProductionTrials } from "./production-trials.js";
 import {
   type ProductionVaultTools,
@@ -295,6 +304,7 @@ const BUILTIN_PREFLIGHT: Readonly<
   "owner-message": { prefix: "tell-owner", reasonCode: "TELL_OWNER_OWNER_SCOPE" },
   "owner-review": { prefix: "review", reasonCode: "REVIEW_OWNER_SCOPE" },
   "owner-owed": { prefix: "owed", reasonCode: "OWED_OWNER_SCOPE" },
+  "owner-recovery": { prefix: "recovery", reasonCode: "RECOVERY_OWNER_SCOPE" },
   "owner-mail": { prefix: "mail-read", reasonCode: "MAIL_READ_OWNER_SCOPE" },
   "owner-options": { prefix: "offer-options", reasonCode: "OFFER_OPTIONS_OWNER_SCOPE" },
   "owner-subthread": { prefix: "subthread", reasonCode: "SUBTHREAD_OWNER_SCOPE" },
@@ -726,6 +736,7 @@ export interface ProductionRuntimeToolsOptions {
     readonly missed: Pick<ProductionMissedRecords, "run">;
   };
   readonly owed?: Pick<ProductionOwed, "run">;
+  readonly recovery?: Pick<ProductionToolRecovery, "run" | "observe" | "repeats">;
   readonly subthreads?: Pick<ProductionSubthreads, "run" | "conversation" | "canOpenSubthreads">;
   readonly projects?: Pick<ProductionProjectWork, "run">;
   readonly online?: Pick<ProductionOnlineWork, "run">;
@@ -741,7 +752,7 @@ export interface ProductionRuntimeToolsOptions {
   readonly ownerRules?: Pick<ProductionOwnerRuleTools, "run">;
   readonly perception?: Pick<ProductionPerceptionTools, "run">;
   readonly vault?: Pick<ProductionVaultTools, "run">;
-  readonly apps?: Pick<ProductionAppTools, "run">;
+  readonly apps?: Pick<ProductionAppTools, "run" | "onlyReads">;
   readonly browser?: Pick<ProductionBrowserTools, "run">;
   readonly outboundContent: Pick<OutboundContentGate, "judge" | "display" | "carriesSecret">;
   readonly workspaceFiles?: Pick<ProductionBrowserFiles, "read">;
@@ -789,6 +800,8 @@ const NO_ONE_WAITING: RuntimeStepEnd = Object.freeze({
 
 export class ProductionRuntimeTools implements RuntimeToolPort {
   readonly #options: ProductionRuntimeToolsOptions;
+  readonly #gaveOut = new Set<string>();
+  readonly #heldBack = new Set<string>();
   readonly #exposed = new Set<string>();
   readonly #registry: ToolActionRegistry;
   readonly #inFlight = new Map<
@@ -976,6 +989,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     if (this.#options.reviews && kind === "main")
       descriptors.push(reviewScheduleDescriptor(), missedRecordDescriptor());
     if (this.#options.owed && kind === "main") descriptors.push(...owedToolDescriptors());
+    if (this.#options.recovery && kind === "main") descriptors.push(...toolRecoveryDescriptors());
     if (this.#options.skillWriter && kind !== "subthread") descriptors.push(skillWriteDescriptor());
     if (this.#options.subthreads && kind === "subthread") {
       descriptors.push(...subthreadSideDescriptors());
@@ -1124,6 +1138,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       return (invocation, gate) => this.#review(invocation, gate);
     if (row.targetType === "owner-owed" && this.#options.owed)
       return (invocation, gate) => this.#owed(invocation, gate);
+    if (row.targetType === "owner-recovery" && this.#options.recovery)
+      return (invocation, gate) => this.#recovery(invocation, gate);
     if (row.targetType === "owner-mail" && this.#options.mailRead)
       return (invocation, gate) => this.#mailRead(invocation, gate);
     if (row.targetType === "owner-mail-send" && this.#options.mailSend)
@@ -1290,8 +1306,8 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       "app",
       undefined,
       apps
-        ? async (call) => ({
-            value: await apps.run(call, {
+        ? async (call) => {
+            const value = await apps.run(call, {
               authorize: async (access, step, batch) => {
                 if (!gate) reject();
                 const stopped = await gate({
@@ -1327,9 +1343,10 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
                 await this.#writeJson(call, storedRunArtifactKey("trace", key), value);
               },
               settle: (outcome, step) => this.#settle(call, outcome, step),
-            }),
-            contentClassification: "private",
-          })
+            });
+            if (appReportedError(value)) this.#noteGaveOut(call);
+            return { value, contentClassification: "private" };
+          }
         : undefined,
       (error) =>
         error instanceof AppToolError
@@ -1771,6 +1788,23 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       }),
     );
   }
+  async #recovery(
+    invocation: RuntimeToolInvocation,
+    gate: OwnerScopeGate,
+  ): Promise<RuntimeToolExecutionResult> {
+    const recovery = this.#options.recovery;
+    return this.#ownerScoped(
+      invocation,
+      "recovery",
+      gate,
+      recovery ? (call) => recovery.run(call) : undefined,
+      (error) => ({
+        errorCode:
+          error instanceof ToolRecoveryInputError ? error.code : "RECOVERY_WAIT_UNAVAILABLE",
+        note: TOOL_RESULT_RECOVERY_REJECTED.text,
+      }),
+    );
+  }
   async #subthread(
     invocation: RuntimeToolInvocation,
     gate: OwnerScopeGate,
@@ -1889,7 +1923,11 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       "mail",
       gate,
       mailRead
-        ? async (call) => ({ value: await mailRead.run(call), contentClassification: "private" })
+        ? async (call) => {
+            const value = await mailRead.run(call);
+            if (mailReadGaveOut(value)) this.#noteGaveOut(call);
+            return { value, contentClassification: "private" };
+          }
         : undefined,
       (error) => ({
         errorCode: error instanceof MailReadInputError ? error.code : "MAIL_READ_UNAVAILABLE",
@@ -2012,6 +2050,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "tell"
       | "review"
       | "owed"
+      | "recovery"
       | "mail"
       | "phone"
       | "options"
@@ -2064,6 +2103,7 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       | "tell"
       | "review"
       | "owed"
+      | "recovery"
       | "mail"
       | "phone"
       | "options"
@@ -2302,12 +2342,57 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
     value: RuntimeToolInvocation,
     options: Parameters<RuntimeToolPort["execute"]>[1] = {},
   ): Promise<RuntimeToolExecutionResult> {
-    const result = await this.#executeInvocation(value, options);
+    const result = await this.#observed(value, options);
     if (this.#codingTool(value) !== undefined || result.modelContent === "") return result;
     const modelContent = localizeUtcInstants(result.modelContent, this.#options.timeZone.current());
     return modelContent === result.modelContent
       ? result
       : ({ ...result, modelContent } as RuntimeToolExecutionResult);
+  }
+
+  async #observed(
+    value: RuntimeToolInvocation,
+    options: NonNullable<Parameters<RuntimeToolPort["execute"]>[1]>,
+  ): Promise<RuntimeToolExecutionResult> {
+    const { recovery } = this.#options;
+    if (!recovery) return this.#executeInvocation(value, options);
+    const call = digest([value.runId, value.toolCallId]);
+    const observe = async (worked: boolean) => {
+      const read = this.#heldBack.has(call) ? undefined : this.#readTool(value);
+      if (read) await recovery.observe(value, read, worked && !this.#gaveOut.has(call));
+    };
+    try {
+      const result = await this.#executeInvocation(value, options);
+      if (result.outcome !== "awaiting_approval") await observe(result.outcome === "succeeded");
+      return result;
+    } catch (error) {
+      if (!options.signal?.aborted) await observe(false);
+      throw error;
+    } finally {
+      this.#gaveOut.delete(call);
+      this.#heldBack.delete(call);
+    }
+  }
+
+  #readTool(value: RuntimeToolInvocation): ReadTool | undefined {
+    if (value.capabilityHandleRef !== null) return undefined;
+    const named = this.#codingTool(value);
+    const row = named
+      ? this.#registry.forTool(named)
+      : this.#registry.forCapability(value.capabilityRef);
+    if (!row || row.executor === RUNTIME_CONTEXT_EXECUTOR) return undefined;
+    const { apps } = this.#options;
+    if (row.targetType === "owner-app" && apps)
+      return { tool: row.tool, onlyReads: () => apps.onlyReads(value.arguments) };
+    return row.actionKind === "READ" &&
+      row.sideEffect === "none" &&
+      row.family !== "task_management"
+      ? { tool: row.tool, onlyReads: async () => true }
+      : undefined;
+  }
+
+  #noteGaveOut({ runId, toolCallId }: RuntimeToolInvocation): void {
+    this.#gaveOut.add(digest([runId, toolCallId]));
   }
 
   async #executeInvocation(
@@ -2406,8 +2491,13 @@ export class ProductionRuntimeTools implements RuntimeToolPort {
       );
     }
     if (this.#codingTool(invocation) === "web_fetch") {
-      const stopped = await this.#webAddressStop(invocation, options.webHistory, signal, tellFirst);
-      if (stopped) return stopped;
+      const stopped = this.#options.recovery?.repeats(invocation)
+        ? undefined
+        : await this.#webAddressStop(invocation, options.webHistory, signal, tellFirst);
+      if (stopped) {
+        this.#heldBack.add(digest([invocation.runId, invocation.toolCallId]));
+        return stopped;
+      }
     }
     return this.#executeCanonical(invocation, signal, tellFirst);
   }

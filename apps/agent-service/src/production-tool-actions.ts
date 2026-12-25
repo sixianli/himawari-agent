@@ -67,6 +67,10 @@ import { SKILL_CAPABILITY_REF } from "./production-skills.js";
 import { SUBTHREAD_CAPABILITY_PREFIX } from "./production-subthreads.js";
 import { TELL_OWNER_CAPABILITY_REF } from "./production-tell-owner.js";
 import { THREAD_TASK_CAPABILITY_PREFIX } from "./production-thread-tasks.js";
+import {
+  RECOVERY_WAIT_CANCEL_CAPABILITY_REF,
+  RECOVERY_WAIT_CREATE_CAPABILITY_REF,
+} from "./production-tool-recovery.js";
 import { VAULT_LIST_CAPABILITY_REF } from "./production-vault-tools.js";
 
 export const BUILT_IN_CAPABILITY_VERSION = "1.0.0";
@@ -508,6 +512,34 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
         ja: "できなかったことを更新",
       },
       "note",
+    ),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "recovery_wait_create",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: RECOVERY_WAIT_CREATE_CAPABILITY_REF,
+    operation: "create",
+    targetType: "owner-recovery",
+    standingRuleChange: false,
+    detail: detail(
+      { zh: "等工具恢复再接着办", en: "Wait for a tool to work again", ja: "ツールの復旧を待つ" },
+      "what",
+    ),
+  },
+  {
+    ...OWNER_WRITE_DEFAULTS,
+    tool: "recovery_wait_cancel",
+    undo: "not_listed",
+    himawariSideOnly: true,
+    capabilityRef: RECOVERY_WAIT_CANCEL_CAPABILITY_REF,
+    operation: "cancel",
+    targetType: "owner-recovery",
+    standingRuleChange: false,
+    detail: detail(
+      { zh: "不再等工具恢复", en: "Stop waiting for a tool", ja: "ツールの復旧待ちをやめる" },
+      "reason",
     ),
   },
   {
