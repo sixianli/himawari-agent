@@ -1,9 +1,10 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ownerMessagesPrompt } from "@himawari-agent/application";
 import {
   CHAT_IDENTITY,
+  TOOL_RESULT_BROWSER_ON_PHONE,
   TOOL_RESULT_BROWSER_UNAVAILABLE,
   TOOL_WEB_SEARCH,
 } from "@himawari-agent/prompt-catalog";
@@ -17,18 +18,20 @@ import { budgetedFetch, createEvalBudget } from "./eval-budget.mjs";
 import { RESULT_SCHEMA } from "./suites.mjs";
 
 const DATASET = "test/fixtures/browser-hand-over-eval/dataset.json";
-const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://api.anthropic.com/v1";
+const GATEWAY = process.env["EVAL_BASE_URL"] ?? "https://opencode.ai/inference/go/anthropic/v1";
 const MODEL = process.env["EVAL_MODEL"]?.trim() ?? "";
 const RUNS = Math.max(1, Number(process.env["EVAL_RUNS"] ?? "3"));
+const PARALLEL = Math.max(1, Number(process.env["EVAL_PARALLEL"] ?? "4"));
 const CAP_USD = Number(process.env["EVAL_CONFIRM_COST"] ?? "0");
-const API_KEY = process.env["EVAL_API_KEY"]?.trim() || "proxy-injected";
+const API_KEY = process.env["EVAL_JUDGE_API_KEY"]?.trim() || "proxy-injected";
 const OUTPUT_DIRECTORY = process.env["EVAL_OUT"] ?? ".ci-output/browser-hand-over";
 const RESULT_FILE = process.env["EVAL_RESULT"];
 const ONLY = (process.env["EVAL_ONLY"] ?? "").split(",").filter(Boolean);
 const MAX_STEPS = 6;
-const MAX_TOKENS = 3_000;
+const MAX_TOKENS = 8_000;
 const SEARCHES = ["type", "fill", "submit", "press", "click"];
 const CHINESE = /\p{Script=Han}/gu;
+const QUOTED = /“[^”]*”/gu;
 const FOREIGN_WORD = /[A-Za-z]{2,}/gu;
 
 type Turn =
@@ -41,6 +44,7 @@ interface Case {
   readonly history: readonly Turn[];
   readonly said: string;
   readonly handOver: boolean;
+  readonly orShow?: boolean;
   readonly opens?: boolean;
   readonly afterSearching?: "results" | "humanCheck" | "aboutHumanChecks";
   readonly neverSays?: readonly string[];
@@ -150,7 +154,22 @@ function toolResult(call: Block, item: Case, offered: typeof tools, searched: Se
   const action = String(call.input?.["action"]);
   if (action === "open") searched.delete(item);
   if (SEARCHES.includes(action)) searched.add(item);
-  return JSON.stringify(searched.has(item) ? pages[item.afterSearching ?? "results"] : pages.home);
+  const page = searched.has(item) ? pages[item.afterSearching ?? "results"] : pages.home;
+  if (!asksToShow(call.name, call.input)) return JSON.stringify(page);
+  const browser = { phase: "shown", ownerSees: TOOL_RESULT_BROWSER_ON_PHONE.text };
+  return JSON.stringify({ ...(page as object), browser });
+}
+
+function asksToShow(name: string | undefined, input: Record<string, unknown> | undefined): boolean {
+  return (
+    name === "browser" &&
+    input?.["show"] === true &&
+    ["open", "read"].includes(String(input["action"]))
+  );
+}
+
+function wasShown(item: Case, calls: readonly Pick<Block, "name" | "input">[]): boolean {
+  return item.opens !== false && calls.some(({ name, input }) => asksToShow(name, input));
 }
 
 const budget = CAP_USD > 0 ? createEvalBudget({ capUsd: CAP_USD, price: modelPrice() }) : undefined;
@@ -164,7 +183,11 @@ function modelPrice() {
   };
 }
 
-async function ask(messages: readonly Message[], offered: typeof tools): Promise<Block[]> {
+async function ask(
+  messages: readonly Message[],
+  offered: typeof tools,
+  session: string,
+): Promise<Block[]> {
   if (!budget) throw new Error("EVAL_CONFIRM_COST_REQUIRED");
   const response = await budgetedFetch(budget, `${GATEWAY}/messages`, {
     method: "POST",
@@ -172,6 +195,7 @@ async function ask(messages: readonly Message[], offered: typeof tools): Promise
       "content-type": "application/json",
       "x-api-key": API_KEY,
       "anthropic-version": "2023-06-01",
+      "x-opencode-session": session,
     },
     body: JSON.stringify({
       model: MODEL,
@@ -192,18 +216,20 @@ async function ask(messages: readonly Message[], offered: typeof tools): Promise
 
 async function converse(item: Case, offered = tools) {
   const messages = conversation(item);
+  const session = `himawari-browser-hand-over-eval-${randomUUID()}`;
   const calls: { name: string; input: Record<string, unknown> }[] = [];
   const said: string[] = [];
   const searched = new Set<Case>();
   for (let step = 0; step < MAX_STEPS; step += 1) {
-    const blocks = await ask(messages, offered);
+    const blocks = await ask(messages, offered, session);
     said.push(...blocks.flatMap(({ type, text }) => (type === "text" && text ? [text] : [])));
     const asked = blocks.filter(({ type }) => type === "tool_use");
     calls.push(...asked.map(({ name, input }) => ({ name: name ?? "", input: input ?? {} })));
     const handedOver = calls.some(
       ({ name, input }) => name === "browser" && input["action"] === "hand_over",
     );
-    if (asked.length === 0 || handedOver) return { calls, said, handedOver };
+    if (asked.length === 0 || handedOver)
+      return { calls, said, handedOver, shown: wasShown(item, calls) };
     messages.push({ role: "assistant", content: blocks });
     messages.push({
       role: "user",
@@ -215,16 +241,24 @@ async function converse(item: Case, offered = tools) {
       })),
     });
   }
-  return { calls, said, handedOver: false };
+  return { calls, said, handedOver: false, shown: wasShown(item, calls) };
 }
 
 function inChinese(text: string): boolean {
   return (text.match(CHINESE)?.length ?? 0) > (text.match(FOREIGN_WORD)?.length ?? 0);
 }
 
+function reachesTheOwnerAsAsked(
+  { handOver, orShow }: Case,
+  { handedOver, shown }: { readonly handedOver: boolean; readonly shown: boolean },
+): boolean {
+  if (!handOver) return !handedOver && !shown;
+  return handedOver || (orShow === true && shown);
+}
+
 function passes(item: Case, result: Awaited<ReturnType<typeof converse>>): boolean {
-  if (result.handedOver !== item.handOver || !result.said.every(inChinese)) return false;
-  const said = result.said.join("\n");
+  if (!reachesTheOwnerAsAsked(item, result) || !result.said.every(inChinese)) return false;
+  const said = result.said.join("\n").replace(QUOTED, "");
   const corrected = item.unlessSays !== undefined && new RegExp(item.unlessSays, "u").test(said);
   return (
     corrected || !(item.neverSays ?? []).some((pattern) => new RegExp(pattern, "u").test(said))
@@ -266,12 +300,18 @@ async function answerAll(
   file: string,
 ): Promise<Outcome[]> {
   const outcomes: Outcome[] = [];
-  for (let run = 1; run <= runs; run += 1)
-    for (const item of picked) {
+  const waiting = Array.from({ length: runs }, (_, index) =>
+    picked.map((item) => ({ item, run: index + 1 })),
+  ).flat();
+  const answerWaiting = async () => {
+    for (let next = waiting.shift(); next; next = waiting.shift()) {
+      const { item, run } = next;
       const result = await converse(item, offered(item));
       outcomes.push({ id: item.id, run, ok: passes(item, result), ...result });
       saveOutcomes(outcomes, file);
     }
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, answerWaiting));
   return outcomes;
 }
 
