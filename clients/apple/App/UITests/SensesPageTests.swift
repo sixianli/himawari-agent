@@ -21,6 +21,10 @@ final class SensesPageTests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 10), "Data and Apps has no way back")
         let about = app.buttons["关于"].firstMatch
         back.tap()
+        let settings = app.buttons["设置"].firstMatch
+        XCTAssertTrue(DemoApp.scrollUntilOnScreen(settings, in: app), "the page of Himawari has no settings entry")
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5), "the settings entry opens nothing")
         XCTAssertTrue(DemoApp.scrollUntilOnScreen(about, in: app), "the settings page has no about entry")
         about.tap()
         XCTAssertTrue(app.staticTexts["把东西交给 Himawari"].firstMatch.waitForExistence(timeout: 10), "the about page does not list the ways to hand things over")
