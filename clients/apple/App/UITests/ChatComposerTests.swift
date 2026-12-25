@@ -76,13 +76,13 @@ final class ChatComposerTests: XCTestCase {
     func testJumpingToTheLatestShowsTheWholeLastMessageAboveTheInputBar() {
         let app = DemoApp.launch("motion-scroll-under-glass")
         let jump = app.buttons["chat.jumpLatest"].firstMatch
-        if !jump.waitForExistence(timeout: 12) {
-            for _ in 0..<4 where !jump.exists { app.swipeDown() }
+        if !DemoApp.waitUntil(timeout: 12, { jump.isHittable }) {
+            for _ in 0..<4 where !jump.isHittable { app.swipeDown() }
         }
-        XCTAssertTrue(jump.waitForExistence(timeout: 5), "scrolling up the long chat did not bring up the jump-to-latest button")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { jump.isHittable }, "scrolling up the long chat did not bring up the jump-to-latest button")
         Thread.sleep(forTimeInterval: 1)
         jump.tap()
-        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !jump.exists }, "the jump-to-latest button stayed after tapping it")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !jump.isHittable }, "the jump-to-latest button stayed after tapping it")
         let field = input(in: app)
         let answers = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门"))
         let lastBottom = answers.allElementsBoundByIndex.filter(\.exists).map(\.frame.maxY).max() ?? 0
@@ -147,28 +147,82 @@ final class ChatComposerTests: XCTestCase {
     func testTheAvatarAtTheTopShowsWhatHimawariIsDoing() {
         let idle = DemoApp.launch("04-chat")
         XCTAssertTrue(avatar("idle", in: idle).waitForExistence(timeout: 10), "the quiet chat does not show the idle avatar")
-        XCTAssertFalse(avatar("working.pollen", in: idle).exists, "the quiet chat shows the avatar at work")
+        XCTAssertFalse(avatar("working.pollen.run", in: idle).exists, "the quiet chat shows the avatar at work")
         idle.terminate()
         let working = DemoApp.launch("16-chat-states-5-answering")
-        XCTAssertTrue(avatar("working.pollen", in: working).waitForExistence(timeout: 10), "the chat that is looking up a route does not show the avatar at work")
+        XCTAssertTrue(avatar("working.pollen.run", in: working).waitForExistence(timeout: 10), "the chat that is looking up a route does not show the avatar at work")
         working.terminate()
         let offline = DemoApp.launch("16-chat-states-4-offline")
         XCTAssertTrue(avatar("offline", in: offline).waitForExistence(timeout: 10), "the chat without a connection does not show the sleeping avatar")
         XCTAssertFalse(avatar("idle", in: offline).exists, "the chat without a connection shows the idle avatar")
     }
 
-    func testTheBeeAtTheTopFetchesWhatTheToolInUseWorksOn() {
+    func testTheBeeAtTheTopFetchesWhatTheStepWorksOn() {
         let web = DemoApp.launch("motion-bee-web")
-        XCTAssertTrue(avatar("working.web", in: web).waitForExistence(timeout: 10), "searching the web does not send the bee for the globe")
-        XCTAssertFalse(avatar("working.mail", in: web).exists, "searching the web sends the bee for a letter")
+        XCTAssertTrue(avatar("working.globe.find", in: web).waitForExistence(timeout: 10), "searching the web does not send the bee for the globe")
+        XCTAssertFalse(avatar("working.letter.read", in: web).exists, "searching the web sends the bee for a letter")
         web.terminate()
         let mail = DemoApp.launch("motion-bee-mail")
-        XCTAssertTrue(avatar("working.mail", in: mail).waitForExistence(timeout: 10), "reading mail does not send the bee for a letter")
+        XCTAssertTrue(avatar("working.letter.read", in: mail).waitForExistence(timeout: 10), "reading mail does not send the bee for a letter")
         mail.terminate()
         let file = DemoApp.launch("motion-bee-file")
-        XCTAssertTrue(avatar("working.file", in: file).waitForExistence(timeout: 10), "editing a file does not send the bee for the paper")
-        XCTAssertFalse(avatar("working.web", in: file).exists, "editing a file sends the bee for the globe")
+        XCTAssertTrue(avatar("working.paper.edit", in: file).waitForExistence(timeout: 10), "editing a file does not send the bee for the paper")
+        XCTAssertFalse(avatar("working.globe.find", in: file).exists, "editing a file sends the bee for the globe")
         file.terminate()
+    }
+
+    func testTheStillAvatarIsDrawnAndNeverLeavesTheCircleEmpty() {
+        var emptyOpenings: [String] = []
+        for opening in 1 ... 3 {
+            let app = DemoApp.launch("16-chat-states-5-answering", appearance: opening.isMultiple(of: 2) ? "dark" : "light")
+            let still = avatar("working.pollen.run", in: app)
+            XCTAssertTrue(still.waitForExistence(timeout: 10), "the answering chat shows no avatar")
+            if opening == 1 {
+                XCTAssertLessThan(sunflowerShare(of: input(in: app)), 0.01, "the empty input bar counts as a sunflower, so this test would pass without one")
+            }
+            if !DemoApp.waitUntil(timeout: 8, { sunflowerShare(of: still) > 0.15 }) {
+                emptyOpenings.append("\(opening)")
+                attachScreenshot("avatar-empty-\(opening)", app: app)
+            }
+            app.terminate()
+        }
+        XCTAssertEqual(emptyOpenings, [], "openings that left the circle at the top empty for 8 seconds")
+    }
+
+    private func sunflowerShare(of element: XCUIElement) -> Double {
+        let side = 40
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        guard let image = element.screenshot().image.cgImage else { return 0 }
+        let isRead = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        guard isRead else { return 0 }
+        let golden = (0 ..< side * side).count { pixel in
+            let red = Int(bytes[pixel * 4])
+            let blue = Int(bytes[pixel * 4 + 2])
+            return red > 170 && red - blue > 90
+        }
+        return Double(golden) / Double(side * side)
+    }
+
+    func testTheAvatarFollowsEachStepThenNodsAtAStopAndRests() {
+        let app = DemoApp.launch("motion-bee-round")
+        for (doing, meaning) in [
+            ("working.globe.find", "searching the web"),
+            ("working.letter.read", "reading mail"),
+            ("working.paper.edit", "editing a file"),
+            ("working.pollen.run", "a step this version of the app does not know"),
+            ("stopped", "being told to stop"),
+            ("idle", "having stopped a few seconds ago"),
+        ] {
+            XCTAssertTrue(avatar(doing, in: app).waitForExistence(timeout: 60), "\(meaning) does not show \(doing)")
+            attachScreenshot("avatar-\(doing)", app: app)
+        }
     }
 
     func testTheChatAvatarGrowsWithTheTextSizeAndStopsShortOfCrowdingTheChat() {
@@ -227,7 +281,7 @@ final class ChatComposerTests: XCTestCase {
 
     func testTheMovingHimawariAtTheTopAddsNothingToTheAccessibilityTree() throws {
         let app = DemoApp.launch("16-chat-states-5-answering")
-        let disc = avatar("working.pollen", in: app)
+        let disc = avatar("working.pollen.run", in: app)
         XCTAssertTrue(disc.waitForExistence(timeout: 10), "the chat looking up a route shows no busy Himawari at the top")
         let area = disc.frame
         var inside: [String] = []
@@ -439,6 +493,30 @@ final class ChatComposerTests: XCTestCase {
         attachScreenshot("booking card details", app: app)
     }
 
+    func testASiteThatRefusesTheCloudBrowserAsksOnceForYourMacWithThreeAnswers() {
+        let app = DemoApp.launch("next-21-chat-mac-card")
+        XCTAssertTrue(app.staticTexts["用你 Mac 的 Chrome 打开 jal.example？"].waitForExistence(timeout: 10), "no card asks to open the refused site on the Mac")
+        let said = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch }
+        for words in ["查 12 月 29 日东京到大阪的航班", "你家的网络，你在这个网站的登录", "Chrome 的历史记录"] {
+            XCTAssertTrue(said(words).exists, "the card does not say \(words)")
+        }
+        XCTAssertTrue(app.buttons["只这一次"].exists && app.buttons["不用"].exists, "the card does not offer once or no")
+        XCTAssertTrue(app.buttons[SourceText.zh("HimawariManage", "macChrome.always")].exists, "the card does not offer to always use the Mac for this site")
+        XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "macChrome.openMyself")].exists, "a Mac that is connected offers opening the site yourself")
+        XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "allowance.thisTask")].exists, "the card also shows the general picker")
+        attachScreenshot("mac chrome card", app: app)
+    }
+
+    func testAMacThatIsAwayOffersToGoOnLaterOrToOpenTheSiteYourselfAndNeverSaysItIsWorking() {
+        let app = DemoApp.launch("next-21-chat-mac-away-card")
+        XCTAssertTrue(app.staticTexts["这个网站要用你的 Mac，但它现在没连着"].waitForExistence(timeout: 10), "no card says the Mac is not connected")
+        XCTAssertTrue(app.buttons["Mac 连上后接着办"].exists && app.buttons["不用"].exists, "the card does not offer to go on later or to drop it")
+        XCTAssertTrue(app.buttons[SourceText.zh("HimawariManage", "macChrome.openMyself")].exists, "the card does not offer opening the site yourself")
+        XCTAssertFalse(app.buttons[SourceText.zh("HimawariManage", "macChrome.always")].exists, "a Mac that is away offers to always use it")
+        XCTAssertFalse(app.descendants(matching: .any)["chat.process.inProgress"].firstMatch.exists, "the chat says it is working while the Mac is away")
+        attachScreenshot("mac away card", app: app)
+    }
+
     func testTheWorkingRowOpensThisRoundsSteps() {
         let app = DemoApp.launch("16-chat-states-5-answering")
         let row = app.descendants(matching: .any)["chat.process.inProgress"].firstMatch
@@ -461,10 +539,10 @@ final class ChatComposerTests: XCTestCase {
         let app = DemoApp.launch("next-17-chat-live")
         let field = input(in: app)
         let jump = app.buttons["chat.jumpLatest"].firstMatch
-        for _ in 0..<6 where !jump.exists {
+        for _ in 0..<6 where !jump.isHittable {
             app.swipeDown()
         }
-        XCTAssertTrue(jump.waitForExistence(timeout: 5), "scrolling up the chat did not leave the latest message")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { jump.isHittable }, "scrolling up the chat did not leave the latest message")
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "tapping the input did not bring up the keyboard")
         let said = "回程订几点"

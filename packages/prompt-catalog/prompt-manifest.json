@@ -709,6 +709,26 @@
     "changedIn": "ADR 0392",
     "reason": "只有一个云端浏览器，接手的事件里不再写浏览器参数"
   },
+  "inbox.browser-mac-back": {
+    "sha256": "8355ea2a504c465b02cc536d1c89496775e47ca7dca5c982a1f72b87b2313d20",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
+  },
+  "inbox.browser-mac-declined": {
+    "sha256": "f2c452d1a1ab15e750afb5690cae7cb8582f5c8e29ee78356650ef3b2bdd47c2",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户的 Mac 没连着时留一张没有时限的卡，由用户选等、自己打开还是不办"
+  },
+  "inbox.browser-mac-owner-opens": {
+    "sha256": "b128bb031914cf59413cc589fe73093fbfb1e97ffea7edde74a5c16ecccff726",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户的 Mac 没连着时留一张没有时限的卡，由用户选等、自己打开还是不办"
+  },
+  "inbox.browser-mac-waiting": {
+    "sha256": "b85bfced11f2156ac9f9ba0dc0c59b65cd0ce0d98fc4f35a317390ff7d2b5b12",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
+  },
   "inbox.device-late-read": {
     "sha256": "3407a1df4efaec31490d78f63d7aeeab593c343f30206acfd2c090d68e031ec0",
     "changedIn": "I-261222-gmc4",
@@ -748,6 +768,11 @@
     "sha256": "bd3b81c19f44f60d6d68d3238d74de30512ddfd5a9432dcccb9f92f16f76a2e9",
     "changedIn": "ADR 0381",
     "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
+  },
+  "inbox.events.preface.browser-mac-back": {
+    "sha256": "c35311b811967e307f965a7f3ab42f34f4070d0c7a548992e0020f43602cdeb9",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
   },
   "inbox.events.preface.device-late-reads": {
     "sha256": "19791ed26814de5a285fa50f949e49b82f3212505191a2ead643c1f7b42ea836",
@@ -1384,6 +1409,11 @@
     "changedIn": "ADR 0377",
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
+  "owed.board.state.agreed": {
+    "sha256": "c4a9f64d68cc89c76724c1299e79a260d10b132e9e03200378cfb8c5bd2ba528",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
+  },
   "owed.board.state.asked": {
     "sha256": "ac874161d7d1d8bd72085b23afa658bd69de737d96daf2c85e9823379efce708",
     "changedIn": "ADR 0377",
@@ -1393,6 +1423,21 @@
     "sha256": "55cdbce29df0450cd49c0a48ee1aa32b952837e5c6a8187ce17f045fed825ba9",
     "changedIn": "ADR 0377",
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
+  },
+  "owed.board.state.resumed": {
+    "sha256": "30ccd1c54b11dad0e1bb9f91db2ff2e54be16c7f30899bca2985462fcec1b37e",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
+  },
+  "owed.browser-mac.missing": {
+    "sha256": "796f6e08f1e727f2fa868b9254af164602b41cf507f763f7a53b1650b270c28c",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
+  },
+  "owed.browser-mac.progress": {
+    "sha256": "df609cfb9c3e33cc530932224b83208f64463ee221e58fca2c1f47a45dbb85d2",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
   },
   "owed.more": {
     "sha256": "acc6ea386e5e1983687cf205ec5f9818f49dab4a7e32ec2e92562c6c0ea7b4f2",
@@ -2425,19 +2470,44 @@
     "reason": "请用户来的一步改成留卡不等，公开浏览器留着购物车"
   },
   "tool-result.browser-mac-chrome-gone": {
-    "sha256": "0e0972ac60ec1456b7b97bc00ce1dfa1f7b44c27418c600a203cbbdf6c1a7a5c",
-    "changedIn": "ADR 0392",
-    "reason": "只剩一个浏览器：去掉选哪个浏览器和逐个放行网站的参数，写明登录着的网站点名就直接用、没点名系统会问一次；进不去时用 where 改在 Mac 的 Chrome 里开"
+    "sha256": "20c4e2f0283a8beeffe8500be2f3b9d9437e7b369b737e1ea6333a937bf61255",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户的 Mac 没连着时留一张没有时限的卡，由用户选等、自己打开还是不办"
   },
   "tool-result.browser-mac-chrome-outdated": {
     "sha256": "4742b22806cb6b88c665a6b885d4cfa986efa263a296a887fb9aea7761c101db",
     "changedIn": "ADR 0383",
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
+  "tool-result.browser-mac-declined": {
+    "sha256": "23797dd08bce161a40eb1b638f8a367f580b0b65da2c89b06b02052a6d2c660f",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "不绕：点了不用、写明不许 AI 代办、Mac 上也被拒，都停下说明，不来回换"
+  },
+  "tool-result.browser-mac-left": {
+    "sha256": "86c3f256d762f3a81034da3511fc692076510776275c479956587f21f2449cd7",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户的 Mac 没连着时留一张没有时限的卡，由用户选等、自己打开还是不办"
+  },
+  "tool-result.browser-mac-no-way-back": {
+    "sha256": "3f884439dac73b2fc068f84128bfc148cbded6197cddcd13ea7c3f558ee5ddc4",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "不绕：点了不用、写明不许 AI 代办、Mac 上也被拒，都停下说明，不来回换"
+  },
+  "tool-result.browser-mac-opened": {
+    "sha256": "d8387c769c15988d3bd77cc3d0fb95b2793e21a2375d8e8ffd27e37b8028dae5",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "不绕：点了不用、写明不许 AI 代办、Mac 上也被拒，都停下说明，不来回换"
+  },
   "tool-result.browser-mac-sign-in": {
     "sha256": "d2cb605ee3d7efe7120579304eddc493078602417bee4109ae5fffe10624c0a1",
     "changedIn": "work-step6",
     "reason": "ADR 0330 第 6 步：工具说明加上 Mac 上 Chrome 的走法和三条结果提示"
+  },
+  "tool-result.browser-mac-still-waiting": {
+    "sha256": "03c834b6827a15278b4c8c448ddae5dbb8ef3e53423b19a822959daa3a3faee2",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户答应“Mac 连上后接着办”的事记进欠着的事，连上后系统叫模型接着办、不再问"
   },
   "tool-result.browser-mac-stopped": {
     "sha256": "18e7708be44f52597e0c8c2ed12533fdc72166e7c019f362dc3a2ab6ef3e8660",
@@ -2485,14 +2555,14 @@
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
   },
   "tool-result.browser-refused": {
-    "sha256": "e8a69b269f8ad8c590fb3697b893006af266b875ba3fce2080d1200703702b72",
-    "changedIn": "ADR 0392",
-    "reason": "ADR 0392 决定 6：网站拒绝时把状态码交给模型，让它照实说是哪个网站不让进，不反复重试"
+    "sha256": "b551ba6a26b7a84aa3a170b25a0b4f55373eef131c09bdb276d772155ca27bc3",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "用户点名的网站被拒就换到 Mac；原来写“只是要答案时先联网搜索”，考试里有一次搜不到就停了，没换过去"
   },
   "tool-result.browser-refused-lately": {
-    "sha256": "d3ff76726faee3d8f3f755d18958ab9f782351ea1333f94c5e582e527b425161",
-    "changedIn": "ADR 0392",
-    "reason": "网站拒绝或没回应时，告诉模型用户能用自己设备的网络打开，最近拒绝过的不再白等"
+    "sha256": "dc03fcb5b7a1ba08714e8e29811e9f07fefd11e1371faffdc55f5e1c0900e44a",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "最近拒绝过、没真去打开的网站，用户点了名就照 ADR 0381 换到 Mac 的 Chrome，和当场被拒一样"
   },
   "tool-result.browser-screenshot-text-only": {
     "sha256": "def9aa2d6934585a7262471cd29031968d659c59995cb5c28e5ab21c5d581173",
@@ -2865,14 +2935,19 @@
     "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
   },
   "tools.browser": {
-    "sha256": "233234b40521bc95ffe7103cc94f86d5dd417d581c5d752c9662d527f7bb2557",
-    "changedIn": "ADR 0392",
-    "reason": "只剩一个浏览器：去掉选哪个浏览器和逐个放行网站的参数，写明登录着的网站点名就直接用、没点名系统会问一次；进不去时用 where 改在 Mac 的 Chrome 里开"
+    "sha256": "b120dc31e462976ea1958a01dc6384357e0324ccda8d47eb23b1d9d3dd4c5ca2",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "写清“检测到自动访问、请用普通浏览器”算被拒、和“不许代办”不是一回事；考试里有一次把前者当成不许代办，没换到 Mac"
   },
   "tools.browser.action": {
     "sha256": "e99f335f2b7799960418267e06c2d1ae84c84b4d18eced32b23701481597dc04",
     "changedIn": "ADR 0383",
     "reason": "没后果的步骤不问；有后果的一步提交前给用户一张写清楚的卡，点一次就填好并提交；一张表一次填完"
+  },
+  "tools.browser.because": {
+    "sha256": "d2459f157af1e0937b533a8b3586461229cebdab4af6621945ed05ca89095f93",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "写清只点名网站不算用户要用 Mac；考试里有一次云端被拒后换过去却填了 asked，卡片会错写成是用户要用 Mac"
   },
   "tools.browser.card": {
     "sha256": "94ac56c5d04918ca968100bd85c00538371be5badd1c86cba280b439aa8e8ee9",
@@ -2910,9 +2985,9 @@
     "reason": "事故 I-261220-qou7：长网页只给前两万字、后面读不到；现在 read 用 offset 接着读，和 web_fetch 的写法一样"
   },
   "tools.browser.purpose": {
-    "sha256": "049bd7057669d8d2ff8b576ee826ec28fb0b93120fc4b5d1cea24e49586fb88a",
-    "changedIn": "提示词改版 PR②",
-    "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+    "sha256": "d59afa9beb8a005cf6af161b15e6da0a84b5a9254a35f10adc625300893299b7",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "网站不让云端浏览器进时换到用户 Mac 的 Chrome：一张卡三个选项"
   },
   "tools.browser.reason": {
     "sha256": "955894e1dbef5cbce12dd2cbc6aa438b5ae4615a27110680b242b9d4183aabc0",
@@ -2945,9 +3020,9 @@
     "reason": "新增浏览器工具的定义和结果文字"
   },
   "tools.browser.where": {
-    "sha256": "ab5e46c520a43894bedda8f4e8b50b3336b98edccd4f06ebdd3734838b213c75",
-    "changedIn": "ADR 0392",
-    "reason": "只剩一个浏览器：去掉选哪个浏览器和逐个放行网站的参数，写明登录着的网站点名就直接用、没点名系统会问一次；进不去时用 where 改在 Mac 的 Chrome 里开"
+    "sha256": "b0d092462cc660c671323e164d0712ce256508ccdd7709046f771c3aac0d10ef",
+    "changedIn": "ADR 0381 决定 7",
+    "reason": "网站不让云端浏览器进时换到用户 Mac 的 Chrome：一张卡三个选项"
   },
   "tools.builtin.bash": {
     "sha256": "e1c490299a52e9f2034e4de25f98fffbf7cc0c96ef5dc432c0efd454cd800d44",

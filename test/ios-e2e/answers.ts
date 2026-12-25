@@ -160,6 +160,19 @@ export const MAC_CHROME_REQUEST = "请在我 Mac 的 Chrome 里登录测试站";
 export const MAC_CHROME_STOP_REQUEST = "请在我 Mac 的 Chrome 里打开测试站，等我叫停";
 export const MAC_CHROME_SIGN_IN_REASON = "请你在 Mac 的 Chrome 里登录。";
 export const MAC_CHROME_DONE = "Mac 上的 Chrome 办完了：";
+export const REFUSING_REQUEST = "请查一下明天的空位";
+export const REFUSING_SITE = "refuses-cloud-e2e.invalid";
+export const REFUSING_PAGE_URL = `http://www.${REFUSING_SITE}/seats`;
+export const REFUSED_PAGE =
+  "<!doctype html><html><head><title>Access Denied</title></head><body><p>Access Denied. You don't have permission to access this server.</p></body></html>";
+export const SEATS_FOUND = "13:00 还有 2 个空位";
+export const SEATS_PAGE = `<!doctype html><html><head><title>seats</title></head><body><p>${SEATS_FOUND}</p></body></html>`;
+export const MAC_AWAY_SAID = "这个网站要用你的 Mac，现在没连着。";
+export const MAC_WAITS_SAID = "记下了，Mac 连上后接着办。";
+export const MAC_OPENED_BY_OWNER_SAID = "网页给你打开了，看到什么发给我就行。";
+export const MAC_NOT_USED_SAID = "好，这个网站先不查了。";
+export const MAC_BACK_SAID = "Mac 连上了，查到了：";
+export const ON_MAC_SAID = "在你 Mac 上查到了：";
 
 const DEFAULT_BODY = [
   "我先把要点说清楚。",
@@ -192,6 +205,47 @@ export function handOverEvent(text: string): HandOverEvent | null {
       ? "cleared"
       : "declined";
   return { asked, answered };
+}
+
+export interface MacChromeEvent {
+  readonly task: string;
+  readonly said: "waits" | "owner_opens" | "declined" | "back";
+  readonly item: string | null;
+}
+
+export function macChromeEvent(text: string): MacChromeEvent | null {
+  const openings = [
+    ["waits", "用户选了“Mac 连上后接着办”。要办的是：“"],
+    ["owner_opens", "用户选了自己打开这个网站，App 已经替用户打开了网页。原来要办的是：“"],
+    ["declined", "用户选了不用。原来要办的是：“"],
+    ["back", "用户的 Mac 连上了。用户答应过连上后接着办这件事：“"],
+  ] as const;
+  for (const [said, opening] of openings) {
+    const at = text.indexOf(opening);
+    if (at < 0) continue;
+    const task = text.slice(at + opening.length).split("”")[0] ?? "";
+    return { task, said, item: /o-[0-9a-f]{10}/u.exec(text)?.[0] ?? null };
+  }
+  return null;
+}
+
+export function macChromeEventAnswer({ task, said }: MacChromeEvent, result: string): string {
+  const words = {
+    waits: MAC_WAITS_SAID,
+    owner_opens: MAC_OPENED_BY_OWNER_SAID,
+    declined: MAC_NOT_USED_SAID,
+    back: result.includes(SEATS_FOUND) ? `${MAC_BACK_SAID}${SEATS_FOUND}。` : MAC_AWAY_SAID,
+  };
+  return `${words[said]}（${task}）${ANSWER_ENDING}`;
+}
+
+export function refusingSiteAnswer(owner: string, result: string): string {
+  const said = result.includes(SEATS_FOUND)
+    ? `${ON_MAC_SAID}${SEATS_FOUND}。`
+    : result.includes('"left"')
+      ? MAC_AWAY_SAID
+      : MAC_NOT_USED_SAID;
+  return `${ANSWER_OPENING}“${owner}”。${said}${ANSWER_ENDING}`;
 }
 
 export function handOverEventAnswer({ asked, answered }: HandOverEvent, result: string): string {

@@ -609,6 +609,7 @@ export class ActionPolicyService {
             }),
           }
         : {}),
+      ...(input.macChrome ? { macChrome: Object.freeze({ ...input.macChrome }) } : {}),
       ...(input.handOver
         ? {
             handOver: Object.freeze({

@@ -62,6 +62,8 @@ enum DemoScene: String, CaseIterable {
     case chatHandOverLive = "next-20-chat-hand-over-live"
     case chatHandOverStepMoves = "next-20-chat-hand-over-step-moves"
     case chatBrowserStarts = "next-20-chat-browser-starts"
+    case chatMacCard = "next-21-chat-mac-card"
+    case chatMacAwayCard = "next-21-chat-mac-away-card"
     case herAbout = "next-6-her-about"
     case herTimers = "next-9-timers"
     case herTimersEmpty = "next-9-timers-empty"
@@ -202,6 +204,8 @@ enum DemoScene: String, CaseIterable {
     case chatThinking = "16-chat-states-12-thinking"
     case chatFormat = "next-2-chat-format"
     case chatFormatStreaming = "next-2-chat-format-streaming"
+    case chatTable = "next-2-chat-table"
+    case chatTableRecords = "next-2-chat-table-records"
     case chatRich = "next-5-chat-rich"
     case chatSelectText = "next-5-chat-select-text"
     case chatCopied = "next-5-chat-copied"
@@ -278,6 +282,7 @@ enum DemoScene: String, CaseIterable {
     case motionBeeWeb = "motion-bee-web"
     case motionBeeMail = "motion-bee-mail"
     case motionBeeFile = "motion-bee-file"
+    case motionBeeRound = "motion-bee-round"
     case motionScroll = "motion-scroll-under-glass"
     case motionBrowserOpening = "motion-browser-opening"
 
@@ -429,6 +434,10 @@ struct DemoSceneView: View {
             DemoHandOverChat(stepLeavesWaiting: true)
         case .chatBrowserStarts:
             DemoBrowserStartsChat()
+        case .chatMacCard:
+            DemoMacChromeChat(away: false)
+        case .chatMacAwayCard:
+            DemoMacChromeChat(away: true)
         case .chatSending:
             chat(DemoChatFixtures.sending())
         case .chatOffline:
@@ -456,6 +465,10 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.formatted())
         case .chatFormatStreaming:
             chat(DemoChatFixtures.formattedStreaming())
+        case .chatTable:
+            chat(DemoChatFixtures.phraseTable())
+        case .chatTableRecords:
+            chat(DemoChatFixtures.laptopTable())
         case .chatRich:
             chat(DemoChatFixtures.rich())
         case .chatSelectText:
@@ -573,11 +586,13 @@ struct DemoSceneView: View {
             chat(DemoChatFixtures.answered())
                 .environment(\.processStepsOpenAfter, 4)
         case .motionBeeWeb:
-            chat(DemoChatFixtures.working(with: "web_search", activity: "正在查周五的新干线", icon: "world-search"))
+            chat(DemoChatFixtures.working(.searchesTheWeb))
         case .motionBeeMail:
-            chat(DemoChatFixtures.working(with: "mail_read", activity: "正在看订票邮件", icon: "mail"))
+            chat(DemoChatFixtures.working(.readsMail))
         case .motionBeeFile:
-            chat(DemoChatFixtures.working(with: "edit", activity: "正在改行程表", icon: "file-pencil"))
+            chat(DemoChatFixtures.working(.editsAFile))
+        case .motionBeeRound:
+            DemoStepsChat()
         case .motionScroll:
             chat(DemoChatFixtures.longConversation())
                 .environment(\.transcriptScrollsToTopAfter, 4)
@@ -762,6 +777,28 @@ struct DemoBookingChat: View {
     }
 }
 
+struct DemoStepsChat: View {
+    static let stepTakes: Duration = .seconds(5)
+    static let restsFor: Duration = .seconds(10)
+
+    @State private var chat = ChatStore.demo(DemoChatFixtures.working(.searchesTheWeb))
+
+    var body: some View {
+        ChatView(store: chat, threadId: DemoChatFixtures.osakaThreadId)
+            .task {
+                while !Task.isCancelled {
+                    for step in DemoChatFixtures.Working.round {
+                        DemoChatFixtures.goOn(with: step, in: chat)
+                        try? await Task.sleep(for: Self.stepTakes)
+                        guard !Task.isCancelled else { return }
+                    }
+                    DemoChatFixtures.goOn(with: nil, in: chat)
+                    try? await Task.sleep(for: Self.restsFor)
+                }
+            }
+    }
+}
+
 struct DemoOnlineConsentChat: View {
     let state: DemoChatState
     @State private var actions: DeviceActionsModel
@@ -802,6 +839,24 @@ struct DemoJobsChat: View {
     private var waiting: Set<String> {
         let ended = Set((store.details[DemoChatFixtures.osakaThreadId]?.runs ?? []).filter(\.hasEnded).map(\.runId))
         return Set(actions.pending.map(\.intent.runId)).subtracting(ended)
+    }
+}
+
+struct DemoMacChromeChat: View {
+    let away: Bool
+    @State private var actions: DeviceActionsModel
+
+    init(away: Bool) {
+        self.away = away
+        _actions = State(initialValue: .demoMacChrome(away: away))
+    }
+
+    var body: some View {
+        ChatView(store: .demo(DemoChatFixtures.macChrome(away: away)), threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
     }
 }
 

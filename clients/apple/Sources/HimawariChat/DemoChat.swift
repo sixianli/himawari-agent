@@ -242,6 +242,36 @@ public enum DemoChatFixtures {
     | 9:30 | 12:03 | 还有 |
     | 11:00 | 13:33 | 只剩靠过道 |
     """
+    static let phraseQuestion = "讲解句子：ぶっちゃけ日本人の自分もXやるまでこんなヤバい連中の国だと思ってなかった"
+    static let phraseAnswer = """
+    词和语法拆开看：
+
+    | 部分 | 意思 |
+    | --- | --- |
+    | **ぶっちゃけ** | 口语，等于“坦白说”“说真的”。 |
+    | **日本人の自分も** | “身为日本人的我自己也”。 |
+    | **Xやるまで** | “直到玩 X 之前”。 |
+    | **こんなヤバい連中の国** | “这种危险/离谱家伙的国家”。 |
+    | **だと思ってなかった** | “（之前）没想过是……”。 |
+
+    所以整句的主张是：“我以前没意识到日本是这种地方，用了 X 才发现。”
+
+    ```
+    lsof -nP -iTCP:8080 -sTCP:LISTEN | awk '{print $1, $2, $9}' | sort | uniq
+    ```
+    """
+    static let laptopQuestion = "帮我比一下这三台笔记本"
+    static let laptopAnswer = """
+    按你要写代码、常带出门来比：
+
+    | 型号 | 屏幕 | 内存 | 重量 | 续航 | 适合谁 |
+    | --- | --- | --- | --- | --- | --- |
+    | 轻薄款 A | 13.6 英寸，亮度够在窗边用 | 16 GB，买后不能加 | 1.24 kg | 看视频约 15 小时 | 每天背着走，主要写代码、开会的人 |
+    | 性能款 B | 14.2 英寸，刷新率高，滚动更顺 | 24 GB，可选到 48 GB | 1.55 kg | 看视频约 22 小时 | 要跑本地模型或剪视频的人 |
+    | 大屏款 C | 16 英寸，两个窗口并排不挤 | 32 GB，有空插槽可以再加 | 2.1 kg | 办公约 9 小时 | 基本放在桌上，偶尔带走的人 |
+
+    常带出门选第一台。
+    """
     static let richQuestion = "写个 Swift 函数算两站之间的车程，顺便给我官网链接"
     static let richAnswer = """
     可以用 `TimeInterval` 算差值，[JR 东海官网](https://jr-central.co.jp) 有时刻表，也可以直接看 https://www.jr-central.co.jp/timetable 。
@@ -588,6 +618,18 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let macChromeRunId = "run:own:demo-mac-chrome"
+
+    public static func macChrome(away: Bool) -> DemoChatState {
+        let start = todayAt(18, 2)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", runId: macChromeRunId, at: start)]
+                + (away ? [message("m2", 2, role: "agent", runId: macChromeRunId, at: start.addingTimeInterval(14))] : []),
+            runs: [away ? .done(macChromeRunId, for: "m1") : .waiting(macChromeRunId, for: "m1")],
+            texts: ["text:m1": "查 12 月 29 日东京到大阪的航班", "text:m2": "jal.example 不让云端浏览器进，要用你 Mac 的 Chrome，但 Mac 现在没连着。"]
+        )
+    }
+
     static let longTripLines = 40
 
     public static func longTrip() -> DemoChatState {
@@ -653,6 +695,26 @@ public enum DemoChatFixtures {
             ],
             runs: [],
             texts: ["text:m1": question, "text:m2": answerFormatted]
+        )
+    }
+
+    public static func phraseTable() -> DemoChatState {
+        table(phraseQuestion, phraseAnswer)
+    }
+
+    public static func laptopTable() -> DemoChatState {
+        table(laptopQuestion, laptopAnswer)
+    }
+
+    private static func table(_ asked: String, _ said: String) -> DemoChatState {
+        let start = todayAt(14, 48)
+        return osaka(
+            messages: [
+                message("m1", 1, role: "owner", at: start),
+                message("m2", 2, role: "agent", at: start.addingTimeInterval(13)),
+            ],
+            runs: [],
+            texts: ["text:m1": asked, "text:m2": said]
         )
     }
 
@@ -822,17 +884,44 @@ public enum DemoChatFixtures {
         return state
     }
 
-    public static func working(with tool: String, activity: String, icon: String) -> DemoChatState {
+    public struct Working: Sendable {
+        let tool: String
+        let activity: String
+        let icon: String
+        let motion: String
+
+        public static let searchesTheWeb = Working(tool: "web_search", activity: "正在查周五的新干线", icon: "world-search", motion: "globe.find")
+        public static let readsMail = Working(tool: "mail_read", activity: "正在看订票邮件", icon: "mail", motion: "letter.read")
+        public static let editsAFile = Working(tool: "edit", activity: "正在改行程表", icon: "file-pencil", motion: "paper.edit")
+        public static let doesSomethingNew = Working(tool: "a_tool_added_later", activity: "正在办一件新本事", icon: "world-search", motion: "rocket.launch")
+        public static let round = [searchesTheWeb, readsMail, editsAFile, doesSomethingNew]
+    }
+
+    private static let workingRunId = "run:0e"
+
+    private static func records(_ step: Working, at start: Date) -> [ExecutionRecord] {
+        [ExecutionRecord(id: "\(workingRunId)-0", sequence: 1, itemId: step.tool, kind: .tool, phase: .started, name: step.tool, occurredAt: start, activity: step.activity, activityIcon: step.icon, motion: step.motion)]
+    }
+
+    public static func working(_ step: Working) -> DemoChatState {
         let start = now.addingTimeInterval(-6)
         var state = osaka(
             messages: [message("m1", 1, role: "owner", at: start)],
-            runs: [.step("run:0e", for: "m1", activity, icon: icon, since: start)],
+            runs: [.step(workingRunId, for: "m1", step.activity, icon: step.icon, since: start)],
             texts: ["text:m1": question]
         )
-        state.executions["run:0e"] = [
-            ExecutionRecord(id: "run:0e-0", sequence: 1, itemId: tool, kind: .tool, phase: .started, name: tool, occurredAt: start, activity: activity, activityIcon: icon),
-        ]
+        state.executions[workingRunId] = records(step, at: start)
         return state
+    }
+
+    @MainActor
+    public static func goOn(with step: Working?, in store: ChatStore) {
+        guard let step else {
+            show(DemoRun(runId: workingRunId, question: "m1", status: "cancelled", line: .stopped), in: store)
+            return
+        }
+        show(.step(workingRunId, for: "m1", step.activity, icon: step.icon, since: now), in: store)
+        store.executions[workingRunId] = records(step, at: now)
     }
 
     public static func preparing() -> DemoChatState {

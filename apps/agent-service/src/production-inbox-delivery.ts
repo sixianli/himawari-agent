@@ -21,6 +21,7 @@ import {
   INBOX_EVENTS_ASK_ONE,
   INBOX_EVENTS_PREFACE,
   INBOX_HAND_OVER_PREFACE,
+  INBOX_MAC_BACK_PREFACE,
   INBOX_OWN_WORK_ASK,
   INBOX_OWN_WORK_SOURCE,
   INBOX_OWNER_MAIL_AGAIN,
@@ -45,6 +46,10 @@ import type {
   InboxDeliveryEvent,
   InboxDeliveryResult,
 } from "./production-inbox-worker.js";
+import {
+  BROWSER_MAC_AWAY_EVENT_KIND,
+  BROWSER_MAC_BACK_EVENT_KIND,
+} from "./production-mac-chrome-cards.js";
 import type { ProductionMainThread } from "./production-main-thread.js";
 import { OWED_EVENT_KIND, OWED_LOOKBACK_EVENT_KIND } from "./production-owed.js";
 import { OWN_MAIL_OWNER_EVENT_KIND } from "./production-own-mailbox.js";
@@ -165,6 +170,8 @@ type OwnWork = ReadonlyMap<string, { readonly basis: string }>;
 const ANSWERED_KINDS: readonly { readonly kind: string; readonly preface: string }[] = [
   { kind: SUBTHREAD_EVENT_KIND, preface: INBOX_SUBTHREAD_RESULTS_PREFACE.text },
   { kind: BROWSER_HAND_OVER_EVENT_KIND, preface: INBOX_HAND_OVER_PREFACE.text },
+  { kind: BROWSER_MAC_AWAY_EVENT_KIND, preface: INBOX_HAND_OVER_PREFACE.text },
+  { kind: BROWSER_MAC_BACK_EVENT_KIND, preface: INBOX_MAC_BACK_PREFACE.text },
   { kind: OWN_MAIL_OWNER_EVENT_KIND, preface: INBOX_OWNER_MAIL_PREFACE.text },
   { kind: PHONE_CALL_EVENT_KIND, preface: INBOX_PHONE_CALL_PREFACE.text },
   { kind: DEVICE_LATE_READ_EVENT_KIND, preface: INBOX_DEVICE_LATE_READS_PREFACE.text },
@@ -175,7 +182,9 @@ function answeredPrefaces(events: readonly InboxDeliveryEvent[], own: OwnWork): 
   const asked = new Set(
     events.filter(({ entry }) => !own.has(entry.id)).map(({ entry }) => entry.sourceKind),
   );
-  return ANSWERED_KINDS.filter(({ kind }) => asked.has(kind)).map(({ preface }) => preface);
+  return [
+    ...new Set(ANSWERED_KINDS.filter(({ kind }) => asked.has(kind)).map(({ preface }) => preface)),
+  ];
 }
 
 const isOwnerLetter = ({ entry }: InboxDeliveryEvent): boolean =>
@@ -237,6 +246,7 @@ export interface InboxDeliveryOptions {
   readonly ledger: Pick<DecisionLedgerPort, "recordSpoken">;
   readonly externalContent: Pick<ContextExternalContent, "mark">;
   readonly handedBack?: (runId: RunId, approvalId: string) => Promise<void>;
+  readonly macBack?: (runId: RunId, approvalId: string) => Promise<void>;
   readonly registry: InboxRunRegistry;
   readonly searchTexts: Pick<Map<string, string>, "set" | "delete">;
   readonly payloads: PayloadStorePort;
@@ -712,6 +722,8 @@ export class ProductionInboxDelivery implements InboxDelivery {
     for (const { entry } of events)
       if (entry.sourceKind === BROWSER_HAND_OVER_EVENT_KIND && entry.sourceVersion === "approved")
         await this.#options.handedBack?.(runId, entry.sourceRef);
+      else if (entry.sourceKind === BROWSER_MAC_BACK_EVENT_KIND)
+        await this.#options.macBack?.(runId, entry.sourceRef);
   }
 
   async #markOutside(runId: RunId, events: readonly InboxDeliveryEvent[]): Promise<void> {

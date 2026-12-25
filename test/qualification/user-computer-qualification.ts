@@ -1442,7 +1442,10 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
         authorizeSites: async () => undefined,
         useSignIn: async ({ site }) => {
           asked.push(site);
+          return undefined;
         },
+        standsOnMac: async () => false,
+        waitForMac: async () => undefined,
         leaveForOwner: async () => undefined,
         tellBeforeOwnerWait: () => undefined,
         markExternalContent: async () => {},
@@ -1501,7 +1504,8 @@ toolsDescribe("浏览器在主人自己的浏览器电脑里跑（真实镜像�
       reopenAfterMs: 20_000,
       giveUpAfterMs: 30_000,
       maxDownloadBytes: 1024 * 1024,
-      leftHandOvers: { waiting: async () => [] },
+      macWaits: { again: async () => undefined },
+      leftHandOvers: { waiting: async () => [], waitingForMac: async () => [] },
       publicKeepMs: 30 * 86_400_000,
       runFinished: async () => false,
       refusalKeepMs: 6 * 3_600_000,
