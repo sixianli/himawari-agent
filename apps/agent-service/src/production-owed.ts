@@ -3,6 +3,7 @@ import {
   type ActionUndoPlan,
   type ClockPort,
   OPEN_OWED_STATUSES,
+  OWED_STATUSES,
   type OwedAsk,
   type OwedChangeState,
   type OwedStatus,
@@ -20,6 +21,7 @@ import {
 } from "@himawari-agent/application";
 import {
   OWED_ABILITY_EVENT,
+  OWED_BOARD_EMPTY,
   OWED_BOARD_HEADER,
   OWED_BOARD_LINE,
   OWED_LOOKBACK_EVENT,
@@ -27,13 +29,18 @@ import {
   OWED_REVIEW,
   OWED_REVIEW_BACKFILL,
   OWED_REVIEW_CHANGED,
+  OWED_REVIEW_CLOSED,
   OWED_REVIEW_MISSED,
   OWED_REVIEW_OTHERS,
   OWED_REVIEW_UNSETTLED,
   OWED_REVIEW_UNSETTLED_NONE,
   OWED_STATE_ASKED,
   OWED_STATE_DOING,
+  OWED_STATE_DONE,
+  OWED_STATE_DROPPED,
+  OWED_STATE_OUTDATED,
   renderPrompt,
+  TOOL_ABILITY_LIST,
   TOOL_OWED_RECORD,
   TOOL_OWED_REVIEW_DONE,
   TOOL_OWED_UPDATE,
@@ -46,9 +53,11 @@ import { localTime } from "./production-subthreads.js";
 
 export const OWED_EVENT_KIND = "owed";
 export const OWED_LOOKBACK_EVENT_KIND = "owed_lookback";
+export const ABILITY_LIST_TOOL = "ability_list";
 export const OWED_RECORD_TOOL = "owed_record";
 export const OWED_UPDATE_TOOL = "owed_update";
 export const OWED_REVIEW_DONE_TOOL = "owed_review_done";
+export const ABILITY_LIST_CAPABILITY_REF = "owner.ability.list";
 export const OWED_RECORD_CAPABILITY_REF = "owner.owed.record";
 export const OWED_UPDATE_CAPABILITY_REF = "owner.owed.update";
 export const OWED_REVIEW_DONE_CAPABILITY_REF = "owner.owed.review-done";
@@ -63,11 +72,28 @@ const NOTE_LIMIT = 500;
 const MESSAGES_LIMIT = 20;
 const MESSAGE_ID_LIMIT = 256;
 const LISTED_CHARACTERS = 12_000;
-const RECORD_ARGUMENTS = ["what", "missing", "progress", "owner_messages", "item"];
+const REASON_LIMIT = 500;
+const CLOSEST_LIMIT = 5;
+const ABILITY_KEY_LIMIT = 300;
+const COMMAND_KEY = "command:";
+const RECORD_ARGUMENTS = [
+  "what",
+  "missing",
+  "progress",
+  "owner_messages",
+  "closest",
+  "why_not",
+  "still_wanted",
+  "item",
+];
 const UPDATE_ARGUMENTS = ["item", "status", "what", "missing", "progress", "note", "owner_message"];
-const REVIEW_DONE_ARGUMENTS = ["recorded", "note"];
+const REVIEW_DONE_ARGUMENTS = ["recorded", "already", "note"];
 const REVIEW_NOTE_LIMIT = 2000;
 const LOOKBACK_REF = "past-conversations";
+const LOOKBACK_VERSION = "2";
+const CLOSED_OWED_STATUSES = OWED_STATUSES.filter(
+  (status) => !OPEN_OWED_STATUSES.includes(status as never),
+);
 const UPDATE_STATUSES = ["owed", "doing", "done", "outdated", "dropped"] as const;
 
 type Scope = Parameters<OwedStorePort["readReview"]>[0];
@@ -110,7 +136,15 @@ export function owedToolDescriptors(): RuntimeToolDescriptor[] {
   const missing = { type: "string", minLength: 1, maxLength: MISSING_LIMIT };
   const progress = { type: "string", minLength: 1, maxLength: PROGRESS_LIMIT };
   const message = { type: "string", minLength: 1, maxLength: MESSAGE_ID_LIMIT };
+  const reason = { type: "string", minLength: 1, maxLength: REASON_LIMIT };
   return [
+    {
+      name: ABILITY_LIST_TOOL,
+      capabilityRef: ABILITY_LIST_CAPABILITY_REF,
+      capabilityHandleRef: null,
+      description: TOOL_ABILITY_LIST.text,
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
     {
       name: OWED_RECORD_TOOL,
       capabilityRef: OWED_RECORD_CAPABILITY_REF,
@@ -129,9 +163,26 @@ export function owedToolDescriptors(): RuntimeToolDescriptor[] {
             maxItems: MESSAGES_LIMIT,
             uniqueItems: true,
           },
+          closest: {
+            type: "array",
+            items: { type: "string", minLength: 1, maxLength: ABILITY_KEY_LIMIT },
+            minItems: 1,
+            maxItems: CLOSEST_LIMIT,
+            uniqueItems: true,
+          },
+          why_not: reason,
+          still_wanted: reason,
           item,
         },
-        required: ["what", "missing", "progress", "owner_messages"],
+        required: [
+          "what",
+          "missing",
+          "progress",
+          "owner_messages",
+          "closest",
+          "why_not",
+          "still_wanted",
+        ],
         additionalProperties: false,
       },
     },
@@ -164,9 +215,10 @@ export function owedToolDescriptors(): RuntimeToolDescriptor[] {
         type: "object",
         properties: {
           recorded: { type: "array", items: item, maxItems: OPEN_LIMIT, uniqueItems: true },
+          already: { type: "array", items: item, maxItems: OPEN_LIMIT, uniqueItems: true },
           note: { type: "string", minLength: 1, maxLength: REVIEW_NOTE_LIMIT },
         },
-        required: ["recorded", "note"],
+        required: ["recorded", "already", "note"],
         additionalProperties: false,
       },
     },
@@ -219,6 +271,12 @@ function itemArgument(value: unknown): string {
   return value;
 }
 
+function itemsArgument(value: unknown): readonly string[] {
+  if (!Array.isArray(value) || value.length > OPEN_LIMIT)
+    throw new OwedInputError("OWED_INPUT_INVALID");
+  return value.map(itemArgument);
+}
+
 function messageArgument(value: unknown): string {
   if (typeof value !== "string" || value.length === 0 || value.length > MESSAGE_ID_LIMIT)
     throw new OwedInputError("OWED_INPUT_INVALID");
@@ -243,6 +301,18 @@ function listedWithin(lines: readonly string[]): string {
 
 function abilityLines(abilities: readonly PresentAbility[]): string {
   return listedWithin(abilities.map(({ key, label }) => `- ${key}：${label}`));
+}
+
+function abilityCatalog(abilities: readonly PresentAbility[]): string {
+  const commands = abilities.filter(({ key }) => key.startsWith(COMMAND_KEY));
+  return [
+    ...abilities
+      .filter(({ key }) => !key.startsWith(COMMAND_KEY))
+      .map(({ key, label }) => `- ${key}：${label}`),
+    ...(commands.length === 0
+      ? []
+      : [`- 电脑里的命令：${commands.map(({ key }) => key).join("、")}`]),
+  ].join("\n");
 }
 
 function latestChange(present: readonly PresentAbility[]): number {
@@ -368,8 +438,11 @@ export class ProductionOwed {
     const { accepted } = await inbox.submit({
       sourceKind: OWED_LOOKBACK_EVENT_KIND,
       sourceRef: LOOKBACK_REF,
-      sourceVersion: "1",
-      summary: renderPrompt(OWED_LOOKBACK_EVENT, { backfill: OWED_REVIEW_BACKFILL.text }),
+      sourceVersion: LOOKBACK_VERSION,
+      summary: renderPrompt(OWED_LOOKBACK_EVENT, {
+        backfill: OWED_REVIEW_BACKFILL.text,
+        closed: await this.#closed(null),
+      }),
       externalContent: false,
       threadId: null,
     });
@@ -379,11 +452,16 @@ export class ProductionOwed {
   }
 
   run(invocation: RuntimeToolInvocation): Promise<{ readonly value: unknown }> {
+    if (invocation.capabilityRef === ABILITY_LIST_CAPABILITY_REF) return this.#abilities();
     if (invocation.capabilityRef === OWED_RECORD_CAPABILITY_REF) return this.#record(invocation);
     if (invocation.capabilityRef === OWED_UPDATE_CAPABILITY_REF) return this.#update(invocation);
     if (invocation.capabilityRef === OWED_REVIEW_DONE_CAPABILITY_REF)
       return this.#settle(invocation);
     throw new OwedInputError("OWED_INPUT_INVALID");
+  }
+
+  async #abilities(): Promise<{ readonly value: unknown }> {
+    return { value: { abilities: abilityCatalog(await this.#options.abilities.present()) } };
   }
 
   #reviewsIn(runId: string): readonly InboxRunEvent[] {
@@ -397,16 +475,17 @@ export class ProductionOwed {
     const args = invocation.arguments;
     if (Object.keys(args).some((name) => !REVIEW_DONE_ARGUMENTS.includes(name)))
       throw new OwedInputError("OWED_INPUT_INVALID");
-    const listed = args["recorded"];
-    if (!Array.isArray(listed) || listed.length > OPEN_LIMIT)
-      throw new OwedInputError("OWED_INPUT_INVALID");
-    const recorded = listed.map(itemArgument);
+    const recorded = itemsArgument(args["recorded"]);
+    const already = itemsArgument(args["already"]);
     textArgument(args["note"], REVIEW_NOTE_LIMIT);
     const reviews = this.#reviewsIn(invocation.runId);
     const latest = reviews.toSorted((left, right) =>
       left.createdAt < right.createdAt ? 1 : -1,
     )[0];
     if (!latest) throw new OwedInputError("OWED_NO_REVIEW_OPEN");
+    for (const id of already)
+      if (!(await this.#options.store.read({ ...this.#scope, id })))
+        throw new OwedInputError("OWED_NOT_RECORDED");
     const outcome = await this.#options.store.settleReview({
       ...this.#scope,
       runId: invocation.runId,
@@ -471,10 +550,16 @@ export class ProductionOwed {
       progress: textArgument(args["progress"], PROGRESS_LIMIT),
       note: null,
     };
+    const closest = args["closest"];
+    if (!Array.isArray(closest) || closest.length === 0 || closest.length > CLOSEST_LIMIT)
+      throw new OwedInputError("OWED_INPUT_INVALID");
+    textArgument(args["why_not"], REASON_LIMIT);
+    textArgument(args["still_wanted"], REASON_LIMIT);
+    const present = new Set((await this.#options.abilities.present()).map(({ key }) => key));
+    if (closest.some((key) => !present.has(key))) throw new OwedInputError("OWED_ABILITY_UNKNOWN");
     const existing = args["item"] !== undefined;
     const key = changeKey(invocation.runId, invocation.toolCallId);
     const id = existing ? itemArgument(args["item"]) : `o-${digest(key, 10)}`;
-    await this.#options.abilities.present().catch((error: unknown) => this.#fail(error));
     const result = await this.#options.store.record({
       ...this.#scope,
       id,
@@ -643,7 +728,7 @@ export class ProductionOwed {
     if (!main || main !== threadId) return undefined;
     const open = await this.#listed(OPEN_OWED_STATUSES);
     return open.length === 0
-      ? undefined
+      ? OWED_BOARD_EMPTY.text
       : [OWED_BOARD_HEADER.text, listedWithin(await this.#lines(open))].join("\n");
   }
 
@@ -664,12 +749,22 @@ export class ProductionOwed {
             since: localTime(record.lastReviewedAt, timeZone.current()),
           })
         : OWED_REVIEW_BACKFILL.text,
+      closed: await this.#closed(record?.lastReviewedAt ?? null),
       others: open.length === 0 ? "" : OWED_REVIEW_OTHERS.text,
       changed:
         open.length === 0 || changed.length === 0
           ? ""
           : renderPrompt(OWED_REVIEW_CHANGED, { abilities: abilityLines(changed) }),
     });
+  }
+
+  async #closed(since: string | null): Promise<string> {
+    const things = (await this.#listed(CLOSED_OWED_STATUSES)).filter(
+      ({ updatedAt }) => since === null || updatedAt > since,
+    );
+    return things.length === 0
+      ? ""
+      : renderPrompt(OWED_REVIEW_CLOSED, { things: listedWithin(await this.#lines(things)) });
   }
 
   #written(result: Awaited<ReturnType<OwedStorePort["record"]>>): OwedThing {
@@ -718,11 +813,22 @@ export class ProductionOwed {
   }
 
   #state(status: OwedStatus, asks: readonly OwedAsk[]): string {
-    if (status === "doing") return OWED_STATE_DOING.text;
-    if (status !== "asked") return "";
-    return renderPrompt(OWED_STATE_ASKED, {
-      abilities: asks.map(({ abilityKey }) => abilityKey).join("、"),
-    });
+    switch (status) {
+      case "owed":
+        return "";
+      case "asked":
+        return renderPrompt(OWED_STATE_ASKED, {
+          abilities: asks.map(({ abilityKey }) => abilityKey).join("、"),
+        });
+      case "doing":
+        return OWED_STATE_DOING.text;
+      case "done":
+        return OWED_STATE_DONE.text;
+      case "dropped":
+        return OWED_STATE_DROPPED.text;
+      case "outdated":
+        return OWED_STATE_OUTDATED.text;
+    }
   }
 
   async #write(key: string, id: string, content: OwedContent): Promise<string> {
