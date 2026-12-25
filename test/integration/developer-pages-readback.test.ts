@@ -8,6 +8,10 @@ import { installTestNodeRuntime } from "../fixtures/node-runtime.ts";
 
 const HOUR = 3_600_000;
 const MAIL_SUBJECT = "佐藤的晚饭";
+const ROUTE_GROUP = {
+  model: "group/himawari-main",
+  cost: { input: 0.45, output: 1.8, cacheRead: 0.055, cacheWrite: 0.45 },
+};
 const RELEASE = "2026-12-24-507b6f5c";
 
 let installation: Awaited<ReturnType<typeof installTestNodeRuntime>>;
@@ -21,6 +25,12 @@ beforeAll(async () => {
   world = await developerWorld(new Date().toISOString());
   const scene = world.scene();
   scene.run({ at: hoursAgo(5), text: MAIL_SUBJECT, tools: [{ tool: "web_fetch" }] });
+  scene.run({
+    at: hoursAgo(0.01),
+    text: MAIL_SUBJECT,
+    costMicros: 600_000,
+    pricedAs: { model: ROUTE_GROUP.model, price: ROUTE_GROUP.cost },
+  });
   for (const hours of [3, 2])
     scene.action({
       at: hoursAgo(hours),
@@ -46,7 +56,12 @@ beforeAll(async () => {
   );
   await writeFile(
     path.join(directory, "config.json"),
-    JSON.stringify({ ownerId: "o1", agentId: "a1", stateRoot: world.stateRoot }),
+    JSON.stringify({
+      ownerId: "o1",
+      agentId: "a1",
+      stateRoot: world.stateRoot,
+      modelDescriptors: [ROUTE_GROUP],
+    }),
   );
   const mirror = path.join(directory, "mirror");
   for (const args of [
@@ -91,6 +106,9 @@ it("用正在服务的版本把开发者每一页打开一遍，说出耗时和�
   expect(lines.filter((line) => line.startsWith("OPS_DEVPAGE_FAILED"))).toEqual([]);
   expect(lines.find((line) => line.startsWith("OPS_DEVPAGE errands "))).toMatch(
     /^OPS_DEVPAGE errands ms=\d+ blocks=\d+ judgement=bad title="改文件：没办成 2 次" /u,
+  );
+  expect(lines).toContain(
+    'OPS_DEVPAGE_NOTE money ["按固定单价估的","$0.60","本月 1 次选了路由组，没记下是哪个模型答的，实际可能多也可能少"]',
   );
   expect(lines.some((line) => /^OPS_DEVPAGE run ms=\d+ /u.test(line))).toBe(true);
   expect(lines.some((line) => /^OPS_DEVPAGES opened=\d+ failed=0 /u.test(line))).toBe(true);

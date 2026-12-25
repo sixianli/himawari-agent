@@ -242,6 +242,7 @@ async function developer() {
     releaseHistory: releaseHistoryReader(releases, fixedTimeZone("Asia/Tokyo")),
     evalRounds: evalRoundsReader(path.join(stateRoot, "evals", "rounds.jsonl")),
     clock: { now: () => NOW },
+    models: [],
     contextLimits: contextLimitsOf([]),
   });
   const read = async (screen: DeveloperScreenName, target: string | null = null) => {

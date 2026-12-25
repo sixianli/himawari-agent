@@ -1421,6 +1421,7 @@ describe("[MU-A] one tenant runtime started and stopped as a handle", () => {
         configuration,
         prices: new Map(),
         automaticRefs: new Set(),
+        owners: new Map(),
       } as never,
       sources,
       workerTokenPath: "/fixture-token.json",

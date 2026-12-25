@@ -1,4 +1,4 @@
-import type { DeveloperScreenName } from "@himawari-agent/gateway-contracts";
+import type { DeveloperScreen, DeveloperScreenName } from "@himawari-agent/gateway-contracts";
 import { RETIRED_DEVELOPER_SCREENS } from "@himawari-agent/gateway-contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -470,6 +470,40 @@ describe("[ADR-0386] 花费", () => {
     expect(shown(rowsUnder(await scene.read("unconfirmed"), "哪几天"))).toEqual([
       ["12 月 10 日", "$0.50", "1 次调用"],
     ]);
+  });
+
+  it("选路由组又没记下是谁答的，本月按固定单价算的钱单独写明；知道实际单价的、直接选模型的不算在里面", async () => {
+    const fixed = { input: 0.45, output: 1.8, cacheRead: 0.055, cacheWrite: 0.45 };
+    const listed = { input: 0.14, output: 0.28, cacheRead: 0.0028, cacheWrite: 0 };
+    const group = "group/himawari-main";
+    const scene = world.scene({
+      models: [
+        { model: group, cost: fixed },
+        { model: "deepseek-direct", cost: fixed },
+      ],
+    });
+    const at = "2026-12-05T00:00:00.000Z";
+    scene.run({ at, costMicros: 600_000, pricedAs: { model: group, price: fixed } });
+    scene.run({ at, costMicros: 400_000, pricedAs: { model: group, price: fixed } });
+    scene.run({ at, costMicros: 80_000, pricedAs: { model: group, price: listed } });
+    scene.run({ at, costMicros: 70_000, pricedAs: { model: "deepseek-direct", price: fixed } });
+    scene.run({
+      at: "2026-11-29T00:00:00.000Z",
+      costMicros: 900_000,
+      pricedAs: { model: group, price: fixed },
+    });
+    const guessed = (page: DeveloperScreen) =>
+      page.blocks
+        .flatMap((block) => (block.kind === "card" ? block.rows : []))
+        .filter((row) => row.title === "按固定单价估的");
+    expect(shown(guessed(await scene.read("money")))).toEqual([
+      ["按固定单价估的", "$1.00", "本月 2 次选了路由组，没记下是哪个模型答的，实际可能多也可能少"],
+    ]);
+
+    const known = world.scene({ models: [{ model: group, cost: fixed }] });
+    known.run({ at, costMicros: 80_000, pricedAs: { model: group, price: listed } });
+    known.run({ at, unconfirmedMicros: 500_000, pricedAs: { model: group, price: fixed } });
+    expect(guessed(await known.read("money"))).toEqual([]);
   });
 
   it("预计超过上限标坏；不满 7 天不预计，写还看不出", async () => {
