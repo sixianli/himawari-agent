@@ -2,7 +2,7 @@ import { MEMORY_CATEGORY_NAMES } from "@himawari-agent/gateway-contracts";
 import { MEMORY_CLASSIFICATION, MEMORY_IMPORT_SPLIT } from "@himawari-agent/prompt-catalog";
 import { containsCredential } from "@himawari-agent/sensitive-capture";
 import { jsonAnswer, judgeWithModel } from "./auxiliary-judgment.js";
-import type { BudgetedModel } from "./budgeted-model.js";
+import { BudgetedModel, type BudgetedModelOptions } from "./budgeted-model.js";
 
 export type MemoryClassificationCategory = (typeof MEMORY_CATEGORY_NAMES)[number];
 
@@ -11,8 +11,7 @@ export interface MemoryClassification {
   readonly failed: boolean;
 }
 
-export interface MemoryClassifierOptions {
-  readonly model: Pick<BudgetedModel, "ask">;
+export interface MemoryClassifierOptions extends BudgetedModelOptions {
   readonly batchCharacters: number;
   readonly outputTokensPerItem: number;
   readonly newId: () => string;
@@ -136,10 +135,12 @@ export function importSplitChunks(text: string, maximumCharacters: number): read
 }
 
 export class ProductionMemoryClassifier {
+  readonly model: Pick<BudgetedModel, "ask">;
   readonly #options: MemoryClassifierOptions;
 
   constructor(options: MemoryClassifierOptions) {
     this.#options = options;
+    this.model = new BudgetedModel(options);
   }
 
   #batches(
@@ -169,7 +170,7 @@ export class ProductionMemoryClassifier {
   ): Promise<string> {
     const prompt = memoryClassificationPrompt(batch);
     const maxOutputTokens = OUTPUT_TOKENS_BASE + batch.length * this.#options.outputTokensPerItem;
-    return this.#options.model.ask(prompt, maxOutputTokens, `${invocationId}:${attempt}`);
+    return this.model.ask(prompt, maxOutputTokens, `${invocationId}:${attempt}`);
   }
 
   async split(text: string): Promise<{
@@ -205,7 +206,7 @@ export class ProductionMemoryClassifier {
       IMPORT_SPLIT_OUTPUT_TOKENS_MAXIMUM,
       OUTPUT_TOKENS_BASE + 2 * [...chunk].length,
     );
-    return this.#options.model.ask(prompt, maxOutputTokens, `${invocationId}:${attempt}`);
+    return this.model.ask(prompt, maxOutputTokens, `${invocationId}:${attempt}`);
   }
 
   async classify(texts: readonly string[]): Promise<readonly MemoryClassification[]> {

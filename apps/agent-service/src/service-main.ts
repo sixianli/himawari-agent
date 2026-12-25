@@ -125,7 +125,6 @@ import { BuiltInActionRuleSwitches } from "./action-rule-switches.js";
 import { actionThingReaders } from "./action-things.js";
 import { ActionUndoService, actionUndoHandlers } from "./action-undo.js";
 import { BrowserWarmth } from "./browser-warmth.js";
-import { BudgetedModel } from "./budgeted-model.js";
 import { monitorFollowUpCacheHits } from "./cache-hit-monitor.js";
 import { classifiedThreadTitleReader } from "./classified-thread-title.js";
 import { ContextExternalContent } from "./context-external-content.js";
@@ -1030,7 +1029,6 @@ export async function startTenantRuntime(
   let ownMailbox: ProductionOwnMailbox | undefined;
   let ownMailSending: ProductionOwnMailSending | undefined;
   let memoryClassifier: ProductionMemoryClassifier | undefined;
-  let backgroundModel: BudgetedModel | undefined;
   let mentionedTurns: ConversationTurnService | undefined;
   let memoryImportDuplicates: ReturnType<typeof productionImportDuplicateChecker>;
   let mcpRead: ProductionMcpRead | undefined;
@@ -3367,7 +3365,7 @@ export async function startTenantRuntime(
       );
       const classifierModels = modelComposition;
       if (proactiveConfiguration && proactiveDescriptor && classifierModels)
-        backgroundModel = new BudgetedModel({
+        memoryClassifier = new ProductionMemoryClassifier({
           model: createRealEvalModel({
             modelRef: proactiveConfiguration.modelRef,
             invoker: (maxOutputTokens) =>
@@ -3383,10 +3381,6 @@ export async function startTenantRuntime(
           dailyLimitMicros: proactiveConfiguration.dailyCostMicros,
           timeZone: ownerTimeZone,
           now: () => clock.now(),
-        });
-      if (backgroundModel)
-        memoryClassifier = new ProductionMemoryClassifier({
-          model: backgroundModel,
           batchCharacters: MEMORY_CLASSIFICATION_BATCH_CHARACTERS,
           outputTokensPerItem: MEMORY_CLASSIFICATION_OUTPUT_TOKENS_PER_ITEM,
           newId: () => ids.next("memory-classify"),
@@ -5166,8 +5160,8 @@ export async function startTenantRuntime(
               approvalThreadTitle ? approvalThreadTitle(threadId) : null,
           }),
           ...(memoryClassifier ? { classifier: memoryClassifier } : {}),
-          ...(mentionedTurns && backgroundModel
-            ? { mentions: { turns: mentionedTurns, model: backgroundModel } }
+          ...(mentionedTurns && memoryClassifier
+            ? { mentions: { turns: mentionedTurns, model: memoryClassifier.model } }
             : {}),
           ...(memoryImportDuplicates ? { importDuplicates: memoryImportDuplicates } : {}),
           onAudit: (record) => {
