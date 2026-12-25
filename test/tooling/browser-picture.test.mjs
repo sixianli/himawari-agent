@@ -151,6 +151,44 @@ describe("[I-261218-m2at] someone else takes a sharp picture of the same page", 
   });
 });
 
+describe("[I-261224-hrhi] the owner puts a finger down while the page's picture is being taken", () => {
+  const touching = async (readyAfterMs) => {
+    vi.useFakeTimers({ toFake: ["Date", "performance", "setTimeout", "clearTimeout"] });
+    onTestFinished(() => vi.useRealTimers());
+    const picture = new Picture(new Screen(), {
+      size: { maxWidth: 1206, maxHeight: 1656, quality: 60 },
+      shape: () => PHONE,
+      flight: new Flight(),
+      document: () => "page",
+      offer: () => true,
+      sharp: async () => null,
+      finger: () => ({
+        ready: new Promise((resolve) => setTimeout(resolve, readyAfterMs)),
+        release: () => undefined,
+      }),
+    });
+    const down = { yet: false };
+    void picture.fingerDown().then(() => {
+      down.yet = true;
+    });
+    return down;
+  };
+
+  it("waits for a slow machine to finish the picture, or Chromium puts the finger down elsewhere", async () => {
+    const down = await touching(1_500);
+    await vi.advanceTimersByTimeAsync(1_400);
+    expect(down.yet).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(down.yet).toBe(true);
+  });
+
+  it("does not wait for a picture that never comes", async () => {
+    const down = await touching(3_600_000);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(down.yet).toBe(true);
+  });
+});
+
 describe("[I-261224-1qh9] nobody can tell whether a picture is of the page before", () => {
   it.each([
     ["phone", PHONE],

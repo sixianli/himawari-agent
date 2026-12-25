@@ -2,7 +2,7 @@ const STILL_AFTER_MS = 120;
 const TOUCH_MOVES_PAGE_MS = 400;
 const AFTER_A_LOOK_MS = 150;
 const QUEUED_FRAMES = { few: 1, many: 2 };
-const FINGER_WAITS_MS = 500;
+const FINGER_WAITS_MS = 3_000;
 
 export const MOVING_SCALE = 1.5;
 
