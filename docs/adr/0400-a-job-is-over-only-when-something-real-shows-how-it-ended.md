@@ -151,7 +151,7 @@ flowchart LR
 | 5 | 已做 | `packages/runtime-pi/test/run-ending-review.compat.test.ts`「[ADR-0400] closes only the step that leads nowhere and lets the run finish another way」 | — |
 | 6 | 没做 | 还没写；由「照方案让 Himawari 把事情办到底」线程开第 2 个 PR | 2027-01-06 |
 | 7 | 已做 | `apps/agent-service/test/prompt-wording.unit.test.ts`「asks it to try another way, do what needs no user, open what it made, and settle small choices」 | — |
-| 8 | 没做 | 每一轮怎么停的已经记进生产库，用运维查询 developer-numbers 能读；开发者页那一页等 Andy 点头原型后做 | 2027-01-06 |
+| 8 | 已做 | `apps/agent-service/test/developer-pages.unit.test.ts`「标坏：7 天里 2 件接着办过还是没成，上首页，点进去就是那两件」；开发者首页“每一轮”下面的“有没有办到底”，照 Andy 2026-12-24 11:11 JST 同意的原型做 | — |
 | 9 | 没做 | 还没写，要用的公用试跑已经在 main 上（ADR 0369 决定 8）；由「照方案让 Himawari 把事情办到底」线程开第 3 个 PR；只批了先跑一次 | 2027-01-06 |
 
 <a id="other-plans"></a>

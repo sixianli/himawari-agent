@@ -112,6 +112,7 @@ export interface ConfiguredPiModelBindingPortOptions {
   readonly descriptors: readonly ConfiguredPiModelDescriptor[];
   readonly secretSource: PiProviderSecretSource;
   readonly runtimeFactory?: PiModelRuntimeFactory;
+  readonly onUnpricedAnswer?: (answeredBy: string) => void;
 }
 
 async function defaultRuntimeFactory(options: CreateModelRuntimeOptions): Promise<ModelRuntime> {
@@ -374,6 +375,8 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort, PiClass
   #byRef: ReadonlyMap<string, ConfiguredPiModelDescriptor>;
   readonly #secretSource: PiProviderSecretSource;
   readonly #runtimeFactory: PiModelRuntimeFactory;
+  readonly #onUnpricedAnswer: ((answeredBy: string) => void) | undefined;
+  readonly #unpricedAnswers = new Set<string>();
   #runtime: ModelRuntime | undefined;
   #initialization: Promise<ModelRuntime> | undefined;
 
@@ -385,6 +388,7 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort, PiClass
     this.#byRef = new Map(this.#descriptors.map((descriptor) => [descriptor.ref, descriptor]));
     this.#secretSource = options.secretSource;
     this.#runtimeFactory = options.runtimeFactory ?? { create: defaultRuntimeFactory };
+    this.#onUnpricedAnswer = options.onUnpricedAnswer;
   }
 
   configuredDescriptors(): readonly ConfiguredPiModelDescriptor[] {
@@ -402,8 +406,19 @@ export class ConfiguredPiModelBindingPort implements PiModelBindingPort, PiClass
       modelRuntime: runtime,
       descriptor,
       admissionCost: admissionCostForConfiguredPiModel(descriptor),
+      pricingOfAnswer: (answeredBy) => this.#pricingOfAnswer(answeredBy),
       resolveSecret: () => this.#secretFor(descriptor),
     };
+  }
+
+  #pricingOfAnswer(answeredBy: string): ModelInvocationPricing | null {
+    const listed = this.#descriptors.find(({ model }) => model === answeredBy);
+    if (listed !== undefined) return listed.cost;
+    if (!this.#unpricedAnswers.has(answeredBy)) {
+      this.#unpricedAnswers.add(answeredBy);
+      this.#onUnpricedAnswer?.(answeredBy);
+    }
+    return null;
   }
 
   async resolveClassifier(modelRef: string): Promise<PiClassifierBinding> {

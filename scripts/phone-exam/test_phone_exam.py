@@ -5,7 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from credit import most_it_can_cost, refusal
-from facts import compare
+from facts import compare, heard_clearly
 from readings import readable
 from sounds import misread
 
@@ -51,6 +51,17 @@ class Listening(unittest.TestCase):
         self.assertEqual(
             compare(["19時"], "20時ですね"), {"missing": ["19時"], "invented": ["20時"]}
         )
+
+    def test_two_ears_agree_when_the_numbers_do_whatever_the_words(self):
+        self.assertTrue(heard_clearly(2, "19時に2名様ですね", "十九時に二人ですね。"))
+        self.assertTrue(heard_clearly(2, "少々お待ちください", "少々お待ち下さい"))
+        self.assertFalse(heard_clearly(2, "7時でお取りします", "11時でお取りします"))
+        self.assertFalse(heard_clearly(2, "7時でお取りします", "お取りします"))
+
+    def test_a_voice_without_words_or_with_far_too_many_was_not_heard(self):
+        self.assertFalse(heard_clearly(3, "", "今日は"))
+        self.assertTrue(heard_clearly(0.3, "", ""))
+        self.assertFalse(heard_clearly(4, "ええ、" * 40, "今日は"))
 
 
 class Speaking(unittest.TestCase):

@@ -45,6 +45,19 @@ final class BackgroundWorkTests: XCTestCase {
         }
     }
 
+    func testWhatAJobIsDoingIsReadableAtTheLargestTextSize() {
+        func doing(in app: XCUIApplication) -> CGRect {
+            defer { app.terminate() }
+            let words = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "正在写给酒店的信")).firstMatch
+            XCTAssertTrue(DemoApp.waitUntil(timeout: 10) { DemoApp.scrollUntilOnScreen(words, in: app) }, "background work does not say what the job is doing")
+            attachScreenshot("what a job is doing", app: app)
+            return words.frame
+        }
+        let usual = doing(in: DemoApp.launch("next-8-background-own"))
+        let largest = doing(in: DemoApp.launch("next-8-background-own", textSize: DemoApp.largestText))
+        XCTAssertTrue(TextGrowth(standard: usual.size, largest: largest.size).showsEveryWord, "what the job is doing is cut off at the largest text size: \(usual.size) became \(largest.size)")
+    }
+
     func testEverySubthreadInBackgroundWorkOpensAPageYouCanGoBackFrom() throws {
         let app = DemoApp.launch("next-8-background-sheet")
         let page = app.collectionViews.firstMatch
@@ -144,6 +157,44 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertTrue(open.staticTexts.matching(shown).firstMatch.waitForExistence(timeout: 5), "the exchanges page did not open with the exchanges showing")
         header.tap()
         XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { !open.staticTexts.matching(shown).firstMatch.exists }, "tapping the exchanges row did not close them")
+    }
+
+    func testTheOnlineComputerPageShowsWhatWentInWhereItWentAndWhatCameBack() {
+        let round = DemoApp.launch("online-computer-round")
+        let entry = round.descendants(matching: .any).matching(identifier: "tasks.subthread").firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), "the round does not list the online computer")
+        XCTAssertTrue(entry.label.contains(SourceText.zh(module, "online.title")), "the row does not say it is an online computer: \(entry.label)")
+        entry.tap()
+        XCTAssertTrue(shown("www.e-stat.go.jp", in: round).waitForExistence(timeout: 5), "the page does not name a site it reached")
+        XCTAssertTrue(shown("东京房租.csv", in: round).exists, "the page does not name a file it brought back")
+        XCTAssertTrue(shown(SourceText.zh(module, "online.putAway"), in: round).exists, "the page does not say the computer was put away")
+        XCTAssertFalse(shown(SourceText.zh(module, "online.blocked"), in: round).exists, "nothing was blocked, yet the page has a blocked section")
+    }
+
+    func testTheOnlineComputerPageShowsTheOwnersFileAndWhatWasBlocked() {
+        let app = DemoApp.launch("online-computer-blocked")
+        XCTAssertTrue(shown("想读的书.xlsx", in: app).waitForExistence(timeout: 10), "the page does not name the owner's file that went in")
+        XCTAssertTrue(shown(SourceText.zh(module, "online.site.only"), in: app).exists, "the page does not say the computer was limited to the sites on the card")
+        XCTAssertTrue(shown("library.example.jp/reserve", in: app).exists, "the page does not name the blocked submission")
+        XCTAssertTrue(shown(SourceText.zh(module, "online.blocked.leaves"), in: app).exists, "the page does not say why it was blocked")
+    }
+
+    func testTheOnlineComputerConsentCardsSayWhereAndOfferTheirOwnButtons() {
+        let file = DemoApp.launch("online-computer-file-card")
+        XCTAssertTrue(file.buttons["放进去"].waitForExistence(timeout: 10), "the file card has no confirm button of its own")
+        XCTAssertTrue(file.buttons["不要"].exists, "the file card has no decline button of its own")
+        XCTAssertTrue(shown("library.example.jp", in: file).exists, "the file card does not say which site it can reach")
+        XCTAssertTrue(shown("电脑和里面的文件一起删掉", in: file).exists, "the file card does not say what happens afterwards")
+        file.terminate()
+        let submit = DemoApp.launch("online-computer-submit-card")
+        XCTAssertTrue(submit.buttons["发布"].waitForExistence(timeout: 10), "the submit card has no confirm button of its own")
+        XCTAssertTrue(submit.buttons["先不发"].exists, "the submit card has no decline button of its own")
+        XCTAssertTrue(shown("任何有链接的人", in: submit).exists, "the submit card does not say who can see it")
+        XCTAssertFalse(submit.buttons["放进去"].exists, "the submit card offers the file card's button")
+    }
+
+    private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.texts(containing: text).firstMatch
     }
 
     private func capsule(in app: XCUIApplication) -> XCUIElement {
