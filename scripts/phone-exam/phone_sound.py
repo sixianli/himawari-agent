@@ -8,6 +8,10 @@ MU = 255
 PEAK = 0.6
 
 
+def as_pcm(sound: np.ndarray) -> bytes:
+    return (np.clip(sound, -1, 1) * 32767).astype("<i2").tobytes()
+
+
 def over_the_phone(sound: np.ndarray, rate: int, noise_db: float | None, seed: int) -> np.ndarray:
     line = resample_poly(sound.astype(np.float64), LINE_RATE, rate)
     line = sosfilt(butter(4, BAND, "band", fs=LINE_RATE, output="sos"), line)

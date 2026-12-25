@@ -6,6 +6,8 @@ export const JUDGMENT_KINDS = Object.freeze([
   "webRequest",
   "importDuplicate",
   "standingRequest",
+  "runEnding",
+  "runProof",
   "voiceSight",
   "phoneAgreement",
   "phoneFacts",
@@ -13,6 +15,12 @@ export const JUDGMENT_KINDS = Object.freeze([
   "memoryEvidence",
 ] as const);
 export type JudgmentKind = (typeof JUDGMENT_KINDS)[number];
+
+export const JUDGMENTS_USED_TOGETHER: readonly (readonly [JudgmentKind, JudgmentKind])[] =
+  Object.freeze([
+    ["ownerIntent", "outsideEffect"],
+    ["runEnding", "runProof"],
+  ]);
 
 export interface JudgmentSettings {
   readonly modelRef: string;

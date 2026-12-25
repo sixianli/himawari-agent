@@ -43,17 +43,21 @@ import type {
   ModelAvailabilityStorePort,
   ModelBudgetPort,
   ModelInvocationIdentityPort,
+  ModelJobEventStorePort,
   ModelRequestTextIndexPort,
   ModelRouteAlertPort,
   ModelUsageStorePort,
+  OwedStorePort,
   OwnerPreferencesStorePort,
   OwnerRuleStorePort,
+  OwnerSkillStorePort,
   OwnerTimeZoneStorePort,
   OwnMailboxStorePort,
   PairedDeviceStorePort,
   PayloadStorePort,
   PendingAuthorizationStorePort,
   PerceptionStorePort,
+  PhoneCallStorePort,
   ProactiveStorePort,
   ProductMemoryStatePort,
   ProjectGithubStorePort,
@@ -85,6 +89,7 @@ import type {
   ThreadPromptBundleStorePort,
   ThreadRepositoryPort,
   TraceStorePort,
+  TrialStorePort,
   VaultStorePort,
   WebPushStorePort,
 } from "@himawari-agent/application";
@@ -1142,6 +1147,10 @@ export class SqliteDurableAdapters {
       setReminders: (input) => this.context.write("project.setReminders", input),
       addVersion: (input) => this.context.write("project.addVersion", input),
       openLine: (input) => this.context.write("project.openLine", input),
+      openOnline: (input) => this.context.write("project.openOnline", input),
+      setComputer: (input) => this.context.write("project.setComputer", input),
+      listLeftOnline: (input) => this.context.read("project.listLeftOnline", input),
+      closeOnline: (input) => this.context.write("project.closeOnline", input),
       readBudget: (input) => this.context.read("project.readBudget", input),
       readLine: (input) => this.context.read("project.readLine", input),
       resumeLine: (input) => this.context.write("project.resumeLine", input),
@@ -1230,6 +1239,21 @@ export class SqliteDurableAdapters {
     });
   }
 
+  ownerSkills(): OwnerSkillStorePort {
+    return Object.freeze<OwnerSkillStorePort>({
+      list: (input) => this.context.read("ownerSkill.list", input),
+      read: (input) => this.context.read("ownerSkill.read", input),
+      listVersions: (input) => this.context.read("ownerSkill.listVersions", input),
+      versionsOfRuns: (input) => this.context.read("ownerSkill.versionsOfRuns", input),
+      readVersion: (input) => this.context.read("ownerSkill.readVersion", input),
+      saveVersion: (input) => this.context.write("ownerSkill.saveVersion", input),
+      set: (input) => this.context.write("ownerSkill.set", input),
+      remove: (input) => this.context.write("ownerSkill.remove", input),
+      recordRead: (input) => this.context.write("ownerSkill.recordRead", input),
+      readCounts: (input) => this.context.read("ownerSkill.readCounts", input),
+    });
+  }
+
   mailAllowance(): MailAllowanceStorePort {
     return Object.freeze<MailAllowanceStorePort>({
       rememberFree: (input) => this.context.write("mailAllowance.rememberFree", input),
@@ -1237,6 +1261,30 @@ export class SqliteDurableAdapters {
       reserve: (input) => this.context.write("mailAllowance.reserve", input),
       used: (input) => this.context.read("mailAllowance.used", input),
       release: (input) => this.context.write("mailAllowance.release", input),
+    });
+  }
+
+  phoneCalls(): PhoneCallStorePort {
+    return Object.freeze<PhoneCallStorePort>({
+      add: (input) => this.context.write("phoneCalls.add", input),
+      read: (input) => this.context.read("phoneCalls.read", input),
+      list: (input) => this.context.read("phoneCalls.list", input),
+      listDue: (input) => this.context.read("phoneCalls.listDue", input),
+      nextCallAt: (input) => this.context.read("phoneCalls.nextCallAt", input),
+      listRunning: (input) => this.context.read("phoneCalls.listRunning", input),
+      start: (input) => this.context.write("phoneCalls.start", input),
+      tryAgainAt: (input) => this.context.write("phoneCalls.tryAgainAt", input),
+      finish: (input) => this.context.write("phoneCalls.finish", input),
+      listUntold: (input) => this.context.read("phoneCalls.listUntold", input),
+      markTold: (input) => this.context.write("phoneCalls.markTold", input),
+      yenHundredthsBetween: (input) => this.context.read("phoneCalls.yenHundredthsBetween", input),
+      shopRefusedAi: (input) => this.context.write("phoneCalls.shopRefusedAi", input),
+      forgetRefusal: (input) => this.context.write("phoneCalls.forgetRefusal", input),
+      refusal: (input) => this.context.read("phoneCalls.refusal", input),
+      listRefusals: (input) => this.context.read("phoneCalls.listRefusals", input),
+      settings: (input) => this.context.read("phoneCalls.settings", input),
+      setPaused: (input) => this.context.write("phoneCalls.setPaused", input),
+      setMostYenAMonth: (input) => this.context.write("phoneCalls.setMostYenAMonth", input),
     });
   }
 
@@ -1262,10 +1310,49 @@ export class SqliteDurableAdapters {
     });
   }
 
+  trials(): TrialStorePort {
+    return Object.freeze<TrialStorePort>({
+      start: (input) => this.context.write("trial.start", input),
+      read: (input) => this.context.read("trial.read", input),
+      listUnfinished: (input) => this.context.read("trial.listUnfinished", input),
+      listBySubject: (input) => this.context.read("trial.listBySubject", input),
+      noteSkillRead: (input) => this.context.write("trial.noteSkillRead", input),
+      recordAction: (input) => this.context.write("trial.recordAction", input),
+      listActions: (input) => this.context.read("trial.listActions", input),
+      settle: (input) => this.context.write("trial.settle", input),
+      listFiles: (input) => this.context.read("trial.listFiles", input),
+      listGivenFiles: (input) => this.context.read("trial.listGivenFiles", input),
+      listRuns: (input) => this.context.read("trial.listRuns", input),
+      noteDraftDropped: (input) => this.context.write("trial.noteDraftDropped", input),
+      expire: (input) => this.context.write("trial.expire", input),
+    });
+  }
+
   missedRecords(): MissedRecordStorePort {
     return Object.freeze<MissedRecordStorePort>({
       create: (input) => this.context.write("mainThreadReview.missed.create", input),
       latest: (input) => this.context.read("mainThreadReview.missed.latest", input),
+    });
+  }
+
+  owed(): OwedStorePort {
+    return Object.freeze<OwedStorePort>({
+      syncAbilities: (input) => this.context.write("owed.syncAbilities", input),
+      record: (input) => this.context.write("owed.record", input),
+      change: (input) => this.context.write("owed.change", input),
+      undo: (input) => this.context.write("owed.undo", input),
+      readChange: (input) => this.context.read("owed.readChange", input),
+      read: (input) => this.context.read("owed.read", input),
+      list: (input) => this.context.read("owed.list", input),
+      requests: (input) => this.context.read("owed.requests", input),
+      asks: (input) => this.context.read("owed.asks", input),
+      ask: (input) => this.context.write("owed.ask", input),
+      askedInRun: (input) => this.context.read("owed.askedInRun", input),
+      releaseUnsaid: (input) => this.context.write("owed.releaseUnsaid", input),
+      chose: (input) => this.context.write("owed.chose", input),
+      markSeen: (input) => this.context.write("owed.markSeen", input),
+      readReview: (input) => this.context.read("owed.readReview", input),
+      noteReviewed: (input) => this.context.write("owed.noteReviewed", input),
     });
   }
 
@@ -1478,6 +1565,13 @@ export class SqliteDurableAdapters {
     });
   }
 
+  modelJobEvents(): ModelJobEventStorePort {
+    return Object.freeze<ModelJobEventStorePort>({
+      list: (input) => this.context.read("modelJobEvents.list", input),
+      append: (input) => this.context.write("modelJobEvents.append", input),
+    });
+  }
+
   modelRouteAlerts(): ModelRouteAlertPort {
     return Object.freeze<ModelRouteAlertPort>({
       read: (input) => this.context.read("modelRouteAlerts.read", input),
@@ -1527,6 +1621,7 @@ export class SqliteDurableAdapters {
     return Object.freeze<RunObservationStorePort>({
       recordToolCall: (input) => this.context.write("runObservations.recordToolCall", input),
       recordFirstText: (input) => this.context.write("runObservations.recordFirstText", input),
+      recordEnding: (input) => this.context.write("runObservations.recordEnding", input),
     });
   }
 
@@ -1727,6 +1822,7 @@ export class SqliteDurableAdapters {
       get: (input) => this.context.read("threadArtifact.get", input),
       versions: (input) => this.context.read("threadArtifact.versions", input),
       list: (input) => this.context.read("threadArtifact.list", input),
+      handedBack: (input) => this.context.read("threadArtifact.handedBack", input),
       markDeleted: (input) => this.context.write("threadArtifact.markDeleted", input),
       hold: (input) => this.context.write("threadArtifact.hold", input),
       held: (input) => this.context.read("threadArtifact.held", input),

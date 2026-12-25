@@ -97,7 +97,10 @@ export function parseMagpieModelList(body: unknown): readonly MagpieModelEntry[]
       maxOutputTokens,
       reasoningLevels:
         entry["reasoning"] === true
-          ? THINKING_LEVELS.filter((level) => levels.includes(level))
+          ? [
+              ...(levels.includes("none") || levels.includes("off") ? ["off"] : []),
+              ...THINKING_LEVELS.filter((level) => levels.includes(level)),
+            ]
           : [],
       acceptsImages: inputs.includes("image"),
       acceptsText: inputs.includes("text"),

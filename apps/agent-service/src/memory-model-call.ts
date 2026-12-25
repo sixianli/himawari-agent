@@ -1,9 +1,13 @@
+import type { ModelJob } from "./model-jobs.js";
+
 export interface MemoryModelCall {
   readonly batchId?: string;
   readonly invocationId: string;
   readonly retryToolCall: boolean;
   readonly maxOutputTokens?: number;
   readonly requestTimeoutMs?: number;
+  readonly job: ModelJob;
+  readonly check: (answer: string) => void | Promise<void>;
 }
 
 const UNKNOWN_MODEL_ERROR = "MEMORY_CAPTURE_FAILED";

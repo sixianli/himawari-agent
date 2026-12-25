@@ -19,7 +19,10 @@ import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-su
 import { MEMORY_DREAM } from "@himawari-agent/prompt-catalog";
 import { createReferenceAdapterSet } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
-import { MemoryModelNotChargedError } from "../../apps/agent-service/src/memory-model-call.ts";
+import {
+  type MemoryModelCall,
+  MemoryModelNotChargedError,
+} from "../../apps/agent-service/src/memory-model-call.ts";
 import {
   DEFAULT_DREAM_SETTINGS,
   type DreamSettings,
@@ -153,6 +156,7 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       },
     });
     const prompts: string[] = [];
+    const calls: MemoryModelCall[] = [];
     let answer = '{"changes":[]}';
     let failures = 0;
     let refusals = 0;
@@ -180,8 +184,9 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       assertActive: async () => {},
       claimant: () => "lease:memory-dream-fixture",
       externalTag: async () => (kind, value) => `[${kind}:${value.length}]`,
-      generate: async (_request, prompt) => {
+      generate: async (_request, prompt, call) => {
         prompts.push(prompt);
+        calls.push(call);
         if (refusals > 0) {
           refusals -= 1;
           throw new MemoryModelNotChargedError(new Error("AI_GATEWAY_AUTH_REJECTED"));
@@ -226,6 +231,7 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
       writer,
       dream,
       prompts,
+      calls,
       setAnswer: (value: object) => {
         answer = JSON.stringify(value);
       },
@@ -352,6 +358,18 @@ describe("[ADR-0286-dreaming] dreaming tidies memories from the conversation as 
     const result = await world.dream.runDue(world.request);
     expect(result?.written).toEqual({ created: 1, updated: 1, trashed: 1 });
     expect(result?.skipped).toEqual({ INVALID: 1, MEMORY_WRITE_QUOTE_NOT_OWNER: 2 });
+    const [call] = world.calls;
+    expect(call?.job).toBe("memory-dream");
+    const judged = async (...changes: object[]) => call?.check(JSON.stringify({ changes }));
+    const cat = { action: "save", text: "主人养了一只叫Mika的猫", category: "relationship" };
+    await expect(judged({ ...cat, quote: "我养了一只叫Mika的猫" })).resolves.toBeUndefined();
+    await expect(judged({ ...cat, quote: "我在京都上班" })).rejects.toThrow(
+      "MEMORY_DREAM_ANSWER_UNFIT",
+    );
+    await expect(
+      judged({ action: "forget", number: 999, duplicateOf: world.coffee.number }),
+    ).rejects.toThrow("MEMORY_DREAM_ANSWER_UNFIT");
+    await expect(call?.check("说不好")).rejects.toThrow("MEMORY_DREAM_RESPONSE_INVALID");
     const [prompt] = world.prompts;
     expect(prompt?.startsWith(MEMORY_DREAM.text)).toBe(true);
     expect(prompt).toContain(NEW_WORDS);

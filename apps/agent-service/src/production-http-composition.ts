@@ -14,6 +14,7 @@ import type {
   RunModelSelection,
   ThreadCreateInput,
   ThreadGatewayInboundMessage,
+  ThreadSkillNoticesPort,
 } from "@himawari-agent/application";
 import {
   AgentThreadGatewayService,
@@ -164,6 +165,7 @@ import {
 } from "./production-developer-control.js";
 import {
   type DeviceChatModelAvailability,
+  type DeviceChatModelJobs,
   deviceChatModels,
 } from "./production-device-chat-models.js";
 import {
@@ -217,6 +219,7 @@ import {
 import { threadMessageFilesReader } from "./production-message-files.js";
 import { flushSensitiveInterceptions } from "./production-model-egress.js";
 import { modelRequestTextReader } from "./production-model-request-texts.js";
+import type { ProductionOwed } from "./production-owed.js";
 import type { ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import type { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import { ProductionOwnerLetters } from "./production-owner-letters.js";
@@ -270,6 +273,10 @@ import {
   type OwnerSettingsGatewayPort,
   ProductionOwnerSettingsGateway,
 } from "./production-settings-gateway.js";
+import {
+  PRODUCTION_SKILL_OPERATIONS,
+  type ProductionSkillControl,
+} from "./production-skill-control.js";
 import { createProductionSpeech } from "./production-speech.js";
 import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
@@ -288,6 +295,7 @@ import {
   ProductionTimerControl,
   type TimerReminders,
 } from "./production-timer-control.js";
+import type { ProductionTrials } from "./production-trials.js";
 import type { ProductionUntoldResults } from "./production-untold-results.js";
 import { cancellingWithCards } from "./production-waiting-cards.js";
 import { WebPushPresence } from "./production-web-push.js";
@@ -355,6 +363,7 @@ export interface ProductionHttpCompositionOptions {
     refresh?(): Promise<void>;
   };
   readonly modelAvailability?: DeviceChatModelAvailability;
+  readonly modelJobs?: DeviceChatModelJobs;
   readonly live?: Pick<
     ExecutionLiveFeed,
     "subscribe" | "current" | "firstEmittedAt" | "toolProgressOf" | "toolContents"
@@ -375,6 +384,8 @@ export interface ProductionHttpCompositionOptions {
   };
   readonly heldFiles?: (approval: ApprovalRequest) => Promise<void>;
   readonly actionControl?: Pick<ProductionActionControl, "query" | "execute">;
+  readonly skillControl?: Pick<ProductionSkillControl, "query" | "execute">;
+  readonly skillNotices?: ThreadSkillNoticesPort;
   readonly actionHolds?: ActionHoldHub;
   readonly actionTryUndo?: Pick<ProductionActionTryUndo, "registerSource" | "attach">;
   readonly vault?: VaultService;
@@ -461,6 +472,8 @@ export interface ProductionHttpCompositionOptions {
       readonly subthreads?: ProductionSubthreads;
       readonly reminders?: ProductionReminderInbox;
       readonly reviews?: ProductionReviews;
+      readonly owed?: ProductionOwed;
+      readonly trials?: Pick<ProductionTrials, "registerSource" | "attach" | "wake">;
       readonly perception?: ProductionPerceptionInbox;
       readonly timerReminders?: TimerReminders;
       readonly steering?: Pick<
@@ -840,6 +853,7 @@ function routeOptions(
   capabilityReactivationAvailable: boolean,
   timersAvailable: boolean,
   actionsAvailable: boolean,
+  skillsAvailable: boolean,
   mailboxAvailable: boolean,
 ): HttpGatewayServerOptions {
   const http = configuration.http;
@@ -880,6 +894,7 @@ function routeOptions(
         ...PRODUCTION_PERCEPTION_OPERATIONS,
         ...(timersAvailable ? PRODUCTION_TIMER_OPERATIONS : []),
         ...(actionsAvailable ? PRODUCTION_ACTION_OPERATIONS : []),
+        ...(skillsAvailable ? PRODUCTION_SKILL_OPERATIONS : []),
         ...(mailboxAvailable ? PRODUCTION_MAILBOX_OPERATIONS : []),
       ],
       agentId: configuration.agentId,
@@ -936,6 +951,7 @@ export async function createProductionHttpComposition(
     configuration,
     preferences: repository.ownerPreferences(),
     ...(options.modelAvailability ? { availability: options.modelAvailability } : {}),
+    ...(options.modelJobs ? { modelJobs: options.modelJobs } : {}),
   });
   const speech = createProductionSpeech(configuration, (ref, version) =>
     secretSources.provider.resolve(ref, version),
@@ -1058,6 +1074,7 @@ export async function createProductionHttpComposition(
             read: () => backgroundWork.backgroundWork(),
             roundsInBackground: () => backgroundWork.roundsInBackground(),
             taskTree: (runId: string) => backgroundWork.taskTree(runId),
+            onlineComputer: (subthreadId: string) => backgroundWork.onlineComputer(subthreadId),
             rounds: (runIds: readonly string[]) => backgroundWork.rounds(runIds),
             stop: (input: { readonly threadId: string; readonly matter: string | null }) =>
               backgroundWork.stopByOwner(input),
@@ -1067,6 +1084,7 @@ export async function createProductionHttpComposition(
     ...(options.messageOptions ? { messageOptions: options.messageOptions } : {}),
     spokenMessages: spokenMessagesReader(repository.decisionLedger()),
     memoryNotices: memoryNoticesReader(repository.memoryChangeBatches(), repository.memoryBook()),
+    ...(options.skillNotices ? { skillNotices: options.skillNotices } : {}),
     chatAppTitle,
     messageFiles,
     validateModelSelection: (selection, classification) => {
@@ -1078,7 +1096,8 @@ export async function createProductionHttpComposition(
       );
       if (
         !model ||
-        !model.thinkingLevels.includes(selection.thinkingLevel) ||
+        (selection.thinkingLevel !== null &&
+          !model.thinkingLevels.includes(selection.thinkingLevel)) ||
         !descriptor ||
         !isModelVisible(classification)
       )
@@ -1353,6 +1372,12 @@ export async function createProductionHttpComposition(
     reviews.attach(inbox.inbox);
     reviews.start();
   }
+  const owed = mainThreadInbox?.owed;
+  if (owed) {
+    owed.registerSource(inbox.inbox.sources);
+    owed.attach(inbox.inbox);
+    owed.start();
+  }
   const chatApps =
     options.chatApps && mainThreadInbox
       ? new ProductionChatApps({
@@ -1499,6 +1524,12 @@ export async function createProductionHttpComposition(
         : {}),
     });
     subthreads.startTimers();
+  }
+  const trials = mainThreadInbox?.trials;
+  if (trials) {
+    trials.registerSource(inbox.inbox.sources);
+    trials.attach(inbox.inbox);
+    trials.wake();
   }
   if (options.proactive) {
     inbox.inbox.sources.register({
@@ -1875,6 +1906,7 @@ export async function createProductionHttpComposition(
       clock: { now: clock },
     }),
     ...(options.actionControl ? { actionControl: options.actionControl } : {}),
+    ...(options.skillControl ? { skillControl: options.skillControl } : {}),
     ...(ownMailbox
       ? {
           mailboxControl: new ProductionMailboxControl({
@@ -1984,6 +2016,7 @@ export async function createProductionHttpComposition(
             ...(configuration.runPolicy?.developerJudgement
               ? { judgement: configuration.runPolicy.developerJudgement }
               : {}),
+            endingsGoOn: configuration.runPolicy?.runEndings?.goOn === true,
             ...(configuration.runPolicy?.dailySpendBudgetMicros === undefined
               ? {}
               : { dailySpendBudgetMicros: configuration.runPolicy.dailySpendBudgetMicros }),
@@ -2073,6 +2106,7 @@ export async function createProductionHttpComposition(
       options.capabilityReactivation !== undefined,
       Boolean(options.inbox?.mainThread?.subthreads),
       Boolean(options.actionControl),
+      Boolean(options.skillControl),
       Boolean(ownMailbox),
     ),
     gatewayV2,

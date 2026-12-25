@@ -519,8 +519,25 @@ export class ProductionMemoryCascade {
       retryToolCall: false,
       maxOutputTokens: settings.maximumOutputTokens,
       requestTimeoutMs: settings.requestTimeoutMs,
+      job: "memory-cascade",
+      check: async (answer) => {
+        if ((await this.#parse(plan, answer)).invalid > 0)
+          throw new Error("MEMORY_CASCADE_ANSWER_UNFIT");
+      },
     });
     return { text, fresh: true };
+  }
+
+  async #parse(plan: CascadePlan, output: string): Promise<ParsedCascade> {
+    const table = placeholderTable(plan.prompt, await this.#options.externalTag(), {
+      trusted: TRUSTED_PROMPT_TEXTS,
+    });
+    return parseCascade({
+      output,
+      derived: new Set(plan.derived.map(({ number }) => number)),
+      related: new Set(plan.related.map(({ number }) => number)),
+      restore: (text) => restorePlaceholders(text, table),
+    });
   }
 
   async #keep(plan: CascadePlan, batch: MemoryChangeBatch, output: string): Promise<void> {
@@ -545,17 +562,9 @@ export class ProductionMemoryCascade {
     settings: CascadeSettings,
   ): Promise<CascadeResult> {
     const output = await this.#output(plan, batch, settings);
-    const table = placeholderTable(plan.prompt, await this.#options.externalTag(), {
-      trusted: TRUSTED_PROMPT_TEXTS,
-    });
     const derivedByNumber = new Map(plan.derived.map((item) => [item.number, item]));
     const relatedByNumber = new Map(plan.related.map((item) => [item.number, item]));
-    const parsed = parseCascade({
-      output: output.text,
-      derived: new Set(derivedByNumber.keys()),
-      related: new Set(relatedByNumber.keys()),
-      restore: (text) => restorePlaceholders(text, table),
-    });
+    const parsed = await this.#parse(plan, output.text);
     if (output.fresh) await this.#keep(plan, batch, output.text);
     const ordered = parsed.changes.toSorted(
       (left, right) =>

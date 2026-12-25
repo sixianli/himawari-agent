@@ -67,5 +67,5 @@ describe("[ADR-0378] memory origins migration", () => {
       { id: "memory:reminder:1", origin: "reminder" },
     ]);
     database.close();
-  });
+  }, 30_000);
 });

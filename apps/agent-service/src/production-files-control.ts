@@ -18,7 +18,7 @@ import {
   type GatewayV2Snapshot,
 } from "@himawari-agent/gateway-contracts";
 import { LEGACY_PLACE_MAXIMUM_BYTES, legacySharedPlace } from "@himawari-agent/platform-node";
-import { type FileLineDiff, lineDiff } from "./file-diff.js";
+import { fileByteDiff } from "./file-diff.js";
 
 export const PRODUCTION_FILES_OPERATIONS = Object.freeze([
   "files.list.read",
@@ -204,7 +204,8 @@ export class ProductionFilesControl {
       .threadTitle(after.threadId)
       .then((title) => (title === null ? null : displayText(title)))
       .catch(() => null);
-    const lines = await this.#lines(
+    const lines = await fileByteDiff(
+      this.#options.configuration.runPolicy?.fileDiff ?? FILE_DIFF_CONFIGURATION_DEFAULTS,
       [after, before].map((side) => side?.sizeBytes ?? 0),
       () =>
         Promise.all([
@@ -218,36 +219,6 @@ export class ProductionFilesControl {
       before: before === null ? null : entry(before, threadTitle),
       ...lines,
     };
-  }
-
-  async #lines(
-    sizes: readonly number[],
-    read: () => Promise<readonly [Uint8Array | null, Uint8Array | null]>,
-  ) {
-    const limits =
-      this.#options.configuration.runPolicy?.fileDiff ?? FILE_DIFF_CONFIGURATION_DEFAULTS;
-    const empty = { added: 0, removed: 0, beforeLineCount: 0, afterLineCount: 0, hunks: [] };
-    const result = (
-      kind: "lines" | "side_by_side" | "too_large" | "unavailable",
-      lines: FileLineDiff = empty,
-    ) => ({ kind, ...lines });
-    if (sizes.some((size) => size > limits.maximumBytes)) return result("too_large");
-    const [afterBytes, beforeBytes] = await read().catch(() => [null, null] as const);
-    if (afterBytes === null || beforeBytes === null) return result("unavailable");
-    const decoder = new TextDecoder("utf-8", { fatal: true });
-    let afterText: string;
-    let beforeText: string;
-    try {
-      afterText = decoder.decode(afterBytes);
-      beforeText = decoder.decode(beforeBytes);
-    } catch {
-      return result("side_by_side");
-    }
-    if (afterText.includes("\0") || beforeText.includes("\0")) return result("side_by_side");
-    const lines = lineDiff(beforeText, afterText, {
-      timeoutMilliseconds: limits.timeoutMilliseconds,
-    });
-    return lines === null ? result("too_large") : result("lines", lines);
   }
 
   async #held(approvalRequestId: string) {
@@ -279,9 +250,15 @@ export class ProductionFilesControl {
     };
     const lines =
       current === null
-        ? await this.#lines([], async () => [null, null] as const)
-        : await this.#lines([current.sizeBytes, held.sizeBytes ?? 0], async () =>
-            Promise.all([proposed(), this.#content(current)]),
+        ? await fileByteDiff(
+            this.#options.configuration.runPolicy?.fileDiff ?? FILE_DIFF_CONFIGURATION_DEFAULTS,
+            [],
+            async () => [null, null] as const,
+          )
+        : await fileByteDiff(
+            this.#options.configuration.runPolicy?.fileDiff ?? FILE_DIFF_CONFIGURATION_DEFAULTS,
+            [current.sizeBytes, held.sizeBytes ?? 0],
+            async () => Promise.all([proposed(), this.#content(current)]),
           );
     return {
       approvalRequestId,

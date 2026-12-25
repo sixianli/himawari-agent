@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { onceDrawnAgain } from "./browser-page-scripts.mjs";
 import { MOVING_SCALE, takePicture, takeWhatIsShown } from "./browser-picture.mjs";
 
 const run = promisify(execFile);
@@ -9,7 +10,9 @@ const TALLEST = 4096;
 
 const PICTURE_WITHIN_MS = 10_000;
 const PICTURE_AFTER_LEAVING_MS = 500;
+const DRAWN_AGAIN_WITHIN_MS = 300;
 const SET_RIGHT_WITHIN_MS = 2_000;
+const SETTLED_WITHIN_MS = 2_000;
 const PICTURE_LOST = "BROWSER_PICTURE_LOST";
 
 export const DESKTOP = { width: 1280, height: 720, scale: 1, mobile: false };
@@ -56,7 +59,7 @@ async function askVersion(executable) {
   };
 }
 
-async function answered(page, taking) {
+async function answered(page, taking, withinMs = PICTURE_WITHIN_MS) {
   let timer;
   let left;
   const lost = new Promise((_, reject) => {
@@ -67,7 +70,7 @@ async function answered(page, taking) {
     left = (frame) => {
       if (frame === page.mainFrame()) waitFor(PICTURE_AFTER_LEAVING_MS);
     };
-    waitFor(PICTURE_WITHIN_MS);
+    waitFor(withinMs);
     page.on("framenavigated", left);
   });
   try {
@@ -122,6 +125,7 @@ export class Shapes {
   #worn = new WeakMap();
   #sessions = new WeakMap();
   #turns = new Turns();
+  #unsettled = new WeakSet();
 
   static options(shape, agents) {
     const { width, height, scale, mobile } = shape;
@@ -197,13 +201,36 @@ export class Shapes {
   }
 
   sharp(page, cdp, wanted) {
-    return this.#alone(page, async (shape) => {
+    const taken = this.#alone(page, async (shape) => {
       const startedAt = performance.now();
-      const data = shape.mobile
-        ? await takeWhatIsShown(await this.#session(page), wanted)
-        : await takePicture(cdp, wanted);
+      if (shape.mobile) this.#unsettled.add(page);
+      const data = await takeWhatIsShown(shape.mobile ? await this.#session(page) : cdp, wanted);
       return { data, tookMs: performance.now() - startedAt };
     });
+    void this.#settle(page, cdp);
+    return taken;
+  }
+
+  redraw(page, cdp) {
+    return this.#turns.take(page, () => this.#drawAnew(page, cdp));
+  }
+
+  #settle(page, cdp) {
+    return this.#turns
+      .take(page, () => (this.#unsettled.has(page) ? this.#drawAnew(page, cdp) : undefined))
+      .catch(() => undefined);
+  }
+
+  async #drawAnew(page, cdp) {
+    const drawing = async () => {
+      await page
+        .mainFrame()
+        .evaluate(onceDrawnAgain, DRAWN_AGAIN_WITHIN_MS)
+        .catch(() => undefined);
+      await takeWhatIsShown(cdp, { format: "jpeg", quality: 1 });
+    };
+    await answered(page, drawing(), SETTLED_WITHIN_MS);
+    this.#unsettled.delete(page);
   }
 
   finger(page) {
@@ -256,15 +283,21 @@ export class Shapes {
 
   async picture(page, { format, quality, timeout }) {
     const cdp = await this.#context.newCDPSession(page);
-    const take = () =>
-      this.#alone(page, ({ width, scale, mobile }) =>
-        mobile
-          ? takeWhatIsShown(cdp, { format, quality })
-          : takePicture(cdp, { format, quality, width: width * Math.min(scale, MOVING_SCALE) }),
-      );
+    const leave = () => cdp.detach().catch(() => undefined);
+    const settling = [];
+    const take = () => {
+      const taken = this.#alone(page, ({ width, scale, mobile }) => {
+        if (mobile) return takeWhatIsShown(cdp, { format, quality });
+        this.#unsettled.add(page);
+        const wide = width * Math.min(scale, MOVING_SCALE);
+        return takePicture(cdp, { format, quality, width: wide });
+      });
+      settling.push(this.#settle(page, cdp));
+      return taken;
+    };
     let timer;
     try {
-      return await Promise.race([
+      const data = await Promise.race([
         take().catch((error) => {
           if (error.message === PICTURE_LOST) return take();
           throw error;
@@ -273,9 +306,13 @@ export class Shapes {
           timer = setTimeout(() => reject(new Error("BROWSER_PICTURE_TIMEOUT")), timeout);
         }),
       ]);
+      void Promise.all(settling).then(leave);
+      return data;
+    } catch (error) {
+      void leave();
+      throw error;
     } finally {
       clearTimeout(timer);
-      cdp.detach().catch(() => undefined);
     }
   }
 }

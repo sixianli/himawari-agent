@@ -305,11 +305,20 @@ function actualCost(usage: ModelInvocationUsage, pricing: ModelInvocationPricing
   return rounded;
 }
 
+function settledPricing(
+  usage: ModelInvocationUsage,
+  admitted: ModelInvocationPricing,
+): ModelInvocationPricing {
+  return usage.answeredPricing === null
+    ? admitted
+    : freezePricing(usage.answeredPricing, "usage.answeredPricing");
+}
+
 export function modelInvocationCostMicros(
   usage: ModelInvocationUsage,
-  pricing: ModelInvocationPricing,
+  admitted: ModelInvocationPricing,
 ): number {
-  return actualCost(usage, pricing);
+  return actualCost(usage, settledPricing(usage, admitted));
 }
 
 function sameLease(lease: RunExecutionLease, context: ModelInvocationExecutionContext): boolean {
@@ -509,7 +518,6 @@ export class ModelInvocationAdmissionService implements ModelInvocationAdmission
   }
 
   #permit(identity: ModelInvocationIdentity): ModelInvocationPermit {
-    const frozenPricing = identity.pricing;
     return Object.freeze({
       assertActive: async () => this.#assertActive(),
       markStarted: async () => {
@@ -532,13 +540,14 @@ export class ModelInvocationAdmissionService implements ModelInvocationAdmission
         });
       },
       settle: async (usage: ModelInvocationUsage) => {
-        const actualCostMicros = actualCost(usage, frozenPricing);
+        const pricing = settledPricing(usage, identity.pricing);
         await this.#invocations.settle({
           runId: identity.runId,
           invocationId: identity.invocationId,
           budgetOperationKey: identity.budgetOperationKey,
           executionLease: identity.executionLease,
-          actualCostMicros,
+          actualCostMicros: actualCost(usage, pricing),
+          pricing,
           at: canonicalTimestamp(this.#clock.now(), "settledAt"),
         });
       },

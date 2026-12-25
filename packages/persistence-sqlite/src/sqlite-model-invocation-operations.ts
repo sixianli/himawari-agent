@@ -310,6 +310,7 @@ function parseSettlement(input: Record<string, unknown>): ModelInvocationIdentit
   return {
     ...parseTransition(input),
     actualCostMicros: safeInteger(input["actualCostMicros"], "actualCostMicros"),
+    pricing: pricing(input["pricing"], "pricing"),
   };
 }
 
@@ -352,6 +353,15 @@ function budgetOperationKey(invocationId: string): string {
   return `model-invocation:${invocationId}`;
 }
 
+function rowPricing(row: IdentityRow): ModelInvocationPricing {
+  return Object.freeze({
+    input: row.pricingInput,
+    output: row.pricingOutput,
+    cacheRead: row.pricingCacheRead,
+    cacheWrite: row.pricingCacheWrite,
+  });
+}
+
 function samePricing(left: IdentityRow, right: ModelInvocationPricing): boolean {
   return (
     left.pricingInput === right.input &&
@@ -385,8 +395,9 @@ function sameFrozenSemantics(row: IdentityRow, input: ParsedBeginInput): boolean
     sameClassification(row.dataClassification, input.dataClassification) &&
     row.source === input.source &&
     row.ordinal === input.ordinal &&
-    samePricing(row, input.pricing) &&
-    row.pricingFingerprint === pricingFingerprint(input.pricing) &&
+    (row.status === "settled" ||
+      (samePricing(row, input.pricing) &&
+        row.pricingFingerprint === pricingFingerprint(input.pricing))) &&
     row.estimatedCostMicros === input.estimatedCostMicros &&
     row.budgetAccountId === `${input.budgetAccount}:${input.runId}`
   );
@@ -679,13 +690,20 @@ export class SqliteModelInvocationOperations {
     this.database
       .prepare(
         `UPDATE model_invocation_identities
-         SET status = 'settled', actual_cost_micros = ?, settled_at = ?, reason_code = NULL
+         SET status = 'settled', actual_cost_micros = ?, settled_at = ?, reason_code = NULL,
+             pricing_input = ?, pricing_output = ?, pricing_cache_read = ?,
+             pricing_cache_write = ?, pricing_fingerprint = ?
          WHERE owner_id = ? AND agent_id = ? AND run_id = ? AND invocation_id = ?
            AND status IN ('started', 'unknown')`,
       )
       .run(
         input.actualCostMicros,
         input.at,
+        input.pricing.input,
+        input.pricing.output,
+        input.pricing.cacheRead,
+        input.pricing.cacheWrite,
+        pricingFingerprint(input.pricing),
         scope.ownerId,
         scope.agentId,
         input.runId,
@@ -715,7 +733,11 @@ export class SqliteModelInvocationOperations {
     if (row.status !== "started") {
       return this.fail("PORT_CONFLICT", "Only a started model invocation can be rejected");
     }
-    const settled = this.settleWithinTransaction(scope, { ...input, actualCostMicros: 0 });
+    const settled = this.settleWithinTransaction(scope, {
+      ...input,
+      actualCostMicros: 0,
+      pricing: rowPricing(row),
+    });
     this.database
       .prepare(
         `INSERT INTO model_invocation_rejections (
