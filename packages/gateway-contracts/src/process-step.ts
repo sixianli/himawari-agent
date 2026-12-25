@@ -319,7 +319,7 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "Offering choices",
     ja: "選択肢を出す",
   }),
-  chat_deletion_offer: entry("list-check", "bubble.find", {
+  chat_deletion_offer: entry("list-check", "bubble.drop", {
     "zh-CN": "找出要删的聊天",
     en: "Finding the chats to delete",
     ja: "削除するチャットを探す",

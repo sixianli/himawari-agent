@@ -53,7 +53,6 @@ import {
 import { ProductionActionTryUndo } from "../../apps/agent-service/src/production-action-control.ts";
 import { ProductionApprovalAnswers } from "../../apps/agent-service/src/production-approval-answers.ts";
 import { ProductionBrowserHandOvers } from "../../apps/agent-service/src/production-browser-hand-overs.ts";
-import { ProductionChatDays } from "../../apps/agent-service/src/production-chat-days.ts";
 import { ProductionDeviceLateReads } from "../../apps/agent-service/src/production-device-late-reads.ts";
 import { ProductionInbox } from "../../apps/agent-service/src/production-inbox.ts";
 import { makeWayAfter } from "../../apps/agent-service/src/production-inbox-composition.ts";
@@ -337,12 +336,6 @@ describe("outside events in the main conversation", () => {
       runs: registry,
     });
     const messageOptions = new ProductionMessageOptions({
-      chats: new ProductionChatDays({
-        configuration: { ownerId: OWNER_ID, agentId: AGENT_ID },
-        store: repository.chatDeletions(),
-        timeZone: fixedTimeZone("Asia/Tokyo"),
-        clock: { now },
-      }),
       timeZone: fixedTimeZone("Asia/Tokyo"),
       ownerId: OWNER_ID,
       agentId: AGENT_ID,

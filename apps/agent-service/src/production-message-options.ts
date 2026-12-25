@@ -203,7 +203,7 @@ export interface ProductionMessageOptionsOptions {
   readonly clock: ClockPort;
   readonly mainThread: { readonly read: () => Promise<string | undefined> };
   readonly timeZone: OwnerTimeZoneReader;
-  readonly chats: Pick<ProductionChatDays, "remaining">;
+  readonly chats?: Pick<ProductionChatDays, "remaining">;
   readonly owed?: () => Pick<ProductionOwed, "ask" | "chose" | "awaitingAnswer"> | undefined;
 }
 
@@ -614,7 +614,7 @@ export class ProductionMessageOptions {
     const items = await Promise.all(
       set.items.map(async (item) => {
         const chatDeletion = item.chatDeletion
-          ? await this.#options.chats.remaining(item.chatDeletion)
+          ? ((await this.#options.chats?.remaining(item.chatDeletion)) ?? null)
           : null;
         return {
           optionId: item.optionId,
