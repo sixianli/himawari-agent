@@ -220,9 +220,9 @@
     "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
   },
   "chat.capabilities.skills": {
-    "sha256": "d0bd7509d39c334859658111df20df6aba70bc8370d441f85c1be09c438ac46e",
+    "sha256": "591bd1d5ac1adc74e4c9c68ab1e984e27a106f2b84a6479697e79f4000d4e998",
     "changedIn": "ADR 0368",
-    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
   "chat.capabilities.skills-not-listed": {
     "sha256": "f3ea5ac7ec5b35a6fe7becf5906665e9e20c01f567930c3539d5064f536fa511",
@@ -790,9 +790,9 @@
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
   "inbox.review-due": {
-    "sha256": "f7d046be3ff67639f063e171553d6971d8d1250e0900ba6aeb6b6145ecf5b542",
-    "changedIn": "ADR 0377",
-    "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次；和 ADR 0379 改的“要查很多的开到后台办”合在一起"
+    "sha256": "f293d07e6882a1dc1dee19866b9a1a01f45ed698c7e669cf328df731de66d6c4",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
   "inbox.review-due.about": {
     "sha256": "41b271d8a077d968dd2c45ed28a462501cb28b9058b46abf0d301211a790f6dc",
@@ -1950,9 +1950,9 @@
     "reason": "新增：问判断模型做出来的东西有没有打开看过、跑过"
   },
   "run-ending.question": {
-    "sha256": "a51af6879b5fdbe9209d8842e64650c23b35f1319899700c45939fa90ca7caa5",
+    "sha256": "570cc5ac22d7dcef86a9263c09aa97c4a03a9a6aaae2f28714bde9c27b47a90e",
     "changedIn": "ADR 0400",
-    "reason": "新增：问判断模型这一轮停在四种里的哪一种"
+    "reason": "问判断模型这一轮停在四种里的哪一种；做好了有没有试过只归另一道题管，两道题不再抢同一种停法"
   },
   "runtime.compaction.kept-note": {
     "sha256": "3a70e620523255d36aa4e45b5a8896008683358bdecb13aa8430efeaf5e245e6",
@@ -2018,6 +2018,61 @@
     "sha256": "2b2cb1c55f556dd6ceafe1177b5bb0608a835db5f678ae9dcd8a3e26ad56aa7c",
     "changedIn": "ADR 0391",
     "reason": "web_fetch 读到推文这类帖子时，说清读到了哪些、缺了哪些，以及收藏怎么存、不存两份"
+  },
+  "skill-trials.avoid": {
+    "sha256": "ecc60a9e98a0b749287dae08a01514f30a9a2d0285d42f8fc51971de5889b98b",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "skill-trials.description": {
+    "sha256": "70f192bd2bc6c5ee199176da07fca4f9747c84219e3eb6f2a91f659bb04a4ad0",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "skill-trials.done-when": {
+    "sha256": "419e026db6ed5f52920c26ef508f2cfefd6d7afb7b22db048a282b03712a115c",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "skill-trials.owner-words": {
+    "sha256": "7822c64dd7005499a6187e6df652376281605f075c80bab1c1ac2aec53d463e7",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "skill-trials.reading": {
+    "sha256": "8d1487ab8b9105be8594b6f1c60af7950e27154f7e4e30c87dbbf22374f04fbf",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "skill-trials.report": {
+    "sha256": "6825f55d55c250b8d7815efe07ff1b0df201abd0d43d03402172a41110d65e86",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "skill-trials.verdict-better": {
+    "sha256": "fa5abaacffddd925cbdb927fe30c6d8a94e3f691e7e0b98eefc8b5771847f172",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "skill-trials.verdict-not-better": {
+    "sha256": "407d8b247852f835b60344ebe39a9d221ee6ee943e08863854c6896726f628f5",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "skill-trials.verdict-not-needed": {
+    "sha256": "74018a91e034127891ceacd1dcb2bed9a0e862c5ab3df0953b233f7fc4bf50d2",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "skill-trials.verdict-not-read": {
+    "sha256": "e2e844186451eca7c2b75e113806a8008e2a592516a3fd268b1c6e5ef25826c6",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "skill-trials.verdict-undecided": {
+    "sha256": "7b83133d51ebcc4f1af2a0d1c8aac1f121bb0647205814eee76e6e08b89021fc",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
   "subthreads.approval-results": {
     "sha256": "0b2ec92bcfc7ca18ae62fb4cde5e387fa5c66ee9c3fa85e40586a1e29b0999fc",
@@ -2569,10 +2624,60 @@
     "changedIn": "ADR 0368",
     "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
   },
+  "tool-result.skill-write-saved-trying": {
+    "sha256": "6a78d1b22a17bf163b44b7088fc33ee283d649a19cda17296a758c1093d541e6",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tool-result.skill-write-trying": {
+    "sha256": "0272005acdcedfc8985988f4ff278b52cfcac177d01d40fed6dbf0204d8f9cc3",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
   "tool-result.vault-unavailable": {
     "sha256": "5fc20f1a5797f0bd9a4f0257ccda97c771d34b599a24ec9769cb39c4a3d148f1",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "tool-results.acceptance-invalid": {
+    "sha256": "18272de86f1ea5e3fdf78992785ff4e50cb7b8763d1fd0771e249f6c30d05ea2",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tool-results.acceptance-quote": {
+    "sha256": "27f2c85e1f7b0a55a84e512337854e6c8174df4305ba1f506faebf42f6ab592f",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tool-results.acceptance-reported": {
+    "sha256": "0ffc44c1d1f094bb311a73f04a524410b876db358bae3352f803c01fb22b6c19",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tool-results.skill-choice-invalid": {
+    "sha256": "a7a5db4f4b16ab65adb6698464680cd4d55233d0f394a560458c6252992e873a",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tool-results.skill-description-invalid": {
+    "sha256": "11afc97dbf75373ac775c80671d12c090ba019189c5b9645dee3f697b7d53696",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tool-results.trial-tool-failed": {
+    "sha256": "148f16ab888c03a801c4f86666856948eeabfa05aba914aacdc2d83e22269fd1",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tool-results.trial-work-gone": {
+    "sha256": "b323b63ede89cf698633fb27081f9c88c7e2e0d00003ebef042178b7b24fdd24",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tools.acceptance_report": {
+    "sha256": "b711fabf7b19ea820d2220054ec52575833f446ca3d559aaf35512820e699ee4",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
   "tools.acceptance-report": {
     "sha256": "73e2c21bf3b763f9463d7bd9f061db66dc93f7765aec58382d50c813c0bb8296",
@@ -3604,6 +3709,16 @@
     "changedIn": "ADR 0323",
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
+  "tools.skill_choice": {
+    "sha256": "6220e0dc8b322cee814cb10f4c73a30678e45c45a8c92c9806245626110c5f8d",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
+  "tools.skill_description": {
+    "sha256": "2d9d3a7028afae8b35f81696dcd5a5f63f9c952177b90a3be927d36fd778596d",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
   "tools.skill-action": {
     "sha256": "ac9ae8f5b44d3e15324cb51905569611a84260f8ed0ed24a701693383ce09f2a",
     "changedIn": "ADR 0323",
@@ -3615,9 +3730,9 @@
     "reason": "通用技能机制：skill 工具按 describe/read 读技能，技能简介按对话冻结在能力说明里，全文作为工具结果追加；文档技能搬进来"
   },
   "tools.skill-write": {
-    "sha256": "c2487630c6ee5959ea133846f176b8c19f2c7c1cd0dc737cc817139238f8923d",
+    "sha256": "29f78cecfcec691a3d9d5c3263c763dc46b38a18e1e95c27365fcb50e24082eb",
     "changedIn": "ADR 0368",
-    "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
   "tools.stop-condition-task": {
     "sha256": "d5dff854516a1d89c09302789dbbf3a8fc34298a8837307be10b73abfd0ec01f",
@@ -3679,6 +3794,11 @@
     "changedIn": "ADR 0360",
     "reason": "工具按需加载：找工具 tool_search 的中文说明、结果和系统提示里按需工具一节"
   },
+  "tools.trial_work": {
+    "sha256": "b4c7f77280cf3118515081d5ca6b069ad9fc3b865ee2777c3cdf592b7edd4d67",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
+  },
   "tools.update-condition-task": {
     "sha256": "2acac64460d6a0226d941ba72a1e7706a931fb92b80b5115542129c709a7051e",
     "changedIn": "提示词改版 PR②",
@@ -3718,6 +3838,11 @@
     "sha256": "92ea50ca49f52da8f5bc7bfb467b25b0628b9822bb9dfdd366747909392cf958",
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
+  },
+  "trial-checks.work": {
+    "sha256": "dd6905aca1e65270b81969363ec4964335c111508f157fb6b9580102b53514d7",
+    "changedIn": "ADR 0368",
+    "reason": "技能先试跑再留下、装技能和插件包：新增试跑、判分、出题、报告的文字，回顾里提醒提出值得留下的做法"
   },
   "trials.action.recorded": {
     "sha256": "f8ecfeeda8e87827b62cf927aa29aa97dbf0213354935917ebea1b18d84bf61e",
