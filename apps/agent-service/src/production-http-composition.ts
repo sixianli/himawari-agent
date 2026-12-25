@@ -1064,6 +1064,7 @@ export async function createProductionHttpComposition(
             read: () => backgroundWork.backgroundWork(),
             roundsInBackground: () => backgroundWork.roundsInBackground(),
             taskTree: (runId: string) => backgroundWork.taskTree(runId),
+            onlineComputer: (subthreadId: string) => backgroundWork.onlineComputer(subthreadId),
             rounds: (runIds: readonly string[]) => backgroundWork.rounds(runIds),
             stop: (input: { readonly threadId: string; readonly matter: string | null }) =>
               backgroundWork.stopByOwner(input),

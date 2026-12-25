@@ -119,6 +119,7 @@ describe("Thread Gateway v3 contracts", () => {
       openedByRunId: "run:owner-1",
       forMessageId: "message:owner-1",
       openedByStepId: "tool:abc",
+      onlineComputer: false,
       layer: 2,
       waitingApproval: false,
       doing: { text: "在查新干线时刻", icon: "train" },
@@ -192,6 +193,44 @@ describe("Thread Gateway v3 contracts", () => {
     };
     expect(threadGatewayMessageSchema.parse(tree)).toEqual(tree);
     expect(() => threadGatewayMessageSchema.parse({ ...tree, payload: {} })).toThrow();
+    const computer = {
+      ...envelope,
+      kind: "snapshot",
+      type: "thread.online_computer_snapshot",
+      payload: {
+        subthreadId: "thread:sub:1",
+        computer: {
+          putAway: true,
+          onlyTheseSites: ["data.example.com"],
+          files: [{ name: "书单.xlsx", sizeBytes: 12, because: "agreed" }],
+          traffic: {
+            sites: [{ host: "data.example.com", submitted: false, agreed: false }],
+            blocked: [
+              {
+                host: "pages.example.com",
+                method: "POST",
+                path: "/publish",
+                reason: "LEAVES_SOMETHING_BEHIND",
+              },
+              { host: "x.example.com", method: null, path: null, reason: "SITE_NOT_ALLOWED" },
+            ],
+            more: false,
+          },
+          back: [{ path: "/srv/work/downloads/表.csv", sizeBytes: 3 }],
+          left: [],
+        },
+        generatedAt: "2026-11-25T00:02:00.000Z",
+      },
+    };
+    expect(threadGatewayMessageSchema.parse(computer)).toEqual(computer);
+    const ask = {
+      ...envelope,
+      kind: "query",
+      type: "thread.online_computer",
+      payload: { subthreadId: "thread:sub:1" },
+    };
+    expect(threadGatewayMessageSchema.parse(ask)).toEqual(ask);
+    expect(() => threadGatewayMessageSchema.parse({ ...ask, payload: {} })).toThrow();
     const treeSnapshot = {
       ...envelope,
       kind: "snapshot",

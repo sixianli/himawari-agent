@@ -179,7 +179,7 @@ import { retrievalDegradeRecorder } from "./production-decision-ledger.js";
 import { productionDeviceActionAuthorization } from "./production-device-action-authorization.js";
 import { createProductionDeviceActions } from "./production-device-actions.js";
 import { ProductionDeviceLateReads } from "./production-device-late-reads.js";
-import { productionEgressReview } from "./production-egress-review.js";
+import { agreedOrReviewed, productionEgressReview } from "./production-egress-review.js";
 import { AgentServiceExecutionClient } from "./production-execution-client.js";
 import { FailureIsolation } from "./production-failure-isolation.js";
 import { productionFileChangeAsker } from "./production-file-change-approvals.js";
@@ -198,6 +198,7 @@ import {
 import { inboxRetrySettings } from "./production-inbox-composition.js";
 import { InboxRunRegistry } from "./production-inbox-delivery.js";
 import { ProductionInboxUnhandledBoard } from "./production-inbox-unhandled-board.js";
+import { ProjectLineFiles } from "./production-line-files.js";
 import { MacChromeBridge } from "./production-mac-chrome.js";
 import { ProductionMachineSampler, readMachine } from "./production-machine-sampler.js";
 import {
@@ -268,6 +269,8 @@ import {
   productionSensitiveInterceptionRecorder,
 } from "./production-model-egress.js";
 import { ProductionModelRequestTexts } from "./production-model-request-texts.js";
+import { ProductionOnlineWork } from "./production-online-work.js";
+import { onlineWorkspace } from "./production-online-workspace.js";
 import { ProductionOwed } from "./production-owed.js";
 import { OWN_MAIL_NAME, ProductionOwnMailSending } from "./production-own-mail-sending.js";
 import { ProductionOwnMailbox } from "./production-own-mailbox.js";
@@ -2787,15 +2790,19 @@ export async function startTenantRuntime(
       });
       await browser?.restore().catch(() => undefined);
       const computers = configuration.runPolicy?.userComputers;
+      let online: ProductionOnlineWork | undefined;
       if (computers)
         new UserComputerClient(computers.socketPath).reviewEgress(
           configuration.ownerId,
-          productionEgressReview(judge),
+          agreedOrReviewed(
+            async (line, url) => (await online?.maySubmit(line, url)) === true,
+            productionEgressReview(judge),
+          ),
           egressReviewing.signal,
           ...(projectGithub ? [githubAccessOf(projectGithub)] : []),
         );
-      const browserFiles =
-        browser && computer?.placeFile && fileReadServices.fileChanges
+      const workspaceFiles =
+        computer?.placeFile && fileReadServices.fileChanges
           ? new ProductionBrowserFiles({
               ownerId: configuration.ownerId,
               computer,
@@ -2812,6 +2819,40 @@ export async function startTenantRuntime(
               now: () => Date.parse(clock.now()),
             })
           : undefined;
+      const onlineWork =
+        projectParts && workspaceFiles
+          ? new ProductionOnlineWork({
+              ownerId: configuration.ownerId,
+              agentId: configuration.agentId,
+              store: repository.projects(),
+              desk: subthreads.projectDesk,
+              computers: projectParts.computers,
+              files: new ProjectLineFiles({
+                ownerId: configuration.ownerId,
+                computers: projectParts.computers,
+                now: () => clock.now(),
+              }),
+              workspace: onlineWorkspace({
+                files: workspaceFiles,
+                scope: { ownerId: configuration.ownerId, agentId: configuration.agentId },
+                payloads,
+                protector,
+                now: () => clock.now(),
+              }),
+              artifacts: repository.threadArtifacts(),
+              payloads,
+              protector,
+              clock: { now: () => clock.now() },
+              onFailure: (event, error) =>
+                writeServiceDiagnostic(errorOutput, {
+                  component: "agent-service",
+                  event: `online-computer.${event.toLowerCase()}`,
+                  code: stableErrorCode(error),
+                }),
+            })
+          : undefined;
+      online = onlineWork;
+      if (onlineWork) subthreads.attachProjects(onlineWork);
       const tools = new ProductionRuntimeTools({
         timeZone: ownerTimeZone,
         ...(browser ? { browser } : {}),
@@ -2824,7 +2865,8 @@ export async function startTenantRuntime(
           protector: recallProtector,
           readLocale,
         }),
-        ...(browserFiles ? { browserFiles } : {}),
+        ...(workspaceFiles ? { workspaceFiles } : {}),
+        ...(browser && workspaceFiles ? { browserFiles: workspaceFiles } : {}),
         markToolPlace: async (mark) => requireValue(runs).markToolPlace(mark),
         steering,
         memoryRecall,
@@ -2835,6 +2877,7 @@ export async function startTenantRuntime(
         owed,
         subthreads,
         ...(projectWork ? { projects: projectWork } : {}),
+        ...(onlineWork ? { online: onlineWork } : {}),
         ...(configuration.deadlines.approvalWaitMs
           ? { approvalWaitMs: configuration.deadlines.approvalWaitMs }
           : {}),
@@ -4204,6 +4247,7 @@ export async function startTenantRuntime(
               egress: modelEgress,
               remainingMicros: (threadId) => subthreads.remainingMicros(threadId),
               onRunEnded: () => subthreads.projectRunEnded(),
+              ...(onlineWork ? { online: onlineWork } : {}),
               usage: {
                 store: activeRepository.modelUsage(),
                 onFailure: (error) =>
@@ -4693,6 +4737,7 @@ export async function startTenantRuntime(
             ids,
             workspaceRoot: configuredWorkspaceRoot(configuration, repository, clock),
             sandboxCommands: sandboxCommandInventory,
+            onlineComputers: onlineWork !== undefined,
             statusBoard: ({ threadId, dataClassification }) =>
               subthreads.statusBoard(threadId, dataClassification),
             proposalBoard: (threadId) => messageOptions.proposalBoard(threadId),

@@ -51,6 +51,8 @@ export const THREAD_GATEWAY_MESSAGE_TYPES = [
   "thread.background_work_snapshot",
   "thread.task_tree",
   "thread.task_tree_snapshot",
+  "thread.online_computer",
+  "thread.online_computer_snapshot",
   "thread.rounds",
   "thread.rounds_snapshot",
   "thread.search",
@@ -870,6 +872,7 @@ export const threadBackgroundWorkSchema = object({
           forMessageId: nullable(machineString),
           openedByStepId: nullable(machineString),
           layer: integer(2),
+          onlineComputer: booleanValue,
           waitingApproval: booleanValue,
           doing: nullable(object({ text: nullable(displayText), icon: displayText })),
           status: enumeration(["open", "returned", "stopped"]),
@@ -994,6 +997,53 @@ const threadTaskTreeSnapshotSchema = object({
   }),
 });
 
+const onlineSiteName = codePointString(300);
+export const threadOnlineComputerSchema = object({
+  putAway: booleanValue,
+  onlyTheseSites: array(onlineSiteName),
+  files: array(
+    object({
+      name: codePointString(1024),
+      sizeBytes: integer(0),
+      because: enumeration(["agreed", "attached", "from_online"]),
+    }),
+  ),
+  traffic: nullable(
+    object({
+      sites: array(object({ host: onlineSiteName, submitted: booleanValue, agreed: booleanValue })),
+      blocked: array(
+        object({
+          host: onlineSiteName,
+          method: nullable(codePointString(32)),
+          path: nullable(codePointString(300)),
+          reason: enumeration([
+            "LEAVES_SOMETHING_BEHIND",
+            "NOT_JUDGED",
+            "BODY_NOT_SHOWN",
+            "SITE_NOT_ALLOWED",
+          ]),
+        }),
+      ),
+      more: booleanValue,
+    }),
+  ),
+  back: array(object({ path: codePointString(4096), sizeBytes: integer(0) })),
+  left: array(object({ name: codePointString(1024), reason: codePointString(300) })),
+});
+export type ThreadOnlineComputer = InferSchema<typeof threadOnlineComputerSchema>;
+const threadOnlineComputerQuerySchema = object({
+  ...envelope("query", "thread.online_computer"),
+  payload: object({ subthreadId: machineString }),
+});
+const threadOnlineComputerSnapshotSchema = object({
+  ...envelope("snapshot", "thread.online_computer_snapshot"),
+  payload: object({
+    subthreadId: machineString,
+    computer: threadOnlineComputerSchema,
+    generatedAt: timestamp,
+  }),
+});
+
 const threadRoundsQuerySchema = object({
   ...envelope("query", "thread.rounds"),
   payload: object({ runIds: array(machineString) }),
@@ -1012,6 +1062,8 @@ const threadRoundsSnapshotSchema = object({
 });
 
 const schemasByType = {
+  "thread.online_computer": threadOnlineComputerQuerySchema,
+  "thread.online_computer_snapshot": threadOnlineComputerSnapshotSchema,
   "thread.rounds": threadRoundsQuerySchema,
   "thread.rounds_snapshot": threadRoundsSnapshotSchema,
   "thread.background_work": threadBackgroundWorkQuerySchema,

@@ -61,6 +61,26 @@ import Testing
         #expect(read.runs[1].causedBy == ["sub-a"])
     }
 
+    @Test func readsWhatAnOnlineComputerWasGivenReachedAndBroughtBack() async throws {
+        let body = """
+        {"schemaVersion":"thread.v3","kind":"snapshot","type":"thread.online_computer_snapshot","messageId":"m","payload":{"subthreadId":"sub-a","generatedAt":"2026-11-25T12:00:00.000Z","computer":{"putAway":true,"onlyTheseSites":["library.example.jp"],"files":[{"name":"书单.xlsx","sizeBytes":12,"because":"from_online"}],"traffic":{"sites":[{"host":"library.example.jp","submitted":true,"agreed":true}],"blocked":[{"host":"x.example.com","method":null,"path":null,"reason":"SITE_NOT_ALLOWED"}],"more":false},"back":[{"path":"/srv/work/downloads/表.csv","sizeBytes":3}],"left":[{"name":"大.zip","reason":"没有存进工作目录"}]}}}
+        """
+        let exchange = RecordingExchange([HTTPExchangeResponse(status: 200, body: Data(body.utf8))])
+        let computer = try await api(exchange).onlineComputer(subthreadId: "sub-a")
+        let httpBody = try #require(exchange.requests.first?.httpBody)
+        let sent = try #require(try JSONSerialization.jsonObject(with: httpBody) as? [String: Any])
+        #expect(sent["type"] as? String == "thread.online_computer")
+        #expect(sent["payload"] as? [String: String] == ["subthreadId": "sub-a"])
+        #expect(computer == OnlineComputer(
+            putAway: true,
+            onlyTheseSites: ["library.example.jp"],
+            files: [.init(name: "书单.xlsx", sizeBytes: 12, because: .fromOnline)],
+            traffic: .init(sites: [.init(host: "library.example.jp", submitted: true, agreed: true)], blocked: [.init(host: "x.example.com", reason: .siteNotAllowed)]),
+            back: [.init(path: "/srv/work/downloads/表.csv", sizeBytes: 3)],
+            left: [.init(name: "大.zip", reason: "没有存进工作目录")]
+        ))
+    }
+
     @Test func readsRoundTitlesAndSubthreadCounts() async throws {
         let body = """
         {"schemaVersion":"thread.v3","kind":"snapshot","type":"thread.rounds_snapshot","messageId":"m","payload":{"generatedAt":"2026-11-25T12:00:00.000Z","rounds":[{"runId":"run-1","title":"比较难波附近三家酒店","subthreadCount":3},{"runId":"run-2","title":null,"subthreadCount":0}]}}

@@ -707,6 +707,22 @@
       ]
     },
     {
+      "feature": "能上网的电脑：步骤里的一行、记录页、放文件和发布的同意卡（ADR 0376）",
+      "scenes": [
+        "online-computer-round",
+        "online-computer",
+        "online-computer-blocked",
+        "online-computer-file-card",
+        "online-computer-submit-card"
+      ],
+      "checks": "一轮的步骤里有“能上网的电脑”一行，点开写送进去的、连过的网站、拦下的、拿回来的；没有拦下东西就没有“拦下的”一段；放了你文件的写明只许连卡上的网站；放文件的卡和发布到网上的卡各有自己的说明行和按钮，不会串",
+      "tests": [
+        "HimawariUITests/BackgroundWorkTests/testTheOnlineComputerPageShowsWhatWentInWhereItWentAndWhatCameBack",
+        "HimawariUITests/BackgroundWorkTests/testTheOnlineComputerPageShowsTheOwnersFileAndWhatWasBlocked",
+        "HimawariUITests/BackgroundWorkTests/testTheOnlineComputerConsentCardsSayWhereAndOfferTheirOwnButtons"
+      ]
+    },
+    {
       "feature": "后台在办：Himawari 自己想到的事（ADR 0379）",
       "scenes": ["next-8-background-own", "next-8-background-own-quiet"],
       "checks": "列表里标明是 Himawari 想到的还是你说的；自己想到的点进去写着凭什么想到，没做完的有停止按钮、点了就停，做完的写跟你说了没有、没说的写原因；你交代的事不出现这几样",

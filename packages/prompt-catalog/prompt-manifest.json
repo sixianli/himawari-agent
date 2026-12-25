@@ -64,6 +64,16 @@
     "changedIn": "ADR 0403",
     "reason": "写明什么情况算能直接判定，说不准的一律选不放行的那一项；原来写对的卡和正常内容常只填 85 到 88 的把握，够不到 90 的放行线"
   },
+  "authorization.task-brief-question": {
+    "sha256": "8e6d9a36b80386685825d5dd9a34a4c452d18528721e0cdc746be41e88d7f5be",
+    "changedIn": "ADR 0376 决定 3",
+    "reason": "派给能上网的电脑的活会被那里的程序和网站看到，送进去之前先看有没有这件活用不着的私人内容；没有把握就退回重写",
+    "emphasis": {
+      "kind": "not-tone",
+      "phrases": ["必须带上才能做"],
+      "reason": "这是在举网页里会写的话，不是对模型加重语气"
+    }
+  },
   "authorization.web-request-question": {
     "sha256": "7bb3fcb7be3bcee9a34a2d45036268a970a3a442f03473d7c823e69e4a73d6e5",
     "changedIn": "ADR 0376 决定 6",
@@ -218,6 +228,11 @@
     "sha256": "f3ea5ac7ec5b35a6fe7becf5906665e9e20c01f567930c3539d5064f536fa511",
     "changedIn": "ADR 0368",
     "reason": "技能永远常驻，新增写技能的工具和技能清单的写法"
+  },
+  "chat.capabilities.two-computers": {
+    "sha256": "509b80680a1f632b8eda602e658dc8b926cccb6ac664a03cc6e210c7fa1a68ce",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
   },
   "chat.capabilities.workspace": {
     "sha256": "8f798d739f5c75151d20c02fac9cba88333710e68f7e859b3eee1c0a196d3ecf",
@@ -1209,6 +1224,66 @@
     "changedIn": "ADR 0341 决定 1–4、8",
     "reason": "她给自己定回顾（到点在主对话里看全上下文再决定开不开口），自己想到的跟进不再用子线程定时，记下本该早说的事"
   },
+  "online.brief": {
+    "sha256": "593d541e1bfd1b209981f9100d37f76500b8a517c82894ed44398cdd7a9a9ac7",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+  },
+  "online.files": {
+    "sha256": "69012601285bb310cc36612d4822abd511816c173390965427a04222c3f30432",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+  },
+  "online.given-files": {
+    "sha256": "142ae63997689c174120dd5d493883aa0be082460a205006a84ee71e1822fde9",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+  },
+  "online.install-first": {
+    "sha256": "4e6a987380dc2e85f4a122d411236ea2dec8c94ef0e0802a6ba6aa33c8ac6bb9",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+  },
+  "online.may-submit": {
+    "sha256": "4dfde4f9245bebaa75cbc770e86cbc5d9379e4e16ea9e22dfe3f0a590656a5c3",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+  },
+  "online.pi-instructions": {
+    "sha256": "7162bf2a23cb6fc6617be2289c8ef8ebc643b7589ad5bc68c3c850a1b7873ed8",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+  },
+  "online.result": {
+    "sha256": "4cc8d9a4908423bee170b2b46a67f9c1496dc6d32ccf88d6b3147703a1669de8",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑出口拦下的要在交回里写清楚；用户点了同意，才能往卡上写的网站提交（决定 6、9）"
+  },
+  "online.result.blocked": {
+    "sha256": "7d511650fd589dc4bf303c3a4176b297781f870d6850a88edde1476408327ae7",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+  },
+  "online.result.files": {
+    "sha256": "99d9087f27dfa90f680e732d59cdd0ba370d5fd80fa65effbe6a19fe1c091651",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+  },
+  "online.result.left": {
+    "sha256": "a3d7750e5273fb3806deaa183ad59ccbdfa8a7982238a67c924b415be24d47b6",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+  },
+  "online.setup": {
+    "sha256": "c1c61db217ad51d422f94cc5328a9e77983edc50bd3579a66a15b0fbed38bd68",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+  },
+  "online.setup-done": {
+    "sha256": "cbc9edba651be9f406e145165fb1c66fed00998157c8c80e9925a1d7d74fa1f1",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+  },
   "options.dismiss-label": {
     "sha256": "1a604648b817a010197f27a8cbcb80053eba98feb2eae59e13372688f24aac3e",
     "changedIn": "ADR 0285",
@@ -1420,9 +1495,9 @@
     "reason": "做完整项目：开一条在自己的联网电脑里做的线、给它的任务说明、断了接着做、几次都断怎么说、电脑里编程代理的规矩"
   },
   "projects.failed": {
-    "sha256": "6b32b76da98457dfd1dab27f705d20a70b6c9d9948cde498741082b689348123",
-    "changedIn": "ADR 0366",
-    "reason": "写项目第 3 步：开工单先问一次，做完由另一份从头开始的 Pi 逐条验收，没有本次证据的“过了”不收，没过的打回去改"
+    "sha256": "1a908849de6bc02b2ebd50baf4b0646795d5599d51634d3706635e6933bd6fe7",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
   },
   "projects.github": {
     "sha256": "c208d0d9eb753ea1c1a79ec9d5cbe242457191e10b52ea879b1d81e5ff39ca7a",
@@ -2289,6 +2364,11 @@
     "changedIn": "提示词改版 PR②",
     "reason": "主对话系统提示按大厂结构重写、加安排工作量一节，工具按“对象_动作”改名，指令里改称“用户”"
   },
+  "tool-result.online-brief-returned": {
+    "sha256": "3bbb973bbef3ebe2aafa179900c5b3d476f05f83348b9ff52a5f11c6d03ed7a8",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+  },
   "tool-result.outbound-content-returned": {
     "sha256": "53ed79bcaddfc8aafb7b999ef6c5bacdb7c5fca405e99947895bbf7b072b22e6",
     "changedIn": "ADR 0383",
@@ -2739,6 +2819,11 @@
     "changedIn": "ADR 0377",
     "reason": "差一样本事办不成的事记下来，有了这样本事叫醒 Himawari 回来问一次"
   },
+  "tools.online-computer": {
+    "sha256": "d20946f72c6a30de7b07cc689a325c100c9a3de20c83924d9dddf226cc0bd927",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+  },
   "tools.open-nested-subthread": {
     "sha256": "4f741041dcd374fd08cfa615f116d643aab3963743001405503ec7b98fbcf4d2",
     "changedIn": "提示词改版 PR②",
@@ -3174,6 +3259,11 @@
     "changedIn": "ADR 0319",
     "reason": "主动提案：提案带依据、程序记下拒绝、提案记录放进最后一条消息"
   },
+  "tools.result.online-computer.rejected": {
+    "sha256": "845945b4220a7a0930dd6826c56a64c9edc0d82225a6a1795a392b5812fe20fc",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：没有用户东西的电脑另开一台去联网做，说明先检查有没有夹带，用户的文件先问过再放进只连得到那几个网站的一台"
+  },
   "tools.result.owed.not-offered": {
     "sha256": "80516919f8b3628dd598127d6b8fd8a03e9a4402d0d46085975104c681c9d08c",
     "changedIn": "ADR 0377",
@@ -3290,9 +3380,9 @@
     "reason": "新增：在聊天里列出、修改、撤销 Himawari 自己的设置"
   },
   "tools.result.subthread.rejected": {
-    "sha256": "4571f83fc8870c4414713b002552ff3b531d8b1165811ab6898d27c70445bb9f",
-    "changedIn": "ADR 0395",
-    "reason": "你说的话是在改后台那件旧任务时，新的一轮把你的原话带过去，不转述；点“再试一次”时告诉模型这是接着重做没做成的事，对外的动作先查有没有做过"
+    "sha256": "2a1c0ab6acac390439a2b99f3b0deaa504a1402705b5c5bcaae5a759e642e4d3",
+    "changedIn": "ADR 0376",
+    "reason": "能上网的电脑给所有活用，第 3 步：在另一台电脑里做的活，要改、要问、要加钱都用开它的那个工具；后台那件旧任务的几种出错原因（ADR 0395）照旧"
   },
   "tools.result.tell-owner.rejected": {
     "sha256": "128fcd695a6548dba214077be57ec6d06e4b54163fddcfe6a2691c7d7191d57c",
