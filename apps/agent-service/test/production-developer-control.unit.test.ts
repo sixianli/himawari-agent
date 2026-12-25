@@ -238,6 +238,7 @@ async function developer(
       protector,
     }),
     ...(resolveFrame ? { symbols: async () => resolveFrame } : {}),
+    models: [],
     contextLimits: contextLimitsOf([]),
   });
   const read = async (

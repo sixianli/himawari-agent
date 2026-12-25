@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readProviderRefusal } from "../src/provider-refusal.js";
+import { readProviderRefusal, refusedWithoutReason } from "../src/provider-refusal.js";
 
 const CREDIT =
   "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.";
@@ -140,5 +140,20 @@ describe("[ADR-0363-D1] why a provider refused a model", () => {
     );
     expect(readProviderRefusal(403, '{"error":"no plan"}').words).toBe("no plan");
     expect(readProviderRefusal(403, "plain text").words).toBe("plain text");
+  });
+
+  it("asks for a second look only at a refusal that names no reason", () => {
+    const unexplained = readProviderRefusal(400, openai("invalid_request_error", null, "No."));
+    for (const status of [400, 404, 422])
+      expect(refusedWithoutReason(status, unexplained)).toBe(true);
+    expect(refusedWithoutReason(400, null)).toBe(true);
+    for (const status of [200, 408, 429, 500, 503])
+      expect(refusedWithoutReason(status, unexplained)).toBe(false);
+    expect(
+      refusedWithoutReason(
+        400,
+        readProviderRefusal(400, anthropic("invalid_request_error", CREDIT)),
+      ),
+    ).toBe(false);
   });
 });

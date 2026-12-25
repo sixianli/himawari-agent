@@ -394,6 +394,11 @@ const PROCESS_STEPS: Readonly<Record<string, ProcessStepEntry>> = {
     en: "No longer waiting for a tool",
     ja: "ツールの復旧待ちをやめる",
   }),
+  owed_review_done: entry("list-check", {
+    "zh-CN": "看完有没有漏记的欠着的事",
+    en: "Finished checking for things it forgot to note",
+    ja: "記録漏れの確認を完了",
+  }),
   scheduled_task_create: entry("calendar", {
     "zh-CN": "定一个跟进任务",
     en: "Scheduling a follow-up",

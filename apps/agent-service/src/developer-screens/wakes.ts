@@ -8,7 +8,7 @@ import {
   DEVICE_LATE_READ_UNASKED_EVENT_KIND,
 } from "../production-device-late-reads.js";
 import { MEMORY_SAVED_EVENT_KIND } from "../production-memory-inbox.js";
-import { OWED_EVENT_KIND } from "../production-owed.js";
+import { OWED_EVENT_KIND, OWED_LOOKBACK_EVENT_KIND } from "../production-owed.js";
 import { OWN_MAIL_EVENT_KIND, OWN_MAIL_OWNER_EVENT_KIND } from "../production-own-mailbox.js";
 import { PERCEPTION_EPISODE_EVENT_KIND } from "../production-perception-inbox.js";
 import { PHONE_CALL_EVENT_KIND } from "../production-phone-call-results.js";
@@ -35,6 +35,7 @@ export const WAKE_NAMES: Readonly<Record<string, string>> = {
   [OWN_MAIL_OWNER_EVENT_KIND]: "你发给它一封信",
   [OWED_EVENT_KIND]: "欠着的事差的本事有了",
   [TOOL_RECOVERED_EVENT_KIND]: "坏掉的工具好了，接着办挂着的事",
+  [OWED_LOOKBACK_EVENT_KIND]: "补记以前欠着的事",
   [PHONE_CALL_EVENT_KIND]: "替你打的电话打完了",
   [REMINDER_EVENT_KIND]: "你定的事到点",
   [REVIEW_EVENT_KIND]: "自己回顾",
