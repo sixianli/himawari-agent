@@ -751,6 +751,23 @@ describe("[ADR-0386] 记忆找得对不对", () => {
     expect(rowsUnder(missed, "错的题").map((row) => row.title)).toEqual(["题目 i"]);
   });
 
+  it("图的两头就是第一次和最后一次考试的时间，不写成还没到的时间", async () => {
+    const scene = world.scene();
+    const seed = { suite: "memory-retrieval", title: "记忆检索", questions: [direct, linked] };
+    const exams = [
+      "2026-12-19T09:42:00.000Z",
+      "2026-12-20T02:00:00.000Z",
+      "2026-12-21T02:39:00.000Z",
+    ];
+    for (const at of exams) scene.evalRound({ ...seed, at });
+    const chart = blocksOf(await scene.read("recall"), "timeline")[0];
+    expect(chart).toMatchObject({
+      from: Date.parse("2026-12-19T09:42:00.000Z"),
+      to: Date.parse("2026-12-21T02:39:00.000Z"),
+      points: exams.map((at) => ({ t: Date.parse(at) })),
+    });
+  });
+
   it("全答对写好，没有成绩写还看不出来", async () => {
     const scene = world.scene();
     scene.evalRound({
