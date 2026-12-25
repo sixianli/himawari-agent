@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import {
   AUDIT_CHUNK_SCENES,
   auditReport,
@@ -12,7 +13,16 @@ import {
 import { NIGHTLY_SHARD_AUDIT_MINUTES } from "../../scripts/ci/apple-audit-scenes.mjs";
 import { repositoryRoot } from "../../scripts/ci/contracts.mjs";
 
-const workflow = readFileSync(path.join(repositoryRoot, ".github/workflows/apple.yml"), "utf8");
+const script = readFileSync(
+  path.join(repositoryRoot, "clients/apple/scripts/audit-scenes.sh"),
+  "utf8",
+);
+const workflows = ["apple.yml", "main-iphone.yml"].map((name) => [
+  name,
+  Object.values(
+    parse(readFileSync(path.join(repositoryRoot, ".github/workflows", name), "utf8")).jobs,
+  ).find((job) => job.steps?.some((step) => step.run?.includes("audit-scenes.sh"))),
+]);
 
 describe("无障碍审计分批跑，一批超时或失败不丢别的批的结果", () => {
   it("把场景按固定批大小切开，顺序不变、一个不少", () => {
@@ -33,13 +43,10 @@ describe("无障碍审计分批跑，一批超时或失败不丢别的批的结�
   });
 
   it("夜间每份也分批跑：模拟器卡住或截图超时（没审出任何问题就中断）只重试那一批，不丢别的批", () => {
-    const from = workflow.indexOf("apple-audit-chunks.mjs --shard");
-    expect(from).toBeGreaterThan(-1);
-    const nightly = workflow.slice(from, workflow.indexOf("列出这次审计发现的问题", from));
-    expect(nightly).toContain("A11Y_AUDIT_INFRASTRUCTURE_FAILURE");
-    expect(nightly).toContain("for attempt in 1 2");
-    expect(nightly).toContain("accessibility-baseline.json allows");
-    expect(nightly).toContain("exit $failed");
+    expect(script).toContain("A11Y_AUDIT_INFRASTRUCTURE_FAILURE");
+    expect(script).toContain("for attempt in 1 2");
+    expect(script).toContain("accessibility-baseline.json allows");
+    expect(script).toContain('exit "$failed"');
   });
 });
 
@@ -107,19 +114,58 @@ describe("[I-261218-y8qj] 每晚每份审计跑满时限或某个场景特别慢
     expect(report(log, "a\n").status).toBe(0);
   });
 
-  it("审计这一步的时限比作业时限早到，跑满时后面的步骤还能列出结果；模拟器卡住后先重启再跑下一次", () => {
-    const from = workflow.indexOf("id: nightly-audit");
-    expect(from).toBeGreaterThan(-1);
-    const step = workflow.slice(from, workflow.indexOf("列出这次审计发现的问题", from));
-    const minutes = Number(/timeout-minutes: (\d+)/u.exec(step)?.[1]);
-    expect(minutes).toBeGreaterThan(NIGHTLY_SHARD_AUDIT_MINUTES);
-    expect(minutes).toBeLessThanOrEqual(50);
-    expect(step).toContain("tee -a accessibility-audit.log");
-    expect(step).toContain("grep --line-buffered");
-    expect(step).toContain("always() && steps.nightly-audit.outcome != 'skipped'");
-    expect(step).toContain("apple-audit-chunks.mjs --report accessibility-audit.log");
-    const stuck = step.slice(step.indexOf("A11Y_AUDIT_INFRASTRUCTURE_FAILURE"));
-    expect(stuck).toContain('xcrun simctl shutdown "$SIMULATOR_UDID"');
-    expect(stuck).toContain('xcrun simctl bootstatus "$SIMULATOR_UDID" -b');
+  it.each(workflows)(
+    "%s 审计这一步的时限比作业时限早到，跑满时后面的步骤还能列出结果",
+    (_name, { steps, "timeout-minutes": jobMinutes }) => {
+      const at = steps.findIndex((step) => step.run?.includes("audit-scenes.sh"));
+      const minutes = steps[at]["timeout-minutes"];
+      expect(minutes).toBeGreaterThan(NIGHTLY_SHARD_AUDIT_MINUTES);
+      expect(minutes).toBeLessThanOrEqual(50);
+      expect(jobMinutes).toBeGreaterThanOrEqual(minutes + 10);
+      const listing = steps
+        .slice(at + 1)
+        .find((step) => step.run?.includes("--report accessibility-audit.log"));
+      expect(listing.if).toMatch(/always\(\)|!cancelled\(\)/u);
+    },
+  );
+
+  it("边跑边记日志；模拟器卡住后先重启再跑下一次", () => {
+    expect(script).toContain("tee -a accessibility-audit.log");
+    expect(script).toContain("grep --line-buffered");
+    const stuck = script.slice(script.indexOf("A11Y_AUDIT_INFRASTRUCTURE_FAILURE"));
+    expect(stuck).toContain('xcrun simctl shutdown "$udid"');
+    expect(stuck).toContain('xcrun simctl bootstatus "$udid" -b');
+  });
+
+  it("[I-261209-l9v2] 写给收尾那一步的结果：超出登记表的页面、没审完的页面；都没有才算过", () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "audit-results-"));
+    const results = (log) => {
+      writeFileSync(path.join(folder, "log"), log);
+      writeFileSync(path.join(folder, "chunks"), "a,b\n");
+      spawnSync(
+        "node",
+        [
+          "scripts/ci/apple-audit-chunks.mjs",
+          "--report",
+          ...["log", "chunks"].map((name) => path.join(folder, name)),
+          "audit:4/7",
+          path.join(folder, "results.json"),
+        ],
+        { cwd: repositoryRoot },
+      );
+      return JSON.parse(readFileSync(path.join(folder, "results.json"), "utf8"));
+    };
+    const done = ["A11Y_AUDIT_TIME a total=40", "A11Y_AUDIT_TIME b total=40", "A11Y_AUDIT_DONE x"];
+    expect(results(done.join("\n"))).toEqual([
+      { unit: "audit:4/7", state: "passed", scenes: [], unfinished: [] },
+    ]);
+    const issue =
+      "A.swift:578: error: -[T t] : failed - a|light|contrast: 1 accessibility issues, App/UITests/accessibility-baseline.json allows 0; fix the new ones";
+    expect(results([...done, issue].join("\n"))).toEqual([
+      { unit: "audit:4/7", state: "failed", scenes: ["a"], unfinished: [] },
+    ]);
+    expect(results("A11Y_AUDIT_TIME a total=40\nA11Y_AUDIT_DONE x")).toEqual([
+      { unit: "audit:4/7", state: "failed", scenes: [], unfinished: ["b"] },
+    ]);
   });
 });

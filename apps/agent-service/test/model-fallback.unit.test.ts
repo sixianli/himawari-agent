@@ -213,7 +213,7 @@ function admission(scope: {
   };
 }
 
-async function world(answer: (model: string) => Answer) {
+async function world(answer: (model: string) => Answer, probeAnswer = answer) {
   const server = await magpie(answer);
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-model-fallback-"));
   directories.push(stateRoot);
@@ -247,12 +247,14 @@ async function world(answer: (model: string) => Answer) {
     probe: async (modelRef) => {
       const model = modelRef.slice("magpie:".length);
       probed.push(model);
-      const answered = answer(model);
+      const answered = probeAnswer(model);
       await availability.observe({
+        smallestRequest: true,
         modelRef,
         status: typeof answered === "number" ? answered : answered.status,
         provider: null,
-        refusal: answered === 200 ? null : { reason: "refused", words: ENDED },
+        refusal:
+          answered === 200 ? null : { reason: answered === 400 ? null : "refused", words: ENDED },
       });
     },
     now: () => NOW,
@@ -385,16 +387,51 @@ describe("[ADR-0363-D6] a turn on a model the provider refuses is answered by th
     }
   });
 
-  it("REVERSE: a refusal that is not about the account (400) fails the turn without switching", async () => {
+  it("answers with the default model when an unexplained 400 also comes back for the smallest request", async () => {
     const w = await world((model) => (model === CHOSEN ? 400 : 200));
     try {
       const events = await w.turn(CHOSEN, "high");
+      expect(events.at(-1)?.type, JSON.stringify(events)).toBe("runtime.completed");
+      expect(w.probed[0]).toBe(CHOSEN);
+      expect(w.server.seen.map(({ model }) => model)).toEqual([CHOSEN, DEFAULT]);
+      expect(substitutions(events)).toEqual([
+        expect.objectContaining({ reason: "refused", httpStatus: 400, provider: "opencode-go" }),
+      ]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("[ADR-0363-D7] says the provider refuses the model when the default model itself gets the unexplained 400", async () => {
+    const w = await world((model) => (model === DEFAULT ? 400 : 200));
+    try {
+      const events = await w.turn(DEFAULT, "low");
       const failed = events.find(({ type }) => type === "runtime.failed");
-      expect(failed).toBeDefined();
+      expect(failed).toMatchObject({
+        errorCode: "PI_MODEL_REFUSED",
+        refusal: { reason: "refused", httpStatus: 400 },
+      });
+      expect(substitutions(events)).toEqual([]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("REVERSE: a 400 about the request itself, which the smallest request does not get, fails the turn without switching", async () => {
+    const w = await world(
+      (model) => (model === CHOSEN ? 400 : 200),
+      () => 200,
+    );
+    try {
+      const events = await w.turn(CHOSEN, "high");
+      const failed = events.find(({ type }) => type === "runtime.failed");
+      expect(failed).toMatchObject({ errorCode: "PI_MODEL_ERROR" });
       expect(failed).not.toHaveProperty("refusal");
       expect(events.some(({ type }) => type === "runtime.completed")).toBe(false);
+      expect(w.probed).toEqual([CHOSEN]);
       expect(w.server.seen.map(({ model }) => model)).toEqual([CHOSEN]);
       expect(substitutions(events)).toEqual([]);
+      expect(w.availability.list()).toEqual([]);
     } finally {
       await w.close();
     }
