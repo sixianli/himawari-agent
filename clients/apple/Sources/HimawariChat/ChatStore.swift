@@ -115,6 +115,7 @@ public final class ChatStore {
     @ObservationIgnored private var heldExpiry: [String: Task<Void, Never>] = [:]
     @ObservationIgnored public var onConnectionChange: (@MainActor (_ online: Bool, _ offlineShown: Bool) -> Void)?
     @ObservationIgnored public var onOwnerSent: (@MainActor () -> Void)?
+    @ObservationIgnored public var onRunEnded: (@MainActor () -> Void)?
 
     public init(
         api: DeviceAPI,
@@ -471,7 +472,7 @@ public final class ChatStore {
         if streaming[threadId]?.contains(where: { Self.handsOver($0, to: detail) }) == true {
             await fetchTexts(detail.messages.map(\.contentRef))
         }
-        if details[threadId] != detail { details[threadId] = detail }
+        hold(detail, in: threadId)
         for reply in streaming[threadId] ?? [] where Self.handsOver(reply, to: detail) {
             StreamingLog.cleared(runId: reply.runId, ownRunListed: detail.runs.contains { $0.runId == reply.runId }, runs: detail.runs.count, characters: reply.text.count)
             dropStreaming(reply.runId, in: threadId)
@@ -483,6 +484,15 @@ public final class ChatStore {
             threads[index] = detail.thread
         }
         await fetchTexts(detail.messages.map(\.contentRef) + [detail.thread.titleRef].compactMap { $0 })
+    }
+
+    private func hold(_ detail: ThreadDetail, in threadId: String) {
+        let held = details[threadId]
+        guard held != detail else { return }
+        details[threadId] = detail
+        guard let held else { return }
+        let ended = Set(held.runs.filter(\.hasEnded).map(\.runId))
+        if detail.runs.contains(where: { $0.hasEnded && !ended.contains($0.runId) }) { onRunEnded?() }
     }
 
     func dropStreaming(_ runId: String, in threadId: String) {
@@ -597,7 +607,7 @@ public final class ChatStore {
         if let demoBrowserLive { return demoBrowserLive }
         #endif
         let api = api
-        return { threadId, browser, size in try await api.browserLive(threadId: threadId, browser: browser, size: size) }
+        return { opening, size in try await api.browserLive(opening, size: size) }
     }
 
     public func stepImage(threadId: String, runId: String, sequence: Int) async -> StepImage {
@@ -674,7 +684,7 @@ public final class ChatStore {
         guard current != listed else { return }
         var runs = detail.runs
         runs[index] = current
-        details[push.threadId] = ThreadDetail(thread: detail.thread, messages: detail.messages, runs: runs, nextSequence: detail.nextSequence)
+        hold(ThreadDetail(thread: detail.thread, messages: detail.messages, runs: runs, nextSequence: detail.nextSequence), in: push.threadId)
         if current.hasEnded, !listed.hasEnded {
             Task { [weak self] in
                 await self?.reload(push.threadId)

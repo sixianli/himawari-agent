@@ -1222,6 +1222,7 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
       "navigationTimeoutMs",
       "actionTimeoutMs",
       "settleMs",
+      "publicKeepDays",
       "slowAfterMs",
       "reopenAfterMs",
       "giveUpAfterMs",
@@ -1243,6 +1244,7 @@ function parseBrowser(value: unknown): NonNullable<RunPolicyConfiguration["brows
     ),
     actionTimeoutMs: integer(input["actionTimeoutMs"], `${field}.actionTimeoutMs`, 500, 600_000),
     settleMs: integer(input["settleMs"], `${field}.settleMs`, 50, 60_000),
+    publicKeepDays: integer(input["publicKeepDays"], `${field}.publicKeepDays`, 1, 365),
     slowAfterMs: integer(input["slowAfterMs"], `${field}.slowAfterMs`, 500, 600_000),
     reopenAfterMs,
     giveUpAfterMs: integer(
@@ -1260,10 +1262,9 @@ function parseBrowserHandOver(
   field: string,
 ): NonNullable<RunPolicyConfiguration["browser"]>["handOver"] {
   const input = record(value, field);
-  rejectUnknown(input, ["waitSeconds", "controlSeconds", "warnSeconds"], field);
+  rejectUnknown(input, ["controlSeconds", "warnSeconds"], field);
   const controlSeconds = integer(input["controlSeconds"], `${field}.controlSeconds`, 1, 3600);
   return Object.freeze({
-    waitSeconds: integer(input["waitSeconds"], `${field}.waitSeconds`, 1, 86_400),
     controlSeconds,
     warnSeconds: integer(input["warnSeconds"], `${field}.warnSeconds`, 0, controlSeconds - 1),
   });

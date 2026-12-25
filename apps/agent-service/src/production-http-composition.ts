@@ -137,6 +137,7 @@ import {
   PRODUCTION_CAPABILITY_OPERATIONS,
   PRODUCTION_CAPABILITY_REACTIVATION_OPERATIONS,
 } from "./production-approval-gateway.js";
+import { leftHandOvers, ProductionBrowserHandOvers } from "./production-browser-hand-overs.js";
 import {
   deviceBrowser,
   deviceBrowserLive,
@@ -396,9 +397,14 @@ export interface ProductionHttpCompositionOptions {
     ProductionBrowserTools,
     | "signedInSites"
     | "signOutSite"
+    | "keptSites"
+    | "clearKeptSite"
+    | "clearAllKeptSites"
     | "signInFromApp"
     | "ownerOnMac"
     | "noticeTrouble"
+    | "openingAgain"
+    | "ownerDeclined"
     | "shownSession"
   >;
   readonly macChrome?: Pick<MacChromeBridge, "open" | "status">;
@@ -1447,6 +1453,20 @@ export async function createProductionHttpComposition(
     approvalAnswers.registerSource(inbox.inbox.sources);
     approvalAnswers.attach(inbox.inbox);
   }
+  const ownBrowser = options.browserTools;
+  const browserHandOvers =
+    mainThreadInbox && ownBrowser
+      ? new ProductionBrowserHandOvers({
+          mainThread,
+          clearSite: (host) => ownBrowser.clearKeptSite(host),
+          stopAsking: (left) => ownBrowser.ownerDeclined(left),
+          openSubthread: async (threadId) => Boolean(await subthreads?.open(threadId)),
+        })
+      : undefined;
+  if (browserHandOvers) {
+    browserHandOvers.registerSource(inbox.inbox.sources);
+    browserHandOvers.attach(inbox.inbox);
+  }
   if (mainThreadInbox && options.untoldResults) {
     options.untoldResults.registerSources(inbox.inbox.sources);
     await options.untoldResults.attach({ inbox: inbox.inbox, mainThread });
@@ -1866,9 +1886,14 @@ export async function createProductionHttpComposition(
     recentAuthentication,
     clock: { now: clock },
     authority: options.authority,
-    ...(options.deviceActions || approvalAnswers || options.heldFiles || skillTrials
+    ...(options.deviceActions ||
+    approvalAnswers ||
+    browserHandOvers ||
+    options.heldFiles ||
+    skillTrials
       ? {
           onApprovalResolved: async (approval) => {
+            if (await browserHandOvers?.answered(approval)) return;
             await approvalAnswers?.answered(approval);
             await options.deviceActions?.service.reconcile(approval.id);
             await options.heldFiles?.(approval);
@@ -2174,7 +2199,9 @@ export async function createProductionHttpComposition(
           );
         return execution.readToolImage({ ownerId, agentId, threadId, runId, sequence });
       },
-      ...(configuration.runPolicy?.userComputers && configuration.runPolicy.browser
+      ...(configuration.runPolicy?.userComputers &&
+      configuration.runPolicy.browser &&
+      options.browserTools
         ? {
             ...(options.macChrome
               ? {
@@ -2187,17 +2214,19 @@ export async function createProductionHttpComposition(
               agentId,
               threads: execution,
               computers: new UserComputerClient(configuration.runPolicy.userComputers.socketPath),
+              leftHandOvers: leftHandOvers({
+                ownerId,
+                agentId,
+                store: repository.authorizationStore(),
+              }),
+              openingAgain: options.browserTools.openingAgain.bind(options.browserTools),
               control: {
                 limitMs: configuration.runPolicy.browser.handOver.controlSeconds * 1000,
                 warnMs: configuration.runPolicy.browser.handOver.warnSeconds * 1000,
               },
-              ...(options.browserTools
-                ? {
-                    ownerOnMac: () => options.browserTools?.ownerOnMac() === true,
-                    noticeTrouble: options.browserTools.noticeTrouble,
-                    shownSession: options.browserTools.shownSession.bind(options.browserTools),
-                  }
-                : {}),
+              ownerOnMac: () => options.browserTools?.ownerOnMac() === true,
+              noticeTrouble: options.browserTools.noticeTrouble,
+              shownSession: options.browserTools.shownSession.bind(options.browserTools),
             }),
           }
         : {}),
