@@ -65,6 +65,23 @@ refuse() {
   echo "OPS_REFUSED $1: $2" >&2
   exit "${3:-64}"
 }
+if [[ "$action" == typed-secret-count ]]; then
+  [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
+  typed_release_pattern="$(printf '%s' "$install_root/releases" | sed 's/[][\\.*^$/]/\\&/g')/[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-z]{3,40}"
+  typed_serving="$(grep -oE "$typed_release_pattern" "$unit_path" 2> /dev/null | head -1)"
+  typed_modules="$(find "${typed_serving:-$install_root/none}" -maxdepth 5 -type d -path '*/node_modules/@himawari-agent/platform-node' 2> /dev/null | head -1)"
+  [[ -n "$typed_modules" ]] || refuse TYPED_SECRET_RELEASE_UNKNOWN "$unit_path names no release with its packages under $install_root/releases" 70
+  typed_staging="$("$runuser_bin" -u "$service_account" -- mktemp -d)" || refuse TYPED_SECRET_STAGING_FAILED "the service account could not make a temporary directory" 70
+  trap '"$runuser_bin" -u "$service_account" -- rm -rf "$typed_staging"' EXIT
+  git -C "$mirror" archive main scripts/operations/typed-secret-count.mjs scripts/operations/masking-gap.mjs packages/sensitive-capture/src 2> /dev/null | "$runuser_bin" -u "$service_account" -- tar -x -C "$typed_staging" 2> /dev/null \
+    || refuse TYPED_SECRET_SOURCES_MISSING "main in $mirror lacks the script or the rules" 70
+  echo "OPS_TYPED_RULES at=$(git -C "$mirror" rev-parse main) serving=${typed_serving##*/}"
+  cd /tmp && "$runuser_bin" -u "$service_account" -- env -i "$node_bin" --no-warnings "$typed_staging/scripts/operations/typed-secret-count.mjs" "${typed_modules%/@himawari-agent/platform-node}" "$typed_staging" "$typed_staging/built" "$config" "$state_root/state/secrets" 2> /dev/null | grep -E '^OPS_TYPED_[A-Z]+ '
+  typed_status="${PIPESTATUS[0]}"
+  [[ "$typed_status" -eq 0 ]] || refuse TYPED_SECRET_COUNT_FAILED "the count exited $typed_status" 70
+  echo "OPS_DONE $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
 if [[ "$action" == masking-gap ]]; then
   [[ -n "$public_key" && -s "$public_key" ]] || refuse KEY_MISSING "HIMAWARI_OPS_PUBLIC_KEY must name the public key that seals the full diagnostics" 70
   rules_at=""
