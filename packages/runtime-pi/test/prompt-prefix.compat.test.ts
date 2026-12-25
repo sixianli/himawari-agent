@@ -220,6 +220,7 @@ interface Turn {
   readonly sessionId?: string;
   readonly threadId?: string;
   readonly thinkingLevel?: RuntimeRequest["thinkingLevel"];
+  readonly needsMoreThought?: true;
 }
 
 class ConversationProjection implements RuntimeProjectionPort {
@@ -237,6 +238,7 @@ class ConversationProjection implements RuntimeProjectionPort {
         : {}),
       prompt: { id: "prompt", content: this.turn.prompt, occurredAt: this.turn.occurredAt ?? NOW },
       contextBlocks: this.turn.blocks ?? [],
+      ...(this.turn.needsMoreThought ? { needsMoreThought: true as const } : {}),
     };
   }
 
@@ -1908,13 +1910,22 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
     ).toEqual(new Set([true]));
   });
 
-  const leveledConversation = (model: string) => {
+  const pickedForTheSecondTurn = (index: number) => ({
+    thinkingLevel: index === 1 ? ("high" as const) : ("medium" as const),
+  });
+
+  const judgedHardInTheSecondTurn = (index: number) => ({
+    thinkingLevel: "medium" as const,
+    ...(index === 1 ? { needsMoreThought: true as const } : {}),
+  });
+
+  const leveledConversation = (
+    model: string,
+    levels: (index: number) => Pick<Turn, "thinkingLevel" | "needsMoreThought">,
+  ) => {
     const bundles = new FrozenPromptBundles();
     return conversation(
-      THREE_TURNS.map((turn, index) => ({
-        ...turn,
-        thinkingLevel: index === 1 ? ("high" as const) : ("medium" as const),
-      })),
+      THREE_TURNS.map((turn, index) => ({ ...turn, ...levels(index) })),
       (index) =>
         index === 1
           ? { tool: "web_search", input: JSON.stringify({ query: "傍晚天气" }) }
@@ -1932,10 +1943,14 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       message.output_config === undefined ? [] : [message.output_config.effort],
     );
 
-  it.each(["claude-2/claude-sonnet-5-5", "claude-2/claude-sonnet-5-6", "claude-2/claude-opus-5-6"])(
-    "[ADR-0396] on %s one turn can think harder and the next go back, and every request still starts with the one before it",
-    async (model) => {
-      const { bodies, betas, requestsPerTurn, bundles } = await leveledConversation(model);
+  it.each([
+    ["claude-2/claude-sonnet-5-5", "picked", pickedForTheSecondTurn],
+    ["claude-2/claude-sonnet-5-6", "judged hard", judgedHardInTheSecondTurn],
+    ["claude-2/claude-opus-5-6", "judged hard", judgedHardInTheSecondTurn],
+  ] as const)(
+    "[ADR-0396] on %s one turn (%s) can think harder and the next go back, and every request still starts with the one before it",
+    async (model, _reason, levels) => {
+      const { bodies, betas, requestsPerTurn, bundles } = await leveledConversation(model, levels);
       expect(requestsPerTurn).toEqual([1, 2, 1]);
       expect(findConversationBreak(bodies)).toBeNull();
       expect(bodies.map(effortsOf)).toEqual([
@@ -1965,7 +1980,10 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
   );
 
   it("[ADR-0396] REVERSE: on a model that takes one level per request, a change of level is still a change of the request's head", async () => {
-    const { bodies, bundles } = await leveledConversation("claude-2/claude-sonnet-4-6");
+    const { bodies, bundles } = await leveledConversation(
+      "claude-2/claude-sonnet-4-6",
+      pickedForTheSecondTurn,
+    );
     expect(bodies.flatMap(effortsOf)).toEqual([]);
     expect(findConversationBreak(bodies)).toMatchObject({ where: "field:output_config" });
     expect(bundles.resolved.map(({ identity }) => identity.thinkingLevel)).toEqual([
@@ -1973,6 +1991,20 @@ describe("[I-66] PROMPT-PREFIX every request only appends to the one before it",
       "high",
       "medium",
     ]);
+  });
+
+  it("[ADR-0396] REVERSE: a hard message does not raise the level on a model where that would throw the cache away", async () => {
+    const { bodies, bundles } = await leveledConversation(
+      "claude-2/claude-sonnet-4-6",
+      judgedHardInTheSecondTurn,
+    );
+    expect(findConversationBreak(bodies)).toBeNull();
+    expect(new Set(bodies.map((body) => JSON.stringify(JSON.parse(body).output_config)))).toEqual(
+      new Set(['{"effort":"medium"}']),
+    );
+    expect(new Set(bundles.resolved.map(({ identity }) => identity.thinkingLevel))).toEqual(
+      new Set(["medium"]),
+    );
   });
 
   it("[ADR-0360] a model that refuses tool changes mid-conversation gets the tool merged into its list on the same request, and is not asked again", async () => {

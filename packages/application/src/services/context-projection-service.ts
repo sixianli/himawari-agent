@@ -173,6 +173,7 @@ export class ContextProjectionService implements RuntimeProjectionPort {
       contentClassification,
       ...(attachments.count > 0 ? { ownerAttachments: attachments.count } : {}),
       ...(answerLocale ? { answerLocaleRef: answerLocale.ref } : {}),
+      ...(envelope.needsMoreThought ? { needsMoreThought: true as const } : {}),
       ...(nativeHistory ? { nativeHistory } : {}),
       coveredRunIds: [
         ...new Set([
@@ -924,7 +925,8 @@ function isContextEnvelope(value: unknown): value is ProductContextEnvelopeV1 {
     !isProductContextSetAsides(value["setAsides"]) ||
     !isRecord(value["prompt"]) ||
     !Array.isArray(value["systemPolicyRefs"]) ||
-    !Array.isArray(value["contextBlocks"])
+    !Array.isArray(value["contextBlocks"]) ||
+    (value["needsMoreThought"] !== undefined && value["needsMoreThought"] !== true)
   )
     return false;
   const prompt = value["prompt"];

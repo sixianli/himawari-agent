@@ -166,7 +166,11 @@ import { createPiOperationsFromGovernedHostPort } from "./governed-host-operatio
 import { lastSummaryId } from "./history-kept-since.js";
 import { planIdleCompaction, requestAfterCompaction } from "./idle-compaction.js";
 import { memorySnapshotAfterCompaction, splitMemorySnapshot } from "./memory-snapshot-block.js";
-import { leastThinkingLevel, levelHeldByRequestHead } from "./model-presentation.js";
+import {
+  leastThinkingLevel,
+  levelHeldByRequestHead,
+  oneLevelMoreThought,
+} from "./model-presentation.js";
 import { himawariBuiltinToolText } from "./pi-builtin-tool-text.js";
 import { nativeHistoryMessages } from "./pi-native-history.js";
 import {
@@ -2327,17 +2331,17 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           request.capabilityHandleRefs,
         ) ?? Promise.resolve(EMPTY_RESOURCES),
       ]);
-      request =
+      const askedLevel =
         startOn === undefined
-          ? {
-              ...request,
-              thinkingLevel: request.thinkingLevel ?? leastThinkingLevel(binding.model),
-            }
-          : {
-              ...request,
-              modelRef: startOn.modelRef,
-              thinkingLevel: fittedThinkingLevel(binding.model, request.thinkingLevel),
-            };
+          ? (request.thinkingLevel ?? leastThinkingLevel(binding.model))
+          : fittedThinkingLevel(binding.model, request.thinkingLevel);
+      request = {
+        ...request,
+        ...(startOn === undefined ? {} : { modelRef: startOn.modelRef }),
+        thinkingLevel: resolved.needsMoreThought
+          ? oneLevelMoreThought(binding.model, askedLevel)
+          : askedLevel,
+      };
       const chosenModelName =
         startOn === undefined
           ? binding.model.name

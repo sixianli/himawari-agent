@@ -6,6 +6,7 @@ export default defineConfig({
     include: [
       "scripts/evals/owner-rule-live.eval.ts",
       "scripts/evals/owner-intent-live.eval.ts",
+      "scripts/evals/message-effort-live.eval.ts",
       "scripts/evals/browser-step-live.eval.ts",
       "scripts/evals/browser-submission-live.eval.ts",
       "scripts/evals/outbound-content-live.eval.ts",

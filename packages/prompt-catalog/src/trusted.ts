@@ -10,6 +10,7 @@ import * as files from "./files.js";
 import * as inbox from "./inbox.js";
 import * as judgment from "./judgment.js";
 import * as memory from "./memory.js";
+import * as messageEffort from "./message-effort.js";
 import * as online from "./online.js";
 import * as owed from "./owed.js";
 import * as perception from "./perception.js";
@@ -42,6 +43,7 @@ export const TRUSTED_PROMPT_TEXTS: readonly string[] = trustedPromptTexts(
     inbox,
     judgment,
     memory,
+    messageEffort,
     online,
     perception,
     owed,

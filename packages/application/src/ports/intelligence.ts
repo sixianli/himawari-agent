@@ -462,6 +462,7 @@ export type RuntimeProjectionRequest = Pick<
 export interface RuntimeProjection extends RuntimeProjectionContext {
   readonly systemInstruction: string;
   readonly answerLocaleRef?: string;
+  readonly needsMoreThought?: true;
   readonly contentClassification?: DataClassification;
   readonly ownerAttachments?: number;
   readonly historyRecovery?: RuntimeHistoryRecovery;

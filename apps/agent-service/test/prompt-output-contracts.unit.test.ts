@@ -79,6 +79,7 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         "authorization.submission-unsaid-question",
         "authorization.task-brief-question",
         "authorization.web-request-question",
+        "chat.message-effort-question",
         "eval.real-memory.judge",
         "eval.real-memory.leak-judge",
         "eval.real-memory.question",
@@ -374,6 +375,21 @@ describe("[PROMPT-CONTRACT] background prompts and the parsers that read their a
         ?.candidates,
     ).toEqual([]);
     expect(application.parsePerceptionExtraction("没有值得记的。", 12)).toBeNull();
+  });
+
+  it("[ADR-0396] lists and trusts every prompt the catalog exports", () => {
+    const listed = new Set(catalog.promptCatalogEntries().map(({ id }) => id));
+    const exported = Object.values(catalog).flatMap((value) =>
+      typeof value === "object" && "segments" in value ? [value as PromptEntry] : [],
+    );
+    const untrusted = exported.filter((entry) =>
+      catalog
+        .trustedPromptTexts([entry])
+        .some((text) => !catalog.TRUSTED_PROMPT_TEXTS.includes(text)),
+    );
+    expect(exported.map(({ id }) => id)).toContain(catalog.MESSAGE_EFFORT_QUESTION.id);
+    expect(exported.filter(({ id }) => !listed.has(id)).map(({ id }) => id)).toEqual([]);
+    expect(untrusted.map(({ id }) => id)).toEqual([]);
   });
 });
 

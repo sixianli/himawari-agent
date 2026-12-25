@@ -1,4 +1,8 @@
-import type { DecisionLedgerWrite, RunArtifactKey } from "@himawari-agent/application";
+import type {
+  DecisionLedgerWrite,
+  MessageEffortPort,
+  RunArtifactKey,
+} from "@himawari-agent/application";
 import {
   ContextFormationService,
   RuntimeHistoryService,
@@ -46,7 +50,10 @@ async function seedMemory(
   await memory.commitWrite(`proposal-${input.id}`, input.id, T1);
 }
 
-function createService(ledger?: { append(write: DecisionLedgerWrite): Promise<void> }) {
+function createService(
+  ledger?: { append(write: DecisionLedgerWrite): Promise<void> },
+  effort?: MessageEffortPort,
+) {
   const adapters = createReferenceAdapterSet({ scope: { ownerId: OWNER_ID, agentId: AGENT_ID } });
   const trace = new SessionTraceRecorder({
     trace: adapters.trace,
@@ -66,6 +73,7 @@ function createService(ledger?: { append(write: DecisionLedgerWrite): Promise<vo
       protector: adapters.payloadProtector,
       clock: adapters.clock,
       ids: adapters.ids,
+      ...(effort ? { effort } : {}),
       ...(ledger
         ? {
             ledger: {
@@ -227,6 +235,69 @@ describe("Task 9 Memory and context formation", () => {
     expect(replayed.contextEnvelopeRef).toBe(contextArtifact?.payloadRef);
     expect(replayed.traceEventIds).toEqual([]);
     expect(search).not.toHaveBeenCalled();
+  });
+
+  const recordedEffort = async (adapters: ReturnType<typeof createService>["adapters"]) => {
+    const events = await adapters.trace.readRun(RUN_ID, 0, 10);
+    const formed = await adapters.payload.get(events.at(-1)?.payloadRef ?? "missing");
+    if (!formed) throw new Error("Expected the context.formed payload");
+    return (await adapters.payloadProtector.revealForTest(formed)) as { messageEffort?: string };
+  };
+
+  it("[ADR-0396] keeps the verdict on a hard message in the frozen context, so a resumed run thinks as hard as it started", async () => {
+    const asked: string[] = [];
+    const { service } = createService(undefined, {
+      needsMoreThought: async ({ runId }) => {
+        asked.push(runId);
+        return true;
+      },
+    });
+    const formed = await service.form(request("user_message"));
+    const replayed = await service.form(request("user_message"));
+    expect(formed.envelope.needsMoreThought).toBe(true);
+    expect(replayed.envelope.needsMoreThought).toBe(true);
+    expect(asked).toEqual([RUN_ID]);
+  });
+
+  it.each(["schedule", "external_event"] as const)(
+    "[ADR-0396] REVERSE: a run started by %s is not judged",
+    async (sourceType) => {
+      const needsMoreThought = vi.fn(async () => true);
+      const { service } = createService(undefined, { needsMoreThought });
+      const formed = await service.form(request(sourceType));
+      expect(needsMoreThought).not.toHaveBeenCalled();
+      expect(formed.envelope).not.toHaveProperty("needsMoreThought");
+    },
+  );
+
+  it.each<[string, string, () => Promise<boolean>]>([
+    ["a plain message", "as_chosen", async () => false],
+    ["a failed judgement", "failed", () => Promise.reject(new Error("HTTP_503"))],
+  ])(
+    "[ADR-0396] REVERSE: %s keeps the chosen level and is recorded as %s",
+    async (_name, recorded, needsMoreThought) => {
+      const { adapters, service } = createService(undefined, { needsMoreThought });
+      const formed = await service.form(request("user_message"));
+      expect(formed.envelope).not.toHaveProperty("needsMoreThought");
+      expect((await recordedEffort(adapters)).messageEffort).toBe(recorded);
+    },
+  );
+
+  it("[ADR-0396] REVERSE: a judgement that has not come back when the memories are ready is dropped, never waited for", async () => {
+    let stopped = false;
+    const { adapters, service } = createService(undefined, {
+      needsMoreThought: ({ signal }) =>
+        new Promise((resolve) => {
+          signal.addEventListener("abort", () => {
+            stopped = true;
+            resolve(true);
+          });
+        }),
+    });
+    const formed = await service.form(request("user_message"));
+    expect(stopped).toBe(true);
+    expect((await recordedEffort(adapters)).messageEffort).toBe("late");
+    expect(formed.envelope).not.toHaveProperty("needsMoreThought");
   });
 
   it("places the runtime environment last with a fixed ref and keeps it on replay", async () => {
