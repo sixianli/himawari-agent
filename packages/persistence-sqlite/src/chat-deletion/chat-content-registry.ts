@@ -1,13 +1,24 @@
-export type RoundKey = "run" | "message" | "dispatched-thread";
+export type RoundKey = "run" | "message" | "dispatched-thread" | "skill-trial";
 
 export interface RoundColumn {
   readonly column: string;
   readonly holds: RoundKey;
   readonly ownerFrom?: "run";
+  readonly at?: string;
+}
+
+export interface TextPointer {
+  readonly column: string;
+  readonly becomes: "null" | "blank-payload";
 }
 
 export type ChatContentHandling =
-  | { readonly handling: "taken"; readonly found: readonly RoundColumn[] }
+  | {
+      readonly handling: "taken";
+      readonly found: readonly RoundColumn[];
+      readonly pointer?: TextPointer;
+    }
+  | { readonly handling: "points"; readonly pointer: TextPointer }
   | { readonly handling: "follows"; readonly parent: string }
   | {
       readonly handling: "cleared";
@@ -36,10 +47,7 @@ export type KeptReason =
 const run = (column = "run_id"): RoundColumn => ({ column, holds: "run" });
 const dispatched = (column = "thread_id"): RoundColumn => ({ column, holds: "dispatched-thread" });
 
-const taken = (...found: readonly RoundColumn[]): ChatContentHandling => ({
-  handling: "taken",
-  found,
-});
+const taken = (...found: readonly RoundColumn[]) => ({ handling: "taken" as const, found });
 const follows = (parent: string): ChatContentHandling => ({ handling: "follows", parent });
 const all = (tables: string, handling: ChatContentHandling) =>
   Object.fromEntries(
@@ -98,12 +106,24 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     follows("subthreads"),
   ),
   result_board_notices: taken(dispatched("receiver_thread_id"), dispatched("writer_thread_id")),
-  thread_command_receipts: taken(dispatched()),
-  thread_gateway_events: taken(dispatched()),
+  thread_command_receipts: {
+    ...taken(dispatched()),
+    pointer: { column: "result_ref", becomes: "blank-payload" },
+  },
+  thread_gateway_events: {
+    ...taken(dispatched()),
+    pointer: { column: "payload_ref", becomes: "null" },
+  },
+  reliable_events: {
+    handling: "points",
+    pointer: { column: "payload_ref", becomes: "blank-payload" },
+  },
   thread_checkpoint_sources: follows("thread_checkpoint_jobs"),
   ...all("project_versions project_pulls", follows("project_lines")),
   project_merges: follows("project_pulls"),
   project_planned_lines: taken({ ...run(), ownerFrom: "run" }),
+  skill_trials: taken(run(), { column: "id", holds: "skill-trial" }),
+  skill_trial_grades: follows("skill_trials"),
   acceptance_checks: taken(dispatched("subject_id")),
   ...all("acceptance_requirements acceptance_runs", follows("acceptance_checks")),
   acceptance_results: follows("acceptance_requirements"),
@@ -132,6 +152,14 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
     columns: { detail: "deleted-label", title: "null", preview: "null", reason: "null" },
     stays: columns(
       `id owner_id agent_id run_id tool_call_id step thread_id tool capability_ref undo state basis basis_ref error_code created_at started_at settled_at hold_until undo_of`,
+    ),
+  },
+  decision_ledger: {
+    handling: "cleared",
+    found: [{ ...run("inputs"), at: "$.runId" }],
+    columns: { reason_ref: "null" },
+    stays: columns(
+      `id owner_id agent_id kind scenario checked_at counts verdict outcome reason_code subject_ref inputs content_ref push_source_key cost_micros duration_ms owner_rating rated_at category confidence_permille inferred`,
     ),
   },
   cache_keepalive_states: { handling: "dropped", payloads: ["payload_ref"] },
@@ -213,18 +241,18 @@ export const CHAT_CONTENT_REGISTRY: Readonly<Record<string, ChatContentHandling>
   ),
   ...kept(
     "other-source",
-    `payloads reliable_events audit_records external_memory_proposals
+    `payloads audit_records external_memory_proposals
     external_memory_proposal_keys external_memory_proposal_unkeyed mcp_sync_entries
     mcp_sync_versions mcp_sync_attention mcp_sync_attention_entries mcp_sync_deletion_days
     mcp_projects mcp_project_names mcp_connection_usage_daily github_repository_monitors
     github_webhook_receipts github_coverage_gaps github_history_policy_operations
-    source_insights proactive_processed_messages proactive_pushes decision_ledger
+    source_insights proactive_processed_messages proactive_pushes
     decision_ledger_payloads decision_prereviews decision_signals`,
   ),
   ...kept(
     "fixed-lists",
     `decision_ledger_kinds decision_ledger_outcomes memory_change_batch_kinds
     memory_change_batch_rule_actions memory_change_flag_kinds model_usage_purposes
-    owner_skill_sources paired_device_kinds paired_device_release_channels thread_artifact_sources`,
+    owner_skill_sources skill_trial_states paired_device_kinds paired_device_release_channels thread_artifact_sources`,
   ),
 });

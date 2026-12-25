@@ -44,7 +44,13 @@ export function readRoundScope(
   );
   const standing = new Set<string>();
   const runs = new Set(chosen.flatMap(({ runId }) => (runId === null ? [] : [runId])));
-  const threads = new Set<string>();
+  const threads = new Set(
+    listed(
+      `SELECT id FROM threads WHERE owner_id = @ownerId AND agent_id = @agentId
+        AND id IN (SELECT value FROM json_each(@values))`,
+      input.skillTrials?.threadIds ?? [],
+    ).map((row) => (row as { id: string }).id),
+  );
   for (let size = -1; size !== runs.size + threads.size; ) {
     size = runs.size + threads.size;
     const folds = listed(
@@ -84,6 +90,15 @@ export function readRoundScope(
       [...threads],
     ) as { runId: string }[];
     for (const { runId } of returned) runs.add(runId);
+    const reported = listed(
+      `SELECT DISTINCT event.run_id AS runId FROM skill_trials trial JOIN inbox_events event
+        ON event.owner_id = trial.owner_id AND event.agent_id = trial.agent_id
+          AND event.source_kind = 'skill_trial' AND event.source_ref = trial.id
+      WHERE trial.owner_id = @ownerId AND trial.agent_id = @agentId AND event.run_id IS NOT NULL
+        AND trial.run_id IN (SELECT value FROM json_each(@values))`,
+      [...runs],
+    ) as { runId: string }[];
+    for (const { runId } of reported) runs.add(runId);
     const reporting = listed(
       `SELECT e.subthread_id AS threadId, s.opened_by_run_id AS openedBy, (
           SELECT r.id FROM runs r
@@ -165,6 +180,12 @@ export function readRoundScope(
       AND id IN (SELECT value FROM json_each(@values))`,
     [...runs, ...laterRunIds],
   ) as { id: string; status: string }[];
+  const unfinishedTrials = listed(
+    `SELECT thread_id AS id FROM trials WHERE owner_id = @ownerId AND agent_id = @agentId
+      AND draft_dropped_at IS NULL AND thread_id IN (SELECT value FROM json_each(@values))
+    ORDER BY thread_id`,
+    [...removed],
+  ) as { id: string }[];
   const visible = database
     .prepare(
       `SELECT COUNT(DISTINCT COALESCE(run_id, id)) FROM thread_messages
@@ -191,6 +212,7 @@ export function readRoundScope(
       .filter(({ status }) => !FINISHED.has(status))
       .map(({ id }) => id)
       .sort(),
+    unfinishedTrialThreadIds: unfinishedTrials.map(({ id }) => id),
     roundCount: Math.max(visible, 1),
   };
 }

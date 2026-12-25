@@ -178,6 +178,21 @@ export class RowBundleStore {
     };
   }
 
+  pointingAt(
+    table: string,
+    column: string,
+    values: readonly string[],
+  ): readonly DetachedReference[] {
+    const { key } = this.#shape(table);
+    return this.#rows(table, `${quoted(column)} IN (SELECT value FROM json_each(?))`, [
+      JSON.stringify(values),
+    ]).map((row) => ({
+      table,
+      key: Object.fromEntries(key.map((name) => [name, row[name] ?? null])),
+      columns: { [column]: row[column] ?? null },
+    }));
+  }
+
   remove(bundle: RowBundle): void {
     for (const { table, rows } of [...bundle.tables].reverse()) {
       const shape = this.#shape(table);

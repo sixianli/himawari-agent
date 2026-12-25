@@ -63,6 +63,24 @@ describe("[ADR-0375] every table says what happens to it when a round is deleted
     ]);
   });
 
+  it("stops a table that keeps rows of the main conversation pointing at deleted text", () => {
+    const wrong: Record<string, ChatContentHandling> = {
+      ...CHAT_CONTENT_REGISTRY,
+      thread_command_receipts: {
+        handling: "taken",
+        found: [{ column: "thread_id", holds: "dispatched-thread" }],
+      },
+      reliable_events: {
+        handling: "points",
+        pointer: { column: "payload_ref", becomes: "null" },
+      },
+    };
+    expect(chatContentRegistryProblems(database, wrong)).toEqual([
+      "reliable_events: payload_ref cannot be left empty",
+      "thread_command_receipts: result_ref points at encrypted text, and rows of the main conversation stay; name it as a pointer",
+    ]);
+  });
+
   it("stops an entry that looks for an owner a table does not name", () => {
     const wrong: Record<string, ChatContentHandling> = {
       ...CHAT_CONTENT_REGISTRY,

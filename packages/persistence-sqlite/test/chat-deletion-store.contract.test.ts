@@ -424,6 +424,7 @@ describe("[ADR-0375] deleting a round", () => {
         dispatchedThreadIds: ["sub"],
         sequences: [3, 4],
         unfinishedRunIds: [],
+        unfinishedTrialThreadIds: [],
       });
   });
 

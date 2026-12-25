@@ -17,6 +17,7 @@ import {
   type SkillTrialArm,
   type SkillTrialAttempt,
   type SkillTrialJudgement,
+  type SkillTrialSelection,
   type SkillTrialSettledState,
   type SkillTrialState,
   type SkillTrialStorePort,
@@ -34,8 +35,13 @@ import {
   parseSkillEvidence,
   type SkillState,
 } from "./production-skill-book.js";
-import type { ProductionTrialChecks } from "./production-trial-checks.js";
-import { type ProductionTrials, TrialError, type TrialReport } from "./production-trials.js";
+import { type ProductionTrialChecks, TRIAL_CHECK_KIND } from "./production-trial-checks.js";
+import {
+  type ProductionTrials,
+  TrialError,
+  type TrialReport,
+  trialThreadsOf,
+} from "./production-trials.js";
 import {
   decodeSkillFiles,
   encodeSkillFiles,
@@ -43,8 +49,14 @@ import {
   skillDigest,
   utf8Text,
 } from "./skill-package.js";
-import type { SkillReadingResult, SkillReadingTest } from "./skill-reading-test.js";
+import {
+  SKILL_READING_KIND,
+  type SkillReadingResult,
+  type SkillReadingTest,
+  skillReadingKeys,
+} from "./skill-reading-test.js";
 import type { SkillTrialTaskPlan } from "./skill-trial-plan.js";
+import { trialAnswerRef } from "./trial-answers.js";
 
 export const SKILL_TRIAL_KIND = "skill_trial";
 const SWEEP_AFTER_FAILURE_MS = 60_000;
@@ -204,6 +216,8 @@ const OUTCOMES = { met: "passed", unmet: "failed", unchecked: "unverified" } as 
 
 export const skillTrialIdOf = (key: string) => `skill-trial:${key}`;
 const attemptVersion = (taskId: string, arm: SkillTrialArm) => `${arm}:${taskId}`;
+const attemptKey = (trialId: string, version: string) => `${trialId}:${version}`;
+const taskPrefix = (trialId: string) => `${trialId}/`;
 const READING_TASK = "reading";
 
 class DailyBudgetSpent extends Error {}
@@ -218,8 +232,8 @@ const reserved = (report: TrialReport, attemptMicros: number, since: string) => 
 const ownTasksOf = (id: string, plan: SkillTrialTaskPlan): readonly SkillTrialDossierTask[] =>
   plan.tasks.map((task) => ({
     ...task,
-    id: `${id}/${task.id}`,
-    checks: plan.checks.map((check) => ({ ...check, id: `${id}/${check.id}` })),
+    id: `${taskPrefix(id)}${task.id}`,
+    checks: plan.checks.map((check) => ({ ...check, id: `${taskPrefix(id)}${check.id}` })),
   }));
 
 const isWhole = ({ kind, saved }: TrialReport["files"][number]) => kind === "deleted" || saved;
@@ -230,6 +244,7 @@ export class ProductionSkillTrials {
   #sweeping: Promise<void> | undefined;
   #again = false;
   #stopped = false;
+  readonly #leaving = new Set<string>();
 
   constructor(options: ProductionSkillTrialsOptions) {
     this.#options = options;
@@ -375,6 +390,61 @@ export class ProductionSkillTrials {
       .filter(({ candidate, baseline }) => candidate !== null || baseline !== null);
   }
 
+  async holding(deleted: {
+    readonly runIds: readonly string[];
+    readonly messageIds: readonly string[];
+  }): Promise<SkillTrialSelection> {
+    const runs = new Set(deleted.runIds);
+    const messages = new Set(deleted.messageIds);
+    const ids: string[] = [];
+    const threadIds: string[] = [];
+    const working: string[] = [];
+    for (const trial of await this.#options.store.list({
+      ...this.#scope,
+      state: null,
+      name: null,
+    })) {
+      const [stored, dossier] = await Promise.all([
+        this.#text(trial.evidenceRef),
+        this.#dossier(trial),
+      ]);
+      const quotes = stored === undefined ? [] : parseSkillEvidence(stored).quotes;
+      if (
+        !runs.has(trial.runId) &&
+        !quotes.some(({ messageId }) => messages.has(messageId)) &&
+        !dossier?.tasks.some(({ id }) => ids.some((chosen) => id.startsWith(taskPrefix(chosen))))
+      )
+        continue;
+      ids.push(trial.id);
+      const attempts = (dossier?.tasks ?? []).flatMap(({ id }) =>
+        (["baseline", "candidate"] as const).map((arm) =>
+          trialThreadsOf(SKILL_TRIAL_KIND, attemptKey(trial.id, attemptVersion(id, arm))),
+        ),
+      );
+      const opened = [
+        ...attempts,
+        ...attempts.map(({ threadId }) => trialThreadsOf(TRIAL_CHECK_KIND, threadId)),
+        ...skillReadingKeys(trial.id).map((key) => trialThreadsOf(SKILL_READING_KIND, key)),
+      ];
+      working.push(...opened.map(({ threadId }) => threadId));
+      threadIds.push(...opened.flatMap(({ threadId, benchId }) => [threadId, benchId]));
+    }
+    return { ids, threadIds, payloadRefs: working.map(trialAnswerRef) };
+  }
+
+  async letGo(ids: readonly string[]): Promise<void> {
+    for (const id of ids) this.#leaving.add(id);
+    try {
+      await this.#sweeping;
+      for (const id of ids) {
+        const trial = await this.#options.store.read({ ...this.#scope, id });
+        if (trial?.state === "running") await this.#stop(trial);
+      }
+    } finally {
+      for (const id of ids) this.#leaving.delete(id);
+    }
+  }
+
   async #inUse(trial: SkillTrial): Promise<boolean> {
     const [saved, listing] = await Promise.all([
       this.#savedVersion(trial),
@@ -435,6 +505,7 @@ export class ProductionSkillTrials {
     let next: number | undefined;
     for (const trial of running) {
       if (this.#stopped) return undefined;
+      if (this.#leaving.has(trial.id)) continue;
       try {
         await this.#advance(trial);
       } catch (error) {
@@ -507,7 +578,7 @@ export class ProductionSkillTrials {
     const candidate = arm === "candidate" ? await this.#files(trial.contentRef) : null;
     const base = dossier.base === null ? null : decodeSkillFiles(dossier.base);
     await this.#options.trials.start({
-      key: `${trial.id}:${attemptVersion(task.id, arm)}`,
+      key: attemptKey(trial.id, attemptVersion(task.id, arm)),
       kind: SKILL_TRIAL_KIND,
       subject: { ref: trial.id, version: attemptVersion(task.id, arm) },
       title: dossier.title,

@@ -288,7 +288,7 @@ import {
   PRODUCTION_SKILL_OPERATIONS,
   type ProductionSkillControl,
 } from "./production-skill-control.js";
-import { skillTrialAnswered } from "./production-skill-trial-reports.js";
+import { skillTrialAnswered, withdrawSkillTrialCards } from "./production-skill-trial-reports.js";
 import { createProductionSpeech } from "./production-speech.js";
 import {
   PRODUCTION_SPOKEN_DECISION_OPERATIONS,
@@ -1855,6 +1855,25 @@ export async function createProductionHttpComposition(
                   }),
                 tasks: async (threadId: string) => {
                   await subthreads?.stopTree(threadId);
+                },
+              },
+            }
+          : {}),
+        ...(skillTrials
+          ? {
+              skillTrials: {
+                holding: (deleted) => skillTrials.trials.holding(deleted),
+                letGo: async (ids) => {
+                  await skillTrials.trials.letGo(ids);
+                  await withdrawSkillTrialCards(
+                    {
+                      ownerId,
+                      agentId,
+                      approvals: repository.authorizationStore(),
+                      clock: { now: clock },
+                    },
+                    ids,
+                  );
                 },
               },
             }
