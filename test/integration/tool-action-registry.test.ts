@@ -1750,6 +1750,65 @@ it("[ADR-0392] uses a site the owner is signed in to without asking when the own
   }
 });
 
+it("[ADR-0392] after outside pages, a yes from now on still covers the site it was given for in the owner's own message, but not another site, a scheduled run, the Mac's Chrome, a yes for some days, or one taken back", async () => {
+  const unsure = async (_request: OwnerIntentCheckRequest) => ({
+    ...EXPLICIT,
+    verdict: "not_explicit",
+    quote: null,
+    outsideEffect: HARMLESS,
+  });
+  const cases = [
+    { sourceType: "user_message", allowFor: "always", decision: "ALLOW" },
+    { sourceType: "user_message", allowFor: "days", decision: "ASK" },
+    { sourceType: "schedule", allowFor: "always", decision: "ASK" },
+  ] as const;
+  for (const { sourceType, allowFor, decision } of cases) {
+    const s = await setup({ ownerIntent: { check: unsure }, sourceType });
+    try {
+      const row = s.registry.forTool("browser");
+      if (!row) throw new Error("browser row missing");
+      const use = async (toolCallId: string, site: string, onMac = false) =>
+        (
+          await s.ownerScope.authorize(
+            {
+              runId: RUN_ID,
+              toolCallId,
+              capabilityRef: row.capabilityRef as string,
+              capabilityHandleRef: null,
+              arguments: { action: "open", url: `https://${site}/` },
+              dataClassification: "private",
+              executionDeadlineAt: DEADLINE,
+            },
+            browserSignInRow(row, onMac),
+            async (_key, value) => value,
+            undefined,
+            {
+              targets: browserSignInAsk({ site, onMac }).targets,
+              intentParameters: { action: "open", site },
+            },
+          )
+        ).decision;
+      expect(await use("call:first", "shop.example.com")).toBe("ASK");
+      const card = (await s.approvals()).find(({ status }) => status === "pending");
+      await approve(s, card);
+      const allowanceId = await s.allowances.set({
+        approvalRequestId: card?.id ?? "",
+        allowFor,
+        days: null,
+      });
+      expect(await use("call:before", "shop.example.com")).toBe("ALLOW");
+      await s.externalContent.mark(RUN_ID, "browser_page");
+      expect(await use("call:after", "shop.example.com")).toBe(decision);
+      expect(await use("call:other", "mail.example.com")).toBe("ASK");
+      expect(await use("call:mac", "shop.example.com", true)).toBe("ASK");
+      await s.allowances.revoke(allowanceId);
+      expect(await use("call:revoked", "shop.example.com")).toBe("ASK");
+    } finally {
+      await s.close();
+    }
+  }
+});
+
 type ToolActionRow = Parameters<typeof browserStepRow>[0];
 
 const plainStep = (row: ToolActionRow) =>
