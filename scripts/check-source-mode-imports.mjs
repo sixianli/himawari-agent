@@ -1,21 +1,38 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-export const SOURCE_MODE_ENTRIES = [
-  "packages/runtime-sandbox/src/job-host-main.ts",
-  "packages/runtime-sandbox/src/egress-proxy-main.ts",
-];
+export const SOURCE_MODE_ENTRIES = ["packages/runtime-sandbox/src/egress-proxy-main.ts"];
+
+const LAUNCHED = /new URL\(\s*`(\.{1,2}\/[^`$]+?)\.?\$\{\w*extension\}`/gi;
+
+export function launchedFromSource(root = repositoryRoot) {
+  const entries = new Set();
+  for (const area of ["packages", "apps"]) {
+    if (!existsSync(path.join(root, area))) continue;
+    for (const project of readdirSync(path.join(root, area))) {
+      const source = path.join(root, area, project, "src");
+      if (!existsSync(source)) continue;
+      for (const name of readdirSync(source, { recursive: true })) {
+        if (!name.endsWith(".ts")) continue;
+        const file = path.join(source, name);
+        for (const [, target] of readFileSync(file, "utf8").matchAll(LAUNCHED))
+          entries.add(path.relative(root, path.resolve(path.dirname(file), `${target}.ts`)));
+      }
+    }
+  }
+  return [...entries].sort();
+}
 
 const SPECIFIER =
   /^[ \t]*(import|export)(\s+type)?\b[^;]*?\bfrom\s+"(\.{1,2}\/[^"]+)"|^[ \t]*import\s+"(\.{1,2}\/[^"]+)"/gms;
 
 export function checkSourceModeImports({
   root = repositoryRoot,
-  entries = SOURCE_MODE_ENTRIES,
+  entries = [...SOURCE_MODE_ENTRIES, ...launchedFromSource(root)],
 } = {}) {
   const problems = [];
   const seen = new Set();
@@ -44,7 +61,7 @@ export function checkSourceModeImports({
       if (target.endsWith(".ts")) queue.push(target);
     }
   }
-  return { checked: seen.size, problems, passed: problems.length === 0 };
+  return { entries, checked: seen.size, problems, passed: problems.length === 0 };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

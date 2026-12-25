@@ -2,7 +2,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { checkSourceModeImports } from "../../scripts/check-source-mode-imports.mjs";
+import {
+  checkSourceModeImports,
+  launchedFromSource,
+} from "../../scripts/check-source-mode-imports.mjs";
 
 const roots = [];
 afterEach(() => {
@@ -71,6 +74,36 @@ describe("source-mode import check", () => {
     expect(checkSourceModeImports({ root, entries }).problems).toEqual([
       { file: "src/main.ts", specifier: null, reason: "missing" },
     ]);
+  });
+
+  it("finds the workers and child processes that src starts by swapping the extension, and follows them", () => {
+    const root = fixture({
+      "packages/store/src/context.ts": `new Worker(new URL(\`./store-worker\${workerExtension}\`, import.meta.url));\nfork(new URL(\n  \`./deep/host.\${extension}\`, import.meta.url));\nnew URL(\`./data/\${name}\`, import.meta.url);\n`,
+      "packages/store/src/store-worker.ts": 'import { a } from "./facts.ts";\n',
+      "packages/store/src/facts.ts": 'import { PREFIX } from "./prefix.js";\n',
+      "packages/store/src/prefix.ts": 'export const PREFIX = "p";\n',
+      "packages/store/src/deep/host.ts": "export {};\n",
+    });
+    expect(launchedFromSource(root)).toEqual([
+      "packages/store/src/deep/host.ts",
+      "packages/store/src/store-worker.ts",
+    ]);
+    expect(checkSourceModeImports({ root, entries: launchedFromSource(root) }).problems).toEqual([
+      {
+        file: "packages/store/src/facts.ts",
+        specifier: "./prefix.js",
+        reason: "not-found-in-source-mode",
+      },
+    ]);
+  });
+
+  it("covers the database worker and the job host of the real repository", () => {
+    expect(checkSourceModeImports().entries).toEqual(
+      expect.arrayContaining([
+        "packages/persistence-sqlite/src/sqlite-worker.ts",
+        "packages/runtime-sandbox/src/job-host-main.ts",
+      ]),
+    );
   });
 
   it("holds for the real repository: the files Node runs straight from source import real paths", () => {
