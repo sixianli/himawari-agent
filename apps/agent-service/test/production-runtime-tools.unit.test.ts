@@ -2437,7 +2437,14 @@ it("[ADR-0257] throws instead of reporting a failed check when the run has stopp
 });
 
 it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, settings and skill read tools skip the authorization exit among the built-in tools", () => {
-  const builtin = PRODUCTION_TOOL_ACTION_ROWS.filter(({ family }) => family === "builtin");
+  const phone = PRODUCTION_TOOL_ACTION_ROWS.filter(({ tool }) => tool.startsWith("phone_call_"));
+  expect(phone.map(({ tool, authorization }) => [tool, authorization])).toEqual([
+    ["phone_call_place", "owner_scope"],
+    ["phone_call_stop", "owner_scope"],
+  ]);
+  const builtin = PRODUCTION_TOOL_ACTION_ROWS.filter(
+    (row) => row.family === "builtin" && !phone.includes(row),
+  );
   expect(
     builtin.filter(({ authorization }) => authorization === "read").map(({ tool }) => tool),
   ).toEqual([

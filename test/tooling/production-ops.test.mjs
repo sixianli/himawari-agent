@@ -109,6 +109,7 @@ function mirrorOfMain(directory) {
     "scripts/operations/heartbeat",
     "scripts/operations/testflight-daily",
     "scripts/delivery-mode/instances/andy-production.json",
+    "scripts/phone-line",
   ])
     cpSync(path.join(repository, part), path.join(mirror, part), {
       recursive: true,
@@ -2803,6 +2804,24 @@ db.prepare("INSERT INTO health_fallback_days VALUES ('o', 'a', '2026-11-28', ?)"
     expect(existsSync(path.join(root, "etc/systemd/system/himawari-testflight-push.path"))).toBe(
       true,
     );
+  });
+
+  it("[ADR-0402] asks the phone line program from main how it is doing", () => {
+    const directory = temporary();
+    const { child } = run("phone-line-status", directory, {
+      HIMAWARI_OPS_MIRROR: mirrorOfMain(directory),
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toMatch(
+      /^OPS_PHONE_LINE_STATUS service=\S* registration=\S* calls=\S* memory=\S*$/m,
+    );
+    expect(child.stdout).toContain("OPS_DONE");
+
+    const missing = run("phone-line-status", directory, {
+      HIMAWARI_OPS_MIRROR: path.join(directory, "nowhere"),
+    }).child;
+    expect(missing.status).toBe(70);
+    expect(missing.stderr).toContain("OPS_REFUSED PHONE_LINE_SCRIPT_MISSING");
   });
 
   const projectKey = (bits) =>
