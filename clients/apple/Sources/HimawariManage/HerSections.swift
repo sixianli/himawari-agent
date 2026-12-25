@@ -187,12 +187,7 @@ public struct HerSectionView: View {
     }
 
     private var memoryPage: some View {
-        MemoryRootView(
-            store: workspace.memory,
-            opening: memoryOpening,
-            rulesShownElsewhere: Set(workspace.quietHours.hours?.rules.map(\.ruleId) ?? []),
-            talk: talk
-        )
+        MemoryRootView(store: workspace.memory, opening: memoryOpening)
     }
 
     @ViewBuilder

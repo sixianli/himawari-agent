@@ -413,14 +413,6 @@
       ]
     },
     {
-      "feature": "记忆页的规矩一组和规则详情",
-      "scenes": ["18-memory-more-3-rule-detail"],
-      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
-      "tests": [
-        "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
-      ]
-    },
-    {
       "feature": "Himawari 页：各组入口，个性化、语音、数据和应用、你的数据、关于、名字、模型",
       "scenes": [
         "next-3-her",

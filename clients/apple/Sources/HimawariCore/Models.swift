@@ -449,9 +449,6 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
     public let trashed: Int
     public let unsure: Int
     public let stale: Int
-    public let rulesChanged: Int
-    public let rulesWaiting: Int
-    public let rulesUnsure: Int
     public var id: String { batchId }
 
     public init(
@@ -461,10 +458,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
         changed: Int,
         trashed: Int,
         unsure: Int,
-        stale: Int,
-        rulesChanged: Int = 0,
-        rulesWaiting: Int = 0,
-        rulesUnsure: Int = 0
+        stale: Int
     ) {
         self.batchId = batchId
         self.batchIds = batchIds.flatMap { $0.isEmpty ? nil : $0 } ?? [batchId]
@@ -473,9 +467,6 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
         self.trashed = trashed
         self.unsure = unsure
         self.stale = stale
-        self.rulesChanged = rulesChanged
-        self.rulesWaiting = rulesWaiting
-        self.rulesUnsure = rulesUnsure
     }
 
     public init(from decoder: any Decoder) throws {
@@ -487,10 +478,7 @@ public struct MemoryNotice: Codable, Sendable, Equatable, Identifiable {
             changed: try container.decode(Int.self, forKey: .changed),
             trashed: try container.decode(Int.self, forKey: .trashed),
             unsure: try container.decode(Int.self, forKey: .unsure),
-            stale: try container.decode(Int.self, forKey: .stale),
-            rulesChanged: try container.decodeIfPresent(Int.self, forKey: .rulesChanged) ?? 0,
-            rulesWaiting: try container.decodeIfPresent(Int.self, forKey: .rulesWaiting) ?? 0,
-            rulesUnsure: try container.decodeIfPresent(Int.self, forKey: .rulesUnsure) ?? 0
+            stale: try container.decode(Int.self, forKey: .stale)
         )
     }
 }
