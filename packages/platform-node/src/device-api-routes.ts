@@ -57,7 +57,6 @@ import {
   threadGatewayMessageSchema,
 } from "@himawari-agent/gateway-contracts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { type ActionHoldHub, withActionHolds } from "./action-hold-hub.js";
 import { type DeviceActionHub, withDeviceActionSignals } from "./device-action-hub.js";
 import type { DeviceBrowserChromeTokens } from "./device-browser-chrome.js";
 import {
@@ -97,6 +96,7 @@ import {
   parseTextAdmission,
   type TextAdmissionClassification,
 } from "./text-admission.js";
+import { type ThreadSignalHub, withThreadSignals } from "./thread-signal-hub.js";
 
 const ISO_MILLISECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 
@@ -532,7 +532,7 @@ export interface DeviceApiRouteOptions {
     readonly service: (scope: PairedDeviceScope) => DeviceActionService | undefined;
     readonly hub: DeviceActionHub;
   };
-  readonly holds?: ActionHoldHub;
+  readonly threadSignals?: ThreadSignalHub;
   readonly notifications?: {
     readonly hub: DeviceNotificationHub;
     readonly presence: DevicePresence;
@@ -3014,10 +3014,12 @@ export function registerDeviceApiRoutes(app: FastifyInstance, options: DeviceApi
         }) as ThreadGatewaySubscription;
         const mac = authenticated.device.kind === "mac";
         const signalled = (source: AsyncGenerator<string>) => {
-          const withHolds = options.holds ? withActionHolds(source, options.holds) : source;
+          const withSignals = options.threadSignals
+            ? withThreadSignals(source, options.threadSignals)
+            : source;
           const withActions = options.actions
-            ? withDeviceActionSignals(withHolds, options.actions.hub, authenticated.device.id)
-            : withHolds;
+            ? withDeviceActionSignals(withSignals, options.actions.hub, authenticated.device.id)
+            : withSignals;
           return mac && options.notifications
             ? withDeviceNotifications(
                 withActions,

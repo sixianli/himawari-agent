@@ -712,6 +712,37 @@ export const governanceMessages = [
       { version: 2, reason: "分类算小计", createdAt: "2026-12-22T00:00:00.000Z", current: true },
       { version: 1, reason: null, createdAt: "2026-12-21T00:31:00.000Z", current: false },
     ],
+    trial: {
+      state: "better",
+      checks: [
+        { text: "日期用收据上的", candidate: 2, baseline: 0, tasks: 2 },
+        { text: "分类算小计", candidate: null, baseline: 1, tasks: 1 },
+      ],
+    },
+    generatedAt: "2026-12-22T00:31:00.000Z",
+  }),
+  fixture("query", "skills.trial.read", { name: "expense-report" }),
+  fixture("snapshot", "skills.trial.snapshot", {
+    name: "expense-report",
+    tasks: [
+      {
+        objective: "把十一月的收据整理成报销表",
+        candidate: {
+          conclusion: "表在 expenses.md",
+          files: [
+            { path: "expenses.md", text: "2026/11/03 120 元\n", sizeBytes: 22 },
+            { path: "expenses.xlsx", text: null, sizeBytes: 9120 },
+          ],
+          checks: [{ text: "日期用收据上的", outcome: "passed", reason: "四行都是收据上的日期" }],
+        },
+        baseline: {
+          conclusion: null,
+          files: [],
+          checks: [{ text: "日期用收据上的", outcome: "failed", reason: "写成了今天" }],
+        },
+      },
+      { objective: "把差旅的收据整理成报销表", candidate: null, baseline: null },
+    ],
     generatedAt: "2026-12-22T00:31:00.000Z",
   }),
   fixture("query", "skills.export.read", { name: "expense-report", format: "plugin" }),
