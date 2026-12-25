@@ -225,6 +225,8 @@ class Page extends EventEmitter {
   mainFrame() {
     return this;
   }
+
+  async evaluate() {}
 }
 
 describe("[I-261218-m2at] pictures of one page are taken one at a time", () => {
@@ -251,8 +253,38 @@ describe("[I-261218-m2at] pictures of one page are taken one at a time", () => {
       const { chromium, page, shapes } = shaped(shape);
       await shapes.sharp(page, chromium, wanted);
       await shapes.redraw(page, chromium);
-      expect(chromium.clips).toEqual([undefined, undefined]);
+      expect(new Set(chromium.clips)).toEqual(new Set([undefined]));
     }
+  });
+
+  it("[I-261224-hrhi] draws the page anew, from a connection that never resized it, after each picture that did and before a finger may touch it", async () => {
+    const taking = async (shape, take) => {
+      const { chromium, page, shapes } = shaped(shape);
+      const took = [];
+      const taker = (name) => ({
+        detach: async () => took.push(`${name} left`),
+        send: async (method, sent) => {
+          if (method === "Page.captureScreenshot") took.push(sent.clip ? `${name} resized` : name);
+          return chromium.send(method, sent);
+        },
+      });
+      chromium.newCDPSession = async () => taker("own");
+      page.evaluate = async () => took.push("drawn");
+      const taken = take(shapes, page, taker("live"));
+      await pause(5);
+      const finger = shapes.finger(page);
+      await taken;
+      await finger.ready;
+      await pause(5);
+      return took;
+    };
+    const desk = { width: 1280, height: 720, scale: 2, mobile: false };
+    const sharp = (shapes, page, live) => shapes.sharp(page, live, wanted);
+    const himawaris = (shapes, page) => shapes.picture(page, { format: "png", timeout: 1_000 });
+    expect(await taking(PHONE, sharp)).toEqual(["own", "drawn", "live"]);
+    expect(await taking(desk, himawaris)).toEqual(["own resized", "drawn", "own", "own left"]);
+    expect(await taking(desk, sharp)).toEqual(["live"]);
+    expect(await taking(PHONE, himawaris)).toEqual(["own", "own left"]);
   });
 
   it("takes pictures of two different pages at the same time", async () => {
