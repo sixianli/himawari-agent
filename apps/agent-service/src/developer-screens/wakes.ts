@@ -14,6 +14,7 @@ import { PERCEPTION_EPISODE_EVENT_KIND } from "../production-perception-inbox.js
 import { PHONE_CALL_EVENT_KIND } from "../production-phone-call-results.js";
 import { REMINDER_EVENT_KIND } from "../production-reminder-inbox.js";
 import { REVIEW_EVENT_KIND } from "../production-reviews.js";
+import { SKILL_TRIAL_EVENT_KIND } from "../production-skill-trial-reports.js";
 import {
   MAIN_NOTE_EVENT_KIND,
   RESULT_BOARD_EVENT_KIND,
@@ -22,7 +23,6 @@ import {
   TIMER_EVENT_KIND,
 } from "../production-subthreads.js";
 import { TIME_ZONE_CHANGED_EVENT_KIND } from "../production-time-zone-inbox.js";
-import { SKILL_TRIAL_EVENT_KIND } from "../production-skill-trial-reports.js";
 import { TRIAL_EVENT_KIND } from "../production-trials.js";
 import { UNTOLD_RESULTS_EVENT_KIND } from "../production-untold-results.js";
 import { earlierContext, isChat, type ScreenContext, within } from "./context.js";
