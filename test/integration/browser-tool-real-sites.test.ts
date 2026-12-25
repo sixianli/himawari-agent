@@ -44,15 +44,15 @@ describe("browser tool on real sites in the owner's own computer", () => {
       expect(computer.calls.at(-1)?.allowedDomains).toEqual([ANY_PUBLIC_SITE]);
       expect(page.blockedHosts).not.toContain("en.wikipedia.org");
       const search = refOf(page.text, /^(searchbox|textbox) .*search/iu);
-      const typed = await approveThenUse(
+      const typed = await use(
         call("call:wiki-type", {
           action: "type",
           ref: search,
           text: "Helianthus annuus",
           submit: true,
         }),
-        "this_task",
       );
+      expect(await pendingCount()).toBe(0);
       const article = typed.value as { page: { url: string; title: string }; text: string };
       expect(article.page.url).toMatch(/^https:\/\/en\.wikipedia\.org\//u);
       expect(article.text).toMatch(/sunflower/iu);

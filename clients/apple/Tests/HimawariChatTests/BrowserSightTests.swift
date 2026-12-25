@@ -79,8 +79,10 @@ struct BrowserSightTests {
         let line = BrowserLiveStatusLine(status: status)
         for (text, isWhole) in [(words.outcome, false), (words.short, true)] {
             let alone = Text(text).lineLimit(1)
-            let width = CGFloat(try #require(drawn(alone, size: size)).width) + 1
-            #expect(pixels(drawn(line, width: width, size: size)) == pixels(drawn(alone, width: width, size: size)), "with room for “\(text)” the top line shows something else, whole \(isWhole)")
+            let tight = CGFloat(try #require(drawn(alone, size: size)).width) + 1
+            for width in [tight, tight + DesignTokens.Chat.liveHostRoom / 2] {
+                #expect(pixels(drawn(line, width: width, size: size)) == pixels(drawn(alone, width: width, size: size)), "with room for “\(text)” the top line shows something else, whole \(isWhole)")
+            }
         }
     }
 

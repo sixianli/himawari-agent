@@ -509,21 +509,15 @@ function productionToolDescriptors(
     ...(policy.publicFetch ? { publicFetch: policy.publicFetch } : {}),
     ownerId: OWNER_ID,
     agentId: AGENT_ID,
-    capabilities: unused,
-    invocations: unused,
-    transport: unused,
-    parents: unused,
     peer: unused,
     authority: unused,
     assertRunActive: async () => undefined,
-    results: unused,
     artifacts: unused,
     payloads: unused,
     protector: unused,
-    ceiling: unused,
     clock: unused,
     ids: unused,
-  }).listAuthorized(createRunId("run-answer-eval-tools"), []);
+  }).listAuthorized(createRunId("run-answer-eval-tools"));
 }
 
 export function liveConfiguration(base: ReturnType<typeof createMagpieLiveConfiguration>) {

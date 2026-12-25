@@ -12,15 +12,6 @@
       ]
     },
     {
-      "id": "manifest_tamper",
-      "assertions": [
-        {
-          "source": "packages/platform-node/test/capability-artifact-verifier.unit.test.ts",
-          "selector": "fails closed after artifact tamper and never trusts the declared digest"
-        }
-      ]
-    },
-    {
       "id": "signature_failure",
       "assertions": [
         {
@@ -77,8 +68,8 @@
           "selector": "a restart after the hold window ended does not send again, and the entry says the result is unknown"
         },
         {
-          "source": "packages/platform-node/test/node-capability-runtime.unit.test.ts",
-          "selector": "binds a remote adapter to one same-origin endpoint and reports uncertain side effects"
+          "source": "test/integration/mail-send-tool.test.ts",
+          "selector": "a restart after the hold window ended does not send again, and the entry says the result is unknown"
         }
       ]
     },
@@ -105,15 +96,15 @@
       ]
     },
     {
-      "id": "program_mcp_isolation",
+      "id": "computer_isolation",
       "assertions": [
         {
-          "source": "packages/platform-node/test/capability-isolation.unit.test.ts",
-          "selector": "qualifies a pinned non-setuid Linux backend and builds a no-network launch"
+          "source": "test/qualification/user-computer-qualification.ts",
+          "selector": "反向：用户 B 看不到 A 的文件，也连不到 A 的电脑"
         },
         {
-          "source": "packages/platform-node/test/node-capability-runtime.unit.test.ts",
-          "selector": "uses the official MCP v2 SDK with current authority: %s"
+          "source": "test/qualification/user-computer-qualification.ts",
+          "selector": "只放行这次调用给的网址，别的网址代理拒绝"
         }
       ]
     },

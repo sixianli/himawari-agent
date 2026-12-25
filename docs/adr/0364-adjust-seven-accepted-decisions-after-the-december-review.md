@@ -9,7 +9,7 @@ approved_choice: "全部照建议"
 implementation: in_progress
 supersedes: ""
 superseded_by: ""
-amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0298-where-tools-run.md, docs/adr/0254-capability-reactivation-is-one-atomic-command.md, docs/adr/0302-decision-records-and-calibration.md, docs/adr/0319-proactive-proposals-and-conditional-tasks.md, docs/adr/0301-the-owners-rule-book.md, docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md, docs/adr/0313-app-code-mode.md, docs/adr/0322-one-list-of-what-himawari-did-and-how-to-undo.md"
+amends: "docs/adr/0285-one-main-thread-subthreads-and-one-inbox.md, docs/adr/0298-where-tools-run.md, https://github.com/sixianli/himawari-agent/blob/a7e5327d61c61f7160bfab460e357d1b101f9a18/docs/adr/0254-capability-reactivation-is-one-atomic-command.md, docs/adr/0302-decision-records-and-calibration.md, docs/adr/0319-proactive-proposals-and-conditional-tasks.md, docs/adr/0301-the-owners-rule-book.md, docs/adr/0320-subthreads-form-a-task-tree-that-stops-together.md, docs/adr/0313-app-code-mode.md, docs/adr/0322-one-list-of-what-himawari-did-and-how-to-undo.md"
 date: "2026-12-21"
 covers: ""
 verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
@@ -65,8 +65,8 @@ verified_at: d983b7394ddbe3b8b34cf5085c9b99776e09d8e5
 | 决定 | 状态 | 证明或去向 | 到期 |
 | --- | --- | --- | --- |
 | 1 | 没做 | 线程“花钱发信删数据一律先问” | 2027-01-04 |
-| 2 | 没做 | 线程“删掉旧进程沙箱整套代码” | 2027-01-04 |
-| 3 | 没做 | 线程“删掉旧进程沙箱整套代码”，删命令时同一个改动删 0254 原文 | 2027-01-04 |
+| 2 | 已做 | `packages/platform-node/test/startup-configuration.unit.test.ts`「refuses the removed process sandbox configuration」；不再出现「runInSrtEnvironment、taskEnvironments」 | |
+| 3 | 已做 | 不再出现「capability.reactivate」；0254 原文同一个改动删掉 | |
 | 4 | 没做 | 线程“删掉校准周报和只记不用的反馈”；`web_push_feedback` 表苹果推送仍在写，不能当成网页遗留删掉 | 2027-01-04 |
 | 5 | 已做 | 本 ADR 同一个提交改了 0319 原文；0341 的回顾工具：`test/integration/inbox-main-thread.test.ts`「[ADR-0341] wakes her in the main conversation when a review she set comes due, with what to look at, why and the owner's rules, as a run the owner did not start」 | |
 | 6 | 没做 | 线程“查规则手册在生产上的用量” | 2027-01-04 |
