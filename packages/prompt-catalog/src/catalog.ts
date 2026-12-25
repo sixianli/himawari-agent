@@ -16,7 +16,6 @@ import * as perceptionEntries from "./perception.js";
 import * as phoneEntries from "./phone.js";
 import * as proactiveEntries from "./proactive.js";
 import * as projectsEntries from "./projects.js";
-import * as reviewEntries from "./review.js";
 import * as runEndingEntries from "./run-ending.js";
 import * as runtimeEntries from "./runtime.js";
 import * as settingsEntries from "./settings.js";
@@ -59,7 +58,6 @@ export function promptCatalogEntries(): readonly PromptEntry[] {
         ...Object.values(phoneEntries),
         ...Object.values(proactiveEntries),
         ...Object.values(projectsEntries),
-        ...Object.values(reviewEntries),
         ...Object.values(runEndingEntries),
         ...Object.values(runtimeEntries),
         ...Object.values(settingsEntries),

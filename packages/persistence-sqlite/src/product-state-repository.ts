@@ -74,7 +74,6 @@ import type {
   RealEvalStorePort,
   ReliableEventPort,
   ReliableEventRecord,
-  ReviewPrereviewStorePort,
   RuleReviewOwnerStorePort,
   RuleReviewStorePort,
   RunCheckpointStore,
@@ -768,10 +767,6 @@ export class SqliteProductStateRepository implements ProductStateRepositoryPort 
 
   memoryCheckup(): MemoryCheckupStorePort {
     return this.durable.memoryCheckup();
-  }
-
-  reviewPrereview(): ReviewPrereviewStorePort {
-    return this.durable.reviewPrereview();
   }
 
   externalMemoryProposals(): ExternalMemoryProposalStorePort {

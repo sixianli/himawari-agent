@@ -31,7 +31,6 @@ import {
   type ProductMemoryRecord,
   type ProductMemoryStatePort,
   type RuleReviewOwnerStorePort,
-  reviewMemoryVisible,
   type UnitOfWorkPort,
 } from "@himawari-agent/application";
 import { sameClassification, storedClassification } from "@himawari-agent/application/runtime-port";
@@ -975,7 +974,7 @@ export class ProductionMemoryControl {
       record.status !== "deletion_pending" &&
       record.status !== "deleted_verified" &&
       record.status !== "trashed" &&
-      reviewMemoryVisible(record.dataClassification)
+      isModelVisible(record.dataClassification)
     );
   }
 
@@ -1296,7 +1295,7 @@ export class ProductionMemoryControl {
               texts.set(record.id, { text: null, hidden: false });
               continue;
             }
-            if (!reviewMemoryVisible(record.dataClassification)) {
+            if (!isModelVisible(record.dataClassification)) {
               texts.set(record.id, { text: null, hidden: true });
               continue;
             }
@@ -1307,7 +1306,7 @@ export class ProductionMemoryControl {
           }
           return texts;
         },
-        visible: reviewMemoryVisible,
+        visible: isModelVisible,
       },
       query,
     );

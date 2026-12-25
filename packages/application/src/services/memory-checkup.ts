@@ -13,6 +13,7 @@ import {
 } from "../ports/index.js";
 import type { OwnerTimeZoneReader } from "../ports/owner-time-zones.js";
 import type { DurableMemoryService } from "./durable-memory-service.js";
+import { isModelVisible } from "./model-visibility.js";
 import { startOfZonedDay } from "./proactive-rules.js";
 
 const DAY_MS = 86_400_000;
@@ -168,11 +169,44 @@ export function pickMemoryCheckup(input: {
   return taken;
 }
 
+export function memoryCheckupCapacity(budgetSeconds: number, secondsPerItem: number): number {
+  return Math.max(1, Math.floor(budgetSeconds / secondsPerItem));
+}
+
+const TEXT_LIMIT = 200;
+
+function clip(text: string): string {
+  const cleaned = text
+    .replace(/\p{Cc}+/gu, " ")
+    .replace(/[\u202A-\u202E\u2066-\u2069]/gu, "")
+    .trim();
+  let clipped = "";
+  for (const character of cleaned) {
+    if (clipped.length + character.length > TEXT_LIMIT) break;
+    clipped += character;
+  }
+  return clipped;
+}
+
+export interface MemoryCheckupEntry {
+  readonly key: string;
+  readonly reason: MemoryCheckupReason;
+  readonly action: MemoryCheckupAction | null;
+  readonly pickedAt: string;
+  readonly memoryId: MemoryId;
+  readonly text: string;
+  readonly textHidden: boolean;
+  readonly relatedMemoryId: MemoryId | null;
+  readonly relatedText: string;
+  readonly keptMemoryId: MemoryId | null;
+}
+
 export interface MemoryCheckupServiceOptions {
   readonly scope: { readonly ownerId: OwnerId; readonly agentId: AgentId };
   readonly store: MemoryCheckupStorePort;
   readonly state: Pick<ProductMemoryStatePort, "read" | "listActive">;
   readonly memory: Pick<DurableMemoryService, "confirm" | "trash" | "recover" | "revise">;
+  readonly readText: (record: ProductMemoryRecord) => Promise<string | undefined>;
   readonly generationFor: (memoryId: MemoryId) => Promise<MemoryGenerationId>;
   readonly sourceMessageIds: (
     records: readonly ProductMemoryRecord[],
@@ -239,6 +273,39 @@ export class MemoryCheckupService {
       createdAt: now,
     });
     return store.listWeek({ ...scope, weekStart });
+  }
+
+  async list(): Promise<readonly MemoryCheckupEntry[]> {
+    return Promise.all(
+      (await this.week()).map(async (item) => {
+        const subject = await this.#text(item.memoryId);
+        const related =
+          item.relatedMemoryId === null ? undefined : await this.#text(item.relatedMemoryId);
+        return {
+          key: item.id,
+          reason: item.reason,
+          action: item.action,
+          pickedAt: item.createdAt,
+          memoryId: item.memoryId,
+          text: subject.text,
+          textHidden: subject.hidden,
+          relatedMemoryId: item.relatedMemoryId,
+          relatedText: related?.text ?? "",
+          keptMemoryId: item.keptMemoryId,
+        };
+      }),
+    );
+  }
+
+  async #text(memoryId: MemoryId): Promise<{ readonly text: string; readonly hidden: boolean }> {
+    const record = await this.#options.state.read(memoryId);
+    if (!record || record.status === "deleted_verified" || record.status === "deletion_pending")
+      return { text: "", hidden: false };
+    if (!isModelVisible(record.dataClassification)) return { text: "", hidden: true };
+    return {
+      text: clip((await this.#options.readText(record).catch(() => undefined)) ?? ""),
+      hidden: false,
+    };
   }
 
   async #item(id: string): Promise<MemoryCheckupItem> {

@@ -321,7 +321,6 @@ export function createProductionApprovalGateway(options: {
     dependencies: {
       listTaskRefsByCapability: async (capabilityRef) =>
         (await capabilities.listScheduledJobRefs?.(capabilityRef)) ?? [],
-      listTaskRefsByGrant: unsupported,
       trueResultRefForApproval: async (id) => {
         const approval = await authorization.getApproval(id);
         if (!approval || approval.ownerId !== ownerId || approval.agentId !== agentId) return null;

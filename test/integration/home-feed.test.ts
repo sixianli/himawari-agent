@@ -751,7 +751,7 @@ describe.each(["worker", "direct"] as const)("home feed through %s", (execution)
     expect(await resolve("insight:insight-bound", "mute")).toMatchObject({
       ok: true,
       type: "proactive.insight.respond",
-      payload: { insightId: "insight-bound", action: "mute", rating: null },
+      payload: { insightId: "insight-bound", action: "mute" },
       ownerPresence: false,
     });
     expect(await resolve("reminder:reminder-bound", "snooze")).toMatchObject({

@@ -43,7 +43,6 @@ export function registeredSqliteProactiveSources(): readonly SqliteProactiveSour
 const MAX_CHANGE_ID_LENGTH = 100;
 const RESULTS = ["act", "know", "check", "ignore"] as const;
 const INSIGHT_STATUSES = ["open", "replied", "done", "muted"] as const;
-const RATINGS = ["useful", "unneeded", "missed"] as const;
 const VERDICTS = [
   "pushed",
   "silent",
@@ -189,16 +188,8 @@ export class SqliteProactiveOperations {
         return this.listDecisions(payload as Input<"listDecisions">);
       case "proactive.listProcessed":
         return this.listProcessed(payload as Input<"listProcessed">);
-      case "proactive.reviewedCount":
-        return this.reviewedCount(payload as ProactiveScope);
       case "proactive.updateInsight":
         return this.updateInsight(payload as Input<"updateInsight">);
-      case "proactive.rateDecision":
-        return this.rateDecision(payload as Input<"rateDecision">);
-      case "proactive.rateProcessed":
-        return this.rateProcessed(payload as Input<"rateProcessed">);
-      case "proactive.markReviewed":
-        return this.markReviewed(payload as Input<"markReviewed">);
       case "proactive.pendingPush":
         return this.pendingPush(payload as Input<"pendingPush">);
       case "proactive.listReadyPushes":
@@ -344,10 +335,6 @@ export class SqliteProactiveOperations {
       )
       .get(input.ownerId, input.agentId, input.source, input.since) as { total: number };
     return row.total;
-  }
-
-  private rating(value: unknown) {
-    if (value !== null && !includes(RATINGS, value)) this.invalid("Proactive rating is invalid");
   }
 
   private readSettings(scope: ProactiveScope): ProactiveSettings {
@@ -1254,96 +1241,19 @@ export class SqliteProactiveOperations {
       .map((row) => Object.freeze({ ...(row as ProactiveProcessedMessage) }));
   }
 
-  private reviewedCount(scope: ProactiveScope): number {
-    const reviewed = this.database
-      .prepare(
-        `SELECT COUNT(*) AS total FROM proactive_processed_messages
-         WHERE owner_id = ? AND agent_id = ? AND reviewed_at IS NOT NULL`,
-      )
-      .get(scope.ownerId, scope.agentId) as { total: number };
-    const rated = this.database
-      .prepare(
-        `SELECT COUNT(*) AS total FROM decision_ledger
-         WHERE owner_id = ? AND agent_id = ? AND kind = 'proactive' AND owner_rating IS NOT NULL`,
-      )
-      .get(scope.ownerId, scope.agentId) as { total: number };
-    return reviewed.total + rated.total;
-  }
-
   private updateInsight(input: Input<"updateInsight">): boolean {
     this.time(input.now);
     if (input.status !== undefined && !includes(INSIGHT_STATUSES, input.status))
       this.invalid("Proactive insight status is invalid");
-    if (input.rating !== undefined) this.rating(input.rating);
     return (
       this.database
         .prepare(
-          `UPDATE source_insights SET status = COALESCE(?, status),
-            owner_rating = CASE WHEN ? THEN ? ELSE owner_rating END, updated_at = ?
+          `UPDATE source_insights SET status = COALESCE(?, status), updated_at = ?
            WHERE owner_id = ? AND agent_id = ? AND id = ?`,
         )
-        .run(
-          input.status ?? null,
-          input.rating === undefined ? 0 : 1,
-          input.rating ?? null,
-          input.now,
-          input.ownerId,
-          input.agentId,
-          input.insightId,
-        ).changes > 0
+        .run(input.status ?? null, input.now, input.ownerId, input.agentId, input.insightId)
+        .changes > 0
     );
-  }
-
-  private rateDecision(input: Input<"rateDecision">): boolean {
-    this.time(input.now);
-    this.rating(input.rating);
-    return (
-      this.database
-        .prepare(
-          `UPDATE decision_ledger SET owner_rating = ?, rated_at = ?
-           WHERE owner_id = ? AND agent_id = ? AND id = ?`,
-        )
-        .run(
-          input.rating,
-          input.rating === null ? null : input.now,
-          input.ownerId,
-          input.agentId,
-          input.decisionId,
-        ).changes > 0
-    );
-  }
-
-  private rateProcessed(input: Input<"rateProcessed">): boolean {
-    this.source(input.source);
-    this.time(input.now);
-    this.rating(input.rating);
-    return (
-      this.database
-        .prepare(
-          `UPDATE proactive_processed_messages SET owner_rating = ?
-           WHERE owner_id = ? AND agent_id = ? AND source = ? AND message_id = ?`,
-        )
-        .run(input.rating, input.ownerId, input.agentId, input.source, input.messageId).changes > 0
-    );
-  }
-
-  private markReviewed(input: Input<"markReviewed">): number {
-    this.source(input.source);
-    this.time(input.now);
-    if (input.messageIds.length > 500) this.invalid("Proactive message list is too long");
-    const mark = this.database.prepare(
-      `UPDATE proactive_processed_messages SET reviewed_at = ?
-       WHERE owner_id = ? AND agent_id = ? AND source = ? AND message_id = ?
-         AND reviewed_at IS NULL`,
-    );
-    return this.database.transaction(() =>
-      input.messageIds.reduce(
-        (total, messageId) =>
-          total +
-          mark.run(input.now, input.ownerId, input.agentId, input.source, messageId).changes,
-        0,
-      ),
-    )();
   }
 
   private pendingPush(input: Input<"pendingPush">): ProactivePush | undefined {

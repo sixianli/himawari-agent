@@ -8,7 +8,7 @@ import type { PromptEntry } from "@himawari-agent/prompt-catalog";
 import * as catalog from "@himawari-agent/prompt-catalog";
 import * as promptCatalog from "@himawari-agent/prompt-catalog";
 import {
-  REVIEW_PREREVIEW,
+  PERCEPTION_EXTRACT,
   RUN_GAP_UNTRIED,
   renderPrompt,
   TRUSTED_PROMPT_TEXTS,
@@ -19,7 +19,7 @@ import { createProductionModelEgress } from "../src/production-model-egress.js";
 
 const PLACEHOLDER = /\[(?:密码|验证码|证件号|银行卡 尾号\d{4})#[a-z]{8}\]|\[密钥\]/u;
 const CONFIDENCE = "0 到 1000 的整数";
-const FIXED = REVIEW_PREREVIEW.text;
+const FIXED = PERCEPTION_EXTRACT.text;
 const fixedWithData = (ownerMessage: string) =>
   [FIXED, JSON.stringify({ ownerMessage })].join("\n");
 

@@ -1814,42 +1814,7 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     ruleReplayMailsPerOutcome: 300,
     reviewBudgetSeconds: 120,
     reviewSecondsPerItem: 5,
-    reviewSilentSharePermille: 500,
-    reviewPrereview: {
-      enabled: true,
-      dailyLimit: 50,
-      dailyCostMicros: 100_000,
-      perRun: 10,
-      requestTimeoutMs: 30_000,
-      historyDays: 28,
-      historyMinimum: 20,
-      reduction: {
-        enabled: false,
-        hiddenAgreementPermille: 900,
-        confidencePermille: 800,
-        auditPermille: 200,
-        windowDays: 28,
-      },
-    },
     reviewMemoryUnusedDays: 90,
-  });
-  raw["runPolicy"] = {
-    ...policy,
-    proactive: {
-      ...proactive,
-      reviewPrereview: {
-        dailyLimit: 20,
-        reduction: { enabled: true, hiddenAgreementPermille: 950 },
-      },
-    },
-  };
-  expect(
-    parseProductConfiguration(raw, "2026-09-06T00:00:00.000Z").runPolicy?.proactive
-      ?.reviewPrereview,
-  ).toMatchObject({
-    enabled: true,
-    dailyLimit: 20,
-    reduction: { enabled: true, hiddenAgreementPermille: 950, auditPermille: 200 },
   });
   raw["runPolicy"] = {
     ...policy,
@@ -1857,7 +1822,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
       ...proactive,
       reviewBudgetSeconds: 300,
       reviewSecondsPerItem: 10,
-      reviewSilentSharePermille: 200,
       reviewMemoryUnusedDays: 30,
     },
   };
@@ -1866,7 +1830,6 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
   ).toMatchObject({
     reviewBudgetSeconds: 300,
     reviewSecondsPerItem: 10,
-    reviewSilentSharePermille: 200,
     reviewMemoryUnusedDays: 30,
   });
   for (const invalid of [
@@ -1879,14 +1842,8 @@ it("[PG-12] accepts proactive Gmail checks only with a Google client secret and 
     { ...proactive, memoryMinimumSimilarity: 0.45 },
     { ...proactive, reviewBudgetSeconds: 5 },
     { ...proactive, reviewSecondsPerItem: 0 },
-    { ...proactive, reviewSilentSharePermille: 1_001 },
-    { ...proactive, reviewSilentSharePermille: -1 },
-    { ...proactive, reviewPrereview: { dailyLimit: 0 } },
-    { ...proactive, reviewPrereview: { enabled: "yes" } },
-    { ...proactive, reviewPrereview: { unknown: 1 } },
-    { ...proactive, reviewPrereview: { reduction: { auditPermille: 0 } } },
-    { ...proactive, reviewPrereview: { reduction: { hiddenAgreementPermille: 1_000 } } },
-    { ...proactive, reviewPrereview: { reduction: { threshold: 900 } } },
+    { ...proactive, reviewSilentSharePermille: 500 },
+    { ...proactive, reviewPrereview: { enabled: true } },
     { ...proactive, reviewMemoryUnusedDays: 6 },
     { ...proactive, reviewMemoryUnusedDays: 3_651 },
     { ...proactive, ruleReplayDays: 0 },

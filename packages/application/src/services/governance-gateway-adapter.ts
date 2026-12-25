@@ -12,7 +12,6 @@ import type {
   ApprovalRequest,
   AuthorizationStorePort,
   GovernedApprovalRequest,
-  GovernedGrantRecord,
 } from "../ports/authorization.js";
 import type {
   CapabilityManifest,
@@ -37,23 +36,15 @@ import type {
 import type { AuditLedgerPort } from "../ports/observability.js";
 import type { RecentAuthenticationGuardPort } from "../ports/recent-authentication.js";
 import type { ClockPort } from "../ports/system.js";
-import { approvalBodyPreview } from "./approval-display.js";
 import type { ApprovalService } from "./approval-service.js";
 import type { CapabilityLifecycleService } from "./capability-lifecycle-service.js";
-import { grantDetailLines } from "./grant-detail-lines.js";
 import type { GrantService } from "./grant-service.js";
 import { threadCommandFingerprint } from "./thread-command-service.js";
 
 type GovernanceQuery = Extract<
   GatewayV2Query,
   {
-    readonly type:
-      | "approval.list"
-      | "approval.detail"
-      | "capability.list"
-      | "capability.detail"
-      | "grant.list"
-      | "grant.detail";
+    readonly type: "approval.list" | "approval.detail" | "capability.list" | "capability.detail";
   }
 >;
 
@@ -62,7 +53,6 @@ type GovernanceCommand = Extract<
   {
     readonly type:
       | "approval.respond"
-      | "grant.revoke"
       | "capability.review"
       | "capability.install.approve"
       | "capability.update.respond"
@@ -76,13 +66,10 @@ const GOVERNANCE_QUERY_TYPES = new Set<GatewayV2Query["type"]>([
   "approval.detail",
   "capability.list",
   "capability.detail",
-  "grant.list",
-  "grant.detail",
 ]);
 
 const GOVERNANCE_COMMAND_TYPES = new Set<GatewayV2Command["type"]>([
   "approval.respond",
-  "grant.revoke",
   "capability.review",
   "capability.install.approve",
   "capability.update.respond",
@@ -124,20 +111,6 @@ function governedApproval(value: ApprovalRequest): value is GovernedApprovalRequ
   );
 }
 
-function governedGrant(value: unknown): value is GovernedGrantRecord {
-  if (value === null || typeof value !== "object") return false;
-  const candidate = value as Partial<GovernedGrantRecord>;
-  const scope = candidate.scope as Partial<GovernedGrantRecord["scope"]> | undefined;
-  return (
-    typeof candidate.id === "string" &&
-    typeof scope?.capabilityVersion === "string" &&
-    Array.isArray(scope.resourceIdentities) &&
-    typeof scope.disclosure === "string" &&
-    Array.isArray(scope.recipients) &&
-    scope.credentialOrAccessChange === false
-  );
-}
-
 function capabilityManifest(value: unknown): value is CapabilityManifest {
   return (
     value !== null &&
@@ -159,13 +132,6 @@ function parseSnapshot(value: unknown): GatewayV2Snapshot {
 
 function responseId(prefix: string, messageId: string): string {
   return `${prefix}:${messageId}`.slice(0, 128);
-}
-
-function grantLabel(approval: GovernedApprovalRequest | undefined): string | null {
-  const display = approval?.display;
-  if (!display) return null;
-  if (display.displayTitle !== null) return display.displayTitle;
-  return display.bodyPreview === null ? null : approvalBodyPreview(display.bodyPreview, 300);
 }
 
 function distinctSorted(values: readonly string[]): readonly string[] {
@@ -264,26 +230,6 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
       }
       case "capability.detail":
         return this.#capabilitySnapshot(query);
-      case "grant.list": {
-        const grants = (
-          await this.#dependencies.authorization.listGrants(
-            this.#dependencies.ownerId,
-            this.#dependencies.agentId,
-          )
-        ).filter(
-          (grant) =>
-            governedGrant(grant) && (query.payload.includeRevoked || grant.revokedAt === null),
-        );
-        return this.#collection(
-          query,
-          "grants",
-          distinctSorted(grants.map(({ id }) => id)),
-          query.payload.afterCursor,
-          query.payload.limit,
-        );
-      }
-      case "grant.detail":
-        return this.#grantSnapshot(query);
     }
   }
 
@@ -331,7 +277,7 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
 
   #collection(
     query: GovernanceQuery,
-    category: "approvals" | "capabilities" | "grants",
+    category: "approvals" | "capabilities",
     refs: readonly string[],
     afterCursor: string | null,
     limit: number,
@@ -557,96 +503,6 @@ export class GovernanceGatewayV2ReadModel implements GatewayV2ReadModelPort {
       },
     });
   }
-
-  async #grantSnapshot(
-    query: Extract<GovernanceQuery, { readonly type: "grant.detail" }>,
-  ): Promise<GatewayV2Snapshot> {
-    const grant = (
-      await this.#dependencies.authorization.listGrants(
-        this.#dependencies.ownerId,
-        this.#dependencies.agentId,
-      )
-    ).find(({ id }) => id === query.payload.grantId);
-    if (!grant || !governedGrant(grant)) {
-      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "Governed Grant not found");
-    }
-    if (
-      grant.ownerId !== this.#dependencies.ownerId ||
-      grant.agentId !== this.#dependencies.agentId
-    ) {
-      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "Grant is outside scope");
-    }
-    const generatedAt = this.#dependencies.clock.now();
-    const exhausted =
-      grant.uses >= grant.maxUses ||
-      (grant.maxTotalCostMicros > 0 && grant.spentCostMicros >= grant.maxTotalCostMicros);
-    const status =
-      grant.revokedAt !== null
-        ? "revoked"
-        : generatedAt >= grant.expiresAt
-          ? "expired"
-          : exhausted
-            ? "exhausted"
-            : "active";
-    const affectedTaskRefs = distinctSorted(
-      await this.#dependencies.dependencies.listTaskRefsByGrant(grant.id),
-    );
-    const approvalRecord = await this.#dependencies.authorization.getApproval(
-      grant.sourceApprovalRequestId,
-    );
-    const sourceApproval =
-      approvalRecord !== undefined && governedApproval(approvalRecord) ? approvalRecord : undefined;
-    return parseSnapshot({
-      ...this.#envelope(
-        query,
-        "grant.snapshot",
-        maximumClassification("private", grant.scope.maxDataClassification),
-        "medium",
-      ),
-      payload: {
-        grantId: grant.id,
-        revision: grant.revision,
-        kind: grant.kind,
-        status,
-        capabilityRef: grant.scope.capabilityRef,
-        capabilityVersion: grant.scope.capabilityVersion,
-        operations: grant.scope.operations,
-        exactResourceRef: grant.scope.exactResourceRef,
-        resourceIdentities: grant.scope.resourceIdentities,
-        resourcePrefixes: grant.scope.resourcePrefixes,
-        maxDataClassification: grant.scope.maxDataClassification,
-        disclosure: grant.scope.disclosure,
-        sideEffects: grant.scope.sideEffects,
-        recipientRefs: grant.scope.recipients,
-        maxCostMicrosPerUse: grant.scope.maxCostMicrosPerUse,
-        maxFrequency: grant.scope.maxFrequency,
-        validFrom: grant.validFrom,
-        expiresAt: grant.expiresAt,
-        uses: grant.uses,
-        maxUses: grant.maxUses,
-        spentCostMicros: grant.spentCostMicros,
-        maxTotalCostMicros: grant.maxTotalCostMicros,
-        sourceApprovalRequestId: grant.sourceApprovalRequestId,
-        revokedAt: grant.revokedAt,
-        revocationReasonCode: grant.revocationReasonCode,
-        affectedTaskRefs,
-        label: grantLabel(sourceApproval),
-        detail: grantDetailLines({
-          exactResourceRef: grant.scope.exactResourceRef,
-          resourceIdentities: grant.scope.resourceIdentities,
-          resourcePrefixes: grant.scope.resourcePrefixes,
-          recipients: grant.scope.recipients,
-          uses: grant.uses,
-          maxUses: grant.maxUses,
-          spentCostMicros: grant.spentCostMicros,
-          maxTotalCostMicros: grant.maxTotalCostMicros,
-          maxCostMicrosPerUse: grant.scope.maxCostMicrosPerUse,
-          affectedTaskCount: affectedTaskRefs.length,
-        }),
-        generatedAt,
-      },
-    });
-  }
 }
 
 export interface GovernanceGatewayV2ControlPlaneDependencies {
@@ -815,8 +671,6 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
     switch (command.type) {
       case "approval.respond":
         return this.#respondApproval(authentication, command);
-      case "grant.revoke":
-        return this.#revokeGrant(command, recovering);
       case "capability.review":
         return this.#reviewCapability(authentication, command, recovering);
       case "capability.install.approve":
@@ -929,36 +783,6 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
     }
     await this.#dependencies.onApprovalResolved?.(resolved).catch(() => undefined);
     return `approval:${resolved.id}:revision-${resolved.revision}`;
-  }
-
-  async #revokeGrant(
-    command: Extract<GovernanceCommand, { readonly type: "grant.revoke" }>,
-    recovering: boolean,
-  ): Promise<string> {
-    const current = (
-      await this.#dependencies.authorization.listGrants(
-        this.#dependencies.ownerId,
-        this.#dependencies.agentId,
-      )
-    ).find(({ id }) => id === command.payload.grantId);
-    if (!current || !governedGrant(current)) {
-      throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "Governed Grant not found");
-    }
-    this.#assertAuthorizationScope(current.ownerId, current.agentId, "Grant");
-    if (
-      recovering &&
-      current.revision === command.payload.expectedRevision + 1 &&
-      current.revokedAt !== null &&
-      current.revocationReasonCode === command.payload.reasonCode
-    ) {
-      return `grant:${current.id}:revision-${current.revision}`;
-    }
-    const revoked = await this.#dependencies.grantService.revoke(
-      current.id,
-      command.payload.reasonCode,
-      command.payload.expectedRevision,
-    );
-    return `grant:${revoked.id}:revision-${revoked.revision}`;
   }
 
   async #reviewCapability(
@@ -1169,8 +993,6 @@ export class GovernanceGatewayV2ControlPlane implements GatewayV2ControlPlanePor
     switch (command.type) {
       case "approval.respond":
         return command.payload.approvalRequestId;
-      case "grant.revoke":
-        return command.payload.grantId;
       default:
         return command.payload.capabilityRef;
     }

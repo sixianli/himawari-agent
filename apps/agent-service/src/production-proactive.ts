@@ -6,15 +6,10 @@ import type {
 import {
   ApplicationPortError,
   type ClockPort,
-  type DailyReview,
-  type DailyReviewMemoryText,
-  type DataClassification,
-  type DecisionLedgerPort,
   GMAIL_SOURCE,
   type IdGeneratorPort,
   LEGACY_ACCOUNT_KEY,
   limitedSourceReader,
-  listDailyReviewSubjects,
   type MailInboxPort,
   type MemoryCheckupService,
   OwnerRuleReplay,
@@ -23,7 +18,6 @@ import {
   PORT_ERROR_CODES,
   PROACTIVE_SOURCE_LIMIT_ON_REACH,
   PROACTIVE_SOURCES,
-  type PrereviewRunResult,
   type ProactiveConfiguration,
   type ProactiveConnection,
   type ProactiveDecision,
@@ -36,7 +30,6 @@ import {
   type ProactiveOverview,
   type ProactiveProgramEntry,
   type ProactiveProgramEntryOutcome,
-  type ProactiveRating,
   type ProactiveScope,
   type ProactiveSealPort,
   type ProactiveSource,
@@ -44,14 +37,10 @@ import {
   type ProactiveSourceRegistry,
   type ProactiveSourceRunner,
   type ProactiveStorePort,
-  parseReviewKey,
   proactiveSourceLimitsValid,
-  ReviewPrereviewService,
-  type ReviewPrereviewStorePort,
   type RuleRecord,
   type RuleReviewReport,
   type RuleReviewService,
-  readDailyReview,
   readProactiveOverview,
   readProactiveSourceSettings,
   recordProactiveProgramEntry,
@@ -76,10 +65,7 @@ export const PRODUCTION_PROACTIVE_OPERATIONS = Object.freeze([
   "proactive.settings.set",
   "proactive.pause",
   "proactive.insight.respond",
-  "proactive.decision.rate",
-  "proactive.audit.respond",
   "proactive.review.read",
-  "proactive.review.rate",
   "proactive.review.checkup",
   "proactive.source.manage",
   "proactive.account.disconnect",
@@ -91,7 +77,6 @@ export const PRODUCTION_PROACTIVE_OPERATIONS = Object.freeze([
 
 export const PROACTIVE_GOOGLE_CALLBACK_PATH = "/api/proactive/v1/google/callback";
 export const PROACTIVE_MAX_OUTPUT_TOKENS = 4096;
-export const PREREVIEW_MAX_OUTPUT_TOKENS = 1024;
 export const RULE_REVIEW_MAX_OUTPUT_TOKENS = 2048;
 
 const STATE_TTL_MS = 10 * 60_000;
@@ -192,20 +177,9 @@ export interface ProductionProactiveOptions {
   readonly onLimit?: (hit: ProactiveSourceLimitHit) => void;
   readonly readAccount: (accessToken: string) => Promise<string>;
   readonly model: ProactiveModelInvoker;
-  readonly ledger: Pick<DecisionLedgerPort, "listReviewPool" | "rateMany">;
-  readonly readMemoryText: (ref: string) => Promise<string | undefined>;
-  readonly readMemory?: (memoryId: string) => Promise<DailyReviewMemoryText | undefined>;
-  readonly readMemoryClassification?: (ref: string) => Promise<DataClassification | undefined>;
-  readonly prereview?: {
-    readonly store: ReviewPrereviewStorePort;
-    readonly model: ProactiveModelInvoker;
-    readonly digest: (text: string) => string;
-    readonly estimateCostMicros: (prompt: string) => number;
-  };
-  readonly onPrereview?: (result: PrereviewRunResult) => void;
   readonly ruleReview?: Pick<RuleReviewService, "run">;
   readonly onRuleReview?: (reports: readonly RuleReviewReport[]) => void;
-  readonly checkup?: Pick<MemoryCheckupService, "week" | "act" | "undo">;
+  readonly checkup?: Pick<MemoryCheckupService, "list" | "act" | "undo">;
   readonly estimateCostMicros: (prompt: string) => number;
   readonly clock: ClockPort;
   readonly ids: IdGeneratorPort;
@@ -240,7 +214,6 @@ export class ProductionProactive {
   readonly #runners: readonly ProactiveSourceRunner[];
   readonly #mail: ProactiveMailCheckService;
   #inbox: MailInboxPort | undefined;
-  readonly #prereview: ReviewPrereviewService | undefined;
   readonly #states = new Map<string, PendingAuthorization>();
   #writes: Promise<void> = Promise.resolve();
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -286,20 +259,6 @@ export class ProductionProactive {
         if (runner === undefined) throw new Error(`PROACTIVE_SOURCE_READER_MISSING ${name}`);
         return runner;
       });
-    const prereview = options.prereview;
-    this.#prereview = prereview
-      ? new ReviewPrereviewService({
-          scope: options.scope,
-          store: prereview.store,
-          model: prereview.model,
-          settings: options.configuration.reviewPrereview,
-          timeZone: options.timeZone,
-          clock: options.clock,
-          digest: prereview.digest,
-          estimateCostMicros: prereview.estimateCostMicros,
-          subjects: async () => listDailyReviewSubjects(await this.#reviewSources()),
-        })
-      : undefined;
   }
 
   attachInbox(inbox: MailInboxPort): void {
@@ -338,22 +297,6 @@ export class ProductionProactive {
     return this.#mail.sendMail(mail, signal, account);
   }
 
-  async #reviewSources() {
-    const options = this.#options;
-    return {
-      scope: options.scope,
-      ledger: options.ledger,
-      overview: await this.overview(),
-      readMemoryText: options.readMemoryText,
-      ...(options.readMemory ? { readMemory: options.readMemory } : {}),
-      ...(options.readMemoryClassification
-        ? { readMemoryClassification: options.readMemoryClassification }
-        : {}),
-      timeZone: options.timeZone,
-      now: options.clock.now(),
-    };
-  }
-
   start(): void {
     if (this.#timer) return;
     this.#timer = setInterval(() => void this.tick(), this.#options.configuration.intervalMs);
@@ -370,9 +313,6 @@ export class ProductionProactive {
   tick(): Promise<void> {
     this.#running ??= this.#reviewRulesThenRunSources()
       .catch(this.#options.onFailure)
-      .then(async () => {
-        await this.prereview();
-      })
       .finally(() => {
         this.#running = undefined;
       });
@@ -433,18 +373,6 @@ export class ProductionProactive {
     } catch (error) {
       this.#options.onFailure(error);
       return [];
-    }
-  }
-
-  async prereview(): Promise<PrereviewRunResult | undefined> {
-    if (!this.#prereview) return undefined;
-    try {
-      const result = await this.#prereview.run();
-      this.#options.onPrereview?.(result);
-      return result;
-    } catch (error) {
-      this.#options.onFailure(error);
-      return undefined;
     }
   }
 
@@ -683,60 +611,17 @@ export class ProductionProactive {
     });
   }
 
-  async review(options: { readonly strict?: boolean } = {}): Promise<DailyReview> {
-    const week = this.#options.checkup?.week();
-    const checkup = !week
-      ? []
-      : options.strict
-        ? await week
-        : await week.catch((error: unknown) => {
-            this.#options.onFailure(error);
-            return [];
-          });
-    const prereview = this.#prereview;
-    return readDailyReview({
-      ...(await this.#reviewSources()),
-      ...(prereview
-        ? {
-            hideByModel: (candidates) =>
-              options.strict
-                ? prereview.hiddenByModel(candidates)
-                : prereview.hiddenByModel(candidates).catch((error: unknown) => {
-                    this.#options.onFailure(error);
-                    return new Set<string>();
-                  }),
-          }
-        : {}),
-      budgetSeconds: this.#options.configuration.reviewBudgetSeconds,
-      secondsPerItem: this.#options.configuration.reviewSecondsPerItem,
-      silentShare: this.#options.configuration.reviewSilentSharePermille,
-      checkup,
-    });
-  }
-
   async query(query: GatewayV2Query): Promise<GatewayV2Snapshot> {
     if (query.type === "proactive.review.read") {
-      const review = await this.review();
-      const item = (entry: DailyReview["items"][number]) => ({
-        ...entry,
-        text: clean(entry.text, 200),
-        checkup: entry.checkup
-          ? { ...entry.checkup, relatedText: clean(entry.checkup.relatedText, 200) }
-          : null,
-      });
+      const checkup = this.#options.checkup;
+      if (!checkup) throw new Error("PROACTIVE_OPERATION_NOT_INSTALLED");
       return {
         ...query,
         kind: "snapshot",
         type: "proactive.review.snapshot",
         actor: { actorType: "system", actorId: "agent-service" },
         payload: {
-          day: review.day,
-          capacity: review.capacity,
-          sampled: review.sampled,
-          notSampled: review.notSampled,
-          hiddenByModel: review.hiddenByModel,
-          items: review.items.map(item),
-          folded: { total: review.folded.total, items: review.folded.items.map(item) },
+          items: await checkup.list(),
           memoryUnusedDays: this.#options.configuration.reviewMemoryUnusedDays,
           generatedAt: this.#options.clock.now(),
         },
@@ -829,30 +714,15 @@ export class ProductionProactive {
           priority: insight.priority,
           status: insight.status,
           pushed: insight.pushed,
-          rating: insight.rating,
           updatedAt: insight.updatedAt,
         })),
-        audit: {
-          active: overview.audit.active,
-          since: overview.audit.since,
-          items: overview.audit.items.map((item) => ({
-            messageId: item.messageId,
-            from: clean(item.from, 320),
-            subject: clean(item.subject, 500),
-            link: clean(item.link, 512),
-            rating: item.rating,
-          })),
-          pending: overview.audit.pending,
-        },
         decisions: overview.decisions.map((decision) => ({
           id: decision.id,
           checkedAt: decision.checkedAt,
           verdict: decision.verdict,
           reasonCode: decision.reasonCode,
           counts: { ...decision.counts },
-          rating: decision.rating,
         })),
-        metrics: { ...overview.metrics },
         generatedAt: this.#options.clock.now(),
       },
     };
@@ -892,130 +762,27 @@ export class ProductionProactive {
         return { resultRef: "proactive-settings", replayed: false };
       }
       case "proactive.insight.respond": {
-        const { insightId, action, rating } = command.payload;
-        if (action === "rate" && rating === null)
-          throw new ApplicationPortError(
-            PORT_ERROR_CODES.INVALID_OPERATION,
-            "PROACTIVE_RATING_REQUIRED",
-          );
+        const { insightId, action } = command.payload;
         const updated = await store.updateInsight({
           ...scope,
           insightId,
-          ...(action === "rate"
-            ? { rating }
-            : { status: action === "done" ? "done" : action === "mute" ? "muted" : "open" }),
+          status: action === "done" ? "done" : action === "mute" ? "muted" : "open",
           now,
         });
         if (!updated) throw missing();
         return { resultRef: insightId, replayed: false };
       }
-      case "proactive.decision.rate": {
-        const rated = await store.rateDecision({
-          ...scope,
-          decisionId: command.payload.decisionId,
-          rating: command.payload.rating,
-          now,
-        });
-        if (!rated) throw missing();
-        return { resultRef: command.payload.decisionId, replayed: false };
-      }
-      case "proactive.audit.respond": {
-        const { action, messageIds, rating } = command.payload;
-        if (action === "review") {
-          const reviewed = await store.markReviewed({
-            ...scope,
-            source: GMAIL_SOURCE.name,
-            messageIds,
-            now,
-          });
-          return { resultRef: `proactive-reviewed:${reviewed}`, replayed: false };
-        }
-        let rated = 0;
-        for (const messageId of messageIds)
-          if (
-            await store.rateProcessed({
-              ...scope,
-              source: GMAIL_SOURCE.name,
-              messageId,
-              rating,
-              now,
-            })
-          )
-            rated += 1;
-        if (rated === 0) throw missing();
-        return { resultRef: `proactive-rated:${rated}`, replayed: false };
-      }
-      case "proactive.review.rate": {
-        const ledgerRatings: { decisionId: string; rating: ProactiveRating | null }[] = [];
-        const mailRatings: { messageId: string; rating: ProactiveRating | null }[] = [];
-        for (const { key, rating } of command.payload.ratings) {
-          const parsed = parseReviewKey(key);
-          if (
-            !parsed ||
-            parsed.source === "checkup" ||
-            (parsed.source === "mail" && rating === "unneeded")
-          )
-            throw new ApplicationPortError(
-              PORT_ERROR_CODES.INVALID_OPERATION,
-              "PROACTIVE_REVIEW_KEY_INVALID",
-            );
-          if (parsed.source === "ledger") ledgerRatings.push({ decisionId: parsed.id, rating });
-          else mailRatings.push({ messageId: parsed.id, rating });
-        }
-        if (ledgerRatings.length > 0)
-          await this.#options.ledger
-            .rateMany({ ...scope, ratings: ledgerRatings, now })
-            .catch((error: unknown) => {
-              if (error instanceof ApplicationPortError) throw missing();
-              throw error;
-            });
-        for (const { messageId, rating } of mailRatings) {
-          const found = await store.rateProcessed({
-            ...scope,
-            source: GMAIL_SOURCE.name,
-            messageId,
-            rating: rating === "useful" ? null : rating,
-            now,
-          });
-          if (!found) throw missing();
-          if (rating !== null)
-            await store.markReviewed({
-              ...scope,
-              source: GMAIL_SOURCE.name,
-              messageIds: [messageId],
-              now,
-            });
-        }
-        return {
-          resultRef: `proactive-review-rated:${ledgerRatings.length + mailRatings.length}`,
-          replayed: false,
-        };
-      }
       case "proactive.review.checkup": {
         const checkup = this.#options.checkup;
         if (!checkup) throw new Error("PROACTIVE_OPERATION_NOT_INSTALLED");
         const { key, action, keep } = command.payload;
-        const parsed = parseReviewKey(key);
-        if (parsed?.source !== "checkup")
-          throw new ApplicationPortError(
-            PORT_ERROR_CODES.INVALID_OPERATION,
-            "PROACTIVE_REVIEW_KEY_INVALID",
-          );
-        if (action === "undo") {
-          await checkup.undo(parsed.id);
-          return { resultRef: key, replayed: false };
-        }
-        const shown = (await this.review({ strict: true })).items.some((item) => item.key === key);
-        if (!shown)
-          throw new ApplicationPortError(
-            PORT_ERROR_CODES.INVALID_OPERATION,
-            "PROACTIVE_REVIEW_BUDGET_USED",
-          );
-        await checkup.act({
-          id: parsed.id,
-          action,
-          keep: keep as Parameters<MemoryCheckupService["act"]>[0]["keep"],
-        });
+        if (action === "undo") await checkup.undo(key);
+        else
+          await checkup.act({
+            id: key,
+            action,
+            keep: keep as Parameters<MemoryCheckupService["act"]>[0]["keep"],
+          });
         return { resultRef: key, replayed: false };
       }
       case "proactive.source.settings.set": {

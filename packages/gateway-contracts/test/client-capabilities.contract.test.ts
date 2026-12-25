@@ -75,9 +75,6 @@ describe("[第11批] 客户端能力表", () => {
   it("Himawari 自己这边、能撤回的主动、偏好和设备改名不要面容，仍写审计", () => {
     for (const type of [
       "proactive.insight.respond",
-      "proactive.decision.rate",
-      "proactive.audit.respond",
-      "proactive.review.rate",
       "proactive.review.checkup",
       "proactive.settings.set",
       "proactive.source.settings.set",

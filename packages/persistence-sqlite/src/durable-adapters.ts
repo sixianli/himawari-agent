@@ -63,7 +63,6 @@ import type {
   RealEvalStorePort,
   ReliableEventPort,
   ReliableEventSinkPort,
-  ReviewPrereviewStorePort,
   RuleReviewOwnerStorePort,
   RuleReviewStorePort,
   RunCheckpointStore,
@@ -1027,18 +1026,6 @@ export class SqliteDurableAdapters {
     });
   }
 
-  reviewPrereview(): ReviewPrereviewStorePort {
-    return Object.freeze<ReviewPrereviewStorePort>({
-      listDone: (input) => this.context.read("reviewPrereview.listDone", input),
-      listRecentFailures: (input) => this.context.read("reviewPrereview.listRecentFailures", input),
-      countSince: (input) => this.context.read("reviewPrereview.countSince", input),
-      ownerHistory: (input) => this.context.read("reviewPrereview.ownerHistory", input),
-      listPairs: (input) => this.context.read("reviewPrereview.listPairs", input),
-      record: (input) => this.context.write("reviewPrereview.record", input),
-      recordFailure: (input) => this.context.write("reviewPrereview.recordFailure", input),
-    });
-  }
-
   externalMemoryProposals(): ExternalMemoryProposalStorePort {
     return Object.freeze<ExternalMemoryProposalStorePort>({
       submit: (input) => this.context.write("externalMemoryProposal.submit", input),
@@ -1448,11 +1435,7 @@ export class SqliteDurableAdapters {
       listInsights: (input) => this.context.read("proactive.listInsights", input),
       listDecisions: (input) => this.context.read("proactive.listDecisions", input),
       listProcessed: (input) => this.context.read("proactive.listProcessed", input),
-      reviewedCount: (input) => this.context.read("proactive.reviewedCount", input),
       updateInsight: (input) => this.context.write("proactive.updateInsight", input),
-      rateDecision: (input) => this.context.write("proactive.rateDecision", input),
-      rateProcessed: (input) => this.context.write("proactive.rateProcessed", input),
-      markReviewed: (input) => this.context.write("proactive.markReviewed", input),
       pendingPush: (input) => this.context.read("proactive.pendingPush", input),
       listReadyPushes: (input) => this.context.read("proactive.listReadyPushes", input),
       markPushEnqueued: (input) => this.context.write("proactive.markPushEnqueued", input),
@@ -1590,7 +1573,6 @@ export class SqliteDurableAdapters {
       list: (input) => this.context.read("decisionLedger.list", input),
       read: (input) => this.context.read("decisionLedger.read", input),
       rate: (input) => this.context.write("decisionLedger.rate", input),
-      listReviewPool: (input) => this.context.read("decisionLedger.listReviewPool", input),
       rateMany: (input) => this.context.write("decisionLedger.rateMany", input),
       lastRuleUses: (input) => this.context.read("decisionLedger.lastRuleUses", input),
       readCalibrationRows: (input) =>

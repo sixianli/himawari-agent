@@ -7,7 +7,6 @@ import type {
   CapabilityManifest,
   ModelInvocationAdmissionResolver,
   PayloadProtectorPort,
-  ProductMemoryRecord,
 } from "@himawari-agent/application";
 import {
   APPROVAL_WAIT_DEFAULT_MS,
@@ -27,6 +26,7 @@ import {
   MailAllowance,
   MemoryCheckupService,
   MODEL_REQUEST_TEXT_RETENTION_DAYS,
+  memoryCheckupCapacity,
   modelUsagePurpose,
   modelVisibleClassifications,
   OwnerProfileService,
@@ -41,8 +41,6 @@ import {
   RunLogRetentionService,
   type RuntimeRequest,
   type RuntimeToolInvocation,
-  reviewCapacity,
-  reviewMemoryVisible,
   ThreadCommandService,
   unreadablePushRule,
   VaultService,
@@ -287,7 +285,6 @@ import { ProductionPerceptionInbox } from "./production-perception-inbox.js";
 import { ProductionPerceptionTools } from "./production-perception-tools.js";
 import {
   createProactivePushSource,
-  PREREVIEW_MAX_OUTPUT_TOKENS,
   PROACTIVE_MAX_OUTPUT_TOKENS,
   ProductionProactive,
   proactiveCostEstimator,
@@ -3363,6 +3360,7 @@ export async function startTenantRuntime(
               store: repository.memoryCheckup(),
               state: proactiveMemoryState,
               memory: durableMemory,
+              readText: (record) => readReviewText(record.contentRef),
               generationFor: async (memoryId) => {
                 return (
                   (await checkupJobs.listByMemory(memoryId)).at(-1)?.generationId ??
@@ -3378,7 +3376,7 @@ export async function startTenantRuntime(
               unusedDays: proactiveConfiguration.reviewMemoryUnusedDays,
               lowConfidenceThreshold: (category) => thresholdFor(MEMORY_AUTO_COMMIT_GATE, category),
               capacity: () =>
-                reviewCapacity(
+                memoryCheckupCapacity(
                   proactiveConfiguration.reviewBudgetSeconds,
                   proactiveConfiguration.reviewSecondsPerItem,
                 ),
@@ -3406,24 +3404,6 @@ export async function startTenantRuntime(
           reader: createGmailReader({ oauth }),
           sender: createGmailSender({ oauth }),
           readAccount: (accessToken) => readGmailAccount({ accessToken }),
-          ledger: repository.decisionLedger(),
-          readMemoryText: readReviewText,
-          readMemory: async (memoryId) => {
-            const record = await proactiveMemoryState.read(memoryId as ProductMemoryRecord["id"]);
-            if (
-              !record ||
-              record.ownerId !== configuration.ownerId ||
-              record.agentId !== configuration.agentId ||
-              record.status === "deleted_verified" ||
-              record.status === "deletion_pending"
-            )
-              return undefined;
-            if (!reviewMemoryVisible(record.dataClassification)) return { text: "", hidden: true };
-            const text = await readReviewText(record.contentRef);
-            return text === undefined
-              ? undefined
-              : { text, hidden: false, dataClassification: record.dataClassification };
-          },
           model: modelComposition.composition.proactiveModel(proactiveConfiguration.modelRef, {
             maxOutputTokens: PROACTIVE_MAX_OUTPUT_TOKENS,
             requestTimeoutMs: proactiveConfiguration.perCheckMs,
@@ -3432,23 +3412,6 @@ export async function startTenantRuntime(
             proactiveDescriptor.cost,
             PROACTIVE_MAX_OUTPUT_TOKENS,
           ),
-          readMemoryClassification: async (ref) => {
-            const payload = await reviewPayloads.get(ref).catch(() => undefined);
-            return payload ? storedClassification(payload.dataClassification) : undefined;
-          },
-          prereview: {
-            store: repository.reviewPrereview(),
-            model: modelComposition.composition.proactiveModel(proactiveConfiguration.modelRef, {
-              maxOutputTokens: PREREVIEW_MAX_OUTPUT_TOKENS,
-              requestTimeoutMs: proactiveConfiguration.reviewPrereview.requestTimeoutMs,
-              purpose: "review-prereview",
-            }),
-            digest: (text) => createHash("sha256").update(text, "utf8").digest("hex"),
-            estimateCostMicros: proactiveCostEstimator(
-              proactiveDescriptor.cost,
-              PREREVIEW_MAX_OUTPUT_TOKENS,
-            ),
-          },
           ruleReview: ((service, reviews) => ({
             run: async () => {
               await expandMemoryReviews(reviews, proactiveScope, () => clock.now());
@@ -3482,23 +3445,6 @@ export async function startTenantRuntime(
               suspended: reports.filter(({ outcome }) => outcome === "suspended").length,
               cleared: reports.filter(({ outcome }) => outcome === "cleared").length,
             }),
-          onPrereview: (result) => {
-            if (
-              result.attempted > 0 ||
-              result.failures.length > 0 ||
-              result.skippedClassification > 0
-            )
-              writeServiceDiagnostic(errorOutput, {
-                component: "agent-service",
-                event: "proactive.prereviewed",
-                skippedClassification: result.skippedClassification,
-                attempted: result.attempted,
-                recorded: result.recorded,
-                failed: result.failures.length,
-                stoppedBy: result.stoppedBy,
-                ...(result.failures[0] ? { code: result.failures[0].slice(0, 120) } : {}),
-              });
-          },
           clock,
           ids,
           onDecision: (decision) =>

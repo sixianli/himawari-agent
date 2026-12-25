@@ -2037,8 +2037,8 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
   ),
   entry(
     "decision_prereviews",
-    "ReviewPrereviewStorePort",
-    "append-only model prereviews of daily-review decisions: the model's rating and confidence, or a failure code, with the prompt id, model, a digest of the text it saw, cost and time; never the owner's rating and never the text itself",
+    "none",
+    "the model prereview of the removed daily rating; nothing reads or writes it; Andy approved dropping it and a later migration does it",
     "metadata_only",
     "cascade with the ledger row or processed mail row, Owner or Agent deletion; never changed or deleted on its own",
   ),

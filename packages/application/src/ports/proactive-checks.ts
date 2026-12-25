@@ -350,37 +350,13 @@ export interface ProactiveStorePort {
       readonly limit: number;
     },
   ): Promise<readonly ProactiveProcessedMessage[]>;
-  reviewedCount(input: ProactiveScope): Promise<number>;
   updateInsight(
     input: ProactiveScope & {
       readonly insightId: string;
       readonly status?: ProactiveInsightStatus;
-      readonly rating?: ProactiveRating | null;
       readonly now: string;
     },
   ): Promise<boolean>;
-  rateDecision(
-    input: ProactiveScope & {
-      readonly decisionId: string;
-      readonly rating: ProactiveRating | null;
-      readonly now: string;
-    },
-  ): Promise<boolean>;
-  rateProcessed(
-    input: ProactiveScope & {
-      readonly source: ProactiveSource;
-      readonly messageId: string;
-      readonly rating: ProactiveRating | null;
-      readonly now: string;
-    },
-  ): Promise<boolean>;
-  markReviewed(
-    input: ProactiveScope & {
-      readonly source: ProactiveSource;
-      readonly messageIds: readonly string[];
-      readonly now: string;
-    },
-  ): Promise<number>;
   pendingPush(
     input: ProactiveScope & { readonly readyAt: string },
   ): Promise<ProactivePush | undefined>;

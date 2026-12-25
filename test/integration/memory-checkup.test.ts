@@ -4,7 +4,6 @@ import path from "node:path";
 import {
   ApplicationPortError,
   createProactiveSeal,
-  DEFAULT_REVIEW_PREREVIEW,
   DurableMemoryService,
   fixedTimeZone,
   type MemoryCheckupPair,
@@ -21,7 +20,11 @@ import {
   createThreadId,
   type MemoryId,
 } from "@himawari-agent/domain";
-import { type GatewayV2Command, gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
+import {
+  type GatewayV2Command,
+  type GatewayV2Query,
+  gatewayV2MessageSchema,
+} from "@himawari-agent/gateway-contracts";
 import { type Embedder, HybridMemoryProvider, indexTerms } from "@himawari-agent/memory-engine";
 import { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import { openMigratedDatabase } from "@himawari-agent/persistence-sqlite/test-support";
@@ -158,9 +161,7 @@ const proactiveConfiguration = (budgetSeconds: number): ProactiveConfiguration =
   dailyCostMicros: 1_000_000,
   reviewBudgetSeconds: budgetSeconds,
   reviewSecondsPerItem: 5,
-  reviewSilentSharePermille: 500,
   reviewMemoryUnusedDays: 90,
-  reviewPrereview: DEFAULT_REVIEW_PREREVIEW,
   ruleReplayDays: 30,
   ruleReplayMailsPerOutcome: 300,
 });
@@ -186,6 +187,19 @@ function command(payload: unknown): GatewayV2Command {
     idempotencyKey: `idempotency-${Math.random()}`,
     payload,
   }) as GatewayV2Command;
+}
+
+const TEXT_OF = (id: string) => SEEDS.find((seed) => seed.id === id)?.text;
+
+async function readReview(proactive: ProductionProactive) {
+  const snapshot = await proactive.query({
+    ...command({ key: "unused", action: "undo", keep: null }),
+    kind: "query",
+    type: "proactive.review.read",
+    payload: {},
+  } as unknown as GatewayV2Query);
+  if (snapshot.type !== "proactive.review.snapshot") throw new Error("unexpected snapshot");
+  return snapshot.payload;
 }
 
 describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s", (execution) => {
@@ -344,6 +358,7 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
                 },
               }
             : memory,
+      readText: async (record) => content.values.get(record.contentRef),
       generationFor: async () => GENERATION_ID,
       sourceMessageIds: async (records) =>
         new Map(
@@ -376,19 +391,9 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
       reader: {} as never,
       readAccount: async () => "owner@example.com",
       model: {} as never,
-      ledger: repository.decisionLedger(),
-      readMemoryText: async () => undefined,
-      readMemory: async (memoryId) => {
-        const record = await state.read(memoryId as MemoryId);
-        if (!record) return undefined;
-        return {
-          text: content.values.get(record.contentRef) ?? "",
-          hidden: false,
-        };
-      },
       checkup: options.failWeek
         ? {
-            week: async () => {
+            list: async () => {
               throw new Error("week failed");
             },
             act: checkup.act.bind(checkup),
@@ -535,48 +540,28 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
     expect(next).toContain("stale");
   });
 
-  it("lets one day handle only as many checkup items as the daily rating budget, undo gives none back", async () => {
-    const { clock, checkup, proactive, failures } = await fixture({
-      weekly: 4,
-      budget: 15,
-    });
+  it("shows this week's list with the memory texts, and a handled item keeps its action until undone", async () => {
+    const { proactive, checkup, failures } = await fixture();
     const week = await checkup.week();
-    expect(week).toHaveLength(4);
-    const review = await proactive.review();
-    expect(review.capacity).toBe(3);
-    const shown = review.items.filter(({ source }) => source === "checkup");
-    expect(shown).toHaveLength(3);
-    const hidden = week.find(({ id }) => !shown.some(({ key }) => key === `checkup:${id}`));
-    if (!hidden) throw new Error("expected one item over today's budget");
-    const act = (key: string, action: string, keep: string | null = null) =>
-      proactive.execute(command({ key, action, keep }));
-    await expect(act(`checkup:${hidden.id}`, "confirm")).rejects.toThrow(
-      "PROACTIVE_REVIEW_BUDGET_USED",
-    );
-    for (const item of shown) await act(item.key, "confirm");
-    await act(shown[0]?.key ?? "", "undo");
-    await expect(act(`checkup:${hidden.id}`, "confirm")).rejects.toThrow(
-      "PROACTIVE_REVIEW_BUDGET_USED",
-    );
-    await expect(
-      proactive.execute(
-        gatewayV2MessageSchema.parse({
-          ...command({ key: "x", action: "confirm", keep: null }),
-          type: "proactive.review.rate",
-          payload: { ratings: [{ key: shown[1]?.key, rating: "useful" }] },
-        }) as GatewayV2Command,
-      ),
-    ).rejects.toThrow("PROACTIVE_REVIEW_KEY_INVALID");
-    clock.set("2026-11-12T03:00:00.000Z");
-    const tomorrow = (await proactive.review()).items.map(({ key }) => key);
-    expect(tomorrow).toContain(`checkup:${hidden.id}`);
-    expect(tomorrow).toContain(shown[0]?.key);
-    expect(tomorrow).toContain(shown[1]?.key);
-    const next = await proactive.review();
-    expect(next.sampled).toBe(2);
-    expect(next.items.find(({ key }) => key === shown[1]?.key)?.checkup?.action).toBe("confirm");
-    await act(shown[1]?.key ?? "", "undo");
-    await act(`checkup:${hidden.id}`, "confirm");
+    const review = await readReview(proactive);
+    expect(review.memoryUnusedDays).toBe(90);
+    expect(review.items.map(({ key }) => key)).toEqual(week.map(({ id }) => id));
+    const conflict = review.items.find(({ reason }) => reason === "conflict");
+    expect(conflict).toMatchObject({
+      memoryId: "milk-new",
+      text: TEXT_OF("milk-new"),
+      textHidden: false,
+      relatedMemoryId: "milk-old",
+      relatedText: TEXT_OF("milk-old"),
+      action: null,
+    });
+    const key = review.items.find(({ memoryId }) => memoryId === "stale")?.key ?? "";
+    await proactive.execute(command({ key, action: "confirm", keep: null }));
+    const handled = (await readReview(proactive)).items.find((item) => item.key === key);
+    expect(handled?.action).toBe("confirm");
+    await proactive.execute(command({ key, action: "undo", keep: null }));
+    const undone = (await readReview(proactive)).items.find((item) => item.key === key);
+    expect(undone?.action).toBeNull();
     expect(failures).toEqual([]);
   });
 
@@ -627,20 +612,9 @@ describe.each(["worker", "direct"] as const)("[P4-6] memory checkup through %s",
     });
   });
 
-  it("[negative] reports a failed weekly list on the action instead of a used-up budget", async () => {
-    const { proactive, failures } = await fixture({ failWeek: true });
-    const review = await proactive.review();
-    expect(review.items.filter(({ source }) => source === "checkup")).toEqual([]);
-    expect(failures).toHaveLength(1);
-    await expect(
-      proactive.execute(
-        command({
-          key: "checkup:memory-checkup-0001",
-          action: "confirm",
-          keep: null,
-        }),
-      ),
-    ).rejects.toThrow("week failed");
+  it("[negative] says the weekly list failed instead of showing an empty one", async () => {
+    const { proactive } = await fixture({ failWeek: true });
+    await expect(readReview(proactive)).rejects.toThrow("week failed");
   });
 
   it("finishes undoing a merge on the second try after the first try stopped half way", async () => {

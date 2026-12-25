@@ -8,7 +8,7 @@ import { PROACTIVE_SOURCE_NAME_PATTERN } from "@himawari-agent/application/proac
 import { storedValuesAtMost } from "@himawari-agent/domain";
 import type { JsonSchema } from "./schema.js";
 
-export const FORMAT_VERSION = "himawari.data-export.v7" as const;
+export const FORMAT_VERSION = "himawari.data-export.v8" as const;
 
 const CLASSIFICATIONS = storedValuesAtMost("restricted");
 const MODEL_VISIBLE_CLASSIFICATIONS = storedValuesAtMost("private");
@@ -539,35 +539,6 @@ export const EVIDENCE_SCHEMA: JsonSchema = objectOf(
         reviewedAt: nullable(timestamp),
         ownerRating: nullable(enumOf(RATINGS)),
         receivedAt: nullable(timestamp),
-      }),
-    },
-    prereviews: {
-      type: "array",
-      items: objectOf({
-        id: text(1, 128),
-        decisionId: nullable(text(1, 128)),
-        mailSource: nullable(proactiveSourceName),
-        messageId: nullable(text(1, 256)),
-        group: enumOf([
-          "proactive_pushed",
-          "proactive_silent",
-          "memory_skipped",
-          "memory_kept",
-          "consolidation",
-        ]),
-        category: nullable(text(1, 64)),
-        status: enumOf(["done", "failed"]),
-        rating: nullable(enumOf(["useful", "unneeded", "missed", "unsure"])),
-        confidencePermille: nullable(permille),
-        historyConflict: nullable(bool),
-        failureCode: nullable(text(1, 128)),
-        modelRef: text(1, 256),
-        promptId: text(1, 128),
-        textDigest: { type: "string", pattern: "^[0-9a-f]{64}$" },
-        dataClassification: enumOf(MODEL_VISIBLE_CLASSIFICATIONS),
-        costMicros: integer(0),
-        durationMs: integer(0, 86_400_000),
-        createdAt: timestamp,
       }),
     },
   },

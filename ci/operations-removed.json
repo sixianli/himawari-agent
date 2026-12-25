@@ -52,6 +52,13 @@
     "thread.timeline": "P1-4 删出约定，见 docs/adr/0192",
     "trace.detail": "P1-4 删出约定，见 docs/adr/0192",
     "trace.snapshot": "P1-4 删出约定，见 docs/adr/0192",
-    "trace.timeline": "P1-4 删出约定，见 docs/adr/0192"
+    "trace.timeline": "P1-4 删出约定，见 docs/adr/0192",
+    "grant.detail": "第一大类 A2：生产网关从没装过它，对话设置里的“收回一项授权”一用就报错；收回授权走 approval.allowance.revoke",
+    "grant.list": "第一大类 A2：生产网关从没装过它，对话设置里的“收回一项授权”一用就报错；收回授权走 approval.allowance.revoke",
+    "grant.revoke": "第一大类 A2：生产网关从没装过它，对话设置里的“收回一项授权”一用就报错；收回授权走 approval.allowance.revoke",
+    "grant.snapshot": "第一大类 A2：生产网关从没装过它，对话设置里的“收回一项授权”一用就报错；收回授权走 approval.allowance.revoke",
+    "proactive.audit.respond": "第一大类 A2：每天打分的页面随网页删掉（ADR 0309），Andy 2026-12-22 同意把打分和模型预评一起删（ADR 0302 决定 4）",
+    "proactive.decision.rate": "第一大类 A2：每天打分的页面随网页删掉（ADR 0309），Andy 2026-12-22 同意把打分和模型预评一起删（ADR 0302 决定 4）",
+    "proactive.review.rate": "第一大类 A2：每天打分的页面随网页删掉（ADR 0309），Andy 2026-12-22 同意把打分和模型预评一起删（ADR 0302 决定 4）"
   }
 }

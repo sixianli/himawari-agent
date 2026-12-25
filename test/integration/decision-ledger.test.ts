@@ -354,22 +354,13 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
     }
   });
 
-  it("[P0-6] lists unrated rows and rows rated today, leaves out older ones, and rates a batch all-or-nothing", async () => {
+  it("[P0-6] rates a batch all-or-nothing", async () => {
     const { repository } = await fixture();
     try {
       const ledger = repository.decisionLedger();
-      const day = "2026-10-31T00:00:00.000Z";
       await ledger.append(ledgerWrite("open-1"));
       await ledger.append(ledgerWrite("open-2"));
-      await ledger.append(ledgerWrite("old-rated"));
       await ledger.append(ledgerWrite("rated-today"));
-      await ledger.append(ledgerWrite("too-old", { decidedAt: "2026-10-01T00:00:00.000Z" }));
-      await ledger.rate({
-        ...scope,
-        decisionId: "old-rated",
-        rating: "useful",
-        now: "2026-10-30T10:00:00.000Z",
-      });
       expect(
         await ledger.rateMany({
           ...scope,
@@ -380,14 +371,8 @@ describe.each(["worker", "direct"] as const)("decision ledger through %s", (exec
           now: "2026-10-31T01:00:00.000Z",
         }),
       ).toBe(2);
-      const pool = await ledger.listReviewPool({
-        ...scope,
-        since: "2026-10-24T00:00:00.000Z",
-        ratedSince: day,
-        limit: 100,
-      });
-      expect(pool.map(({ id }) => id).sort()).toEqual(["open-1", "open-2", "rated-today"]);
-      expect(pool.find(({ id }) => id === "open-1")).toMatchObject({
+      const rated = await ledger.list({ ...scope, since: SINCE, limit: 100 });
+      expect(rated.find(({ id }) => id === "open-1")).toMatchObject({
         ownerRating: "unneeded",
         ratedAt: "2026-10-31T01:00:00.000Z",
       });

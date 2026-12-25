@@ -327,13 +327,6 @@ export interface DecisionLedgerPort {
       readonly now: string;
     },
   ): Promise<boolean>;
-  listReviewPool(
-    input: DecisionLedgerScope & {
-      readonly since: string;
-      readonly ratedSince: string;
-      readonly limit: number;
-    },
-  ): Promise<readonly DecisionLedgerEntry[]>;
   rateMany(
     input: DecisionLedgerScope & {
       readonly ratings: readonly {

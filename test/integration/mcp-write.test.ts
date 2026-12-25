@@ -10,7 +10,6 @@ import {
   fixedTimeZone,
   mailItemFacts,
   OwnerRuleReplay,
-  readDailyReview,
 } from "@himawari-agent/application";
 import { CALIBRATION_SQL } from "@himawari-agent/calibration";
 import {
@@ -994,7 +993,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     expect(f.failures).not.toEqual([]);
   });
 
-  it("shows kept outside proposals in the daily review, hides declined ones and keeps both out of calibration", async () => {
+  it("keeps kept, declined and waiting outside proposals out of the memory calibration", async () => {
     const f = await setup();
     const keep = await f.connect();
     await f.propose(keep, { text: COFFEE });
@@ -1014,24 +1013,11 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
     }[];
     database.close();
     expect(rows.filter(({ kind }) => kind === "memory_candidate")).toEqual([]);
-    const review = await readDailyReview({
-      scope,
-      ledger: f.realLedger,
-      overview: { decisions: [], audit: { items: [] } } as never,
-      readMemoryText: async (ref) => f.readText(ref),
-      timeZone: fixedTimeZone(TIME_ZONE),
-      now: NOW,
-      budgetSeconds: 600,
-      secondsPerItem: 5,
-    });
-    const reviewed = [...review.items, ...review.folded.items].map(({ key }) => key);
-    const [kept] = await f.external();
-    const keptDecision = (await f.decisions()).find(({ outcome }) => outcome === "kept");
-    const declinedDecision = (await f.decisions()).find(({ outcome }) => outcome === "discarded");
-    expect(kept).toBeDefined();
-    expect(reviewed).toContain(`ledger:${keptDecision?.id}`);
-    expect(reviewed).not.toContain(`ledger:${declinedDecision?.id}`);
-    const waitingRows = (await f.ledgerRows()).filter(({ reasonCode }) =>
+    const decisions = await f.decisions();
+    expect(decisions.map(({ outcome }) => outcome)).toEqual(
+      expect.arrayContaining(["kept", "discarded"]),
+    );
+    const waiting = (await f.ledgerRows()).filter(({ reasonCode }) =>
       (
         [
           EXTERNAL_PROPOSAL_REASON_CODES.pending,
@@ -1039,8 +1025,7 @@ describe("[P5-2] external agents propose memories through MCP and the owner conf
         ] as string[]
       ).includes(reasonCode),
     );
-    expect(waitingRows).toHaveLength(5);
-    for (const row of waitingRows) expect(reviewed).not.toContain(`ledger:${row.id}`);
+    expect(waiting).toHaveLength(5);
   });
 
   const RULE = {

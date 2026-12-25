@@ -121,7 +121,6 @@ import {
 import { SqliteProjectGithubOperations } from "./sqlite-project-github-operations.ts";
 import { SqliteProjectOperations } from "./sqlite-project-operations.ts";
 import { SqliteRealEvalOperations } from "./sqlite-real-eval-operations.ts";
-import { SqliteReviewPrereviewOperations } from "./sqlite-review-prereview-operations.ts";
 import { SqliteRunCheckpointOperations } from "./sqlite-run-checkpoint-operations.ts";
 import { SqliteRunDispatchOperations } from "./sqlite-run-dispatch-operations.ts";
 import { SqliteRunLifecycleOperations } from "./sqlite-run-lifecycle-operations.ts";
@@ -395,7 +394,6 @@ export class SqliteDurableOperations {
   private readonly correctionReview: SqliteCorrectionReviewOperations;
   private readonly memoryCheckup: SqliteMemoryCheckupOperations;
   private readonly memoryChangeBatch: SqliteMemoryChangeBatchOperations;
-  private readonly reviewPrereview: SqliteReviewPrereviewOperations;
   private readonly externalMemoryProposals: SqliteExternalMemoryProposalOperations;
   private readonly mcpConnections: SqliteMcpConnectionOperations;
   private readonly mcpOAuth: SqliteMcpOAuthOperations;
@@ -524,7 +522,6 @@ export class SqliteDurableOperations {
       fail,
       assertDiskHeadroom,
     );
-    this.reviewPrereview = new SqliteReviewPrereviewOperations(database, fail, assertDiskHeadroom);
     this.externalMemoryProposals = new SqliteExternalMemoryProposalOperations(
       database,
       fail,
@@ -739,8 +736,6 @@ export class SqliteDurableOperations {
       return this.memoryCheckup.execute(operation, payload);
     if (operation.startsWith("memoryChangeBatch."))
       return this.memoryChangeBatch.execute(operation, payload);
-    if (operation.startsWith("reviewPrereview."))
-      return this.reviewPrereview.execute(operation, payload);
     if (operation.startsWith("externalMemoryProposal."))
       return this.externalMemoryProposals.execute(operation, payload);
     if (operation.startsWith("mcpConnection."))

@@ -244,26 +244,7 @@ export interface ProactiveConfiguration {
   readonly ruleReplayMailsPerOutcome: number;
   readonly reviewBudgetSeconds: number;
   readonly reviewSecondsPerItem: number;
-  readonly reviewSilentSharePermille: number;
-  readonly reviewPrereview: ReviewPrereviewConfiguration;
   readonly reviewMemoryUnusedDays: number;
-}
-
-export interface ReviewPrereviewConfiguration {
-  readonly enabled: boolean;
-  readonly dailyLimit: number;
-  readonly dailyCostMicros: number;
-  readonly perRun: number;
-  readonly requestTimeoutMs: number;
-  readonly historyDays: number;
-  readonly historyMinimum: number;
-  readonly reduction: {
-    readonly enabled: boolean;
-    readonly hiddenAgreementPermille: number;
-    readonly confidencePermille: number;
-    readonly auditPermille: number;
-    readonly windowDays: number;
-  };
 }
 
 export interface ImportDuplicateTuning {

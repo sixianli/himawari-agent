@@ -21,7 +21,6 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
   - [依据链](#chain)
   - [推送送达记录](#signals)
   - [主人的打分](#calibration)
-  - [模型预评](#prereview)
 - [实现对照](#implementation-map)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
@@ -30,7 +29,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 
 ## 背景
 
-Himawari 每做一个判断（提醒不提醒、记不记、整理时改不改、截掉哪些记忆），都要能事后查到依据、给主人打分、算出命中率。这些做法原来分散在十一份 ADR 里（0102、0143、0147、0154、0155、0162、0182、0187、0195、0197、0214、0237）。这份 ADR 只写现在为真的做法。规则怎样参与判断见 [ADR 0301](0301-the-owners-rule-book.md)。旧文全文在 `supersedes` 列的固定提交链接里。
+Himawari 每做一个判断（提醒不提醒、记不记、整理时改不改、截掉哪些记忆），都要能事后查到依据。这些做法原来分散在十一份 ADR 里（0102、0143、0147、0154、0155、0162、0182、0187、0195、0197、0214、0237）。这份 ADR 只写现在为真的做法。规则怎样参与判断见 [ADR 0301](0301-the-owners-rule-book.md)。旧文全文在 `supersedes` 列的固定提交链接里。
 
 <a id="decision"></a>
 
@@ -66,16 +65,9 @@ Himawari 每做一个判断（提醒不提醒、记不记、整理时改不改�
 
 4. **主人的打分**
 
-   - 每条决策可以由主人打“做对了 / 不该做 / 该做没做”。主动提醒的“恰当”和“多余”只按主人的打分算，没打分的两边都不算。网页删除后，邮件提醒和每天打分的入口还没有接到 App 上，现在只有 Himawari 主动说的话能打分。
-   - 打分的用处有两个：真记忆自测（[ADR 0239](0239-real-memory-eval-sets.md)）按决策种类算对了多少，`npm run report:thresholds` 在算门槛建议时当标签。样本少于 5 条时写“样本不足”，不出百分比，绝不写 0%。
-   - 每天打分时，主动检查一组按配置的比例混入“沉默”的决策（没提醒的），让漏报也能被评到。
-
-<a id="prereview"></a>
-
-5. **模型预评**
-
-   - 模型先给待打分的决策预评，存在单独的表 `decision_prereviews`，不带主人已打的分。有花费上限和失败退避。
-   - 预评和主人打分的一致率够高时，才可以少让主人打一些“模型有把握认为做对了”的条目；这个自动减少默认关闭。模型认为做错的仍然给主人看。
+   - 主人能给 Himawari 主动说的每句话打“做对了”或“不该做”（iPhone 消息下面的打分，命令 `decision.spoken.rate`），写在那条决策记录上。以前给邮件提醒和记忆判断打的分留在记录里，依据链照样显示。
+   - 打分用在真记忆自测（[ADR 0239](0239-real-memory-eval-sets.md)）：按决策种类算对了多少。样本少于 5 条时写“样本不足”，不出百分比，绝不写 0%。
+   - 记忆自动存入的把握分门槛是写死在 `packages/calibration/src/thresholds.ts` 里的 850（满分 1000），没有按打分自动调。
 
 [返回目录](#contents)
 
@@ -88,8 +80,7 @@ Himawari 每做一个判断（提醒不提醒、记不记、整理时改不改�
 | 1 | 已做 | `test/integration/decision-ledger.test.ts`「writes and reads back every decision kind, filtered by kind」；`test/integration/decision-ledger.test.ts`「writes the ledger row and the memory change in one transaction」；`test/integration/decision-ledger.test.ts`「[P2-5] records an overlong profile once per set of dropped memories and never drops a pinned one」 | |
 | 2 | 已做 | `test/integration/decision-chain.test.ts`「[P1-3] reads the whole chain of a Gmail decision: rule, memory with original words and source, basis chain, rating」；`test/integration/decision-email.test.ts`「resolves a Gmail mail id to its judgment, rules and memories」 | |
 | 3 | 已做 | `test/integration/push-channels.test.ts`「[SAID-1] puts her own words on the iPhone lock screen and records the push as sent in both push tables」；`test/integration/decision-signals.test.ts`「[negative] undoing a pushed reminder reopens it without writing a signal」；不再出现「ProductionObservation、LedgerObservationPort、recordDecisionSignal、WebPushReaction、buildReport」 | |
-| 4 | 已做 | `test/integration/decision-ledger.test.ts`「accepts the three ratings, lets the owner clear one, and refuses anything else」；`packages/application/test/proactive-overview.unit.test.ts`「[negative] leaves a delivered reminder the owner never rated out of both counts」；`npm run report:thresholds`。App 上的打分入口没接，决定里已写明 | |
-| 5 | 已做 | `test/integration/review-prereview-production.test.ts`「[P4-8] pre-rates waiting decisions into their own table and never sends or changes the owner's rating」；`test/integration/review-prereview-production.test.ts`「[P4-8][reverse] with reduction on but too few rated pairs, hides nothing」 | |
+| 4 | 已做 | `test/integration/decision-ledger.test.ts`「accepts the three ratings, lets the owner clear one, and refuses anything else」；不再出现「proactive.review.rate、proactive.decision.rate、proactive.audit.respond、ReviewPrereviewService」 | |
 
 [返回目录](#contents)
 
@@ -102,6 +93,8 @@ Himawari 每做一个判断（提醒不提醒、记不记、整理时改不改�
 - 用推送信号自动调门槛：信号含义不清（没点开不等于不该提醒）。
 - 记点开、划掉、撤销、回复但不用：Andy 2026-12-22 定删。没有任何功能读它们，iPhone 和 Mac App 也从来没上报过点开和划掉，按“24 小时没点开就算多余”统计只会把每条提醒都算成多余。
 - 校准周报，以及为它每 15 分钟写心跳、每天检查决策记录的观察期：Andy 2026-12-22 定删。周报的网页随网页一起没了，App 没有这一页，没有人看；要看一类判断准不准时，用决策记录和打分现查。
+- 每天打分（每天挑一批判断让主人逐条评）、给邮件提醒单独打分、提醒页上的命中和误扰数，以及[按打分算门槛建议的脚本](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/scripts/calibration-report/thresholds.mjs)：Andy 2026-12-22 定删。页面随网页一起没了，App 没有这一页，打分攒不起来，算出来的数一直是“样本不足”。
+- 让模型先替主人预评，一致率够高时少让主人评几条：没有每天打分就没有用处，一起删。已有的 70 行预评不再读写，表 `decision_prereviews` 由后面的迁移删掉。
 - 拿 Muse（Meta 出的一个个人助手 App）的提醒做对照基准：Andy 2026-11-26 定不再对标 Muse，接收接口、存这些数据的表、周报里的对照和网页 Muse 页都已删除（[ADR 0309](0309-apps-sign-in-with-passkeys-and-the-web-is-removed.md#decision) 第 10 条）。
 
 [返回目录](#contents)
@@ -111,6 +104,6 @@ Himawari 每做一个判断（提醒不提醒、记不记、整理时改不改�
 ## 后果
 
 - 每个判断都能查到依据和当时用的那一版规则。
-- 打分和命中率有固定定义，样本少时不出数字。
+- 打分有固定定义，样本少时不出数字。
 
 [返回目录](#contents)
