@@ -65,6 +65,8 @@ enum DemoScene: String, CaseIterable {
     case chatBookingCard = "next-20-chat-booking-card"
     case chatSignUpCard = "next-20-chat-sign-up-card"
     case chatLetter = "next-20-chat-letter"
+    case chatPaymentCard = "next-23-chat-payment-card"
+    case chatPaymentChanged = "next-23-chat-payment-changed"
     case chatFileNote = "next-20-chat-file-note"
     case chatHandOverLive = "next-20-chat-hand-over-live"
     case chatHandOverStepMoves = "next-20-chat-hand-over-step-moves"
@@ -109,6 +111,8 @@ enum DemoScene: String, CaseIterable {
     case herFilesPhotos = "next-15-her-files-photos"
     case herFilesWorking = "next-15-her-files-working"
     case herFileInfo = "next-15-her-file-info"
+    case vaultPayments = "next-23-vault-payments"
+    case vaultNoPayments = "next-23-vault-no-payments"
     case herDoneActions = "next-16-done-actions"
     case herDoneActionsEmpty = "next-16-done-actions-empty"
     case herDoneActionUndo = "next-16-done-action-undo"
@@ -433,6 +437,10 @@ struct DemoSceneView: View {
             DemoBookingChat(actions: .demoSignUp(), asked: DemoChatFixtures.signUp())
         case .chatLetter:
             chat(DemoChatFixtures.forwardedLetter()).modifier(OpensLetters(mailbox: MailboxDemo.store()))
+        case .chatPaymentCard:
+            DemoPaymentChat(changed: false)
+        case .chatPaymentChanged:
+            DemoPaymentChat(changed: true)
         case .chatFileNote:
             DemoFileNoteChat()
         case .jobsWaiting:
@@ -695,6 +703,8 @@ struct DemoSceneView: View {
             DemoPerceptionDeletionHost(segment: .days, episode: nil)
         case .deletePerceptionEpisode:
             DemoPerceptionDeletionHost(segment: .episodes, episode: "episode:00000000000000000000000000000002")
+        case .vaultPayments, .vaultNoPayments:
+            EmptyView()
         case .herDeveloperStepTools, .herDeveloperStepToolsMerged:
             EmptyView()
         case .listenIntro, .listenIntroDenied, .listenEnroll, .listenLive, .listenInterrupted, .listenCalling, .listenAsking, .listenStopped:
@@ -870,6 +880,27 @@ struct DemoJobsChat: View {
     private var waiting: Set<String> {
         let ended = Set((store.details[DemoChatFixtures.osakaThreadId]?.runs ?? []).filter(\.hasEnded).map(\.runId))
         return Set(actions.pending.map(\.intent.runId)).subtracting(ended)
+    }
+}
+
+struct DemoPaymentChat: View {
+    @State private var chat: ChatStore
+    @State private var actions: DeviceActionsModel
+
+    init(changed: Bool) {
+        let page = DemoLivePage()
+        let chat = ChatStore.demo(DemoChatFixtures.payment())
+        chat.demoBrowserLive = { _, _ in DemoLiveChannel(page: page) }
+        _chat = State(initialValue: chat)
+        _actions = State(initialValue: .demoPayment(runId: DemoChatFixtures.paymentRunId, changed: changed))
+    }
+
+    var body: some View {
+        ChatView(store: chat, threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatApprovalCard, { [actions] runId, openList, _ in
+                AnyView(InlineApprovalCard(model: actions, runId: runId, openList: openList, openSignIn: nil))
+            })
+            .environment(\.chatApprovalRuns, Set(actions.pending.map(\.intent.runId)))
     }
 }
 

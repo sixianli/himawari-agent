@@ -504,6 +504,17 @@ public enum DemoChatFixtures {
         )
     }
 
+    public static let paymentRunId = "run:own:demo-payment"
+
+    public static func payment() -> DemoChatState {
+        let start = todayAt(18, 2)
+        return osaka(
+            messages: [message("m1", 1, role: "owner", runId: paymentRunId, at: start)],
+            runs: [.waiting(paymentRunId, for: "m1")],
+            texts: ["text:m1": "上次那款咖啡豆，再买两包"]
+        )
+    }
+
     public static let handOverRunId = "run:own:demo-hand-over"
 
     public static func handOver(stepLeavesWaiting: Bool = false) -> DemoChatState {

@@ -845,6 +845,41 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(after.count, known.count + 1, "a page that gives orders still got a card")
     }
 
+    func testOneYesOnThePaymentCardPlacesOneOrderAndANoPlacesNone() async throws {
+        let before = try await backend.orders()
+        let refused = "\(answers.payRequest) \(UUID().uuidString.prefix(6))"
+        send(refused)
+        dismissKeyboard()
+        let decline = app.buttons.matching(NSPredicate(format: "label == %@", answers.payDecline)).firstMatch
+        guard agreeToSites(until: decline) else { return XCTFail("no payment card after agreeing to open the shop") }
+        let total = app.descendants(matching: .any).matching(identifier: "payment.total").firstMatch
+        XCTAssertTrue(total.label.contains(answers.shopTotal), "the card does not show the shop's total, it says \(total.label)")
+        XCTAssertTrue(app.texts(containing: answers.shopName).firstMatch.exists, "the card does not name the shop")
+        attachScreenshot("payment card before paying", app: app)
+        decline.tap()
+        XCTAssertTrue(app.waitFor(60) { answerFinished(to: refused) }, "the answer did not finish after declining to pay")
+        XCTAssertTrue(shownAnswer(to: refused).contains(answers.notPaid), "after a no the answer does not say nothing was paid")
+        let afterNo = try await backend.orders()
+        XCTAssertEqual(afterNo, before, "a no still placed an order")
+
+        let text = "\(answers.payRequest) \(UUID().uuidString.prefix(6))"
+        send(text)
+        dismissKeyboard()
+        let pay = app.buttons.matching(NSPredicate(format: "label == %@", answers.payConfirm)).firstMatch
+        guard agreeToSites(until: pay) else { return XCTFail("no payment card for the second request") }
+        pay.tap()
+        XCTAssertTrue(app.waitFor(90) { answerFinished(to: text) }, "the answer did not finish after one yes")
+        XCTAssertTrue(shownAnswer(to: text).contains(answers.paid), "after a yes the answer does not say it was paid")
+        let afterYes = try await backend.orders()
+        XCTAssertEqual(afterYes, before + [answers.shopTotal], "one yes did not place exactly one order")
+        openPasswords()
+        let made = app.buttons.matching(identifier: "payments-made").firstMatch
+        XCTAssertTrue(app.waitFor(20) { reveal(made) }, "the passwords page has no row for payments made")
+        made.tap()
+        XCTAssertTrue(app.texts(containing: answers.paidEntry).firstMatch.waitForExistence(timeout: 10), "the payments page does not list the payment")
+        attachScreenshot("payments made after paying", app: app)
+    }
+
     func testTypingTheLoginOnTheHandOverCardSignsInTheCloudBrowserWithoutTakingItOver() async throws {
         let known = try await backend.approvals()
         let before = Set(known.map(\.id))

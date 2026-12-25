@@ -112,6 +112,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herFilesPhotos = "next-15-her-files-photos"
     case herFilesWorking = "next-15-her-files-working"
     case herFileInfo = "next-15-her-file-info"
+    case vaultPayments = "next-23-vault-payments"
+    case vaultNoPayments = "next-23-vault-no-payments"
     case herDoneActions = "next-16-done-actions"
     case herDoneActionsEmpty = "next-16-done-actions-empty"
     case herDoneActionUndo = "next-16-done-action-undo"
@@ -403,6 +405,10 @@ public struct ManageDemoView: View {
         case .herFileInfo:
             NavigationStack { FileInfoPage(store: ManageDemo.latestFileStore(), file: ManageDemo.latestFiles()[0]) }
                 .environment(\.findsFileInChat) { _ in {} }
+        case .vaultPayments:
+            VaultPaymentsDemo(payments: .demo(DoneActionsStore.demoPayments()))
+        case .vaultNoPayments:
+            VaultPaymentsDemo(payments: .demo([]))
         case .herDoneActions:
             her([.doneActions], fileStore: FileChangesDemo.store())
         case .herDoneActionsEmpty:
@@ -580,6 +586,19 @@ extension DoneActionsStore {
         }
     }
 
+    static func demoPayments(now: Date = Date()) -> [DoneAction] {
+        let browser = DoneAction.Detail(zh: "用浏览器", en: "Use the browser", ja: "ブラウザを使う")
+        func paid(_ id: String, _ title: String, _ preview: String, _ state: DoneAction.State, days: Double) -> DoneAction {
+            let at = now.addingTimeInterval(-days * 86_400)
+            let words = title + "\n" + preview
+            return DoneAction(entryId: id, threadId: "thread-main", threadTitle: "买咖啡豆", tool: "browser", detail: browser, title: title, preview: preview, state: state, undo: .none, basis: .approved, createdAt: at, settledAt: at, thing: DoneAction.Thing(text: DoneAction.Detail(zh: words, en: words, ja: words)))
+        }
+        return [
+            paid("payment-unknown", "付给 豆の店 ¥3,480", "mame.example", .unknown, days: 0.1),
+            paid("payment-beans", "付好了：豆の店 ¥3,480", "订单号：M-20261201\nmame.example", .done, days: 22),
+        ]
+    }
+
     static func demoEntries(now: Date = Date(), calendar: Calendar = .current) -> [DoneAction] {
         func at(days: Int, _ hour: Int, _ minute: Int = 0) -> Date {
             let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: now)) ?? now
@@ -608,6 +627,28 @@ extension DoneActionsStore {
             DoneAction(entryId: "action-reminder", threadId: "thread-weekly", threadTitle: "周报", tool: "reminder_create", detail: detail("设提醒", "Set a reminder", "リマインダーを設定"), title: "设了提醒“交周报”", state: .done, undo: .undone, basis: .approved, createdAt: at(days: -1, 18, 20), settledAt: at(days: -1, 18, 20), undoneAt: at(days: -1, 18, 25), name: detail("提醒", "Reminder", "リマインダー"), thing: DoneAction.Thing(text: same("交周报"), facts: [DoneAction.Fact(label: detail("提醒时间", "Remind at", "通知日時"), at: at(days: 3, 17))], live: false), source: DoneAction.Source(label: chat, at: at(days: -1, 18, 19)), reason: said("周五下午五点提醒我交周报"), grant: approved, undoAction: DoneAction.UndoAction(label: detail("删除这个提醒", "Delete this reminder", "このリマインダーを削除"), destructive: true, done: detail("已删除，到时不会再提醒你", "Deleted. You won't be reminded", "削除しました。通知されません"))),
             DoneAction(entryId: demoMailId, threadId: "thread-quote", threadTitle: "回田中的报价", tool: "mail_send", detail: detail("发邮件", "Send mail", "メールを送る"), title: "给田中发了信“报价单”", preview: "田中さん、お世話になっております。報価单を添付いたしました。", state: .done, undo: .none, basis: .approved, createdAt: at(days: -1, 11, 2), settledAt: at(days: -1, 11, 2), name: detail("发出的邮件", "Sent mail", "送ったメール"), thing: DoneAction.Thing(text: same("田中さん、お世話になっております。報価单を添付いたしました。"), facts: [DoneAction.Fact(label: detail("收件人", "To", "宛先"), value: same("田中")), DoneAction.Fact(label: detail("主题", "Subject", "件名"), value: same("报价单"))]), source: DoneAction.Source(label: chat, at: at(days: -1, 11, 1)), reason: said("把报价单回给田中"), grant: approved),
         ]
+    }
+}
+
+struct VaultPaymentsDemo: View {
+    @State var payments: DoneActionsStore
+
+    var body: some View {
+        NavigationStack {
+            SettingsPage(title: M.vaultTitle) {
+                Section {
+                    Label {
+                        Text(M.vaultAdd)
+                    } icon: {
+                        RowIcon(.plus)
+                    }
+                } footer: {
+                    Text(M.vaultIntro).foregroundStyle(Color.hmMuted)
+                }
+                PaymentsSection(store: payments)
+            }
+        }
+        .task { await payments.load() }
     }
 }
 

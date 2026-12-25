@@ -1358,6 +1358,15 @@ export function browserStepRow(
     : { ...page, outsideEffect: "judged", asksWithCard: true };
 }
 
+export function browserPaymentRow(row: ToolActionRow): ToolActionRow {
+  return {
+    ...row,
+    actionKind: "PURCHASE_OR_FUNDS",
+    ownerPresenceRequired: true,
+    detail: detail({ zh: "付款", en: "Pay", ja: "支払う" }),
+  };
+}
+
 export function browserCardRow(row: ToolActionRow, signedIn: boolean): ToolActionRow {
   return {
     ...row,

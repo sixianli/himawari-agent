@@ -19,6 +19,10 @@ enum VaultAssembly {
         return VaultModel(session: session)
     }
 
+    static func payments(api: DeviceAPI, confirmKey: DeviceKeySigner) -> DoneActionsStore {
+        DoneActionsStore(gateway: ManageGateway(transport: SignedDeviceTransport(http: api.http, confirmKey: confirmKey)), only: .payments)
+    }
+
     static func host(_ origin: String) -> String {
         origin.hasPrefix("https://") ? String(origin.dropFirst("https://".count)) : origin
     }
@@ -44,6 +48,7 @@ public struct VaultRootView: View {
     @State private var model: VaultModel
     @State private var sites: BrowserSitesModel
     @State private var settings: SettingsStore
+    @State private var payments: DoneActionsStore
     @State private var path: [VaultRoute] = []
     private let close: () -> Void
 
@@ -51,18 +56,20 @@ public struct VaultRootView: View {
         _model = State(initialValue: VaultAssembly.model(api: api, confirmKey: confirmKey))
         _sites = State(initialValue: BrowserSitesModel(api: api))
         _settings = State(initialValue: SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey)))
+        _payments = State(initialValue: VaultAssembly.payments(api: api, confirmKey: confirmKey))
         self.close = close
     }
 
     public var body: some View {
         NavigationStack(path: $path) {
-            VaultRouteView(route: .list, model: model, sites: sites, settings: settings, nav: nav(.list), close: close)
+            VaultRouteView(route: .list, model: model, sites: sites, settings: settings, payments: payments, nav: nav(.list), close: close)
                 .navigationDestination(for: VaultRoute.self) { route in
-                    VaultRouteView(route: route, model: model, sites: sites, settings: settings, nav: nav(route), close: nil)
+                    VaultRouteView(route: route, model: model, sites: sites, settings: settings, payments: payments, nav: nav(route), close: nil)
                 }
         }
         .task { await model.load() }
         .task { await sites.load() }
+        .task { await payments.load() }
     }
 
     private func nav(_ route: VaultRoute) -> VaultNav {
@@ -78,13 +85,14 @@ struct VaultRouteView: View {
     let model: VaultModel
     let sites: BrowserSitesModel
     let settings: SettingsStore
+    let payments: DoneActionsStore
     let nav: VaultNav
     let close: (() -> Void)?
 
     var body: some View {
         switch route {
         case .list:
-            VaultListPage(model: model, sites: sites, open: { nav.push(.item($0)) }, add: { nav.push(.manual) }, security: { nav.push(.security) }, close: close)
+            VaultListPage(model: model, sites: sites, open: { nav.push(.item($0)) }, add: { nav.push(.manual) }, security: { nav.push(.security) }, payments: payments, close: close)
         case .manual:
             VaultFormPage(model: model, done: nav.backToList, back: nav.pop)
         case .item(let id):
@@ -103,6 +111,7 @@ struct VaultListPage: View {
     let open: (String) -> Void
     let add: () -> Void
     let security: () -> Void
+    let payments: DoneActionsStore
     let close: (() -> Void)?
 
     var body: some View {
@@ -120,6 +129,7 @@ struct VaultListPage: View {
                 items(.login, label: M.vaultKindLogin)
                 items(.apiKey, label: M.vaultKindKey)
             }
+            PaymentsSection(store: payments)
             BrowserSitesSection(model: sites)
             if model.phase != .loading && model.phase != .failed {
                 Section {
@@ -135,6 +145,7 @@ struct VaultListPage: View {
         .refreshable {
             await model.load()
             await sites.load()
+            await payments.load()
         }
     }
 

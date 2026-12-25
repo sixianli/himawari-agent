@@ -283,6 +283,7 @@ import { ProductionOwnMailbox } from "./production-own-mailbox.js";
 import {
   productionOutboundContentGate,
   productionOwnerIntentGate,
+  productionPurchaseCheck,
   productionSubmissionCheck,
 } from "./production-owner-intent.js";
 import { ProductionOwnerRuleTools, ProductionOwnerRuleWriter } from "./production-owner-rules.js";
@@ -306,6 +307,7 @@ import { ProjectRepository } from "./production-project-repository.js";
 import { ProductionProjectWork } from "./production-project-work.js";
 import { ProductionProjects } from "./production-projects.js";
 import { ProductionProposals } from "./production-proposals.js";
+import { purchaseRecords } from "./production-purchases.js";
 import {
   createProductionRealEval,
   createRealEvalModel,
@@ -2805,6 +2807,7 @@ export async function startTenantRuntime(
             .read({ ownerId: configuration.ownerId, agentId: configuration.agentId })
         ).locale;
       const submissionCheck = productionSubmissionCheck(judge);
+      const purchaseCheck = productionPurchaseCheck(judge);
       const replaceBrowserCard = (replaced: ReplacedCard) =>
         replaceWaitingCard(
           {
@@ -2823,6 +2826,13 @@ export async function startTenantRuntime(
       const browser = createConfiguredBrowserTools(configuration, {
         replaceWaitingCard: replaceBrowserCard,
         ...(submissionCheck ? { submissionCheck } : {}),
+        ...(purchaseCheck ? { purchaseCheck } : {}),
+        purchases: purchaseRecords({
+          configuration,
+          state: requireValue(repository),
+          authority: () => invocationAuthority().lease,
+          clock,
+        }),
         runFinished: async (runId) => {
           const stored = await requireValue(repository)
             .runLifecycle(configuration.ownerId, configuration.agentId, authority)

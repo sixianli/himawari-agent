@@ -57,6 +57,39 @@ it("fails the 2026-12-23 merge where one branch removed a parameter the other st
   ).toEqual([]);
 });
 
+it("[I-112] fails the 2026-12-25 merge whose extension still handed self.init a parameter the type had dropped", () => {
+  const opening = (parameter) => ({
+    "Sources/HimawariCore/BrowserLive.swift": `
+public struct BrowserLiveOpening: Identifiable, Equatable, Sendable {
+    public let threadId: String
+    public let takeOver: Bool
+    public let spot: String?
+
+    public init(threadId: String,${parameter} takeOver: Bool, spot: String? = nil) {
+        self.threadId = threadId
+        self.takeOver = takeOver
+        self.spot = spot
+    }
+}
+`,
+    "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift": `
+extension BrowserLiveOpening {
+    init?(takingOver approval: PendingApproval) {
+        self.init(threadId: approval.threadId,${parameter && " browser: .owner,"} takeOver: true, spot: approval.spot)
+    }
+
+    init?(lookingAtPaymentOf approval: PendingApproval) {
+        self.init(threadId: approval.threadId, browser: .owner, takeOver: false)
+    }
+}
+`,
+  });
+  expect(found(opening(""))).toEqual([
+    "call Sources/HimawariManage/DeviceActions/DeviceActionViews.swift:8 BrowserLiveOpening.self.init(threadId:browser:takeOver:)",
+  ]);
+  expect(found(opening(" browser: BrowserPlace,"))).toEqual([]);
+});
+
 const transcript = (inset) => `
 struct TranscriptState { var bottomInset: CGFloat = 0 }
 struct TranscriptStage: View {

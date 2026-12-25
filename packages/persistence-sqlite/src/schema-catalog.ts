@@ -2047,7 +2047,7 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "ActionLedgerStorePort",
     "one row per consequential action Himawari was asked to do or did for the owner: run, tool call and Code Mode step, tool, the plain-language description in three languages, how it can be undone, why it was allowed and how it ended; rows only move forward",
     "none",
-    "cascade with Owner or Agent deletion; otherwise kept, no update except moving the state forward",
+    "cascade with Owner or Agent deletion; otherwise kept, no update except moving the state forward and, once a payment is matched against the shop's order, what was confirmed",
   ),
   entry(
     "decision_ledger",

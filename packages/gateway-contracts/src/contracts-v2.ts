@@ -18,6 +18,7 @@ import {
   modelRefString,
   nullable,
   object,
+  optional,
   parseJson,
   proactiveSourceName,
   type Schema,
@@ -279,6 +280,24 @@ export const submitThreadMessageCommandSchema = object({
   }),
 });
 
+export const APPROVAL_PURCHASE_SITE_MAX_CHARACTERS = 253;
+export const APPROVAL_PURCHASE_PAGE_MAX_CHARACTERS = 2_048;
+export const APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS = 500;
+
+const approvalPurchaseSchema = object({
+  site: boundedString(APPROVAL_PURCHASE_SITE_MAX_CHARACTERS),
+  page: boundedString(APPROVAL_PURCHASE_PAGE_MAX_CHARACTERS),
+  shop: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+  items: array(
+    object({
+      what: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+      quote: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+    }),
+  ),
+  total: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+  paidWith: boundedString(APPROVAL_PURCHASE_TEXT_MAX_CHARACTERS),
+});
+
 export const respondApprovalV2CommandSchema = object({
   ...commandEnvelope("approval.respond"),
   payload: object({
@@ -288,6 +307,7 @@ export const respondApprovalV2CommandSchema = object({
     semanticSnapshotHash: machineString,
     editedPayloadRef: nullable(machineString),
     recentAuthenticationRef: nullable(machineString),
+    purchase: optional(nullable(approvalPurchaseSchema)),
   }),
 });
 
@@ -1172,11 +1192,13 @@ const actionEntrySchema = object({
     object({ label: actionWording(80), destructive: booleanValue, done: actionWording(120) }),
   ),
 });
+export const ACTION_LIST_KINDS = ["payments"] as const;
 const actionsQuerySchema = object({
   ...envelope("query", "actions.read"),
   payload: object({
     threadId: nullable(machineString),
     before: nullable(object({ createdAt: timestamp, entryId: machineString })),
+    only: optional(enumeration(ACTION_LIST_KINDS)),
   }),
 });
 const actionsSnapshotSchema = object({
@@ -3734,6 +3756,7 @@ const approvalDisplaySchema = object({
       ),
     }),
   ),
+  purchase: nullable(approvalPurchaseSchema),
   macChrome: nullable(
     object({
       state: enumeration(["connected", "away"]),

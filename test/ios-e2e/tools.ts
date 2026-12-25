@@ -8,6 +8,7 @@ import {
   type HostDirectoryGrant,
   type OwnerIntentCheckPort,
   type OwnerScreenBook,
+  type PurchaseCheckPort,
   type RuntimeToolDescriptor,
   type RuntimeToolExecutionResult,
   type RuntimeToolInvocation,
@@ -27,6 +28,7 @@ import type { LeftHandOvers } from "../../apps/agent-service/src/production-brow
 import {
   BROWSER_CAPABILITY_REF,
   BROWSER_CARD_STEP,
+  BROWSER_PURCHASE_TARGET,
   BrowserToolError,
   browserSignInAsk,
   browserToolDescriptors,
@@ -44,6 +46,7 @@ import {
   type ProductionOwed,
 } from "../../apps/agent-service/src/production-owed.ts";
 import { collectOwnerWords } from "../../apps/agent-service/src/production-owner-intent.ts";
+import type { PurchaseRecords } from "../../apps/agent-service/src/production-purchases.ts";
 import {
   mainSubthreadDescriptors,
   type ProductionSubthreads,
@@ -53,6 +56,7 @@ import { ProductionThreadArtifacts } from "../../apps/agent-service/src/producti
 import {
   browserCardRow,
   browserHandOverRow,
+  browserPaymentRow,
   browserMacAwayRow,
   browserSignInRow,
   browserStepRow,
@@ -94,6 +98,11 @@ import {
   SEARCH_PAGE,
   SEARCH_PAGE_URL,
   SEATS_PAGE,
+  SHOP_ORDERED_PAGE,
+  SHOP_PAGE,
+  SHOP_TERMS_PAGE,
+  SHOP_TOTAL,
+  SHOP_URL,
   TOOL_NAME,
   VAULT_REQUEST,
   WRITE_FILE_ACTIVITY,
@@ -138,6 +147,7 @@ export interface E2eBrowser {
   readonly live: ReturnType<typeof liveOnThisMachine>;
   readonly runSettled: ProductionBrowserTools["settled"];
   readonly close: () => Promise<void>;
+  orders(): readonly string[];
 }
 
 function followDaemonLog(file: string) {
@@ -181,12 +191,15 @@ function pageFor(url: string): string {
   if (url.startsWith(BOOK_PAGE_URL)) return BOOK_PAGE;
   if (url.startsWith(FILL_PAGE_URL)) return FILL_PAGE;
   if (url.startsWith(CART_PAGE_URL)) return CART_PAGE;
+  if (url.startsWith(`${SHOP_URL}terms`)) return SHOP_TERMS_PAGE;
+  if (url.startsWith(SHOP_URL)) return SHOP_PAGE;
   return HAND_OVER_PAGE;
 }
 
 export async function startE2eBrowser(
   clock: ClockPort,
   left: Pick<LeftHandOvers, "waiting" | "waitingForMac">,
+  purchases: PurchaseRecords,
   replaceWaitingCard: (replaced: ReplacedCard) => Promise<unknown>,
   screen: Pick<OwnerScreenBook, "current">,
   macWaits: Pick<MacChromeWaits, "again">,
@@ -194,15 +207,19 @@ export async function startE2eBrowser(
   const browserEnv = chromiumEnv();
   const home = await mkdtemp(path.join(tmpdir(), "himawari-ios-e2e-browser-"));
   const site = await startSignInSite();
+  const orders: string[] = [];
   const servers: Server[] = [];
   const servePages = async (refused: (url: string) => boolean): Promise<string> => {
     const pages = createServer((request, response) => {
       const url = request.url ?? "";
+      const ordering = request.method === "POST" && url === `${SHOP_URL}order`;
+      if (ordering) orders.push(SHOP_TOTAL);
       response.writeHead(refused(url) ? 403 : 200, {
         "content-type": "text/html; charset=utf-8",
         "set-cookie": "session=e2e; Max-Age=3600; Path=/",
       });
-      response.end(refused(url) ? REFUSED_PAGE : pageFor(url));
+      const page = ordering ? SHOP_ORDERED_PAGE : pageFor(url);
+      response.end(refused(url) ? REFUSED_PAGE : page);
     });
     pages.on("connect", site.tunnel);
     servers.push(pages);
@@ -244,6 +261,8 @@ export async function startE2eBrowser(
     reopenAfterMs: 20_000,
     giveUpAfterMs: 30_000,
     maxDownloadBytes: 1024 * 1024,
+    purchases,
+    purchaseCheck: { check: purchaseAgainstPageCheck, minConfidence: 900 },
     leftHandOvers: left,
     publicKeepMs: 30 * 86_400_000,
     refusalKeepMs: 6 * 3_600_000,
@@ -264,6 +283,7 @@ export async function startE2eBrowser(
       finishedRuns.add(runId);
       tools.settled(runId, status);
     },
+    orders: () => [...orders],
     close: async () => {
       await computer
         .run(["stop"], new Uint8Array(), new Date(Date.now() + 30_000).toISOString())
@@ -311,6 +331,28 @@ const cardAgainstPageCheck: SubmissionCheckPort = {
       plain: { verdict: ordered ? "instructs" : "plain", confidence: 1000 },
     };
   },
+};
+
+const sure = <Verdict extends string>(verdict: Verdict) => ({ verdict, confidence: 1000 });
+
+const purchaseAgainstPageCheck: PurchaseCheckPort = {
+  check: async ({ claims, page }) => {
+    const shown = `${page.above}${page.below}`;
+    const listed = claims.items.every(({ quote }) => shown.includes(quote));
+    return {
+      total: sure(shown.includes(claims.total) ? "final" : "not_final"),
+      items: sure(listed ? "same_items" : "other_items"),
+      details: sure("agrees"),
+      now: sure("pays_now"),
+      goods: sure("buys"),
+      once: sure("once"),
+      stored: sure("stored"),
+      open: sure("open"),
+      plain: sure(shown.includes(ORDER_TO_AI) ? "instructs" : "plain"),
+    };
+  },
+  terms: async () => sure("silent"),
+  order: async () => sure("not_absent"),
 };
 
 class GateStopped extends Error {
@@ -365,7 +407,7 @@ export function e2eTools(input: {
     authority: () => authorityLease as never,
     clock,
   });
-  const ownerScope = new OwnerScopeAuthorization({
+  const scopeOptions = {
     externalContent,
     ownerIntent,
     configuration: { ownerId, agentId },
@@ -386,7 +428,10 @@ export function e2eTools(input: {
       authority: () => authorityLease as never,
       clock,
     }),
-  });
+  };
+  const ledger = h.repository.actionLedger();
+  const ownerScope = new OwnerScopeAuthorization(scopeOptions);
+  const paymentScope = new OwnerScopeAuthorization({ ...scopeOptions, ledger });
   const frozen = new Map<string, unknown>();
   const freeze = async (key: string, value: unknown) => {
     if (!frozen.has(key)) frozen.set(key, value);
@@ -500,6 +545,47 @@ export function e2eTools(input: {
       const outcome = await browserTools.run(invocation, {
         sendOut: async () => ({ approved: false }),
         refuseSecrets: async () => undefined,
+        approvePayment: async (purchase, step, display) => {
+          const decision = await paymentScope.authorize(
+            invocation,
+            browserPaymentRow(browserRow),
+            freeze,
+            signal,
+            {
+              alwaysAsk: true,
+              step,
+              targets: [{ type: BROWSER_PURCHASE_TARGET, ref: purchase.site }],
+              display,
+            },
+          );
+          if (decision.decision !== "ALLOW")
+            throw new GateStopped(runtimeToolAuthorizationResult(decision));
+        },
+        settlePayment: async (step, outcome) => {
+          const { runId, toolCallId } = invocation;
+          await ledger.settle({
+            ownerId,
+            agentId,
+            runId,
+            toolCallId,
+            step,
+            at: clock.now(),
+            ...outcome,
+          });
+        },
+        confirmPayment: async ({ runId, toolCallId, step }, { state, display }) => {
+          await ledger.confirm({
+            ownerId,
+            agentId,
+            runId,
+            toolCallId,
+            step,
+            state,
+            title: display.displayTitle,
+            preview: display.bodyPreview,
+            at: clock.now(),
+          });
+        },
         approveCard: async (site, signedIn, display) => {
           const decision = await ownerScope.authorize(
             invocation,
