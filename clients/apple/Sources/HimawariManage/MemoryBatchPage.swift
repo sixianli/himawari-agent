@@ -20,27 +20,25 @@ struct MemoryBatchPage: View {
 
     var body: some View {
         let batches = batchIds.compactMap { store.changeBatch($0) }
-        SettingsPage(title: batches.first.map { M.batchTitle($0.kind) }) {
+        GroupedPage(batches.first.map { M.batchTitle($0.kind) }) {
             if !batches.isEmpty {
                 rows(Self.rows(batches, \.writes), label: M.batchChanged, foot: nil)
                 rows(Self.rows(batches, \.unsure), label: M.batchUnsure, foot: M.batchUnsureFoot)
                 rows(Self.rows(batches, \.stale), label: M.batchStale, foot: M.batchUnsureFoot)
                 ruleRows(batches.flatMap { $0.rules ?? [] }, showsKept: batches.allSatisfy(\.undone))
                 if batches.allSatisfy(\.undone) {
-                    Text(M.batchUndone)
-                        .hmType(DesignTokens.TypeScale.caption)
-                        .foregroundStyle(Color.hmMuted)
-                        .padding(.horizontal, DesignTokens.Allowance.footInset)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .outsideRowCard()
+                    Section {
+                    } footer: {
+                        Text(M.batchUndone).foregroundStyle(Color.hmMuted)
+                    }
                 } else if batches.contains(where: { $0.canUndo && !$0.undone }) {
-                    DestructiveRow(title: M.undoBatch) { confirming = true }
+                    DestructiveRow(title: M.undoBatch, consequence: M.undoBatchDetail) { confirming = true }
                         .disabled(working)
                 }
             } else if store.phase == .loading {
-                ProgressView().frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+                LoadingState().fillsPage()
             } else {
-                EmptyStateView(Text(M.loadFailed)).frame(minHeight: DesignTokens.Size.emptyMinHeight)
+                EmptyStateView(Text(M.loadFailed)).fillsPage()
             }
         }
         .task { if store.overview == nil { await store.load() } }
@@ -121,12 +119,11 @@ struct BatchRuleRow: View {
     let showsKept: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Her.rowSubtitleGap) {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
             Text(rule.summary)
-                .hmType(SL.rowValue)
                 .foregroundStyle(Color.hmText)
             Text(detail)
-                .hmType(DesignTokens.TypeScale.caption)
+                .font(.footnote)
                 .foregroundStyle(Color.hmMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -147,12 +144,11 @@ struct BatchItemRow: View {
     let showsKept: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Her.rowSubtitleGap) {
+        VStack(alignment: .leading, spacing: SL.rowTextGap) {
             Text(item.text ?? M.batchHidden)
-                .hmType(SL.rowValue)
                 .foregroundStyle(item.text == nil ? Color.hmMuted : Color.hmText)
             Text(detail)
-                .hmType(DesignTokens.TypeScale.caption)
+                .font(.footnote)
                 .foregroundStyle(Color.hmMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

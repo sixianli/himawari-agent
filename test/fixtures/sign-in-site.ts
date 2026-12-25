@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomBytes, X509Certificate } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer as createHttpServer, type IncomingMessage, type Server } from "node:http";
-import { createServer as createHttpsServer } from "node:https";
+import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -66,7 +66,46 @@ export async function siteCertificate(
   }
 }
 
-function page(title: string, body: string): string {
+export async function behindProxy(site: HttpsServer, host: string) {
+  await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
+  const siteAddress = site.address();
+  const sitePort = typeof siteAddress === "object" && siteAddress ? siteAddress.port : 0;
+  const proxy: Server = createHttpServer((_request, response) => {
+    response.writeHead(403).end();
+  });
+  const tunnel: SignInSite["tunnel"] = (request: IncomingMessage, client: Duplex, head: Buffer) => {
+    if (request.url !== `${host}:443`) {
+      client.on("error", () => client.destroy());
+      client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+      return;
+    }
+    const upstream = connect(sitePort, "127.0.0.1", () => {
+      client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      upstream.write(head);
+      upstream.pipe(client);
+      client.pipe(upstream);
+    });
+    upstream.on("error", () => client.destroy());
+    client.on("error", () => upstream.destroy());
+  };
+  proxy.on("connect", tunnel);
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  const proxyAddress = proxy.address();
+  return {
+    proxy: `http://127.0.0.1:${typeof proxyAddress === "object" && proxyAddress ? proxyAddress.port : 0}`,
+    tunnel,
+    close: async () => {
+      site.closeAllConnections();
+      proxy.closeAllConnections();
+      await Promise.all([
+        new Promise<void>((resolve) => site.close(() => resolve())),
+        new Promise<void>((resolve) => proxy.close(() => resolve())),
+      ]);
+    },
+  };
+}
+
+export function page(title: string, body: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 }
 
@@ -80,7 +119,7 @@ function signedIn(request: IncomingMessage, sessions: ReadonlySet<string>): bool
     );
 }
 
-async function form(request: IncomingMessage): Promise<URLSearchParams> {
+export async function form(request: IncomingMessage): Promise<URLSearchParams> {
   const chunks: Buffer[] = [];
   for await (const chunk of request) chunks.push(chunk as Buffer);
   return new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
@@ -143,45 +182,15 @@ export async function startSignInSite(): Promise<SignInSite> {
     if (route === "GET /") return go("/login");
     response.writeHead(404).end();
   });
-  await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
-  const siteAddress = site.address();
-  const sitePort = typeof siteAddress === "object" && siteAddress ? siteAddress.port : 0;
-  const proxy: Server = createHttpServer((_request, response) => {
-    response.writeHead(403).end();
-  });
-  const tunnel = (request: IncomingMessage, client: Duplex, head: Buffer) => {
-    if (request.url !== `${SIGN_IN_SITE_HOST}:443`) {
-      client.on("error", () => client.destroy());
-      client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
-      return;
-    }
-    const upstream = connect(sitePort, "127.0.0.1", () => {
-      client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-      upstream.write(head);
-      upstream.pipe(client);
-      client.pipe(upstream);
-    });
-    upstream.on("error", () => client.destroy());
-    client.on("error", () => upstream.destroy());
-  };
-  proxy.on("connect", tunnel);
-  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
-  const proxyAddress = proxy.address();
+  const { proxy, tunnel, close } = await behindProxy(site, SIGN_IN_SITE_HOST);
   return {
     origin: SIGN_IN_SITE,
     host: SIGN_IN_SITE_HOST,
     login,
     trustedSpki: spki,
-    proxy: `http://127.0.0.1:${typeof proxyAddress === "object" && proxyAddress ? proxyAddress.port : 0}`,
+    proxy,
     tunnel,
     signIns: () => count,
-    close: async () => {
-      site.closeAllConnections();
-      proxy.closeAllConnections();
-      await Promise.all([
-        new Promise<void>((resolve) => site.close(() => resolve())),
-        new Promise<void>((resolve) => proxy.close(() => resolve())),
-      ]);
-    },
+    close,
   };
 }

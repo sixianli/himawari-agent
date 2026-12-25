@@ -61,9 +61,31 @@ describe("[I-261224-a864] the server keeps answering TestFlight builds already o
     });
     expect(problems(gone)).toEqual(["perception.health.read 服务器不再认"]);
     const stricter = without((types) => {
-      types["perception.health.read"].payload.properties.from = { type: "string" };
+      const { payload } = types["perception.health.read"];
+      payload.properties.from = { type: "string" };
+      payload.required.push("from");
     });
     expect(problems(stricter)).toEqual(["perception.health.read.from 成了必填，旧包不会带"]);
+  });
+
+  it("[ADR-0398] takes a new request field the build may leave out, until the server insists on it", () => {
+    const takes = without((types) => {
+      types["perception.health.read"].payload.properties.from = { type: "string" };
+    });
+    expect(problems(takes)).toEqual([]);
+    const insists = structuredClone(takes);
+    insists.v2["perception.health.read"].payload.required.push("from");
+    expect(shippedAppProblems({ shipped: takes, current: insists, swift: APP_519 })).toEqual([
+      "perception.health.read.from 成了必填，旧包不会带",
+    ]);
+  });
+
+  it("[ADR-0398] reports an answer field the server may now leave out although the build counts on it", () => {
+    const server = without((types) => {
+      const { payload } = types[HEALTH];
+      payload.required = payload.required.filter((name) => name !== "shownDays");
+    });
+    expect(problems(server)).toEqual([`${HEALTH}.shownDays 以前一定有，现在可能不带`]);
   });
 
   it("[reverse] stays quiet for new answers and for what the build never asks for or reads", () => {

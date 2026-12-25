@@ -356,6 +356,30 @@ final class ChatMessageMenuTests: XCTestCase {
         XCTAssertEqual(markedPixels(besideTheMessagesOf: pulled, from: 14, to: 0), 0, "the time of a message is cut off by the edge of the screen")
     }
 
+    func testPullingATableOrACodeBlockSidewaysLeavesTheMessagesWhereTheyAre() {
+        let app = DemoApp.launch("next-2-chat-table", arguments: ["-himawari.chat.pulled", "1"])
+        let farthest = app.descendants(matching: .any)["chat.transcript.pulled"].firstMatch
+        let table = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "身为日本人的我自己也")).firstMatch
+        let code = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "lsof")).firstMatch
+        let words = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "所以整句的主张是")).firstMatch
+        XCTAssertTrue(farthest.waitForExistence(timeout: 15), "the chat does not report how far it was pulled aside")
+        attachScreenshot("table", app: app)
+        pull(table, "the table", in: app)
+        XCTAssertEqual(farthest.value as? String, "0", "pulling the table sideways moved the messages")
+        pull(code, "the code block", in: app)
+        XCTAssertEqual(farthest.value as? String, "0", "pulling the code block sideways moved the messages")
+        pull(words, "the words", in: app)
+        XCTAssertGreaterThan(Int(farthest.value as? String ?? "") ?? 0, 20, "pulling the words sideways no longer shows when the messages were sent")
+    }
+
+    private func pull(_ target: XCUIElement, _ name: String, in app: XCUIApplication) {
+        XCTAssertTrue(target.waitForExistence(timeout: 10), "\(name) is not on screen")
+        XCTAssertTrue(DemoApp.waitUntil(timeout: 5) { target.isHittable }, "\(name) cannot be touched: \(target.frame) in \(app.frame)")
+        let from = target.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -160, dy: 0)))
+        Thread.sleep(forTimeInterval: 0.6)
+    }
+
     private func markedPixels(besideTheMessagesOf app: XCUIApplication, from far: CGFloat, to near: CGFloat) -> Int {
         let question = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "几点出门合适")).firstMatch
         let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "8:50 出门")).firstMatch
@@ -378,6 +402,21 @@ final class ChatMessageMenuTests: XCTestCase {
         let item = app.buttons[SourceText.zh(module, key)].firstMatch
         XCTAssertTrue(DemoApp.longPress(answer, for: 1.5, until: item), "long-pressing the answer did not offer \(SourceText.zh(module, key))")
         item.tap()
+    }
+
+    private func text(_ words: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    func testJSONInAnAnswerIsLaidOutAndOpensInTheSameTwoLooks() throws {
+        let app = DemoApp.launch("next-5-chat-json")
+        let open = app.buttons.matching(identifier: "chat.openCode")
+        XCTAssertTrue(open.firstMatch.waitForExistence(timeout: 10), "the JSON in the answer cannot be opened")
+        XCTAssertEqual(open.count, 1, "a code block that is not JSON offers the JSON page")
+        XCTAssertTrue(text("  \"city\": \"大阪\"", in: app).exists, "the JSON is still on one line")
+        open.firstMatch.tap()
+        XCTAssertTrue(app.buttons["看得懂的"].firstMatch.waitForExistence(timeout: 5), "the JSON page did not open")
+        XCTAssertTrue(app.buttons["原始数据"].firstMatch.exists, "the JSON page has no raw data")
     }
 }
 

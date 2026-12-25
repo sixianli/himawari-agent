@@ -84,6 +84,12 @@
 ----
 - ⟦item⟧：“⟦what⟧”，差：“⟦missing⟧”，要过 ⟦times⟧ 次，最近一次 ⟦last⟧，做到哪了：“⟦progress⟧”⟦state⟧
 
+== owed.board.state.agreed ==
+用途：欠着的事里用户已经在卡片上同意、只等那样本事回来的那一条后面加的说明
+位置：last-user-message　输出：free-text
+----
+（用户已经同意，那样本事一回来系统就叫你接着办；不再问用户，也不说正在办）
+
 == owed.board.state.asked ==
 用途：欠着的事里已经问过、用户还没回的那一条后面加的说明
 位置：last-user-message　输出：free-text
@@ -96,6 +102,12 @@
 位置：last-user-message　输出：free-text
 ----
 （用户说了要，正在办；办成就标 done，又卡在差一样本事上就标回 owed 并写明差什么）
+
+== owed.board.state.resumed ==
+用途：欠着的事里用户早就同意、那样本事回来后正在接着办的那一条后面加的说明
+位置：last-user-message　输出：free-text
+----
+（用户早就同意，正在接着办；办成标 done，这条路也走不通就标 outdated 并写明原因）
 
 == owed.more ==
 用途：欠着的事或新本事太多、只列了一部分时，写明还有几条没列

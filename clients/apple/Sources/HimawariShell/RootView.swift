@@ -158,10 +158,12 @@ struct MainShell: View {
             }
         }
         .sheet(isPresented: $herOpen) {
-            StableContent(key: herSheetKey) { herPage }
-                .equatable()
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+            StableContent(key: herSheetKey) {
+                herPage
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
+            .equatable()
         }
         #if os(iOS)
         .hmCover(isPresented: Binding(get: { listening?.recordingKitOpen ?? false }, set: { listening?.recordingKitOpen = $0 })) {
@@ -196,6 +198,7 @@ struct MainShell: View {
         .vaultPrompt(
             api: model.api,
             confirmKey: model.confirmKey,
+            actions: actions,
             requested: NotificationRouter.shared.vaultRequested
         ) {
             NotificationRouter.shared.vaultRequested = false
@@ -238,16 +241,7 @@ struct MainShell: View {
             actions: actions,
             openListening: { herListenOpen = true },
             openVoiceprint: { herVoiceprintOpen = true },
-            senses: model.senses.map { senses in
-                HerSenses(
-                    items: senses.items,
-                    opens: { senses.opens($0) },
-                    label: { AnyView(SenseEntryLabel(model: senses, item: $0)) },
-                    screen: { item, back in AnyView(SenseEntryScreen(model: senses, item: item, back: back)) },
-                    refresh: { await senses.refresh() },
-                    handover: AnyView(SenseHandoverSection { HandoverEntryRows(separated: false) })
-                )
-            },
+            senses: model.senses.map { HerSenses($0) },
             perceptionDeletion: model.senses.map { senses in
                 { (close: @escaping () -> Void) -> AnyView in AnyView(PerceptionDeletionView(model: PerceptionDeletionModel(senses: senses), close: close)) }
             },
@@ -264,11 +258,21 @@ struct MainShell: View {
             passkeyCeremony: model.passkeyCeremony,
             opening: herOpening,
             tasks: (fixedThreadId ?? lookup.threadId).map { threadId in { AnyView(TasksPage(store: chat, threadId: threadId)) } },
+            doing: HerNow(
+                mood: { [chat, lookup, actions, fixedThreadId] in
+                    chat.herPageMood(in: fixedThreadId ?? lookup.threadId, ownerAwaited: (actions?.waitingCount ?? 0) > 0)
+                },
+                runningRounds: { [chat, lookup, fixedThreadId] in chat.runningRounds(in: fixedThreadId ?? lookup.threadId) }
+            ),
             messageOpener: { [chat] threadId, messageId in
                 guard chat.canReveal(messageId: messageId, in: threadId) else { return nil }
                 return { chat.reveal(messageId: messageId, in: threadId) }
             }
         )
+        .environment(\.findsFileInChat) { [chat] file in
+            guard let messageId = chat.messageId(showingFile: file.fileId, in: file.threadId) else { return nil }
+            return { chat.reveal(messageId: messageId, in: file.threadId) }
+        }
         .onDisappear {
             herOpening = nil
         }
@@ -311,11 +315,13 @@ struct MainChat: View {
     @State private var files: OwnerFilesStore?
     @State private var doneActions: DoneActionsStore?
     @State private var launchAttachments: [ChatAttachment] = []
+    @State private var mailbox: MailboxStore?
 
     var body: some View {
         ChatView(store: chat, threadId: threadId, openHerPage: doors.herPage, openApprovals: doors.approvals, explainSpoken: explainSpoken, fileChanges: files.map { ChatFileChangesLink.make(store: $0, doneActions: doneActions) })
             .task {
                 if files == nil { files = OwnerFilesStore(api: model.api, confirmKey: model.confirmKey) }
+                if mailbox == nil { mailbox = MailboxStore(api: model.api, confirmKey: model.confirmKey) }
                 if doneActions == nil { doneActions = DoneActionsStore(api: model.api, confirmKey: model.confirmKey) }
             }
             .environment(\.stillFrames, covered || stillFrames)
@@ -331,6 +337,7 @@ struct MainChat: View {
             .environment(\.chatBrowserHandBack, browserHandBack)
             .environment(\.chatKeepsSecret, SecretKeeping.sheet(api: model.api, confirmKey: model.confirmKey))
             .environment(\.chatOpensMemoryBatch, doors.memoryBatch)
+            .modifier(OpensLetters(mailbox: mailbox))
             .environment(\.chatOpensModels, doors.models)
             .environment(\.chatOpensSkill, doors.skill)
             .environment(\.chatOpensDoneActions, doors.doneActions)

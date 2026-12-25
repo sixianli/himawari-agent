@@ -40,6 +40,11 @@ export interface VaultPhonePendingRequest {
   readonly pageVersion: string | null;
   readonly ephemeralPublicKey: string;
   readonly expiresAt: string;
+  readonly newLogin?: {
+    readonly name: string;
+    readonly username: string;
+    readonly maximumLength: number | null;
+  } | null;
 }
 
 const PHONE_ONLY = new Set(["totp"]);
@@ -189,8 +194,23 @@ export class VaultTestPhone {
     };
   }
 
-  add(spec: VaultPhoneItemSpec): { readonly id: string; readonly change: VaultPhoneChange } {
-    const id = vaultItemId();
+  createFor(request: VaultPhonePendingRequest, password: string): VaultPhoneChange {
+    if (!request.newLogin) throw new Error("VAULT_TEST_PHONE_NOTHING_TO_CREATE");
+    return this.add(
+      {
+        name: request.newLogin.name,
+        kind: "login",
+        origins: [request.origin],
+        values: { username: request.newLogin.username, password },
+      },
+      request.itemIds[0],
+    ).change;
+  }
+
+  add(
+    spec: VaultPhoneItemSpec,
+    id: string = vaultItemId(),
+  ): { readonly id: string; readonly change: VaultPhoneChange } {
     const itemKey = randomBytes(32);
     const upload = this.#seal(id, spec, 1, itemKey);
     this.#items.set(id, { upload, itemKey, values: { ...spec.values } });

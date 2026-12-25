@@ -1155,6 +1155,8 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "plan_item_update",
     "project_manage",
     "proposal_outcome_record",
+    "recovery_wait_cancel",
+    "recovery_wait_create",
     "reminder_cancel",
     "reminder_create",
     "reply_options_create",
@@ -1168,6 +1170,7 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "settings_undo",
     "skill_choice",
     "skill_description",
+    "skill_trial_plan",
     "skill_write",
     "subthread_open",
     "subthread_return",
@@ -1176,7 +1179,9 @@ it("[ADR-0257] only the listing, recall, conversation, mail, perception, vault, 
     "user_notify",
     "workspace_file_apply",
   ]);
-  expect(builtin).toHaveLength(62);
+  expect(
+    builtin.filter(({ authorization }) => !["read", "owner_scope"].includes(authorization)),
+  ).toEqual([]);
 });
 
 it("[ADR-0285] gives the main conversation the subthread tools and a subthread its own, without user_notify", async () => {
@@ -1193,6 +1198,7 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     tellOwner: { run: vi.fn() },
     reviews,
     owed: { run: vi.fn() },
+    recovery: { run: vi.fn(), observe: vi.fn(), repeats: () => false },
     messageOptions: { offer: vi.fn(), offerLaunch: vi.fn(), recordProposalOutcome: vi.fn() },
     subthreads: {
       run: vi.fn(),
@@ -1226,6 +1232,8 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
       "owed_record",
       "owed_review_done",
       "owed_update",
+      "recovery_wait_create",
+      "recovery_wait_cancel",
       ...plan,
     ]),
   );
@@ -1263,6 +1271,8 @@ it("[ADR-0285] gives the main conversation the subthread tools and a subthread i
     "owed_record",
     "owed_review_done",
     "owed_update",
+    "recovery_wait_create",
+    "recovery_wait_cancel",
     ...plan,
   ])
     expect(other).not.toContain(name);

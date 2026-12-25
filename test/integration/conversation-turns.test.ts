@@ -63,7 +63,15 @@ const CONVERSATION_RECALL_BUDGET_PROBE = HEADER_TOKENS + 26;
 const ROOM_FOR_TWO_TURNS = HEADER_TOKENS + 135;
 const ROOM_FOR_ONE_TURN = HEADER_TOKENS + 100;
 
-type Row = readonly [ThreadId, number, "owner" | "agent" | "system", string, string, string];
+type Row = readonly [
+  ThreadId,
+  number,
+  "owner" | "agent" | "system",
+  string,
+  string,
+  string,
+  string?,
+];
 
 const FIRST_ROWS: readonly Row[] = [
   [TALK, 1, "owner", "private", "2026-11-20T03:00:00.000Z", "下周三下午两点有一场电商公司的面试"],
@@ -143,7 +151,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
     };
     const add = (rows: readonly Row[]) =>
       sql((connection) => {
-        for (const [thread, sequence, role, classification, committedAt, text] of rows) {
+        for (const [thread, sequence, role, classification, committedAt, text, id] of rows) {
           const ref = `payload-${thread}-${sequence}`;
           texts.set(ref, text);
           connection
@@ -163,7 +171,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
               ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
             )
             .run(
-              `message-${thread}-${sequence}`,
+              id ?? `message-${thread}-${sequence}`,
               OWNER_ID,
               AGENT_ID,
               thread,
@@ -823,6 +831,46 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
       } as unknown as RuntimeToolInvocation);
     return { call, slots };
   }
+
+  it("[I-261225-f0qx] shows which past words were an option Himawari wrote and the owner only tapped", async () => {
+    const said = "把日语语法应用的数据导出来发我";
+    const { resource, ask } = await recallFixture(20_000, [
+      [TALK, 11, "agent", "private", "2026-11-23T01:00:00.000Z", "数据你想怎么给我？"],
+      [
+        TALK,
+        12,
+        "owner",
+        "private",
+        "2026-11-23T01:00:05.000Z",
+        said,
+        "message:option:export-grammar",
+      ],
+      [TALK, 13, "agent", "private", "2026-11-23T01:00:09.000Z", "好，等你发来。"],
+      [TALK, 14, "owner", "private", "2026-11-23T01:00:12.000Z", `我自己打的：${said}`],
+    ]);
+    try {
+      const { call } = conversationTools(resource);
+      const opened = await call("conversation.open", { conversationId: TALK, sequence: 11 });
+      const spoken = (lines: unknown) =>
+        (lines as { speaker: string; text: string }[]).map(({ speaker, text }) => [speaker, text]);
+      expect(spoken(opened.output["lines"])).toEqual([
+        ["你", "数据你想怎么给我？"],
+        ["用户点了你给的选项", said],
+        ["你", "好，等你发来。"],
+        ["用户", `我自己打的：${said}`],
+      ]);
+      const found = await call("conversation.search", { query: "日语语法应用的数据导出" });
+      const lines = (found.output["turns"] as { lines: unknown[] }[]).flatMap(
+        ({ lines: shown }) => shown,
+      );
+      expect(spoken(lines)).toContainEqual(["用户点了你给的选项", said]);
+      expect((await ask("日语语法应用的数据导出来了吗"))?.text).toContain(
+        `用户点了你给的选项：${said}`,
+      );
+    } finally {
+      await resource.repository.close();
+    }
+  });
 
   it("[ADR-0286] lets the model search past talk by meaning and date and returns who said what on which day", async () => {
     const resource = await fixture();

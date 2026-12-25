@@ -1,4 +1,5 @@
 export * from "./conversation-recall.js";
+export * from "./conversation-speaker.js";
 export * from "./conversation-turns.js";
 export * from "./embedding.js";
 export * from "./episodes.js";

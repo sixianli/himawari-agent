@@ -71,7 +71,7 @@ import Testing
     @Test func decodesAFilePageAndTreatsUnknownKindsAsOther() throws {
         let json = """
         {"payload":{"files":[
-          {"fileId":"thread-artifact:1","threadId":"t1","threadTitle":"周五去大阪","name":"行程.md","kind":"document","origin":"generated","mediaType":"text/markdown","sizeBytes":12,"version":2,"createdAt":"2026-11-24T00:00:00.000Z","deleted":false,"contentPath":"/api/device/v1/files/content/x"},
+          {"fileId":"thread-artifact:1","threadId":"t1","threadTitle":"周五去大阪","name":"行程.md","title":"大阪三天","section":"files","kind":"document","origin":"generated","mediaType":"text/markdown","sizeBytes":12,"version":2,"createdAt":"2026-11-24T00:00:00.000Z","deleted":false,"contentPath":"/api/device/v1/files/content/x"},
           {"fileId":"thread-artifact:2","threadId":"t1","threadTitle":null,"name":"clip.mov","kind":"video","origin":"uploaded","mediaType":"video/quicktime","sizeBytes":1,"version":1,"createdAt":"2026-11-24T00:00:00.000Z","deleted":true,"contentPath":null}
         ],"nextCursor":"abc","generatedAt":"2026-11-26T00:00:00.000Z"}}
         """
@@ -79,21 +79,29 @@ import Testing
         #expect(page.files.map(\.kind) == [.document, .other])
         #expect(page.files.map(\.canOpen) == [true, false])
         #expect(page.nextCursor == "abc")
+        #expect(page.files.map(\.shownName) == ["大阪三天", "clip.mov"])
+        #expect(page.files.map(\.section) == [.files, nil])
     }
 
-    @Test func filtersMapToTheServerQueryAndSearchMatchesNamesOnly() {
-        #expect(OwnerFileFilter.all.payload.kind == nil)
-        #expect(OwnerFileFilter.kind(.image).payload.kind == "image")
-        #expect(OwnerFileFilter.uploaded.payload.origin == "uploaded")
-        #expect(OwnerFileFilter.choices.first == .all)
-        #expect(OwnerFileFilter.choices.last == .uploaded)
-        let files = [
-            OwnerFile(fileId: "1", threadId: "t", threadTitle: "大阪", name: "Osaka plan.md", kind: .document, origin: .generated, mediaType: "text/markdown", sizeBytes: 1, version: 1, createdAt: Date()),
-            OwnerFile(fileId: "2", threadId: "t", threadTitle: "osaka", name: "budget.csv", kind: .data, origin: .generated, mediaType: "text/csv", sizeBytes: 1, version: 1, createdAt: Date()),
-        ]
-        #expect(OwnerFileFilter.matching(files, search: " osaka ").map(\.fileId) == ["1"])
-        #expect(OwnerFileFilter.matching(files, search: "").count == 2)
-        #expect(OwnerFileFilter.matching(files, search: "tokyo").isEmpty)
+    @Test func searchingLooksAcrossEverySectionAndBlankWordsAreNoSearch() {
+        #expect(OwnerFileQuery(section: .photos, search: "  ") == .section(.photos))
+        #expect(OwnerFileQuery(section: .photos, search: "  ").payload == ("photos", nil))
+        #expect(OwnerFileQuery(section: .working, search: " 全球简报 ").payload == (nil, "全球简报"))
+        #expect(OwnerFileQuery.finished.payload == ("finished", nil))
+    }
+
+    @Test func groupsFilesByTheDayAndMonthOfTheGivenCalendarKeepingTheirOrder() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        func file(_ id: String, _ at: String) throws -> OwnerFile {
+            OwnerFile(fileId: id, threadId: "t", threadTitle: nil, name: id, kind: .image, origin: .generated, mediaType: "image/png", sizeBytes: 1, version: 1, createdAt: try Date(at, strategy: .iso8601))
+        }
+        let files = try [file("c", "2026-12-19T15:30:00Z"), file("b", "2026-12-19T14:30:00Z"), file("a", "2026-11-30T14:59:00Z")]
+        let days = OwnerFileGroup.grouping(files, by: .day, calendar: calendar)
+        #expect(days.map { $0.files.map(\.fileId) } == [["c"], ["b"], ["a"]])
+        let months = OwnerFileGroup.grouping(files, by: .month, calendar: calendar)
+        #expect(months.map { $0.files.map(\.fileId) } == [["c", "b"], ["a"]])
+        #expect(OwnerFileGroup.grouping([], by: .day, calendar: calendar).isEmpty)
     }
 
     @Test func onlyAMessageTheServerMarksAsSpokenOffersWhy() throws {
@@ -180,5 +188,13 @@ import Testing
             #expect(diff.kind == expected)
             #expect(diff.rows(expanded: [0], afterLines: []).isEmpty)
         }
+    }
+
+    @Test func theUnchangedLinesOfAPackedJSONFileAreTheOnesTheServerCompared() {
+        let packed = #"{"a":1,"b":[2,3]}"#
+        #expect(OwnerFileDiff.lines(of: packed, count: 7)?[1] == "  \"a\": 1,")
+        #expect(OwnerFileDiff.lines(of: packed, count: 1) == [packed])
+        #expect(OwnerFileDiff.lines(of: "一\n二\n", count: 2) == ["一", "二", ""])
+        #expect(OwnerFileDiff.lines(of: packed, count: 3) == nil)
     }
 }

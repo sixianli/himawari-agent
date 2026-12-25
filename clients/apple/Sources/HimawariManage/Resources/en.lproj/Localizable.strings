@@ -16,6 +16,7 @@
 "approval.partlyUnread" = "Some of this couldn’t be loaded";
 "approval.confirm" = "OK";
 "approval.why" = "Why you're asked";
+"approval.detail" = "Request";
 "approval.fields" = "What gets filled in on the page";
 "approval.why.rule" = "Rule: %@";
 "approval.why.noRule" = "No rule lets it do this on its own yet";
@@ -24,6 +25,7 @@
 "approval.from.unnamed" = "A chat without a title yet";
 "approval.from.task" = "Background task \"%@\"";
 "approval.from.subthread" = "Subthread \"%@\"";
+"payment.page" = "See this page";
 "approval.asked.in" = "You asked in %@";
 "approval.status.approved" = "You said OK";
 "approval.status.denied" = "You said no";
@@ -66,3 +68,5 @@
 "abilities.allowedBySystem" = "Allowed in Settings";
 "handOver.signIn" = "Type account and password";
 "handOver.loginNotSaved" = "The account was filled into the page but not saved to the vault.";
+"macChrome.always" = "Always use my Mac for this site";
+"macChrome.openMyself" = "I’ll open the site myself";

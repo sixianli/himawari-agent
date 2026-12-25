@@ -11,6 +11,7 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case ruleDetail = "18-memory-more-3-rule-detail"
     case deviceAbilities = "19-settings-more-1-abilities"
     case her = "next-3-her"
+    case herSettings = "next-3-her-settings"
     case herApprovals = "next-3-her-approvals"
     case herWaiting = "next-15-her-waiting"
     case herApprovalFromPush = "next-20-her-approval-from-push"
@@ -21,11 +22,15 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herPersonalization = "next-3-her-personalization"
     case herVoice = "next-3-her-voice"
     case herDataAndApps = "next-3-her-data"
+    case herConnectAgent = "next-3-her-connect-agent"
+    case herGmail = "next-3-her-gmail"
+    case herApp = "next-3-her-app"
     case herYourData = "next-3-her-your-data"
     case herDevices = "next-3-her-devices"
     case herNotifications = "next-3-her-notifications"
     case herAllowances = "next-3-her-allowances"
     case herAllowancesEmpty = "next-3-her-allowances-empty"
+    case herAllowance = "next-3-her-allowance"
     case memoryVersions = "next-4-memory-versions"
     case memoryTrash = "next-4-memory-trash"
     case memoryTidyUps = "next-13-memory-tidy-ups"
@@ -50,6 +55,9 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herMailboxLetterSent = "next-20-mailbox-letter-sent"
     case herMailboxSignature = "next-20-mailbox-signature"
     case herMailboxReceiveOnly = "next-20-mailbox-receive-only"
+    case herMailboxAccounts = "next-20-mailbox-accounts"
+    case herMailboxNoAccounts = "next-20-mailbox-accounts-empty"
+    case herMailboxAccount = "next-20-mailbox-account"
     case herNoMailbox = "next-20-her-no-mailbox"
     case herName = "next-10-her-name"
     case herModel = "next-10-her-model"
@@ -101,6 +109,11 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herAppearance = "next-14-her-appearance"
     case herBubbleColor = "next-14-her-bubble-color"
     case herFiles = "next-15-her-files"
+    case herFilesPhotos = "next-15-her-files-photos"
+    case herFilesWorking = "next-15-her-files-working"
+    case herFileInfo = "next-15-her-file-info"
+    case vaultPayments = "next-23-vault-payments"
+    case vaultNoPayments = "next-23-vault-no-payments"
     case herDoneActions = "next-16-done-actions"
     case herDoneActionsEmpty = "next-16-done-actions-empty"
     case herDoneActionUndo = "next-16-done-action-undo"
@@ -126,6 +139,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herSkillChanges = "next-20-her-skill-changes"
     case herSkillTrial = "next-22-her-skill-trial"
     case herSkillTrialWork = "next-22-her-skill-trial-work"
+    case herSkillImport = "next-23-her-skill-import"
+    case herSkillPackage = "next-23-her-skill-package"
 }
 
 public enum ManageDemoMemoryBackground: Sendable {
@@ -137,9 +152,25 @@ public enum ManageDemoMemoryBackground: Sendable {
 
 public struct ManageDemoView: View {
     let screen: ManageDemoScreen
+    let senses: HerSenses?
+    let opening: SenseItem?
+    var doing = HerNow(mood: { .working }, runningRounds: { 1 })
 
     public init(_ screen: ManageDemoScreen) {
         self.screen = screen
+        senses = nil
+        opening = nil
+    }
+
+    init(_ screen: ManageDemoScreen, doing: HerNow) {
+        self.init(screen)
+        self.doing = doing
+    }
+
+    public init(senses: HerSenses, opening: SenseItem?) {
+        screen = .herDataAndApps
+        self.senses = senses
+        self.opening = opening
     }
 
     public var body: some View {
@@ -155,7 +186,9 @@ public struct ManageDemoView: View {
         case .deviceAbilities:
             her([.devices, .device(ManageDemo.phoneId)])
         case .her:
-            her([])
+            her([], fileStore: ManageDemo.latestFileStore(), tasks: AnyView(GroupedPage(M.tasksTitle) {}), doing: doing)
+        case .herSettings:
+            her([.settings])
         case .herApprovals:
             her([.approvals])
         case .herWaiting:
@@ -175,7 +208,13 @@ public struct ManageDemoView: View {
         case .herVoice:
             her([.voice])
         case .herDataAndApps:
-            her([.dataAndApps])
+            her([.dataAndApps] + (opening.map { [.sense($0)] } ?? []))
+        case .herConnectAgent:
+            her([.dataAndApps, .connectAgent])
+        case .herGmail:
+            her([.dataAndApps, .gmail])
+        case .herApp:
+            her([.dataAndApps, .app("github")])
         case .herChatApp:
             her([.dataAndApps, .chatApp(ChatAppsStore.demoName)], chatApps: .demoConnected())
         case .herChatAppSetup:
@@ -192,6 +231,8 @@ public struct ManageDemoView: View {
             her([.about])
         case .herAllowancesEmpty:
             her([.allowances], allowances: false)
+        case .herAllowance:
+            her([.allowances, .allowance("allowance:a3")])
         case .memoryVersions:
             NavigationStack { MemoryRootView(store: ManageDemo.memoryStore(), opening: .memory("m5")) }
         case .memoryTrash:
@@ -240,6 +281,12 @@ public struct ManageDemoView: View {
             her([.mailbox, .mailboxSignature])
         case .herMailboxReceiveOnly:
             her([.mailbox], mailbox: .demo(sends: false))
+        case .herMailboxAccounts:
+            her([.mailbox, .mailboxAccounts])
+        case .herMailboxNoAccounts:
+            her([.mailbox, .mailboxAccounts], mailbox: .demo(accounts: []))
+        case .herMailboxAccount:
+            her([.mailbox, .mailboxAccounts, .mailboxAccount(MailboxStore.demoAccountAddress)])
         case .herNoMailbox:
             her([], mailbox: MailboxStore(gateway: ManageGateway(transport: NoTransport())))
         case .herName:
@@ -350,7 +397,18 @@ public struct ManageDemoView: View {
         case .herBubbleColor:
             her([.personalization, .bubbleColor], personal: true)
         case .herFiles:
-            her([.files], fileStore: ManageDemo.latestFilesStore())
+            her([.files], fileStore: ManageDemo.latestFileStore())
+        case .herFilesPhotos:
+            her([.files], fileStore: ManageDemo.latestFileStore(showing: .photos))
+        case .herFilesWorking:
+            her([.files], fileStore: ManageDemo.latestFileStore(showing: .working))
+        case .herFileInfo:
+            NavigationStack { FileInfoPage(store: ManageDemo.latestFileStore(), file: ManageDemo.latestFiles()[0]) }
+                .environment(\.findsFileInChat) { _ in {} }
+        case .vaultPayments:
+            VaultPaymentsDemo(payments: .demo(DoneActionsStore.demoPayments()))
+        case .vaultNoPayments:
+            VaultPaymentsDemo(payments: .demo([]))
         case .herDoneActions:
             her([.doneActions], fileStore: FileChangesDemo.store())
         case .herDoneActionsEmpty:
@@ -381,6 +439,10 @@ public struct ManageDemoView: View {
             her([.skills, .skill(SkillShelf.expenseName), .skillTrial(SkillShelf.expenseName)])
         case .herSkillTrialWork:
             her([.skills, .skill(SkillShelf.expenseName), .skillTrial(SkillShelf.expenseName), .skillTrialWork(SkillShelf.expenseName)])
+        case .herSkillImport:
+            her([.skills, .skillImport])
+        case .herSkillPackage:
+            her([.skills, .skill(SkillShelf.notesName), .skillPackage(SkillShelf.notesName)], skills: .demoInstalled())
         case .herDoneActionFile:
             her([.doneActions, .doneActionFile(DoneActionsStore.demoFileId)], fileStore: FileChangesDemo.store())
         case .herFileVersions:
@@ -394,23 +456,28 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, tasks: AnyView? = nil, doing: HerNow = .quiet, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil, skills: SkillShelf = .demo()) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
-            skills: SkillsStore(shelf: .demo()),
+            skills: SkillsStore(shelf: skills),
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
             timers: timers,
             mailbox: mailbox,
             doneActions: doneActions,
+            connections: ConnectionsDemo.store(),
             chatApps: chatApps,
-            agents: agents,
+            agents: agents ?? ConnectionsDemo.agents(),
+            gmail: ConnectionsDemo.gmail(),
             personal: store ?? (personal ? ManageDemo.personalStore(refused: modelsRefused) : nil),
             files: fileStore ?? OwnerFilesStore(files: []),
             gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport),
             memoryImport: memoryImport,
             listening: DemoListening(),
             actions: actions,
+            senses: senses,
+            tasks: tasks,
+            doing: doing,
             messageOpener: { _, _ in {} },
             path: path,
             opening: opening
@@ -472,8 +539,8 @@ public enum ManageBench {
         )
     }
 
-    public static func herPage() -> some View {
-        ManageDemoView(.her)
+    public static func herPage(busy: @escaping @MainActor @Sendable () -> Int) -> some View {
+        ManageDemoView(.her, doing: HerNow(mood: { busy().isMultiple(of: 2) ? .thinking : .working }, runningRounds: busy))
     }
 }
 
@@ -519,6 +586,19 @@ extension DoneActionsStore {
         }
     }
 
+    static func demoPayments(now: Date = Date()) -> [DoneAction] {
+        let browser = DoneAction.Detail(zh: "用浏览器", en: "Use the browser", ja: "ブラウザを使う")
+        func paid(_ id: String, _ title: String, _ preview: String, _ state: DoneAction.State, days: Double) -> DoneAction {
+            let at = now.addingTimeInterval(-days * 86_400)
+            let words = title + "\n" + preview
+            return DoneAction(entryId: id, threadId: "thread-main", threadTitle: "买咖啡豆", tool: "browser", detail: browser, title: title, preview: preview, state: state, undo: .none, basis: .approved, createdAt: at, settledAt: at, thing: DoneAction.Thing(text: DoneAction.Detail(zh: words, en: words, ja: words)))
+        }
+        return [
+            paid("payment-unknown", "付给 豆の店 ¥3,480", "mame.example", .unknown, days: 0.1),
+            paid("payment-beans", "付好了：豆の店 ¥3,480", "订单号：M-20261201\nmame.example", .done, days: 22),
+        ]
+    }
+
     static func demoEntries(now: Date = Date(), calendar: Calendar = .current) -> [DoneAction] {
         func at(days: Int, _ hour: Int, _ minute: Int = 0) -> Date {
             let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: now)) ?? now
@@ -550,6 +630,28 @@ extension DoneActionsStore {
     }
 }
 
+struct VaultPaymentsDemo: View {
+    @State var payments: DoneActionsStore
+
+    var body: some View {
+        NavigationStack {
+            SettingsPage(title: M.vaultTitle) {
+                Section {
+                    Label {
+                        Text(M.vaultAdd)
+                    } icon: {
+                        RowIcon(.plus)
+                    }
+                } footer: {
+                    Text(M.vaultIntro).foregroundStyle(Color.hmMuted)
+                }
+                PaymentsSection(store: payments)
+            }
+        }
+        .task { await payments.load() }
+    }
+}
+
 @MainActor
 private final class MailboxDemoServer {
     var mailbox: Mailbox
@@ -559,19 +661,30 @@ private final class MailboxDemoServer {
     }
 }
 
+@MainActor
+public enum MailboxDemo {
+    public static func store() -> MailboxStore { .demo() }
+}
+
 extension MailboxStore {
     static let demoForwardedId = "mail-forwarded"
     static let demoStrangerId = "mail-stranger"
     static let demoSentId = "mail-sent"
+    static let demoAccountAddress = "h1a2b3c4d5e6@example.com"
+    static let demoAccounts = [
+        Mailbox.Account(site: "shop.example", address: demoAccountAddress, closed: false, passwordKept: true),
+        Mailbox.Account(site: "salon.example", address: "h9f8e7d6c5b4@example.com", closed: true, passwordKept: true),
+    ]
 
-    static func demo(paused: Bool = false, letters: [MailboxLetter] = demoLetters(), sends: Bool = true) -> MailboxStore {
+    static func demo(paused: Bool = false, letters: [MailboxLetter] = demoLetters(), accounts: [Mailbox.Account] = demoAccounts, sends: Bool = true) -> MailboxStore {
         let shown = MailboxDemoServer(mailbox: Mailbox(
             address: "himawari@example.com",
             paused: paused,
             domain: "example.com",
             domainExpiresAt: Calendar.current.date(byAdding: .month, value: 9, to: Date()),
             ownerMailboxes: [Mailbox.OwnerMailbox(address: "andy@example.org")],
-            signature: sends ? demoSignature("Andy") : nil
+            signature: sends ? demoSignature("Andy") : nil,
+            accounts: accounts
         ))
         return MailboxStore(
             backend: MailboxBackend(
@@ -582,7 +695,11 @@ extension MailboxStore {
                     return letter
                 },
                 change: { shown.mailbox.paused = $0 },
-                sign: { shown.mailbox.signature = demoSignature($0 ?? "Andy") }
+                sign: { shown.mailbox.signature = demoSignature($0 ?? "Andy") },
+                changeAccount: { address, close in
+                    guard let index = shown.mailbox.accounts?.firstIndex(where: { $0.address == address }) else { return }
+                    shown.mailbox.accounts?[index].closed = close
+                }
             ),
             mailbox: shown.mailbox
         )
@@ -653,15 +770,19 @@ extension TimersStore {
 enum ManageDemo {
     static func latestFiles() -> [OwnerFile] {
         let now = Date(timeIntervalSince1970: 1_796_000_000)
-        func file(_ id: String, _ name: String, _ kind: OwnerFile.Kind, _ type: String, version: Int, minutesAgo: Double) -> OwnerFile {
-            OwnerFile(fileId: id, threadId: "thread-demo", threadTitle: nil, name: name, kind: kind, origin: .generated, mediaType: type, sizeBytes: 2048, version: version, createdAt: now.addingTimeInterval(-minutesAgo * 60))
+        func file(_ id: String, _ name: String, _ title: String?, _ section: OwnerFile.Section, _ kind: OwnerFile.Kind, _ type: String, origin: OwnerFile.Origin = .generated, version: Int = 1, minutesAgo: Double) -> OwnerFile {
+            OwnerFile(fileId: id, threadId: "thread-demo", threadTitle: nil, name: name, title: title, section: section, kind: kind, origin: origin, mediaType: type, sizeBytes: 2048, version: version, createdAt: now.addingTimeInterval(-minutesAgo * 60))
         }
         return [
-            file("f-peashooter-2", "peashooter.html", .web, "text/html", version: 2, minutesAgo: 5),
-            file("f-beihai-ride-1", "北海骑行攻略.md", .document, "text/markdown", version: 1, minutesAgo: 20),
-            file("f-beihai-6", "beihai_pdf_v2.py", .code, "text/x-python", version: 6, minutesAgo: 40),
-            file("f-cover-1", "封面.png", .image, "image/png", version: 1, minutesAgo: 60),
-            file("f-notes-1", "notes.txt", .document, "text/plain", version: 1, minutesAgo: 90),
+            file("f-peashooter-2", "peashooter.html", "豌豆射手", .files, .web, "text/html", version: 2, minutesAgo: 5),
+            file("f-beihai-6", "beihai_pdf_v2.py", nil, .working, .code, "text/x-python", version: 6, minutesAgo: 40),
+            file("f-photo-1", "IMG_0412.png", "窗边的花", .photos, .image, "image/png", origin: .uploaded, minutesAgo: 60),
+            file("f-notes-1", "notes.txt", "去北海带的东西", .files, .document, "text/plain", minutesAgo: 90),
+            file("f-beihai-ride-1", "北海骑行攻略.md", "北海两日骑行", .files, .document, "text/markdown", minutesAgo: 100),
+            file("f-photo-2", "IMG_0411.png", nil, .photos, .image, "image/png", origin: .uploaded, minutesAgo: 120),
+            file("f-photo-3", "sunset.png", "傍晚", .photos, .image, "image/png", minutesAgo: 60 * 26),
+            file("f-photo-4", "sketch.png", "草图", .photos, .image, "image/png", minutesAgo: 60 * 30),
+            file("f-photo-5", "IMG_0398.png", nil, .photos, .image, "image/png", origin: .uploaded, minutesAgo: 60 * 24 * 40),
         ]
     }
 
@@ -682,13 +803,20 @@ enum ManageDemo {
     第二天去涠洲岛，坐 `8:30` 的船。
     """
 
-    @MainActor static func latestFilesStore() -> OwnerFilesStore {
-        OwnerFilesStore(files: latestFiles(), contents: [
+    @MainActor static func latestFileStore(showing section: OwnerFile.Section = .files) -> OwnerFilesStore {
+        let store = OwnerFilesStore(files: latestFiles(), contents: [
+            "f-peashooter-2": Data("<!doctype html><meta name=viewport content='width=device-width'><body style='margin:0;background:#bfe3a8;font:700 44px sans-serif;padding:40px'>豌豆射手</body>".utf8),
             "f-beihai-ride-1": Data(rideGuide.utf8),
-            "f-peashooter-2": Data("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>豌豆射手</title></head><body><h1>豌豆射手</h1><p>点草地种下一棵。</p></body></html>".utf8),
-            "f-cover-1": FileChangesDemo.picture(sun: true),
-            "f-notes-1": Data("周五前把骑行路线发给大家。\n".utf8),
+            "f-beihai-6": Data("from pathlib import Path\n\nfor page in sorted(Path('pages').glob('*.png')):\n    print(page.name)\n".utf8),
+            "f-notes-1": Data("去北海带的东西\n- 防晒霜\n- 充电宝\n- 雨衣\n".utf8),
+            "f-photo-1": FileChangesDemo.picture(sun: true),
+            "f-photo-2": FileChangesDemo.picture(sun: false),
+            "f-photo-3": FileChangesDemo.picture(sun: false),
+            "f-photo-4": FileChangesDemo.picture(sun: true),
+            "f-photo-5": FileChangesDemo.picture(sun: false),
         ])
+        store.section = section
+        return store
     }
 
     static let phoneId = "dev_demoPhone000000000000"
@@ -1141,6 +1269,13 @@ public enum FileChangesDemo {
             .padding(DesignTokens.Size.pagePaddingX * (sun ? 2 : 5))
             .background(sun ? DesignTokens.Colors.fill2.color : DesignTokens.Colors.successRing.color)
             .frame(width: DesignTokens.Size.bubbleMaxWidth, height: DesignTokens.Size.bubbleMaxWidth)
+        return DemoPicture.png(view)
+    }
+}
+
+@MainActor
+enum DemoPicture {
+    static func png(_ view: some View) -> Data {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         #if os(iOS)
@@ -1151,5 +1286,4 @@ public enum FileChangesDemo {
         #endif
     }
 }
-
 #endif

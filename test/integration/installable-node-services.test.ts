@@ -1,4 +1,5 @@
 import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import {
   access,
   chmod,
@@ -199,6 +200,20 @@ beforeAll(async () => {
   await chmod(configurationPath, 0o600);
   await chmod(publicConfigurationPath, 0o600);
 }, 120_000);
+
+const pins = JSON.parse(
+  readFileSync(path.join(repositoryRoot, "scripts/operations/backup/pins.json"), "utf8"),
+);
+const sqliteRsyncRoot = path.join(os.tmpdir(), `himawari-sqlite-rsync-${pins.sqliteRsync.version}`);
+
+beforeAll(() => {
+  const built = spawnSync(
+    "bash",
+    [path.join(repositoryRoot, "scripts/operations/backup/install-backup.sh"), "sqlite-rsync"],
+    { encoding: "utf8", env: { ...process.env, BACKUP_ROOT: sqliteRsyncRoot } },
+  );
+  expect(built.status, built.stderr).toBe(0);
+}, 240_000);
 
 afterEach(async () => {
   await cleanupChildren();
@@ -582,19 +597,6 @@ describe("installable Node services and admin CLI", { timeout: 60_000 }, () => {
       unitPath,
       `Environment=PATH=${path.dirname(process.execPath)}:/usr/bin:/bin\nEnvironment=HOME=${work}\nEnvironment=LANG=C.UTF-8\nExecStart=/bin/true --prefix ${release} --config x\n`,
     );
-    const pins = JSON.parse(
-      await readFile(path.join(repositoryRoot, "scripts/operations/backup/pins.json"), "utf8"),
-    );
-    const sqliteRsyncRoot = path.join(
-      os.tmpdir(),
-      `himawari-sqlite-rsync-${pins.sqliteRsync.version}`,
-    );
-    const built = spawnSync(
-      "bash",
-      [path.join(repositoryRoot, "scripts/operations/backup/install-backup.sh"), "sqlite-rsync"],
-      { encoding: "utf8", env: { ...process.env, BACKUP_ROOT: sqliteRsyncRoot } },
-    );
-    expect(built.status, built.stderr).toBe(0);
     const passwordFile = path.join(work, "restic-password");
     await writeFile(passwordFile, "offsite-backup-test-password", { mode: 0o600 });
     const settings = {

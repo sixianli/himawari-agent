@@ -1,3 +1,4 @@
+import HimawariDesign
 import SwiftUI
 
 public enum ReadPhase: Equatable, Sendable {
@@ -51,5 +52,18 @@ struct LoadFailedState: View {
             Button(M.tryAgain) { Task { await retry() } }
                 .buttonStyle(.bordered)
         }
+    }
+}
+
+struct LoadingState: View {
+    var body: some View {
+        ProgressView().controlSize(.large)
+    }
+}
+
+extension View {
+    func fillsPage() -> some View {
+        frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+            .outsideRowCard()
     }
 }

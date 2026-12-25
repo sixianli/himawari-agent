@@ -39,7 +39,7 @@
     {
       "feature": "记忆的连带改动和夜里整理：对话里的一行提示、记忆页“最近的整理”、整批撤回",
       "scenes": ["next-13-chat-memory-notice", "next-13-memory-tidy-ups", "next-13-memory-batch"],
-      "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页有“最近的整理”一组，点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一组（演示里撤回不会真发出去）",
+      "checks": "改了记忆的回答下面有一行灰字（连带改动、整理作废各一行），普通回答没有；记忆页最下面有“最近的整理”一行，点进去一批一行，再点进去是那一批，有“撤回这一批”，拿不准的单独一组；没有批次的记忆页没有这一行（演示里撤回不会真发出去）",
       "tests": [
         "HimawariUITests/ChatOptionsTests/testAReplyThatChangedMemoriesSaysSoInOneLineAndAnOrdinaryReplyDoesNot",
         "HimawariUITests/SettingsPagesTests/testRecentTidyUpsOpenABatchWithItsUndoAndThePlainMemoryPageHasNone"
@@ -54,11 +54,12 @@
         "16-chat-states-9-result-unconfirmed",
         "16-chat-states-10-failed"
       ],
-      "checks": "点输入栏里文字的上方、下方、左边和文字本身，每次都弹出键盘、输入框拿到焦点；打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示；顶上的形象跟着状态变：安静时空闲、查东西时在办事、没连上时睡觉；顶上会动的 3D 形象不往无障碍树里放任何场景零件（正在办事的聊天里，形象范围内没有类型不明的元素）；要深色打开的演示场景真的画成深色、浅色的是浅色；字号调到最大时顶上的形象跟着变大、但最多大到默认的一倍半，聊天记录里每一行字占的面积都比默认字号大一半以上（单行短字变宽、长字换行变高）；回答到一半断线时过程行不再说“正在查路线”，改说没连上，连上的回答照常显示进度",
+      "checks": "点输入栏里文字的上方、下方、左边和文字本身，每次都弹出键盘、输入框拿到焦点；打字后出现发送钮、只有空格不出现；长按空输入框出现“粘贴”，粘贴后字进输入框并出现发送钮；长按回答出现菜单，点别处菜单收起、回答停回原处；没连上的聊天提示没连上，连上的不提示；顶上的形象跟着状态变：安静时空闲、查东西时在办事、没连上时睡觉；开了“减弱动态效果”用的静止画面里向日葵一定画得出来，圆里不会一直是空的；顶上会动的 3D 形象不往无障碍树里放任何场景零件（正在办事的聊天里，形象范围内没有类型不明的元素）；要深色打开的演示场景真的画成深色、浅色的是浅色；字号调到最大时顶上的形象跟着变大、但最多大到默认的一倍半，聊天记录里每一行字占的面积都比默认字号大一半以上（单行短字变宽、长字换行变高）；回答到一半断线时过程行不再说“正在查路线”，改说没连上，连上的回答照常显示进度",
       "tests": [
         "HimawariUITests/ChatComposerTests/testTappingAnywhereOnTheInputBarBringsUpTheKeyboard",
         "HimawariUITests/ChatComposerTests/testTypingBringsUpTheSendButton",
         "HimawariUITests/ChatComposerTests/testTheAvatarAtTheTopShowsWhatHimawariIsDoing",
+        "HimawariUITests/ChatComposerTests/testTheStillAvatarIsDrawnAndNeverLeavesTheCircleEmpty",
         "HimawariUITests/ChatComposerTests/testTheMovingHimawariAtTheTopAddsNothingToTheAccessibilityTree",
         "HimawariUITests/ChatComposerTests/testTheChatAvatarGrowsWithTheTextSizeAndStopsShortOfCrowdingTheChat",
         "HimawariUITests/ChatComposerTests/testADemoSceneAskedForTheDarkLookIsDrawnDarkWhateverTheSavedAppearance",
@@ -190,12 +191,37 @@
       ]
     },
     {
+      "feature": "付款前的卡：店、东西、总价、用什么付，变价了说没付并重新问（ADR 0398）",
+      "scenes": ["next-23-chat-payment-card", "next-23-chat-payment-changed"],
+      "checks": "买东西那一轮下面有付款卡：店名和网址、大字总价、东西、运费、用什么付、送达、退货、以后扣不扣钱各一行，按钮是“付 ¥3,480”和“不买”，没有“以后都行”；点“看网页上这一页”打开那一页；没变过价的卡不说变价；变价的卡第一句是“没付，总价变了”，写你同意的、现在的和差在哪，按钮写新的总价，不再给旧的总价",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testAPaymentCardSaysTheShopTheTotalAndWhatItIsPaidWithAndOpensThePage",
+        "HimawariUITests/ChatComposerTests/testAPaymentWhoseTotalChangedSaysItWasNotPaidAndAsksForTheNewTotal"
+      ]
+    },
+    {
+      "feature": "保险箱里“付过的”（ADR 0398）",
+      "scenes": ["next-23-vault-payments", "next-23-vault-no-payments"],
+      "checks": "付过东西以后保险箱多一行“付过的”，写几笔；点进去每笔写店和金额，没确认的写“可能付了，还没确认”，确认了的不写；点开一笔看得到订单号；一笔都没付过时这一行不出现",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testTheVaultListsWhatWasPaidAndSaysWhichPaymentIsNotConfirmed"
+      ]
+    },
+    {
       "feature": "改了文件之后没说话：这一轮结束系统补一条，列出改了哪些文件，点开看差异、撤回这个文件（ADR 0338 第 5 步）",
       "scenes": ["next-20-chat-file-note"],
       "checks": "中途停下的那一轮下面有“系统补充”卡，标题“这一轮改了 1 个文件，Himawari 没提”，文件行写“改了”和加 3 删 2；点开是这一轮的改动和“撤回这个文件”，撤回后关掉回到聊天，那一行写“已撤回”；“在‘做过的事’里看”打开做过的事；改完说过话的那一轮（next-18）没有补充卡",
       "tests": [
         "HimawariUITests/ChatComposerTests/testARoundThatChangedAFileAndSaidNothingGetsANoteThatOpensTheChangesAndUndoesIt",
         "HimawariUITests/ChatComposerTests/testAChangedFileOffersItsChangesWithCountsAndAFreshFileDoesNot"
+      ]
+    },
+    {
+      "feature": "Himawari 用自己的名义注册网站，点一次卡（ADR 0382）",
+      "scenes": ["next-20-chat-sign-up-card"],
+      "checks": "那一轮下面有“用 Himawari 的名义注册天气网站？”卡：显示的名字、用的地址、密码在 iPhone 上当场生成、不花钱、条款、网站各一行，条款带下划线、能点开；按钮是“注册”和“先不注册”。点“注册”以后手机直接弹出刷脸，刷完不再出保险箱的单子；取消刷脸才出现那张单子",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testRegisteringAWebsiteShowsOneCardWithTheAddressTheTermsLinkAndThatItIsFree"
       ]
     },
     {
@@ -255,6 +281,17 @@
       ]
     },
     {
+      "feature": "网站不让云端浏览器进时换到你 Mac 的 Chrome（ADR 0381 决定 6～8）",
+      "scenes": ["next-21-chat-mac-card", "next-21-chat-mac-away-card"],
+      "checks": "Mac 连着时卡上写要做什么、会用到什么、会留下什么，按钮是“只这一次”“这个网站以后都用 Mac”“不用”，没有通用的放行选择；Mac 没连着时写明没连着，按钮是“Mac 连上后接着办”“我自己打开网站”“不用”，没有“以后都用”，也没有正在办的那一行",
+      "tests": [
+        "HimawariUITests/ChatComposerTests/testASiteThatRefusesTheCloudBrowserAsksOnceForYourMacWithThreeAnswers",
+        "HimawariUITests/ChatComposerTests/testAMacThatIsAwayOffersToGoOnLaterOrToOpenTheSiteYourselfAndNeverSaysItIsWorking",
+        "HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudWaitsForYourMacAndIsFinishedOnceTheMacConnectsWithoutAskingAgain",
+        "HimawariUITests/EndToEndTests/testASiteThatRefusesTheCloudAsksForYourConnectedMacAndANoEndsIt"
+      ]
+    },
+    {
       "feature": "消息菜单：回复、复制、选择文字",
       "scenes": ["next-5-chat-select-text", "next-5-chat-copied", "next-5-chat-replying"],
       "checks": "长按回答出菜单：回复会在输入框里显示在回复谁，取消回复后消失；复制后在输入框长按粘贴，粘进来的是这条回答；选择文字直接在这条气泡上选（不另开一页），从长按时手指下的那个词开始选，不整段全选，拷贝出来的是那个词；点别处结束选择",
@@ -268,9 +305,10 @@
     {
       "feature": "左滑聊天看每条消息的时间",
       "scenes": ["next-5-chat-sent-times"],
-      "checks": "没滑时屏幕右边缘没有时间露出来的笔画；滑开后每条消息右边有时间，而且没有被屏幕边切掉（手指滑动那一下还没测）",
+      "checks": "没滑时屏幕右边缘没有时间露出来的笔画；滑开后每条消息右边有时间，而且没有被屏幕边切掉；手指在正文上左滑会露出时间，在表格或代码框上左滑，消息原地不动",
       "tests": [
-        "HimawariUITests/ChatMessageMenuTests/testTheTimeOfAMessageStaysOffTheScreenUntilTheChatIsPulledAside"
+        "HimawariUITests/ChatMessageMenuTests/testTheTimeOfAMessageStaysOffTheScreenUntilTheChatIsPulledAside",
+        "HimawariUITests/ChatMessageMenuTests/testPullingATableOrACodeBlockSidewaysLeavesTheMessagesWhereTheyAre"
       ]
     },
     {
@@ -278,6 +316,8 @@
       "scenes": [
         "next-2-chat-format",
         "next-2-chat-format-streaming",
+        "next-2-chat-table",
+        "next-2-chat-table-records",
         "next-5-chat-rich",
         "next-5-chat-replied"
       ],
@@ -349,6 +389,7 @@
       "feature": "Himawari 页：各组入口，个性化、语音、数据和应用、你的数据、关于、名字、模型",
       "scenes": [
         "next-3-her",
+        "next-3-her-settings",
         "next-3-her-personalization",
         "next-3-her-voice",
         "next-3-her-data",
@@ -363,10 +404,11 @@
         "next-22-her-model-jobs-unexamined",
         "next-22-her-model-job"
       ],
-      "checks": "Himawari 页列出照片和文件、定时提醒、个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于，评测、隐私、设置、后台办事和旧组名都不再出现；Himawari 页和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页点一下就换模型、不用按完成，推理强度只列这个模型有的档位、换到没有这一档的模型用最接近的一档、不能设的写“这个模型不能设”，按模型名或供应商名能搜到、搜不到会说没有找到，供应商拒绝的模型收成一行“暂时用不了”、点开看到原因和供应商原话、全部正常时没有这一行；选了“自动”时写出现在用的是谁，“哪种活用哪个模型”里只有考过的活带成绩、能点开看每个模型答对几道，没考过的不带；各页在最大字号下能滑到最后一行（改名字还没测）",
+      "checks": "Himawari 页最上面是形象，正在办事时形象在动手、空着时在歇着；默认字号下不用滑就能看到等你同意、记忆、照片和文件（连最近三样的预览）、任务（写正在做几件，没有在做的不写）、做过的事、定时提醒、设置、开发者；个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于都在“设置”里，评测、隐私、后台办事不再出现；Himawari 页、设置和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页点一下就换模型、不用按完成，推理强度只列这个模型有的档位、换到没有这一档的模型用最接近的一档、不能设的写“这个模型不能设”，按模型名或供应商名能搜到、搜不到会说没有找到，供应商拒绝的模型收成一行“暂时用不了”、点开看到原因和供应商原话、全部正常时没有这一行；选了“自动”时写出现在用的是谁，“哪种活用哪个模型”里只有考过的活带成绩、能点开看每个模型答对几道，没考过的不带；各页在最大字号下能滑到最后一行（改名字还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsItsEntriesAndNoOldOnes",
+        "HimawariUITests/SettingsPagesTests/testTheSettingsPageHoldsTheRarelyChangedEntries",
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt",
         "HimawariUITests/SettingsPagesTests/testOneTapOnAModelPutsItToUseAndTheStrengthFollowsWhatThatModelHas",
@@ -442,10 +484,11 @@
       ]
     },
     {
-      "feature": "额度：每天能用多少、按天查看",
-      "scenes": ["next-3-her-allowances", "next-3-her-allowances-empty"],
-      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
+      "feature": "不用再问：按管多久分组、点进去收回、动手前等不等你",
+      "scenes": ["next-3-her-allowances", "next-3-her-allowances-empty", "next-3-her-allowance"],
+      "checks": "按“以后都行”“几天内都行”“这件事里都行”分组，行里没有撤销按钮；点进一条才有“以后先问我”，点了回到清单、只少这一条、空了的组不留标题；“发出前等几秒”在这一页，写着现在的秒数；没有时写“还没有”，不出空组；最大字号下能滑到最后一行（改天数和秒数要连真实服务器，还没测）",
       "tests": [
+        "HimawariUITests/SettingsPagesTests/testAllowancesAreGroupedByHowLongTheyLastAndTakenBackFromTheirOwnPage",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
@@ -462,8 +505,9 @@
         "next-9-timers-condition-done",
         "next-9-her-no-timers"
       ],
-      "checks": "每一页都在最大字号下能滑到最后一行（页里的编辑、删除等操作还没测）",
+      "checks": "先列接下来的、暂停的排最后，没有暂停的不出空组；一条自己的页面里，继续在撤销上面，撤销下面写着撤了会怎样；每一页都在最大字号下能滑到最后一行（真的暂停、撤销要连真实服务器，还没测）",
       "tests": [
+        "HimawariUITests/SettingsPagesTests/testTimersShowWhatComesNextFirstPausedOnesLastAndEveryActionSaysWhatItDoes",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
@@ -649,6 +693,14 @@
       ]
     },
     {
+      "feature": "让 Himawari 买东西：一张付款卡，点一次就付好，记进保险箱的“付过的”（ADR 0398）",
+      "scenes": [],
+      "checks": "反向：请 Himawari 在测试商店买东西，卡上写店名和总价，点“不买”后回答说没有付款，商店没收到订单。再请一次，点“付 ¥3,480”后回答说付好了，商店正好收到一单、金额就是卡上那个数，保险箱页多出“付过的”，点开列出这一笔",
+      "tests": [
+        "HimawariUITests/EndToEndTests/testOneYesOnThePaymentCardPlacesOneOrderAndANoPlacesNone"
+      ]
+    },
+    {
       "feature": "接手卡上“输入账号密码”：在手机上填，直接登进云端浏览器",
       "scenes": [],
       "checks": "保险箱里没有的网站，Himawari 停在登录页请你来时，卡片上有“输入账号密码”；填好点填入，回答说你在手机上填好了、页面到了登录后的地址，回答里没有你填的密码，也没打开实时画面，服务器记同意。反向：不是登录的接手卡没有这个按钮",
@@ -693,7 +745,7 @@
       ]
     },
     {
-      "feature": "Himawari 的邮箱：地址、收到的信、发出的信、信末那一行、停用和重新启用",
+      "feature": "Himawari 的邮箱：地址、收到的信、发出的信、网站上的账号、信末那一行、停用和重新启用",
       "scenes": [
         "next-20-mailbox",
         "next-20-mailbox-off",
@@ -705,16 +757,22 @@
         "next-20-mailbox-letter-sent",
         "next-20-mailbox-signature",
         "next-20-mailbox-receive-only",
-        "next-20-her-no-mailbox"
+        "next-20-mailbox-accounts",
+        "next-20-mailbox-accounts-empty",
+        "next-20-mailbox-account",
+        "next-20-her-no-mailbox",
+        "next-20-chat-letter"
       ],
-      "checks": "写出地址，点复制变成“复制好了”，有“存进通讯录”；停用后换成“重新启用”，再点换回来；Himawari 页那一行停用时写“停用了”，没有邮箱的服务器不出现这一行；每封信写是谁来的，陌生人的信不写“你转来的”；打开转来的信能看到标题和附件名；没有信时说“还没有信”；发出的信写着写给谁，打开能看到信末那一行；信末那一行能改名字；还不能发信的邮箱不出现这两行；每一页都在最大字号下能滑到最后一行（系统的新建联系人页要通讯录权限，还没测）",
+      "checks": "照着信写的回答下面有一行“你转来的信”，点开就是那封信，关掉回到对话，普通回答没有这一行；写出地址，点复制变成“复制好了”，有“存进通讯录”；停用后换成“重新启用”，再点换回来；Himawari 页那一行停用时写“停用了”，没有邮箱的服务器不出现这一行；每封信写是谁来的，陌生人的信不写“你转来的”；打开转来的信能看到标题和附件名；没有信时说“还没有信”；发出的信写着写给谁，打开能看到信末那一行；信末那一行能改名字；还不能发信的邮箱不出现这两行；网站上的账号一个网站一行，关掉的写“地址关了”，点进去能关掉和重新打开那个专用地址，没注册过时说“还没有注册过网站”；每一页都在最大字号下能滑到最后一行（系统的新建联系人页要通讯录权限，还没测）",
       "tests": [
+        "HimawariUITests/ChatOptionsTests/testAnAnswerToAForwardedLetterOpensThatLetterAndAnOrdinaryAnswerOffersNone",
         "HimawariUITests/SettingsPagesTests/testHimawarisMailboxShowsItsAddressCopiesItAndTurnsOffAndOnAgain",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageSaysTheMailboxIsOffAndHidesItWhereThereIsNone",
         "HimawariUITests/SettingsPagesTests/testAMailSaysWhatEachAddressIsWhenItIsReadOut",
         "HimawariUITests/SettingsPagesTests/testReceivedMailSaysWhoEachIsFromAndOnlyTheOwnersIsCalledTheirs",
         "HimawariUITests/SettingsPagesTests/testSentMailIsListedByWhoItWentToAndOpensWithItsLastLine",
         "HimawariUITests/SettingsPagesTests/testTheNameInTheLastLineChangesAndIsHiddenWhereNothingIsSent",
+        "HimawariUITests/SettingsPagesTests/testWebsiteAccountsSayWhichAddressIsClosedAndOneTapClosesOrReopensIt",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
     },
@@ -724,6 +782,15 @@
       "checks": "技能页写“6 条里，带着它做到 6 条，不带 3 条”；点开逐条写带着和不带各做到几次；看两边做出来的，默认是带着的那边，切到不带才出现不带那边的理由；没试过的自带技能不显示试跑",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial"
+      ]
+    },
+    {
+      "feature": "装技能和插件包：先拆开看，点了才装，能整包停用",
+      "scenes": ["next-23-her-skill-import", "next-23-her-skill-package"],
+      "checks": "拆开的那一页写着里面有几个技能、要连的应用、不装的 1 条自动运行的命令；点一个技能看得到全文；点取消，技能列表里没有它们；点装上，列表里出现这两个，点进去写着正在试；插件包页关掉启用，两个都停用；自带的技能没有“来自插件包”",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testAPluginIsOpenedFirstAndOnlyInstallsWhenAsked",
+        "HimawariUITests/SettingsPagesTests/testAPluginCanBeTurnedOffAsAWhole"
       ]
     },
     {
@@ -740,7 +807,7 @@
       ]
     },
     {
-      "feature": "做过的事：清单、撤回、试着撤回、发出前等几秒",
+      "feature": "做过的事：清单、撤回、试着撤回",
       "scenes": [
         "next-16-done-actions",
         "next-16-done-actions-empty",
@@ -752,7 +819,7 @@
         "next-16-done-action-memory",
         "next-18-done-action-file"
       ],
-      "checks": "清单每行写那样东西和它现在的样子（提醒写提醒时间，删了写已撤回），不写撤回状态字，最下面有发出前等几秒；详情页标题只写种类，先列东西本身（提醒时间点进提醒），再写为什么（来源、时间、原话或 Himawari 的理由），按钮写明后果（删除这个提醒），点了原地变成已删除；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮；同一次交代改的记忆只占一行，写数量和主人原话，别的事仍各占一行；点进去列出每条记忆原文，单条能恢复、能全部恢复，写明为什么没先问，不再写“照你立的规则”；改过的记忆写改前原文和主人原话，按钮写改回原来的样子；改过的文件右边写加删行数，点开看改了哪些行，“撤回这个文件”一点就撤回（改等待秒数要连真实服务器，还没测）",
+      "checks": "清单每行写那样东西和它现在的样子（提醒写提醒时间，删了写已撤回），不写撤回状态字，“发出前等几秒”不在这一页；详情页标题只写种类，先列东西本身（提醒时间点进提醒），再写为什么（来源、时间、原话或 Himawari 的理由），按钮写明后果（删除这个提醒），点了原地变成已删除；发出的信和之后改过的规则没有撤回钮；空清单说没有；试着撤回后说交给 Himawari 并收起按钮；同一次交代改的记忆只占一行，写数量和主人原话，别的事仍各占一行；点进去列出每条记忆原文，单条能恢复、能全部恢复，写明为什么没先问，不再写“照你立的规则”；改过的记忆写改前原文和主人原话，按钮写改回原来的样子；改过的文件右边写加删行数，点开看改了哪些行，“撤回这个文件”一点就撤回",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testDoneActionsListEachThingWithWhatItIsNowAndOneTapDoesWhatTheButtonSays",
         "HimawariUITests/SettingsPagesTests/testDoneActionsShowOneRowPerRequestNamingEachMemoryAndRestoreOneOrAll",
@@ -762,11 +829,18 @@
       ]
     },
     {
-      "feature": "照片和文件：同一个文件只占一行，显示最新版和“第 N 版”",
-      "scenes": ["next-15-her-files"],
-      "checks": "三个文件各一行，多版本的文件副标题写“第 N 版”，只有一版的不写；点进去能打开、能回来；长按分享弹出系统分享面板、面板里有可点的项、关掉后列表还能用；Markdown 和网页分享先选 PDF 或原文件，选 PDF 后系统面板分享的是 PDF，图片直接出系统面板不问格式（旧版本的切换要连真实服务器，还没测）",
+      "feature": "照片和文件：分照片、文件、过程文件三段，用文件自己的标题，能搜，文件名和版本收进“文件信息”（ADR 0385）",
+      "scenes": [
+        "next-15-her-files",
+        "next-15-her-files-photos",
+        "next-15-her-files-working",
+        "next-15-her-file-info"
+      ],
+      "checks": "“文件”一段每个文件一行、写标题不写文件名，脚本和照片都不在里面；“过程文件”里有脚本、没有成品；“照片”里五张都在；从照片一段搜脚本名也能找到、写“找到 1 个”和它是过程文件，搜不到时不写“找到”；文件信息有原始文件名、第几版、回到对话和分享，点版本能打开；长按分享弹出系统分享面板、面板里有可点的项、关掉后列表还能用；Markdown 和网页分享先选 PDF 或原文件，选 PDF 后系统面板分享的是 PDF，图片直接出系统面板不问格式（旧版本的切换和真的跳回对话要连真实服务器，还没测）",
       "tests": [
-        "HimawariUITests/SettingsPagesTests/testTheFilesListShowsOneRowPerFileWithItsVersionOnlyWhenThereAreSeveral",
+        "HimawariUITests/SettingsPagesTests/testTheFilesPageNamesFilesByTheirTitleAndKeepsWorkingFilesApart",
+        "HimawariUITests/SettingsPagesTests/testSearchingFilesLooksInEverySectionAndSaysHowManyWereFound",
+        "HimawariUITests/SettingsPagesTests/testFileInfoHoldsTheFileNameTheVersionAndTheWayBackToTheConversation",
         "HimawariUITests/SettingsPagesTests/testSharingAFileOpensTheSystemShareSheetAndClosingItReturnsToTheList",
         "HimawariUITests/SettingsPagesTests/testSharingAMarkdownFileAsksPdfOrOriginalAndPdfReachesTheShareSheet",
         "HimawariUITests/SettingsPagesTests/testSharingAnImageGoesStraightToTheShareSheetWithoutAskingForPdf",
@@ -820,6 +894,16 @@
       "uncovered": "只显示没有往来记录的子线程，没有可操作的东西；子线程的点开和往来记录由上面一行的测试操作"
     },
     {
+      "feature": "步骤页和聊天里的 JSON：先给看得懂的，再给能折叠的原始数据（ADR 0385）",
+      "scenes": ["next-8-step-json", "next-8-step-words", "next-8-step-failed", "next-5-chat-json"],
+      "checks": "网页步骤先出正文、作者、喜欢，“从哪来的”单独一组，给模型看的提醒和分页字段、花括号都不出现；切到“原始数据”后字段一个不少，套在字符串里的 JSON 也拆开了，点“复制”变成“已复制”；结果只是几个字的步骤没有“原始数据”；聊天里挤成一行的 JSON 自动分行，能点开看两种样子，不是 JSON 的代码块没有这个按钮",
+      "tests": [
+        "HimawariUITests/BackgroundWorkTests/testAStepShowsTheContentFirstAndTheRawDataAsATreeThatFolds",
+        "HimawariUITests/BackgroundWorkTests/testAStepWhoseResultIsPlainWordsOffersNoRawData",
+        "HimawariUITests/ChatMessageMenuTests/testJSONInAnAnswerIsLaidOutAndOpensInTheSameTwoLooks"
+      ]
+    },
+    {
       "feature": "任务列表和每一轮的过程、子任务树（ADR 0337）",
       "scenes": ["next-8-tasks", "next-8-tasks-round-split", "next-8-tasks-round-plain"],
       "checks": "任务列表每轮用模型起的标题，没起好的用原话开头，开过子任务的轮写“拆成 N 个子任务”、没开的不写；开过子任务的轮按“这一轮的步骤”和“收到…交回后”分段，子任务挂在开它的那一步下面、点进去是子任务页；没开子任务的轮只有步骤，没有子任务行和交回段",
@@ -835,10 +919,11 @@
         "next-7-delete-perception-days",
         "next-7-delete-perception-episode"
       ],
-      "checks": "左滑一段经历先问再删，取消不删、确认后报删了几条；按经历和按天能来回切；经历详情页删整段先问、确认后报删了几条",
+      "checks": "点一天或左滑一段经历都先问再删，取消不删、确认后报删了几条；按经历和按天能来回切；经历详情页删整段先问、确认后报删了几条",
       "tests": [
         "HimawariUITests/PerceptionDeletionTests/testSwipingAnEpisodeAsksFirstAndCancelKeepsIt",
         "HimawariUITests/PerceptionDeletionTests/testTheSegmentsSwitchBetweenEpisodesAndDays",
+        "HimawariUITests/PerceptionDeletionTests/testTappingADayAsksBeforeDeletingItAndCancelKeepsIt",
         "HimawariUITests/PerceptionDeletionTests/testDeletingAWholeEpisodeAsksFirst"
       ]
     },
@@ -863,19 +948,31 @@
       ]
     },
     {
-      "feature": "感知：位置详情的“一直允许”开关",
+      "feature": "感知：位置页的地图、今天去过的地方、以前的日子、一个地方的改名和删除",
       "scenes": ["19-senses-4-detail"],
-      "checks": "开关能点、采集位置时不是灰的；系统没给一直允许时不会自己变成开（真系统授权弹窗在演示里测不了）",
+      "checks": "有地图；标题写的个数和列出的行数一样，每个地方只有一行，写当地时间；没记到离开的那一次写明，记到的不写；一个地方的页面有地址，改名后页面和列表都换成新名字，删掉一次先问、删完回列表、个数跟着减、别的地方还在；以前的日子只列有记录的，写的个数和点进去的一样；“不打开 App 也记”写系统实际给没给，系统没给时点了也不会变成始终允许（真系统授权弹窗和跳去“设置”“地图”在演示里测不了）",
       "tests": [
-        "HimawariUITests/SensesPageTests/testTheLocationAlwaysAllowSwitchCanBeTappedAndFollowsTheSystemAnswer"
+        "HimawariUITests/SensesPageTests/testTheLocationPageShowsTheMapAndEveryPlaceOfTheDayOnceWithTheLocalTime",
+        "HimawariUITests/SensesPageTests/testAPlaceIsRenamedAndDeletedFromItsOwnPage",
+        "HimawariUITests/SensesPageTests/testEarlierDaysCountWhatTheirPagesList",
+        "HimawariUITests/SensesPageTests/testRecordingWhenTheAppIsClosedFollowsTheSystemAnswer"
       ]
     },
     {
-      "feature": "感知：总览",
-      "scenes": ["19-senses-1-overview"],
-      "checks": "感知页每一行点开都有页面、能回来",
+      "feature": "数据和应用：每一行写 Himawari 能看还是能改，接入一个 agent，Gmail 和外部应用的页面",
+      "scenes": [
+        "19-senses-1-overview",
+        "next-3-her-connect-agent",
+        "next-3-her-gmail",
+        "next-3-her-app"
+      ],
+      "checks": "日历、提醒事项、健康、位置、Gmail、GitHub 各写能看、能改、能发里实际给了的；没给权限或关着的通讯录、照片、剪贴板不写能看能改；授权失效的写要重新连接；每一行点开都有页面、能回来；分享和 Safari 不在这一页，在“关于”里，点得开；接入 agent 的页面有地址和三步，点复制才变成“已复制”；已经能发邮件的 Gmail 不再要发信授权，断开先问；自带的应用没有“移除”（真的去应用网站登录、断开要连真实服务器，演示里测不了）",
       "tests": [
-        "HimawariUITests/SensesPageTests/testEveryRowOnTheSensesPageOpensAPageYouCanGoBackFrom"
+        "HimawariUITests/SensesPageTests/testEveryRowOnDataAndAppsWithTheSensesOpensAPageYouCanGoBackFrom",
+        "HimawariUITests/SensesPageTests/testSharingAndSafariAreUnderAbout",
+        "HimawariUITests/SettingsPagesTests/testDataAndAppsSaysOnEveryRowWhatHimawariMayDoWithIt",
+        "HimawariUITests/SettingsPagesTests/testConnectingAnAgentShowsTheAddressAndSaysWhenItWasCopied",
+        "HimawariUITests/SettingsPagesTests/testTheAppPagesNeverOfferWhatIsAlreadyGrantedAndSayWhatDisconnectingDoes"
       ]
     },
     {
@@ -1013,11 +1110,12 @@
       ]
     },
     {
-      "feature": "在办事：小蜜蜂叼着当时在用的工具对应的东西飞回来",
-      "scenes": ["motion-bee-web", "motion-bee-mail", "motion-bee-file"],
-      "checks": "搜网页时顶上的形象去叼地球、不叼信封；读邮件时叼信封；改文件时叼纸、不叼地球（别的工具叼花粉球、安静时没有蜜蜂由“顶上的形象跟着状态变”那条用例查）",
+      "feature": "在办事：小蜜蜂叼着这一步在碰的东西飞回来，花照这一步的动作做；步骤一换就跟着换，点了停下会点头",
+      "scenes": ["motion-bee-web", "motion-bee-mail", "motion-bee-file", "motion-bee-round"],
+      "checks": "搜网页时顶上的形象找地球、不读信；读邮件时读信；改文件时改纸、不找地球；一轮里步骤从搜网页换到读邮件、改文件，形象跟着换；这个版本的 App 不认识的步骤叼花粉球；停下以后先显示“停下了”，几秒后回到安静（安静时没有蜜蜂由“顶上的形象跟着状态变”那条用例查）",
       "tests": [
-        "HimawariUITests/ChatComposerTests/testTheBeeAtTheTopFetchesWhatTheToolInUseWorksOn"
+        "HimawariUITests/ChatComposerTests/testTheBeeAtTheTopFetchesWhatTheStepWorksOn",
+        "HimawariUITests/ChatComposerTests/testTheAvatarFollowsEachStepThenNodsAtAStopAndRests"
       ]
     },
     {

@@ -9,7 +9,7 @@ struct DoneActionBatchPage: View {
 
     var body: some View {
         let batch = store.batch(runId)
-        SettingsPage(title: batch.map(M.doneActionBatchTitle) ?? M.doneActionsTitle) {
+        GroupedPage(batch.map(M.doneActionBatchTitle) ?? M.doneActionsTitle) {
             if let batch {
                 heading(batch)
                 ForEach([DoneAction.MemoryChange.forgotten, .updated, .saved], id: \.self) { change in
@@ -46,23 +46,21 @@ struct DoneActionBatchPage: View {
         NavigationLink(value: HerPage.Page.doneAction(entry.entryId)) {
             VStack(alignment: .leading, spacing: SL.rowTextGap) {
                 Text(entry.thing.map { M.doneActionDetail($0.text) } ?? M.doneActionMemoryHidden)
-                    .hmType(SL.rowValue)
                     .foregroundStyle(entry.thing == nil ? Color.hmMuted : Color.hmText)
                     .lineLimit(3)
                 if let before = entry.thing?.before {
                     Text(M.batchBefore(M.doneActionDetail(before)))
-                        .hmType(DesignTokens.TypeScale.caption)
+                        .font(.subheadline)
                         .foregroundStyle(Color.hmMuted)
                         .lineLimit(2)
                 }
                 if let state = M.doneActionMemoryState(entry) {
                     Text(state)
-                        .hmType(DesignTokens.TypeScale.caption)
+                        .font(.subheadline)
                         .foregroundStyle(Color.hmMuted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, SL.rowTextGap)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if entry.canUndo {
@@ -91,7 +89,7 @@ struct DoneActionBatchPage: View {
                 Button {
                     Task { await store.undoAll(batch) }
                 } label: {
-                    Text(M.doneActionUndoAll(batch)).frame(maxWidth: .infinity)
+                    Text(M.doneActionUndoAll(batch))
                 }
                 .disabled(batch.undoable.contains { store.working.contains($0.entryId) })
                 .accessibilityIdentifier("done-action-batch-undo")
@@ -109,7 +107,7 @@ struct DoneActionBatchPage: View {
     @ViewBuilder
     private func why(_ batch: DoneActionBatch) -> some View {
         if batch.entries.contains(where: { $0.grant == nil }) {
-            TimersNote(text: M.doneActionWhy)
+            Text(M.doneActionWhy).foregroundStyle(Color.hmMuted)
         }
     }
 }

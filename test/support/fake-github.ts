@@ -52,6 +52,7 @@ interface FakeRepository {
   readonly madeByGithub: Set<string>;
   mergeQueue: boolean;
   refuseMerge: string | null;
+  refuseRules: string | null;
   readonly hooks: {
     readonly id: number;
     config: Record<string, string>;
@@ -128,6 +129,7 @@ export async function fakeGithub(): Promise<FakeGithub> {
       madeByGithub: new Set<string>(),
       mergeQueue: false,
       refuseMerge: null,
+      refuseRules: "Upgrade to GitHub Pro or make this repository public to enable this feature.",
     };
     repositories.set(fullName.toLowerCase(), repository);
     return repository;
@@ -279,8 +281,12 @@ export async function fakeGithub(): Promise<FakeGithub> {
         },
       ];
     }
-    if (/^\/rules\/branches\/[^/]+$/u.test(rest))
-      return [200, repository.mergeQueue ? [{ type: "merge_queue" }] : []];
+    if (/^\/rules\/branches\/[^/]+$/u.test(rest)) {
+      if (repository.mergeQueue) return [200, [{ type: "merge_queue" }]];
+      return repository.refuseRules === null
+        ? [200, []]
+        : [403, { message: repository.refuseRules }];
+    }
     return undefined;
   };
   const shown = async (repository: FakeRepository, pull: FakePull) => ({

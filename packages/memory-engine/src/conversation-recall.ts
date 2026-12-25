@@ -12,6 +12,7 @@ import {
   CONVERSATION_RECALL_UNFINISHED,
   renderPrompt,
 } from "@himawari-agent/prompt-catalog";
+import { conversationSpeaker } from "./conversation-speaker.js";
 import type { ConversationLine, ConversationTurnHit } from "./conversation-turns.js";
 import { localDay } from "./episodes.js";
 import {
@@ -55,7 +56,7 @@ function clippedToTokens(text: string, maximum: number): string {
 }
 
 function speaker(line: ConversationLine): string {
-  return line.role === "owner" ? "用户" : "你";
+  return conversationSpeaker(line);
 }
 
 function turnText(

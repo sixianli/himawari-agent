@@ -58,11 +58,27 @@ final class AllowancesTests: XCTestCase {
         XCTAssertEqual(store.allowances.map(\.title), ["给 田中 发邮件", "改日历里的工作日程", "订酒店时付定金以外的事", "回复房东"])
     }
 
-    func testThisTaskAllowancesNameTheTaskAndFallBackToTheDay() async throws {
+    func testAllowancesAreGroupedByHowLongTheyLast() async throws {
         let store = await store(AllowanceServer(refuseRevoke: false))
-        let scopes = store.allowances.map(M.allowanceScope)
-        XCTAssertTrue(scopes[2].contains("订酒店"))
-        XCTAssertFalse(scopes[3].contains("订酒店"))
+        XCTAssertEqual(store.allowanceGroups.map(\.term), [.always, .days, .thisTask])
+        XCTAssertEqual(store.allowanceGroups.map { $0.allowances.map(\.allowanceId) }, [["allowance:a1"], ["allowance:a2"], ["allowance:a3", "allowance:a4"]])
+        XCTAssertEqual(store.allowanceGroups.flatMap(\.allowances).count, store.allowances.count)
+    }
+
+    func testAnAllowanceOfAnUnknownLengthIsStillListed() throws {
+        let allowance = try JSONDecoder().decode(OwnerAllowance.self, from: Data(#"{"allowanceId":"a","allowFor":"this_week","title":"t","operation":"o","createdAt":"2026-11-25T03:00:00.000Z"}"#.utf8))
+        XCTAssertEqual(allowance.term, .other)
+        XCTAssertNil(M.allowanceTerm(allowance.term))
+        XCTAssertEqual(M.allowanceLasts(allowance), "this_week")
+    }
+
+    func testEachRowSaysUntilWhenOrForWhichTaskAndFallsBackToTheDay() async throws {
+        let store = await store(AllowanceServer(refuseRevoke: false))
+        let notes = store.allowances.map(M.allowanceNote)
+        let until = try XCTUnwrap(Timestamp.parse("2026-12-02T03:00:00.000Z").map(M.pairedDay))
+        XCTAssertTrue(try XCTUnwrap(notes[1]).contains(until))
+        XCTAssertEqual(notes[2], "订酒店")
+        XCTAssertTrue(try XCTUnwrap(notes[3]).contains(try XCTUnwrap(M.allowanceChosenOn(store.allowances[3]))))
     }
 
     func testAnOlderServerWithoutAllowancesShowsNone() throws {

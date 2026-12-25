@@ -81,6 +81,7 @@ import {
 } from "./production-cache-keepalive.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import type { FailureSource } from "./production-failure-isolation.js";
+import { ProductionFileLabels } from "./production-file-labels.js";
 import {
   DEFAULT_MEMORY_BACKGROUND_SETTINGS,
   type MemoryBackgroundSettings,
@@ -134,6 +135,7 @@ import {
 } from "./production-run-timing.js";
 import { ProductionThreadTitles } from "./production-thread-titles.js";
 import { createProductionTitledRuntime } from "./production-titled-runtime.js";
+import type { ProductionToolRecovery } from "./production-tool-recovery.js";
 import { ProductionUploadedFiles } from "./production-uploaded-files.js";
 import type { ModelOutageBreaker } from "./retry-backoff.js";
 
@@ -151,6 +153,12 @@ export interface ProductionRunCompositionOptions {
     request: MemoryWorkRequest,
     prompt: string,
     admission: TrustedModelAdmissionGate,
+  ) => Promise<string>;
+  readonly generateFileLabels?: (
+    request: MemoryWorkRequest,
+    prompt: string,
+    admission: TrustedModelAdmissionGate,
+    files: number,
   ) => Promise<string>;
   readonly onTitleFailure?: (error: unknown) => void;
   readonly mainModel?: Pick<MainModel, "consider" | "afterCompaction">;
@@ -259,6 +267,7 @@ export interface ProductionRunCompositionOptions {
     ProductionProjects,
     "remote" | "runtime" | "lineOf" | "lastModelResponse" | "toolResult" | "runEnded"
   >;
+  readonly recovery?: Pick<ProductionToolRecovery, "runtime">;
   readonly onRunSettled?: (runId: string, status: "completed" | "failed" | "cancelled") => void;
   readonly onRunAbandoned?: (runId: string) => void;
   readonly onRunFailed?: (runId: RuntimeRequest["runId"]) => void;
@@ -727,7 +736,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
     ...(options.modelFallback ? { modelFallback: options.modelFallback } : {}),
     ...(options.modelUsage ? { usage: options.modelUsage } : {}),
   });
-  const runtime: AgentRuntimePort = options.projects
+  const workRuntime: AgentRuntimePort = options.projects
     ? options.projects.runtime(
         chatRuntime,
         new RemotePiRuntime({
@@ -750,6 +759,7 @@ export function createProductionRunComposition(options: ProductionRunComposition
         }),
       )
     : chatRuntime;
+  const runtime = options.recovery?.runtime(workRuntime, options.tools, projection) ?? workRuntime;
   const titles = options.generateTitle
     ? new ProductionThreadTitles({
         threads: repository.threadRepository(),
@@ -955,8 +965,9 @@ export function createProductionRunComposition(options: ProductionRunComposition
         })
       : undefined;
   const generateTitle = options.generateTitle;
+  const generateFileLabels = options.generateFileLabels;
   const roundTitleBackground = generateTitle
-    ? new ProductionMemoryBackground({
+    ? new ProductionMemoryBackground<"round-titles" | "file-labels">({
         work: [
           new ProductionRoundTitles({
             threads: repository.threadRepository(),
@@ -987,6 +998,40 @@ export function createProductionRunComposition(options: ProductionRunComposition
                 ),
               ),
           }),
+          ...(generateFileLabels
+            ? [
+                new ProductionFileLabels({
+                  labels: repository.fileLabels(),
+                  payloads,
+                  protector,
+                  clock,
+                  assertActive: () => authority.assertActive(),
+                  externalTag: () => options.egress.externalTag(),
+                  generate: (request, prompt, call) =>
+                    generateFileLabels(
+                      {
+                        ...request,
+                        threadId: call.threadId as MemoryWorkRequest["threadId"],
+                        runId: `file-labels:${call.runId}` as MemoryWorkRequest["runId"],
+                      },
+                      prompt,
+                      backgroundModelAdmission(
+                        {
+                          ownerId,
+                          agentId,
+                          budget: memoryBudget,
+                          assertActive: () => authority.assertActive(),
+                          now: () => clock.now(),
+                        },
+                        { kind: "round-titles", threadId: call.threadId, claimedBy: claimant() },
+                        `round-titles:${call.threadId}`,
+                        "FILE_LABEL_MODEL_CALLS_EXHAUSTED",
+                      ),
+                      call.files,
+                    ),
+                }),
+              ]
+            : []),
         ],
         settings: () => DEFAULT_MEMORY_BACKGROUND_SETTINGS,
         clock,

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type {
   ApprovalChangeMarker,
   ApprovalRequest,
+  ApprovedOnCreation,
   AttentionDecisionCommit,
   AttentionDecisionCommitResult,
   AttentionPolicyState,
@@ -45,6 +46,7 @@ import type {
 } from "@himawari-agent/application";
 import {
   approvalMatchesIntent,
+  approvalOutlivesRun,
   isApprovalResolutionReplay,
 } from "@himawari-agent/application/action-intent-snapshot";
 import type {
@@ -90,6 +92,7 @@ import { SqliteDecisionLedgerOperations } from "./sqlite-decision-ledger-operati
 import { SqliteDeveloperMetricsOperations } from "./sqlite-developer-metrics-operations.ts";
 import { SqliteDeviceActionOperations } from "./sqlite-device-action-operations.ts";
 import { SqliteExternalMemoryProposalOperations } from "./sqlite-external-memory-proposal-operations.ts";
+import { SqliteFileLabelOperations } from "./sqlite-file-label-operations.ts";
 import { SqliteInboxOperations } from "./sqlite-inbox-operations.ts";
 import { SqliteLegacyRunStorageOperations } from "./sqlite-legacy-run-storage-operations.ts";
 import { SqliteMailAllowanceOperations } from "./sqlite-mail-allowance-operations.ts";
@@ -141,6 +144,7 @@ import { SqliteSubthreadOperations } from "./sqlite-subthread-operations.ts";
 import { SqliteThreadArtifactOperations } from "./sqlite-thread-artifact-operations.ts";
 import { SqliteThreadOperations } from "./sqlite-thread-operations.ts";
 import { SqliteThreadPromptBundleOperations } from "./sqlite-thread-prompt-bundle-operations.ts";
+import { SqliteToolRecoveryOperations } from "./sqlite-tool-recovery-operations.ts";
 import { SqliteTrialOperations } from "./sqlite-trial-operations.ts";
 import { SqliteVaultOperations } from "./sqlite-vault-operations.ts";
 import { SqliteWebPushOperations } from "./sqlite-web-push-operations.ts";
@@ -397,6 +401,7 @@ export class SqliteDurableOperations {
   private readonly phoneCalls: SqlitePhoneCallOperations;
   private readonly mailAllowance: SqliteMailAllowanceOperations;
   private readonly owed: SqliteOwedOperations;
+  private readonly toolRecovery: SqliteToolRecoveryOperations;
   private readonly projects: SqliteProjectOperations;
   private readonly projectGithub: SqliteProjectGithubOperations;
   private readonly skillTrials: SqliteSkillTrialOperations;
@@ -438,6 +443,7 @@ export class SqliteDurableOperations {
   private readonly applePush: SqliteApplePushOperations;
   private readonly perception: SqlitePerceptionOperations;
   private readonly threadArtifacts: SqliteThreadArtifactOperations;
+  private readonly fileLabels: SqliteFileLabelOperations;
   private readonly threadPromptBundles: SqliteThreadPromptBundleOperations;
   private readonly sensitiveInterceptions: SqliteSensitiveInterceptionOperations;
   private readonly memoryBook: SqliteMemoryBookOperations;
@@ -522,6 +528,7 @@ export class SqliteDurableOperations {
     this.phoneCalls = new SqlitePhoneCallOperations(database, fail, assertDiskHeadroom);
     this.mailAllowance = new SqliteMailAllowanceOperations(database, fail);
     this.owed = new SqliteOwedOperations(database, fail, assertDiskHeadroom);
+    this.toolRecovery = new SqliteToolRecoveryOperations(database, fail, assertDiskHeadroom);
     this.projects = new SqliteProjectOperations(database, fail, assertDiskHeadroom);
     this.projectGithub = new SqliteProjectGithubOperations(database, fail, assertDiskHeadroom);
     this.subthreads = new SqliteSubthreadOperations(database, fail, assertDiskHeadroom);
@@ -602,6 +609,7 @@ export class SqliteDurableOperations {
     this.applePush = new SqliteApplePushOperations(database, fail, assertDiskHeadroom);
     this.perception = new SqlitePerceptionOperations(database, fail, assertDiskHeadroom);
     this.threadArtifacts = new SqliteThreadArtifactOperations(database, fail, assertDiskHeadroom);
+    this.fileLabels = new SqliteFileLabelOperations(database, fail, assertDiskHeadroom);
     this.threadPromptBundles = new SqliteThreadPromptBundleOperations(
       database,
       fail,
@@ -790,6 +798,7 @@ export class SqliteDurableOperations {
     if (operation.startsWith("mainThreadReview."))
       return this.mainThreadReviews.execute(operation, payload);
     if (operation.startsWith("owed.")) return this.owed.execute(operation, payload);
+    if (operation.startsWith("toolRecovery.")) return this.toolRecovery.execute(operation, payload);
     if (operation.startsWith("acceptance.")) return this.acceptance.execute(operation, payload);
     if (operation.startsWith("projectGithub."))
       return this.projectGithub.execute(operation, payload);
@@ -828,6 +837,7 @@ export class SqliteDurableOperations {
     if (operation.startsWith("deviceActions."))
       return this.deviceActions.execute(operation, payload);
     if (operation.startsWith("perception.")) return this.perception.execute(operation, payload);
+    if (operation.startsWith("fileLabel.")) return this.fileLabels.execute(operation, payload);
     if (operation.startsWith("threadArtifact."))
       return this.threadArtifacts.execute(operation, payload);
     if (operation.startsWith("threadPromptBundle."))
@@ -918,7 +928,9 @@ export class SqliteDurableOperations {
         this.assertDiskHeadroom();
         return this.automaticReviews.finish((payload as { input: AutomaticReviewFinish }).input);
       case "authorization.createApproval":
-        return this.createApproval((payload as { request: ApprovalRequest }).request);
+        return this.createOwnApproval(
+          payload as { request: ApprovalRequest; approvedWith?: ApprovedOnCreation },
+        );
       case "authorization.findApprovalByIntent":
         return this.findApprovalByIntent((payload as { intentId: string }).intentId);
       case "authorization.getApproval":
@@ -2061,6 +2073,33 @@ export class SqliteDurableOperations {
     );
   }
 
+  private createOwnApproval(input: {
+    readonly request: ApprovalRequest;
+    readonly approvedWith?: ApprovedOnCreation;
+  }): ApprovalRequest {
+    const { request, approvedWith } = input;
+    if (!approvedWith) {
+      if (request.policyAuthorization)
+        this.fail("PORT_INVALID_OPERATION", "A policy approval never waits for the Owner");
+      return this.createApproval(request);
+    }
+    return this.database
+      .transaction(() => {
+        const created = this.createApproval(request);
+        if (created.id !== request.id) return created;
+        return this.resolveApproval({
+          approvalRequestId: request.id,
+          expectedRevision: request.revision,
+          semanticSnapshotHash: request.semanticSnapshotHash,
+          resolution: "approved",
+          decidedAt: approvedWith.decidedAt,
+          grant: approvedWith.grant,
+          recentAuthenticationRef: null,
+        });
+      })
+      .immediate();
+  }
+
   private createApproval(request: ApprovalRequest): ApprovalRequest {
     this.assertDiskHeadroom();
     return this.database
@@ -2200,7 +2239,7 @@ export class SqliteDurableOperations {
         const { display, intentSnapshot } = current as GovernedApprovalRequest;
         if (
           !run ||
-          (!display?.handOver &&
+          (!approvalOutlivesRun(display) &&
             terminalRunStatuses(intentSnapshot.capabilityRef ?? "").includes(run.status))
         )
           this.fail(
@@ -2234,6 +2273,7 @@ export class SqliteDurableOperations {
         ...(input.recentAuthenticationRef !== undefined
           ? { recentAuthenticationRef: input.recentAuthenticationRef }
           : {}),
+        ...(input.ownerOpens ? { ownerOpens: input.ownerOpens } : {}),
       };
       if (input.grant) this.insertGrant(input.grant);
       this.database

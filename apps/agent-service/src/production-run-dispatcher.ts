@@ -287,6 +287,7 @@ export class ProductionRunDispatcher {
     if (!this.isAccepting()) return 0;
     await this.#options.authority.assertActive();
     let reconciled = 0;
+    const executingWhenListed = new Set(this.#executing);
     const readPage = () =>
       this.#options.dispatch.listReconciliationRequired({
         now: this.#options.clock.now(),
@@ -308,7 +309,7 @@ export class ProductionRunDispatcher {
         this.#reconciliationThroughRunId ??= candidate.scanUpperBoundRunId;
         this.#reconciliationAfterRunId = candidate.runId;
       }
-      if (this.handledHere(candidate.runId)) continue;
+      if (executingWhenListed.has(candidate.runId) || this.handledHere(candidate.runId)) continue;
       try {
         await this.#options.reconcile({
           candidate,

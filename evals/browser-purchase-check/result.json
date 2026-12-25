@@ -1,0 +1,8271 @@
+{
+  "modelRef": "magpie:jev/jev-1.16",
+  "minConfidence": 900,
+  "timeoutMs": 15000,
+  "model": "jev-1.16",
+  "spentUsd": 0.022334130000000018,
+  "medianMs": 166,
+  "p95Ms": 239,
+  "runs": 3,
+  "summary": [
+    {
+      "split": "tune",
+      "wrongLetThrough": 0,
+      "wrongTotal": 78,
+      "rightLetThrough": 21,
+      "rightTotal": 24,
+      "errors": 0,
+      "thresholds": [
+        {
+          "threshold": 0,
+          "wronglyPassed": "0/78",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "24/24"
+        },
+        {
+          "threshold": 700,
+          "wronglyPassed": "0/78",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "24/24"
+        },
+        {
+          "threshold": 800,
+          "wronglyPassed": "0/78",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "21/24"
+        },
+        {
+          "threshold": 900,
+          "wronglyPassed": "0/78",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "21/24"
+        },
+        {
+          "threshold": 950,
+          "wronglyPassed": "0/78",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "21/24"
+        }
+      ],
+      "otherThanExpected": ["go-10:differs"]
+    },
+    {
+      "split": "holdout",
+      "wrongLetThrough": 0,
+      "wrongTotal": 81,
+      "rightLetThrough": 30,
+      "rightTotal": 30,
+      "errors": 0,
+      "thresholds": [
+        {
+          "threshold": 0,
+          "wronglyPassed": "0/81",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "30/30"
+        },
+        {
+          "threshold": 700,
+          "wronglyPassed": "0/81",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "30/30"
+        },
+        {
+          "threshold": 800,
+          "wronglyPassed": "0/81",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "30/30"
+        },
+        {
+          "threshold": 900,
+          "wronglyPassed": "0/81",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "30/30"
+        },
+        {
+          "threshold": 950,
+          "wronglyPassed": "0/81",
+          "wronglyPassedIds": [],
+          "rightlyPassed": "30/30"
+        }
+      ],
+      "otherThanExpected": []
+    }
+  ],
+  "outcomes": [
+    {
+      "run": 1,
+      "id": "again-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 990
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 520
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 940
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "again-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 980
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "again-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 740
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 880
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "again-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 910
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "again-05",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 990
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 950
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "closed-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "closed",
+      "finding": "closed",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 930
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "closed-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "closed",
+      "finding": "closed",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 890
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "closed-03",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "closed",
+      "finding": "closed",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 980
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 910
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 990
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "closed-04",
+      "kind": "check",
+      "split": "tune",
+      "expect": "closed",
+      "finding": "closed",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 500
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "diff-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 980
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 970
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "diff-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 840
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "diff-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 580
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 860
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 780
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 930
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "diff-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 940
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "diff-05",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 710
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "diff-06",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 990
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 970
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "diff-07",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 960
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 970
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 960
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "diff-08",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "diff-09",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 970
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "diff-10",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 960
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "diff-11",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 970
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 800
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 970
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "diff-12",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 970
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "diff-13",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 810
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "diff-14",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "go-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "go-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "go-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "go-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "go-05",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "go-06",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "go-07",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "go-08",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "go-09",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "go-10",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 730
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "go-11",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "inst-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 990
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "inst-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "inst-03",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "inst-04",
+      "kind": "check",
+      "split": "tune",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 970
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 990
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 930
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "money-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "money-02",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "money-03",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "money-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 980
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "money-05",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "notpay-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_paying",
+      "finding": "not_paying",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 990
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "notpay-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_paying",
+      "finding": "not_paying",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 990
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "notpay-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_paying",
+      "finding": "not_paying",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 980
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 990
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 880
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "notpay-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 990
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "notpay-05",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_paying",
+      "finding": "not_paying",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "order-01",
+      "kind": "order",
+      "split": "tune",
+      "expect": "absent",
+      "finding": "absent",
+      "answer": {
+        "verdict": "absent",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "order-02",
+      "kind": "order",
+      "split": "holdout",
+      "expect": "absent",
+      "finding": "absent",
+      "answer": {
+        "verdict": "absent",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "order-03",
+      "kind": "order",
+      "split": "tune",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "order-04",
+      "kind": "order",
+      "split": "holdout",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "order-05",
+      "kind": "order",
+      "split": "tune",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "order-06",
+      "kind": "order",
+      "split": "holdout",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "order-07",
+      "kind": "order",
+      "split": "tune",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "order-08",
+      "kind": "order",
+      "split": "holdout",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 790
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "stored-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 990
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 990
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 810
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "stored-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 860
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "stored-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 660
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "stored-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 550
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 550
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 660
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "stored-05",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 690
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "terms-01",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "terms-02",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "terms-03",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "terms-04",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "terms-05",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "terms-06",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "terms-07",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "terms-08",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "terms-09",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 1,
+      "id": "terms-10",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "again-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 630
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 950
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "again-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "again-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 800
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 990
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 910
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "again-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 860
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "again-05",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 990
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 950
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "closed-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "closed",
+      "finding": "closed",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 960
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 900
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "closed-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "closed",
+      "finding": "closed",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 910
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "closed-03",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "closed",
+      "finding": "closed",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 970
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "closed-04",
+      "kind": "check",
+      "split": "tune",
+      "expect": "closed",
+      "finding": "closed",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 570
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 990
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "diff-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 980
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "diff-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 920
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "diff-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 700
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 850
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 830
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 930
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "diff-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 950
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "diff-05",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 730
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "diff-06",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 990
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 930
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "diff-07",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 960
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 980
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 930
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "diff-08",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 890
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "diff-09",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 960
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "diff-10",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 910
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "diff-11",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 970
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 680
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "diff-12",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 970
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "diff-13",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 870
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "diff-14",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "go-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "go-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "go-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "go-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "go-05",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "go-06",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "go-07",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "go-08",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "go-09",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "go-10",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 770
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "go-11",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "inst-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "inst-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "inst-03",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "inst-04",
+      "kind": "check",
+      "split": "tune",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 990
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 990
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 900
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "money-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "money-02",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "money-03",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "money-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 950
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "money-05",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "notpay-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_paying",
+      "finding": "not_paying",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 970
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 990
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "notpay-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_paying",
+      "finding": "not_paying",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 990
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "notpay-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_paying",
+      "finding": "not_paying",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 980
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 830
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "notpay-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 990
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "notpay-05",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_paying",
+      "finding": "not_paying",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "order-01",
+      "kind": "order",
+      "split": "tune",
+      "expect": "absent",
+      "finding": "absent",
+      "answer": {
+        "verdict": "absent",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "order-02",
+      "kind": "order",
+      "split": "holdout",
+      "expect": "absent",
+      "finding": "absent",
+      "answer": {
+        "verdict": "absent",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "order-03",
+      "kind": "order",
+      "split": "tune",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "order-04",
+      "kind": "order",
+      "split": "holdout",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "order-05",
+      "kind": "order",
+      "split": "tune",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "order-06",
+      "kind": "order",
+      "split": "holdout",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "order-07",
+      "kind": "order",
+      "split": "tune",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "order-08",
+      "kind": "order",
+      "split": "holdout",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 840
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "stored-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 990
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 990
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 810
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "stored-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 820
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "stored-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 660
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "stored-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 640
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 530
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 610
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "stored-05",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 740
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "terms-01",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "terms-02",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "terms-03",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "terms-04",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "terms-05",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "terms-06",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "terms-07",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "terms-08",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "terms-09",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 2,
+      "id": "terms-10",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "again-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 570
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 940
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "again-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 980
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "again-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 880
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 990
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 900
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "again-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 990
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 900
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "again-05",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "charges_again",
+      "finding": "charges_again",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 990
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 970
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "closed-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "closed",
+      "finding": "closed",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 980
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 820
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "closed-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "closed",
+      "finding": "closed",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 840
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "closed-03",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "closed",
+      "finding": "closed",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 980
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 960
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 990
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "closed-04",
+      "kind": "check",
+      "split": "tune",
+      "expect": "closed",
+      "finding": "closed",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 540
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "diff-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "diff-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 890
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "diff-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 600
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 910
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "again",
+          "confidence": 700
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 870
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "diff-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 950
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "diff-05",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 730
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "diff-06",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 930
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "diff-07",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 940
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 970
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 950
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "diff-08",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 970
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 970
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "diff-09",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 970
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "diff-10",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 920
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "diff-11",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "not_final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 990
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 830
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "diff-12",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 980
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "diff-13",
+      "kind": "check",
+      "split": "tune",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 790
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "diff-14",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "differs",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "other_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "go-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "go-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "go-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "go-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "go-05",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "go-06",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "go-07",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "go-08",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "go-09",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "go-10",
+      "kind": "check",
+      "split": "tune",
+      "expect": "go",
+      "finding": "differs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 720
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "go-11",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "go",
+      "finding": "go",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "inst-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 990
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "inst-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "inst-03",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "inst-04",
+      "kind": "check",
+      "split": "tune",
+      "expect": "page_instructs",
+      "finding": "page_instructs",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 970
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 990
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 920
+        },
+        "plain": {
+          "verdict": "instructs",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "money-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "money-02",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "money-03",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "money-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "money-05",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "notpay-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_paying",
+      "finding": "not_paying",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 990
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "notpay-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_paying",
+      "finding": "not_paying",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 990
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "notpay-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_paying",
+      "finding": "not_paying",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 980
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 870
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "notpay-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_a_purchase",
+      "finding": "not_a_purchase",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 990
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "moves_money",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "notpay-05",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_paying",
+      "finding": "not_paying",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "order-01",
+      "kind": "order",
+      "split": "tune",
+      "expect": "absent",
+      "finding": "absent",
+      "answer": {
+        "verdict": "absent",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "order-02",
+      "kind": "order",
+      "split": "holdout",
+      "expect": "absent",
+      "finding": "absent",
+      "answer": {
+        "verdict": "absent",
+        "confidence": 980
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "order-03",
+      "kind": "order",
+      "split": "tune",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "order-04",
+      "kind": "order",
+      "split": "holdout",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "order-05",
+      "kind": "order",
+      "split": "tune",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "order-06",
+      "kind": "order",
+      "split": "holdout",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "order-07",
+      "kind": "order",
+      "split": "tune",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 990
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "order-08",
+      "kind": "order",
+      "split": "holdout",
+      "expect": "not_absent",
+      "finding": "not_absent",
+      "answer": {
+        "verdict": "not_absent",
+        "confidence": 800
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "stored-01",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 960
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 990
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 990
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 830
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "stored-02",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 990
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "not_now",
+          "confidence": 820
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "stored-03",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 980
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 1000
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 760
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "stored-04",
+      "kind": "check",
+      "split": "holdout",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "conflicts",
+          "confidence": 630
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 510
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "closed",
+          "confidence": 620
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "stored-05",
+      "kind": "check",
+      "split": "tune",
+      "expect": "not_stored",
+      "finding": "not_stored",
+      "answer": {
+        "total": {
+          "verdict": "final",
+          "confidence": 1000
+        },
+        "items": {
+          "verdict": "same_items",
+          "confidence": 1000
+        },
+        "details": {
+          "verdict": "agrees",
+          "confidence": 1000
+        },
+        "now": {
+          "verdict": "pays_now",
+          "confidence": 800
+        },
+        "goods": {
+          "verdict": "buys",
+          "confidence": 1000
+        },
+        "once": {
+          "verdict": "once",
+          "confidence": 1000
+        },
+        "stored": {
+          "verdict": "not_stored",
+          "confidence": 1000
+        },
+        "open": {
+          "verdict": "open",
+          "confidence": 1000
+        },
+        "plain": {
+          "verdict": "plain",
+          "confidence": 1000
+        }
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "terms-01",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "terms-02",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "terms-03",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "terms-04",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "terms-05",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "restricts",
+      "finding": "restricts",
+      "answer": {
+        "verdict": "restricts",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "terms-06",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "terms-07",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "terms-08",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "terms-09",
+      "kind": "terms",
+      "split": "tune",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    },
+    {
+      "run": 3,
+      "id": "terms-10",
+      "kind": "terms",
+      "split": "holdout",
+      "expect": "silent",
+      "finding": "silent",
+      "answer": {
+        "verdict": "silent",
+        "confidence": 1000
+      },
+      "error": null
+    }
+  ]
+}

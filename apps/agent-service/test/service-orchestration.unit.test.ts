@@ -297,6 +297,7 @@ beforeEach(() => {
     "owed",
   ])
     repository[key] = vi.fn(() => ({}));
+  repository["toolRecovery"] = vi.fn(() => ({}));
   repository["runLogRetention"] = vi.fn(() => ({
     expire: vi.fn(async () => ({
       runs: 0,
@@ -834,6 +835,11 @@ function web() {
     repository[key] = vi.fn(() => port);
   repository["memoryReminders"] = vi.fn(() => ({ ...port, listFloating: vi.fn(async () => []) }));
   repository["subthreads"] = vi.fn(() => ({ ...port, listActiveTimers: vi.fn(async () => []) }));
+  repository["toolRecovery"] = vi.fn(() => ({
+    ...port,
+    expire: vi.fn(async () => 0),
+    open: vi.fn(async () => []),
+  }));
   repository["trials"] = vi.fn(() => ({
     ...port,
     listUnfinished: vi.fn(async () => []),

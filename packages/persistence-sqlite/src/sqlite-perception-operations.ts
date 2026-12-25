@@ -26,7 +26,15 @@ import type {
   PerceptionUse,
   UploadGrant,
 } from "@himawari-agent/application";
-import { type RecordedClassification, storedClassification } from "@himawari-agent/domain";
+import {
+  type Coordinate,
+  evidenceWithOwnerPlaceName,
+  metersBetween,
+  type NamedPlace,
+  type RecordedClassification,
+  SAME_SPOT_METERS,
+  storedClassification,
+} from "@himawari-agent/domain";
 import type Database from "better-sqlite3";
 import { insertLedgerRow, validateLedgerWrite } from "./sqlite-decision-ledger-operations.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.ts";
@@ -51,11 +59,11 @@ type RecordRow = Omit<PerceptionRecord, "evidence" | "dataClassification"> & {
   readonly evidence: string;
   readonly dataClassification: RecordedClassification;
 };
-function toRecord(row: RecordRow): PerceptionRecord {
+function toRecord(row: RecordRow, places: readonly NamedPlace[]): PerceptionRecord {
   return Object.freeze({
     ...row,
     dataClassification: storedClassification(row.dataClassification),
-    evidence: Object.freeze(JSON.parse(row.evidence)),
+    evidence: evidenceWithOwnerPlaceName(row.type, Object.freeze(JSON.parse(row.evidence)), places),
   });
 }
 
@@ -576,6 +584,7 @@ export class SqlitePerceptionOperations {
         limit: input.limit + 1,
       }) as { kind: "episode" | "record"; id: string; atMs: number }[];
     const page = found.slice(0, input.limit);
+    const places = this.placeNames(input);
     const rows = page.map((row): PerceptionDayRow => {
       if (row.kind === "episode")
         return Object.freeze({
@@ -584,7 +593,7 @@ export class SqlitePerceptionOperations {
           episode: this.database
             .prepare(`SELECT ${episodeColumns} FROM perception_episodes WHERE id = ?`)
             .get(row.id) as PerceptionEpisode,
-          overview: this.episodeOverview(row.id),
+          overview: this.episodeOverview(input, row.id),
         });
       return Object.freeze({
         kind: "record",
@@ -593,6 +602,7 @@ export class SqlitePerceptionOperations {
           this.database
             .prepare(`SELECT ${recordColumns} FROM perception_records WHERE id = ?`)
             .get(row.id) as RecordRow,
+          places,
         ),
       });
     });
@@ -604,7 +614,21 @@ export class SqlitePerceptionOperations {
     });
   }
 
-  private episodeOverview(episodeId: string): PerceptionEpisodeOverview {
+  private placeNames(scope: PerceptionScope): readonly NamedPlace[] {
+    return this.database
+      .prepare(
+        `SELECT latitude, longitude, name FROM owner_place_names
+          WHERE owner_id = ? AND agent_id = ? ORDER BY named_at, latitude, longitude`,
+      )
+      .all(scope.ownerId, scope.agentId) as NamedPlace[];
+  }
+
+  private records(scope: PerceptionScope, rows: readonly RecordRow[]): readonly PerceptionRecord[] {
+    const places = rows.some((row) => row.type === "location.visit") ? this.placeNames(scope) : [];
+    return Object.freeze(rows.map((row) => toRecord(row, places)));
+  }
+
+  private episodeOverview(scope: PerceptionScope, episodeId: string): PerceptionEpisodeOverview {
     const distinct = (column: "type" | "device_id") =>
       this.database
         .prepare(
@@ -624,7 +648,7 @@ export class SqlitePerceptionOperations {
     return Object.freeze({
       types: Object.freeze(distinct("type") as PerceptionRecordType[]),
       deviceIds: Object.freeze(distinct("device_id")),
-      lead: lead ? toRecord(lead) : null,
+      lead: lead ? toRecord(lead, this.placeNames(scope)) : null,
     });
   }
 
@@ -655,12 +679,12 @@ export class SqlitePerceptionOperations {
         cursorId: cursor?.id ?? null,
         limit: input.limit + 1,
       }) as RecordRow[];
-    const page = found.slice(0, input.limit).map(toRecord);
+    const page = this.records(input, found.slice(0, input.limit));
     const last = page.at(-1);
     return Object.freeze({
       episode: Object.freeze(episode),
-      overview: this.episodeOverview(input.episodeId),
-      records: Object.freeze(page),
+      overview: this.episodeOverview(input, input.episodeId),
+      records: page,
       nextCursor:
         found.length > input.limit && last ? encodeCursor(last.occurredAtMs, last.id) : null,
     });
@@ -687,7 +711,7 @@ export class SqlitePerceptionOperations {
         agentId: input.agentId,
         limit: input.limit,
       }) as RecordRow[];
-    return Object.freeze(rows.map(toRecord));
+    return this.records(input, rows);
   }
 
   protected op_listStaleSearchRecords(
@@ -712,7 +736,7 @@ export class SqlitePerceptionOperations {
         limit: input.limit,
         excluded: JSON.stringify(input.excludeRecordIds ?? []),
       }) as RecordRow[];
-    return Object.freeze(rows.map(toRecord));
+    return this.records(input, rows);
   }
 
   protected op_replaceSearchTerms(input: Input<"replaceSearchTerms">): boolean {
@@ -917,6 +941,113 @@ export class SqlitePerceptionOperations {
       )
       .get(input.ownerId, input.agentId, input.day) as { total: number };
     return row.total;
+  }
+
+  protected op_listTrackPoints(input: Input<"listTrackPoints">) {
+    return Object.freeze(
+      (
+        this.database
+          .prepare(
+            `SELECT occurred_at_ms AS atMs, latitude_e7 AS latitudeE7, longitude_e7 AS longitudeE7,
+                    accuracy_dm AS accuracyDecimeters
+               FROM location_track_points
+              WHERE owner_id = ? AND agent_id = ? AND occurred_at_ms >= ? AND occurred_at_ms < ?
+              ORDER BY occurred_at_ms, device_id`,
+          )
+          .all(input.ownerId, input.agentId, input.fromMs, input.toMs) as {
+          atMs: number;
+          latitudeE7: number;
+          longitudeE7: number;
+          accuracyDecimeters: number | null;
+        }[]
+      ).map((point) =>
+        Object.freeze({
+          atMs: point.atMs,
+          latitude: point.latitudeE7 / 1e7,
+          longitude: point.longitudeE7 / 1e7,
+          accuracyMeters: point.accuracyDecimeters === null ? null : point.accuracyDecimeters / 10,
+        }),
+      ),
+    );
+  }
+
+  protected op_latestRecordBefore(input: Input<"latestRecordBefore">): number | null {
+    const row = this.database
+      .prepare(
+        `SELECT occurred_at_ms AS atMs FROM perception_records
+          WHERE owner_id = ? AND agent_id = ? AND status = 'active' AND type = ?
+            AND occurred_at_ms < ?
+          ORDER BY occurred_at_ms DESC LIMIT 1`,
+      )
+      .get(input.ownerId, input.agentId, input.type, input.beforeMs) as
+      | { atMs: number }
+      | undefined;
+    return row?.atMs ?? null;
+  }
+
+  private visitSpots(scope: PerceptionScope): readonly (Coordinate & { readonly id: string })[] {
+    return this.database
+      .prepare(
+        `SELECT id, json_extract(evidence, '$.latitude') AS latitude,
+                json_extract(evidence, '$.longitude') AS longitude
+           FROM perception_records
+          WHERE owner_id = ? AND agent_id = ? AND status = 'active' AND type = 'location.visit'`,
+      )
+      .all(scope.ownerId, scope.agentId) as (Coordinate & { id: string })[];
+  }
+
+  private forgetPlaceName(scope: PerceptionScope, place: Coordinate): void {
+    this.database
+      .prepare(
+        `DELETE FROM owner_place_names
+          WHERE owner_id = ? AND agent_id = ? AND latitude = ? AND longitude = ?`,
+      )
+      .run(scope.ownerId, scope.agentId, place.latitude, place.longitude);
+  }
+
+  private forgetUnvisitedPlaceNames(scope: PerceptionScope): void {
+    const places = this.placeNames(scope);
+    if (places.length === 0) return;
+    const spots = this.visitSpots(scope);
+    for (const place of places)
+      if (!spots.some((spot) => metersBetween(spot, place) <= SAME_SPOT_METERS))
+        this.forgetPlaceName(scope, place);
+  }
+
+  protected op_namePlaces(input: Input<"namePlaces">): number {
+    this.assertDiskHeadroom();
+    const now = this.time(input.now);
+    const ids = new Set(JSON.parse(this.ids(input.recordIds, 2000)) as string[]);
+    return this.database.transaction(() => {
+      const visits = this.visitSpots(input);
+      const spots = visits.filter(({ id }) => ids.has(id));
+      if (spots.length === 0 || spots.length !== ids.size)
+        return this.fail("PORT_NOT_FOUND", "The place has no such visit");
+      for (const place of this.placeNames(input))
+        if (spots.some((spot) => metersBetween(spot, place) <= SAME_SPOT_METERS))
+          this.forgetPlaceName(input, place);
+      const named: Coordinate[] = [];
+      for (const spot of input.name === null ? [] : spots) {
+        if (named.some((place) => metersBetween(place, spot) <= SAME_SPOT_METERS)) continue;
+        named.push(spot);
+        this.database
+          .prepare(
+            `INSERT INTO owner_place_names (owner_id, agent_id, latitude, longitude, name, named_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          )
+          .run(input.ownerId, input.agentId, spot.latitude, spot.longitude, input.name, now);
+      }
+      const touched = visits.filter((visit) =>
+        spots.some((spot) => metersBetween(spot, visit) <= 2 * SAME_SPOT_METERS),
+      );
+      this.database
+        .prepare(
+          `DELETE FROM perception_search_index_state
+            WHERE record_id IN (SELECT value FROM json_each(?))`,
+        )
+        .run(JSON.stringify(touched.map(({ id }) => id)));
+      return touched.length;
+    })();
   }
 
   protected op_createUploadGrant(input: Input<"createUploadGrant">): "created" | "batch_used" {
@@ -1159,22 +1290,21 @@ export class SqlitePerceptionOperations {
     const { total } = this.database
       .prepare(`SELECT COUNT(*) AS total FROM perception_records WHERE ${where}`)
       .get(parameters) as { total: number };
-    return Object.freeze({ records: Object.freeze(rows.map(toRecord)), total });
+    return Object.freeze({ records: this.records(input, rows), total });
   }
 
   protected op_readRecords(input: Input<"readRecords">): readonly PerceptionRecord[] {
     if (input.ids.length === 0) return Object.freeze([]);
-    return Object.freeze(
-      (
-        this.database
-          .prepare(
-            `SELECT ${recordColumns} FROM perception_records
-              WHERE owner_id = ? AND agent_id = ? AND status = 'active'
-                AND id IN (SELECT value FROM json_each(?))
-              ORDER BY occurred_at_ms, id`,
-          )
-          .all(input.ownerId, input.agentId, this.ids(input.ids, 2000)) as RecordRow[]
-      ).map(toRecord),
+    return this.records(
+      input,
+      this.database
+        .prepare(
+          `SELECT ${recordColumns} FROM perception_records
+            WHERE owner_id = ? AND agent_id = ? AND status = 'active'
+              AND id IN (SELECT value FROM json_each(?))
+            ORDER BY occurred_at_ms, id`,
+        )
+        .all(input.ownerId, input.agentId, this.ids(input.ids, 2000)) as RecordRow[],
     );
   }
 
@@ -1844,6 +1974,7 @@ export class SqlitePerceptionOperations {
         .prepare("DELETE FROM perception_records WHERE id IN (SELECT value FROM json_each(?))")
         .run(JSON.stringify(ids));
       this.recount(episodes);
+      this.forgetUnvisitedPlaceNames(input);
       if (mediaIds.length)
         this.database
           .prepare(

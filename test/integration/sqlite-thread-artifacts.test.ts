@@ -588,6 +588,7 @@ describe("[FD-1] thread artifact storage", () => {
       const control = new ProductionFilesControl({
         configuration: scope,
         store,
+        labels: repository.fileLabels(),
         threadTitle,
         clock: { now: () => T0 },
       });
@@ -630,6 +631,8 @@ describe("[FD-1] thread artifact storage", () => {
           threadId: "thread-2",
           threadTitle: "体检结果",
           name: "plan.md",
+          title: null,
+          section: "files",
           kind: "document",
           origin: "generated",
           mediaType: "text/markdown",
@@ -644,6 +647,8 @@ describe("[FD-1] thread artifact storage", () => {
           threadId: "thread-1",
           threadTitle: "周五\uFFFD去大阪",
           name: "bad\uFFFDname.png",
+          title: null,
+          section: "photos",
           kind: "image",
           origin: "uploaded",
           mediaType: "image/png",
@@ -734,6 +739,7 @@ describe("[FD-1] thread artifact storage", () => {
       const control = new ProductionFilesControl({
         configuration: scope,
         store,
+        labels: repository.fileLabels(),
         threadTitle: async () => null,
         clock: { now: () => T0 },
       });
@@ -885,6 +891,7 @@ describe("[FD-1] thread artifact storage", () => {
               : { runPolicy: { fileDiff: { maximumBytes, timeoutMilliseconds: 2000 } } }),
           } as never,
           store,
+          labels: repository.fileLabels(),
           contentSearch: { payloads: () => payloads, protector },
           threadTitle: async () => "做个小游戏",
           clock: { now: () => T0 },
