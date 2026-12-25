@@ -864,7 +864,7 @@ describe.each(["worker", "direct"] as const)("conversation turns through %s", (e
         ({ lines: shown }) => shown,
       );
       expect(spoken(lines)).toContainEqual(["用户点了你给的选项", said]);
-      expect((await ask("日语语法应用的数据导出来了吗"))?.text).toContain(
+      expect((await ask("日语语法应用的数据导出来了吗", /日语/u))?.text).toContain(
         `用户点了你给的选项：${said}`,
       );
     } finally {
