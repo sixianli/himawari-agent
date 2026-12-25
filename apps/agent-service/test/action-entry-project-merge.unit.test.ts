@@ -33,7 +33,6 @@ async function noteOf(approvedByOwner: boolean) {
     ask: async () => null,
     source: async () => undefined,
     sourceLabel: () => undefined,
-    ruleSummary: async () => null,
   });
   const { name, grant } = await describer.describe(recorded[0] as ActionLedgerEntry, {
     undone: false,

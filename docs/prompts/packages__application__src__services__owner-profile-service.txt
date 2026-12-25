@@ -22,6 +22,25 @@
 ----
 ⟦label⟧（这 7 天里没有提醒）
 
+== memory.owner-rules.header ==
+用途：用户的规矩那一段的第一行：说明这些是用户的要求，每条后面的编号怎么用
+位置：last-user-message　输出：free-text
+----
+用户对 Himawari 的要求（用户亲口说过的，每一轮都照着做；编号是记忆编号，用户要改用 memory_update，要撤用 memory_delete）：
+
+== memory.owner-rules.header-with-name ==
+用途：用户的规矩那一段的第一行，段里还有用户在设置里填的称呼时用
+位置：last-user-message　输出：free-text
+----
+用户对 Himawari 的要求（用户亲口说过或在设置里填写的，每一轮都照着做；编号是记忆编号，用户要改用 memory_update，要撤用 memory_delete）：
+
+== memory.owner-rules.line ==
+用途：用户的一条规矩和它的记忆编号
+位置：last-user-message　输出：free-text
+运行时填入：text、number（下面用 ⟦名字⟧ 标出）
+----
+⟦text⟧（编号 ⟦number⟧）
+
 == memory.snapshot.conversations ==
 用途：“你还能查到的”里旧对话的范围：从哪天到哪天、共几天有对话、每月几天
 位置：last-user-message　输出：free-text

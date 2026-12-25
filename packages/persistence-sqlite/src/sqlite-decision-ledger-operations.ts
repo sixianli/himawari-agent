@@ -10,7 +10,6 @@ import {
   type DecisionRating,
   type DecisionRecordRead,
   type MailTrace,
-  type RuleLastUse,
   SPOKEN_REASON_CODES,
   SPOKEN_VERDICTS,
   type SpokenDecisionRecord,
@@ -23,7 +22,6 @@ import { type CalibrationDecisionRow, readCalibrationRows } from "@himawari-agen
 import type Database from "better-sqlite3";
 import { summaryInputsValid } from "./sqlite-decision-summary-inputs.ts";
 import type { SqliteApplicationFailure } from "./sqlite-durable-operations.js";
-import { defaultRuleParameters } from "./sqlite-proactive-operations.ts";
 
 type Input<TName extends keyof DecisionLedgerPort> = Parameters<DecisionLedgerPort[TName]>[0];
 
@@ -323,8 +321,6 @@ export class SqliteDecisionLedgerOperations {
         return this.listReviewPool(payload as Input<"listReviewPool">);
       case "decisionLedger.rateMany":
         return this.rateMany(payload as Input<"rateMany">);
-      case "decisionLedger.lastRuleUses":
-        return this.lastRuleUses(payload as Input<"lastRuleUses">);
       case "decisionLedger.readCalibrationRows":
         return this.readCalibrationRows(payload as Input<"readCalibrationRows">);
       case "decisionLedger.readMailTrace":
@@ -604,12 +600,12 @@ export class SqliteDecisionLedgerOperations {
     refs: readonly string[],
   ): Readonly<Record<string, RuleBookVersion>> {
     const current = this.database.prepare(
-      `SELECT rule_id AS ruleId, revision, parameters, status, source_memory_id AS sourceMemoryId,
+      `SELECT rule_id AS ruleId, revision, parameters, status, source,
          updated_at AS changedAt
        FROM rule_book_rules WHERE owner_id = ? AND agent_id = ? AND rule_id = ?`,
     );
     const past = this.database.prepare(
-      `SELECT rule_id AS ruleId, revision, parameters, status, source_memory_id AS sourceMemoryId,
+      `SELECT rule_id AS ruleId, revision, parameters, status, source,
          changed_at AS changedAt
        FROM rule_book_history
        WHERE owner_id = ? AND agent_id = ? AND rule_id = ? AND revision = ?`,
@@ -627,26 +623,14 @@ export class SqliteDecisionLedgerOperations {
             revision: number;
             parameters: string;
             status: RuleBookVersion["status"];
-            sourceMemoryId: string | null;
+            source: string;
             changedAt: string;
           }
         | undefined;
-      if (found) {
+      if (found)
         versions[ref] = Object.freeze({
           ...found,
           parameters: Object.freeze(JSON.parse(found.parameters) as Record<string, unknown>),
-        });
-        continue;
-      }
-      const defaults = revision === 0 ? defaultRuleParameters(ruleId) : undefined;
-      if (defaults)
-        versions[ref] = Object.freeze({
-          ruleId,
-          revision: 0,
-          parameters: defaults,
-          status: "active",
-          sourceMemoryId: null,
-          changedAt: null,
         });
     }
     return Object.freeze(versions);
@@ -747,39 +731,5 @@ export class SqliteDecisionLedgerOperations {
           })
         : null,
     });
-  }
-
-  private lastRuleUses(input: Input<"lastRuleUses">): readonly RuleLastUse[] {
-    if (
-      !Array.isArray(input.ruleIds) ||
-      input.ruleIds.length > 64 ||
-      input.ruleIds.some((id) => typeof id !== "string" || id.length < 1 || id.length > 128)
-    )
-      this.fail("PORT_INVALID_OPERATION", "Ledger rule ids are invalid");
-    const statement = this.database.prepare(
-      `SELECT id, kind, checked_at AS decidedAt FROM decision_ledger
-       WHERE owner_id = ? AND agent_id = ? AND kind = 'proactive' AND json_array_length(inputs, '$.ruleIds') > 0
-         AND EXISTS (
-           SELECT 1 FROM json_each(decision_ledger.inputs, '$.ruleIds') AS ref
-           WHERE ref.value = ? OR substr(ref.value, 1, length(?) + 1) = ? || '@'
-         )
-       ORDER BY checked_at DESC, id DESC LIMIT 1`,
-    );
-    const found: RuleLastUse[] = [];
-    for (const ruleId of [...new Set(input.ruleIds)]) {
-      const row = statement.get(input.ownerId, input.agentId, ruleId, ruleId, ruleId) as
-        | { id: string; kind: string; decidedAt: string }
-        | undefined;
-      if (row)
-        found.push(
-          Object.freeze({
-            ruleId,
-            decisionId: row.id,
-            kind: row.kind as RuleLastUse["kind"],
-            decidedAt: row.decidedAt,
-          }),
-        );
-    }
-    return found;
   }
 }
