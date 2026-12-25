@@ -121,9 +121,10 @@ extension DeviceAPI: DeviceActionTransport {
         let decision: String
         let semanticSnapshotHash: String
         let recentAuthenticationRef = "device"
+        let purchase: PendingApproval.Purchase?
 
         enum CodingKeys: String, CodingKey {
-            case approvalRequestId, expectedRevision, decision, semanticSnapshotHash, editedPayloadRef, recentAuthenticationRef
+            case approvalRequestId, expectedRevision, decision, semanticSnapshotHash, editedPayloadRef, recentAuthenticationRef, purchase
         }
 
         func encode(to encoder: Encoder) throws {
@@ -134,6 +135,7 @@ extension DeviceAPI: DeviceActionTransport {
             try container.encode(semanticSnapshotHash, forKey: .semanticSnapshotHash)
             try container.encodeNil(forKey: .editedPayloadRef)
             try container.encode(recentAuthenticationRef, forKey: .recentAuthenticationRef)
+            try container.encodeIfPresent(purchase, forKey: .purchase)
         }
     }
 
@@ -197,7 +199,8 @@ extension DeviceAPI: DeviceActionTransport {
             approvalRequestId: approval.id,
             expectedRevision: approval.revision,
             decision: answer.rawValue,
-            semanticSnapshotHash: approval.semanticSnapshotHash
+            semanticSnapshotHash: approval.semanticSnapshotHash,
+            purchase: approval.display?.purchase
         )
         do {
             if approved && (approval.recentAuthenticationRequired || allowance != nil) {

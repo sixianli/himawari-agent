@@ -474,6 +474,72 @@ describe("S4 Task 11 governance Control Center boundary", () => {
     expect(legacy).toMatchObject({ payload: { display: null } });
   });
 
+  it("[ADR-0398] pays only for the purchase shown: an answer without it, or naming another shop or amount, approves nothing", async () => {
+    const setup = await fixture();
+    const intent = {
+      ...setup.approval.intentSnapshot,
+      id: "intent-purchase",
+      idempotencyKey: createIdempotencyKey("intent-purchase"),
+    };
+    const purchase = {
+      site: "mame.example",
+      page: "https://mame.example/checkout",
+      shop: "豆の店",
+      items: [{ what: "中焙咖啡豆 200 g，2 包", quote: "中煎り 200g × 2" }],
+      total: "¥3,480",
+      paidWith: "Visa 末尾 4242",
+    };
+    const semanticSnapshotHash = actionIntentFingerprint(intent);
+    await setup.authorization.createApproval({
+      ...setup.approval,
+      id: "approval-purchase",
+      intentId: intent.id,
+      intentSnapshot: intent,
+      semanticSnapshotHash,
+      display: {
+        displayTitle: "付给 豆の店 ¥3,480？",
+        bodyPreview: null,
+        askedBecause: { kind: "no_rule_allows" },
+        origin: null,
+        purchase,
+      },
+    } as typeof setup.approval);
+    const shown = await setup.reads.query(
+      query("approval.detail", "purchase-detail", { approvalRequestId: "approval-purchase" }),
+    );
+    expect(shown).toMatchObject({ payload: { display: { purchase } } });
+    const answer = (name: string, signed: Record<string, unknown>) =>
+      setup.control.execute({
+        authentication: AUTHENTICATION,
+        command: command("approval.respond", `command-${name}`, `idem-${name}`, {
+          approvalRequestId: "approval-purchase",
+          expectedRevision: 1,
+          decision: "approved",
+          semanticSnapshotHash,
+          editedPayloadRef: null,
+          recentAuthenticationRef: AUTHENTICATION.authenticationRef,
+          ...signed,
+        }),
+      });
+    for (const [name, signed] of Object.entries({
+      unsaid: {},
+      nothing: { purchase: null },
+      amount: { purchase: { ...purchase, total: "¥3,481" } },
+      shop: { purchase: { ...purchase, site: "evil.example" } },
+    }))
+      await expect(answer(name, signed)).rejects.toMatchObject({
+        code: PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+      });
+    expect(await setup.authorization.getApproval("approval-purchase")).toMatchObject({
+      status: "pending",
+      grantId: null,
+    });
+    await answer("same", { purchase });
+    expect(await setup.authorization.getApproval("approval-purchase")).toMatchObject({
+      status: "approved",
+    });
+  });
+
   it("[ADR-0285] shows an approval asked from a subthread as coming from the main conversation with its task and subthread named, and leaves other threads as frozen", async () => {
     const setup = await fixture({
       approvalOrigin: async (threadId) =>

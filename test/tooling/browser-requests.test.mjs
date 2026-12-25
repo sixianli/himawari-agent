@@ -95,6 +95,26 @@ describe("[ADR-0392] what the browser in the computer accepts", () => {
     ).toThrow(refused("url"));
   });
 
+  it("presses a pay button only when told what was read on the page before", () => {
+    const checking = { ...common, action: "pay_check", ref: "e3", quotes: ["合計 ¥3,480"] };
+    const paying = {
+      ...checking,
+      action: "pay",
+      payment: { url: "https://mame.example/", button: "button" },
+    };
+    expect(validateRequest(checking)).toEqual(checking);
+    expect(validateRequest(paying)).toEqual(paying);
+    for (const broken of [
+      { ...checking, action: "pay" },
+      { ...paying, payment: [] },
+      { ...paying, payment: { url: "https://mame.example/" } },
+      { ...paying, quotes: [] },
+      { ...paying, quotes: [" "] },
+    ])
+      expect(() => validateRequest(broken)).toThrow(refused("pay"));
+    expect(() => validateRequest({ ...checking, ref: "d1" })).toThrow(refused("pay_check"));
+  });
+
   it("lets the phone ask for the page again, and refuses a message it does not know", () => {
     expect(validateLiveInput({ type: "again" })).toEqual({ type: "again" });
     expect(() => validateLiveInput({ type: "refresh" })).toThrow(refused("type"));

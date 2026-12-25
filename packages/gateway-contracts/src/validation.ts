@@ -223,8 +223,32 @@ export function array<TValue>(schema: Schema<TValue>): Schema<readonly TValue[]>
 
 type Shape = Readonly<Record<string, Schema<unknown>>>;
 
-export interface ObjectSchema<TShape extends Shape>
-  extends Schema<Readonly<{ [TKey in keyof TShape]: InferSchema<TShape[TKey]> }>> {
+export interface OptionalSchema<TValue> extends Schema<TValue> {
+  readonly mayBeLeftOut: true;
+}
+
+export function optional<TValue>(schema: Schema<TValue>): OptionalSchema<TValue> {
+  return {
+    mayBeLeftOut: true,
+    describe: () => describeSchema(schema),
+    parse: (input, path) => schema.parse(input, path),
+  };
+}
+
+const mayBeLeftOut = (schema: Schema<unknown> | undefined): boolean =>
+  schema !== undefined && "mayBeLeftOut" in schema;
+
+type LeftOutKeys<TShape extends Shape> = {
+  [TKey in keyof TShape]: TShape[TKey] extends OptionalSchema<unknown> ? TKey : never;
+}[keyof TShape];
+
+type ObjectValue<TShape extends Shape> = Readonly<
+  { [TKey in Exclude<keyof TShape, LeftOutKeys<TShape>>]: InferSchema<TShape[TKey]> } & {
+    [TKey in LeftOutKeys<TShape>]?: InferSchema<TShape[TKey]>;
+  }
+>;
+
+export interface ObjectSchema<TShape extends Shape> extends Schema<ObjectValue<TShape>> {
   readonly shape: TShape;
 }
 
@@ -239,7 +263,7 @@ export function object<const TShape extends Shape>(shape: TShape): ObjectSchema<
       properties: Object.fromEntries(
         expectedKeys.map((key) => [key, describeSchema(shape[key] as Schema<unknown>)]),
       ),
-      required: [...expectedKeys],
+      required: expectedKeys.filter((key) => !mayBeLeftOut(shape[key])),
       additionalProperties: false,
     }),
     parse(input, path = "$") {
@@ -254,15 +278,16 @@ export function object<const TShape extends Shape>(shape: TShape): ObjectSchema<
 
       const result: Record<string, unknown> = {};
       for (const key of expectedKeys) {
-        if (!Object.hasOwn(record, key)) fail(`${path}.${key}`, "missing required field");
         const schema = shape[key];
+        if (!Object.hasOwn(record, key)) {
+          if (mayBeLeftOut(schema)) continue;
+          fail(`${path}.${key}`, "missing required field");
+        }
         if (!schema) fail(path, "invalid schema definition");
         result[key] = schema.parse(record[key], `${path}.${key}`);
       }
 
-      return Object.freeze(result) as Readonly<{
-        [TKey in keyof TShape]: InferSchema<TShape[TKey]>;
-      }>;
+      return Object.freeze(result) as ObjectValue<TShape>;
     },
   };
 }

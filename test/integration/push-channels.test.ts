@@ -871,6 +871,26 @@ describe("[IOS-4] push channels", () => {
     expect(stored.map(({ approvalId }) => approvalId)).toEqual(["plain", "plain"]);
   });
 
+  it("[ADR-0398] cannot say yes to a payment from the lock screen: its notification has no buttons and only opens the card", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.approval("payment", true, {
+      displayTitle: "付给 豆の店 ¥3,480？",
+      bodyPreview: "豆の店 · mame.example",
+      purchase: { site: "mame.example", total: "¥3,480" },
+    });
+    await context.push.tick();
+    const [alert] = context.apns.ofType("alert");
+    expect((alert?.json["himawari"] as { actions: unknown[] }).actions).toEqual([]);
+    expect(
+      context.sql((database) =>
+        database.prepare("SELECT action FROM notification_action_tokens").all(),
+      ),
+    ).toEqual([]);
+  });
+
   it("[ADR 0370] says which request an approval alert is about, so tapping it opens that one, and nothing on other alerts", async () => {
     const context = await setup();
     context.device(IPHONE, "iphone");

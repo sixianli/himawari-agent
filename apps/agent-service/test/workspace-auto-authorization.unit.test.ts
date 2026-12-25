@@ -3,8 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  type ApprovalPurchase,
+  ApprovalService,
   type AuthorityFence,
   type GovernedActionIntent,
+  type GovernedApprovalRequest,
+  type GovernedGrantRecord,
   type HostDirectoryGrant,
   hostDirectoryGrantStateKey,
   type ProductConfiguration,
@@ -417,6 +421,26 @@ describe("[R2-T2] workspace auto authorization", { timeout: 30_000 }, () => {
     await acting.authorize(intent({ operation: "read" }));
     expect((await policyApprovals(store)).map(({ status }) => status)).toEqual(["approved"]);
     expect(waiting).toEqual([]);
+  });
+
+  it("[I-261226-6u5i] lets no policy answer for a payment or a step that needs the owner's face", async () => {
+    const { workspaceAuto, store } = await fixture({});
+    await workspaceAuto.sync(AUTHORITY);
+    await workspaceAuto.authorize(intent({ operation: "read" }));
+    const [request] = (await policyApprovals(store)) as GovernedApprovalRequest[];
+    const [grant] = (await store.listGrants(OWNER_ID, AGENT_ID)) as GovernedGrantRecord[];
+    if (!request || !grant) throw new Error("the policy let nothing through");
+    const approvals = new ApprovalService({
+      store,
+      clock: { now: () => NOW },
+    });
+    expect(approvals.approvedOnCreation(request, grant)).toEqual({ decidedAt: NOW, grant });
+    const purchase = { total: "¥3,480" } as ApprovalPurchase;
+    for (const ownersOwn of [
+      { ...request, recentAuthenticationRequired: true },
+      { ...request, display: { ...request.display, purchase } } as GovernedApprovalRequest,
+    ])
+      expect(() => approvals.approvedOnCreation(ownersOwn, grant)).toThrow("Only the Owner");
   });
 
   it("[R2-T2] never overrides a pending or denied human approval", async () => {

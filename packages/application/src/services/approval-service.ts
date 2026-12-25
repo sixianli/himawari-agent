@@ -1,4 +1,5 @@
 import type {
+  ApprovalPurchase,
   ApprovedOnCreation,
   AuthorizationStorePort,
   GovernedActionIntent,
@@ -10,6 +11,7 @@ import type { ClockPort } from "../ports/system.js";
 import { actionIntentFingerprintMatches } from "./action-intent-snapshot.js";
 import { sameClassification } from "./model-visibility.js";
 import { grantCoversIntent } from "./permission-service.js";
+import { samePurchase } from "./purchase.js";
 
 export type GovernedApprovalResponse =
   | { readonly decision: "denied"; readonly ownerOpens?: true }
@@ -17,6 +19,7 @@ export type GovernedApprovalResponse =
       readonly decision: "approved";
       readonly grant: GovernedGrantRecord;
       readonly recentAuthenticationRef: string | null;
+      readonly purchase?: ApprovalPurchase | null;
     };
 
 export class ApprovalService {
@@ -75,6 +78,15 @@ export class ApprovalService {
       !input.response.recentAuthenticationRef
     )
       this.fail(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "Recent Owner authentication is required");
+    if (
+      input.response.decision === "approved" &&
+      current.display?.purchase &&
+      !samePurchase(current.display.purchase, input.response.purchase ?? null)
+    )
+      this.fail(
+        PORT_ERROR_CODES.NOT_AUTHORITATIVE,
+        "The Owner's answer does not name the purchase on the card",
+      );
     if (input.response.decision === "approved")
       this.assertGrantMatches(current, input.response.grant, now);
     return this.dependencies.store.resolveApproval({
@@ -101,6 +113,8 @@ export class ApprovalService {
       this.fail(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "Approval expired before durable decision");
     if (!actionIntentFingerprintMatches(request.intentSnapshot, request.semanticSnapshotHash))
       this.fail(PORT_ERROR_CODES.CONFLICT, "Approval semantic snapshot hash changed");
+    if (request.recentAuthenticationRequired || request.display?.purchase)
+      this.fail(PORT_ERROR_CODES.NOT_AUTHORITATIVE, "Only the Owner answers this approval");
     this.assertGrantMatches(request, grant, now);
     return { decidedAt: now, grant };
   }
