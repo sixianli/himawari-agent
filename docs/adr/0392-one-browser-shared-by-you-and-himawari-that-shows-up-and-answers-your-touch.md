@@ -243,11 +243,20 @@ flowchart TD
 - **哪些网站算“你登录着”（决定 9）。** 看发生了什么，不看网站名单：你自己操作时网站新发了长期有效的登录 cookie，或者你往密码、验证码框里打了字，或者用保险箱、手机卡片填过账号，才算。只是你去过，不算。
 - **点了名就直接用，没点名问一次（决定 9）。** 网页落到你登录着的网站时，浏览器程序先不给内容，只报网站名；服务器让模型看你的原话，判断你有没有要用这个网站，有就直接接着做，没有就给你一张卡，同意后这一轮里不再问，卡上也能选以后几天或一直都行。定时任务、后台的活没有你的原话，一律先问。它请你来登录、你做完交还的那一次例外：交还就是让它接着办，那一轮里看你交还的那一页不再问。从别的网站的链接跳过去、网页里嵌着的你登录过的网站，也照这条办。
 - **选过“以后都行”就不再问。** Andy 2026-12-25 10:40 JST 定：对某个登录着的网站选过“以后都行”，之后就算 Himawari 刚读过别的网页，用这个网站也不再出卡。只在他自己发的消息叫起的那一轮里算；定时任务和后台的活、只选了“几天内”的、别的网站，读过外来内容后照旧问。花钱、提交、发给别人、删改仍然每次出卡。放弃的保护：网页里的字有可能引它去看这个网站，卡上写明了。规则在 `apps/agent-service/src/owner-allowances.ts` 的 `match`，收窄了 [ADR 0285](0285-one-main-thread-subthreads-and-one-inbox.md) 决定 7 的“长期同意在读过外来内容后不算数”。
-- **一直热着（决定 8）。** 浏览器那台电脑闲置 3 天才关（`scripts/operations/computers/settings.json` 的 `browserStopAfterMs`），服务启动时先把它热好。每 10 秒看一次浏览器还答不答话，不答就关掉重启，把你正看着的网页放回来。
+- **一直热着（决定 8）。** 浏览器那台电脑闲置 3 天才关（`scripts/operations/computers/settings.json` 的 `browserStopAfterMs`），服务启动时、以及管电脑的程序每次重启后，先把它热好（上线时管电脑的程序比服务晚几分钟换新，只在服务启动时热会热到旧浏览器上，事故 I-261225-jhdr）。每 10 秒看一次浏览器还答不答话，不答就关掉重启，把你正看着的网页放回来。
 - **标签页。** 闲置 15 分钟又没人看的标签页会收起，最近用的那个留着；内存剩不到 15% 时先收最久没用的。再回到那个对话时重新打开原来的网址。没有画面的 Chromium 冻不住标签页（实测），所以只能收起。
 - **Mac 的 Chrome。** 不再“连着就自动用”。模型在 `open` 上填 `where: "mac"` 才在你 Mac 上打开，仍按网站先出一张卡，你点了名也一样（ADR 0381 决定 6），答应过云端用某个网站不算答应了 Mac；Mac 连不上时照实说，不悄悄换成云端。
 - **“点了名”判得准不准。** 用生产的判断模型测了 42 道编的题，每道问两遍，84 次全对；其中 3 道答对了但把握没到生产门槛（“谷歌”对 accounts.google.com，两道“スマートEX”），这种会多问你一次。这是一次性的小测，没有做成长期题集。
 - **测试。** 真 Chromium：`test/integration/browser-one.test.ts`、`test/integration/browser-kept.test.ts`、`test/integration/browser-tool.test.ts`；规则：`test/integration/tool-action-registry.test.ts`；交还后接着办：`test/integration/browser-hand-over.test.ts`；真扩展：`test/integration/browser-mac-chrome.test.ts`。
+
+### 第 4 步：进不去就换路
+
+- **用手机打开（决定 7）。** 网站拒绝或一直没回应时，画面上有“用手机打开”（Mac 上写“用这台 Mac 打开”）；网页好好开着时，它在右上角菜单里。点了以后 App 用手机自己的网络打开同一个网址，用的是系统自带的网页组件（WKWebView），网址里最初想去的地址不变，网站把人带去的“禁止访问”页不算。手机上的登录和 cookie 存在 App 自己的一份资料里，不和云端浏览器共用，也不传到服务器，右上角菜单能一次清掉。
+- **Himawari 看不见。** 手机自己打开时，云端画面的连接先断掉，所以浏览器程序不会报“用户正看着这个网页”。只有点“给它看这一页”，这一页的标题、去掉参数的网址和文字才会存成一个文本文件，作为你的一条消息发出去，走和分享附件同一条路（ADR 0355），内容照外来内容处理。输入框里填的字不在里面。
+- **哪些网站拒绝过。** 浏览器程序照实际结果记，不写名单：Himawari 打开一个网站收到 403 或 451，而且这段时间里这个网站没有成功打开过，才记一条。6 小时内（`refusalKeepHours`）再去同一个网站，不再白等，直接给出“用手机打开”，模型也会先用联网搜索回答。你点“再试一次”，或者让它再打开一次，就真的再去一次；打开成功，这条就删掉。429（太频繁）和人机验证不记，因为等一会儿或点一下就能过。
+- **Mac 的 Chrome。** 不变：模型在 `open` 上填 `where: "mac"`，每个网站先问你（ADR 0381）。
+- **做不到的。** Google [不允许](https://developers.googleblog.com/upcoming-security-changes-to-googles-oauth-20-authorization-endpoint-in-embedded-webviews/)在 App 里的网页组件登录 Google 账号，所以“用 Google 登录”在手机打开的页面里会被 Google 拒绝；这时右上角菜单的“用浏览器 App 打开”会换到你手机默认的浏览器（例如 Safari），但那里就不能点“给它看这一页”。
+- **测试。** `test/integration/browser-refused-site.test.ts`、`test/integration/browser-unanswered-page.test.ts`、`clients/apple/Tests/HimawariCoreTests/PhonePageTests.swift`、`clients/apple/Tests/HimawariChatTests/BrowserSightTests.swift`、`clients/apple/App/UITests/BrowserSightTests.swift`。
 
 <a id="cost"></a>
 

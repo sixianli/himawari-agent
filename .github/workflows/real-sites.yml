@@ -24,6 +24,7 @@ on:
       - packages/runtime-sandbox/computer-image/himawari-browser.mjs
       - packages/runtime-sandbox/src/network-egress.ts
       - packages/runtime-sandbox/src/user-computer/egress.ts
+      - packages/runtime-sandbox/test/own-port.ts
       - test/fixtures/browser-tool-harness.ts
       - test/fixtures/chromium-launch.ts
       - test/fixtures/product-path-harness.ts
@@ -41,6 +42,9 @@ concurrency:
 defaults:
   run:
     shell: bash
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: 102400
+  GIT_HTTP_LOW_SPEED_TIME: 60
 jobs:
   run:
     name: real-sites/run

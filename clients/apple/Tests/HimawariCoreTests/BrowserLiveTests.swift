@@ -25,6 +25,8 @@ import Testing
         #expect(sight(#"{"phase":"failed","site":"nowhere.example","why":"no_such_site","ms":120,"attempt":1,"slowMs":8000,"driver":"himawari"}"#) == BrowserSight(phase: .failed, site: "nowhere.example", waited: 0.12, slowAfter: 8, why: "no_such_site"))
         #expect(sight(#"{"phase":"shown","site":"a.example","loading":{"site":"b.example","ms":3000},"driver":"owner"}"#) == BrowserSight(phase: .shown, site: "a.example", loading: .init(site: "b.example", waited: 3)))
         #expect(sight(#"{"phase":"refused","site":"jal.co.jp","status":403}"#)?.hasPicture == true)
+        #expect(sight(#"{"phase":"refused","site":"jal.co.jp","why":"lately","url":"https://www.jal.co.jp/seats"}"#) == BrowserSight(phase: .refused, site: "jal.co.jp", why: "lately", url: "https://www.jal.co.jp/seats"))
+        #expect(sight(#"{"phase":"refused","site":"jal.co.jp","why":"lately"}"#)?.hasPicture == false)
         #expect(sight(#"{"phase":"needs_you","site":"a.example"}"#)?.phase == .needsYou)
         #expect(sight(#"{"phase":"unanswered","site":"a.example","ms":30000,"attempt":2}"#)?.hasPicture == false)
         #expect(sight(#"{"phase":"shown","site":"a.example","shape":"phone","himawariWaits":true}"#) == BrowserSight(phase: .shown, site: "a.example", shape: .phone, himawariWaits: true))

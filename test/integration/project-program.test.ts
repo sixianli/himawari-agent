@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest, type Server } from "node:http";
-import { type AddressInfo, createServer } from "node:net";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { promisify } from "node:util";
 import {
@@ -14,6 +14,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { createWebSocketStream, WebSocket } from "ws";
 import { ProductionProjectProgram } from "../../apps/agent-service/src/production-project-program.ts";
 import { connectToProgram, join } from "../../packages/runtime-sandbox/src/user-computer/door.ts";
+import { ownPort } from "../../packages/runtime-sandbox/test/own-port.ts";
 import {
   agentId,
   createThread,
@@ -40,14 +41,6 @@ createServer((request, response) => {
 }).listen(Number(process.env.PORT), "127.0.0.1");
 `;
 
-const freePort = async () => {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-};
-
 describe("在 App 里打开项目电脑里跑着的程序", { timeout: 60_000 }, () => {
   const project = "project-shop";
   const line = "thread-line-shop";
@@ -65,7 +58,7 @@ describe("在 App 里打开项目电脑里跑着的程序", { timeout: 60_000 },
 
   beforeAll(async () => {
     root = await mkdtemp(path.join(testTemporaryRoot(), "project-program-"));
-    door = await freePort();
+    door = await ownPort();
     const socketPath = path.join(root, "computers.sock");
     const doors: Pick<UserComputerManager, "door"> = {
       door: async (input, stream) => {
@@ -124,7 +117,7 @@ describe("在 App 里打开项目电脑里跑着的程序", { timeout: 60_000 },
   beforeEach(async () => {
     doing = undefined;
     home = await mkdtemp(path.join(root, "home-"));
-    port = await freePort();
+    port = await ownPort();
     await prepareLocalComputer(home);
     await mkdir(path.join(home, "work/.claude"), { recursive: true });
     await run("git", ["init", "-q", path.join(home, "work")]);
@@ -255,7 +248,7 @@ describe("在 App 里打开项目电脑里跑着的程序", { timeout: 60_000 },
       query,
     });
     expect(await refusedWith(tunnel(headers, line, query))).toBe(400);
-    const closed = await freePort();
+    const closed = await ownPort();
     expect(await refusedWith(tunnel(signedHeaders(line, closed), line, `port=${closed}`))).toBe(
       409,
     );

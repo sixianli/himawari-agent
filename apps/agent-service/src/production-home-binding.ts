@@ -5,7 +5,6 @@ export type HomeCommandType =
   | "approval.respond"
   | "proactive.insight.respond"
   | "memory.reminder.respond"
-  | "memory.external.respond"
   | "memory.rule.respond";
 
 export interface HomeCommand {
@@ -18,7 +17,6 @@ const COMMAND_TYPES: ReadonlySet<string> = new Set<HomeCommandType>([
   "approval.respond",
   "proactive.insight.respond",
   "memory.reminder.respond",
-  "memory.external.respond",
   "memory.rule.respond",
 ]);
 
@@ -54,11 +52,6 @@ export const reminderCommand = (
 ): HomeCommand => ({
   type: "memory.reminder.respond",
   payload: { reminderId, action },
-});
-
-export const externalCommand = (proposalId: string, decision: "keep" | "reject"): HomeCommand => ({
-  type: "memory.external.respond",
-  payload: { items: [{ proposalId, decision, editedText: null }] },
 });
 
 export const ruleCommand = (target: string, action: "reconfirm" | "undo"): HomeCommand => ({
