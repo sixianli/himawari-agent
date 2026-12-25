@@ -400,6 +400,30 @@ public final class AppReporter {
         )
     }
 
+    nonisolated static func scrollEntry(
+        signpost: ScrollSignpost,
+        periodStart: Date,
+        periodEnd: Date,
+        hitchRatioMsPerS: Double,
+        durations: [ScrollDurationBucket]
+    ) -> AppScrollEntry? {
+        guard hitchRatioMsPerS.isFinite, hitchRatioMsPerS >= 0, periodEnd >= periodStart else { return nil }
+        let start = Int(periodStart.timeIntervalSince1970)
+        let end = Int(periodEnd.timeIntervalSince1970)
+        return AppScrollEntry(
+            entryId: "metrickit-\(start)-\(end)-\(signpost.appBuild)-\(signpost.screen)",
+            source: .metrickit,
+            screen: signpost.screen,
+            periodStart: periodStart,
+            periodEnd: periodEnd,
+            scrollMs: ScrollDurationBucket.totalMs(durations),
+            hitchMs: nil,
+            hitchRatioMsPerS: min(1000, (hitchRatioMsPerS * 10).rounded() / 10),
+            appVersion: String(signpost.appVersion.prefix(40)),
+            appBuild: String(signpost.appBuild.prefix(40))
+        )
+    }
+
     nonisolated static func milliseconds(_ seconds: TimeInterval) -> Int {
         max(0, Int((seconds * 1000).rounded()))
     }
@@ -461,20 +485,45 @@ public final class AppDiagnosticsSubscriber: NSObject, MXMetricManagerSubscriber
     }
 
     static func scrolling(in payloads: [MXMetricPayload]) -> [AppScrollEntry] {
-        payloads.compactMap { payload -> AppScrollEntry? in
-            guard !payload.includesMultipleApplicationVersions,
-                  let measured = payload.animationMetrics?.scrollHitchTimeRatio,
-                  let ratio = AppReporter.millisecondsPerSecond(measured.value, unit: measured.unit.symbol),
-                  let build = payload.metaData?.applicationBuildVersion
-            else { return nil }
-            return AppReporter.scrollEntry(
-                periodStart: payload.timeStampBegin,
-                periodEnd: payload.timeStampEnd,
-                hitchRatioMsPerS: ratio,
-                appVersion: payload.latestApplicationVersion,
-                appBuild: build
-            )
+        payloads.flatMap { payload in
+            [wholeApp(payload)].compactMap(\.self) + (payload.signpostMetrics ?? []).compactMap { page($0, in: payload) }
         }
+    }
+
+    private static func wholeApp(_ payload: MXMetricPayload) -> AppScrollEntry? {
+        guard let measured = payload.animationMetrics?.scrollHitchTimeRatio,
+              let ratio = AppReporter.millisecondsPerSecond(measured.value, unit: measured.unit.symbol),
+              let build = payload.metaData?.applicationBuildVersion
+        else { return nil }
+        return AppReporter.scrollEntry(
+            periodStart: payload.timeStampBegin,
+            periodEnd: payload.timeStampEnd,
+            hitchRatioMsPerS: ratio,
+            appVersion: payload.latestApplicationVersion,
+            appBuild: build
+        )
+    }
+
+    private static func page(_ metric: MXSignpostMetric, in payload: MXMetricPayload) -> AppScrollEntry? {
+        guard let signpost = ScrollSignpost(category: metric.signpostCategory),
+              let interval = metric.signpostIntervalData,
+              let measured = interval.cumulativeHitchTimeRatio,
+              let ratio = AppReporter.millisecondsPerSecond(measured.value, unit: measured.unit.symbol)
+        else { return nil }
+        let buckets = interval.histogrammedSignpostDuration.bucketEnumerator.allObjects.compactMap { $0 as? MXHistogramBucket<UnitDuration> }
+        return AppReporter.scrollEntry(
+            signpost: signpost,
+            periodStart: payload.timeStampBegin,
+            periodEnd: payload.timeStampEnd,
+            hitchRatioMsPerS: ratio,
+            durations: buckets.map { bucket in
+                ScrollDurationBucket(
+                    shortestMs: bucket.bucketStart.converted(to: .milliseconds).value,
+                    longestMs: bucket.bucketEnd.converted(to: .milliseconds).value,
+                    count: bucket.bucketCount
+                )
+            }
+        )
     }
 
     private func hand(_ findings: [AppDiagnosticFinding]) {

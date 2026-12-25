@@ -1,0 +1,41 @@
+调用点：apps/agent-service/src/production-skill-trial-reports.ts
+这个文件由 npm run docs:prompts 从提示词目录包生成，不要手改；改提示词文字改 packages/prompt-catalog/src。
+
+== skill-trials.report ==
+用途：用户要的技能在后台试完了：把结果交给主对话，由它照实告诉用户
+位置：last-user-message　输出：free-text
+运行时填入：title、verdict、checks（下面用 ⟦名字⟧ 标出）
+----
+用户让你存的技能“⟦title⟧”在后台试完了：⟦verdict⟧
+⟦checks⟧
+用一两句话照实告诉用户结果。技能还在，没有替用户撤掉；没有更好时说清是哪几条，问用户要改还是停用，不要自己动手改。
+
+== skill-trials.verdict-better ==
+用途：后台试完用户要的技能后，结果是更好
+位置：last-user-message　输出：free-text
+----
+带着它比不带更好，该用的时候也会读到它。
+
+== skill-trials.verdict-not-better ==
+用途：后台试完用户要的技能后，结果是没有更好
+位置：last-user-message　输出：free-text
+----
+带着它没有比不带更好。
+
+== skill-trials.verdict-not-needed ==
+用途：后台试完用户要的技能后，结果是不需要
+位置：last-user-message　输出：free-text
+----
+不带它也全做到了，这个技能可能用不上。
+
+== skill-trials.verdict-not-read ==
+用途：后台试完用户要的技能后，结果是更好但读不到
+位置：last-user-message　输出：free-text
+----
+带着它比不带更好，但照现在的简介，该用的时候常常不会读到它，或者不该用时读了。要改的是简介。
+
+== skill-trials.verdict-undecided ==
+用途：后台试完用户要的技能后，结果是看不出来
+位置：last-user-message　输出：free-text
+----
+有几条没能验成，看不出它有没有用。

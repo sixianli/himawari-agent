@@ -5,7 +5,6 @@ import SwiftUI
 
 struct HealthDetailView: View {
     let model: SensesModel
-    @State private var endIsVisible = false
     @Environment(\.scenePhase) private var scenePhase
 
     private let item = SenseItem.health
@@ -13,12 +12,6 @@ struct HealthDetailView: View {
     private struct ReadNeed: Equatable {
         let active: Bool
         let on: Bool
-    }
-
-    private struct EarlierNeed: Equatable {
-        let visible: Bool
-        let loaded: Int
-        let busy: Bool
     }
 
     var body: some View {
@@ -58,14 +51,6 @@ struct HealthDetailView: View {
             await model.readHealthOnPhone()
             await model.keepHealthLoaded()
         }
-        .task(id: earlierNeed) {
-            guard earlierNeed.visible, !earlierNeed.busy else { return }
-            await model.readEarlierHealthOnPhone()
-        }
-    }
-
-    private var earlierNeed: EarlierNeed {
-        EarlierNeed(visible: endIsVisible, loaded: reading?.days.count ?? 0, busy: model.healthOnPhone.busy)
     }
 
     private func reload() async {
@@ -133,26 +118,19 @@ struct HealthDetailView: View {
 
     @ViewBuilder
     private var earlier: some View {
-        if let reading {
-            let days = reading.days.dropFirst().filter { !$0.entries.isEmpty }
-            if !days.isEmpty || reading.hasEarlier {
-                Section {
-                    ForEach(days) { day in
-                        NavigationLink {
-                            HealthDayPage(day: day)
-                        } label: {
-                            HealthRow(title: HealthText.day(day.day), detail: HealthText.summary(day))
-                        }
-                        .accessibilityIdentifier("health.day")
+        if let reading, reading.hasEarlierDays {
+            Section {
+                ForEach(reading.recentDays) { HealthDayRow(day: $0) }
+                if reading.hasOlderDays {
+                    NavigationLink {
+                        HealthOlderPage(model: model)
+                    } label: {
+                        HealthRow(title: L.text("health.older"))
                     }
-                    if reading.hasEarlier {
-                        loading
-                            .onAppear { endIsVisible = true }
-                            .onDisappear { endIsVisible = false }
-                    }
-                } header: {
-                    SenseListHeader(text: L.text("health.before"))
+                    .accessibilityIdentifier("health.older")
                 }
+            } header: {
+                SenseListHeader(text: L.text("health.before"))
             }
         }
     }
@@ -228,6 +206,39 @@ struct HealthRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct HealthDayRow: View {
+    let day: HealthDay
+
+    var body: some View {
+        NavigationLink {
+            HealthDayPage(day: day)
+        } label: {
+            HealthRow(title: HealthText.day(day.day), detail: HealthText.summary(day))
+        }
+        .accessibilityIdentifier("health.day")
+    }
+}
+
+struct HealthOlderPage: View {
+    let model: SensesModel
+
+    private var reading: HealthPhoneReading? { model.healthOnPhone.reading }
+
+    var body: some View {
+        GroupedPage(L.text("health.older")) {
+            Section {
+                ForEach(reading?.olderDays ?? []) { HealthDayRow(day: $0) }
+                if model.healthOnPhone.problem != nil {
+                    PerceptionDeletionStatusRow(text: L.text("health.readAgain"))
+                } else if reading?.hasEarlier == true {
+                    EndOfListLoader(after: reading) { await model.readEarlierHealthOnPhone() }
+                }
+            }
+        }
+        .refreshable { await model.readHealthOnPhone() }
     }
 }
 

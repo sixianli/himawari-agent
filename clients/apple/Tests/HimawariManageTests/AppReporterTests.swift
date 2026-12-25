@@ -299,6 +299,38 @@ final class AppReporterTests: XCTestCase {
         XCTAssertEqual(AppReporter.scrollEntry(periodStart: day, periodEnd: day, hitchRatioMsPerS: 5000, appVersion: "1", appBuild: "1")?.hitchRatioMsPerS, 1000)
     }
 
+    func testAppleFiguresForOnePageKeepTheBuildThatScrolledIt() async throws {
+        let server = ReportServer()
+        let clock = Clock()
+        let reports = try reporter(server, clock: clock)
+        let day = Date(timeIntervalSince1970: 1_796_716_800)
+        func page(_ build: String, _ screen: String, ratio: Double) throws -> AppScrollEntry {
+            try XCTUnwrap(AppReporter.scrollEntry(
+                signpost: ScrollSignpost(appVersion: "0.1", appBuild: build, screen: screen),
+                periodStart: day,
+                periodEnd: day.addingTimeInterval(86_400),
+                hitchRatioMsPerS: ratio,
+                durations: [ScrollDurationBucket(shortestMs: 900, longestMs: 1100, count: 4)]
+            ))
+        }
+
+        reports.measuredScrolling([try page("519", "chat", ratio: 2.34), try page("523", "chat", ratio: 1), try page("523", "her", ratio: 12)])
+        await settle(reports)
+
+        let payloads = submitted(await server.sent, "app.scroll.submit")
+        XCTAssertEqual(payloads.map { $0["appBuild"] }, [.string("519"), .string("523")])
+        XCTAssertEqual(payloads.first?["entries"], .array([.object([
+            "entryId": .string("metrickit-1796716800-1796803200-519-chat"),
+            "source": .string("metrickit"),
+            "screen": .string("chat"),
+            "periodStart": .string("2026-12-08T08:00:00.000Z"),
+            "periodEnd": .string("2026-12-09T08:00:00.000Z"),
+            "scrollMs": .number(4000),
+            "hitchMs": .null,
+            "hitchRatioMsPerS": .number(2.3),
+        ])]))
+    }
+
     func testScrollingThatCouldNotBeSentIsKeptAcrossRestartsAndSentLater() async throws {
         let server = ReportServer()
         await server.fail(true)
