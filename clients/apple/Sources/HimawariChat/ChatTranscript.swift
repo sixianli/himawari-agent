@@ -225,7 +225,7 @@ struct TranscriptStage: View {
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.never)
     }
 
     private struct NearTop: Equatable {

@@ -711,11 +711,7 @@ public struct VaultApprovalView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         VaultNote(M.vaultApproveFooter)
-        HStack(spacing: VL.buttonGap) {
-            Button { deny(request) } label: { Text(M.vaultDeny) }
-                .buttonStyle(.glass)
-                .controlSize(.large)
-                .buttonSizing(.flexible)
+        ButtonPair {
             Button { approve(made.map { [$0.name] } ?? items.map(\.name)) } label: {
                 HStack(spacing: VL.buttonGap) {
                     RowIcon(.faceId)
@@ -723,8 +719,9 @@ public struct VaultApprovalView: View {
                 }
             }
             .prominentButton()
-            .controlSize(.large)
-            .buttonSizing(.flexible)
+        } other: {
+            Button { deny(request) } label: { Text(M.vaultDeny) }
+                .buttonStyle(.glass)
         }
         .disabled(busy)
         .outsideRowCard()

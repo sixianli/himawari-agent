@@ -111,6 +111,8 @@ import {
   type ExternalProposalDigestCache,
   type ExternalProposalSubmission,
   externalDirectBatchId,
+  externalProposalBatchId,
+  isProposalAlreadyDecided,
   normalizeProposalText,
   proposalHasMachineSecret,
 } from "./production-mcp-memory-writer.js";
@@ -333,7 +335,7 @@ export interface McpRuleProposals {
 
 export interface McpSyncAccess {
   readonly sync: (
-    connection: { readonly id: string; readonly entry: McpConnectionEntry },
+    connection: Pick<ConnectionRef, "id" | "entry" | "pushPolicy">,
     args: unknown,
   ) => Promise<McpSyncOutcome>;
   readonly projectNotes: (
@@ -437,10 +439,6 @@ const SUMMARIES_NOT_TRIED: SummaryRead = Object.freeze({
 export interface ReadTrace {
   costMicros: number;
   summariesTried: boolean;
-}
-
-function isAlreadyDecided(error: unknown): boolean {
-  return error instanceof Error && error.message === "MCP_PROPOSAL_ALREADY_DECIDED";
 }
 
 function isPendingFull(error: unknown): boolean {
@@ -962,7 +960,7 @@ export class ProductionMcpRead {
     args: JsonObject,
   ): Promise<CallToolResult> {
     try {
-      const outcome = await sync.sync({ id: connection.id, entry: connection.entry }, args);
+      const outcome = await sync.sync(connection, args);
       await recordMcpUsage(this.#usage, {
         connectionId: connection.id,
         entry: connection.entry,
@@ -1262,7 +1260,7 @@ export class ProductionMcpRead {
             );
             result["status"] = kept === "saved" ? "saved" : "already_saved";
           } catch (error) {
-            if (isAlreadyDecided(error)) {
+            if (isProposalAlreadyDecided(error)) {
               const decided = await this.#options.write?.proposals?.decided(result["proposalId"]);
               result["status"] =
                 decided === "kept"
@@ -1356,18 +1354,19 @@ export class ProductionMcpRead {
             { text, category, client: state.client },
             context,
           );
+        const batchId = externalProposalBatchId(`elicitation:${proposalId}:${state.askedAt}`);
         const outcome = mcpProposalAnswer(answer.action, state.askedAt, started);
         if (outcome === "unseen" || answer.action === "cancel") return this.#pendingReply(proposal);
         if (outcome === "accepted") {
           try {
-            await proposals.keep(proposalId, { batchId: null, started });
+            await proposals.keep(proposalId, { batchId, started });
           } catch (error) {
-            if (!isAlreadyDecided(error)) throw error;
+            if (!isProposalAlreadyDecided(error)) throw error;
             return this.#settledReply(proposalId);
           }
           return proposalReply(MCP_PROPOSE_MEMORY_SAVED.text, false);
         }
-        if (!(await proposals.decline(proposalId, { batchId: null, started })))
+        if (!(await proposals.decline(proposalId, { batchId, started })))
           return this.#settledReply(proposalId);
         return proposalReply(MCP_PROPOSE_MEMORY_DECLINED.text, false);
       });
@@ -1389,7 +1388,7 @@ export class ProductionMcpRead {
         started,
       });
     } catch (error) {
-      if (isAlreadyDecided(error)) return "settled";
+      if (isProposalAlreadyDecided(error)) return "settled";
       throw error;
     }
   }

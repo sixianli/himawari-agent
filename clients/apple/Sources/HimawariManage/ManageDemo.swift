@@ -12,6 +12,12 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case deviceAbilities = "19-settings-more-1-abilities"
     case her = "next-3-her"
     case herApprovals = "next-3-her-approvals"
+    case herWaiting = "next-15-her-waiting"
+    case herApprovalFromPush = "next-20-her-approval-from-push"
+    case herApprovalsOffline = "next-20-her-approvals-offline"
+    case herApprovalsUnread = "next-20-her-approvals-unread"
+    case herAgent = "next-15-her-agent"
+    case herAgentMemories = "next-15-her-agent-memories"
     case herPersonalization = "next-3-her-personalization"
     case herVoice = "next-3-her-voice"
     case herDataAndApps = "next-3-her-data"
@@ -155,6 +161,18 @@ public struct ManageDemoView: View {
             her([])
         case .herApprovals:
             her([.approvals])
+        case .herWaiting:
+            her([.approvals], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
+        case .herApprovalFromPush:
+            her([], opening: HerOpening(.approvals(approvalId: DeviceActionsDemo.pending[1].id)))
+        case .herApprovalsOffline:
+            her([.approvals], actions: .demo(offline: true))
+        case .herApprovalsUnread:
+            her([.approvals], actions: WaitingDemo.unreadable())
+        case .herAgent:
+            her([.dataAndApps, .agent(WaitingDemo.agentId)], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
+        case .herAgentMemories:
+            her([.dataAndApps, .agent(WaitingDemo.agentId), .agentMemories(WaitingDemo.agentId)], agents: AgentsStore(gateway: WaitingDemo.gateway), actions: WaitingDemo.actions())
         case .herPersonalization:
             her([.personalization], personal: true)
         case .herVoice:
@@ -385,7 +403,7 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
@@ -395,14 +413,16 @@ public struct ManageDemoView: View {
             mailbox: mailbox,
             doneActions: doneActions,
             chatApps: chatApps,
+            agents: agents,
             personal: store ?? (personal ? ManageDemo.personalStore(refused: modelsRefused) : nil),
             files: fileStore ?? OwnerFilesStore(files: []),
             gateway: ManageDemo.gateway(developer: developer, modelDown: modelDown, developerMood: developerMood, skippedMessages: skippedMessages, memoryBackground: memoryBackground, dataExport: dataExport),
             memoryImport: memoryImport,
             listening: DemoListening(),
-            actions: .demo(),
+            actions: actions,
             messageOpener: { _, _ in {} },
-            path: path
+            path: path,
+            opening: opening
         )
     }
 }

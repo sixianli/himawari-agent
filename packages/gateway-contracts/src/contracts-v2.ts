@@ -107,7 +107,6 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "memory.external.respond",
   "memory.external.undo",
   "memory.mcpSync.projectDecide",
-  "memory.mcpSync.noteDecide",
   "memory.mcpSync.attentionResolve",
   "memory.mutate",
   "grant.revoke",
@@ -202,6 +201,16 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "mcp.connections.read",
   "mcp.connections.snapshot",
   "mcp.connection.change",
+  "mcp.connection.memories.read",
+  "mcp.connection.memories.snapshot",
+  "waiting.read",
+  "waiting.snapshot",
+  "waiting.agent.read",
+  "waiting.agent.snapshot",
+  "waiting.handled.read",
+  "waiting.handled.snapshot",
+  "waiting.batch.read",
+  "waiting.batch.snapshot",
   "mcp.grants.read",
   "mcp.grants.snapshot",
   "mcp.grant.approve",
@@ -1145,14 +1154,7 @@ export const MEMORY_BACKGROUND_WORK = ["memory-episode", "memory-dream", "memory
 export const MEMORY_BACKGROUND_DREAM_STATES = ["off", "waiting", "due"] as const;
 export const HOME_KEY_MAXIMUM = 160;
 export const HOME_BINDING_MAXIMUM = 2048;
-export const HOME_ITEM_KINDS = [
-  "heads_up",
-  "approval",
-  "memory_confirm",
-  "done",
-  "running",
-  "problem",
-] as const;
+export const HOME_ITEM_KINDS = ["heads_up", "approval", "done", "running", "problem"] as const;
 export const HOME_SENTENCE_BASES = ["recorded", "catalog", "none"] as const;
 export const HOME_RANKS = ["rule", "deadline", "awaiting", "recency"] as const;
 export const HOME_TARGET_TYPES = [
@@ -1160,27 +1162,19 @@ export const HOME_TARGET_TYPES = [
   "memory",
   "thread",
   "approval",
-  "external_proposal",
   "rule",
   "connection",
 ] as const;
-export const HOME_ORIGIN_TYPES = [
-  "mail",
-  "memory",
-  "conversation",
-  "agent",
-  "rule",
-  "connection",
-] as const;
+export const HOME_ORIGIN_TYPES = ["mail", "memory", "conversation", "rule", "connection"] as const;
 export const HOME_SOURCE_NAMES = [
   "mail",
   "reminders",
   "approvals",
-  "external_proposals",
   "rules",
   "done",
   "runs",
   "upcoming",
+  "waiting",
 ] as const;
 export const HOME_LOCALES = ["zh-CN", "en", "ja"] as const;
 export const HOME_ACTIONS = [
@@ -1191,8 +1185,6 @@ export const HOME_ACTIONS = [
   "cancel",
   "approved",
   "denied",
-  "keep",
-  "reject",
   "reconfirm",
   "undo",
   "reconnect",
@@ -1889,6 +1881,7 @@ const loginDeviceRevokeCommandSchema = object({
     recentAuthenticationRef: nullable(machineString),
   }),
 });
+export const EXTERNAL_PROPOSAL_TEXT_MAXIMUM = 2000;
 export const MCP_CONNECTION_STATUS_NAMES = ["active", "paused", "revoked"] as const;
 export const MCP_CONNECTION_PUSH_POLICY_NAMES = ["ask", "direct"] as const;
 export const MCP_CONNECTION_CAPABILITY_NAMES = ["command_hooks", "mcp", "scheduled_tasks"] as const;
@@ -1901,6 +1894,8 @@ export const MCP_CONNECTION_LIMIT_KEYS = [
   "mcp.hook_reads_per_minute",
 ] as const;
 export const MCP_CONNECTION_NAME_CHARACTERS = 64;
+export const MCP_PROJECT_NAME_CHARACTERS = 256;
+export const MCP_PROJECT_APPROVAL_NAMES = ["pending", "approved", "declined"] as const;
 const mcpConnectionNameSchema: Schema<string> = {
   parse(input, path = "$") {
     if (typeof input !== "string")
@@ -1966,6 +1961,15 @@ const mcpConnectionsSnapshotSchema = object({
         lastSeenAt: nullable(timestamp),
         minute: object({ reads: integer(0), hookReads: integer(0) }),
         usage: mcpConnectionUsageSchema,
+        savedMemories: integer(0),
+        projects: array(
+          object({
+            projectId: machineString,
+            name: nullable(codePointString(MCP_PROJECT_NAME_CHARACTERS)),
+            approval: enumeration(MCP_PROJECT_APPROVAL_NAMES),
+            notes: integer(0),
+          }),
+        ),
       }),
     ),
     window: object({ fromDay: mcpUsageDaySchema, toDay: mcpUsageDaySchema, days: integer(1) }),
@@ -1976,6 +1980,137 @@ const mcpConnectionsSnapshotSchema = object({
         used: nullable(integer(0)),
       }),
     ),
+    generatedAt: timestamp,
+  }),
+});
+const mcpConnectionMemoriesCursorSchema = object({
+  decidedAt: timestamp,
+  batchId: machineString,
+  position: integer(1),
+});
+const mcpConnectionMemoriesQuerySchema = object({
+  ...envelope("query", "mcp.connection.memories.read"),
+  payload: object({
+    connectionId: machineString,
+    after: nullable(mcpConnectionMemoriesCursorSchema),
+  }),
+});
+const mcpConnectionMemoriesSnapshotSchema = object({
+  ...envelope("snapshot", "mcp.connection.memories.snapshot"),
+  payload: object({
+    connectionId: machineString,
+    items: array(
+      object({
+        memoryId: machineString,
+        text: boundedString(EXTERNAL_PROPOSAL_TEXT_MAXIMUM),
+        batchId: machineString,
+        batchSize: integer(1),
+        savedAt: timestamp,
+      }),
+    ),
+    next: nullable(mcpConnectionMemoriesCursorSchema),
+    generatedAt: timestamp,
+  }),
+});
+export const WAITING_PREVIEWS = 2;
+export const WAITING_BATCH_OUTCOMES = ["saved", "declined"] as const;
+const waitingAgentFields = {
+  connectionId: machineString,
+  name: boundedString(MCP_CONNECTION_NAME_CHARACTERS),
+};
+const waitingProjectFields = {
+  connectionId: machineString,
+  connectionName: boundedString(MCP_CONNECTION_NAME_CHARACTERS),
+  projectId: machineString,
+  projectName: nullable(codePointString(MCP_PROJECT_NAME_CHARACTERS)),
+};
+const waitingQuerySchema = object({
+  ...envelope("query", "waiting.read"),
+  payload: object({}),
+});
+const waitingSnapshotSchema = object({
+  ...envelope("snapshot", "waiting.snapshot"),
+  payload: object({
+    count: integer(0),
+    agents: array(
+      object({
+        ...waitingAgentFields,
+        total: integer(1),
+        through: integer(1),
+        previews: array(boundedString(EXTERNAL_PROPOSAL_TEXT_MAXIMUM)),
+        receivedAt: timestamp,
+      }),
+    ),
+    projects: array(object({ ...waitingProjectFields, notes: integer(1), createdAt: timestamp })),
+    generatedAt: timestamp,
+  }),
+});
+const waitingAgentQuerySchema = object({
+  ...envelope("query", "waiting.agent.read"),
+  payload: object({
+    connectionId: machineString,
+    after: integer(0),
+    through: nullable(integer(1)),
+  }),
+});
+const waitingAgentSnapshotSchema = object({
+  ...envelope("snapshot", "waiting.agent.snapshot"),
+  payload: object({
+    ...waitingAgentFields,
+    total: integer(0),
+    through: integer(0),
+    items: array(
+      object({
+        proposalId: machineString,
+        text: boundedString(EXTERNAL_PROPOSAL_TEXT_MAXIMUM),
+        receivedAt: timestamp,
+      }),
+    ),
+    next: nullable(integer(1)),
+    generatedAt: timestamp,
+  }),
+});
+const waitingHandledQuerySchema = object({
+  ...envelope("query", "waiting.handled.read"),
+  payload: object({}),
+});
+const waitingBatchFields = {
+  batchId: machineString,
+  ...waitingAgentFields,
+  saved: integer(0),
+  declined: integer(0),
+  decidedAt: timestamp,
+};
+const waitingHandledSnapshotSchema = object({
+  ...envelope("snapshot", "waiting.handled.snapshot"),
+  payload: object({
+    batches: array(object(waitingBatchFields)),
+    projects: array(
+      object({
+        ...waitingProjectFields,
+        approval: enumeration(["approved", "declined"]),
+        decidedAt: timestamp,
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const waitingBatchQuerySchema = object({
+  ...envelope("query", "waiting.batch.read"),
+  payload: object({ batchId: machineString, after: integer(0) }),
+});
+const waitingBatchSnapshotSchema = object({
+  ...envelope("snapshot", "waiting.batch.snapshot"),
+  payload: object({
+    ...waitingBatchFields,
+    items: array(
+      object({
+        proposalId: machineString,
+        text: nullable(boundedString(EXTERNAL_PROPOSAL_TEXT_MAXIMUM)),
+        outcome: enumeration(WAITING_BATCH_OUTCOMES),
+      }),
+    ),
+    next: nullable(integer(1)),
     generatedAt: timestamp,
   }),
 });
@@ -2327,8 +2462,7 @@ export const MEMORY_EXTERNAL_CATEGORY_NAMES = MEMORY_CATEGORY_NAMES.filter(
   (category): category is Exclude<(typeof MEMORY_CATEGORY_NAMES)[number], "rule"> =>
     category !== "rule",
 );
-export const MEMORY_EXTERNAL_RESPOND_MAXIMUM = 500;
-export const MCP_SYNC_NOTE_TEXT_MAXIMUM = 60_000;
+export const MEMORY_EXTERNAL_RESPOND_MAXIMUM = 1000;
 export const MEMORY_TRASH_RETENTION_DAYS = 7;
 export const MEMORY_CHANGE_BATCH_KIND_NAMES = ["dream", "cascade"] as const;
 
@@ -2750,6 +2884,7 @@ const memoryOverviewSnapshotSchema = object({
         recordedAt: timestamp,
         lastUsedAt: nullable(timestamp),
         importBatchId: nullable(machineString),
+        savedBy: nullable(boundedString(MCP_CONNECTION_NAME_CHARACTERS)),
         importance: integer(0, 1000),
         profilePin: nullable(enumeration(["on", "off"])),
         stance: nullable(boundedString(16)),
@@ -2875,66 +3010,6 @@ const memoryOverviewSnapshotSchema = object({
         ),
       }),
     ),
-    externalProposals: object({
-      total: integer(0),
-      items: array(
-        object({
-          proposalId: machineString,
-          text: boundedString(2000),
-          category: enumeration(MEMORY_EXTERNAL_CATEGORY_NAMES),
-          dataClassification: enumeration(["private"]),
-          client: boundedString(64),
-          receivedAt: timestamp,
-        }),
-      ),
-      batches: array(
-        object({
-          batchId: machineString,
-          decidedAt: timestamp,
-          committed: integer(0),
-          rejected: integer(0),
-        }),
-      ),
-    }),
-    mcpSync: object({
-      entriesTotal: integer(0),
-      entries: array(
-        object({
-          entryId: machineString,
-          connectionName: codePointString(64),
-          projectName: nullable(codePointString(256)),
-          category: codePointString(32),
-          classification: enumeration(["private"]),
-          state: enumeration(["awaiting_project_approval", "awaiting_confirmation", "refused"]),
-          version: integer(1),
-          text: codePointString(MCP_SYNC_NOTE_TEXT_MAXIMUM, { allowLineBreaks: true }),
-          previousText: nullable(
-            codePointString(MCP_SYNC_NOTE_TEXT_MAXIMUM, { allowLineBreaks: true }),
-          ),
-          sourceDeleted: booleanValue,
-          lastSyncedAt: timestamp,
-        }),
-      ),
-      projects: array(
-        object({
-          connectionId: machineString,
-          projectId: machineString,
-          connectionName: codePointString(64),
-          projectName: nullable(codePointString(256)),
-          approval: enumeration(["pending", "approved", "declined"]),
-        }),
-      ),
-      attention: array(
-        object({
-          attentionId: machineString,
-          connectionName: codePointString(64),
-          projectName: nullable(codePointString(256)),
-          heldEntries: integer(0),
-          baseline: integer(0),
-          createdAt: timestamp,
-        }),
-      ),
-    }),
     generatedAt: timestamp,
   }),
 });
@@ -3198,48 +3273,38 @@ const memoryImportUndoCommandSchema = object({
   ...commandEnvelope("memory.import.undo"),
   payload: object({ batchId: machineString }),
 });
-export const EXTERNAL_PROPOSAL_TEXT_MAXIMUM = 2000;
-const memoryExternalRespondItemsSchema = array(
-  object({
-    proposalId: machineString,
-    decision: enumeration(["keep", "reject"]),
-    editedText: nullable(boundedString(EXTERNAL_PROPOSAL_TEXT_MAXIMUM)),
-  }),
-);
+const memoryExternalRespondPayloadSchema = object({
+  connectionId: machineString,
+  through: integer(1),
+  total: integer(1, MEMORY_EXTERNAL_RESPOND_MAXIMUM),
+  keep: booleanValue,
+  except: array(machineString),
+});
 const memoryExternalRespondCommandSchema = object({
   ...commandEnvelope("memory.external.respond"),
-  payload: object({
-    items: {
-      parse(input, path = "$.payload.items") {
-        const items = memoryExternalRespondItemsSchema.parse(input, path);
-        if (items.length < 1 || items.length > MEMORY_EXTERNAL_RESPOND_MAXIMUM)
-          throw new ContractValidationError(path, "must hold 1 to 500 items");
-        if (new Set(items.map(({ proposalId }) => proposalId)).size !== items.length)
-          throw new ContractValidationError(path, "must not repeat a proposal");
-        if (items.some(({ decision, editedText }) => decision === "reject" && editedText !== null))
-          throw new ContractValidationError(path, "a rejected proposal cannot carry edited text");
-        return items;
-      },
+  payload: {
+    parse(input, path = "$.payload") {
+      const payload = memoryExternalRespondPayloadSchema.parse(input, path);
+      if (new Set(payload.except).size !== payload.except.length)
+        throw new ContractValidationError(`${path}.except`, "must not repeat a proposal");
+      if (payload.except.length > 0 && !payload.keep)
+        throw new ContractValidationError(`${path}.except`, "only a kept batch can leave some out");
+      if (payload.except.length >= payload.total)
+        throw new ContractValidationError(`${path}.except`, "must leave at least one to keep");
+      return payload;
     },
-  }),
+  },
 });
 const memoryExternalUndoCommandSchema = object({
   ...commandEnvelope("memory.external.undo"),
-  payload: object({ batchId: machineString }),
+  payload: object({ batchId: machineString, askAgain: booleanValue }),
 });
 const memoryMcpSyncProjectDecideCommandSchema = object({
   ...commandEnvelope("memory.mcpSync.projectDecide"),
   payload: object({
     connectionId: machineString,
     projectId: machineString,
-    decision: enumeration(["approve", "decline"]),
-  }),
-});
-const memoryMcpSyncNoteDecideCommandSchema = object({
-  ...commandEnvelope("memory.mcpSync.noteDecide"),
-  payload: object({
-    entryId: machineString,
-    decision: enumeration(["confirm", "refuse", "restore"]),
+    approve: booleanValue,
   }),
 });
 const memoryMcpSyncAttentionResolveCommandSchema = object({
@@ -3850,6 +3915,16 @@ const schemasByType = {
   "mcp.connections.read": mcpConnectionsQuerySchema,
   "mcp.connections.snapshot": mcpConnectionsSnapshotSchema,
   "mcp.connection.change": mcpConnectionChangeCommandSchema,
+  "mcp.connection.memories.read": mcpConnectionMemoriesQuerySchema,
+  "mcp.connection.memories.snapshot": mcpConnectionMemoriesSnapshotSchema,
+  "waiting.read": waitingQuerySchema,
+  "waiting.snapshot": waitingSnapshotSchema,
+  "waiting.agent.read": waitingAgentQuerySchema,
+  "waiting.agent.snapshot": waitingAgentSnapshotSchema,
+  "waiting.handled.read": waitingHandledQuerySchema,
+  "waiting.handled.snapshot": waitingHandledSnapshotSchema,
+  "waiting.batch.read": waitingBatchQuerySchema,
+  "waiting.batch.snapshot": waitingBatchSnapshotSchema,
   "mcp.grants.read": mcpGrantsQuerySchema,
   "mcp.grants.snapshot": mcpGrantsSnapshotSchema,
   "mcp.grant.approve": mcpGrantApproveCommandSchema,
@@ -3900,7 +3975,6 @@ const schemasByType = {
   "memory.external.respond": memoryExternalRespondCommandSchema,
   "memory.external.undo": memoryExternalUndoCommandSchema,
   "memory.mcpSync.projectDecide": memoryMcpSyncProjectDecideCommandSchema,
-  "memory.mcpSync.noteDecide": memoryMcpSyncNoteDecideCommandSchema,
   "memory.mcpSync.attentionResolve": memoryMcpSyncAttentionResolveCommandSchema,
   "memory.mutate": mutateMemoryCommandSchema,
   "grant.revoke": revokeGrantCommandSchema,

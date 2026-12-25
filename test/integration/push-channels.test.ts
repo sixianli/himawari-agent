@@ -856,6 +856,27 @@ describe("[IOS-4] push channels", () => {
     expect(stored.map(({ approvalId }) => approvalId)).toEqual(["plain", "plain"]);
   });
 
+  it("[ADR 0370] says which request an approval alert is about, so tapping it opens that one, and nothing on other alerts", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.reminder("r1");
+    context.approval("plain", false);
+    context.approval("present", true);
+    await context.push.tick();
+    await context.push.tick();
+    const named = context.apns
+      .ofType("alert")
+      .map((alert) => alert.json["himawari"] as { kind: string; approvalRequestId?: string })
+      .map(({ kind, approvalRequestId }) => [kind, approvalRequestId]);
+    expect(named.sort((left, right) => String(left[1]).localeCompare(String(right[1])))).toEqual([
+      ["approval", "plain"],
+      ["approval", "present"],
+      ["reminder", undefined],
+    ]);
+  });
+
   it("[IOS-4] REVERSE: sends nothing while no iPhone can take the alert, never targets a watch or a revoked phone, and delivers once an iPhone registers", async () => {
     const context = await setup();
     context.device(IPHONE, "iphone");
@@ -918,7 +939,7 @@ describe("[IOS-4] push channels", () => {
     context.presence.beat(`device:${IPHONE}`, true, T0);
     context.reminder("seen");
     await context.push.tick();
-    expect(context.apns.requests).toEqual([]);
+    expect(context.apns.ofType("alert")).toEqual([]);
     expect(
       context.sql((database) =>
         database.prepare("SELECT status FROM web_push_attempts").pluck().all(),
@@ -1315,7 +1336,7 @@ describe("[IOS-4] push channels", () => {
     context.setClock(T0);
     context.reminder("r1");
     await context.push.tick();
-    expect(context.apns.requests).toEqual([]);
+    expect(context.apns.ofType("alert")).toEqual([]);
     expect(context.failures).toContain(broken);
     (context.applePush as { deliver: unknown }).deliver = deliver;
     await context.push.tick();
@@ -1343,10 +1364,68 @@ describe("[IOS-4] push channels", () => {
     expect(Object.keys(second?.json["aps"] as object)).not.toContain("badge");
   });
 
-  it("[IOS-4] does not read the count when nothing is sent", async () => {
+  it("[ADR 0370] the badge on the iPhone follows the count up and down without an alert, once for each change", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    context.device(WATCH, "watch", IPHONE);
+    await context.register(IPHONE, "alert");
+    await context.register(WATCH, "alert");
+    const badges = () =>
+      context.apns.badgeOnly().map(({ json }) => (json["aps"] as { badge: number }).badge);
+    context.setClock(T0);
+    context.awaiting.value = 2;
+    await context.push.tick();
+    await context.push.tick();
+    expect(badges()).toEqual([2]);
+    context.awaiting.value = 0;
+    await context.push.tick();
+    await context.push.tick();
+    expect(badges()).toEqual([2, 0]);
+    expect(context.apns.ofType("alert")).toEqual([]);
+    expect(context.apns.badgeOnly()[0]?.headers).toMatchObject({
+      "apns-push-type": "alert",
+      "apns-priority": "5",
+      "apns-collapse-id": "himawari-badge",
+    });
+    context.awaiting.value = undefined;
+    await context.push.tick();
+    expect(badges()).toEqual([2, 0]);
+    expect(context.failures).toEqual([]);
+  });
+
+  it("[ADR 0370] an alert that already carries the count is not followed by a second push for the badge", async () => {
     const context = await setup();
     context.device(IPHONE, "iphone");
     await context.register(IPHONE, "alert");
+    context.setClock(T0);
+    context.awaiting.value = 3;
+    context.reminder("carries-count");
+    await context.push.tick();
+    await context.push.tick();
+    expect(context.apns.ofType("alert")).toHaveLength(1);
+    expect(context.apns.badgeOnly()).toEqual([]);
+  });
+
+  it("[ADR 0370] a badge Apple could not take is sent again after a minute, not on every pass", async () => {
+    const context = await setup();
+    context.device(IPHONE, "iphone");
+    await context.register(IPHONE, "alert");
+    context.apns.respond = () => ({ status: 500, reason: "InternalServerError" });
+    context.setClock(T0);
+    await context.push.tick();
+    await context.push.tick();
+    expect(context.apns.badgeOnly()).toHaveLength(1);
+    context.apns.respond = () => ({ status: 200 });
+    context.setClock(at(T0, 61));
+    await context.push.tick();
+    await context.push.tick();
+    expect(context.apns.badgeOnly()).toHaveLength(2);
+  });
+
+  it("[IOS-4] does not read the count when no iPhone takes alerts", async () => {
+    const context = await setup();
+    context.device(WATCH, "watch");
+    await context.register(WATCH, "alert");
     context.setClock(T0);
     await context.push.tick();
     expect(context.awaiting.calls).toBe(0);

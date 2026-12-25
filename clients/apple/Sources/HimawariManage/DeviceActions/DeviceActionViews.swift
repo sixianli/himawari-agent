@@ -10,56 +10,35 @@ struct ApprovalCard: View {
     let approval: PendingApproval
     let allowanceDays: Int?
     let busy: Bool
+    let notice: String?
     let open: () -> Void
     let respond: (Bool, ApprovalAllowFor) -> Void
     @State private var allowFor: ApprovalAllowFor = .once
     @Environment(\.heldFileStore) private var heldFiles
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        ConsentCard(
+            busy: busy,
+            notice: notice,
+            decline: ConsentChoice(label: ApprovalWords.decline(approval)) { respond(false, .once) },
+            confirm: ConsentChoice(label: ApprovalWords.confirm(approval)) { respond(true, allowFor) }
+        ) {
             Button(action: open) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(approval.title)
-                            .hmType(DesignTokens.TypeScale.navTitle)
-                            .foregroundStyle(Color.hmText)
-                            .multilineTextAlignment(.leading)
-                        if approval.display?.card == nil, let body = approval.display?.bodyPreview {
-                            Text(body)
-                                .hmType(DesignTokens.TypeScale.secondary)
-                                .foregroundStyle(Color.hmMuted)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                        }
-                        if let chatApp = approval.display?.origin?.chatApp {
-                            Text(L.format("approval.asked.in", chatApp))
-                                .hmType(DesignTokens.TypeScale.caption)
-                                .foregroundStyle(Color.hmMuted)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                        .foregroundStyle(Color.hmMuted)
-                }
-                .contentShape(Rectangle())
+                ConsentHeading(
+                    title: approval.title,
+                    lines: approval.display?.card == nil ? [approval.display?.bodyPreview].compactMap { $0 } : [],
+                    origin: approval.display?.origin?.chatApp.map { L.format("approval.asked.in", $0) }
+                )
             }
             .buttonStyle(.pressable)
             .accessibilityHint(Text(L.text("approval.open")))
+        } extra: {
             if let card = approval.display?.card { ApprovalCardFacts(card: card) }
             if approval.changesFile, let heldFiles {
                 HeldFileChangeLink(store: heldFiles, approvalId: approval.id)
             }
             AllowancePicker(approval: approval, days: allowanceDays, selection: $allowFor)
-            AnswerButtons(spacing: 8) {
-                Button(ApprovalWords.decline(approval)) { respond(false, .once) }
-                    .buttonStyle(.glass)
-            } confirm: {
-                Button(ApprovalWords.confirm(approval)) { respond(true, allowFor) }
-                    .prominentButton()
-            }
-            .disabled(busy)
         }
-        .himawariCard(padding: EdgeInsets(top: 18, leading: 18, bottom: 18, trailing: 18))
     }
 }
 
@@ -140,6 +119,7 @@ extension BrowserLiveOpening {
 struct HandOverCard: View {
     let approval: PendingApproval
     let busy: Bool
+    let notice: String?
     let signIn: (() -> Void)?
     let takeOver: () -> Void
     let decline: () -> Void
@@ -160,6 +140,7 @@ struct HandOverCard: View {
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             if let card = approval.display?.card { ApprovalCardFacts(card: card) }
+            if let notice { FailureNote(notice) }
             VStack(spacing: 10) {
                 if let signIn {
                     Button(L.text("handOver.signIn"), action: signIn)
@@ -168,11 +149,7 @@ struct HandOverCard: View {
                         .buttonSizing(.flexible)
                         .accessibilityIdentifier("handOver.signIn")
                 }
-                AnswerButtons(spacing: 10) {
-                    Button(ApprovalWords.decline(approval), action: decline)
-                        .buttonStyle(.glass)
-                        .accessibilityIdentifier("handOver.decline")
-                } confirm: {
+                ButtonPair {
                     Group {
                         if signIn == nil {
                             Button(ApprovalWords.confirm(approval), action: takeOver)
@@ -183,6 +160,10 @@ struct HandOverCard: View {
                         }
                     }
                     .accessibilityIdentifier("handOver.takeOver")
+                } other: {
+                    Button(ApprovalWords.decline(approval), action: decline)
+                        .buttonStyle(.glass)
+                        .accessibilityIdentifier("handOver.decline")
                 }
             }
             .disabled(busy)
@@ -191,28 +172,20 @@ struct HandOverCard: View {
     }
 }
 
-struct AnswerButtons<Decline: View, Confirm: View>: View {
-    let spacing: CGFloat
-    @ViewBuilder let decline: Decline
-    @ViewBuilder let confirm: Confirm
-    @Environment(\.dynamicTypeSize) private var typeSize
+struct FailureNote: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
 
     var body: some View {
-        Group {
-            if typeSize.isAccessibilitySize {
-                VStack(spacing: spacing) {
-                    confirm
-                    decline
-                }
-            } else {
-                HStack(spacing: spacing) {
-                    decline
-                    confirm
-                }
-            }
-        }
-        .controlSize(.large)
-        .buttonSizing(.flexible)
+        Text(text)
+            .hmType(DesignTokens.TypeScale.caption)
+            .foregroundStyle(Color.hmDanger)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("answer-not-done")
     }
 }
 
@@ -228,30 +201,6 @@ enum ApprovalWords {
     }
 }
 
-struct HandledApprovalRow: View {
-    let approval: PendingApproval
-
-    var body: some View {
-        HStack(spacing: DesignTokens.Size.rowGap) {
-            VStack(alignment: .leading, spacing: DesignTokens.Size.textGap) {
-                Text(approval.title)
-                    .hmType(DesignTokens.TypeScale.body)
-                    .foregroundStyle(Color.hmText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(L.text("approval.status.\(approval.status)"))
-                    .hmType(DesignTokens.TypeScale.caption)
-                    .foregroundStyle(Color.hmMuted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Icon(.chevronRight, size: DesignTokens.IconSize.chevron)
-                .foregroundStyle(Color.hmMuted)
-                .accessibilityHidden(true)
-        }
-        .frame(minHeight: DesignTokens.Size.rowMinHeight)
-        .contentShape(Rectangle())
-    }
-}
-
 struct NavigationHeader: View {
     let title: Text
     let back: () -> Void
@@ -263,14 +212,17 @@ struct NavigationHeader: View {
 
 public struct ApprovalsView: View {
     let model: DeviceActionsModel
+    let opening: HerOpening?
     let openThread: ((String) -> Void)?
     let close: () -> Void
     @State private var segment = 0
     @Environment(\.openBrowserLive) private var openBrowserLive
     @State private var opened: PendingApproval?
+    @State private var revealed: HerOpening?
 
-    public init(model: DeviceActionsModel, openThread: ((String) -> Void)? = nil, close: @escaping () -> Void) {
+    public init(model: DeviceActionsModel, opening: HerOpening? = nil, openThread: ((String) -> Void)? = nil, close: @escaping () -> Void) {
         self.model = model
+        self.opening = opening
         self.openThread = openThread
         self.close = close
     }
@@ -284,10 +236,23 @@ public struct ApprovalsView: View {
                         .pageBackground()
                 }
             }
-        .task {
-            await model.refresh()
+        .task(id: opening) {
+            let reading = model.readAgain()
+            reveal(in: model.pending)
+            await reading.value
+            guard !Task.isCancelled else { return }
+            reveal(in: model.pending)
             await model.loadHandled()
+            reveal(in: model.handled)
         }
+    }
+
+    private func reveal(in approvals: [PendingApproval]) {
+        guard let approvalId = opening?.approvalId, revealed != opening, !Task.isCancelled,
+              let found = approvals.first(where: { $0.id == approvalId })
+        else { return }
+        revealed = opening
+        opened = found
     }
 
     private var list: some View {
@@ -295,37 +260,36 @@ public struct ApprovalsView: View {
             NavigationHeader(title: Text(L.text("approval.title")), back: close)
             SegmentPicker(
                 selection: $segment,
-                options: [(0, L.format("approval.segment.pending", model.pending.count)), (1, L.text("approval.segment.handled"))]
+                options: [(0, L.format("approval.segment.pending", model.waitingCount)), (1, L.text("approval.segment.handled"))]
             )
             .padding(.horizontal, 16)
             ScrollView {
                 VStack(spacing: 12) {
                     if segment == 0 {
-                        if model.pending.isEmpty {
-                            EmptyStateView(Text(L.text("approval.empty")))
-                                .frame(minHeight: DesignTokens.Size.emptyMinHeight)
-                        }
+                        readState(model.pendingPhase, empty: nothingWaiting ? "approval.empty" : nil)
                         ForEach(model.pending) { approval in
                             if let opening = BrowserLiveOpening(takingOver: approval) {
-                                HandOverCard(approval: approval, busy: model.busy.contains(approval.id), signIn: nil) {
+                                HandOverCard(approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: nil) {
                                     if let openBrowserLive { openBrowserLive(opening) } else { openThread?(opening.threadId) }
                                 } decline: {
                                     Task { await model.respond(approval, approved: false) }
                                 }
                             } else {
-                                ApprovalCard(approval: approval, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), open: { open(approval) }) { approved, allowFor in
+                                ApprovalCard(approval: approval, allowanceDays: model.allowanceDays, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, open: { open(approval) }) { approved, allowFor in
                                     Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
                                 }
                             }
                         }
+                        ForEach(model.waiting.agents) { agent in
+                            WaitingAgentCard(store: model.waiting, agent: agent)
+                        }
+                        ForEach(model.waiting.projects) { project in
+                            WaitingProjectCard(store: model.waiting, project: project)
+                        }
                     } else {
                         handled
                     }
-                    if let problem = model.problem {
-                        Text(problem)
-                            .hmType(DesignTokens.TypeScale.caption)
-                            .foregroundStyle(Color.hmDanger)
-                    }
+                    ForEach(leftovers, id: \.self) { FailureNote($0) }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 40)
@@ -338,25 +302,72 @@ public struct ApprovalsView: View {
         }
     }
 
+    private var leftovers: [String] {
+        let texts = [model.problem].compactMap { $0 } + model.noticesWithoutRequest() + model.waiting.noticesWithoutCard
+        return Set(texts).sorted()
+    }
+
+    private var nothingWaiting: Bool {
+        model.pending.isEmpty && model.waiting.agents.isEmpty && model.waiting.projects.isEmpty
+    }
+
+    @ViewBuilder
+    private func readState(_ phase: ReadPhase, empty: String?) -> some View {
+        switch phase {
+        case .failed:
+            LoadFailedState(title: L.text(empty == nil ? "approval.partlyUnread" : "approval.unread")) { await model.tryAgain() }
+        case .loading where empty != nil:
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.emptyMinHeight)
+        case .loaded:
+            if let empty {
+                EmptyStateView(Text(L.text(empty)))
+                    .frame(minHeight: DesignTokens.Size.emptyMinHeight)
+            }
+        case .loading:
+            EmptyView()
+        }
+    }
+
     @ViewBuilder
     private var handled: some View {
-        if model.handled.isEmpty {
-            EmptyStateView(Text(L.text("approval.handled.empty")))
-                .frame(minHeight: DesignTokens.Size.emptyMinHeight)
-        } else {
+        let entries = HandledEntry.merged(approvals: model.handled, handled: model.waiting.handled)
+        readState(model.handledPhase, empty: entries.isEmpty ? "approval.handled.empty" : nil)
+        if !entries.isEmpty {
             VStack(spacing: 0) {
-                ForEach(Array(model.handled.enumerated()), id: \.element.id) { index, approval in
-                    NavigationLink {
-                        ApprovalDetailView(model: model, approval: approval, openThread: openThread) { opened = nil }
-                            .pageBackground()
-                    } label: {
-                        HandledApprovalRow(approval: approval)
-                    }
-                    .buttonStyle(.automatic)
-                    if index < model.handled.count - 1 { RowSeparator() }
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                    handledRow(entry)
+                    if index < entries.count - 1 { RowSeparator() }
                 }
             }
             .himawariCard(padding: EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18))
+        }
+    }
+
+    @ViewBuilder
+    private func handledRow(_ entry: HandledEntry) -> some View {
+        switch entry {
+        case .approval(let approval):
+            NavigationLink {
+                ApprovalDetailView(model: model, approval: approval, openThread: openThread) { opened = nil }
+                    .pageBackground()
+            } label: {
+                HandledRow(title: approval.title, outcome: L.text("approval.status.\(approval.status)"))
+            }
+            .buttonStyle(.automatic)
+        case .batch(let batch):
+            NavigationLink(value: HerPage.Page.handledBatch(batch)) {
+                HandledRow(
+                    title: M.agentSent(batch.name, batch.saved + batch.declined),
+                    outcome: M.batchOutcome(saved: batch.saved, declined: batch.declined)
+                )
+            }
+            .buttonStyle(.automatic)
+        case .project(let project):
+            NavigationLink(value: HerPage.Page.agent(project.connectionId)) {
+                HandledRow(title: M.projectNotesHandled(project.projectName, project.connectionName), outcome: M.projectOutcome(project.approval))
+            }
+            .buttonStyle(.automatic)
         }
     }
 
@@ -390,8 +401,11 @@ public struct InlineApprovalCard: View {
                     }
                 }
             } else {
-                Button(L.text("approval.openList"), action: openList)
-                    .buttonStyle(.bordered)
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(model.noticesWithoutRequest(in: runId), id: \.self) { FailureNote($0) }
+                    Button(L.text("approval.openList"), action: openList)
+                        .buttonStyle(.bordered)
+                }
             }
         }
         .task { await model.refresh() }
@@ -404,7 +418,7 @@ public struct InlineApprovalCard: View {
     @ViewBuilder
     private func card(_ approval: PendingApproval) -> some View {
         if let opening = BrowserLiveOpening(takingOver: approval), let openBrowserLive {
-            HandOverCard(approval: approval, busy: model.busy.contains(approval.id), signIn: signInAction(approval)) {
+            HandOverCard(approval: approval, busy: model.busy.contains(approval.id), notice: model.notices[approval.id]?.text, signIn: signInAction(approval)) {
                 openBrowserLive(opening)
             } decline: {
                 Task { await model.respond(approval, approved: false) }
@@ -414,6 +428,7 @@ public struct InlineApprovalCard: View {
                 approval: approval,
                 allowanceDays: model.allowanceDays,
                 busy: model.busy.contains(approval.id),
+                notice: model.notices[approval.id]?.text,
                 open: { detail = approval }
             ) { approved, allowFor in
                 Task { await model.respond(approval, approved: approved, allowFor: allowFor) }
@@ -463,7 +478,7 @@ public struct BrowserSignInPresentation: ViewModifier {
 
 public struct ApprovalDetailView: View {
     let model: DeviceActionsModel
-    let approval: PendingApproval
+    private let shown: PendingApproval
     let openThread: ((String) -> Void)?
     let back: () -> Void
     @State private var allowFor: ApprovalAllowFor = .once
@@ -472,10 +487,12 @@ public struct ApprovalDetailView: View {
 
     public init(model: DeviceActionsModel, approval: PendingApproval, openThread: ((String) -> Void)? = nil, back: @escaping () -> Void) {
         self.model = model
-        self.approval = approval
+        shown = approval
         self.openThread = openThread
         self.back = back
     }
+
+    private var approval: PendingApproval { model.pending.first { $0.id == shown.id } ?? shown }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -502,22 +519,23 @@ public struct ApprovalDetailView: View {
                 .padding(.horizontal, 16)
             }
             .scrollIndicators(.hidden)
+            if let notice = model.notices[approval.id] {
+                FailureNote(notice.text)
+                    .padding(.horizontal, 20)
+            }
             if approval.status == ApprovalStatus.pending.rawValue && model.pending.contains(where: { $0.id == approval.id }) {
                 VStack(spacing: DesignTokens.Allowance.actionsGap) {
                     if approval.display?.handOver == nil {
                         AllowancePicker(approval: approval, days: model.allowanceDays, selection: $allowFor)
                     }
-                    AnswerButtons(spacing: 8) {
-                        Button(ApprovalWords.decline(approval)) { decide(false) }
-                            .buttonStyle(.glass)
-                    } confirm: {
+                    ButtonPair {
                         if let opening = BrowserLiveOpening(takingOver: approval) {
-                            Button(ApprovalWords.confirm(approval)) { takeOver(opening) }
-                                .prominentButton()
+                            Button(ApprovalWords.confirm(approval)) { takeOver(opening) }.prominentButton()
                         } else {
-                            Button(ApprovalWords.confirm(approval)) { decide(true) }
-                                .prominentButton()
+                            Button(ApprovalWords.confirm(approval)) { decide(true) }.prominentButton()
                         }
+                    } other: {
+                        Button(ApprovalWords.decline(approval)) { decide(false) }.buttonStyle(.glass)
                     }
                 }
                 .disabled(model.busy.contains(approval.id))
@@ -619,8 +637,7 @@ public struct ApprovalDetailView: View {
 
     private func decide(_ approved: Bool) {
         Task {
-            await model.respond(approval, approved: approved, allowFor: approved ? allowFor : .once)
-            back()
+            if await model.respond(approval, approved: approved, allowFor: approved ? allowFor : .once) { back() }
         }
     }
 }
