@@ -2840,9 +2840,9 @@
     "reason": "新增：通用连接的 app_action 工具，Himawari 用主人连接的应用时看到的说明"
   },
   "tools.browser": {
-    "sha256": "58ae69c9e66c7eb50b4c2f32e1be4c11788c68c198e2e2c7d3ef4abf3412943d",
+    "sha256": "b120dc31e462976ea1958a01dc6384357e0324ccda8d47eb23b1d9d3dd4c5ca2",
     "changedIn": "ADR 0381 决定 7",
-    "reason": "网站不让云端浏览器进时换到用户 Mac 的 Chrome：一张卡三个选项；只是慢、要登录都不算被拒"
+    "reason": "写清“检测到自动访问、请用普通浏览器”算被拒、和“不许代办”不是一回事；考试里有一次把前者当成不许代办，没换到 Mac"
   },
   "tools.browser.action": {
     "sha256": "e99f335f2b7799960418267e06c2d1ae84c84b4d18eced32b23701481597dc04",
