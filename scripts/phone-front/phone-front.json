@@ -1,0 +1,13 @@
+{
+  "app": "himawari-phone-front",
+  "volume": "himawari-phone-front-models",
+  "gpu": { "L4": "gpu_hour_cost_l4", "A10": "gpu_hour_cost_a10g" },
+  "cpu": 4,
+  "memoryMiB": 24576,
+  "monthlyCapUsd": 26,
+  "waitForGpuSeconds": 600,
+  "startupSeconds": 600,
+  "rehearseSeconds": 420,
+  "packages": "pipecat-ai[silero]==1.19.0",
+  "rehearsal": { "clips": 30, "noise": "noisy" }
+}

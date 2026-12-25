@@ -1,0 +1,31 @@
+{
+  "schema": "himawari-eval-suite.v1",
+  "title": "一轮停下时，看得出是办到头了还是没到头就停了",
+  "features": ["conversation"],
+  "set": "capability",
+  "cost": "model",
+  "judge": "program",
+  "questions": [
+    {
+      "file": "test/fixtures/run-ending-eval/dataset.json",
+      "list": "cases",
+      "id": "id"
+    }
+  ],
+  "watch": [
+    "scripts/evals/run-ending-live.eval.ts",
+    "packages/application/src/services/run-ending-judgment.ts",
+    "packages/application/src/services/run-ending-review.ts",
+    "scripts/evals/judge-under-test.ts",
+    "packages/runtime-pi/src/pi-judge.ts",
+    "packages/application/src/services/judgment-answer.ts"
+  ],
+  "prompts": ["run-ending.question", "run-ending.proof-question"],
+  "weekly": false,
+  "run": {
+    "command": "npx vitest run --config scripts/evals/vitest.config.mts scripts/evals/run-ending-live.eval.ts",
+    "trials": 3,
+    "budgetUsd": 1
+  },
+  "judges": ["scripts/evals/run-ending-live.eval.ts"]
+}

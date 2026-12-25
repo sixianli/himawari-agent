@@ -168,6 +168,9 @@ export interface ProductThreadGatewayAdapterDependencies {
       readonly work: import("@himawari-agent/gateway-contracts").ThreadBackgroundWork;
       readonly runs: import("@himawari-agent/gateway-contracts").ThreadTaskTreeRuns;
     }>;
+    onlineComputer?(
+      subthreadId: string,
+    ): Promise<import("@himawari-agent/gateway-contracts").ThreadOnlineComputer | undefined>;
     rounds?(
       runIds: readonly string[],
     ): Promise<import("@himawari-agent/gateway-contracts").ThreadRounds>;
@@ -189,7 +192,7 @@ export interface ProductThreadGatewayAdapterDependencies {
     }): Promise<import("@himawari-agent/gateway-contracts").ThreadExecutionEnvironment>;
   };
   readonly validateModelSelection?: (
-    selection: { modelRef: string; thinkingLevel: string },
+    selection: { modelRef: string; thinkingLevel: string | null },
     classification: string,
   ) => void;
   readonly cancelRun?: (
@@ -525,6 +528,17 @@ export class ProductThreadGatewayAdapter
         return parseResult({
           ...responseEnvelope(query, "snapshot", "thread.task_tree_snapshot"),
           payload: { runId: query.payload.runId, work, runs, generatedAt },
+        });
+      }
+      case "thread.online_computer": {
+        const computer = await this.#dependencies.backgroundWork?.onlineComputer?.(
+          query.payload.subthreadId,
+        );
+        if (!computer)
+          throw new ApplicationPortError(PORT_ERROR_CODES.NOT_FOUND, "THREAD_ONLINE_COMPUTER");
+        return parseResult({
+          ...responseEnvelope(query, "snapshot", "thread.online_computer_snapshot"),
+          payload: { subthreadId: query.payload.subthreadId, computer, generatedAt },
         });
       }
       case "thread.rounds": {
