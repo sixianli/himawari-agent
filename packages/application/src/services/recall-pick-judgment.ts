@@ -1,11 +1,10 @@
 import { RECALL_PICK_QUESTION } from "@himawari-agent/prompt-catalog";
 import { JudgmentFailure, type JudgmentPort } from "../ports/judgment.js";
-import {
-  RECALL_PICK_KIND,
-  type RecallPick,
-  type RecallPickPort,
-  type RecallPickRequest,
-  type RecallTalkLine,
+import type {
+  RecallPick,
+  RecallPickPort,
+  RecallPickRequest,
+  RecallTalkLine,
 } from "../ports/recall-pick.js";
 import { JUDGMENT_DATA_MAXIMUM_BYTES, judgmentDataBytes } from "./judgment-data.js";
 
@@ -106,7 +105,7 @@ export class RecallPickJudgment implements RecallPickPort {
         try {
           const answers = await this.#judge.judgeEach(
             {
-              kind: RECALL_PICK_KIND,
+              kind: "recallPick",
               instructions: RECALL_PICK_QUESTION.text,
               choices: RECALL_PICK_CHOICES,
               data: { ...talk, items: group.map(({ shown }) => shown) },

@@ -36,7 +36,6 @@ import {
   type PayloadRef,
   PERCEPTION_CONFIGURATION_DEFAULTS,
   type ProductConfiguration,
-  RECALL_PICK_KIND,
   RecallPickJudgment,
   RUN_LOG_RETENTION_DAYS,
   RuleReviewService,
@@ -4762,7 +4761,7 @@ export async function startTenantRuntime(
         },
         protector,
         memory,
-        ...(judge?.settings(RECALL_PICK_KIND) ? { recallPick: new RecallPickJudgment(judge) } : {}),
+        ...(judge?.settings("recallPick") ? { recallPick: new RecallPickJudgment(judge) } : {}),
         ...(conversationTurns
           ? {
               conversationRecall: new ProductionConversationRecall({

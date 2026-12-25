@@ -1,7 +1,3 @@
-import type { JudgmentKind } from "./judgment.js";
-
-export const RECALL_PICK_KIND = "recallPick" satisfies JudgmentKind;
-
 export interface RecallTalkLine {
   readonly from: "user" | "himawari";
   readonly text: string;
