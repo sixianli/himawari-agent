@@ -256,10 +256,8 @@ jobs:
         run: node scripts/ci/install-tools.mjs --directory .ci-output/tools --node "$CI_NODE"
       - name: 隔离安装依赖及 SQLite 探针
         run: node scripts/ci/install-dependencies.mjs --tools .ci-output/tools --evidence .ci-output/installation
-      - name: 准备 GitHub 托管机器上的沙箱依赖
+      - name: 准备 GitHub 托管机器上的系统包和浏览器依赖
         run: sudo bash scripts/ci/prepare-hosted.sh "$PWD/.ci-output/tools/bin/node"
-      - name: 安装编码工具要的 fd
-        run: sudo apt-get install -y -q --no-install-recommends fd-find
       - name: 照生产装 gVisor、建每人一台电脑的镜像（install-computers.sh prepare）
         run: |
           sudo groupadd -f himawari-prod
