@@ -1,5 +1,91 @@
 [
   {
+    "file": "Sources/HimawariChat/ChatTranscript.swift",
+    "code": "compared-on-main-only",
+    "count": 1,
+    "why": "聊天列表也只在主线程能比较，和 StableContent 是同一个毛病；弹层改完（PR 1637）合入后的下一个 PR 改，改动总量放不下一起改"
+  },
+  {
+    "file": "Sources/HimawariChat/ChatView.swift",
+    "code": "compared-on-main-only",
+    "count": 1,
+    "why": "聊天列表也只在主线程能比较，和 StableContent 是同一个毛病；弹层改完（PR 1637）合入后的下一个 PR 改，改动总量放不下一起改"
+  },
+  {
+    "file": "Sources/HimawariChat/FilePreviewCard.swift",
+    "code": "system-secondary-text",
+    "count": 1,
+    "why": "App 自己的底色上用了系统次要字色，对比度只差一点不到 4.5:1（事故 I-121 那类）；改这个文件时换成 Color.hmMuted"
+  },
+  {
+    "file": "Sources/HimawariListen/ListenEvalKitView.swift",
+    "code": "color-literal",
+    "count": 1,
+    "why": "收听功能的界面早于 2026-11-12 的设计令牌，颜色和尺寸还是写死的；收听界面重做时一并清掉",
+    "only": "developer-tool"
+  },
+  {
+    "file": "Sources/HimawariListen/ListenEvalKitView.swift",
+    "code": "fixed-font",
+    "count": 14,
+    "why": "收听功能的界面早于 2026-11-12 的设计令牌，颜色和尺寸还是写死的；收听界面重做时一并清掉",
+    "only": "developer-tool"
+  },
+  {
+    "file": "Sources/HimawariListen/ListenEvalKitView.swift",
+    "code": "gesture-without-button",
+    "count": 1,
+    "why": "收听评测工具页（只给开发用）的出错提示点一下就关，没有按钮也没有无障碍操作；收听界面重做时改成 Button"
+  },
+  {
+    "file": "Sources/HimawariListen/ListenEvalKitView.swift",
+    "code": "number-literal",
+    "count": 17,
+    "why": "收听功能的界面早于 2026-11-12 的设计令牌，颜色和尺寸还是写死的；收听界面重做时一并清掉"
+  },
+  {
+    "file": "Sources/HimawariListenUI/HimawariActivityWidgets.swift",
+    "code": "system-secondary-text",
+    "count": 1,
+    "why": "画在系统自己的底色上（锁屏实时活动、Mac 系统设置窗口），系统次要字色在那里对比度够；页面底色换成 App 自己的颜色时改用 Color.hmMuted"
+  },
+  {
+    "file": "Sources/HimawariMacUI/MacSettingsWindow.swift",
+    "code": "system-secondary-text",
+    "count": 3,
+    "why": "画在系统自己的底色上（锁屏实时活动、Mac 系统设置窗口），系统次要字色在那里对比度够；页面底色换成 App 自己的颜色时改用 Color.hmMuted"
+  },
+  {
+    "file": "Sources/HimawariManage/Agents/AgentGrantSheet.swift",
+    "code": "system-secondary-text",
+    "count": 3,
+    "why": "App 自己的底色上用了系统次要字色，对比度只差一点不到 4.5:1（事故 I-121 那类）；改这个文件时换成 Color.hmMuted"
+  },
+  {
+    "file": "Sources/HimawariShell/RootView.swift",
+    "code": "app-color-scheme",
+    "count": 1,
+    "why": "设置里的“外观”（浅色、深色、跟随系统，默认跟随系统）：Andy 2026-12-09 要求，对标 Claude iOS 的外观设置；唯一一处，值来自 AppearancePreferences"
+  },
+  {
+    "file": "Sources/HimawariShell/DemoScenes.swift",
+    "code": "app-color-scheme",
+    "count": 1,
+    "why": "只给示例场景用：无障碍审计启动 App 时带 -HimawariDemoAppearance dark，靠它真正切到深色（GitHub 的 Mac 模拟器不跟着 XCUIDevice.appearance 切，见事故 I-121）；正式 App 不带这个参数，照样跟随系统外观"
+  },
+  {
+    "file": "Sources/HimawariManage/HerDevicesPage.swift",
+    "code": "swipe-without-menu",
+    "count": 1,
+    "why": "点进一台设备最下面就有“移除这台设备”，左滑只是同一个动作的快捷方式（第 89 条）"
+  },
+  {
+    "file": "Sources/HimawariSenses/PerceptionDeletionView.swift",
+    "code": "swipe-without-menu",
+    "count": 3,
+    "why": "点一下行就问要不要删，一段经历点进去有“删掉整段经历”，左滑只是同一个动作的快捷方式（第 89 条）"
+  },
+  {
     "file": "Sources/HimawariChat/AnswerCode.swift",
     "code": "pressable-button",
     "count": 1,
@@ -36,18 +122,6 @@
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariChat/ChatTranscript.swift",
-    "code": "compared-on-main-only",
-    "count": 1,
-    "why": "聊天列表也只在主线程能比较，和 StableContent 是同一个毛病；弹层改完（PR 1637）合入后的下一个 PR 改，改动总量放不下一起改"
-  },
-  {
-    "file": "Sources/HimawariChat/ChatView.swift",
-    "code": "compared-on-main-only",
-    "count": 1,
-    "why": "聊天列表也只在主线程能比较，和 StableContent 是同一个毛病；弹层改完（PR 1637）合入后的下一个 PR 改，改动总量放不下一起改"
-  },
-  {
     "file": "Sources/HimawariChat/ChatView.swift",
     "code": "pressable-button",
     "count": 2,
@@ -58,12 +132,6 @@
     "code": "pressable-button",
     "count": 1,
     "why": "整张卡片、缩略图、引用或气泡当按钮，系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariChat/FilePreviewCard.swift",
-    "code": "system-secondary-text",
-    "count": 1,
-    "why": "App 自己的底色上用了系统次要字色，对比度只差一点不到 4.5:1（事故 I-121 那类）；改这个文件时换成 Color.hmMuted"
   },
   {
     "file": "Sources/HimawariChat/HeldActionsBar.swift",
@@ -109,47 +177,27 @@
   },
   {
     "file": "Sources/HimawariListen/ListenEvalKitView.swift",
-    "code": "color-literal",
-    "count": 1,
-    "why": "收听功能的界面早于 2026-11-12 的设计令牌，颜色和尺寸还是写死的；收听界面重做时一并清掉",
-    "only": "developer-tool"
-  },
-  {
-    "file": "Sources/HimawariListen/ListenEvalKitView.swift",
-    "code": "fixed-font",
-    "count": 14,
-    "why": "收听功能的界面早于 2026-11-12 的设计令牌，颜色和尺寸还是写死的；收听界面重做时一并清掉",
-    "only": "developer-tool"
-  },
-  {
-    "file": "Sources/HimawariListen/ListenEvalKitView.swift",
-    "code": "gesture-without-button",
-    "count": 1,
-    "why": "收听评测工具页（只给开发用）的出错提示点一下就关，没有按钮也没有无障碍操作；收听界面重做时改成 Button"
-  },
-  {
-    "file": "Sources/HimawariListen/ListenEvalKitView.swift",
-    "code": "number-literal",
-    "count": 17,
-    "why": "收听功能的界面早于 2026-11-12 的设计令牌，颜色和尺寸还是写死的；收听界面重做时一并清掉"
-  },
-  {
-    "file": "Sources/HimawariListen/ListenEvalKitView.swift",
     "code": "pressable-button",
     "count": 1,
     "why": "收听录音的内部评测工具，不给主人用（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariListenUI/HimawariActivityWidgets.swift",
-    "code": "system-secondary-text",
+    "file": "Sources/HimawariMacUI/ChecklistView.swift",
+    "code": "pressable-button",
     "count": 1,
-    "why": "画在系统自己的底色上（锁屏实时活动、Mac 系统设置窗口），系统次要字色在那里对比度够；页面底色换成 App 自己的颜色时改用 Color.hmMuted"
+    "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariListenUI/ListenActivityWidget.swift",
-    "code": "system-secondary-text",
+    "file": "Sources/HimawariMacUI/MacComponents.swift",
+    "code": "pressable-button",
     "count": 1,
-    "why": "灵动岛永远是系统黑底，系统次要字色在这里就是苹果要求的写法，不是 App 自己的底色"
+    "why": "图标圆钮，大小和底色照规范画，系统没有同样大小的圆形图标按钮（ADR 0352 清单 D5）"
+  },
+  {
+    "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
+    "code": "pressable-button",
+    "count": 2,
+    "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
   },
   {
     "file": "Sources/HimawariListenUI/ListenLockScreenDemo.swift",
@@ -180,28 +228,10 @@
     "only": "demo"
   },
   {
-    "file": "Sources/HimawariMacUI/ChecklistView.swift",
-    "code": "pressable-button",
-    "count": 1,
-    "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariMacUI/MacComponents.swift",
-    "code": "pressable-button",
-    "count": 1,
-    "why": "图标圆钮，大小和底色照规范画，系统没有同样大小的圆形图标按钮（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariMacUI/MacSettingsWindow.swift",
+    "file": "Sources/HimawariListenUI/ListenActivityWidget.swift",
     "code": "system-secondary-text",
-    "count": 3,
-    "why": "画在系统自己的底色上（锁屏实时活动、Mac 系统设置窗口），系统次要字色在那里对比度够；页面底色换成 App 自己的颜色时改用 Color.hmMuted"
-  },
-  {
-    "file": "Sources/HimawariManage/Agents/AgentGrantSheet.swift",
-    "code": "system-secondary-text",
-    "count": 3,
-    "why": "App 自己的底色上用了系统次要字色，对比度只差一点不到 4.5:1（事故 I-121 那类）；改这个文件时换成 Color.hmMuted"
+    "count": 1,
+    "why": "灵动岛永远是系统黑底，系统次要字色在这里就是苹果要求的写法，不是 App 自己的底色"
   },
   {
     "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
@@ -210,40 +240,10 @@
     "why": "一处是待同意卡片的标题区（卡片里还有同意/拒绝按钮，在聊天里打开的是弹层，不是下一页）；一处是“来自哪段对话”，点了切回聊天，不是往下一页走"
   },
   {
-    "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
-    "code": "page-skeleton",
-    "count": 1,
-    "why": "这是聊天里“要你接手”的卡片，不是一页（等同意页和确认页已换成 GroupedPage）"
-  },
-  {
-    "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
-    "code": "pressable-button",
-    "count": 2,
-    "why": "行在自绘的分组卡片里（ScrollView + GroupedSection），不在系统 List 里，系统没有对应的行按钮样式；这一页改成 List 时改用系统默认样式（ADR 0352 清单 D5）"
-  },
-  {
-    "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
-    "code": "switch-forgets-tap",
-    "count": 1,
-    "why": "这个开关由 ADR 0370 的后一个 PR 整个换成三选一，换掉时删这条登记"
-  },
-  {
-    "file": "Sources/HimawariManage/HerDevicesPage.swift",
-    "code": "swipe-without-menu",
-    "count": 1,
-    "why": "点进一台设备最下面就有“移除这台设备”，左滑只是同一个动作的快捷方式（第 89 条）"
-  },
-  {
     "file": "Sources/HimawariManage/HerHubPages.swift",
     "code": "drill-in-button",
     "count": 1,
     "why": "“删除记录”打开的是删除确认流程（弹层），不是下一页"
-  },
-  {
-    "file": "Sources/HimawariManage/HerWork/PictureButton.swift",
-    "code": "pressable-button",
-    "count": 1,
-    "why": "照片和文件的缩略图当按钮（总页最近三样、照片网格共用），系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
     "file": "Sources/HimawariManage/Memory/RuleDetailPage.swift",
@@ -258,27 +258,27 @@
     "why": "在记忆页自己的跳转里（navigationDestination(item:)），外层导航路径只收 HerPage.Page，要和记忆页一起改；行上已有箭头"
   },
   {
+    "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
+    "code": "page-skeleton",
+    "count": 1,
+    "why": "这是聊天里“要你接手”的卡片，不是一页（等同意页和确认页已换成 GroupedPage）"
+  },
+  {
     "file": "Sources/HimawariManage/Waiting/WaitingCards.swift",
     "code": "page-skeleton",
     "count": 1,
     "why": "同意卡在聊天里是一张卡片，在等同意页里是 GroupedPage 的一组（ConsentPlace 分开两种）"
   },
   {
-    "file": "Sources/HimawariSenses/PerceptionDeletionView.swift",
-    "code": "swipe-without-menu",
-    "count": 3,
-    "why": "点一下行就问要不要删，一段经历点进去有“删掉整段经历”，左滑只是同一个动作的快捷方式（第 89 条）"
+    "file": "Sources/HimawariManage/HerWork/PictureButton.swift",
+    "code": "pressable-button",
+    "count": 1,
+    "why": "照片和文件的缩略图当按钮（总页最近三样、照片网格共用），系统按钮样式会给它加底、改字色；按下变淡和整块可点由这个样式给（ADR 0352 清单 D5）"
   },
   {
-    "file": "Sources/HimawariShell/DemoScenes.swift",
-    "code": "app-color-scheme",
+    "file": "Sources/HimawariManage/DeviceActions/DeviceActionViews.swift",
+    "code": "switch-forgets-tap",
     "count": 1,
-    "why": "只给示例场景用：无障碍审计启动 App 时带 -HimawariDemoAppearance dark，靠它真正切到深色（GitHub 的 Mac 模拟器不跟着 XCUIDevice.appearance 切，见事故 I-121）；正式 App 不带这个参数，照样跟随系统外观"
-  },
-  {
-    "file": "Sources/HimawariShell/RootView.swift",
-    "code": "app-color-scheme",
-    "count": 1,
-    "why": "设置里的“外观”（浅色、深色、跟随系统，默认跟随系统）：Andy 2026-12-09 要求，对标 Claude iOS 的外观设置；唯一一处，值来自 AppearancePreferences"
+    "why": "这个开关由 ADR 0370 的后一个 PR 整个换成三选一，换掉时删这条登记"
   }
 ]
