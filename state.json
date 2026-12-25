@@ -263,5 +263,28 @@
     "51706570480",
     "51714632348"
   ],
-  "current": null
+  "current": {
+    "base": "b4f2378504a540c59bfd93bcfc774a55d404a338",
+    "head": "62794aadd96f676b92bc706314f1e9517af7ae9c",
+    "units": [],
+    "known": [],
+    "id": "51723522892",
+    "nightly": false,
+    "at": "2026-12-25T04:26:32.912Z",
+    "macs": 1,
+    "claim": "",
+    "runs": [],
+    "tasks": [
+      {
+        "id": "conclude",
+        "kind": "conclude",
+        "units": [],
+        "state": "waiting",
+        "run": null,
+        "failures": 0,
+        "results": null
+      }
+    ],
+    "replacedRuns": []
+  }
 }
