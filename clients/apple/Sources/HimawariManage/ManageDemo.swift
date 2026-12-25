@@ -129,6 +129,8 @@ public enum ManageDemoScreen: String, CaseIterable, Sendable {
     case herSkillChanges = "next-20-her-skill-changes"
     case herSkillTrial = "next-22-her-skill-trial"
     case herSkillTrialWork = "next-22-her-skill-trial-work"
+    case herSkillImport = "next-23-her-skill-import"
+    case herSkillPackage = "next-23-her-skill-package"
 }
 
 public enum ManageDemoMemoryBackground: Sendable {
@@ -390,6 +392,10 @@ public struct ManageDemoView: View {
             her([.skills, .skill(SkillShelf.expenseName), .skillTrial(SkillShelf.expenseName)])
         case .herSkillTrialWork:
             her([.skills, .skill(SkillShelf.expenseName), .skillTrial(SkillShelf.expenseName), .skillTrialWork(SkillShelf.expenseName)])
+        case .herSkillImport:
+            her([.skills, .skillImport])
+        case .herSkillPackage:
+            her([.skills, .skill(SkillShelf.notesName), .skillPackage(SkillShelf.notesName)], skills: .demoInstalled())
         case .herDoneActionFile:
             her([.doneActions, .doneActionFile(DoneActionsStore.demoFileId)], fileStore: FileChangesDemo.store())
         case .herFileVersions:
@@ -403,11 +409,11 @@ public struct ManageDemoView: View {
         }
     }
 
-    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil) -> some View {
+    private func her(_ path: [HerPage.Page], allowances: Bool = true, timers: TimersStore = .demo(), mailbox: MailboxStore = .demo(), doneActions: DoneActionsStore = .demo(), memoryImport: MemoryImportStore? = nil, personal: Bool = false, developer: Bool = true, fileStore: OwnerFilesStore? = nil, modelDown: Bool = false, developerMood: DeveloperDemo.Mood = .busy, skippedMessages: Bool = true, memoryBackground: ManageDemoMemoryBackground = .normal, modelsRefused: Bool = false, dataExport: ManageDemoDataExport = .none, chatApps: ChatAppsStore = .demoNotConnected(), store: PersonalStore? = nil, agents: AgentsStore? = nil, actions: DeviceActionsModel = .demo(), opening: HerOpening? = nil, skills: SkillShelf = .demo()) -> some View {
         HerPage(
             settings: ManageDemo.settingsStore(),
             memory: ManageDemo.memoryStore(allowances: allowances),
-            skills: SkillsStore(shelf: .demo()),
+            skills: SkillsStore(shelf: skills),
             quietHours: QuietHoursStore(gateway: ManageDemo.gateway()),
             timers: timers,
             mailbox: mailbox,

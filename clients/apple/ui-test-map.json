@@ -741,6 +741,15 @@
       ]
     },
     {
+      "feature": "装技能和插件包：先拆开看，点了才装，能整包停用",
+      "scenes": ["next-23-her-skill-import", "next-23-her-skill-package"],
+      "checks": "拆开的那一页写着里面有几个技能、要连的应用、不装的 1 条自动运行的命令；点一个技能看得到全文；点取消，技能列表里没有它们；点装上，列表里出现这两个，点进去写着正在试；插件包页关掉启用，两个都停用；自带的技能没有“来自插件包”",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testAPluginIsOpenedFirstAndOnlyInstallsWhenAsked",
+        "HimawariUITests/SettingsPagesTests/testAPluginCanBeTurnedOffAsAWhole"
+      ]
+    },
+    {
       "feature": "输入框打 / 点名用一个技能",
       "scenes": [
         "next-21-chat-skill-offers",

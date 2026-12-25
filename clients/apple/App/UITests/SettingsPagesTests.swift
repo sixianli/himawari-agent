@@ -574,6 +574,49 @@ final class SettingsPagesTests: XCTestCase {
         XCTAssertFalse(bundled.staticTexts["试跑"].exists, "a skill that was never tried shows a trial")
     }
 
+    func testAPluginIsOpenedFirstAndOnlyInstallsWhenAsked() throws {
+        func row(_ title: String, in app: XCUIApplication) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        }
+        let app = DemoApp.launch("next-23-her-skill-import")
+        XCTAssertTrue(app.staticTexts["里面有 2 个技能"].waitForExistence(timeout: 10), "opening a plugin does not say how many skills are inside")
+        XCTAssertTrue(app.staticTexts["装好以后你自己登录"].exists, "the app to connect does not say signing in comes later")
+        XCTAssertTrue(app.staticTexts["1 条自动运行的命令"].exists, "what is left out is not listed")
+        row("写会议纪要", in: app).tap()
+        XCTAssertTrue(app.staticTexts["先写结论，再写谁要做什么、哪天之前。没定下来的单独列。"].waitForExistence(timeout: 5), "the full text of a skill cannot be read before installing")
+        app.navigationBars.buttons.firstMatch.tap()
+        let cancel = app.buttons["取消"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "the plugin page has no cancel button")
+        cancel.tap()
+        XCTAssertTrue(app.navigationBars["技能"].waitForExistence(timeout: 5), "cancelling did not go back to the list")
+        XCTAssertFalse(row("写会议纪要", in: app).exists, "cancelling still installed a skill")
+        app.terminate()
+
+        let installing = DemoApp.launch("next-23-her-skill-import")
+        XCTAssertTrue(installing.buttons["装上"].waitForExistence(timeout: 10), "the plugin page has no install button")
+        installing.buttons["装上"].tap()
+        XCTAssertTrue(row("追待办", in: installing).waitForExistence(timeout: 5), "installing did not add the second skill")
+        row("写会议纪要", in: installing).tap()
+        let trying = installing.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "正在试")).firstMatch
+        XCTAssertTrue(trying.waitForExistence(timeout: 5), "an installed skill does not say it is being tried")
+    }
+
+    func testAPluginCanBeTurnedOffAsAWhole() throws {
+        let app = DemoApp.launch("next-23-her-skill-package")
+        let toggle = app.switches["启用"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "the plugin page has no switch")
+        let off = app.descendants(matching: .staticText).matching(NSPredicate(format: "label CONTAINS %@", "已停用"))
+        XCTAssertEqual(off.count, 0, "a plugin that is on shows a skill as off")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertTrue(off.firstMatch.waitForExistence(timeout: 5), "turning the plugin off left its skills on")
+        XCTAssertEqual(off.count, 2, "turning the plugin off did not turn off both skills")
+        app.terminate()
+
+        let bundled = DemoApp.launch("next-20-her-skill-bundled")
+        XCTAssertTrue(bundled.buttons["在对话里改"].waitForExistence(timeout: 10), "the built-in skill page did not open")
+        XCTAssertFalse(bundled.staticTexts["来自插件包"].exists, "a built-in skill says it came from a plugin")
+    }
+
     func testDeletingASkillAsksFirstAndTakesItOffTheList() throws {
         let app = DemoApp.launch("next-20-her-skill")
         let page = app.collectionViews.firstMatch

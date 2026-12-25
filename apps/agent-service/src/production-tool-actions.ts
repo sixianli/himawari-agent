@@ -81,6 +81,7 @@ import {
   SKILL_CHOICE_CAPABILITY_REF,
   SKILL_DESCRIPTION_CAPABILITY_REF,
 } from "./skill-reading-test.js";
+import { SKILL_TRIAL_PLAN_CAPABILITY_REF } from "./skill-trial-planner.js";
 
 export const BUILT_IN_CAPABILITY_VERSION = "1.0.0";
 export const WEB_SEND_CAPABILITY_REF = "web.send";
@@ -523,6 +524,16 @@ export const PRODUCTION_TOOL_ACTION_ROWS: readonly ToolActionRow[] = Object.free
       zh: "答会先读哪个技能",
       en: "Say which skill to read",
       ja: "どのスキルを読むか答える",
+    }),
+  },
+  {
+    ...TRIAL_ANSWER_DEFAULTS,
+    tool: "skill_trial_plan",
+    capabilityRef: SKILL_TRIAL_PLAN_CAPABILITY_REF,
+    detail: detail({
+      zh: "给技能出试跑的题",
+      en: "Write a skill's trial tasks",
+      ja: "スキルの試し課題を作る",
     }),
   },
   {
