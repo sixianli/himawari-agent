@@ -122,7 +122,7 @@ describe("[ADR-0381] what a browser keeps while it is shut", () => {
 
   it("starts empty when what it kept cannot be read", async () => {
     await writeFile(path.join(folder, "kept.json"), "{ half a file");
-    expect(await place().kept()).toEqual({ cookies: [], tabs: {}, sites: {} });
+    expect(await place().kept()).toEqual({ cookies: [], tabs: {}, sites: {}, refusals: {} });
   });
 });
 

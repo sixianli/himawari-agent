@@ -122,6 +122,36 @@ struct BrowserSightTests {
         #expect(live.notice == nil)
     }
 
+    @Test func aSiteThatRefusedLatelyOffersAnotherTryAndTheOwnersNetworkInsteadOfAPicture() async throws {
+        let live = model()
+        await live.apply(try #require(frame), on: SentCommands())
+        let lately = BrowserSight(phase: .refused, site: "jal.co.jp", why: "lately", url: "https://www.jal.co.jp/seats")
+        await live.apply(.sight(lately), on: SentCommands())
+        #expect(live.frame == nil)
+        #expect(live.ownAddress == URL(string: "https://www.jal.co.jp/seats"))
+        let words = try #require(BrowserSightWords(lately, waited: 0))
+        #expect(words.title == L.format("browser.sight.refused", "jal.co.jp"))
+        #expect(words.details == [OwnDevice.text("browser.phone.tryOwnNetwork")])
+        #expect(words.offersAnotherTry)
+        let seen = try #require(BrowserSightWords(BrowserSight(phase: .refused, site: "jal.co.jp"), waited: 0))
+        #expect(seen.details.isEmpty)
+        #expect(!seen.offersAnotherTry)
+    }
+
+    @Test func theOwnersNetworkOpensTheRefusedAddressAndOtherwiseThePageInFront() async throws {
+        let live = model()
+        #expect(live.ownAddress == nil)
+        await live.apply(.sight(BrowserSight(phase: .refused, site: "a.example", url: "https://a.example/wanted?q=1")), on: SentCommands())
+        await live.apply(try #require(frame), on: SentCommands())
+        #expect(live.ownAddress == URL(string: "https://a.example/wanted?q=1"))
+        await live.apply(.sight(BrowserSight(phase: .shown, site: "a.example", url: "https://a.example/older")), on: SentCommands())
+        #expect(live.ownAddress == URL(string: "https://a.example/"))
+        await live.apply(.sight(BrowserSight(phase: .opening, site: "b.example", url: "https://b.example/next")), on: SentCommands())
+        #expect(live.ownAddress == URL(string: "https://b.example/next"))
+        await live.apply(.sight(BrowserSight(phase: .failed, url: "chrome-error://dino")), on: SentCommands())
+        #expect(live.ownAddress == nil)
+    }
+
     @Test func everyReasonHasItsOwnWordsAndAnUnknownOneSaysOnlyThatItDidNotConnect() {
         func detail(_ why: String?) -> String? {
             BrowserSightWords(BrowserSight(phase: .failed, site: "a.example", why: why), waited: 0)?.details.first

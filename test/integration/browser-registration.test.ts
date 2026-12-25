@@ -359,7 +359,10 @@ describe("[ADR-0382] registering a website account under Himawari's own name", (
         { ...WATCH, session, open },
       );
       await live.next(({ type }) => type === "ready");
-      await live.next(({ type, state }) => type === "state" && state?.phase === "needs_you");
+      const told = await live.next(
+        ({ type, state }) => type === "state" && state?.phase === "needs_you",
+      );
+      expect(told.state).toMatchObject({ url: `${SIGN_UP_SITE}/` });
       await live.close();
       expect((await act(step({ action: "read" }))).text).toContain("Your account is ready");
       expect(site.confirmed).toHaveLength(confirmed);
