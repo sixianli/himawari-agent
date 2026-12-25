@@ -64,6 +64,10 @@ export type OwedWriteResult =
   | { readonly outcome: "written"; readonly thing: OwedThing }
   | { readonly outcome: "not_found" | "message_not_owners" };
 
+export type OwedKeepResult =
+  | { readonly outcome: "written"; readonly thing: OwedThing }
+  | { readonly outcome: "not_agreed" };
+
 export type OwedAskResult =
   | { readonly outcome: "asked" }
   | {
@@ -106,6 +110,7 @@ export interface OwedStorePort {
       readonly messageIds: readonly string[];
     },
   ): Promise<OwedWriteResult>;
+  keep(input: OwedChangeInput & { readonly approvalId: string }): Promise<OwedKeepResult>;
   change(
     input: OwedChangeInput & {
       readonly to: OwedStatus;

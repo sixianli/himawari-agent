@@ -244,6 +244,50 @@ describe("PiJudge", () => {
     }
   });
 
+  const TOGETHER = {
+    kind: "importDuplicate",
+    asks: {
+      total: { instructions: "总价对不对", choices: ["final", "not_final"] },
+      goods: { instructions: "是不是买东西", choices: ["buys", "moves_money"] },
+    },
+    data: { page: "合计 ¥3,480" },
+  } as const;
+
+  it("asks different questions about the same thing in one call, each with its own choices", async () => {
+    const service = await modelService(
+      decides({ total: { final: 0.97, not_final: 0.03 }, goods: { buys: 0.2, moves_money: 0.8 } }),
+    );
+    const { judge } = judgeOn(service.baseUrl);
+
+    expect(await judge.judgeTogether(TOGETHER)).toEqual({
+      total: { choice: "final", confidence: 970 },
+      goods: { choice: "moves_money", confidence: 800 },
+    });
+    expect(service.seen).toHaveLength(1);
+    expect(service.seen[0]?.body).toMatchObject({
+      state: { page: "合计 ¥3,480" },
+      questions: {
+        total: {
+          instructions: expect.stringMatching(/^总价对不对/u),
+          criteria: { final: "", not_final: "" },
+        },
+        goods: {
+          instructions: expect.stringMatching(/^是不是买东西/u),
+          criteria: { buys: "", moves_money: "" },
+        },
+      },
+    });
+  });
+
+  it("REVERSE: refuses the whole call when one question is answered with another's choice", async () => {
+    const service = await modelService(
+      decides({ total: { final: 0.97, not_final: 0.03 }, goods: { final: 0.97, not_final: 0.03 } }),
+    );
+    const { judge } = judgeOn(service.baseUrl);
+
+    expect(await failureOf(judge.judgeTogether(TOGETHER))).toBe("JUDGMENT_ANSWER_INVALID");
+  });
+
   it.each([
     ["an item left unanswered", { c0: { m0: 0.9, m1: 0.05, none: 0.05 } }],
     [

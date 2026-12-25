@@ -10,7 +10,7 @@ import {
 } from "@himawari-agent/application";
 import { gatewayV2MessageSchema } from "@himawari-agent/gateway-contracts";
 import { openQualifiedDatabase } from "@himawari-agent/persistence-sqlite";
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import { actionThingReaders } from "../../apps/agent-service/src/action-things.ts";
 import { ActionUndoService, actionUndoHandlers } from "../../apps/agent-service/src/action-undo.js";
@@ -752,6 +752,62 @@ describe("[ADR-0368] the skills page", () => {
       "documents/SKILL.md",
     );
     await expect(exported("never-existed", "skill")).rejects.toThrow("SKILL_NOT_FOUND");
+  });
+
+  it("opens a plugin before installing it, installs what was seen, and turns the whole plugin off", async () => {
+    const s = await setup();
+    const plugin = (body: string) =>
+      Buffer.from(
+        zipSync({
+          ".claude-plugin/plugin.json": strToU8(
+            JSON.stringify({ name: "meetings", displayName: "开会" }),
+          ),
+          "skills/notes/SKILL.md": strToU8(
+            `---\nname: notes\ndescription: 整理会议记录时用\n---\n\n${body}\n`,
+          ),
+        }),
+      ).toString("base64");
+    const archiveBase64 = plugin("先写结论。");
+    const seen = await s.control.query(request("skills.import.read", { archiveBase64 }));
+    const { digest } = seen.payload as unknown as { digest: string };
+    expect(seen.payload).toMatchObject({
+      problem: null,
+      package: { title: "开会", skills: [{ name: "notes", state: "new" }] },
+    });
+    const names = async () =>
+      (
+        (await s.control.query(request("skills.read", {}))).payload as unknown as {
+          skills: { name: string; enabled: boolean }[];
+        }
+      ).skills;
+    expect((await names()).map(({ name }) => name)).not.toContain("notes");
+    const install = (payload: Record<string, unknown>) =>
+      s.control.execute({
+        ...(request("skills.import", payload) as object),
+        idempotencyKey: "tap-1",
+      } as never);
+    await expect(install({ archiveBase64: plugin("别的内容。"), digest })).rejects.toThrow(
+      "SKILL_IMPORT_CHANGED",
+    );
+    await install({ archiveBase64, digest });
+    const detail = await s.control.query(request("skills.detail.read", { name: "notes" }));
+    expect(detail.payload).toMatchObject({
+      origin: "owner",
+      quotes: [],
+      versions: [{ version: 1, reason: "从插件包“开会”装的" }],
+      package: { name: "meetings", title: "开会", skills: ["notes"] },
+    });
+    const made = await s.control.query(request("skills.trial.read", { name: "notes" }));
+    expect(made.payload).toMatchObject({ name: "notes", tasks: [] });
+    await s.control.execute(
+      request("skills.package.change", { package: "meetings", enabled: false }),
+    );
+    expect((await names()).filter(({ enabled }) => !enabled).map(({ name }) => name)).toEqual([
+      "notes",
+    ]);
+    await expect(
+      s.control.execute(request("skills.package.change", { package: "other", enabled: false })),
+    ).rejects.toThrow("SKILL_NOT_FOUND");
   });
 
   it("deletes a skill with every version for good, brings the bundled copy back under it, and refuses everyone but the owner", async () => {

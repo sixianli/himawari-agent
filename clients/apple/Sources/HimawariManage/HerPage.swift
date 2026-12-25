@@ -29,6 +29,11 @@ public struct HerPage: View {
         case skillVersion(String, Int)
         case skillTrial(String)
         case skillTrialWork(String)
+        case skillImport
+        case skillImportSkill(String)
+        case skillImportFile(String, String)
+        case skillPackage(String)
+        case addSkillApp(String, String)
         case personalization
         case notifications
         case voice
@@ -55,6 +60,8 @@ public struct HerPage: View {
         case mailboxSignature
         case mailboxLetter(String)
         case mailboxOwners
+        case mailboxAccounts
+        case mailboxAccount(String)
         case doneActions
         case doneAction(String)
         case doneActionBatch(String)
@@ -95,6 +102,11 @@ public struct HerPage: View {
             case .skillVersion: "skill-version"
             case .skillTrial: "skill-trial"
             case .skillTrialWork: "skill-trial-work"
+            case .skillImport: "skill-import"
+            case .skillImportSkill: "skill-import-skill"
+            case .skillImportFile: "skill-import-file"
+            case .skillPackage: "skill-package"
+            case .addSkillApp: "add-app"
             case .personalization: "personalization"
             case .notifications: "notifications"
             case .voice: "voice"
@@ -121,6 +133,8 @@ public struct HerPage: View {
             case .mailboxSignature: "mailbox-signature"
             case .mailboxLetter: "mailbox-letter"
             case .mailboxOwners: "mailbox-owners"
+            case .mailboxAccounts: "mailbox-accounts"
+            case .mailboxAccount: "mailbox-account"
             case .doneActions: "done-actions"
             case .doneAction: "done-action"
             case .doneActionBatch: "done-action-batch"
@@ -256,11 +270,13 @@ public struct HerPage: View {
         let vaultModel = VaultAssembly.model(api: api, confirmKey: confirmKey)
         let vaultSettings = SettingsStore(directory: SignedDeviceDirectory(http: api.http, confirmKey: confirmKey))
         let browserSites = BrowserSitesModel(api: api)
+        let payments = VaultAssembly.payments(api: api, confirmKey: confirmKey)
         vault = { route, nav in
-            AnyView(VaultRouteView(route: route, model: vaultModel, sites: browserSites, settings: vaultSettings, nav: nav, close: nil).task {
+            AnyView(VaultRouteView(route: route, model: vaultModel, sites: browserSites, settings: vaultSettings, payments: payments, nav: nav, close: nil).task {
                 if route == .list {
                     await vaultModel.load()
                     await browserSites.load()
+                    await payments.load()
                 }
             })
         }
@@ -408,6 +424,10 @@ public struct HerPage: View {
         }
     }
 
+    private func addApp(on page: Page, _ starting: NewAppConnection = NewAppConnection()) -> some View {
+        AddAppConnectionPage(store: connections, starting: starting, added: { path.replace(page, with: .app($0.name)) }) { path.leave(page) }
+    }
+
     @ViewBuilder
     private func destination(_ page: Page) -> some View {
         switch page {
@@ -432,8 +452,8 @@ public struct HerPage: View {
                 rulesShownElsewhere: Set(quietHours.hours?.rules.map(\.ruleId) ?? []),
                 talk: talk
             )
-        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork:
-            SkillPages(store: skills, page: page, talk: talk) { path.leave(page) }
+        case .skills, .skill, .skillText, .skillFile, .skillVersions, .skillVersion, .skillTrial, .skillTrialWork, .skillImport, .skillImportSkill, .skillImportFile, .skillPackage:
+            SkillPages(store: skills, page: page, talk: talk, open: { path.append($0) }) { path.leave(page) }
         case .notifications:
             NotificationsPage(store: quietHours) { path.leave(page) }
         case .agent(let id):
@@ -448,7 +468,9 @@ public struct HerPage: View {
         case .app(let name):
             AppConnectionPage(store: connections, name: name) { path.leave(page) }
         case .addApp:
-            AddAppConnectionPage(store: connections, added: { path.replace(page, with: .app($0.name)) }) { path.leave(page) }
+            addApp(on: page)
+        case .addSkillApp(let name, let url):
+            addApp(on: page, NewAppConnection(serverUrl: url, title: name))
         case .chatApp(let name):
             ChatAppPage(store: chatApps, name: name)
         case .devices:
@@ -473,6 +495,10 @@ public struct HerPage: View {
             MailboxLetterPage(store: mailbox, mailId: id)
         case .mailboxOwners:
             MailboxOwnersPage(store: mailbox)
+        case .mailboxAccounts:
+            MailboxAccountsPage(store: mailbox)
+        case .mailboxAccount(let address):
+            MailboxAccountPage(store: mailbox, address: address)
         case .doneActions:
             DoneActionsPage(store: doneActions, files: files)
         case .doneAction(let id):

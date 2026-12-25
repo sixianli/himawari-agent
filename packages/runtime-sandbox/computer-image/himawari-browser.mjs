@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { dragsOnlyByMouse, handOn, MOUSE_TAKES_OVER_AFTER } from "./browser-hand.mjs";
 import { carryDatabases, leftOver, moveIn } from "./browser-move.mjs";
+import { OneSend } from "./browser-one-send.mjs";
 import {
   describedIn,
   describeVaultTarget,
@@ -16,7 +17,10 @@ import {
   feelAfresh,
   feltWithin,
   focusedRef,
+  hiddenOnPage,
+  hideValue,
   holdPickers,
+  hrefOf,
   insideFrame,
   isPlainLink,
   movedByNow,
@@ -24,6 +28,7 @@ import {
   onceDrawn,
   onElement,
   outFromUnder,
+  paymentTarget,
   pickerOf,
   pressedAfterLifting,
   releasePickers,
@@ -31,13 +36,22 @@ import {
   scrollsThePage,
   seenPart,
   snapshotScript,
+  takesOneCharacter,
   textWindow,
 } from "./browser-page-scripts.mjs";
+import {
+  paymentOn,
+  refsOfButton,
+  samePayment,
+  timesQuoted,
+  wordsOnPage,
+  wordsSeen,
+} from "./browser-payment.mjs";
 import { Flight, MOVING_SCALE, Picture } from "./browser-picture.mjs";
 import { BrowserPlace, webHost } from "./browser-place.mjs";
 import { openWayOut } from "./browser-proxy.mjs";
 import { agentsOf, DESKTOP, deskFor, isShape, Shapes, touched } from "./browser-shape.mjs";
-import { failureReason, Sight } from "./browser-sight.mjs";
+import { failureReason, REFUSED_LATELY, Sight, siteName } from "./browser-sight.mjs";
 import {
   cookieApplies,
   cookieDomain,
@@ -67,14 +81,21 @@ const ACTIONS = new Set([
   "sign_out",
   "download",
   "upload",
+  "pay_check",
+  "pay",
 ]);
+const PAY_ACTIONS = new Set(["pay_check", "pay"]);
 const SITE_ACTIONS = new Set(["sites", "sign_out"]);
 const TABLESS_ACTIONS = new Set([...SITE_ACTIONS, "warm", "tabs"]);
 const LEAVING_ACTIONS = new Set(["open", "back"]);
 const UNBROKEN_ACTIONS = new Set(["vault_check", "vault_fill"]);
 const SITE_STORAGE_TYPES =
   "cookies,local_storage,indexeddb,file_systems,service_workers,cache_storage";
-const VAULT_FIELDS = ["username", "password", "code"];
+const VAULT_FIELDS = ["username", "password", "password_again", "code"];
+const PASSWORD_FIELDS = new Set(["password", "password_again"]);
+const HIDDEN_ATTRIBUTE = "data-himawari-hidden";
+const SECRET_PART = /^(?=.*\d)[^/]{8,}$|^[^/]{16,}$/u;
+const SECRET_ANSWER_CHARACTERS = 6;
 const VAULT_VALUE_LIMIT = 4096;
 const TEXT_INPUT_TYPES = new Set(["", "text", "email", "tel", "number", "search", "url"]);
 const HIDDEN_MARK = "[hidden]";
@@ -112,6 +133,7 @@ const COME_BACK_AGAIN_MS = 60_000;
 const DAEMON_START_MS = 10_000;
 const LIVE_SIZE_RANGE = [64, 4096];
 const LIVE_TEXT_LIMIT = 4096;
+const LASTING_REFUSALS = new Set([403, 451]);
 const LIVE_PRESS_PHASES = new Set(["down", "move", "up"]);
 const LIVE_SPOT_TIMEOUT_MS = 2000;
 const LIVE_STUCK_MS = 3_000;
@@ -761,6 +783,8 @@ function paths() {
     root,
     profile: path.join(root, "profile"),
     pages: path.join(root, "owner-pages.json"),
+    ownProfile: path.join(root, "himawari"),
+    ownPages: path.join(root, "himawari-pages.json"),
     publicProfile: path.join(root, "public-kept"),
     publicKept: path.join(root, "public-kept.json"),
     throwaways: path.join(root, "public"),
@@ -841,6 +865,25 @@ const isFilling = (entries) =>
   new Set(entries.map(({ ref }) => ref)).size === entries.length;
 
 const isRunId = (run) => typeof run === "string" && run !== "" && run.length <= RUN_ID_LIMIT;
+const partOf = (frame, index, content) =>
+  index === 0 || !content ? content : `[frame f${index} ${frame.url()}]\n${content}`;
+
+const versionOf = (text) => createHash("sha256").update(wordsSeen(text)).digest("hex");
+
+const areQuotes = (quotes) =>
+  Array.isArray(quotes) &&
+  quotes.length > 0 &&
+  quotes.every((quote) => typeof quote === "string" && quote.trim() !== "");
+
+const isPaying = ({ action, ref, quotes, payment }) =>
+  areQuotes(quotes) &&
+  (payment === undefined
+    ? action === "pay_check" && isRef(ref)
+    : typeof payment === "object" &&
+      payment !== null &&
+      typeof payment.url === "string" &&
+      typeof payment.button === "string" &&
+      payment.button !== "");
 
 export function validateRequest(request) {
   if (!request || typeof request !== "object" || Array.isArray(request))
@@ -928,10 +971,35 @@ export function validateRequest(request) {
     )
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "describe");
+  if (action === "read" && request.quotes !== undefined && !areQuotes(request.quotes))
+    throw new BrowserError("BROWSER_INPUT_INVALID", "quotes");
+  if (PAY_ACTIONS.has(action) && !isPaying(request))
+    throw new BrowserError("BROWSER_INPUT_INVALID", action);
   if (action === "press" && !KEY_PATTERN.test(String(request.key)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "key");
   if (request.session !== undefined && !SESSION_PATTERN.test(String(request.session)))
     throw new BrowserError("BROWSER_INPUT_INVALID", "session");
+  if (
+    request.own !== undefined &&
+    (request.own !== true || TABLESS_ACTIONS.has(action) || request.session === undefined)
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "own");
+  if (
+    request.secret !== undefined &&
+    (request.secret !== true ||
+      !request.own ||
+      action !== "open" ||
+      !request.url.startsWith("https:"))
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "secret");
+  if (
+    request.hrefs !== undefined &&
+    (!request.own ||
+      action !== "read" ||
+      !Array.isArray(request.hrefs) ||
+      !request.hrefs.every(isShown))
+  )
+    throw new BrowserError("BROWSER_INPUT_INVALID", "hrefs");
   if (
     request.mayUse !== undefined &&
     !(
@@ -951,8 +1019,9 @@ export function validateRequest(request) {
     !(request.host === undefined && request.everything === true)
   )
     throw new BrowserError("BROWSER_INPUT_INVALID", "host");
-  if (request.keepMs !== undefined && (!Number.isSafeInteger(request.keepMs) || request.keepMs < 1))
-    throw new BrowserError("BROWSER_INPUT_INVALID", "keepMs");
+  for (const name of ["keepMs", "refusalKeepMs"])
+    if (request[name] !== undefined && (!Number.isSafeInteger(request[name]) || request[name] < 1))
+      throw new BrowserError("BROWSER_INPUT_INVALID", name);
   if (
     request.offset !== undefined &&
     action !== "download" &&
@@ -1140,6 +1209,17 @@ export function validateLiveInput(message) {
   }
 }
 
+export function linkSecrets(link) {
+  const url = new URL(link);
+  return [
+    link,
+    url.href,
+    ...[...url.searchParams.values()].filter((value) => value.length >= SECRET_ANSWER_CHARACTERS),
+    ...url.pathname.split("/").filter((part) => SECRET_PART.test(part)),
+    ...(url.hash.length > SECRET_ANSWER_CHARACTERS ? [url.hash.slice(1)] : []),
+  ];
+}
+
 export function maskSecrets(text, values) {
   let masked = text;
   for (const value of values)
@@ -1184,7 +1264,12 @@ async function launchBrowser(directory, place, screen = DESKTOP) {
       ],
     });
     context.once("close", () => void wayOut.close());
-    return { context, leadTo: wayOut.leadTo, shapes: new Shapes(context, screen, agents) };
+    return {
+      context,
+      leadTo: wayOut.leadTo,
+      renew: wayOut.renew,
+      shapes: new Shapes(context, screen, agents),
+    };
   } catch (error) {
     await wayOut.close();
     throw error;
@@ -1241,6 +1326,7 @@ class BrowserSession {
   #screen = DESKTOP;
   #navigations = null;
   #loading = null;
+  #oneSend = null;
   #unfinished = null;
   #stillLoading = null;
   #popUps = null;
@@ -1248,6 +1334,7 @@ class BrowserSession {
   #uploads = null;
   #current = null;
   #seen = { url: "", title: "" };
+  #wholeText = "";
   #page = null;
   #blocked = new Set();
   #deniedNavigation = null;
@@ -1265,7 +1352,10 @@ class BrowserSession {
   #running = false;
   #interrupted = [];
   #lastOpen = null;
+  #spared = null;
   #reopening = Promise.resolve();
+  #keepsSecrets;
+  #secrets = new Set();
   #sight = new Sight({
     currentPage: () => this.openPage(),
     driver: () => (this.#controller ? "owner" : this.#running ? "himawari" : null),
@@ -1308,12 +1398,13 @@ class BrowserSession {
     if (host !== null) throw new BrowserError("BROWSER_SITE_NOT_ALLOWED", host);
   }
 
-  constructor({ home, name, task = name, uploadsFolder, signIns }) {
+  constructor({ home, name, task = name, uploadsFolder, signIns = null, keepsSecrets = false }) {
     this.#home = home;
     this.#name = name;
     this.#task = task;
     this.#uploadsFolder = uploadsFolder;
     this.#signIns = signIns;
+    this.#keepsSecrets = keepsSecrets;
   }
 
   async ensure(proxy, { place: { screen, ...wherever } = {}, action }) {
@@ -1422,11 +1513,13 @@ class BrowserSession {
     await this.#signInsNoted;
     const tabs = this.#context;
     this.#leave();
+    this.#secrets.clear();
     await tabs?.close();
   }
 
   show(request, proxy) {
-    if (this.openPage()?.url() === request.url) return;
+    const page = this.openPage();
+    if (page && this.#addressOf(page) === request.url) return;
     this.#lastOpen = { request, proxy };
     if (!this.openAgain()) return;
     this.#reopening = this.#reopening.then(() => {
@@ -1451,12 +1544,17 @@ class BrowserSession {
     const { action } = request;
     if (action === "open" || action === "back" || (action === "read" && !request.describe))
       this.#reopened = false;
-    else if (this.#reopened && action !== "screenshot")
+    else if (this.#reopened && action !== "screenshot" && !request.payment)
       throw new BrowserError("BROWSER_PAGE_REOPENED", hostOf(this.page().url()));
   }
 
   async keep() {
-    await this.#home.remember({ name: this.#name, task: this.#task }, this.openPage());
+    const page = this.openPage();
+    if (!page) return;
+    await this.#home.remember(
+      { name: this.#name, task: this.#task, url: this.#addressOf(page) },
+      page,
+    );
   }
 
   async reshape(screen, desk) {
@@ -1628,7 +1726,7 @@ class BrowserSession {
   #noteSignIns() {
     const visit = this.#visit;
     this.#visit = null;
-    if (!visit) return;
+    if (!visit || !this.#signIns) return;
     this.#signInsNoted = visit
       .signedIn()
       .then((hosts) => this.#signIns.remember(hosts))
@@ -1700,11 +1798,45 @@ class BrowserSession {
     this.#sight.look();
     try {
       return await this.#dispatch(request, proxy);
+    } catch (error) {
+      if (this.#secrets.size === 0) throw error;
+      if (!(error instanceof BrowserError))
+        throw new BrowserError("BROWSER_FAILED", this.#hide(firstLine(error)));
+      if (typeof error.detail === "string") error.detail = this.#hide(error.detail);
+      throw error;
     } finally {
       this.#running = false;
       this.#interrupted = [];
       this.#sight.look();
     }
+  }
+
+  #hide(text) {
+    return this.#secrets.size === 0 ? text : maskSecrets(text, this.#secrets);
+  }
+
+  withoutSecret(url) {
+    return this.#hide(url) === url ? url : `${new URL(url).origin}/`;
+  }
+
+  #addressOf(page) {
+    return this.withoutSecret(page.url());
+  }
+
+  #keepSecret(values) {
+    if (this.#keepsSecrets) for (const value of values) this.#secrets.add(value);
+  }
+
+  async #showsSecret(page, request) {
+    for (const frame of page.frames()) {
+      const { filled, text } = await within(
+        frame.evaluate(hiddenOnPage, HIDDEN_ATTRIBUTE).catch(() => ({ filled: false, text: "" })),
+        request.actionTimeoutMs,
+        { filled: true, text: "" },
+      );
+      if (filled || this.#hide(text) !== text) return true;
+    }
+    return false;
   }
 
   openAgain() {
@@ -1783,8 +1915,10 @@ class BrowserSession {
     validateRequest(request);
     if (request.action === "status" && !this.openPage()) return this.#closedPage();
     if (request.action === "open") {
+      if (request.secret) this.#keepSecret(linkSecrets(request.url));
       this.#lastOpen = { request, proxy };
       this.#sight.open(request);
+      await this.#spareIfRefusedLately(request);
     }
     try {
       await this.ensure(proxy, request);
@@ -1804,6 +1938,7 @@ class BrowserSession {
     await this.#downloads.forgetTold();
     const popUps = this.#popUps;
     const leaving = LEAVING_ACTIONS.has(request.action);
+    if (leaving || PAY_ACTIONS.has(request.action)) await this.#sendAsUsual();
     if (leaving) await this.#leavePopUps(request);
     else if (popUps.open && request.action === "read") return this.#result(request, true);
     this.#current = request;
@@ -1833,9 +1968,27 @@ class BrowserSession {
     return this.#result(request, true);
   }
 
+  async #spareIfRefusedLately({ url, refusalKeepMs }) {
+    const site = siteName(url);
+    const warned = this.#spared === site;
+    this.#spared = null;
+    if (warned || !refusalKeepMs) return;
+    if (!(await this.#home.refusedSince(site, Date.now() - refusalKeepMs))) return;
+    this.#spared = site;
+    this.#sight.giveUp("refused", REFUSED_LATELY);
+    throw new BrowserError("BROWSER_SITE_REFUSED_LATELY", site);
+  }
+
+  async #noteAnswer({ refusalKeepMs }) {
+    if (!refusalKeepMs) return;
+    const { phase, site, status } = this.#sight.report();
+    const refused = phase === "refused" && LASTING_REFUSALS.has(status);
+    if (refused || phase === "shown") await this.#home.noteAnswer(site, refused, refusalKeepMs);
+  }
+
   #signedInSites() {
     const { context } = this.#home;
-    return context ? this.#signIns.sites(context) : () => null;
+    return context && this.#signIns ? this.#signIns.sites(context) : () => null;
   }
 
   async #checkMayUse(request) {
@@ -1906,12 +2059,14 @@ class BrowserSession {
         const go = (timeout) => page.goto(step.url, { waitUntil: "commit", timeout });
         await this.#navigate(page, step, go, showWithinMs);
         this.#sight.opened();
+        await this.#noteAnswer(request).catch(() => undefined);
         return await this.#result(step, true);
       } catch (error) {
         this.#hold(step);
         if (!(error instanceof NothingShown)) {
           const why = failureReason(error);
           this.#sight.giveUp(...(why === "silent" ? ["unanswered"] : ["failed", why]));
+          await this.#noteAnswer(request).catch(() => undefined);
           throw error;
         }
         if (index === tries.length - 1) {
@@ -1936,13 +2091,27 @@ class BrowserSession {
       return { ...(await this.#result(request, false)), ...checked };
     }
     if (request.action === "vault_fill") return this.#vaultFill(request);
+    if (PAY_ACTIONS.has(request.action)) return this.#pay(request);
     if (request.action === "read") {
       await this.#ready(request, Date.now());
-      return this.#result(request, true);
+      const result = await this.#result(request, true);
+      const more = {};
+      if (request.hrefs) {
+        more.hrefs = {};
+        for (const ref of request.hrefs)
+          more.hrefs[ref] = await (await this.#locate(this.page(), ref, request)).evaluate(hrefOf);
+      }
+      if (request.quotes) {
+        const words = wordsOnPage(this.#wholeText);
+        more.quoted = request.quotes.map((quote) => timesQuoted(words, quote));
+      }
+      return { ...result, ...more };
     }
 
     if (request.action === "screenshot") {
       const page = this.page();
+      if (await this.#showsSecret(page, request))
+        return { ...(await this.#result(request, false)), secretOnPage: true };
       const data = await this.#shapes.picture(page, {
         format: "png",
         timeout: request.navigationTimeoutMs,
@@ -2119,6 +2288,7 @@ class BrowserSession {
       throw new BrowserError("VAULT_PAGE_NOT_HTTPS");
     }
     const described = [];
+    let maximumLength = null;
     for (const name of VAULT_FIELDS) {
       const ref = request.fields[name];
       if (ref === undefined) continue;
@@ -2126,22 +2296,23 @@ class BrowserSession {
       const facts = await target.evaluate(describeVaultTarget);
       const textual =
         facts.tag === "TEXTAREA" || (facts.tag === "INPUT" && TEXT_INPUT_TYPES.has(facts.type));
-      const fits =
-        name === "password"
-          ? facts.tag === "INPUT" && facts.type === "password"
-          : name === "username"
-            ? textual && facts.tag === "INPUT"
-            : textual || (facts.tag === "INPUT" && facts.type === "password");
+      const fits = PASSWORD_FIELDS.has(name)
+        ? facts.tag === "INPUT" && facts.type === "password"
+        : name === "username"
+          ? textual && facts.tag === "INPUT"
+          : textual || (facts.tag === "INPUT" && facts.type === "password");
       if (!fits) throw new BrowserError("VAULT_FIELD_NOT_ALLOWED", name);
       if (!facts.inDocument || !facts.visible || facts.disabled)
         throw new BrowserError("VAULT_FIELD_NOT_ALLOWED", name);
       if (facts.formOrigin !== origin) throw new BrowserError("VAULT_FORM_ELSEWHERE", name);
       described.push([name, ref, facts.tag, facts.type, facts.formOrigin, facts.formIndex]);
+      if (PASSWORD_FIELDS.has(name) && facts.maximumLength !== null)
+        maximumLength = Math.min(maximumLength ?? facts.maximumLength, facts.maximumLength);
     }
     const pageVersion = createHash("sha256")
       .update(JSON.stringify([page.url(), described]))
       .digest("hex");
-    return { origin, pageVersion };
+    return { origin, pageVersion, maximumLength };
   }
 
   async #vaultFill(request) {
@@ -2153,11 +2324,18 @@ class BrowserSession {
     const values = Object.values(request.values);
     const filled = [];
     const ordered = VAULT_FIELDS.filter((name) => request.fields[name] !== undefined);
+    const secret = ordered.filter((name) => name !== "username");
+    this.#keepSecret(secret.map((name) => request.values[name]));
     try {
       await this.#acting(page, request, async () => {
         for (const name of ordered) {
           const target = await this.#locate(page, request.fields[name], request);
-          await target.fill(request.values[name], { timeout: request.actionTimeoutMs });
+          if (secret.includes(name)) await target.evaluate(hideValue, HIDDEN_ATTRIBUTE);
+          const oneByOne = name === "code" && (await target.evaluate(takesOneCharacter));
+          if (oneByOne) {
+            await target.focus({ timeout: request.actionTimeoutMs });
+            await page.keyboard.type(request.values[name]);
+          } else await target.fill(request.values[name], { timeout: request.actionTimeoutMs });
           filled.push(target);
         }
         if (request.submit)
@@ -2174,7 +2352,7 @@ class BrowserSession {
       );
     }
     await this.#signIns
-      .remember([new URL(request.origin).hostname.toLowerCase()])
+      ?.remember([new URL(request.origin).hostname.toLowerCase()])
       .catch(() => undefined);
     const result = await this.#result(request, true);
     return {
@@ -2186,6 +2364,88 @@ class BrowserSession {
       text: maskSecrets(result.text, values),
       filled: ordered,
     };
+  }
+
+  async #pay(request) {
+    const { action, payment: agreed, quotes } = request;
+    if (action === "pay_check") await this.#ready(request, Date.now());
+    const page = this.page();
+    const result = await this.#result(request, true);
+    const text = this.#wholeText;
+    const ref = agreed ? refsOfButton(text, agreed.button)[0] : request.ref;
+    const found = ref ? await this.#paymentAt(page, text, ref, quotes) : null;
+    if (action === "pay_check") {
+      if (!found && !agreed) throw new BrowserError("BROWSER_REF_UNKNOWN", ref);
+      const fresh = agreed ? await this.#openedAfresh(request) : null;
+      return { ...result, payment: found, pageVersion: versionOf(text), ...(fresh ?? {}) };
+    }
+    if (!found || !samePayment(found, agreed)) return { ...result, pressed: false };
+    const pressing = { ...request, ref };
+    this.#current = pressing;
+    const ask = this.#asker(page, pressing, pressing);
+    const { problem } = await ask("inTheWay").catch((error) => ({ problem: error.detail }));
+    if (problem) return { ...result, pressed: false, problem };
+    await this.#sendOnce(page);
+    await this.#click(page, pressing, await this.#locate(page, ref, request), ask);
+    return { ...(await this.#result(pressing, true)), pressed: true };
+  }
+
+  async #sendOnce(page) {
+    await this.#sendAsUsual();
+    this.#oneSend = new OneSend(page, (host) => this.#home.renew(host));
+    await this.#oneSend.start();
+  }
+
+  async #sendAsUsual() {
+    const last = this.#oneSend;
+    this.#oneSend = null;
+    await last?.stop();
+  }
+
+  async #paymentAt(page, text, ref, quotes) {
+    const frame = this.#frameOf(page, ref);
+    const target = frame.locator(`[${REF_ATTRIBUTE}="${ref}"]`);
+    if ((await target.count()) !== 1) return null;
+    return paymentOn({
+      url: page.url(),
+      text,
+      button: describedIn(text, ref),
+      target: await target.evaluate(paymentTarget),
+      quotes,
+    });
+  }
+
+  async #openedAfresh(request) {
+    const { payment: agreed, quotes, actionTimeoutMs, navigationTimeoutMs, settleMs } = request;
+    const page = await this.#home.context.newPage();
+    try {
+      await page.goto(agreed.url, { waitUntil: "domcontentloaded", timeout: navigationTimeoutMs });
+      const until = Date.now() + actionTimeoutMs;
+      let seen = null;
+      for (;;) {
+        const text = (
+          await Promise.all(
+            page
+              .frames()
+              .map(async (frame, index) =>
+                partOf(frame, index, await this.#snapshot(frame, index, request)),
+              ),
+          )
+        )
+          .filter(Boolean)
+          .join("\n");
+        const [ref] = refsOfButton(text, agreed.button);
+        const payment = ref ? await this.#paymentAt(page, text, ref, quotes) : null;
+        if (payment) seen = { payment, text, pageVersion: versionOf(text) };
+        if ((payment && samePayment(payment, agreed)) || Date.now() >= until)
+          return seen ? { fresh: seen } : null;
+        await new Promise((resolve) => setTimeout(resolve, settleMs));
+      }
+    } catch {
+      return null;
+    } finally {
+      await page.close({ runBeforeUnload: false }).catch(() => undefined);
+    }
   }
 
   #frameOf(page, ref) {
@@ -2411,10 +2671,10 @@ class BrowserSession {
   }
 
   async #facts(page, request) {
-    const url = page.url();
+    const url = this.#addressOf(page);
     if (this.#popUps.open?.page === page)
       return { url, title: this.#seen.url === url ? this.#seen.title : "" };
-    this.#seen = { url, title: await titleOf(page, request) };
+    this.#seen = { url, title: this.#hide(await titleOf(page, request)) };
     return this.#seen;
   }
 
@@ -2444,10 +2704,10 @@ class BrowserSession {
             continue;
           }
           const content = await this.#snapshot(frame, index, request);
-          if (content)
-            parts.push(index === 0 ? content : `[frame f${index} ${frame.url()}]\n${content}`);
+          if (content) parts.push(partOf(frame, index, content));
         }
-      text = parts.join("\n");
+      text = this.#hide(parts.join("\n"));
+      this.#wholeText = text;
     }
     const offset = request.around
       ? offsetAround(text, request.around, request.maxTextChars)
@@ -2489,6 +2749,7 @@ class BrowserSession {
     const taken = frame
       .evaluate(snapshotScript, {
         attribute: REF_ATTRIBUTE,
+        hidden: HIDDEN_ATTRIBUTE,
         prefix: index === 0 ? "" : `f${index}`,
       })
       .catch(() => "");
@@ -2597,7 +2858,11 @@ class LiveView {
   }
 
   tell(state) {
-    this.#send({ type: "state", state });
+    const { address } = this.#session.sight;
+    this.#send({
+      type: "state",
+      state: { ...state, ...(address ? { url: this.#session.withoutSecret(address) } : {}) },
+    });
     if (!this.#session.sight.picture) this.#showing = false;
     else this.showKept();
   }
@@ -3307,6 +3572,7 @@ const lowOnMemory = () => freemem() / totalmem() < LOW_MEMORY_SHARE;
 class BrowserSessions {
   #files;
   #place;
+  #ownPlace;
   #signIns;
   #sessions = new Map();
   #queues = new Map();
@@ -3320,6 +3586,11 @@ class BrowserSessions {
     this.#place = new BrowserPlace({
       directory: files.profile,
       file: files.pages,
+      launch: launchBrowser,
+    });
+    this.#ownPlace = new BrowserPlace({
+      directory: files.ownProfile,
+      file: files.ownPages,
       launch: launchBrowser,
     });
   }
@@ -3369,21 +3640,27 @@ class BrowserSessions {
   #entryOf(request, now) {
     const name = this.#nameOf(request);
     const known = this.#sessions.get(name);
+    const { task = name, own = false } = request;
+    if (known && known.own !== own) throw new BrowserError("BROWSER_INPUT_INVALID", "own");
     if (known) {
       known.usedAt = now;
       return known;
     }
-    const { task = name } = request;
     const entry = {
       task,
+      own,
       run: null,
       displaced: new Set(),
       session: new BrowserSession({
-        home: this.#place,
+        home: own ? this.#ownPlace : this.#place,
         name,
         task,
-        uploadsFolder: path.join(this.#files.profile, UPLOADS_FOLDER, name),
-        signIns: this.#signIns,
+        uploadsFolder: path.join(
+          own ? this.#files.ownProfile : this.#files.profile,
+          UPLOADS_FOLDER,
+          name,
+        ),
+        ...(own ? { keepsSecrets: true } : { signIns: this.#signIns }),
       }),
       usedAt: now,
     };
@@ -3452,8 +3729,11 @@ class BrowserSessions {
   async #clearAll(context) {
     await rm(leftOver(this.#files.publicProfile), { recursive: true, force: true });
     if ((await this.#signIns.list(context)).length === 0) {
-      for (const { session } of this.#sessions.values()) await session.close();
-      this.#sessions.clear();
+      for (const [name, { own, session }] of [...this.#sessions]) {
+        if (own) continue;
+        await session.close();
+        this.#sessions.delete(name);
+      }
       await this.#place.wipe();
       return;
     }
@@ -3466,13 +3746,14 @@ class BrowserSessions {
   }
 
   async tend(now = Date.now()) {
-    if (!(await this.#place.answers(PULSE_MS))) {
-      trace("browser.hung");
-      await this.#place.kill();
-      return;
-    }
+    for (const place of [this.#place, this.#ownPlace])
+      if (!(await place.answers(PULSE_MS))) {
+        trace("browser.hung");
+        await place.kill();
+        return;
+      }
     const byUse = [...this.#sessions].sort(([, a], [, b]) => a.usedAt - b.usedAt);
-    const latest = byUse.at(-1)?.[0];
+    const latest = byUse.findLast(([, { own }]) => !own)?.[0];
     for (const [name, entry] of byUse) {
       const idle = name !== latest && now - entry.usedAt > IDLE_TAB_MS;
       if (entry.session.inUse() || !(idle || lowOnMemory())) continue;
@@ -3483,16 +3764,20 @@ class BrowserSessions {
         await entry.session.close();
       });
     }
+    if (![...this.#sessions.values()].some(({ own }) => own)) await this.#ownPlace.close();
   }
 
   async #tabsOf(task) {
-    const kept = await this.#place.pagesOf(task);
+    const kept = [
+      ...(await this.#place.pagesOf(task)).map((page) => ({ ...page, own: false })),
+      ...(await this.#ownPlace.pagesOf(task)).map((page) => ({ ...page, own: true })),
+    ];
     const tabs = [...this.#sessions]
       .filter(([, entry]) => entry.task === task)
-      .map(([session, { run, usedAt }]) => ({ session, run, usedAt }));
+      .map(([session, { run, usedAt, own }]) => ({ session, run, usedAt, own }));
     const closed = kept
       .filter(({ name }) => !this.#sessions.has(name))
-      .map(({ name, at }) => ({ session: name, run: null, usedAt: Date.parse(at) }));
+      .map(({ name, at, own }) => ({ session: name, run: null, usedAt: Date.parse(at), own }));
     return { tabs: [...tabs, ...closed] };
   }
 
@@ -3511,8 +3796,8 @@ class BrowserSessions {
   async show(live, proxy, now = Date.now()) {
     await this.#prepare();
     const { session: name, open } = live;
-    const { run, task } = open;
-    const entry = this.#entryOf({ session: name, task }, now);
+    const { run, task, own } = open;
+    const entry = this.#entryOf({ session: name, task, own }, now);
     takePage(entry, run);
     entry.session.show(
       { ...open, action: "open", ...(name === undefined ? {} : { session: name }) },
@@ -3530,6 +3815,7 @@ class BrowserSessions {
   async close() {
     for (const { session } of this.#sessions.values()) await session.settle();
     await this.#place.close();
+    await this.#ownPlace.close();
     this.#sessions.clear();
   }
 }

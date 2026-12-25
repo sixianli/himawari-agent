@@ -12,6 +12,7 @@ import type {
   SkillReadCount,
 } from "@himawari-agent/application";
 import { type SkillCatalogEntry, type SkillIndexEntry, skillIndexText } from "./skill-catalog.js";
+import type { SkillImportFormat } from "./skill-import.js";
 import {
   decodeSkillFiles,
   readSkillText,
@@ -28,6 +29,14 @@ export interface SkillState {
   readonly enabled: boolean;
 }
 
+export interface SkillOrigin {
+  readonly format: SkillImportFormat;
+  readonly name: string;
+  readonly title: string;
+  readonly version: string | null;
+  readonly connections: readonly { readonly name: string; readonly url: string }[];
+}
+
 export interface SkillEvidence {
   readonly reason: string;
   readonly quotes: readonly {
@@ -39,6 +48,7 @@ export interface SkillEvidence {
   readonly externalOrigins: readonly string[];
   readonly before: SkillState | null;
   readonly untried?: string;
+  readonly origin?: SkillOrigin;
 }
 
 export function parseSkillEvidence(stored: string): SkillEvidence {
@@ -135,6 +145,15 @@ export class ProductionSkillBook {
   async evidence(version: OwnerSkillVersion): Promise<SkillEvidence | undefined> {
     const stored = await this.#plaintext(version.evidenceRef);
     return stored === undefined ? undefined : parseSkillEvidence(stored);
+  }
+
+  async origin(listing: SkillListing): Promise<SkillOrigin | null> {
+    if (!listing.skill || listing.version === null) return null;
+    const versions = (await this.versions(listing.skill.id))
+      .filter(({ version }) => version <= (listing.version ?? 0))
+      .sort((left, right) => right.version - left.version);
+    const imported = versions.find(({ source }) => source === "imported");
+    return (imported && (await this.evidence(imported))?.origin) ?? null;
   }
 
   async headline(id: string, version: number) {
