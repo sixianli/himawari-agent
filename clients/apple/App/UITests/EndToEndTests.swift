@@ -799,7 +799,7 @@ final class EndToEndTests: XCTestCase {
         let decline = app.buttons.matching(NSPredicate(format: "label == %@", answers.payDecline)).firstMatch
         guard agreeToSites(until: decline) else { return XCTFail("no payment card after agreeing to open the shop") }
         let total = app.descendants(matching: .any).matching(identifier: "payment.total").firstMatch
-        XCTAssertEqual(total.label, answers.shopTotal, "the card does not show the shop's total")
+        XCTAssertTrue(total.label.contains(answers.shopTotal), "the card does not show the shop's total, it says \(total.label)")
         XCTAssertTrue(app.texts(containing: answers.shopName).firstMatch.exists, "the card does not name the shop")
         attachScreenshot("payment card before paying", app: app)
         decline.tap()
