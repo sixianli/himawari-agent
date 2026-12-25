@@ -806,7 +806,9 @@ export const PROJECT_PULL_ASK = templatePrompt({
   segments: [
     text("\n还没有合并，等用户定。"),
     slot("why"),
-    text("\n把合了会发生什么告诉用户；他明确说合并以后，才用 project_manage 的 merge。"),
+    text(
+      "\n把合了会发生什么告诉用户；他在项目页点“合并”，或者在聊天里明确说合并以后，才用 project_manage 的 merge。",
+    ),
   ],
 });
 

@@ -1835,7 +1835,7 @@
     "reason": "写项目第 4 步：能在浏览器里打开的程序把启动方式写进 .claude/launch.json，用户在手机上点“打开”就靠它；验收的人照同一份启动，走不通就是没过"
   },
   "projects.pull.ask": {
-    "sha256": "7d3dc07bdc3078a4c7cc128bc0b4177705a8ffe717f5e42af98a1136e699a673",
+    "sha256": "fc2be7cc9617ec28c3c1f90f733110b0fcd44b889f9ede5da29747bbd31de31f",
     "changedIn": "ADR 0366",
     "reason": "几件事同时做、解冲突、排队合并的说明"
   },

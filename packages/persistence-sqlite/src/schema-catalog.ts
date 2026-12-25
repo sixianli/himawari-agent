@@ -1112,6 +1112,13 @@ export const schemaCatalog: readonly SchemaCatalogEntry[] = Object.freeze([
     "cascade with its project",
   ),
   entry(
+    "project_runs",
+    "ProjectStorePort",
+    "one row per run of the main conversation that ordered, changed, restored or re-budgeted a project, so the answer of that run can show the project",
+    "metadata_only",
+    "cascade with its project or its run",
+  ),
+  entry(
     "project_versions",
     "ProjectStorePort",
     "one row per saved version of a project: its number, commit id, the finished check that accepted it, a reference to its encrypted title and, for a restore, the version it went back to",

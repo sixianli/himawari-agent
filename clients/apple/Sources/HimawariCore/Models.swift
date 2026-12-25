@@ -403,6 +403,7 @@ public struct ThreadMessage: Codable, Sendable, Equatable, Identifiable {
     public var files: [MessageFile] = []
     public var memoryNotices: [MemoryNotice] = []
     public var letters: [MessageLetter] = []
+    public var projects: [String] = []
     public var skillNotices: [SkillNotice] = []
     public var fromChatApp: String? = nil
     public var sentToChatApp: String? = nil
@@ -509,6 +510,7 @@ extension ThreadMessage {
         files = (try? container.decodeIfPresent([MessageFile].self, forKey: .files)) ?? []
         memoryNotices = (try? container.decodeIfPresent([MemoryNotice].self, forKey: .memoryNotices)) ?? []
         letters = (try? container.decodeIfPresent([MessageLetter].self, forKey: .letters)) ?? []
+        projects = (try? container.decodeIfPresent([String].self, forKey: .projects)) ?? []
         skillNotices = (try? container.decodeIfPresent([SkillNotice].self, forKey: .skillNotices)) ?? []
         fromChatApp = try? container.decodeIfPresent(String.self, forKey: .fromChatApp)
         sentToChatApp = try? container.decodeIfPresent(String.self, forKey: .sentToChatApp)

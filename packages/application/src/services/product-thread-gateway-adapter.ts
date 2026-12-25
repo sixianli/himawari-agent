@@ -105,6 +105,14 @@ export interface ThreadLettersPort {
   }): Promise<ReadonlyMap<string, readonly MessageLetterV3[]>>;
 }
 
+export interface ThreadMessageProjectsPort {
+  projects(input: {
+    readonly ownerId: ReturnType<typeof createOwnerId>;
+    readonly agentId: ReturnType<typeof createAgentId>;
+    readonly messages: readonly ProductThreadMessage[];
+  }): Promise<ReadonlyMap<string, readonly string[]>>;
+}
+
 export interface ThreadSkillNoticesPort {
   notices(input: {
     readonly ownerId: string;
@@ -128,6 +136,7 @@ export interface ProductThreadGatewayAdapterDependencies {
   readonly spokenMessages?: ThreadSpokenMessagesPort;
   readonly memoryNotices?: ThreadMemoryNoticesPort;
   readonly letters?: ThreadLettersPort;
+  readonly messageProjects?: ThreadMessageProjectsPort;
   readonly skillNotices?: ThreadSkillNoticesPort;
   readonly chatAppTitle?: (app: string) => string;
   readonly execution?: {
@@ -627,6 +636,13 @@ export class ProductThreadGatewayAdapter
             })
           : new Map<string, readonly MessageMemoryNoticeV3[]>();
         const letters = await this.#dependencies.letters?.letters({ messages: result.messages });
+        const projects = this.#dependencies.messageProjects
+          ? await this.#dependencies.messageProjects.projects({
+              ownerId,
+              agentId,
+              messages: result.messages,
+            })
+          : new Map<string, readonly string[]>();
         const skillNotices = this.#dependencies.skillNotices
           ? await this.#dependencies.skillNotices.notices({
               ownerId,
@@ -657,6 +673,7 @@ export class ProductThreadGatewayAdapter
               files: files.get(message.id) ?? [],
               memoryNotices: memoryNotices.get(message.id) ?? [],
               letters: letters?.get(message.id) ?? [],
+              projects: projects.get(message.id) ?? [],
               skillNotices: skillNotices.get(message.id) ?? [],
               fromChatApp: chatAppTitle(message.fromChatApp),
               sentToChatApp: chatAppTitle(message.sentToChatApp),

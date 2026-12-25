@@ -207,6 +207,28 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "files.diff.snapshot",
   "files.held.read",
   "files.held.snapshot",
+  "projects.list.read",
+  "projects.list.snapshot",
+  "projects.page.read",
+  "projects.page.snapshot",
+  "projects.check.read",
+  "projects.check.snapshot",
+  "projects.changes.read",
+  "projects.changes.snapshot",
+  "projects.files.read",
+  "projects.files.snapshot",
+  "projects.output.read",
+  "projects.output.snapshot",
+  "projects.line.read",
+  "projects.line.snapshot",
+  "projects.line.changes.read",
+  "projects.line.changes.snapshot",
+  "projects.line.output.read",
+  "projects.line.output.snapshot",
+  "projects.github.read",
+  "projects.github.snapshot",
+  "projects.merge",
+  "projects.auto_merge.set",
   "login.devices.read",
   "login.devices.snapshot",
   "login.device.revoke",
@@ -1730,21 +1752,20 @@ const fileDiffLineSchema = object({
   newNumber: nullable(integer(1)),
   parts: array(object({ text: fileDiffTextSchema, changed: booleanValue })),
 });
+const fileDiffHunkSchema = object({
+  oldStart: integer(0),
+  oldLines: integer(0),
+  newStart: integer(0),
+  newLines: integer(0),
+  lines: array(fileDiffLineSchema),
+});
 const fileDiffLineFields = {
   kind: enumeration(FILE_DIFF_KINDS),
   added: integer(0),
   removed: integer(0),
   beforeLineCount: integer(0),
   afterLineCount: integer(0),
-  hunks: array(
-    object({
-      oldStart: integer(0),
-      oldLines: integer(0),
-      newStart: integer(0),
-      newLines: integer(0),
-      lines: array(fileDiffLineSchema),
-    }),
-  ),
+  hunks: array(fileDiffHunkSchema),
 };
 const filesDiffSnapshotSchema = object({
   ...envelope("snapshot", "files.diff.snapshot"),
@@ -2001,14 +2022,296 @@ const filesHeldSnapshotSchema = object({
     removed: integer(0),
     beforeLineCount: integer(0),
     afterLineCount: integer(0),
-    hunks: array(
+    hunks: array(fileDiffHunkSchema),
+    generatedAt: timestamp,
+  }),
+});
+export const PROJECT_STATES = [
+  "not_started",
+  "working",
+  "checking",
+  "over_budget",
+  "stuck",
+  "stopped",
+  "unfinished",
+  "asking",
+  "waiting_merge",
+  "merging",
+  "waiting",
+  "done",
+] as const;
+export const PROJECT_REQUIREMENT_OUTCOMES = ["met", "unmet", "unchecked"] as const;
+export const PROJECT_CHANGED_FILE_KINDS = ["lines", "binary", "too_large"] as const;
+export const PROJECT_COMMAND_STATES = ["running", "done", "failed"] as const;
+export const PROJECT_PLACE_KINDS = ["directory", "text", "binary", "too_large", "missing"] as const;
+export const PROJECT_PULL_STATES = ["open", "merged", "closed"] as const;
+export const PROJECT_PULL_CHECKS = ["none", "running", "passed", "failed", "not_started"] as const;
+export const PROJECT_PULL_CHECK_STATES = ["running", "passed", "failed", "not_started"] as const;
+export const PROJECT_EVIDENCE_KINDS = ["screenshot", "command_output", "text", "file"] as const;
+const projectRequirementsSchema = array(
+  object({
+    text: boundedString(4096),
+    outcome: nullable(enumeration(PROJECT_REQUIREMENT_OUTCOMES)),
+    reason: nullable(boundedString(16_384)),
+    check: nullable(object({ checkId: machineString, number: integer(1) })),
+  }),
+);
+const projectChecksSchema = array(
+  object({
+    name: boundedString(1024),
+    url: nullable(boundedString(2048)),
+    state: enumeration(PROJECT_PULL_CHECK_STATES),
+  }),
+);
+const projectPullSchema = nullable(
+  object({
+    number: integer(1),
+    title: boundedString(1024),
+    url: boundedString(2048),
+    state: enumeration(PROJECT_PULL_STATES),
+    checks: enumeration(PROJECT_PULL_CHECKS),
+    items: projectChecksSchema,
+    lookedAt: timestamp,
+    mergeCommit: nullable(boundedString(64)),
+  }),
+);
+const projectLineShape = {
+  title: boundedString(256),
+  state: enumeration(PROJECT_STATES),
+  after: nullable(boundedString(256)),
+  repairsMain: booleanValue,
+  updatedAt: timestamp,
+};
+const projectSummaryShape = {
+  projectId: machineString,
+  name: boundedString(256),
+  state: enumeration(PROJECT_STATES),
+  updatedAt: timestamp,
+};
+const projectsListQuerySchema = object({
+  ...envelope("query", "projects.list.read"),
+  payload: object({}),
+});
+const projectsListSnapshotSchema = object({
+  ...envelope("snapshot", "projects.list.snapshot"),
+  payload: object({ projects: array(object(projectSummaryShape)), generatedAt: timestamp }),
+});
+const projectsPageQuerySchema = object({
+  ...envelope("query", "projects.page.read"),
+  payload: object({ projectId: machineString }),
+});
+const projectsPageSnapshotSchema = object({
+  ...envelope("snapshot", "projects.page.snapshot"),
+  payload: object({
+    ...projectSummaryShape,
+    threadId: nullable(machineString),
+    program: nullable(boundedString(256)),
+    requirements: projectRequirementsSchema,
+    lines: array(object({ threadId: nullable(machineString), ...projectLineShape })),
+    versions: array(
       object({
-        oldStart: integer(0),
-        oldLines: integer(0),
-        newStart: integer(0),
-        newLines: integer(0),
-        lines: array(fileDiffLineSchema),
+        number: integer(1),
+        title: boundedString(256),
+        backTo: nullable(integer(1)),
+        createdAt: timestamp,
+        program: nullable(boundedString(256)),
+        threadId: machineString,
       }),
+    ),
+    opens: nullable(object({ threadId: machineString, version: nullable(integer(1)) })),
+    github: nullable(
+      object({
+        repository: boundedString(256),
+        url: boundedString(2048),
+        madeHere: booleanValue,
+        autoMerge: booleanValue,
+        pull: projectPullSchema,
+      }),
+    ),
+    spentMicros: integer(0),
+    orderSpentMicros: integer(0),
+    budgetMicros: nullable(integer(0)),
+    generatedAt: timestamp,
+  }),
+});
+const projectsCheckQuerySchema = object({
+  ...envelope("query", "projects.check.read"),
+  payload: object({ projectId: machineString, checkId: machineString, number: integer(1) }),
+});
+const projectsCheckSnapshotSchema = object({
+  ...envelope("snapshot", "projects.check.snapshot"),
+  payload: object({
+    projectId: machineString,
+    checkId: machineString,
+    number: integer(1),
+    text: boundedString(4096),
+    outcome: nullable(enumeration(PROJECT_REQUIREMENT_OUTCOMES)),
+    reason: nullable(boundedString(16_384)),
+    evidence: array(
+      object({
+        kind: enumeration(PROJECT_EVIDENCE_KINDS),
+        title: fileDiffTextSchema,
+        text: nullable(fileDiffTextSchema),
+        images: array(object({ mediaType: boundedString(128), data: boundedString(16_000_000) })),
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const projectPathSchema: Schema<string> = {
+  parse(input, path = "$") {
+    if (
+      typeof input !== "string" ||
+      input.length > 4096 ||
+      (input !== "" &&
+        input.split("/").some((part) => part === "" || part === "." || part === "..")) ||
+      input.includes("\u0000")
+    )
+      throw new ContractValidationError(path, "expected a path inside the project");
+    return input;
+  },
+};
+const projectChangedFilesSchema = array(
+  object({
+    path: fileDiffTextSchema,
+    previousPath: nullable(fileDiffTextSchema),
+    kind: enumeration(PROJECT_CHANGED_FILE_KINDS),
+    added: integer(0),
+    removed: integer(0),
+    hunks: array(fileDiffHunkSchema),
+  }),
+);
+const projectCommandsSchema = array(
+  object({
+    id: machineString,
+    text: fileDiffTextSchema,
+    output: fileDiffTextSchema,
+    state: enumeration(PROJECT_COMMAND_STATES),
+  }),
+);
+const projectsChangesQuerySchema = object({
+  ...envelope("query", "projects.changes.read"),
+  payload: object({ projectId: machineString, version: nullable(integer(1)) }),
+});
+const projectsChangesSnapshotSchema = object({
+  ...envelope("snapshot", "projects.changes.snapshot"),
+  payload: object({
+    projectId: machineString,
+    version: nullable(integer(1)),
+    since: nullable(integer(1)),
+    files: projectChangedFilesSchema,
+    generatedAt: timestamp,
+  }),
+});
+const projectLineKey = { projectId: machineString, threadId: machineString };
+const projectsLineQuerySchema = object({
+  ...envelope("query", "projects.line.read"),
+  payload: object(projectLineKey),
+});
+const projectsLineSnapshotSchema = object({
+  ...envelope("snapshot", "projects.line.snapshot"),
+  payload: object({
+    ...projectLineKey,
+    ...projectLineShape,
+    branch: nullable(boundedString(1024)),
+    requirements: projectRequirementsSchema,
+    pull: projectPullSchema,
+    conflict: nullable(
+      object({
+        theirs: boundedString(4096),
+        ours: boundedString(4096),
+        together: nullable(boundedString(4096)),
+        question: nullable(boundedString(4096)),
+        choices: array(boundedString(4096)),
+      }),
+    ),
+    fixes: array(object({ checks: array(boundedString(1024)), fixed: booleanValue })),
+    generatedAt: timestamp,
+  }),
+});
+const projectsLineChangesQuerySchema = object({
+  ...envelope("query", "projects.line.changes.read"),
+  payload: object(projectLineKey),
+});
+const projectsLineChangesSnapshotSchema = object({
+  ...envelope("snapshot", "projects.line.changes.snapshot"),
+  payload: object({
+    ...projectLineKey,
+    files: projectChangedFilesSchema,
+    generatedAt: timestamp,
+  }),
+});
+const projectsLineOutputQuerySchema = object({
+  ...envelope("query", "projects.line.output.read"),
+  payload: object(projectLineKey),
+});
+const projectsLineOutputSnapshotSchema = object({
+  ...envelope("snapshot", "projects.line.output.snapshot"),
+  payload: object({ ...projectLineKey, commands: projectCommandsSchema, generatedAt: timestamp }),
+});
+const projectsGithubQuerySchema = object({
+  ...envelope("query", "projects.github.read"),
+  payload: object({ projectId: machineString }),
+});
+const projectsGithubSnapshotSchema = object({
+  ...envelope("snapshot", "projects.github.snapshot"),
+  payload: object({
+    projectId: machineString,
+    repository: boundedString(256),
+    url: boundedString(2048),
+    checks: enumeration(PROJECT_PULL_CHECKS),
+    items: projectChecksSchema,
+    merged: array(
+      object({
+        number: integer(1),
+        title: boundedString(1024),
+        url: boundedString(2048),
+        version: nullable(integer(1)),
+        mergedAt: timestamp,
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const projectsMergeCommandSchema = object({
+  ...commandEnvelope("projects.merge"),
+  payload: object({ ...projectLineKey, number: integer(1), headCommit: boundedString(64) }),
+});
+const projectsAutoMergeCommandSchema = object({
+  ...commandEnvelope("projects.auto_merge.set"),
+  payload: object({ projectId: machineString, on: booleanValue }),
+});
+const projectsOutputQuerySchema = object({
+  ...envelope("query", "projects.output.read"),
+  payload: object({ projectId: machineString }),
+});
+const projectsOutputSnapshotSchema = object({
+  ...envelope("snapshot", "projects.output.snapshot"),
+  payload: object({
+    projectId: machineString,
+    commands: projectCommandsSchema,
+    generatedAt: timestamp,
+  }),
+});
+const projectsFilesQuerySchema = object({
+  ...envelope("query", "projects.files.read"),
+  payload: object({
+    projectId: machineString,
+    version: nullable(integer(1)),
+    path: projectPathSchema,
+  }),
+});
+const projectsFilesSnapshotSchema = object({
+  ...envelope("snapshot", "projects.files.snapshot"),
+  payload: object({
+    projectId: machineString,
+    version: nullable(integer(1)),
+    path: projectPathSchema,
+    kind: enumeration(PROJECT_PLACE_KINDS),
+    sizeBytes: integer(0),
+    text: nullable(fileDiffTextSchema),
+    entries: array(
+      object({ name: fileDiffTextSchema, directory: booleanValue, sizeBytes: integer(0) }),
     ),
     generatedAt: timestamp,
   }),
@@ -4096,6 +4399,28 @@ const schemasByType = {
   "files.diff.snapshot": filesDiffSnapshotSchema,
   "files.held.read": filesHeldQuerySchema,
   "files.held.snapshot": filesHeldSnapshotSchema,
+  "projects.list.read": projectsListQuerySchema,
+  "projects.list.snapshot": projectsListSnapshotSchema,
+  "projects.page.read": projectsPageQuerySchema,
+  "projects.page.snapshot": projectsPageSnapshotSchema,
+  "projects.check.read": projectsCheckQuerySchema,
+  "projects.check.snapshot": projectsCheckSnapshotSchema,
+  "projects.changes.read": projectsChangesQuerySchema,
+  "projects.changes.snapshot": projectsChangesSnapshotSchema,
+  "projects.files.read": projectsFilesQuerySchema,
+  "projects.files.snapshot": projectsFilesSnapshotSchema,
+  "projects.output.read": projectsOutputQuerySchema,
+  "projects.output.snapshot": projectsOutputSnapshotSchema,
+  "projects.line.read": projectsLineQuerySchema,
+  "projects.line.snapshot": projectsLineSnapshotSchema,
+  "projects.line.changes.read": projectsLineChangesQuerySchema,
+  "projects.line.changes.snapshot": projectsLineChangesSnapshotSchema,
+  "projects.line.output.read": projectsLineOutputQuerySchema,
+  "projects.line.output.snapshot": projectsLineOutputSnapshotSchema,
+  "projects.github.read": projectsGithubQuerySchema,
+  "projects.github.snapshot": projectsGithubSnapshotSchema,
+  "projects.merge": projectsMergeCommandSchema,
+  "projects.auto_merge.set": projectsAutoMergeCommandSchema,
   "login.devices.read": loginDevicesQuerySchema,
   "login.devices.snapshot": loginDevicesSnapshotSchema,
   "login.device.revoke": loginDeviceRevokeCommandSchema,
