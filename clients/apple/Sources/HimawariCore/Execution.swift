@@ -202,7 +202,7 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var motion: String? = nil
     public var output: String? = nil
     public var imageSequence: Int? = nil
-    public var browser: BrowserProfile? = nil
+    public var usesBrowser = false
     public var showsPage = false
     public var place: BrowserPlace? = nil
     public var titleOnOwnerMac: String? = nil
@@ -210,10 +210,11 @@ public struct ProcessStep: Sendable, Equatable, Identifiable {
     public var isOnOwnerMac: Bool { place == .ownerMac }
 
     public var hasPageOnHimawarisComputer: Bool {
-        switch (browser, place) {
-        case (nil, _), (_, .ownerMac): false
-        case (.owner, nil): phase == .completed || phase == .failed
-        case (.some, _): true
+        guard usesBrowser else { return false }
+        return switch place {
+        case .ownerMac: false
+        case .ownComputer: true
+        case nil: phase == .completed || phase == .failed
         }
     }
 }
@@ -331,7 +332,7 @@ public extension ProcessStep {
                 motion: last.motion,
                 output: last.output,
                 imageSequence: images[itemId],
-                browser: last.name == Self.browserToolName ? Self.browserProfile(input: last.input) : nil,
+                usesBrowser: last.name == Self.browserToolName,
                 showsPage: last.name == Self.browserToolName && Self.showsPage(input: last.input),
                 place: places[itemId]?.place,
                 titleOnOwnerMac: macTitles[itemId]
@@ -341,15 +342,6 @@ public extension ProcessStep {
 
     static let writeToolName = "write"
     static let browserToolName = "browser"
-
-    internal static func browserProfile(input: String?) -> BrowserProfile {
-        struct Arguments: Decodable { let browser: String? }
-        guard let data = input?.data(using: .utf8),
-              let named = (try? JSONDecoder().decode(Arguments.self, from: data))?.browser,
-              let profile = BrowserProfile(rawValue: named)
-        else { return .public }
-        return profile
-    }
 
     internal static func showsPage(input: String?) -> Bool {
         struct Arguments: Decodable { let show: Bool? }
@@ -377,7 +369,7 @@ public extension ProcessStep {
 
 public extension [ProcessStep] {
     var stoppedInBrowser: ProcessStep? {
-        guard let last, last.browser != nil, !last.title.isEmpty else { return nil }
+        guard let last, last.usesBrowser, !last.title.isEmpty else { return nil }
         return last
     }
 }

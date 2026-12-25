@@ -210,6 +210,10 @@ enum DemoScene: String, CaseIterable {
     case composerWorking = "next-21-composer-working"
     case composerFull = "next-21-composer-full"
     case composerKept = "next-21-composer-kept"
+    case chatPassword = "next-24-chat-password"
+    case chatPasswordHeld = "next-24-chat-password-held"
+    case chatPasswordInside = "next-24-chat-password-inside"
+    case chatPasswordCard = "next-24-chat-password-card"
     case chatPhotoSending = "next-19-chat-photo-sending"
     case chatPhotoOffline = "next-19-chat-photo-offline"
     case sensesOverview = "19-senses-1-overview"
@@ -546,6 +550,14 @@ struct DemoSceneView: View {
             if let kept = try? FileLocalStore.applicationSupport(named: "himawari-demo-kept") {
                 chat(DemoChatFixtures.answered(), keptIn: kept)
             }
+        case .chatPassword:
+            DemoPasswordChat()
+        case .chatPasswordHeld:
+            DemoPasswordChat(written: "Blue7River")
+        case .chatPasswordInside:
+            DemoPasswordChat(written: "星の映画館的密码是Blue7River，看看有没有新券")
+        case .chatPasswordCard:
+            DemoPasswordChat.card(password: "Blue7River", kept: {}, close: {})
         case .chatSteps:
             chat(DemoChatFixtures.answered())
                 .environment(\.processStepsOpenAfter, 1)
@@ -822,6 +834,29 @@ struct DemoLiveChat: View {
 
     var body: some View {
         ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
+    }
+}
+
+struct DemoPasswordChat: View {
+    @State private var store: ChatStore
+
+    init(written: String = "") {
+        let store = ChatStore.demo(DemoChatFixtures.answered())
+        store.demoSend = { [weak store] said in
+            guard let store else { return }
+            await DemoChatFixtures.liveTurn(store, said: said, firstWords: .milliseconds(200), answer: "收到。", characters: nil, interval: DemoChatFixtures.liveInterval, finishesLikeTheServer: false)
+        }
+        _ = store.drafts.draft(in: DemoChatFixtures.osakaThreadId).holdBack(written)
+        _store = State(initialValue: store)
+    }
+
+    var body: some View {
+        ChatView(store: store, threadId: DemoChatFixtures.osakaThreadId)
+            .environment(\.chatKeepsSecret) { AnyView(Self.card(password: $0, kept: $1, close: $2)) }
+    }
+
+    static func card(password: String, kept: @escaping @MainActor () -> Void, close: @escaping @MainActor () -> Void) -> some View {
+        VaultKeepSheet(password: password, kept: kept, close: close) { _ in nil }
     }
 }
 

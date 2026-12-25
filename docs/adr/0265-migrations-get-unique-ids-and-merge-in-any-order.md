@@ -21,6 +21,7 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 - [根因](#root-causes)
 - [业界怎么做](#industry)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [冲突怎样自动发现](#conflicts)
 - [过渡：0001–0095 和生产库](#transition)
 - [排队中的 PR 怎么迁过来](#queued-prs)
@@ -109,6 +110,15 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 
 ## 决定
 
+六条决定的编号和要点如下，细节在下面对应的小节：
+
+1. **编号用 UTC 时间戳加名字，由 `npm run migration:new` 生成。**
+2. **每加一个迁移只新增文件，不改任何共用的行。**
+3. **库里按“跑过哪些”记，晚合的小号也能补跑。**
+4. **版本身份是“个数 + 集合 + 指纹”，回滚保护不变。**
+5. **上线打包时按集合算待跑清单，并在目标提交上再查一遍迁移冲突。**
+6. **`decision_ledger.kind` 用参照表，以后加一种决定只加几行 `INSERT`。**
+
 ### 一、编号：UTC 时间戳加名字，由脚本生成
 
 - 新迁移的文件名是 `<14 位 UTC 时间戳>_<名字>.sql`，例如 20261114013000_device_actions.sql。时间戳只负责“彼此不同”和大致先后，不代表“排第几”。
@@ -154,6 +164,19 @@ verified_at: "1c168149e0efbcf2edca10611c3ae38dd9b01641"
 - 写进开发规则：会不断增加取值的字段不用 CHECK 枚举，用参照表；取值固定的小枚举（例如 `('useful', 'unneeded', 'missed')`）可以继续用 CHECK。
 
 [返回阅读导航](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `packages/persistence-sqlite/test/migration-ids.contract.test.ts`「rejects duplicate or out-of-order timestamped definitions」；`test/tooling/migration-conflicts.test.mjs`「rejects duplicate ids and ids already in the base」 | |
+| 2 | 已做 | `test/tooling/audit-schema-range.test.mjs`「fails when someone adds a new four-digit migration file」；`test/tooling/audit-schema-range.test.mjs`「fails when a new migration touches a table the audit reads and nobody reviewed it」 | |
+| 3 | 已做 | `packages/persistence-sqlite/test/migration-ids.contract.test.ts`「runs a migration that merges late with a smaller id and reaches the same set」；`test/tooling/migration-conflicts.test.mjs`「catches a late small migration that only deletes rows」；`packages/persistence-sqlite/test/migration-engine.contract.test.ts`「requires and verifies a same-host snapshot before upgrading an existing schema」 | |
+| 4 | 已做 | `packages/persistence-sqlite/test/migration-engine.contract.test.ts`「rejects corrupted ledger rows, unknown newer schema and an old writer」；`packages/persistence-sqlite/test/migration-ids.contract.test.ts`「computes the same fingerprint whatever order the rows were applied in」；`test/integration/sqlite-authority-transfer.test.ts`「rejects a package whose applied migrations are a different set of the same size」 | |
+| 5 | 已做 | `scripts/delivery-mode/test_make_packet.py`「test_a_late_merging_smaller_id_is_planned_after_the_ones_already_applied」；`scripts/delivery-mode/test_make_packet.py`「test_a_commit_whose_migrations_do_not_replay_is_refused」；`npm run check:migration-conflicts` | |
+| 6 | 已做 | `packages/persistence-sqlite/test/decision-ledger-reference-tables.contract.test.ts`「holds exactly the kinds and outcomes the code knows」；`packages/persistence-sqlite/test/device-actions-migration.contract.test.ts`「[iOS-9A] registers device_action and its outcomes in the decision ledger reference tables without touching other kinds」 | |
 
 <a id="conflicts"></a>
 
