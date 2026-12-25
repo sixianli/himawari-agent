@@ -836,7 +836,8 @@
     "51760695382",
     "51769500112",
     "51769502133",
-    "51776181846"
+    "51776181846",
+    "51776183758"
   ],
   "current": {
     "base": "48dfcea19c332300c369553bbbebf40af5fa718a",
@@ -2475,10 +2476,86 @@
           "e2e:HimawariUITests/EndToEndTests/testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted",
           "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack"
         ],
-        "state": "running",
+        "state": "done",
         "run": "51776183758",
         "failures": 0,
-        "results": null
+        "results": [
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testVeryLongConversationJumpingToTheLatestAnswersQuickly",
+            "state": "passed",
+            "seconds": 141.866
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testARoundThatSplitOffASubtaskShowsItUnderItsStepAndOpensItsOwnPage",
+            "state": "passed",
+            "seconds": 64.328
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testLongPressOnAnAnswerThatUsedAToolOpensItsSteps",
+            "state": "passed",
+            "seconds": 74.673
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testABrowserStepShowsThePageHimawariSawAndOtherStepsShowNoPicture",
+            "state": "passed",
+            "seconds": 128.118
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps",
+            "state": "passed",
+            "seconds": 72.649
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testWhatABackgroundRoundWritesStaysOutOfTheMainConversation",
+            "state": "passed",
+            "seconds": 93.225
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAFileHimawariWroteOpensFromItsAnswer",
+            "state": "passed",
+            "seconds": 76.772
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testANinetyMessageConversationKeepsItsHistoryOnScreenWhileAnswering",
+            "state": "passed",
+            "seconds": 47.541
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testAFileOverTheServerLimitIsRefusedWithBothSizesAndNothingIsSent",
+            "state": "passed",
+            "seconds": 77.599
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testLongPressOnAMessageOpensItsMenu",
+            "state": "passed",
+            "seconds": 40.632
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testSendingShowsTheAnswerWhileItIsStillArriving",
+            "state": "passed",
+            "seconds": 34.027
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTappingSendTwiceQuicklySendsTheMessageOnce",
+            "state": "passed",
+            "seconds": 34.91
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testACartLeftForTheOwnerShowsWhatIsInItAndClearingItFromTheCardEmptiesTheSite",
+            "state": "passed",
+            "seconds": 125.876
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testASearchAsksNothingAndABookingAsksOnceThenIsFilledAndSubmitted",
+            "state": "passed",
+            "seconds": 109.807
+          },
+          {
+            "unit": "e2e:HimawariUITests/EndToEndTests/testTakingOverFromTheHandOverCardLetsTheOwnerDragTheSliderAndHimawariGoesOnAfterGivingItBack",
+            "state": "passed",
+            "seconds": 102.966
+          }
+        ]
       },
       {
         "id": "part-9",
