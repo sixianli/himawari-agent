@@ -1,5 +1,7 @@
 import type { ModelRequestPart, ModelToolLoading, ModelUsagePurpose } from "./model-usage.js";
+import type { OwnerSkillSource } from "./owner-skills.js";
 import type { RunEndingGap, RunEndingKind } from "./run-endings.js";
+import type { SkillTrialState } from "./skill-trials.js";
 
 export interface ServiceReleaseStart {
   readonly ownerId: string;
@@ -304,6 +306,14 @@ export interface DeveloperUsageFacts {
     readonly runId: string;
     readonly createdAt: string;
     readonly outcome: string | null;
+  }[];
+  readonly skillTrials: readonly {
+    readonly name: string;
+    readonly source: OwnerSkillSource;
+    readonly state: SkillTrialState;
+    readonly createdAt: string;
+    readonly runId: string;
+    readonly spentMicros: number;
   }[];
 }
 

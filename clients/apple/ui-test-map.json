@@ -672,6 +672,14 @@
       ]
     },
     {
+      "feature": "技能的试跑：带着它和不带各做到几条，看两边做出来的",
+      "scenes": ["next-22-her-skill-trial", "next-22-her-skill-trial-work"],
+      "checks": "技能页写“6 条里，带着它做到 6 条，不带 3 条”；点开逐条写带着和不带各做到几次；看两边做出来的，默认是带着的那边，切到不带才出现不带那边的理由；没试过的自带技能不显示试跑",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testATrialShowsBothSidesAndASkillWithoutOneShowsNoTrial"
+      ]
+    },
+    {
       "feature": "输入框打 / 点名用一个技能",
       "scenes": [
         "next-21-chat-skill-offers",

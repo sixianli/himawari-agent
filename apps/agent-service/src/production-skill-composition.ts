@@ -1,21 +1,147 @@
 import { realpath } from "node:fs/promises";
 import {
+  type ActionLedgerLocale,
   type ClockPort,
+  FILE_DIFF_CONFIGURATION_DEFAULTS,
+  type OwnerTimeZoneReader,
   type PayloadProtectorPort,
   type PayloadStorePort,
   type ProductConfiguration,
+  type RuntimeToolDescriptor,
+  type RuntimeToolInvocation,
+  SKILL_TRIALS_CONFIGURATION_DEFAULTS,
   SKILLS_CONFIGURATION_DEFAULTS,
   type ThreadRepositoryPort,
+  type ToolActionRegistry,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
+import type { OwnerScopeAuthorization } from "./owner-scope-authorization.js";
+import { ProductionAcceptance } from "./production-acceptance.js";
 import type { ProductionComputerTools } from "./production-computer-tools.js";
 import { configuredWorkspaceGrant } from "./production-run-policy.js";
 import { ProductionSkillBook } from "./production-skill-book.js";
 import { ProductionSkillControl } from "./production-skill-control.js";
-import { ProductionSkillWriter } from "./production-skill-writer.js";
+import { SkillTrialReports, skillTrialAsker } from "./production-skill-trial-reports.js";
+import { ProductionSkillTrials, SKILL_TRIAL_KIND } from "./production-skill-trials.js";
+import { ProductionSkillWriter, SKILL_WRITE_CAPABILITY_REF } from "./production-skill-writer.js";
 import { ProductionSkillTools } from "./production-skills.js";
+import { ProductionTrialChecks, TRIAL_CHECK_KIND } from "./production-trial-checks.js";
 import type { ProductionTrials } from "./production-trials.js";
 import { loadSkillCatalog } from "./skill-catalog.js";
+import {
+  SKILL_CHOICE_CAPABILITY_REF,
+  SKILL_DESCRIPTION_CAPABILITY_REF,
+  SKILL_READING_KIND,
+  SkillReadingTest,
+} from "./skill-reading-test.js";
+
+export interface SkillTrialParts {
+  readonly trials: ProductionTrials;
+  readonly threadOf: (runId: string) => Promise<string | null | undefined>;
+  readonly onKept: (threadId: string) => void;
+  readonly timeZone: OwnerTimeZoneReader;
+  readonly ownerScope: Pick<OwnerScopeAuthorization, "authorize">;
+  readonly registry: ToolActionRegistry;
+}
+
+export interface SkillTrialServices {
+  readonly trials: ProductionSkillTrials;
+  readonly reports: SkillTrialReports;
+  readonly tools: {
+    descriptors(runId: string): Promise<readonly RuntimeToolDescriptor[]>;
+    run(invocation: RuntimeToolInvocation): Promise<unknown>;
+  };
+}
+
+export function createSkillTrials(
+  input: SkillTrialParts & {
+    readonly configuration: ProductConfiguration;
+    readonly repository: Pick<
+      SqliteProductStateRepository,
+      "skillTrials" | "acceptance" | "actionLedger" | "traceStore"
+    >;
+    readonly book: ProductionSkillBook;
+    readonly payloads: PayloadStorePort;
+    readonly protector: PayloadProtectorPort;
+    readonly clock: ClockPort;
+    readonly diagnostic: (event: Readonly<Record<string, string | number>>) => void;
+  },
+): SkillTrialServices {
+  const { configuration, repository, trials, payloads, protector, clock, registry } = input;
+  const scope = { ownerId: configuration.ownerId, agentId: configuration.agentId };
+  const limits = configuration.runPolicy?.skills?.trials ?? SKILL_TRIALS_CONFIGURATION_DEFAULTS;
+  const checks = new ProductionTrialChecks({
+    ...scope,
+    trials,
+    acceptance: new ProductionAcceptance({
+      ...scope,
+      store: repository.acceptance(),
+      payloads,
+      protector,
+      clock,
+    }),
+    traces: repository.traceStore(),
+    payloads,
+    protector,
+  });
+  const reading = new SkillReadingTest({ ...scope, trials, payloads, protector, clock });
+  const reports = new SkillTrialReports();
+  const row = registry.forCapability(SKILL_WRITE_CAPABILITY_REF);
+  if (!row) throw new Error("SKILL_WRITE_ROW_MISSING");
+  const skillTrials: ProductionSkillTrials = new ProductionSkillTrials({
+    ...scope,
+    store: repository.skillTrials(),
+    trials,
+    checks,
+    reading,
+    book: input.book,
+    ledger: repository.actionLedger(),
+    threadOf: input.threadOf,
+    onKept: input.onKept,
+    ledgerRow: {
+      tool: row.tool,
+      capabilityRef: SKILL_WRITE_CAPABILITY_REF,
+      detail: (title) => {
+        const words = (locale: ActionLedgerLocale) =>
+          row.detail({ action: "propose", title }, locale);
+        return { zh: words("zh"), en: words("en"), ja: words("ja") };
+      },
+    },
+    payloads,
+    protector,
+    timeZone: input.timeZone,
+    clock,
+    limits,
+    report: (outcome) => reports.report(outcome),
+    ask: skillTrialAsker({
+      ownerScope: input.ownerScope,
+      registry,
+      clock,
+      askForDays: limits.askForDays,
+    }),
+    onFailure: (error) =>
+      input.diagnostic({
+        event: "skill-trial.failed",
+        code: error instanceof Error ? error.message : "UNKNOWN",
+      }),
+  });
+  for (const kind of [SKILL_TRIAL_KIND, TRIAL_CHECK_KIND, SKILL_READING_KIND])
+    trials.onSettled(kind, () => skillTrials.wake());
+  const byCapability = new Map<string, Pick<SkillReadingTest, "run">>([
+    [SKILL_CHOICE_CAPABILITY_REF, reading],
+    [SKILL_DESCRIPTION_CAPABILITY_REF, reading],
+  ]);
+  const offers = [checks, reading];
+  return {
+    trials: skillTrials,
+    reports,
+    tools: {
+      descriptors: async (runId) =>
+        (await Promise.all(offers.map((offer) => offer.descriptors(runId)))).flat(),
+      run: (invocation) => (byCapability.get(invocation.capabilityRef) ?? checks).run(invocation),
+    },
+  };
+}
 
 export interface ProductionSkills {
   readonly book: ProductionSkillBook;
@@ -33,6 +159,7 @@ export function createProductionSkills(input: {
   readonly clock: ClockPort;
   readonly computer: ProductionComputerTools | undefined;
   readonly trials?: Pick<ProductionTrials, "skillIn" | "noteSkillRead">;
+  readonly skillTrials?: Pick<ProductionSkillTrials, "open" | "kept" | "shown" | "made">;
   readonly diagnostic: (event: Readonly<Record<string, string | number>>) => void;
 }): ProductionSkills {
   const { configuration, computer, clock, payloads, protector, diagnostic } = input;
@@ -40,6 +167,8 @@ export function createProductionSkills(input: {
   const limits = configuration.runPolicy?.skills ?? SKILLS_CONFIGURATION_DEFAULTS;
   const workspaceGrant = configuredWorkspaceGrant(configuration, input.repository, clock);
   const failureCode = (error: unknown) => (error instanceof Error ? error.message : "UNKNOWN");
+  const requestDeadline = () =>
+    new Date(Date.parse(clock.now()) + configuration.deadlines.workerRequestMs).toISOString();
   const book = new ProductionSkillBook({
     scope,
     store: input.repository.ownerSkills(),
@@ -50,6 +179,7 @@ export function createProductionSkills(input: {
     onBroken: (name, version, error) =>
       diagnostic({ event: "skill.broken", skill: name, version, code: failureCode(error) }),
   });
+  const fileDiff = configuration.runPolicy?.fileDiff ?? FILE_DIFF_CONFIGURATION_DEFAULTS;
   return {
     book,
     tools: new ProductionSkillTools({
@@ -67,11 +197,7 @@ export function createProductionSkills(input: {
           ...skill,
           ownerId: configuration.ownerId,
           grant,
-          deadlineAt:
-            deadlineAt ??
-            new Date(
-              Date.parse(clock.now()) + configuration.deadlines.workerRequestMs,
-            ).toISOString(),
+          deadlineAt: deadlineAt ?? requestDeadline(),
         });
       },
       now: () => clock.now(),
@@ -86,11 +212,27 @@ export function createProductionSkills(input: {
       protector,
       clock,
       limits,
+      ...(input.skillTrials ? { trials: input.skillTrials } : {}),
+      checkScripts: async (files) => {
+        try {
+          return (
+            (await computer?.checkScripts?.({
+              ownerId: configuration.ownerId,
+              files,
+              deadlineAt: requestDeadline(),
+            })) ?? []
+          );
+        } catch (error) {
+          diagnostic({ event: "skill.script-check-failed", code: failureCode(error) });
+          return [];
+        }
+      },
     }),
     control: new ProductionSkillControl({
       book,
       clock,
-      ...(configuration.runPolicy?.fileDiff ? { fileDiff: configuration.runPolicy.fileDiff } : {}),
+      ...(input.skillTrials ? { trials: input.skillTrials } : {}),
+      fileDiff,
     }),
   };
 }
