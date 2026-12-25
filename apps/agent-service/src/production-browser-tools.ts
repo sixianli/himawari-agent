@@ -11,7 +11,6 @@ import {
   OWNER_MAC_PLACE,
   type OwnerScreenBook,
   type OwnerTimeZoneReader,
-  ownerLocalTimestamp,
   PORT_ERROR_CODES,
   type ProductConfiguration,
   type ReleasedVaultSecrets,
@@ -1494,7 +1493,8 @@ export class ProductionBrowserTools {
         handOverDisplay(await this.#locale(), {
           reason,
           page,
-          seenAt: this.#localTime(seenAt),
+          seenAt,
+          timeZone: this.#options.timeZone.current(),
           card,
           clears: card !== undefined && target.profile === "public",
         }),
@@ -1559,10 +1559,6 @@ export class ProductionBrowserTools {
       timeZone: this.#options.timeZone.current(),
       screen: this.#options.screen.current(),
     };
-  }
-
-  #localTime(at: string): string {
-    return ownerLocalTimestamp(at, this.#options.timeZone.current());
   }
 
   async #signInForm(
