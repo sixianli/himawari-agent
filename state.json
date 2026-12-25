@@ -1131,7 +1131,8 @@
     "macs": 2,
     "claim": "",
     "runs": [
-      "51780509926"
+      "51780509926",
+      "51805443542"
     ],
     "tasks": [
       {
@@ -1156,8 +1157,8 @@
         "units": [
           "ui:HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
         ],
-        "state": "waiting",
-        "run": null,
+        "state": "running",
+        "run": "51805443542",
         "failures": 0,
         "results": null
       },
