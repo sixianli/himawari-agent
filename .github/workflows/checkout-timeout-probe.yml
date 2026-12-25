@@ -1,0 +1,37 @@
+name: Checkout timeout probe
+on:
+  push:
+    branches: ["claude/checkout-timeout-probe-*"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: 下载代码的线路接了却不回话，80 秒后恢复
+        run: |
+          nohup python3 -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.1",9999)); s.listen(50); k=[]
+          while True: k.append(s.accept())' > /dev/null 2>&1 &
+          git config --global http.proxy http://127.0.0.1:9999
+          nohup bash -c 'sleep 80; git config --global --unset http.proxy' > /dev/null 2>&1 &
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: |
+          echo "PROBE first=$OUTCOME"
+          sleep 25
+        env:
+          OUTCOME: ${{ steps.checkout.outcome }}
+      - name: 下载代码卡住或失败时再来一次
+        if: ${{ steps.checkout.outcome == 'failure' }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: echo "PROBE second-ok $(git rev-parse HEAD)"
