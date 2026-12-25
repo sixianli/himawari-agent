@@ -250,6 +250,16 @@ export async function record({ store, repo, run, id, results, claimOf, api = ghA
 
 const whatConcludes = (round) => (round.onlyReports ? "audit" : "suite");
 
+export const nextRunRequest = ({ repo, ref, only }) => [
+  "api",
+  "-X",
+  "POST",
+  `repos/${repo}/actions/workflows/${SUITE_WORKFLOW}/dispatches`,
+  "-f",
+  `ref=${ref}`,
+  ...(only ? ["-f", `inputs[only]=${only}`] : []),
+];
+
 export async function goOn({ store, repo, ref, afterRound, dispatch, now, api = ghApi }) {
   const { state } = store.load();
   const last = state.rounds.at(-1);
@@ -382,15 +392,7 @@ async function main([command, ...rest]) {
       ref,
       afterRound: rest[0] === "after-round",
       now: Date.now(),
-      dispatch: () =>
-        gh([
-          "api",
-          "-X",
-          "POST",
-          `repos/${repo}/actions/workflows/${SUITE_WORKFLOW}/dispatches`,
-          "-f",
-          `ref=${ref}`,
-        ]),
+      dispatch: () => gh(nextRunRequest({ repo, ref, only: env.ONLY ?? "" })),
     });
     say(`MAIN_IPHONE_CONTINUE ${said}`);
     return;

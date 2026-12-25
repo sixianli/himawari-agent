@@ -29,6 +29,7 @@ defaults:
     shell: bash
 env:
   MAIN_IPHONE_STATE_BRANCH: ${{ github.ref == 'refs/heads/main' && 'main-iphone-state' || 'main-iphone-rehearsal' }}
+  ONLY: ${{ github.ref != 'refs/heads/main' && inputs.only || '' }}
 jobs:
   pick:
     name: main-iphone/pick
@@ -50,7 +51,6 @@ jobs:
     env:
       NIGHTLY: ${{ inputs.nightly }}
       AUDIT: ${{ inputs.audit || github.event_name == 'schedule' }}
-      ONLY: ${{ github.ref != 'refs/heads/main' && inputs.only || '' }}
     steps:
       - name: 换取合并队列 App 的令牌，进度记在 `main-iphone-state` 分支上，几次运行抢着领也不会领重
         id: app
@@ -231,7 +231,6 @@ jobs:
       actions: read
     env:
       UNITS: ${{ needs.pick.outputs.units }}
-      ONLY: ${{ github.ref != 'refs/heads/main' && inputs.only || '' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

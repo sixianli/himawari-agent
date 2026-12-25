@@ -20,6 +20,7 @@ import { settledOnTop } from "../../scripts/ci/main-iphone-settle.mjs";
 import { emptyState } from "../../scripts/ci/main-iphone-state.mjs";
 import {
   goOn,
+  nextRunRequest,
   onlyPackagesGoFirst,
   pick,
   picked,
@@ -827,7 +828,7 @@ describe("main-iphone.yml 照这个办法接起来", () => {
     parseDocument(readFileSync(path.join(repositoryRoot, ".github/workflows", name), "utf8"), {
       uniqueKeys: true,
     }).toJS();
-  const { jobs, concurrency, on } = read(SUITE_WORKFLOW);
+  const { jobs, concurrency, env, on } = read(SUITE_WORKFLOW);
 
   it("一次运行最多占一台 Mac：编译、测试、定位、审计、测速选一个", () => {
     const macs = Object.entries(jobs).filter(([, job]) => job["runs-on"] === "macos-26");
@@ -864,6 +865,20 @@ describe("main-iphone.yml 照这个办法接起来", () => {
     expect(last.run).toBe("node scripts/ci/main-iphone-turns.mjs continue");
     expect(last.if).toContain("!cancelled()");
     expect(retry.permissions.actions).toBe("write");
+  });
+
+  it("演练只跑名字里带某个词的，接着开的运行也带上这个词；main 上从来不带", () => {
+    const request = (only) => nextRunRequest({ repo: "o/r", ref: "claude/try", only });
+    expect(request("next-9-timer").slice(-4)).toEqual([
+      "-f",
+      "ref=claude/try",
+      "-f",
+      "inputs[only]=next-9-timer",
+    ]);
+    expect(request("").slice(-2)).toEqual(["-f", "ref=claude/try"]);
+    expect(Object.keys(on.workflow_dispatch.inputs)).toContain("only");
+    expect(env.ONLY).toContain("github.ref != 'refs/heads/main' && inputs.only");
+    for (const job of Object.values(jobs)) expect(job.env ?? {}).not.toHaveProperty("ONLY");
   });
 
   it("每份开跑前的那次查看不会一直占着普通机器等", () => {
