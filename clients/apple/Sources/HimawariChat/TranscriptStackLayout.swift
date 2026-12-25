@@ -4,6 +4,7 @@ import UIKit
 final class TranscriptStackLayout: UICollectionViewLayout {
     var rising: Set<IndexPath> = []
     var rows: () -> [String] = { [] }
+    var held: HeldRow?
     private(set) var stack = TranscriptStack()
 
     private var visibleTop: CGFloat {
@@ -29,6 +30,13 @@ final class TranscriptStackLayout: UICollectionViewLayout {
 
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
         stack.indices(in: rect).compactMap { layoutAttributesForItem(at: IndexPath(item: $0, section: 0)) }
+    }
+
+    override func targetContentOffset(forProposedContentOffset proposedContentOffset: CGPoint) -> CGPoint {
+        guard let held, let offset = stack.offset(holding: held) else {
+            return super.targetContentOffset(forProposedContentOffset: proposedContentOffset)
+        }
+        return CGPoint(x: proposedContentOffset.x, y: offset)
     }
 
     override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {

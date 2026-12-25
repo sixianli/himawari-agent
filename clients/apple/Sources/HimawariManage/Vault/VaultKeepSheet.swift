@@ -108,19 +108,16 @@ public struct VaultKeepSheet: View {
     private var choices: some View {
         VStack(alignment: .leading, spacing: VL.buttonGap) {
             if let failure { VaultNote(failure, tone: .danger) }
-            HStack(spacing: VL.buttonGap) {
-                Button(M.cancel, action: close)
-                    .buttonStyle(.glass)
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
-                    .disabled(busy)
-                    .accessibilityIdentifier("vaultKeep.cancel")
+            ButtonPair {
                 Button(M.vaultSave, action: save)
                     .prominentButton()
-                    .controlSize(.large)
-                    .buttonSizing(.flexible)
                     .disabled(origin == nil || password.isEmpty || busy)
                     .accessibilityIdentifier("vaultKeep.save")
+            } other: {
+                Button(M.cancel, action: close)
+                    .buttonStyle(.glass)
+                    .disabled(busy)
+                    .accessibilityIdentifier("vaultKeep.cancel")
             }
         }
         .padding(.horizontal, DesignTokens.Size.composerInsetX)

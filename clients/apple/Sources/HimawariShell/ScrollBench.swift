@@ -313,6 +313,9 @@ struct CPUSpan {
     var longestLayoutSeconds: Double = 0
     var answerLayoutsBuilt = 0
     var mostSizingsOfOneRow = 0
+    var mostRowsBuiltForOlder: Int?
+    var jumpButtonsBuilt = 0
+    private var jumpButtonsAtStart = 0
     private var answerLayoutsAtStart = 0
     private var started: (main: Double, process: Double, wall: CFTimeInterval)?
     private var cellsAtStart: (sizing: Double, sizings: Int, configure: Double, configures: Int, layout: Double)?
@@ -323,6 +326,8 @@ struct CPUSpan {
         cellsAtStart = (cost.sizingSeconds, cost.sizings, cost.configureSeconds, cost.configures, cost.layoutSeconds)
         cost.resetLongest()
         cost.countSizingsPerRow()
+        cost.forgetOlderArrivals()
+        jumpButtonsAtStart = Self.jumpButtonsSoFar
         answerLayoutsAtStart = cost.answerLayoutsBuiltWhileShowing
         started = (CPUClock.mainThread(), CPUClock.process(), CACurrentMediaTime())
     }
@@ -334,6 +339,7 @@ struct CPUSpan {
         processSeconds = CPUClock.process() - started.process
         wallSeconds = CACurrentMediaTime() - started.wall
         self.started = nil
+        jumpButtonsBuilt = Self.jumpButtonsSoFar - jumpButtonsAtStart
         if let cellsAtStart {
             let cost = TranscriptCost.shared
             sizingSeconds = cost.sizingSeconds - cellsAtStart.sizing
@@ -344,12 +350,18 @@ struct CPUSpan {
             longestLayoutSeconds = cost.longestLayoutSeconds
             answerLayoutsBuilt = cost.answerLayoutsBuiltWhileShowing - answerLayoutsAtStart
             mostSizingsOfOneRow = cost.mostSizingsOfOneRow
+            mostRowsBuiltForOlder = cost.mostRowsBuiltForOlder
         }
+    }
+
+    @MainActor
+    private static var jumpButtonsSoFar: Int {
+        MainWork.shared.totals.notes[MainWork.jumpButtonBuilt, default: 0]
     }
 
     var json: [String: Any] {
         let per = { (seconds: Double) in wallSeconds > 0 ? ((seconds * 1000 / wallSeconds) * 10).rounded() / 10 : 0 }
-        return [
+        var counted: [String: Any] = [
             "mainCpuMsPerS": per(mainSeconds),
             "processCpuMsPerS": per(processSeconds),
             "wallSeconds": (wallSeconds * 1000).rounded() / 1000,
@@ -359,9 +371,12 @@ struct CPUSpan {
             "cellConfigures": configures,
             "answerLayoutsBuiltWhileShowing": answerLayoutsBuilt,
             "mostSizingsOfOneRow": mostSizingsOfOneRow,
+            "jumpButtonsBuilt": jumpButtonsBuilt,
             "cellLayoutMsPerS": per(layoutSeconds),
             "cellLongestLayoutMs": (longestLayoutSeconds * 1000 * 10).rounded() / 10,
         ]
+        if let mostRowsBuiltForOlder { counted["mostRowsBuiltForOlder"] = mostRowsBuiltForOlder }
+        return counted
     }
 }
 

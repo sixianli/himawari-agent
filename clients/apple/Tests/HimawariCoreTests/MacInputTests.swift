@@ -273,6 +273,13 @@ import Testing
         #expect(try JSONDecoder().decode(HomeSnapshot.self, from: Data(json.utf8)).mostPressing == nil)
     }
 
+    @Test func aCountTheServerCouldNotReadIsUnknownInsteadOfZero() throws {
+        let json = #"{"items":[],"awaitingCount":2,"incompleteSources":["waiting"],"revision":"r"}"#
+        #expect(try JSONDecoder().decode(HomeSnapshot.self, from: Data(json.utf8)).knownAwaitingCount == nil)
+        let read = #"{"items":[],"awaitingCount":2,"incompleteSources":["mail"],"revision":"r"}"#
+        #expect(try JSONDecoder().decode(HomeSnapshot.self, from: Data(read.utf8)).knownAwaitingCount == 2)
+    }
+
     @Test func detailFollowsTheOwnersLanguage() {
         let detail = ["zh-CN": "移动 38 个、改名 6 个", "en": "Move 38, rename 6", "ja": "38 件移動、6 件名前変更"]
         #expect(DetailLocale.pick(detail, preferred: ["ja-JP"]) == "38 件移動、6 件名前変更")
