@@ -212,6 +212,25 @@ struct AvatarTests {
         #expect(AvatarMotion(mood: .thinking, seed: 7).settled().errand == nil)
     }
 
+    private func unfinished(_ node: SCNNode) -> Int {
+        let shown = node.presentation
+        let gaps = [shown.simdPosition - node.simdPosition, shown.simdScale - node.simdScale]
+        let finished = gaps.allSatisfy { ($0 * $0).sum() < 1e-8 } && shown.isHidden == node.isHidden
+        return (finished ? 0 : 1) + node.childNodes.map(unfinished).reduce(0, +)
+    }
+
+    @Test func everyMoveIsFinishedBeforeItReturnsSoSceneKitNeverFinishesItOnAnotherThread() {
+        let scene = AvatarScene(pixels: 108)
+        #expect(unfinished(scene.scene.rootNode) == 0, "building the flower left changes for another thread to finish")
+        for mood in AvatarMood.allCases {
+            let motion = AvatarMotion(mood: mood, seed: 7)
+            for _ in 0 ..< 6 {
+                scene.apply(motion.step(0.2))
+                #expect(unfinished(scene.scene.rootNode) == 0, "moving the flower (\(mood)) left changes for another thread to finish")
+            }
+        }
+    }
+
     private func drawn(_ node: SCNNode) -> (nodes: Int, triangles: Int) {
         guard !node.isHidden else { return (0, 0) }
         let own = node.geometry.map { shape in (1, shape.elements.map(\.primitiveCount).reduce(0, +)) } ?? (0, 0)
@@ -259,27 +278,30 @@ struct AvatarTests {
     }
 
     @Test func theChatHandsTheBeeTheToolThatIsRunningNow() {
-        let step: (String) -> ProcessStep = { tool in
-            ProcessStep(id: tool, title: "在网上搜大阪", icon: .chosen("world-search"), phase: .started, startedAt: .distantPast, endedAt: .distantPast, tool: tool)
-        }
-        #expect(AvatarCargo.chat(line: .working(current: step("mail_read"), setback: step("web_search"))) == .mail)
-        #expect(AvatarCargo.chat(line: .working(current: step("memory_search"), setback: nil)) == .pollen, "the bee followed the wording, not the tool")
-        #expect(AvatarCargo.chat(line: .thinking) == .pollen)
-        #expect(AvatarCargo.chat(line: nil) == .pollen)
+        let step = ProcessLine.working(.init(activity: .step, text: "在网上搜大阪", icon: "world-search", startedAt: .distantPast))
+        #expect(AvatarCargo.chat(line: step, tool: "mail_read") == .mail)
+        #expect(AvatarCargo.chat(line: step, tool: "memory_search") == .pollen, "the bee followed the wording, not the tool")
+        #expect(AvatarCargo.chat(line: step, tool: nil) == .pollen)
+        #expect(AvatarCargo.chat(line: .working(.init(activity: .thinking, startedAt: .distantPast)), tool: "mail_read") == .pollen, "the bee still carries the tool of a step that ended")
+        #expect(AvatarCargo.chat(line: nil, tool: "mail_read") == .pollen)
     }
 
     @Test func theChatPicksTheMoodFromWhatIsHappening() {
-        let step = ProcessStep(id: "s", title: "", icon: .point, phase: .waiting, startedAt: .distantPast, endedAt: .distantPast)
-        #expect(AvatarMood.chat(line: .thinking, offline: true, awaitingReply: false, composing: false, ownerAwaited: false) == .offline)
-        #expect(AvatarMood.chat(line: .thinking, offline: false, awaitingReply: false, composing: true, ownerAwaited: false) == .thinking)
-        #expect(AvatarMood.chat(line: .answering, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .answering)
-        #expect(AvatarMood.chat(line: .waiting(step), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .waiting)
-        #expect(AvatarMood.chat(line: .finished(steps: [], seconds: 3), offline: false, awaitingReply: false, composing: false, ownerAwaited: true) == .waiting)
-        #expect(AvatarMood.chat(line: .finished(steps: [], seconds: 3), offline: false, awaitingReply: true, composing: false, ownerAwaited: false) == .preparing)
-        #expect(AvatarMood.chat(line: .finished(steps: [], seconds: 3), offline: false, awaitingReply: false, composing: true, ownerAwaited: false) == .listening)
-        #expect(AvatarMood.chat(line: .finished(steps: [], seconds: 3), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .finished)
-        #expect(AvatarMood.chat(line: .failed(steps: [], seconds: 3, failure: nil), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .failed)
-        #expect(AvatarMood.chat(line: .stopped(steps: [], seconds: 3), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .idle)
+        func working(_ activity: ProcessLine.Doing.Activity) -> ProcessLine {
+            .working(ProcessLine.Doing(activity: activity, startedAt: .distantPast))
+        }
+        #expect(AvatarMood.chat(line: working(.thinking), offline: true, awaitingReply: false, composing: false, ownerAwaited: false) == .offline)
+        #expect(AvatarMood.chat(line: working(.thinking), offline: false, awaitingReply: false, composing: true, ownerAwaited: false) == .thinking)
+        #expect(AvatarMood.chat(line: working(.answering), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .answering)
+        #expect(AvatarMood.chat(line: working(.step), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .working)
+        #expect(AvatarMood.chat(line: .queued, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .preparing)
+        #expect(AvatarMood.chat(line: .waiting, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .waiting)
+        #expect(AvatarMood.chat(line: .done, offline: false, awaitingReply: false, composing: false, ownerAwaited: true) == .waiting)
+        #expect(AvatarMood.chat(line: .done, offline: false, awaitingReply: true, composing: false, ownerAwaited: false) == .preparing)
+        #expect(AvatarMood.chat(line: .done, offline: false, awaitingReply: false, composing: true, ownerAwaited: false) == .listening)
+        #expect(AvatarMood.chat(line: .done, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .finished)
+        #expect(AvatarMood.chat(line: .failed(RunFailure(reasonCode: "PI_MODEL_ERROR", triedAgain: false)), offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .failed)
+        #expect(AvatarMood.chat(line: .stopped, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .idle)
         #expect(AvatarMood.chat(line: nil, offline: false, awaitingReply: false, composing: false, ownerAwaited: false) == .idle)
     }
 }

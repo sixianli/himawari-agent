@@ -148,6 +148,7 @@ struct VoicePage: View {
 
 struct DataAndAppsPage: View {
     let connections: ConnectionsStore
+    let chatApps: ChatAppsStore
     let agents: AgentsStore
     let actions: DeviceActionsModel?
     let senses: HerSenses?
@@ -180,6 +181,19 @@ struct DataAndAppsPage: View {
                     }
                 } header: {
                     Text(M.accountsAndApps).foregroundStyle(Color.hmMuted)
+                }
+            }
+            if !chatApps.apps.isEmpty {
+                Section {
+                    ForEach(chatApps.apps) { app in
+                        NavigationLink(value: HerPage.Page.chatApp(app.name)) {
+                            HerLinkLabel(title: app.title, icon: .message, value: app.connected ? M.connectionConnected : M.gmailNotConnected)
+                        }
+                    }
+                } header: {
+                    Text(M.chatApps).foregroundStyle(Color.hmMuted)
+                } footer: {
+                    Text(M.chatAppsNote).foregroundStyle(Color.hmMuted)
                 }
             }
             if agents.phase == .loaded, !agents.shown.isEmpty || agents.address != nil {
@@ -276,10 +290,11 @@ struct DataAndAppsPage: View {
 
     private func reload() async {
         async let listed: Void = connections.load()
+        async let chatAppsListed: Void = chatApps.load()
         async let agentsListed: Void = agents.load()
         await actions?.refresh()
         await senses?.refresh()
-        _ = await (listed, agentsListed)
+        _ = await (listed, chatAppsListed, agentsListed)
     }
 
     private static func icon(_ id: String) -> IconName {

@@ -101,13 +101,14 @@ private struct MacScreen {
     func redInk() throws -> Int {
         let picture = try #require(contentOnScreen() ?? cached()?.cgImage)
         let bytesPerPixel = 4
+        let colours = try #require(CGColorSpace(name: CGColorSpace.sRGB))
         let canvas = try #require(CGContext(
             data: nil,
             width: picture.width,
             height: picture.height,
             bitsPerComponent: 8,
             bytesPerRow: picture.width * bytesPerPixel,
-            space: try #require(CGColorSpace(name: CGColorSpace.sRGB)),
+            space: colours,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ))
         canvas.draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))

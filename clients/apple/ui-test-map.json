@@ -7,6 +7,15 @@
   ],
   "features": [
     {
+      "feature": "同意卡、同意详情页、“请你点一下”卡：两个回答按钮在最大字号下上下排",
+      "scenes": [],
+      "checks": "字号调到最大时，两个按钮上下排、各占一整行，字不会挤成一字一行；平常字号下照旧左右并排，同意在右边",
+      "tests": [
+        "HimawariUITests/ApprovalsTests/testTheTwoAnswersEachTakeAWholeRowAtTheLargestTextSize",
+        "HimawariUITests/ApprovalsTests/testTheTwoAnswersShareARowAtTheStandardTextSize"
+      ]
+    },
+    {
       "feature": "等你同意：别的 agent 送来的记忆和项目笔记（ADR 0370）",
       "scenes": ["next-15-her-waiting"],
       "checks": "一个 agent 送来的记忆是一张卡，点开逐条列出、默认全选、能去掉几条，按钮数字跟着变；存下后卡没了、“等你同意”的数字减一，“处理过的”里写存下几条、几条没要；点开能撤销，先问再撤，整张卡和数字都回来；项目笔记也是一张卡，点“放进来”后出现在“处理过的”；没有 agent 送东西时一张这样的卡都没有",
@@ -188,11 +197,12 @@
       ]
     },
     {
-      "feature": "聊天里请你接手的卡：手指按着按钮时，旁边的网页小图正在换画面，这一下也算数",
+      "feature": "聊天里请你接手的卡：手指按着按钮时，旁边的网页小图正在换画面，这一下也算数；登录表单没填完时，停用的主按钮上的字也看得清",
       "scenes": ["next-20-chat-hand-over-live"],
-      "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入账号密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；同样按“我来”和小图本身，浏览器画面打开",
+      "checks": "打开时没有登录表单，也没有浏览器画面；手指按住“输入账号密码”0.6 秒，按下 0.2 秒后小图开始不停换画面，松手后登录表单打开；同样按“我来”和小图本身，浏览器画面打开；浅色和深色各打开一次登录表单，什么都不填，按截图量停用的主按钮上的字和底，对比度至少 3:1",
       "tests": [
         "HimawariUITests/ApprovalsTests/testPressingTheLoginButtonWhileTheLivePictureChangesOpensTheLoginForm",
+        "HimawariUITests/ApprovalsTests/testTheMainButtonStaysReadableWhileTheLoginFormIsStillEmpty",
         "HimawariUITests/ApprovalsTests/testPressingTakeOverWhileTheLivePictureChangesOpensTheLiveBrowser",
         "HimawariUITests/ApprovalsTests/testPressingTheLivePictureWhileItChangesOpensTheLiveBrowser"
       ]
@@ -211,6 +221,26 @@
       "checks": "打开时那一行没有小图；手指按住那一行 0.6 秒，按下 0.2 秒后小图出现，松手后这一轮的步骤页打开",
       "tests": [
         "HimawariUITests/ApprovalsTests/testPressingTheWorkingRowWhileItsLivePictureAppearsOpensThisRoundsSteps"
+      ]
+    },
+    {
+      "feature": "每件事的进度只跟着你那句话：旧任务在等你、在做、没做成、后来做完，都留在它自己那句话下面；头像下的小条数在办的事（ADR 0395）",
+      "scenes": [
+        "next-23-jobs-waiting",
+        "next-23-jobs-working",
+        "next-23-jobs-queued",
+        "next-23-jobs-failed",
+        "next-23-jobs-finished",
+        "next-23-jobs-several"
+      ],
+      "checks": "旧任务的那一行在旧问题和新问题之间，不跑到新问题下面；只有一行、只算手上这一步的时间；真要等时写“在排队”，不写“在准备”；没有在办的事时没有小条；后来才到的回答带着你当时那句话，紧跟在问题下面的回答不带；小条点开列出每件事，停掉一件别的照做，点那句话回到聊天里的原处",
+      "tests": [
+        "HimawariUITests/JobsUnderTheirQuestionTests/testAnEarlierJobWaitingForYouStaysUnderItsOwnQuestionAndTheStripCountsIt",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testAnEarlierJobStillGoingShowsOnlyThisStepUnderItsOwnQuestion",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testANewQuestionThatHasToWaitSaysItIsInLineAndNotThatItIsPreparing",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testAJobThatFailedSaysWhyUnderItsOwnQuestionAndLeavesNoStrip",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testAnAnswerThatComesLaterQuotesYourWordsAndAnOrdinaryAnswerDoesNot",
+        "HimawariUITests/JobsUnderTheirQuestionTests/testTheStripOpensEveryJobAndStoppingOneLeavesTheOthersGoing"
       ]
     },
     {
@@ -324,16 +354,24 @@
         "next-6-her-about",
         "next-10-her-name",
         "next-10-her-model",
-        "next-10-her-model-refused"
+        "next-10-her-model-refused",
+        "next-22-her-model-automatic",
+        "next-22-her-model-refused-list",
+        "next-22-her-model-jobs",
+        "next-22-her-model-jobs-unexamined",
+        "next-22-her-model-job"
       ],
-      "checks": "Himawari 页最上面是形象，正在办事时形象在动手、空着时在歇着；默认字号下不用滑就能看到等你同意、记忆、照片和文件（连最近三样的预览）、任务（写正在做几件，没有在做的不写）、做过的事、定时提醒、设置、开发者；个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于都在“设置”里，评测、隐私、后台办事不再出现；Himawari 页、设置和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页把供应商拒绝的模型放进底部“暂时用不了”分组，写原因和“去处理”，点开看到供应商原话和“现在再查一次”，全部正常时没有这一组；各页在最大字号下能滑到最后一行（改名字、换模型等操作还没测）",
+      "checks": "Himawari 页最上面是形象，正在办事时形象在动手、空着时在歇着；默认字号下不用滑就能看到等你同意、记忆、照片和文件（连最近三样的预览）、任务（写正在做几件，没有在做的不写）、做过的事、定时提醒、设置、开发者；个性化、通知、语音、数据和应用、不用再问、你的数据、设备、关于都在“设置”里，评测、隐私、后台办事不再出现；Himawari 页、设置和个性化、数据和应用、你的数据每一行点开都有页面、能回来（先试左边缘右滑，再试返回钮或下滑）；语音页有“一直听着”开关，点已录的声纹先问要不要删；模型页点一下就换模型、不用按完成，推理强度只列这个模型有的档位、换到没有这一档的模型用最接近的一档、不能设的写“这个模型不能设”，按模型名或供应商名能搜到、搜不到会说没有找到，供应商拒绝的模型收成一行“暂时用不了”、点开看到原因和供应商原话、全部正常时没有这一行；选了“自动”时写出现在用的是谁，“哪种活用哪个模型”里只有考过的活带成绩、能点开看每个模型答对几道，没考过的不带；各页在最大字号下能滑到最后一行（改名字还没测）",
       "tests": [
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariPageOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheHimawariPageShowsItsEntriesAndNoOldOnes",
         "HimawariUITests/SettingsPagesTests/testTheSettingsPageHoldsTheRarelyChangedEntries",
         "HimawariUITests/SettingsPagesTests/testEveryRowOnTheHimawariSubpagesOpensAPageYouCanGoBackFrom",
         "HimawariUITests/SettingsPagesTests/testTheVoicePageListsListeningAndTheVoiceprintAndAsksBeforeDeletingIt",
-        "HimawariUITests/SettingsPagesTests/testRefusedModelsSitInTheirOwnGroupWithTheReasonAndOpenTheProvidersWords",
+        "HimawariUITests/SettingsPagesTests/testOneTapOnAModelPutsItToUseAndTheStrengthFollowsWhatThatModelHas",
+        "HimawariUITests/SettingsPagesTests/testSearchFindsModelsByNameOrProviderAndSaysWhenNothingMatches",
+        "HimawariUITests/SettingsPagesTests/testRefusedModelsAreOneRowThatOpensTheirReasonAndTheProvidersWords",
+        "HimawariUITests/SettingsPagesTests/testAutomaticNamesTheModelInUseAndOnlyExaminedJobsShowAScore",
         "HimawariUITests/SettingsPagesTests/testTheAboutPageListsWhatChangedEachDayInPlainWords",
         "HimawariUITests/SettingsPagesTests/testEverySettingsPageScrollsToItsLastLineAtTheLargestTextSize"
       ]
@@ -555,6 +593,15 @@
       "checks": "任务列表点进做过事的那一轮，列出每一步；点一步进去看到“交给工具的内容”和“得到的结果”，能回来；没用工具的那一轮没有步骤行",
       "tests": [
         "HimawariUITests/EndToEndTests/testTheTasksListOnTheHimawariPageOpensEachRoundWithItsSteps"
+      ]
+    },
+    {
+      "feature": "在 LINE 里找 Himawari：连上、断开，主对话里写明哪句来自 LINE、哪句发回了 LINE，要点头的卡写明在哪里要的",
+      "scenes": ["next-20-her-chat-app", "next-20-her-chat-app-setup", "next-20-chat-from-line"],
+      "checks": "“数据和应用”里有 LINE 一行，点进去两样都贴了“打开 LINE”才能点，没连上时没有“断开”；连上的页面写着还能主动发 200 条、能打开对话、不再要密钥，点“断开”先问一次；从 LINE 来的两句都写“来自 LINE”，回答写“发回了 LINE”，要点头的卡写“你在 LINE 里要的”，没用过 LINE 的对话里一处都没有",
+      "tests": [
+        "HimawariUITests/SettingsPagesTests/testConnectingLineWaitsForBothValuesAndAConnectedOneShowsWhatIsLeft",
+        "HimawariUITests/ChatOptionsTests/testMessagesFromLineSaySoAndTheCardSaysWhereItWasAskedAndAnOrdinaryChatDoesNot"
       ]
     },
     {
@@ -983,10 +1030,11 @@
     {
       "feature": "长对话里跟到最新和看历史不跳：发完马上开始回答、收起键盘后回答结尾仍在输入框上方；往上看旧消息时后面来新消息，正在看的那行不动",
       "scenes": ["next-17-chat-live-long", "next-17-chat-arrivals"],
-      "checks": "120 条的对话里发一条、回答 80 毫秒后就开始写、同时点空白收起键盘，写完后第 24 步整行在输入框上方；120 条的对话往上翻三屏，之后 5 秒里每 2 秒来一条新回答，屏幕中间那行字上下移动不超过 2 点",
+      "checks": "120 条的对话里发一条、回答 80 毫秒后就开始写、同时点空白收起键盘，写完后第 24 步整行在输入框上方；120 条的对话往上翻三屏，之后 5 秒里每 2 秒来一条新回答，屏幕中间那行字上下移动不超过 2 点；同一个长对话快速往上滑 14 次、再往下滑 14 次，每条消息只许量一次高度（滑动不掉帧），有一条量了两次以上、或者写完的消息滑动时改了高度就算失败，量到的消息不到 40 条也算失败",
       "tests": [
         "HimawariUITests/ChatComposerTests/testInALongChatTheAnswerThatStartsRightAfterSendingEndsInViewAfterTheKeyboardCloses",
-        "HimawariUITests/ChatComposerTests/testReadingEarlierMessagesStaysStillWhileNewMessagesArrive"
+        "HimawariUITests/ChatComposerTests/testReadingEarlierMessagesStaysStillWhileNewMessagesArrive",
+        "HimawariUITests/ChatRowHeightTests/testScrollingThroughALongChatMeasuresEachRowOnce"
       ]
     },
     {

@@ -28,6 +28,10 @@ public enum HerLayout {
     public static let latestFilesLeading: CGFloat = 36
 }
 
+public enum ButtonPairLayout {
+    public static let gap: CGFloat = 8
+}
+
 public enum DeveloperLayout {
     public static let tileRadius: CGFloat = 26
     public static let tileGap: CGFloat = 12

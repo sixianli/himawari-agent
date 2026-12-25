@@ -28,6 +28,10 @@ public extension DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.heldFile, handled: [], recent: [], policy: nil, permissions: [])
     }
 
+    static func demoAskedInLine() -> DeviceActionsModel {
+        DeviceActionsModel(pending: DeviceActionsDemo.askedInLine, handled: [], recent: [], policy: nil, permissions: [])
+    }
+
     static func demoBooking() -> DeviceActionsModel {
         DeviceActionsModel(pending: DeviceActionsDemo.booking, handled: [], recent: [], policy: nil, permissions: [])
     }
@@ -84,6 +88,19 @@ enum DeviceActionsDemo {
                  "intentId":"always-ask:held","actionKind":"DELETE","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":["context_external_content","run_source_external_event"]},
        "confirmLabel":{"zh-CN":"同意删除","en":"Delete","ja":"削除する"},
        "declineLabel":{"zh-CN":"不要","en":"Don't","ja":"やめる"}}
+    ]
+    """)
+
+    static let askedInLine: [PendingApproval] = decode("""
+    [
+      {"approvalRequestId":"apr_demo_line","revision":1,"status":"pending","semanticSnapshotHash":"h6","finalRisk":"high",
+       "recentAuthenticationRequired":false,"requestedAt":"2026-12-22T09:20:00.000Z","expiresAt":"2026-12-23T09:20:00.000Z","decidedAt":null,
+       "display":{"displayTitle":"给寿司店发一封信","bodyPreview":"收件人 sushi@example.com\\n“您好，想订周六 19:00，四位……”",
+                  "askedBecause":{"kind":"no_rule_allows"},"origin":{"threadId":"thread-device-0000000000000000000000000000000a","threadTitle":"周五去大阪","chatApp":"LINE"}},
+       "intent":{"capabilityRef":"mail.send","operation":"send","threadId":"thread-device-0000000000000000000000000000000a","runId":"run:line:demo-mail",
+                 "intentId":"always-ask:mail","actionKind":"SEND","estimatedCostMicros":0,"credentialOrAccessChange":false,"deterministicFactCodes":[]},
+       "confirmLabel":{"zh-CN":"发送","en":"Send","ja":"送信"},
+       "declineLabel":{"zh-CN":"不发","en":"Don't send","ja":"送らない"}}
     ]
     """)
 

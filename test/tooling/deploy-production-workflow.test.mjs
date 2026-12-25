@@ -397,3 +397,61 @@ describe("合进 main 就上线：只认内容一模一样、通过了 CI 的合
     expect(result.stdout.match(/DEPLOY_FETCH_RETRY /gu)).toHaveLength(1);
   });
 });
+
+describe("新版本已经在服务，就把它的路径从 Cloudflare 门禁放行（I-261224-728s）", () => {
+  const steps = workflow.jobs.deploy.steps;
+  const deploy = steps.find((step) => step.id === "deploy");
+  const release = steps.find((step) => step.run?.includes("sync-cloudflare-public-paths.mjs"));
+  const COMMIT = "a".repeat(40);
+
+  function deployed({ said, status }) {
+    const directory = mkdtempSync(path.join(os.tmpdir(), "deploy-serving-"));
+    directories.push(directory);
+    const bin = path.join(directory, "bin");
+    mkdirSync(bin);
+    writeFileSync(path.join(directory, "said"), said);
+    writeFileSync(
+      path.join(bin, "ssh"),
+      `#!/bin/bash\ncat ${JSON.stringify(path.join(directory, "said"))}\nexit ${status}\n`,
+      { mode: 0o755 },
+    );
+    const output = path.join(directory, "output");
+    writeFileSync(output, "");
+    const child = spawnSync("bash", ["-e", "-o", "pipefail", "-c", deploy.run], {
+      cwd: directory,
+      encoding: "utf8",
+      env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_OUTPUT: output, PROD_HOST: "host", COMMIT },
+    });
+    return { status: child.status, serving: readFileSync(output, "utf8") === "serving=true\n" };
+  }
+
+  it("放行只看新版本有没有在服务，前面的步骤红了也照样放行", () => {
+    expect(steps.indexOf(release)).toBeGreaterThan(steps.indexOf(deploy));
+    expect(release.if.slice(4, -3)).toBe(
+      "!cancelled() && steps.brake.outputs.braked != 'true' && steps.deploy.outputs.serving == 'true'",
+    );
+  });
+
+  it("上线全过，或没有要上线的东西：放行", () => {
+    expect(deployed({ said: `CI_DEPLOY_READY ${COMMIT}\n`, status: 0 })).toEqual({
+      status: 0,
+      serving: true,
+    });
+    expect(deployed({ said: "", status: 0 })).toEqual({ status: 0, serving: true });
+  });
+
+  it("新版本在服务、只是浏览器走查没过：作业照样红，路径照样放行", () => {
+    const said = `CI_DEPLOY_READY ${COMMIT}\nCI_DEPLOY_REFUSED BROWSER_BROKEN: the release runs with the same browser as before\n`;
+    expect(deployed({ said, status: 10 })).toEqual({ status: 10, serving: true });
+  });
+
+  it("新版本没有在服务，或说的是别的提交：不放行", () => {
+    expect(deployed({ said: "CI_DEPLOY_REFUSED PREPARE_FAILED: x\n", status: 3 })).toEqual({
+      status: 3,
+      serving: false,
+    });
+    expect(
+      deployed({ said: `CI_DEPLOY_READY ${"b".repeat(40)}\nCI_DEPLOY_NOT_READY\n`, status: 5 }),
+    ).toEqual({ status: 5, serving: false });
+  });
+});

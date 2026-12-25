@@ -5,6 +5,7 @@ import Testing
 @Suite struct LocationReadingTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     let quick = LocationPatience(limit: .milliseconds(150))
+    let longerThanTheTest = LocationPatience(limit: .seconds(3600))
 
     func reading(_ accuracy: Double, age: TimeInterval = 0) -> LocationReading {
         LocationReading(latitude: 1, longitude: 2, accuracyMeters: accuracy, at: now.addingTimeInterval(-age))
@@ -19,17 +20,15 @@ import Testing
         return (result, clock.now - started)
     }
 
-    @Test func aFreshCloseReadingAnswersAtOnce() async {
-        let (result, took) = await best([reading(3000), reading(40, age: 20), reading(5)], patience: LocationPatience(limit: .seconds(30)))
+    @Test(.timeLimit(.minutes(1))) func aFreshCloseReadingAnswersAtOnce() async {
+        let (result, _) = await best([reading(3000), reading(40, age: 20), reading(5)], patience: longerThanTheTest)
         #expect(result == reading(40, age: 20))
-        #expect(took < .seconds(5))
     }
 
-    @Test func whenNothingCloseArrivesTheBestSoFarIsTheAnswerInsteadOfNothing() async {
+    @Test(.timeLimit(.minutes(1))) func whenNothingCloseArrivesTheBestSoFarIsTheAnswerInsteadOfNothing() async {
         let (result, took) = await best([reading(3000), reading(400), reading(900)])
         #expect(result == reading(400))
         #expect(took >= .milliseconds(100))
-        #expect(took < .seconds(5))
     }
 
     @Test func aFreshReadingBeatsAnOlderCloserOne() async {
@@ -39,10 +38,9 @@ import Testing
         #expect(older == reading(900, age: 200))
     }
 
-    @Test func approximateLocationDoesNotWaitForAPrecisionTheOwnerDidNotAllow() async {
-        let (result, took) = await best([reading(4000)], precise: false, patience: LocationPatience(limit: .seconds(30)))
+    @Test(.timeLimit(.minutes(1))) func approximateLocationDoesNotWaitForAPrecisionTheOwnerDidNotAllow() async {
+        let (result, _) = await best([reading(4000)], precise: false, patience: longerThanTheTest)
         #expect(result == reading(4000))
-        #expect(took < .seconds(5))
     }
 
     @Test func anOldOrInvalidReadingIsNotPassedOffAsWhereTheOwnerIsNow() async {
@@ -50,9 +48,9 @@ import Testing
         #expect(result == nil)
     }
 
-    @Test func aClosedStreamAnswersWithoutWaitingForTheLimit() async {
+    @Test(.timeLimit(.minutes(1))) func aClosedStreamAnswersWithoutWaitingForTheLimit() async {
         let (readings, updates) = AsyncStream.makeStream(of: LocationReading.self)
         updates.finish()
-        #expect(await LocationPatience(limit: .seconds(30)).best(from: readings, precise: true) == nil)
+        #expect(await longerThanTheTest.best(from: readings, precise: true) == nil)
     }
 }

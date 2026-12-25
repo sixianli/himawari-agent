@@ -592,6 +592,125 @@ function wrongCalls({ file, code }, types) {
   return problems;
 }
 
+const CLOSURE_HEAD =
+  /^\{\s*(?:@\w+\s+)*(?:\[[^\]]*\]\s*)?(\([^()]*\)|\w+(?:\s*,\s*\w+)*)\s*(?:async\s*)?(?:throws\s*)?(?:->[^\n{]*?)?\s*\bin\b/u;
+
+function closureEntries(files) {
+  const entries = new Map();
+  for (const { code } of files) {
+    for (const match of code.matchAll(/@Entry\s+(?:\w+\s+)*var\s+(\w+)\s*:([^\n]*)/gu)) {
+      const [, name, type] = match;
+      for (let open = type.indexOf("("); open >= 0; open = type.indexOf("(", open + 1)) {
+        const close = matching(type, open);
+        if (!/^\s*(?:async\s+)?(?:throws\s+)?->/u.test(type.slice(close + 1))) continue;
+        entries.set(name, splitGenericSafe(type.slice(open + 1, close)).length);
+        break;
+      }
+    }
+  }
+  return entries;
+}
+
+function wrongClosures({ code }, entries) {
+  const problems = [];
+  for (const match of code.matchAll(/\.environment\(\s*\\\.(\w+)\s*(?:,\s*|\)\s*)(?=\{)/gu)) {
+    const wanted = entries.get(match[1]);
+    if (wanted === undefined) continue;
+    const head = CLOSURE_HEAD.exec(code.slice(match.index + match[0].length));
+    if (!head) continue;
+    const given = splitGenericSafe(head[1].replace(/^\(|\)$/gu, "")).length;
+    if (given === wanted) continue;
+    problems.push({
+      index: match.index,
+      kind: "closure",
+      text: `${match[1]} takes=${wanted} written=${given}`,
+    });
+  }
+  return problems;
+}
+
+const LIST_OF_ONE_TYPE = /^\[\s*(?:[A-Z]\w*\.)*([A-Z]\w*)\s*\]\??$/u;
+
+function listParameters(files) {
+  const wanted = new Map();
+  const remember = (callee, text) => {
+    for (const part of splitGenericSafe(text)) {
+      const named = /^(?:@\w+(?:\([^)]*\))?\s+)*`?(\w+)`?(?:\s+`?\w+`?)?\s*:\s*/u.exec(part);
+      if (!named) continue;
+      const type = part
+        .slice(named[0].length)
+        .split(/(?<![=!<>])=(?!=)/u)[0]
+        .trim();
+      const key = `${callee} ${named[1]}`;
+      wanted.set(key, [...(wanted.get(key) ?? []), LIST_OF_ONE_TYPE.exec(type)?.[1]]);
+    }
+  };
+  for (const { code } of files) {
+    for (const match of code.matchAll(/\bfunc\s+`?(\w+)`?\s*(?:<[^>(]*>)?\s*\(/gu)) {
+      const open = match.index + match[0].length - 1;
+      remember(match[1], code.slice(open + 1, matching(code, open)));
+    }
+    for (const { name, open, end } of typeBodies(code)) {
+      const body = code.slice(open + 1, end);
+      for (const init of bodyAtDepthOne(body).matchAll(/(?<![\w.])init[?!]?\s*\(/gu)) {
+        const opening = init.index + init[0].length - 1;
+        remember(name, body.slice(opening + 1, matching(body, opening)));
+      }
+    }
+  }
+  return wanted;
+}
+
+function isTuple(text) {
+  return (
+    text.startsWith("(") &&
+    matching(text, 0) === text.length - 1 &&
+    topLevelParts(text.slice(1, -1)).length > 1
+  );
+}
+
+function wrongElements({ file, code }, types, lists) {
+  const problems = [];
+  for (const match of code.matchAll(/(?<![\w@])`?(\w+)`?\(/gu)) {
+    if (DECLARES_IT.test(code.slice(Math.max(0, match.index - 24), match.index))) continue;
+    const open = match.index + match[0].length - 1;
+    for (const part of topLevelParts(code.slice(open + 1, matching(code, open)))) {
+      const written = /^`?(\w+)`?\s*:\s*(?=\[)/u.exec(part);
+      if (!written) continue;
+      const wanted = lists.get(`${match[1]} ${written[1]}`);
+      if (!wanted?.every((name) => name && resolve(types, name, file))) continue;
+      const list = part.slice(written[0].length);
+      if (matching(list, 0) !== list.length - 1) continue;
+      if (!topLevelParts(list.slice(1, -1)).some(isTuple)) continue;
+      problems.push({
+        index: match.index,
+        kind: "element",
+        text: `${match[1]}(${written[1]}:) takes=[${[...new Set(wanted)].join("|")}] written=[(…)]`,
+      });
+    }
+  }
+  return problems;
+}
+
+const TEST_MACRO = /#(require|expect)\(/gu;
+
+function macrosInsideThemselves({ code }) {
+  const problems = [];
+  for (const match of code.matchAll(TEST_MACRO)) {
+    const open = match.index + match[0].length - 1;
+    const inside = code.slice(open + 1, matching(code, open));
+    for (const inner of inside.matchAll(TEST_MACRO)) {
+      if (inner[1] !== match[1]) continue;
+      problems.push({
+        index: open + 1 + inner.index,
+        kind: "macro",
+        text: `#${inner[1]}(… #${inner[1]}(…))`,
+      });
+    }
+  }
+  return problems;
+}
+
 function missingMembers({ file, code }, types) {
   const renamed = renamedIn(code);
   const problems = [];
@@ -738,6 +857,8 @@ export function declaredInHistory(root = appleRoot, revision = "HEAD") {
 function problemsIn(files) {
   const types = describe(files);
   const parts = [...types.values()].flat();
+  const entries = closureEntries(files);
+  const lists = listParameters(files);
   const everywhere = {
     everyone: new Set(
       parts.flatMap(({ kind, names, members }) =>
@@ -751,6 +872,9 @@ function problemsIn(files) {
       ...wrongPatterns(read, types),
       ...namesOutOfScope(read, types, everywhere),
       ...wrongCalls(read, types),
+      ...wrongClosures(read, entries),
+      ...wrongElements(read, types, lists),
+      ...macrosInsideThemselves(read),
       ...missingMembers(read, types),
       ...missingNestedMembers(read, types),
     ].map(({ index, kind, text }) => ({
@@ -789,6 +913,12 @@ export function appleSources(root = appleRoot) {
 
 const WHAT_IT_MEANS = {
   call: "这样的参数和它现在的声明对不上（多传、少传或改了名）",
+  closure:
+    "写在这里的闭包收的参数个数，和 @Entry 现在声明的不一样（多半是别的 PR 给它加了或减了一个）",
+  element:
+    "这个参数现在收的是一列我们自己的类型，这里写的还是一列圆括号（多半是别的 PR 把它从圆括号换成了那个类型）",
+  macro:
+    "#require 里又套了一个 #require（#expect 同理），编译器报 recursive expansion；先把里面那个存成常量",
   member: "这个类型里现在没有这个名字",
   pattern: "这里拆开的个数和这个枚举项现在声明的不一样（多半是别的 PR 给它加了或减了一项）",
   gone: "这个类型以前在这里声明过，现在没有一处声明它（多半是搬家时只删没带走，或被别的 PR 删了；要是苹果也有同名的类型、这里用的是苹果的，把名字加进 APPLE_TYPES_WE_ONCE_NAMED_OURS_AFTER）",

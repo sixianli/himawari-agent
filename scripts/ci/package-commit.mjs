@@ -1,7 +1,7 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { appPaths } from "../../clients/apple/scripts/testflight-notes.mjs";
-import { appleInputFilter } from "./apple-scope.mjs";
+import { APPLE_ROOT, appleBuildRoots, appleInputFilter } from "./apple-scope.mjs";
 import { roundFor } from "./full-suite-status.mjs";
 import { getJson, getPages, markFromAnyAttempt } from "./main-green.mjs";
 import { gitIn } from "./main-iphone.mjs";
@@ -28,6 +28,18 @@ export async function packagedCommit({ repo, run, pages = getPages }) {
         .find(Boolean),
   });
   return mark ?? run.head_sha;
+}
+
+const TEST_SOURCES = /\/(?:Tests|UITests)\//u;
+
+function appFileFilter({ root, listed }) {
+  const roots = appleBuildRoots(listed(["ls-files", "-z", "--", APPLE_ROOT]), (file) =>
+    readFileSync(path.join(root, file), "utf8"),
+  );
+  const compiled = roots.length > 0 ? roots : [APPLE_ROOT];
+  return (file) =>
+    !TEST_SOURCES.test(file) &&
+    compiled.some((each) => (each.endsWith("/") ? file.startsWith(each) : file === each));
 }
 
 const RECENT_MS = 24 * 3600 * 1000;
@@ -85,8 +97,12 @@ export async function preparePackage({
   const git = gitIn(root);
   const succeeds = (args) => git(args, { allowFail: true }).status === 0;
   const contains = (older, newer) => succeeds(["merge-base", "--is-ancestor", older, newer]);
+  const listed = (args) => git(args).split("\0").filter(Boolean);
+  const isInTheApp = appFileFilter({ root, listed });
   const changed = (from, to) =>
-    git(["log", "--format=%H", `${from}..${to}`, "--", ...appPaths]) !== "";
+    listed(["diff", "--name-only", "--no-renames", "-z", from, to, "--", APPLE_ROOT]).some(
+      isInTheApp,
+    );
   const { workflow_runs: runs } = await readJson(
     `repos/${repo}/actions/workflows/${PACKAGE_WORKFLOW}/runs?status=success&branch=main&per_page=1`,
   );

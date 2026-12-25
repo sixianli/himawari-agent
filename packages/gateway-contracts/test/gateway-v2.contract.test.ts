@@ -250,6 +250,7 @@ describe("Gateway v2 approval display limits", () => {
           threadTitle: "x".repeat(length),
           task: null,
           subthread: null,
+          chatApp: null,
         },
       }),
       121,
@@ -262,6 +263,7 @@ describe("Gateway v2 approval display limits", () => {
           threadTitle: null,
           task: "x".repeat(length),
           subthread: null,
+          chatApp: null,
         },
       }),
       129,
@@ -274,9 +276,23 @@ describe("Gateway v2 approval display limits", () => {
           threadTitle: null,
           task: null,
           subthread: "x".repeat(length),
+          chatApp: null,
         },
       }),
       21,
+    ],
+    [
+      "chatApp",
+      (length: number) => ({
+        origin: {
+          threadId: "thread-1",
+          threadTitle: null,
+          task: null,
+          subthread: null,
+          chatApp: "x".repeat(length),
+        },
+      }),
+      64,
     ],
   ])("accepts %s at its limit and rejects one character more", (_name, make, limit) => {
     expect(() => gatewayV2MessageSchema.parse(withDisplay(display(make(limit))))).not.toThrow();

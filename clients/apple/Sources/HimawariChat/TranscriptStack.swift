@@ -1,5 +1,17 @@
 import Foundation
 
+struct DrawnRow: Equatable {
+    let id: String
+    let height: CGFloat
+}
+
+extension CGFloat {
+    func roundedUp(to scale: CGFloat) -> CGFloat {
+        guard scale > 0 else { return self }
+        return (self * scale - 0.01).rounded(.up) / scale
+    }
+}
+
 struct TranscriptStack {
     static let guess: CGFloat = 80
     static let slack: CGFloat = 0.5
@@ -33,6 +45,11 @@ struct TranscriptStack {
     func differs(_ height: CGFloat, from id: String) -> Bool {
         guard sure.contains(id), let known = heights[id] else { return true }
         return abs(known - height) > Self.slack
+    }
+
+    func correction(for id: String, drawn: DrawnRow?) -> CGFloat? {
+        guard let drawn, drawn.id == id, differs(drawn.height, from: id) else { return nil }
+        return drawn.height
     }
 
     mutating func measured(_ height: CGFloat, of id: String, visibleTop: CGFloat) -> CGFloat {
