@@ -212,8 +212,10 @@ import { ToolChangeSupport } from "./tool-change-support.js";
 import {
   isToolChange,
   requestTranscript,
+  toolLoadsIn,
   toolsDeclaredSinceCompaction,
   withoutRequestHead,
+  withoutToolsKeptThroughCompaction,
 } from "./tool-loadout.js";
 import { residentToolNames, TOOL_SEARCH_TOOL_NAME, toolPurpose } from "./tool-residency.js";
 import {
@@ -1257,7 +1259,9 @@ function prehydrateSession(
   const sessionManager = SessionManager.inMemory(cwd, { id: piSessionId(request) });
   sessionManager.appendMessage(head);
   if (projection.nativeHistory) {
-    for (const message of nativeHistoryMessages(projection.nativeHistory.messages))
+    for (const message of withoutToolsKeptThroughCompaction(
+      nativeHistoryMessages(projection.nativeHistory.messages),
+    ))
       sessionManager.appendMessage(message);
   }
   if (projection.interruptedRunId)
@@ -2470,14 +2474,15 @@ export class PiAgentRuntimeAdapter implements AgentRuntimePort {
           opening: [...headNames],
           deferred: deferredTools,
           appended,
-          reloads: appended ? 0 : messages.slice(1).filter(isToolChange).length,
+          reloads: appended ? 0 : toolLoadsIn(messages),
         };
       };
       let piToolSearch: ToolDefinition | undefined;
       let offeredNames: ReadonlySet<string> = new Set();
       const calledBeforeLoading = (name: string) =>
         deferredNames.has(name) && !offeredNames.has(name);
-      const persistedHistory = (messages: AgentSession["messages"]) => withoutRequestHead(messages);
+      const persistedHistory = (messages: AgentSession["messages"]) =>
+        withoutRequestHead(messages, head);
       if (handleDescriptors.length > 0)
         this.#dependencies.onHandleTools?.(request, {
           generation: bundle?.generation ?? null,
