@@ -1,11 +1,10 @@
-import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ITS_PICTURE, PHONE, pause, TEST_OWNER } from "./browser-at.mjs";
 import { judge } from "./judge.mjs";
 import { oneColour } from "./picture.mjs";
-import { paidByPlan, planRelay } from "./plan-relay.mjs";
+import { planOf } from "./plan-relay.mjs";
 import { sentencesOf } from "./questions.mjs";
 import { startSecondHimawari } from "./second-himawari.mjs";
 
@@ -15,7 +14,7 @@ const LOOK_EVERY_MS = 500;
 const ENDED = new Set(["completed", "failed", "cancelled"]);
 const NO_PAGE = new Set(["failed", "unanswered", "refused"]);
 
-const { live, key, use, limits, prefix, socketPath, modelsDirectory } = JSON.parse(
+const { live, relay, use, limits, prefix, socketPath, modelsDirectory } = JSON.parse(
   readFileSync(0, "utf8"),
 );
 const settings = JSON.parse(readFileSync(new URL("./settings.json", import.meta.url), "utf8"));
@@ -26,24 +25,25 @@ const leave = (code, name, why) => {
   process.exit(code);
 };
 
-if (settings.planProviders.length === 0)
+if (Object.keys(settings.plans).length === 0)
   leave(NOT_TODAY, "OPS_ASK_NOT_TODAY", "没跑，用模型的这一段关着");
 const model = use.uses.find(({ answeredBy }) => answeredBy)?.answeredBy ?? null;
-if (!paidByPlan(model, settings.planProviders))
+if (!planOf(model, settings.plans))
   leave(NOT_TODAY, "OPS_ASK_NOT_TODAY", "his own conversation is not answered by a paid plan");
 const sentences = sentencesOf(use.uses, settings.sentencesPerDay);
 if (sentences.length === 0)
   leave(NO_QUESTIONS, "OPS_ASK_NO_QUESTIONS", "he asked for no page that can be opened again");
 
-const relayToken = randomBytes(32).toString("hex");
-const primary = live.modelDescriptors.find(({ role }) => role === "primary");
-const relay = await planRelay({
-  upstream: primary.baseUrl,
-  key,
-  planProviders: settings.planProviders,
-  maximumRequests: settings.modelRequestsPerDay,
-  accepts: (header) => String(header ?? "").replace(/^Bearer /u, "") === relayToken,
-});
+const fromRelay = async (path) => {
+  const response = await fetch(`${relay.url}${path}`, {
+    headers: { authorization: `Bearer ${relay.token}` },
+  });
+  if (!response.ok) throw new Error(`the relay answered ${response.status} to ${path}`);
+  return response.json();
+};
+const { data: catalog } = await fromRelay("/models");
+const readsPictures =
+  catalog.find(({ id }) => id === model)?.modalities?.input?.includes("image") ?? false;
 
 async function ask(phone, threadId, { said, endedAt }) {
   const watch = phone.watch(threadId, {
@@ -83,13 +83,13 @@ async function ask(phone, threadId, { said, endedAt }) {
     if (run.status !== "completed") return { ...facts, ok: false, why: "it did not finish" };
     const verdict = await judge({
       relayUrl: relay.url,
-      relayToken,
+      relayToken: relay.token,
       model,
       said,
       answer: facts.answer,
       url: view.url,
       state: view.state,
-      picture: view.frame,
+      picture: readsPictures ? view.frame : null,
     });
     if (!verdict.standsAlone)
       return { ...facts, verdict, ok: true, skipped: "it leans on earlier talk" };
@@ -115,7 +115,7 @@ try {
     ownerId: TEST_OWNER,
     model,
     relayUrl: relay.url,
-    relayToken,
+    relayToken: relay.token,
     socketPath,
     modelsDirectory,
     readyWithinMs: settings.readyWithinMs,
@@ -128,7 +128,7 @@ try {
       ok: false,
       why: String(error?.message ?? error).slice(0, 400),
     }));
-    if (relay.used.stopped) break;
+    if ((await fromRelay("/used")).stopped) break;
     asked.push(result);
     const { ok, skipped, status, ms, firstFrameMs, phase, touch, seen, verdict } = result;
     say(`OPS_ASK said-${at + 1} ${skipped ? "SKIP" : ok ? "PASS" : "FAIL"}`, {
@@ -147,10 +147,9 @@ try {
   asked.push({ ok: false, why: String(error?.message ?? error).slice(0, 1000) });
 } finally {
   await himawari?.stop();
-  await relay.close();
   rmSync(directory, { recursive: true, force: true });
 }
-const { requests, stopped, refused } = relay.used;
+const { requests, stopped, refused } = await fromRelay("/used");
 const failed = asked.filter(({ ok }) => !ok).length;
 say("OPS_ASK_RESULT", {
   asked: asked.length,

@@ -12,7 +12,10 @@
   "popularList": "https://tranco-list.eu/api/lists/date/latest",
   "familyFilter": "https://family.cloudflare-dns.com/dns-query",
   "answerWithinMs": 15000,
-  "planProviders": ["opencode-go", "jev"],
+  "plans": {
+    "opencode-go": "https://opencode.ai/inference/go/v1",
+    "jev": "https://opencode.ai/inference/go/systemone/v1"
+  },
   "sentencesPerDay": 2,
   "modelRequestsPerDay": 40,
   "readyWithinMs": 90000
