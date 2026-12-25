@@ -2041,7 +2041,8 @@ const db = new DatabaseSync(file);
 db.exec("CREATE TABLE app_reports (owner_id TEXT, entry_id TEXT, kind TEXT, occurred_at TEXT, duration_ms INTEGER, platform TEXT, app_build TEXT, call_stack TEXT)");
 db.exec("CREATE TABLE app_scroll_hitches (owner_id TEXT, source TEXT, screen TEXT, period_start TEXT, period_end TEXT, scroll_ms INTEGER, hitch_ms INTEGER, hitch_ratio_ms_per_s REAL, platform TEXT, app_build TEXT)");
 for (const row of reports) db.prepare("INSERT INTO app_reports VALUES ('owner:a', 'dinner', ?, ?, ?, 'ios', ?, ?)").run(...row);
-for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, ?, 'ios', ?)").run(row[0], ...row);`,
+for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, ?, 'ios', ?)").run(row[0], ...row);
+for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'metrickit', NULL, ?, ?, NULL, NULL, ?, 'ios', ?)").run(...row);`,
         database,
         JSON.stringify([
           ["hang", ago(3), 600, "510", null],
@@ -2054,6 +2055,7 @@ for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('o
           [ago(1), 6000, 30, 5, "510"],
           [ago(40), 6000, 30, 5, "400"],
         ]),
+        JSON.stringify([[ago(2.5), ago(1.5), 2.3, "511"]]),
       ],
       { encoding: "utf8" },
     );
@@ -2089,10 +2091,29 @@ for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('o
       },
       expect.objectContaining({ build: "510", scroll_ms: 6000, hitch_ms: 30, ratio: 5 }),
     ]);
+    const printed = (name) =>
+      child.stdout
+        .split("\n")
+        .filter((line) => line.startsWith(`${name} `))
+        .map((line) => JSON.parse(line.slice(name.length + 1)));
+    expect(printed("OPS_APP_SCROLL_EACH")).toEqual([
+      expect.objectContaining({ build: "510", screen: "chat", scroll_ms: 4000, hitch_ms: 100 }),
+      expect.objectContaining({ build: "510", screen: "chat", scroll_ms: 6000, hitch_ms: 30 }),
+    ]);
+    expect(printed("OPS_APP_SCROLL_SAME_DAY")).toEqual([
+      expect.objectContaining({
+        platform: "ios",
+        apple: 2.3,
+        apple_build: "511",
+        own: 25,
+        own_scroll_ms: 4000,
+        own_builds: ["510"],
+      }),
+    ]);
     expect(child.stdout).toMatch(
       /OPS_APP_STUCK \{"at":"[^"]+","kind":"hang","build":"510","ms":2400,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\]\}/u,
     );
-    expect(child.stdout).toContain("OPS_APP_HEALTH reports=3 scrolls=2 symbol_tables=1/2");
+    expect(child.stdout).toContain("OPS_APP_HEALTH reports=3 scrolls=3 symbol_tables=1/2");
     expect(child.stdout).not.toContain('"build":"400"');
     for (const leaked of ["dinner", "owner:a"]) expect(child.stdout).not.toContain(leaked);
   });
