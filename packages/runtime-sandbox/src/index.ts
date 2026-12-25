@@ -1,4 +1,4 @@
-export * from "./user-computer/docker-command.ts";
+export * from "./execution-backend/docker-command.ts";
 export { UserComputerClient } from "./user-computer/client.ts";
 export {
   parseUserComputerConfig,

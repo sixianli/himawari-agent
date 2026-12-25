@@ -1,4 +1,4 @@
-import { type DockerCommand, dockerCli } from "./docker-command.ts";
+import { type DockerCommand, dockerCli } from "../execution-backend/docker-command.ts";
 
 export const FIREWALL_COMMENT = "himawari-computers-egress";
 

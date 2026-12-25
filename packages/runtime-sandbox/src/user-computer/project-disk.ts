@@ -12,9 +12,9 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import type { DockerCommandResult } from "../execution-backend/docker-command.ts";
 import type { ComputerDisk } from "./disk.ts";
 import { isMountpoint } from "./disk-room.ts";
-import type { DockerCommandResult } from "./docker-command.ts";
 
 const run = promisify(execFile);
 

@@ -15,6 +15,7 @@ import { availableParallelism } from "node:os";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { REJECTED_PATH_COMPONENT_PREFIX } from "@himawari-agent/execution-contracts";
+import { type DockerCommand, dockerCli } from "../execution-backend/docker-command.ts";
 import type { ProjectComputersConfig, UserComputerConfig } from "./config.ts";
 import {
   type ComputerDisk,
@@ -22,7 +23,6 @@ import {
   prepareComputerDisk,
   removeComputerDisk,
 } from "./disk.ts";
-import { type DockerCommand, dockerCli } from "./docker-command.ts";
 import {
   allocatedBytes,
   decideDiskRoom,

@@ -2596,6 +2596,7 @@ describe.each(["worker", "direct"] as const)("thread-run-lifecycle through %s", 
             outputTokens: 10,
             cacheReadTokens: 0,
             cacheWriteTokens: 0,
+            answeredPricing: null,
           });
           return "自动生成的对话标题";
         },
