@@ -56,13 +56,13 @@ struct BrowserSightWords: Equatable {
             site = named
             outcome = L.text("browser.sight.refusedOnly")
             title = L.format("browser.sight.refused", named)
-            details = []
-            offersAnotherTry = false
+            details = sight.hasPicture ? [] : [OwnDevice.text("browser.phone.tryOwnNetwork")]
+            offersAnotherTry = !sight.hasPicture
         case .needsYou:
             short = L.format("browser.sight.needsYouShort", named)
             site = named
             outcome = L.text("browser.sight.needsYouOnly")
-            title = L.format("browser.sight.needsYou", named)
+            title = [L.format("browser.sight.needsYou", named), OwnDevice.text("browser.phone.orSwitch")].joined(separator: L.text("browser.phone.between"))
             details = []
             offersAnotherTry = false
         }
