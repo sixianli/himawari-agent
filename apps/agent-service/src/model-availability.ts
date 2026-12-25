@@ -5,6 +5,7 @@ import {
   type ModelRefusalReason,
   type ModelUnavailability,
 } from "@himawari-agent/application";
+import { refusedWithoutReason } from "@himawari-agent/runtime-pi";
 
 export interface ModelAvailabilityCatalogEntry {
   readonly ref: string;
@@ -19,6 +20,7 @@ export interface ModelAnswer {
     readonly reason: ModelRefusalReason | null;
     readonly words: string;
   } | null;
+  readonly smallestRequest?: true;
 }
 
 export type ModelProbe = (modelRef: string) => Promise<void>;
@@ -54,6 +56,8 @@ export class ModelAvailability {
   readonly #known = new Map<string, ModelUnavailability>();
   readonly #providerRounds = new Map<string, Promise<void>>();
   readonly #probing = new Map<string, Promise<void>>();
+  readonly #confirming = new Map<string, Promise<void>>();
+  readonly #seen = new Set<string>();
   #chain: Promise<void> = Promise.resolve();
   #loaded: Promise<void> | undefined;
   #recheck: Promise<void> | undefined;
@@ -86,6 +90,7 @@ export class ModelAvailability {
 
   async settled(modelRef: string): Promise<ModelUnavailability | undefined> {
     await this.#chain;
+    await this.#confirming.get(modelRef);
     return this.#known.get(modelRef);
   }
 
@@ -94,6 +99,7 @@ export class ModelAvailability {
       this.#chain,
       ...this.#providerRounds.values(),
       ...this.#probing.values(),
+      ...this.#confirming.values(),
       this.#recheck,
     ]).then(() => undefined);
   }
@@ -106,6 +112,16 @@ export class ModelAvailability {
         this.#recheck = undefined;
       });
     return this.#recheck;
+  }
+
+  checkUnseen(): Promise<void> {
+    const listed = this.#options
+      .catalog()
+      .flatMap(({ ref, provider }) => (provider === null ? [] : [ref]));
+    const unseen = listed.filter((ref) => !this.#seen.has(ref));
+    this.#seen.clear();
+    for (const ref of listed) this.#seen.add(ref);
+    return this.#probeAll(unseen);
   }
 
   #serialize(work: () => Promise<void>): Promise<void> {
@@ -123,8 +139,11 @@ export class ModelAvailability {
       this.#options.onChanged();
       return;
     }
-    const reason = answer.refusal?.reason ?? null;
-    if (answer.refusal === null || reason === null) return;
+    if (answer.refusal === null) return;
+    const unexplained = refusedWithoutReason(answer.status, answer.refusal);
+    if (unexplained && answer.smallestRequest !== true) return this.#confirm(answer);
+    const reason = unexplained ? "refused" : answer.refusal.reason;
+    if (reason === null) return;
     const wasKnown = this.#known.has(answer.modelRef);
     const provider = this.#providerOf(answer);
     const recorded = await store.record({
@@ -140,6 +159,23 @@ export class ModelAvailability {
     this.#options.onChanged();
     if (mayCheckProvider && !wasKnown && ACCOUNT_REASONS.has(reason))
       this.#checkProvider(provider, answer.modelRef);
+  }
+
+  #confirm({ modelRef, provider }: ModelAnswer): void {
+    if (
+      this.#known.has(modelRef) ||
+      this.#confirming.has(modelRef) ||
+      !this.#options.catalog().some(({ ref }) => ref === modelRef)
+    )
+      return;
+    const confirmation = this.#probeOne(modelRef)
+      .then(() => {
+        const refused = this.#known.get(modelRef);
+        if (refused !== undefined && ACCOUNT_REASONS.has(refused.reason))
+          this.#checkProvider(provider?.trim() || refused.provider, modelRef);
+      })
+      .finally(() => this.#confirming.delete(modelRef));
+    this.#confirming.set(modelRef, confirmation);
   }
 
   #providerOf(answer: ModelAnswer): string {

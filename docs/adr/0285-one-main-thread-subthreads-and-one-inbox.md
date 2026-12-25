@@ -8,7 +8,7 @@ amends: "docs/adr/0230-perception-records-and-memories-inferred-from-perception.
 date: "2026-11-24"
 covers: ""
 verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
-implementation: in_progress
+implementation: implemented
 ---
 
 # ADR 0285：一个主对话加她自己开的子线程，所有新事情走同一个收件箱
@@ -30,7 +30,7 @@ implementation: in_progress
 
 Andy 要 Himawari 像 Anthropic 文章《Building always-on agents》（<https://claude.com/resources/articles/building-always-on-agents>）说的那样一直在线：所有来源先写进一个收件箱（inbox，存新发生的事的表），由一个工人取出处理。现状是：收件箱表 `think_inbox` 已建，但除了测试没有来源往里写；Andy 的每条消息各自建一次运行；邮件、手机感知、推送延后、首页排序、语音“是不是在叫她”各有一个只看一小块信息的小判断或固定公式；Andy 同意过的“去办一件事”会新开一个对话，散在对话列表里。
 
-Andy 2026-11-24（JST）在设计线程里定了方向，原话包括：“我其实想做的是一个能帮我处理所有事情、既主动又聪明的 AI agent”（11-12）；“把‘判断模型值不值得想’这部分逻辑全部删掉。我要的是让主模型能看得到所有必要的上下文”；“打开就是一个主对话，没有新建线程这个入口”；“需要灵活判断的，都要交给模型；机械式、流水线式的……就留给程序”；“不要过分分散用户的注意力，用户的注意力一定要用在刀刃上”。这些决定改动 Agent 循环、权限、推送和数据结构，改回去代价大，所以记成 ADR。详细设计在[规格](../execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md)。
+Andy 2026-11-24（JST）在设计线程里定了方向，原话包括：“我其实想做的是一个能帮我处理所有事情、既主动又聪明的 AI agent”（11-12）；“把‘判断模型值不值得想’这部分逻辑全部删掉。我要的是让主模型能看得到所有必要的上下文”；“打开就是一个主对话，没有新建线程这个入口”；“需要灵活判断的，都要交给模型；机械式、流水线式的……就留给程序”；“不要过分分散用户的注意力，用户的注意力一定要用在刀刃上”。这些决定改动 Agent 循环、权限、推送和数据结构，改回去代价大，所以记成 ADR。详细设计在[规格](https://github.com/sixianli/himawari-agent/blob/b6fa2255f19243ffdc9ba2c762a9131756a57654/docs/execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md)。
 
 <a id="decision"></a>
 
@@ -38,7 +38,7 @@ Andy 2026-11-24（JST）在设计线程里定了方向，原话包括：“我�
 
 1. **一个主对话。** App 和网页只有一个主对话，没有新建对话的入口。Andy 的消息、她主动说的话都在这里。上线时删掉以前的全部对话（Andy 22:03 定，22:04 在看过“记忆出处会变空、记忆片段跟着删”的后果后仍选删）。
 2. **她自己开子线程。** 主对话里的她判断一件事要不要放到后台的子线程（干净上下文的对话）去办、开几个；几件重活的子线程同时跑。任务说明照 Anthropic 多代理研究系统的几项写全。子线程用照搬 Claude Code 的四个待办工具（建、改、列、看）管计划；Andy 中途的新要求由主对话转给对应子线程。子线程的层数、预算和停止改按任务树来定，见 [ADR 0320](0320-subthreads-form-a-task-tree-that-stops-together.md)；全部花费受产品的花费上限管，到了停下等 Andy（合愿景原则 8）。
-3. **一个收件箱、一个工人。** Andy 的消息、同意卡片的回答、邮件、提醒、子线程消息、感知、新记忆都写进收件箱，按对话分组交给一次运行；一次运行只处理一类来源（Andy 的，或外来的），因为权限按运行来源判断。表 `think_inbox` 改名 `inbox_events`，删掉每天计数的列和 `think_inbox_declined` 表。Andy 的消息从 2026-12-17 起也走收件箱（[规格第 2 步](../execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md#steps)），“试着撤回”同日起交给主对话一次运行；Andy 的各类事件一批只取同一类，不和同意卡片的回答混在一批。
+3. **一个收件箱、一个工人。** Andy 的消息、同意卡片的回答、邮件、提醒、子线程消息、感知、新记忆都写进收件箱，按对话分组交给一次运行；一次运行只处理一类来源（Andy 的，或外来的），因为权限按运行来源判断。表 `think_inbox` 改名 `inbox_events`，删掉每天计数的列和 `think_inbox_declined` 表。Andy 的消息从 2026-12-17 起也走收件箱（[规格第 2 步](https://github.com/sixianli/himawari-agent/blob/b6fa2255f19243ffdc9ba2c762a9131756a57654/docs/execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md#steps)），“试着撤回”同日起交给主对话一次运行；Andy 的各类事件一批只取同一类，不和同意卡片的回答混在一批。
 4. **判断交给她，固定规则交给程序。** 删掉 7 处替她做决定的小判断和公式：感知五个分来源检查和条数上限、首页要紧度打分（ADR 0255）、推送延后判断（ADR 0273）、自动降频（ADR 0184）、邮件推送公式、“值不值得想”（ADR 0274）、语音“是不是在叫她”（ADR 0264；认声音那道保留）。程序只做去重、排先后、按 Andy 定的规矩延后推送、核对格式和出处、执行 Andy 点过的具体动作。
 5. **Andy 的聊天记录保持干净。** 主对话和子线程之间的往来、收件箱事件都存为内部消息：模型看得到，聊天记录不显示。进度放在点开才看的“后台在办”。她只在真有新东西或要 Andy 拿主意时开口（照 Meta Muse 的“only when something is meaningfully new or needs your input”），开口时可以在消息下给可点的下一步选项；带具体动作的选项按钮文字由程序按真实参数生成，点了算这一次的同意。子线程交回结果时例外（2026-12-10，事故 I-261210-simu）：子线程办的是 Andy 交代的事，主对话那一轮是这件事的后续，送进去的事件仍存为内部消息，但这一轮的回答和做好的文件直接显示给 Andy，并像回他的话一样推送；新邮件、提醒、感知、新记忆这类外来事件照旧只在 `user_notify` 时开口。
 6. **她说的话是聊天消息；她主动说的推不推她定，回 Andy 的话推出去。** 新加“她的话”推送，内容是她写的原话；Andy 的消息叫起的运行跑完不再推“已完成”，改推她回的那句话，Andy 正在 App 里看主对话时由 App 不弹出（Andy 22:35 定）；子线程跑完不再自动推；同一条推送用来源编号当推送表主键，防重放；安静时段规则（ADR 0244）加管“她的话”。提醒到点一定在主对话留一条消息，她那次运行失败时程序按原话准时推。
@@ -93,7 +93,7 @@ Andy 2026-11-24（JST）在设计线程里定了方向，原话包括：“我�
 | 4 | 已做 | 首页打分、自动降频、推送延后、“值不值得想”、语音判断和感知分来源检查：不再出现「HomeUrgencyStorePort、ProactiveBackoffClass、ProductionDeliveryTimingControl、ThinkWorthDecision、VoiceAddresseeConfiguration、buildPerceptionSourceCheckPrompt、parsePerceptionSourceCheck」；邮件推送公式：`test/integration/proactive-production.test.ts`「[PG-12] connects Gmail through Google, checks the inbox and hands the new mail to her without pushing anything itself」；感知整段进收件箱：`test/integration/perception-extraction.test.ts`「puts the episode in the inbox once, with its id, time and kinds but none of what was heard」 | |
 | 5 | 已做 | `test/integration/main-thread.test.ts`「keeps internal messages out of the owner's view but in the model's context」；`test/integration/message-options.test.ts`「[OPTIONS-3] labels an action from its real arguments, runs it once for two taps, and lets exactly those arguments through」；`test/integration/production-web-push.test.ts`「[I-261210-simu] pushes the main conversation's answer after a subthread hands its result back, as her own words, and nothing when that run failed」 | |
 | 6 | 已做 | `test/integration/production-web-push.test.ts`「[SAID-1] pushes her reply to the owner's message as her own words, once, and never the canned done line」；`test/integration/production-web-push.test.ts`「[SAID-2] holds her words through the owner's quiet hours by default and sends them once when the hours end」；`test/integration/inbox-main-thread.test.ts`「REVERSE: writes the reminder's own words into the main conversation and pushes them when her run fails」；`test/integration/push-channels.test.ts`「[ADR-0285] rings her words on the iPhone at the urgency she chose, and leaves words without one at the plain level」 | |
-| 7 | 没做 | 读过外来内容才问的部分已做（`test/integration/tool-action-registry.test.ts`「[ADR-0285] an external-event run that read outside content asks the owner too, instead of being refused」）；2026-12-21 加的“花钱、发给别人、删外部数据一律先问或等几秒可撤回”没做，交给线程“花钱发信删数据一律先问”（ADR 0364 决定 1） | 2027-01-04 |
+| 7 | 已做 | `packages/application/test/policy-fact-registry.unit.test.ts`「[ADR-0285] never lets a step that may spend, send or change something outside go ahead on its own, whether or not outside content was read and even when the owner asked for it」；`test/integration/tool-action-registry.test.ts`「[ADR-0285] an external-event run that read outside content asks the owner too, instead of being refused」；`test/integration/device-action-approval.test.ts`「[ADR-0322] an irreversible device action approved by the owner waits out the hold window, and taking it back inside the window stops it」 | |
 | 8 | 已做 | `packages/runtime-pi/test/runtime-event-contract.unit.test.ts`「[COMPACT-4] gives the Pi session a compaction trigger of 300K for a 1M window, using the bound model's provider/id key」；`packages/runtime-pi/test/cache-keepalive.compat.test.ts`「summarizes from the cached conversation, and the next turn reads exactly what was cached afterwards」；`packages/runtime-pi/test/tool-result-clearing.unit.test.ts`「REVERSE: clears the older results at the start of a turn once the one-hour cache has expired」 | |
 
 <a id="consequences"></a>
@@ -103,12 +103,12 @@ Andy 2026-11-24（JST）在设计线程里定了方向，原话包括：“我�
 - 好处：Andy 只看一个地方；判断都由看得到全部上下文的主模型做；几件事并行，回复不被后台挤住；每次开口或不开口都有记录。
 - 代价：主对话上下文更长，靠子线程分走重活、外来事件只放简要、压缩和清理控制；子线程同时跑得越多，运行位越不够，要在生产机实测后调大；删旧对话后，上线前的记忆没有出处，记忆线程“翻原话”查不到上线前的内容。
 - 被取代：ADR 0184、0255、0264、0273、0274、0277、0278。ADR 0230 的感知分来源检查和条数上限、ADR 0244 的推送种类清单、ADR 0257 决定 3 里“后台发起的一轮读过外来内容后不做”那一行（改成问）按本决定修改，其余不变。
-- 后续：分五步上线，每步一个 PR，顺序和验收见[规格的分步上线](../execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md#steps)；编码由单独的线程做；App 界面交苹果端设计线程。
+- 后续：分五步上线，每步一个 PR，顺序和验收见[规格的分步上线](https://github.com/sixianli/himawari-agent/blob/b6fa2255f19243ffdc9ba2c762a9131756a57654/docs/execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md#steps)；编码由单独的线程做；App 界面交苹果端设计线程。
 
 <a id="links"></a>
 
 ## 出处
 
-- [SOURCE: docs/execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md]
+- [SOURCE: https://github.com/sixianli/himawari-agent/blob/b6fa2255f19243ffdc9ba2c762a9131756a57654/docs/execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md]
 - [SOURCE: docs/product-vision.md]
-- 一手资料：Anthropic always-on agents、多代理研究系统、上下文编辑和压缩文档，Claude Code 待办工具和 agent teams 文档，Meta Muse 两篇公开文章，OpenAI 定时任务帮助页；网址和原话见规格的[业界怎么做](../execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md#industry)和各节。
+- 一手资料：Anthropic always-on agents、多代理研究系统、上下文编辑和压缩文档，Claude Code 待办工具和 agent teams 文档，Meta Muse 两篇公开文章，OpenAI 定时任务帮助页；网址和原话见规格的[业界怎么做](https://github.com/sixianli/himawari-agent/blob/b6fa2255f19243ffdc9ba2c762a9131756a57654/docs/execution/specs/2026-11-24-main-thread-subthreads-inbox-design.md#industry)和各节。

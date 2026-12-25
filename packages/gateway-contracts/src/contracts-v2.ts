@@ -158,6 +158,8 @@ export const GATEWAY_V2_MESSAGE_TYPES = [
   "skills.diff.snapshot",
   "skills.export.read",
   "skills.export.snapshot",
+  "skills.trial.read",
+  "skills.trial.snapshot",
   "skills.change",
   "server.status.read",
   "server.status.snapshot",
@@ -1611,6 +1613,20 @@ const filesDiffSnapshotSchema = object({
 export const SKILL_ORIGINS = ["owner", "bundled"] as const;
 export const SKILL_ARCHIVE_FORMATS = ["skill", "plugin"] as const;
 export const SKILL_CHANGE_ACTIONS = ["enable", "disable", "restore", "delete"] as const;
+export const SKILL_TRIAL_STATES = [
+  "running",
+  "better",
+  "not_better",
+  "not_needed",
+  "not_read",
+  "undecided",
+] as const;
+export const SKILL_TRIAL_OUTCOMES = ["passed", "failed", "unverified"] as const;
+const skillFileSchema = object({
+  path: codePointString(512),
+  text: nullable(fileDiffTextSchema),
+  sizeBytes: integer(0),
+});
 const skillItemFields = {
   name: machineString,
   title: codePointString(200),
@@ -1642,13 +1658,7 @@ const skillsDetailSnapshotSchema = object({
     ),
     reads: integer(0),
     lastReadAt: nullable(timestamp),
-    files: array(
-      object({
-        path: codePointString(512),
-        text: nullable(fileDiffTextSchema),
-        sizeBytes: integer(0),
-      }),
-    ),
+    files: array(skillFileSchema),
     versions: array(
       object({
         version: integer(1),
@@ -1657,8 +1667,61 @@ const skillsDetailSnapshotSchema = object({
         current: booleanValue,
       }),
     ),
+    trial: nullable(
+      object({
+        state: enumeration(SKILL_TRIAL_STATES),
+        checks: array(
+          object({
+            text: codePointString(200, { allowLineBreaks: true }),
+            candidate: nullable(integer(0)),
+            baseline: integer(0),
+            tasks: integer(1),
+          }),
+        ),
+      }),
+    ),
     generatedAt: timestamp,
   }),
+});
+const skillTrialMadeSchema = object({
+  conclusion: nullable(codePointString(20_000, { allowLineBreaks: true })),
+  files: array(
+    object({
+      path: codePointString(4096),
+      text: nullable(fileDiffTextSchema),
+      sizeBytes: integer(0),
+    }),
+  ),
+  checks: array(
+    object({
+      text: codePointString(200, { allowLineBreaks: true }),
+      outcome: enumeration(SKILL_TRIAL_OUTCOMES),
+      reason: codePointString(2000, { allowLineBreaks: true }),
+    }),
+  ),
+});
+const skillsTrialQuerySchema = object({
+  ...envelope("query", "skills.trial.read"),
+  payload: object({ name: machineString }),
+});
+const skillsTrialSnapshotSchema = object({
+  ...envelope("snapshot", "skills.trial.snapshot"),
+  payload: object({
+    name: machineString,
+    tasks: array(
+      object({
+        objective: codePointString(4000, { allowLineBreaks: true }),
+        candidate: nullable(skillTrialMadeSchema),
+        baseline: nullable(skillTrialMadeSchema),
+      }),
+    ),
+    generatedAt: timestamp,
+  }),
+});
+const skillFileChangeSchema = object({
+  path: codePointString(512),
+  text: nullable(fileDiffTextSchema),
+  ...fileDiffLineFields,
 });
 const skillsDiffQuerySchema = object({
   ...envelope("query", "skills.diff.read"),
@@ -1669,13 +1732,7 @@ const skillsDiffSnapshotSchema = object({
   payload: object({
     name: machineString,
     version: integer(1),
-    files: array(
-      object({
-        path: codePointString(512),
-        text: nullable(fileDiffTextSchema),
-        ...fileDiffLineFields,
-      }),
-    ),
+    files: array(skillFileChangeSchema),
     generatedAt: timestamp,
   }),
 });
@@ -3520,6 +3577,8 @@ const schemasByType = {
   "skills.diff.snapshot": skillsDiffSnapshotSchema,
   "skills.export.read": skillsExportQuerySchema,
   "skills.export.snapshot": skillsExportSnapshotSchema,
+  "skills.trial.read": skillsTrialQuerySchema,
+  "skills.trial.snapshot": skillsTrialSnapshotSchema,
   "skills.change": skillsChangeCommandSchema,
   "server.status.read": serverStatusQuerySchema,
   "server.status.snapshot": serverStatusSnapshotSchema,

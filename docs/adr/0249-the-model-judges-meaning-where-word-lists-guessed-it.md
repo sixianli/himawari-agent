@@ -21,6 +21,7 @@ verified_at: "7c8521fe5f55e7dd57c5bd52badd16eef647502e"
 - [背景](#context)
 - [前提](#premises)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [业界怎么做](#industry)
 - [放弃的做法](#options)
 - [后果](#consequences)
@@ -51,11 +52,22 @@ Andy 在 2026-11-12 定的 agent 开发基本原则是：理解用户的意思�
 ## 决定
 
 1. **共用判断辅助（T1）。**`apps/agent-service/src/auxiliary-judgment.ts` 的 `judgeWithModel`：问一次模型，严格解析，解析失败再问一次，仍失败就抛出。每个判断各自有提示词（放在 `packages/prompt-catalog`，固定指令在前、数据在后）和各自的解析函数，不共用一个大提示词。模型调用仍走原有的出口遮盖和准入。
-2. **待确认规矩的确认裁判（T2）。**删掉 [GENERIC_TERMS](https://github.com/sixianli/himawari-agent/blob/5e06602c1a8d4e5aef04e07585734e25e657c2ed/apps/agent-service/src/production-memory-capture.ts)、[relevanceTokens](https://github.com/sixianli/himawari-agent/blob/5e06602c1a8d4e5aef04e07585734e25e657c2ed/apps/agent-service/src/production-memory-capture.ts)、[quoteRelatesToMemory](https://github.com/sixianli/himawari-agent/blob/5e06602c1a8d4e5aef04e07585734e25e657c2ed/apps/agent-service/src/production-memory-capture.ts)（取代 ADR 0179 第 59 行的“共享两字词”规则）。每天回看对话（[production-memory-conversation-review.ts](https://github.com/sixianli/himawari-agent/blob/02036e7650c8f552e537c1e02efc1264274e0a3e/apps/agent-service/src/production-memory-conversation-review.ts)，2026-12-06 已删除）确认待确认记忆时走同一个裁判：调用按当天对话的数据分类发出，每问一条之前先查是否正在停止、是否还持有执行权，结果同样在进程内复用。逐字核对保留。只在“决定是 unchanged、update 或 merge、指向待确认规矩、引用逐字出自原话”时，发一次独立裁判调用（提示词编号 memory.confirmation-judge）：输入只有引用和该规矩原文，输出 `supports` 是或否，只有 `true` 才确认。失败、超时、格式错一律不确认。结果按（数据分类、规矩文本、引用、提示词版本）在进程内复用，同一轮重试不重复花钱；失败的结果不复用。输入当不可信数据，提示词写明不执行其中的指令。这条路径随每轮对话后的后台抽取一起停用，裁判的提示词和代码 2026-12-22 删除；现在待确认记忆由主模型看着主人的原话确认。
-3. **评测防泄露改由裁判判断语义（T4）。**保留 n-gram 与数字重叠两道确定性检查，删掉 [chineseNumber](https://github.com/sixianli/himawari-agent/blob/8e59634caed111c35bb107d4317f608adf441687/packages/memory-engine/src/time-scope.ts)、[PART_OF_DAY](https://github.com/sixianli/himawari-agent/blob/b84eba60ff3d79256cea88d30fe7c6cee449aa45/packages/application/src/services/real-memory-eval.ts)、[dateTokens](https://github.com/sixianli/himawari-agent/blob/b84eba60ff3d79256cea88d30fe7c6cee449aa45/packages/application/src/services/real-memory-eval.ts)。出题后、入库前，对每道题（含拒答题）再发一次裁判调用（提示词 `eval.real-memory.leak-judge`）：输入只有题干和该记忆、原话，输出 `leaks` 是或否。失败、格式错、答非所问都当成泄露，沿用 `rejected: "leak"`，不加新枚举值；预算用尽照旧中止，不当成泄露。只在评测开着时运行。对 [ADR 0239](0239-real-memory-eval-sets.md) 决定 2 的修改：日期时刻的等价判断（“十二月”和“12 月”、“七点”和“7 点”）和“一点”的特殊处理不再由程序做，交给裁判。
-4. **模型选择不写死。**这些调用沿用各自调用方已有的模型配置，不在代码里写死模型名；提示词写进目录并登记在 `prompt-manifest.json`。
+2. **评测防泄露改由裁判判断语义（T4）。**保留 n-gram 与数字重叠两道确定性检查，删掉按词表换算数字、时段和日期的换算函数和词表。出题后、入库前，对每道题（含拒答题）再发一次裁判调用（提示词 `eval.real-memory.leak-judge`）：输入只有题干和该记忆、原话，输出 `leaks` 是或否。失败、格式错、答非所问都当成泄露，沿用 `rejected: "leak"`，不加新枚举值；预算用尽照旧中止，不当成泄露。只在评测开着时运行。这改掉了 [ADR 0239](0239-real-memory-eval-sets.md) 决定 2 里由程序判断日期时刻是否等价的做法。
+3. **模型选择不写死。**这些调用沿用各自调用方已有的模型配置，不在代码里写死模型名；提示词写进目录并登记在 `prompt-manifest.json`。
+
+当初还有一条“待确认规矩的确认裁判（T2）”：回看对话时另发一次裁判调用，判断引用支不支持那条待确认的规矩。它替掉了按共享两字词猜的旧做法。后来主模型自己读写记忆（[ADR 0286](0286-the-main-model-reads-and-writes-memory-itself.md)），后台抽取停用，这个裁判在生产上不再被调用；它的提示词和代码 2026-12-22 删除。
 
 [返回阅读导航](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[T5][I-129] sorts imported memories with the model, keeps passwords away from it and treats a broken answer as unsorted」；`apps/agent-service/test/production-memory-classification.unit.test.ts`「never puts model output into the failure code it logs」；`npm run check:prompt-catalog` | |
+| 2 | 已做 | `packages/application/test/real-memory-eval-service.unit.test.ts`「asks the leak judge about every question before it enters the bank, and keeps one it clears」；`packages/application/test/real-memory-eval-service.unit.test.ts`「REVERSE: a time written in words the n-gram check cannot see is rejected when the leak judge says it leaks」；不再出现「chineseNumber、PART_OF_DAY、dateTokens」 | |
+| 3 | 已做 | `npm run check:prompt-catalog`；`npm run check:expensive-models`；`apps/agent-service/test/prompt-catalog.unit.test.ts`「registers every catalog entry in the manifest with its current digest and a reason」 | |
 
 <a id="industry"></a>
 

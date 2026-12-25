@@ -176,6 +176,7 @@
 "health.nothingToday" = "今日のデータは読み取れませんでした";
 "health.nothingRead" = "読み取りなし";
 "health.before" = "以前";
+"health.older" = "さらに前の日";
 "health.wokeAt" = "%@ に起床";
 "health.lineSleep" = "睡眠 %@";
 "health.hours" = "時間";

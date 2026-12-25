@@ -72,6 +72,7 @@ export function historyKeptSince(messages: readonly unknown[]): string | null {
   const last = lastSummaryIndex(messages);
   if (last < 0) return null;
   for (const message of messages.slice(last + 1)) {
+    if (record(message) && message["role"] === "system") continue;
     const at = instant(message);
     if (at) return at;
   }

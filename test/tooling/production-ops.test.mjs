@@ -479,11 +479,8 @@ db.exec("CREATE TABLE runs (id TEXT, thread_id TEXT, status TEXT, created_at TEX
 db.exec("CREATE TABLE trace_events (run_id TEXT, sequence INTEGER, event_type TEXT, payload_ref TEXT, occurred_at TEXT, thread_id TEXT DEFAULT 'thread:a')");
 db.exec("CREATE TABLE model_usage_observations (run_id TEXT, invocation_id TEXT, purpose TEXT, source TEXT, provider TEXT, model TEXT, input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, occurred_at TEXT)");
 db.exec("CREATE TABLE model_invocation_identities (run_id TEXT, sequence INTEGER, model_ref TEXT, authority_lease_id TEXT, reserved_at TEXT, source TEXT, started_at TEXT, settled_at TEXT)");
-db.exec("CREATE TABLE capability_invocation_receipts (run_id TEXT, capability_ref TEXT, operation TEXT, input_ref TEXT, requested_at TEXT, receipt_ref TEXT)");
 db.exec("CREATE TABLE tool_call_observations (run_id TEXT, occurred_at TEXT, tool_call_id TEXT, tool TEXT, duration_ms INTEGER)");
-db.exec("CREATE TABLE sandbox_execution_observations (job_id TEXT, sequence INTEGER, facts_json TEXT)");
 db.exec("CREATE TABLE run_first_text_observations (run_id TEXT, first_text_at TEXT)");
-db.exec("CREATE TABLE sandbox_execution_records (run_id TEXT, sequence INTEGER, plan_json TEXT, started_at TEXT, job_id TEXT, receipt_ref TEXT, facts_json TEXT)");
 db.exec("CREATE TABLE subthreads (status TEXT, created_at TEXT)");
 db.exec("CREATE TABLE thread_messages (thread_id TEXT)");
 db.exec("CREATE TABLE run_payload_artifacts (run_id TEXT, purpose TEXT, operation_key TEXT, payload_ref TEXT)");
@@ -502,10 +499,7 @@ for (const [sequence, type, time] of [[1, "runtime.model_started", 0], [2, "runt
 db.prepare("INSERT INTO model_usage_observations VALUES ('run:a', 'inv:1', 'chat', 'agent-stream', 'magpie', 'deepseek', 143295, 812, 0, ?)").run(times[1]);
 db.prepare("INSERT INTO model_invocation_identities VALUES ('run:a', 1, 'deepseek-primary', 'lease-secret-should-not-print', ?, 'agent-stream', ?, ?)").run(times[0], times[0], times[1]);
 db.prepare("INSERT INTO tool_call_observations VALUES ('run:a', ?, 'call_1', 'bash', 1000)").run(times[3]);
-db.prepare("INSERT INTO sandbox_execution_observations VALUES ('job:1', 1, ?)").run(JSON.stringify({ reservation: { reservedAt: times[2], note: "dinner" } }));
 db.prepare("INSERT INTO run_first_text_observations VALUES ('run:a', ?)").run(times[3]);
-db.prepare("INSERT INTO capability_invocation_receipts VALUES ('run:a', 'web.search', 'search', 'payload:dinner query', ?, 'receipt:1')").run(times[2]);
-db.prepare("INSERT INTO sandbox_execution_records VALUES ('run:a', 1, ?, ?, 'job:1', 'receipt:1', ?)").run(JSON.stringify({ identity: { toolCallId: "call_1" }, command: "cat dinner.txt" }), times[2], JSON.stringify({ result: { endedAt: times[3], text: "dinner" } }));
 db.prepare("INSERT INTO subthreads VALUES ('open', ?)").run(times[1]);
 db.exec("CREATE TABLE model_request_parts (run_id TEXT, invocation_id TEXT, parts TEXT)");
 db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(JSON.stringify([
@@ -538,12 +532,6 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
       '"input_tokens":143295,"output_tokens":812,"cache_read_tokens":0,"occurred_at_ms":1500',
     );
     expect(child.stdout).toContain(
-      'OPS_TIMELINE_CAPABILITIES [{"capability_ref":"web.search","operation":"search","requested_at_ms":2500}]',
-    );
-    expect(child.stdout).toContain(
-      'OPS_TIMELINE_SANDBOX [{"sequence":1,"tool_call_id":"call_1","started_at_ms":2500}]',
-    );
-    expect(child.stdout).toContain(
       'OPS_TIMELINE_SUBTHREADS [{"status":"open","created_at_ms":1500}]',
     );
     expect(child.stdout).toContain(
@@ -572,9 +560,6 @@ db.prepare("INSERT INTO model_request_parts VALUES ('run:a', 'inv:1', ?)").run(J
     );
     expect(child.stdout).toContain(
       "OPS_CONTEXT_PART name material memory-snapshot other mean=4000 median=4000",
-    );
-    expect(child.stdout).toContain(
-      'OPS_TIMELINE_SANDBOX_PHASE {"run":"run:a","tool":"bash","duration_ms":1000,"requested_ms":-500,"started_ms":-500,"facts":{"result.endedAt":1000,"o1.reservation.reservedAt":-500}}',
     );
     expect(child.stdout).toContain("OPS_DONE");
     for (const leaked of ["dinner", "lease-secret-should-not-print", "OPS_SEALED"])
@@ -1370,63 +1355,6 @@ db.prepare("INSERT INTO tool_call_observations VALUES ('run:b', 'c3', 'settings_
       expect(child.stdout).not.toContain(leaked);
   });
 
-  it("sandbox-operations counts sandbox records by operation and contract and the copy-save leftovers by kind, without paths", () => {
-    const directory = temporary();
-    const database = path.join(directory, "product.sqlite");
-    const seeded = spawnSync(
-      process.execPath,
-      [
-        "--no-warnings",
-        "-e",
-        `const { DatabaseSync } = require("node:sqlite");
-const db = new DatabaseSync(process.argv[1]);
-db.exec("CREATE TABLE sandbox_execution_records (job_id TEXT, plan_json TEXT, preparation_state TEXT, started_at TEXT)");
-db.exec("CREATE TABLE sandbox_workspace_occupancy (job_id TEXT, scope_ref TEXT, released_at TEXT)");
-db.exec("CREATE TABLE sandbox_jobs (job_id TEXT, plan_json TEXT, observation_json TEXT)");
-db.exec("CREATE TABLE product_state_records (key TEXT, value_json TEXT)");
-db.exec("CREATE TABLE command_results (command_type TEXT)");
-db.exec("CREATE TABLE governance_mutation_receipts (command_type TEXT)");
-db.exec("CREATE TABLE thread_command_receipts (command_type TEXT)");
-const plan = (operation, version) => JSON.stringify({ operation, path: "/Users/andy/secret-plans.txt", operationContract: { kind: "verified_effect", ref: "pi.fixed-file", version } });
-for (const [job, operation, version, at] of [["job:1", "save_copy", "5", "2026-12-01T00:00:00Z"], ["job:2", "save_copy", "5", "2026-12-02T00:00:00Z"], ["job:3", "write", "3", "2026-12-03T00:00:00Z"]])
-  db.prepare("INSERT INTO sandbox_execution_records VALUES (?, ?, 'bound', ?)").run(job, plan(operation, version), at);
-db.exec("INSERT INTO sandbox_workspace_occupancy VALUES ('job:2', 'scope:/Users/andy', NULL)");
-db.exec("INSERT INTO sandbox_jobs VALUES ('job:old', '{\\"operation\\":\\"bash\\"}', '{\\"state\\":\\"completed\\"}')");
-db.exec("INSERT INTO product_state_records VALUES ('host-workspace:file-operation:op1', '{\\"path\\":\\"/Users/andy/secret-plans.txt\\"}')");
-db.exec("INSERT INTO product_state_records VALUES ('workspace-copy-selection:thread:a', '{\\"workspaceRef\\":null}')");
-db.exec("INSERT INTO product_state_records VALUES ('thread:a', '{}')");
-db.exec("INSERT INTO command_results VALUES ('workspace.copy.create')");
-db.exec("INSERT INTO command_results VALUES ('thread.create')");`,
-        database,
-      ],
-      { encoding: "utf8" },
-    );
-    expect(seeded.status).toBe(0);
-    const { child } = run("sandbox-operations", directory, {
-      HIMAWARI_OPS_NODE: process.execPath,
-      HIMAWARI_OPS_DATABASE: database,
-    });
-    expect(child.status).toBe(0);
-    expect(child.stdout).toContain(
-      'OPS_SANDBOX_RECORDS [{"operation":"save_copy","contract_kind":"verified_effect","contract_version":"5","preparation_state":"bound","occupying":0,"n":1,"first_started_at":"2026-12-01T00:00:00Z","last_started_at":"2026-12-01T00:00:00Z"},{"operation":"save_copy","contract_kind":"verified_effect","contract_version":"5","preparation_state":"bound","occupying":1,"n":1,',
-    );
-    expect(child.stdout).toContain(
-      '"operation":"write","contract_kind":"verified_effect","contract_version":"3"',
-    );
-    expect(child.stdout).toContain(
-      'OPS_SANDBOX_LEGACY_JOBS [{"operation":"bash","state":"completed","n":1}]',
-    );
-    expect(child.stdout).toContain(
-      'OPS_SANDBOX_COPY_STATE [{"kind":"host-workspace:file-operation","selects_copy":0,"n":1},{"kind":"workspace-copy-selection","selects_copy":0,"n":1}]',
-    );
-    expect(child.stdout).toContain(
-      'OPS_SANDBOX_COPY_COMMANDS [{"table":"command_results","rows":[{"command_type":"workspace.copy.create","n":1}]},{"table":"governance_mutation_receipts","rows":[]},{"table":"thread_command_receipts","rows":[]}]',
-    );
-    expect(child.stdout).toContain("OPS_DONE");
-    for (const leaked of ["secret-plans", "/Users/andy", "op1", "thread:a", "OPS_SEALED"])
-      expect(child.stdout).not.toContain(leaked);
-  });
-
   it("inbox-requeue puts unhandled events whose content is still kept back in the queue with their tries reset, and leaves the rest alone", () => {
     const directory = temporary();
     const database = path.join(directory, "product.sqlite");
@@ -2031,7 +1959,9 @@ const db = new DatabaseSync(file);
 db.exec("CREATE TABLE app_reports (owner_id TEXT, entry_id TEXT, kind TEXT, occurred_at TEXT, duration_ms INTEGER, platform TEXT, app_build TEXT, call_stack TEXT)");
 db.exec("CREATE TABLE app_scroll_hitches (owner_id TEXT, source TEXT, screen TEXT, period_start TEXT, period_end TEXT, scroll_ms INTEGER, hitch_ms INTEGER, hitch_ratio_ms_per_s REAL, platform TEXT, app_build TEXT)");
 for (const row of reports) db.prepare("INSERT INTO app_reports VALUES ('owner:a', 'dinner', ?, ?, ?, 'ios', ?, ?)").run(...row);
-for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, ?, 'ios', ?)").run(row[0], ...row);`,
+for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat', ?, ?, ?, ?, ?, 'ios', ?)").run(row[0], ...row);
+db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'app', 'chat:late:older-rows-80', ?, ?, 100, 83, 830, 'ios', '510')").run(scrolls[0][0], scrolls[0][0]);
+for (const row of JSON.parse(process.argv[4])) db.prepare("INSERT INTO app_scroll_hitches VALUES ('owner:a', 'metrickit', NULL, ?, ?, NULL, NULL, ?, 'ios', ?)").run(...row);`,
         database,
         JSON.stringify([
           ["hang", ago(3), 600, "510", null],
@@ -2044,6 +1974,7 @@ for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('o
           [ago(1), 6000, 30, 5, "510"],
           [ago(40), 6000, 30, 5, "400"],
         ]),
+        JSON.stringify([[ago(2.5), ago(1.5), 2.3, "511"]]),
       ],
       { encoding: "utf8" },
     );
@@ -2079,10 +2010,39 @@ for (const row of scrolls) db.prepare("INSERT INTO app_scroll_hitches VALUES ('o
       },
       expect.objectContaining({ build: "510", scroll_ms: 6000, hitch_ms: 30, ratio: 5 }),
     ]);
+    const printed = (name) =>
+      child.stdout
+        .split("\n")
+        .filter((line) => line.startsWith(`${name} `))
+        .map((line) => JSON.parse(line.slice(name.length + 1)));
+    expect(printed("OPS_APP_SCROLL_LATE")).toEqual([
+      {
+        build: "510",
+        screen: "chat",
+        work: "older-rows-80",
+        end: expect.any(String),
+        frame_ms: 100,
+        late_ms: 83,
+      },
+    ]);
+    expect(printed("OPS_APP_SCROLL_EACH")).toEqual([
+      expect.objectContaining({ build: "510", screen: "chat", scroll_ms: 4000, hitch_ms: 100 }),
+      expect.objectContaining({ build: "510", screen: "chat", scroll_ms: 6000, hitch_ms: 30 }),
+    ]);
+    expect(printed("OPS_APP_SCROLL_SAME_DAY")).toEqual([
+      expect.objectContaining({
+        platform: "ios",
+        apple: 2.3,
+        apple_build: "511",
+        own: 25,
+        own_scroll_ms: 4000,
+        own_builds: ["510"],
+      }),
+    ]);
     expect(child.stdout).toMatch(
       /OPS_APP_STUCK \{"at":"[^"]+","kind":"hang","build":"510","ms":2400,"frames":\["BubbleLayout\.place\(_:\)","SwiftUI","main"\]\}/u,
     );
-    expect(child.stdout).toContain("OPS_APP_HEALTH reports=3 scrolls=2 symbol_tables=1/2");
+    expect(child.stdout).toContain("OPS_APP_HEALTH reports=3 scrolls=3 symbol_tables=1/2");
     expect(child.stdout).not.toContain('"build":"400"');
     for (const leaked of ["dinner", "owner:a"]) expect(child.stdout).not.toContain(leaked);
   });
@@ -3448,6 +3408,20 @@ console.log("key " + entry.key);
       expect(child.stdout).not.toContain("never-printed");
     });
 
+    it("given nothing while a group or no model is chosen, shows what each provider offers instead of failing", () => {
+      for (const chosen of ["magpie:group/himawari-main", "deepseek-primary"]) {
+        const { ask, calls } = setting(chosen);
+        const child = ask("\n");
+        expect(child.stderr).toBe("");
+        expect(child.status).toBe(0);
+        expect(line(child, "no-provider-in-use")).toEqual({
+          providers: [{ provider: "claude-2", offered: ["small-model-1", "middle-model-1"] }],
+        });
+        expect(calls()).toEqual([]);
+        expect(child.stdout).not.toContain("never-printed");
+      }
+    });
+
     it("REVERSE: changes nothing for a model the provider does not list, for odd input, or when no provider is chosen", () => {
       const unlisted = setting();
       expect(unlisted.ask("claude-nope\n")).toMatchObject({
@@ -4090,7 +4064,6 @@ else if (!held[verb]) process.exit(1);
     writeFileSync(
       config,
       JSON.stringify({
-        capabilityDeployment: { secret: "deployment-secret" },
         runPolicy: {
           coding: { grant: "/var/lib/himawari/workspace" },
           userComputers: { socketPath: "/run/himawari-computers/computers.sock" },
@@ -4150,7 +4123,6 @@ else if (!held[verb]) process.exit(1);
     expect(child.stdout).toContain("OPS_COMPUTERS_RUNSC runsc version release-20261123.1");
     expect(child.stdout).toMatch(/OPS_COMPUTERS_DOCKER_RUNTIMES .*runsc/);
     expect(child.stdout).toContain("OPS_COMPUTERS_CONTAINERS exited=1 running=2");
-    expect(child.stdout).toContain('"capabilityDeployment":true');
     expect(child.stdout).toContain(
       '"userComputers":{"socketPath":"/run/himawari-computers/computers.sock"}',
     );
@@ -4176,7 +4148,6 @@ else if (!held[verb]) process.exit(1);
     );
     expect(child.stdout).not.toContain("private-page");
     expect(child.stdout).not.toContain("cookie-secret");
-    expect(child.stdout).not.toContain("deployment-secret");
     expect(child.stdout).not.toContain("OPS_SEALED_BEGIN");
     expect(child.stdout).toContain("OPS_DONE");
   });
@@ -4464,7 +4435,6 @@ else if (!held[verb]) process.exit(1);
     });
     expect(child.status, child.stderr).toBe(0);
     expect(child.stdout).toContain("OPS_COMPUTERS_SOCKET missing");
-    expect(child.stdout).toContain('"capabilityDeployment":false');
     expect(child.stdout).toContain('"userComputers":null');
     expect(child.stdout).toContain('"browser":null');
     expect(child.stdout).toContain('OPS_COMPUTERS_CONFIG {"error":"ENOENT"}');
@@ -4845,6 +4815,7 @@ else if (!held[verb]) process.exit(1);
   function fakeProjectComputers(directory, changed = {}) {
     const socketPath = path.join(directory, "computers.sock");
     const answers = {
+      "www.iana.org": "200 000 ",
       "pi --version": "4.19.0-gvisor\n1.10.0\ngh version 2.108.0\n",
       "apt-get install": "/usr/bin/figlet\nnpm true\npip 1.16.0\n",
       "setsid sleep": "42\n",
@@ -4861,6 +4832,12 @@ else if (!held[verb]) process.exit(1);
       "himawari-project-program start":
         '{"state":"known","programs":[{"name":"web","url":"http://localhost:8231","state":"ready"}]}\n',
       "door one 8231": "HTTP/1.1 200 OK\r\n\r\nshown-by-the-program",
+      "read-traffic": {
+        sites: [{ host: "example.com", submitted: false }],
+        blocked: [{ host: "www.iana.org", method: null, path: null, reason: "SITE_NOT_ALLOWED" }],
+        more: false,
+      },
+      "widen refused": true,
       ...changed,
     };
     const seen = [];
@@ -4884,6 +4861,17 @@ else if (!held[verb]) process.exit(1);
           return;
         }
         seen.push({ method, ...params });
+        if (method === "limit-line" && params.sites.length > 1 && answers["widen refused"]) {
+          socket.end(
+            `${JSON.stringify({ ok: false, error: { code: "COMPUTER_REQUEST_INVALID" } })}\n`,
+          );
+          return;
+        }
+        if (method === "limit-line" || method === "read-traffic") {
+          const result = method === "limit-line" ? { sites: params.sites } : answers[method];
+          socket.end(`${JSON.stringify({ ok: true, result })}\n`);
+          return;
+        }
         const script = params.argv?.[2] ?? "";
         const stdout = answers[Object.keys(answers).find((part) => script.includes(part))] ?? "";
         const result =
@@ -4914,6 +4902,29 @@ else if (!held[verb]) process.exit(1);
         { "door two 8231": "HTTP/1.1 200 OK\r\n\r\nshown-by-the-program" },
         "the_door_stays_shut_for_other_ports_and_lines",
       ],
+      [{ "widen refused": false }, "a_site_limit_cannot_be_widened"],
+      [{ "www.iana.org": "200 200 " }, "a_limited_line_reaches_only_its_sites"],
+      [
+        { "read-traffic": { sites: [], blocked: [], more: false } },
+        "a_limited_line_records_visits_and_blocks_without_queries",
+      ],
+      [
+        {
+          "read-traffic": {
+            sites: [{ host: "example.com", submitted: false }],
+            blocked: [
+              {
+                host: "www.iana.org",
+                method: "GET",
+                path: "/?q=ops-probe-query",
+                reason: "SITE_NOT_ALLOWED",
+              },
+            ],
+            more: false,
+          },
+        },
+        "a_limited_line_records_visits_and_blocks_without_queries",
+      ],
     ]) {
       const directory = temporary();
       const { socketPath, seen, server } = await fakeProjectComputers(directory, changed);
@@ -4931,7 +4942,7 @@ else if (!held[verb]) process.exit(1);
         server.close();
       }
     }
-  }, 30000);
+  }, 60000);
 
   function draftProbeHost(directory, { computers = "himawari-computer-abc" } = {}) {
     const bin = path.join(directory, "draft-probe-bin");

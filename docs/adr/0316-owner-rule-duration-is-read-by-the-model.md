@@ -18,6 +18,7 @@ verified_at: "a7473f093f96971944295b4e4e9204dec7fca5d1"
 
 - [背景](#context)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [没有做的部分](#not-done)
 - [后果](#consequences)
 
@@ -35,6 +36,17 @@ verified_at: "a7473f093f96971944295b4e4e9204dec7fca5d1"
 2. `rule_create` 工具加必填的布尔参数 `standing`：模型读整句话，没有期限、以后一直有效的要求填 `true`，只管今晚、这一次、这一封的填 `false`。
 3. 程序只做校验：`standing` 为 `true`、模型没标 `inferred`、而且 quote 确实是主人最近说过的原话，规则才直接生效；其余情况仍返回 `ask_owner`，由主人点头。外部 agent 经 MCP 提的规则本来就是推断的，不受影响。
 4. 从词表登记表删掉这五行。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | 不再出现「isStandingQuote」 | |
+| 2 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[P2-3] turns the owner's standing sentence into an enforced rule, asks the owner about inferred ones, enforces one the owner chose, and undoes one from the page」 | |
+| 3 | 已做 | `test/integration/memory-page-and-rules.test.ts`「[P2-3] turns the owner's standing sentence into an enforced rule, asks the owner about inferred ones, enforces one the owner chose, and undoes one from the page」；`test/integration/mcp-write.test.ts`「[direct] never turns a proposed rule into a rule without the owner, even on a connection set to direct save」 | |
+| 4 | 已做 | `npm run check:meaning-word-lists` | |
 
 <a id="not-done"></a>
 

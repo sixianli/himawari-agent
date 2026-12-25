@@ -17,6 +17,7 @@ import {
   OutboundContentJudgment,
   OwnerIntentJudgment,
   SubmissionJudgment,
+  TaskBriefJudgment,
 } from "@himawari-agent/application";
 import type { SqliteProductStateRepository } from "@himawari-agent/persistence-sqlite";
 import type { BrowserSubmissionCheck } from "./browser-submission.js";
@@ -225,14 +226,23 @@ export function productionOutboundContentGate(
   },
 ): OutboundContentGate {
   const { judge } = options;
-  const settings = judge?.settings("outboundContent");
+  const web = judge?.settings("outboundContent");
+  const brief = judge?.settings("taskBrief");
   const words = ownerWordsDependencies(options);
   return new OutboundContentGate({
-    ...(judge && settings
+    ...(judge && web
       ? {
           judge: {
             check: new OutboundContentJudgment(judge),
-            minConfidence: settings.minConfidence,
+            minConfidence: web.minConfidence,
+          },
+        }
+      : {}),
+    ...(judge && brief
+      ? {
+          briefJudge: {
+            check: new TaskBriefJudgment(judge),
+            minConfidence: brief.minConfidence,
           },
         }
       : {}),

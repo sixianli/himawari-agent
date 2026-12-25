@@ -99,6 +99,7 @@ describe("[I-66] follow-up turn cache hit monitor", () => {
     const store = {
       record: async () => undefined,
       toolUsageStats: async () => stats,
+      toolAppendOutcomes: async () => ({ kept: 2, lost: 1 }),
       toolsCalledSinceEarlierCompaction: async () => ["memory_update"],
       isFollowUpTurn: async () => true,
     } satisfies Required<ModelUsageStorePort>;
@@ -111,6 +112,16 @@ describe("[I-66] follow-up turn cache hit monitor", () => {
         since: "2026-11-20T00:00:00.000Z",
       }),
     ).resolves.toEqual(stats);
+    await expect(
+      wrapped.toolAppendOutcomes?.({
+        ownerId: "owner" as never,
+        agentId: "agent" as never,
+        since: "2026-11-20T00:00:00.000Z",
+        provider: "magpie",
+        model: "model",
+        searchTool: "tool_search",
+      }),
+    ).resolves.toEqual({ kept: 2, lost: 1 });
     await expect(
       wrapped.toolsCalledSinceEarlierCompaction?.({
         ownerId: "owner" as never,

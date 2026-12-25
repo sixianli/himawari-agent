@@ -2644,7 +2644,7 @@ Andy 说自己的愿景可能过时，要连愿景一起重新评估。做法是
 
 **相关 ADR/PR**
 
-[ADR 0103](adr/0103-jarvis-test-live-evaluation-and-two-tier-judge.md)、[ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md)、[BL-20261028-005](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/backlog/BL-20261028-005-jarvis-test-remaining-seven.md)、[BL-20261028-006](backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)；PR [#69](https://github.com/sixianli/himawari-agent/pull/69)（确定性层），第二个 PR 见分支 `claude/project-thread-knrv1x`。
+[ADR 0103](adr/0103-jarvis-test-live-evaluation-and-two-tier-judge.md)、[ADR 0101](https://github.com/sixianli/himawari-agent/blob/baf02ebc4f376a27aa2a8d2871cc4a897a42c7e2/docs/adr/0101-adopt-product-vision-v2-1.md)、[BL-20261028-003](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/backlog/BL-20261028-003-jarvis-test-eval-first-three.md)、[BL-20261028-005](https://github.com/sixianli/himawari-agent/blob/bd353ae3b7c62538a9b4de4e40519e9a62d8d934/docs/backlog/BL-20261028-005-jarvis-test-remaining-seven.md)、[BL-20261028-006](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/docs/backlog/BL-20261028-006-jarvis-test-memory-correction-negative-cases.md)；PR [#69](https://github.com/sixianli/himawari-agent/pull/69)（确定性层），第二个 PR 见分支 `claude/project-thread-knrv1x`。
 
 **面试 30 秒版**
 
@@ -4032,7 +4032,7 @@ Andy 先要一个“隐私最好、价格最低”的方案。调研比较了 12
 
 1. 用只读诊断脚本把那一轮（运行 `fee9ac00`）按步骤拆开：模型约 23 秒，工具约 23 秒，前后准备约 4 秒。多出的约 30 秒、约 3,300 个输出 token（占这一轮输出的 77%）花在三轮多余的步骤上：先探测有没有 python-docx，发现没有，再手写一段 7.5 KB 的脚本拼 Word 的内部 XML，最后补字体。
 2. 在生产机上逐个检查：pandoc、LibreOffice、python-docx、openpyxl、python-pptx、pypdf、reportlab 全都没有装。模型也不知道这一点，只能每次先试。
-3. PDF 难看还有第二层原因：沙箱只允许读 `/usr/bin`、`/usr/lib` 等几个目录（出包脚本 `cloud-seal.mjs` 的 `readOnlyToolchainPaths`），字体目录 `/usr/share/fonts` 和字体配置 `/etc/fonts` 都不在里面。所以就算装了字体，沙箱里的命令也读不到。骑行那轮“找不到字体”很可能就是这个原因，但没有逐条核对那一轮的命令。
+3. PDF 难看还有第二层原因：沙箱只允许读 `/usr/bin`、`/usr/lib` 等几个目录（出包脚本 `cloud-seal.mjs` 的 [readOnlyToolchainPaths](https://github.com/sixianli/himawari-agent/blob/d983b7394ddbe3b8b34cf5085c9b99776e09d8e5/apps/agent-service/src/production-sandbox-control.ts)），字体目录 `/usr/share/fonts` 和字体配置 `/etc/fonts` 都不在里面。所以就算装了字体，沙箱里的命令也读不到。骑行那轮“找不到字体”很可能就是这个原因，但没有逐条核对那一轮的命令。
 4. 预览为空是另一个问题：网页不能预览 Office 文件。这个由预览线程的 PR #106 解决，本案例不展开。
 
 **我们的方案**

@@ -18,6 +18,7 @@ verified_at: 5ac1c5c5c1182c3b6183e9fd261b0fdd12b566d4
 
 - [背景](#context)
 - [决定](#decision)
+- [实现对照](#implementation-map)
 - [放弃的做法](#options)
 - [后果](#consequences)
 
@@ -38,6 +39,18 @@ verified_at: 5ac1c5c5c1182c3b6183e9fd261b0fdd12b566d4
 3. **一直在动但不吵**：空闲时会眨眼、四处看、偶尔笑一下或哼一声；写回答时嘴按随机口型一直开合。各状态的小符号改成白色、会动、贴合状态意思的小图标，“做完了”不再放星星、改放阳光，身后再加光和花粉（[ADR 0347](0347-the-chat-top-himawari-becomes-a-truer-sunflower-that-shows-its-state-with-light.md#decision)），“在办事”没有图标，是一只小蜜蜂叼东西回来（[同一份 ADR](0347-the-chat-top-himawari-becomes-a-truer-sunflower-that-shows-its-state-with-light.md#working-is-a-bee)），动作也按 0347 改成不回弹；任何状态都不变灰。
 4. **省电**：小圆不在屏幕上就停（`SCNView` 不在窗口里时不播放）；系统开了“减弱动态效果”时停在该状态的静止样子。
 5. **用 SceneKit 渲染**。原型用 three.js 的物理材质（带清漆层的釉面、柔和阴影、环境反射），SceneKit 的 `physicallyBased` 材质有同样的清漆层（`clearCoat`）、软阴影和环境光，透明背景能直接叠在系统毛玻璃上。
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `clients/apple/App/UITests/ChatComposerTests.swift`「testTheAvatarAtTheTopShowsWhatHimawariIsDoing」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theFaceIsRepaintedOnlyWhenItVisiblyChanges」 | |
+| 2 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theChatPicksTheMoodFromWhatIsHappening」 | |
+| 3 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「idleIsNeverFrozenYetStaysDarkAndOnTheGround」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theMouthKeepsMovingWhileWritingAnAnswer」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「iconsUseOnlyWhiteAndTheirDarkOutline」 | |
+| 4 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「onScreenTheFlowerStopsWhenPagesCoverItAndMovesAgainWhenTheyClose」；`clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「drawingStopsOnlyAfterTheStillFrameIsOnScreen」 | |
+| 5 | 已做 | `clients/apple/Tests/HimawariChatTests/AvatarTests.swift`「theSameSeedMovesTheSameWay」 | |
 
 <a id="options"></a>
 

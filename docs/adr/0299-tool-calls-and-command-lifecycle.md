@@ -26,6 +26,7 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
   - [结果未知时的收尾](#unknown)
   - [流式工具调用和日志](#progress)
   - [不让 Himawari 自己拖慢每一轮](#no-self-wait)
+- [实现对照](#implementation-map)
 - [放弃的做法](#rejected)
 - [后果](#consequences)
 
@@ -38,6 +39,18 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 <a id="decision"></a>
 
 ## 决定
+
+每条的细节在下面各小节。
+
+1. **需要主人批准的动作让运行停下来等，等的时间不算进执行期限。** 批准或拒绝都写成持久记录，由持有租约的进程接着跑；同意卡片默认 7 天有效，过期后那一步按拒绝处理，运行照常继续。
+2. **授权目录里的读写和不联网命令直接放行，其余先问。** 写目录以外、联网命令、推送、对外发送、碰密钥都先问。
+3. **编码工具动手前后都核对当前授权。** 目录授权、执行租约、期限有一样变了，就停下不接着做；用量记不上也不执行。
+4. **只读工具可以同时跑。** 会改文件、跑命令的工具标成并行就拒绝这一轮。
+5. **搜索和读网页在服务进程里做，只连公网地址，服务方按配置依次换。**
+6. **命令超过前台等待时间就转后台，结束后告诉模型。** 服务重启时没跑完的如实记成被中断。
+7. **命令和工具每改一次文件都留记录，能撤回。** 改动收不进来就报失败，不假装成功。
+8. **结果没确认的动作不自动重做。** 外部动作只对账；命令发到电脑后服务重启、没拿到结果的，报“结果未知”。
+9. **后台的模型调用不拖慢回答。** 找记忆和读档案同时进行，每轮写一行分段计时。
 
 <a id="approval"></a>
 
@@ -114,6 +127,22 @@ verified_at: "d983b7394ddbe3b8b34cf5085c9b99776e09d8e5"
 - 每轮结束写一行分段计时 `run.timing`，查慢在哪一段。
 
 [返回目录](#contents)
+
+<a id="implementation-map"></a>
+
+## 实现对照
+
+| 决定 | 状态 | 证明或去向 | 到期 |
+| --- | --- | --- | --- |
+| 1 | 已做 | `test/integration/authorization-scope-continuity.test.ts`「keeps a coding approval card past the run deadline and runs it when the paused run resumes」；`test/integration/permission-grants.test.ts`「persists no-UI approval waiting and resumes after service reconstruction」；`test/integration/owner-wait-across-restart.test.ts`「does not send an approved action again when the version that was sending it died halfway」 | |
+| 2 | 已做 | `apps/agent-service/test/workspace-auto-authorization.unit.test.ts`「[R2-T2] enables the policy by default and records the enabled audit」；`apps/agent-service/test/workspace-auto-authorization.unit.test.ts`「[R2-T2] asks for a network-capable bash and approves only an offline one」 | |
+| 3 | 已做 | `apps/agent-service/test/production-coding-workflow.unit.test.ts`「真正交给电脑之前才记一次授权用量；记不上就不执行」；`apps/agent-service/test/production-file-read-services.unit.test.ts`「does not resume a waiting call after the directory grant changed」；`apps/agent-service/test/production-file-read-services.unit.test.ts`「propagates a lost execution lease instead of binding」 | |
+| 4 | 已做 | `apps/agent-service/test/production-runtime-tools.unit.test.ts`「[NL-1] marks only service-process read-only tools for parallel execution」；`packages/runtime-pi/test/pi-runtime-adapter.compat.test.ts`「refuses a run that marks a file-changing tool as parallel before creating a session」 | |
+| 5 | 已做 | `packages/platform-node/test/public-web-egress.unit.test.ts`「refuses an allowed host whose address is not public before connecting」；`packages/platform-node/test/web-provider-chain.unit.test.ts`「moves to the next provider only after a retryable failure and reports the attempt」 | |
+| 6 | 已做 | `apps/agent-service/test/production-background-commands.unit.test.ts`「moves a slow command to the background and notifies once with its result」；`apps/agent-service/test/production-background-runs.unit.test.ts`「[BG-4] marks commands interrupted after a restart and finishes without a lease」 | |
+| 7 | 已做 | `apps/agent-service/test/production-coding-workflow.unit.test.ts`「[产物] 电脑里 bash 做出来的文件登记成这一轮的产物，保存副本，并记进做过的事」；`apps/agent-service/test/production-coding-workflow.unit.test.ts`「[撤回] 改过的文件一键撤回回到上一版，删掉的文件撤回后照副本放回原处」；`apps/agent-service/test/production-coding-workflow.unit.test.ts`「[产物] 收进真文件失败时这一步算失败，不登记」 | |
+| 8 | 已做 | `test/integration/owner-wait-across-restart.test.ts`「does not send an approved action again when the version that was sending it died halfway」；`apps/agent-service/test/production-coding-workflow.unit.test.ts`「发出去以后服务重启、没拿到结果时报结果未知，不重做」 | |
+| 9 | 已做 | `test/integration/context-formation.test.ts`「searches memory while the owner profile is still being composed」；`apps/agent-service/test/production-stage-timing.unit.test.ts`「writes one line with the time spent in each stage since the previous mark」 | |
 
 <a id="rejected"></a>
 
