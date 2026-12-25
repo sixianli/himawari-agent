@@ -129,6 +129,7 @@ export type ModelAnswer =
   | { readonly text: string }
   | { readonly run: string }
   | { readonly tool: string; readonly arguments: Readonly<Record<string, unknown>> }
+  | { readonly heartbeat: string }
   | { status: number; body?: object };
 
 export interface ProjectLineBench {
@@ -218,7 +219,12 @@ export function checker(input: {
 }
 
 export async function projectLineBench(
-  options: { readonly price?: number; readonly quietMs?: number; readonly github?: GithubApp } = {},
+  options: {
+    readonly price?: number;
+    readonly quietMs?: number;
+    readonly modelSilentMs?: number;
+    readonly github?: GithubApp;
+  } = {},
 ): Promise<ProjectLineBench> {
   const root = await mkdtemp(path.join(tmpdir(), "project-lines-"));
   await mkdir(path.join(root, "data"));
@@ -275,6 +281,13 @@ export async function projectLineBench(
       if ("status" in reply) {
         response.writeHead(reply.status, { "content-type": "application/json" });
         response.end(JSON.stringify(reply.body ?? { error: { message: "模型那边出错" } }));
+        return;
+      }
+      if ("heartbeat" in reply) {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write(reply.heartbeat);
+        const beat = setInterval(() => response.write(reply.heartbeat), 100);
+        response.once("close", () => clearInterval(beat));
         return;
       }
       const chunk = (choices: unknown[], extra: object = {}) =>
@@ -734,6 +747,7 @@ export async function projectLineBench(
       {
         ...lines.relay(runs.admission),
         maximumRequestBytes: 8 * 1024 * 1024,
+        ...(options.modelSilentMs ? { silentMs: options.modelSilentMs } : {}),
         onFailure: (error) =>
           failures.push(
             `${now()} ${JSON.stringify(error)} ${String((error as Error)?.stack ?? error)}`,
