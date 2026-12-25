@@ -121,6 +121,7 @@ export interface PiModelTransportOptions {
   readonly requestTimeoutMs?: number;
   readonly temperature?: number;
   readonly disableThinking?: boolean;
+  readonly omitThinking?: boolean;
   readonly egressContext?: ModelEgressContext;
   readonly egressThreadOf?: (
     runId: ModelInvocationRequest["runId"],
@@ -158,6 +159,18 @@ export function leastThinking(model: Model<Api>): Record<string, unknown> {
     }),
   };
 }
+
+const NO_THINKING_SETTINGS = Object.freeze({
+  onPayload: (payload: unknown) => {
+    const {
+      reasoning_effort: _effort,
+      thinking: _thinking,
+      output_config: _outputConfig,
+      ...rest
+    } = payload as Record<string, unknown>;
+    return rest;
+  },
+});
 
 export function leastThinkingWithin(
   model: Model<Api>,
@@ -245,6 +258,7 @@ export class PiModelTransport {
   readonly #requestTimeoutMs: number;
   readonly #temperature: number | undefined;
   readonly #disableThinking: boolean;
+  readonly #omitThinking: boolean;
   readonly #onResponse: ((response: ModelResponse) => void) | undefined;
   readonly #observations: PiModelTransportObservation[] = [];
 
@@ -280,6 +294,7 @@ export class PiModelTransport {
     this.#requestTimeoutMs = requestTimeoutMs;
     this.#temperature = options.temperature;
     this.#disableThinking = options.disableThinking === true;
+    this.#omitThinking = options.omitThinking === true;
     this.#onResponse = options.onResponse;
   }
 
@@ -466,6 +481,7 @@ export class PiModelTransport {
         fetch: cacheFields.fetch,
         sessionId: request.runId,
         ...(this.#disableThinking ? leastThinking(binding.model) : {}),
+        ...(this.#omitThinking ? NO_THINKING_SETTINGS : {}),
         maxTokens: Math.min(this.#maxOutputTokens, binding.model.maxTokens),
         maxRetries: 0,
         timeoutMs: this.#requestTimeoutMs,

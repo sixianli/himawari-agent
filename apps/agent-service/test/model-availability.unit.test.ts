@@ -13,7 +13,10 @@ import { redactMachineSecrets } from "@himawari-agent/sensitive-capture";
 import { createReferenceAdapterSet, testModelEgress } from "@himawari-agent/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { ModelAvailability } from "../src/model-availability.js";
-import { createProductionModelComposition } from "../src/production-model-composition.js";
+import {
+  createProductionModelComposition,
+  MODEL_CHECK_OUTPUT_TOKENS,
+} from "../src/production-model-composition.js";
 
 const NOW = "2026-12-19T01:36:00.000Z";
 const KEY = "magpie-loopback-key";
@@ -50,12 +53,38 @@ const SUBSCRIPTION_ENDED: Refusal = {
   error: { type: "permission_error", message: `${ENDED} key ${LEAKED}` },
 };
 
+const PRIVACY_SETTING: Refusal = {
+  status: 400,
+  error: {
+    type: "invalid_request_error",
+    message:
+      'OpenCode Go: Every provider serving this model trains on request data. Turn on "Allow paid endpoints that train on request data" at https://opencode.ai/console/acme/settings/privacy#training to use it.',
+  },
+};
+
+const unexplained = (modelRef: string) => ({
+  modelRef,
+  status: 400,
+  provider: modelRef.slice("magpie:".length).split("/")[0] ?? null,
+  refusal: { reason: null, words: "Invalid request" },
+});
+
 async function magpie(refuses: (model: string) => boolean, refusal: Refusal) {
-  const seen: { model: string; body: Record<string, unknown>; authorization: string }[] = [];
+  const seen: {
+    url: string;
+    model: string;
+    body: Record<string, unknown>;
+    authorization: string;
+  }[] = [];
   const server = createServer(async (incoming, response) => {
     const body = JSON.parse(await readBody(incoming)) as Record<string, unknown>;
     const model = String(body["model"]);
-    seen.push({ model, body, authorization: String(incoming.headers.authorization) });
+    seen.push({
+      url: String(incoming.url),
+      model,
+      body,
+      authorization: String(incoming.headers.authorization),
+    });
     const provider = model.split("/")[0] ?? "magpie";
     if (refuses(model)) {
       response.writeHead(refusal.status, {
@@ -132,7 +161,11 @@ const MODELS = [
   "claude-2/claude-sonnet-5-5",
 ];
 
-async function world(refuses: (model: string) => boolean, refusal = SUBSCRIPTION_ENDED) {
+async function world(
+  refuses: (model: string) => boolean,
+  refusal = SUBSCRIPTION_ENDED,
+  native: Pick<ConfiguredPiModelDescriptor, "nativeApi"> = {},
+) {
   const server = await magpie(refuses, refusal);
   const stateRoot = await mkdtemp(path.join(tmpdir(), "himawari-model-availability-"));
   directories.push(stateRoot);
@@ -151,7 +184,10 @@ async function world(refuses: (model: string) => boolean, refusal = SUBSCRIPTION
     egress: testModelEgress(),
     ownerId: "o" as never,
     agentId: "a" as never,
-    descriptors: MODELS.map((model, index) => descriptor(server.baseUrl, model, index + 1)),
+    descriptors: MODELS.map((model, index) => ({
+      ...descriptor(server.baseUrl, model, index + 1),
+      ...(model.startsWith("group/") ? {} : native),
+    })),
     handles: adapters.secret,
     secretSource: { kind: "macos-keychain", productionSuitable: true, resolve: async () => KEY },
     payloads: adapters.payload,
@@ -162,11 +198,12 @@ async function world(refuses: (model: string) => boolean, refusal = SUBSCRIPTION
       void availability?.observe(answer);
     },
   });
+  const listed = [...MODELS];
   availability = new ModelAvailability({
     scope: { ownerId: "o", agentId: "a" },
     store: repository.modelAvailability(),
     catalog: () =>
-      MODELS.map((model) => ({
+      listed.map((model) => ({
         ref: `magpie:${model}`,
         provider: model.startsWith("group/") ? null : (model.split("/")[0] ?? null),
       })),
@@ -181,6 +218,7 @@ async function world(refuses: (model: string) => boolean, refusal = SUBSCRIPTION
   await availability.load();
   return {
     server,
+    listed,
     repository,
     availability,
     close: async () => {
@@ -208,8 +246,8 @@ describe("[ADR-0363] the record of models a provider refuses", () => {
       ]);
       const asked = w.server.seen[0];
       expect(asked?.authorization).toBe(`Bearer ${KEY}`);
-      expect(asked?.body["max_tokens"]).toBe(1);
-      expect(asked?.body["reasoning_effort"]).toBe("none");
+      expect(asked?.body["max_tokens"]).toBe(MODEL_CHECK_OUTPUT_TOKENS);
+      expect(asked?.body).not.toHaveProperty("reasoning_effort");
       expect(JSON.stringify(asked?.body["messages"])).toContain("ping");
       const recorded = await w.repository.modelAvailability().list({ ownerId: "o", agentId: "a" });
       expect(recorded.map(({ modelRef }) => modelRef)).toEqual([
@@ -333,19 +371,113 @@ describe("[ADR-0363] the record of models a provider refuses", () => {
     }
   });
 
-  it("REVERSE: a 400 about the request itself is not recorded and nothing is checked", async () => {
-    const w = await world((model) => model.startsWith("claude-2/"), {
-      status: 400,
-      error: {
-        type: "invalid_request_error",
-        message: "messages.1.content.0.type: Input should be 'thinking'",
-      },
+  it("[ADR-0363-D1] records a model whose unexplained 400 also comes back for the smallest request, with the provider's own words, and checks its siblings", async () => {
+    const w = await world((model) => model === "opencode-go/kimi-k3", PRIVACY_SETTING);
+    try {
+      await w.availability.observe(unexplained("magpie:opencode-go/kimi-k3"));
+      expect(await w.availability.settled("magpie:opencode-go/kimi-k3")).toMatchObject({
+        provider: "opencode-go",
+        reason: "refused",
+        httpStatus: 400,
+        detail: PRIVACY_SETTING.error["message"],
+      });
+      await w.availability.idle();
+      expect(w.server.seen.map(({ model }) => model).sort()).toEqual([
+        "opencode-go/deepseek-v4.1-flash",
+        "opencode-go/glm-5.3",
+        "opencode-go/kimi-k3",
+      ]);
+      for (const { body } of w.server.seen) {
+        expect(body["max_tokens"]).toBe(MODEL_CHECK_OUTPUT_TOKENS);
+        for (const setting of ["reasoning_effort", "thinking", "reasoning", "tools"])
+          expect(body).not.toHaveProperty(setting);
+      }
+      expect(w.availability.list()).toHaveLength(1);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("sends the smallest request without any thinking setting on the Messages protocol too", async () => {
+    const w = await world((model) => model === "opencode-go/kimi-k3", PRIVACY_SETTING, {
+      nativeApi: "anthropic-messages",
     });
     try {
-      await w.availability.recheck(["magpie:claude-2/claude-sonnet-5-5"]);
+      await w.availability.observe(unexplained("magpie:opencode-go/kimi-k3"));
+      expect(await w.availability.settled("magpie:opencode-go/kimi-k3")).toMatchObject({
+        reason: "refused",
+        detail: PRIVACY_SETTING.error["message"],
+      });
+      const [asked] = w.server.seen;
+      expect(asked?.url).toMatch(/^\/v1\/messages(\?|$)/u);
+      expect(asked?.body["max_tokens"]).toBe(MODEL_CHECK_OUTPUT_TOKENS);
+      for (const setting of ["thinking", "output_config", "reasoning_effort", "tools"])
+        expect(asked?.body).not.toHaveProperty(setting);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("REVERSE: a 400 about the request itself is asked again once with the smallest request, which passes, and is not recorded", async () => {
+    const w = await world(() => false);
+    try {
+      await w.availability.observe(unexplained("magpie:claude-2/claude-sonnet-5-5"));
       await w.availability.idle();
-      expect(w.server.seen).toHaveLength(1);
+      expect(w.server.seen.map(({ model }) => model)).toEqual(["claude-2/claude-sonnet-5-5"]);
       expect(w.availability.list()).toEqual([]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("REVERSE: a busy provider or a model outside the list is not asked again", async () => {
+    const w = await world(() => true, PRIVACY_SETTING);
+    try {
+      for (const status of [408, 429, 500, 503])
+        await w.availability.observe({ ...unexplained("magpie:opencode-go/kimi-k3"), status });
+      await w.availability.observe(unexplained("magpie:opencode-go/not-listed"));
+      await w.availability.idle();
+      expect(w.server.seen).toEqual([]);
+      expect(w.availability.list()).toEqual([]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("REVERSE: a busy answer to the smallest request does not grey a model out", async () => {
+    const w = await world(() => true, { status: 429, error: { type: "rate_limit_error" } });
+    try {
+      await w.availability.checkUnseen();
+      await w.availability.idle();
+      expect(w.server.seen.length).toBeGreaterThan(0);
+      expect(w.availability.list()).toEqual([]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("[ADR-0363-D5] asks each model once when it first appears in the list and greys out only the refused one", async () => {
+    const w = await world((model) => model === "opencode-go/kimi-k3", PRIVACY_SETTING);
+    try {
+      w.listed.splice(0, w.listed.length, "opencode-go/glm-5.3", "opencode-go/kimi-k3");
+      await w.availability.checkUnseen();
+      await w.availability.idle();
+      expect(w.server.seen.map(({ model }) => model).sort()).toEqual([
+        "opencode-go/glm-5.3",
+        "opencode-go/kimi-k3",
+      ]);
+      expect(w.availability.list().map(({ modelRef }) => modelRef)).toEqual([
+        "magpie:opencode-go/kimi-k3",
+      ]);
+
+      w.server.seen.length = 0;
+      await w.availability.checkUnseen();
+      expect(w.server.seen).toEqual([]);
+
+      w.listed.push("opencode-go/deepseek-v4.1-flash");
+      await w.availability.checkUnseen();
+      await w.availability.idle();
+      expect(w.server.seen.map(({ model }) => model)).toEqual(["opencode-go/deepseek-v4.1-flash"]);
     } finally {
       await w.close();
     }

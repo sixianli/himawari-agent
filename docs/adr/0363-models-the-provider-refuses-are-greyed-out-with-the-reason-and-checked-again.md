@@ -1,11 +1,11 @@
 ---
 status: active
 document_type: adr
-decision_status: proposed
-approved_version: "696f4a9e3ed9"
-approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgrBiotZiigBM898U1TUDiVf6"
-approved_at: "2026-12-22T06:24:32Z"
-approved_choice: "同意，按新版补上"
+decision_status: accepted
+approved_version: "00ebe504ab33"
+approval_card: "cmsg_01EE1hey9cboYNfwFnBv5dgr1uZMXxU2MMvjzrJPWALVdn"
+approved_at: "2026-12-25T01:37:57Z"
+approved_choice: "同意，按版本 00ebe504ab33 补上"
 implementation: implemented
 supersedes: ""
 superseded_by: ""
@@ -133,7 +133,7 @@ verified_at: b677c95f5e394cde3cac92927ea14bff70014a93
 
 ## 花多少钱
 
-复查请求只发一句很短的话、`max_tokens` 为 1。被拒的请求回答里没有用量，按不计费算（上节，未向供应商核实）。成功的请求按目录里最贵的 claude-2 Opus 5.5 标价（输入 4 美元、输出 20 美元每百万 token）算，约 10 个输入 token 加 1 个输出 token，一次约 0.00006 美元；把目录里 51 个模型全查一遍、全部成功，也不到 0.003 美元。第 2 条只在出现新的拒绝时触发，第 4 条只查记着“用不了”的那些；改用默认模型期间每一轮多一次对所选模型的复查，被拒时不计费，通了那次也不到 0.0001 美元。服务每次启动后把目录里的模型各查一次，按 2026-12-24 目录里的 6 个模型算不到 0.0004 美元，走 OpenCode Go 套餐时不另外收钱。远低于每个 PR 1 美元、每天 5 美元的预算。
+复查请求只发一句很短的话、`max_tokens` 为 16（`MODEL_CHECK_OUTPUT_TOKENS`；有的供应商不收比 16 小的值，LiteLLM 的健康检查默认也是 16，这一条未逐家核实）。被拒的请求回答里没有用量，按不计费算（上节，未向供应商核实）。成功的请求按目录里最贵的 claude-2 Opus 5.5 标价（输入 4 美元、输出 20 美元每百万 token）算，约 10 个输入 token 加 16 个输出 token，一次约 0.00036 美元；把目录里 51 个模型全查一遍、全部成功，也不到 0.02 美元。第 2 条只在出现新的拒绝时触发，第 4 条只查记着“用不了”的那些；改用默认模型期间每一轮多一次对所选模型的复查，被拒时不计费，通了那次也不到 0.0004 美元。服务每次启动后把目录里的模型各查一次，按 2026-12-24 目录里的 6 个模型算不到 0.003 美元，走 OpenCode Go 套餐时不另外收钱。远低于每个 PR 1 美元、每天 5 美元的预算。
 
 <a id="options"></a>
 

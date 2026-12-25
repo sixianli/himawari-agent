@@ -38,6 +38,15 @@ const GATEWAY_CODE_AFTER_WORDS =
   /\(HTTP \d{3}, ([A-Za-z0-9_.-]+)(?:, request id [^)\n]*)?\)(?=\n|$)/u;
 const PROVIDER_WORDS_LIMIT = 4000;
 
+const PASSING_STATUSES: ReadonlySet<number> = new Set([408, 429]);
+
+export function refusedWithoutReason(
+  status: number,
+  refusal: { readonly reason: ModelRefusalReason | null } | null | undefined,
+): boolean {
+  return status >= 400 && status <= 499 && !PASSING_STATUSES.has(status) && refusal?.reason == null;
+}
+
 type Fields = Readonly<Record<string, unknown>>;
 
 function fields(value: unknown): Fields | null {
